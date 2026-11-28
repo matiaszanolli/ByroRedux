@@ -123,21 +123,26 @@ fixed size, so one wrong size desyncs everything after it.
 Paths: `crates/spt/src/import/mod.rs`, `byroredux/src/systems/billboard.rs`
 First step: `cargo test -p byroredux-spt placeholder`
 **Guards**: `import/mod.rs` tests: `placeholder_normals_point_negative_z_for_billboard_arc`,
-`placeholder_index_winding_produces_negative_z_geometric_normal`, `placeholder_uses_obnd_bounds_when_present`, `fallback_texture_is_the_last_resort`,
+`placeholder_index_winding_produces_negative_z_geometric_normal`, `placeholder_uses_obnd_bounds_when_present`, `billboard_texture_wins_over_both_leaf_sources`,
+`billboard_texture_shapes_the_quad_to_bnam_at_obnd_height`, `leaf_sheet_quad_keeps_the_obnd_precedence`,
 `non_finite_bnam_falls_through_instead_of_producing_a_nan_quad`, `leaf_texture_override_wins_over_spt_tag`,
 `empty_texture_leaves_path_unset_for_renderer_placeholder`.
 **Checklist**:
 - `import_spt_scene` **always** returns a one-node / one-mesh `ImportedScene`; the cell loader only
   gets `None` when `parse_spt` returns `Err`, and that path must log + skip the REFR without
   aborting the cell.
-- Leaf-texture precedence: TREE.ICON override → `.spt` tag 4003 (first wins, relative paths only) →
-  `SptImportParams::fallback_texture` → unset (renderer placeholder). The fallback is the tree's own
-  distant imposter `textures\trees\billboards\<stem>.dds` (`tree_lod_legacy::billboard_texture_path`),
-  supplied by `parse_and_import_spt` only when no ICON resolved and the archives hold the file — for the
-  6 of 142 Oblivion.esm TREEs authored without an ICON (`ShrubDeadBush`), which drew the default white
-  card before (9bbc76bc8; `fallback_texture_is_the_last_resort`,
-  `oblivion_trees_without_icon_get_their_billboard_texture`).
-- Size precedence in `compute_billboard_size`: **OBND → BNAM → MODB → 256×512 default**, each
+- Quad-texture precedence: `SptImportParams::billboard_texture` → TREE.ICON override → `.spt` tag
+  4003 (first wins, relative paths only) → unset (renderer placeholder). `billboard_texture` is the
+  tree's own whole-plant image `textures\trees\billboards\<stem>.dds`
+  (`tree_lod_legacy::billboard_texture_path`), supplied by `parse_and_import_spt` whenever the archives
+  hold it. ICON is a sheet of detached leaves or twigs: ranked first it drew Oblivion crowns with no
+  trunk and FO3/FNV wasteland shrubs as twig sprays. Every vanilla `.spt` TREE has the image
+  (`vanilla_spt_trees_all_have_a_billboard_texture`), including the 6 Oblivion records with no ICON.
+- With the whole-plant image the quad takes BNAM's ratio at the OBND height (BNAM's own height
+  without OBND; `image_framed_size`): the image is framed to BNAM. Sizing it from OBND's width
+  squeezes FO3 `OasisElm02` to 56 %. Which height the original gives `Pine01` / `WhiteOak01` (OBND
+  far taller than BNAM) is unverified.
+- Otherwise, size precedence in `compute_billboard_size`: **OBND → BNAM → MODB → 256×512 default**, each
   through `clamp_billboard_extent` (returns `Option`, so a non-finite field falls through to the
   next tier; a bare `f32::clamp` is NaN-transparent and lets a NaN BNAM reach the quad, bounds and
   BLAS build, #3529). OBND beats BNAM on purpose (BNAM clamps tall trees). Measured: vanilla

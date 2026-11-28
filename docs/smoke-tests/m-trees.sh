@@ -20,9 +20,9 @@
 #   3. Pipe a command sequence into `byro-dbg`:
 #        - `entities Billboard` — count of billboard-flagged entities.
 #                                 Every SPT placeholder spawns one.
-#        - `tex.missing`        — should be small. The leaf icon is
-#                                 the only texture per tree placeholder
-#                                 and is shared across REFRs.
+#        - `tex.missing`        — should be small. Each tree placeholder
+#                                 has one texture (its billboard image,
+#                                 else its leaf icon), shared across REFRs.
 #   4. SIGTERM the engine and collect its bench summary.
 #
 # Usage:
@@ -191,7 +191,7 @@ fnv_run () {
     # - Billboard floor 1: at least one TREE REFR must round-trip
     #   through the Phase 1.5 extension switch. Pre-Phase-1.5 this
     #   was zero on every FNV exterior cell.
-    # - tex.missing ceiling 50: leaf icons ride in Textures.bsa.
+    # - tex.missing ceiling 50: tree textures ride in Textures.bsa.
     #   Anything above 50 indicates BSA coverage drift, not a SPT
     #   pipeline bug.
     run_cell fnv 200 1 50 \
@@ -234,7 +234,7 @@ obl_run () {
     #   it on statics alone; sub-1000 means cell-load collapsed.
     # - Billboard floor 100: the Great Forest belt places TREE REFRs in
     #   every cell; pre-Phase-1.5 this was zero.
-    # - tex.missing ceiling 50: leaf icons ride in the Compressed
+    # - tex.missing ceiling 50: tree textures ride in the Compressed
     #   textures BSA; above 50 indicates BSA coverage drift.
     run_cell obl 1000 100 50 \
         --esm "$OBL_DATA/Oblivion.esm" \

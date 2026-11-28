@@ -396,9 +396,9 @@ pub(super) fn resolve_spt_model_path(model_path: &str, probe: impl Fn(&str) -> b
 /// dispatch tree.
 ///
 /// Today (Phase 1.4 + 1.5) the SPT importer ships the **placeholder
-/// fallback** — a single yaw-billboard quad textured with the leaf
-/// icon resolved from the matching `TreeRecord` (TREE.ICON wins,
-/// `.spt` tag 4003 falls back). `.spt` carries no baked geometry to decode
+/// fallback** — a single yaw-billboard quad textured with the tree's
+/// whole-plant billboard image, else the leaf sheet (`TreeRecord` ICON,
+/// then `.spt` tag 4003). `.spt` carries no baked geometry to decode
 /// (#3808, `crates/spt/docs/format-notes.md` 2026-09-07): it is a
 /// procedural tree definition. Real branch / leaf meshes would come from one
 /// of `docs/engine/exal-trees.md` §3's re-scoped directions (generate them
@@ -471,20 +471,15 @@ pub(super) fn parse_and_import_spt(
         });
     let leaf_texture_override = resolved_leaf_texture.as_deref();
 
-    // A TREE authored without an ICON (6 of 142 in Oblivion.esm, among them
-    // `ShrubDeadBush`) has no leaf texture anywhere: its `.spt` names only a
-    // bark path. The placeholder then sampled the default white texture and
-    // drew a flat white card. The tree's own distant billboard,
-    // `textures\trees\billboards\<stem>.dds`, is the original engine's image
-    // of that tree, so use it when the archives hold it.
-    let billboard_fallback = if leaf_texture_override.is_none() {
-        tex_provider.and_then(|provider| {
-            crate::cell_loader::tree_lod_legacy::billboard_texture_path(label)
-                .filter(|path| provider.has_texture(path))
-        })
-    } else {
-        None
-    };
+    // The tree's own distant billboard,
+    // `textures\trees\billboards\<stem>.dds`, pictures the whole plant;
+    // `ICON` is a sheet of detached leaves or twigs, which on the quad drew
+    // trees with no trunk. Use the image whenever the archives hold it (every
+    // vanilla `.spt` TREE has one); `ICON` covers the rest.
+    let billboard_texture = tex_provider.and_then(|provider| {
+        crate::cell_loader::tree_lod_legacy::billboard_texture_path(label)
+            .filter(|path| provider.has_texture(path))
+    });
 
     let bounds = tree_record.and_then(|t| t.bounds).map(|b| {
         let min = [b.min[0] as f32, b.min[1] as f32, b.min[2] as f32];
@@ -501,8 +496,9 @@ pub(super) fn parse_and_import_spt(
 
     let form_id = tree_record.map(|t| t.form_id);
 
-    // #1001 / #1002 / #3740 — every TREE size source is surfaced and
-    // `compute_billboard_size` picks OBND, then BNAM, then MODB. Measured
+    // #1001 / #1002 / #3740 — every TREE size source is surfaced. For a
+    // leaf-sheet quad `compute_billboard_size` picks OBND, then BNAM, then
+    // MODB; with the whole-plant image BNAM also sets the shape. Measured
     // corpus: FO3/FNV ship OBND on 100 % of TREE records, so OBND sizes
     // them. Oblivion ships no OBND but carries BNAM *and* MODB on 100 % of
     // `.spt`-bearing records, so BNAM, which outranks MODB, sizes every
@@ -518,7 +514,7 @@ pub(super) fn parse_and_import_spt(
 
     let params = byroredux_spt::SptImportParams {
         leaf_texture_override,
-        fallback_texture: billboard_fallback.as_deref(),
+        billboard_texture: billboard_texture.as_deref(),
         bounds,
         wind,
         form_id,

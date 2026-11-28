@@ -493,46 +493,70 @@ fn placement_replaces_model_root_only_for_verified_games() {
     }
 }
 
-/// A TREE with no `ICON` (6 of 142 in Oblivion.esm, among them
-/// `ShrubDeadBush`) used to get the default white texture: the placeholder was
-/// a flat white card. Its `.spt` carries only a bark path, so the texture comes
-/// from the tree's own `trees\billboards\<stem>.dds`.
+/// The placeholder pictures each tree with its own
+/// `trees\billboards\<stem>.dds`; `ICON` is only a leaf or twig sheet. Pins
+/// that every vanilla `.spt` TREE in the three games has that image, including
+/// the 6 Oblivion records with no `ICON` at all (`ShrubDeadBush` among them),
+/// which would otherwise draw a flat white card.
 ///
-/// Env-gated like the other corpus pins: skips when Oblivion is not installed.
+/// Env-gated like the other corpus pins: skips a game that is not installed.
 #[test]
-fn oblivion_trees_without_icon_get_their_billboard_texture() {
-    let dir = std::env::var("BYROREDUX_OBL_DATA")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            "/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data".into()
-        });
-    let Ok(esm) = std::fs::read(dir.join("Oblivion.esm")) else {
-        eprintln!("oblivion_trees_without_icon: no game data, nothing checked");
-        return;
-    };
-    // The Dementia trees' billboards ship in the Shivering Isles archive.
-    let archives: Vec<_> = [
-        "Oblivion - Textures - Compressed.bsa",
-        "DLCShiveringIsles - Textures.bsa",
-    ]
-    .iter()
-    .filter_map(|n| byroredux_bsa::BsaArchive::open(&dir.join(n)).ok())
-    .collect();
-    if archives.is_empty() {
-        eprintln!("oblivion_trees_without_icon: no texture archive, nothing checked");
-        return;
+fn vanilla_spt_trees_all_have_a_billboard_texture() {
+    const ROOT: &str = "/mnt/data/SteamLibrary/steamapps/common";
+    let games: [(&str, &str, &str, &[&str]); 3] = [
+        (
+            "BYROREDUX_OBL_DATA",
+            "Oblivion/Data",
+            "Oblivion.esm",
+            // The Dementia trees' billboards ship in the Shivering Isles archive.
+            &[
+                "Oblivion - Textures - Compressed.bsa",
+                "DLCShiveringIsles - Textures.bsa",
+            ],
+        ),
+        (
+            "BYROREDUX_FO3_DATA",
+            "Fallout 3 goty/Data",
+            "Fallout3.esm",
+            &["Fallout - Textures.bsa"],
+        ),
+        (
+            "BYROREDUX_FNV_DATA",
+            "Fallout New Vegas/Data",
+            "FalloutNV.esm",
+            &["Fallout - Textures.bsa", "Fallout - Textures2.bsa"],
+        ),
+    ];
+    for (env, fallback, master, names) in games {
+        let dir = std::env::var(env)
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::Path::new(ROOT).join(fallback));
+        let Ok(esm) = std::fs::read(dir.join(master)) else {
+            eprintln!("[{master}] skip: no game data, nothing checked");
+            continue;
+        };
+        let archives: Vec<_> = names
+            .iter()
+            .filter_map(|n| byroredux_bsa::BsaArchive::open(dir.join(n)).ok())
+            .collect();
+        if archives.is_empty() {
+            eprintln!("[{master}] skip: no texture archive, nothing checked");
+            continue;
+        }
+        let index = byroredux_plugin::esm::records::parse_esm(&esm).expect("parse esm");
+        let mut checked = 0;
+        for tree in index.trees.values().filter(|t| t.has_speedtree_binary()) {
+            let path =
+                crate::cell_loader::tree_lod_legacy::billboard_texture_path(&tree.model_path)
+                    .expect("an .spt model");
+            assert!(
+                archives.iter().any(|a| a.contains(&path)),
+                "[{master}] TREE {:?} has no billboard texture '{path}'",
+                tree.editor_id
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "[{master}] the census found no .spt TREE");
+        eprintln!("[{master}] {checked} .spt TREE records have a billboard texture");
     }
-    let index = byroredux_plugin::esm::records::parse_esm(&esm).expect("parse esm");
-    let mut checked = 0;
-    for tree in index.trees.values().filter(|t| t.leaf_texture.is_empty()) {
-        let path = crate::cell_loader::tree_lod_legacy::billboard_texture_path(&tree.model_path)
-            .expect("an .spt model");
-        assert!(
-            archives.iter().any(|a| a.contains(&path)),
-            "TREE {:?} has no ICON and no billboard texture '{path}'",
-            tree.editor_id
-        );
-        checked += 1;
-    }
-    assert!(checked > 0, "the census fixture found no ICON-less TREE");
 }

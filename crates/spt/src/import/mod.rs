@@ -9,20 +9,25 @@
 //! ## What lands today (Phase 1.4 first ship)
 //!
 //! This importer ships the **placeholder fallback** described in the
-//! SpeedTree compatibility plan's section 1.7: a single yaw-billboard quad
-//! textured with the leaf texture. Strictly better than today's
-//! treeless cells:
+//! SpeedTree compatibility plan's section 1.7: a single yaw-billboard quad.
+//! Strictly better than treeless cells:
 //!
-//! - **Leaf texture** comes from (in priority order): the TREE
-//!   record's `ICON` field (passed via [`SptImportParams`]), the
-//!   `.spt` file's first relative leaf-texture tag (`4003`); absolute
-//!   exporter paths are rejected, leaving the renderer's missing-texture
-//!   placeholder reachable.
+//! - **Texture** comes from (in priority order): the tree's whole-plant
+//!   image `textures\trees\billboards\<stem>.dds`, when the caller found
+//!   it ([`SptImportParams::billboard_texture`]); else the TREE record's
+//!   `ICON`; else the `.spt` file's first relative leaf-texture tag
+//!   (`4003`; absolute exporter paths are rejected, leaving the renderer's
+//!   missing-texture placeholder reachable). The two leaf sources are
+//!   sheets of detached foliage, not pictures of a tree: stretched over the
+//!   quad they draw a crown with no trunk (Oblivion) or bare twig sprays
+//!   (the Fallout wasteland shrubs).
 //! - **Size** follows the TREE metadata precedence used by the live
 //!   importer: `OBND` extents, then `BNAM` width/height, then an
 //!   `MODB` radius-derived 1:2 silhouette, and finally the 256 × 512
-//!   game-unit default. Every source is clamped to the safe
-//!   `[16, 8192]` band.
+//!   game-unit default. With the whole-plant image the quad takes `BNAM`'s
+//!   width-to-height ratio, which the image is framed to, at the `OBND`
+//!   height (or `BNAM`'s own height without `OBND`). Every source is
+//!   clamped to the safe `[16, 8192]` band.
 //! - **Billboard mode** is `BsRotateAboutUp` (yaw-to-camera) — the
 //!   correct choice for tree imposters per the rendering plan.
 //! - **Alpha** is alpha-test (cutout) at threshold `0.5`. Leaf
@@ -68,18 +73,18 @@ use crate::scene::SptScene;
 /// produce a generic billboard.
 #[derive(Debug, Default, Clone)]
 pub struct SptImportParams<'a> {
-    /// Leaf billboard texture path. Sourced from the TREE record's
-    /// `ICON` sub-record. Wins over any leaf path discovered inside
-    /// the `.spt` itself (mods retexture trees by re-pointing TREE
-    /// ICON without rewriting the `.spt`).
+    /// Leaf texture path. Sourced from the TREE record's `ICON`
+    /// sub-record. Wins over any leaf path discovered inside the `.spt`
+    /// itself (mods retexture trees by re-pointing TREE ICON without
+    /// rewriting the `.spt`). Used only without a
+    /// [`billboard_texture`](Self::billboard_texture).
     pub leaf_texture_override: Option<&'a str>,
-    /// Last-resort texture, used only when neither `leaf_texture_override`
-    /// nor a relative leaf path inside the `.spt` supplies one. The cell
-    /// loader passes the tree's own `textures\trees\billboards\<stem>.dds`
-    /// imposter here, for TREE records authored without an `ICON` (6 of 142
-    /// in Oblivion.esm, e.g. `ShrubDeadBush`), so the placeholder shows the
-    /// original tree's silhouette instead of the engine's default white.
-    pub fallback_texture: Option<&'a str>,
+    /// The tree's whole-plant image,
+    /// `textures\trees\billboards\<stem>.dds`. The caller sets it only
+    /// when a loaded archive holds the file. It wins over both leaf sources,
+    /// because the placeholder stands in for the whole tree, and it makes
+    /// [`billboard_size`](Self::billboard_size) set the quad's shape.
+    pub billboard_texture: Option<&'a str>,
     /// Object bounds from the TREE record's `OBND` sub-record.
     /// `(min, max)` in Bethesda Z-up game units. This is the preferred
     /// placeholder-size source; when absent, sizing falls through to
@@ -118,8 +123,11 @@ pub struct SptImportParams<'a> {
     /// BNAM billboard width/height. Present on 100% of vanilla
     /// `.spt`-bearing TREE records across Oblivion, FO3 and FNV — not
     /// FO3/FNV-only, an earlier claim here was wrong (audit 2026-08-30).
-    /// Used as a fallback below OBND but above MODB. **Not** preferred over OBND despite
-    /// being authored "for the billboard specifically": corpus check
+    /// The Construction Set wiki's `Tree` page calls these the billboard
+    /// dimensions, so with a [`billboard_texture`](Self::billboard_texture)
+    /// their ratio shapes the quad (FO3 `OasisElm02`: 1551 × 815 image
+    /// frame against an 866-wide OBND). Otherwise used as a fallback below
+    /// OBND but above MODB. Its **height** is not preferred over OBND: corpus check
     /// on FNV/FO3 (#1002, 2026-05-13) showed BNAM encodes a
     /// distance-imposter quad size that *clamps* tall trees — e.g.
     /// `WhiteOak01` OBND `802×1567` vs BNAM `768×768`, `Pine01` OBND
@@ -185,33 +193,32 @@ pub fn import_spt_scene(
     params: &SptImportParams,
     pool: &mut StringPool,
 ) -> ImportedScene {
-    // Resolve leaf texture: TREE.ICON wins, .spt's tag 4003 next.
+    // The whole-plant image wins. Without one: TREE.ICON, then .spt's tag 4003.
     // "First wins" on duplicate tag-4003 entries: vanilla `.spt` files
     // emit at most one leaf texture tag, but mod content occasionally
     // ships several. The first one is the SpeedTree exporter's primary
     // — later entries (when present) are LOD-tier alternates that the
     // placeholder doesn't render at distance anyway. See #997.
-    let leaf_texture: Option<String> =
-        params
-            .leaf_texture_override
-            .map(|s| s.to_string())
-            .or_else(|| {
-                scene
-                    .leaf_textures()
-                    .first()
-                    .copied()
-                    .filter(|path| is_relative_texture_path(path))
-                    .map(str::to_string)
-            })
-            .or_else(|| params.fallback_texture.map(str::to_string));
+    let quad_texture: Option<String> = params
+        .billboard_texture
+        .or(params.leaf_texture_override)
+        .map(str::to_string)
+        .or_else(|| {
+            scene
+                .leaf_textures()
+                .first()
+                .copied()
+                .filter(|path| is_relative_texture_path(path))
+                .map(str::to_string)
+        });
 
-    let texture_handle: Option<FixedString> = leaf_texture
+    let texture_handle: Option<FixedString> = quad_texture
         .as_deref()
         .filter(|s| !s.is_empty())
         .map(|s| pool.intern(s));
 
-    // Compute billboard size through the documented OBND → BNAM → MODB →
-    // default precedence. OBND width tracks X and height tracks Z
+    // Compute billboard size: the image-framed rule when the whole-plant
+    // image is used, else OBND → BNAM → MODB → default. OBND width tracks X and height tracks Z
     // (Bethesda Z-up; the importer converts the retained bounds to Y-up
     // below).
     let (bb_width, bb_height) = compute_billboard_size(params);
@@ -270,7 +277,9 @@ pub fn import_spt_scene(
 
 /// Pick a billboard size for the placeholder.
 ///
-/// Returns `(width, height)` in game units. Precedence:
+/// Returns `(width, height)` in game units. With the whole-plant image,
+/// [`image_framed_size`] decides when `BNAM` is usable. Otherwise, and for
+/// the leaf-sheet quad, precedence is:
 /// 1. **OBND** (`params.bounds`) — width is the X extent, height the
 ///    Z extent (Bethesda Z-up). FO3/FNV TREE records ship this on
 ///    100 % of vanilla content.
@@ -296,6 +305,11 @@ pub fn import_spt_scene(
 /// the next tier rather than clamping to itself (`f32::clamp` passes NaN
 /// straight through). See [`clamp_billboard_extent`].
 fn compute_billboard_size(params: &SptImportParams) -> (f32, f32) {
+    if params.billboard_texture.is_some()
+        && let Some(size) = image_framed_size(params)
+    {
+        return size;
+    }
     // Every tier goes through `clamp_billboard_extent`, so a non-finite
     // field falls through instead of poisoning the quad (#3529). OBND
     // reaches the cell route as `i16`→`f32` and cannot be NaN today, but
@@ -319,6 +333,27 @@ fn compute_billboard_size(params: &SptImportParams) -> (f32, f32) {
             return (width, height);
         }
     (DEFAULT_BILLBOARD_WIDTH, DEFAULT_BILLBOARD_HEIGHT)
+}
+
+/// Quad size for the whole-plant image: `BNAM`'s width-to-height ratio, which
+/// the image is framed to, at the `OBND` height (`BNAM`'s own height without
+/// one). Keeping the OBND height leaves tree heights as the leaf-sheet quad
+/// had them. Most vanilla FO3 trees author the two heights equal; `Pine01`
+/// and `WhiteOak01` do not, and which height the original gives their near
+/// model is unverified. `None` without a positive, finite `BNAM`.
+fn image_framed_size(params: &SptImportParams) -> Option<(f32, f32)> {
+    let (frame_width, frame_height) = params
+        .billboard_size
+        .filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0)?;
+    let height = params
+        .bounds
+        .map(|(min, max)| max[2] - min[2])
+        .filter(|h| h.is_finite() && *h > 0.0)
+        .unwrap_or(frame_height);
+    Some((
+        clamp_billboard_extent(height * (frame_width / frame_height))?,
+        clamp_billboard_extent(height)?,
+    ))
 }
 
 /// Construct a minimal `ImportedNode` for the placeholder root.
@@ -566,40 +601,60 @@ mod tests {
     }
 
     #[test]
-    fn fallback_texture_is_the_last_resort() {
-        let tex = |imported: &ImportedScene, pool: &StringPool| {
-            imported.meshes[0]
-                .material
-                .textures
-                .base_color
-                .and_then(|h| pool.resolve(h).map(|s| s.to_string()))
-        };
-        let fallback = Some("textures\\trees\\billboards\\shrubdeadbush.dds");
-
-        // Nothing else authored: the fallback is the texture.
-        let mut pool = StringPool::new();
-        let params = SptImportParams {
-            fallback_texture: fallback,
-            ..Default::default()
-        };
-        let imported = import_spt_scene(&empty_scene(), &params, &mut pool);
-        assert_eq!(tex(&imported, &pool).as_deref(), fallback);
-
-        // A relative leaf path inside the .spt outranks it.
-        let mut pool = StringPool::new();
+    fn billboard_texture_wins_over_both_leaf_sources() {
+        let image = "textures\\trees\\billboards\\whiteoak01.dds";
         let scene = scene_with_tag(4003, SptValue::String("trees\\insidespt.dds".to_string()));
-        let imported = import_spt_scene(&scene, &params, &mut pool);
-        assert_eq!(tex(&imported, &pool).as_deref(), Some("trees\\insidespt.dds"));
-
-        // So does the TREE.ICON override.
         let mut pool = StringPool::new();
         let params = SptImportParams {
             leaf_texture_override: Some("trees\\leaves\\icon.dds"),
-            fallback_texture: fallback,
+            billboard_texture: Some(image),
             ..Default::default()
         };
-        let imported = import_spt_scene(&empty_scene(), &params, &mut pool);
-        assert_eq!(tex(&imported, &pool).as_deref(), Some("trees\\leaves\\icon.dds"));
+        let imported = import_spt_scene(&scene, &params, &mut pool);
+        let texture = imported.meshes[0]
+            .material
+            .textures
+            .base_color
+            .and_then(|h| pool.resolve(h).map(str::to_string));
+        assert_eq!(texture.as_deref(), Some(image));
+    }
+
+    /// The image is framed to BNAM, so the quad takes BNAM's ratio at the
+    /// OBND height. Values are vanilla records.
+    #[test]
+    fn billboard_texture_shapes_the_quad_to_bnam_at_obnd_height() {
+        let framed = |obnd: Option<(f32, f32)>, bnam: Option<(f32, f32)>| {
+            compute_billboard_size(&SptImportParams {
+                billboard_texture: Some("billboard.dds"),
+                bounds: obnd.map(|(w, h)| ([-w * 0.5, -w * 0.5, 0.0], [w * 0.5, w * 0.5, h])),
+                billboard_size: bnam,
+                ..Default::default()
+            })
+        };
+        // FO3 OasisElm02: equal heights, much wider than OBND.
+        let elm = framed(Some((866.0, 815.0)), Some((1550.0, 815.0)));
+        assert_eq!(elm, (1550.0, 815.0));
+        // FO3 Pine01: square image keeps the OBND height.
+        assert_eq!(framed(Some((766.0, 1277.0)), Some((768.0, 768.0))), (1277.0, 1277.0));
+        // Oblivion authors no OBND: BNAM as it stands.
+        assert_eq!(framed(None, Some((950.0, 950.0))), (950.0, 950.0));
+        // No usable BNAM: the ordinary precedence.
+        assert_eq!(framed(Some((100.0, 800.0)), None), (100.0, 800.0));
+        for bad in [(0.0, 768.0), (768.0, 0.0), (f32::NAN, 768.0), (768.0, f32::INFINITY)] {
+            assert_eq!(framed(Some((100.0, 800.0)), Some(bad)), (100.0, 800.0), "{bad:?}");
+        }
+    }
+
+    /// The leaf-sheet quad is not framed to BNAM, so OBND still sizes it.
+    #[test]
+    fn leaf_sheet_quad_keeps_the_obnd_precedence() {
+        let size = compute_billboard_size(&SptImportParams {
+            leaf_texture_override: Some("icon.dds"),
+            bounds: Some(([-433.0, -433.0, 0.0], [433.0, 433.0, 815.0])),
+            billboard_size: Some((1550.0, 815.0)),
+            ..Default::default()
+        });
+        assert_eq!(size, (866.0, 815.0));
     }
 
     #[test]
