@@ -265,11 +265,12 @@ pub(crate) fn step_toward_detailed(
             }
             None => desired,
         };
-        let sweep = |desired_translation: Vec3| {
+        // `from` is how far from the actor's current feet the sweep starts.
+        let sweep = |from: Vec3, desired_translation: Vec3| {
             pw.move_character(byroredux_physics::CharacterMoveParams {
                 capsule_half_height: LOCOMOTION_NPC_CAPSULE_HALF_HEIGHT,
                 capsule_radius: LOCOMOTION_NPC_CAPSULE_RADIUS,
-                position: Vec3::new(current.x, current.y + lift, current.z),
+                position: Vec3::new(current.x, current.y + lift, current.z) + from,
                 desired_translation,
                 dt,
                 max_slope_climb_deg: LOCOMOTION_NPC_MAX_SLOPE_DEG,
@@ -281,7 +282,25 @@ pub(crate) fn step_toward_detailed(
                 kcc_offset_bu: LOCOMOTION_NPC_KCC_OFFSET_BU,
             })
         };
-        let mut result = sweep(desired);
+        // #7454 — a sweep moves in a straight line, so where the ground bends away it ends a little above
+        // it, and past Rapier's 0.05-unit ground tolerance that reads as airborne. How far above grows with
+        // the step: the Moth priest's ramp held at long frames and let him through at short ones. A walker
+        // that had support under it is lowered back on, by no more than the step it took. Left airborne,
+        // the move goes to the ledge fallback ray below, which reads the floor under the capsule's centre
+        // and on a slope sets the feet down inside it.
+        let supported = probe.is_some();
+        let settle = |mut moved: byroredux_physics::CharacterMoveResult| {
+            let reach = requested.min(LOCOMOTION_NPC_STEP_HEIGHT);
+            if !moved.grounded && supported && reach > 1e-6 {
+                let lowered = sweep(moved.translation, Vec3::NEG_Y * reach);
+                if lowered.grounded {
+                    moved.translation += lowered.translation;
+                    moved.grounded = true;
+                }
+            }
+            moved
+        };
+        let mut result = settle(sweep(Vec3::ZERO, desired));
         // AIP-WALK-003 — the support correction above is a *descent* request whenever the capsule rests a
         // little above its contact band, and the support ray reads the floor under the feet, not the slope
         // ahead. Into a climbable upslope the downward part cancels the climb: on the Moth catacombs'
@@ -291,9 +310,8 @@ pub(crate) fn step_toward_detailed(
         if desired.y < 0.0 && requested > 1e-6 {
             let headway = |t: Vec3| Vec3::new(t.x, 0.0, t.z).length();
             if headway(result.translation) < requested * LOCOMOTION_BLOCKED_FRACTION {
-                let retry = sweep(horizontal);
-                // Grounded only: an airborne result sends the ledge fallback ray up from
-                // 256 units over the feet, and under a low ceiling that lands on the roof.
+                let retry = settle(sweep(Vec3::ZERO, horizontal));
+                // Grounded only: see `settle` for what the fallback ray does with an airborne move.
                 if retry.grounded && headway(retry.translation) > headway(result.translation) {
                     result = retry;
                 }
@@ -635,6 +653,59 @@ mod stuck_tests {
             pos = next;
         }
         assert!(pos.x > 150.0 && pos.y > 100.0, "the walker should be well up the ramp, stood at {pos:?}");
+    }
+
+    /// #7454 — a ramp whose slope eases toward its top (47, 40 and 30 degrees, then flat; limit 50), walked
+    /// with the step lengths a wall clock gives. A sweep moves in a straight line, so past a bend it ends a
+    /// little above the surface; once that passed Rapier's 0.05-unit ground tolerance the climbing retry was
+    /// thrown away and the walker stood at the bend for good. How far above grows with the step, so the Moth
+    /// priest's ramp held at long frames and let him through at short ones. The same airborne reading on the
+    /// first sweep sent the walker to the fallback ray, which set it down below where it was standing.
+    #[test]
+    fn an_npc_reaches_the_top_of_an_easing_ramp_with_uneven_step_lengths() {
+        use super::step_toward_detailed;
+        use byroredux_core::math::{Quat, Vec3};
+
+        let walk = |frames: &[f32]| {
+            let mut pw = byroredux_physics::PhysicsWorld::new();
+            let _floor = pw.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+            let mut foot = Vec3::new(40.0, 0.0, 0.0);
+            for (degrees, length) in [(47.0_f32, 60.0_f32), (40.0, 40.0), (30.0, 40.0)] {
+                let angle = degrees.to_radians();
+                let along = Vec3::new(angle.cos(), angle.sin(), 0.0);
+                let normal = Vec3::new(-angle.sin(), angle.cos(), 0.0);
+                let _facet = pw.spawn_fixed_cuboid_rotated(
+                    Vec3::new(length / 2.0, 5.0, 200.0),
+                    foot + along * (length / 2.0) - normal * 5.0,
+                    Quat::from_rotation_z(angle),
+                );
+                foot += along * length;
+            }
+            let _top = pw.spawn_fixed_cuboid(Vec3::new(300.0, 5.0, 200.0), foot + Vec3::new(300.0, -5.0, 0.0));
+            let goal_x = foot.x + 100.0;
+            let mut pos = Vec3::new(-60.0, super::LOCOMOTION_NPC_KCC_OFFSET_BU, 0.0);
+            // 600 steps is several times what the walk needs at any of these lengths.
+            for dt in frames.iter().cycle().take(600) {
+                if pos.x >= goal_x - 1.0 {
+                    break;
+                }
+                let (next, _, _) = step_toward_detailed(pos, Quat::IDENTITY, Vec3::new(goal_x, pos.y, 0.0), *dt, 108.0, Some(&pw));
+                assert!(next.y > pos.y - 1.0, "step lengths {frames:?}: climbing, the walker was set down from {pos:?} to {next:?}");
+                pos = next;
+            }
+            (pos, goal_x, foot.y)
+        };
+
+        let steady: [&[f32]; 5] = [&[1.0 / 120.0], &[1.0 / 60.0], &[1.0 / 30.0], &[1.0 / 20.0], &[1.0 / 10.0]];
+        // The lengths logged at the wedge (28 to 33 Hz) with the two hitches that ended it, and a worse mix.
+        let uneven: [&[f32]; 2] = [&[0.0298, 0.0315, 0.0362, 0.0366, 0.0350, 0.1186, 0.1470], &[1.0 / 500.0, 1.0 / 15.0, 1.0 / 60.0, 1.0 / 25.0]];
+        for frames in steady.into_iter().chain(uneven) {
+            let (pos, goal_x, top) = walk(frames);
+            assert!(
+                pos.x >= goal_x - 1.0 && pos.y > top - 1.0,
+                "step lengths {frames:?}: the walker should be over the top (x {goal_x}, y {top}), stood at {pos:?}"
+            );
+        }
     }
 
     /// AIP-WALK-003 — the airborne fallback ray starts at the capsule's centre, so a roof over a low ceiling
