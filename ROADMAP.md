@@ -20,13 +20,10 @@ commit. Live state only: when something closes, it becomes a one-liner under
 
 ## Status
 
-**Last session close:** Session 120, 2026-11-24. Workspace numbers (tests, LOC,
+**Last session close:** Session 121, 2026-11-28. Workspace numbers (tests, LOC,
 files, issue dirs) live in [Project Stats](#project-stats) only.
 
-**Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the bin crate's 1.96 MSRV (wasmtime 49). CI on
-`main` went green early in Session 113 (clippy, the smoke-gate contract loop and the ABBA lock-order job, red since
-Session 110–112; last green `59547dbb4`) and red again with M65: the plugin example ceiling, an unregistered
-`Sneaking` debug component, and two M65 gates outside the contract loop. The Session 113 closeout fixes all three. The bench-of-record below (`d9a201c71`, 2026-10-22) shows HEAD 1–9% slower than the
+**Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the bin crate's 1.96 MSRV (wasmtime 49). The bench-of-record below (`d9a201c71`, 2026-10-22) shows HEAD 1–9% slower than the
 outgoing record under a same-machine control (R6a-regress-23). Its older **R6a-regress-22** was the bench camera
 moving with `b9e961eeb`'s spawn ladder, not renderer code (#5128); a small residual stays open — the top-of-frame
 all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half of closed #4606/#5117).
@@ -84,7 +81,7 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
 - **Save/load.** Full-ECS snapshot with validation gates, atomic write and
   live load-apply (M45/M45.1).
 - **Audio.** kira spatial audio: footsteps, ambient, per-cell reverb, water routing (M44);
-  game music on Oblivion / FO3 / FNV ([music.md](docs/engine/music.md), #6860).
+  game music on Oblivion / FO3 / FNV ([music.md](docs/engine/music.md), #6860) and authored Skyrim / FO4 location and battle music; xWMA effects, voices and music decode in process ([PRD](docs/prd/xwma-audio.md), #7411 open).
 - **UI.** Ruffle-hosted Scaleform menus with Skyrim (AVM1) and FO4 (AVM2) host
   profiles (R4). Native MenuXml HUDs for Oblivion/FO3/FNV, and the vanilla
   Skyrim/FO4 `hudmenu.swf` via `--hud` (M48.4–M48.7). `PlayBink` movies play full screen, decoded in
@@ -104,8 +101,8 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
   speaking and numbers the replies; the dialogue layers and voice are live
   ([`dialogue-trees.md`](docs/engine/dialogue-trees.md)).
 - Starfield CDB materials: `.mat` texture slots merge from the streaming CDB
-  index (`224a19372`, `18fce7e43`); opacity, roughness, metalness and occlusion
-  are not used yet (#7419).
+  index (`224a19372`, `18fce7e43`), and opacity, roughness and metalness are used
+  (#7421, #7422); ambient occlusion is not (#7423, under #7419).
 - Texture streaming (M39) is off by default (`render.texture_streaming`) until its open gates close:
   the A11 reflection A/B, a clean FO4 A9 soak and the default flip
   ([results](docs/engine/texture-streaming.md#12-measured-results-2026-11-04)).
@@ -118,6 +115,7 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
   ([`charal-oblivion-ruleset.md`](docs/engine/charal-oblivion-ruleset.md)).
 
 **Active focus.**
+- Two approved PRDs are in their survey phase: real 3D `.spt` trees ([PRD](docs/prd/speedtree-geometry.md), #7445; trees still draw as one stand-in quad) and [character movement](docs/prd/character-movement.md) (#7435).
 - The [playable vertical slice](#playable-vertical-slice) is **complete**
   (P0–P5, closed 2026-10-01). Its follow-ons are listed there; none of them
   blocks the slice.
@@ -189,7 +187,7 @@ baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier histogram pas
 | MedTek Research 01 | 0 / 0 (0 / 0) | 27.73 / 16.36 |
 | FO4 Dugout Inn | 0 / 1 (0 / 0.01) | 15.51 / 12.40 |
 
-The baseline is 1466 commits old at the Session 119 close (Session 108's Phase 2 exit A13
+The baseline is 1600 commits old at the Session 121 close (Session 108's Phase 2 exit A13
 last checked cost against it); re-run `scripts/m-light-baselines.sh` before citing it.
 
 ### Texture streaming (M39)
@@ -223,9 +221,9 @@ Music sources come from `cargo run --release -p byroredux-plugin --example music
 | Oblivion          | BSA v103      | **100%** (9 612 / 9 612) · recover 100% — includes the eight vanilla DLC archives (2026-09-07, #3925) | Interior (Anvil Heinrich Oaken Halls). Exterior Tamriel `(0,0)` r1 passes the image-health and environment-value gates ([`exterior-readiness-plan.md`](docs/engine/exterior-readiness-plan.md)). Distant LOD (M35, measured 2026-11-19): terrain, `_far.nif` placements and tree cards resident at the boundary fixture with no overlap or churn, and no tree moat (first counted 2026-11-27, #7431; the gate counts no placement moat). Actor values (re-measured 2026-11-19): index coverage 70 / 70; `NPC_` 2 482 / 2 482 and `CREA` 914 / 914 carry all 33 standard values; 10 / 10 consumers read them; 72 / 72 engine identities round-trip, and a save loads live in both directions across a changed plugin set. | 1 972 cell `XCMT`, 44 worldspace `SNAM`, 142 region `RDMD` (base + 9 DLC plugins; Shivering Isles is merged into `Oblivion.esm`); 28 tracks in `public`/`dungeon`/`explore`/`battle`/`special`, none in an archive (2026-11-13) **Coverage:** source 100 %, playable 100 % (1 919 cells, 39 worldspaces, 128 regions). | 9 Bink 1, 9 decode; start sequence: four logos + `Oblivion iv logo.bik` | — (wave 2, #6668) | **16 of 21 skills fed; 18 of 26 UESP actions** (combat 8 / 8, magic 6 / 8, stealth 4 / 10; re-measured 2026-11-22, skill-use leveling SHIPPED with 15 of 15 Phase 0 verify items closed ([PRD](docs/prd/oblivion-skill-use-leveling.md) §8); #7051, #7081, #7055, #7054, #7056 — [`skill-use.md`](docs/engine/skill-use.md) §3 lists what is unfed and why). Player cast (SHIPPED 2026-11-22): 6 of 6 schools fed, 8 of 8 refusals with a named test ([PRD](docs/prd/player-spellcasting.md) §8). Player bow: 2 of 2 games shoot and damage (Oblivion, Skyrim), 7 of 7 refusals with a named test, Marksman fed, Skyrim Archery unfed ([PRD](docs/prd/player-archery.md) §8) |
 | Fallout 3         | BSA v104      | 100% (17 172 across 6 archives, base + 5 DLC; 2026-08-28) | Interior (Megaton, 929 REFRs). Exterior wired. Distant LOD (M35, measured 2026-11-19): Wasteland draws terrain, `blocks\` quads and `.dtl` trees (108 of 108 `.dtl` files parse); straddling level-4 quads are holed per cell and alpha tested against their atlas (2026-11-27, DLOD-OBJ-005, -008): object moat 0 at Wasteland `(0,0)` at radius 3 and the default radius; level-8 quads touching resident ground are still dropped whole. The `.dtl` trees are retired per cell, with no tree moat or overlap there, standing or crossing cells (2026-11-27, #7431; [PRD](docs/prd/distant-lod-completion.md) §3.2). The MegatonWorld boundary fixture draws no object quad, so its `object_moat_cells=112` does not measure the Wasteland's join. | 616 cell `XCMO`, 19 worldspace `ZNAM`, 0 region `RDMO`, plus 17 legacy cell `XCMT` and 2 region `RDMD` (base + 5 DLC); 31 music types: 22 files and 6 folders resolve, 2 missing, 1 silent (`1NoMusic`); all five default music objects resolve, the two the executable reads (Default, Battle) among them; its stings are the `MUSDeath` / `MUSSuccess` sounds (#6901) (2026-11-13) **Coverage:** source 100 %; playable 99.8 % of cells, 93.3 % of music types, all default objects. | 35 Bink 1, 35 decode; no launch sequence, new-game `Fallout INTRO Vsk.bik` (#6897) | — (wave 2, #6668) | — (not a skill-use game) |
 | Fallout New Vegas | BSA v104      | 100% (20 746 across all 11 mesh-bearing archives; 2026-08-28) | Interior (Prospector Saloon, a bench-of-record scene). Exterior 7×7; Lake Mead water traversal (W1). Distant LOD (M35, measured 2026-11-19): terrain and `blocks\` quads resident with no overlap; straddling quads are holed per cell and alpha tested against their atlas (2026-11-27, DLOD-OBJ-005, -008): object moat 52 → 0 at the boundary fixture. On the map's west edge, at `(-18,0)` default radius, the 164 moat cells counted equal the number of cells there with no authored `blocks\` file. Reversed-Z far-decade depth codes (2026-11-07, 100 000–400 000 BU, pinned pose, before → after): 407 → 6 427. | 394 cell `XCMO`, 6 worldspace `ZNAM`, 44 region `RDSB` + 11 `RDSI` (base + 9 DLC); 29 music types: 15 files resolve, 13 missing (the `Default*` folders and death / success stings are not shipped), 1 silent; 144 media sets, all 362 track paths resolve; 101 controllers, 689 audio markers (2026-11-13) **Coverage:** source 100 % (audio-marker areas by faction presence and relation, #6904, #6906; 6 silent while no faction actor is found); playable 100 % of marker sets and battle sets, 0 % of cell and default music: the `Default*` folders are not shipped, silent in the original too (#6900). | 1 Bink 1 (`FNVIntro.bik`), decodes; no start sequence | 10 of 49 menus: S2 3 (HUD, dialogue, message box) · S3 7 · S4 39 (2026-11-17, `ui.coverage`) | — (not a skill-use game) |
-| Skyrim SE         | BSA v105 LZ4  | 100% (**33 468** across 8 archives — the two base + `_ResourcePack` + five CC/AE + `Animations`; #3712 added the 44-NIF Animations archive, re-measured 2026-09-29) | Interior (WhiterunBanneredMare, a bench-of-record scene, with equipped named NPCs). Exterior Tamriel with `.btr`/`.bto` LOD. `.btt` tree LOD too, no object or tree moat at the boundary fixture (M35, measured 2026-11-19). Reversed-Z far-decade depth codes (2026-11-07, 100 000–400 000 BU, pinned pose, before → after): 14 → 119, from about 120 samples. MQ101 plays end-to-end. **Hand-reader cohort** (2026-11-24, baseline `66668ed4b`): 776 / 785 unique attachments admitted by the VM (98.9%), comprising `TrapOilPool` 733 / 733 and `TrapExplosiveGas` 43 / 43. `TG02Beehive` 0 / 7 stops at `ModObjectiveGlobal` and `TGTQ04BannerBurnScript` 0 / 2 stops at `PlayGamebryoAnimation`, both in `OnDestructionStageChanged`. [Census method](docs/prd/hand-equipment.md#8-metrics). | — xWMA; separate PRD (MUS-NG-001) | 1 Bink 1 (`BGS_Logo.bik`, the start sequence), decodes | 27 of 46 menus: S1 24 (3 fed: HUD, dialogue, message box) · S3 3 · S4 19 (2026-11-17, `ui.coverage`) | — (not a skill-use game) |
-| Skyrim LE         | BSA v104 zlib | 100% (**22 466 / 22 466**, `Skyrim - Meshes.bsa`; gated since fb8173fe0) | Parse only. | — xWMA; separate PRD (MUS-NG-001) | — (not measured) | — (wave 2, #6668) | — (not a skill-use game) |
-| Fallout 4         | BA2 v1/v7/v8  | **100.00%** (**235 082 / 235 082**) · recover 100% — all 8 mesh-bearing archives, including 9 073 `.bto`/`.btr` LOD meshes (2026-08-29, #3466) | Interior (MedTekResearch01 and Dugout Inn, bench-of-record scenes). CSG precombines (M49). Commonwealth exterior streaming. `.btr`/`.bto` distant LOD with no object moat at the boundary fixture (M35, measured 2026-11-19). Reversed-Z far-decade depth codes (2026-11-07, 100 000–400 000 BU, pinned pose, before → after): 498 → 22 920. | — xWMA; separate PRD (MUS-NG-001) | 14 Bink 2 + 1 mod Bink 1, 15 decode; start sequence `GameIntro_V3_B.bk2` | — (wave 2, #6668) | — (not a skill-use game) |
+| Skyrim SE         | BSA v105 LZ4  | 100% (**33 468** across 8 archives — the two base + `_ResourcePack` + five CC/AE + `Animations`; #3712 added the 44-NIF Animations archive, re-measured 2026-09-29) | Interior (WhiterunBanneredMare, a bench-of-record scene, with equipped named NPCs). Exterior Tamriel with `.btr`/`.bto` LOD. `.btt` tree LOD too, no object or tree moat at the boundary fixture (M35, measured 2026-11-19). Reversed-Z far-decade depth codes (2026-11-07, 100 000–400 000 BU, pinned pose, before → after): 14 → 119, from about 120 samples. MQ101 plays end-to-end. **Hand-reader cohort** (2026-11-24, baseline `66668ed4b`): 776 / 785 unique attachments admitted by the VM (98.9%), comprising `TrapOilPool` 733 / 733 and `TrapExplosiveGas` 43 / 43. `TG02Beehive` 0 / 7 stops at `ModObjectiveGlobal` and `TGTQ04BannerBurnScript` 0 / 2 stops at `PlayGamebryoAnimation`, both in `OnDestructionStageChanged`. [Census method](docs/prd/hand-equipment.md#8-metrics). | Authored location and battle music plays (xWMA); selection order provisional ([music.md](docs/engine/music.md)); exterior playback and combat takeover checked on a live audio backend (`0ee86586a`, [smoke](docs/smoke-tests/xwma-music.sh)); source coverage not published, #7416 open | 1 Bink 1 (`BGS_Logo.bik`, the start sequence), decodes | 27 of 46 menus: S1 24 (3 fed: HUD, dialogue, message box) · S3 3 · S4 19 (2026-11-17, `ui.coverage`) | — (not a skill-use game) |
+| Skyrim LE         | BSA v104 zlib | 100% (**22 466 / 22 466**, `Skyrim - Meshes.bsa`; gated since fb8173fe0) | Parse only. | — (music not verified on LE) | — (not measured) | — (wave 2, #6668) | — (not a skill-use game) |
+| Fallout 4         | BA2 v1/v7/v8  | **100.00%** (**235 082 / 235 082**) · recover 100% — all 8 mesh-bearing archives, including 9 073 `.bto`/`.btr` LOD meshes (2026-08-29, #3466) | Interior (MedTekResearch01 and Dugout Inn, bench-of-record scenes). CSG precombines (M49). Commonwealth exterior streaming. `.btr`/`.bto` distant LOD with no object moat at the boundary fixture (M35, measured 2026-11-19). Reversed-Z far-decade depth codes (2026-11-07, 100 000–400 000 BU, pinned pose, before → after): 498 → 22 920. | Authored location and battle music plays (xWMA); selection order provisional ([music.md](docs/engine/music.md)); exterior playback and combat takeover checked on a live audio backend (`0ee86586a`, [smoke](docs/smoke-tests/xwma-music.sh)); source coverage not published, #7416 open | 14 Bink 2 + 1 mod Bink 1, 15 decode; start sequence `GameIntro_V3_B.bk2` | — (wave 2, #6668) | — (not a skill-use game) |
 | Fallout 76        | BA2 v1        | **100%** (**102 980 / 102 980**; re-measured 2026-10-03 (#4628) over 5 of the 20 mesh-bearing archives (Meshes, StaticMeshes, both `GeneratedMeshes`, Startup) — #3461 (2026-09-02) closed the 3 056-NIF truncation tail the 2026-08-29 sweep found, so the old `GeneratedMeshes02` 0.00% / `GeneratedMeshes01` 95.03% split no longer exists) | Parse only. | — Wwise banks (MUS-NG-005) | 4 Bink 2, 4 decode; out of scope (BIK-NG-005) | — (out of M48: no cell loads) | — (not a skill-use game) |
 | Starfield         | BA2 v2/v3 LZ4 | **100.00%** (**120 543 / 120 543**) · recover 100% — all 13 mesh-bearing archives (2026-09-24, #4440) | Walkable Cydonia interior. `BSWeakReferenceNode` still leaves an undecoded remainder in `starfield_tail`; the 100% is recovery, not decode. | — Wwise banks (MUS-NG-005) | 36 Bink 2, 36 decode; start sequence `BGS_LOGO_1080p_BinkVersion.bk2` | — (out of M48, PRD Q6) | — (not a skill-use game) |
 
@@ -562,13 +560,13 @@ it; the full list as it stood on 2026-09-29 (open and closed) is in
   is +0.5–1.2 ms on Cornell, Whiterun and MedTek, unattributed (742-commit
   window: ReSTIR `c2647d468` / `17e0b7464` / `6110b6078`, GI sampling `0b56f1133`,
   SVGF history `1092b5b9e` / `24eb7dba8`, cloud-shadow map `c231f5b5f`). Next:
-  bisect Cornell `gpu_main`. The record is 1966 commits old at the Session 119
+  bisect Cornell `gpu_main`. The record is 2100 commits old at the Session 121
   close (renderer paths since: the ray budget's tier-0 exit `2c0ef3394`, exterior fog height `ac558feb7`, render-layer depth bias `0c118907c`, explicit LODs on streamed textures `f754eee28`, synthetic parallax `51ce1c2f9` (off by default), cloud deck drift `ea1f464b9`, shadow filter `0999490b9` and its reach `a2180dd18`,
   shadow-ray cosine weighting `55ba81e20`, ReSTIR taint `bed162262`, water waves/shores
   `7dd294ee3`, geometry-pool caps and admission tiers `bb97be77c` / `22d6e1a80`, terrain
   softening `e71451d08`, the fire local grid `d3e3acc7b`, M-LIGHT GI energy `6f43c9bd4`
   and ray offsets `49324fc95`, M39's mip-range upload path `073e3af53` / `494d077b2` with
-  streaming off), the sky IBL probe and traced sky occlusion `84104564e` / `5f51748d5`, terrain displacement patches and their BLAS `84f04205f` / `ff339f658`, the 4.3 level selector `1fecf6447` and residual parallax `d4fcb4c69`, the alpha-aware sky-occlusion walk `481b84689`, and the helper-lane ray skip `d9d119733`; none was re-benched, so re-run before citing it.
+  streaming off), the sky IBL probe and traced sky occlusion `84104564e` / `5f51748d5`, terrain displacement patches and their BLAS `84f04205f` / `ff339f658`, the 4.3 level selector `1fecf6447` and residual parallax `d4fcb4c69`, the alpha-aware sky-occlusion walk `481b84689`, and the helper-lane ray skip `d9d119733`, Session 121's sky ground ambient `b2843ee62`, parallax depth march `4ed8103f6` and grass root angles `0392c0d1e`; none was re-benched, so re-run before citing it.
 - [ ] **Papyrus interpreter: what the frame budget does not bound** (#5764).
   #5763 gave the four exclusive `Update` systems a shared 10 000-statement
   frame allowance (runaway frame 13.6 → 1.4 ms; a never-ending handler dies at
@@ -647,6 +645,8 @@ performance finding. The measured knob table is in
   native race and sex page ([ui.md](docs/engine/ui.md#race-menu-gui-page-002--003));
   `Fragment_11`'s `AddRaceSpells()` lowers onto the player's RACE `SPLO` set (#4415,
   `9813af435`). No live replay has re-checked either; the gate is open (#6667).
+- [ ] **Not yet checked on screen** (*tracked here only*): the tree stand-in's whole-plant billboard (`50abc1c22`) and per-blade grass root angles (`0392c0d1e`).
+- [ ] **Oblivion exterior CELLs without `XCLC` are skipped with all their references** ([#7452](https://github.com/matiaszanolli/ByroRedux/issues/7452)).
 - [ ] **A scripted Disable() on a resident reference takes effect on the next
   cell load only** — needs per-placement GPU/physics teardown. The enable edge
   is live for objects only (`cell_loader::enabled`); a disabled actor still waits for a load (*tracked here only*).
@@ -702,16 +702,16 @@ performance finding. The measured knob table is in
 
 ## Project Stats
 
-Workspace counts at the Session 120 close (2026-11-24, `54d314395`). The NIF sweeps retain their measurement dates below.
+Workspace counts at the Session 121 close (2026-11-28, `18b998998`). The NIF sweeps retain their measurement dates below.
 
 | Metric                                  | Value                        |
 |-----------------------------------------|------------------------------|
-| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 023 870 |
-| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 085 817 |
-| Source files (tracked `.rs`, excl. `third_party/`) | 1960 total · 1844 outside `tests/` dirs |
+| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 033 381 |
+| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 101 500 |
+| Source files (tracked `.rs`, excl. `third_party/`) | 1993 total · 1867 outside `tests/` dirs |
 | Workspace members                       | 40 (count the `[workspace] members` block only; 35 crates — `video`, `bink2`, `binkaudio` joined in Session 111, `native-ui` with M48 GUI-PAGE-006, `xwma` with the xWMA PRD — + `byroredux` binary + 4 tools — `tools/nifskope` is on disk but not a member) |
-| Tests                                   | **13 440 passing, 0 failing, 506 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-11-24). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
-| Open issue directories                  | 7118 (`.claude/issues/`)     |
+| Tests                                   | **13 605 passing, 0 failing, 517 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-11-28). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
+| Open issue directories                  | 7143 (`.claude/issues/`)     |
 | NIFs in per-game integration sweeps     | **562 069** across eight games (Skyrim SE re-measured 2026-09-29 at 33 468 over 8 archives, #3712 added Animations; FO76's tail closed by #3461 and the 2026-10-03 re-measure (#4628) swept 102 980 over 5 of its 20 mesh-bearing archives; Skyrim LE 22 466 gated since fb8173fe0; earlier widenings #3369/#3466, Oblivion DLC #3925, Starfield #4440). Oblivion 9 612 · FO3 17 172 · FNV 20 746 · Skyrim SE 33 468 · Skyrim LE 22 466 · FO4 235 082 · FO76 102 980 · Starfield 120 543. |
 | Per-game NIF clean-parse rate           | See the [compatibility matrix](#compatibility-matrix) — it is the single home for per-game parse rates, sweep dates and residual truncation tails. Summary only: 100% clean on all eight titles (Starfield re-measured 2026-09-24 #4440; FO76's `GeneratedMeshes` truncation tail closed by #3461 and re-measured 2026-10-03, #4628). |
 | Supported archive formats               | BSA v103/v104/v105, BA2 v1/v2/v3/v7/v8 |
