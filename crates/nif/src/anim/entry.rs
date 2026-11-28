@@ -4,6 +4,7 @@
 //! sequence. `import_embedded_animations` extracts the implicit animation
 //! tree from a single mesh.
 
+use super::sequence::drop_unchanging_root_rotation;
 use super::*;
 use crate::blocks::controller::{
     NiControllerManager, NiControllerSequence, NiGeomMorpherController, NiPreSplitDataController,
@@ -77,7 +78,12 @@ pub fn import_kf(scene: &NifScene) -> Vec<AnimationClip> {
             continue;
         };
 
-        let clip = import_sequence(scene, seq, &mut sampling);
+        let mut clip = import_sequence(scene, seq, &mut sampling);
+        // A standalone sequence plays on a character, whose accumulation root spawn settles
+        // at identity. The sequences above are built into their model and keep every track.
+        if let Some(root) = clip.accum_root_name.clone() {
+            drop_unchanging_root_rotation(&mut clip.channels, &root);
+        }
         if clip_has_data(&clip) {
             clips.push(clip);
         }

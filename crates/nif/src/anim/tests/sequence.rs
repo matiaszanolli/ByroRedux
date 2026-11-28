@@ -364,6 +364,61 @@ fn standalone_controllers_and_sequences_import_as_separate_clips() {
     assert!(import_kf(&bare).is_empty());
 }
 
+/// #7444 — the unchanging-root rule belongs to standalone `.kf` clips, which play on a skeleton
+/// whose accumulation root spawn has settled. A sequence built into a model plays on nodes nothing
+/// settles, so the same constant rotation is that node's pose (Skyrim's fish and forge markers).
+#[test]
+fn only_a_standalone_sequence_loses_its_unchanging_root_rotation() {
+    use crate::blocks::controller::{NiControllerManager, NiTimeControllerBase};
+    use crate::types::{BlockRef, NiPoint3, NiQuatTransform};
+
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let turned_root = || {
+        Box::new(NiTransformInterpolator {
+            transform: NiQuatTransform {
+                translation: NiPoint3 { x: 0.0, y: 0.0, z: 0.0 },
+                rotation: [half, 0.0, 0.0, half],
+                scale: 1.0,
+            },
+            data_ref: BlockRef::NULL,
+        }) as Box<dyn crate::blocks::NiObject>
+    };
+    // Both controlled blocks read interpolator 0; only the node names differ.
+    let sequence = || {
+        let mut seq = accum_sequence(["Bip01", "Other"]);
+        seq.controlled_blocks[1].interpolator_ref = BlockRef(0);
+        Box::new(seq) as Box<dyn crate::blocks::NiObject>
+    };
+    let root_keys = |scene: &NifScene| {
+        let clips = import_kf(scene);
+        assert_eq!(clips.len(), 1);
+        clips[0].channels.get("Bip01").map_or(0, |c| c.rotation_keys.len())
+    };
+
+    let standalone = NifScene { blocks: vec![turned_root(), sequence()], ..NifScene::default() };
+    assert_eq!(root_keys(&standalone), 0, "a .kf clip's constant root turn accumulates nothing");
+
+    let manager = NiControllerManager {
+        base: NiTimeControllerBase {
+            next_controller_ref: BlockRef::NULL,
+            flags: 0,
+            frequency: 1.0,
+            phase: 0.0,
+            start_time: 0.0,
+            stop_time: 1.0,
+            target_ref: BlockRef::NULL,
+        },
+        cumulative: false,
+        sequence_refs: vec![BlockRef(2)],
+        object_palette_ref: BlockRef::NULL,
+    };
+    let embedded = NifScene {
+        blocks: vec![turned_root(), Box::new(manager), sequence()],
+        ..NifScene::default()
+    };
+    assert_eq!(root_keys(&embedded), 1, "a model's own sequence keeps the pose it authored");
+}
+
 /// #5575 — only a finite, forward sequence span may clamp B-spline
 /// sampling. The FLT_MAX/FLT_MIN neutral defaults (versions without the
 /// sequence span fields) are each finite but differ by infinity; an

@@ -189,10 +189,6 @@ pub fn import_sequence(
         }
     }
 
-    if let Some(root) = accum_root_name.as_deref() {
-        drop_unchanging_root_rotation(&mut channels, root);
-    }
-
     // Import text keys from NiTextKeyExtraData if referenced.
     let mut text_keys = seq
         .text_keys_ref
@@ -290,6 +286,9 @@ const SAME_TURN: f32 = 1.0e-2;
 /// A root rotation that never changes therefore accumulates nothing. FO3/FNV holster clips
 /// restate the skeleton's quarter turn there; written over a settled rig it would turn the body
 /// twice (#7444). A rotation that does change is kept as authored.
+///
+/// For standalone `.kf` sequences only. One built into a model plays on nodes whose root nothing
+/// settles, so there the constant rotation is the node's pose.
 pub(super) fn drop_unchanging_root_rotation(channels: &mut HashMap<Arc<str>, TransformChannel>, root: &str) {
     let Some(name) = channels.keys().find(|k| k.eq_ignore_ascii_case(root)).cloned() else {
         return;
