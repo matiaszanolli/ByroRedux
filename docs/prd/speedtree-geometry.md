@@ -1,7 +1,7 @@
 # SpeedTree Geometry — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 3 was approved by the owner;
-revisions 4 and 5 record the state changes and change no requirement. "Today"
+**Status**: ACTIVE (2026-11-28). The owner approved revision 6 (Provisional
+parameter names), recorded as revision 7. "Today"
 statements describe commit `fa81d4e37`. The separate placeholder fix (Q4),
 not committed when this was written, changes which image the placeholder
 draws and how it is sized. Statements about how an original engine, format or
@@ -104,7 +104,8 @@ many of its tags are in each state. A coverage report states both.
 
 | Parameter state | Meaning |
 |---|---|
-| **Consumed** | Named, verified against the corpus, and read by the generator |
+| **Consumed** | Name verified (TREE-DEC-011), and read by the generator |
+| **Provisional** | Named from a lead and read by the generator; the name is not verified |
 | **Decoded** | Walked and typed; the generator ignores it, with a stated reason |
 | **Raw** | Walked into untyped values |
 | **Unwalked** | Past the point where the parser stops |
@@ -189,8 +190,8 @@ not imply phase order (§9).
   vanilla corpus of the three games and Shivering Isles, with no unknown
   tag. Today: it stops where the next word exceeds `TAG_MAX`.
 - **TREE-DEC-002.** Every parameter the generator reads MUST have a typed,
-  named accessor that records where its name came from and the corpus
-  evidence that verified it.
+  named accessor that records where its name came from, whether it is
+  Provisional or Consumed and, if Consumed, the evidence that verified it.
 - **TREE-DEC-003.** Repeated per-level blocks MUST be attributed to their
   level and component (branch, frond, leaf). spttools reports that the same
   tag numbers recur across those blocks and are told apart by position, that
@@ -224,6 +225,14 @@ not imply phase order (§9).
   Partial or Fallback naming the tag, never as a silently truncated parse.
   Today a fatal parse error discards the whole scene
   (`crates/spt/src/parser.rs`, `parse_spt`).
+- **TREE-DEC-011.** A name MUST move from Provisional to Consumed only on a
+  corpus check that tests what the name claims, or on the TREE-VER-010 test,
+  and its record MUST say which kind of evidence it was: **structural** or
+  **generator-fit**. The census of 2026-11-28 verified four names
+  structurally and none of those that shape a tree
+  ([tag census](../../crates/spt/docs/tag-census.md)).
+- **TREE-DEC-012.** The TREE-DEC-005 command MUST list every Provisional
+  parameter the generator reads.
 
 ### 5.2 Generator (`TREE-GEN`)
 
@@ -291,8 +300,11 @@ not imply phase order (§9).
 - **TREE-GEN-021.** Generated variants MUST be cached in memory, with no
   on-disk geometry cache (§10 Q5). The cache key MUST include the seed; today
   it is model path and record (`spt_cache_key`).
-- **TREE-GEN-022.** The generator MUST NOT read reference-billboard pixels or
-  anything derived from them.
+- **TREE-GEN-022.** While generating, the generator MUST NOT read
+  reference-billboard pixels, and MUST NOT use any stored value derived from
+  them except global constants and readings of parameters chosen on the
+  tuning set (TREE-VER-011), each listed with how it was chosen. No such value
+  may be specific to a model, record or file (TREE-GEN-023).
 - **TREE-GEN-023.** The generator MUST NOT branch on the identity of a model,
   record or file (name, path, ID or content hash).
 - **TREE-GEN-024.** Resident variant geometry and acceleration-structure
@@ -304,6 +316,8 @@ not imply phase order (§9).
 - **TREE-GEN-027.** A Partial variant MUST be drawn only with the
   Phase 2 preview setting on; with default settings it draws the
   placeholder.
+- **TREE-GEN-028.** A Provisional parameter MAY drive the default output;
+  TREE-GEN-016 and every resemblance threshold apply unchanged.
 
 ### 5.3 Rendering (`TREE-RND`)
 
@@ -430,6 +444,26 @@ not imply phase order (§9).
   owner-approved exemption list. **Phase 0:** propose the list; some Oblivion
   reference images (the `ms14` stems among them) look painted and nearly
   solid.
+- **TREE-VER-010.** A generator-fit test of one parameter MUST compare runs
+  that differ only in that parameter: read as named, against held at one fixed
+  value for every model, and against each recorded rival reading. The name
+  passes only if the named reading scores better than every other, on a §8
+  silhouette metric chosen before the run, by more than the spread between a
+  variant's own seeds, in at least a set number of held-out species groups
+  (both numbers set under TREE-VER-006). A parameter that does not vary
+  enough across held-out groups cannot pass and stays Provisional: of the
+  151 base-master files, twelve tags with a payload are identical wherever
+  they occur (2026-11-28).
+- **TREE-VER-011.** Before any reading or constant is tuned against a
+  reference image, an owner-approved revision row MUST fix a tuning set and a
+  held-out set of species groups. Files that differ only in textures or
+  seeds, and season or snow forms of one species, MUST share a group. The four
+  Phase 2 species are in the tuning set. Held-out groups MUST NOT be used to
+  choose a reading or constant.
+- **TREE-VER-012.** The resemblance pass rate MUST be reported separately for
+  the tuning set and the held-out set.
+- **TREE-VER-013.** A held-out group whose result leads to a change in the
+  generator MUST move to the tuning set in a recorded revision row.
 
 ---
 
@@ -445,6 +479,7 @@ not imply phase order (§9).
 | 6 | Shadow Radius sets how far a canopy shadow effect is drawn under a tree ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | The value is **Decoded**, not drawn; ray-traced shadows replace the effect | The canopy shadow effect | Weaker shade under the crown → TREE-RND-006, TREE-RND-009 |
 | 7 | **Phase 0: verify** how the original lights and shadows moving trees | One shared acceleration structure per variant, with per-placement wind | — | Shadows and reflections stand still while trees move, or moving foliage shadows itself → TREE-RND-007 |
 | 8 | — (an engine constraint, no original counterpart) | Crowns are many alpha-tested layers under a bounded cutout-skip budget | — | Light leaks through dense crowns, and ray cost rises → TREE-RND-009 |
+| 9 | — (how the original reads each parameter is not described by any source read) | Trees may be drawn from Provisional readings, and some names are verified only by how well our generator fits | — | A wrong reading can fit because other choices make up for it, and silhouette metrics may not feel one parameter at all. Generator-fit evidence is weaker than observing the original tool, held-out sets are small for the Fallout games (nine and three models), and some names may stay Provisional for good → TREE-VER-010 to 013, TREE-DEC-011, TREE-DEC-012 |
 
 ---
 
@@ -507,14 +542,14 @@ which of them are bare).
 | Metric | Definition | Granularity |
 |---|---|---|
 | Walk coverage | Files walked to end of file ÷ corpus files | per game |
-| Parameter coverage | **Consumed** tags ÷ tags present | per game and family |
+| Parameter coverage | **Consumed** tags ÷ tags present, with the **Provisional** share beside it and **Consumed** split by evidence kind | per game and family |
 | Generation coverage | Models whose variants are all **Generated** ÷ distinct vanilla models | per game |
 | Size error | Relative difference in height and crown width from the authored size | per variant |
 | Crown profile error | Difference in silhouette width across height bands, generated against reference | per variant |
 | Crown base error | Difference in the lowest height at which silhouette width exceeds a set fraction of its maximum | per variant |
 | Silhouette cover ratio | All opaque pixels inside the framed image, generated ÷ reference | per variant |
 | Azimuth cover ratio | Smallest ÷ largest silhouette cover across azimuths | per variant |
-| Resemblance pass rate | Models passing every threshold ÷ distinct vanilla models | per game |
+| Resemblance pass rate | Models passing every threshold ÷ distinct vanilla models | per game, and tuning against held-out |
 | Ray-traced presence | Full trees with a ray-traced instance ÷ full trees drawn | per fixture |
 | Cutout exhaustion rate | Crown rays that use the whole skip budget ÷ crown rays | per fixture |
 | Wind check | Base-ring displacement, crown displacement against wind direction and speed, neighbour phase difference | per fixture |
@@ -533,7 +568,7 @@ outline only; TREE-VER-008 and the sheets cover texture, colour and trunk.
 **Phase 0 — Survey and specification (no engine code).** A census of every
 tag in the corpus, with each spttools name marked verified, refuted or open.
 Curve, level and texture-region evidence. The seed, size and framing
-questions. A placement census naming the densest fixture per game. A rewrite
+questions. A proposed TREE-VER-011 split. A placement census naming the densest fixture per game. A rewrite
 of [EXAL Trees](../engine/exal-trees.md) as the generator design, with the
 resemblance tool, the ray-traced wind policy (TREE-RND-007) and an inventory
 of parameters the generator cannot yet interpret; it reverses that
@@ -549,7 +584,8 @@ Exit: walk coverage is 100 % for each corpus, and tag counts by state are
 published from the TREE-DEC-005 report.
 
 **Phase 2 — Trunk, branches and first leaves, with the yardstick.** Starts
-only after the TREE-VER-006 revision row. TREE-DEC-002 and 008; TREE-GEN-001,
+only after the TREE-VER-006 and TREE-VER-011 revision rows. TREE-DEC-002,
+008, 011 and 012; TREE-GEN-028; TREE-VER-010, 012 and 013; TREE-GEN-001,
 002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023 and 027;
 TREE-COL-003; TREE-VER-001 to 004, 007 and 008; and a minimal leaf-card pass
 (TREE-GEN-005, 007, 013) for four species: `TreeWhitePineForest` (conifer),
@@ -560,8 +596,8 @@ Exit: every silhouette metric published against the frozen thresholds for
 those four, with sheets, and the owner's recorded go or stop.
 
 **Phase 3 — Foliage for every model.** TREE-GEN-004, 005 to 007 across the
-corpus, 009, 015 and 017; TREE-VER-005 and 009. Parameter coverage by
-**Consumed** tags is published from here. Exit: acceptance scenarios 1, 2 and
+corpus, 009, 015 and 017; TREE-VER-005 and 009. Parameter coverage, Consumed
+and Provisional, is published from here. Exit: acceptance scenarios 1, 2 and
 8 pass (a model may pass by the owner's acceptance by name), and the
 TREE-VER-005 capture pairs are saved.
 
@@ -650,3 +686,5 @@ pass, and frame cost with wind is within budget.
 | 3 | 2026-11-28 | Review round 1 folded in: corrected HEAD claims (extension routing, tag 13008), the family table and the spttools licence and format citations; Partial outcome; testable and split requirements; thresholds frozen before comparison; anti-gaming, ray-traced wind and cutout, collider-fallback, variant memory and threading, mod-content and far-tier requirements; placeholder fallback below threshold (TREE-GEN-016); first leaf cards moved into Phase 2; metrics, scenarios, phase exits, deviations, owners and links. Q1–Q5 answers unchanged | claude: revise |
 | 4 | 2026-11-28 | PROPOSED → APPROVED. No content change. Thresholds and budgets still need their own owner-approved row (TREE-VER-006) | owner: approved |
 | 5 | 2026-11-28 | APPROVED → ACTIVE: tracking and phase issues filed. No content change | — |
+| 6 | 2026-11-28 | Proposed, not approved: the census verified four names and none that shapes a tree, and structure alone cannot test most of the rest. Adds the Provisional state (also allowed in default output, TREE-GEN-028), two kinds of evidence, a generator-fit test with a held-out set (TREE-DEC-011 and 012, TREE-VER-010 to 013); rewords TREE-DEC-002, and TREE-GEN-022 to allow listed global choices made on the tuning set | claude: revise |
+| 7 | 2026-11-28 | Owner approved revision 6 as drafted, including Provisional readings in default output (TREE-GEN-028) and the rewording of TREE-GEN-022. No content change | owner: approved |
