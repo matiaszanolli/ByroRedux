@@ -134,7 +134,7 @@ docs/smoke-tests/m43-skyrim-actions.sh            # Skyrim SE: a word taught, th
 docs/smoke-tests/dt1-dialogue-layers.sh          # FNV: greeting on quest-less activation + PACK-driven force-greet (#5367); Phase P: the conversation on menus\dialog\dialog_menu.xml (#6666); `fo3` arg = declared SKIP 77 (#5429)
 docs/smoke-tests/vats-targeting.sh             # FNV: VATS first live gate — freeze, limb pricing at the player's weapon skill, AP-charged queue execution (#6350; plumbing scope, see header)
 docs/smoke-tests/m42-eat-sleep.sh              # FNV: Eat/Sleep schedule procedures — window selection, idle-not-seat for a non-resident In-Cell package (#M42)
-docs/smoke-tests/m42-package-procedures.sh    # FNV: creatures never take furniture (#5495), UseWeapon torchers, Motor-Runner UseItemAt + Eat seat step, Oliver troopers Find (M42)
+docs/smoke-tests/m42-package-procedures.sh    # FNV: creatures never take furniture (#5495), UseWeapon torchers, Motor-Runner UseItemAt + Eat seat step, Atomic Wrangler furniture Find (M42)
 docs/smoke-tests/m42-oblivion-packages.sh      # Oblivion: the Bravil castle dinner seats its Eat diners on chair_leftenter.kf (AIP-SIT-001); the Moth priest's Find-a-container installs, picks a container and walks 500+ units up a ramp and under low ceilings; activation waits on in-cell doors opening (AIP-DOOR, AIP-FIND-007; `STRICT_FIND=1` requires it) (M42)
 docs/smoke-tests/m42-skyrim-ambient.sh         # Skyrim SE: the Bannered Mare's Sandbox patrons sit on chair_leftenter.hkx with their AnimationPlayer parked on its last frame (AIP-SIT-002) (M42)
 docs/smoke-tests/m47-2-bleedout.sh             # Skyrim: an essential NPC bleeds out and gets back up; a plain one dies (M47.2)

@@ -649,7 +649,7 @@ performance finding. The measured knob table is in
   `9813af435`). No live replay has re-checked either; the gate is open (#6667).
 - [ ] **A scripted Disable() on a resident reference takes effect on the next
   cell load only** — needs per-placement GPU/physics teardown. The enable edge
-  is live: `cell_loader::enabled` fills the withheld root (*tracked here only*).
+  is live for objects only (`cell_loader::enabled`); a disabled actor still waits for a load (*tracked here only*).
 - [ ] **`NiStencilProperty` is parsed but never applied** (stencil test off,
   stencil-less `D32_SFLOAT`). Needs per-material stencil variants plus a
   stencil format, so it waits for a consumer (*tracked here only*).

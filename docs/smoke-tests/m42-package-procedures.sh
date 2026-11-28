@@ -22,12 +22,17 @@
 #      "arrived, now approach the marker" forever (he stood 222 units above
 #      it) and he never sat.
 #
-#   4. Find (PACK procedure 0). hooverdamintoliverarea's Oliver troopers run
-#      `DefaultFindPlayerPackage` (hunt the player): each must install
-#      FindPackageBehavior and start a FindProgress. The player stands across
-#      the dam structure, so the straight-line walk is held against geometry and
-#      the hunt drops the target for a while; the item pickup and the attack
-#      are unit-gated (`systems::find_package`).
+#   4. Find (PACK procedure 0). FreesideAtomicWrangler places three gamblers
+#      whose first package, `VFSAtomicWranglerGamblerPackage`, is an
+#      unconditional, always-active Find for object type 11 (furniture): all
+#      three must install FindPackageBehavior, start a FindProgress and sit
+#      down on what they found (AIP-FIND-001). Hunting an actor, picking up an
+#      item and activating are unit-gated (`systems::find_package`).
+#      This leg used to boot hooverdamintoliverarea, whose Find troopers are
+#      authored disabled under an enable marker (#7453). It passed only while a
+#      first interior load spawned such children (until bf0c70bfb). Enabling
+#      the marker does not bring them in: a disabled actor waits for the next
+#      cell load.
 #
 # FleeNotCombat, Accompany and Ambush have no unconditional vanilla placement
 # to boot into, so they are unit-gated only (`systems::flee_package`,
@@ -93,7 +98,7 @@ boot_cell() {
     local cell="$1" tag="$2"
     env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
         BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings-$tag.toml" \
-        RUST_LOG="warn,byroredux::systems::use_weapon_package=info,byroredux::systems::script_requests=info" \
+        RUST_LOG="warn,byroredux::systems::use_weapon_package=info,byroredux::systems::script_requests=info,byroredux::systems::find_package=info" \
         target/release/byroredux \
         --game fnv --cell "$cell" \
         --player --bench-frames 30 --bench-hold \
@@ -148,12 +153,14 @@ grep -Fq "Entity $runner" "$LOG_DIR/vault3-seated.log" \
 echo "smoke[m42-package-procedures]: UseItemAt PASS — the Motor-Runner is seated on his throne"
 stop_engine
 
-# ── 4. Find: the troopers hunt the player ───────────────────────────
-boot_cell hooverdamintoliverarea hoover
-sleep 8
-hunters="$(count_entities FindPackageBehavior hoover-find)"
-(( hunters >= 1 )) || fail "no Oliver trooper installed FindPackageBehavior (DefaultFindPlayerPackage)"
-progress="$(count_entities FindProgress hoover-progress)"
-(( progress >= 1 )) || fail "$hunters troopers carry the package but none started a FindProgress (the hunt never ran)"
-echo "smoke[m42-package-procedures]: Find PASS — $hunters troopers hunting the player, $progress with a run in progress"
+# ── 4. Find: the gamblers find a seat ───────────────────────────────
+boot_cell FreesideAtomicWrangler wrangler
+sleep 8   # the once-a-second search, then the seat step
+finders="$(count_entities FindPackageBehavior wrangler-find)"
+(( finders >= 3 )) || fail "expected the three Atomic Wrangler gamblers to install FindPackageBehavior (VFSAtomicWranglerGamblerPackage), found $finders"
+progress="$(count_entities FindProgress wrangler-progress)"
+(( progress >= 3 )) || fail "$finders actors carry the package but only $progress started a FindProgress"
+sat="$(grep -Ec 'Find package: actor [0-9]+ sat down on [0-9]+' "$LOG_DIR/wrangler.stderr" || true)"
+(( sat >= 3 )) || fail "only $sat of $finders furniture Finds ended seated: $(grep -a 'Find package' "$LOG_DIR/wrangler.stderr" | head -3)"
+echo "smoke[m42-package-procedures]: Find PASS — $finders gamblers searched for furniture, $sat sat down"
 echo "smoke[m42-package-procedures]: PASS; artifacts: $LOG_DIR"
