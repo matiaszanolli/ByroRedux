@@ -967,12 +967,26 @@ Tool: `examples/spt_census.rs` (`src/recon/census.rs`); generated report:
 - How the size parameter (2006) becomes a world height. Across records, `BNAM`
   height divided by 2006 is not constant.
 
-**Record-side observations, measured once by an uncommitted script**
-(base masters, 2026-11-28; the placement census is to reproduce them before
-they close anything):
+**Record-side observations** (base masters, 2026-11-28):
 
 - The definition's 2005 value appears in the placing record's `SNAM` for 142 of
   154 `TREE` records; two records have no `SNAM`.
 - `CNAM` fields 1–5, 7 and 8 fall in matching ranges in Oblivion, Fallout 3 and
-  New Vegas, in the order UESP gives. Field 6 reads as a small integer except
-  for ten zeros and seven records holding `0xCDCDCD00`, all in Oblivion.
+  New Vegas, in the order UESP gives. Field 6 reads as a plausible integer
+  radius except, all in Oblivion, ten zeros, seven records holding
+  `0xCDCDCDC0` and one holding 48846700.
+  *(Corrected the same day: first recorded as `0xCDCDCD00`, a misconversion of
+  the measured value 3452816832.)*
+
+All of these are reproduced by the checked-in
+[record and placement census](tree-record-census.md), which supersedes the
+uncommitted script they were first measured with.
+
+**Placements the engine does not load.** `Oblivion.esm` authors 90 more
+direct tree references than the parsed cell index holds. They sit in second
+grid-less exterior cells of four worldspaces (`MS37World`, `Toddland`,
+`TestGragtown`, `TestWorld`), found with a scratch script. The exterior walker
+(`crates/plugin/src/esm/cell/wrld.rs`) skips any exterior CELL without `XCLC`
+other than the persistent one, with all its references, not only trees, and
+logs a warning. Whether the original treats such a cell as grid (0, 0) is not
+established here.

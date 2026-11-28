@@ -1607,7 +1607,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // `MAX_GRUP_NESTING_DEPTH` cap (no new target).
         // LMC-REC-010 re-measure: +25 LOC — the `inspect decoded-subrecords` subcommand, which regenerates
         // `data/decoded_subrecords.toml` (no new target: it joined `inspect.rs` rather than becoming an example).
-        ("plugin", 76, 10744),
+        // TREE Phase 0 (#7446) re-measure: +400 LOC, no new target — `dump_tree_stats.rs` grew into the
+        // record and placement census that regenerates `crates/spt/docs/tree-record-census.md`.
+        ("plugin", 76, 11144),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

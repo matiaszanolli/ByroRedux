@@ -850,6 +850,7 @@ dependencies = [
  "byroredux-bsa",
  "byroredux-core",
  "byroredux-sdk",
+ "byroredux-spt",
  "env_logger",
  "flate2",
  "log",

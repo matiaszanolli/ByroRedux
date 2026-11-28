@@ -31,6 +31,8 @@ env_logger = { workspace = true }
 flate2 = { workspace = true }
 # LMC-ID-006 import tests lay out game, MO2 and Vortex directories.
 tempfile = { workspace = true }
+# `examples/dump_tree_stats.rs` reads `.spt` definitions with the recon walker.
+byroredux-spt = { path = "../spt", features = ["recon"] }
 
 # Contains `unsafe`, so it does not inherit the workspace `unsafe_code = "forbid"`.
 [lints.rust]

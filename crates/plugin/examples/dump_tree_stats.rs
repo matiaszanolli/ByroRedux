@@ -1,76 +1,476 @@
-//! TREE-record diagnostic dump: for each game's master ESM, prints
-//! how many TREE bases ship MODB / OBND / BNAM and a sample of MODB
-//! values. Used during the #1001 fix to verify Oblivion ships MODB
-//! on 100 % of records while FO3/FNV ship OBND on 100 % and MODB on
-//! none — the corpus signal that drives `compute_billboard_size`'s
-//! OBND → MODB → default precedence in `crates/spt/src/import/mod.rs`.
+//! `TREE` record and placement census (`TREE-` PRD, Phase 0).
 //!
-//! Run with:
+//! Prints the Markdown report checked in as
+//! `crates/spt/docs/tree-record-census.md`:
+//!
 //! ```bash
-//! cargo run -p byroredux-plugin --release --example dump_tree_stats
+//! cargo run -p byroredux-plugin --release --example dump_tree_stats \
+//!     > crates/spt/docs/tree-record-census.md
 //! ```
+//!
+//! For the three `.spt` games it reads each base master and its mesh
+//! archives: which size fields the records carry (the signal behind
+//! `compute_billboard_size`'s precedence in `crates/spt/src/import/mod.rs`),
+//! how `SNAM` and `CNAM` relate to the definitions, and where trees are
+//! placed most densely. For the later games it reads only the `TREE` group,
+//! to show what their `MODL` names.
+//!
+//! `BYROREDUX_STEAM_COMMON` overrides the install root. Exits non-zero when
+//! a master, archive or definition cannot be read, so a partial census is
+//! never published as a whole one.
 
+use byroredux_bsa::BsaArchive;
 use byroredux_plugin::esm;
+use byroredux_plugin::esm::cell::CellData;
+use byroredux_plugin::esm::reader::EsmReader;
 use byroredux_plugin::esm::records::tree::TreeRecord;
+use byroredux_spt::recon::census::walk;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write;
 
-fn dump_one(path: &str, label: &str) {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("{label}: skip ({e})");
-            return;
-        }
-    };
-    let parsed = match esm::parse_esm(&bytes) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("{label}: parse error: {e}");
-            return;
-        }
-    };
-    let trees: Vec<&TreeRecord> = parsed.trees.values().collect();
-    let n = trees.len();
-    let with_modb = trees.iter().filter(|t| t.bound_radius > 0.0).count();
-    let with_obnd = trees.iter().filter(|t| t.bounds.is_some()).count();
-    let with_bnam = trees.iter().filter(|t| t.billboard_size.is_some()).count();
-    let modb_vals: Vec<f32> = trees
+/// World units per exterior cell side, on all three `.spt` games.
+const CELL_UNITS: f32 = 4096.0;
+/// Window half-widths in cells: the cell's neighbourhood, and the default
+/// full-detail radius (TREE-LOD-006).
+const WINDOW_RADII: [i32; 2] = [1, 12];
+/// The `.spt` tag the census reads as a definition's main seed.
+const SEED_TAG: u32 = 2005;
+/// A repeated non-value some Oblivion records hold in `CNAM` word 6.
+const CNAM_FILL: u32 = 0xCDCD_CDC0;
+
+struct SptGame {
+    label: &'static str,
+    master: &'static str,
+    meshes: &'static [&'static str],
+    /// The worldspace the game is played in; the others include developer
+    /// test spaces, which must not be picked as benchmark fixtures unseen.
+    main_world: &'static str,
+}
+
+const SPT_GAMES: [SptGame; 3] = [
+    SptGame {
+        label: "Oblivion",
+        master: "Oblivion/Data/Oblivion.esm",
+        meshes: &[
+            "Oblivion/Data/Oblivion - Meshes.bsa",
+            "Oblivion/Data/DLCShiveringIsles - Meshes.bsa",
+        ],
+        main_world: "tamriel",
+    },
+    SptGame {
+        label: "Fallout 3",
+        master: "Fallout 3 goty/Data/Fallout3.esm",
+        meshes: &["Fallout 3 goty/Data/Fallout - Meshes.bsa"],
+        main_world: "wasteland",
+    },
+    SptGame {
+        label: "Fallout: New Vegas",
+        master: "Fallout New Vegas/Data/FalloutNV.esm",
+        meshes: &["Fallout New Vegas/Data/Fallout - Meshes.bsa"],
+        main_world: "wastelandnv",
+    },
+];
+
+const LATER_GAMES: [(&str, &str); 4] = [
+    ("Skyrim SE", "Skyrim Special Edition/Data/Skyrim.esm"),
+    ("Fallout 4", "Fallout 4/Data/Fallout4.esm"),
+    ("Fallout 76", "Fallout76/Data/SeventySix.esm"),
+    ("Starfield", "Starfield/Data/Starfield.esm"),
+];
+
+fn die(message: String) -> ! {
+    eprintln!("{message}");
+    std::process::exit(1);
+}
+
+fn read(root: &str, relative: &str) -> Vec<u8> {
+    let path = format!("{root}/{relative}");
+    std::fs::read(&path).unwrap_or_else(|e| die(format!("cannot read {path}: {e}")))
+}
+
+/// The definition's main-seed lead, from the first archive holding it.
+fn definition_seed(archives: &[BsaArchive], model: &str) -> i32 {
+    let name = model.trim_start_matches(['\\', '/']);
+    let path = format!("trees\\{}", name.to_ascii_lowercase());
+    let bytes = archives
         .iter()
-        .filter(|t| t.bound_radius > 0.0)
-        .map(|t| t.bound_radius)
+        .find_map(|a| a.contains(&path).then(|| a.extract(&path).ok()).flatten())
+        .unwrap_or_else(|| die(format!("no archive holds {path}")));
+    let items = walk(&bytes).unwrap_or_else(|e| die(format!("{path}: {e:?}")));
+    items
+        .iter()
+        .find(|i| i.tag == SEED_TAG)
+        .and_then(|i| i.payload.first_chunk::<4>())
+        .map(|b| i32::from_le_bytes(*b))
+        .unwrap_or_else(|| die(format!("{path}: no tag {SEED_TAG}")))
+}
+
+fn record_report(o: &mut String, trees: &[&TreeRecord], archives: &[BsaArchive]) {
+    let count = |f: fn(&TreeRecord) -> bool| trees.iter().filter(|t| f(t)).count();
+    let models: BTreeSet<String> = trees
+        .iter()
+        .map(|t| t.model_path.to_ascii_lowercase())
         .collect();
-    let min = modb_vals.iter().cloned().fold(f32::INFINITY, f32::min);
-    let max = modb_vals.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-    let mean = if modb_vals.is_empty() {
-        0.0
-    } else {
-        modb_vals.iter().sum::<f32>() / modb_vals.len() as f32
-    };
-    eprintln!("{label}: {n} TREEs | MODB present: {with_modb} ({:.0}%) | OBND: {with_obnd} ({:.0}%) | BNAM: {with_bnam}",
-        100.0 * with_modb as f32 / n.max(1) as f32,
-        100.0 * with_obnd as f32 / n.max(1) as f32,
+    let _ = writeln!(
+        o,
+        "### Records\n\n- `TREE` records: {}; naming a `.spt`: {}; distinct models: {}",
+        trees.len(),
+        count(TreeRecord::has_speedtree_binary),
+        models.len()
     );
-    if !modb_vals.is_empty() {
-        eprintln!("  MODB stats: min={min:.2} max={max:.2} mean={mean:.2}");
-        eprintln!("  Sample (first 5 with MODB):");
-        for t in trees.iter().filter(|t| t.bound_radius > 0.0).take(5) {
-            eprintln!(
-                "    {} | MODB={:.2} | OBND={:?}",
-                t.editor_id, t.bound_radius, t.bounds
-            );
+    let _ = writeln!(
+        o,
+        "- Size fields present: `MODB` {}, `OBND` {}, `BNAM` {}",
+        count(|t| t.bound_radius > 0.0),
+        count(|t| t.bounds.is_some()),
+        count(|t| t.billboard_size.is_some())
+    );
+    let bare: Vec<&str> = trees
+        .iter()
+        .filter(|t| t.leaf_texture.is_empty())
+        .map(|t| t.editor_id.as_str())
+        .collect();
+    let _ = writeln!(o, "- No `ICON` ({}): {}", bare.len(), bare.join(", "));
+
+    // SNAM against the definition's seed.
+    let mut lengths = BTreeMap::new();
+    let (mut contains, mut lacks, mut none, mut pairs) = (0, 0, 0, 0);
+    let mut outside = Vec::new();
+    for tree in trees {
+        *lengths.entry(tree.leaf_indices.len()).or_insert(0) += 1;
+        pairs += tree.leaf_indices.iter().collect::<BTreeSet<_>>().len();
+        let seed = definition_seed(archives, &tree.model_path);
+        if tree.leaf_indices.is_empty() {
+            none += 1;
+        } else if tree.leaf_indices.contains(&(seed as u32)) {
+            contains += 1;
+        } else {
+            lacks += 1;
+            outside.push(tree.editor_id.as_str());
+        }
+    }
+    let _ = writeln!(
+        o,
+        "- `SNAM` values per record (count of values: records): {lengths:?}; \
+         distinct record–value pairs: {pairs}"
+    );
+    let _ = writeln!(
+        o,
+        "- Definition tag {SEED_TAG} against the record's `SNAM`: listed {contains}, \
+         not listed {lacks}, no `SNAM` {none}"
+    );
+    if !outside.is_empty() {
+        let _ = writeln!(o, "  - Not listed: {}", outside.join(", "));
+    }
+
+    // CNAM, read in the order UESP gives for Oblivion.
+    const NAMES: [&str; 8] = [
+        "Leaf Curvature",
+        "Minimum Leaf Angle",
+        "Maximum Leaf Angle",
+        "Branch Dimming Value",
+        "Leaf Dimming Value",
+        "Shadow Radius (integer)",
+        "Rock Speed",
+        "Rustle Speed",
+    ];
+    let full: Vec<&&TreeRecord> = trees
+        .iter()
+        .filter(|t| t.canopy_params.len() == 8)
+        .collect();
+    let _ = writeln!(
+        o,
+        "- `CNAM` of 8 words: {} of {}\n\n| `CNAM` word (UESP order) | Values |\n|---|---|",
+        full.len(),
+        trees.len()
+    );
+    for (index, name) in NAMES.iter().enumerate() {
+        let values = full.iter().map(|t| t.canopy_params[index]);
+        let text = if index == 5 {
+            // A shadow radius in world units; anything past this bound is
+            // listed by value rather than folded into the range.
+            const PLAUSIBLE: u32 = 10_000;
+            let words: Vec<u32> = values.map(f32::to_bits).collect();
+            let zero = words.iter().filter(|w| **w == 0).count();
+            let fill = words.iter().filter(|w| **w == CNAM_FILL).count();
+            let usual: Vec<u32> = words
+                .iter()
+                .copied()
+                .filter(|w| (1..=PLAUSIBLE).contains(w))
+                .collect();
+            let other: BTreeSet<u32> = words
+                .iter()
+                .copied()
+                .filter(|w| *w > PLAUSIBLE && *w != CNAM_FILL)
+                .collect();
+            format!(
+                "{} to {} in {} records; zero in {zero}; `{CNAM_FILL:#010X}` in {fill}; \
+                 other values above {PLAUSIBLE}: {other:?}",
+                usual.iter().min().copied().unwrap_or(0),
+                usual.iter().max().copied().unwrap_or(0),
+                usual.len()
+            )
+        } else {
+            let all: Vec<f32> = values.collect();
+            format!(
+                "{} to {}",
+                all.iter().copied().fold(f32::INFINITY, f32::min),
+                all.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+            )
+        };
+        let _ = writeln!(o, "| {name} | {text} |");
+    }
+}
+
+/// Tree references per exterior grid square of one worldspace.
+type Grid = BTreeMap<(i32, i32), usize>;
+
+/// Every `REFR` in the file whose base is a `.spt` `TREE`, whether or not
+/// the cell walker keeps the cell that holds it.
+fn authored_tree_references(data: &[u8], trees: &HashMap<u32, TreeRecord>) -> usize {
+    let mut reader = EsmReader::new(data);
+    if let Err(e) = reader.read_file_header() {
+        die(format!("bad file header: {e}"));
+    }
+    let mut found = 0;
+    while reader.is_group() {
+        let group = reader
+            .read_group_header()
+            .unwrap_or_else(|e| die(format!("bad group header: {e}")));
+        let end = reader.group_content_end(&group);
+        let walked = reader.for_each_record(end, Some(b"REFR"), |_, subs| {
+            let base = subs
+                .iter()
+                .find(|s| &s.sub_type == b"NAME")
+                .and_then(|s| s.data.first_chunk::<4>())
+                .map(|b| u32::from_le_bytes(*b));
+            if base.is_some_and(|b| trees.get(&b).is_some_and(TreeRecord::has_speedtree_binary)) {
+                found += 1;
+            }
+        });
+        if let Err(e) = walked {
+            die(format!("REFR walk: {e}"));
+        }
+    }
+    found
+}
+
+fn placement_report(
+    o: &mut String,
+    index: &esm::cell::EsmCellIndex,
+    trees: &HashMap<u32, TreeRecord>,
+    main_world: &str,
+    authored: usize,
+) {
+    let is_spt = |base: u32| {
+        trees
+            .get(&base)
+            .is_some_and(TreeRecord::has_speedtree_binary)
+    };
+    let tree_refs = |cell: &CellData| {
+        cell.references
+            .iter()
+            .filter(|r| is_spt(r.base_form_id))
+            .count()
+    };
+    let mut total = 0;
+
+    let mut interiors: Vec<(usize, &str)> = Vec::new();
+    for (name, cell) in &index.cells {
+        let n = tree_refs(cell);
+        total += n;
+        if n > 0 {
+            interiors.push((n, name));
+        }
+    }
+    interiors.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+
+    // Persistent exterior references are binned by position. `inside` checks
+    // that binning against the streamed cells, whose grid is authored.
+    let mut worlds: BTreeMap<&str, Grid> = BTreeMap::new();
+    let square = |p: [f32; 3]| {
+        (
+            (p[0] / CELL_UNITS).floor() as i32,
+            (p[1] / CELL_UNITS).floor() as i32,
+        )
+    };
+    let (mut inside, mut streamed) = (0usize, 0usize);
+    for (world, cells) in &index.exterior_cells {
+        for (grid, cell) in cells {
+            for r in cell.references.iter().filter(|r| is_spt(r.base_form_id)) {
+                streamed += 1;
+                inside += usize::from(square(r.position) == *grid);
+                total += 1;
+                *worlds.entry(world).or_default().entry(*grid).or_default() += 1;
+            }
+        }
+    }
+    let mut persistent = 0usize;
+    for (world, cell) in &index.worldspace_persistent_cells {
+        for r in cell.references.iter().filter(|r| is_spt(r.base_form_id)) {
+            persistent += 1;
+            total += 1;
+            *worlds
+                .entry(world)
+                .or_default()
+                .entry(square(r.position))
+                .or_default() += 1;
+        }
+    }
+
+    let _ = writeln!(
+        o,
+        "\n### Placements\n\n- Direct references to `.spt` bases: {total} \
+         (interior {}, streamed exterior {streamed}, worldspace-persistent {persistent})",
+        total - streamed - persistent
+    );
+    let _ = writeln!(
+        o,
+        "- `REFR` records naming a `.spt` base anywhere in the file: {authored}; in cells \
+         the cell walker does not keep: {}",
+        authored.saturating_sub(total)
+    );
+    let _ = writeln!(
+        o,
+        "- Streamed exterior references whose position falls in their own cell: \
+         {inside} of {streamed}"
+    );
+    let _ = writeln!(
+        o,
+        "\n| Densest | Worldspace or cell | Centre | Tree references |"
+    );
+    let _ = writeln!(o, "|---|---|---|---:|");
+    if let Some((n, name)) = interiors.first() {
+        let _ = writeln!(o, "| interior cell | `{name}` | — | {n} |");
+    }
+    // Radius 0 is the single cell. Each size is reported for the main
+    // worldspace, and again across all of them when another one is denser.
+    for radius in std::iter::once(0).chain(WINDOW_RADII) {
+        let side = 2 * radius + 1;
+        let main = densest(worlds.iter().filter(|(w, _)| **w == main_world), radius);
+        let any = densest(worlds.iter(), radius);
+        for (best, scope) in [(main, "main world"), (any, "any world")] {
+            if let Some((n, world, (x, y))) = best
+                && (scope == "main world" || main.is_none_or(|m| n > m.0))
+            {
+                let _ = writeln!(
+                    o,
+                    "| exterior {side}×{side} cells, {scope} | `{world}` | {x},{y} | {n} |"
+                );
+            }
         }
     }
 }
+
+/// The densest square window of half-width `radius`, as (references,
+/// worldspace, centre). Ties keep the first in (worldspace, grid) order.
+fn densest<'a>(
+    worlds: impl Iterator<Item = (&'a &'a str, &'a Grid)>,
+    radius: i32,
+) -> Option<(usize, &'a str, (i32, i32))> {
+    let mut best: Option<(usize, &str, (i32, i32))> = None;
+    for (&world, grid) in worlds {
+        for &(x, y) in grid.keys() {
+            let n: usize = (x - radius..=x + radius)
+                .map(|i| {
+                    grid.range((i, y - radius)..=(i, y + radius))
+                        .map(|(_, n)| *n)
+                        .sum::<usize>()
+                })
+                .sum();
+            if best.is_none_or(|b| n > b.0) {
+                best = Some((n, world, (x, y)));
+            }
+        }
+    }
+    best
+}
+
+/// Count `TREE.MODL` extensions, reading no other group.
+fn model_extensions(data: &[u8]) -> (usize, BTreeMap<String, usize>) {
+    let mut reader = EsmReader::new(data);
+    if let Err(e) = reader.read_file_header() {
+        die(format!("bad file header: {e}"));
+    }
+    let (mut records, mut extensions) = (0, BTreeMap::new());
+    while reader.is_group() {
+        let group = reader
+            .read_group_header()
+            .unwrap_or_else(|e| die(format!("bad group header: {e}")));
+        if &group.label != b"TREE" {
+            reader.skip_group(&group);
+            continue;
+        }
+        let end = reader.group_content_end(&group);
+        let walked = reader.for_each_record(end, Some(b"TREE"), |_, subs| {
+            records += 1;
+            let extension = subs
+                .iter()
+                .find(|s| &s.sub_type == b"MODL")
+                .map(|s| {
+                    let text = String::from_utf8_lossy(&s.data);
+                    let text = text.trim_end_matches('\0');
+                    text.rsplit_once('.')
+                        .map_or("(no extension)".to_owned(), |(_, e)| e.to_ascii_lowercase())
+                })
+                .unwrap_or_else(|| "(no MODL)".to_owned());
+            *extensions.entry(extension).or_insert(0) += 1;
+        });
+        if let Err(e) = walked {
+            die(format!("TREE group: {e}"));
+        }
+    }
+    (records, extensions)
+}
+
 fn main() {
-    dump_one(
-        "/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data/Oblivion.esm",
-        "Oblivion",
+    let root = std::env::var("BYROREDUX_STEAM_COMMON")
+        .unwrap_or_else(|_| "/mnt/data/SteamLibrary/steamapps/common".to_owned());
+    let mut o = String::new();
+    // `fmt::Write` into a `String` cannot fail.
+    let _ = writeln!(
+        o,
+        "# `TREE` record and placement census\n\n**Generated** by \
+         `crates/plugin/examples/dump_tree_stats.rs`; do not edit. Base masters only.\n\
+         Placement counts are references as authored: they include any that start disabled."
     );
-    dump_one(
-        "/mnt/data/SteamLibrary/steamapps/common/Fallout 3 goty/Data/Fallout3.esm",
-        "FO3",
+    for game in &SPT_GAMES {
+        let master = read(&root, game.master);
+        let parsed =
+            esm::parse_esm(&master).unwrap_or_else(|e| die(format!("{}: {e}", game.master)));
+        let archives: Vec<BsaArchive> = game
+            .meshes
+            .iter()
+            .map(|m| {
+                BsaArchive::open(format!("{root}/{m}"))
+                    .unwrap_or_else(|e| die(format!("cannot open {m}: {e}")))
+            })
+            .collect();
+        let mut trees: Vec<&TreeRecord> = parsed.trees.values().collect();
+        trees.sort_by(|a, b| a.editor_id.cmp(&b.editor_id));
+        let _ = writeln!(o, "\n## {}\n", game.label);
+        record_report(&mut o, &trees, &archives);
+        let authored = authored_tree_references(&master, &parsed.trees);
+        placement_report(
+            &mut o,
+            &parsed.cells,
+            &parsed.trees,
+            game.main_world,
+            authored,
+        );
+    }
+    let _ = writeln!(
+        o,
+        "\n## Later games: what `TREE.MODL` names\n\n\
+         | Master | `TREE` records | `MODL` extension: records |\n|---|---:|---|"
     );
-    dump_one(
-        "/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data/FalloutNV.esm",
-        "FNV",
-    );
+    for (label, master) in LATER_GAMES {
+        let (records, extensions) = model_extensions(&read(&root, master));
+        let list: Vec<String> = extensions
+            .iter()
+            .map(|(e, n)| format!("{e}: {n}"))
+            .collect();
+        let _ = writeln!(o, "| {label} | {records} | {} |", list.join(", "));
+    }
+    print!("{o}");
 }
