@@ -25,6 +25,8 @@
 //! both the distinct SpeedTree wire variants and their relative
 //! prevalence in each game's corpus.
 
+pub mod census;
+
 use std::collections::BTreeMap;
 
 /// One file's observation record. Cheap to construct (clones a few

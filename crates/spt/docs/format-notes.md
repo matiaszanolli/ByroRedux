@@ -926,3 +926,53 @@ The desync fix is the precondition the 2026-09-07 closeout named for
 raising `TAG_MAX` and dictionarying the 14 000–22 000 bands; the walker
 now stops at the true boundary in every vanilla file, so that follow-up
 can start from real boundaries instead of mid-payload stops.
+
+---
+
+## 2026-11-28 — whole-file tag census (`TREE-` PRD Phase 0, #7446)
+
+**Method change, recorded.** Everything above was derived from the corpus
+alone. This pass starts from **leads** in the format notes of the third-party
+[spttools](https://github.com/anahuj/spttools) project, allowed by the PRD's
+decision Q1. Its README declares the code GPL, so none of it is copied
+(TREE-DEC-007). A lead is not a fact here until a corpus check agrees. No SDK
+code or SDK documentation was used.
+
+Tool: `examples/spt_census.rs` (`src/recon/census.rs`); generated report:
+[tag-census.md](tag-census.md). The counts live there.
+
+**Established on the whole vanilla corpus**
+
+- With the lead payload shapes, every file walks from byte 0 to exactly its
+  last byte with no tag outside the table. This supports the sizes. It says
+  nothing about what a value means.
+- The walk finds no tag at or above 71000, so no vanilla file carries the
+  leaf-mesh section.
+- Per-level blocks: tags 6000, 15003 and 16002 each occur once per level
+  counted by 1014. Leaf and frond map blocks occur as often as 1006 and 13008
+  declare.
+- Every curve string fits one grammar: `BezierSpline`, three numbers, a point
+  count, then five numbers per point. The third and fourth numbers of every
+  point form a unit vector.
+- The runtime dictionary (`tag.rs`) gives different shapes for some tags (see
+  the report). It stops before most of them, which is why its walk never
+  failed on them. Phase 1 must reconcile them when it raises `TAG_MAX`.
+
+**Not established**
+
+- All but four names are open (see the report's table).
+- Which per-level block holds which level's generation settings, and what the
+  leaf block reuses.
+- What a curve's three header numbers and each point's values mean.
+- How the size parameter (2006) becomes a world height. Across records, `BNAM`
+  height divided by 2006 is not constant.
+
+**Record-side observations, measured once by an uncommitted script**
+(base masters, 2026-11-28; the placement census is to reproduce them before
+they close anything):
+
+- The definition's 2005 value appears in the placing record's `SNAM` for 142 of
+  154 `TREE` records; two records have no `SNAM`.
+- `CNAM` fields 1–5, 7 and 8 fall in matching ranges in Oblivion, Fallout 3 and
+  New Vegas, in the order UESP gives. Field 6 reads as a small integer except
+  for ten zeros and seven records holding `0xCDCDCD00`, all in Oblivion.

@@ -1616,7 +1616,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // PRD's SMM-OBS-004 / -005 require: per-layer opacity / roughness / metalness / occlusion counts,
         // texture formats and added bytes. The two #3398 probes are one-off research tools it cannot join.
         ("sfmaterial", 3, 1617),
-        ("spt", 6, 1561),
+        // TREE Phase 0 (#7446) re-measure: +1 — `spt_census.rs`, which regenerates
+        // `crates/spt/docs/tag-census.md`; the crate has no `inspect.rs` for it to join.
+        ("spt", 7, 1635),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each
