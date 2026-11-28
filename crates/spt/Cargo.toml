@@ -26,6 +26,8 @@ byroredux-core = { workspace = true }
 
 [dev-dependencies]
 byroredux-bsa = { workspace = true }
+# `examples/spt_billboard_census.rs` decodes the billboards with the menu DDS reader.
+byroredux-menuxml = { path = "../menuxml" }
 
 [features]
 # Reverse-engineering harness: corpus stat sweep + per-file dumps.
@@ -63,6 +65,11 @@ required-features = ["recon"]
 [[example]]
 name = "spt_census"
 path = "examples/spt_census.rs"
+required-features = ["recon"]
+
+[[example]]
+name = "spt_billboard_census"
+path = "examples/spt_billboard_census.rs"
 required-features = ["recon"]
 
 [[example]]

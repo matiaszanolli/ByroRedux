@@ -1620,7 +1620,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         ("sfmaterial", 3, 1617),
         // TREE Phase 0 (#7446) re-measure: +1 — `spt_census.rs`, which regenerates
         // `crates/spt/docs/tag-census.md`; the crate has no `inspect.rs` for it to join.
-        ("spt", 7, 1635),
+        // TREE Phase 0 (#7446) re-measure: +1 — `spt_billboard_census.rs`, which regenerates
+        // `crates/spt/docs/billboard-census.md` (billboard framing and the silhouette calibration).
+        ("spt", 8, 2062),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

@@ -990,3 +990,41 @@ grid-less exterior cells of four worldspaces (`MS37World`, `Toddland`,
 other than the persistent one, with all its references, not only trees, and
 logs a warning. Whether the original treats such a cell as grid (0, 0) is not
 established here.
+
+---
+
+## 2026-11-28 — reference billboards: framing and what silhouettes can tell (#7446)
+
+Tool: `examples/spt_billboard_census.rs`; generated report:
+[billboard-census.md](billboard-census.md). The figures live there.
+
+**Framing (TREE-VER-003).** The canvas's bottom edge is the ground, with one
+exception in the corpus (`wastelandundergrowth01`). The horizontal centre is
+the **trunk axis**, not the outline's centre: among images with a narrow base,
+the base sits at the canvas centre far more often than the outline does.
+Most images fill the square from the ground or the trunk axis. This agrees
+with the UESP tutorial's bottom-aligned square canvas and corrects its
+"centred" for lopsided trees. It is an observation of the images, not of the
+tool Bethesda used.
+
+**What outline measures can tell.** They separate species well when the layout
+is the same: every season pair shares its main seed. Between near-twins
+(settings almost equal, main seed different) the measures spread nearly as
+widely as between unrelated species, and limits taken from season pairs pass
+none of them. This includes `dbush08` / `09` / `15`, whose shape settings
+differ only in tags read as bark texture mapping. A measure of how the opaque
+area spreads over height and distance from the trunk ranks a near-twin's
+partner much nearer than chance, but far from reliably.
+
+**Limits of this evidence.** There are nine near-twin pairs, all Shivering
+Isles plants, several differing in a few other settings (the report lists
+them). They are sparse, twisted shapes, likely the hardest case; dense
+conifers may vary less between seeds. That is not measured. The measures were
+chosen after looking at these pairs. A near-twin's seed is also not proven to
+be the only cause of its different layout.
+
+**Seen by eye, not by a measure** (one pass over a contact sheet): the images
+of the six `TREE` records with no `ICON` (`DementiaTree01`, `02`, `04`, `10`,
+`ShrubDeadBush`, `TreeKvatchBurnt`) are bare. Six `ms14` images
+(`treems14canvasfreesu`, the four `treems14willowoak*`, `shrubms14boxwood`)
+look painted and close to solid: candidates for the TREE-VER-009 list.

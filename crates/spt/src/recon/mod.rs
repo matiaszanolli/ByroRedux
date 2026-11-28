@@ -26,6 +26,7 @@
 //! prevalence in each game's corpus.
 
 pub mod census;
+pub mod silhouette;
 
 use std::collections::BTreeMap;
 
