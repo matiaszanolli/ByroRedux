@@ -9,14 +9,20 @@
 //! cargo run --release -p byroredux-nif --example locomotion_census -- --check   # fail if it is stale
 //! cargo run --release -p byroredux-nif --example locomotion_census              # print it
 //! cargo test -p byroredux-nif --example locomotion_census                       # the name rules
+//! cargo run --release -p byroredux-nif --example locomotion_census -- --rig "Skyrim SE" <path> ...
 //! ```
 //!
 //! Game directories are found as the NIF real-data tests find them (`BYROREDUX_*_DATA`, else the
 //! reference machine's paths).
 
+mod bones;
 #[path = "../../tests/common/mod.rs"]
 mod common;
+mod contact;
+mod legs;
+mod motion;
 mod report;
+mod rig;
 mod roles;
 mod scan;
 
@@ -28,8 +34,50 @@ const REPORT: &str = concat!(
     "/../../docs/engine/locomotion-census.md"
 );
 
+/// Print one skeleton: each bone's rest height, name and parent. `paths` are normalised archive paths.
+fn print_rig(label: &str, paths: &[String]) -> ExitCode {
+    let Some(game) = Game::ALL.into_iter().find(|g| g.label() == label) else {
+        eprintln!("unknown game {label:?}");
+        return ExitCode::FAILURE;
+    };
+    let Some(files) = scan::Files::open(game) else {
+        return ExitCode::FAILURE;
+    };
+    if paths.is_empty() {
+        for path in files.paths.keys().filter(|p| {
+            p.starts_with("meshes/") && p.rsplit('/').next().is_some_and(|f| f.contains("skeleton"))
+        }) {
+            println!("{path}");
+        }
+    }
+    for path in paths {
+        match files.rig(path) {
+            Ok(rig) => {
+                println!("== {path} ({} bones)", rig.bones.len());
+                let at = rig.rest_positions();
+                for (i, bone) in rig.bones.iter().enumerate() {
+                    let parent = bone.parent.map_or("-", |p| rig.bones[p].name.as_str());
+                    println!("  {:8.1}  {}  <- {parent}", at[i][rig.up], bone.name);
+                }
+            }
+            Err(error) => println!("== {path}: {error}"),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let mode = std::env::args().nth(1);
+    if mode.as_deref() == Some("--rig") {
+        let rest: Vec<String> = std::env::args().skip(2).collect();
+        return match rest.split_first() {
+            Some((game, paths)) => print_rig(game, paths),
+            None => {
+                eprintln!("usage: locomotion_census --rig <game> <skeleton path> ...");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if !matches!(mode.as_deref(), None | Some("--write" | "--check")) {
         eprintln!("usage: locomotion_census [--write | --check]");
         return ExitCode::FAILURE;

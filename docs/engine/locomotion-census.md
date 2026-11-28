@@ -4,8 +4,8 @@
 (PRD [character-movement](../prd/character-movement.md), MOT-DX-005). Do not edit by hand.
 
 It reads the vanilla base-game, patch and DLC archives of each installed game. It holds file
-names, labels, counts and one rounded speed per base-set gait, and no keys, curves or
-timings (MOT-SUP-007). A role comes from a clip's file name, so it says what is named, not
+and bone names, labels, counts, one rounded speed per base-set gait and per-game summaries of
+label offsets, and no keys, curves or per-clip timings (MOT-SUP-007). A role comes from a clip's file name, so it says what is named, not
 what a behaviour graph plays. "Read" means the engine's own decoder accepts the clip.
 
 ## Archives read
@@ -458,3 +458,555 @@ None.
 | `meshes/actors/quadrupedb/animations` | `jumptraversal` |
 | `meshes/actors/quadrupedc/animations` | `jumptraversal` |
 | `meshes/actors/terrormorph/animations` | `jumptraversal`, `traversal_door` |
+
+## Footfall labels against foot contact
+
+Each base-set gait is posed over its humanoid skeleton at 60 samples a second. By the
+**low** rule a leg is down when its ankle or toe bone is in the bottom fifth of the leg's
+lift range. The **low and still** rule, for clips with a displacement source, also needs
+that bone to move over the ground at under 35 % of the clip's speed. A touchdown is the
+start of a down span; spans under 3 samples are ignored. This is the census's own rule,
+shared with no runtime code, so the offsets say how the labels sit against it and not what
+the original engines did. The offset is the label's time minus that leg's nearest
+touchdown: positive means the label comes after the foot is down. The last two columns count
+labels with a touchdown of the foot they name within 100 ms, and labels with only the other
+foot's that close.
+
+| Game | Rule | Gaits | Footfall labels | Foot down at the label | With a touchdown | Median offset, ms | Median size, ms | 90th percentile size, ms | Named foot lands | Only the other lands |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Oblivion | low | 6 | 12 | 10 | 12 | 150 | 150 | 283 | 5 | 2 |
+| Oblivion | low and still | 6 | 12 | 9 | 12 | 50 | 50 | 100 | 10 | 0 |
+| Fallout 3 | low | 5 | 10 | 10 | 9 | 50 | 50 | 83 | 8 | 0 |
+| Fallout 3 | low and still | 5 | 10 | 10 | 10 | 50 | 50 | 67 | 10 | 0 |
+| Fallout New Vegas | low | 6 | 12 | 7 | 12 | -100 | 167 | 350 | 6 | 2 |
+| Fallout New Vegas | low and still | 6 | 12 | 4 | 12 | 0 | 283 | 517 | 4 | 4 |
+| Skyrim LE | low | 17 | 34 | 34 | 34 | 50 | 50 | 83 | 32 | 0 |
+| Skyrim SE | low | 17 | 34 | 34 | 34 | 50 | 50 | 83 | 32 | 0 |
+| Fallout 4 | low | 4 | 8 | 8 | 8 | 150 | 150 | 350 | 0 | 0 |
+| Fallout 4 | low and still | 4 | 8 | 8 | 8 | 67 | 67 | 83 | 8 | 0 |
+
+**Gaits whose labels fit the other foot better.** Gaits where more labels find only the
+other foot landing than the foot they name, by the stricter rule the clip allows.
+
+| Game | Gaits |
+|---|---|
+| Oblivion | none |
+| Fallout 3 | none |
+| Fallout New Vegas | `mtfastleft`, `mtforward`, `mtright` |
+| Skyrim LE | none |
+| Skyrim SE | none |
+| Fallout 4 | none |
+
+**Pose check.** A gait that travels must keep some foot low and still for a quarter of its
+length; one that fails is posed wrongly or carries a speed its feet do not match, and its
+labels are left out above. Clips with no displacement source cannot be checked.
+
+| Game | Gaits checked | Failed |
+|---|---|---|
+| Oblivion | 8 | `walkfastleft`, `walkfastright` |
+| Fallout 3 | 8 | `mtfastforward`, `mtfastleft`, `mtfastright` |
+| Fallout New Vegas | 8 | `mtfastright`, `mtleft` |
+| Skyrim LE | 0 | none |
+| Skyrim SE | 0 | none |
+| Fallout 4 | 4 | none |
+
+## The Skyrim horse's labels against its hooves
+
+For each label on the horse's clips that carry `FootFront` or `FootBack`: which hoof has the
+touchdown closest to it, when one is within 100 ms, by the low rule. Two hooves that land
+together are counted for whichever is a sample closer.
+
+| Game | Clips | Label | Labels | front left | front right | rear left | rear right | no hoof |
+|---|---|---|---|---|---|---|---|---|
+| Skyrim LE | 24 | `FootBack` | 63 | 8 | 8 | 24 | 20 | 3 |
+| Skyrim LE | 24 | `FootFront` | 47 | 19 | 16 | 4 | 5 | 3 |
+| Skyrim LE | 24 | `SyncLeft` | 8 | 6 | 0 | 0 | 2 | 0 |
+| Skyrim LE | 24 | `SyncRight` | 8 | 0 | 3 | 5 | 0 | 0 |
+| Skyrim SE | 24 | `FootBack` | 63 | 8 | 8 | 24 | 20 | 3 |
+| Skyrim SE | 24 | `FootFront` | 47 | 19 | 16 | 4 | 5 | 3 |
+| Skyrim SE | 24 | `SyncLeft` | 8 | 6 | 0 | 0 | 2 | 0 |
+| Skyrim SE | 24 | `SyncRight` | 8 | 0 | 3 | 5 | 0 | 0 |
+
+## Feet at ground height in airborne and crouch clips
+
+How many of the two feet are at ground height (an ankle or toe within 3 units of its
+bind-pose height) through a clip's first 3 samples, its last 3, and the whole clip. Height
+is relative to the skeleton's origin, so a falling pose whose straight legs sit at standing
+height also counts; the clip's name says whether that is a contact.
+
+| Game | Clip | Kind | At the start | At the end | Throughout |
+|---|---|---|---|---|---|
+| Oblivion | `jumpland` | airborne | 0 | 2 | 0 |
+| Oblivion | `jumploop` | airborne | 0 | 0 | 0 |
+| Oblivion | `jumpstart` | airborne | 1 | 0 | 0 |
+| Oblivion | `sneakbowidle` | crouch | 1 | 1 | 1 |
+| Oblivion | `sneakhandtohandidle` | crouch | 1 | 1 | 1 |
+| Oblivion | `sneakidle` | crouch | 2 | 2 | 2 |
+| Oblivion | `sneakonehandidle` | crouch | 1 | 1 | 1 |
+| Oblivion | `sneakstaffblockidle` | crouch | 2 | 2 | 2 |
+| Oblivion | `sneakstaffidle` | crouch | 1 | 1 | 1 |
+| Oblivion | `sneaktwohandidle` | crouch | 1 | 1 | 1 |
+| Fallout 3 | `mtjumpland` | airborne | 1 | 2 | 1 |
+| Fallout 3 | `mtjumplandbackward` | airborne | 2 | 1 | 1 |
+| Fallout 3 | `mtjumplandforward` | airborne | 1 | 1 | 0 |
+| Fallout 3 | `mtjumplandleft` | airborne | 1 | 1 | 0 |
+| Fallout 3 | `mtjumplandright` | airborne | 0 | 1 | 0 |
+| Fallout 3 | `mtjumploop` | airborne | 2 | 0 | 0 |
+| Fallout 3 | `mtjumploopbackward` | airborne | 1 | 2 | 0 |
+| Fallout 3 | `mtjumploopforward` | airborne | 1 | 1 | 0 |
+| Fallout 3 | `mtjumploopleft` | airborne | 1 | 1 | 0 |
+| Fallout 3 | `mtjumploopright` | airborne | 1 | 0 | 0 |
+| Fallout 3 | `sneak1hmblockidle` | crouch | 2 | 2 | 2 |
+| Fallout 3 | `sneak1hmidle` | crouch | 2 | 2 | 2 |
+| Fallout 3 | `sneak2hmblockidle` | crouch | 2 | 2 | 2 |
+| Fallout 3 | `sneakmtidle` | crouch | 2 | 2 | 2 |
+| Fallout New Vegas | `mtjumpland` | airborne | 1 | 2 | 1 |
+| Fallout New Vegas | `mtjumplandbackward` | airborne | 2 | 1 | 1 |
+| Fallout New Vegas | `mtjumplandforward` | airborne | 1 | 0 | 0 |
+| Fallout New Vegas | `mtjumplandleft` | airborne | 1 | 1 | 0 |
+| Fallout New Vegas | `mtjumplandright` | airborne | 1 | 1 | 0 |
+| Fallout New Vegas | `mtjumploop` | airborne | 2 | 0 | 0 |
+| Fallout New Vegas | `mtjumploopbackward` | airborne | 1 | 2 | 0 |
+| Fallout New Vegas | `mtjumploopforward` | airborne | 1 | 0 | 0 |
+| Fallout New Vegas | `mtjumploopleft` | airborne | 1 | 1 | 0 |
+| Fallout New Vegas | `mtjumploopright` | airborne | 1 | 1 | 0 |
+| Fallout New Vegas | `sneak1hmblockidle` | crouch | 2 | 2 | 2 |
+| Fallout New Vegas | `sneak1hmidle` | crouch | 2 | 2 | 2 |
+| Fallout New Vegas | `sneak2hmblockidle` | crouch | 2 | 2 | 2 |
+| Fallout New Vegas | `sneakmtidle` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `mt_jump` | airborne | 2 | 2 | 0 |
+| Skyrim LE | `mt_jumpfall` | airborne | 1 | 1 | 1 |
+| Skyrim LE | `mt_jumpfallleft` | airborne | 1 | 1 | 1 |
+| Skyrim LE | `mt_jumpfallright` | airborne | 1 | 1 | 1 |
+| Skyrim LE | `mt_jumpfast` | airborne | 2 | 2 | 0 |
+| Skyrim LE | `mt_jumpfastleft` | airborne | 0 | 2 | 0 |
+| Skyrim LE | `mt_jumpfastright` | airborne | 0 | 2 | 0 |
+| Skyrim LE | `mt_jumpland` | airborne | 2 | 2 | 2 |
+| Skyrim LE | `mt_jumplandleft` | airborne | 1 | 2 | 1 |
+| Skyrim LE | `mt_jumplandright` | airborne | 1 | 2 | 1 |
+| Skyrim LE | `mt_jumpleft` | airborne | 2 | 2 | 0 |
+| Skyrim LE | `mt_jumpright` | airborne | 2 | 2 | 0 |
+| Skyrim LE | `cannibal_feedcrouching` | crouch | 2 | 2 | 1 |
+| Skyrim LE | `idlepraycrouched_enter` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlepraycrouched_exit` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlepraycrouched_loop` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_d1` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_d2` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_d3` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_d4` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_enter` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_exit` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_pot` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `idlewarmhands_crouched_pot_d1` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `sneak1hm_idle` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `sneakbow_idledrawn` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `sneakh2h_idle` | crouch | 2 | 2 | 2 |
+| Skyrim LE | `sneakmtidle` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `mt_jump` | airborne | 2 | 2 | 0 |
+| Skyrim SE | `mt_jumpfall` | airborne | 1 | 1 | 1 |
+| Skyrim SE | `mt_jumpfallleft` | airborne | 1 | 1 | 1 |
+| Skyrim SE | `mt_jumpfallright` | airborne | 1 | 1 | 1 |
+| Skyrim SE | `mt_jumpfast` | airborne | 2 | 2 | 0 |
+| Skyrim SE | `mt_jumpfastleft` | airborne | 0 | 2 | 0 |
+| Skyrim SE | `mt_jumpfastright` | airborne | 0 | 2 | 0 |
+| Skyrim SE | `mt_jumpland` | airborne | 2 | 2 | 2 |
+| Skyrim SE | `mt_jumplandleft` | airborne | 1 | 2 | 1 |
+| Skyrim SE | `mt_jumplandright` | airborne | 1 | 2 | 1 |
+| Skyrim SE | `mt_jumpleft` | airborne | 2 | 2 | 0 |
+| Skyrim SE | `mt_jumpright` | airborne | 2 | 2 | 0 |
+| Skyrim SE | `cannibal_feedcrouching` | crouch | 2 | 2 | 1 |
+| Skyrim SE | `idlepraycrouched_enter` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlepraycrouched_exit` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlepraycrouched_loop` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_d1` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_d2` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_d3` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_d4` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_enter` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_exit` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_pot` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `idlewarmhands_crouched_pot_d1` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `sneak1hm_idle` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `sneakbow_idledrawn` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `sneakh2h_idle` | crouch | 2 | 2 | 2 |
+| Skyrim SE | `sneakmtidle` | crouch | 2 | 2 | 2 |
+| Fallout 4 | `jumpimpactland` | airborne | 2 | 2 | 2 |
+| Fallout 4 | `jumpinplace` | airborne | 2 | 0 | 0 |
+| Fallout 4 | `jumpinplacefall` | airborne | 0 | 0 | 0 |
+| Fallout 4 | `jumpinplaceland` | airborne | 0 | 2 | 0 |
+| Fallout 4 | `jumprun` | airborne | 1 | 0 | 0 |
+| Fallout 4 | `jumprunfall` | airborne | 0 | 0 | 0 |
+| Fallout 4 | `jumprunimpactland` | airborne | 1 | 0 | 0 |
+| Fallout 4 | `jumprunland` | airborne | 1 | 1 | 0 |
+| Fallout 4 | `jumpwalk` | airborne | 1 | 0 | 0 |
+| Fallout 4 | `jumpwalkfall` | airborne | 0 | 2 | 0 |
+| Fallout 4 | `jumpwalkland` | airborne | 1 | 2 | 0 |
+| Fallout 4 | `idletosneaktrans` | crouch | 2 | 2 | 2 |
+| Fallout 4 | `sneakidle` | crouch | 2 | 2 | 2 |
+| Fallout 4 | `sneaktoidletrans` | crouch | 2 | 2 | 2 |
+
+## Creature leg chains
+
+**Candidates, not authored data.** For each creature skeleton, a foot is a bone named for a
+foot, toe, hoof, paw, finger or claw that sits in the bottom 15 % of the bind pose; its leg
+runs up until the next bone also carries another leg. Each chain is written as its top and
+lowest bone, with the number of bones. An odd or zero count needs a look by hand: the rule
+may have missed a leg, or the creature may have none.
+
+| Game | Skeletons | 2 legs | 4 legs | 6 legs | 8 legs | Other even | Odd | None found | Not read |
+|---|---|---|---|---|---|---|---|---|---|
+| Oblivion | 43 | 26 | 7 | 0 | 0 | 2 | 2 | 6 | 0 |
+| Fallout 3 | 25 | 8 | 3 | 2 | 2 | 1 | 1 | 8 | 0 |
+| Fallout New Vegas | 39 | 8 | 5 | 2 | 2 | 3 | 1 | 18 | 0 |
+| Skyrim LE | 34 | 14 | 6 | 0 | 3 | 1 | 2 | 8 | 0 |
+| Skyrim SE | 44 | 19 | 6 | 1 | 3 | 1 | 2 | 12 | 0 |
+| Fallout 4 | 39 | 12 | 6 | 0 | 3 | 1 | 0 | 17 | 0 |
+
+### Oblivion leg chains
+
+| Skeleton | Legs | Chains |
+|---|---|---|
+| `baliwog` | 10 | `Bip01 L Finger0` → `Bip01 L Finger0` (1); `Bip01 L Finger1` → `Bip01 L Finger1` (1); `Bip01 L Finger2` → `Bip01 L Finger2` (1); `Bip01 L Finger3` → `Bip01 L Finger3` (1); `Bip01 R Finger0` → `Bip01 R Finger0` (1); `Bip01 R Finger1` → `Bip01 R Finger1` (1); `Bip01 R Finger2` → `Bip01 R Finger2` (1); `Bip01 R Finger3` → `Bip01 R Finger3` (1); `Bip01 L Thigh` → `Bip01 L Toe2` (4); `Bip01 R Thigh` → `Bip01 R Toe2` (4) |
+| `bear` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `boar` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger01` (6); `Bip01 R Clavicle` → `Bip01 R Finger01` (6); `Bip01 L Thigh` → `Bip01 L Toe01` (5); `Bip01 R Thigh` → `Bip01 R Toe01` (5) |
+| `boxtest` | 0 | - |
+| `clannfear` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `daedroth` | 2 | `Bip01 L Thigh` → `Bip01 L Toe11` (5); `Bip01 R Thigh` → `Bip01 R Toe11` (5) |
+| `deer` | 4 | `Bip01 L Clavicle` → `Bip02 L Finger0Nub` (7); `Bip01 R Clavicle` → `Bip02 R Finger0Nub` (7); `Bip01 L Thigh` → `Bip02 L Toe0Nub` (6); `Bip01 R Thigh` → `Bip02 R Toe0Nub` (6) |
+| `dog` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe01` (5); `Bip01 R Thigh` → `Bip01 R Toe01` (5) |
+| `elytra` | 0 | - |
+| `flameatronach` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `fleshatronach` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `frostatronach` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `gatekeeper` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `ghost` | 0 | - |
+| `gnarl` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `goblin` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `grummite` | 2 | `Bip01 L Thigh` → `Bip01 L Toe32` (6); `Bip01 R Thigh` → `Bip01 R Toe32` (6) |
+| `horse` | 4 | `Bip02 L Clavicle` → `Bip02 L Finger01` (6); `Bip02 R Clavicle` → `Bip02 R Finger01` (6); `Bip02 L Thigh` → `Bip02 L Toe01` (5); `Bip02 R Thigh` → `Bip02 R Toe01` (5) |
+| `hunger` | 0 | - |
+| `imp` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `jyggylag` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `landdreugh` | 4 | `Bip01 RThigh2` → `Bip01 RFoot6Nub` (6); `Bip01 LThigh2` → `Bip01 LFoot6Nub` (6); `Bip01 RThigh1` → `Bip01 RFoot3Nub` (6); `Bip01 LThigh1` → `Bip01 LFoot3Nub` (6) |
+| `lich` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `mehrunesdagon` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `minotaur` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (5); `Bip01 R Thigh` → `Bip01 R Toe0` (5) |
+| `mountainlion` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe01` (5); `Bip01 R Thigh` → `Bip01 R Toe01` (5) |
+| `mudcrab` | 3 | `Bip01 Pelvis L2` → `Bip01 Toe L2` (5); `Bip01 Pelvis L3` → `Bip01 Toe L3` (5); `Bip01 Pelvis R2` → `Bip01 Toe R2` (5) |
+| `murkdweller` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `ogre` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `rat` | 12 | `Bip01 L Finger0` → `Bip01 L Finger0` (1); `Bip01 L Finger1` → `Bip01 L Finger11` (2); `Bip01 L Finger2` → `Bip01 L Finger2` (1); `Bip01 L Finger3` → `Bip01 L Finger3` (1); `Bip01 L Finger4` → `Bip01 L Finger41` (2); `Bip01 R Finger0` → `Bip01 R Finger0` (1); `Bip01 R Finger1` → `Bip01 R Finger11` (2); `Bip01 R Finger2` → `Bip01 R Finger2` (1); `Bip01 R Finger3` → `Bip01 R Finger3` (1); `Bip01 R Finger4` → `Bip01 R Finger41` (2); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `scamp` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `shambles` | 2 | `Bip01 L Thigh` → `Bip01 L Toe2` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `sheep` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `skeleton` | 2 | `Bip01 L Thigh` → `Bip01 L Toe1` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `slaughterfish` | 2 | `Bip01 L Thigh` → `Bip01 L Foot` (3); `Bip01 R Thigh` → `Bip01 R Foot` (3) |
+| `spiderdaedra` | 1 | `Scene Root` → `Bip01 R Toe05` (10) |
+| `spriggan` | 2 | `Bip01 L Thigh` → `Bip01 L Toe2` (4); `Bip01 R Thigh` → `Bip01 R Toe2` (4) |
+| `stormatronach` | 2 | `Bip01 L Thigh` → `Rock LToe0` (5); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `troll` | 2 | `Bip01 L Thigh` → `Bip01 L Toe12` (6); `Bip01 R Thigh` → `Bip01 R Toe12` (6) |
+| `willothewisp` | 0 | - |
+| `wraith` | 0 | - |
+| `xivilai` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `zombie` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+
+### Fallout 3 leg chains
+
+| Skeleton | Legs | Chains |
+|---|---|---|
+| `blowfly` | 0 | - |
+| `brahmin` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `centaur` | 8 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4); `Bip01 L Finger0` → `Bip01 L Finger0` (1); `Bip01 L Finger1` → `Bip01 L Finger1` (1); `Bip01 R Finger0` → `Bip01 R Finger0` (1); `Bip01 R Finger1` → `Bip01 R Finger1` (1); `Bip01 L2 Thigh` → `Bip01 L2 Foot` (3); `Bip01 R2 Thigh` → `Bip01 R2 Foot` (3) |
+| `deathclaw` | 2 | `Bip01 L Thigh` → `Bip01 L Toe2` (4); `Bip01 R Thigh` → `Bip01 R Toe2` (4) |
+| `dog` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe01` (5); `Bip01 R Thigh` → `Bip01 R Toe01` (5) |
+| `eyebot` | 0 | - |
+| `ghoul` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `giantant` | 0 | - |
+| `libertyprime` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe01` (5) |
+| `minisentryturret` | 0 | - |
+| `mirelurk` | 3 | `RightClawLower` → `RightClawLower` (1); `Bip01 L Thigh` → `Bip01 L Toe1` (4); `Bip01 R Thigh` → `Bip01 R Toe1` (4) |
+| `mirelurkking` | 2 | `Bip01 L Thigh` → `Bip01 L Toe1` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `mistergutsy` | 0 | - |
+| `molerat` | 10 | `Bip01 L Finger0` → `Bip01 L Finger01` (2); `Bip01 L Finger1` → `Bip01 L Finger11` (2); `Bip01 L Finger2` → `Bip01 L Finger21` (2); `Bip01 L Finger3` → `Bip01 L Finger31` (2); `Bip01 R Finger0` → `Bip01 R Finger01` (2); `Bip01 R Finger1` → `Bip01 R Finger11` (2); `Bip01 R Finger2` → `Bip01 R Finger21` (2); `Bip01 R Finger3` → `Bip01 R Finger31` (2); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `protectron` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `queenant` | 6 | `Bip01 L Thigh Front` → `Bip01 L Toe Front` (4); `Bip01 R Thigh Front` → `Bip01 R Toe Front` (4); `Bip01 L Thigh Mid` → `Bip01 L Toe Mid` (4); `Bip01 R Thigh Mid` → `Bip01 R Toe Mid` (4); `Bip01 R Thigh Rear` → `Bip01 R Toe Rear` (4); `Bip01 L Thigh Rear` → `Bip01 L Toe Rear` (4) |
+| `radroach` | 4 | `Bip01 R Thigh11` → `Bip01 R Foot11` (3); `Bip01 L Thigh11` → `Bip01 L Foot11` (3); `Bip01 L Thigh01` → `Bip01 L Foot01` (3); `Bip01 R Thigh01` → `Bip01 R Foot01` (3) |
+| `radscorpion` | 8 | `Bip01 R Thigh_4` → `Bip01 R FootNub_4` (5); `Bip01 R Thigh_3` → `Bip01 R FootNub_3` (5); `Bip01 R Thigh_2` → `Bip01 R FootNub_2` (5); `Bip01 L Thigh_1` → `Bip01 L FootNub_1` (5); `Bip01 L Thigh_2` → `Bip01 L FootNub_2` (5); `Bip01 L Thigh_3` → `Bip01 L FootNub_3` (5); `Bip01 L Thigh_4` → `Bip01 L FootNub_4` (5); `Bip01 R Thigh_1` → `Bip01 R FootNub_1` (5) |
+| `robobrain` | 6 | `Bip01 L Finger0` → `Bip01 L Finger0` (1); `Bip01 L Finger1` → `Bip01 L Finger1` (1); `Bip01 R Finger1` → `Bip01 R Finger1` (1); `Bip01 R Finger0` → `Bip01 R Finger0` (1); `Bip01 R Thigh` → `Bip01 R Foot` (2); `Bip01 L Thigh` → `Bip01 L Foot` (2) |
+| `sentrybot` | 0 | - |
+| `sentryturret` | 0 | - |
+| `smbehemoth` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `smspinebreaker` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `yaoguai` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `zaxeye` | 0 | - |
+
+### Fallout New Vegas leg chains
+
+| Skeleton | Legs | Chains |
+|---|---|---|
+| `blowfly` | 0 | - |
+| `brahmin` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `centaur` | 8 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4); `Bip01 L Finger0` → `Bip01 L Finger0` (1); `Bip01 L Finger1` → `Bip01 L Finger1` (1); `Bip01 R Finger0` → `Bip01 R Finger0` (1); `Bip01 R Finger1` → `Bip01 R Finger1` (1); `Bip01 L2 Thigh` → `Bip01 L2 Foot` (3); `Bip01 R2 Thigh` → `Bip01 R2 Foot` (3) |
+| `deathclaw` | 2 | `Bip01 L Thigh` → `Bip01 L Toe2` (4); `Bip01 R Thigh` → `Bip01 R Toe2` (4) |
+| `dog` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe01` (5); `Bip01 R Thigh` → `Bip01 R Toe01` (5) |
+| `eyebot` | 0 | - |
+| `ghoul` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `giantant` | 0 | - |
+| `libertyprime` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe01` (5) |
+| `minisentryturret` | 0 | - |
+| `mirelurk` | 3 | `RightClawLower` → `RightClawLower` (1); `Bip01 L Thigh` → `Bip01 L Toe1` (4); `Bip01 R Thigh` → `Bip01 R Toe1` (4) |
+| `mirelurkking` | 2 | `Bip01 L Thigh` → `Bip01 L Toe1` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `mistergutsy` | 0 | - |
+| `molerat` | 10 | `Bip01 L Finger0` → `Bip01 L Finger01` (2); `Bip01 L Finger1` → `Bip01 L Finger11` (2); `Bip01 L Finger2` → `Bip01 L Finger21` (2); `Bip01 L Finger3` → `Bip01 L Finger31` (2); `Bip01 R Finger0` → `Bip01 R Finger01` (2); `Bip01 R Finger1` → `Bip01 R Finger11` (2); `Bip01 R Finger2` → `Bip01 R Finger21` (2); `Bip01 R Finger3` → `Bip01 R Finger31` (2); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `nightstalker` | 4 | `Bip01LCalf` → `Bip01LRearFinger2` (5); `Bip01RCalf` → `Bip01 RRearFinger2` (5); `Bip01RClavicle` → `Bip01RFrontFinger2` (6); `Bip01LClavicle` → `Bip01LFrontFinger2` (6) |
+| `nvbighorner` | 4 | `Bip01 L Clavicle` → `Bip01 L Finger0` (5); `Bip01 R Clavicle` → `Bip01 R Finger0` (5); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `nvcazadores` | 0 | - |
+| `nvfestus` | 0 | - |
+| `nvgecko` | 2 | `Bip01 L Thigh` → `Bip01 L Toe12` (5); `Bip01 R Thigh` → `Bip01 R Toe12` (5) |
+| `nvgiantrat` | 10 | `Bip01 L Finger0` → `Bip01 L Finger0` (1); `Bip01 L Finger1` → `Bip01 L Finger1` (1); `Bip01 L Finger2` → `Bip01 L Finger2` (1); `Bip01 L Finger3` → `Bip01 L Finger3` (1); `Bip01 R Finger0` → `Bip01 R Finger0` (1); `Bip01 R Finger1` → `Bip01 R Finger1` (1); `Bip01 R Finger2` → `Bip01 R Finger2` (1); `Bip01 R Finger3` → `Bip01 R Finger3` (1); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `nvmantis` | 0 | - |
+| `nvmrhouse` | 0 | - |
+| `nvpenthouemaincomputer` | 0 | - |
+| `nvraven` | 0 | - |
+| `nvsecuritron` | 0 | - |
+| `nvsporecarrier` | 10 | `Bip01 L Finger0` → `Bip01 L Finger02` (3); `Bip01 L Finger1` → `Bip01 L Finger12` (3); `Bip01 L Finger2` → `Bip01 L Finger22` (3); `Bip01 L Finger3` → `Bip01 L Finger32` (3); `Bip01 R Finger0` → `Bip01 R Finger02` (3); `Bip01 R Finger1` → `Bip01 R Finger12` (3); `Bip01 R Finger2` → `Bip01 R Finger22` (3); `Bip01 R Finger3` → `Bip01 R Finger32` (3); `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `nvsporeplant` | 0 | - |
+| `nvtumbleweed` | 0 | - |
+| `nvvoid` | 0 | - |
+| `protectron` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `queenant` | 6 | `Bip01 L Thigh Front` → `Bip01 L Toe Front` (4); `Bip01 R Thigh Front` → `Bip01 R Toe Front` (4); `Bip01 L Thigh Mid` → `Bip01 L Toe Mid` (4); `Bip01 R Thigh Mid` → `Bip01 R Toe Mid` (4); `Bip01 R Thigh Rear` → `Bip01 R Toe Rear` (4); `Bip01 L Thigh Rear` → `Bip01 L Toe Rear` (4) |
+| `radroach` | 4 | `Bip01 R Thigh11` → `Bip01 R Foot11` (3); `Bip01 L Thigh11` → `Bip01 L Foot11` (3); `Bip01 L Thigh01` → `Bip01 L Foot01` (3); `Bip01 R Thigh01` → `Bip01 R Foot01` (3) |
+| `radscorpion` | 8 | `Bip01 R Thigh_4` → `Bip01 R FootNub_4` (5); `Bip01 R Thigh_3` → `Bip01 R FootNub_3` (5); `Bip01 R Thigh_2` → `Bip01 R FootNub_2` (5); `Bip01 L Thigh_1` → `Bip01 L FootNub_1` (5); `Bip01 L Thigh_2` → `Bip01 L FootNub_2` (5); `Bip01 L Thigh_3` → `Bip01 L FootNub_3` (5); `Bip01 L Thigh_4` → `Bip01 L FootNub_4` (5); `Bip01 R Thigh_1` → `Bip01 R FootNub_1` (5) |
+| `robobrain` | 6 | `Bip01 L Finger0` → `Bip01 L Finger0` (1); `Bip01 L Finger1` → `Bip01 L Finger1` (1); `Bip01 R Finger1` → `Bip01 R Finger1` (1); `Bip01 R Finger0` → `Bip01 R Finger0` (1); `Bip01 R Thigh` → `Bip01 R Foot` (2); `Bip01 L Thigh` → `Bip01 L Foot` (2) |
+| `sentrybot` | 0 | - |
+| `sentryturret` | 0 | - |
+| `smbehemoth` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `smspinebreaker` | 2 | `Bip01 L Thigh` → `Bip01 L Toe0` (4); `Bip01 R Thigh` → `Bip01 R Toe0` (4) |
+| `zaxeye` | 0 | - |
+
+### Skyrim LE leg chains
+
+| Skeleton | Legs | Chains |
+|---|---|---|
+| `ambient/chicken` | 8 | `LAnkleToe00` → `LAnkleToe00` (1); `LAnkleToe10` → `LAnkleToe10` (1); `LAnkleToe20` → `LAnkleToe21` (2); `LAnkleToe30` → `LAnkleToe30` (1); `RAnkleToe00` → `RAnkleToe00` (1); `RAnkleToe10` → `RAnkleToe10` (1); `RAnkleToe20` → `RAnkleToe21` (2); `RAnkleToe30` → `RAnkleToe30` (1) |
+| `ambient/hare` | 2 | `RabbitLLegThi` → `RabbitLLegToe` (4); `RabbitRLegThi` → `RabbitRLegToe` (4) |
+| `atronachflame` | 2 | `FireAtronach_L Thigh [LThg]` → `FireAtronach_L Toe0 [LToe]` (4); `FireAtronach_R Thigh [RThg]` → `FireAtronach_R Toe0 [RToe]` (4) |
+| `atronachfrost` | 2 | `NPC L Thigh [LThg]` → `NPC L Foot [Lft ]` (3); `NPC R Thigh [LThg]` → `NPC R Foot [Lft ]` (3) |
+| `atronachstorm` | 5 | `L Foot Rock 1` → `L Foot Rock 1` (1); `L Foot Rock 2` → `L Foot Rock 2` (1); `L Foot Rock 3` → `L Foot Rock 3` (1); `R Foot Rock 1` → `R Foot Rock 1` (1); `R Foot Rock 2` → `R Foot Rock 2` (1) |
+| `bear` | 2 | `NPC LLeg1` → `NPC L_Toe` (5); `NPC RLeg1` → `NPC R_Toe` (5) |
+| `canine` | 4 | `Canine_LFrontLegShoulderblade` → `Canine_LFrontLegToe` (5); `Canine_RFrontLegShoulderblade` → `Canine_RFrontLegToe` (5); `Canine_LBackLeg1` → `Canine_LBackLegToe` (4); `Canine_RBackLeg1` → `Canine_RBackLegToe` (4) |
+| `chaurus` | 0 | - |
+| `cow` | 4 | `R_Scapula` → `R_FrontHoof` (6); `L_Scapula` → `L_FrontHoof` (6); `RFemur` → `RRearHoof` (5); `LFemur` → `LRearHoof` (5) |
+| `deer` | 4 | `ElkLFemur` → `ElkLRearHoof` (5); `ElkRFemur` → `ElkRRearHoof` (5); `ElkLScapula` → `ElkLFrontHoof` (6); `ElkRScapula` → `ElkRFrontHoof` (6) |
+| `dragon` | 2 | `NPC LLegThigh` → `NPC LLegToe4` (5); `NPC RLegThigh` → `NPC RLegToe2` (5) |
+| `dragonpriest` | 2 | `DragPriestNPC L Thigh [LThg]` → `DragPriestNPC L Toe[LToe]` (4); `DragPriestNPC R Thigh [RThg]` → `DragPriestNPC R Toe0 [RToe]` (4) |
+| `draugr` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `dwarvenspherecenturion` | 0 | - |
+| `dwarvenspider` | 0 | - |
+| `dwarvensteamcenturion` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `falmer` | 2 | `NPC L Thigh` → `NPC L Toe0` (4); `NPC R Thigh` → `NPC R Toe0` (4) |
+| `frostbitespider` | 8 | `Leg_L[00]` → `[LToe0]` (6); `Leg_R[00]` → `[RToe0]` (6); `Leg_L[10]` → `[LToe1]` (6); `Leg_R[10]` → `[RToe1]` (6); `Leg_L[20]` → `[LToe2]` (6); `Leg_R[20]` → `[RToe2]` (6); `Leg_L[30]` → `[LToe3]` (6); `Leg_R[30]` → `[RToe3]` (6) |
+| `giant` | 2 | `NPC L Thigh [RThg]` → `NPC L Toe0 [RToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `goat` | 4 | `Goat_LFrontLegShoulderblade` → `Goat_LFrontLegToe` (6); `Goat_RFrontLegShoulderblade` → `Goat_RFrontLegToe` (6); `Goat_LBackLeg_Thigh` → `Goat_LBackLegToe` (4); `Goat_RBackLeg_Thigh` → `Goat_RBackLegToe` (4) |
+| `hagraven` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [LThg]` → `NPC R Toe0 [LToe]` (4) |
+| `horker` | 4 | `Horker_LFrontLegShoulderblade` → `Horker_LFrontLegToe` (5); `Horker_RFrontLegShoulderblade` → `Horker_RFrontLegToe` (5); `Horker_RBackLeg_Thigh` → `Horker_RBackLegToe` (4); `Horker_LBackLeg_Thigh` → `Horker_LBackLegToe` (4) |
+| `horse` | 4 | `HorseFrontRLegScapula` → `HorseFrontRLegFrontHoof` (6); `HorseLScapula` → `HorseLFrontHoof` (6); `HorseLFemur` → `HorseLRearHoof` (5); `HorseRFemur` → `HorseRRearHoof` (5) |
+| `icewraith` | 0 | - |
+| `mammoth` | 3 | `Mammoth Back R Upperleg` → `Mammoth Back R Foot` (3); `Mammoth Back L Upperleg` → `Mammoth Back L Foot` (3); `Mammoth Spine 1` → `Mammoth Trunk Finger` (15) |
+| `mudcrab` | 0 | - |
+| `sabrecat` | 10 | `Sabrecat_LeftThigh[LThi]` → `Sabrecat_LeftToe0[LT01]` (5); `Sabrecat_RightThigh[RThi]` → `Sabrecat_RightToe0[RT01]` (5); `Sabrecat_LeftFinger0[LF00]` → `Sabrecat_LeftFinger0[LF01]` (2); `Sabrecat_LeftFinger1[LF10]` → `Sabrecat_LeftFinger1[LF11]` (2); `Sabrecat_LeftFinger2[LF20]` → `Sabrecat_LeftFinger2[LF21]` (2); `Sabrecat_LeftFinger3[RF30]` → `Sabrecat_LeftFinger3[RF31]` (2); `Sabrecat_RightFinger0[RF00]` → `Sabrecat_RightFinger0[RF01]` (2); `Sabrecat_RightFinger1[RF10]` → `Sabrecat_RightFinger1[RF11]` (2); `Sabrecat_RightFinger2[RF20]` → `Sabrecat_RightFinger2[RF21]` (2); `Sabrecat_RightFinger3[RF30]` → `Sabrecat_RightFinger3[RF31]` (2) |
+| `skeever` | 8 | `LLeg_Toe1` → `LLeg_Toe1` (1); `RLeg_Toe1` → `RLeg_Toe1` (1); `LLeg_Toe2` → `LLeg_Toe2` (1); `RLeg_Toe2` → `RLeg_Toe2` (1); `RLeg_Toe3` → `RLeg_Toe3` (1); `LLeg_Toe3` → `LLeg_Toe3` (1); `LLeg_Toe4` → `LLeg_Toe4` (1); `RLeg_Toe4` → `RLeg_Toe4` (1) |
+| `slaughterfish` | 0 | - |
+| `spriggan` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `troll` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `werewolfbeast` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [LThg]` → `NPC R Toe0 [LToe]` (4) |
+| `wisp` | 0 | - |
+| `witchlight` | 0 | - |
+
+### Skyrim SE leg chains
+
+| Skeleton | Legs | Chains |
+|---|---|---|
+| `ambient/chicken` | 8 | `LAnkleToe00` → `LAnkleToe00` (1); `LAnkleToe10` → `LAnkleToe10` (1); `LAnkleToe20` → `LAnkleToe21` (2); `LAnkleToe30` → `LAnkleToe30` (1); `RAnkleToe00` → `RAnkleToe00` (1); `RAnkleToe10` → `RAnkleToe10` (1); `RAnkleToe20` → `RAnkleToe21` (2); `RAnkleToe30` → `RAnkleToe30` (1) |
+| `ambient/hare` | 2 | `RabbitLLegThi` → `RabbitLLegToe` (4); `RabbitRLegThi` → `RabbitRLegToe` (4) |
+| `atronachflame` | 2 | `FireAtronach_L Thigh [LThg]` → `FireAtronach_L Toe0 [LToe]` (4); `FireAtronach_R Thigh [RThg]` → `FireAtronach_R Toe0 [RToe]` (4) |
+| `atronachfrost` | 2 | `NPC L Thigh [LThg]` → `NPC L Foot [Lft ]` (3); `NPC R Thigh [LThg]` → `NPC R Foot [Lft ]` (3) |
+| `atronachstorm` | 5 | `L Foot Rock 1` → `L Foot Rock 1` (1); `L Foot Rock 2` → `L Foot Rock 2` (1); `L Foot Rock 3` → `L Foot Rock 3` (1); `R Foot Rock 1` → `R Foot Rock 1` (1); `R Foot Rock 2` → `R Foot Rock 2` (1) |
+| `bear` | 2 | `NPC LLeg1` → `NPC L_Toe` (5); `NPC RLeg1` → `NPC R_Toe` (5) |
+| `canine` | 4 | `Canine_LFrontLegShoulderblade` → `Canine_LFrontLegToe` (5); `Canine_RFrontLegShoulderblade` → `Canine_RFrontLegToe` (5); `Canine_LBackLeg1` → `Canine_LBackLegToe` (4); `Canine_RBackLeg1` → `Canine_RBackLegToe` (4) |
+| `chaurus` | 0 | - |
+| `cow` | 4 | `R_Scapula` → `R_FrontHoof` (6); `L_Scapula` → `L_FrontHoof` (6); `RFemur` → `RRearHoof` (5); `LFemur` → `LRearHoof` (5) |
+| `deer` | 4 | `ElkLFemur` → `ElkLRearHoof` (5); `ElkRFemur` → `ElkRRearHoof` (5); `ElkLScapula` → `ElkLFrontHoof` (6); `ElkRScapula` → `ElkRFrontHoof` (6) |
+| `dlc01/chaurusflyer` | 0 | - |
+| `dlc01/vampirebrute` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `dlc02/benthiclurker` | 2 | `NPC L Thigh [RThg]` → `NPC L Toe0 [RToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `dlc02/boarriekling` | 2 | `Boar_LFrontLegCollarbone` → `Boar_LFrontLegHoof_1` (5); `Boar_RFrontLeg_Collarbone` → `Boar_RFrontLeg_Hoof_1` (5) |
+| `dlc02/dwarvenballistacenturion` | 0 | - |
+| `dlc02/hmdaedra` | 0 | - |
+| `dlc02/netch` | 0 | - |
+| `dlc02/riekling` | 2 | `NPC L Thigh` → `NPC L Toe0` (4); `NPC R Thigh` → `NPC R Toe0` (4) |
+| `dlc02/scrib` | 6 | `Leg3Thigh(Lbone)` → `Leg3Foot[Lft]` (4); `Leg3Thigh(Rbone)` → `Leg3Foot[Rft]` (4); `Leg2Thigh(Lbone)` → `Leg2(Ltoe1)` (6); `Leg2Thigh(Rbone)` → `Leg2(Rtoe1)` (6); `Leg1Thigh(Lbone)` → `Leg1Foot[Lft]` (4); `Leg1Thigh(Rbone)` → `Leg1Foot[Rft]` (4) |
+| `dragon` | 2 | `NPC LLegThigh` → `NPC LLegToe4` (5); `NPC RLegThigh` → `NPC RLegToe2` (5) |
+| `dragonpriest` | 2 | `DragPriestNPC L Thigh [LThg]` → `DragPriestNPC L Toe[LToe]` (4); `DragPriestNPC R Thigh [RThg]` → `DragPriestNPC R Toe0 [RToe]` (4) |
+| `draugr` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `dwarvenspherecenturion` | 0 | - |
+| `dwarvenspider` | 0 | - |
+| `dwarvensteamcenturion` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `falmer` | 2 | `NPC L Thigh` → `NPC L Toe0` (4); `NPC R Thigh` → `NPC R Toe0` (4) |
+| `frostbitespider` | 8 | `Leg_L[00]` → `[LToe0]` (6); `Leg_R[00]` → `[RToe0]` (6); `Leg_L[10]` → `[LToe1]` (6); `Leg_R[10]` → `[RToe1]` (6); `Leg_L[20]` → `[LToe2]` (6); `Leg_R[20]` → `[RToe2]` (6); `Leg_L[30]` → `[LToe3]` (6); `Leg_R[30]` → `[RToe3]` (6) |
+| `giant` | 2 | `NPC L Thigh [RThg]` → `NPC L Toe0 [RToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `goat` | 4 | `Goat_LFrontLegShoulderblade` → `Goat_LFrontLegToe` (6); `Goat_RFrontLegShoulderblade` → `Goat_RFrontLegToe` (6); `Goat_LBackLeg_Thigh` → `Goat_LBackLegToe` (4); `Goat_RBackLeg_Thigh` → `Goat_RBackLegToe` (4) |
+| `hagraven` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [LThg]` → `NPC R Toe0 [LToe]` (4) |
+| `horker` | 4 | `Horker_LFrontLegShoulderblade` → `Horker_LFrontLegToe` (5); `Horker_RFrontLegShoulderblade` → `Horker_RFrontLegToe` (5); `Horker_RBackLeg_Thigh` → `Horker_RBackLegToe` (4); `Horker_LBackLeg_Thigh` → `Horker_LBackLegToe` (4) |
+| `horse` | 4 | `HorseFrontRLegScapula` → `HorseFrontRLegFrontHoof` (6); `HorseLScapula` → `HorseLFrontHoof` (6); `HorseLFemur` → `HorseLRearHoof` (5); `HorseRFemur` → `HorseRRearHoof` (5) |
+| `icewraith` | 0 | - |
+| `mammoth` | 3 | `Mammoth Back R Upperleg` → `Mammoth Back R Foot` (3); `Mammoth Back L Upperleg` → `Mammoth Back L Foot` (3); `Mammoth Spine 1` → `Mammoth Trunk Finger` (15) |
+| `mudcrab` | 0 | - |
+| `sabrecat` | 10 | `Sabrecat_LeftThigh[LThi]` → `Sabrecat_LeftToe0[LT01]` (5); `Sabrecat_RightThigh[RThi]` → `Sabrecat_RightToe0[RT01]` (5); `Sabrecat_LeftFinger0[LF00]` → `Sabrecat_LeftFinger0[LF01]` (2); `Sabrecat_LeftFinger1[LF10]` → `Sabrecat_LeftFinger1[LF11]` (2); `Sabrecat_LeftFinger2[LF20]` → `Sabrecat_LeftFinger2[LF21]` (2); `Sabrecat_LeftFinger3[RF30]` → `Sabrecat_LeftFinger3[RF31]` (2); `Sabrecat_RightFinger0[RF00]` → `Sabrecat_RightFinger0[RF01]` (2); `Sabrecat_RightFinger1[RF10]` → `Sabrecat_RightFinger1[RF11]` (2); `Sabrecat_RightFinger2[RF20]` → `Sabrecat_RightFinger2[RF21]` (2); `Sabrecat_RightFinger3[RF30]` → `Sabrecat_RightFinger3[RF31]` (2) |
+| `skeever` | 8 | `LLeg_Toe1` → `LLeg_Toe1` (1); `RLeg_Toe1` → `RLeg_Toe1` (1); `LLeg_Toe2` → `LLeg_Toe2` (1); `RLeg_Toe2` → `RLeg_Toe2` (1); `RLeg_Toe3` → `RLeg_Toe3` (1); `LLeg_Toe3` → `LLeg_Toe3` (1); `LLeg_Toe4` → `LLeg_Toe4` (1); `RLeg_Toe4` → `RLeg_Toe4` (1) |
+| `slaughterfish` | 0 | - |
+| `spriggan` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `troll` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `vampirelord` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [RThg]` → `NPC R Toe0 [RToe]` (4) |
+| `werewolfbeast` | 2 | `NPC L Thigh [LThg]` → `NPC L Toe0 [LToe]` (4); `NPC R Thigh [LThg]` → `NPC R Toe0 [LToe]` (4) |
+| `wisp` | 0 | - |
+| `witchlight` | 0 | - |
+
+### Fallout 4 leg chains
+
+| Skeleton | Legs | Chains |
+|---|---|---|
+| `alien` | 2 | `LLeg_Thigh` → `LLeg_Toe1` (4); `RLeg_Thigh` → `RLeg_Toe1` (4) |
+| `bloatfly` | 0 | - |
+| `brahmin` | 2 | `LLeg1` → `LLegToe` (4); `RLeg1` → `RLegToe` (4) |
+| `cat` | 4 | `RLeg_Rear_Thigh` → `RLeg_Rear_Toe1` (4); `LLeg_Rear_Thigh` → `LLeg_Rear_Toe1` (4); `RLeg_Front_Collarbone` → `RLeg_Front_Toe1` (5); `LLeg_Front_Collarbone` → `LLeg_Front_Toe1` (5) |
+| `character/_1stperson` | 2 | `LLeg_Thigh` → `LLeg_Toe1` (4); `RLeg_Thigh` → `RLeg_Toe1` (4) |
+| `createabot` | 2 | `LUpperLegBiped` → `LToeBiped` (8); `RUpperLegBiped` → `RToeBiped` (8) |
+| `deathclaw` | 2 | `LThigh` → `LToe4` (5); `RThigh` → `RToe4` (5) |
+| `dlc01/handycreateabot` | 0 | - |
+| `dlc03/angler` | 12 | `Angler_BN_R_Foot` → `Angler_BN_R_Foot` (1); `Angler_BN_L_Foot` → `Angler_BN_L_Foot` (1); `Angler_BN_R_ToeE_001` → `Angler_BN_R_ToeE_002` (2); `Angler_BN_R_ToeD_001` → `Angler_BN_R_ToeD_002` (2); `Angler_BN_R_ToeC_001` → `Angler_BN_R_ToeC_002` (2); `Angler_BN_R_ToeB_001` → `Angler_BN_R_ToeB_001` (1); `Angler_BN_R_ToeA_001` → `Angler_BN_R_ToeA_001` (1); `Angler_BN_L_ToeA_001` → `Angler_BN_L_ToeA_001` (1); `Angler_BN_L_ToeB_001` → `Angler_BN_L_ToeB_001` (1); `Angler_BN_L_ToeC_001` → `Angler_BN_L_ToeC_002` (2); `Angler_BN_L_ToeD_001` → `Angler_BN_L_ToeD_002` (2); `Angler_BN_L_ToeE_001` → `Angler_BN_L_ToeE_002` (2) |
+| `dlc03/fogcrawler` | 0 | - |
+| `dlc03/hermit` | 0 | - |
+| `dlc03/radchicken` | 8 | `LAnkleToe00` → `LAnkleToe00` (1); `LAnkleToe10` → `LAnkleToe10` (1); `LAnkleToe20` → `LAnkleToe21` (2); `LAnkleToe30` → `LAnkleToe30` (1); `RAnkleToe00` → `RAnkleToe00` (1); `RAnkleToe10` → `RAnkleToe10` (1); `RAnkleToe20` → `RAnkleToe21` (2); `RAnkleToe30` → `RAnkleToe30` (1) |
+| `dlc03/radrabbit` | 2 | `RabbitLLegThi` → `RabbitLLegToe` (4); `RabbitRLegThi` → `RabbitRLegToe` (4) |
+| `dlc04/bloodworm` | 0 | - |
+| `dlc04/cavecricket` | 0 | - |
+| `dlc04/swarm` | 0 | - |
+| `dogmeat` | 4 | `Dogmeat_Rear_LLeg1` → `Dogmeat_Rear_LLegToe1` (4); `Dogmeat_Rear_RLeg1` → `Dogmeat_Rear_RLegToe1` (4); `Dogmeat_Front_LLegCollarbone` → `Dogmeat_Front_LLegToe1` (5); `Dogmeat_Front_RLegCollarbone` → `Dogmeat_Front_RLegToe1` (5) |
+| `eyebot` | 0 | - |
+| `feralghoul` | 2 | `LThigh` → `LToe1` (4); `RThigh` → `RToe1` (4) |
+| `fevhound` | 4 | `RLeg_Front_Clavicle` → `RLeg_Front_Toe` (5); `LLeg_Front_Clavicle` → `LLeg_Front_Toe` (5); `RLeg_Rear_Thigh` → `RLeg_Rear_Toe` (4); `LLeg_Rear_Thigh` → `LLeg_Rear_Toe` (4) |
+| `gorilla` | 2 | `RLeg_Thigh` → `RLeg_Toe1` (4); `LLeg_Thigh` → `LLeg_Toe1` (4) |
+| `libertyprime` | 4 | `RLeg_HeelToe` → `RLeg_FootRear` (2); `RLeg_Toe` → `RLeg_FootFront` (2); `LLeg_Toe` → `LLeg_FootFront` (2); `LLeg_HeelToe` → `LLeg_FootRear` (2) |
+| `mirelurk` | 0 | - |
+| `mirelurkhunter` | 8 | `LLeg11` → `LFoot1` (5); `RLeg11` → `RFoot1` (5); `LLeg21` → `LFoot2` (5); `RLeg21` → `RFoot2` (5); `LLeg31` → `LFoot3` (5); `RLeg31` → `RFoot3` (5); `LLeg41` → `LFoot4` (5); `RLeg41` → `RFoot4` (5) |
+| `mirelurkking` | 0 | - |
+| `mirelurkqueen` | 0 | - |
+| `molerat` | 4 | `Back_LLeg1` → `Back_LLegToe2` (5); `Back_RLeg1` → `Back_RLegToe2` (5); `Front_LLegCollarbone` → `Front_LLegToe2` (6); `Front_RLegCollarbone` → `Front_RLegToe2` (6) |
+| `mosquito` | 0 | - |
+| `powerarmor` | 2 | `LLeg_Thigh` → `LLeg_Toe1` (4); `RLeg_Thigh` → `RLeg_Toe1` (4) |
+| `powerarmor/_1stperson` | 2 | `LLeg_Thigh` → `LLeg_Toe1` (4); `RLeg_Thigh` → `RLeg_Toe1` (4) |
+| `radroach` | 0 | - |
+| `radscorpion` | 8 | `LLeg11` → `LFoot1` (5); `RLeg11` → `RFoot1` (5); `LLeg21` → `LFoot2` (5); `RLeg21` → `RFoot2` (5); `LLeg31` → `LFoot3` (5); `RLeg31` → `RFoot3` (5); `LLeg41` → `LFoot4` (5); `RLeg41` → `RFoot4` (5) |
+| `radstag` | 4 | `LLeg_Rear_Thigh` → `LLeg_Rear_Toe1` (4); `LLeg_Front_Collarbone` → `LLeg_Front_Toe1` (5); `RLeg_Rear_Thigh` → `RLeg_Rear_Toe1` (4); `RLeg_Front_Collarbone` → `RLeg_Front_Toe1` (5) |
+| `robot` | 0 | - |
+| `stingwing` | 0 | - |
+| `supermutant` | 2 | `LLeg_Thigh` → `LLeg_Toe1` (4); `RLeg_Thigh` → `RLeg_Toe1` (4) |
+| `supermutantbehemoth` | 2 | `RLeg_Thigh` → `RLeg_Toe1` (4); `LLeg_Thigh` → `LLeg_Toe1` (4) |
+| `vertibird` | 0 | - |
+| `yaoguai` | 0 | - |
+
+## First-person candidates for a climb
+
+First-person clips whose name says jump, land, climb, mantle, ladder, vault or crouch.
+
+### Oblivion first person (18)
+
+| Directory | Clips |
+|---|---|
+| `meshes/characters/_1stperson` | `bowjumpland`, `bowjumploop`, `bowjumpstart`, `handtohandjumpland`, `handtohandjumploop`, `handtohandjumpstart`, `jumpland`, `jumploop`, `jumpstart`, `onehandjumpland`, `onehandjumploop`, `onehandjumpstart`, `staffjumpland`, `staffjumploop`, `staffjumpstart`, `twohandjumpland`, `twohandjumploop`, `twohandjumpstart` |
+
+### Fallout 3 first person (37)
+
+| Directory | Clips |
+|---|---|
+| `meshes/characters/_1stperson` | `1hmjumpland`, `1hmjumplandleft`, `1hmjumplandright`, `1hmjumploop`, `1hmjumploopleft`, `1hmjumploopright`, `1hpjumpland`, `1hpjumploop`, `1hpjumploopleft`, `1hpjumploopright`, `mtjumpland`, `mtjumplandbackward`, `mtjumplandforward`, `mtjumplandleft`, `mtjumplandright`, `mtjumploop`, `mtjumploopbackward`, `mtjumploopforward`, `mtjumploopleft`, `mtjumploopright`, `sneakmtjumpland`, `sneakmtjumplandbackward`, `sneakmtjumplandforward`, `sneakmtjumplandleft`, `sneakmtjumplandright`, `sneakmtjumploopbackward`, `sneakmtjumploopforward`, `sneakmtjumploopleft`, `sneakmtjumploopright` |
+| `meshes/characters/_1stperson/locomotion/toddler` | `mtjumplandbackward`, `mtjumplandforward`, `mtjumplandleft`, `mtjumplandright`, `mtjumploopbackward`, `mtjumploopforward`, `mtjumploopleft`, `mtjumploopright` |
+
+### Fallout New Vegas first person (37)
+
+| Directory | Clips |
+|---|---|
+| `meshes/characters/_1stperson` | `1hmjumpland`, `1hmjumplandleft`, `1hmjumplandright`, `1hmjumploop`, `1hmjumploopleft`, `1hmjumploopright`, `1hpjumpland`, `1hpjumploop`, `1hpjumploopleft`, `1hpjumploopright`, `mtjumpland`, `mtjumplandbackward`, `mtjumplandforward`, `mtjumplandleft`, `mtjumplandright`, `mtjumploop`, `mtjumploopbackward`, `mtjumploopforward`, `mtjumploopleft`, `mtjumploopright`, `sneakmtjumpland`, `sneakmtjumplandbackward`, `sneakmtjumplandforward`, `sneakmtjumplandleft`, `sneakmtjumplandright`, `sneakmtjumploopbackward`, `sneakmtjumploopforward`, `sneakmtjumploopleft`, `sneakmtjumploopright` |
+| `meshes/characters/_1stperson/locomotion/toddler` | `mtjumplandbackward`, `mtjumplandforward`, `mtjumplandleft`, `mtjumplandright`, `mtjumploopbackward`, `mtjumploopforward`, `mtjumploopleft`, `mtjumploopright` |
+
+### Skyrim LE first person (11)
+
+| Directory | Clips |
+|---|---|
+| `meshes/actors/character/_1stperson/animations` | `cannibal_feedcrouching`, `mt_jump`, `mt_jumpfall`, `mt_jumpfallleft`, `mt_jumpfallright`, `mt_jumpfast`, `mt_jumpfastleft`, `mt_jumpfastright`, `mt_jumpland`, `mt_jumplandleft`, `mt_jumplandright` |
+
+### Skyrim SE first person (11)
+
+| Directory | Clips |
+|---|---|
+| `meshes/actors/character/_1stperson/animations` | `cannibal_feedcrouching`, `mt_jump`, `mt_jumpfall`, `mt_jumpfallleft`, `mt_jumpfallright`, `mt_jumpfast`, `mt_jumpfastleft`, `mt_jumpfastright`, `mt_jumpland`, `mt_jumplandleft`, `mt_jumplandright` |
+
+### Fallout 4 first person (190)
+
+| Directory | Clips |
+|---|---|
+| `meshes/actors/character/_1stperson/animations/1hm` | `jumpfall`, `jumpimpactland`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/2hm` | `jumpfall`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/2hmwide` | `jumpfall`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/44pistol` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/alienblaster` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/board` | `jumpfall`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/boxingglove` | `jumpfall`, `jumpimpactland`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/broadsider` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/combatshotgun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/common` | `jumpimpactland` |
+| `meshes/actors/character/_1stperson/animations/covertsidearm` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/cryolator` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/deathclawgauntlet` | `jumpfall`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/doublebarrelshotgun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/fatman` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/flamer` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/flaregun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/gammagun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/gatlinglaser` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/gaussrifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/h2h` | `jumpfall`, `jumpimpactland`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/handmaderevolver` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/handmaderevolvergripstraight` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/huntingrifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/junkjet` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/lasermusket` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/laserpistol` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/laserriflegripstraight` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/laserriflerapidgripstraight` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/minigun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/missilelauncher` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/piperifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/piperiflepistol` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/pistol` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/plasmapistol` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/plasmarifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/powerfist` | `jumpfall`, `jumpland`, `jumpstart` |
+| `meshes/actors/character/_1stperson/animations/railwayrifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/rifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/submachinegun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/character/_1stperson/animations/syringer` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc01/character/_1stperson/animations/lightninggun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc03/character/_1stperson/animations/gammarifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc03/character/_1stperson/animations/harpoongun` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc03/character/_1stperson/animations/leveraction` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc04/character/_1stperson/animations/acidsoaker` | `wpnjumpfalladd`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc04/character/_1stperson/animations/handmadeassaultrifle` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc04/character/_1stperson/animations/paddleball` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/dlc04/character/_1stperson/animations/thirstzapper` | `wpnjumpfalladd`, `wpnjumpimpactland`, `wpnjumplandadd`, `wpnjumpstartadd` |
+| `meshes/actors/powerarmor/_1stperson/animations/1hm` | `jumpimpactland` |
+| `meshes/actors/powerarmor/_1stperson/animations/common` | `jumpimpactland` |
+| `meshes/actors/powerarmor/_1stperson/animations/h2h` | `jumpimpactland` |

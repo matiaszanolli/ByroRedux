@@ -1,6 +1,8 @@
 //! Reading one game's vanilla animation archives.
 
+use super::bones::{self, Bones};
 use super::common::{Game, MeshArchive, game_data_dir, open_present_archive};
+use super::rig::Rig;
 use super::roles::{self, Role};
 use byroredux_hkx::{HkxAnimation, HkxSkeleton, decode_animation, decode_skeleton};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +25,7 @@ const CLIMB_TERMS: [&str; 7] = [
 /// Words that contain a grade term and name something else.
 const NOT_GRADE: [&str; 1] = ["alistair"];
 /// Fallout's Vaults: places, their furniture, their suits and their mascot, none of them a jump.
-const NOT_CLIMB: [&str; 10] = [
+pub const NOT_CLIMB: [&str; 10] = [
     "vaulttec",
     "vaultsuit",
     "vaultboy",
@@ -135,6 +137,7 @@ pub struct ClipData {
 
 #[derive(Debug, Clone)]
 pub struct BaseClip {
+    pub path: String,
     pub name: String,
     pub role: Role,
     /// `Err` holds why the clip was not read.
@@ -164,6 +167,8 @@ pub struct GameCensus {
     pub grade_names: Vec<String>,
     /// Directory → clip names that match a climbing term.
     pub climb_names: BTreeMap<String, BTreeSet<String>>,
+    /// What bone positions add, for the games whose clips and skeletons the engine reads.
+    pub bones: Option<Bones>,
 }
 
 /// Labels that name a footfall.
@@ -184,23 +189,40 @@ pub fn is_footfall(label: &str) -> bool {
     FOOTFALL_LABELS.contains(&label)
 }
 
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    // One KF text key may hold several lines.
+    text.split(['\r', '\n'])
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+}
+
+fn known_label(label: &str) -> Option<&'static str> {
+    FOOTFALL_LABELS
+        .iter()
+        .chain(&SYNC_LABELS)
+        .copied()
+        .find(|known| known.eq_ignore_ascii_case(label))
+}
+
+/// The footfall and sync labels among a clip's timed texts, in their canonical spelling.
+pub fn label_events<'a>(timed: impl Iterator<Item = (f32, &'a str)>) -> Vec<(f32, String)> {
+    timed
+        .flat_map(|(time, text)| {
+            lines(text)
+                .filter_map(known_label)
+                .map(move |label| (time, label.to_owned()))
+        })
+        .collect()
+}
+
 /// Split raw labels into foot events and the families of everything else.
 pub fn sort_labels<'a>(raw: impl Iterator<Item = &'a str>) -> (Vec<String>, BTreeSet<String>) {
     let mut feet = BTreeSet::new();
     let mut other = BTreeSet::new();
-    // One KF text key may hold several lines.
-    for label in raw
-        .flat_map(|text| text.split(['\r', '\n']))
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-    {
-        match FOOTFALL_LABELS
-            .iter()
-            .chain(&SYNC_LABELS)
-            .find(|known| known.eq_ignore_ascii_case(label))
-        {
+    for label in raw.flat_map(lines) {
+        match known_label(label) {
             Some(known) => {
-                feet.insert((*known).to_owned());
+                feet.insert(known.to_owned());
             }
             None => {
                 let mut family = String::with_capacity(label.len());
@@ -315,46 +337,80 @@ fn file_stem(path: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
+/// A game's clip archives, indexed by normalised path (lower case, `/`).
+pub struct Files {
+    pub game: Game,
+    archives: Vec<MeshArchive>,
+    /// Normalised path → (archive, stored path). A later archive overrides an earlier one.
+    pub paths: BTreeMap<String, (usize, String)>,
+}
+
+impl Files {
+    /// `None` when the data directory or one of the archives is absent.
+    pub fn open(game: Game) -> Option<Files> {
+        let data = game_data_dir(game)?;
+        let mut archives = Vec::new();
+        for name in clip_archives(game) {
+            let path = data.join(name);
+            if !path.is_file() {
+                eprintln!("{}: {name} not found", game.label());
+                return None;
+            }
+            archives.push(open_present_archive(
+                game.label(),
+                &path,
+                game.archive_kind(),
+            ));
+        }
+        let mut paths = BTreeMap::new();
+        for (index, archive) in archives.iter().enumerate() {
+            for stored in archive.list_files() {
+                paths.insert(
+                    stored.to_ascii_lowercase().replace('\\', "/"),
+                    (index, stored),
+                );
+            }
+        }
+        Some(Files {
+            game,
+            archives,
+            paths,
+        })
+    }
+
+    pub fn extract(&self, path: &str) -> Result<Vec<u8>, String> {
+        let (archive, stored) = self.paths.get(path).ok_or("not in the archives")?;
+        self.archives[*archive]
+            .extract(stored)
+            .map_err(|error| error.to_string())
+    }
+
+    /// The skeleton at `path`: a NIF for the KF games, a Havok packfile after them.
+    pub fn rig(&self, path: &str) -> Result<Rig, String> {
+        let bytes = self.extract(path)?;
+        if clip_extension(self.game) == ".kf" {
+            Rig::from_nif(&bytes)
+        } else {
+            decode_skeleton(&bytes)
+                .map(|s| Rig::from_havok(&s))
+                .map_err(|error| error.to_string())
+        }
+    }
+}
+
 /// Scan one game; `None` when its data directory or one of its archives is absent.
 pub fn scan(game: Game) -> Option<GameCensus> {
-    let data = game_data_dir(game)?;
+    let files = Files::open(game)?;
     let names = clip_archives(game);
-    let mut archives: Vec<MeshArchive> = Vec::new();
-    for name in &names {
-        let path = data.join(name);
-        if !path.is_file() {
-            eprintln!("{}: {name} not found", game.label());
-            return None;
-        }
-        archives.push(open_present_archive(
-            game.label(),
-            &path,
-            game.archive_kind(),
-        ));
-    }
-    // Normalised path → (archive, stored path). A later archive overrides an earlier one.
-    let mut files: BTreeMap<String, (usize, String)> = BTreeMap::new();
-    for (index, archive) in archives.iter().enumerate() {
-        for stored in archive.list_files() {
-            files.insert(
-                stored.to_ascii_lowercase().replace('\\', "/"),
-                (index, stored),
-            );
-        }
-    }
-    let extract = |at: &(usize, String)| {
-        archives[at.0]
-            .extract(&at.1)
-            .map_err(|error| error.to_string())
-    };
     let skeleton = files
-        .iter()
-        .find(|(path, _)| {
+        .paths
+        .keys()
+        .find(|path| {
             path.starts_with("meshes/actors/character/character")
                 && path.ends_with("/skeleton.hkx")
                 && path.matches('/').count() == 4
         })
-        .and_then(|(_, at)| extract(at).ok())
+        .and_then(|path| files.extract(path).ok())
         .and_then(|bytes| decode_skeleton(&bytes).ok());
 
     let mut census = GameCensus {
@@ -368,9 +424,12 @@ pub fn scan(game: Game) -> Option<GameCensus> {
         refusals: BTreeMap::new(),
         grade_names: Vec::new(),
         climb_names: BTreeMap::new(),
+        bones: None,
     };
-    for (path, at) in files.iter().filter(|(path, _)| is_actor_clip(game, path)) {
-        let result = extract(at).and_then(|bytes| read_clip(game, &bytes, skeleton.as_ref()));
+    for path in files.paths.keys().filter(|path| is_actor_clip(game, path)) {
+        let result = files
+            .extract(path)
+            .and_then(|bytes| read_clip(game, &bytes, skeleton.as_ref()));
         let count = if is_humanoid_clip(path) {
             &mut census.humanoid
         } else {
@@ -398,6 +457,7 @@ pub fn scan(game: Game) -> Option<GameCensus> {
         if roles::in_base_set(game, path) {
             match roles::role_of(stem) {
                 Some(role) => census.base.push(BaseClip {
+                    path: path.clone(),
                     name: stem.to_owned(),
                     role,
                     data: result,
@@ -409,6 +469,9 @@ pub fn scan(game: Game) -> Option<GameCensus> {
     census
         .base
         .sort_by(|a, b| (a.role, &a.name).cmp(&(b.role, &b.name)));
+    if !matches!(game, Game::Fallout76 | Game::Starfield) {
+        census.bones = Some(bones::measure(&files, &census.base));
+    }
     Some(census)
 }
 
