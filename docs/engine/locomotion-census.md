@@ -478,8 +478,8 @@ foot's that close.
 | Oblivion | low and still | 6 | 12 | 9 | 12 | 50 | 50 | 100 | 10 | 0 |
 | Fallout 3 | low | 5 | 10 | 10 | 9 | 50 | 50 | 83 | 8 | 0 |
 | Fallout 3 | low and still | 5 | 10 | 10 | 10 | 50 | 50 | 67 | 10 | 0 |
-| Fallout New Vegas | low | 6 | 12 | 7 | 12 | -100 | 167 | 350 | 6 | 2 |
-| Fallout New Vegas | low and still | 6 | 12 | 4 | 12 | 0 | 283 | 517 | 4 | 4 |
+| Fallout New Vegas | low | 7 | 14 | 8 | 14 | -100 | 167 | 467 | 7 | 2 |
+| Fallout New Vegas | low and still | 7 | 14 | 4 | 14 | 0 | 283 | 550 | 4 | 5 |
 | Skyrim LE | low | 17 | 34 | 34 | 34 | 50 | 50 | 83 | 32 | 0 |
 | Skyrim SE | low | 17 | 34 | 34 | 34 | 50 | 50 | 83 | 32 | 0 |
 | Fallout 4 | low | 4 | 8 | 8 | 8 | 150 | 150 | 350 | 0 | 0 |
@@ -492,7 +492,7 @@ other foot landing than the foot they name, by the stricter rule the clip allows
 |---|---|
 | Oblivion | none |
 | Fallout 3 | none |
-| Fallout New Vegas | `mtfastleft`, `mtforward`, `mtright` |
+| Fallout New Vegas | `mtfastleft`, `mtforward`, `mtleft`, `mtright` |
 | Skyrim LE | none |
 | Skyrim SE | none |
 | Fallout 4 | none |
@@ -505,7 +505,7 @@ labels are left out above. Clips with no displacement source cannot be checked.
 |---|---|---|
 | Oblivion | 8 | `walkfastleft`, `walkfastright` |
 | Fallout 3 | 8 | `mtfastforward`, `mtfastleft`, `mtfastright` |
-| Fallout New Vegas | 8 | `mtfastright`, `mtleft` |
+| Fallout New Vegas | 8 | `mtfastright` |
 | Skyrim LE | 0 | none |
 | Skyrim SE | 0 | none |
 | Fallout 4 | 4 | none |
@@ -539,13 +539,13 @@ height also counts; the clip's name says whether that is a contact.
 | Oblivion | `jumpland` | airborne | 0 | 2 | 0 |
 | Oblivion | `jumploop` | airborne | 0 | 0 | 0 |
 | Oblivion | `jumpstart` | airborne | 1 | 0 | 0 |
-| Oblivion | `sneakbowidle` | crouch | 1 | 1 | 1 |
-| Oblivion | `sneakhandtohandidle` | crouch | 1 | 1 | 1 |
+| Oblivion | `sneakbowidle` | crouch | 2 | 2 | 2 |
+| Oblivion | `sneakhandtohandidle` | crouch | 2 | 2 | 2 |
 | Oblivion | `sneakidle` | crouch | 2 | 2 | 2 |
-| Oblivion | `sneakonehandidle` | crouch | 1 | 1 | 1 |
+| Oblivion | `sneakonehandidle` | crouch | 2 | 2 | 2 |
 | Oblivion | `sneakstaffblockidle` | crouch | 2 | 2 | 2 |
-| Oblivion | `sneakstaffidle` | crouch | 1 | 1 | 1 |
-| Oblivion | `sneaktwohandidle` | crouch | 1 | 1 | 1 |
+| Oblivion | `sneakstaffidle` | crouch | 2 | 2 | 2 |
+| Oblivion | `sneaktwohandidle` | crouch | 2 | 2 | 2 |
 | Fallout 3 | `mtjumpland` | airborne | 1 | 2 | 1 |
 | Fallout 3 | `mtjumplandbackward` | airborne | 2 | 1 | 1 |
 | Fallout 3 | `mtjumplandforward` | airborne | 1 | 1 | 0 |

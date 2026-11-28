@@ -536,6 +536,7 @@ fn spawn_skeleton_unit(
         );
         return SkeletonUnit::Missing;
     };
+    settle_accumulation_roots(world, &skel_map);
     let fallback_collider = if player_body {
         None
     } else {
@@ -559,6 +560,53 @@ fn spawn_skeleton_unit(
         );
     }
     SkeletonUnit::Loaded { root, skel_map }
+}
+
+/// Start each accumulation root at identity, as Gamebryo does for a character whose motion it
+/// accumulates: "The transform on the found root is pushed to its non-accum child node when
+/// bMoveAccumTransformToChild is true. This adjustment ensures the initial transform on the
+/// accumulation root is identity" (Gamebryo 3.2 SDK, `NiControllerManager`; true by default).
+/// The root is a node with a child named after it plus " NonAccum".
+///
+/// Clips are authored against that arrangement. FO3/FNV idle has no track for the root, so a
+/// root left at its bind pose added its quarter turn to the clip's, and the body stood sideways
+/// until another clip happened to key the root (#7444). At rest no bone moves in the world.
+fn settle_accumulation_roots(world: &mut World, skel_map: &SkeletonMap) {
+    let pairs: Vec<(EntityId, EntityId)> = skel_map
+        .iter()
+        .filter_map(|(name, &root)| {
+            let child = *crate::name_lookup::get_case_insensitive(skel_map, &format!("{name} NonAccum"))?;
+            (world.get::<Parent>(child).map(|parent| parent.0) == Some(root)).then_some((root, child))
+        })
+        .collect();
+    for (root, child) in pairs {
+        let (Some(of_root), Some(of_child)) =
+            (world.get::<Transform>(root).map(|t| *t), world.get::<Transform>(child).map(|t| *t))
+        else {
+            continue;
+        };
+        // Nothing to move, and nothing to record, when the root already is at identity.
+        if of_root.translation == Vec3::ZERO && of_root.rotation == Quat::IDENTITY && of_root.scale == 1.0 {
+            continue;
+        }
+        let (translation, rotation, scale) = GlobalTransform::compose_trs(
+            of_root.translation,
+            of_root.rotation,
+            of_root.scale,
+            of_child.translation,
+            of_child.rotation,
+            of_child.scale,
+        );
+        if let Some(mut transforms) = world.query_mut::<Transform>() {
+            if let Some(local) = transforms.get_mut(child) {
+                *local = Transform::new(translation, rotation, scale);
+            }
+            if let Some(local) = transforms.get_mut(root) {
+                *local = Transform::IDENTITY;
+            }
+        }
+        world.insert(child, crate::ragdoll_pose::AccumRootBind(of_root.rotation));
+    }
 }
 
 fn parent_equipment_part(world: &mut World, part_root: EntityId, ownership: NpcEquipmentPart) {
@@ -2024,5 +2072,153 @@ mod tests {
                 .is_some(),
             "control: the ordinary NPC finalize installs loot-appearance state"
         );
+    }
+
+    /// The FO3/FNV humanoid's root pair as `skeleton.nif` binds it: the accumulation root holds
+    /// the hip height and the quarter turn, its `NonAccum` child nothing.
+    fn kf_rig() -> (World, EntityId, EntityId, EntityId, SkeletonMap) {
+        use byroredux_core::animation::AnimationClipRegistry;
+        use byroredux_core::ecs::components::Name;
+        use byroredux_core::string::StringPool;
+        let mut world = World::new();
+        byroredux_scripting::register(&mut world);
+        world.insert_resource(StringPool::new());
+        world.insert_resource(crate::components::NameIndex::new());
+        world.insert_resource(crate::components::SubtreeCache::new());
+        world.insert_resource(AnimationClipRegistry::new());
+        let (skeleton, root, child) = (world.spawn(), world.spawn(), world.spawn());
+        let mut map = SkeletonMap::new();
+        for (entity, name, parent, local) in [
+            (skeleton, "Scene Root", None, Transform::IDENTITY),
+            (root, "Bip01", Some(skeleton), Transform::new(Vec3::new(0.0, 67.8, -0.6), bind_turn(), 1.0)),
+            (child, "Bip01 NonAccum", Some(root), Transform::IDENTITY),
+        ] {
+            let symbol = world.resource_mut::<StringPool>().intern(name);
+            world.insert(entity, Name(symbol));
+            world.insert(entity, local);
+            if let Some(parent) = parent {
+                world.insert(entity, Parent(parent));
+                add_child(&mut world, parent, entity);
+            }
+            map.insert(Arc::from(name), entity);
+        }
+        (world, skeleton, root, child, map)
+    }
+
+    fn bind_turn() -> Quat {
+        Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)
+    }
+
+    /// The pair's combined pose under the skeleton root.
+    fn child_in_skeleton(world: &World, root: EntityId, child: EntityId) -> (Vec3, Quat) {
+        let (of_root, of_child) =
+            (*world.get::<Transform>(root).unwrap(), *world.get::<Transform>(child).unwrap());
+        let (translation, rotation, _) = GlobalTransform::compose_trs(
+            of_root.translation,
+            of_root.rotation,
+            of_root.scale,
+            of_child.translation,
+            of_child.rotation,
+            of_child.scale,
+        );
+        (translation, rotation)
+    }
+
+    #[test]
+    fn settling_the_accumulation_root_moves_nothing_at_rest() {
+        let (mut world, _, root, child, map) = kf_rig();
+        let before = child_in_skeleton(&world, root, child);
+        settle_accumulation_roots(&mut world, &map);
+        let local = *world.get::<Transform>(root).unwrap();
+        assert!(local.translation == Vec3::ZERO && local.rotation == Quat::IDENTITY, "{local:?}");
+        let after = child_in_skeleton(&world, root, child);
+        assert!(after.0.abs_diff_eq(before.0, 1e-4) && after.1.angle_between(before.1) < 1e-3);
+        // A corpse pose composes the moved turn back, so it lands where it did under the bind.
+        let authored = Quat::from_rotation_x(0.7);
+        let bind = world.get::<crate::ragdoll_pose::AccumRootBind>(child).map(|b| *b);
+        let posed = crate::ragdoll_pose::authored_root_rotation(bind, authored);
+        assert!(posed.angle_between(bind_turn() * authored) < 1e-3);
+        // Settling twice must not forget the turn it moved.
+        settle_accumulation_roots(&mut world, &map);
+        let kept = world.get::<crate::ragdoll_pose::AccumRootBind>(child).unwrap().0;
+        assert!(kept.angle_between(bind_turn()) < 1e-3);
+    }
+
+    /// #7444 — which way a KF body faces must not depend on which clips played before. The clips
+    /// are shaped as import hands them over: idle with no root track (FO3/FNV `mtidle`), a walk
+    /// whose root track is travel only (every walk, once an unchanging root turn is dropped),
+    /// each keying the quarter turn on the `NonAccum` child.
+    #[test]
+    fn a_kf_rigs_facing_does_not_depend_on_which_clips_played_before() {
+        use byroredux_core::animation::{
+            AnimationClip, AnimationClipRegistry, AnimationPlayer, CycleType, KeyType, RotationKey,
+            TransformChannel, TranslationKey,
+        };
+        use byroredux_core::string::StringPool;
+        let channel = |height: Option<f32>, turned: bool| TransformChannel {
+            translation_keys: height
+                .map(|y| TranslationKey {
+                    time: 0.0,
+                    value: Vec3::new(0.0, y, 0.0),
+                    forward: Vec3::ZERO,
+                    backward: Vec3::ZERO,
+                    tbc: None,
+                })
+                .into_iter()
+                .collect(),
+            translation_type: KeyType::Linear,
+            rotation_keys: turned
+                .then(|| RotationKey { time: 0.0, value: bind_turn(), tbc: None })
+                .into_iter()
+                .collect(),
+            rotation_type: KeyType::Linear,
+            scale_keys: Vec::new(),
+            scale_type: KeyType::Linear,
+            priority: 0,
+        };
+        for order in [["idle", "walk", "idle"], ["walk", "idle", "walk"], ["crouch", "idle", "crouch"]] {
+            let (mut world, skeleton, root, child, map) = kf_rig();
+            settle_accumulation_roots(&mut world, &map);
+            let driver = world.spawn();
+            for name in order {
+                let handle = {
+                    let mut pool = world.resource_mut::<StringPool>();
+                    let mut channels = rustc_hash::FxHashMap::default();
+                    let height = if name == "crouch" { 25.0 } else { 66.3 };
+                    channels.insert(pool.intern("Bip01 NonAccum"), channel(Some(height), true));
+                    if name == "walk" {
+                        channels.insert(pool.intern("Bip01"), channel(Some(0.0), false));
+                    }
+                    let clip = AnimationClip {
+                        name: name.into(),
+                        duration: 1.0,
+                        cycle_type: CycleType::Loop,
+                        frequency: 1.0,
+                        phase: 0.0,
+                        weight: 1.0,
+                        accum_root_name: Some(pool.intern("Bip01")),
+                        channels,
+                        float_channels: Vec::new(),
+                        color_channels: Vec::new(),
+                        bool_channels: Vec::new(),
+                        texture_flip_channels: Vec::new(),
+                        text_keys: Vec::new(),
+                        root_yaw: Vec::new(),
+                    };
+                    drop(pool);
+                    world.resource_mut::<AnimationClipRegistry>().add(clip)
+                };
+                world.insert(driver, AnimationPlayer::new(handle).with_root(skeleton));
+                crate::systems::animation_system(&world, 0.1);
+                let (at, turn) = child_in_skeleton(&world, root, child);
+                assert!(
+                    turn.angle_between(bind_turn()) < 1e-3,
+                    "{order:?}: after {name} the body has turned {:.0} degrees off its bind",
+                    turn.angle_between(bind_turn()).to_degrees()
+                );
+                let expected = if name == "crouch" { 25.0 } else { 66.3 };
+                assert!((at.y - expected).abs() < 1e-3, "{order:?}: {name} hip height {}", at.y);
+            }
+        }
     }
 }

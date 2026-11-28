@@ -4,9 +4,9 @@
 //! its interpolator type.
 
 use super::*;
-use crate::blocks::controller::NiControllerSequence;
+use crate::blocks::controller::{ControlledBlock, NiControllerSequence};
 use crate::blocks::extra_data::{BsAnimNote, BsAnimNotes};
-use crate::blocks::interpolator::NiTextKeyExtraData;
+use crate::blocks::interpolator::{NiTextKeyExtraData, NiTransformInterpolator};
 use crate::scene::NifScene;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -71,6 +71,9 @@ pub fn import_sequence(
             "NiTransformController" | "NiKeyframeController" => {
                 if let Some(mut channel) = extract_transform_channel(scene, cb, sampling) {
                     channel.priority = cb.priority;
+                    if accum_root_name.as_deref().is_some_and(|root| is_non_accum_child(&node_name, root)) {
+                        take_posed_rotation(scene, cb, &mut channel);
+                    }
                     channels.insert(Arc::clone(&node_name), channel);
                 }
             }
@@ -186,6 +189,10 @@ pub fn import_sequence(
         }
     }
 
+    if let Some(root) = accum_root_name.as_deref() {
+        drop_unchanging_root_rotation(&mut channels, root);
+    }
+
     // Import text keys from NiTextKeyExtraData if referenced.
     let mut text_keys = seq
         .text_keys_ref
@@ -245,6 +252,60 @@ pub fn import_sequence(
         bool_channels,
         texture_flip_channels,
         text_keys,
+    }
+}
+
+/// Whether `node` is the accumulation root's `NonAccum` child, the node that carries what the
+/// root does not accumulate.
+fn is_non_accum_child(node: &str, root: &str) -> bool {
+    node.eq_ignore_ascii_case(&format!("{root} NonAccum"))
+}
+
+/// A `NiTransformInterpolator` whose data keys no rotation holds its own constant rotation.
+/// FO3/FNV's male walk keys only translation on both accumulation nodes and keeps the body's
+/// quarter turn here. Without it the child keeps whatever turn the previous clip left, and in a
+/// blend gets none at all (#7444). Taken for the `NonAccum` child only: doing the same for
+/// every node is a wider change.
+fn take_posed_rotation(scene: &NifScene, cb: &ControlledBlock, channel: &mut TransformChannel) {
+    if !channel.rotation_keys.is_empty() {
+        return;
+    }
+    let Some(interp) = cb
+        .interpolator_ref
+        .index()
+        .and_then(|i| scene.get_as::<NiTransformInterpolator>(i))
+    else {
+        return;
+    };
+    channel.rotation_keys = constant_transform_channel(&interp.transform).rotation_keys;
+}
+
+/// Rotation keys this close together, in radians, are one turn: B-spline resampling of a still
+/// rotation is not bit-exact.
+const SAME_TURN: f32 = 1.0e-2;
+
+/// The accumulation root's transform is what a clip accumulates, and that starts at identity:
+/// Gamebryo moves the node's bind transform to its `NonAccum` child so that "the initial
+/// transform on the accumulation root is identity" (Gamebryo 3.2 SDK, `NiControllerManager`).
+/// A root rotation that never changes therefore accumulates nothing. FO3/FNV holster clips
+/// restate the skeleton's quarter turn there; written over a settled rig it would turn the body
+/// twice (#7444). A rotation that does change is kept as authored.
+pub(super) fn drop_unchanging_root_rotation(channels: &mut HashMap<Arc<str>, TransformChannel>, root: &str) {
+    let Some(name) = channels.keys().find(|k| k.eq_ignore_ascii_case(root)).cloned() else {
+        return;
+    };
+    let Some(channel) = channels.get_mut(&name) else {
+        return;
+    };
+    let Some(first) = channel.rotation_keys.first().map(|k| k.value) else {
+        return;
+    };
+    if channel.rotation_keys.iter().any(|k| k.value.angle_between(first) > SAME_TURN) {
+        return;
+    }
+    channel.rotation_keys.clear();
+    if channel.translation_keys.is_empty() && channel.scale_keys.is_empty() {
+        channels.remove(&name);
     }
 }
 

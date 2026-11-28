@@ -3,7 +3,11 @@
 
 use super::super::*;
 
-use crate::blocks::interpolator::NiLookAtInterpolator;
+use crate::anim::sequence::drop_unchanging_root_rotation;
+use crate::blocks::interpolator::{
+    KeyGroup, KeyType, NiLookAtInterpolator, NiTransformData, NiTransformInterpolator, Vec3Key,
+};
+use byroredux_core::animation::types::KeyType as CoreKeyType;
 use crate::scene::NifScene;
 use std::sync::Arc;
 
@@ -377,4 +381,119 @@ fn only_a_finite_forward_sequence_span_clamps_bspline_sampling() {
     assert_eq!(usable_sequence_span(2.0, 1.0), None, "inverted span");
     assert_eq!(usable_sequence_span(0.0, f32::INFINITY), None);
     assert_eq!(usable_sequence_span(f32::NAN, 1.0), None);
+}
+
+/// A one-key constant transform block for `node`, posed `quarter_turns` about Gamebryo's Z.
+fn posed_pair(rotations: [[f32; 4]; 2]) -> NifScene {
+    use crate::types::{NiPoint3, NiQuatTransform};
+    let blocks = rotations
+        .into_iter()
+        .map(|rotation| {
+            Box::new(NiTransformInterpolator {
+                transform: NiQuatTransform {
+                    translation: NiPoint3 { x: 0.0, y: 0.0, z: 0.0 },
+                    rotation,
+                    scale: 1.0,
+                },
+                data_ref: crate::types::BlockRef(2),
+            }) as Box<dyn crate::blocks::NiObject>
+        })
+        .collect::<Vec<_>>();
+    // Block 2: data that keys translation only, as FNV's male walk does on both nodes.
+    let data = NiTransformData {
+        rotation_type: None,
+        rotation_keys: Vec::new(),
+        xyz_rotations: None,
+        translations: KeyGroup {
+            key_type: KeyType::Linear,
+            keys: vec![Vec3Key {
+                time: 0.0,
+                value: [0.0, 1.0, 0.0],
+                tangent_forward: [0.0; 3],
+                tangent_backward: [0.0; 3],
+                tbc: None,
+            }],
+        },
+        scales: KeyGroup { key_type: KeyType::Linear, keys: Vec::new() },
+    };
+    let mut blocks = blocks;
+    blocks.push(Box::new(data));
+    NifScene { blocks, ..NifScene::default() }
+}
+
+fn accum_sequence(nodes: [&str; 2]) -> crate::blocks::controller::NiControllerSequence {
+    use crate::types::BlockRef;
+    let controlled_blocks = nodes
+        .into_iter()
+        .enumerate()
+        .map(|(index, node)| {
+            let mut cb = dummy_controlled_block();
+            cb.interpolator_ref = BlockRef(index as u32);
+            cb.node_name = Some(Arc::from(node));
+            cb.controller_type = Some(Arc::from("NiTransformController"));
+            cb
+        })
+        .collect();
+    crate::blocks::controller::NiControllerSequence {
+        name: Some(Arc::from("walk")),
+        controlled_blocks,
+        array_grow_by: 0,
+        weight: 1.0,
+        text_keys_ref: BlockRef::NULL,
+        cycle_type: 0,
+        frequency: 1.0,
+        phase: 0.0,
+        start_time: 0.0,
+        stop_time: 1.0,
+        manager_ref: BlockRef::NULL,
+        accum_root_name: Some(Arc::from("Bip01")),
+        anim_note_refs: Vec::new(),
+    }
+}
+
+/// #7444 — FNV's male walk keys only translation on both accumulation nodes; the child's
+/// quarter turn is the interpolator's constant rotation and must reach the clip. The root takes
+/// none: its rotation is accumulation, which starts at identity.
+#[test]
+fn the_non_accum_child_takes_its_constant_rotation_and_the_root_does_not() {
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let scene = posed_pair([[1.0, 0.0, 0.0, 0.0], [half, 0.0, 0.0, half]]);
+    let clip = import_sequence(
+        &scene,
+        &accum_sequence(["Bip01", "Bip01 NonAccum"]),
+        &mut crate::anim::BsplineSampling::new(),
+    );
+    let root = &clip.channels["Bip01"];
+    assert!(root.rotation_keys.is_empty(), "the root keys no turn");
+    assert!(!root.translation_keys.is_empty(), "its travel is kept");
+    let child = &clip.channels["Bip01 NonAccum"];
+    assert_eq!(child.rotation_keys.len(), 1);
+    let turn = child.rotation_keys[0].value.angle_between(byroredux_core::math::Quat::IDENTITY);
+    assert!((turn - std::f32::consts::FRAC_PI_2).abs() < 1.0e-4, "{turn}");
+}
+
+/// #7444 — a root rotation that never changes accumulates nothing and is dropped (FO3/FNV
+/// holster clips restate the skeleton's quarter turn there); one that changes is kept.
+#[test]
+fn only_an_unchanging_accumulation_root_rotation_is_dropped() {
+    use byroredux_core::math::Quat;
+    let key = |time: f32, angle: f32| RotationKey { time, value: Quat::from_rotation_y(angle), tbc: None };
+    let rotation_only = |keys: Vec<RotationKey>| TransformChannel {
+        translation_keys: Vec::new(),
+        translation_type: CoreKeyType::Linear,
+        rotation_keys: keys,
+        rotation_type: CoreKeyType::Linear,
+        scale_keys: Vec::new(),
+        scale_type: CoreKeyType::Linear,
+        priority: 0,
+    };
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let mut channels = std::collections::HashMap::new();
+    channels.insert(Arc::<str>::from("Bip01"), rotation_only(vec![key(0.0, quarter), key(1.0, quarter)]));
+    drop_unchanging_root_rotation(&mut channels, "Bip01");
+    assert!(channels.is_empty(), "nothing is left of a channel that held only the turn");
+
+    channels.insert(Arc::<str>::from("Bip01"), rotation_only(vec![key(0.0, 0.0), key(1.0, 0.4)]));
+    drop_unchanging_root_rotation(&mut channels, "bip01");
+    assert_eq!(channels["Bip01"].rotation_keys.len(), 2);
 }

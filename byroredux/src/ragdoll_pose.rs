@@ -587,6 +587,23 @@ impl Component for AuthoredRagdollPose {
     type Storage = SparseSetStorage<Self>;
 }
 
+/// On a `NonAccum` bone: the turn its accumulation root held in the bind pose, moved here when
+/// the actor's skeleton was built (#7444). An `XRGD` pose was derived and applied under a root
+/// still holding that turn, so [`pose_skeleton`] composes it back and posed corpses lie where
+/// they did. Whether that is the heading the plugin authored is not established: lying extent,
+/// which fixed the convention, cannot see a turn about the vertical.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AccumRootBind(pub(crate) Quat);
+
+impl Component for AccumRootBind {
+    type Storage = SparseSetStorage<Self>;
+}
+
+/// The local rotation an `XRGD` entry gives the root body.
+pub(crate) fn authored_root_rotation(bind: Option<AccumRootBind>, authored: Quat) -> Quat {
+    bind.map_or(authored, |bind| bind.0 * authored)
+}
+
 /// `euler_zup_to_quat_yup_mode`'s mode for the `XRGD` rotation convention:
 /// the Gamebryo XYZ product with negated angles (see the module docs).
 const XRGD_ROTATION_MODE: u8 = 0;
@@ -910,15 +927,23 @@ pub(crate) fn pose_skeleton(
         .zip(&poses)
         .map(|(&bone, pose)| pose.at_placement.then(|| placement_local(world, skeleton_root, bone)))
         .collect();
+    let rotations: Vec<Quat> = bones
+        .iter()
+        .zip(&poses)
+        .map(|(&bone, pose)| {
+            let bind = pose.at_placement.then(|| world.get::<AccumRootBind>(bone).map(|b| *b)).flatten();
+            authored_root_rotation(bind, pose.rotation)
+        })
+        .collect();
     {
         let mut transforms = world
             .query_mut::<Transform>()
             .ok_or("Transform storage not registered")?;
-        for ((&bone, pose), placement) in bones.iter().zip(&poses).zip(placements) {
+        for ((&bone, rotation), placement) in bones.iter().zip(rotations).zip(placements) {
             let Some(local) = transforms.get_mut(bone) else {
                 return Err(format!("ragdoll bone {bone} has no Transform"));
             };
-            local.rotation = pose.rotation;
+            local.rotation = rotation;
             if let Some(translation) = placement {
                 local.translation = translation;
             }
