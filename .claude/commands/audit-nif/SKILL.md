@@ -26,7 +26,8 @@ source is the tiebreaker.
 **Not in scope**: BSA/BA2/CSG archive-reader discipline and the FO4 previs header
 (`/audit-parsers`); per-game *material* translation and the canonical tier (`/audit-nifal`);
 SpeedTree `.spt` (`/audit-speedtree`); Havok→Rapier behaviour (`/audit-physics` — only the
-constraint CInfo decode is a NIF seam).
+constraint CInfo decode is a NIF seam); the KF accumulation-root rules in
+`crates/nif/src/anim/{entry,sequence}.rs` and their spawn/playback half (#7444, `/audit-nifal` Dim 7).
 
 ## Parameters (from $ARGUMENTS)
 

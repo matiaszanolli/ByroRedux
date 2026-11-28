@@ -40,6 +40,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/renderer/src/texture_registry/dynamic_rgba.rs` | renderer, ui Dim 5, concurrency Dim 1 | HIGH |
 | `crates/renderer/src/texture_registry` | renderer, performance, parsers Dim 6 | MEDIUM |
 | `crates/renderer/src/source_scan.rs` | renderer, tech-debt | LOW |
+| `crates/renderer/src/mesh/pool_limits.rs` | renderer, performance, exterior | HIGH |
 | `crates/renderer/` | renderer, performance | HIGH |
 | `crates/fsr3-sys/` | renderer Dim 11, safety Dim 1 | HIGH |
 | `crates/core/src/character/{spell_cast,bow,block,fall,armor_rating}.rs` | character, gameplay; oblivion, skyrim | HIGH |
@@ -91,6 +92,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/plugin/src/esm/records/calendar.rs` | esm, gameplay Dim 5, scripting, performance Dim 7; per-game | MEDIUM |
 | `crates/plugin/src/{activation,archive_pairing}.rs` | esm, tooling Dim 4, performance Dim 7; per-game | HIGH |
 | `crates/plugin/src/esm/{raw_record.rs,records/provenance.rs,records/list_merge}` | esm, performance Dim 7; per-game | HIGH |
+| `crates/plugin/src/esm/records/misc/world/keyword.rs` | esm, gameplay, performance Dim 7; per-game | HIGH |
 | `crates/plugin/` | esm, performance Dim 7; per-game | HIGH |
 | `crates/bsa/src/lod_family.rs` | parsers, exterior; oblivion, fo3, fnv | MEDIUM |
 | `crates/bsa/src/read_at.rs` | parsers, concurrency Dim 7 | MEDIUM |
@@ -112,6 +114,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/scripting/src/load_order.rs` | scripting, save | MEDIUM |
 | `crates/scripting/src/{crime_faction,crime_gold,crime_knowledge,guards,jail,ownership}.rs` | scripting, gameplay, save Dims 1-2 | MEDIUM |
 | `crates/scripting/src/bleedout.rs` | scripting, gameplay, character | MEDIUM |
+| `crates/scripting/src/destruction.rs` | scripting, gameplay, save Dims 1-2, performance Dim 1 | MEDIUM |
 | `crates/scripting/src/{speechcraft,destruction}.rs` | scripting, gameplay, save Dims 1-2 | MEDIUM |
 | `crates/scripting/src/{bribe,detection_events,followers,map_markers,encounter_level}.rs` | scripting, gameplay | MEDIUM |
 | `crates/scripting/src/oblivion_skill_use.rs` | scripting, character, save Dims 1-2; oblivion | MEDIUM |
@@ -131,10 +134,14 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/scripting/src/{menus,messages}.rs` | scripting, ui, gameplay | MEDIUM |
 | `crates/scripting/src/{animation_graph,animation_modifiers,anim_subgraph}.rs` | scripting, gameplay, ecs Dim 9 | MEDIUM |
 | `crates/scripting/src/created_references.rs` | scripting, gameplay Dim 5, save | MEDIUM |
+| `crates/scripting/src/hands.rs` | scripting, gameplay Dim 1+4, save Dims 1-2; skyrim | MEDIUM |
+| `crates/scripting/src/{json_util,jcontainers}.rs` | scripting, save Dims 1-2, safety | HIGH |
+| `crates/scripting/src/mcm` | scripting, ui, legacy-compat, performance Dim 1 | MEDIUM |
 | `crates/scripting/` | scripting | MEDIUM |
 | `crates/pex/` | papyrus | MEDIUM |
 | `crates/papyrus/` | papyrus | MEDIUM |
 | `crates/save/` | save | MEDIUM |
+| `crates/xwma/` | parsers, audio, safety, concurrency Dim 7; skyrim, fo4 | HIGH |
 | `crates/audio/src/stream_decoder.rs` | audio, parsers | MEDIUM |
 | `crates/audio/src/fuz.rs` | audio, parsers; skyrim | MEDIUM |
 | `crates/audio/` | audio | MEDIUM |
@@ -155,6 +162,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `crates/platform/` | tech-debt (placeholder) | LOW |
 | `tools/` | tooling | LOW |
 | `third_party/ruffle/` | ui, safety Dim 1, tech-debt (vendored Ruffle patch) | LOW |
+| `third_party/ffmpeg/` | parsers, audio, safety Dim 1, tech-debt (vendored FFmpeg `wmav2` patch + licence file inventory) | HIGH |
 | `third_party/` | renderer Dim 11, safety Dim 1 | LOW |
 | `byroredux/src/env_translate` | exterior, nifal (mirror); per-game | HIGH |
 | `byroredux/src/groundcover_translate` | exterior | MEDIUM |
@@ -187,10 +195,12 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/cell_loader/exterior` | exterior, ecs Dim 7, performance; per-game | HIGH |
 | `byroredux/src/cell_loader/load.rs` | ecs Dim 7, performance; per-game | HIGH |
 | `byroredux/src/cell_loader/tree_lod.rs` | exterior, performance; skyrim | MEDIUM |
-| `byroredux/src/cell_loader/tree_lod_legacy` | exterior, performance; oblivion, fo3 | MEDIUM |
+| `byroredux/src/cell_loader/tree_lod_legacy` | exterior, performance, speedtree; oblivion, fo3 | MEDIUM |
 | `byroredux/src/cell_loader/{created,graph_nodes}.rs` | scripting, gameplay, performance; per-game | MEDIUM |
 | `byroredux/src/cell_loader/relocated.rs` | gameplay Dim 5, scripting Dim 4, save, ecs Dim 7, performance Dim 7, concurrency; per-game | HIGH |
 | `byroredux/src/cell_loader/enabled.rs` | scripting Dim 4, gameplay Dim 2, save, ecs Dim 7, performance Dim 7; per-game | HIGH |
+| `byroredux/src/cell_loader/load_order_hand_catalog_tests.rs` | esm Dim 3-4, gameplay, performance; per-game | MEDIUM |
+| `byroredux/src/cell_loader/load_order_scale_tests.rs` | esm Dim 3-4, performance; per-game | MEDIUM |
 | `byroredux/src/cell_loader` | per-game; performance | MEDIUM |
 | `byroredux/src/material_translate.rs` | nifal | HIGH |
 | `byroredux/src/material_flags.rs` | nifal, starfield; per-game, performance | MEDIUM |
@@ -226,6 +236,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/systems/vats.rs` | character, gameplay, ecs, performance | MEDIUM |
 | `byroredux/src/systems/{mines,attraction,dead_body,iron_sights,random_conversation}.rs` | gameplay, scripting Dim 5, ecs, performance | MEDIUM |
 | `byroredux/src/systems/stance.rs` | character, gameplay, ecs, performance | MEDIUM |
+| `byroredux/src/systems/animation.rs` | ecs, performance, gameplay Dim 5, nifal Dim 7; fnv, fo3 | MEDIUM |
 | `byroredux/src/systems/` | ecs, performance | MEDIUM |
 | `byroredux/src/render/{sky,water,groundcover}.rs` | exterior, renderer, performance, concurrency Dim 7 | MEDIUM |
 | `byroredux/src/render/` | renderer, performance, concurrency Dim 7 | MEDIUM |
@@ -256,7 +267,12 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/scaleform_hud.rs` | ui | MEDIUM |
 | `byroredux/src/{menu_stack,menu_drivers,menu_xml_input,menuxml_document,menuxml_dialogue,menuxml_message,scaleform_dialogue,scaleform_messagebox}` | ui, gameplay Dim 2, ecs | MEDIUM |
 | `byroredux/src/mcm_page.rs` | ui, scripting, legacy-compat | MEDIUM |
-| `byroredux/src/music/` | audio Dim 3+4+5, scripting Dim 6, save, performance Dim 1; fnv, fo3, oblivion | MEDIUM |
+| `byroredux/src/mcm_hotkeys.rs` | scripting, ui Dim 6, ecs, legacy-compat, performance Dim 1 | MEDIUM |
+| `byroredux/src/mcm_files.rs` | scripting, tooling Dim 4, parsers (loose-tier reads), ecs, save, legacy-compat | MEDIUM |
+| `byroredux/src/ui_translate.rs` | ui, ecs | MEDIUM |
+| `byroredux/src/held_torch.rs` | gameplay, ecs | MEDIUM |
+| `byroredux/src/commands/mcm.rs` | scripting, ui, ecs, tooling | MEDIUM |
+| `byroredux/src/music/` | audio Dim 3+4+5, scripting Dim 6, save, performance Dim 1; fnv, fo3, oblivion, skyrim, fo4 | MEDIUM |
 | `byroredux/src/video.rs` | ui, audio, scripting, performance Dim 7 | MEDIUM |
 | `byroredux/src/chargen.rs` | character, gameplay, ui, scripting; fnv | MEDIUM |
 | `byroredux/src/player_seat.rs` | gameplay, scripting | MEDIUM |
@@ -287,13 +303,15 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/asset_provider/{actor_graph,archetype_idle,object_graph}.rs` | gameplay Dim 5, scripting Dim 5, parsers; fo4 | MEDIUM |
 | `byroredux/src/asset_provider/animation.rs` | scripting Dim 5, parsers | MEDIUM |
 | `byroredux/src/asset_provider/audio.rs` | audio | MEDIUM |
-| `byroredux/src/asset_provider/script.rs` | scripting, papyrus | MEDIUM |
+| `byroredux/src/asset_provider/script.rs` | scripting, papyrus, performance Dim 1 | MEDIUM |
 | `byroredux/src/asset_provider/texture_prefetch.rs` | performance Dim 7, concurrency Dim 7 | MEDIUM |
 | `byroredux/src/texture_streamer.rs` | renderer, performance Dim 7, concurrency Dim 7 | MEDIUM |
 | `byroredux/src/asset_provider/material/cdb.rs` | nifal Dim 8, parsers, renderer Dim 6, performance Dim 3, concurrency Dim 7; fo4, starfield | HIGH |
 | `byroredux/src/asset_provider/material/` | nifal Dim 8, parsers, renderer Dim 6, performance Dim 3; fo4, starfield | HIGH |
 | `byroredux/src/asset_provider/layered.rs` | ui Dim 4, parsers; per-game | MEDIUM |
 | `byroredux/src/asset_provider/terrain_height.rs` | exterior Dim 2, parsers | MEDIUM |
+| `byroredux/src/asset_provider/archive_set.rs` | parsers, performance Dim 3; per-game | MEDIUM |
+| `byroredux/src/asset_provider/constant_texture.rs` | parsers, nifal Dim 8; per-game, starfield | MEDIUM |
 | `byroredux/src/asset_provider/` | parsers; per-game | MEDIUM |
 | `byroredux/src/scene/scene_runtime.rs` | scripting, gameplay, character (`chargen_quest_default`); per-game | MEDIUM |
 | `byroredux/src/scene/mesh_entity.rs` | nifal, speedtree, renderer; per-game | MEDIUM |
@@ -349,6 +367,8 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `scripts/{lmc-conformance,check-lmc-catalog}.py` | esm, tooling Dim 4 (legacy-mod-compat conformance + catalog) | LOW |
 | `scripts/lmc-fold-oracle.py` | esm, tooling Dim 4, runtime (legacy-mod-compat fold oracle) | LOW |
 | `scripts/gen_env_brdf_lut.py` | renderer Dim 10 (env BRDF LUT generator for binding 26), performance | LOW |
+| `scripts/extender-catalog.py` | scripting Dim 7, tooling Dim 4 (generates `docs/data/extenders/`) | LOW |
+| `scripts/starfield-material-` | starfield, nifal Dim 8, runtime | LOW |
 | `scripts/` | runtime, performance | LOW |
 | `screenshots/` | runtime, tooling | LOW |
 | `assets/debug_profiles.toml` | tooling; per-game | MEDIUM |
@@ -376,9 +396,12 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `docs/smoke-tests/{skyrim-archery.sh,lib/archery.sh}` | runtime, gameplay, character; skyrim, oblivion | LOW |
 | `docs/smoke-tests/door-runtime.sh` | runtime, gameplay Dim 2; oblivion, fnv | LOW |
 | `docs/smoke-tests/lmc-` | runtime, esm, tooling Dim 4; fnv | LOW |
+| `docs/smoke-tests/xwma-` | runtime, audio, parsers; skyrim, fo4 | LOW |
+| `docs/smoke-tests/{skyrim-block,skyrim-oil-pool}.sh` | runtime, gameplay, character; skyrim | LOW |
 | `docs/smoke-tests/` | runtime | LOW |
 | `docs/releasing.md` | tooling, tech-debt (release packaging) | LOW |
 | `docs/data/game-ui/` | ui, tooling, tech-debt (generated census data) | LOW |
+| `docs/data/extenders/` | scripting Dim 7, tooling Dim 4, tech-debt (generated census data) | LOW |
 | `docs/` | tech-debt (doc rot) | LOW |
 | `.claude/agents/` | tech-debt (audit infrastructure) | LOW |
 | `.codex/agents/` | tech-debt (audit infrastructure mirror) | LOW |

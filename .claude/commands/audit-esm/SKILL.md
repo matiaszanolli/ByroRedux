@@ -5,7 +5,7 @@ argument-hint: "--focus <dimensions> --game <name> --depth shallow|deep"
 
 # ESM / Plugin Parser Audit
 
-Audit `crates/plugin/` (~91k LOC in `src/`) as a parser: GRUP walker, sub-record byte
+Audit `crates/plugin/` (~94k LOC in `src/`) as a parser: GRUP walker, sub-record byte
 accounting, per-record schema dispatch, FormID load-order remap, CELL/WRLD walkers, and
 the `EsmIndex` → ECS handoff. Per-game audits (`/audit-fnv`, `/audit-skyrim`, …) each
 sample one game's slice; this skill owns the parser itself.
@@ -97,7 +97,10 @@ downstream decodes structurally valid garbage.
 walkers nested past `MAX_GRUP_NESTING_DEPTH`; a walker missing from the table is invisible
 to it — `EsmReader::for_each_record`, the bounded walk the census/probe examples share since
 `0b3ae0d13` (#5819), is not in it and is pinned only by
-`reader::tests::for_each_record_filters_recurses_and_skips_unwanted`), `reader::tests::bounded_group_content_end_clamps_to_parent_end`, and the
+`reader::tests::for_each_record_filters_recurses_and_skips_unwanted`; its header-only twin
+`for_each_record_header` shares the private `walk_records`. The opaque collector under
+`skip_group` is not in the table either: `grup_walker::tests::the_opaque_collector_honours_the_shared_depth_cap`
+pins it, `8068352f6`, #7404), `reader::tests::bounded_group_content_end_clamps_to_parent_end`, and the
 `compressed_record_*` / `inflation_ceiling_clears_every_observed_vanilla_shape` tests.
 **Checklist** (what the guards cannot see):
 - `EsmVariant::detect` (`data[20..24] == b"HEDR"` ⇒ 20-byte Oblivion headers) has its
@@ -110,6 +113,11 @@ to it — `EsmReader::for_each_record`, the bounded walk the census/probe exampl
   latent: FO4-only arms in `items.rs` (`ARMO DATA` swaps value/weight/health order at the
   same 12-byte length, `WEAP DATA` empty, `BOOK` 8-byte) would silently swap armor stats
   and zero every weapon. Any new per-game schema split widens this blast radius — check.
+- **In a load order the base master decides the dialect** (LMC-REC-009, `7964265bb`): the fold takes a
+  `ProfileGame` from the first plugin, passes its `GameKind` to every walk (`ParseOptions::game`, as
+  `--preflight` does) and warns when a plugin's own header bands as another game. `ParseOptions::default()`
+  reads a file as its own header says, for a single-file parse. Regression = a per-plugin `from_header`
+  result reaching a fold's walk, slot or remap (`every_plugin_is_read_as_the_profiles_game`, `load_order.rs`).
 - `RecordHeader::form_version` is the `u16` at offset 20 of any 24-byte header: only Oblivion yields 0, FO3/FNV hold a small value (13–15) nothing keys on — a `form_version == 0` "pre-Skyrim" test is the regression (`74c68fb2f`, #6849, pinned by `form_version_is_read_from_every_24_byte_header_and_is_zero_on_oblivion`).
 - Missing/short HEDR falls back to `GameKind::Fallout3NV` (`Default`): confirm each call
   site is deliberate and no branch treats "defaulted" as "detected FO3". `character_rules_profile`
@@ -237,17 +245,23 @@ FormID-param function needs its row.
   regression); `GlobalSlot::Light` (`0xFE` space) packs a 12-bit
   sub-index and keeps only the low **12** object-id bits (`0x0FFF` masks on both sides);
   `GlobalSlot::Medium` (`0xFD`, Starfield) packs an 8-bit sub-index + 16-bit object id.
-  The TES4 master bits are per game (#4639, `read_file_header`): Starfield small `0x100` /
+  The TES4 master bits are per game (#4639, `ProfileGame::is_light` / `is_medium`): Starfield small `0x100` /
   medium `0x400`, Skyrim SE + FO4 light `0x200`, every other game none — a `0x200` test on
-  Starfield (*Update*) or a pre-ESL game is the regression. `allocate_global_slot`
-  (`load_order.rs`) must keep the three spaces disjoint.
+  Starfield (*Update*) or a pre-ESL game is the regression. `FileHeader.light_master` /
+  `medium_master` read the bits as the file's own header game would; the fold re-reads
+  `record_flags` as the profile's game (LMC-REC-009, `7964265bb`), so a fold allocating from
+  those two booleans is the regression. `allocate_global_slot`
+  (`load_order.rs`) must keep the three spaces disjoint. A light or medium plugin's own record
+  past its object space is still masked into it; the fold only counts and warns (LMC-ID-008,
+  `FormIdRemap::is_outside_own_object_space`; `own_records_past_the_object_space_are_flagged`,
+  `a_light_plugins_records_past_its_object_space_are_counted`).
 - `FormIdRemap::remap` arms (`FormIdScheme::Positional`, every game but Starfield): raw `0` → `0`
   (null sentinel, must not become a live ESL id);
   self-reference (`mod_index == master_slots.len()`); in-range master; standalone with no
   masters (pass through, `debug` — the vanilla Oblivion `0x01` artifact, #1308; must NOT be
   "fixed" into a clamp — two forms would collide in `EsmIndex`); out-of-range with masters
-  (pass through, `warn`). Starfield plugins get `FormIdScheme::Starfield` (chosen per plugin
-  from its detected game in `load_order.rs`; `0a2955d33`, #6118): `0xFE` + 12-bit ordinal
+  (pass through, `warn`). Plugins in a Starfield profile get `FormIdScheme::Starfield` (chosen
+  from the profile's game in `load_order.rs`; `0a2955d33`, #6118): `0xFE` + 12-bit ordinal
   among the file's **small** masters, `0xFD` + 8-bit ordinal among its **medium** masters, any
   other top byte an ordinal among its **regular** masters only, ordinal == that kind's count
   = self, an unlisted master passed through with a `warn` (`remap_starfield`; positional
@@ -259,7 +273,10 @@ FormID-param function needs its row.
   (`activate_plugin_args` → `activation::activate`, LMC-ID-003/-011): a master listed after its dependent is hoisted to
   just ahead of the first dependent that needs it and nothing else moves; a plugin whose master is not in the profile
   is disabled with every transitive dependent (duplicate identity, master cycle and unreadable `TES4` likewise) and
-  the rest activates; the `--esm` must activate and stay last or boot stops with the report. The cell loader, exterior
+  the rest activates. A duplicate keeps the earlier entry and is reported as a repeat or an identity collision by its
+  bytes (LMC-ID-010, `bb60c628b`: `activate` works on names alone, `Activation::compare_duplicates` +
+  `same_file_content` fill the content in; `a_duplicate_with_different_content_is_an_identity_collision`).
+  The `--esm` must activate and stay last or boot stops with the report. The cell loader, exterior
   context, `--list-cells` and the saved plugin set read the activated order — a consumer that re-reads the raw
   `--master` argv is the regression. Guards: the `activation_tests.rs` cases (hoist, missing master, cycle,
   duplicate, unreadable, determinism) and `plugin_activation.rs`'s
@@ -278,7 +295,12 @@ FormID-param function needs its row.
   set). Last-wins providers (mesh, texture, sound, material) get them after the listed archives in load order; the
   first-wins script provider gets them ahead, **reversed**, so one archive wins everywhere; an archive the args already
   name keeps its place and flags. Guards `each_game_pairs_its_documented_names`,
-  `paired_archives_feed_every_provider_with_the_later_plugin_winning`.
+  `paired_archives_feed_every_provider_with_the_later_plugin_winning`. The boot path asks one `ArchiveDirectory` per
+  directory (names sorted by folded key, candidates by stem prefix, `pairs_with` still deciding; `d480e0a98`,
+  `the_directory_index_pairs_what_testing_every_name_pairs`) — testing every archive against every plugin is the
+  regression (LMC-PERF-001). The fold likewise resolves masters through one name → position map and a bitset closure
+  (`transitive_masters` → `MasterClosure`, `e4a03118b`, LMC-PERF-002; `the_master_closure_matches_a_walk_of_the_graph`,
+  with the timing cases in `load_order_scale_tests.rs` in the ignored lane).
 - **Legacy load-order import** (LMC-ID-006, `load_order_import.rs`, `7a1eb8c64`; reached by `--import-load-order <source>` and `--write <boot.toml>`):
   `plugins.txt` / `loadorder.txt`, an MO2 profile or a Vortex deployment becomes the active plugins in load order plus the mod roots (lowest
   priority first), one diagnostic per unresolved entry. Rules cite libloadorder / MO2 revisions per `GameKind` (`rules_for`: timestamp order for
@@ -343,6 +365,19 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
 - **`LSCR`** (`parse_lscr`, header flags via `extract_records_with_flags`): `LNAM` stores
   grid **Y before X**; malformed known fields land in `malformed_fields` rather than
   producing an unrestricted screen; truncated fixed fields are safe and visible.
+- **Skyrim hand-equipment fields** (decode only; slot rules and dual wield are `/audit-gameplay`; `50e8e7712`,
+  `d3460fa73`, `9f9efec2f`): `EQUP` → `EsmIndex::equip_slots` (`parse_equp`, remapped `PNAM` parents; `slot_hands`
+  derives the hands from the leaf slots' editor IDs); remapped `ETYP` on `WEAP` (`weap_etyp_equip_type_is_remapped`),
+  on `ARMO` (`ItemKind::Armor::equip_type`, Skyrim and later) and on `SPEL` (`SpelRecord::equip_type`, Skyrim only);
+  Skyrim `CSTY` 4-byte `DATA` bit 2 → `CstyRecord::allows_dual_wield` (`parse_csty(.., game)`; `CSTD` stays the
+  FO3/FNV flags); `RACE` flag bit 30 → `RaceRecord::skyrim_can_dual_wield`; Skyrim `NPC_` `ZNAM` →
+  `combat_style_form_id` (Use AI Data template category). `MGEF` also keeps remapped `KWDA` (`MgefRecord::keywords`).
+  Guards `the_skyrim_hand_slots_take_the_hands_the_ck_describes`, `load_order_hand_catalog_tests.rs`
+  (`skyrim_spell_override_resolves_its_authored_equip_slot`; the official-load-order pin is ignored lane, `ff1c12d8c`, #7407).
+- **`TPLT` "Use Script"** (`TEMPLATE_FLAG_USE_SCRIPT` `0x0200`, `equip::scripts_terminal`; `e24a6cc28`, Refs #4137):
+  Skyrim only, the template chain's `VMAD` scripts attach **beside** the actor's own (measured from SE saves against
+  the CK page's wording; attach is `/audit-scripting`). FO3/FNV and FO4 are unmeasured and keep the actor's own;
+  `0x0400` Def Pack List still has no consumer (#4137).
 - **`TPLT` "Use Stats"** resolves each absent stat *down the chain* to the deepest record
   that authors it (`resolve_inherited_field`, #4086; `TPLT_MAX_DEPTH` 6) — the terminal
   outranks a shallower record and a one-hop chain is unchanged. Check new stat fields join
@@ -375,9 +410,18 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   be one change (a form left twice in the list is the regression); a form list's `0xFFFFFFFF` slots hold their place and are never an
   operation, and additions append so index-keyed consumers keep their indices; AI packages and a consumable's effects are one field
   (order is meaning); an item's kind compares as authored (`ItemKind::authored`, so the fold's `OMOD` loose-mod promotion is not a
-  change). `LCTN` and `QUST` stay last-wins on purpose: FO4/Starfield write their overrides as partial forms (record flag `0x4000`),
-  the fold does not overlay them yet and an absent sub-record would read as a removal (#7275, open — the same gap makes a partial
-  CELL override replace the CELL-record fields whole). Every list-less record follows `legacy`.
+  change). `LCTN` and `QUST` have no per-field list merge: they follow `legacy`. FO4/Starfield write overrides of both as
+  partial forms (record flag `0x4000`, `FLAG_PARTIAL_FORM` → `EsmIndex::partial_records`), and under either policy
+  `merge_from` overlays a partial one on the record it overrides (`LctnRecord::overlaid_on` / `QustRecord::overlaid_on`;
+  `2831d317a`, Refs #7275). Each inherits by its `carried` bits (QUST follows xEdit's member order; stages, objectives
+  and aliases are carried or inherited whole), so a newly decoded top-level member needs a bit *and* an `overlaid_on`
+  arm or a partial override's value is dropped. The code marks the `LCTN` reading as inferred. #7275 stays open: partial
+  `CELL`, `DIAL` and `WRLD` overrides still replace whole. `plugins.conflicts` marks them `[partial]`
+  (`FoldProvenance::is_partial`). Guards `a_partial_location_inherits_what_it_leaves_out`,
+  `a_partial_quest_inherits_what_it_leaves_out`, `a_partial_location_override_inherits_and_is_marked`. `LCTN`'s Master
+  (`LC*`), Added (`AC*`) and Removed (`RC*`) tables decode apart (`LctnRefTables`; the effective tables are Master plus
+  Added less Removed); how several plugins' tables combine is unsourced (#7276, open) and the winner's are kept.
+  Every list-less record follows `legacy`.
   Guards `list_merge_tests.rs` (per-kind cases, the no-op/unchanged ownership pair)
   and `independent_mods_merge_a_levelled_list_that_legacy_overwrites` (`commands/plugins.rs`). The conflict report
   (`plugins.conflicts [formid [fields]]`, `--plugin-report`, `byroredux/src/commands/plugins.rs`) names the record's **owner** — the last contributor under the merge policy (`ListMergeRecord::owner`), not a later override that is a no-op, marked `[no-op]` / `[changes nothing]` in the chain (`0b4152b92`, LMC-REC-007) — and reads each carrier's
@@ -412,7 +456,9 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `mod_catalog` (`assets/legacy_mod_compat/mechanisms.toml`, `catalog_version` 2: per-mechanism `paths` / `game_dir_paths` / `ini_keys` patterns, most
   literal characters wins, a `[not_game_data]` list; `scripts/check-lmc-catalog.py` C15 checks the patterns). A file, INI key or extender call with no
   pattern is *unclassified* and fails §7.3 rule 2 of `scripts/lmc-conformance.py`; the unmanaged `Data` root is listed, not classified (LMC-REC-008).
-  Nothing a mod ships is executed. Guards `mod_catalog_tests.rs`, `preflight_tests.rs`.
+  Nothing a mod ships is executed. It also resolves each root's scanned script calls against the extender catalog and
+  prints per-family probe answers (`48ad80799`, `6210c1f88`; `byroredux_scripting::extender_catalog` owns those
+  semantics, not this skill). Guards `mod_catalog_tests.rs`, `preflight_tests.rs`.
 - `EsmIndex::merge_from`: last-write-wins matches Bethesda override semantics (levelled lists excepted under `merge`, above); `game` is
   only adopted when `other.total() > 0` (a failed-parse `EsmIndex::default()` must not
   relabel the load order as FO3/FNV, #3403); `character_rules` is first-non-`NONE` wins.
@@ -447,15 +493,15 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   RACE FO4/FO76/Starfield `SRAC`/`SADD`/`SAKD`/`SGNM`/`SAPT`/`STKD`/`SRAF` subgraph data (`SubgraphRole::from_raw(raw, game)`: value 3 is *Linking Only* on FO76/Starfield and *Idle* on FO4, Starfield 5–7 are Mt/Weapon/FurnitureGeneration; `SADD` stays one-per-race, not per entry — a raw scan of all 55 Starfield masters finds 17 races authoring it once, ahead of the first entry; `40cebd21d`, #6621), `KWDA` on
   `CommonNamedFields`, PERK entry bodies (`PerkEntry`/`PerkEntryBody`, EPFT/EPFD per the
   xEdit layout), and a "Use Base Data" template chain terminal (`ResolvedNpc::base_data`). The
-  `EsmIndex::categories()` count is pinned in `records::tests` (117 at HEAD: `MOVT` `movement_types` made it 118, then #6670 dropped `furniture_keywords` as a duplicate of `placed_object_keywords`) — read the live
+  `EsmIndex::categories()` count is pinned in `records::tests` (118 at HEAD: #6670 dropped `furniture_keywords` as a duplicate of `placed_object_keywords`, then #7398 added `equip_slots`) — read the live
   number there; each new map must be a category row or a recorded exclusion. M43 added FO4 `AORU`
   attraction rules (`attraction_rules`, `parse_aoru` in `misc/world/keyword.rs`) and the `KWDA` side table
   `placed_object_keywords` (FURN, FLOR, ACTI, CONT; `kwda_keywords` in `common.rs`) — a category row; every such base has an entry, empty when it
   authors none, so an override that drops its keywords replaces them in the fold (`547668280`), and `EsmIndex::furniture_keywords()` is now a method
   deriving the FURN entries by record type, never a second map (read by `byroredux/src/crafting.rs`); `complex_scene_object` (the `DOBJ` `CMPX` pair, read
   by `complex_scene_object` in `dispatch_misc_stub.rs`; later plugin wins in `merge_from`) is a scalar
-  and a recorded exclusion. FNV music sources (#6870/#6882, `782e23d0a`): DOBJ's five FO3/FNV default music slots (`EsmIndex::default_music`, last plugin wins in `merge_from`), Oblivion `WRLD` `SNAM` raw on `WorldspaceRecord::music_category`, `ALOC` → `MediaLocationRecord` on `media_locations` (a category row; `NAM1` flags byte = Faction Not Found / Looping / Use Defaults, `18d7dd331`, #6906), and the REFR audio-marker block `MMRK`/`CNAM`/`BNAM`/`MNAM`/`NNAM` on `PlacedRef::audio_marker`. FO3/FNV `NAVI` `NVCI` door links (`NaviRecord::door_links`, remapped, rows that do not reconcile skipped) plus `NAVM` door triangles feed `EsmIndex::navmesh_door_links` (cross-cell travel router, `7af55a0df`); FO3/FNV `INFO` `TCFU` follow-ups are `InfoRecord::follow_ups` (INFO FormIDs, not topics); a `CTDA`/`CIS1`/`CIS2` after a `SPEL`/`ENCH` effect's `EFIT` is that effect's `MagicEffectItem::conditions`; FO3/FNV `WEAP` `DNAM` offset 36 is `projectile_form`. FNV `MSET` is typed (`parse_mset` → `MediaSetRecord`, `misc/media_set.rs`;
-  `media_sets` was a `MinimalEsmRecord` stub, `9ee802d57`). Skyrim `MUSC` (remapped `TNAM`, `parse_musc`, which takes the remap — no remap-free entry point, #6788) and `MUST` (`parse_must` → `music_tracks`, a category row; `MUST` decodes for Skyrim, FO4 and FO76 (one shared layout, #6790); only Starfield lays it out differently) decode in `misc/music.rs`, and `first_playable_track` resolves REGN `RDMO` → `MUSC` → first playable `MUST` (palettes descend, depth-capped; `03f9d2158`). #3816 is narrowed to Skyrim (the FNV `MSET` and Oblivion `RDMD` halves play through the Game Music controller, `byroredux/src/music/translate.rs`); what stays OPEN is the tracks shipping as xWMA, which the streaming path cannot decode — a typed `music_tracks` map with no player is not a finding.
+  and a recorded exclusion. Music sources (#6870/#6882, `782e23d0a`; `0ee86586a`): `EsmIndex::default_music` (last plugin wins in `merge_from`) holds DOBJ's five FO3/FNV positional `DATA` slots, or Skyrim/FO4's named `DNAM` keys (`DFMS`/`BTMS`/`DTMS`, `parse_named_default_music`); Skyrim/FO4 also decode `WRLD` `XLCN` (`WorldspaceRecord::location_form`) and `LCTN` `NAM1` (`LctnRecord::music`); Oblivion `WRLD` `SNAM` raw on `WorldspaceRecord::music_category`, `ALOC` → `MediaLocationRecord` on `media_locations` (a category row; `NAM1` flags byte = Faction Not Found / Looping / Use Defaults, `18d7dd331`, #6906), and the REFR audio-marker block `MMRK`/`CNAM`/`BNAM`/`MNAM`/`NNAM` on `PlacedRef::audio_marker`. FO3/FNV `NAVI` `NVCI` door links (`NaviRecord::door_links`, remapped, rows that do not reconcile skipped) plus `NAVM` door triangles feed `EsmIndex::navmesh_door_links` (cross-cell travel router, `7af55a0df`); FO3/FNV `INFO` `TCFU` follow-ups are `InfoRecord::follow_ups` (INFO FormIDs, not topics); a `CTDA`/`CIS1`/`CIS2` after a `SPEL`/`ENCH` effect's `EFIT` is that effect's `MagicEffectItem::conditions`; FO3/FNV `WEAP` `DNAM` offset 36 is `projectile_form`. FNV `MSET` is typed (`parse_mset` → `MediaSetRecord`, `misc/media_set.rs`;
+  `media_sets` was a `MinimalEsmRecord` stub, `9ee802d57`). Skyrim `MUSC` (remapped `TNAM`, `parse_musc`, which takes the remap — no remap-free entry point, #6788) and `MUST` (`parse_must` → `music_tracks`, a category row; `MUST` decodes for Skyrim, FO4 and FO76 (one shared layout, #6790); only Starfield lays it out differently) decode in `misc/music.rs`, `MUST` `FNAM` cue points decode (`cue_points`), and a palette's `SNAM` keeps its null FormIDs as layer separators (`5aec22811`, `25d12ae76`; filtering the zeros is the regression, pinned by `a_palette_remaps_files_and_preserves_null_layer_separators`). `first_playable_track` is a record-inspection helper only; Skyrim and FO4 authored music, loops and finales included, play from `music_tracks` over the xWMA stream path (`byroredux/src/music/translate.rs`, `crates/xwma`; playback is `/audit-audio`). #3816 is still open on the tracker.
 - `actor_value_derive.rs` is the CHARAL feed — formulas belong to `/audit-character`. Oblivion decodes the executable-defined stat model the feed needs: `NPC_` `DATA` (33 B: 21 skills, Health `u16`, 8 attributes → `OblivionNpcStats`), `CREA` `DATA` (20 B → `OblivionCreatureStats`), the `ACBS` pools/`calc_max` (`OblivionActorPools`), and `AIDT`'s four raw actor-value bytes (`oblivion_ai_values`, #6995); Oblivion has no AVIF records, so `EsmIndex::install_oblivion_actor_values` synthesizes the 72-row roster (`OBLIVION_ACTOR_VALUES`; indices 38/39 excluded from vanilla lookups) into a free regular slot chosen at the end of the merge in `load_order.rs` (`278886579`). A parser that treated that slot as plugin-owned, or a roster row that disagrees with xEdit's TES4 `wbActorValueEnum`, is the regression. `oblivion_population.rs` is the record → canonical translation over it (level at spawn, auto-calc, creature pools). The real-master `ROSTER_CASES` test (`tests/parse_real_esm.rs`, `charal_rosters_and_derived_keys_resolve_on_every_shipped_master`, ignored lane) installs the engine roster for Oblivion and asserts the six derived rows like every other game, and records each master's `unauthored_settings` (leveling GMSTs the master never authors) as an exact set — the list can go stale either way (`6aae19a63`, #7202; the no-data half is `oblivion_ruleset_resolves_against_the_installed_engine_roster`).
 - Starfield stride facts behind the 2026-11 pass-through-warn cleanup (#7096, one `Starfield.esm` load had logged 62,576 `names a master this plugin does not list` warns): `NPC_` `PRPS` entries are **12 B** on FO76/Starfield (a Curve Table FormID from form version 152, not stored) and 8 B on FO4 (`7b0cef4d5`, #7119); `LCTN` `ACPR`/`LCPR` (16 B) and `ACSR`/`LCSR` (20 B) carry a trailing unknown word on Starfield, FO4/FO76 keep 12/16 (`parse_lctn(.., game)`, `17c21457f`, #7118); the guard is the ignored real-data `crates/plugin/tests/starfield_remap_passthrough.rs` (0 warns at HEAD; `2adc1c210`). A new decoder logging a pass-through warn on a vanilla master is a stride bug, not noise.
 - Settled decodes — verify they hold, do not re-derive: `INAM` is one FormID array (#3356);
@@ -548,9 +594,14 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
   (`starfield_light_type`: 0 omni, 1 shadow spot, 2 non-shadow spot); `0x200` is *Focus
   Spotlight Beam*, not a shape bit. `DAT2` is gated on LIGH (an AMMO `DAT2` must not
   synthesize light data).
-- `XCLW` water height is tri-state: absent → inherit WRLD default; finite → override;
-  `INT_MIN` / `FLT_MAX` sentinel → suppress (`gated_water_height` in `esm/cell/helpers.rs` +
-  `water_height_is_explicit`; `docs/engine/watal.md`).
+- `XCLW` water height is tri-state: absent **or a "default" placeholder** (`FLT_MAX`, or the
+  `0x4F7FFFC9` bits Skyrim.esm also ships) → inherit WRLD default; finite → override; `INT_MIN`
+  (and any other non-height) → suppress (`8cd684e10`; `is_default_water_height` leaves both
+  fields untouched, then `gated_water_height` + `water_height_is_explicit`,
+  `esm/cell/helpers.rs`; `docs/engine/watal.md`). Reading `FLT_MAX` as dry is the regression
+  (it removed seas and rivers; `only_the_two_default_bit_patterns_defer_to_the_worldspace`).
+  WRLD `DNAM` / `NAM4` have no further default, so `gated_water_height` still returns `None`
+  for `FLT_MAX` there.
 - Exterior grid `XCLC`, worldspace parenting and selective-inheritance flags (`wrld.rs`):
   a child inherits only the flagged categories. Oblivion authors no `PNAM`, so
   `parse_wrld_group` stamps land/LOD/water/climate inherit bits on every Oblivion child
@@ -587,7 +638,9 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
   #5484 — the two were inverted, double-drawing every baked STAT/SCOL). Guards
   `parse_cell_xcri_pairs_remap_and_keep_their_bake_hash`,
   `parse_wrld_exterior_cell_captures_precombined_xcri_xpri`.
-- Starfield `TXST`: an unmodelled slot warns once (#4438), not per record.
+- Starfield `TXST`: `TX08` metalness, `TX09` roughness and `TX19` opacity decode under a
+  Starfield gate (`0703305f4` #7421, `bfc894f89` #7422); an unmodelled slot (`TX17` AO) warns
+  once (#4438), not per record.
 - Navmesh: classic `NVTR`/`NVEX` and packed `NVNM` (`decode_nvnm`, `NVNM_MAX_DIVISOR`)
   yield the same `NavmRecord` through shared row decoders; the cursor refuses to pass the
   blob end; retained-raw-on-failure is diagnosable, not a silent success.
@@ -646,9 +699,12 @@ First step: `grep -rn 'resolve_entity_by_global_form_id\|find_by_form_id' byrore
   production consumer and are kept as design surface: #5609 (`490e76397`) put status banners on
   `lib.rs`, `plugin-loading.md` and `architecture.md` and a ROADMAP row. A doc presenting them as
   the live load path again is the regression; the absence of a consumer is not a finding.
-  Likewise seven typed maps (ENCH, REPU, EXPL, CSTY, IPCT, IPDS, COBJ) are parsed with no
-  runtime reader and annotated as such in `index.rs` + `esm-records.md` (`934385de1`, #6180).
-  `body_parts` (BPTD) left that set when the VATS targeting scan began reading it
+  Likewise some typed maps are parsed with no runtime reader and annotated as such in
+  `index.rs` + `esm-records.md` (`934385de1`, #6180): `reputations`, `impacts`,
+  `impact_data_sets`, `weather_settings`, `volumetric_lighting`, `god_rays`. Grep before
+  trusting either annotation: `enchantments` (names only, `form_facts.rs`), `combat_styles`
+  (`npc_spawn/equip.rs`), `soul_gems`, `music_tracks`, `explosions` and `recipes` all have
+  readers. `body_parts` (BPTD) left that set when the VATS targeting scan began reading it
   (`byroredux/src/systems/vats.rs`, #6350); its `index.rs` doc was corrected in `cacdbb955`
   (#6451) and now says only the dismemberment half is unconsumed.
 **Output**: `/tmp/audit/esm/dim_7.md`

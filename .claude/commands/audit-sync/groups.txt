@@ -12,7 +12,8 @@ nif: nif nifal speedtree parsers
 ecs: ecs save
 scripting: scripting
 papyrus-character: papyrus character
-gameplay: gameplay physics audio
+gameplay: gameplay
+physics-audio: physics audio
 exterior: exterior runtime
 fnv: fnv
 fo3: fo3

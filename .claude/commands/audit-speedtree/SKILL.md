@@ -5,8 +5,8 @@ argument-hint: "--focus <dimensions> --depth shallow|deep"
 
 # SpeedTree Subsystem Audit
 
-Audit `crates/spt` (~2.8k LOC in `src/`; `.spt` is pre-Skyrim only — Skyrim+ trees are NIFs rooted
-at `BSTreeNode`, `/audit-nif`). It does two things: (1) walks the `.spt` parameter stream as
+Audit `crates/spt` (~4.2k LOC in `src/`, ~1.5k of it the feature-gated `recon` harness; `.spt` is
+pre-Skyrim only — Skyrim+ trees are NIFs rooted at `BSTreeNode`, `/audit-nif`). It does two things: (1) walks the `.spt` parameter stream as
 tag-length-value data, and (2) emits a **placeholder billboard** `ImportedScene` so TREE cells
 render *something* instead of failing or going treeless.
 
@@ -28,8 +28,11 @@ render *something* instead of failing or going treeless.
 - SNAM/CNAM are parsed but deliberately not consumed: `SpeedTreeWind` uses the neutral `(1, 0)`
   pair because TREE.CNAM's layout is unpinned (#3190).
 
-**Not here** (`/audit-exterior`): distant tree/object LOD, generating branch/leaf geometry or
-sourcing real tree meshes — an open design question in `docs/engine/exal-trees.md` §3/§10.
+**Not here**: distant tree/object LOD (`/audit-exterior`) and real near-tree geometry, which is
+not shipped. It is the promise of `docs/prd/speedtree-geometry.md` (ACTIVE since 2026-11-28:
+ByroRedux builds its own generator; tracking #7445, phases #7446-#7451, Phase 0 survey and
+specification with no engine code). The owning design is `docs/engine/exal-trees.md` (still marked
+PROPOSED; the PRD has Phase 0 rewrite it). Do not file the billboard itself as a gap.
 
 **Architecture**: Single-pass — small enough to run all dimensions inline.
 
@@ -38,7 +41,11 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 ## Scope
 
 **Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `version.rs`, `stream.rs`, `scene.rs`,
-`import/mod.rs`, feature-gated `recon/mod.rs`; public surface in `lib.rs` (`parse_spt`,
+`import/mod.rs`, feature-gated `recon/{mod,census,silhouette,split}.rs` (analysis only, no runtime
+caller). The reports `crates/spt/docs/{tag-census,billboard-census,species-split}.md` are generated
+by `examples/spt_census.rs` / `examples/spt_billboard_census.rs`, and
+`crates/spt/docs/tree-record-census.md` by `crates/plugin/examples/dump_tree_stats.rs` (do not
+hand-edit them). Public surface in `lib.rs` (`parse_spt`,
 `import_spt_scene`, `SptImportParams`, `SptScene`, `detect_variant`, `dispatch_tag`).
 
 **Wiring cross-cuts**:
@@ -111,8 +118,9 @@ fixed size, so one wrong size desyncs everything after it.
   mid-payload underflow, string cap, array cap, unrecognized context-sensitive kind) in two kinds —
   underflow raises `UnexpectedEof` (`SptStream::read_bytes`), the other four `InvalidData` (the
   docstring said all-`InvalidData` until 86cd60621, #5361); all discard the whole `SptScene`.
-  In-range-but-unknown tags are non-fatal — the contract the placeholder relies on. A new fatal
-  path is HIGH (it kills the cell-loader fallback).
+  In-range-but-unknown tags are non-fatal. Both import routes turn an `Err` into a placeholder
+  built from a default `SptScene` (Dim 2), so a new fatal path keeps the tree but drops every
+  parsed entry, the tag-4003 leaf texture included — rate it by what it loses.
 - Little-endian, unconditional (every `.spt` is `__IdvSpt_02_`); flag any host-endian read.
 - A walk stop whose word is outside the tail band, or a non-zero resync shift, is a mis-sized
   dictionary entry — pair the shift with the last decoded tag (`spt_tail --culprit`). The shift
@@ -128,9 +136,11 @@ First step: `cargo test -p byroredux-spt placeholder`
 `non_finite_bnam_falls_through_instead_of_producing_a_nan_quad`, `leaf_texture_override_wins_over_spt_tag`,
 `empty_texture_leaves_path_unset_for_renderer_placeholder`.
 **Checklist**:
-- `import_spt_scene` **always** returns a one-node / one-mesh `ImportedScene`; the cell loader only
-  gets `None` when `parse_spt` returns `Err`, and that path must log + skip the REFR without
-  aborting the cell.
+- `import_spt_scene` **always** returns a one-node / one-mesh `ImportedScene`, and a `parse_spt`
+  `Err` still reaches it: `parse_and_import_spt` and the `--tree` route both warn and pass
+  `SptScene::default()` (#3078 — TREE metadata is enough for the placeholder). Skipping the REFR on
+  a parse error is the regression (`malformed_spt_still_produces_placeholder`,
+  `malformed_loose_spt_still_imports_placeholder`).
 - Quad-texture precedence: `SptImportParams::billboard_texture` → TREE.ICON override → `.spt` tag
   4003 (first wins, relative paths only) → unset (renderer placeholder). `billboard_texture` is the
   tree's own whole-plant image `textures\trees\billboards\<stem>.dds`
@@ -203,7 +213,9 @@ the attach, 811499b65, #5360; exits 0 on SKIP without data — run and reported 
   `SpeedTreeWind` is rebuilt on import, not saved (`save_io/registry_completeness_tests.rs`).
   Do not project TREE.CNAM into it (unpinned, #3190).
 - `TreeRecord` capture is lossless for what the importer reads (OBND→`bounds`, ICON→`leaf_texture`,
-  MODB→`bound_radius`, BNAM→`billboard_size`); CNAM is 8 × f32 on all three games (#3751) — flag
+  MODB→`bound_radius`, BNAM→`billboard_size`); `parse_tree` reads CNAM as 8 × f32 on all three games
+  (#3751), but the 2026-11-28 record census (`tree-record-census.md`, `format-notes.md`) reads its
+  sixth word as an integer radius, so treat `canopy_params[5]` as unproven as a float. Flag
   mis-parses, not the unconsumed SNAM/CNAM.
 - Cell unload despawns the placeholders; no leaked BLAS entries for the quad.
 **Output**: `/tmp/audit/speedtree/dim_3.md`
@@ -239,6 +251,11 @@ Lower risk, but a wrong size is the Dim 1 desync trigger — spot-check.
   (`format-notes.md` 2026-09-24; the `tag.rs` / `scene.rs` / `stream.rs` prose was brought in line
   in 567d7e064, #5138) — flag only if a real sample contradicts them, or if doc prose drifts back
   to the pre-#4122 desync state.
+- The `recon` whole-file census keeps its own shape table. It walks 159/159 files to their last
+  byte and disagrees with the runtime dictionary on 10004, 13001, 13005, 13008 and 13013
+  (`tag-census.md` "Shapes the runtime dictionary disagrees with"). That is recorded and left to
+  Phase 1 (#7447) to reconcile when it raises `TAG_MAX`; do not re-file it, and do not read the
+  runtime's boundary gate as proof of those five shapes.
 - Confounder tags (`4096`, `5376` — string-length values inside the tag band) must stay `Unknown`.
 - A tag at ≥ 1% corpus frequency still `Unknown` needs a `format-notes.md` rationale (LOW).
 **Output**: `/tmp/audit/speedtree/dim_5.md`

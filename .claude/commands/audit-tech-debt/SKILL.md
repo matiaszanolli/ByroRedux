@@ -20,10 +20,10 @@ See `.claude/commands/_audit-common.md` for layout, crate roster, methodology, d
 format. Young code has had the fewest sweeps — find it with
 `git log --diff-filter=A --since=<last-report-date> --name-only --format= -- 'crates/*/Cargo.toml' 'tools/*/Cargo.toml'`
 plus the crates the last report never names (`for c in crates/*/; do grep -q "$c" <last-report> || echo "$c"; done`;
-the 2026-10-25 report still left 18 crate dirs and all four non-vendored `tools/` unnamed — among them `bgsm`, `boot-request`,
-`debug-protocol`, `debug-ui`, `facegen`, `mod-runtime`, `papyrus`, `terrain-height` and the two placeholders; `video`, `bink2` and
-`binkaudio` landed 2026-11-11..13, 6e64c453b / 8e11d49a4 / 3ebecb7ec, and no report has swept them). File real findings there; do not
-just note the crate is young. `crates/cxx-bridge` and `crates/platform` are deliberate placeholders owned here:
+on 2026-11-28 the 2026-11-15 report still left 17 of 35 crate dirs unnamed by path — among them `bgsm`, `bsa`, `boot-request`,
+`debug-protocol`, `facegen`, `native-ui`, `papyrus`, `save`, `terrain-height` and the two placeholders — and its only coverage of
+about 20 never-swept crates and tools was a function-size check; `crates/xwma` (FFmpeg wmav2 FFI, 04c6eef82, 2026-11-24) landed
+after it). File real findings there; do not just note the crate is young. `crates/cxx-bridge` and `crates/platform` are deliberate placeholders owned here:
 check they have not grown a second job or silent consumers, not that they are small.
 
 ## Parameters (from $ARGUMENTS)
@@ -79,42 +79,58 @@ Tech-debt findings default to **LOW** (see `_audit-severity.md`). Promote only o
      echo "test files >2000 total LOC (lower priority, separate bucket): $(find crates byroredux tools -name '*.rs' -not -path 'tools/nifskope/*' -exec wc -l {} + | awk '$1>2000 && $2!="total"' | wc -l)"
    } > /tmp/audit/tech-debt/baseline.txt
    ```
-   Measured 2026-11-23 at 901d899e7 (diff direction only, re-run, never quote; the figures at d3b8acb4a earlier the same day are in parentheses, `allow(dead_code)` / `unimplemented!` unchanged): markers 43 (41) (21 (19) are `XXXX` false positives — one a comment in `crates/plugin/src/esm/cell/helpers.rs`, two the extended-size test fixture in `crates/plugin/src/esm/decode_probe.rs` (LMC-REC-010) — three
-   are the `--type XXXX` usage placeholder in `crates/plugin/examples/dump_wths_refl.rs` — 18 (18) the FO4 `HACK` terminal
-   FourCC (M43's `byroredux/src/lockpick.rs`, `byroredux/src/interaction.rs`, `byroredux/src/commands/story_actions.rs`, two comment mentions under `byroredux/src/boot/schedule/`, and the `crates/plugin/tests/parse_real_esm.rs` pair), 3 quoted upstream FIXMEs, 1 documented `TBD` — Dim 5;
-   **zero** real TODOs: the two in `byroredux/src/loading_screen.rs` (tracked by #6194 since #6181, 51f97f708) were rewritten as
-   a stated "what the P6 cover does not model" doc by 729fbab1f, closing #6194 — a fresh real TODO is notable),
-   `allow(dead_code)` 45 (45; 46 on 11-19; 38 on 11-06, 41 on 2026-10-25, #6397/#6398 retired two; 12 of them are `cfg(test)` TypeId-only markers in `crates/core/src/ecs/lock_tracker.rs`, c5113f0d9 —
-   not debt; the four `#[cfg_attr(not(test), allow(dead_code))]` items in `byroredux/src/cell_loader/{lod_bands,lod_coverage,tree_lod}.rs` that production no longer calls became plain `#[cfg(test)]` by #6987 (33b5e554c, closed; a fresh `cfg_attr(not(test), allow(dead_code))` is the same finding again), the three `allow(dead_code)` in `crates/menuxml/tests/common/mod.rs` carry a reason (each corpus file is its own test crate; not debt), one is a `block` field in `crates/ui/examples/hud_feed_paths.rs`, and the three added 2026-11-15 are `cfg(test)` type-ascription guards in `crates/renderer/src/vulkan/context/mod.rs`, `crates/renderer/src/vulkan/shadow_filter.rs` and `byroredux/src/render/skin_offsets_hasher_tests.rs` (#6687, #6686) — not debt), `unimplemented!/todo!()` **0** (a fresh hit is notable), `#[ignore]` 500 (485; 479 at bf977bfb3, 475 at 91e91aeac, 465 on 11-19, 436 on 2026-11-15 — the rise is real-data gates in `hud.rs`, `avm2_host.rs`, the menuxml corpus, `parse_real_esm.rs` and, since d3b8acb4a, `decoded_table_real_data.rs` and the LMC fold / deletion gates; 435 on 2026-11-14, 429 on 2026-11-09, 405 on 2026-11-06, 382 on 2026-10-31, 373 on 2026-10-27, 368 on 2026-10-24, 363 on 2026-10-21, 352 on 2026-10-20, 322 on 2026-10-15; tools-inclusive —
-   earlier reports scoped to `crates`+`byroredux` read lower; none runs on a hosted runner),
-   production >2000 LOC: **2** (2, the same pair) — `crates/renderer/src/shader_constants_data.rs` (3600, 3595 at bf977bfb3, 3589 at 91e91aeac, 3520 on 11-20 and 3510 on 11-19 — the #7152 terrain-patch constants; a data table with the generator split out, #5808 — 1579 of its lines are code, the rest comments; Dim 1, not a split candidate) and `byroredux/src/app_events.rs` (2045, 2015 at d3b8acb4a, 2014 at bf977bfb3, 2014 on 11-20, 2003 on 11-19, 1994 on 11-15 and 1979 on 11-09 — it crossed the line after 11-15 (touched by bb986991e, 153f611a7 and ac558feb7) and kept growing despite dc4754847 (#7065) moving the paused-frame arm into `App::run_paused_frame` to hold `about_to_wait`'s function pin, now 204; a live finding, the watch-list's "most urgent row" realised: read its structure and propose an axis, not a name), where *crates/plugin/src/esm/records/misc/world.rs* (2052 on 11-15, 2054 on 11-14) was split by #6947 (11a20095b, closed) into `crates/plugin/src/esm/records/misc/world/` by record family (largest child `region.rs` 695 prod LOC, then `navigation.rs` 649); it had crossed from 1914 on the #6725 region / fog / god-ray decoders and #6781..#6799 fixes, ea5417dc7..8774d1adb — a real finding: a single file, so propose an axis from its record families, not its name). The other 2026-10-31 entry,
-   *crates/debug-ui/src/panels.rs* (2086, crossed from 1938 on the M43 dialogue-page / crafting / drop-and-cast panels, 041d57333..c2742a901), was split by #6578 (37c845ee6, closed) into `panels/{snapshots,studio}.rs` plus the HUD and game-menu panels (largest child `studio.rs`, 837 prod LOC; the HUD and game-menu panels have since moved to `crates/native-ui/src/{hud,game_menu}.rs`, GUI-PAGE-006, f12ac1b82). The
-   other 2026-10-25 entry, `crates/scripting/examples/mq101_conformance/`, was split by #6360 (01f48c929, largest child ~530). Three left the list through real splits since 2026-10-25:
-   `crates/audio/src/` (#6140, b2e542eee — `lib.rs` is a ~200-LOC hub over `dsp`/`world`/`components`/`system`/`cache`, largest child `world.rs` ~740),
-   `crates/nif/src/import/types/` (#6141, 5559074be — eight files, largest ~575) and `crates/scripting/src/obscript_effects/`
-   (2034 at d5d13edcc → 1842 after #6365/#6373, then split into per-domain handler modules by #6355, aa29774ec, largest child ~550). The five scripting/save/cell monoliths of 2026-10-15 left the list through real splits —
-   `crates/scripting/src/fragment/vm.rs`, `crates/scripting/src/translate/effects.rs`, `crates/scripting/src/condition.rs`,
-   `byroredux/src/save_io.rs` and `crates/plugin/src/esm/cell/mod.rs` are now ~70–150-LOC hubs over `vm/`, `effects/`,
-   `condition/`, `save_io/` and `cell/` directories, the largest child ~1400 — as did `byroredux/src/components.rs` (#5467) and
-   `crates/scripting/src/fragment/effects.rs` (#5468) before them. **Split-hub hazard:** a path-scoped `git log` / `grep` on a hub
-   file silently sees only the hub (`git log -- byroredux/src/save_io.rs` returned 0 commits where the directory returned 24);
-   scope Dim 1 deltas to the `<stem>/` directory and measure a split by its children, not by the parent shrinking. Watch-list
-   within 5% (1900+): `byroredux/src/app_step.rs` (1981 unchanged, 1923 on 11-20 — now the closest to the line; 92d72f117, #6106's geometry-pool retry), `byroredux/src/app_frame.rs` (1952, 1933 on 11-20, 1835 on 11-15 — the fastest grower; 84f04205f, #7152 terrain patches), `byroredux/src/asset_provider/material/merge.rs` (1941, 1904 — the #7140 BGSM ledger), `byroredux/src/interaction.rs` (1930, 1929, 1923 on 11-20, 1862 on 11-19 — the player-spellcasting / door-lock work, e.g. 4288659fa, 180080de7), `crates/renderer/src/texture_registry/mod.rs` (1926, 1896 — the #7144/#7167/#7169 archive-generation work), `byroredux/src/systems/character.rs` (1927, 1894 at d3b8acb4a, 1879 at bf977bfb3 — crossed 1900 since 11-23; #7337's DisablePlayerControls gate, #7348's class identity), `crates/renderer/src/vulkan/context/build_and_upload_instances.rs` (1923, 1914, 1902 at bf977bfb3, 1891 at 91e91aeac — crossed 1900 since 11-22); just under the band:
-   `crates/renderer/src/vulkan/volumetrics.rs` (1883), `crates/core/src/ecs/resources/mod.rs` (1880), `crates/renderer/src/texture_registry/upload.rs` (1876), `crates/nif/src/import/material/mod.rs` (1859), `crates/physics/src/world/mod.rs` (1853, 1831), `byroredux/src/combat.rs` (1869, 1852, 1845; #7236's doc-pin test),  `crates/hkx/src/behavior.rs` (1823), `crates/renderer/src/vulkan/composite.rs` (1822). `crates/renderer/src/mesh.rs` (1864) left the list when #6520 (cd78f9efe) split the pool-limit policy and the primitive generators out (1412). `byroredux/src/inventory/` (#6356, 258c6d9b2, largest child `catalog.rs` ~900)
-   and `byroredux/src/npc_spawn/` (#6357, 613c7f46e, largest child `ai_package.rs` ~1680) were split on 2026-10-28; measure them by children.
-   `crates/renderer/src/vulkan/gpu_timers.rs` (1929 on 2026-10-25) fell when #6358 (0288f468d) made the per-pass brackets
-   `TimerPass` table rows (1196 prod LOC on 2026-11-09).
-   `crates/renderer/src/vulkan/context/init.rs` (1950 on 2026-10-25, 1131 on 2026-11-09) left the band — 3e6f6b66a (#6143) split the frame and
-   Vulkan drivers into `init_stages.rs` and the per-stage `context/` files, each pinned by `function_size_pin_tests.rs` (a31697a6f moved the `PostPassState` literal into `PostPassState::new`, `build_pipelines_and_finish` pin 395 -> 380), and #6143 closed once #6708/#6709/#6710 (4f6d738d7, 1a0302c8e, d66db4358) moved `record_skinned_blas_refit`, `build_blas_batched` and `record_geometry_pass` onto phase methods inside their pins;
-   the instance list is regenerated every audit from `dim1_big.txt` — trust the recipe and the count delta over the names;
-   test-heavy >2000: 98 (97; 95 on 11-15).
+   Measured 2026-11-28 at 7bc1211a3, the previous sync's figures (901d899e7) in parentheses (diff direction only, re-run, never quote):
+   - markers 43 (43): 21 are `XXXX` false positives (one a comment in `crates/plugin/src/esm/cell/helpers.rs`, two the extended-size test fixture
+     in `crates/plugin/src/esm/decode_probe.rs` (LMC-REC-010), three the `--type XXXX` usage placeholder in
+     `crates/plugin/examples/dump_wths_refl.rs`), 18 are the FO4 `HACK` terminal FourCC (M43's `byroredux/src/lockpick.rs`,
+     `byroredux/src/interaction.rs` and `byroredux/src/commands/story_actions.rs`, two comment mentions under `byroredux/src/boot/schedule/`,
+     and the `crates/plugin/tests/parse_real_esm.rs` pair), 3 are quoted upstream FIXMEs and 1 a documented `TBD` — Dim 5. **Zero** real
+     TODOs, so a fresh one is notable;
+   - `allow(dead_code)` 45 (45, the same lines). Not debt: the 12 in `crates/core/src/ecs/lock_tracker.rs` (11 `cfg(test)` TypeId-only
+     markers, c5113f0d9, plus the release-profile `type_name` field), the three reasoned ones in `crates/menuxml/tests/common/mod.rs` (each
+     corpus file is its own test crate), the `block` field in `crates/ui/examples/hud_feed_paths.rs`, and the `cfg(test)` type-ascription
+     guards in `crates/renderer/src/vulkan/context/mod.rs`, `crates/renderer/src/vulkan/shadow_filter.rs` and
+     `byroredux/src/render/skin_offsets_hasher_tests.rs` (#6687, #6686). #6987 (33b5e554c) turned four production-dead
+     `cfg_attr(not(test), allow(dead_code))` items into plain `#[cfg(test)]`; a fresh one is the same finding again;
+   - `unimplemented!/todo!()` **0** (a fresh hit is notable);
+   - `#[ignore]` 518 (500; tools-inclusive). The window's additions are chiefly real-data gates (the `crates/xwma/` corpus, the audio voice
+     corpus) plus `byroredux/src/cell_loader/load_order_scale_tests.rs`'s timing measurements; none runs on a hosted runner;
+   - production >2000 LOC: **3** (2):
+     - `crates/renderer/src/shader_constants_data.rs` 3642 (3600): a data table with the generator split out (#5808), 1606 lines of it code
+       and the rest comments or blank. Dim 1, not a split candidate.
+     - `byroredux/src/app_events.rs` 2047 (2045): a live finding. It kept growing after dc4754847 (#7065) moved the paused-frame arm into
+       `App::run_paused_frame` to hold the `about_to_wait` function pin (204). Read its structure and propose an axis, not a name.
+     - `byroredux/src/interaction.rs` 2021 (1930): **newly crossed**, mostly 7e152fe9b (MCM Helper hotkeys). A live finding on the same terms.
+   - total-LOC >2000 bucket: 100 (98), the three above included.
+
+   **Watch list** within 5% (1900+): `crates/renderer/src/texture_registry/upload.rs` 1993 (1876, the closest and the fastest grower;
+   3f2bed575 / 78c95f40c, texture-budget eviction and reads in flight), `byroredux/src/app_step.rs` 1981 (1981),
+   `byroredux/src/asset_provider/material/merge.rs` 1970 (1941; Starfield material maps, #7421 / #7422), `byroredux/src/app_frame.rs` 1966
+   (1952), `byroredux/src/combat.rs` 1953 (1869; 1ec097d90, Skyrim block damage), `crates/renderer/src/texture_registry/mod.rs` 1939 (1926),
+   `byroredux/src/systems/character.rs` 1927 (1927), `crates/renderer/src/vulkan/context/build_and_upload_instances.rs` 1926 (1923). Just
+   under the band (1800–1899): `crates/renderer/src/vulkan/volumetrics.rs` (1891), `crates/core/src/ecs/resources/mod.rs` (1881),
+   `crates/nif/src/import/material/mod.rs` (1867), `crates/physics/src/world/mod.rs` (1853), `crates/hkx/src/behavior.rs` (1823),
+   `crates/renderer/src/vulkan/composite.rs` (1822). The instance list is regenerated every audit from `dim1_big.txt` — trust the recipe and
+   the count delta over the names.
+
+   **Already split, so measure by children** (a child that grows back over the line is a live finding): `crates/scripting/src/fragment/vm.rs`,
+   `crates/scripting/src/translate/effects.rs`, `crates/scripting/src/condition.rs`, `byroredux/src/save_io.rs` and
+   `crates/plugin/src/esm/cell/mod.rs` are ~130–290-line hubs over `vm/`, `effects/`, `condition/`, `save_io/` and `cell/` directories
+   (largest child ~1520); `byroredux/src/npc_spawn/` (#6357; `ai_package.rs` ~1680), `byroredux/src/inventory/` (#6356), `crates/audio/src/`
+   (#6140), `crates/nif/src/import/types/` (#6141), `crates/scripting/src/obscript_effects/` (#6355),
+   `crates/plugin/src/esm/records/misc/world/` (#6947, by record family) and the former *crates/debug-ui/src/panels.rs* (#6578) have no
+   child near it. #6143's frame and Vulkan-driver splits are held by `function_size_pin_tests.rs`.
+   **Split-hub hazard:** a path-scoped `git log` / `grep` on a hub file silently sees only the hub (`git log -- byroredux/src/save_io.rs`
+   returned 0 commits where the directory returned 24); scope Dim 1 deltas to the `<stem>/` directory and measure a split by its children,
+   not by the parent shrinking.
+
    A raw whole-repo grep for `#[ignore]` also matches markdown prose — keep `--include='*.rs'`.
 
 ## Phase 2: Dimension Agents
 
 Ordered by debt impact: complexity and duplication compound across every edit; doc/audit rot misdirects the *next*
 audit; markers and dead code are cheap. Recent yield (`grep -h '\*\*Dimension\*\*' docs/audits/AUDIT_TECH_DEBT_*.md`):
-Dims 2, 1, 3 dominate (then 8, 4; 7, 9) — counted over all 43 reports on 2026-11-06; 5 and 6 rarely surface real debt. Each agent writes `/tmp/audit/tech-debt/dim_<N>.md`.
+Dims 2, 1, 3 dominate (then 8, 4; 7, 9) — counted over all 44 reports on 2026-11-28; 5 and 6 rarely surface real debt. Each agent writes `/tmp/audit/tech-debt/dim_<N>.md`.
 
 ### Dimension 1: File / Function / Module Complexity
 Paths: all `.rs` under `crates/`, `byroredux/`, `tools/`
@@ -197,7 +213,7 @@ auto-eligible findings (trivial). Guards that already police a class — aim at 
   prose), so a splice that does not open with a name still needs a reviewer (#7236's opened with "Install …", so it needed its own `every_rule_row_installer_documents_its_own_model` in `byroredux/src/combat.rs`): sweep the commits' hunks that add an item
   directly below a doc block.
 - **Status-doc line ceilings**: `readme_and_roadmap_hold_their_line_ceilings` (`byroredux/src/workspace_hygiene_tests.rs`,
-  #5332) fails README.md > 600 or ROADMAP.md > 800 lines (`wc -l` agrees with it). README.md reads 600 (exactly at the cap, so the next added line trips it; c9847c0da moved the clean-room section to `docs/clean-room-decoders.md` to get back there) and ROADMAP.md 800 on 2026-11-19 (also exactly at the cap; 795 on 11-15, 797 on 11-14) — a red hygiene test there is a finding (trim, do not raise the cap). The `docs/engine/game-loop.md`
+  #5332) fails README.md > 600 or ROADMAP.md > 800 lines (`wc -l` agrees with it). On 2026-11-28 README.md reads 600 (exactly at the cap, so the next added line trips it; the clean-room section lives in `docs/clean-room-decoders.md` to keep it there) and ROADMAP.md 799 — a red hygiene test there is a finding (trim, do not raise the cap). The `docs/engine/game-loop.md`
   live-schedule table must name EVERY registered system: `every_registered_system_is_named_in_the_live_schedule_table`
   (`byroredux/src/workspace_hygiene_tests.rs`, #6583 4b13fd4d6, superseding #6378's by-name list) reads each `scheduler.add*`
   call under `boot/schedule/` from disk, so a new per-subsystem file is covered automatically; it matches whole identifiers.
@@ -268,7 +284,7 @@ escape" — not a file list; `reader.rs`, `cell/wrld.rs`, the `b"XXXX"` test sen
 FourCC table doc in `sdk/src/compatibility/storage_util/mod.rs` all qualify); `HACK`, the FO4 terminal-record FourCC
 (`crates/plugin/tests/parse_real_esm.rs`; since M43 also the `HACK` constant, docs and tests in `byroredux/src/lockpick.rs`,
 `byroredux/src/interaction.rs` and `byroredux/src/commands/story_actions.rs`); a `// FIXME` quoting a reference implementation's
-own FIXME (`crates/bgsm/src/bgem.rs`, `bs_geometry.rs`) documents upstream; a `TBD` that records an unresolved format
+own FIXME (`crates/bgsm/src/bgem.rs`, `bs_geometry.rs`, `crates/plugin/src/esm/records/misc/world/navigation.rs`) documents upstream; a `TBD` that records an unresolved format
 semantic together with its own resolution (the FNV `WEAP` `DNAM` arm in `crates/plugin/src/esm/records/items.rs`) is a
 documented unknown, not a stale marker.
 **Must-not-delete**: the third-party attribution block atop `crates/renderer/shaders/triangle.frag` (GLSL-PathTracer MIT
@@ -328,15 +344,16 @@ cargo machete --with-metadata 2>/dev/null || echo "cargo machete not installed �
   view (*as_chunks*, a wider *needless_range_loop*, *needless_borrows_for_generic_args*, *type_complexity*), CI is green on both, and ROADMAP
   retired its "`--all-targets` carries 20 lints" known issue (8ff82d514); a hit from either form is new debt, not a known one. The blocking
   gate had gone red on untouched code before and was re-zeroed by #6222 (fde8836dd, 2026-10-27) and #6582 (72673394b, 2026-11-02, nine sites
-  hidden behind the first three failing crates), was red again from Session 110 until just after the Session 112 close, and went red on feature-branch code (door / fall / ray-budget lints) until 4288659fa (#7085, 2026-11-20) cleared it, and red again on 2026-11-22 (five lints across six files, the first in `crates/core/src/source_scan.rs`) until 3e14962a7 cleared it. A red gate is a finding:
+  hidden behind the first three failing crates), was red again from Session 110 until just after the Session 112 close, and went red on feature-branch code (door / fall / ray-budget lints) until 4288659fa (#7085, 2026-11-20) cleared it, red again on 2026-11-22 (five lints across six files, the first in `crates/core/src/source_scan.rs`) until 3e14962a7 cleared it, and again on 2026-11-23 (scripting, native-ui and plugin) until a8fab7616 / eb07b0d31 / 46073dd31. On 2026-11-28 CI's blocking step was green at c20472e48; check the latest run rather than quoting this. A red gate is a finding:
   list each failing lint and file, plus the crates it left unlinted — `--keep-going` lints every crate that still
   compiles, but a crate red under clippy leaves its dependents unchecked (a red `byroredux-nif` skips the bin).
   CI also runs `--all-targets --keep-going` as a NON-blocking step (`continue-on-error`, #5621, a3ccd68fb; a red run raises a warning
   annotation and a job-summary line, #6492 — `continue-on-error` alone reports `success`): test/example-target lints re-accumulate on
   active days (re-zeroed in 9896b1cf7 / 8b0b922f5, #5849 / #5850, #6193 — 42 sites incl. three deny-level `erasing_op`, #6394, #6492 —
   six audited sites had grown to twenty — and 3c9949ec9). A red non-blocking step is a lower-priority bucket, not a gate failure (the
-  workspace example build itself went red once, the #3894 class, 530c9e7aa); with the lane at zero, a first re-accrual is the
-  signal to fix before it compounds. Check every
+  workspace example build itself went red once, the #3894 class, 530c9e7aa). At c20472e48 (2026-11-28) this lane was red (the
+  run's annotation: "test/example-target lints have accumulated") while the job reported success — read the annotation or the
+  step log, not the job conclusion, and report the lints as that lower-priority bucket. Check every
   `#[allow(clippy::…)]` carries a reason comment (the house style for `too_many_arguments`) — enforced since #5622
   (c4975b1ab) by `every_clippy_allow_carries_a_reason` (`byroredux/src/workspace_hygiene_tests.rs`: a trailing comment, a
   comment/doc line on the contiguous block above, or one within three lines below), so a hit is a guard failure to
@@ -386,10 +403,13 @@ grep -RInE '^[[:space:]]*#\[ignore' --include='*.rs' crates byroredux tools | gr
 - Tests with only smoke assertions (`assert!(result.is_ok())`); commented-out assertions in passing tests; tests that
   `println!` without an assert.
 - **Feature gates vs CI lanes**: enumerate `[features]` (`grep -A6 '^\[features\]' crates/*/Cargo.toml byroredux/Cargo.toml`)
-  and compare with `.github/workflows/ci.yml` — non-default states run only where a lane names them (today: `core`
-  `inspect`/`save` and `scripting` `save` via workspace unification, `byroredux-plugin` `save` (the new LMC stable-FormID gate, on only through `scripting`'s `save`), `byroredux-spt --features recon`, `byroredux` without `debug-server` / with
-  `tracing-tracy` / with `dhat-heap`, `byroredux-nif --features dhat-heap`). A feature or `required-features` target with no
-  lane can rot silently (the class #3894 / #4387 / #4390 closed).
+  and compare with `.github/workflows/ci.yml` — a non-default state runs only where a lane names it or workspace feature
+  unification turns it on (today: `core` `inspect`/`save` and `scripting` `save` by unification, `byroredux-plugin` `save` (the LMC
+  stable-FormID gate, on only through `scripting`'s `save`), `byroredux-sfmaterial` `test-support` (the bin's dev-dependency),
+  `byroredux-spt --features recon` (named lanes; since c6950b759 plugin's dev-dependency also enables it), `byroredux` without
+  `debug-server` / with `tracing-tracy` / with `dhat-heap`, `byroredux-nif --features dhat-heap`, and `byroredux-core
+  --no-default-features`, the serial-scheduler lane, #5624 / #6992). A feature or `required-features` target with no lane can
+  rot silently (the class #3894 / #4387 / #4390 closed).
 - `byroredux/tests/golden_frames.rs` (opts into `--ignored`) — still runnable, golden images current.
 - Cross-reference "must not regress" lines in other audit skills — each named regression test still exists and is not
   `#[ignore]`d (`_audit-validate.sh` advisory names symbols that are gone).

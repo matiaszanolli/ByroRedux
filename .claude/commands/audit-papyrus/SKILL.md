@@ -21,8 +21,9 @@ is no substitute for a bound).
 ## Scope
 
 - `crates/pex/src/`: `reader.rs`, `opcode.rs`, `model.rs`, `lib.rs` (`parse`, `PexError`,
-  `string_byte_budget`), `call_sites.rs` (`Pex::call_sites`, the extender-preflight scan — consumed by
-  `/audit-scripting` Dim 7), `decompile/{mod,cfg,lift,boolean,control_flow,lower,node,event_names}.rs`.
+  `string_byte_budget`), `call_sites.rs` (`Pex::call_sites`, the extender-call scan — run by
+  `analyze_pex_compatibility` on the `translate_pex` attach and fragment-populate paths as well as by
+  `--preflight`'s `pex_catalog_calls`; consumer semantics are `/audit-scripting` Dim 7's), `decompile/{mod,cfg,lift,boolean,control_flow,lower,node,event_names}.rs`.
 - `crates/papyrus/src/`: `token.rs`, `lexer.rs`, `ast.rs`, `span.rs`, `error.rs`, `lib.rs`,
   `parser/{mod,expr,stmt,script}.rs`.
 - Instruments: `crates/pex/examples/pex_corpus_smoke.rs` (decompiles every `.pex` in real archives; the
@@ -71,7 +72,13 @@ First step: `cargo test -p byroredux-pex`  (then re-read any guard named below t
   charged against `string_byte_budget` = `max(64 × file size, 16 MiB)`** in both `reader.rs` and
   `call_sites.rs` (`ScanBudget`; #4317 — a ~330 KB wire-valid file once exhausted 8 GB and aborted). Any new
   owned copy of a table string (a new model field, a new scan) must be charged; guards
-  `string_copies_past_the_budget_are_refused`, `call_site_copies_are_bounded_by_the_string_budget`.
+  `string_copies_past_the_budget_are_refused`, `call_site_copies_are_bounded_by_the_string_budget` (it sums
+  only `source_file` bytes of static calls, so it does not see the other copies). **Check
+  `CallSite::receiver_type`** (`48ad80799`, `calls_carry_the_receivers_declared_type`): as of 7bc1211a3
+  `record_bytes` does not charge it — a method call copies the receiver's declared type name, which can be far
+  longer than the charged receiver name — and `receiver_type()` finds it by a linear scan of params + locals +
+  object variables per call (the O(calls × declarations) shape #3938 removed for debug lines). If both still
+  hold and no issue tracks them, report them.
 - **`OpCode::from_u8` `transmute`** (`unsafe`, memory-safety-critical): `MAX_OPCODE == 51` equals last
   discriminant + 1, enum `#[repr(u8)]` with contiguous `0..=50`, guard is `>=`; a compile-time
   `const _: () = assert!(OpCode::TryLockGuards as u8 == MAX_OPCODE - 1)` backs it (#4475). Pins:
@@ -154,7 +161,7 @@ First step: `cargo test -p byroredux-pex -- decompile::`; with game data: `cargo
   itself needs a fresh stack measurement.
 - **`lower.rs` totality**: `lower_expr`/`lower_stmt` never panic on any `NodeKind`; intentional lossy lowerings
   matter only if a recognizer keys on the lost info: statement-shaped node as sub-expression → `NoneLit`
-  (should be unreachable), `is` → `Cast`, `lower_binary_op` default arm →
+  (should be unreachable), `lower_binary_op` default arm →
   `Eq` (a real unknown op silently becomes `==`). `StructCreate` is no longer lossy: it lowers to
   `Expr::NewStruct` (FO4 `new S`, the shape the `.psc` parser now emits too).
   **Locals**: `lower_local_decls` prepends one bare `VarDecl` per non-temp local ahead of the body

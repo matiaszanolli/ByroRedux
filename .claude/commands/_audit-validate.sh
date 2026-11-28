@@ -597,7 +597,7 @@ if [[ "${SKIP_SYMBOL_CHECK:-0}" != "1" ]]; then
     # telemetry labels in `.tsv`. The corpus now covers them so the remaining
     # advisories are the actionable set. Vendored `tools/nifskope` stays out.
     git ls-files '*.rs' '*.glsl' '*.vert' '*.frag' '*.comp' '*.rgen' '*.rchit' \
-        '*.env' '*.sh' '*.cpp' '*.h' '*.hpp' '*.tsv' 'Cargo.lock' 'scripts/*' \
+        '*.env' '*.sh' '*.c' '*.cpp' '*.h' '*.hpp' '*.tsv' 'Cargo.lock' 'scripts/*' \
         ':!tools/nifskope' \
         | xargs cat 2>/dev/null \
         | grep -a -vE '!\s*[A-Za-z_][A-Za-z0-9_]*\s*\.contains\(|!\s*contains\(' \
@@ -660,6 +660,7 @@ if [[ "${SKIP_SYMBOL_CHECK:-0}" != "1" ]]; then
             [[ "$sym" == unknown_records || "$sym" == marker_arrow ]] && continue
             [[ "$sym" == max_size || "$sym" == local_size ]] && continue     # GLSL / generic
             [[ "$sym" == unreachable_patterns ]] && continue     # rustc lint name
+            [[ "$sym" == unsafe_op_in_unsafe_fn ]] && continue  # rustc lint name (set in a Cargo.toml)
             [[ "$sym" == cmd_reset_query_pool ]] && continue     # ash API
             [[ "$sym" == srgb_to_linear ]] && continue           # deliberately-absent (see memory)
             [[ "$sym" == comprehensive ]] && continue            # plain English

@@ -1,6 +1,6 @@
 ---
 name: source-command-audit-audio-skill
-description: Audit the ByroRedux M44 audio subsystem — the kira backend in crates/audio (spatial dispatch and the Bethesda-unit listener seam, reverb send, underwater filter, streaming music, SoundCache, ECS lifecycle) plus its engine callers, footsteps, water audio, reverb zones, and REGN ambient music. Use when the user requests an audio, kira, spatial-sound, reverb, underwater, or music-dispatch audit.
+description: Audit the ByroRedux M44 audio subsystem — the kira backend in crates/audio (spatial dispatch and the Bethesda-unit listener seam, reverb send, underwater filter, streaming music, in-process xWMA decode, SoundCache, ECS lifecycle) plus its engine callers, footsteps, water audio, reverb zones, and REGN ambient music. Use when the user requests an audio, kira, spatial-sound, reverb, underwater, or music-dispatch audit.
 ---
 
 # Audio Subsystem Audit

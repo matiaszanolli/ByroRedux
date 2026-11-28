@@ -199,7 +199,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   site inserting a *configured* value, such as `TerrainHeightService`, is legitimately different).
   `World::resource_count()` (#6706 `70e58334f`) exists so `register_installs_the_same_resource_set` can pin the
   scripting crate's `register` to the exact resource count it produced before it became a flat list of per-subsystem `install`
-  calls (138 then, 151 at 2026-11-23, after #7291's `AmbientPackageRequestsSeen` — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
+  calls (138 then, 161 at 2026-11-28 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
 - **Read accessors, one spelling each**: the bin reads the player entity only through `PlayerEntity::get(world)`
   (`byroredux/src/systems/character.rs`, #6362 `67722b6e4` — it replaced 66 hand-spelled reads, and
   `no_source_hand_spells_the_player_entity_read` keeps it so). It is deliberately NOT synchronised with the scripting
@@ -503,6 +503,16 @@ blending, root-motion split and text-key dispatch, driven by an ECS system.
   full weight, #6235 `8c5a718e3`; `animation_stack_root_motion_is_the_weighted_mix_of_its_layers`). Havok
   (FO4) clips also carry `root_yaw` keys, written per tick into the `RootMotionYaw` component beside
   `RootMotionDelta` (the stack's layer-weighted mix; unsaved; #6241 `051179b7b`).
+- **Settled accumulation root** (#7444, `14274c2a1` / `b081d3c02`; `docs/engine/animation.md`): the system writes only
+  the channels a clip keys, so on a root marked `SettledAccumRoot` (`byroredux/src/ragdoll_pose.rs`) a clip that keys no
+  turn rests it at identity — player and stack paths both, including a stack where no layer has a channel for the root.
+  Unmarked rigs keep their node's turn (a placed model's root rotation is its pose). `settled_accum_root` queries the
+  marker *before* the `Transform` lock, and the animation row declares that read. `settle_accumulation_roots`
+  (`npc_spawn/resumable/mod.rs`) marks at actor-skeleton spawn and before a loose-file `--kf` plays; `AccumRootBind`
+  keeps the moved bind turn for `XRGD` corpse poses; both components are unsaved and re-derived on spawn. Pinned by
+  `a_kf_rigs_facing_does_not_depend_on_which_clips_played_before`,
+  `an_unsettled_root_keeps_its_rotation_under_a_clip_that_keys_none` and
+  `both_kf_skeleton_routes_settle_the_accumulation_root_first`. Open follow-ups: #7455-#7458 (check state).
 - **Clip sinks**: the loose-NIF, KF and cell-REFR spawn sites attach a clip's non-transform channels and read
   its start phase through `anim_convert::attach_clip_sinks` / `clip_start_phase` (#5590 `d58e7dbad`, pinned by
   a source-scan test) — a hand-rolled fourth copy is the drift.
