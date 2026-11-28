@@ -4,6 +4,27 @@
 
 All findings refer to one snapshot of `git diff HEAD` (`sha256 ad7c90b4…`, 8 files, +428 / -19), taken about 12:07 while the tree was still being edited. Those 8 files were still byte-identical when the checks finished. `docs/engine/index.md` and `docs/prd/speedtree-geometry.md` changed during the audit and are **not** covered.
 
+## Correction (added 2026-11-28, after this report was committed)
+
+The facing comparison merged clips that share an archive file name and a path. FO3 and FNV both call their base archive `Fallout - Meshes`, so for shared paths the FO3 clip overwrote the FNV one. The text below is left as filed; these points replace it. The re-run keys clips by game and compares `fa81d4e37` with `c20472e48`, using the same `Bip01` / `NonAccum` composition.
+
+| Figure | As filed | Corrected |
+|---|---|---|
+| Clip entries matched / unmatched | 8,227 / 76 | 10,259 / 356 |
+| Over 45° off before, not after | 3,091 | 4,008 |
+| Newly over 45° off | 63 (32 first-person) | 95 (54 on first-person paths) |
+| Over 45° off both times | 534 | 724 |
+| Clips with a `NonAccum` channel, none left without rotation | 8,244 | 10,923 (still none) |
+
+- **Wrong claim:** "the FO3/FNV humanoid idle, walk, run and sneak clips measured here are 0° off". It holds for the FO3 forward and sneak clips and idles. For FNV, both idles go from 90° to 0°, the male walk reads 3°, the female walk 6°, and both fast forward walks read 14°, unchanged by the fix.
+- **Rows the merge hid:** FNV male and female `mtleft` read newly 88° off, at the pair and at the pelvis. This is not a fault in the fix: at the pelvis, the male clip is then within 10° of FO3's `mtleft` (78° apart before), `mtfastleft` goes from 77° to 14°, and the census pose check now passes the FNV left walk. Facing measured this way is unreliable for strafes, which turn the hips. The hologram `mtleft` clips read the same 88° and were not compared separately.
+- **Newly-off clips outside first-person paths:** 41, of which 22 are the character-creation player clips. `chair_rightexit` and the character-creation clips read the same at the pelvis.
+- The method note that clips in more than one archive count more than once is wrong for same-named archives.
+- **INC-02:** FO3 also ships spinebreaker clips, so its clip count was merged too. For FNV alone, 166 of 172 other clips face more than 45° off only because `devour` played first (filed as 163 of 174), against 0 before the fix. As in the audit, this is the fix without the later runtime reset.
+- INC-01, the `devour` test reproduction, the missing-test results and the Oblivion figures do not depend on the merged rows.
+
+Follow-ups filed: #7455 (stored interpolator pose), #7456 (clips with no `NonAccum` channel), #7457 (live checks), #7458 (corpse heading).
+
 ## Summary
 
 The fix does its main job. Composing the `Bip01` / `Bip01 NonAccum` pair for every KF clip against its own skeleton, 3,091 clip rows that faced more than 45° off their bind now face correctly, and the FO3/FNV humanoid idle, walk, run and sneak clips measured here are 0° off.
