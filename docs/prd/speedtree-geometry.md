@@ -1,12 +1,14 @@
 # SpeedTree Geometry — Product Requirements
 
-**Status**: APPROVED (2026-11-28). The owner approved revision 3; revision 4
-records the transition and changes no requirement. "Today"
+**Status**: ACTIVE (2026-11-28). Revision 3 was approved by the owner;
+revisions 4 and 5 record the state changes and change no requirement. "Today"
 statements describe commit `fa81d4e37`. The separate placeholder fix (Q4),
 not committed when this was written, changes which image the placeholder
 draws and how it is sized. Statements about how an original engine, format or
 tool behaves cite external sources; a claim that could not be verified is
 marked **Phase 0: verify** instead of being stated as fact.
+
+**Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446.
 
 **Scope**: every Oblivion, Fallout 3 and Fallout: New Vegas `TREE` that
 names a `.spt` model is drawn near the camera as real three-dimensional
@@ -647,3 +649,4 @@ pass, and frame cost with wind is within budget.
 | 2 | 2026-11-28 | Owner took every recommendation: Q1–Q5 decided and folded into the requirements (adds TREE-DEC-007, TREE-GEN-013, TREE-GEN-014) | — |
 | 3 | 2026-11-28 | Review round 1 folded in: corrected HEAD claims (extension routing, tag 13008), the family table and the spttools licence and format citations; Partial outcome; testable and split requirements; thresholds frozen before comparison; anti-gaming, ray-traced wind and cutout, collider-fallback, variant memory and threading, mod-content and far-tier requirements; placeholder fallback below threshold (TREE-GEN-016); first leaf cards moved into Phase 2; metrics, scenarios, phase exits, deviations, owners and links. Q1–Q5 answers unchanged | claude: revise |
 | 4 | 2026-11-28 | PROPOSED → APPROVED. No content change. Thresholds and budgets still need their own owner-approved row (TREE-VER-006) | owner: approved |
+| 5 | 2026-11-28 | APPROVED → ACTIVE: tracking and phase issues filed. No content change | — |
