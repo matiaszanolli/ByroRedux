@@ -599,6 +599,18 @@ impl Component for AccumRootBind {
     type Storage = SparseSetStorage<Self>;
 }
 
+/// On an accumulation root that skeleton setup left resting at identity (#7444), whether or not
+/// it had a bind turn to move to [`AccumRootBind`].
+/// The animation system writes only the channels a clip keys, so for a clip that keys no turn
+/// here it writes identity; otherwise a turn an earlier clip left would stay. Only rigs set up
+/// for `.kf` playback carry it: a placed model's root rotation is its pose.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SettledAccumRoot;
+
+impl Component for SettledAccumRoot {
+    type Storage = SparseSetStorage<Self>;
+}
+
 /// The local rotation an `XRGD` entry gives the root body.
 pub(crate) fn authored_root_rotation(bind: Option<AccumRootBind>, authored: Quat) -> Quat {
     bind.map_or(authored, |bind| bind.0 * authored)

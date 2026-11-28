@@ -788,6 +788,12 @@ fn start_cli_animation(
                     if nif_clips.is_empty() {
                         log::warn!("No animation clips found in '{}'", kf_path);
                     } else {
+                        // A `.kf` clip expects the rig set up the way actor spawn sets
+                        // one up: its accumulation root resting at identity (#7444).
+                        if let Some(root) = nif_root {
+                            crate::npc_spawn::settle_loaded_subtree(world, root);
+                        }
+
                         let first_handle;
                         {
                             let mut registry = world.resource_mut::<AnimationClipRegistry>();

@@ -34,7 +34,7 @@ pub(crate) use ai_package::{ambient_ai_package_system, suspend_ambient_behavior_
 pub(crate) mod loot_appearance;
 mod resumable;
 mod seam_blend;
-pub(crate) use resumable::{NpcSpawnJob, NpcSpawnProgress};
+pub(crate) use resumable::{settle_loaded_subtree, NpcSpawnJob, NpcSpawnProgress};
 
 use crate::anim_convert::convert_nif_clip;
 use crate::asset_provider::{MaterialProvider, TextureProvider};

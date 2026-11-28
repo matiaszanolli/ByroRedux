@@ -295,6 +295,29 @@ reading the delta must rotate it by the entity's yaw before applying it
 (#526). The split runs against `clip.accum_root_name` (set on import from
 the `NiControllerManager` cumulative flag / sequence accum root).
 
+### The accumulation root's rest pose (#7444)
+
+A KF rig has an accumulation root (`Bip01`) and a child named after it plus
+` NonAccum`, and carries **one** quarter turn between the two. The skeleton
+binds it on the root; clips key it on the child. Gamebryo moves the root's
+bind transform to the child so the root starts at identity
+(`NiControllerManager`, `bMoveAccumTransformToChild`, 3.2 SDK). The engine
+does the same in three places:
+
+- **Setup.** `settle_accumulation_roots` runs when an actor's skeleton is
+  spawned, and before the loose-file viewer plays a `--kf`. It marks the root
+  `SettledAccumRoot` and keeps a moved turn in `AccumRootBind`, which authored
+  corpse poses compose back. No bone moves at rest.
+- **Playback.** The animation system writes only the channels a clip has. For a
+  settled root the clip keys no turn for, it writes identity, so a turn an
+  earlier clip left cannot stay. A clip that does key one plays it.
+- **Import.** A standalone `.kf` sequence loses a root rotation that never
+  changes (it accumulates nothing). The `NonAccum` channel takes the
+  interpolator's constant rotation when its data keys none.
+
+Sequences built into a placed model are not covered by setup or by the root
+drop: there the root's rotation is the node's pose.
+
 ## Text key events as ECS markers
 
 [`text_events.rs`](../../crates/core/src/animation/text_events.rs)

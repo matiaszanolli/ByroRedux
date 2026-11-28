@@ -248,6 +248,25 @@ fn posing_sets_local_rotations_and_recomposes_globals() {
     assert!(same_rotation(global(calf).rotation, local(com).rotation));
 }
 
+/// #7444 — spawn moves the accumulation root's bind turn onto its child bone. An authored pose
+/// for that bone composes the turn back, and no other body takes it.
+#[test]
+fn the_placed_root_pose_composes_the_turn_spawn_moved_onto_it() {
+    let mut world = World::new();
+    let (root, bones) = humanoid_chain(&mut world);
+    let moved = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    world.insert(bones[0], AccumRootBind(moved));
+    world.insert(bones[1], AccumRootBind(moved));
+    let lie_down = [-std::f32::consts::FRAC_PI_2, 0.0, 0.0];
+    let mut entries = vec![entry([0.0; 3], [0.0; 3]); 18];
+    entries[0] = entry([0.0; 3], lie_down);
+    assert_eq!(pose_skeleton(&world, root, &entries), Ok(18));
+
+    let local = |e| world.get::<Transform>(e).unwrap().rotation;
+    assert!(same_rotation(local(bones[0]), moved * expected_yup(lie_down[0], 0.0, 0.0)));
+    assert!(same_rotation(local(bones[1]), Quat::IDENTITY), "a limb pose is taken as authored");
+}
+
 /// A ragdoll that is not the humanoid body set is refused, untouched — the
 /// entry order is established for the humanoid skeleton only.
 #[test]

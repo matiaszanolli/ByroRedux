@@ -585,7 +585,8 @@ fn settle_accumulation_roots(world: &mut World, skel_map: &SkeletonMap) {
         else {
             continue;
         };
-        // Nothing to move, and nothing to record, when the root already is at identity.
+        world.insert(root, crate::ragdoll_pose::SettledAccumRoot);
+        // Nothing to move, and no turn to record, when the root already is at identity.
         if of_root.translation == Vec3::ZERO && of_root.rotation == Quat::IDENTITY && of_root.scale == 1.0 {
             continue;
         }
@@ -607,6 +608,20 @@ fn settle_accumulation_roots(world: &mut World, skel_map: &SkeletonMap) {
         }
         world.insert(child, crate::ragdoll_pose::AccumRootBind(of_root.rotation));
     }
+}
+
+/// [`settle_accumulation_roots`] for a loaded subtree that came with no skeleton name map: the
+/// loose-file viewer's, before it plays a `.kf` on it.
+pub(crate) fn settle_loaded_subtree(world: &mut World, root: EntityId) {
+    let names = crate::anim_convert::build_subtree_name_map(world, root);
+    let skel_map: SkeletonMap = {
+        let pool = world.resource::<byroredux_core::string::StringPool>();
+        names
+            .iter()
+            .filter_map(|(&symbol, &entity)| pool.resolve(symbol).map(|name| (Arc::from(name), entity)))
+            .collect()
+    };
+    settle_accumulation_roots(world, &skel_map);
 }
 
 fn parent_equipment_part(world: &mut World, part_root: EntityId, ownership: NpcEquipmentPart) {
@@ -2151,8 +2166,8 @@ mod tests {
     #[test]
     fn a_kf_rigs_facing_does_not_depend_on_which_clips_played_before() {
         use byroredux_core::animation::{
-            AnimationClip, AnimationClipRegistry, AnimationPlayer, CycleType, KeyType, RotationKey,
-            TransformChannel, TranslationKey,
+            AnimationClip, AnimationClipRegistry, AnimationLayer, AnimationPlayer, AnimationStack,
+            CycleType, KeyType, RotationKey, TransformChannel, TranslationKey,
         };
         use byroredux_core::string::StringPool;
         let channel = |height: Option<f32>, turned: bool| TransformChannel {
@@ -2176,10 +2191,21 @@ mod tests {
             scale_type: KeyType::Linear,
             priority: 0,
         };
-        for order in [["idle", "walk", "idle"], ["walk", "idle", "walk"], ["crouch", "idle", "crouch"]] {
+        // `devour` turns the root as it plays, as Dead Money's spinebreaker clip does; the clip
+        // after it keys nothing for the root. Each order runs through a player and through a stack.
+        let orders = [
+            ["idle", "walk", "idle"],
+            ["walk", "idle", "walk"],
+            ["crouch", "idle", "crouch"],
+            ["idle", "devour", "idle"],
+            ["walk", "devour", "crouch"],
+        ];
+        for (order, blended) in orders.iter().flat_map(|&order| [(order, false), (order, true)]) {
             let (mut world, skeleton, root, child, map) = kf_rig();
             settle_accumulation_roots(&mut world, &map);
             let driver = world.spawn();
+            // The system leaves early, before the stack pass, in a world that never had a player.
+            world.register::<AnimationPlayer>();
             for name in order {
                 let handle = {
                     let mut pool = world.resource_mut::<StringPool>();
@@ -2188,6 +2214,13 @@ mod tests {
                     channels.insert(pool.intern("Bip01 NonAccum"), channel(Some(height), true));
                     if name == "walk" {
                         channels.insert(pool.intern("Bip01"), channel(Some(0.0), false));
+                    }
+                    if name == "devour" {
+                        let mut turning = channel(None, false);
+                        turning.rotation_keys = [(0.0, Quat::IDENTITY), (1.0, bind_turn())]
+                            .map(|(time, value)| RotationKey { time, value, tbc: None })
+                            .into();
+                        channels.insert(pool.intern("Bip01"), turning);
                     }
                     let clip = AnimationClip {
                         name: name.into(),
@@ -2208,17 +2241,103 @@ mod tests {
                     drop(pool);
                     world.resource_mut::<AnimationClipRegistry>().add(clip)
                 };
-                world.insert(driver, AnimationPlayer::new(handle).with_root(skeleton));
+                if blended {
+                    let mut stack = AnimationStack::new();
+                    stack.root_entity = Some(skeleton);
+                    stack.layers.push(AnimationLayer::new(handle));
+                    world.insert(driver, stack);
+                } else {
+                    world.insert(driver, AnimationPlayer::new(handle).with_root(skeleton));
+                }
                 crate::systems::animation_system(&world, 0.1);
                 let (at, turn) = child_in_skeleton(&world, root, child);
+                if name == "devour" {
+                    // A root turn that changes is the clip's own and is played.
+                    let of_root = world.get::<Transform>(root).unwrap().rotation;
+                    assert!(of_root.angle_between(Quat::IDENTITY) > 0.05, "{order:?} {blended}");
+                    continue;
+                }
                 assert!(
                     turn.angle_between(bind_turn()) < 1e-3,
-                    "{order:?}: after {name} the body has turned {:.0} degrees off its bind",
+                    "{order:?} blended={blended}: after {name} the body has turned {:.0} degrees off its bind",
                     turn.angle_between(bind_turn()).to_degrees()
                 );
                 let expected = if name == "crouch" { 25.0 } else { 66.3 };
                 assert!((at.y - expected).abs() < 1e-3, "{order:?}: {name} hip height {}", at.y);
             }
         }
+    }
+
+    /// A rig nothing settled keeps the turn its node holds when a clip keys none: a placed
+    /// model's root is its pose, not an accumulation (#7444).
+    #[test]
+    fn an_unsettled_root_keeps_its_rotation_under_a_clip_that_keys_none() {
+        use byroredux_core::animation::{AnimationClip, AnimationClipRegistry, AnimationPlayer, CycleType};
+        use byroredux_core::string::StringPool;
+        let (mut world, skeleton, root, _, _) = kf_rig();
+        let clip = {
+            let mut pool = world.resource_mut::<StringPool>();
+            AnimationClip {
+                name: "rootless".into(),
+                duration: 1.0,
+                cycle_type: CycleType::Loop,
+                frequency: 1.0,
+                phase: 0.0,
+                weight: 1.0,
+                accum_root_name: Some(pool.intern("Bip01")),
+                channels: Default::default(),
+                float_channels: Vec::new(),
+                color_channels: Vec::new(),
+                bool_channels: Vec::new(),
+                texture_flip_channels: Vec::new(),
+                text_keys: Vec::new(),
+                root_yaw: Vec::new(),
+            }
+        };
+        let handle = world.resource_mut::<AnimationClipRegistry>().add(clip);
+        let driver = world.spawn();
+        world.insert(driver, AnimationPlayer::new(handle).with_root(skeleton));
+        crate::systems::animation_system(&world, 0.1);
+        let turn = world.get::<Transform>(root).unwrap().rotation;
+        assert!(turn.angle_between(bind_turn()) < 1e-3, "{turn:?}");
+    }
+
+    /// The loose-file viewer has no skeleton name map; it settles from the loaded subtree.
+    #[test]
+    fn a_loaded_subtree_is_settled_like_a_spawned_skeleton() {
+        let (mut world, skeleton, root, child, _) = kf_rig();
+        let before = child_in_skeleton(&world, root, child);
+        settle_loaded_subtree(&mut world, skeleton);
+        let local = *world.get::<Transform>(root).unwrap();
+        assert!(local.translation == Vec3::ZERO && local.rotation == Quat::IDENTITY, "{local:?}");
+        assert!(world.has::<crate::ragdoll_pose::SettledAccumRoot>(root));
+        let after = child_in_skeleton(&world, root, child);
+        assert!(after.0.abs_diff_eq(before.0, 1e-4) && after.1.angle_between(before.1) < 1e-3);
+    }
+
+    /// #7444 — both places that give a `.kf` clip a skeleton need a GPU to run, so the calls are
+    /// pinned in source: spawn settles before anything reads the bones, and the viewer settles
+    /// before it starts playback.
+    #[test]
+    fn both_kf_skeleton_routes_settle_the_accumulation_root_first() {
+        let order_in = |source: &str, function: &str, call: &str, later: &str| {
+            let source = byroredux_core::source_scan::production_text(source);
+            let body = &source[source.find(function).unwrap_or_else(|| panic!("{function}"))..];
+            let call_at = body.find(call).unwrap_or_else(|| panic!("{function} lost `{call}`"));
+            let later_at = body.find(later).unwrap_or_else(|| panic!("{function} lost `{later}`"));
+            assert!(call_at < later_at, "{function}: `{call}` must precede `{later}`");
+        };
+        order_in(
+            include_str!("mod.rs"),
+            "fn spawn_skeleton_unit(",
+            "settle_accumulation_roots(world, &skel_map);",
+            "keyframe_live_ragdoll_bones(world",
+        );
+        order_in(
+            include_str!("../../scene.rs"),
+            "fn start_cli_animation(",
+            "crate::npc_spawn::settle_loaded_subtree(world, root);",
+            "AnimationPlayer::new(",
+        );
     }
 }

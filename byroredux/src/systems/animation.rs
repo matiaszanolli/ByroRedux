@@ -98,6 +98,14 @@ fn write_root_yaw(world: &World, entity: EntityId, yaw: f32) {
         }
 }
 
+/// `accum_root`, if its skeleton was set up to rest it at identity
+/// ([`SettledAccumRoot`](crate::ragdoll_pose::SettledAccumRoot)). A clip keying no turn for such
+/// a root plays over identity, not over what an earlier clip left (#7444). Call it before taking
+/// the `Transform` lock.
+fn settled_accum_root(world: &World, accum_root: Option<EntityId>) -> Option<EntityId> {
+    accum_root.filter(|&root| world.has::<crate::ragdoll_pose::SettledAccumRoot>(root))
+}
+
 /// Convert an accumulation root's absolute sampled translation into the
 /// displacement crossed during this tick. Havok cart exits author COM in
 /// seat-relative coordinates, so applying the absolute sample every frame
@@ -705,10 +713,13 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
         // Apply transform channels.
         let is_accum_root =
             |name: &FixedString| -> bool { clip.accum_root_name.as_ref() == Some(name) };
+        let accum_entity = clip.accum_root_name.as_ref().and_then(&resolve_entity);
+        let settled_root = settled_accum_root(world, accum_entity);
         {
             let mut transform_query = world.query_mut::<Transform>().unwrap();
             let mut root_motion = Vec3::ZERO;
             let mut accum_root_animated = false;
+            let mut accum_root_turned = false;
             for (channel_name, channel) in &clip.channels {
                 let Some(target_entity) = resolve_entity(channel_name) else {
                     continue;
@@ -730,6 +741,7 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
                 }
                 if let Some(rot) = sample_rotation(channel, current_time) {
                     transform.rotation = rot;
+                    accum_root_turned |= is_accum_root(channel_name);
                 }
                 if let Some(scale) = sample_scale(channel, current_time) {
                     transform.scale = scale;
@@ -743,8 +755,10 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
             // animate only `Bip01 NonAccum` (which holds the real root pose) and
             // leave the accum root untouched, so its bind lift stacks onto
             // NonAccum and floats the actor ~68 units off the floor. Zero the
-            // accum-root translation in that case (rotation kept). Matches the
-            // Gamebryo accum/non-accum model (cf. OpenMW `ResetAccumRootCallback`).
+            // accum-root translation in that case. Matches the Gamebryo
+            // accum/non-accum model (cf. OpenMW `ResetAccumRootCallback`).
+            // The rotation is reset only on a settled root (`settled_accum_root`);
+            // elsewhere the node keeps the turn it holds.
             //
             // #2924 / PERF-D1-02 — this runs inside the channel batch's
             // still-live `transform_query`, not after it. It used to
@@ -757,11 +771,14 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
             // hazards #313 / #827 / #1410 guard against. `write_root_motion`
             // now runs after the guard drops, so `RootMotionDelta` is still
             // taken with nothing else held — no new lock edge either way.
-            if !accum_root_animated
-                && let Some(accum_entity) = clip.accum_root_name.as_ref().and_then(&resolve_entity)
-                    && let Some(t) = transform_query.get_mut(accum_entity) {
-                        t.translation = Vec3::ZERO;
-                    }
+            if let Some(t) = accum_entity.and_then(|root| transform_query.get_mut(root)) {
+                if !accum_root_animated {
+                    t.translation = Vec3::ZERO;
+                }
+                if !accum_root_turned && settled_root.is_some() {
+                    t.rotation = Quat::IDENTITY;
+                }
+            }
             drop(transform_query);
 
             // Write root motion delta to the player entity.
@@ -857,6 +874,7 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
         stack_events.clear();
         seen_labels.clear();
         let accum_root: Option<FixedString>;
+        let accum_root_entity: Option<EntityId>;
         // #3703 — the per-tick accumulation-root delta is computed from each layer's own
         // `(prev_time, local_time)` (below), never from the blended absolute position.
         // The accumulation root's displacement this tick across *every* layer that has it,
@@ -941,6 +959,7 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
                     }
             }
             accum_root = best.as_ref().map(|(n, ..)| *n);
+            accum_root_entity = accum_root.and_then(|name| stack_resolve(&name));
             if let Some(name) = accum_root {
                 let mut total = 0.0f32;
                 let mut sum = Vec3::ZERO;
@@ -1004,6 +1023,10 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
         // `split_root_motion`; the horizontal (delta) half is instead
         // recomputed from the accum-root layer's own clip/channel and its
         // `(prev_time, local_time)`, mirroring the player path exactly.
+        // A settled root no layer has a channel for gets no update below, so it is
+        // rested here; one with a channel gets the blend's turn, identity when unkeyed.
+        let unwritten_settled_root = settled_accum_root(world, accum_root_entity)
+            .filter(|&root| updates_scratch.iter().all(|update| update.1 != root));
         let mut tq = world.query_mut::<Transform>().unwrap();
         let mut root_motion = Vec3::ZERO;
         for &(name, target, pos, rot, scale) in updates_scratch.iter() {
@@ -1019,6 +1042,9 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
                 transform.rotation = rot;
                 transform.scale = scale;
             }
+        }
+        if let Some(transform) = unwritten_settled_root.and_then(|root| tq.get_mut(root)) {
+            transform.rotation = Quat::IDENTITY;
         }
         drop(tq);
 
