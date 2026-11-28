@@ -1560,7 +1560,11 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // AIP-DX-003 re-measure: +2 files / +110 LOC — `furniture_marker_census.rs` (legacy `BsFurnitureMarker` refs,
         // AIP-SEAT-002) and `kf_root_probe.rs` (an enter clip's accumulation root, AIP-SIT-001), the probes behind
         // the figures in docs/prd/ai-packages-completion.md; each states its re-run command.
-        ("nif", 41, 4873),
+        // MOT-DX-005 (character movement Phase 0) re-measure: +1 target — `locomotion_census/`, the
+        // tool whose report the PRD's clip tables now link (`docs/engine/locomotion-census.md`). It
+        // reads KF, HKX and archives across eight installs, so no existing probe can absorb it; its
+        // name and contact rules carry unit tests `cargo test` runs.
+        ("nif", 42, 4991),
         // M43 — +1: `pex_list_fns.rs`, which prints a script's typed function signatures; it read the
         // FO4 `OnStory*` event payloads out of `Quest.pex` (docs/engine/story-manager.md §6.4).
         // M48 Phase 0 (#6643) re-measure: +1 — `pex_find_call.rs`, which lists every call site of a
