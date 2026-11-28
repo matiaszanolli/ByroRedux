@@ -1,7 +1,7 @@
 # SpeedTree Geometry — Product Requirements
 
 **Status**: ACTIVE (2026-11-28). The owner approved revision 8 (the new pass
-rule), recorded as revision 9. "Today"
+rule, revision 9) and the tuning / held-out species split (revision 10). "Today"
 statements describe commit `fa81d4e37`. The separate placeholder fix (Q4),
 not committed when this was written, changes which image the placeholder
 draws and how it is sized. Statements about how an original engine, format or
@@ -745,3 +745,4 @@ pass, and frame cost with wind is within budget.
 | 7 | 2026-11-28 | Owner approved revision 6 as drafted, including Provisional readings in default output (TREE-GEN-028) and the rewording of TREE-GEN-022. No content change | owner: approved |
 | 8 | 2026-11-28 | Proposed, not approved: the billboard census showed per-tree outline limits pass none of the original's near-twins that differ in seed. The pass rule becomes per-tree checks that do not depend on branch layout, owner review of every model, and a set-wide recognition target with a floor (TREE-VER-014 to 023). Rewords goal TREE-G-002, TREE-GEN-008 (height only), TREE-GEN-016 (placeholder until approved), TREE-GEN-028, and TREE-VER-003, 006, 009, 010 (scores averaged over seeds), 012 and 013 | claude: revise |
 | 9 | 2026-11-28 | Owner approved revision 8 as drafted: per-tree checks, owner review of every model before it is drawn as a full tree by default, and a set-wide recognition target with a floor. No content change. The numbers still need their own row (TREE-VER-006) | owner: approved |
+| 10 | 2026-11-28 | Owner approved the species split TREE-VER-011 requires, as generated in [species-split.md](../../crates/spt/docs/species-split.md) (third draw; file SHA-256 begins `b30394d7bfbb0405`). **Held out** (26 groups, 65 models): `azalea`, `blacklocust`, `buckthorn`, `camoranparadise`, `canvas+willowoak`, `cottonwood`, `daphne`, `dead`, `dogwood`, `easthemlock`, `greypoplar`, `inkberry`, `ironwood`, `japhoneysuckle`, `mugopine`, `oasistreetop`, `pine`, `quakingaspen`, `redwood`, `rhododendron`, `silverbirch`, `snowgum`, `swampcypress`, `sycamore`, `vinemaple`, `wastelandundergrowth`. Every other group of that file (23 groups, 86 models) is in the **tuning** set. No New Vegas model is held out, and `pine` and `wastelandundergrowth` are the only held-out groups with models that only Fallout games name. The Fallout-only strata rule was chosen after the second draw had been seen. A group moves only by a later row (TREE-VER-013). No requirement changed | owner: approved |
