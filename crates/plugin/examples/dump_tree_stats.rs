@@ -33,6 +33,9 @@ const CELL_UNITS: f32 = 4096.0;
 /// Window half-widths in cells: the cell's neighbourhood, and the default
 /// full-detail radius (TREE-LOD-006).
 const WINDOW_RADII: [i32; 2] = [1, 12];
+/// A test placement needs no other `.spt` tree this close, so that walking
+/// into it tests one tree.
+const FIXTURE_CLEARANCE: f32 = 600.0;
 /// The `.spt` tag the census reads as a definition's main seed.
 const SEED_TAG: u32 = 2005;
 /// A repeated non-value some Oblivion records hold in `CNAM` word 6.
@@ -45,6 +48,9 @@ struct SptGame {
     /// The worldspace the game is played in; the others include developer
     /// test spaces, which must not be picked as benchmark fixtures unseen.
     main_world: &'static str,
+    /// (what the placement tests, `TREE` editor ID) for acceptance
+    /// scenario 4.
+    fixtures: &'static [(&'static str, &'static str)],
 }
 
 const SPT_GAMES: [SptGame; 3] = [
@@ -56,18 +62,31 @@ const SPT_GAMES: [SptGame; 3] = [
             "Oblivion/Data/DLCShiveringIsles - Meshes.bsa",
         ],
         main_world: "tamriel",
+        fixtures: &[
+            ("trunk, generated collider", "TreeWhitePineForest"),
+            ("trunk, override collider", "TreeCottonwoodSU"),
+            ("shrub", "ShrubBoxwood"),
+        ],
     },
     SptGame {
         label: "Fallout 3",
         master: "Fallout 3 goty/Data/Fallout3.esm",
         meshes: &["Fallout 3 goty/Data/Fallout - Meshes.bsa"],
         main_world: "wasteland",
+        fixtures: &[
+            ("trunk, generated collider", "OasisElm01"),
+            ("shrub", "WastelandShrub01"),
+        ],
     },
     SptGame {
         label: "Fallout: New Vegas",
         master: "Fallout New Vegas/Data/FalloutNV.esm",
         meshes: &["Fallout New Vegas/Data/Fallout - Meshes.bsa"],
         main_world: "wastelandnv",
+        fixtures: &[
+            ("trunk, generated collider", "WhiteOak01"),
+            ("shrub", "WastelandShrub01"),
+        ],
     },
 ];
 
@@ -386,6 +405,102 @@ fn densest<'a>(
     best
 }
 
+/// One named placement per fixture, by a fixed rule: a streamed reference in
+/// the main worldspace with no enable parent and no other `.spt` tree within
+/// [`FIXTURE_CLEARANCE`]; of those, the scale nearest 1, then the lowest
+/// FormID. Other objects near the tree are not looked at.
+fn fixture_report(
+    o: &mut String,
+    index: &esm::cell::EsmCellIndex,
+    trees: &HashMap<u32, TreeRecord>,
+    game: &SptGame,
+) {
+    let is_spt = |base: u32| {
+        trees
+            .get(&base)
+            .is_some_and(TreeRecord::has_speedtree_binary)
+    };
+    let cells = index
+        .exterior_cells
+        .get(game.main_world)
+        .unwrap_or_else(|| die(format!("{}: no worldspace {}", game.label, game.main_world)));
+    let persistent = index.worldspace_persistent_cells.get(game.main_world);
+    let positions: Vec<(u32, [f32; 3])> = cells
+        .values()
+        .chain(persistent)
+        .flat_map(|c| &c.references)
+        .filter(|r| is_spt(r.base_form_id))
+        .map(|r| (r.form_id, r.position))
+        .collect();
+    let clear = |id: u32, p: [f32; 3]| {
+        positions
+            .iter()
+            .all(|&(other, q)| other == id || (p[0] - q[0]).hypot(p[1] - q[1]) >= FIXTURE_CLEARANCE)
+    };
+    let mut per_model: BTreeMap<u32, usize> = BTreeMap::new();
+    for r in cells.values().chain(persistent).flat_map(|c| &c.references) {
+        if is_spt(r.base_form_id) {
+            *per_model.entry(r.base_form_id).or_default() += 1;
+        }
+    }
+    let mut most: Vec<(usize, &str)> = per_model
+        .iter()
+        .map(|(base, n)| (*n, trees[base].editor_id.as_str()))
+        .collect();
+    most.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let _ = writeln!(
+        o,
+        "\n### Most placed in the main world\n\n`TREE` records with a placement there: {}. \
+         The ten most placed:\n\n| `TREE` | Placements |\n|---|---:|",
+        most.len()
+    );
+    for (n, editor_id) in most.iter().take(10) {
+        let _ = writeln!(o, "| {editor_id} | {n} |");
+    }
+    let _ = writeln!(
+        o,
+        "\n### Test placements\n\n| Tests | `TREE` | Main-world candidates | `REFR` | Cell | Position | Scale |\n\
+         |---|---|---:|---|---|---|---:|"
+    );
+    for &(role, editor_id) in game.fixtures {
+        let base = trees
+            .values()
+            .find(|t| t.editor_id == editor_id)
+            .unwrap_or_else(|| die(format!("{}: no TREE {editor_id}", game.label)))
+            .form_id;
+        let mut candidates: Vec<_> = cells
+            .iter()
+            .flat_map(|(grid, cell)| cell.references.iter().map(move |r| (grid, r)))
+            .filter(|(_, r)| r.base_form_id == base && r.enable_parent.is_none())
+            .collect();
+        candidates.sort_by(|a, b| {
+            (a.1.scale - 1.0)
+                .abs()
+                .total_cmp(&(b.1.scale - 1.0).abs())
+                .then(a.1.form_id.cmp(&b.1.form_id))
+        });
+        let ((x, y), r) = candidates
+            .iter()
+            .find(|(_, r)| clear(r.form_id, r.position))
+            .unwrap_or_else(|| {
+                die(format!(
+                    "{}: none of {} main-world placements of {editor_id} is clear",
+                    game.label,
+                    candidates.len()
+                ))
+            });
+        let [px, py, pz] = r.position;
+        let _ = writeln!(
+            o,
+            "| {role} | {editor_id} | {} | `{:08X}` | {x},{y} | {px:.0}, {py:.0}, {pz:.0} | \
+             {:.2} |",
+            candidates.len(),
+            r.form_id,
+            r.scale
+        );
+    }
+}
+
 /// Count `TREE.MODL` extensions, reading no other group.
 fn model_extensions(data: &[u8]) -> (usize, BTreeMap<String, usize>) {
     let mut reader = EsmReader::new(data);
@@ -458,6 +573,7 @@ fn main() {
             game.main_world,
             authored,
         );
+        fixture_report(&mut o, &parsed.cells, &parsed.trees, game);
     }
     let _ = writeln!(
         o,

@@ -17,7 +17,8 @@
 //!   last byte with no tag outside the table.
 //! - A **name** is [`NameStatus::Verified`] only when a named [`Check`] on
 //!   the corpus tests what the name claims. Everything else is open, however
-//!   plausible.
+//!   plausible. A count check tests nothing when the declared count is the
+//!   same in every file, so it then verifies no name.
 
 use crate::stream::SptStream;
 use crate::tag::{SptTagKind, dispatch_tag};
@@ -210,14 +211,38 @@ pub struct Item<'a> {
 }
 
 impl Item<'_> {
-    fn word(&self, index: usize) -> Option<u32> {
+    /// The `index`th little-endian word of the payload.
+    pub fn word(&self, index: usize) -> Option<u32> {
         let at = index * 4;
         let b = self.payload.get(at..at + 4)?;
         Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    fn text(&self) -> std::borrow::Cow<'_, str> {
+    /// A string payload, without its leading count.
+    pub fn text(&self) -> std::borrow::Cow<'_, str> {
         String::from_utf8_lossy(self.payload.get(4..).unwrap_or_default())
+    }
+
+    /// The texture quads of an array payload (10002–10004), each as the
+    /// smallest and largest of its four coordinate pairs:
+    /// `[u0, v0, u1, v1]`.
+    pub fn quad_bounds(&self) -> Vec<[f32; 4]> {
+        let values: Vec<f32> = self.floats(1).collect();
+        values
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|q| {
+                let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                for pair in q.as_chunks::<2>().0 {
+                    for axis in 0..2 {
+                        b[axis] = b[axis].min(pair[axis]);
+                        b[axis + 2] = b[axis + 2].max(pair[axis]);
+                    }
+                }
+                b
+            })
+            .collect()
     }
 
     /// The floats after the first `skip` words.
@@ -337,6 +362,71 @@ pub fn parse_curve(text: &str) -> Option<Curve> {
     (tokens.next()? == "}" && tokens.next().is_none()).then_some(Curve { header, points })
 }
 
+/// Tags that open and close one level's settings block.
+const LEVEL_OPEN: u32 = 1016;
+const LEVEL_CLOSE: u32 = 1017;
+/// The tags one level block holds, each once.
+const LEVEL_TAGS: std::ops::RangeInclusive<u32> = 6000..=6017;
+/// Tags that repeat once per level outside the level blocks. They are matched
+/// to levels by order of occurrence, which no check here tests.
+const PER_LEVEL_BY_ORDER: std::ops::RangeInclusive<u32> = 15002..=16012;
+/// The tags whose strings are curves.
+const CURVE_TAGS: [u32; 10] = [6000, 6001, 6002, 6003, 6004, 6005, 6006, 6007, 6017, 13005];
+
+/// The level blocks of one walked file, trunk first. `None` if a block is
+/// nested or unclosed, or does not hold each of [`LEVEL_TAGS`] exactly once,
+/// or if one of those tags occurs outside a block.
+pub fn level_blocks<'a>(items: &[Item<'a>]) -> Option<Vec<BTreeMap<u32, Item<'a>>>> {
+    let mut blocks = Vec::new();
+    let mut open: Option<BTreeMap<u32, Item<'a>>> = None;
+    for &item in items {
+        match item.tag {
+            LEVEL_OPEN => {
+                if open.replace(BTreeMap::new()).is_some() {
+                    return None;
+                }
+            }
+            LEVEL_CLOSE => {
+                let block = open.take()?;
+                if !block.keys().copied().eq(LEVEL_TAGS) {
+                    return None;
+                }
+                blocks.push(block);
+            }
+            tag => match &mut open {
+                Some(block) => {
+                    if block.insert(tag, item).is_some() {
+                        return None;
+                    }
+                }
+                None if LEVEL_TAGS.contains(&tag) => return None,
+                None => {}
+            },
+        }
+    }
+    open.is_none().then_some(blocks)
+}
+
+/// A block's 6012, read as a float: the lead calls it the next level's
+/// frequency.
+fn next_frequency(block: &BTreeMap<u32, Item<'_>>) -> Option<f32> {
+    block.get(&6012)?.word(0).map(f32::from_bits)
+}
+
+/// Whether the stored curve has the shape [`Check::Curves`] describes.
+fn curve_is_regular(c: &Curve) -> bool {
+    let (Some(first), Some(last)) = (c.points.first(), c.points.last()) else {
+        return false;
+    };
+    first.x == 0.0
+        && last.x == 1.0
+        && c.points.windows(2).all(|w| w[0].x <= w[1].x)
+        && c.header[2] >= 0.0
+        && c.points
+            .iter()
+            .all(|p| (p.direction[0].hypot(p.direction[1]) - 1.0).abs() < 1e-3 && p.length >= 0.0)
+}
+
 /// A corpus test of one or more leads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Check {
@@ -347,10 +437,13 @@ pub enum Check {
     TexturePaths,
     Curves,
     UnitQuads,
+    LevelBlocks,
+    LeafSlot,
+    LeafQuadCount,
 }
 
 impl Check {
-    pub const ALL: [Check; 7] = [
+    pub const ALL: [Check; 10] = [
         Check::VersionString,
         Check::LevelCount,
         Check::LeafMapCount,
@@ -358,6 +451,9 @@ impl Check {
         Check::TexturePaths,
         Check::Curves,
         Check::UnitQuads,
+        Check::LevelBlocks,
+        Check::LeafSlot,
+        Check::LeafQuadCount,
     ];
 
     pub fn describe(self) -> &'static str {
@@ -370,9 +466,20 @@ impl Check {
                 "every non-empty string of 2000, 4003 and 14002 names a .tga or .dds file"
             }
             Check::Curves => {
-                "every curve string parses, and each point's third and fourth values have length 1"
+                "every curve string parses; point first values run from 0 to 1 without \
+                 decreasing; each point's third and fourth values have length 1; each fifth value \
+                 and the third header number are not negative"
             }
             Check::UnitQuads => "every value in the quads of 10002, 10003 and 20005 lies in 0..=1",
+            Check::LevelBlocks => {
+                "there are `1014` blocks bounded by 1016 and 1017, each holding 6000–6017 once, \
+                 and none of those tags lies outside a block"
+            }
+            Check::LeafSlot => {
+                "the last block's 6010, 6011 and 6012 are 0, 1 and 0, and an earlier block's \
+                 6012 is 0 only in the block before the last"
+            }
+            Check::LeafQuadCount => "10002 holds either no quad or exactly `1006` quads",
         }
     }
 
@@ -385,7 +492,23 @@ impl Check {
             Check::LevelCount => &[1014],
             Check::LeafMapCount => &[1006],
             Check::FrondMapCount => &[13008],
-            Check::TexturePaths | Check::Curves | Check::UnitQuads => &[],
+            Check::TexturePaths
+            | Check::Curves
+            | Check::UnitQuads
+            | Check::LevelBlocks
+            | Check::LeafSlot
+            | Check::LeafQuadCount => &[],
+        }
+    }
+
+    /// The tag whose value a count check compares with a number of
+    /// occurrences. Such a check tests nothing unless the value varies.
+    pub fn declaring_tag(self) -> Option<u32> {
+        match self {
+            Check::LevelCount => Some(1014),
+            Check::LeafMapCount => Some(1006),
+            Check::FrondMapCount => Some(13008),
+            _ => None,
         }
     }
 
@@ -410,15 +533,10 @@ impl Check {
                 }),
             Check::Curves => items
                 .iter()
-                .filter(|i| matches!(i.tag, 6000..=6007 | 6017 | 13005))
+                .filter(|i| CURVE_TAGS.contains(&i.tag))
                 .all(|i| {
                     let text = i.text();
-                    text.is_empty()
-                        || parse_curve(&text).is_some_and(|c| {
-                            c.points
-                                .iter()
-                                .all(|p| (p.direction[0].hypot(p.direction[1]) - 1.0).abs() < 1e-3)
-                        })
+                    text.is_empty() || parse_curve(&text).is_some_and(|c| curve_is_regular(&c))
                 }),
             Check::UnitQuads => items.iter().all(|i| {
                 let skip = match i.tag {
@@ -428,6 +546,25 @@ impl Check {
                 };
                 i.floats(skip).all(|v| (-0.001..=1.001).contains(&v))
             }),
+            Check::LevelBlocks => {
+                level_blocks(items).is_some_and(|b| declared(1014) == Some(b.len() as u32))
+            }
+            Check::LeafSlot => level_blocks(items).is_some_and(|blocks| {
+                let Some((last, earlier)) = blocks.split_last() else {
+                    return false;
+                };
+                let word = |tag| last.get(&tag).and_then(|i| i.word(0)).map(f32::from_bits);
+                [word(6010), word(6011), word(6012)] == [Some(0.0), Some(1.0), Some(0.0)]
+                    && earlier
+                        .iter()
+                        .enumerate()
+                        .all(|(i, b)| next_frequency(b) != Some(0.0) || i + 1 == earlier.len())
+            }),
+            Check::LeafQuadCount => items
+                .iter()
+                .find(|i| i.tag == 10002)
+                .and_then(|i| i.word(0))
+                .is_some_and(|n| n == 0 || declared(1006) == Some(n)),
         }
     }
 }
@@ -437,6 +574,8 @@ impl Check {
 pub enum NameStatus {
     Verified(Check),
     Refuted(Check),
+    /// The count check passes, but its count is the same in every file.
+    Uninformative(Check),
     Open,
 }
 
@@ -458,6 +597,14 @@ pub struct Census {
     pub check_failures: BTreeMap<Check, Vec<String>>,
     levels: BTreeMap<u32, usize>,
     frond_files: BTreeSet<String>,
+    declared: BTreeMap<Check, BTreeSet<u32>>,
+    /// Distinct payloads of each per-level tag at the trunk, middle and last
+    /// level.
+    by_position: BTreeMap<u32, [BTreeSet<Vec<u8>>; 3]>,
+    no_leaf_frequency: BTreeSet<String>,
+    /// Per curve tag: curves, those whose first header number is at most the
+    /// second, and those whose header is exactly 0 1 0.
+    curve_headers: BTreeMap<u32, [usize; 3]>,
 }
 
 impl Census {
@@ -492,7 +639,23 @@ impl Census {
             };
             stats.max_per_file = stats.max_per_file.max(n);
         }
+        self.add_levels(path, &items);
+        for item in items.iter().filter(|i| CURVE_TAGS.contains(&i.tag)) {
+            if let Some(curve) = parse_curve(&item.text()) {
+                let row = self.curve_headers.entry(item.tag).or_default();
+                row[0] += 1;
+                row[1] += usize::from(curve.header[0] <= curve.header[1]);
+                row[2] += usize::from(curve.header == [0.0, 1.0, 0.0]);
+            }
+        }
         for check in Check::ALL {
+            if let Some(value) = check
+                .declaring_tag()
+                .and_then(|tag| items.iter().find(|i| i.tag == tag))
+                .and_then(|i| i.word(0))
+            {
+                self.declared.entry(check).or_default().insert(value);
+            }
             if check.passes(&items) {
                 *self.passes.entry(check).or_default() += 1;
             } else {
@@ -501,6 +664,39 @@ impl Census {
                     .or_default()
                     .push(path.to_owned());
             }
+        }
+    }
+
+    fn add_levels(&mut self, path: &str, items: &[Item<'_>]) {
+        let Some(blocks) = level_blocks(items) else {
+            return;
+        };
+        let levels = blocks.len();
+        let position = |level: usize| match level {
+            0 => 0,
+            n if n + 1 == levels => 2,
+            _ => 1,
+        };
+        for (level, block) in blocks.iter().enumerate() {
+            for (&tag, item) in block {
+                self.by_position.entry(tag).or_default()[position(level)]
+                    .insert(item.payload.to_vec());
+            }
+        }
+        let mut seen: BTreeMap<u32, Vec<&Item<'_>>> = BTreeMap::new();
+        for item in items.iter().filter(|i| PER_LEVEL_BY_ORDER.contains(&i.tag)) {
+            seen.entry(item.tag).or_default().push(item);
+        }
+        for (tag, repeats) in seen {
+            if repeats.len() == levels {
+                for (level, item) in repeats.iter().enumerate() {
+                    self.by_position.entry(tag).or_default()[position(level)]
+                        .insert(item.payload.to_vec());
+                }
+            }
+        }
+        if levels >= 2 && next_frequency(&blocks[levels - 2]) == Some(0.0) {
+            self.no_leaf_frequency.insert(path.to_owned());
         }
     }
 
@@ -514,7 +710,15 @@ impl Census {
             return NameStatus::Open;
         };
         match self.passes.get(&check) {
-            Some(&n) if n == self.walked() && n > 0 => NameStatus::Verified(check),
+            Some(&n) if n == self.walked() && n > 0 => {
+                if check.declaring_tag().is_some()
+                    && self.declared.get(&check).is_none_or(|v| v.len() < 2)
+                {
+                    NameStatus::Uninformative(check)
+                } else {
+                    NameStatus::Verified(check)
+                }
+            }
             _ => NameStatus::Refuted(check),
         }
     }
@@ -582,6 +786,47 @@ impl Census {
         );
         let _ = writeln!(
             o,
+            "- Files whose block before the last has 6012 = 0 (read as a leaf frequency of \
+             zero): `{}`",
+            self.no_leaf_frequency
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join("`, `")
+        );
+        let _ = writeln!(
+            o,
+            "\n## Values by level\n\nDistinct payloads of each repeated tag across the corpus, \
+             split by the level that holds it.\nA tag with one value at a level is the same in \
+             every file there. 6000–6017 are matched to\nlevels by their enclosing block \
+             (LevelBlocks); the others by order of occurrence, which no\ncheck here tests.\n\n\
+             | Tag | Trunk | Middle | Last | Name lead |\n|---:|---:|---:|---:|---|"
+        );
+        for (&tag, [trunk, middle, last]) in &self.by_position {
+            let _ = writeln!(
+                o,
+                "| {tag} | {} | {} | {} | {} |",
+                trunk.len(),
+                middle.len(),
+                last.len(),
+                lead_name(tag)
+            );
+        }
+        let _ = writeln!(
+            o,
+            "\n## Curve headers\n\nEach curve has three header numbers before its points.\n\n\
+             | Tag | Curves | First ≤ second | Header is 0 1 0 | Name lead |\n\
+             |---:|---:|---:|---:|---|"
+        );
+        for (&tag, [curves, ordered, unit]) in &self.curve_headers {
+            let _ = writeln!(
+                o,
+                "| {tag} | {curves} | {ordered} | {unit} | {} |",
+                lead_name(tag)
+            );
+        }
+        let _ = writeln!(
+            o,
             "\n## Parameter table\n\nNames are leads. \"open\" means no check here tests \
              the name.\n\n| Tag | Family | Shape | Files | Per file | Occurrences | Name lead | \
              Name status |\n|---:|---:|---|---:|---|---:|---|---|"
@@ -592,6 +837,9 @@ impl Census {
                 _ if MARKERS.contains(&tag) => "marker".to_owned(),
                 NameStatus::Verified(c) => format!("verified ({c:?})"),
                 NameStatus::Refuted(c) => format!("**refuted** ({c:?})"),
+                NameStatus::Uninformative(c) => {
+                    format!("open ({c:?} passes, but the count never varies)")
+                }
                 NameStatus::Open => "open".to_owned(),
             };
             let per_file = if s.min_per_file == s.max_per_file {
@@ -662,6 +910,24 @@ mod tests {
     }
 
     #[test]
+    fn quad_bounds_cover_each_set_of_four_corners() {
+        let mut b = Vec::new();
+        word(&mut b, 10002);
+        word(&mut b, 2);
+        for v in [
+            1.0f32, 0.5, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, // top half
+            0.5, 1.0, 0.25, 1.0, 0.25, 0.5, 0.5, 0.5,
+        ] {
+            word(&mut b, v.to_bits());
+        }
+        let items = walk(&b).expect("walks");
+        assert_eq!(
+            items[0].quad_bounds(),
+            [[0.0, 0.0, 1.0, 0.5], [0.25, 0.5, 0.5, 1.0]]
+        );
+    }
+
+    #[test]
     fn walk_rejects_unknown_truncated_and_oversized_input() {
         let mut unknown = Vec::new();
         word(&mut unknown, 12_345);
@@ -684,6 +950,22 @@ mod tests {
     }
 
     #[test]
+    fn a_curve_must_span_zero_to_one_with_unit_directions() {
+        let regular = |text: &str| curve_is_regular(&parse_curve(text).expect("parses"));
+        assert!(regular("BezierSpline 0 1 0 { 2 0 1 1 0 0.1 1 0 0 -1 0.2 }"));
+        for bad in [
+            "BezierSpline 0 1 0 { 2 0.1 1 1 0 0.1 1 0 0 -1 0.2 }",
+            "BezierSpline 0 1 0 { 2 0 1 1 0 0.1 0.9 0 0 -1 0.2 }",
+            "BezierSpline 0 1 -1 { 2 0 1 1 0 0.1 1 0 0 -1 0.2 }",
+            "BezierSpline 0 1 0 { 2 0 1 2 0 0.1 1 0 0 -1 0.2 }",
+            "BezierSpline 0 1 0 { 2 0 1 1 0 -0.1 1 0 0 -1 0.2 }",
+            "BezierSpline 0 1 0 { 0 }",
+        ] {
+            assert!(!regular(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn curve_grammar_is_strict() {
         let text = "BezierSpline 0.5\t0.5\t0.15\n{\n\n\t2\n\t0 1 1 0 0.1\n\t1 0 0 -1 0.2\n\n}\n";
         let curve = parse_curve(text).expect("parses");
@@ -700,22 +982,102 @@ mod tests {
         }
     }
 
+    fn level_block(out: &mut Vec<u8>, next: [f32; 3]) {
+        word(out, LEVEL_OPEN);
+        for tag in LEVEL_TAGS {
+            match lead_kind(tag) {
+                Some(Str) => string(out, tag, ""),
+                Some(U8) => {
+                    word(out, tag);
+                    out.push(0);
+                }
+                _ => {
+                    word(out, tag);
+                    let value = match tag {
+                        6010..=6012 => next[(tag - 6010) as usize],
+                        _ => 1.0,
+                    };
+                    word(out, value.to_bits());
+                }
+            }
+        }
+        word(out, LEVEL_CLOSE);
+    }
+
     #[test]
-    fn a_name_is_verified_only_when_every_walked_file_passes_its_check() {
-        let file = |declared: u32| {
+    fn leaf_frequency_may_be_zero_only_one_block_before_the_last() {
+        let file = |blocks: &[[f32; 3]]| {
             let mut b = Vec::new();
-            word(&mut b, 1006);
-            word(&mut b, declared);
-            string(&mut b, 4003, "leaf.tga");
+            word(&mut b, 1014);
+            word(&mut b, blocks.len() as u32);
+            for &next in blocks {
+                level_block(&mut b, next);
+            }
+            b
+        };
+        let passes = |bytes: &[u8], check: Check| check.passes(&walk(bytes).expect("walks"));
+        let (grown, bare, end) = ([0.1, 0.9, 8.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]);
+        for ok in [
+            file(&[grown, grown, end]),
+            // A leafless definition: zero in the block before the last.
+            file(&[grown, bare, end]),
+        ] {
+            assert!(passes(&ok, Check::LevelBlocks));
+            assert!(passes(&ok, Check::LeafSlot));
+        }
+        assert!(!passes(&file(&[bare, grown, end]), Check::LeafSlot));
+        assert!(!passes(&file(&[grown, grown, grown]), Check::LeafSlot));
+
+        let mut stray = file(&[grown, end]);
+        word(&mut stray, 6010);
+        word(&mut stray, 0);
+        assert!(!passes(&stray, Check::LevelBlocks));
+    }
+
+    #[test]
+    fn a_count_that_never_varies_verifies_no_name() {
+        let file = |maps: u32| {
+            let mut b = Vec::new();
+            word(&mut b, 13008);
+            word(&mut b, maps);
+            for _ in 0..maps {
+                string(&mut b, 14002, "frond.tga");
+            }
             b
         };
         let mut census = Census::default();
         census.add("a", &file(1));
+        census.add("b", &file(1));
+        assert_eq!(
+            census.name_status(13008),
+            NameStatus::Uninformative(Check::FrondMapCount)
+        );
+        census.add("c", &file(2));
+        assert_eq!(
+            census.name_status(13008),
+            NameStatus::Verified(Check::FrondMapCount)
+        );
+    }
+
+    #[test]
+    fn a_name_is_verified_only_when_every_walked_file_passes_its_check() {
+        let file = |declared: u32, maps: u32| {
+            let mut b = Vec::new();
+            word(&mut b, 1006);
+            word(&mut b, declared);
+            for _ in 0..maps {
+                string(&mut b, 4003, "leaf.tga");
+            }
+            b
+        };
+        let mut census = Census::default();
+        census.add("a", &file(1, 1));
+        census.add("two", &file(2, 2));
         assert_eq!(
             census.name_status(1006),
             NameStatus::Verified(Check::LeafMapCount)
         );
-        census.add("b", &file(2));
+        census.add("b", &file(2, 1));
         assert_eq!(
             census.name_status(1006),
             NameStatus::Refuted(Check::LeafMapCount)

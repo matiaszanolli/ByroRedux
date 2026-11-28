@@ -1053,3 +1053,33 @@ approval.
   this split. That moved a few pairs between the billboard census's "other
   forms" and "different species" classes; the report was regenerated. Its
   season-form and near-twin figures did not change.
+
+---
+
+## 2026-11-28 — what fixes a tree's world height (open, #7459)
+
+The game data examined does not settle it. The measurements, their limits, the
+provisional target the owner approved for the Phase 2 check and the ways to
+close the question are in
+[#7459](https://github.com/matiaszanolli/ByroRedux/issues/7459). They were made
+by scripts that are not checked in. One result bears on code that is:
+Oblivion's `MODB` equals max(`BNAM` width, height) × (1 + √2) / 2 in 132 of
+142 records, so it is not an independent size. `compute_billboard_size`'s
+`MODB` tier reads it as a width, with twice that as the height; no vanilla
+record reaches that tier.
+
+
+---
+
+## 2026-11-28 — level blocks, leaf regions and one withdrawn name
+
+The state of every Phase 0 verify item, with its evidence, is in
+[phase0-findings.md](phase0-findings.md). On the format itself: each level's
+settings sit in one 1016…1017 block, the last block is the leaf block, the
+6010–6012 values are stored one block early, and leaf quad *i* (10002) is the
+region of the record's `ICON` texture that leaf map *i* draws.
+
+**Correction** to the tag census entry above: three names are verified, not
+four. The check that "verified" 13008 compared a frond-map count of 1 with one
+occurrence in every file, so it could not fail. The census no longer lets a
+count that never varies verify a name.

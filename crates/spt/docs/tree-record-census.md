@@ -41,6 +41,31 @@ Placement counts are references as authored: they include any that start disable
 | exterior 3×3 cells, any world | `toddland` | -2,-1 | 479 |
 | exterior 25×25 cells, main world | `tamriel` | -18,9 | 16795 |
 
+### Most placed in the main world
+
+`TREE` records with a placement there: 98. The ten most placed:
+
+| `TREE` | Placements |
+|---|---:|
+| TreeWhitePineForest | 14344 |
+| TreeEastHemlockSnow | 9726 |
+| TreeJuniper01 | 9084 |
+| TreeWhitePineForestFA | 8501 |
+| TreeWhitePineSnow | 8118 |
+| ShrubBoxwood | 6344 |
+| ShrubGenericInkberrySU | 5253 |
+| ShrubAzaleaSU | 5137 |
+| TreeEastHemlock | 3670 |
+| TreeWillowOakFreeSU | 3539 |
+
+### Test placements
+
+| Tests | `TREE` | Main-world candidates | `REFR` | Cell | Position | Scale |
+|---|---|---:|---|---|---|---:|
+| trunk, generated collider | TreeWhitePineForest | 14334 | `00001563` | -14,22 | -55571, 90299, 13464 | 1.00 |
+| trunk, override collider | TreeCottonwoodSU | 74 | `0000C872` | -48,-8 | -196177, -32310, 181 | 1.00 |
+| shrub | ShrubBoxwood | 6341 | `0002694A` | -17,21 | -67653, 89808, 14021 | 1.00 |
+
 ## Fallout 3
 
 ### Records
@@ -76,6 +101,25 @@ Placement counts are references as authored: they include any that start disable
 | exterior 3×3 cells, main world | `wasteland` | -4,9 | 438 |
 | exterior 25×25 cells, main world | `wasteland` | 8,12 | 13008 |
 
+### Most placed in the main world
+
+`TREE` records with a placement there: 5. The ten most placed:
+
+| `TREE` | Placements |
+|---|---:|
+| WastelandUndergrowth01 | 24374 |
+| WastelandShrub01 | 14298 |
+| OasisElm01 | 8 |
+| EuonymusBush01 | 3 |
+| OasisElm02 | 3 |
+
+### Test placements
+
+| Tests | `TREE` | Main-world candidates | `REFR` | Cell | Position | Scale |
+|---|---|---:|---|---|---|---:|
+| trunk, generated collider | OasisElm01 | 8 | `00046249` | -3,28 | -9978, 115591, 17887 | 1.01 |
+| shrub | WastelandShrub01 | 14297 | `00022A5C` | -3,-5 | -11782, -16861, 13431 | 1.00 |
+
 ## Fallout: New Vegas
 
 ### Records
@@ -110,6 +154,23 @@ Placement counts are references as authored: they include any that start disable
 | exterior 1×1 cells, main world | `wastelandnv` | 4,3 | 70 |
 | exterior 3×3 cells, main world | `wastelandnv` | 2,7 | 379 |
 | exterior 25×25 cells, main world | `wastelandnv` | -2,0 | 7506 |
+
+### Most placed in the main world
+
+`TREE` records with a placement there: 3. The ten most placed:
+
+| `TREE` | Placements |
+|---|---:|
+| WastelandShrub01 | 17998 |
+| EuonymusBush01 | 51 |
+| WhiteOak01 | 1 |
+
+### Test placements
+
+| Tests | `TREE` | Main-world candidates | `REFR` | Cell | Position | Scale |
+|---|---|---:|---|---|---|---:|
+| trunk, generated collider | WhiteOak01 | 1 | `001348BF` | -16,26 | -65184, 108032, 5280 | 1.00 |
+| shrub | WastelandShrub01 | 17998 | `0008D5E8` | -2,-9 | -7407, -35186, 6764 | 1.00 |
 
 ## Later games: what `TREE.MODL` names
 

@@ -9,6 +9,10 @@
 //!
 //! With `--split` it prints instead the tuning / held-out split of species
 //! groups (TREE-VER-011), checked in as `crates/spt/docs/species-split.md`.
+//! With `--foliage` it prints which parts of the leaf textures the
+//! definitions' leaf cards use, and what their frond and leaf settings name,
+//! checked in as `crates/spt/docs/foliage-census.md`. That mode reads no
+//! billboard.
 //!
 //! `BYROREDUX_STEAM_COMMON` overrides the install root. Each `.spt` in the
 //! mesh archives is paired with `textures\trees\billboards\<stem>.dds` of the
@@ -17,7 +21,7 @@
 
 use byroredux_bsa::BsaArchive;
 use byroredux_menuxml::tex::Rgba8;
-use byroredux_spt::recon::census::walk;
+use byroredux_spt::recon::census::{Item, level_blocks, walk};
 use byroredux_spt::recon::silhouette::{
     Outline, Silhouette, species_name, spread_distance, without_season,
 };
@@ -410,6 +414,380 @@ fn load(root: &str) -> (Vec<Tree>, Vec<String>, usize) {
     (trees, without_image, duplicates)
 }
 
+/// One `.spt` model a base master's `TREE` records name, with what its
+/// leaf and frond settings refer to.
+struct Foliage {
+    game: usize,
+    stem: String,
+    editor_ids: Vec<String>,
+    /// `ICON` of the first record that has one.
+    icon: Option<String>,
+    /// Size of the `ICON` texture in pixels.
+    atlas: Option<(u32, u32)>,
+    /// Per leaf map: texture file stem and card (width, height).
+    leaf_maps: Vec<(String, [f32; 2])>,
+    leaf_quads: Vec<[f32; 4]>,
+    /// 6012 of the block before the last; see `Check::LeafSlot`.
+    leaf_frequency: f32,
+    fronds_enabled: bool,
+    frond_maps: Vec<String>,
+    frond_quads: usize,
+    composite_name: String,
+    composite_quad: Vec<f32>,
+}
+
+/// The lower-cased file name of a texture or model path, without extension.
+fn file_stem(path: &str) -> String {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let file = file.to_ascii_lowercase();
+    file.rsplit_once('.')
+        .map_or(file.clone(), |(stem, _)| stem.to_owned())
+}
+
+/// The models the base masters' `TREE` records name, and per game the file
+/// stems of every file in its texture archives.
+fn load_foliage(root: &str) -> (Vec<Foliage>, Vec<BTreeSet<String>>) {
+    let (mut models, mut shipped) = (Vec::new(), Vec::new());
+    for (game_index, game) in GAMES.iter().enumerate() {
+        let path = format!("{root}/{}", game.master);
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|e| die(format!("cannot read {path}: {e}")));
+        let parsed = byroredux_plugin::esm::parse_esm(&bytes)
+            .unwrap_or_else(|e| die(format!("{path}: {e}")));
+        let mut records: Vec<_> = parsed
+            .trees
+            .values()
+            .filter(|t| t.has_speedtree_binary())
+            .collect();
+        records.sort_by_key(|t| t.form_id);
+        let mut named: BTreeMap<String, (Vec<String>, Option<String>)> = BTreeMap::new();
+        for record in records {
+            let entry = named.entry(file_stem(&record.model_path)).or_default();
+            entry.0.push(record.editor_id.clone());
+            if entry.1.is_none() && !record.leaf_texture.is_empty() {
+                let icon = record.leaf_texture.trim_start_matches(['\\', '/']);
+                entry.1 = Some(icon.to_ascii_lowercase());
+            }
+        }
+
+        let textures: Vec<BsaArchive> = game.textures.iter().map(|a| open(root, a)).collect();
+        shipped.push(
+            textures
+                .iter()
+                .flat_map(|a| a.list_files().into_iter().map(file_stem))
+                .collect(),
+        );
+        let meshes: Vec<BsaArchive> = game.meshes.iter().map(|a| open(root, a)).collect();
+        for (stem, (editor_ids, icon)) in named {
+            let name = format!("trees\\{stem}.spt");
+            let definition = meshes
+                .iter()
+                .find(|a| a.contains(&name))
+                .unwrap_or_else(|| die(format!("{name}: not in the mesh archives")))
+                .extract(&name)
+                .unwrap_or_else(|e| die(format!("{name}: {e}")));
+            let atlas = icon.as_ref().map(|icon| {
+                let path = format!("textures\\trees\\leaves\\{icon}");
+                let image = textures
+                    .iter()
+                    .find(|a| a.contains(&path))
+                    .unwrap_or_else(|| die(format!("{path}: not in the texture archives")))
+                    .extract(&path)
+                    .unwrap_or_else(|e| die(format!("{path}: {e}")));
+                let image = Rgba8::decode_dds(&image)
+                    .unwrap_or_else(|| die(format!("{path}: unsupported DDS")));
+                (image.width, image.height)
+            });
+            let items = walk(&definition).unwrap_or_else(|e| die(format!("{name}: {e:?}")));
+            models.push(foliage_of(
+                &name, &items, game_index, stem, editor_ids, icon, atlas,
+            ));
+        }
+    }
+    (models, shipped)
+}
+
+fn foliage_of(
+    name: &str,
+    items: &[Item<'_>],
+    game: usize,
+    stem: String,
+    editor_ids: Vec<String>,
+    icon: Option<String>,
+    atlas: Option<(u32, u32)>,
+) -> Foliage {
+    let all = |tag: u32| items.iter().filter(move |i| i.tag == tag);
+    let one = |tag: u32| {
+        all(tag)
+            .next()
+            .unwrap_or_else(|| die(format!("{name}: no tag {tag}")))
+    };
+    let float = |item: &Item<'_>, i| item.word(i).map_or(0.0, f32::from_bits);
+    let leaf_maps = all(4003)
+        .zip(all(4005))
+        .map(|(map, card)| (file_stem(&map.text()), [float(card, 0), float(card, 1)]))
+        .collect();
+    let blocks = level_blocks(items).unwrap_or_else(|| die(format!("{name}: level blocks")));
+    let leaf_frequency = blocks
+        .len()
+        .checked_sub(2)
+        .and_then(|i| blocks[i].get(&6012))
+        .map_or_else(|| die(format!("{name}: no leaf slot")), |i| float(i, 0));
+    Foliage {
+        game,
+        stem,
+        editor_ids,
+        icon,
+        atlas,
+        leaf_maps,
+        leaf_quads: one(10002).quad_bounds(),
+        leaf_frequency,
+        fronds_enabled: one(13007).payload.first().is_some_and(|b| *b != 0),
+        frond_maps: all(14002).map(|i| file_stem(&i.text())).collect(),
+        frond_quads: one(10004).quad_bounds().len(),
+        composite_name: file_stem(&one(20002).text()),
+        composite_quad: (0..8).map(|i| float(one(20005), i)).collect(),
+    }
+}
+
+/// One leaf map's card aspect beside its quad's, both width ÷ height.
+struct Aspects {
+    model: usize,
+    card: f32,
+    /// The quad scaled by the `ICON` texture's size.
+    pixels: f32,
+    /// The quad in texture coordinates alone.
+    coordinates: f32,
+}
+
+/// Relative differences within which two aspect ratios count as agreeing.
+const ASPECT_TOLERANCES: [f32; 3] = [0.02, 0.05, 0.10];
+
+fn print_foliage(root: &str) {
+    let (models, shipped) = load_foliage(root);
+    let label = |m: &Foliage| format!("{} `{}`", GAME_LABELS[m.game], m.stem);
+    let textures = |m: &Foliage, names: &mut dyn Iterator<Item = &String>| -> String {
+        let names: BTreeSet<&String> = names.collect();
+        if names.is_empty() {
+            return "none".to_owned();
+        }
+        names
+            .iter()
+            .map(|n| {
+                if shipped[m.game].contains(*n) {
+                    format!("`{n}`")
+                } else {
+                    format!("`{n}` (**not shipped**)")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    println!(
+        "# `.spt` foliage census\n\n**Generated** by \
+         `crates/spt/examples/spt_billboard_census.rs --foliage`; do not edit.\n"
+    );
+    println!(
+        "Every `.spt` model the three base masters' `TREE` records name, per game: {}. A \
+         texture\nname counts as shipped if a file of that name, in any folder and with any \
+         extension, is in\nthe texture archives the tool opens for the model's game.\n",
+        models.len()
+    );
+
+    // Leaf texture regions.
+    let close = |a: [f32; 4], b: [f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() < 2e-3);
+    let (mut same, mut different) = ([0usize; 2], [0usize; 2]);
+    let mut samples: Vec<Aspects> = Vec::new();
+    let mut unpaired = Vec::new();
+    for (index, m) in models.iter().enumerate() {
+        if m.leaf_quads.is_empty() {
+            continue;
+        }
+        if m.leaf_quads.len() != m.leaf_maps.len() {
+            die(format!("{}: quad and leaf-map counts differ", label(m)));
+        }
+        for i in 0..m.leaf_quads.len() {
+            for j in i + 1..m.leaf_quads.len() {
+                let row = if m.leaf_maps[i].0 == m.leaf_maps[j].0 {
+                    &mut same
+                } else {
+                    &mut different
+                };
+                row[0] += usize::from(close(m.leaf_quads[i], m.leaf_quads[j]));
+                row[1] += 1;
+            }
+        }
+        for (q, (_, card)) in m.leaf_quads.iter().zip(&m.leaf_maps) {
+            let (u, v) = (q[2] - q[0], q[3] - q[1]);
+            match m.atlas {
+                Some((w, h)) if u > 0.0 && v > 0.0 && card[0] > 0.0 && card[1] > 0.0 => {
+                    let pixels = (u * w as f32) / (v * h as f32);
+                    samples.push(Aspects {
+                        model: index,
+                        card: card[0] / card[1],
+                        pixels,
+                        coordinates: u / v,
+                    });
+                }
+                _ => unpaired.push(label(m)),
+            }
+        }
+    }
+    let agrees = |card: f32, quad: f32, tolerance: f32| (card / quad - 1.0).abs() <= tolerance;
+    println!(
+        "## Leaf texture regions\n\nModels with leaf quads (10002): {} of {}. Every one has \
+         one quad per leaf map. Quads whose\naspect could not be compared (no `ICON`, or a \
+         zero side): {}.\n\n| Leaf-map pairs in one definition | Share one quad |\n|---|---:|\n\
+         | naming the same texture | {} of {} |\n| naming different textures | {} of {} |\n",
+        models.iter().filter(|m| !m.leaf_quads.is_empty()).count(),
+        models.len(),
+        unpaired.len(),
+        same[0],
+        same[1],
+        different[0],
+        different[1],
+    );
+    let n = samples.len();
+    println!(
+        "Leaf card width ÷ height (4005, first ÷ second) against the quad's width ÷ height. \
+         \"In\ntexture pixels\" scales the quad by the size of the record's `ICON` texture. \
+         The mismatched row\npairs each card with every other leaf map's quad in pixels, and \
+         shows the share as a count\nout of {n}.\n\n| Quad measured | {} |\n|---|---:|---:|---:|",
+        ASPECT_TOLERANCES
+            .map(|t| format!("Within {:.0} %", t * 100.0))
+            .join(" | ")
+    );
+    let counts = |quad: fn(&Aspects) -> f32| {
+        ASPECT_TOLERANCES
+            .map(|t| {
+                samples
+                    .iter()
+                    .filter(|s| agrees(s.card, quad(s), t))
+                    .count()
+                    .to_string()
+            })
+            .join(" | ")
+    };
+    println!("| in `ICON` texture pixels | {} |", counts(|s| s.pixels));
+    println!(
+        "| in texture coordinates only | {} |",
+        counts(|s| s.coordinates)
+    );
+    let mismatched = ASPECT_TOLERANCES.map(|t| {
+        let mut hits = 0usize;
+        for (a, x) in samples.iter().enumerate() {
+            for (b, y) in samples.iter().enumerate() {
+                hits += usize::from(a != b && agrees(x.card, y.pixels, t));
+            }
+        }
+        format!("{:.0}", hits as f32 / n.saturating_sub(1).max(1) as f32)
+    });
+    println!("| mismatched | {} |\n", mismatched.join(" | "));
+    println!(
+        "Models with a leaf map more than {:.0} % off in pixels (card ÷ quad):\n",
+        ASPECT_TOLERANCES[0] * 100.0
+    );
+    let mut misses: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for s in samples
+        .iter()
+        .filter(|s| !agrees(s.card, s.pixels, ASPECT_TOLERANCES[0]))
+    {
+        misses
+            .entry(s.model)
+            .or_default()
+            .push(format!("{:.2}", s.card / s.pixels));
+    }
+    for (index, ratios) in &misses {
+        println!("- {}: {}", label(&models[*index]), ratios.join(", "));
+    }
+    let unit = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    let unit_quads = models
+        .iter()
+        .filter(|m| m.composite_quad.iter().all(|v| unit.contains(&v.abs())))
+        .count();
+    let named: Vec<&Foliage> = models
+        .iter()
+        .filter(|m| !m.composite_name.is_empty())
+        .collect();
+    println!(
+        "\nComposite-map block: the quad 20005 has only 0 and 1 as values in {unit_quads} of {} \
+         models, so it picks\nout no region. A composite texture name (20002) is set in {}; it \
+         equals the `ICON` name in {}.",
+        models.len(),
+        named.len(),
+        named
+            .iter()
+            .filter(
+                |m| m.icon.as_deref().map(file_stem).as_deref() == Some(m.composite_name.as_str())
+            )
+            .count()
+    );
+
+    // How often a definition's own texture names are files the games ship.
+    let tally = |names: &dyn Fn(&Foliage) -> Vec<&String>| {
+        let all: BTreeSet<(usize, &String)> = models
+            .iter()
+            .flat_map(|m| names(m).into_iter().map(|n| (m.game, n)))
+            .collect();
+        let found = all.iter().filter(|(g, n)| shipped[*g].contains(*n)).count();
+        format!("{found} of {}", all.len())
+    };
+    println!(
+        "\n## Texture names in the definitions\n\nDistinct (game, file name) pairs that are \
+         shipped. Read \"not shipped\" below beside these rates.\n\n| Names from | Shipped |\n\
+         |---|---:|\n| leaf maps (4003) | {} |\n| frond maps (14002) | {} |\n| record `ICON` | \
+         {} |",
+        tally(&|m| m.leaf_maps.iter().map(|l| &l.0).collect()),
+        tally(&|m| m.frond_maps.iter().collect()),
+        {
+            let icons = models.iter().filter(|m| m.icon.is_some()).count();
+            format!("{icons} of {icons} (the tool stops on a missing one)")
+        }
+    );
+
+    // Fronds.
+    let enabled: Vec<&Foliage> = models.iter().filter(|m| m.fronds_enabled).collect();
+    let frond_names: BTreeSet<&String> = models.iter().flat_map(|m| &m.frond_maps).collect();
+    println!(
+        "\n## Fronds\n\nModels with 13007 non-zero (the lead: fronds enabled): {}. Frond \
+         texture quads (10004) across all\nmodels: {}. Distinct frond map names (14002): {}.\n\n\
+         | Model with 13007 non-zero | Frond map textures | Leaf map textures |\n|---|---|---|",
+        enabled.len(),
+        models.iter().map(|m| m.frond_quads).sum::<usize>(),
+        frond_names.len()
+    );
+    for m in &enabled {
+        println!(
+            "| {} | {} | {} |",
+            label(m),
+            textures(m, &mut m.frond_maps.iter()),
+            textures(m, &mut m.leaf_maps.iter().map(|l| &l.0))
+        );
+    }
+
+    // Leafless definitions and records without an ICON.
+    println!(
+        "\n## Records without an `ICON`, and models without leaf quads\n\nThe leaf \
+         frequency is 6012 of the block before the last (see `Check::LeafSlot` in the\ntag \
+         census); its name is a lead.\n\n| Model | `TREE` records | `ICON` | Leaf frequency | \
+         Leaf quads | Leaf map textures |\n|---|---|---|---:|---:|---|"
+    );
+    for m in models
+        .iter()
+        .filter(|m| m.icon.is_none() || m.leaf_quads.is_empty())
+    {
+        println!(
+            "| {} | {} | {} | {} | {} | {} |",
+            label(m),
+            m.editor_ids.join(", "),
+            m.icon.as_deref().unwrap_or("**none**"),
+            m.leaf_frequency,
+            m.leaf_quads.len(),
+            textures(m, &mut m.leaf_maps.iter().map(|l| &l.0))
+        );
+    }
+}
+
 fn setting_differences(a: &Tree, b: &Tree) -> usize {
     a.settings
         .keys()
@@ -437,6 +815,10 @@ fn share(count: usize, of: usize) -> String {
 fn main() {
     let root = std::env::var("BYROREDUX_STEAM_COMMON")
         .unwrap_or_else(|_| "/mnt/data/SteamLibrary/steamapps/common".to_owned());
+    if std::env::args().any(|a| a == "--foliage") {
+        print_foliage(&root);
+        return;
+    }
     let (trees, without_image, duplicates) = load(&root);
     if std::env::args().any(|a| a == "--split") {
         print_split(&trees, &named_models(&root));

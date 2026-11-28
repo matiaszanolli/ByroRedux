@@ -25,8 +25,11 @@ that file's header. Method and provenance: `crates/spt/src/recon/census.rs`.
 | LeafMapCount | tag 4003 occurs exactly `1006` times | 159 / 159 |
 | FrondMapCount | tag 14002 occurs exactly `13008` times | 159 / 159 |
 | TexturePaths | every non-empty string of 2000, 4003 and 14002 names a .tga or .dds file | 159 / 159 |
-| Curves | every curve string parses, and each point's third and fourth values have length 1 | 159 / 159 |
+| Curves | every curve string parses; point first values run from 0 to 1 without decreasing; each point's third and fourth values have length 1; each fifth value and the third header number are not negative | 159 / 159 |
 | UnitQuads | every value in the quads of 10002, 10003 and 20005 lies in 0..=1 | 159 / 159 |
+| LevelBlocks | there are `1014` blocks bounded by 1016 and 1017, each holding 6000–6017 once, and none of those tags lies outside a block | 159 / 159 |
+| LeafSlot | the last block's 6010, 6011 and 6012 are 0, 1 and 0, and an earlier block's 6012 is 0 only in the block before the last | 159 / 159 |
+| LeafQuadCount | 10002 holds either no quad or exactly `1006` quads | 159 / 159 |
 
 ## Shapes the runtime dictionary disagrees with
 
@@ -42,6 +45,65 @@ that file's header. Method and provenance: `crates/spt/src/recon/census.rs`.
 - 4 levels (tag 1014): 121 files
 - 5 levels (tag 1014): 12 files
 - Files with tag 13007 non-zero: `Fallout 3 goty/Data/Fallout - Meshes.bsa: trees\sycamore01.spt`, `Fallout New Vegas/Data/Fallout - Meshes.bsa: trees\sycamore01.spt`
+- Files whose block before the last has 6012 = 0 (read as a leaf frequency of zero): `Oblivion/Data/DLCShiveringIsles - Meshes.bsa: trees\dtree01.spt`, `Oblivion/Data/DLCShiveringIsles - Meshes.bsa: trees\dtree02.spt`, `Oblivion/Data/DLCShiveringIsles - Meshes.bsa: trees\dtree04.spt`, `Oblivion/Data/DLCShiveringIsles - Meshes.bsa: trees\dtree10.spt`, `Oblivion/Data/Oblivion - Meshes.bsa: trees\treekvatchburnt.spt`
+
+## Values by level
+
+Distinct payloads of each repeated tag across the corpus, split by the level that holds it.
+A tag with one value at a level is the same in every file there. 6000–6017 are matched to
+levels by their enclosing block (LevelBlocks); the others by order of occurrence, which no
+check here tests.
+
+| Tag | Trunk | Middle | Last | Name lead |
+|---:|---:|---:|---:|---|
+| 6000 | 50 | 55 | 1 | disturbance curve |
+| 6001 | 8 | 46 | 2 | gravity curve |
+| 6002 | 20 | 47 | 1 | flexibility curve |
+| 6003 | 23 | 15 | 2 | flexibility profile curve |
+| 6004 | 40 | 130 | 75 | length curve (leaf block: placement distance) |
+| 6005 | 51 | 89 | 2 | radius curve |
+| 6006 | 50 | 37 | 1 | radius profile curve |
+| 6007 | 8 | 114 | 1 | start angle curve |
+| 6008 | 18 | 5 | 2 | cross-section segments |
+| 6009 | 16 | 17 | 1 | length segments |
+| 6010 | 17 | 18 | 1 | next level: first generation point |
+| 6011 | 17 | 14 | 1 | next level: last generation point |
+| 6012 | 40 | 40 | 1 | next level: frequency |
+| 6013 | 9 | 7 | 1 | bark U tiling |
+| 6014 | 21 | 20 | 3 | bark V tiling |
+| 6015 | 2 | 2 | 1 | bark U absolute |
+| 6016 | 2 | 2 | 1 | bark V absolute |
+| 6017 | 19 | 48 | 2 | gravity profile curve |
+| 15002 | 2 | 2 | 1 | random bark V offset |
+| 15003 | 7 | 5 | 1 | bark twist |
+| 16002 | 13 | 3 | 1 | segment packing exponent |
+| 16003 | 7 | 1 | 1 | flare count |
+| 16004 | 8 | 1 | 1 | flare balance |
+| 16005 | 9 | 1 | 1 | flare radial influence |
+| 16006 | 6 | 1 | 1 | flare radial influence variance |
+| 16007 | 13 | 1 | 1 | flare radial exponent |
+| 16008 | 15 | 1 | 1 | flare radial distance |
+| 16009 | 6 | 1 | 1 | flare radial distance variance |
+| 16010 | 17 | 1 | 1 | flare length distance |
+| 16011 | 6 | 1 | 1 | flare length distance variance |
+| 16012 | 10 | 1 | 1 | flare length exponent |
+
+## Curve headers
+
+Each curve has three header numbers before its points.
+
+| Tag | Curves | First ≤ second | Header is 0 1 0 | Name lead |
+|---:|---:|---:|---:|---|
+| 6000 | 622 | 622 | 190 | disturbance curve |
+| 6001 | 622 | 622 | 26 | gravity curve |
+| 6002 | 622 | 622 | 5 | flexibility curve |
+| 6003 | 622 | 622 | 615 | flexibility profile curve |
+| 6004 | 622 | 622 | 0 | length curve (leaf block: placement distance) |
+| 6005 | 622 | 527 | 0 | radius curve |
+| 6006 | 622 | 622 | 612 | radius profile curve |
+| 6007 | 622 | 622 | 0 | start angle curve |
+| 6017 | 622 | 622 | 605 | gravity profile curve |
+| 13005 | 159 | 159 | 159 | frond profile curve |
 
 ## Parameter table
 
@@ -162,7 +224,7 @@ Names are leads. "open" means no check here tests the name.
 | 13005 | 9 | String | 159 | 1 | 159 | frond profile curve | open |
 | 13006 | 9 | U32 | 159 | 1 | 159 | frond profile segments + 1 | open |
 | 13007 | 9 | U8 | 159 | 1 | 159 | fronds enabled | open |
-| 13008 | 9 | U32 | 159 | 1 | 159 | number of frond texture maps | verified (FrondMapCount) |
+| 13008 | 9 | U32 | 159 | 1 | 159 | number of frond texture maps | open (FrondMapCount passes, but the count never varies) |
 | 13009 | 9 | U32 | 159 | 1 | 159 | frond LOD count | open |
 | 13010 | 9 | U32 | 159 | 1 | 159 | frond LOD maximum area | open |
 | 13011 | 9 | U32 | 159 | 1 | 159 | frond LOD minimum area | open |
