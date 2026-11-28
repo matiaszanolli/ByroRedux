@@ -1,7 +1,7 @@
 # SpeedTree Geometry — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). The owner approved revision 6 (Provisional
-parameter names), recorded as revision 7. "Today"
+**Status**: ACTIVE (2026-11-28). The owner approved revision 8 (the new pass
+rule), recorded as revision 9. "Today"
 statements describe commit `fa81d4e37`. The separate placeholder fix (Q4),
 not committed when this was written, changes which image the placeholder
 draws and how it is sized. Statements about how an original engine, format or
@@ -90,6 +90,11 @@ never promised to be the same tree branch for branch.**
 | **Variant** | The geometry for one combination of definition, `TREE` record and seed |
 | **Reference billboard** | `textures\trees\billboards\<model stem>.dds`, the shipped whole-plant image |
 | **Placeholder** | The single camera-facing quad that ships today |
+| **Per-tree checks** | The automatic checks on one variant: height (TREE-GEN-008), cover from every side (TREE-VER-007), textures (TREE-VER-008), ground (TREE-VER-014) and trunk axis (TREE-VER-015) |
+| **Owner review** | The owner's verdict on one model from its sheet (TREE-VER-016). Approval means it reads as that species in trunk habit, branching, crown shape and foliage, not that branches match (§10 Q2) |
+| **Spread** | How a silhouette's opaque area is shared over height and over distance from the trunk axis (`recon/silhouette.rs`) |
+| **Recognition score** | How near the top a model's own reference billboard ranks when all references are sorted by closeness of spread to its generated tree (TREE-VER-019) |
+| **Self-recognition** | The same score with the generator's own trees standing in for the references (TREE-VER-020) |
 | **Full tree** | A generated variant drawn as geometry |
 | **Far tier** | A tree beyond the full-tree distance but inside full-detail cells, drawn as one image |
 | **Distant ring** | Trees outside the full-detail cells, owned by the Distant LOD PRD |
@@ -153,8 +158,9 @@ values occur or do not; it says nothing about what they mean.
 - **TREE-G-001 — Every model is a tree.** Every distinct `.spt` model named
   by a vanilla `TREE` record in the three games reaches the **Generated**
   outcome.
-- **TREE-G-002 — Recognisable species.** Every generated model meets the
-  resemblance thresholds against its reference billboard.
+- **TREE-G-002 — Recognisable species.** Every model drawn as a full tree by
+  default passes the per-tree checks and holds the owner's approval, and over
+  the held-out set the generator meets the recognition target.
 - **TREE-G-003 — Lit like the world.** Full trees cast ray-traced shadows
   and take part in indirect light and reflections.
 - **TREE-G-004 — Affordable forests.** The densest vanilla exterior fixture
@@ -262,11 +268,12 @@ not imply phase order (§9).
   ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) MUST increase the
   angle between leaf normals and their flat-card normal. **Phase 0:** set
   the angle rule.
-- **TREE-GEN-008.** A generated tree's height and crown width MUST match the
-  authored size within the tolerance set under TREE-VER-006. **Phase 0:
-  verify** which of the definition's size, `BNAM`, `OBND` and `MODB` fix the
-  world size: the reference images are framed to `BNAM` in the Fallout 3
-  files compared, while `OBND` is much taller than `BNAM` for two of them.
+- **TREE-GEN-008.** A generated tree's height MUST match the authored size
+  within the tolerance set under TREE-VER-006; crown width is reported, not
+  checked, because it varies with the seed. **Phase 0: verify** which of the
+  definition's size, `BNAM`, `OBND` and `MODB` fix the world size: the
+  reference images are framed to `BNAM` in the Fallout 3 files compared, while
+  `OBND` is much taller than `BNAM` for two of them.
 - **TREE-GEN-009.** For one record, two different `SNAM` seeds MUST give
   different vertex buffers. A record with no seed MUST use the definition's
   main seed (**Phase 0: verify** which parameter that is). In `Oblivion.esm`
@@ -287,9 +294,9 @@ not imply phase order (§9).
   restarts, save and load, and any load-order change that does not change its
   record; the choice therefore MUST NOT depend on a load-order-relative ID.
   **Phase 0: verify** how the original assigns seeds to placements.
-- **TREE-GEN-016.** At the Phase 4 exit, a model below any resemblance
-  threshold MUST draw the placeholder unless the owner accepts it by name in
-  a revision row.
+- **TREE-GEN-016.** With default settings a model MUST draw the placeholder
+  unless every one of its variants passes the per-tree checks and the model
+  holds a current owner approval (TREE-VER-017 and 018).
 - **TREE-GEN-017.** A texture that does not resolve MUST appear in the
   coverage report by path.
 - **TREE-GEN-018.** The placeholder drawn for a Fallback or Partial variant
@@ -317,7 +324,7 @@ not imply phase order (§9).
   Phase 2 preview setting on; with default settings it draws the
   placeholder.
 - **TREE-GEN-028.** A Provisional parameter MAY drive the default output;
-  TREE-GEN-016 and every resemblance threshold apply unchanged.
+  TREE-GEN-016 and TREE-VER-021 apply unchanged.
 
 ### 5.3 Rendering (`TREE-RND`)
 
@@ -416,54 +423,92 @@ not imply phase order (§9).
 
 - **TREE-VER-001.** A headless tool MUST render a variant from the side,
   framing it from authored data only (never from the reference image's opaque
-  area), and report the §8 resemblance metrics for the pair.
+  area), and report the §8 per-variant measures for the pair.
 - **TREE-VER-002.** The tool MUST write a side-by-side sheet of reference and
   generated tree for every model, so a person can judge what the numbers
   miss.
-- **TREE-VER-003.** The framing rule MUST be checked against the corpus
-  before any threshold is set. A
-  [community tutorial](https://cs.uesp.net/wiki/How_to_create_billboards_for_Oblivion_SpeedTree_trees)
-  builds a billboard by exporting a tree image from SpeedTreeCAD, centring
-  and bottom-aligning it on a square canvas. **Phase 0: verify** that the
-  vanilla images follow it.
+- **TREE-VER-003.** The comparison tool MUST frame a generated tree as the
+  reference billboards are framed: the ground on the canvas's bottom edge and
+  the trunk axis, not the outline, at its horizontal centre. The
+  [billboard census](../../crates/spt/docs/billboard-census.md) (2026-11-28)
+  found the ground there in all but one image. This corrects, for lopsided
+  trees, the centring in a
+  [community tutorial](https://cs.uesp.net/wiki/How_to_create_billboards_for_Oblivion_SpeedTree_trees).
 - **TREE-VER-004.** Generator tests that run in CI MUST use synthetic
   definitions and need no game data.
 - **TREE-VER-005.** At least one species per game SHOULD be compared with a
   capture from the original game at a matched viewpoint, with both captures
   saved as the output.
-- **TREE-VER-006.** Every §8 threshold and every budget MUST be recorded as a
-  number in an owner-approved revision row before the first generated tree is
-  compared with its reference; a later change MUST be another approved row.
+- **TREE-VER-006.** Every per-tree tolerance, every budget, the spread
+  measure's band count and azimuths, the seed sets, and the floor and
+  fraction of TREE-VER-021 MUST be recorded as numbers in an owner-approved
+  revision row before the first generated tree is compared with its
+  reference; a later change MUST be another approved row.
 - **TREE-VER-007.** The tool MUST also measure silhouette cover at several
   azimuths and hold the smallest-to-largest ratio above a threshold, so a
   crown cannot match from one side only.
 - **TREE-VER-008.** The tool MUST fail a variant whose bark or foliage is
   untextured, whatever its silhouette scores.
-- **TREE-VER-009.** A model excused from a metric, for an unfit reference
-  image or any other reason, MUST be named with its reason on an
-  owner-approved exemption list. **Phase 0:** propose the list; some Oblivion
-  reference images (the `ms14` stems among them) look painted and nearly
-  solid.
+- **TREE-VER-009.** A model excused from a per-tree check, or left out of the
+  recognition score as query and as candidate, for an unfit reference image or
+  any other reason, MUST be named with its reason on an owner-approved
+  exemption list. **Phase 0:** propose the list; some Oblivion reference
+  images (the `ms14` stems among them) look painted and nearly solid.
 - **TREE-VER-010.** A generator-fit test of one parameter MUST compare runs
   that differ only in that parameter: read as named, against held at one fixed
-  value for every model, and against each recorded rival reading. The name
-  passes only if the named reading scores better than every other, on a §8
-  silhouette metric chosen before the run, by more than the spread between a
-  variant's own seeds, in at least a set number of held-out species groups
-  (both numbers set under TREE-VER-006). A parameter that does not vary
-  enough across held-out groups cannot pass and stays Provisional: of the
-  151 base-master files, twelve tags with a payload are identical wherever
-  they occur (2026-11-28).
+  value for every model, and against each recorded rival reading, each reading
+  run over the same set of seeds and its score averaged over them. The name
+  passes only if, in at least a set number of held-out species groups, the
+  named reading's average on a §8 measure chosen before the run beats every
+  other's by more than the uncertainty the seed sample leaves in those
+  averages (the seed set, the uncertainty rule and the group count set under
+  TREE-VER-006). A parameter that does not vary enough across held-out groups
+  cannot pass and stays Provisional: of the 151 base-master files, twelve tags
+  with a payload are identical wherever they occur (2026-11-28).
 - **TREE-VER-011.** Before any reading or constant is tuned against a
   reference image, an owner-approved revision row MUST fix a tuning set and a
   held-out set of species groups. Files that differ only in textures or
   seeds, and season or snow forms of one species, MUST share a group. The four
   Phase 2 species are in the tuning set. Held-out groups MUST NOT be used to
   choose a reading or constant.
-- **TREE-VER-012.** The resemblance pass rate MUST be reported separately for
-  the tuning set and the held-out set.
-- **TREE-VER-013.** A held-out group whose result leads to a change in the
-  generator MUST move to the tuning set in a recorded revision row.
+- **TREE-VER-012.** Every pass rate, approval rate and recognition score MUST
+  be reported separately for the tuning set and the held-out set.
+- **TREE-VER-013.** A held-out group whose own result or sheet is used to
+  change the generator MUST move to the tuning set in a recorded revision row.
+  The set-wide held-out score alone moves no group.
+- **TREE-VER-014.** A variant's lowest geometry MUST lie at the ground, within
+  the tolerance set under TREE-VER-006.
+- **TREE-VER-015.** A variant's trunk base MUST be centred on the model
+  origin, within the tolerance set under TREE-VER-006.
+- **TREE-VER-016.** Each model's review sheet MUST show the reference beside
+  every variant in the reference framing and from at least two further
+  azimuths, with the per-tree check results and the outline measures.
+- **TREE-VER-017.** A checked-in file MUST record each owner verdict: the
+  model, approved or rejected, the reason for a rejection, and a hash of the
+  judged full-detail vertex positions, texture coordinates, indices and
+  texture paths.
+- **TREE-VER-018.** An approval MUST apply only while that hash matches; a
+  model whose hashed output changes returns to unreviewed.
+- **TREE-VER-019.** For every model not exempt, the tool MUST rank the model's
+  own reference among all references not exempt (exact definition-and-image
+  copies counted once) by spread distance from the generated tree, whose
+  spread is the mean over a fixed set of seeds and azimuths, and MUST report
+  the rank, the rank of the best reference of the same species group, and
+  what chance would give.
+- **TREE-VER-020.** Before it reads any reference image, a scoring run MUST
+  compute and write self-recognition: each model's mean spread over the
+  seed set of TREE-VER-019, ranked against one tree, grown from a seed outside
+  that set, of every model not exempt.
+- **TREE-VER-021.** Full trees MUST NOT become the default unless the
+  held-out top-five share of TREE-VER-019 is at least the larger of a fixed
+  floor, set well above chance, and a fixed fraction of the held-out
+  self-recognition top-five share (both numbers set under TREE-VER-006). The
+  floor stops a generator that varies widely between seeds from lowering its
+  own bar.
+- **TREE-VER-022.** The held-out recognition score of a generator version MUST
+  be recorded before the owner reviews any held-out sheet of that version.
+- **TREE-VER-023.** Every computation of the held-out recognition score MUST
+  be recorded with its generator version and result, passing or not.
 
 ---
 
@@ -471,7 +516,7 @@ not imply phase order (§9).
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | Branch layout comes from SpeedTree's generator; the `.spt` files are authored in SpeedTreeCAD ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Our own generator (TREE-GEN-002) | — | Trees differ in shape, so objects hand-placed against a trunk or branch may clip or float → TREE-GEN-008, TREE-VER-005. The larger risk is that resemblance stalls below the bar → TREE-VER-006, the Phase 2 exit and TREE-GEN-016 |
+| 1 | Branch layout comes from SpeedTree's generator; the `.spt` files are authored in SpeedTreeCAD ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Our own generator (TREE-GEN-002) | — | Trees differ in shape, so objects hand-placed against a trunk or branch may clip or float → TREE-GEN-008, TREE-VER-005. The larger risk is that recognition stalls below the target → TREE-VER-021, the Phase 2 exit and TREE-GEN-016 |
 | 2 | Leaf cards are billboards that rock and rustle ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Cards keep a fixed orientation on their branch (TREE-GEN-013) | — | A card seen edge-on thins the crown → TREE-VER-007 |
 | 3 | Branch and leaf dimming darken trunk and inner foliage ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Ray-traced occlusion provides the darkening; authored dimming is **Decoded**, not applied | Baked crown shading | Crowns read flat if rays pass through them → TREE-RND-006, TREE-RND-009; judged on the TREE-VER-002 sheets |
 | 4 | Collision is created from the trunk ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Same rule applied to our trunk | — | Our trunk may differ in thickness → TREE-COL-002 keeps authored overrides |
@@ -480,6 +525,7 @@ not imply phase order (§9).
 | 7 | **Phase 0: verify** how the original lights and shadows moving trees | One shared acceleration structure per variant, with per-placement wind | — | Shadows and reflections stand still while trees move, or moving foliage shadows itself → TREE-RND-007 |
 | 8 | — (an engine constraint, no original counterpart) | Crowns are many alpha-tested layers under a bounded cutout-skip budget | — | Light leaks through dense crowns, and ray cost rises → TREE-RND-009 |
 | 9 | — (how the original reads each parameter is not described by any source read) | Trees may be drawn from Provisional readings, and some names are verified only by how well our generator fits | — | A wrong reading can fit because other choices make up for it, and silhouette metrics may not feel one parameter at all. Generator-fit evidence is weaker than observing the original tool, held-out sets are small for the Fallout games (nine and three models), and some names may stay Provisional for good → TREE-VER-010 to 013, TREE-DEC-011, TREE-DEC-012 |
+| 10 | — (an acceptance rule, no original counterpart) | Each tree is judged by automatic checks that do not depend on branch layout and by the owner's eye; species recognition is scored only across the set | A per-tree outline threshold | Review is judgement, has to cover every model and is voided when output changes. The recognition measure was chosen on nine near-twin pairs, all one family of sparse plants, and ranks only about half of them in the top five → TREE-VER-016 to 023 |
 
 ---
 
@@ -509,9 +555,10 @@ A scenario passes when:
 1. The `byroredux-spt` corpus tests (`--ignored`, the three games plus
    Shivering Isles) show every file walked to end of file and every variant
    of every vanilla model **Generated**.
-2. The resemblance tool reports every model within threshold, or on the
-   TREE-VER-009 or TREE-GEN-016 owner lists, and writes the comparison
-   sheets.
+2. The comparison tool writes every review sheet; every model not exempt has a
+   current owner verdict; every approved model passes the per-tree checks, and
+   every other model draws the placeholder; the held-out recognition score
+   meets TREE-VER-021.
 3. `docs/smoke-tests/m-trees.sh all`, extended to count full trees, passes
    with no missing tree textures.
 4. A `collision` mode of that script walks into a Phase 0 named trunk
@@ -533,23 +580,27 @@ A scenario passes when:
 ## 8. Metrics
 
 Numbers are published in a SpeedTree table that Phase 1 adds to
-[ROADMAP.md](../../ROADMAP.md). Every silhouette metric is computed for every
-variant, and a model passes only if all its variants pass. Phase 0 fixes the
-number of height bands, how bands are combined, and the rule for trees with
-no foliage (six `Oblivion.esm` records author no `ICON`; **Phase 0: verify**
-which of them are bare).
+[ROADMAP.md](../../ROADMAP.md). A model passes the per-tree checks only if all
+its variants do. The spread measure's band count and azimuths are fixed under
+TREE-VER-006. Six `Oblivion.esm` records author no `ICON`; **Phase 0:
+verify** which of them are bare.
 
 | Metric | Definition | Granularity |
 |---|---|---|
 | Walk coverage | Files walked to end of file ÷ corpus files | per game |
 | Parameter coverage | **Consumed** tags ÷ tags present, with the **Provisional** share beside it and **Consumed** split by evidence kind | per game and family |
 | Generation coverage | Models whose variants are all **Generated** ÷ distinct vanilla models | per game |
-| Size error | Relative difference in height and crown width from the authored size | per variant |
-| Crown profile error | Difference in silhouette width across height bands, generated against reference | per variant |
-| Crown base error | Difference in the lowest height at which silhouette width exceeds a set fraction of its maximum | per variant |
-| Silhouette cover ratio | All opaque pixels inside the framed image, generated ÷ reference | per variant |
+| Height error | Relative difference in height from the authored size | per variant |
+| Ground and axis error | Height of the lowest geometry, and distance of the trunk base from the origin | per variant |
 | Azimuth cover ratio | Smallest ÷ largest silhouette cover across azimuths | per variant |
-| Resemblance pass rate | Models passing every threshold ÷ distinct vanilla models | per game, and tuning against held-out |
+| Per-tree check pass rate | Models passing every per-tree check ÷ distinct vanilla models | per game, and tuning against held-out |
+| Owner approval rate | Models with a current approval ÷ distinct vanilla models, with rejections by reason | per game, and tuning against held-out |
+| Recognition score | Median rank, and share ranked in the top five (TREE-VER-019), beside chance | per game, and tuning against held-out |
+| Self-recognition | The same two numbers from TREE-VER-020 | per game, and tuning against held-out |
+| Crown width error | Relative difference in crown width, generated against reference (reported, not a check) | per variant |
+| Crown profile error | Difference in silhouette width across height bands (reported, not a check) | per variant |
+| Crown base error | Difference in the lowest height at which silhouette width exceeds a set fraction of its maximum (reported, not a check) | per variant |
+| Silhouette cover ratio | All opaque pixels inside the framed image, generated ÷ reference (reported, not a check) | per variant |
 | Ray-traced presence | Full trees with a ray-traced instance ÷ full trees drawn | per fixture |
 | Cutout exhaustion rate | Crown rays that use the whole skip budget ÷ crown rays | per fixture |
 | Wind check | Base-ring displacement, crown displacement against wind direction and speed, neighbour phase difference | per fixture |
@@ -557,9 +608,12 @@ which of them are bare).
 | Generation time | Time per variant, and worst added cell-load time | per fixture |
 | Frame cost | Frame time with full trees minus with placeholders at one pose | per fixture |
 
-The silhouette metrics compare outlines by band rather than pixel by pixel,
-because TREE-NG-001 rules out matching individual branches. They measure
-outline only; TREE-VER-008 and the sheets cover texture, colour and trunk.
+The outline measures are not a per-tree pass rule. The
+[billboard census](../../crates/spt/docs/billboard-census.md) found that they
+separate species when two images share a branch layout, but that limits taken
+from season forms pass none of the original's near-twins that differ in main
+seed. TREE-NG-001 rules out matching the original's layout. The census's
+limits apply: nine near-twin pairs, all Shivering Isles plants.
 
 ---
 
@@ -587,19 +641,20 @@ published from the TREE-DEC-005 report.
 only after the TREE-VER-006 and TREE-VER-011 revision rows. TREE-DEC-002,
 008, 011 and 012; TREE-GEN-028; TREE-VER-010, 012 and 013; TREE-GEN-001,
 002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023 and 027;
-TREE-COL-003; TREE-VER-001 to 004, 007 and 008; and a minimal leaf-card pass
+TREE-COL-003; TREE-VER-001 to 004, 007, 008, 014 to 016 and 019; and a minimal leaf-card pass
 (TREE-GEN-005, 007, 013) for four species: `TreeWhitePineForest` (conifer),
 `WhiteOak01` (broadleaf), `WastelandShrub01` (shrub) and `TreeKvatchBurnt`
 (candidate dead tree, to confirm in Phase 0). Viewable through the loose
 `--tree` route and in cells behind a preview setting that is off by default.
-Exit: every silhouette metric published against the frozen thresholds for
-those four, with sheets, and the owner's recorded go or stop.
+Exit: per-tree check results, review sheets and reference ranks published for
+those four (all in the tuning set, and too few for self-recognition, so no
+recognition bar applies), and the owner's recorded go or stop.
 
 **Phase 3 — Foliage for every model.** TREE-GEN-004, 005 to 007 across the
-corpus, 009, 015 and 017; TREE-VER-005 and 009. Parameter coverage, Consumed
+corpus, 009, 015 and 017; TREE-VER-005, 009, 017, 018 and 020 to 023. Parameter coverage, Consumed
 and Provisional, is published from here. Exit: acceptance scenarios 1, 2 and
-8 pass (a model may pass by the owner's acceptance by name), and the
-TREE-VER-005 capture pairs are saved.
+8 pass, the approval rate is published, the TREE-VER-005 capture pairs are
+saved, and the owner records a go or stop for Phase 4.
 
 **Phase 4 — Forests.** Starts after the Phase 3 exit and depends on the Q4
 placeholder fix. TREE-RND-001 to 009 (007 for still trees and its design),
@@ -688,3 +743,5 @@ pass, and frame cost with wind is within budget.
 | 5 | 2026-11-28 | APPROVED → ACTIVE: tracking and phase issues filed. No content change | — |
 | 6 | 2026-11-28 | Proposed, not approved: the census verified four names and none that shapes a tree, and structure alone cannot test most of the rest. Adds the Provisional state (also allowed in default output, TREE-GEN-028), two kinds of evidence, a generator-fit test with a held-out set (TREE-DEC-011 and 012, TREE-VER-010 to 013); rewords TREE-DEC-002, and TREE-GEN-022 to allow listed global choices made on the tuning set | claude: revise |
 | 7 | 2026-11-28 | Owner approved revision 6 as drafted, including Provisional readings in default output (TREE-GEN-028) and the rewording of TREE-GEN-022. No content change | owner: approved |
+| 8 | 2026-11-28 | Proposed, not approved: the billboard census showed per-tree outline limits pass none of the original's near-twins that differ in seed. The pass rule becomes per-tree checks that do not depend on branch layout, owner review of every model, and a set-wide recognition target with a floor (TREE-VER-014 to 023). Rewords goal TREE-G-002, TREE-GEN-008 (height only), TREE-GEN-016 (placeholder until approved), TREE-GEN-028, and TREE-VER-003, 006, 009, 010 (scores averaged over seeds), 012 and 013 | claude: revise |
+| 9 | 2026-11-28 | Owner approved revision 8 as drafted: per-tree checks, owner review of every model before it is drawn as a full tree by default, and a set-wide recognition target with a floor. No content change. The numbers still need their own row (TREE-VER-006) | owner: approved |
