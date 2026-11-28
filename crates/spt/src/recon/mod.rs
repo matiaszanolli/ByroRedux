@@ -27,6 +27,7 @@
 
 pub mod census;
 pub mod silhouette;
+pub mod split;
 
 use std::collections::BTreeMap;
 

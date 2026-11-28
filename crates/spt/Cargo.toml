@@ -28,6 +28,8 @@ byroredux-core = { workspace = true }
 byroredux-bsa = { workspace = true }
 # `examples/spt_billboard_census.rs` decodes the billboards with the menu DDS reader.
 byroredux-menuxml = { path = "../menuxml" }
+# Its `--split` mode reads which models the masters' `TREE` records name.
+byroredux-plugin = { path = "../plugin" }
 
 [features]
 # Reverse-engineering harness: corpus stat sweep + per-file dumps.

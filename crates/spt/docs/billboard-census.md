@@ -29,8 +29,8 @@ Bottom gap above 0.01: wastelandundergrowth01 (0.062)
 |---|---|---:|
 | season forms | same game, stems equal once the season suffix is removed | 64 |
 | near-twins | different stem and main seed (2005), at most 8 shape values apart | 18 |
-| other forms | same species by name, not a season pair | 600 |
-| different species | different species by name | 23828 |
+| other forms | same species by name, not a season pair | 604 |
+| different species | different species by name | 23824 |
 
 Season pairs sharing their main seed: 32 of 32.
 
@@ -61,7 +61,7 @@ Median and 90th percentile of each.
 | height | 0.00 / 0.08 | 0.01 / 0.28 | 0.00 / 0.12 | 0.03 / 0.39 |
 | width | 0.02 / 0.06 | 0.17 / 0.38 | 0.23 / 0.59 | 0.35 / 0.97 |
 | crown base | 0.00 / 0.02 | 0.07 / 0.12 | 0.07 / 0.20 | 0.11 / 0.26 |
-| cover | 0.03 / 0.15 | 0.12 / 0.37 | 0.35 / 0.95 | 0.43 / 1.37 |
+| cover | 0.03 / 0.15 | 0.12 / 0.37 | 0.35 / 0.93 | 0.43 / 1.37 |
 
 Share of pairs passing **all five**, with each limit set at a percentile of one class:
 
@@ -69,8 +69,8 @@ Share of pairs passing **all five**, with each limit set at a percentile of one 
 |---|---|---|---|---|
 | season forms, p90 | 75.0 % | 0.0 % | 5.3 % | 0.3 % |
 | season forms, p95 | 82.8 % | 0.0 % | 7.0 % | 1.2 % |
-| near-twins, p75 | 75.0 % | 22.2 % | 15.3 % | 6.5 % |
-| near-twins, p90 | 98.4 % | 61.1 % | 38.7 % | 18.6 % |
+| near-twins, p75 | 75.0 % | 22.2 % | 15.2 % | 6.5 % |
+| near-twins, p90 | 98.4 % | 61.1 % | 39.1 % | 18.6 % |
 
 ## Identification
 
@@ -80,8 +80,8 @@ The measures were compared on this same data, so the best row is likely optimist
 
 | Measure | season forms: median rank, top 5 | near-twins: median rank, top 5 | other forms: median rank, top 5 | different species: median rank, top 5 |
 |---|---|---|---|---|
-| outline: profile, width, crown base, cover | 1, 90.6 % | 29, 22.2 % | 49, 12.7 % | 79, 2.8 % |
-| spread over height and trunk distance, 3 bands | 1, 85.9 % | 12, 44.4 % | 43, 15.2 % | 79, 2.7 % |
-| spread over height and trunk distance, 5 bands | 1, 89.1 % | 11, 50.0 % | 41, 14.5 % | 80, 2.7 % |
-| spread over height and trunk distance, 8 bands | 1, 90.6 % | 9, 44.4 % | 41, 16.0 % | 80, 2.7 % |
-| spread over height and trunk distance, 12 bands | 1, 90.6 % | 9, 44.4 % | 39, 16.0 % | 79, 2.7 % |
+| outline: profile, width, crown base, cover | 1, 90.6 % | 29, 22.2 % | 47, 12.6 % | 79, 2.8 % |
+| spread over height and trunk distance, 3 bands | 1, 85.9 % | 12, 44.4 % | 43, 15.1 % | 79, 2.7 % |
+| spread over height and trunk distance, 5 bands | 1, 89.1 % | 11, 50.0 % | 41, 14.6 % | 80, 2.7 % |
+| spread over height and trunk distance, 8 bands | 1, 90.6 % | 9, 44.4 % | 41, 15.9 % | 80, 2.7 % |
+| spread over height and trunk distance, 12 bands | 1, 90.6 % | 9, 44.4 % | 39, 15.9 % | 80, 2.7 % |

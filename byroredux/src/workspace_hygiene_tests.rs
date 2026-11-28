@@ -1622,7 +1622,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // `crates/spt/docs/tag-census.md`; the crate has no `inspect.rs` for it to join.
         // TREE Phase 0 (#7446) re-measure: +1 — `spt_billboard_census.rs`, which regenerates
         // `crates/spt/docs/billboard-census.md` (billboard framing and the silhouette calibration).
-        ("spt", 8, 2062),
+        // TREE Phase 0 (#7446) re-measure: +249 LOC, no new target — the billboard census gained
+        // `--split`, which regenerates `crates/spt/docs/species-split.md` (TREE-VER-011).
+        ("spt", 8, 2311),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

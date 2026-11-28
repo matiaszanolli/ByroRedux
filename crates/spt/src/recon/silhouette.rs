@@ -136,6 +136,12 @@ impl Silhouette {
         (low, high)
     }
 
+    /// Outline width ÷ height above the ground.
+    pub fn aspect(&self) -> f32 {
+        let (left, right) = self.extent(self.rows());
+        (right - left) / (self.vertical().1 as f32 / self.height as f32)
+    }
+
     pub fn framing(&self) -> Framing {
         let (low, high) = self.vertical();
         let band = ((self.height as f32 * BASE_BAND) as usize).max(4);
@@ -242,9 +248,9 @@ pub fn spread_distance(a: &[f32], b: &[f32]) -> f32 {
 pub fn species_name(stem: &str) -> String {
     const PREFIXES: [&str; 2] = ["tree", "shrub"];
     const MARKS: [&str; 4] = ["ms14", "cp", "gc", "generic"];
-    const SUFFIXES: [&str; 17] = [
+    const SUFFIXES: [&str; 19] = [
         "snow", "su", "fa", "wi", "sn", "forest", "free", "young", "sapling", "unique", "small",
-        "large", "leaves", "all", "fg", "burnt", "bush",
+        "large", "leaves", "all", "fg", "burnt", "bush", "pink", "blue",
     ];
     let mut name = stem.to_ascii_lowercase();
     // The Shivering Isles numbered plants are one family each.
@@ -354,6 +360,7 @@ mod tests {
             ("shrubenglishhollysnow", "englishholly"),
             ("treecpginkgo", "ginkgo"),
             ("euonymusbush01", "euonymus"),
+            ("shrubazaleapinksu", "azalea"),
             ("dbush15", "dbush"),
             ("dtree01leaves", "dtree"),
         ] {

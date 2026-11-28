@@ -1028,3 +1028,28 @@ of the six `TREE` records with no `ICON` (`DementiaTree01`, `02`, `04`, `10`,
 `ShrubDeadBush`, `TreeKvatchBurnt`) are bare. Six `ms14` images
 (`treems14canvasfreesu`, the four `treems14willowoak*`, `shrubms14boxwood`)
 look painted and close to solid: candidates for the TREE-VER-009 list.
+
+---
+
+## 2026-11-28 — proposed tuning / held-out split (TREE-VER-011, #7446)
+
+Generated: [species-split.md](species-split.md)
+(`examples/spt_billboard_census.rs --split`; assignment in
+`src/recon/split.rs`). It is a proposal until the PRD records the owner's
+approval.
+
+- Three draws, one salt, none after a generator existed. (1) Balanced by
+  definition files, unused ones included. (2) Balanced by the models `TREE`
+  records name: all 49 groups kept their side and only the totals changed.
+  (3) The owner then chose to balance species that only Fallout records name
+  apart from the rest, **after seeing that draw 2 held none of them out**, and
+  before draw 3 was run. Six groups changed side.
+- Draw 3 holds out `Pine01` and `WastelandUndergrowth01`, which only Fallout 3
+  names. Its costs: no New Vegas model is held out (two of the three are Phase 2
+  species, and `EuonymusBush01` fell to tuning); the linked oak-and-maple group
+  and the euonymus group moved to tuning, so the held-out side is smaller and
+  more nearly all Oblivion than before.
+- Colour-form suffixes (`pink`, `blue`) were added to the species-name rule for
+  this split. That moved a few pairs between the billboard census's "other
+  forms" and "different species" classes; the report was regenerated. Its
+  season-form and near-twin figures did not change.
