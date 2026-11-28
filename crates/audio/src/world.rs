@@ -528,6 +528,12 @@ impl AudioWorld {
     /// Lip bytes and audio position in seconds for the speaker's current
     /// segment. A delayed segment has position zero until its audio starts.
     pub fn dialogue_lip_sync(&self, speaker: EntityId) -> Option<(&[u8], f64)> {
+        self.dialogue_lip_clip(speaker).map(|(lip, position)| (lip.as_ref(), position))
+    }
+
+    /// As for dialogue_lip_sync, with shared ownership so a consumer can
+    /// keep a decoded curve cache for the current segment.
+    pub fn dialogue_lip_clip(&self, speaker: EntityId) -> Option<(&Arc<[u8]>, f64)> {
         self.active_sounds.iter().rev().find_map(|sound| {
             if !matches!(sound.source, SoundSource::Anchored(entity) if entity == speaker)
                 || sound.stop_issued
@@ -536,7 +542,7 @@ impl AudioWorld {
                 return None;
             }
             let position = sound.handle.position();
-            let lip = sound.lip.as_deref()?;
+            let lip = sound.lip.as_ref()?;
             (position > 0.0).then_some((lip, position))
         })
     }

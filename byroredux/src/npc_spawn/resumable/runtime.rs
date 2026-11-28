@@ -39,6 +39,7 @@ pub(super) struct RuntimeNpcState {
     /// renders human and the neck seam blends against the wrong tone.
     pub(super) body_textures: Vec<Option<String>>,
     pub(super) head_path: Option<String>,
+    pub(super) speech_morphs: bool,
     /// The race / gender head `ICON` (e.g. FO3 `Characters\Female\HeadHuman.dds`),
     /// replacing the head NIF's own (male default) base texture.
     pub(super) head_texture: Option<String>,
@@ -405,6 +406,7 @@ pub(super) fn prepare_runtime_state(
         body_paths,
         body_textures,
         head_path,
+        speech_morphs: game == GameKind::Fallout3NV,
         head_texture,
         hair_path,
         hair_tint,
@@ -612,6 +614,7 @@ pub(super) fn prepare_creature_state(
         body_textures: vec![None; body_paths.len()],
         body_paths,
         head_path: None,
+        speech_morphs: false,
         head_texture: None,
         hair_path: None,
         hair_tint: None,
@@ -1170,6 +1173,12 @@ pub(super) fn spawn_runtime_head(
     tex_provider: &TextureProvider,
     mat_provider: Option<&mut MaterialProvider>,
 ) {
+    let mut speech = state.speech_morphs
+        .then(|| facegen_sidecar_path(head_path, "tri"))
+        .flatten()
+        .and_then(|path| tex_provider.extract_mesh(&path))
+        .and_then(|bytes| byroredux_facegen::tri::TriSpeech::parse(&bytes));
+    let mut speech_bound = false;
     let recipe = npc.runtime_facegen.as_ref();
     let egm_bytes = recipe
         .and_then(|_| facegen_sidecar_path(head_path, "egm"))
@@ -1218,7 +1227,7 @@ pub(super) fn spawn_runtime_head(
     let seam_context = state.seam_context.clone();
     let own_head_texture = state.head_texture.clone();
     let mut tone_sampler = super::seam_blend::ToneSampler::new(world, tex_provider);
-    let has_hook = hook_state.is_some() || head_texture.is_some() || seam_context.is_some();
+    let has_hook = speech.is_some() || hook_state.is_some() || head_texture.is_some() || seam_context.is_some();
     let mut hook = |scene: &mut byroredux_nif::import::ImportedScene| {
         if let Some(texture) = head_texture {
             for mesh in &mut scene.meshes {
@@ -1226,6 +1235,12 @@ pub(super) fn spawn_runtime_head(
             }
         }
         apply_head_morphs(scene, hook_state.take());
+        for mesh in &mut scene.meshes {
+            if crate::systems::dialogue_face::install_targets(mesh, &mut speech) {
+                speech_bound = true;
+                break;
+            }
+        }
         if let Some(context) = seam_context.as_deref() {
             for mesh in &mut scene.meshes {
                 let stats = super::seam_blend::blend_part_seams(
@@ -1270,6 +1285,15 @@ pub(super) fn spawn_runtime_head(
         parent_part(world, state.placement_root, root);
         // The race head carries the face the FaceGen morphs shape.
         world.insert(root, crate::npc_spawn::HeadPartRoot { is_face: true });
+        if speech_bound {
+            for mesh in byroredux_core::ecs::hierarchy::collect_subtree(world, root) {
+                if ctx.skin.morph_slots.get(&mesh).is_some_and(|slot| {
+                    slot.target_count() as usize == byroredux_facegen::lip::PHONEMES.len()
+                }) {
+                    crate::systems::dialogue_face::bind(world, mesh, state.placement_root);
+                }
+            }
+        }
     }
 }
 

@@ -241,9 +241,9 @@ examples = "voiced mods"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 paths = ["sound/**/*.wav", "sound/**/*.mp3", "sound/**/*.fuz", "sound/**/*.lip", "sound/**/*.ogg", "music/**/*.mp3", "music/**/*.wav"]
-reason = "M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. Facial-animation curves are not applied yet. Standalone xWMA effects and music are A7.xwma."
+reason = "M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. A live New Vegas case applies the authored speech curves to matching head morphs. Standalone xWMA effects and music are A7.xwma."
 citations = ["docs/prd/legacy-mod-compatibility.md LMC-AST-009", "docs/engine/dialogue-trees.md", "#7415"]
-version = 4
+version = 5
 
 [[mechanism]]
 id = "A7.xwma"

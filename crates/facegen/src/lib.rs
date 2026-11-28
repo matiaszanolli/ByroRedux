@@ -9,17 +9,12 @@
 //! (symmetric FGGS + asymmetric FGGA geometry morphs — see
 //! [`eval::apply_morphs`]).
 //!
-//! #3544 (SK-D3-02) — `egt`/`tri` are parsed but **have no consumer**:
-//! this crate exports `EgtFile`/`EgtMorph`/`TriHeader`, but nothing in
-//! the workspace reads them. There is no EGT texture-morph compositor
+//! The classic Fallout dialogue path uses the speech difference morphs
+//! from `tri::TriSpeech`. There is no EGT texture-morph compositor
 //! today — the runtime-recipe games (Oblivion, FO3/FNV) parse `FGTS`
 //! slider weights onto `NpcRecord` (see
 //! `crates/plugin/src/esm/records/actor/mod.rs::fgts`) but nothing
-//! blends them into the base diffuse texture yet, and `.tri`'s body
-//! parse (talk shapes / blinks / expression morphs) is deferred to a
-//! future milestone (see `tri`'s own module doc). Both are real,
-//! measured feature gaps for per-NPC complexion — not yet wired, not
-//! silently working.
+//! blends them into the base diffuse texture yet (#3544).
 //!
 //! ## Format references
 //!
@@ -36,6 +31,7 @@
 pub mod egm;
 pub mod egt;
 pub mod eval;
+pub mod lip;
 pub mod tri;
 
 pub use egm::{EgmFile, EgmMorph};
@@ -100,13 +96,8 @@ pub(crate) fn read_f32_le(bytes: &[u8], offset: usize) -> Result<f32, FaceGenErr
 #[cfg(test)]
 mod tests {
 
-    /// #3544 (SK-D3-02) — `EgtFile`/`EgtMorph`/`TriHeader` have no
-    /// consumer anywhere in the workspace; the crate doc used to claim
-    /// the EGT compositor phase was already consumed, as though that
-    /// compositor shipped. Pins both halves of the correction: the
-    /// stale claim is gone, and the honest deferral marker (naming this
-    /// issue, so a future reader who greps for it lands here) is
-    /// present in all three docs it needs to be in.
+    /// #3544 (SK-D3-02) — preserve the recorded EGT compositor and
+    /// remaining TRI layout gaps.
     ///
     /// NOTE for future editors: this test's own doc comment and
     /// assertion message deliberately never spell out the stale claim's

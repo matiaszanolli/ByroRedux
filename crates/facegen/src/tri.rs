@@ -1,20 +1,13 @@
-//! `.tri` — FaceGen animated morph-target sidecar (header-only stub).
+//! `.tri` files contain FaceGen animated morph targets and their topology.
 //!
 //! `.tri` files carry animated face morphs (talk shapes, blinks,
 //! emotion presets) keyed by string label. Format is significantly
-//! richer than `.egm` / `.egt` (per-morph variable-length name +
-//! multiple modifier classes + diff/abs delta toggles) and the full
-//! parse isn't on the M41.0 critical path — Phase 3b uses EGM for
-//! geometry morphs at NPC load time, the `.tri` plays a different
-//! role (lip-sync / facial expression). Filed as a follow-up
-//! milestone (M47-tier work, dialogue + AI animation).
+//! richer than EGM and EGT. The speech reader consumes the named
+//! difference morphs for classic Fallout heads. Stat targets and
+//! additional TRI layouts stay outside this path (#3544).
+//! See the [FaceGen SDK](https://facegen.com/dl/sdk/doc/manual/fileformats.html#tri).
 //!
-//! #3544 (SK-D3-02) — even the header parsed here has **no
-//! consumer**: nothing in the workspace reads `TriHeader` outside
-//! this crate's own tests. SIBLING note to `egt`'s doc — same shape,
-//! filed together.
-//!
-//! ## Format (FRTRI003 — header only, per the FaceGen SDK)
+//! ## Header (FRTRI003)
 //!
 //! The SDK names the ten header words, in order:
 //! `V, T, Q, LV, LS, X, ext, Md, Ms, K`. We keep those letters as the
@@ -31,8 +24,7 @@
 //!     V: u32, T: u32, Q: u32,
 //!     LV: u32, LS: u32, X: u32,
 //!     ext: u32, Md: u32, Ms: u32, K: u32,
-//!     // 16 further bytes (8 + 10 × 4 + 16 = 64), then the body (vertices, faces,
-//!     // modifier blocks, …) — deferred to a future milestone
+//!     // 16 reserved bytes, then the body (vertices, faces, morphs)
 //! }
 //! ```
 //!
@@ -41,15 +33,12 @@
 //! headhuman.nif's geometry exactly.
 
 use crate::{read_u32_le, FaceGenError};
+use crate::lip::PHONEMES;
 
 const TRI_MAGIC: &[u8; 8] = b"FRTRI003";
 const HEADER_BYTES: usize = 64;
 
-/// Parsed header of a `.tri` file. Stops at byte 64 — the body
-/// (per-vertex data, modifier blocks, named morph targets) will be
-/// extracted by a follow-up milestone when lip-sync / expression
-/// animation lands. Fields carry the SDK's own letters (#4668); only
-/// V/T/Q have documented meanings, pinned by the vanilla words.
+/// Parsed header of a `.tri` file. Fields carry the SDK's own letters (#4668).
 #[derive(Debug, Clone)]
 pub struct TriHeader {
     /// `V` — vertices in the base mesh (vanilla 1211).
@@ -115,6 +104,83 @@ impl TriHeader {
             k,
         })
     }
+}
+
+/// Triangle indices and the 16 named FaceGen speech morphs. Only the
+/// difference targets are sampled. The stat-target tail is skipped.
+pub struct TriSpeech {
+    pub vertex_count: usize,
+    pub indices: Vec<u32>,
+    pub deltas: [Vec<[f32; 3]>; PHONEMES.len()],
+}
+
+impl TriSpeech {
+    /// Read the unlabelled, triangle-only FRTRI003 layout used by the
+    /// vanilla New Vegas head meshes.
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let h = TriHeader::parse(bytes).ok()?;
+        if h.num_vertices == 0 || h.num_quads != 0 || h.lv != 0 || h.ls != 0
+            || h.ext & !1 != 0
+        {
+            return None;
+        }
+        let vertex_count = h.num_vertices as usize;
+        let triangle_bytes = (h.num_triangles as usize).checked_mul(12)?;
+        let positions = vertex_count.checked_add(h.k as usize)?.checked_mul(12)?;
+        let mut remaining = bytes.get(HEADER_BYTES.checked_add(positions)?..)?;
+        let triangles = take(&mut remaining, triangle_bytes)?;
+        let indices: Vec<_> = triangles.as_chunks::<4>().0.iter().copied()
+            .map(u32::from_le_bytes).collect();
+        if indices.iter().any(|&index| index >= h.num_vertices) {
+            return None;
+        }
+        if h.ext & 1 != 0 {
+            if h.x == 0 {
+                take(&mut remaining, vertex_count.checked_mul(8)?)?;
+            } else {
+                take(&mut remaining, (h.x as usize).checked_mul(8)?)?;
+                take(&mut remaining, triangle_bytes)?;
+            }
+        }
+
+        let mut deltas: [Vec<[f32; 3]>; PHONEMES.len()] = std::array::from_fn(|_| Vec::new());
+        let delta_bytes = vertex_count.checked_mul(6)?;
+        for _ in 0..h.md {
+            let name_len = number(&mut remaining)? as usize;
+            let name = take(&mut remaining, name_len)?.strip_suffix(&[0])?;
+            let scale = f32::from_bits(number(&mut remaining)?);
+            let target = take(&mut remaining, delta_bytes)?;
+            let Some(i) = PHONEMES.iter().position(|key| name.eq_ignore_ascii_case(key.as_bytes()))
+            else { continue };
+            if !deltas[i].is_empty() || !scale.is_finite() {
+                return None;
+            }
+            for delta in target.as_chunks::<6>().0 {
+                let out = std::array::from_fn(|axis| {
+                    let at = axis * 2;
+                    f32::from(i16::from_le_bytes([delta[at], delta[at + 1]])) * scale
+                });
+                if out.iter().any(|v| !v.is_finite()) {
+                    return None;
+                }
+                deltas[i].push(out);
+            }
+        }
+        if deltas.iter().any(Vec::is_empty) {
+            return None;
+        }
+        Some(Self { vertex_count, indices, deltas })
+    }
+}
+
+fn take<'a>(remaining: &mut &'a [u8], count: usize) -> Option<&'a [u8]> {
+    let (prefix, rest) = remaining.split_at_checked(count)?;
+    *remaining = rest;
+    Some(prefix)
+}
+
+fn number(remaining: &mut &[u8]) -> Option<u32> {
+    Some(u32::from_le_bytes(take(remaining, 4)?.try_into().ok()?))
 }
 
 #[cfg(test)]

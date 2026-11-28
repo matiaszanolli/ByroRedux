@@ -55,6 +55,18 @@ pub(super) fn register_audio_systems(scheduler: &mut Scheduler) {
     // audio on AudioWorld) — exclusive systems aren't paired
     // against anything in the access report.
     scheduler.add_exclusive(Stage::Late, byroredux_audio::audio_system);
+    scheduler.add_exclusive_with_access(
+        Stage::Late,
+        crate::systems::dialogue_face::dialogue_face_system,
+        Access::new()
+            .reads_resource::<byroredux_audio::AudioWorld>()
+            .writes::<crate::systems::dialogue_face::DialogueFace>()
+            .writes::<byroredux_core::ecs::AnimatedMorphWeights>(),
+    );
+    scheduler.run_after(
+        byroredux_core::ecs::system_name(&crate::systems::dialogue_face::dialogue_face_system),
+        byroredux_core::ecs::system_name(&byroredux_audio::audio_system),
+    );
     // Water audio consumes the Splash/Ripple markers the interaction bridge
     // writes (#7280: named, not left to registration order); the audio update
     // runs last.

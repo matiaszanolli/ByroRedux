@@ -98,7 +98,7 @@ wait_log() {
 
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
-    RUST_LOG="warn,byroredux::asset_provider=info,byroredux::systems::dialogue_voice=info" \
+    RUST_LOG="warn,byroredux::asset_provider=info,byroredux::systems::dialogue_voice=info,byroredux::systems::dialogue_face=debug" \
     "${SMOKE_HEADLESS[@]}" target/release/byroredux \
     --game fnv --cell GSDocMitchellHouse \
     --player --bench-frames 30 --bench-hold \
@@ -145,7 +145,8 @@ echo "smoke[dt1-dialogue-layers]: Phase G PASS — quest-less activation greets"
 # NPC. The resolution+decode+request path is device-independent (the
 # audio queue counts a request even without an output device).
 wait_log "$LOG_DIR/session.stderr" "voice type 'maleuniquedocmitchell', plugin falloutnv.esm"
-echo "smoke[dt1-dialogue-layers]: Phase V PASS — greeting voice resolved and scheduled"
+wait_log "$LOG_DIR/session.stderr" "dialogue face: speaker $entity applied phoneme weights"
+echo "smoke[dt1-dialogue-layers]: Phase V PASS — greeting voice and FaceGen phoneme weights applied"
 
 # ── Phase P: the page's presentation of the open line (M43) ───────
 # `dialogue.status` ends with the snapshot the native page is drawn from: the speaker, the speaking cue
@@ -174,6 +175,7 @@ until cue_ended; do
     sleep 2
     read_page || true
 done
+wait_log "$LOG_DIR/session.stderr" "dialogue face: speaker $entity returned to neutral"
 echo "smoke[dt1-dialogue-layers]: Phase P PASS — $page, on menus\\dialog\\dialog_menu.xml; the cue ended with the line"
 
 # ── Phase F: the force-greet package opens without activation ─────

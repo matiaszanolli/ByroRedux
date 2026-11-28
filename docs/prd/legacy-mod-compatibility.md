@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 56 resolves standalone lip data with dialogue audio.
+**Status**: ACTIVE (2026-11-28). Revision 57 applies authored speech morphs to the New Vegas head mesh.
+Revision 56 resolves standalone lip data with dialogue audio.
 Revision 55 fixes loose-only sound and voice lookup and records the shipped xWMA routes.
 Revision 54 serves SKSE's `Actor` equipment reads (`GetWornForm`, `GetEquippedObject`, the item
 ids, `IsSwimming`). Revision 53 serves SKSE's `ModEvent` handle builder (saved, format v153). Revision 52 serves SKSE's mod events in the Papyrus VM, on the engine's shared mod-event
@@ -216,7 +217,7 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 | A4 | Archive invalidation (bInvalidateOlderFiles, redirection archives) | FO3/FNV/Oblivion texture mods | D2 | Obl, FO3, FNV | Loose files always win in this engine, so the INI flag and the redirection archive are ignored with a note. ([geck.uesp.net](https://geck.uesp.net/wiki/BSA_Files); [en.uesp.net](https://en.uesp.net/wiki/Oblivion_Mod:BSAs_and_Archive_Invalidation); §5.3 LMC-AST-004) | 1 |
 | A5 | DDS textures from mod tooling | all texture mods | D1 | all | Formats are decoded in crates/renderer/src/vulkan/dds.rs; the mod corpus gates the rest. (§3.1 A5) | 1 |
 | A6 | NIF meshes from mod tooling (NifSkope, Blender, 3ds Max exporters) | all mesh mods | D1 | all | The NIF parser is the input; mod NIFs join the parse corpus. (§3.1 A6) | 1 |
-| A7 | Sound / voice / lip (.wav, .mp3, .ogg, .fuz, .lip) | voiced mods | D1 | all | M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. Facial-animation curves are not applied yet. Standalone xWMA effects and music are A7.xwma. (LMC-AST-009; [dialogue-trees.md](../engine/dialogue-trees.md); #7415) | 4 |
+| A7 | Sound / voice / lip (.wav, .mp3, .ogg, .fuz, .lip) | voiced mods | D1 | all | M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. A live New Vegas case applies the authored speech curves to matching head morphs. Standalone xWMA effects and music are A7.xwma. (LMC-AST-009; [dialogue-trees.md](../engine/dialogue-trees.md); #7415) | 5 |
 | A7.xwma | xWMA effects and music (.xwm) | Fallout 4 and Skyrim sound and music mods | D5 → D1 | Sky, FO4 | The shared decoder plays xWMA effects and streams Skyrim and Fallout 4 music. Loose and archived effects pass provider tests, and vanilla music passes the live gates. Promotion to D1 awaits mod corpus conformance. ([xwma-decoding.md](../engine/xwma-decoding.md); LMC-AST-009; #7414; #7416) | 2 |
 | A8 | SpeedTree .spt replacements | Oblivion/FO3/FNV tree mods | D1 | Obl, FO3, FNV | crates/spt reads them and imports billboards. (§3.1 A8) | 1 |
 | A9 | FaceGen data (facegendata/) overrides | NPC overhauls | D1 | all | M41 FaceGen reads the data. (§3.1 A9) | 1 |
@@ -848,8 +849,10 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
   loose, archived and with both copies present, when the loose copy wins.
   Dialogue resolves the matching `.lip` through the same loose and archive
   tiers. It retains the selected payload with each response segment and exposes
-  it alongside that segment's audio position. Facial animation and mod corpus
-  conformance remain open.
+  it alongside that segment's audio position. The classic Fallout head path
+  samples the authored phoneme weights and applies the matching TRI speech
+  morphs. The New Vegas gate verifies Doc Mitchell's greeting and the return
+  to neutral. Other dialects and mod corpus conformance remain open.
 - **LMC-AST-010 — Mod-root order.** A profile has one loose root per mod,
   and the profile MUST carry those roots as an ordered list, independent of
   plugin order. That order resolves loose-versus-loose conflicts: the later
@@ -1736,3 +1739,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 54 | 2026-11-24 | LMC-SCR-004 catalog growth: SKSE64's `Actor.GetWornForm` / `GetWornItemId` / `GetEquippedObject` / `GetEquippedItemId` / `IsSwimming` on Skyrim from the worn slots, the hand model and the inventory (a mask shares a bit with the worn item's slots; slot 0 is the left hand, 2 the voice, any other the right; item ids are SKSE's `HashItemId`, the CRC-32 of the name continued from the plugin-local object id, checked against `zlib.crc32`); the voice slot, `addedSpells`, `IsAIEnabled` and `Utility.GetINI*` declared gaps with their reasons. Served: SKSE64 98 of 804 ([design](../engine/extender-catalog.md) §12) | — |
 | 55 | 2026-11-28 | LMC-AST-009 (#6670): a loose-only sound provider serves dialogue and combat effects. The dialogue cache decodes a loose `.fuz` without sound archives and prefers it to an archived copy. Catalog reasons now describe the shipped xWMA effects, music and voice routes. | — |
 | 56 | 2026-11-28 | LMC-AST-009 (#6670): dialogue accepts standalone lip sidecars and embedded FUZE lip data, retains the winning payload with the decoded segment, and exposes it at the audio playhead. Skyrim-era dialogue also accepts an uncompressed WAV fallback. | — |
+| 57 | 2026-11-28 | LMC-AST-009 (#6670): sample the New Vegas LIP phoneme curves on the voice playhead and send the matching TRI targets to the skinned head's morph slot. The Doc Mitchell gate checks the first applied weights and return to neutral. | — |

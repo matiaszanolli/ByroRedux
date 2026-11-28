@@ -254,7 +254,16 @@ see §5 phase 5.
    sidecar. The voice cache counts these bytes toward its budget and accepts
    up to 1 MiB of lip data per response. `AudioWorld::dialogue_lip_sync`
    exposes the bytes and the current audio position for the active segment.
-   Applying the authored facial-animation curves is a separate step.
+   For the classic Fallout head path, the New Vegas LIP reader expands byte
+   runs and linearly interpolates the 16 authored phoneme values at 30 Hz,
+   including the clip's signed initial frame. It binds the named TRI
+   difference morphs only when the vertex count and ordered triangle indices
+   match the skinned head. The skinning pass uses those weights, and the
+   head returns to neutral as soon as the segment stops. The live pin covers
+   Doc Mitchell's head and greeting. Additional facial channels and other
+   LIP dialects remain open.
+   [FaceGen SDK TRI layout](https://facegen.com/dl/sdk/doc/manual/fileformats.html#tri)
+   [GECK phoneme IDs](https://geckwiki.com/index.php/ModifyFaceGen).
 
    Live gate (`dt1-dialogue-layers.sh` leg 3):
    the fresh-boot greeting resolves 1 segment / 5.0 s in

@@ -1,0 +1,87 @@
+//! Apply a speaking actor's FaceGen phoneme weights to its bound head mesh.
+
+use std::sync::Arc;
+
+use byroredux_audio::AudioWorld;
+use byroredux_core::ecs::{AnimatedMorphWeights, Component, EntityId, World};
+use byroredux_core::ecs::sparse_set::SparseSetStorage;
+use byroredux_facegen::lip::{FnvLip, PHONEMES};
+use byroredux_facegen::tri::TriSpeech;
+use byroredux_nif::import::{ImportedMesh, ImportedMorphTarget};
+
+pub(crate) struct DialogueFace {
+    speaker: EntityId,
+    source: Option<Arc<[u8]>>,
+    curves: Option<FnvLip>,
+    moved: bool,
+}
+
+impl Component for DialogueFace {
+    type Storage = SparseSetStorage<Self>;
+}
+
+pub(crate) fn bind(world: &mut World, mesh: EntityId, speaker: EntityId) {
+    world.insert(mesh, DialogueFace { speaker, source: None, curves: None, moved: false });
+    world.insert(mesh, AnimatedMorphWeights(vec![0.0; PHONEMES.len()]));
+}
+
+pub(crate) fn install_targets(mesh: &mut ImportedMesh, tri: &mut Option<TriSpeech>) -> bool {
+    let Some(sidecar) = tri.as_ref() else { return false };
+    if mesh.skin.is_none() || mesh.positions.len() != sidecar.vertex_count
+        || mesh.indices != sidecar.indices
+        || mesh.morph_targets.as_ref().is_some_and(|targets| !targets.is_empty())
+    {
+        return false;
+    }
+    let sidecar = tri.take().expect("matched sidecar above");
+    mesh.morph_targets = Some(sidecar.deltas.into_iter().enumerate().map(|(i, mut deltas)| {
+        for delta in &mut deltas {
+            *delta = byroredux_core::math::coord::zup_to_yup_pos(*delta);
+        }
+        ImportedMorphTarget {
+            original_index: i as u32,
+            name: Some(Arc::from(PHONEMES[i])),
+            deltas,
+        }
+    }).collect());
+    true
+}
+
+impl DialogueFace {
+    fn sample(&mut self, current: Option<(&Arc<[u8]>, f64)>) -> [f32; PHONEMES.len()] {
+        let Some((source, position)) = current else {
+            if self.moved {
+                log::debug!("dialogue face: speaker {} returned to neutral", self.speaker);
+            }
+            self.source = None;
+            self.curves = None;
+            self.moved = false;
+            return [0.0; PHONEMES.len()];
+        };
+        if !self.source.as_ref().is_some_and(|old| Arc::ptr_eq(old, source)) {
+            self.source = Some(Arc::clone(source));
+            self.curves = FnvLip::parse(source);
+        }
+        let weights = self.curves.as_ref().map_or([0.0; PHONEMES.len()], |curves| curves.sample(position));
+        if !self.moved && weights.iter().any(|&weight| weight > 0.0) {
+            self.moved = true;
+            log::debug!("dialogue face: speaker {} applied phoneme weights at {position:.3}s", self.speaker);
+        }
+        weights
+    }
+}
+
+pub(crate) fn dialogue_face_system(world: &World, _dt: f32) {
+    let audio = world.try_resource::<AudioWorld>();
+    let Some((mut faces, mut morphs)) =
+        world.query_2_mut_mut::<DialogueFace, AnimatedMorphWeights>()
+    else {
+        return;
+    };
+    for (entity, face) in faces.iter_mut() {
+        let Some(weights) = morphs.get_mut(entity) else { continue };
+        let current = audio.as_ref().and_then(|audio| audio.dialogue_lip_clip(face.speaker));
+        weights.0.resize(PHONEMES.len(), 0.0);
+        weights.0.copy_from_slice(&face.sample(current));
+    }
+}

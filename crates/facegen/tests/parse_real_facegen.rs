@@ -27,7 +27,7 @@
 //! *assertion* rather than an accident of shared assets.
 
 use byroredux_bsa::BsaArchive;
-use byroredux_facegen::{EgmFile, EgtFile, TriHeader};
+use byroredux_facegen::{EgmFile, EgtFile, TriHeader, lip::FnvLip, tri::TriSpeech};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug)]
@@ -196,6 +196,32 @@ fn for_each_game(what: &str, body: impl Fn(Game, &Expected, Vec<u8>)) {
             "no game data available for any of {:?}; skipping",
             Game::ALL
         );
+    }
+}
+
+#[test]
+#[ignore = "requires the installed Fallout: New Vegas voice and mesh archives"]
+fn doc_mitchell_greeting_has_playable_lip_curves_and_all_speech_shapes() {
+    let game = Game::FalloutNV;
+    let data = game.data_dir().expect("Fallout: New Vegas Data");
+    let archive = BsaArchive::open(data.join("Fallout - Voices1.bsa")).unwrap();
+    let raw = archive
+        .extract(r"sound\voice\falloutnv.esm\maleuniquedocmitchell\vcg01_greeting_00107222_1.lip")
+        .unwrap();
+    let clip = FnvLip::parse(&raw).expect("authored greeting curves");
+    let at_start = clip.sample(0.0);
+    assert!((at_start[15] - 0.620).abs() < 0.001, "the opening W curve");
+    assert_ne!(at_start, clip.sample(0.5));
+    assert_eq!(clip.sample(6.0), [0.0; 16]);
+    assert!(FnvLip::parse(&raw[..raw.len() - 1]).is_none());
+
+    let bytes = game.extract(r"meshes\characters\head\headhuman.tri").unwrap();
+    let speech = TriSpeech::parse(&bytes).expect("human speech targets");
+    assert_eq!(speech.vertex_count, 1211);
+    assert_eq!(speech.indices.len(), 2294 * 3);
+    for target in speech.deltas {
+        assert_eq!(target.len(), speech.vertex_count);
+        assert!(target.iter().flatten().any(|&delta| delta != 0.0));
     }
 }
 
