@@ -1,14 +1,14 @@
 # SpeedTree Geometry — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). The owner approved revision 8 (the new pass
-rule, revision 9) and the tuning / held-out species split (revision 10). "Today"
-statements describe commit `fa81d4e37`. The separate placeholder fix (Q4),
-not committed when this was written, changes which image the placeholder
-draws and how it is sized. Statements about how an original engine, format or
+**Status**: ACTIVE (2026-11-28). The owner approved revision 15 (components
+with no texture, exempt reference images, Phase 0 corrections), recorded as
+revision 16. "Today" statements describe commit `fa81d4e37`; the
+separate placeholder fix (Q4), commit `50abc1c22`, later changed which image
+the placeholder draws and how it is sized, and has not been checked on screen. Statements about how an original engine, format or
 tool behaves cite external sources; a claim that could not be verified is
 marked **Phase 0: verify** instead of being stated as fact.
 
-**Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446.
+**Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446, and the state of each is in the [Phase 0 findings](../../crates/spt/docs/phase0-findings.md). Items filed to close later: #7459 and #7460 (Phase 2), #7461 (3), #7462 (4), #7463 (5).
 
 **Scope**: every Oblivion, Fallout 3 and Fallout: New Vegas `TREE` that
 names a `.spt` model is drawn near the camera as real three-dimensional
@@ -92,10 +92,13 @@ never promised to be the same tree branch for branch.**
 | **Placeholder** | The single camera-facing quad that ships today |
 | **Per-tree checks** | The automatic checks on one variant: height (TREE-GEN-008), cover from every side (TREE-VER-007), textures (TREE-VER-008), ground (TREE-VER-014) and trunk axis (TREE-VER-015) |
 | **Owner review** | The owner's verdict on one model from its sheet (TREE-VER-016). Approval means it reads as that species in trunk habit, branching, crown shape and foliage, not that branches match (§10 Q2) |
+| **Target height** | The height the check of TREE-GEN-008 compares against |
 | **Spread** | How a silhouette's opaque area is shared over height and over distance from the trunk axis (`recon/silhouette.rs`) |
 | **Recognition score** | How near the top a model's own reference billboard ranks when all references are sorted by closeness of spread to its generated tree (TREE-VER-019) |
 | **Self-recognition** | The same score with the generator's own trees standing in for the references (TREE-VER-020) |
 | **Full tree** | A generated variant drawn as geometry |
+| **Original tree** | A tree whose definition bytes and `TREE` fields match an entry of the TREE-VER-024 manifest: the content the owner reviews |
+| **Modified tree** | Any other tree: new, or with a changed definition or `TREE` field. A texture replaced under the same path does not make one |
 | **Far tier** | A tree beyond the full-tree distance but inside full-detail cells, drawn as one image |
 | **Distant ring** | Trees outside the full-detail cells, owned by the Distant LOD PRD |
 
@@ -117,7 +120,7 @@ many of its tags are in each state. A coverage report states both.
 
 | Variant outcome | Meaning | Drawn by default |
 |---|---|---|
-| **Generated** | Trunk, branches and every component the definition enables (fronds, foliage) exist, each with its texture resolved | the full tree |
+| **Generated** | Trunk, branches and every enabled component (fronds, foliage; TREE-GEN-031) exist, each with its texture resolved | the full tree |
 | **Partial** | Geometry exists but an enabled component or a texture is missing; the report names it | the placeholder (TREE-GEN-027) |
 | **Fallback** | No geometry; the report names the reason | the placeholder |
 
@@ -158,9 +161,9 @@ values occur or do not; it says nothing about what they mean.
 - **TREE-G-001 — Every model is a tree.** Every distinct `.spt` model named
   by a vanilla `TREE` record in the three games reaches the **Generated**
   outcome.
-- **TREE-G-002 — Recognisable species.** Every model drawn as a full tree by
-  default passes the per-tree checks and holds the owner's approval, and over
-  the held-out set the generator meets the recognition target.
+- **TREE-G-002 — Recognisable species.** Every original tree drawn as a full
+  tree by default passes the per-tree checks and holds the owner's approval,
+  and over the held-out set the generator meets the recognition target.
 - **TREE-G-003 — Lit like the world.** Full trees cast ray-traced shadows
   and take part in indirect light and reflections.
 - **TREE-G-004 — Affordable forests.** The densest vanilla exterior fixture
@@ -234,9 +237,11 @@ not imply phase order (§9).
 - **TREE-DEC-011.** A name MUST move from Provisional to Consumed only on a
   corpus check that tests what the name claims, or on the TREE-VER-010 test,
   and its record MUST say which kind of evidence it was: **structural** or
-  **generator-fit**. The census of 2026-11-28 verified four names
+  **generator-fit**. The census of 2026-11-28 verified three names
   structurally and none of those that shape a tree
-  ([tag census](../../crates/spt/docs/tag-census.md)).
+  ([tag census](../../crates/spt/docs/tag-census.md)). A fourth, tag 13008, is
+  withdrawn: its check compared a frond-map count that is 1 in every file, so
+  it could not fail.
 - **TREE-DEC-012.** The TREE-DEC-005 command MUST list every Provisional
   parameter the generator reads.
 
@@ -268,12 +273,15 @@ not imply phase order (§9).
   ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) MUST increase the
   angle between leaf normals and their flat-card normal. **Phase 0:** set
   the angle rule.
-- **TREE-GEN-008.** A generated tree's height MUST match the authored size
+- **TREE-GEN-008.** A generated tree's height MUST match the target height
   within the tolerance set under TREE-VER-006; crown width is reported, not
-  checked, because it varies with the seed. **Phase 0: verify** which of the
-  definition's size, `BNAM`, `OBND` and `MODB` fix the world size: the
-  reference images are framed to `BNAM` in the Fallout 3 files compared, while
-  `OBND` is much taller than `BNAM` for two of them.
+  checked, because it varies with the seed. Until #7459 is closed the target
+  is an **engine choice, not a verified fact**: the framing height times the
+  share of the reference billboard's height from the ground to its highest
+  opaque pixel, where the framing height is the record's `OBND` height if it
+  has `OBND` and its `BNAM` height if not. The target serves the check only:
+  it derives from a reference billboard, so TREE-GEN-022 keeps it from the
+  generator. How the original sizes a tree is open (#7459).
 - **TREE-GEN-009.** For one record, two different `SNAM` seeds MUST give
   different vertex buffers. A record with no seed MUST use the definition's
   main seed (**Phase 0: verify** which parameter that is). In `Oblivion.esm`
@@ -294,9 +302,9 @@ not imply phase order (§9).
   restarts, save and load, and any load-order change that does not change its
   record; the choice therefore MUST NOT depend on a load-order-relative ID.
   **Phase 0: verify** how the original assigns seeds to placements.
-- **TREE-GEN-016.** With default settings a model MUST draw the placeholder
-  unless every one of its variants passes the per-tree checks and the model
-  holds a current owner approval (TREE-VER-017 and 018).
+- **TREE-GEN-016.** With default settings an original tree MUST draw the
+  placeholder unless every one of its variants passes the per-tree checks and
+  the model holds a current owner approval (TREE-VER-017 and 018).
 - **TREE-GEN-017.** A texture that does not resolve MUST appear in the
   coverage report by path.
 - **TREE-GEN-018.** The placeholder drawn for a Fallback or Partial variant
@@ -325,6 +333,26 @@ not imply phase order (§9).
   placeholder.
 - **TREE-GEN-028.** A Provisional parameter MAY drive the default output;
   TREE-GEN-016 and TREE-VER-021 apply unchanged.
+- **TREE-GEN-029.** With default settings a modified tree MUST draw the full
+  tree if each of its variants is Generated and passes the checks that need no
+  reference image (TREE-VER-007, 008, 014 and 015), and the placeholder
+  otherwise. It needs no owner approval. The target height (TREE-GEN-008) is
+  not checked, because it needs a reference billboard.
+- **TREE-GEN-030.** The draw decision MUST class a tree as original only when
+  its definition bytes and the `TREE` record fields `MODL`, `ICON`, `SNAM`,
+  `CNAM`, `OBND`, `BNAM` and `MODB`, taken from the record that wins the load
+  order (paths compared without case), equal one entry of the TREE-VER-024
+  manifest, and as modified otherwise. The class reaches the draw decision
+  only, never the generator (TREE-GEN-023).
+- **TREE-GEN-031.** Foliage or fronds are **enabled** only when the settings
+  call for them and there is a texture source: for foliage, a record `ICON`
+  that resolves; for fronds, a frond map texture (tag 14002) that resolves, or
+  a frond texture quad (tag 10004) on an `ICON` that resolves (by analogy with
+  leaf quads; no vanilla definition has a frond quad). A variant is built
+  without a component that has no source, and that alone does not make it
+  Partial. The coverage report MUST name each component the settings call for
+  that was left out, with the texture paths tried. Which settings call for
+  them (a leaf frequency above zero; tag 13007, #7461) are leads.
 
 ### 5.3 Rendering (`TREE-RND`)
 
@@ -405,7 +433,10 @@ not imply phase order (§9).
 - **TREE-COL-002.** A `.nif` in `meshes\trees\` with the model's stem MUST
   replace the generated collider
   ([same page](https://cs.uesp.net/wiki/Tree), for Oblivion). Vanilla Oblivion
-  ships seven such files (2026-11-28). **Phase 0: verify** the rule for
+  with Shivering Isles ships 17 such files for models a `TREE` record names,
+  7 in `Oblivion - Meshes.bsa` and 10 in `DLCShiveringIsles - Meshes.bsa`; the
+  Fallout 3 and New Vegas base mesh archives hold none (2026-11-28).
+  **Phase 0: verify** the rule for
   Fallout 3 and New Vegas with a GECK source or an observation in the
   original game.
 - **TREE-COL-003.** A generated render mesh MUST NOT receive a synthesized
@@ -452,8 +483,15 @@ not imply phase order (§9).
 - **TREE-VER-009.** A model excused from a per-tree check, or left out of the
   recognition score as query and as candidate, for an unfit reference image or
   any other reason, MUST be named with its reason on an owner-approved
-  exemption list. **Phase 0:** propose the list; some Oblivion reference
-  images (the `ms14` stems among them) look painted and nearly solid.
+  exemption list. The list is six Oblivion models, `shrubms14boxwood`,
+  `treems14canvasfreesu`, `treems14willowoakforest01su`,
+  `treems14willowoakforestsu`, `treems14willowoakfreesu` and
+  `treems14willowoakyoungsu`, whose reference images are painted pictures, not
+  renders of the geometry (viewed 2026-11-28, before any tree was generated).
+  Each is excused from the height check (TREE-GEN-008), whose target is read
+  from the image, and left out of the recognition score; every other check and
+  owner review apply. The five trees are held out, so the held-out score covers
+  60 of the 65 held-out models.
 - **TREE-VER-010.** A generator-fit test of one parameter MUST compare runs
   that differ only in that parameter: read as named, against held at one fixed
   value for every model, and against each recorded rival reading, each reading
@@ -509,6 +547,15 @@ not imply phase order (§9).
   be recorded before the owner reviews any held-out sheet of that version.
 - **TREE-VER-023.** Every computation of the held-out recognition score MUST
   be recorded with its generator version and result, passing or not.
+- **TREE-VER-024.** A checked-in manifest, written by a checked-in tool, MUST
+  hold one fingerprint of the TREE-GEN-030 inputs for every `.spt` `TREE`
+  record of the three base masters, whatever the model's verdict. On the
+  owner's installs, no other plugin present, official DLC included, defines a
+  `.spt` `TREE` record (2026-11-28, uncommitted script; the tool is to
+  reproduce it).
+- **TREE-VER-025.** For each full tree drawn with default settings, the
+  coverage report MUST say whether it was drawn as an approved original or as
+  a modified tree that passed its checks.
 
 ---
 
@@ -525,7 +572,9 @@ not imply phase order (§9).
 | 7 | **Phase 0: verify** how the original lights and shadows moving trees | One shared acceleration structure per variant, with per-placement wind | — | Shadows and reflections stand still while trees move, or moving foliage shadows itself → TREE-RND-007 |
 | 8 | — (an engine constraint, no original counterpart) | Crowns are many alpha-tested layers under a bounded cutout-skip budget | — | Light leaks through dense crowns, and ray cost rises → TREE-RND-009 |
 | 9 | — (how the original reads each parameter is not described by any source read) | Trees may be drawn from Provisional readings, and some names are verified only by how well our generator fits | — | A wrong reading can fit because other choices make up for it, and silhouette metrics may not feel one parameter at all. Generator-fit evidence is weaker than observing the original tool, held-out sets are small for the Fallout games (nine and three models), and some names may stay Provisional for good → TREE-VER-010 to 013, TREE-DEC-011, TREE-DEC-012 |
-| 10 | — (an acceptance rule, no original counterpart) | Each tree is judged by automatic checks that do not depend on branch layout and by the owner's eye; species recognition is scored only across the set | A per-tree outline threshold | Review is judgement, has to cover every model and is voided when output changes. The recognition measure was chosen on nine near-twin pairs, all one family of sparse plants, and ranks only about half of them in the top five → TREE-VER-016 to 023 |
+| 10 | — (an acceptance rule, no original counterpart) | Each original tree is judged by automatic checks that do not depend on branch layout and by the owner's eye; species recognition is scored only across the set | A per-tree outline threshold | Review is judgement, has to cover every model and is voided when output changes. The recognition measure was chosen on nine near-twin pairs, all one family of sparse plants, and ranks only about half of them in the top five → TREE-VER-016 to 023 |
+| 11 | — (an acceptance rule, no original counterpart) | Modified trees are drawn as full trees on automatic checks alone | Owner review, for mod content | Nobody looks at them first, and no check judges likeness. A one-byte change makes even a rejected original count as modified. An unpatched game release whose files differ from the manifest's would show its trees unreviewed, which TREE-VER-025 and scenario 9 make visible. The cover-from-every-side check must run at load, within TREE-GEN-026 → TREE-GEN-029, 030, TREE-VER-024, 025 |
+| 12 | — (no source read says what the original does with a leaf or frond setting that has no texture) | The component is left out and the variant can still be Generated (TREE-GEN-031) | The placeholder, for that case | A broken texture path, in a mod or through an engine fault, gives a bare tree instead of the placeholder, and a modified tree is then drawn bare with no review → the TREE-GEN-031 report and scenario 1; an original's approval lapses because its output changes (TREE-VER-018) |
 
 ---
 
@@ -541,10 +590,10 @@ decoding and in the `TREE` translation step.
 | Oblivion | yes | One wave. All 142 `TREE` records in `Oblivion.esm` name a `.spt` (2026-11-28) |
 | Fallout 3 | yes | Same wave. Includes the common wasteland shrubs |
 | Fallout: New Vegas | yes | Same wave. Fewest models |
-| Skyrim (LE / SE / AE) | n/a | The cell and loose-file routes test the `.spt` extension themselves (`references/synth_child.rs`, `scene/nif_loader.rs`, at HEAD on 2026-11-28). **Phase 0: verify** with a `TREE.MODL` census that these trees are `.nif` |
-| Fallout 4 | n/a | Same reason; **Phase 0: verify** with the same census |
-| Fallout 76 | no | Its tree format has not been surveyed. **Phase 0: verify** with the same census |
-| Starfield | n/a | No `.spt` path in the engine today; **Phase 0: verify** with the same census |
+| Skyrim (LE / SE / AE) | n/a | Their trees are `.nif`: all 154 `TREE` records of Skyrim SE's `Skyrim.esm` name one ([record census](../../crates/spt/docs/tree-record-census.md), 2026-11-28; LE and AE masters were not counted). The cell and loose-file routes test the `.spt` extension themselves (`references/synth_child.rs`, `scene/nif_loader.rs`, at HEAD on 2026-11-28) |
+| Fallout 4 | n/a | The one `TREE` record in `Fallout4.esm` names a `.nif` (same census) |
+| Fallout 76 | no | `SeventySix.esm` has no `TREE` record (same census); how its trees are defined has not been surveyed |
+| Starfield | n/a | `Starfield.esm` has no `TREE` record (same census), and the engine had no `.spt` path for it at HEAD on 2026-11-28 |
 
 ### 7.2 Acceptance
 
@@ -554,10 +603,12 @@ A scenario passes when:
 
 1. The `byroredux-spt` corpus tests (`--ignored`, the three games plus
    Shivering Isles) show every file walked to end of file and every variant
-   of every vanilla model **Generated**.
+   of every vanilla model **Generated**, and the only components left out
+   under TREE-GEN-031 are `shrubdeadbush`'s foliage and Fallout 3
+   `sycamore01`'s fronds.
 2. The comparison tool writes every review sheet; every model not exempt has a
    current owner verdict; every approved model passes the per-tree checks, and
-   every other model draws the placeholder; the held-out recognition score
+   every other original model draws the placeholder; the held-out recognition score
    meets TREE-VER-021.
 3. `docs/smoke-tests/m-trees.sh all`, extended to count full trees, passes
    with no missing tree textures.
@@ -574,6 +625,11 @@ A scenario passes when:
    traversal returns resident tree bytes to baseline.
 8. Synthetic hostile-definition tests and the TREE-GEN-001 determinism test
    pass without game data.
+9. With only the base masters and official DLC loaded, the coverage report
+   classes every `.spt` tree as original. Synthetic fixtures show that a tree
+   with one changed `TREE` field is classed as modified, draws the full tree
+   when it passes the TREE-GEN-029 checks and draws the placeholder when it
+   fails one.
 
 ---
 
@@ -595,6 +651,7 @@ verify** which of them are bare.
 | Azimuth cover ratio | Smallest ÷ largest silhouette cover across azimuths | per variant |
 | Per-tree check pass rate | Models passing every per-tree check ÷ distinct vanilla models | per game, and tuning against held-out |
 | Owner approval rate | Models with a current approval ÷ distinct vanilla models, with rejections by reason | per game, and tuning against held-out |
+| Modified trees drawn | Modified trees drawn as full trees, and those left as placeholders by failing check | per load |
 | Recognition score | Median rank, and share ranked in the top five (TREE-VER-019), beside chance | per game, and tuning against held-out |
 | Self-recognition | The same two numbers from TREE-VER-020 | per game, and tuning against held-out |
 | Crown width error | Relative difference in crown width, generated against reference (reported, not a check) | per variant |
@@ -640,7 +697,7 @@ published from the TREE-DEC-005 report.
 **Phase 2 — Trunk, branches and first leaves, with the yardstick.** Starts
 only after the TREE-VER-006 and TREE-VER-011 revision rows. TREE-DEC-002,
 008, 011 and 012; TREE-GEN-028; TREE-VER-010, 012 and 013; TREE-GEN-001,
-002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023 and 027;
+002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023, 027 and 031;
 TREE-COL-003; TREE-VER-001 to 004, 007, 008, 014 to 016 and 019; and a minimal leaf-card pass
 (TREE-GEN-005, 007, 013) for four species: `TreeWhitePineForest` (conifer),
 `WhiteOak01` (broadleaf), `WastelandShrub01` (shrub) and `TreeKvatchBurnt`
@@ -651,15 +708,15 @@ those four (all in the tuning set, and too few for self-recognition, so no
 recognition bar applies), and the owner's recorded go or stop.
 
 **Phase 3 — Foliage for every model.** TREE-GEN-004, 005 to 007 across the
-corpus, 009, 015 and 017; TREE-VER-005, 009, 017, 018 and 020 to 023. Parameter coverage, Consumed
+corpus, 009, 015 and 017; TREE-VER-005, 009, 017, 018, 020 to 024. Parameter coverage, Consumed
 and Provisional, is published from here. Exit: acceptance scenarios 1, 2 and
 8 pass, the approval rate is published, the TREE-VER-005 capture pairs are
 saved, and the owner records a go or stop for Phase 4.
 
 **Phase 4 — Forests.** Starts after the Phase 3 exit and depends on the Q4
 placeholder fix. TREE-RND-001 to 009 (007 for still trees and its design),
-TREE-LOD-001 to 006, TREE-GEN-016, 024, 025 and 026; full trees become the
-default. Exit: scenarios 3, 5 and 7 pass.
+TREE-LOD-001 to 006, TREE-GEN-016, 024, 025, 026, 029 and 030, TREE-VER-025;
+full trees become the default. Exit: scenarios 3, 5, 7 and 9 pass.
 
 **Phase 5 — Wind and collision.** TREE-WIND-001 to 003, TREE-COL-001, 002 and
 004, and the moving half of TREE-RND-004 and 007. Exit: scenarios 4 and 6
@@ -746,3 +803,9 @@ pass, and frame cost with wind is within budget.
 | 8 | 2026-11-28 | Proposed, not approved: the billboard census showed per-tree outline limits pass none of the original's near-twins that differ in seed. The pass rule becomes per-tree checks that do not depend on branch layout, owner review of every model, and a set-wide recognition target with a floor (TREE-VER-014 to 023). Rewords goal TREE-G-002, TREE-GEN-008 (height only), TREE-GEN-016 (placeholder until approved), TREE-GEN-028, and TREE-VER-003, 006, 009, 010 (scores averaged over seeds), 012 and 013 | claude: revise |
 | 9 | 2026-11-28 | Owner approved revision 8 as drafted: per-tree checks, owner review of every model before it is drawn as a full tree by default, and a set-wide recognition target with a floor. No content change. The numbers still need their own row (TREE-VER-006) | owner: approved |
 | 10 | 2026-11-28 | Owner approved the species split TREE-VER-011 requires, as generated in [species-split.md](../../crates/spt/docs/species-split.md) (third draw; file SHA-256 begins `b30394d7bfbb0405`). **Held out** (26 groups, 65 models): `azalea`, `blacklocust`, `buckthorn`, `camoranparadise`, `canvas+willowoak`, `cottonwood`, `daphne`, `dead`, `dogwood`, `easthemlock`, `greypoplar`, `inkberry`, `ironwood`, `japhoneysuckle`, `mugopine`, `oasistreetop`, `pine`, `quakingaspen`, `redwood`, `rhododendron`, `silverbirch`, `snowgum`, `swampcypress`, `sycamore`, `vinemaple`, `wastelandundergrowth`. Every other group of that file (23 groups, 86 models) is in the **tuning** set. No New Vegas model is held out, and `pine` and `wastelandundergrowth` are the only held-out groups with models that only Fallout games name. The Fallout-only strata rule was chosen after the second draw had been seen. A group moves only by a later row (TREE-VER-013). No requirement changed | owner: approved |
+| 11 | 2026-11-28 | Proposed. The owner approved the provisional height target in conversation; its wording here is not yet approved. TREE-GEN-008 gets that target, labelled an engine choice and kept from the generator; the world-height question, which the game data examined does not settle, moves to #7459 and closes in Phase 2. The status line records that the Q4 placeholder fix landed | claude: revise |
+| 12 | 2026-11-28 | Owner approved revision 11 as drafted. No content change | owner: approved |
+| 13 | 2026-11-28 | Proposed, not approved: revision 8 left every mod tree on the placeholder, since none can hold an owner approval, against the aim of Q5. Owner approval now governs original trees only; modified trees are drawn on the checks that need no reference image (TREE-GEN-029, 030, TREE-VER-024, 025, scenario 9). Rewords goal TREE-G-002 and TREE-GEN-016 | claude: revise |
+| 14 | 2026-11-28 | Owner approved revision 13 as drafted: owner approval governs original trees only, and modified trees are drawn on the checks that need no reference image. No content change | owner: approved |
+| 15 | 2026-11-28 | Proposed, not approved. The owner chose in conversation: leaves and fronds count only with a texture source (new TREE-GEN-031; rewords the §3 Generated row; added to Phase 2), and the six painted `ms14` references are excused from the height check and the recognition score (TREE-VER-009). Added by this draft, not part of those choices: scenario 1 names the only two vanilla components that may be left out, and §6 row 12. Corrections from Phase 0: three names are verified, not four (TREE-DEC-011); 17 collision override files, not seven (TREE-COL-002); the later-game rows of §7.1 now give the `TREE.MODL` census. Header: the findings document and filed issues #7460–#7463 | claude: revise |
+| 16 | 2026-11-28 | Owner approved revision 15 as drafted, including its two additions (scenario 1 names the only vanilla components that may be left out; §6 row 12) and the exemption list in TREE-VER-009. No content change | owner: approved |
