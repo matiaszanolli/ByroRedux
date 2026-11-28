@@ -1,6 +1,7 @@
 # Natural character movement — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 6 bounds what a horse can physically
+**Status**: ACTIVE (2026-11-28). Revision 7 corrects one census figure after
+#7444. Revision 6 bounds what a horse can physically
 do, on the owner's direction (§10 Q18), and records what the census measured
 from bone positions (§12). The draft was written from the owner's research note
 of 2026-11-27 and from measurements of the installed game archives and of HEAD
@@ -223,8 +224,9 @@ down when it is low, and also still where the clip travels. In Oblivion, Fallout
 3 and Fallout 4, every footfall label with a landing within 100 ms of it has the
 named foot's, and the labels come after the rule's touchdown by a median of 50
 to 70 ms. Skyrim, checked by height alone because its gaits carry no travel,
-reads the same way for 32 of 34 labels. **New Vegas does not:** in three of its
-gaits, the forward walk among them, more labels sit with the other foot. Whether
+reads the same way for 32 of 34 labels. **New Vegas does not:** in four of its
+gaits, the forward walk among them, more labels sit with the other foot (the
+left walk joined once #7444's import fix let it be checked). Whether
 a lag of that size confirms a label for MOT-DATA-002 is the Phase 0 design's to
 state. Some strafe and run gaits of the KF games never hold a foot still against
 their travel and are left out. The Skyrim horse's `FootFront` and `FootBack`
@@ -854,7 +856,7 @@ must record its baseline first.
 
 | # | **Phase 0: verify** | Blocks | Settled by |
 |---|---|---|---|
-| V1 | When `Enum: Left` / `Enum: Right` fire against foot contact, per KF game, and what share of locomotion clips carry them | MOT-DATA-002 | The census, comparing event times with foot-bone height; CS and GECK wiki; census, 2026-11-28, closed: labels name the landing foot in Oblivion and Fallout 3, and do not in three New Vegas gaits (§3.5) |
+| V1 | When `Enum: Left` / `Enum: Right` fire against foot contact, per KF game, and what share of locomotion clips carry them | MOT-DATA-002 | The census, comparing event times with foot-bone height; CS and GECK wiki; census, 2026-11-28, closed: labels name the landing foot in Oblivion and Fallout 3, and do not in four New Vegas gaits (§3.5) |
 | V2 | The same for `FootLeft` / `FootRight` on Skyrim and Fallout 4, and what the Skyrim horse's `FootFront` / `FootBack` mark | MOT-DATA-002, MOT-LEG-006 | As V1; CK and Fallout 4 CK wiki; closed 2026-11-28: Skyrim and Fallout 4 labels name the landing foot where one lands; the horse's name the front or rear pair in most cases (§3.5) |
 | V3 | The displacement source of every base-set clip | MOT-DATA-004 | The census; closed 2026-11-28 for every clip the engine can read |
 | V4 | Skyrim's bound-animation text format, and how a block names its clip | MOT-DATA-004 | An external format description checked against the shipped files; else a declared gap |
@@ -1136,3 +1138,4 @@ in Q8, this draft did not re-fetch them.
 | 4 | 2026-11-28 | Review round 1 folded in: KF `Blend` keys, Fallout 4 mover speed, census and engine-state corrections, the US11995754B2 summary; `not built` can no longer close a phase; metric definitions and the §8.1 limits table; traversal, stair, reaction, behaviour-graph and replay checks; collider, pose-layer, disposition and goal conflicts; phase order; adds MOT-SIM-007, -008, MOT-DATA-007, MOT-GAIT-014 to -016, MOT-FT-010, MOT-TRV-011, V18 to V21, S8 to S10. Promise changes follow the owner's 2026-11-28 acceptance of the review's recommendations (Q11 to Q16; Q4 and Q10), given before this wording was written. Left out as not covered by it: a turn-rate bound, toe and ankle foot pivots, a horse body-penetration check, and NPC footsteps | claude: revise |
 | 5 | 2026-11-28 | At the owner's request, a turn rate limit (MOT-GAIT-017, -018) and a horse body-penetration check (MOT-LEG-007), recorded as Q17, with V22. The §3.4 to §3.6 tables give way to the generated census (MOT-DX-005), which adds the sprint footfall labels; V3 and V5 are marked closed. This wording, like revision 4's, has not been approved by the owner | claude: revise |
 | 6 | 2026-11-28 | On the owner's direction against physically impossible horses: a maximum tilt (MOT-LEG-008, and MOT-LEG-004 now capped by it), a walkable-slope limit by any route (MOT-LEG-009) and no standing past it (MOT-LEG-010), Q18, V23 and S11; riding stays out and inherits the limits. As written before, MOT-LEG-004 required the body to follow any slope with no maximum. Census bone results recorded: footfall labels (New Vegas unconfirmed), V1, V2, V11 and V18 closed, V16 open. This wording has not been approved by the owner | claude: revise |
+| 7 | 2026-11-28 | Census regenerated after #7444, which imports the `NonAccum` bone's constant rotation: the New Vegas left walk now passes the pose check, so New Vegas footfall labels disagree in four gaits, not three (§3.5, V1). No requirement changed | — |
