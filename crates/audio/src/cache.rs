@@ -1,7 +1,7 @@
 //! Sound loaders and the `SoundCache` / `VoiceSoundCache` resources.
 
 use super::*;
-use crate::fuz::MAX_PCM_BYTES;
+use crate::fuz::{MAX_LIP_BYTES, MAX_PCM_BYTES, voice_container};
 use byroredux_xwma::{Decoder, Error as XwmaError, Metadata};
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::io::{Error, ErrorKind};
@@ -403,6 +403,19 @@ impl SoundCache {
 
 impl Resource for SoundCache {}
 
+/// Decoded dialogue segment and its optional lip payload.
+#[derive(Clone)]
+pub struct DialogueVoice {
+    pub sound: Arc<StaticSoundData>,
+    pub lip: Option<Arc<[u8]>>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum VoiceKey {
+    Sound(String),
+    Dialogue(String),
+}
+
 /// #5382 — byte-budgeted LRU cache for dialogue voice lines.
 ///
 /// [`SoundCache`] is process-lifetime by design: its consumers (combat
@@ -420,7 +433,7 @@ impl Resource for SoundCache {}
 /// the cache write guard, preserving the #5383 cache→provider lock
 /// order), with two bounds the shared cache lacks:
 ///
-/// - decoded PCM is evicted least-recently-used once `bytes_estimate`
+/// - decoded PCM and lip data are evicted least-recently-used once `bytes_estimate`
 ///   exceeds the budget (default 64 MiB ≈ one recent conversation's
 ///   worth of lines); playing handles keep their own `Arc` clone alive,
 ///   exactly like [`SoundCache::clear`].
@@ -431,9 +444,9 @@ impl Resource for SoundCache {}
 pub struct VoiceSoundCache {
     pub(crate) budget_bytes: usize,
     /// LRU order — index 0 is most recently used.
-    pub(crate) entries: Vec<(String, Arc<StaticSoundData>, usize)>,
+    entries: Vec<(VoiceKey, DialogueVoice, usize)>,
     pub(crate) resident_bytes: usize,
-    pub(crate) negatives: std::collections::HashSet<String>,
+    negatives: std::collections::HashSet<VoiceKey>,
     failures: SoundFailures,
 }
 
@@ -489,33 +502,73 @@ impl VoiceSoundCache {
     where
         F: FnOnce() -> std::io::Result<Option<Vec<u8>>>,
     {
-        let key = path.to_ascii_lowercase();
+        self.load(path, VoiceKey::Sound(path.to_ascii_lowercase()), || {
+            Ok(loader()?.map(|bytes| (bytes, None)))
+        })
+        .map(|voice| voice.sound)
+    }
+
+    /// Decode a voice asset and retain its sidecar or its embedded FUZE lip data.
+    /// Dialogue entries include the result of the lip lookup, independently of
+    /// audio-only requests for the same path.
+    pub fn get_or_load_dialogue<F>(&mut self, path: &str, loader: F) -> Option<DialogueVoice>
+    where
+        F: FnOnce() -> Option<(Vec<u8>, Option<Vec<u8>>)>,
+    {
+        self.load(path, VoiceKey::Dialogue(path.to_ascii_lowercase()), || {
+            let Some((audio, sidecar)) = loader() else {
+                return Ok(None);
+            };
+            let bounded = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_LIP_BYTES;
+            let mut lip = sidecar.filter(|bytes| bounded(bytes)).map(Arc::from);
+            let audio = match voice_container(&audio)? {
+                Some(container) => {
+                    if lip.is_none() && bounded(container.lip) {
+                        lip = Some(Arc::from(container.lip));
+                    }
+                    container.xwma.to_vec()
+                }
+                None => audio,
+            };
+            Ok(Some((audio, lip)))
+        })
+    }
+
+    fn load(
+        &mut self,
+        path: &str,
+        key: VoiceKey,
+        loader: impl FnOnce() -> std::io::Result<Option<(Vec<u8>, Option<Arc<[u8]>>)>>,
+    ) -> Option<DialogueVoice> {
         if let Some(i) = self.entries.iter().position(|(k, ..)| *k == key) {
-            let (k, sound, bytes) = self.entries.remove(i);
-            self.entries.insert(0, (k, sound.clone(), bytes));
-            return Some(sound);
+            let (key, voice, bytes) = self.entries.remove(i);
+            self.entries.insert(0, (key, voice.clone(), bytes));
+            return Some(voice);
         }
         if self.negatives.contains(&key) {
             return None;
         }
-        let sound = match loader() {
-            Ok(bytes) => bytes.and_then(|bytes| self.failures.decode(path, bytes)),
+        let voice = match loader() {
+            Ok(asset) => asset.and_then(|(bytes, lip)| {
+                let sound = Arc::new(self.failures.decode(path, bytes)?);
+                Some(DialogueVoice { sound, lip })
+            }),
             Err(error) => {
                 self.failures.record(path, &error);
                 None
             }
         };
-        match sound {
-            Some(sound) => {
-                let pcm_bytes = sound.frames.len() * std::mem::size_of::<kira::Frame>();
-                self.resident_bytes += pcm_bytes;
-                let arc = Arc::new(sound);
-                self.entries.insert(0, (key, Arc::clone(&arc), pcm_bytes));
+        match voice {
+            Some(voice) => {
+                let bytes = voice.sound.frames.len() * std::mem::size_of::<kira::Frame>()
+                    + voice.lip.as_deref().map_or(0, <[u8]>::len);
+                self.resident_bytes += bytes;
+                self.entries.insert(0, (key, voice.clone(), bytes));
                 while self.resident_bytes > self.budget_bytes && self.entries.len() > 1 {
                     let (_, _, evicted) = self.entries.pop().expect("len > 1 checked above");
                     self.resident_bytes -= evicted;
                 }
-                Some(arc)
+                Some(voice)
             }
             None => {
                 self.remember_negative(key);
@@ -524,7 +577,7 @@ impl VoiceSoundCache {
         }
     }
 
-    pub(crate) fn remember_negative(&mut self, key: String) {
+    fn remember_negative(&mut self, key: VoiceKey) {
         if self.negatives.len() >= VOICE_NEGATIVE_CAP {
             self.negatives.clear();
         }
@@ -547,10 +600,7 @@ impl VoiceSoundCache {
         self.negatives.len()
     }
 
-    /// Resident decoded PCM, same accounting as
-    /// [`SoundCache::bytes_estimate`]. Bounded by the budget by
-    /// construction; a value pinned at the budget with `len()` still
-    /// growing is the signal the LRU is churning.
+    /// Resident decoded PCM and lip bytes.
     pub fn bytes_estimate(&self) -> usize {
         self.resident_bytes
     }

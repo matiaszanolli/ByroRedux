@@ -12,14 +12,16 @@
 /// Static xWMA decoded PCM limit and default voice cache budget (64 MiB).
 pub const MAX_PCM_BYTES: usize = 64 * 1024 * 1024;
 
+/// Per-segment limit for retained lip data, whether embedded or standalone.
+pub const MAX_LIP_BYTES: usize = 1024 * 1024;
+
 /// A parsed FUZE container: the `.lip` payload and the whole embedded
 /// `RIFF`/`XWMA` image (it is a complete RIFF file of its own).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FuzContainer<'a> {
     /// The `FUZE` header's version field (1 on every observed file).
     pub version: u32,
-    /// The raw `.lip` sync bytes — exposed verbatim; no consumer yet
-    /// (mouth animation is unstarted), but the range is validated.
+    /// The raw sync bytes, with a validated range in the container.
     pub lip: &'a [u8],
     /// The complete `RIFF`/`XWMA` audio stream.
     pub xwma: &'a [u8],
@@ -53,16 +55,22 @@ pub fn parse_fuz(data: &[u8]) -> Option<FuzContainer<'_>> {
 
 /// Extract the xWMA image from a FUZE-marked voice asset. Pass other voice formats through.
 pub fn voice_payload(bytes: Vec<u8>) -> std::io::Result<Vec<u8>> {
-    if !bytes.starts_with(b"FUZE") {
+    let Some(container) = voice_container(&bytes)? else {
         return Ok(bytes);
+    };
+    Ok(container.xwma.to_vec())
+}
+
+pub(crate) fn voice_container(bytes: &[u8]) -> std::io::Result<Option<FuzContainer<'_>>> {
+    if !bytes.starts_with(b"FUZE") {
+        return Ok(None);
     }
-    let container = parse_fuz(&bytes).ok_or_else(|| {
+    parse_fuz(bytes).map(Some).ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "invalid FUZE container or missing RIFF/XWMA",
         )
-    })?;
-    Ok(container.xwma.to_vec())
+    })
 }
 
 #[cfg(test)]

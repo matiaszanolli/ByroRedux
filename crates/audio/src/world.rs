@@ -47,6 +47,7 @@ pub(crate) const SEND_TRACK_CAPACITY: usize = 32;
 pub(crate) struct ActiveSound {
     pub(crate) source: SoundSource,
     pub(crate) handle: StaticSoundHandle,
+    pub(crate) lip: Option<Arc<[u8]>>,
     pub(crate) track: SpatialTrackHandle,
     /// The position (audio-space metres) the spatial track was last
     /// placed at — initialised from the dispatch position so a
@@ -128,6 +129,7 @@ pub(crate) fn orphaned_anchored_entity(source: &SoundSource, has_global_transfor
 /// `&mut World` (Systems) can still trigger sounds.
 pub(crate) struct PendingOneShot {
     pub(crate) sound: Arc<StaticSoundData>,
+    pub(crate) lip: Option<Arc<[u8]>>,
     pub(crate) position: Vec3,
     pub(crate) attenuation: Attenuation,
     pub(crate) volume: f32,
@@ -434,7 +436,15 @@ impl AudioWorld {
         attenuation: Attenuation,
         volume: f32,
     ) {
-        self.queue_oneshot(SoundSource::Detached, sound, position, attenuation, volume, true);
+        self.queue_oneshot(PendingOneShot {
+            source: SoundSource::Detached,
+            sound,
+            lip: None,
+            position,
+            attenuation,
+            volume,
+            positional: true,
+        });
     }
 
     /// #6437 — as [`Self::play_oneshot`] for a sound that is not placed in the
@@ -454,14 +464,15 @@ impl AudioWorld {
         position: Vec3,
         volume: f32,
     ) {
-        self.queue_oneshot(
-            SoundSource::Detached,
+        self.queue_oneshot(PendingOneShot {
+            source: SoundSource::Detached,
             sound,
+            lip: None,
             position,
-            Attenuation::default(),
+            attenuation: Attenuation::default(),
             volume,
-            false,
-        );
+            positional: false,
+        });
     }
 
     /// #5410 — as [`Self::play_oneshot`], but the dispatched sound is
@@ -483,38 +494,57 @@ impl AudioWorld {
         attenuation: Attenuation,
         volume: f32,
     ) {
-        self.queue_oneshot(
-            SoundSource::Anchored(entity),
+        self.queue_oneshot(PendingOneShot {
+            source: SoundSource::Anchored(entity),
             sound,
+            lip: None,
             position,
             attenuation,
             volume,
-            true,
-        );
+            positional: true,
+        });
     }
 
-    /// The shared tail of [`Self::play_oneshot`] / [`Self::play_oneshot_following`]: claim a
-    /// queue slot (dropping the oldest at the cap) and queue the play from `source`.
-    pub(crate) fn queue_oneshot(
+    /// Schedule a response segment and keep its lip data with the speaker's
+    /// sound for the same lifetime.
+    pub fn play_dialogue_segment(
         &mut self,
-        source: SoundSource,
-        sound: Arc<StaticSoundData>,
+        speaker: EntityId,
+        voice: &DialogueVoice,
         position: Vec3,
-        attenuation: Attenuation,
-        volume: f32,
-        positional: bool,
+        delay_secs: f64,
     ) {
-        if !self.oneshot_slot_ready() {
-            return;
-        }
-        self.pending_oneshots.push_back(PendingOneShot {
-            sound,
+        self.queue_oneshot(PendingOneShot {
+            source: SoundSource::Anchored(speaker),
+            sound: with_start_delay(&voice.sound, delay_secs),
+            lip: voice.lip.clone(),
             position,
-            attenuation,
-            volume,
-            positional,
-            source,
+            attenuation: Attenuation::default(),
+            volume: 1.0,
+            positional: true,
         });
+    }
+
+    /// Lip bytes and audio position in seconds for the speaker's current
+    /// segment. A delayed segment has position zero until its audio starts.
+    pub fn dialogue_lip_sync(&self, speaker: EntityId) -> Option<(&[u8], f64)> {
+        self.active_sounds.iter().rev().find_map(|sound| {
+            if !matches!(sound.source, SoundSource::Anchored(entity) if entity == speaker)
+                || sound.stop_issued
+                || sound.handle.state() == PlaybackState::Stopped
+            {
+                return None;
+            }
+            let position = sound.handle.position();
+            let lip = sound.lip.as_deref()?;
+            (position > 0.0).then_some((lip, position))
+        })
+    }
+
+    fn queue_oneshot(&mut self, pending: PendingOneShot) {
+        if self.oneshot_slot_ready() {
+            self.pending_oneshots.push_back(pending);
+        }
     }
 
     /// #5410 — fade out every active sound coupled to `entity` (both the

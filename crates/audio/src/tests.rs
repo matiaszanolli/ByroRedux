@@ -2022,6 +2022,50 @@ fn anchored_voice_follows_survives_prune_and_stops() {
 
 // ---------------------------------------------------------------------------
 // VoiceSoundCache (#5382)
+
+#[test]
+#[ignore = "needs a working audio device"]
+fn dialogue_lip_sync_tracks_delayed_segments_and_stops_with_the_voice() {
+    let audio = AudioWorld::new();
+    assert!(audio.is_active(), "requires an audio device");
+    let mut world = World::new();
+    let listener = world.spawn();
+    world.insert(listener, AudioListener);
+    world.insert(listener, GlobalTransform::IDENTITY);
+    let speaker = world.spawn();
+    world.insert(speaker, GlobalTransform::IDENTITY);
+    world.insert_resource(audio);
+
+    let sound = Arc::new(load_sound_from_bytes(wav_bytes(12_000)).unwrap());
+    let duration = sound.duration().as_secs_f64();
+    {
+        let mut audio = world.resource_mut::<AudioWorld>();
+        for (marker, delay) in [(1, 0.0), (2, duration)] {
+            let voice = DialogueVoice { sound: Arc::clone(&sound), lip: Some(Arc::from([marker])) };
+            audio.play_dialogue_segment(speaker, &voice, Vec3::ZERO, delay);
+        }
+        assert!(audio.dialogue_lip_sync(speaker).is_none(), "queued clips have no playhead yet");
+    }
+
+    for marker in [1, 2] {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            audio_system(&world, 0.01);
+            if let Some((lip, seconds)) = world.resource::<AudioWorld>().dialogue_lip_sync(speaker)
+                && lip == [marker]
+            {
+                assert!(seconds > 0.0 && seconds <= duration);
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "never observed segment {marker}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    let mut audio = world.resource_mut::<AudioWorld>();
+    assert!(audio.stop_sounds_for(speaker, 150.0) >= 1);
+    assert!(audio.dialogue_lip_sync(speaker).is_none());
+}
 // ---------------------------------------------------------------------------
 
 /// Minimal 16-bit mono PCM WAV — symphonia's probe decodes it through the
@@ -2090,6 +2134,29 @@ fn voice_cache_decodes_fuz_xwma_and_preserves_lip_bytes() {
             .iter()
             .all(|frame| *frame == Frame::from_mono(0.0))
     );
+}
+
+#[test]
+fn dialogue_cache_accounts_for_lip_data_and_keeps_audio_only_requests_separate() {
+    let mut cache = VoiceSoundCache::with_budget(100);
+    let path = "sound/voice/line.wav";
+    assert!(cache.get_or_load(path, || None).is_none());
+
+    let lip = vec![1; 10];
+    let entry = cache
+        .get_or_load_dialogue(path, || Some((wav_bytes(6), Some(lip.clone()))))
+        .expect("the audio-only negative does not shadow dialogue");
+    let hit = cache
+        .get_or_load_dialogue("SOUND/VOICE/LINE.WAV", || panic!("dialogue cache hit"))
+        .unwrap();
+    assert!(Arc::ptr_eq(&entry.sound, &hit.sound));
+    assert_eq!(hit.lip.as_deref(), Some(lip.as_slice()));
+    assert_eq!(cache.bytes_estimate(), 6 * size_of::<Frame>() + lip.len());
+
+    cache
+        .get_or_load_dialogue("sound/voice/other.wav", || Some((wav_bytes(6), Some(lip))))
+        .unwrap();
+    assert_eq!(cache.len(), 1, "the lip bytes count toward LRU eviction");
 }
 
 #[test]

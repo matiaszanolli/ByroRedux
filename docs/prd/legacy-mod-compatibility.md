@@ -1,6 +1,8 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-11-24). Revision 54 serves SKSE's `Actor` equipment reads (`GetWornForm`, `GetEquippedObject`, the item
+**Status**: ACTIVE (2026-11-28). Revision 56 resolves standalone lip data with dialogue audio.
+Revision 55 fixes loose-only sound and voice lookup and records the shipped xWMA routes.
+Revision 54 serves SKSE's `Actor` equipment reads (`GetWornForm`, `GetEquippedObject`, the item
 ids, `IsSwimming`). Revision 53 serves SKSE's `ModEvent` handle builder (saved, format v153). Revision 52 serves SKSE's mod events in the Papyrus VM, on the engine's shared mod-event
 bus (saved registrations, format v152). Revision 51 serves SKSE's and F4SE's key, control and menu registrations and SKSE's
 `Input` key state (saved, format v151). Revision 50 serves SKSE's `Form` reads (type, name, weight, keywords, world model)
@@ -214,8 +216,8 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 | A4 | Archive invalidation (bInvalidateOlderFiles, redirection archives) | FO3/FNV/Oblivion texture mods | D2 | Obl, FO3, FNV | Loose files always win in this engine, so the INI flag and the redirection archive are ignored with a note. ([geck.uesp.net](https://geck.uesp.net/wiki/BSA_Files); [en.uesp.net](https://en.uesp.net/wiki/Oblivion_Mod:BSAs_and_Archive_Invalidation); §5.3 LMC-AST-004) | 1 |
 | A5 | DDS textures from mod tooling | all texture mods | D1 | all | Formats are decoded in crates/renderer/src/vulkan/dds.rs; the mod corpus gates the rest. (§3.1 A5) | 1 |
 | A6 | NIF meshes from mod tooling (NifSkope, Blender, 3ds Max exporters) | all mesh mods | D1 | all | The NIF parser is the input; mod NIFs join the parse corpus. (§3.1 A6) | 1 |
-| A7 | Sound / voice / lip (.wav, .mp3, .ogg, .fuz, .lip) | voiced mods | D1 | all | M44 audio plays .wav, .ogg and .mp3 (symphonia); a .fuz voice line decodes its xWMA through the host's ffmpeg (#5912); the .fuz header bug is tracked as #6480. xWMA effects and music are A7.xwma. (§3.1 A7; #6480; #5912) | 2 |
-| A7.xwma | xWMA effects and music (.xwm) | Fallout 4 and Skyrim sound and music mods | D5 → D1 | Sky, FO4 | unsupported: the effect decoder (symphonia: wav, ogg, mp3, flac) has no xWMA codec and music marks .xwm unresolved; the vanilla archives ship 6,463 xWMA effects of Fallout 4's 8,410 sounds and all of Skyrim's (269) and Fallout 4's (459) music, so they are silent too. Tracked as the xWMA decoder PRD the owner called for (2026-11-13, game-music MUS-NG-001). ([game-music.md MUS-NG-001](../prd/game-music.md MUS-NG-001); [p2-combat-anim-sound-fixture.md](../engine/p2-combat-anim-sound-fixture.md); LMC-AST-009) | 1 |
+| A7 | Sound / voice / lip (.wav, .mp3, .ogg, .fuz, .lip) | voiced mods | D1 | all | M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. Facial-animation curves are not applied yet. Standalone xWMA effects and music are A7.xwma. (LMC-AST-009; [dialogue-trees.md](../engine/dialogue-trees.md); #7415) | 4 |
+| A7.xwma | xWMA effects and music (.xwm) | Fallout 4 and Skyrim sound and music mods | D5 → D1 | Sky, FO4 | The shared decoder plays xWMA effects and streams Skyrim and Fallout 4 music. Loose and archived effects pass provider tests, and vanilla music passes the live gates. Promotion to D1 awaits mod corpus conformance. ([xwma-decoding.md](../engine/xwma-decoding.md); LMC-AST-009; #7414; #7416) | 2 |
 | A8 | SpeedTree .spt replacements | Oblivion/FO3/FNV tree mods | D1 | Obl, FO3, FNV | crates/spt reads them and imports billboards. (§3.1 A8) | 1 |
 | A9 | FaceGen data (facegendata/) overrides | NPC overhauls | D1 | all | M41 FaceGen reads the data. (§3.1 A9) | 1 |
 | A10.assets | LOD-generator outputs: generated plugins, object / tree / grass LOD meshes and textures, TexGen output, xLODGen terrain LOD | DynDOLOD, TexGen, xLODGen | D1 | Sky, FO4 | The .bto / .btr ladder (M35) consumes generated static LOD like vanilla LOD, until engine-side LOD generation (M53) makes it redundant. ([dyndolod.info](https://dyndolod.info/Help/Generation-Instructions); §3.1 A10) | 1 |
@@ -837,16 +839,17 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
   parser cannot recover is a parser bug, not a mod bug, unless the file is
   provably malformed.
 - **LMC-AST-009.** Every audio container the games accept (`.wav`, `.xwm`,
-  `.mp3` for Oblivion, `.fuz`, `.lip`) loads from loose or archived mod
+  `.mp3` for Oblivion, `.fuz`, `.lip`) MUST load from loose or archived mod
   content with the same precedence as other assets.
-  Not met for `.xwm` (measured 2026-11-23, catalog A7.xwma, D5): the effect
-  decoder (symphonia, built with wav, ogg, mp3 and flac) has no xWMA codec,
-  and music marks `.xwm` unresolved (game-music MUS-NG-001). The vanilla
-  archives ship 6,463 xWMA effects of Fallout 4's 8,410 sounds, and all of
-  Skyrim's (269) and Fallout 4's (459) music, so those are silent along with
-  any mod's `.xwm`. A `.fuz` voice line decodes its xWMA through the host's
-  `ffmpeg` (#5912); `.wav`, `.ogg` and `.mp3` decode. The decoder is the
-  xWMA PRD the owner called for (2026-11-13).
+  The [xWMA decoder](../engine/xwma-decoding.md) plays standalone effects and
+  music and decodes the xWMA inside a `.fuz` voice line in process. Dialogue and
+  combat effects can resolve loose assets when the profile supplies zero sound
+  archives. A dialogue regression test resolves and decodes the same `.fuz` path
+  loose, archived and with both copies present, when the loose copy wins.
+  Dialogue resolves the matching `.lip` through the same loose and archive
+  tiers. It retains the selected payload with each response segment and exposes
+  it alongside that segment's audio position. Facial animation and mod corpus
+  conformance remain open.
 - **LMC-AST-010 — Mod-root order.** A profile has one loose root per mod,
   and the profile MUST carry those roots as an ordered list, independent of
   plugin order. That order resolves loose-versus-loose conflicts: the later
@@ -1731,3 +1734,5 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 52 | 2026-11-24 | LMC-SCR-004 catalog growth: SKSE64's `RegisterForModEvent` / `UnregisterForModEvent` / `UnregisterForAllModEvents` / `SendModEvent` in the Papyrus VM (object-wide registrations, a second replacing the callback; the callback receives `(eventName, strArg, numArg, sender)` or a `ModEvent` builder's pushed values), saved as SKSE's co-save keeps them (format v152); sends are published on the engine's shared mod-event bus under the script source's principal and the host's dispatch copies every legacy mod event to the VM, so the VM, the provider lane and guests hear each other (direct delivery without a host). Served: SKSE64 87 of 804 ([design](../engine/extender-catalog.md) §11) | — |
 | 53 | 2026-11-24 | LMC-SCR-004 catalog growth: SKSE64's `ModEvent.Create` / `PushBool` / `PushInt` / `PushFloat` / `PushString` / `PushForm` / `Send` / `Release` in the Papyrus VM, on the SDK's builder table (one session store, bounded) and the shared mod-event bus: `Send` publishes the pushed values under the script source's principal and the callback receives them; the builders are saved as SKSE's object storage is (format v153). Alias and reference scripts register through the same self calls, and a helper registers another quest, reference or alias for a mod event (`akReceiver.RegisterForModEvent`, as Campfire's shared scripts do). Served: SKSE64 93 of 804 ([design](../engine/extender-catalog.md) §11) | — |
 | 54 | 2026-11-24 | LMC-SCR-004 catalog growth: SKSE64's `Actor.GetWornForm` / `GetWornItemId` / `GetEquippedObject` / `GetEquippedItemId` / `IsSwimming` on Skyrim from the worn slots, the hand model and the inventory (a mask shares a bit with the worn item's slots; slot 0 is the left hand, 2 the voice, any other the right; item ids are SKSE's `HashItemId`, the CRC-32 of the name continued from the plugin-local object id, checked against `zlib.crc32`); the voice slot, `addedSpells`, `IsAIEnabled` and `Utility.GetINI*` declared gaps with their reasons. Served: SKSE64 98 of 804 ([design](../engine/extender-catalog.md) §12) | — |
+| 55 | 2026-11-28 | LMC-AST-009 (#6670): a loose-only sound provider serves dialogue and combat effects. The dialogue cache decodes a loose `.fuz` without sound archives and prefers it to an archived copy. Catalog reasons now describe the shipped xWMA effects, music and voice routes. | — |
+| 56 | 2026-11-28 | LMC-AST-009 (#6670): dialogue accepts standalone lip sidecars and embedded FUZE lip data, retains the winning payload with the decoded segment, and exposes it at the audio playhead. Skyrim-era dialogue also accepts an uncompressed WAV fallback. | — |

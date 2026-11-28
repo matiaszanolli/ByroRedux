@@ -78,6 +78,10 @@ use byroredux_plugin::esm::records::misc::dialogue::InfoRecord;
 
 use crate::asset_provider::audio::SoundArchiveProvider;
 
+#[cfg(test)]
+#[path = "../../../crates/xwma/tests/support/fixture.rs"]
+mod xwma_fixture;
+
 /// Quest-part length of a voice file name (#5395).
 const VOICE_QUEST_CHARS: usize = 10;
 /// Combined quest + topic length of a voice file name (#5395).
@@ -138,7 +142,7 @@ fn truncated_voice_path(
 }
 
 /// Candidate archive paths for one Skyrim / FO4 / FO76 response segment
-/// (#5912): the FO3/FNV name shape with the `.fuz` extension, and one
+/// (#5912): the FO3/FNV name shape with `.fuz` first and a WAV fallback, and one
 /// relaxation the FO3/FNV census never needed — ONE of the two EDID
 /// segments may be empty (SE census: `dialoguegenericscenedog01__
 /// 0005b1b6_1.fuz`, a generic line authored with a bare quest EDID and
@@ -158,7 +162,9 @@ pub(crate) fn fuz_voice_path_candidates(
     if quest_edid.is_empty() && topic_edid.is_empty() {
         return Vec::new();
     }
-    vec![truncated_voice_path(plugin, voice_type, quest_edid, topic_edid, local_id, response, "fuz")]
+    let fuz = truncated_voice_path(plugin, voice_type, quest_edid, topic_edid, local_id, response, "fuz");
+    let wav = format!("{}.wav", fuz.trim_end_matches(".fuz"));
+    vec![fuz, wav]
 }
 
 /// Candidate archive paths for one Oblivion response segment (#5526):
@@ -249,11 +255,11 @@ fn resolve_voice_segments(
     responses: &[u8],
     // The per-game archive-path convention for one response number.
     candidates_for: &dyn Fn(u8) -> Vec<String>,
-) -> Option<Vec<std::sync::Arc<byroredux_audio::Sound>>> {
+) -> Option<Vec<byroredux_audio::DialogueVoice>> {
     let mut sounds = Vec::with_capacity(responses.len());
     {
         // #5383 — cache → provider, `combat_anim`'s order: the loader
-        // reads the archive provider INSIDE `get_or_try_load`, under the
+        // reads the archive provider inside `get_or_load_dialogue`, under the
         // cache write guard. The pre-fix shape took the provider read
         // first and the cache write under it — the reverse edge — so the
         // type-keyed lock-order graph recorded both directions across the
@@ -263,17 +269,8 @@ fn resolve_voice_segments(
         for (segment, &response) in responses.iter().enumerate() {
             let candidates = candidates_for(response);
             let sound = candidates.iter().find_map(|path| {
-                cache.get_or_try_load(path, || {
-                    let Some(provider) = world.try_resource::<SoundArchiveProvider>() else {
-                        return Ok(None);
-                    };
-                    if provider.is_empty() {
-                        return Ok(None);
-                    }
-                    provider
-                        .extract(path)
-                        .map(byroredux_audio::fuz::voice_payload)
-                        .transpose()
+                cache.get_or_load_dialogue(path, || {
+                    world.try_resource::<SoundArchiveProvider>()?.extract_dialogue(path)
                 })
             });
             let Some(sound) = sound else {
@@ -446,21 +443,13 @@ pub(crate) fn play_line_voice(
     let mut total = 0.0;
     {
         let mut audio = world.try_resource_mut::<byroredux_audio::AudioWorld>()?;
-        for sound in &sounds {
-            let duration = sound.duration().as_secs_f64();
-            let at = byroredux_audio::with_start_delay(sound, total);
+        for voice in &sounds {
             // #5410 — entity-anchored, not fire-and-forget: the follow
             // pass repositions each segment's track at the NPC while it
             // talks, and `stop_sounds_for` gives the conversation-close
             // path a handle to cut the line with.
-            audio.play_oneshot_following(
-                npc,
-                at,
-                position,
-                byroredux_audio::Attenuation::default(),
-                1.0,
-            );
-            total += duration;
+            audio.play_dialogue_segment(npc, voice, position, total);
+            total += voice.sound.duration().as_secs_f64();
         }
     }
     log::info!(
@@ -514,10 +503,10 @@ mod tests {
             0x000B_3E33,
             1,
         );
-        assert_eq!(
-            paths,
-            vec!["sound\\voice\\skyrim.esm\\maleguard\\da02_da02steward_000b3e33_1.fuz"]
-        );
+        assert_eq!(paths, [
+            "sound\\voice\\skyrim.esm\\maleguard\\da02_da02steward_000b3e33_1.fuz",
+            "sound\\voice\\skyrim.esm\\maleguard\\da02_da02steward_000b3e33_1.wav",
+        ]);
         // The boundary: 25 combined chars is the FULL shape (the rule
         // cuts only over 25).
         let paths = fuz_voice_path_candidates(
@@ -529,8 +518,8 @@ mod tests {
             1,
         );
         assert_eq!(
-            paths,
-            vec!["sound\\voice\\skyrim.esm\\femalenord\\wimourning_wimourningadult_00029733_1.fuz"]
+            paths[0],
+            "sound\\voice\\skyrim.esm\\femalenord\\wimourning_wimourningadult_00029733_1.fuz"
         );
         // Over 25: quest cut to 10, topic to the remainder.
         let paths = fuz_voice_path_candidates(
@@ -542,8 +531,8 @@ mod tests {
             1,
         );
         assert_eq!(
-            paths,
-            vec!["sound\\voice\\skyrim.esm\\maleuniqueancano\\dialoguewi_dialoguewinterh_00087993_1.fuz"]
+            paths[0],
+            "sound\\voice\\skyrim.esm\\maleuniqueancano\\dialoguewi_dialoguewinterh_00087993_1.fuz"
         );
         // A bare-quest generic line: one empty segment composes (the
         // authored file really carries the double underscore).
@@ -556,8 +545,8 @@ mod tests {
             1,
         );
         assert_eq!(
-            paths,
-            vec!["sound\\voice\\skyrim.esm\\malecoward\\dialoguegenericscenedog01__0005b1b6_1.fuz"]
+            paths[0],
+            "sound\\voice\\skyrim.esm\\malecoward\\dialoguegenericscenedog01__0005b1b6_1.fuz"
         );
         // A line with neither EDID has no authored shape.
         assert!(fuz_voice_path_candidates("skyrim.esm", "v", "", "", 0x1AB, 1).is_empty());
@@ -732,9 +721,12 @@ mod tests {
             3,
         )
         .remove(0);
-        let bytes = provider.extract(&path).unwrap_or_else(|| panic!("{path} is not in the archive"));
-        let sound = byroredux_audio::load_sound_from_bytes(bytes).expect("the .mp3 decodes");
-        assert!(sound.duration().as_secs_f64() > 0.0);
+        let mut cache = byroredux_audio::VoiceSoundCache::default();
+        let voice = cache
+            .get_or_load_dialogue(&path, || provider.extract_dialogue(&path))
+            .expect("the .mp3 decodes");
+        assert!(voice.sound.duration().as_secs_f64() > 0.0);
+        assert!(voice.lip.is_some(), "the archived .lip accompanies the .mp3");
     }
 
     #[test]
@@ -835,6 +827,125 @@ mod tests {
         assert!(voiced.is_none(), "an empty archive voices nothing");
         // And the pairing does not panic under BYRO_LOCK_ORDER_CHECK=1 —
         // that is this test's role in the detector lane.
+    }
+
+    #[test]
+    fn mod_fuz_voice_resolves_loose_without_archives_and_overrides_archived_voice() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("LooseVoice");
+        let plugin = "dialogue.esp";
+        let candidates = |response| {
+            fuz_voice_path_candidates(plugin, "maleguard", "Quest", "Topic", 0x1234, response)
+        };
+        let key = candidates(1).remove(0);
+        let loose_path = root.join(key.replace('\\', "/"));
+        std::fs::create_dir_all(loose_path.parent().unwrap()).unwrap();
+
+        let frames = 6_144;
+        let fuz = |lip_marker: u8| {
+            let xwma = xwma_fixture::stream(&xwma_fixture::format(1), frames);
+            let mut bytes = b"FUZE\x01\0\0\0\x04\0\0\0".to_vec();
+            bytes.extend_from_slice(&[lip_marker, 0, 0, 0]);
+            bytes.extend_from_slice(&xwma);
+            bytes
+        };
+        let loose = fuz(1);
+        std::fs::write(&loose_path, &loose).unwrap();
+        let archive = tmp.path().join("Dialogue - Voices.ba2");
+        let archived = fuz(2);
+        let lip_key = key.replace(".fuz", ".lip");
+        let archived_lip = b"archived standalone";
+        crate::asset_provider::tests::write_ba2(
+            &archive,
+            &[(&key, &archived, false), (&lip_key, archived_lip, false)],
+        );
+
+        let loose_args = [
+            crate::mod_roots::LOOSE_ROOT_FLAG.to_owned(),
+            root.to_string_lossy().into_owned(),
+        ];
+        let archive_args = [
+            "--sounds-bsa".to_owned(),
+            archive.to_string_lossy().into_owned(),
+        ];
+        let both = [archive_args.as_slice(), loose_args.as_slice()].concat();
+        let overlay = tmp.path().join("LipOverride");
+        let overlay_path = overlay.join(lip_key.replace('\\', "/"));
+        std::fs::create_dir_all(overlay_path.parent().unwrap()).unwrap();
+        let loose_lip = b"loose standalone";
+        std::fs::write(overlay_path, loose_lip).unwrap();
+        let archive_and_sidecar = [
+            archive_args.as_slice(),
+            &[
+                crate::mod_roots::LOOSE_ROOT_FLAG.to_owned(),
+                overlay.to_string_lossy().into_owned(),
+            ],
+        ]
+        .concat();
+        for (args, expected_audio, expected_lip) in [
+            (archive_args.as_slice(), &archived, archived_lip.as_slice()),
+            (loose_args.as_slice(), &loose, &[1, 0, 0, 0]),
+            (both.as_slice(), &loose, &[1, 0, 0, 0]),
+            (archive_and_sidecar.as_slice(), &archived, loose_lip.as_slice()),
+        ] {
+            let provider = crate::asset_provider::audio::build_sound_archive_provider(args);
+            assert_eq!(provider.extract(&key).as_ref(), Some(expected_audio));
+            let mut world = World::new();
+            world.insert_resource(byroredux_audio::VoiceSoundCache::default());
+            world.insert_resource(provider);
+
+            let segments = resolve_voice_segments(
+                &world, plugin, "maleguard", "Quest", "Topic", 0x1234, &[1], &candidates,
+            )
+            .unwrap_or_else(|| panic!("voice did not resolve for {args:?}"));
+            assert_eq!(segments.len(), 1);
+            assert_eq!(segments[0].sound.num_frames(), frames as usize);
+            assert_eq!(segments[0].lip.as_deref(), Some(expected_lip));
+        }
+    }
+
+    #[test]
+    fn uncompressed_dialogue_uses_its_matching_lip_and_survives_an_oversized_sidecar() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = "dialogue.esp";
+        let candidates = |response| {
+            fuz_voice_path_candidates(plugin, "maleguard", "Quest", "Topic", 0x1234, response)
+        };
+        for response in [1, 2] {
+            let wav = candidates(response).remove(1);
+            let path = tmp.path().join(wav.replace('\\', "/"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            // Six frames of 24 kHz, 16-bit mono PCM.
+            let mut bytes = b"RIFF\x30\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\xc0\x5d\0\0\x80\xbb\0\0\x02\0\x10\0data\x0c\0\0\0".to_vec();
+            bytes.extend_from_slice(&[0; 12]);
+            std::fs::write(&path, bytes).unwrap();
+
+            let lip = path.with_extension("lip");
+            if response == 1 {
+                std::fs::write(lip, b"response one").unwrap();
+            } else {
+                std::fs::File::create(lip)
+                    .unwrap()
+                    .set_len(byroredux_audio::fuz::MAX_LIP_BYTES as u64 + 1)
+                    .unwrap();
+            }
+        }
+
+        let mut world = World::new();
+        world.insert_resource(byroredux_audio::VoiceSoundCache::default());
+        world.insert_resource(crate::asset_provider::audio::build_sound_archive_provider(&[
+            crate::mod_roots::LOOSE_ROOT_FLAG.to_owned(),
+            tmp.path().to_string_lossy().into_owned(),
+        ]));
+
+        let segments = resolve_voice_segments(
+            &world, plugin, "maleguard", "Quest", "Topic", 0x1234, &[1, 2], &candidates,
+        )
+        .expect("uncompressed responses");
+        assert_eq!(segments.len(), 2);
+        assert!(segments.iter().all(|voice| voice.sound.num_frames() == 6));
+        assert_eq!(segments[0].lip.as_deref(), Some(b"response one".as_slice()));
+        assert!(segments[1].lip.is_none());
     }
 
     /// #5382 — a session with no active audio device resolves no voice:

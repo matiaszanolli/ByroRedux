@@ -351,6 +351,7 @@ pub(crate) fn drain_pending_oneshots(audio_world: &mut AudioWorld) {
         audio_world.active_sounds.push(ActiveSound {
             source: p.source,
             handle,
+            lip: p.lip,
             track,
             // `Detached`: the track sits at the queued position for its
             // whole life (nothing to follow), so the seeded value is
@@ -513,6 +514,7 @@ pub(crate) fn dispatch_new_oneshots(world: &World, audio_world: &mut AudioWorld)
         audio_world.active_sounds.push(ActiveSound {
             source: SoundSource::Emitter(p.entity),
             handle,
+            lip: None,
             track,
             // The sub-track was created AT the dispatch position, so that
             // is the seeded `last_position` — a stationary emitter's

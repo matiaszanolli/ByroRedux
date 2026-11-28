@@ -242,7 +242,21 @@ see §5 phase 5.
    cache decodes the WMA v2 payload (fmt tag `0x0161`) in process with the
    statically linked decoder (#7415). A decode failure, including audio that
    exceeds the 64 MiB static PCM limit, records the path and reason once
-   and keeps the subtitle estimate. Live gate (`dt1-dialogue-layers.sh` leg 3):
+   and keeps the subtitle estimate. For FUZE games, the same stem with a
+   `.wav` extension is a fallback when the packed voice cannot play.
+   The authoring workflow supports an uncompressed WAV and LIP pair.
+   [Beyond Skyrim voice-line implementation](https://wiki.beyondskyrim.org/wiki/Arcane_University:Voice_Line_Implementation).
+
+   Each response may carry a same-stem `.lip` beside its audio. The last loose
+   root wins, then the last archive. A nonempty sidecar from the same or a
+   higher-priority source can override the lip payload inside a FUZE voice.
+   When there is no embedded payload, the normal lookup can use any available
+   sidecar. The voice cache counts these bytes toward its budget and accepts
+   up to 1 MiB of lip data per response. `AudioWorld::dialogue_lip_sync`
+   exposes the bytes and the current audio position for the active segment.
+   Applying the authored facial-animation curves is a separate step.
+
+   Live gate (`dt1-dialogue-layers.sh` leg 3):
    the fresh-boot greeting resolves 1 segment / 5.0 s in
    `maleuniquedocmitchell`.
    **Two conventions, not one universal rule.** The above is FO3/FNV.

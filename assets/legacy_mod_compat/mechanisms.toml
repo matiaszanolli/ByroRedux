@@ -241,9 +241,9 @@ examples = "voiced mods"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 paths = ["sound/**/*.wav", "sound/**/*.mp3", "sound/**/*.fuz", "sound/**/*.lip", "sound/**/*.ogg", "music/**/*.mp3", "music/**/*.wav"]
-reason = "M44 audio plays .wav, .ogg and .mp3 (symphonia); a .fuz voice line decodes its xWMA through the host's ffmpeg (#5912); the .fuz header bug is tracked as #6480. xWMA effects and music are A7.xwma."
-citations = ["docs/prd/legacy-mod-compatibility.md §3.1 A7", "#6480", "#5912"]
-version = 2
+reason = "M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. Facial-animation curves are not applied yet. Standalone xWMA effects and music are A7.xwma."
+citations = ["docs/prd/legacy-mod-compatibility.md LMC-AST-009", "docs/engine/dialogue-trees.md", "#7415"]
+version = 4
 
 [[mechanism]]
 id = "A7.xwma"
@@ -254,9 +254,9 @@ disposition = "D5"
 target = "D1"
 games = ["skyrim", "fo4"]
 paths = ["sound/**/*.xwm", "music/**/*.xwm"]
-reason = "unsupported: the effect decoder (symphonia: wav, ogg, mp3, flac) has no xWMA codec and music marks .xwm unresolved; the vanilla archives ship 6,463 xWMA effects of Fallout 4's 8,410 sounds and all of Skyrim's (269) and Fallout 4's (459) music, so they are silent too. Tracked as the xWMA decoder PRD the owner called for (2026-11-13, game-music MUS-NG-001)."
-citations = ["docs/prd/game-music.md MUS-NG-001", "docs/engine/p2-combat-anim-sound-fixture.md", "docs/prd/legacy-mod-compatibility.md LMC-AST-009"]
-version = 1
+reason = "The shared decoder plays xWMA effects and streams Skyrim and Fallout 4 music. Loose and archived effects pass provider tests, and vanilla music passes the live gates. Promotion to D1 awaits mod corpus conformance."
+citations = ["docs/engine/xwma-decoding.md", "docs/prd/legacy-mod-compatibility.md LMC-AST-009", "#7414", "#7416"]
+version = 2
 
 [[mechanism]]
 id = "A8"

@@ -69,11 +69,11 @@ pub(crate) fn sound_archive_path(sound_path: &str) -> String {
     path
 }
 
-/// Searches game archives for sound files by archive-relative path.
+/// Searches loose roots and game archives for sound files by archive-relative path.
 /// `--sounds-bsa` is repeatable — LAST-listed wins (#3917 flipped the
 /// lookup from #3776's first-wins; list override/mod archives after the
-/// vanilla one), the opposite precedence of `ScriptProvider`. An
-/// empty provider (flag absent) makes every lookup a clean miss so callers
+/// vanilla one), the opposite precedence of `ScriptProvider`. A provider
+/// with neither loose roots nor archives makes every lookup a clean miss so callers
 /// fall through to "nothing to play" the same way an unregistered SOUN
 /// would.
 ///
@@ -102,10 +102,9 @@ impl SoundArchiveProvider {
         }
     }
 
-    /// True when no sound archive was supplied — dispatch can skip the
-    /// extract attempt entirely.
+    /// True when neither the loose nor archived tier can serve a lookup.
     pub(crate) fn is_empty(&self) -> bool {
-        self.archives.is_empty()
+        self.loose.is_empty() && self.archives.is_empty()
     }
 
     /// Extract raw bytes for an archive-relative **file** path (as produced
@@ -139,6 +138,51 @@ impl SoundArchiveProvider {
         self.loose.extract_first(archive_path).or_else(|| self.archives.extract_first(archive_path))
     }
 
+    /// Resolve dialogue audio and its same-stem lip sidecar. An embedded lip
+    /// payload stays in effect unless a sidecar is at least as high in the
+    /// profile order as the selected audio.
+    pub(crate) fn extract_dialogue(&self, path: &str) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+        use byroredux_audio::fuz::{MAX_LIP_BYTES, parse_fuz};
+
+        let (rank, audio) = self.extract_ranked(path, 0, None)?;
+        let lip = path.rsplit_once('.').and_then(|(stem, _)| {
+            let minimum_rank = match parse_fuz(&audio) {
+                Some(fuz) if (1..=MAX_LIP_BYTES).contains(&fuz.lip.len()) => rank,
+                _ => 0,
+            };
+            self.extract_ranked(&format!("{stem}.lip"), minimum_rank, Some(MAX_LIP_BYTES))
+                .map(|(_, bytes)| bytes)
+        });
+        Some((audio, lip))
+    }
+
+    /// Report the source that actually supplied the bytes, including when an
+    /// unreadable top entry fell through. Both pools are indexed by path.
+    fn extract_ranked(
+        &self,
+        path: &str,
+        minimum_rank: usize,
+        limit: Option<usize>,
+    ) -> Option<(usize, Vec<u8>)> {
+        for (pool, base) in [(&self.loose, self.archives.len()), (&self.archives, 0)] {
+            let first = minimum_rank.saturating_sub(base);
+            let Some(last) = pool.locate(path) else { continue };
+            let Some(sources) = pool.get(first..=last) else { continue };
+            for (offset, archive) in sources.iter().enumerate().rev() {
+                let allowed = |size| limit.is_none_or(|max| (1..=max).contains(&size));
+                if limit.is_some() && !archive.declared_size(path).is_ok_and(allowed) {
+                    continue;
+                }
+                if let Some(bytes) = archive.extract_or_warn(path)
+                    && allowed(bytes.len())
+                {
+                    return Some((base + first + offset, bytes));
+                }
+            }
+        }
+        None
+    }
+
     /// Every entry under `music\` the loose tier and the archives hold, lower-cased and
     /// backslash-separated: what a music path or folder form resolves against
     /// (`docs/engine/music.md` §1).
@@ -160,10 +204,8 @@ impl Resource for SoundArchiveProvider {}
 /// `try_load_default_water_splash` already consume for their one-off
 /// canonical-path loads — opening the archives here again is cheap:
 /// `BsaArchive`/`Ba2Archive::open` reads only the file table, not the
-/// payload). Silently returns an empty provider when no flag is present.
-/// With an `--esm`, the loose tiers (its `Data` folder, then each mod root) are added on top
-/// (MUS-SRC-011, -013); [`SoundArchiveProvider::is_empty`] still answers for
-/// the archives alone.
+/// payload). The loose tiers (the game's `Data` folder and each enabled mod
+/// root) are consulted before the archives (MUS-SRC-011, -013).
 pub(crate) fn build_sound_archive_provider(args: &[String]) -> SoundArchiveProvider {
     let mut provider = SoundArchiveProvider::new();
     provider.loose = super::archive::open_loose_tiers(args).into();
