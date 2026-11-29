@@ -3575,7 +3575,7 @@ fn authored_weapon_slots_control_player_equips_and_starting_inventory() {
 }
 
 /// Hand Equipment #7399 — a torch from the menu takes the left hand (off the dagger held there), and a
-/// held torch lights its surroundings (Q3): one light at the holder, gone when the torch is put away.
+/// held torch lights its surroundings (Q3). The light goes out when the torch is put away or its holder despawns.
 #[test]
 fn a_held_torch_takes_the_left_hand_and_lights_it() {
     use byroredux_core::ecs::{GlobalTransform, LightSource};
@@ -3663,7 +3663,7 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
 
     crate::held_torch::held_torch_light_system(&mut world);
     assert_eq!(lights(&world), 1, "the held torch lights");
-    let light = world.get::<crate::held_torch::HeldTorchLight>(player).map(|light| light.light).unwrap();
+    let light = world.query::<LightSource>().unwrap().iter().next().unwrap().0;
     let at = world.get::<GlobalTransform>(light).unwrap().translation;
     assert!(at.distance(byroredux_core::math::Vec3::new(1000.0, 0.0, 0.0)) < 200.0, "at its holder: {at:?}");
     crate::held_torch::held_torch_light_system(&mut world);
@@ -3673,5 +3673,11 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
     assert_eq!(codes(&world), (0, 1));
     crate::held_torch::held_torch_light_system(&mut world);
     assert_eq!(lights(&world), 0, "a torch put away puts its light out");
-    assert!(world.get::<crate::held_torch::HeldTorchLight>(player).is_none());
+
+    assert_eq!(apply_action(&mut world, ToggleEquip { index: 4 }), MutationResult::Equipped);
+    crate::held_torch::held_torch_light_system(&mut world);
+    assert_eq!(lights(&world), 1);
+    world.despawn(player);
+    crate::held_torch::held_torch_light_system(&mut world);
+    assert_eq!(lights(&world), 0, "a despawned holder's torch goes out");
 }

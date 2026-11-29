@@ -837,7 +837,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("ScriptSourceIndex", "LMC-SCR-010 / LMC-SCR-004 — the session's script sources (a mod root's loose scripts or a script archive) and their principals, over the script provider; re-derived every boot"),
         ("ExtenderProbes", "LMC-SCR-010 — the SKSE / F4SE version probes' answer per script source, computed from the scripts each source ships on its first probe; re-derived, never gameplay state"),
         ("JsonUtilStore", "LMC Q5 — PapyrusUtil JsonUtil's open files; the files are the state, written to the profile's moddata directory when the game saves and discarded on a load"),
-        ("HeldTorchLight", "Hand Equipment Q3 — the light entity of a torch an actor holds, re-derived every frame from the saved hands (EquipmentSlots.left_hand) by held_torch_light_system"),
+        ("HeldTorchLight", "Hand Equipment Q3 — marks carried light entities with their holders, re-derived every frame from the saved hands (EquipmentSlots.left_hand) by held_torch_light_system"),
         ("HandCatalog", "Hand Equipment — the load order's weapons (kind, slot) and shields, rebuilt from the WEAP / ARMO / EQUP records every boot; what a hand holds is the saved EquipmentSlots"),
         ("VmQuestScriptChecks", "per-script cache of whether the Papyrus VM runs a quest's own script, re-checked from the script archive on demand; never gameplay state"),
         ("VmReferenceScriptChecks", "M47.2 — per-script cache of whether the Papyrus VM runs a reference script, re-checked from the script archive on demand; never gameplay state"),

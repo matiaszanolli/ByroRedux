@@ -2,7 +2,7 @@
 //! carried light does (CK *Light*: "Time determines how long temporary lights, such as carried torches,
 //! last"; the light is the LIGH's own radius, colour and falloff, translated as a placed light's are).
 //!
-//! One point light per actor holding a torch, owned through [`HeldTorchLight`] on the actor: spawned
+//! One point light per actor holding a torch, with [`HeldTorchLight`] on the light entity: spawned
 //! when a torch comes into a hand, moved with the actor every frame, despawned when the torch leaves the
 //! hand or the actor is gone. The light sits at the actor's left side at hand height (an engine rule:
 //! the hand bone is not followed yet). The torch's burn time is not modelled.
@@ -13,6 +13,7 @@ use byroredux_core::ecs::storage::Component;
 use byroredux_core::ecs::{EntityId, GlobalTransform, LightSource, Transform, World};
 use byroredux_core::math::Vec3;
 use byroredux_scripting::hands::{hand_item, Hand, HandItem};
+use rustc_hash::FxHashMap;
 
 /// Where the light sits in the actor's frame, in Bethesda units: to its left and at hand height (Z up).
 const HAND_OFFSET: Vec3 = Vec3::new(-20.0, 10.0, 100.0);
@@ -21,9 +22,9 @@ const HAND_OFFSET: Vec3 = Vec3::new(-20.0, 10.0, 100.0);
 /// saved hands every frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct HeldTorchLight {
-    pub light: EntityId,
+    holder: EntityId,
     /// The torch's base FormID: another torch brings its own light.
-    pub torch: u32,
+    torch: u32,
 }
 
 impl Component for HeldTorchLight {
@@ -37,34 +38,33 @@ pub(crate) fn held_torch_light_system(world: &mut World) {
         .query::<EquipmentSlots>()
         .map(|slots| slots.iter().filter(|(_, slots)| slots.left_hand.is_some()).map(|(entity, _)| entity).collect())
         .unwrap_or_default();
-    let holders: Vec<(EntityId, u32)> = candidates
+    let mut holders: FxHashMap<EntityId, (u32, Option<EntityId>)> = candidates
         .into_iter()
         .filter_map(|actor| match hand_item(world, actor, Hand::Left) {
-            HandItem::Torch { base, .. } => Some((actor, base)),
+            HandItem::Torch { base, .. } => Some((actor, (base, None))),
             _ => None,
         })
         .collect();
     let lit: Vec<(EntityId, HeldTorchLight)> = world
         .query::<HeldTorchLight>()
-        .map(|lights| lights.iter().map(|(actor, light)| (actor, *light)).collect())
+        .map(|lights| lights.iter().map(|(entity, light)| (entity, *light)).collect())
         .unwrap_or_default();
-    for &(actor, light) in &lit {
-        if !holders.contains(&(actor, light.torch)) {
-            world.despawn(light.light);
-            let _ = world.remove::<HeldTorchLight>(actor);
+    for (entity, light) in lit {
+        match holders.get_mut(&light.holder) {
+            Some((torch, slot @ None)) if *torch == light.torch => *slot = Some(entity),
+            _ => world.despawn(entity),
         }
     }
-    for &(actor, torch) in &holders {
-        let current = world.get::<HeldTorchLight>(actor).map(|light| *light);
+    for (actor, (torch, current)) in holders {
         let light = match current {
-            Some(light) => light.light,
+            Some(light) => light,
             None => {
                 let Some(source) = torch_light(world, torch) else {
                     continue;
                 };
                 let light = world.spawn();
                 world.insert(light, source);
-                world.insert(actor, HeldTorchLight { light, torch });
+                world.insert(light, HeldTorchLight { holder: actor, torch });
                 light
             }
         };
