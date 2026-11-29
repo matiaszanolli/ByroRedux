@@ -475,6 +475,39 @@ fn parse_rate_starfield_all_meshes() {
     );
 }
 
+/// #7540 — the Hair Top slot removes only its sub-segment from a vanilla
+/// FaceGen mesh. Hair Long and the untagged geometry survive.
+#[test]
+#[ignore = "needs FO4 game data on disk"]
+fn fo4_facegen_hair_top_hides_only_the_authored_subsegment() {
+    let Some(archive) = open_mesh_archive(Game::Fallout4) else {
+        return;
+    };
+    let bytes = archive
+        .extract(r"meshes\actors\character\facegendata\facegeom\fallout4.esm\001cfb5a.nif")
+        .expect("vanilla FaceGen NIF");
+    let scene = byroredux_nif::parse_nif(&bytes).expect("parse vanilla FaceGen NIF");
+    let mut pool = byroredux_core::string::StringPool::new();
+    let mut mesh = byroredux_nif::import::import_nif_scene(&scene, &mut pool)
+        .meshes
+        .into_iter()
+        .find(|mesh| mesh.name.as_deref() == Some("HairMale01"))
+        .expect("vanilla HairMale01 mesh");
+    let segmentation = mesh.bs_sub_index.as_ref().expect("hair segmentation");
+    // Segment 1's two children are Hair Long (31) and Hair Top (30), in
+    // that order. Both point back to the same parent record.
+    let hair_top = &segmentation.segments[1].sub_segments[1];
+    let start = hair_top.start_index as usize;
+    let count = hair_top.num_primitives as usize;
+    let end = start + count * 3;
+    assert!(count > 0 && mesh.indices.len() > count * 3);
+    let mut expected = mesh.indices.clone();
+    expected.drain(start..end);
+
+    assert_eq!(mesh.hide_skin_partitions(1), count);
+    assert_eq!(mesh.indices, expected);
+}
+
 /// #1075 / FO4-D5-005 — Full FO4 mesh corpus across both vanilla
 /// archives (`Fallout4 - Meshes.ba2` + `Fallout4 - MeshesExtra.ba2`).
 /// The headline `parse_rate_fallout_4` test only opens the first; the

@@ -928,13 +928,13 @@ impl BsTriShape {
 }
 
 /// FO4+ sub-segment within a `BSGeometrySegmentData`. Each describes a
-/// contiguous triangle range within the parent segment, and (via its
-/// parent index in `BSGeometryPerSegmentSharedData`) carries the user
-/// slot / bone hash needed for body-part / dismemberment routing.
+/// contiguous triangle range within the parent segment. Its shared data
+/// record is stored after the parent's record, in sub-segment order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BsGeometrySubSegment {
     pub start_index: u32,
     pub num_primitives: u32,
+    /// Index of the parent's record in the shared table.
     pub parent_array_index: u32,
     pub unused: u32,
 }
@@ -954,8 +954,7 @@ pub struct BsGeometrySegmentData {
     pub sub_segments: Vec<BsGeometrySubSegment>,
 }
 
-/// Per-segment shared data attached to a sub-segment via its
-/// `parent_array_index`. Carries the user slot (Biped Object) +
+/// Per-segment shared data. A sub-segment record carries the user slot (Biped Object) +
 /// hashed bone name + cut-offset list used by the Creation Engine
 /// dismemberment system. FO4 / FO76 only.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -973,6 +972,7 @@ pub struct BsGeometryPerSegmentSharedData {
 pub struct BsGeometrySegmentSharedData {
     pub num_segments: u32,
     pub total_segments: u32,
+    /// Index of each top-level segment's record in `per_segment_data`.
     pub segment_starts: Vec<u32>,
     pub per_segment_data: Vec<BsGeometryPerSegmentSharedData>,
     /// `.ssf` filename — the segment-shape file the CK uses to author

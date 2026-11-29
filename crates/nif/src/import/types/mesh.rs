@@ -311,55 +311,67 @@ mod skin_partition_hiding_tests {
     }
 
     #[test]
-    fn fo4_subindex_ranges_hide_body_but_preserve_nested_hand_segment() {
+    fn fo4_subindex_hides_body_but_preserves_hand_and_non_slot_segments() {
         let mut mesh = ImportedMesh::from_geometry(
-            vec![[0.0; 3]; 5],
-            vec![[1.0; 4]; 5],
-            vec![[0.0, 1.0, 0.0]; 5],
+            vec![[0.0; 3]; 6],
             Vec::new(),
             Vec::new(),
-            vec![0, 1, 2, 0, 2, 3, 0, 3, 4],
+            Vec::new(),
+            Vec::new(),
+            vec![0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5],
         );
         mesh.bs_sub_index = Some(Arc::new(BsSubIndexTriShapeData {
-            num_primitives: 3,
-            num_segments: 1,
-            total_segments: 2,
-            segments: vec![BsGeometrySegmentData {
-                flags: None,
-                start_index: 0,
-                num_primitives: 3,
-                parent_array_index: Some(0),
-                sub_segments: vec![BsGeometrySubSegment {
-                    start_index: 3,
-                    num_primitives: 1,
-                    parent_array_index: 1,
-                    unused: 0,
-                }],
-            }],
+            num_primitives: 4,
+            num_segments: 2,
+            total_segments: 6,
+            segments: vec![
+                BsGeometrySegmentData {
+                    parent_array_index: Some(u32::MAX),
+                    ..Default::default()
+                },
+                BsGeometrySegmentData {
+                    num_primitives: 4,
+                    parent_array_index: Some(u32::MAX),
+                    sub_segments: (0..4)
+                        .map(|triangle| BsGeometrySubSegment {
+                            start_index: triangle * 3,
+                            num_primitives: 1,
+                            parent_array_index: 1,
+                            unused: 0,
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+            ],
             shared: Some(BsGeometrySegmentSharedData {
-                num_segments: 1,
-                total_segments: 2,
-                segment_starts: vec![0],
-                per_segment_data: vec![
-                    BsGeometryPerSegmentSharedData {
-                        user_index: 3, // FO4 BODY
-                        bone_id: 1,
-                        cut_offsets: Vec::new(),
-                    },
-                    BsGeometryPerSegmentSharedData {
-                        user_index: 4, // FO4 L Hand
-                        bone_id: 2,
-                        cut_offsets: Vec::new(),
-                    },
-                ],
+                num_segments: 2,
+                total_segments: 6,
+                segment_starts: vec![0, 1],
+                // Two parent records, then BODY, L Hand, a dismemberment
+                // ordinal and a value outside FO4's slot range.
+                per_segment_data: [
+                    (0, u32::MAX),
+                    (1, u32::MAX),
+                    (33, 1),
+                    (34, 2),
+                    (3, 3),
+                    (133, 4),
+                ]
+                .into_iter()
+                .map(|(user_index, bone_id)| BsGeometryPerSegmentSharedData {
+                    user_index,
+                    bone_id,
+                    cut_offsets: Vec::new(),
+                })
+                .collect(),
                 ssf_filename: String::new(),
             }),
         }));
 
         let removed = mesh.hide_skin_partitions(1 << 3);
 
-        assert_eq!(removed, 2);
-        assert_eq!(mesh.indices, vec![0, 2, 3]);
+        assert_eq!(removed, 1);
+        assert_eq!(mesh.indices, vec![0, 2, 3, 0, 3, 4, 0, 4, 5]);
     }
 }
 
@@ -556,29 +568,31 @@ impl ImportedMesh {
                 }
             };
 
-            let shared_bit = |array_index: Option<u32>| {
-                let data = segmentation
-                    .shared
-                    .as_ref()?
-                    .per_segment_data
-                    .get(array_index? as usize)?;
-                // nif.xml: UINT_MAX means `user_index` refers to another
-                // segment, not a Biped Object. Leave those triangles visible
-                // rather than guessing through a malformed/reference chain.
-                (data.bone_id != u32::MAX && data.user_index < 32).then_some(data.user_index as u8)
+            let sub_segment_bit = |segment_index: usize, sub_index: usize| {
+                let shared = segmentation.shared.as_ref()?;
+                // The start points to the parent record. The children's
+                // records follow in the same order as the sub-segment list.
+                let start = *shared.segment_starts.get(segment_index)? as usize;
+                let index = start.checked_add(1 + sub_index)?;
+                let data = shared.per_segment_data.get(index)?;
+                // UINT_MAX denotes a segment reference. Only FO4-family
+                // biped slots 30..=61 correspond to equipment mask bits.
+                if data.bone_id == u32::MAX || !(30..=61).contains(&data.user_index) {
+                    return None;
+                }
+                Some((data.user_index - 30) as u8)
             };
 
-            for segment in &segmentation.segments {
+            for (segment_index, segment) in segmentation.segments.iter().enumerate() {
                 let bit = segment
                     .flags
-                    .and_then(|body_part| dismember_body_part_to_biped_bit(body_part as u16))
-                    .or_else(|| shared_bit(segment.parent_array_index));
+                    .and_then(|body_part| dismember_body_part_to_biped_bit(body_part as u16));
                 assign_range(segment.start_index, segment.num_primitives, bit);
-                for sub_segment in &segment.sub_segments {
+                for (sub_index, sub_segment) in segment.sub_segments.iter().enumerate() {
                     assign_range(
                         sub_segment.start_index,
                         sub_segment.num_primitives,
-                        shared_bit(Some(sub_segment.parent_array_index)),
+                        sub_segment_bit(segment_index, sub_index),
                     );
                 }
             }
