@@ -1199,8 +1199,13 @@ fn import_embedded_animations_captures_inline_transform_controller() {
             keys: Vec::new(),
         },
     };
+    let half = std::f32::consts::FRAC_1_SQRT_2;
     let interp = NiTransformInterpolator {
-        transform: NiQuatTransform::default(),
+        transform: NiQuatTransform {
+            rotation: [half, 0.0, 0.0, half],
+            scale: 1.5,
+            ..NiQuatTransform::default()
+        },
         data_ref: BlockRef(0),
     };
     let ctrl = NiSingleInterpController {
@@ -1257,6 +1262,13 @@ fn import_embedded_animations_captures_inline_transform_controller() {
         2,
         "both authored translation keys must survive import"
     );
+    assert_eq!(channel.rotation_keys.len(), 1);
+    assert_eq!(channel.rotation_keys[0].time, 0.0);
+    let turn = channel.rotation_keys[0].value.angle_between(byroredux_core::math::Quat::IDENTITY);
+    assert!((turn - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+    assert_eq!(channel.scale_keys.len(), 1);
+    assert_eq!(channel.scale_keys[0].time, 0.0);
+    assert_eq!(channel.scale_keys[0].value, 1.5);
     assert!(
         (clip.duration - 4.0).abs() < 1e-6,
         "duration follows the last transform key time"

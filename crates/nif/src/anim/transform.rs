@@ -47,21 +47,7 @@ pub fn extract_transform_channel_at(
 
     // Try the modern NiTransformInterpolator → NiTransformData path first.
     if let Some(interp) = scene.get_as::<NiTransformInterpolator>(interp_idx) {
-        // #3316 / FNV-D6-01 — a null `data_ref` (or a data ref that does not
-        // resolve to an `NiTransformData`) is NOT "no channel": nif.xml
-        // documents `NiTransformInterpolator.Transform` as the pose used when
-        // the keyframe data is absent, exactly like its `NiPoint3Interpolator`
-        // sibling's "Pose value if lacking NiPosData" (nif.xml:3250-3256), and
-        // Gamebryo v2.6/v3.2 describe the same field as "this NiQuatTransform
-        // can be an unchanging pose".
-        //
-        // Returning `None` here dropped 49 182 of 123 729 (39.7%) of every FNV
-        // transform controlled block, imported 64 vanilla `.kf` files as zero
-        // clips (`2hrdeath`, `mtjumploop`, holster/aim), and cost live clips
-        // real channels (`mtidle.kf` lost Neck + both Clavicles).
-        // `constant_transform_channel` is the same helper `NiLookAtInterpolator`
-        // has used since #604, and it already honours the FLT_MAX per-axis
-        // "no pose for this axis" sentinel.
+        // #3316: a missing data block makes every component use the stored pose.
         let Some(data) = interp
             .data_ref
             .index()
@@ -74,7 +60,7 @@ pub fn extract_transform_channel_at(
         let (rotation_keys, rotation_type) = convert_quat_keys(data);
         let (scale_keys, scale_type) = convert_float_keys(&data.scales);
 
-        return Some(TransformChannel {
+        let mut channel = TransformChannel {
             translation_keys,
             translation_type,
             rotation_keys,
@@ -82,7 +68,33 @@ pub fn extract_transform_channel_at(
             scale_keys,
             scale_type,
             priority: 0, // Will be overwritten by import_sequence with cb.priority.
-        });
+        };
+
+        // Gamebryo's Update overwrites the stored pose only for components
+        // with authored keys. Check the source curves so rejected keys still
+        // follow the usual invalid-key handling (#7455).
+        let translation_posed = data.translations.keys.is_empty();
+        let rotation_posed = data.rotation_keys.is_empty()
+            && data.xyz_rotations.as_ref().is_none_or(|axes| {
+                axes.iter().all(|axis| axis.keys.is_empty())
+            });
+        let scale_posed = data.scales.keys.is_empty();
+        if translation_posed || rotation_posed || scale_posed {
+            let pose = constant_transform_channel(&interp.transform);
+            if translation_posed {
+                channel.translation_keys = pose.translation_keys;
+                channel.translation_type = pose.translation_type;
+            }
+            if rotation_posed {
+                channel.rotation_keys = pose.rotation_keys;
+                channel.rotation_type = pose.rotation_type;
+            }
+            if scale_posed {
+                channel.scale_keys = pose.scale_keys;
+                channel.scale_type = pose.scale_type;
+            }
+        }
+        return Some(channel);
     }
 
     // Fall back to the NiBSplineCompTransformInterpolator path (FO3/FNV onwards).

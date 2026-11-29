@@ -89,7 +89,7 @@ fn extract_transform_channel_follows_blend_to_dominant_sub_interp() {
         InterpBlendItem, KeyGroup, NiBlendInterpolator, NiBlendTransformInterpolator,
         NiTransformData, NiTransformInterpolator,
     };
-    use crate::types::{BlockRef, NiQuatTransform};
+    use crate::types::{BlockRef, NiPoint3, NiQuatTransform};
 
     // Scene layout:
     //   [0] NiTransformData (dominant — carries a single scale key)
@@ -129,7 +129,11 @@ fn extract_transform_channel_follows_blend_to_dominant_sub_interp() {
         scales: empty_floats,
     };
     let dom_interp = NiTransformInterpolator {
-        transform: NiQuatTransform::default(),
+        transform: NiQuatTransform {
+            translation: NiPoint3 { x: 2.0, y: 3.0, z: 4.0 },
+            rotation: [f32::MAX; 4],
+            scale: 9.0,
+        },
         data_ref: BlockRef(0),
     };
     let sec_interp = NiTransformInterpolator {
@@ -178,6 +182,10 @@ fn extract_transform_channel_follows_blend_to_dominant_sub_interp() {
 
     let channel = extract_transform_channel(&scene, &cb, &mut super::super::bspline::BsplineSampling::new())
         .expect("blend transform interpolator must resolve to the dominant sub-interp");
+    assert_eq!(channel.translation_keys.len(), 1);
+    assert_eq!(channel.translation_keys[0].time, 0.0);
+    assert_eq!(channel.translation_keys[0].value, Vec3::new(2.0, 4.0, -3.0));
+    assert!(channel.rotation_keys.is_empty(), "the rotation pose is unset");
     assert_eq!(
         channel.scale_keys.len(),
         1,

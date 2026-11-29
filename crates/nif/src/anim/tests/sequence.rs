@@ -512,17 +512,16 @@ fn accum_sequence(nodes: [&str; 2]) -> crate::blocks::controller::NiControllerSe
 #[test]
 fn the_non_accum_child_takes_its_constant_rotation_and_the_root_does_not() {
     let half = std::f32::consts::FRAC_1_SQRT_2;
-    let scene = posed_pair([[1.0, 0.0, 0.0, 0.0], [half, 0.0, 0.0, half]]);
-    let clip = import_sequence(
-        &scene,
-        &accum_sequence(["Bip01", "Bip01 NonAccum"]),
-        &mut crate::anim::BsplineSampling::new(),
-    );
+    let mut scene = posed_pair([[half, 0.0, 0.0, half]; 2]);
+    scene.blocks.push(Box::new(accum_sequence(["Bip01", "Bip01 NonAccum"])));
+    let clips = import_kf(&scene);
+    let clip = &clips[0];
     let root = &clip.channels["Bip01"];
     assert!(root.rotation_keys.is_empty(), "the root keys no turn");
     assert!(!root.translation_keys.is_empty(), "its travel is kept");
     let child = &clip.channels["Bip01 NonAccum"];
     assert_eq!(child.rotation_keys.len(), 1);
+    assert_eq!(child.scale_keys[0].value, 1.0);
     let turn = child.rotation_keys[0].value.angle_between(byroredux_core::math::Quat::IDENTITY);
     assert!((turn - std::f32::consts::FRAC_PI_2).abs() < 1.0e-4, "{turn}");
 }
