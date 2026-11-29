@@ -443,8 +443,7 @@ pub struct ScaleformHudDiag {
 impl byroredux_core::ecs::Resource for ScaleformHudDiag {}
 
 /// Probe `--hud` for the Scaleform route: whichever vanilla interface
-/// archive (Skyrim BSA, FO4 BA2) sits beside `--esm`. Returns the game
-/// and its archive path.
+/// archive (Skyrim BSA, FO4 BA2) sits in the profile's game data.
 fn hud_scaleform_args(args: &[String]) -> Result<Option<(ScaleformGame, String)>, String> {
     if !args.iter().any(|arg| arg == "--hud") {
         return Ok(None);
@@ -452,15 +451,19 @@ fn hud_scaleform_args(args: &[String]) -> Result<Option<(ScaleformGame, String)>
     interface_archive(args)
 }
 
-/// The Scaleform game and its vanilla interface archive beside `--esm` (Skyrim probed before
-/// Fallout 4), or `None` on a pre-Scaleform install. The HUD and `ui.open` (M48 GUI-OPS-005)
-/// load their movies from it.
+/// The Scaleform game and its vanilla interface archive. Activated profiles
+/// list the base master first, while the session plugin can live in a mod
+/// root. The HUD and `ui.open` load their movies from the game's archive.
 pub(crate) fn interface_archive(args: &[String]) -> Result<Option<(ScaleformGame, String)>, String> {
     let (_esm, esm_dir) = crate::cli_args::esm_discovery_root(args)?;
-    for game in [ScaleformGame::Skyrim, ScaleformGame::Fallout4] {
-        let archive = esm_dir.join(game.menu_archive());
-        if archive.is_file() {
-            return Ok(Some((game, archive.to_string_lossy().into_owned())));
+    let master_dir = crate::cli_args::parse_all_string_args(args, "--master").into_iter().next()
+        .and_then(|master| std::path::Path::new(&master).parent().map(std::path::Path::to_path_buf));
+    for dir in master_dir.iter().chain(std::iter::once(&esm_dir)) {
+        for game in [ScaleformGame::Skyrim, ScaleformGame::Fallout4] {
+            let archive = dir.join(game.menu_archive());
+            if archive.is_file() {
+                return Ok(Some((game, archive.to_string_lossy().into_owned())));
+            }
         }
     }
     // Not a Scaleform-era install — the MenuXml probe in `crate::hud`
@@ -1002,6 +1005,21 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(game, ScaleformGame::Fallout4);
+    }
+
+    #[test]
+    fn a_mod_session_uses_the_base_masters_interface_archive() {
+        let data = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let expected = data.path().join("Skyrim - Interface.bsa");
+        std::fs::write(&expected, []).unwrap();
+        let args = vec![
+            "--master".into(), data.path().join("Skyrim.esm").display().to_string(),
+            "--esm".into(), root.path().join("Dialogue.esp").display().to_string(),
+        ];
+        let (game, archive) = interface_archive(&args).unwrap().unwrap();
+        assert_eq!(game, ScaleformGame::Skyrim);
+        assert_eq!(std::path::Path::new(&archive), expected);
     }
 
     /// #4724/#5278 — no reserved engine callback can ever receive a push.

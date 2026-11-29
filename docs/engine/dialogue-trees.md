@@ -274,6 +274,10 @@ see §5 phase 5.
    selected FUZE greeting and verifies the neutral pose after the greeting
    and after interrupting the longer Housecarl reply. The dialogue movie
    composites over the 3D scene so the speaker remains visible.
+   For a session plugin in a separate mod root, the movie opens from the
+   base master's interface archive and the profile's UI overrides still layer
+   over it. A generated mod profile verified the same reply with a paired
+   BSA replacement, then with a higher-priority loose FUZE and LIP sidecar.
 
    Oblivion (#5526) authors 0 `VTCK` on its 2,482 NPC_ and 0 `VTYP` records,
    so there is no voice type to key on; its voices (`Oblivion - Voices1/2.bsa`:

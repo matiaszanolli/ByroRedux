@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 59 verifies Skyrim SE mouth animation in the live dialogue gate.
+**Status**: ACTIVE (2026-11-28). Revision 60 verifies dialogue voice precedence through activated mod profiles.
+Revision 59 verifies Skyrim SE mouth animation in the live dialogue gate.
 Revision 58 verifies Fallout 3 mouth animation in the live dialogue gate.
 Revision 57 applies authored speech morphs to the New Vegas head mesh.
 Revision 56 resolves standalone lip data with dialogue audio.
@@ -847,8 +848,12 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
   The [xWMA decoder](../engine/xwma-decoding.md) plays standalone effects and
   music and decodes the xWMA inside a `.fuz` voice line in process. Dialogue and
   combat effects can resolve loose assets when the profile supplies zero sound
-  archives. A dialogue regression test resolves and decodes the same `.fuz` path
-  loose, archived and with both copies present, when the loose copy wins.
+  archives. A dialogue regression test activates a generated profile and
+  checks the `.fuz` path across the official archive, a plugin-paired archive
+  and loose mod roots. It also checks which lip payload wins when the root
+  order changes. A live Skyrim SE run with a generated plugin and BSA
+  played a replacement reply from the paired archive and then from a loose
+  root. The latter uses its loose `.lip` sidecar for the mouth pose.
   Dialogue resolves the matching `.lip` through the same loose and archive
   tiers. It retains the selected payload with each response segment and exposes
   it alongside that segment's audio position. The classic Fallout head path
@@ -1747,3 +1752,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 57 | 2026-11-28 | LMC-AST-009 (#6670): sample the New Vegas LIP phoneme curves on the voice playhead and send the matching TRI targets to the skinned head's morph slot. The Doc Mitchell gate checks the first applied weights and return to neutral. | — |
 | 58 | 2026-11-28 | LMC-AST-009 (#6670): expand zero runs in the shared Fallout 3/New Vegas LIP timing fields. The Fallout 3 live gate checks Gob's greeting, natural completion, and interruption. Installed-data tests pin the short and long timing layouts. | — |
 | 59 | 2026-11-28 | LMC-AST-009 (#6670) reads Skyrim's embedded LIP timing and resolves an animation TRI from the authored head part. The Skyrim SE gate checks Irileth's greeting and the return to neutral after playback and after interrupting her reply. | — |
+| 60 | 2026-11-28 | LMC-AST-009 (#6670) checks official, paired and loose voice precedence through plugin activation. A temporary Skyrim SE mod profile verifies the winning reply and sidecar live. Scaleform locates the interface archive beside the base master when the session plugin lives in a separate mod root. | — |

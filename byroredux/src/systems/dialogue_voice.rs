@@ -830,12 +830,40 @@ mod tests {
     }
 
     #[test]
-    fn mod_fuz_voice_resolves_loose_without_archives_and_overrides_archived_voice() {
+    fn activated_profile_layers_paired_voice_and_loose_overrides() {
+        fn plugin(path: &std::path::Path, master: Option<&str>) {
+            let mut body = b"HEDR\x0c\0".to_vec();
+            body.extend_from_slice(&0.95_f32.to_le_bytes());
+            body.extend_from_slice(&[0; 8]);
+            if let Some(master) = master {
+                body.extend_from_slice(b"MAST");
+                body.extend_from_slice(&((master.len() + 1) as u16).to_le_bytes());
+                body.extend_from_slice(master.as_bytes());
+                body.extend_from_slice(b"\0DATA\x08\0");
+                body.extend_from_slice(&[0; 8]);
+            }
+            let mut header = b"TES4".to_vec();
+            header.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            header.extend_from_slice(&[0; 12]);
+            header.extend_from_slice(&131_u16.to_le_bytes());
+            header.extend_from_slice(&[0; 2]);
+            header.extend(body);
+            std::fs::write(path, header).unwrap();
+        }
+
         let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("Data");
+        let archive_root = tmp.path().join("ArchiveVoice");
         let root = tmp.path().join("LooseVoice");
-        let plugin = "dialogue.esp";
+        let plugin_name = "dialogue.esp";
+        let base = data.join("Fallout4.esm");
+        for dir in [&data, &archive_root] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        plugin(&base, None);
+        plugin(&archive_root.join(plugin_name), Some("Fallout4.esm"));
         let candidates = |response| {
-            fuz_voice_path_candidates(plugin, "maleguard", "Quest", "Topic", 0x1234, response)
+            fuz_voice_path_candidates(plugin_name, "maleguard", "Quest", "Topic", 0x1234, response)
         };
         let key = candidates(1).remove(0);
         let loose_path = root.join(key.replace('\\', "/"));
@@ -851,7 +879,7 @@ mod tests {
         };
         let loose = fuz(1);
         std::fs::write(&loose_path, &loose).unwrap();
-        let archive = tmp.path().join("Dialogue - Voices.ba2");
+        let archive = archive_root.join("Dialogue - Voices_en.ba2");
         let archived = fuz(2);
         let lip_key = key.replace(".fuz", ".lip");
         let archived_lip = b"archived standalone";
@@ -859,43 +887,46 @@ mod tests {
             &archive,
             &[(&key, &archived, false), (&lip_key, archived_lip, false)],
         );
-
-        let loose_args = [
-            crate::mod_roots::LOOSE_ROOT_FLAG.to_owned(),
-            root.to_string_lossy().into_owned(),
-        ];
-        let archive_args = [
-            "--sounds-bsa".to_owned(),
-            archive.to_string_lossy().into_owned(),
-        ];
-        let both = [archive_args.as_slice(), loose_args.as_slice()].concat();
+        let official = data.join("Fallout4 - Voices.ba2");
+        let official_voice = fuz(3);
+        crate::asset_provider::tests::write_ba2(&official, &[(&key, &official_voice, false)]);
         let overlay = tmp.path().join("LipOverride");
         let overlay_path = overlay.join(lip_key.replace('\\', "/"));
         std::fs::create_dir_all(overlay_path.parent().unwrap()).unwrap();
         let loose_lip = b"loose standalone";
         std::fs::write(overlay_path, loose_lip).unwrap();
-        let archive_and_sidecar = [
-            archive_args.as_slice(),
-            &[
-                crate::mod_roots::LOOSE_ROOT_FLAG.to_owned(),
-                overlay.to_string_lossy().into_owned(),
-            ],
-        ]
-        .concat();
+        let activate = |paired: bool, roots: &[&std::path::Path]| {
+            let base = base.to_string_lossy().into_owned();
+            let mut args = vec!["byroredux".to_owned()];
+            if paired {
+                args.extend(["--master".to_owned(), base]);
+                args.extend(["--esm".to_owned(), plugin_name.to_owned()]);
+                args.extend(["--sounds-bsa".to_owned(), official.to_string_lossy().into_owned()]);
+                args.extend(["--mod-root".to_owned(), archive_root.to_string_lossy().into_owned()]);
+            } else {
+                args.extend(["--esm".to_owned(), base]);
+            }
+            for root in roots {
+                args.extend(["--mod-root".to_owned(), root.to_string_lossy().into_owned()]);
+            }
+            crate::plugin_activation::activate_plugin_args(args).expect("voice profile activates")
+        };
         for (args, expected_audio, expected_lip) in [
-            (archive_args.as_slice(), &archived, archived_lip.as_slice()),
-            (loose_args.as_slice(), &loose, &[1, 0, 0, 0]),
-            (both.as_slice(), &loose, &[1, 0, 0, 0]),
-            (archive_and_sidecar.as_slice(), &archived, loose_lip.as_slice()),
+            (activate(true, &[]), &archived, archived_lip.as_slice()),
+            (activate(false, &[&root]), &loose, &[1, 0, 0, 0]),
+            (activate(true, &[&root]), &loose, &[1, 0, 0, 0]),
+            (activate(true, &[&overlay]), &archived, loose_lip.as_slice()),
+            (activate(true, &[&overlay, &root]), &loose, &[1, 0, 0, 0]),
+            (activate(true, &[&root, &overlay]), &loose, loose_lip.as_slice()),
         ] {
-            let provider = crate::asset_provider::audio::build_sound_archive_provider(args);
+            let provider = crate::asset_provider::audio::build_sound_archive_provider(&args);
             assert_eq!(provider.extract(&key).as_ref(), Some(expected_audio));
             let mut world = World::new();
             world.insert_resource(byroredux_audio::VoiceSoundCache::default());
             world.insert_resource(provider);
 
             let segments = resolve_voice_segments(
-                &world, plugin, "maleguard", "Quest", "Topic", 0x1234, &[1], &candidates,
+                &world, plugin_name, "maleguard", "Quest", "Topic", 0x1234, &[1], &candidates,
             )
             .unwrap_or_else(|| panic!("voice did not resolve for {args:?}"));
             assert_eq!(segments.len(), 1);

@@ -353,7 +353,7 @@ impl App {
         let path = document.ok_or_else(|| format!("ui.open: {name} has no movie"))?;
         let args = crate::cli_args::effective_args();
         let (_, archive_path) = crate::scaleform_hud::interface_archive(&args)?
-            .ok_or_else(|| format!("ui.open: no {} interface archive beside the ESM", game.label()))?;
+            .ok_or_else(|| format!("ui.open: no {} interface archive in the profile's data directories", game.label()))?;
         // #7336 — layered over by every mod tier (loose `interface\` files, plugin-paired archives).
         let archive = crate::asset_provider::LayeredSources::interface(&args, &archive_path)
             .map_err(|e| format!("ui.open: {archive_path}: {e}"))?;
