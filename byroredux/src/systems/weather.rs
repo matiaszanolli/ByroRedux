@@ -42,10 +42,10 @@ pub(crate) const SUN_SOUTH_TILT: f32 = 0.15;
 ///   - ramp 4.0 → 0 across `[sunset_begin, sunset_end]`
 ///   - 0.0 outside `[sunrise_begin, sunset_end]`
 ///
-/// Pre-#1012 the arc was hardcoded `(hour - 6.0) / 12.0 * π` and the
-/// intensity window was `[7, 17]`, which produced a ~40 min "below-
-/// horizon sun under sunrise-tinted sky" window on FO3 Capital
-/// Wasteland (`tod_hours = [5.333, 10.0, 17.0, 22.0]`).
+/// The window follows the climate because a fixed 6h/18h arc with a 7h/17h
+/// intensity window leaves ~40 min of below-horizon sun under a
+/// sunrise-tinted sky on FO3 Capital Wasteland
+/// (`tod_hours = [5.333, 10.0, 17.0, 22.0]`) (#1012).
 pub(crate) fn compute_sun_arc(hour: f32, tod_hours: [f32; 4]) -> ([f32; 3], f32) {
     let [sunrise_begin, sunrise_end, sunset_begin, sunset_end] = tod_hours;
     let day_span = (sunset_end - sunrise_begin).max(1e-3);
@@ -94,53 +94,39 @@ fn lerp1(a: f32, b: f32, t: f32) -> f32 {
 /// `WeatherDataRes::tod_hours`.
 ///
 /// #2812 — an alias for the canonical EXAL boundary quad, not a second
-/// declaration. This doc used to *assert* the coupling with
-/// `climate_tod_hours` and `procedural_fallback_weather` while all three
-/// spelled the literal out independently, so a re-anchor applied to one
+/// declaration. `climate_tod_hours` and `procedural_fallback_weather` share
+/// it: with the literal spelled out in each, a re-anchor applied to one
 /// would split the fallback sun arc from the fallback palette interpolation.
 pub(crate) const DEFAULT_TOD_HOURS: [f32; 4] = crate::env_translate::FB_TOD_HOURS;
 
 /// Write the exterior no-weather fallback into `cell_lit` when no WTHR
-/// record is loaded (#1034 / REN-D15-NEW-15). Pre-#1034 the no-WTHR
-/// branch in `weather_system` returned without writing the resource, so
-/// the prior cell's stale values leaked through — if the prior cell was a
-/// dark interior, the exterior rendered pitch-black.
+/// record is loaded (#1034 / REN-D15-NEW-15). Without this write the prior
+/// cell's values stay in the resource, and after a dark interior the
+/// exterior renders pitch-black.
 ///
 /// The values come from the **one** canonical EXAL boundary fallback
 /// ([`procedural_fallback_cell_lighting`](crate::env_translate::procedural_fallback_cell_lighting)
 /// — the same `FB_*` set `scene::world_setup` installs when no climate
-/// record is present), not a private `NEUTRAL_*` set. Pre-#1722 this
-/// system carried its own divergent constants (ambient ~2.6× brighter,
-/// fog distances 10–15× off), so the same logical state ("exterior, no
-/// authored weather") rendered two different looks depending on which
-/// producer ran — an EXAL "no render-time fallback" violation (exal.md §3).
+/// record is present). A second set of constants here would give one logical
+/// state ("exterior, no authored weather") two looks depending on which
+/// producer ran, an EXAL "no render-time fallback" violation (exal.md §3,
+/// #1722).
 ///
 /// Interior cells are skipped so XCLL/LGTM-authored values survive —
 /// mirrors the interior gate in the main update path (#782).
 ///
-/// #3561 — the *direction* is preserved, not rebuilt. This used to call
-/// `compute_sun_arc(6.0, DEFAULT_TOD_HOURS)` and install the result, which
-/// overwrote whatever direction the resource was created with. Two things
-/// were wrong with that:
-///
-/// 1. `6.0` is `DEFAULT_TOD_HOURS[0]` — `sunrise_begin` — so `solar_hour`
-///    is 0, the arc angle is 0, and the vector is `[0.989, 0, 0.148]`: a
-///    horizon-grazing due-east sun, hardcoded, every frame, regardless of
-///    the live `GameTimeRes` hour this function's caller has in scope.
-/// 2. It clobbered authored directions. `--cornell-sun` installs
-///    `procedural_fallback_cell_lighting(sun_dir())` (≈48° elevation) and
-///    the same value into `SkyParamsRes.sun_direction`; because this branch
-///    `return`s before the `SkyParamsRes` write block, frame 1 left the two
-///    ~48° apart. That harness exists precisely so a sign flip or axis swap
-///    in the directional chain shows up as a moved shadow — every
-///    conclusion drawn from it was measured against the wrong reference.
-///
-/// What this function is *for*, per the doc above, is supplying neutral
-/// magnitudes so a weather-less exterior doesn't render pitch-black. The
-/// direction belongs to whoever installed the resource. Preserving it keeps
-/// `CellLightingRes.directional_dir` and `SkyParamsRes.sun_direction` in
-/// sync on the no-`WeatherDataRes` path, and removes the hardcoded hour
-/// entirely.
+/// #3561 — the *direction* is preserved, not rebuilt. This function supplies
+/// neutral magnitudes so a weather-less exterior doesn't render pitch-black;
+/// the direction belongs to whoever installed the resource. `--cornell-sun`
+/// installs `procedural_fallback_cell_lighting(sun_dir())` (≈48° elevation)
+/// and the same value into `SkyParamsRes.sun_direction`, and the no-WTHR
+/// branch of `weather_system` returns before the `SkyParamsRes` write, so
+/// changing the direction here would split the two. That harness exists so a
+/// sign flip or axis swap in the directional chain shows up as a moved
+/// shadow, which needs both to agree. Computing a direction here from a fixed
+/// hour would also ignore the live `GameTimeRes` hour:
+/// `compute_sun_arc(6.0, DEFAULT_TOD_HOURS)` samples `sunrise_begin`, which
+/// is a horizon-grazing due-east `[0.989, 0, 0.148]`.
 fn apply_neutral_exterior_fallback(cell_lit: &mut CellLightingRes) {
     if cell_lit.is_interior {
         return;
@@ -163,8 +149,8 @@ fn apply_neutral_exterior_fallback(cell_lit: &mut CellLightingRes) {
 /// scroll rate (UV/sec). Calibrated so `wind_speed = 32` (typical
 /// vanilla mid-range across FNV/FO3/Oblivion/Skyrim WTHR DATA bytes
 /// — fixtures in `crates/plugin/src/esm/records/weather.rs::tests`
-/// ship 16/25/30/50, mean ≈ 30) reproduces the pre-#1033 `0.018`
-/// baseline that `cloud_scroll_rate_from_wind(32)` returns.
+/// ship 16/25/30/50, mean ≈ 30) gives the `0.018` baseline, which
+/// `cloud_scroll_rate_from_wind(32)` returns (#1033).
 ///
 /// `wind_speed = 0` (calm WTHR) zeroes the rate so clouds halt;
 /// `wind_speed = 255` (storm) reaches ≈0.143 UV/sec — visibly
@@ -322,8 +308,7 @@ pub(crate) fn sample_weather_sky(
 ) -> WeatherSkyState {
     let mut sampled = weather.weather;
     // #4928 — the cloud tables are 4-slot WTHR data like DALC/IMSP, so the
-    // same shared fold applies (this used to be a private near-copy,
-    // `cloud_tod_slot`, that drifted with a redundant `.min(3)` clamp).
+    // same shared fold applies.
     let a = fold_to_four_tod_slots(slot_a);
     let b = fold_to_four_tod_slots(slot_b);
     for layer in 0..4 {
@@ -399,10 +384,9 @@ fn lerp_weather_sky(a: WeatherSkyState, b: WeatherSkyState, t: f32) -> WeatherSk
 mod procedural_cloud_transition_tests {
     use super::*;
 
-    /// #4928 — the cloud path now folds 6-slot sky TOD indices through the
-    /// one shared `fold_to_four_tod_slots` (previously a private
-    /// near-copy, `cloud_tod_slot`). Pin the full mapping so the fold
-    /// cannot drift from the 4-slot WTHR layout it serves.
+    /// #4928 — the cloud path folds 6-slot sky TOD indices through the one
+    /// shared `fold_to_four_tod_slots`. Pin the full mapping so the fold cannot
+    /// drift from the 4-slot WTHR layout it serves.
     #[test]
     fn the_shared_tod_fold_covers_all_six_sky_slots() {
         use byroredux_plugin::esm::records::weather::*;
@@ -466,28 +450,24 @@ fn lerp_cloud_velocities(a: [[f32; 2]; 4], b: [[f32; 2]; 4], t: f32) -> [[f32; 2
 
 /// Turn authored cloud velocity bytes into UV/sec.
 ///
-/// #3985 — two independent fixes to the prior value-based sentinel:
+/// #3985 — two rules:
 ///
 /// (a) **Presence, not value, selects the fallback.** `authored[layer]`
 ///     comes from `WeatherRecord::cloud_layer_velocities_authored`, set by
 ///     the ONAM/RNAM/QNAM parse arms whenever they actually wrote a value
-///     for that layer — including an authored `0`, which used to be
-///     indistinguishable from "no motion sub-record at all" (the same
-///     presence-vs-value sentinel class as the `[1,1,1]` specular default
-///     from #1873). A layer with no authored data at all still falls back
-///     to the wind-driven synthetic vector below.
-/// (b) **The fallback follows the authored wind direction.** The
-///     `ratios` table below is the SAME per-layer fan-out this function
-///     always used (magnitudes calibrated by `WIND_TO_SCROLL_RATE`), but
-///     it's now treated as a vector in a reference frame where the wind
-///     blows along `+X`, then rotated by `wind_direction` (`[cosθ, sinθ]`,
-///     supplied by the caller from the same WTHR `DATA` wind heading
-///     `composite.frag`'s `weather_procedural_cloud` already consumes —
-///     see `env_translate/sky_weather.rs`) instead of the wind's own heading being
-///     dropped entirely. `wind_direction = [1, 0]` (the legacy synthetic
-///     default when no direction is authored either) reproduces the exact
-///     pre-fix fallback vectors byte-for-byte — this is a rotation of the
-///     old table, not a new one.
+///     for that layer. An authored `0` is therefore distinct from "no motion
+///     sub-record at all" (the presence-vs-value sentinel class of #1873). A
+///     layer with no authored data falls back to the wind-driven synthetic
+///     vector below.
+/// (b) **The fallback follows the authored wind direction.** The `ratios`
+///     table below is the per-layer fan-out (magnitudes calibrated by
+///     `WIND_TO_SCROLL_RATE`), read as vectors in a reference frame where the
+///     wind blows along `+X`, then rotated by `wind_direction`
+///     (`[cosθ, sinθ]`, supplied by the caller from the same WTHR `DATA` wind
+///     heading `composite.frag`'s `weather_procedural_cloud` consumes — see
+///     `env_translate/sky_weather.rs`). At `wind_direction = [1, 0]` (the
+///     legacy synthetic default when no direction is authored either) the
+///     rotation is the identity and the table applies as written.
 fn cloud_scroll_vectors(
     velocities: [[f32; 2]; 4],
     authored: [bool; 4],
@@ -495,7 +475,7 @@ fn cloud_scroll_vectors(
     wind_direction: [f32; 2],
 ) -> [[f32; 2]; 4] {
     // Per-layer fallback fan-out in the reference frame where wind blows
-    // along +X — identical to the pre-fix hardcoded table.
+    // along +X.
     let ratios = [[1.0, 0.3], [-1.35, 0.5], [0.85, 0.45], [-1.15, 0.6]];
     let [wx, wy] = wind_direction;
     let mut result = [[0.0; 2]; 4];
@@ -562,9 +542,9 @@ pub(crate) const CLOUD_DECK_DRIFT_WRAP_M: f64 = 50_000.0;
 /// #6939 — advance the volumetric cloud deck by this frame's wind: `direction`
 /// (the way it blows toward) and the WTHR speed, with a gentle cloud-altitude
 /// drift even when surface wind is calm. Integrated, so a change of wind changes how fast the
-/// deck moves from here on, not where it already is. The shader used to compute
-/// the current wind times the session time, so a 0.1 -> 0.5 wind change after
-/// 30 minutes moved the whole deck (and its shadow) about 14 km.
+/// deck moves from here on, not where it already is. Computing current wind times session
+/// time instead moves the whole deck: a 0.1 -> 0.5 wind change after 30 minutes shifts it
+/// (and its shadow) about 14 km.
 pub(crate) fn advance_deck_drift(drift: &mut [f64; 2], direction: [f32; 2], speed: f32, dt: f32) {
     // Ground-level calm does not imply still air at cloud altitude. Keep a
     // gentle 3 m/s drift there, rising with the authored surface wind.
@@ -733,16 +713,13 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
     //   0 = sunrise, 1 = day, 2 = sunset,
     //   3 = night, 4 = high_noon, 5 = midnight.
     //
-    // Pre-#463 the breakpoints were hardcoded:
-    //   midnight(1h) → sunrise(6h) → day(10h) → high_noon(13h) →
-    //   day(16h) → sunset(18h) → night(22h) → midnight(25h/1h)
-    // FO3 Capital Wasteland and FNV Mojave ship different CLMT TNAM
-    // values (Wasteland sunrise is ~0.3 hr earlier). `tod_hours` on
-    // WeatherDataRes now carries the climate-driven breakpoints; the
-    // `high_noon` midpoint and the `midnight` anchor stay synthetic
-    // (TNAM doesn't encode either). The afternoon `day` re-anchor is
-    // picked at sunset_begin - 2h so we retain a `day → sunset` ease-
-    // in rather than jumping straight from high_noon to sunset.
+    // The breakpoints are climate-driven: `tod_hours` on `WeatherDataRes`
+    // carries the CLMT TNAM values, which differ between games (FO3 Capital
+    // Wasteland's sunrise is ~0.3 hr earlier than the FNV Mojave's) (#463).
+    // TNAM encodes neither the `high_noon` midpoint nor the `midnight`
+    // anchor, so both are synthetic. The afternoon `day` re-anchor is picked
+    // at sunset_begin - 2h so we retain a `day → sunset` ease-in rather than
+    // jumping straight from high_noon to sunset.
     let keys = build_tod_keys(wd.tod_hours);
 
     // Find which two keys we're between and compute blend factor.
@@ -771,13 +748,12 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
     let image_space_source = sample_image_space(&wd.image_space, slot_a, slot_b, t);
 
     // Fog distance: lerp between day and night fog based on the same
-    // TOD slot pair the colour interpolator just walked. Pre-#897 this
-    // used hardcoded hour breakpoints (6, 18, 20, 4) which disagreed
-    // with the climate-driven colour breakpoints on non-default CLMTs
-    // (FO3 Capital Wasteland's earlier sunrise was the canonical case
-    // — palette transitioned at hour 5.333 while fog snapped at 6.0).
-    // Sharing `(slot_a, slot_b, t)` keeps fog distance in lockstep with
-    // sky palette across every shipped CLMT. See #897 / REN-D15-01.
+    // TOD slot pair the colour interpolator just walked. Sharing
+    // `(slot_a, slot_b, t)` keeps fog distance in lockstep with the sky
+    // palette on every shipped CLMT. Separate hour breakpoints disagree with
+    // non-default climates: on FO3 Capital Wasteland the palette would
+    // transition at hour 5.333 while fog snapped at 6.0.
+    // See #897 / REN-D15-01.
     let night_a = tod_slot_night_factor(slot_a);
     let night_b = tod_slot_night_factor(slot_b);
     let night_factor = night_a + (night_b - night_a) * t;
@@ -827,10 +803,9 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         ) = sample_wthr_colors(&target.sky_colors, b_a, b_b, b_t);
         // #4481 / EXT-D4-2026-09-19-02 — the target side of the fade carries
         // its own HNAM "Sunlight Dimmer" exactly like the source multiply
-        // above, so the fade eases from `src × d_src` to `tgt × d_tgt`.
-        // Pre-fix `target_sunlight` was sampled undimmed: the fade ran on
-        // the source weather's dimmer all the way to an undimmed target,
-        // and the completion frame popped by the dimmer delta.
+        // above, so the fade eases from `src × d_src` to `tgt × d_tgt`. An
+        // undimmed target would make the completion frame pop by the dimmer
+        // delta.
         let target_sunlight = [
             target_sunlight[0] * target.sunlight_dimmer,
             target_sunlight[1] * target.sunlight_dimmer,
@@ -852,15 +827,14 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         let target_fog_far = target.fog[1] + (target.fog[3] - target.fog[1]) * target_night_factor;
         let target_fog_medium = target.fog_media[0].lerp(target.fog_media[1], target_night_factor);
         // #2816 / REN-D18-02 — the DALC cube is the eleventh per-weather
-        // quantity this block blends; it used to be computed entirely
-        // outside this branch from the source only, so the target's cube
-        // arrived as a single-frame snap on completion instead of
-        // easing in. Sampled at the target's own TOD pair, same as
-        // every other target_* quantity above. When one side authored
-        // no DALC bytes at all (FNV/FO3/Oblivion, or a Skyrim WTHR that
-        // simply has none), `flat_dalc_cube` stands in with that side's
-        // own isotropic ambient instead of holding the real cube at full
-        // weight until it snaps to/from `None`.
+        // quantity this block blends; sampled from the source alone, the
+        // target's cube would arrive as a single-frame snap on completion.
+        // Sampled at the target's own TOD pair, same as every other target_*
+        // quantity above. When one side authored no DALC bytes at all
+        // (FNV/FO3/Oblivion, or a Skyrim WTHR that simply has none),
+        // `flat_dalc_cube` stands in with that side's own isotropic ambient
+        // instead of holding the real cube at full weight until it snaps
+        // to/from `None`.
         let target_dalc = sample_dalc_cube(target.skyrim_dalc_per_tod.as_ref(), b_a, b_b, b_t);
         let target_weather = sample_weather_sky(target, b_a, b_b, b_t);
         let dalc_cube = match (dalc_source, target_dalc) {
@@ -943,12 +917,9 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
     // Sun direction + intensity — derived from the effective `tod_hours`
     // via `compute_sun_arc` (the cross-fade-blended breakpoints during a
     // WTHR transition, #4926), so the sun stays in lockstep with the
-    // climate-driven palette. Pre-#1012 these were hardcoded
-    // to a 6h/18h arc + 7h/17h intensity window that disagreed with
-    // non-default CLMTs — FO3 Capital Wasteland (sunrise 5.333 h) had
-    // ~40 min where the palette was sunrise-tinted but the sun
-    // direction was the below-horizon sentinel `[0, -1, 0]` (sky
-    // painted dawn while N·L = 0).
+    // climate-driven palette. Fixed hours would disagree with non-default
+    // CLMTs and paint a dawn sky with the sun still below the horizon
+    // (N·L = 0) (#1012).
     let (sun_dir, sun_intensity) = compute_sun_arc(hour, tod_hours);
 
     // Surface state is updated only while an exterior is active. Weather
@@ -970,24 +941,18 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
     // Cloud layer 0 base scroll rate, driven by the WTHR DATA
     // `wind_speed` byte (#1033 / REN-D15-NEW-12).
     //
-    // Pre-#1033 a hardcoded `0.018 UV/sec` literal sat here. The
-    // record's `wind_speed` byte was parsed (`weather.rs::WeatherRecord`)
-    // but never reached the cloud-scroll path, so calm-WTHR vs
-    // storm-WTHR animated identically. Earlier-fix attempt at #535
-    // sourced from `cloud_speeds[0]`, which was actually the first
-    // byte of a DNAM cloud-path zstring (`'s'` = 0x73 = 115 →
-    // factor 0.898 → ≈0.018 UV/sec) — explains why the previous
-    // visual matched the hardcoded constant.
+    // The source is the record's `wind_speed` byte
+    // (`weather.rs::WeatherRecord`), so calm and storm weathers animate
+    // differently.
     //
-    // The scale is calibrated to reproduce the existing `0.018`
-    // baseline at a typical mid-range vanilla `wind_speed` of 32
-    // (seen across the FNV/FO3/Oblivion/Skyrim WTHR fixtures in
-    // `weather.rs` tests: 16, 25, 30, 50 → mean ≈ 30, median 27.5).
-    // `wind_speed = 0` (calm WTHR) → static clouds; `wind_speed =
-    // 255` (storm) → ≈0.143 UV/sec — ~8× the mid-range, which
-    // matches the Bethesda-content perceptual range of "completely
-    // still" to "visibly streaking storm clouds." Replace with a
-    // bench-captured calibration when one becomes available.
+    // The scale is calibrated to give `0.018` UV/sec at a typical
+    // mid-range vanilla `wind_speed` of 32 (seen across the
+    // FNV/FO3/Oblivion/Skyrim WTHR fixtures in `weather.rs` tests: 16,
+    // 25, 30, 50 → mean ≈ 30, median 27.5). `wind_speed = 0` (calm WTHR)
+    // → static clouds; `wind_speed = 255` (storm) → ≈0.143 UV/sec — ~8×
+    // the mid-range, which matches the Bethesda-content perceptual range
+    // of "completely still" to "visibly streaking storm clouds." Replace
+    // with a bench-captured calibration when one becomes available.
     let cloud_scroll_rate = if transition_t > 0.0 {
         weather.wind_speed * 255.0 * WIND_TO_SCROLL_RATE
     } else {
@@ -1067,8 +1032,8 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         sky.zenith_color = zenith;
         sky.horizon_color = horizon;
         // #541 — SKY_LOWER drives the renderer's below-horizon
-        // gradient. Pre-fix the value was discarded and the shader
-        // faked it as `horizon * 0.3`.
+        // gradient; the authored value is used, not one derived from the
+        // horizon colour.
         sky.lower_color = lower;
         sky.sun_color = sun_col;
         sky.sun_direction = sun_dir;
@@ -1207,14 +1172,11 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         // blend-apply pass to preserve lerp(src,tgt,1.0)=tgt
         // semantics on the completion frame.
         promote_weather_transition_target(world);
-        // Latch the transition as done. Pre-fix this set
-        // `duration_secs = f32::INFINITY` and relied on float
-        // arithmetic to keep the blend ratio at 0 — the dormant
-        // state machine then accumulated `elapsed_secs += dt`
-        // every frame forever, eventually saturating to INFINITY
-        // itself and making the ratio NaN. The explicit `done`
-        // bool drops both hazards. See REN-D15-NEW-07 (audit
-        // 2026-05-09).
+        // Latch the transition as done with the explicit `done` flag. Parking
+        // the state machine with `duration_secs = f32::INFINITY` instead leaves
+        // `elapsed_secs` accumulating every frame until it saturates to
+        // INFINITY too and the blend ratio turns NaN. See REN-D15-NEW-07
+        // (audit 2026-05-09).
         if let Some(mut tr) = world.try_resource_mut::<WeatherTransitionRes>() {
             tr.done = true;
         }
@@ -1277,10 +1239,9 @@ pub(crate) fn promote_weather_transition_target(world: &World) {
         wd.precipitation = tr_target_precipitation;
         wd.cloud_layer_velocities = tr_target_cloud_velocities;
         // #3985 sibling of #4481 — the velocities above are only meaningful
-        // together with their authored-presence flags: pre-fix the promoted
-        // target velocities were re-interpreted through the source's flags,
-        // so a layer the target authored fell back to the wind-driven
-        // synthetic vector (or vice versa) for the rest of the session.
+        // together with their authored-presence flags. Read through the
+        // source's flags, a layer the target authored falls back to the
+        // wind-driven synthetic vector (or the reverse) from then on.
         wd.cloud_layer_velocities_authored = tr_target_cloud_velocities_authored;
         wd.cloud_layer_colors = tr_target_cloud_colors;
         wd.cloud_layer_alphas = tr_target_cloud_alphas;
@@ -1289,11 +1250,9 @@ pub(crate) fn promote_weather_transition_target(world: &World) {
         // 6-axis directional ambient uses the target weather.
         wd.skyrim_dalc_per_tod = tr_target_dalc;
         // #4481 / EXT-D4-2026-09-19-02 — promote the HNAM dimmers with the
-        // palette they belong to. Pre-fix the promoted target palette was
-        // multiplied by the *source's* `sunlight_dimmer` on every following
-        // frame, and `GroundCoverDimmer` reverted to the source weather's
-        // value — permanently, until the next transition or worldspace
-        // reload.
+        // palette they belong to. Left behind, the *source's* `sunlight_dimmer`
+        // multiplies the promoted target palette, and `GroundCoverDimmer` takes
+        // the source's value, until the next transition or worldspace reload.
         wd.sunlight_dimmer = tr_target_sunlight_dimmer;
         wd.grass_dimmer = tr_target_grass_dimmer;
         // #4901 — with the rest of the palette: the grade the publish path
@@ -1304,18 +1263,16 @@ pub(crate) fn promote_weather_transition_target(world: &World) {
 
 #[cfg(test)]
 mod cloud_scroll_rate_tests {
-    //! Regression tests for #1033 / REN-D15-NEW-12. Pre-fix the
-    //! cloud-scroll rate was a hardcoded `0.018` literal; the parsed
-    //! WTHR `wind_speed` byte never reached the cloud animation, so
-    //! calm vs storm WTHR records produced identical visual cloud
-    //! motion. These tests pin the new wind-driven derivation against
-    //! its calibration contract.
+    //! Regression tests for #1033 / REN-D15-NEW-12. The cloud-scroll rate
+    //! follows the WTHR `wind_speed` byte, so calm and storm weathers move
+    //! their clouds differently. These tests pin the wind-driven derivation
+    //! against its calibration contract.
     use super::*;
 
-    /// Calibration pin: `wind_speed = 32` reproduces the pre-fix
-    /// hardcoded baseline `0.018 UV/sec`. Any future re-calibration
-    /// of `WIND_TO_SCROLL_RATE` that moves this anchor without an
-    /// intentional decision should trip this assertion.
+    /// Calibration pin: `wind_speed = 32` gives the baseline
+    /// `0.018 UV/sec`. Any future re-calibration of `WIND_TO_SCROLL_RATE`
+    /// that moves this anchor without an intentional decision should trip
+    /// this assertion.
     #[test]
     fn baseline_wind_speed_reproduces_pre_fix_018() {
         let rate = cloud_scroll_rate_from_wind(32);
@@ -1326,8 +1283,7 @@ mod cloud_scroll_rate_tests {
     }
 
     /// Calm WTHR (`wind_speed = 0`) halts the cloud scroll — visible
-    /// "still air" lookalike. Pre-fix this case still emitted the
-    /// hardcoded 0.018 rate, so static-sky weather still drifted.
+    /// "still air" lookalike, with no residual drift.
     #[test]
     fn calm_weather_halts_scroll() {
         assert_eq!(
@@ -1411,9 +1367,8 @@ mod cloud_scroll_vectors_tests {
 
     /// (a) An authored `0` for a layer must NOT fall back to the
     /// wind-driven synthetic vector — the whole point of carrying
-    /// presence explicitly. Pre-fix, `[0.0, 0.0]` (whether authored or
-    /// merely defaulted) was indistinguishable from "absent" and always
-    /// substituted motion the artist didn't ask for.
+    /// presence explicitly. Judged by value, an authored `[0.0, 0.0]` reads
+    /// as "absent" and substitutes motion the artist didn't ask for.
     #[test]
     fn authored_zero_layer_stays_motionless() {
         let velocities = [[0.0, 0.0]; 4];
@@ -1448,10 +1403,8 @@ mod cloud_scroll_vectors_tests {
     }
 
     /// (b) `wind_direction = [1, 0]` (east — the legacy synthetic default
-    /// when no direction is authored either) must reproduce the exact
-    /// pre-fix hardcoded fallback table byte-for-byte. This is the
-    /// backward-compatibility anchor: the rotation is a no-op at the
-    /// identity heading.
+    /// when no direction is authored either) must reproduce the fallback
+    /// table byte-for-byte: the rotation is a no-op at the identity heading.
     #[test]
     fn east_wind_reproduces_the_legacy_fallback_table_exactly() {
         let velocities = [[0.0, 0.0]; 4];
@@ -1569,9 +1522,9 @@ mod tod_keys_tests {
     use super::*;
     use byroredux_plugin::esm::records::weather::*;
 
-    /// Pre-#463 default — FNV Mojave-style hardcoded breakpoints.
-    /// Verifies the fallback path still produces the same key table
-    /// synthetic test cells used to get (plus the sunset-hold key).
+    /// The fallback quad (FNV Mojave-style breakpoints). Verifies the
+    /// fallback path produces the key table synthetic test cells rely on
+    /// (including the sunset-hold key) (#463).
     #[test]
     fn default_tod_hours_reproduce_pre_fix_fnv_keys() {
         let keys = build_tod_keys([6.0, 10.0, 18.0, 22.0]);
@@ -1634,16 +1587,14 @@ mod tod_keys_tests {
             [4.5, 9.0, 19.5, 22.0],   // Skyrim Tundra (hypothetical)
             [7.0, 11.0, 16.0, 19.0],  // compressed-day winter
             // #2820 — late-sunset climate (TNAM bytes 141/144 → hours
-            // 23.5/24.0). Pre-fix, `night = min(sunset_end + 2, 23.0)`
-            // clamped to an absolute `23.0` regardless of `sunset_begin`,
-            // producing `keys[5] = 23.5 > keys[6] = 23.0` — non-monotonic.
+            // 23.5/24.0). The `night` anchor must follow `sunset_begin`: capped at
+            // an absolute `23.0` it gives `keys[5] = 23.5 > keys[6] = 23.0`, which
+            // is non-monotonic.
             [6.0, 10.0, 23.5, 24.0],
             // #2473 — short clear-day climate (`sunset_begin -
-            // sunrise_end = 1h < 4h`). Pre-fix, `afternoon_cool` clamped
-            // against `sunrise_end` instead of `afternoon_peak`, landing
-            // BEFORE it (10.1 < afternoon_peak=10.5) — this was the
-            // exact input the (then too-weak) dedicated regression test
-            // used without catching it.
+            // sunrise_end = 1h < 4h`). `afternoon_cool` must clamp against
+            // `afternoon_peak`; clamped against `sunrise_end` it can land before
+            // the peak (10.1 < afternoon_peak=10.5).
             [5.0, 10.0, 11.0, 20.0],
         ] {
             let keys = build_tod_keys(tod_hours);
@@ -1661,9 +1612,8 @@ mod tod_keys_tests {
 
     /// #2820 (REN-D18-03) — the `night` anchor must stay strictly after
     /// its true predecessor key (`sunset_begin`), not merely under an
-    /// absolute `23.0`. A late-sunset climate whose `sunset_begin`
-    /// exceeds the old clamp reproduces the non-monotonic table the
-    /// absolute clamp allowed.
+    /// absolute `23.0`: a late-sunset climate pushes `sunset_begin` past
+    /// that value.
     #[test]
     fn tod_keys_clamp_night_relative_to_sunset_begin_on_late_sunset_climates() {
         let keys = build_tod_keys([6.0, 10.0, 23.5, 24.0]);
@@ -1700,11 +1650,10 @@ mod tod_keys_tests {
     /// The sunset hold — the palette stays on the authored `TOD_SUNSET`
     /// colours through the sun's whole visible descent, because
     /// `compute_sun_arc` puts the sun on the horizon exactly at
-    /// `sunset_end`. Pre-fix the night slide started at `sunset_begin`,
-    /// so at the golden hour (sun near the horizon) the palette was
-    /// already `window/(window+2)` blended toward night — 69% night on
-    /// Skyrim's 4.5 h window, 67% on FO3/FNV's 4 h — and every game
-    /// rendered the golden hour as a slate-grey dusk.
+    /// Starting the night slide at `sunset_begin` instead would leave the
+    /// golden-hour palette (sun near the horizon) already `window/(window+2)`
+    /// blended toward night — 69% night on Skyrim's 4.5 h window, 67% on
+    /// FO3/FNV's 4 h — a slate-grey dusk.
     #[test]
     fn tod_keys_hold_sunset_through_the_suns_descent() {
         for tod_hours in [
@@ -1741,19 +1690,16 @@ mod tod_keys_tests {
         }
     }
 
-    /// #2473 (REN-D18-NEW-01) — afternoon_cool clamp, re-tightened
-    /// against its TRUE predecessor. Pre-fix the clamp anchored
-    /// `afternoon_cool` (key 4) against `sunrise_end` (key 2) instead of
-    /// `afternoon_peak` (key 3), so this exact test's own input —
-    /// `sunrise_end=10, sunset_begin=11` — produced
-    /// `afternoon_peak=10.5, afternoon_cool=max(9.0,10.1)=10.1`: strictly
-    /// after key 2 (10 > passes the old, too-weak assertion) but
-    /// strictly BEFORE key 3 (10.1 < 10.5), non-monotonic. The old
-    /// assertion (`afternoon_cool > keys[2].0`) passed on that broken
-    /// table — this is the exact false-assurance gap the issue reports.
-    /// Re-tightened to the real invariant: every key must be
-    /// non-decreasing relative to its immediate predecessor, walked via
-    /// `windows(2)` like `tod_keys_are_monotonic_on_realistic_climates`.
+    /// #2473 (REN-D18-NEW-01) — afternoon_cool clamps against its TRUE
+    /// predecessor, `afternoon_peak` (key 3), not `sunrise_end` (key 2).
+    /// This test's input (`sunrise_end=10, sunset_begin=11`) separates the
+    /// two: a clamp against key 2 yields `afternoon_peak=10.5,
+    /// afternoon_cool=max(9.0,10.1)=10.1`, strictly after key 2 but
+    /// strictly BEFORE key 3. Asserting only `afternoon_cool > keys[2].0`
+    /// passes on that non-monotonic table, so the invariant checked is that
+    /// every key is non-decreasing relative to its immediate predecessor,
+    /// walked via `windows(2)` like
+    /// `tod_keys_are_monotonic_on_realistic_climates`.
     #[test]
     fn tod_keys_clamp_afternoon_cool_on_compressed_days() {
         // sunrise_end=10, sunset_begin=11 — only 1h of clear "day".
@@ -1768,7 +1714,7 @@ mod tod_keys_tests {
                 keys,
             );
         }
-        // The specific relation the pre-fix clamp got wrong: key 4 must
+        // The relation a clamp against `sunrise_end` gets wrong: key 4 must
         // stay at/after key 3 (afternoon_peak), not merely after key 2.
         let afternoon_peak = keys[3].0;
         let afternoon_cool = keys[4].0;
@@ -1817,19 +1763,16 @@ mod tod_keys_tests {
 
     /// Regression for #897 / REN-D15-01.
     ///
-    /// Pre-fix: at hour 5.7 with FO3 Capital Wasteland-style climate
-    /// (`tod_hours = [5.333, 10.0, 17.0, 22.0]`), the colour
-    /// interpolator landed in the `(SUNRISE, DAY)` slot pair (palette
-    /// = sunrise) while the hardcoded fog `night_factor` returned
-    /// `(6.0 - 5.7) / 2.0 = 0.15` (fog mostly day) — palette and fog
-    /// disagreed on "day" vs "transitioning" by ~0.3 h window.
-    ///
-    /// Post-fix: fog uses the same `(slot_a, slot_b, t)` tuple and the
-    /// `tod_slot_night_factor` helper. At hour 5.7 the lerp from
+    /// Fog uses the same `(slot_a, slot_b, t)` tuple as the colour
+    /// interpolator, through the `tod_slot_night_factor` helper. With an FO3
+    /// Capital Wasteland-style climate
+    /// (`tod_hours = [5.333, 10.0, 17.0, 22.0]`), the lerp at hour 5.7 from
     /// SUNRISE (0.5) toward DAY (0.0) at
-    /// `t = (5.7 - 5.333) / (10.0 - 5.333) ≈ 0.0786` produces
-    /// `night_factor ≈ 0.461` —
-    /// half-transitioned, matching the SUNRISE-class palette.
+    /// `t = (5.7 - 5.333) / (10.0 - 5.333) ≈ 0.0786` gives
+    /// `night_factor ≈ 0.461` — half-transitioned, matching the
+    /// SUNRISE-class palette. Separate fog hours of 6h/8h give
+    /// `(6.0 - 5.7) / 2.0 = 0.15` there (fog mostly day) while the palette
+    /// is still sunrise.
     #[test]
     fn fo3_wasteland_sunrise_fog_lockstep_with_palette() {
         let keys = build_tod_keys([5.333, 10.0, 17.0, 22.0]);
@@ -1885,7 +1828,7 @@ mod tod_keys_tests {
     fn pick_tod_pair_pre_midnight_wraps_into_night_segment() {
         let keys = build_tod_keys([6.0, 10.0, 18.0, 22.0]);
         // Hour 0.5 wraps to 24.5; falls inside NIGHT (24, per #2820's
-        // predecessor-relative clamp — was 23 pre-fix) → MIDNIGHT (25).
+        // predecessor-relative clamp) → MIDNIGHT (25).
         let (a, b, t) = pick_tod_pair(&keys, 0.5);
         assert_eq!(a, TOD_NIGHT, "pre-midnight hour 0.5 wraps into NIGHT");
         assert_eq!(b, TOD_MIDNIGHT);
@@ -1910,25 +1853,20 @@ mod tod_keys_tests {
 
     /// Regression for #1012 / REN-D15-NEW-08.
     ///
-    /// Pre-fix: sun direction used a hardcoded `[6h, 18h]` gate. On
-    /// FO3 Capital Wasteland (`tod_hours = [5.333, 10.0, 17.0, 22.0]`)
-    /// the palette interpolator entered the SUNRISE band at hour 5.333
-    /// while the sun direction stayed at the below-horizon sentinel
-    /// `[0, -1, 0]` until hour 6.0 — a ~40 min window where the sky
-    /// painted dawn but `sun_dir.y < 0` killed N·L on every surface.
-    /// Symmetric ~1h dead window at sunset between 17h and 18h.
-    ///
-    /// Post-fix: `compute_sun_arc` derives the visible-sun window from
-    /// `[sunrise_begin, sunset_end]`. At hour 5.5 on FO3 the sun is
-    /// just above horizon (positive y) with low elevation. At hour
-    /// 17.5 (within FO3's sunset band) the sun is still above horizon.
+    /// `compute_sun_arc` derives the visible-sun window from
+    /// `[sunrise_begin, sunset_end]`. On FO3 Capital Wasteland
+    /// (`tod_hours = [5.333, 10.0, 17.0, 22.0]`) the sun is therefore just
+    /// above the horizon with low elevation at hour 5.5, and still above it
+    /// at hour 17.5, inside the sunset band. A fixed `[6h, 18h]` gate keeps
+    /// `sun_dir` at the below-horizon `[0, -1, 0]` for ~40 min after the sky
+    /// starts painting dawn, killing N·L on every surface, with a ~1h dead
+    /// window between 17h and 18h as well.
     #[test]
     fn fo3_wasteland_sun_above_horizon_during_sunrise_palette_band() {
         let fo3_tod = [5.333, 10.0, 17.0, 22.0];
 
         // Hour 5.5: 0.167 h past sunrise_begin, sky is sunrise-tinted.
-        // Pre-fix the sun was at [0, -1, 0] (below horizon). Post-fix
-        // the sun is just above horizon with low positive elevation.
+        // The sun is just above the horizon with low positive elevation.
         let (dir, _) = compute_sun_arc(5.5, fo3_tod);
         assert!(
             dir[1] > 0.0,
@@ -1945,9 +1883,8 @@ mod tod_keys_tests {
             dir[0],
         );
 
-        // Hour 17.5: in FO3's sunset band [17, 22]. Pre-fix the sun
-        // was at [0,-1,0] because hour > 18.0 hardcoded gate. Post-fix
-        // the sun is still above horizon, ramping toward west.
+        // Hour 17.5: in FO3's sunset band [17, 22]. The sun is still above
+        // the horizon, ramping toward west.
         let (dir, intensity) = compute_sun_arc(17.5, fo3_tod);
         assert!(
             dir[1] > 0.0,
@@ -1964,8 +1901,8 @@ mod tod_keys_tests {
         );
         // Hour 17.5 is 0.5h past sunset_begin (17.0) of a 5h sunset band →
         // 90 % of the way down the ramp. #2813 — derived from the shared
-        // peak rather than the pre-fix hardcoded `3.6`, which stayed green
-        // through a one-sided producer re-tune.
+        // peak; a `3.6` literal would stay green through a one-sided
+        // producer re-tune.
         let expected = crate::env_translate::SUN_INTENSITY_PEAK * (22.0 - 17.5) / 5.0;
         assert!(
             (intensity - expected).abs() < 0.05,
@@ -1975,8 +1912,7 @@ mod tod_keys_tests {
     }
 
     /// Default FNV-style climate retains a sane sun arc + intensity
-    /// envelope post-#1012. The arc-span widens from the pre-fix
-    /// 12 h hardcoded window to 16 h (`sunset_end - sunrise_begin`),
+    /// envelope (#1012). The arc spans `sunset_end - sunrise_begin` = 16 h,
     /// which matches the authored TOD bands.
     #[test]
     fn fnv_default_sun_arc_matches_tod_bands() {
@@ -1987,9 +1923,8 @@ mod tod_keys_tests {
         assert_eq!(dir, [0.0, -1.0, 0.0]);
         assert_eq!(intensity, 0.0);
 
-        // #2813 — half-peak / full-peak, derived. Both assertions used to
-        // carry their own `2.0` / `4.0` literals, so a producer re-tune
-        // left them green.
+        // #2813 — half-peak / full-peak, derived. `2.0` / `4.0` literals
+        // would stay green through a producer re-tune.
         let peak = crate::env_translate::SUN_INTENSITY_PEAK;
 
         // Sunrise band [6, 10]: ramping intensity. At hour 8 the ramp is
@@ -2021,18 +1956,13 @@ mod tod_keys_tests {
 
     /// Regression for #1018 / REN-D15-NEW-09.
     ///
-    /// Pre-fix: during a WTHR cross-fade, `target_fog_near/far` were
-    /// computed using the *source* weather's `night_factor` (derived
-    /// from source's `(slot_a, slot_b, t)`). When source and target
-    /// shipped DIFFERENT CLMTs (rare today, but possible across
-    /// worldspace boundaries / mod content), the target's fog
-    /// distance disagreed with its own colour table — visible as
-    /// fog colour shifting at a different rate than fog distance
-    /// during the 8s cross-fade.
-    ///
-    /// Post-fix: the cross-fade path derives `target_night_factor`
-    /// from the target's own `(b_a, b_b, b_t)` so colour and
-    /// distance share the same TOD source.
+    /// During a WTHR cross-fade, `target_night_factor` comes from the
+    /// target's own `(b_a, b_b, b_t)`, so the target's colour and fog
+    /// distance share one TOD source. Computed from the source's slots, the
+    /// target's fog distance disagrees with its own colour table whenever
+    /// the two ship DIFFERENT CLMTs (possible across worldspace boundaries
+    /// or mod content): fog colour then shifts at a different rate than fog
+    /// distance during the 8s cross-fade.
     ///
     /// Two assertions pin the bug:
     ///
@@ -2078,8 +2008,8 @@ mod tod_keys_tests {
         //
         // A compressed-daylight CLMT (sunrise 4h, sunset 20h vs
         // FNV's 6h/22h) crossed at hour 5.5 lands in a different
-        // TOD bracket than FNV. Pre-#1018, the target's fog distance
-        // would be lerp'd at the source's night_factor — a 0.2+ error.
+        // TOD bracket than FNV. At the source's night_factor, the target's
+        // fog distance would be off by 0.2 or more (#1018).
         let compressed_nf = nf([4.0, 8.0, 16.0, 20.0], 5.5);
         let fnv_at_55 = nf([6.0, 10.0, 18.0, 22.0], 5.5);
         let dramatic_div = (compressed_nf - fnv_at_55).abs();
@@ -2434,8 +2364,8 @@ mod no_wthr_fallback_tests {
     /// the no-WTHR branch.
     fn build_world_no_wthr(is_interior: bool) -> World {
         let mut world = World::new();
-        // Stale interior values — pre-#1034 these would leak unchanged
-        // into the exterior render. Pure black so an assertion on
+        // Stale interior values, which must not reach the exterior render
+        // (#1034). Pure black so an assertion on
         // "ambient != black" reliably catches the bug.
         world.insert_resource(CellLightingRes {
             // #5814 — bare() base (all-zero stale values), medium
@@ -2457,8 +2387,8 @@ mod no_wthr_fallback_tests {
     }
 
     /// Core regression: exterior cell + no WTHR must produce non-zero
-    /// ambient + non-zero directional light + non-zero fog_far. Pre-fix
-    /// every field stayed at zero (pitch-black exterior).
+    /// ambient + non-zero directional light + non-zero fog_far, never a
+    /// pitch-black exterior.
     #[test]
     fn no_wthr_exterior_writes_neutral_defaults() {
         let world = build_world_no_wthr(false);
@@ -2518,20 +2448,17 @@ mod no_wthr_fallback_tests {
 }
 
 /// Regression tests for #2827 / REN-D18-01 — a mid-session worldspace
-/// transition used to seed `SkyParamsRes` with the correct live-hour sun
-/// *direction* (`7a851ab9`) but a fixed TOD_DAY palette and the constant
-/// `SUN_INTENSITY` peak, because `world_setup.rs::apply_environment`'s
-/// `translate_sky`/`translate_exterior_cell_lighting` seed always samples
-/// the TOD_DAY slot. At boot the scheduler's own `weather_system` call
-/// corrected this before the first render; a mid-session transition
-/// rendered one frame with that mismatch. The fix appends a
-/// `weather_system(world, 0.0)` resample to the end of `apply_environment`
-/// — `apply_environment` itself needs a live `VulkanContext` and is out of
-/// unit-test reach, so this pins the mechanism it now relies on directly:
-/// starting from exactly the seeded-at-noon, live-hour-is-night state the
-/// bug describes, a `dt = 0.0` resample must fully replace both the
-/// palette AND the intensity with the correct night sample — not just
-/// leave the (already-correct) direction alone.
+/// transition must not render a frame with the live-hour sun *direction*
+/// beside a TOD_DAY palette and the constant `SUN_INTENSITY` peak, which
+/// is what the `translate_sky` / `translate_exterior_cell_lighting` seed
+/// gives, since it always samples the TOD_DAY slot.
+/// `world_setup.rs::apply_environment_with_sources` therefore resamples
+/// with `weather_system(world, 0.0)` after installing the weather. It
+/// needs a live `VulkanContext` and is out of unit-test reach, so this
+/// pins the mechanism it relies on: starting from exactly that
+/// seeded-at-noon, live-hour-is-night state, a `dt = 0.0` resample must
+/// fully replace both the palette AND the intensity with the correct
+/// night sample — not just leave the (already-correct) direction alone.
 #[cfg(test)]
 mod seeded_at_wrong_tod_resample_tests {
     use super::*;
@@ -2633,12 +2560,11 @@ mod seeded_at_wrong_tod_resample_tests {
 }
 
 /// Regression tests for #2816 / REN-D18-02 — the Skyrim DALC ambient cube
-/// used to be sampled from the SOURCE `WeatherDataRes` only, entirely
-/// outside the `if transition_t > 0.0` cross-fade block every other
-/// per-weather quantity blends through. A WTHR transition between two
-/// Skyrim weathers with differing DALC cubes therefore held the source
-/// cube for the whole 8-second fade and popped to the target's on the
-/// completion frame, instead of easing like zenith/horizon/ambient/etc.
+/// cross-fades like every other per-weather quantity
+/// (zenith/horizon/ambient/etc.). Sampled from the SOURCE
+/// `WeatherDataRes` alone, a transition between two Skyrim weathers with
+/// differing DALC cubes would hold the source cube for the whole 8-second
+/// fade and pop to the target's on the completion frame.
 #[cfg(test)]
 mod dalc_cube_crossfade_tests {
     use super::*;
@@ -2799,14 +2725,11 @@ mod dalc_cube_crossfade_tests {
 
 /// Regression tests for #4481 / EXT-D4-2026-09-19-02 and #4485 /
 /// EXT-D4-2026-09-19-03 — the Oblivion `HNAM` dimmers through the WTHR
-/// cross-fade and its consumers. Pre-#4481 the fade's `target_sunlight` was
-/// sampled undimmed and `promote_weather_transition_target` copied eleven
-/// fields but neither dimmer, so the post-fade steady state ran the target
-/// palette on the *source's* `sunlight_dimmer` while `GroundCoverDimmer`
-/// reverted to the source weather's value — permanently, until the next
-/// transition or worldspace reload. Pre-#4485 the consumer-side multiply was
-/// exercised exclusively at dimmer 1.0, so a dropped, doubled, or misplaced
-/// dimmer was an identity in every test.
+/// cross-fade and its consumers: the target side is dimmed during the
+/// fade, `promote_weather_transition_target` carries both dimmers with the
+/// palette, and the consumer-side multiply is exercised at values other
+/// than 1.0. At 1.0 a dropped, doubled or misplaced dimmer is an
+/// identity.
 #[cfg(test)]
 mod hnam_dimmer_tests {
     use super::*;
@@ -2872,9 +2795,9 @@ mod hnam_dimmer_tests {
     }
 
     /// #4481, fade-curve half — halfway through a source(1.0) → target(0.5)
-    /// fade the directional colour must be the halfway blend 0.75. Pre-fix
-    /// `target_sunlight` was sampled undimmed, so the fade held the source's
-    /// dimmed value flat all the way out.
+    /// fade the directional colour must be the halfway blend 0.75. An
+    /// undimmed `target_sunlight` would hold the source's dimmed value flat
+    /// all the way.
     #[test]
     fn cross_fade_eases_toward_the_dimmed_target_sunlight() {
         let world = build_world(weather(1.0, 1.0), Some(weather(0.5, 1.0)), 4.0);
@@ -2892,8 +2815,8 @@ mod hnam_dimmer_tests {
 
     /// #4481, promotion + steady-state half — on completion the dimmers move
     /// with the target snapshot and the *next* frame runs the promoted
-    /// palette on them. Pre-fix `wd.sunlight_dimmer` stayed at the source's
-    /// 1.0 forever and `GroundCoverDimmer` reverted to the source value.
+    /// palette on them: neither `wd.sunlight_dimmer` nor `GroundCoverDimmer`
+    /// keeps the source value.
     #[test]
     fn promotion_carries_the_dimmers_and_the_steady_state_uses_them() {
         let mut world = build_world(weather(1.0, 1.0), Some(weather(0.5, 0.8)), 8.0);
@@ -2931,8 +2854,8 @@ mod hnam_dimmer_tests {
             );
         }
 
-        // Steady state on the following frame — the pin that was missing
-        // entirely pre-#4481.
+        // Steady state on the following frame, where a dimmer left behind by
+        // promotion shows (#4481).
         weather_system(&world, 0.016);
         let cell_lit = world.try_resource::<CellLightingRes>().unwrap();
         assert_eq!(
@@ -3014,9 +2937,9 @@ mod hnam_dimmer_tests {
 }
 
 /// #4926 — the sun arc through a WTHR cross-fade between climates with
-/// different TNAM breakpoints. Pre-fix the arc ran on the source's
-/// `tod_hours` for the whole fade and snapped to the target's on completion
-/// (the #1018 fog class, sun edition).
+/// different TNAM breakpoints. The arc blends them; run on the source's
+/// `tod_hours` alone it would snap to the target's on completion (the
+/// #1018 fog class, sun edition).
 #[cfg(test)]
 mod sun_arc_crossfade_tests {
     use super::*;
@@ -3168,8 +3091,8 @@ mod sun_arc_crossfade_tests {
 #[cfg(test)]
 mod deck_drift_tests {
     //! #6939 — the volumetric deck's drift is integrated on the host, so it is continuous
-    //! across a change of wind. The shader used to derive it as the current wind times the
-    //! session time, which jumped the whole deck by the change times the session time.
+    //! across a change of wind. Derived as current wind times session time, it would jump the
+    //! whole deck by the change times the session time.
     use super::*;
     use byroredux_renderer::shader_constants::{CLOUD_BASE_NOISE_FREQUENCY, CLOUD_DETAIL_NOISE_FREQUENCY};
 
