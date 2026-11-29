@@ -1232,21 +1232,15 @@ impl VolumetricsPipeline {
             let post_int = image_barrier_general_write_to_read(self.integrated_volumes[frame].image);
             // Plus the local grid's atlas and irradiance field, which composite's
             // close-range fire march samples (#6533).
-            let local_published = self
-                .local_grid
-                .as_ref()
-                .map(|grid| grid.composite_barriers(frame));
-            if let Some(grid) = self.local_grid.as_ref() {
-                grid.record_publish_bricks(device, cmd);
-            }
-            // One barrier, or four with the grid: a stack array, not a per-frame Vec (#6841).
             let mut published = [post_int; 4];
-            let published_len = match local_published {
-                Some(grid) => {
-                    published[1..].copy_from_slice(&grid);
-                    4
-                }
-                None => 1,
+            let published_len = if let Some(grid) =
+                self.local_grid.as_ref().filter(|grid| grid.has_work())
+            {
+                grid.record_publish_bricks(device, cmd);
+                published[1..].copy_from_slice(&grid.composite_barriers(frame));
+                4
+            } else {
+                1
             };
             device.cmd_pipeline_barrier(
                 cmd,
@@ -2857,8 +2851,8 @@ mod unit_tests {
             "LocalGrid::mark_frame_completed must commit the box history (#6751)"
         );
         let grid_invalidated = grid
-            .split("pub(crate) fn invalidate_history(&mut self) {\n        self.dispatched_this_frame")
-            .nth(1)
+            .rsplit_once("pub(crate) fn invalidate_history(&mut self) {")
+            .map(|(_, body)| body)
             .expect("LocalGrid::invalidate_history must exist")
             .split("pub(crate) fn ")
             .next()

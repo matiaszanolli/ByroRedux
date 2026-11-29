@@ -20,7 +20,8 @@ layout(std140, set = 0, binding = LOCAL_GRID_PARAMS_BINDING) uniform LocalGridPa
     // z = bit b set when slot b holds a live box, w = debug bits
     // (`LOCAL_GRID_DEBUG_*`, set from BYRO_LOCAL_GRID_DEBUG; 0 in normal use).
     uvec4 info;
-    // xyz = direction TO the sun (world space, unit), w unused.
+    // xyz = direction TO the sun (world space, unit).
+    // w = 1 if the previous submitted inject pass wrote the irradiance field.
     vec4 sun_dir;
     // rgb = sun radiance with intensity applied (zero when the sun is off),
     // w unused.

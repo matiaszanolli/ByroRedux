@@ -1434,9 +1434,8 @@ void main() {
     }
     imageStore(froxel, coord, current);
 
-    // #6533 — irradiance field for the close-range march. Outside the boxes it
-    // is exactly zero; inside, a light temporal blend with the previous slot
-    // (reprojected like the V-buffer history) tames the stochastic rays.
+    // #6533 / #6839 — live boxes need the field, including zeroes outside
+    // them for reprojection. A quiet frame leaves the field unwritten.
     vec4 irradiance = vec4(0.0);
     vec4 lightDirection = vec4(0.0);
     if (needsLightField) {
@@ -1449,7 +1448,8 @@ void main() {
             clamp(lightFieldSunVisibility, 0.0, 1.0)
         );
         vec3 previousUvw;
-        if (params.prev_camera_pos.w > 0.5 && reprojectHistory(world_pos, previousUvw)) {
+        if (localGrid.sun_dir.w > 0.5 && params.prev_camera_pos.w > 0.5
+            && reprojectHistory(world_pos, previousUvw)) {
             int irradianceWidth = textureSize(previousLocalIrradiance, 0).x;
             vec4 previousIrradiance = texture(
                 previousLocalIrradiance, localIrradianceAddress(previousUvw, irradianceWidth, 0.0));
@@ -1463,6 +1463,8 @@ void main() {
             }
         }
     }
-    imageStore(localIrradiance, coord, irradiance);
-    imageStore(localIrradiance, coord + ivec3(size.x, 0, 0), lightDirection);
+    if (localGrid.info.z != 0u) {
+        imageStore(localIrradiance, coord, irradiance);
+        imageStore(localIrradiance, coord + ivec3(size.x, 0, 0), lightDirection);
+    }
 }

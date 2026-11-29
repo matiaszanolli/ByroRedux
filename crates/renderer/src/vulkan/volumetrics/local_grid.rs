@@ -202,6 +202,8 @@ struct Source {
 #[derive(Default)]
 pub(crate) struct LocalBoxSet {
     boxes: [Option<LocalBox>; MAX_LOCAL_BOXES],
+    /// The immediately preceding submitted frame wrote the irradiance field.
+    irradiance_history_valid: bool,
     /// `update`'s per-frame source list, kept between frames so a scene with a
     /// fire in reach does not allocate one every frame (#6753). Only its
     /// capacity persists: `update` clears it before use.
@@ -245,18 +247,22 @@ impl LocalBoxSet {
     /// Drop every box and its history (cell change, device reset).
     pub(crate) fn clear(&mut self) {
         self.boxes = Default::default();
+        self.irradiance_history_valid = false;
     }
 
     /// Keep the placements but forget that any of them was simulated, so the
     /// next frame re-seeds from the sources instead of reading a stale slot.
     pub(crate) fn invalidate_history(&mut self) {
+        self.irradiance_history_valid = false;
         for b in self.boxes.iter_mut().flatten() {
             b.history = false;
         }
     }
 
-    /// Called once the frame that simulated the current boxes was submitted.
+    /// Called after a submitted inject pass. It writes the irradiance field
+    /// and simulates the atlas when this frame has live boxes.
     pub(crate) fn commit_history(&mut self) {
+        self.irradiance_history_valid = self.live_count() != 0;
         for b in self.boxes.iter_mut().flatten() {
             b.history = true;
         }
@@ -475,7 +481,7 @@ pub(crate) struct GpuLocalGridParams {
     /// x = atlas slabs, y = history mask, z = live mask (0 disables every
     /// consumer for this frame), w = the `LOCAL_GRID_DEBUG_*` bits.
     pub(crate) info: [u32; 4],
-    /// xyz = direction TO the sun.
+    /// xyz = direction TO the sun, w = previous irradiance slot was written.
     pub(crate) sun_dir: [f32; 4],
     /// rgb = sun radiance.
     pub(crate) sun_radiance: [f32; 4],
@@ -517,7 +523,12 @@ impl GpuLocalGridParams {
                         | LOCAL_GRID_DEBUG_NO_SPECIES),
             ];
         }
-        params.sun_dir = [frame.sun_dir[0], frame.sun_dir[1], frame.sun_dir[2], 0.0];
+        params.sun_dir = [
+            frame.sun_dir[0],
+            frame.sun_dir[1],
+            frame.sun_dir[2],
+            if simulated && boxes.irradiance_history_valid { 1.0 } else { 0.0 },
+        ];
         params.sun_radiance = [frame.sun_color[0], frame.sun_color[1], frame.sun_color[2], 0.0];
         params.phase = [frame.sun_dir[3], frame.medium_params[1], frame.medium_params[2], 0.0];
         params.render_origin = [
@@ -720,7 +731,6 @@ pub(crate) struct LocalGrid {
     stats_pending: [bool; MAX_FRAMES_IN_FLIGHT],
     last_stats: LocalGridStats,
     boxes: LocalBoxSet,
-    dispatched_this_frame: bool,
 }
 
 impl LocalGrid {
@@ -755,7 +765,6 @@ impl LocalGrid {
             stats_pending: [false; MAX_FRAMES_IN_FLIGHT],
             last_stats: LocalGridStats::default(),
             boxes: LocalBoxSet::default(),
-            dispatched_this_frame: false,
         };
         match grid.build(device, allocator, pipeline_cache, inject_set_layout) {
             Ok(()) => Ok(grid),
@@ -1100,13 +1109,17 @@ impl LocalGrid {
         inject_set: vk::DescriptorSet,
         timers: Option<&mut super::super::gpu_timers::GpuPerFrameTimers>,
     ) {
+        if !self.has_work() {
+            return;
+        }
         let previous = (frame + MAX_FRAMES_IN_FLIGHT - 1) % MAX_FRAMES_IN_FLIGHT;
-        // The irradiance field is written by every inject dispatch, boxes or
-        // not, so its history barrier is unconditional.
+        // Inject writes this slot for live boxes and only reads the previous
+        // slot when a submitted inject pass filled it (#6839).
         let irradiance = [
             image_barrier_general_read_to_write(self.irradiance[frame].image),
             image_barrier_general_write_to_read(self.irradiance[previous].image),
         ];
+        let barrier_count = 1 + usize::from(self.boxes.irradiance_history_valid);
         // SAFETY: caller contract — `cmd` is recording, the images live in GENERAL.
         unsafe {
             device.cmd_pipeline_barrier(
@@ -1116,12 +1129,9 @@ impl LocalGrid {
                 vk::DependencyFlags::empty(),
                 &[],
                 &[],
-                &irradiance,
+                &irradiance[..barrier_count],
             );
-        }
-        if self.has_work() {
-            // SAFETY: same contract.
-            unsafe { self.record_sim(device, cmd, frame, inject_set, timers) };
+            self.record_sim(device, cmd, frame, inject_set, timers);
         }
     }
 
@@ -1299,24 +1309,19 @@ impl LocalGrid {
             );
             self.stats_live_mask[frame] = self.boxes.live_mask();
             self.stats_pending[frame] = true;
-            self.dispatched_this_frame = true;
         }
     }
 
-    /// The frame that recorded `record_sim` was submitted.
+    /// The frame that recorded inject was submitted, even if it had no boxes.
     pub(crate) fn mark_frame_completed(&mut self) {
-        if std::mem::take(&mut self.dispatched_this_frame) {
-            self.boxes.commit_history();
-        }
+        self.boxes.commit_history();
     }
 
     pub(crate) fn invalidate_history(&mut self) {
-        self.dispatched_this_frame = false;
         self.boxes.invalidate_history();
     }
 
     pub(crate) fn reset(&mut self) {
-        self.dispatched_this_frame = false;
         self.boxes.clear();
         self.last_stats = LocalGridStats::default();
     }
@@ -1394,6 +1399,32 @@ mod tests {
 
     fn update(set: &mut LocalBoxSet, volumes: &[GpuFogVolume], now: f32) {
         set.update(volumes, [0.0; 3], 128.0 * METER, now, 10.0);
+    }
+
+    #[test]
+    fn irradiance_history_requires_a_submitted_live_frame() {
+        let mut set = LocalBoxSet::default();
+        let fire = [flame([2.0, 0.5, 3.0], 0.3)];
+
+        update(&mut set, &fire, 0.0);
+        assert!(!set.irradiance_history_valid, "first live frame");
+        set.commit_history();
+        assert!(set.irradiance_history_valid, "consecutive live frame");
+
+        update(&mut set, &[], 11.0);
+        assert_eq!(set.live_mask(), 0, "the empty frame skips the stores");
+        set.commit_history();
+        update(&mut set, &fire, 12.0);
+        assert_eq!(set.live_mask(), 1);
+        assert!(!set.irradiance_history_valid, "first live frame after a quiet submission");
+
+        set.commit_history();
+        set.invalidate_history();
+        assert!(!set.irradiance_history_valid, "a skipped pass invalidates history");
+        set.commit_history();
+        set.clear();
+        update(&mut set, &fire, 13.0);
+        assert!(!set.irradiance_history_valid, "a reset invalidates history");
     }
 
     #[test]
