@@ -2002,17 +2002,32 @@ fn press_takes_world_control(code: KeyCode, inventory_pressed: bool) -> bool {
 /// #7353 — the `engine.quit` poll holds the shutdown for a queued player save (see [`GracefulExitRequested`]).
 #[cfg(test)]
 mod quit_save_wait_tests {
+    use super::{graceful_exit_due, GracefulExitRequested};
+
     #[test]
-    fn the_quit_poll_asks_whether_a_save_is_still_queued_before_shutting_down() {
-        let src = include_str!("app_events.rs");
-        // The decision: requested, and no save still queued.
-        let due = src.find("pub(crate) fn graceful_exit_due(").expect("the exit decision");
-        let decision = &src[due..(due + 400).min(src.len())];
-        assert!(
-            decision.contains("request.0") && decision.contains("&& !quit_waits_for_a_queued_save("),
-            "the decision must hold the exit while a save is queued (#7353): {decision}"
-        );
-        // And the frame loop shuts down on exactly that decision.
+    fn the_quit_is_due_only_when_requested_and_no_save_is_queued() {
+        use crate::save_io::{queue_player_save_action, PendingPlayerSaveActions, PlayerSaveAction};
+        let mut world = byroredux_core::ecs::World::new();
+        world.insert_resource(PendingPlayerSaveActions::default());
+        assert!(!graceful_exit_due(&world), "no quit resource, no shutdown");
+        world.insert_resource(GracefulExitRequested::default());
+        assert!(!graceful_exit_due(&world), "nobody asked to quit");
+        world.insert_resource(GracefulExitRequested(true, 0));
+        assert!(graceful_exit_due(&world), "asked, with nothing queued");
+
+        queue_player_save_action(&world, PlayerSaveAction::Quicksave).unwrap();
+        world.insert_resource(GracefulExitRequested(false, 0));
+        assert!(!graceful_exit_due(&world));
+        assert_eq!(world.resource::<GracefulExitRequested>().1, 0, "a queued save costs no wait before a quit");
+        world.insert_resource(GracefulExitRequested(true, 0));
+        assert!(!graceful_exit_due(&world), "the queued save holds the shutdown");
+    }
+
+    /// The frame loop shuts down on exactly that decision. The poll lives in the winit event handler,
+    /// which needs an `ActiveEventLoop`, so the call is pinned in source.
+    #[test]
+    fn the_quit_poll_shuts_down_on_that_decision() {
+        let src = byroredux_core::source_scan::production_text(include_str!("app_events.rs"));
         let poll = src.find("if graceful_exit_due(&self.world)").expect("the poll must use the decision");
         let window = &src[poll..(poll + 120).min(src.len())];
         assert!(window.contains("self.shutdown("), "the decision gates the shutdown: {window}");
