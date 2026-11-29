@@ -21,11 +21,12 @@
 
 use byroredux_bsa::BsaArchive;
 use byroredux_menuxml::tex::Rgba8;
-use byroredux_spt::recon::census::{Item, level_blocks, walk};
+use byroredux_spt::level::level_blocks;
 use byroredux_spt::recon::silhouette::{
     Outline, Silhouette, species_name, spread_distance, without_season,
 };
 use byroredux_spt::recon::split::{Group, SALT, Side, assign, link_names};
+use byroredux_spt::{Item, walk};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Height bands of the outline profile measure.
@@ -381,7 +382,9 @@ fn load(root: &str) -> (Vec<Tree>, Vec<String>, usize) {
                 let silhouette =
                     Silhouette::from_alpha(decoded.width as usize, decoded.height as usize, &alpha)
                         .unwrap_or_else(|| die(format!("{path}: nothing opaque")));
-                let items = walk(&definition).unwrap_or_else(|e| die(format!("{name}: {e:?}")));
+                let items = walk(&definition)
+                    .complete()
+                    .unwrap_or_else(|e| die(format!("{name}: {e:?}")));
                 let mut occurrences = BTreeMap::new();
                 let (mut seed, mut settings) = (None, BTreeMap::new());
                 for item in items {
@@ -500,7 +503,9 @@ fn load_foliage(root: &str) -> (Vec<Foliage>, Vec<BTreeSet<String>>) {
                     .unwrap_or_else(|| die(format!("{path}: unsupported DDS")));
                 (image.width, image.height)
             });
-            let items = walk(&definition).unwrap_or_else(|e| die(format!("{name}: {e:?}")));
+            let items = walk(&definition)
+                .complete()
+                .unwrap_or_else(|e| die(format!("{name}: {e:?}")));
             models.push(foliage_of(
                 &name, &items, game_index, stem, editor_ids, icon, atlas,
             ));
@@ -529,7 +534,8 @@ fn foliage_of(
         .zip(all(4005))
         .map(|(map, card)| (file_stem(&map.text()), [float(card, 0), float(card, 1)]))
         .collect();
-    let blocks = level_blocks(items).unwrap_or_else(|| die(format!("{name}: level blocks")));
+    let blocks = level_blocks(items.iter().map(|&item| (item.tag, item)))
+        .unwrap_or_else(|| die(format!("{name}: level blocks")));
     let leaf_frequency = blocks
         .len()
         .checked_sub(2)

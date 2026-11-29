@@ -299,23 +299,7 @@ pub(super) fn parse_import_and_merge(
         .map(|ext| ext.eq_ignore_ascii_case("spt"))
         .unwrap_or(false);
     if is_spt {
-        let scene = match byroredux_spt::parse_spt(data) {
-            Ok(s) => {
-                // #1820 / SPT-NEW-01 — mirrors the logged sanity check in
-                // cell_loader::parse_and_import_spt; see that call site's
-                // comment for why this is a diagnostic, not a dispatch input.
-                log::debug!(
-                    "Parsed SPT '{}': variant={}",
-                    label,
-                    byroredux_spt::detect_variant(data).tag(),
-                );
-                s
-            }
-            Err(e) => {
-                log::warn!("Failed to parse SPT '{}': {}", label, e);
-                byroredux_spt::SptScene::default()
-            }
-        };
+        let scene = crate::cell_loader::references::read_spt(data, label);
         let mut pool = world.resource_mut::<StringPool>();
         // Direct-visualiser path has no TREE record context — the
         // importer's default params produce a 256×512 placeholder

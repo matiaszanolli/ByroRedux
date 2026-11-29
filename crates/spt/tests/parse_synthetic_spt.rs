@@ -32,11 +32,12 @@ use byroredux_spt::{parse_spt, SptValue};
 /// 4. U32 (`2001`, 4 payload bytes = f32 `1100.0`)
 /// 5. Vec3 (`4001`, 12 payload bytes = `(1.0, 2.0, 3.0)`)
 /// 6. FixedBytes(52) (`8003`, 52 payload bytes of zeros)
-/// 7. FixedBytes(4) (`13013`, 4 payload bytes of `0xAB`)
+/// 7. U32 (`13013`, 4 payload bytes of `0xAB`)
 /// 8. String (`2000`, length-prefix 18 + ASCII `trees/oak/bark.dds`)
 /// 9. ArrayBytes{stride=32} (`10002`, count=4 + 128 bytes `0xDE 0xAD 0xBE 0xEF` ×32)
 /// 10. ArrayBytes{stride=32} (`10003`, count=2 + 64 bytes)
-/// 11. Stop sentinel (`0x4E25` — out-of-range u32)
+///
+/// The file ends on the last payload byte.
 fn build_synthetic_spt() -> Vec<u8> {
     let mut bytes = Vec::new();
     // Magic header.
@@ -58,7 +59,7 @@ fn build_synthetic_spt() -> Vec<u8> {
     // 8003 — FixedBytes(52) zeros.
     bytes.extend_from_slice(&8003u32.to_le_bytes());
     bytes.extend_from_slice(&[0u8; 52]);
-    // 13013 — FixedBytes(4) of 0xAB (#4122 corrected the 7-byte reading).
+    // 13013 — four bytes of 0xAB (#4122 corrected a 7-byte reading).
     bytes.extend_from_slice(&13013u32.to_le_bytes());
     bytes.extend_from_slice(&[0xABu8; 4]);
     // 2000 — String (bark texture path).
@@ -85,9 +86,6 @@ fn build_synthetic_spt() -> Vec<u8> {
             0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, // stride-32 entry bytes 24..32
         ]);
     }
-    // Stop sentinel — out-of-range u32 so the walker bails
-    // cleanly without recording it as an unknown tag.
-    bytes.extend_from_slice(&0x4E25u32.to_le_bytes());
     bytes
 }
 
@@ -109,7 +107,7 @@ const PINNED_BYTES: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    // Tag 13013 — FixedBytes(4) of 0xAB (#4122).
+    // Tag 13013 — four bytes of 0xAB (#4122).
     0xD5, 0x32, 0x00, 0x00, 0xAB, 0xAB, 0xAB, 0xAB,
     // Tag 2000 — String "trees/oak/bark.dds" (length 18).
     0xD0, 0x07, 0x00, 0x00, 0x12, 0x00, 0x00, 0x00, b't', b'r', b'e', b'e', b's', b'/', b'o', b'a',
@@ -132,8 +130,6 @@ const PINNED_BYTES: &[u8] = &[
     0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38,
     0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
     0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38,
-    // Stop sentinel (0x4E25 — out of [TAG_MIN, TAG_MAX]).
-    0x25, 0x4E, 0x00, 0x00,
 ];
 
 #[test]
@@ -155,15 +151,7 @@ fn generator_output_matches_pinned_bytes() {
 #[test]
 fn parser_decodes_every_dispatch_arm_against_pinned_fixture() {
     let scene = parse_spt(PINNED_BYTES).expect("pinned fixture must parse");
-    assert!(
-        scene.unknown_tags.is_empty(),
-        "no unknown tags in the pinned fixture — got {:?}",
-        scene.unknown_tags,
-    );
-    assert!(
-        !scene.reached_eof,
-        "walker stops at the out-of-range sentinel, not EOF"
-    );
+    assert_eq!(scene.stop, None, "the fixture walks to its last byte");
     assert_eq!(
         scene.entries.len(),
         9,
@@ -197,13 +185,7 @@ fn parser_decodes_every_dispatch_arm_against_pinned_fixture() {
 
     let (tag, value) = (scene.entries[5].tag, &scene.entries[5].value);
     assert_eq!(tag, 13013);
-    match value {
-        SptValue::Fixed(bytes) => {
-            assert_eq!(bytes.len(), 4);
-            assert!(bytes.iter().all(|&b| b == 0xAB));
-        }
-        _ => panic!("tag 13013 must decode as Fixed(4)"),
-    }
+    assert_eq!(value, &SptValue::U32(0xABAB_ABAB));
 
     let (tag, value) = (scene.entries[6].tag, &scene.entries[6].value);
     assert_eq!(tag, 2000);

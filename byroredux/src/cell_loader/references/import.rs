@@ -390,6 +390,41 @@ pub(super) fn resolve_spt_model_path(model_path: &str, probe: impl Fn(&str) -> b
     rooted
 }
 
+/// Read a `.spt`, for both load routes (cells and the loose `--tree` path).
+///
+/// Never fails. A walk that stops short is warned about by tag and offset and
+/// keeps what it read (TREE-DEC-010); a file without the magic header is
+/// warned about and reads as empty. The placeholder is built from the TREE
+/// record either way, so a bad definition never removes its placement
+/// (#3078).
+pub(crate) fn read_spt(spt_data: &[u8], label: &str) -> byroredux_spt::SptScene {
+    match byroredux_spt::parse_spt(spt_data) {
+        Ok(scene) => {
+            // #1820 / SPT-NEW-01 — logged sanity check, not a dispatch
+            // input: the placeholder importer is variant-agnostic. The log
+            // leaves a corpus trail for per-game work that needs to tell
+            // Oblivion bodies from FO3/FNV ones.
+            log::debug!(
+                "Parsed SPT '{label}': {} entries, variant={}",
+                scene.entries.len(),
+                byroredux_spt::detect_variant(spt_data).tag(),
+            );
+            if let Some(stop) = scene.stop {
+                log::warn!(
+                    "SPT '{label}' could not be read through: {stop}. The {} entries before it \
+                     were read; the tree draws its placeholder",
+                    scene.entries.len(),
+                );
+            }
+            scene
+        }
+        Err(e) => {
+            log::warn!("Failed to parse SPT '{label}': {e}");
+            byroredux_spt::SptScene::default()
+        }
+    }
+}
+
 /// Parse a SpeedTree `.spt` byte slice and convert it to the same
 /// [`CachedNifImport`] shape every other model goes through. Lets the
 /// cache + spawn paths consume `.spt` REFRs without a parallel
@@ -416,42 +451,7 @@ pub(super) fn parse_and_import_spt(
     pool: &mut byroredux_core::string::StringPool,
     tex_provider: Option<&crate::asset_provider::TextureProvider>,
 ) -> Option<Arc<CachedNifImport>> {
-    let scene = match byroredux_spt::parse_spt(spt_data) {
-        Ok(s) => {
-            // #1820 / SPT-NEW-01 — logged sanity check, not a dispatch
-            // input: `detect_variant` had zero production callers, which
-            // read as a live per-game hook while actually being inert
-            // (the placeholder importer below is variant-agnostic).
-            // Logging it here leaves a corpus trail for later per-game
-            // parameter work (dictionarying the tag bands past `TAG_MAX`,
-            // #3808) that needs Oblivion-vs-FO3/FNV body disambiguation,
-            // without changing today's behaviour.
-            let variant = byroredux_spt::detect_variant(spt_data);
-            log::debug!(
-                "Parsed SPT '{}': {} entries, tail at offset {}, variant={}",
-                label,
-                s.entries.len(),
-                s.tail_offset,
-                variant.tag(),
-            );
-            if !s.unknown_tags.is_empty() {
-                log::debug!(
-                    "  SPT '{}' bailed at unknown tag {} (offset {}) — \
-                     parameter section partial; placeholder still renders",
-                    label,
-                    s.unknown_tags[0].0,
-                    s.unknown_tags[0].1,
-                );
-            }
-            s
-        }
-        Err(e) => {
-            log::warn!("Failed to parse SPT '{}': {}", label, e);
-            // TREE metadata is sufficient for the placeholder. A malformed
-            // parameter section must not erase the REFR (#3078).
-            byroredux_spt::SptScene::default()
-        }
-    };
+    let scene = read_spt(spt_data, label);
 
     // Build SptImportParams from the matching TREE record. Every
     // field defaults gracefully when the record is absent — a `.spt`

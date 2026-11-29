@@ -13,18 +13,14 @@ render *something* instead of failing or going treeless.
 **Settled facts** (verify against code, then treat as premises):
 - `.spt` is a procedural tree *definition* (parameters, BezierSpline curves, texture names) —
   there is **no geometry tail to decode** (#3808, 2026-09-07; the largest of 159 corpus files is
-  8,793 B). Past `parser::TAG_MAX` (13,999) the stream continues as more parameter TLV in the
-  14000–22000 tag bands; the earlier `0x4E25`/`0x4E21` "geometry-tail markers" were arithmetic
-  slips (0 of 159 files). Layout notes: `crates/spt/docs/format-notes.md`.
-- **The walker stops on the true TLV boundary in 159/159 corpus files** (#4122, fixed 2026-09-24;
-  was 86/159): three dictionary entries were mis-sized — `10002` stride 1→32, `10003` stride
-  8→32 (`u32` count + count × 8 f32), `13013` 7→4 B. Guard: opt-in
-  `walker_stops_on_true_tlv_boundary` (every non-EOF stop word in the 14000–23000 tail band *and*
-  `parser::best_resync_shift` == 0; the same fn drives `spt_tail --culprit`). Extract/parse drops
-  are counted per archive and asserted to zero, so a fatal `parse_spt` error fails the gate instead
-  of shrinking its denominator (fixed in b0faf598a, #5139). The precondition
-  for raising `TAG_MAX` / dictionarying the 14000–22000 bands is now met but not acted on; any
-  consumer reading past `tail_offset` is still new territory.
+  8,793 B). Layout notes: `crates/spt/docs/format-notes.md`; the earlier `0x4E25`/`0x4E21`
+  "geometry-tail markers" were arithmetic slips (0 of 159 files).
+- **One reader, one tag table** (TREE Phase 1, #7447). `parser::walk` types every tag by
+  `tag::dispatch_tag` and all 159 corpus files walk to exactly their last byte; the `recon` census
+  uses the same walk, so there is no second table to disagree with. A walk that stops short keeps
+  what it read and records a `WalkStop` (tag, offset, reason) in `SptScene::stop` (TREE-DEC-010).
+  Curves parse in `curve.rs`; settings group into levels in `level.rs` (`SptScene::levels`), the
+  generation values 6010–6012 coming from the block before each level.
 - SNAM/CNAM are parsed but deliberately not consumed: `SpeedTreeWind` uses the neutral `(1, 0)`
   pair because TREE.CNAM's layout is unpinned (#3190).
 
@@ -40,17 +36,19 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 
 ## Scope
 
-**Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `version.rs`, `stream.rs`, `scene.rs`,
-`import/mod.rs`, feature-gated `recon/{mod,census,silhouette,split}.rs` (analysis only, no runtime
+**Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `curve.rs`, `level.rs`, `version.rs`,
+`stream.rs`, `scene.rs`, `import/mod.rs`, feature-gated `recon/{mod,census,silhouette,split}.rs` (analysis only, no runtime
 caller). The reports `crates/spt/docs/{tag-census,billboard-census,species-split}.md` are generated
 by `examples/spt_census.rs` / `examples/spt_billboard_census.rs`, and
 `crates/spt/docs/tree-record-census.md` by `crates/plugin/examples/dump_tree_stats.rs` (do not
 hand-edit them). Public surface in `lib.rs` (`parse_spt`,
-`import_spt_scene`, `SptImportParams`, `SptScene`, `detect_variant`, `dispatch_tag`).
+`walk`, `import_spt_scene`, `SptImportParams`, `SptScene`, `parse_curve`, `Level`,
+`detect_variant`, `dispatch_tag`).
 
 **Wiring cross-cuts**:
 - `byroredux/src/cell_loader/references/synth_child.rs` (`.spt` dispatch) →
-  `references/import.rs` (`parse_and_import_spt`, `resolve_spt_model_path`,
+  `references/import.rs` (`read_spt`, shared with the loose route; `parse_and_import_spt`,
+  `resolve_spt_model_path`,
   `resolve_tree_icon_path`); `cell_loader/nif_import_registry.rs` (`spt_cache_key`,
   `CachedNifImport.speedtree_wind`); `cell_loader/spawn/mesh_instance.rs` (supplies `cached.speedtree_wind`
   and routes through `translate_material`) into the shared `scene/mesh_entity.rs::attach_mesh_components` (attaches `Billboard`
@@ -63,9 +61,11 @@ hand-edit them). Public surface in `lib.rs` (`parse_spt`,
   BNAM/PFIG; `has_speedtree_binary`); `byroredux/src/systems/billboard.rs` (rotation + shared-wind
   bend); `crates/core/src/ecs/components/billboard.rs` (`SpeedTreeWind`).
 
-**Acceptance**: ≥ 95% unknown-tag-clean per game in `crates/spt/tests/parse_real_spt.rs`
-(`parse_rate_{fnv,fo3,oblivion}_spt`; `#[ignore]`, env `BYROREDUX_{FNV,FO3,OBL}_DATA`; 133 vanilla
-files, Oblivion 113) plus `walker_stops_on_true_tlv_boundary` (159 incl. Shivering Isles); un-decoded trees render a billboard, never an `Err` out of the cell loader.
+**Acceptance**: every file reads whole in `crates/spt/tests/parse_real_spt.rs`
+(`parse_rate_{fnv,fo3,oblivion}_spt`; `#[ignore]`, env `BYROREDUX_{FNV,FO3,OBL}_DATA`; 10 + 10 +
+113 Oblivion + 26 Shivering Isles): walked to the last byte, every curve parsed, every level
+attributed, with each archive's file count pinned; un-decoded trees render a billboard, never an
+`Err` out of the cell loader.
 
 ## Parameters (from $ARGUMENTS)
 
@@ -88,7 +88,8 @@ files, Oblivion 113) plus `walker_stops_on_true_tlv_boundary` (159 incl. Shiveri
    `cargo test -p byroredux-spt --features recon --lib`).
 5. `deep` only — corpus: `BYROREDUX_FNV_DATA=… cargo test -p byroredux-spt --release --test parse_real_spt -- --ignored --nocapture`
    (and `_FO3_DATA` / `_OBL_DATA`); per-file dumps via the recon examples
-   (`cargo run -p byroredux-spt --features recon --example spt_walk`; also `spt_tail`, `spt_tagmap`, …).
+   (`cargo run -p byroredux-spt --features recon --example spt_walk`; also `spt_tagmap`, …).
+   Regenerate `tag-census.md` with `spt_census` and diff it: it must not change on its own.
 
 ## Phase 2: Dimensions
 
@@ -96,35 +97,24 @@ Ordered by risk.
 
 ### Dimension 1: Walker Byte-Accounting
 Paths: `crates/spt/src/{parser,stream}.rs`
-First step: `cargo test -p byroredux-spt` then diff `read_payload` sizes against `tag.rs`
+First step: `cargo test -p byroredux-spt` then diff `read_item` payload sizes against `tag.rs`
 **Highest risk**: most tags have no length framing — the walker advances by the payload kind's
 fixed size, so one wrong size desyncs everything after it.
-**Guards**: `parser.rs` unit tests (`tag_13005_*` family incl. `tag_13005_at_eof_does_not_panic`,
-`empty_candidate_is_not_a_plausible_curve_string`), `tests/parse_synthetic_spt.rs`
+**Guards**: `parser.rs` unit tests (`every_shape_walks_to_the_last_byte_and_decodes`,
+`a_walk_that_stops_names_the_tag_and_keeps_what_it_read`,
+`tag_13005_is_a_counted_string_whether_empty_or_not`), `tests/parse_synthetic_spt.rs`
 (`generator_output_matches_pinned_bytes`, `parser_decodes_every_dispatch_arm_against_pinned_fixture`),
-`tests/parse_real_spt.rs` (opt-in; incl. the #4122 boundary gate).
+`tests/parse_real_spt.rs` (opt-in; the whole-corpus gate).
 **Checklist**:
 - Each `SptTagKind` advances exactly its size: `U8`=1, `U32`=4, `Vec3`=12, `FixedBytes(n)`=n,
-  `String`=4+len, `ArrayBytes{stride}`=4+count×stride, `Bare`=0. Cross-check `read_payload`
-  against `tag.rs`.
-- `MaybeStringElseBare` (tag 13005): peek decides Bare vs String; re-syncs on both arms, an EOF
-  peek can't panic, and a **zero-length candidate is Bare** (#3531: `Iterator::all` is vacuously
-  true on an empty slice; `Bare` discards nothing, a mis-read leading `0` shifts everything).
-- Stops cleanly at `is_eof()` (`reached_eof`) and at an out-of-range/`Unknown` tag (records
-  `tail_offset` + `unknown_tags`); never reads past EOF.
-- `read_string_lp` and `ArrayBytes` cap at 64 KiB on the **byte count** (count × stride), not
-  just `count`, and return `Err` rather than OOM.
-- `parse_spt` has **five** fatal `Err` conditions (its docstring lists them: magic mismatch,
-  mid-payload underflow, string cap, array cap, unrecognized context-sensitive kind) in two kinds —
-  underflow raises `UnexpectedEof` (`SptStream::read_bytes`), the other four `InvalidData` (the
-  docstring said all-`InvalidData` until 86cd60621, #5361); all discard the whole `SptScene`.
-  In-range-but-unknown tags are non-fatal. Both import routes turn an `Err` into a placeholder
-  built from a default `SptScene` (Dim 2), so a new fatal path keeps the tree but drops every
-  parsed entry, the tag-4003 leaf texture included — rate it by what it loses.
+  `String`=4+len, `ArrayBytes{stride}`=4+count×stride, `Bare`=0.
+- `parse_spt` errs only on a missing magic header. Every other failure (unknown tag, truncated
+  count, count over the 64 KiB **byte** cap on count × stride, payload past the end, trailing
+  bytes) is a `WalkStop` that keeps the entries before it; both load routes warn with the tag and
+  offset (`read_spt`). A path that returns an empty or silently shortened scene is a finding.
 - Little-endian, unconditional (every `.spt` is `__IdvSpt_02_`); flag any host-endian read.
-- A walk stop whose word is outside the tail band, or a non-zero resync shift, is a mis-sized
-  dictionary entry — pair the shift with the last decoded tag (`spt_tail --culprit`). The shift
-  only sees mis-sizing mod 4 (that is how `10003` hid); the stop-word check catches the rest.
+- A walk to the last byte does not prove every size: two wrong sizes can cancel. The census checks
+  (`tag-census.md` "Checks") are the second line.
 **Output**: `/tmp/audit/speedtree/dim_1.md`
 
 ### Dimension 2: Placeholder Fallback Correctness
@@ -233,31 +223,24 @@ First step: `grep -rn 'detect_variant' byroredux/src crates/spt/src`
 - **Route divergence**: the cell route threads TREE metadata; the `--tree` route uses defaults
   (256×512, no ICON override). Both must call `parse_spt` + `import_spt_scene`; flag drift in
   that call, and any sizing bug the default route would mask for the cell route.
-- Oblivion vs FO3/FNV share one walker (same magic, same dictionary); the undictionaried
-  14000–22000 bands recur across ~151/159 files — a claim they are identical across games is unverified.
+- Oblivion vs FO3/FNV share one walker (same magic, same table); that a tag means the same in
+  both is unverified.
 **Output**: `/tmp/audit/speedtree/dim_4.md`
 
 ### Dimension 5: Tag Dictionary
 Paths: `crates/spt/src/tag.rs`, `crates/spt/docs/format-notes.md`
 First step: `cargo test -p byroredux-spt tag::`
 Lower risk, but a wrong size is the Dim 1 desync trigger — spot-check.
-**Guards**: `tag.rs` tests (`fixed_byte_payload_tags`, `string_payload_tags`,
-`unknown_for_out_of_dictionary_tags`, …).
-- `dispatch_tag` maps ~120 tags conservatively: anything absent → `Unknown` → the walker stops.
-  Dictionary size is not a gap. Sample fixed sizes against the `format-notes.md` tables (8003/8005/
-  8009 = 52 B, 13008 = 11 B, 13013 = 4 B, ArrayBytes 10002 / 10003 stride 32 — the #4122
-  byte-verified sizes); a size contradicting the observed histogram is MEDIUM. 12002 (16 B) /
-  12003 (20 B) were unobserved before #4122 and now decode cleanly in the corpus tail
-  (`format-notes.md` 2026-09-24; the `tag.rs` / `scene.rs` / `stream.rs` prose was brought in line
-  in 567d7e064, #5138) — flag only if a real sample contradicts them, or if doc prose drifts back
-  to the pre-#4122 desync state.
-- The `recon` whole-file census keeps its own shape table. It walks 159/159 files to their last
-  byte and disagrees with the runtime dictionary on 10004, 13001, 13005, 13008 and 13013
-  (`tag-census.md` "Shapes the runtime dictionary disagrees with"). That is recorded and left to
-  Phase 1 (#7447) to reconcile when it raises `TAG_MAX`; do not re-file it, and do not read the
-  runtime's boundary gate as proof of those five shapes.
-- Confounder tags (`4096`, `5376` — string-length values inside the tag band) must stay `Unknown`.
-- A tag at ≥ 1% corpus frequency still `Unknown` needs a `format-notes.md` rationale (LOW).
+**Guards**: `tag.rs` tests (`each_fixed_size_shape`, `counted_shapes`,
+`tags_outside_the_table_are_unknown`).
+- `dispatch_tag` is the only shape table: anything absent → `Unknown` → the walker stops and names
+  it. A second table anywhere is a finding.
+- A size is supported by the whole-corpus walk, not by a name. Name leads live in
+  `recon/census.rs` `NAMES` and stay unverified unless a census `Check` tests them; do not treat a
+  lead as fact.
+- Clean room (TREE-DEC-007): spttools is GPL; its names are leads only and no code is copied.
+- Values an earlier analysis took for tags (`104`, `4096`, `5376`, `5644`) and later-version
+  bands (23000 and up) must stay `Unknown`.
 **Output**: `/tmp/audit/speedtree/dim_5.md`
 
 ### Dimension 6: NIFAL Material Translation for Placeholders

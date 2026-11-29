@@ -35,29 +35,15 @@
 //! - **Two-sided** is on, since the billboard rotates and we want
 //!   both faces visible from any camera angle.
 //!
-//! ## Beyond the placeholder (open — `docs/engine/exal-trees.md` §3)
+//! ## Beyond the placeholder
 //!
 //! There is no geometry to decode. `.spt` is a procedural tree
-//! *definition* (parameters, BezierSpline curves, texture names), not a
-//! geometry container: the 2026-09-07 dissection (#3808,
-//! `crates/spt/docs/format-notes.md`) found the parameter TLV stream
-//! continuing past `tail_offset`, and no file large enough to hold baked
-//! meshes. `exal-trees.md` §3's re-scoping note leaves three directions
-//! open, with the choice deliberately unmade:
-//!
-//! - Generate branch / frond / leaf-card geometry from the authored
-//!   parameters — blocked on dictionarying the 14 000–22 000 tag bands.
-//! - Keep the billboard permanently, which is what ships today.
-//! - Source tree geometry outside `.spt` (Skyrim+ bakes trees into
-//!   `BSTreeNode` NIFs; whether that serves pre-Skyrim content is its own
-//!   question).
-//!
-//! Separately, `BezierSpline` curves could become typed wind-response data
-//! on a per-tree component (consumed by [`SptImportParams::wind`]). Any of
-//! these plugs in here without changing the public signature. Until then,
-//! the parser-captured `wind` / `bound_radius` / `billboard_size` fields
-//! below ride through onto `SptImportParams` so the silent-drop is at the
-//! consumer, not the parser surface.
+//! *definition* (parameters, curves, texture names), not a geometry
+//! container: no vanilla file holds a tree mesh
+//! (`crates/spt/docs/format-notes.md`, 2026-09-07, #3808). The reader walks
+//! the whole definition; generating trunk, branches and leaves from it is the
+//! TREE PRD's work (`docs/prd/speedtree-geometry.md`,
+//! `docs/engine/exal-trees.md` §8). The placeholder is what draws until then.
 
 use std::sync::Arc;
 

@@ -1,14 +1,12 @@
-//! Output type for the `.spt` parameter-section walker.
+//! Output type of the `.spt` reader.
 //!
-//! The parser emits an ordered list of `(tag, value)` pairs plus a
-//! `tail_offset` marking where the walk stopped. Consumers query the
-//! typed accessors (`bark_textures`, `leaf_textures`, `curves`, …) when
-//! they want a specific section.
-//!
-//! `tail_offset` used to be documented as "where the binary geometry tail
-//! begins". The 2026-09-07 dissection (#3808) measured that claim and it
-//! does not hold — see [`SptScene::tail_offset`].
+//! The parser emits an ordered list of `(tag, value)` pairs, and a
+//! [`WalkStop`] if it could not read to the end of the file. Consumers query
+//! the typed accessors (`bark_textures`, `leaf_textures`, `curves`,
+//! `levels`, …) for a particular part.
 
+use crate::curve::{CURVE_TAGS, Curve, parse_curve};
+use crate::parser::WalkStop;
 
 /// One decoded `(tag, payload)` entry from a `.spt` parameter-section
 /// stream.
@@ -88,57 +86,17 @@ impl SptValue {
     }
 }
 
-/// A parsed `.spt` parameter section, up to wherever the walker stopped.
-///
-/// What lies past [`tail_offset`](Self::tail_offset) is *more of this same
-/// stream*, not a different kind of data — see that field's docs.
+/// A parsed `.spt` definition.
 #[derive(Debug, Clone, Default)]
 pub struct SptScene {
-    /// Every `(tag, value)` entry in stream order. The parser
-    /// preserves authoring order so two trees with semantically
-    /// identical parameters but different tag-emit order still
-    /// round-trip distinctly.
+    /// Every `(tag, value)` entry in stream order, the magic header excluded.
+    /// Authoring order is kept: which block or level an entry belongs to is
+    /// read from its position ([`SptScene::levels`]).
     pub entries: Vec<TagEntry>,
-    /// Byte offset where the parameter walker stopped, or end-of-file for
-    /// files it walked to completion.
-    ///
-    /// **Not a section boundary, and not the start of a geometry tail** —
-    /// both of which this field's documentation used to claim. The
-    /// 2026-09-07 corpus dissection (#3808,
-    /// `crates/spt/docs/format-notes.md`) measured three things that
-    /// together rule that reading out:
-    ///
-    /// - All 159 files in the FNV + FO3 + Oblivion corpus carry values
-    ///   past this offset that the *existing* parameter dictionary already
-    ///   classifies (10001, 10003, 10004, 13000, 13002-13007), at 4-byte
-    ///   alignment. The stream continues; the walker merely stops, because
-    ///   [`TAG_MAX`](crate::parser::TAG_MAX) caps it at 13 999 and the next
-    ///   tag bands start at 14 000.
-    /// - Pre-#4122, in 46 % of files the resync needed a 1-3 byte shift —
-    ///   the walker stopped *inside* a payload the dictionary mis-sized
-    ///   (`10002`, `10003`, `13013`; see the 2026-09-24 entry in
-    ///   format-notes.md). With those three entries fixed, the acceptance
-    ///   gate (`walker_stops_on_true_tlv_boundary`, game-data gated)
-    ///   measures **159/159 files stopping with resync shift 0 and a stop
-    ///   word inside the 14 000-band tail tags**.
-    /// - No `.spt` in the corpus exceeds 8 793 bytes — below the cost of
-    ///   274 vertices of position + normal + UV, for the entire file. There
-    ///   is no geometry here to mark the start of.
-    ///
-    /// Post-#4122 this is the true TLV boundary at `TAG_MAX` — the exact
-    /// precondition the #3808 closeout named for raising `TAG_MAX` and
-    /// dictionarying the 14 000-22 000 bands.
-    pub tail_offset: usize,
-    /// True when the walker stopped because it ran out of bytes
-    /// (`is_eof`) rather than because it hit an out-of-range value (see
-    /// [`Self::tail_offset`]).
-    pub reached_eof: bool,
-    /// Tags the walker encountered that aren't in the dictionary
-    /// (`SptTagKind::Unknown`). Empty on a clean parse. Bumped at
-    /// the bail-out site without aborting; the parser surfaces them
-    /// as a non-fatal diagnostic so the placeholder fallback can
-    /// kick in.
-    pub unknown_tags: Vec<(u32, usize)>,
+    /// Set when the walk stopped before the end of the file: the tag, offset
+    /// and reason. The entries before it are complete (TREE-DEC-010). `None`
+    /// for all 159 vanilla files.
+    pub stop: Option<WalkStop>,
 }
 
 impl SptScene {
@@ -162,17 +120,18 @@ impl SptScene {
             .collect()
     }
 
-    /// All curve text blobs (tags `6000-6007`, `6017`). The text
-    /// itself decodes via `parse_bezier_spline_text` (Phase 1.3
-    /// follow-up).
-    pub fn curves(&self) -> Vec<(u32, &str)> {
+    /// Every non-empty curve string with its tag, in stream order, parsed
+    /// into control points (TREE-DEC-004). `None` for text outside the curve
+    /// grammar, which no vanilla file holds.
+    pub fn curves(&self) -> Vec<(u32, Option<Curve>)> {
         self.entries
             .iter()
-            .filter(|e| matches!(e.tag, 6000..=6007 | 6017))
-            .filter_map(|e| e.value.as_str().map(|s| (e.tag, s)))
+            .filter(|e| CURVE_TAGS.contains(&e.tag))
+            .filter_map(|e| e.value.as_str().map(|text| (e.tag, text)))
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(tag, text)| (tag, parse_curve(text)))
             .collect()
     }
-
 }
 
 #[cfg(test)]
@@ -210,12 +169,12 @@ mod tests {
                 },
                 TagEntry {
                     tag: 6000,
-                    value: SptValue::String("BezierSpline 0".into()),
+                    value: SptValue::String("BezierSpline 0 1 0 { 1 0 1 1 0 0.1 }".into()),
                     offset: 0,
                 },
                 TagEntry {
-                    tag: 6001,
-                    value: SptValue::String("BezierSpline 1".into()),
+                    tag: 13005,
+                    value: SptValue::String("not a curve".into()),
                     offset: 0,
                 },
                 TagEntry {
@@ -224,14 +183,15 @@ mod tests {
                     offset: 0,
                 },
             ],
-            tail_offset: 100,
-            reached_eof: false,
-            unknown_tags: Vec::new(),
+            stop: None,
         };
         assert_eq!(scene.bark_textures(), vec!["bark.dds"]);
         assert_eq!(scene.leaf_textures(), vec!["leaf.dds"]);
-        assert_eq!(scene.curves().len(), 2);
-        assert_eq!(scene.curves()[0], (6000, "BezierSpline 0"));
+        let curves = scene.curves();
+        assert_eq!(curves.len(), 2);
+        assert_eq!(curves[0].0, 6000);
+        assert_eq!(curves[0].1.as_ref().map(|c| c.points.len()), Some(1));
+        assert_eq!(curves[1], (13005, None), "kept, and marked unparsed");
     }
 
     #[test]

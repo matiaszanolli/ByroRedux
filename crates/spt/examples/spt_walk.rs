@@ -1,7 +1,6 @@
 //! `spt_walk` — debug example that runs `parse_spt` on a single
-//! file and prints the last few parsed entries plus the bail offset.
-//! Used during Phase 1.3 dictionary refinement to pinpoint
-//! misclassifications.
+//! file and prints the last few parsed entries and, for a walk that
+//! stopped short, the tag, offset and reason.
 
 use byroredux_bsa::BsaArchive;
 use byroredux_spt::parse_spt;
@@ -20,10 +19,11 @@ fn main() {
         }
     };
     let scene = parse_spt(&bytes).expect("parse");
-    println!("entries     = {}", scene.entries.len());
-    println!("tail_offset = {}", scene.tail_offset);
-    println!("reached_eof = {}", scene.reached_eof);
-    println!("unknown_tags = {:?}", scene.unknown_tags);
+    println!("entries = {}", scene.entries.len());
+    match scene.stop {
+        Some(stop) => println!("stopped: {stop}"),
+        None => println!("walked to the end of the file"),
+    }
     println!();
     let n = scene.entries.len();
     let start = n.saturating_sub(20);

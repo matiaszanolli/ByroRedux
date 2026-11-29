@@ -60,11 +60,6 @@ path = "examples/spt_transitions.rs"
 required-features = ["recon"]
 
 [[example]]
-name = "spt_tail"
-path = "examples/spt_tail.rs"
-required-features = ["recon"]
-
-[[example]]
 name = "spt_census"
 path = "examples/spt_census.rs"
 required-features = ["recon"]

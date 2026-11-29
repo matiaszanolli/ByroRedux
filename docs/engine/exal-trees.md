@@ -66,8 +66,9 @@ five steps, was to:
 4. separate branch geometry from leaf geometry;
 5. set an acceptance gate.
 
-The bytes past `parser::TAG_MAX` are the same tag stream continuing. With a
-table of tag shapes, all 159 vanilla files walk to their last byte
+The bytes past where the first reader stopped are the same tag stream
+continuing. With one table of tag shapes (`crates/spt/src/tag.rs`, #7447), all
+159 vanilla files walk to their last byte
 ([tag census](../../crates/spt/docs/tag-census.md), **corpus**). A `.spt` is a
 tree **definition**: settings, curves and texture names. Measurements are in
 [format notes](../../crates/spt/docs/format-notes.md). The owner chose on

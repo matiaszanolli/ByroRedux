@@ -33,17 +33,15 @@
 //!
 //! ## Status
 //!
-//! Ships the version dispatch ([`detect_variant`]), the TLV tag walker
-//! ([`parse_spt`] → [`SptScene`]), and the NIF-side import
-//! ([`import_spt_scene`]). The walker partitions the `.spt` container into
-//! its tagged sections; the import drives the placeholder fallback — a
-//! yaw-billboard quad keyed on the TREE record's ICON — so trees stay
-//! visible while a full byte-level geometry parser remains future work. The
-//! `recon` harness (feature `recon`) is the corpus-analysis tool behind
-//! `docs/format-notes.md` (SPT-NEW-02: this block previously claimed only the
-//! version dispatch + recon harness shipped).
+//! The reader walks a whole `.spt` ([`parse_spt`] → [`SptScene`]): curves
+//! parse into control points and settings group into levels
+//! ([`SptScene::levels`]). The import ([`import_spt_scene`]) still draws the
+//! placeholder, a yaw-billboard quad, until the generator exists (TREE PRD
+//! Phase 2). The `recon` feature holds the corpus tools behind `docs/`.
 
+pub mod curve;
 pub mod import;
+pub mod level;
 pub mod parser;
 pub mod scene;
 pub mod stream;
@@ -53,9 +51,11 @@ pub mod version;
 #[cfg(feature = "recon")]
 pub mod recon;
 
-pub use import::{import_spt_scene, SptImportParams};
-pub use parser::{parse_spt, TAG_MAX, TAG_MIN};
+pub use curve::{Curve, CurvePoint, parse_curve};
+pub use import::{SptImportParams, import_spt_scene};
+pub use level::{Component, Generation, Level};
+pub use parser::{Item, StopReason, Walk, WalkStop, parse_spt, walk};
 pub use scene::{SptScene, SptValue, TagEntry};
 pub use stream::SptStream;
-pub use tag::{dispatch_tag, SptTagKind};
-pub use version::{detect_variant, SpeedTreeVariant};
+pub use tag::{SptTagKind, dispatch_tag};
+pub use version::{SpeedTreeVariant, detect_variant};

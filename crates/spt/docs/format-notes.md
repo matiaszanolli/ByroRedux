@@ -1083,3 +1083,36 @@ region of the record's `ICON` texture that leaf map *i* draws.
 four. The check that "verified" 13008 compared a frond-map count of 1 with one
 occurrence in every file, so it could not fail. The census no longer lets a
 count that never varies verify a name.
+
+## 2026-11-28 — one reader (TREE Phase 1, #7447)
+
+The engine's reader and the census now share one walk and one shape table
+(`src/tag.rs`). The engine's walk therefore reaches the last byte; the earlier
+stop at tag 13 999 is gone, and with it `spt_tail`, which examined the bytes
+past that stop. Entries above that mention either describe the reader as it was.
+
+Compared with the previous reader on all 159 files (a session script, not
+checked in):
+
+- All 30 796 entries it produced come out with the same tag, offset and bytes.
+  Two tags are typed differently. 10004 was read as a `u32` that is 0 in every
+  file; it is a count of 32-byte quads. 13013 was four opaque bytes; it is a
+  4-byte word.
+- 13 645 further entries follow, to the last byte of each file.
+- The texture paths of tags 2000 and 4003, which the placeholder reads, are the
+  same in every file.
+- The tag census regenerates with one change: the section listing the shapes on
+  which the two readers disagreed is gone. The billboard, foliage,
+  species-split and record censuses regenerate byte for byte.
+
+Tags 13001 and 13008 never appeared in the previous walk, so its readings of
+them (a string; 11 bytes) were not exercised on these files. 13001 is a marker,
+followed by 15000 in all 159; 13008 is a 4-byte word.
+
+13005: the previous reader decided at each occurrence whether the tag had a
+payload (#999, #1822, #3531). In all 159 files it carries a non-empty curve
+string, so it is now an ordinary counted string, which also reads an empty one.
+
+A walk that cannot continue — a tag outside the table, a payload cut off, a
+count over 64 KiB — now returns what it read with the tag, offset and reason.
+

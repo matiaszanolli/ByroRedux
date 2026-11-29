@@ -1,187 +1,143 @@
 //! Whole-file tag census (`TREE-` PRD, Phase 0).
 //!
-//! The runtime walker stops at [`crate::parser::TAG_MAX`]. This one types
-//! every tag from a table of **leads** and walks to end of file, then tests
-//! the leads against the corpus. It is a recon tool: nothing in the engine
-//! calls it.
+//! Walks every corpus file with the shared reader ([`crate::parser::walk`],
+//! shapes from [`crate::tag`]) and tests the name leads against the corpus.
+//! This is a recon tool: nothing in the engine calls it.
 //!
 //! ## Provenance
 //!
-//! The payload shapes and short names started from the format notes of the
-//! third-party [spttools](https://github.com/anahuj/spttools) project
-//! (`FORMAT`, read 2026-11-28). Its README declares the code GPL, so no
-//! spttools code or text is copied here (TREE-DEC-007): the table records
-//! facts, in our words, and treats each one as unproven.
+//! The short names started from the format notes of the third-party
+//! [spttools](https://github.com/anahuj/spttools) project (`FORMAT`, read
+//! 2026-11-28). Its README declares the code GPL, so no spttools code or
+//! text is copied here (TREE-DEC-007): the table records leads, in our words,
+//! and treats each one as unproven.
 //!
-//! - A **shape** is supported when every corpus file walks to exactly its
-//!   last byte with no tag outside the table.
-//! - A **name** is [`NameStatus::Verified`] only when a named [`Check`] on
-//!   the corpus tests what the name claims. Everything else is open, however
-//!   plausible. A count check tests nothing when the declared count is the
-//!   same in every file, so it then verifies no name.
+//! A **name** is [`NameStatus::Verified`] only when a named [`Check`] on the
+//! corpus tests what the name claims. Everything else is open, however
+//! plausible. A count check tests nothing when the declared count is the same
+//! in every file, so it then verifies no name.
 
-use crate::stream::SptStream;
+use crate::curve::{CURVE_TAGS, Curve, parse_curve};
+use crate::level::{PER_LEVEL_BY_ORDER, level_blocks};
+use crate::parser::{Item, WalkStop, walk};
 use crate::tag::{SptTagKind, dispatch_tag};
 use std::collections::{BTreeMap, BTreeSet};
 
-use SptTagKind::{ArrayBytes, Bare, FixedBytes, String as Str, U8, U32, Vec3};
-
-/// Largest string or array payload the walk accepts. The corpus tops out at a
-/// few hundred bytes; the cap stops a corrupt count from allocating.
-const MAX_PAYLOAD: usize = 64 * 1024;
-
-/// Section markers: no payload.
-const MARKERS: &[u32] = &[
-    1001, 1002, 1003, 1004, 1005, 1007, 1008, 1009, 1010, 1011, 1012, 1015, 1016, 1017, 8000, 8001,
-    9000, 9001, 9005, 9006, 10000, 10001, 11000, 11001, 12000, 12001, 13000, 13001, 14000, 14001,
-    15000, 15001, 16000, 16001, 18000, 18001, 19000, 19001, 20000, 20001,
-];
-
-/// `(tag, shape, name lead)` for every tag that carries a payload. An empty
-/// name means no source offers one.
+/// `(tag, name lead)` for the tags some source offers a name for.
 #[rustfmt::skip]
-const PAYLOADS: &[(u32, SptTagKind, &str)] = &[
-    (1000, Str, "file version string"),
-    (1006, U32, "number of leaf texture maps"),
-    (1014, U32, "number of levels"),
-    (2000, Str, "trunk and branch texture"),
-    (2001, U32, "LOD far distance"),
-    (2002, U8, ""),
-    (2003, U32, "LOD near distance"),
-    (2005, U32, "main seed"),
-    (2006, U32, "size"),
-    (2007, U32, "size variance"),
-    (3000, U32, "blossom distance"),
-    (3001, U32, "blossom depth"),
-    (3002, U32, "blossom weight"),
-    (3003, U8, ""),
-    (3004, U32, ""),
-    (3005, U32, ""),
-    (3006, U8, ""),
-    (3007, U32, "leaf placement tolerance"),
-    (3008, U32, "leaf collision mode"),
-    (3009, U8, "leaf dimming on"),
-    (3010, U32, "leaf dimming amount"),
-    (4000, U8, "make blossom"),
-    (4001, Vec3, "leaf colour"),
-    (4002, U32, "leaf orientation variance"),
-    (4003, Str, "leaf texture of one leaf map"),
-    (4004, Vec3, "leaf texture origin"),
-    (4005, Vec3, "leaf card size / 100"),
-    (4006, Vec3, ""),
-    (4007, U32, ""),
-    (5000, Vec3, ""),
-    (5001, Vec3, ""),
-    (5002, Vec3, ""),
-    (5003, Vec3, ""),
-    (5004, Vec3, ""),
-    (5005, U32, ""),
-    (5006, U8, ""),
-    (6000, Str, "disturbance curve"),
-    (6001, Str, "gravity curve"),
-    (6002, Str, "flexibility curve"),
-    (6003, Str, "flexibility profile curve"),
-    (6004, Str, "length curve (leaf block: placement distance)"),
-    (6005, Str, "radius curve"),
-    (6006, Str, "radius profile curve"),
-    (6007, Str, "start angle curve"),
-    (6008, U32, "cross-section segments"),
-    (6009, U32, "length segments"),
-    (6010, U32, "next level: first generation point"),
-    (6011, U32, "next level: last generation point"),
-    (6012, U32, "next level: frequency"),
-    (6013, U32, "bark U tiling"),
-    (6014, U32, "bark V tiling"),
-    (6015, U8, "bark U absolute"),
-    (6016, U8, "bark V absolute"),
-    (6017, Str, "gravity profile curve"),
-    (8002, U32, "branch lighting style"),
-    (8003, FixedBytes(52), "branch material"),
-    (8004, U32, "leaf lighting style"),
-    (8005, FixedBytes(52), "leaf material"),
-    (8006, U32, "leaf lighting adjust"),
-    (8007, U32, "static lighting and shadow mode"),
-    (8008, U32, "frond lighting style"),
-    (8009, FixedBytes(52), "frond material"),
-    (9002, U32, "leaf LOD transition method"),
-    (9003, U32, "leaf LOD radius"),
-    (9004, U32, "leaf LOD exponent"),
-    (9007, U32, "branch LOD count"),
-    (9008, U32, "branch LOD minimum volume"),
-    (9009, U32, "leaf LOD size"),
-    (9010, U32, "leaf LOD reduction"),
-    (9011, U32, "leaf LOD count"),
-    (9012, U32, "branch LOD maximum volume"),
-    (9013, U32, "branch LOD fuzziness"),
-    (9014, U32, "branch LOD retention"),
-    (10002, ArrayBytes { stride: 32 }, "leaf texture quads"),
-    (10003, ArrayBytes { stride: 32 }, "360-degree billboard texture quads"),
-    (10004, ArrayBytes { stride: 32 }, "frond texture quads"),
-    (11002, U32, "first level the wind moves"),
-    (12002, FixedBytes(16), "collision sphere"),
-    (12003, FixedBytes(20), "collision capsule"),
-    (13002, U32, "frond level"),
-    (13003, U32, "frond blades or extruded profile"),
-    (13004, U32, "blades per frond"),
-    (13005, Str, "frond profile curve"),
-    (13006, U32, "frond profile segments + 1"),
-    (13007, U8, "fronds enabled"),
-    (13008, U32, "number of frond texture maps"),
-    (13009, U32, "frond LOD count"),
-    (13010, U32, "frond LOD maximum area"),
-    (13011, U32, "frond LOD minimum area"),
-    (13012, U32, "frond LOD fuzziness"),
-    (13013, U32, "frond LOD retention"),
-    (14002, Str, "frond texture of one frond map"),
-    (14003, U32, ""),
-    (14004, U32, "frond size factor"),
-    (14005, U32, "frond minimum offset angle"),
-    (14006, U32, "frond maximum offset angle"),
-    (14007, U32, "frond minimum length segments"),
-    (14008, U32, "frond minimum profile segments"),
-    (15002, U8, "random bark V offset"),
-    (15003, U32, "bark twist"),
-    (16002, U32, "segment packing exponent"),
-    (16003, U32, "flare count"),
-    (16004, U32, "flare balance"),
-    (16005, U32, "flare radial influence"),
-    (16006, U32, "flare radial influence variance"),
-    (16007, U32, "flare radial exponent"),
-    (16008, U32, "flare radial distance"),
-    (16009, U32, "flare radial distance variance"),
-    (16010, U32, "flare length distance"),
-    (16011, U32, "flare length distance variance"),
-    (16012, U32, "flare length exponent"),
-    (16013, U32, "flare seed"),
-    (16014, U32, "leaf LOD transition / 2"),
-    (18002, Vec3, ""),
-    (18003, Vec3, ""),
-    (18004, Vec3, ""),
-    (18005, Str, "self-shadow texture"),
-    (19002, U32, ""),
-    (20002, Str, "composite texture"),
-    (20003, U8, ""),
-    (20004, U8, ""),
-    (20005, FixedBytes(32), "texture quad"),
-    (21000, U32, "wind leaf rock angle"),
-    (21001, U32, "wind leaf rustle angle"),
-    (22000, U8, "propagate flexibility upward"),
+const NAMES: &[(u32, &str)] = &[
+    (1000, "file version string"),
+    (1006, "number of leaf texture maps"),
+    (1014, "number of levels"),
+    (2000, "trunk and branch texture"),
+    (2001, "LOD far distance"),
+    (2003, "LOD near distance"),
+    (2005, "main seed"),
+    (2006, "size"),
+    (2007, "size variance"),
+    (3000, "blossom distance"),
+    (3001, "blossom depth"),
+    (3002, "blossom weight"),
+    (3007, "leaf placement tolerance"),
+    (3008, "leaf collision mode"),
+    (3009, "leaf dimming on"),
+    (3010, "leaf dimming amount"),
+    (4000, "make blossom"),
+    (4001, "leaf colour"),
+    (4002, "leaf orientation variance"),
+    (4003, "leaf texture of one leaf map"),
+    (4004, "leaf texture origin"),
+    (4005, "leaf card size / 100"),
+    (6000, "disturbance curve"),
+    (6001, "gravity curve"),
+    (6002, "flexibility curve"),
+    (6003, "flexibility profile curve"),
+    (6004, "length curve (leaf block: placement distance)"),
+    (6005, "radius curve"),
+    (6006, "radius profile curve"),
+    (6007, "start angle curve"),
+    (6008, "cross-section segments"),
+    (6009, "length segments"),
+    (6010, "next level: first generation point"),
+    (6011, "next level: last generation point"),
+    (6012, "next level: frequency"),
+    (6013, "bark U tiling"),
+    (6014, "bark V tiling"),
+    (6015, "bark U absolute"),
+    (6016, "bark V absolute"),
+    (6017, "gravity profile curve"),
+    (8002, "branch lighting style"),
+    (8003, "branch material"),
+    (8004, "leaf lighting style"),
+    (8005, "leaf material"),
+    (8006, "leaf lighting adjust"),
+    (8007, "static lighting and shadow mode"),
+    (8008, "frond lighting style"),
+    (8009, "frond material"),
+    (9002, "leaf LOD transition method"),
+    (9003, "leaf LOD radius"),
+    (9004, "leaf LOD exponent"),
+    (9007, "branch LOD count"),
+    (9008, "branch LOD minimum volume"),
+    (9009, "leaf LOD size"),
+    (9010, "leaf LOD reduction"),
+    (9011, "leaf LOD count"),
+    (9012, "branch LOD maximum volume"),
+    (9013, "branch LOD fuzziness"),
+    (9014, "branch LOD retention"),
+    (10002, "leaf texture quads"),
+    (10003, "360-degree billboard texture quads"),
+    (10004, "frond texture quads"),
+    (11002, "first level the wind moves"),
+    (12002, "collision sphere"),
+    (12003, "collision capsule"),
+    (13002, "frond level"),
+    (13003, "frond blades or extruded profile"),
+    (13004, "blades per frond"),
+    (13005, "frond profile curve"),
+    (13006, "frond profile segments + 1"),
+    (13007, "fronds enabled"),
+    (13008, "number of frond texture maps"),
+    (13009, "frond LOD count"),
+    (13010, "frond LOD maximum area"),
+    (13011, "frond LOD minimum area"),
+    (13012, "frond LOD fuzziness"),
+    (13013, "frond LOD retention"),
+    (14002, "frond texture of one frond map"),
+    (14004, "frond size factor"),
+    (14005, "frond minimum offset angle"),
+    (14006, "frond maximum offset angle"),
+    (14007, "frond minimum length segments"),
+    (14008, "frond minimum profile segments"),
+    (15002, "random bark V offset"),
+    (15003, "bark twist"),
+    (16002, "segment packing exponent"),
+    (16003, "flare count"),
+    (16004, "flare balance"),
+    (16005, "flare radial influence"),
+    (16006, "flare radial influence variance"),
+    (16007, "flare radial exponent"),
+    (16008, "flare radial distance"),
+    (16009, "flare radial distance variance"),
+    (16010, "flare length distance"),
+    (16011, "flare length distance variance"),
+    (16012, "flare length exponent"),
+    (16013, "flare seed"),
+    (16014, "leaf LOD transition / 2"),
+    (18005, "self-shadow texture"),
+    (20002, "composite texture"),
+    (20005, "texture quad"),
+    (21000, "wind leaf rock angle"),
+    (21001, "wind leaf rustle angle"),
+    (22000, "propagate flexibility upward"),
 ];
-
-/// The shape the census assumes for `tag`, if it knows the tag.
-pub fn lead_kind(tag: u32) -> Option<SptTagKind> {
-    if MARKERS.contains(&tag) {
-        return Some(Bare);
-    }
-    PAYLOADS.iter().find(|p| p.0 == tag).map(|p| p.1)
-}
 
 /// The unproven name for `tag`; empty when no source offers one.
 pub fn lead_name(tag: u32) -> &'static str {
-    if MARKERS.contains(&tag) {
+    if dispatch_tag(tag) == SptTagKind::Bare {
         return "section marker";
     }
-    PAYLOADS.iter().find(|p| p.0 == tag).map_or("", |p| p.2)
+    NAMES.iter().find(|n| n.0 == tag).map_or("", |n| n.1)
 }
 
 /// The `TREE-` PRD §3 family a tag belongs to.
@@ -201,210 +157,9 @@ pub fn family(tag: u32) -> u8 {
     }
 }
 
-/// One walked tag. `payload` excludes the tag word; for strings and arrays it
-/// includes the leading count.
-#[derive(Debug, Clone, Copy)]
-pub struct Item<'a> {
-    pub tag: u32,
-    pub offset: usize,
-    pub payload: &'a [u8],
-}
-
-impl Item<'_> {
-    /// The `index`th little-endian word of the payload.
-    pub fn word(&self, index: usize) -> Option<u32> {
-        let at = index * 4;
-        let b = self.payload.get(at..at + 4)?;
-        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-
-    /// A string payload, without its leading count.
-    pub fn text(&self) -> std::borrow::Cow<'_, str> {
-        String::from_utf8_lossy(self.payload.get(4..).unwrap_or_default())
-    }
-
-    /// The texture quads of an array payload (10002–10004), each as the
-    /// smallest and largest of its four coordinate pairs:
-    /// `[u0, v0, u1, v1]`.
-    pub fn quad_bounds(&self) -> Vec<[f32; 4]> {
-        let values: Vec<f32> = self.floats(1).collect();
-        values
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|q| {
-                let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-                for pair in q.as_chunks::<2>().0 {
-                    for axis in 0..2 {
-                        b[axis] = b[axis].min(pair[axis]);
-                        b[axis + 2] = b[axis + 2].max(pair[axis]);
-                    }
-                }
-                b
-            })
-            .collect()
-    }
-
-    /// The floats after the first `skip` words.
-    fn floats(&self, skip: usize) -> impl Iterator<Item = f32> + '_ {
-        (skip..self.payload.len() / 4).filter_map(|i| self.word(i).map(f32::from_bits))
-    }
-}
-
-/// Why a walk stopped short of end of file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WalkError {
-    pub offset: usize,
-    /// `None` when fewer than four bytes remained for a tag word.
-    pub tag: Option<u32>,
-    pub reason: &'static str,
-}
-
-/// Walk a whole `.spt`. `Ok` means the last payload ended on the last byte.
-pub fn walk(bytes: &[u8]) -> Result<Vec<Item<'_>>, WalkError> {
-    let mut stream = SptStream::new(bytes);
-    let mut items = Vec::new();
-    while !stream.is_eof() {
-        let offset = stream.position();
-        let fail = |tag, reason| WalkError {
-            offset,
-            tag,
-            reason,
-        };
-        let tag = stream
-            .read_u32_le()
-            .map_err(|_| fail(None, "trailing bytes"))?;
-        let kind = lead_kind(tag).ok_or_else(|| fail(Some(tag), "tag not in the table"))?;
-        let length = match kind {
-            Bare => 0,
-            U8 => 1,
-            U32 => 4,
-            Vec3 => 12,
-            FixedBytes(n) => usize::from(n),
-            Str | ArrayBytes { .. } => {
-                let stride = match kind {
-                    ArrayBytes { stride } => usize::from(stride),
-                    _ => 1,
-                };
-                let count = stream
-                    .peek_u32_le()
-                    .ok_or_else(|| fail(Some(tag), "truncated count"))?;
-                (count as usize)
-                    .checked_mul(stride)
-                    .filter(|n| *n <= MAX_PAYLOAD)
-                    .ok_or_else(|| fail(Some(tag), "count over the cap"))?
-                    + 4
-            }
-            SptTagKind::MaybeStringElseBare | SptTagKind::Unknown => {
-                return Err(fail(Some(tag), "unusable table shape"));
-            }
-        };
-        let payload = stream
-            .read_bytes(length)
-            .map_err(|_| fail(Some(tag), "payload runs past end of file"))?;
-        items.push(Item {
-            tag,
-            offset,
-            payload,
-        });
-    }
-    Ok(items)
-}
-
-/// One control point of a curve. The last three values read as a direction
-/// and a handle length because the first two of them form a unit vector
-/// across the corpus; that reading is not otherwise verified.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CurvePoint {
-    pub x: f32,
-    pub y: f32,
-    pub direction: [f32; 2],
-    pub length: f32,
-}
-
-/// A text curve: `BezierSpline a b c { n  <n points of five values> }`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Curve {
-    /// The three header numbers, meaning unverified.
-    pub header: [f32; 3],
-    pub points: Vec<CurvePoint>,
-}
-
-/// Parse a curve string, rejecting anything outside the grammar.
-pub fn parse_curve(text: &str) -> Option<Curve> {
-    let mut tokens = text.split_ascii_whitespace();
-    if tokens.next()? != "BezierSpline" {
-        return None;
-    }
-    let number = |t: Option<&str>| t?.parse::<f32>().ok().filter(|v| v.is_finite());
-    let header = [
-        number(tokens.next())?,
-        number(tokens.next())?,
-        number(tokens.next())?,
-    ];
-    if tokens.next()? != "{" {
-        return None;
-    }
-    let count: usize = tokens.next()?.parse().ok()?;
-    let mut points = Vec::new();
-    for _ in 0..count {
-        let mut v = [0.0f32; 5];
-        for slot in &mut v {
-            *slot = number(tokens.next())?;
-        }
-        points.push(CurvePoint {
-            x: v[0],
-            y: v[1],
-            direction: [v[2], v[3]],
-            length: v[4],
-        });
-    }
-    (tokens.next()? == "}" && tokens.next().is_none()).then_some(Curve { header, points })
-}
-
-/// Tags that open and close one level's settings block.
-const LEVEL_OPEN: u32 = 1016;
-const LEVEL_CLOSE: u32 = 1017;
-/// The tags one level block holds, each once.
-const LEVEL_TAGS: std::ops::RangeInclusive<u32> = 6000..=6017;
-/// Tags that repeat once per level outside the level blocks. They are matched
-/// to levels by order of occurrence, which no check here tests.
-const PER_LEVEL_BY_ORDER: std::ops::RangeInclusive<u32> = 15002..=16012;
-/// The tags whose strings are curves.
-const CURVE_TAGS: [u32; 10] = [6000, 6001, 6002, 6003, 6004, 6005, 6006, 6007, 6017, 13005];
-
-/// The level blocks of one walked file, trunk first. `None` if a block is
-/// nested or unclosed, or does not hold each of [`LEVEL_TAGS`] exactly once,
-/// or if one of those tags occurs outside a block.
-pub fn level_blocks<'a>(items: &[Item<'a>]) -> Option<Vec<BTreeMap<u32, Item<'a>>>> {
-    let mut blocks = Vec::new();
-    let mut open: Option<BTreeMap<u32, Item<'a>>> = None;
-    for &item in items {
-        match item.tag {
-            LEVEL_OPEN => {
-                if open.replace(BTreeMap::new()).is_some() {
-                    return None;
-                }
-            }
-            LEVEL_CLOSE => {
-                let block = open.take()?;
-                if !block.keys().copied().eq(LEVEL_TAGS) {
-                    return None;
-                }
-                blocks.push(block);
-            }
-            tag => match &mut open {
-                Some(block) => {
-                    if block.insert(tag, item).is_some() {
-                        return None;
-                    }
-                }
-                None if LEVEL_TAGS.contains(&tag) => return None,
-                None => {}
-            },
-        }
-    }
-    open.is_none().then_some(blocks)
+/// The level blocks of one walked file.
+fn blocks_of<'a>(items: &[Item<'a>]) -> Option<Vec<BTreeMap<u32, Item<'a>>>> {
+    level_blocks(items.iter().map(|&item| (item.tag, item)))
 }
 
 /// A block's 6012, read as a float: the lead calls it the next level's
@@ -547,9 +302,9 @@ impl Check {
                 i.floats(skip).all(|v| (-0.001..=1.001).contains(&v))
             }),
             Check::LevelBlocks => {
-                level_blocks(items).is_some_and(|b| declared(1014) == Some(b.len() as u32))
+                blocks_of(items).is_some_and(|b| declared(1014) == Some(b.len() as u32))
             }
-            Check::LeafSlot => level_blocks(items).is_some_and(|blocks| {
+            Check::LeafSlot => blocks_of(items).is_some_and(|blocks| {
                 let Some((last, earlier)) = blocks.split_last() else {
                     return false;
                 };
@@ -591,7 +346,7 @@ struct TagStats {
 #[derive(Debug, Default)]
 pub struct Census {
     pub files: usize,
-    pub failures: Vec<(String, WalkError)>,
+    pub failures: Vec<(String, WalkStop)>,
     tags: BTreeMap<u32, TagStats>,
     passes: BTreeMap<Check, usize>,
     pub check_failures: BTreeMap<Check, Vec<String>>,
@@ -610,7 +365,7 @@ pub struct Census {
 impl Census {
     pub fn add(&mut self, path: &str, bytes: &[u8]) {
         self.files += 1;
-        let items = match walk(bytes) {
+        let items = match walk(bytes).complete() {
             Ok(items) => items,
             Err(error) => {
                 self.failures.push((path.to_owned(), error));
@@ -668,7 +423,7 @@ impl Census {
     }
 
     fn add_levels(&mut self, path: &str, items: &[Item<'_>]) {
-        let Some(blocks) = level_blocks(items) else {
+        let Some(blocks) = blocks_of(items) else {
             return;
         };
         let levels = blocks.len();
@@ -736,12 +491,8 @@ impl Census {
             self.walked(),
             self.files
         );
-        for (path, e) in &self.failures {
-            let _ = writeln!(
-                o,
-                "- `{path}`: {} at byte {} (tag {:?})",
-                e.reason, e.offset, e.tag
-            );
+        for (path, stop) in &self.failures {
+            let _ = writeln!(o, "- `{path}`: {stop}");
         }
         let _ = writeln!(
             o,
@@ -758,18 +509,6 @@ impl Census {
         }
         for (check, paths) in &self.check_failures {
             let _ = writeln!(o, "\nFailing {check:?}: `{}`", paths.join("`, `"));
-        }
-        let _ = writeln!(o, "\n## Shapes the runtime dictionary disagrees with\n");
-        let mut disagreements = 0;
-        for &tag in self.tags.keys() {
-            let (runtime, lead) = (dispatch_tag(tag), lead_kind(tag));
-            if runtime != SptTagKind::Unknown && Some(runtime) != lead {
-                disagreements += 1;
-                let _ = writeln!(o, "- {tag}: runtime `{runtime:?}`, census `{lead:?}`");
-            }
-        }
-        if disagreements == 0 {
-            let _ = writeln!(o, "None.");
         }
         let _ = writeln!(o, "\n## Levels and fronds\n");
         for (levels, n) in &self.levels {
@@ -834,7 +573,7 @@ impl Census {
         for (&tag, s) in &self.tags {
             let status = match self.name_status(tag) {
                 _ if lead_name(tag).is_empty() => "no name".to_owned(),
-                _ if MARKERS.contains(&tag) => "marker".to_owned(),
+                _ if dispatch_tag(tag) == SptTagKind::Bare => "marker".to_owned(),
                 NameStatus::Verified(c) => format!("verified ({c:?})"),
                 NameStatus::Refuted(c) => format!("**refuted** ({c:?})"),
                 NameStatus::Uninformative(c) => {
@@ -847,11 +586,11 @@ impl Census {
             } else {
                 format!("{}–{}", s.min_per_file, s.max_per_file)
             };
-            let shape = match lead_kind(tag) {
-                Some(FixedBytes(n)) => format!("{n} bytes"),
-                Some(ArrayBytes { stride }) => format!("count × {stride} bytes"),
-                Some(kind) => format!("{kind:?}"),
-                None => String::new(),
+            let shape = match dispatch_tag(tag) {
+                SptTagKind::FixedBytes(n) => format!("{n} bytes"),
+                SptTagKind::ArrayBytes { stride } => format!("count × {stride} bytes"),
+                SptTagKind::Unknown => String::new(),
+                kind => format!("{kind:?}"),
             };
             let _ = writeln!(
                 o,
@@ -869,6 +608,7 @@ impl Census {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::{LEVEL_CLOSE, LEVEL_OPEN, LEVEL_TAGS};
 
     fn word(out: &mut Vec<u8>, v: u32) {
         out.extend_from_slice(&v.to_le_bytes());
@@ -881,72 +621,28 @@ mod tests {
     }
 
     #[test]
-    fn table_has_no_duplicate_tags() {
+    fn every_name_lead_is_for_a_payload_tag_listed_once() {
         let mut seen = BTreeSet::new();
-        for tag in MARKERS.iter().chain(PAYLOADS.iter().map(|p| &p.0)) {
-            assert!(seen.insert(*tag), "tag {tag} listed twice");
+        for &(tag, name) in NAMES {
+            assert!(seen.insert(tag), "tag {tag} listed twice");
+            assert!(!name.is_empty());
+            assert!(
+                !matches!(dispatch_tag(tag), SptTagKind::Bare | SptTagKind::Unknown),
+                "tag {tag} has a name but no payload"
+            );
         }
     }
 
     #[test]
-    fn walk_consumes_every_shape_to_the_last_byte() {
+    fn version_and_unit_quad_checks_read_a_walked_file() {
         let mut b = Vec::new();
         string(&mut b, 1000, "__IdvSpt_02_");
-        word(&mut b, 1001);
-        word(&mut b, 2002);
-        b.push(1);
         word(&mut b, 10002);
         word(&mut b, 1);
         b.extend_from_slice(&[0; 32]);
-        word(&mut b, 4001);
-        b.extend_from_slice(&[0; 12]);
-        let items = walk(&b).expect("walks");
-        assert_eq!(
-            items.iter().map(|i| i.tag).collect::<Vec<_>>(),
-            [1000, 1001, 2002, 10002, 4001]
-        );
+        let items = walk(&b).complete().expect("walks");
         assert!(Check::VersionString.passes(&items));
         assert!(Check::UnitQuads.passes(&items));
-    }
-
-    #[test]
-    fn quad_bounds_cover_each_set_of_four_corners() {
-        let mut b = Vec::new();
-        word(&mut b, 10002);
-        word(&mut b, 2);
-        for v in [
-            1.0f32, 0.5, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, // top half
-            0.5, 1.0, 0.25, 1.0, 0.25, 0.5, 0.5, 0.5,
-        ] {
-            word(&mut b, v.to_bits());
-        }
-        let items = walk(&b).expect("walks");
-        assert_eq!(
-            items[0].quad_bounds(),
-            [[0.0, 0.0, 1.0, 0.5], [0.25, 0.5, 0.5, 1.0]]
-        );
-    }
-
-    #[test]
-    fn walk_rejects_unknown_truncated_and_oversized_input() {
-        let mut unknown = Vec::new();
-        word(&mut unknown, 12_345);
-        assert_eq!(walk(&unknown).unwrap_err().tag, Some(12_345));
-
-        let mut short = Vec::new();
-        word(&mut short, 2005);
-        short.push(0);
-        assert_eq!(
-            walk(&short).unwrap_err().reason,
-            "payload runs past end of file"
-        );
-
-        let mut huge = Vec::new();
-        word(&mut huge, 10002);
-        word(&mut huge, u32::MAX);
-        assert_eq!(walk(&huge).unwrap_err().reason, "count over the cap");
-
-        assert_eq!(walk(&[1, 2]).unwrap_err().reason, "trailing bytes");
     }
 
     #[test]
@@ -965,29 +661,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn curve_grammar_is_strict() {
-        let text = "BezierSpline 0.5\t0.5\t0.15\n{\n\n\t2\n\t0 1 1 0 0.1\n\t1 0 0 -1 0.2\n\n}\n";
-        let curve = parse_curve(text).expect("parses");
-        assert_eq!(curve.header, [0.5, 0.5, 0.15]);
-        assert_eq!(curve.points.len(), 2);
-        assert_eq!(curve.points[1].direction, [0.0, -1.0]);
-        for bad in [
-            "BezierSpline 0 1 0 { 2 0 1 1 0 0.1 }",
-            "BezierSpline 0 1 0 { 1 0 1 1 0 0.1 } extra",
-            "BezierSpline 0 1 NaN { 0 }",
-            "Spline 0 1 0 { 0 }",
-        ] {
-            assert_eq!(parse_curve(bad), None, "{bad}");
-        }
-    }
-
     fn level_block(out: &mut Vec<u8>, next: [f32; 3]) {
         word(out, LEVEL_OPEN);
         for tag in LEVEL_TAGS {
-            match lead_kind(tag) {
-                Some(Str) => string(out, tag, ""),
-                Some(U8) => {
+            match dispatch_tag(tag) {
+                SptTagKind::String => string(out, tag, ""),
+                SptTagKind::U8 => {
                     word(out, tag);
                     out.push(0);
                 }
@@ -1015,7 +694,8 @@ mod tests {
             }
             b
         };
-        let passes = |bytes: &[u8], check: Check| check.passes(&walk(bytes).expect("walks"));
+        let passes =
+            |bytes: &[u8], check: Check| check.passes(&walk(bytes).complete().expect("walks"));
         let (grown, bare, end) = ([0.1, 0.9, 8.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]);
         for ok in [
             file(&[grown, grown, end]),

@@ -24,7 +24,7 @@ use byroredux_plugin::esm;
 use byroredux_plugin::esm::cell::CellData;
 use byroredux_plugin::esm::reader::EsmReader;
 use byroredux_plugin::esm::records::tree::TreeRecord;
-use byroredux_spt::recon::census::walk;
+use byroredux_spt::walk;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 
@@ -118,7 +118,9 @@ fn definition_seed(archives: &[BsaArchive], model: &str) -> i32 {
         .iter()
         .find_map(|a| a.contains(&path).then(|| a.extract(&path).ok()).flatten())
         .unwrap_or_else(|| die(format!("no archive holds {path}")));
-    let items = walk(&bytes).unwrap_or_else(|e| die(format!("{path}: {e:?}")));
+    let items = walk(&bytes)
+        .complete()
+        .unwrap_or_else(|e| die(format!("{path}: {e:?}")));
     items
         .iter()
         .find(|i| i.tag == SEED_TAG)

@@ -31,14 +31,6 @@ that file's header. Method and provenance: `crates/spt/src/recon/census.rs`.
 | LeafSlot | the last block's 6010, 6011 and 6012 are 0, 1 and 0, and an earlier block's 6012 is 0 only in the block before the last | 159 / 159 |
 | LeafQuadCount | 10002 holds either no quad or exactly `1006` quads | 159 / 159 |
 
-## Shapes the runtime dictionary disagrees with
-
-- 10004: runtime `U32`, census `Some(ArrayBytes { stride: 32 })`
-- 13001: runtime `String`, census `Some(Bare)`
-- 13005: runtime `MaybeStringElseBare`, census `Some(String)`
-- 13008: runtime `FixedBytes(11)`, census `Some(U32)`
-- 13013: runtime `FixedBytes(4)`, census `Some(U32)`
-
 ## Levels and fronds
 
 - 3 levels (tag 1014): 26 files
