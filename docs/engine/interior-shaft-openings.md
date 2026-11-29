@@ -403,6 +403,103 @@ placements. A corresponding exterior window for `000308EF` remains
 unverified. The shipped mesh comparison, exterior captures and live
 ray readbacks are in `/tmp/byro-concord-exterior.dtheAi`.
 
+## Cambridge Police Station shaft and facade geometry, 2026-11-29
+
+All six `CambridgePD01` shafts are `LightShaft` boxes from
+`window_beam_volume_from_mesh` and
+`effects\ambient\WindowLightBeam.nif`. Each points toward one of
+three `BldGlassTransExt01.nif` placements. The live pane mesh
+(`Object173:0`) uses the architectural glass layer and the emissive
+`glassglowext01.bgem` material. The cell has Show Sky enabled.
+
+The probe on the A9 source build `090381767` traced a 3×3×3 grid
+in each shaft at local fractions −0.65, 0 and 0.65 of its half extents.
+All 162 noon-direction casts hit opaque geometry. Every shaft had
+clear casts intersecting its pane along local +Y, the long axis.
+The counts below require that the same ray still intersects the same
+pane with no alpha-accepted opaque hit. Moving the origin 160 BU back
+along the ray retained 65 of the 95 pane intersections across the
+six shafts.
+
+| Beam REFR | Shaft center in Y-up BU | Glass REFR | Clear through pane at sample / 64 BU back / 160 BU back |
+|---|---|---|---:|
+| `000E5727` | (1462.41, 240.38, −2377.47) | `0019925C` | 12 / 12 / 9 |
+| `000EAF2E` | (2110.99, 62.49, −2261.31) | `00199261` | 18 / 18 / 9 |
+| `000EAF2F` | (2114.98, 121.68, −2252.52) | `00199261` | 15 / 15 / 12 |
+| `000EAF30` | (2097.60, 101.70, −2253.26) | `00199261` | 24 / 24 / 15 |
+| `000EAF31` | (1245.70, 352.14, −2996.09) | `0019925E` | 14 / 14 / 8 |
+| `000EAF32` | (1242.04, 386.04, −3006.14) | `0019925E` | 12 / 12 / 12 |
+
+The three linked door pairs reach Commonwealth `(-8, 2)` and share
+a 236.72° REFR heading difference. Applying that rotation to the
+interior and matching one door position at a time yields three
+translations separated by 3,041–4,291 BU. None of those transforms
+aligned any of the three panes with an exterior pane. For each of the
+nine projections, the live exterior probe cast through a 3×3 grid
+from both sides. None found glass or a covering triangle within
+24 BU of the projected plane. Several hit brick or roof trim farther
+along the ray.
+
+The nearby exterior pieces `DecoMainA1x1Win02.nif` and
+`DecoMainA1x1Win03.nif` each place a window-textured sheet on the
+same plane as a continuous brick face. Their sheets are about 68 BU
+wide against the interior pane meshes' 256 BU width. The measured
+interior paths reach three authored glass assemblies. Exterior
+counterparts for those assemblies remain unverified.
+
+The geometry probes used direct entry. The earlier clean A9 run
+measured the same 30 fog volumes, including six shaft boxes, on
+direct entry and door return. Authored placements, the diagnostic
+shader, facade captures and per-ray records are in
+`/tmp/byro-cambridge-opening.ZaL1eh`.
+
+## University Point shaft geometry and noon response, 2026-11-29
+
+`UniversityPoint01` has Show Sky enabled and four `LightShaft` boxes
+from `effects\\ambient\\WindowLightBeam.nif` through
+`window_beam_volume_from_mesh`. Each box points toward a separate
+`DebrisInteriorWoodWindowBoards01.nif` assembly backed by
+`BldGlassSolid01.nif`. The backing mesh (`BldGlassSolid01:19`) is a
+continuous 256 × 256 BU quad. In the live scene it uses
+`solidglass01.bgsm` with full opacity and no alpha test.
+
+The probe on the A9 source build `090381767` sampled a 3×3×3 grid
+in each box at local fractions −0.65, 0 and 0.65 of its half extents.
+Every cast in the noon sun direction and every cast along the long
+axis toward the boards (local +Y) hit alpha-accepted opaque geometry.
+The table gives the +Y first hits on the identified board or pane.
+Other hits landed on the frame, room geometry or furniture. The
+center ray hit plywood in each box.
+
+| Beam REFR | Shaft center in Y-up BU | Board REFR | Solid pane REFR | Board / pane first hits out of 27 |
+|---|---|---|---|---:|
+| `000EE162` | (4529.78, 286.72, 2160.27) | `000EE165` | `000EE166` | 9 / 1 |
+| `000EE17D` | (5048.85, 320.94, 2163.98) | `000EE163` | `000EE164` | 10 / 2 |
+| `000EE17E` | (5066.97, 37.85, 2172.63) | `000EE169` | `000EE16A` | 15 / 3 |
+| `000EE17F` | (4547.90, 3.63, 2168.92) | `000EE167` | `000EE168` | 10 / 7 |
+
+At the scored A9 direct-entry pose (`cam.tp 9518`), 3,695 sampled
+froxels in front of the camera depth surface had positive direct sun.
+All used the Show Sky path with no opaque hit on the noon ray. Of
+these, 30 were inside a shaft box. None of the 3,695 rays crossed
+the four pane quads. A frozen-simulation capture at the same pose
+on the clean binary measured 57.80% of the image above the A9
+threshold of four luma levels at noon versus midnight. With
+`BYRO_FROXEL_SUN=0`, the noon image exceeded the sun-on midnight
+image by that threshold in 0.09% of pixels. The prior live A9 scored
+19.48% on direct entry and 15.34% on door return.
+
+The three linked door pairs reach Commonwealth `(6, -15)`. Two
+door centers are 2,941 BU apart inside and 1,474 BU apart outside,
+ruling out a rigid registration through all three door centers.
+Aligning each door pair independently by its REFR position and
+orientation produced twelve exterior pane projections. A 3×3 grid
+cast from both sides of each projection found zero opaque or glass
+hits within 24 BU of its plane. The four solid panes account for
+the authored shaft placements, and an exterior counterpart remains
+unverified. The mesh dumps, same-binary A/B captures and per-ray
+readbacks are in `/tmp/byro-university-opening.r74b62`.
+
 ## A9 day / night results (VLM-INT-001 to -003), measured 2026-11-08 and 09 (#6727)
 
 `docs/smoke-tests/interior-shafts-content.sh` boots each cell held open on the free camera, with the game clock

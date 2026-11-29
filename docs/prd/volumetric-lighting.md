@@ -19,7 +19,10 @@ aperture geometry and live beam converter fixture ratios. Revision 58
 records the Nellis noon-ray A/B and the Concord Museum window sweep.
 Revision 59 localizes the boarded window for Concord's tenth shaft.
 Revision 60 records the corresponding balcony panes and their exterior
-backing.
+backing. Revision 61 maps the six Cambridge shafts to their interior
+glass assemblies and records the exterior projection test.
+Revision 62 records University Point's boarded windows and the
+source of its passing A9 response.
 The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
 combustion solver and the interior godray vertical slice shipped. Statements about
@@ -594,8 +597,16 @@ The RT visibility replaces cascades (VLM-NG-006).
   the modeled pane, and the tenth is at a boarded window whose slits
   were measured from the room. The [Commonwealth facade comparison](../engine/interior-shaft-openings.md#commonwealth-facade-correspondence-2026-11-29)
   identifies the exterior counterparts of the balcony panes and records
-  their opaque backing. A rigid match across the two cells, the boarded
-  window's exterior correspondence and the other A9 entries remain open.
+  their opaque backing. A rigid match across Concord's two cells and
+  the boarded window's exterior correspondence remain open.
+  The [Cambridge inventory](../engine/interior-shaft-openings.md#cambridge-police-station-shaft-and-facade-geometry-2026-11-29)
+  traces all six shafts to three interior panes. The three linked
+  doors give different translations and none locates an exterior
+  counterpart. The [University Point inventory](../engine/interior-shaft-openings.md#university-point-shaft-geometry-and-noon-response-2026-11-29)
+  maps all four shafts to boarded windows with solid backing. The
+  noon readback at the passing pose attributes the direct sun term
+  to clear Show Sky rays that do not cross those panes. Exterior
+  correspondence and inventories for the other A9 entries remain open.
 - **VLM-INT-002.** Each listed `shaft` cell MUST pass the day / night
   procedure below through `--bench-hold` + `byro-dbg`, as
   `interior-shafts-content.sh` runs it. A cell with no fog volume or sky
@@ -1138,3 +1149,5 @@ as VLM-NG-006 instead of being reopened.
 | 58 | 2026-11-29 | Traced the Nellis noon response to the marked-aperture exception and verified it with a shader A/B. Probed all ten Concord Museum shaft boxes against the live scene. Nine align with the modeled pane. Exterior alignment and the remaining opening geometry stay open | — |
 | 59 | 2026-11-29 | Located the boarded window for Concord shaft `000308EF` and verified clear slits from inside. Tracing the previously clear noon rays farther back encountered room geometry. Exterior alignment remains open | — |
 | 60 | 2026-11-29 | Identified the exterior counterparts of Concord's two balcony panes and measured opaque backing on the live Commonwealth facade. Rigid alignment and the boarded window's exterior correspondence remain open | — |
+| 61 | 2026-11-29 | Traced six Cambridge shafts to three interior panes, with clear paths from 160 BU back along each shaft. The door-based projections found no corresponding exterior pane | — |
+| 62 | 2026-11-29 | Traced the four University Point shafts to boarded windows with opaque backing. The noon readback and a sun-off A/B identified the Show Sky contribution at the passing pose. The twelve door-based projections found no exterior match | — |
