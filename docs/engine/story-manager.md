@@ -707,10 +707,11 @@ tree itself (rederived from the load order every boot).
    (`RETravelQuests` 44), pair `RNAM` identically, and add the
    typed-raw `HNAM` hours-float + `MNAM` int tail. The Minutemen
    anchor is measured at a **14**-link pool (this doc's "16" was the
-   pre-census guess), `HNAM` 72.0h, first `RNAM` 4320.0h, random +
-   do-all. Every large FO4 pool gates on fn 576/56/77 (all outside the
-   M47.1 catalog — full-path reachability corpus-checked), so the gate
-   runs on the fully-reachable `SuperMutantConversationQuests`
+   pre-census guess), `HNAM` 72.0h, one `RNAM` decoded to 180.0h
+   (4320.0 stored), random + do-all. Every large FO4 pool gates on fn
+   576/56/77 (all outside the M47.1 catalog — full-path reachability
+   corpus-checked), so the gate runs on the fully-reachable
+   `SuperMutantConversationQuests`
    (4-pool, random+shares, its only conditions `GetInFaction` on the
    event's R1/R2 — the Phase-2 run-on live on FO4 content):
    `fo4_radiant_pool_cycles_on_real_content` crafts the faction,

@@ -6596,8 +6596,8 @@ fn story_manager_skyrim_num_quests_checkbox_matches_mnam() {
 /// `RNAM` pairing carried over (`BoSGenericConversationNode` 26/26),
 /// and the typed-raw FO4 tail (`HNAM` hours-shaped float, `MNAM` int).
 /// The Minutemen-recruitment anchor: 14-link pool (the design doc's
-/// "16" was the pre-census guess), `HNAM` = 72.0h, first `RNAM`
-/// = 4320.0h, random + do-all.
+/// "16" was the pre-census guess), `HNAM` = 72.0h, one `RNAM`
+/// decoded to 180.0h (4320.0 stored), random + do-all.
 #[test]
 #[ignore = "needs FO4 game data on disk"]
 fn story_manager_fo4_dialect_floor() {
@@ -6665,16 +6665,14 @@ fn story_manager_fo4_dialect_floor() {
     assert_eq!(minutemen.quests.len(), 14, "the doc's 16 was pre-census");
     assert!(minutemen.policies.random && minutemen.policies.do_all_before_repeating);
     assert_eq!(minutemen.hnam, Some(0x4290_0000)); // 72.0h as raw LE u32
-    // Exactly one pool entry carries the 180-day window; the census's
-    // raw walk showed one RNAM whose NNAM position this pins.
-    assert_eq!(
-        minutemen
-            .quests
-            .iter()
-            .filter(|q| q.reset_hours == 4320.0)
-            .count(),
-        1
-    );
+    // The raw census found one RNAM. Its stored value is hours × 24.
+    let reset_windows: Vec<_> = minutemen
+        .quests
+        .iter()
+        .map(|quest| quest.reset_hours)
+        .filter(|&hours| hours != 0.0)
+        .collect();
+    assert_eq!(reset_windows, [180.0]);
 }
 
 /// #5504 — Oblivion's legacy 4-byte `PKDT` (u16 flags, u8 procedure) and
