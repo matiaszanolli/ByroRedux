@@ -986,7 +986,9 @@ pub(super) fn spawn_synth_child(
         child_form_id,
         record_index,
         refr_script_instance,
-        true,
+        // A `Disable()`d placement keeps identity and scripts but has no 3D, so
+        // its `OnLoad` waits for the enable edge (#5997, #7465).
+        !placement_disabled,
     ) {
         accum.scripts_recognized += 1;
     }

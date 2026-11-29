@@ -988,6 +988,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("DebugLoadArchiveSet", "debug cell.load console-command bookkeeping (#2078), outside the normal single-launch CLI path"),
         ("DoorTeleport", "XTEL destination data, rederived identically from the plugin's parsed REFR every cell load"),
         ("PlacementContentWithheld", "marker on a placement root spawned disabled (#4820), re-stamped every cell load from the same inputs that withheld the content — the saved ReferenceEnableState ledger and the REFR's authored Initially Disabled flag"),
+        ("ScriptsAwaitingLoad", "marker on a reference whose scripts attached while it had no 3D (#7465), re-stamped by the same attach at every cell load; the load event it stands for is owed only to a live enable edge"),
         ("FootstepConfig", "engine-wide footstep sound configuration loaded once at startup from a vanilla BSA"),
         ("ImpactConfig", "engine-wide clutter-impact sound configuration (Wave 4) — same posture as FootstepConfig: the per-material map ships empty until IPDS/IPCT decode lands and is rebuilt at boot, not gameplay save state"),
         ("WaterAudioConfig", "engine-wide water sound configuration loaded from the archive at startup; audio assets are re-resolved, not gameplay save state"),

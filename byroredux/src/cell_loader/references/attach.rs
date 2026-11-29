@@ -14,6 +14,8 @@ use byroredux_core::ecs::{LightFlicker, World};
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_plugin::esm;
 
+use crate::cell_loader::enabled::ScriptsAwaitingLoad;
+
 /// Intern an [`ImportedAttachPoint`] list into the `AttachPoints` ECS
 /// component (#985 / #1594). Attach-point names + parent-bone tags become
 /// `FixedString` handles so the equip-time `AttachPoints::find` lookup is an
@@ -228,6 +230,16 @@ pub(super) fn attach_script_for_refr(
     refr_script_instance: Option<&esm::records::script_instance::ScriptInstanceData>,
     has_3d: bool,
 ) -> bool {
+    // #7465 — a root the enable edge is filling attached its scripts when it
+    // loaded disabled. Attaching again would give it a second copy of every VM
+    // and provider handler and reset recognized behaviour; all it is owed is the
+    // load event.
+    if crate::cell_loader::enabled::is_realizing_root(world, entity) {
+        if has_3d && world.remove::<ScriptsAwaitingLoad>(entity).is_some() {
+            send_cell_load_event(world, entity);
+        }
+        return false;
+    }
     // Two mutually-exclusive per-game attach paths converge here. A
     // record carries either a pre-Skyrim `SCRI` → SCPT (Obscript, the
     // M47.0 registry path) or a Skyrim+ `VMAD` inline Papyrus block (the
@@ -249,14 +261,21 @@ pub(super) fn attach_script_for_refr(
         // marker is drained by `event_cleanup_system` at end-of-frame,
         // so each script sees exactly one OnCellLoad per cell entry.
         if has_3d {
-            if let Some(mut q) = world.query_mut::<byroredux_scripting::OnCellLoadEvent>() {
-                q.insert(entity, byroredux_scripting::OnCellLoadEvent);
+            send_cell_load_event(world, entity);
+        } else {
+            if let Some(mut q) = world.query_mut::<byroredux_scripting::OnInitEvent>() {
+                q.insert(entity, byroredux_scripting::OnInitEvent);
             }
-        } else if let Some(mut q) = world.query_mut::<byroredux_scripting::OnInitEvent>() {
-            q.insert(entity, byroredux_scripting::OnInitEvent);
+            world.insert(entity, ScriptsAwaitingLoad);
         }
     }
     attached
+}
+
+fn send_cell_load_event(world: &mut byroredux_core::ecs::world::World, entity: byroredux_core::ecs::EntityId) {
+    if let Some(mut q) = world.query_mut::<byroredux_scripting::OnCellLoadEvent>() {
+        q.insert(entity, byroredux_scripting::OnCellLoadEvent);
+    }
 }
 
 /// #1359 / D6-06a — attach an `Inventory` ECS component to a CONT-based

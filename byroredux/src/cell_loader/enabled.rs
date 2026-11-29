@@ -10,7 +10,9 @@
 //! `spawn_placement_root` takes the root from [`RealizingPlacementRoots`]
 //! instead of spawning one. So the reference keeps the entity its scripts,
 //! their variables and anything holding it already know, and its scripts get
-//! the `OnLoad` the original runs when a reference's 3D loads.
+//! the `OnLoad` the original runs when a reference's 3D loads. They attached
+//! when the reference loaded disabled and are not attached again: the root
+//! carries [`ScriptsAwaitingLoad`] until the fill sends that event (#7465).
 //!
 //! A disabled actor keeps the same kind of root ([`spawn_withheld_actor`]).
 //! Its build is not the placement spawner, so the loader hands it the root
@@ -25,7 +27,7 @@ use std::sync::Arc;
 
 use byroredux_core::ecs::components::FormIdComponent;
 use byroredux_core::ecs::storage::EntityId;
-use byroredux_core::ecs::{CellRoot, Resource, World};
+use byroredux_core::ecs::{CellRoot, Component, Resource, SparseSetStorage, World};
 use byroredux_core::form_id::{FormId, FormIdPool};
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_plugin::esm::cell::PlacedRef;
@@ -43,15 +45,36 @@ pub(crate) struct RealizingPlacementRoots {
     placements: HashMap<FormId, EntityId>,
     /// The root the actor build now starting fills.
     actor: Option<EntityId>,
+    /// Every root of this realization, taken or not.
+    filling: HashSet<EntityId>,
 }
 
 impl RealizingPlacementRoots {
     pub(crate) fn new(placements: impl IntoIterator<Item = (FormId, EntityId)>) -> Self {
-        Self { placements: placements.into_iter().collect(), actor: None }
+        let placements: HashMap<FormId, EntityId> = placements.into_iter().collect();
+        let filling = placements.values().copied().collect();
+        Self { placements, actor: None, filling }
     }
 }
 
 impl Resource for RealizingPlacementRoots {}
+
+/// Whether the enable edge is filling `entity`, a root that already went through
+/// the loader once.
+pub(crate) fn is_realizing_root(world: &World, entity: EntityId) -> bool {
+    world
+        .try_resource::<RealizingPlacementRoots>()
+        .is_some_and(|roots| roots.filling.contains(&entity))
+}
+
+/// A reference that attached behaviour while it had no 3D: it is owed its load
+/// event if the enable edge fills it (#7465). Re-derived at every cell attach.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScriptsAwaitingLoad;
+
+impl Component for ScriptsAwaitingLoad {
+    type Storage = SparseSetStorage<Self>;
+}
 
 /// The root waiting to be filled for placement `fid`, taken so it is filled
 /// once. `None` outside a realization, and for every other placement.
