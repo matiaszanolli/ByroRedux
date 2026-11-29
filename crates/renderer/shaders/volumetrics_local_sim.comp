@@ -40,10 +40,9 @@ layout(set = 1, binding = 3) uniform sampler3D previousLocalState;
 layout(set = 1, binding = 4) uniform sampler3D previousLocalDynamics;
 layout(set = 1, binding = 5) uniform sampler3D previousLocalOptical;
 
-// Per box: [0] cells carrying combustion, [1] XOR and [2] sum of a per-cell
-// hash of the written state. Both reductions are order-independent, so the
-// result does not depend on thread scheduling. Zeroed by the host after it
-// drains the slot; read back one frame-in-flight later.
+// Diagnostic only. Per box: [0] cells carrying combustion, [1] XOR and [2]
+// sum of a per-cell hash of the written state. Both reductions are
+// order-independent. Zeroed by the host after it drains a requested slot.
 layout(std430, set = 1, binding = 6) buffer LocalGridStats {
     uint localGridStats[];
 };
@@ -62,7 +61,7 @@ layout(push_constant) uniform LocalSimPush {
     vec4 boxes[LOCAL_GRID_MAX_BOXES];
     // x = atlas slabs to cover (highest live slot + 1), y = bit b set when box b
     // has valid history (the same box, same placement, simulated last frame),
-    // z = bit b set when slot b holds a live box.
+    // z = bit b set when slot b holds a live box, w = collect cell statistics.
     uvec4 info;
 } push;
 
@@ -241,20 +240,6 @@ void main() {
     imageStore(localOptical, texel, optical);
 
     if (carriesCombustion(chemistry, optical)) {
-        uint linear = uint(cell.x + dim * (cell.y + dim * cell.z));
-        uint h = hashWord(0x811c9dc5u, linear);
-        h = hashWord(h, floatBitsToUint(chemistry.x));
-        h = hashWord(h, floatBitsToUint(chemistry.y));
-        h = hashWord(h, floatBitsToUint(chemistry.z));
-        h = hashWord(h, floatBitsToUint(chemistry.w));
-        h = hashWord(h, floatBitsToUint(dynamics.x));
-        h = hashWord(h, floatBitsToUint(dynamics.y));
-        h = hashWord(h, floatBitsToUint(dynamics.z));
-        h = hashWord(h, floatBitsToUint(dynamics.w));
-        h = hashWord(h, floatBitsToUint(optical.x));
-        h = hashWord(h, floatBitsToUint(optical.y));
-        h = hashWord(h, floatBitsToUint(optical.z));
-        uint base = uint(box) * 4u;
         // Bricks: this cell and its one-cell skirt.
         ivec3 lo = max(cell - ivec3(1), ivec3(0)) / int(LOCAL_GRID_BRICK);
         ivec3 hi = min(cell + ivec3(1), ivec3(dim - 1)) / int(LOCAL_GRID_BRICK);
@@ -265,8 +250,24 @@ void main() {
                 }
             }
         }
-        atomicAdd(localGridStats[base + 0u], 1u);
-        atomicXor(localGridStats[base + 1u], h);
-        atomicAdd(localGridStats[base + 2u], h);
+        if (push.info.w != 0u) {
+            uint linear = uint(cell.x + dim * (cell.y + dim * cell.z));
+            uint h = hashWord(0x811c9dc5u, linear);
+            h = hashWord(h, floatBitsToUint(chemistry.x));
+            h = hashWord(h, floatBitsToUint(chemistry.y));
+            h = hashWord(h, floatBitsToUint(chemistry.z));
+            h = hashWord(h, floatBitsToUint(chemistry.w));
+            h = hashWord(h, floatBitsToUint(dynamics.x));
+            h = hashWord(h, floatBitsToUint(dynamics.y));
+            h = hashWord(h, floatBitsToUint(dynamics.z));
+            h = hashWord(h, floatBitsToUint(dynamics.w));
+            h = hashWord(h, floatBitsToUint(optical.x));
+            h = hashWord(h, floatBitsToUint(optical.y));
+            h = hashWord(h, floatBitsToUint(optical.z));
+            uint base = uint(box) * 4u;
+            atomicAdd(localGridStats[base + 0u], 1u);
+            atomicXor(localGridStats[base + 1u], h);
+            atomicAdd(localGridStats[base + 2u], h);
+        }
     }
 }

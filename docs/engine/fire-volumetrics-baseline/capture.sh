@@ -22,6 +22,9 @@
 #    byte-identical, also across binaries that should render identically).
 #  * Every GPU figure is ONE frame's timestamp bracket (the final frame of the
 #    run), not an average. Compare medians across the repeats, not single runs.
+#  * This capture defaults to BYRO_LOCAL_GRID_DEBUG=stats for the cell count
+#    and determinism hash. Set it to an empty value to time the normal sim,
+#    or include `stats` in a comma-separated debug override to retain the hash.
 #  * `renderer-static` is not used: its clock is frozen, so the transported
 #    field never advances (`transport_armed=0`) and the flame is a seed point.
 #  * `env -u WAYLAND_DISPLAY` is load-bearing: without it winit opens a window
@@ -72,6 +75,7 @@ for entry in "${SCENES[@]}"; do
   for rep in $(seq 1 "$REPS"); do
     # shellcheck disable=SC2086
     env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 BYRO_DEBUG_SERVER=1 \
+      BYRO_LOCAL_GRID_DEBUG="${BYRO_LOCAL_GRID_DEBUG-stats}" \
       timeout 300 xvfb-run -a "$BIN" $args ${BYRO_CAPTURE_EXTRA:-} --upscaler taa --window-size 1280x720 \
       --screenshot "$OUT/${name}_r${rep}.png" >"$OUT/${name}_r${rep}.log" 2>&1 \
       || { echo "FAIL: $name run $rep, see $OUT/${name}_r${rep}.log" >&2; exit 1; }

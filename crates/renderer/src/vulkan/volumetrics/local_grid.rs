@@ -406,10 +406,14 @@ impl LocalBoxSet {
 }
 
 /// Push constants of `volumetrics_local_sim.comp`: 4 × `vec4` box (xyz origin,
-/// w cell) then `uvec4` info (x slab count, y history mask, z live mask).
+/// w cell) then `uvec4` info (x slab count, y history mask, z live mask,
+/// w collect cell statistics).
 pub(crate) const LOCAL_SIM_PUSH_BYTES: usize = MAX_LOCAL_BOXES * 16 + 16;
 
-pub(crate) fn local_sim_push_bytes(boxes: &LocalBoxSet) -> [u8; LOCAL_SIM_PUSH_BYTES] {
+pub(crate) fn local_sim_push_bytes(
+    boxes: &LocalBoxSet,
+    stats_enabled: bool,
+) -> [u8; LOCAL_SIM_PUSH_BYTES] {
     let mut bytes = [0u8; LOCAL_SIM_PUSH_BYTES];
     let mut put = |offset: usize, word: [u8; 4]| bytes[offset..offset + 4].copy_from_slice(&word);
     for (slot, b) in boxes.boxes().iter().enumerate() {
@@ -424,6 +428,7 @@ pub(crate) fn local_sim_push_bytes(boxes: &LocalBoxSet) -> [u8; LOCAL_SIM_PUSH_B
     put(info, (boxes.slab_count() as u32).to_ne_bytes());
     put(info + 4, boxes.history_mask().to_ne_bytes());
     put(info + 8, boxes.live_mask().to_ne_bytes());
+    put(info + 12, u32::from(stats_enabled).to_ne_bytes());
     bytes
 }
 
@@ -432,10 +437,16 @@ const DEBUG_ONLY_EXPLOSIONS: u32 = 1 << 8;
 /// Host-only debug bit: no light derived from the combustion field is appended
 /// to the frame's light list (the internal-glow A/B, #6535).
 const DEBUG_NO_DERIVED_LIGHTS: u32 = 1 << 9;
+/// Opt in to exact cell counts and the state hash in the local sim (#6840).
+const DEBUG_STATS: u32 = 1 << 10;
 
 /// Whether `BYRO_LOCAL_GRID_DEBUG=no_derived_lights` is set.
 pub(crate) fn derived_lights_disabled() -> bool {
     local_grid_debug_bits() & DEBUG_NO_DERIVED_LIGHTS != 0
+}
+
+fn local_grid_stats_enabled() -> bool {
+    local_grid_debug_bits() & DEBUG_STATS != 0
 }
 
 /// `BYRO_LOCAL_GRID_DEBUG`: comma-separated `no_march` (composite skips the
@@ -445,7 +456,8 @@ pub(crate) fn derived_lights_disabled() -> bool {
 /// samples per cell: the converged reference for the stepping error) and/or
 /// `no_species` (every cell takes the soot phase, the steam A/B baseline) and/or
 /// `no_derived_lights` (no light derived from the combustion field is added to
-/// the frame, the internal-glow A/B). A diagnostic for telling a fault in the local grid from
+/// the frame, the internal-glow A/B), and/or `stats` (count active cells and
+/// hash their state). A diagnostic for telling a fault in the local grid from
 /// one in the froxels around it; unset in normal use. Read once per process.
 fn local_grid_debug_bits() -> u32 {
     static BITS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -460,9 +472,10 @@ fn local_grid_debug_bits() -> u32 {
             "no_derived_lights" => bits | DEBUG_NO_DERIVED_LIGHTS,
             "dense_march" => bits | LOCAL_GRID_DEBUG_DENSE_MARCH,
             "no_species" => bits | LOCAL_GRID_DEBUG_NO_SPECIES,
+            "stats" => bits | DEBUG_STATS,
             "" => bits,
             other => {
-                log::warn!("BYRO_LOCAL_GRID_DEBUG: unknown word `{other}` (use no_march, no_handoff, only_explosions, dense_march, no_species, no_derived_lights)");
+                log::warn!("BYRO_LOCAL_GRID_DEBUG: unknown word `{other}` (use no_march, no_handoff, only_explosions, dense_march, no_species, no_derived_lights, stats)");
                 bits
             }
         })
@@ -564,9 +577,9 @@ pub struct LocalFireViews {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LocalGridStats {
     pub(crate) boxes: u32,
-    /// Cells that carry combustion.
+    /// Cells that carry combustion, available with `BYRO_LOCAL_GRID_DEBUG=stats`.
     pub(crate) active_cells: u32,
-    /// Order-independent hash of every active cell's state.
+    /// Order-independent hash of every active cell's state, available with `stats`.
     pub(crate) state_hash: u32,
 }
 
@@ -1166,7 +1179,14 @@ impl LocalGrid {
     }
 
     pub(crate) fn stats(&self) -> LocalGridStats {
-        self.last_stats
+        if local_grid_stats_enabled() {
+            self.last_stats
+        } else {
+            LocalGridStats {
+                boxes: self.boxes.live_count() as u32,
+                ..LocalGridStats::default()
+            }
+        }
     }
 
     /// Placement for this frame. Call before the frame's host-to-compute
@@ -1266,7 +1286,8 @@ impl LocalGrid {
             if let Some(timers) = timers.as_deref_mut() {
                 timers.cmd_start(TimerPass::VolumetricsLocalSim, device, cmd, frame);
             }
-            let push = local_sim_push_bytes(&self.boxes);
+            let stats_enabled = local_grid_stats_enabled();
+            let push = local_sim_push_bytes(&self.boxes, stats_enabled);
             let groups = LOCAL_GRID_CELLS / LOCAL_SIM_WORKGROUP;
             // SAFETY: pipeline, layout and sets are live and compatible (set 0 is
             // the inject layout this pipeline layout was built from); the push
@@ -1307,8 +1328,10 @@ impl LocalGrid {
                 &[],
                 &published,
             );
-            self.stats_live_mask[frame] = self.boxes.live_mask();
-            self.stats_pending[frame] = true;
+            if stats_enabled {
+                self.stats_live_mask[frame] = self.boxes.live_mask();
+                self.stats_pending[frame] = true;
+            }
         }
     }
 
@@ -1678,7 +1701,7 @@ mod tests {
         update(&mut set, &[flame([2.0, 0.5, 3.0], 0.3)], 0.0);
         set.commit_history();
         let b = set.boxes()[0].unwrap();
-        let bytes = local_sim_push_bytes(&set);
+        let bytes = local_sim_push_bytes(&set, false);
         let f = |o: usize| f32::from_ne_bytes(bytes[o..o + 4].try_into().unwrap());
         let u = |o: usize| u32::from_ne_bytes(bytes[o..o + 4].try_into().unwrap());
         assert_eq!(
@@ -1687,6 +1710,14 @@ mod tests {
         );
         let info = MAX_LOCAL_BOXES * 16;
         assert_eq!([u(info), u(info + 4), u(info + 8)], [1, 1, 1]);
+        assert_eq!(u(info + 12), 0, "normal rendering does not request statistics");
+        let with_stats = local_sim_push_bytes(&set, true);
+        assert_eq!(&with_stats[..info + 12], &bytes[..info + 12]);
+        assert_eq!(
+            u32::from_ne_bytes(with_stats[info + 12..].try_into().unwrap()),
+            1,
+            "the diagnostics switch sets only the statistics lane",
+        );
         assert_eq!(
             LOCAL_SIM_PUSH_BYTES, 80,
             "within the 128 B guaranteed push range"
@@ -1701,9 +1732,19 @@ mod tests {
         let boxes = shader.find("vec4 boxes[").unwrap();
         let info = shader.find("uvec4 info;").unwrap();
         assert!(boxes < info, "boxes precede info, as encoded");
-        for field in ["push.info.x", "push.info.y", "push.info.z"] {
+        for field in ["push.info.x", "push.info.y", "push.info.z", "push.info.w"] {
             assert!(shader.contains(field), "shader no longer reads {field}");
         }
+        let active_cell = shader
+            .split_once("if (carriesCombustion(chemistry, optical)) {")
+            .expect("the sim updates each active cell")
+            .1;
+        let (bricks, stats) = active_cell
+            .split_once("if (push.info.w != 0u) {")
+            .expect("the reduction is gated by the statistics lane");
+        assert!(bricks.contains("localGridBricks[localBrickIndex("));
+        assert!(!bricks.contains("localGridStats["));
+        assert_eq!(stats.matches("localGridStats[").count(), 3);
         // The shader's atlas depth and the host's dispatch/atlas sizing share
         // the generated constants, never literals.
         assert!(shader.contains("LOCAL_GRID_DIM") && shader.contains("LOCAL_GRID_MAX_BOXES"));
