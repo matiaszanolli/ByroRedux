@@ -1514,7 +1514,9 @@ impl App {
             Ok(line) => {
                 log::info!("{line} — the conversation's surface (GUI-PAGE-004)");
                 let layer = def.document.as_deref().map(byroredux_ui::UiManager::installed_menu_name).unwrap_or(def.name);
-                if let Some(movie) = self.ui.manager.as_ref().and_then(|manager| manager.layer(&layer)) {
+                if let Some(movie) = self.ui.manager.as_mut().and_then(|manager| manager.layer_mut(&layer)) {
+                    // The dialogue movie overlays the live scene and speaking actor.
+                    movie.set_stage_transparent();
                     let bridge = movie.host_bridge();
                     for method in crate::scaleform_dialogue::SERVED_METHODS {
                         bridge.register_method(method);

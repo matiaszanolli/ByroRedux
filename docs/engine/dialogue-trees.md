@@ -271,8 +271,9 @@ see §5 phase 5.
    Gob's Ogg and LIP are in `Fallout - MenuVoices.bsa`. The Fallout 3 route
    verifies the neutral pose after playback and after closing the page early.
    The [Skyrim SE gate](../smoke-tests/dt2-skyrim-forcegreet.sh) plays Irileth's
-   2.2-second FUZE greeting and verifies the neutral pose after the greeting
-   and after interrupting the longer Housecarl reply.
+   selected FUZE greeting and verifies the neutral pose after the greeting
+   and after interrupting the longer Housecarl reply. The dialogue movie
+   composites over the 3D scene so the speaker remains visible.
 
    Oblivion (#5526) authors 0 `VTCK` on its 2,482 NPC_ and 0 `VTYP` records,
    so there is no voice type to key on; its voices (`Oblivion - Voices1/2.bsa`:

@@ -157,13 +157,18 @@ debug_command 'cam.pos -250 40 -2840' "$LOG_DIR/tp.log" >/dev/null 2>&1 || true
 wait_status 'DialogueGenericHello'
 echo "smoke[dt2-skyrim-forcegreet]: open PASS — conversation opened with no activation"
 
-# The authored generic greeting has one embedded LIP segment. Let it play out.
+# Skyrim can choose among several authored generic greetings. Pin the INFO
+# selected for Irileth this session and let its single segment play out.
+grep -Fq "npc $entity:" "$LOG_DIR/status.log" || fail 'the greeting belongs to a different speaker'
+greeting_info=$(grep -oE 'info 0x[0-9A-Fa-f]+' "$LOG_DIR/status.log" | head -1 | cut -d' ' -f2 || true)
+[[ -n "$greeting_info" ]] || fail 'the greeting has no authored INFO'
+printf -v greeting_info '0x%08X' "$greeting_info"
 applied="dialogue face: speaker $entity applied phoneme weights"
 neutral="dialogue face: speaker $entity returned to neutral"
-wait_log "$engine_log" 'voice line info 0x000A9B3A -> 1 segment(s)'
+wait_log "$engine_log" "voice line info $greeting_info -> 1 segment(s)"
 wait_log "$engine_log" "$applied"
 wait_log "$engine_log" "$neutral"
-echo "smoke[dt2-skyrim-forcegreet]: greeting PASS — embedded LIP played and the mouth returned to neutral"
+echo "smoke[dt2-skyrim-forcegreet]: greeting PASS — embedded LIP $greeting_info played and the mouth returned to neutral"
 
 # ── Phase P (M48 GUI-PAGE-004, #6666): the conversation on the game's own movie ──
 # Q1: Skyrim's dialogue menu runs on `interface\dialoguemenu.swf` (S1) once its host calls are
@@ -172,9 +177,9 @@ echo "smoke[dt2-skyrim-forcegreet]: greeting PASS — embedded LIP played and th
 debug_command 'ui.menus' "$LOG_DIR/menus.log" >/dev/null 2>&1 || fail 'ui.menus unavailable'
 grep -Eq 'Dialogue Menu code=- surface=movie interface.+dialoguemenu\.swf' "$LOG_DIR/menus.log" \
     || fail "Phase P: the conversation is not on the dialogue movie: $(sed -n '1,6p' "$LOG_DIR/menus.log")"
-# Select the first topic ("What does a Housecarl do?") for the interruption leg.
-topic="$(sed 's/\\n/\n/g' "$LOG_DIR/status.log" | grep -oE "offers topic 0x[0-9A-Fa-f]+" | head -1 | grep -oE '0x[0-9A-Fa-f]+' || true)"
-[[ -n "$topic" ]] || fail "Phase P: the greeting offers no topic: $(sed -n '1,8p' "$LOG_DIR/status.log")"
+# Select "What does a Housecarl do?" for the interruption leg.
+topic=0x093122
+grep -Fq "offers topic $topic " "$LOG_DIR/status.log" || fail 'Phase P: the greeting omits the Housecarl topic'
 before_reply=$(wc -l < "$engine_log")
 debug_command "dialogue.select $topic" "$LOG_DIR/select.log" >/dev/null 2>&1 || fail 'dialogue.select unavailable'
 wait_log "$engine_log" 'voice line info 0x00093129 -> 3 segment(s)' "$before_reply"
