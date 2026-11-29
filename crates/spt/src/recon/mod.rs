@@ -26,6 +26,7 @@
 //! prevalence in each game's corpus.
 
 pub mod census;
+pub mod coverage;
 pub mod silhouette;
 pub mod split;
 

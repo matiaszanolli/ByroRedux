@@ -1,20 +1,8 @@
 # ByroRedux — Roadmap
 
-A Rust + Vulkan rebuild of the Gamebryo/Creation engine lineage, targeting
-the full Oblivion → Starfield range. This document is the live source of
-truth for **what works, what's next, and why**. Session narratives live in
-[HISTORY.md](HISTORY.md); per-commit archaeology lives in `git log`; sections
-retired from this file (superseded bench records, closed known issues, full
-milestone implementation logs) live verbatim in
-[`docs/archive/roadmap-history.md`](docs/archive/roadmap-history.md).
+A Rust + Vulkan rebuild of the Gamebryo/Creation engine lineage, targeting the full Oblivion → Starfield range. This document is the live source of truth for **what works, what's next, and why**. Session narratives live in [HISTORY.md](HISTORY.md); per-commit archaeology lives in `git log`; sections retired from this file (superseded bench records, closed known issues, full milestone implementation logs) live verbatim in [`docs/archive/roadmap-history.md`](docs/archive/roadmap-history.md).
 
-**Keeping this document honest.** Run `/session-close` at the end of each
-working session. It diffs stated facts against ground truth (test count,
-LOC, open issues, bench freshness, completeness of repro commands) and
-proposes a single synchronised edit across ROADMAP / HISTORY / README.
-Ritual-driven, not hook-driven — one checkpoint per session, not N per
-commit. Live state only: when something closes, it becomes a one-liner under
-[Completed Milestones](#completed-milestones) or leaves the file.
+**Keeping this document honest.** Run `/session-close` at the end of each working session. It diffs stated facts against ground truth (test count, LOC, open issues, bench freshness, completeness of repro commands) and proposes a single synchronised edit across ROADMAP / HISTORY / README. Ritual-driven, not hook-driven — one checkpoint per session, not N per commit. Live state only: when something closes, it becomes a one-liner under [Completed Milestones](#completed-milestones) or leaves the file.
 
 ---
 
@@ -115,7 +103,7 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
   ([`charal-oblivion-ruleset.md`](docs/engine/charal-oblivion-ruleset.md)).
 
 **Active focus.**
-- Two approved PRDs are in their survey phase: real 3D `.spt` trees ([PRD](docs/prd/speedtree-geometry.md), #7445; trees still draw as one stand-in quad) and [character movement](docs/prd/character-movement.md) (#7435).
+- Two approved PRDs are in their early phases: real 3D `.spt` trees ([PRD](docs/prd/speedtree-geometry.md), #7445; decoding, [table](#speedtree-trees); trees still draw as one stand-in quad) and, in survey, [character movement](docs/prd/character-movement.md) (#7435).
 - The [playable vertical slice](#playable-vertical-slice) is **complete**
   (P0–P5, closed 2026-10-01). Its follow-ons are listed there; none of them
   blocks the slice.
@@ -226,6 +214,16 @@ Music sources come from `cargo run --release -p byroredux-plugin --example music
 | Fallout 4         | BA2 v1/v7/v8  | **100.00%** (**235 082 / 235 082**) · recover 100% — all 8 mesh-bearing archives, including 9 073 `.bto`/`.btr` LOD meshes (2026-08-29, #3466) | Interior (MedTekResearch01 and Dugout Inn, bench-of-record scenes). CSG precombines (M49). Commonwealth exterior streaming. `.btr`/`.bto` distant LOD with no object moat at the boundary fixture (M35, measured 2026-11-19). Reversed-Z far-decade depth codes (2026-11-07, 100 000–400 000 BU, pinned pose, before → after): 498 → 22 920. | Authored location and battle music plays (xWMA); selection order provisional ([music.md](docs/engine/music.md)); exterior playback and combat takeover checked on a live audio backend (`0ee86586a`, [smoke](docs/smoke-tests/xwma-music.sh)); source coverage not published, #7416 open | 14 Bink 2 + 1 mod Bink 1, 15 decode; start sequence `GameIntro_V3_B.bk2` | — (wave 2, #6668) | — (not a skill-use game) |
 | Fallout 76        | BA2 v1        | **100%** (**102 980 / 102 980**; re-measured 2026-10-03 (#4628) over 5 of the 20 mesh-bearing archives (Meshes, StaticMeshes, both `GeneratedMeshes`, Startup) — #3461 (2026-09-02) closed the 3 056-NIF truncation tail the 2026-08-29 sweep found, so the old `GeneratedMeshes02` 0.00% / `GeneratedMeshes01` 95.03% split no longer exists) | Parse only. | — Wwise banks (MUS-NG-005) | 4 Bink 2, 4 decode; out of scope (BIK-NG-005) | — (out of M48: no cell loads) | — (not a skill-use game) |
 | Starfield         | BA2 v2/v3 LZ4 | **100.00%** (**120 543 / 120 543**) · recover 100% — all 13 mesh-bearing archives (2026-09-24, #4440) | Walkable Cydonia interior. `BSWeakReferenceNode` still leaves an undecoded remainder in `starfield_tail`; the 100% is recovery, not decode. | — Wwise banks (MUS-NG-005) | 36 Bink 2, 36 decode; start sequence `BGS_LOGO_1080p_BinkVersion.bk2` | — (out of M48, PRD Q6) | — (not a skill-use game) |
+
+### SpeedTree trees
+
+`.spt` decoding (2026-11-28; [per-family and per-file tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. No tag in any family is Consumed or Provisional, because no generator reads the files yet. Across the four archives, just over half of the Decoded tags are section markers with no value.
+
+| Game | Walk coverage | Tags present | Consumed (structural / generator-fit) | Provisional | Decoded | Raw |
+|---|---|---:|---|---|---:|---:|
+| Oblivion, with Shivering Isles | 139 / 139 files | 38 763 | 0 % (0 / 0) | 0 % | 13 095 | 25 668 |
+| Fallout 3 | 10 / 10 files | 2 839 | 0 % (0 / 0) | 0 % | 968 | 1 871 |
+| Fallout New Vegas | 10 / 10 files | 2 839 | 0 % (0 / 0) | 0 % | 968 | 1 871 |
 
 ---
 
@@ -738,6 +736,7 @@ Workspace counts at the Session 121 close (2026-11-28, `18b998998`). The NIF swe
 | Dialogue greeting + force-greet census floors, #5367 (FNV: GREETING/HELLO topics exist, ≥438 greeting DIALs [parser-measured 438], ≥330 Dialogue-procedure PACKs with ≥260 PKDD topics [332/263]) — the source of the dialogue counts in M43's row | `cargo test -p byroredux-plugin --release --test parse_real_esm -- --ignored dialogue_greeting` |
 | **M-LIGHT Lighting fidelity** — settled tiers and pinned-tier ms (Phase 1b, `688f42705`); the L4 tier-3 deficit (A7, Phase 2 exit, `docs/audits/MLIGHT_phase2_exit_A7A8_a89ca367e.tsv`); A15/A16 reference gates | `scripts/m-light-baselines.sh` (per-scene CWD handled; `BYROREDUX_MITSUBA_PYTHON`); `scripts/m-light-gates.sh` (default `--gates A15,A16`; `--gates A7,A8` for the deficit) |
 | Story Manager census floors, #5366 (Skyrim: 571 nodes / 24 event mnemonics / 448 SMQNs / 1191 SM-referenced quests / 441-of-443 sibling integrity, exact; FO4: 311 / 17 count floors) — the source of every SM count claim in M43's row and the live smoke's target chain | `cargo test -p byroredux-plugin --release --test parse_real_esm -- --ignored story_manager` |
+| **SpeedTree decoding** — every figure under §SpeedTree trees (the four vanilla mesh archives named in the example's header) | `cargo run --release -p byroredux-spt --features recon --example spt_census -- --coverage <FNV, FO3, Oblivion and Shivering Isles meshes BSAs>` |
 
 **Rule**: every "FPS / ms / count" claim in this document must have a
 repro command in this table. `/session-close` refuses edits that add

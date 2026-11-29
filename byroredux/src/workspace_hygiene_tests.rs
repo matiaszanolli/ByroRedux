@@ -1636,7 +1636,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // bark texture names ship.
         // TREE Phase 1 (#7447) re-measure: -1 — `spt_tail.rs` examined the bytes past the old reader's stop,
         // and the shared reader now walks to end of file.
-        ("spt", 7, 2031),
+        // TREE Phase 1 (#7447) re-measure: +29 LOC, no new target — the tag census gained `--coverage`,
+        // which regenerates `crates/spt/docs/coverage.md` (TREE-DEC-005).
+        ("spt", 7, 2060),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

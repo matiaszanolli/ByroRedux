@@ -140,6 +140,22 @@ pub fn lead_name(tag: u32) -> &'static str {
     NAMES.iter().find(|n| n.0 == tag).map_or("", |n| n.1)
 }
 
+/// Short names of the `TREE-` PRD §3 families, in the order [`family`]
+/// numbers them from 1. The groupings follow the spttools naming, a lead.
+pub const FAMILIES: [&str; 11] = [
+    "bark and leaf texture paths",
+    "seeds, size and level count",
+    "leaf placement and lighting",
+    "per-level branch settings",
+    "materials and lighting",
+    "detail levels",
+    "texture-coordinate quads",
+    "wind weighting and collision",
+    "frond settings (13000s)",
+    "14000 and up",
+    "unnamed block (5000s)",
+];
+
 /// The `TREE-` PRD §3 family a tag belongs to.
 pub fn family(tag: u32) -> u8 {
     match tag {

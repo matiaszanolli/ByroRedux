@@ -90,6 +90,9 @@ attributed, with each archive's file count pinned; un-decoded trees render a bil
    (and `_FO3_DATA` / `_OBL_DATA`); per-file dumps via the recon examples
    (`cargo run -p byroredux-spt --features recon --example spt_walk`; also `spt_tagmap`, …).
    Regenerate `tag-census.md` with `spt_census` and diff it: it must not change on its own.
+   Likewise `coverage.md` (`spt_census --coverage`, `recon/coverage.rs`, TREE-DEC-005): a tag
+   moves out of Raw only when the reader gives it a type, and nothing is Consumed or
+   Provisional while no generator exists. The ROADMAP §SpeedTree trees table copies its totals.
 
 ## Phase 2: Dimensions
 
