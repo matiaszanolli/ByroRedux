@@ -55,7 +55,8 @@ are published as pre-releases on the
 working session (`v0.<session number>`); see [Releasing](docs/releasing.md).
 
 - **Just want to try it:** download the latest release, read its `README.txt`,
-  and run `./byro-launcher` from the extracted folder.
+  and open the [game library](#game-library) with `./byro-launcher` from the
+  extracted folder.
 - **Building from source:** follow [Getting Started](docs/getting-started.md) for a first
   build, test run, real-content launch, and troubleshooting.
 - **Contributor:** continue with [Contributing](docs/contributing.md) for the
@@ -191,13 +192,30 @@ routes run for Skyrim, FNV, Oblivion and FO3.
 Rendering: M-LIGHT has closed Phases 0–4; texture streaming (M39) is built but
 off by default until its gates close.
 
-A standalone launcher (`cargo run -p byro-launcher`) handles Steam-install
-discovery, a Library/Play/Details/Settings UI and a GPU pre-flight
-([launcher.md](docs/engine/launcher.md)). **[ROADMAP.md](ROADMAP.md)** is the
+The standalone launcher discovers Steam installs and checks game files and GPU
+requirements before launch. **[ROADMAP.md](ROADMAP.md)** is the
 authoritative capability matrix; the [feature matrix](docs/feature-matrix.md)
 says what works per game; session narratives live in **[HISTORY.md](HISTORY.md)**.
 
 ## Run
+
+### Game library
+
+Open `./byro-launcher` from a prebuilt release or follow the [source build
+instructions](docs/getting-started.md#use-the-game-library).
+
+1. Pick a detected Steam install, or choose **Add game…** and select the game
+   folder or its `Data` folder. Added paths are saved immediately.
+2. Open **Manage** or **Fix install** to review file checks. Use **Change
+   folder…** if the install has moved and **Check files** after fixing a
+   missing or damaged file.
+3. Choose **New game** or an **Explore** location where the game has those
+   options. For Fallout: New Vegas, try **Explore GSProspectorSaloonInterior**.
+
+The launcher keeps one install per game profile. See the [launcher
+guide](tools/byro-launcher/README.md) for profile storage and GPU checks.
+
+### Command line
 
 ```bash
 # FNV interior with full lighting (Textures2.bsa picked up automatically — see note below).
