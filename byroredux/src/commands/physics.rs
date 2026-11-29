@@ -29,16 +29,18 @@ use byroredux_physics::{CharacterController, PhysicsWorld};
 /// *because* the thing that fell through the floor is the player, and in
 /// Character mode the camera sits `eye_height` above the body.
 fn reference_point(world: &World) -> Option<(&'static str, Vec3, Option<EntityId>)> {
-    let transforms = world.query::<GlobalTransform>()?;
-    if let Some(player) = crate::systems::PlayerEntity::get(world)
-        && let Some(transform) = transforms.get(player) {
-            return Some(("player", transform.translation, Some(player)));
-        }
+    if let Some(reference) = crate::systems::PlayerEntity::get(world).and_then(|player| {
+        world
+            .get::<GlobalTransform>(player)
+            .map(|transform| ("player", transform.translation, Some(player)))
+    }) {
+        return Some(reference);
+    }
     let camera = world
         .try_resource::<ActiveCamera>()
         .map(|active| active.0)?;
-    transforms
-        .get(camera)
+    world
+        .get::<GlobalTransform>(camera)
         .map(|transform| ("camera", transform.translation, None))
 }
 
@@ -271,6 +273,28 @@ impl ConsoleCommand for PhysStatsCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn census_camera_fallback_releases_guards_between_lookups() {
+        let mut world = World::new();
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        let camera = world.spawn();
+        let position = Vec3::new(1.0, 2.0, 3.0);
+        world.insert(camera, GlobalTransform::new(position, Quat::IDENTITY, 1.0));
+        world.insert_resource(ActiveCamera(camera));
+
+        // Seed the frame-step and propagation orders (#7474).
+        {
+            let _camera = world.resource::<ActiveCamera>();
+            let _transforms = world.query::<Transform>().unwrap();
+        }
+        {
+            let _transforms = world.query::<Transform>().unwrap();
+            let _globals = world.query::<GlobalTransform>().unwrap();
+        }
+        assert_eq!(reference_point(&world), Some(("camera", position, None)));
+    }
 
     /// #4684 (PHYS-D6-2026-09-21-01) — the verdict must not claim a
     /// translation drop from registry-wide totals. A registry populated by

@@ -320,12 +320,11 @@ fn worst_fallers(mut entries: Vec<FallerEntry>, n: usize) -> Vec<FallerEntry> {
 /// `FormIdComponent` the entity happens to carry directly (e.g. a future
 /// physics-on-render-entity path) over the diagnostic-only
 /// `PhysicsSourceForm` backlink that today's bhk-collision spawn path
-/// attaches instead. Pure, so it's unit-testable without a live `World`.
-fn resolve_source_form(
-    direct: Option<byroredux_core::form_id::FormId>,
-    backlink: Option<byroredux_core::form_id::FormId>,
-) -> Option<byroredux_core::form_id::FormId> {
-    direct.or(backlink)
+/// attaches instead. Each lookup returns an owned value before taking
+/// another storage lock (#7474).
+fn diagnostic_source_form(world: &World, entity: EntityId) -> Option<FormId> {
+    let direct = world.get::<FormIdComponent>(entity).map(|form| form.0);
+    direct.or_else(|| world.get::<PhysicsSourceForm>(entity).map(|form| form.0))
 }
 
 fn render_layer_label(l: RenderLayer) -> &'static str {
@@ -348,9 +347,8 @@ fn dump_awake_fallers(world: &World) {
 
     // Snapshot everything `PhysicsWorld` alone can answer (awake handles +
     // their y/vy), then drop the guard before opening any ECS storage.
-    // The same rule applies to every later resource: gather owned form IDs
-    // under the storage guards, drop those guards, then acquire FormIdPool
-    // for resolution (#3266).
+    // Gather owned form IDs a storage at a time, then acquire FormIdPool
+    // for resolution (#3266, #7474).
     // every other site in this crate (`push_kinematic`, `pull_dynamic`,
     // `apply_buoyancy`) acquires `RapierHandles` before `PhysicsWorld`;
     // holding `PhysicsWorld` underneath `RapierHandles` here was the
@@ -385,16 +383,6 @@ fn dump_awake_fallers(world: &World) {
             body_to_entity.insert(h.body, entity);
         }
     }
-    let layer_q = world.query::<RenderLayer>();
-    let form_q = world.query::<FormIdComponent>();
-    // #1698 — bhk-collision physics entities (`cell_loader::spawn`'s
-    // standalone collision spawn loop) aren't the REFR's `FormIdComponent`-
-    // carrying placement root; they carry `PhysicsSourceForm` instead (see
-    // that component's doc for why `FormIdComponent` itself isn't reused
-    // here). Prefer `FormIdComponent` when an entity happens to carry it
-    // directly (e.g. a future physics-on-render-entity path), else fall
-    // back to the source backlink.
-    let physics_source_q = world.query::<PhysicsSourceForm>();
     let mut unresolved_entries: Vec<(FallerEntry, Option<FormId>)> =
         Vec::with_capacity(body_snapshots.len());
     let (mut vy_min, mut vy_max) = (f32::INFINITY, f32::NEG_INFINITY);
@@ -404,16 +392,8 @@ fn dump_awake_fallers(world: &World) {
         vy_max = vy_max.max(vy);
         let entity = body_to_entity.get(h).copied();
         let layer = entity
-            .and_then(|e| layer_q.as_ref().and_then(|q| q.get(e).copied()))
-            .map(render_layer_label);
-        let source_form = entity.and_then(|e| {
-            let direct = form_q.as_ref().and_then(|q| q.get(e).copied()).map(|c| c.0);
-            let backlink = physics_source_q
-                .as_ref()
-                .and_then(|q| q.get(e).copied())
-                .map(|c| c.0);
-            resolve_source_form(direct, backlink)
-        });
+            .and_then(|e| world.get::<RenderLayer>(e).map(|layer| render_layer_label(*layer)));
+        let source_form = entity.and_then(|e| diagnostic_source_form(world, e));
         unresolved_entries.push((
             FallerEntry {
                 entity: entity.map(|e| e.to_string()).unwrap_or_else(|| "?".into()),
@@ -425,10 +405,6 @@ fn dump_awake_fallers(world: &World) {
             source_form,
         ));
     }
-    drop(layer_q);
-    drop(form_q);
-    drop(physics_source_q);
-
     let pool = world.try_resource::<FormIdPool>();
     let entries: Vec<FallerEntry> = unresolved_entries
         .into_iter()
@@ -724,27 +700,19 @@ pub fn spawn_collider_census_report(world: &World, probe: SpawnCensusProbe) -> V
             body_to_entity.insert(h.body, entity);
         }
     }
-    let layer_q = world.query::<RenderLayer>();
-    let form_q = world.query::<FormIdComponent>();
-    let physics_source_q = world.query::<PhysicsSourceForm>();
-    // #3967 — the entity's own placement scale, the expected-value reference
-    // an oversized/undersized collider has none of otherwise. Opened in the
-    // same guarded block as the other per-entity lookups above (already open
-    // before this fix; `GlobalTransform` is queried in the same read-only
-    // fashion `layer_q`/`form_q` are).
-    let transform_q = world.query::<GlobalTransform>();
+    // Copy each row without overlapping storage guards. The per-frame
+    // collector already takes GlobalTransform before RenderLayer (#7474).
     let unresolved_entries = nearby
         .iter()
         .map(|n| {
             let entity = n.body.and_then(|h| body_to_entity.get(&h).copied());
-            let source_form = entity.and_then(|e| {
-                let direct = form_q.as_ref().and_then(|q| q.get(e).copied()).map(|c| c.0);
-                let backlink = physics_source_q
-                    .as_ref()
-                    .and_then(|q| q.get(e).copied())
-                    .map(|c| c.0);
-                resolve_source_form(direct, backlink)
+            let source_form = entity.and_then(|e| diagnostic_source_form(world, e));
+            let layer = entity.and_then(|e| {
+                world.get::<RenderLayer>(e).map(|layer| render_layer_label(*layer))
             });
+            // #3967 — the entity's placement scale gives the expected
+            // reference when the collider's measured extents are wrong.
+            let scale = entity.and_then(|e| world.get::<GlobalTransform>(e).map(|t| t.scale));
             (
                 SpawnCensusEntry {
                     body_type: n.body_type,
@@ -754,22 +722,13 @@ pub fn spawn_collider_census_report(world: &World, probe: SpawnCensusProbe) -> V
                     aabb_max: n.aabb_max,
                     entity: entity.map(|e| e.to_string()),
                     form: None,
-                    layer: entity
-                        .and_then(|e| layer_q.as_ref().and_then(|q| q.get(e).copied()))
-                        .map(render_layer_label),
-                    scale: entity
-                        .and_then(|e| transform_q.as_ref().and_then(|q| q.get(e).copied()))
-                        .map(|t| t.scale),
+                    layer,
+                    scale,
                 },
                 source_form,
             )
         })
         .collect::<Vec<_>>();
-    drop(layer_q);
-    drop(form_q);
-    drop(physics_source_q);
-    drop(transform_q);
-
     let pool = world.try_resource::<FormIdPool>();
     let entries = unresolved_entries
         .into_iter()
@@ -2145,7 +2104,9 @@ mod spawn_census_tests {
 
 #[cfg(test)]
 mod faller_diag_tests {
-    use super::{resolve_source_form, worst_fallers, FallerEntry};
+    use super::{diagnostic_source_form, worst_fallers, FallerEntry};
+    use byroredux_core::ecs::World;
+    use byroredux_core::ecs::components::{FormIdComponent, PhysicsSourceForm};
     use byroredux_core::form_id::{FormId, FormIdPair, FormIdPool, LocalFormId, PluginId};
 
     fn entry(vy: f32) -> FallerEntry {
@@ -2180,8 +2141,7 @@ mod faller_diag_tests {
         assert_eq!(worst[0].vy, -50.0);
     }
 
-    fn fid(local: u32) -> FormId {
-        let mut pool = FormIdPool::new();
+    fn fid(pool: &mut FormIdPool, local: u32) -> FormId {
         pool.intern(FormIdPair {
             plugin: PluginId::from_filename("Skyrim.esm"),
             local: LocalFormId(local),
@@ -2193,8 +2153,12 @@ mod faller_diag_tests {
     /// — see that component's doc for why). The fallback must still resolve.
     #[test]
     fn falls_back_to_physics_source_form_when_no_direct_form_id() {
-        let backlink = fid(0x0E283F);
-        assert_eq!(resolve_source_form(None, Some(backlink)), Some(backlink));
+        let mut world = World::new();
+        world.register::<PhysicsSourceForm>();
+        let entity = world.spawn();
+        let backlink = fid(&mut FormIdPool::new(), 0x0E283F);
+        world.insert(entity, PhysicsSourceForm(backlink));
+        assert_eq!(diagnostic_source_form(&world, entity), Some(backlink));
     }
 
     /// A future path might attach `FormIdComponent` directly to a physics
@@ -2202,19 +2166,25 @@ mod faller_diag_tests {
     /// must win over any stale/coincidental backlink.
     #[test]
     fn prefers_direct_form_id_over_backlink() {
-        let direct = fid(0x000014);
-        let backlink = fid(0x0E283F);
-        assert_eq!(
-            resolve_source_form(Some(direct), Some(backlink)),
-            Some(direct)
-        );
+        let mut world = World::new();
+        world.register::<FormIdComponent>();
+        world.register::<PhysicsSourceForm>();
+        let entity = world.spawn();
+        let mut pool = FormIdPool::new();
+        let direct = fid(&mut pool, 0x000014);
+        let backlink = fid(&mut pool, 0x0E283F);
+        world.insert(entity, FormIdComponent(direct));
+        world.insert(entity, PhysicsSourceForm(backlink));
+        assert_eq!(diagnostic_source_form(&world, entity), Some(direct));
     }
 
     /// Neither present (an unresolvable physics entity, e.g. a ragdoll bone)
     /// must resolve to `None`, not panic or fabricate an id.
     #[test]
     fn resolves_to_none_when_neither_present() {
-        assert_eq!(resolve_source_form(None, None), None);
+        let mut world = World::new();
+        let entity = world.spawn();
+        assert_eq!(diagnostic_source_form(&world, entity), None);
     }
 }
 
@@ -2506,7 +2476,9 @@ mod actor_bone_group_tests {
     #[test]
     fn census_reports_full_extent_and_scale_not_just_the_y_range() {
         let mut world = world();
+        world.register::<RenderLayer>();
         let scaled = world.spawn();
+        world.insert(scaled, RenderLayer::Clutter);
         // Authored half-extent 5 (a limb-sized prop); GlobalTransform scale
         // 2.0 — matching `ragdoll.rs`'s own `XSCL²` regression fixture,
         // which proved this same 2× drift class reaches the collider but
@@ -2531,6 +2503,13 @@ mod actor_bone_group_tests {
         );
 
         physics_sync_system(&world, 0.0);
+
+        // The static-mesh collector takes this order. The census used to
+        // close the reverse edge under BYRO_LOCK_ORDER_CHECK=1 (#7474).
+        {
+            let _globals = world.query::<GlobalTransform>().unwrap();
+            let _layers = world.query::<RenderLayer>().unwrap();
+        }
 
         let lines = spawn_collider_census_report(
             &world,
@@ -2561,7 +2540,7 @@ mod actor_bone_group_tests {
              got: {lines:?}"
         );
         assert!(
-            lines.iter().any(|line| line.contains("scale=2.00")),
+            lines.iter().any(|line| line.contains("layer=Clutter") && line.contains("scale=2.00")),
             "the owning placement's scale must be reported as the expected- \
              value reference (#3967); got: {lines:?}"
         );
@@ -2743,9 +2722,8 @@ mod tick_documentation_tests {
         );
     }
 
-    /// #3266 regression guard: both diagnostic paths stage runtime FormIds
-    /// while storage guards are live, release every guard, and only then
-    /// acquire FormIdPool to resolve the owned handles.
+    /// #3266 / #7474: both diagnostic paths stage owned FormIds before
+    /// acquiring FormIdPool to resolve them.
     #[test]
     fn physics_diagnostics_resolve_forms_after_storage_guards_drop() {
         let src = include_str!("sync.rs");
@@ -2759,19 +2737,22 @@ mod tick_documentation_tests {
                 .map(|off| start + off)
                 .expect("diagnostic function has a stable following item");
             let body = &src[start..end];
-            let storage = body
-                .find("world.query::<RenderLayer>()")
-                .expect("diagnostic queries RenderLayer");
-            let release = body
-                .find("drop(physics_source_q)")
-                .expect("diagnostic explicitly releases its final storage guard");
+            let source = body
+                .find("diagnostic_source_form(world, e)")
+                .expect("diagnostic stages the owned form ID");
             let pool = body
                 .find("world.try_resource::<FormIdPool>()")
                 .expect("diagnostic resolves runtime form IDs");
             assert!(
-                storage < release && release < pool,
-                "{start_needle} must acquire storages, release them, then acquire FormIdPool"
+                source < pool,
+                "{start_needle} must copy out form IDs before acquiring FormIdPool"
             );
+            for component in ["RenderLayer", "GlobalTransform", "FormIdComponent", "PhysicsSourceForm"] {
+                assert!(
+                    !body.contains(&format!("query::<{component}>")),
+                    "{start_needle} must read {component} per row without keeping a query guard"
+                );
+            }
             assert_eq!(
                 body.matches("world.try_resource::<FormIdPool>()").count(),
                 1,

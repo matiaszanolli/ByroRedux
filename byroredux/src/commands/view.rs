@@ -74,37 +74,35 @@ impl ConsoleCommand for InteractionStatusCommand {
                         });
                     }
                 }
-                if let Some(doors) = world.query::<DoorTeleport>() {
-                    let transforms = world.query::<Transform>();
-                    let globals = world.query::<GlobalTransform>();
-                    let bounds = world.query::<WorldBound>();
-                    let forms = world.query::<FormIdComponent>();
-                    let mut count = 0usize;
-                    for (entity, _) in doors.iter() {
-                        count += 1;
-                        if count > 8 {
-                            continue;
-                        }
-                        let position = globals
-                            .as_ref()
-                            .and_then(|query| query.get(entity))
+                // Snapshot the bounded list before reading placement and source
+                // components so this diagnostic adds no storage lock edges.
+                let doors = world.query::<DoorTeleport>().map(|doors| {
+                    let sample = doors
+                        .iter()
+                        .take(8)
+                        .map(|(entity, _)| entity)
+                        .collect::<Vec<_>>();
+                    (sample, doors.len())
+                });
+                if let Some((sample, count)) = doors {
+                    for entity in sample {
+                        let position = world
+                            .get::<GlobalTransform>(entity)
                             .map(|transform| transform.translation)
                             .or_else(|| {
-                                transforms
-                                    .as_ref()
-                                    .and_then(|query| query.get(entity))
+                                world
+                                    .get::<Transform>(entity)
                                     .map(|transform| transform.translation)
                             });
-                        let bound = bounds.as_ref().and_then(|query| query.get(entity));
-                        let hit_distance = match (ray, bound.copied()) {
+                        let bound = world.get::<WorldBound>(entity).map(|bound| *bound);
+                        let hit_distance = match (ray, bound) {
                             (Some((origin, direction)), Some(bound)) => {
                                 crate::interaction::ray_sphere_distance(origin, direction, bound)
                             }
                             _ => None,
                         };
-                        let form = forms
-                            .as_ref()
-                            .and_then(|query| query.get(entity))
+                        let form = world
+                            .get::<FormIdComponent>(entity)
                             .map(|form| format!("{:?}", form.0))
                             .unwrap_or_else(|| "none".to_string());
                         let physics_source = world

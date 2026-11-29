@@ -837,12 +837,19 @@ fn game_time_label(hours: f64) -> String {
 fn actor_where_state(world: &World, index: &byroredux_plugin::esm::records::EsmIndex, form: u32) -> (String, String) {
     use crate::cell_loader::relocated;
     let cell = relocated::current_cell(world, index, form).map_or_else(|| "an unknown cell".to_string(), |cell| format!("{cell:?}"));
-    let ledger = world.try_resource::<byroredux_scripting::ActorRelocations>();
-    if let Some(journey) = ledger.as_ref().and_then(|ledger| ledger.journey(form)) {
-        return (
-            format!("offscreen, arrives at {} in {:?}", game_time_label(journey.arrives_at_hours), journey.arrival.cell),
-            cell,
-        );
+    let offscreen = world
+        .try_resource::<byroredux_scripting::ActorRelocations>()
+        .and_then(|ledger| {
+            ledger.journey(form).map(|journey| {
+                format!(
+                    "offscreen, arrives at {} in {:?}",
+                    game_time_label(journey.arrives_at_hours),
+                    journey.arrival.cell,
+                )
+            })
+        });
+    if let Some(state) = offscreen {
+        return (state, cell);
     }
     let live = relocated::live_body(world, form);
     if let Some(hop) = live.and_then(|entity| world.get::<relocated::CrossSpaceHop>(entity)) {
@@ -852,6 +859,49 @@ fn actor_where_state(world: &World, index: &byroredux_plugin::esm::records::EsmI
         return (format!("unroutable {reason}, in"), cell);
     }
     (if live.is_some() { "in".to_string() } else { "not loaded, in".to_string() }, cell)
+}
+
+#[cfg(test)]
+#[test]
+fn actor_where_can_read_a_live_hop_after_the_travel_lock_order() {
+    use crate::cell_loader::relocated::CrossSpaceHop;
+    use byroredux_core::ecs::components::CellRoot;
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_plugin::esm::records::EsmIndex;
+    use byroredux_scripting::{ActorRelocations, CreatedCell, CreatedPlacement};
+
+    let mut world = World::new();
+    let door = world.spawn();
+    let actor = world.spawn();
+    let form = 0x1234;
+    let mut pool = FormIdPool::new();
+    let id = pool.intern(FormIdPair {
+        plugin: PluginId::from_filename("FalloutNV.esm"),
+        local: LocalFormId(form),
+    });
+    world.insert_resource(pool);
+    world.insert_resource(ActorRelocations::default());
+    world.insert(actor, FormIdComponent(id));
+    world.insert(actor, CellRoot(door));
+    world.insert(
+        actor,
+        CrossSpaceHop {
+            door,
+            placement: CreatedPlacement {
+                cell: CreatedCell::Interior { editor_id: "Store".into() },
+                position_zup: [0.0; 3],
+                rotation_zup: [0.0; 3],
+            },
+            target: 0x789,
+        },
+    );
+    // Travel routes through the relocation ledger while holding the hop query.
+    {
+        let _hops = world.query::<CrossSpaceHop>().unwrap();
+        let _ledger = world.resource::<ActorRelocations>();
+    }
+    let (state, _) = actor_where_state(&world, &EsmIndex::default(), form);
+    assert!(state.starts_with(&format!("routing via door entity {door}")));
 }
 
 fn actor_where_line(world: &World, index: &byroredux_plugin::esm::records::EsmIndex, form: u32) -> String {
