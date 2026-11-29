@@ -1829,11 +1829,7 @@ fn merge_bgem_arm(
         material.alpha_test = true;
         material.alpha_threshold = f32::from(bgem.base.alpha_test_ref) / 255.0;
     }
-    // BGEM alpha-blend — same GL→Gamebryo translation as the BGSM
-    // branch above, applied to the BSEffectShaderProperty path.
-    // This is the path that hit #1651: additive glow/effect cards
-    // author `(One, One)` = `(1, 1)` which, forwarded raw, the
-    // renderer reads as `(ZERO, ZERO)` and renders invisible.
+    // BGEM blend factors are Gamebryo-native. `bgsm_blend_to_gamebryo` only narrows them (#1823).
     // BGEM has no inheritance so no child-first guard needed.
     if bgem.base.alpha_blend_mode.function > 0 {
         material.has_alpha = true;
