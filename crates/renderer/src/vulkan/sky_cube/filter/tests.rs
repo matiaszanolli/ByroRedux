@@ -263,17 +263,13 @@ unsafe fn run_filter_cases(
                 readback.buffer,
                 &regions,
             );
-            let host = vk::MemoryBarrier::default()
-                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                .dst_access_mask(vk::AccessFlags::HOST_READ);
-            device.cmd_pipeline_barrier(
+            crate::vulkan::descriptors::memory_barrier(
+                device,
                 cmd,
                 vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::TRANSFER_WRITE,
                 vk::PipelineStageFlags::HOST,
-                vk::DependencyFlags::empty(),
-                &[host],
-                &[],
-                &[],
+                vk::AccessFlags::HOST_READ,
             );
             device.end_command_buffer(cmd)?;
             device.queue_submit(

@@ -1186,6 +1186,19 @@ mod hand_rolled_descriptor_code_tests {
         out
     }
 
+    #[test]
+    fn global_memory_barriers_use_the_shared_helper() {
+        let raw_barrier = concat!("vk::MemoryBarrier::", "default()");
+        for (path, text) in renderer_sources() {
+            if !std::path::Path::new(&path).ends_with("vulkan/descriptors.rs") {
+                assert!(
+                    !text.contains(raw_barrier),
+                    "{path} builds a global memory barrier directly. Use descriptors::memory_barrier (#7495)"
+                );
+            }
+        }
+    }
+
     /// Needles are composed at run time so this test's own text cannot match.
     #[test]
     fn passes_build_layouts_writes_and_teardown_through_the_shared_helpers() {

@@ -23,7 +23,7 @@
 
 use super::allocator::SharedAllocator;
 use super::buffer::GpuBuffer;
-use super::descriptors::{compute_binding, write_storage_buffer, DescriptorPoolBuilder};
+use super::descriptors::{compute_binding, memory_barrier, write_storage_buffer, DescriptorPoolBuilder};
 use super::reflect::{validate_set_layout, ReflectedShader};
 use super::sync::MAX_FRAMES_IN_FLIGHT;
 use crate::mesh::MeshRegistry;
@@ -758,21 +758,17 @@ impl TerrainPatchPass {
             // copy (TRANSFER writes) must land, and every earlier vertex fetch
             // or shader read of the patch ranges (the previous frame's draws)
             // must finish before the overwrite.
-            let before = vk::MemoryBarrier::default()
-                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE);
-            device.cmd_pipeline_barrier(
+            memory_barrier(
+                device,
                 cmd,
                 vk::PipelineStageFlags::TRANSFER
                     | vk::PipelineStageFlags::VERTEX_INPUT
                     | vk::PipelineStageFlags::VERTEX_SHADER
                     | vk::PipelineStageFlags::FRAGMENT_SHADER
                     | vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::TRANSFER_WRITE,
                 vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::DependencyFlags::empty(),
-                &[before],
-                &[],
-                &[],
+                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
             );
 
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.pipeline);
@@ -799,26 +795,20 @@ impl TerrainPatchPass {
             // builds (#7221: AS-build geometry reads are SHADER_READ in the
             // AS_BUILD stage) see the patches, and the host can read the
             // readback once the fence retires.
-            let after = vk::MemoryBarrier::default()
-                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
-                .dst_access_mask(
-                    vk::AccessFlags::VERTEX_ATTRIBUTE_READ
-                        | vk::AccessFlags::SHADER_READ
-                        | vk::AccessFlags::HOST_READ,
-                );
-            device.cmd_pipeline_barrier(
+            memory_barrier(
+                device,
                 cmd,
                 vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_WRITE,
                 vk::PipelineStageFlags::VERTEX_INPUT
                     | vk::PipelineStageFlags::VERTEX_SHADER
                     | vk::PipelineStageFlags::FRAGMENT_SHADER
                     | vk::PipelineStageFlags::COMPUTE_SHADER
                     | vk::PipelineStageFlags::ACCELERATION_STRUCTURE_BUILD_KHR
                     | vk::PipelineStageFlags::HOST,
-                vk::DependencyFlags::empty(),
-                &[after],
-                &[],
-                &[],
+                vk::AccessFlags::VERTEX_ATTRIBUTE_READ
+                    | vk::AccessFlags::SHADER_READ
+                    | vk::AccessFlags::HOST_READ,
             );
         }
         self.pushes = pushes;
