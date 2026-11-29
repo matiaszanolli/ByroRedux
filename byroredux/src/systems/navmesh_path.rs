@@ -65,13 +65,13 @@
 //! funnel pass is a well-scoped, isolated follow-up once winding is
 //! confirmed against real data.
 
+use super::astar::astar;
 use byroredux_core::math::coord::zup_to_yup_pos;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_plugin::esm::records::{NavmRecord, NavmTriangle};
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::HashMap;
 
 /// How far a query point's barycentric weights may fall outside `[0, 1]`
 /// (i.e. outside the triangle) and still be accepted — absorbs float
@@ -359,43 +359,6 @@ fn locate_across_tiles<'a>(
         .find_map(|navm| find_containing_triangle(navm, point).map(|tri| (navm.form_id, tri)))
 }
 
-/// Same shape as [`ScoredNode`], over [`CrossTileNode`] instead of a bare
-/// triangle index — kept as its own type rather than a generic
-/// `ScoredNode<T>` to avoid touching the well-tested single-tile path at
-/// all for this addition.
-#[derive(Copy, Clone)]
-struct ScoredCrossTileNode {
-    f_score: f32,
-    node: CrossTileNode,
-}
-impl ScoredCrossTileNode {
-    fn new(f_score: f32, node: CrossTileNode) -> Self {
-        Self { f_score, node }
-    }
-}
-impl PartialEq for ScoredCrossTileNode {
-    fn eq(&self, other: &Self) -> bool {
-        self.f_score == other.f_score && self.node == other.node
-    }
-}
-impl Eq for ScoredCrossTileNode {}
-impl PartialOrd for ScoredCrossTileNode {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for ScoredCrossTileNode {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // Reversed so `BinaryHeap` (a max-heap) pops the lowest f-score
-        // first; ties broken by node for deterministic tests — same
-        // convention as `ScoredNode`.
-        other
-            .f_score
-            .total_cmp(&self.f_score)
-            .then_with(|| self.node.cmp(&other.node))
-    }
-}
-
 /// A\* over the combined within-tile (`edge_neighbours`) and cross-tile
 /// (geometric portal) adjacency graph. Same cost model as
 /// [`astar_triangle_path`] (centroid-to-centroid distance, admissible
@@ -408,84 +371,17 @@ fn astar_cross_tile_path(
     start: CrossTileNode,
     goal: CrossTileNode,
 ) -> Option<Vec<CrossTileNode>> {
-    if start == goal {
-        return Some(vec![start]);
-    }
-    let node_centroid = |node: CrossTileNode| -> Option<Vec3> {
-        Some(centroid(&triangle_vertices(
-            navm_by_form.get(&node.0)?,
-            node.1,
-        )?))
-    };
-    let goal_centroid = node_centroid(goal)?;
-
-    let mut open = BinaryHeap::new();
-    let mut g_score: HashMap<CrossTileNode, f32> = HashMap::new();
-    let mut came_from: HashMap<CrossTileNode, CrossTileNode> = HashMap::new();
-    let mut closed: HashSet<CrossTileNode> = HashSet::new();
-
-    g_score.insert(start, 0.0);
-    open.push(ScoredCrossTileNode::new(
-        node_centroid(start)?.distance(goal_centroid),
+    astar(
         start,
-    ));
-
-    while let Some(ScoredCrossTileNode { node: current, .. }) = open.pop() {
-        if current == goal {
-            let mut path = vec![current];
-            let mut cursor = current;
-            while let Some(&prev) = came_from.get(&cursor) {
-                path.push(prev);
-                cursor = prev;
+        goal,
+        |(mesh, triangle)| Some(centroid(&triangle_vertices(navm_by_form.get(&mesh)?, triangle)?)),
+        |node, neighbours| {
+            if let Some(tri) = navm_by_form.get(&node.0).and_then(|navm| navm.triangles.get(node.1)) {
+                neighbours.extend(internal_neighbours(tri).map(|n| (node.0, n as usize)));
             }
-            path.reverse();
-            return Some(path);
-        }
-        if !closed.insert(current) {
-            continue;
-        }
-        let Some(current_centroid) = node_centroid(current) else {
-            continue;
-        };
-
-        // Collected up front rather than relaxed in-line: `graph.neighbours`
-        // borrows `graph` (outside the loop's other mutable state) while
-        // the within-tile arm borrows `navm_by_form`, and both need to
-        // feed the same relax step below without fighting the borrow
-        // checker over `g_score`/`open`/`came_from`.
-        let mut neighbours: Vec<CrossTileNode> = navm_by_form
-            .get(&current.0)
-            .and_then(|navm| navm.triangles.get(current.1))
-            .map(|tri| {
-                internal_neighbours(tri)
-                    .map(|n| (current.0, n as usize))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        neighbours.extend(graph.neighbours(current).iter().map(|&(n, _)| n));
-
-        for neighbour in neighbours {
-            if closed.contains(&neighbour) {
-                continue;
-            }
-            let Some(neigh_centroid) = node_centroid(neighbour) else {
-                continue;
-            };
-            let tentative_g = g_score[&current] + current_centroid.distance(neigh_centroid);
-            let better = g_score
-                .get(&neighbour)
-                .is_none_or(|&existing| tentative_g < existing);
-            if better {
-                came_from.insert(neighbour, current);
-                g_score.insert(neighbour, tentative_g);
-                open.push(ScoredCrossTileNode::new(
-                    tentative_g + neigh_centroid.distance(goal_centroid),
-                    neighbour,
-                ));
-            }
-        }
-    }
-    None
+            neighbours.extend(graph.neighbours(node).iter().map(|&(n, _)| n));
+        },
+    )
 }
 
 /// Cross-tile equivalent of [`corridor_to_waypoints`]: `start`, then a
@@ -521,33 +417,6 @@ fn cross_tile_corridor_to_waypoints(
     Some(waypoints)
 }
 
-#[derive(Copy, Clone)]
-struct ScoredNode {
-    f_score: f32,
-    node: usize,
-}
-impl PartialEq for ScoredNode {
-    fn eq(&self, other: &Self) -> bool {
-        self.f_score == other.f_score && self.node == other.node
-    }
-}
-impl Eq for ScoredNode {}
-impl PartialOrd for ScoredNode {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for ScoredNode {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // Reversed so `BinaryHeap` (a max-heap) pops the lowest f-score
-        // first; ties broken by node index for deterministic tests.
-        other
-            .f_score
-            .total_cmp(&self.f_score)
-            .then_with(|| self.node.cmp(&other.node))
-    }
-}
-
 /// A\* over `navm`'s triangle-adjacency graph (`edge_neighbours` only —
 /// no cross-tile `external_connections`, per this module's Phase-1
 /// scope). Edge cost is centroid-to-centroid distance: the design doc
@@ -558,67 +427,16 @@ impl Ord for ScoredNode {
 /// index corridor, or `None` if `goal_tri` isn't reachable from
 /// `start_tri` within this tile.
 fn astar_triangle_path(navm: &NavmRecord, start_tri: usize, goal_tri: usize) -> Option<Vec<usize>> {
-    if start_tri == goal_tri {
-        return Some(vec![start_tri]);
-    }
-    let goal_centroid = centroid(&triangle_vertices(navm, goal_tri)?);
-
-    let mut open = BinaryHeap::new();
-    let mut g_score: HashMap<usize, f32> = HashMap::new();
-    let mut came_from: HashMap<usize, usize> = HashMap::new();
-    let mut closed: HashSet<usize> = HashSet::new();
-
-    g_score.insert(start_tri, 0.0);
-    open.push(ScoredNode {
-        f_score: centroid(&triangle_vertices(navm, start_tri)?).distance(goal_centroid),
-        node: start_tri,
-    });
-
-    while let Some(ScoredNode { node: current, .. }) = open.pop() {
-        if current == goal_tri {
-            let mut path = vec![current];
-            let mut cursor = current;
-            while let Some(&prev) = came_from.get(&cursor) {
-                path.push(prev);
-                cursor = prev;
+    astar(
+        start_tri,
+        goal_tri,
+        |node| triangle_vertices(navm, node).map(|vertices| centroid(&vertices)),
+        |node, neighbours| {
+            if let Some(tri) = navm.triangles.get(node) {
+                neighbours.extend(internal_neighbours(tri).map(|n| n as usize));
             }
-            path.reverse();
-            return Some(path);
-        }
-        if !closed.insert(current) {
-            continue;
-        }
-        let Some(current_verts) = triangle_vertices(navm, current) else {
-            continue;
-        };
-        let current_centroid = centroid(&current_verts);
-        let Some(tri) = navm.triangles.get(current) else {
-            continue;
-        };
-        for neighbour in internal_neighbours(tri) {
-            let neighbour = neighbour as usize;
-            if closed.contains(&neighbour) {
-                continue;
-            }
-            let Some(neigh_verts) = triangle_vertices(navm, neighbour) else {
-                continue;
-            };
-            let neigh_centroid = centroid(&neigh_verts);
-            let tentative_g = g_score[&current] + current_centroid.distance(neigh_centroid);
-            let better = g_score
-                .get(&neighbour)
-                .is_none_or(|&existing| tentative_g < existing);
-            if better {
-                came_from.insert(neighbour, current);
-                g_score.insert(neighbour, tentative_g);
-                open.push(ScoredNode {
-                    f_score: tentative_g + neigh_centroid.distance(goal_centroid),
-                    node: neighbour,
-                });
-            }
-        }
-    }
-    None
+        },
+    )
 }
 
 /// Turn an A\* triangle corridor into an actual waypoint polyline: `start`,

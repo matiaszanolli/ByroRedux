@@ -22,11 +22,10 @@
 //! Every function here takes and returns engine Y-up [`Vec3`]; the grid's raw
 //! Z-up points are converted as they are read, like [`super::navmesh_path`].
 
+use super::astar::astar;
 use byroredux_core::math::coord::zup_to_yup_pos;
 use byroredux_core::math::Vec3;
 use byroredux_plugin::esm::records::PathGridRecord;
-use std::cmp::Ordering;
-use std::collections::BinaryHeap;
 
 /// How far (engine units) a start or goal may lie from the nearest grid point and
 /// still count as on the grid. Measured over every `PGRD` in `Oblivion.esm`: a
@@ -38,88 +37,17 @@ use std::collections::BinaryHeap;
 /// straight, as it did before the grid was read.
 pub(crate) const PATHGRID_SNAP_RADIUS: f32 = 256.0;
 
-fn point(grid: &PathGridRecord, index: usize) -> Vec3 {
-    Vec3::from(zup_to_yup_pos(grid.points[index].position))
+fn point(grid: &PathGridRecord, index: usize) -> Option<Vec3> {
+    grid.points.get(index).map(|p| Vec3::from(zup_to_yup_pos(p.position)))
 }
 
 /// The grid point nearest `to`, if one lies within [`PATHGRID_SNAP_RADIUS`].
 fn nearest_point(grid: &PathGridRecord, to: Vec3) -> Option<usize> {
     (0..grid.points.len())
-        .map(|i| (i, point(grid, i).distance_squared(to)))
+        .filter_map(|i| Some((i, point(grid, i)?.distance_squared(to))))
         .filter(|(_, d)| *d <= PATHGRID_SNAP_RADIUS * PATHGRID_SNAP_RADIUS)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
-}
-
-struct Scored {
-    /// Path cost so far plus the straight-line distance still to go.
-    estimate: f32,
-    cost: f32,
-    node: usize,
-}
-
-impl PartialEq for Scored {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == Ordering::Equal
-    }
-}
-impl Eq for Scored {}
-impl PartialOrd for Scored {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for Scored {
-    /// Reversed on `estimate` so the max-heap pops the cheapest node first.
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.estimate.total_cmp(&self.estimate)
-    }
-}
-
-/// A\* over the grid's authored edges from point `start` to point `goal`: the point
-/// indices in walking order, both ends included. Edges leaving the cell
-/// (`None`) and indices past the point list are skipped.
-fn astar(grid: &PathGridRecord, start: usize, goal: usize) -> Option<Vec<usize>> {
-    let goal_at = point(grid, goal);
-    let mut best = vec![f32::INFINITY; grid.points.len()];
-    let mut came_from: Vec<Option<usize>> = vec![None; grid.points.len()];
-    let mut open = BinaryHeap::new();
-    best[start] = 0.0;
-    open.push(Scored { estimate: point(grid, start).distance(goal_at), cost: 0.0, node: start });
-
-    while let Some(Scored { cost, node, .. }) = open.pop() {
-        if node == goal {
-            let mut route = vec![goal];
-            while let Some(previous) = came_from[*route.last()?] {
-                route.push(previous);
-            }
-            route.reverse();
-            return Some(route);
-        }
-        if cost > best[node] {
-            continue; // a cheaper route to this point was found after this entry was pushed
-        }
-        let here = point(grid, node);
-        let Some(edges) = grid.edges.get(node) else {
-            continue; // a grid that authored no edge list for this point
-        };
-        for next in edges.iter().flatten().map(|&n| usize::from(n)) {
-            if next >= grid.points.len() {
-                continue;
-            }
-            let next_cost = cost + here.distance(point(grid, next));
-            if next_cost < best[next] {
-                best[next] = next_cost;
-                came_from[next] = Some(node);
-                open.push(Scored {
-                    estimate: next_cost + point(grid, next).distance(goal_at),
-                    cost: next_cost,
-                    node: next,
-                });
-            }
-        }
-    }
-    None
 }
 
 /// The waypoints from `start` to `goal` along one grid: the shortest chain of grid
@@ -134,8 +62,17 @@ pub(crate) fn find_path_over_grid(grid: &PathGridRecord, start: Vec3, goal: Vec3
     if first == last {
         return None;
     }
-    let route = astar(grid, first, last)?;
-    let mut waypoints: Vec<Vec3> = route.into_iter().map(|i| point(grid, i)).collect();
+    let route = astar(
+        first,
+        last,
+        |node| point(grid, node),
+        |node, neighbours| {
+            if let Some(edges) = grid.edges.get(node) {
+                neighbours.extend(edges.iter().flatten().map(|&n| usize::from(n)));
+            }
+        },
+    )?;
+    let mut waypoints: Vec<Vec3> = route.into_iter().map(|i| point(grid, i)).collect::<Option<_>>()?;
     // The point nearest the actor can lie behind it; do not walk back to it when the
     // actor is already past it on the way to the next one.
     while waypoints.len() >= 2 && start.distance(waypoints[1]) < waypoints[0].distance(waypoints[1]) {

@@ -50,6 +50,7 @@ mod guard;
 mod light_anim;
 pub(crate) mod locomotion;
 mod metrics;
+mod astar;
 pub(crate) mod navmesh_path;
 pub(crate) mod pathgrid_path;
 pub(crate) mod npc_dialogue;
