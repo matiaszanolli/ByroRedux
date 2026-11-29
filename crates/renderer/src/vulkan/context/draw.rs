@@ -829,6 +829,11 @@ mod rigid_motion_contract_tests {
     }
 }
 
+#[cfg(test)]
+fn draw_source() -> &'static str {
+    include_str!("draw.rs")
+}
+
 /// `draw_frame`'s body — production text only. `draw.rs`'s test modules are
 /// interleaved with production code, so a scan cannot simply cut the file at its
 /// first test module the way [`crate::source_scan::production_text`] does; and
@@ -836,11 +841,6 @@ mod rigid_motion_contract_tests {
 /// literals, so a search over the whole file can be satisfied by the test itself
 /// (#4604's defect class, again in #4842). Slicing to the method's own extent
 /// excludes every test module.
-#[cfg(test)]
-fn draw_source() -> &'static str {
-    include_str!("draw.rs")
-}
-
 #[cfg(test)]
 fn draw_frame_body() -> &'static str {
     let src = draw_source();

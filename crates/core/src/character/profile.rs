@@ -968,11 +968,6 @@ mod tests {
     use super::*;
     use crate::character::LevelingModel;
 
-    /// #5921 — the per-game rule rows that used to be consumer-side
-    /// `GameKind` matches (encumbrance, kill XP, bleedout defaults, barter,
-    /// perk entry points), pinned per profile. Each row is an exhaustive
-    /// struct literal, so a new profile cannot compile without stating every
-    /// one; this pin keeps the stated values from drifting.
     /// #7203 — the player rule rows and the M65 stealth rows, pinned per profile. Each is an exhaustive struct literal,
     /// so a profile cannot compile without stating them; this pin keeps the stated values from moving (a `block` row
     /// moved onto the Skyrim profile, say, breaks here and nowhere else).
@@ -1013,6 +1008,11 @@ mod tests {
         }
     }
 
+    /// #5921 — the per-game rule rows that used to be consumer-side
+    /// `GameKind` matches (encumbrance, kill XP, bleedout defaults, barter,
+    /// perk entry points), pinned per profile. Each row is an exhaustive
+    /// struct literal, so a new profile cannot compile without stating every
+    /// one; this pin keeps the stated values from drifting.
     #[test]
     fn per_game_rule_rows_are_stated_on_every_profile() {
         use OverEncumberedRule as E;

@@ -76,11 +76,6 @@ pub(super) const BLOOM_UPSAMPLE_COMP_SPV: &[u8] = include_bytes!("../../shaders/
 /// storage image and writes bloom into it in place. See `apply_to_scene`.
 pub(super) const BLOOM_APPLY_COMP_SPV: &[u8] = include_bytes!("../../shaders/bloom_apply.comp.spv");
 
-/// Number of mip levels in the down-pyramid. The up-pyramid has
-/// `BLOOM_MIP_COUNT - 1` levels (the smallest mip is the seed for
-/// the upsample chain, not regenerated). 5 levels covers a 32×
-/// blur at the final mip on a 1280×720 input — enough for soft glow
-/// without losing too much fidelity.
 /// Render-extent VRAM the bloom pyramid holds, per pixel of the *render*
 /// extent, across all frames in flight (#3992).
 ///
@@ -125,6 +120,11 @@ const fn bloom_geometric_sum_x1024(levels: u32) -> u32 {
     ((1024 - 1024 / denom) / 3) as u32
 }
 
+/// Number of mip levels in the down-pyramid. The up-pyramid has
+/// `BLOOM_MIP_COUNT - 1` levels (the smallest mip is the seed for
+/// the upsample chain, not regenerated). 5 levels covers a 32×
+/// blur at the final mip on a 1280×720 input — enough for soft glow
+/// without losing too much fidelity.
 pub const BLOOM_MIP_COUNT: usize = 5;
 
 /// RGB11_G11_B10F — half the bandwidth of RGBA16F, alpha not used

@@ -142,20 +142,6 @@ pub(crate) struct PendingOneShot {
     pub(crate) source: SoundSource,
 }
 
-/// Resource holding the `kira::AudioManager` + listener + active-sound
-/// tracking for the whole engine.
-///
-/// Wrapping the manager in an `Option` is the headless / no-device
-/// fallback: when `AudioWorld::new()` fails to acquire an audio device
-/// (CI, server, broken sound driver), the inner is `None` and every
-/// system call short-circuits. Booting the engine never fails because
-/// audio is unavailable — that would be hostile to operators running
-/// the engine for testing in environments without a sound card.
-///
-/// Field-drop order matters: `active_sounds` (which owns
-/// `SpatialTrackHandle`s) drops before `listener` drops before
-/// `manager` drops. Rust struct-field drop order is declaration order
-/// — the field declarations below match that, top-to-bottom.
 /// What a playing movie's flags hold still (GECK *PlayBink*: "mute audio",
 /// "pause music"): the world's sounds, paused here, and the music, which the
 /// music controller pauses while `music_paused` is set (its Hold layer).
@@ -200,6 +186,20 @@ pub(crate) fn linear_tween(secs: f32) -> Tween {
     }
 }
 
+/// Resource holding the `kira::AudioManager` + listener + active-sound
+/// tracking for the whole engine.
+///
+/// Wrapping the manager in an `Option` is the headless / no-device
+/// fallback: when `AudioWorld::new()` fails to acquire an audio device
+/// (CI, server, broken sound driver), the inner is `None` and every
+/// system call short-circuits. Booting the engine never fails because
+/// audio is unavailable — that would be hostile to operators running
+/// the engine for testing in environments without a sound card.
+///
+/// Field-drop order matters: `active_sounds` (which owns
+/// `SpatialTrackHandle`s) drops before `listener` drops before
+/// `manager` drops. Rust struct-field drop order is declaration order
+/// — the field declarations below match that, top-to-bottom.
 pub struct AudioWorld {
     /// Currently-playing one-shot sounds. Cleaned up per-frame as
     /// kira reports `PlaybackState::Stopped`.

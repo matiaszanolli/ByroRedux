@@ -59,18 +59,6 @@ pub(crate) fn parse_exterior_radius(s: &str) -> i32 {
     }
 }
 
-/// Which Cornell-box variant the CLI asked for, if any.
-///
-/// `None` = no Cornell flag (fall through to the ESM / NIF / demo
-/// paths). `Some(false)` = `--cornell`, the interior / point-light
-/// scene. `Some(true)` = `--cornell-sun`, the exterior / sun-only
-/// variant (#1942).
-///
-/// `--cornell-sun` implies `--cornell`, and passing both is not an
-/// error — sun mode wins, since asking for the sun variant at all means
-/// the sun paths are what's being bisected. Pulled out as a free
-/// function so the flag contract is unit-testable without a Vulkan
-/// device, same rationale as [`parse_exterior_radius`].
 /// `(ExplicitStartPin, NewGameStart)` for an ESM launch. A launch that names its location keeps
 /// the player there until they take control. `--new-game` with a location names the opening's
 /// location only to load it: still a new game, its opening scripts run and may move the player
@@ -83,6 +71,18 @@ pub(crate) fn start_intent(has_location: bool, new_game_flag: bool, restoring_sa
 }
 
 
+/// Which Cornell-box variant the CLI asked for, if any.
+///
+/// `None` = no Cornell flag (fall through to the ESM / NIF / demo
+/// paths). `Some(false)` = `--cornell`, the interior / point-light
+/// scene. `Some(true)` = `--cornell-sun`, the exterior / sun-only
+/// variant (#1942).
+///
+/// `--cornell-sun` implies `--cornell`, and passing both is not an
+/// error — sun mode wins, since asking for the sun variant at all means
+/// the sun paths are what's being bisected. Pulled out as a free
+/// function so the flag contract is unit-testable without a Vulkan
+/// device, same rationale as [`parse_exterior_radius`].
 pub(crate) fn cornell_sun_mode(args: &[String]) -> Option<bool> {
     let sun = args.iter().any(|a| a == "--cornell-sun");
     if sun {

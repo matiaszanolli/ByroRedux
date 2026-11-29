@@ -63,6 +63,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Reject grep-blinding NUL bytes
         run: scripts/check-text-source-integrity.sh
+      - name: Check Rust doc comment ownership in the change range
+        env:
+          DOC_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 scripts/check-rust-doc-owners.py --self-test
+          if [[ -n "$DOC_BASE" && ! "$DOC_BASE" =~ ^0+$ ]]; then
+            git cat-file -e "$DOC_BASE^{commit}" 2>/dev/null || git fetch --depth=1 origin "$DOC_BASE"
+            python3 scripts/check-rust-doc-owners.py "$DOC_BASE" HEAD
+          fi
       - name: Self-test the release packaging script
         run: scripts/package-release.sh --self-test
       - name: Self-test the PRD conformance gate

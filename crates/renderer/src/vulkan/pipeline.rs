@@ -592,20 +592,6 @@ fn triangle_pipeline_inner(
     })
 }
 
-/// Create a single blended pipeline for a specific Gamebryo (src, dst)
-/// factor pair, with depth-write disabled (correct for translucent
-/// surfaces). Consumed by the lazy cache in `VulkanContext` when a draw
-/// presents a factor pair that hasn't been seen yet (#392).
-///
-/// Shares the same render pass, pipeline layout, and shader pair as the
-/// opaque pipelines. `src` / `dst` are raw Gamebryo AlphaFunction enum
-/// values; [`gamebryo_to_vk_blend_factor`] maps them. HDR uses the authored
-/// Gamebryo blend factors. Raw indirect and albedo
-/// use conventional source-alpha blending so a transmissive surface cannot
-/// replace the opaque receiver's indirect-light state with an opaque glass
-/// G-buffer record. Normal/motion/mesh_id still overwrite: they carry the
-/// frontmost transparent surface state used by diagnostics, TAA rejection,
-/// and glass caustics rather than composited radiance.
 /// The shared Vulkan state a blend-pipeline build reuses from the opaque
 /// pipelines: device, render pass, extent, pipeline cache, and layout.
 /// Groups the handles that travel together into [`create_blend_pipeline`].
@@ -815,6 +801,20 @@ pub(crate) fn coverage_alpha_factors(
     }
 }
 
+/// Create a single blended pipeline for a specific Gamebryo (src, dst)
+/// factor pair, with depth-write disabled (correct for translucent
+/// surfaces). Consumed by the lazy cache in `VulkanContext` when a draw
+/// presents a factor pair that hasn't been seen yet (#392).
+///
+/// Shares the same render pass, pipeline layout, and shader pair as the
+/// opaque pipelines. `src` / `dst` are raw Gamebryo AlphaFunction enum
+/// values; [`gamebryo_to_vk_blend_factor`] maps them. HDR uses the authored
+/// Gamebryo blend factors. Raw indirect and albedo
+/// use conventional source-alpha blending so a transmissive surface cannot
+/// replace the opaque receiver's indirect-light state with an opaque glass
+/// G-buffer record. Normal/motion/mesh_id still overwrite: they carry the
+/// frontmost transparent surface state used by diagnostics, TAA rejection,
+/// and glass caustics rather than composited radiance.
 pub fn create_blend_pipeline(
     ctx: BlendPipelineCtx,
     src: u8,

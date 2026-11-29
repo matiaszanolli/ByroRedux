@@ -376,10 +376,6 @@ mod tests {
         values.iter().map(|value| (*value).to_owned()).collect()
     }
 
-    /// The `--flag=value` form is not accepted, and must not be dropped in
-    /// silence: that silence is what let `p1-character-traversal.sh` pass an
-    /// inert `--camera-pos=` for months and cost the W1 fixture two
-    /// derivation runs against a pose the engine never applied.
     /// #7185 — a renderer option spelled `--flag=value` is refused naming the space-separated form,
     /// as a missing value is, instead of silently running the default.
     #[test]
@@ -392,6 +388,10 @@ mod tests {
         assert!(parse_renderer_config(&args(&["byroredux", "--upscaler", "taa"])).is_ok());
     }
 
+    /// The `--flag=value` form is not accepted, and must not be dropped in
+    /// silence: that silence is what let `p1-character-traversal.sh` pass an
+    /// inert `--camera-pos=` for months and cost the W1 fixture two
+    /// derivation runs against a pose the engine never applied.
     #[test]
     fn the_equals_form_is_reported_rather_than_silently_dropped() {
         let argv = args(&["byroredux", "--camera-pos=14976,-100,42000", "--player"]);

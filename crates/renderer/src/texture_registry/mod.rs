@@ -26,13 +26,13 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 pub use crate::vulkan::dds::TextureColorSpace;
 
-/// Gamebryo `TexClampMode` address pairs in their on-disk enum order.
 mod budget;
 pub use budget::{
     derive_budget, BudgetInputs, BudgetSource, TextureBudget, BUDGET_FRACTION_PERMILLE,
     MAX_PROMOTION_UPLOAD_BYTES_PER_FRAME, MAX_RESIDENCY_CHANGES_PER_FRAME,
     MIN_DERIVED_BUDGET_BYTES,
 };
+/// Gamebryo `TexClampMode` address pairs in their on-disk enum order.
 mod lookup;
 mod residency;
 pub(crate) use residency::ResidencyChange;

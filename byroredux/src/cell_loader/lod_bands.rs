@@ -121,14 +121,14 @@ const ULTRA_MAX_DISTANCE_BU: f32 = 250_000.0;
 /// `fTreeLoadDistance=75000` and FO76's INIs do not.
 const SKYRIM_ULTRA_TREE_LOAD_BU: f32 = 75_000.0;
 
-/// How many cells out the distant tree-billboard ring reaches (#4913), or
-/// `None` where the game has no separate tree tier.
 /// Outer extent in cells of the object-LOD ring for `game`, `None` where the game ships no object LOD
 /// ladder. The moat metric (DLOD-GATE-005) bounds its candidate cells by this.
 pub(crate) fn object_ring_cells(game: GameKind) -> Option<i32> {
     LodBandLadder::for_object_game(game).map(|ladder| ladder.max_cells())
 }
 
+/// How many cells out the distant tree-billboard ring reaches (#4913), or
+/// `None` where the game has no separate tree tier.
 pub(crate) fn tree_load_cells(game: GameKind) -> Option<i32> {
     match game {
         GameKind::Skyrim => Some(cells_from_bu(SKYRIM_ULTRA_TREE_LOAD_BU)),

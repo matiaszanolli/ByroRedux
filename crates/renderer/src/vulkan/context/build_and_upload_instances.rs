@@ -213,10 +213,6 @@ fn svgf_continuous_inputs_jumped(
     })
 }
 
-/// Output of [`VulkanContext::build_and_upload_instances`] — the locals
-/// `draw_frame`'s own tail (bookkeeping after `record_geometry_pass`) and
-/// the immediately-following `record_geometry_pass` / `record_post_passes`
-/// calls still need.
 /// The rigid-body motion history `build_and_upload_instances` has accumulated by the time it
 /// derives the scene history gates.
 struct RigidHistory<'a> {
@@ -237,6 +233,10 @@ struct InstanceUpload<'a> {
     moved_surface_ids: &'a [u32],
 }
 
+/// Output of [`VulkanContext::build_and_upload_instances`] — the locals
+/// `draw_frame`'s own tail (bookkeeping after `record_geometry_pass`) and
+/// the immediately-following `record_geometry_pass` / `record_post_passes`
+/// calls still need.
 pub(super) struct BuildInstancesOutput {
     pub(super) gpu_instances: Vec<GpuInstance>,
     pub(super) previous_models: Vec<scene_buffer::GpuPreviousModel>,

@@ -1070,12 +1070,6 @@ mod tests {
         );
     }
 
-    /// Regression for #496 / #497 / #3664: the fill helper must reuse the
-    /// caller's scratch buffer capacity across repeated dirty refills while
-    /// retaining only the live high-water prefix. Since #497 the dirty signal
-    /// is a single bool (the DEVICE_LOCAL SSBO needs exactly one upload per
-    /// cell transition), so the capacity reuse is verified by toggling the
-    /// flag back on manually after each consumption.
     /// #7361 — the dirty flag `fill_terrain_tiles` clears at record time comes back when the copy never
     /// reached the queue: a failed staging acquire at once, a discarded command buffer at the next frame.
     #[test]
@@ -1156,6 +1150,12 @@ mod tests {
         );
     }
 
+    /// Regression for #496 / #497 / #3664: the fill helper must reuse the
+    /// caller's scratch buffer capacity across repeated dirty refills while
+    /// retaining only the live high-water prefix. Since #497 the dirty signal
+    /// is a single bool (the DEVICE_LOCAL SSBO needs exactly one upload per
+    /// cell transition), so the capacity reuse is verified by toggling the
+    /// flag back on manually after each consumption.
     #[test]
     fn fill_reuses_scratch_capacity_across_dirty_refills() {
         let mut tiles: Vec<Option<GpuTerrainTile>> = vec![None; MAX_TERRAIN_TILES];

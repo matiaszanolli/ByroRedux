@@ -1282,13 +1282,13 @@ pub fn parse_alch(
     }
 }
 
-/// Game-specific consumption data, separate from the legacy display-only parser.
 /// Oblivion `ALCH` `ENIT`: Value s32, Flags u8, 3 unused (xEdit TES4).
 const OBLIVION_ENIT_LEN: usize = 8;
 const OBLIVION_ENIT_FLAGS_AT: usize = 4;
 /// Oblivion `ENIT` Flags bit 1: Food Item.
 const OBLIVION_ENIT_FOOD_ITEM: u8 = 0x02;
 
+/// Game-specific consumption data, separate from the legacy display-only parser.
 pub fn parse_alch_for_game(
     form_id: u32,
     subs: &[SubRecord],

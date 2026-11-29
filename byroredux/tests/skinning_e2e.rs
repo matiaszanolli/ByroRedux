@@ -205,7 +205,6 @@ fn fnv_imports_skinned_mesh_with_resolved_bones() {
     );
 }
 
-/// Helper for the invariant test — runs against arbitrary NIF bytes.
 /// #3083 (REG-2026-08-16-D5-02) — the bind-pose invariant this function
 /// checks (`global_to_skin × bone_world × skin_to_bone ≈ identity`, per
 /// `fnv_skinning_invariant_check`'s doc comment above) is a hard, parser-
@@ -218,6 +217,7 @@ fn fnv_imports_skinned_mesh_with_resolved_bones() {
 /// term is tens of units, not fractions).
 const SKINNING_BIND_POSE_EPSILON: f32 = 1e-3;
 
+/// Helper for the invariant test — runs against arbitrary NIF bytes.
 fn run_skinning_invariant(label: &str, bytes: &[u8]) {
     use byroredux_core::math::Mat4;
     use byroredux_nif::blocks::node::NiNode;

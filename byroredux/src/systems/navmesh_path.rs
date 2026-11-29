@@ -194,11 +194,6 @@ fn quantized_edge_key(a: Vec3, b: Vec3) -> QuantizedEdgeKey {
     }
 }
 
-/// The 3 unordered vertex-index pairs of a triangle — its 3 geometric
-/// edges. Unlike the funnel algorithm's left/right question (module doc),
-/// this needs no winding convention: a triangle has exactly 3 vertices, so
-/// each pair of them is unambiguously one edge regardless of storage
-/// order.
 /// A triangle flag bit per edge — `Edge 0-1 Link`, `Edge 1-2 Link`,
 /// `Edge 2-0 Link` (xEdit `wbNavmeshTriangleFlags`): set, that edge's
 /// neighbour word is an index into the mesh's external links (`NVEX`), not a
@@ -237,6 +232,11 @@ fn external_links(navm: &NavmRecord) -> Vec<(usize, Vec3, (u32, usize))> {
     links
 }
 
+/// The 3 unordered vertex-index pairs of a triangle — its 3 geometric
+/// edges. Unlike the funnel algorithm's left/right question (module doc),
+/// this needs no winding convention: a triangle has exactly 3 vertices, so
+/// each pair of them is unambiguously one edge regardless of storage
+/// order.
 fn triangle_edge_index_pairs(tri: &NavmTriangle) -> [(u16, u16); 3] {
     let [a, b, c] = tri.vertices;
     [(a, b), (b, c), (c, a)]

@@ -166,15 +166,6 @@ impl CharacterController {
         self.wants_jump = false;
     }
 
-    /// Vanilla-Skyrim-sized humanoid character — 128 BU tall, 36 BU
-    /// wide (matches CommonLib's `bhkCharController` for a Nord male),
-    /// 50° slope, 32 BU step, 220 BU/sec walk speed (~3.14 m/s,
-    /// Skyrim's documented player walk speed).
-    ///
-    /// `eye_height = 52` puts the camera 116 BU above feet on a 128 BU
-    /// capsule — matches Skyrim's 1st-person eye height. The test
-    /// `character_controller_human_dimensions` asserts `eye_height <
-    /// half_height + radius` to keep the eye inside the visible capsule.
     /// Worst-case frame `dt` the character integration is allowed to see.
     ///
     /// `character_controller_system` clamps its incoming `dt` to this before
@@ -188,6 +179,15 @@ impl CharacterController {
     /// `gravity × dt` is a velocity, `gravity` alone is not.
     pub const MAX_FRAME_DT: f32 = 1.0 / 30.0;
 
+    /// Vanilla-Skyrim-sized humanoid character — 128 BU tall, 36 BU
+    /// wide (matches CommonLib's `bhkCharController` for a Nord male),
+    /// 50° slope, 32 BU step, 220 BU/sec walk speed (~3.14 m/s,
+    /// Skyrim's documented player walk speed).
+    ///
+    /// `eye_height = 52` puts the camera 116 BU above feet on a 128 BU
+    /// capsule — matches Skyrim's 1st-person eye height. The test
+    /// `character_controller_human_dimensions` asserts `eye_height <
+    /// half_height + radius` to keep the eye inside the visible capsule.
     pub const HUMAN: Self = Self {
         half_height: 46.0,
         radius: 18.0,

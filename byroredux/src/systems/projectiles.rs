@@ -576,7 +576,6 @@ fn launcher_bodies(
         .collect()
 }
 
-/// The actor a collider belongs to, if it belongs to one.
 /// The placed reference at or above `collider_entity` (its `Parent` chain) whose ObScript has an
 /// `OnHit` or `OnHitWith` block: the object a projectile that stopped on a non-actor hit, as the
 /// script sees it. `None` for scenery no script listens on.
@@ -606,6 +605,7 @@ fn scripted_hit_target(world: &World, collider_entity: EntityId) -> Option<Entit
     None
 }
 
+/// The actor a collider belongs to, if it belongs to one.
 fn resolve_actor(world: &World, collider_entity: EntityId) -> Option<EntityId> {
     world
         .get::<byroredux_physics::ActorColliderOwner>(collider_entity)

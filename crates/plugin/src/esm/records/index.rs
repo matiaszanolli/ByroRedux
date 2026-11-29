@@ -1543,22 +1543,6 @@ impl EsmIndex {
         out
     }
 
-    /// Merge `other` into `self` with **later-plugin-wins** semantics
-    /// — the canonical Bethesda load-order rule. A DLC ESM that
-    /// redefines a base-game form's STAT, item, NPC, or cell record
-    /// overrides the master's entry; cells / statics defined only in
-    /// the master pass through.
-    ///
-    /// Callers parse plugins in load order (masters first, main ESM
-    /// last) and call `merge_from` on each successive parse so the
-    /// final `EsmIndex` resolves cross-plugin REFRs and applies
-    /// override layers in the right order.
-    ///
-    /// HashMap::extend already implements last-write-wins on key
-    /// collisions, which exactly matches the load-order semantics; we
-    /// just need to thread it through every map. The exterior-cells
-    /// nested map merges per-worldspace so a DLC adding a new
-    /// worldspace doesn't stomp the base game's entry. See M46.0 / #561.
     /// Drop every indexed record whose header carried the Deleted
     /// tombstone (`0x20`), across all category maps (#3543).
     ///
@@ -1621,6 +1605,22 @@ impl EsmIndex {
         }
     }
 
+    /// Merge `other` into `self` with **later-plugin-wins** semantics
+    /// — the canonical Bethesda load-order rule. A DLC ESM that
+    /// redefines a base-game form's STAT, item, NPC, or cell record
+    /// overrides the master's entry; cells / statics defined only in
+    /// the master pass through.
+    ///
+    /// Callers parse plugins in load order (masters first, main ESM
+    /// last) and call `merge_from` on each successive parse so the
+    /// final `EsmIndex` resolves cross-plugin REFRs and applies
+    /// override layers in the right order.
+    ///
+    /// HashMap::extend already implements last-write-wins on key
+    /// collisions, which exactly matches the load-order semantics; we
+    /// just need to thread it through every map. The exterior-cells
+    /// nested map merges per-worldspace so a DLC adding a new
+    /// worldspace doesn't stomp the base game's entry. See M46.0 / #561.
     pub fn merge_from(&mut self, mut other: EsmIndex) {
         if other.complex_scene_object.is_some() {
             self.complex_scene_object = other.complex_scene_object;
@@ -1829,11 +1829,6 @@ mod tests {
         }
     }
 
-    /// #5644 — the batched fold composes exactly what folding the INFOs one
-    /// at a time did: replacements in place, PNAM followers directly after
-    /// their predecessor (newest nearest), `PNAM == 0` head runs in file
-    /// order, dangling predecessors appended — over seeded random master
-    /// lists and contributions, including repeated and interleaved ids.
     /// AIP-SCHED-004 — the weekday origin is the base master's: a DLC that resolves none must not erase it, and a
     /// later plugin that resolves another must not replace it.
     #[test]
@@ -1849,6 +1844,11 @@ mod tests {
         assert_eq!(empty.weekday_origin, Some(2), "a master that established none takes the first that does");
     }
 
+    /// #5644 — the batched fold composes exactly what folding the INFOs one
+    /// at a time did: replacements in place, PNAM followers directly after
+    /// their predecessor (newest nearest), `PNAM == 0` head runs in file
+    /// order, dangling predecessors appended — over seeded random master
+    /// lists and contributions, including repeated and interleaved ids.
     #[test]
     fn batched_info_fold_matches_the_one_at_a_time_fold() {
         let mut seed = 0xD1B5_4A32_D192_ED03u64;

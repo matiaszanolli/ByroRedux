@@ -2569,11 +2569,6 @@ mod tests {
         );
     }
 
-    /// Regression for #586 (FO4-DIM2-01) — a corrupted / hostile BA2
-    /// header with `file_count = u32::MAX` must bail with an
-    /// `InvalidData` error BEFORE the reader allocates a
-    /// 4-billion-entry `Vec` / `HashMap`. Pre-fix this would abort the
-    /// process on 64-bit targets.
     /// #4661 — a header-only BA2 declaring 10 M records (under the absolute
     /// cap) used to fail with a bare "failed to fill whole buffer". The error
     /// now names the record kind, index and declared count, and keeps the
@@ -2604,6 +2599,11 @@ mod tests {
         assert!(msg.contains("GNRL file record 0 of 10000000"), "got: {msg}");
     }
 
+    /// Regression for #586 (FO4-DIM2-01) — a corrupted / hostile BA2
+    /// header with `file_count = u32::MAX` must bail with an
+    /// `InvalidData` error BEFORE the reader allocates a
+    /// 4-billion-entry `Vec` / `HashMap`. Pre-fix this would abort the
+    /// process on 64-bit targets.
     #[test]
     fn malicious_file_count_u32_max_rejected_before_allocation() {
         use std::io::Write;

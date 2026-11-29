@@ -774,14 +774,6 @@ mod gi_light_priority_tests {
         }
     }
 
-    /// Integration-level regression: three point lights inserted in an
-    /// order that (pre-fix) would have survived verbatim as ECS
-    /// iteration order — dimmest first, brightest last — must come out
-    /// of `collect_lights` sorted brightest/farthest-reaching first.
-    /// The sorted order is what makes the MAX_LIGHTS overflow clamp drop
-    /// the lowest-scoring tail deterministically (and, before #4017, it
-    /// was also what kept `giHitIrradiance`'s fixed GI prefix
-    /// meaningful).
     #[test]
     fn light_history_identity_survives_animated_priority_reordering() {
         let mut world = World::new();
@@ -812,6 +804,14 @@ mod gi_light_priority_tests {
         assert_eq!(ids[1], before[0]);
     }
 
+    /// Integration-level regression: three point lights inserted in an
+    /// order that (pre-fix) would have survived verbatim as ECS
+    /// iteration order — dimmest first, brightest last — must come out
+    /// of `collect_lights` sorted brightest/farthest-reaching first.
+    /// The sorted order is what makes the MAX_LIGHTS overflow clamp drop
+    /// the lowest-scoring tail deterministically (and, before #4017, it
+    /// was also what kept `giHitIrradiance`'s fixed GI prefix
+    /// meaningful).
     #[test]
     fn collect_lights_sorts_point_lights_brightest_first() {
         let mut world = World::new();

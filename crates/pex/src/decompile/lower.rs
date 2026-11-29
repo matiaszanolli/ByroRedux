@@ -485,13 +485,6 @@ fn lower_property(
     })
 }
 
-/// Decompile a whole `.pex` into a Papyrus [`Script`].
-///
-/// The single object becomes the script; its empty-named default state's
-/// functions become top-level items, and every named state becomes a `State`
-/// item — the one matching `auto_state_name` marked `is_auto` (#4319).
-/// Synthetic (`::`-prefixed) variables — temps and property backing
-/// stores — are dropped (they're not source-level declarations).
 /// Is `state` the object's auto state — the one it boots into?
 ///
 /// Not the script-scope state: that is always the one named `""` (#4319).
@@ -557,6 +550,13 @@ impl UserFlagMasks {
     }
 }
 
+/// Decompile a whole `.pex` into a Papyrus [`Script`].
+///
+/// The single object becomes the script; its empty-named default state's
+/// functions become top-level items, and every named state becomes a `State`
+/// item — the one matching `auto_state_name` marked `is_auto` (#4319).
+/// Synthetic (`::`-prefixed) variables — temps and property backing
+/// stores — are dropped (they're not source-level declarations).
 pub fn decompile_script(pex: &Pex) -> Result<Script, DecompileError> {
     let object = pex.main_object().ok_or(DecompileError::EmptyPex)?;
     let masks = UserFlagMasks::from_pex(pex);

@@ -95,6 +95,9 @@ pub(crate) fn vulkan_adapter_available() -> bool {
     })
 }
 
+/// The process's one Ruffle wgpu device (#2733); empty until the first movie is created.
+static SHARED_DESCRIPTORS: OnceLock<Arc<Descriptors>> = OnceLock::new();
+
 /// Process-wide Ruffle GPU bundle, created on first menu load (#2733).
 ///
 /// Pre-fix every [`SwfPlayer`] built its own wgpu instance, adapter, device
@@ -118,9 +121,6 @@ pub(crate) fn vulkan_adapter_available() -> bool {
 /// doesn't permanently disable the UI. First creation is serialized: wgpu
 /// device construction is process-wide work, and racing several Vulkan
 /// device requests from parallel menu/test loads can crash some drivers.
-/// The process's one Ruffle wgpu device (#2733); empty until the first movie is created.
-static SHARED_DESCRIPTORS: OnceLock<Arc<Descriptors>> = OnceLock::new();
-
 fn shared_descriptors() -> Result<Arc<Descriptors>> {
     get_or_try_init(&SHARED_DESCRIPTORS, || {
         let instance = create_wgpu_instance(
@@ -754,10 +754,6 @@ impl SwfPlayer {
         }
     }
 
-    /// Invoke a callback registered through `ExternalInterface.addCallback`.
-    ///
-    /// `None` distinguishes an unknown callback from a registered callback
-    /// whose valid return value is `ScaleformValue::Null`.
     /// One path operation through the movie's injected adapter (M48 GUI-PATH-001/002):
     /// [`PathOutcome::NotReady`] while the adapter's callbacks are not registered.
     pub fn path_op(&mut self, op: &crate::path::PathOp) -> crate::path::PathOutcome {
@@ -765,6 +761,10 @@ impl SwfPlayer {
         crate::path::decode_reply(self.invoke_callback(callback, arguments))
     }
 
+    /// Invoke a callback registered through `ExternalInterface.addCallback`.
+    ///
+    /// `None` distinguishes an unknown callback from a registered callback
+    /// whose valid return value is `ScaleformValue::Null`.
     pub fn invoke_callback(
         &mut self,
         name: &str,

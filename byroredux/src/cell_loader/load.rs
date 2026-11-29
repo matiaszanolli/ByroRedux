@@ -24,7 +24,6 @@ use super::references::{ReferenceLoadJob, ReferenceLoadProgress};
 use super::water;
 use super::FrameTimeBudget;
 
-/// Result of loading a cell.
 /// Where the wall clock of one interior cell load went, by phase.
 ///
 /// #3559 — measured per-frame tails show a single blocking first frame of
@@ -93,6 +92,7 @@ impl CellLoadPhaseTimings {
     }
 }
 
+/// Result of loading a cell.
 pub struct CellLoadResult {
     pub cell_name: String,
     pub entity_count: usize,
@@ -156,6 +156,17 @@ fn engine_default_interior_lighting() -> CellLightingRes {
     )
 }
 
+/// #4416 — a cell's `XCIM` image space, decoded through the IMGS index.
+fn cell_image_space(
+    cell: &esm::cell::CellData,
+    index: &byroredux_plugin::esm::records::EsmIndex,
+) -> byroredux_scripting::ImageSpace {
+    cell.image_space_form
+        .and_then(|form| index.image_spaces.get(&form))
+        .and_then(|imgs| imgs.image_space)
+        .unwrap_or_default()
+}
+
 /// Apply a freshly-loaded interior cell's resolved
 /// [`CellLighting`](esm::cell::CellLighting) — or the engine default when
 /// `resolve_cell_lighting` found none — to the renderer's `CellLightingRes`.
@@ -186,17 +197,6 @@ fn engine_default_interior_lighting() -> CellLightingRes {
 /// directional as a scene light to prevent wall light leakage. The 9
 /// extended XCLL fields (`fog_clip`, `directional_ambient`, …) are
 /// propagated by `from_cell_lighting` (#861).
-/// #4416 — a cell's `XCIM` image space, decoded through the IMGS index.
-fn cell_image_space(
-    cell: &esm::cell::CellData,
-    index: &byroredux_plugin::esm::records::EsmIndex,
-) -> byroredux_scripting::ImageSpace {
-    cell.image_space_form
-        .and_then(|form| index.image_spaces.get(&form))
-        .and_then(|imgs| imgs.image_space)
-        .unwrap_or_default()
-}
-
 pub(crate) fn apply_interior_cell_lighting(
     world: &mut World,
     lighting: Option<&esm::cell::CellLighting>,
@@ -340,23 +340,6 @@ pub(crate) fn stamp_cell_root_range(
     }
 }
 
-/// Load an interior cell with explicit master plugins.
-///
-/// `masters` is an ordered list of master ESM paths (base game first,
-/// then any required DLC masters); `esm_path` is the main plugin
-/// being loaded (DLC or mod). Each plugin's FormIDs are remapped to
-/// global load-order indices before being merged into a single cell
-/// index, so cross-plugin REFRs (e.g. a Dawnguard interior placing a
-/// Skyrim.esm STAT) resolve correctly.
-///
-/// Pre-#561 the cell loader only accepted a single ESM and silently
-/// rendered empty interiors when REFRs pointed into a missing master.
-/// This entry point closes the audit's SK-D6-01 gap by threading
-/// `parse_esm_with_load_order` through the cell-loader pipeline.
-///
-/// On unresolved REFR `base_form_id` lookups, the warning summary now
-/// names the missing plugin so the failure mode is diagnosable
-/// instead of silent. See M46.0 / #561.
 /// SAVE-D6-02 — non-destructive pre-flight for a live load.
 ///
 /// Parses the plugin set and confirms `cell_editor_id` resolves, WITHOUT
@@ -393,6 +376,23 @@ pub fn validate_cell_loadable(
     Ok(())
 }
 
+/// Load an interior cell with explicit master plugins.
+///
+/// `masters` is an ordered list of master ESM paths (base game first,
+/// then any required DLC masters); `esm_path` is the main plugin
+/// being loaded (DLC or mod). Each plugin's FormIDs are remapped to
+/// global load-order indices before being merged into a single cell
+/// index, so cross-plugin REFRs (e.g. a Dawnguard interior placing a
+/// Skyrim.esm STAT) resolve correctly.
+///
+/// Pre-#561 the cell loader only accepted a single ESM and silently
+/// rendered empty interiors when REFRs pointed into a missing master.
+/// This entry point closes the audit's SK-D6-01 gap by threading
+/// `parse_esm_with_load_order` through the cell-loader pipeline.
+///
+/// On unresolved REFR `base_form_id` lookups, the warning summary now
+/// names the missing plugin so the failure mode is diagnosable
+/// instead of silent. See M46.0 / #561.
 #[tracing::instrument(
     name = "load_cell_with_masters",
     skip_all,

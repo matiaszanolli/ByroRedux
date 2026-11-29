@@ -628,17 +628,6 @@ impl AccelerationManager {
         Ok(())
     }
 
-    /// Decide whether the skinned BLAS for `entity_id` has refit
-    /// enough times that its BVH quality has degraded and it should
-    /// be dropped + rebuilt this frame. Returns `false` for missing
-    /// entries (no BLAS = nothing to rebuild) and for skinned BLAS
-    /// whose refit count is below [`SKINNED_BLAS_REFIT_THRESHOLD`].
-    ///
-    /// The caller (typically `draw_frame`) should drop the entry
-    /// via [`Self::drop_skinned_blas`] and then re-enter the
-    /// first-sight build path so the next frame's
-    /// `cmd_build_acceleration_structures(BUILD)` produces a fresh
-    /// BVH that tightly fits the current pose. See #679 / AS-8-9.
     /// #5194 — zero a live skinned entry's refit counter after a failed
     /// forced REBUILD: the old BLAS keeps refitting (its BVH is degraded,
     /// which the rebuild was fixing) and the next rebuild attempt comes
@@ -651,6 +640,17 @@ impl AccelerationManager {
         }
     }
 
+    /// Decide whether the skinned BLAS for `entity_id` has refit
+    /// enough times that its BVH quality has degraded and it should
+    /// be dropped + rebuilt this frame. Returns `false` for missing
+    /// entries (no BLAS = nothing to rebuild) and for skinned BLAS
+    /// whose refit count is below [`SKINNED_BLAS_REFIT_THRESHOLD`].
+    ///
+    /// The caller (typically `draw_frame`) should drop the entry
+    /// via [`Self::drop_skinned_blas`] and then re-enter the
+    /// first-sight build path so the next frame's
+    /// `cmd_build_acceleration_structures(BUILD)` produces a fresh
+    /// BVH that tightly fits the current pose. See #679 / AS-8-9.
     pub fn should_rebuild_skinned_blas(&self, entity_id: EntityId) -> bool {
         self.skinned_blas
             .get(&entity_id)

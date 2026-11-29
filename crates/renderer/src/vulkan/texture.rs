@@ -29,7 +29,6 @@ impl TextureViewKind {
     }
 }
 
-/// A GPU-resident texture with image, view, and sampler.
 /// Where a DDS upload is recorded: the device and allocator that own the new image, and the
 /// command buffer its copies and barriers go into.
 #[derive(Clone, Copy)]
@@ -46,6 +45,7 @@ pub(crate) struct DdsPayload<'a> {
     pub pixel_data: &'a [u8],
 }
 
+/// A GPU-resident texture with image, view, and sampler.
 pub struct Texture {
     pub image: vk::Image,
     pub image_view: vk::ImageView,

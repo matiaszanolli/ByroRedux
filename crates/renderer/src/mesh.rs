@@ -226,11 +226,6 @@ pub struct SceneGeometryGroup {
     pools: GlobalGeometryMark,
 }
 
-/// Registry mapping mesh handle IDs to GPU-side geometry.
-///
-/// Handles are stable — dropping a mesh leaves a `None` in its slot
-/// rather than shifting subsequent handles. This keeps `GpuInstance`
-/// and cached handle lookups valid across cell transitions (#372).
 /// M39 — the object-space length one UV unit covers over a triangle list:
 /// the square root of the summed object-space triangle area over the summed
 /// UV-space area (UV channel 0), Unreal's "texel world size" per unit UV
@@ -275,6 +270,11 @@ pub fn bounding_sphere(vertices: &[Vertex]) -> Option<[f32; 4]> {
     Some([centre.x, centre.y, centre.z, radius])
 }
 
+/// Registry mapping mesh handle IDs to GPU-side geometry.
+///
+/// Handles are stable — dropping a mesh leaves a `None` in its slot
+/// rather than shifting subsequent handles. This keeps `GpuInstance`
+/// and cached handle lookups valid across cell transitions (#372).
 pub struct MeshRegistry {
     meshes: Vec<Option<GpuMesh>>,
     /// Accumulated vertex data for building the global geometry SSBO.
@@ -1250,6 +1250,17 @@ impl MeshRegistry {
             .filter(|&rc| rc > 0)
     }
 
+    /// M39 — the mesh's object-space bounding sphere ([`bounding_sphere`]).
+    pub fn local_bound(&self, handle: u32) -> Option<[f32; 4]> {
+        self.meshes.get(handle as usize)?.as_ref()?.local_bound
+    }
+
+    /// M39 — the mesh's UV texel density ([`uv_texel_density`]), `None` for
+    /// an unknown or dropped handle or a mesh with degenerate UVs.
+    pub fn world_per_uv(&self, handle: u32) -> Option<f32> {
+        self.meshes.get(handle as usize)?.as_ref()?.world_per_uv
+    }
+
     /// Decrement a holder's reference. Returns `true` iff this call
     /// took the refcount from 1 → 0 and queued the GPU buffers for
     /// deferred destruction. Returns `false` when other holders still
@@ -1268,17 +1279,6 @@ impl MeshRegistry {
     /// Handles stay stable: the dropped slot holds `None` forever.
     /// Re-using a handle would re-enter the same `GpuInstance.mesh_id`
     /// for a different mesh and produce silent data corruption.
-    /// M39 — the mesh's object-space bounding sphere ([`bounding_sphere`]).
-    pub fn local_bound(&self, handle: u32) -> Option<[f32; 4]> {
-        self.meshes.get(handle as usize)?.as_ref()?.local_bound
-    }
-
-    /// M39 — the mesh's UV texel density ([`uv_texel_density`]), `None` for
-    /// an unknown or dropped handle or a mesh with degenerate UVs.
-    pub fn world_per_uv(&self, handle: u32) -> Option<f32> {
-        self.meshes.get(handle as usize)?.as_ref()?.world_per_uv
-    }
-
     pub fn drop_mesh(&mut self, handle: u32) -> bool {
         if !self.release_mesh_ref(handle) {
             return false;
@@ -2351,11 +2351,6 @@ mod memory_budget_doc_pin_tests {
         }
     }
 
-    /// #4961 — the VRAM Rough Budget rows for the pools and the rebuild had
-    /// drifted from the sections they summarise: the pools' peak still read
-    /// "~1.66 GB cap" against the hard caps (then ~480 MB), and the rebuild row still
-    /// read "+2× projected, ≤ ~512 MB" after the gate became the 80% headroom
-    /// line. The pool figure is derived here from the constants.
     /// Thousands grouped with a space, the page's convention (`127 536`).
     fn spaced(n: usize) -> String {
         let digits = n.to_string();
@@ -2448,6 +2443,11 @@ mod memory_budget_doc_pin_tests {
         );
     }
 
+    /// #4961 — the VRAM Rough Budget rows for the pools and the rebuild had
+    /// drifted from the sections they summarise: the pools' peak still read
+    /// "~1.66 GB cap" against the hard caps (then ~480 MB), and the rebuild row still
+    /// read "+2× projected, ≤ ~512 MB" after the gate became the 80% headroom
+    /// line. The pool figure is derived here from the constants.
     #[test]
     fn rough_budget_geometry_rows_match_the_pool_caps() {
         let row = |name: &str| {

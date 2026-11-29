@@ -927,26 +927,6 @@ pub(crate) fn camera_follow_system(world: &World, dt: f32) {
     }
 }
 
-/// Toggle [`PlayerMode`] between `Character` and `FlyCam` with
-/// position-snap semantics modelled on Bethesda's `tcl` (toggle
-/// collision) console command. Called from the keyboard handler in
-/// `app_events.rs` when F is tapped (edge-triggered, no key-repeat).
-///
-/// **Fly → Character**: snap the character body to the camera's
-/// current position (minus `eye_height` so the eyes end up where the
-/// camera was). Vertical velocity zeroed; grounded reset to false so
-/// gravity re-engages next tick. Net effect: player "lands" wherever
-/// the freeflight camera was looking from.
-///
-/// **Character → Fly**: no position writes required.
-/// `camera_follow_system` had been writing the active camera at
-/// `body_pos + eye_height`, so the fly cam takes over from the same
-/// world position. The character body stays alive — its controller
-/// system early-returns on FlyCam mode, freezing the body in place
-/// until the user toggles back.
-///
-/// Logs the new mode at INFO so the user gets feedback without an
-/// in-engine console.
 /// Snap the character body (physics capsule + `Transform`) to the
 /// active camera's current position, minus `eye_height` so the eyes
 /// end up where the camera was. Vertical velocity zeroed; grounded
@@ -1209,6 +1189,26 @@ fn pin_camera_above_body(world: &byroredux_core::ecs::World, body_pos: Vec3, eye
         }
 }
 
+/// Toggle [`PlayerMode`] between `Character` and `FlyCam` with
+/// position-snap semantics modelled on Bethesda's `tcl` (toggle
+/// collision) console command. Called from the keyboard handler in
+/// `app_events.rs` when F is tapped (edge-triggered, no key-repeat).
+///
+/// **Fly → Character**: snap the character body to the camera's
+/// current position (minus `eye_height` so the eyes end up where the
+/// camera was). Vertical velocity zeroed; grounded reset to false so
+/// gravity re-engages next tick. Net effect: player "lands" wherever
+/// the freeflight camera was looking from.
+///
+/// **Character → Fly**: no position writes required.
+/// `camera_follow_system` had been writing the active camera at
+/// `body_pos + eye_height`, so the fly cam takes over from the same
+/// world position. The character body stays alive — its controller
+/// system early-returns on FlyCam mode, freezing the body in place
+/// until the user toggles back.
+///
+/// Logs the new mode at INFO so the user gets feedback without an
+/// in-engine console.
 pub fn toggle_player_mode(world: &mut byroredux_core::ecs::World) {
     let current = world
         .try_resource::<PlayerMode>()

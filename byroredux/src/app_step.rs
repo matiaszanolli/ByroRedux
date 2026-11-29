@@ -1731,21 +1731,6 @@ mod tests {
         );
     }
 
-    /// #4138 — the save gate is only as good as the flag it reads, and the
-    /// flag is published from exactly one place.
-    ///
-    /// `SaveCommand::execute` refuses a save while
-    /// `CellTransitionInFlight(true)`, but that resource is derived state:
-    /// if the sync at the head of `step_player_save_actions` stops
-    /// reflecting `App::interior_transition`, the gate silently passes
-    /// every mid-transition save again and the command-level test still
-    /// goes green, because it sets the flag by hand. Verified by injection:
-    /// replacing the sync with a constant `false` leaves that test passing
-    /// and fails this one.
-    ///
-    /// The ordering assertion matters as much as the presence one — the
-    /// sync must precede the drain it guards, in the same call, or it
-    /// describes the previous frame.
     /// SAVE-1 — a live load tears down the created references, relocated-in actors and enabled
     /// placements the step keys say are already spawned. An exterior reload onto the same grid set
     /// with the same ledgers left every key equal, so the item or NPC stayed missing until the grid
@@ -1763,6 +1748,21 @@ mod tests {
         }
     }
 
+    /// #4138 — the save gate is only as good as the flag it reads, and the
+    /// flag is published from exactly one place.
+    ///
+    /// `SaveCommand::execute` refuses a save while
+    /// `CellTransitionInFlight(true)`, but that resource is derived state:
+    /// if the sync at the head of `step_player_save_actions` stops
+    /// reflecting `App::interior_transition`, the gate silently passes
+    /// every mid-transition save again and the command-level test still
+    /// goes green, because it sets the flag by hand. Verified by injection:
+    /// replacing the sync with a constant `false` leaves that test passing
+    /// and fails this one.
+    ///
+    /// The ordering assertion matters as much as the presence one — the
+    /// sync must precede the drain it guards, in the same call, or it
+    /// describes the previous frame.
     #[test]
     fn the_save_drain_publishes_the_transition_flag_before_draining() {
         let src = include_str!("app_step.rs");

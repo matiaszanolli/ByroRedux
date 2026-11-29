@@ -54,10 +54,6 @@ pub const GLASS_SURFACE_BEHAVIOR: SurfaceBehavior = SurfaceBehavior {
     ior: 1.45,
 };
 
-/// Surface material properties extracted from NIF shader/property blocks.
-///
-/// SparseSetStorage: most static geometry shares a small set of unique
-/// materials; sparse access pattern during rendering.
 /// The authored-neutral BGEM v21+ glass pivots.
 ///
 /// `triangle.frag` normalizes the authored scalars by these, so a surface that
@@ -85,6 +81,10 @@ pub const DETAIL_NEUTRAL_FACE_TINT: f32 = 65.0 / 255.0;
 /// The `Material::default` detail-combine neutral — the classic convention.
 pub const DEFAULT_DETAIL_NEUTRAL: f32 = DETAIL_NEUTRAL_MODULATE2X;
 
+/// Surface material properties extracted from NIF shader/property blocks.
+///
+/// SparseSetStorage: most static geometry shares a small set of unique
+/// materials; sparse access pattern during rendering.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
 pub struct Material {

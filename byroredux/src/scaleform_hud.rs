@@ -611,14 +611,15 @@ pub(crate) fn launch(
 }
 
 impl ScaleformHudDriver {
-    /// One frame: refresh the shared snapshot from the World, mirror
-    /// bridge diagnostics to the console resource, and (on change, at
-    /// the shared HUD cadence) push state into the movie.
     /// The HUD movie's layer name in the [`UiManager`] stack.
     pub(crate) fn menu(&self) -> &str {
         &self.menu
     }
 
+    /// One frame: refresh the shared snapshot from the World, mirror
+    /// bridge diagnostics to the console resource, and (on change, at
+    /// the shared HUD cadence) push state into the movie.
+    ///
     /// `layer` is the HUD movie's layer; `None` (closed) still refreshes the snapshot the
     /// response handlers read.
     pub(crate) fn tick(&mut self, world: &World, mut layer: Option<&mut UiLayer>, cam_forward: [f32; 3]) {

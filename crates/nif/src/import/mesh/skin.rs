@@ -404,18 +404,6 @@ fn convert_bs_geometry_skin_weights(
     (indices, weights)
 }
 
-/// Extract `ImportedSkin` for a Starfield `BSGeometry` via `skin_instance_ref`.
-/// Resolves the linked `BSSkin::Instance` + `BSSkin::BoneData` and builds the
-/// engine-side bone list with bind-inverse transforms, then decodes
-/// `mesh_data.skin_weights` into per-vertex bone indices/weights via
-/// [`convert_bs_geometry_skin_weights`]. See #2613 — pre-fix these were
-/// hardcoded empty on the stale premise that the BSGeometry parser didn't
-/// surface per-vertex skin data yet; `skin_weights` has been fully decoded
-/// since #873, just never plumbed through here (#1827 closed on that same
-/// stale premise).
-///
-/// Mirrors the FO4+ BSSkin path in `extract_skin_bs_tri_shape` — only
-/// the geometry container differs.
 /// The shape's own `SkinAttach` bone-name list, when it carries one that
 /// matches the skin's bone count.
 ///
@@ -488,6 +476,18 @@ pub fn attach_names_cover_every_bone(attach_names: Option<&[String]>) -> bool {
     attach_names.is_some_and(|names| names.iter().all(|n| !n.is_empty()))
 }
 
+/// Extract `ImportedSkin` for a Starfield `BSGeometry` via `skin_instance_ref`.
+/// Resolves the linked `BSSkin::Instance` + `BSSkin::BoneData` and builds the
+/// engine-side bone list with bind-inverse transforms, then decodes
+/// `mesh_data.skin_weights` into per-vertex bone indices/weights via
+/// [`convert_bs_geometry_skin_weights`]. See #2613 — pre-fix these were
+/// hardcoded empty on the stale premise that the BSGeometry parser didn't
+/// surface per-vertex skin data yet; `skin_weights` has been fully decoded
+/// since #873, just never plumbed through here (#1827 closed on that same
+/// stale premise).
+///
+/// Mirrors the FO4+ BSSkin path in `extract_skin_bs_tri_shape` — only
+/// the geometry container differs.
 pub fn extract_skin_bs_geometry(
     scene: &NifScene,
     shape: &BSGeometry,

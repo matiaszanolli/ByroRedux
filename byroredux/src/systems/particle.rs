@@ -699,11 +699,6 @@ mod tests {
         assert_eq!(preset.start_color, preset_start_color);
     }
 
-    /// #1513: the consolidated single overlay boundary applies all four
-    /// authored overrides (colour curve, base params, birth rate, force
-    /// fields) in one place, matching the previously-inline behaviour both
-    /// load paths used. Pins that none of the four is silently dropped and
-    /// that `initial_color` still does NOT win over the colour curve.
     /// #3589: also pins the BGEM effect-shader payload, which used to be
     /// packed by two hand-copied lines outside this boundary instead of
     /// through it. #4044: same for the greyscale-palette LUT those payload
@@ -933,6 +928,11 @@ mod tests {
         }
     }
 
+    /// #1513: the consolidated single overlay boundary applies all four
+    /// authored overrides (colour curve, base params, birth rate, force
+    /// fields) in one place, matching the previously-inline behaviour both
+    /// load paths used. Pins that none of the four is silently dropped and
+    /// that `initial_color` still does NOT win over the colour curve.
     #[test]
     fn apply_emitter_overlays_applies_color_rate_size_and_force_fields() {
         use byroredux_nif::import::{

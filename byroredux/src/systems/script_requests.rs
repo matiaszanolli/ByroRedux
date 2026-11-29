@@ -400,9 +400,6 @@ impl byroredux_core::ecs::Resource for ScriptRequestLog {}
 
 const REQUEST_LOG_CAP: usize = 64;
 
-/// Move the menus (the chargen screens, the casino games ...) scripts asked for into the log
-/// (videos, `PlayBink`, are the app's movie player's: `video.rs`), and carry out `ExitGame` — "plays credits and returns the game to the main
-/// menu"; there is no main menu, so the game ends through the orderly shutdown.
 /// M48 GUI-EVT-003 — the report line for a script-opened menu nothing presents: the game-facing name
 /// the registry's per-game inventory gives it (by code, else by the script function) and its S4
 /// state, with the fallback its effect used.
@@ -420,6 +417,9 @@ pub(crate) fn script_menu_report(world: &World, menu: &byroredux_scripting::obsc
     format!("menu {name}{code} (S4, {fallback}){from} form {:08X}", menu.form)
 }
 
+/// Move the menus (the chargen screens, the casino games ...) scripts asked for into the log
+/// (videos, `PlayBink`, are the app's movie player's: `video.rs`), and carry out `ExitGame` — "plays credits and returns the game to the main
+/// menu"; there is no main menu, so the game ends through the orderly shutdown.
 pub(crate) fn script_ui_request_system(world: &World, _dt: f32) {
     use byroredux_scripting::obscript_more::{ExitGameRequest, PendingMenus};
     let mut lines = Vec::new();

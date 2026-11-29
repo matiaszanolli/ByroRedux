@@ -581,18 +581,6 @@ mod roster_tests {
         );
     }
 
-    /// #4755 — the widened roster pin.
-    ///
-    /// The `*Behavior` guard above catches one family; this one closes
-    /// the class that gap came from. Every core component carrying the
-    /// `inspect` serde derive — i.e. every type that *can* go through
-    /// `register_component` — must actually be registered, so the next
-    /// inspectable component either lands with a debug registration or
-    /// fails this test instead of silently half-wiring. `FactionReputation`
-    /// is the one deliberate outsider: it keeps the inspect derive off
-    /// (not part of the save surface) and registers through the
-    /// hand-rolled read-only descriptor above, pinned separately by
-    /// `requested_gameplay_components_are_registered`.
     /// #7183 — components outside `crates/core` carry no `inspect` derive; the ones a save stores
     /// carry a serde derive instead (`SpellList` reached registration that way). Every such component
     /// in `crates/scripting` and `crates/physics` is registered or named below with why it is not,
@@ -668,6 +656,18 @@ mod roster_tests {
         }
     }
 
+    /// #4755 — the widened roster pin.
+    ///
+    /// The `*Behavior` guard above catches one family; this one closes
+    /// the class that gap came from. Every core component carrying the
+    /// `inspect` serde derive — i.e. every type that *can* go through
+    /// `register_component` — must actually be registered, so the next
+    /// inspectable component either lands with a debug registration or
+    /// fails this test instead of silently half-wiring. `FactionReputation`
+    /// is the one deliberate outsider: it keeps the inspect derive off
+    /// (not part of the save surface) and registers through the
+    /// hand-rolled read-only descriptor above, pinned separately by
+    /// `requested_gameplay_components_are_registered`.
     #[test]
     fn every_inspectable_component_is_registered() {
         let registrations = byroredux_core::source_scan::production_text(include_str!("registration.rs"));

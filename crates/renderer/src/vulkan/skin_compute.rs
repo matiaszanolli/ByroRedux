@@ -359,26 +359,6 @@ pub fn skin_slot_capacity_stale(slot_vertex_count: u32, mesh_vertex_count: u32) 
     slot_vertex_count != mesh_vertex_count
 }
 
-/// GPU pre-skinning compute pipeline.
-///
-/// Owns the pipeline + descriptor-set layout + descriptor pool. Slot
-/// allocation (per skinned mesh) goes through `create_slot` and
-/// returns an opaque `SkinSlot` the caller hands back to `dispatch`.
-/// Lifecycle: pipeline lives for the renderer's lifetime; slots live
-/// for the skinned mesh's lifetime.
-///
-/// Buffer bindings (input vertex SSBO + per-frame bone palette) are
-/// cached per-FIF on each [`SkinSlot`] via
-/// `SkinSlot::descriptor_bindings`. `dispatch` compares the live
-/// `(input, palette)` pair against the cached key for `frame_index`;
-/// on match it skips `vkUpdateDescriptorSets` entirely — bind, push,
-/// and dispatch are the entire critical path in steady state. On
-/// mismatch (cold first-dispatch per FIF or cell-transition global
-/// vertex SSBO rebuild) we emit all three writes and record the new
-/// key. See #1197 / PERF-DIM7-03; pre-fix the dispatch unconditionally
-/// emitted three writes per slot per frame, costing ~1-3 µs per
-/// invocation on NVIDIA regardless of writes-per-call.
-///
 /// The input-vertex SSBO and bone-palette buffer (plus their sizes) bound by
 /// [`SkinComputePipeline::dispatch`]. Groups the buffer/size pairs that travel
 /// together into the dispatch call.
@@ -408,6 +388,26 @@ pub struct SkinPipelineBound<'a> {
     _pipeline: std::marker::PhantomData<&'a SkinComputePipeline>,
 }
 
+/// GPU pre-skinning compute pipeline.
+///
+/// Owns the pipeline + descriptor-set layout + descriptor pool. Slot
+/// allocation (per skinned mesh) goes through `create_slot` and
+/// returns an opaque `SkinSlot` the caller hands back to `dispatch`.
+/// Lifecycle: pipeline lives for the renderer's lifetime; slots live
+/// for the skinned mesh's lifetime.
+///
+/// Buffer bindings (input vertex SSBO + per-frame bone palette) are
+/// cached per-FIF on each [`SkinSlot`] via
+/// `SkinSlot::descriptor_bindings`. `dispatch` compares the live
+/// `(input, palette)` pair against the cached key for `frame_index`;
+/// on match it skips `vkUpdateDescriptorSets` entirely — bind, push,
+/// and dispatch are the entire critical path in steady state. On
+/// mismatch (cold first-dispatch per FIF or cell-transition global
+/// vertex SSBO rebuild) we emit all three writes and record the new
+/// key. See #1197 / PERF-DIM7-03; pre-fix the dispatch unconditionally
+/// emitted three writes per slot per frame, costing ~1-3 µs per
+/// invocation on NVIDIA regardless of writes-per-call.
+///
 pub struct SkinComputePipeline {
     pipeline: vk::Pipeline,
     pipeline_layout: vk::PipelineLayout,
@@ -1000,25 +1000,6 @@ pub fn plan_palette_dispatch(
 const SKIN_PALETTE_PUSH_CONSTANTS_SIZE: u32 =
     std::mem::size_of::<SkinPalettePushConstants>() as u32;
 
-/// M29.5 — GPU bone-palette compute pipeline.
-///
-/// Reads two per-frame SSBOs (`bone_world[]` + `bind_inverses[]`) and
-/// writes the existing bone-palette SSBO that
-/// [`SkinComputePipeline`] (M29.3) + `triangle.vert`'s inline-skinning
-/// path consume. Lifts the per-bone `world × bind_inv` matrix multiply
-/// off the CPU.
-///
-/// Buffer bindings are compared per-FIF on each `dispatch` against
-/// `descriptor_bindings[frame]`; on match the
-/// `vkUpdateDescriptorSets` call is skipped (mirrors
-/// [`SkinComputePipeline`]'s #1197 fix). All three palette-pipeline
-/// buffers (`bone_world`, `bind_inverses`, `palette`) are fixed
-/// handles for the renderer lifetime today, so steady-state hits the
-/// cache every frame after the first MAX_FRAMES_IN_FLIGHT-frame
-/// warm-up. The per-frame fence at `draw_frame`'s top guarantees
-/// previous-frame use of `descriptor_sets[frame]` is complete before
-/// we rewrite, so no external sync is needed.
-///
 /// The three buffer/size pairs ([bone-world], [bind-inverse], [palette]) bound
 /// by [`SkinPaletteComputePipeline::dispatch`]. Groups the buffer arguments
 /// that travel together into the dispatch call.
@@ -1069,6 +1050,24 @@ impl PaletteDispatchBuffers {
     }
 }
 
+/// M29.5 — GPU bone-palette compute pipeline.
+///
+/// Reads two per-frame SSBOs (`bone_world[]` + `bind_inverses[]`) and
+/// writes the existing bone-palette SSBO that
+/// [`SkinComputePipeline`] (M29.3) + `triangle.vert`'s inline-skinning
+/// path consume. Lifts the per-bone `world × bind_inv` matrix multiply
+/// off the CPU.
+///
+/// Buffer bindings are compared per-FIF on each `dispatch` against
+/// `descriptor_bindings[frame]`; on match the
+/// `vkUpdateDescriptorSets` call is skipped (mirrors
+/// [`SkinComputePipeline`]'s #1197 fix). All three palette-pipeline
+/// buffers (`bone_world`, `bind_inverses`, `palette`) are fixed
+/// handles for the renderer lifetime today, so steady-state hits the
+/// cache every frame after the first MAX_FRAMES_IN_FLIGHT-frame
+/// warm-up. The per-frame fence at `draw_frame`'s top guarantees
+/// previous-frame use of `descriptor_sets[frame]` is complete before
+/// we rewrite, so no external sync is needed.
 pub struct SkinPaletteComputePipeline {
     pipeline: vk::Pipeline,
     pipeline_layout: vk::PipelineLayout,
@@ -1523,9 +1522,6 @@ mod tests {
 
     // ── #643 / MEM-2-1 — SkinSlot LRU eviction predicate ────────────
 
-    /// Active this frame: idle = 0, must NOT evict regardless of
-    /// threshold. Catches a "fence-post" off-by-one where current ==
-    /// last_used wraps to a huge unsigned value via subtraction.
     /// #4294 — a live entity that never reaches the skin dispatch keeps a
     /// current stamp and is never reaped; a despawned one stops being
     /// stamped and ages out on the ordinary idle threshold.
@@ -1552,6 +1548,9 @@ mod tests {
         );
     }
 
+    /// Active this frame: idle = 0, must NOT evict regardless of
+    /// threshold. Catches a "fence-post" off-by-one where current ==
+    /// last_used wraps to a huge unsigned value via subtraction.
     #[test]
     fn should_evict_keeps_active_slot() {
         assert!(!should_evict_skin_slot(

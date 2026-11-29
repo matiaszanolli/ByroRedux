@@ -165,8 +165,6 @@ pub fn resolve_color_keys(
     resolve_color_keys_at(scene, interp_idx, sampling)
 }
 
-/// ControlledBlock-free core of [`resolve_color_keys`]. Reused by the
-/// mesh-embedded controller path (#261).
 /// A single time-0 colour key from an interpolator's static pose value, or
 /// an empty Vec when any component is non-finite / FLT_MAX-sentinel — the
 /// genuine "no pose authored here" encoding. See #3328.
@@ -180,6 +178,8 @@ fn static_color_pose(r: f32, g: f32, b: f32) -> Vec<AnimColorKey> {
     }]
 }
 
+/// ControlledBlock-free core of [`resolve_color_keys`]. Reused by the
+/// mesh-embedded controller path (#261).
 pub fn resolve_color_keys_at(
     scene: &NifScene,
     mut interp_idx: usize,

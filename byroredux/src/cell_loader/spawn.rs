@@ -503,20 +503,6 @@ pub(crate) fn count_spawnable_nif_lights(
         .count()
 }
 
-/// Sanitise a placement-time light radius before it reaches the GPU
-/// `position_radius.w` slot. A non-positive value would zero the
-/// shader's `effectiveRange = radius * 4.0` attenuation window
-/// (light contributes nothing) AND collapse the shadow-ray jitter
-/// disk to the dead 1.5u floor (RT-9 / #672 — penumbra degenerates
-/// to a hard point shadow if the light ever crosses the
-/// `contribution >= 0.001` gate).
-///
-/// `EXTERIOR_CELL_UNITS` (4096) matches the cell-scale fallback
-/// already used at the NIF-direct spawn site for ambient / directional
-/// placeholders without an authored radius. Authored Bethesda XCLL
-/// radii are 256–4096 units, so this default is a "covers the cell"
-/// net, not a typical value — a malformed LIGH record that ships
-/// `radius=0` becomes visible rather than silently invisible.
 #[inline]
 /// Has a Papyrus `Disable()` been recorded against this placement?
 ///
@@ -626,6 +612,20 @@ pub(crate) fn scripted_motion_type(
         .and_then(|state| state.override_for(local))
 }
 
+/// Sanitise a placement-time light radius before it reaches the GPU
+/// `position_radius.w` slot. A non-positive value would zero the
+/// shader's `effectiveRange = radius * 4.0` attenuation window
+/// (light contributes nothing) AND collapse the shadow-ray jitter
+/// disk to the dead 1.5u floor (RT-9 / #672 — penumbra degenerates
+/// to a hard point shadow if the light ever crosses the
+/// `contribution >= 0.001` gate).
+///
+/// `EXTERIOR_CELL_UNITS` (4096) matches the cell-scale fallback
+/// already used at the NIF-direct spawn site for ambient / directional
+/// placeholders without an authored radius. Authored Bethesda XCLL
+/// radii are 256–4096 units, so this default is a "covers the cell"
+/// net, not a typical value — a malformed LIGH record that ships
+/// `radius=0` becomes visible rather than silently invisible.
 pub(crate) fn light_radius_or_default(radius: f32) -> f32 {
     if radius > 0.0 {
         radius
@@ -634,20 +634,6 @@ pub(crate) fn light_radius_or_default(radius: f32) -> f32 {
     }
 }
 
-/// Spawn entities for every mesh / light / collision in a pre-parsed NIF
-/// with a parent REFR transform applied. Each NIF sub-mesh has its own
-/// local transform from the scene graph which composes on top of the
-/// REFR placement transform. `cached` is produced by
-/// `parse_and_import_nif` and shared across all placements of the same
-/// model via `Arc`.
-///
-/// `mesh_cache_key` is the lowercased model path used to dedup GPU
-/// uploads across REFR placements (#879). When `Some`, the mesh
-/// uploader first asks `MeshRegistry::acquire_cached` for an existing
-/// handle (refcount-bumped) and only falls through to a fresh upload
-/// on a miss. `None` keeps the legacy fresh-upload-per-call path —
-/// callers that don't share placements (terrain-tile / single-NIF CLI
-/// view) keep the old shape.
 /// Stamp the FO4+ weapon-mod attach graph (`AttachPoints` /
 /// `ChildAttachConnections`) from a cache entry onto a placement-root
 /// entity. A no-op for the dominant non-modular case (both `None`). Split
@@ -672,6 +658,20 @@ pub(super) fn stamp_attach_components(
     }
 }
 
+/// Spawn entities for every mesh / light / collision in a pre-parsed NIF
+/// with a parent REFR transform applied. Each NIF sub-mesh has its own
+/// local transform from the scene graph which composes on top of the
+/// REFR placement transform. `cached` is produced by
+/// `parse_and_import_nif` and shared across all placements of the same
+/// model via `Arc`.
+///
+/// `mesh_cache_key` is the lowercased model path used to dedup GPU
+/// uploads across REFR placements (#879). When `Some`, the mesh
+/// uploader first asks `MeshRegistry::acquire_cached` for an existing
+/// handle (refcount-bumped) and only falls through to a fresh upload
+/// on a miss. `None` keeps the legacy fresh-upload-per-call path —
+/// callers that don't share placements (terrain-tile / single-NIF CLI
+/// view) keep the old shape.
 #[tracing::instrument(
     name = "spawn_placed_instances",
     skip_all,

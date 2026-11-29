@@ -1484,10 +1484,6 @@ mod tests {
         );
     }
 
-    /// The scheme table is the single place a game's object-LOD support is
-    /// declared. Oblivion stays `None` (its `DistantLOD\*.lod` placement
-    /// lists are `placement_lod`'s, a genuinely different shape); FO3/FNV
-    /// moved off `None` under #3321.
     /// DLOD-OBJ-002 -- a baked level-4 quad that straddles the resident boundary draws the triangles of its
     /// non-resident cells and none of the resident ones.
     #[test]
@@ -1511,6 +1507,10 @@ mod tests {
         assert_eq!(drop_holed_triangles(&positions, &[0, 1, 99], to_world, 0, 0, 0xFFFF), vec![0, 1, 99]);
     }
 
+    /// The scheme table is the single place a game's object-LOD support is
+    /// declared. Oblivion stays `None` (its `DistantLOD\*.lod` placement
+    /// lists are `placement_lod`'s, a genuinely different shape); FO3/FNV
+    /// moved off `None` under #3321.
     #[test]
     fn object_lod_scheme_table() {
         // The scheme / tree-support rows moved to `lod_family_table_covers_every_game` (DLOD-GATE-008).

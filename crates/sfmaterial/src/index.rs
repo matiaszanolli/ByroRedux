@@ -1937,8 +1937,6 @@ mod tests {
         assert_eq!(mat.emissive_enabled, None);
     }
 
-    /// The chunk list of the unmutated synthetic CDB, with the position
-    /// of the DBFileIndex instance (the first OBJT) handy.
     /// The error inside an `AtInstance` naming the DBFileIndex (#7175); panics on anything else.
     fn at_the_index(err: Error) -> Error {
         match err {
@@ -1947,6 +1945,8 @@ mod tests {
         }
     }
 
+    /// The chunk list of the unmutated synthetic CDB, with the position
+    /// of the DBFileIndex instance (the first OBJT) handy.
     fn mutable_chunks() -> (SyntheticCdbChunks, usize) {
         let chunks = synthetic_cdb_chunks("Data\\Textures\\widget_color.DDS");
         let dbfile = chunks

@@ -122,6 +122,15 @@ pub(super) fn destroy_staging_buffer(
     }
 }
 
+/// Render-extent VRAM the depth pair holds, per pixel (#3992 / #3993).
+///
+/// `depth_image` and `depth_history_image`, both created by
+/// [`create_depth_resources`] at the render extent, both single-buffered
+/// rather than per-frame-in-flight. [`find_depth_format`] selects
+/// `D32_SFLOAT` and `depth_capture_record_copy` has refused anything else
+/// since #3570, so 4 B/px each.
+pub(crate) const DEPTH_BYTES_PER_PIXEL: u32 = 2 * 4;
+
 /// Query the physical device for a supported depth format.
 ///
 /// #948 / REN-D4-NEW-02 — restricted to pure-depth formats. The packed
@@ -135,15 +144,6 @@ pub(super) fn destroy_staging_buffer(
 /// renderer surface needs stencil, the packed format must come back
 /// with separate stencil-layout transitions (VK_KHR_separate_depth_
 /// stencil_layouts, Vulkan 1.2+).
-/// Render-extent VRAM the depth pair holds, per pixel (#3992 / #3993).
-///
-/// `depth_image` and `depth_history_image`, both created by
-/// [`create_depth_resources`] at the render extent, both single-buffered
-/// rather than per-frame-in-flight. [`find_depth_format`] selects
-/// `D32_SFLOAT` and `depth_capture_record_copy` has refused anything else
-/// since #3570, so 4 B/px each.
-pub(crate) const DEPTH_BYTES_PER_PIXEL: u32 = 2 * 4;
-
 pub(super) fn find_depth_format(
     instance: &ash::Instance,
     physical_device: vk::PhysicalDevice,
@@ -480,11 +480,6 @@ pub(super) fn create_render_pass(
     Ok(render_pass)
 }
 
-/// Create one main framebuffer per frame-in-flight slot. Each framebuffer
-/// binds that slot's HDR + normal + motion + mesh_id + raw_indirect +
-/// albedo views + the two FSR masks, plus the shared depth view.
-///
-/// All the color view slices must have the same length (MAX_FRAMES_IN_FLIGHT).
 /// The per-frame G-buffer color views (parallel slices, each of length
 /// `MAX_FRAMES_IN_FLIGHT`) bound by [`create_main_framebuffers`].
 #[derive(Clone, Copy)]
@@ -507,6 +502,11 @@ pub(super) struct GBufferViews<'a> {
     pub transparency_views: &'a [vk::ImageView],
 }
 
+/// Create one main framebuffer per frame-in-flight slot. Each framebuffer
+/// binds that slot's HDR + normal + motion + mesh_id + raw_indirect +
+/// albedo views + the two FSR masks, plus the shared depth view.
+///
+/// All the color view slices must have the same length (MAX_FRAMES_IN_FLIGHT).
 pub(super) fn create_main_framebuffers(
     device: &ash::Device,
     render_pass: vk::RenderPass,

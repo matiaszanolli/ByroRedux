@@ -398,14 +398,6 @@ impl ConsoleCommand for LightAttenCommand {
     }
 }
 
-/// `exposure [auto|fixed [<val>]|ev <stops>|speed <sec>]` — Stage 1
-/// (RENDERING-PLAN.md) live control of the color-pipeline exposure, for the
-/// controlled bench and A/B captures. With no args, prints the current
-/// state.
-///
-/// Mutates the `ExposureTuning` resource; the draw loop pushes it into the
-/// renderer before the next `draw_frame`, so changes land within a frame.
-/// Pair with `--bench-hold` + `byro-dbg`.
 /// `fog.haze` — inspect or retune the exterior haze floor (VLM-SH-010 / VLM-SH-011).
 ///
 /// The floor is an engine-supplied minimum outdoor extinction that makes sunlight shafts read on clear
@@ -463,6 +455,14 @@ impl ConsoleCommand for FogHazeCommand {
     }
 }
 
+/// `exposure [auto|fixed [<val>]|ev <stops>|speed <sec>]` — Stage 1
+/// (RENDERING-PLAN.md) live control of the color-pipeline exposure, for the
+/// controlled bench and A/B captures. With no args, prints the current
+/// state.
+///
+/// Mutates the `ExposureTuning` resource; the draw loop pushes it into the
+/// renderer before the next `draw_frame`, so changes land within a frame.
+/// Pair with `--bench-hold` + `byro-dbg`.
 pub(crate) struct ExposureCommand;
 impl ConsoleCommand for ExposureCommand {
     fn name(&self) -> &str {
@@ -779,28 +779,6 @@ impl ConsoleCommand for DoorListCommand {
     }
 }
 
-/// `script.activate <entity_id>` — M47.0 Phase 4 emit site for
-/// [`ActivateEvent`].
-///
-/// Inserts an `ActivateEvent { activator: player }` marker component
-/// on the named entity. Consumed by every script that handles
-/// `OnActivate` — today, the [`papyrus_demo::rumble_on_activate_system`]
-/// is the canonical consumer, but downstream M47.0 demos
-/// (quest_advance, mg07_door, …) drain the same marker.
-///
-/// This command is the diagnostic frontend for the same canonical
-/// `ActivateEvent` consumed by normal E-key interaction.
-///
-/// Usage: `script.activate <entity_id>` — entity_id matches what
-/// `entities` / `prid` print.
-///
-/// The `activator` field on the inserted marker is filled with the
-/// [`PlayerEntity`] resource when present (so scripts that gate on
-/// "activator == player" still match), or `EntityId(0)` as a benign
-/// fallback when no PlayerEntity has been inserted (test fixtures).
-///
-/// [`ActivateEvent`]: byroredux_scripting::ActivateEvent
-/// [`papyrus_demo::rumble_on_activate_system`]: byroredux_scripting::papyrus_demo::rumble_on_activate_system
 /// XCT-RPT-001 / XCT-RPT-002 (#6852, #6854) — `actor.where <entity|0xREFR>`:
 /// where an actor is now and its cross-cell travel state (PRD §3): `routing
 /// via door entity <id> toward <cell>`, `offscreen, arrives at day <d>
@@ -1074,6 +1052,28 @@ impl ConsoleCommand for NavPathCommand {
     }
 }
 
+/// `script.activate <entity_id>` — M47.0 Phase 4 emit site for
+/// [`ActivateEvent`].
+///
+/// Inserts an `ActivateEvent { activator: player }` marker component
+/// on the named entity. Consumed by every script that handles
+/// `OnActivate` — today, the [`papyrus_demo::rumble_on_activate_system`]
+/// is the canonical consumer, but downstream M47.0 demos
+/// (quest_advance, mg07_door, …) drain the same marker.
+///
+/// This command is the diagnostic frontend for the same canonical
+/// `ActivateEvent` consumed by normal E-key interaction.
+///
+/// Usage: `script.activate <entity_id>` — entity_id matches what
+/// `entities` / `prid` print.
+///
+/// The `activator` field on the inserted marker is filled with the
+/// [`PlayerEntity`] resource when present (so scripts that gate on
+/// "activator == player" still match), or `EntityId(0)` as a benign
+/// fallback when no PlayerEntity has been inserted (test fixtures).
+///
+/// [`ActivateEvent`]: byroredux_scripting::ActivateEvent
+/// [`papyrus_demo::rumble_on_activate_system`]: byroredux_scripting::papyrus_demo::rumble_on_activate_system
 pub(crate) struct ScriptActivateCommand;
 impl ConsoleCommand for ScriptActivateCommand {
     fn name(&self) -> &str {

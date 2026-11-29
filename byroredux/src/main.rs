@@ -1453,14 +1453,6 @@ impl App {
         }
     }
 
-    /// #5409 — the one teardown every path that LEAVES the dialogue page
-    /// runs: the open line's OnEnd fragment dispatches and the selection
-    /// clears ([`end_open_conversation`]). Takes the page flag rather
-    /// than the UI state so the decision is testable headless; callers
-    /// sample it BEFORE their visibility flip — after the flip,
-    /// `dialogue_menu_visible` already reads false and the guard is
-    /// dead. The page's Close button, Escape and the Inventory key all
-    /// funnel through here now.
     /// Leave the open conversation, on whichever surface it is (the native page or the dialogue
     /// movie, GUI-PAGE-004): the shared teardown, then the movie's layer closes.
     fn leave_open_dialogue(&mut self) {
@@ -1480,6 +1472,14 @@ impl App {
         }
     }
 
+    /// #5409 — the one teardown every path that LEAVES the dialogue page
+    /// runs: the open line's OnEnd fragment dispatches and the selection
+    /// clears ([`end_open_conversation`]). Takes the page flag rather
+    /// than the UI state so the decision is testable headless; callers
+    /// sample it BEFORE their visibility flip — after the flip,
+    /// `dialogue_menu_visible` already reads false and the guard is
+    /// dead. The page's Close button, Escape and the Inventory key all
+    /// funnel through here now.
     fn leave_dialogue_page(world: &World, dialogue_page_visible: bool) {
         if dialogue_page_visible {
             crate::systems::npc_dialogue::end_open_conversation(world);

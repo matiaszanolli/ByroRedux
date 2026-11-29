@@ -532,10 +532,6 @@ pub(crate) fn ltex_icon_texture_path(icon: &str) -> String {
     }
 }
 
-/// Parse LTEX (Landscape Texture) records.
-///
-/// FO3/FNV: LTEX has a TNAM sub-record pointing to a TXST form ID.
-/// Oblivion: LTEX has an ICON sub-record with a direct texture path.
 /// Everything the LTEX walk extracts, keyed by LTEX FormID (#6048 bundled
 /// the out-maps so a new field is one more member, not one more parameter
 /// threaded through the recursion).
@@ -553,6 +549,10 @@ pub(crate) struct LtexTables {
     pub(crate) havok: HashMap<u32, super::LandscapeTextureHavok>,
 }
 
+/// Parse LTEX (Landscape Texture) records.
+///
+/// FO3/FNV: LTEX has a TNAM sub-record pointing to a TXST form ID.
+/// Oblivion: LTEX has an ICON sub-record with a direct texture path.
 pub(crate) fn parse_ltex_group(
     reader: &mut EsmReader,
     end: usize,

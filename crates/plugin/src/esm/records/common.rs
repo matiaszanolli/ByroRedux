@@ -265,7 +265,6 @@ fn read_lstring_in(file: crate::esm::StringsFile, data: &[u8]) -> String {
     read_zstring(data)
 }
 
-/// Find a sub-record by 4-char type code and return its data slice.
 /// Remap a raw plugin-local FormID into global space, leaving `0` (no
 /// FormID / null ref) untouched.
 ///
@@ -320,6 +319,7 @@ pub fn remap_efid(raw: u32, game: GameKind, remap: &Option<FormIdRemap>) -> u32 
     remap_fid(raw, remap)
 }
 
+/// Find a sub-record by 4-char type code and return its data slice.
 pub fn find_sub<'a>(subs: &'a [SubRecord], code: &[u8; 4]) -> Option<&'a [u8]> {
     subs.iter()
         .find(|s| &s.sub_type == code)

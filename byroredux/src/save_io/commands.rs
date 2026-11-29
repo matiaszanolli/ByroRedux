@@ -611,11 +611,6 @@ pub(crate) fn quickload_latest(world: &World) -> CommandOutput {
     CommandOutput::lines(rejected)
 }
 
-/// Execute queued player actions after the scheduler has joined.
-///
-/// The queue guard is dropped before either command starts, so it never joins
-/// the save registry/component lock set. FIFO order makes a quicksave followed
-/// by quickload deterministic within one frame.
 /// How many ticks a queued quicksave waits for pending actor moves (SAVE-4) before it saves anyway.
 pub(crate) const MAX_SAVE_DEFERRALS: u32 = 3;
 
@@ -626,6 +621,11 @@ pub(crate) fn player_save_actions_pending(world: &World) -> bool {
     world.try_resource::<PendingPlayerSaveActions>().is_some_and(|pending| !pending.queued().is_empty())
 }
 
+/// Execute queued player actions after the scheduler has joined.
+///
+/// The queue guard is dropped before either command starts, so it never joins
+/// the save registry/component lock set. FIFO order makes a quicksave followed
+/// by quickload deterministic within one frame.
 pub(crate) fn execute_pending_player_save_actions(
     world: &World,
 ) -> Vec<(PlayerSaveAction, CommandOutput)> {

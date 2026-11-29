@@ -437,12 +437,6 @@ fn parse_cell_skyrim_extended_subrecords() {
     assert_eq!(cell.water_height, None);
 }
 
-/// #2698 / #5484 — interior CELL XCRI pair entries must be promoted into
-/// the same global FormID space as the REFR record headers they suppress,
-/// and each pair must keep its combined-mesh hash (the per-bake un-skip
-/// key). Raw self index 1 is loaded at slot 2 so an identity-only
-/// implementation fails this fixture. The XPRI sibling stays empty: XPRI
-/// is the previs participant list, not the baked-ref list (#5484).
 /// #7121 — FO76's `XCRI` has u64 counts, 8-byte meshes and 16-byte references
 /// (`wbDefinitionsFO76.pas:8069-8085`); read at FO4's shape it mismatched and
 /// was dropped on every vanilla cell.
@@ -486,6 +480,12 @@ fn parse_cell_fo76_xcri_reads_its_wide_entries() {
     assert_eq!(cell.absorbed_ref_bakes, vec![(0x0200_0101, 0x0000_0BEE)]);
 }
 
+/// #2698 / #5484 — interior CELL XCRI pair entries must be promoted into
+/// the same global FormID space as the REFR record headers they suppress,
+/// and each pair must keep its combined-mesh hash (the per-bake un-skip
+/// key). Raw self index 1 is loaded at slot 2 so an identity-only
+/// implementation fails this fixture. The XPRI sibling stays empty: XPRI
+/// is the previs participant list, not the baked-ref list (#5484).
 #[test]
 fn parse_cell_xcri_pairs_remap_and_keep_their_bake_hash() {
     let mut sub_data = Vec::new();

@@ -2048,9 +2048,6 @@ fn the_vertex_lane_scanner_recognises_the_shapes_it_exists_to_catch() {
 
 // ── GpuMaterial GLSL ↔ Rust field-order cross-check (#1657 / SF-D8-01) ──
 
-/// Normalize an identifier so snake_case and camelCase spellings of the
-/// same field collapse to one key: strip every `_`, lowercase the rest.
-/// `emissive_mult` and `emissiveMult` both → `emissivemult`.
 /// #3983 (REN-2026-09-06-D17-01) — the specular-AA filter takes screen-space
 /// derivatives, so it must be evaluated in the widest control flow its inputs
 /// allow, never inside the per-light loop.
@@ -3195,6 +3192,9 @@ fn perturb_normal_grad_path2_guards_raw_and_projected_lengths() {
     );
 }
 
+/// Normalize an identifier so snake_case and camelCase spellings of the
+/// same field collapse to one key: strip every `_`, lowercase the rest.
+/// `emissive_mult` and `emissiveMult` both → `emissivemult`.
 fn normalize_ident(s: &str) -> String {
     s.chars()
         .filter(|c| *c != '_')
@@ -8103,13 +8103,6 @@ fn camera_ubo_members_describe_dof_w_as_the_history_mode() {
     );
 }
 
-/// #4903 — the density field's affinity factor composes the BTXT base first
-/// and mixes each splat lane over it in the terrain diffuse loop's order
-/// (`a = base; a = mix(a, aff[i], w[i])`), exactly like `triangle.frag`'s
-/// splat blend. The pre-#4903 form normalised by painted weight and
-/// substituted a fabricated 0.15 for the unpainted base, so 30% dirt over
-/// tundra read as *pure* dirt (0.15) while the terrain showed 70% tundra,
-/// and `LSnow01` bases grew 7.5x their authored grass.
 /// #6735 - the blade tier's grass colour composes exactly like the terrain's ordered mix and like
 /// `byroGcAffinity`: the BTXT base first, then one ordered mix per splat lane in lane order, indexed through
 /// the same vec4-pair split, with lanes that name no coloured record dropping out (not pulling toward black).
@@ -8290,6 +8283,13 @@ fn local_gust_rust_and_glsl_mirrors_use_the_same_numbers_in_the_same_order() {
     assert!(!constants(&rust).is_empty(), "the constant scan found nothing - the prefixes drifted");
 }
 
+/// #4903 — the density field's affinity factor composes the BTXT base first
+/// and mixes each splat lane over it in the terrain diffuse loop's order
+/// (`a = base; a = mix(a, aff[i], w[i])`), exactly like `triangle.frag`'s
+/// splat blend. The pre-#4903 form normalised by painted weight and
+/// substituted a fabricated 0.15 for the unpainted base, so 30% dirt over
+/// tundra read as *pure* dirt (0.15) while the terrain showed 70% tundra,
+/// and `LSnow01` bases grew 7.5x their authored grass.
 #[test]
 fn groundcover_affinity_composes_the_base_in_diffuse_loop_order() {
     let density = include_str!("../../../shaders/include/groundcover_density.glsl");

@@ -418,10 +418,6 @@ fn insert_missing_sinks<T: byroredux_core::ecs::Component>(
     }
 }
 
-/// Convert a NIF animation clip (byroredux_nif types) to a core animation clip (glam types).
-///
-/// Channel names are interned into `pool` at conversion time so the animation
-/// hot path can use `FixedString` (integer comparison, zero allocation). #340.
 /// Clamp a raw `NiControllerSequence.frequency` to a playback rate the
 /// animation clock can integrate (#3258).
 ///
@@ -554,6 +550,10 @@ mod flip_role_tests {
     }
 }
 
+/// Convert a NIF animation clip (byroredux_nif types) to a core animation clip (glam types).
+///
+/// Channel names are interned into `pool` at conversion time so the animation
+/// hot path can use `FixedString` (integer comparison, zero allocation). #340.
 pub(crate) fn convert_nif_clip(
     nif: &byroredux_nif::anim::AnimationClip,
     pool: &mut StringPool,

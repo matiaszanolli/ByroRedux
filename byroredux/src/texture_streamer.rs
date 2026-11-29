@@ -319,20 +319,6 @@ pub(crate) fn tex_stream_bench_line(
     )
 }
 
-/// M39 TXS-WANT-001/002 — this frame's wanted mip for every streamed texture
-/// a draw references (docs/engine/texture-streaming.md §5.2–§5.3), into
-/// `out` (cleared first; kept by the caller so steady state allocates
-/// nothing). Per draw: the mesh's object-space bound and UV texel density,
-/// scaled by the largest axis of the model matrix; the distance from the
-/// camera to the bound's surface; and
-/// `wanted = floor(log2(width / px_per_uv))`, with
-/// `px_per_uv = viewport_height / (2·tan(fov_y/2)) · world_per_uv · scale / distance`.
-/// A texture's wanted mip is the finest over its instances; one seen only
-/// through the TLAS is wanted one level coarser (the secondary-ray rule,
-/// §5.3). A mesh with degenerate UVs wants no level finer than the floor,
-/// so it contributes nothing. A drawn terrain tile wants its layer textures
-/// at level 0: layer UVs tile by a per-layer scale this estimate does not
-/// model yet.
 /// Every 2D material texture one draw samples at its own UVs: the dedicated
 /// lanes and the whole supplemental array (SMM-GPU-004, #7421). Some lanes
 /// carry a channel selector in bit 31, which is not part of the handle.
@@ -357,6 +343,20 @@ fn material_map_handles(draw: &DrawCommand) -> impl Iterator<Item = TextureHandl
     .map(|handle| handle & !SELECTORS)
 }
 
+/// M39 TXS-WANT-001/002 — this frame's wanted mip for every streamed texture
+/// a draw references (docs/engine/texture-streaming.md §5.2–§5.3), into
+/// `out` (cleared first; kept by the caller so steady state allocates
+/// nothing). Per draw: the mesh's object-space bound and UV texel density,
+/// scaled by the largest axis of the model matrix; the distance from the
+/// camera to the bound's surface; and
+/// `wanted = floor(log2(width / px_per_uv))`, with
+/// `px_per_uv = viewport_height / (2·tan(fov_y/2)) · world_per_uv · scale / distance`.
+/// A texture's wanted mip is the finest over its instances; one seen only
+/// through the TLAS is wanted one level coarser (the secondary-ray rule,
+/// §5.3). A mesh with degenerate UVs wants no level finer than the floor,
+/// so it contributes nothing. A drawn terrain tile wants its layer textures
+/// at level 0: layer UVs tile by a per-layer scale this estimate does not
+/// model yet.
 pub(crate) fn compute_wanted(
     draws: &[DrawCommand],
     ctx: &VulkanContext,

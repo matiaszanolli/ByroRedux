@@ -648,11 +648,6 @@ fn extract_zero_data_size_with_embedded_name_is_ok() {
     assert!(data.is_empty());
 }
 
-/// Regression for #586 (FO4-DIM2-01, sibling) — a BSA with
-/// `folder_count = u32::MAX` must return `InvalidData` from
-/// `open()` before the reader allocates a `Vec::with_capacity`
-/// backing 4 billion folder records. Pre-fix this would abort on
-/// 64-bit targets.
 /// #4661 — a 36-byte BSA declaring 10 M files (under the absolute cap) and
 /// zero folders is structurally empty: the folder records, not the header's
 /// `file_count`, decide what is read. It opened `Ok` with 0 files while
@@ -688,6 +683,11 @@ fn declared_file_count_without_folder_records_reserves_nothing() {
     );
 }
 
+/// Regression for #586 (FO4-DIM2-01, sibling) — a BSA with
+/// `folder_count = u32::MAX` must return `InvalidData` from
+/// `open()` before the reader allocates a `Vec::with_capacity`
+/// backing 4 billion folder records. Pre-fix this would abort on
+/// 64-bit targets.
 #[test]
 fn malicious_bsa_folder_count_u32_max_rejected() {
     use std::io::Write;

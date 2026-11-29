@@ -14,10 +14,6 @@ pub struct SwapchainState {
     pub extent: vk::Extent2D,
 }
 
-/// Queries surface capabilities and picks the best format, present mode, and extent.
-/// `old_swapchain`: pass the previous swapchain handle for atomic handoff
-/// during recreation (avoids flicker on some platforms). Pass `null()` for
-/// initial creation.
 /// The instance/device/surface handles a swapchain build queries against.
 /// Groups the five Vulkan handles that travel together into
 /// [`create_swapchain`].
@@ -35,6 +31,10 @@ pub struct SwapchainSurfaceCtx<'a> {
     pub surface: vk::SurfaceKHR,
 }
 
+/// Queries surface capabilities and picks the best format, present mode, and extent.
+/// `old_swapchain`: pass the previous swapchain handle for atomic handoff
+/// during recreation (avoids flicker on some platforms). Pass `null()` for
+/// initial creation.
 pub fn create_swapchain(
     ctx: SwapchainSurfaceCtx,
     indices: QueueFamilyIndices,

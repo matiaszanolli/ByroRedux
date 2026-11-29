@@ -832,17 +832,17 @@ impl MagicEffectAccumulator {
         }
     }
 
+    /// The shortest `EFIT` body this game's layout is read from.
+    fn efit_min_len(&self) -> usize {
+        if self.game == GameKind::Oblivion { OBLIVION_EFIT_LEN } else { EFIT_MIN_LEN }
+    }
+
     /// `EFIT` per game (xEdit): FO3/FNV 20 bytes with an integer magnitude
     /// @0, then area, duration; Oblivion 24 bytes led by the 4-char effect
     /// code, integer magnitude @4; Skyrim/FO4 12 bytes, float magnitude @0.
     /// Pre-#4415 every game's magnitude was read as an `f32`, so an FO3/FNV
     /// spell magnitude of 5 decoded as ~7e-45. Returns (magnitude, area,
     /// duration).
-    /// The shortest `EFIT` body this game's layout is read from.
-    fn efit_min_len(&self) -> usize {
-        if self.game == GameKind::Oblivion { OBLIVION_EFIT_LEN } else { EFIT_MIN_LEN }
-    }
-
     fn decode_efit(&self, data: &[u8]) -> Option<(f32, u32, u32)> {
         let read = |offset: usize| {
             data.get(offset..offset + 4)
@@ -2397,12 +2397,6 @@ mod tests {
         );
     }
 
-    /// #4172 — the documented "no associated item" sentinel (0xFFFFFFFF)
-    /// must bypass the remap: its mod_index byte is 255, which on a
-    /// multi-master remap lands in the suspicious-out-of-range warn arm.
-    /// The old behavior round-tripped the value correctly but logged one
-    /// false warning per no-item MGEF. Pin the sentinel round-trip under
-    /// the same non-identity remap the remap pin above uses.
     /// #7108 — Oblivion DATA @8 is a FormID only under the Summon Weapon / Armor / Creature flags
     /// (bits 16-18, xEdit `wbMGEFFAssocItemDecider`); a Use Actor Value effect's AV index stays raw.
     #[test]
@@ -2444,6 +2438,12 @@ mod tests {
         assert_eq!(chain[0].1, 2);
     }
 
+    /// #4172 — the documented "no associated item" sentinel (0xFFFFFFFF)
+    /// must bypass the remap: its mod_index byte is 255, which on a
+    /// multi-master remap lands in the suspicious-out-of-range warn arm.
+    /// The old behavior round-tripped the value correctly but logged one
+    /// false warning per no-item MGEF. Pin the sentinel round-trip under
+    /// the same non-identity remap the remap pin above uses.
     #[test]
     fn parse_mgef_associated_item_sentinel_bypasses_the_remap() {
         let remap = Some(FormIdRemap::regular(2, vec![0]));
