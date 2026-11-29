@@ -1087,6 +1087,24 @@ pub(crate) fn mix_signature(hash: u64, part: u64) -> u64 {
 mod tests {
     use super::*;
 
+    /// The installed HUD archives of `profile`. `None`, a skip the strict lane refuses, only when
+    /// they are not there; archives that are there must open (#7532). `HudAssets::open_in` only
+    /// warns about a texture archive that does not, so that one is opened here too.
+    fn installed_hud_assets(profile: HudGameProfile, data: &std::path::Path) -> Option<HudAssets> {
+        let [misc, textures] = [profile.misc_bsa, profile.default_textures_bsa].map(|name| data.join(name));
+        if !misc.is_file() || !textures.is_file() {
+            byroredux_plugin::esm::test_paths::require_or_skip(&format!(
+                "the {} HUD archives {} and {}",
+                profile.label,
+                misc.display(),
+                textures.display()
+            ));
+            return None;
+        }
+        Archive::open(&textures.to_string_lossy()).expect("the installed HUD texture archive opens");
+        Some(HudAssets::open_in(profile, data).expect("the installed HUD menu archive opens"))
+    }
+
     /// M65 (SNK-HUD-003) — the vanilla sneak element, rendered from the
     /// installed corpus with no indicator and then with `view`; `None` when
     /// the archives are missing.
@@ -1095,7 +1113,7 @@ mod tests {
         data: std::path::PathBuf,
         view: byroredux_native_ui::StealthIndicatorView,
     ) -> Option<SneakFrames> {
-        let assets = HudAssets::open_in(profile, &data)?;
+        let assets = installed_hud_assets(profile, &data)?;
         let mut renderer =
             MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
                 .expect("the vanilla HUD loads");
@@ -1128,7 +1146,7 @@ mod tests {
     /// hidden then restored: hiding must change pixels (the bar leaves the frame whole, not just its fill),
     /// and showing it again must restore the frame exactly. `None` when the archives are missing.
     fn hidden_bar_frames(profile: HudGameProfile, data: std::path::PathBuf) -> Option<[Vec<u8>; 3]> {
-        let assets = HudAssets::open_in(profile, &data)?;
+        let assets = installed_hud_assets(profile, &data)?;
         let mut renderer =
             MenuRenderer::load_with_profile(&assets, profile.menu_path, ScreenTraits::new(1280.0, 720.0), profile.menu)
                 .expect("the vanilla HUD loads");
@@ -1168,7 +1186,6 @@ mod tests {
     fn the_oblivion_hud_hides_and_restores_a_bar() {
         let data = byroredux_plugin::esm::test_paths::oblivion_data_dir();
         let Some(frames) = hidden_bar_frames(HudGameProfile::oblivion(), data) else {
-            eprintln!("skip: Oblivion HUD archives not found");
             return;
         };
         assert_a_hidden_bar_leaves_the_frame(frames);
@@ -1179,7 +1196,6 @@ mod tests {
     fn the_fnv_hud_hides_and_restores_a_bar() {
         let data = byroredux_plugin::esm::test_paths::fnv_data_dir();
         let Some(frames) = hidden_bar_frames(HudGameProfile::fallout_nv(), data) else {
-            eprintln!("skip: FNV HUD archives not found");
             return;
         };
         assert_a_hidden_bar_leaves_the_frame(frames);
@@ -1194,7 +1210,6 @@ mod tests {
             look: byroredux_native_ui::StealthIndicatorLook::Label("[HIDDEN]".into()),
         };
         let Some(frames) = sneak_frames(HudGameProfile::fallout_nv(), data, view) else {
-            byroredux_plugin::esm::test_paths::require_or_skip("the FNV Misc and Textures archives");
             return;
         };
         let stray = changed_pixels(&frames.baseline, &frames.hidden);
@@ -1213,7 +1228,6 @@ mod tests {
             look: byroredux_native_ui::StealthIndicatorLook::Eye,
         };
         let Some(frames) = sneak_frames(HudGameProfile::oblivion(), data, view) else {
-            byroredux_plugin::esm::test_paths::require_or_skip("the Oblivion Misc and Textures archives");
             return;
         };
         // #7001 — the grafted reticle adds nothing until the eye lights: a
@@ -1539,6 +1553,7 @@ mod tests {
     fn a_mod_roots_loose_menu_files_layer_over_the_vanilla_archives() {
         let data = byroredux_plugin::esm::test_paths::fnv_data_dir();
         if !data.join("FalloutNV.esm").is_file() {
+            byroredux_plugin::esm::test_paths::require_or_skip(&data.join("FalloutNV.esm").display().to_string());
             return;
         }
         let tmp = tempfile::tempdir().unwrap();

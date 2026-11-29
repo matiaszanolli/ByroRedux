@@ -6,23 +6,32 @@
 //! ```bash
 //! cargo test -p byroredux-scripting --test oblivion_ability_real_data -- --ignored --nocapture
 //! ```
-//! Skips gracefully (passing) when the game data isn't present.
-
-use std::path::PathBuf;
+//! Skips gracefully (passing) when the game data isn't present; `BYROREDUX_REQUIRE_GAME_DATA=1` fails instead.
 
 use byroredux_plugin::esm::reader::{GameKind, GlobalSlot};
 use byroredux_plugin::esm::records::{EsmIndex, SpellType};
 use byroredux_plugin::esm::test_paths;
 use byroredux_scripting::magic::canonical_spell;
 
+mod common;
+
+/// The parsed `Oblivion.esm` with its actor values installed. `None`, a skip the strict lane
+/// refuses, only when the master is not there; one that is there must load (#7532).
 fn oblivion_index() -> Option<EsmIndex> {
-    let dir = std::env::var(test_paths::OBLIVION_ENV).unwrap_or_else(|_| test_paths::OBLIVION_DEFAULT.into());
-    let bytes = std::fs::read(PathBuf::from(dir).join("Oblivion.esm")).ok()?;
-    let mut index = byroredux_plugin::esm::parse_esm(&bytes).ok()?;
+    let path = test_paths::oblivion_esm();
+    if !path.is_file() {
+        common::require_or_skip("Oblivion.esm", &path.display());
+        eprintln!("SKIP: Oblivion.esm not found at {}", path.display());
+        return None;
+    }
+    let bytes = std::fs::read(&path).expect("read Oblivion.esm");
+    let mut index = byroredux_plugin::esm::parse_esm(&bytes).expect("Oblivion.esm parses");
     assert_eq!(index.game, GameKind::Oblivion);
     // The loader gives the engine's records the lowest slot no record occupies.
-    let free = (0u8..=0xfb).find(|slot| !index.record_types.keys().any(|id| (id >> 24) as u8 == *slot))?;
-    index.install_oblivion_actor_values(GlobalSlot::Regular(free)).ok()?;
+    let free = (0u8..=0xfb)
+        .find(|slot| !index.record_types.keys().any(|id| (id >> 24) as u8 == *slot))
+        .expect("Oblivion.esm leaves a load-order slot free");
+    index.install_oblivion_actor_values(GlobalSlot::Regular(free)).expect("the Oblivion actor values install");
     Some(index)
 }
 
@@ -30,7 +39,6 @@ fn oblivion_index() -> Option<EsmIndex> {
 #[ignore = "needs Oblivion.esm on disk"]
 fn oblivion_abilities_that_fortify_a_skill_modify_the_installed_value() {
     let Some(index) = oblivion_index() else {
-        eprintln!("SKIP: Oblivion.esm not found");
         return;
     };
     let sneak = index.actor_value_form_id("Sneak").expect("Sneak installed");

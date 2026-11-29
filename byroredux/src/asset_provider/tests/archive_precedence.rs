@@ -27,6 +27,58 @@ fn fo4_data_dir() -> std::path::PathBuf {
     std::path::PathBuf::from("/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data")
 }
 
+/// #7532 — a real-data test that finds its input missing must say so through `require_or_skip`,
+/// and one whose input is there must not turn a failure to load it into a skip. This pins the
+/// five files that held those forms. Other files in the workspace still return silently.
+///
+/// It reads source because no run can show the difference: on a machine without the game
+/// data a silent skip and a reported one both read `ok`, and with the data neither skips.
+#[test]
+fn the_real_data_tests_fixed_for_7532_do_not_skip_silently() {
+    let sources = [
+        ("archive_precedence.rs", include_str!("archive_precedence.rs")),
+        ("loose_override.rs", include_str!("loose_override.rs")),
+        ("hud.rs", include_str!("../../hud.rs")),
+        ("oblivion_ability_real_data.rs", include_str!("../../../../crates/scripting/tests/oblivion_ability_real_data.rs")),
+        ("player_cast_real_data.rs", include_str!("../../../../crates/scripting/tests/player_cast_real_data.rs")),
+    ];
+    // Split so this file does not contain what it looks for.
+    let silent = [
+        concat!("is_file(){", "return;}"),
+        concat!("is_dir(){", "return;}"),
+        concat!("eprintln!(\"", "skip:"),
+        concat!("parse_esm(&bytes)", ".ok()"),
+    ];
+    for (name, source) in sources {
+        let code: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+        for form in silent {
+            assert!(!code.contains(form), "{name} holds `{form}` again: report the missing input, or fail on the load");
+        }
+    }
+}
+
+/// Whether every file in `names` is in `data`. The first one missing is reported through
+/// `require_or_skip`, so the strict real-data lane fails instead of reporting `ok` (#7532).
+fn installed(data: &std::path::Path, names: &[&str]) -> bool {
+    let Some(missing) = names.iter().find(|name| !data.join(name).is_file()) else {
+        return true;
+    };
+    byroredux_plugin::esm::test_paths::require_or_skip(&data.join(missing).display().to_string());
+    false
+}
+
+/// The base game's `MeshesExtra` and Far Harbor's `- Main`: the archive pair #3637 measured.
+const FO4_COLLIDING_ARCHIVES: [&str; 2] = ["Fallout4 - MeshesExtra.ba2", "DLCCoast - Main.ba2"];
+
+/// A precombine mesh both archives carry with different bytes. The 2026-08-30 install had
+/// 1,681. Finding none fails: the tests that ask would otherwise pass having asserted nothing.
+fn differing_precombine<'a>(base: &byroredux_bsa::Ba2Archive, dlc: &'a byroredux_bsa::Ba2Archive) -> &'a str {
+    dlc.list_files()
+        .into_iter()
+        .find(|f| f.ends_with("_oc.nif") && base.contains(f) && base.extract(f).ok() != dlc.extract(f).ok())
+        .expect("DLCCoast - Main.ba2 re-bakes at least one of MeshesExtra's precombines")
+}
+
 /// The exact real-world shape #3637 measured: `Fallout4 - MeshesExtra.ba2`
 /// (base game) and a DLC's `- Main.ba2` both carry the same precombine
 /// `_oc.nif` path with different bytes — DLC precombine re-bakes silently
@@ -41,24 +93,13 @@ fn fo4_data_dir() -> std::path::PathBuf {
 #[ignore = "needs Fallout 4 game data on disk"]
 fn later_listed_bsa_wins_a_mesh_path_collision() {
     let data = fo4_data_dir();
-    let base_path = data.join("Fallout4 - MeshesExtra.ba2");
-    let dlc_path = data.join("DLCCoast - Main.ba2");
-    if !base_path.is_file() || !dlc_path.is_file() {
+    if !installed(&data, &FO4_COLLIDING_ARCHIVES) {
         return;
     }
-
+    let [base_path, dlc_path] = FO4_COLLIDING_ARCHIVES.map(|name| data.join(name));
     let base = byroredux_bsa::Ba2Archive::open(&base_path).expect("open base MeshesExtra.ba2");
     let dlc = byroredux_bsa::Ba2Archive::open(&dlc_path).expect("open DLCCoast - Main.ba2");
-
-    let dlc_files = dlc.list_files();
-    let Some(&collision) = dlc_files.iter().find(|&&f| {
-        f.ends_with("_oc.nif") && base.contains(f) && base.extract(f).ok() != dlc.extract(f).ok()
-    }) else {
-        // The corpus this was measured against (2026-08-30) had 1,681 such
-        // collisions; if a game update ever removes every last one, skip
-        // rather than fail — this test proves precedence, not corpus shape.
-        return;
-    };
+    let collision = differing_precombine(&base, &dlc);
 
     // Natural invocation order: base game first, DLC after — matching
     // every documented FO4 command line in this repo (`--master` order).
@@ -87,12 +128,10 @@ fn later_listed_bsa_wins_a_mesh_path_collision() {
 #[ignore = "needs Fallout 4 game data on disk"]
 fn count_shadowed_entries_reports_the_collision() {
     let data = fo4_data_dir();
-    let base_path = data.join("Fallout4 - MeshesExtra.ba2");
-    let dlc_path = data.join("DLCCoast - Main.ba2");
-    if !base_path.is_file() || !dlc_path.is_file() {
+    if !installed(&data, &FO4_COLLIDING_ARCHIVES) {
         return;
     }
-
+    let [base_path, dlc_path] = FO4_COLLIDING_ARCHIVES.map(|name| data.join(name));
     let base = Archive::open(&base_path.to_string_lossy()).expect("open base MeshesExtra.ba2");
     let dlc = Archive::open(&dlc_path.to_string_lossy()).expect("open DLCCoast - Main.ba2");
 
@@ -375,7 +414,7 @@ fn activated_args(data: &std::path::Path, archives: &[&str], masters: &[&str], e
 #[ignore = "requires installed Fallout New Vegas Data/"]
 fn an_esm_brings_its_paired_archives_to_every_provider() {
     let data = fnv_data_dir();
-    if !data.join("DeadMoney.esm").is_file() {
+    if !installed(&data, &["DeadMoney.esm"]) {
         return;
     }
     let args = activated_args(&data, &["Fallout - Meshes.bsa"], &["FalloutNV.esm"], "DeadMoney.esm");
@@ -393,19 +432,13 @@ fn an_esm_brings_its_paired_archives_to_every_provider() {
 #[ignore = "needs Fallout 4 game data on disk"]
 fn a_paired_archive_outranks_the_listed_archives() {
     let data = fo4_data_dir();
-    let base_path = data.join("Fallout4 - MeshesExtra.ba2");
-    let dlc_path = data.join("DLCCoast - Main.ba2");
-    if !base_path.is_file() || !dlc_path.is_file() {
+    if !installed(&data, &FO4_COLLIDING_ARCHIVES) {
         return;
     }
+    let [base_path, dlc_path] = FO4_COLLIDING_ARCHIVES.map(|name| data.join(name));
     let base = byroredux_bsa::Ba2Archive::open(&base_path).expect("open base MeshesExtra.ba2");
     let dlc = byroredux_bsa::Ba2Archive::open(&dlc_path).expect("open DLCCoast - Main.ba2");
-    let dlc_files = dlc.list_files();
-    let Some(&collision) = dlc_files.iter().find(|&&f| {
-        f.ends_with("_oc.nif") && base.contains(f) && base.extract(f).ok() != dlc.extract(f).ok()
-    }) else {
-        return;
-    };
+    let collision = differing_precombine(&base, &dlc);
     let args = activated_args(&data, &["Fallout4 - MeshesExtra.ba2"], &["Fallout4.esm"], "DLCCoast.esm");
     let resolved = build_texture_provider(&args).extract_mesh(collision).expect("the collision path resolves");
     assert_eq!(resolved, dlc.extract(collision).unwrap(), "the DLC's paired archive must win over the listed base archive");

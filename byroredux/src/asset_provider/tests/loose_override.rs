@@ -448,6 +448,7 @@ fn a_mod_roots_loose_movie_layers_over_the_skyrim_interface_archive() {
     let data = byroredux_plugin::esm::test_paths::skyrim_se_data_dir();
     let vanilla = data.join("Skyrim - Interface.bsa");
     if !vanilla.is_file() {
+        byroredux_plugin::esm::test_paths::require_or_skip(&vanilla.display().to_string());
         return;
     }
     let tmp = tempfile::tempdir().unwrap();

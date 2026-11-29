@@ -7,8 +7,6 @@
 //! ```
 //! Skips gracefully (passing) when the game data isn't present; `BYROREDUX_REQUIRE_GAME_DATA=1` fails instead.
 
-use std::path::PathBuf;
-
 use byroredux_core::character::SpellCastModel;
 use byroredux_core::ecs::components::ActorValues;
 use byroredux_core::ecs::storage::EntityId;
@@ -32,14 +30,23 @@ const SEARING_GRASP: u32 = 0x000A_97E5;
 /// (`SE37CommandCreature4Expert`).
 const MIRILI: u32 = 0x0007_B21B;
 
+/// The parsed `Oblivion.esm` with its actor values installed. `None`, a skip the strict lane
+/// refuses, only when the master is not there; one that is there must load (#7532).
 fn oblivion_index() -> Option<EsmIndex> {
-    let dir = std::env::var(test_paths::OBLIVION_ENV).unwrap_or_else(|_| test_paths::OBLIVION_DEFAULT.into());
-    let bytes = std::fs::read(PathBuf::from(dir).join("Oblivion.esm")).ok()?;
-    let mut index = byroredux_plugin::esm::parse_esm(&bytes).ok()?;
+    let path = test_paths::oblivion_esm();
+    if !path.is_file() {
+        common::require_or_skip("Oblivion.esm", &path.display());
+        eprintln!("SKIP: Oblivion.esm not found at {}", path.display());
+        return None;
+    }
+    let bytes = std::fs::read(&path).expect("read Oblivion.esm");
+    let mut index = byroredux_plugin::esm::parse_esm(&bytes).expect("Oblivion.esm parses");
     assert_eq!(index.game, GameKind::Oblivion);
     // The loader gives the engine's records the lowest slot no record occupies.
-    let free = (0u8..=0xfb).find(|slot| !index.record_types.keys().any(|id| (id >> 24) as u8 == *slot))?;
-    index.install_oblivion_actor_values(GlobalSlot::Regular(free)).ok()?;
+    let free = (0u8..=0xfb)
+        .find(|slot| !index.record_types.keys().any(|id| (id >> 24) as u8 == *slot))
+        .expect("Oblivion.esm leaves a load-order slot free");
+    index.install_oblivion_actor_values(GlobalSlot::Regular(free)).expect("the Oblivion actor values install");
     Some(index)
 }
 
@@ -62,19 +69,10 @@ fn world_with(index: &EsmIndex, skill: f32) -> (World, EntityId, SpellCastModel)
     (world, player, model)
 }
 
-fn data() -> Option<EsmIndex> {
-    let index = oblivion_index();
-    if index.is_none() {
-        common::require_or_skip("Oblivion.esm", &"the Oblivion data directory");
-        eprintln!("SKIP: Oblivion.esm not found");
-    }
-    index
-}
-
 #[test]
 #[ignore = "needs Oblivion.esm on disk"]
 fn the_models_settings_are_the_masters() {
-    let Some(index) = data() else { return };
+    let Some(index) = oblivion_index() else { return };
     let model = SpellCastModel::OBLIVION.with_gmst(|name| index.game_setting_float(name));
     assert_eq!(model.skill_cost_base, 0.2);
     assert_eq!(model.skill_cost_mult, 1.2);
@@ -92,7 +90,7 @@ fn the_models_settings_are_the_masters() {
 #[test]
 #[ignore = "needs Oblivion.esm on disk"]
 fn cast_cost_follows_the_equation_not_the_stored_cost() {
-    let Some(index) = data() else { return };
+    let Some(index) = oblivion_index() else { return };
     let (world, player, _) = world_with(&index, 33.0);
     let flare = index.spells.get(&FLARE).expect("Flare");
     assert_eq!(flare.cost, 9, "the stored SPIT cost is stale (UESP lists 11)");
@@ -118,7 +116,7 @@ fn cast_cost_follows_the_equation_not_the_stored_cost() {
 #[test]
 #[ignore = "needs Oblivion.esm on disk"]
 fn cast_mastery_is_the_tier_of_the_base_cost() {
-    let Some(index) = data() else { return };
+    let Some(index) = oblivion_index() else { return };
     let (world, player, _) = world_with(&index, 0.0);
     let tier = |spell| player_cast::preview(&world, player, spell).unwrap().tier;
     assert_eq!(tier(FLARE), 0, "Novice");
@@ -131,7 +129,7 @@ fn cast_mastery_is_the_tier_of_the_base_cost() {
 #[test]
 #[ignore = "needs Oblivion.esm on disk"]
 fn a_self_cast_spends_magicka_and_fatigue_on_the_real_master() {
-    let Some(index) = data() else { return };
+    let Some(index) = oblivion_index() else { return };
     // Heat Shell's base cost is 54, an Apprentice spell: at skill 0 (a Novice) it is refused and nothing is spent.
     let (world, player, _) = world_with(&index, 0.0);
     let (magicka, fatigue) = (condition_actor_value_form(&world, 9).unwrap(), condition_actor_value_form(&world, 10).unwrap());
@@ -160,7 +158,7 @@ fn a_self_cast_spends_magicka_and_fatigue_on_the_real_master() {
 #[test]
 #[ignore = "needs Oblivion.esm on disk"]
 fn every_vanilla_spell_carries_cast_data_and_a_finite_cost() {
-    let Some(index) = data() else { return };
+    let Some(index) = oblivion_index() else { return };
     let model = SpellCastModel::OBLIVION.with_gmst(|name| index.game_setting_float(name));
     let (mut spells, mut ranges_known) = (0usize, 0usize);
     for (&form_id, record) in &index.spells {
@@ -184,7 +182,7 @@ fn every_vanilla_spell_carries_cast_data_and_a_finite_cost() {
 #[test]
 #[ignore = "needs Oblivion.esm on disk"]
 fn touch_and_target_resolve_on_the_real_master() {
-    let Some(index) = data() else { return };
+    let Some(index) = oblivion_index() else { return };
     let (mut world, player, _) = world_with(&index, 100.0);
     world.register::<byroredux_scripting::magic_effects::ActiveMagicEffects>();
     let dummy = world.spawn();
@@ -251,7 +249,7 @@ const FAKE_SUMMON_FLESH_ATRONACH: u32 = 0x0004_FC63;
 #[test]
 #[ignore = "needs Oblivion.esm on disk"]
 fn a_script_effects_school_is_its_scit_school() {
-    let Some(index) = data() else { return };
+    let Some(index) = oblivion_index() else { return };
     let model = SpellCastModel::OBLIVION.with_gmst(|name| index.game_setting_float(name));
     let record = &index.spells[&JYGGALAG_AREA_TOUCH];
     assert_eq!(record.editor_id, "SE13LpJyggalag8AreaTouch");
