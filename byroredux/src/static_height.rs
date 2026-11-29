@@ -108,15 +108,15 @@ pub(crate) fn uv_extent(uvs: &[[f32; 2]]) -> f32 {
 
 /// World units per UV unit: `sqrt(world area / UV area)` over the mesh's
 /// triangles, `scale` applied. `None` when the UV area is degenerate.
-pub(crate) fn units_per_uv(mesh: &ImportedMesh) -> Option<f32> {
+pub(crate) fn units_per_uv(geometry: &ImportedMesh, scale: f32) -> Option<f32> {
     let (mut world, mut uv_area) = (0.0f64, 0.0f64);
-    for tri in mesh.indices.as_chunks::<3>().0 {
+    for tri in geometry.indices.as_chunks::<3>().0 {
         let (Some(p), Some(t)) = (
             tri.iter()
-                .map(|&i| mesh.positions.get(i as usize).copied())
+                .map(|&i| geometry.positions.get(i as usize).copied())
                 .collect::<Option<Vec<_>>>(),
             tri.iter()
-                .map(|&i| mesh.uvs.get(i as usize).copied())
+                .map(|&i| geometry.uvs.get(i as usize).copied())
                 .collect::<Option<Vec<_>>>(),
         ) else {
             continue;
@@ -139,7 +139,7 @@ pub(crate) fn units_per_uv(mesh: &ImportedMesh) -> Option<f32> {
     if uv_area <= 1.0e-9 || world <= 0.0 {
         return None;
     }
-    let units = (world / uv_area).sqrt() as f32 * mesh.scale;
+    let units = (world / uv_area).sqrt() as f32 * scale;
     (units.is_finite() && units > 0.0).then_some(units)
 }
 
@@ -242,6 +242,7 @@ pub(crate) fn bind_synthetic_height(
     ctx: &mut VulkanContext,
     tex_provider: &TextureProvider,
     mesh: &ImportedMesh,
+    geometry: &ImportedMesh,
     source: &ImportedMaterial,
     material: &Material,
     textures: &MaterialTextureSet<Option<String>>,
@@ -259,10 +260,10 @@ pub(crate) fn bind_synthetic_height(
     let Some(normal) = textures.normal.as_deref() else {
         return;
     };
-    if !mesh_qualifies(mesh, source, material, Some(normal)) {
+    if !mesh_qualifies(geometry, source, material, Some(normal)) {
         return;
     }
-    let Some(units) = units_per_uv(mesh) else {
+    let Some(units) = units_per_uv(geometry, mesh.scale) else {
         return;
     };
     let Some(cached) = verdict(world, tex_provider, normal) else {
@@ -310,15 +311,17 @@ mod tests {
     /// A 280-unit wall that repeats its texture four times: 70 units per tile.
     #[test]
     fn units_per_uv_is_the_world_span_of_one_tile() {
-        let units = units_per_uv(&quad(280.0, 4.0, 1.0)).unwrap();
+        let geometry = quad(280.0, 4.0, 1.0);
+        let units = units_per_uv(&geometry, 1.0).unwrap();
         assert!((units - 70.0).abs() < 0.01, "{units}");
-        let scaled = units_per_uv(&quad(280.0, 4.0, 2.0)).unwrap();
+        // An alias can use the same arrays with its own scale.
+        let scaled = units_per_uv(&geometry, 2.0).unwrap();
         assert!((scaled - 140.0).abs() < 0.01, "{scaled}");
     }
 
     #[test]
     fn units_per_uv_rejects_a_degenerate_uv_map() {
-        assert!(units_per_uv(&quad(280.0, 0.0, 1.0)).is_none());
+        assert!(units_per_uv(&quad(280.0, 0.0, 1.0), 1.0).is_none());
     }
 
     /// 8 cm of relief (5.6 units) on a 70-unit tile is a slide of 0.08 of the

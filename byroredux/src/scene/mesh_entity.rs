@@ -66,6 +66,9 @@ pub(crate) fn is_hidden_dismemberment_cap(mesh: &ImportedMesh) -> bool {
 /// GPU as `mesh_handle`.
 pub(crate) struct MeshEntitySpawn<'a> {
     pub mesh: &'a ImportedMesh,
+    /// Vertex arrays for this instance. FO4 precombine aliases share the
+    /// representative's arrays while carrying their own placement and material.
+    pub geometry: &'a ImportedMesh,
     /// The raw material to translate: `mesh.material`, or the target of a REFR
     /// material swap on the cell path (#4290).
     pub source_material: &'a ImportedMaterial,
@@ -125,6 +128,7 @@ pub(crate) fn spawn_mesh_entity(
 ) -> EntityId {
     let MeshEntitySpawn {
         mesh,
+        geometry,
         source_material,
         mesh_handle,
         paths,
@@ -187,6 +191,7 @@ pub(crate) fn spawn_mesh_entity(
         ctx,
         tex_provider,
         mesh,
+        geometry,
         source_material,
         &material,
         &textures,
@@ -200,6 +205,7 @@ pub(crate) fn spawn_mesh_entity(
         world,
         entity,
         mesh,
+        geometry,
         source_material,
         placement,
         ResolvedMeshMaterial {
@@ -219,6 +225,7 @@ fn attach_mesh_components(
     world: &mut World,
     entity: EntityId,
     mesh: &ImportedMesh,
+    geometry: &ImportedMesh,
     source_material: &ImportedMaterial,
     placement: MeshPlacement,
     resolved: ResolvedMeshMaterial,
@@ -321,8 +328,8 @@ fn attach_mesh_components(
             texture_handles.textures.flow,
             MeshWaterSource {
                 name: mesh.name.as_deref(),
-                positions: &mesh.positions,
-                indices: &mesh.indices,
+                positions: &geometry.positions,
+                indices: &geometry.indices,
                 position: water.position,
                 rotation: water.rotation,
                 scale: water.scale,
@@ -489,7 +496,7 @@ mod tests {
     ) -> (World, EntityId) {
         let mut world = World::new();
         let entity = world.spawn();
-        attach_mesh_components(&mut world, entity, mesh, source, placement, resolved);
+        attach_mesh_components(&mut world, entity, mesh, mesh, source, placement, resolved);
         (world, entity)
     }
 
@@ -546,6 +553,7 @@ mod tests {
         attach_mesh_components(
             &mut world,
             entity,
+            &mesh,
             &mesh,
             &ImportedMaterial::default(),
             MeshPlacement {
@@ -604,7 +612,7 @@ mod tests {
     /// `static_height::tests::gate_reads_the_carried_material_not_the_meshes_own`;
     /// this pins that the shared step actually passes it.
     #[test]
-    fn the_synthetic_height_gate_is_handed_the_source_material() {
+    fn the_synthetic_height_gate_is_handed_the_source_material_and_geometry() {
         let production =
             byroredux_core::source_scan::production_text(include_str!("mesh_entity.rs"));
         let call = production
@@ -615,6 +623,10 @@ mod tests {
         assert!(
             args.contains("source_material"),
             "bind_synthetic_height must receive source_material: {args}"
+        );
+        assert!(
+            args.contains("geometry"),
+            "bind_synthetic_height must receive the resolved vertex arrays: {args}"
         );
     }
 
@@ -708,6 +720,34 @@ mod tests {
             "the phantom bounds sit at the root transform, min {:?}",
             volume.min
         );
+    }
+
+    #[test]
+    fn precombined_water_alias_uses_shared_triangles_at_its_own_placement() {
+        let geometry = mesh(LARGE_BOUND);
+        let mut alias = geometry.clone();
+        alias.positions.clear();
+        alias.indices.clear();
+        let mut placement = placement();
+        placement.water.position = Vec3::new(500.0, 0.0, 0.0);
+        let mut world = World::new();
+        let entity = world.spawn();
+        attach_mesh_components(
+            &mut world,
+            entity,
+            &alias,
+            &geometry,
+            &alias.material,
+            placement,
+            resolved(Material {
+                is_water_shader: true,
+                ..Default::default()
+            }),
+        );
+
+        let volume = world.get::<WaterVolume>(entity).expect("a measured volume");
+        assert_eq!(volume.min[0], 500.0);
+        assert_eq!(volume.max[0], 510.0);
     }
 
     /// The resolvers run after `MaterialTextureHandles` is attached and read what

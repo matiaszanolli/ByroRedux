@@ -610,15 +610,18 @@ pub(super) struct PlacementCtx<'a> {
 /// Replace one authored alpha-over fog/smoke mesh with an analytic local
 /// medium before any texture upload, raster entity, or BLAS work occurs.
 fn prepare_fog_mesh_instance(
-    pc: &PlacementCtx,
-    mesh: &byroredux_nif::import::ImportedMesh,
+    model_path: Option<&str>,
+    cached: &CachedNifImport,
+    mesh_index: usize,
     paths: &ResolvedMeshPaths,
 ) -> Option<byroredux_core::ecs::FogVolume> {
+    let mesh = &cached.meshes[mesh_index];
+    let geometry = cached.geometry_source(mesh_index);
     let texture_path = paths.textures.base_color.as_deref();
-    let Some(fog_volume) = crate::fog::fog_volume_from_mesh(pc.mesh_cache_key, texture_path, mesh)
+    let Some(fog_volume) = crate::fog::fog_volume_from_mesh(model_path, texture_path, mesh, geometry)
     else {
         if log::log_enabled!(target: "byroredux::fog", log::Level::Debug)
-            && (pc.mesh_cache_key.is_some_and(crate::fog::has_fog_token)
+            && (model_path.is_some_and(crate::fog::has_fog_token)
                 || texture_path.is_some_and(crate::fog::has_fog_token)
                 || mesh.name.as_deref().is_some_and(crate::fog::has_fog_token))
         {
@@ -626,7 +629,7 @@ fn prepare_fog_mesh_instance(
                 target: "byroredux::fog",
                 "authored fog mesh candidate kept on legacy path: model={:?} texture={:?} \
                  name={:?} has_alpha={} dst_blend={} material_kind={}",
-                pc.mesh_cache_key,
+                model_path,
                 texture_path,
                 mesh.name,
                 mesh.material.has_alpha,
@@ -639,7 +642,7 @@ fn prepare_fog_mesh_instance(
     log::debug!(
         target: "byroredux::fog",
         "replaced authored fog mesh with local volume: model={:?} texture={:?} name={:?}",
-        pc.mesh_cache_key,
+        model_path,
         texture_path,
         mesh.name,
     );
@@ -786,7 +789,14 @@ pub(super) fn prepare_mesh_upload_range(
             prepared[sub_mesh_index] = PreparedMeshUpload::FogGroup(volumes.clone());
             continue;
         }
-        if let Some(fog_volume) = prepare_fog_mesh_instance(pc, mesh, &paths[sub_mesh_index]) {
+        // Fog aliases may be prepared in a later streaming batch. Derive
+        // their volumes from the shared arrays before looking for a GPU handle.
+        if let Some(fog_volume) = prepare_fog_mesh_instance(
+            pc.mesh_cache_key,
+            cached,
+            sub_mesh_index,
+            &paths[sub_mesh_index],
+        ) {
             prepared[sub_mesh_index] = PreparedMeshUpload::Fog(fog_volume);
             continue;
         }
@@ -1212,6 +1222,7 @@ pub(super) fn spawn_mesh_instance(
         tex_provider,
         MeshEntitySpawn {
             mesh,
+            geometry,
             source_material,
             mesh_handle,
             // Pre-resolved texture slot paths from the single-lock pre-pass above
@@ -1520,6 +1531,46 @@ mod tests {
             Vec::new(),
             Vec::new(),
         )
+    }
+
+    #[test]
+    fn precombined_fog_alias_uses_shared_vertices_and_its_own_material() {
+        let representative = ImportedMesh::from_geometry(
+            vec![[-20.0, 0.0, -10.0], [20.0, 0.0, -10.0], [20.0, 0.0, 10.0]],
+            vec![[0.6, 0.8, 0.9, 0.5]; 3],
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            vec![0, 1, 2],
+        );
+        let mut alias = representative.clone();
+        alias.material.has_alpha = true;
+        alias.material.dst_blend_mode = 7;
+        alias.material.mat_alpha = 0.4;
+        let texture_path = r"textures\effects\fxmistlow01.dds";
+        let expected = crate::fog::fog_volume_from_mesh(None, Some(texture_path), &alias, &alias)
+            .expect("the original fog mesh converts");
+        let cached = crate::cell_loader::precombined::geometry_only_cached(
+            vec![representative, alias],
+            vec![0, 0],
+        );
+        assert!(cached.meshes[1].positions.is_empty());
+        let mut paths = ResolvedMeshPaths {
+            textures: Default::default(),
+            sources: Default::default(),
+            material_path: None,
+            name_sym: None,
+            source_base_color: None,
+            swapped_material: None,
+        };
+        paths.textures.base_color = Some(texture_path.into());
+
+        assert!(prepare_fog_mesh_instance(None, &cached, 0, &paths).is_none());
+        let fog = prepare_fog_mesh_instance(None, &cached, 1, &paths)
+            .expect("the stripped alias still converts, even when prepared separately");
+        assert_eq!(fog.bounds.unwrap().half_extents, expected.bounds.unwrap().half_extents);
+        assert_eq!(fog.extinction_per_meter, expected.extinction_per_meter);
+        assert_eq!(fog.single_scatter_albedo, expected.single_scatter_albedo);
     }
 
     #[test]

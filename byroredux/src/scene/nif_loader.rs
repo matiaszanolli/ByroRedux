@@ -1369,6 +1369,7 @@ fn spawn_nif_mesh(
         tex_provider,
         MeshEntitySpawn {
             mesh,
+            geometry: mesh,
             source_material: &mesh.material,
             mesh_handle,
             paths: crate::material_translate::ResolvedPaths {

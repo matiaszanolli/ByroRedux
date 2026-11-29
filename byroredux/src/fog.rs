@@ -938,6 +938,7 @@ pub(crate) fn fog_volume_from_mesh(
     model_path: Option<&str>,
     texture_path: Option<&str>,
     mesh: &byroredux_nif::import::ImportedMesh,
+    geometry: &byroredux_nif::import::ImportedMesh,
 ) -> Option<FogVolume> {
     if mesh.material.dst_blend_mode != 7 || !mesh.material.has_alpha {
         return None;
@@ -950,12 +951,12 @@ pub(crate) fn fog_volume_from_mesh(
         return None;
     }
 
-    let first = Vec3::from_array(*mesh.positions.first()?);
+    let first = Vec3::from_array(*geometry.positions.first()?);
     if !first.is_finite() {
         return None;
     }
     let (mut lower, mut upper) = (first, first);
-    for position in &mesh.positions[1..] {
+    for position in &geometry.positions[1..] {
         let position = Vec3::from_array(*position);
         if !position.is_finite() {
             continue;
@@ -980,26 +981,26 @@ pub(crate) fn fog_volume_from_mesh(
         half_extents.z = extrusion;
     }
 
-    let vertex_alpha = if mesh.colors.is_empty() {
+    let vertex_alpha = if geometry.colors.is_empty() {
         1.0
     } else {
-        mesh.colors
+        geometry.colors
             .iter()
             .map(|color| color[3].clamp(0.0, 1.0))
             .sum::<f32>()
-            / mesh.colors.len() as f32
+            / geometry.colors.len() as f32
     };
     let effective_alpha =
         (vertex_alpha * mesh.material.mat_alpha.clamp(0.0, 1.0)).clamp(1.0e-4, 0.98);
     let thickness_m = (2.0 * half_extents.min_element() / WORLD_UNITS_PER_METER).max(0.01);
     let extinction_per_meter = (-(1.0 - effective_alpha).ln() / thickness_m).clamp(0.0, 20.0);
 
-    let vertex_tint = if mesh.colors.is_empty() {
+    let vertex_tint = if geometry.colors.is_empty() {
         Vec3::ONE
     } else {
-        mesh.colors.iter().fold(Vec3::ZERO, |sum, color| {
+        geometry.colors.iter().fold(Vec3::ZERO, |sum, color| {
             sum + Vec3::new(color[0], color[1], color[2])
-        }) / mesh.colors.len() as f32
+        }) / geometry.colors.len() as f32
     };
     let material_tint = Vec3::from_array(mesh.material.diffuse_color).max(Vec3::ZERO);
     let tint = (vertex_tint * material_tint).max(Vec3::ZERO);
@@ -2201,7 +2202,7 @@ mod tests {
         mesh.material.has_alpha = true;
         mesh.material.dst_blend_mode = 7;
         let volume =
-            fog_volume_from_mesh(Some("meshes\\fx\\fxmistlow01.nif"), None, &mesh).unwrap();
+            fog_volume_from_mesh(Some("meshes\\fx\\fxmistlow01.nif"), None, &mesh, &mesh).unwrap();
         let bounds = volume.bounds.unwrap();
         assert_eq!(bounds.shape, FogShape::Box);
         assert!(bounds.half_extents.y >= 4.0);
@@ -2223,6 +2224,7 @@ mod tests {
         assert!(fog_volume_from_mesh(
             Some("meshes\\architecture\\windowpane.nif"),
             Some("textures\\architecture\\window.dds"),
+            &mesh,
             &mesh,
         )
         .is_none());
