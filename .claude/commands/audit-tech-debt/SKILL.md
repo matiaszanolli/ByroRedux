@@ -64,9 +64,12 @@ Tech-debt findings default to **LOW** (see `_audit-severity.md`). Promote only o
    source .claude/commands/audit-tech-debt/prod_loc.sh
    prod_loc_self_test        # must print "prod_loc self-test: ok"
    ```
-   *prod_loc* `<file>` reports 0 for pure-test files (`tests.rs`, `*_tests.rs`, anything under `tests/` — their
-   `#[cfg(test)] mod` gate lives in the parent) and otherwise total LOC minus every `#[cfg(test)]`-gated braced
-   item, counting braces on code only (comments, strings, raw strings and char literals stripped, #4336).
+   *prod_loc* `<file>` reports 0 for pure-test files (`tests.rs`, `*_tests.rs`, anything under `tests/` or a
+   `*_tests/` dir, and the parent-gated files it lists by name — their `#[cfg(test)] mod` gate lives in the
+   parent) and otherwise total LOC minus every braced item gated by `#[cfg(test)]`, `#[cfg(all(test, ..))]` or
+   `#[cfg(any(test, feature = "test-support"))]`, counting braces on code only (comments, strings, raw strings and
+   char literals stripped, #4336). A new test-only file under any other name is counted as production until it
+   is added to the list (#7517).
 6. Snapshot totals so the next audit can diff. `tools/` is in scope (four workspace binaries); `tools/nifskope` is
    vendored and pruned:
    ```bash

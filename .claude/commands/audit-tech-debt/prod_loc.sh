@@ -5,16 +5,22 @@
 #     prod_loc_self_test     # must print "ok" before any figure is trusted
 #     prod_loc crates/renderer/src/vulkan/context/mod.rs
 #
-# Pure-test files by this codebase's own naming convention (`tests.rs` /
-# `*_tests.rs`, or anything under a `tests/` dir) report 0: their
-# `#[cfg(test)] #[path = "..."] mod <name>;` gate lives in the PARENT file that
-# declares them, so no in-file marker exists to detect it from.
+# Pure-test files report 0: their gate lives in the PARENT file that declares
+# them, so no in-file marker exists to detect it from. They are found by this
+# codebase's naming convention (`tests.rs` / `*_tests.rs`, or anything under a
+# `tests/` or `*_tests/` dir) and, for those named otherwise, by a list in
+# `prod_loc` (#7517). The self-test fails if a listed file's parent stops gating
+# it. A NEW test-only file with another name is not detected: it is counted as
+# production until it is added to the list.
 #
-# Everything else: total LOC minus every line inside a `#[cfg(test)]`- (or
-# `#[cfg(all(test, ...))]`-) gated item. A braced item is tracked by brace
-# depth, so scattered test blocks are all excluded; a `;`-terminated item (an
-# external `mod tests;`, a test-only `use`) excludes only its own lines,
-# attributes included. The attribute may be indented (an impl-level test fn).
+# Everything else: total LOC minus every line inside a `#[cfg(test)]`-,
+# `#[cfg(all(test, ...))]`- or `#[cfg(any(test, feature = "test-support"))]`-
+# gated item. The last is for fixtures only dev-dependents enable (#6951); other
+# `any(test, ...)` forms ship in some builds and are counted. A braced item is
+# tracked by brace depth, so scattered test blocks are all excluded; a
+# `;`-terminated item (an external `mod tests;`, a test-only `use`) excludes
+# only its own lines, attributes included. The attribute may be indented (an
+# impl-level test fn).
 #
 # Braces are counted on CODE only (#4336). The previous inline awk counted
 # every `{`/`}` on the line, so braces inside string literals moved the depth
@@ -32,7 +38,10 @@
 
 prod_loc() {
     case "$1" in
-        */tests/*|*tests.rs) echo 0; return ;;
+        */tests/*|*_tests/*|*tests.rs) echo 0; return ;;
+        # Parent-gated under other names; keep in step with the self-test.
+        *byroredux/src/acquisition_scan.rs|*crates/plugin/src/esm/records/test_support.rs) echo 0; return ;;
+        *crates/renderer/src/source_scan.rs|*crates/physics/src/source_scan.rs) echo 0; return ;;
     esac
     awk '
         # Code-only copy of a line. Carries block-comment depth (blk) and
@@ -98,9 +107,12 @@ prod_loc() {
             if (depth <= 0) in_test = 0
             next
         }
-        /^[[:space:]]*#\[cfg\((all\()?test[,)]/ {
+        # code_only drops string literals, so the feature name is read from
+        # the raw line.
+        /^[[:space:]]*#\[cfg\((all\()?test[,)]/ ||
+        (t ~ /^[[:space:]]*#\[cfg\(any\(test, feature = \)\)\]/ && /feature = "test-support"/) {
             pending = 1
-            sub(/^[[:space:]]*#\[cfg\((all\()?test[^]]*\]/, "", t)
+            sub(/^[[:space:]]*#\[cfg\((all\(|any\()?test[^]]*\]/, "", t)
         }
         pending {
             if (t ~ /\{/) {
@@ -172,6 +184,26 @@ mod inspect_tests {
 fn b() {}
 RS
     printf 'fn x() {}\n' > "$dir/pure_tests.rs"
+    # #7517 (a): the test-support gate is excluded; the `any(test, ..)` forms
+    # that ship, and the attribute quoted in a comment, are not.
+    cat > "$dir/any_gates.rs" <<'RS'
+fn a() {}
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    pub fn open() -> &'static str { "{" }
+}
+// #[cfg(any(test, feature = "test-support"))]
+#[cfg(any(test, feature = "debug-server"))]
+fn ships_with_the_debug_server() {}
+#[cfg(any(debug_assertions, test))]
+fn ships_in_debug_builds() {}
+    #[cfg(any(test, feature = "test-support"))]
+    use std::fmt;
+fn b() {}
+RS
+    # #7517 (b): a `*_tests/` directory, under a name the file patterns miss.
+    mkdir "$dir/dispatch_tests"
+    printf 'fn x() {}\n' > "$dir/dispatch_tests/nodes.rs"
 
     # One call per fixture rather than a split "name count" loop: zsh does not
     # word-split unquoted expansions, and this file is sourced from either shell.
@@ -187,6 +219,30 @@ RS
     _prod_loc_expect braces_in_prod.rs 10
     _prod_loc_expect semicolon_items.rs 2
     _prod_loc_expect pure_tests.rs 0
+    _prod_loc_expect any_gates.rs 7
+    _prod_loc_expect dispatch_tests/nodes.rs 0
+
+    # #7517 (c): each file listed by name reports 0, and its parent still gates
+    # it. Paths are from the repo root, where the audit runs this.
+    _prod_loc_expect_listed() {   # $1 = file, $2 = declaring parent, $3 = module
+        if [ "$(prod_loc "$1")" != 0 ]; then
+            echo "prod_loc self-test FAILED: listed test-only file $1 is counted" >&2
+            fail=1
+        fi
+        if ! awk -v name="$3" '
+            $0 ~ "^(pub(\\([a-z]+\\))? )?mod " name ";" && prev == "#[cfg(test)]" { found = 1 }
+            { prev = $0 }
+            END { exit !found }
+        ' "$2"; then
+            echo "prod_loc self-test FAILED: $2 no longer gates mod $3 behind #[cfg(test)]" >&2
+            fail=1
+        fi
+    }
+    _prod_loc_expect_listed byroredux/src/acquisition_scan.rs byroredux/src/main.rs acquisition_scan
+    _prod_loc_expect_listed crates/plugin/src/esm/records/test_support.rs \
+        crates/plugin/src/esm/records/mod.rs test_support
+    _prod_loc_expect_listed crates/renderer/src/source_scan.rs crates/renderer/src/lib.rs source_scan
+    _prod_loc_expect_listed crates/physics/src/source_scan.rs crates/physics/src/lib.rs source_scan
     rm -rf "$dir"
     [ "$fail" = 0 ] && echo "prod_loc self-test: ok"
     return $fail
