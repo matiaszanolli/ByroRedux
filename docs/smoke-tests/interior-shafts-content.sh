@@ -40,8 +40,8 @@
 # interior loaded over it), not by `--cell`. The free camera spawns on the door it came through and arrives on the
 # partner door; `door.list` names the loaded doors with the cell each leads to, so the way back in is the nearest door
 # whose destination is the cell under test (not whichever one the camera ray hits: two hangars' doors can stand
-# side by side), with no walking. A cell whose exit door does not lead to
-# an exterior (the Institute, entered by a teleporter) is reported `no-route`, not failed.
+# side by side), with no walking. The exit is picked by exterior destination across the loaded interior.
+# Two Oblivion controls are direct-only (Volumetric Lighting PRD Q17). Any other missing door is `no-route`.
 #
 # The cell list is the sun-path census's (see CELLS); Starfield has no sun-capable or passive volume in any of its
 # 11,985 interiors, so it has no entry.
@@ -55,9 +55,8 @@
 #   BYRO_CLOUD_SEED     repeatable outdoor cloud field (default 0).
 #   BYRO_BENCH_HOLD_FREEZE_SIM=1 pauses world systems during direct-route captures. It can remove moving-actor
 #   depth confounds; use a live-sun positive control alongside it. Door routes require live world systems.
-# Needs xvfb-run or a display, a Vulkan device, python3 with numpy and Pillow, and the games' data (a game whose
-# data is absent is skipped). Exit 0 when every run cell passes, 1 when any fails, 77 when nothing could run
-# or every selected door route is unavailable.
+# Needs xvfb-run or a display, a Vulkan device, python3 with numpy and Pillow, and the games' data.
+# Exit 0 when the selected applicable rows pass, 1 when a row fails, or 77 when no applicable cell boots.
 
 set -euo pipefail
 
@@ -136,7 +135,7 @@ CELLS = [
     ("fo4", "fo4", "zInstituteRotunda", "shaft", "Institute rotunda: 6 LightShaft, Show Sky"),
     ("fo4", "fo4", "CambridgePD01", "shaft", "Cambridge police station: 6 LightShaft, Show Sky"),
     ("fo4", "fo4", "UniversityPoint01", "shaft", "University Point: 4 LightShaft, Show Sky"),
-    ("sky", "skyrim_se", "AbandonedShackInterior", "gap", "Abandoned Shack: Show Sky, 4 sunlight LIGH, no medium"),
+    ("sky", "skyrim_se", "AbandonedShackInterior", "gap", "Abandoned Shack: Show Sky, 4 sunlight LIGH, no sun-capable medium"),
 ]
 SEALED = [
     # Controls: no sun path in the census.
@@ -154,6 +153,10 @@ SEALED = [
     ("fo4", "fo4", "Vault111Cryo", "sealed", "Vault 111"),
 ]
 CELLS += SEALED
+DIRECT_ONLY = {
+    "TestCave01": "its only linked door leads to TestCave02, with no path from an exterior",
+    "WarehouseCaveGeneric": "no authored cross-cell teleport door",
+}
 
 def games():
     return sorted({c[0] for c in CELLS})
@@ -308,29 +311,32 @@ def applied(logfile):
 
 DOOR_RE = re.compile(r"^\s*([\d.]+)\s+door\s+(\d+)\s+->\s+[0-9A-Fa-f]+\s+(.*)$", re.M)
 
-def doors(port):
+def doors(port, radius=4000):
     """Every loaded teleport door near the camera as (distance, entity, destination label), nearest first
     (`door.list`, read-only). Chosen by destination rather than by the camera ray: two doors can stand side by
     side (the Nellis hangars' exterior doors are 112 units from each other) and the ray takes whichever it hits."""
     # byro-dbg prints a reply inside quotes, so the closing one lands on the last row's label.
-    return [(float(d), int(e), lab.strip().rstrip('"')) for d, e, lab in DOOR_RE.findall(dbg(port, "door.list 4000"))]
+    return [(float(d), int(e), lab.strip().rstrip('"')) for d, e, lab in DOOR_RE.findall(dbg(port, f"door.list {radius}"))]
 
 def through_door(port, logfile, want=None):
-    """`door.teleport` a door and wait for the transition to be applied: the nearest one, or with `want` the nearest
-    whose destination is the interior `want`. Returns (destination, why): the destination label the console
+    """Take the nearest door to an exterior, or the nearest door back into the interior `want`.
+    Returns (destination, why): the destination label the console
     resolved, or None and the reason."""
     # An exterior streams its doors in after the transition lands, so the one asked for is polled for.
     deadline = time.time() + (DOOR_WAIT_S if want else 0)
     while True:
-        found = doors(port)
-        if want:
-            found = [d for d in found if d[2].lower() == f"interior '{want.lower()}'"]
+        if want is None:
+            # The exit may be on the other side of the loaded interior. `door.teleport` takes
+            # the loaded entity directly, so use the entire cell when choosing the exit.
+            found = [d for d in doors(port, radius=1_000_000) if d[2].startswith("exterior ")]
+        else:
+            found = [d for d in doors(port) if d[2].lower() == f"interior '{want.lower()}'"]
         if found or time.time() >= deadline:
             break
         time.sleep(5)
     if not found:
         if not want:
-            return None, "no door in reach"
+            return None, "no loaded door leads to an exterior"
         seen = ", ".join(sorted({d[2] for d in doors(port)})) or "none"
         return None, f"no door in reach leads to {want} (doors loaded: {seen})"
     door = found[0][1]
@@ -351,8 +357,8 @@ def door_round_trip(port, logfile, cell):
     side. Returns (record fields, None) when the interior was reached by an exterior-to-interior transition."""
     out_dest, why = through_door(port, logfile)
     if out_dest is None:
-        # No door to take is a property of the cell; a transition that never landed is a failed run.
-        return None, ("no-route" if why == "no door in reach" else "invalid", why)
+        # Preserve the absence of a loaded exit as a route result. A transition that never landed is invalid.
+        return None, ("no-route" if why == "no loaded door leads to an exterior" else "invalid", why)
     if not out_dest.startswith("exterior"):
         return None, ("no-route", f"the exit door leads to {out_dest}, not an exterior")
     # The transition is already confirmed applied; an exterior is not asked for a stable entity count (streaming,
@@ -487,10 +493,15 @@ def run_cell(i, game, profile, cell, role, note):
 records = []
 for i, (game, profile, cell, role, note) in enumerate(CELLS):
     print(f"[{game}] {cell} ({role}) ...", flush=True)
-    try:
-        rec = run_cell(i, game, profile, cell, role, note)
-    except Exception as e:  # a cell that cannot be driven is a result, not a crash
-        rec = {"game": game, "cell": cell, "role": role, "note": note, "status": "error", "why": repr(e)}
+    if ROUTE == "door" and cell in DIRECT_ONLY:
+        rec = {"game": game, "cell": cell, "role": role, "note": note, "route": ROUTE,
+               "status": "N/A", "why": DIRECT_ONLY[cell]}
+    else:
+        try:
+            rec = run_cell(i, game, profile, cell, role, note)
+        except Exception as e:  # a cell that cannot be driven is a result, not a crash
+            rec = {"game": game, "cell": cell, "role": role, "note": note, "route": ROUTE,
+                   "status": "error", "why": repr(e)}
     records.append(rec)
     (OUT / "results.json").write_text(json.dumps(records, indent=1))
     print("   ", rec.get("status"), json.dumps(rec.get("best", rec.get("inventory", rec.get("why", "")))), flush=True)
@@ -514,15 +525,15 @@ if not INVENTORY_ONLY:
             print(f"  {r.get('status','?'):4s} {r['game']:4s} {r['cell']:26s} {r['role']:6s} {r.get('why','')}")
     print()
     if ROUTE == "door":
-        print("VLM-INT-004 (door transition): every result above was reached out through the cell's exit door and back "
-              "in through the exterior door; `no-route` is a cell whose exit door does not lead to an exterior.")
+        print("VLM-INT-004 (door transition): measured cells were reached through their exterior entry door. "
+              "`N/A` marks an owner-approved direct-only control. `no-route` is an incomplete route.")
     else:
         print("VLM-INT-004 (door transition): not exercised on this route; run with BYRO_INTERIOR_ROUTE=door.")
     print("Pass count per game:")
     for g in games():
         run = [r for r in records if r["game"] == g]
         if run:
-            counted = [r for r in run if r["role"] != "gap" and r.get("status") != "no-route"]
+            counted = [r for r in run if r["role"] != "gap" and r["status"] != "N/A"]
             gaps = [r for r in run if r["role"] == "gap"]
             extra = f"  (+{len(gaps)} known gap: {', '.join(r['cell'] + ' ' + r['status'] for r in gaps)})" if gaps else ""
             if counted or gaps:
@@ -530,11 +541,9 @@ if not INVENTORY_ONLY:
 print(f"Captures, logs and results.json: {OUT}")
 if INVENTORY_ONLY:
     sys.exit(0)
-ran = [r for r in records if r.get("status") not in ("boot-failed", "boot-timeout")]
-if not ran:
+applicable = [r for r in records if r["status"] != "N/A"]
+if not any(r["status"] not in ("boot-failed", "boot-timeout") for r in applicable):
     sys.exit(77)
-counted = [r for r in ran if r["role"] != "gap" and r.get("status") != "no-route"]
-if not counted and any(r.get("status") == "no-route" for r in ran):
-    sys.exit(77)
-sys.exit(0 if all(r.get("status") == "PASS" for r in counted) else 1)
+sys.exit(0 if all(r["status"] in ("GAP-OPEN", "GAP-CLOSED") if r["role"] == "gap"
+                  else r["status"] == "PASS" for r in applicable) else 1)
 PY

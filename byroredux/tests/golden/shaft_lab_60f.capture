@@ -1,7 +1,8 @@
 # Invocation the sibling golden PNG was captured with (#3849).
 # Regenerate both together: BYROREDUX_REGEN_GOLDEN=1 cargo test --release \
 #   -p byroredux -- --ignored golden
-# Refreshed 2026-11-18 after reversed-Z depth and TAA silhouette changes.
+# Refreshed 2026-11-29 after the direct-light and exterior sky-probe specular
+# changes (RLT-IBL-011 and RLT-IBL-001 to -004).
 # RTX 4070 Ti, driver 580.178.04, BYRO_CLOUD_SEED=0.
 frames=60
 --bench-mode

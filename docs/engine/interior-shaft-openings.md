@@ -6,6 +6,9 @@ It is the evidence for [VLM-INT-001 / -006](../prd/volumetric-lighting.md) so fa
 base-ESM census and the live engine disagree. The design and the findings behind it are in
 [Interior Godrays Status](interior-godrays-status.md).
 
+The 2026-11-29 recheck adds [live converter ratios by placed reference](#live-beam-converter-fixture-coverage-2026-11-29)
+and the [Nellis aperture geometry inventory](#nellis-hangar-aperture-geometry-2026-11-29).
+
 ## How an entry was made
 
 1. Boot the cell held open: `byroredux --esm <Game.esm> --cell <Cell> --bsa … --bench-hold`, with
@@ -121,6 +124,39 @@ indoor sunlight is authored as `LIGH` placements and is counted separately.
   - **Starfield**: 0 of 1 (`Activator_LightBeamTall01` imports no mesh from its NIF; its geometry lives outside it).
   - Fallout 3 / FNV as above (22 of 22 and 22 of 24).
 
+## Live beam converter fixture coverage, 2026-11-29
+
+On release build `090381767`, the denominator in each fixture is the set of
+base-master placed beam REFRs selected by the `baked_beam_census` model-path
+filter (`lightbeam` or `godray`). The numerator counts distinct members of
+that set that own a live `FogVolume`. Run `entities FogVolume` in the held
+fixture, then `mesh.info <entity>` to resolve each volume's REFR up its
+parent chain. Joining by FormID excludes other fog in the cell and counts
+only one conversion when a placed beam emits several volumes.
+
+| Game | Live fixture | Converted / placed REFRs | Base-master census | Listed DLC census |
+|---|---|---:|---:|---:|
+| Oblivion | `WarehouseCaveGeneric` | 52 / 52 | 1,259 | — |
+| Fallout 3 | `Tenpenny01` | 103 / 103 | 6,434 | 0 |
+| Fallout: New Vegas | `Vault11a`, `SLAbandonedShack03INT`, three Nellis hangars | 14 / 14, 5 / 5, 24 / 24 | 3,265 | 43 |
+| Skyrim SE | `Mzulft03` | 0 / 1 | 1 | 8 |
+| Fallout 4 | `DBTechHighSchool01`, `ConcordMuseum01` | 83 / 83, 25 / 26 | 1,963 | 53 |
+| Starfield | `LC135World` (1, 0), `POI070Ext02` | 0 / 1 | 1 | 0 |
+
+The Nellis numerator joins the eight beam parents in each hangar to their
+authored placements. Concord's unmatched REFR is `00061F27`
+(`FluorescentLightBeam.nif`). Its non-inverted enable parent `0009A6AF`
+is initially disabled. The census includes that placement. The live
+engine produced 26 beam-derived volumes there from the other 25
+references. The Starfield boot reached the exterior cell containing
+REFR `000145A2` and returned an empty `FogVolume` listing.
+
+The base and DLC columns sum the [published per-master census](#placed-beam-census-every-title-and-official-dlc-vlm-int-006-denominators-measured-2026-11-07)
+across interior and exterior placements. Each title's fraction applies to
+its named fixtures. Full per-game and DLC live coverage remains open. The
+per-master census parses each plugin separately, so DLC references to beam
+bases defined in another master also need a merged-load-order census.
+
 ## Sun-path census (VLM-INT-001), measured 2026-11-09 (#6727)
 
 `interior_sun_path_census` (ignored test in `byroredux/src/cell_loader/nif_import_registry_tests.rs`, beside
@@ -160,6 +196,212 @@ placement) and `RepLightBeams.nif` (5 `LightShaft` cones), Oblivion `Dungeons\Mi
 
 The census only says what the engine would build. A sun-capable volume is not sun-lit: the loader's design needs a
 clear geometry ray through a real opening (see the handoff). The measurement below finds the split.
+
+## Nellis hangar aperture geometry, 2026-11-29
+
+The [per-aperture inventory](interior-shaft-opening-inventory.csv) covers
+all 96 marked planes in `NellisHangar1`, `NellisHangar1b` and
+`NellisHangar2`. Each cell has eight
+`effects\NVNellisHangarInteriorLightBeam.NIF` placements. For each one,
+`fnv_nellis_hangar_beam_volumes_from_mesh` converts panels 0, 2, 3 and 4
+to one `SkyAperture` and one companion `Homogeneous` medium each.
+The table uses the placed REFR FormID and panel index as its key.
+
+| Cell | Marked apertures | Any outward ray clear at the plane | Clear ray from below through the plane | Clear ray from below toward noon sun |
+|---|---:|---:|---:|---:|
+| `NellisHangar1` | 32 | 18 | 15 | 0 |
+| `NellisHangar1b` | 32 | 18 | 15 | 0 |
+| `NellisHangar2` | 32 | 18 | 15 | 0 |
+
+Each cell had 4,500 rays through the marked footprints. In each, 102 rays
+cleared the modeled interior shell starting at the plane, and 69 still
+cleared starting 600 BU back along the ray. All 69 came from the west
+side of the hangar at oblique angles. Each of the three clear noon
+samples at the plane was already above a covered roof triangle. Tracing
+from below hit the shell 7.36–12.42 BU before those sample points.
+The 15 oblique candidates per cell have evidence of a path through the
+interior shell. One live depth sample per candidate confirmed that
+its first depth lay beyond the plane. Of the 45 candidates sampled
+this way, 42 reached a depth consistent with `Box01:15` in
+`NVNellisHangarInteriorLight.NIF`. The other three had a nearer finite
+depth. All nine noon samples from below reached roof depth before the
+plane. Registering the paths against the separately loaded exterior
+hangars remains open. In Hangar 1 the two door pairs imply translations
+about 136 BU apart when using the exterior hangar's rotation.
+
+For the measurement, boot each cell on release build `090381767` with
+`--bench-hold --fly --upscaler taa --rt-test-no-jitter --window-size 1280x720`
+and `BYRO_BENCH_HOLD_FREEZE_SIM=1`. Get each aperture's local
+`FogVolume.bounds` and `GlobalTransform` with `inspect`. Compose the
+center, orientation and scale in renderer Y-up coordinates. At the
+plane, use the grid of half-extent fractions −0.8, −0.4, 0, 0.4, 0.8
+along local X and −0.65, 0, 0.65 along local Y. For the CSV's zero-based
+sample index, advance X across each row before incrementing Y.
+Trace vertical, the plane normal, the
+noon portal-sun direction `(0.378, 0.914, 0.148)`, and eight compass
+directions at 45° elevation. Keep directions on the outward side of the
+plane. A zero ray count means the direction faced the other way.
+
+Triangle evidence comes from the placed `NVNellisHangarInterior*`
+shell meshes in the shipped BSA archives, using the loader's root
+transform replacement and REFR transform. Two-sided intersections
+check physical shell coverage. Apply the NIF alpha-test threshold to
+the bilinear mip-0 texture sample multiplied by material and vertex
+alpha. Start the plane rays one BU back and stop at the first covering
+triangle. For the rays that clear the shell, repeat from 600 BU back.
+
+For the center-depth comparison, aim at each plane center from 24 BU
+back along pitch 89° and yaw 0°. After each pose change, discard the
+prior depth readback and request a fresh one. Center depths in the live
+buffer agreed with the authored triangles to within 0.05 BU across
+all 96 planes. At the earlier sky-colored roof view in Hangar 1
+(`-18, 500, -400`, yaw 0°, pitch 60°), the center pixel read 1,042.21 BU.
+The center ray reached `000FFCB2`, shape `NVNellisHangarInteriorLeft:2`,
+at 1,041.87 BU. The ray sampled `urbansigns.dds` at alpha 1.0
+against a threshold of 0.2353. The colored strip therefore includes
+covered roof geometry.
+
+Raw readbacks, triangle results and analysis probes are in
+`/tmp/byro-opening-inventory.7aMnqw`. The measured A9 radiance passes
+and the remaining geometry work for the other A9 cells are recorded
+[in the run log](../audits/M55_LIGHTING_GATES_2026-11-15.md).
+
+The [Nellis noon ray trace](../audits/M55_LIGHTING_GATES_2026-11-15.md#nellis-noon-ray-provenance-2026-11-29)
+explains the A9 pass. All sampled sunlit froxels at the scored pose and
+the interior view took the marked-aperture exception despite a covered
+hit on the full sun ray. Disabling that exception reduced both measured
+views to zero qualifying pixels.
+
+## Concord Museum window shaft geometry, 2026-11-29
+
+`window_beam_volume_from_mesh` converts the ten
+`effects\ambient\WindowLightBeam.nif` placements in `ConcordMuseum01`
+into `LightShaft` boxes. None carries a marked plane. In the live GPU
+trace the cell set Show Sky, so the injector used open-sky opaque
+visibility with alpha coverage and skipped the marked-aperture lookup.
+
+The readback probed 27 points per box at local fractions −0.65, 0 and
+0.65 of each half extent. Each point was tested against the live
+acceleration structure toward the noon sun, along both signs of the
+thin local Z axis, and along both signs of the long local Y axis.
+A clear ray had zero alpha-accepted opaque hits within 12,000 BU.
+The glass columns count clear rays that also intersected a glass
+triangle. The two held views and a repeated test agreed on all three
+shared directions and the first-hit mesh identities.
+
+| Beam REFR | World center in Y-up BU | Noon clear / 27 | Noon clear with glass | Thin axis clear +Z / −Z | Long axis clear +Y / −Y | +Y clear with glass | First covering hit from center at noon |
+|---|---|---:|---:|---:|---:|---:|---|
+| `000308E9` | (838.41, 759.63, −88.69) | 3 | 3 | 0 / 0 | 15 / 0 | 15 | Wood panel, 103.6 BU |
+| `000308EA` | (852.09, 766.26, −88.00) | 6 | 0 | 6 / 0 | 19 / 0 | 10 | Wood panel, 69.8 BU |
+| `000308EB` | (838.16, 702.95, 105.87) | 5 | 5 | 0 / 0 | 18 / 0 | 18 | Wood panel, 100.9 BU |
+| `000308EC` | (840.92, 724.43, 105.48) | 5 | 2 | 0 / 0 | 16 / 0 | 13 | Wood panel, 88.1 BU |
+| `000308EF` | (−1271.67, 749.82, 1597.09) | 6 | 0 | 3 / 0 | 6 / 0 | 0 | Plaster ceiling, 123.9 BU |
+| `000308F2` | (835.28, 658.48, 93.14) | 3 | 3 | 0 / 5 | 5 / 0 | 5 | Wood panel, 120.4 BU |
+| `000308F3` | (835.28, 658.48, −91.58) | 2 | 2 | 0 / 6 | 4 / 0 | 4 | Wood panel, 128.3 BU |
+| `00053258` | (852.09, 718.26, 104.00) | 9 | 0 | 6 / 0 | 21 / 0 | 12 | Wood panel, 76.0 BU |
+| `0007BB06` | (836.09, 710.26, −88.00) | 5 | 5 | 0 / 0 | 25 / 0 | 25 | Wood panel, 118.3 BU |
+| `0007BB07` | (844.09, 734.26, −88.00) | 6 | 0 | 0 / 0 | 24 / 0 | 18 | Wood panel, 97.2 BU |
+
+The ten boxes had 50 clear noon rays between them. Twenty of those
+rays, across six boxes, also intersected the glass mesh. Looking
+along each box's +Y axis found at least one clear ray intersecting
+the pane for nine boxes. They all hit the same precombined
+`reswindowglasssheet_d.dds` mesh as reported by `mesh.info` (entity
+6812 in this run). The nearest center blockers for those nine boxes
+were wood panels from the same precombined assembly. The glass
+uses the glass shader and carries the Clutter layer in this build.
+The rays establish a relationship between the beam boxes and the
+interior window assembly. The exterior correspondence is measured below.
+
+Raw per-ray outputs, mesh information and the diagnostic shader for
+the ten-box sweep are in `/tmp/byro-sun-rays.h44qAd`.
+
+### Boarded window at `000308EF`
+
+The separated shaft points toward `0001894C`
+(`BldWoodPSmWallWindow01.nif`), the window wall at
+`(-1280, 640, 1664)` in renderer Y-up BU. The two authored plywood
+placements are `000440DD` and `00044128`. Their positions, rotations
+and 0.75 scale match the precombined meshes that the live rays hit.
+The ray from the shaft center along local +Y hits the first board
+53.90 BU away.
+
+From the room side at `(-1272, 749, 1420)`, yaw 180° and pitch 0°,
+the original A9 binary showed the pane-sized frame with slits between
+the boards. In the 1280×720 depth readback, pixel `(640, 360)` reached
+background through a slit, while `(640, 350)` hit a board at 224.03 BU.
+The diagnostic build cast 2,091 rays from that same origin toward
+a 51×41 grid on `z=1646`, at 2.5 BU horizontal and 4 BU vertical
+spacing. Forty-two rays cleared the opaque scene. Every clear ray
+mapped to a background pixel in the raster depth readback within
+the window frame. The neighboring rays hit the plywood, plaster
+or wood paneling. The clear rays recorded zero glass intersections.
+
+| Previously clear rays rechecked | At the original sample | 64 BU back along the ray | 160 BU back along the ray |
+|---|---:|---:|---:|
+| Noon sun direction | 6 / 6 | 3 / 6 | 0 / 6 |
+| Shaft's local +Y | 6 / 6 | 0 / 6 | 0 / 6 |
+
+At 64 BU back, all six local +Y rays hit the plywood before
+reaching their old sample points. Three noon rays hit the
+plywood at that retreat and the other three still started
+beyond the window's placement plane. At 160 BU back the six noon rays
+hit the floor, ceiling, wall or debris before reaching the
+window. The boarded opening is now localized. The measured
+clear paths from the room are the more nearly horizontal
+slits, and the earlier clear noon samples do not establish a
+path from the room through those slits.
+
+The boarded window still needs an exterior match. Interior doors `00077D22` and
+`0001B94A` are 243.51 BU apart horizontally. Their exterior
+counterparts `0001AC07` and `0001D22F` are 86.76 BU apart, so
+those door positions alone cannot register a rigid transform.
+The installed master places the exterior `ConcordMuseum01.nif`
+as `0001CC81` in Commonwealth `(-14, 16)`. Depth captures, live
+ray readbacks and placement dumps are in
+`/tmp/byro-concord-opening.MkyFoN`.
+
+### Commonwealth facade correspondence, 2026-11-29
+
+The nine shafts at the balcony wall trace to the two arched panes in
+interior wall REFR `0001EEAF` (`BldWoodPSmWallMusCircle01.nif`).
+Its `Object42:10` mesh has two connected panes flanking the load
+door `0001B94A`. The exterior `ConcordMuseum01.nif` has a matching
+pair in `ConcordMuseum01:10 - L1_Mesh:10`, alongside the linked
+exterior door `0001D22F`. That pair is at local `z=1178` in the
+exterior asset. Each pane's width and the pair's 185.28 BU center
+spacing match the interior mesh.
+
+| Pane | Shaft REFRs with a pane intersection | Width, interior / exterior (BU) | Height, interior / exterior (BU) |
+|---|---|---:|---:|
+| Short | `000308EB`, `000308EC`, `000308F2`, `00053258` | 43.25 / 43.25 | 125.66 / 119.50 |
+| Tall | `000308E9`, `000308EA`, `000308F3`, `0007BB06`, `0007BB07` | 43.44 / 43.44 | 134.78 / 128.50 |
+
+The paired panes identify the balcony facade in both cells. A single
+rigid transform cannot match the linked door and both window outlines.
+The interior pane sills are 34.59 BU above the linked door's origin.
+In the exterior they are 49.40 BU below its counterpart. The exterior
+panes are also shorter by 6.16 and 6.28 BU.
+
+In the live Commonwealth scene, the diagnostic sampled nine points
+along the normal into each exterior pane from 24, 96 and 230 BU
+away. All 27 casts per pane hit opaque geometry. The center casts
+from the nearest origin hit the glass plane at 24.00 BU and the
+opaque `concrete01.bgsm` backing at 25.00 BU. The two exterior glass
+surfaces share the interior glass texture. Sampled near the edges,
+the first opaque hit can instead be trim or railing. These results
+establish the facade counterpart and a covered exterior path along
+the measured normal.
+
+The boarded street-facing window is on that same exterior facade.
+Its live planks resolve to `0018EFDA` (`ShackDoorBarricade01Dest.nif`).
+That placement is about 215 BU horizontally from the exterior
+balcony door. The interior boarded window is about 2,729 BU from the
+paired interior door, on an orthogonal wall. The exterior barricade
+also uses distinct geometry from both of the interior plywood
+placements. A corresponding exterior window for `000308EF` remains
+unverified. The shipped mesh comparison, exterior captures and live
+ray readbacks are in `/tmp/byro-concord-exterior.dtheAi`.
 
 ## A9 day / night results (VLM-INT-001 to -003), measured 2026-11-08 and 09 (#6727)
 
@@ -216,12 +458,17 @@ What it shows:
 
 Limits: at most four poses per cell, so a FAIL means no sampled pose showed a change, not that none exists. VLM-INT-004
 (the same pass through an exterior-to-interior door) is run for eight of the nine listed cells; see the section below.
-VLM-INT-001's
-"geometry evidence that it borders outdoors" is not produced beyond Show Sky and the marked plane; the census is
-the volume and flag census, per cell. The census reads the Show Sky flag, which reads 0 for every Starfield interior
-and is unverified there.
+The A9 radiance run measures a lighting response. The separate
+[geometry inventory](#nellis-hangar-aperture-geometry-2026-11-29) records
+the sampled shell paths in Nellis. The census reads the Show Sky flag
+as 0 for every Starfield interior, where that flag remains unverified.
 
 ## A9 through a door (VLM-INT-004), measured 2026-11-09 and 2026-11-10 (#6727)
+
+**Clean-build matrix, 2026-11-29.** The direct and door rows passed on
+`090381767` with the frozen NCR direct check and the live Trinity door
+repeat. The matrix retains the initial failures and both routes' open
+Skyrim gap. [Complete A9 results](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-clean-build-interior-matrix-2026-11-29)
 
 **Current-build update, 2026-11-18.** All nine listed shaft cells pass
 both direct entry and a door round trip, FNV 3/3 and FO4 6/6. Trinity
@@ -229,8 +476,20 @@ Tower exited to Commonwealth `(0,-6)` and returned through a door to
 `TrinityTower01`, with the same named-entity count before and after.
 The door capture's best qualifying region was 0.241% against the 0.1%
 threshold. The earlier no-route observation below is retained as history.
-The outdoor-border geometry evidence remains open.
+The outdoor-border geometry evidence remains open beyond the sampled
+[Nellis interior shell paths](#nellis-hangar-aperture-geometry-2026-11-29).
 [Measurements and captures](../audits/M55_LIGHTING_GATES_2026-11-15.md#current-build-recheck-2026-11-18)
+
+### Direct-only A9 controls
+
+The load-door graph built from the installed `Oblivion.esm` gives
+`TestCave01` a single cross-cell exit. Reference `00015C22` links to
+`00015C23` in `TestCave02`, and the graph has no path to `TestCave01` from
+an exterior worldspace. `WarehouseCaveGeneric` has no cross-cell
+`XTEL` edge. The owner kept both cells as direct-only sealed controls.
+[Volumetric Lighting PRD §10 Q17](../prd/volumetric-lighting.md#10-decisions-required)
+
+### Earlier door measurements
 
 `BYRO_INTERIOR_ROUTE=door docs/smoke-tests/interior-shafts-content.sh` boots each listed cell as before, then takes its own
 exit door out (`door.teleport`, the console frontend of the E-key path) and, from the exterior arrival, the door that

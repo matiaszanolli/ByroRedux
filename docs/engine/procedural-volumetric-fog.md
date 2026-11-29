@@ -953,7 +953,14 @@ The cause was two disagreements between the grid and the tail, both fixed: the g
 
 ### Live beam-converter coverage (VLM-INT-006)
 
-Found on 2026-11-07: the `fxlight` early return in `synth_child.rs` kept every FNV `FXLightBeam*` placement from loading its NIF, so all FNV beam converters measured 0 live until the return was narrowed (`Vault11a` 14 ÷ 14, `SLAbandonedShack03INT` 5 ÷ 5 afterwards). **Denominators, 2026-11-07:** placed beam references for every official master and DLC are in [interior-shaft-openings](interior-shaft-openings.md#placed-beam-census-every-title-and-official-dlc-vlm-int-006-denominators-measured-2026-11-07); Fallout 4 is the one title with many beams in Show Sky cells (657 of 1,604 interior placements), and, from #6774 (2026-11-08), every title has one: FO4 about 100 % (all 9 placed models), Oblivion 92.9 % (the #6731 gate now includes it; 66 volumes live in a 52-placement cell), Skyrim 0 of 1, Starfield 0 of 1 ([interior-shaft-openings](interior-shaft-openings.md)).
+On 2026-11-07 the `fxlight` early return in `synth_child.rs` kept FNV
+`FXLightBeam*` placements from loading their NIFs. Narrowing it restored
+14 of 14 placed conversions in `Vault11a` and 5 of 5 in
+`SLAbandonedShack03INT`. The earlier #6774 test measured the converter
+on extracted mesh models. The [live fixture measurements on 2026-11-29](interior-shaft-openings.md#live-beam-converter-fixture-coverage-2026-11-29)
+join placed REFRs to the volumes they produced, including Fallout 4's
+25 of 26 in `ConcordMuseum01`. Full coverage for the base games and DLC
+populations remains open.
 
 ### Interior shaft dust measurement (VLM-INT-007)
 

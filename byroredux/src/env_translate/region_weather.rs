@@ -604,6 +604,55 @@ mod tests {
         assert!(resolve_interior_region_weather(&none, 6, &no_globals).is_none(), "a region with no Weather table");
     }
 
+    /// VLM-REG-013 (#7426). Supply an ordered master and DLC path list using the platform's
+    /// path-list separator, then run this ignored test with `--nocapture`.
+    #[test]
+    #[ignore = "needs an installed game and DLC: BYROREDUX_REGION_CENSUS_LOAD_ORDER"]
+    fn exterior_cell_climate_dlc_census() {
+        let paths = std::env::var_os("BYROREDUX_REGION_CENSUS_LOAD_ORDER")
+            .expect("set BYROREDUX_REGION_CENSUS_LOAD_ORDER to the ordered plugin paths");
+        let paths: Vec<_> = std::env::split_paths(&paths).collect();
+        let paths: Vec<_> = paths
+            .iter()
+            .map(|path| path.to_str().expect("plugin paths must be UTF-8"))
+            .collect();
+        let _ = env_logger::try_init();
+        let (index, order) = crate::cell_loader::parse_record_indexes_in_load_order(&paths).unwrap();
+        println!("Load order: {}", order.join(", "));
+
+        let mut exterior_cells = 0;
+        let mut climate_overrides = 0;
+        let mut overlaps = 0;
+        for (worldspace, cells) in &index.cells.exterior_cells {
+            exterior_cells += cells.len();
+            for (&(x, y), cell) in cells {
+                let Some(climate) = cell.climate_override else { continue };
+                climate_overrides += 1;
+                let worldspace_form = index.cells.worldspaces[worldspace].form_id;
+                let mut covering_weather: Vec<_> = index
+                    .regions
+                    .values()
+                    .filter(|region| {
+                        region.worldspace_form == Some(worldspace_form)
+                            && region.entries.iter().any(|entry| entry.kind == RegionDataKind::Weather)
+                            && region.covers_cell(x, y)
+                    })
+                    .map(|region| region.form_id)
+                    .collect();
+                covering_weather.sort_unstable();
+                overlaps += usize::from(!covering_weather.is_empty());
+                println!(
+                    "  {worldspace} ({x}, {y}) CELL {:08X}, XCCM {climate:08X}, weather regions {covering_weather:08X?}",
+                    cell.form_id,
+                );
+            }
+        }
+        assert!(exterior_cells > 0, "no exterior cells decoded");
+        println!(
+            "Exterior cells: {exterior_cells}, with XCCM: {climate_overrides}, with XCCM and a weather region: {overlaps}",
+        );
+    }
+
     /// A2 / VLM-REG coverage (PRD §8): over every exterior cell of a real master, the share whose
     /// weather the resolver takes from a region, among the cells a Weather-bearing region polygon
     /// covers. Prints one line per master and the first few cells that do not resolve to a region,

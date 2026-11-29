@@ -705,18 +705,20 @@ inventory or the other remaining PRD gates.
 
 For the opening inventory, a separate paused-world capture in Nellis
 Hangar 1 places the camera at `(-18, 500, -400)`, yaw 0 degrees and pitch
-60 degrees. The finished frame shows an irregular sky opening surrounded
-by the hangar roof and its structural beams, viewed from below. Its
+60 degrees. The finished frame shows an irregular sky-colored strip
+surrounded by the roof and its structural beams, viewed from below. Its
 volumetric-radiance view changes between noon and midnight: the mean RGB
 difference is 2.92 displayed 8-bit levels, versus 0.15 between repeated
 noon captures. These are whole-frame diagnostic comparisons, including
 the UI, not the A9 region metric or a depth-matched shadow measurement.
 The images and run log are under
 `/tmp/byro-vlm-controls-20261119/nellis-interior-verified` and
-`nellis-interior-probe`. This establishes one visible roof opening in
-one hangar; it does not verify every converted aperture or any FO4 cell.
-The same pose in `NellisHangar2` and `NellisHangar1b` also shows a roof
-break, partly obscured by nearby geometry in the latter. Their whole-frame
+`nellis-interior-probe`. The later depth and triangle probe resolved the
+center of that strip to the roof mesh.
+[Nellis aperture geometry](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29)
+
+The same pose in `NellisHangar2` and `NellisHangar1b` also shows the strip,
+partly obscured by nearby geometry in the latter. Their whole-frame
 mean noon-minus-midnight radiance differences are 2.91 and 2.77 levels,
 against repeat-noon differences of 0.20 and 0.19, respectively. Captures
 are in the corresponding `nellis2-interior-verified` and
@@ -743,6 +745,8 @@ This locates a candidate window near the shaft, but the capture has not
 established the transformed fog volume's overlap with that window or a
 clear ray to outdoors. Neither this candidate nor the other nine is yet
 counted as verified under VLM-INT-001.
+The later GPU sweep resolves the ten placed beam references and their
+nearby blockers. [Concord Museum window shaft geometry](../engine/interior-shaft-openings.md#concord-museum-window-shaft-geometry-2026-11-29)
 
 The same probe captured 12 `TrinityTower01` shaft entities and their
 component dumps in `opening-TrinityTower01`. The automatic target views
@@ -766,3 +770,154 @@ installed data mounted read-only. Proton stopped at a Steam client
 assertion before Fallout 4 launched; no original-engine capture was
 obtained. No Steam client was running when checked. The failed probe,
 log and screenshot are in `/tmp/byro-vlm-original-fo4`.
+
+## Exterior shaft lab recheck, 2026-11-29
+
+On the RTX 4070 Ti with driver 580.178.04, the open contrast was 0.1542 at
+55 m and 0.0731 at 90 m. The solid controls were 0.0018 and 0.0009.
+Both repeats had zero contrast noise. The cutout and geometry-hole
+samples were 129.16 and 129.14, within the 2% limit.
+
+The 11-18 golden initially failed on 19.20% of pixels with a maximum
+channel delta of 36. The changed pixels lay mostly on the floor.
+Repeating with the capture's recorded cloud seed produced identical
+pixels. An isolated build with ground irradiance disabled still
+differed on 19.34% of pixels. With ground irradiance disabled, restoring
+the old direct-light specular scale and suppressing the new exterior
+sky-probe specular on dielectrics brought the frame back within two
+levels of the reference. Those two specular changes were introduced by
+`7df904eb9` and `84104564e` for RLT-IBL-011 and RLT-IBL-001 to -004.
+
+The golden was refreshed from the current renderer's capture. A
+subsequent run passed at the existing tolerances with a byte-identical PNG.
+
+## A9 clean-build interior matrix, 2026-11-29
+
+ByroRedux and `byro-dbg` were built from a clean export of
+`0903817678820296224ebedf047fc1040cb25e03`. The engine binary's SHA-256
+is `41e8b977fb95604f19cd0749a273bfbb93cce2a4e94de6f085b53783668d44ad`.
+The run uses isolated Vulkan displays, cloud seed 0, fixed exposure and
+the VLM-INT-002 capture cadence. The door driver selects an exterior exit
+by destination across the loaded interior. Driver hashes, the
+captures, per-pose measurements, and runtime inventories are under
+`/tmp/byro-m55-a9.A8H50C`.
+
+The A9 matrix passed 21 of 21 scored direct rows and 19 of 19 scored
+door rows on this binary, including the allowed frozen NCR direct check
+and the live Trinity Tower door repeat. The initial live batches scored
+20 of 21 and 18 of 19, respectively. Both reported the Skyrim gap as
+open. The two Oblivion controls in Q17 passed direct entry and have
+inapplicable door rows. Percentages below are the qualifying pixel
+shares from each row's best measured pose.
+
+| Game | Cell | Role | Direct entry | Door return |
+|---|---|---|---|---|
+| New Vegas | `NellisHangar1` | shaft | PASS (54.6917%) | PASS (16.0675%) |
+| New Vegas | `NellisHangar1b` | shaft | PASS (19.3612%) | PASS (15.8917%) |
+| New Vegas | `NellisHangar2` | shaft | PASS (14.5212%) | PASS (84.5101%) |
+| Fallout 4 | `ConcordMuseum01` | shaft | PASS (62.0689%) | PASS (99.6833%) |
+| Fallout 4 | `DBTechHighSchool01` | shaft | PASS (3.4605%) | PASS (0.9222%) |
+| Fallout 4 | `TrinityTower01` | shaft | PASS (0.4006%) | FAIL (0.0052%), PASS on repeat (0.1293%) |
+| Fallout 4 | `zInstituteRotunda` | shaft | PASS (99.9957%) | PASS (99.9957%) |
+| Fallout 4 | `CambridgePD01` | shaft | PASS (40.3484%) | PASS (1.7945%) |
+| Fallout 4 | `UniversityPoint01` | shaft | PASS (19.4816%) | PASS (15.3385%) |
+| Skyrim | `AbandonedShackInterior` | gap | GAP-OPEN (0.0000%) | GAP-OPEN (0.0000%) |
+| New Vegas | `RocketLabTop` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| New Vegas | `NCRPrisonBlockB` | sealed | FAIL live (0.4425%), PASS frozen (0.0136%) | PASS (0.0000%) |
+| New Vegas | `2EOVault21GiftShop` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| Oblivion | `AnvilCastleSmugglersCave` | sealed | PASS (0.0088%) | PASS (0.0130%) |
+| Oblivion | `TestCave01` | sealed | PASS (0.0000%) | N/A |
+| New Vegas | `HELIOSOneDeck` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| New Vegas | `HiddenValleyBunker1` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| Fallout 3 | `Tenpenny01` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| Skyrim | `HillgrundsTomb01` | sealed | PASS (0.0000%) | PASS (0.0000%) |
+| Oblivion | `WarehouseCaveGeneric` | sealed | PASS (0.0000%) | N/A |
+| Oblivion | `ImperialSewers03` | sealed | PASS (0.0005%) | PASS (0.0079%) |
+| Fallout 4 | `Vault111Cryo` | sealed | PASS (0.0000%) | PASS (0.0010%) |
+
+The direct `NCRPrisonBlockB` failure occurred on pose 2, `cam.tp 1033`,
+with repeat-noon p99 of 1.0 level. Of the 4,078 qualifying pixels, 4,073
+fell inside the region previously traced to the moving occluder
+(`x=338–428`, `y=597–719`). On the same binary, the PRD's frozen direct
+check passed all four NCR poses. The same target reached at most 0.0136%.
+The paired sun-capable `NellisHangar1` passed at 92.5254% with world
+simulation held and the sun driven by the time commands.
+
+`TrinityTower01` completed both door transitions through Commonwealth
+`(0,-6)`. Both routes listed 6,567 entities, 12 LightShaft volumes and
+47 homogeneous volumes, with identical volume name, profile and center
+multisets. Show Sky and the initial portal radiance matched. The live
+door return sampled all 12 shaft volumes and fell below the 0.1% gate.
+The live repeat took the same exterior route and passed at
+`(1055.56, 1703.04, -2234.31)` with yaw 0 and pitch −0.245 radians.
+Repeat-noon p99 was 2.0 levels at this pose. The state dumps record
+portal radiance of 0.882 per channel at noon and zero at midnight.
+The repeat script also logged camera coordinates and environment state
+before each capture.
+
+## A10 interior lab recheck, 2026-11-29
+
+`interior-godrays.sh` passed on the same clean release binary as A9,
+`090381767`, on an RTX 4070 Ti. The matched 320×180 open-roof and
+sealed-roof captures produced a mean RGB difference of 46.2 levels
+at the center and 22.7 at the side. The center cleared the 25-level
+minimum, and its 23.5-level lead over the side cleared the 15-level
+localization minimum. Mean RGB through the opening was 126.5 against
+37.4 on the adjacent roof. The sealed-roof sky control also passed.
+
+Both captures and the Vulkan logs are in
+`/tmp/byro-m55-a9.A8H50C/a10.aaBRVZ`.
+
+## Nellis noon ray provenance, 2026-11-29
+
+The Nellis Hangar 1 A9 result comes from the authored aperture exception
+added in `0572bfd5a`. The shader finds the nearest marked plane along
+the sun ray. If the full opaque query hits, it accepts the ray when the
+segment up to 24 BU before that plane is clear. An opaque hit beyond
+that cutoff can lie on either side of the marked plane.
+
+The original A9 binary from `090381767` was replayed at the scored
+`cam.tp 259` pose and the interior pose `(-18, 500, -400)`, yaw 0°,
+pitch 60°. The diagnostic binary uses the same source plus GPU
+readback and a switch for the opaque-hit exception. The switch leaves
+the aperture search and ordinary unblocked sun path active. All arms
+used the same held simulation, frozen froxel pattern, fixed exposure,
+1280×720 TAA and noon / midnight / repeat-noon capture procedure.
+The measured sun direction was `(0.37845, 0.91366, 0.14834)`.
+
+| Pose | Original qualifying pixels | Trace with exception | Trace with exception off | Positive direct-sun froxel samples with exception on / off |
+|---|---:|---:|---:|---:|
+| A9 `cam.tp 259` | 92.7409% | 93.9641% | 0.0000% | 5,391 / 0 |
+| Interior view | 33.6984% | 21.8810% | 0.0000% | 1,210 / 0 |
+
+Display percentages use each capture triplet's repeat-noon threshold.
+The interior view's mean noon-minus-midnight difference was 3.09 levels
+on the original and 3.08 with the trace enabled. Repeat-noon noise raised
+the qualifying-pixel threshold from 3.57 to 5.57 levels. Turning off
+the exception reduced mean differences to within 0.006 levels of zero
+at both poses.
+
+The readback samples every fourth X and Y column through all 64 slices
+of the 160×90×64 injector. At the scored pose all 5,391 sampled froxels
+with direct sun used the exception. The first full-ray hit was also
+the first alpha-accepted hit in every case. The same was true of all
+1,210 sunlit samples in the interior view. Fifteen of the scored samples
+and 107 of the interior samples first hit covering geometry before the
+aperture plane, within the 24 BU tolerance.
+
+| Scored froxel | Ray origin in Y-up BU | Beam REFR / panel | Distance to plane | First opaque hit and distance |
+|---|---|---|---:|---|
+| (50, 86, 23) | (−209.94, 832.97, −1468.17) | `001007E4` / 4 | 618.10 | `000FFCB3`, `NVNellisHangarInteriorRightExR01:2`, 623.13 BU |
+| (54, 86, 23) | (−185.18, 827.39, −1475.23) | `001007E4` / 4 | 662.91 | `000FFCB3`, `NVNellisHangarInteriorRightExR01:4`, 659.76 BU |
+| (46, 86, 22) | (−227.56, 857.96, −1430.68) | `001007E4` / 4 | 546.30 | `000FFCB2`, `NVNellisHangarInteriorLeft:2`, 595.72 BU |
+
+These samples came from the brightest tenth of pixels by day/night
+change and were ranked by injected sun luminance times froxel slab
+length. A depth readback at the held camera excluded samples behind
+the visible surface. All three had sun visibility 1.0 despite the
+covering hit. The A9 pass measures the authored-aperture lighting
+response. The [outdoor-border geometry inventory](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29)
+continues to track physical openings.
+
+Frames, shader probe source, binary hashes, instance-to-REFR dumps and
+raw SSBO readbacks are in `/tmp/byro-sun-rays.h44qAd`.

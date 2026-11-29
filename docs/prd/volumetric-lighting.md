@@ -1,6 +1,6 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-11-27). The owner approved revision 38, which folds in review round 3
+**Status**: ACTIVE (2026-11-29). The owner approved revision 38, which folds in review round 3
 (revision 39); revision 40 records the tracking repairs, revision 41 the `env.health` lines and the
 90 m shaft gate, and revision 42 the owner's Q13 decision with the reworded VLM-INT-007, approved at
 revision 43. Revision 44 records the owner's Q14 decision on content shaft contrast, approved at
@@ -8,7 +8,19 @@ revision 45. Revision 46 records the owner naming the five VLM-SH-012 poses and 
 pass bar (Q15), approved at revision 47. Revision 48 records the five poses in the content
 script and its first run, and revision 49 the haze-floor-off run. Revision 50 records the owner accepting
 the haze floor's noon change at those poses (VLM-SH-011 met). Revision 51 links the issue for the
-Oblivion re-measure (#7429). The revision history is §12. This document covers
+Oblivion re-measure (#7429). Revision 52 records the owner's decision on Skyrim
+region-weather precedence (#7425, Q16). Revision 53 records the official DLC
+climate-override census (#7426), the live region-weather crossings (A3),
+the exterior shaft lab recheck (A7) and the Starfield height-fog acceptance
+test (A12). Revision 54 records the two direct-only A9 controls (Q17).
+Revision 55 publishes the clean-build A9 matrix. Revision 56 records the
+passing A10 recheck on the same binary. Revision 57 records the Nellis
+aperture geometry and live beam converter fixture ratios. Revision 58
+records the Nellis noon-ray A/B and the Concord Museum window sweep.
+Revision 59 localizes the boarded window for Concord's tenth shaft.
+Revision 60 records the corresponding balcony panes and their exterior
+backing.
+The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
 combustion solver and the interior godray vertical slice shipped. Statements about
 how an original engine, a record format, a paper or another engine behaves cite
@@ -157,7 +169,7 @@ links the measurement table and the per-area acceptance results, and is then fro
 | 6 | FO4 / FO76 `WTHR` near height range | Shipped | `FogMedium::with_authored_height_range` (#3956); `height_mid` deliberately unread |
 | 7 | FO4 / FO76 `WTHR` far height layer and high-density scale | Open (VLM-HF-003) | Decoded into `WeatherHeightFog`; unread until #6771 settles the semantics |
 | 8 | FO4 / FO76 `XCLL` and `LGTM` height-fog tail | Shipped (VLM-HF-004) | `decode_creation_height_fog_tail` feeds `CellLighting::height_fog` (`esm/cell/walkers.rs`) and `LgtmRecord::height_fog` (`esm/records/misc/world/lighting.rs`); tests `parse_cell_fo4_xcll_decodes_height_fog_tail`, `parse_lgtm_fo4_decodes_height_fog_tail` |
-| 9 | Starfield `XCLL` / `LGTM` height fog | Shipped (VLM-HF-005) | Reaches `FogMedium` through `FogMedium::from_authored_fog`, the near height range only, as VLM-HF-003 allows |
+| 9 | Starfield `XCLL` / `LGTM` height fog | Shipped (VLM-HF-005) | Reaches `FogMedium` through `FogMedium::from_authored_fog`, the near height range only, as VLM-HF-003 allows. A12 exercises the `XCLL` path |
 | 10 | Region weather tables (`RDWT`) | Shipped (VLM-REG-001 to -004, -008) | `resolve_cell_weather` (`byroredux/src/env_translate/region_weather.rs`) reads `RegionDataPayload::Weather`; tests under A1 |
 | 11 | Weather choice | Shipped | `resolve_cell_weather` takes the cell's `XCCM` climate, else the region tables' weather, else `resolve_default_weather`'s highest-chance climate row (the one rule EXAL fixes, #5424); `apply_cell_weather` (`scene/world_setup.rs`) re-resolves per cell crossing and applies the same 8-second `WeatherTransitionRes` cross-fade a worldspace change uses ([EXAL](../engine/exal.md) §3.2) |
 | 12 | Skyrim / FO4 interior `XCCM` sky-from-region | Shipped (VLM-REG-009) | `CellData::sky_region` is read in `env_translate/region_weather.rs` and `scene/world_setup.rs`; test `an_interior_region_takes_its_own_table_and_its_worldspaces_climate` |
@@ -232,7 +244,7 @@ links the measurement table and the per-area acceptance results, and is then fro
 
 ### 5.1 Region-driven weather (`VLM-REG`)
 
-*Phase 1 (2026-11-08) shipped VLM-REG-001 to -014:* `resolve_cell_weather` / `resolve_region_weather` / `resolve_interior_region_weather` in `byroredux/src/env_translate/region_weather.rs`, `apply_cell_weather` and `release_unlocked_forced_weather` in `scene/world_setup.rs`, and the `weather.source=` line of `env.health`. The one rule still resting on an inference rather than an observation is VLM-REG-002's non-override merge (#6772). Test names below are the shipped ones.
+*Phase 1 (2026-11-08) shipped VLM-REG-001 to -014:* `resolve_cell_weather` / `resolve_region_weather` / `resolve_interior_region_weather` in `byroredux/src/env_translate/region_weather.rs`, `apply_cell_weather` and `release_unlocked_forced_weather` in `scene/world_setup.rs`, and the `weather.source=` line of `env.health`. The owner ratified the non-override merge in §10 Q9 and precedence among distinct regions in §10 Q16. Test names below are the shipped ones.
 
 
 The `REGN` record carries no fog field: xEdit's `RDAT` type enum is
@@ -259,17 +271,14 @@ pages describe the region list's chances but none says so outright. The census
 (`region_weather_census`, 2026-11-07) cannot settle it: it needs the original
 engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
 
-- **VLM-REG-001.** For an exterior cell, the weather table in effect MUST be
-  the Weather section with the highest Priority among the cell's regions
-  whose section has the Override flag set. *Shipped in Phase 1* (`resolve_cell_weather`, `env_translate/region_weather.rs`). Test: `region_weather_override_priority_wins`.
-  **Phase 0: verify** (#7425) the CK *Region* page's other rule,
-  under *Region Data*: "Note that a region added by a mod will always override
-  regions from earlier plugins in the load order"
-  (`ck-uesp-wiki/(main)/Region.wiki`). Neither this requirement nor
-  VLM-REG-012 states how it interacts with Priority, a Priority tie or
-  non-override sections, and the resolver applies no load-order rule. A
-  two-plugin observation in the original would settle it.
-- **VLM-REG-002.** When no region of the cell sets Override on a Weather section, the rows of every covering non-override section MUST form one table and the highest-chance row MUST win (§10 Q2's rule across the merged table), ties going to the higher section Priority, then the lower region FormID, then the authored row order. *Ratified by the owner at §10 Q9 (2026-11-19); shipped in Phase 1 as an engine choice recorded under VLM-HF-008 until #6772 observes the original engine.* Tests: `non_override_regions_merge_and_the_highest_chance_wins`, `a_merged_tie_goes_to_priority_then_the_lower_region_form`, `an_override_section_outranks_the_merged_table`. **Phase 0, census:** none of the three wiki pages
+- **VLM-REG-001.** For an exterior cell, start at the highest Priority among
+  Weather sections with the Override flag set. The first tier with exactly
+  one region and a usable weather row MUST supply the weather
+  (VLM-REG-005, VLM-REG-012). Regions introduced by later plugins follow
+  the same rule. *Shipped in Phase 1* (`resolve_cell_weather`, `env_translate/region_weather.rs`).
+  Test: `region_weather_override_priority_wins`. The owner ratified this
+  rule for Skyrim in §10 Q16 (#7425).
+- **VLM-REG-002.** When the Override tiers yield no usable weather, the rows of every covering non-override section MUST form one table and the highest-chance row MUST win (§10 Q2's rule across the merged table), ties going to the higher section Priority, then the lower region FormID, then the authored row order. *Ratified by the owner at §10 Q9 (2026-11-19); shipped in Phase 1 as an engine choice recorded under VLM-HF-008 until #6772 observes the original engine.* Tests: `non_override_regions_merge_and_the_highest_chance_wins`, `a_merged_tie_goes_to_priority_then_the_lower_region_form`, `an_override_section_outranks_the_merged_table`. **Phase 0, census:** none of the three wiki pages
   states which non-override region wins when several overlap. **Census,
   2026-11-07** (`crates/plugin/examples/region_weather_census.rs`, one master at a
   time; exterior cells whose `XCLR` names two or more Weather-carrying regions,
@@ -335,12 +344,12 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   the weather source class (§2), the deciding record's EDID and form ID, and
   for a region its Priority and Override bit; in an interior the line names
   the source of the portal weather.
-- **VLM-REG-012.** When two or more overriding Weather sections of a cell's
-  regions share the highest Priority, none of them takes precedence and
-  the section with the next-highest Priority MUST be used, as the CK page
-  states ("If two or more overlapping regions have the same priority, none
-  of them take precedence in the common area and the region with the next
-  highest priority will take effect"). Test:
+- **VLM-REG-012.** When two or more distinct regions have overriding
+  Weather sections at the same Priority, the resolver MUST skip that tier
+  and continue at the next lower Priority, following the CK page's tie rule.
+  The same fall-through applies across plugins (§10 Q16, #7425). When all
+  override tiers have been exhausted, use the non-override merge
+  (VLM-REG-002) and fall back to the climate if needed (VLM-REG-003). Test:
   `region_weather_priority_tie_falls_through`. **Phase 0: verify**
   the rule on Oblivion / FO3 / FNV, whose CS and GECK pages state no tie
   rule. **Census, 2026-11-07: moot there.** Cells with two or more overriding
@@ -348,16 +357,20 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   highest Priority between two regions. No vanilla Oblivion / FO3 / FNV
   exterior cell exercises the rule. Skyrim (where the CK page states it) has 9
   cells whose top Priority is shared by regions with different weather tables
-  (first: Tamriel (-13,26), regions `000C5852` and `000C5858`, Priority 50), which
-  `region_weather_priority_tie_falls_through` should cover with real data; FO4
-  has 0.
+  (first: Tamriel (-13,26), regions `000C5852` and `000C5858`, Priority 50).
+  The polygon-based `region_weather_coverage_census` covers the resolver's
+  real-data fall-through to climate weather in four Skyrim cells. FO4 has
+  0 top-Priority ties in the master census.
 - **VLM-REG-013.** On Oblivion / FO3 / FNV, the order between a cell's
-  `XCCM` climate override and its regions' Weather sections MUST be the shipped one: the cell's `XCCM` climate outranks its regions' Weather sections (test `a_cell_climate_override_outranks_the_regions`), an engine choice recorded under VLM-HF-008 because no cited page states the original's order. **Phase 0: verify** (#7426) the original's order if a mod or DLC master ever exercises it.
+  `XCCM` climate override and its regions' Weather sections MUST be the shipped one: the cell's `XCCM` climate outranks its regions' Weather sections (test `a_cell_climate_override_outranks_the_regions`), an engine choice recorded under VLM-HF-008 because no cited page states the original's order.
   **Census, 2026-11-07: moot.** No exterior cell of `Oblivion.esm`,
   `Fallout3.esm` or `FalloutNV.esm` carries an `XCCM` (0 of 33,540, 41,958 and
   30,096 cells); the tag appears on interiors only (Oblivion 55 of 1,855, FO3 1
-  of 421, FNV 0 of 388). No vanilla master exercises the order; DLC masters and
-  mods are unsurveyed (the probe resolves one master at a time).
+  of 421, FNV 0 of 388). The merged DLC census on 2026-11-29 (#7426) found zero
+  exterior `XCCM` overrides across all three official load orders
+  ([counts and command](../engine/exal.md#official-dlc-climate-override-census-vlm-reg-013)).
+  **Phase 0: verify** the original's order if a third-party mod supplies a
+  cell that exercises both inputs.
 - **VLM-REG-014.** A forced weather set without the override lock MUST
   yield to the resolved region or climate weather at the next weather
   resolution (the cell crossing of VLM-REG-010). This is the deterministic
@@ -416,7 +429,7 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   ([XCLL, wbDefinitionsFO4.pas L9003-L9013](https://github.com/TES5Edit/TES5Edit/blob/9058a79437367c2cb1b757a9021ab443d743012d/Core/wbDefinitionsFO4.pas#L9003-L9013);
   [LGTM, L11667-L11677](https://github.com/TES5Edit/TES5Edit/blob/9058a79437367c2cb1b757a9021ab443d743012d/Core/wbDefinitionsFO4.pas#L11667-L11677)).
   *Shipped in Phase 1: `CellLighting::height_fog` / `LgtmRecord::height_fog` hold the `HeightFogTail` (FO4 / FO76, bytes 92..; `CellLighting::height_fog_tail()` maps Starfield's onto the same type).* Before Phase 1 the parser accepted the FO4 128 / 136-byte `XCLL` sizes (`fo4_xcll_sizes_pinned`) but decoded the tail of either record only for Starfield. Tests: `parse_cell_fo4_xcll_decodes_height_fog_tail`, `parse_lgtm_fo4_decodes_height_fog_tail`.
-- **VLM-HF-005.** Cell height fog from VLM-HF-004 and from Starfield's `StarfieldLighting` MUST be translated by one shared function into the same `FogMedium` fields the weather path fills, consuming the near height range only until VLM-HF-003's semantics are settled (#6771). *Shipped in Phase 1: `FogMedium::from_authored_fog` is the one translation (ramp, power, maximum opacity and near height range) the weather day / night media, the day snapshot and `CellLightingRes::from_cell_lighting` all use; only the near height range is consumed, per VLM-HF-003.* Open: no test covers the Starfield tail's path into `FogMedium`; `parse_cell_starfield_xcll_decodes_volumetric_height_fog_tail` covers the parser (A12). Before Phase 1 `CellLightingRes.starfield` was forwarded and unread.
+- **VLM-HF-005.** Cell height fog from VLM-HF-004 and from Starfield's `StarfieldLighting` MUST be translated by one shared function into the same `FogMedium` fields the weather path fills, consuming the near height range only until VLM-HF-003's semantics are settled (#6771). *Shipped in Phase 1: `FogMedium::from_authored_fog` is the one translation (ramp, power, maximum opacity and near height range) the weather day / night media, the day snapshot and `CellLightingRes::from_cell_lighting` all use; only the near height range is consumed, per VLM-HF-003.* A12 passed on 2026-11-29. `from_starfield_xcll_preserves_authored_fog_scale_height` exercises the path from a synthetic Starfield plugin to `FogMedium`. Before Phase 1 `CellLightingRes.starfield` was forwarded and unread.
 - **VLM-HF-006.** Every new `FogMedium` field MUST interpolate in
   `FogMedium::lerp` so weather and time-of-day cross-fades carry it, as the
   scale height does today (`lerp_interpolates_the_scale_height`).
@@ -570,6 +583,19 @@ The RT visibility replaces cascades (VLM-NG-006).
   geometry evidence that it borders outdoors, and its converter, as the
   handoff's open item 1 asks
   ([open work](../engine/interior-godrays-status.md#open-work-and-next-experiments)).
+  **Partial, 2026-11-29.** The [Nellis inventory](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29)
+  records the converter and shell intersections for all 96 marked planes
+  in the three hangars. Each has 15 oblique paths through the modeled
+  interior shell and zero through that shell toward the sampled noon
+  direction. The [Nellis noon-ray A/B](../audits/M55_LIGHTING_GATES_2026-11-15.md#nellis-noon-ray-provenance-2026-11-29)
+  traced the passing lighting response to the marked-aperture exception
+  over covering roof geometry. The [Concord Museum inventory](../engine/interior-shaft-openings.md#concord-museum-window-shaft-geometry-2026-11-29)
+  records all ten placed shaft boxes. Nine have clear rays intersecting
+  the modeled pane, and the tenth is at a boarded window whose slits
+  were measured from the room. The [Commonwealth facade comparison](../engine/interior-shaft-openings.md#commonwealth-facade-correspondence-2026-11-29)
+  identifies the exterior counterparts of the balcony panes and records
+  their opaque backing. A rigid match across the two cells, the boarded
+  window's exterior correspondence and the other A9 entries remain open.
 - **VLM-INT-002.** Each listed `shaft` cell MUST pass the day / night
   procedure below through `--bench-hold` + `byro-dbg`, as
   `interior-shafts-content.sh` runs it. A cell with no fog volume or sky
@@ -589,8 +615,10 @@ The RT visibility replaces cascades (VLM-NG-006).
   frame. A control samples only the first poses (no extension, §6 row 13);
   one with no volume uses up to 4 entities spread through those near its
   spawn. This is the property `interior-godrays.sh` proves on the lab.
-- **VLM-INT-004.** Each listed cell MUST pass VLM-INT-002 on both a direct
-  `--cell` boot and an exterior-to-interior door transition.
+- **VLM-INT-004.** Each listed shaft and sealed control MUST pass its day /
+  night criterion on direct `--cell` boot and after an exterior-to-interior
+  door transition. The two Oblivion controls named in §10 Q17 MUST pass
+  direct entry and have an inapplicable door row.
 - **VLM-INT-005.** When marked sky apertures exceed `MAX_SKY_APERTURES`,
   the renderer MUST log the number dropped once per cell and MUST keep the
   apertures nearest the camera. *Shipped* (`context/sky_apertures.rs`: nearest-first selection that counts the dropped apertures; the log latch is keyed to the loaded interior root, rev 31).
@@ -599,7 +627,8 @@ The RT visibility replaces cascades (VLM-NG-006).
   `crates/plugin/examples/baked_beam_census.rs`, extended to the DLC masters
   and to FO4 and Starfield, which the handoff says are unsurveyed. The ratio MUST be read from a live cell,
   not from the unit tests: a converter that no loader path reaches measures 0 ÷ N however well its tests pass.
-  [Record](../engine/procedural-volumetric-fog.md#live-beam-converter-coverage-vlm-int-006). The ROADMAP does not publish the ratio yet (§8).
+  **Partial, 2026-11-29.** The ROADMAP publishes [live fixture ratios for all six titles](../engine/interior-shaft-openings.md#live-beam-converter-fixture-coverage-2026-11-29).
+  The full base and DLC live ratios remain open (§8).
 
 - **VLM-INT-007.** In an interior closed to the sky (its cell does not set Show Sky), where the sun's ray
   has been proven to pass through an authored aperture (a marked `SkyAperture` plane or a `LightShaft` cone),
@@ -705,16 +734,16 @@ adds them.
 |---|---|---|---|---|
 | A1 | Region weather resolution | `cargo test` names in VLM-REG-001, -003, -006, -012, -014 | none (synthetic records) | all pass |
 | A2 | Region weather census | `crates/plugin/examples/region_weather_census.rs` (rules and counts) and the ignored `region_weather_coverage_census` test in `env_translate/region_weather.rs` (the resolver over every exterior cell: `BYROREDUX_REGION_CENSUS_ESM=<master> cargo test -p byroredux --bin byroredux -- --ignored --nocapture region_weather_coverage_census`) | Oblivion, FO3, FNV, Skyrim, FO4 masters | every exterior cell with a Weather-bearing region reports a region source; tie and `XCCM`-plus-region counts recorded (VLM-REG-012, -013); coverage published in the ROADMAP M55 row (§8) |
-| A3 | Live region weather | `--bench-hold` + `byro-dbg`: `env.health` at two fixture cells in different regions | FNV `WastelandNV`: Goodsprings and Black Mountain (run 2026-11-08, #6725). Skyrim `Tamriel`: the pair is not yet named | the two `weather.source=` lines name different regions, and a cross-fade runs between them (VLM-REG-007, -011); open for Skyrim until its pair is named |
+| A3 | Live region weather | `--bench-hold` + `byro-dbg`: `env.health` before and after `cam.pos` crosses into a different weather region | FNV `WastelandNV`: Goodsprings `(-17,0)` and Black Mountain `(1,4)`. Skyrim `Tamriel`: Whiterun plains `(2,-4)` and Pine Forest `(5,-11)` | the two `weather.source=` lines name different regions, and the live fog values cross-fade between them (VLM-REG-007, -011). [Both passed 2026-11-29](../engine/exal.md#live-region-weather-crossing-vlm-reg-007-and-vlm-reg-011) |
 | A4 | Sky-from-region interior | `--bench-hold` + `byro-dbg`: `env.health` in one `XCCM` interior | Skyrim `WhiterunJorrvaskr` (region `WeatherWhiterun`, run 2026-11-08, #6725) | the `weather.source=` line names the `XCCM` region, not the worldspace climate (VLM-REG-009, -011) |
 | A5 | Fog profile translation | `cargo test` names in VLM-HF-002, -004, -010, -011 plus the Phase 1 translate tests | none | all pass |
 | A6 | Grid seam | `docs/smoke-tests/fog-grid-seam.sh`: pinned `--camera-pos` / `--camera-forward`, `renderer-stepped`, captures at two `--fog-grid-far-m` values (a gate since Phase 4, tolerance 2.5 levels) | FNV and Skyrim exterior fixtures | VLM-HF-007 holds |
-| A7 | Exterior shaft lab | `docs/smoke-tests/exterior-shafts.sh`, `shaft_lab_golden_frame` | none | VLM-SH-002, -003, -005 and -009 pass |
+| A7 | Exterior shaft lab | `docs/smoke-tests/exterior-shafts.sh`, `shaft_lab_golden_frame` | none | VLM-SH-002, -003, -005 and -009 pass. [Recheck and golden refresh, 2026-11-29](../audits/M55_LIGHTING_GATES_2026-11-15.md#exterior-shaft-lab-recheck-2026-11-29) |
 | A8 | Exterior shafts on content | `docs/smoke-tests/exterior-shafts-content.sh` at each VLM-SH-012 pose: `volumetric_radiance` and finished frames at noon and a low-sun hour, run again with `BYRO_FROXEL_SUN_OCCLUSION=0` | the `m-exteriors.sh` fixture cells for Oblivion, FO3, FNV, Skyrim, FO4 | per-pass ms recorded (VLM-SH-008); low-sun contrast recorded on the VLM-SH-012 poses (VLM-SH-006), each passing the content contrast rule (§2) |
-| A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the sun-path census list in [interior-shaft-openings](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727): the cells with a marked aperture or `LightShaft` volumes in a Show Sky cell (FNV Nellis hangars, six FO4 cells), the controls with no such path, and the gap cells (the handoff's candidates, first list, mostly had none) | each listed `shaft` cell passes VLM-INT-002, each control VLM-INT-003, and VLM-INT-004 on both routes (all nine shaft cells passed both routes in the 2026-11-18 measurements). The whole list is recorded on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting, and the result is recorded as frozen. **Not yet met:** the 2026-11-18 and -19 runs include uncommitted builds, and the 12-control batch passed 11 live; the twelfth, NCR Prison Block B, passed its four poses frozen |
-| A10 | Interior lab regression | `docs/smoke-tests/interior-godrays.sh` (existing) | none | unchanged pass |
+| A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the [sun-path census list](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727) contains nine shaft cells, 12 sealed controls, and one reported gap. Oblivion's `TestCave01` and `WarehouseCaveGeneric` are direct-only (§10 Q17) | each listed shaft passes VLM-INT-002 and each control passes VLM-INT-003 on the routes designated in VLM-INT-004. Record the whole list on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting. Record that result as frozen. [Passed on 090381767 with the frozen NCR direct check and live Trinity door repeat](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-clean-build-interior-matrix-2026-11-29) |
+| A10 | Interior lab regression | `docs/smoke-tests/interior-godrays.sh` | matched open-roof and sealed-roof lab scenes | the opening produces a localized shaft and exposes the outdoor sky. [Passed on clean build 090381767](../audits/M55_LIGHTING_GATES_2026-11-15.md#a10-interior-lab-recheck-2026-11-29) |
 | A11 | Distant-ridge fade | Pinned-camera captures at increasing ridge distance; no script yet | FNV and Skyrim far-ridge fixtures under distant LOD, not yet named | VLM-AP-001: the ridge-to-sky linear luminance difference falls monotonically with distance, on the same tracked terrain point. Open |
-| A12 | Starfield interior height fog | A translation `cargo test`, not yet written | a synthetic Starfield `XCLL` height block | the authored near height range reaches `FogMedium::scale_height_meters` (VLM-HF-005). Open |
+| A12 | Starfield interior height fog | `cargo test -p byroredux --bin byroredux from_starfield_xcll_preserves_authored_fog_scale_height` | a synthetic Starfield interior `CELL` with a 108-byte `XCLL` and distinct near and far height ranges | the authored near height range of 42 m reaches `FogMedium::scale_height_meters` (VLM-HF-005). Passed 2026-11-29 |
 
 A scenario passes when every row it names passes on the same commit and the
 captures are retained under the run's output directory.
@@ -727,9 +756,10 @@ One home for the numbers: the ROADMAP M55 row
 ([Tier 8](../../ROADMAP.md#tier-8--visual-fidelity-stretch-post-tier-4-horizon))
 holds the coverage and pass counts and links the design's
 [measurement table](../engine/procedural-volumetric-fog.md#measurement-table)
-for per-pass milliseconds. At 2026-11-26 the row does not yet publish profile
-field coverage as the ratio below, converter coverage, a full interior pass
-count, exterior shaft contrast, shaft range or the parity score.
+for per-pass milliseconds. The row publishes the A9 pass counts and live
+beam converter fixture ratios as of 2026-11-29. Profile field coverage
+as the ratio below, full base and DLC converter coverage, exterior
+shaft contrast, shaft range and the parity score are still due there.
 
 | Metric | Definition | Granularity |
 |---|---|---|
@@ -997,6 +1027,24 @@ as VLM-NG-006 instead of being reopened.
     Alternative: record the value and set no bar. VLM-SH-011's contrast clause and
     A8's contrast cell would then have no value that fails.
     **Decided** (2026-11-27): the recommendation.
+16. **Q16 — How should Skyrim region weather resolve overlaps across plugins?**
+    **Decided** (2026-11-29, [#7425](https://github.com/matiaszanolli/ByroRedux/issues/7425)).
+    Keep the shipped ordering for distinct regions. Once plugin records
+    are resolved, compare Weather sections by Override and descending
+    Priority, skip tied Override tiers, and use the Q9 merge when no usable
+    Override tier remains. This applies to newly added regions and to
+    regions whose records were edited by later plugins.
+    The CK *Region Data* page also gives a later-plugin precedence rule
+    for newly added regions. Its interaction with Override, Priority and
+    ties in the original game remains unverified. The test launch stopped
+    before reaching a save because Proton could not connect to Steam.
+    [Creation Kit Region Data](https://skyrimck.uesp.net/wiki/Region#Region_Data)
+17. **Q17 — Which A9 routes apply to the two Oblivion controls without exterior access?**
+    **Decided** (2026-11-29). Keep `TestCave01` and `WarehouseCaveGeneric`
+    as direct-only sealed controls. Their door rows are inapplicable.
+    `TestCave01` links to `TestCave02` with no route from outdoors, and
+    `WarehouseCaveGeneric` has no authored cross-cell teleport door.
+    [Authored route census](../engine/interior-shaft-openings.md#direct-only-a9-controls)
 
 ---
 
@@ -1081,3 +1129,12 @@ as VLM-NG-006 instead of being reopened.
 | 49 | 2026-11-27 | Haze-floor-off run at the five VLM-SH-012 poses recorded. All five meet the content contrast rule with the floor off as well as at the shipped default. Where the floor clearly acts (FNV 07:00, Oblivion) contrast falls slightly while the light the shadow removes rises. VLM-SH-011 stays open for the owner's review of the noon change; §3 row 2 follows. No requirement or promise changed | — |
 | 50 | 2026-11-27 | Owner accepted the haze floor's noon change at the five VLM-SH-012 poses, from the revision 49 record, and directed that VLM-SH-011 be marked met. §3 rows 2 and 23 follow. No requirement or promise changed | — |
 | 51 | 2026-11-27 | Tracking: the Oblivion re-measure owed under VLM-SH-012 is filed as #7429, and its note links it. #6773 was closed the same day. No requirement or promise changed | — |
+| 52 | 2026-11-29 | Owner ratified the shipped Skyrim region-weather precedence across plugins (#7425, Q16). VLM-REG-001, VLM-REG-012 and EXAL §3.2 record the decision | — |
+| 53 | 2026-11-29 | VLM-REG-013 surveyed the merged official Oblivion, Fallout 3 and New Vegas add-on load orders (#7426). A3 passed the Skyrim and New Vegas live weather crossings. A7 contrast and cutouts passed, and the golden passed after a refresh for the shipped specular changes. A12 pins Starfield's interior height range from the plugin to the fog medium (VLM-HF-005) | — |
+| 54 | 2026-11-29 | Owner kept TestCave01 and WarehouseCaveGeneric as direct-only A9 controls (Q17). The harness reports their door rows as inapplicable and picks exits by exterior destination | — |
+| 55 | 2026-11-29 | Published the full A9 matrix on clean build 090381767. All scored rows passed after the frozen NCR direct check with the paired Nellis positive and the live Trinity door repeat. The Skyrim gap remained open on both routes | — |
+| 56 | 2026-11-29 | A10 interior godray lab passed on the same clean release binary as A9 (090381767) | — |
+| 57 | 2026-11-29 | Recorded shell intersections for 96 marked Nellis apertures and live converted-REFR ratios for base-game fixtures in all six titles. Exterior registration, other A9 geometry and full base/DLC coverage remain open | — |
+| 58 | 2026-11-29 | Traced the Nellis noon response to the marked-aperture exception and verified it with a shader A/B. Probed all ten Concord Museum shaft boxes against the live scene. Nine align with the modeled pane. Exterior alignment and the remaining opening geometry stay open | — |
+| 59 | 2026-11-29 | Located the boarded window for Concord shaft `000308EF` and verified clear slits from inside. Tracing the previously clear noon rays farther back encountered room geometry. Exterior alignment remains open | — |
+| 60 | 2026-11-29 | Identified the exterior counterparts of Concord's two balcony panes and measured opaque backing on the live Commonwealth facade. Rigid alignment and the boarded window's exterior correspondence remain open | — |

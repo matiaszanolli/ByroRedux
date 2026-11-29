@@ -484,6 +484,39 @@ mod cell_lighting_res_tests {
     }
 
     #[test]
+    fn from_starfield_xcll_preserves_authored_fog_scale_height() {
+        use crate::cell_loader::load_order::{build_record, wrap_group};
+        use byroredux_plugin::esm::{reader::GameKind, records::parse_esm};
+
+        let near_height_meters = 42.0_f32;
+        let mut xcll = vec![0; 108];
+        xcll[12..16].copy_from_slice(&2.0_f32.to_le_bytes()); // Fog near
+        xcll[16..20].copy_from_slice(&150.0_f32.to_le_bytes()); // Fog far
+        xcll[64..68].copy_from_slice(&near_height_meters.to_le_bytes());
+        xcll[100..104].copy_from_slice(&170.0_f32.to_le_bytes()); // Far height range
+
+        let mut hedr = 0.96_f32.to_le_bytes().to_vec();
+        hedr.extend_from_slice(&[0; 8]);
+        let mut plugin = build_record(b"TES4", 0, &[(b"HEDR", hedr)]);
+        let cell = build_record(
+            b"CELL",
+            0x800,
+            &[
+                (b"EDID", b"FogTestRoom\0".to_vec()),
+                (b"DATA", vec![1, 0]),
+                (b"XCLL", xcll),
+            ],
+        );
+        plugin.extend(wrap_group(b"CELL", &cell));
+
+        let index = parse_esm(&plugin).unwrap();
+        assert_eq!(index.game, GameKind::Starfield);
+        let lighting = index.cells.cells["fogtestroom"].lighting.as_ref().unwrap();
+        let translated = CellLightingRes::from_cell_lighting(lighting, [0.0, 1.0, 0.0], true);
+        assert_eq!(translated.fog_medium.scale_height_meters, near_height_meters);
+    }
+
+    #[test]
     fn from_cell_lighting_handles_pre_skyrim_xcll_with_no_extension() {
         // Oblivion-shape XCLL (28-byte head, no tail at all) — every
         // optional must stay None even though the parser emits the

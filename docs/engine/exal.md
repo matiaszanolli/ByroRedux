@@ -355,7 +355,8 @@ climate supplied weather, and the region tables were decoded and unread. For an 
 1. The cell's own `XCCM` climate, when it resolves a weather (VLM-REG-013).
 2. The Weather sections of the regions that cover the cell: the region's `RPLD` polygon overlaps the cell
    inside the region's own `WNAM` worldspace (VLM-REG-008). Override sections are walked from the highest
-   Priority down. A Priority shared by two regions applies neither, and the walk continues (VLM-REG-012).
+   Priority down. Skip a Priority shared by two or more distinct regions. The first tier with a
+   single region and a usable weather row wins (VLM-REG-001, VLM-REG-012).
 3. With no usable Override section, one table merged from every covering non-override section (VLM-REG-002,
    the owner's engine choice at VLM PRD §10 Q9, 2026-11-19, revisited only if the #6772 observation disagrees).
 4. Otherwise the climate's default weather (VLM-REG-003).
@@ -369,9 +370,11 @@ takes that region's table (VLM-REG-009). The result is a `WeatherRecord` choice 
 engine choices: `region_non_override=merged-highest-chance` (step 3) and
 `weather_order=cell-climate-over-regions` (steps 1 and 2).
 
-The CK *Region* page also states that "a region added by a mod will always override regions from earlier
-plugins in the load order". The resolver applies no load-order rule. **Phase 0: verify** how that sentence
-interacts with Priority, ties and non-override sections (VLM-REG-001, #7425).
+For Skyrim, the owner ratified this ordering across distinct regions, including those introduced
+or edited by later plugins. Each region is resolved from the loaded records before its Weather
+section enters the same Override and Priority comparison. How the original game applies the
+Creation Kit's later-plugin precedence statement to newly added regions remains unverified.
+[Volumetric Lighting PRD §10 Q16 (#7425)](../prd/volumetric-lighting.md#10-decisions-required)
 
 **What the masters contain** (exterior cells; "weather region" = a region with at least one Weather section):
 
@@ -397,7 +400,7 @@ Every region carries at most one Weather section. The `RDAT` flags byte on Weath
   the question is moot for them; Skyrim has 9 such cells (first: Tamriel (-13,26), regions `000C5852`
   and `000C5858`, Priority 50), where the CK page states the fall-through rule.
 - The order between a cell climate override and region weather (VLM-REG-013) is moot on every master:
-  no exterior cell carries an `XCCM`.
+  no exterior cell carries an `XCCM`. The merged official DLC census below also found zero.
 - Region membership is the region polygon, not the cell's `XCLR` list (VLM-REG-008): over 99 % of
   Weather-region (cell, region) pairs agree, but `XCLR` omits a covering polygon on Oblivion 1, FO3 23, FNV
   16, Skyrim 1 and FO4 12 pairs (FO3's Washington-top cells have an empty `XCLR` under a covering
@@ -408,9 +411,52 @@ Every region carries at most one Weather section. The `RDAT` flags byte on Weath
   interiors (213 name a region with a Weather section), `Fallout4.esm` 79 (77). On Oblivion and FO3 the tag is
   a climate on 55 of 1,855 and 1 of 421 interiors; FNV has none.
 
-**Still open** (#6772, observations of the original engine). Whether a region's Weather section replaces the
-climate list rather than adding to it, and whether the original picks as the non-override merge does. The
-load-order rule above (#7425) and the cell-climate order across DLC masters (#7426) are open too.
+**Still open.** Whether a region's Weather section replaces or adds to the climate list and
+whether the original picks as the non-override merge does (#6772). Original-game precedence
+for an exterior `XCCM` alongside region weather would need a mod that exercises both.
+
+#### Live region-weather crossing (VLM-REG-007 and VLM-REG-011)
+
+Both A3 routes passed on the same ByroRedux release binary on 2026-11-29.
+The engine ran in `--bench-hold` with `--fly`, radius 2, the base game master
+and its mesh and texture archives. With the clock paused at noon, the fly
+camera moved to the second cell through `cam.pos`. The climate FormID stayed
+the same within each worldspace. `env.health` reported the new region and
+weather immediately, while the live fog far distance moved through
+intermediate values to the target over the eight-second cross-fade.
+
+| Worldspace | Starting cell, region and weather | Destination cell, region and weather | Fog far before, about 4 s after, and settled (world units) |
+|---|---|---|---:|
+| Skyrim `Tamriel` | `(2,-4)`, `WeatherTundra` (`000C5858`), `SkyrimCloudyTU` (`0010A243`) | `(5,-11)`, `WeatherPineForest` (`0002A72D`), `SkyrimClear` (`0000081A`) | 100,000 → 89,401 → 80,000 |
+| FNV `WastelandNV` | Goodsprings `(-17,0)`, `GSWeatherRegion` (`00123CE3`), `NVWastelandGS` (`001237D7`) | Black Mountain `(1,4)`, `NVBlackMountainRegion` (`0016198B`), `NVBlackMountainWeather` (`0016198A`) | 120,000 → 162,108 → 200,000 |
+
+The Skyrim move was `cam.pos 22528 10000 43008`. The FNV move was
+`cam.pos 6144 10000 -18432`.
+
+#### Official DLC climate-override census (VLM-REG-013)
+
+The 2026-11-29 census used ByroRedux's load-order remap and merge, then checked each winning
+exterior cell for a climate override. A Weather region qualifies when its polygon overlaps
+the cell in the same worldspace. [#7426](https://github.com/matiaszanolli/ByroRedux/issues/7426)
+
+| Base master and installed official add-ons | Exterior cells | With `XCCM` | With `XCCM` and a Weather region |
+|---|---:|---:|---:|
+| Oblivion + 10 | 33,541 | 0 | 0 |
+| Fallout 3 + 5 | 50,110 | 0 | 0 |
+| Fallout New Vegas + 9 | 43,995 | 0 | 0 |
+
+Oblivion used Horse Armor, Orrery, Wizard's Tower, Thieves Den, Mehrunes' Razor, Spell Tomes,
+Vile Lair, Knights of the Nine, Shivering Isles, and Battlehorn Castle in that order. Fallout 3
+and New Vegas used the official stacks listed in
+[`lmc-fold-conformance.sh`](../smoke-tests/lmc-fold-conformance.sh).
+
+Set `BYROREDUX_REGION_CENSUS_LOAD_ORDER` to the ordered plugin paths separated by the platform's
+path-list delimiter (`:` on Linux) and run this command.
+
+```bash
+RUST_LOG=byroredux::cell_loader::load_order=warn \
+  cargo test -p byroredux --bin byroredux exterior_cell_climate_dlc_census -- --ignored --nocapture
+```
 
 ### 3.3 Engine choice: fog distance metric (VLM-HF-001)
 
