@@ -177,7 +177,7 @@ impl SkinSlotPool {
                 log::warn!(
                     "SkinSlotPool exhausted at capacity {} (slot 0 reserved). \
                      Excess skinned entities silently fall back to bind pose. \
-                     Bump MAX_TOTAL_BONES or implement variable-stride packing. \
+                     Bump MAX_TOTAL_BONES; variable-stride packing is deferred (#7535). \
                      (Subsequent spills counted silently — query \
                      `overflow_attempt_count` for total demand.)",
                     self.max_slot,

@@ -334,9 +334,9 @@ impl super::buffers::SceneBuffers {
     /// #3665 — copy only dirty slot strides, plus any slot that has not yet
     /// been copied into the current frame-in-flight buffer. The high-water
     /// `bone_world` length is retained separately for the dense palette
-    /// dispatch; it no longer determines the transfer width. The per-mesh
-    /// padding tail remains a full-slot copy here and is the separate #1794
-    /// remainder.
+    /// dispatch; it no longer determines the transfer width. Each copied
+    /// slot is still a full stride, padding tail included; packing slots by
+    /// bone count is deferred (#7535).
     ///
     /// `dirty_slot_offsets` contains sparse `bone_world` offsets for entities
     /// whose CPU pose changed. The per-slot state stamps make a changed slot

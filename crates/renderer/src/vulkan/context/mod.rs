@@ -48,8 +48,8 @@ use std::sync::{Arc, Mutex, Once, Weak};
 /// after #1284 step-2; one shared constant since #5583) so the descriptor pool never becomes the
 /// dominant bottleneck — if you only bump one, the other becomes the
 /// invisible cap and a fraction of skinned NPCs silently lose RT
-/// shadows. Variable-stride packing (M29.5) is the proper structural
-/// fix.
+/// shadows. Variable-stride packing, the structural fix, is deferred
+/// (#7535).
 ///
 /// History:
 /// - Pre-#900: 32. Prospector overflowed by 2 entities every frame.

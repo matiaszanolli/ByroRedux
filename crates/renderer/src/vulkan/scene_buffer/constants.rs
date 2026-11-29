@@ -62,10 +62,10 @@ pub(super) const TERRAIN_SPLAT_LAYERS: usize =
 ///   Whiterun-Dragonsreach (5 885 entities) and FO4 Diamond City Market
 ///   without re-bumping.
 ///
-/// The proper structural fix is variable-stride packing (M29.5 —
-/// pack `bind_inverses` by actual bone count rather than reserving
-/// `MAX_BONES_PER_MESH` slack per slot). This constant just buys
-/// headroom until then. See `bone_palette` overflow path in
+/// The structural fix is variable-stride packing (size each slot by the
+/// mesh's actual bone count rather than reserving `MAX_BONES_PER_MESH`),
+/// which is deferred, unscheduled work tracked at #7535. This constant
+/// provides the headroom in its absence. See `bone_palette` overflow path in
 /// `byroredux/src/render/skinned.rs`.
 pub const MAX_TOTAL_BONES: usize = 196608;
 

@@ -46,9 +46,9 @@ use crate::math::Mat4;
 /// `deathclawoutfit`, `thequack_outfit`) into bind pose because the
 /// importer's `> MAX_BONES_PER_MESH` skip-skinning branch fired.
 ///
-/// Variable-stride packing (M29.5 GPU palette dispatch) is the proper
-/// fix for the per-mesh padding waste tracked at #1135; this constant
-/// just buys the correctness margin until that lands.
+/// Every mesh's bone-palette slot is this wide, so a mesh with fewer bones
+/// leaves padding. Variable-stride packing would remove it; that is deferred,
+/// unscheduled work tracked at #7535.
 pub const MAX_BONES_PER_MESH: usize = 144;
 
 /// Binds a mesh entity to the bones that deform it each frame.
