@@ -55,7 +55,7 @@ extracts fine — that framing was a stale premise, closed by #699.)
 | **Disney BSDF** | ✓ FO4/Starfield/BGSM | `MAT_FLAG_PBR_BSDF`; subsurface/sheen/anisotropic |
 | **Glass RT refraction** | ✓ All games | `MATERIAL_KIND_GLASS` triggers RT refraction ray budget |
 | **Fire refraction** | ~ Partial | `MATERIAL_KIND_FIRE_REFRACTION` (103, Session 62) — normal-driven heat-haze distortion proxy; the three consistency gaps found this audit cycle (shadow masking #2224, G-buffer normal overwrite #2236, composition sort order #2237) are all fixed |
-| **Distant terrain LOD (M35)** | ~ Partial | Per-family schemes, all shipped: `.btr` quads (Skyrim SE/FO4), `meshes\landscape\lod\<world>\` quads (FO3/FNV), synthesized heightmap ring (Oblivion — no baked-quad ladder is wired for it; `LodBandLadder::for_terrain_game` returns `None`). `.btr` normal maps deferred |
+| **Distant terrain LOD (M35)** | ✓ Oblivion / FO3 / FNV / Skyrim SE / FO4 | Skyrim SE and FO4 use `.btr` quads with per-quad model-space normal maps. FO3 and FNV use `meshes\landscape\lod\<world>\` quads. Both quad schemes use four distance bands (#2371, #3508, #4632). Oblivion uses a synthesized heightmap ring. |
 | **Distant object LOD** | ~ Partial | `.bto` quads (Skyrim SE/FO4), `landscape\lod\<world>\blocks\` quads (FO3/FNV, #3321), `DistantLOD\*.lod` + `_far.nif` placement lists (**Oblivion only** — `placement_lod_supported` gates on `GameKind::Oblivion`; FO3 ships 2 `_far.nif` and zero `distantlod\`, FNV zero of both). Distance-based multi-band selection shipped for every quad-based scheme (#2371, four-level ladder); FO76/Starfield unexercised |
 
 ### FO4 Precombined Geometry (M49 — closed 2026-06-02)
@@ -405,7 +405,6 @@ The engine stands in for what extender patches did, and does not load the patche
 |---|---|---|
 | Starfield Havok `.hkx` loader | Starfield animation | M41.x follow-up |
 | General NPC locomotion from `.hkx` / behavior graphs in Skyrim | Skyrim actors animating outside the MQ101 cart-idle catalog | M41.x follow-up |
-| `.btr` terrain normal maps | distant-terrain normal detail on Skyrim SE/FO4. Distance-based multi-band selection is **no longer a gap** — the four-level ladder shipped in #2371 and runs on every quad-based scheme, FO3/FNV included (#3508) | M35 |
 | Remaining `PACK` procedures (CastMagic; Find for non-item object types; UseWeapon's unmodelled conditions) | NPCs cast spells; find flora/furniture targets | M42 (Tier 7) |
 | Full Papyrus transpiler (M47.2) + VM | Arbitrary script execution on real content — the recognizer slice ships the static path and the bounded VM (`fragment/vm.rs`) runs the scripts the lowering declines | M47.2 (Tier 3) |
 | Script-extender compatibility layer verified against real mods | Confidence that SKSE-family mod scripts (StorageUtil / JContainers / ModEvent consumers) actually run. The layer *exists* — ~23.9k LOC, six provider families, tested in-crate — but no audit pass has exercised it against shipped mod content, so its real-world coverage is unmeasured, not zero and not proven (#3953) | M47.2 follow-up |
