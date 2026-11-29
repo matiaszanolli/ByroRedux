@@ -3236,6 +3236,16 @@ fn parse_rate_oblivion_esm() {
         "ICMarketDistrict persistent reference set was clobbered",
     );
 
+    // #7452 — this Oblivion.esm tile has no XCLC. Its zero-labelled
+    // exterior groups supply the index key for its placements, LAND and PGRD.
+    let kvatch_bridge = &index.cells.exterior_cells["oblivionmqkvatch"][&(0, 0)];
+    assert_eq!(kvatch_bridge.form_id, 0x0001_E896);
+    assert_eq!(kvatch_bridge.editor_id, "OblivionMQKvatchBridge");
+    assert_eq!(kvatch_bridge.grid, None);
+    assert_eq!(kvatch_bridge.references.len(), 60);
+    assert!(kvatch_bridge.landscape.is_some());
+    assert_eq!(kvatch_bridge.pathgrids.len(), 1);
+
     // #533 / audit M33-01: Oblivion NAM0 is 160 B. Same gate failure as
     // FO3 pre-fix — every WTHR silently dropped. Assertion mirrors the
     // FO3 one.

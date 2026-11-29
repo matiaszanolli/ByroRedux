@@ -655,7 +655,7 @@ impl EsmCellIndex {
         // ended with an empty map.
         let EsmCellIndex {
             cells: other_cells,
-            exterior_cells: other_exterior_cells,
+            exterior_cells: mut other_exterior_cells,
             worldspace_persistent_cells: other_worldspace_persistent_cells,
             statics,
             landscape_textures,
@@ -681,6 +681,20 @@ impl EsmCellIndex {
         // change; rebuild it on next use.
         self.cell_form_id_lookup = std::sync::OnceLock::new();
         self.refr_lookup = std::sync::OnceLock::new();
+        // #7452 — a fallback at the origin cannot displace a different CELL
+        // with an authored XCLC, including its placements. Cull it before
+        // collecting the incoming placement moves and tombstones.
+        for (worldspace, grids) in &mut other_exterior_cells {
+            let origin = (0, 0);
+            if let Some(base) = self.exterior_cells.get(worldspace).and_then(|g| g.get(&origin))
+                && base.grid.is_some()
+                && grids.get(&origin).is_some_and(|cell| {
+                    cell.grid.is_none() && cell.form_id != base.form_id
+                })
+            {
+                grids.remove(&origin);
+            }
+        }
         // #3362 — a REFR is a globally-unique FormID: deleting it removes the
         // object wherever it lives, and the CELL GRUP the tombstone happens
         // to be authored under is not part of its identity.
@@ -791,7 +805,17 @@ impl EsmCellIndex {
             let entry = self.exterior_cells.entry(worldspace).or_default();
             for (coord, mut over_cell) in grids {
                 if let Some(base) = entry.get(&coord) {
-                    merge_cell_override(base, &mut over_cell);
+                    let replaces_inferred_origin = coord == (0, 0)
+                        && base.grid.is_none()
+                        && over_cell.grid.is_some()
+                        && base.form_id != over_cell.form_id;
+                    if !replaces_inferred_origin {
+                        if coord == (0, 0) && over_cell.grid.is_none() {
+                            over_cell.grid = base.grid;
+                            over_cell.land_flags = base.land_flags;
+                        }
+                        merge_cell_override(base, &mut over_cell);
+                    }
                 }
                 entry.insert(coord, over_cell);
             }

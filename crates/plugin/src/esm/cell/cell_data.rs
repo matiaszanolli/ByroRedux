@@ -38,7 +38,8 @@ pub struct CellData {
     /// `None` when DATA is absent in a partial override; merge inherits the
     /// base cell's flag in that case.
     pub show_sky: Option<bool>,
-    /// Grid coordinates for exterior cells (None for interior).
+    /// Authored XCLC grid coordinates. For Oblivion's XCLC-less exterior
+    /// cells, the exterior index supplies the inferred (0, 0) key (#7452).
     pub grid: Option<(i32, i32)>,
     /// XCLC Land Flags byte (xEdit `wbCellGrid` / `wbLandFlags`, #6043):
     /// bits 0–3 are Hide Quad 1–4, and on FO4+ bits 4–7 are No Collision

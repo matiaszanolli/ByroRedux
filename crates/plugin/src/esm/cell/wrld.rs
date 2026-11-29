@@ -288,10 +288,22 @@ pub(crate) fn parse_wrld_children(
         end,
         exterior_cells,
         persistent_cell,
-        force_persistent,
+        if force_persistent {
+            WorldCellScope::Persistent
+        } else {
+            WorldCellScope::Exterior
+        },
         game,
         0,
     )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorldCellScope {
+    Persistent,
+    Exterior,
+    OriginBlock,
+    OriginSubBlock,
 }
 
 fn parse_wrld_children_inner(
@@ -299,7 +311,7 @@ fn parse_wrld_children_inner(
     end: usize,
     exterior_cells: &mut HashMap<(i32, i32), CellData>,
     persistent_cell: &mut Option<CellData>,
-    force_persistent: bool,
+    scope: WorldCellScope,
     game: GameKind,
     depth: u32,
 ) -> Result<()> {
@@ -320,12 +332,19 @@ fn parse_wrld_children_inner(
             match sub_group.group_type {
                 // Exterior block (4) and sub-block (5): recurse.
                 4 | 5 => {
+                    let sub_scope = match (scope, sub_group.group_type, sub_group.label) {
+                        (WorldCellScope::Persistent, 4, [0, 0, 0, 0]) => WorldCellScope::OriginBlock,
+                        (WorldCellScope::OriginBlock, 5, [0, 0, 0, 0]) => {
+                            WorldCellScope::OriginSubBlock
+                        }
+                        _ => WorldCellScope::Exterior,
+                    };
                     parse_wrld_children_inner(
                         reader,
                         sub_end,
                         exterior_cells,
                         persistent_cell,
-                        false,
+                        sub_scope,
                         game,
                         depth + 1,
                     )?;
@@ -443,7 +462,7 @@ fn parse_wrld_children_inner(
                 let editor_id = std::mem::take(&mut fields.editor_id);
                 let mut cell = fields.into_cell(header.form_id, editor_id, false, None, grid, None);
                 cell.land_flags = land_flags;
-                if force_persistent {
+                if scope == WorldCellScope::Persistent {
                     if persistent_cell.is_none() {
                         *persistent_cell = Some(cell);
                         current_cell = Some(None);
@@ -457,6 +476,22 @@ fn parse_wrld_children_inner(
                 } else if let Some(g) = grid {
                     exterior_cells.insert(g, cell);
                     current_cell = Some(Some(g));
+                } else if game == GameKind::Oblivion
+                    && scope == WorldCellScope::OriginSubBlock
+                    && subs.iter().all(|sub| &sub.sub_type != b"XCLC")
+                {
+                    // #7452: Oblivion.esm puts all 30 XCLC-less exterior CELLs
+                    // under block and sub-block (0, 0). All 1,242 placements
+                    // in those cells are within that tile. Keep the index key
+                    // separately from the absent authored grid.
+                    let origin = (0, 0);
+                    current_cell = match exterior_cells.entry(origin) {
+                        std::collections::hash_map::Entry::Vacant(entry) => {
+                            entry.insert(cell);
+                            Some(Some(origin))
+                        }
+                        std::collections::hash_map::Entry::Occupied(_) => None,
+                    };
                 } else {
                     log::warn!(
                         "Skipping nested exterior CELL {:08X} without XCLC; \

@@ -341,10 +341,13 @@ fn nested_xclc_less_cell_does_not_replace_worldspace_persistent_cell() {
     );
     let actor = build_placed_actor_record(persistent_ref, 0x0000_0007);
     let persistent_children = build_cell_children_group(persistent_fid, 8, &actor);
-    let nested = build_cell_record(
+    let mut nested = build_cell_record(
         nested_fid,
         &[(b"EDID", b"ICMarketDistrictNested\0".to_vec())],
     );
+    let nested_ref = 0x0002_C135;
+    let actor = build_placed_actor_record(nested_ref, 0x0000_0007);
+    nested.extend_from_slice(&build_cell_children_group(nested_fid, 9, &actor));
     let nested_sub_block = build_cell_children_group(0, 5, &nested);
     let nested_block = build_cell_children_group(0, 4, &nested_sub_block);
 
@@ -354,12 +357,63 @@ fn nested_xclc_less_cell_does_not_replace_worldspace_persistent_cell() {
     let children = build_world_children_group(wrld_fid, &world_payload);
     let buf = build_wrld_group(&[wrld, children]);
 
-    let (_worldspaces, _climates, exterior, persistent) = parse_synthetic_wrld(&buf);
-    assert!(exterior["icmarketdistrict"].is_empty());
+    let (_worldspaces, _climates, exterior, persistent) =
+        parse_synthetic_wrld_for_game(&buf, crate::esm::reader::GameKind::Oblivion);
+    let tile = &exterior["icmarketdistrict"][&(0, 0)];
+    assert_eq!(tile.form_id, nested_fid);
+    assert_eq!(tile.grid, None);
+    assert_eq!(tile.references.len(), 1);
+    assert_eq!(tile.references[0].form_id, nested_ref);
     let kept = &persistent["icmarketdistrict"];
     assert_eq!(kept.form_id, persistent_fid);
     assert_eq!(kept.references.len(), 1);
     assert_eq!(kept.references[0].form_id, persistent_ref);
+}
+
+#[test]
+fn oblivion_authored_origin_wins_over_a_different_inferred_cell() {
+    fn index(block: u32, sub_block: u32, cells: &[&[u8]]) -> EsmCellIndex {
+        let wrld_fid = 0x100;
+        let wrld = build_wrld_record(wrld_fid, &[(b"EDID", b"OriginTest\0".to_vec())]);
+        let sub_block = build_cell_children_group(sub_block, 5, &cells.concat());
+        let block = build_cell_children_group(block, 4, &sub_block);
+        let children = build_world_children_group(wrld_fid, &block);
+        let (_, _, exterior_cells, _) = parse_synthetic_wrld_for_game(
+            &build_wrld_group(&[wrld, children]),
+            crate::esm::reader::GameKind::Oblivion,
+        );
+        EsmCellIndex {
+            exterior_cells,
+            ..Default::default()
+        }
+    }
+
+    let mut inferred = build_cell_record(0x101, &[]);
+    let mut authored = build_cell_record(0x102, &[(b"XCLC", vec![0; 8])]);
+    for (cell, id, actor) in [(&mut inferred, 0x101, 0x111), (&mut authored, 0x102, 0x112)] {
+        let child = build_placed_actor_record(actor, 7);
+        cell.extend_from_slice(&build_cell_children_group(id, 9, &child));
+    }
+    for (block, sub_block) in [(1, 0), (0, 1)] {
+        assert!(index(block, sub_block, &[&inferred]).exterior_cells["origintest"].is_empty());
+    }
+    let mut authored_first = index(0, 0, &[&authored]);
+    authored_first.merge_from(index(0, 0, &[&inferred]));
+    let mut inferred_first = index(0, 0, &[&inferred]);
+    inferred_first.merge_from(index(0, 0, &[&authored]));
+
+    for result in [
+        index(0, 0, &[&inferred, &authored]),
+        index(0, 0, &[&authored, &inferred]),
+        authored_first,
+        inferred_first,
+    ] {
+        let cell = &result.exterior_cells["origintest"][&(0, 0)];
+        assert_eq!(cell.form_id, 0x102);
+        assert_eq!(cell.grid, Some((0, 0)));
+        assert_eq!(cell.references.len(), 1);
+        assert_eq!(cell.references[0].form_id, 0x112);
+    }
 }
 
 /// #1220 / D3-NEW-01 / #5484 regression — exterior CELL XCRI sub-records
