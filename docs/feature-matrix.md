@@ -91,34 +91,20 @@ ratings reflect limited live coverage across NPCs and cells. The
 [Med-Tek equipment smoke test](smoke-tests/m41-equip.sh) reports the
 equipped NPC count as a diagnostic for that cell.
 
-AI / behavior is `~` (M42, Tier 7) — 10 of ~17 `PACK` procedures have a
-runtime, and since M42.10 (2026-09-18) they run **by default** (single
-kill-switch: `BYRO_NO_AI_LOCOMOTION=1`): Sandbox, Wander, Travel, Follow,
-Escort, Guard, and Patrol (aliases Wander's algorithm — no patrol-route
-data is decoded anywhere in this codebase), plus Eat/Sleep v0
-(`eat_sleep_system`, walk to the PLDT anchor then seat at the nearest
-furniture marker) and Dialogue (the force-greet bridge, #5367 Phase F).
+AI / behavior is `~` (M42, Tier 7). See the M42 row in the
+[roadmap](../ROADMAP.md#milestone-tiers) for shipped `PACK` procedures and
+remaining gaps. Ambient locomotion runs by default. Set
+`BYRO_NO_AI_LOCOMOTION=1` to disable it.
 Walking NPCs use authored per-body-class clips in KF games and Skyrim's
 humanoid HKX path. In Fallout 4 the scheduled `graph_locomotion_system`
 feeds displacement-derived `Speed` and `Direction` and `moveStart` /
 `moveStop` events to graph-driven actors. Walking steps use Rapier's
 kinematic character controller at each actor's authored stride speed
-(M42.11). v0 scope limits still apply: package selection (schedule
-+ priority + CTDA conditions) runs at spawn and is re-evaluated once per
-in-game minute by `ambient_ai_package_system` (M42.9 / #2652) — not per
-frame — and movement remains straight-line within a single resident NAVM
-tile. Their shared walk-to-point step routes through NAVM A*
-(`byroredux/src/systems/navmesh_path.rs`, #2372). Flee, UseWeapon, UseItemAt
-and Find run too (2026-10-24); Accompany rides Follow and Ambush rides
-Guard. Only CastMagic (no FO3/FNV package uses it) and Find for the
-non-item object types remain, and UseWeapon declines packages with
-unmodelled conditions (60 of 82 FNV packages qualify). UseWeapon raises
-the ObScript `UseWeaponRequest`; it does not drive package combat
-(the P2 melee slice and the MQ101 `npc_combat_ai_system` stay player- or
-script-initiated; see Gameplay/Combat
-below). See
-[docs/engine/npc-spawn-ai-packages.md](engine/npc-spawn-ai-packages.md) for
-the full trace.
+(M42.11). Package selection uses the schedule, priority and CTDA conditions
+at spawn. `ambient_ai_package_system` re-evaluates them once per in-game
+minute (M42.9 / #2652). The shared walk-to-point step uses A* over resident
+navmesh tiles or Oblivion path grids where available. See the
+[NPC spawn and AI package trace](engine/npc-spawn-ai-packages.md).
 
 ---
 
@@ -284,7 +270,7 @@ Implementation: `byroredux/src/combat.rs` (melee vertical slice), `byroredux/src
 | `byroredux-debug-ui` egui overlay (F-key toggle) | ✓ |
 | Native MenuXml HUDs (Oblivion / FO3 / FNV) and the vanilla Skyrim / FO4 `hudmenu.swf` via `--hud` | ✓ M48.4–M48.7 |
 | Mod UI layering | ✓ Mods' translation tables, menus, fonts and HUD textures layer over the vanilla archives (LMC-UI, #7336; tables merge by SKSE / F4SE rules, first definition wins, Starfield unmerged) |
-| Native game menu (Pause / Settings / Inventory) | ✓ Shipped 2026-08-15/16 — `byroredux-native-ui`'s egui `GameMenuPage::{Pause,Settings,Inventory}` (`crates/native-ui/src/game_menu.rs`; in `byroredux-debug-ui` until M48 GUI-PAGE-006); native `InventorySnapshot`/`InventoryAction` bridge over the canonical `Inventory`/`EquipmentSlots` components (`byroredux/src/inventory/`); validated TOML-persisted settings with stale-entry recovery (`byroredux/src/settings_io.rs`). Runs alongside Scaleform, not a replacement. Save/load toasts are live. Container/corpse transfer shipped (`container_loot_system` — activation take-all + corpse looting, #4712), and the visible player mesh shipped (a070baaad body + view toggle, db8351587 walk/idle, 0182fc5e8 gear import; `p3-player-body.sh`); general HUD bars and quest-objective presentation remain open. |
+| Native game menu (Pause / Settings / Inventory) | ✓ Shipped 2026-08-15/16 — `byroredux-native-ui`'s egui `GameMenuPage::{Pause,Settings,Inventory}` (`crates/native-ui/src/game_menu.rs`; in `byroredux-debug-ui` until M48 GUI-PAGE-006); native `InventorySnapshot`/`InventoryAction` bridge over the canonical `Inventory`/`EquipmentSlots` components (`byroredux/src/inventory/`); validated TOML-persisted settings with stale-entry recovery (`byroredux/src/settings_io.rs`). Runs alongside Scaleform, not a replacement. Save/load toasts are live. Container/corpse transfer shipped (`container_loot_system` — activation take-all + corpse looting, #4712), and the visible player mesh shipped (a070baaad body + view toggle, db8351587 walk/idle, 0182fc5e8 gear import; `p3-player-body.sh`). |
 
 ---
 
@@ -348,16 +334,15 @@ decoders (`crates/plugin/src/esm/reader.rs`, the `DNAM` tail flagged
 unconfirmed), but since #4453 their profiles pin `NpcStatModel::None` — the
 parse reaches no actor until a wire-layout capture lands (#4453).
 
-Runtime leveling is wired end to end for FO3/FNV and partially for FO4/Skyrim;
-Oblivion, FO76 and Starfield still have no live leveling path. `grant_experience`
-increments `CharacterLevel.xp`, rolls levels to the active model's cap and
-banks modeled rewards. Kill XP, `RewardPlayerXP`, `levelup xp` and Skyrim's
-`Game.AdvanceSkill` can reach it; see the Coverage Matrix above for each game's
-leveling coverage. Pool regen is live for FO3/FNV Action Points only:
-`pool_regen_tick_system` runs every frame in `Stage::Update`, and
-`build_vats_model` installs its `PoolRegenConfig` (with the `ActionPoints`
-lane) on the first FO3/FNV cell load (#6350). On every other game it
-early-returns, and the Fatigue/Magicka lanes are inert everywhere.
+`grant_experience` increments `CharacterLevel.xp`, rolls levels to the active
+model's cap and banks modeled rewards. Kill XP, `RewardPlayerXP`, `levelup xp`
+and Skyrim's `Game.AdvanceSkill` can reach it. Oblivion earns level-ups through
+skill use and applies them after sleep. See the coverage matrix above for each
+game's leveling support.
+
+`pool_regen_tick_system` runs every frame in `Stage::Update`. Oblivion
+regenerates Fatigue and Magicka at the load order's rates (#7197).
+`build_vats_model` installs Action Points regen on the first FO3/FNV cell load (#6350).
 `affliction_tick_system` is not registered in the scheduler at all.
 
 ---
@@ -376,7 +361,7 @@ The engine stands in for what extender patches did, and does not load the patche
 | Load-order rules | ✓ | Melee reach and the skill-rank curve read the load order's GMSTs (#7335) |
 | Saves across a changed load order | ✓ | A save records its profile; saved FormIDs are (plugin, object) identities; a live load reloads the session's own plugins and reports removed, added and reordered mods; a save made in a removed plugin's cell loads (Oblivion's safe cell, else the session's location) |
 | Fold conformance | ✓ | `scripts/lmc-conformance.py` and `lmc-fold-conformance.sh` measure the fold against a raw-record oracle |
-| MCM host | ◐ | Designed; quest-script `OnInit` and the native page are built, the page has no data source yet (see Scripting) |
+| MCM host | ◐ | `McmHost` feeds the native Mod Configuration page for SkyUI config scripts, MCM Helper and Fallout 4 MCM. See the Scripting row for coverage. |
 | Script-extender layer against real mods | ◐ | See the Scripting row and the gap below |
 
 ---
@@ -415,4 +400,4 @@ The engine stands in for what extender patches did, and does not load the patche
 | Texture streaming on by default (M39) | VRAM headroom on large exteriors | The A11 reflection A/B, a clean FO4 A9 soak and the default flip (#6629–#6631) |
 | Radiance-cache GI | GI on every surface without a wider ray gate; M-LIGHT Phase 5 and the Phase 4 L4 exit | [`radiance-cache-gi-coverage.md`](prd/radiance-cache-gi-coverage.md); the cache is not allocated yet (#7069) |
 | Terrain patches: per-pixel cost review | Whether displacement ships beyond the Medium preset's coarse setting | TSD-4.2 stage review (#7221) |
-| MCM host model and front ends | In-game configuration for `SKI_ConfigBase` mods (the page exists but shows nothing until the model feeds it), MCM Helper, Fallout 4 and New Vegas MCM | LMC-UI-002, [`mcm-host.md`](engine/mcm-host.md) |
+| MCM host validation and New Vegas front end | Live mod validation for the shipped SkyUI, MCM Helper and Fallout 4 integrations. New Vegas waits on real NVSE plugins and the MCM Guide. | LMC-UI-002, [`mcm-host.md`](engine/mcm-host.md) |
