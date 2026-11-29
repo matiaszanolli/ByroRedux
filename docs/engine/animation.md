@@ -318,6 +318,33 @@ does the same in three places:
 Sequences built into a placed model are not covered by setup or by the root
 drop: there the root's rotation is the node's pose.
 
+### Partial Fallout KF idles (#7456)
+
+The GECK assigns an IDLE to an animation group section. Special Idle and
+the body-part sections can play alongside the base. Whole Body takes over
+the other sections. The Gamebryo 2.3 SDK's `NiControllerSequence::AttachInterpolators`
+adds only the sequence's authored tracks to the per-target blend, so a
+missing `NonAccum` can still receive its transform from the base sequence.
+[GECK Idle Animations](https://geckwiki.com/index.php/Idle_Animations)
+
+Fallout 3's `Zeta.esm` uses Special Idle (its `DATA` section byte is `0x47`)
+for `DLC051stPersonPlayerProbeScene`. Its KF contains two sequences. The
+sequence selected by the current loader keys `Bip01 NonAccum`. The shipped
+`2haholster.kf` has a single three-track sequence that omits `NonAccum` and
+the legs. The New Vegas weapon group picker keeps separate movement and
+weapon sequences. The kNVSE hook documents the vanilla movement restart on
+equip and unequip, and the movement sequence's higher priority on the legs.
+[xEdit IDLE section format](https://tes5edit.github.io/fopdoc/Fallout3/Records/IDLE.html)
+[kNVSE movement hook](https://github.com/korri123/kNVSE/blob/5347a88e9a3b28c36845eb28330388ef77b20603/nvse_plugin_example/hooks.cpp#L1514-L1525)
+
+Fallout `PlayIdle` layers one-shots in the body-part and Special Idle
+sections over the actor's base clip when one is available. A one-shot that
+interrupts another uses the earlier base, and a finished overlay returns
+that base at its advanced playhead. The base supplies unkeyed bones wherever
+it has tracks, including `NonAccum`. The authored channel priorities decide
+overlapping tracks. The archive test exercises a Weapon-section `PlayIdle`
+request with a test-authored record pointing to the shipped holster clip.
+
 ## Text key events as ECS markers
 
 [`text_events.rs`](../../crates/core/src/animation/text_events.rs)

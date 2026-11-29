@@ -1,8 +1,8 @@
 //! App-side sinks for scripted cinematic requests.
 
-use crate::components::{AnimationTarget, CinematicReAdoption, CellRootIndex, IdleClipCatalog};
+use crate::components::{AnimationTarget, CinematicReAdoption, CellRootIndex, IdleClipCatalog, IdleResume};
 use byroredux_core::ecs::components::{CellRoot, Parent};
-use byroredux_core::animation::{AnimationPlayer, RootMotionDelta};
+use byroredux_core::animation::{AnimationLayer, AnimationPlayer, AnimationStack, RootMotionDelta};
 use byroredux_core::ecs::components::RigidBodyData;
 use byroredux_core::ecs::Transform;
 use byroredux_core::ecs::{EntityId, World};
@@ -17,11 +17,11 @@ use byroredux_scripting::{
 
 const SCENE_TRIGGER_APPROACH_SPEED: f32 = 500.0;
 
-/// Consume queued Skyrim `PlayIdle` requests once their IDLE FormID has a
-/// decoded HKX clip. Unresolved requests remain pending, allowing a later cell
+/// Consume queued `PlayIdle` requests once their IDLE FormID has a decoded
+/// clip. Unresolved requests remain pending, allowing a later cell
 /// load to install the relevant archive without losing the authored request.
 pub(crate) fn idle_clip_playback_system(world: &World, _dt: f32) {
-    let requests: Vec<(EntityId, u64, EntityId, u32)> = {
+    let requests: Vec<_> = {
         let Some(catalog) = world.try_resource::<IdleClipCatalog>() else {
             return;
         };
@@ -43,15 +43,14 @@ pub(crate) fn idle_clip_playback_system(world: &World, _dt: f32) {
                 if state.idle_request_serial == target.consumed_idle_serial {
                     return None;
                 }
-                let handle = catalog
-                    .handles
-                    .get(&state.requested_idle_form_id?)
-                    .copied()?;
+                let form = state.requested_idle_form_id?;
+                let handle = *catalog.handles.get(&form)?;
                 Some((
                     actor,
                     state.idle_request_serial,
                     target.skeleton_root,
                     handle,
+                    catalog.layered.contains(&form),
                 ))
             })
             .collect()
@@ -61,7 +60,7 @@ pub(crate) fn idle_clip_playback_system(world: &World, _dt: f32) {
     }
 
     // The idle the actor was in, for the one-shots that hand it back (see `idle_resume_system`).
-    let mut resumes: Vec<(EntityId, crate::components::IdleResume)> = Vec::new();
+    let mut resumes: Vec<(EntityId, IdleResume)> = Vec::new();
     // #6208 — resolve which requested clips are one-shots under one registry read, dropped before the
     // `AnimationPlayer` write guard: `animation_system_inner` holds the registry outermost and then takes
     // the player/stack storages (#2400), so reading the registry under `players` closes a cycle.
@@ -69,7 +68,7 @@ pub(crate) fn idle_clip_playback_system(world: &World, _dt: f32) {
         let clips = world.try_resource::<byroredux_core::animation::AnimationClipRegistry>();
         requests
             .iter()
-            .map(|(_, _, _, handle)| {
+            .map(|(_, _, _, handle, _)| {
                 clips
                     .as_ref()
                     .and_then(|clips| clips.get(*handle))
@@ -77,44 +76,51 @@ pub(crate) fn idle_clip_playback_system(world: &World, _dt: f32) {
             })
             .collect()
     };
-    if let Some(mut players) = world.query_mut::<AnimationPlayer>() {
-        for ((actor, _, skeleton_root, handle), &one_shot) in requests.iter().zip(&one_shots) {
-            let replacement = AnimationPlayer::new(*handle).with_root(*skeleton_root);
-            if let Some(player) = players.get_mut(*actor) {
-                if player.clip_handle != *handle && one_shot {
-                    resumes.push((
-                        *actor,
-                        crate::components::IdleResume {
-                            idle_clip: *handle,
-                            clip: Some(player.clip_handle),
-                            speed: player.speed,
-                            local_time: player.local_time,
-                        },
-                    ));
-                }
-                *player = replacement;
-            } else {
-                // It was playing nothing: when the one-shot ends the player goes again.
-                if one_shot {
-                    resumes.push((
-                        *actor,
-                        crate::components::IdleResume { idle_clip: *handle, clip: None, speed: 1.0, local_time: 0.0 },
-                    ));
-                }
-                players.insert(*actor, replacement);
+    for (&(actor, _, skeleton_root, handle, layered), &one_shot) in requests.iter().zip(&one_shots) {
+        let mut previous = world.get::<IdleResume>(actor).map(|resume| *resume);
+        if let Some(resume) = previous.filter(|resume| resume.layered) {
+            finish_layered_idle(world, actor, resume.idle_clip);
+            world.query_mut::<IdleResume>().unwrap().remove(actor);
+            if let Some(mut marks) = world.query_mut::<PlayingScriptedIdle>() {
+                marks.remove(actor);
             }
+            previous = None;
         }
-    } else {
-        return;
+
+        let mut resume = IdleResume {
+            idle_clip: handle, layered: false, clip: None, speed: 1.0, local_time: 0.0,
+        };
+        if layered && one_shot && start_layered_idle(world, actor, skeleton_root, handle, previous) {
+            resume.layered = true;
+            resumes.push((actor, resume));
+            continue;
+        }
+
+        let Some(mut players) = world.query_mut::<AnimationPlayer>() else { return };
+        let replacement = AnimationPlayer::new(handle).with_root(skeleton_root);
+        if let Some(player) = players.get_mut(actor) {
+            if player.clip_handle != handle && one_shot {
+                resume.clip = Some(player.clip_handle);
+                resume.speed = player.speed;
+                resume.local_time = player.local_time;
+                resumes.push((actor, resume));
+            }
+            *player = replacement;
+        } else {
+            if one_shot {
+                resumes.push((actor, resume));
+            }
+            players.insert(actor, replacement);
+        }
     }
     if !resumes.is_empty() {
         let playing: Vec<EntityId> = resumes.iter().map(|(actor, _)| *actor).collect();
-        if let Some(mut store) = world.query_mut::<crate::components::IdleResume>() {
+        if let Some(mut store) = world.query_mut::<IdleResume>() {
             for (actor, resume) in resumes {
                 // A second one-shot over the first keeps the idle from before the first.
                 match store.get_mut(actor) {
-                    Some(existing) => existing.idle_clip = resume.idle_clip,
-                    None => {
+                    Some(existing) if !resume.layered => existing.idle_clip = resume.idle_clip,
+                    _ => {
                         store.insert(actor, resume);
                     }
                 }
@@ -129,16 +135,87 @@ pub(crate) fn idle_clip_playback_system(world: &World, _dt: f32) {
         }
     }
     if let Some(mut root_motion) = world.query_mut::<RootMotionDelta>() {
-        for (actor, _, _, _) in &requests {
+        for (actor, _, _, _, _) in &requests {
             root_motion.insert(*actor, RootMotionDelta(byroredux_core::math::Vec3::ZERO));
         }
     }
     if let Some(mut targets) = world.query_mut::<AnimationTarget>() {
-        for (actor, serial, _, _) in requests {
+        for (actor, serial, _, _, _) in requests {
             if let Some(target) = targets.get_mut(actor) {
                 target.consumed_idle_serial = serial;
             }
         }
+    }
+}
+
+/// A body-part or Special Idle section keeps the active base in the blend.
+/// When it interrupts a one-shot, recover the base saved by that one-shot.
+fn start_layered_idle(
+    world: &World,
+    actor: EntityId,
+    root: EntityId,
+    idle_clip: u32,
+    previous: Option<IdleResume>,
+) -> bool {
+    if world.query::<IdleResume>().is_none()
+        || world.query::<AnimationStack>().is_none_or(|stacks| stacks.contains(actor))
+    {
+        return false;
+    }
+    let current_base = world.get::<AnimationPlayer>(actor).and_then(|player| {
+        if player.root_entity != Some(root) || player.clip_handle == idle_clip {
+            return None;
+        }
+        if let Some(resume) = previous.filter(|resume| resume.idle_clip == player.clip_handle) {
+            let mut base = AnimationLayer::new(resume.clip?).with_phase(resume.local_time);
+            base.speed = resume.speed;
+            Some(base)
+        } else {
+            let mut base = AnimationLayer::new(player.clip_handle).with_phase(player.local_time);
+            base.speed = player.speed;
+            base.playing = player.playing;
+            base.reverse_direction = player.reverse_direction;
+            Some(base)
+        }
+    });
+    let Some(base) = current_base.or_else(|| {
+        world.get::<crate::npc_spawn::SpawnIdle>(actor)
+            .filter(|base| base.clip != idle_clip)
+            .map(|base| AnimationLayer::new(base.clip))
+    }) else { return false };
+
+    let Some(mut players) = world.query_mut::<AnimationPlayer>() else { return false };
+    players.remove(actor);
+    drop(players);
+    let mut stack = AnimationStack::new();
+    stack.root_entity = Some(root);
+    stack.layers = vec![base, AnimationLayer::new(idle_clip)];
+    world.query_mut::<AnimationStack>().unwrap().insert(actor, stack);
+    true
+}
+
+fn layered_idle_layers(stack: &AnimationStack, idle_clip: u32) -> Option<(&AnimationLayer, &AnimationLayer)> {
+    let [base, idle] = stack.layers.as_slice() else { return None };
+    (idle.clip_handle == idle_clip).then_some((base, idle))
+}
+
+fn finish_layered_idle(world: &World, actor: EntityId, idle_clip: u32) {
+    let player = {
+        let Some(mut stacks) = world.query_mut::<AnimationStack>() else { return };
+        let Some(stack) = stacks.get(actor) else { return };
+        let Some((base, _)) = layered_idle_layers(stack, idle_clip) else { return };
+        let mut player = AnimationPlayer::new(base.clip_handle).with_phase(base.local_time);
+        player.root_entity = stack.root_entity;
+        player.speed = base.speed;
+        player.playing = base.playing;
+        player.reverse_direction = base.reverse_direction;
+        stacks.remove(actor);
+        player
+    };
+    if let Some(mut players) = world.query_mut::<AnimationPlayer>()
+        && !players.contains(actor)
+    {
+        players.insert(actor, player);
     }
 }
 
@@ -193,8 +270,25 @@ pub(crate) fn idle_resume_system(world: &World, _dt: f32) {
     };
     let mut done: Vec<EntityId> = Vec::new();
     let mut finished_idle: Vec<EntityId> = Vec::new();
+    for ((actor, resume), duration) in resumable.iter().zip(&durations) {
+        if !resume.layered {
+            continue;
+        }
+        let time = world.get::<AnimationStack>(*actor).and_then(|stack| {
+            layered_idle_layers(&stack, resume.idle_clip).map(|(_, idle)| idle.local_time)
+        });
+        if world.has::<AnimationPlayer>(*actor)
+            || time.is_none_or(|time| duration.is_none_or(|duration| time >= duration))
+        {
+            finish_layered_idle(world, *actor, resume.idle_clip);
+            done.push(*actor);
+        }
+    }
     if let Some(mut players) = world.query_mut::<AnimationPlayer>() {
         for ((actor, resume), duration) in resumable.iter().zip(&durations) {
+            if resume.layered {
+                continue;
+            }
             let Some(player) = players.get_mut(*actor) else {
                 done.push(*actor);
                 continue;
@@ -1628,6 +1722,112 @@ mod tests {
         idle_resume_system(&world, 0.0);
         assert!(!world.has::<PlayingScriptedIdle>(actor), "the marker follows the IdleResume off");
         assert!(!world.has::<crate::components::IdleResume>(actor));
+    }
+
+    #[test]
+    fn partial_fallout_idle_samples_the_running_base_after_a_turning_one_shot() {
+        use byroredux_core::animation::{
+            AnimationClip, AnimationClipRegistry, CycleType, KeyType, RotationKey, TransformChannel,
+        };
+        use byroredux_core::ecs::{Children, Name};
+        use byroredux_core::math::Quat;
+
+        let mut world = World::new();
+        world.register::<AnimationStack>();
+        world.register::<IdleResume>();
+        world.register::<PlayingScriptedIdle>();
+        world.register::<AnimationTextKeyEvents>();
+        world.insert_resource(crate::components::NameIndex {
+            map: Default::default(),
+            generation: usize::MAX,
+        });
+        world.insert_resource(crate::components::SubtreeCache::new());
+        let skeleton = world.spawn();
+        let root = world.spawn();
+        let child = world.spawn();
+        let foot = world.spawn();
+        let arm = world.spawn();
+        let actor = world.spawn();
+        world.insert(skeleton, Children(vec![root]));
+        world.insert(root, Children(vec![child]));
+        world.insert(child, Children(vec![foot, arm]));
+        world.insert(root, crate::ragdoll_pose::SettledAccumRoot);
+        let mut pool = StringPool::new();
+        let [root_name, child_name, foot_name, arm_name] =
+            ["Bip01", "Bip01 NonAccum", "Bip01 L Foot", "Bip01 L UpperArm"].map(|name| pool.intern(name));
+        for (bone, name) in [(root, root_name), (child, child_name), (foot, foot_name), (arm, arm_name)] {
+            world.insert(bone, Name(name));
+            world.insert(bone, Transform::IDENTITY);
+        }
+        world.insert_resource(pool);
+
+        let track = |angle, priority| TransformChannel {
+            translation_keys: Vec::new(),
+            translation_type: KeyType::Linear,
+            rotation_keys: vec![RotationKey { time: 0.0, value: Quat::from_rotation_y(angle), tbc: None }],
+            rotation_type: KeyType::Linear,
+            scale_keys: Vec::new(),
+            scale_type: KeyType::Linear,
+            priority,
+        };
+        let clip = |name: &str, cycle_type, channels| AnimationClip {
+            name: name.into(), duration: 2.0, cycle_type, frequency: 1.0, phase: 0.0, weight: 1.0,
+            accum_root_name: Some(root_name), channels, float_channels: Vec::new(),
+            color_channels: Vec::new(), bool_channels: Vec::new(), texture_flip_channels: Vec::new(),
+            text_keys: Vec::new(), root_yaw: Vec::new(),
+        };
+        let mut clips = AnimationClipRegistry::new();
+        let base = clips.add(clip("base", CycleType::Loop, [
+            (child_name, track(0.7, 20)), (foot_name, track(0.3, 20)), (arm_name, track(0.1, 20)),
+        ].into_iter().collect()));
+        let turned = clips.add(clip("turned", CycleType::Clamp, [
+            (child_name, track(2.1, 50)), (foot_name, track(1.2, 50)),
+        ].into_iter().collect()));
+        let partial = clips.add(clip("partial", CycleType::Clamp, [
+            (arm_name, track(1.4, 50)),
+        ].into_iter().collect()));
+        world.insert_resource(clips);
+        let mut catalog = IdleClipCatalog::default();
+        catalog.handles.extend([(1, turned), (2, partial)]);
+        catalog.layered.insert(2);
+        world.insert_resource(catalog);
+        world.insert(actor, AnimationTarget { skeleton_root: skeleton, consumed_idle_serial: 0 });
+        world.insert(actor, ActorCinematicState {
+            requested_idle_form_id: Some(1), idle_request_serial: 1, ..Default::default()
+        });
+        world.insert(actor, AnimationPlayer::new(base).with_root(skeleton).with_phase(0.25));
+
+        let angle_is = |bone, angle| {
+            let rotation = world.get::<Transform>(bone).unwrap().rotation;
+            assert!(rotation.angle_between(Quat::from_rotation_y(angle)) < 1e-3);
+        };
+        idle_clip_playback_system(&world, 0.0);
+        crate::systems::animation_system(&world, 0.25);
+        angle_is(child, 2.1);
+        angle_is(foot, 1.2);
+
+        {
+            let mut states = world.query_mut::<ActorCinematicState>().unwrap();
+            let request = states.get_mut(actor).unwrap();
+            request.requested_idle_form_id = Some(2);
+            request.idle_request_serial = 2;
+        }
+        idle_clip_playback_system(&world, 0.0);
+        crate::systems::animation_system(&world, 0.25);
+        angle_is(child, 0.7);
+        angle_is(foot, 0.3);
+        angle_is(arm, 1.4);
+        assert!(!world.has::<AnimationPlayer>(actor));
+        assert!(world.has::<PlayingScriptedIdle>(actor));
+        assert_eq!(world.get::<AnimationStack>(actor).unwrap().layers[0].local_time, 0.5);
+
+        crate::systems::animation_system(&world, 1.75);
+        idle_resume_system(&world, 0.0);
+        let player = world.get::<AnimationPlayer>(actor).unwrap();
+        assert_eq!((player.clip_handle, player.local_time), (base, 0.25));
+        drop(player);
+        assert!(!world.has::<AnimationStack>(actor));
+        assert!(!world.has::<PlayingScriptedIdle>(actor));
     }
 
     /// `ApplyHavokImpulse(0, 0, -1, 15)` on a Trap-layer body: the impulse is

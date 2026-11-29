@@ -34,6 +34,8 @@ impl Component for AmbientPackageRuntime {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IdleResume {
     pub(crate) idle_clip: u32,
+    /// The base is still advancing in an `AnimationStack` while this one-shot plays.
+    pub(crate) layered: bool,
     /// The clip it was playing; `None` when it was playing nothing (the player is then removed).
     pub(crate) clip: Option<u32>,
     pub(crate) speed: f32,
@@ -265,6 +267,8 @@ impl Component for DraugrCombatAnim {
 #[derive(Default)]
 pub(crate) struct IdleClipCatalog {
     pub(crate) handles: HashMap<u32, u32>,
+    /// Partial Fallout IDLEs whose authored section plays alongside the base.
+    pub(crate) layered: std::collections::HashSet<u32>,
     /// `.kf` IDLEs whose file could not be resolved (no such record, no path, not archived): asked
     /// for once, not every frame.
     pub(crate) unresolved: std::collections::HashSet<u32>,

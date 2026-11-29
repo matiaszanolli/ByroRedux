@@ -191,12 +191,20 @@ pub(crate) fn populate_kf_idle_clips(world: &mut World, index: &EsmIndex, provid
                 if handle.is_none() {
                     log::debug!("IDLE {form_id:08X} ({}): '{path}' is not an archived .kf", idle.editor_id);
                 }
-                handle
+                let handle = handle?;
+                // Fallout assigns each idle to an animation group section. Body-part and
+                // Special Idle sections can retain the movement or idle sequence beneath them.
+                let layered = index.game == GameKind::Fallout3NV
+                    && matches!(idle.legacy_group_section, Some(2..=7 | 21));
+                Some((handle, layered))
             });
         let mut catalog = world.resource_mut::<IdleClipCatalog>();
         match resolved {
-            Some(handle) => {
+            Some((handle, layered)) => {
                 catalog.handles.insert(form_id, handle);
+                if layered {
+                    catalog.layered.insert(form_id);
+                }
                 installed += 1;
             }
             None => {
@@ -788,6 +796,61 @@ fn behavior_completion_events(idle_event: &str) -> &'static [&'static str] {
 mod tests {
     use super::*;
     use crate::asset_provider::build_texture_provider;
+
+    #[test]
+    #[ignore = "needs Fallout 3 GOTY game data on disk"]
+    fn fallout_weapon_idle_installs_an_archived_partial_clip_as_an_overlay() {
+        let data = byroredux_plugin::esm::test_paths::fo3_data_dir();
+        let base = data.join("Fallout3.esm");
+        let zeta = data.join("Zeta.esm");
+        let archive = data.join("Fallout - Meshes.bsa");
+        if !base.is_file() || !zeta.is_file() || !archive.is_file() {
+            byroredux_plugin::esm::test_paths::require_or_skip("Fallout 3 GOTY game data");
+            return;
+        }
+        let (mut index, _) = crate::cell_loader::parse_record_indexes_in_load_order(&[
+            base.to_str().unwrap(), zeta.to_str().unwrap(),
+        ]).unwrap();
+        assert_eq!(index.game, GameKind::Fallout3NV);
+        let idle = index.idle_animations.values()
+            .find(|idle| idle.editor_id == "DLC051stPersonPlayerProbeScene")
+            .expect("Zeta's authored probe idle");
+        assert_eq!(idle.legacy_group_section, Some(7));
+        // This fixture models a mod's Weapon-section PlayIdle with a shipped KF.
+        // The Zeta record above links a multi-sequence KF whose first clip keys NonAccum.
+        let form_id = 0x0200_0800;
+        let existing = index.idle_animations.insert(form_id, byroredux_plugin::esm::records::IdleRecord {
+            form_id,
+            animation_path: r"Characters\_Male\2haholster.kf".into(),
+            legacy_group_section: Some(4),
+            ..Default::default()
+        });
+        assert!(existing.is_none());
+        let provider = build_texture_provider(&[
+            "--bsa".to_owned(), archive.to_string_lossy().into_owned(),
+        ]);
+        let mut world = World::new();
+        world.insert_resource(StringPool::new());
+        world.insert_resource(AnimationClipRegistry::new());
+        let actor = world.spawn();
+        world.insert(actor, byroredux_scripting::ActorCinematicState {
+            requested_idle_form_id: Some(form_id), ..Default::default()
+        });
+        assert_eq!(populate_kf_idle_clips(&mut world, &index, &provider), 1);
+        let handle = {
+            let catalog = world.resource::<IdleClipCatalog>();
+            assert!(catalog.layered.contains(&form_id));
+            catalog.handles[&form_id]
+        };
+        let registry = world.resource::<AnimationClipRegistry>();
+        let clip = registry.get(handle).unwrap();
+        let pool = world.resource::<StringPool>();
+        assert_eq!(clip.cycle_type, CycleType::Clamp);
+        assert_eq!(clip.name, "Holster");
+        assert_eq!(clip.accum_root_name.and_then(|name| pool.resolve(name)), Some("bip01"));
+        assert!(!clip.channels.keys().filter_map(|&name| pool.resolve(name))
+            .any(|name| name.eq_ignore_ascii_case("Bip01 NonAccum")));
+    }
 
     /// `Skyrim.esm` + `Skyrim - Animations.bsa` of the Skyrim SE install, or `None` (after
     /// `require_or_skip`, so the strict lane fails rather than reporting `ok`) when absent.

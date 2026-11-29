@@ -201,6 +201,8 @@ pub struct IdleRecord {
     pub editor_id: String,
     /// `MODL` — animation file path (typically `.kf`).
     pub animation_path: String,
+    /// FO3/FNV `DATA` animation group section, with the two flag bits removed.
+    pub legacy_group_section: Option<u8>,
     /// `DNAM` — Skyrim behavior-graph path.
     pub behavior_graph_path: String,
     /// `ENAM` — Skyrim behavior event resolved to an animation-set HKX.
@@ -221,6 +223,9 @@ pub fn parse_idle(form_id: u32, subs: &[SubRecord]) -> IdleRecord {
     for sub in subs {
         match &sub.sub_type {
             b"MODL" => out.animation_path = read_zstring(&sub.data),
+            b"DATA" if matches!(sub.data.len(), 6..=8) => {
+                out.legacy_group_section = Some(sub.data[0] & 0x3f);
+            }
             b"DNAM" => out.behavior_graph_path = read_zstring(&sub.data),
             b"ENAM" => out.animation_event = read_zstring(&sub.data),
             _ => {}
@@ -353,10 +358,12 @@ mod tests {
         let subs = vec![
             sub(b"EDID", b"IdleStandSmokingCigarette\0"),
             sub(b"MODL", b"actors\\character\\idleanims\\smoke.kf\0"),
+            sub(b"DATA", &[0x47, 0xff, 0xff, 0x03, 0x00, 0x00, 0x00, 0x00]),
         ];
         let i = parse_idle(0x000A_FB31, &subs);
         assert_eq!(i.editor_id, "IdleStandSmokingCigarette");
         assert!(i.animation_path.contains("smoke.kf"));
+        assert_eq!(i.legacy_group_section, Some(7));
     }
 
     // ── AI / dialogue / effect stubs (#446, #447) ──────────────────
