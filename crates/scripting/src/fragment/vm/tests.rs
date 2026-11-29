@@ -1330,6 +1330,122 @@ fn hit_events_are_registered_single_shot_and_filtered() {
     assert_eq!(hits(&world), Some(2.0), "the deferred hit ran on a later frame");
 }
 
+/// #7467 — an `OnHit` that removes the last of a stack takes the `EquippedWeapon`
+/// write lock inside the delivery, so `hit_event_system` may hold no guard on it
+/// across a run (the tracker panics on a same-thread write over a read, in every
+/// build). `akSource` is still the weapon the hit was struck with after the handler
+/// removed it.
+#[test]
+fn an_on_hit_may_remove_the_weapon_it_was_struck_with() {
+    use byroredux_core::ecs::components::{EquippedWeapon, Inventory, InventoryIndex, ItemStack};
+    const ALIAS: i16 = 5;
+    const FILLED: u32 = 0x0001_0F62;
+    const BLADE: u32 = 0x0001_0F63;
+    let script = parsed_source(
+        "ScriptName VmHitRemove extends ReferenceAlias\n\
+         Weapon Property Blade Auto\n\
+         Int Property Hits Auto\n\
+         Event OnAliasInit()\n\
+           RegisterForHitEvent(Self as ScriptObject, None, None, None, -1, -1, -1, -1, True)\n\
+         EndEvent\n\
+         Event OnHit(ObjectReference akTarget, ObjectReference akAggressor, Form akSource, Projectile akProjectile, \
+             Bool abPowerAttack, Bool abSneakAttack, Bool abBashAttack, Bool abHitBlocked, String apMaterial)\n\
+           Game.GetPlayer().RemoveItem(Blade, 1)\n\
+           Hits += 1\n\
+           If akSource == Blade\n Hits += 10\n EndIf\n\
+         EndEvent\n",
+    );
+    let (events, scripts) =
+        crate::check_alias_script(Arc::clone(&script), &crate::DELIVERED_ALIAS_EVENTS, None).expect("the VM runs it");
+
+    let mut world = World::new();
+    crate::register(&mut world);
+    // As the engine's boot does.
+    world.register::<EquippedWeapon>();
+    let player = world.spawn();
+    let mut inventory = Inventory::new();
+    inventory.add(ItemStack::new(BLADE, 1));
+    world.insert(player, inventory);
+    world.insert(
+        player,
+        EquippedWeapon {
+            inventory_index: InventoryIndex(0),
+            base_form_id: BLADE,
+            damage: 1.0,
+            reach: 0.0,
+            speed: 1.0,
+        },
+    );
+    world.insert_resource(PapyrusPlayerEntity(player));
+    world.insert_resource(QuestStageState::default());
+    world.insert_resource(crate::QuestScriptObjects::default());
+    world.insert_resource(crate::QuestScriptVariables::default());
+    world.register::<FormIdComponent>();
+    let mut pool = FormIdPool::default();
+    let id = pool.intern(FormIdPair {
+        plugin: PluginId::from_filename("Fallout4.esm"),
+        local: LocalFormId(FILLED),
+    });
+    world.insert_resource(pool);
+    let filled = world.spawn();
+    world.insert(filled, FormIdComponent(id));
+    {
+        let mut fragments = world.resource_mut::<crate::QuestStageFragments>();
+        for script in scripts {
+            fragments.insert_vm_script(script);
+        }
+    }
+    let instance = ScriptInstance {
+        name: "VmHitRemove".into(),
+        status: 0,
+        properties: vec![ScriptProperty {
+            name: "Blade".into(),
+            status: 1,
+            value: PropertyValue::Object { form_id: BLADE, alias: -1 },
+        }],
+    };
+    world.resource_mut::<crate::QuestAliasScripts>().set_checked(
+        Q,
+        vec![crate::AliasScript {
+            alias: ALIAS,
+            script: "VmHitRemove".into(),
+            vmad: Arc::new(ScriptInstanceData { version: 6, object_format: 2, scripts: vec![instance] }),
+            events,
+        }],
+    );
+    world.resource_mut::<crate::SceneActorBindings>().bind(Q, i32::from(ALIAS), filled);
+    world.resource_mut::<QuestStageState>().start_quest(Q, None);
+    crate::alias_script_event_system(&world, 0.0);
+    let owner = world.resource::<crate::AliasScriptOwners>().owner_of(Q, ALIAS).unwrap();
+    world.insert(
+        filled,
+        crate::HitEvent {
+            aggressor: player,
+            source: filled,
+            projectile: filled,
+            damage: 3.0,
+            power_attack: false,
+            sneak_attack: false,
+            bash_attack: false,
+            blocked: false,
+            arrow: false,
+            physical: None,
+            ignores_resistance: false,
+        },
+    );
+    crate::hit_event_system(&world, 0.0);
+
+    assert_eq!(world.get::<Inventory>(player).unwrap().count_of(BLADE), 0, "the handler removed it");
+    assert!(world.get::<EquippedWeapon>(player).is_none(), "and with it the wielded weapon");
+    assert_eq!(
+        world
+            .resource::<crate::QuestScriptVariables>()
+            .get(QuestFormId(owner), crate::QuestScriptVariables::property_key("Hits")),
+        Some(11.0),
+        "the handler ran to its end and `akSource` was the removed weapon"
+    );
+}
+
 /// `OnEnterBleedout` arrives when the actor goes into bleedout, `OnDying` with
 /// the death ahead of `OnDeath`; a cell unload raises `OnCellDetach` then
 /// `OnUnload` for the references about to despawn.

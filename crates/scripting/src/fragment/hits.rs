@@ -156,6 +156,19 @@ impl HitRegistrations {
     }
 }
 
+/// A registration this frame's hits fired, with what its `OnHit` is told about the hit.
+struct FiredHit {
+    /// The registration's place in [`HitRegistrations`], for its single-shot removal.
+    index: usize,
+    registration: HitRegistration,
+    victim: EntityId,
+    hit: crate::HitEvent,
+    /// The aggressor's weapon when the hit was matched, `akSource`.
+    weapon: Option<u32>,
+    /// The frame has no budget to start this run: queue it instead.
+    defer: bool,
+}
+
 /// Deliver this frame's hits to the scripts registered for them, each
 /// registration once.
 pub fn hit_event_system(world: &World, _dt: f32) {
@@ -177,8 +190,7 @@ pub fn hit_event_system(world: &World, _dt: f32) {
         let stages = world.resource::<QuestStageState>();
         candidates.iter().map(|(_, r)| owners.standing(world, &stages, r.owner)).collect()
     };
-    let weapons = world.query::<byroredux_core::ecs::components::EquippedWeapon>();
-    let mut fired: Vec<(usize, HitRegistration, EntityId, crate::HitEvent, bool)> = Vec::new();
+    let mut fired: Vec<FiredHit> = Vec::new();
     let mut starts = super::budget::runs_startable(world);
     for ((index, registration), standing) in candidates.into_iter().zip(standing) {
         // A quest's (or alias's) registration delivers while the quest runs; a
@@ -214,13 +226,19 @@ pub fn hit_event_system(world: &World, _dt: f32) {
         // and the run is queued for a later frame instead of started now.
         let defer = starts == 0;
         starts = starts.saturating_sub(1);
-        fired.push((index, registration, victim, hit, defer));
+        // #7467 — `akSource` is copied here, and the guard dropped with this statement: a handler runs inside
+        // this call, and one that removes an item takes the `EquippedWeapon` write lock. It is also the weapon
+        // the hit was struck with, even when an earlier handler takes it away.
+        let weapon = world
+            .get::<byroredux_core::ecs::components::EquippedWeapon>(hit.aggressor)
+            .map(|weapon| weapon.base_form_id);
+        fired.push(FiredHit { index, registration, victim, hit, weapon, defer });
     }
     if fired.is_empty() {
         return;
     }
     if let Some(mut registrations) = world.try_resource_mut::<HitRegistrations>() {
-        let mut remove: Vec<usize> = fired.iter().map(|(index, ..)| *index).collect();
+        let mut remove: Vec<usize> = fired.iter().map(|delivery| delivery.index).collect();
         remove.sort_unstable();
         let mut position = 0;
         registrations.entries.retain(|_| {
@@ -230,7 +248,7 @@ pub fn hit_event_system(world: &World, _dt: f32) {
         });
     }
     let mut advances = Vec::new();
-    for (_, registration, victim, hit, defer) in fired {
+    for FiredHit { registration, victim, hit, weapon, defer, .. } in fired {
         let owner = QuestFormId(registration.owner);
         if !owners.handler_runs(registration.owner, &registration.script, "OnHit") {
             log::debug!(
@@ -242,10 +260,7 @@ pub fn hit_event_system(world: &World, _dt: f32) {
         }
         let vmad = owners.vmad(world, registration.owner, &registration.script);
         let form = |entity: EntityId| VmStored::Form(super::distance::entity_form(world, entity).unwrap_or(0));
-        let source = weapons
-            .as_ref()
-            .and_then(|q| q.get(hit.aggressor))
-            .map_or(VmStored::None, |weapon| VmStored::Form(weapon.base_form_id));
+        let source = weapon.map_or(VmStored::None, VmStored::Form);
         let effect = Effect::interpret(
             registration.script.clone(),
             "OnHit".to_owned(),
