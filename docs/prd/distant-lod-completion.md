@@ -1,6 +1,6 @@
 # Distant LOD Completion — Product Requirements
 
-**Status**: SHIPPED (2026-11-27). Revision 13 records the owner's approval to hole FO3/FNV level-4 `blocks\` quads per cell (DLOD-OBJ-005, superseding Q8 for F5) and to alpha-test them (new DLOD-OBJ-008), and the fixes for #7433 and #7434 (§3.2). Revision 12 corrects revision 11's account of the default-radius Fallout 3 run and files #7433 and #7434. Revision 11 records the #7431 fix: FO3's `.dtl` trees are retired per cell and the gate counts Oblivion's and FO3's tree moat (§3.2). Revision 10 records the owner's decision Q8: a family whose files carry no per-cell partition is Gapped by data. Revision 9 folds in review round 3. Revision 8 moved the PRD to SHIPPED on 2026-11-19; it is retained as history. Revision 7 records the Phase 4 terrain-LOD calibration (DLOD-TERR-001, -002). Revision 6 records the Phase 0 census results (§9.1). Revision 5 files the tracking issues. Revision 4 recorded the owner's §10 decisions, every one the recommendation. Revision 3 folded in review round 2:
+**Status**: SHIPPED (2026-11-29). Revision 14 records the owner's acceptance of the cost by which Oblivion's tree ring misses DLOD-PERF-003 (#7432). Revision 13 records the owner's approval to hole FO3/FNV level-4 `blocks\` quads per cell (DLOD-OBJ-005, superseding Q8 for F5) and to alpha-test them (new DLOD-OBJ-008), and the fixes for #7433 and #7434 (§3.2). Revision 12 corrects revision 11's account of the default-radius Fallout 3 run and files #7433 and #7434. Revision 11 records the #7431 fix: FO3's `.dtl` trees are retired per cell and the gate counts Oblivion's and FO3's tree moat (§3.2). Revision 10 records the owner's decision Q8: a family whose files carry no per-cell partition is Gapped by data. Revision 9 folds in review round 3. Revision 8 moved the PRD to SHIPPED on 2026-11-19; it is retained as history. Revision 7 records the Phase 4 terrain-LOD calibration (DLOD-TERR-001, -002). Revision 6 records the Phase 0 census results (§9.1). Revision 5 files the tracking issues. Revision 4 recorded the owner's §10 decisions, every one the recommendation. Revision 3 folded in review round 2:
 every HEAD claim re-checked on 2026-11-03, Skyrim's tree-LOD shape and the
 Distant LOD Multiplier sub-record sourced, the far-field-shadow non-goal
 aligned with the Reference Lighting PRD's decided Q4, descriptors given
@@ -656,11 +656,19 @@ own-LAND seams (#6500, out of scope per DLOD-NG-003); since 2026-11-10 the gate
 exempts exactly those pairs by owner decision (`fo3_known_megaton_seams`).
 Acceptance below reads the `lod-coverage:` line, which that did not affect.
 
-**DLOD-PERF-003 (SHOULD) was not met on Oblivion.** With the tree ring on,
-median frame time on the boundary pose rose by about 10%, outside control
-noise, and the cause was not investigated (#6638, comment of 2026-11-08).
-As of 2026-11-27 the owner has not accepted that cost. #7432, filed that
-day, tracks it.
+**DLOD-PERF-003 (SHOULD) is not met on Oblivion, and the owner accepted that
+cost on 2026-11-29 (#7432).** Re-measured at `136fd0f07` on the Oblivion
+boundary pose with the ray tier pinned, `main_render` p50 with the tree ring on
+is 8.84 ms against 7.80 ms with it off (+1.04 ms; off runs spread
+7.57-7.96 ms). About half of engine processes run in an unexplained slow mode
+(#7537), where the same comparison reads 20.03 against 16.55 ms (+3.48 ms). The
+cost is the tree cards' own shading in the opaque phase: 3.59 M more fragment
+shader invocations a frame (+53%). Keeping the near cards out of the TLAS saves
+nothing in the fast mode (about 1.3 of the 3.5 ms in the slow mode). How the
+added invocations split between alpha-discarded and fully lit fragments was not
+measured. Frame time could not be measured: under Xvfb presentation bounds it,
+and the owner chose not to run on a desktop window. The 2026-11-08 frame-time
+figures (#6638) were not reproduced as frame time.
 
 ---
 
@@ -1005,3 +1013,4 @@ marked otherwise:
 | 11 | 2026-11-27 | #7431: FO3's `.dtl` trees are retired per cell (DLOD-TREE-008), with DLOD-BAND-007 now enforced explicitly; tree moat counted for Oblivion and FO3 (DLOD-GATE-005). §3.2 and the Phase 2 note updated: F9 and F7 measured, F5's evidence corrected (the FO3 boundary profile draws no object quad), and the default-radius FO3 verdict failure recorded | — |
 | 12 | 2026-11-27 | Corrects revision 11: #6638 holds no recorded PASS for the default-radius FO3 run, only the acceptance criterion. Follow-ups filed: #7433 (that failure) and #7434 (`object_resident` counts placeholders) | — |
 | 13 | 2026-11-27 | Owner approved changing DLOD-OBJ-005 after being shown the FNV defects: FO3/FNV level-4 `blocks\` quads are holed per cell by triangle centroid (Q8 superseded for F5; F5 Drawn; A3 changed) and alpha tested (new DLOD-OBJ-008). §3.2 records the measurements and the #7433 and #7434 fixes | owner: approved |
+| 14 | 2026-11-29 | #7432: DLOD-PERF-003 re-measured with the ray tier pinned (33 interleaved runs, 3 left out for overlapping other work) and its cost on Oblivion accepted: +1.04 ms `main_render` (+3.48 ms in the slow mode, #7537), from the tree cards' fragment shading. The requirement text is unchanged; §6's note is updated. Frame time not measured | owner: approved |
