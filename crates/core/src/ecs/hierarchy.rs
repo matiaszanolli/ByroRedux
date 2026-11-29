@@ -3,6 +3,7 @@
 use super::components::Children;
 use super::storage::EntityId;
 use super::World;
+use std::collections::{HashSet, VecDeque};
 
 /// Bounds one hierarchy walk using the current entity population and child
 /// references.
@@ -44,15 +45,28 @@ impl HierarchyTraversalGuard {
 /// list instead of hanging the calling system with no diagnostic. A
 /// child listed under two parents appears once.
 ///
-/// This is the one shared collector every whole-subtree walk routes
-/// through (cinematic adoption, loading-cover setup/retirement, cell
-/// teardown retention, gear release); order is unspecified (DFS).
+/// Order is unspecified (currently depth-first). Use
+/// [`collect_subtree_breadth_first`] when visit order matters.
 pub fn collect_subtree(world: &World, root: EntityId) -> Vec<EntityId> {
-    let mut seen = std::collections::HashSet::new();
+    collect_subtree_with(world, root, VecDeque::pop_back)
+}
+
+/// Collect a subtree breadth-first, visiting siblings in their stored order.
+/// The root is first. Shared descendants are emitted on their first visit.
+pub fn collect_subtree_breadth_first(world: &World, root: EntityId) -> Vec<EntityId> {
+    collect_subtree_with(world, root, VecDeque::pop_front)
+}
+
+fn collect_subtree_with(
+    world: &World,
+    root: EntityId,
+    mut next: impl FnMut(&mut VecDeque<EntityId>) -> Option<EntityId>,
+) -> Vec<EntityId> {
+    let mut seen = HashSet::new();
     let mut guard = HierarchyTraversalGuard::new(world.next_entity_id() as usize, 0);
-    let mut stack = vec![root];
+    let mut pending = VecDeque::from([root]);
     let mut out = Vec::new();
-    while let Some(entity) = stack.pop() {
+    while let Some(entity) = next(&mut pending) {
         if !seen.insert(entity) {
             continue;
         }
@@ -66,7 +80,7 @@ pub fn collect_subtree(world: &World, root: EntityId) -> Vec<EntityId> {
         }
         out.push(entity);
         if let Some(children) = world.get::<Children>(entity) {
-            stack.extend(children.0.iter().copied());
+            pending.extend(children.0.iter().copied());
         }
     }
     out

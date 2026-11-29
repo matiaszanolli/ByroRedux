@@ -160,29 +160,16 @@ pub(crate) fn move_to_editor_location(world: &World, entity: EntityId) -> bool {
 /// The entity under `root` (its own subtree, breadth first) whose `Name` is `node`, ignoring case — a
 /// node of a reference's loaded 3D.
 pub(crate) fn named_descendant(world: &World, root: EntityId, node: &str) -> Option<EntityId> {
-    use byroredux_core::ecs::components::{Children, Name};
-    // #7470 — `Children`, then `Name`, then `StringPool`, which is taken last: the subtree name map holds
-    // `Children` while it reads `Name`, and name lookups hold `Name` while they resolve through the pool.
-    let children = world.query::<Children>()?;
+    use byroredux_core::ecs::{collect_subtree_breadth_first, components::Name};
+    // Collect the subtree before taking the name and string-pool guards (#7470).
+    let descendants = collect_subtree_breadth_first(world, root);
     let names = world.query::<Name>()?;
     let pool = world.try_resource::<byroredux_core::string::StringPool>()?;
-    let mut queue = std::collections::VecDeque::from([root]);
-    let mut visited = 0usize;
-    while let Some(entity) = queue.pop_front() {
-        visited += 1;
-        if visited > 4096 {
-            return None;
-        }
-        if entity != root
-            && names.get(entity).and_then(|name| pool.resolve(name.0)).is_some_and(|name| name.eq_ignore_ascii_case(node))
-        {
-            return Some(entity);
-        }
-        if let Some(kids) = children.get(entity) {
-            queue.extend(kids.0.iter().copied());
-        }
-    }
-    None
+    descendants.into_iter().skip(1).find(|&entity| {
+        names.get(entity)
+            .and_then(|name| pool.resolve(name.0))
+            .is_some_and(|name| name.eq_ignore_ascii_case(node))
+    })
 }
 
 /// Place `moved` at `destination`'s position plus `offset` (Gamebryo Z-up
@@ -236,9 +223,8 @@ mod tests {
     use byroredux_core::ecs::components::{Children, Name};
     use byroredux_core::string::StringPool;
 
-    /// #7470 — `Children`, then `Name`, then `StringPool`: the order the subtree name map and the name lookups
-    /// keep, with the pool taken last. The two held-pair blocks record it, so the lock-order detector fails the
-    /// node lookup if it takes the three any other way round.
+    /// #7470 — the subtree name map can hold Children before Name, and name
+    /// lookups resolve through the StringPool last.
     #[test]
     fn a_named_node_is_found_taking_children_then_name_then_the_string_pool() {
         let mut world = World::new();
@@ -259,5 +245,28 @@ mod tests {
         }
 
         assert_eq!(named_descendant(&world, root, "weaponnode"), Some(node));
+    }
+
+    #[test]
+    fn named_nodes_keep_breadth_first_order_beyond_the_old_walk_limit() {
+        let mut world = World::new();
+        let mut pool = StringPool::new();
+        let symbol = pool.intern("WeaponNode");
+        world.insert_resource(pool);
+        let root = world.spawn();
+        let branch = world.spawn();
+        let deep = world.spawn();
+        let first = world.spawn();
+        let second = world.spawn();
+        for entity in [root, deep, first, second] {
+            world.insert(entity, Name(symbol));
+        }
+        let mut children = vec![branch];
+        children.extend((0..4096).map(|_| world.spawn()));
+        children.extend([first, second]);
+        world.insert(root, Children(children));
+        world.insert(branch, Children(vec![deep, root]));
+
+        assert_eq!(named_descendant(&world, root, "weaponnode"), Some(first));
     }
 }

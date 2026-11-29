@@ -1512,12 +1512,44 @@ fn the_meshes_prefix_matcher_tells_prefixing_from_naming() {
     }
 }
 
-/// #6577 — a whole-`Children` walk goes through `byroredux_core::ecs::collect_subtree`,
+fn raw_children_worklist_extensions(src: &str) -> usize {
+    use byroredux_core::source_scan::{count_identifier, strip_comments};
+    if count_identifier(src, "Children") == 0 {
+        return 0;
+    }
+    let code = strip_comments(src);
+    let flat: String = code.split_whitespace().collect();
+    flat.match_indices(".extend(")
+        .filter(|(offset, needle)| {
+            let argument = &flat[offset + needle.len()..];
+            let Some((binding, _)) = argument.split_once(".0.iter()") else {
+                return false;
+            };
+            let mut chars = binding.chars();
+            chars.next().is_some_and(|first| first == '_' || first.is_alphabetic())
+                && chars.all(|ch| ch == '_' || ch.is_alphanumeric())
+        })
+        .count()
+}
+
+#[test]
+fn the_children_walk_guard_detects_renamed_bindings() {
+    let source = r#"
+        if let Some(kids) = world.get::<Children>(entity) {
+            pending.extend(kids.0.iter().copied());
+        }
+    "#;
+    assert_eq!(raw_children_worklist_extensions(source), 1);
+    assert_eq!(raw_children_worklist_extensions(&source.replace("kids", "offspring")), 1);
+}
+
+/// #6577 / #7477 — whole-`Children` walks go through the shared subtree collectors,
 /// which carries the visited set and `HierarchyTraversalGuard` budget that #5513 added
 /// after unguarded stack walks hung streaming adoption and loading-cover setup on a
 /// cyclic, save-loaded hierarchy. `mines.rs::hide` re-spelled the unguarded walk a
 /// month later and no scan saw it. The spelling every such walk shares is pushing a
-/// node's `Children` vector onto the worklist (`.extend(children.0…)`); the allowed
+/// node's `Children` vector onto the worklist. The scan matches tuple-field iteration
+/// independently of the local binding name. The allowed
 /// sites are the collector itself and ragdoll's two guarded BFS walks (#4572), pinned
 /// by count so a third walk in `ragdoll.rs` fails too, and `ragdoll_pose.rs::body_tree_ranks`
 /// (#6065), the one walk that needs the children visited in their stored order, which
@@ -1530,7 +1562,6 @@ fn no_production_code_hand_rolls_a_children_walk() {
         ("byroredux/src/ragdoll.rs", 4),
         ("byroredux/src/ragdoll_pose.rs", 1),
     ];
-    let needle = [".extend(", "children.0"].concat();
     let mut found = Vec::new();
     let mut seen_allowed = 0;
     for root in production_scan_roots(false) {
@@ -1539,9 +1570,7 @@ fn no_production_code_hand_rolls_a_children_walk() {
                 return;
             }
             let production = byroredux_core::source_scan::production_text_or_whole(contents);
-            // Whitespace-insensitive: rustfmt may break the chain before `.extend(`.
-            let flat: String = production.split_whitespace().collect();
-            let count = flat.matches(&needle).count();
+            let count = raw_children_worklist_extensions(production);
             let allowed = ALLOWED.iter().find(|(file, _)| path.ends_with(file)).map(|(_, n)| *n);
             seen_allowed += usize::from(allowed.is_some());
             if count != allowed.unwrap_or(0) {

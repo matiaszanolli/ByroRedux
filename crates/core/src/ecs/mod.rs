@@ -42,7 +42,7 @@ pub use debug_load::{
     is_root_relative_load_path, PendingDebugLoad, PendingDebugLoadSlot, PendingUpscalerSwitch,
 };
 pub use game_profiles::{GameProfileEntry, GameProfileRegistry, GameRelease};
-pub use hierarchy::{collect_subtree, HierarchyTraversalGuard};
+pub use hierarchy::{collect_subtree, collect_subtree_breadth_first, HierarchyTraversalGuard};
 pub use metrics::MetricsSnapshot;
 pub use packed::PackedStorage;
 pub use query::{ComponentRef, QueryRead, QueryWrite};
