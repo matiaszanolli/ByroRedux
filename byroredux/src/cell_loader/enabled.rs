@@ -12,6 +12,11 @@
 //! their variables and anything holding it already know, and its scripts get
 //! the `OnLoad` the original runs when a reference's 3D loads.
 //!
+//! A disabled actor keeps the same kind of root ([`spawn_withheld_actor`]).
+//! Its build is not the placement spawner, so the loader hands it the root
+//! ([`hand_root_to_actor_build`]) and the build's first step takes it
+//! instead of spawning one ([`take_actor_root`], #7465).
+//!
 //! The disable edge (a live reference going away) is still deferred to the
 //! next cell load; see the `spawn.rs` gate.
 
@@ -22,17 +27,29 @@ use byroredux_core::ecs::components::FormIdComponent;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{CellRoot, Resource, World};
 use byroredux_core::form_id::{FormId, FormIdPool};
+use byroredux_core::math::{Quat, Vec3};
 use byroredux_plugin::esm::cell::PlacedRef;
 use byroredux_renderer::VulkanContext;
 
 use crate::asset_provider::{MaterialProvider, TextureProvider};
 use crate::components::PlacementContentWithheld;
 
-/// Withheld roots the reference loader fills instead of spawning new ones,
-/// by placement form id. Present only while [`realize_enabled_placements`]
-/// runs the loader. Session state, `NOT_SAVED_BY_DESIGN`.
+/// Withheld roots the reference loader fills instead of spawning new ones.
+/// Present only while [`realize_enabled_placements`] runs the loader.
+/// Session state, `NOT_SAVED_BY_DESIGN`.
 #[derive(Debug, Default)]
-pub(crate) struct RealizingPlacementRoots(pub(crate) HashMap<FormId, EntityId>);
+pub(crate) struct RealizingPlacementRoots {
+    /// The roots still waiting, by placement form id.
+    placements: HashMap<FormId, EntityId>,
+    /// The root the actor build now starting fills.
+    actor: Option<EntityId>,
+}
+
+impl RealizingPlacementRoots {
+    pub(crate) fn new(placements: impl IntoIterator<Item = (FormId, EntityId)>) -> Self {
+        Self { placements: placements.into_iter().collect(), actor: None }
+    }
+}
 
 impl Resource for RealizingPlacementRoots {}
 
@@ -41,7 +58,43 @@ impl Resource for RealizingPlacementRoots {}
 pub(crate) fn take_realizing_root(world: &World, fid: FormId) -> Option<EntityId> {
     world
         .try_resource_mut::<RealizingPlacementRoots>()
-        .and_then(|mut roots| roots.0.remove(&fid))
+        .and_then(|mut roots| roots.placements.remove(&fid))
+}
+
+/// The root of a disabled actor: the identity of [`spawn_logical_quest_reference`]
+/// marked for the enable edge (#7465).
+///
+/// [`spawn_logical_quest_reference`]: super::references::spawn_logical_quest_reference
+pub(crate) fn spawn_withheld_actor(
+    world: &mut World,
+    placed_ref: &PlacedRef,
+    load_order: &super::load_order::LoadOrder,
+    position: Vec3,
+    rotation: Quat,
+    scale: f32,
+) -> EntityId {
+    let root = super::references::spawn_logical_quest_reference(world, placed_ref, load_order, position, rotation, scale);
+    world.insert(root, PlacementContentWithheld);
+    root
+}
+
+/// Before an actor build starts for reference `reference` (its load-order form
+/// id): the build fills that reference's waiting root, when a realization holds
+/// one, and spawns its own otherwise.
+pub(crate) fn hand_root_to_actor_build(world: &World, reference: u32) {
+    let Some(mut roots) = world.try_resource_mut::<RealizingPlacementRoots>() else {
+        return;
+    };
+    let waiting = world.try_resource::<FormIdPool>().and_then(|pool| {
+        roots.placements.keys().copied().find(|fid| pool.local_of(*fid) == Some(reference))
+    });
+    roots.actor = waiting.and_then(|fid| roots.placements.remove(&fid));
+}
+
+/// The root [`hand_root_to_actor_build`] gave the build now starting, taken so
+/// it is filled once.
+pub(crate) fn take_actor_root(world: &World) -> Option<EntityId> {
+    world.try_resource_mut::<RealizingPlacementRoots>().and_then(|mut roots| roots.actor.take())
 }
 
 /// A withheld root the ledger now enables, with what the loader needs to fill it.
@@ -127,8 +180,8 @@ pub(crate) fn realize_enabled_placements(
         .try_resource::<super::load_order::ActiveLoadOrder>()
         .map(|order| Arc::clone(&order.0))
         .unwrap_or_default();
-    world.insert_resource(RealizingPlacementRoots(
-        placements.iter().map(|placement| (placement.fid, placement.root)).collect(),
+    world.insert_resource(RealizingPlacementRoots::new(
+        placements.iter().map(|placement| (placement.fid, placement.root)),
     ));
     let refs: Vec<PlacedRef> = placements.iter().map(|placement| placement.placed.clone()).collect();
     let first = world.next_entity_id();
@@ -148,14 +201,12 @@ pub(crate) fn realize_enabled_placements(
     );
     let last = world.next_entity_id();
     super::load::stamp_cell_root_range(world, cell_root, first, last);
-    let unfilled = world
-        .remove_resource::<RealizingPlacementRoots>()
-        .map(|roots| roots.0)
-        .unwrap_or_default();
+    world.remove_resource::<RealizingPlacementRoots>();
     for placement in placements {
-        if unfilled.contains_key(&placement.fid) {
+        // Whoever fills a root removes its mark.
+        if world.has::<PlacementContentWithheld>(placement.root) {
             log::warn!(
-                "enabled reference {:08X}: the reference loader did not reach its placement; it stays withheld",
+                "enabled reference {:08X}: the reference loader did not fill its placement; it stays withheld",
                 placement.placed.form_id
             );
         } else {
@@ -258,9 +309,52 @@ mod tests {
         let fid = |world: &World, entity| world.get::<FormIdComponent>(entity).unwrap().0;
         let (bottle_fid, loner_fid) = (fid(&world, bottle_root), fid(&world, loner_root));
         assert_eq!(take_realizing_root(&world, bottle_fid), None, "outside a realization");
-        world.insert_resource(RealizingPlacementRoots(HashMap::from([(bottle_fid, bottle_root)])));
+        world.insert_resource(RealizingPlacementRoots::new([(bottle_fid, bottle_root)]));
         assert_eq!(take_realizing_root(&world, loner_fid), None);
         assert_eq!(take_realizing_root(&world, bottle_fid), Some(bottle_root));
         assert_eq!(take_realizing_root(&world, bottle_fid), None, "filled once");
+    }
+
+    /// #7465 — a disabled actor's root waits like an object's, and the enable
+    /// edge finds it with its placement once the reference is enabled.
+    #[test]
+    fn a_disabled_actor_is_offered_to_the_enable_edge() {
+        const TROOPER: u32 = 0x0014_0CAE;
+        let mut world = World::new();
+        let mut index = byroredux_plugin::esm::records::EsmIndex::default();
+        let mut trooper = PlacedRef::at(TROOPER, 0x14_0CA0, [4.0, 5.0, 6.0], [0.0; 3]);
+        trooper.initially_disabled = true;
+        index.cells.cells.insert(
+            "hoover".into(),
+            CellData { form_id: 0x11, editor_id: "Hoover".into(), references: vec![trooper.clone()], ..Default::default() },
+        );
+        world.insert_resource(byroredux_scripting::AuthoredDisabledReferences {
+            initially_disabled: [TROOPER].into_iter().collect(),
+            enable_parents: Default::default(),
+        });
+        world.insert_resource(super::super::LoadedCellIndex(Arc::new(index)));
+        world.insert_resource(byroredux_scripting::ReferenceEnableState::default());
+        world.insert_resource(FormIdPool::new());
+        let root = spawn_withheld_actor(&mut world, &trooper, &Default::default(), Vec3::ZERO, Quat::IDENTITY, 1.0);
+        let cell_root = world.spawn();
+        world.insert(root, CellRoot(cell_root));
+        assert!(enabled_withheld_placements(&world).by_cell.is_empty(), "still disabled");
+
+        world.resource_mut::<byroredux_scripting::ReferenceEnableState>().set_enabled(TROOPER, true);
+        let found = enabled_withheld_placements(&world);
+        let [(cell, placements)] = found.by_cell.as_slice() else {
+            panic!("one cell holds the enabled actor: {:?}", found.by_cell);
+        };
+        assert_eq!(*cell, cell_root);
+        assert_eq!(placements.len(), 1);
+        assert_eq!((placements[0].root, placements[0].placed.form_id), (root, TROOPER));
+
+        // Only the build of that reference is handed the root, and only once.
+        world.insert_resource(RealizingPlacementRoots::new([(placements[0].fid, root)]));
+        hand_root_to_actor_build(&world, TROOPER + 1);
+        assert_eq!(take_actor_root(&world), None, "another reference's build");
+        hand_root_to_actor_build(&world, TROOPER);
+        assert_eq!(take_actor_root(&world), Some(root));
+        assert_eq!(take_actor_root(&world), None, "filled once");
     }
 }

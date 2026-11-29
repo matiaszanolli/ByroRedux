@@ -782,9 +782,10 @@ fn advance_actor_synth(
 // its bare skeleton, and never animated it.
     if placement_disabled {
         // #4327 — no NPC job (body, armor, skeleton, collision):
-        // the canonical identity and scripts only.
+        // the canonical identity and scripts only. A scripted `Enable()`
+        // builds the actor into this root (#7465, `cell_loader::enabled`).
         if synth_idx == 0 {
-            let entity = spawn_logical_quest_reference(
+            let entity = super::enabled::spawn_withheld_actor(
                 world, placed_ref, load_order, ref_pos, ref_rot, ref_scale,
             );
             attach_identity_reference_script(
@@ -822,6 +823,9 @@ fn advance_actor_synth(
             record_index,
         );
         let resolved_race_form_id = traits_terminal.race_form_id;
+        if synth_idx == 0 {
+            super::enabled::hand_root_to_actor_build(world, placed_ref.form_id);
+        }
         job.active_npc = if game.has_runtime_facegen_recipe() {
             Some(NpcSpawnJob::runtime(
                 npc,

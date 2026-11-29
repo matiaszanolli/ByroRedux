@@ -682,7 +682,13 @@ fn advance_skeleton(
             // carries `ActorValues` / `FactionRanks` / an attack, so left
             // behind it was a body-less phantom for AI and combat scans;
             // finalize (AI, disposition, tagging) never runs for it.
-            world.despawn(state.placement_root);
+            // A reused root is the reference itself (it has its identity
+            // before the job; a fresh one gets it after): it stays, withheld.
+            if world.has::<byroredux_core::ecs::components::FormIdComponent>(state.placement_root) {
+                world.insert(state.placement_root, crate::components::PlacementContentWithheld);
+            } else {
+                world.despawn(state.placement_root);
+            }
             return UnitOutcome::Complete(None);
         }
         let skel_path = state.skeleton_path.clone();

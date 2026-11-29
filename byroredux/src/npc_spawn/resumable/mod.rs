@@ -357,7 +357,16 @@ fn spawn_placement_root<'a>(
     index: &'a EsmIndex,
     player_body: bool,
 ) -> (EntityId, byroredux_plugin::equip::ResolvedNpc<'a>) {
-    let placement_root = world.spawn();
+    // #7465 — an actor a script enabled in a loaded cell is built into the
+    // entity it already has, which its scripts, their variables and the
+    // aliases bound to it know.
+    let placement_root = match crate::cell_loader::enabled::take_actor_root(world) {
+        Some(root) => {
+            world.remove::<crate::components::PlacementContentWithheld>(root);
+            root
+        }
+        None => world.spawn(),
+    };
     world.insert(placement_root, Transform::new(ref_pos, ref_rot, ref_scale));
     world.insert(
         placement_root,
@@ -1168,6 +1177,35 @@ mod tests {
             false,
         );
         assert_eq!(state.skeleton_path.as_deref(), Some(r"meshes\female.nif"));
+    }
+
+    /// #7465 — the build of an actor a script enabled fills the root the
+    /// reference already has; every other build spawns its own.
+    #[test]
+    fn an_enabled_actor_is_built_into_its_waiting_root() {
+        use crate::cell_loader::enabled::{hand_root_to_actor_build, spawn_withheld_actor, RealizingPlacementRoots};
+        use byroredux_core::ecs::components::FormIdComponent;
+        const ACHR: u32 = 0x0014_0CAE;
+        let index = EsmIndex { game: GameKind::Skyrim, ..Default::default() };
+        let npc = NpcRecord { form_id: 4, ..Default::default() };
+        let mut world = World::new();
+        world.insert_resource(byroredux_core::form_id::FormIdPool::new());
+        let placed = byroredux_plugin::esm::cell::PlacedRef::at(ACHR, 4, [0.0; 3], [0.0; 3]);
+        let root = spawn_withheld_actor(&mut world, &placed, &Default::default(), Vec3::ZERO, Quat::IDENTITY, 1.0);
+        let fid = world.get::<FormIdComponent>(root).expect("the reference identity").0;
+        world.insert_resource(RealizingPlacementRoots::new([(fid, root)]));
+        hand_root_to_actor_build(&world, ACHR);
+
+        let build = |world: &mut World, at: Vec3| {
+            prepare_prebaked_state(world, &npc, GameKind::Skyrim, "Skyrim.esm", at, Quat::IDENTITY, 1.0, &index, false)
+                .placement_root
+        };
+        let placed_at = Vec3::new(4.0, 5.0, 6.0);
+        assert_eq!(build(&mut world, placed_at), root);
+        assert!(!world.has::<crate::components::PlacementContentWithheld>(root), "interaction may offer it now");
+        assert_eq!(world.get::<FormIdComponent>(root).map(|id| id.0), Some(fid), "the identity scripts hold");
+        assert_eq!(world.get::<Transform>(root).map(|t| t.translation), Some(placed_at));
+        assert_ne!(build(&mut world, placed_at), root, "the next build spawns its own");
     }
 
     /// #6113 - the facegeom / facetint ids and the PNAM head-part list belong to

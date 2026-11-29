@@ -647,7 +647,7 @@ performance finding. The measured knob table is in
 - [ ] **Oblivion exterior CELLs without `XCLC` are skipped with all their references** ([#7452](https://github.com/matiaszanolli/ByroRedux/issues/7452)).
 - [ ] **A scripted Disable() on a resident reference takes effect on the next
   cell load only** — needs per-placement GPU/physics teardown. The enable edge
-  is live for objects only (`cell_loader::enabled`); a disabled actor still waits for a load (*tracked here only*).
+  is live for objects and actors (`cell_loader::enabled`, #7465) (*tracked here only*).
 - [ ] **`NiStencilProperty` is parsed but never applied** (stencil test off,
   stencil-less `D32_SFLOAT`). Needs per-material stencil variants plus a
   stencil format, so it waits for a consumer (*tracked here only*).
