@@ -195,11 +195,30 @@ pub fn detect_trigger_crossings(world: &World, player_capsule: Option<(f32, f32)
         return;
     };
 
-    // This resource is private to this detector. Its buffers survive ticks,
-    // while spatial queries are released before evaluating conditions.
-    let Some(mut occupancy) = world.try_resource_mut::<TriggerOccupancyState>() else {
+    // This resource is private to this detector, and its buffers survive ticks. #7471 — they leave it for the
+    // pass: the pass evaluates conditions, which read `QuestStageState`, and the VM native `GetTriggerObjectCount`
+    // reads this resource while the quest write guards are held. So no guard on it is held across the pass.
+    let Some(mut occupancy) = world
+        .try_resource_mut::<TriggerOccupancyState>()
+        .map(|mut state| std::mem::take(&mut *state))
+    else {
         return;
     };
+    detect_with_occupancy(world, player, player_pos, player_capsule, &mut occupancy);
+    if let Some(mut slot) = world.try_resource_mut::<TriggerOccupancyState>() {
+        *slot = occupancy;
+    }
+}
+
+/// The pass of [`detect_trigger_crossings`], over the buffers it lifted out of [`TriggerOccupancyState`].
+/// Spatial queries are released before conditions are evaluated.
+fn detect_with_occupancy(
+    world: &World,
+    player: EntityId,
+    player_pos: Vec3,
+    player_capsule: Option<(f32, f32)>,
+    occupancy: &mut TriggerOccupancyState,
+) {
     let TriggerOccupancyState {
         inside: previous_inside,
         observed_actors,
@@ -210,7 +229,7 @@ pub fn detect_trigger_crossings(world: &World, player_capsule: Option<(f32, f32)
         volumes,
         entered,
         left,
-    } = &mut *occupancy;
+    } = occupancy;
     entered.clear();
     left.clear();
     volumes.clear();
@@ -1230,9 +1249,16 @@ mod tests {
             },
         );
 
+        // #7471 — the VM native `GetTriggerObjectCount` reads the occupancy while the quest write guards are held.
+        // Recording that order makes the lock-order detector fail a pass that reads quest state under its occupancy.
+        {
+            let _stages = world.resource_mut::<QuestStageState>();
+            crate::trigger_object_count(&world, trigger);
+        }
         trigger_detection_system(&world);
         world.remove::<OnTriggerEnterEvent>(trigger);
         assert!(world.get::<OnTriggerEnterEvent>(trigger).is_none());
+        assert_eq!(crate::trigger_object_count(&world, trigger), 1, "the pass hands its occupancy back");
 
         world.resource_mut::<QuestStageState>().set_stage(quest, 20);
         trigger_detection_system(&world);

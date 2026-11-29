@@ -747,6 +747,7 @@ reversed pair aborts a debug build as soon as both sites have run (#7365).
 | `WaterContact` | `ActorVitals` | Water damage's order. So `ActorVitals` must not be held across a `RapierHandles` read: `live_actor_bodies` (`systems/trap_hits.rs`) collects the actors and drops the vitals guard first (#7315). |
 | `ActorValues` | `ActorValueNames` | `read_caster` (`crates/scripting/src/player_cast.rs`) resolves names while its `ActorValues` guard is held; the reverse, `reset_health` holding the names across `clear_actor_value_damage`, was the cycle #7063 closed. |
 | `FormIdComponent` | `FormIdPool` | Storage first, then the pool; a gather that held the pool across a `FormIdComponent` query closed the reverse cycle. |
+| `QuestStageState` | `QuestOwnScripts`, `QuestScriptInstances`, `PackageRegistry`, `TriggerOccupancyState` | The Papyrus VM runs under the quest write guards and its natives read these. So no holder keeps one while it reads quest state or evaluates a condition: the quest script check and the package passes copy what they need out first, and the trigger pass lifts its buffers out of the resource (#7471). |
 | `FormIdComponent`, `FormIdPool` | `CellRoot` | `live_body` (`cell_loader/relocated.rs`) reads `CellRoot` while it holds both. So a gather over `CellRoot` collects its entities and drops the guard before it resolves a FormID, as `mines_in_player_cell` does (#7469). |
 
 **Never overlapped by hand.** `Inventory` / `EquipmentSlots` has no fixed

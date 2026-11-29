@@ -474,22 +474,29 @@ const QUEST_SCRIPT_CHECKS_PER_FRAME: usize = 8;
 /// startup whether its quest runs or not (CK *OnInit*). A quest the budget stops resumes next frame.
 pub(crate) fn check_quest_own_scripts(world: &byroredux_core::ecs::world::World) {
     let pending: Vec<(byroredux_scripting::QuestFormId, std::sync::Arc<byroredux_plugin::esm::records::script_instance::ScriptInstanceData>)> = {
-        let (Some(instances), Some(own)) = (
-            world.try_resource::<byroredux_scripting::QuestScriptInstances>(),
-            world.try_resource::<byroredux_scripting::QuestOwnScripts>(),
-        ) else {
-            return;
+        // #7471 — the table is copied out (it is an `Arc`) and both guards dropped before quest state is read: the
+        // VM's MCM natives read these two while the quest write guards are held.
+        let (instances, mut unchecked) = {
+            let (Some(instances), Some(own)) = (
+                world.try_resource::<byroredux_scripting::QuestScriptInstances>(),
+                world.try_resource::<byroredux_scripting::QuestOwnScripts>(),
+            ) else {
+                return;
+            };
+            let unchecked: Vec<byroredux_scripting::QuestFormId> = own.unchecked(&instances).collect();
+            (std::sync::Arc::clone(&instances.0), unchecked)
         };
-        let stages = world.resource::<byroredux_scripting::quest_stages::QuestStageState>();
-        let mut unchecked: Vec<byroredux_scripting::QuestFormId> = own.unchecked(&instances).collect();
         if unchecked.is_empty() {
             return;
         }
-        unchecked.sort_unstable_by_key(|quest| (!stages.is_running(*quest), quest.0));
+        {
+            let stages = world.resource::<byroredux_scripting::quest_stages::QuestStageState>();
+            unchecked.sort_unstable_by_key(|quest| (!stages.is_running(*quest), quest.0));
+        }
         unchecked
             .into_iter()
             .take(QUEST_SCRIPT_CHECKS_PER_FRAME)
-            .map(|quest| (quest, std::sync::Arc::new(instances.0[&quest].clone())))
+            .map(|quest| (quest, std::sync::Arc::new(instances[&quest].clone())))
             .collect()
     };
     let Some(provider) = world.try_resource::<ScriptProvider>() else {
@@ -1278,6 +1285,31 @@ pub(crate) fn build_script_provider(args: &[String]) -> ScriptProvider {
 
 #[cfg(test)]
 mod tests {
+    /// #7471 — the VM's MCM natives read the quest script tables while the quest write guards are held, so the
+    /// per-frame check reads quest state with neither table guarded. The held-pair blocks record the natives'
+    /// order; the lock-order detector fails the check if it nests either table around `QuestStageState`.
+    #[test]
+    fn the_quest_script_check_reads_quest_state_with_no_script_table_guard_held() {
+        use byroredux_plugin::esm::records::script_instance::ScriptInstanceData;
+        use byroredux_scripting::quest_stages::{QuestFormId, QuestStageState};
+        use byroredux_scripting::{QuestOwnScripts, QuestScriptInstances};
+        let mut world = byroredux_core::ecs::world::World::new();
+        let instance = ScriptInstanceData { version: 5, object_format: 2, scripts: Vec::new() };
+        world.insert_resource(QuestScriptInstances(std::sync::Arc::new([(QuestFormId(0x900), instance)].into())));
+        world.insert_resource(QuestOwnScripts::default());
+        world.insert_resource(QuestStageState::default());
+        {
+            let _stages = world.resource_mut::<QuestStageState>();
+            let _own = world.resource::<QuestOwnScripts>();
+        }
+        {
+            let _stages = world.resource_mut::<QuestStageState>();
+            let _instances = world.resource::<QuestScriptInstances>();
+        }
+
+        super::check_quest_own_scripts(&world);
+    }
+
     /// #5998 — a reference without a FormID can never be delivered to, so the VM
     /// attach declines before it spends a decompile + check on it. Driving the
     /// positive path needs a script archive; pin the order at the source: the

@@ -1133,7 +1133,8 @@ fn procedure_name(package: &PackRecord) -> String {
 /// catalog is installed.
 pub(crate) fn explain_ambient_packages(world: &World, actor: EntityId) -> Option<Vec<PackageExplanation>> {
     let runtime = world.get::<AmbientPackageRuntime>(actor).map(|runtime| runtime.clone())?;
-    let registry = world.try_resource::<PackageRegistry>()?;
+    // #7471 — a snapshot (the table is behind an `Arc`), as in the ambient pass: conditions are evaluated below.
+    let registry = world.try_resource::<PackageRegistry>().map(|registry| PackageRegistry::clone(&registry))?;
     let game_hour = world.try_resource::<GameTimeRes>().map(|time| time.hour).unwrap_or(10.0);
     let day = world.try_resource::<GameTimeRes>().map(|time| time.day);
     let clock = byroredux_plugin::esm::records::PackClock {
@@ -1291,7 +1292,9 @@ pub(crate) fn install_package_now(world: &World, actor: EntityId, package_form_i
         return false;
     };
     let behavior = {
-        let Some(registry) = world.try_resource::<PackageRegistry>() else {
+        // #7471 — a snapshot, as in the ambient pass: the installer reads world state below.
+        let Some(registry) = world.try_resource::<PackageRegistry>().map(|registry| PackageRegistry::clone(&registry))
+        else {
             return false;
         };
         let Some(package) = registry.package(package_form_id) else {
@@ -1461,11 +1464,15 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
         })
         .unwrap_or_default();
 
-    let Some(registry) = world.try_resource::<PackageRegistry>() else {
+    // #7471 — a snapshot (the table is behind an `Arc`), so no registry guard is held while conditions are
+    // evaluated: they read `QuestStageState`, and the VM native `GetTemplate` reads this registry while the quest
+    // write guards are held.
+    let Some(registry) = world.try_resource::<PackageRegistry>().map(|registry| PackageRegistry::clone(&registry))
+    else {
         return;
     };
     let mut updates = Vec::new();
-    // AIP-FLG-001: the Once Per Day packages that just won, noted once the registry guard is gone.
+    // AIP-FLG-001: the Once Per Day packages that just won, noted after the selection loop.
     let mut newly_selected: Vec<(EntityId, u32, u32)> = Vec::new();
     for (actor, runtime) in runtimes {
         // QUST ALPC packages override the actor base's PKID stack for as
@@ -1559,7 +1566,6 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
             tree,
         ));
     }
-    drop(registry);
     for (actor, flags, package) in newly_selected {
         package_flags::note_selected(world, actor, flags, package);
     }
@@ -3047,8 +3053,15 @@ mod tests {
             .query_mut::<EvaluatePackageRequest>()
             .unwrap()
             .insert(actor, EvaluatePackageRequest);
+        // #7471 — the VM native `GetTemplate` reads the registry while the quest write guards are held. Recording
+        // that order makes the lock-order detector fail a pass that evaluates conditions under a registry guard.
+        {
+            let _stages = world.resource_mut::<QuestStageState>();
+            let _registry = world.resource::<PackageRegistry>();
+        }
 
         ambient_ai_package_system(&world, 0.0);
+        assert!(explain_ambient_packages(&world, actor).is_some_and(|rows| rows[0].conditions_pass));
 
         assert!(world.has::<WanderBehavior>(actor));
         assert!(!world.has::<GuardBehavior>(actor));
