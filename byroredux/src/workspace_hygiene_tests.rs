@@ -1847,6 +1847,46 @@ fn every_real_data_pin_names_an_ignored_test_in_its_lane() {
     );
 }
 
+/// #7533 — gates that only their own line of `real-data-gates.yml` runs. The workflow is
+/// manual-only (#5905), so a hosted run never executes it: a dropped line or a renamed test
+/// would go unnoticed until the next dispatch.
+#[test]
+fn the_real_data_workflow_runs_the_xwma_audio_and_decode_table_gates() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let workflow = read(".github/workflows/real-data-gates.yml");
+    let crates = workflow
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("for crate in ")?.strip_suffix("; do"))
+        .expect("the parsers job loops over its crates");
+    assert!(crates.split_whitespace().any(|name| name == "xwma"), "the parsers loop dropped xwma: {crates}");
+    // (what the `gate` line runs, the source of its tests, one test it must still run)
+    let audio_streams = "crates/audio/tests/support/xwma_stream.rs";
+    for (target, source, test) in [
+        ("-p byroredux-audio --test voice_corpus", "crates/audio/tests/voice_corpus.rs", "vanilla_fuz_voice_corpus"),
+        ("-p byroredux-audio --lib vanilla_xwma_music_corpus", audio_streams, "vanilla_xwma_music_corpus"),
+        (
+            "-p byroredux-audio --lib vanilla_authored_music_loops_match_source_pcm_at_wraps_and_tail",
+            audio_streams,
+            "vanilla_authored_music_loops_match_source_pcm_at_wraps_and_tail",
+        ),
+        (
+            "-p byroredux-plugin --test decoded_table_real_data",
+            "crates/plugin/tests/decoded_table_real_data.rs",
+            "the_skyrim_section_is_current",
+        ),
+    ] {
+        assert!(
+            workflow.lines().any(|line| line.trim().starts_with("gate ") && line.trim().ends_with(target)),
+            "no `gate` line of real-data-gates.yml runs `{target}`"
+        );
+        assert!(
+            fns_with_ignore_flag(&read(source)).iter().any(|(name, ignored)| *ignored && name == test),
+            "`{test}` is no longer an ignored test of {source}, so `{target}` would not run it"
+        );
+    }
+}
+
 /// #6183 — the guard above is only worth having if its scanner tells an
 /// `#[ignore]`d test from a plain one and does not bleed across items.
 #[test]

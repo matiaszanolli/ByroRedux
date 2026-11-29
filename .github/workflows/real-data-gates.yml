@@ -31,6 +31,10 @@ name: Real-data corpus gates
 # corpus gate (M47.3): it was the only real-data guard over the 255 vanilla
 # quest scripts, silently `return`ed green without Oblivion.esm even under
 # `BYROREDUX_REQUIRE_GAME_DATA=1`, and no lane ever built the crate.
+#
+# #7533 — `xwma` joins the crate loop, and one more step runs the gates that
+# cannot: the audio crate's three data-only tests and the plugin crate's
+# decode-table check. No lane ran the latter, and its table had gone stale.
 
 permissions:
   contents: read
@@ -216,9 +220,21 @@ jobs:
             echo "::warning::BYROREDUX_SKYRIMLE_DATA is unset; skipping the hkx LE/SE parity test"
             skip=(--skip skyrim_le_packfiles_decode_to_the_same_rig_and_clips_as_se)
           fi
+          # The xwma oracle compares every vanilla file with the system FFmpeg
+          # CLI (XWMA-DEC-002). Named, not silent, when it is not installed.
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            echo "::warning::ffmpeg and ffprobe are not both installed; skipping the xwma CLI oracle"
+            skip+=(--skip compare_every_entry_with_v3_cli)
+          fi
+          # XWMA-DEC-001 is open: 627 of 198,700 vanilla entries end short of
+          # their declared length, as the FFmpeg CLI also reads them, until they
+          # are measured against Microsoft's decoder (#7413). The coverage test
+          # allows none, so it is left out by name until that closes.
+          echo "::notice::skipping the xwma coverage test: 627 short entries are open under #7413"
+          skip+=(--skip decode_all_to_declared_end)
           mkdir -p target/real-data-gates
           failed=0
-          for crate in bsa bgsm sfmaterial hkx facegen menuxml spt ui pex video; do
+          for crate in bsa bgsm sfmaterial hkx facegen menuxml spt ui pex video xwma; do
             log="target/real-data-gates/parsers-${crate}.log"
             # #5660 — --no-fail-fast: without it a failing test binary stops
             # cargo before the crate's later ones (a red bsa_real hid
@@ -265,6 +281,52 @@ jobs:
             exit 1
           fi
           echo "${ran} ObScript quest-script gate(s) ran for byroredux-scripting"
+      # #7533 — gates the loop cannot take whole. The audio crate's `--ignored`
+      # suite needs a sound device, so its data-only tests are named. The plugin
+      # crate's whole suite stays out (see `closed-high-pins`); the decode
+      # table's own test binary peaked at 1.6 GB over all six games
+      # (2026-11-29). `!cancelled()`: a red suite above must not hide these.
+      - name: Run the audio and decode-table real-data gates
+        if: ${{ !cancelled() }}
+        env:
+          GAMES_ROOT: ${{ vars.BYROREDUX_GAMES_ROOT }}
+          # #3850 — an absent install fails instead of skipping.
+          BYROREDUX_REQUIRE_GAME_DATA: "1"
+        run: |
+          set -euo pipefail
+          export BYROREDUX_OBLIVION_DATA="${GAMES_ROOT}/Oblivion/Data"
+          export BYROREDUX_FO3_DATA="${GAMES_ROOT}/Fallout 3 goty/Data"
+          export BYROREDUX_FNV_DATA="${GAMES_ROOT}/Fallout New Vegas/Data"
+          export BYROREDUX_SKYRIMSE_DATA="${GAMES_ROOT}/Skyrim Special Edition/Data"
+          export BYROREDUX_FO4_DATA="${GAMES_ROOT}/Fallout 4/Data"
+          export BYROREDUX_FO76_DATA="${GAMES_ROOT}/Fallout76/Data"
+          export BYROREDUX_STARFIELD_DATA="${GAMES_ROOT}/Starfield/Data"
+          mkdir -p target/real-data-gates
+          failed=0
+          # `gate <log name> <cargo target and filter>`: one cargo run, red when
+          # it fails or when it ran nothing.
+          gate() {
+            local name="$1" log="target/real-data-gates/parsers-$1.log" ran
+            shift
+            if ! cargo test --release --no-fail-fast "$@" \
+                -- --ignored --test-threads=1 --nocapture 2>&1 | tee "${log}"; then
+              echo "::error::the ${name} real-data gate failed"
+              failed=1
+              return 0
+            fi
+            ran=$(scripts/count-passed-tests.sh "${log}")
+            if [ "${ran}" -eq 0 ]; then
+              echo "::error::no test ran for the ${name} real-data gate"
+              failed=1
+            else
+              echo "${ran} real-data test(s) ran for the ${name} gate"
+            fi
+          }
+          gate audio-voice -p byroredux-audio --test voice_corpus
+          gate audio-music -p byroredux-audio --lib vanilla_xwma_music_corpus
+          gate audio-loops -p byroredux-audio --lib vanilla_authored_music_loops_match_source_pcm_at_wraps_and_tail
+          gate decode-table -p byroredux-plugin --test decoded_table_real_data
+          exit "${failed}"
       - name: Publish gate logs
         if: always()
         uses: actions/upload-artifact@v4
