@@ -26,12 +26,15 @@
 //! at teardown; only a grown scratch buffer is retired through the deferred
 //! destroy queue.
 
-use super::predicates::{align_scratch_address, scratch_alignment_padding};
+use super::predicates::{
+    align_scratch_address, create_blas_storage, scratch_alignment_padding, triangle_geometry,
+};
 use super::AccelerationManager;
 use crate::deferred_destroy::DEFAULT_COUNTDOWN;
+use crate::vertex::Vertex;
 use crate::vulkan::allocator::SharedAllocator;
 use crate::vulkan::buffer::GpuBuffer;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ash::vk;
 
 /// Refit every frame, rebuilt on reassignment: the skinned-BLAS flag set.
@@ -248,7 +251,12 @@ impl AccelerationManager {
         allocator: &SharedAllocator,
         request: &TerrainPatchBlasRequest,
     ) -> Result<()> {
-        let geometry = patch_geometry(&request.content, request.vertex_count);
+        let geometry = triangle_geometry(
+            request.content.vertex_address,
+            request.content.index_address,
+            std::mem::size_of::<Vertex>() as vk::DeviceSize,
+            request.vertex_count,
+        );
         let size_info = vk::AccelerationStructureBuildGeometryInfoKHR::default()
             .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL)
             .flags(TERRAIN_PATCH_BLAS_FLAGS)
@@ -265,27 +273,17 @@ impl AccelerationManager {
                 &mut sizes,
             );
         }
-        let mut buffer = GpuBuffer::create_device_local_uninit(
-            device,
-            allocator,
-            sizes.acceleration_structure_size,
-            vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR
-                | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
-        )
-        .context("allocate terrain patch BLAS")?;
-        let create_info = vk::AccelerationStructureCreateInfoKHR::default()
-            .buffer(buffer.buffer)
-            .size(sizes.acceleration_structure_size)
-            .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL);
-        // SAFETY: `buffer` was created with AS storage usage and is at least
-        // the queried size.
-        let accel = match unsafe { self.accel_loader.create_acceleration_structure(&create_info, None) } {
-            Ok(accel) => accel,
-            Err(e) => {
-                buffer.destroy(device, allocator);
-                return Err(anyhow::anyhow!("create terrain patch BLAS: {e}"));
-            }
-        };
+        // SAFETY: the allocator and loader belong to this device, and the BLAS
+        // size came from its query above. The patch entry owns the returned pair.
+        let (accel, buffer) = unsafe {
+            create_blas_storage(
+                &self.accel_loader,
+                device,
+                allocator,
+                sizes.acceleration_structure_size,
+                "terrain patch BLAS",
+            )
+        }?;
         // SAFETY: `accel` was just created.
         let device_address = unsafe {
             self.accel_loader.get_acceleration_structure_device_address(
@@ -472,7 +470,12 @@ impl AccelerationManager {
             }
             let request = &requests[i];
             recorded.push((slot, *op));
-            geometries.push(patch_geometry(&request.content, request.vertex_count));
+            geometries.push(triangle_geometry(
+                request.content.vertex_address,
+                request.content.index_address,
+                std::mem::size_of::<Vertex>() as vk::DeviceSize,
+                request.vertex_count,
+            ));
             ranges.push(vk::AccelerationStructureBuildRangeInfoKHR {
                 primitive_count: request.index_count / 3,
                 primitive_offset: 0,
@@ -605,29 +608,6 @@ impl AccelerationManager {
         self.terrain_patch_blas.ready.clear();
         self.terrain_patch_blas.staged.commit();
     }
-}
-
-/// The patch mesh's triangle list: positions are the first 12 bytes of each
-/// 104-byte `Vertex` in the global pool, indices mesh-local `u32`s.
-fn patch_geometry(
-    content: &TerrainPatchBlasContent,
-    vertex_count: u32,
-) -> vk::AccelerationStructureGeometryKHR<'static> {
-    let triangles = vk::AccelerationStructureGeometryTrianglesDataKHR::default()
-        .vertex_format(vk::Format::R32G32B32_SFLOAT)
-        .vertex_data(vk::DeviceOrHostAddressConstKHR {
-            device_address: content.vertex_address,
-        })
-        .vertex_stride(std::mem::size_of::<crate::vertex::Vertex>() as vk::DeviceSize)
-        .max_vertex(vertex_count.saturating_sub(1))
-        .index_type(vk::IndexType::UINT32)
-        .index_data(vk::DeviceOrHostAddressConstKHR {
-            device_address: content.index_address,
-        });
-    vk::AccelerationStructureGeometryKHR::default()
-        .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
-        .flags(vk::GeometryFlagsKHR::OPAQUE)
-        .geometry(vk::AccelerationStructureGeometryDataKHR { triangles })
 }
 
 #[cfg(test)]

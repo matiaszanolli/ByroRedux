@@ -10,8 +10,8 @@ use super::super::buffer::GpuBuffer;
 use super::super::descriptors::memory_barrier;
 use super::constants::SKINNED_BLAS_FLAGS;
 use super::predicates::{
-    align_scratch_address, scratch_alignment_padding, scratch_needs_growth,
-    should_rebuild_skinned_blas_after, validate_refit_counts, validate_refit_flags,
+    align_scratch_address, create_blas_storage, scratch_alignment_padding, scratch_needs_growth,
+    should_rebuild_skinned_blas_after, triangle_geometry, validate_refit_counts, validate_refit_flags,
 };
 use super::types::{BlasEntry, SkinnedBlasGeometry};
 use super::AccelerationManager;
@@ -107,27 +107,7 @@ impl AccelerationManager {
                     &vk::BufferDeviceAddressInfo::default().buffer(index_buffer),
                 )
             };
-            let triangles = vk::AccelerationStructureGeometryTrianglesDataKHR::default()
-                .vertex_format(vk::Format::R32G32B32_SFLOAT)
-                .vertex_data(vk::DeviceOrHostAddressConstKHR {
-                    device_address: vertex_address,
-                })
-                .vertex_stride(vertex_stride)
-                .max_vertex(vertex_count.saturating_sub(1))
-                .index_type(vk::IndexType::UINT32)
-                .index_data(vk::DeviceOrHostAddressConstKHR {
-                    device_address: index_address,
-                });
-            // SAFETY: the geometry union holds only value-typed fields
-            // (u64 device addresses, format/index-type enums) — no
-            // host pointers or Rust borrows. The `'static` lifetime
-            // annotation on `PreparedSkinned::geometry` mirrors the
-            // same invariant established in `build_blas_batched`
-            // (SAFE-21).
-            let geometry = vk::AccelerationStructureGeometryKHR::default()
-                .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
-                .flags(vk::GeometryFlagsKHR::OPAQUE)
-                .geometry(vk::AccelerationStructureGeometryDataKHR { triangles });
+            let geometry = triangle_geometry(vertex_address, index_address, vertex_stride, vertex_count);
             let primitive_count = index_count / 3;
 
             let size_build_info = vk::AccelerationStructureBuildGeometryInfoKHR::default()
@@ -148,34 +128,21 @@ impl AccelerationManager {
                 );
             }
 
-            let mut result_buffer = match GpuBuffer::create_device_local_uninit(
-                device,
-                allocator,
-                sizes.acceleration_structure_size,
-                vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR
-                    | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
-            ) {
-                Ok(b) => b,
+            // SAFETY: the allocator and loader belong to this device, and the BLAS
+            // size came from its query above. The batch owns the returned pair.
+            let allocation = unsafe {
+                create_blas_storage(
+                    &self.accel_loader,
+                    device,
+                    allocator,
+                    sizes.acceleration_structure_size,
+                    "skinned BLAS",
+                )
+            };
+            let (accel, result_buffer) = match allocation {
+                Ok(pair) => pair,
                 Err(e) => {
                     results.push((entity_id, Err(e)));
-                    continue;
-                }
-            };
-            let accel_info = vk::AccelerationStructureCreateInfoKHR::default()
-                .buffer(result_buffer.buffer)
-                .size(sizes.acceleration_structure_size)
-                .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL);
-            // SAFETY: `accel_info` references a live result_buffer with
-            // ACCELERATION_STRUCTURE_STORAGE usage; handle is tracked in
-            // `skinned_blas` and destroyed via `drop_skinned_blas`.
-            let accel = match unsafe {
-                self.accel_loader
-                    .create_acceleration_structure(&accel_info, None)
-            } {
-                Ok(a) => a,
-                Err(e) => {
-                    result_buffer.destroy(device, allocator);
-                    results.push((entity_id, Err(anyhow::anyhow!("create skinned BLAS: {e}"))));
                     continue;
                 }
             };
@@ -601,21 +568,7 @@ impl AccelerationManager {
                 &vk::BufferDeviceAddressInfo::default().buffer(index_buffer),
             )
         };
-        let triangles = vk::AccelerationStructureGeometryTrianglesDataKHR::default()
-            .vertex_format(vk::Format::R32G32B32_SFLOAT)
-            .vertex_data(vk::DeviceOrHostAddressConstKHR {
-                device_address: vertex_address,
-            })
-            .vertex_stride(vertex_stride)
-            .max_vertex(vertex_count.saturating_sub(1))
-            .index_type(vk::IndexType::UINT32)
-            .index_data(vk::DeviceOrHostAddressConstKHR {
-                device_address: index_address,
-            });
-        let geometry = vk::AccelerationStructureGeometryKHR::default()
-            .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
-            .flags(vk::GeometryFlagsKHR::OPAQUE)
-            .geometry(vk::AccelerationStructureGeometryDataKHR { triangles });
+        let geometry = triangle_geometry(vertex_address, index_address, vertex_stride, vertex_count);
         let primitive_count = index_count / 3;
         // SAFETY: `scratch_buffer` existence was verified by the `.context()?` call
         // above; live with SHADER_DEVICE_ADDRESS usage.

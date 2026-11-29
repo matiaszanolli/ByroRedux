@@ -11,8 +11,9 @@ use super::super::sync::MAX_FRAMES_IN_FLIGHT;
 use super::AccelerationManager;
 use super::constants::{BATCH_EVICTION_CHECK_INTERVAL, STATIC_BLAS_FLAGS};
 use super::predicates::{
-    admit_next_static_blas, align_scratch_address, blas_over_budget, scratch_alignment_padding,
-    scratch_needs_growth, should_evict_mid_batch, submit_one_time,
+    admit_next_static_blas, align_scratch_address, blas_over_budget, create_blas_storage,
+    scratch_alignment_padding, scratch_needs_growth, should_evict_mid_batch, submit_one_time,
+    triangle_geometry,
 };
 use super::types::{BlasBuildSource, BlasEntry};
 use crate::deferred_destroy::DEFAULT_COUNTDOWN;
@@ -40,20 +41,7 @@ struct PreparedBlas {
     mesh_handle: u32,
     accel: vk::AccelerationStructureKHR,
     buffer: GpuBuffer,
-    /// `vk::AccelerationStructureGeometryKHR<'a>` carries a
-    /// PHANTOM lifetime from ash's typed builder API — the
-    /// compiler can't see that every union field used in the
-    /// `BLAS-from-device-buffer` path is value-typed (`u64`
-    /// device addresses + small enums), so without an
-    /// annotation the borrow checker would tie the struct's
-    /// lifetime to the local `triangles_data` Vec. We fill
-    /// only `device_address: u64` (no host pointers, no Rust
-    /// references) so the `'static` claim is sound.
-    ///
-    /// **Future-proof invariant**: every `.geometry()`-reachable
-    /// field must remain value-typed. Adding a host-pointer
-    /// variant or a `&[T]` body would make this UB with no
-    /// compiler warning. See #580 / SAFE-21.
+    /// Value-only geometry from `triangle_geometry`, copied into the batch for submission.
     geometry: vk::AccelerationStructureGeometryKHR<'static>,
     primitive_count: u32,
     /// Per-mesh scratch size from Phase 1 sizing — stored so the
@@ -654,44 +642,6 @@ impl AccelerationManager {
         let mut prepared: Vec<PreparedBlas> = Vec::with_capacity(meshes.len());
         let mut max_scratch_size: vk::DeviceSize = 0;
 
-        // We need to keep the triangles data alive for the geometry references.
-        // Store them in a parallel vec since the geometry structs reference them.
-        let mut triangles_data: Vec<vk::AccelerationStructureGeometryTrianglesDataKHR> =
-            Vec::with_capacity(meshes.len());
-
-        for source in meshes {
-            // SAFETY: the per-mesh vertex buffer was created with
-            // SHADER_DEVICE_ADDRESS; the returned address is valid for the
-            // buffer's lifetime.
-            let vertex_address = unsafe {
-                device.get_buffer_device_address(
-                    &vk::BufferDeviceAddressInfo::default().buffer(source.vertex_buffer),
-                )
-            } + source.vertex_byte_offset;
-            // SAFETY: the per-mesh index buffer was created with
-            // SHADER_DEVICE_ADDRESS; the returned address is valid for the
-            // buffer's lifetime.
-            let index_address = unsafe {
-                device.get_buffer_device_address(
-                    &vk::BufferDeviceAddressInfo::default().buffer(source.index_buffer),
-                )
-            } + source.index_byte_offset;
-
-            let triangles = vk::AccelerationStructureGeometryTrianglesDataKHR::default()
-                .vertex_format(vk::Format::R32G32B32_SFLOAT)
-                .vertex_data(vk::DeviceOrHostAddressConstKHR {
-                    device_address: vertex_address,
-                })
-                .vertex_stride(vertex_stride)
-                .max_vertex(source.vertex_count.saturating_sub(1))
-                .index_type(vk::IndexType::UINT32)
-                .index_data(vk::DeviceOrHostAddressConstKHR {
-                    device_address: index_address,
-                });
-
-            triangles_data.push(triangles);
-        }
-
         // Pre-batch eviction — release any previous-cell BLAS that is
         // safely past `MAX_FRAMES_IN_FLIGHT + 1` idle before we start
         // creating result buffers. Cheap when nothing qualifies
@@ -742,7 +692,6 @@ impl AccelerationManager {
         // admission step; the interval pass alone never ran on a
         // per-reference batch.
         let mut eviction_can_still_reclaim = true;
-        // Now build geometries referencing the stored triangles data.
         for (idx, source) in meshes.iter().enumerate() {
             let mesh_handle = source.mesh_handle;
             let vertex_count = source.vertex_count;
@@ -842,33 +791,18 @@ impl AccelerationManager {
 
             let primitive_count = index_count / 3;
 
-            // SAFETY: `vk::AccelerationStructureGeometryKHR<'a>` carries a
-            // phantom lifetime from ash's typed builder API. We never
-            // populate a Rust borrow into the geometry union — every
-            // field in `vk::AccelerationStructureGeometryDataKHR.triangles`
-            // we reach (vertex / index `device_address: u64`,
-            // `vertex_format`, `index_type`, primitive count, etc.) is
-            // value-typed; no host pointers, no `&[T]`. The `'static`
-            // annotation on `PreparedBlas::geometry` is
-            // therefore sound regardless of whether `triangles_data`
-            // is still in scope.
-            //
-            // The geometry value itself is consumed inline below to
-            // build the per-BLAS sizes query and stored on
-            // `PreparedBlas::geometry` for the Phase 4 batched build
-            // submission (`record_batch_builds`). No real cross-Vec borrow lives
-            // across that boundary.
-            //
-            // Pre-#580 this comment claimed both "triangles_data lives
-            // for the function" (which would imply a real borrow) and
-            // "geometry holds a copy of the union data" (correct);
-            // only the second half is the real invariant. See SAFE-21.
-            let geometry = vk::AccelerationStructureGeometryKHR::default()
-                .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
-                .flags(vk::GeometryFlagsKHR::OPAQUE)
-                .geometry(vk::AccelerationStructureGeometryDataKHR {
-                    triangles: triangles_data[idx],
-                });
+            // SAFETY: both live mesh buffers have SHADER_DEVICE_ADDRESS usage.
+            let (vertex_address, index_address) = unsafe {
+                (
+                    device.get_buffer_device_address(
+                        &vk::BufferDeviceAddressInfo::default().buffer(source.vertex_buffer),
+                    ) + source.vertex_byte_offset,
+                    device.get_buffer_device_address(
+                        &vk::BufferDeviceAddressInfo::default().buffer(source.index_buffer),
+                    ) + source.index_byte_offset,
+                )
+            };
+            let geometry = triangle_geometry(vertex_address, index_address, vertex_stride, vertex_count);
 
             let build_info = vk::AccelerationStructureBuildGeometryInfoKHR::default()
                 .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL)
@@ -892,53 +826,25 @@ impl AccelerationManager {
             max_scratch_size = max_scratch_size.max(sizes.build_scratch_size);
             pending_bytes = pending_bytes.saturating_add(sizes.acceleration_structure_size);
 
-            let mut result_buffer = match GpuBuffer::create_device_local_uninit(
-                device,
-                allocator,
-                sizes.acceleration_structure_size,
-                vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR
-                    | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
-            ) {
-                Ok(buffer) => buffer,
+            // SAFETY: the allocator and loader belong to this device, and the BLAS
+            // size came from its query above. The batch owns the returned pair.
+            let allocation = unsafe {
+                create_blas_storage(
+                    &self.accel_loader,
+                    device,
+                    allocator,
+                    sizes.acceleration_structure_size,
+                    format_args!("BLAS for mesh {mesh_handle}"),
+                )
+            };
+            let (accel, result_buffer) = match allocation {
+                Ok(pair) => pair,
                 Err(e) => {
-                    // SAFETY: nothing in `prepared` has been recorded (#4883).
+                    // SAFETY: nothing in `prepared` has been recorded (#1097, #4883).
                     unsafe {
                         unwind_prepared(&self.accel_loader, device, allocator, prepared, None)
                     };
-                    return Err(e).context(format!("BLAS result buffer for mesh {mesh_handle}"));
-                }
-            };
-
-            let accel_info = vk::AccelerationStructureCreateInfoKHR::default()
-                .buffer(result_buffer.buffer)
-                .size(sizes.acceleration_structure_size)
-                .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL);
-
-            // SAFETY: `accel_info` references `result_buffer.buffer`, just
-            // created with ACCELERATION_STRUCTURE_STORAGE_KHR and still live;
-            // device outlives the call. On failure the already-prepared
-            // entries (owned by `prepared`, no command buffer yet references
-            // them) are destroyed before bailing.
-            let accel = unsafe {
-                match self
-                    .accel_loader
-                    .create_acceleration_structure(&accel_info, None)
-                {
-                    Ok(a) => a,
-                    Err(e) => {
-                        // #1097 / REN-D8-003 — clean up previously-prepared
-                        // entries before bailing. Pre-fix, only the current
-                        // iteration's `result_buffer` was destroyed; entries
-                        // already in `prepared[0..i-1]` leaked their
-                        // GpuBuffer + VkAccelerationStructureKHR handles.
-                        result_buffer.destroy(device, allocator);
-                        // SAFETY: each entry's accel + buffer are owned by
-                        // `prepared` (just moved in by push); no command
-                        // buffer references them yet (the build hasn't been
-                        // recorded).
-                        unwind_prepared(&self.accel_loader, device, allocator, prepared, None);
-                        anyhow::bail!("Failed to create BLAS for mesh {mesh_handle}: {e}");
-                    }
+                    return Err(e);
                 }
             };
 
@@ -1189,44 +1095,11 @@ impl AccelerationManager {
         for (i, p) in prepared.iter().enumerate() {
             let compact_size = compacted_sizes[i];
 
-            let compact_buffer = GpuBuffer::create_device_local_uninit(
-                device,
-                allocator,
-                compact_size,
-                vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR
-                    | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
-            )?;
-
-            let compact_accel_info = vk::AccelerationStructureCreateInfoKHR::default()
-                .buffer(compact_buffer.buffer)
-                .size(compact_size)
-                .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL);
-
-            // SAFETY: `compact_accel_info` references `compact_buffer.buffer`,
-            // just created with ACCELERATION_STRUCTURE_STORAGE_KHR and live;
-            // device outlives the call. On failure the local buffer is
-            // destroyed before bailing.
-            let compact_accel = unsafe {
-                match self
-                    .accel_loader
-                    .create_acceleration_structure(&compact_accel_info, None)
-                {
-                    Ok(a) => a,
-                    Err(e) => {
-                        // Buffer was created in this iteration but not
-                        // yet pushed into `compact_accels`, so the outer
-                        // cleanup loop (which since #2926 does exist and
-                        // does walk `compact_accels`) won't see it —
-                        // destroy it locally before bubbling so the OOM
-                        // path is leak-free. Earlier iterations' entries
-                        // are already in `compact_accels` and are the
-                        // rollback arm's responsibility.
-                        let mut b = compact_buffer;
-                        b.destroy(device, allocator);
-                        anyhow::bail!("Failed to create compact BLAS: {e}");
-                    }
-                }
-            };
+            // SAFETY: the allocator and loader belong to this device and `compact_size`
+            // came from the compaction query. The caller owns earlier pairs on error.
+            let (compact_accel, compact_buffer) = unsafe {
+                create_blas_storage(&self.accel_loader, device, allocator, compact_size, "compact BLAS")
+            }?;
 
             compact_accels.push((
                 p.mesh_handle,

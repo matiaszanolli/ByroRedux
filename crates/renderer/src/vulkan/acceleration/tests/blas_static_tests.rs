@@ -4,6 +4,58 @@
 //! test here is a pure unit test (no live Vulkan context); the split
 //! mirrors the production submodule names where tests exist for them.
 
+#[test]
+fn blas_triangle_geometry_preserves_the_device_layout() {
+    use super::super::predicates::triangle_geometry;
+    use ash::vk;
+
+    for stride in [
+        std::mem::size_of::<crate::vertex::Vertex>() as vk::DeviceSize,
+        crate::shader_constants::SKIN_OUTPUT_STRIDE_BYTES,
+    ] {
+        let geometry = triangle_geometry(0x1000, 0x2000, stride, 17);
+        assert_eq!(geometry.geometry_type, vk::GeometryTypeKHR::TRIANGLES);
+        assert_eq!(geometry.flags, vk::GeometryFlagsKHR::OPAQUE);
+        // SAFETY: TRIANGLES is the active geometry variant. The constructor
+        // writes both addresses to their device-address union variants.
+        let (triangles, vertex_address, index_address) = unsafe {
+            let triangles = geometry.geometry.triangles;
+            (
+                triangles,
+                triangles.vertex_data.device_address,
+                triangles.index_data.device_address,
+            )
+        };
+        assert_eq!(triangles.vertex_format, vk::Format::R32G32B32_SFLOAT);
+        assert_eq!(triangles.index_type, vk::IndexType::UINT32);
+        assert_eq!(triangles.vertex_stride, stride);
+        assert_eq!(triangles.max_vertex, 16);
+        assert_eq!(vertex_address, 0x1000);
+        assert_eq!(index_address, 0x2000);
+    }
+}
+
+#[test]
+fn blas_build_and_update_share_the_triangle_constructor() {
+    use crate::source_scan::function_text;
+
+    let static_blas = include_str!("../blas_static.rs");
+    let skinned_blas = include_str!("../blas_skinned.rs");
+    let patch_blas = include_str!("../blas_terrain_patch.rs");
+    for (source, signature) in [
+        (static_blas, "fn prepare_static_blas_batch("),
+        (skinned_blas, "fn build_skinned_blas_batched_on_cmd("),
+        (skinned_blas, "fn refit_skinned_blas("),
+        (patch_blas, "fn create_patch_blas_entry("),
+        (patch_blas, "fn record_patch_blas_frame("),
+    ] {
+        assert!(
+            function_text(source, signature).contains("triangle_geometry("),
+            "{signature} must use the shared BLAS triangle layout (#7496)"
+        );
+    }
+}
+
 // #2481 / AS-D1-NEW-02 — BLAS registration must release any BLAS already
 // occupying the target slot/key before overwriting it, or the previous
 // `vk::AccelerationStructureKHR` leaks (no `Drop` impl) and the byte
@@ -340,33 +392,35 @@ mod pending_destroy_static_bytes_stays_balanced_tests {
         // `blas_admission_exhausted` alone was armed only from the
         // every-64-meshes eviction block, which a per-reference batch never
         // reaches.
+        let prepare =
+            crate::source_scan::function_text(BLAS_STATIC_RS, "fn prepare_static_blas_batch(");
         assert!(
-            BLAS_STATIC_RS.contains("if !admit_next_static_blas("),
+            prepare.contains("if !admit_next_static_blas("),
             "build_blas_batched's Phase-1 loop must consult the admission gate \
              before allocating another result buffer — without it the resident \
              counter cannot change any outcome (#3979 / #4196)"
         );
-        let gate = BLAS_STATIC_RS
+        let gate = prepare
             .find("if !admit_next_static_blas(")
             .expect("the admission gate call must still exist");
-        let alloc = BLAS_STATIC_RS
-            .find("let mut result_buffer = match GpuBuffer::create_device_local_uninit(")
+        let alloc = prepare
+            .find("create_blas_storage(")
             .expect("the Phase-1 result-buffer allocation must still exist");
         assert!(
             gate < alloc,
             "the admission gate must sit AHEAD of the Phase-1 result-buffer allocation — a check after the allocation admits the very byte it was meant to decline (#3979)"
         );
         assert!(
-            BLAS_STATIC_RS[gate..alloc].contains("self.resident_static_blas_bytes(),"),
+            prepare[gate..alloc].contains("self.resident_static_blas_bytes(),"),
             "the admission gate must be fed the RESIDENT figure, not the paper `static_blas_bytes`: eviction credits the paper figure the instant it queues an entry, but the allocator free is DEFAULT_COUNTDOWN frames out inside draw_frame, which never runs during a batch (#3979 / #3840)"
         );
         assert!(
-            BLAS_STATIC_RS.contains("eviction_can_still_reclaim = self.static_blas_bytes < paper_before;"),
+            prepare.contains("eviction_can_still_reclaim = self.static_blas_bytes < paper_before;"),
             "the gate's 'eviction is out of candidates' input must be derived from the PAPER figure moving across an eviction pass — the resident figure is unchanged by eviction inside a batch, so a resident-based test would never report progress (#3979)"
         );
         assert!(
-            BLAS_STATIC_RS[gate..alloc].contains("&mut eviction_can_still_reclaim,")
-                && BLAS_STATIC_RS[gate..alloc]
+            prepare[gate..alloc].contains("&mut eviction_can_still_reclaim,")
+                && prepare[gate..alloc]
                     .contains("self.evict_unused_blas(device, allocator, pending_bytes);"),
             "the admission step must own an eviction pass against the batch's real \
              `pending_bytes` and write the reclaim flag itself — if only the \
@@ -684,7 +738,11 @@ mod batched_build_unwind_tests {
     #[test]
     fn pre_submit_exits_unwind_the_prepared_originals() {
         let body = build_body();
-        for call in ["::create_device_local_uninit(", ".create_query_pool("] {
+        for call in [
+            "create_blas_storage(",
+            "::create_device_local_uninit(",
+            ".create_query_pool(",
+        ] {
             let mut sites = 0;
             for (at, _) in body.match_indices(call) {
                 sites += 1;
@@ -699,9 +757,9 @@ mod batched_build_unwind_tests {
             assert!(sites > 0, "`{call}` not found — the scan broke");
         }
         // Every pre-submit exit plus the submit-failure arm goes through the
-        // one helper: result buffer, AS create (#1097), scratch, query pool,
-        // build submit.
+        // one helper: BLAS storage allocation or creation (#1097), scratch,
+        // query pool, and build submit.
         assert_eq!(body.matches("unsafe fn unwind_prepared(").count(), 1);
-        assert_eq!(body.matches("unwind_prepared(").count(), 1 + 5);
+        assert_eq!(body.matches("unwind_prepared(").count(), 1 + 4);
     }
 }

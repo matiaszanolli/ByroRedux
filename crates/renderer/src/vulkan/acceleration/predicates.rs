@@ -1,16 +1,13 @@
-//! Pure predicates and free helpers shared across the acceleration
-//! submodules.
-//!
-//! Every function here is unit-testable without a live Vulkan device.
-//! Lifted out of the monolithic `acceleration` module so the tuning
-//! decisions live next to their tests.
+//! Predicates and helpers shared across the acceleration submodules.
 
 use super::constants::{
     BLAS_REBUILD_SLACK_BYTES, MAX_BLAS_BUDGET_BYTES, MIN_BLAS_BUDGET_BYTES,
     SKINNED_BLAS_REFIT_JITTER, SKINNED_BLAS_REFIT_THRESHOLD, TLAS_REBUILD_SLACK_BYTES,
     TLAS_SCRATCH_SLACK_BYTES,
 };
+use crate::vulkan::allocator::SharedAllocator;
 use crate::vulkan::bloom::BLOOM_BYTES_PER_PIXEL_X1024;
+use crate::vulkan::buffer::GpuBuffer;
 use crate::vulkan::caustic::{CAUSTIC_BYTES_PER_PIXEL, WATER_BYTES_PER_PIXEL};
 use crate::vulkan::composite::{COMPOSITE_BYTES_PER_PIXEL, FAR_SUN_BYTES_PER_PIXEL};
 use crate::vulkan::context::DEPTH_BYTES_PER_PIXEL;
@@ -30,6 +27,67 @@ use crate::vulkan::volumetrics::{
 use anyhow::{Context, Result};
 use ash::vk;
 use byroredux_core::ecs::storage::EntityId;
+
+/// Describe an opaque indexed triangle list for a device BLAS build or update.
+/// The returned geometry contains device addresses and no borrowed host data.
+pub(super) fn triangle_geometry(
+    vertex_address: vk::DeviceAddress,
+    index_address: vk::DeviceAddress,
+    vertex_stride: vk::DeviceSize,
+    vertex_count: u32,
+) -> vk::AccelerationStructureGeometryKHR<'static> {
+    let triangles = vk::AccelerationStructureGeometryTrianglesDataKHR::default()
+        .vertex_format(vk::Format::R32G32B32_SFLOAT)
+        .vertex_data(vk::DeviceOrHostAddressConstKHR {
+            device_address: vertex_address,
+        })
+        .vertex_stride(vertex_stride)
+        .max_vertex(vertex_count.saturating_sub(1))
+        .index_type(vk::IndexType::UINT32)
+        .index_data(vk::DeviceOrHostAddressConstKHR {
+            device_address: index_address,
+        });
+    vk::AccelerationStructureGeometryKHR::default()
+        .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
+        .flags(vk::GeometryFlagsKHR::OPAQUE)
+        .geometry(vk::AccelerationStructureGeometryDataKHR { triangles })
+}
+
+/// Allocate a BLAS and its backing buffer. The caller owns both on success.
+///
+/// # Safety
+/// The device, allocator and loader must refer to the same live Vulkan
+/// device. `size` must be the queried build or compaction size for this BLAS.
+/// The caller must destroy the BLAS before freeing its buffer.
+pub(super) unsafe fn create_blas_storage(
+    loader: &ash::khr::acceleration_structure::Device,
+    device: &ash::Device,
+    allocator: &SharedAllocator,
+    size: vk::DeviceSize,
+    label: impl std::fmt::Display,
+) -> Result<(vk::AccelerationStructureKHR, GpuBuffer)> {
+    let mut buffer = GpuBuffer::create_device_local_uninit(
+        device,
+        allocator,
+        size,
+        vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR
+            | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
+    )
+    .with_context(|| format!("allocate {label} storage"))?;
+    let info = vk::AccelerationStructureCreateInfoKHR::default()
+        .buffer(buffer.buffer)
+        .size(size)
+        .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL);
+    // SAFETY: the new buffer has AS storage usage and covers the queried size.
+    // The caller guarantees that the loader and buffer belong to the live device.
+    match unsafe { loader.create_acceleration_structure(&info, None) } {
+        Ok(accel) => Ok((accel, buffer)),
+        Err(e) => {
+            buffer.destroy(device, allocator);
+            anyhow::bail!("create {label}: {e}");
+        }
+    }
+}
 
 /// Canonicalize TLAS instance order by (BLAS device address, full entity ID).
 ///
