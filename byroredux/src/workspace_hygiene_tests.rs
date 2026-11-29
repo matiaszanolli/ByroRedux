@@ -831,7 +831,7 @@ fn no_production_source_restates_the_parallax_default_literals() {
 /// whole-file fallback #4842 removed. A guard that copies a neighbour
 /// inherits whichever needle it finds, so no source may spell the weak cut
 /// outside the helper itself; use the helper (strong needle
-/// `\n#[cfg(test)]\nmod `).
+/// `\n#[cfg(test)]\nmod `). A needle split across `concat!` counts (#7534).
 ///
 /// The allowlist is exactly the sites that cannot or should not use it:
 /// the helper's own home, `boot/mod.rs`'s module-name lister (not a cut),
@@ -891,14 +891,8 @@ fn no_source_scan_cuts_with_the_weak_cfg_test_needle() {
         if ALLOWED.iter().any(|allowed| relative.ends_with(allowed)) {
             return;
         }
-        for (idx, line) in contents.lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") {
-                continue; // prose mentioning the old cut
-            }
-            if weak.iter().any(|needle| line.contains(needle.as_str())) {
-                found.push(format!("{relative}:{}  {}", idx + 1, trimmed));
-            }
+        for (line, text) in lines_holding(contents, &weak) {
+            found.push(format!("{relative}:{line}  {text}"));
         }
     });
     assert!(
@@ -909,6 +903,113 @@ fn no_source_scan_cuts_with_the_weak_cfg_test_needle() {
          (interleaved test modules) (#5469):\n{}",
         found.join("\n")
     );
+}
+
+/// The non-comment lines of `source` that hold one of `needles`, as `(line number, text)`.
+/// A `concat!` of string literals is read as the literal it makes ([`join_concat_literals`]).
+fn lines_holding(source: &str, needles: &[String]) -> Vec<(usize, String)> {
+    join_concat_literals(source)
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| (idx + 1, line.trim_start()))
+        // A comment is prose mentioning the old cut.
+        .filter(|(_, line)| !line.starts_with("//") && needles.iter().any(|needle| line.contains(needle.as_str())))
+        .map(|(number, line)| (number, line.to_string()))
+        .collect()
+}
+
+/// `source` with each `concat!` of plain string literals written as the one literal it makes,
+/// so a needle split in two is still found (#7534). Escapes stay as spelled. Any other
+/// `concat!` is left alone. Later lines keep their numbers.
+fn join_concat_literals(source: &str) -> String {
+    /// The joined text of the literals at the start of `args`, and the bytes up to and
+    /// including the call's `)`. `None` when an argument is not a plain string literal.
+    fn literals(args: &str) -> Option<(String, usize)> {
+        let mut rest = args.trim_start();
+        let mut joined = String::new();
+        loop {
+            let body = rest.strip_prefix('"')?;
+            let mut escaped = false;
+            let (end, _) = body.char_indices().find(|&(_, c)| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            })?;
+            joined.push_str(&body[..end]);
+            rest = body[end + 1..].trim_start();
+            let comma = rest.strip_prefix(',');
+            rest = comma.unwrap_or(rest).trim_start();
+            if let Some(after) = rest.strip_prefix(')') {
+                return Some((joined, args.len() - after.len()));
+            }
+            comma?;
+        }
+    }
+
+    /// Appends `text`, first paying `owed` line breaks at the end of its first line.
+    fn copy(out: &mut String, text: &str, owed: &mut usize) {
+        let Some((line, tail)) = text.split_once('\n') else {
+            out.push_str(text);
+            return;
+        };
+        out.push_str(line);
+        out.extend(std::iter::repeat_n('\n', *owed + 1));
+        out.push_str(tail);
+        *owed = 0;
+    }
+
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    // Line breaks a joined call swallowed, put back at the end of the line it now ends on.
+    let mut owed = 0;
+    const CALL: &str = "concat!(";
+    while let Some(at) = rest.find(CALL) {
+        let args = &rest[at + CALL.len()..];
+        match literals(args) {
+            Some((joined, used)) => {
+                copy(&mut out, &rest[..at], &mut owed);
+                out.push('"');
+                out.push_str(&joined);
+                out.push('"');
+                owed += args[..used].matches('\n').count();
+                rest = &args[used..];
+            }
+            None => {
+                copy(&mut out, &rest[..at + CALL.len()], &mut owed);
+                rest = args;
+            }
+        }
+    }
+    copy(&mut out, rest, &mut owed);
+    out.extend(std::iter::repeat_n('\n', owed));
+    out
+}
+
+/// #7534 — `video` spelled the weak cut as a `concat!` of two halves, which a search for the
+/// contiguous text could not see.
+#[test]
+fn a_needle_split_across_concat_is_still_found() {
+    let needle = ["find(\"alpha-", "omega\")"].concat();
+    let needles = [needle];
+    // Built at run time, so this file's own text holds no joinable sample.
+    let call = |pieces: &str| ["x.find(con", "cat!(", pieces, ")).unwrap();"].concat();
+
+    let one_line = call("\"alpha-\", \"omega\"");
+    assert_eq!(lines_holding(&one_line, &needles).len(), 1, "{one_line}");
+
+    // Spread over lines with a trailing comma: found on the first line, and the lines
+    // after the call keep their numbers.
+    let spread = format!("{}\n{one_line}\n", call("\n    \"alpha-\",\n    \"omega\",\n"));
+    let lines: Vec<usize> = lines_holding(&spread, &needles).into_iter().map(|(line, _)| line).collect();
+    assert_eq!(lines, [1, 5], "{spread}");
+
+    // An escaped quote does not end a piece, and a call with a non-literal stays as written.
+    let escaped = call("\"a\\\"b\", \"c\"");
+    assert!(join_concat_literals(&escaped).contains("\"a\\\"bc\""), "{}", join_concat_literals(&escaped));
+    let mixed = call("\"alpha-\", env!(\"HOME\")");
+    assert_eq!(join_concat_literals(&mixed), mixed);
+
+    assert!(lines_holding(&format!("// {one_line}"), &needles).is_empty(), "a comment is not a cut");
 }
 
 /// #5332 — README ≤ 600 and ROADMAP ≤ 800 are measured ceilings (#5111),

@@ -1125,7 +1125,7 @@ mod tests {
         let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&wav).unwrap().permissions());
         #[cfg(unix)]
         assert_eq!(mode & 0o777, 0o600);
-        let production = &include_str!("lib.rs")[..include_str!("lib.rs").find(concat!("#[cfg(", "test)]")).unwrap()];
+        let production = byroredux_core::source_scan::production_text(include_str!("lib.rs"));
         assert!(!production.contains(concat!("File::", "create(")), "temp files go through atomic_file::create_temp_file");
     }
 
