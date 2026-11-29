@@ -1,4 +1,7 @@
 file_line	string	page	disposition	reason	game_string_candidates	source
+crates/native-ui/src/game_menu.rs:75	Book	book	engine-text	window identifier, title supplied by the book record		py/page_strings.py
+crates/native-ui/src/game_menu.rs:143	Close	book	game-string	dismiss the book using sClose or sExit	GMST sClose	py/page_strings.py
+crates/native-ui/src/game_menu.rs:746	Read	inventory	game-string	open the carried book using sRead	GMST sRead	py/page_strings.py
 crates/native-ui/src/game_menu.rs:63	Paused	pause	engine-text	egui window name only: the window is built with title_bar(false), so this string is never drawn (it is the window id)		py/page_strings.py (line located by search); candidates: exact-value index of FO3 exe GMST table + FNV/FO3 ESM GMST + Skyrim/FO4 translate_en
 crates/native-ui/src/game_menu.rs:64	Settings	settings	engine-text	egui window name only: the window is built with title_bar(false), so this string is never drawn (it is the window id)		py/page_strings.py (line located by search); candidates: exact-value index of FO3 exe GMST table + FNV/FO3 ESM GMST + Skyrim/FO4 translate_en
 crates/native-ui/src/game_menu.rs:65	Inventory	inventory	engine-text	egui window name only: the window is built with title_bar(false), so this string is never drawn (it is the window id)		py/page_strings.py (line located by search); candidates: exact-value index of FO3 exe GMST table + FNV/FO3 ESM GMST + Skyrim/FO4 translate_en

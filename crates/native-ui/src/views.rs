@@ -194,6 +194,7 @@ pub struct InventoryItemView {
     pub equipped: bool,
     pub equippable: bool,
     pub consumable: bool,
+    pub readable: bool,
     /// Hand Equipment (Q2): a one-handed weapon the player can hold in either hand, offered as an equip
     /// for each hand.
     pub either_hand: bool,
@@ -210,6 +211,21 @@ pub enum InventoryAction {
     Consume { index: u32, form_id: u32 },
     /// Drop one of the row's items into the world at the player's feet.
     Drop { index: u32, form_id: u32 },
+}
+
+/// A book's authored pages resolved by the host. Textures stay alive while the book is open.
+pub struct BookView {
+    pub title: String,
+    pub pages: Vec<Vec<BookBlock>>,
+}
+
+pub enum BookBlock {
+    Text(String),
+    Illustration {
+        path: String,
+        texture: egui::TextureHandle,
+        size: egui::Vec2,
+    },
 }
 
 /// One selectable row of the dialogue surface's topic list — the DIALs the
@@ -430,6 +446,8 @@ pub struct PageSnapshot {
     /// Player inventory, populated only while the native inventory page is
     /// visible. `None` means the current scene has no character player.
     pub inventory: Option<InventorySnapshot>,
+    /// The open book, ready to lay out on the native Book Menu.
+    pub book: Option<std::sync::Arc<BookView>>,
     /// The activation-selected dialogue topic + owned-topic list, populated
     /// only while the native dialogue page is visible.
     pub dialogue: Option<DialogueTopicSnapshot>,

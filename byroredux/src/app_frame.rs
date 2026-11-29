@@ -1055,6 +1055,7 @@ impl App {
         self.present_script_messages();
         self.present_chargen();
         self.present_oblivion_rest();
+        self.present_book_menu();
         self.step_player_body_rebuild();
     }
 

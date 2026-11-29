@@ -222,6 +222,7 @@ pub(crate) fn build_command_registry() -> CommandRegistry {
     registry.register(PerkComposeCommand);
     registry.register(InvEquipCommand);
     registry.register(InventoryStatusCommand);
+    registry.register(BookStatusCommand);
     registry.register(MineStatusCommand);
     registry.register(AttractionStatusCommand);
     registry.register(ArmorStatusCommand);

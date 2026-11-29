@@ -206,6 +206,7 @@ fn inventory_page_draws_only_game_and_listed_words() {
         equipped: equippable,
         equippable,
         consumable,
+        readable: false,
         either_hand: false,
         in_left: false,
         in_right: false,
@@ -213,11 +214,11 @@ fn inventory_page_draws_only_game_and_listed_words() {
     let snapshot = PageSnapshot {
         inventory: Some(InventorySnapshot {
             total_weight: 9.0,
-            items: vec![item(0, "Stimpak", "Aid", false, true), item(1, "Varmint Rifle", "Weapon", true, false), item(2, "Bobby Pin", "Misc", false, false)],
+            items: vec![item(0, "Stimpak", "Aid", false, true), item(1, "Varmint Rifle", "Weapon", true, false), item(2, "Bobby Pin", "Misc", false, false), InventoryItemView { readable: true, ..item(3, "Journal", "Book", false, false) }],
         }),
         ..Default::default()
     };
-    let data = ["Stimpak details", "Varmint Rifle", "Stimpak", "Bobby Pin"];
+    let data = ["Stimpak details", "Varmint Rifle", "Stimpak", "Bobby Pin", "Journal"];
     assert_page(&["inventory"], &snapshot, &menu(GameMenuPage::Inventory), &data);
     // The other branches: a weapon selected (Unequip), an item with no contract, the empty states.
     let mut state = menu(GameMenuPage::Inventory);
@@ -227,9 +228,24 @@ fn inventory_page_draws_only_game_and_listed_words() {
     state.selected_inventory_index = Some(2);
     state.selected_inventory_category = "Misc".into();
     assert_page(&["inventory"], &snapshot, &state, &["Bobby Pin details", "Bobby Pin"]);
+    state.selected_inventory_index = Some(3);
+    state.selected_inventory_category = "Book".into();
+    assert_page(&["inventory"], &snapshot, &state, &["Journal details", "Journal"]);
     assert_page(&["inventory"], &PageSnapshot::default(), &menu(GameMenuPage::Inventory), &[]);
     let empty = PageSnapshot { inventory: Some(InventorySnapshot::default()), ..Default::default() };
     assert_page(&["inventory"], &empty, &menu(GameMenuPage::Inventory), &[]);
+}
+
+#[test]
+fn book_page_draws_the_authored_title_and_text_with_a_localized_close_button() {
+    let snapshot = PageSnapshot {
+        book: Some(std::sync::Arc::new(BookView {
+            title: "Journal".into(),
+            pages: vec![vec![BookBlock::Text("An entry from the plugin.".into())]],
+        })),
+        ..Default::default()
+    };
+    assert_page(&["book"], &snapshot, &menu(GameMenuPage::Book), &["Journal", "An entry from the plugin."]);
 }
 
 #[test]

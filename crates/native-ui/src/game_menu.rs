@@ -14,6 +14,7 @@ pub enum GameMenuPage {
     Pause,
     Settings,
     Inventory,
+    Book,
     Dialogue,
     MessageBox,
     Barter,
@@ -71,6 +72,7 @@ pub fn draw_game_menu(
         GameMenuPage::Pause => "Paused",
         GameMenuPage::Settings => "Settings",
         GameMenuPage::Inventory => "Inventory",
+            GameMenuPage::Book => "Book",
         GameMenuPage::Dialogue => "Conversation",
         GameMenuPage::MessageBox => "Message",
         GameMenuPage::Barter => "Barter",
@@ -93,6 +95,7 @@ pub fn draw_game_menu(
             GameMenuPage::ModConfiguration => egui::vec2(980.0, 640.0),
             GameMenuPage::Settings => egui::vec2(760.0, 620.0),
             GameMenuPage::Inventory => egui::vec2(900.0, 620.0),
+            GameMenuPage::Book => egui::vec2(680.0, 620.0).min(viewport.size() - egui::vec2(64.0, 64.0)),
             GameMenuPage::Dialogue => egui::vec2(760.0, 560.0),
             GameMenuPage::MessageBox => egui::vec2(520.0, 320.0),
             GameMenuPage::Barter => egui::vec2(900.0, 620.0),
@@ -114,6 +117,7 @@ pub fn draw_game_menu(
             GameMenuPage::Inventory => {
                 draw_inventory_page(ui, labels, snapshot.inventory.as_ref(), state, outputs)
             }
+            GameMenuPage::Book => draw_book(ui, labels, snapshot.book.as_deref(), outputs),
             GameMenuPage::Dialogue => {
                 draw_dialogue_page(ui, labels, snapshot.dialogue.as_ref(), state, outputs)
             }
@@ -126,6 +130,44 @@ pub fn draw_game_menu(
             GameMenuPage::SleepWait | GameMenuPage::LevelUp => super::rest::draw(ui, labels, snapshot.rest.as_ref(), outputs),
             GameMenuPage::ModConfiguration => {
                 super::mcm::draw(ui, labels, snapshot.mcm.as_ref(), &mut state.page, &mut state.mcm, outputs)
+            }
+        });
+}
+
+fn draw_book(ui: &mut egui::Ui, labels: &UiLabels, book: Option<&BookView>, outputs: &mut PageOutputs) {
+    ui.horizontal(|ui| {
+        if let Some(book) = book {
+            ui.heading(&book.title);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button(labels.text("Close")).clicked() {
+                outputs.resume_game = true;
+            }
+        });
+    });
+    ui.separator();
+    let Some(book) = book else { return };
+    egui::ScrollArea::vertical()
+        .id_salt("book_pages")
+        .auto_shrink([false; 2])
+        .show(ui, |ui| {
+            for (i, page) in book.pages.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(14.0);
+                    ui.separator();
+                    ui.add_space(14.0);
+                }
+                for block in page {
+                    match block {
+                        BookBlock::Text(text) => {
+                            ui.label(RichText::new(text).size(17.0));
+                        }
+                        BookBlock::Illustration { texture, size, .. } => {
+                            let scale = (ui.available_width() / size.x).min(1.0);
+                            ui.add(egui::Image::new((texture.id(), *size * scale)));
+                        }
+                    }
+                }
             }
         });
 }
@@ -700,9 +742,10 @@ fn draw_inventory_page(
             });
         }
         columns[1].add_space(8.0);
-        if item.consumable {
+        if item.readable || item.consumable {
+            let label = labels.text(if item.readable { "Read" } else { "Use" });
             if columns[1]
-                .add_sized([220.0, 42.0], egui::Button::new(labels.text("Use")))
+                .add_sized([220.0, 42.0], egui::Button::new(label))
                 .clicked()
             {
                 outputs.inventory_actions.push(InventoryAction::Consume {
@@ -846,6 +889,7 @@ mod tests {
                     equipped: true,
                     equippable: true,
                     consumable: false,
+                    readable: false,
                     either_hand: false,
                     in_left: false,
                     in_right: false,
@@ -885,6 +929,7 @@ mod tests {
                     equipped: false,
                     equippable: false,
                     consumable: true,
+                    readable: false,
                     either_hand: false,
                     in_left: false,
                     in_right: false,
@@ -1174,6 +1219,7 @@ mod tests {
             equipped: false,
             equippable: false,
             consumable: false,
+            readable: false,
             either_hand: false,
             in_left: false,
             in_right: false,

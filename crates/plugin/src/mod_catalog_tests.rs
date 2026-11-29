@@ -97,13 +97,13 @@ fn the_embedded_catalog_classifies_common_mod_files() {
 }
 
 #[test]
-fn skyrim_book_illustrations_have_an_unsupported_disposition() {
+fn skyrim_book_illustrations_have_a_supported_disposition() {
     let catalog = ModCatalog::embedded();
     let Classified::Mechanism(book) =
         catalog.classify_path("skyrim", "Textures/interface/books/aldi.png")
     else {
         panic!("book illustration should be classified");
     };
-    assert_eq!((book.id.as_str(), book.disposition_for("skyrim")), ("U6", "D5"));
+    assert_eq!((book.id.as_str(), book.disposition_for("skyrim")), ("U6", "D1"));
     assert_eq!(id(catalog.classify_path("skyrim", "Textures/Clutter/other.png")), "unclassified");
 }

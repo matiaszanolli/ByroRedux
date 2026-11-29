@@ -222,7 +222,7 @@ const FED_MOVIES: [&str; 3] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu"];
 const FED_DOCUMENTS: [u32; 3] = [1004, crate::menuxml_dialogue::DIALOGUE_MENU_CODE, crate::menuxml_message::MESSAGE_MENU_CODE];
 /// The native pages the engine opens from a game action or the player (S3); barter needs the
 /// game's barter rules (`BarterRules`), which only some games carry.
-const NATIVE_PAGES: [&str; 5] = ["Inventory", "Pause", "Dialogue", "MessageBox", "Crafting"];
+const NATIVE_PAGES: [&str; 6] = ["Inventory", "Book", "Pause", "Dialogue", "MessageBox", "Crafting"];
 
 /// PRD §8 *Menu surface coverage*: per surface class, how many of the game's menus (the
 /// registry's table, built from the Phase 0 inventory) the engine can put up, and how.
@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn wave_one_menu_surface_coverage_is_the_published_one() {
         let skyrim = surface_coverage(&MenuRegistry::new(MenuGame::Skyrim), true);
-        assert_eq!(skyrim, SurfaceCoverage { movie: 24, movie_fed: 3, document: 0, native: 3, absent: 19 });
+        assert_eq!(skyrim, SurfaceCoverage { movie: 23, movie_fed: 3, document: 0, native: 4, absent: 19 });
         assert_eq!(skyrim.covered(), (27, 46));
         // New Vegas has no barter rules: its barter page cannot open.
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), false);

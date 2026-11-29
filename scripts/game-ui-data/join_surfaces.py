@@ -86,6 +86,8 @@ def surface_for_movie(name, kind, stem, by_movie):
     if not counts:
         return "S1", fb, "movie makes no catalogued host call (nothing unserved)", ""
     summary = " ".join(f"{k}={counts[k]}" for k in sorted(counts))
+    if name == "Book Menu" and stem == "bookmenu":
+        return "S3", "S3:Book", "Native Book Menu lays out Skyrim BOOK text and profile PNGs", summary
     if counts.get("H3"):
         return fb.split(":")[0], fb, f"{counts['H3']} unserved (H3) host call(s): the whole menu takes its fallback", summary
     return "S1", fb, "every host call is H1 (served) or H2 (placeholder)", summary

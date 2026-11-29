@@ -9,7 +9,7 @@
 //! Adding more fields later is straightforward; the parsers walk sub-records
 //! by 4-char code and ignore anything they don't recognize.
 
-use super::common::{remap_efid, remap_fid, CommonItemFields};
+use super::common::{read_lstring_field, remap_efid, remap_fid, CommonItemFields};
 use crate::esm::reader::{FormIdRemap, GameKind, SubRecord};
 use crate::esm::sub_reader::SubReader;
 
@@ -109,6 +109,8 @@ pub enum ItemKind {
     },
     /// BOOK: notes, skill book teach data.
     Book {
+        /// The readable Skyrim `BOOK.DESC` text, including its markup.
+        text: String,
         /// Skill bonus form ID (AVIF) when this is a skill book; 0 for plain books.
         teaches_skill: u32,
         /// Bonus value (typically +1 per skill book in FNV).
@@ -1536,6 +1538,7 @@ pub fn parse_book(
     let mut teaches_skill = 0u32;
     let mut skill_bonus = 0u8;
     let mut flags = 0u8;
+    let mut text = String::new();
 
     for sub in subs {
         match &sub.sub_type {
@@ -1605,6 +1608,9 @@ pub fn parse_book(
             b"SKIL" => {
                 teaches_skill = SubReader::new(&sub.data).u32_or_default();
             }
+            b"DESC" if game == GameKind::Skyrim => {
+                text = read_lstring_field(b"BOOK", b"DESC", &sub.data);
+            }
             _ => {}
         }
     }
@@ -1613,6 +1619,7 @@ pub fn parse_book(
         form_id,
         common,
         kind: ItemKind::Book {
+            text,
             teaches_skill,
             skill_bonus,
             flags,
@@ -2467,7 +2474,8 @@ mod tests {
             ItemKind::Book {
                 teaches_skill: 0,
                 skill_bonus: 0,
-                flags: 0
+                flags: 0,
+                ..
             }
         ));
     }
@@ -2499,6 +2507,7 @@ mod tests {
                 teaches_skill,
                 flags,
                 skill_bonus,
+                ..
             } => {
                 assert_eq!(
                     teaches_skill, 0x0010_DDEC,

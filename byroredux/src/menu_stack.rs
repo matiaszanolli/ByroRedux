@@ -99,6 +99,7 @@ pub(crate) fn native_menus(registry: &MenuRegistry, state: &NativeMenuState) -> 
         Some(GameMenuPage::Pause | GameMenuPage::ModConfiguration) => Some(NativeMenu::Pause),
         Some(GameMenuPage::Settings) => Some(NativeMenu::Settings),
         Some(GameMenuPage::Inventory) => Some(NativeMenu::Inventory),
+        Some(GameMenuPage::Book) => Some(NativeMenu::Book),
         Some(GameMenuPage::Dialogue) => Some(NativeMenu::Dialogue),
         Some(GameMenuPage::MessageBox) => Some(NativeMenu::MessageBox),
         Some(GameMenuPage::Barter) => Some(NativeMenu::Barter),

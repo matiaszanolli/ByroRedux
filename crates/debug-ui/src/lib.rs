@@ -285,6 +285,15 @@ impl DebugUiState {
         self.game_menu.visible && self.game_menu.page == GameMenuPage::Inventory
     }
 
+    pub fn open_book_menu(&mut self) {
+        self.game_menu.visible = true;
+        self.game_menu.page = GameMenuPage::Book;
+    }
+
+    pub fn book_menu_visible(&self) -> bool {
+        self.open_game_menu_page() == Some(GameMenuPage::Book)
+    }
+
     /// Open the native menu directly on the dialogue response surface
     /// (P4 blocker 2). The activation-driven selection opens it; Escape or
     /// the page's Close button dismisses it like any other page.

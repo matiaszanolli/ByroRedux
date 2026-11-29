@@ -111,8 +111,7 @@ impl ConsoleCommand for InvEquipCommand {
     }
 }
 
-/// `inv.use <form_id>` — use (consume) one of the player's items by the menu's own `Consume` action: a
-/// stimpak restores, a chem with a script effect starts it.
+/// `inv.use <form_id>` — use one of the player's items through the game's inventory action.
 pub(crate) struct InvUseCommand;
 
 impl ConsoleCommand for InvUseCommand {
@@ -121,7 +120,7 @@ impl ConsoleCommand for InvUseCommand {
     }
 
     fn description(&self) -> &str {
-        "Use (consume) a player inventory item (usage: inv.use <form_id_hex>)"
+        "Use a player inventory item or read a book (usage: inv.use <form_id_hex>)"
     }
 
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
@@ -132,6 +131,23 @@ impl ConsoleCommand for InvUseCommand {
             Ok(message) => CommandOutput::line(message),
             Err(error) => CommandOutput::error(format!("inv.use: {error}")),
         }
+    }
+}
+
+/// `book.status` — the opened book's text and loaded illustrations by page.
+pub(crate) struct BookStatusCommand;
+
+impl ConsoleCommand for BookStatusCommand {
+    fn name(&self) -> &str {
+        "book.status"
+    }
+
+    fn description(&self) -> &str {
+        "Report the open Skyrim book and its page text and illustrations"
+    }
+
+    fn execute(&self, world: &World, _args: &str) -> CommandOutput {
+        CommandOutput::lines(crate::book_menu::status_lines(world))
     }
 }
 

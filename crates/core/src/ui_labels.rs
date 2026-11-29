@@ -61,6 +61,7 @@ pub const LABELS: &[LabelDef] = &[
     def("Value", &["sValue"]),
     def("Drop", &["sInventoryDrop"]),
     def("Use", &["sInventoryUse", "sUse"]),
+    def("Read", &["sRead"]),
     def("Equip", &["sInventoryEquip"]),
     def("Unequip", &["sInventoryUnequip"]),
     // Inventory categories (the tab names).

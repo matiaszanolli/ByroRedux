@@ -351,7 +351,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**208**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**209**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -584,7 +584,8 @@ mcm.cancel                  → close the open dialog unanswered
 mcm.default <id>            → OnOptionDefault on an option
 mcm.highlight <id>          → OnOptionHighlight on an option (the script sets the info text)
 mcm.close                   → close the open config menu (OnConfigClose)
-inv.use <form_id>            → use (consume) a player inventory item through the menu's Consume action
+inv.use <form_id>            → use a player inventory item or open a readable Skyrim book through the inventory action
+book.status                  → report the open Book Menu's text and resolved illustrations by authored page
 inv.drop <form_id>           → drop one of a player inventory item into the world through the menu's Drop action (M43; raises the Story Manager's REMP)
 craft list | open | make <recipe> → list the recipes of the workbench nearest the player / open its crafting page like activating it / craft one through the page's action (M43; raises CRFT)
 magic.cast <spell> [target]  → cast a spell through the caster runtime ObScript Cast uses (M47.3)

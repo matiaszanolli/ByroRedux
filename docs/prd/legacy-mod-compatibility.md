@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 63 verifies streamed music from a Skyrim mod.
+**Status**: ACTIVE (2026-11-28). Revision 64 verifies Skyrim book illustrations.
+Revision 63 verifies streamed music from a Skyrim mod.
 Revision 62 serves SKSE's `ActorBase.SetVoiceType` for Skyrim.
 Revision 61 adds the Interesting NPCs SE voiced corpus scenario.
 Revision 60 verifies dialogue voice precedence through activated mod profiles.
@@ -270,7 +271,7 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 | U3 | MenuXml menu replacements and prefabs | DarNified UI, Vanilla UI Plus, oHUD, UIO | D1 | Obl, FO3, FNV | crates/menuxml reads them, including <include> prefabs; a mod's menus, prefabs, fonts and HUD textures resolve over the vanilla Misc and texture archives through every mod tier (#7336). (§3.1 U3; byroredux/src/asset_provider/layered.rs) | 2 |
 | U4 | Translation files (Interface/Translations/*_<lang>.txt) | SkyUI, localised mods | D1; SF D5 | Sky, FO4, SF | The script extender, not the game, merges them: SKSE64 and F4SE read Interface/Translations/<plugin stem>_<language>.txt for every enabled plugin in load order, UCS-2 LE with its mark, and keep a key's first definition (Translation.cpp ParseTranslation / ImportTranslationFiles; tHashSet::Insert). The engine does the same natively. Starfield: no source for SFSE's behaviour, so not claimed. (§3.1 U4; [`crates/ui/src/translate.rs`](../../crates/ui/src/translate.rs); [github.com](https://github.com/ianpatt/skse64/blob/master/skse64/Translation.cpp); [github.com](https://github.com/ianpatt/f4se/blob/master/f4se/Translation.cpp)) | 3 |
 | U5 | Font replacements (fontconfig.txt, .swf fonts, .fnt) | UI mods | D1 | all | fontconfig.txt and fonts_*.swf resolve through the Scaleform sources, .fnt through the MenuXml sources, each layering every mod tier over the vanilla archives (#7336). (§3.1 U5; byroredux/src/asset_provider/layered.rs) | 2 |
-| U6 | PNG illustrations in Skyrim book text | Interesting NPCs SE (AldiJournal) | D5 | Sky | Skyrim BOOK text can reference an illustration at this path. The recorded Book Menu has no driver that supplies text and images from the book record. ([menu-inventory-skyrim-se.tsv](../data/game-ui/menu-inventory-skyrim-se.tsv); §7.2 Interesting NPCs SE) | 1 |
+| U6 | PNG illustrations in Skyrim book text | Interesting NPCs SE (AldiJournal) | D1 | Sky | The native Book Menu reads Skyrim BOOK text and resolves inline PNG illustrations through the active profile. The Interesting NPCs SE corpus opens AldiJournal and checks its text and the mod's illustration. (byroredux/src/book_menu.rs; §7.2 Interesting NPCs SE) | 2 |
 
 **Settings and tooling outputs**
 
@@ -1427,8 +1428,9 @@ Interesting NPCs SE 3.42 beta adds a measured Skyrim case. Arghus plays a
 6.6-second reply from a loose FUZE supplied by `3DNPC.esp` at the Bannered
 Mare. Its embedded LIP drives the baked head's phoneme weights. The run
 passed activation, preflight, the voiced scenario, and the save, reload and
-mod-removal check. The `AldiJournal` book's `DESC` references
-`Textures/interface/books/aldi.png`, which preflight classifies as U6 (D5).
+mod-removal check. Opening `AldiJournal` from the inventory shows its three
+authored pages on the native Book Menu. The second page loads the mod's
+353×512 `Textures/interface/books/aldi.png` through the active profile (U6, D1).
 Preflight serves all 142 `ActorBase.SetVoiceType` call sites and reports
 SKSE64 2.3.1 for the mod. The scenario also clears and restores Arghus's
 voice in Papyrus and checks the next playback each time. It queues the mod's
@@ -1776,3 +1778,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 61 | 2026-11-28 | LMC-AST-009 (#6670) measures a voiced Interesting NPCs SE reply on the mod's own profile. Preflight classifies the observed book illustration as an unsupported Skyrim UI asset (U6). | — |
 | 62 | 2026-11-28 | LMC-SCR-004 (#6672) serves SKSE's `ActorBase.SetVoiceType` on Skyrim. Dialogue playback and conditions read the updated base. Interesting NPCs SE preflight serves 142 call sites across 127 scripts and reports SKSE64 2.3.1. The catalog now serves 99 of 804 SKSE64 functions. [Design](../engine/extender-catalog.md#13-catalog-growth-for-actorbasesetvoicetype-2026-11-28) | — |
 | 63 | 2026-11-28 | LMC-AST-009 (#7416) verifies streamed xWMA music from Interesting NPCs SE. Its authored playlist resolves a WAV name to the loose xWMA. The corpus checks that the playhead advances. A7.xwma.music is D1 for Skyrim. | — |
+| 64 | 2026-11-28 | U6 is D1 on Skyrim. Reading `AldiJournal` from inventory displays the book's text and its inline PNG from the active Interesting NPCs SE profile. The corpus checks the Book Menu, the resolved illustration, and closing the book. | — |

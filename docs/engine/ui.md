@@ -1131,8 +1131,9 @@ text (it reads the text field's metrics, which Ruffle reports for the fallback f
 menus the engine can put up on the game's movie (S1; how many it feeds), document (S2), a
 native page (S3) or none (S4) — `menu_drivers::surface_coverage`, pinned for wave 1 by
 `wave_one_menu_surface_coverage_is_the_published_one` and published in ROADMAP's compatibility
-matrix: Skyrim SE 27 of 46 (S1 24, 3 fed; S3 3), New Vegas 10 of 49 (S2 3; S3 7, the
-character-creation screens among them). The unfed S1 / S2 menus are #7042.
+matrix. Skyrim SE covers 27 of 46 (23 movies, 3 fed, and 4 native pages including the Book Menu).
+New Vegas covers 10 of 49 (3 documents and 7 native pages including character creation).
+The unfed S1 / S2 menus are tracked on #7042.
 
 #### Native pages out of the operator crate (GUI-PAGE-006) — Phase 4 (#6666)
 

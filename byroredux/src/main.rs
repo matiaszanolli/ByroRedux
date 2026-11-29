@@ -76,6 +76,7 @@ mod mcm_page;
 mod menu_stack;
 mod menu_xml_input;
 mod menu_drivers;
+mod book_menu;
 mod menuxml_dialogue;
 mod menuxml_document;
 mod menuxml_rest;
@@ -1485,6 +1486,9 @@ impl App {
     }
 
     fn toggle_game_menu(&mut self) {
+        if self.close_book_menu() {
+            return;
+        }
         if self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::rest_menu_visible) {
             crate::oblivion_rest::cancel(&self.world);
         }
@@ -1636,6 +1640,9 @@ impl App {
     }
 
     fn resume_from_game_menu(&mut self) {
+        if self.close_book_menu() {
+            return;
+        }
         // #5152/#5409 — the dialogue page closing (its Close button,
         // Escape, or the Inventory key — all funnelled through
         // [`Self::leave_dialogue_page`]) ends the open line: the OnEnd
@@ -1736,6 +1743,7 @@ fn build_debug_ui_snapshot(
             inventory: include_inventory
                 .then(|| inventory::snapshot(world))
                 .flatten(),
+            book: crate::book_menu::snapshot(world),
             dialogue: include_dialogue
                 .then(|| crate::systems::npc_dialogue::dialogue_snapshot(world))
                 .flatten(),

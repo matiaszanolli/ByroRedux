@@ -624,12 +624,12 @@ id = "U6"
 group = "ui"
 name = "PNG illustrations in Skyrim book text"
 examples = "Interesting NPCs SE (AldiJournal)"
-disposition = "D5"
+disposition = "D1"
 games = ["skyrim"]
 paths = ["textures/interface/books/**/*.png"]
-reason = "Skyrim BOOK text can reference an illustration at this path. The recorded Book Menu has no driver that supplies text and images from the book record."
-citations = ["docs/data/game-ui/menu-inventory-skyrim-se.tsv", "docs/prd/legacy-mod-compatibility.md §7.2 Interesting NPCs SE"]
-version = 1
+reason = "The native Book Menu reads Skyrim BOOK text and resolves inline PNG illustrations through the active profile. The Interesting NPCs SE corpus opens AldiJournal and checks its text and the mod's illustration."
+citations = ["byroredux/src/book_menu.rs", "docs/prd/legacy-mod-compatibility.md §7.2 Interesting NPCs SE"]
+version = 2
 
 [[mechanism]]
 id = "T1"

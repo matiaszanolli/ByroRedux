@@ -15,6 +15,7 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::InventorySn
         .get::<EquipmentSlots>(player)
         .map(|equipment| (*equipment).clone());
     let equipped_ammo = crate::bow::equipped_ammo(world, player);
+    let book_index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
     let catalog = world.try_resource::<InventoryCatalog>();
     let pool = world.try_resource::<byroredux_core::ecs::resources::ItemInstancePool>();
     let hands = world.try_resource::<HandCatalog>();
@@ -66,6 +67,7 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::InventorySn
             consumable: catalog.as_ref().is_some_and(|catalog| {
                 catalog.restorations.contains_key(&stack.base_form_id) || catalog.script_effects.contains_key(&stack.base_form_id)
             }),
+            readable: crate::book_menu::readable(book_index.as_deref(), stack.base_form_id),
             // Hand Equipment (Q2) — a one-handed weapon where the hands are modelled.
             either_hand: matches!(weapon_hands, Some(SlotHands::Right | SlotHands::Either)),
             in_left: equipment.as_ref().is_some_and(|slots| slots.left_hand == Some(InventoryIndex(index))),
@@ -90,6 +92,7 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::InventorySn
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MutationResult {
     Consumed,
+    Reading,
     /// One item left the inventory for the world (a created reference at the player).
     Dropped,
     Equipped,
@@ -124,6 +127,9 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
     else {
         return refuse(form_id, "inventory row is missing, spent, or not this item");
     };
+    if crate::book_menu::request(world, form_id) {
+        return MutationResult::Reading;
+    }
     if world
         .get::<EquipmentSlots>(player)
         .is_some_and(|r| r.is_equipped(InventoryIndex(index)))

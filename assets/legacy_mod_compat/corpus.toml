@@ -427,10 +427,10 @@ status = "verified"
 evidence = "Author-hosted SSE 3.42 beta archive, installed and measured 2026-11-28. SHA-256 e334dcaf16d201fd70a6cf3c26fc67d6775b403fe750fe5805b079440934f245. Point the corpus root at the extracted Data directory containing 3DNPC.esp."
 requires = ["Skyrim.esm", "Update.esm", "HearthFires.esm"]
 licence = "Public download from the original author for local testing. The SE permissions page credits the original author and requires attribution for reuse."
-notes = "Arghus's 6.6-second reply plays a loose FUZE with voice type ArghusVoice. The authored 3DNPC_ChorusPlaylist streams the mod's loose DramaticChorus.xwm. Preflight serves all 142 ActorBase.SetVoiceType call sites and reports SKSE64 2.3.1 for the mod. The AldiJournal illustration is U6 (D5)."
+notes = "Arghus's 6.6-second reply plays a loose FUZE with voice type ArghusVoice. The authored 3DNPC_ChorusPlaylist streams the mod's loose DramaticChorus.xwm. Preflight serves all 142 ActorBase.SetVoiceType call sites and reports SKSE64 2.3.1 for the mod. AldiJournal renders its text and the loose aldi.png illustration on the native Book Menu (U6)."
 
 [mod.scenario]
-summary = "Stream the mod's chorus at the Bannered Mare, then play Arghus's authored reply and clear and restore his voice through Papyrus."
+summary = "Read AldiJournal and its illustration, stream the mod's chorus, and play Arghus's reply before and after changing his voice through Papyrus."
 launch = ["--cell", "WhiterunBanneredMare", "--player"]
 
 [[mod.scenario.step]]
@@ -439,8 +439,52 @@ expect = '"Arghus3DNPC"'
 wait_s = 2
 
 [[mod.scenario.step]]
+cmd = "inv.add 0x0318D65C"
+expect = "1 x 0318D65C"
+
+[[mod.scenario.step]]
+cmd = "ui.open InventoryMenu"
+expect = "queued"
+
+[[mod.scenario.step]]
+cmd = "inv.use 0x0318D65C"
+expect = "form 0318D65C"
+wait_s = 0.25
+
+[[mod.scenario.step]]
+cmd = "ui.menus"
+expect = "Book Menu code=- surface=native Book"
+wait_s = 0.5
+
+[[mod.scenario.step]]
+cmd = "book.status"
+expect = "page 1 text: 11th of Morning Star"
+
+[[mod.scenario.step]]
+cmd = "book.status"
+expect = "page 2 illustration: textures/interface/books/aldi.png (353x512)"
+
+[[mod.scenario.step]]
+cmd = "ui.close Book Menu"
+expect = "queued"
+
+[[mod.scenario.step]]
+cmd = "book.status"
+expect = "book: closed"
+wait_s = 0.25
+
+[[mod.scenario.step]]
+cmd = "ui.menus"
+expect = "InventoryMenu code=- surface=native Inventory"
+
+[[mod.scenario.step]]
+cmd = "ui.close InventoryMenu"
+expect = "queued"
+
+[[mod.scenario.step]]
 cmd = "music.play 0x031AC50C"
 expect = "music.play: queued 0x031AC50C"
+wait_s = 0.25
 
 [[mod.scenario.step]]
 cmd = "music.status"

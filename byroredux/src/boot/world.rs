@@ -432,6 +432,7 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     // P3 — the inv.equip command's handoff queue, drained through the
     // native menu's canonical apply_action each frame.
     world.insert_resource(crate::inventory::PendingInventoryActions::default());
+    world.init_resource::<crate::book_menu::BookMenu>();
 
     // M42.10 — pre-register the walk-playback storages + the per-cell
     // Skyrim walk-clip resource (populated at cell load where the archive
