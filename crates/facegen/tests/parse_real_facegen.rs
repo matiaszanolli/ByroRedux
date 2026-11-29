@@ -27,7 +27,7 @@
 //! *assertion* rather than an accident of shared assets.
 
 use byroredux_bsa::BsaArchive;
-use byroredux_facegen::{EgmFile, EgtFile, TriHeader, lip::FnvLip, tri::TriSpeech};
+use byroredux_facegen::{EgmFile, EgtFile, TriHeader, lip::FalloutLip, tri::TriSpeech};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug)]
@@ -208,12 +208,12 @@ fn doc_mitchell_greeting_has_playable_lip_curves_and_all_speech_shapes() {
     let raw = archive
         .extract(r"sound\voice\falloutnv.esm\maleuniquedocmitchell\vcg01_greeting_00107222_1.lip")
         .unwrap();
-    let clip = FnvLip::parse(&raw).expect("authored greeting curves");
+    let clip = FalloutLip::parse(&raw).expect("authored greeting curves");
     let at_start = clip.sample(0.0);
     assert!((at_start[15] - 0.620).abs() < 0.001, "the opening W curve");
     assert_ne!(at_start, clip.sample(0.5));
     assert_eq!(clip.sample(6.0), [0.0; 16]);
-    assert!(FnvLip::parse(&raw[..raw.len() - 1]).is_none());
+    assert!(FalloutLip::parse(&raw[..raw.len() - 1]).is_none());
 
     let bytes = game.extract(r"meshes\characters\head\headhuman.tri").unwrap();
     let speech = TriSpeech::parse(&bytes).expect("human speech targets");
@@ -223,6 +223,30 @@ fn doc_mitchell_greeting_has_playable_lip_curves_and_all_speech_shapes() {
         assert_eq!(target.len(), speech.vertex_count);
         assert!(target.iter().flatten().any(|&delta| delta != 0.0));
     }
+}
+
+#[test]
+#[ignore = "requires the installed Fallout 3 voice and mesh archives"]
+fn fallout_3_greetings_decode_short_and_long_timing_headers() {
+    let game = Game::Fallout3;
+    let data = game.data_dir().expect("Fallout 3 Data");
+    let archive = BsaArchive::open(data.join("Fallout - MenuVoices.bsa")).unwrap();
+    for (file, opening_peak) in [
+        (r"malegenericghoul\dialoguemegaton_greeting_0008726d_1.lip", 0.7933),
+        (r"maleuniquemoriarty\dialoguemegaton_greeting_0008726a_1.lip", 0.9614),
+    ] {
+        let path = format!(r"sound\voice\fallout3.esm\{file}");
+        let raw = archive.extract(&path).unwrap();
+        let clip = FalloutLip::parse(&raw).expect("authored Fallout 3 greeting curves");
+        let onset = clip.sample(0.0);
+        assert!((onset.into_iter().fold(0.0, f32::max) - opening_peak).abs() < 0.001);
+        assert_ne!(clip.sample(0.3), onset);
+        assert_eq!(clip.sample(20.0), [0.0; 16]);
+    }
+    let bytes = game.extract(r"meshes\characters\head\headghoul.tri").unwrap();
+    let speech = TriSpeech::parse(&bytes).expect("Gob's TRI speech targets");
+    assert_eq!(speech.vertex_count, 1211);
+    assert_eq!(speech.indices.len(), 2294 * 3);
 }
 
 // #4653 — the EGM deltas are scaled INT16s, so a correct decode yields

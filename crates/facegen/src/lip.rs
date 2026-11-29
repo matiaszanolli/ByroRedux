@@ -1,8 +1,8 @@
-//! Fallout: New Vegas voice curves. The installed greeting confirms byte-level
-//! zero runs and a 33-float row at 30 Hz, with the signed first frame accounting
-//! for anticipation before the audio starts.
+//! Fallout 3 and Fallout: New Vegas voice curves. The installed greetings
+//! confirm byte-level zero runs and a 33-float row at 30 Hz, with the signed
+//! first frame accounting for anticipation before the audio starts.
 
-/// New Vegas FaceGen phonemes in curve order. The head TRI calls the
+/// Classic Fallout FaceGen phonemes in curve order. The head TRI calls the
 /// console's Eee phoneme "Ee".
 pub const PHONEMES: [&str; 16] = [
     "Aah", "BigAah", "BMP", "ChJSh", "DST", "Ee", "Eh", "FV",
@@ -10,36 +10,37 @@ pub const PHONEMES: [&str; 16] = [
 ];
 
 const ROW_BYTES: usize = 33 * size_of::<f32>();
-const HEADER_BYTES: usize = 20;
+const HEADER_BYTES: usize = 12;
+const TIMING_BYTES: usize = 8;
 const SIZE_BIAS: usize = 24;
 const FRAMES_PER_SECOND: f64 = 30.0;
 
-/// Sampled phoneme curves from the compressed New Vegas LIP layout.
-pub struct FnvLip {
+/// Sampled phoneme curves from the compressed Fallout 3 and New Vegas layout.
+pub struct FalloutLip {
     first_frame: i32,
     frames: Vec<[f32; PHONEMES.len()]>,
 }
 
-impl FnvLip {
+/// Original name for the New Vegas reader, which also supports Fallout 3.
+pub type FnvLip = FalloutLip;
+
+impl FalloutLip {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
-        let [version, size, flags, timing, first] = std::array::from_fn(|i| {
-            bytes.get(i * 4..i * 4 + 4)
-                .and_then(|word| word.try_into().ok())
-                .map(u32::from_le_bytes)
-                .unwrap_or_default()
+        let (header, mut input) = bytes.split_at_checked(HEADER_BYTES)?;
+        let [version, size, flags] = std::array::from_fn(|i| {
+            u32::from_le_bytes(header[i * 4..i * 4 + 4].try_into().expect("fixed header"))
         });
-        let count = (timing & 0xffff) as usize;
-        if version != 1 || flags != 1 || timing >> 16 != 3 || count == 0
-            || size as usize != SIZE_BIAS + count * ROW_BYTES
+        let frame_bytes = (size as usize).checked_sub(SIZE_BIAS)?;
+        let count = frame_bytes / ROW_BYTES;
+        if version != 1 || flags != 1 || count == 0 || count > u16::MAX as usize
+            || frame_bytes % ROW_BYTES != 0
         {
             return None;
         }
-        let first_frame = first as i32;
-        let mut input = bytes.get(HEADER_BYTES..)?;
         let mut decoded = Vec::new();
-        let expected = count * ROW_BYTES;
+        let expected = TIMING_BYTES + frame_bytes;
         // A zero byte is an escape followed by the number of zero *bytes*.
-        // Runs can cross float boundaries or encode a single zero byte.
+        // The first runs occur in the frame count, before the float rows.
         while let Some((&byte, rest)) = input.split_first() {
             if decoded.len() == expected {
                 return None;
@@ -59,8 +60,13 @@ impl FnvLip {
         if decoded.len() != expected {
             return None;
         }
+        let declared = u32::from_le_bytes(decoded[..4].try_into().expect("decoded frame count"));
+        if declared as usize != count {
+            return None;
+        }
+        let first_frame = i32::from_le_bytes(decoded[4..TIMING_BYTES].try_into().expect("decoded first frame"));
         let mut frames = Vec::with_capacity(count);
-        for row in decoded.as_chunks::<ROW_BYTES>().0 {
+        for row in decoded[TIMING_BYTES..].as_chunks::<ROW_BYTES>().0 {
             let weights = std::array::from_fn(|i| {
                 f32::from_le_bytes(row[i * 4..i * 4 + 4].try_into().expect("fixed row"))
             });
@@ -84,5 +90,27 @@ impl FnvLip {
         let here = &self.frames[index];
         let next = self.frames.get(index + 1).unwrap_or(&neutral);
         std::array::from_fn(|i| here[i] + (next[i] - here[i]) * fraction)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_runs_cover_timing_and_sample_bytes() {
+        let frame_bytes = 256 * ROW_BYTES;
+        let size = (SIZE_BIAS + frame_bytes) as u32;
+        let mut bytes = [1_u32, size, 1].map(u32::to_le_bytes).concat();
+        // The frame count is 256 and the first frame is zero. The second run
+        // crosses into the low two bytes of the first Aah weight (1.0).
+        bytes.extend([0, 1, 0, 1, 0, 8, 0, 0x80, 0x3f, 0]);
+        bytes.extend(((frame_bytes - 4) as u16).to_le_bytes());
+
+        let clip = FalloutLip::parse(&bytes).expect("compressed timing and sample rows");
+        let mut onset = [0.0; PHONEMES.len()];
+        onset[0] = 1.0;
+        assert_eq!(clip.sample(0.0), onset);
+        assert_eq!(clip.sample(1.0 / FRAMES_PER_SECOND), [0.0; PHONEMES.len()]);
     }
 }

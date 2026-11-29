@@ -5,14 +5,14 @@ use std::sync::Arc;
 use byroredux_audio::AudioWorld;
 use byroredux_core::ecs::{AnimatedMorphWeights, Component, EntityId, World};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
-use byroredux_facegen::lip::{FnvLip, PHONEMES};
+use byroredux_facegen::lip::{FalloutLip, PHONEMES};
 use byroredux_facegen::tri::TriSpeech;
 use byroredux_nif::import::{ImportedMesh, ImportedMorphTarget};
 
 pub(crate) struct DialogueFace {
     speaker: EntityId,
     source: Option<Arc<[u8]>>,
-    curves: Option<FnvLip>,
+    curves: Option<FalloutLip>,
     moved: bool,
 }
 
@@ -60,7 +60,7 @@ impl DialogueFace {
         };
         if !self.source.as_ref().is_some_and(|old| Arc::ptr_eq(old, source)) {
             self.source = Some(Arc::clone(source));
-            self.curves = FnvLip::parse(source);
+            self.curves = FalloutLip::parse(source);
         }
         let weights = self.curves.as_ref().map_or([0.0; PHONEMES.len()], |curves| curves.sample(position));
         if !self.moved && weights.iter().any(|&weight| weight > 0.0) {
