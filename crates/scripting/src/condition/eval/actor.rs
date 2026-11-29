@@ -194,8 +194,8 @@ pub(super) fn get_reputation_threshold(condition: &Condition, entity: EntityId, 
 /// actor's voice type is `param_1`, or a member of it when `param_1` is a
 /// `FLST` of voice types — the form `DialogueGenericHello`'s 124 conditions use
 /// (`DefaultNPCVoiceTypes`, `GuardVoiceTypes`, ...). 0.0 for an actor with no
-/// voice type. The voice is the leveled base's `VTCK` (#6228), the same lookup
-/// the dialogue voice resolver and `ActorBase.GetVoiceType` use.
+/// voice type. The voice comes from the leveled base (#6228), including any
+/// runtime override the dialogue voice resolver also reads.
 pub(super) fn get_is_voice_type(condition: &Condition, entity: EntityId, world: &World) -> f32 {
     let Some(voice) = crate::actor_base_traits::voice_type(world, entity) else {
         return 0.0;

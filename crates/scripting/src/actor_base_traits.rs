@@ -3,8 +3,8 @@
 //! and `GetVoiceType()` ("the VoiceType for this actor or talking activator").
 //!
 //! The sex is the `ACBS` flags' bit 0 (the Female flag, on every game that
-//! authors `ACBS`), the voice type the `NPC_`'s `VTCK`. Derived from the load
-//! order at install, never saved.
+//! authors `ACBS`), the voice type the `NPC_`'s `VTCK`. SKSE's `SetVoiceType`
+//! overrides that field for the running session, including across cell loads.
 //!
 //! #6228 — both are "Use Traits" fields, so an *actor's* sex and voice
 //! ([`is_female`], [`voice_type`]: `GetIsSex`, `GetVoiceType`) come from its
@@ -13,7 +13,7 @@
 //! ActorBase* sends a leveled actor's sex through `GetLeveledActorBase`
 //! ([`leveled_actor_base`]), not `GetActorBase`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use byroredux_core::ecs::resource::Resource;
@@ -38,13 +38,32 @@ pub struct ActorBaseTrait {
 
 /// Every `NPC_` base's traits, by base FormID.
 #[derive(Debug, Default, Clone)]
-pub struct ActorBaseTraits(Arc<HashMap<u32, ActorBaseTrait>>);
+pub struct ActorBaseTraits {
+    authored: Arc<HashMap<u32, ActorBaseTrait>>,
+    voice_types: Arc<HashSet<u32>>,
+    voice_overrides: HashMap<u32, u32>,
+}
 
 impl Resource for ActorBaseTraits {}
 
 impl ActorBaseTraits {
     pub fn get(&self, base: u32) -> Option<ActorBaseTrait> {
-        self.0.get(&base).copied()
+        let mut traits = *self.authored.get(&base)?;
+        if let Some(&voice) = self.voice_overrides.get(&base) {
+            traits.voice = voice;
+        }
+        Some(traits)
+    }
+
+    /// SKSE64 writes the exact `TESNPC` base's voice pointer. `0` clears it.
+    pub(crate) fn set_voice_type(&mut self, base: u32, voice: u32) -> bool {
+        if !self.authored.get(&base).is_some_and(|traits| traits.creature_type.is_none())
+            || (voice != 0 && !self.voice_types.contains(&voice))
+        {
+            return false;
+        }
+        self.voice_overrides.insert(base, voice);
+        true
     }
 }
 
@@ -72,7 +91,19 @@ pub fn install_actor_base_traits(world: &mut World, index: &EsmIndex) -> usize {
         })
         .collect();
     let count = traits.len();
-    world.insert_resource(ActorBaseTraits(Arc::new(traits)));
+    let voice_types: HashSet<u32> = index.voice_types.keys().copied().collect();
+    // Interior and exterior transitions reinstall the table on the same world.
+    let mut voice_overrides = world
+        .remove_resource::<ActorBaseTraits>()
+        .map_or_else(HashMap::new, |previous| previous.voice_overrides);
+    voice_overrides.retain(|base, voice| {
+        index.npcs.contains_key(base) && (*voice == 0 || voice_types.contains(voice))
+    });
+    world.insert_resource(ActorBaseTraits {
+        authored: Arc::new(traits),
+        voice_types: Arc::new(voice_types),
+        voice_overrides,
+    });
     count
 }
 

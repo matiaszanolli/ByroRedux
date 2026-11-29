@@ -166,7 +166,9 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
             // #6190 — read by the gate functions, and written by `apply_selection`
             // (`note_talked_to_player`: the speaker has now talked to the player).
             .writes_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
+            // Voice conditions and playback read the base, and a spoken fragment may change it.
             .reads_resource::<byroredux_scripting::ActorBaseTraits>()
+            .writes_resource::<byroredux_scripting::ActorBaseTraits>()
             .reads_resource::<byroredux_scripting::cell_kind::PlayerCellKind>()
             .reads::<byroredux_scripting::cell_kind::ExteriorCell>()
             // #6251 — the getters catalogued from the ObScript VM: GetIsCreature,

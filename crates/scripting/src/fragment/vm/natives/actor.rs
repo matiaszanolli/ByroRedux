@@ -20,6 +20,7 @@ pub(super) const READS: &[&str] = &[
     "isindialoguewithplayer",
     "getsex",
     "getvoicetype",
+    "setvoicetype",
     "iscommandedactor",
     "getequippedshield",
     "getequippedweapon",
@@ -236,10 +237,32 @@ impl Vm<'_> {
                     None => return stop("GetSex on a form that is not an actor base"),
                 }
             }
-            // CK *GetVoiceType - ObjectReference*: the voice type of the actor.
+            // SKSE's ActorBase getter reads the exact base. CK's ObjectReference
+            // getter reads the placed actor's effective Use-Traits base.
             (Value::Form(actor), "getvoicetype") if args.is_empty() => {
-                let voice = self.entity_of(*actor).and_then(|entity| crate::voice_type(self.world, entity));
-                Some(voice.map_or(Value::None, Value::Form))
+                let base_voice = self.world.try_resource::<crate::ActorBaseTraits>()
+                    .and_then(|traits| traits.get(*actor))
+                    .map(|traits| traits.voice);
+                let voice = base_voice.or_else(|| self.entity_of(*actor)
+                    .and_then(|entity| crate::voice_type(self.world, entity)));
+                Some(voice.filter(|&form| form != 0).map_or(Value::None, Value::Form))
+            }
+            (Value::Form(base), "setvoicetype") if args.len() == 1 => {
+                if !self.world.try_resource::<crate::ScriptGame>().is_some_and(|game| game.0 == GameKind::Skyrim) {
+                    return stop("ActorBase.SetVoiceType outside Skyrim");
+                }
+                let values = self.eval_args(frame, args)?;
+                let voice = match values.as_slice() {
+                    [Value::Form(voice)] => *voice,
+                    [Value::None] => 0,
+                    _ => return stop("ActorBase.SetVoiceType expects a VoiceType or None"),
+                };
+                if !self.world.try_resource_mut::<crate::ActorBaseTraits>()
+                    .is_some_and(|mut traits| traits.set_voice_type(*base, voice))
+                {
+                    return stop("ActorBase.SetVoiceType requires an NPC base and a valid voice type");
+                }
+                Some(Value::None)
             }
             // Destructible objects (see [`crate::destruction`]): CK *DamageObject*
             // ("damages this object, which may fire OnDestructionStageChanged"),
@@ -301,6 +324,12 @@ impl Checker<'_> {
             (Kind::Object | Kind::Player, "isindialoguewithplayer") if arg_kinds.is_empty() => return Some(Kind::Bool),
             (Kind::Object, "getsex") if arg_kinds.is_empty() => return Some(Kind::Num),
             (Kind::Object | Kind::Player, "getvoicetype") if arg_kinds.is_empty() => return Some(Kind::Object),
+            (Kind::Object, "setvoicetype")
+                if self.game.is_none_or(|game| game == GameKind::Skyrim)
+                    && matches!(arg_kinds, [Arg::Kind(Kind::Object | Kind::None) | Arg::Literal(Expr::NoneLit)]) =>
+            {
+                return Some(Kind::None);
+            }
             (Kind::Object | Kind::Player, "hasspell" | "hasmagiceffectwithkeyword")
                 if matches!(arg_kinds, [Arg::Kind(Kind::Object | Kind::Player | Kind::None) | Arg::Literal(Expr::NoneLit)]) =>
             {

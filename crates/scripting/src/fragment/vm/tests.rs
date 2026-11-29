@@ -4736,6 +4736,82 @@ fn sex_and_voice_type_come_from_the_actor_base() {
     assert_eq!(world.resource::<QuestStageState>().get_stage(Q), 20);
 }
 
+#[test]
+fn skyrim_set_voice_type_updates_the_exact_base_and_the_actors_using_it() {
+    use byroredux_plugin::esm::reader::{GameKind, GlobalSlot};
+    use byroredux_plugin::esm::records::condition::{Condition, ConditionValue};
+    use byroredux_plugin::esm::records::{EsmIndex, MinimalEsmRecord, NpcRecord};
+
+    const SHELL: u32 = 0x100;
+    const BASE: u32 = 0x101;
+    const OLD: u32 = 0x200;
+    const NEW: u32 = 0x201;
+    let script = parsed_source(&format!(
+        "ScriptName VoiceChange extends Quest
+         Actor Property Marker Auto
+         Function Fragment_1()
+           ActorBase shell = Marker.GetActorBase()
+           ActorBase base = Marker.GetLeveledActorBase()
+           VoiceType oldVoice = Game.GetForm({OLD}) as VoiceType
+           VoiceType newVoice = Game.GetForm({NEW}) as VoiceType
+           shell.SetVoiceType(newVoice)
+           If shell.GetVoiceType() == newVoice && Marker.GetVoiceType() == oldVoice
+             base.SetVoiceType(newVoice)
+             If base.GetVoiceType() == newVoice && Marker.GetVoiceType() == newVoice
+               Self.SetStage(20)
+             EndIf
+           EndIf
+         EndFunction",
+    ));
+    assert!(check_function_for_game(Arc::clone(&script), "Fragment_1", GameKind::Skyrim).is_ok());
+    assert!(check_function_for_game(Arc::clone(&script), "Fragment_1", GameKind::Fallout4).is_err());
+
+    let mut world = world_with_fragment(script);
+    world.insert_resource(crate::ScriptGame(GameKind::Skyrim));
+    let plugin = PluginId::from_filename("Skyrim.esm");
+    world.insert_resource(crate::load_order::LoadOrderIdentity::new(vec![(GlobalSlot::Regular(0), plugin)]));
+    let mut index = EsmIndex { game: GameKind::Skyrim, ..Default::default() };
+    index.npcs.insert(BASE, NpcRecord { form_id: BASE, voice_form_id: OLD, ..Default::default() });
+    index.npcs.insert(SHELL, NpcRecord {
+        form_id: SHELL,
+        template_form_id: BASE,
+        template_flags: byroredux_plugin::equip::TEMPLATE_FLAG_USE_TRAITS,
+        ..Default::default()
+    });
+    for voice in [OLD, NEW] {
+        index.voice_types.insert(voice, MinimalEsmRecord { form_id: voice, ..Default::default() });
+    }
+    crate::install_actor_base_traits(&mut world, &index);
+    world.register::<FormIdComponent>();
+    let mut pool = FormIdPool::default();
+    let id = pool.intern(FormIdPair { plugin, local: LocalFormId(MARKER) });
+    world.insert_resource(pool);
+    let marker = world.spawn();
+    world.insert(marker, FormIdComponent(id));
+    world.insert(marker, crate::SceneAliasCandidate { reference_form_id: MARKER, base_form_id: SHELL, ..Default::default() });
+
+    let ctx = crate::condition::ConditionContext::for_subject(marker);
+    let is_voice = |world: &World, voice| crate::condition::evaluate_condition(&Condition {
+        function_index: 426,
+        param_1: voice,
+        comparand: ConditionValue::Literal(1.0),
+        ..Default::default()
+    }, world, &ctx);
+    assert!(is_voice(&world, OLD));
+    world.resource_mut::<QuestStageState>().set_stage(Q, 10);
+    crate::fragment::quest_fragment_dispatch_system(&world);
+    assert_eq!(world.resource::<QuestStageState>().get_stage(Q), 20);
+    assert!(is_voice(&world, NEW));
+    assert!(!is_voice(&world, OLD));
+
+    crate::install_actor_base_traits(&mut world, &index);
+    assert!(is_voice(&world, NEW), "a cell transition keeps the living base override");
+    crate::run_debug_statement(&world, &format!("(Game.GetForm({BASE}) as ActorBase).SetVoiceType(None)")).unwrap();
+    assert_eq!(crate::voice_type(&world, marker), None);
+    assert!(!is_voice(&world, NEW));
+    assert_eq!(index.npcs[&BASE].voice_form_id, OLD);
+}
+
 /// `SetFactionOwner` replaces the owner (the run sees it at once), `SetActorOwner(None)`
 /// clears it, and crime gold follows `SetCrimeGold` / `ModCrimeGold` with the
 /// CK's two kinds (`GetCrimeGold` is both).

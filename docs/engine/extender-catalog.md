@@ -127,7 +127,7 @@ call set per family. The preflight reports those calls that are not covered.
 
 | Family | Functions | Dated by a changelog or wiki | VM | SDK | Served |
 |---|---|---|---|---|---|
-| SKSE64 | 804 | 67 | 95 | 21 | 98 |
+| SKSE64 | 804 | 67 | 96 | 21 | 99 |
 | F4SE | 227 | 13 | 19 | 3 | 22 |
 | xNVSE | 565 | 50 | 0 | 4 | 4 |
 | JIP LN | 733 | 0 | 0 | 0 | 0 |
@@ -443,3 +443,16 @@ SKSE64's `Actor.GetWornForm`, `GetWornItemId`, `GetEquippedObject`, `GetEquipped
 | `Actor.IsAIEnabled` | no AI-enabled state exists |
 | `Actor.EquipItemEx`, `UnequipItemEx`, `EquipItemById` | they change the actor's equipment; the equip effects exist, but SKSE's slot, prevent-unequip and sound arguments are not modelled |
 | `Utility.GetINI*` | a policy decision, not a build: the PRD says the engine does not read game INIs (LMC-SET-001, T5-T7), and the settings a game INI holds default from the executable |
+
+## 13. Catalog growth for `ActorBase.SetVoiceType` (2026-11-28)
+
+Skyrim's Papyrus VM accepts a `VoiceType` form or `None` and updates the exact NPC base immediately.
+`ActorBase.GetVoiceType` on that form sees the change in the same script. Placed actors still follow
+their Use Traits template. `ObjectReference.GetVoiceType`, `GetIsVoiceType`, and dialogue file lookup
+read the effective base's current voice. Changes survive cell transitions and live for the running
+session. The setter writes Skyrim's live base field directly. [SKSE64 implementation](https://github.com/ianpatt/skse64/blob/master/skse64/PapyrusActorBase.cpp)
+
+Interesting NPCs SE preflight now serves all 142 `ActorBase.SetVoiceType` call sites across 127 scripts
+and reports SKSE64 2.3.1 (release 75) with no cap. The corpus scenario clears Arghus's voice, repeats
+the reply, then restores his authored voice. A local probe also routed that INFO to a two-second WAV
+in a different voice folder after the setter ran.

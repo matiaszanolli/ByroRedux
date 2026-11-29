@@ -375,18 +375,21 @@ pub(crate) fn play_line_voice(
             | byroredux_plugin::esm::reader::GameKind::Fallout4
             | byroredux_plugin::esm::reader::GameKind::Fallout76
     );
+    let voice_form = world
+        .try_resource::<byroredux_scripting::ActorBaseTraits>()
+        .and_then(|traits| traits.get(npc_record.form_id))
+        .map_or(npc_record.voice_form_id, |traits| traits.voice);
     let voice_key = if oblivion {
         oblivion_voice_race(&index, npc_record)
     } else {
         index
             .voice_types
-            .get(&npc_record.voice_form_id)
+            .get(&voice_form)
             .map(|vt| vt.editor_id.to_ascii_lowercase())
     };
     let Some(voice_type) = voice_key else {
         log::debug!(
-            "#5367 V: no voice key (voice type {:#X} / race {:#X}) for npc base {base:#X}",
-            npc_record.voice_form_id,
+            "#5367 V: no voice key (voice type {voice_form:#X} / race {:#X}) for npc base {base:#X}",
             npc_record.race_form_id,
         );
         return None;

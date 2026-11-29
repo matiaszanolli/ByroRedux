@@ -414,6 +414,71 @@ requires = ["Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"]
 notes = "New worldspace. Version conflict: Nexus 1.6.3 vs UESP 2.0.0 (2026-11-11)."
 
 [[mod]]
+id = "sky-interesting-npcs"
+game = "skyrim"
+name = "Interesting NPCs SE 3.42 beta"
+url = "https://3dnpc.com/2017/11/20/3dnpc-v3-4-for-oldrim-and-sse/"
+author = "Kris Takahashi and the Interesting NPCs cast"
+kind = "plugin"
+mechanisms = ["R1", "R11", "A5", "A6", "A7", "A7.xwma", "A9", "S1", "S4.covered", "N1.facilities", "U6"]
+tranche = 2
+status = "verified"
+evidence = "Author-hosted SSE 3.42 beta archive, installed and measured 2026-11-28. SHA-256 e334dcaf16d201fd70a6cf3c26fc67d6775b403fe750fe5805b079440934f245. Point the corpus root at the extracted Data directory containing 3DNPC.esp."
+requires = ["Skyrim.esm", "Update.esm", "HearthFires.esm"]
+licence = "Public download from the original author for local testing. The SE permissions page credits the original author and requires attribution for reuse."
+notes = "Arghus's 6.6-second reply plays a loose FUZE with voice type ArghusVoice. Preflight serves all 142 ActorBase.SetVoiceType call sites and reports SKSE64 2.3.1 for the mod. The AldiJournal illustration is U6 (D5)."
+
+[mod.scenario]
+summary = "Play Arghus's authored reply at the Bannered Mare, then clear and restore his voice through Papyrus."
+launch = ["--cell", "WhiterunBanneredMare", "--player"]
+
+[[mod.scenario.step]]
+cmd = 'find("Arghus3DNPC")'
+expect = '"Arghus3DNPC"'
+wait_s = 2
+
+[[mod.scenario.step]]
+cmd = "script.activate 0x0327E07B"
+expect = "ActivateEvent emitted"
+
+[[mod.scenario.step]]
+cmd = "dialogue.select 0x032AB00D"
+expect = "info 0x32AB00E"
+wait_s = 0.5
+
+[[mod.scenario.step]]
+cmd = "dialogue.status"
+expect = "speaker 'Arghus' speaking=true voiced=true"
+
+[[mod.scenario.step]]
+cmd = "ui.menus"
+expect = "Dialogue Menu code=- surface=movie"
+
+[[mod.scenario.step]]
+cmd = 'script.exec (Game.GetFormFromFile(0x27CF7F, "3DNPC.esp") as ActorBase).SetVoiceType(None)'
+expect = "ran ("
+
+[[mod.scenario.step]]
+cmd = "dialogue.select 0x032AB00D"
+expect = "info 0x32AB00E"
+
+[[mod.scenario.step]]
+cmd = "dialogue.status"
+expect = "speaker 'Arghus' speaking=true voiced=false"
+
+[[mod.scenario.step]]
+cmd = 'script.exec (Game.GetFormFromFile(0x27CF7F, "3DNPC.esp") as ActorBase).SetVoiceType(Game.GetFormFromFile(0x27CFBC, "3DNPC.esp") as VoiceType)'
+expect = "ran ("
+
+[[mod.scenario.step]]
+cmd = "dialogue.select 0x032AB00D"
+expect = "info 0x32AB00E"
+
+[[mod.scenario.step]]
+cmd = "dialogue.status"
+expect = "speaker 'Arghus' speaking=true voiced=true"
+
+[[mod]]
 id = "sky-elfx"
 game = "skyrim"
 name = "Enhanced Lights and FX (ELFX)"

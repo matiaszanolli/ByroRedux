@@ -30,7 +30,7 @@
 #
 # Dispositions: D1 works, D2 redundant, D3 not applicable, D4 port / served by
 # an engine service, D5 unsupported and tracked.
-catalog_version = 2
+catalog_version = 3
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 
 [[mechanism]]
@@ -605,6 +605,18 @@ reason = "fontconfig.txt and fonts_*.swf resolve through the Scaleform sources, 
 citations = ["docs/prd/legacy-mod-compatibility.md §3.1 U5", "byroredux/src/asset_provider/layered.rs"]
 verify = ["font-replacement handling"]
 version = 2
+
+[[mechanism]]
+id = "U6"
+group = "ui"
+name = "PNG illustrations in Skyrim book text"
+examples = "Interesting NPCs SE (AldiJournal)"
+disposition = "D5"
+games = ["skyrim"]
+paths = ["textures/interface/books/**/*.png"]
+reason = "Skyrim BOOK text can reference an illustration at this path. The recorded Book Menu has no driver that supplies text and images from the book record."
+citations = ["docs/data/game-ui/menu-inventory-skyrim-se.tsv", "docs/prd/legacy-mod-compatibility.md §7.2 Interesting NPCs SE"]
+version = 1
 
 [[mechanism]]
 id = "T1"
