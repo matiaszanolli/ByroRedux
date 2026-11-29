@@ -7137,6 +7137,15 @@ fn the_native_wave_reads_locks_doors_cells_states_shields_weapons_and_templates(
     assert_eq!(quest_property(&world, "Open"), Some(1.0), "an open, settled door is 1 (Open)");
 }
 
+#[test]
+fn actor_native_dispatch_stays_within_its_line_budget() {
+    let lines = byroredux_core::source_scan::function_line_count(
+        include_str!("natives/actor.rs"),
+        "fn read_actor(",
+    );
+    assert!(lines <= 200, "keep hand equipment separate from actor dispatch ({lines} dispatch lines)");
+}
+
 /// Hand Equipment #7398: `GetEquippedItemType` reads each hand (0 left, 1 right) by the CK's codes and
 /// `GetEquippedWeapon(true)` the left hand's weapon; an item type other than 0 or 1 is declined by the
 /// checker.
