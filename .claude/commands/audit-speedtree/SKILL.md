@@ -21,8 +21,9 @@ render *something* instead of failing or going treeless.
   what it read and records a `WalkStop` (tag, offset, reason) in `SptScene::stop` (TREE-DEC-010).
   Curves parse in `curve.rs`; settings group into levels in `level.rs` (`SptScene::levels`), the
   generation values 6010–6012 coming from the block before each level.
-- SNAM/CNAM are parsed but deliberately not consumed: `SpeedTreeWind` uses the neutral `(1, 0)`
-  pair because TREE.CNAM's layout is unpinned (#3190).
+- `parse_tree` decodes SNAM as SpeedTree seeds and CNAM as `TreeData` (TREE-DEC-006/-009), and
+  nothing consumes either yet: `SpeedTreeWind` uses the neutral `(1, 0)` pair because no CNAM
+  field is a response or stiffness (#3190).
 
 **Not here**: distant tree/object LOD (`/audit-exterior`) and real near-tree geometry, which is
 not shipped. It is the promise of `docs/prd/speedtree-geometry.md` (ACTIVE since 2026-11-28:
@@ -206,12 +207,12 @@ the attach, 811499b65, #5360; exits 0 on SKIP without data — run and reported 
   pinned in `speedtree_billboard_bends_with_shared_weather_wind` / `reversing_wind_reverses_mean_lean`. The billboard
   system's scheduler access declares `reads::<SpeedTreeWind>()` (`boot/schedule/late/camera.rs` — the Late-stage registrations moved into `late/` in 22e0f71fc, #6703 (closed); `late.rs` is only the hub, so scope `grep` / `git log` to the directory).
   `SpeedTreeWind` is rebuilt on import, not saved (`save_io/registry_completeness_tests.rs`).
-  Do not project TREE.CNAM into it (unpinned, #3190).
+  Do not project TREE.CNAM into it (no field of it is a response or stiffness, #3190).
 - `TreeRecord` capture is lossless for what the importer reads (OBND→`bounds`, ICON→`leaf_texture`,
-  MODB→`bound_radius`, BNAM→`billboard_size`); `parse_tree` reads CNAM as 8 × f32 on all three games
-  (#3751), but the 2026-11-28 record census (`tree-record-census.md`, `format-notes.md`) reads its
-  sixth word as an integer radius, so treat `canopy_params[5]` as unproven as a float. Flag
-  mis-parses, not the unconsumed SNAM/CNAM.
+  MODB→`bound_radius`, BNAM→`billboard_size`). SNAM→`seeds` only when MODL is a `.spt` (in
+  Skyrim it is the harvest sound), and CNAM→`tree_data` only at exactly 32 bytes (Skyrim's is
+  12 floats); `shadow_radius` is a signed integer kept as authored, filler included. Flag
+  mis-parses, not the unconsumed SNAM/CNAM; `tree-record-census.md` must not change on its own.
 - Cell unload despawns the placeholders; no leaked BLAS entries for the quad.
 **Output**: `/tmp/audit/speedtree/dim_3.md`
 

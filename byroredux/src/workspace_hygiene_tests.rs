@@ -1615,7 +1615,8 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // and record–seed pairs at the densest windows, the basis of the proposed tree budgets.
         // TREE Phase 1 (#7447) re-measure: +2 LOC, no new target — `dump_tree_stats.rs` reads definitions
         // through the shared `byroredux_spt::walk`, and rustfmt wraps the longer call.
-        ("plugin", 76, 11370),
+        // TREE Phase 1 (#7447) re-measure: -10 LOC — the same census reads `CNAM` as named fields.
+        ("plugin", 76, 11360),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

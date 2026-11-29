@@ -79,10 +79,9 @@ pub struct SptImportParams<'a> {
     /// Currently a neutral runtime constant (`(1.0, 0.0)`), carried to the
     /// spawned SpeedTree billboard to modulate its response to the shared
     /// weather `WindField`; the atmospheric direction and gust phase remain
-    /// shared with water. `TreeRecord.canopy_params` (the TREE record's
-    /// `CNAM`, 8 × f32 on all three games — Oblivion, FO3, FNV, no split)
-    /// is parsed but not consumed here — its field semantics aren't pinned
-    /// to a citable layout yet (#3190). **Not** sourced from `BNAM` — per
+    /// shared with water. No field of the TREE record's `CNAM`
+    /// (`TreeRecord.tree_data`) is a response or stiffness, so none feeds
+    /// this (#3190). **Not** sourced from `BNAM` — per
     /// UESP + the TREE parser, BNAM is billboard width/height, which flows
     /// into `billboard_size` instead (see #1002).
     pub wind: Option<(f32, f32)>,

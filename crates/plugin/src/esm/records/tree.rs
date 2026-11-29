@@ -20,12 +20,15 @@
 //! - `MODT` / `MODC` / `MODS` / `MODF` — model-data hashes (skipped).
 //! - `ICON` — leaf billboard texture path (z-string).
 //! - `MODB` — bound radius (f32).
-//! - `SNAM` — array of u32 leaf indices flagging which leaves animate
-//!   under wind. Empty / absent on Skyrim+ TREE records.
-//! - `CNAM` — canopy shadow / wind parameters as a contiguous f32 array.
-//!   8 floats on all three games (142/142 Oblivion, 9/9 FO3, 3/3 FNV
-//!   measured — no split by game); semantics not pinned down here — we
-//!   surface the raw values for the future SpeedTree runtime to interpret.
+//! - `SNAM` — on a `.spt` record, SpeedTree seeds: an array of u32
+//!   ([UESP](https://en.uesp.net/wiki/Oblivion_Mod:Mod_File_Format/TREE);
+//!   xEdit's TES4 and FO3 definitions agree). In Skyrim the same four
+//!   letters are the harvest sound's form ID, so they are read as seeds
+//!   only when `MODL` names a `.spt`.
+//! - `CNAM` — on Oblivion / FO3 / FNV, the eight named fields of
+//!   [`TreeData`] in 32 bytes (same two sources; all 142 Oblivion, 9 FO3
+//!   and 3 FNV vanilla records have that length). Skyrim's `CNAM` is a
+//!   different, longer layout (xEdit TES5) and is not decoded.
 //! - `BNAM` — billboard width/height (two f32). Present on 100% of
 //!   vanilla Oblivion/FO3/FNV `.spt`-bearing records (Oblivion ships it
 //!   too, unlike an earlier claim here); absent on Skyrim+. Captured as
@@ -93,6 +96,48 @@ impl ObjectBounds {
     }
 }
 
+/// `CNAM` of an Oblivion / Fallout 3 / New Vegas tree. The field names are
+/// UESP's and xEdit's; what each does in the original is described by the
+/// [Construction Set wiki](https://cs.uesp.net/wiki/Tree).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TreeData {
+    pub leaf_curvature: f32,
+    pub min_leaf_angle: f32,
+    pub max_leaf_angle: f32,
+    pub branch_dimming: f32,
+    pub leaf_dimming: f32,
+    /// How far out the canopy shadow is drawn, in units. The one integer
+    /// field (signed, per xEdit). Stored as authored: 7 vanilla Oblivion
+    /// records hold xEdit's default, `0xCDCDCDC0`, which is negative.
+    pub shadow_radius: i32,
+    pub rock_speed: f32,
+    pub rustle_speed: f32,
+}
+
+impl TreeData {
+    /// Payload size of the layout.
+    pub const WIRE_SIZE: usize = 32;
+
+    /// Decode a `CNAM` payload; `None` for any other length, which is
+    /// another layout.
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        if data.len() != Self::WIRE_SIZE {
+            return None;
+        }
+        let mut r = SubReader::new(data);
+        Some(Self {
+            leaf_curvature: r.f32().ok()?,
+            min_leaf_angle: r.f32().ok()?,
+            max_leaf_angle: r.f32().ok()?,
+            branch_dimming: r.f32().ok()?,
+            leaf_dimming: r.f32().ok()?,
+            shadow_radius: r.i32().ok()?,
+            rock_speed: r.f32().ok()?,
+            rustle_speed: r.f32().ok()?,
+        })
+    }
+}
+
 /// A parsed TREE base record. Every field defaults to its zero-value /
 /// `None` when the corresponding sub-record is absent — the SpeedTree
 /// importer falls back to a textured billboard placeholder when the
@@ -122,22 +167,14 @@ pub struct TreeRecord {
     /// OBND — object bounds. `None` on records without OBND (most
     /// pre-Oblivion content, plus rare authoring oversights).
     pub bounds: Option<ObjectBounds>,
-    /// SNAM — leaf-index list. SpeedTree runtime walks this to know
-    /// which leaf cards animate under wind versus stay rigid (vanilla
-    /// canopy setups carry both kinds in a single tree).
-    ///
-    /// **Parse-but-don't-consume gate (TD5-011):** gated on a real SpeedTree
-    /// mesh path (billboard→mesh, leaf animation). `.spt` cannot supply
-    /// one directly: it carries no geometry (#3808), and
-    /// `docs/engine/exal-trees.md` §3 records the re-scoped options.
-    /// Currently the importer returns a placeholder billboard
-    /// (`crates/spt/src/import/mod.rs`, `import_spt_scene`).
-    pub leaf_indices: Vec<u32>,
-    /// CNAM — canopy / wind parameters as raw f32. 8 floats on all three
-    /// games (Oblivion, FO3, FNV — no split); semantics aren't pinned
-    /// down here. It remains parse-but-don't-consume data until a
-    /// citable layout or real branch/leaf animation decoder lands (#3190).
-    pub canopy_params: Vec<f32>,
+    /// SNAM — SpeedTree seeds, in authored order. Empty when the record
+    /// has none or its model is not a `.spt`. The placeholder import
+    /// ignores them; the tree generator is their consumer (TREE PRD
+    /// Phase 2).
+    pub seeds: Vec<u32>,
+    /// CNAM — `None` when absent or not the 32-byte layout. No importer
+    /// reads it yet.
+    pub tree_data: Option<TreeData>,
     /// BNAM — billboard width / height. Present on vanilla Oblivion too
     /// (100% of `.spt`-bearing records across all three games); `None`
     /// only on Skyrim+ (TREE records dropped the field).
@@ -153,12 +190,16 @@ impl TreeRecord {
     /// by the cell loader to route TREE REFRs through the
     /// `crates/spt/` parser instead of the NIF loader.
     pub fn has_speedtree_binary(&self) -> bool {
-        self.model_path
-            .rsplit('.')
-            .next()
-            .map(|ext| ext.eq_ignore_ascii_case("spt"))
-            .unwrap_or(false)
+        names_speedtree_binary(&self.model_path)
     }
+}
+
+/// Whether a `MODL` path ends in `.spt`, in any case.
+fn names_speedtree_binary(model_path: &str) -> bool {
+    model_path
+        .rsplit('.')
+        .next()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("spt"))
 }
 
 /// Parse a TREE record from its sub-record list. Unknown sub-records
@@ -175,37 +216,21 @@ pub fn parse_tree(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
 
     let bounds = ObjectBounds::from_subs(subs);
 
-    // MILESTONE: SpeedTree Phase 2 (real leaf animation + canopy wind) — see #1057.
-    // SNAM (leaf-index list) + CNAM (canopy/wind params) both decoded
-    // below; `crates/spt/src/import.rs` ignores both and the placeholder
-    // billboard renders as a single static card. Wire them when the
-    // real SpeedTree runtime lands.
-    //
-    // SNAM is a packed u32 array. The slice length varies by tree
-    // (more leaves → more indices). Read every full u32 we can; ignore
-    // any trailing bytes that don't make a complete u32 (defensive
-    // against mod-authored TREE records with corrupt SNAM payloads).
-    let leaf_indices = find_sub(subs, b"SNAM")
+    // SNAM: every full u32; a trailing partial one is dropped (defensive
+    // against a corrupt mod payload). Only a `.spt` record's SNAM holds
+    // seeds — see the module doc.
+    let seeds = find_sub(subs, b"SNAM")
+        .filter(|_| names_speedtree_binary(&common.model_path))
         .map(|data| {
-            data.as_chunks::<4>().0
+            data.as_chunks::<4>()
+                .0
                 .iter()
-                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .map(|c| u32::from_le_bytes(*c))
                 .collect()
         })
         .unwrap_or_default();
 
-    // CNAM is 8 × f32 on all three games (Oblivion, FO3, FNV — no split).
-    // Read every full f32 — semantics deferred to the SpeedTree runtime.
-    let canopy_params: Vec<f32> = find_sub(subs, b"CNAM")
-        .map(|data| {
-            let mut r = SubReader::new(data);
-            let mut out = Vec::with_capacity(data.len() / 4);
-            while let Ok(v) = r.f32() {
-                out.push(v);
-            }
-            out
-        })
-        .unwrap_or_default();
+    let tree_data = find_sub(subs, b"CNAM").and_then(TreeData::decode);
 
     // BNAM is 2 × f32 (billboard width, billboard height), present on
     // 100% of vanilla `.spt`-bearing records across Oblivion/FO3/FNV
@@ -227,8 +252,8 @@ pub fn parse_tree(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
         full_name: common.full_name,
         bound_radius,
         bounds,
-        leaf_indices,
-        canopy_params,
+        seeds,
+        tree_data,
         billboard_size,
         harvest_form,
     }
@@ -247,9 +272,9 @@ mod tests {
         v
     }
 
-    fn snam_bytes(indices: &[u32]) -> Vec<u8> {
-        let mut v = Vec::with_capacity(indices.len() * 4);
-        for &i in indices {
+    fn snam_bytes(seeds: &[u32]) -> Vec<u8> {
+        let mut v = Vec::with_capacity(seeds.len() * 4);
+        for &i in seeds {
             v.extend_from_slice(&i.to_le_bytes());
         }
         v
@@ -263,10 +288,16 @@ mod tests {
         v
     }
 
-    /// Realistic FNV TREE record: every sub-record present, MODL points
-    /// at a `.spt`, CNAM carries 8 floats. This is the modal vanilla
-    /// shape across `FalloutNV.esm` (verified post-parse to be the
-    /// dominant CNAM length).
+    /// A 32-byte `CNAM` with UESP's example values.
+    fn tree_data_bytes(shadow_radius: i32) -> Vec<u8> {
+        let mut v = cnam_bytes(&[2.5, 5.0, 85.0, 0.5, 0.7]);
+        v.extend_from_slice(&shadow_radius.to_le_bytes());
+        v.extend_from_slice(&cnam_bytes(&[1.0, 1.2]));
+        v
+    }
+
+    /// Realistic FNV TREE record: every sub-record present and MODL points
+    /// at a `.spt`.
     #[test]
     fn parse_fnv_full_record_round_trips_every_field() {
         let subs = vec![
@@ -276,10 +307,7 @@ mod tests {
             sub(b"MODB", 1.5f32.to_le_bytes()),
             sub(b"ICON", b"textures\\trees\\joshua_leaf.dds\0"),
             sub(b"SNAM", snam_bytes(&[0, 2, 5, 7])),
-            sub(
-                b"CNAM",
-                cnam_bytes(&[0.5, 1.0, 0.7, 2.5, 1.2, 0.3, 0.4, 1.0]),
-            ),
+            sub(b"CNAM", tree_data_bytes(263)),
             sub(b"BNAM", cnam_bytes(&[64.0, 128.0])),
             sub(b"PFIG", 0x000A1234u32.to_le_bytes()),
             sub(b"FULL", b"Joshua Tree\0"),
@@ -299,14 +327,26 @@ mod tests {
                 max: [128, 128, 512],
             })
         );
-        assert_eq!(tree.leaf_indices, vec![0, 2, 5, 7]);
-        assert_eq!(tree.canopy_params.len(), 8);
+        assert_eq!(tree.seeds, vec![0, 2, 5, 7]);
+        assert_eq!(
+            tree.tree_data,
+            Some(TreeData {
+                leaf_curvature: 2.5,
+                min_leaf_angle: 5.0,
+                max_leaf_angle: 85.0,
+                branch_dimming: 0.5,
+                leaf_dimming: 0.7,
+                shadow_radius: 263,
+                rock_speed: 1.0,
+                rustle_speed: 1.2,
+            })
+        );
         assert_eq!(tree.billboard_size, Some((64.0, 128.0)));
         assert_eq!(tree.harvest_form, Some(0x000A1234));
         assert!(tree.has_speedtree_binary());
     }
 
-    /// Oblivion TREE: CNAM is 8 floats (same as FO3/FNV, no split), BNAM
+    /// Oblivion TREE: CNAM has the same layout as FO3/FNV, BNAM
     /// is present (100% of vanilla Oblivion `.spt`-bearing records), no
     /// PFIG on non-harvestable trees, no OBND (Oblivion TREE often omits
     /// it), MODB present, MODL still points at a `.spt`.
@@ -317,19 +357,16 @@ mod tests {
             sub(b"MODL", b"trees\\pine01.spt\0"),
             sub(b"MODB", 1.2f32.to_le_bytes()),
             sub(b"ICON", b"trees\\pine_leaf.tga\0"),
-            sub(
-                b"CNAM",
-                cnam_bytes(&[0.4, 0.9, 0.6, 1.8, 1.0, 0.3, 0.2, 1.0]),
-            ),
+            sub(b"CNAM", tree_data_bytes(-842_150_464)),
             sub(b"BNAM", cnam_bytes(&[96.0, 192.0])),
         ];
         let tree = parse_tree(0x00000042, &subs, &None);
         assert_eq!(tree.editor_id, "TreePine01");
         assert!(tree.has_speedtree_binary());
         assert_eq!(
-            tree.canopy_params.len(),
-            8,
-            "CNAM is 8 × f32 on all three games"
+            tree.tree_data.map(|d| d.shadow_radius as u32),
+            Some(0xCDCD_CDC0),
+            "the filler some vanilla records hold is kept as authored"
         );
         assert_eq!(
             tree.billboard_size,
@@ -342,20 +379,23 @@ mod tests {
 
     /// Skyrim+ TREE points MODL at a regular `.nif` (BSTreeNode-rooted)
     /// rather than a `.spt`. `has_speedtree_binary` must report false so
-    /// the cell loader stays on the NIF path.
+    /// the cell loader stays on the NIF path. Its `SNAM` is a harvest
+    /// sound and its `CNAM` 12 wind floats (xEdit TES5): neither is a seed
+    /// or a [`TreeData`].
     #[test]
     fn skyrim_nif_path_does_not_route_through_spt() {
         let subs = vec![
             sub(b"EDID", b"TreeAspen01\0"),
             sub(b"MODL", b"meshes\\landscape\\trees\\treeaspen01.nif\0"),
             sub(b"ICON", b"textures\\landscape\\trees\\treeaspen.dds\0"),
+            sub(b"SNAM", 0x0003_C7E5u32.to_le_bytes()),
+            sub(b"CNAM", cnam_bytes(&[1.0; 12])),
         ];
         let tree = parse_tree(0x000ABCDE, &subs, &None);
         assert!(!tree.has_speedtree_binary());
         assert_eq!(tree.editor_id, "TreeAspen01");
-        // Skyrim TREE drops SNAM/CNAM/BNAM.
-        assert!(tree.leaf_indices.is_empty());
-        assert!(tree.canopy_params.is_empty());
+        assert!(tree.seeds.is_empty(), "a sound form ID is not a seed");
+        assert_eq!(tree.tree_data, None);
         assert!(tree.billboard_size.is_none());
     }
 
@@ -372,8 +412,8 @@ mod tests {
         assert!(tree.leaf_texture.is_empty());
         assert_eq!(tree.bound_radius, 0.0);
         assert!(tree.bounds.is_none());
-        assert!(tree.leaf_indices.is_empty());
-        assert!(tree.canopy_params.is_empty());
+        assert!(tree.seeds.is_empty());
+        assert!(tree.tree_data.is_none());
         assert!(tree.billboard_size.is_none());
         assert!(tree.harvest_form.is_none());
         assert!(!tree.has_speedtree_binary());
@@ -381,8 +421,7 @@ mod tests {
 
     /// Mod-authored TREE with a corrupt SNAM (5 bytes — one full u32 +
     /// a stray byte). The trailing byte must drop silently rather than
-    /// taking the whole parser down. Same shape as the existing
-    /// chunks_exact-based `leaf_indices` reader.
+    /// taking the whole parser down.
     #[test]
     fn corrupt_snam_truncated_chunk_drops_silently() {
         let mut snam = snam_bytes(&[0xCAFEBABE]);
@@ -394,10 +433,21 @@ mod tests {
         ];
         let tree = parse_tree(0xDEADBEEF, &subs, &None);
         assert_eq!(
-            tree.leaf_indices,
+            tree.seeds,
             vec![0xCAFEBABE],
             "trailing partial u32 dropped, full leading u32 preserved"
         );
+    }
+
+    /// A `CNAM` that is not 32 bytes is another layout: no partial decode.
+    #[test]
+    fn cnam_of_another_length_is_not_decoded() {
+        let whole = tree_data_bytes(64);
+        assert!(TreeData::decode(&whole).is_some());
+        assert_eq!(TreeData::decode(&whole[..28]), None);
+        let mut longer = whole;
+        longer.extend_from_slice(&[0; 4]);
+        assert_eq!(TreeData::decode(&longer), None);
     }
 
     /// `has_speedtree_binary` is case-insensitive — Bethesda content

@@ -261,10 +261,10 @@ pub(crate) struct CachedNifImport {
     /// no such producer exists yet (see #994).
     pub(super) placement_root_billboard: Option<BillboardMode>,
     /// Neutral runtime response/stiffness constant (`(1.0, 0.0)`) for
-    /// SpeedTree sway, set by the SPT importer. `TreeRecord.canopy_params`
-    /// (TREE's `CNAM`) is parsed but not consumed until a citable field
-    /// layout lands (#3190). `None` for NIF and generated imports, which use
-    /// the shared weather response fallback.
+    /// SpeedTree sway, set by the SPT importer. No field of `CNAM`
+    /// (`TreeRecord.tree_data`) is a response or stiffness, so none feeds it
+    /// (#3190). `None` for NIF and generated imports, which use the shared
+    /// weather response fallback.
     pub(super) speedtree_wind: Option<(f32, f32)>,
     /// `BSXFlags` bits authored on the NIF root (havok-managed,
     /// ragdoll, editor-marker, articulated, etc.). Captured at parse

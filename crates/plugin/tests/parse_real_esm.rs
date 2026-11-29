@@ -3360,12 +3360,12 @@ fn parse_rate_oblivion_esm() {
         spt_trees,
         index.trees.len(),
     );
-    // Sanity: at least one TREE carries CNAM (canopy params). Pre-fix
-    // CNAM was silently dropped alongside ICON/SNAM/BNAM/PFIG.
+    // Sanity: TREE records carry a decoded CNAM. Pre-fix CNAM was silently
+    // dropped alongside ICON/SNAM/BNAM/PFIG.
     let with_cnam = index
         .trees
         .values()
-        .filter(|t| !t.canopy_params.is_empty())
+        .filter(|t| t.tree_data.is_some())
         .count();
     assert!(
         with_cnam >= 100,

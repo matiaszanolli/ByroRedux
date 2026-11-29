@@ -23,7 +23,7 @@ use byroredux_bsa::BsaArchive;
 use byroredux_plugin::esm;
 use byroredux_plugin::esm::cell::CellData;
 use byroredux_plugin::esm::reader::EsmReader;
-use byroredux_plugin::esm::records::tree::TreeRecord;
+use byroredux_plugin::esm::records::tree::{TreeData, TreeRecord};
 use byroredux_spt::walk;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
@@ -41,7 +41,7 @@ const DENSITY_RADII: [f32; 4] = [2048.0, 4096.0, 8192.0, 16384.0];
 const FIXTURE_CLEARANCE: f32 = 600.0;
 /// The `.spt` tag the census reads as a definition's main seed.
 const SEED_TAG: u32 = 2005;
-/// A repeated non-value some Oblivion records hold in `CNAM` word 6.
+/// xEdit's default Shadow Radius (-842150464), which some Oblivion records hold.
 const CNAM_FILL: u32 = 0xCDCD_CDC0;
 
 struct SptGame {
@@ -161,12 +161,12 @@ fn record_report(o: &mut String, trees: &[&TreeRecord], archives: &[BsaArchive])
     let (mut contains, mut lacks, mut none, mut pairs) = (0, 0, 0, 0);
     let mut outside = Vec::new();
     for tree in trees {
-        *lengths.entry(tree.leaf_indices.len()).or_insert(0) += 1;
-        pairs += tree.leaf_indices.iter().collect::<BTreeSet<_>>().len();
+        *lengths.entry(tree.seeds.len()).or_insert(0) += 1;
+        pairs += tree.seeds.iter().collect::<BTreeSet<_>>().len();
         let seed = definition_seed(archives, &tree.model_path);
-        if tree.leaf_indices.is_empty() {
+        if tree.seeds.is_empty() {
             none += 1;
-        } else if tree.leaf_indices.contains(&(seed as u32)) {
+        } else if tree.seeds.contains(&(seed as u32)) {
             contains += 1;
         } else {
             lacks += 1;
@@ -187,34 +187,38 @@ fn record_report(o: &mut String, trees: &[&TreeRecord], archives: &[BsaArchive])
         let _ = writeln!(o, "  - Not listed: {}", outside.join(", "));
     }
 
-    // CNAM, read in the order UESP gives for Oblivion.
-    const NAMES: [&str; 8] = [
-        "Leaf Curvature",
-        "Minimum Leaf Angle",
-        "Maximum Leaf Angle",
-        "Branch Dimming Value",
-        "Leaf Dimming Value",
-        "Shadow Radius (integer)",
-        "Rock Speed",
-        "Rustle Speed",
+    // CNAM, in the layout's order. `None` marks the one integer field.
+    type Float = fn(&TreeData) -> f32;
+    const FIELDS: [(&str, Option<Float>); 8] = [
+        ("Leaf Curvature", Some(|d| d.leaf_curvature)),
+        ("Minimum Leaf Angle", Some(|d| d.min_leaf_angle)),
+        ("Maximum Leaf Angle", Some(|d| d.max_leaf_angle)),
+        ("Branch Dimming Value", Some(|d| d.branch_dimming)),
+        ("Leaf Dimming Value", Some(|d| d.leaf_dimming)),
+        ("Shadow Radius (integer)", None),
+        ("Rock Speed", Some(|d| d.rock_speed)),
+        ("Rustle Speed", Some(|d| d.rustle_speed)),
     ];
-    let full: Vec<&&TreeRecord> = trees
-        .iter()
-        .filter(|t| t.canopy_params.len() == 8)
-        .collect();
+    let full: Vec<TreeData> = trees.iter().filter_map(|t| t.tree_data).collect();
     let _ = writeln!(
         o,
         "- `CNAM` of 8 words: {} of {}\n\n| `CNAM` word (UESP order) | Values |\n|---|---|",
         full.len(),
         trees.len()
     );
-    for (index, name) in NAMES.iter().enumerate() {
-        let values = full.iter().map(|t| t.canopy_params[index]);
-        let text = if index == 5 {
+    for (name, float) in FIELDS {
+        let text = if let Some(float) = float {
+            let all: Vec<f32> = full.iter().map(float).collect();
+            format!(
+                "{} to {}",
+                all.iter().copied().fold(f32::INFINITY, f32::min),
+                all.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+            )
+        } else {
             // A shadow radius in world units; anything past this bound is
             // listed by value rather than folded into the range.
             const PLAUSIBLE: u32 = 10_000;
-            let words: Vec<u32> = values.map(f32::to_bits).collect();
+            let words: Vec<u32> = full.iter().map(|d| d.shadow_radius as u32).collect();
             let zero = words.iter().filter(|w| **w == 0).count();
             let fill = words.iter().filter(|w| **w == CNAM_FILL).count();
             let usual: Vec<u32> = words
@@ -233,13 +237,6 @@ fn record_report(o: &mut String, trees: &[&TreeRecord], archives: &[BsaArchive])
                 usual.iter().min().copied().unwrap_or(0),
                 usual.iter().max().copied().unwrap_or(0),
                 usual.len()
-            )
-        } else {
-            let all: Vec<f32> = values.collect();
-            format!(
-                "{} to {}",
-                all.iter().copied().fold(f32::INFINITY, f32::min),
-                all.iter().copied().fold(f32::NEG_INFINITY, f32::max)
             )
         };
         let _ = writeln!(o, "| {name} | {text} |");
@@ -486,14 +483,7 @@ fn density_report(
         let bases: BTreeSet<u32> = placed.iter().filter(window(centre)).map(|p| p.3).collect();
         let pairs: usize = bases
             .iter()
-            .map(|b| {
-                trees[b]
-                    .leaf_indices
-                    .iter()
-                    .collect::<BTreeSet<_>>()
-                    .len()
-                    .max(1)
-            })
+            .map(|b| trees[b].seeds.iter().collect::<BTreeSet<_>>().len().max(1))
             .sum();
         (
             placed.iter().filter(window(centre)).count(),

@@ -487,11 +487,10 @@ pub(super) fn parse_and_import_spt(
         (min, max)
     });
 
-    // CNAM is 8 × f32 on all three games — Oblivion, FO3 and FNV, no split
-    // (#3751: 142/142, 9/9 and 3/3 records measured) — but its positional
-    // semantics are still unpinned. Do not invent named wind fields from it:
-    // the placeholder uses a neutral runtime response until the real
-    // SpeedTree parameter layout has a citable decoder (#3190).
+    // `TreeData` names CNAM's fields (TREE-DEC-009), and none is a sway
+    // response or stiffness: its two speeds turn leaf cards. The placeholder
+    // has no leaf cards, so its response stays a neutral constant. Do not
+    // derive one from CNAM (#3190); tree wind is TREE PRD Phase 5.
     let wind = Some((1.0, 0.0));
 
     let form_id = tree_record.map(|t| t.form_id);

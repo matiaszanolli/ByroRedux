@@ -74,7 +74,16 @@ fn parse_and_import_spt_surfaces_billboard_mode_on_mesh() {
 fn parse_and_import_spt_does_not_guess_wind_from_tree_cnam() {
     let bytes = minimal_spt_bytes();
     let tree = byroredux_plugin::esm::records::TreeRecord {
-        canopy_params: vec![2.0, 0.25],
+        tree_data: Some(byroredux_plugin::esm::records::tree::TreeData {
+            leaf_curvature: 2.5,
+            min_leaf_angle: 5.0,
+            max_leaf_angle: 85.0,
+            branch_dimming: 0.5,
+            leaf_dimming: 0.7,
+            shadow_radius: 263,
+            rock_speed: 2.0,
+            rustle_speed: 0.25,
+        }),
         ..Default::default()
     };
     let mut pool = StringPool::new();

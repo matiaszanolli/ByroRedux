@@ -1116,3 +1116,15 @@ string, so it is now an ordinary counted string, which also reads an empty one.
 A walk that cannot continue — a tag outside the table, a payload cut off, a
 count over 64 KiB — now returns what it read with the tag, offset and reason.
 
+## 2026-11-28 — `TREE` seeds and tree data decoded (TREE-DEC-006, -009, #7447)
+
+`parse_tree` now reads `SNAM` as SpeedTree seeds and the 32-byte `CNAM` as
+eight named fields with a signed integer Shadow Radius. Sources: UESP's
+Oblivion TREE page and xEdit's TES4 and FO3 definitions. xEdit gives Shadow
+Radius the default -842150464, which is `0xCDCDCDC0`, the filler seven
+Oblivion records hold. xEdit's TES5 definition shows both four-letter names
+reused: there `SNAM` is the harvest sound and `CNAM` is twelve wind floats, so
+neither is decoded for a record whose model is not a `.spt`, or for another
+`CNAM` length. The record census, regenerated through the new fields, is
+byte-identical.
+
