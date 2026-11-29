@@ -47,6 +47,7 @@ mod game_profiles;
 mod groundcover_state;
 mod groundcover_translate;
 mod helpers;
+mod input_actions;
 mod interaction;
 mod crafting;
 mod armor;

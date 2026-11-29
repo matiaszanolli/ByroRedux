@@ -109,7 +109,7 @@ for lab, spec, why in (('Field of view','', 'engine setting; vanilla stores fDef
     ('Texture streaming','', 'renderer setting; no vanilla equivalent'),
     ('Texture memory budget','', 'renderer setting; no vanilla equivalent')):
     R('settings', CORE, f'"{lab}"', lab, E, why + ' (label registered via SettingEntry; description string beside it is engine text too)')
-IN = 'byroredux/src/interaction.rs'
+IN = 'byroredux/src/input_actions.rs'
 R('settings', IN, '"Mouse sensitivity"', 'Mouse sensitivity', E, 'engine control setting; vanilla stores fMouseCursorSpeed/fMouseHeadingSensitivity in the INI, menu text lives in the exe/XML (not looked up here)')
 R('settings', IN, '"Invert vertical look"', 'Invert vertical look', E, 'engine control setting; no GMST/key found with this wording')
 for lab in ('Move forward','Move backward','Strafe left','Strafe right','Jump / ascend','Sprint / boost','Block','Pause'):
@@ -220,7 +220,7 @@ R('chargen', CG, '"{} / {max}"', '{picked} / {max}', E, 'pick counter')
 R('chargen', CG, 'ui.heading(snapshot.title.clone())', '(screen title)', E, 'passes the screen title through (the MESG / menu text the script opened) - not an engine string (listed for completeness)')
 # ---- HUD
 HI = 'byroredux/src/interaction.rs'
-for verb, needle, nth, settings, spec, note in (('Activate','Self::Activate => "Activate"',2,'sActivate','s:$Activate f:$Activate',''),('Open','Self::Door | Self::OpenDoor => "Open"',1,'sOpen','',''),('Take all','=> "Take all"',1,'sTakeAll','g:sTakeAll s:$Take All f:$TAKE ALL',''),('Take','Self::Pickup => "Take"',1,'sTake','s:$Take f:$TAKE',''),('Talk','Self::Npc => "Talk"',1,'sTalk','f:$TALK g:sVampireTalk','FO3/FNV sVampireTalk is a vampire-feed verb and is not read'),('Sleep','Self::Sleep => "Sleep"',1,'sFurnitureSleep, sSleep','g:sSleep','sSleep value is lower-case "sleep"'),('Sit','Self::Sit => "Sit"',1,'sSit','',''),('Craft','Self::Craft => "Craft"',1,'sCraft','f:$Craft','')):
+for verb, needle, nth, settings, spec, note in (('Activate','Self::Activate => "Activate"',1,'sActivate','s:$Activate f:$Activate',''),('Open','Self::Door | Self::OpenDoor => "Open"',1,'sOpen','',''),('Take all','=> "Take all"',1,'sTakeAll','g:sTakeAll s:$Take All f:$TAKE ALL',''),('Take','Self::Pickup => "Take"',1,'sTake','s:$Take f:$TAKE',''),('Talk','Self::Npc => "Talk"',1,'sTalk','f:$TALK g:sVampireTalk','FO3/FNV sVampireTalk is a vampire-feed verb and is not read'),('Sleep','Self::Sleep => "Sleep"',1,'sFurnitureSleep, sSleep','g:sSleep','sSleep value is lower-case "sleep"'),('Sit','Self::Sit => "Sit"',1,'sSit','',''),('Craft','Self::Craft => "Craft"',1,'sCraft','f:$Craft','')):
     R('hud prompt', HI, needle, verb, G, via(settings, 'interaction prompt verb (InteractionKind::verb)' + (('; ' + note) if note else '')), spec, nth=nth)
 R('hud prompt', HUD, '"[{}] {}"', '[{binding}] {verb}', E, 'prompt format; binding label is a PC key name (ActionBindings::binding_label, default "E")')
 R('hud prompt', 'byroredux/src/main.rs', 'unwrap_or("E")', 'E', E, 'default key label')

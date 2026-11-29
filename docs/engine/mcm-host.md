@@ -232,7 +232,7 @@ extension-state save path (STATE-001) as LMC-UI-002 says.
    - **Presses.**
      - `byroredux/src/mcm_hotkeys.rs` (`mcm_hotkey_system`) diffs the keys and mouse buttons the
        world holds against the last frame's. Each key going down or coming up is sent as its
-       DirectInput code, a mouse button as 256 + its index. The scancode table in `interaction.rs`
+       DirectInput code, a mouse button as 256 + its index. The scancode table in `input_actions.rs`
        is now the full DirectInput keyboard set.
      - Nothing is sent while an open menu pauses the game, as MCM Helper skips input then.
      - A function call runs on the key going down. `SendEvent` raises `OnControlDown(id)` going down

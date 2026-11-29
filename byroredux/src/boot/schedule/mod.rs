@@ -796,6 +796,7 @@ mod system_access_declaration_tests {
     const CHARACTER_SRC: &str = include_str!("../../systems/character.rs");
     const CAMERA_SRC: &str = include_str!("../../systems/camera.rs");
     const INTERACTION_SRC: &str = include_str!("../../interaction.rs");
+    const INPUT_ACTIONS_SRC: &str = include_str!("../../input_actions.rs");
     const TIMER_SRC: &str = include_str!("../../../../crates/scripting/src/timer.rs");
     const ANIMATION_SRC: &str = include_str!("../../systems/animation.rs");
     const CORE_SYSTEMS_SRC: &str = include_str!("../../../../crates/core/src/ecs/systems.rs");
@@ -991,7 +992,7 @@ mod system_access_declaration_tests {
             &[
                 (CHARACTER_SRC, "player_controller_system"),
                 (CAMERA_SRC, "fly_camera_system"),
-                (INTERACTION_SRC, "refresh_action_state"),
+                (INPUT_ACTIONS_SRC, "refresh_action_state"),
                 // #4994 — cross-file hops out of character.rs.
                 (COMBAT_SRC, "queue_dead_actor_reconciliation"),
                 (PHYSICS_SYNC_SRC, "set_kinematic_translation"),
@@ -1064,6 +1065,12 @@ mod system_access_declaration_tests {
     fn surface(sources: &[(&'static str, &'static str)]) -> Acquired {
         let mut types = Acquired::new();
         for (src, entry) in sources {
+            // #7489 — the scan reads nothing from a file without `entry`, so a function
+            // that moved would leave its declaration unchecked and the test green.
+            assert!(
+                ["(", "<"].iter().any(|open| src.contains(&format!("fn {entry}{open}"))),
+                "a scan lists `{entry}` against a source that does not define it"
+            );
             for (ty, mode) in acquisitions::acquired(&acquisitions::parse(src), entry) {
                 let slot = types.entry(ty).or_insert(mode);
                 *slot = (*slot).max(mode);

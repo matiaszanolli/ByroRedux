@@ -628,6 +628,7 @@ mod tests {
         for (name, src) in [
             ("systems/eat_sleep.rs", include_str!("eat_sleep.rs")),
             ("interaction.rs", include_str!("../interaction.rs")),
+            ("input_actions.rs", include_str!("../input_actions.rs")),
             ("systems/trap_hits.rs", include_str!("trap_hits.rs")),
         ] {
             let src = byroredux_core::source_scan::production_text_or_whole(src);
