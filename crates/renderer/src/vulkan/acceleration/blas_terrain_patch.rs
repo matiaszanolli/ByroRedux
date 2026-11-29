@@ -147,7 +147,6 @@ pub struct TerrainPatchBlasSet {
     scratch: Option<GpuBuffer>,
     /// Meshes whose BLAS describes this frame's vertices.
     ready: rustc_hash::FxHashSet<u32>,
-    stats: TerrainPatchBlasStats,
     /// The record path's per-frame working set (#7246).
     frame: PatchBlasFrame,
     /// What each entry's `content` held before this frame's record, until the frame's submit settles (#7360).
@@ -240,11 +239,6 @@ impl AccelerationManager {
     /// Whether `mesh` is a reserved terrain patch mesh.
     pub fn is_terrain_patch_mesh(&self, mesh: u32) -> bool {
         self.terrain_patch_blas.is_patch_mesh(mesh)
-    }
-
-    /// The last [`Self::record_terrain_patch_blas`]'s counts.
-    pub fn terrain_patch_blas_stats(&self) -> TerrainPatchBlasStats {
-        self.terrain_patch_blas.stats
     }
 
     /// Size and create the AS for a patch mesh's first request.
@@ -432,7 +426,6 @@ impl AccelerationManager {
         stats.deferred = ops.iter().filter(|op| **op == PatchBlasOp::Defer).count() as u32;
         if total == 0 {
             stats.bytes = self.terrain_patch_blas.bytes();
-            self.terrain_patch_blas.stats = stats;
             return stats;
         }
         let scratch_size = total + scratch_alignment_padding(align);
@@ -454,7 +447,6 @@ impl AccelerationManager {
                     log::warn!("terrain patch BLAS scratch ({scratch_size} B): {e:#}");
                     stats.failed += live.len() as u32 - stats.deferred;
                     stats.bytes = self.terrain_patch_blas.bytes();
-                    self.terrain_patch_blas.stats = stats;
                     return stats;
                 }
             }
@@ -569,7 +561,6 @@ impl AccelerationManager {
         }
         stats.ready = self.terrain_patch_blas.ready.len() as u32;
         stats.bytes = self.terrain_patch_blas.bytes();
-        self.terrain_patch_blas.stats = stats;
         stats
     }
 

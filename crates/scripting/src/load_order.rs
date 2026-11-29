@@ -46,14 +46,10 @@ impl LoadOrderIdentity {
 
     /// Allocate the engine's Oblivion records after all real plugins.
     /// The regular loader reserves 0xFC for alias owners and higher bytes
-    /// for other form spaces, so only 0x00..=0xFB can be used here.
-    pub fn allocate_engine_slot(&mut self) -> Result<GlobalSlot, String> {
-        self.allocate_engine_slot_avoiding(&[])
-    }
-
-    /// Also avoid slots occupied by preserved, unowned record IDs. Some
-    /// Oblivion masters contain out-of-range source indices; until their
-    /// provenance is resolved they must not acquire the engine's identity.
+    /// for other form spaces, so only 0x00..=0xFB can be used here. It also
+    /// avoids `occupied_records`, the slots of preserved, unowned record IDs:
+    /// some Oblivion masters contain out-of-range source indices, and until
+    /// their provenance is resolved they must not acquire the engine's identity.
     pub fn allocate_engine_slot_avoiding(&mut self, occupied_records: &[GlobalSlot]) -> Result<GlobalSlot, String> {
         if self.owners.iter().any(|(_, id)| *id == ENGINE_PLUGIN_ID) {
             return Err(format!("loaded plugin conflicts with engine identity {ENGINE_PLUGIN_ID:?}"));
@@ -158,7 +154,7 @@ mod tests {
             (GlobalSlot::Regular(0), PluginId::from_filename("Oblivion.esm")),
             (GlobalSlot::Regular(2), PluginId::from_filename("Example.esp")),
         ]);
-        let slot = identity.allocate_engine_slot().unwrap();
+        let slot = identity.allocate_engine_slot_avoiding(&[]).unwrap();
         assert_eq!(slot, GlobalSlot::Regular(1));
         for index in 0..72 {
             let pair = FormIdPair { plugin: ENGINE_PLUGIN_ID, local: LocalFormId(index + 1) };
@@ -171,14 +167,14 @@ mod tests {
     #[test]
     fn engine_slot_rejects_collisions_and_exhaustion() {
         let mut collision = LoadOrderIdentity::new(vec![(GlobalSlot::Regular(0), ENGINE_PLUGIN_ID)]);
-        assert!(collision.allocate_engine_slot().unwrap_err().contains("engine identity"));
+        assert!(collision.allocate_engine_slot_avoiding(&[]).unwrap_err().contains("engine identity"));
         let mut duplicate = LoadOrderIdentity::new(vec![
             (GlobalSlot::Regular(0), PluginId(1)),
             (GlobalSlot::Regular(0), PluginId(2)),
         ]);
-        assert!(duplicate.allocate_engine_slot().unwrap_err().contains("duplicate load-order slot"));
+        assert!(duplicate.allocate_engine_slot_avoiding(&[]).unwrap_err().contains("duplicate load-order slot"));
         let mut full = LoadOrderIdentity::new((0..=0xfb).map(|slot| (GlobalSlot::Regular(slot), PluginId(u128::from(slot) + 1))).collect());
-        let error = full.allocate_engine_slot().unwrap_err();
+        let error = full.allocate_engine_slot_avoiding(&[]).unwrap_err();
         assert!(error.contains("engine records") && error.contains("252"));
         assert_eq!(full.owners().len(), 252);
     }

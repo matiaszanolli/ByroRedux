@@ -469,7 +469,7 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
   and the VM runs it (`fb99052cd`, `a_speaker_fragment_across_a_movie_declines_like_a_wait`); `is_latent`, which the VM's call statement and checker use to refuse latent
   calls, excludes it — the VM freezes its own frames on the movie.
 - **`Message.Show()` suspends the VM run until the box is answered** (M48 #6667, `b35f2881e`): the interpreter's `Message.Show` arm issues a ticket through
-  `messages::show_message_awaiting` (`PapyrusMessageAnswers`), sets `DeferredFragmentEffects::awaits_message`, and the run parks on
+  `messages::reserve_papyrus_box` (`PapyrusMessageAnswers`), sets `DeferredFragmentEffects::awaits_message`, and the run parks on
   `FragmentResumeCondition::MessageAnswered { ticket }`; `fragment_continuation_system` resumes it with the button index once
   `messages::take_papyrus_answer` returns one (a live load's `forget_boxes` makes a waiting run resume with its default, `save_io/live_load.rs`). A suspension that falls back to
   a delay, or a ticket nothing ever answers, is the finding. The catalog guard is taken last (`messages::alias_name` no longer reads the alias

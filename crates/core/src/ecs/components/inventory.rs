@@ -378,11 +378,6 @@ impl EquipmentSlots {
         self.weapon.take()
     }
 
-    /// Hold `idx` in the left hand, returning what it displaced there (if anything else).
-    pub fn equip_left_hand(&mut self, idx: InventoryIndex) -> Option<InventoryIndex> {
-        self.left_hand.replace(idx).filter(|&prev| prev != idx)
-    }
-
     /// Empty the left hand, returning what it held.
     pub fn unequip_left_hand(&mut self) -> Option<InventoryIndex> {
         self.left_hand.take()

@@ -325,10 +325,6 @@ impl DebugUiState {
         self.game_menu.page = GameMenuPage::Crafting;
     }
 
-    pub fn crafting_menu_visible(&self) -> bool {
-        self.game_menu.visible && self.game_menu.page == GameMenuPage::Crafting
-    }
-
     /// Open the native menu on the character-creation page.
     pub fn open_chargen_menu(&mut self) {
         self.game_menu.visible = true;
@@ -347,10 +343,6 @@ impl DebugUiState {
 
     pub fn rest_menu_visible(&self) -> bool {
         matches!(self.open_game_menu_page(), Some(GameMenuPage::SleepWait | GameMenuPage::LevelUp))
-    }
-
-    pub fn barter_menu_visible(&self) -> bool {
-        self.game_menu.visible && self.game_menu.page == GameMenuPage::Barter
     }
 
     pub fn close_game_menu(&mut self) {

@@ -115,11 +115,6 @@ pub struct Activation {
 }
 
 impl Activation {
-    /// Whether the profile loads as listed: nothing moved and nothing left out.
-    pub fn is_unchanged(&self) -> bool {
-        self.hoists.is_empty() && self.disabled.is_empty()
-    }
-
     /// The disabled entry for the plugin at `plugin`, if it is disabled.
     pub fn disabled_entry(&self, plugin: usize) -> Option<&Disabled> {
         self.disabled.iter().find(|entry| entry.plugin == plugin)
@@ -144,7 +139,7 @@ impl Activation {
     }
 
     /// The report lines: one per hoist and one per disabled plugin, each disabled dependent naming the chain back to
-    /// the plugin whose own problem started it (LMC-ID-011, "report the chain"). Empty when [`Self::is_unchanged`].
+    /// the plugin whose own problem started it (LMC-ID-011, "report the chain"). Empty when nothing moved and nothing was left out.
     pub fn report(&self, profile: &[ProfilePlugin]) -> Vec<String> {
         // The file name as the profile spells it; a path's directories are noise in a report about plugins.
         let name = |position: usize| {

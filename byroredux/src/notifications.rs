@@ -178,7 +178,7 @@ mod tests {
     /// button 0, at once, instead of waiting until a load or the ticket cap evicts it.
     #[test]
     fn a_refused_papyrus_box_answers_its_run_with_the_default() {
-        use byroredux_scripting::messages::{show_message_awaiting, take_papyrus_answer, PapyrusMessageAnswers};
+        use byroredux_scripting::messages::{reserve_papyrus_box, show_reserved_box, take_papyrus_answer, PapyrusMessageAnswers};
         use byroredux_scripting::{PendingScriptMessages, ScriptMessage};
         const MESSAGE: u32 = 0x0001_0F10;
         let mut world = World::new();
@@ -205,7 +205,8 @@ mod tests {
             buttons: Vec::new(),
             answer: byroredux_scripting::MessageAnswer::Unread,
         }));
-        let ticket = show_message_awaiting(&world, MESSAGE, &[]).expect("a box is issued");
+        let ticket = reserve_papyrus_box(&world, MESSAGE).expect("a box is issued");
+        show_reserved_box(&world, MESSAGE, &[], ticket);
         assert_eq!(take_papyrus_answer(&world, ticket), None, "waiting before it is routed");
         route_script_messages(&world);
         assert_eq!(world.resource::<MessageBoxQueue>().0.len(), MAX_PENDING_BOXES, "refused");

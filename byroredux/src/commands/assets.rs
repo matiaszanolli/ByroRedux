@@ -168,7 +168,7 @@ mod snd_failed_tests {
     use super::*;
     use byroredux_audio::{
         Frame, SoundFailures, VoiceSoundCache,
-        fuz::{MAX_PCM_BYTES, voice_payload},
+        fuz::MAX_PCM_BYTES,
     };
 
     #[test]
@@ -197,7 +197,7 @@ mod snd_failed_tests {
         );
         assert!(
             voices
-                .get_or_try_load("sound/voice/broken.fuz", || voice_payload(b"FUZE".to_vec()).map(Some))
+                .get_or_load_dialogue("sound/voice/broken.fuz", || Some((b"FUZE".to_vec(), None)))
                 .is_none()
         );
 

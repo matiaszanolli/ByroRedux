@@ -506,7 +506,8 @@ impl MenuRenderer {
     }
 
     /// The keyboard-focused target, if any.
-    pub fn focused(&self) -> Option<TileHit> {
+    #[cfg(test)]
+    pub(crate) fn focused(&self) -> Option<TileHit> {
         self.focus.map(|tile| self.hit(tile))
     }
 

@@ -843,7 +843,7 @@ mod tests {
         let row = world.get::<Inventory>(player).unwrap().items.iter().position(|s| s.base_form_id == STEEL_SWORD).unwrap();
         let mut slots = EquipmentSlots::default();
         slots.equip_weapon(InventoryIndex(row as u32));
-        slots.equip_left_hand(InventoryIndex(row as u32));
+        slots.left_hand = Some(InventoryIndex(row as u32));
         world.insert(player, slots);
 
         craft(&world, TEMPER, wheel).unwrap();

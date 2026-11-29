@@ -22,7 +22,9 @@ pub struct ExternalEventRegistration {
     pub callback: String,
 }
 
-/// The session's external-event registrations. Not saved (F4SE's are not).
+/// The session's external-event registrations. Not saved (F4SE's are not): a load replaces the
+/// session, so `save_io/live_load.rs` resets this resource and the scripts register again
+/// (F4SE's rule).
 #[derive(Debug, Clone, Default)]
 pub struct ExternalEventRegistrations(pub Vec<ExternalEventRegistration>);
 
@@ -65,13 +67,6 @@ pub fn send_external_event(world: &World, name: &str, filter: &str, args: &[VmSt
         let effect = Effect::interpret(receiver.script.clone(), receiver.callback.clone(), args.to_vec());
         let advances = run_papyrus_call(world, QuestFormId(receiver.owner), receiver.vmad.as_deref(), effect);
         flush_advances(world, advances);
-    }
-}
-
-/// A load replaced the session: its registrations go, and the scripts register again (F4SE's rule).
-pub fn reset_external_events(world: &World) {
-    if let Some(mut registrations) = world.try_resource_mut::<ExternalEventRegistrations>() {
-        registrations.0.clear();
     }
 }
 

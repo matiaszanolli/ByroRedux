@@ -262,10 +262,4 @@ impl DetectionSettings {
             *distance *= units;
         }
     }
-
-    /// `Fallout3.exe`'s defaults for every setting the Fallout rows read.
-    #[must_use]
-    pub fn fallout3_defaults() -> Self {
-        Self::resolve(StealthKind::Fallout3, |_| None).0
-    }
 }

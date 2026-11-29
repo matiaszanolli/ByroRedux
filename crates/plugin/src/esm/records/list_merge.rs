@@ -436,12 +436,6 @@ impl ListMergeRecord {
         *self.contributors.last().expect("a merge record starts with the record it merged from")
     }
 
-    /// Whether the plugin at `position` overrode the record without taking ownership: a no-op, or an independent
-    /// override that changes nothing (LMC-REC-006).
-    pub fn took_no_ownership(&self, position: u32) -> bool {
-        self.no_ops.contains(&position) || self.unchanged.contains(&position)
-    }
-
     /// How many operations were overruled.
     pub fn overruled(&self) -> usize {
         self.entries.iter().map(|(_, r)| r.overruled.len()).sum::<usize>()

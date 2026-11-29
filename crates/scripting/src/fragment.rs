@@ -91,7 +91,7 @@ pub use hits::*;
 pub use menu_events::*;
 pub use mod_events::{queue_vm_mod_event, vm_mod_event_system, ModEventRegistration, ModEventRegistrations, VmModEventBuilders, VmModEventInbox};
 pub use input_events::{deliver_input_events, HeldKeys, InputBinding, InputEventRegistration, InputEventRegistrations, InputFrame};
-pub use external_events::{reset_external_events, send_external_event, ExternalEventRegistration, ExternalEventRegistrations};
+pub use external_events::{send_external_event, ExternalEventRegistration, ExternalEventRegistrations};
 pub use events::{EventRegistration, EventRegistrations, EventRequest, REMOTE_EVENTS};
 pub use package::*;
 pub use perk::*;

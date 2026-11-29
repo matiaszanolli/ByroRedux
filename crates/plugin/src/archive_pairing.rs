@@ -54,13 +54,6 @@ pub fn pairs_with(game: GameKind, plugin: &str, archive: &str) -> bool {
     }
 }
 
-/// The names among `archives` (file names in the plugin's directory) that pair with `plugin` in `game`, ordered by
-/// case-folded name so a plugin's archives open in the same order on every file system. One plugin's question; a
-/// profile asks it for every plugin of a directory through one [`ArchiveDirectory`].
-pub fn paired_archives<'a>(game: GameKind, plugin: &str, archives: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
-    ArchiveDirectory::new(archives).paired(game, plugin).into_iter().copied().collect()
-}
-
 /// The archive names of one directory, sorted by their folded key, so the archives a plugin pairs with are found by
 /// its stem instead of by testing every name (LMC-PERF-001: a 2,000-plugin profile in one `Data` directory made four
 /// million [`pairs_with`] calls). Every rule pairs an archive whose folded name starts with the plugin's folded stem,
@@ -77,7 +70,8 @@ impl<S: AsRef<str>> ArchiveDirectory<S> {
         Self { names }
     }
 
-    /// [`paired_archives`] of `plugin` over this directory's names.
+    /// The names in this directory that pair with `plugin` in `game`, ordered by case-folded name so a plugin's
+    /// archives open in the same order on every file system.
     pub fn paired(&self, game: GameKind, plugin: &str) -> Vec<&S> {
         let key = plugin_key(plugin);
         let Some(stem) = [".esm", ".esp", ".esl"].iter().find_map(|ext| key.strip_suffix(ext)) else {
@@ -130,7 +124,7 @@ mod tests {
                 assert_eq!(indexed, scanned, "{game:?} {plugin}");
             }
         }
-        assert_eq!(paired_archives(GameKind::Fallout3NV, "Foo.esp", names), ["Foo - Bar - Main.bsa", "Foo - Bar.bsa", "foo - main.bsa", "Foo.bsa", "foo.BSA"]);
+        assert_eq!(directory.paired(GameKind::Fallout3NV, "Foo.esp"), [&"Foo - Bar - Main.bsa", &"Foo - Bar.bsa", &"foo - main.bsa", &"Foo.bsa", &"foo.BSA"]);
     }
 
     /// The rule each game applies, over archive names shipped with the installed games (and the documented examples).
@@ -193,8 +187,8 @@ mod tests {
     fn paired_archives_match_by_file_name_in_name_order() {
         let names = ["DeadMoney - Sounds.bsa", "Fallout - Meshes.bsa", "deadmoney - main.bsa", "DeadMoney.esm"];
         assert_eq!(
-            paired_archives(GameKind::Fallout3NV, "/games/FNV/Data/DeadMoney.esm", names),
-            ["deadmoney - main.bsa", "DeadMoney - Sounds.bsa"]
+            ArchiveDirectory::new(names).paired(GameKind::Fallout3NV, "/games/FNV/Data/DeadMoney.esm"),
+            [&"deadmoney - main.bsa", &"DeadMoney - Sounds.bsa"]
         );
     }
 }

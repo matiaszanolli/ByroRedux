@@ -7177,7 +7177,7 @@ fn equipped_item_type_and_left_weapon_read_each_hand() {
     world.insert(player, inventory);
     let mut slots = EquipmentSlots::new();
     slots.equip_weapon(InventoryIndex(0));
-    slots.equip_left_hand(InventoryIndex(1));
+    slots.left_hand = Some(InventoryIndex(1));
     world.insert(player, slots);
     let object = |name: &str, form_id: u32| ScriptProperty { name: name.into(), status: 1, value: PropertyValue::Object { form_id, alias: -1 } };
     let vmad = ScriptInstanceData {
@@ -7747,7 +7747,7 @@ fn message_show_takes_its_ticket_under_the_guards_and_defers_the_box() {
     let body = &body[..body.find("\n    }\n").expect("message_show ends")];
     assert!(body.contains("crate::messages::reserve_papyrus_box(self.world, form)"), "reserves the ticket");
     assert!(body.contains("self.deferred.defer_awaiting_box(form, numbers, ticket)"), "defers the box");
-    for inline in ["show_message_awaiting(", "show_reserved_box(", "queue_message(", "replace_tags("] {
+    for inline in ["show_reserved_box(", "queue_message(", "replace_tags("] {
         assert!(!body.contains(inline), "message_show must not build its box under the guards: {inline}");
     }
 }
@@ -8339,7 +8339,7 @@ fn a_fallout4_mcm_config_registers_itself_and_sends_external_events() {
 
     // A load clears the host and the session's registrations; the config lists itself again.
     world.resource_mut::<McmHost>().reset_session();
-    crate::fragment::reset_external_events(&world);
+    world.resource_mut::<crate::fragment::ExternalEventRegistrations>().0.clear();
     crate::mcm::mcm_registration_system(&world, 0.0);
     assert_eq!(world.resource::<McmHost>().mods.len(), 1);
     assert!(world.resource::<crate::fragment::ExternalEventRegistrations>().0.is_empty());

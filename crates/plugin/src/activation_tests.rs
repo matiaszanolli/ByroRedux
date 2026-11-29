@@ -19,7 +19,7 @@ fn an_ordered_profile_activates_unchanged() {
     ];
     let activation = activate(&profile);
     assert_eq!(activation.order, vec![0, 1, 2, 3]);
-    assert!(activation.is_unchanged());
+    assert!(activation.hoists.is_empty() && activation.disabled.is_empty());
     assert!(activation.report(&profile).is_empty());
 }
 
@@ -96,7 +96,7 @@ fn masters_match_by_case_folded_basename() {
     ];
     let activation = activate(&profile);
     assert_eq!(activation.order, vec![0, 1, 2]);
-    assert!(activation.is_unchanged());
+    assert!(activation.hoists.is_empty() && activation.disabled.is_empty());
 }
 
 /// LMC-ID-010 — the second entry with an identity the profile already has is left out and reported; its dependents

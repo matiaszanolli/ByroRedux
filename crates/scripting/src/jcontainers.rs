@@ -327,11 +327,6 @@ impl JcHeap {
         self.jdb
     }
 
-    /// Whether `handle` is `JDB`'s root.
-    pub fn is_jdb(&self, handle: i32) -> bool {
-        handle != 0 && handle == self.jdb
-    }
-
     /// A copy of `handle`: its values as they are (shallow), or its objects copied too (deep). 0 if absent.
     pub fn copy(&mut self, handle: i32, deep: bool, now: f64) -> i32 {
         let Some(object) = self.objects.get(&handle).cloned() else {

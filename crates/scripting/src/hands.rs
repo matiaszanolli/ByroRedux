@@ -466,7 +466,7 @@ mod tests {
             let mut slots = world.query_mut::<EquipmentSlots>().unwrap();
             let slots = slots.get_mut(actor).unwrap();
             slots.equip_weapon(InventoryIndex(0));
-            slots.equip_left_hand(InventoryIndex(1));
+            slots.left_hand = Some(InventoryIndex(1));
         }
         assert_eq!(codes(&world, actor), (2, 1), "a dagger left, a sword right");
         assert_eq!(hand_item(&world, actor, Hand::Left).weapon(), Some(DAGGER));

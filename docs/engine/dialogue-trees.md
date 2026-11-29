@@ -252,7 +252,7 @@ see §5 phase 5.
    higher-priority source can override the lip payload inside a FUZE voice.
    When there is no embedded payload, the normal lookup can use any available
    sidecar. The voice cache counts these bytes toward its budget and accepts
-   up to 1 MiB of lip data per response. `AudioWorld::dialogue_lip_sync`
+   up to 1 MiB of lip data per response. `AudioWorld::dialogue_lip_clip`
    exposes the bytes and the current audio position for the active segment.
    Fallout 3, New Vegas and Skyrim LIP data use byte runs across the timing
    fields and sample rows. Skyrim adds a phoneme count before the rows. The

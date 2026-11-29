@@ -480,7 +480,7 @@ mod dual_wield_removal_tests {
         world.insert(actor, inventory);
         let mut slots = EquipmentSlots::default();
         slots.equip_weapon(InventoryIndex(0));
-        slots.equip_left_hand(InventoryIndex(0));
+        slots.left_hand = Some(InventoryIndex(0));
         world.insert(actor, slots);
         let hands = |world: &World| {
             let slots = world.get::<EquipmentSlots>(actor).unwrap();

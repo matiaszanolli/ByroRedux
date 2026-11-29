@@ -1123,7 +1123,7 @@ commands and OBSE accept them (see [charal.md §9](charal.md)).
   `+ 1` is because `LoadOrderIdentity::global_form_id` rejects local id 0.
 - Runtime key: the engine slot composed with the local id. The slot is the
   lowest unused `Regular` slot in `0x00..=0xFB` after every real plugin
-  (`LoadOrderIdentity::allocate_engine_slot`, `crates/scripting/src/load_order.rs`;
+  (`LoadOrderIdentity::allocate_engine_slot_avoiding`, `crates/scripting/src/load_order.rs`;
   `0xFC` and above belong to alias owners and other form spaces). A loaded
   plugin that already carries the engine identity, a duplicate slot or plugin
   identity, and a full table (252 slots) are errors with a named message, never

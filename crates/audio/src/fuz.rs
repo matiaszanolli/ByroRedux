@@ -53,14 +53,8 @@ pub fn parse_fuz(data: &[u8]) -> Option<FuzContainer<'_>> {
     })
 }
 
-/// Extract the xWMA image from a FUZE-marked voice asset. Pass other voice formats through.
-pub fn voice_payload(bytes: Vec<u8>) -> std::io::Result<Vec<u8>> {
-    let Some(container) = voice_container(&bytes)? else {
-        return Ok(bytes);
-    };
-    Ok(container.xwma.to_vec())
-}
-
+/// The container of a FUZE-marked voice asset, `None` for any other format, and an error for a
+/// marked one that does not parse.
 pub(crate) fn voice_container(bytes: &[u8]) -> std::io::Result<Option<FuzContainer<'_>>> {
     if !bytes.starts_with(b"FUZE") {
         return Ok(None);

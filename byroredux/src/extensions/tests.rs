@@ -3952,7 +3952,7 @@ fn inventory_projection_counts_a_left_hand_weapon_as_equipped() {
     world.insert(actor, inventory);
     let mut equipment = EquipmentSlots::new();
     equipment.equip_weapon(right);
-    equipment.equip_left_hand(left);
+    equipment.left_hand = Some(left);
     world.insert(actor, equipment);
     let order = crate::cell_loader::load_order::LoadOrder::new(
         vec!["Skyrim.esm".into()],

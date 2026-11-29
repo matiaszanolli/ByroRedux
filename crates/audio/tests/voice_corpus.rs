@@ -200,23 +200,27 @@ fn check_voice(
         VoiceSoundCache::DEFAULT_BUDGET_BYTES,
         failures.clone(),
     );
-    let mut metadata = None;
-    let mut empty_lip = Ok(false);
-    let sound = cache.get_or_try_load(path, || {
-        let bytes = extract()?;
-        if sample_lip {
-            empty_lip = check_lip(&bytes);
+    // Read before the cache's loader, which has no way to hand an error back.
+    let bytes = match extract() {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return VoiceCheck {
+                metadata: None,
+                empty_lip: Ok(false),
+                playback: Some(Err(format!("extract: {error}"))),
+            };
         }
-        let payload = fuz::voice_payload(bytes);
-        if let Ok(payload) = &payload {
-            metadata = Some(Decoder::open(payload).map(|decoder| decoder.metadata()));
-        }
-        payload.map(Some)
-    });
+    };
+    let empty_lip = if sample_lip { check_lip(&bytes) } else { Ok(false) };
+    // The inner stream's own header, to hold the decoded sound to.
+    let inner = fuz::parse_fuz(&bytes).map_or(&bytes[..], |container| container.xwma);
+    let metadata = Decoder::open(inner).map(|decoder| decoder.metadata());
+    // The game's dialogue path: the cache unwraps the FUZE container itself.
+    let sound = cache
+        .get_or_load_dialogue(path, move || Some((bytes, None)))
+        .map(|voice| voice.sound);
     let playback = sound.map(|sound| {
         let metadata = metadata
-            .as_ref()
-            .ok_or("voice loader did not inspect the inner stream")?
             .as_ref()
             .map_err(|error| format!("xWMA metadata: {error}"))?;
         let frames = sound.num_frames();
@@ -233,7 +237,7 @@ fn check_voice(
         Ok(frames < declared)
     });
     VoiceCheck {
-        metadata: metadata.and_then(Result::ok),
+        metadata: metadata.ok(),
         empty_lip,
         playback,
     }

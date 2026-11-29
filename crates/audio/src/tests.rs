@@ -2044,15 +2044,15 @@ fn dialogue_lip_sync_tracks_delayed_segments_and_stops_with_the_voice() {
             let voice = DialogueVoice { sound: Arc::clone(&sound), lip: Some(Arc::from([marker])) };
             audio.play_dialogue_segment(speaker, &voice, Vec3::ZERO, delay);
         }
-        assert!(audio.dialogue_lip_sync(speaker).is_none(), "queued clips have no playhead yet");
+        assert!(audio.dialogue_lip_clip(speaker).is_none(), "queued clips have no playhead yet");
     }
 
     for marker in [1, 2] {
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             audio_system(&world, 0.01);
-            if let Some((lip, seconds)) = world.resource::<AudioWorld>().dialogue_lip_sync(speaker)
-                && lip == [marker]
+            if let Some((lip, seconds)) = world.resource::<AudioWorld>().dialogue_lip_clip(speaker)
+                && lip[..] == [marker]
             {
                 assert!(seconds > 0.0 && seconds <= duration);
                 break;
@@ -2064,7 +2064,7 @@ fn dialogue_lip_sync_tracks_delayed_segments_and_stops_with_the_voice() {
 
     let mut audio = world.resource_mut::<AudioWorld>();
     assert!(audio.stop_sounds_for(speaker, 150.0) >= 1);
-    assert!(audio.dialogue_lip_sync(speaker).is_none());
+    assert!(audio.dialogue_lip_clip(speaker).is_none());
 }
 // ---------------------------------------------------------------------------
 
@@ -2123,9 +2123,11 @@ fn voice_cache_decodes_fuz_xwma_and_preserves_lip_bytes() {
     assert_eq!(fuz::parse_fuz(&bytes).expect("valid FUZE").lip, TEST_LIP);
 
     let mut cache = VoiceSoundCache::new();
-    let sound = cache
-        .get_or_try_load(r"sound\voice\valid.fuz", || fuz::voice_payload(bytes).map(Some))
+    let voice = cache
+        .get_or_load_dialogue(r"sound\voice\valid.fuz", || Some((bytes, None)))
         .expect("playable FUZE");
+    assert_eq!(voice.lip.as_deref(), Some(TEST_LIP.as_ref()));
+    let sound = voice.sound;
     assert_eq!(sound.sample_rate, 48_000);
     assert_eq!(sound.num_frames(), 6144);
     assert!(
@@ -2183,28 +2185,27 @@ fn voice_cache_reports_each_fuz_failure_once_and_decodes_later_lines() {
     for (path, alias, inner, _) in cases {
         assert!(
             cache
-                .get_or_try_load(path, || fuz::voice_payload(fuz_bytes(inner)).map(Some))
+                .get_or_load_dialogue(path, || Some((fuz_bytes(inner), None)))
                 .is_none()
         );
         assert!(
             cache
-                .get_or_try_load(path, || panic!("negative cache must skip the loader"))
+                .get_or_load_dialogue(path, || panic!("negative cache must skip the loader"))
                 .is_none()
         );
         assert!(
             cache
-                .get_or_try_load(alias, || fuz::voice_payload(fuz_bytes(inner)).map(Some))
+                .get_or_load_dialogue(alias, || Some((fuz_bytes(inner), None)))
                 .is_none()
         );
     }
-    assert!(cache.get_or_try_load("sound/voice/absent.fuz", || Ok(None)).is_none());
+    assert!(cache.get_or_load_dialogue("sound/voice/absent.fuz", || None).is_none());
 
     let xwma = xwma_fixture::stream(&xwma_fixture::format(1), 6144);
     let sound = cache
-        .get_or_try_load("sound/voice/next.fuz", || {
-            fuz::voice_payload(fuz_bytes(&xwma)).map(Some)
-        })
-        .expect("another voice line still decodes");
+        .get_or_load_dialogue("sound/voice/next.fuz", || Some((fuz_bytes(&xwma), None)))
+        .expect("another voice line still decodes")
+        .sound;
     assert_eq!(sound.num_frames(), 6144);
     assert_eq!(
         failures.entries(),

@@ -701,7 +701,7 @@ mod tests {
     #[test]
     fn executable_defaults_apply_where_the_load_order_authors_nothing() {
         let (rules, readings) = StealthRules::resolve(StealthKind::Fallout3, |_| None);
-        assert_eq!(rules.settings, DetectionSettings::fallout3_defaults());
+        assert_eq!(rules.settings, DetectionSettings::resolve(StealthKind::Fallout3, |_| None).0);
         assert_eq!(readings.len(), 32, "the Fallout rows read 32 settings");
         assert!(readings.iter().all(|reading| !reading.authored));
         assert_eq!(rules.range(false), 1500.0);

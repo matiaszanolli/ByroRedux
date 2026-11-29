@@ -522,20 +522,12 @@ pub fn show_message(world: &World, form_id: u32, args: &[f32]) -> bool {
     queue_message(world, form_id, args, MessageAnswer::Unread)
 }
 
-/// M48 #6667 — `Message.Show()` whose value a Papyrus run reads: queue the message as
-/// [`show_message`] does, its answer going to a new ticket; the ticket, or `None` when `form_id`
-/// is not a message box. A message that is not a box (a notification) has no answer to wait on.
-pub fn show_message_awaiting(world: &World, form_id: u32, args: &[f32]) -> Option<u32> {
-    let ticket = reserve_papyrus_box(world, form_id)?;
-    show_reserved_box(world, form_id, args, ticket);
-    Some(ticket)
-}
-
-/// #7298 — the first half of [`show_message_awaiting`], for a run that holds the quest guards:
-/// whether `form_id` is a message box, and if so its ticket. It reads the catalog and writes the
-/// answers, two leaf resources; building the box (its text reads `Globals` and the alias registry
-/// through [`replace_tags`]) waits for [`show_reserved_box`], which the run's deferred effects call
-/// once the guards drop.
+/// M48 #6667 — the first half of a `Message.Show()` whose value a Papyrus run reads: whether
+/// `form_id` is a message box, and if so a new ticket for its answer. A message that is not a box
+/// (a notification) has no answer to wait on. #7298 — the run holds the quest guards here, so this
+/// reads the catalog and writes the answers, two leaf resources; building the box (its text reads
+/// `Globals` and the alias registry through [`replace_tags`]) waits for [`show_reserved_box`], which
+/// the run's deferred effects call once the guards drop.
 pub fn reserve_papyrus_box(world: &World, form_id: u32) -> Option<u32> {
     let is_box = world
         .try_resource::<MessageCatalog>()
