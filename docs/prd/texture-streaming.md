@@ -1,6 +1,8 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-11-26). Revision 12 updates the claims about HEAD
+**Status**: ACTIVE (2026-11-28). Revision 13 records what sources establish
+about Fallout: New Vegas's two mipmap INI keys (§1, #7418) and names them in
+TXS-NG-006, which keeps its meaning. Revision 12 updates the claims about HEAD
 after #7417, with no requirement changed: the engine now meets TXS-BUD-003,
 TXS-BUD-004 and TXS-BUD-008. It does not yet meet TXS-TEL-005, so TXS-PERF
 cannot be judged. Revision 11 records the owner's approval of
@@ -118,13 +120,70 @@ High) (UESP, *Oblivion Mod:Oblivion.ini*, § Video Settings Presets; local
 dump `uesp-wiki/Oblivion Mod/Oblivion.ini.wiki`). The GECK wiki's INI list
 for Fallout: New Vegas, which covers used and unused properties, lists
 `iTexMipMapSkip` and `iTexMipMapMinimum` in `[Display]`, each with default
-0 (*INI Settings*, local dump `geckwiki/(main)/INI Settings.wiki`).
-**Phase 0: verify** (filed as #7418, since Phase 0 has closed):
-whether Fallout: New Vegas reads either key and what each does; a
-source stating their effect, or captures of the original game with each
-value changed, would settle it. A search of the local wiki dumps for
-`iTexMipMapSkip` found it only in the Oblivion pages and that list. Redux
-replaces the global skip with a per-texture decision.
+0 and neither with a description (*INI Settings*, local dump
+`geckwiki/(main)/INI Settings.wiki`). The Steam installation ships these
+`[Display]` values (read 2026-11-28; a shipped value does not show that the
+game reads it):
+
+| File in the game directory | `iTexMipMapSkip` | `iTexMipMapMinimum` |
+|---|---|---|
+| `Fallout_default.ini` | not present | 0 |
+| `low.ini` | 1 | 4 |
+| `medium.ini`, `high.ini`, `VeryHigh.ini` | 0 | 4 |
+
+Both are among the game's own `[Display]` settings in two script extender
+sources (JIP LN NVSE, `internal/settings_enum.h` at `b30c335e060d`;
+JohnnyGuitar NVSE,
+`JG/internal/Game/Bethesda/RendererSettingCollection.hpp` at
+`129a2d9c5792`), which say nothing about their effect.
+
+**`iTexMipMapSkip` is Fallout: New Vegas's texture-quality setting**, on
+third-party sources. The graphics settings tool of Fallout Mod Manager,
+which its New Vegas mode uses, reads and writes `[Display] iTexMipMapSkip`
+in `FalloutPrefs.ini` as its texture quality choice (`foesmm/fomm`,
+`flmm/Games/Fallout3/Tools/GraphicsSettings/GraphicsSettings.cs` at
+`bea948a01578`):
+
+| Fallout Mod Manager choice | `iTexMipMapSkip` |
+|---|---|
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
+
+The *Viva New Vegas* guide sets the key to 0 to force the highest texture
+quality (`ModdingLinked/Viva-New-Vegas`, `utilities.html` at
+`83f452f8c67b`). For the launcher's own Texture Quality option, which offers
+the same three choices, Koroush Ghazi's *Fallout: New Vegas Tweak Guide*
+says "As the setting is lowered, the resolution of the textures used falls,
+resulting in a loss of detail", with a screenshot comparison; it names no
+INI key (nvidia.com, `en-us/geforce/news/new-vegas-tweak-guide`, read
+2026-11-28). That the launcher's option writes this key is an inference
+from those sources. A STEP administrator states it for the Skyrim launcher,
+with the same three values (STEP forum topic 9349, 2015). Which control
+applies the four preset files is not established: `low.ini` holds 1, not the
+table's Low.
+
+Two things stay unverified, a declared gap rather than a **Phase 0: verify**
+item (#7418):
+
+- **What the number counts.** No first-party document and no capture shows
+  that a value of *n* leaves out the *n* largest mip levels, as the key's
+  name and Gamebryo's skip level suggest.
+- **`iTexMipMapMinimum`.** Whether Fallout: New Vegas reads it, what its
+  number measures and what it changes are all unknown. The only descriptions
+  found are about Skyrim, both in STEP forum topic 9349 (2015): a quoted
+  STEP wiki line, that it "sets the minimum mipmap for textures to be used",
+  and an administrator who doubted that reading, had not at first found when
+  the key made a difference, and then reported one observation without
+  images.
+
+Tried: the local GECK, CS, UESP and CK wiki dumps; the shipped INI files; a
+search of public source code, script extenders and mod tools included; web
+searches; the tweak guide; and the STEP thread (UESP's online *Oblivion.ini*
+page refused automated fetching, so its local dump was used). Not tried:
+captures of the original game with one value changed at a time, which would
+settle both points. The game executable was not examined. Redux replaces
+the global skip with a per-texture decision.
 
 **Corollary that shapes every requirement below: resolution is spent per
 texture, where it is seen, under one byte budget; the floor of every
@@ -263,9 +322,10 @@ constants. "Streaming" means `render.texture_streaming` is on.
   Those belong to `tools/texture-upscale` (ROADMAP Known Issue "Offline
   texture-set upscale finalization").
 - **TXS-NG-006.** Reading the original games' INI texture-quality settings.
-  Redux does not honour Oblivion's `iTexMipMapSkip`, the keys the GECK wiki
-  lists for Fallout: New Vegas (§1) or any other title's INI texture-quality
-  key; the budget setting replaces them (TXS-BUD-005, §6 row 1).
+  Redux does not honour `iTexMipMapSkip` (Oblivion's and Fallout: New Vegas's
+  texture-quality setting, §1), `iTexMipMapMinimum` or any other title's INI
+  texture-quality key; the budget setting replaces them (TXS-BUD-005, §6
+  row 1).
 
 ---
 
@@ -835,3 +895,4 @@ published, and streaming is on by default for every in-scope game.
 | 10 | 2026-11-25 | Owner choices after moving-camera measurements with temporary timers: reads in flight count against the budget (TXS-BUD-008, #7417); a streaming CPU ceiling of 2.0 ms mean and 4.0 ms p99 and a frame-period limit of 1.05 times streaming-off (TXS-PERF-001, -002, A12, A13), both due in Phase 4; the telemetry that makes them measurable (TXS-TEL-005); the moving-route terms; §1's verify item recorded as filed (#7418) | — |
 | 11 | 2026-11-25 | Revision 10's text approved: TXS-BUD-008 and its place in Phase 3, TXS-TEL-005, TXS-PERF-001 and -002 with the reference machine and median-of-three rule, A12, A13, and the read-in-flight, moving-route, steady-frame, frame-period and streaming-CPU-time terms | owner: approved |
 | 12 | 2026-11-26 | Claims about HEAD updated after #7417 (`612bb68a8`): TXS-BUD-003, -004 and -008 met; §3.3 row 8; A10's probe changed, A10 not passed. No requirement changed | — |
+| 13 | 2026-11-28 | #7418: §1 records the shipped values of `iTexMipMapSkip` and `iTexMipMapMinimum`; `iTexMipMapSkip` is Fallout: New Vegas's texture-quality setting on third-party sources; what its number counts, and everything about `iTexMipMapMinimum`, are declared gaps, so §1 has no open **Phase 0: verify** item. TXS-NG-006 names the keys; no requirement changed in meaning | — |
