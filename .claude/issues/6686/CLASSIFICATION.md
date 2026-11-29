@@ -156,3 +156,78 @@ The 2026-11-15 tech-debt audit (TD9-2026-11-15-02) found four scans written afte
 | `detection/tick.rs` | `get_detection_level_toward_the_player_answers_the_real_level` (last line only) | input | *Read.* A behavioural test that ends with an `include_str!("../boot/world.rs")` check that boot installs `SightQuery(crate::detection::detects)`. **Candidate:** assert the installed resource on a world built by boot's own constructor, or drop the line (the behavioural part already runs `detects`). Deferred with the row above. |
 | `crates/video/src/lib.rs` | `every_reader_thread_runs_under_the_decoder_guard` | syntax → **replaced** | #6959 made `spawn_reader` the one reader spawn site (it always runs `guard_decoder`); the 260-byte window scan became `spawn_reader_is_the_only_reader_thread` (one named-thread spawn, inside `spawn_reader`), and `a_decoder_panic_ends_the_movie_as_failed` now runs the production spawner. |
 | `crates/audio/src/tests.rs` | `the_movie_hold_skips_sounds_already_stopping` | device/data | *Read.* Slices `world.rs` for the `.filter(|sound| !sound.stop_issued)` in `hold_for_movie` / `release_movie_hold`; the doc states that the runtime form needs an audio device. Outside this binary-crate record's scope; noted here so the next audio scan pass finds it. |
+
+## Seventh pass — the last candidates and everything added since the sixth (2026-11-28)
+
+**Census.** Keyed by enclosing function (a line-text match misreports repeated lines), `dc775c530` → `71a97bfc5`
+added reads in 27 functions and consts of `byroredux/src` that had none or fewer. Unlike passes 2-4, each new test
+was **read** (the long ones, `bgsm_merge` and `terrain_patches_tuning`, only at the sites that read a file and
+their surroundings), apart from the `boot/schedule` concat rows.
+
+### Replaced
+
+| Test (before) | Was | Now | Injected fault that fails it |
+|---|---|---|---|
+| `systems/sandbox.rs::sandbox_scratch_clears_every_field_every_frame` (7389564c4) | searched the system for `scratch.*.clear()` | `sandbox_scratch_holds_only_the_current_frame`: one scratch runs two worlds (the fixture #3354's test had since built) | dropping either `clear()` leaves 2 rows on frame 1 |
+| `zup_yup.rs::rotation_zup_to_yup_quat_calls_the_refr_dispatcher_not_the_plain_helper` (ff80e26a3) | searched the wrapper for the dispatcher's name | `rotation_zup_to_yup_quat_follows_the_rotation_mode`: a child process running only this test sets modes 1-3 (the mode is a process-wide atomic) | the wrapper calling the plain helper fails at mode 1 |
+| `main.rs::every_bench_gpu_bracket_reaches_the_overlay_rows_and_the_hitch_line`, #7386 (e8b7a4ab6) | parsed `metrics.rs` and `debug.rs` | same name: each bracket gets its own time; `metrics_sample_system` and `gpu_breakdown` run and are read back by name | `far_sun` row renamed; `far_sun=` token renamed; `composite` row reading the bloom field (the scan passed this one) |
+| `app_events.rs::the_quit_poll_asks_whether_a_save_is_still_queued_before_shutting_down`, #7353 (f78a9e34e) | read the decision and the poll as text | decision half runs `graceful_exit_due` (`the_quit_is_due_only_when_requested_and_no_save_is_queued`); poll half stays a pin (needs an `ActiveEventLoop`), now over production text | decision ignoring the queue; poll not calling the decision |
+| `boot/registries.rs::the_boot_sweep_names_every_temp_file_kind_the_engine_creates`, #7366 (230f84e16) | two of its three asserts searched `crates/video/src/lib.rs` | `byroredux-video`'s `the_boot_sweep_reclaims_the_soundtrack_wav_by_its_published_kind` writes a WAV through `Soundtrack::new` and has the reclaim function recognise its name; the boot call's argument stays a pin | creator extension changed; constructor stem changed; sweep list emptied |
+
+The two older candidates the fourth pass left waiting on a fixture are the first two rows.
+
+### The sixth pass's deferred `detection` rows: kept
+
+| Test | Class | Reason |
+|---|---|---|
+| `detection/sight.rs::the_detection_module_is_the_only_caller_of_the_line_test_and_the_range` | syntax | "No other caller" has no runtime form. It matches whole-file text, so a comment that spells a needle fails it: noisy, but it cannot pass wrongly on that account. A `syn` walk would be hardening, not a replacement. |
+| `detection/tick.rs` (last line: boot installs `SightQuery(detects)`) | syntax (boot wiring) | The behaviour runs in the same test. The one way to run the wiring is `build_world`, which reads the launch defaults and settings of the machine it runs on, the environment and archive arguments, so a test of it is not hermetic. |
+
+### New since the sixth pass: not replaced
+
+| File | Test(s) | Class | Basis |
+|---|---|---|---|
+| `boot/schedule/mod.rs` | the new `*_SRC` consts and `build_scheduler_reports_zero_access_conflicts` rows | input | Sources for `acquisition_scan`, as in pass 1. |
+| `scheduler_access_tests.rs` | `NPC_RUNTIME_RS` const | syntax | Size pin. |
+| `streaming_tests.rs` | the `tree_lod_legacy` row | syntax | Same test as pass 3. |
+| `app_frame.rs` | `the_budget_is_set_before_the_wanted_pass_and_changes_flush_after_the_reads` | device/data | Order inside `render_one_frame`. |
+| `texture_streamer.rs` | tail of `material_map_roles_receive_a_wanted_level` | device/data | The helper runs; the tail pins that `compute_wanted`, which takes a `&VulkanContext`, calls it. |
+| `cell_loader/load_order.rs` | `the_reference_loader_discards_stale_caches_before_building_them` | device/data | Order inside the reference loader. |
+| `cell_loader/relocated.rs` | `relocated_logical_stubs_spawn_through_the_script_attaching_helper` | device/data | Doc: needs a loaded cell index and load order. |
+| `npc_spawn/resumable/mod.rs` | `both_kf_skeleton_routes_settle_the_accumulation_root_first` | device/data | Doc: both routes need a GPU. |
+| `npc_spawn/tests.rs` | tail of `an_oblivion_index_builds_the_ruleset_and_the_fatigue_and_magicka_regen_lanes` | device/data | The builders run; the tail pins the loader's calls. |
+| `save_io/live_reload_tests.rs` | tails of the `day_blocks`, `profile_difference` and `profile_captured_before_the_reload` tests | device/data | The helpers run; each tail pins a step of `execute_pending_save_loads` (pass 2). |
+| `save_io/live_reload_tests.rs` | `notify_player_is_only_ever_called_for_a_failed_load` | syntax | Every call site follows a `log::error!`: a rule about all callers. |
+| `asset_provider/tests/starfield_material_opacity.rs`, `starfield_material_pbr.rs` | the "no later stage assigns this role" tails | syntax | The merge runs; the tail says no other writer exists, across spawn paths that need a device. |
+| `cell_loader/lod_support.rs` | `every_holed_lod_ring_routes_staleness_through_keys_with_stale_holes` | syntax | Which function each ring calls (pass 4's row for this file). |
+| `combat.rs` | `melee_hit_producers_resolve_resistance_before_the_events_guard` | syntax (lock order) | Pass 2's reasoning. |
+| `combat.rs` | `every_rule_row_installer_documents_its_own_model` | prose | Doc comments are the subject. |
+| `commands_tests.rs` | `only_number_arguments_use_the_decimal_first_parser` | syntax | Enumerates every call site in the command tree. |
+| `asset_provider/tests/bgsm_merge.rs` | `every_parsed_sidecar_field_is_merged_or_in_the_ledger` | syntax + prose | Field completeness against reads and a comment ledger. |
+| `systems/request_drain_tests.rs` | `every_pattern_b_table_row_has_a_drain_test` | prose + syntax | A doc table against the drain tests' cases. |
+| `asset_provider/terrain_height.rs` | `the_cache_writer_has_no_clobber_fallback` | syntax | The shared durable-writer pin (#5164). |
+| `save_io/serde_default_guard_tests.rs` | `save_type_sources`, `every_codec_registration_reaches_the_scan` | input + syntax | Source discovery for the shape guards, and a check that every codec call parses. |
+| `commands/terrain.rs` | `terrain_patches_tuning_goes_through_the_registry_and_stays_off_disk` | runtime read | Reads the settings file the command must not write. |
+| `cell_loader/fold_conformance_tests.rs` | `dump_fold` | runtime read | Reads its input lists; not a source scan. |
+
+### Rows the earlier passes never filled
+
+Pass 3 marked three files "not classified", and pass 4 counted only files *outside* passes 1-3, so its "every
+remaining file is classed" did not cover them. Their reading sites were **read** here, as were the other gaps found
+by checking every file of `byroredux/src` that reads a file against this record.
+
+| File | Test(s) | Class | Basis |
+|---|---|---|---|
+| `extensions/mod.rs` | `SOURCES` | input | Concat list. |
+| `extensions/mod.rs` | `the_commit_context_is_constructed_only_by_the_macro`, `guest_entry_snapshots_are_loaded_only_by_enter_guest`, `the_delivery_gate_and_log_drain_live_only_in_deliver`, `covers_every_production_file_in_the_directory` | syntax | "Built / called in one place" and concat completeness. (`sdk_input_action`, which pass 3 named, is the production function above the lists, not a test.) |
+| `npc_spawn/mod.rs` | `SOURCES` | input | Concat list. |
+| `save_io/serde_default_guard_tests.rs` | the shape fingerprint, the `serde(default)` guard and its exemption check | syntax | The subject is the declared shape and attributes of saved types; Rust cannot enumerate either at runtime. Discovery reads are inputs. |
+| `save_io/round_trip_tests.rs` | the removal-reconciler guard (#3488, #3793) | device/data + syntax | Each named reconciler is called from the load drain, which needs a `VulkanContext`; the second half enumerates every production removal site of a delta column. |
+| `material_translate.rs` | `env_mask_classifier_and_shader_literals_agree` | device/shader | Rust constants against literals in `triangle.frag`. |
+
+Pass 2's unread `prepare_groundcover_models` (L1217) holds no file read today; the `include_str!` mention near it
+is in a doc comment.
+
+**Standing limit.** No scan classed replaceable is left. Most rows of passes 2-4 are classed from the test's doc
+comment and name, not from its body; a row there is only as good as that doc. This pass found one such reason
+gone stale (`sandbox`, whose missing fixture had since been written).
