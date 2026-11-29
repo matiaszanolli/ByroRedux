@@ -1017,3 +1017,23 @@ fn every_lod_ring_gates_on_admission_and_never_caches_a_refusal() {
         }
     }
 }
+
+/// #7539 — only the shared full-detail path for uncached geometry counts
+/// latch skips for cell retries. The pure query just observes the gate.
+#[test]
+fn full_detail_prop_uploads_count_latch_skips_after_cache_lookups() {
+    let (_, prepare) = include_str!("cell_loader/spawn/mesh_instance.rs")
+        .split_once("fn prepare_mesh_upload_range(")
+        .expect("placement mesh upload preparation");
+    let (prepare, _) = prepare
+        .split_once("if fresh.is_empty()")
+        .expect("end of placement mesh preparation loop");
+    let positions = [
+        "acquire_cached(",
+        "acquire_matching_scene_mesh_with_fingerprint(",
+        "if !ctx.mesh_registry.admit_uncached_prop_upload()",
+        "fresh.push(",
+    ]
+    .map(|call| prepare.find(call).unwrap_or_else(|| panic!("missing placement upload call: {call}")));
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+}

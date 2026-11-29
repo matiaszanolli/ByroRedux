@@ -899,6 +899,16 @@ impl MeshRegistry {
         !self.scene_geometry_admission_closed && !self.prop_admission_closed
     }
 
+    /// Gate a fresh prop upload after cache lookups. Record a refusal when
+    /// the latch stops the caller before it reaches the uploader (#7539).
+    pub fn admit_uncached_prop_upload(&mut self) -> bool {
+        if self.prop_geometry_admission_open() {
+            return true;
+        }
+        self.scene_geometry_admission_rejections += 1;
+        false
+    }
+
     /// Whether [`GeometryAdmissionClass::Actor`] uploads may still be decoded
     /// and uploaded: closed by the global latch or by the actor tier's own.
     pub fn actor_geometry_admission_open(&self) -> bool {
@@ -1842,6 +1852,8 @@ mod refcount_tests {
     fn a_latched_prop_tier_rejects_and_counts_without_growing_the_pool() {
         use GeometryAdmissionClass::{Essential, Prop};
         let mut reg = small_pool_registry(1000, 4000);
+        assert!(reg.admit_uncached_prop_upload());
+        assert_eq!(reg.scene_geometry_admission_rejections(), 0);
         upload_as(&mut reg, Prop, 940).unwrap();
         assert!(upload_as(&mut reg, Prop, 30).is_err());
         let rejections = reg.scene_geometry_admission_rejections();
@@ -1849,6 +1861,12 @@ mod refcount_tests {
         assert!(upload_as(&mut reg, Prop, 3).is_err(), "even a tiny prop is turned away");
         assert_eq!(reg.pending_vertices.len(), before);
         assert_eq!(reg.scene_geometry_admission_rejections(), rejections + 1);
+        // #7539 — the cell loader skips fresh meshes before the upload call.
+        // Two subsequent skips must be visible to the cell retry counter.
+        assert!(!reg.admit_uncached_prop_upload());
+        assert!(!reg.admit_uncached_prop_upload());
+        assert_eq!(reg.scene_geometry_admission_rejections(), rejections + 3);
+        assert_eq!(reg.pending_vertices.len(), before);
         // Essential uploads are not affected by the prop latch.
         upload_as(&mut reg, Essential, 3).expect("essential still admitted");
     }

@@ -869,9 +869,9 @@ pub(super) fn prepare_mesh_upload_range(
                 bucket.push(fresh.len());
             }
         }
-        if !ctx.mesh_registry.prop_geometry_admission_open() {
+        if !ctx.mesh_registry.admit_uncached_prop_upload() {
             // Exact-content and path hits remain usable without growing the
-            // pool. Unseen geometry still obeys the unchanged admission cap.
+            // pool. Count skipped uploads toward the cell's refusal retry.
             continue;
         }
         fresh.push(FreshMeshUpload {
