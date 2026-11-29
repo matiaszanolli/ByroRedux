@@ -244,59 +244,73 @@ pub fn activate(profile: &[ProfilePlugin]) -> Activation {
         masters[position].dedup();
     }
 
-    // Cycles among the rest: an iterative three-colour walk, so a hostile profile cannot grow the stack.
-    {
-        #[derive(Clone, Copy, PartialEq)]
-        enum Mark {
-            New,
-            Open,
-            Done,
+    mark_master_cycles(&masters, &mut cause);
+    disable_dependents(&masters, &mut cause);
+    let (order, hoists) = hoist_order(&masters, &cause);
+
+    let disabled = cause
+        .into_iter()
+        .enumerate()
+        .filter_map(|(plugin, cause)| cause.map(|cause| Disabled { plugin, cause }))
+        .collect();
+    Activation { order, hoists, disabled }
+}
+
+/// Find master cycles using an iterative three-colour walk, so a hostile profile cannot grow the stack.
+fn mark_master_cycles(masters: &[Vec<usize>], cause: &mut [Option<DisableCause>]) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mark {
+        New,
+        Open,
+        Done,
+    }
+
+    let mut mark = vec![Mark::New; masters.len()];
+    for start in 0..masters.len() {
+        if mark[start] != Mark::New || cause[start].is_some() {
+            continue;
         }
-        let mut mark = vec![Mark::New; count];
-        for start in 0..count {
-            if mark[start] != Mark::New || cause[start].is_some() {
+        let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+        mark[start] = Mark::Open;
+        while let Some(&mut (node, ref mut next)) = stack.last_mut() {
+            let Some(&master) = masters[node].get(*next) else {
+                mark[node] = Mark::Done;
+                stack.pop();
+                continue;
+            };
+            *next += 1;
+
+            if mark[master] == Mark::New && cause[master].is_none() {
+                mark[master] = Mark::Open;
+                stack.push((master, 0));
                 continue;
             }
-            let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
-            mark[start] = Mark::Open;
-            while let Some(&mut (node, ref mut next)) = stack.last_mut() {
-                if let Some(&master) = masters[node].get(*next) {
-                    *next += 1;
-                    match mark[master] {
-                        Mark::New if cause[master].is_none() => {
-                            mark[master] = Mark::Open;
-                            stack.push((master, 0));
-                        }
-                        Mark::Open => {
-                            let from = stack.iter().position(|&(n, _)| n == master).expect("an open node is on the stack");
-                            let mut cycle: Vec<usize> = stack[from..].iter().map(|&(n, _)| n).collect();
-                            cycle.push(master);
-                            for &member in &stack[from..] {
-                                let member = member.0;
-                                if cause[member].is_none() {
-                                    // Each member reports the loop starting from itself.
-                                    let at = cycle.iter().position(|&n| n == member).expect("member is in the cycle");
-                                    let mut own: Vec<usize> = cycle[at..cycle.len() - 1].to_vec();
-                                    own.extend_from_slice(&cycle[..at]);
-                                    own.push(member);
-                                    cause[member] = Some(DisableCause::MasterCycle { cycle: own });
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                } else {
-                    mark[node] = Mark::Done;
-                    stack.pop();
+            if mark[master] != Mark::Open {
+                continue;
+            }
+
+            let from = stack.iter().position(|&(node, _)| node == master).expect("an open node is on the stack");
+            let cycle = &stack[from..];
+            for (at, &(member, _)) in cycle.iter().enumerate() {
+                if cause[member].is_some() {
+                    continue;
                 }
+                // Each member reports the loop starting from itself.
+                let own = cycle[at..].iter().chain(&cycle[..at])
+                    .map(|&(node, _)| node)
+                    .chain(std::iter::once(member))
+                    .collect();
+                cause[member] = Some(DisableCause::MasterCycle { cycle: own });
             }
         }
     }
+}
 
-    // Transitive dependents of a disabled plugin, to a fixed point. Each names the first disabled master it declares.
+/// Propagate disabled masters through their dependents, visiting masters in profile order on each pass.
+fn disable_dependents(masters: &[Vec<usize>], cause: &mut [Option<DisableCause>]) {
     loop {
         let mut changed = false;
-        for position in 0..count {
+        for position in 0..masters.len() {
             if cause[position].is_some() {
                 continue;
             }
@@ -309,10 +323,12 @@ pub fn activate(profile: &[ProfilePlugin]) -> Activation {
             break;
         }
     }
+}
 
-    // Order: profile order, each plugin preceded by any of its masters not yet placed (a post-order walk from each
-    // plugin in turn, masters in profile order). A master placed during the walk from a plugin it follows in the profile
-    // is a hoist ahead of that plugin.
+/// Place each enabled plugin after its masters, traversing roots and masters in profile order.
+/// A master placed during the walk from a plugin it follows in the profile is a hoist ahead of that plugin.
+fn hoist_order(masters: &[Vec<usize>], cause: &[Option<DisableCause>]) -> (Vec<usize>, Vec<Hoist>) {
+    let count = masters.len();
     let mut placed = vec![false; count];
     let mut order = Vec::with_capacity(count);
     let mut hoists = Vec::new();
@@ -337,13 +353,7 @@ pub fn activate(profile: &[ProfilePlugin]) -> Activation {
             }
         }
     }
-
-    let disabled = cause
-        .into_iter()
-        .enumerate()
-        .filter_map(|(plugin, cause)| cause.map(|cause| Disabled { plugin, cause }))
-        .collect();
-    Activation { order, hoists, disabled }
+    (order, hoists)
 }
 
 /// Whether the files at `a` and `b` hold the same bytes: true at once for one file under two spellings, false at once

@@ -187,6 +187,24 @@ fn a_master_cycle_is_disabled_not_looped_on() {
     assert!(activation.report(&profile)[0].contains("cycle: A.esp -> B.esp -> A.esp"));
 }
 
+#[test]
+fn overlapping_master_cycles_keep_each_members_first_report() {
+    // 0 → 1 → 0 is detected first. The walk then finds 0 → 2 → 3 → 0.
+    let masters = [vec![1, 2], vec![0], vec![3], vec![0], vec![2]];
+    let mut cause = vec![None; masters.len()];
+    mark_master_cycles(&masters, &mut cause);
+    assert_eq!(
+        cause,
+        [
+            Some(DisableCause::MasterCycle { cycle: vec![0, 1, 0] }),
+            Some(DisableCause::MasterCycle { cycle: vec![1, 0, 1] }),
+            Some(DisableCause::MasterCycle { cycle: vec![2, 3, 0, 2] }),
+            Some(DisableCause::MasterCycle { cycle: vec![3, 0, 2, 3] }),
+            None,
+        ],
+    );
+}
+
 /// An unreadable plugin is disabled with its dependents, and named with the error.
 #[test]
 fn an_unreadable_plugin_is_disabled_with_its_dependents() {
