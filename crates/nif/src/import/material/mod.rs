@@ -21,8 +21,8 @@ use super::mesh::GeomData;
 
 /// Intern a non-empty path through the engine's `StringPool` and return
 /// the resolved [`FixedString`] handle. Empty *and whitespace-only* inputs
-/// collapse to `None` — matches the pre-#609 `Option<String>` semantic where an
-/// empty path field meant "no texture for this slot".
+/// collapse to `None`: an empty path field means "no texture for this
+/// slot" (#609).
 ///
 /// Whitespace-only slot strings (`" "`, `"\t"`) on malformed / broken-exporter
 /// content would otherwise intern to `Some(sym)` and bind the magenta checker
@@ -85,10 +85,9 @@ pub(super) const DYNAMIC_DECAL: u32 = crate::shader_flags::fo4_slsf1::DYNAMIC_DE
 // Compile-time proof: any future shader-flags reshuffle that breaks
 // cross-era equivalence on the bits this module consumes will fail
 // the build, surfacing the drift before it reaches a renderer
-// regression. Pre-#592 the production path read FO4 properties
-// through Skyrim/FNV-labelled aliases by accident — the bit positions
-// happened to coincide. These const-eval assertions promote the
-// coincidence to a load-bearing invariant.
+// regression. This module's flag tests rest on bit positions that coincide
+// across eras, so these const-eval assertions make the coincidence a
+// load-bearing invariant (#592).
 const _: () =
     assert!(crate::shader_flags::fo4_slsf1::DECAL == crate::shader_flags::skyrim_slsf1::DECAL);
 const _: () =
@@ -113,8 +112,7 @@ const ALPHA_DECAL_F2: u32 = crate::shader_flags::fo3nv_f2::ALPHA_DECAL;
 /// numerically across every game-era) AND the FO3/FNV-only
 /// `Alpha_Decal` bit on flags2 (bit 21). The flags2 bit is crucial on
 /// blood-splat NoLighting meshes that don't set the SLSF1 decal bits
-/// (pre-#454 the NoLighting branch had no flags2 check and those
-/// rendered as opaque coplanar quads).
+/// (without the flags2 check those render as opaque coplanar quads, #454).
 ///
 /// **Must not be called on Skyrim+ or FO4 properties.** Bit 21 of the
 /// second flag word on those games is `Anisotropic_Lighting` (Skyrim and
@@ -291,11 +289,10 @@ pub(super) fn is_effect_lit_from_modern_shader_flags(
 
 // NOTE: there is no `SF_DOUBLE_SIDED` on the FO3/FNV
 // `BSShaderPPLightingProperty` / `BSShaderNoLightingProperty` flag
-// pair. Pre-#441 we tested `flags_1 & 0x1000` on both blocks as if
-// that bit meant Double_Sided (the Skyrim/FO4 `SkyrimShaderPropertyFlags2`
-// convention), but on the FO3/FNV `BSShaderFlags` enum that bit is
-// `Unknown_3` — a debug/crash flag with no backface meaning. flags2
-// bit 4 on FO3/FNV is `Refraction_Tint`, also not Double_Sided.
+// pair (#441). On the FO3/FNV `BSShaderFlags` enum, `flags_1 & 0x1000` is
+// `Unknown_3` — a debug/crash flag with no backface meaning — and flags2
+// bit 4, which is Double_Sided in the Skyrim/FO4
+// `*ShaderPropertyFlags2` convention, is `Refraction_Tint`.
 // Verified against nif.xml lines 6148–6218 (`Fallout3ShaderPropertyFlags1/2`)
 // vs. lines 6407+ / 6479+ for Skyrim and FO4 where the bit semantics
 // actually land.
@@ -321,8 +318,8 @@ const _: () = assert!(
 ///
 /// `NiTexturingProperty` / `NiMaterialProperty` meshes can opt out of
 /// vertex-color contribution entirely (`Ignore`) or route it through a
-/// different shader channel (`Emissive`). Pre-#214 the importer always
-/// used vertex colors as diffuse regardless of the stored mode.
+/// different shader channel (`Emissive`), so the stored mode decides whether
+/// vertex colors act as diffuse (#214).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(super) enum VertexColorMode {
@@ -364,8 +361,8 @@ impl VertexColorMode {
     /// colors feed terms the engine has just dropped — they become
     /// invisible. Collapse that to `Ignore` so the renderer's PBR
     /// pipeline skips the (`texColor.rgb * fragColor`) multiplication
-    /// that the fragment shader unconditionally applies. Pre-fix this
-    /// double-counted material colors on the rare LIGHTING_E meshes
+    /// that the fragment shader unconditionally applies. Applying them anyway
+    /// double-counts material colors on the rare LIGHTING_E meshes
     /// (Oblivion FX / a few statics).
     ///
     /// Other (vertex_mode, lighting_mode) combinations either route
@@ -386,12 +383,11 @@ impl VertexColorMode {
 /// Material properties extracted from a NiTriShape's property list in a single pass.
 ///
 /// Texture-slot path fields hold [`FixedString`] handles into the
-/// engine-wide [`StringPool`] (#609 / D6-NEW-01). Pre-fix every slot
-/// stored an `Option<String>` and re-allocated the path on every
-/// `MaterialInfo::clone` and every cell load — ~50 KB redundant heap
-/// per ~200-mesh interior cell. Now a clone is a refcount + copy of
-/// the symbol handle (4 bytes), and resolving back to a `&str` for the
-/// texture provider is a `pool.resolve()` call away.
+/// engine-wide [`StringPool`] (#609 / D6-NEW-01), so a `MaterialInfo::clone`
+/// copies 4-byte symbol handles instead of reallocating each path (owned
+/// `String` slots cost ~50 KB of redundant heap per ~200-mesh interior
+/// cell), and resolving back to a `&str` for the texture provider is a
+/// `pool.resolve()` call away.
 #[derive(Debug)]
 pub(super) struct MaterialInfo {
     pub texture_path: Option<FixedString>,
@@ -437,11 +433,10 @@ pub(super) struct MaterialInfo {
     /// parallax-occlusion mapping, gated on `BSShaderFlags` bit 11
     /// (`Parallax_Shader_Index_15`) or bit 28 (`Parallax_Occulsion`) —
     /// see [`Self::legacy_shader_type`] for the *separate* FO3
-    /// `BSShaderType` enum this doc previously conflated these flag
-    /// bits with (#2320: the numbers "3"/"7" here were never a real
-    /// `shader_type` value on either enum). Pre-#452 the importer
-    /// stopped reading at slot 2, so every Pitt / Point Lookout / Hoover
-    /// Dam parallax wall landed flat. See #452 / #2317.
+    /// `BSShaderType` enum, which these flag bits are not (#2320: "3" and "7"
+    /// are not `shader_type` values on either enum). Without slot 3, parallax
+    /// walls in the Pitt, Point Lookout and Hoover Dam render flat
+    /// (#452 / #2317).
     pub parallax_map: Option<FixedString>,
     /// Whether [`Self::parallax_map`]'s height values live in the texture's
     /// **alpha** channel rather than the usual `.r`.
@@ -511,10 +506,9 @@ pub(super) struct MaterialInfo {
     /// MultiLayerParallax inner-layer texture (`BSShaderTextureSet`
     /// slot 6). Sampled beneath the diffuse layer for ice / glass /
     /// crystal surfaces — paired with `multi_layer_inner_thickness` /
-    /// `multi_layer_inner_layer_scale`. Pre-#563 the importer never
-    /// read the slot, so Dragonborn DLC ice walls and modded glass
-    /// shaders silently lost their inner layer. See nif.xml
-    /// `BSLightingShaderType::MultiLayerParallax` ("Enables …
+    /// `multi_layer_inner_layer_scale`. Without this slot, Dragonborn DLC ice
+    /// walls and modded glass shaders silently lose their inner layer. See
+    /// nif.xml `BSLightingShaderType::MultiLayerParallax` ("Enables …
     /// Layer(TS7)") and #563.
     pub inner_layer_map: Option<FixedString>,
     /// Skyrim slot-2 soft/rim-light mask and slot-7 back-light map.
@@ -526,13 +520,11 @@ pub(super) struct MaterialInfo {
     /// `HeadWrinkles_n.dds`, `Gen2SkinHeadCrease_n.dds`,
     /// `SupermutantHeadCrease_n.dds`). Measured on `Fallout4 -
     /// Meshes.ba2` type-4 FaceTint properties: 79.8% non-empty
-    /// (981/1,229), all `_n` normals. Pre-#2999 `slot_to_role` skipped
-    /// slots 4/5 on the tint family for every game — a Skyrim
-    /// occupancy measurement (#1350) generalised to FO4, where it's
-    /// false. Routes to `MaterialTextureSet::wrinkle`, the same
-    /// canonical field the TXST decode path already populates
-    /// (`crates/plugin/src/esm/cell/support.rs`) — this closes the
-    /// NIF-import side of that same destination.
+    /// (981/1,229), all `_n` normals. `slot_to_role` skips slots 4/5 on the
+    /// tint family for Skyrim, where they are absent (#1350), but that
+    /// occupancy does not hold on FO4 (#2999). Routes to
+    /// `MaterialTextureSet::wrinkle`, the same canonical field the TXST decode
+    /// path populates (`crates/plugin/src/esm/cell/support.rs`).
     pub wrinkle_map: Option<FixedString>,
     /// How vertex colors should participate in shading. See #214 /
     /// `VertexColorMode`. Defaults to `AmbientDiffuse` — the value
@@ -603,12 +595,11 @@ pub(super) struct MaterialInfo {
     pub env_map_scale_consumed: bool,
     /// #4237 / FO3-D1-2026-09-11-02 — whether an authored FO3/FNV
     /// `Window_Environment_Mapping`/`Eye_Environment_Mapping` shader-flag
-    /// bit was seen on this mesh. Previously only fed `env_map_scale`'s
-    /// on/off gate (`legacy_env_map_scale`); a window authored with this
-    /// flag but a non-keyword-matching filename never reached
-    /// `classify_glass_into_material`, so it was misclassified as opaque
-    /// dielectric instead of glass. Same `_consumed` precedence gate as
-    /// `env_map_scale_consumed`.
+    /// bit was seen on this mesh. Besides gating `env_map_scale`
+    /// (`legacy_env_map_scale`), it reaches `classify_glass_into_material` as
+    /// `window_env_mapping`, so a window authored with this flag is classified
+    /// as glass even when its filename matches no keyword. Same `_consumed`
+    /// precedence gate as `env_map_scale_consumed`.
     pub window_env_mapping: bool,
     /// See [`Self::window_env_mapping`].
     pub window_env_mapping_consumed: bool,
@@ -667,9 +658,8 @@ pub(super) struct MaterialInfo {
     ///
     /// Used as the per-vertex color fallback when
     /// `vertex_color_mode == Ignore` or the mesh has no vertex_colors
-    /// array. Pre-#438 `extract_vertex_colors` walked the property list
-    /// a second time to re-read this value; caching here removes one
-    /// full scan per NiTriShape.
+    /// array. Cached here so `extract_vertex_colors` does not walk the property
+    /// list again to re-read it (#438).
     pub diffuse_color: [f32; 3],
     /// True when the mesh has no `NiSpecularProperty` or the property's
     /// enable flag (bit 0) is set. Many Oblivion/FNV matte surfaces
@@ -743,10 +733,9 @@ pub(super) struct MaterialInfo {
     /// (NPC face tints, gradient-driven palette swaps). Default 1.0
     /// = no scale — matches
     /// `BSLightingShaderProperty::material_reference_stub` (the FO4/
-    /// FO76+ material-reference stopcond) and, since #2589, the
-    /// `parse_skyrim` arm too (it never serializes this FO4+-only
-    /// field, so it now constructs the same neutral literal instead of
-    /// the `0.0` it used pre-#2589). #1241 / #2589 (SKY-D7-01).
+    /// FO76+ material-reference stopcond) and the `parse_skyrim` arm, which
+    /// never serializes this FO4+-only field and constructs the same neutral
+    /// literal (#1241 / #2589, SKY-D7-01).
     pub grayscale_to_palette_scale: f32,
     /// `BSLightingShaderProperty.fresnel_power` — FO4+ BSVER >= 130.
     /// Per-material Schlick exponent for the Fresnel rim term.
@@ -778,13 +767,12 @@ pub(super) struct MaterialInfo {
     /// Skyrim+ shader paths copy `uv_offset` / `uv_scale` directly off
     /// `BSLightingShaderProperty` / `BSEffectShaderProperty`, while the
     /// pre-Skyrim path picks the base-slot `TexTransform` on
-    /// `NiTexturingProperty`. Pre-#435 the NiTexturingProperty branch
-    /// gated on `has_material_data`, so a `NiMaterialProperty` listed
-    /// before `NiTexturingProperty` (the common Oblivion / FO3 / FNV
-    /// property order) silently dropped the texture-slot UV transform —
-    /// even though `NiMaterialProperty` carries no UV transform of its
-    /// own, the two flags are orthogonal. See audit
-    /// `AUDIT_NIF_2026-04-18.md` finding N06.
+    /// `NiTexturingProperty`. That branch must not gate on
+    /// `has_material_data`: in the common Oblivion / FO3 / FNV property order
+    /// `NiMaterialProperty` is listed first, and it carries no UV transform of
+    /// its own, so the two flags are orthogonal. Gating on it silently drops
+    /// the texture-slot UV transform. See audit `AUDIT_NIF_2026-04-18.md`
+    /// finding N06 (#435).
     pub has_uv_transform: bool,
     /// Set only by `apply_bs_lighting_shader` — a `BSLightingShaderProperty`
     /// (Skyrim+) was found for this material. `#1208`'s intent was to stop
@@ -820,13 +808,9 @@ pub(super) struct MaterialInfo {
     /// Maps to the Gamebryo `TestFunction` enum:
     /// 0=ALWAYS, 1=LESS, 2=EQUAL, 3=LESSEQUAL, 4=GREATER, 5=NOTEQUAL,
     /// 6=GREATEREQUAL, 7=NEVER. Default 3 (LESSEQUAL) — matches the
-    /// Gamebryo runtime default and the renderer's pre-#398 hardcoded
-    /// `vk::CompareOp::LESS` (close enough that everything depth-tested
-    /// strictly less still passes equal-depth co-planar geometry as
-    /// LESSEQUAL would). Pre-#398 the value was extracted into
-    /// `MaterialInfo` but never reached the GPU; sky domes / viewmodels
-    /// / glow halos that author non-default depth state z-fought
-    /// against world geometry.
+    /// Gamebryo runtime default. The authored value has to reach the GPU: sky
+    /// domes / viewmodels / glow halos author non-default depth state, and
+    /// under one fixed compare op they z-fight against world geometry (#398).
     pub z_function: u8,
     /// Forces wireframe rendering (polygon_mode = LINE). Set when a
     /// `NiWireframeProperty { flags: 1 }` block is present. Oblivion vanilla
@@ -892,22 +876,19 @@ pub(super) struct MaterialInfo {
     /// Rich Skyrim+ effect-shader (`BSEffectShaderProperty`) data —
     /// soft falloff cone, greyscale palette, FO4+/FO76 companion
     /// textures, lighting influence, etc. `None` for non-effect
-    /// materials. The parser already extracted every field; before
-    /// #345 the importer dropped all but `texture_path`, `emissive_*`
-    /// and `uv_*`. Now they ride through to the renderer (separate
-    /// dispatch hookup tracked at SK-D3-02).
+    /// materials. The importer carries this data through alongside
+    /// `texture_path`, `emissive_*` and `uv_*` (#345). Renderer dispatch is
+    /// tracked under SK-D3-02.
     pub effect_shader: Option<BsEffectShaderData>,
 
     /// FO3/FNV `BSShaderNoLightingProperty` soft-falloff cone. Four
     /// floats pulled from the parsed block when bsver > 26; on older
     /// Oblivion content they sit at the parser-side defaults. `None`
     /// when the material has no NoLighting backing.
-    /// Pre-#451 these four fields were silently discarded by the
-    /// importer even though the parser had captured them — FO3 UI
-    /// overlays, VATS crosshair, scope reticles, Pip-Boy glow, heat-
-    /// shimmer planes lost their angular falloff. Renderer dispatch
-    /// is follow-up work (tracked separately alongside the BSEffect
-    /// soft-falloff hookup under SK-D3-02).
+    /// `translate_material` turns the four fields into `EffectFalloff`, which
+    /// the draw reads only for `MATERIAL_KIND_EFFECT_SHADER` surfaces. It is
+    /// the angular falloff of FO3 UI overlays, VATS crosshair, scope reticles,
+    /// Pip-Boy glow and heat-shimmer planes (#451, #620).
     pub no_lighting_falloff: Option<NoLightingFalloff>,
     /// `NiStencilProperty` test/write state captured at import time.
     /// `None` when the material has no `NiStencilProperty`. The
@@ -921,10 +902,10 @@ pub(super) struct MaterialInfo {
     /// captured from `NiTexturingProperty.base_texture.flags` (Oblivion
     /// / FO3 / FNV statics) or `BSEffectShaderProperty.texture_clamp_mode`
     /// (Skyrim+ effects). Default `3 = WRAP_S_WRAP_T` (REPEAT/REPEAT)
-    /// matches Gamebryo's pre-clamp default. Pre-#610 the field was
-    /// dropped at every authoring site; the renderer hardcoded REPEAT
-    /// and CLAMP-authored decals / scope reticles / skybox seams
-    /// rendered with edge bleed. The `BsEffectShaderData` struct
+    /// matches Gamebryo's pre-clamp default. The authored mode has to survive
+    /// import: under a hardcoded REPEAT, CLAMP-authored decals / scope
+    /// reticles / skybox seams render with edge bleed (#610). The
+    /// `BsEffectShaderData` struct
     /// keeps its own `texture_clamp_mode` for back-compat (effect-
     /// shader-specific consumers route through that), but
     /// `extract_material_info` mirrors the value here so the
@@ -932,12 +913,11 @@ pub(super) struct MaterialInfo {
     pub texture_clamp_mode: u8,
     /// Set when a Skyrim+ `BSSkyShaderProperty` is the authoritative
     /// shader for this material — sky-dome / sun-glare / moon / star
-    /// meshes from `meshes/sky/*.nif`. Pre-#977 these meshes silently
-    /// imported with `texture_path = None` and rendered as the magenta
-    /// placeholder because the importer had no consumer for the type.
-    /// The renderer-side dispatch is follow-up work (sky materials must
-    /// bypass scene lighting and treat the diffuse sample as emissive);
-    /// until then the flag rides through as a structural marker.
+    /// meshes from `meshes/sky/*.nif`. Without an importer arm for that
+    /// property they import with `texture_path = None` and render as the
+    /// magenta placeholder (#977). The renderer-side dispatch is follow-up work
+    /// (sky materials must bypass scene lighting and treat the diffuse sample
+    /// as emissive); until then the flag rides through as a structural marker.
     pub is_sky_object: bool,
     /// Per nif.xml `SkyObjectType`: `0=Texture, 1=Sunglare, 2=Sky,
     /// 3=Clouds, 5=Stars, 7=Moon/Stars_Mask`. Selects which sky function
@@ -1123,10 +1103,9 @@ pub struct BsEffectShaderData {
     /// See #890.
     pub effect_palette_alpha: bool,
     /// `SLSF2::Effect_Lighting` (bit 30) — scene-lit `BSEffectShaderProperty`
-    /// surface. Pre-fix the renderer treats every effect shader as
-    /// purely additive; with this bit set the surface should receive
-    /// the cell's directional + ambient light modulated against
-    /// `base_color × base_color_scale`. Stage 2 wires the lit shading.
+    /// surface. A `BSEffectShaderProperty` is otherwise treated as purely
+    /// emissive; with this bit set `triangle.frag` gives the surface scene
+    /// lighting (`MAT_FLAG_EFFECT_LIT`, scaled by `lighting_influence`).
     /// See #890.
     pub effect_lit: bool,
     /// FO76 reflectance texture (BSVER == 155). Drives the surface's
@@ -1246,18 +1225,14 @@ impl Default for MaterialInfo {
             glossiness: 80.0,
             // BSLightingShaderProperty PBR scalars — defaults mirror
             // `BSLightingShaderProperty::material_reference_stub`
-            // (function name, not a line number — #2590 / SKY-D7-02:
-            // the prior line-number citation into the old single-file `shader.rs` had drifted onto
-            // unrelated struct-field docs since the #1279 three-arm
-            // parser split) so the no-author fallback is the same as
-            // the stopcond fallback. Since #2589 (SKY-D7-01), the
-            // `parse_skyrim` arm also agrees on `grayscale_to_
-            // palette_scale`/`fresnel_power` specifically — it used to
-            // construct those two FO4+-only fields as `0.0` instead of
-            // the neutral `1.0`/`5.0` every other arm/stub/default
-            // agrees on. `parse_fo4` / `parse_fo76_plus` read real
-            // authored bytes for every field here, so "the no-author
-            // fallback" only ever applies to `parse_skyrim` and the
+            // (function name, not a line number, which drifts — #2590 /
+            // SKY-D7-02) so the no-author fallback is the same as the stopcond
+            // fallback. The `parse_skyrim` arm agrees on
+            // `grayscale_to_palette_scale` / `fresnel_power` too: it constructs
+            // those two FO4+-only fields as the neutral `1.0` / `5.0` that every
+            // other arm, stub and default uses (#2589, SKY-D7-01). `parse_fo4` /
+            // `parse_fo76_plus` read real authored bytes for every field here, so
+            // "the no-author fallback" only ever applies to `parse_skyrim` and the
             // stopcond stub. See #1241.
             refraction_strength: 0.0,
             lighting_effect_1: 0.0,
@@ -1309,9 +1284,9 @@ impl Default for MaterialInfo {
             effect_shader: None,
             no_lighting_falloff: None,
             stencil_state: None,
-            // 3 = WRAP_S_WRAP_T per nif.xml — pre-#610 hardcoded
-            // default. Walker overwrites with the diffuse-slot value
-            // when the material's authoring source carries one.
+            // 3 = WRAP_S_WRAP_T per nif.xml. The walker overwrites it with the
+            // diffuse-slot value when the material's authoring source carries one
+            // (#610).
             texture_clamp_mode: 3,
             is_sky_object: false,
             sky_object_type: 0,
@@ -1358,11 +1333,9 @@ impl MaterialInfo {
             // #4433 — `specular` HAS inline NIF producers: `slot_to_role`
             // routes FO4 slot 7, FO76 slot 6 and Skyrim MSN slot 7 here, and
             // `apply_bs_lighting_shader` writes them into `specular_map`
-            // (#2998/#3085). The comment that used to sit above this line
-            // ("inline NIF shaders do not expose them") described the
-            // pre-#2998 world; the roles it still describes are `flow`
-            // (hard-coded `None` below) and the dedicated BGEM v21+ glass
-            // suite, which only the external material merge populates.
+            // (#2998/#3085). The roles with no inline producer are `flow`
+            // (hard-coded `None` below) and the dedicated BGEM v21+ glass suite,
+            // which only the external material merge populates.
             specular: self.specular_map,
             lighting_mask: self.lighting_mask_map,
             back_lighting: self.back_lighting_map,
@@ -1707,9 +1680,8 @@ pub(super) fn apply_alpha_flags(info: &mut MaterialInfo, alpha: &NiAlphaProperty
 /// provider can't resolve those anyway). See issue #131.
 ///
 /// The path is interned through the engine's [`StringPool`] (#609 /
-/// D6-NEW-01). Pre-fix this returned `Option<String>` via `to_string`
-/// on an `Arc<str>`; same path mentioned by N meshes in a cell paid
-/// N allocations even though the source was already shared.
+/// D6-NEW-01), so a path shared by N meshes in a cell is stored once
+/// instead of being copied into a new `String` for each.
 pub(super) fn tex_desc_source_path(
     scene: &NifScene,
     desc: Option<&TexDesc>,
@@ -1743,7 +1715,7 @@ mod legacy_pbr_translation_tests;
 mod legacy_is_pbr_tests;
 
 /// Regression tests for issue #345 — `BSEffectShaderProperty` rich
-/// material fields used to be dropped on import. The capture path is
+/// material fields must survive import. The capture path is
 /// covered by direct `capture_effect_shader_data` tests; full
 /// `extract_material_info` coverage requires a synthetic NIF and is
 /// blocked on test infrastructure (`NifScene` doesn't expose enough
@@ -1761,10 +1733,10 @@ mod effect_shader_capture_tests;
 mod emissive_source_tests;
 
 /// Regression tests for issue #343 — exhaustive ShaderTypeData dispatch.
-/// Previously only `EnvironmentMap` reached MaterialInfo; the remaining
-/// 8 variants (SkinTint, Fo76SkinTint, HairTint, ParallaxOcc,
-/// MultiLayerParallax, SparkleSnow, EyeEnvmap, None) were dropped. Each
-/// test exercises one arm of `apply_shader_type_data`.
+/// Every variant (EnvironmentMap, SkinTint, Fo76SkinTint, HairTint,
+/// ParallaxOcc, MultiLayerParallax, SparkleSnow, EyeEnvmap, None) must be
+/// handled on the way to MaterialInfo. Each test exercises one arm of
+/// `apply_shader_type_data`.
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)] // Tests seed one discriminator before dispatch.
 mod shader_type_data_tests;
@@ -1777,19 +1749,18 @@ mod secondary_slot_tests;
 
 /// Regression tests for #452 — `BSShaderTextureSet` slots 3/4/5 must
 /// reach the importer via both the FO3/FNV `BSShaderPPLightingProperty`
-/// path and the Skyrim+ `BSLightingShaderProperty` path. Previously
-/// the importer stopped at slot 2 so parallax walls rendered flat and
-/// glass/power-armor env reflections never bound.
+/// path and the Skyrim+ `BSLightingShaderProperty` path. Stopping at
+/// slot 2 renders parallax walls flat and never binds glass/power-armor
+/// env reflections.
 #[cfg(test)]
 mod texture_slot_3_4_5_tests;
 
 /// Regression tests for #441 — `SF_DOUBLE_SIDED = 0x1000` is NOT
-/// Double_Sided on the FO3/FNV `BSShaderFlags` pair. Pre-fix the
-/// importer marked every PPLighting / NoLighting mesh that happened
-/// to set flags1 bit 12 (`Unknown_3`) as two-sided, rendering
-/// foliage / hair / banner cloth with wrong backface culling. The
-/// Skyrim+ `BSLightingShaderProperty` path (flags2 bit 4) is
-/// unaffected.
+/// Double_Sided on the FO3/FNV `BSShaderFlags` pair. Reading it as such
+/// marks every PPLighting / NoLighting mesh that happens to set flags1
+/// bit 12 (`Unknown_3`) as two-sided, giving foliage / hair / banner cloth
+/// the wrong backface culling. The Skyrim+ `BSLightingShaderProperty` path
+/// (flags2 bit 4) is unaffected.
 #[cfg(test)]
 mod double_sided_tests;
 
@@ -1801,11 +1772,11 @@ mod fo4_shader_flag_tests;
 
 /// Regression tests for #337 (D4-NEW-01) — `NiStencilProperty` test
 /// state must round-trip into `MaterialInfo.stencil_state` so the
-/// silent drop at the importer boundary is closed. Pre-fix the walker
-/// only consumed `is_two_sided()`; the seven non-`draw_mode` fields
-/// were dropped on the floor. Renderer-side stencil pipeline variants
-/// stay deferred (depth-format dependency + per-`MaterialKind` variant
-/// rollout); see `pipeline.rs`'s cross-reference comments.
+/// whole state crosses the importer boundary, not only `is_two_sided()`:
+/// the seven non-`draw_mode` fields are carried too. Renderer-side stencil
+/// pipeline variants stay deferred (depth-format dependency +
+/// per-`MaterialKind` variant rollout); see `pipeline.rs`'s
+/// cross-reference comments.
 #[cfg(test)]
 mod stencil_state_capture_tests;
 
@@ -1821,8 +1792,8 @@ mod sky_water_shader_tests;
 /// Regression tests for #976 (NIF-D4-NEW-02) — `BSLightingShaderProperty`
 /// with a `.mat` (Starfield JSON material) or trailing-whitespace name
 /// must populate `material_path` via the shared `material_path_from_name`
-/// helper. Pre-fix the walker used an inline `.bgsm`/`.bgem` suffix check
-/// that dropped all `.mat` references.
+/// helper. An inline `.bgsm`/`.bgem` suffix check would drop every `.mat`
+/// reference.
 #[cfg(test)]
 mod lighting_shader_mat_tests;
 
@@ -1847,10 +1818,9 @@ mod water_shader_legacy_tests;
 /// `lighting_effect_1/2`, `subsurface_rolloff`, `rimlight_power`,
 /// `backlight_power`, `grayscale_to_palette_scale`, `fresnel_power`)
 /// must land on `MaterialInfo` and propagate through every mesh
-/// extractor into `ImportedMesh`. Pre-fix the walker captured the
-/// `emissive_*` / `glossiness` / `uv_*` / `alpha` neighbours but
-/// dropped these 7, so the parser's per-BSVER capture investment
-/// (#1175, #115, #403) never surfaced.
+/// extractor into `ImportedMesh`. Capturing only the `emissive_*` /
+/// `glossiness` / `uv_*` / `alpha` neighbours would leave the parser's
+/// per-BSVER capture of these (#1175, #115, #403) with nowhere to go.
 #[cfg(test)]
 mod lighting_shader_pbr_tests;
 
