@@ -507,3 +507,84 @@ render-pass / pipeline (writeback rides existing skinning).
   live.
 - `ragdoll <entity_id>` debug-server command (`byro-dbg` attach) — activate a
   ragdoll on a live actor.
+
+---
+
+## 8. Trees
+
+How the [SpeedTree Geometry PRD](../prd/speedtree-geometry.md)'s collision
+requirements (`TREE-COL-001`–`004`) are to be met. The generator is designed in
+[EXAL Trees](exal-trees.md). **Status**: PROPOSED (2026-11-28, PRD Phase 0);
+no tree has a collider today. Statements about the engine describe commit
+`a8ee65d44`.
+
+PHYSAL's other concerns translate Havok data a game authored. A `.spt` tree
+authors **no Havok body**: its collider is built by the engine from the tree's
+own definition, or read from an override model. It ends as the same canonical
+`CollisionShape` every static uses, so the solver side needs no tree code.
+
+### 8.1 No synthesized mesh collider (`TREE-COL-003`, from Phase 2)
+
+A `.spt` import has no collision shapes and a default
+`CollisionAuthoringSummary`, and `TREE` is in the Architecture render layer. So
+`missing_collision_fallback` answers `ArchitectureTriMesh`. Only the
+placeholder's alpha test keeps `render_geometry_can_collide` from building one.
+Generated **bark is opaque**: left alone, every bark mesh of every placement
+would get a triangle-mesh ghost collider.
+
+**Design:** every `.spt` import, placeholder included, declares its authoring so
+that `walk_through_by_authoring()` is true (no authored body, in the classic
+dialect these games use). The fallback then never runs for a tree, whether or
+not a trunk collider is added. A test imports a synthetic definition with opaque
+bark and asserts that no triangle-mesh collider is spawned.
+
+### 8.2 Sources, in order
+
+| Source | When | Evidence |
+|---|---|---|
+| **Override model** (`TREE-COL-002`) | a `.nif` in `meshes\trees\` with the model's stem | the [Construction Set wiki](https://cs.uesp.net/wiki/Tree), for Oblivion. Vanilla ships 17, all for models a `TREE` record names, in Oblivion and Shivering Isles; none in the Fallout 3 or New Vegas base mesh archive. Applying it on Fallout is an engine choice until #7463 settles it |
+| **Generated trunk** (`TREE-COL-001`) | otherwise, for a full tree | the same page: hulls come from the trunk's height and radius in the `.spt` |
+| **None** | a plant under the cut-off (`TREE-COL-004`) | the same page gives no number; the cut-off is proposed in [EXAL Trees §12](exal-trees.md#12-proposed-numbers-tree-ver-006) |
+
+The placeholder has no collider, as today.
+
+### 8.3 Generated trunk
+
+- **Shape:** capsules along the trunk's spine (`CollisionShape::Capsule`, whose
+  axis is Y; each segment of a leaning trunk carries its own rotation),
+  combined as a compound. One capsule for a straight trunk, more only where the
+  spine leaves it by more than the trunk radius (**engine choice**). Branches
+  and leaves never collide.
+- **Size:** the radius and height of the generated trunk, so collision follows
+  what is drawn. Which `.spt` settings the original uses, and what the
+  definition's own collision primitives (tags 12002, 12003, present in 11
+  files) are for, are open (#7463). The primitives are not applied until then.
+- **Height:** to where the trunk's radius falls below the cut-off, and never
+  above the first branching of the next level (**engine choice**).
+- **Wind:** the collider does not sway. The sway is a shear that leaves the
+  base fixed ([EXAL Trees §6.1](exal-trees.md#61-sway-a-shear-of-the-whole-instance)).
+
+### 8.4 Override model
+
+Only its collision is wanted: `import_nif_with_collision_and_resolver` returns
+the collision list beside the meshes, and no mesh from it is spawned or
+uploaded. This is a new route (none loads a model for its collision alone
+today). The pivot is the tree's base, as the wiki asks of the author. A model
+that yields no collision is reported, and the generated trunk is used.
+
+### 8.5 Placement, cost and reporting
+
+- Shapes stay in model space; the placement's scale is applied once, in
+  `collision_shape_to_parts`. It must not be baked into the shape as well.
+- Colliders are built per placement; no sharing between placements exists.
+  Densest fixtures place thousands of trees at the default radius
+  ([record census](../../crates/spt/docs/tree-record-census.md)). For scale, a
+  comment in `crates/physics/src/sync.rs` records that converting 15 941 bodies
+  took 859 ms, 851 of it building **triangle meshes** (not re-measured here).
+  Capsules need no mesh tree, but Phase 5 measures registration and step cost
+  at the densest fixture before the default changes.
+- The coverage report says, per tree model, which source gave the collider:
+  override, generated trunk, or none (under the cut-off, or why not).
+- `phys.census` and `phys.stats` show what is standing; no command lists one
+  reference's colliders today, and acceptance scenario 4 needs the report or
+  such a command to name the `meshes\trees` collider.

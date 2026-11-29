@@ -254,20 +254,21 @@ see §5 phase 5.
    sidecar. The voice cache counts these bytes toward its budget and accepts
    up to 1 MiB of lip data per response. `AudioWorld::dialogue_lip_sync`
    exposes the bytes and the current audio position for the active segment.
-   For the classic Fallout head path, the New Vegas LIP reader expands byte
-   runs and linearly interpolates the 16 authored phoneme values at 30 Hz,
+   For Fallout 3 and New Vegas, the LIP reader expands byte runs across the
+   timing fields and sample rows. It interpolates the 16 authored phoneme values at 30 Hz,
    including the clip's signed initial frame. It binds the named TRI
    difference morphs only when the vertex count and ordered triangle indices
    match the skinned head. The skinning pass uses those weights, and the
-   head returns to neutral as soon as the segment stops. The live pin covers
-   Doc Mitchell's head and greeting. Additional facial channels and other
+   head returns to neutral as soon as the segment stops. The live gate covers
+   Doc Mitchell and Gob. Additional facial channels and other
    LIP dialects remain open.
    [FaceGen SDK TRI layout](https://facegen.com/dl/sdk/doc/manual/fileformats.html#tri)
    [GECK phoneme IDs](https://geckwiki.com/index.php/ModifyFaceGen).
 
-   Live gate (`dt1-dialogue-layers.sh` leg 3):
-   the fresh-boot greeting resolves 1 segment / 5.0 s in
-   `maleuniquedocmitchell`.
+   The [live gate](../smoke-tests/dt1-dialogue-layers.sh) checks Doc Mitchell's
+   5.0-second greeting in New Vegas and Gob's 6.0-second greeting in Fallout 3.
+   Gob's Ogg and LIP are in `Fallout - MenuVoices.bsa`. The Fallout 3 route
+   verifies the neutral pose after playback and after closing the page early.
    **Two conventions, not one universal rule.** The above is FO3/FNV.
    Oblivion (#5526) authors 0 `VTCK` on its 2,482 NPC_ and 0 `VTYP` records,
    so there is no voice type to key on; its voices (`Oblivion - Voices1/2.bsa`:

@@ -1,412 +1,567 @@
-# EXAL — SpeedTree full rendering (branches, fronds, leaf cards)
+# EXAL — SpeedTree generator and tree rendering
 
-A focused sub-document of [`exal.md`](exal.md), in the same relation to it as
-[`exal-groundcover.md`](exal-groundcover.md) — EXAL owns the outdoors
-environment; this document owns the **tree** stratum above ground cover:
-trunks, branches, fronds, and canopy leaf cards decoded from `.spt`
-(SpeedTree) content. It does not own the distant tree/object LOD ring
-(`exal.md` §5, the `.bto`/`.btr` prebaked-asset system) — that already exists
-and stays exactly as it is; this document is what fills the near-field ring
-inside it with real geometry instead of a billboard.
+A sub-document of [`exal.md`](exal.md), in the same relation to it as
+[`exal-groundcover.md`](exal-groundcover.md): it owns the tree stratum above
+ground cover. The [SpeedTree Geometry PRD](../prd/speedtree-geometry.md) states
+the promise and the `TREE-` requirements. This document states how the engine
+means to keep them: the generator, the import shape, the ray-tracing boundary,
+wind, levels of detail and the resemblance tool. Trunk collision is designed in
+[PHYSAL](physal.md#8-trees); the distant tree ring stays with the
+[Distant LOD Completion PRD](../prd/distant-lod-completion.md).
 
-**Status**: PROPOSED (2026-08-23) — no code lands from this document by
-itself. Written per EX-14/15 (#2369) thread B's own instruction: get a design
-authority in place before Phase 2 code, the same order ground cover's Phase 0
-preceded its Phase 1.
+**Status**: PROPOSED (rewritten 2026-11-28, PRD Phase 0). No generator code
+exists. This rewrite replaces the 2026-08-23 design, which assumed the `.spt`
+held geometry to decode and left generation and tree collision out of scope.
+Statements about the engine describe commit `a8ee65d44`.
 
-**Current state, precisely**: `crates/spt` already ships a real `.spt` parser
-(`parse_spt`, TLV walker over the parameter section, ≥ 95% FNV-corpus
-acceptance) and a real *consumer* — but the consumer is deliberately just a
-billboard. Every tree in every loaded cell today is one yaw-facing alpha-cutout
-quad (`crates/spt/src/import/mod.rs`, `byroredux/src/systems/billboard.rs`).
-That's strictly better than the treeless baseline it replaced, and it is *not*
-a bug — the geometry-tail decode this document scopes was always deferred to
-"Phase 2," named but not attempted, in the importer's own doc comment. This
-document is that deferred design.
+Each statement about the data or the algorithm is one of:
 
----
+| Label | Meaning |
+|---|---|
+| **corpus** | A checked-in census tool shows it over the vanilla files |
+| **reading** | What a name lead or our own interpretation says; not verified. The generator may use it as **Provisional** (TREE-GEN-028) and Phase 2 tests it (TREE-VER-010) |
+| **choice** | An engine decision, with no claim about the original |
 
 ## 1. Why the billboard isn't enough, and why it's still worth keeping
 
-A billboard is the right *fallback*, not a defect to eliminate outright:
+Today every `.spt` tree is one camera-facing alpha-cutout quad showing the
+shipped whole-plant billboard (`50abc1c22`, not yet checked on screen). It has
+no volume up close, casts no believable shadow, does not block the player and
+turns with the camera. It stays: it is what a **Partial** or **Fallback**
+variant draws (TREE-GEN-010, -027), and the far tier is the same idea sized per
+record (§7).
 
-- It's what covers a `.spt` file that decodes past the parameter section but
-  still bails in the geometry tail (unknown/undictionaried tags — see §3).
-- It's what covers every tree at LOD distances where full geometry would be
-  wasted triangle budget for a few on-screen pixels — see §6.
-- It's the existing, working, tested path. Nothing in this document proposes
-  removing it; Phase 2 adds a *better* result when the geometry tail decodes
-  cleanly and falls back to exactly today's behavior when it doesn't.
+## 2. Where the engine stands
 
-What it costs, uncorrected: every tree in every screenshot from this session's
-showcase captures reads as "flat cardboard cutout," most visible from oblique
-angles, in dense forest (many overlapping flat cards read as a scribbly mess
-rather than volume), and up close (the single-quad silhouette is legible at
-conversational distance). That's the concrete, observed motivation — not a
-hypothetical one.
-
----
-
-## 2. The substrate that already exists
-
-No new parser architecture is required — this extends `crates/spt`, it
-doesn't replace it:
-
-- **The TLV parameter-section walker** (`crates/spt/src/{tag.rs, stream.rs,
-  scene.rs, parser.rs}`) is done and stays exactly as-is. `SptScene` already
-  exposes `bark_textures()`, `leaf_textures()`, `curves()` (BezierSpline wind
-  curves), `tail_offset` (byte offset where the parameter section ends),
-  `reached_eof`, and `unknown_tags`. Phase 2 reads past `tail_offset`; it does
-  not touch anything before it.
-- **Per-tree TREE-record parameters already flow through**
-  (`SptImportParams`): leaf texture override (`ICON`), silhouette bounds
-  (`OBND`, falling back to `MODB` bound radius, falling back to `BNAM`
-  billboard size — precedence already pinned by real corpus checks, see the
-  struct's own doc), wind sensitivity (`CNAM`, `Option<(f32, f32)>`), and the
-  source FormID (for deterministic per-tree phase/variation seeding). All of
-  these carry into Phase 2 unchanged; the geometry decode is additive to this
-  existing parameter set, not a replacement for it.
-- **The canonical `WindField` resource** (`byroredux/src/components.rs`,
-  landed for ground cover) already exists engine-wide:
-  `WindField { direction, speed, gust_amplitude, gust_frequency }`, sanitized
-  once at install time (`sanitize_wind`). Trees reuse the same resource ground
-  cover reads — no second wind system.
-- **Auto-instancing precedent** — the renderer's existing batching path
-  (referenced in the importer's own Phase 2 doc comment as #272) already
-  groups repeated draws of the same mesh; per-leaf-card billboards around one
-  canopy are exactly that shape (many small quads sharing one mesh/material).
-- **BLAS static/skinned split precedent** (`crates/renderer/src/vulkan/
-  acceleration/{blas_static,blas_skinned}.rs`) and the LOD-terrain BLAS
-  exclusion precedent (`IsLodTerrain`, `terrain_lod.rs`) are the two existing
-  answers to "how does new near-field geometry avoid becoming a BLAS-cost or
-  RT-budget problem" — §5 picks between them rather than inventing a third.
-- **The distant LOD ring** (`exal.md` §5, `.bto`/`.btr`) owns everything
-  *except trees* past the near-field ring boundary. #4913: on Skyrim the
-  `.bto` macro-meshes carry **no trees** — the tree tier is a separate
-  family (386 `.btt` quad files + 9 `.lst` species lists in `Meshes1.bsa`,
-  the `treelod` atlases in the texture archives; counted by
-  `probe_lod_corpus`), consumed by `cell_loader/tree_lod.rs` as its own
-  level-4 ring of crossed alpha-tested card pairs out to
-  `fTreeLoadDistance` (see `exal.md` §5). FO4/FO76 bake their trees into
-  the `.bto`, so the gap was Skyrim-only. Nothing here changes that
-  system's ring-separation invariant (§5.2's "full REFRs only inside
-  `radius_unload`" rule) — full tree geometry occupies the full-REFR side
-  of that boundary and a billboard quad the distant side; a `.btt` quad
-  whose footprint touches a resident full-detail cell is not drawn.
-
-### The binding constraint
-
-~~Same one ground cover names for itself: **the geometry-tail decode is
-genuinely unstarted, not merely unpolished.**~~ **SETTLED 2026-09-07
-(#3808) — the constraint was misidentified, and so were the numbers.**
-
-The 2026-05-09 log entry this paragraph cited converts `0x4E25` to 19989
-and `0x4E21` to 19985. Both are wrong by exactly 16: the values are
-**20005** and **20001**. 19985/19989 appear in zero of the 159 corpus
-files; 20001/20005 appear in all of them. Every restatement of the pair
-below inherited that error.
-
-The larger correction is that there is no geometry tail to decode. The
-region past `tail_offset` is this same TLV parameter stream continuing
-past `parser::TAG_MAX = 13_999`, and no `.spt` in the corpus is large
-enough to hold branch/frond/leaf geometry at any layout (largest file:
-8 793 B). See `crates/spt/docs/format-notes.md`, 2026-09-07, for the
-measurements. Phase 2's binding constraint is therefore a **parser** task
-(dictionary the 14 000–22 000 tag bands, fix the mid-payload desync), not
-a format-cracking one.
-
----
+- **Parse.** `parse_and_import_spt` runs inline on the main thread, from
+  `spawn_synth_child` for cells and during exterior apply: the streaming
+  pre-parse returns `PreflightDecision::SkipSpt`
+  (`byroredux/src/streaming/pre_parse.rs`). The loose `--tree` route
+  (`byroredux/src/scene/nif_loader.rs`) has no `TREE` record.
+- **Cache and sharing.** The cache key is model path plus `TREE` FormID
+  (`spt_cache_key`). Placements share one `CachedNifImport`, its mesh handles
+  (`acquire_cached` on key and submesh) and so one static BLAS per mesh. A
+  placement's position, rotation and scale sit on its root entity.
+- **Wind.** The billboard system bends each card on the CPU from the shared
+  `WindField`. Every tree gets the same fixed response, `Some((1.0, 0.0))`
+  (`cell_loader/references/import.rs`); no `CNAM` word is read for it.
+- **Collision.** None. A `.spt` import has no collision shapes and default
+  collision authoring, and `TREE` is in the Architecture render layer, so
+  `missing_collision_fallback` asks for a triangle-mesh collider; only the
+  card's alpha test stops it ([PHYSAL §8](physal.md#8-trees)).
+- **No near-field mesh level of detail** and no screen-door fade for static or
+  ray-traced instances were found.
 
 ## 3. Geometry-tail decode (the actual unknown)
 
-> **RESOLVED 2026-09-07 (#3808) — and resolved against this section's
-> premise.** There is no geometry in the tail to decode. Steps 1–2 below
-> ran as written; steps 3–5 have no subject. Full measurements:
-> `crates/spt/docs/format-notes.md`, 2026-09-07. In summary:
->
-> - **Step 2 refuted on its own terms.** `19985`/`19989` are mis-conversions
->   of `0x4E21`/`0x4E25`, off by 16; the real values are `20001`/`20005`.
->   The named values appear in 0 of 159 files.
-> - **The tail is this same TLV stream**, continuing past the walker's
->   `TAG_MAX = 13_999` cap. All 159 files carry already-dictionaried
->   parameter tags past `tail_offset`, and `tail_offset` itself lands
->   mid-payload in 46 % of them — it is a desync point, not a boundary.
-> - **Step 3 is unreachable**: the largest `.spt` in the corpus is 8 793 B,
->   below the cost of 274 vertices of position + normal + UV, for the whole
->   file. No vertex layout can be recovered because no vertices are stored.
-> - **Step 4's cross-check therefore cannot discriminate anything**, and
->   step 5's acceptance gate has nothing to gate.
->
-> This section's own closing paragraph asked for exactly this outcome to be
-> recorded rather than left to go stale — see the re-scoping note below it.
+**Resolved 2026-09-07 (#3808): no `.spt` holds geometry.** The earlier plan, in
+five steps, was to:
 
-Not answerable from source reading — needs the same iterative
-dissect-then-dictionary method `format-notes.md` already used successfully
-for the parameter section, restarted at `tail_offset` instead of byte 0:
+1. extend the recon tools past the walker's stop;
+2. confirm two candidate geometry-section tags, `19985` / `19989`. They were
+   mis-conversions of `0x4E21` / `0x4E25`, off by 16: the values are `20001` /
+   `20005`;
+3. recover a vertex layout. There is none to recover: the largest file in the
+   corpus is 8 793 bytes;
+4. separate branch geometry from leaf geometry;
+5. set an acceptance gate.
 
-1. **Extend (or fork) the `spt_transitions`/`spt_dissect` recon tools**
-   (`crates/spt`, `--features recon`) to start their scan at
-   `SptScene::tail_offset` instead of the file start, over the same
-   FNV/FO3/Oblivion corpus already proven to reach that offset cleanly.
-2. **Confirm or refute the two candidate markers.** If `19985`/`19989` are
-   real section tags (not float-data byte coincidences — `0x4E25`/`0x4E21`
-   both decode as plausible `f32` fractions too, so this needs the same
-   transition-distance cross-check that resolved the parameter section's
-   false-tag confounders, not a single dissection), they're the anchor for
-   a geometry-subsection walker mirroring the parameter TLV walker's shape.
-3. **Recover a vertex layout.** SpeedTree's public SDK generations (v3–v6,
-   spanning Oblivion through FNV/Skyrim's likely export era) are documented
-   third-party as position + normal + UV + (branch-only) wind-weight per
-   vertex, and indexed triangle lists per material/LOD tier — a plausible
-   starting hypothesis to test against the byte stream, **not** a layout to
-   assume without confirming stride/count fields in the actual bytes the way
-   the parameter section's payload-size table was built from measured modal
-   byte distances, not documentation.
-4. **Separate branch/frond geometry from leaf-card geometry.** SpeedTree
-   source content conventionally splits these into separate material-keyed
-   sub-meshes (bark texture vs. leaf texture); `SptScene::bark_textures()`
-   and `leaf_textures()` already return multiple paths per file in stream
-   order, which — once the geometry tail is walked — should cross-reference
-   against however many distinct geometry sub-blocks the tail contains. If
-   the counts don't line up, that's a real signal the layout hypothesis in
-   step 3 is wrong, not something to paper over.
-5. **Acceptance gate**, mirroring the parameter-section precedent exactly:
-   pick a real threshold (the parameter walker used ≥ 95% FNV-corpus
-   clean-parse) once real dissection data exists to calibrate it against —
-   not before. A file that doesn't clear the gate keeps using the billboard
-   fallback; that's the existing, working degrade path, not a new one to
-   build.
-
-This is the one genuinely open-ended item in this whole document. Everything
-in §4 onward assumes step 3 succeeds; if it doesn't (SpeedTree's tail format
-turns out to need per-version handling this codebase's three source games
-don't share, or turns out to be compressed/obfuscated rather than raw TLV),
-this document's Phase 2/3 need re-scoping, not silent abandonment — record
-that finding here rather than letting it go stale.
-
-### Re-scoping note (2026-09-07, #3808)
-
-Step 3 did not succeed, and not for either reason anticipated above: the
-tail is neither per-version nor obfuscated, it is plain TLV in the format
-this crate already walks — it simply contains no geometry. `.spt` is a
-procedural tree *definition* (parameters, BezierSpline curves, texture
-names such as `DefaultFrond.tga`), not a geometry container.
-
-So §4 (consuming decoded geometry), §5 (RT/BLAS boundary), §6's
-per-vertex wind weight, and §7's LOD chain all rest on a step that cannot
-be completed as specified. Three directions remain open; picking between
-them is a design decision, deliberately **not** made here:
-
-1. **Generate geometry from the parameters.** The honest equivalent of what
-   the source games do. Largest by far, and blocked on decoding the
-   14 000–22 000 tag bands into generator semantics.
-2. **Keep the billboard.** Already shipped, already the degrade path §3.5
-   names. Costs nothing and remains correct.
-3. **Source tree geometry outside `.spt`.** Skyrim+ bakes trees into NIFs
-   rooted at `BSTreeNode`, which `crates/nif` is already the home for;
-   whether that is reusable for pre-Skyrim content is its own question.
-
-What *is* unblocked and bounded: the tag bands past `TAG_MAX` are ordinary
-TLV, so raising the cap and dictionarying them by the same measured-modal
-method that built the current table is ordinary parser work — with the
-mid-payload desync fixed first, since a walker that stops inside a payload
-cannot be extended past the stop.
-
----
+The bytes past `parser::TAG_MAX` are the same tag stream continuing. With a
+table of tag shapes, all 159 vanilla files walk to their last byte
+([tag census](../../crates/spt/docs/tag-census.md), **corpus**). A `.spt` is a
+tree **definition**: settings, curves and texture names. Measurements are in
+[format notes](../../crates/spt/docs/format-notes.md). The owner chose on
+2026-11-28 to generate geometry from the definition (PRD §1).
 
 ## 4. Consuming the decoded geometry
 
-Once §3 produces real vertex/index buffers per tree:
+(The heading is kept because other documents link to it. The geometry is now
+generated.)
 
-- **Import shape**: extends `crates/spt/src/import/mod.rs`'s existing
-  `SptScene → ImportedScene` adapter. Reuses `byroredux_nif::import::
-  ImportedScene`/`ImportedMesh`/`ImportedNode` — the same types the
-  billboard fallback already produces, so `byroredux/src/scene.rs`'s spawn
-  path needs zero new code paths, exactly as the module doc for the current
-  billboard path already promises for this transition.
-- **Branch/frond mesh**: one `ImportedMesh` per bark-texture-keyed sub-block,
-  static (no skinning — trees don't animate a skeleton), normal `Vertex`
-  layout (`crates/renderer/src/vertex.rs`) — no new vertex format needed
-  *unless* §6's wind response turns out to require a per-vertex sway weight
-  the shader can't reconstruct procedurally (see §6's own note on this).
-- **Leaf-card mesh(es)**: per-leaf-card billboards positioned around the
-  canopy, keyed by `leaf_textures()`. Auto-instanced via the existing
-  batching path (#272) rather than one draw call per card — a mature canopy
-  can carry hundreds of cards, and that count needs to come from the actual
-  decoded data (§3), not be assumed.
-- **Material**: reuses the existing alpha-cutout leaf material
-  (`threshold 0.5`, two-sided) the billboard path already established as
-  correct for vanilla content; bark gets an opaque/two-sided-off material
-  keyed by `bark_textures()`.
+### 4.1 Library boundary
 
----
+The generator lives in `byroredux-spt`, which has no renderer dependency
+(TREE-GEN-011). Its input is a typed *TreeInputs*: the decoded definition, the
+`TREE` record's shape and appearance values, which textures resolved, one seed
+and a detail level. It carries **no name, path, FormID or content hash**, so the
+generator cannot branch on a model's identity (TREE-GEN-023), and no value read
+from a reference billboard (TREE-GEN-022). Its output is an outcome
+(Generated, Partial, Fallback with a reason) and, if there is geometry, the
+same `ImportedScene` / `ImportedMesh` types the placeholder returns, so no
+per-game renderer path is added (TREE-RND-001).
+
+A variant is at most three meshes: **bark** (opaque, single-sided closed
+tubes), **leaf cards** and, when enabled, **fronds** (both alpha-tested and
+two-sided, TREE-RND-003).
+
+### 4.2 Textures
+
+| Component | Source | Evidence |
+|---|---|---|
+| Bark | `textures\trees\branches\<file stem of tag 2000>.dds`; the tag stores an authoring path | **corpus**: all 49 distinct names ship ([foliage census](../../crates/spt/docs/foliage-census.md)). That the file is in that folder for all 151 models was checked 2026-11-28 by a script that is not checked in |
+| Leaves | the record's `ICON`, under `textures\trees\leaves\` (TREE-GEN-006) | **corpus**: all 145 distinct values resolve, while only 14 of 231 leaf-map names (4003) ship ([foliage census](../../crates/spt/docs/foliage-census.md)) |
+| Leaf region | quad *i* of tag 10002 for leaf map *i*; the whole texture when there is no quad (**choice**, 12 vanilla models) | **corpus**: card and quad aspect agree within 2 % for 462 of 478 leaf maps |
+| Fronds | a frond map (14002) that resolves, or a frond quad (10004) on a resolving `ICON` | TREE-GEN-031. No vanilla model has either for an enabled frond |
+
+Foliage and fronds exist only with a texture source (TREE-GEN-031). So **no
+vanilla model builds fronds**: the one with tag 13007 set (Fallout 3
+*sycamore01*) has no source. Frond geometry (TREE-GEN-004) can be tested only
+on synthetic definitions and mods.
+
+### 4.3 Variants and seeds
+
+- **Seeds** are the record's `SNAM` values, distinct and in authored order; a
+  record with none uses the definition's tag 2005 (**reading**, listed in `SNAM`
+  for 142 of 152 records; #7461).
+- **Which seed a placement gets** (**choice**, TREE-GEN-015): a fixed hash of
+  the placement's stable identity, `LoadOrderIdentity::pair` of the `REFR`
+  FormID (owning plugin and plugin-local object ID), modulo the seed count.
+  The stored `PlacedRef::form_id` and the placement's `FormIdPair.local` hold
+  the load-order-global number and **must not** be hashed. References expanded
+  from one collection share the outer `REFR` and so one seed.
+- **Where.** In `spawn_synth_child`, before the cache lookup. The cache key
+  becomes `spt_cache_key` plus the seed (TREE-GEN-021); the same key already
+  names the mesh handles, so variants never share buffers by accident.
+
+### 4.4 Off the main thread, in memory
+
+TREE-GEN-014 needs generation off the main thread; the PRD (Q5) keeps results
+in memory only.
+
+- **Exterior:** the `SkipSpt` seam in `pre_parse_cell` already has the record
+  index. It needs a record-and-seed task and a payload that is not a
+  `PartialNifImport`, and must not poison the negative cache (the reason for
+  the skip, #3735).
+- **Interiors and the loose route** parse synchronously today. They need to
+  submit to the same worker pool and spawn when the result arrives; this is
+  new.
+- A placement whose variant is not ready draws nothing new; it waits, as a NIF
+  placement waits for its parse. It never blocks the frame.
+
+### 4.5 Residency and shared limits
+
+Tree meshes share fixed engine limits with everything else:
+
+| Limit | Value at `a8ee65d44` |
+|---|---|
+| Static mesh vertex / index pool | 7 000 000 / 28 000 000, hard, with admission tiers (`pool_limits.rs`). Placed props are its bulk (its comment: FO4 at radius 4, 3.1 M of 6.4 M live vertices, plus 2.7 M of distant object quads). How much room is left for trees at the densest tree fixtures is unmeasured |
+| Static BLAS budget | a third of the free device heap, clamped to 256 MiB – 1 GiB; over budget a build is declined and rays miss that mesh |
+| Top-level instances | 262 144 |
+| Parsed-model cache | 2 048 entries by default |
+
+So variants are reference-counted like other meshes and freed with their last
+placement (TREE-GEN-025). Tree bytes have their own cap (TREE-GEN-024, §12):
+a variant that would pass it is not uploaded, its placements stay on the far
+tier, and the coverage report says so. Only placements near enough to draw
+geometry hold a variant resident. At the densest default-radius windows the
+records author at most 249 record–seed pairs on Oblivion, 5 on Fallout 3 and 7
+on New Vegas ([record census](../../crates/spt/docs/tree-record-census.md),
+**corpus**), so Oblivion alone sets the variant budget.
 
 ## 5. Ray-tracing boundary
 
-Same question ground cover's own §5 asks, different answer likely needed —
-tree branch/trunk geometry is comparatively low-poly per-tree (tens to low
-hundreds of triangles, not grass's per-blade-times-thousands density) and
-*does* want to cast real shadows and appear in reflections, unlike grass
-blades where the existing design deliberately defers full RT participation.
+Full trees are ordinary static instances: bark and leaf meshes each get a
+static BLAS and a top-level instance per placement, visible to shadow,
+indirect-light and reflection rays (TREE-RND-002, -006). Two instances per
+tree at the densest default-radius window is about 33 600, well inside the
+instance cap.
 
-- **Branch/frond/trunk geometry**: build a real BLAS, static-family
-  (`blas_static.rs`) — same treatment ordinary static-mesh REFRs already get.
-  No new acceleration-structure code needed; this is "a tree becomes a normal
-  RT-participating static mesh once its geometry is known," not a new GPU
-  path.
-- **Leaf cards**: worth a real design decision once §3's actual card count
-  per tree is known — hundreds of individual alpha-cutout quads in one BLAS
-  is a legitimate scratch-memory/build-time cost question `blas_static.rs`'s
-  existing capacity-aware rebuild batching (landed for the FO4 global-geometry
-  work) may already answer, or may need its own capacity margin tuned once
-  real numbers exist. Flagged, not decided — needs §3's data before this is
-  answerable, same "don't guess a number you can measure" posture the
-  ground-cover doc's own §11 open questions use.
-- **LOD-ring exclusion**: full tree geometry only exists inside the same
-  full-REFR ring `exal.md` §5.2 already gates ordinary statics on — a tree
-  and its `.bto`/`.btr` distant-LOD proxy never coexist, by the same
-  ring-separation construction ground cover's own §5 cites for its RT
-  boundary, not a new invariant to build.
+### 5.1 Material and mask
 
----
+The `TREE` translation step marks leaf and frond materials with a canonical
+**foliage** flag (a [NIFAL](nifal.md) material property, not a game branch).
+It selects:
+
+- the foliage visibility layer. Today only decals get
+  `VISIBILITY_LAYER_FOLIAGE`, and an alpha-tested `TREE` mesh falls into the
+  static-prop layer. Phase 4 must check every ray mask that has to see trees;
+- two-sided shading that keeps the bent leaf normals. Today a back face gets
+  `N = -N` (`triangle.frag`), which would also turn the outward bend inward.
+  For foliage, only the component along the card's face normal is reflected;
+  the in-plane bend stays;
+- the cutout rules below.
+
+### 5.2 Cutouts
+
+Static BLAS geometry is built opaque. A ray emulates a cutout by taking the
+closest hit, testing coverage and tracing again, at most
+`MAX_ALPHA_SKIP_LAYERS` (8) times. A crown is many card layers, so exhaustion
+is the normal case to design for (TREE-RND-008, -009):
+
+| Ray path | Today when the budget runs out | Required |
+|---|---|---|
+| Surface shadow (`traceShadowTransmittanceDetailed`) | goes on to the glass pass: **lit** | if the last skipped hit was foliage, return occluded |
+| Reflection (`traceClosestCoveredHit`) and water reflection | miss: sky or ambient | if the last skipped hit was foliage, return a foliage hit, not sky |
+| Indirect light | each hole spends a path segment; no sky term is added | already not unoccluded; measure the cost |
+| Volumetric sun (`sunRayBlockedAlphaAware`) | blocked | nothing |
+| `traceShadowBinary`, caustic shadows, local volumetric lights, interior sun | no cutout at all: a card is solid | conservative for TREE-RND-009 but against TREE-RND-008 for shadow rays. Phase 4 applies the cutout, or asks the owner to narrow RND-008 |
+| Window-portal and refraction queries | no coverage test | Phase 4 decides whether foliage is in their masks |
+
+The exhaustion rule keeps light from leaking through a crown at the price of
+over-darkening a thin one; the §12 test bounds both against an unlimited
+reference. If it cannot meet the bound, the alternatives are a larger budget
+for foliage hits only, or opacity micromaps (hardware that supports them skips
+transparent texels inside the traversal). Neither is chosen here.
+
+The translated renderer must not lower any non-tree ray budget (TREE-RND-005).
 
 ## 6. Wind response
 
-`SptImportParams::wind: Option<(f32, f32)>` (from TREE `CNAM`) already
-carries a per-tree wind-sensitivity pair through to the billboard path today,
-where it "modulates its response to the shared weather `WindField`" per the
-field's own doc comment — meaning some wind response already exists for the
-*billboard*. Phase 2 extends the same idea to real geometry:
+All wind comes from the one `WindField` (direction, speed, gust amplitude and
+frequency) that ground cover and water read. Two motions are drawn, and ray
+tracing treats them differently (TREE-RND-007).
 
-- **Trunk/branch sway**: a world-space vertex-shader displacement
-  proportional to height-above-trunk-base, driven by the same `WindField`
-  ground cover's blade shader samples (§8 of the groundcover doc) — same
-  technique, different geometry, no second wind system. `CNAM`'s
-  wind-sensitivity pair scales the response amplitude per tree; the source
-  FormID (`SptImportParams::form_id`) seeds a per-tree phase offset the same
-  way ground cover seeds a per-blade one, so a stand of the same tree species
-  doesn't sway in perfect lockstep.
-- **BezierSpline curves** (`SptScene::curves()`, already parsed as raw
-  `(tag, text)` pairs — `parse_bezier_spline_text` per `format-notes.md`'s
-  Phase 1.3 plan) are the more detailed, per-tree-authored wind-response
-  curve SpeedTree's own export pipeline produced — richer than the CNAM
-  pair alone. Whether the geometry-tail decode (§3) needs these curves to
-  place vertices correctly (i.e., they're structural, not just animation
-  data) or whether they're purely an animation-response input layered on
-  top of static geometry is itself one of §3's open questions, not assumed
-  here either way.
-- **No new vertex attribute, provisionally**: like ground cover's blade
-  bend, sway is computed procedurally from world-space vertex position
-  (height above the tree's root) rather than requiring a baked per-vertex
-  sway-weight attribute — avoiding any change to the shared `Vertex` layout.
-  This is a *default assumption*, flagged for revisiting once §3's real
-  vertex layout is known: if SpeedTree's own export format turns out to bake
-  a per-vertex wind weight (plausible — third-party SDK documentation
-  describes exactly this for branch geometry), reading and using that
-  authored weight would likely look more correct than a purely procedural
-  height-based approximation, and *would* need a vertex-format decision.
-  Not decided here; recorded so it isn't silently assumed away.
+### 6.1 Sway: a shear of the whole instance
 
----
+Each tree leans by a **horizontal shear about its base**: a vertex at height
+*y* above the base moves downwind by *s(t)·y*. It is applied to the placement's
+model matrix, and the same matrix goes to the top-level instance, so **the
+traced tree is exactly the drawn tree: offset 0**. It also gives
+TREE-WIND-001 directly: vertices at *y = 0* do not move, higher ones move
+more, downwind, and *s* grows with wind speed. *s(t)* takes its phase from the
+placement's stable identity (§4.3), so neighbours differ (TREE-WIND-003).
+
+Consequences Phase 5 must handle:
+
+- the ECS transform cannot express a shear, so it is applied where draw and
+  instance matrices are built, and culling bounds are padded by the largest
+  lean;
+- a sheared instance needs inverse-transpose normals. Ray hits use that path
+  only for skinned instances or `INSTANCE_FLAG_NON_UNIFORM_SCALE`; the raster
+  path needs the same check;
+- motion vectors follow from the previous model matrix, which already exists;
+- **temporal history risk:** a changed matrix marks an instance as moved, and
+  the lighting history is discarded where the previous occluder moved (at most
+  `RESTIR_MAX_MOVED_SURFACES`, 64, are listed). A swaying forest would do this
+  every frame. Phase 5 leaves sway below a threshold out of the moved set and
+  measures the resulting noise and ghosting.
+
+A shear cannot bend branches separately. Branch flexibility (6002, 6003) and
+the first level the wind moves (11002) stay **Decoded**, not applied.
+
+### 6.2 Leaf rock and rustle: vertex motion
+
+Each card rotates about two **card-local axes** through its pivot (**choice**;
+PRD §6 row 5): *rock* about the card's face normal, scaled by the record's Rock
+Speed, and *rustle* about the card's up axis, scaled by Rustle Speed
+(TREE-WIND-002; [Construction Set wiki](https://cs.uesp.net/wiki/Tree), which
+defines both against the camera axis). Angles come from tags 21000 and 21001
+(**reading**), capped so that no vertex moves farther than the §12 limit from
+its rest position.
+
+This motion is in the vertex shader only. The BLAS holds the rest pose, so:
+
+- **rays that start on a leaf start from its rest-pose position**, passed down
+  as a second world position. A leaf then cannot shadow itself against its own
+  undisplaced triangle, whatever the phase;
+- the crown's shadows and reflections show the rest pose; the drawn surface is
+  within the §12 limit of the traced one;
+- motion vectors need the previous phase, so the shader needs the previous time
+  and the wind values; neither was found in the camera uniform.
+
+**Card data** (**choice**, to confirm in Phase 5): the vertex format does not
+grow. The two terrain-splat fields (8 bytes) are zero off terrain and read only
+behind the terrain gate; for foliage materials they carry the card's face
+normal and the vertex's offset from the pivot, which the motion and the
+two-sided shading of §5.1 both need. Adding it means the usual shader-struct
+sync.
+
+**Self-shadow test** (TREE-RND-007): render one synthetic crown with a fixed
+sun at rest, then at several rustle phases at the largest amplitude. The sun
+visibility of foliage pixels must match the rest-pose result within the §12
+limit.
 
 ## 7. The LOD chain
 
-Unlike ground cover (which has no pre-existing LOD system to slot into),
-trees already have one half of theirs: `exal.md` §5's `.bto`/`.btr` distant
-proxy ring. This document only needs to define the *near* half:
+| Tier | Content | In the ray-traced scene |
+|---|---|---|
+| **Full** | all generated geometry | bark and leaf instances |
+| **Reduced** (TREE-LOD-003) | the same generator at a lower detail level: the highest branch level's tubes dropped, fewer sides per ring, half the leaf cards scaled up to hold the crown's area (**choice**) | its own two meshes |
+| **Far** (TREE-LOD-001) | the reference billboard on a yaw-facing quad, sized from the placing record under the TREE-VER-003 framing; the placeholder if no billboard resolves | as the billboard does today |
+| **Distant ring** | outside full-detail cells | owned by the Distant LOD PRD |
 
-| Tier | Content | Existing or new |
-|---|---:|---|
-| Near (this document, §3-§6) | Full branch/frond/trunk geometry + leaf-card canopy | New |
-| Mid (this document, deferred) | Leaf cards only, branches dropped — a cheaper stand-in before the imposter kicks in | New, **not** designed here — flag as a Phase 3 sub-step once §3 lands, the same way ground cover's own tier-3 layer was sequenced before its other LOD tiers |
-| Far | Today's billboard (`crates/spt/src/import/mod.rs`'s existing placeholder path) | Existing, unchanged — becomes the mid-distance tier instead of the only tier |
-| Distant | `.btr` terrain + `.bto` object proxies (`exal.md` §5) | Existing, unchanged — but #4913: on Skyrim this tier has **no trees** (the `.bto` macro-meshes bake none); the authored `.btt` family is consumed by the separate tree-billboard ring (#4913, `cell_loader/tree_lod.rs`). FO4/FO76 trees ride the `.bto` and are unaffected. |
+Reduced geometry is generated with the full variant from the same seed, so the
+two agree in shape. The full and reduced distances are settings (TREE-LOD-004),
+measured at the default full-detail radius (TREE-LOD-006).
 
-The mid tier is explicitly deferred rather than designed in this pass — it's
-a real question (does dropping branches first look better than dropping leaf
-density first?) that wants the same real-corpus/screenshot-comparison
-validation ground cover's own tier distances (§11.4 of that doc) are flagged
-as needing, and guessing it here would be exactly the kind of unverified
-threshold this project avoids elsewhere.
+**Transitions** (TREE-LOD-002) are new work, since no static screen-door fade
+exists. In a band around each distance the two tiers draw with complementary
+per-pixel dither patterns, and the top-level structure holds **exactly one** of
+them, switching at the band's middle: nothing is drawn or traced twice, and
+nothing disappears. Where the far tier meets the distant ring, height, width and
+base must agree within the §12 limit (TREE-LOD-005); on Oblivion the ring draws
+crossed cards from a 128-texel atlas tile per species.
 
----
+## 8. The generator
 
-## 8. Rollout order
+Determinism first (TREE-GEN-001): every random value comes from a fixed
+generator (SplitMix64, **choice**) in a **stream keyed by the branch's path**:
+variant seed, then the index at each level. Adding or reordering work at one
+branch therefore cannot reshuffle another, one thread and many give the same
+bytes, and no hash-map iteration order is used.
 
-Mirrors the ground-cover document's own phased structure (§9 there):
+Untrusted input (TREE-GEN-012): non-finite and negative counts are rejected,
+every count is clamped to the §12 variant budget before allocation, and every
+vertex is checked finite. Passing a budget ends as **Fallback** naming it
+(TREE-GEN-020).
 
-1. **Phase 2.1 — geometry-tail dissection** (§3). Research-only: recon tool
-   extension, dictionary-building, layout hypothesis testing. No engine code
-   changes. Exit gate: a confirmed vertex/index layout with a measured
-   corpus-clean-parse rate, or a documented reason it can't be recovered from
-   this codebase's three source games' export era.
-2. **Phase 2.2 — branch/frond import + static BLAS** (§4, §5's static-mesh
-   half). The `SptScene → ImportedScene` extension; trees render as real
-   opaque geometry, casting shadows and appearing in reflections. Leaf cards
-   still fall back to the existing billboard at this point — this phase is
-   deliberately narrower than "full tree," to get real geometry shipped
-   without also solving the leaf-card BLAS-cost question in §5.
-3. **Phase 2.3 — leaf-card canopy** (§4's leaf-card half, §5's leaf-card BLAS
-   decision made with real per-tree card counts in hand).
-4. **Phase 2.4 — wind response** (§6). Builds on the `WindField` plumbing
-   ground cover already established; can land any time after 2.2 lands real
-   vertex positions to displace.
-5. **Phase 3 — mid-distance LOD tier** (§7). Deferred design, sequenced last
-   because it needs 2.1-2.3's real geometry to compare against, the same way
-   ground cover's own Phase 3 (LOD chain) needed its scatter/blade phases to
-   exist first.
+### 8.1 Definition structure (corpus)
 
-Each phase, like ground cover's, plugs into the existing billboard path
-without changing its public shape — a `.spt` file that doesn't clear a given
-phase's acceptance gate keeps falling back exactly as far as it already does
-today.
+- The level count (1014) is `L` = 3, 4 or 5 in vanilla files. Blocks 0 …
+  `L−2` are branch levels, trunk first; block `L−1` is the **leaf block**.
+- Each block holds 6000–6017 once, between tags 1016 and 1017.
+- Tags 6010–6012 (first generation point, last, frequency) are stored **one
+  block early**: block *k−1* holds them for level *k*, and block `L−2` holds the
+  leaves'.
+- Curves parse as `BezierSpline a b c { n, n × 5 values }`: point *x* runs from
+  0 to 1, the third and fourth values form a unit vector, the fifth and `c` are
+  never negative.
 
----
+### 8.2 Curve readings (all **reading**, #7460)
 
-## 9. What stays out of scope
+| Item | Reading | Rival to test |
+|---|---|---|
+| Header `a b c` | value = `a + (b − a)·y(x) ± c·u`, `u` uniform in −1…1 | `a` base and `b` scale; `c` as a share of the value |
+| Point values | position `x`, value `y`, tangent direction, handle length of a cubic Bézier | piecewise linear through `(x, y)` |
+| `x` for a branch's length, radius, start angle, gravity, disturbance | where the branch leaves its parent, remapped from the generation range to 0…1 | position along the whole parent |
+| `x` for the profile curves 6003, 6006, 6017 | position along the branch itself | — |
+| Length and radius units | fractions of the size, tag 2006 (with 2007 as its spread) | absolute units |
 
-- **The distant LOD ring itself** (`.bto`/`.btr`) — `exal.md` §5 owns it
-  entirely; this document only decides what occupies the *near* side of that
-  boundary.
-- **Ground cover** — `exal-groundcover.md` owns grass/scrub; this document
-  stops at tree geometry, per that document's own §10 scope line.
-- **Tree collision.** Whether/how a decoded trunk gets a physics collider is
-  a separate question from rendering it — out of scope here, flagged for
-  whoever picks that up to consult this document's §4 for the geometry shape
-  once it exists.
-- **Interactive tree damage / destructible foliage.** Not a Bethesda-source
-  feature for the target game range; no reason to design for it.
-- **Per-species procedural variation beyond what `.spt` already authors.**
-  This document decodes and renders what SpeedTree's export already
-  contains; it doesn't add engine-side procedural tree generation.
+### 8.3 Settings the generator reads
 
----
+| Part | Tags (block of level *k* unless stated) | Reading |
+|---|---|---|
+| Size | 2006, 2007 | model height scale; world height also needs one global constant chosen on the tuning set (**choice**, #7459) |
+| Children | 6010, 6011, 6012 of block *k−1* | where along each parent level-*k* branches start and end, and how many |
+| Shape | 6004 length, 6005 radius, 6006 radius profile, 6007 start angle (degrees), 6001 gravity with profile 6017, 6000 disturbance | §8.4 |
+| Mesh | 6008, 6009 | ring vertices, rings per branch |
+| Bark | 6013–6016, 15002, 15003 | U and V tiling, absolute flags, random V offset, twist |
+| Flare (trunk) | 16003–16013 | radial lobes on the trunk base (TREE-GEN-003) |
+| Leaves | leaf block 6004; per leaf map 4004, 4005, 4002; `CNAM` | placement distance; pivot; card width and height (proportion **corpus**, scale a reading); orientation spread |
+| Fronds | 13002–13006, 14004–14008 | Phase 3; no vanilla source (§4.2) |
 
-## 10. Open questions requiring real-data verification
+**The unit of 6012 is open, and one reading is already doubtful.** Read as a
+count per parent branch, 104 of the 151 definitions would ask for more than
+100 000 leaves (median product 720 000; counted 2026-11-28 by a script that is
+not checked in). The candidate is a **total for the
+level**, shared among parents by their length; the leaf slot's values then run
+0 to 1 500 with a median of 200. A count per unit of parent length is the rival
+(**reading**).
 
-Same posture as the ground-cover document's own §11 — not answerable from
-source reading, each needs a real dissection/bench session before the phase
-that depends on it:
+### 8.4 Pipeline
 
-1. ~~**Are `19985`/`19989` real geometry-section tags, or float-data
-   coincidences?**~~ **ANSWERED 2026-09-07 (#3808): neither.** The decimal
-   conversions were wrong by 16 — the values are `20001`/`20005`, which do
-   occur in every file. And the region they sit in is not a geometry
-   section: it is this same TLV parameter stream past `TAG_MAX = 13_999`.
-   See §3's re-scoping note.
-2. ~~**What is the actual per-vertex layout…**~~ **MOOT (#3808)** — no
-   vertices are stored in any `.spt`; the largest file in the corpus is
-   8 793 B.
-3. ~~**Do bark/leaf texture-path counts line up with geometry sub-blocks?**~~
-   **MOOT (#3808)** — there are no geometry sub-blocks to count against.
-4. **Do BezierSpline wind curves affect geometry placement, or are they pure
-   animation-response data layered on static geometry?** (§6)
-5. **Does the export format bake a per-vertex wind weight**, and if so, does
-   using it look meaningfully better than the procedural height-based
-   approximation this document defaults to? (§6's own flagged note)
-6. ~~**What's a real per-tree leaf-card count?**~~ **NOT ANSWERABLE FROM
-   `.spt` (#3808)** — leaf cards are generated, not stored. Any figure would
-   have to come from a generator, once one exists.
-7. **Mid-distance LOD tier design** (§7) — genuinely deferred, not just
-   unmeasured; needs its own follow-up pass once near-field geometry exists
-   to compare degrade strategies against.
+1. **Trunk.** One branch from the origin, starting straight up. Its spine takes
+   `6009` steps. At each step the heading turns by gravity (toward world up for
+   a positive value; rival: downward), scaled by the gravity profile at that
+   point, and by disturbance as a random turn. Both need a global angle scale,
+   a listed choice. A ring of `6008` vertices is swept along the spine with
+   radius = radius curve × radius profile.
+2. **Each further branch level.** For each child: an attachment point in the
+   parent's generation range; an azimuth from a golden-angle sequence plus
+   jitter (**choice**); a start angle from the parent's tangent; then the same
+   sweep. A child's base radius is clamped to the parent's radius there
+   (**choice**).
+3. **Leaf cards.** Sites on the last branch level within the leaf generation
+   range, offset by the placement distance. Each card picks one leaf map
+   uniformly (**choice**), takes that map's quad, proportion and pivot, faces
+   away from its branch with a random tilt between `CNAM`'s minimum and maximum
+   leaf angles, and **keeps that orientation** (TREE-GEN-013). One card per
+   site (**choice**).
+4. **Leaf normals** (TREE-GEN-007, the angle rule PRD Phase 0 asks for;
+   **choice**): each corner's normal is `normalize(n + C·r̂)`, where `n` is the
+   card's face normal, `r̂` the unit vector in the card's plane from its centre
+   to the corner, and `C` the record's Leaf Curvature. Each normal then leans
+   `atan(C)` from `n`: 0 at `C = 0`, rising with `C`, always below 90°.
+   Vanilla values 2.0 and 2.5 give 63° and 68°. This follows the
+   [Construction Set wiki](https://cs.uesp.net/wiki/Tree), which says the four
+   normals are "multiplied outward" by the value; the formula is ours.
+5. **Ground and axis.** The trunk base ring is centred on the origin at height
+   zero (TREE-VER-014, -015).
+
+### 8.5 Decoded and not applied
+
+| Tags | Why |
+|---|---|
+| 2001, 2003, 9000s | the original's detail levels; ours come from §7 |
+| 3000–3002, 4000 | blossom placement; no blossom texture source is established |
+| 3007, 3008 | leaf collision culling; changes card count only |
+| 3009, 3010, and `CNAM` dimming | ray-traced occlusion darkens instead (PRD §6 row 3) |
+| `CNAM` Shadow Radius | canopy shadow effect not drawn (PRD §6 row 6) |
+| 6002, 6003, 11002, 22000 | per-branch wind bending; sway is a shear (§6.1) |
+| 8000s | the original's lighting materials; materials come from NIFAL |
+| 10003, 18005, 20002–20005 | billboard, self-shadow and composite textures |
+| 12002, 12003 | collision primitives; use open (#7463) |
+| 16002 | segment packing along a spine |
+
+**Not yet interpretable** (no lead, or no reading we can act on): 2002,
+3003–3006, 4001, 4006, 4007, 5000–5006, 14003, 18002–18004, 19002, 20003,
+20004. Mod definitions with tags the walker does not know end as Partial or
+Fallback naming the tag (TREE-DEC-010).
+
+## 9. What each parameter must change (TREE-GEN-002)
+
+On a synthetic definition, changing one setting must move the named property of
+level *k* in the stated direction and leave **every level below *k*
+byte-identical**. The last column names the block edited.
+
+| Setting | Property of level *k* | As the setting rises | Block edited |
+|---|---|---|---|
+| Branch count (6012) | number of level-*k* branches | more | *k−1* |
+| Placement, first (6010) | lowest attachment position along a parent | higher | *k−1* |
+| Placement, last (6011) | highest attachment position | higher | *k−1* |
+| Length (6004 header `a`, `b`) | mean branch length | longer | *k* |
+| Radius (6005 `a`, `b`) | mean base radius | thicker | *k* |
+| Taper (6006 value at the tip) | tip radius ÷ base radius | rises | *k* |
+| Start angle (6007) | mean angle between a child's first segment and its parent | wider | *k* |
+| Gravity (6001) | mean change in elevation from base to tip | rises | *k* |
+| Disturbance (6000) | mean turn per segment left after gravity's turn | larger | *k* |
+| Ring resolution (6008) | vertices per ring | more | *k* |
+| Length resolution (6009) | rings per branch | more | *k* |
+
+**The storage offset is what the second clause tests.** Count and placement for
+level *k* are edited in block *k−1*, whose own level must not change. A
+generator that read each level's own block would change level *k−1* and fail.
+For the trunk (*k = 0*), count, placement and start angle do not apply: there is
+one trunk. Directions are properties of **our** generator; for gravity and
+disturbance the direction is also a reading, and Phase 2's fit test may reverse
+it, which changes this table by a recorded row.
+
+## 10. Open questions
+
+1. ~~Are `19985` / `19989` geometry-section tags?~~ **Answered (#3808):** no
+   (§3).
+2. ~~What is the per-vertex layout?~~ **Moot:** no vertices are stored.
+3. ~~Do texture counts match geometry blocks?~~ **Moot.**
+4. **World height** — which of the definition's size, `BNAM`, `OBND` or `MODB`
+   fixes it (#7459, Phase 2). Until settled, the height check uses the PRD's
+   provisional target, and the generator never sees it. A candidate reading may
+   scale to a record field; the default scales from the definition's size.
+5. **Curves and reused leaf slots** (#7460, Phase 2), including the unit of
+   6012 above.
+6. **Fronds and per-placement seeds** (#7461, Phase 3).
+7. **How the original lights moving trees** (#7462, Phase 4).
+8. **Collision** (#7463, Phase 5; [PHYSAL §8](physal.md#8-trees)).
+9. **Ray rules under load:** whether the §5.2 exhaustion rule meets its bound,
+   and what the §6.1 history exemption costs in noise.
+
+## 11. Resemblance tool and metrics
+
+Headless, CPU-only and deterministic: it rasterises the generated meshes
+orthographically, discarding texels below alpha 0.5 (**choice**; it needs no
+GPU, so synthetic tests run in CI, TREE-VER-001, -004). The measures are those
+of `crates/spt/src/recon/silhouette.rs`, so the census that calibrated them and
+the tool share one definition.
+
+**Framing** (TREE-VER-003): the ground on the canvas's bottom edge and the
+trunk axis at its horizontal centre (**corpus**: ground on the bottom edge in
+156 of 157 reference images; for narrow trunks the base, not the outline,
+centres, 128 of 137 within 0.02). The canvas is square, and its side in world
+units comes from record data only: `OBND` height where present, else `BNAM`
+height. It is never fitted to the reference's opaque area.
+
+**Per-tree checks**, per variant:
+
+| Check | Definition |
+|---|---|
+| Height (TREE-GEN-008) | relative difference between the generated height and the target height |
+| Ground (TREE-VER-014) | height of the lowest vertex ÷ tree height |
+| Trunk axis (TREE-VER-015) | horizontal distance of the base ring's centre from the origin ÷ tree height |
+| Cover from every side (TREE-VER-007) | smallest ÷ largest opaque cover over the azimuths |
+| Textures (TREE-VER-008) | bark and every built component are textured |
+
+**Spread** (the recognition measure). Cut the canvas into `B` height bands and
+`2B` columns and take each cell's opaque share. The vector is the mean share per
+height band, followed by the mean per distance band from the trunk axis, both
+sides folded: `2B` numbers. Distance = Σ|a − b| ÷ Σ(a + b). A model's generated
+spread is the mean over every scoring seed and azimuth.
+
+**Recognition score** (TREE-VER-019): rank each model's own reference among all
+references not exempt, exact definition-and-image copies counted once. Report
+the rank, the best rank of the same species group, chance, the median and the
+share in the top five. **Self-recognition** (TREE-VER-020) runs first, before
+any reference is read: each model's scoring spread against one tree of every
+model, grown from a seed outside the scoring set.
+
+**Outline measures** (profile, height, width, crown base, cover) are reported,
+never pass rules ([billboard census](../../crates/spt/docs/billboard-census.md)).
+
+**Outputs:** per-tree results and ranks as a report; one review sheet per model
+(the reference beside every variant, in the reference framing and two further
+azimuths, TREE-VER-016); a record of every held-out computation with the
+generator version (TREE-VER-022, -023). The owner's verdicts live in a
+checked-in file with a SHA-256 of the judged full-detail positions, texture
+coordinates, indices and texture paths (TREE-VER-017, -018). A second checked-in
+tool writes the original-tree manifest (TREE-VER-024).
+
+## 12. Proposed numbers (TREE-VER-006)
+
+**Proposed, not approved.** No generated tree exists, so none of these has been
+tested. They must be in an owner-approved PRD row before the first comparison,
+and any later change needs another row. **Basis** says what each rests on;
+"choice" means nothing but judgement.
+
+### Per-tree checks
+
+| Number | Proposed | Basis |
+|---|---|---|
+| Height error | at most 15 % | the original's own pairs differ in height by 0.08 (season forms, 90th percentile) to 0.28 (near-twins, which differ in seed) |
+| Ground | lowest vertex within −3 % to +1 % of tree height | choice; a flared base may dip |
+| Trunk axis | base centre within 2 % of tree height | 128 of 137 narrow-trunked references centre within 0.02 of the canvas |
+| Cover ratio | smallest ÷ largest at least 0.5 | choice; the originals show one azimuth only |
+
+### Recognition and fit
+
+| Number | Proposed | Basis |
+|---|---|---|
+| Spread bands `B` | 8 | on the original's pairs, 8 and 12 bands rank near-twins best (median 9) |
+| Azimuths | 8, every 45° from 0° | choice |
+| Scoring seeds | engine seeds 1–8 | choice; fixed so no seed is picked after seeing a score |
+| Self-recognition seed | 9 | outside the scoring set |
+| Floor | held-out top-five share at least 25 % | chance is about 3 % with some 140 candidates; the original's own near-twins rank their partner in the top five 44–50 % of the time (9 pairs, one hard family) |
+| Fraction | at least 0.6 of held-out self-recognition | choice |
+| Fit test (TREE-VER-010) | seeds 1–8, paired; the named reading beats every rival by more than twice the standard error of the paired difference, in at least 6 held-out groups and at least two thirds of those where the setting varies; measure: spread distance unless another is named before the run | choice |
+
+### Budgets
+
+| Number | Proposed | Basis |
+|---|---|---|
+| Full variant | at most 16 000 vertices and 20 000 triangles (60 000 indices), 3 000 leaf cards, 4 000 branches | choice; Phase 2 reports real sizes |
+| Recursion | at most 8 levels | vanilla definitions have 3 to 5 (**corpus**); the margin is for mods |
+| Reduced variant | at most 4 000 vertices | choice |
+| Resident tree geometry (TREE-GEN-024) | at most 1 500 000 pool vertices and 256 MiB of vertex, index and BLAS bytes | choice: about a fifth of the shared pool, whose free room at the tree fixtures is unmeasured. 249 Oblivion shapes at full size would need about 4 M vertices, so only trees near enough to draw geometry hold it |
+| Default full distance | 8 192 units | at most 586 trees at the densest cell centre of the three games |
+| Default reduced distance | 16 384 units | at most 1 976 trees |
+| Frame cost (TREE-G-004) | full trees minus placeholders at each game's densest pose: at most 4.0 ms GPU and 1.0 ms CPU at 1280×720, FSR Quality, RTX 4070 Ti | **target**; no baseline has been measured |
+| Generation time | per variant, median at most 10 ms and worst at most 50 ms, off the main thread | **target** |
+| Added load (TREE-GEN-026) | main thread at most 2 ms per cell apply; initial default-radius load at most 500 ms longer | **target**, as PRD §9 allows |
+
+The distances are setting defaults, not pass limits.
+
+### Rendering, wind and collision tests
+
+| Number | Proposed | Basis |
+|---|---|---|
+| Cutout exhaustion (TREE-RND-009) | on a synthetic crown 24 cards deep, at most 1 % of foliage-lit pixels differ from an unlimited reference by more than 0.1 visibility; report the exhaustion rate and ray cost | choice |
+| Sway traced offset (TREE-RND-007) | 0 | §6.1 by construction; the test checks it |
+| Leaf motion limit | no vertex farther than 8 units from rest | choice, about 11 cm |
+| Leaf self-shadow test | at most 0.5 % of foliage pixels differ from the rest pose | choice |
+| Base-ring displacement (TREE-WIND-001) | at most 0.01 unit | exact up to rounding |
+| Neighbour phase (TREE-WIND-003) | two adjacent placements' lean differs by at least 5 % of the amplitude at the sample times | choice |
+| Far-to-ring handoff (TREE-LOD-005) | height and width within 5 %, base within 2 % of height | choice |
+| Collider cut-off (TREE-COL-004) | no collider when the generated trunk's radius × placement scale is under 8 units | choice, pending #7463 |
+
+Already fixed elsewhere: walk coverage 100 % (Phase 1 exit), generation
+coverage 100 % (TREE-G-001), ray-traced presence 100 % (PRD scenario 5), and
+the six exempt references (TREE-VER-009). Parameter coverage, check pass rates,
+approval rate, crown measures and the exhaustion rate are reported without a
+limit.
+
+## 13. Phases
+
+The [PRD §9](../prd/speedtree-geometry.md#9-delivery-sequence) owns the phase
+list. This document's parts land as: §3 and §8.1 in Phase 1 (decoding); §4, §8,
+§9 and §11 with four species in Phase 2; foliage for every model in Phase 3; §5
+and §7 in Phase 4; §6 and collision in Phase 5.
+
+**Out of scope:** the distant ring, ground cover, tree damage or felling, a
+SpeedTree runtime or SDK, and a branch-for-branch match with the original.
