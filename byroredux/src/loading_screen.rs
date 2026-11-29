@@ -569,10 +569,15 @@ fn pose_root(world: &mut World, root: EntityId, pose: &StagePose) {
 /// Every mesh handle in the stage subtree, via the shared guarded
 /// Children walk.
 fn collect_stage_mesh_handles(world: &World, root: EntityId) -> std::collections::HashSet<u32> {
-    let meshes = world.query::<MeshHandle>();
-    byroredux_core::ecs::collect_subtree(world, root)
+    // The hierarchy walker reads Children, which precedes MeshHandle in
+    // the debug-server walk. Finish the walk before taking the mesh guard.
+    let subtree = collect_subtree(world, root);
+    let Some(meshes) = world.query::<MeshHandle>() else {
+        return std::collections::HashSet::new();
+    };
+    subtree
         .into_iter()
-        .filter_map(|entity| meshes.as_ref().and_then(|m| m.get(entity)).map(|h| h.0))
+        .filter_map(|entity| meshes.get(entity).map(|h| h.0))
         .collect()
 }
 
@@ -736,6 +741,29 @@ pub(crate) fn retire_stage(
 mod tests {
     use super::*;
     use byroredux_plugin::esm::records::EsmIndex;
+
+    #[test]
+    fn stage_mesh_collection_walks_children_before_reading_mesh_handles() {
+        use byroredux_core::ecs::Children;
+
+        let mut world = World::new();
+        let root = world.spawn();
+        let child = world.spawn();
+        let sibling = world.spawn();
+        let unrelated = world.spawn();
+        world.insert(root, Children(vec![child, sibling]));
+        world.insert(root, MeshHandle(1));
+        world.insert(child, MeshHandle(2));
+        world.insert(sibling, MeshHandle(2));
+        world.insert(unrelated, MeshHandle(3));
+
+        // Seed the debug-server's order for BYRO_LOCK_ORDER_CHECK=1.
+        {
+            let _children = world.query::<Children>().unwrap();
+            let _meshes = world.query::<MeshHandle>().unwrap();
+        }
+        assert_eq!(collect_stage_mesh_handles(&world, root), [1, 2].into());
+    }
 
     #[test]
     fn cover_requires_presentation_and_a_ready_destination_frame() {
