@@ -115,6 +115,8 @@ fn weather_system_preserves_procedural_colors() {
             expected
         );
     }
+    // Released first: holding it across the lighting read records a lock order (#7473).
+    drop(sky);
     let cell = world.try_resource::<CellLightingRes>().unwrap();
     assert_eq!(cell.ambient, [0.15, 0.14, 0.12]);
     assert_eq!(cell.directional_color, [1.0, 0.95, 0.8]);

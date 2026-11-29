@@ -548,8 +548,6 @@ impl ConsoleCommand for EnvHealthCommand {
     }
 
     fn execute(&self, world: &World, _args: &str) -> CommandOutput {
-        // Resolve before taking the lighting guard below: the renderer's
-        // ground probe reads CellLightingRes to choose its search range.
         let fog_height = world
             .try_resource::<byroredux_core::ecs::ActiveCamera>()
             .and_then(|active| {
@@ -558,18 +556,19 @@ impl ConsoleCommand for EnvHealthCommand {
                     .map(|t| t.translation)
             })
             .map(|pos| (crate::render::fog_height_reference(world, pos), pos.y));
-        // Also before the guards: both read resources of their own. `froxel_open_sky` is the
-        // renderer's own test on the same sky parameters the frame is built from.
+        // `froxel_open_sky` is the renderer's own test on the same sky parameters the frame is
+        // built from.
         let froxel_open_sky = crate::render::sky::build_sky_params(world).froxel_open_sky();
         let haze_floor_now = crate::render::exterior_haze_floor_now(world);
         let aperture_dust = world
             .try_resource::<crate::fog::ApertureDustFloorApplied>()
             .and_then(|applied| applied.0);
-        // Sky before lighting: the weather system holds `SkyParamsRes` while it takes
-        // `CellLightingRes`, so the reverse nesting here closes a lock-order cycle.
-        let sky = world.try_resource::<SkyParamsRes>();
-        let lighting = world.try_resource::<CellLightingRes>();
-        let weather = world.try_resource::<WeatherDataRes>();
+        // #7473 — owned copies, so no guard on one of these is held while another is taken: the frame
+        // takes each pair of `CellLightingRes`, `SkyParamsRes` and `WeatherDataRes` (the last is
+        // read further down, alone).
+        let sky = world.try_resource::<SkyParamsRes>().map(|sky| (*sky).clone());
+        let lighting = world.try_resource::<CellLightingRes>().map(|lit| (*lit).clone());
+        let weather_present = world.try_resource::<WeatherDataRes>().is_some();
         let water_planes: Vec<WaterMaterial> = world
             .query::<WaterPlane>()
             .map(|query| query.iter().map(|(_, plane)| plane.material).collect())
@@ -582,7 +581,7 @@ impl ConsoleCommand for EnvHealthCommand {
                 "absent"
             },
             if sky.is_some() { "present" } else { "absent" },
-            if weather.is_some() {
+            if weather_present {
                 "present"
             } else {
                 "absent"
@@ -609,7 +608,7 @@ impl ConsoleCommand for EnvHealthCommand {
 
         // Evidence, not gates — see the module doc on why fog ordering is
         // reported rather than asserted.
-        if let Some(lit) = lighting.as_deref() {
+        if let Some(lit) = lighting.as_ref() {
             // EXT-D1-2026-09-29-02 — `BASE_FOG_STRENGTH` (0.8) scales the
             // medium's extinction at the frame boundary, so the value the
             // GPU integrates is NOT the stored medium's. Print both: tuning
@@ -642,7 +641,7 @@ impl ConsoleCommand for EnvHealthCommand {
             let floor = world
                 .try_resource::<crate::fog::ExteriorHazeFloor>()
                 .map_or(crate::fog::ExteriorHazeFloor::DEFAULT, |floor| *floor);
-            let exterior = lighting.as_deref().is_some_and(|lit| !lit.is_interior);
+            let exterior = lighting.as_ref().is_some_and(|lit| !lit.is_interior);
             lines.push(format!(
                 "env: haze_floor={:.6}/m (exterior only{}; base {:.6}/m, horizon gain {:.2})",
                 if exterior { haze_floor_now } else { 0.0 },
@@ -673,7 +672,7 @@ impl ConsoleCommand for EnvHealthCommand {
             use byroredux_renderer::shader_constants::{
                 INTERIOR_SHAFT_DUST_ALBEDO, INTERIOR_SHAFT_DUST_PER_METER,
             };
-            let (live, state) = match lighting.as_deref() {
+            let (live, state) = match lighting.as_ref() {
                 None => (0.0, "unknown: no cell lighting"),
                 Some(lit) if !lit.is_interior => (0.0, "inactive here: exterior"),
                 Some(_) if froxel_open_sky => (0.0, "inactive here: open sky"),
@@ -684,19 +683,18 @@ impl ConsoleCommand for EnvHealthCommand {
                 INTERIOR_SHAFT_DUST_ALBEDO,
             ));
         }
-        if let Some(sky) = sky.as_deref() {
+        if let Some(sky) = sky.as_ref() {
             lines.push(format!(
                 "env: sun dir=[{:.3}, {:.3}, {:.3}] intensity={:.3}",
                 sky.sun_direction[0], sky.sun_direction[1], sky.sun_direction[2], sky.sun_intensity,
             ));
         }
 
-        let findings = check_environment(
-            lighting.as_deref(),
-            sky.as_deref(),
-            weather.as_deref(),
-            &water_planes,
-        );
+        // `WeatherDataRes` has no `Clone`; its guard covers only the pure check.
+        let findings = {
+            let weather = world.try_resource::<WeatherDataRes>();
+            check_environment(lighting.as_ref(), sky.as_ref(), weather.as_deref(), &water_planes)
+        };
         if findings.is_empty() {
             lines.push("env: PASS".to_string());
         } else {

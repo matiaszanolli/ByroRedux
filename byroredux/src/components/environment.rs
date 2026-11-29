@@ -24,6 +24,7 @@ use std::collections::HashMap;
 /// staged-rollout marker — removed in lockstep with each shader-side
 /// consumer landing, so an unused-after-shader-lands field surfaces
 /// as a warning instead of silently growing dead.
+#[derive(Clone)]
 pub(crate) struct CellLightingRes {
     pub(crate) ambient: [f32; 3],
     pub(crate) directional_color: [f32; 3],
@@ -861,6 +862,7 @@ impl Default for WeatherSkyState {
 
 /// Sky rendering parameters from WTHR records (exterior cells).
 /// Stored as an ECS resource so the render loop can read it per-frame.
+#[derive(Clone)]
 pub(crate) struct SkyParamsRes {
     pub(crate) zenith_color: [f32; 3],
     pub(crate) horizon_color: [f32; 3],

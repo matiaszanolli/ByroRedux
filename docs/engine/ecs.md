@@ -733,8 +733,9 @@ not disjoint. Treat `PhysicsWorld` the way `StringPool` is treated at the
 tail of the main order.
 
 **Settled pairs.** Each direction below was fixed by a cycle the
-`BYRO_LOCK_ORDER_CHECK` lanes (core, scripting, the engine binary) caught, and
-lives otherwise only in a code comment at its site. A new gather that holds
+`BYRO_LOCK_ORDER_CHECK` lanes (core, scripting, the engine binary) caught (the
+two environment rows by an audit that read the code, #7473), and lives
+otherwise only in a code comment at its site. A new gather that holds
 both types takes them in this order; the lanes are what pin each pair, since a
 reversed pair aborts a debug build as soon as both sites have run (#7365).
 
@@ -749,6 +750,8 @@ reversed pair aborts a debug build as soon as both sites have run (#7365).
 | `FormIdComponent` | `FormIdPool` | Storage first, then the pool; a gather that held the pool across a `FormIdComponent` query closed the reverse cycle. |
 | `QuestStageState` | `QuestOwnScripts`, `QuestScriptInstances`, `PackageRegistry`, `TriggerOccupancyState` | The Papyrus VM runs under the quest write guards and its natives read these. So no holder keeps one while it reads quest state or evaluates a condition: the quest script check and the package passes copy what they need out first, and the trigger pass lifts its buffers out of the resource (#7471). |
 | `FormIdComponent`, `FormIdPool` | `CellRoot` | `live_body` (`cell_loader/relocated.rs`) reads `CellRoot` while it holds both. So a gather over `CellRoot` collects its entities and drops the guard before it resolves a FormID, as `mines_in_player_cell` does (#7469). |
+| `WeatherDataRes` | `CellLightingRes`, `SkyParamsRes` | `weather_system` reads the cell's interior flag, and the water gather (`render/water.rs`) reads the sky's `tod_hours`, while each holds the weather guard. So `env.health` reads the weather last, with neither of the other two held (#7473). |
+| `SkyParamsRes` | `CellLightingRes` | No production path holds both: `build_render_data` reads the haze floor before it binds its lighting guard, `collect_lights` and `build_sky_params` copy out of one first, and `env.health` takes owned copies (#1410, #7473). |
 
 **Never overlapped by hand.** `Inventory` / `EquipmentSlots` has no fixed
 direction: its writers take it through `query_2_mut_mut`, which orders by

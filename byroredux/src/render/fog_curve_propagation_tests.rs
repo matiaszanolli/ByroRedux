@@ -173,3 +173,31 @@ fn the_aperture_dust_floor_decision_is_recorded_as_applied() {
     // An exterior takes the haze floor instead, so only the recorded decision is pinned here.
     assert_eq!(build(false, true).0, Some(false));
 }
+
+/// #7473 — `env.health` held `SkyParamsRes`, `CellLightingRes` and `WeatherDataRes` together, and each
+/// pair is taken the other way round every frame. The frame builder also took the sky (for the haze
+/// floor) under its lighting guard. This drives a weather tick, a built frame and then the command
+/// under the detector, with `SkyParamsRes` → `CellLightingRes`, the settled order
+/// (`docs/engine/ecs.md`), recorded first. It runs in CI's `BYRO_LOCK_ORDER_CHECK` lane.
+#[test]
+fn a_frame_and_env_health_close_no_environment_lock_cycle() {
+    use crate::components::{SkyParamsRes, WeatherDataRes};
+    if std::env::var_os("BYRO_LOCK_ORDER_CHECK").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return;
+    }
+    let mut world = world_with_camera();
+    crate::scene::insert_procedural_fallback_resources(&mut world, [-0.4, 0.8, -0.45]);
+    assert!(
+        !world.resource::<CellLightingRes>().is_interior && world.try_resource::<WeatherDataRes>().is_some(),
+        "an exterior with all three resources: the haze floor and the weather reads both run"
+    );
+    {
+        let _sky = world.resource::<SkyParamsRes>();
+        let _lighting = world.resource::<CellLightingRes>();
+    }
+
+    crate::systems::weather_system(&world, 0.016);
+    run_view(&world);
+    let report = crate::commands::build_command_registry().execute(&world, "env.health").lines.join("\n");
+    assert!(report.contains("lighting=present sky=present weather=present"), "{report}");
+}

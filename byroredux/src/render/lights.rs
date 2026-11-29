@@ -186,12 +186,10 @@ pub(super) fn collect_lights(
     // interiors emit their separate XCLL key light after applying the authored
     // Directional Fade scalar. The six-face XCLL cube is ambient irradiance and
     // does not replace this source.
-    // Snapshot `sun_intensity` BEFORE acquiring `CellLightingRes` so the
-    // two resource locks are never held simultaneously. The weather path
-    // touches the same pair in the opposite (Sky→Cell) order, so nesting
-    // them here (Cell→Sky) is a cross-thread ABBA deadlock risk under the
-    // parallel scheduler. See invariant #4, #313, and #1410 (the global
-    // BYRO_LOCK_ORDER_CHECK detector flags this exact pair).
+    // Snapshot `sun_intensity` BEFORE acquiring `CellLightingRes`:
+    // `SkyParamsRes` is never taken while `CellLightingRes` is held (the
+    // settled order in `docs/engine/ecs.md`). See invariant #4, #313, #1410
+    // and #7473.
     let sun_intensity = world
         .try_resource::<SkyParamsRes>()
         .map(|sky| sky.sun_intensity)

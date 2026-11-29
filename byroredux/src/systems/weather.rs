@@ -2301,9 +2301,10 @@ mod interior_gate_tests {
 
             weather_system(&world, 0.016);
 
-            let sky = world.try_resource::<SkyParamsRes>().unwrap();
+            // Copied out: a sky guard held across the lighting read records a lock order (#7473).
+            let sunlight = world.try_resource::<SkyParamsRes>().unwrap().weather.sunlight_color;
             assert_eq!(
-                sky.weather.sunlight_color, [0.5; 3],
+                sunlight, [0.5; 3],
                 "sunlight is the sampled palette colour scaled by the HNAM \
                  dimmer, is_interior = {is_interior}"
             );
@@ -2311,7 +2312,7 @@ mod interior_gate_tests {
             if is_interior {
                 assert_eq!(cell_lit.directional_color, [0.3; 3], "room key untouched");
             } else {
-                assert_eq!(cell_lit.directional_color, sky.weather.sunlight_color);
+                assert_eq!(cell_lit.directional_color, sunlight);
             }
         }
     }

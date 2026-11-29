@@ -1396,6 +1396,9 @@ pub(crate) fn build_render_data(
     let interior_show_sky = world
         .try_resource::<crate::components::InteriorSkyExposureRes>()
         .is_some_and(|exposure| exposure.0);
+    // Read before the lighting guard: it takes `SkyParamsRes`, which is never taken while
+    // `CellLightingRes` is held (#7473, `docs/engine/ecs.md`).
+    let exterior_haze_floor = exterior_haze_floor_now(world);
     // Cell ambient color (or default).
     let cell_lit = world.try_resource::<CellLightingRes>();
     // XCLL ambient passed through as-is — except on interiors, where the
@@ -1479,7 +1482,7 @@ pub(crate) fn build_render_data(
     .with_exterior_haze_floor(if !fog_overridden
         && cell_lit.as_ref().is_some_and(|lighting| !lighting.is_interior)
     {
-        exterior_haze_floor_now(world)
+        exterior_haze_floor
     } else {
         0.0
     })
