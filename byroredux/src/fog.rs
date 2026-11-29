@@ -11,6 +11,7 @@ use byroredux_core::ecs::{
     ParticleEmitter,
 };
 use byroredux_core::math::{Quat, Vec3};
+use byroredux_nif::import::{ImportedMaterial, ImportedMesh};
 
 /// Bethesda world units per metre. Positions remain in Bethesda units in the
 /// renderer and TLAS; physical medium coefficients are stored per metre.
@@ -937,16 +938,17 @@ fn is_fog_particle(host_name: &str, texture_path: Option<&str>, dst_blend: u8) -
 pub(crate) fn fog_volume_from_mesh(
     model_path: Option<&str>,
     texture_path: Option<&str>,
-    mesh: &byroredux_nif::import::ImportedMesh,
-    geometry: &byroredux_nif::import::ImportedMesh,
+    mesh_name: Option<&str>,
+    material: &ImportedMaterial,
+    geometry: &ImportedMesh,
 ) -> Option<FogVolume> {
-    if mesh.material.dst_blend_mode != 7 || !mesh.material.has_alpha {
+    if material.is_decal || material.dst_blend_mode != 7 || !material.has_alpha {
         return None;
     }
-    let name = mesh.name.as_deref().unwrap_or("");
-    if !has_fog_token(model_path.unwrap_or(""))
-        && !has_fog_token(texture_path.unwrap_or(""))
-        && !has_fog_token(name)
+    if ![model_path, texture_path, mesh_name]
+        .into_iter()
+        .flatten()
+        .any(has_mesh_fog_token)
     {
         return None;
     }
@@ -990,8 +992,7 @@ pub(crate) fn fog_volume_from_mesh(
             .sum::<f32>()
             / geometry.colors.len() as f32
     };
-    let effective_alpha =
-        (vertex_alpha * mesh.material.mat_alpha.clamp(0.0, 1.0)).clamp(1.0e-4, 0.98);
+    let effective_alpha = (vertex_alpha * material.mat_alpha.clamp(0.0, 1.0)).clamp(1.0e-4, 0.98);
     let thickness_m = (2.0 * half_extents.min_element() / WORLD_UNITS_PER_METER).max(0.01);
     let extinction_per_meter = (-(1.0 - effective_alpha).ln() / thickness_m).clamp(0.0, 20.0);
 
@@ -1002,7 +1003,7 @@ pub(crate) fn fog_volume_from_mesh(
             sum + Vec3::new(color[0], color[1], color[2])
         }) / geometry.colors.len() as f32
     };
-    let material_tint = Vec3::from_array(mesh.material.diffuse_color).max(Vec3::ZERO);
+    let material_tint = Vec3::from_array(material.diffuse_color).max(Vec3::ZERO);
     let tint = (vertex_tint * material_tint).max(Vec3::ZERO);
     let tint_peak = tint.max_element().max(1.0e-4);
     let single_scatter_albedo =
@@ -1646,13 +1647,27 @@ pub(crate) fn fo4_ambient_lamp_beam_volume_from_mesh(
     })
 }
 
-pub(crate) fn has_fog_token(value: &str) -> bool {
-    const FOG_TOKENS: [&str; 6] = ["fog", "smoke", "mist", "steam", "vapor", "cloud"];
+const FOG_TOKENS: [&str; 6] = ["fog", "smoke", "mist", "steam", "vapor", "cloud"];
+
+fn has_fog_token(value: &str) -> bool {
     let value = value.to_ascii_lowercase();
     FOG_TOKENS.iter().any(|token| value.contains(token))
         || value
             .split(|character: char| !character.is_ascii_alphanumeric())
             .any(|component| component.starts_with("dust") || component.starts_with("fxdust"))
+}
+
+/// #7538 — classify mesh assets by their own name. The SteamT kit's directory
+/// and packed names such as bricksteamt02 can label ordinary architecture.
+pub(crate) fn has_mesh_fog_token(value: &str) -> bool {
+    let file = value.rsplit(['/', '\\']).next().unwrap_or(value);
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    stem.to_ascii_lowercase()
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|word| {
+            let word = word.strip_prefix("fx").unwrap_or(word);
+            FOG_TOKENS.iter().any(|token| word.starts_with(token)) || word.starts_with("dust")
+        })
 }
 
 #[cfg(test)]
@@ -2201,8 +2216,14 @@ mod tests {
         );
         mesh.material.has_alpha = true;
         mesh.material.dst_blend_mode = 7;
-        let volume =
-            fog_volume_from_mesh(Some("meshes\\fx\\fxmistlow01.nif"), None, &mesh, &mesh).unwrap();
+        let volume = fog_volume_from_mesh(
+            Some("meshes\\fx\\fxmistlow01.nif"),
+            None,
+            None,
+            &mesh.material,
+            &mesh,
+        )
+        .unwrap();
         let bounds = volume.bounds.unwrap();
         assert_eq!(bounds.shape, FogShape::Box);
         assert!(bounds.half_extents.y >= 4.0);
@@ -2221,13 +2242,29 @@ mod tests {
         );
         mesh.material.has_alpha = true;
         mesh.material.dst_blend_mode = 7;
-        assert!(fog_volume_from_mesh(
-            Some("meshes\\architecture\\windowpane.nif"),
-            Some("textures\\architecture\\window.dds"),
-            &mesh,
-            &mesh,
-        )
-        .is_none());
+        for texture in [
+            "textures\\architecture\\window.dds",
+            "textures\\interiors\\steamt\\bricksteamt02_d.dds",
+            "textures/interiors/steamt/mudground02_d.dds",
+        ] {
+            assert!(
+                fog_volume_from_mesh(
+                    Some("meshes\\architecture\\windowpane.nif"),
+                    Some(texture),
+                    None,
+                    &mesh.material,
+                    &mesh,
+                )
+                .is_none(),
+                "{texture}"
+            );
+        }
+        for texture in [
+            "textures/effects/misttilelight_d.dds",
+            "textures/effects/smoke01.dds",
+        ] {
+            assert!(fog_volume_from_mesh(None, Some(texture), None, &mesh.material, &mesh).is_some());
+        }
     }
 
     #[test]

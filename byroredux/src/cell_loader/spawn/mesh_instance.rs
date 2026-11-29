@@ -618,23 +618,28 @@ fn prepare_fog_mesh_instance(
     let mesh = &cached.meshes[mesh_index];
     let geometry = cached.geometry_source(mesh_index);
     let texture_path = paths.textures.base_color.as_deref();
-    let Some(fog_volume) = crate::fog::fog_volume_from_mesh(model_path, texture_path, mesh, geometry)
+    let name = mesh.name.as_deref();
+    let material = paths.material(mesh);
+    let Some(fog_volume) =
+        crate::fog::fog_volume_from_mesh(model_path, texture_path, name, material, geometry)
     else {
         if log::log_enabled!(target: "byroredux::fog", log::Level::Debug)
-            && (model_path.is_some_and(crate::fog::has_fog_token)
-                || texture_path.is_some_and(crate::fog::has_fog_token)
-                || mesh.name.as_deref().is_some_and(crate::fog::has_fog_token))
+            && [model_path, texture_path, name]
+                .into_iter()
+                .flatten()
+                .any(crate::fog::has_mesh_fog_token)
         {
             log::debug!(
                 target: "byroredux::fog",
                 "authored fog mesh candidate kept on legacy path: model={:?} texture={:?} \
-                 name={:?} has_alpha={} dst_blend={} material_kind={}",
+                 name={:?} has_alpha={} dst_blend={} material_kind={} is_decal={}",
                 model_path,
                 texture_path,
                 mesh.name,
-                mesh.material.has_alpha,
-                mesh.material.dst_blend_mode,
-                mesh.material.material_kind,
+                material.has_alpha,
+                material.dst_blend_mode,
+                material.material_kind,
+                material.is_decal,
             );
         }
         return None;
@@ -1548,8 +1553,9 @@ mod tests {
         alias.material.dst_blend_mode = 7;
         alias.material.mat_alpha = 0.4;
         let texture_path = r"textures\effects\fxmistlow01.dds";
-        let expected = crate::fog::fog_volume_from_mesh(None, Some(texture_path), &alias, &alias)
-            .expect("the original fog mesh converts");
+        let expected =
+            crate::fog::fog_volume_from_mesh(None, Some(texture_path), None, &alias.material, &alias)
+                .expect("the original fog mesh converts");
         let cached = crate::cell_loader::precombined::geometry_only_cached(
             vec![representative, alias],
             vec![0, 0],
@@ -1571,6 +1577,13 @@ mod tests {
         assert_eq!(fog.bounds.unwrap().half_extents, expected.bounds.unwrap().half_extents);
         assert_eq!(fog.extinction_per_meter, expected.extinction_per_meter);
         assert_eq!(fog.single_scatter_albedo, expected.single_scatter_albedo);
+
+        // #7538 — a resolved decal stays on the mesh path even when both its
+        // texture and the cached material otherwise qualify it as fog.
+        let mut swapped = cached.meshes[1].material.clone();
+        swapped.is_decal = true;
+        paths.swapped_material = Some(swapped);
+        assert!(prepare_fog_mesh_instance(None, &cached, 1, &paths).is_none());
     }
 
     #[test]
