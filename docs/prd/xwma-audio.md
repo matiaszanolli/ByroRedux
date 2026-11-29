@@ -1,6 +1,7 @@
 # xWMA Audio Decoding — Product Requirements
 
-**Status**: ACTIVE (2026-11-25). Revision 13 records finite loop regions and combat finales.
+**Status**: ACTIVE (2026-11-28). Revision 14 verifies streamed music from Interesting NPCs SE.
+Revision 13 records finite loop regions and combat finales.
 Revision 12 records timed silence and layered palettes.
 Revision 11 records ducking and authored playlist selection.
 Revision 10 records live exterior and combat music on Skyrim SE and Fallout 4.
@@ -70,8 +71,8 @@ originals have music and sound, and for mod authors, whom the Creation Kit
 steers to `.xwm` for music ("These issues can be avoided by using the .xwm
 file format", CK wiki, *Music Track*) and who encode voice lines with the
 same codec (`xWMAEncode`, CK wiki, *How to generate voice files by batch*).
-A mod's `.xwm` is catalogued today as unsupported (legacy-mod
-catalog A7.xwma, D5, target D1).
+The legacy-mod catalog tracks effects as A7.xwma and music as A7.xwma.music.
+The Interesting NPCs SE playback gate verifies the Skyrim music entry at D1.
 
 **Corollary: xWMA is one codec wherever it appears.** An effect, a music
 track and the stream inside a `.fuz` voice line are the same WMA v2 data
@@ -163,7 +164,7 @@ installed Oblivion, Fallout 3 and New Vegas BSAs (54 archives) hold no `.xwm` an
 - **XWMA-G-003 — Voices need no host tool.** A Skyrim or Fallout 4 `.fuz` line decodes
   with no `ffmpeg` on the host (Voice route, Q2).
 - **XWMA-G-004 — A mod's `.xwm` plays as the original's does.** A loose or archived
-  `.xwm` takes the route its use names, with no conversion step (catalog A7.xwma, D5 to D1).
+  `.xwm` takes the route its use names, with no conversion step (catalog A7.xwma and A7.xwma.music).
 - **XWMA-G-005 — A failure is named.** Every file the engine cannot decode appears in the
   log and in a listing by path and reason.
 
@@ -486,7 +487,7 @@ is published for Skyrim and Fallout 4.
 | The in-process codec precedents | [Video Playback](../engine/video-playback.md) |
 | The decoder boundary, provenance rules, oracle and streaming bound | [xWMA Decoding](../engine/xwma-decoding.md) |
 | The evidence behind V1 to V6 | [Phase 0 findings](../engine/xwma-phase0-findings.md) |
-| The mod-facing disposition of `.xwm` (catalog A7.xwma) | [Legacy Mod Compatibility PRD](legacy-mod-compatibility.md) |
+| The mod-facing disposition of `.xwm` effects and music | [Legacy Mod Compatibility PRD](legacy-mod-compatibility.md) |
 | The alternative that converts files at install time (Q4) | [Asset Preprocessing PRD](asset-preprocessing.md) |
 | Live milestone state and published metrics | [ROADMAP.md](../../ROADMAP.md) |
 
@@ -509,3 +510,4 @@ is published for Skyrim and Fallout 4.
 | 11 | 2026-11-25 | Applied combat ducking and gain recovery to the running exterior track and wired the three authored playlist flags (#7416). | — |
 | 12 | 2026-11-25 | Preserved palette layer separators and played timed silence and layered palettes through the authored playlist (#7416). | — |
 | 13 | 2026-11-25 | Streamed finite authored loop regions and scheduled combat finales on the active track's cue timeline (#7416). | — |
+| 14 | 2026-11-28 | Verified the Interesting NPCs SE chorus through its authored playlist and loose xWMA file. The corpus checks that playback advances on an active audio device (#7416). | — |

@@ -36,6 +36,7 @@
 #                   cmd = "<byro-dbg command>"
 #                   expect = "<text the output must contain>"
 #                   wait_s = 0        # optional pause before the step
+#                   expect_advance = 'at ([0-9.]+)s'  # compare with the preceding run of the same cmd
 # - `notes`       anything that affects whether the entry stays in the corpus
 #
 # Nexus refused automated page fetches when this list was written (2026-11-22),
@@ -420,22 +421,37 @@ name = "Interesting NPCs SE 3.42 beta"
 url = "https://3dnpc.com/2017/11/20/3dnpc-v3-4-for-oldrim-and-sse/"
 author = "Kris Takahashi and the Interesting NPCs cast"
 kind = "plugin"
-mechanisms = ["R1", "R11", "A5", "A6", "A7", "A7.xwma", "A9", "S1", "S4.covered", "N1.facilities", "U6"]
+mechanisms = ["R1", "R11", "A5", "A6", "A7", "A7.xwma.music", "A9", "S1", "S4.covered", "N1.facilities", "U6"]
 tranche = 2
 status = "verified"
 evidence = "Author-hosted SSE 3.42 beta archive, installed and measured 2026-11-28. SHA-256 e334dcaf16d201fd70a6cf3c26fc67d6775b403fe750fe5805b079440934f245. Point the corpus root at the extracted Data directory containing 3DNPC.esp."
 requires = ["Skyrim.esm", "Update.esm", "HearthFires.esm"]
 licence = "Public download from the original author for local testing. The SE permissions page credits the original author and requires attribution for reuse."
-notes = "Arghus's 6.6-second reply plays a loose FUZE with voice type ArghusVoice. Preflight serves all 142 ActorBase.SetVoiceType call sites and reports SKSE64 2.3.1 for the mod. The AldiJournal illustration is U6 (D5)."
+notes = "Arghus's 6.6-second reply plays a loose FUZE with voice type ArghusVoice. The authored 3DNPC_ChorusPlaylist streams the mod's loose DramaticChorus.xwm. Preflight serves all 142 ActorBase.SetVoiceType call sites and reports SKSE64 2.3.1 for the mod. The AldiJournal illustration is U6 (D5)."
 
 [mod.scenario]
-summary = "Play Arghus's authored reply at the Bannered Mare, then clear and restore his voice through Papyrus."
+summary = "Stream the mod's chorus at the Bannered Mare, then play Arghus's authored reply and clear and restore his voice through Papyrus."
 launch = ["--cell", "WhiterunBanneredMare", "--player"]
 
 [[mod.scenario.step]]
 cmd = 'find("Arghus3DNPC")'
 expect = '"Arghus3DNPC"'
 wait_s = 2
+
+[[mod.scenario.step]]
+cmd = "music.play 0x031AC50C"
+expect = "music.play: queued 0x031AC50C"
+
+[[mod.scenario.step]]
+cmd = "music.status"
+expect = "Script: Playing — 3DNPC_ChorusPlaylist"
+wait_s = 0.5
+
+[[mod.scenario.step]]
+cmd = "music.status"
+expect = "Script: Playing — 3DNPC_ChorusPlaylist"
+expect_advance = 'Script: Playing — 3DNPC_ChorusPlaylist[^\n]*music[\\]+3dnpc[\\]+dramaticchorus[.]xwm at ([0-9]+[.][0-9]+)s'
+wait_s = 1
 
 [[mod.scenario.step]]
 cmd = "script.activate 0x0327E07B"

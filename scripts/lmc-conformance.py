@@ -34,7 +34,9 @@ Per mod, the §7.3 rules:
                item fails the rule until the catalog says what it is
   3 scenario   the mod's acceptance scenario (`[mod.scenario]` in the corpus):
                the engine is launched on the profile with `--bench-hold`, and
-               each step's byro-dbg command must print its `expect` text
+               each step's byro-dbg command must print its `expect` text. An
+               `expect_advance` pattern captures a number that must increase
+               from the immediately preceding step's run of the same command
   4 save       save, reload, and the removal case (LMC-SAV-002): the engine
                saves on the profile (at the scenario's launch place, else the
                fixture's cell), a fresh process on the same profile loads that
@@ -338,6 +340,20 @@ class EngineSession:
                 self.proc.wait()
 
 
+def value_advanced(pattern: str, before: str, after: str) -> bool:
+    try:
+        capture = re.compile(pattern)
+        if capture.groups != 1:
+            return False
+        first = capture.search(before)
+        second = capture.search(after)
+        if first is None or second is None:
+            return False
+        return float(second[1]) > float(first[1])
+    except (TypeError, ValueError, re.error):
+        return False
+
+
 def run_scenario(scenario: dict, engine: Path, dbg: Path, base_args: list[str], work: Path,
                  headless: bool, timeout: float) -> tuple[bool, str]:
     session = EngineSession(engine, dbg, base_args + list(scenario.get("launch") or []), work, "scenario",
@@ -346,11 +362,16 @@ def run_scenario(scenario: dict, engine: Path, dbg: Path, base_args: list[str], 
         error = session.start()
         if error:
             return False, error
+        previous_cmd, previous_text = None, ""
         for i, step in enumerate(scenario["step"], 1):
             time.sleep(float(step.get("wait_s", 0)))
             text = session.run(step["cmd"], f"step{i}.log")
             if step["expect"] not in text:
                 return False, f"step {i} `{step['cmd']}`: expected '{step['expect']}' (see {work}/step{i}.log)"
+            if (pattern := step.get("expect_advance")) is not None:
+                if previous_cmd != step["cmd"] or not value_advanced(pattern, previous_text, text):
+                    return False, f"step {i} `{step['cmd']}`: expected '{pattern}' to advance (see step{i-1}.log and step{i}.log in {work})"
+            previous_cmd, previous_text = step["cmd"], text
         return True, f"{len(scenario['step'])} step(s) passed"
     except subprocess.TimeoutExpired:
         return False, "byro-dbg timed out"
@@ -711,6 +732,11 @@ def self_test() -> int:
     check("rule 2: an unclassified item fails", not judge_preflight(dirty, "fnv-b")[0])
     check("rule 2: no preflight fails", not judge_preflight(None, "fnv-b")[0])
     check("rule 2: the mod's root missing fails", not judge_preflight(clean, "fnv-c")[0])
+    position = r"theme\.xwm at ([0-9.]+)s"
+    check("rule 3: the same track advances", value_advanced(position, "theme.xwm at 9.9s", "theme.xwm at 10.1s"))
+    check("rule 3: a stalled or changed track fails",
+          all(not value_advanced(position, "theme.xwm at 1.0s", reply)
+              for reply in ("theme.xwm at 1.0s", "theme.xwm at 0.1s", "other.xwm at 2.0s")))
     check("an asset root that is disabled fails",
           not judge_activation(good.replace("1 loose file", "disabled with its plugins"), 0, [], "fnv-tex")[0])
 

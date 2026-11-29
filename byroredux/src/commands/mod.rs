@@ -105,7 +105,7 @@ use time::*;
 use view::*;
 use water::*;
 use world_info::*;
-use music::MusicStatusCommand;
+use music::{MusicPlayCommand, MusicStatusCommand};
 use stealth::{StealthSneakCommand, StealthStatusCommand};
 use video::{VideoSkipCommand, VideoStatusCommand};
 use ui_menus::{UiCloseCommand, UiCoverageCommand, UiHostCommand, UiMenusCommand, UiOpenCommand};
@@ -296,6 +296,7 @@ pub(crate) fn build_command_registry() -> CommandRegistry {
     registry.register(ActorWhereCommand);
     registry.register(XctSweepCommand);
     registry.register(NavPathCommand);
+    registry.register(MusicPlayCommand);
     registry.register(MusicStatusCommand);
     registry.register(VideoStatusCommand);
     registry.register(VideoSkipCommand);

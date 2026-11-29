@@ -394,6 +394,12 @@ combat track has one. The ignored
 `real_data_palettes_keep_three_layers_and_resolve_their_streams` test checks real three-layer
 palettes, their authored durations, and one stream from each layer in both games.
 
+The Interesting NPCs SE corpus scenario uses `music.play 0x031AC50C` to queue the mod's
+`3DNPC_ChorusPlaylist` through the scripted music layer. The playlist's `3DNPC_Chorus`
+track names `DramaticChorus.wav`. The music resolver opens the mod's loose
+`DramaticChorus.xwm` and the scenario checks that its playhead advances on an active
+audio device. [Corpus scenario](../../assets/legacy_mod_compat/corpus.toml)
+
 ## 9. Saves
 
 A save keeps no music state (Q5, MUS-SAV-002). After a load, the place changes, so the

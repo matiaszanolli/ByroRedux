@@ -36,7 +36,8 @@ checked against the catalog:
       (PRD §7.3 rule 3, LMC-LEGAL-001)
   C14 a scenario has the shape scripts/lmc-conformance.py runs: a `summary`,
       optional `launch` engine arguments and `bench_frames`, and at least one
-      `step` with a byro-dbg `cmd`, the `expect` text and an optional `wait_s`
+      `step` with a byro-dbg `cmd`, the `expect` text, optional `wait_s` and
+      `expect_advance` capture compared with the preceding step
 
 Usage:
     check-lmc-catalog.py            # check
@@ -155,15 +156,26 @@ def scenario_errors(sc) -> list[str]:
     if not isinstance(steps, list) or not steps:
         errors.append("scenario needs at least one [[mod.scenario.step]]")
         return errors
+    previous_cmd = None
     for i, st in enumerate(steps, 1):
         if not isinstance(st, dict):
             errors.append(f"step {i} must be a table")
+            previous_cmd = None
             continue
         for key in ("cmd", "expect"):
             if not str(st.get(key, "")).strip():
                 errors.append(f"step {i} needs `{key}`")
         if "wait_s" in st and not (isinstance(st["wait_s"], (int, float)) and st["wait_s"] >= 0):
             errors.append(f"step {i} `wait_s` must be a non-negative number")
+        if "expect_advance" in st:
+            try:
+                if re.compile(st["expect_advance"]).groups != 1:
+                    errors.append(f"step {i} `expect_advance` must capture one number")
+            except (TypeError, re.error):
+                errors.append(f"step {i} `expect_advance` must be a regular expression")
+            if previous_cmd is None or previous_cmd != st.get("cmd"):
+                errors.append(f"step {i} `expect_advance` needs the same `cmd` in the preceding step")
+        previous_cmd = st.get("cmd")
     return errors
 
 
@@ -402,6 +414,13 @@ def self_test() -> int:
         check_corpus("C14 scenario as a string", corpus + 'scenario = "do it"\n', "C14")
         check_corpus("C14 scenario without steps", corpus + '[mod.scenario]\nsummary = "s"\n', "C14")
         check_corpus("C14 step without expect", corpus + scenario.replace('expect = "e"\n', ""), "C14")
+        advance = '[[mod.scenario.step]]\ncmd = "c"\nexpect = "e"\nexpect_advance = "([0-9]+)"\n'
+        (root / CORPUS).write_text(corpus + scenario + advance)
+        if validate_corpus(load(root, CORPUS), load(root)):
+            ok = False
+            print("self-test FAIL: a well-formed advance check was rejected")
+        check_corpus("C14 advance step with a different command", corpus + scenario + advance.replace('cmd = "c"', 'cmd = "d"'), "C14")
+        check_corpus("C14 advance step without a capture", corpus + scenario + advance.replace("([0-9]+)", "[0-9]+"), "C14")
         (root / CORPUS).write_text(corpus)
         # C9: a stale block is reported when not writing
         (root / CATALOG).write_text(good)
