@@ -36,6 +36,7 @@
 //! [`TesPoolRegen::with_gmst`] over the documented defaults below, and the
 //! profile's `build_tes_pool_regen` installs it on the [`PoolRegenConfig`].
 
+use super::gmst::non_negative_or;
 use super::components::CharacterLevel;
 use super::derived::DerivedScope;
 use super::ruleset::CharacterRuleset;
@@ -122,12 +123,11 @@ impl TesPoolRegen {
     /// ignored (a negative rate would drain the pool it regenerates).
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let authored = |name: &str, default: f32| gmst(name).filter(|value| value.is_finite() && *value >= 0.0).unwrap_or(default);
         Self {
-            fatigue_base: authored("fFatigueReturnBase", self.fatigue_base),
-            fatigue_endurance_mult: authored("fFatigueReturnMult", self.fatigue_endurance_mult),
-            magicka_base: authored("fMagickaReturnBase", self.magicka_base),
-            magicka_willpower_mult: authored("fMagickaReturnMult", self.magicka_willpower_mult),
+            fatigue_base: non_negative_or(&gmst, "fFatigueReturnBase", self.fatigue_base),
+            fatigue_endurance_mult: non_negative_or(&gmst, "fFatigueReturnMult", self.fatigue_endurance_mult),
+            magicka_base: non_negative_or(&gmst, "fMagickaReturnBase", self.magicka_base),
+            magicka_willpower_mult: non_negative_or(&gmst, "fMagickaReturnMult", self.magicka_willpower_mult),
             ..self
         }
     }

@@ -25,6 +25,7 @@
 //! — see [`oblivion_fatigue_formulas`]. The rows are uncapped/unrounded so the
 //! sum is the true total.
 
+use super::gmst::non_negative_or;
 use super::attribute::AttributeSet;
 use crate::ecs::components::ActorValues;
 use super::derived::{DerivedInput, DerivedStatFormula};
@@ -122,9 +123,8 @@ pub fn oblivion_ruleset_with_gmst<F: Fn(&str) -> Option<u32>, G: Fn(&str) -> Opt
     resolve: F,
     gmst: G,
 ) -> CharacterRuleset {
-    let setting = |name: &str, default: f32| gmst(name).filter(|value| value.is_finite() && *value >= 0.0).unwrap_or(default);
-    let health_mult = setting("fPCBaseHealthMult", OBLIVION_PC_BASE_HEALTH_MULT);
-    let magicka_mult = setting("fPCBaseMagickaMult", OBLIVION_PC_BASE_MAGICKA_MULT);
+    let health_mult = non_negative_or(&gmst, "fPCBaseHealthMult", OBLIVION_PC_BASE_HEALTH_MULT);
+    let magicka_mult = non_negative_or(&gmst, "fPCBaseMagickaMult", OBLIVION_PC_BASE_MAGICKA_MULT);
     let mut rs = CharacterRuleset::new(LevelingModel::OBLIVION)
         .with_attributes(AttributeSet::TES_CLASSIC)
         .with_skills(SkillSet::OBLIVION);

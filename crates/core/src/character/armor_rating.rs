@@ -26,6 +26,7 @@
 //!                                                                    creature's natural attack, or Journeyman fists)
 //! ```
 
+use super::gmst::non_negative_or;
 use crate::ecs::resource::Resource;
 
 /// The armor-rating rules (installed as a resource where the profile's `armor_rating` row is `Some`).
@@ -57,10 +58,9 @@ impl ArmorRatingModel {
     /// armor heal (#7194; the same guard as [`ArmorModel::with_gmst`](super::ArmorModel::with_gmst)).
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let authored = |name: &str, default: f32| gmst(name).filter(|value| value.is_finite() && *value >= 0.0).unwrap_or(default);
         Self {
-            max_rating: authored("fMaxArmorRating", self.max_rating).min(100.0),
-            fist_mastery_skill: authored("iSkillJourneymanMin", self.fist_mastery_skill),
+            max_rating: non_negative_or(&gmst, "fMaxArmorRating", self.max_rating).min(100.0),
+            fist_mastery_skill: non_negative_or(&gmst, "iSkillJourneymanMin", self.fist_mastery_skill),
             ..self
         }
     }

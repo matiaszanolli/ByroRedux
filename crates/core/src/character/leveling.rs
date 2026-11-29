@@ -30,6 +30,7 @@
 //! and category-spend thresholds are unpublished research (`charal.md` §9),
 //! so no `LevelingModel::STARFIELD` is buildable yet.
 
+use super::gmst::{finite_or, non_negative, non_negative_or};
 use super::skill_use::SkillUseCosts;
 
 /// What a single level-up grants in the [`LevelingModel::XpCurve`] (Fallout)
@@ -103,7 +104,7 @@ pub enum LevelingModel {
 
 impl LevelingModel {
     /// Overlay authored GMST values on the engine-supplied fallback model.
-    /// Missing settings retain the sourced constants, keeping older masters
+    /// Missing or non-finite settings retain the sourced constants, keeping older masters
     /// and synthetic fixtures deterministic while allowing mods to retune the
     /// parsed curve.
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
@@ -115,8 +116,8 @@ impl LevelingModel {
                 pool_pick_gain,
                 level_cap,
             } => Self::SkillXp {
-                xp_base: gmst("fXPLevelUpBase").unwrap_or(xp_base),
-                xp_mult: gmst("fXPLevelUpMult").unwrap_or(xp_mult),
+                xp_base: finite_or(&gmst, "fXPLevelUpBase", xp_base),
+                xp_mult: finite_or(&gmst, "fXPLevelUpMult", xp_mult),
                 xp_per_skill_rank,
                 pool_pick_gain,
                 level_cap,
@@ -139,24 +140,21 @@ impl LevelingModel {
                 attribute_bonuses,
                 health_per_endurance,
             } => Self::SkillUse {
-                major_skill_ups_per_level: gmst("iLevelUpSkillCount")
-                    .filter(|value| value.is_finite() && *value >= 1.0)
+                major_skill_ups_per_level: non_negative(&gmst, "iLevelUpSkillCount")
+                    .filter(|value| *value >= 1.0)
                     .map_or(major_skill_ups_per_level, |value| value.min(f32::from(u8::MAX)) as u8),
                 level_cap,
                 attribute_bonuses: std::array::from_fn(|i| {
-                    gmst(&format!("iLevelUp{:02}Mult", i + 1))
-                        .filter(|value| value.is_finite() && *value >= 0.0)
+                    non_negative(&gmst, &format!("iLevelUp{:02}Mult", i + 1))
                         .map_or(attribute_bonuses[i], |value| value.min(f32::from(u8::MAX)) as u8)
                 }),
-                health_per_endurance: gmst("fStatsHealthLevelMult")
-                    .filter(|value| value.is_finite() && *value >= 0.0)
-                    .unwrap_or(health_per_endurance),
+                health_per_endurance: non_negative_or(&gmst, "fStatsHealthLevelMult", health_per_endurance),
                 costs: SkillUseCosts {
-                    factor: gmst("fSkillUseFactor").unwrap_or(costs.factor),
-                    exp: gmst("fSkillUseExp").unwrap_or(costs.exp),
-                    minor_mult: gmst("fSkillUseMinorMult").unwrap_or(costs.minor_mult),
-                    major_mult: gmst("fSkillUseMajorMult").unwrap_or(costs.major_mult),
-                    spec_mult: gmst("fSkillUseSpecMult").unwrap_or(costs.spec_mult),
+                    factor: finite_or(&gmst, "fSkillUseFactor", costs.factor),
+                    exp: finite_or(&gmst, "fSkillUseExp", costs.exp),
+                    minor_mult: finite_or(&gmst, "fSkillUseMinorMult", costs.minor_mult),
+                    major_mult: finite_or(&gmst, "fSkillUseMajorMult", costs.major_mult),
+                    spec_mult: finite_or(&gmst, "fSkillUseSpecMult", costs.spec_mult),
                 },
             },
             // #5915 — Fallout's curve and cap are authored too. GECK
@@ -174,10 +172,10 @@ impl LevelingModel {
                 level_cap,
                 reward,
             } => {
-                let bump = gmst("iXPBumpBase").unwrap_or(xp_a);
-                let base = gmst("iXPBase").unwrap_or(xp_a + xp_b);
-                let authored_cap = gmst("iMaxCharacterLevel")
-                    .filter(|cap| cap.is_finite() && *cap >= 1.0)
+                let bump = finite_or(&gmst, "iXPBumpBase", xp_a);
+                let base = finite_or(&gmst, "iXPBase", xp_a + xp_b);
+                let authored_cap = non_negative(&gmst, "iMaxCharacterLevel")
+                    .filter(|cap| *cap >= 1.0)
                     .map(|cap| cap.min(f32::from(u16::MAX)) as u16);
                 Self::XpCurve {
                     xp_a: bump,
@@ -655,6 +653,15 @@ mod tests {
         assert_eq!(model.xp_from_skill_rank(20), Some(20.0));
         assert_eq!(model.pool_pick_gain(), Some(10.0));
         assert_eq!(requested.into_inner(), ["fXPLevelUpBase", "fXPLevelUpMult"]);
+    }
+
+    #[test]
+    fn non_finite_gmsts_keep_leveling_defaults() {
+        for model in [LevelingModel::SKYRIM, LevelingModel::OBLIVION, LevelingModel::FO3] {
+            for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                assert_eq!(model.with_gmst(|_| Some(invalid)), model);
+            }
+        }
     }
 
     /// #5915 — the Fallout curve and cap overlay their authored GMSTs, and a

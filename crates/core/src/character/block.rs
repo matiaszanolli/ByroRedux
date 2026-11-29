@@ -17,6 +17,7 @@
 //! hands   reduction =           0.0025 * min(Block, 100)      (an unarmed attacker only; 0 against a weapon)
 //! ```
 
+use super::gmst::non_negative_or;
 use crate::ecs::resource::Resource;
 
 /// What the defender blocks with, in the order the original prefers: a worn shield, else a wielded weapon, else bare hands.
@@ -54,15 +55,14 @@ impl BlockModel {
         match self {
             Self::Oblivion => self,
             Self::Skyrim(default) => {
-                let value = |name, fallback| get(name).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(fallback);
                 Self::Skyrim(SkyrimBlockModel {
-                    shield_base: value("fShieldBaseFactor", default.shield_base),
-                    shield_scale: value("fShieldScalingFactor", default.shield_scale),
-                    weapon_base: value("fBlockWeaponBase", default.weapon_base),
-                    weapon_scale: value("fBlockWeaponScaling", default.weapon_scale),
-                    power_multiplier: value("fBlockPowerAttackMult", default.power_multiplier),
-                    cap: (value("fPlayerMaxResistance", default.cap * 100.0) / 100.0).min(1.0),
-                    half_angle_degrees: value("fCombatHitConeAngle", default.half_angle_degrees).min(180.0),
+                    shield_base: non_negative_or(&get, "fShieldBaseFactor", default.shield_base),
+                    shield_scale: non_negative_or(&get, "fShieldScalingFactor", default.shield_scale),
+                    weapon_base: non_negative_or(&get, "fBlockWeaponBase", default.weapon_base),
+                    weapon_scale: non_negative_or(&get, "fBlockWeaponScaling", default.weapon_scale),
+                    power_multiplier: non_negative_or(&get, "fBlockPowerAttackMult", default.power_multiplier),
+                    cap: (non_negative_or(&get, "fPlayerMaxResistance", default.cap * 100.0) / 100.0).min(1.0),
+                    half_angle_degrees: non_negative_or(&get, "fCombatHitConeAngle", default.half_angle_degrees).min(180.0),
                 })
             }
         }

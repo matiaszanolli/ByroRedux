@@ -26,6 +26,8 @@
 //! but its own formula and these defaults give `(0.2 − 1) / 2 = −0.4`, 40 %. The formula is implemented as
 //! written; the prose is not. A capture of vanilla melee damage with a crippled arm would settle it.
 
+use super::gmst::{finite_or, non_negative_or};
+
 /// The crippled-limb settings (`f*` GMSTs), resolved load-order-first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
@@ -60,15 +62,13 @@ impl LimbEffectModel {
     /// (`fGunSpreadArmMult` is −0.5), and refused for the speed multipliers, which cannot reverse movement.
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let finite = |name: &str, field: f32| gmst(name).filter(|v| v.is_finite()).unwrap_or(field);
-        let speed = |name: &str, field: f32| gmst(name).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(field);
         Self {
-            one_leg_speed_mult: speed("fMoveOneCrippledLegSpeedMult", self.one_leg_speed_mult),
-            two_legs_speed_mult: speed("fMoveTwoCrippledLegsSpeedMult", self.two_legs_speed_mult),
-            gun_spread_arm_base: finite("fGunSpreadArmBase", self.gun_spread_arm_base),
-            gun_spread_arm_mult: finite("fGunSpreadArmMult", self.gun_spread_arm_mult),
-            melee_arm_base: finite("fDamageArmConditionBase", self.melee_arm_base),
-            melee_arm_mult: finite("fDamageArmConditionMult", self.melee_arm_mult),
+            one_leg_speed_mult: non_negative_or(&gmst, "fMoveOneCrippledLegSpeedMult", self.one_leg_speed_mult),
+            two_legs_speed_mult: non_negative_or(&gmst, "fMoveTwoCrippledLegsSpeedMult", self.two_legs_speed_mult),
+            gun_spread_arm_base: finite_or(&gmst, "fGunSpreadArmBase", self.gun_spread_arm_base),
+            gun_spread_arm_mult: finite_or(&gmst, "fGunSpreadArmMult", self.gun_spread_arm_mult),
+            melee_arm_base: finite_or(&gmst, "fDamageArmConditionBase", self.melee_arm_base),
+            melee_arm_mult: finite_or(&gmst, "fDamageArmConditionMult", self.melee_arm_mult),
         }
     }
 

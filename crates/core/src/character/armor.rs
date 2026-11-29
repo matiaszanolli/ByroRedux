@@ -25,6 +25,7 @@
 //! The multiplier between 0 and 100 skill is linear: `base + (max - base) × skill / 100`, which with the
 //! defaults is UESP's `1 + 0.4 × skill / 100` (player) and `1 + 1.5 × skill / 100` (NPC).
 
+use super::gmst::non_negative_or;
 use crate::ecs::resource::Resource;
 
 /// The armor model's seven settings. All reduction values are percentages, all multipliers are plain factors.
@@ -67,17 +68,14 @@ impl ArmorModel {
     /// authored value is ignored; the cap is held to 100 % so a retune cannot make armor heal.
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let authored = |name: &str, default: f32| {
-            gmst(name).filter(|value| value.is_finite() && *value >= 0.0).unwrap_or(default)
-        };
         Self {
-            reduction_per_rating: authored("fArmorScalingFactor", self.reduction_per_rating),
-            hidden_percent_per_piece: authored("fArmorBaseFactor", self.hidden_percent_per_piece / 100.0) * 100.0,
-            max_reduction: authored("fMaxArmorRating", self.max_reduction).min(100.0),
-            player_rating_base: authored("fArmorRatingPCBase", self.player_rating_base),
-            player_rating_max: authored("fArmorRatingPCMax", self.player_rating_max),
-            npc_rating_base: authored("fArmorRatingBase", self.npc_rating_base),
-            npc_rating_max: authored("fArmorRatingMax", self.npc_rating_max),
+            reduction_per_rating: non_negative_or(&gmst, "fArmorScalingFactor", self.reduction_per_rating),
+            hidden_percent_per_piece: non_negative_or(&gmst, "fArmorBaseFactor", self.hidden_percent_per_piece / 100.0) * 100.0,
+            max_reduction: non_negative_or(&gmst, "fMaxArmorRating", self.max_reduction).min(100.0),
+            player_rating_base: non_negative_or(&gmst, "fArmorRatingPCBase", self.player_rating_base),
+            player_rating_max: non_negative_or(&gmst, "fArmorRatingPCMax", self.player_rating_max),
+            npc_rating_base: non_negative_or(&gmst, "fArmorRatingBase", self.npc_rating_base),
+            npc_rating_max: non_negative_or(&gmst, "fArmorRatingMax", self.npc_rating_max),
         }
     }
 

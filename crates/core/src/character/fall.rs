@@ -21,6 +21,7 @@
 //! damage = base * (fJumpFallSkillBase + Acrobatics * fJumpFallSkillMult / 100)
 //! ```
 
+use super::gmst::finite_or;
 use crate::ecs::resource::Resource;
 
 /// The fall-damage rules (installed as a resource where the profile's `fall` row is `Some`).
@@ -46,13 +47,12 @@ impl FallModel {
     /// The model with each setting the load order authors replacing its default. A non-finite value is ignored.
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let authored = |name: &str, default: f32| gmst(name).filter(|value| value.is_finite()).unwrap_or(default);
         Self {
-            time_mult: authored("fJumpFallTimeMult", self.time_mult),
-            time_min: authored("fJumpFallTimeMin", self.time_min),
-            time_base: authored("fJumpFallTimeBase", self.time_base),
-            skill_base: authored("fJumpFallSkillBase", self.skill_base),
-            skill_mult: authored("fJumpFallSkillMult", self.skill_mult),
+            time_mult: finite_or(&gmst, "fJumpFallTimeMult", self.time_mult),
+            time_min: finite_or(&gmst, "fJumpFallTimeMin", self.time_min),
+            time_base: finite_or(&gmst, "fJumpFallTimeBase", self.time_base),
+            skill_base: finite_or(&gmst, "fJumpFallSkillBase", self.skill_base),
+            skill_mult: finite_or(&gmst, "fJumpFallSkillMult", self.skill_mult),
         }
     }
 

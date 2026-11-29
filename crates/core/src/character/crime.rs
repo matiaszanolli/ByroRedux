@@ -152,9 +152,7 @@ impl CrimeModel {
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
         Self {
-            steal_value_mult: gmst("fCrimeGoldSteal")
-                .filter(|mult| mult.is_finite() && *mult >= 0.0)
-                .unwrap_or(self.steal_value_mult),
+            steal_value_mult: super::gmst::non_negative_or(&gmst, "fCrimeGoldSteal", self.steal_value_mult),
             attack_gold: Self::authored_gold(&gmst, "iCrimeGoldAttack", self.attack_gold),
             murder_gold: Self::authored_gold(&gmst, "iCrimeGoldMurder", self.murder_gold),
             trespass_gold: Self::authored_gold(&gmst, "iCrimeGoldTresspass", self.trespass_gold),
@@ -162,9 +160,7 @@ impl CrimeModel {
             infamy_bounty_step: self.infamy_bounty_step,
             prison_days_divisor: Self::authored_gold(&gmst, "iCrimeDaysInPrisonMod", self.prison_days_divisor).max(1),
             max_sentence_days: self.max_sentence_days,
-            alarm_distance: gmst("iCrimeAlarmRecDistance")
-                .filter(|distance| distance.is_finite() && *distance >= 0.0)
-                .unwrap_or(self.alarm_distance),
+            alarm_distance: super::gmst::non_negative_or(&gmst, "iCrimeAlarmRecDistance", self.alarm_distance),
             // Zero is a real setting here (no guard appears), unlike the divisor.
             guards_responding: Self::authored_gold(&gmst, "iNumberGuardsCrimeResponse", self.guards_responding as i32) as u32,
             rush_bounty: Self::authored_gold(&gmst, "iCrimeGoldAttackMin", self.rush_bounty),
@@ -175,7 +171,7 @@ impl CrimeModel {
     }
 
     fn authored_gold(gmst: &impl Fn(&str) -> Option<f32>, name: &str, default: i32) -> i32 {
-        gmst(name).filter(|gold| gold.is_finite() && *gold >= 0.0).map_or(default, |gold| gold as i32)
+        super::gmst::non_negative(gmst, name).map_or(default, |gold| gold as i32)
     }
 
     /// The days a jail sentence for `bounty` lasts: `bounty / iCrimeDaysInPrisonMod`

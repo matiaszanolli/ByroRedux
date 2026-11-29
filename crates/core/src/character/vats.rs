@@ -30,6 +30,7 @@
 //! it must never pass on the strength of the reconstruction matching
 //! itself.
 
+use super::gmst::non_negative_or;
 use super::regen::POOL_REGEN_DT;
 use crate::ecs::resource::Resource;
 
@@ -237,61 +238,62 @@ impl VatsModel {
     /// (the [`super::CrimeModel::with_gmst`] discipline).
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let sane = |v: Option<f32>| v.filter(|x| x.is_finite() && *x >= 0.0);
-        let f = |name: &str, field: f32| sane(gmst(name)).unwrap_or(field);
         Self {
-            hit_chance_mult: f("fVATSHitChanceMult", self.hit_chance_mult),
-            max_chance: f("fVATSMaxChance", self.max_chance),
-            distance_factor: f("fVATSDistanceFactor", self.distance_factor),
-            skill_factor: f("fVATSSkillFactor", self.skill_factor),
-            max_engage_distance: f("fVATSMaxEngageDistance", self.max_engage_distance),
-            screen_percent_factor: f("fVATSScreenPercentFactor", self.screen_percent_factor),
-            melee_max_distance: f("fVATSMeleeMaxDistance", self.melee_max_distance),
-            melee_reach_mult: f("fVATSMeleeReachMult", self.melee_reach_mult),
-            critical_chance_bonus: f("fVATSCriticalChanceBonus", self.critical_chance_bonus),
-            player_damage_mult: f("fVATSPlayerDamageMult", self.player_damage_mult),
-            shot_burst_time: f("fVATSShotBurstTime", self.shot_burst_time),
-            shot_long_burst_time: f("fVATSShotLongBurstTime", self.shot_long_burst_time),
-            spread_mult: f("fVATSSpreadMult", self.spread_mult),
+            hit_chance_mult: non_negative_or(&gmst, "fVATSHitChanceMult", self.hit_chance_mult),
+            max_chance: non_negative_or(&gmst, "fVATSMaxChance", self.max_chance),
+            distance_factor: non_negative_or(&gmst, "fVATSDistanceFactor", self.distance_factor),
+            skill_factor: non_negative_or(&gmst, "fVATSSkillFactor", self.skill_factor),
+            max_engage_distance: non_negative_or(&gmst, "fVATSMaxEngageDistance", self.max_engage_distance),
+            screen_percent_factor: non_negative_or(&gmst, "fVATSScreenPercentFactor", self.screen_percent_factor),
+            melee_max_distance: non_negative_or(&gmst, "fVATSMeleeMaxDistance", self.melee_max_distance),
+            melee_reach_mult: non_negative_or(&gmst, "fVATSMeleeReachMult", self.melee_reach_mult),
+            critical_chance_bonus: non_negative_or(&gmst, "fVATSCriticalChanceBonus", self.critical_chance_bonus),
+            player_damage_mult: non_negative_or(&gmst, "fVATSPlayerDamageMult", self.player_damage_mult),
+            shot_burst_time: non_negative_or(&gmst, "fVATSShotBurstTime", self.shot_burst_time),
+            shot_long_burst_time: non_negative_or(&gmst, "fVATSShotLongBurstTime", self.shot_long_burst_time),
+            spread_mult: non_negative_or(&gmst, "fVATSSpreadMult", self.spread_mult),
             stealth_mult: Self::weak_bounded(gmst("fVATSStealthMult"), self.stealth_mult, 1.0),
-            automatic_melee_damage_mult: f(
+            automatic_melee_damage_mult: non_negative_or(
+                &gmst,
                 "fVATSAutomaticMeleeDamageMult",
                 self.automatic_melee_damage_mult,
             ),
-            concentrated_fire_bonus: f("iVATSConcentratedFireBonus", self.concentrated_fire_bonus),
-            damage_to_weapon_mult: f("fVATSDamageToWeaponMult", self.damage_to_weapon_mult),
-            destructible_mult: f("fVATSDestructibleMult", self.destructible_mult),
-            melee_warp_distance_mult: f("fVATSMeleeWarpDistanceMult", self.melee_warp_distance_mult),
-            h2h_warp_distance_mult: f("fVATSH2HWarpDistanceMult", self.h2h_warp_distance_mult),
-            paralyze_palm_chance: f("fVATSParalyzePalmChance", self.paralyze_palm_chance),
-            playback_delay: f("fVATSPlaybackDelay", self.playback_delay),
-            stranger_odds: f("fVATSStrangerOdds", self.stranger_odds),
-            stranger_max_hp: f("iVATSStrangerMaxHP", self.stranger_max_hp),
-            stranger_distance: f("fVATSStrangerDistance", self.stranger_distance),
-            range_spread_max: f("fVATSRangeSpreadMax", self.range_spread_max),
-            range_spread_uncertainty: f("fVATSRangeSpreadUncertainty", self.range_spread_uncertainty),
+            concentrated_fire_bonus: non_negative_or(&gmst, "iVATSConcentratedFireBonus", self.concentrated_fire_bonus),
+            damage_to_weapon_mult: non_negative_or(&gmst, "fVATSDamageToWeaponMult", self.damage_to_weapon_mult),
+            destructible_mult: non_negative_or(&gmst, "fVATSDestructibleMult", self.destructible_mult),
+            melee_warp_distance_mult: non_negative_or(&gmst, "fVATSMeleeWarpDistanceMult", self.melee_warp_distance_mult),
+            h2h_warp_distance_mult: non_negative_or(&gmst, "fVATSH2HWarpDistanceMult", self.h2h_warp_distance_mult),
+            paralyze_palm_chance: non_negative_or(&gmst, "fVATSParalyzePalmChance", self.paralyze_palm_chance),
+            playback_delay: non_negative_or(&gmst, "fVATSPlaybackDelay", self.playback_delay),
+            stranger_odds: non_negative_or(&gmst, "fVATSStrangerOdds", self.stranger_odds),
+            stranger_max_hp: non_negative_or(&gmst, "iVATSStrangerMaxHP", self.stranger_max_hp),
+            stranger_distance: non_negative_or(&gmst, "fVATSStrangerDistance", self.stranger_distance),
+            range_spread_max: non_negative_or(&gmst, "fVATSRangeSpreadMax", self.range_spread_max),
+            range_spread_uncertainty: non_negative_or(&gmst, "fVATSRangeSpreadUncertainty", self.range_spread_uncertainty),
             ap: StandardActionPoints {
-                restore_rate: f("fActionPointsRestoreRate", self.ap.restore_rate),
+                restore_rate: non_negative_or(&gmst, "fActionPointsRestoreRate", self.ap.restore_rate),
                 restore_rate_per_frame: self.ap.restore_rate_per_frame,
-                attack_pistol: f("fActionPointsAttackPistol", self.ap.attack_pistol),
-                attack_rifle: f("fActionPointsAttackRifle", self.ap.attack_rifle),
-                attack_one_hand_melee: f(
+                attack_pistol: non_negative_or(&gmst, "fActionPointsAttackPistol", self.ap.attack_pistol),
+                attack_rifle: non_negative_or(&gmst, "fActionPointsAttackRifle", self.ap.attack_rifle),
+                attack_one_hand_melee: non_negative_or(
+                    &gmst,
                     "fActionPointsAttackOneHandMelee",
                     self.ap.attack_one_hand_melee,
                 ),
-                attack_two_hand_melee: f(
+                attack_two_hand_melee: non_negative_or(
+                    &gmst,
                     "fActionPointsAttackTwoHandMelee",
                     self.ap.attack_two_hand_melee,
                 ),
-                attack_unarmed: f("fActionPointsAttackUnarmed", self.ap.attack_unarmed),
-                attack_grenade: f("fActionPointsAttackGrenade", self.ap.attack_grenade),
-                attack_mine: f("fActionPointsAttackMine", self.ap.attack_mine),
-                attack_launcher: f("fActionPointsAttackLauncher", self.ap.attack_launcher),
-                attack_handle: f("fActionPointsAttackHandle", self.ap.attack_handle),
-                reload: f("fActionPointsReload", self.ap.reload),
-                heal: f("fActionPointsHeal", self.ap.heal),
-                power_attack_mult: f("fActionPointsPowerAttackMult", self.ap.power_attack_mult),
-                vats_melee_mult: f("fActionPointsVATSMeleeMult", self.ap.vats_melee_mult),
+                attack_unarmed: non_negative_or(&gmst, "fActionPointsAttackUnarmed", self.ap.attack_unarmed),
+                attack_grenade: non_negative_or(&gmst, "fActionPointsAttackGrenade", self.ap.attack_grenade),
+                attack_mine: non_negative_or(&gmst, "fActionPointsAttackMine", self.ap.attack_mine),
+                attack_launcher: non_negative_or(&gmst, "fActionPointsAttackLauncher", self.ap.attack_launcher),
+                attack_handle: non_negative_or(&gmst, "fActionPointsAttackHandle", self.ap.attack_handle),
+                reload: non_negative_or(&gmst, "fActionPointsReload", self.ap.reload),
+                heal: non_negative_or(&gmst, "fActionPointsHeal", self.ap.heal),
+                power_attack_mult: non_negative_or(&gmst, "fActionPointsPowerAttackMult", self.ap.power_attack_mult),
+                vats_melee_mult: non_negative_or(&gmst, "fActionPointsVATSMeleeMult", self.ap.vats_melee_mult),
             },
         }
     }

@@ -33,6 +33,8 @@
 //! damage/regen math (noted throughout that doc) is out of scope, matching
 //! the precedent already set in `character::tes::oblivion_health_gain_per_level`.
 
+use crate::character::gmst::finite_or;
+
 /// #7199 — the settings of Oblivion's weapon and Hand-to-Hand damage, each the load order's `GMST` over its
 /// documented default (UESP *Oblivion:The Complete Damage Formula*, "Modifiable Settings"; the Luck pair is the CS
 /// wiki's *Effective Skill Level*, `fActorLuckSkillMult` / `iActorLuckSkillBase`; the Fatigue pair the CS wiki's
@@ -120,27 +122,26 @@ impl OblivionDamageSettings {
     /// The settings with each one the load order authors replacing its default. A non-finite value is ignored.
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let authored = |name: &str, default: f32| gmst(name).filter(|value| value.is_finite()).unwrap_or(default);
         Self {
-            luck_skill_mult: authored("fActorLuckSkillMult", self.luck_skill_mult),
-            luck_skill_base: authored("iActorLuckSkillBase", self.luck_skill_base),
-            weapon_mult: authored("fDamageWeaponMult", self.weapon_mult),
-            strength_base: authored("fDamageStrengthBase", self.strength_base),
-            strength_mult: authored("fDamageStrengthMult", self.strength_mult),
-            skill_base: authored("fDamageSkillBase", self.skill_base),
-            skill_mult: authored("fDamageSkillMult", self.skill_mult),
-            condition_base: authored("fDamageWeaponConditionBase", self.condition_base),
-            condition_mult: authored("fDamageWeaponConditionMult", self.condition_mult),
-            fatigue_base: authored("fFatigueBase", self.fatigue_base),
-            fatigue_mult: authored("fFatigueMult", self.fatigue_mult),
-            hand_health_min: authored("fHandHealthMin", self.hand_health_min),
-            hand_health_max: authored("fHandHealthMax", self.hand_health_max),
-            hand_strength_base: authored("fHandDamageStrengthBase", self.hand_strength_base),
-            hand_strength_mult: authored("fHandDamageStrengthMult", self.hand_strength_mult),
-            hand_skill_base: authored("fHandDamageSkillBase", self.hand_skill_base),
-            hand_skill_mult: authored("fHandDamageSkillMult", self.hand_skill_mult),
-            hand_fatigue_base: authored("fHandFatigueDamageBase", self.hand_fatigue_base),
-            hand_fatigue_mult: authored("fHandFatigueDamageMult", self.hand_fatigue_mult),
+            luck_skill_mult: finite_or(&gmst, "fActorLuckSkillMult", self.luck_skill_mult),
+            luck_skill_base: finite_or(&gmst, "iActorLuckSkillBase", self.luck_skill_base),
+            weapon_mult: finite_or(&gmst, "fDamageWeaponMult", self.weapon_mult),
+            strength_base: finite_or(&gmst, "fDamageStrengthBase", self.strength_base),
+            strength_mult: finite_or(&gmst, "fDamageStrengthMult", self.strength_mult),
+            skill_base: finite_or(&gmst, "fDamageSkillBase", self.skill_base),
+            skill_mult: finite_or(&gmst, "fDamageSkillMult", self.skill_mult),
+            condition_base: finite_or(&gmst, "fDamageWeaponConditionBase", self.condition_base),
+            condition_mult: finite_or(&gmst, "fDamageWeaponConditionMult", self.condition_mult),
+            fatigue_base: finite_or(&gmst, "fFatigueBase", self.fatigue_base),
+            fatigue_mult: finite_or(&gmst, "fFatigueMult", self.fatigue_mult),
+            hand_health_min: finite_or(&gmst, "fHandHealthMin", self.hand_health_min),
+            hand_health_max: finite_or(&gmst, "fHandHealthMax", self.hand_health_max),
+            hand_strength_base: finite_or(&gmst, "fHandDamageStrengthBase", self.hand_strength_base),
+            hand_strength_mult: finite_or(&gmst, "fHandDamageStrengthMult", self.hand_strength_mult),
+            hand_skill_base: finite_or(&gmst, "fHandDamageSkillBase", self.hand_skill_base),
+            hand_skill_mult: finite_or(&gmst, "fHandDamageSkillMult", self.hand_skill_mult),
+            hand_fatigue_base: finite_or(&gmst, "fHandFatigueDamageBase", self.hand_fatigue_base),
+            hand_fatigue_mult: finite_or(&gmst, "fHandFatigueDamageMult", self.hand_fatigue_mult),
         }
     }
 

@@ -20,6 +20,7 @@
 //!           arrow speed   = the arrow's PROJ speed, at a full draw only (an earlier release fires nothing, Q4)
 //! ```
 
+use super::gmst::finite_or;
 use crate::ecs::resource::Resource;
 
 /// How the shot's damage is composed (player-archery BOW-DMG-001, BOW-DMG-002). Each rule names the actor values it
@@ -168,27 +169,33 @@ impl BowModel {
     /// The model with each setting the load order authors replacing its default. A non-finite value is ignored.
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let authored = |name: &str, default: f32| gmst(name).filter(|value| value.is_finite()).unwrap_or(default);
         let draw = match self.draw {
             DrawRule::Timer { base, mult } => DrawRule::Timer {
-                base: authored("fArrowBowTimerBase", base),
-                mult: authored("fArrowBowTimerMult", mult),
+                base: finite_or(&gmst, "fArrowBowTimerBase", base),
+                mult: finite_or(&gmst, "fArrowBowTimerMult", mult),
             },
             duration @ DrawRule::Duration { .. } => duration,
         };
         let speed = match self.speed {
             SpeedRule::Formula { speed_mult, weak } => SpeedRule::Formula {
-                speed_mult: authored("fArrowSpeedMult", speed_mult),
-                weak: authored("fArrowWeakSpeed", weak),
+                speed_mult: finite_or(&gmst, "fArrowSpeedMult", speed_mult),
+                weak: finite_or(&gmst, "fArrowWeakSpeed", weak),
             },
             SpeedRule::Projectile => SpeedRule::Projectile,
         };
         let tilt_degrees = if self.tilt_degrees == [0.0, 0.0] {
             self.tilt_degrees
         } else {
-            [authored("f1PArrowTiltUpAngle", self.tilt_degrees[0]), authored("f3PArrowTiltUpAngle", self.tilt_degrees[1])]
+            [
+                finite_or(&gmst, "f1PArrowTiltUpAngle", self.tilt_degrees[0]),
+                finite_or(&gmst, "f3PArrowTiltUpAngle", self.tilt_degrees[1]),
+            ]
         };
-        let range_cap = if self.range_cap.is_finite() { authored("fVisibleNavmeshMoveDist", self.range_cap) } else { self.range_cap };
+        let range_cap = if self.range_cap.is_finite() {
+            finite_or(&gmst, "fVisibleNavmeshMoveDist", self.range_cap)
+        } else {
+            self.range_cap
+        };
         // #7199 — Oblivion's damage settings (`fDamage*`, `fActorLuckSkill*`, `fFatigue*`), authored by its master.
         let damage = match self.damage {
             DamageRule::Rating { attribute, skill, settings } => DamageRule::Rating { attribute, skill, settings: settings.with_gmst(&gmst) },

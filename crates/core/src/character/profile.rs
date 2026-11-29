@@ -70,19 +70,21 @@ impl NpcHealthCurve {
     }
 
     /// Overlay authored GMST values on the engine-supplied fallback curve.
-    /// Missing settings retain the measured constants, keeping older masters
+    /// Missing or non-finite settings retain the measured constants, keeping older masters
     /// and synthetic fixtures deterministic while allowing mods to retune
     /// the parsed curve — the same discipline as
-    /// [`super::leveling::LevelingModel::with_gmst`]. Only the Endurance
-    /// term's settings are overlaid; [`Self::level_anchor`] has no GMST to
-    /// overlay (#5340).
+    /// [`super::leveling::LevelingModel::with_gmst`]. The Endurance offset and
+    /// both multipliers are authored. [`Self::level_anchor`] is an engine constant (#5340).
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
         Self {
-            endurance_multiplier: gmst("fAVDNPCHealthEnduranceMult")
-                .unwrap_or(self.endurance_multiplier),
-            level_multiplier: gmst("fAVDNPCHealthLevelMult").unwrap_or(self.level_multiplier),
-            offset: gmst("fAVDNPCHealthEnduranceOffset").unwrap_or(self.offset),
+            endurance_multiplier: super::gmst::finite_or(
+                &gmst,
+                "fAVDNPCHealthEnduranceMult",
+                self.endurance_multiplier,
+            ),
+            level_multiplier: super::gmst::finite_or(&gmst, "fAVDNPCHealthLevelMult", self.level_multiplier),
+            offset: super::gmst::finite_or(&gmst, "fAVDNPCHealthEnduranceOffset", self.offset),
             level_anchor: self.level_anchor,
         }
     }
@@ -1266,6 +1268,21 @@ mod tests {
             _ => None,
         });
         assert_eq!(from_master, curve);
+    }
+
+    #[test]
+    fn npc_health_keeps_defaults_for_non_finite_authored_coefficients() {
+        for profile in [CharacterRulesProfile::FALLOUT3, CharacterRulesProfile::FALLOUT_NEW_VEGAS] {
+            let curve = profile.npc_stat_model().health_curve();
+            let tuned = curve.with_gmst(|name| match name {
+                "fAVDNPCHealthEnduranceMult" => Some(f32::INFINITY),
+                "fAVDNPCHealthLevelMult" => Some(f32::NEG_INFINITY),
+                "fAVDNPCHealthEnduranceOffset" => Some(f32::NAN),
+                _ => None,
+            });
+            assert_eq!(tuned, curve);
+            assert_eq!(tuned.evaluate(100.0, 5.0, 10.0), curve.evaluate(100.0, 5.0, 10.0));
+        }
     }
 
     /// #5340 — no GMST can overlay the level term's anchor: a `strings`

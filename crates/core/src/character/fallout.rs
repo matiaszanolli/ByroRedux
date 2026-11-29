@@ -35,6 +35,7 @@
 //! (`crates/plugin/.../actor_value_derive.rs`) now consumes for auto-calc base
 //! values. FO4/FO76 genuinely have no skills, so they keep the empty roster.
 
+use super::gmst::finite_or;
 use super::attribute::AttributeSet;
 use super::derived::{DerivedInput, DerivedStatFormula};
 use super::leveling::LevelingModel;
@@ -50,18 +51,6 @@ fn av(form_id: u32) -> DerivedInput {
 
 const LEVEL: DerivedInput = DerivedInput::LEVEL;
 
-/// #6756 — the authored GMST `name` when the load order carries it, else the
-/// compiled-in vanilla `default`. The same overlay contract as
-/// [`LevelingModel::with_gmst`], so a retuned `fAVD*` setting reaches the
-/// derived-stat rows and a vanilla (or synthetic) load order is unchanged.
-/// #7200 — a non-finite authored value is ignored, as every sibling overlay
-/// does: a NaN would otherwise become the row's floor (a Health or AP of 0) and
-/// an infinity an unbounded uncapped row.
-#[inline]
-fn setting<G: Fn(&str) -> Option<f32>>(gmst: &G, name: &str, default: f32) -> f32 {
-    gmst(name).filter(|value| value.is_finite()).unwrap_or(default)
-}
-
 /// FO3/FNV player Health: `100 + fAVDHealthEnduranceMult·END +
 /// fAVDHealthLevelMult·(Level − 1)`, folded into one bilinear row whose bias is
 /// `100 − levelMult` (90 FO3 / 95 FNV). #6756 — both multipliers are authored
@@ -72,10 +61,10 @@ fn player_health<G: Fn(&str) -> Option<f32>>(
     gmst: &G,
     vanilla_level_mult: f32,
 ) -> DerivedStatFormula {
-    let level_mult = setting(gmst, "fAVDHealthLevelMult", vanilla_level_mult);
+    let level_mult = finite_or(gmst, "fAVDHealthLevelMult", vanilla_level_mult);
     DerivedStatFormula::bilinear(
         endurance,
-        setting(gmst, "fAVDHealthEnduranceMult", 20.0),
+        finite_or(gmst, "fAVDHealthEnduranceMult", 20.0),
         LEVEL,
         level_mult,
         0.0,
@@ -106,8 +95,8 @@ fn add_fnv_fo3_shared<F: Fn(&str) -> Option<u32>, G: Fn(&str) -> Option<f32>>(
             out,
             DerivedStatFormula::affine(
                 av(s),
-                setting(gmst, "fAVDCarryWeightMult", 10.0),
-                setting(gmst, "fAVDCarryWeightsBase", 150.0),
+                finite_or(gmst, "fAVDCarryWeightMult", 10.0),
+                finite_or(gmst, "fAVDCarryWeightsBase", 150.0),
             ),
         );
     }
@@ -117,7 +106,7 @@ fn add_fnv_fo3_shared<F: Fn(&str) -> Option<u32>, G: Fn(&str) -> Option<f32>>(
             out,
             DerivedStatFormula::affine(
                 av(s),
-                setting(gmst, "fAVDMeleeDamageStrengthMult", 0.5),
+                finite_or(gmst, "fAVDMeleeDamageStrengthMult", 0.5),
                 0.0,
             ),
         );
@@ -143,8 +132,8 @@ fn add_fnv_fo3_shared<F: Fn(&str) -> Option<u32>, G: Fn(&str) -> Option<f32>>(
             out,
             DerivedStatFormula::affine(
                 av(u),
-                setting(gmst, "fAVDUnarmedDamageMult", 0.05),
-                setting(gmst, "fAVDUnarmedDamageBase", 0.5),
+                finite_or(gmst, "fAVDUnarmedDamageMult", 0.05),
+                finite_or(gmst, "fAVDUnarmedDamageBase", 0.5),
             )
             .ceiled(),
         );
@@ -234,8 +223,8 @@ where
             out,
             DerivedStatFormula::affine(
                 av(a),
-                setting(&gmst, "fAVDActionPointsMult", 10.0),
-                setting(&gmst, "fAVDActionPointsBase", 60.0),
+                finite_or(&gmst, "fAVDActionPointsMult", 10.0),
+                finite_or(&gmst, "fAVDActionPointsBase", 60.0),
             )
             .player_only(),
         );
@@ -246,8 +235,8 @@ where
             out,
             DerivedStatFormula::affine(
                 av(s),
-                setting(&gmst, "fAVDCarryWeightMult", 10.0),
-                setting(&gmst, "fAVDCarryWeightBase", 200.0),
+                finite_or(&gmst, "fAVDCarryWeightMult", 10.0),
+                finite_or(&gmst, "fAVDCarryWeightBase", 200.0),
             ),
         );
     }
@@ -282,8 +271,8 @@ where
             out,
             DerivedStatFormula::affine(
                 av(a),
-                setting(&gmst, "fAVDActionPointsMult", 2.0),
-                setting(&gmst, "fAVDActionPointsBase", 65.0),
+                finite_or(&gmst, "fAVDActionPointsMult", 2.0),
+                finite_or(&gmst, "fAVDActionPointsBase", 65.0),
             )
                 .capped(85.0)
                 // #2937 — `player_only()` here is UNSOURCED, unlike Health's
@@ -340,8 +329,8 @@ where
             out,
             DerivedStatFormula::affine(
                 av(a),
-                setting(&gmst, "fAVDActionPointsMult", 3.0),
-                setting(&gmst, "fAVDActionPointsBase", 65.0),
+                finite_or(&gmst, "fAVDActionPointsMult", 3.0),
+                finite_or(&gmst, "fAVDActionPointsBase", 65.0),
             )
                 .capped(95.0)
                 // #2937 — see fallout3_ruleset's AP row: scope unsourced,

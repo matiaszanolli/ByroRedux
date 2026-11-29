@@ -20,6 +20,7 @@
 //! modifier(skill)= costBase + costMult * (1 - S / 100)    S = clamp(skill + 0.4 * Luck - 20, 0, 100)
 //! ```
 
+use super::gmst::finite_or;
 use crate::ecs::resource::Resource;
 
 /// `MGEF` flag bit 7 (`0x80`): the effect has no duration, so its cost reads 1 for `D` (xEdit TES4 `MGEF` flags).
@@ -149,33 +150,32 @@ impl SpellCastModel {
     /// The model with each setting the load order authors replacing its default. A non-finite authored value is ignored.
     #[must_use]
     pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let authored = |name: &str, default: f32| gmst(name).filter(|value| value.is_finite()).unwrap_or(default);
         Self {
-            skill_cost_base: authored("fMagicCasterSkillCostBase", self.skill_cost_base),
-            skill_cost_mult: authored("fMagicCasterSkillCostMult", self.skill_cost_mult),
-            magnitude_exponent: authored("fMagicCostScale", self.magnitude_exponent),
-            base_cost_scale: authored("fMagicDurMagBaseCostMult", self.base_cost_scale),
-            area_scale: authored("fMagicAreaBaseCostMult", self.area_scale),
-            target_multiplier: authored("fMagicRangeTargetCostMult", self.target_multiplier),
-            luck_skill_mult: authored("fActorLuckSkillMult", self.luck_skill_mult),
-            luck_skill_base: authored("iActorLuckSkillBase", self.luck_skill_base),
+            skill_cost_base: finite_or(&gmst, "fMagicCasterSkillCostBase", self.skill_cost_base),
+            skill_cost_mult: finite_or(&gmst, "fMagicCasterSkillCostMult", self.skill_cost_mult),
+            magnitude_exponent: finite_or(&gmst, "fMagicCostScale", self.magnitude_exponent),
+            base_cost_scale: finite_or(&gmst, "fMagicDurMagBaseCostMult", self.base_cost_scale),
+            area_scale: finite_or(&gmst, "fMagicAreaBaseCostMult", self.area_scale),
+            target_multiplier: finite_or(&gmst, "fMagicRangeTargetCostMult", self.target_multiplier),
+            luck_skill_mult: finite_or(&gmst, "fActorLuckSkillMult", self.luck_skill_mult),
+            luck_skill_base: finite_or(&gmst, "iActorLuckSkillBase", self.luck_skill_base),
             spell_level_min: [
-                authored("fMagicSpellLevelApprenticeMin", self.spell_level_min[0]),
-                authored("fMagicSpellLevelJourneymanMin", self.spell_level_min[1]),
-                authored("fMagicSpellLevelExpertMin", self.spell_level_min[2]),
-                authored("fMagicSpellLevelMasterMin", self.spell_level_min[3]),
+                finite_or(&gmst, "fMagicSpellLevelApprenticeMin", self.spell_level_min[0]),
+                finite_or(&gmst, "fMagicSpellLevelJourneymanMin", self.spell_level_min[1]),
+                finite_or(&gmst, "fMagicSpellLevelExpertMin", self.spell_level_min[2]),
+                finite_or(&gmst, "fMagicSpellLevelMasterMin", self.spell_level_min[3]),
             ],
             skill_tier_min: [
-                authored("iSkillApprenticeMin", self.skill_tier_min[0]),
-                authored("iSkillJourneymanMin", self.skill_tier_min[1]),
-                authored("iSkillExpertMin", self.skill_tier_min[2]),
-                authored("iSkillMasterMin", self.skill_tier_min[3]),
+                finite_or(&gmst, "iSkillApprenticeMin", self.skill_tier_min[0]),
+                finite_or(&gmst, "iSkillJourneymanMin", self.skill_tier_min[1]),
+                finite_or(&gmst, "iSkillExpertMin", self.skill_tier_min[2]),
+                finite_or(&gmst, "iSkillMasterMin", self.skill_tier_min[3]),
             ],
-            fatigue_cast_base: authored("fFatigueCastBase", self.fatigue_cast_base),
-            fatigue_cast_mult: authored("fFatigueCastMult", self.fatigue_cast_mult),
-            projectile_base_speed: authored("fMagicProjectileBaseSpeed", self.projectile_base_speed),
-            projectile_max_distance: authored("fMagicProjectileMaxDistance", self.projectile_max_distance),
-            touch_pick_length: authored("iActivatePickLength", self.touch_pick_length),
+            fatigue_cast_base: finite_or(&gmst, "fFatigueCastBase", self.fatigue_cast_base),
+            fatigue_cast_mult: finite_or(&gmst, "fFatigueCastMult", self.fatigue_cast_mult),
+            projectile_base_speed: finite_or(&gmst, "fMagicProjectileBaseSpeed", self.projectile_base_speed),
+            projectile_max_distance: finite_or(&gmst, "fMagicProjectileMaxDistance", self.projectile_max_distance),
+            touch_pick_length: finite_or(&gmst, "iActivatePickLength", self.touch_pick_length),
         }
     }
 

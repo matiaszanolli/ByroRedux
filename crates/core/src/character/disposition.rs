@@ -4,6 +4,8 @@
 //! initializers and master overrides are documented in CHARAL §9. Runtime
 //! actor, race and faction lookups are supplied by the translation boundary.
 
+use super::gmst::finite_or;
+
 /// The inputs whose starting values are relevant to the hostility decision.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DispositionInput {
@@ -54,19 +56,18 @@ impl DispositionModel {
 
     #[must_use]
     pub fn with_gmst(mut self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
-        let setting = |name, default| gmst(name).filter(|v| v.is_finite()).unwrap_or(default);
-        self.actor_personality_base = setting("fDispActorPerBase", self.actor_personality_base);
-        self.actor_personality_mult = setting("fDispActorPerMult", self.actor_personality_mult);
-        self.target_personality_base = setting("fDispTargetPerBase", self.target_personality_base);
-        self.target_personality_mult = setting("fDispTargetPerMult", self.target_personality_mult);
-        self.fame_mult = setting("fDispTargetFameMult", self.fame_mult);
-        self.infamy_mult = setting("fDispTargetInfamyMult", self.infamy_mult);
-        self.responsibility_mult = setting("fDispActorInfamyMult", self.responsibility_mult);
-        self.race_mult = setting("fDispTargetRaceMult", self.race_mult);
-        self.faction_mult = setting("fDispTargetFactionMult", self.faction_mult);
-        self.faction_rank_base = setting("fDispTargetFactionRankBase", self.faction_rank_base);
-        self.fame_max = setting("iDispFameMax", self.fame_max).max(0.0);
-        self.infamy_max = setting("fDispInfamyMax", self.infamy_max).max(0.0);
+        self.actor_personality_base = finite_or(&gmst, "fDispActorPerBase", self.actor_personality_base);
+        self.actor_personality_mult = finite_or(&gmst, "fDispActorPerMult", self.actor_personality_mult);
+        self.target_personality_base = finite_or(&gmst, "fDispTargetPerBase", self.target_personality_base);
+        self.target_personality_mult = finite_or(&gmst, "fDispTargetPerMult", self.target_personality_mult);
+        self.fame_mult = finite_or(&gmst, "fDispTargetFameMult", self.fame_mult);
+        self.infamy_mult = finite_or(&gmst, "fDispTargetInfamyMult", self.infamy_mult);
+        self.responsibility_mult = finite_or(&gmst, "fDispActorInfamyMult", self.responsibility_mult);
+        self.race_mult = finite_or(&gmst, "fDispTargetRaceMult", self.race_mult);
+        self.faction_mult = finite_or(&gmst, "fDispTargetFactionMult", self.faction_mult);
+        self.faction_rank_base = finite_or(&gmst, "fDispTargetFactionRankBase", self.faction_rank_base);
+        self.fame_max = finite_or(&gmst, "iDispFameMax", self.fame_max).max(0.0);
+        self.infamy_max = finite_or(&gmst, "fDispInfamyMax", self.infamy_max).max(0.0);
         self
     }
 
