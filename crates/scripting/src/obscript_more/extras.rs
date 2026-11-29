@@ -480,15 +480,74 @@ fn mines_in_player_cell(world: &World) -> Vec<u32> {
     use byroredux_core::ecs::components::CellRoot;
     let Some(player) = crate::papyrus_demo::PapyrusPlayerEntity::get(world) else { return Vec::new() };
     let Some(cell) = world.get::<CellRoot>(player).map(|root| root.0) else { return Vec::new() };
-    let Some(types) = world.try_resource::<crate::obscript_state::WeaponAnimTypes>() else { return Vec::new() };
-    let Some(candidates) = world.query::<crate::scene::SceneAliasCandidate>() else { return Vec::new() };
-    let Some(roots) = world.query::<CellRoot>() else { return Vec::new() };
-    candidates
-        .iter()
-        // 10 OneHandMine, 11 OneHandLunchboxMine (the weapons' animation types, GECK *GetWeaponAnimType*).
-        .filter(|(entity, candidate)| {
-            roots.get(*entity).is_some_and(|root| root.0 == cell) && types.get(candidate.base_form_id).is_some_and(|kind| kind == 11 || kind == 12)
-        })
-        .filter_map(|(entity, _)| crate::obscript_state::reference_form(world, entity))
-        .collect()
+    // #7469 — the entities first, with every guard dropped before a FormID is resolved: relocation's `live_body`
+    // reads `CellRoot` while it holds `FormIdComponent` and `FormIdPool`, so `CellRoot` is never held across them.
+    let mines: Vec<_> = {
+        let Some(types) = world.try_resource::<crate::obscript_state::WeaponAnimTypes>() else { return Vec::new() };
+        let Some(candidates) = world.query::<crate::scene::SceneAliasCandidate>() else { return Vec::new() };
+        let Some(roots) = world.query::<CellRoot>() else { return Vec::new() };
+        candidates
+            .iter()
+            // The stored `DNAM` animation types 11 and 12, which GECK *GetWeaponAnimType* calls 10 OneHandMine
+            // and 11 OneHandLunchboxMine.
+            .filter(|(entity, candidate)| {
+                roots.get(*entity).is_some_and(|root| root.0 == cell) && types.get(candidate.base_form_id).is_some_and(|kind| kind == 11 || kind == 12)
+            })
+            .map(|(entity, _)| entity)
+            .collect()
+    };
+    mines.into_iter().filter_map(|entity| crate::obscript_state::reference_form(world, entity)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use byroredux_core::ecs::components::{CellRoot, FormIdComponent};
+    use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+    use byroredux_plugin::esm::records::{EsmIndex, ItemKind, ItemRecord};
+
+    const MINE_BASE: u32 = 0x0000_4A01;
+    const HERE: u32 = 0x0000_4A02;
+    const ELSEWHERE: u32 = 0x0000_4A03;
+
+    /// #7469 — the player cell's mines, and the lock order they are read in: `FormIdComponent` and `FormIdPool`
+    /// come before `CellRoot` (relocation's `live_body`). The held-pair block records that direction, so the
+    /// lock-order detector fails the gather if it resolves a FormID under its `CellRoot` guard.
+    #[test]
+    fn the_player_cells_mines_are_resolved_with_no_cell_root_guard_held() {
+        let mut kind = ItemKind::weapon_stub(1, 0);
+        if let ItemKind::Weapon { anim_type, .. } = &mut kind {
+            *anim_type = 11;
+        }
+        let mut index = EsmIndex { game: byroredux_plugin::esm::reader::GameKind::Fallout3NV, ..EsmIndex::default() };
+        index.items.insert(MINE_BASE, ItemRecord { form_id: MINE_BASE, common: Default::default(), kind });
+
+        let mut world = World::new();
+        world.insert_resource(crate::obscript_state::WeaponAnimTypes::from_index(&index));
+        let (cell, other_cell) = (world.spawn(), world.spawn());
+        let player = world.spawn();
+        world.insert(player, CellRoot(cell));
+        world.insert_resource(crate::papyrus_demo::PapyrusPlayerEntity(player));
+        let mut pool = FormIdPool::default();
+        let mut mines = Vec::new();
+        for (reference, root) in [(HERE, cell), (ELSEWHERE, other_cell)] {
+            let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(reference) });
+            let mine = world.spawn();
+            world.insert(mine, FormIdComponent(id));
+            world.insert(mine, CellRoot(root));
+            world.insert(
+                mine,
+                crate::scene::SceneAliasCandidate { reference_form_id: reference, base_form_id: MINE_BASE, ..Default::default() },
+            );
+            mines.push(mine);
+        }
+        world.insert_resource(pool);
+        {
+            let _ids = world.query::<FormIdComponent>().unwrap();
+            let _pool = world.resource::<FormIdPool>();
+            assert!(world.has::<CellRoot>(mines[0]));
+        }
+
+        assert_eq!(mines_in_player_cell(&world), vec![HERE]);
+    }
 }
