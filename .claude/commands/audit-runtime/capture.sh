@@ -27,6 +27,7 @@
 # Usage:
 #   capture.sh --game <key> --cell <EDID> --out <dir> [--frames N]
 #     (always runs `--bench-mode renderer-static`; see BENCH_MODE)
+#   capture.sh --gpu-modes {capture,classify,compare} ...  (#7537 performance fixture)
 #   capture.sh --self-test
 #
 # `pgrep -x`, not `pgrep -f`: the `-f` form matches this script's own command
@@ -35,6 +36,12 @@
 # survivor sweep target the harness.
 
 set -euo pipefail
+
+if [[ "${1:-}" == "--gpu-modes" ]]; then
+    shift
+    repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+    exec python3 "${repo_root}/scripts/bench_gpu_modes.py" "$@"
+fi
 
 # Process name to look for. A variable so `--self-test` can point the PID
 # resolution and sweep at a scratch process instead of a real engine.

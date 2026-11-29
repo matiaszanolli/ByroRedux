@@ -50,6 +50,50 @@ compiler, device, and floating-point implementation can still produce small
 pixel differences, which is why evaluation artifacts record their environment
 and the existing golden-frame test uses tolerances rather than byte equality.
 
+## GPU timing modes (#7537)
+
+The Oblivion Tamriel boundary benchmark on the affected RTX 4070 Ti host
+showed two clusters across fresh processes. Ground-cover model draw time
+separated the clusters across all three #7432 benchmark arms. The cause
+of the slowdown is unknown.
+
+Use a release engine and run the fixture under Xvfb with the GPU idle and
+compilation finished. The capture command uses TAA at 1280×720, the
+`renderer-stepped` `grid-cross` camera, ray tier 3, immediate presentation,
+fresh settings, and 900 frames of `BYRO_PROFILE=1` output. Use a new output
+directory for each arm and retain the engine logs. The `--engine` option
+accepts a separate release binary for the control or candidate.
+
+```bash
+python3 scripts/bench_gpu_modes.py capture /tmp/byro-7537-control --runs 4
+python3 scripts/bench_gpu_modes.py capture /tmp/byro-7537-candidate --runs 4 \
+  --engine /path/to/candidate/byroredux
+python3 scripts/bench_gpu_modes.py classify /tmp/byro-7537-control/run-*.log
+python3 scripts/bench_gpu_modes.py compare \
+  --reference /tmp/byro-7537-control/run-*.log \
+  --candidate /tmp/byro-7537-candidate/run-*.log
+```
+
+The runtime audit harness exposes the same commands through
+`.claude/commands/audit-runtime/capture.sh --gpu-modes`. The ordinary
+runtime audit captures `renderer-static` cell telemetry and has a
+different workload.
+
+The report takes the median of active `gc_models` samples from
+`gpu_geometry phases:` rows 241 through 900, stopping at the first
+`bench:` summary. The check requires at least 600 active samples.
+Medians in `[1.0, 2.0)` ms are fast and medians in `(3.0, 4.0]` ms are
+slow. Other medians or insufficient telemetry are unclassified. The
+report checks the GPU and fixture against the log. These bands were
+calibrated on the #7432 workload and host. A different host or a change
+to the ground-cover workload needs its own calibration.
+
+`compare` reports the median of the per-process `main_render` medians
+and a delta for each mode with both arms present. Unclassified runs and
+unmatched groups have no delta, and the command exits nonzero if no mode
+has both arms. Exclude runs that overlapped other GPU work or compilation
+before handing logs to the comparison.
+
 ## Configuration
 
 | Variable | Default | Meaning |
