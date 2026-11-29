@@ -926,17 +926,32 @@ fn lod_coverage_with_held_back_quads_fails_its_verdict() {
     assert!(starved.machine_line().contains("held_back=352"));
 }
 
+#[test]
+fn exterior_streaming_step_keeps_admission_dispatch_and_reporting_in_order() {
+    use byroredux_core::source_scan::{code_line_count, function_text};
+    let step = function_text(include_str!("app_step.rs"), "fn step_streaming_session(");
+    assert!(code_line_count(step) <= 200, "keep the exterior streaming step within its line budget");
+    let calls = [
+        "service_pool_admission(",
+        "dispatch_boundary_crossing(",
+        "advance_streaming_apply(",
+        "reconcile_lod_rings(",
+        "report_lod_settle(",
+    ].map(|call| step.find(call).unwrap_or_else(|| panic!("missing streaming call: {call}")));
+    assert!(calls.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
 /// #6093 / #6092 — the caller's handling of `Starved`, which no verdict test
 /// reaches: it must close the boundary, flag the retry, and the reconcile must
 /// fold held-back quads out of `settled`.
 #[test]
 fn the_starved_arm_closes_the_boundary_and_arms_the_retry() {
-    let step = include_str!("app_step.rs");
+    let step = include_str!("app_step/streaming.rs");
     let arm = step
         .split_once("LodSettleVerdict::Starved(held_back) => {")
         .expect("step_streaming must handle the Starved verdict")
         .1
-        .split_once("\n            }\n")
+        .split_once("\n        }\n")
         .expect("the Starved arm ends before the match does")
         .0;
     for needle in [
