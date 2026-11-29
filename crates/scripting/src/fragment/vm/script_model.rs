@@ -271,19 +271,6 @@ pub(super) fn member_type_in(script: &Script, name: &str, scripts: &HashMap<Stri
     None
 }
 
-/// Whether `receiver` names a property or variable of `script` declared a
-/// `MusicType`: the one receiver `Add()` / `Remove()` is a music-stack call on
-/// (a script's own `Add()` function is a different call).
-pub(super) fn declares_music_type(script: &Script, receiver: &Expr) -> bool {
-    let Expr::Ident(name) = receiver else {
-        return false;
-    };
-    matches!(
-        script_member_type(script, &name.0),
-        Some(Type::Object(ty)) if ty.0.eq_ignore_ascii_case("musictype")
-    )
-}
-
 /// The script's declared type for `name` (a property or a script variable).
 pub(super) fn script_member_type(script: &Script, name: &str) -> Option<Type> {
     let bare = vmad_property_name(name);

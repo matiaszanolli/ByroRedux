@@ -415,6 +415,10 @@ pub(crate) struct Inputs {
 /// re-resolves after a load.
 pub(crate) struct MusicController {
     layers: [LayerState; 4],
+    /// Script-requested MUSC types, in request order for ties.
+    music_types: Vec<(u32, Directive)>,
+    /// The request currently presented by the Script layer, if any.
+    active_music_type: Option<u32>,
     hold: bool,
     /// Seconds Battle still holds after combat ended (MUS-CMB-002).
     battle_hold: f32,
@@ -443,7 +447,7 @@ impl MusicController {
         for (i, layer) in layers.iter_mut().enumerate() {
             layer.shuffle = Shuffle::seeded(seed.wrapping_add((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
         }
-        Self { layers, hold: false, battle_hold: 0.0, battle_finale: None, silenced: false, reported: HashSet::new() }
+        Self { layers, music_types: Vec::new(), active_music_type: None, hold: false, battle_hold: 0.0, battle_finale: None, silenced: false, reported: HashSet::new() }
     }
 
     fn state(&self, layer: Layer) -> &LayerState {
@@ -484,6 +488,9 @@ impl MusicController {
         if directive.is_some() && layer != Layer::Sting {
             self.silenced = false;
         }
+        if layer == Layer::Script {
+            self.active_music_type = None;
+        }
         let state = &mut self.layers[layer as usize];
         match (&state.directive, &directive) {
             (Some(old), Some(new)) if old.same_music(new) && !(layer == Layer::Script && state.playlist_finished) => {
@@ -514,6 +521,58 @@ impl MusicController {
         }
     }
 
+    /// Apply a frame's ordered MusicType requests before picking the next Script directive.
+    /// A FormID is present once, and a removal affects only the named request.
+    pub(crate) fn apply_music_type_requests(
+        &mut self,
+        requests: impl IntoIterator<Item = (u32, Option<Directive>)>,
+        out: &mut dyn MusicOutput,
+    ) {
+        let mut changed = false;
+        for (form, request) in requests {
+            if let Some(directive) = request {
+                if directive.priority.is_some() && matches!(directive.outcome(), Outcome::Playing | Outcome::Silent) {
+                    if !self.music_types.iter().any(|(requested, _)| *requested == form) {
+                        self.music_types.push((form, directive));
+                        changed = true;
+                    }
+                } else {
+                    self.report(Layer::Script, &directive);
+                }
+            } else {
+                let before = self.music_types.len();
+                self.music_types.retain(|(requested, _)| *requested != form);
+                changed |= self.music_types.len() != before;
+            }
+        }
+        if changed {
+            self.select_music_type(out);
+        }
+    }
+
+    fn select_music_type(&mut self, out: &mut dyn MusicOutput) {
+        let winner = self.music_types.iter().min_by_key(|(_, directive)| directive.priority);
+        let form = winner.map(|(form, _)| *form);
+        if form != self.active_music_type {
+            self.set(Layer::Script, winner.map(|(_, directive)| directive.clone()), out);
+            self.active_music_type = form;
+        }
+    }
+
+    fn retire_music_type(&mut self, out: &mut dyn MusicOutput) {
+        let script = self.state(Layer::Script);
+        if let Some(form) = self.active_music_type
+            && (script.playlist_finished || script.outcome() == Some(Outcome::Missing))
+        {
+            self.apply_music_type_requests([(form, None)], out);
+        }
+    }
+
+    pub(crate) fn clear_music_types(&mut self, out: &mut dyn MusicOutput) {
+        self.music_types.clear();
+        self.select_music_type(out);
+    }
+
     /// End a sting's silence: a load or a cell change (#6922). A place change already ends it through
     /// [`Self::set`], but a load back into the same cell or grid changes no place, so the music a
     /// death sting stopped stayed silent until the player left the area (`docs/engine/music.md` §9).
@@ -527,13 +586,16 @@ impl MusicController {
         self.silenced
     }
 
-    /// End the Script layer: a cell change or a load (MUS-SCR, MUS-SAV-002). An Oblivion stream is
-    /// left to [`Self::place_category`], which runs when the place changes.
+    /// End place-bound Script music. MusicType requests persist between cells.
+    /// An Oblivion stream is left to [`Self::place_category`].
     pub(crate) fn end_script(&mut self, out: &mut dyn MusicOutput) {
-        if self.state(Layer::Script).directive.as_ref().is_some_and(|d| d.category.is_some()) {
+        if self.active_music_type.is_some()
+            || self.state(Layer::Script).directive.as_ref().is_some_and(|d| d.category.is_some())
+        {
             return;
         }
         self.set(Layer::Script, None, out);
+        self.select_music_type(out);
     }
 
     /// Oblivion's place change (#6903): `0x6ab160` keeps the music whose type is the new place's
@@ -586,6 +648,9 @@ impl MusicController {
             let mix = self.mix_for(layer, inputs);
             self.apply_mix(layer, mix, out);
             self.play(layer, inputs, out);
+            if layer == Layer::Script {
+                self.retire_music_type(out);
+            }
         }
     }
 
@@ -1008,6 +1073,74 @@ pub(crate) mod tests {
 
     fn files(keys: &[&str]) -> Vec<AuthoredTrack> {
         keys.iter().map(|key| AuthoredTrack::File((*key).into())).collect()
+    }
+
+    #[test]
+    fn music_type_requests_follow_priority_and_restore_the_next_eligible_type() {
+        let mut music = MusicController::seeded(1);
+        let mut out = FakeOutput { live: true, ..Default::default() };
+        let policy = PlaylistPolicy { cycle: true, one_selection: false, ordered: true };
+        let track = |label: &str, priority| Directive {
+            priority: Some(priority),
+            ..authored(label, files(&[label]), policy)
+        };
+        music.set(Layer::Location, Some(track("location", 90)), &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+
+        music.apply_music_type_requests([(1, Some(track("theme", 20)))], &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        music.apply_music_type_requests([
+            (1, Some(track("theme", 20))),
+            (2, Some(track("background", 25))),
+        ], &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        assert_eq!(music.track(Layer::Script, &out), Some(("theme".into(), 1.0)));
+
+        music.apply_music_type_requests([(3, Some(track("urgent", 2))), (2, None)], &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        assert_eq!(music.track(Layer::Script, &out).unwrap().0, "urgent");
+        music.end_script(&mut out);
+        assert_eq!(music.track(Layer::Script, &out).unwrap().0, "urgent");
+
+        music.apply_music_type_requests([(3, None)], &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        assert_eq!(music.track(Layer::Script, &out).unwrap().0, "theme");
+        music.apply_music_type_requests([(1, None)], &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        assert!(music.directive(Layer::Script).is_none());
+        assert_eq!(music.track(Layer::Location, &out), Some(("location".into(), 1.0)));
+    }
+
+    #[test]
+    fn finished_music_type_retires_and_load_clears_the_remaining_requests() {
+        let mut music = MusicController::seeded(1);
+        let mut out = FakeOutput { live: true, ..Default::default() };
+        let once = Directive {
+            priority: Some(1),
+            ..authored(
+                "chorus",
+                files(&["chorus", "extra"]),
+                PlaylistPolicy { cycle: false, one_selection: true, ordered: true },
+            )
+        };
+        let next = Directive {
+            priority: Some(2),
+            ..authored("next", files(&["next"]), PlaylistPolicy { cycle: true, one_selection: false, ordered: true })
+        };
+        music.apply_music_type_requests([(1, Some(once)), (2, Some(next))], &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        assert_eq!(music.track(Layer::Script, &out).unwrap().0, "chorus");
+
+        out.voices.remove(&Layer::Script.voice(0));
+        music.step(frame(1.0), no_battle, &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        assert_eq!(music.track(Layer::Script, &out).unwrap().0, "next");
+        assert!(!music.music_types.iter().any(|(form, _)| *form == 1));
+
+        music.clear_music_types(&mut out);
+        assert!(music.directive(Layer::Script).is_none());
+        assert!(music.music_types.is_empty());
+        assert!(!out.active(Layer::Script.voice(0)));
     }
 
     fn combat_with_finale() -> Directive {

@@ -3271,25 +3271,31 @@ fn base_and_percentage_actor_value_reads() {
     assert_eq!(world.resource::<QuestStageState>().get_stage(Q), 20);
 }
 
-/// `<MusicType>.Add()` / `.Remove()` are accepted (there is no music player to
-/// drive), and the statements after them run; a receiver that is not declared a
-/// `MusicType` is not one.
+/// The native queues real MUSC forms in order from a property or a typed local.
 #[test]
-fn music_type_add_and_remove_are_accepted_only_on_a_music_type() {
+fn music_type_add_and_remove_queue_their_resolved_form() {
+    use crate::music_requests::{MusicTypeRequest, PendingMusicTypes};
+    use crate::obscript_more::MusicTracks;
+    use byroredux_plugin::esm::records::{EsmIndex, MuscRecord};
     let accepted = parsed_source(
         "ScriptName QF_VmMusic extends Quest\n\
-         MusicType Property Theme Auto\n\
+         MusicType Property Marker Auto\n\
          Function Fragment_1()\n\
-           Theme.Add()\n\
+           Marker.Add()\n\
+           MusicType Theme = Marker\n\
            Theme.Remove()\n\
            Self.SetStage(20)\n\
          EndFunction\n",
     );
     assert_eq!(check_function_reason(Arc::clone(&accepted), "Fragment_1", None).err(), None);
-    let world = world_with_fragment(accepted);
+    let mut world = world_with_fragment(accepted);
+    let mut index = EsmIndex::default();
+    index.music_types.insert(MARKER, MuscRecord { form_id: MARKER, editor_id: "TestMusic".into(), ..Default::default() });
+    world.insert_resource(MusicTracks::from_index(&index));
     world.resource_mut::<QuestStageState>().set_stage(Q, 10);
     crate::fragment::quest_fragment_dispatch_system(&world);
     assert_eq!(world.resource::<QuestStageState>().get_stage(Q), 20);
+    assert_eq!(world.resource::<PendingMusicTypes>().0, [MusicTypeRequest::Add(MARKER), MusicTypeRequest::Remove(MARKER)]);
 
     let other = parsed_source(
         "ScriptName QF_VmMusicNot extends Quest\n\

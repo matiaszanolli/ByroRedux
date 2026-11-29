@@ -872,9 +872,11 @@ impl<'l> Checker<'l> {
             }
         // `<MusicType>.Add()` / `.Remove()` as a statement (see the runtime arm).
         if matches!(name.as_str(), "add" | "remove") && statement && arg_kinds.is_empty()
-            && receiver.is_some_and(|receiver| declares_music_type(&frame.script, receiver)) {
-                return Some(Kind::None);
-            }
+            && let Some(Type::Object(ty)) = receiver.and_then(|receiver| self.static_type(frame, receiver))
+            && ty.0.eq_ignore_ascii_case("musictype")
+        {
+            return Some(Kind::None);
+        }
         self.check_own_call(frame, callee, receiver, name, arg_kinds, statement)
     }
 

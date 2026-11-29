@@ -169,9 +169,17 @@ either sign (MUS-SEL-003). The GECK's Music Type dialog has the two fields this 
   by xOBSE's command-table order; MUS-SCR-004) read the player's cell's own category and
   give a cell another one. The override wins over the cell's `XCMT` in the translate step
   and re-resolves Location at once; it lasts the session, like OBSE's change to a cell.
-- The layer ends when its track ends (a non-looping directive does not advance to a
-  next track), on a cell change and on a load (MUS-SAV-002); an Oblivion stream ends by
-  the rules above instead, a load counting as a cell change.
+- **`MusicType.Add()` and `MusicType.Remove()`** (Skyrim Papyrus) add or remove a
+  request for an authored MUSC. The lowest numeric priority plays first, with existing
+  requests winning ties. Repeated adds leave the same request in place. Removing the
+  winner makes the next request eligible, or hands control back to Battle or Location.
+  A playlist with Plays One Selection set releases its request when the selection
+  finishes. Requests survive cell changes and clear on save load.
+  [Creation Kit Add](https://skyrimck.uesp.net/wiki/Add_-_MusicType) ·
+  [Creation Kit Remove](https://skyrimck.uesp.net/wiki/Remove_-_MusicType)
+- A legacy `PlayMusic` directive ends when its non-looping track finishes, on a cell
+  change, or on a load (MUS-SAV-002). An Oblivion stream follows the category rules
+  above, with a load counting as a cell change.
 - The movie's soundtrack is not on the Script layer: it has its own voice in the audio
   world (MUS-SCR-002, BIK-PRES-003).
 
@@ -394,19 +402,20 @@ combat track has one. The ignored
 `real_data_palettes_keep_three_layers_and_resolve_their_streams` test checks real three-layer
 palettes, their authored durations, and one stream from each layer in both games.
 
-The Interesting NPCs SE corpus scenario uses `music.play 0x031AC50C` to queue the mod's
-`3DNPC_ChorusPlaylist` through the scripted music layer. The playlist's `3DNPC_Chorus`
-track names `DramaticChorus.wav`. The music resolver opens the mod's loose
-`DramaticChorus.xwm` and the scenario checks that its playhead advances on an active
-audio device. [Corpus scenario](../../assets/legacy_mod_compat/corpus.toml)
+The Interesting NPCs SE corpus scenario uses Papyrus `MusicType.Add()` to request the
+mod's `3DNPC_ChorusPlaylist`. The playlist's `3DNPC_Chorus` track names
+`DramaticChorus.wav`. The music resolver opens the mod's loose `DramaticChorus.xwm`
+and the scenario checks that its playhead advances on an active audio device.
+`MusicType.Remove()` releases the chorus and restores the Bannered Mare's tavern
+music. [Corpus scenario](../../assets/legacy_mod_compat/corpus.toml)
 
 ## 9. Saves
 
 A save keeps no music state (Q5, MUS-SAV-002). After a load, the place changes, so the
 Location layer re-resolves on the first frame of the loaded place (MUS-SAV-001); Battle
-follows combat; a scripted track ends; a sting ends with the session that raised it (a death
-sting must not play over the loaded game, AUD-4, `end_sting_layer`). One exception stands: an
-Oblivion `StreamMusic` stream that carries a music category survives a load into a cell of the
+follows combat, and scripted playback and pending MusicType requests end with the outgoing
+session. The same load signal ends its sting (AUD-4, `end_session_music`).
+An Oblivion `StreamMusic` stream that carries a music category survives a load into a cell of the
 same category, as it survives such a cell change (#6903). Every music resource is in the save
 registry's not-saved list with its reason.
 

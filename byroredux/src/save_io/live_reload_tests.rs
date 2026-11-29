@@ -1073,6 +1073,7 @@ fn live_load_drain_discards_the_cell_resets_its_reload_raised() {
 /// by the drain instead of resolving in the loaded world.
 #[test]
 fn live_load_drain_discards_the_outgoing_sessions_requests() {
+    use byroredux_scripting::music_requests::{MusicTypeRequest, PendingMusicTypes};
     use byroredux_scripting::obscript_more::{MusicTrack, PendingMusic, PendingSleep};
     use byroredux_scripting::story_manager::PendingPlayerXp;
     use byroredux_scripting::{PendingScriptMessages, PendingSkillAdvances, PlayerMoveRequest};
@@ -1082,6 +1083,7 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
     world.insert_resource(PendingSkillAdvances(vec![("Lockpicking".into(), 10.0)]));
     world.insert_resource(PendingSleep(8.0));
     world.insert_resource(PendingMusic(vec![MusicTrack { form_id: 1, file: "explore.mp3".into(), looping: false, decibels: 0.0 }]));
+    world.insert_resource(PendingMusicTypes(vec![MusicTypeRequest::Add(1)]));
     world.insert_resource(PendingScriptMessages::default());
     world.insert_resource(crate::notifications::MessageBoxQueue::default());
     // #6574 — the M43 transients: an open crafting session, a bench queued this tick, a drop awaiting REMP.
@@ -1209,6 +1211,7 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
     assert!(world.resource::<PendingSkillAdvances>().0.is_empty());
     assert_eq!(world.resource::<PendingSleep>().0, 0.0);
     assert!(world.resource::<PendingMusic>().0.is_empty());
+    assert!(world.resource::<PendingMusicTypes>().0.is_empty());
 
     let source = include_str!("live_load.rs");
     let body = &source[source

@@ -260,6 +260,9 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
             .writes_resource::<byroredux_scripting::ReferenceFlags>()
             // M47.2 — a spoken line's Sound.Play.
             .writes_resource::<byroredux_scripting::PendingSoundPlays>()
+            // A spoken line's MusicType.Add and MusicType.Remove.
+            .reads_resource::<byroredux_scripting::obscript_more::MusicTracks>()
+            .writes_resource::<byroredux_scripting::music_requests::PendingMusicTypes>()
             // M47.2 — a spoken line's Location.GetKeywordData / SetKeywordData.
             .reads_resource::<byroredux_scripting::LocationKeywordData>()
             .writes_resource::<byroredux_scripting::LocationKeywordData>()

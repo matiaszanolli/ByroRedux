@@ -60,6 +60,7 @@ pub mod loc_ref_types;
 pub mod reference_flags;
 pub mod projectile_requests;
 pub mod sound_requests;
+pub mod music_requests;
 pub mod trap_hit_requests;
 pub mod ownership;
 pub mod crime_knowledge;

@@ -12,6 +12,7 @@ pub(crate) use controller::{Layer, MusicController};
 pub(crate) use translate::Sting;
 
 use byroredux_core::ecs::world::World;
+use byroredux_scripting::music_requests::{MusicTypeRequest, PendingMusicTypes};
 use controller::{Inputs, MusicOutput};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -128,10 +129,10 @@ pub(crate) struct MusicCatalog {
     player_dead: bool,
     /// Stings raised since the last frame (a level-up, [`raise_sting`]).
     stings: Vec<Sting>,
-    /// The Script layer ends on the next frame (a cell change, a load).
+    /// Place-bound Script music ends on the next frame (a cell change, a load).
     end_script: bool,
-    /// A save load ended the outgoing session: its sting ends on the next frame too (AUD-4).
-    end_sting: bool,
+    /// A save load ended the outgoing session: its sting and MusicType requests end (AUD-4).
+    end_session: bool,
     /// The music volume last applied.
     volume: Option<f32>,
     /// `CellMusicTypes::changes` last seen: an OBSE `SetCellMusicType` re-resolves Location.
@@ -209,13 +210,11 @@ pub(crate) fn raise_sting(world: &World, sting: Sting) {
     }
 }
 
-/// A save load replaced the session: the sting the outgoing game was playing (a death sting, most
-/// often, since the player loads after dying) ends with it, so it does not play on over the loaded
-/// game and keep Script, Battle and Location suspended (AUD-4, `docs/engine/music.md` §9). A cell
-/// change keeps a sting, so this is the load's own signal, beside [`end_script_layer`].
-pub(crate) fn end_sting_layer(world: &World) {
+/// Clear the outgoing game's sting and Papyrus MusicType requests on the next music tick
+/// (AUD-4, MUS-SAV-002). Both can persist through ordinary cell changes.
+pub(crate) fn end_session_music(world: &World) {
     if let Some(mut catalog) = world.try_resource_mut::<MusicCatalog>() {
-        catalog.end_sting = true;
+        catalog.end_session = true;
     }
 }
 
@@ -296,6 +295,9 @@ pub(crate) fn music_system(world: &World, dt: f32) {
         .try_resource_mut::<byroredux_scripting::obscript_more::PendingMusic>()
         .map(|mut pending| std::mem::take(&mut pending.0))
         .unwrap_or_default();
+    let music_types = world.try_resource_mut::<PendingMusicTypes>()
+        .map(|mut pending| std::mem::take(&mut pending.0))
+        .unwrap_or_default();
     let streams = world
         .try_resource_mut::<byroredux_scripting::obscript_more::PendingStreamMusic>()
         .map(|mut pending| std::mem::take(&mut pending.0))
@@ -360,8 +362,9 @@ pub(crate) fn music_system(world: &World, dt: f32) {
             music.end_script(&mut out);
             music.end_sting_silence();
         }
-        if std::mem::take(&mut state.end_sting) {
+        if std::mem::take(&mut state.end_session) {
             music.set(Layer::Sting, None, &mut out);
+            music.clear_music_types(&mut out);
         }
         if let Some(track) = requests.last() {
             let directive = catalog.play_music(&index, track.form_id);
@@ -377,6 +380,10 @@ pub(crate) fn music_system(world: &World, dt: f32) {
                 Some(directive) => music.set(Layer::Script, Some(directive), &mut out),
             }
         }
+        music.apply_music_type_requests(music_types.into_iter().map(|request| match request {
+            MusicTypeRequest::Add(form) => (form, Some(catalog.music_type(&index, form, "MusicType.Add"))),
+            MusicTypeRequest::Remove(form) => (form, None),
+        }), &mut out);
 
         // Stings: the player's death (MUS-STG-001) and a level-up (MUS-STG-002).
         if dead && !state.player_dead {
@@ -555,7 +562,7 @@ mod tests {
         end_script_layer(&world);
         music_system(&world, 0.016);
         assert!(world.resource::<MusicController>().directive(Layer::Sting).is_some(), "a cell change keeps the sting");
-        end_sting_layer(&world);
+        end_session_music(&world);
         music_system(&world, 0.016);
         assert!(world.resource::<MusicController>().directive(Layer::Sting).is_none(), "a load ends it");
     }

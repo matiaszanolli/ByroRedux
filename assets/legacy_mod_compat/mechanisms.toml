@@ -267,8 +267,8 @@ disposition = "D1"
 per_game = { fo4 = "D5" }
 games = ["skyrim", "fo4"]
 paths = ["music/**/*.xwm"]
-reason = "Skyrim streams mod-supplied xWMA through the authored music records. The Interesting NPCs SE gate resolves the chorus's source WAV name to the loose xWMA and checks that its playhead advances. Fallout 4 vanilla music passes the live gate and awaits a mod corpus scenario."
-citations = ["docs/engine/music.md §8", "docs/prd/legacy-mod-compatibility.md LMC-AST-009", "#7416"]
+reason = "Skyrim streams mod-supplied xWMA through the authored music records. The Interesting NPCs SE gate requests the chorus through Papyrus, checks that the loose xWMA advances, and removes the request to restore tavern music. Fallout 4 vanilla music passes the live gate and awaits a mod corpus scenario."
+citations = ["docs/engine/music.md#8-reporting-and-headless-runs", "docs/prd/legacy-mod-compatibility.md LMC-AST-009", "#7416"]
 version = 1
 
 [[mechanism]]

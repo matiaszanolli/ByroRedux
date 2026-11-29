@@ -46,9 +46,11 @@ impl MusicTracks {
     pub fn from_index(index: &EsmIndex) -> Self {
         let mut out = Self::default();
         // A type with no file is kept: `PlayMusic 1NoMusic` silences the scripted layer (MUS-SRC-004).
-        for musc in index.music_types.values().filter(|musc| !musc.editor_id.is_empty()) {
+        for musc in index.music_types.values() {
             out.by_form.insert(musc.form_id, musc.editor_id.clone());
-            out.by_editor_id.insert(&musc.editor_id, MusicTrack { form_id: musc.form_id, file: musc.file.clone(), looping: musc.looping(), decibels: musc.decibels });
+            if !musc.editor_id.is_empty() {
+                out.by_editor_id.insert(&musc.editor_id, MusicTrack { form_id: musc.form_id, file: musc.file.clone(), looping: musc.looping(), decibels: musc.decibels });
+            }
         }
         out
     }
@@ -59,6 +61,10 @@ impl MusicTracks {
 
     pub fn by_form(&self, form: u32) -> Option<&MusicTrack> {
         self.by_editor_id.get(self.by_form.get(&form)?)
+    }
+
+    pub(crate) fn contains_form(&self, form: u32) -> bool {
+        self.by_form.contains_key(&form)
     }
 }
 

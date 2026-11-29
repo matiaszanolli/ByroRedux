@@ -427,10 +427,10 @@ status = "verified"
 evidence = "Author-hosted SSE 3.42 beta archive, installed and measured 2026-11-28. SHA-256 e334dcaf16d201fd70a6cf3c26fc67d6775b403fe750fe5805b079440934f245. Point the corpus root at the extracted Data directory containing 3DNPC.esp."
 requires = ["Skyrim.esm", "Update.esm", "HearthFires.esm"]
 licence = "Public download from the original author for local testing. The SE permissions page credits the original author and requires attribution for reuse."
-notes = "Arghus's 6.6-second reply plays a loose FUZE with voice type ArghusVoice. The authored 3DNPC_ChorusPlaylist streams the mod's loose DramaticChorus.xwm. Preflight serves all 142 ActorBase.SetVoiceType call sites and reports SKSE64 2.3.1 for the mod. AldiJournal renders its text and the loose aldi.png illustration on the native Book Menu (U6)."
+notes = "Arghus's 6.6-second reply plays a loose FUZE with voice type ArghusVoice. MusicType.Add streams the mod's loose DramaticChorus.xwm from 3DNPC_ChorusPlaylist, and MusicType.Remove restores tavern music. Preflight serves all 142 ActorBase.SetVoiceType call sites and reports SKSE64 2.3.1 for the mod. AldiJournal renders its text and the loose aldi.png illustration on the native Book Menu (U6)."
 
 [mod.scenario]
-summary = "Read AldiJournal and its illustration, stream the mod's chorus, and play Arghus's reply before and after changing his voice through Papyrus."
+summary = "Read AldiJournal and its illustration, add and remove the mod's chorus through Papyrus, and play Arghus's reply before and after changing his voice."
 launch = ["--cell", "WhiterunBanneredMare", "--player"]
 
 [[mod.scenario.step]]
@@ -482,20 +482,38 @@ cmd = "ui.close InventoryMenu"
 expect = "queued"
 
 [[mod.scenario.step]]
-cmd = "music.play 0x031AC50C"
-expect = "music.play: queued 0x031AC50C"
+cmd = "music.status"
+expect = "Location: Playing — MUSTavernB"
+wait_s = 0.25
+
+[[mod.scenario.step]]
+cmd = 'script.exec (Game.GetFormFromFile(0x1AC50C, "3DNPC.esp") as MusicType).Add()'
+expect = "ran ("
 wait_s = 0.25
 
 [[mod.scenario.step]]
 cmd = "music.status"
-expect = "Script: Playing — 3DNPC_ChorusPlaylist"
+expect = "Script: Playing — 3DNPC_ChorusPlaylist (0x031ac50c, MusicType.Add)"
 wait_s = 0.5
 
 [[mod.scenario.step]]
 cmd = "music.status"
-expect = "Script: Playing — 3DNPC_ChorusPlaylist"
+expect = "Script: Playing — 3DNPC_ChorusPlaylist (0x031ac50c, MusicType.Add)"
 expect_advance = 'Script: Playing — 3DNPC_ChorusPlaylist[^\n]*music[\\]+3dnpc[\\]+dramaticchorus[.]xwm at ([0-9]+[.][0-9]+)s'
 wait_s = 1
+
+[[mod.scenario.step]]
+cmd = 'script.exec (Game.GetFormFromFile(0x1AC50C, "3DNPC.esp") as MusicType).Remove()'
+expect = "ran ("
+wait_s = 0.25
+
+[[mod.scenario.step]]
+cmd = "music.status"
+expect = "Script: none"
+
+[[mod.scenario.step]]
+cmd = "music.status"
+expect = "Location: Playing — MUSTavernB"
 
 [[mod.scenario.step]]
 cmd = "script.activate 0x0327E07B"

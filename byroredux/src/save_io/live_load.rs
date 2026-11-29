@@ -548,6 +548,9 @@ pub(super) fn discard_outgoing_session_requests(world: &World) {
     if let Some(mut music) = world.try_resource_mut::<byroredux_scripting::obscript_more::PendingMusic>() {
         music.0.clear();
     }
+    if let Some(mut music) = world.try_resource_mut::<byroredux_scripting::music_requests::PendingMusicTypes>() {
+        music.0.clear();
+    }
     if let Some(mut messages) = world.try_resource_mut::<byroredux_scripting::PendingScriptMessages>() {
         messages.0.clear();
     }
@@ -1119,9 +1122,9 @@ pub fn execute_pending_save_loads(
 
     // M45.1 refinement — put the player back where they saved, on top of
     // the reloaded cell (which spawns the player at the default door).
-    // AUD-4 — the outgoing session's sting ends with it (the reload's teardown already ended the
-    // Script layer through `end_script_layer`).
-    crate::music::end_sting_layer(world);
+    // A save load ends the outgoing sting and Papyrus MusicType requests in addition to the
+    // place-bound music ended by the cell teardown (AUD-4, MUS-SAV-002).
+    crate::music::end_session_music(world);
     // INC4-2 — the overlay may have restored a different sex or race than the live body wears.
     crate::player_body::sync_body_after_load(world, identity_before);
     let pose = match &destination {

@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 64 verifies Skyrim book illustrations.
+**Status**: ACTIVE (2026-11-29). Revision 65 verifies Skyrim Papyrus music requests.
+Revision 64 verifies Skyrim book illustrations.
 Revision 63 verifies streamed music from a Skyrim mod.
 Revision 62 serves SKSE's `ActorBase.SetVoiceType` for Skyrim.
 Revision 61 adds the Interesting NPCs SE voiced corpus scenario.
@@ -226,7 +227,7 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 | A6 | NIF meshes from mod tooling (NifSkope, Blender, 3ds Max exporters) | all mesh mods | D1 | all | The NIF parser is the input; mod NIFs join the parse corpus. (§3.1 A6) | 1 |
 | A7 | Sound / voice / lip (.wav, .mp3, .ogg, .fuz, .lip) | voiced mods | D1 | all | M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. Live Fallout 3, New Vegas and Skyrim SE greetings apply the authored speech curves to matching head morphs. Standalone xWMA effects and music are A7.xwma and A7.xwma.music. (LMC-AST-009; [dialogue-trees.md](../engine/dialogue-trees.md); #7415) | 8 |
 | A7.xwma | xWMA sound effects (.xwm) | Fallout 4 and Skyrim sound mods | D5 → D1 | Sky, FO4 | The shared decoder plays xWMA effects. Loose and archived effects pass provider tests. Promotion to D1 awaits an effects mod corpus scenario. ([xwma-decoding.md](../engine/xwma-decoding.md); LMC-AST-009; #7414) | 3 |
-| A7.xwma.music | xWMA music (.xwm) | Interesting NPCs SE | D1; FO4 D5 | Sky, FO4 | Skyrim streams mod-supplied xWMA through the authored music records. The Interesting NPCs SE gate resolves the chorus's source WAV name to the loose xWMA and checks that its playhead advances. Fallout 4 vanilla music passes the live gate and awaits a mod corpus scenario. ([music.md §8](../engine/music.md §8); LMC-AST-009; #7416) | 1 |
+| A7.xwma.music | xWMA music (.xwm) | Interesting NPCs SE | D1; FO4 D5 | Sky, FO4 | Skyrim streams mod-supplied xWMA through the authored music records. The Interesting NPCs SE gate requests the chorus through Papyrus, checks that the loose xWMA advances, and removes the request to restore tavern music. Fallout 4 vanilla music passes the live gate and awaits a mod corpus scenario. ([music.md](../engine/music.md#8-reporting-and-headless-runs); LMC-AST-009; #7416) | 1 |
 | A8 | SpeedTree .spt replacements | Oblivion/FO3/FNV tree mods | D1 | Obl, FO3, FNV | crates/spt reads them and imports billboards. (§3.1 A8) | 1 |
 | A9 | FaceGen data (facegendata/) overrides | NPC overhauls | D1 | all | M41 FaceGen reads the data. (§3.1 A9) | 1 |
 | A10.assets | LOD-generator outputs: generated plugins, object / tree / grass LOD meshes and textures, TexGen output, xLODGen terrain LOD | DynDOLOD, TexGen, xLODGen | D1 | Sky, FO4 | The .bto / .btr ladder (M35) consumes generated static LOD like vanilla LOD, until engine-side LOD generation (M53) makes it redundant. ([dyndolod.info](https://dyndolod.info/Help/Generation-Instructions); §3.1 A10) | 1 |
@@ -1433,10 +1434,11 @@ authored pages on the native Book Menu. The second page loads the mod's
 353×512 `Textures/interface/books/aldi.png` through the active profile (U6, D1).
 Preflight serves all 142 `ActorBase.SetVoiceType` call sites and reports
 SKSE64 2.3.1 for the mod. The scenario also clears and restores Arghus's
-voice in Papyrus and checks the next playback each time. It queues the mod's
-`3DNPC_ChorusPlaylist` and checks that `DramaticChorus.xwm` streams from the
-loose mod root with an advancing playhead. The track record names
-`DramaticChorus.wav`. The corpus uses the author's public download for local testing.
+voice in Papyrus and checks the next playback each time. It calls `MusicType.Add()` on
+`3DNPC_ChorusPlaylist` and checks that `DramaticChorus.xwm` streams from the loose
+mod root with an advancing playhead. The track record names `DramaticChorus.wav`.
+`MusicType.Remove()` releases the chorus and restores the tavern music. The corpus uses
+the author's public download for local testing.
 [Author release](https://3dnpc.com/2017/11/20/3dnpc-v3-4-for-oldrim-and-sse/) ·
 [SE permissions](https://www.nexusmods.com/skyrimspecialedition/mods/29194)
 
@@ -1779,3 +1781,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 62 | 2026-11-28 | LMC-SCR-004 (#6672) serves SKSE's `ActorBase.SetVoiceType` on Skyrim. Dialogue playback and conditions read the updated base. Interesting NPCs SE preflight serves 142 call sites across 127 scripts and reports SKSE64 2.3.1. The catalog now serves 99 of 804 SKSE64 functions. [Design](../engine/extender-catalog.md#13-catalog-growth-for-actorbasesetvoicetype-2026-11-28) | — |
 | 63 | 2026-11-28 | LMC-AST-009 (#7416) verifies streamed xWMA music from Interesting NPCs SE. Its authored playlist resolves a WAV name to the loose xWMA. The corpus checks that the playhead advances. A7.xwma.music is D1 for Skyrim. | — |
 | 64 | 2026-11-28 | U6 is D1 on Skyrim. Reading `AldiJournal` from inventory displays the book's text and its inline PNG from the active Interesting NPCs SE profile. The corpus checks the Book Menu, the resolved illustration, and closing the book. | — |
+| 65 | 2026-11-29 | LMC-AST-009 (#7416) drives the authored Interesting NPCs SE chorus through `MusicType.Add()` and `Remove()`. The corpus checks that the loose xWMA advances and the Bannered Mare's music resumes. | — |

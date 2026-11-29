@@ -1054,16 +1054,16 @@ impl Vm<'_> {
     /// A call to a script function, when `callee` names one: the frame's own
     /// script (`Fn()`, `Self.Fn()`) or a quest's attached script.
     pub(super) fn script_call(&mut self, frame: &mut Frame, callee: &Expr, args: &[CallArg]) -> Run<Option<Value>> {
-        let Some((callee_frame, code)) = self.script_call_target(frame, callee)? else {
+        let Some((callee_frame, code)) = self.script_call_target(frame, callee, &mut None)? else {
             return Ok(None);
         };
         let values = self.eval_args(frame, args)?;
         self.call_function(callee_frame, &code, &callee_name(callee), values).map(Some)
     }
 
-    /// The fresh frame a call to a script function runs in, and the body it
-    /// runs, when `callee` names one.
-    pub(super) fn script_call_target(&mut self, frame: &mut Frame, callee: &Expr) -> Run<Option<(Frame, Code)>> {
+    /// The frame and body a script function runs in. Leave an evaluated receiver
+    /// available to native statement dispatch if there is no script function.
+    fn script_call_target(&mut self, frame: &mut Frame, callee: &Expr, receiver_value: &mut Option<Value>) -> Run<Option<(Frame, Code)>> {
         let (receiver, name) = match callee {
             Expr::Ident(name) => (None, name.0.as_str()),
             Expr::MemberAccess { object, member } => (Some(&object.node), member.node.0.as_str()),
@@ -1096,27 +1096,34 @@ impl Vm<'_> {
                 resolve_in(&script, "", name, &self.deferred.vm_scripts)
                     .map(|code| (script, QuestFormId(0), None, code))
             }
-            Some(object) => match self.eval(frame, object)? {
-                Value::Form(form) if form == frame.owner.0 && own(self, frame).is_some() => own(self, frame),
-                // An alias script calling itself through `Self`.
-                value @ Value::Alias { .. }
-                    if self.self_value(frame.owner).same_alias(&value) && own(self, frame).is_some() =>
-                {
-                    own(self, frame)
+            Some(object) => {
+                let value = self.eval(frame, object)?;
+                let target = match value {
+                    Value::Form(form) if form == frame.owner.0 && own(self, frame).is_some() => own(self, frame),
+                    // An alias script calling itself through `Self`.
+                    Value::Alias { .. }
+                        if self.self_value(frame.owner).same_alias(&value) && own(self, frame).is_some() =>
+                    {
+                        own(self, frame)
+                    }
+                    Value::Form(form) if self.is_quest(form) => {
+                        self.quest_script_with(QuestFormId(form), name).map(|(script, code)| {
+                            let vmad = self.deferred.quest_scripts.get(&QuestFormId(form)).cloned();
+                            (script, QuestFormId(form), vmad, code)
+                        })
+                    }
+                    // A function of a script the VM runs on another reference.
+                    Value::Form(form) if form != 0 => self.reference_scripts(form).into_iter().find_map(|(script, vmad)| {
+                        let code = self.resolve(&script, QuestFormId(form), name)?;
+                        Some((script, QuestFormId(form), Some((*vmad).clone()), code))
+                    }),
+                    _ => None,
+                };
+                if target.is_none() {
+                    *receiver_value = Some(value);
                 }
-                Value::Form(form) if self.is_quest(form) => {
-                    self.quest_script_with(QuestFormId(form), name).map(|(script, code)| {
-                        let vmad = self.deferred.quest_scripts.get(&QuestFormId(form)).cloned();
-                        (script, QuestFormId(form), vmad, code)
-                    })
-                }
-                // A function of a script the VM runs on another reference.
-                Value::Form(form) if form != 0 => self.reference_scripts(form).into_iter().find_map(|(script, vmad)| {
-                    let code = self.resolve(&script, QuestFormId(form), name)?;
-                    Some((script, QuestFormId(form), Some((*vmad).clone()), code))
-                }),
-                _ => None,
-            },
+                target
+            }
         };
         Ok(target.map(|(script, owner, vmad, code)| {
             (
@@ -1331,24 +1338,12 @@ impl Vm<'_> {
         self.call_statement_no_ops(frame, callee, args)
     }
 
-    /// The statements that need no effect of their own — music stack, guards,
+    /// The statements that need no effect of their own — guards,
     /// housekeeping, array / collection / layer natives and engine reads called
     /// for effect. (#6142, split from [`Self::call_statement`].)
     fn call_statement_no_ops(&mut self, frame: &mut Frame, callee: &Spanned<Expr>, args: &[CallArg]) -> Run<Flow> {
         // Help-message housekeeping names the `Message` class or a message: the
         // receiver is never read.
-        // CK *Add - MusicType* / *Remove - MusicType*: "Adds this music type to
-        // the music stack, causing it to start playing if it's the highest
-        // priority item". There is no music player (the music is xWMA, which the
-        // engine cannot decode), so the stack has no observable state and the
-        // call is a no-op. Only a receiver declared a `MusicType` is one (a
-        // script's own `Add()` function is a different call).
-        if let Expr::MemberAccess { object, member } = &callee.node {
-            let name = member.node.0.to_ascii_lowercase();
-            if matches!(name.as_str(), "add" | "remove") && args.is_empty() && declares_music_type(&frame.script, &object.node) {
-                return Ok(Flow::Normal);
-            }
-        }
         if matches!(guard_call(&callee.node), Some(GuardCall::Lock | GuardCall::Unlock)) {
             return Ok(Flow::Normal);
         }
@@ -1401,7 +1396,8 @@ impl Vm<'_> {
     /// registrations and `GotoState`. (#6142, split from [`Self::call_statement`].)
     fn call_statement_script(&mut self, frame: &mut Frame, callee: &Spanned<Expr>, args: &[CallArg]) -> Run<Flow> {
         // A script function called as a statement may wait.
-        if let Some((callee_frame, code)) = self.script_call_target(frame, &callee.node)? {
+        let mut receiver = None;
+        if let Some((callee_frame, code)) = self.script_call_target(frame, &callee.node, &mut receiver)? {
             let name = callee_name(&callee.node);
             let values = self.eval_args(frame, args)?;
             let mut callee_frame = self.enter(callee_frame, &code, &name, values)?;
@@ -1412,6 +1408,30 @@ impl Vm<'_> {
             let flow = self.run_frame(&mut callee_frame, &code, &name, None, &[]);
             self.blocked_callers -= usize::from(blocked);
             return self.callee_flow(flow?, &callee_frame, &code, &name);
+        }
+        // CK MusicType.Add / Remove are zero-argument instance natives. The checker
+        // admits a typed receiver and the runtime verifies its MUSC form.
+        if args.is_empty()
+            && let (Some(Value::Form(form)), Expr::MemberAccess { member, .. }) = (receiver, &callee.node)
+        {
+            use crate::music_requests::{MusicTypeRequest, PendingMusicTypes};
+            let name = &member.node.0;
+            let request = if name.eq_ignore_ascii_case("add") {
+                Some(MusicTypeRequest::Add(form))
+            } else if name.eq_ignore_ascii_case("remove") {
+                Some(MusicTypeRequest::Remove(form))
+            } else {
+                None
+            };
+            if let Some(request) = request
+                && self.world.try_resource::<crate::obscript_more::MusicTracks>().is_some_and(|tracks| tracks.contains_form(form))
+            {
+                let Some(mut pending) = self.world.try_resource_mut::<PendingMusicTypes>() else {
+                    return stop("MusicType requires the music request queue");
+                };
+                pending.0.push(request);
+                return Ok(Flow::Normal);
+            }
         }
         // `Parent.OnInit()` and the like past the scripts to an engine class:
         // its events have no body, so the call does nothing.
