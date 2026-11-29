@@ -161,9 +161,11 @@ pub(crate) fn move_to_editor_location(world: &World, entity: EntityId) -> bool {
 /// node of a reference's loaded 3D.
 pub(crate) fn named_descendant(world: &World, root: EntityId, node: &str) -> Option<EntityId> {
     use byroredux_core::ecs::components::{Children, Name};
-    let pool = world.try_resource::<byroredux_core::string::StringPool>()?;
-    let names = world.query::<Name>()?;
+    // #7470 — `Children`, then `Name`, then `StringPool`, which is taken last: the subtree name map holds
+    // `Children` while it reads `Name`, and name lookups hold `Name` while they resolve through the pool.
     let children = world.query::<Children>()?;
+    let names = world.query::<Name>()?;
+    let pool = world.try_resource::<byroredux_core::string::StringPool>()?;
     let mut queue = std::collections::VecDeque::from([root]);
     let mut visited = 0usize;
     while let Some(entity) = queue.pop_front() {
@@ -226,4 +228,36 @@ pub(crate) fn apply_move_to_effect(
         transform.rotation = rotation;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use byroredux_core::ecs::components::{Children, Name};
+    use byroredux_core::string::StringPool;
+
+    /// #7470 — `Children`, then `Name`, then `StringPool`: the order the subtree name map and the name lookups
+    /// keep, with the pool taken last. The two held-pair blocks record it, so the lock-order detector fails the
+    /// node lookup if it takes the three any other way round.
+    #[test]
+    fn a_named_node_is_found_taking_children_then_name_then_the_string_pool() {
+        let mut world = World::new();
+        let mut pool = StringPool::new();
+        let symbol = pool.intern("WeaponNode");
+        world.insert_resource(pool);
+        let root = world.spawn();
+        let node = world.spawn();
+        world.insert(node, Name(symbol));
+        world.insert(root, Children(vec![node]));
+        {
+            let _children = world.query::<Children>().unwrap();
+            let _names = world.query::<Name>().unwrap();
+        }
+        {
+            let _names = world.query::<Name>().unwrap();
+            let _pool = world.resource::<StringPool>();
+        }
+
+        assert_eq!(named_descendant(&world, root, "weaponnode"), Some(node));
+    }
 }
