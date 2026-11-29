@@ -82,12 +82,9 @@ fn feed(
 ) {
     let mut hasher = rustc_hash::FxHasher::default();
     view.hash(&mut hasher);
-    let signature = hasher.finish();
-    if document.signature == Some(signature) {
+    if !document.changed(hasher.finish()) {
         return;
     }
-    document.signature = Some(signature);
-    document.touch();
     let renderer = &mut document.renderer;
     let flag = |value| if value { 2.0 } else { 0.0 };
     match view {

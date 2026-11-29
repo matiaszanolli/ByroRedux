@@ -237,8 +237,7 @@ fn snapshot_interaction_candidates(world: &World, rows: &mut [InteractionCandida
         {
             for row in rows.iter_mut() {
                 if let Some(key) = row.required_key {
-                    row.blocked = !inventory.items.iter()
-                        .any(|stack| stack.base_form_id == key && stack.count > 0);
+                    row.blocked = inventory.first_row_of(key).is_none();
                 }
             }
         }
@@ -811,10 +810,8 @@ pub(crate) fn key_held_by(world: &World, target: EntityId, holder: EntityId) -> 
         .filter(|key| *key != 0)?;
     world
         .get::<byroredux_core::ecs::components::Inventory>(holder)?
-        .items
-        .iter()
-        .any(|stack| stack.base_form_id == key && stack.count > 0)
-        .then_some(key)
+        .first_row_of(key)?;
+    Some(key)
 }
 
 /// Commit a key unlock only on activation, not while displaying the prompt.

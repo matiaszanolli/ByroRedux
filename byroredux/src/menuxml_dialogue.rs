@@ -73,12 +73,9 @@ pub(crate) fn prepare(document: &mut MenuDocument) -> Result<(), String> {
 
 /// Present `snapshot` on `document` when it changed.
 pub(crate) fn feed(document: &mut MenuDocument, snapshot: &DialogueTopicSnapshot) {
-    let signature = signature(snapshot);
-    if document.signature == Some(signature) {
+    if !document.changed(signature(snapshot)) {
         return;
     }
-    document.signature = Some(signature);
-    document.touch();
     let r = &mut document.renderer;
     r.set_override("DialogMenu", "_ShowingText", if snapshot.speaking { 2.0 } else { 0.0 });
     r.set_override_str("DM_SpeakerNameLabel", "string", &snapshot.speaker_name);

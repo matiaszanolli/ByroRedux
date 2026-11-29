@@ -148,7 +148,7 @@ impl ConsoleCommand for PluginConflictsCommand {
         let mut words = args.split_whitespace();
         match (words.next(), words.next()) {
             (None, _) => CommandOutput::lines(summary_lines(&order, record_type)),
-            (Some(text), fields) => match (parse_form_id(text), fields) {
+            (Some(text), fields) => match (parse_console_form_id(text), fields) {
                 (Some(form_id), None) => CommandOutput::lines(form_lines(&order, form_id, record_type(form_id))),
                 (Some(form_id), Some("fields")) => {
                     let mut lines = form_lines(&order, form_id, record_type(form_id));
@@ -176,7 +176,7 @@ pub(crate) fn run_report(plugin_paths: &[String], args: &[String]) -> anyhow::Re
     println!("{}", fingerprint_line(&crate::profile_fingerprint::session_profile(&order).0));
     let record_type = |form_id: u32| index.record_types.get(&form_id).copied();
     let form = args.first().filter(|arg| !arg.starts_with("--"));
-    let lines = match form.map(|text| parse_form_id(text)) {
+    let lines = match form.map(|text| parse_console_form_id(text)) {
         None => summary_lines(&order, record_type),
         Some(None) => anyhow::bail!("--plugin-report takes a hex form ID, got '{}'", form.map_or("", String::as_str)),
         Some(Some(form_id)) => {
@@ -189,11 +189,6 @@ pub(crate) fn run_report(plugin_paths: &[String], args: &[String]) -> anyhow::Re
     };
     lines.iter().for_each(|line| println!("{line}"));
     Ok(())
-}
-
-fn parse_form_id(text: &str) -> Option<u32> {
-    let digits = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")).unwrap_or(text);
-    u32::from_str_radix(digits, 16).ok()
 }
 
 fn type_label(record_type: Option<[u8; 4]>) -> String {
@@ -1014,10 +1009,16 @@ mod tests {
     }
 
     #[test]
-    fn form_ids_parse_with_or_without_a_prefix() {
-        assert_eq!(parse_form_id("0x0001F00D"), Some(0x0001_F00D));
-        assert_eq!(parse_form_id("1f00d"), Some(0x0001_F00D));
-        assert_eq!(parse_form_id("Skyrim.esm"), None);
+    fn plugin_conflicts_accepts_hex_form_ids_with_or_without_a_prefix() {
+        let mut world = World::new();
+        let order = std::sync::Arc::new(order());
+        let expected = form_lines(&order, 0x1234, None);
+        world.insert_resource(ActiveLoadOrder(order));
+        for text in ["0x00001234", "0X1234", "1234"] {
+            assert_eq!(PluginConflictsCommand.execute(&world, text).lines, expected);
+        }
+        let invalid = PluginConflictsCommand.execute(&world, "Skyrim.esm");
+        assert!(invalid.lines[0].contains("usage: plugins.conflicts"));
     }
 
 }

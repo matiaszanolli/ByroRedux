@@ -69,6 +69,16 @@ impl MenuDocument {
         self.dirty = true;
     }
 
+    /// Record a new driver signature and schedule a raster when it changes.
+    pub(crate) fn changed(&mut self, signature: u64) -> bool {
+        if self.signature == Some(signature) {
+            return false;
+        }
+        self.signature = Some(signature);
+        self.touch();
+        true
+    }
+
     /// Rasterize the document as it stands (the session's menu assets), for the corpus tests.
     #[cfg(test)]
     pub(crate) fn render(&mut self) -> &[u8] {

@@ -55,12 +55,9 @@ pub(crate) fn prepare(document: &mut MenuDocument) -> Result<(), String> {
 /// Present `message` on `document` when it changed; `ok` is the label of the implicit button of
 /// a box that authors none.
 pub(crate) fn feed(document: &mut MenuDocument, message: &MessageBoxView, ok: &str) {
-    let signature = signature(message);
-    if document.signature == Some(signature) {
+    if !document.changed(signature(message)) {
         return;
     }
-    document.signature = Some(signature);
-    document.touch();
     let buttons: Vec<&str> = if message.buttons.is_empty() { vec![ok] } else { message.buttons.iter().map(String::as_str).collect() };
     let r = &mut document.renderer;
     r.set_override_str("MM_Title", "string", &message.title);
@@ -145,5 +142,12 @@ mod tests {
         feed(&mut doc, &bare, "Ok");
         assert_eq!(doc.renderer.value("MM_Button0", "string"), Some(byroredux_menuxml::Scalar::Str("Ok".into())));
         assert_eq!(doc.renderer.value("MM_Title", "visible").map(|v| v.truthy()), Some(false));
+
+        doc.renderer.set_override_str("MM_Button0", "string", "Existing button state");
+        feed(&mut doc, &bare, "Ok");
+        assert_eq!(doc.renderer.value("MM_Button0", "string"), Some(byroredux_menuxml::Scalar::Str("Existing button state".into())));
+        doc.signature = None;
+        feed(&mut doc, &bare, "Ok");
+        assert_eq!(doc.renderer.value("MM_Button0", "string"), Some(byroredux_menuxml::Scalar::Str("Ok".into())));
     }
 }
