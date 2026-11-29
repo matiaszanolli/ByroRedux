@@ -112,31 +112,40 @@ mod tests {
         );
     }
 
-    /// #2435 / COORD-2 regression — `rotation_zup_to_yup_quat`'s doc
-    /// comment promises it wraps `euler_zup_to_quat_yup_refr` (the
-    /// `--rotation-mode` dispatcher every other REFR-family site uses),
-    /// but it used to call the plain, non-dispatcher `euler_zup_to_quat_yup`
-    /// instead. A value-based test can't discriminate the two at the
-    /// shipping default (`--rotation-mode 0`'s formula is bit-identical
-    /// to the plain helper's), and mutating the dispatcher's shared
-    /// `AtomicU8` mode from a test would race every other test in this
-    /// crate that exercises REFR placement concurrently — so this is a
-    /// static source check, the same shape this codebase already uses
-    /// for logic a value-based unit test can't safely pin.
+    /// #2435 / COORD-2 regression — `rotation_zup_to_yup_quat` follows `--rotation-mode` like every
+    /// other REFR-family site; it once called the plain `euler_zup_to_quat_yup`, which equals mode 0
+    /// only. The mode is a process-wide atomic that REFR placement tests read concurrently, so the
+    /// other modes are set in a child process running this one test.
     #[test]
-    fn rotation_zup_to_yup_quat_calls_the_refr_dispatcher_not_the_plain_helper() {
-        let src = include_str!("zup_yup.rs");
-        let fn_start = src
-            .find("pub(crate) fn rotation_zup_to_yup_quat")
-            .expect("rotation_zup_to_yup_quat must still exist");
-        let fn_body = &src[fn_start..fn_start + 400.min(src.len() - fn_start)];
+    fn rotation_zup_to_yup_quat_follows_the_rotation_mode() {
+        use byroredux_core::math::coord::euler_zup_to_quat_yup_mode;
+        const CHILD: &str = "BYRO_ZUP_ROTATION_MODE_CHILD";
+
+        if std::env::var_os(CHILD).is_some() {
+            let rot = [0.3, 0.7, 1.1];
+            let shipping = euler_zup_to_quat_yup_mode(0, rot[0], rot[1], rot[2]);
+            for mode in 1..=3 {
+                let expected = euler_zup_to_quat_yup_mode(mode, rot[0], rot[1], rot[2]);
+                assert!(!expected.abs_diff_eq(shipping, 1e-3), "mode {mode} must differ from mode 0 here");
+                set_refr_rotation_mode_diag(mode);
+                assert_eq!(rotation_zup_to_yup_quat(rot), expected, "--rotation-mode {mode}");
+            }
+            return;
+        }
+
+        let (_, module) = module_path!().split_once("::").expect("a crate-qualified path");
+        let name = format!("{module}::rotation_zup_to_yup_quat_follows_the_rotation_mode");
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", &name])
+            .env(CHILD, "1")
+            .output()
+            .expect("the child test run starts");
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        // A filter that matches nothing also exits 0, so the pass count is checked too.
         assert!(
-            fn_body.contains("euler_zup_to_quat_yup_refr("),
-            "rotation_zup_to_yup_quat must call the `--rotation-mode` \
-             dispatcher (euler_zup_to_quat_yup_refr), matching its own doc \
-             comment and every other REFR-family call site — calling the \
-             plain euler_zup_to_quat_yup instead silently opts XTEL \
-             transitions out of `--rotation-mode` triage (#2435)"
+            child.status.success() && stdout.contains("1 passed"),
+            "child run failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&child.stderr)
         );
     }
 }
