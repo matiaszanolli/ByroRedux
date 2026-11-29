@@ -194,6 +194,39 @@ pathspec_token_is_checkable() {
     fenced_token_is_checkable "$t"
 }
 
+# #7515 — parts of a qualified name that belong to another project or to a file
+# format, as `part path`. Only the listed part is skipped: the others in the same
+# path are still checked.
+external_qualified=(
+    "NiKFMTool NiKFMTool::ReadBinary"                   # Gamebryo
+    "ReadBinary NiKFMTool::ReadBinary"
+    "PscCoder PscCoder::writeStates"                    # Champollion
+    "writeStates PscCoder::writeStates"
+    "set_send SpatialTrackHandle::set_send"             # kira
+    "BSPackedGeomObject BSPackedGeomObject::filename_hash"  # NIF block name
+    "Triangles NiSkinPartition::Triangles"              # nif.xml field name
+)
+
+# #7515 — print `part<TAB>path` for each checkable part of every `A::b` path
+# inside the backticked spans read from stdin. Lint and OpenSceneGraph
+# namespaces are skipped whole, wildcard parts (`test_*`) name no one symbol,
+# and turbofish arguments are dropped.
+qualified_parts() {
+    { grep -oE '`[^`]+`' \
+        | grep -oE '[A-Za-z_][A-Za-z0-9_]*(::(<[^<>]*>::)?(\{[^{}]*\}|[A-Za-z_][A-Za-z0-9_]*\*?))+' \
+        | sort -u || true; } \
+    | awk -v exempt="$(printf '%s;' "${external_qualified[@]}")" '
+        BEGIN { count = split(exempt, entries, ";"); for (i = 1; i <= count; i++) skip[entries[i]] = 1 }
+        /^(clippy|cargo|osg)::/ { next }
+        {
+            bare = $0; gsub(/<[^<>]*>/, "", bare)
+            count = split(bare, parts, /[^A-Za-z0-9_*]+/)
+            for (i = 1; i <= count; i++)
+                if (parts[i] != "" && parts[i] !~ /\*$/ && !((parts[i] " " $0) in skip))
+                    print parts[i] "\t" $0
+        }'
+}
+
 # ---------------------------------------------------------------------------
 # `--selftest` — regression coverage for the skip rules (#3439).
 #
@@ -271,6 +304,24 @@ if [[ "${1:-}" == "--selftest" ]]; then
     expect_spec ignore "flag with quotes is not a path" "--format='%h %s'"
     expect_spec ignore "separator is not a path" "--"
     expect_spec ignore "bare word is not a pathspec" "world_setup.rs"
+
+    # #7515 — which parts of an `A::b` span get checked.
+    expect_parts() {
+        local want="$1" desc="$2" text="$3" got
+        got=$(qualified_parts <<<"$text" | cut -f1 | tr '\n' ' ')
+        if [[ "${got% }" != "$want" ]]; then
+            echo "SELFTEST FAIL: qualified $text — expected [$want], got [${got% }] ($desc)"
+            selftest_failures=$((selftest_failures + 1))
+        else
+            echo "ok: qualified $text -> [$want] ($desc)"
+        fi
+    }
+    expect_parts "DeferredEffects awaits_movie" "both parts are checked" '`DeferredEffects::awaits_movie`'
+    expect_parts "outer first" "brace lists are split, wildcards skipped" '`outer::{first, second_*}`'
+    expect_parts "World query_mut" "turbofish arguments are dropped" '`World::query_mut::<Transform>`'
+    expect_parts "" "lint namespaces are external" '`clippy::cognitive_complexity`'
+    expect_parts "NiSkinPartition" "only the listed part is exempt" '`NiSkinPartition::Triangles`'
+    expect_parts "" "text outside backticks is prose" 'see Foo::bar and `lib.rs`'
 
     # #6525 — the closed-issue advisory's cue rules (the eleven past-tense
     # citations it once flagged, and the true positives it must keep).
@@ -579,7 +630,8 @@ fi
 # ---------------------------------------------------------------------------
 if [[ "${SKIP_SYMBOL_CHECK:-0}" != "1" ]]; then
     src_blob=$(mktemp)
-    trap 'rm -f "$all_paths_file" "$src_blob"' EXIT
+    code_words=$(mktemp)
+    trap 'rm -f "$all_paths_file" "$src_blob" "$code_words"' EXIT
     # Shader sources count: skills cite GLSL constants that exist in no .rs.
     # Lines that ASSERT a symbol is absent (`!src.contains("FOO")`, `!source
     # .contains(...)`) must not count as evidence the symbol exists — see (b).
@@ -598,10 +650,19 @@ if [[ "${SKIP_SYMBOL_CHECK:-0}" != "1" ]]; then
     # advisories are the actionable set. Vendored `tools/nifskope` stays out.
     git ls-files '*.rs' '*.glsl' '*.vert' '*.frag' '*.comp' '*.rgen' '*.rchit' \
         '*.env' '*.sh' '*.c' '*.cpp' '*.h' '*.hpp' '*.tsv' 'Cargo.lock' 'scripts/*' \
-        ':!tools/nifskope' \
+        ':!tools/nifskope' ':!.claude/commands/_audit-validate.sh' \
         | xargs cat 2>/dev/null \
         | grep -a -vE '!\s*[A-Za-z_][A-Za-z0-9_]*\s*\.contains\(|!\s*contains\(' \
         > "$src_blob" || true
+
+    # #7515 — the parts of an `A::b` span are matched against the words of code
+    # lines only: a deleted symbol often survives in a comment that records its
+    # removal. Rust attributes (`#[`) and C `#define` stay. File and directory
+    # stems count too, because paths are cited by module name.
+    {
+        { grep -a -vE '^[[:space:]]*(//|#([[:space:]]|$))' "$src_blob" || true; }
+        sed -E 's|\.[^./]*$||' "$all_paths_file"
+    } | { LC_ALL=C grep -aoE '[A-Za-z0-9_]+' || true; } | LC_ALL=C sort -u > "$code_words"
 
     # #3202 — the two corpora are reported separately rather than merged.
     # `docs/engine/` contributes ~275 advisories to the command files' ~10,
@@ -641,7 +702,23 @@ if [[ "${SKIP_SYMBOL_CHECK:-0}" != "1" ]]; then
             files=("${kept[@]}")
         fi
         local suspect_count=0
-        local sym
+        local sym path
+        report_suspect() {   # $1 = symbol, $2 = where it is cited
+            if (( suspect_count == 0 )); then
+                echo
+                echo "ADVISORY ($label) — backticked symbols not found in any tracked source file:"
+            fi
+            printf '  %-46s %s\n' "$1" "$2"
+            suspect_count=$((suspect_count + 1))
+        }
+        # #7515 — qualified names, in the fatal corpus only.
+        if [[ "$fatal" == "--fatal" ]]; then
+            while IFS=$'\t' read -r sym path; do
+                report_suspect "$sym" "in \`$path\` (not in code): $(grep -lF -- "$path" "${files[@]}" \
+                    | sed 's|.claude/commands/||;s|/SKILL.md||' | tr '\n' ' ')"
+            done < <(cat "${files[@]}" | qualified_parts \
+                | awk -F'\t' 'NR == FNR { known[$0] = 1; next } !($1 in known)' "$code_words" -)
+        fi
         # GitHub issue label names, read from _audit-common.md's Issue Labels
         # section — backticked there by design, never repo symbols.
         local labels
@@ -676,14 +753,9 @@ if [[ "${SKIP_SYMBOL_CHECK:-0}" != "1" ]]; then
             [[ "$sym" =~ ^[Vv]k[A-Z] || "$sym" == VK_* ]] && continue  # Vulkan / ash API
 
             grep -qw "$sym" "$src_blob" && continue
-            if (( suspect_count == 0 )); then
-                echo
-                echo "ADVISORY ($label) — backticked symbols not found in any tracked source file:"
-            fi
-            printf '  %-46s %s\n' "$sym" \
+            report_suspect "$sym" \
                 "$(grep -rlE "\`$sym(\`| =)" "${files[@]}" 2>/dev/null \
                     | sed 's|.claude/commands/||;s|/SKILL.md||;s|docs/engine/||' | tr '\n' ' ')"
-            suspect_count=$((suspect_count + 1))
         done < <(
             # Pass 1: a backticked span that is exactly one identifier.
             # Pass 2: a backticked span of the form `SYMBOL = value` — how skills

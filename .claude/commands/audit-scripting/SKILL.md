@@ -460,7 +460,7 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
 - **`Game.PlayBink` freezes the script until its movie ends** (BIK-REQ-002 / BIK-PRES-006, `6aa314bcf`): the lowered
   `Effect::PlayBink` (`prim_play_bink`: literal file + flags only, the CK defaults for omitted ones; a non-literal declines
   to the VM) and the VM's `call_statement_native` arm both queue the request through `obscript_more::queue_video` onto
-  `PendingVideos` and suspend with `FragmentResumeCondition::MovieEnded` (the VM sets `DeferredEffects::awaits_movie`,
+  `PendingVideos` and suspend with `FragmentResumeCondition::MovieEnded` (the VM sets `DeferredFragmentEffects::awaits_movie`,
   which the suspend path `take`s); `fragment_continuation_system` resumes it once `movies_idle` (`MoviePlaying` — written
   by the app's player once a frame — false and `PendingVideos` empty). A movie suspend that falls back to `DelayElapsed`,
   or a request nothing ever drains (the freeze would never end), is the finding; the player ends every request Played /
