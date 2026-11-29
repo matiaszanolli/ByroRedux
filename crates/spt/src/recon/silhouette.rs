@@ -9,6 +9,9 @@
 
 /// Alpha at or above this is opaque: the engine's cutout threshold of 0.5.
 pub const OPAQUE_ALPHA: u8 = 128;
+/// Height bands of the outline profile measure, as the billboard census and
+/// the comparison tool use it.
+pub const PROFILE_BANDS: usize = 10;
 /// Share of the canvas height, from the lowest opaque row up, read as the base.
 const BASE_BAND: f32 = 0.02;
 /// A row at this share of the widest row starts the crown.
@@ -136,10 +139,16 @@ impl Silhouette {
         (low, high)
     }
 
+    /// The share of the canvas height from the ground to the highest opaque
+    /// pixel.
+    pub fn top(&self) -> f32 {
+        self.vertical().1 as f32 / self.height as f32
+    }
+
     /// Outline width ÷ height above the ground.
     pub fn aspect(&self) -> f32 {
         let (left, right) = self.extent(self.rows());
-        (right - left) / (self.vertical().1 as f32 / self.height as f32)
+        (right - left) / self.top()
     }
 
     pub fn framing(&self) -> Framing {
@@ -158,7 +167,8 @@ impl Silhouette {
         }
     }
 
-    fn opaque_share(&self) -> f32 {
+    /// The share of the canvas that is opaque.
+    pub fn opaque_share(&self) -> f32 {
         self.opaque.iter().filter(|o| **o).count() as f32 / self.opaque.len() as f32
     }
 
@@ -187,7 +197,6 @@ impl Silhouette {
     pub fn outline(&self, other: &Self, bands: usize) -> Outline {
         let (mine, theirs) = (self.row_widths(), other.row_widths());
         let (a, b) = (Self::banded(&mine, bands), Self::banded(&theirs, bands));
-        let top = |s: &Self| s.vertical().1 as f32 / s.height as f32;
         let wide = |s: &Self| {
             let (l, r) = s.extent(s.rows());
             r - l
@@ -196,7 +205,7 @@ impl Silhouette {
         Outline {
             profile: a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum::<f32>()
                 / a.iter().sum::<f32>(),
-            height: relative(top(self), top(other)),
+            height: relative(self.top(), other.top()),
             width: relative(wide(self), wide(other)),
             crown_base: (self.crown_base(&mine) - other.crown_base(&theirs)).abs(),
             cover: relative(self.opaque_share(), other.opaque_share()),

@@ -1,0 +1,580 @@
+//! `spt_compare` — set generated trees beside the game's reference billboards:
+//! the per-tree checks, the outline measures and the recognition ranks
+//! (TREE-VER-001 to 003, 007, 008, 014 to 016 and 019). It needs no GPU.
+//! It reads the three base masters and their archives (`recon::games`;
+//! `BYROREDUX_STEAM_COMMON` overrides the install root).
+//!
+//! The Markdown report goes to standard output and is checked in as
+//! `crates/spt/docs/comparison.md`. One review sheet per model goes to the
+//! directory given, with an `index.html`. The sheets show game images:
+//! keep them out of the repository.
+//!
+//! ```text
+//! cargo run --release -p byroredux-spt --features recon --example spt_compare -- \
+//!     <sheet-directory> > crates/spt/docs/comparison.md
+//! ```
+//!
+//! Without a flag it compares the four Phase 2 species. `--tuning` compares
+//! every tuning-set model. There is no way to compare a held-out model: its
+//! result may not steer the generator (TREE-VER-013), and nothing records a
+//! held-out score yet (TREE-VER-023). Held-out reference images are read only
+//! to stand among a ranking's candidates.
+//!
+//! Exits non-zero if any input cannot be read or a sheet cannot be written.
+
+use byroredux_bsa::BsaArchive;
+use byroredux_menuxml::tex::Rgba8;
+use byroredux_spt::generate::{Choices, Outcome, Tree};
+use byroredux_spt::recon::compare::{
+    Candidate, Checks, EXEMPT, Frame, Judged, ModelReport, RENDER_SIZE, RankReport, Reference,
+    SCORING_SEEDS, Textures, VariantReport, fitted_view, fitted_window, generated_spread, measures,
+    rank, reference_view, render_report, shape,
+};
+use byroredux_spt::recon::games::{GAMES, steam_root};
+use byroredux_spt::recon::raster::{Render, Texture};
+use byroredux_spt::recon::variants::{
+    Listing, PHASE_2, Prepared, Record, SpeciesSet, approved_split, seeds_of,
+};
+use image::{Rgba, RgbaImage, imageops};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::rc::Rc;
+
+#[path = "common/corpus.rs"]
+mod corpus;
+use corpus::{
+    billboard_path, decode, die, extract_from, open_all, silhouette_of, speedtree_records,
+    tree_record,
+};
+
+/// Pixels along each side of a sheet panel.
+const PANEL: u32 = 384;
+const GAP: u32 = 6;
+/// The views a sheet shows in the reference framing (TREE-VER-016).
+const SHEET_AZIMUTHS: [f32; 3] = [0.0, 45.0, 90.0];
+/// Behind the reference and the views framed like it.
+const FRAMED_SKY: Rgba<u8> = Rgba([198, 210, 224, 255]);
+/// Behind the whole-tree view, which is not to the reference's scale.
+const FITTED_SKY: Rgba<u8> = Rgba([226, 214, 190, 255]);
+const SHEET_PAPER: Rgba<u8> = Rgba([40, 40, 40, 255]);
+const GROUND_LINE: Rgba<u8> = Rgba([110, 70, 40, 255]);
+
+/// One game's inputs.
+struct Source {
+    label: &'static str,
+    meshes: Vec<BsaArchive>,
+    textures: Vec<BsaArchive>,
+    /// Each model's records, in editor ID order.
+    models: BTreeMap<String, Vec<Record>>,
+    decoded: std::cell::RefCell<BTreeMap<String, Rc<Texture>>>,
+}
+
+impl Source {
+    fn exists(&self, path: &str) -> bool {
+        let path = format!("textures\\{}", path.to_ascii_lowercase());
+        self.textures.iter().any(|a| a.contains(&path))
+    }
+
+    /// A resolved texture path, decoded once.
+    fn texture(&self, found: Option<&String>) -> Option<Rc<Texture>> {
+        let path = format!("textures\\{}", found?.to_ascii_lowercase());
+        if let Some(texture) = self.decoded.borrow().get(&path) {
+            return Some(texture.clone());
+        }
+        let image = decode(&path, &extract_from(&self.textures, &path));
+        let texture = Texture::new(image.width as usize, image.height as usize, &image.pixels)
+            .unwrap_or_else(|| die(format!("{path}: empty image")));
+        let texture = Rc::new(texture);
+        self.decoded.borrow_mut().insert(path, texture.clone());
+        Some(texture)
+    }
+
+    fn definition(&self, model: &str) -> Vec<u8> {
+        extract_from(&self.meshes, &format!("trees\\{model}.spt"))
+    }
+
+    fn billboard(&self, model: &str) -> (String, Vec<u8>) {
+        let path = billboard_path(model);
+        let bytes = extract_from(&self.textures, &path);
+        (path, bytes)
+    }
+}
+
+fn load(root: &str) -> Vec<Source> {
+    GAMES
+        .iter()
+        .map(|game| {
+            let mut records: Vec<Record> = speedtree_records(root, game)
+                .iter()
+                .map(tree_record)
+                .collect();
+            // Stable, so records with one editor ID stay in form ID order.
+            records.sort_by(|a, b| a.editor_id.cmp(&b.editor_id));
+            let mut models: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+            for record in records {
+                models.entry(record.model.clone()).or_default().push(record);
+            }
+            Source {
+                label: game.label,
+                meshes: open_all(root, game.meshes),
+                textures: open_all(root, game.textures),
+                models,
+                decoded: Default::default(),
+            }
+        })
+        .collect()
+}
+
+/// A model's definition and reference image: exact copies in two games are
+/// one (TREE-VER-019).
+#[derive(PartialEq)]
+struct Identity {
+    definition: Vec<u8>,
+    image: Vec<u8>,
+}
+
+/// Every distinct model's reference. Exempt ones are not candidates.
+struct References {
+    /// The candidate index of each distinct pair; `None` for an exempt one.
+    distinct: Vec<(Identity, Option<usize>)>,
+    candidates: Vec<Candidate>,
+    /// The distinct pair of each (game, model).
+    of: BTreeMap<(usize, String), usize>,
+}
+
+fn references(sources: &[Source], split: &BTreeMap<&str, Listing>) -> References {
+    let mut out = References {
+        distinct: Vec::new(),
+        candidates: Vec::new(),
+        of: BTreeMap::new(),
+    };
+    for (game, source) in sources.iter().enumerate() {
+        for model in source.models.keys() {
+            let (path, image) = source.billboard(model);
+            let identity = Identity {
+                definition: source.definition(model),
+                image,
+            };
+            let at = out.distinct.iter().position(|(i, _)| *i == identity);
+            let at = at.unwrap_or_else(|| {
+                let candidate = (!EXEMPT.contains(&model.as_str())).then(|| {
+                    let silhouette = silhouette_of(&path, &decode(&path, &identity.image));
+                    out.candidates.push(Candidate {
+                        group: listing(split, model).group,
+                        reference: Reference::new(silhouette),
+                    });
+                    out.candidates.len() - 1
+                });
+                out.distinct.push((identity, candidate));
+                out.distinct.len() - 1
+            });
+            out.of.insert((game, model.clone()), at);
+        }
+    }
+    out
+}
+
+fn listing(split: &BTreeMap<&str, Listing>, model: &str) -> Listing {
+    *split
+        .get(model)
+        .unwrap_or_else(|| die(format!("{model}: not in the species split")))
+}
+
+/// One row of a model's sheet: the pictures beside the reference.
+struct SheetRow {
+    framed: Vec<RgbaImage>,
+    fitted: Option<RgbaImage>,
+}
+
+/// A render as a panel on `sky`.
+fn panel(view: &Render, sky: Rgba<u8>) -> RgbaImage {
+    let size = view.size as u32;
+    RgbaImage::from_fn(size, size, |x, y| {
+        let at = (y * size + x) as usize;
+        if view.alpha[at] == 0 {
+            sky
+        } else {
+            let [r, g, b] = view.colour[at];
+            Rgba([r, g, b, 255])
+        }
+    })
+}
+
+/// The reference image over the sky, scaled into a panel without stretching.
+fn reference_panel(image: &Rgba8) -> RgbaImage {
+    let source = RgbaImage::from_raw(image.width, image.height, image.pixels.clone())
+        .unwrap_or_else(|| die("a decoded image has the wrong size".to_owned()));
+    let longest = image.width.max(image.height);
+    let scaled = |side: u32| (side * PANEL / longest).max(1);
+    let (width, height) = (scaled(image.width), scaled(image.height));
+    let resized = imageops::resize(&source, width, height, imageops::FilterType::Triangle);
+    let mut out = RgbaImage::from_pixel(PANEL, PANEL, FRAMED_SKY);
+    imageops::overlay(
+        &mut out,
+        &resized,
+        i64::from((PANEL - width) / 2),
+        i64::from(PANEL - height),
+    );
+    out
+}
+
+/// The whole tree with a line where the ground is.
+fn fitted_panel(tree: &Tree, textures: Textures<'_>) -> Option<RgbaImage> {
+    let window = fitted_window(tree)?;
+    let mut out = panel(
+        &fitted_view(tree, textures, 0.0, PANEL as usize)?,
+        FITTED_SKY,
+    );
+    let row = (window.bottom + window.side) / window.side * PANEL as f32;
+    let row = (row as u32).min(PANEL - 1);
+    for x in (0..PANEL).filter(|x| x % 8 < 5) {
+        out.put_pixel(x, row, GROUND_LINE);
+    }
+    Some(out)
+}
+
+/// Rows of reference, framed views, then the whole tree.
+fn sheet(reference: &RgbaImage, rows: &[SheetRow]) -> RgbaImage {
+    let columns = SHEET_AZIMUTHS.len() as u32 + 2;
+    // A wider gap sets the whole-tree column apart: its scale is its own.
+    let width = columns * (PANEL + GAP) + GAP * 4;
+    let height = rows.len() as u32 * (PANEL + GAP) + GAP;
+    let mut out = RgbaImage::from_pixel(width, height, SHEET_PAPER);
+    for (r, row) in rows.iter().enumerate() {
+        let y = i64::from(GAP + r as u32 * (PANEL + GAP));
+        let x = |column: u32| i64::from(GAP + column * (PANEL + GAP));
+        imageops::replace(&mut out, reference, x(0), y);
+        for (i, view) in row.framed.iter().enumerate() {
+            imageops::replace(&mut out, view, x(i as u32 + 1), y);
+        }
+        if let Some(fitted) = &row.fitted {
+            imageops::replace(&mut out, fitted, x(columns - 1) + i64::from(GAP * 3), y);
+        }
+    }
+    out
+}
+
+/// One model compared: its report and its sheet.
+fn compare_model(
+    source: &Source,
+    model: &str,
+    listing: Listing,
+) -> (ModelReport, Option<RgbaImage>) {
+    let (path, bytes) = source.billboard(model);
+    let image = decode(&path, &bytes);
+    let reference = Reference::new(silhouette_of(&path, &image));
+    let definition = source.definition(model);
+    let exempt = EXEMPT.contains(&model);
+    let exists = |path: &str| source.exists(path);
+    let (mut variants, mut rows) = (Vec::new(), Vec::new());
+    for record in &source.models[model] {
+        let frame = Frame::of(record.bounds_height, record.billboard_height);
+        let prepared = Prepared::new(record, &definition, &exists);
+        for seed in seeds_of(record, prepared.as_ref().ok().map(|p| &p.read)) {
+            let mut report = VariantReport {
+                editor_id: record.editor_id.clone(),
+                seed,
+                outcome: Outcome::Fallback,
+                reasons: Vec::new(),
+                frame,
+                judged: None,
+            };
+            let mut row = SheetRow {
+                framed: Vec::new(),
+                fitted: None,
+            };
+            match (&prepared, seed) {
+                (Err(why), _) => report.reasons.push(why.clone()),
+                (Ok(_), None) => {}
+                (Ok(prepared), Some(seed)) => {
+                    let result = prepared.grow(seed);
+                    report.outcome = Outcome::of(&result);
+                    report.reasons = prepared.reasons(&result);
+                    if let Ok(tree) = result {
+                        let bark = source.texture(prepared.textures.bark.found.as_ref());
+                        let foliage = source.texture(prepared.textures.foliage.found.as_ref());
+                        let textures = Textures {
+                            bark: bark.as_deref(),
+                            foliage: foliage.as_deref(),
+                        };
+                        if let (Some(frame), Some(shape)) = (frame, shape(&tree, textures)) {
+                            let target = reference.target_height(frame);
+                            let view = reference_view(&tree, textures, frame, 0.0, RENDER_SIZE);
+                            report.judged = Some(Judged {
+                                target_height: target,
+                                shape,
+                                checks: Checks::new(&tree, shape, target, textures, exempt),
+                                measures: measures(&view, &reference),
+                            });
+                        }
+                        if let Some(frame) = frame {
+                            row.framed = SHEET_AZIMUTHS
+                                .iter()
+                                .map(|&azimuth| {
+                                    let view = reference_view(
+                                        &tree,
+                                        textures,
+                                        frame,
+                                        azimuth,
+                                        PANEL as usize,
+                                    );
+                                    panel(&view, FRAMED_SKY)
+                                })
+                                .collect();
+                        }
+                        row.fitted = fitted_panel(&tree, textures);
+                    }
+                }
+            }
+            variants.push(report);
+            rows.push(row);
+        }
+    }
+    let sheet = (!rows.is_empty()).then(|| sheet(&reference_panel(&image), &rows));
+    let report = ModelReport {
+        game: source.label,
+        model: model.to_owned(),
+        group: listing.group,
+        exempt,
+        variants,
+    };
+    (report, sheet)
+}
+
+/// The rank of one distinct pair, grown with the first record of the first
+/// game that has it.
+fn rank_model(
+    sources: &[Source],
+    references: &References,
+    split: &BTreeMap<&str, Listing>,
+    at: usize,
+) -> RankReport {
+    let copies: Vec<&(usize, String)> = references
+        .of
+        .iter()
+        .filter(|(_, i)| **i == at)
+        .map(|(key, _)| key)
+        .collect();
+    let (game, model) = copies[0];
+    let source = &sources[*game];
+    let record = &source.models[model][0];
+    let own = references.distinct[at].1;
+    let ranked = || {
+        let own = own.ok_or("an exempt reference (TREE-VER-009)")?;
+        let frame = Frame::of(record.bounds_height, record.billboard_height)
+            .ok_or("its record gives no height to frame it by")?;
+        let exists = |path: &str| source.exists(path);
+        let prepared = Prepared::new(record, &source.definition(model), &exists)?;
+        let trees = SCORING_SEEDS
+            .map(|seed| {
+                prepared
+                    .grow(seed)
+                    .map_err(|why| format!("engine seed {seed} has no geometry: {why}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let bark = source.texture(prepared.textures.bark.found.as_ref());
+        let foliage = source.texture(prepared.textures.foliage.found.as_ref());
+        let textures = Textures {
+            bark: bark.as_deref(),
+            foliage: foliage.as_deref(),
+        };
+        let spread = generated_spread(&trees, textures, frame).ok_or("no scoring seed")?;
+        rank(&spread, &references.candidates, own).ok_or_else(|| "no candidate".to_owned())
+    };
+    RankReport {
+        model: model.clone(),
+        games: copies
+            .iter()
+            .map(|(game, _)| sources[*game].label)
+            .collect(),
+        record: record.editor_id.clone(),
+        group: listing(split, model).group,
+        rank: ranked(),
+    }
+}
+
+fn escape(text: &str) -> String {
+    text.replace('`', "")
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn html_table(columns: &[&str], rows: impl Iterator<Item = Vec<String>>) -> String {
+    let line = |tag: &str, cells: &[String]| {
+        let cells: String = cells
+            .iter()
+            .map(|c| format!("<{tag}>{}</{tag}>", escape(c)))
+            .collect();
+        format!("<tr>{cells}</tr>\n")
+    };
+    let head: Vec<String> = columns.iter().map(|c| (*c).to_owned()).collect();
+    let body: String = rows.map(|row| line("td", &row)).collect();
+    format!("<table>\n{}{body}</table>\n", line("th", &head))
+}
+
+fn html_page(title: &str, body: &str) -> String {
+    format!(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>{0}</title>\n<style>\
+         body{{font:14px sans-serif;margin:16px;background:#fff;color:#111}}\
+         table{{border-collapse:collapse;margin:12px 0}}\
+         td,th{{border:1px solid #bbb;padding:3px 8px;text-align:left}}\
+         img{{max-width:100%}}</style>\n<h1>{0}</h1>\n{body}",
+        escape(title)
+    )
+}
+
+/// A model's sheet page: the picture, then its results.
+fn model_page(report: &ModelReport, ranks: &[RankReport], image: &str) -> String {
+    let mut body = format!(
+        "<p>One row per variant, in the order of the tables below. Left to right: the game's \
+         reference billboard; the generated tree in the reference's framing at {}; and, set \
+         apart on a sand background, the whole generated tree at 0°, fitted to the panel (its \
+         own scale, with the ground dashed).</p>\n<p><img src=\"{image}\" alt=\"review \
+         sheet\"></p>\n",
+        SHEET_AZIMUTHS.map(|a| format!("{a}°")).join(", ")
+    );
+    body.push_str(&html_table(
+        &VariantReport::CHECK_COLUMNS,
+        report.variants.iter().map(|v| v.check_cells().to_vec()),
+    ));
+    body.push_str(&html_table(
+        &VariantReport::MEASURE_COLUMNS,
+        report.variants.iter().map(|v| v.measure_cells().to_vec()),
+    ));
+    for rank in ranks.iter().filter(|r| r.model == report.model) {
+        let line = match &rank.rank {
+            Ok(r) => format!(
+                "Own reference ranks {} of {} (best of group {}: {}).",
+                r.own, r.candidates, rank.group, r.group
+            ),
+            Err(why) => format!("Not ranked: {why}."),
+        };
+        body.push_str(&format!("<p>{}</p>\n", escape(&line)));
+    }
+    html_page(&format!("{} — {}", report.model, report.game), &body)
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::write(path, text).unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (directory, every_tuning) = match args.as_slice() {
+        [directory] if !directory.starts_with("--") => (Path::new(directory), false),
+        [directory, flag] if flag == "--tuning" => (Path::new(directory), true),
+        _ => die("usage: spt_compare <sheet-directory> [--tuning]".to_owned()),
+    };
+    std::fs::create_dir_all(directory)
+        .unwrap_or_else(|e| die(format!("{}: {e}", directory.display())));
+
+    let sources = load(&steam_root());
+    let split = approved_split();
+    let references = references(&sources, &split);
+
+    let mut selected: Vec<(usize, &str)> = Vec::new();
+    for (game, source) in sources.iter().enumerate() {
+        for model in source.models.keys() {
+            let set = listing(&split, model).set;
+            let wanted = if every_tuning {
+                set == SpeciesSet::Tuning
+            } else {
+                PHASE_2.contains(&model.as_str())
+            };
+            if wanted {
+                if set != SpeciesSet::Tuning {
+                    die(format!("{model}: only tuning-set models are compared"));
+                }
+                selected.push((game, model));
+            }
+        }
+    }
+    if !every_tuning {
+        for species in PHASE_2 {
+            if !selected.iter().any(|(_, model)| *model == species) {
+                die(format!("{species}: no record names it"));
+            }
+        }
+    }
+    selected.sort_by_key(|&(game, model)| (model, game));
+
+    let mut distinct: Vec<usize> = Vec::new();
+    for &(game, model) in &selected {
+        let at = references.of[&(game, model.to_owned())];
+        if !distinct.contains(&at) {
+            distinct.push(at);
+        }
+    }
+    let ranks: Vec<RankReport> = distinct
+        .iter()
+        .map(|&at| rank_model(&sources, &references, &split, at))
+        .collect();
+
+    let mut models = Vec::new();
+    let mut links = Vec::new();
+    for &(game, model) in &selected {
+        let source = &sources[game];
+        let (report, image) = compare_model(source, model, listing(&split, model));
+        let slug: String = format!("{model}-{}", source.label)
+            .to_ascii_lowercase()
+            .chars()
+            .filter_map(|c| match c {
+                'a'..='z' | '0'..='9' | '-' | '_' => Some(c),
+                ' ' => Some('-'),
+                _ => None,
+            })
+            .collect();
+        if let Some(image) = image {
+            let name = format!("{slug}.png");
+            image
+                .save(directory.join(&name))
+                .unwrap_or_else(|e| die(format!("{name}: {e}")));
+            write(
+                &directory.join(format!("{slug}.html")),
+                &model_page(&report, &ranks, &name),
+            );
+            links.push(format!(
+                "<li><a href=\"{slug}.html\">{}</a></li>",
+                escape(&format!(
+                    "{} — {}: {} of {} variants pass",
+                    report.model,
+                    report.game,
+                    report.variants_passing(),
+                    report.variants.len()
+                ))
+            ));
+        }
+        models.push(report);
+    }
+    write(
+        &directory.join("index.html"),
+        &html_page(
+            "SpeedTree comparison sheets",
+            &format!("<ul>\n{}\n</ul>\n", links.join("\n")),
+        ),
+    );
+
+    let passing = models.iter().filter(|m| m.passes()).count();
+    println!("# SpeedTree `.spt` comparison with the reference billboards\n");
+    println!(
+        "**Generated** by `crates/spt/examples/spt_compare.rs`; do not edit. The command is in \
+         that file's\nheader. Method: `crates/spt/src/recon/compare.rs`; design: [EXAL Trees \
+         §11](../../../docs/engine/exal-trees.md#11-resemblance-tool-and-metrics).\n"
+    );
+    println!(
+        "Compared: {}. All are in the tuning set. Counting a model once\nfor each game that \
+         has it, {passing} of {} pass the per-tree checks.\n\nThe generator ran with its \
+         default choices (`generate/readings.rs`), a world scale of {} among\nthem (#7459). \
+         The outline measures and ranks are taken in the reference framing, so a tree of\nthe \
+         wrong height scores badly in them whatever its shape.\n",
+        if every_tuning {
+            "every tuning-set model"
+        } else {
+            "the four Phase 2 species"
+        },
+        models.len(),
+        Choices::default().world_scale,
+    );
+    print!("{}", render_report(&models, &ranks));
+}

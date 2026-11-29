@@ -1641,7 +1641,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // which regenerates `crates/spt/docs/coverage.md` (TREE-DEC-005).
         // TREE Phase 2 (#7448) re-measure: +70 LOC, no new target — `--coverage` now reads the masters' `TREE`
         // records and generates every variant (TREE-DEC-008); the billboard census shares its game table.
-        ("spt", 7, 2130),
+        // TREE Phase 2 (#7448) re-measure: +1 file / +471 LOC — `spt_compare.rs`, the comparison tool
+        // (TREE-VER-001/-016): it reads archives and writes review sheets, so it cannot live in the library.
+        // The loading all three report commands share is in `examples/common/corpus.rs`.
+        ("spt", 8, 2601),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

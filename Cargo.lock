@@ -956,6 +956,7 @@ dependencies = [
  "byroredux-menuxml",
  "byroredux-nif",
  "byroredux-plugin",
+ "image",
 ]
 
 [[package]]

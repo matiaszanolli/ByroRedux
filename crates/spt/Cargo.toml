@@ -26,11 +26,13 @@ byroredux-core = { workspace = true }
 
 [dev-dependencies]
 byroredux-bsa = { workspace = true }
-# `examples/spt_billboard_census.rs` decodes the billboards with the menu DDS reader.
+# The report commands decode billboards and textures with the menu DDS reader.
 byroredux-menuxml = { path = "../menuxml" }
-# Its `--split` mode, and `spt_census --coverage`, read the masters' `TREE`
-# records.
+# `spt_billboard_census --split`, `spt_census --coverage` and `spt_compare`
+# read the masters' `TREE` records.
 byroredux-plugin = { path = "../plugin" }
+# `spt_compare` writes its review sheets as PNG.
+image = { workspace = true }
 
 [features]
 # Reverse-engineering harness: corpus stat sweep + per-file dumps.
@@ -68,6 +70,11 @@ required-features = ["recon"]
 [[example]]
 name = "spt_billboard_census"
 path = "examples/spt_billboard_census.rs"
+required-features = ["recon"]
+
+[[example]]
+name = "spt_compare"
+path = "examples/spt_compare.rs"
 required-features = ["recon"]
 
 [[example]]

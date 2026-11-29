@@ -9,9 +9,9 @@ wind, levels of detail and the resemblance tool. Trunk collision is designed in
 [PHYSAL](physal.md#8-trees); the distant tree ring stays with the
 [Distant LOD Completion PRD](../prd/distant-lod-completion.md).
 
-**Status**: PROPOSED (rewritten 2026-11-28, PRD Phase 0). Of the design, only
-the generator is partly built: trunk, branches, leaf cards and outcomes (§8.6,
-Phase 2). This rewrite replaces the 2026-08-23 design, which assumed the `.spt`
+**Status**: PROPOSED (rewritten 2026-11-28, PRD Phase 0). Of the design, two
+parts are partly built (Phase 2): the generator, as trunk, branches, leaf cards
+and outcomes (§8.6), and the comparison tool (§11). This rewrite replaces the 2026-08-23 design, which assumed the `.spt`
 held geometry to decode and left generation and tree collision out of scope.
 Statements about the engine describe commit `a8ee65d44`.
 
@@ -542,6 +542,27 @@ generator version (TREE-VER-022, -023). The owner's verdicts live in a
 checked-in file with a SHA-256 of the judged full-detail positions, texture
 coordinates, indices and texture paths (TREE-VER-017, -018). A second checked-in
 tool writes the original-tree manifest (TREE-VER-024).
+
+**As built** (Phase 2, `recon/compare.rs` and `recon/raster.rs`, command
+`examples/spt_compare.rs`; its report is
+[comparison.md](../../crates/spt/docs/comparison.md)). The checks, outline
+measures, ranks and sheets exist. Self-recognition, the held-out record, the
+verdicts file and the manifest do not, so the tool generates and scores
+**tuning-set models only**; held-out reference images stand among a ranking's
+candidates. These are the points the definitions above left open, each a
+**choice**:
+
+| Point | As built |
+|---|---|
+| Drawing | orthographic, 512 pixels square; a pixel is covered when its centre is; both faces; bark solid, leaf cards cut out; the largest mip at the nearest texel |
+| Tree height | from the ground to the highest drawn pixel, as the reference's is read, so a card's clear corner does not count; it divides the ground and axis checks |
+| Height, cover from every side | taken in a square fitted to the whole tree, so neither depends on the frame or loses what overflows it |
+| Frame | `BNAM` also when `OBND` gives no height |
+| Non-square reference | the one 256 × 512 image is compared in its own fractions of width and height |
+| A variant with no geometry | not judged, and does not pass |
+| Ties in a rank | count against the model |
+| The record a model is ranked with | its first by editor ID, in the first game that has the definition-and-image pair; no rank if a scoring seed has no geometry |
+| Review sheet | per game and model: the reference, the framed views at 0°, 45° and 90°, then the whole tree at 0° at its own scale; PNG with an HTML page of results. The sheets hold game images and are not checked in |
 
 ## 12. Basis for the limits (TREE-VER-006)
 

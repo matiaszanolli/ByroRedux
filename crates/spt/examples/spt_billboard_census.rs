@@ -19,19 +19,23 @@
 //! same game. Exits non-zero if an archive, definition or image cannot be
 //! read.
 
-use byroredux_bsa::BsaArchive;
-use byroredux_menuxml::tex::Rgba8;
 use byroredux_spt::level::level_blocks;
 use byroredux_spt::recon::games::{GAMES, steam_root};
 use byroredux_spt::recon::silhouette::{
-    Outline, Silhouette, species_name, spread_distance, without_season,
+    Outline, PROFILE_BANDS, Silhouette, species_name, spread_distance, without_season,
 };
 use byroredux_spt::recon::split::{Group, SALT, Side, assign, link_names};
+use byroredux_spt::recon::variants::PHASE_2;
 use byroredux_spt::{Item, walk};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Height bands of the outline profile measure.
-const PROFILE_BANDS: usize = 10;
+#[path = "common/corpus.rs"]
+mod corpus;
+use corpus::{
+    billboard_path, decode, die, extract, extract_from, file_stem, open_all, silhouette_of,
+    speedtree_records,
+};
+
 /// Band counts tried for the spread measure; all are reported.
 const SPREAD_BANDS: [usize; 4] = [3, 5, 8, 12];
 /// Definitions at most this many setting values apart count as near-twins.
@@ -39,13 +43,6 @@ const NEAR_TWIN_LIMIT: usize = 8;
 /// Definitions of different species names at most this far apart are linked
 /// into one split group: near-copies that would leak across the split.
 const LINK_LIMIT: usize = 15;
-/// The four species Phase 2 develops against (TREE PRD §9), by file stem.
-const PHASE_2: [&str; 4] = [
-    "treewhitepineforest",
-    "whiteoak01",
-    "wastelandshrub01",
-    "treekvatchburnt",
-];
 /// Settings that name textures, texture regions or seeds, not shape.
 const NOT_SHAPE: [u32; 11] = [
     2000, 2005, 4003, 10002, 10003, 10004, 14002, 16013, 18005, 20002, 20005,
@@ -70,19 +67,8 @@ struct Tree {
 fn named_models(root: &str) -> BTreeSet<(usize, String)> {
     let mut named = BTreeSet::new();
     for (index, game) in GAMES.iter().enumerate() {
-        let path = format!("{root}/{}", game.master);
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|e| die(format!("cannot read {path}: {e}")));
-        let parsed = byroredux_plugin::esm::parse_esm(&bytes)
-            .unwrap_or_else(|e| die(format!("{path}: {e}")));
-        for tree in parsed.trees.values().filter(|t| t.has_speedtree_binary()) {
-            let file = tree
-                .model_path
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or_default();
-            let stem = file.to_ascii_lowercase();
-            named.insert((index, stem.trim_end_matches(".spt").to_owned()));
+        for tree in speedtree_records(root, game) {
+            named.insert((index, file_stem(&tree.model_path)));
         }
     }
     named
@@ -290,22 +276,12 @@ fn print_split(trees: &[Tree], named: &BTreeSet<(usize, String)>) {
     );
 }
 
-fn die(message: String) -> ! {
-    eprintln!("{message}");
-    std::process::exit(1);
-}
-
-fn open(root: &str, relative: &str) -> BsaArchive {
-    BsaArchive::open(format!("{root}/{relative}"))
-        .unwrap_or_else(|e| die(format!("cannot open {relative}: {e}")))
-}
-
 fn load(root: &str) -> (Vec<Tree>, Vec<String>, usize) {
     let (mut trees, mut without_image, mut duplicates) = (Vec::new(), Vec::new(), 0);
     for (game_index, game) in GAMES.iter().enumerate() {
-        let textures: Vec<BsaArchive> = game.textures.iter().map(|a| open(root, a)).collect();
+        let textures = open_all(root, game.textures);
         let mut seen = BTreeSet::new();
-        for archive in game.meshes.iter().map(|a| open(root, a)) {
+        for archive in open_all(root, game.meshes) {
             let mut names: Vec<String> = archive
                 .list_files()
                 .into_iter()
@@ -320,34 +296,20 @@ fn load(root: &str) -> (Vec<Tree>, Vec<String>, usize) {
                 if !seen.insert(stem.clone()) {
                     continue;
                 }
-                let path = format!("textures\\trees\\billboards\\{stem}.dds");
+                let path = billboard_path(&stem);
                 let Some(holder) = textures.iter().find(|a| a.contains(&path)) else {
                     without_image.push(stem);
                     continue;
                 };
-                let image = holder
-                    .extract(&path)
-                    .unwrap_or_else(|e| die(format!("{path}: {e}")));
-                let definition = archive
-                    .extract(&name)
-                    .unwrap_or_else(|e| die(format!("{name}: {e}")));
+                let image = extract(holder, &path);
+                let definition = extract(&archive, &name);
                 let identity = (definition.clone(), image.clone());
                 if trees.iter().any(|t: &Tree| t.identity == identity) {
                     duplicates += 1;
                     continue;
                 }
-                let decoded = Rgba8::decode_dds(&image)
-                    .unwrap_or_else(|| die(format!("{path}: unsupported DDS")));
-                let alpha: Vec<u8> = decoded
-                    .pixels
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|p| p[3])
-                    .collect();
-                let silhouette =
-                    Silhouette::from_alpha(decoded.width as usize, decoded.height as usize, &alpha)
-                        .unwrap_or_else(|| die(format!("{path}: nothing opaque")));
+                let decoded = decode(&path, &image);
+                let silhouette = silhouette_of(&path, &decoded);
                 let items = walk(&definition)
                     .complete()
                     .unwrap_or_else(|e| die(format!("{name}: {e:?}")));
@@ -407,32 +369,13 @@ struct Foliage {
     composite_quad: Vec<f32>,
 }
 
-/// The lower-cased file name of a texture or model path, without extension.
-fn file_stem(path: &str) -> String {
-    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    let file = file.to_ascii_lowercase();
-    file.rsplit_once('.')
-        .map_or(file.clone(), |(stem, _)| stem.to_owned())
-}
-
 /// The models the base masters' `TREE` records name, and per game the file
 /// stems of every file in its texture archives.
 fn load_foliage(root: &str) -> (Vec<Foliage>, Vec<BTreeSet<String>>) {
     let (mut models, mut shipped) = (Vec::new(), Vec::new());
     for (game_index, game) in GAMES.iter().enumerate() {
-        let path = format!("{root}/{}", game.master);
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|e| die(format!("cannot read {path}: {e}")));
-        let parsed = byroredux_plugin::esm::parse_esm(&bytes)
-            .unwrap_or_else(|e| die(format!("{path}: {e}")));
-        let mut records: Vec<_> = parsed
-            .trees
-            .values()
-            .filter(|t| t.has_speedtree_binary())
-            .collect();
-        records.sort_by_key(|t| t.form_id);
         let mut named: BTreeMap<String, (Vec<String>, Option<String>)> = BTreeMap::new();
-        for record in records {
+        for record in speedtree_records(root, game) {
             let entry = named.entry(file_stem(&record.model_path)).or_default();
             entry.0.push(record.editor_id.clone());
             if entry.1.is_none() && !record.leaf_texture.is_empty() {
@@ -441,32 +384,20 @@ fn load_foliage(root: &str) -> (Vec<Foliage>, Vec<BTreeSet<String>>) {
             }
         }
 
-        let textures: Vec<BsaArchive> = game.textures.iter().map(|a| open(root, a)).collect();
+        let textures = open_all(root, game.textures);
         shipped.push(
             textures
                 .iter()
                 .flat_map(|a| a.list_files().into_iter().map(file_stem))
                 .collect(),
         );
-        let meshes: Vec<BsaArchive> = game.meshes.iter().map(|a| open(root, a)).collect();
+        let meshes = open_all(root, game.meshes);
         for (stem, (editor_ids, icon)) in named {
             let name = format!("trees\\{stem}.spt");
-            let definition = meshes
-                .iter()
-                .find(|a| a.contains(&name))
-                .unwrap_or_else(|| die(format!("{name}: not in the mesh archives")))
-                .extract(&name)
-                .unwrap_or_else(|e| die(format!("{name}: {e}")));
+            let definition = extract_from(&meshes, &name);
             let atlas = icon.as_ref().map(|icon| {
                 let path = format!("textures\\trees\\leaves\\{icon}");
-                let image = textures
-                    .iter()
-                    .find(|a| a.contains(&path))
-                    .unwrap_or_else(|| die(format!("{path}: not in the texture archives")))
-                    .extract(&path)
-                    .unwrap_or_else(|e| die(format!("{path}: {e}")));
-                let image = Rgba8::decode_dds(&image)
-                    .unwrap_or_else(|| die(format!("{path}: unsupported DDS")));
+                let image = decode(&path, &extract_from(&textures, &path));
                 (image.width, image.height)
             });
             let items = walk(&definition)

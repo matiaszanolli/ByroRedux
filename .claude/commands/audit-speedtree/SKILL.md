@@ -42,6 +42,15 @@ render *something* instead of failing or going treeless.
   `each_leaf_setting_moves_its_property_and_leaves_the_bark_alone`,
   `outcomes_follow_what_is_enabled_and_what_resolves`,
   `hostile_values_never_panic_or_emit_a_non_finite_vertex`) and the corpus test.
+- **Comparison tool** (TREE Phase 2; `recon/compare.rs` over the CPU rasteriser `recon/raster.rs`,
+  command `examples/spt_compare.rs`, design `exal-trees.md` §11): the per-tree checks, outline
+  measures, recognition ranks and review sheets. Hold it to: its limits equal PRD §8.1; the frame
+  comes from record data, never from the reference's opaque area (TREE-VER-001/-003); the generator
+  takes nothing from it (TREE-GEN-022); and it generates and scores **only tuning-set models** —
+  held-out references appear only as ranking candidates. A way to score a held-out model without
+  recording the computation (TREE-VER-022/-023) is a finding. Sheets hold game images and are not
+  checked in. A failing check or a poor rank is the report's result, not a defect in the tool.
+  Guards: `recon/compare/tests.rs` and `recon/raster.rs`'s tests (CI's recon lane).
 
 **Not here**: distant tree/object LOD (`/audit-exterior`) and drawing near trees as geometry,
 which is not shipped. It is the promise of `docs/prd/speedtree-geometry.md` (ACTIVE since 2026-11-28:
@@ -56,9 +65,10 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 ## Scope
 
 **Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `curve.rs`, `level.rs`, `version.rs`,
-`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `generate/`, `import/mod.rs`, feature-gated `recon/{mod,census,coverage,games,silhouette,split,variants}.rs` (analysis only, no runtime
-caller). The reports `crates/spt/docs/{tag-census,billboard-census,species-split}.md` are generated
-by `examples/spt_census.rs` / `examples/spt_billboard_census.rs`, and
+`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `generate/`, `import/mod.rs`, feature-gated `recon/{mod,census,compare,coverage,games,raster,silhouette,split,variants}.rs` (analysis only,
+no runtime caller). The reports `crates/spt/docs/{tag-census,billboard-census,species-split}.md` are generated
+by `examples/spt_census.rs` / `examples/spt_billboard_census.rs`, `comparison.md` by
+`examples/spt_compare.rs` (all three read the games through `examples/common/corpus.rs`), and
 `crates/spt/docs/tree-record-census.md` by `crates/plugin/examples/dump_tree_stats.rs` (do not
 hand-edit them). Public surface in `lib.rs` (`parse_spt`,
 `walk`, `import_spt_scene`, `SptImportParams`, `SptScene`, `parse_curve`, `Level`,
@@ -115,6 +125,9 @@ with no panic or non-finite vertex; un-decoded trees render a billboard, never a
    when `Definition::read` takes that entry. `--coverage` takes no archive paths (it reads the
    masters and archives of `recon/games.rs`) and ends with every variant's outcome (TREE-DEC-008).
    The ROADMAP §SpeedTree trees table copies its totals.
+   And `comparison.md` (`spt_compare <directory-outside-the-repo> > comparison.md`): it changes only
+   with the generator, the tool or the game data. Do not run `--tuning` to look for one model to fix
+   unless the work is tuning.
 
 ## Phase 2: Dimensions
 

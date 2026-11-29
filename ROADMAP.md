@@ -217,7 +217,7 @@ Music sources come from `cargo run --release -p byroredux-plugin --example music
 
 ### SpeedTree trees
 
-`.spt` decoding and generation (2026-11-29; [per-family, per-file and per-variant tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. Consumed and Provisional tags are what the generator reads; it grows trunk, branches and leaf cards, and nothing in the engine calls it. Two names it reads, the level and leaf-map counts, are verified. About three in four Decoded tags are section markers with no value. Generation coverage counts models whose every variant is Generated: no shape is checked yet.
+`.spt` decoding and generation (2026-11-29; [per-family, per-file and per-variant tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. Consumed and Provisional tags are what the generator reads; it grows trunk, branches and leaf cards, and nothing in the engine calls it. Two names it reads, the level and leaf-map counts, are verified. About three in four Decoded tags are section markers with no value. Generation coverage counts models whose every variant is Generated and says nothing of shape: the [per-tree checks](crates/spt/docs/comparison.md) run on the four Phase 2 species, and none passes yet.
 
 | Game | Walk coverage | Tags present | Consumed (structural / generator-fit) | Provisional | Decoded | Raw | Generation coverage, models (tuning · held out) |
 |---|---|---:|---|---|---:|---:|---|

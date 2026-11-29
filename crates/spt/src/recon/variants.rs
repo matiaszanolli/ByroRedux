@@ -9,8 +9,8 @@
 //! the report names held-out variants only when asked to.
 
 use crate::generate::{
-    Choices, Definition, DefinitionRead, LeafShape, Limits, Outcome, Part, TreeInputs,
-    TreeTextures, generate,
+    Choices, Definition, DefinitionRead, Fallback, LeafShape, Limits, Missing, Outcome, Part, Tree,
+    TreeInputs, TreeTextures, generate,
 };
 use crate::parser::parse_spt;
 use crate::textures::Resolution;
@@ -18,6 +18,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The approved split (PRD revision 10). Not to be edited.
 const SPLIT: &str = include_str!("../../docs/species-split.md");
+
+/// The four species Phase 2 develops against (TREE PRD §9), by file stem.
+pub const PHASE_2: [&str; 4] = [
+    "treewhitepineforest",
+    "whiteoak01",
+    "wastelandshrub01",
+    "treekvatchburnt",
+];
 
 /// The species set a definition belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,9 +43,16 @@ impl SpeciesSet {
     }
 }
 
-/// Each definition the approved split lists, as its set and its `game:stem`
-/// name.
-fn listed() -> Vec<(SpeciesSet, &'static str)> {
+/// Where the approved split puts a definition: its species group and that
+/// group's set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listing {
+    pub set: SpeciesSet,
+    pub group: &'static str,
+}
+
+/// Each definition the approved split lists, with its `game:stem` name.
+fn listed() -> Vec<(Listing, &'static str)> {
     let mut listed = Vec::new();
     let mut section = None;
     for line in SPLIT.lines() {
@@ -53,26 +68,28 @@ fn listed() -> Vec<(SpeciesSet, &'static str)> {
             continue;
         };
         // Group, stratum, why forced, definitions.
-        let Some(definitions) = row.split('|').nth(3) else {
+        let mut cells = row.split('|');
+        let (Some(group), Some(definitions)) = (cells.next(), cells.nth(2)) else {
             continue;
         };
+        let group = group.trim();
         for definition in definitions.split(',') {
             let name = definition.trim().trim_end_matches(" (unused)");
             if name.contains(':') {
-                listed.push((set, name));
+                listed.push((Listing { set, group }, name));
             }
         }
     }
     listed
 }
 
-/// The set of every definition in the split, by file stem. Sets are of species
-/// groups, so a stem has one set in every game; the file lists a definition
-/// two games share only once.
-pub fn approved_split() -> BTreeMap<&'static str, SpeciesSet> {
+/// Every definition in the split, by file stem. Sets are of species groups,
+/// so a stem has one listing in every game; the file lists a definition two
+/// games share only once.
+pub fn approved_split() -> BTreeMap<&'static str, Listing> {
     listed()
         .into_iter()
-        .filter_map(|(set, name)| Some((name.split_once(':')?.1, set)))
+        .filter_map(|(listing, name)| Some((name.split_once(':')?.1, listing)))
         .collect()
 }
 
@@ -87,6 +104,9 @@ pub struct Record {
     pub seeds: Vec<u32>,
     /// `CNAM`'s leaf values; `None` without one.
     pub leaf: Option<LeafShape>,
+    /// `OBND`'s height, and `BNAM`'s: what a comparison may frame a tree by.
+    pub bounds_height: Option<i32>,
+    pub billboard_height: Option<f32>,
 }
 
 /// One variant's result.
@@ -107,7 +127,7 @@ pub struct Row {
 
 /// The record's seeds, distinct and in authored order; without any, the
 /// definition's main seed (**reading**, #7461).
-fn seeds_of(record: &Record, read: Option<&DefinitionRead>) -> Vec<Option<u32>> {
+pub fn seeds_of(record: &Record, read: Option<&DefinitionRead>) -> Vec<Option<u32>> {
     let mut seen = BTreeSet::new();
     let seeds: Vec<Option<u32>> = record
         .seeds
@@ -131,6 +151,78 @@ fn unresolved(reason: String, resolution: &Resolution) -> String {
     }
 }
 
+/// One record's definition, read, with its textures resolved: what each of
+/// its variants is grown from.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    pub read: DefinitionRead,
+    pub textures: TreeTextures,
+    leaf: LeafShape,
+}
+
+impl Prepared {
+    /// The error is why no variant of the record can be built. `exists`
+    /// answers for a texture path under `textures\`.
+    pub fn new(
+        record: &Record,
+        definition: &[u8],
+        exists: &dyn Fn(&str) -> bool,
+    ) -> Result<Self, String> {
+        let scene = parse_spt(definition).map_err(|error| error.to_string())?;
+        let read = Definition::read(&scene, Limits::FULL.levels)
+            .map_err(|fallback| fallback.to_string())?;
+        let textures = read.textures.resolve(Some(&record.icon), exists);
+        Ok(Self {
+            read,
+            textures,
+            leaf: record.leaf.unwrap_or_default(),
+        })
+    }
+
+    /// One full variant, with the generator's default choices.
+    pub fn grow(&self, seed: u32) -> Result<Tree, Fallback> {
+        generate(
+            &TreeInputs {
+                definition: &self.read.definition,
+                seed,
+                leaf: self.leaf,
+                textures: self.textures.sources(),
+            },
+            &Choices::default(),
+            &Limits::FULL,
+        )
+    }
+
+    /// Why `result` is not Generated, empty when it is.
+    pub fn reasons(&self, result: &Result<Tree, Fallback>) -> Vec<String> {
+        match result {
+            Err(fallback) => vec![fallback.to_string()],
+            Ok(tree) => tree
+                .missing
+                .iter()
+                .map(|missing| match missing {
+                    Missing::BarkTexture => unresolved(missing.to_string(), &self.textures.bark),
+                    _ => missing.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Each part `tree` was built without, with the texture paths tried.
+    fn left_out(&self, tree: &Tree) -> Vec<(Part, Vec<String>)> {
+        tree.omitted
+            .iter()
+            .map(|&part| {
+                let resolution = match part {
+                    Part::Foliage => &self.textures.foliage,
+                    Part::Fronds => &self.textures.fronds,
+                };
+                (part, resolution.tried.clone())
+            })
+            .collect()
+    }
+}
+
 /// The variants of one record, given its definition's bytes. `exists`
 /// answers for a texture path under `textures\`.
 pub fn variants(
@@ -150,15 +242,10 @@ pub fn variants(
         reasons,
         left_out,
     };
-    let read = match parse_spt(definition) {
-        Err(error) => Err(error.to_string()),
-        Ok(scene) => {
-            Definition::read(&scene, Limits::FULL.levels).map_err(|fallback| fallback.to_string())
-        }
-    };
-    let seeds = seeds_of(record, read.as_ref().ok());
-    let read = match read {
-        Ok(read) => read,
+    let prepared = Prepared::new(record, definition, exists);
+    let seeds = seeds_of(record, prepared.as_ref().ok().map(|p| &p.read));
+    let prepared = match prepared {
+        Ok(prepared) => prepared,
         Err(reason) => {
             return seeds
                 .into_iter()
@@ -166,50 +253,20 @@ pub fn variants(
                 .collect();
         }
     };
-    let textures: TreeTextures = read.textures.resolve(Some(&record.icon), exists);
     seeds
         .into_iter()
         .flatten()
         .map(|seed| {
-            let result = generate(
-                &TreeInputs {
-                    definition: &read.definition,
-                    seed,
-                    leaf: record.leaf.unwrap_or_default(),
-                    textures: textures.sources(),
-                },
-                &Choices::default(),
-                &Limits::FULL,
-            );
-            let outcome = Outcome::of(&result);
-            let (reasons, left_out) = match result {
-                Err(fallback) => (vec![fallback.to_string()], Vec::new()),
-                Ok(tree) => {
-                    let reasons = tree
-                        .missing
-                        .iter()
-                        .map(|missing| match missing {
-                            crate::generate::Missing::BarkTexture => {
-                                unresolved(missing.to_string(), &textures.bark)
-                            }
-                            _ => missing.to_string(),
-                        })
-                        .collect();
-                    let left_out = tree
-                        .omitted
-                        .iter()
-                        .map(|&part| {
-                            let resolution = match part {
-                                Part::Foliage => &textures.foliage,
-                                Part::Fronds => &textures.fronds,
-                            };
-                            (part, resolution.tried.clone())
-                        })
-                        .collect();
-                    (reasons, left_out)
-                }
-            };
-            row(Some(seed), outcome, reasons, left_out)
+            let result = prepared.grow(seed);
+            let left_out = result
+                .as_ref()
+                .map_or_else(|_| Vec::new(), |tree| prepared.left_out(tree));
+            row(
+                Some(seed),
+                Outcome::of(&result),
+                prepared.reasons(&result),
+                left_out,
+            )
         })
         .collect()
 }
@@ -247,8 +304,8 @@ pub fn render(rows: &[Row], games: &[&'static str], name_held_out: bool) -> Stri
         "## Variant outcomes\n\nOne variant per `TREE` record and seed (the record's `SNAM` \
          values, or the definition's\nmain seed without any). Outcomes are those of the TREE PRD \
          §3. A model counts toward\ngeneration coverage only when every variant of every record \
-         naming it is Generated. Nothing\nhere judges a shape: the per-tree checks are not built \
-         yet.\n\n| Game | Set | Models | Variants | Generated | Partial | Fallback | Models all \
+         naming it is Generated. Nothing\nhere judges a shape: the per-tree checks are in the \
+         [comparison report](comparison.md).\n\n| Game | Set | Models | Variants | Generated | Partial | Fallback | Models all \
          Generated |\n|---|---|---:|---:|---:|---:|---:|---:|"
     );
     for &game in games {
@@ -338,23 +395,20 @@ mod tests {
     #[test]
     fn the_approved_split_parses_with_the_phase_2_species_in_tuning() {
         let split = approved_split();
-        for species in [
-            "treewhitepineforest",
-            "treekvatchburnt",
-            "whiteoak01",
-            "wastelandshrub01",
-        ] {
-            assert_eq!(split.get(species), Some(&SpeciesSet::Tuning), "{species}");
+        for species in PHASE_2 {
+            let listing = split.get(species).expect(species);
+            assert_eq!(listing.set, SpeciesSet::Tuning, "{species}");
+            assert!(!listing.group.is_empty(), "{species}");
         }
-        assert_eq!(split.get("pine01"), Some(&SpeciesSet::HeldOut));
-        // No stem is in both sets, which looking it up by stem relies on.
-        for (set, name) in listed() {
+        assert_eq!(split["pine01"].set, SpeciesSet::HeldOut);
+        // No stem is in two groups, which looking it up by stem relies on.
+        for (listing, name) in listed() {
             let stem = name.split_once(':').expect("game:stem").1;
-            assert_eq!(split[stem], set, "{name}");
+            assert_eq!(split[stem], listing, "{name}");
         }
         // The file's totals: 86 tuning and 65 held-out models that records
         // name; definitions no record names follow their group on top.
-        let named = |set| listed().into_iter().filter(|&(s, _)| s == set).count();
+        let named = |set| listed().into_iter().filter(|(l, _)| l.set == set).count();
         assert!(named(SpeciesSet::Tuning) >= 86);
         assert!(named(SpeciesSet::HeldOut) >= 65);
     }
@@ -411,6 +465,8 @@ mod tests {
             icon: String::new(),
             seeds: vec![7, 7, 9],
             leaf: None,
+            bounds_height: None,
+            billboard_height: None,
         };
         let rows = variants("Game", SpeciesSet::Tuning, &record, b"not an spt", &|_| {
             true

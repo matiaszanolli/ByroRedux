@@ -36,7 +36,7 @@ struct Level {
 
 /// A definition as written to bytes. The last level is the leaf block.
 #[derive(Debug, Clone)]
-struct Synth {
+pub(crate) struct Synth {
     size: f32,
     size_variance: f32,
     levels: Vec<Level>,
@@ -82,7 +82,7 @@ fn level(length: f32, radius: f32, next: [f32; 3]) -> Level {
 impl Synth {
     /// A trunk, two branch levels and the leaf block. Each level is thin
     /// enough that its parent never limits its radius.
-    fn tree() -> Self {
+    pub(crate) fn tree() -> Self {
         Self {
             size: 100.0,
             size_variance: 0.0,
@@ -226,7 +226,7 @@ impl Synth {
         )
     }
 
-    fn tree_at(&self, seed: u32) -> Tree {
+    pub(crate) fn tree_at(&self, seed: u32) -> Tree {
         self.generate(seed).expect("generates")
     }
 }

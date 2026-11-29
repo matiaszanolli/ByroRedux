@@ -21,8 +21,10 @@ pub mod params;
 mod random;
 pub mod readings;
 mod skeleton;
+// The comparison tool's tests grow their trees with the same synthetic
+// definitions.
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use bark::{BarkMesh, LevelRange};
 pub use leaves::{Card, LeafMesh};

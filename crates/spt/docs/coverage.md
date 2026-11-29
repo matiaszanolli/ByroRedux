@@ -305,7 +305,7 @@ Each cell is Consumed/Provisional/Decoded/Raw/Unwalked for one family, numbered 
 One variant per `TREE` record and seed (the record's `SNAM` values, or the definition's
 main seed without any). Outcomes are those of the TREE PRD §3. A model counts toward
 generation coverage only when every variant of every record naming it is Generated. Nothing
-here judges a shape: the per-tree checks are not built yet.
+here judges a shape: the per-tree checks are in the [comparison report](comparison.md).
 
 | Game | Set | Models | Variants | Generated | Partial | Fallback | Models all Generated |
 |---|---|---:|---:|---:|---:|---:|---:|

@@ -31,28 +31,17 @@
 //! Exits non-zero if an input cannot be read or any file fails to walk, so a
 //! partial corpus is never published as a whole one.
 
-use byroredux_bsa::BsaArchive;
-use byroredux_spt::generate::LeafShape;
 use byroredux_spt::recon::census::Census;
 use byroredux_spt::recon::coverage::Coverage;
 use byroredux_spt::recon::games::{GAMES, Game, steam_root};
-use byroredux_spt::recon::variants::{self, Record, Row};
+use byroredux_spt::recon::variants::{self, Row};
 use std::path::Path;
 
-fn die(message: String) -> ! {
-    eprintln!("{message}");
-    std::process::exit(1);
-}
-
-fn open(path: &str) -> BsaArchive {
-    BsaArchive::open(path).unwrap_or_else(|e| die(format!("cannot open {path}: {e}")))
-}
-
-fn extract(archive: &BsaArchive, name: &str) -> Vec<u8> {
-    archive
-        .extract(name)
-        .unwrap_or_else(|e| die(format!("cannot extract {name}: {e}")))
-}
+#[path = "common/corpus.rs"]
+mod corpus;
+use corpus::{
+    die, extract, extract_from, file_stem, open, open_all, speedtree_records, tree_record,
+};
 
 /// The game directory and archive name, without the local install root.
 fn archive_label(path: &str) -> String {
@@ -84,56 +73,27 @@ fn walk_archive(path: &str, mut file: impl FnMut(&str, &[u8])) -> usize {
 
 /// Every variant of every `.spt` `TREE` record of one game's base master.
 fn game_variants(root: &str, game: &Game) -> Vec<Row> {
-    let master = format!("{root}/{}", game.master);
-    let bytes =
-        std::fs::read(&master).unwrap_or_else(|e| die(format!("cannot read {master}: {e}")));
-    let parsed =
-        byroredux_plugin::esm::parse_esm(&bytes).unwrap_or_else(|e| die(format!("{master}: {e}")));
-    let open_all = |paths: &[&str]| -> Vec<BsaArchive> {
-        paths.iter().map(|a| open(&format!("{root}/{a}"))).collect()
-    };
-    let (meshes, textures) = (open_all(game.meshes), open_all(game.textures));
+    let (meshes, textures) = (open_all(root, game.meshes), open_all(root, game.textures));
     let exists = |path: &str| {
         let path = format!("textures\\{}", path.to_ascii_lowercase());
         textures.iter().any(|a| a.contains(&path))
     };
     let split = variants::approved_split();
 
-    let mut records: Vec<_> = parsed
-        .trees
-        .values()
-        .filter(|t| t.has_speedtree_binary())
-        .collect();
+    let mut records = speedtree_records(root, game);
     records.sort_by(|a, b| (&a.editor_id, a.form_id).cmp(&(&b.editor_id, b.form_id)));
     let mut rows = Vec::new();
     for tree in records {
-        let file = tree.model_path.rsplit(['\\', '/']).next().unwrap_or("");
-        let model = file.to_ascii_lowercase();
-        let model = model.trim_end_matches(".spt").to_owned();
-        let name = format!("trees\\{model}.spt");
-        let definition = meshes
-            .iter()
-            .find(|a| a.contains(&name))
-            .map(|a| extract(a, &name))
-            .unwrap_or_else(|| die(format!("{name}: not in the mesh archives")));
-        let set = *split
+        let model = file_stem(&tree.model_path);
+        let definition = extract_from(&meshes, &format!("trees\\{model}.spt"));
+        let set = split
             .get(model.as_str())
-            .unwrap_or_else(|| die(format!("{}: {model}: not in the species split", game.label)));
-        let record = Record {
-            editor_id: tree.editor_id.clone(),
-            model,
-            icon: tree.leaf_texture.trim_start_matches(['\\', '/']).to_owned(),
-            seeds: tree.seeds.clone(),
-            leaf: tree.tree_data.map(|data| LeafShape {
-                curvature: data.leaf_curvature,
-                min_angle: data.min_leaf_angle,
-                max_angle: data.max_leaf_angle,
-            }),
-        };
+            .unwrap_or_else(|| die(format!("{}: {model}: not in the species split", game.label)))
+            .set;
         rows.extend(variants::variants(
             game.label,
             set,
-            &record,
+            &tree_record(&tree),
             &definition,
             &exists,
         ));
