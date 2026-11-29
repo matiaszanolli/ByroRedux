@@ -426,11 +426,7 @@ fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScrat
 /// Sandbox seat system factory — returns a closure with a persistent
 /// [`SandboxScratch`] (#2033 / PERF-D1-2026-07-16-01). Behavior is
 /// identical to calling [`sandbox_seat_system_inner`] fresh every frame;
-/// use this when wiring the system into the scheduler. Unlike the other
-/// six M42 systems, no existing test calls the whole system directly
-/// (this module's tests exercise only the pure helpers —
-/// `is_sit_marker` / `pick_nearest_seat` / `seat_world_transform`), so
-/// there's no `#[cfg(test)]` non-persistent wrapper to keep here.
+/// use this when wiring the system into the scheduler.
 pub(crate) fn make_sandbox_seat_system() -> impl FnMut(&World, f32) + Send + Sync {
     let mut scratch = SandboxScratch::default();
     move |world: &World, dt: f32| {
@@ -442,39 +438,61 @@ pub(crate) fn make_sandbox_seat_system() -> impl FnMut(&World, f32) + Send + Syn
 mod tests {
     use super::*;
 
-    /// Regression for #2033 / PERF-D1-2026-07-16-01. Unlike the other six
-    /// M42 systems, no existing test builds the full `World` (`Furniture`,
-    /// sit markers, `SandboxSitClip` resource, and `SeatReservations`)
-    /// `sandbox_seat_system_inner` needs to reach its scratch-populating
-    /// path, so a behavioral capacity/len test isn't practical to add
-    /// here without inventing that whole fixture from nothing. Pin the
-    /// `.clear()` contract at the source level instead — the same
-    /// approach this codebase already uses for setup-heavy code that
-    /// can't be exercised end-to-end in a unit test (see
-    /// `light_overflow_tests` in the renderer crate).
-    #[test]
-    fn sandbox_scratch_clears_every_field_every_frame() {
-        let src = include_str!("sandbox.rs");
-        let fn_start = src
-            .find("fn sandbox_seat_system_inner(")
-            .expect("sandbox_seat_system_inner must exist");
-        let fn_end = src[fn_start..]
-            .find("\n/// Sandbox seat system factory")
-            .map(|off| fn_start + off)
-            .expect("make_sandbox_seat_system doc must follow the fn body");
-        let body = &src[fn_start..fn_end];
+    /// One sandboxing actor beside one single-seat piece of furniture, with a sit clip.
+    fn world_with_one_actor(seated: bool) -> World {
+        use crate::components::{SandboxSitClip, SeatReservations};
+        use byroredux_core::ecs::components::{Furniture, GlobalTransform, Seated};
 
-        // `seat_meta` was removed by #3354 — it was rebuilt every frame to
-        // feed a per-assignment log line. Keep this list in step with
-        // `SandboxScratch`'s fields.
-        for field in ["assignments", "seats"] {
-            let needle = format!("scratch.{field}.clear()");
-            assert!(
-                body.contains(&needle),
-                "sandbox_seat_system_inner must call `{needle}` — a missing clear() \
-                 would leak stale entries from a prior frame into a persistent-scratch \
-                 SandboxScratch driven by make_sandbox_seat_system()"
+        let mut world = World::new();
+        world.register::<SandboxBehavior>();
+        world.register::<Seated>();
+        world.register::<Furniture>();
+        world.register::<GlobalTransform>();
+        world.register::<AnimationPlayer>();
+        world.insert_resource(SandboxSitClip(Some((1, 2.0))));
+        world.insert_resource(SeatReservations::default());
+
+        let furn = world.spawn();
+        world.insert(furn, GlobalTransform::default());
+        world.insert(
+            furn,
+            Furniture {
+                markers: vec![marker([0.0, 0.0, 0.0], None, 0)],
+            },
+        );
+
+        let actor = world.spawn();
+        world.insert(actor, GlobalTransform::default());
+        world.insert(
+            actor,
+            SandboxBehavior {
+                search_radius: Some(1000.0),
+                near_editor_location: false,
+            },
+        );
+        if seated {
+            world.insert(
+                actor,
+                Seated {
+                    furniture: furn,
+                    animation_restore: Default::default(),
+                },
             );
+        }
+        world
+    }
+
+    /// Regression for #2033 / PERF-D1-2026-07-16-01 — the persistent scratch holds only the current
+    /// frame's rows. One scratch runs two worlds in turn: a missing `clear()` leaves the first world's
+    /// seat or assignment behind in the second.
+    #[test]
+    fn sandbox_scratch_holds_only_the_current_frame() {
+        let mut scratch = SandboxScratch::default();
+        for frame in 0..2 {
+            let world = world_with_one_actor(false);
+            sandbox_seat_system_inner(&world, 0.0, &mut scratch);
+            assert_eq!(scratch.seats.len(), 1, "frame {frame}: only this world's seat");
+            assert_eq!(scratch.assignments.len(), 1, "frame {frame}: only this world's assignment");
         }
     }
 
@@ -491,51 +509,9 @@ mod tests {
     /// the previous frame left it — here, empty.
     #[test]
     fn fully_seated_world_skips_the_seat_table_rebuild() {
-        use crate::components::{SandboxSitClip, SeatReservations};
-        use byroredux_core::ecs::components::{Furniture, GlobalTransform, Seated};
-
-        fn world_with_one_actor(seated: bool) -> (World, SandboxScratch) {
-            let mut world = World::new();
-            world.register::<SandboxBehavior>();
-            world.register::<Seated>();
-            world.register::<Furniture>();
-            world.register::<GlobalTransform>();
-            world.register::<AnimationPlayer>();
-            world.insert_resource(SandboxSitClip(Some((1, 2.0))));
-            world.insert_resource(SeatReservations::default());
-
-            let furn = world.spawn();
-            world.insert(furn, GlobalTransform::default());
-            world.insert(
-                furn,
-                Furniture {
-                    markers: vec![marker([0.0, 0.0, 0.0], None, 0)],
-                },
-            );
-
-            let actor = world.spawn();
-            world.insert(actor, GlobalTransform::default());
-            world.insert(
-                actor,
-                SandboxBehavior {
-                    search_radius: Some(1000.0),
-                    near_editor_location: false,
-                },
-            );
-            if seated {
-                world.insert(
-                    actor,
-                    Seated {
-                        furniture: furn,
-                        animation_restore: Default::default(),
-                    },
-                );
-            }
-            (world, SandboxScratch::default())
-        }
-
         // Control: an unseated actor still builds the table and seats.
-        let (world, mut scratch) = world_with_one_actor(false);
+        let world = world_with_one_actor(false);
+        let mut scratch = SandboxScratch::default();
         sandbox_seat_system_inner(&world, 0.0, &mut scratch);
         assert_eq!(
             scratch.seats.len(),
@@ -544,7 +520,8 @@ mod tests {
         );
 
         // The fix: everyone already seated → bail before the rebuild.
-        let (world, mut scratch) = world_with_one_actor(true);
+        let world = world_with_one_actor(true);
+        let mut scratch = SandboxScratch::default();
         sandbox_seat_system_inner(&world, 0.0, &mut scratch);
         assert!(
             scratch.seats.is_empty(),
