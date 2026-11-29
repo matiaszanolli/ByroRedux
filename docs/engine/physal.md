@@ -544,7 +544,7 @@ bark and asserts that no triangle-mesh collider is spawned.
 |---|---|---|
 | **Override model** (`TREE-COL-002`) | a `.nif` in `meshes\trees\` with the model's stem | the [Construction Set wiki](https://cs.uesp.net/wiki/Tree), for Oblivion. Vanilla ships 17, all for models a `TREE` record names, in Oblivion and Shivering Isles; none in the Fallout 3 or New Vegas base mesh archive. Applying it on Fallout is an engine choice until #7463 settles it |
 | **Generated trunk** (`TREE-COL-001`) | otherwise, for a full tree | the same page: hulls come from the trunk's height and radius in the `.spt` |
-| **None** | a plant under the cut-off (`TREE-COL-004`) | the same page gives no number; the cut-off is proposed in [EXAL Trees §12](exal-trees.md#12-proposed-numbers-tree-ver-006) |
+| **None** | a plant under the cut-off (`TREE-COL-004`) | the same page gives no number; the cut-off is set in [PRD §8.1](../prd/speedtree-geometry.md#81-limits-tree-ver-006), with its basis in [EXAL Trees §12](exal-trees.md#12-basis-for-the-limits-tree-ver-006) |
 
 The placeholder has no collider, as today.
 

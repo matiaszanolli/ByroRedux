@@ -1,11 +1,13 @@
 # SpeedTree Geometry — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). The owner approved revision 15 (components
-with no texture, exempt reference images, Phase 0 corrections), recorded as
-revision 16. "Today" statements describe commit `fa81d4e37`; the
-separate placeholder fix (Q4), commit `50abc1c22`, later changed which image
-the placeholder draws and how it is sized, and has not been checked on screen. Statements about how an original engine, format or
-tool behaves cite external sources; a claim that could not be verified is
+**Status**: ACTIVE (2026-11-28). The owner approved revision 17 (the limits in
+§8.1, the rule that trees give up pool room, TREE-GEN-032, and the frame-cost
+rules TREE-VER-026 to 028), recorded as revision 18. "Today" statements describe commit `fa81d4e37` unless
+they name another; the separate placeholder fix (Q4), commit `50abc1c22`, later
+changed which image the placeholder draws and how it is sized. Captures on
+2026-11-28 showed whole trees in Oblivion and whole shrubs in Fallout 3; the
+New Vegas close-up was inconclusive. Statements about how an original engine,
+format or tool behaves cite external sources; a claim that could not be verified is
 marked **Phase 0: verify** instead of being stated as fact.
 
 **Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446, and the state of each is in the [Phase 0 findings](../../crates/spt/docs/phase0-findings.md). Items filed to close later: #7459 and #7460 (Phase 2), #7461 (3), #7462 (4), #7463 (5).
@@ -353,6 +355,20 @@ not imply phase order (§9).
   Partial. The coverage report MUST name each component the settings call for
   that was left out, with the texture paths tried. Which settings call for
   them (a leaf frequency above zero; tag 13007, #7461) are leads.
+- **TREE-GEN-032.** Tree geometry MUST NOT cause the shared geometry pool to
+  refuse any upload. A variant that cannot be held without causing a refusal
+  MUST be drawn without geometry (as the far tier of TREE-LOD-001, or as the
+  placeholder until that tier exists), and the coverage report MUST say so. The
+  TREE-GEN-024 cap is a ceiling, not room set aside. At each game's densest tree
+  fixture, at the default full-detail radius with full trees on, the pool MUST
+  record no refused upload, and no tree that would otherwise be drawn as
+  geometry may lack it for want of room. Today, at `a8ee65d44`, cell placements
+  and tree and object LOD upload in one admission class
+  (`GeometryAdmissionClass::Prop`, `cell_loader/spawn/mesh_instance.rs`,
+  `cell_loader/tree_lod.rs`, `cell_loader/object_lod.rs`), a cell whose upload
+  is refused keeps the gap until it reloads (`byroredux/src/app_step.rs`,
+  #6106), and at the New Vegas fixture that class had 353 843 vertices free
+  ([baseline](../engine/exal-trees.md#baseline-measured-2026-11-28)).
 
 ### 5.3 Rendering (`TREE-RND`)
 
@@ -472,8 +488,8 @@ not imply phase order (§9).
   saved as the output.
 - **TREE-VER-006.** Every per-tree tolerance, every budget, the spread
   measure's band count and azimuths, the seed sets, and the floor and
-  fraction of TREE-VER-021 MUST be recorded as numbers in an owner-approved
-  revision row before the first generated tree is compared with its
+  fraction of TREE-VER-021 MUST be recorded as numbers in §8.1, approved by an
+  owner revision row before the first generated tree is compared with its
   reference; a later change MUST be another approved row.
 - **TREE-VER-007.** The tool MUST also measure silhouette cover at several
   azimuths and hold the smallest-to-largest ratio above a threshold, so a
@@ -556,6 +572,28 @@ not imply phase order (§9).
 - **TREE-VER-025.** For each full tree drawn with default settings, the
   coverage report MUST say whether it was drawn as an approved original or as
   a modified tree that passed its checks.
+- **TREE-VER-026.** Frame cost MUST be measured at one pose as five runs with
+  full trees and five with placeholders, alternating, in one session with no
+  build and no second engine running. The cost is the median of the full-tree
+  runs minus the median of the placeholder runs, and every run's values MUST be
+  kept with the result. A run's CPU time per frame is the sum of the bench
+  values `systems_ms` times `ticks_per_frame`, `brd_ms`, `ui_ms`,
+  `cpu_tlas_ms`, `ssbo`, `geom_rebuild`, `cmd`, `parameter_upload_ms`,
+  `fog_cluster_ms` and `post_present_ms`, which leaves out the waits `fence`
+  and `submit` and `pipeline_compile_ms`. Its GPU time is the sum of the
+  `gpu_` pass times, leaving out the five that run inside another pass:
+  `gpu_shadow_filter`, `gpu_cloud_shadow`, `gpu_volumetrics_inject`,
+  `gpu_volumetrics_integrate` and `gpu_volumetrics_local_sim`.
+- **TREE-VER-027.** Before the first comparison with full trees at a fixture,
+  the TREE-VER-026 procedure MUST be run there with placeholders on both sides
+  and its differences recorded. If a difference is half its §8.1 limit or more,
+  in either direction (the GPU one counted only where TREE-VER-028 lets that
+  limit apply), the limit cannot be judged by this procedure, and the procedure
+  or the limit MUST be changed by another approved row before the comparison.
+- **TREE-VER-028.** The GPU frame-cost limit applies only when the graphics and
+  memory clocks were held at fixed values for all ten runs, shown by clock
+  samples taken during every run. Otherwise the GPU cost MUST be reported with
+  the sampled clocks and marked as not judged, and it passes or fails nothing.
 
 ---
 
@@ -575,6 +613,8 @@ not imply phase order (§9).
 | 10 | — (an acceptance rule, no original counterpart) | Each original tree is judged by automatic checks that do not depend on branch layout and by the owner's eye; species recognition is scored only across the set | A per-tree outline threshold | Review is judgement, has to cover every model and is voided when output changes. The recognition measure was chosen on nine near-twin pairs, all one family of sparse plants, and ranks only about half of them in the top five → TREE-VER-016 to 023 |
 | 11 | — (an acceptance rule, no original counterpart) | Modified trees are drawn as full trees on automatic checks alone | Owner review, for mod content | Nobody looks at them first, and no check judges likeness. A one-byte change makes even a rejected original count as modified. An unpatched game release whose files differ from the manifest's would show its trees unreviewed, which TREE-VER-025 and scenario 9 make visible. The cover-from-every-side check must run at load, within TREE-GEN-026 → TREE-GEN-029, 030, TREE-VER-024, 025 |
 | 12 | — (no source read says what the original does with a leaf or frond setting that has no texture) | The component is left out and the variant can still be Generated (TREE-GEN-031) | The placeholder, for that case | A broken texture path, in a mod or through an engine fault, gives a bare tree instead of the placeholder, and a modified tree is then drawn bare with no review → the TREE-GEN-031 report and scenario 1; an original's approval lapses because its output changes (TREE-VER-018) |
+| 13 | — (an engine constraint, no original counterpart) | Tree geometry gives up pool room to everything else | — | Where the shared pool is nearly full, as it may be with mods, nearby trees draw without geometry. The fixtures test only the vanilla densest poses → TREE-GEN-032 and its report |
+| 14 | — (an acceptance rule, no original counterpart) | The GPU frame-cost limit applies only with the clocks held | A GPU limit that always applies | If the clocks cannot be held, scenario 5 can pass with the GPU cost only reported → TREE-VER-028 |
 
 ---
 
@@ -616,8 +656,9 @@ A scenario passes when:
    placement in each game and is stopped, walks through a named shrub, and
    for `treecottonwoodsu` reports the `meshes\trees` collider.
 5. A bench at a pinned camera on the densest tree fixture of each game, at the
-   default full-detail radius and a pinned ray tier, stays within every
-   TREE-VER-006 budget, and every full tree drawn has a ray-traced instance.
+   default full-detail radius and a pinned ray tier, stays within every §8.1
+   budget that applies, with frame cost measured under TREE-VER-026 to 028;
+   every full tree drawn has a ray-traced instance, and TREE-GEN-032 holds.
 6. A `wind` mode of the script, calm and windy at fixed sample times, meets
    TREE-WIND-001 to 003 and the TREE-RND-007 limit.
 7. A `lod` mode steps a pinned camera across each tier distance, including the
@@ -663,7 +704,8 @@ verify** which of them are bare.
 | Wind check | Base-ring displacement, crown displacement against wind direction and speed, neighbour phase difference | per fixture |
 | Tree geometry cost | Triangles, mesh bytes and acceleration-structure bytes | per variant, per fixture and total resident |
 | Generation time | Time per variant, and worst added cell-load time | per fixture |
-| Frame cost | Frame time with full trees minus with placeholders at one pose | per fixture |
+| Frame cost | CPU and GPU time with full trees minus with placeholders at one pose (TREE-VER-026) | per fixture |
+| Refused uploads | Uploads the geometry pool refused, and trees left without geometry for want of room (TREE-GEN-032) | per fixture |
 
 The outline measures are not a per-tree pass rule. The
 [billboard census](../../crates/spt/docs/billboard-census.md) found that they
@@ -671,6 +713,64 @@ separate species when two images share a branch layout, but that limits taken
 from season forms pass none of the original's near-twins that differ in main
 seed. TREE-NG-001 rules out matching the original's layout. The census's
 limits apply: nine near-twin pairs, all Shivering Isles plants.
+
+### 8.1 Limits (TREE-VER-006)
+
+No generated tree existed when these were set, so none has been tested. Why
+each was chosen, and the measurements behind the budgets, are in
+[EXAL Trees §12](../engine/exal-trees.md#12-basis-for-the-limits-tree-ver-006).
+† marks a target chosen without measuring what it bounds.
+
+**Per-tree checks, recognition and fit**
+
+| Limit | Requirement | Value |
+|---|---|---|
+| Height error | TREE-GEN-008 | at most 15 % |
+| Ground | TREE-VER-014 | lowest vertex within −3 % to +1 % of tree height |
+| Trunk axis | TREE-VER-015 | base centre within 2 % of tree height |
+| Cover ratio | TREE-VER-007 | smallest ÷ largest at least 0.5 |
+| Spread bands | TREE-VER-019 | 8 |
+| Azimuths | TREE-VER-007, 019 | 8, every 45° from 0° |
+| Scoring seeds | TREE-VER-019, 020 | engine seeds 1–8 |
+| Self-recognition seed | TREE-VER-020 | 9 |
+| Recognition floor | TREE-VER-021 | held-out top-five share at least 25 % |
+| Recognition fraction | TREE-VER-021 | at least 0.6 of held-out self-recognition |
+| Fit test | TREE-VER-010 | seeds 1–8, paired; the named reading beats every rival by more than twice the standard error of the paired difference, in at least 6 held-out groups and at least two thirds of those where the setting varies; measure: spread distance unless another is named before the run |
+
+**Budgets**
+
+| Limit | Requirement | Value |
+|---|---|---|
+| Full variant | TREE-GEN-020 | at most 16 000 vertices, 20 000 triangles (60 000 indices), 3 000 leaf cards and 4 000 branches |
+| Recursion | TREE-GEN-020 | at most 8 levels |
+| Reduced variant | TREE-GEN-020, TREE-LOD-003 | at most 4 000 vertices |
+| Resident tree geometry | TREE-GEN-024 | at most 1 500 000 pool vertices and 256 MiB of vertex, index and acceleration-structure bytes; TREE-GEN-032 also applies |
+| CPU frame cost † | TREE-G-004 | at most 1.0 ms at each game's densest pose, 1280×720 output, FSR Quality (TREE-VER-026, 027) |
+| GPU frame cost † | TREE-G-004 | at most 4.0 ms at the same poses and settings on an RTX 4070 Ti (TREE-VER-026 to 028) |
+| Generation time † | TREE-G-004 | per variant, median at most 10 ms and worst at most 50 ms, off the main thread |
+| Added load † | TREE-GEN-026 | main thread at most 2 ms per cell apply; initial default-radius load at most 500 ms longer |
+
+**Rendering, wind, level of detail and collision**
+
+| Limit | Requirement | Value |
+|---|---|---|
+| Cutout exhaustion | TREE-RND-009 | on a synthetic crown 24 cards deep, at most 1 % of foliage-lit pixels differ from an unlimited reference by more than 0.1 visibility; exhaustion rate and ray cost reported |
+| Sway traced offset | TREE-RND-007 | 0 |
+| Leaf motion | TREE-RND-007 | no vertex farther than 8 units from rest |
+| Leaf self-shadow | TREE-RND-007 | at most 0.5 % of foliage pixels differ from the rest pose |
+| Base-ring displacement | TREE-WIND-001 | at most 0.01 unit, as rounding allowance |
+| Neighbour phase | TREE-WIND-003 | two adjacent placements' lean differs by at least 5 % of the amplitude at the sample times |
+| Far-to-ring handoff | TREE-LOD-005 | height and width within 5 %, base within 2 % of height |
+| Collider cut-off | TREE-COL-004 | no collider when the generated trunk's radius times placement scale is under 8 units (provisional until #7463 closes) |
+
+The full-tree and reduced-geometry distances (TREE-LOD-004) default to 8 192
+and 16 384 units. These are setting defaults, not pass limits.
+
+Already fixed elsewhere: walk coverage 100 % (Phase 1 exit), generation
+coverage 100 % (TREE-G-001), ray-traced presence 100 % (scenario 5) and the six
+exempt references (TREE-VER-009). Parameter coverage, check pass rates,
+approval rate, crown measures and the exhaustion rate are reported without a
+limit.
 
 ---
 
@@ -697,7 +797,7 @@ published from the TREE-DEC-005 report.
 **Phase 2 — Trunk, branches and first leaves, with the yardstick.** Starts
 only after the TREE-VER-006 and TREE-VER-011 revision rows. TREE-DEC-002,
 008, 011 and 012; TREE-GEN-028; TREE-VER-010, 012 and 013; TREE-GEN-001,
-002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023, 027 and 031;
+002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023, 027, 031 and 032;
 TREE-COL-003; TREE-VER-001 to 004, 007, 008, 014 to 016 and 019; and a minimal leaf-card pass
 (TREE-GEN-005, 007, 013) for four species: `TreeWhitePineForest` (conifer),
 `WhiteOak01` (broadleaf), `WastelandShrub01` (shrub) and `TreeKvatchBurnt`
@@ -715,8 +815,8 @@ saved, and the owner records a go or stop for Phase 4.
 
 **Phase 4 — Forests.** Starts after the Phase 3 exit and depends on the Q4
 placeholder fix. TREE-RND-001 to 009 (007 for still trees and its design),
-TREE-LOD-001 to 006, TREE-GEN-016, 024, 025, 026, 029 and 030, TREE-VER-025;
-full trees become the default. Exit: scenarios 3, 5, 7 and 9 pass.
+TREE-LOD-001 to 006, TREE-GEN-016, 024, 025, 026, 029 and 030, TREE-VER-025
+to 028; full trees become the default. Exit: scenarios 3, 5, 7 and 9 pass.
 
 **Phase 5 — Wind and collision.** TREE-WIND-001 to 003, TREE-COL-001, 002 and
 004, and the moving half of TREE-RND-004 and 007. Exit: scenarios 4 and 6
@@ -777,10 +877,13 @@ pass, and frame cost with wind is within budget.
 |---|---|
 | Observed byte format and its history | [format notes](../../crates/spt/docs/format-notes.md) |
 | Why there is no stored geometry | [EXAL Trees §3](../engine/exal-trees.md#3-geometry-tail-decode-the-actual-unknown) |
-| Earlier import design | [EXAL Trees §4](../engine/exal-trees.md#4-consuming-the-decoded-geometry) |
-| Earlier ray-tracing boundary | [EXAL Trees §5](../engine/exal-trees.md#5-ray-tracing-boundary) |
-| Earlier wind design | [EXAL Trees §6](../engine/exal-trees.md#6-wind-response) |
-| Earlier level-of-detail design | [EXAL Trees §7](../engine/exal-trees.md#7-the-lod-chain) |
+| Import shape, textures, variants and residency | [EXAL Trees §4](../engine/exal-trees.md#4-consuming-the-decoded-geometry) |
+| Ray-tracing boundary | [EXAL Trees §5](../engine/exal-trees.md#5-ray-tracing-boundary) |
+| Wind design | [EXAL Trees §6](../engine/exal-trees.md#6-wind-response) |
+| Level-of-detail design | [EXAL Trees §7](../engine/exal-trees.md#7-the-lod-chain) |
+| Generator design and parameters | [EXAL Trees §8](../engine/exal-trees.md#8-the-generator) |
+| Resemblance tool | [EXAL Trees §11](../engine/exal-trees.md#11-resemblance-tool-and-metrics) |
+| Why each limit was chosen, and the 2026-11-28 baseline | [EXAL Trees §12](../engine/exal-trees.md#12-basis-for-the-limits-tree-ver-006) |
 | Collision | [PHYSAL](../engine/physal.md) |
 | Outdoor translation boundary | [EXAL](../engine/exal.md) |
 | Material translation | [NIFAL](../engine/nifal.md) |
@@ -809,3 +912,5 @@ pass, and frame cost with wind is within budget.
 | 14 | 2026-11-28 | Owner approved revision 13 as drafted: owner approval governs original trees only, and modified trees are drawn on the checks that need no reference image. No content change | owner: approved |
 | 15 | 2026-11-28 | Proposed, not approved. The owner chose in conversation: leaves and fronds count only with a texture source (new TREE-GEN-031; rewords the §3 Generated row; added to Phase 2), and the six painted `ms14` references are excused from the height check and the recognition score (TREE-VER-009). Added by this draft, not part of those choices: scenario 1 names the only two vanilla components that may be left out, and §6 row 12. Corrections from Phase 0: three names are verified, not four (TREE-DEC-011); 17 collision override files, not seven (TREE-COL-002); the later-game rows of §7.1 now give the `TREE.MODL` census. Header: the findings document and filed issues #7460–#7463 | claude: revise |
 | 16 | 2026-11-28 | Owner approved revision 15 as drafted, including its two additions (scenario 1 names the only vanilla components that may be left out; §6 row 12) and the exemption list in TREE-VER-009. No content change | owner: approved |
+| 17 | 2026-11-28 | Proposed, not approved. The first TREE-VER-006 numbers, in new §8.1; TREE-VER-006 now points there. A baseline at the three densest tree cells showed the proposed 1 500 000-vertex cap exceeds the 353 843 vertices free to trees at the New Vegas fixture. The owner then agreed in conversation to three changes: no upload refused with full trees on, handled from Phase 2 (TREE-GEN-032); CPU cost as the median of five alternating runs a side, after a placeholder-only check (TREE-VER-026, 027); and a GPU limit that applies only with held clocks (TREE-VER-028). Added by this draft, not part of those choices: trees may not satisfy the no-refusal rule by dropping to the far tier at a fixture; the run conditions (one session, no build or second engine); which timers the CPU and GPU sums take; the clock samples; and a placeholder-only difference of half the limit blocks the comparison. Also scenario 5, §6 rows 13 and 14, a §8 metric, §9, the §11 map relabelled for the rewritten design, and the status line's on-screen check of the placeholder fix | claude: revise |
+| 18 | 2026-11-28 | Owner approved revision 17 as drafted: the §8.1 limits and the three changes, with its additions (no silent fallback at the fixtures, the timer sums, the run conditions and clock samples, and the half-limit placeholder-only block). This is the approval of the numbers that TREE-VER-006 requires. No content change | owner: approved |

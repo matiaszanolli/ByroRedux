@@ -144,19 +144,30 @@ Tree meshes share fixed engine limits with everything else:
 
 | Limit | Value at `a8ee65d44` |
 |---|---|
-| Static mesh vertex / index pool | 7 000 000 / 28 000 000, hard, with admission tiers (`pool_limits.rs`). Placed props are its bulk (its comment: FO4 at radius 4, 3.1 M of 6.4 M live vertices, plus 2.7 M of distant object quads). How much room is left for trees at the densest tree fixtures is unmeasured |
+| Static mesh vertex / index pool | 7 000 000 / 28 000 000, hard, with admission tiers (`pool_limits.rs`). Placed props are its bulk (its comment: FO4 at radius 4, 3.1 M of 6.4 M live vertices, plus 2.7 M of distant object quads). At the New Vegas tree fixture 353 843 vertices were free for trees ([baseline](#baseline-measured-2026-11-28)) |
 | Static BLAS budget | a third of the free device heap, clamped to 256 MiB – 1 GiB; over budget a build is declined and rays miss that mesh |
 | Top-level instances | 262 144 |
 | Parsed-model cache | 2 048 entries by default |
 
 So variants are reference-counted like other meshes and freed with their last
-placement (TREE-GEN-025). Tree bytes have their own cap (TREE-GEN-024, §12):
+placement (TREE-GEN-025). Tree bytes have their own cap (TREE-GEN-024, PRD §8.1):
 a variant that would pass it is not uploaded, its placements stay on the far
-tier, and the coverage report says so. Only placements near enough to draw
-geometry hold a variant resident. At the densest default-radius windows the
-records author at most 249 record–seed pairs on Oblivion, 5 on Fallout 3 and 7
-on New Vegas ([record census](../../crates/spt/docs/tree-record-census.md),
-**corpus**), so Oblivion alone sets the variant budget.
+tier, and the coverage report says so.
+Only placements near enough to draw geometry hold a variant resident. At the
+densest default-radius windows the records author at most 249 record–seed pairs
+on Oblivion, 5 on Fallout 3 and 7 on New Vegas
+([record census](../../crates/spt/docs/tree-record-census.md), **corpus**), so
+Oblivion alone sets the variant budget.
+
+The cap does not protect other meshes (TREE-GEN-032). Cell placements share one
+admission class, uploads interleave, a refused upload is not retried until its
+cell reloads, and streaming keeps adding meshes after trees are resident. So
+neither a fixed cap nor a lower admission class is enough alone: either trees
+give room back when another upload needs it (the variant is released and its
+placements drop to the far tier), or the engine holds room for everything else
+from a bound it can state. Phase 2 chooses and records the way. The pool already
+counts refusals (`scene_geometry_admission_rejections`), which is what a test
+reads.
 
 ## 5. Ray-tracing boundary
 
@@ -198,7 +209,7 @@ is the normal case to design for (TREE-RND-008, -009):
 | Window-portal and refraction queries | no coverage test | Phase 4 decides whether foliage is in their masks |
 
 The exhaustion rule keeps light from leaking through a crown at the price of
-over-darkening a thin one; the §12 test bounds both against an unlimited
+over-darkening a thin one; the PRD §8.1 test bounds both against an unlimited
 reference. If it cannot meet the bound, the alternatives are a larger budget
 for foliage hits only, or opacity micromaps (hardware that supports them skips
 transparent texels inside the traversal). Neither is chosen here.
@@ -246,7 +257,7 @@ PRD §6 row 5): *rock* about the card's face normal, scaled by the record's Rock
 Speed, and *rustle* about the card's up axis, scaled by Rustle Speed
 (TREE-WIND-002; [Construction Set wiki](https://cs.uesp.net/wiki/Tree), which
 defines both against the camera axis). Angles come from tags 21000 and 21001
-(**reading**), capped so that no vertex moves farther than the §12 limit from
+(**reading**), capped so that no vertex moves farther than the PRD §8.1 limit from
 its rest position.
 
 This motion is in the vertex shader only. The BLAS holds the rest pose, so:
@@ -255,7 +266,7 @@ This motion is in the vertex shader only. The BLAS holds the rest pose, so:
   as a second world position. A leaf then cannot shadow itself against its own
   undisplaced triangle, whatever the phase;
 - the crown's shadows and reflections show the rest pose; the drawn surface is
-  within the §12 limit of the traced one;
+  within the PRD §8.1 limit of the traced one;
 - motion vectors need the previous phase, so the shader needs the previous time
   and the wind values; neither was found in the camera uniform.
 
@@ -268,7 +279,7 @@ sync.
 
 **Self-shadow test** (TREE-RND-007): render one synthetic crown with a fixed
 sun at rest, then at several rustle phases at the largest amplitude. The sun
-visibility of foliage pixels must match the rest-pose result within the §12
+visibility of foliage pixels must match the rest-pose result within the PRD §8.1
 limit.
 
 ## 7. The LOD chain
@@ -289,7 +300,7 @@ exists. In a band around each distance the two tiers draw with complementary
 per-pixel dither patterns, and the top-level structure holds **exactly one** of
 them, switching at the band's middle: nothing is drawn or traced twice, and
 nothing disappears. Where the far tier meets the distant ring, height, width and
-base must agree within the §12 limit (TREE-LOD-005); on Oblivion the ring draws
+base must agree within the PRD §8.1 limit (TREE-LOD-005); on Oblivion the ring draws
 crossed cards from a 128-texel atlas tile per species.
 
 ## 8. The generator
@@ -301,7 +312,7 @@ branch therefore cannot reshuffle another, one thread and many give the same
 bytes, and no hash-map iteration order is used.
 
 Untrusted input (TREE-GEN-012): non-finite and negative counts are rejected,
-every count is clamped to the §12 variant budget before allocation, and every
+every count is clamped to the PRD §8.1 variant budget before allocation, and every
 vertex is checked finite. Passing a budget ends as **Fallback** naming it
 (TREE-GEN-020).
 
@@ -493,68 +504,113 @@ checked-in file with a SHA-256 of the judged full-detail positions, texture
 coordinates, indices and texture paths (TREE-VER-017, -018). A second checked-in
 tool writes the original-tree manifest (TREE-VER-024).
 
-## 12. Proposed numbers (TREE-VER-006)
+## 12. Basis for the limits (TREE-VER-006)
 
-**Proposed, not approved.** No generated tree exists, so none of these has been
-tested. They must be in an owner-approved PRD row before the first comparison,
-and any later change needs another row. **Basis** says what each rests on;
-"choice" means nothing but judgement.
+The values are in [PRD §8.1](../prd/speedtree-geometry.md#81-limits-tree-ver-006),
+the one place they are written. The owner approved them on 2026-11-28 (PRD
+revision 17, recorded as 18), and a change needs another approved revision. This
+section says what each rests on. "Choice" means nothing but
+judgement. No generated tree exists, so no limit has been tested.
 
 ### Per-tree checks
 
-| Number | Proposed | Basis |
-|---|---|---|
-| Height error | at most 15 % | the original's own pairs differ in height by 0.08 (season forms, 90th percentile) to 0.28 (near-twins, which differ in seed) |
-| Ground | lowest vertex within −3 % to +1 % of tree height | choice; a flared base may dip |
-| Trunk axis | base centre within 2 % of tree height | 128 of 137 narrow-trunked references centre within 0.02 of the canvas |
-| Cover ratio | smallest ÷ largest at least 0.5 | choice; the originals show one azimuth only |
+| Limit | Basis |
+|---|---|
+| Height error | the original's own pairs differ in height by 0.08 (season forms, 90th percentile) to 0.28 (near-twins, which differ in seed) |
+| Ground | choice; a flared base may dip |
+| Trunk axis | 128 of 137 narrow-trunked references centre within 0.02 of the canvas |
+| Cover ratio | choice; the originals show one azimuth only |
 
 ### Recognition and fit
 
-| Number | Proposed | Basis |
-|---|---|---|
-| Spread bands `B` | 8 | on the original's pairs, 8 and 12 bands rank near-twins best (median 9) |
-| Azimuths | 8, every 45° from 0° | choice |
-| Scoring seeds | engine seeds 1–8 | choice; fixed so no seed is picked after seeing a score |
-| Self-recognition seed | 9 | outside the scoring set |
-| Floor | held-out top-five share at least 25 % | chance is about 3 % with some 140 candidates; the original's own near-twins rank their partner in the top five 44–50 % of the time (9 pairs, one hard family) |
-| Fraction | at least 0.6 of held-out self-recognition | choice |
-| Fit test (TREE-VER-010) | seeds 1–8, paired; the named reading beats every rival by more than twice the standard error of the paired difference, in at least 6 held-out groups and at least two thirds of those where the setting varies; measure: spread distance unless another is named before the run | choice |
+| Limit | Basis |
+|---|---|
+| Spread bands `B` | on the original's pairs, 8 and 12 bands rank near-twins best (median 9) |
+| Azimuths | choice |
+| Scoring seeds | choice; fixed so no seed is picked after seeing a score |
+| Self-recognition seed | outside the scoring set |
+| Floor | chance is about 3 % with some 140 candidates; the original's own near-twins rank their partner in the top five 44–50 % of the time (9 pairs, one hard family) |
+| Fraction | choice |
+| Fit test (TREE-VER-010) | choice |
 
 ### Budgets
 
-| Number | Proposed | Basis |
-|---|---|---|
-| Full variant | at most 16 000 vertices and 20 000 triangles (60 000 indices), 3 000 leaf cards, 4 000 branches | choice; Phase 2 reports real sizes |
-| Recursion | at most 8 levels | vanilla definitions have 3 to 5 (**corpus**); the margin is for mods |
-| Reduced variant | at most 4 000 vertices | choice |
-| Resident tree geometry (TREE-GEN-024) | at most 1 500 000 pool vertices and 256 MiB of vertex, index and BLAS bytes | choice: about a fifth of the shared pool, whose free room at the tree fixtures is unmeasured. 249 Oblivion shapes at full size would need about 4 M vertices, so only trees near enough to draw geometry hold it |
-| Default full distance | 8 192 units | at most 586 trees at the densest cell centre of the three games |
-| Default reduced distance | 16 384 units | at most 1 976 trees |
-| Frame cost (TREE-G-004) | full trees minus placeholders at each game's densest pose: at most 4.0 ms GPU and 1.0 ms CPU at 1280×720, FSR Quality, RTX 4070 Ti | **target**; no baseline has been measured |
-| Generation time | per variant, median at most 10 ms and worst at most 50 ms, off the main thread | **target** |
-| Added load (TREE-GEN-026) | main thread at most 2 ms per cell apply; initial default-radius load at most 500 ms longer | **target**, as PRD §9 allows |
+| Limit | Basis |
+|---|---|
+| Full variant | choice; Phase 2 reports real sizes |
+| Recursion | vanilla definitions have 3 to 5 (**corpus**); the margin is for mods |
+| Reduced variant | choice |
+| Resident tree geometry (TREE-GEN-024) | choice: about a fifth of the shared pool. **It exceeds the measured free room at the New Vegas fixture** (353 843 vertices, [baseline](#baseline-measured-2026-11-28)). 249 Oblivion shapes at full size would need about 4 M vertices, so only trees near enough to draw geometry hold it. A cap cannot protect other meshes by itself (§4.5), hence TREE-GEN-032 |
+| Default full distance | at most 586 trees at the densest cell centre of the three games |
+| Default reduced distance | at most 1 976 trees |
+| Frame cost (TREE-G-004) | **target**. The [baseline](#baseline-measured-2026-11-28) gives no usable GPU figure, and CPU timers moved more than the limit between two runs, hence TREE-VER-026 to 028 |
+| Generation time | **target** |
+| Added load (TREE-GEN-026) | **target**, as PRD §9 allows |
 
-The distances are setting defaults, not pass limits.
+The full and reduced distances are setting defaults, not pass limits.
 
 ### Rendering, wind and collision tests
 
-| Number | Proposed | Basis |
-|---|---|---|
-| Cutout exhaustion (TREE-RND-009) | on a synthetic crown 24 cards deep, at most 1 % of foliage-lit pixels differ from an unlimited reference by more than 0.1 visibility; report the exhaustion rate and ray cost | choice |
-| Sway traced offset (TREE-RND-007) | 0 | §6.1 by construction; the test checks it |
-| Leaf motion limit | no vertex farther than 8 units from rest | choice, about 11 cm |
-| Leaf self-shadow test | at most 0.5 % of foliage pixels differ from the rest pose | choice |
-| Base-ring displacement (TREE-WIND-001) | at most 0.01 unit | exact up to rounding |
-| Neighbour phase (TREE-WIND-003) | two adjacent placements' lean differs by at least 5 % of the amplitude at the sample times | choice |
-| Far-to-ring handoff (TREE-LOD-005) | height and width within 5 %, base within 2 % of height | choice |
-| Collider cut-off (TREE-COL-004) | no collider when the generated trunk's radius × placement scale is under 8 units | choice, pending #7463 |
+| Limit | Basis |
+|---|---|
+| Cutout exhaustion (TREE-RND-009) | choice |
+| Sway traced offset (TREE-RND-007) | §6.1 by construction; the test checks it |
+| Leaf motion limit | choice, about 11 cm |
+| Leaf self-shadow test | choice |
+| Base-ring displacement (TREE-WIND-001) | exact up to rounding |
+| Neighbour phase (TREE-WIND-003) | choice |
+| Far-to-ring handoff (TREE-LOD-005) | choice |
+| Collider cut-off (TREE-COL-004) | choice, pending #7463 |
 
-Already fixed elsewhere: walk coverage 100 % (Phase 1 exit), generation
-coverage 100 % (TREE-G-001), ray-traced presence 100 % (PRD scenario 5), and
-the six exempt references (TREE-VER-009). Parameter coverage, check pass rates,
-approval rate, crown measures and the exhaustion rate are reported without a
-limit.
+### Baseline, measured 2026-11-28
+
+Engine built from `a8ee65d44` (release), with placeholder trees only. Each run:
+RTX 4070 Ti under a virtual X server, 1280×720, FSR Quality, ray tier pinned
+at 3, radius 12, static camera, `--bench-mode renderer-static`, 600 frames. The
+camera stood at the cell with the most placements in a 3×3 block. The runner is
+a session script and is **not checked in**.
+
+| | Oblivion | Fallout 3 | New Vegas |
+|---|---|---|---|
+| World and cell | `tamriel` −8,6 | `wasteland` −4,9 | `wastelandnv` 2,7 |
+| Camera position (engine Y-up) | −30720, 3764, −26624 | −14336, 12496, −38912 | 10240, 6744, −30720 |
+| Camera forward | −0.383, 0, −0.924 | 0.924, 0, −0.383 | −0.924, 0, −0.383 |
+| Placeholder trees resident | 14 863 | 10 938 | 6 434 |
+| TLAS instances | 91 670 | 104 127 | 59 592 |
+| Pool vertices (cap 7 000 000) | 2 173 172 | 4 876 702 | 6 203 942 |
+| Pool indices (cap 28 000 000) | 8 889 303 | 15 186 468 | 18 699 432 |
+| BLAS bytes, static / total (MB) | 59 / 96 | 88 / 192 | 106 / 225 |
+
+- **Free room for trees.** Trees upload in the pool's lowest tier, which cannot
+  use what terrain and actors still hold in reserve. At the New Vegas fixture
+  the geometry census (`BYROREDUX_GEOMETRY_CENSUS=1`) puts that tier's ceiling
+  at 6 557 785 vertices, so **353 843 are free** (indices: 8 364 743). The
+  census was not run on the other two games, whose free vertices are at most
+  7 000 000 less the pool figure above.
+- **What runs out.** No run had an upload refused. A refused upload is not
+  retried until its cell reloads
+  ([`exterior_pool_reserve`](../../byroredux/src/streaming_helpers.rs) and
+  `GeometryAdmissionClass`), so tree geometry that overfills the tier can take
+  other props with it.
+- **Fallout needs few shapes.** The record and seed survey (§4.3) found at most
+  5 pairs in any 25×25 window in Fallout 3 and 7 in New Vegas. Seven shapes at
+  the full and reduced vertex limits come to 140 000 vertices, which fits.
+  Oblivion reaches 249 pairs. Mod content can exceed any of these.
+- **GPU time is not comparable on this setup.** The frame is CPU-limited, and
+  the GPU lowers its clocks between frames. Two identical Fallout 3 runs gave
+  pass totals of 47.0 and 19.4 ms, leaving out the five timers that run inside
+  another pass. Clocks were sampled in the second and in two
+  later runs (Oblivion, and a New Vegas census run), over loading and benchmark
+  together: the Fallout 3 repeat was mostly in P5 with memory at 810 MHz, and
+  the other two were mostly in P0 but not always. A 4.0 ms difference cannot be
+  judged until the clocks are held fixed.
+- **CPU time varies by more than the 1.0 ms limit.** Between those two runs,
+  four per-frame CPU timers (systems, render-data build, instance upload, TLAS)
+  each moved by 0.5 to 0.7 ms, 2.4 ms together. A 1.0 ms limit needs repeated
+  runs and a stated statistic. A build elsewhere on the machine may have
+  overlapped the end of the second run.
+- **Not measured:** generation time, added load time, and anything about
+  generated trees, which do not exist yet.
 
 ## 13. Phases
 
