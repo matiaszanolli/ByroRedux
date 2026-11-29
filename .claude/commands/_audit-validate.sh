@@ -653,8 +653,6 @@ if [[ "${SKIP_SYMBOL_CHECK:-0}" != "1" ]]; then
             grep -qxF "$sym" <<<"$labels" && continue            # GitHub label names
             [[ "$sym" == feedback_* ]] && continue               # ~/.claude memory slugs
             [[ "$sym" == nif_v10x_* ]] && continue               # memory slugs
-            [[ "$sym" == bench_* || "$sym" == light_count_* ]] && continue   # baseline TSV columns
-            [[ "$sym" == tex_missing_* || "$sym" == mesh_cache_* ]] && continue
             [[ "$sym" == entities_total || "$sym" == tlas_instances ]] && continue
             [[ "$sym" == static_frames || "$sym" == terrain_tile ]] && continue
             [[ "$sym" == unknown_records || "$sym" == marker_arrow ]] && continue
