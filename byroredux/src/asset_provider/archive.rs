@@ -65,10 +65,11 @@ enum Backend {
 /// before them a mod's loose sound, `.pex` or LOD settings never reached a
 /// consumer). `interface` feeds the Scaleform sources
 /// ([`LayeredSources`](super::LayeredSources), #7336), and `menus` and `fonts`
-/// the MenuXml ones: a mod's loose menu and font replacements.
-const LOOSE_ASSET_ROOTS: [&str; 11] = [
+/// the MenuXml ones: a mod's loose menu and font replacements. `mcm` feeds
+/// the loose config and hotkey files read by MCM Helper and Fallout 4 MCM.
+const LOOSE_ASSET_ROOTS: [&str; 12] = [
     "textures", "meshes", "materials", "geometries", "music", "sound", "scripts", "lodsettings", "interface", "menus",
-    "fonts",
+    "fonts", "mcm",
 ];
 
 /// How many directory levels below an asset root the loose index descends.

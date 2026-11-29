@@ -833,6 +833,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("HeldKeys", "LMC-SCR-004 — the keys held this frame, for SKSE's Input.IsKeyPressed and kin; transient input state, published every frame"),
         ("HotkeyKeys", "LMC-UI-002 slice 4b — the keys the MCM Helper hotkeys last saw held, for the frame's presses and releases; transient input state"),
         ("McmHelperStore", "LMC-UI-002 slice 4 — MCM Helper's parsed configs, its settings read through the mod roots and the open page; the player's values persist in the profile's own INI files (LMC-SET-004), never the save"),
+        ("McmInstallation", "The active profile and plugin slots for MCM, derived from the load order and settings path (#7476)"),
         ("McmHost", "LMC-UI-002 — the session's Mod Configuration Menu: the registered config menus and the open page; every config script registers again in OnGameReload after a load, and its settings are its own saved script variables"),
         ("ScriptSourceIndex", "LMC-SCR-010 / LMC-SCR-004 — the session's script sources (a mod root's loose scripts or a script archive) and their principals, over the script provider; re-derived every boot"),
         ("ExtenderProbes", "LMC-SCR-010 — the SKSE / F4SE version probes' answer per script source, computed from the scripts each source ships on its first probe; re-derived, never gameplay state"),

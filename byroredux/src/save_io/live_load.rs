@@ -878,11 +878,9 @@ pub fn execute_pending_save_loads(
     // player entering it against the outgoing session's visits and clock.
     byroredux_scripting::obscript_state::discard_pending_cell_resets(world);
     discard_outgoing_session_requests(world);
-    // LMC-UI-002 — the outgoing session's config menus and open page; each config script registers again
-    // from its OnGameReload once the save's script state is back.
-    if let Some(mut host) = world.try_resource_mut::<byroredux_scripting::mcm::McmHost>() {
-        host.reset_session();
-    }
+    // LMC-UI-002 — discard the outgoing session's menus and their helper state.
+    // Config scripts register again through OnGameReload against the restored quests.
+    crate::mcm_files::reset_session(world);
     // LMC Q5 — a load discards JsonUtil changes the outgoing session did not save (`JsonUtil.psc`: "the loaded
     // data will be discarded and revert back to whatever the contents of the current saved file are").
     if let Some(mut store) = world.try_resource_mut::<byroredux_scripting::json_util::JsonUtilStore>() {

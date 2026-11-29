@@ -12,10 +12,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use byroredux_core::atomic_file;
+use byroredux_core::ecs::{Resource, World};
+use byroredux_plugin::esm::reader::GlobalSlot;
 use byroredux_scripting::mcm::helper::settings::HelperFiles;
 use byroredux_scripting::mcm::helper::McmHelperStore;
+use byroredux_scripting::mcm::McmHost;
 
 use crate::asset_provider::LayeredSources;
+use crate::cell_loader::load_order::ActiveLoadOrder;
 
 /// Names the profile whose settings a session reads and writes.
 pub(crate) const PROFILE_NAME_FLAG: &str = "--profile-name";
@@ -101,14 +105,27 @@ fn profile_dir(settings_dir: &Path, area: &str, base_master: &str, profile: Opti
     settings_dir.join(area).join(path_safe(&game)).join(path_safe(profile))
 }
 
-/// Install the session's [`McmHelperStore`] over the active load order: its plugins name each config
-/// quest's mod, and its base master names the game's settings directory.
-pub(crate) fn install(world: &mut byroredux_core::ecs::world::World) {
-    let Some(plugins) = world
-        .try_resource::<crate::cell_loader::load_order::ActiveLoadOrder>()
+/// The profile and FormID slots shared by the MCM host and its installed helper.
+#[derive(PartialEq, Eq)]
+struct McmInstallation {
+    profile_dir: PathBuf,
+    plugins: Vec<String>,
+    slots: Vec<GlobalSlot>,
+}
+
+impl Resource for McmInstallation {}
+
+/// Install the MCM helper for the active profile and load order. A cell load
+/// keeps the open page, hotkeys and config-quest registrations together (#7476).
+pub(crate) fn install(world: &mut World) {
+    let Some((plugins, slots)) = world
+        .try_resource::<ActiveLoadOrder>()
         // By file name: a plugin the load order holds by path is keyed by its name, as the identity is.
         .map(|order| {
-            order.0.iter().map(|name| Path::new(name).file_name().map_or_else(|| name.clone(), |file| file.to_string_lossy().into_owned())).collect::<Vec<String>>()
+            let plugins = order.0.iter()
+                .map(|name| Path::new(name).file_name().map_or_else(|| name.clone(), |file| file.to_string_lossy().into_owned()))
+                .collect::<Vec<_>>();
+            (plugins, order.0.slots().to_vec())
         })
     else {
         return;
@@ -117,23 +134,50 @@ pub(crate) fn install(world: &mut byroredux_core::ecs::world::World) {
     let settings = crate::settings_io::SettingsPersistence::discover();
     let settings_dir = settings.path().parent().map(Path::to_path_buf).unwrap_or_default();
     let profile = crate::cli_args::parse_string_arg(&args, PROFILE_NAME_FLAG);
+    let installation = McmInstallation {
+        profile_dir: profile_dir(&settings_dir, "mcm", plugins.first().map_or("", String::as_str), profile.as_deref()),
+        plugins,
+        slots,
+    };
+    let changed = world
+        .try_resource::<McmInstallation>()
+        .map(|previous| *previous != installation);
+    if changed == Some(false) {
+        return;
+    }
     let files = McmFiles {
         sources: LayeredSources::over(Vec::new(), &args, &["mcm\\"], &[]),
-        profile_dir: profile_dir(&settings_dir, "mcm", plugins.first().map_or("", String::as_str), profile.as_deref()),
+        profile_dir: installation.profile_dir.clone(),
     };
     log::debug!("MCM: {} loose tier(s); settings in {}", files.sources.tier_count(), files.profile_dir.display());
     // Fallout 4 MCM's menus are folders, not scripts (`docs/engine/mcm-host.md` §5.2): the configs under the
     // mod roots, by folder name.
-    let fallout4 = plugins.first().is_some_and(|base| base.eq_ignore_ascii_case("Fallout4.esm"));
+    let fallout4 = installation.plugins.first().is_some_and(|base| base.eq_ignore_ascii_case("Fallout4.esm"));
     let configs = if fallout4 { config_folders(&files.sources.list("mcm\\config\\")) } else { Vec::new() };
-    let store = McmHelperStore::new(Arc::new(files), &plugins);
+    let store = McmHelperStore::new(Arc::new(files), &installation.plugins);
     let store = if fallout4 {
         log::info!("FO4 MCM: {} config(s) under the mod roots", configs.len());
         store.for_fallout4(configs)
     } else {
         store
     };
+    if changed == Some(true)
+        && let Some(mut host) = world.try_resource_mut::<McmHost>()
+    {
+        host.reset_session();
+    }
     world.insert_resource(store);
+    world.insert_resource(installation);
+}
+
+/// A successful save load re-registers menus against the restored quest state.
+pub(crate) fn reset_session(world: &mut World) {
+    if let Some(mut host) = world.try_resource_mut::<McmHost>() {
+        host.reset_session();
+    }
+    world.remove_resource::<McmInstallation>();
+    world.insert_resource(McmHelperStore::default());
+    install(world);
 }
 
 /// The mod data files PapyrusUtil's `JsonUtil` and JContainers read and write (LMC PRD Q5,
@@ -234,6 +278,122 @@ fn config_folders(paths: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cell_loader::load_order::LoadOrder;
+
+    #[test]
+    fn a_cell_load_keeps_registered_mcm_hotkeys_and_the_open_page() {
+        use byroredux_core::form_id::PluginId;
+        use byroredux_plugin::esm::records::script_instance::{ScriptInstance, ScriptInstanceData};
+        use byroredux_plugin::esm::records::{EsmIndex, QustRecord};
+        use byroredux_scripting::mcm::{self, helper::hotkey_events};
+        use byroredux_scripting::quest_stages::{QuestObjectiveState, QuestStageState};
+        use byroredux_scripting::{
+            check_quest_script, LoadOrderIdentity, QuestFormId, QuestOwnScripts, QuestScript,
+            QuestScriptVariables, QuestStageFragments, DELIVERED_QUEST_EVENTS,
+        };
+
+        let plugins = vec!["Fallout4.esm".to_owned(), "ByroHotkeyFixture.esp".to_owned()];
+        let order = || ActiveLoadOrder(Arc::new(LoadOrder::all_regular(plugins.clone())));
+        let mut world = World::new();
+        byroredux_scripting::register(&mut world);
+        world.init_resource::<QuestStageState>();
+        world.init_resource::<QuestObjectiveState>();
+        world.insert_resource(order());
+        world.insert_resource(LoadOrderIdentity::new(vec![(
+            GlobalSlot::Regular(1),
+            PluginId::from_filename(&plugins[1]),
+        )]));
+        let quest = QuestFormId(0x0100_0800);
+        let vmad = ScriptInstanceData {
+            version: 5,
+            object_format: 2,
+            scripts: vec![ScriptInstance {
+                name: "HotkeyFixture".into(),
+                status: 0,
+                properties: Vec::new(),
+            }],
+        };
+        let mut index = EsmIndex::default();
+        index.quests.insert(quest.0, QustRecord {
+            form_id: quest.0,
+            script_instance: Some(vmad.clone()),
+            ..Default::default()
+        });
+        crate::scene::populate_scene_runtime(&mut world, &index);
+
+        // Use isolated files for the installed test store, including its
+        // writable profile. The next scene setup uses the real installer.
+        let dir = tempfile::tempdir().unwrap();
+        let mod_dir = dir.path().join("mcm/config/byrohotkeyfixture");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        std::fs::write(
+            mod_dir.join("config.json"),
+            r#"{ "modName": "ByroHotkeyFixture", "content": [{"type": "text", "text": "Fixture"}] }"#,
+        ).unwrap();
+        std::fs::write(
+            mod_dir.join("keybinds.json"),
+            r#"{ "modName": "ByroHotkeyFixture", "keybinds": [
+                { "id": "bump", "action": { "type": "CallFunction", "form": "ByroHotkeyFixture.esp|800",
+                                             "scriptName": "HotkeyFixture", "function": "Bump" } }
+            ] }"#,
+        ).unwrap();
+        let args = [crate::mod_roots::LOOSE_ROOT_FLAG.to_owned(), dir.path().display().to_string()];
+        let files = McmFiles {
+            sources: LayeredSources::over(Vec::new(), &args, &["mcm\\"], &[]),
+            profile_dir: dir.path().join("profile"),
+        };
+        let configs = config_folders(&files.sources.list("mcm\\config\\"));
+        assert_eq!(configs, ["byrohotkeyfixture"]);
+        world.insert_resource(
+            McmHelperStore::new(Arc::new(files), &plugins).for_fallout4(configs),
+        );
+
+        let (script, errors) = byroredux_papyrus::parse_script(
+            "ScriptName HotkeyFixture extends Quest\n\
+             Int Property Presses Auto\n\
+             Event OnInit()\nEndEvent\n\
+             Function Bump()\nPresses += 1\nEndFunction\n",
+        ).unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        let (events, scripts) = check_quest_script(Arc::new(script), &DELIVERED_QUEST_EVENTS, None).unwrap();
+        for script in scripts {
+            world.resource_mut::<QuestStageFragments>().insert_vm_script(script);
+        }
+        world.resource_mut::<QuestOwnScripts>().set_checked(quest, vec![QuestScript {
+            script: "HotkeyFixture".into(),
+            vmad: Arc::new(vmad),
+            events,
+            extends: Vec::new(),
+        }]);
+        mcm::mcm_registration_system(&world, 0.0);
+        assert_eq!(world.resource::<McmHost>().mods.len(), 1);
+        mcm::open(&world, 0).unwrap();
+        let keycode = 0x22;
+        world.resource_mut::<McmHelperStore>().bind_key("ByroHotkeyFixture", "bump", keycode);
+
+        let presses = |world: &World| {
+            world.resource::<QuestScriptVariables>()
+                .get(quest, QuestScriptVariables::property_key("Presses"))
+        };
+        hotkey_events(&world, &[keycode], &[]);
+        assert_eq!(presses(&world), Some(1.0));
+
+        world.insert_resource(order());
+        crate::scene::populate_scene_runtime(&mut world, &index);
+        assert!(world.resource::<McmHost>().open.is_some());
+        hotkey_events(&world, &[keycode], &[]);
+        assert_eq!(presses(&world), Some(2.0), "the same binding runs after scene setup");
+
+        // A new slot assignment invalidates both the registered menus and
+        // the helper's form-dependent registrations.
+        world.insert_resource(ActiveLoadOrder(Arc::new(LoadOrder::new(
+            plugins, vec![GlobalSlot::Regular(0), GlobalSlot::Light(0)],
+        ))));
+        crate::scene::populate_scene_runtime(&mut world, &index);
+        let host = world.resource::<McmHost>();
+        assert!(host.mods.is_empty());
+        assert!(host.open.is_none());
+    }
 
     /// #7472 — the installer runs on every cell load, so a script's unsaved `JsonUtil` changes must come through
     /// it; only a load of another game replaces the store. Nothing here saves, so no profile file is written.
