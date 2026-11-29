@@ -10,7 +10,7 @@ use std::f32::consts::TAU;
 
 /// The golden angle: successive children turn by it around their parent
 /// (**choice**).
-const GOLDEN_ANGLE: f32 = 2.399_963_1;
+pub(super) const GOLDEN_ANGLE: f32 = 2.399_963_1;
 /// A tube needs three sides and one segment, whatever the file says.
 const MIN_SIDES: u64 = 3;
 const MIN_SEGMENTS: u64 = 1;
@@ -63,10 +63,12 @@ impl Branch {
     }
 }
 
-/// The branches of a variant, and its world units per unit of size.
+/// The branches of a variant, its world units per unit of size, and what is
+/// left of its budgets.
 pub(super) struct Skeleton {
     pub(super) branches: Vec<Branch>,
     pub(super) unit: f32,
+    pub(super) spend: Spend,
 }
 
 /// Ring sides and segments of a level's tubes.
@@ -77,9 +79,10 @@ fn resolution(level: &BranchLevel) -> (u64, u64) {
     )
 }
 
-/// The vertex and triangle budget, spent before a branch is allocated.
-struct Spend {
-    limits: Limits,
+/// The vertex and triangle budget, spent before anything is allocated.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Spend {
+    pub(super) limits: Limits,
     vertices: u64,
     triangles: u64,
 }
@@ -92,6 +95,15 @@ impl Spend {
             .saturating_mul(sides)
             .saturating_add(sides)
             .saturating_mul(2);
+        self.take(vertices, triangles)
+    }
+
+    /// Reserve one leaf card.
+    pub(super) fn card(&mut self) -> Result<(), Fallback> {
+        self.take(4, 2)
+    }
+
+    fn take(&mut self, vertices: u64, triangles: u64) -> Result<(), Fallback> {
         self.vertices = self.vertices.saturating_add(vertices);
         self.triangles = self.triangles.saturating_add(triangles);
         let over = |budget, spent, limit: usize| {
@@ -187,30 +199,29 @@ fn sweep(settings: &BranchLevel, start: Start, choices: &Choices) -> Branch {
     }
 }
 
-/// Split `total` children among parents in proportion to `lengths`: whole
-/// shares first, then one each to the largest remainders, earlier parents
-/// first among equals.
-fn apportion(total: usize, lengths: &[f32]) -> Vec<usize> {
+/// Split `total` children among parents in proportion to `lengths`: lay the
+/// parents end to end and give each one what falls on its stretch, to the
+/// nearest whole child. Each share is its exact one rounded up or down, and
+/// with fewer children than parents they spread along the whole row instead of
+/// all going to the longest (**choice**).
+pub(super) fn apportion(total: usize, lengths: &[f32]) -> Vec<usize> {
     let sum: f64 = lengths.iter().map(|&l| f64::from(l)).sum();
     if !(sum > 0.0 && sum.is_finite()) {
         return vec![0; lengths.len()];
     }
-    let quotas: Vec<f64> = lengths
+    let (mut covered, mut given) = (0.0, 0);
+    lengths
         .iter()
-        .map(|&l| total as f64 * f64::from(l) / sum)
-        .collect();
-    let mut shares: Vec<usize> = quotas.iter().map(|q| q.floor() as usize).collect();
-    let mut order: Vec<usize> = (0..lengths.len()).collect();
-    order.sort_by(|&a, &b| {
-        (quotas[b].fract())
-            .total_cmp(&quotas[a].fract())
-            .then(a.cmp(&b))
-    });
-    let left = total.saturating_sub(shares.iter().sum());
-    for &i in order.iter().take(left) {
-        shares[i] += 1;
-    }
-    shares
+        .map(|&length| {
+            covered += f64::from(length);
+            // The last `covered` is `sum` itself: the same additions in the
+            // same order. So the shares add up to `total`.
+            let upto = (total as f64 * (covered / sum)).round() as usize;
+            let share = upto - given;
+            given = upto;
+            share
+        })
+        .collect()
 }
 
 pub(super) fn grow(
@@ -340,7 +351,11 @@ pub(super) fn grow(
     if !branches.iter().all(Branch::is_finite) {
         return Err(Fallback::NotFinite);
     }
-    Ok(Skeleton { branches, unit })
+    Ok(Skeleton {
+        branches,
+        unit,
+        spend,
+    })
 }
 
 #[cfg(test)]
@@ -350,8 +365,22 @@ mod tests {
     #[test]
     fn children_are_shared_by_length_and_all_are_placed() {
         assert_eq!(apportion(8, &[1.0, 1.0, 2.0]), [2, 2, 4]);
-        assert_eq!(apportion(2, &[1.0, 1.0, 1.0]), [1, 1, 0]);
+        assert_eq!(apportion(2, &[1.0, 1.0, 1.0]), [1, 0, 1]);
         assert_eq!(apportion(10, &[3.0, 0.0, 1.0]).iter().sum::<usize>(), 10);
+        // Fewer children than parents: short parents all along the row still
+        // get theirs, not only the longest.
+        let mut lengths = vec![1.0f32; 175];
+        lengths[60..110].fill(1.3);
+        let shares = apportion(50, &lengths);
+        assert_eq!(shares.iter().sum::<usize>(), 50);
+        for stretch in shares.chunks(35) {
+            assert!(stretch.iter().sum::<usize>() >= 8, "{shares:?}");
+        }
+        // Every share is its exact share rounded up or down.
+        let sum: f32 = lengths.iter().sum();
+        for (&share, &length) in shares.iter().zip(&lengths) {
+            assert!((share as f32 - 50.0 * length / sum).abs() < 1.0);
+        }
         assert_eq!(apportion(5, &[0.0, 0.0]), [0, 0]);
         assert_eq!(apportion(5, &[]), Vec::<usize>::new());
     }

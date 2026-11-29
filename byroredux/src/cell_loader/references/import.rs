@@ -237,8 +237,22 @@ pub(super) fn parse_and_import_nif(
     Some(Arc::new(cached))
 }
 
-/// Candidate directories a bare `TREE.ICON` filename resolves against, in
-/// probe order.
+/// Resolve a `TREE.ICON` value to a path that actually exists in the loaded
+/// archives (#3528).
+///
+/// `probe` answers "does this texture exist", normally
+/// `TextureProvider::has_texture` — a `contains` check against the archive
+/// file tables, no extraction or decompression. Pure over that closure so the
+/// ordering is unit-testable without a BSA on disk.
+///
+/// The paths and their order are
+/// [`byroredux_spt::textures::icon_candidates`]. The ICON is tried **verbatim
+/// first**: an authored path (mod content, or any future vanilla record that
+/// carries one) is authoritative and must not be second-guessed by a directory
+/// this function invented. Only a bare name that does not already resolve
+/// falls through to [`byroredux_spt::textures::ICON_DIRS`].
+///
+/// ## Why those folders, in that order
 ///
 /// #3528 — **every vanilla `TREE.ICON` is a bare filename with no directory
 /// component**, so the engine's only path normalisation
@@ -264,21 +278,6 @@ pub(super) fn parse_and_import_nif(
 /// in the chain as a second probe rather than being dropped, since it costs
 /// one `contains` call on the miss path and covers mod content that ships
 /// only the billboard variant.
-const TREE_ICON_CANDIDATE_DIRS: [&str; 2] = ["trees\\leaves\\", "trees\\billboards\\"];
-
-/// Resolve a `TREE.ICON` value to a path that actually exists in the loaded
-/// archives (#3528).
-///
-/// `probe` answers "does this texture exist", normally
-/// `TextureProvider::has_texture` — a `contains` check against the archive
-/// file tables, no extraction or decompression. Pure over that closure so the
-/// ordering is unit-testable without a BSA on disk.
-///
-/// The ICON is tried **verbatim first**: an authored path (mod content, or
-/// any future vanilla record that carries one) is authoritative and must not
-/// be second-guessed by a directory this function invented. Only a bare name
-/// that does not already resolve falls through to
-/// [`TREE_ICON_CANDIDATE_DIRS`].
 ///
 /// Deliberately scoped to the SpeedTree route. `normalize_texture_path` is
 /// shared by every texture consumer in the engine, and `trees\` prefixing is
@@ -289,33 +288,28 @@ pub(super) fn resolve_tree_icon_path<'a>(
     probe: impl Fn(&str) -> bool,
 ) -> std::borrow::Cow<'a, str> {
     use std::borrow::Cow;
-    if probe(icon) {
-        return Cow::Borrowed(icon);
+    let mut candidates = byroredux_spt::textures::icon_candidates(icon);
+    match candidates.iter().position(|path| probe(path)) {
+        Some(0) => return Cow::Borrowed(icon),
+        Some(found) => return Cow::Owned(candidates.swap_remove(found)),
+        None => {}
     }
-    // An ICON that already names a directory has been tried as authored and
-    // missed; prefixing a `trees\` folder onto it would only build a path
-    // its author never meant. Leave it alone so the miss is reported against
-    // what the record actually said.
+    // An ICON that already names a directory was tried only as authored: the
+    // miss is reported against what the record actually said.
     if icon.contains('\\') || icon.contains('/') {
         log::warn!(
             "TREE.ICON '{icon}' names a directory but does not resolve in any \
              loaded texture archive — the SpeedTree placeholder will render \
              with the missing-texture checker (#3528)"
         );
-        return Cow::Borrowed(icon);
+    } else {
+        log::warn!(
+            "TREE.ICON '{icon}' resolves in no loaded texture archive, verbatim or \
+             under {:?} — the SpeedTree placeholder will render with the \
+             missing-texture checker (#3528)",
+            byroredux_spt::textures::ICON_DIRS,
+        );
     }
-    for dir in TREE_ICON_CANDIDATE_DIRS {
-        let candidate = format!("{dir}{icon}");
-        if probe(&candidate) {
-            return Cow::Owned(candidate);
-        }
-    }
-    log::warn!(
-        "TREE.ICON '{icon}' resolves in no loaded texture archive, verbatim or \
-         under {:?} — the SpeedTree placeholder will render with the \
-         missing-texture checker (#3528)",
-        TREE_ICON_CANDIDATE_DIRS,
-    );
     Cow::Borrowed(icon)
 }
 

@@ -46,13 +46,13 @@ impl DecodedReason {
             Self::Marker => "section marker: it carries no value",
             Self::Curve => {
                 "curve, parsed into control points: the generator does not read it (wind \
-                 bending, or leaves and fronds not built yet)"
+                 bending, or the frond profile)"
             }
             Self::LevelCount => {
                 "level count: the reader groups levels by it; the generator took none from this file"
             }
             Self::Generation => {
-                "generation value of the leaf level, read as a number: leaves are not built yet"
+                "generation value, read as a number: the generator took none from this file"
             }
         }
     }

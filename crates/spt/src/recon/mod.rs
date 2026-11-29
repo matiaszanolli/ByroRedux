@@ -27,8 +27,10 @@
 
 pub mod census;
 pub mod coverage;
+pub mod games;
 pub mod silhouette;
 pub mod split;
+pub mod variants;
 
 use std::collections::BTreeMap;
 

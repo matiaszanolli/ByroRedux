@@ -22,6 +22,7 @@
 use byroredux_bsa::BsaArchive;
 use byroredux_menuxml::tex::Rgba8;
 use byroredux_spt::level::level_blocks;
+use byroredux_spt::recon::games::{GAMES, steam_root};
 use byroredux_spt::recon::silhouette::{
     Outline, Silhouette, species_name, spread_distance, without_season,
 };
@@ -50,39 +51,6 @@ const NOT_SHAPE: [u32; 11] = [
     2000, 2005, 4003, 10002, 10003, 10004, 14002, 16013, 18005, 20002, 20005,
 ];
 
-struct Game {
-    master: &'static str,
-    meshes: &'static [&'static str],
-    textures: &'static [&'static str],
-}
-
-const GAMES: [Game; 3] = [
-    Game {
-        master: "Oblivion/Data/Oblivion.esm",
-        meshes: &[
-            "Oblivion/Data/Oblivion - Meshes.bsa",
-            "Oblivion/Data/DLCShiveringIsles - Meshes.bsa",
-        ],
-        textures: &[
-            "Oblivion/Data/Oblivion - Textures - Compressed.bsa",
-            "Oblivion/Data/DLCShiveringIsles - Textures.bsa",
-        ],
-    },
-    Game {
-        master: "Fallout 3 goty/Data/Fallout3.esm",
-        meshes: &["Fallout 3 goty/Data/Fallout - Meshes.bsa"],
-        textures: &["Fallout 3 goty/Data/Fallout - Textures.bsa"],
-    },
-    Game {
-        master: "Fallout New Vegas/Data/FalloutNV.esm",
-        meshes: &["Fallout New Vegas/Data/Fallout - Meshes.bsa"],
-        textures: &[
-            "Fallout New Vegas/Data/Fallout - Textures.bsa",
-            "Fallout New Vegas/Data/Fallout - Textures2.bsa",
-        ],
-    },
-];
-
 struct Tree {
     game: usize,
     stem: String,
@@ -96,8 +64,6 @@ struct Tree {
     /// Definition and image bytes, to drop exact duplicates across games.
     identity: (Vec<u8>, Vec<u8>),
 }
-
-const GAME_LABELS: [&str; 3] = ["Oblivion", "Fallout 3", "Fallout: New Vegas"];
 
 /// The (game, file stem) of every model a base master's `TREE` records name:
 /// the models the PRD's rates are counted over.
@@ -264,7 +230,7 @@ fn print_split(trees: &[Tree], named: &BTreeSet<(usize, String)>) {
     println!(
         "\n## Totals (models named by `TREE` records, per game)\n\n| Set | Groups | Models | {} |\n\
          |---|---:|---:|---:|---:|---:|",
-        GAME_LABELS.join(" | ")
+        GAMES.map(|g| g.label).join(" | ")
     );
     for (label, side) in [("Tuning", Side::Tuning), ("Held out", Side::HeldOut)] {
         let ids: Vec<usize> = groups
@@ -574,7 +540,7 @@ const ASPECT_TOLERANCES: [f32; 3] = [0.02, 0.05, 0.10];
 
 fn print_foliage(root: &str) {
     let (models, shipped) = load_foliage(root);
-    let label = |m: &Foliage| format!("{} `{}`", GAME_LABELS[m.game], m.stem);
+    let label = |m: &Foliage| format!("{} `{}`", GAMES[m.game].label, m.stem);
     let textures = |m: &Foliage, names: &mut dyn Iterator<Item = &String>| -> String {
         let names: BTreeSet<&String> = names.collect();
         if names.is_empty() {
@@ -838,8 +804,7 @@ fn share(count: usize, of: usize) -> String {
 }
 
 fn main() {
-    let root = std::env::var("BYROREDUX_STEAM_COMMON")
-        .unwrap_or_else(|_| "/mnt/data/SteamLibrary/steamapps/common".to_owned());
+    let root = steam_root();
     if std::env::args().any(|a| a == "--foliage") {
         print_foliage(&root);
         return;

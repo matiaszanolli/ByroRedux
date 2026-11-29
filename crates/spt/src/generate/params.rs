@@ -10,7 +10,7 @@
 //! What each value *means* to the generator is a separate matter: those
 //! readings are in [`super::readings`].
 
-use super::Fallback;
+use super::{Fallback, TextureNames};
 use crate::curve::{Curve, parse_curve};
 use crate::level::{Component, Level};
 use crate::names::lead_name;
@@ -76,6 +76,50 @@ fn as_curve(value: &SptValue) -> Option<Curve> {
     parse_curve(value.as_str()?).filter(|c| !c.points.is_empty())
 }
 
+fn as_text(value: &SptValue) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+fn as_vec3(value: &SptValue) -> Option<[f32; 3]> {
+    match value {
+        SptValue::Vec3(v) => Some(*v).filter(|v| v.iter().all(|c| c.is_finite())),
+        _ => None,
+    }
+}
+
+/// Four `(u, v)` corners per quad, as the file stores them.
+fn as_quads(value: &SptValue) -> Option<Vec<Quad>> {
+    let SptValue::ArrayBytes {
+        stride: 32, bytes, ..
+    } = value
+    else {
+        return None;
+    };
+    let (floats, rest) = bytes.as_chunks::<4>();
+    let (quads, odd) = floats.as_chunks::<8>();
+    if !rest.is_empty() || !odd.is_empty() {
+        return None;
+    }
+    quads
+        .iter()
+        .map(|quad| {
+            let v = quad.map(f32::from_le_bytes);
+            v.iter().all(|c| c.is_finite()).then_some([
+                [v[0], v[1]],
+                [v[2], v[3]],
+                [v[4], v[5]],
+                [v[6], v[7]],
+            ])
+        })
+        .collect()
+}
+
+/// The four corners of a texture quad.
+pub type Quad = [[f32; 2]; 4];
+
+/// The whole texture, in the corner order and V direction of a stored quad.
+pub(super) const WHOLE_TEXTURE: Quad = [[1.0, 1.0], [0.0, 1.0], [0.0, 0.0], [1.0, 0.0]];
+
 macro_rules! params {
     ($($const_name:ident: $ty:ty = $tag:literal, $decode:expr, $state:expr;)*) => {
         $(
@@ -92,9 +136,15 @@ macro_rules! params {
 use NameState::{Consumed, Provisional};
 
 params! {
+    LEAF_MAP_COUNT: u32 = 1006, SptValue::as_u32, Consumed(Evidence::Structural("LeafMapCount"));
     LEVEL_COUNT: u32 = 1014, SptValue::as_u32, Consumed(Evidence::Structural("LevelCount"));
+    BARK_TEXTURE: String = 2000, as_text, Provisional;
+    MAIN_SEED: u32 = 2005, SptValue::as_u32, Provisional;
     SIZE: f32 = 2006, as_float, Provisional;
     SIZE_VARIANCE: f32 = 2007, as_float, Provisional;
+    LEAF_ORIENTATION_VARIANCE: f32 = 4002, as_float, Provisional;
+    LEAF_ORIGIN: [f32; 3] = 4004, as_vec3, Provisional;
+    LEAF_CARD_SIZE: [f32; 3] = 4005, as_vec3, Provisional;
     DISTURBANCE: Curve = 6000, as_curve, Provisional;
     GRAVITY: Curve = 6001, as_curve, Provisional;
     LENGTH: Curve = 6004, as_curve, Provisional;
@@ -111,6 +161,10 @@ params! {
     BARK_U_ABSOLUTE: bool = 6015, as_flag, Provisional;
     BARK_V_ABSOLUTE: bool = 6016, as_flag, Provisional;
     GRAVITY_PROFILE: Curve = 6017, as_curve, Provisional;
+    LEAF_QUADS: Vec<Quad> = 10002, as_quads, Provisional;
+    FROND_QUADS: Vec<Quad> = 10004, as_quads, Provisional;
+    FRONDS_ENABLED: bool = 13007, as_flag, Provisional;
+    FROND_MAP: String = 14002, as_text, Provisional;
     BARK_V_RANDOM: bool = 15002, as_flag, Provisional;
     BARK_TWIST: f32 = 15003, as_float, Provisional;
     FLARE_COUNT: u32 = 16003, SptValue::as_u32, Provisional;
@@ -157,6 +211,49 @@ impl Reader {
             param: param.info,
         });
         Ok(value)
+    }
+}
+
+impl Reader {
+    /// The leaf maps: 4002, 4004 and 4005 occur once per map, in map order,
+    /// and 10002 holds either a quad per map or none.
+    fn leaf_maps(&mut self, scene: &SptScene) -> Result<Vec<LeafMap>, Fallback> {
+        let first = |tag| scene.entries_with_tag(tag).next();
+        let count = self.take(first(LEAF_MAP_COUNT.info.tag), &LEAF_MAP_COUNT, None)? as usize;
+        // Compared before anything of `count`'s size is built.
+        for tag in [
+            LEAF_ORIENTATION_VARIANCE.info.tag,
+            LEAF_ORIGIN.info.tag,
+            LEAF_CARD_SIZE.info.tag,
+        ] {
+            if scene.entries_with_tag(tag).count() != count {
+                return Err(Fallback::Parameter { tag, level: None });
+            }
+        }
+        let quads = self.take(first(LEAF_QUADS.info.tag), &LEAF_QUADS, None)?;
+        if !quads.is_empty() && quads.len() != count {
+            return Err(Fallback::Value {
+                tag: LEAF_QUADS.info.tag,
+            });
+        }
+        let mut origins = scene.entries_with_tag(LEAF_ORIGIN.info.tag);
+        let mut sizes = scene.entries_with_tag(LEAF_CARD_SIZE.info.tag);
+        scene
+            .entries_with_tag(LEAF_ORIENTATION_VARIANCE.info.tag)
+            .enumerate()
+            .map(|(map, variance)| {
+                let orientation_variance =
+                    self.take(Some(variance), &LEAF_ORIENTATION_VARIANCE, None)?;
+                let [ox, oy, _] = self.take(origins.next(), &LEAF_ORIGIN, None)?;
+                let [width, height, _] = self.take(sizes.next(), &LEAF_CARD_SIZE, None)?;
+                Ok(LeafMap {
+                    origin: [ox, oy],
+                    size: [width, height],
+                    orientation_variance,
+                    region: quads.get(map).copied().unwrap_or(WHOLE_TEXTURE),
+                })
+            })
+            .collect()
     }
 }
 
@@ -207,7 +304,30 @@ pub struct Flare {
     pub seed: u32,
 }
 
-/// Everything the generator reads from a definition.
+/// One kind of leaf card.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeafMap {
+    /// Where the card is attached, as fractions of it.
+    pub origin: [f32; 2],
+    /// Width and height.
+    pub size: [f32; 2],
+    pub orientation_variance: f32,
+    /// The part of the leaf sheet the card shows, as stored.
+    pub region: Quad,
+}
+
+/// The leaf settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Foliage {
+    /// Where cards sit along the last branch level, and how many.
+    pub placement: Children,
+    /// How far a card sits off its branch.
+    pub distance: Curve,
+    pub maps: Vec<LeafMap>,
+}
+
+/// Everything the generator reads from a definition. It holds no name or
+/// path (TREE-GEN-023): those are in [`DefinitionRead`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Definition {
     pub size: f32,
@@ -215,12 +335,21 @@ pub struct Definition {
     /// The trunk, then each branch level. Never empty.
     pub levels: Vec<BranchLevel>,
     pub flare: Flare,
+    pub foliage: Foliage,
+    /// The settings call for fronds.
+    pub fronds_enabled: bool,
 }
 
-/// A decoded definition and the entries decoding it took.
+/// A decoded definition, what its caller needs to build [`super::TreeInputs`]
+/// for it, and the entries decoding it took.
 #[derive(Debug, Clone)]
 pub struct DefinitionRead {
     pub definition: Definition,
+    /// The texture paths it names, to resolve against the archives. The
+    /// generator is told only which resolved.
+    pub textures: TextureNames,
+    /// The seed for a record that authors none.
+    pub main_seed: u32,
     pub reads: Vec<ParamRead>,
 }
 
@@ -319,13 +448,53 @@ impl Definition {
             seed: reader.take(first(FLARE_SEED.info.tag), &FLARE_SEED, None)?,
         };
 
+        // The leaves: their level's block, and the generation values from the
+        // block before it.
+        let leaf = all.last().ok_or(Fallback::Levels)?;
+        let at = Some(all.len() - 1);
+        macro_rules! leaf_before {
+            ($param:ident) => {
+                reader.take(leaf.generation_setting($param.info.tag), &$param, at)?
+            };
+        }
+        let placement = Children {
+            first: leaf_before!(FIRST_CHILD),
+            last: leaf_before!(LAST_CHILD),
+            count: leaf_before!(CHILD_COUNT),
+        };
+        let distance = reader.take(leaf.setting(LENGTH.info.tag), &LENGTH, at)?;
+        let maps = reader.leaf_maps(scene)?;
+
+        let fronds_enabled = reader.take(first(FRONDS_ENABLED.info.tag), &FRONDS_ENABLED, None)?;
+        let bark = reader.take(first(BARK_TEXTURE.info.tag), &BARK_TEXTURE, None)?;
+        let main_seed = reader.take(first(MAIN_SEED.info.tag), &MAIN_SEED, None)?;
+        let frond_maps = scene
+            .entries_with_tag(FROND_MAP.info.tag)
+            .map(|entry| reader.take(Some(entry), &FROND_MAP, None))
+            .collect::<Result<Vec<_>, _>>()?;
+        let frond_quads = reader
+            .take(first(FROND_QUADS.info.tag), &FROND_QUADS, None)?
+            .len();
+
         Ok(DefinitionRead {
             definition: Definition {
                 size,
                 size_variance,
                 levels,
                 flare,
+                foliage: Foliage {
+                    placement,
+                    distance,
+                    maps,
+                },
+                fronds_enabled,
             },
+            textures: TextureNames {
+                bark,
+                frond_maps,
+                frond_quads,
+            },
+            main_seed,
             reads: reader.reads,
         })
     }

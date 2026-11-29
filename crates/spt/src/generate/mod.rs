@@ -1,6 +1,7 @@
 //! The tree generator: geometry from a definition (TREE PRD Phase 2, design
-//! `docs/engine/exal-trees.md` §8). So far it grows the trunk and branches and
-//! their bark mesh; leaf cards are not built yet.
+//! `docs/engine/exal-trees.md` §8). It grows the trunk and branches, sweeps
+//! their bark mesh and places leaf cards. Fronds are not built (Phase 3), and
+//! nothing in the engine calls it yet.
 //!
 //! The input is a [`TreeInputs`], which carries no name, path, form ID or
 //! content hash, so the generator cannot treat one model differently from
@@ -14,6 +15,8 @@
 //! (TREE-GEN-020, TREE-DEC-010).
 
 mod bark;
+mod leaves;
+mod outcome;
 pub mod params;
 mod random;
 pub mod readings;
@@ -22,6 +25,8 @@ mod skeleton;
 mod tests;
 
 pub use bark::{BarkMesh, LevelRange};
+pub use leaves::{Card, LeafMesh};
+pub use outcome::{Missing, Outcome, Part, TextureNames, TextureSources, TreeTextures};
 pub use params::{
     Definition, DefinitionRead, Evidence, NameSource, NameState, PARAMS, ParamInfo, ParamRead,
 };
@@ -36,6 +41,7 @@ use std::fmt;
 pub enum Budget {
     Levels,
     Branches,
+    LeafCards,
     Vertices,
     Triangles,
 }
@@ -46,6 +52,7 @@ pub struct Limits {
     /// Levels of the definition (tag 1014), the leaf level included.
     pub levels: usize,
     pub branches: usize,
+    pub leaf_cards: usize,
     pub vertices: usize,
     pub triangles: usize,
 }
@@ -55,6 +62,7 @@ impl Limits {
     pub const FULL: Self = Self {
         levels: 8,
         branches: 4_000,
+        leaf_cards: 3_000,
         vertices: 16_000,
         triangles: 20_000,
     };
@@ -100,12 +108,37 @@ impl fmt::Display for Fallback {
     }
 }
 
+/// The `TREE` record's values that shape leaf cards (`CNAM`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeafShape {
+    /// How far card normals lean outward.
+    pub curvature: f32,
+    /// The range of a card's tilt, in degrees.
+    pub min_angle: f32,
+    pub max_angle: f32,
+}
+
+impl Default for LeafShape {
+    /// For a tree with no `CNAM`: the defaults of xEdit's TES4 definition
+    /// (**choice**).
+    fn default() -> Self {
+        Self {
+            curvature: 2.5,
+            min_angle: 5.0,
+            max_angle: 85.0,
+        }
+    }
+}
+
 /// What one variant is generated from.
 #[derive(Debug, Clone, Copy)]
 pub struct TreeInputs<'a> {
     pub definition: &'a Definition,
     /// The variant's seed.
     pub seed: u32,
+    pub leaf: LeafShape,
+    /// Which textures resolved.
+    pub textures: TextureSources,
 }
 
 /// A generated variant.
@@ -115,6 +148,12 @@ pub struct Tree {
     pub branches: Vec<Branch>,
     /// Y-up, the origin at the foot of the trunk.
     pub bark: BarkMesh,
+    pub leaves: LeafMesh,
+    /// What the variant should have and does not; any makes it Partial.
+    pub missing: Vec<Missing>,
+    /// What the settings call for and no texture source allows
+    /// (TREE-GEN-031). Leaving it out does not make a variant Partial.
+    pub omitted: Vec<Part>,
 }
 
 /// Generate one variant.
@@ -125,8 +164,38 @@ pub fn generate(
 ) -> Result<Tree, Fallback> {
     let skeleton = skeleton::grow(inputs, choices, limits)?;
     let bark = bark::build(inputs, &skeleton)?;
+    let mut missing = Vec::new();
+    let mut omitted = Vec::new();
+    if !inputs.textures.bark {
+        missing.push(Missing::BarkTexture);
+    }
+    // Foliage and fronds are enabled only when the settings call for them and
+    // there is a texture to draw them with (TREE-GEN-031). Which settings
+    // call for them is a lead: a leaf count, and tag 13007.
+    let mut leaves = LeafMesh::default();
+    if inputs.definition.foliage.placement.count.round() > 0.0 {
+        if inputs.textures.foliage {
+            let mut spend = skeleton.spend;
+            leaves = leaves::build(inputs, &skeleton, &mut spend)?;
+            if leaves.cards.is_empty() {
+                missing.push(Missing::LeafCards);
+            }
+        } else {
+            omitted.push(Part::Foliage);
+        }
+    }
+    if inputs.definition.fronds_enabled {
+        if inputs.textures.fronds {
+            missing.push(Missing::FrondGeometry);
+        } else {
+            omitted.push(Part::Fronds);
+        }
+    }
     Ok(Tree {
         branches: skeleton.branches,
         bark,
+        leaves,
+        missing,
+        omitted,
     })
 }

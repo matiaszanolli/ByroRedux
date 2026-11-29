@@ -10,7 +10,8 @@ wind, levels of detail and the resemblance tool. Trunk collision is designed in
 [Distant LOD Completion PRD](../prd/distant-lod-completion.md).
 
 **Status**: PROPOSED (rewritten 2026-11-28, PRD Phase 0). Of the design, only
-the generator's trunk and branches are built (§8.6, Phase 2). This rewrite replaces the 2026-08-23 design, which assumed the `.spt`
+the generator is partly built: trunk, branches, leaf cards and outcomes (§8.6,
+Phase 2). This rewrite replaces the 2026-08-23 design, which assumed the `.spt`
 held geometry to decode and left generation and tree collision out of scope.
 Statements about the engine describe commit `a8ee65d44`.
 
@@ -390,19 +391,19 @@ level**, shared among parents by their length; the leaf slot's values then run
 5. **Ground and axis.** The trunk base ring is centred on the origin at height
    zero (TREE-VER-014, -015).
 
-### 8.6 Trunk and branches as built (Phase 2, `byroredux-spt` `generate`)
+### 8.6 The generator as built (Phase 2, `byroredux-spt` `generate`)
 
-Steps 1, 2 and 5 exist; steps 3 and 4 and the rest of §4 do not, and nothing in
-the engine calls the generator. The input is a decoded definition and a seed.
-The record values and resolved textures of §4.1 join it with the leaf cards.
-These are the points §8.2–§8.4 left open; each is a **reading** or a
-**choice**, none tuned, and no reference image was read:
+Steps 1 to 5 exist, with the library boundary of §4.1, the texture rules of
+§4.2 and the outcomes. Fronds, the detail level, the engine route and §4.3 to
+§4.5 do not, and nothing in the engine calls the generator. These are the points
+§8.2–§8.4 left open; each is a **reading** or a **choice**, none tuned, and no
+reference billboard was read:
 
 | Point | As built |
 |---|---|
 | Trunk curves | read at position 0 (**choice**: it has no parent) |
 | Child positions | one per equal part of the generation range, placed at random within it (**choice**) |
-| Child count | 6012 as the level's total, shared among parents by length, largest remainders first |
+| Child count | 6012 as the level's total, shared among parents by length: the parents are laid end to end and each takes what falls on its stretch, so fewer children than parents spread along them |
 | Gravity | a value of 1 turns a branch 90° over its length, toward up, never past it |
 | Disturbance | each step turns toward a random side by the value in degrees ÷ √turns; its spread is drawn per step |
 | First segment | keeps the start direction; gravity and disturbance act after it |
@@ -412,6 +413,16 @@ These are the points §8.2–§8.4 left open; each is a **reading** or a
 | Bark coordinates | absolute tiling is repeats over the branch, otherwise repeats per unit of size; twist (15003) shifts U along the branch; 15002 shifts V at random |
 | Flare | 16003 lobes spaced evenly (less balance lets them drift), each fading with angle and height by its two exponents; 16013 picks their random draws; more than 32 is rejected |
 | Budgets | checked before allocation against PRD §8.1; over any one, the variant is a Fallback naming it, with nothing clamped to fit |
+| Leaf count and sites | the leaf level's 6012 as a total, shared among the last branch level's branches like children; one card per site, turned by the golden angle round its branch |
+| Leaf distance | the leaf block's 6004 curve, a fraction of size, outward from the branch |
+| Card size | 4005 as fractions of size. On the white pine and the dead tree, 4006 equals 4005 × size for every leaf map (**corpus**, those two files); on the white oak and the shrub some maps differ. 4006 is not read |
+| Card region | quad *i* of 10002 with V counted up from the bottom of the image, so the engine's V is 1 − V (**reading**: only so do the white pine's half-width quads fall on its half-width sprays) |
+| Card origin | 4004's first two numbers, as fractions from the card's left and bottom (**reading**: so the shrub's sheet is attached where its stems meet) |
+| Card tilt | the card's up leans from along the branch to straight out by a random angle in `CNAM`'s range, and its face points away from the branch (**choice**) |
+| Card spin | 4002 as a share of a half turn either way about the card's up (**choice**) |
+| No `CNAM` | curvature 2.5 and angles 5° to 85°, xEdit's TES4 defaults (**choice**) |
+| What calls for a part | foliage: a leaf count above zero; fronds: tag 13007 (both leads). Without a texture source the part is left out and named (TREE-GEN-031) |
+| Frond maps | looked for under `trees\leaves\` then `trees\branches\` (**choice**: no source says where they are) |
 
 The constants are in `readings.rs` (`Choices`), and the parameters read, with
 where each name came from, in `params.rs`, which the

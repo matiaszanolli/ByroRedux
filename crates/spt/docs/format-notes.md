@@ -1128,3 +1128,21 @@ neither is decoded for a record whose model is not a `.spt`, or for another
 `CNAM` length. The record census, regenerated through the new fields, is
 byte-identical.
 
+## 2026-11-29 — leaf cards: quad direction, origin and card size (TREE Phase 2, #7448)
+
+From the settings of the four Phase 2 species and the `ICON` leaf sheets of the
+three that have one (all tuning set; no reference billboard was read).
+
+- **Quads (10002) count V from the bottom of the image.** The white pine has two
+  half-width quads at V 0.586 to 1 and two full-width ones at V 0 to 0.586. Its
+  512 × 512 sheet has the two half-width sprays at the **top**. So the engine's
+  V, counted from the top, is 1 − V.
+- **4004 is the card's attach point from its left and bottom.** On the
+  wasteland shrub, the first map's (0.54, 0.22) then falls where the sheet's
+  stems meet, near the bottom.
+- **4006 follows 4005 × size (2006).** It does so for every leaf map of the
+  white pine and the dead tree, and for some of the white oak's and the shrub's.
+  The generator reads 4005 as a fraction of size and does not read 4006.
+
+All three are readings, untested by any fit.
+

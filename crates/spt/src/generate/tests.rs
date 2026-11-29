@@ -1,5 +1,6 @@
 //! Generator tests on synthetic definitions (TREE-VER-004): no game data.
 
+use super::params::Quad;
 use super::*;
 use crate::level::{LEVEL_CLOSE, LEVEL_OPEN};
 use crate::parser::parse_spt;
@@ -40,9 +41,28 @@ struct Synth {
     size_variance: f32,
     levels: Vec<Level>,
     flare_count: u32,
+    leaf_maps: Vec<SynthMap>,
+    /// One per leaf map, or none.
+    quads: Vec<Quad>,
+    fronds_enabled: u8,
+    frond_map: String,
+    frond_quads: Vec<Quad>,
+    /// The record and archive side of [`TreeInputs`].
+    leaf: LeafShape,
+    textures: TextureSources,
     /// `(tag, raw payload)` written in place of the usual 4-byte value.
     overrides: Vec<(u32, u32)>,
 }
+
+#[derive(Debug, Clone, Copy)]
+struct SynthMap {
+    variance: f32,
+    origin: [f32; 3],
+    size: [f32; 3],
+}
+
+const LEFT_HALF: Quad = [[0.5, 1.0], [0.0, 1.0], [0.0, 0.0], [0.5, 0.0]];
+const TOP_RIGHT: Quad = [[1.0, 1.0], [0.5, 1.0], [0.5, 0.5], [1.0, 0.5]];
 
 fn level(length: f32, radius: f32, next: [f32; 3]) -> Level {
     Level {
@@ -73,6 +93,28 @@ impl Synth {
                 level(0.01, 0.001, [0.0, 1.0, 0.0]),
             ],
             flare_count: 0,
+            leaf_maps: vec![
+                SynthMap {
+                    variance: 0.2,
+                    origin: [0.5, 0.2, 0.0],
+                    size: [0.1, 0.06, 0.0],
+                },
+                SynthMap {
+                    variance: 0.4,
+                    origin: [0.4, 0.5, 0.0],
+                    size: [0.08, 0.08, 0.0],
+                },
+            ],
+            quads: vec![LEFT_HALF, TOP_RIGHT],
+            fronds_enabled: 0,
+            frond_map: "Frond.tga".to_owned(),
+            frond_quads: Vec::new(),
+            leaf: LeafShape::default(),
+            textures: TextureSources {
+                bark: true,
+                foliage: true,
+                fronds: false,
+            },
             overrides: Vec::new(),
         }
     }
@@ -99,9 +141,32 @@ impl Synth {
             word(out, v.len() as u32);
             out.extend_from_slice(v.as_bytes());
         };
+        text(&mut out, 2000, "C:\\Trees\\Bark.tga");
+        value(&mut out, 2005, 1234);
         value(&mut out, 1014, self.levels.len() as u32);
         float(&mut out, 2006, self.size);
         float(&mut out, 2007, self.size_variance);
+        value(&mut out, 1006, self.leaf_maps.len() as u32);
+        let floats = |out: &mut Vec<u8>, tag: u32, values: &[f32]| {
+            word(out, tag);
+            for v in values {
+                word(out, v.to_bits());
+            }
+        };
+        for map in &self.leaf_maps {
+            float(&mut out, 4002, map.variance);
+            floats(&mut out, 4004, &map.origin);
+            floats(&mut out, 4005, &map.size);
+        }
+        for (tag, quads) in [(10002, &self.quads), (10004, &self.frond_quads)] {
+            word(&mut out, tag);
+            word(&mut out, quads.len() as u32);
+            for c in quads.iter().flatten().flatten() {
+                word(&mut out, c.to_bits());
+            }
+        }
+        flag(&mut out, 13007, self.fronds_enabled);
+        text(&mut out, 14002, &self.frond_map);
         for l in &self.levels {
             word(&mut out, LEVEL_OPEN);
             text(&mut out, 6000, &l.disturbance);
@@ -143,13 +208,19 @@ impl Synth {
         Definition::read(&scene, Limits::FULL.levels)
     }
 
+    fn inputs<'a>(&self, definition: &'a Definition, seed: u32) -> TreeInputs<'a> {
+        TreeInputs {
+            definition,
+            seed,
+            leaf: self.leaf,
+            textures: self.textures,
+        }
+    }
+
     fn generate(&self, seed: u32) -> Result<Tree, Fallback> {
         let definition = self.read()?.definition;
         generate(
-            &TreeInputs {
-                definition: &definition,
-                seed,
-            },
+            &self.inputs(&definition, seed),
             &Choices::default(),
             &Limits::FULL,
         )
@@ -160,17 +231,22 @@ impl Synth {
     }
 }
 
-/// Every byte of the vertex and index buffers.
-fn bytes_of(mesh: &BarkMesh) -> Vec<u8> {
-    let floats = mesh
+/// Every byte of the vertex and index buffers, bark then leaves.
+fn bytes_of(tree: &Tree) -> Vec<u8> {
+    let (bark, leaves) = (&tree.bark, &tree.leaves);
+    let floats = bark
         .positions
         .iter()
         .flatten()
-        .chain(mesh.normals.iter().flatten())
-        .chain(mesh.uvs.iter().flatten());
+        .chain(bark.normals.iter().flatten())
+        .chain(bark.uvs.iter().flatten())
+        .chain(leaves.positions.iter().flatten())
+        .chain(leaves.normals.iter().flatten())
+        .chain(leaves.uvs.iter().flatten());
     floats
         .map(|f| f.to_bits())
-        .chain(mesh.indices.iter().copied())
+        .chain(bark.indices.iter().copied())
+        .chain(leaves.indices.iter().copied())
         .flat_map(u32::to_le_bytes)
         .collect()
 }
@@ -183,9 +259,14 @@ fn every_parameter_in_the_table_is_read_and_nothing_else() {
     assert_eq!(taken, listed);
     assert_eq!(listed.len(), PARAMS.len(), "a tag is listed twice");
     assert!(PARAMS.iter().all(|p| !p.name().is_empty()));
-    // The leaf block is not the generator's yet: three branch levels only.
+    // The leaf block is not a branch level: it gives the leaves' distance.
     assert_eq!(read.definition.levels.len(), 3);
-    assert_eq!(read.reads.iter().filter(|r| r.param.tag == 6004).count(), 3);
+    assert_eq!(read.reads.iter().filter(|r| r.param.tag == 6004).count(), 4);
+    assert_eq!(read.definition.foliage.placement.count, 100.0);
+    assert_eq!(read.definition.foliage.maps.len(), 2);
+    assert_eq!(read.textures.bark, "C:\\Trees\\Bark.tga");
+    assert_eq!(read.textures.frond_maps, ["Frond.tga"]);
+    assert_eq!(read.main_seed, 1234);
     // Children come from the block before.
     let counts: Vec<_> = read
         .definition
@@ -486,16 +567,16 @@ fn the_same_inputs_give_the_same_bytes_on_any_thread() {
         level.gravity = flat(0.3, 0.2);
         level.disturbance = flat(5.0, 20.0);
     }
-    let alone = bytes_of(&synth.tree_at(42).bark);
+    let alone = bytes_of(&synth.tree_at(42));
     std::thread::scope(|scope| {
         let threads: Vec<_> = (0..8)
-            .map(|_| scope.spawn(|| bytes_of(&synth.tree_at(42).bark)))
+            .map(|_| scope.spawn(|| bytes_of(&synth.tree_at(42))))
             .collect();
         for thread in threads {
             assert_eq!(thread.join().expect("thread"), alone);
         }
     });
-    assert_ne!(bytes_of(&synth.tree_at(43).bark), alone, "the seed matters");
+    assert_ne!(bytes_of(&synth.tree_at(43)), alone, "the seed matters");
 }
 
 /// FNV-1a, to compare buffers between processes.
@@ -514,7 +595,7 @@ fn the_same_inputs_give_the_same_bytes_in_another_process() {
     let mut synth = Synth::tree();
     synth.flare_count = 5;
     synth.levels[1].disturbance = flat(8.0, 20.0);
-    let ours = format!("{PREFIX}{:016x}", digest(&bytes_of(&synth.tree_at(9).bark)));
+    let ours = format!("{PREFIX}{:016x}", digest(&bytes_of(&synth.tree_at(9))));
     if std::env::var_os(CHILD).is_some() {
         println!("{ours}");
         return;
@@ -559,11 +640,22 @@ fn passing_a_budget_is_a_fallback_naming_it() {
     long.levels[2].segments = u32::MAX;
     assert_eq!(budget(long.generate(1)), Budget::Vertices);
 
+    let mut leafy = Synth::tree();
+    leafy.levels[2].next[2] = 1e9;
+    assert_eq!(budget(leafy.generate(1)), Budget::LeafCards);
+
     let definition = Synth::tree().read().expect("reads").definition;
-    let inputs = TreeInputs {
-        definition: &definition,
-        seed: 1,
+    let inputs = Synth::tree().inputs(&definition, 1);
+    // Leaf cards spend from the same vertex budget as the bark.
+    let bark_only = Synth::tree().tree_at(1).bark.positions.len();
+    let no_room = Limits {
+        vertices: bark_only + 4 * 100 - 1,
+        ..Limits::FULL
     };
+    assert_eq!(
+        budget(generate(&inputs, &Choices::default(), &no_room)),
+        Budget::Vertices
+    );
     let tight = Limits {
         triangles: 100,
         ..Limits::FULL
@@ -583,10 +675,7 @@ fn passing_a_budget_is_a_fallback_naming_it() {
     // And again when a definition read under a looser limit is generated.
     let scene = parse_spt(&deep.bytes()).expect("magic");
     let loose = Definition::read(&scene, 20).expect("reads").definition;
-    let inputs = TreeInputs {
-        definition: &loose,
-        seed: 1,
-    };
+    let inputs = deep.inputs(&loose, 1);
     assert_eq!(
         budget(generate(&inputs, &Choices::default(), &Limits::FULL)),
         Budget::Levels
@@ -607,17 +696,29 @@ fn a_walk_that_stopped_is_a_fallback_naming_the_tag() {
 
 fn assert_finite_or_fallback(synth: &Synth, what: &str) {
     if let Ok(tree) = synth.generate(1) {
-        let mesh = &tree.bark;
-        assert!(
-            mesh.positions.iter().flatten().all(|v| v.is_finite())
-                && mesh.normals.iter().flatten().all(|v| v.is_finite())
-                && mesh.uvs.iter().flatten().all(|v| v.is_finite()),
-            "{what}: a number that is not finite"
-        );
-        assert!(mesh.positions.len() <= Limits::FULL.vertices, "{what}");
-        assert!(mesh.indices.len() <= 3 * Limits::FULL.triangles, "{what}");
-        let in_range = |&i: &u32| (i as usize) < mesh.positions.len();
-        assert!(mesh.indices.iter().all(in_range), "{what}");
+        let (bark, leaves) = (&tree.bark, &tree.leaves);
+        for (positions, normals, uvs, indices) in [
+            (&bark.positions, &bark.normals, &bark.uvs, &bark.indices),
+            (
+                &leaves.positions,
+                &leaves.normals,
+                &leaves.uvs,
+                &leaves.indices,
+            ),
+        ] {
+            assert!(
+                positions.iter().flatten().all(|v| v.is_finite())
+                    && normals.iter().flatten().all(|v| v.is_finite())
+                    && uvs.iter().flatten().all(|v| v.is_finite()),
+                "{what}: a number that is not finite"
+            );
+            let in_range = |&i: &u32| (i as usize) < positions.len();
+            assert!(indices.iter().all(in_range), "{what}");
+        }
+        let vertices = bark.positions.len() + leaves.positions.len();
+        assert!(vertices <= Limits::FULL.vertices, "{what}");
+        let indices = bark.indices.len() + leaves.indices.len();
+        assert!(indices <= 3 * Limits::FULL.triangles, "{what}");
     }
 }
 
@@ -653,6 +754,26 @@ fn hostile_values_never_panic_or_emit_a_non_finite_vertex() {
     let numbers = [
         "0", "-1", "1e30", "-1e30", "3.4e38", "-3.4e38", "1e-45", "1e9",
     ];
+    // The values that are not single words: leaf origins and sizes, quad
+    // corners and the record's `CNAM`.
+    for &f in &floats {
+        for field in 0..4 {
+            let mut synth = flared.clone();
+            match field {
+                0 => synth.leaf_maps[0].origin = [f; 3],
+                1 => synth.leaf_maps.iter_mut().for_each(|m| m.size = [f; 3]),
+                2 => synth.quads = vec![[[f; 2]; 4]; 2],
+                _ => {
+                    synth.leaf = LeafShape {
+                        curvature: f,
+                        min_angle: f,
+                        max_angle: -f,
+                    }
+                }
+            }
+            assert_finite_or_fallback(&synth, &format!("leaf field {field} = {f}"));
+        }
+    }
     let curve_fields: [fn(&mut Level) -> &mut String; 7] = [
         |l| &mut l.disturbance,
         |l| &mut l.gravity,
@@ -670,7 +791,8 @@ fn hostile_values_never_panic_or_emit_a_non_finite_vertex() {
                 "BezierSpline 0 1 0 { 0 }".to_owned(),
                 "not a curve".to_owned(),
             ] {
-                for k in 0..3 {
+                // The leaf block too: its length curve places the cards.
+                for k in 0..4 {
                     let mut synth = flared.clone();
                     *field(&mut synth.levels[k]) = text.clone();
                     assert_finite_or_fallback(&synth, &text);
@@ -689,12 +811,11 @@ fn damaged_files_never_panic() {
         let Ok(read) = Definition::read(&scene, Limits::FULL.levels) else {
             return;
         };
-        let inputs = TreeInputs {
-            definition: &read.definition,
-            seed: 1,
-        };
+        let inputs = Synth::tree().inputs(&read.definition, 1);
         if let Ok(tree) = generate(&inputs, &Choices::default(), &Limits::FULL) {
+            let leaves = &tree.leaves.positions;
             assert!(tree.bark.positions.iter().flatten().all(|v| v.is_finite()));
+            assert!(leaves.iter().flatten().all(|v| v.is_finite()));
         }
     };
     for end in (0..bytes.len()).step_by(7) {
@@ -726,13 +847,375 @@ fn coverage_states_follow_what_the_generator_reads() {
             consumed.push(entry.tag);
         }
     }
-    assert_eq!(consumed, [1014]);
-    // The leaf block's own length curve is parsed, and not yet read.
-    let lengths: Vec<_> = states(&scene)
-        .into_iter()
-        .filter(|(e, _, _)| e.tag == 6004)
-        .map(|(_, state, _)| state)
-        .collect();
+    consumed.sort_unstable();
+    assert_eq!(consumed, [1006, 1014]);
+    // Of the leaf block's curves, only the length (the cards' distance) is
+    // read.
     use ParamState::{Decoded, Provisional};
-    assert_eq!(lengths, [Provisional, Provisional, Provisional, Decoded]);
+    let of = |tag| -> Vec<ParamState> {
+        states(&scene)
+            .into_iter()
+            .filter(|(e, _, _)| e.tag == tag)
+            .map(|(_, state, _)| state)
+            .collect()
+    };
+    assert_eq!(of(6004), [Provisional; 4]);
+    assert_eq!(of(6000), [Provisional, Provisional, Provisional, Decoded]);
+}
+
+// Leaf cards.
+
+/// A card's corners, in the order the mesh stores them: top right, top left,
+/// bottom left, bottom right.
+fn corners(tree: &Tree, card: usize) -> [Vec3; 4] {
+    [0, 1, 2, 3].map(|i| Vec3::from_array(tree.leaves.positions[4 * card + i]))
+}
+
+/// A card's unit vectors to its right and up, and its face normal.
+fn frame(tree: &Tree, card: usize) -> [Vec3; 3] {
+    let [top_right, top_left, bottom_left, _] = corners(tree, card);
+    let right = (top_right - top_left).normalize();
+    let up = (top_left - bottom_left).normalize();
+    [right, up, right.cross(up)]
+}
+
+/// Where a card is attached, from its corners and its map's origin.
+fn anchor(tree: &Tree, synth: &Synth, card: usize) -> Vec3 {
+    let [top_right, top_left, bottom_left, _] = corners(tree, card);
+    let origin = synth.leaf_maps[tree.leaves.cards[card].map].origin;
+    bottom_left + (top_right - top_left) * origin[0] + (top_left - bottom_left) * origin[1]
+}
+
+/// The point on a branch a card hangs from, and the branch's direction there.
+fn site(tree: &Tree, card: usize) -> (Vec3, Vec3) {
+    let card = tree.leaves.cards[card];
+    let branch = &tree.branches[card.branch];
+    let (i, through) = branch.segment_at(card.along);
+    (
+        branch.spine[i].lerp(branch.spine[i + 1], through),
+        branch.direction(i),
+    )
+}
+
+/// A synthetic tree whose cards sit on their branches and do not spin.
+fn pinned_leaves() -> Synth {
+    let mut synth = Synth::tree();
+    synth.levels[3].length = flat(0.0, 0.0);
+    for map in &mut synth.leaf_maps {
+        map.variance = 0.0;
+    }
+    synth
+}
+
+#[test]
+fn the_counted_cards_hang_from_the_last_branch_level_at_their_origin() {
+    let synth = pinned_leaves();
+    let tree = synth.tree_at(4);
+    assert_eq!(tree.leaves.cards.len(), 100);
+    assert_eq!(tree.leaves.positions.len(), 400);
+    assert_eq!(tree.leaves.indices.len(), 600);
+    let mut maps = BTreeSet::new();
+    for (i, card) in tree.leaves.cards.iter().enumerate() {
+        assert_eq!(tree.branches[card.branch].level, 2);
+        assert!((0.0..=1.0).contains(&card.along));
+        maps.insert(card.map);
+        assert!(anchor(&tree, &synth, i).distance(site(&tree, i).0) < 1e-3);
+        // Width and height are the map's fractions of the size, 100.
+        let [top_right, top_left, bottom_left, _] = corners(&tree, i);
+        let size = synth.leaf_maps[card.map].size;
+        assert!((top_right.distance(top_left) - size[0] * 100.0).abs() < 1e-3);
+        assert!((top_left.distance(bottom_left) - size[1] * 100.0).abs() < 1e-3);
+    }
+    assert_eq!(maps.len(), 2, "both maps are used");
+}
+
+#[test]
+fn every_card_triangle_faces_along_the_corner_normals() {
+    let tree = Synth::tree().tree_at(6);
+    let at = |i: u32| Vec3::from_array(tree.leaves.positions[i as usize]);
+    for (card, indices) in tree.leaves.indices.as_chunks::<6>().0.iter().enumerate() {
+        let normals: Vec3 = (0..4)
+            .map(|i| Vec3::from_array(tree.leaves.normals[4 * card + i]))
+            .sum();
+        for triangle in indices.as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(at);
+            assert!((b - a).cross(c - a).dot(normals) > 0.0, "card {card}");
+        }
+    }
+}
+
+/// TREE-GEN-005: the assigned texture region moves texture coordinates and
+/// nothing else.
+#[test]
+fn changing_a_leaf_region_changes_only_card_texture_coordinates() {
+    let base = Synth::tree();
+    let mut other = base.clone();
+    other.quads[0] = TOP_RIGHT;
+    let (a, b) = (base.tree_at(2), other.tree_at(2));
+    assert_eq!(a.bark, b.bark);
+    assert_eq!(a.leaves.positions, b.leaves.positions);
+    assert_eq!(a.leaves.normals, b.leaves.normals);
+    assert_eq!(a.leaves.indices, b.leaves.indices);
+    assert_eq!(a.leaves.cards, b.leaves.cards);
+    for (i, card) in a.leaves.cards.iter().enumerate() {
+        let corners = 4 * i..4 * i + 4;
+        let moved = a.leaves.uvs[corners.clone()] != b.leaves.uvs[corners];
+        assert_eq!(moved, card.map == 0, "card {i} shows map {}", card.map);
+    }
+    // A stored quad counts V from the bottom, the engine from the top: the
+    // top right quarter is at V 0 to a half.
+    let first = a
+        .leaves
+        .cards
+        .iter()
+        .position(|c| c.map == 0)
+        .expect("map 0");
+    assert_eq!(
+        b.leaves.uvs[4 * first..4 * first + 4],
+        [[1.0, 0.0], [0.5, 0.0], [0.5, 0.5], [1.0, 0.5]]
+    );
+}
+
+#[test]
+fn leaf_quads_are_one_per_map_or_none() {
+    let mut synth = Synth::tree();
+    synth.quads.clear();
+    let whole = synth.tree_at(2);
+    assert_eq!(
+        whole.leaves.uvs[..4],
+        [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
+    );
+    synth.quads = vec![LEFT_HALF];
+    assert_eq!(
+        synth.generate(1).expect_err("one quad, two maps"),
+        Fallback::Value { tag: 10002 }
+    );
+}
+
+/// TREE-GEN-007: raising Leaf Curvature leans every corner normal further
+/// from the flat card's, by atan of the value.
+#[test]
+fn leaf_curvature_leans_corner_normals_outward() {
+    let mut synth = pinned_leaves();
+    let mut before = -1.0;
+    for curvature in [0.0f32, 0.5, 2.0, 2.5, 20.0] {
+        synth.leaf.curvature = curvature;
+        let tree = synth.tree_at(8);
+        let face = frame(&tree, 0)[2];
+        for &normal in &tree.leaves.normals[..4] {
+            let normal = Vec3::from_array(normal);
+            let lean = normal.angle_between(face);
+            assert!(
+                (lean - curvature.atan()).abs() < 2e-3,
+                "{curvature}: {lean}"
+            );
+        }
+        let lean = Vec3::from_array(tree.leaves.normals[0]).angle_between(face);
+        assert!(lean > before);
+        before = lean;
+    }
+}
+
+#[test]
+fn a_card_tilts_within_the_records_range_and_faces_away_from_its_branch() {
+    let mut synth = pinned_leaves();
+    synth.leaf.min_angle = 30.0;
+    synth.leaf.max_angle = 70.0;
+    let tree = synth.tree_at(5);
+    for i in 0..tree.leaves.cards.len() {
+        let (_, tangent) = site(&tree, i);
+        let [_, up, normal] = frame(&tree, i);
+        let tilt = up.angle_between(tangent).to_degrees();
+        assert!((29.9..=70.1).contains(&tilt), "{tilt}");
+        // The side of the card's up that leans out of the branch.
+        let outward = (up - tangent * up.dot(tangent)).normalize();
+        assert!(normal.dot(outward) > 0.0);
+    }
+}
+
+/// TREE-GEN-013: a card is fixed in its branch's own frame. Pointing the
+/// branches another way carries their cards with them, unchanged in that
+/// frame; the mesh is static, with nothing for a camera to turn.
+#[test]
+fn a_card_keeps_its_orientation_relative_to_its_branch() {
+    let mut synth = pinned_leaves();
+    for level in &mut synth.levels {
+        level.gravity = flat(0.0, 0.0);
+        level.disturbance = flat(0.0, 0.0);
+    }
+    for map in &mut synth.leaf_maps {
+        map.variance = 0.7;
+    }
+    let mut turned = synth.clone();
+    turned.levels[1].start_angle = flat(110.0, 0.0);
+    let (a, b) = (synth.tree_at(3), turned.tree_at(3));
+    let local = |tree: &Tree, card: usize| {
+        let carrier = &tree.branches[tree.leaves.cards[card].branch];
+        let (i, _) = carrier.segment_at(tree.leaves.cards[card].along);
+        let tangent = carrier.direction(i);
+        let across = carrier.across[i];
+        let side = tangent.cross(across);
+        frame(tree, card).map(|v| Vec3::new(v.dot(tangent), v.dot(across), v.dot(side)))
+    };
+    let mut moved = false;
+    for card in 0..a.leaves.cards.len() {
+        for (x, y) in local(&a, card).into_iter().zip(local(&b, card)) {
+            assert!(x.distance(y) < 1e-3, "card {card}: {x} {y}");
+        }
+        moved |= frame(&a, card)[1].angle_between(frame(&b, card)[1]) > 0.5;
+    }
+    assert!(moved, "the branches did turn");
+}
+
+fn lowest_card(tree: &Tree) -> f64 {
+    let along = tree.leaves.cards.iter().map(|c| f64::from(c.along));
+    along.fold(f64::INFINITY, f64::min)
+}
+
+fn highest_card(tree: &Tree) -> f64 {
+    let along = tree.leaves.cards.iter().map(|c| f64::from(c.along));
+    along.fold(0.0, f64::max)
+}
+
+/// Mean distance of the cards' attach points from their branches, for the
+/// synthetic maps of [`pinned_leaves`].
+fn card_distance(tree: &Tree) -> f64 {
+    let synth = pinned_leaves();
+    let cards = 0..tree.leaves.cards.len();
+    let sum: f32 = cards
+        .map(|i| anchor(tree, &synth, i).distance(site(tree, i).0))
+        .sum();
+    f64::from(sum) / tree.leaves.cards.len() as f64
+}
+
+/// TREE-GEN-002 for the leaf level: each leaf setting moves its property and
+/// leaves the branches and bark byte-identical.
+#[test]
+fn each_leaf_setting_moves_its_property_and_leaves_the_bark_alone() {
+    type Row = (&'static str, fn(&mut Synth), fn(&Tree) -> f64);
+    let rows: [Row; 4] = [
+        (
+            "leaf count (6012)",
+            |s| s.levels[2].next[2] += 40.0,
+            |t| t.leaves.cards.len() as f64,
+        ),
+        (
+            "first leaf placement (6010)",
+            |s| s.levels[2].next[0] += 0.3,
+            lowest_card,
+        ),
+        (
+            "last leaf placement (6011)",
+            |s| s.levels[2].next[1] += 0.3,
+            highest_card,
+        ),
+        (
+            "leaf distance (leaf block 6004)",
+            |s| s.levels[3].length = flat(0.05, 0.0),
+            card_distance,
+        ),
+    ];
+    let mut base = pinned_leaves();
+    base.levels[2].next[1] = 0.6;
+    for (name, raise, measure) in rows {
+        let mut raised = base.clone();
+        raise(&mut raised);
+        let (before, after) = (base.tree_at(7), raised.tree_at(7));
+        let (a, b) = (measure(&before), measure(&after));
+        assert!(b > a + 1e-6, "{name}: {a} -> {b}");
+        assert_eq!(before.bark, after.bark, "{name} changed the bark");
+        assert_eq!(before.branches, after.branches, "{name}");
+    }
+}
+
+/// TREE PRD §3 and TREE-GEN-031.
+#[test]
+fn outcomes_follow_what_is_enabled_and_what_resolves() {
+    let case = |change: fn(&mut Synth)| {
+        let mut synth = Synth::tree();
+        change(&mut synth);
+        synth.generate(1)
+    };
+    let whole = case(|_| {});
+    assert_eq!(Outcome::of(&whole), Outcome::Generated);
+    assert!(whole.expect("tree").omitted.is_empty());
+
+    let no_bark = case(|s| s.textures.bark = false);
+    assert_eq!(Outcome::of(&no_bark), Outcome::Partial);
+    assert_eq!(no_bark.expect("geometry").missing, [Missing::BarkTexture]);
+
+    // No texture to draw leaves with: left out and named, still Generated.
+    let no_sheet = case(|s| s.textures.foliage = false);
+    assert_eq!(Outcome::of(&no_sheet), Outcome::Generated);
+    let no_sheet = no_sheet.expect("tree");
+    assert_eq!(no_sheet.omitted, [Part::Foliage]);
+    assert!(no_sheet.leaves.cards.is_empty());
+
+    // Not called for: nothing is built and nothing is left out.
+    let no_leaves = case(|s| s.levels[2].next[2] = 0.0).expect("tree");
+    assert!(no_leaves.omitted.is_empty() && no_leaves.missing.is_empty());
+    assert!(no_leaves.leaves.cards.is_empty());
+
+    // Enabled, and no card can be placed.
+    let flat_cards = case(|s| s.leaf_maps.iter_mut().for_each(|m| m.size = [0.0; 3]));
+    assert_eq!(flat_cards.expect("tree").missing, [Missing::LeafCards]);
+
+    let fronds = case(|s| {
+        s.fronds_enabled = 1;
+        s.textures.fronds = true;
+    });
+    assert_eq!(Outcome::of(&fronds), Outcome::Partial);
+    assert_eq!(fronds.expect("tree").missing, [Missing::FrondGeometry]);
+    let sourceless = case(|s| s.fronds_enabled = 1);
+    assert_eq!(Outcome::of(&sourceless), Outcome::Generated);
+    assert_eq!(sourceless.expect("tree").omitted, [Part::Fronds]);
+
+    let over = case(|s| s.levels[1].next[2] = 1e9);
+    assert_eq!(Outcome::of(&over), Outcome::Fallback);
+    // A budget the leaves would pass does not matter when they are left out.
+    let left_out = case(|s| {
+        s.levels[2].next[2] = 1e9;
+        s.textures.foliage = false;
+    });
+    assert_eq!(Outcome::of(&left_out), Outcome::Generated);
+}
+
+#[test]
+fn texture_names_resolve_to_the_sources_the_generator_is_told() {
+    let names = Synth::tree().read().expect("reads").textures;
+    let shipped = ["trees\\branches\\bark.dds", "trees\\leaves\\Leaf.dds"];
+    let exists = |p: &str| shipped.contains(&p);
+    let found = names.resolve(Some("Leaf.dds"), &exists);
+    assert_eq!(
+        found.sources(),
+        TextureSources {
+            bark: true,
+            foliage: true,
+            fronds: false
+        }
+    );
+    assert_eq!(found.foliage.tried, ["Leaf.dds", "trees\\leaves\\Leaf.dds"]);
+    assert_eq!(found.fronds.tried.len(), 2, "both folders, no quad");
+    assert!(!names.resolve(None, &exists).sources().foliage);
+    assert!(!names.resolve(Some(""), &exists).sources().foliage);
+
+    // A frond quad on a leaf sheet that resolves is a frond source.
+    let mut with_quad = names.clone();
+    with_quad.frond_quads = 1;
+    let found = with_quad.resolve(Some("Leaf.dds"), &exists);
+    assert!(found.sources().fronds);
+    assert_eq!(found.fronds.tried.len(), 4);
+}
+
+#[test]
+fn a_leaf_map_count_that_does_not_match_its_entries_is_rejected() {
+    let mut synth = Synth::tree();
+    synth.overrides.push((1006, u32::MAX));
+    assert_eq!(
+        synth.generate(1).expect_err("miscounted"),
+        Fallback::Parameter {
+            tag: 4002,
+            level: None
+        }
+    );
 }

@@ -28,7 +28,8 @@ byroredux-core = { workspace = true }
 byroredux-bsa = { workspace = true }
 # `examples/spt_billboard_census.rs` decodes the billboards with the menu DDS reader.
 byroredux-menuxml = { path = "../menuxml" }
-# Its `--split` mode reads which models the masters' `TREE` records name.
+# Its `--split` mode, and `spt_census --coverage`, read the masters' `TREE`
+# records.
 byroredux-plugin = { path = "../plugin" }
 
 [features]

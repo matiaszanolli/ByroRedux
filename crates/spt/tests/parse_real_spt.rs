@@ -22,7 +22,9 @@
 //! (`BYROREDUX_FNV_DATA` / `_FO3_DATA` / `_OBL_DATA`).
 
 use byroredux_bsa::BsaArchive;
-use byroredux_spt::generate::{Choices, Definition, Limits, TreeInputs, generate};
+use byroredux_spt::generate::{
+    Choices, Definition, LeafShape, Limits, TextureSources, TreeInputs, generate,
+};
 use byroredux_spt::parse_spt;
 use std::path::{Path, PathBuf};
 
@@ -101,15 +103,23 @@ fn assert_archive_reads_whole(bsa_path: &Path, label: &str, expected: usize) {
         match Definition::read(&scene, Limits::FULL.levels) {
             Err(fallback) => failures.push(format!("{path}: {fallback}")),
             Ok(read) => {
+                // Every texture source on, so that the leaves are built too.
                 let inputs = TreeInputs {
                     definition: &read.definition,
                     seed: 1,
+                    leaf: LeafShape::default(),
+                    textures: TextureSources {
+                        bark: true,
+                        foliage: true,
+                        fronds: false,
+                    },
                 };
                 // Which outcome is deliberately not looked at.
-                if let Ok(tree) = generate(&inputs, &Choices::default(), &Limits::FULL)
-                    && !tree.bark.positions.iter().flatten().all(|v| v.is_finite())
-                {
-                    failures.push(format!("{path}: a vertex that is not finite"));
+                if let Ok(tree) = generate(&inputs, &Choices::default(), &Limits::FULL) {
+                    let mut vertices = tree.bark.positions.iter().chain(&tree.leaves.positions);
+                    if !vertices.all(|v| v.iter().all(|c| c.is_finite())) {
+                        failures.push(format!("{path}: a vertex that is not finite"));
+                    }
                 }
             }
         }

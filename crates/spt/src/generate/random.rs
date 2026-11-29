@@ -24,6 +24,10 @@ pub(super) enum Use {
     FlareInfluence,
     FlareDistance,
     FlareLength,
+    LeafMap,
+    LeafDistance,
+    LeafTilt,
+    LeafSpin,
 }
 
 fn mix(value: u64) -> u64 {

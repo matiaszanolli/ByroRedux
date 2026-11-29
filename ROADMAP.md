@@ -217,13 +217,13 @@ Music sources come from `cargo run --release -p byroredux-plugin --example music
 
 ### SpeedTree trees
 
-`.spt` decoding (2026-11-28; [per-family and per-file tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. Consumed and Provisional tags are what the generator reads; so far it grows a trunk and branches, and nothing in the engine calls it. One name it reads, the level count, is verified. Across the four archives, about seven in ten Decoded tags are section markers with no value.
+`.spt` decoding and generation (2026-11-29; [per-family, per-file and per-variant tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. Consumed and Provisional tags are what the generator reads; it grows trunk, branches and leaf cards, and nothing in the engine calls it. Two names it reads, the level and leaf-map counts, are verified. About three in four Decoded tags are section markers with no value. Generation coverage counts models whose every variant is Generated: no shape is checked yet.
 
-| Game | Walk coverage | Tags present | Consumed (structural / generator-fit) | Provisional | Decoded | Raw |
-|---|---|---:|---|---|---:|---:|
-| Oblivion, with Shivering Isles | 139 / 139 files | 38 763 | 0.4 % (139 / 0) | 22.2 % | 9 363 | 20 653 |
-| Fallout 3 | 10 / 10 files | 2 839 | 0.4 % (10 / 0) | 23.2 % | 678 | 1 493 |
-| Fallout New Vegas | 10 / 10 files | 2 839 | 0.4 % (10 / 0) | 23.2 % | 678 | 1 493 |
+| Game | Walk coverage | Tags present | Consumed (structural / generator-fit) | Provisional | Decoded | Raw | Generation coverage, models (tuning · held out) |
+|---|---|---:|---|---|---:|---:|---|
+| Oblivion, with Shivering Isles | 139 / 139 files | 38 763 | 0.7 % (278 / 0) | 29.4 % | 8 807 | 18 285 | 60 of 77 · 48 of 62 |
+| Fallout 3 | 10 / 10 files | 2 839 | 0.7 % (20 / 0) | 30.0 % | 638 | 1 330 | 3 of 6 · 3 of 3 |
+| Fallout New Vegas | 10 / 10 files | 2 839 | 0.7 % (20 / 0) | 30.0 % | 638 | 1 330 | 2 of 3 · none held out |
 
 ---
 
@@ -737,7 +737,7 @@ Workspace counts at the Session 121 close (2026-11-28, `18b998998`). The NIF swe
 | Dialogue greeting + force-greet census floors, #5367 (FNV: GREETING/HELLO topics exist, ≥438 greeting DIALs [parser-measured 438], ≥330 Dialogue-procedure PACKs with ≥260 PKDD topics [332/263]) — the source of the dialogue counts in M43's row | `cargo test -p byroredux-plugin --release --test parse_real_esm -- --ignored dialogue_greeting` |
 | **M-LIGHT Lighting fidelity** — settled tiers and pinned-tier ms (Phase 1b, `688f42705`); the L4 tier-3 deficit (A7, Phase 2 exit, `docs/audits/MLIGHT_phase2_exit_A7A8_a89ca367e.tsv`); A15/A16 reference gates | `scripts/m-light-baselines.sh` (per-scene CWD handled; `BYROREDUX_MITSUBA_PYTHON`); `scripts/m-light-gates.sh` (default `--gates A15,A16`; `--gates A7,A8` for the deficit) |
 | Story Manager census floors, #5366 (Skyrim: 571 nodes / 24 event mnemonics / 448 SMQNs / 1191 SM-referenced quests / 441-of-443 sibling integrity, exact; FO4: 311 / 17 count floors) — the source of every SM count claim in M43's row and the live smoke's target chain | `cargo test -p byroredux-plugin --release --test parse_real_esm -- --ignored story_manager` |
-| **SpeedTree decoding** — every figure under §SpeedTree trees (the four vanilla mesh archives named in the example's header) | `cargo run --release -p byroredux-spt --features recon --example spt_census -- --coverage <FNV, FO3, Oblivion and Shivering Isles meshes BSAs>` |
+| **SpeedTree decoding and generation** — every figure under §SpeedTree trees (the three base masters and archives in `crates/spt/src/recon/games.rs`) | `cargo run --release -p byroredux-spt --features recon --example spt_census -- --coverage` |
 
 **Rule**: every "FPS / ms / count" claim in this document must have a
 repro command in this table. `/session-close` refuses edits that add
