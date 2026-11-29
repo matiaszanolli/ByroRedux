@@ -150,18 +150,36 @@ def strip_fences(lines: List[str]) -> List[str]:
         if in_fence:
             out.append("")
             continue
-        line = re.sub(r"<!--.*?-->", "", line)
-        if in_comment:
-            if "-->" not in line:
-                out.append("")
-                continue
-            in_comment = False
-            line = line.split("-->", 1)[1]
-        if "<!--" in line:
-            in_comment = True
-            line = line.split("<!--", 1)[0]
-        out.append(line)
+        visible, in_comment = strip_comments(line, in_comment)
+        out.append(visible)
     return out
+
+
+# Group 1 is set only for a comment opener; a code span is matched so that a
+# `<!--` quoted inside it is passed over.
+COMMENT_OPEN_RE = re.compile(CODE_SPAN_RE.pattern + r"|(<!--)")
+
+
+def strip_comments(line: str, in_comment: bool) -> Tuple[str, bool]:
+    """Drop the HTML comment text from one line, reading left to right, and
+    report whether a comment is still open at its end. Inside a comment only
+    `-->` counts: comments do not nest."""
+    kept: List[str] = []
+    pos = 0
+    while True:
+        if in_comment:
+            end = line.find("-->", pos)
+            if end < 0:
+                break
+            pos, in_comment = end + len("-->"), False
+        else:
+            opener = next((m for m in COMMENT_OPEN_RE.finditer(line, pos) if m.group(1)), None)
+            if opener is None:
+                kept.append(line[pos:])
+                break
+            kept.append(line[pos:opener.start()])
+            pos, in_comment = opener.end(), True
+    return "".join(kept), in_comment
 
 
 def github_slug(heading_text: str) -> str:
@@ -813,6 +831,18 @@ def self_test() -> int:
         got = github_slug(heading)
         if got != want:
             failures.append(f"slug({heading!r}) = {got!r}, want {want!r}")
+
+    for label, lines, want_lines in (
+        ("comment over several lines", ["a <!-- b", "## hidden", "--> c"], ["a ", "", " c"]),
+        ("two comments on a line", ["a <!-- b --> c <!-- d --> e"], ["a  c  e"]),
+        ("opener quoted in code", ["The `<!--` marker.", "## shown"], ["The `<!--` marker.", "## shown"]),
+        ("comment quoted in code", ["Write `<!-- x -->` here."], ["Write `<!-- x -->` here."]),
+        ("opener inside a comment", ["<!-- a", "<!-- b --> c", "## shown"], ["", " c", "## shown"]),
+        ("backtick inside a comment", ["<!-- ` --> a `b`"], [" a `b`"]),
+    ):
+        got_lines = strip_fences(lines)
+        if got_lines != want_lines:
+            failures.append(f"{label}: strip_fences gave {got_lines!r}, want {want_lines!r}")
 
     # The real template, with its placeholders filled the way `/prd new`
     # fills them, must satisfy every structural rule. Only link targets
