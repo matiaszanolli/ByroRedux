@@ -581,10 +581,15 @@ fn spawn_skeleton_unit(
 /// root left at its bind pose added its quarter turn to the clip's, and the body stood sideways
 /// until another clip happened to key the root (#7444). At rest no bone moves in the world.
 fn settle_accumulation_roots(world: &mut World, skel_map: &SkeletonMap) {
-    let pairs: Vec<(EntityId, EntityId)> = skel_map
+    // Names match ignoring case, as `Name`s do: a spawn's map keeps the authored case, a
+    // subtree's comes lowercased from the `StringPool`. Neither differs from another file's,
+    // which is what `name_lookup`'s fallback reports (#2458), so the match is made here (#7466).
+    let by_name: HashMap<String, EntityId> =
+        skel_map.iter().map(|(name, &entity)| (name.to_ascii_lowercase(), entity)).collect();
+    let pairs: Vec<(EntityId, EntityId)> = by_name
         .iter()
         .filter_map(|(name, &root)| {
-            let child = *crate::name_lookup::get_case_insensitive(skel_map, &format!("{name} NonAccum"))?;
+            let child = *by_name.get(&format!("{name} nonaccum"))?;
             (world.get::<Parent>(child).map(|parent| parent.0) == Some(root)).then_some((root, child))
         })
         .collect();
@@ -2340,6 +2345,28 @@ mod tests {
         crate::systems::animation_system(&world, 0.1);
         let turn = world.get::<Transform>(root).unwrap().rotation;
         assert!(turn.angle_between(bind_turn()) < 1e-3, "{turn:?}");
+    }
+
+    /// #7466 — a subtree's name map is lowercased and a spawn's keeps the authored case.
+    /// Both settle, and neither reports a case mismatch between files (#2458).
+    #[test]
+    fn settling_reports_no_case_mismatch_with_either_name_map() {
+        let reported = || crate::name_lookup::FALLBACKS_ON_THIS_THREAD.with(std::cell::Cell::get);
+        let before = reported();
+
+        let (mut world, skeleton, root, _, _) = kf_rig();
+        settle_loaded_subtree(&mut world, skeleton);
+        assert!(world.has::<crate::ragdoll_pose::SettledAccumRoot>(root), "the lowercased map");
+
+        let (mut world, _, root, _, map) = kf_rig();
+        assert!(map.contains_key("Bip01 NonAccum"), "the authored-case map");
+        settle_accumulation_roots(&mut world, &map);
+        assert!(world.has::<crate::ragdoll_pose::SettledAccumRoot>(root));
+
+        assert_eq!(reported(), before);
+        // The count does move for a lookup that needs the fallback.
+        assert!(crate::name_lookup::get_case_insensitive(&map, "bip01 nonaccum").is_some());
+        assert_eq!(reported(), before + 1);
     }
 
     /// The loose-file viewer has no skeleton name map; it settles from the loaded subtree.

@@ -28,6 +28,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 static CASE_FALLBACK_WARNINGS: AtomicU32 = AtomicU32::new(0);
 const MAX_CASE_FALLBACK_WARNINGS: u32 = 20;
 
+#[cfg(test)]
+thread_local! {
+    /// Fallbacks taken on this thread, for tests of lookups that must take none. The warning
+    /// count above is shared with every test running beside them.
+    pub(crate) static FALLBACKS_ON_THIS_THREAD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Look up `name` in `map`, trying an exact match first and falling back
 /// to a case-insensitive scan on miss. Returns `None` if neither finds a
 /// match. Logs a rate-limited warning when the case-insensitive fallback
@@ -43,6 +50,8 @@ where
     let (key, value) = map
         .iter()
         .find(|(k, _)| k.borrow().eq_ignore_ascii_case(name))?;
+    #[cfg(test)]
+    FALLBACKS_ON_THIS_THREAD.with(|taken| taken.set(taken.get() + 1));
     let count = CASE_FALLBACK_WARNINGS.fetch_add(1, Ordering::Relaxed);
     if count < MAX_CASE_FALLBACK_WARNINGS {
         log::warn!(
