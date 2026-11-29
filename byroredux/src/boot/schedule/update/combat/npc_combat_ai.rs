@@ -30,6 +30,8 @@ fn register_npc_combat_ai(scheduler: &mut Scheduler) {
             .reads_resource::<byroredux_physics::PhysicsWorld>()
             .reads_resource::<byroredux_core::character::MeleeDamageConfig>()
             .reads_resource::<byroredux_core::character::CharacterRuleset>()
+            .reads_resource::<crate::components::LoadedCellIndex>()
+            .reads_resource::<crate::limbs::LimbEffects>()
             .reads::<Transform>()
             .writes::<Transform>()
             .reads::<byroredux_core::ecs::components::Dead>()
@@ -41,6 +43,12 @@ fn register_npc_combat_ai(scheduler: &mut Scheduler) {
             .writes::<byroredux_scripting::AiCombatState>()
             // #5017 — an unconscious attacker's combat ends.
             .reads::<byroredux_scripting::ActorControlState>()
+            .reads::<byroredux_scripting::AiSuspended>()
+            .reads::<byroredux_scripting::Bleedout>()
+            .reads_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
+            .reads_resource::<byroredux_scripting::papyrus_demo::PapyrusPlayerEntity>()
+            .reads::<byroredux_core::ecs::components::FormIdComponent>()
+            .reads_resource::<byroredux_core::form_id::FormIdPool>()
             // #4574 — the chase arm reads the authored stride (M42.11).
             .reads::<crate::components::WalkSpeed>()
             // #4703 — each live attacker's ambient package is suspended

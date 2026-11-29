@@ -19,7 +19,6 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
             .reads::<byroredux_scripting::ActivateEvent>()
             .reads::<byroredux_scripting::SceneAliasCandidate>()
             // `IsWeaponSkillType`: the actor's weapon and its skill.
-            .reads::<byroredux_core::ecs::components::EquippedWeapon>()
             .reads_resource::<byroredux_scripting::perk_entry_points::WeaponSkillTable>()
             .reads::<byroredux_core::ecs::components::Dead>()
             // #5043 / #5017 — combatant and unconscious NPCs refuse dialogue.
@@ -106,20 +105,16 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
             // `ScriptVariables`); resources: `CharacterRuleset`, `Globals`,
             // `SceneRegistry`, `HardcoreMode`, `FormIdPool` reads and the
             // `GetRandomPercent` `StoryManagerRng` write.
-            .reads::<byroredux_core::ecs::components::ActorValues>()
             .reads::<byroredux_core::character::CharacterLevel>()
             .reads::<byroredux_core::character::Background>()
-            .reads::<byroredux_core::character::Perks>()
             .reads::<byroredux_core::ecs::components::FactionRanks>()
             .reads::<byroredux_core::character::FactionReputation>()
             .reads::<byroredux_core::ecs::components::EquipmentSlots>()
-            .reads::<byroredux_core::ecs::components::Inventory>()
             .reads::<byroredux_core::ecs::CellRoot>()
             .reads::<byroredux_core::ecs::CellFormId>()
             .reads::<byroredux_scripting::scene::ScenePlayer>()
             .reads::<byroredux_scripting::vm_state::ScriptVariables>()
             .reads_resource::<byroredux_core::character::CharacterRuleset>()
-            .reads_resource::<byroredux_scripting::globals::Globals>()
             .reads_resource::<byroredux_scripting::scene::SceneRegistry>()
             .reads_resource::<byroredux_core::ecs::resources::HardcoreMode>()
             .reads_resource::<byroredux_core::form_id::FormIdPool>()
@@ -352,7 +347,7 @@ fn bridged_script_getter_reads(access: Access) -> Access {
 /// `apply_vehicle_cinematic_effect`: tether, motion-type and cinematic state.
 /// `apply_lock_effect`: `Locked`. `apply_scene_effect`: the scene start/stop
 /// markers. `apply_player_control_effect`: the player-control flags.
-/// `apply_inventory_effect`: the equip-item catalog read.
+/// The inventory family also reaches the item and equipment batches.
 fn fragment_effect_family_access(access: Access) -> Access {
     access
         .writes::<byroredux_scripting::AiCombatState>()
@@ -368,6 +363,23 @@ fn fragment_effect_family_access(access: Access) -> Access {
         .writes::<byroredux_scripting::SceneStopRequest>()
         .writes_resource::<byroredux_scripting::PlayerControlState>()
         .reads_resource::<byroredux_scripting::EquipItemCatalog>()
+        // #7478 — the deeper effect and guard paths.
+        .reads_resource::<byroredux_scripting::ActorValueNames>()
+        .writes::<byroredux_core::ecs::components::ActorValues>()
+        .writes_resource::<byroredux_scripting::Globals>()
+        .reads_resource::<byroredux_scripting::perk_entry_points::PerkEntryTable>()
+        .writes::<byroredux_core::character::Perks>()
+        .reads::<byroredux_core::ecs::components::Children>()
+        .reads::<byroredux_core::ecs::components::Name>()
+        .reads_resource::<byroredux_core::string::StringPool>()
+        .writes::<byroredux_core::ecs::components::Inventory>()
+        .writes::<byroredux_core::ecs::components::EquippedWeapon>()
+        .writes_resource::<byroredux_core::ecs::resources::ItemInstancePool>()
+        .reads_resource::<byroredux_scripting::fragment::LeveledItemLists>()
+        .writes::<byroredux_scripting::EquipmentEventBatch>()
+        .writes::<byroredux_scripting::ItemEventBatch>()
+        .reads_resource::<byroredux_scripting::challenges::ChallengeDefs>()
+        .writes_resource::<byroredux_scripting::challenges::ChallengeState>()
         // Hand Equipment #7398 — `EquipItem` of a shield reads whether it is one.
         .reads_resource::<byroredux_scripting::hands::HandCatalog>()
         // Hand Equipment #7399 — `EquipSpell` readies a spell in the actor's hands.

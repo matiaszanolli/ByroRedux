@@ -28,6 +28,7 @@ pub(super) fn register_combat_input_systems(scheduler: &mut Scheduler) {
             .reads_resource::<ActiveCamera>()
             .reads_resource::<byroredux_physics::PhysicsWorld>()
             .reads_resource::<byroredux_core::character::MeleeDamageConfig>()
+            .reads_resource::<crate::limbs::LimbEffects>()
             .reads_resource::<byroredux_core::character::CharacterRuleset>()
             // BOW-DRW-001 — `bow_in_hand`: a wielded bow is not a melee swing.
             .reads_resource::<byroredux_core::character::BowModel>()

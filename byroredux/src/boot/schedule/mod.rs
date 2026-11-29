@@ -838,18 +838,35 @@ mod system_access_declaration_tests {
     // family files, so it reads the whole directory, not one fragment.
     const FRAGMENT_EFFECTS_SRC: &str = concat!(
         include_str!("../../../../crates/scripting/src/fragment/effects.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/actor_lists.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/actor_values.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/ai_combat.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/deferred.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/evaluate.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/guards.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/inventory.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/location_alias.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/lock.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/messages.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/placement.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/player_control.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/player_stats.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/quest_scoped.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/quest_vars.rs"),
+        include_str!("../../../../crates/scripting/src/fragment/effects/reference_state.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/resolve.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/scene.rs"),
         include_str!("../../../../crates/scripting/src/fragment/effects/vehicle_cinematic.rs"),
     );
+    const EQUIPMENT_SRC: &str = include_str!("../../../../crates/scripting/src/equipment.rs");
+    const CORE_HIERARCHY_SRC: &str = include_str!("../../../../crates/core/src/ecs/hierarchy.rs");
+    const PLAYER_CONTROL_SRC: &str = include_str!("../../../../crates/scripting/src/player_control.rs");
+    const EXTENSION_SYSTEMS_SRC: &str = include_str!("../../extensions/systems.rs");
+    const EXTENSION_CAPTURE_SRC: &str = include_str!("../../extensions/capture.rs");
+    const EXTENSION_COMMANDS_SRC: &str = include_str!("../../extensions/commands.rs");
+    const VM_MOD_EVENTS_SRC: &str = include_str!("../../../../crates/scripting/src/fragment/mod_events.rs");
+    const PAPYRUS_PROVIDER_IR_SRC: &str = include_str!("../../../../crates/scripting/src/papyrus_provider/ir.rs");
+    const BLEEDOUT_SRC: &str = include_str!("../../../../crates/scripting/src/bleedout.rs");
     const SCRIPTING_SCENE_SRC: &str = include_str!("../../../../crates/scripting/src/scene.rs");
     // #5414 — `apply_selection`'s hops out of npc_dialogue.rs: the voice
     // resolver lives in dialogue_voice.rs and the AHEL raise in
@@ -912,35 +929,46 @@ mod system_access_declaration_tests {
     /// listed, so the file nobody wrote down is the one it catches.
     #[test]
     fn condition_src_covers_every_condition_file() {
+        assert_source_covers_directory("CONDITION_SRC", "condition", 7);
+    }
+
+    #[test]
+    fn fragment_effects_src_covers_every_effect_file() {
+        assert_source_covers_directory("FRAGMENT_EFFECTS_SRC", "fragment/effects", 19);
+    }
+
+    fn assert_source_covers_directory(concat_name: &str, directory: &str, minimum_files: usize) {
         let this_file = include_str!("mod.rs");
+        let signature = format!("const {concat_name}: &str = concat!(");
         let (_, concat) = this_file
-            .split_once("const CONDITION_SRC: &str = concat!(")
-            .expect("the CONDITION_SRC concat! must exist");
+            .split_once(&signature)
+            .unwrap_or_else(|| panic!("the {concat_name} concat! must exist"));
         let concat = concat.split_once(");").expect("the concat! is closed").0;
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../crates/scripting/src/condition");
+            .join("../crates/scripting/src")
+            .join(directory);
         let mut dirs = vec![root.clone()];
         let mut checked = 0usize;
         while let Some(dir) = dirs.pop() {
-            for entry in std::fs::read_dir(&dir).expect("condition/ is readable") {
+            for entry in std::fs::read_dir(&dir).expect("the scripting source directory is readable") {
                 let path = entry.expect("readable dir entry").path();
                 if path.is_dir() {
                     dirs.push(path);
                     continue;
                 }
-                let relative = path.strip_prefix(&root).expect("under condition/");
+                let relative = path.strip_prefix(&root).expect("under the scripting source directory");
                 let relative = relative.to_str().expect("UTF-8 path").replace('\\', "/");
                 if !relative.ends_with(".rs") || relative == "tests.rs" {
                     continue;
                 }
                 assert!(
-                    concat.contains(&format!("src/condition/{relative}\")")),
-                    "condition/{relative} is missing from CONDITION_SRC"
+                    concat.contains(&format!("src/{directory}/{relative}\")")),
+                    "{directory}/{relative} is missing from {concat_name}"
                 );
                 checked += 1;
             }
         }
-        assert!(checked >= 7, "expected the condition/ evaluator files, walked {checked}");
+        assert!(checked >= minimum_files, "expected the {directory}/ files, walked {checked}");
     }
 
     /// The nine `add_to_with_access` registrations, each mapped to the
@@ -1166,6 +1194,16 @@ mod system_access_declaration_tests {
         assert_declares_everything_it_acquires(
             &[
                 (COMBAT_AI_SRC, "npc_combat_ai_system_inner"),
+                (COMBAT_SRC, "attack_reach_bu"),
+                (COMBAT_SRC, "attack_damage_against"),
+                (COMBAT_SRC, "wielded_weapon_base_damage"),
+                (COMBAT_SRC, "weapon_ignores_resistance"),
+                (COMBAT_SRC, "attack_cooldown_seconds"),
+                (LIMBS_SRC, "melee_arm_penalty"),
+                (LIMBS_SRC, "locomotion_mult"),
+                (PLAYER_CONTROL_SRC, "collect_unconscious"),
+                (OBSCRIPT_MORE_SRC, "ai_disabled_actors"),
+                (CONDITION_SRC, "resolve_entity_by_global_form_id"),
                 (PERK_ENTRY_POINTS_SRC, "compose_outgoing_damage"),
                 (AI_PACKAGE_SRC, "suspend_ambient_behavior_for_combat"),
             ],
@@ -1365,6 +1403,8 @@ mod system_access_declaration_tests {
             &[
                 (COMBAT_SRC, "combat_input_system"),
                 (CHARACTER_SRC, "player_may_fight"), // #7337
+                (COMBAT_SRC, "attack_damage_against"),
+                (LIMBS_SRC, "melee_arm_penalty"),
                 // A gun's shot (`fire_player_gun`, which spends ammo through `remove_items`) and a sneak
                 // strike (`sneak_strike` → `unaware_of_player`).
                 (COMBAT_SRC, "fire_player_gun"),
@@ -1445,12 +1485,40 @@ mod system_access_declaration_tests {
                 // past the callee walk's depth, and every `flush_*` takes its own
                 // resource write. Listed so the walk starts at the flush.
                 (FRAGMENT_EFFECTS_SRC, "apply_at_depth"),
+                // #7478 — the family dispatcher and guard each start a deeper
+                // walk. The event batches and subtree collector cross files.
+                (FRAGMENT_EFFECTS_SRC, "apply_effect"),
+                (FRAGMENT_EFFECTS_SRC, "evaluate_guard"),
+                (EQUIPMENT_SRC, "emit_equipment_changes"),
+                (EQUIPMENT_SRC, "emit_item_transfers"),
+                (CHALLENGES_SRC, "note"),
+                (CORE_HIERARCHY_SRC, "collect_subtree_breadth_first"),
                 (SCRIPTING_SCENE_SRC, "mark_scene_actor_bindings_dirty"),
                 (DIALOGUE_VOICE_SRC, "play_line_voice"),
                 (STORY_EVENTS_SRC, "raise_hello_story_event"),
                 (CONDITION_SRC, "evaluate_function"),
             ],
             "make_npc_dialogue_selection_system",
+        );
+    }
+
+    #[test]
+    fn extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands() {
+        assert_declares_everything_it_acquires(
+            &[
+                (EXTENSION_SYSTEMS_SRC, "extension_custom_event_dispatch_system"),
+                (EXTENSION_CAPTURE_SRC, "capture_spatial_snapshot"),
+                (VM_MOD_EVENTS_SRC, "queue_vm_mod_event"),
+                (PAPYRUS_PROVIDER_IR_SRC, "queue_papyrus_mod_event"),
+                (EXTENSION_COMMANDS_SRC, "apply_pending_world_commands"),
+                // Actor-value commands can cause bleedout or a live death.
+                (BLEEDOUT_SRC, "spare_from_death"),
+                (COMBAT_SRC, "queue_dead_actor_reconciliation"),
+                (STORY_EVENTS_SRC, "raise_kill_story_event"),
+                (STORY_MANAGER_SRC, "raise_story_event"),
+                (OBSCRIPT_STATE_SRC, "note_death"),
+            ],
+            "extension_custom_event_dispatch_system",
         );
     }
 }
