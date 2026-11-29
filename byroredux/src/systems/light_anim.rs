@@ -221,6 +221,7 @@ mod tests {
 
     fn light_data(flags: u32, fov_degrees: f32) -> byroredux_plugin::esm::cell::LightData {
         byroredux_plugin::esm::cell::LightData {
+            time_secs: -1,
             radius: 512.0,
             color: [1.0, 1.0, 1.0],
             flags,

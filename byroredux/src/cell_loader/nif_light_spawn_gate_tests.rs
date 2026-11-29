@@ -688,6 +688,7 @@ fn spawn_nif_lights_consumes_the_canonical_ligh_falloff_lane() {
     use byroredux_plugin::esm::reader::GameKind;
 
     let ligh = byroredux_plugin::esm::cell::LightData {
+        time_secs: -1,
         radius: 300.0,
         color: [1.0, 0.9, 0.7],
         flags: 0,

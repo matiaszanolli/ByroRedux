@@ -3574,8 +3574,8 @@ fn authored_weapon_slots_control_player_equips_and_starting_inventory() {
     assert!(template.equipment.weapon.is_none() && template.equipped_weapon.is_none());
 }
 
-/// Hand Equipment #7399 — a torch from the menu takes the left hand (off the dagger held there), and a
-/// held torch lights its surroundings (Q3). The light goes out when the torch is put away or its holder despawns.
+/// Hand Equipment #7399 — a menu-equipped torch takes the left hand, follows its bone,
+/// and consumes just the equipped copy at burnout.
 #[test]
 fn a_held_torch_takes_the_left_hand_and_lights_it() {
     use byroredux_core::ecs::{GlobalTransform, LightSource};
@@ -3590,6 +3590,7 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
         let inventory = inventory.get_mut(player).unwrap();
         inventory.push(ItemStack::new(DAGGER, 1)); // 3
         inventory.push(ItemStack::new(TORCH, 1)); // 4
+        inventory.push(ItemStack::new(TORCH, 2)); // 5
     }
     {
         let mut catalog = world.resource_mut::<InventoryCatalog>();
@@ -3624,6 +3625,7 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
             model_path: String::new(),
             record_type: byroredux_plugin::record::RecordType::LIGH,
             light_data: Some(byroredux_plugin::esm::cell::LightData {
+                time_secs: 2,
                 radius: 512.0,
                 color: [1.0, 0.6, 0.3],
                 flags: 2,
@@ -3661,23 +3663,56 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
     assert_eq!(codes(&world), (11, 1), "the torch takes the dagger's hand; the sword stays");
     assert!(byroredux_scripting::hands::torch_out(&world, player));
 
-    crate::held_torch::held_torch_light_system(&mut world);
+    crate::held_torch::held_torch_light_system(&mut world, 0.0);
     assert_eq!(lights(&world), 1, "the held torch lights");
     let light = world.query::<LightSource>().unwrap().iter().next().unwrap().0;
     let at = world.get::<GlobalTransform>(light).unwrap().translation;
     assert!(at.distance(byroredux_core::math::Vec3::new(1000.0, 0.0, 0.0)) < 200.0, "at its holder: {at:?}");
-    crate::held_torch::held_torch_light_system(&mut world);
+    let bone = world.spawn();
+    let first_pose = byroredux_core::math::Vec3::new(1030.0, 20.0, 50.0);
+    let next_pose = byroredux_core::math::Vec3::new(1020.0, 30.0, 70.0);
+    let set_bone_pose = |world: &mut World, position| {
+        world.insert(bone, GlobalTransform::new(position, byroredux_core::math::Quat::IDENTITY, 1.0));
+    };
+    set_bone_pose(&mut world, first_pose);
+    world.insert(player, crate::npc_spawn::NpcSkeletonBones(
+        [(std::sync::Arc::from("NPC L Hand [LHnd]"), bone)].into(),
+    ));
+    crate::held_torch::held_torch_light_system(&mut world, 0.75);
+    assert_eq!(world.get::<GlobalTransform>(light).unwrap().translation, first_pose);
+    set_bone_pose(&mut world, next_pose);
+    crate::held_torch::held_torch_light_system(&mut world, 0.0);
     assert_eq!(lights(&world), 1, "one light, not one per frame");
+    assert_eq!(world.get::<GlobalTransform>(light).unwrap().translation, next_pose);
 
     assert_eq!(apply_action(&mut world, ToggleEquip { index: 4 }), MutationResult::Unequipped);
     assert_eq!(codes(&world), (0, 1));
-    crate::held_torch::held_torch_light_system(&mut world);
+    crate::held_torch::held_torch_light_system(&mut world, 0.0);
     assert_eq!(lights(&world), 0, "a torch put away puts its light out");
 
+    assert_eq!(apply_action(&mut world, ToggleEquip { index: 5 }), MutationResult::Equipped);
+    crate::held_torch::held_torch_light_system(&mut world, 0.75);
+    crate::held_torch::held_torch_light_system(&mut world, 1.5);
+    crate::held_torch::held_torch_light_system(&mut world, 0.0);
+    assert_eq!(codes(&world), (11, 1), "a new equip starts a full timer and pause spends no time");
+    crate::held_torch::held_torch_light_system(&mut world, 0.5);
+    assert_eq!(codes(&world), (0, 1), "burnout frees the left hand even with more copies in the row");
+    assert_eq!(lights(&world), 0);
+    {
+        let inventory = world.get::<Inventory>(player).unwrap();
+        assert_eq!(inventory.items[4].count, 1, "the unequipped row stays untouched");
+        assert_eq!(inventory.items[5].count, 1, "one copy in the equipped row was consumed");
+    }
+
     assert_eq!(apply_action(&mut world, ToggleEquip { index: 4 }), MutationResult::Equipped);
-    crate::held_torch::held_torch_light_system(&mut world);
+    crate::held_torch::held_torch_light_system(&mut world, 0.0);
+    crate::held_torch::held_torch_light_system(&mut world, 1.5);
+    crate::held_torch::reset_held_torch_lights(&mut world);
+    assert_eq!(lights(&world), 0, "a live load discards the outgoing light and clock");
+    crate::held_torch::held_torch_light_system(&mut world, 0.0);
+    crate::held_torch::held_torch_light_system(&mut world, 1.5);
     assert_eq!(lights(&world), 1);
     world.despawn(player);
-    crate::held_torch::held_torch_light_system(&mut world);
+    crate::held_torch::held_torch_light_system(&mut world, 0.0);
     assert_eq!(lights(&world), 0, "a despawned holder's torch goes out");
 }

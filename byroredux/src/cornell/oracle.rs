@@ -624,6 +624,7 @@ pub(crate) fn setup_cornell_oracle_scene(
         let geometry = if spot {
             crate::light_translate::translate_light(
                 &byroredux_plugin::esm::cell::LightData {
+                    time_secs: -1,
                     radius: 8.0,
                     color: [1.0; 3],
                     flags: 0x4000,

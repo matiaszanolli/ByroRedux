@@ -1,8 +1,8 @@
 # Hand Equipment — Product Requirements
 
-**Status**: ACTIVE (2026-11-24). Revision 19 records Skyrim's live block damage check. See §12 for the revision history.
+**Status**: SHIPPED (2026-11-29). Revision 20 records acceptance and issue closure. Revision 21 records the torch follow-up. See §12 for the revision history.
 
-**Tracking**: #7397 (parent and follow-ups), #7398 (Phase 1), #7399 (Phase 2). Revision 3 records the initial Phase 0 work.
+**Tracking**: #7397 (parent and Phase 3), #7398 (Phase 1), #7399 (Phase 2), #7402 (NPC dual wield), #7403 (oil-pool script). All closed. Revision 3 records the initial Phase 0 work.
 
 **Scope**: what each of an actor's two hands holds in Skyrim — a weapon, a shield, a torch, a spell or
 nothing — as the plugin data says it may, kept per actor, saved, and read by the scripts, conditions
@@ -191,7 +191,7 @@ Pre-implementation baseline on 2026-11-23 (`66668ed4b`). See the
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
 | 1 | Casting can use a spell equipped in a hand ([CK EquipSpell](https://ck.uesp.net/wiki/EquipSpell_-_Actor)) | The hand exposes the equipped spell to readers. Casting is assigned to the separate design in NG1. | None | A mod can read the hand's spell before per-hand casting is available. HND-READ-005. |
-| 2 | Temporary carried lights have an authored duration ([CK Light](https://ck.uesp.net/wiki/Light)) | A point light follows the actor at a fixed offset and lasts while the torch is held. See [design §3](../engine/hand-equipment.md#3-state). | None | The light can drift from the hand pose or last longer than in the original. Q3 and the torch-light check in §7.2 cover the current behavior. |
+| 2 | Temporary carried lights have an authored duration ([CK Light](https://ck.uesp.net/wiki/Light)) | The light follows the animated left hand and expires at the authored time. It uses an actor-relative offset if the rig lacks the hand bone. See [design §3](../engine/hand-equipment.md#3-state). | None | Loading a save starts a fresh timer for an equipped torch. Q3 and the torch-light check in §7.2 cover the current behavior. |
 | 3 | Original NPC hand choices and automatic torch use are Phase 0 verification items when parity is required | The [design's loadout rule](../engine/hand-equipment.md#2-npc-hands-hnd-state-003) supplies predictable hands. NPCs equip torches through scripts. | None | An NPC can choose different equipment or leave a dark area unlit. HND-STATE-003. |
 
 ---
@@ -223,7 +223,7 @@ and VM fixtures use synthetic forms and can run without game data.
 | Authored slots | Run `skyrim_hand_slots_shields_and_two_handers_decode_from_the_official_load_order` in the `byroredux` binary tests with `--ignored` and the Skyrim SE masters. Run `authored_weapon_slots_control_player_equips_and_starting_inventory` and `skyrim_spell_override_resolves_its_authored_equip_slot` for the synthetic cases. | The official load order resolves the expected slots. The spell override and a weapon resolve the same remapped `EQUP` slot. HND-SLOT-006. |
 | Save restoration | Run `skyrim_held_weapon_and_spell_survive_a_changed_plugin_slot` in the `byroredux` binary tests. The fixture uses the disk save/load commands and the live overlay on a rebuilt player with a changed plugin order. | Both hands recover the same records under their new FormIDs, and the left hand still indexes the original inventory stack. HND-STATE-002. |
 | Cell eviction | Run `skyrim_npc_hands_survive_cell_eviction` in the `byroredux` binary tests. The synthetic cell uses the production eviction and placement-restore steps. | The same placed reference resolves to a fresh actor with the original right-hand spell and the left-hand weapon at its restored inventory index. HND-STATE-004. |
-| Torch light | Run `a_held_torch_takes_the_left_hand_and_lights_it` in the `byroredux` binary tests. | A torch equips to the left, supplies one light while held, and removes that light when it leaves the hand. Q3. |
+| Torch light | Run `a_held_torch_takes_the_left_hand_and_lights_it` in the `byroredux` binary tests and `parse_ligh_preserves_authored_torch_time` in the plugin crate. | One light follows the animated left hand, with an offset for bodies without the bone. A positive authored duration counts down during simulation. Burnout consumes one copy and frees the left hand. Unequip and despawn remove the light, and re-equipping or loading starts a fresh timer. Q3. |
 | NPC dual-wield flags | Run `skyrim_npc_dual_wield_requires_both_flags_and_a_free_left_hand`. Run the official-load-order fixture in the authored slots row to check the decoded race and combat style data. | Across all four flag combinations, the right-hand weapon stays consistent and the second weapon appears only with both flags set. A shield, two-handed primary, or missing second copy prevents a second weapon. HND-STATE-003. |
 | Block guard | Run `skyrim_block_guard_uses_canonical_hands` in the `byroredux` binary tests and [the Skyrim block smoke](../smoke-tests/skyrim-block.sh). | A left shield takes priority over a right-hand weapon. At Block 100, Mikael's dagger hit loses 55% to the Iron Shield and 32% to the sword or torch, before armor. Bare hands apply no block reduction. HND-READ-004. |
 | Live oil-pool ignition | Run [`skyrim-oil-pool.sh`](../smoke-tests/skyrim-oil-pool.sh). Each fresh Skyrim SE session walks through `BleakFallsBarrow01` reference `0009B0DE` with a torch or sword equipped and zero active magic effects. | The stock torch trial stays undamaged. With the equipment check enabled, the torch advances the pool through stages 1–3 and requests its authored explosion, and the sword leaves the pool undamaged. The torch trial verifies the authored reset branch restores stage −1. |
@@ -296,6 +296,25 @@ classification, and the equipment transitions through the menu and Papyrus (HND-
 HND-SLOT-002, HND-STATE-003, HND-STATE-004, HND-READ-004, HND-SLOT-006, and HND-STATE-002,
 revisions 8–15).
 
+### Closeout verification (2026-11-29)
+
+The live checks used the release engine built at `ff7af190c` and locally
+installed Skyrim SE data on a virtual X11 display.
+
+| Check | Result |
+|---|---|
+| Hand-state fixtures and official masters | Eight engine fixtures passed. The authored-slot check passed with game data required. |
+| Papyrus library and Skyrim census | The scripting library tests passed. The oil-pool, explosive-gas and weapon-rack activation families were admitted. The hand-reader cohort and its unrelated blockers match the [published ROADMAP results](../../ROADMAP.md#compatibility-matrix). |
+| Live block | All four trials passed: shield, sword, torch and bare hands. |
+| Live oil pool | The stock torch and enabled sword left the pool undamaged. The enabled torch advanced the authored destruction stages and the script reset the pool. |
+| Live equipment and save round trip | At Whiterun's Bannered Mare, the inventory actions equipped two swords independently, replaced the left sword with a shield, equipped a bow across both hands, then equipped a torch in the left hand. After unequip and live reload, the torch returned to the left hand. |
+
+The owner confirmed Phase 2 closure against the held-light behavior shipped at the time.
+Revision 21 covers the authored burn duration requested in #7399 and the hand-bone attachment.
+The follow-up ran at the Bannered Mare with a temporary plugin overriding `Torch01` to five
+seconds. Two successive equips each consumed one copy and freed the left hand. The automated
+fixture verified the light's movement with the hand bone and the fresh timer on live-load reset.
+
 ---
 
 ## 10. Decisions required
@@ -349,3 +368,5 @@ revisions 8–15).
 | 17 | 2026-11-24 | Implemented placed-destructible `ObjectReference.Reset` and admitted all 734 oil-pool attachments. Skyrim SE coverage reaches 17,089 of 19,412 scripted references (88.0%). The live gate crosses the model phantom and observes authored burn stages and reset with a torch. The sword control and stock torch run leave the pool undamaged. | — |
 | 18 | 2026-11-24 | Published the unique hand-reader baseline cohort and remaining VM blockers in the ROADMAP compatibility matrix. The revision 16 and 17 census totals count raw rows, including repeated VMAD attachments. | — |
 | 19 | 2026-11-24 | Installed Skyrim's CHARAL block model and verified shield, sword, torch and bare-hand mitigation against live frontal hits. | — |
+| 20 | 2026-11-29 | SHIPPED. Rechecked the slot, inventory, save, scripting, block and oil-pool gates. The owner confirmed the §7.2 held-light scope for closure, with authored burn time carried as follow-up. Closed #7397, #7399, #7402 and #7403. | — |
+| 21 | 2026-11-29 | Held torch lights follow the animated left hand and burn for the winning LIGH record's duration. Burnout consumes one equipped copy. Equip and live reload start fresh timers using the existing save format. | — |

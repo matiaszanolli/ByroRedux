@@ -486,7 +486,10 @@ BSAnimNote / BSAnimNotes with IK hints · skeletal skinning end-to-end
 (#178) · M29 skinning chain verification · M29.5 GPU bone-palette compute
 (Session 40) · M41.0 FaceGen heads (2026-05-05) · M41 NPC spawning —
 T-pose humanoids at REFR positions (2026-05-07), outfits via OTFT + LVLI
-equip (2026-05-11).
+equip (2026-05-11) · Skyrim [Hand Equipment](docs/prd/hand-equipment.md) shipped
+(2026-11-29, #7397), including saved hand state, NPC dual-wield loadouts,
+Papyrus readers, block and oil-pool checks. Held torches follow the animated
+left hand and burn for their authored duration.
 
 **RT renderer**
 M22 RT-first multi-light (SSBO lights, ray-query shadows, RT

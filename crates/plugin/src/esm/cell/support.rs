@@ -266,6 +266,7 @@ pub(crate) fn build_static_object_from_subs(
                 // #6795 — the god-ray one is a separate field at byte 52, present from the 56-byte FO4 forms.
                 let god_rays_near_clip = (sub.data.len() >= 56).then(|| read_f32(52));
                 light_data = Some(LightData {
+                    time_secs: i32::from_le_bytes([sub.data[0], sub.data[1], sub.data[2], sub.data[3]]),
                     radius,
                     color: [r, g, b],
                     flags,
@@ -379,6 +380,7 @@ pub(crate) fn build_static_object_from_subs(
                     0
                 };
                 light_data = Some(LightData {
+                    time_secs: i32::from_le_bytes([sub.data[0], sub.data[1], sub.data[2], sub.data[3]]),
                     radius,
                     color: [r, g, b],
                     flags,

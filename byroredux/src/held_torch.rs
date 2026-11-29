@@ -1,88 +1,210 @@
-//! Hand Equipment (#7399, the owner's decision Q3): a torch held in a hand lights its surroundings, as a
-//! carried light does (CK *Light*: "Time determines how long temporary lights, such as carried torches,
-//! last"; the light is the LIGH's own radius, colour and falloff, translated as a placed light's are).
-//!
-//! One point light per actor holding a torch, with [`HeldTorchLight`] on the light entity: spawned
-//! when a torch comes into a hand, moved with the actor every frame, despawned when the torch leaves the
-//! hand or the actor is gone. The light sits at the actor's left side at hand height (an engine rule:
-//! the hand bone is not followed yet). The torch's burn time is not modelled.
+//! Carryable Skyrim lights follow the animated hand and burn for their authored time.
 
-use byroredux_core::ecs::components::EquipmentSlots;
+use byroredux_core::ecs::components::{EquipmentSlots, Inventory, InventoryIndex};
+use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::Component;
 use byroredux_core::ecs::{EntityId, GlobalTransform, LightSource, Transform, World};
-use byroredux_core::math::Vec3;
-use byroredux_scripting::hands::{hand_item, Hand, HandItem};
+use byroredux_core::math::{Quat, Vec3};
+use byroredux_scripting::hands::{Hand, HandItem, hand_item};
+use byroredux_scripting::{
+    EquipmentChange, ItemTransfer, emit_equipment_changes, emit_item_transfers,
+};
 use rustc_hash::FxHashMap;
 
-/// Where the light sits in the actor's frame, in Bethesda units: to its left and at hand height (Z up).
-const HAND_OFFSET: Vec3 = Vec3::new(-20.0, 10.0, 100.0);
+const LEFT_HAND_BONE: &str = "NPC L Hand [LHnd]";
+/// Actor-local Bethesda-unit offset for a body without a resolved hand bone.
+const FALLBACK_HAND_OFFSET: Vec3 = Vec3::new(-20.0, 10.0, 100.0);
 
-/// The light of the torch an actor holds. Runtime only (`NOT_SAVED_BY_DESIGN`): re-derived from the
-/// saved hands every frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Derived emitter and the timer for this uninterrupted equip.
+/// A live save load clears the outgoing lights and starts fresh timers.
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct HeldTorchLight {
     holder: EntityId,
-    /// The torch's base FormID: another torch brings its own light.
     torch: u32,
+    index: InventoryIndex,
+    remaining_secs: Option<f64>,
 }
 
 impl Component for HeldTorchLight {
     type Storage = SparseSetStorage<Self>;
 }
 
-/// Keep one light on each actor holding a torch, and none elsewhere.
-pub(crate) fn held_torch_light_system(world: &mut World) {
+/// Keep one light per holder. `dt` is zero while simulation is paused.
+pub(crate) fn held_torch_light_system(world: &mut World, dt: f32) {
     // Who holds a torch now (only an occupied left hand can).
     let candidates: Vec<EntityId> = world
         .query::<EquipmentSlots>()
-        .map(|slots| slots.iter().filter(|(_, slots)| slots.left_hand.is_some()).map(|(entity, _)| entity).collect())
+        .map(|slots| {
+            slots
+                .iter()
+                .filter(|(_, slots)| slots.left_hand.is_some())
+                .map(|(entity, _)| entity)
+                .collect()
+        })
         .unwrap_or_default();
-    let mut holders: FxHashMap<EntityId, (u32, Option<EntityId>)> = candidates
+    let mut holders: FxHashMap<_, _> = candidates
         .into_iter()
         .filter_map(|actor| match hand_item(world, actor, Hand::Left) {
-            HandItem::Torch { base, .. } => Some((actor, (base, None))),
+            HandItem::Torch { base, index } => Some((actor, (base, index, None))),
             _ => None,
         })
         .collect();
     let lit: Vec<(EntityId, HeldTorchLight)> = world
         .query::<HeldTorchLight>()
-        .map(|lights| lights.iter().map(|(entity, light)| (entity, *light)).collect())
+        .map(|lights| {
+            lights
+                .iter()
+                .map(|(entity, light)| (entity, *light))
+                .collect()
+        })
         .unwrap_or_default();
-    for (entity, light) in lit {
-        match holders.get_mut(&light.holder) {
-            Some((torch, slot @ None)) if *torch == light.torch => *slot = Some(entity),
-            _ => world.despawn(entity),
+    for (entity, mut light) in lit {
+        let Some((torch, index, slot @ None)) = holders.get_mut(&light.holder) else {
+            world.despawn(entity);
+            continue;
+        };
+        if (*torch, *index) != (light.torch, light.index) {
+            world.despawn(entity);
+            continue;
         }
+        if dt.is_finite()
+            && dt > 0.0
+            && let Some(remaining) = &mut light.remaining_secs
+        {
+            *remaining -= f64::from(dt);
+            if *remaining <= 0.0 {
+                burn_out(world, light);
+                world.despawn(entity);
+                holders.remove(&light.holder);
+                continue;
+            }
+            world.insert(entity, light);
+        }
+        *slot = Some(entity);
     }
-    for (actor, (torch, current)) in holders {
+    for (actor, (torch, index, current)) in holders {
         let light = match current {
             Some(light) => light,
             None => {
-                let Some(source) = torch_light(world, torch) else {
+                let Some((source, remaining_secs)) = torch_light(world, torch) else {
                     continue;
                 };
                 let light = world.spawn();
                 world.insert(light, source);
-                world.insert(light, HeldTorchLight { holder: actor, torch });
+                world.insert(
+                    light,
+                    HeldTorchLight {
+                        holder: actor,
+                        torch,
+                        index,
+                        remaining_secs,
+                    },
+                );
                 light
             }
         };
-        let Some(at) = world.get::<GlobalTransform>(actor).map(|transform| transform.translation + transform.rotation * HAND_OFFSET)
-        else {
+        let Some(at) = hand_position(world, actor) else {
             continue;
         };
-        world.insert(light, Transform::new(at, byroredux_core::math::Quat::IDENTITY, 1.0));
-        world.insert(light, GlobalTransform::new(at, byroredux_core::math::Quat::IDENTITY, 1.0));
+        world.insert(light, Transform::from_translation(at));
+        world.insert(light, GlobalTransform::new(at, Quat::IDENTITY, 1.0));
+    }
+}
+
+fn hand_position(world: &World, actor: EntityId) -> Option<Vec3> {
+    let hand = world
+        .get::<crate::npc_spawn::NpcSkeletonBones>(actor)
+        .and_then(|bones| bones.0.get(LEFT_HAND_BONE).copied());
+    hand.and_then(|bone| {
+        world
+            .get::<GlobalTransform>(bone)
+            .map(|pose| pose.translation)
+    })
+    .or_else(|| {
+        world
+            .get::<GlobalTransform>(actor)
+            .map(|pose| pose.translation + pose.rotation * FALLBACK_HAND_OFFSET)
+    })
+}
+
+fn burn_out(world: &World, light: HeldTorchLight) {
+    // Consume the equipped copy even when a different row carries this same base form.
+    // Keep the row ordered so other inventory indices stay valid.
+    let released_instance = {
+        let Some((mut inventories, mut equipment)) =
+            world.query_2_mut_mut::<Inventory, EquipmentSlots>()
+        else {
+            return;
+        };
+        let (Some(inventory), Some(slots)) = (
+            inventories.get_mut(light.holder),
+            equipment.get_mut(light.holder),
+        ) else {
+            return;
+        };
+        let Some(stack) = inventory.items.get_mut(light.index.0 as usize) else {
+            return;
+        };
+        if slots.left_hand != Some(light.index)
+            || stack.base_form_id != light.torch
+            || stack.count == 0
+        {
+            return;
+        }
+        stack.count -= 1;
+        slots.unequip_left_hand();
+        if stack.count == 0 {
+            stack.instance.take()
+        } else {
+            None
+        }
+    };
+    if let Some(instance) = released_instance
+        && let Some(mut pool) = world.try_resource_mut::<ItemInstancePool>()
+    {
+        pool.release(instance);
+    }
+    emit_equipment_changes(
+        world,
+        light.holder,
+        [EquipmentChange {
+            item_form_id: light.torch,
+            equipped: false,
+        }],
+    );
+    emit_item_transfers(
+        world,
+        light.holder,
+        [ItemTransfer {
+            item_form_id: light.torch,
+            count: 1,
+            added: false,
+            stolen: false,
+        }],
+    );
+}
+
+/// Discard outgoing emitters and clocks after a successful live save load.
+pub(crate) fn reset_held_torch_lights(world: &mut World) {
+    let lights: Vec<_> = world
+        .query::<HeldTorchLight>()
+        .map(|lights| lights.iter().map(|(entity, _)| entity).collect())
+        .unwrap_or_default();
+    for light in lights {
+        world.despawn(light);
     }
 }
 
 /// The point light of the carried LIGH `torch`, as a placed light of the same record is translated.
-fn torch_light(world: &World, torch: u32) -> Option<LightSource> {
+fn torch_light(world: &World, torch: u32) -> Option<(LightSource, Option<f64>)> {
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
-    let data = index.0.cells.statics.get(&torch)?.light_data.clone()?;
-    let falloff = crate::light_translate::canonical_light_falloff_exponent(index.0.game, data.falloff_exponent);
-    Some(LightSource::from_legacy_world_units(
+    let data = index.0.cells.statics.get(&torch)?.light_data.as_ref()?;
+    let falloff = crate::light_translate::canonical_light_falloff_exponent(
+        index.0.game,
+        data.falloff_exponent,
+    );
+    let source = LightSource::from_legacy_world_units(
         data.radius,
         data.color,
         data.flags,
@@ -91,5 +213,7 @@ fn torch_light(world: &World, torch: u32) -> Option<LightSource> {
         [0.0; 3],
         0.0,
         0,
-    ))
+    );
+    let duration = (data.time_secs > 0).then_some(f64::from(data.time_secs));
+    Some((source, duration))
 }

@@ -878,6 +878,7 @@ pub fn execute_pending_save_loads(
     // player entering it against the outgoing session's visits and clock.
     byroredux_scripting::obscript_state::discard_pending_cell_resets(world);
     discard_outgoing_session_requests(world);
+    crate::held_torch::reset_held_torch_lights(world);
     // LMC-UI-002 — discard the outgoing session's menus and their helper state.
     // Config scripts register again through OnGameReload against the restored quests.
     crate::mcm_files::reset_session(world);

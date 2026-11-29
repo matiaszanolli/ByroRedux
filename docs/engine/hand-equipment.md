@@ -1,7 +1,7 @@
 # Hand Equipment — Design
 
-**Status**: Phase 2 implementation landed (2026-11-24). The active
-[Hand Equipment PRD](../prd/hand-equipment.md) tracks acceptance and remaining Skyrim work.
+**Status**: Shipped (2026-11-29). The
+[Hand Equipment PRD](../prd/hand-equipment.md) records the Skyrim acceptance checks.
 
 ## 1. What the data says
 
@@ -128,9 +128,15 @@ Every equip goes through it:
 re-derived whenever the menu path changes the right weapon, and dropped every frame when it names a
 weapon the slots no longer wield (a script's spell readied over it).
 
-A held torch lights its surroundings (Q3): `held_torch_light_system` keeps one point light, the LIGH's
-own radius, colour and falloff, at the holder's left side at hand height. It despawns the light when
-the torch leaves the hand. The hand bone is not followed, and the torch's burn time is not modelled.
+A held torch lights its surroundings (Q3). `held_torch_light_system` places a single point light
+with the LIGH's radius, colour and falloff at the animated `NPC L Hand [LHnd]` bone after transform
+propagation. Bodies without that bone use the actor-local offset on the left side at hand height.
+
+The winning LIGH record's signed `DATA` time sets the burn duration in simulation seconds. A
+nonpositive duration leaves the torch lit while equipped. At expiry, the system consumes one copy
+from the equipped inventory row, clears the left hand and removes the light. The light also goes
+out on unequip or holder despawn. Equipping again or loading a save starts a fresh timer. The
+emitter and clock are derived at runtime, and the save format is unchanged.
 
 ## 4. Readers
 
@@ -165,6 +171,8 @@ As the PRD §9.
 - `EquipItemEx`'s hand argument, `IsWeaponDrawn`, the `IsTorchOut` condition;
 - the helper to classify block guards from the hands.
 
-Phase 3 implements the dual-wield spawn rule in §2. The right-hand weapon still supplies the existing
-combat stats under Q1. The [PRD's delivery sequence](../prd/hand-equipment.md#9-delivery-sequence)
-tracks remaining acceptance. Torch burn time and the hand bone remain follow-ups.
+**Phase 3** completes the dual-wield spawn rule in §2, cell-eviction restore,
+the canonical readers and block guards. The right-hand weapon supplies combat
+stats under Q1. The [closeout verification](../prd/hand-equipment.md#closeout-verification-2026-11-29)
+records the live gates. Revision 21 of the PRD records the authored torch timer and hand-bone
+attachment follow-up.

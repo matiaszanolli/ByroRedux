@@ -3,12 +3,12 @@
 //! Color decode (Oblivion RGBA, FNV warm-lights swap path), FO4 XPWR
 //! power-circuit ref capture, XPWR-before-DATA merge.
 
-use super::super::super::reader::EsmReader;
-use super::super::support::parse_modl_group;
+use super::super::super::reader::{EsmReader, GameKind, SubRecord};
+use super::super::support::{build_static_object_from_subs, parse_modl_group};
 use super::super::*;
 
 // Helper: build minimal LIGH record with DATA subrecord. The DATA
-// payload uses the real on-disk layout: time(u32) + radius(u32) +
+// payload uses the real on-disk layout: time(i32) + radius(u32) +
 // color(R, G, B, Unknown — u8×4) + flags(u32) = 16 bytes. EDID comes
 // first. The on-disk byte order matches xEdit's `Color { Red; Green;
 // Blue; Unknown }` definition; pre-#389-revert this comment said BGRA
@@ -44,6 +44,31 @@ fn build_ligh_record(
     buf.extend_from_slice(&[0u8; 8]); // padding
     buf.extend_from_slice(&sub_data);
     buf
+}
+
+#[test]
+fn parse_ligh_preserves_authored_torch_time() {
+    for seconds in [-1_i32, 0, 180, 240] {
+        let mut data = [0; 48];
+        data[..4].copy_from_slice(&seconds.to_le_bytes());
+        data[12..16].copy_from_slice(&2_u32.to_le_bytes());
+        let subs = [SubRecord {
+            sub_type: *b"DATA",
+            data: data.to_vec(),
+        }];
+        let light = build_static_object_from_subs(
+            0x1D4EC,
+            b"LIGH",
+            false,
+            &subs,
+            &None,
+            Some(GameKind::Skyrim),
+        )
+        .unwrap()
+        .light_data
+        .unwrap();
+        assert_eq!(light.time_secs, seconds);
+    }
 }
 
 #[test]

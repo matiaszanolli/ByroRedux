@@ -9,6 +9,8 @@ use crate::esm::records::script_instance::ScriptInstanceData;
 /// Light-specific data extracted from LIGH record DATA subrecord.
 #[derive(Debug, Clone)]
 pub struct LightData {
+    /// Authored `Time` in seconds, the signed first field of LIGH DATA / DAT2.
+    pub time_secs: i32,
     pub radius: f32,
     pub color: [f32; 3],
     pub flags: u32,
