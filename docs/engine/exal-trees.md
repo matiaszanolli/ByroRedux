@@ -9,8 +9,8 @@ wind, levels of detail and the resemblance tool. Trunk collision is designed in
 [PHYSAL](physal.md#8-trees); the distant tree ring stays with the
 [Distant LOD Completion PRD](../prd/distant-lod-completion.md).
 
-**Status**: PROPOSED (rewritten 2026-11-28, PRD Phase 0). No generator code
-exists. This rewrite replaces the 2026-08-23 design, which assumed the `.spt`
+**Status**: PROPOSED (rewritten 2026-11-28, PRD Phase 0). Of the design, only
+the generator's trunk and branches are built (§8.6, Phase 2). This rewrite replaces the 2026-08-23 design, which assumed the `.spt`
 held geometry to decode and left generation and tree collision out of scope.
 Statements about the engine describe commit `a8ee65d44`.
 
@@ -312,10 +312,10 @@ variant seed, then the index at each level. Adding or reordering work at one
 branch therefore cannot reshuffle another, one thread and many give the same
 bytes, and no hash-map iteration order is used.
 
-Untrusted input (TREE-GEN-012): non-finite and negative counts are rejected,
-every count is clamped to the PRD §8.1 variant budget before allocation, and every
-vertex is checked finite. Passing a budget ends as **Fallback** naming it
-(TREE-GEN-020).
+Untrusted input (TREE-GEN-012): a non-finite value is rejected, a negative child
+count means none, every size is checked against the PRD §8.1 variant budget
+before anything of that size is allocated, and every vertex is checked finite.
+Passing a budget ends as **Fallback** naming it (TREE-GEN-020).
 
 ### 8.1 Definition structure (corpus)
 
@@ -389,6 +389,33 @@ level**, shared among parents by their length; the leaf slot's values then run
    normals are "multiplied outward" by the value; the formula is ours.
 5. **Ground and axis.** The trunk base ring is centred on the origin at height
    zero (TREE-VER-014, -015).
+
+### 8.6 Trunk and branches as built (Phase 2, `byroredux-spt` `generate`)
+
+Steps 1, 2 and 5 exist; steps 3 and 4 and the rest of §4 do not, and nothing in
+the engine calls the generator. The input is a decoded definition and a seed.
+The record values and resolved textures of §4.1 join it with the leaf cards.
+These are the points §8.2–§8.4 left open; each is a **reading** or a
+**choice**, none tuned, and no reference image was read:
+
+| Point | As built |
+|---|---|
+| Trunk curves | read at position 0 (**choice**: it has no parent) |
+| Child positions | one per equal part of the generation range, placed at random within it (**choice**) |
+| Child count | 6012 as the level's total, shared among parents by length, largest remainders first |
+| Gravity | a value of 1 turns a branch 90° over its length, toward up, never past it |
+| Disturbance | each step turns toward a random side by the value in degrees ÷ √turns; its spread is drawn per step |
+| First segment | keeps the start direction; gravity and disturbance act after it |
+| Azimuth | golden angle per child from a random start on each parent, ±20° |
+| World scale | 1 unit of size is 1 world unit, pending #7459, so heights are not yet right |
+| Tubes | at least 3 sides and 1 segment; both ends closed |
+| Bark coordinates | absolute tiling is repeats over the branch, otherwise repeats per unit of size; twist (15003) shifts U along the branch; 15002 shifts V at random |
+| Flare | 16003 lobes spaced evenly (less balance lets them drift), each fading with angle and height by its two exponents; 16013 picks their random draws; more than 32 is rejected |
+| Budgets | checked before allocation against PRD §8.1; over any one, the variant is a Fallback naming it, with nothing clamped to fit |
+
+The constants are in `readings.rs` (`Choices`), and the parameters read, with
+where each name came from, in `params.rs`, which the
+[coverage report](../../crates/spt/docs/coverage.md) lists (TREE-DEC-002, -012).
 
 ### 8.5 Decoded and not applied
 

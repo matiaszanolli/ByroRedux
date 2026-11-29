@@ -41,9 +41,9 @@
 //! *definition* (parameters, curves, texture names), not a geometry
 //! container: no vanilla file holds a tree mesh
 //! (`crates/spt/docs/format-notes.md`, 2026-09-07, #3808). The reader walks
-//! the whole definition; generating trunk, branches and leaves from it is the
-//! TREE PRD's work (`docs/prd/speedtree-geometry.md`,
-//! `docs/engine/exal-trees.md` §8). The placeholder is what draws until then.
+//! the whole definition, and [`crate::generate`] grows a trunk and branches
+//! from it (TREE PRD, `docs/engine/exal-trees.md` §8). Leaves and the engine
+//! route are not built, so the placeholder is still what draws.
 
 use std::sync::Arc;
 

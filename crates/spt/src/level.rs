@@ -94,6 +94,8 @@ pub struct Level<'a> {
     /// From the block before this one. `None` for the trunk, which is not
     /// generated from a parent.
     pub generation: Option<Generation>,
+    /// The entries [`generation`](Self::generation) was read from.
+    generation_entries: BTreeMap<u32, &'a TagEntry>,
     /// 15002–16012, matched by order of occurrence (untested).
     by_order: BTreeMap<u32, &'a TagEntry>,
 }
@@ -102,6 +104,12 @@ impl<'a> Level<'a> {
     /// A setting of this level's own block.
     pub fn setting(&self, tag: u32) -> Option<&'a TagEntry> {
         self.settings.get(&tag).copied()
+    }
+
+    /// One of 6010–6012 as it applies to this level: the entry in the block
+    /// before. `None` for the trunk.
+    pub fn generation_setting(&self, tag: u32) -> Option<&'a TagEntry> {
+        self.generation_entries.get(&tag).copied()
     }
 
     /// A per-level setting from outside the blocks, if the file repeats its
@@ -144,7 +152,15 @@ impl SptScene {
                 frequency: frequency?,
             })
         };
-        let early: Vec<Option<Generation>> = blocks.iter().map(generation).collect();
+        let early: Vec<BTreeMap<u32, &TagEntry>> = blocks
+            .iter()
+            .map(|block| {
+                GENERATION_TAGS
+                    .iter()
+                    .filter_map(|tag| block.get(tag).map(|e| (*tag, *e)))
+                    .collect()
+            })
+            .collect();
         Some(
             blocks
                 .into_iter()
@@ -154,6 +170,10 @@ impl SptScene {
                     for tag in GENERATION_TAGS {
                         settings.remove(&tag);
                     }
+                    let generation_entries = i
+                        .checked_sub(1)
+                        .map(|before| early[before].clone())
+                        .unwrap_or_default();
                     Level {
                         component: if i + 1 == count {
                             Component::Leaf
@@ -161,7 +181,8 @@ impl SptScene {
                             Component::Branch
                         },
                         settings,
-                        generation: i.checked_sub(1).and_then(|before| early[before]),
+                        generation: generation(&generation_entries),
+                        generation_entries,
                         by_order,
                     }
                 })

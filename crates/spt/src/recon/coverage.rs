@@ -1,16 +1,17 @@
 //! Parameter coverage: for each corpus file, how many of each family's tags
 //! are in each parameter state of the `TREE-` PRD §3 (TREE-DEC-005).
 //!
-//! The states come from what the reader in this crate exposes, so the report
-//! moves when the reader does. A count is of tags as they occur: a tag that
-//! repeats once per level counts once per level.
-//!
-//! Nothing is **Consumed** or **Provisional** yet: both need a generator that
-//! reads the tag, and there is none until Phase 2.
+//! The states come from what the code in this crate does, so the report moves
+//! when it does. **Consumed** and **Provisional** are the entries decoding the
+//! file for the generator actually took ([`Definition::read`]), in the state
+//! the parameter table records for them (TREE-DEC-002); the report also lists
+//! those parameters (TREE-DEC-012). A count is of tags as they occur: a tag
+//! that repeats once per level counts once per level, and only the
+//! occurrences the generator takes count as read.
 
 use super::census::{FAMILIES, family};
 use crate::curve::{CURVE_TAGS, parse_curve};
-use crate::level::level_blocks;
+use crate::generate::{Definition, Evidence, Limits, NameSource, NameState, PARAMS, ParamInfo};
 use crate::parser::parse_spt;
 use crate::scene::{SptScene, SptValue, TagEntry};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,12 +44,15 @@ impl DecodedReason {
     pub fn describe(self) -> &'static str {
         match self {
             Self::Marker => "section marker: it carries no value",
-            Self::Curve => "curve, parsed into control points: no generator yet (Phase 2)",
+            Self::Curve => {
+                "curve, parsed into control points: the generator does not read it (wind \
+                 bending, or leaves and fronds not built yet)"
+            }
             Self::LevelCount => {
-                "level count: the reader groups levels by it; no generator yet (Phase 2)"
+                "level count: the reader groups levels by it; the generator took none from this file"
             }
             Self::Generation => {
-                "generation value of the next level, read as a number: no generator yet (Phase 2)"
+                "generation value of the leaf level, read as a number: leaves are not built yet"
             }
         }
     }
@@ -59,24 +63,31 @@ impl DecodedReason {
 pub fn states(scene: &SptScene) -> Vec<(&TagEntry, ParamState, Option<DecodedReason>)> {
     // The 6010–6012 that `levels()` hands to a following level, by offset. The
     // last block's own three describe no level, so they stay Raw.
-    let mut generation = BTreeSet::new();
-    let levels_read = scene.levels().is_some();
-    if levels_read {
-        let mut blocks = level_blocks(scene.entries.iter().map(|e| (e.tag, e))).unwrap_or_default();
-        blocks.pop();
-        for block in blocks {
-            generation.extend(
-                block
-                    .range(6010..=6012)
-                    .filter(|(_, e)| e.value.as_f32().is_some())
-                    .map(|(_, e)| e.offset),
-            );
-        }
-    }
+    let levels = scene.levels();
+    let levels_read = levels.is_some();
+    let generation: BTreeSet<usize> = levels
+        .iter()
+        .flatten()
+        .flat_map(|level| (6010..=6012).filter_map(|tag| level.generation_setting(tag)))
+        .filter(|e| e.value.as_f32().is_some())
+        .map(|e| e.offset)
+        .collect();
+    // What decoding for the generator takes. A file it cannot decode gives it
+    // nothing.
+    let read: BTreeMap<usize, ParamInfo> = Definition::read(scene, Limits::FULL.levels)
+        .map(|read| read.reads.iter().map(|r| (r.offset, r.param)).collect())
+        .unwrap_or_default();
     scene
         .entries
         .iter()
         .map(|entry| {
+            if let Some(param) = read.get(&entry.offset) {
+                let state = match param.state {
+                    NameState::Consumed(_) => ParamState::Consumed,
+                    NameState::Provisional => ParamState::Provisional,
+                };
+                return (entry, state, None);
+            }
             let reason = match &entry.value {
                 SptValue::Bare => Some(DecodedReason::Marker),
                 SptValue::String(text)
@@ -222,6 +233,34 @@ impl Coverage {
                 add_counts(&mut all, counts);
             }
             let _ = writeln!(o, "| **All** | {} |", state_cells(&all, stopped));
+        }
+
+        let _ = writeln!(
+            o,
+            "\n## Parameters the generator reads\n\nEvery name came from a lead \
+             (`crates/spt/src/names.rs`). A Consumed name was then verified, by the\n\
+             evidence shown; a Provisional one is read but not verified.\n\n\
+             | Tag | Name | Name source | State | Evidence |\n|---:|---|---|---|---|"
+        );
+        for param in PARAMS {
+            let source = match param.source {
+                NameSource::SpttoolsLead => "spttools lead",
+            };
+            let (state, evidence) = match param.state {
+                NameState::Provisional => ("Provisional", String::new()),
+                NameState::Consumed(Evidence::Structural(check)) => {
+                    ("Consumed", format!("structural ({check})"))
+                }
+                NameState::Consumed(Evidence::GeneratorFit) => {
+                    ("Consumed", "generator-fit".to_owned())
+                }
+            };
+            let _ = writeln!(
+                o,
+                "| {} | {} | {source} | {state} | {evidence} |",
+                param.tag,
+                param.name()
+            );
         }
 
         let _ = writeln!(

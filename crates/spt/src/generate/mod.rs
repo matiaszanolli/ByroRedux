@@ -1,0 +1,132 @@
+//! The tree generator: geometry from a definition (TREE PRD Phase 2, design
+//! `docs/engine/exal-trees.md` §8). So far it grows the trunk and branches and
+//! their bark mesh; leaf cards are not built yet.
+//!
+//! The input is a [`TreeInputs`], which carries no name, path, form ID or
+//! content hash, so the generator cannot treat one model differently from
+//! another (TREE-GEN-023), and no value read from a reference billboard
+//! (TREE-GEN-022). The same inputs give byte-identical output on any thread
+//! and in any process (TREE-GEN-001).
+//!
+//! A definition is untrusted: every count is checked against [`Limits`] before
+//! anything of that size is allocated, and every output number is finite
+//! (TREE-GEN-012). What cannot be built ends as a [`Fallback`] naming why
+//! (TREE-GEN-020, TREE-DEC-010).
+
+mod bark;
+pub mod params;
+mod random;
+pub mod readings;
+mod skeleton;
+#[cfg(test)]
+mod tests;
+
+pub use bark::{BarkMesh, LevelRange};
+pub use params::{
+    Definition, DefinitionRead, Evidence, NameSource, NameState, PARAMS, ParamInfo, ParamRead,
+};
+pub use readings::Choices;
+pub use skeleton::Branch;
+
+use crate::parser::WalkStop;
+use std::fmt;
+
+/// Which budget a variant passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Budget {
+    Levels,
+    Branches,
+    Vertices,
+    Triangles,
+}
+
+/// The most one variant may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Levels of the definition (tag 1014), the leaf level included.
+    pub levels: usize,
+    pub branches: usize,
+    pub vertices: usize,
+    pub triangles: usize,
+}
+
+impl Limits {
+    /// A full variant: the values of TREE PRD §8.1, which is their home.
+    pub const FULL: Self = Self {
+        levels: 8,
+        branches: 4_000,
+        vertices: 16_000,
+        triangles: 20_000,
+    };
+}
+
+/// Why a variant has no geometry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fallback {
+    /// The walk stopped before the end of the file.
+    Stopped(WalkStop),
+    /// The level blocks are malformed or do not match the level count.
+    Levels,
+    /// A parameter is absent, or its value has the wrong type or is not a
+    /// finite number or a curve. `level` is `None` for a per-file one.
+    Parameter { tag: u32, level: Option<usize> },
+    /// A parameter's value gives nothing that can be built.
+    Value { tag: u32 },
+    /// The variant needs more than `limit` of a budget.
+    Budget { budget: Budget, limit: u64 },
+    /// The definition's numbers overflow to a non-finite vertex.
+    NotFinite,
+}
+
+impl fmt::Display for Fallback {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let named = |tag: u32| format!("tag {tag} ({})", crate::names::lead_name(tag));
+        match self {
+            Self::Stopped(stop) => write!(f, "the walk stopped: {stop}"),
+            Self::Levels => f.write_str("the level blocks do not match the level count"),
+            Self::Parameter { tag, level } => {
+                write!(f, "{} is missing or unreadable", named(*tag))?;
+                match level {
+                    Some(level) => write!(f, " at level {level}"),
+                    None => Ok(()),
+                }
+            }
+            Self::Value { tag } => write!(f, "{} has a value that builds nothing", named(*tag)),
+            Self::Budget { budget, limit } => {
+                write!(f, "over the {budget:?} budget of {limit}")
+            }
+            Self::NotFinite => f.write_str("the geometry is not finite"),
+        }
+    }
+}
+
+/// What one variant is generated from.
+#[derive(Debug, Clone, Copy)]
+pub struct TreeInputs<'a> {
+    pub definition: &'a Definition,
+    /// The variant's seed.
+    pub seed: u32,
+}
+
+/// A generated variant.
+#[derive(Debug, Clone)]
+pub struct Tree {
+    /// The trunk, then each level's branches in turn.
+    pub branches: Vec<Branch>,
+    /// Y-up, the origin at the foot of the trunk.
+    pub bark: BarkMesh,
+}
+
+/// Generate one variant.
+pub fn generate(
+    inputs: &TreeInputs<'_>,
+    choices: &Choices,
+    limits: &Limits,
+) -> Result<Tree, Fallback> {
+    let skeleton = skeleton::grow(inputs, choices, limits)?;
+    let bark = bark::build(inputs, &skeleton)?;
+    Ok(Tree {
+        branches: skeleton.branches,
+        bark,
+    })
+}

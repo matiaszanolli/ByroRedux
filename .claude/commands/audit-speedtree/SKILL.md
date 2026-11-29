@@ -24,9 +24,21 @@ render *something* instead of failing or going treeless.
 - `parse_tree` decodes SNAM as SpeedTree seeds and CNAM as `TreeData` (TREE-DEC-006/-009), and
   nothing consumes either yet: `SpeedTreeWind` uses the neutral `(1, 0)` pair because no CNAM
   field is a response or stiffness (#3190).
+- **Generator** (TREE Phase 2, #7448; `crates/spt/src/generate/`): `generate` grows a trunk and
+  branches from a `Definition` and one seed; leaf cards are not built and no engine route calls it.
+  Hold it to: it reads the file only through the `Param` table in `params.rs`, whose Consumed
+  entries a census check must back (TREE-DEC-002/-012); `TreeInputs` carries no name, path, ID or
+  hash (TREE-GEN-023) and no reference-billboard value (TREE-GEN-022); randomness is keyed by branch
+  path, never a running state (TREE-GEN-001, checked across threads and processes); counts are
+  checked against `Limits` before allocation and output is finite (TREE-GEN-012/-020). Its curve
+  readings and constants (`readings.rs`) are unverified (#7460): a wrong-looking shape is not by
+  itself a finding. Held-out species (`species-split.md`) must not be used to choose a reading or
+  constant (TREE-VER-011/-013), so audit probes report per-model results for tuning-set files only.
+  Guards: `generate/tests.rs` (`each_setting_moves_its_property_and_leaves_lower_levels_alone`,
+  `hostile_values_never_panic_or_emit_a_non_finite_vertex`) and the corpus test.
 
-**Not here**: distant tree/object LOD (`/audit-exterior`) and real near-tree geometry, which is
-not shipped. It is the promise of `docs/prd/speedtree-geometry.md` (ACTIVE since 2026-11-28:
+**Not here**: distant tree/object LOD (`/audit-exterior`) and drawing near trees as geometry,
+which is not shipped. It is the promise of `docs/prd/speedtree-geometry.md` (ACTIVE since 2026-11-28:
 ByroRedux builds its own generator; tracking #7445, phases #7446-#7451, Phase 0 survey and
 specification with no engine code). The owning design is `docs/engine/exal-trees.md` (still marked
 PROPOSED; the PRD has Phase 0 rewrite it). Do not file the billboard itself as a gap.
@@ -38,7 +50,7 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 ## Scope
 
 **Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `curve.rs`, `level.rs`, `version.rs`,
-`stream.rs`, `scene.rs`, `import/mod.rs`, feature-gated `recon/{mod,census,silhouette,split}.rs` (analysis only, no runtime
+`stream.rs`, `scene.rs`, `names.rs`, `generate/`, `import/mod.rs`, feature-gated `recon/{mod,census,coverage,silhouette,split}.rs` (analysis only, no runtime
 caller). The reports `crates/spt/docs/{tag-census,billboard-census,species-split}.md` are generated
 by `examples/spt_census.rs` / `examples/spt_billboard_census.rs`, and
 `crates/spt/docs/tree-record-census.md` by `crates/plugin/examples/dump_tree_stats.rs` (do not
@@ -65,7 +77,8 @@ hand-edit them). Public surface in `lib.rs` (`parse_spt`,
 **Acceptance**: every file reads whole in `crates/spt/tests/parse_real_spt.rs`
 (`parse_rate_{fnv,fo3,oblivion}_spt`; `#[ignore]`, env `BYROREDUX_{FNV,FO3,OBL}_DATA`; 10 + 10 +
 113 Oblivion + 26 Shivering Isles): walked to the last byte, every curve parsed, every level
-attributed, with each archive's file count pinned; un-decoded trees render a billboard, never an
+attributed, with each archive's file count pinned, and every file decodes for the generator
+with no panic or non-finite vertex; un-decoded trees render a billboard, never an
 `Err` out of the cell loader.
 
 ## Parameters (from $ARGUMENTS)
@@ -92,8 +105,8 @@ attributed, with each archive's file count pinned; un-decoded trees render a bil
    (`cargo run -p byroredux-spt --features recon --example spt_walk`; also `spt_tagmap`, …).
    Regenerate `tag-census.md` with `spt_census` and diff it: it must not change on its own.
    Likewise `coverage.md` (`spt_census --coverage`, `recon/coverage.rs`, TREE-DEC-005): a tag
-   moves out of Raw only when the reader gives it a type, and nothing is Consumed or
-   Provisional while no generator exists. The ROADMAP §SpeedTree trees table copies its totals.
+   moves out of Raw only when the reader gives it a type, and is Consumed or Provisional only
+   when `Definition::read` takes that entry. The ROADMAP §SpeedTree trees table copies its totals.
 
 ## Phase 2: Dimensions
 

@@ -3,7 +3,12 @@
 //! Env-var gated and `#[ignore]`d, like `crates/nif/tests/parse_real_nifs.rs`:
 //! they need vanilla archives on disk. The gate is the TREE PRD's Phase 1
 //! exit: **every** `.spt` of the three games and Shivering Isles walks to its
-//! last byte, every curve parses and every level is attributed.
+//! last byte, every curve parses and every level is attributed. Every file
+//! must also decode for the generator, and generating it must neither panic
+//! nor emit a number that is not finite (TREE-GEN-012).
+//!
+//! The generation check says nothing about any one model's result, and must
+//! not: some of these files are held out (TREE-VER-011, -013).
 //!
 //! ## Usage
 //!
@@ -17,6 +22,7 @@
 //! (`BYROREDUX_FNV_DATA` / `_FO3_DATA` / `_OBL_DATA`).
 
 use byroredux_bsa::BsaArchive;
+use byroredux_spt::generate::{Choices, Definition, Limits, TreeInputs, generate};
 use byroredux_spt::parse_spt;
 use std::path::{Path, PathBuf};
 
@@ -84,11 +90,28 @@ fn assert_archive_reads_whole(bsa_path: &Path, label: &str, expected: usize) {
         for (tag, curve) in scene.curves() {
             curves += 1;
             if curve.is_none() {
-                failures.push(format!("{path}: tag {tag} holds text outside the curve grammar"));
+                failures.push(format!(
+                    "{path}: tag {tag} holds text outside the curve grammar"
+                ));
             }
         }
         if scene.levels().is_none() {
             failures.push(format!("{path}: levels not attributed"));
+        }
+        match Definition::read(&scene, Limits::FULL.levels) {
+            Err(fallback) => failures.push(format!("{path}: {fallback}")),
+            Ok(read) => {
+                let inputs = TreeInputs {
+                    definition: &read.definition,
+                    seed: 1,
+                };
+                // Which outcome is deliberately not looked at.
+                if let Ok(tree) = generate(&inputs, &Choices::default(), &Limits::FULL)
+                    && !tree.bark.positions.iter().flatten().all(|v| v.is_finite())
+                {
+                    failures.push(format!("{path}: a vertex that is not finite"));
+                }
+            }
         }
     }
     eprintln!(

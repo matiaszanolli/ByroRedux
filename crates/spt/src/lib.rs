@@ -35,13 +35,16 @@
 //!
 //! The reader walks a whole `.spt` ([`parse_spt`] → [`SptScene`]): curves
 //! parse into control points and settings group into levels
-//! ([`SptScene::levels`]). The import ([`import_spt_scene`]) still draws the
-//! placeholder, a yaw-billboard quad, until the generator exists (TREE PRD
-//! Phase 2). The `recon` feature holds the corpus tools behind `docs/`.
+//! ([`SptScene::levels`]). The generator ([`generate`], TREE PRD Phase 2) grows
+//! a trunk and branches from it; nothing in the engine calls it yet. The import
+//! ([`import_spt_scene`]) still draws the placeholder, a yaw-billboard quad.
+//! The `recon` feature holds the corpus tools behind `docs/`.
 
 pub mod curve;
+pub mod generate;
 pub mod import;
 pub mod level;
+pub mod names;
 pub mod parser;
 pub mod scene;
 pub mod stream;

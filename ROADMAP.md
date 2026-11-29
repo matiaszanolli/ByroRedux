@@ -103,7 +103,7 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
   ([`charal-oblivion-ruleset.md`](docs/engine/charal-oblivion-ruleset.md)).
 
 **Active focus.**
-- Two approved PRDs are in their early phases: real 3D `.spt` trees ([PRD](docs/prd/speedtree-geometry.md), #7445; decoding, [table](#speedtree-trees); trees still draw as one stand-in quad) and, in survey, [character movement](docs/prd/character-movement.md) (#7435).
+- Two approved PRDs are in their early phases: real 3D `.spt` trees ([PRD](docs/prd/speedtree-geometry.md), #7445; generator under construction, [table](#speedtree-trees); trees still draw as one stand-in quad) and, in survey, [character movement](docs/prd/character-movement.md) (#7435).
 - The [playable vertical slice](#playable-vertical-slice) is **complete**
   (P0–P5, closed 2026-10-01). Its follow-ons are listed there; none of them
   blocks the slice.
@@ -217,13 +217,13 @@ Music sources come from `cargo run --release -p byroredux-plugin --example music
 
 ### SpeedTree trees
 
-`.spt` decoding (2026-11-28; [per-family and per-file tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. No tag in any family is Consumed or Provisional, because no generator reads the files yet. Across the four archives, just over half of the Decoded tags are section markers with no value.
+`.spt` decoding (2026-11-28; [per-family and per-file tables](crates/spt/docs/coverage.md)); the other [PRD](docs/prd/speedtree-geometry.md) §8 measures are not published yet. Consumed and Provisional tags are what the generator reads; so far it grows a trunk and branches, and nothing in the engine calls it. One name it reads, the level count, is verified. Across the four archives, about seven in ten Decoded tags are section markers with no value.
 
 | Game | Walk coverage | Tags present | Consumed (structural / generator-fit) | Provisional | Decoded | Raw |
 |---|---|---:|---|---|---:|---:|
-| Oblivion, with Shivering Isles | 139 / 139 files | 38 763 | 0 % (0 / 0) | 0 % | 13 095 | 25 668 |
-| Fallout 3 | 10 / 10 files | 2 839 | 0 % (0 / 0) | 0 % | 968 | 1 871 |
-| Fallout New Vegas | 10 / 10 files | 2 839 | 0 % (0 / 0) | 0 % | 968 | 1 871 |
+| Oblivion, with Shivering Isles | 139 / 139 files | 38 763 | 0.4 % (139 / 0) | 22.2 % | 9 363 | 20 653 |
+| Fallout 3 | 10 / 10 files | 2 839 | 0.4 % (10 / 0) | 23.2 % | 678 | 1 493 |
+| Fallout New Vegas | 10 / 10 files | 2 839 | 0.4 % (10 / 0) | 23.2 % | 678 | 1 493 |
 
 ---
 
