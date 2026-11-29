@@ -127,6 +127,7 @@ pub(super) fn normalize(index: &mut EsmIndex) {
                 .flat_map(|cells| cells.values_mut()),
         )
         .chain(index.cells.worldspace_persistent_cells.values_mut())
+        .chain(index.partial_form_payloads.unkeyed_cells.values_mut())
     {
         cell(c);
     }

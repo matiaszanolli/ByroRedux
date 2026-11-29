@@ -433,8 +433,8 @@ fn fallout_profile(load_order: &[&str], data_dir: &std::path::Path) -> HudGamePr
 
 /// Resolve `--hud` into archives + a game profile.
 ///
-/// The game is discovered from the corpus itself: whichever vanilla
-/// Misc BSA sits beside `--esm`, with FO3 vs FNV decided by the load order
+/// The game is discovered from the corpus itself: the vanilla Misc BSA
+/// beside the base master or `--esm`, with FO3 vs FNV decided by the load order
 /// (`--master`s then `--esm`, see [`fallout_profile`]). Requires the Misc
 /// BSA (menus + Oblivion fonts); the texture BSA defaults per profile and
 /// can be overridden with `--hud-textures <path>`. Either way the texture
@@ -449,8 +449,7 @@ fn hud_archive_args(args: &[String]) -> Result<Option<(String, String, HudGamePr
     menu_archive_args(args)
 }
 
-/// The session's MenuXml archives and profile, discovered beside the ESM whether or not `--hud`
-/// asked for the HUD (the menus that run on their documents need them too, GUI-PAGE-004).
+/// Find the session's MenuXml archives for both the HUD and the non-HUD documents.
 fn menu_archive_args(args: &[String]) -> Result<Option<(String, String, HudGameProfile)>, String> {
     let (esm, esm_dir) = crate::cli_args::esm_discovery_root(args)?;
 
@@ -461,32 +460,29 @@ fn menu_archive_args(args: &[String]) -> Result<Option<(String, String, HudGameP
         .chain(std::iter::once(esm.as_str()))
         .filter_map(|plugin| std::path::Path::new(plugin).file_name()?.to_str())
         .collect();
-    let candidates = [
-        HudGameProfile::oblivion(),
-        fallout_profile(&load_order, &esm_dir),
-    ];
-    let profile = candidates
-        .iter()
-        .find(|p| esm_dir.join(p.misc_bsa).is_file());
-    let Some(profile) = profile else {
+    // Activated profiles put the base master first. The active plugin may live in a mod root.
+    let master_dir = masters.first().and_then(|path| std::path::Path::new(path).parent());
+    let dirs = master_dir.into_iter().chain(std::iter::once(esm_dir.as_path()));
+    let corpus = dirs.clone().find_map(|dir| {
+        [HudGameProfile::oblivion(), fallout_profile(&load_order, dir)]
+            .into_iter()
+            .find(|profile| dir.join(profile.misc_bsa).is_file())
+            .map(|profile| (dir, profile))
+    });
+    let Some((data_dir, profile)) = corpus else {
         // Skyrim and FO4 carry their HUDs as Scaleform SWFs out of their
         // interface archives — a different route (`crate::scaleform_hud`),
         // which logs its own diagnostics. Stay quiet here so a `--hud`
         // launch on those games reports one failure, not two.
-        if esm_dir.join("Skyrim - Interface.bsa").is_file()
-            || esm_dir.join("Fallout4 - Interface.ba2").is_file()
-        {
+        if dirs.into_iter().any(|dir| {
+            dir.join("Skyrim - Interface.bsa").is_file() || dir.join("Fallout4 - Interface.ba2").is_file()
+        }) {
             log::debug!("--hud: Scaleform-era interface archive present — Scaleform route owns the overlay");
             return Ok(None);
         }
         return Err(format!(
-            "--hud: no vanilla menu corpus beside '{esm}' (looked for {} \
-             and the Skyrim/FO4 interface archives)",
-            candidates
-                .iter()
-                .map(|p| p.misc_bsa)
-                .collect::<Vec<_>>()
-                .join(" / ")
+            "--hud: no vanilla menu corpus beside the base master or '{esm}' \
+             (looked for Oblivion - Misc.bsa / Fallout - Misc.bsa and the Skyrim/FO4 interface archives)"
         ));
     };
 
@@ -497,19 +493,19 @@ fn menu_archive_args(args: &[String]) -> Result<Option<(String, String, HudGameP
             .ok_or_else(|| "--hud-textures requires a BSA path".to_string())?;
         std::path::PathBuf::from(path)
     } else {
-        let candidate = esm_dir.join(profile.default_textures_bsa);
+        let candidate = data_dir.join(profile.default_textures_bsa);
         if !candidate.is_file() {
             return Err(format!(
-                "--hud: no texture archive — pass --hud-textures <path> (no '{}' beside the ESM)",
+                "--hud: no texture archive — pass --hud-textures <path> (missing '{}')",
                 candidate.display()
             ));
         }
         candidate
     };
     Ok(Some((
-        esm_dir.join(profile.misc_bsa).to_string_lossy().into_owned(),
+        data_dir.join(profile.misc_bsa).to_string_lossy().into_owned(),
         textures.to_string_lossy().into_owned(),
-        *profile,
+        profile,
     )))
 }
 
@@ -526,7 +522,7 @@ pub(crate) fn menu_owned_overlay_skip(menu_player_installed: bool) -> Option<&'s
 }
 
 /// The session's MenuXml game (Oblivion, Fallout 3, New Vegas): its menu and texture archives and
-/// profile, discovered beside the ESM as the HUD's are. `Ok(None)` when the session is no MenuXml
+/// profile, discovered beside the base master or active plugin. `Ok(None)` when the session is no MenuXml
 /// game. Shared by the HUD and the menus that run on their documents (M48 GUI-PAGE-004).
 /// The archive paths come back with them, for the load log.
 pub(crate) fn session_menu_assets(args: &[String]) -> Result<Option<(HudAssets, String, String)>, String> {
@@ -1543,6 +1539,19 @@ mod tests {
         args.extend(argv(&["--hud-textures", "elsewhere/My Textures.bsa"]));
         let (_, textures, _) = hud_archive_args(&args).unwrap().unwrap();
         assert_eq!(textures, "elsewhere/My Textures.bsa");
+    }
+
+    #[test]
+    fn menu_archives_resolve_beside_the_base_master_with_a_separate_mod_root() {
+        let game = data_dir(&["Oblivion.esm", "Oblivion - Misc.bsa", "Oblivion - Textures - Compressed.bsa"]);
+        let mods = data_dir(&["MyMod.esp"]);
+        let master = game.path().join("Oblivion.esm");
+        let plugin = mods.path().join("MyMod.esp");
+        let args = argv(&["--master", master.to_str().unwrap(), "--esm", plugin.to_str().unwrap()]);
+        let (misc, textures, profile) = menu_archive_args(&args).unwrap().unwrap();
+        assert_eq!(profile.label, "Oblivion");
+        assert_eq!(std::path::Path::new(&misc), game.path().join(profile.misc_bsa));
+        assert_eq!(std::path::Path::new(&textures), game.path().join(profile.default_textures_bsa));
     }
 
     /// #7336 — on the installed New Vegas archives, a mod root's loose MenuXml prefab replaces the Misc BSA's copy, a

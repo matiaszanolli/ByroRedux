@@ -1106,7 +1106,12 @@ surface is S1 / S2 with H1 host calls; it now opens there, the native page kept 
   `MM_MainRect`'s width from the measured message / title (`MenuRenderer::value`) within
   `_MinMenuWidth` / `_MaxMenuWidth`, the list getting the inner width (its authored width is
   only a cap). A click on row *i* answers with button *i*.
-- Both: a box with no authored buttons offers the game's "Ok" (`sOk`); the next box of a queue
+- **Oblivion (code 1001, S2).** The driver fills the installed document's `message_text` and
+  ten authored `button_N` tiles. MenuXml places the buttons and sizes the panel from the
+  document's formulas. Selecting `button_1` returns choice 0 to ObScript. The driver uses
+  the primary archive path, `menus\message_menu.xml`, and its focus artwork for keyboard
+  navigation. The alternate document supplies the fallback ink colour for unstyled tiles.
+- A box with no authored buttons offers the game's "Ok" (`sOk`); the next box of a queue
   replaces an answered one; the surface closes once no box waits (answered on it, by
   `ui.answer` or by a perk's activate choice). A box raised during a conversation stacks over
   the dialogue surface and takes the input until answered.
@@ -1121,7 +1126,9 @@ string is true when it has text: `message_menu.xml` places its buttons below the
 
 Gate: `fnv-new-game.sh` checks that the route's script message boxes (the Hardcore box) come
 up on `menus\message_menu.xml`; the corpus test `fnv_message_document_presents_a_message_box`
-checks the feed and the answer on the vanilla document. Live on Skyrim, `script.exec (Game.GetForm(0x0010E294) as
+checks the feed and the answer on the vanilla document. `oblivion_message_document_draws_and_answers`
+checks the installed Oblivion panel, mouse and keyboard selection, and the implicit button.
+Live on Skyrim, `script.exec (Game.GetForm(0x0010E294) as
 Message).Show()` (`CharGenCombatTutorial`) opens `MessageBoxMenu` on the movie with the text and
 "Ok", and `ui.answer` closes it. Open there: the movie sizes its dark panel narrower than the
 text (it reads the text field's metrics, which Ruffle reports for the fallback font), and its
@@ -1308,8 +1315,22 @@ navigator delivers Fallout 4's `fonts_en.swf` through `ImportAssets`.
 
 ### Menu pack
 
-Once the four pieces above land, the Skyrim ~34 menus (and FO4's larger
-set, including the Pip-Boy) should load with minimal per-menu work.
+For a playable UI, a menu needs its original document or movie, a feed from live game state,
+and an input path that applies the player's choices. Start from the title screen and exercise
+the HUD and prompts, dialogue, inventory and containers, character and quest navigation, and
+save and load. Character creation, combat interfaces and other game-specific screens belong
+in the route wherever the game requires them. Verify that the player can enter and leave each screen,
+that it returns control to the right owner, and that input and displayed state agree after a
+save/load round trip. Use the installed archives for those gates.
+
+The [Game UI Integration PRD](../prd/game-ui-integration.md#72-acceptance) defines the M48
+acceptance scenarios. The remaining Skyrim SE and New Vegas menu feeds are tracked in
+[#7042](https://github.com/matiaszanolli/ByroRedux/issues/7042). Original menu work for
+Oblivion, Fallout 3 and Fallout 4 is tracked in [#6668](https://github.com/matiaszanolli/ByroRedux/issues/6668).
+Skyrim LE uses the Skyrim host contract and has catalog and archive-path work tracked in
+[#6826](https://github.com/matiaszanolli/ByroRedux/issues/6826).
+Starfield's data-model host contract needs a separate design and HUD gate. Fallout 76 needs
+a supported cell-load route before it can run a world-backed UI acceptance scenario.
 
 See the [Creation Engine UI](../legacy/creation-engine-ui.md) legacy doc
 for the menu catalog and the [Papyrus API Reference](../legacy/papyrus-api-reference.md)

@@ -459,6 +459,27 @@ pub struct RecordTypeTrace {
     pub deleted_records: HashSet<u32>,
     /// The records that set [`FLAG_PARTIAL_FORM`] (#7275).
     pub partial_records: HashSet<u32>,
+    pub(crate) partial_form_payloads: PartialFormPayloads,
+}
+
+/// Sparse CELL, DIAL and WRLD data needed only while folding one parsed plugin.
+#[derive(Debug, Default)]
+#[doc(hidden)]
+pub struct PartialFormPayloads {
+    pub(crate) fields: HashMap<u32, Vec<[u8; 4]>>,
+    pub(crate) unkeyed_cells: HashMap<u32, super::cell::CellData>,
+}
+
+impl PartialFormPayloads {
+    fn remove(&mut self, form_id: u32) {
+        self.fields.remove(&form_id);
+        self.unkeyed_cells.remove(&form_id);
+    }
+}
+
+pub(crate) fn carries_partial_fields(game: GameKind, flags: u32) -> bool {
+    matches!(game, GameKind::Fallout4 | GameKind::Starfield)
+        && flags & (FLAG_PARTIAL_FORM | FLAG_DELETED) == FLAG_PARTIAL_FORM
 }
 
 /// FormID mod-index remap rule for a single plugin in a load order.
@@ -1036,15 +1057,19 @@ impl<'a> EsmReader<'a> {
                 let mut trace = trace.borrow_mut();
                 if flags & FLAG_DELETED != 0 {
                     trace.record_types.remove(&form_id);
-                    trace.partial_records.remove(&form_id);
+                    if trace.partial_records.remove(&form_id) {
+                        trace.partial_form_payloads.remove(form_id);
+                    }
                     trace.deleted_records.insert(form_id);
                 } else {
                     trace.deleted_records.remove(&form_id);
                     trace.record_types.insert(form_id, record_type);
                     if flags & FLAG_PARTIAL_FORM != 0 {
-                        trace.partial_records.insert(form_id);
-                    } else {
-                        trace.partial_records.remove(&form_id);
+                        if !trace.partial_records.insert(form_id) {
+                            trace.partial_form_payloads.remove(form_id);
+                        }
+                    } else if trace.partial_records.remove(&form_id) {
+                        trace.partial_form_payloads.remove(form_id);
                     }
                 }
             }
@@ -1087,12 +1112,36 @@ impl<'a> EsmReader<'a> {
     /// parser decodes for this record type are noted (LMC-REC-010).
     pub fn read_sub_records(&mut self, header: &RecordHeader) -> Result<Vec<SubRecord>> {
         let subs = self.decode_sub_records(header)?;
+        if header.form_id != 0
+            && matches!(&header.record_type, b"CELL" | b"DIAL" | b"WRLD")
+            && self.game.is_some_and(|game| carries_partial_fields(game, header.flags))
+            && let Some(trace) = &self.record_type_trace
+        {
+            let carried = subs.iter().filter(|sub| {
+                // The WRLD decoder recognizes these members only as pairs
+                // of coordinates. Starfield component data also uses a
+                // four-byte NAM9 that does not author world bounds.
+                !(&header.record_type == b"WRLD"
+                    && matches!(&sub.sub_type, b"NAM0" | b"NAM9")
+                    && sub.data.len() < 8)
+            });
+            trace.borrow_mut().partial_form_payloads.fields.insert(
+                header.form_id,
+                carried.map(|sub| sub.sub_type).collect(),
+            );
+        }
         if let Some(collector) = self.opaque.as_mut()
             && header.flags & FLAG_DELETED == 0
         {
             collector.note_read(header.record_type, header.form_id, &subs);
         }
         Ok(subs)
+    }
+
+    pub(crate) fn defer_partial_exterior_cell(&mut self, cell: super::cell::CellData) {
+        if let Some(trace) = &self.record_type_trace {
+            trace.borrow_mut().partial_form_payloads.unkeyed_cells.insert(cell.form_id, cell);
+        }
     }
 
     /// [`Self::read_sub_records`] without the opaque bookkeeping.

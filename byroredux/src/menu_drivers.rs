@@ -36,7 +36,12 @@ impl App {
                 .flatten()
                 .filter(|def| def.target == TargetSurface::MenuXml)
         });
-        let Some((name, document)) = def.and_then(|def| def.document.map(|document| (def.name, document))) else {
+        // The inventory lists the primary path first when it records multiple variants.
+        let Some((name, document)) = def.and_then(|def| {
+            let document = def.document?;
+            let primary = document.split(';').next()?.trim().to_owned();
+            Some((def.name, primary))
+        }) else {
             return false;
         };
         let assets = match crate::hud::session_menu_assets(&crate::cli_args::effective_args()) {
@@ -83,7 +88,8 @@ impl App {
         if let Some(ctx) = self.renderer.as_mut() {
             document.close(ctx);
         }
-        if self.ui.menu_documents.is_empty() && self.ui.dialogue_movie.is_none() && self.ui.message_box_movie.is_none() {
+        let native_page_open = self.debug_ui.as_ref().is_some_and(|ui| ui.game_menu_visible());
+        if self.ui.menu_documents.is_empty() && self.ui.dialogue_movie.is_none() && self.ui.message_box_movie.is_none() && !native_page_open {
             self.capture_world_input();
         }
         true
@@ -128,8 +134,15 @@ impl App {
         if self.ui.message_box_movie.is_some() || self.menu_document_mut(crate::menuxml_message::MESSAGE_MENU_CODE).is_some() {
             return true;
         }
-        self.open_message_box_movie()
-            || self.open_menu_document(MenuGame::Fallout3NV, crate::menuxml_message::MESSAGE_MENU_CODE, "the message box", crate::menuxml_message::prepare)
+        let Some(game) = self.world.try_resource::<MenuRegistry>().map(|registry| registry.game()) else {
+            return false;
+        };
+        let prepare = match game {
+            MenuGame::Oblivion => crate::menuxml_message::prepare_oblivion,
+            MenuGame::Fallout3NV => crate::menuxml_message::prepare,
+            _ => return self.open_message_box_movie(),
+        };
+        self.open_menu_document(game, crate::menuxml_message::MESSAGE_MENU_CODE, "the message box", prepare)
     }
 
     fn open_message_box_movie(&mut self) -> bool {
@@ -197,8 +210,11 @@ impl App {
             if let Some(layer) = self.ui.manager.as_mut().and_then(|manager| manager.layer_mut(&movie.layer)) {
                 movie.feed(layer, &message, ok);
             }
-        } else if let Some(document) = self.menu_document_mut(code) {
-            crate::menuxml_message::feed(document, &message, ok);
+        } else {
+            let game = self.world.try_resource::<MenuRegistry>().map(|registry| registry.game());
+            if let (Some(game), Some(document)) = (game, self.menu_document_mut(code)) {
+                crate::menuxml_message::feed(document, game, &message, ok);
+            }
         }
     }
 
@@ -217,9 +233,8 @@ impl App {
 
 /// The movies the engine feeds (S1): the HUD driver's, and the drivers above.
 const FED_MOVIES: [&str; 3] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu"];
-/// The documents the engine feeds (S2), by `MenuMode` code: the MenuXml HUD (`--hud`), the
-/// dialogue document and the message box document.
-const FED_DOCUMENTS: [u32; 3] = [1004, crate::menuxml_dialogue::DIALOGUE_MENU_CODE, crate::menuxml_message::MESSAGE_MENU_CODE];
+/// Documents fed on both MenuXml tracks, by `MenuMode` code: the HUD and the message box.
+const FED_DOCUMENTS: [u32; 2] = [1004, crate::menuxml_message::MESSAGE_MENU_CODE];
 /// The native pages the engine opens from a game action or the player (S3); barter needs the
 /// game's barter rules (`BarterRules`), which only some games carry.
 const NATIVE_PAGES: [&str; 6] = ["Inventory", "Book", "Pause", "Dialogue", "MessageBox", "Crafting"];
@@ -265,6 +280,7 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool) -> Surface
                 coverage.movie_fed += usize::from(FED_MOVIES.contains(&def.name.as_str()));
             }
             TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
+                || (registry.game() == MenuGame::Fallout3NV && code == crate::menuxml_dialogue::DIALOGUE_MENU_CODE)
                 || (registry.game() == MenuGame::Oblivion && crate::menuxml_rest::is_rest_document(code)) => coverage.document += 1,
             target if page_opens(target) || page_opens(&def.fallback) => coverage.native += 1,
             _ if chargen && crate::chargen::ChargenScreen::MENU_CODES.contains(&code) => coverage.native += 1,
@@ -289,11 +305,9 @@ mod tests {
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), false);
         assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 3, native: 7, absent: 39 });
         assert_eq!(new_vegas.covered(), (10, 49));
-        // #7095 — Oblivion is wave 2 and has no published matrix figure yet; it is pinned here because its rest
-        // documents (sleep/wait 1012, level-up 1027, #7086) count as S2 beside the HUD, dialogue and message box.
-        // It has no barter rules, so its barter page cannot open. Measured 2026-11-20.
+        // Oblivion serves the HUD, message box and rest documents. Dialogue uses its fallback.
         let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false);
-        assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 5, native: 2, absent: 47 });
+        assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 4, native: 3, absent: 47 });
         assert_eq!(oblivion.covered(), (7, 54));
     }
 }

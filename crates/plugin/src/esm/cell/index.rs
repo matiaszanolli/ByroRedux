@@ -7,9 +7,79 @@
 
 use super::worldspace::PNAM_INHERIT_LAND;
 use super::{CellData, PlacedRef, StaticObject, TextureSet, WorldspaceRecord};
+use crate::esm::reader::PartialFormPayloads;
 use anyhow::Result;
 use byroredux_core::math::coord::EXTERIOR_CELL_UNITS;
 use std::collections::{HashMap, HashSet};
+
+// xEdit's partial-form conflict view resolves an omitted element from the
+// preceding override (Core/wbConflict.pas, vnfIsPartialForm). Keep the tag
+// checks at the fold, where both decoded records use global FormIDs.
+macro_rules! inherit_omitted {
+    ($carried:expr, $previous:ident, $partial:ident; $($tag:literal => $($field:ident),+);+ $(;)?) => {
+        $(
+            if !$carried.contains($tag) {
+                $($partial.$field.clone_from(&$previous.$field);)+
+            }
+        )+
+    };
+}
+
+fn inherit_partial_cell(previous: &CellData, partial: &mut CellData, carried: &[[u8; 4]]) {
+    inherit_omitted!(carried, previous, partial;
+        b"EDID" => editor_id;
+        b"FULL" => display_name;
+        b"DATA" => show_sky;
+        b"XCLC" => grid, land_flags;
+        b"XCLL" => lighting;
+        b"XCIM" => image_space_form;
+        b"XCWT" => water_type_form;
+        b"XCAS" => acoustic_space_form;
+        b"XCMO" => music_type_form;
+        b"XCMT" => music_type_enum;
+        b"XCCM" => climate_override, sky_region;
+        b"XGDR" => god_rays_form;
+        b"XLCN" => location_form;
+        b"XEZN" => encounter_zone_form;
+        b"XCLR" => regions;
+        b"LTMP" => lighting_template_form;
+        b"RCLR" => regional_color_override;
+        b"XCRI" => precombined_mesh_hashes, absorbed_ref_bakes;
+    );
+    // The decoder already classifies default-water placeholders as omitted
+    // and an authored dry sentinel as explicit with no height.
+    if !partial.water_height_is_explicit {
+        partial.water_height = previous.water_height;
+        partial.water_height_is_explicit = previous.water_height_is_explicit;
+    }
+    if !carried.iter().any(|tag| matches!(tag, b"XOWN" | b"XRNK" | b"XGLB")) {
+        partial.ownership.clone_from(&previous.ownership);
+    }
+}
+
+fn inherit_partial_worldspace(
+    previous: &WorldspaceRecord,
+    partial: &mut WorldspaceRecord,
+    carried: &[[u8; 4]],
+) {
+    inherit_omitted!(carried, previous, partial;
+        b"NAM0" => usable_min;
+        b"NAM9" => usable_max;
+        b"WNAM" => parent_worldspace;
+        b"PNAM" => parent_flags;
+        b"INAM" => image_space_form;
+        b"ZNAM" => default_music;
+        b"XLCN" => location_form;
+        b"SNAM" => music_category;
+        b"NAM2" => water_form;
+        b"DNAM" => default_water_height;
+        b"ICON" => map_texture;
+        b"DATA" => flags;
+        b"NAM3" => lod_water_form;
+        b"NAMA" => distant_lod_multiplier;
+        b"NAM4" => lod_water_height;
+    );
+}
 
 /// Result of parsing an ESM file for cell loading.
 #[derive(Debug, Default)]
@@ -407,6 +477,155 @@ pub(super) fn merge_cell_override(base: &CellData, over: &mut CellData) {
 }
 
 impl EsmCellIndex {
+    /// Fill omitted header fields before the ordinary child-record fold.
+    pub(crate) fn inherit_partial_forms(
+        &mut self,
+        base: &mut Self,
+        forms: &mut PartialFormPayloads,
+    ) {
+        let fields = &forms.fields;
+        if fields.is_empty() {
+            return;
+        }
+        self.inherit_partial_worldspaces(base, fields);
+
+        for (form_id, cell) in std::mem::take(&mut forms.unkeyed_cells) {
+            // An exterior sub-block spans several tiles. Its label alone
+            // cannot identify the exact tile without XCLC.
+            if base.cell_by_form_id(form_id).is_some()
+                && let Some(CellLocator::Exterior(world, coord)) = base
+                    .cell_form_id_lookup
+                    .get()
+                    .and_then(|lookup| lookup.get(&form_id))
+            {
+                self.exterior_cells
+                    .entry(world.clone())
+                    .or_default()
+                    .entry(*coord)
+                    .or_insert(cell);
+            } else {
+                log::warn!(
+                    "Partial exterior CELL {form_id:08X} has no XCLC or earlier exterior tile"
+                );
+            }
+        }
+
+        for cell in self
+            .cells
+            .values_mut()
+            .chain(
+                self.exterior_cells
+                    .values_mut()
+                    .flat_map(HashMap::values_mut),
+            )
+            .chain(self.worldspace_persistent_cells.values_mut())
+        {
+            if let Some(carried) = fields.get(&cell.form_id)
+                && let Some(previous) = base.cell_by_form_id(cell.form_id)
+            {
+                inherit_partial_cell(previous, cell, carried);
+            }
+        }
+    }
+
+    fn inherit_partial_worldspaces(
+        &mut self,
+        base: &mut Self,
+        fields: &HashMap<u32, Vec<[u8; 4]>>,
+    ) {
+        let mut partial_keys: Vec<_> = self
+            .worldspaces
+            .iter()
+            .filter(|(_, world)| fields.contains_key(&world.form_id))
+            .map(|(key, _)| key.clone())
+            .collect();
+        if partial_keys.is_empty() {
+            return;
+        }
+        partial_keys.sort_unstable();
+        let mut previous_keys: HashMap<_, _> = base
+            .worldspaces
+            .iter()
+            .map(|(key, world)| (world.form_id, key.clone()))
+            .collect();
+        for key in partial_keys {
+            let Some(mut partial) = self.worldspaces.remove(&key) else {
+                continue;
+            };
+            let Some(previous_key) = previous_keys.get(&partial.form_id) else {
+                if partial.editor_id.is_empty() {
+                    self.exterior_cells.remove(&key);
+                    self.worldspace_persistent_cells.remove(&key);
+                    self.worldspace_climates.remove(&key);
+                    log::warn!(
+                        "Partial WRLD {:08X} has no EDID or earlier worldspace",
+                        partial.form_id
+                    );
+                } else {
+                    self.worldspaces.insert(key, partial);
+                }
+                continue;
+            };
+            let previous = &base.worldspaces[previous_key];
+            let carried = &fields[&partial.form_id];
+            inherit_partial_worldspace(previous, &mut partial, carried);
+
+            // EDID is the public lookup key, but FormID is the identity.
+            // Rename the world and all of its cell buckets together.
+            let destination = if partial.editor_id.is_empty()
+                || base
+                    .worldspaces
+                    .get(&key)
+                    .is_some_and(|world| world.form_id != partial.form_id)
+            {
+                partial.editor_id.clone_from(&previous.editor_id);
+                self.move_world_children(&key, previous_key);
+                previous_key.clone()
+            } else {
+                if key != *previous_key {
+                    let previous = base
+                        .worldspaces
+                        .remove(previous_key)
+                        .expect("previous WRLD key");
+                    base.worldspaces.insert(key.clone(), previous);
+                    base.move_world_children(previous_key, &key);
+                }
+                key
+            };
+            if carried.contains(b"CNAM")
+                && self
+                    .worldspace_climates
+                    .get(&destination)
+                    .is_none_or(|&id| id == 0)
+            {
+                self.worldspace_climates.remove(&destination);
+                base.worldspace_climates.remove(&destination);
+            }
+            previous_keys.insert(partial.form_id, destination.clone());
+            self.worldspaces.insert(destination, partial);
+        }
+    }
+
+    fn move_world_children(&mut self, from: &str, to: &str) {
+        if from == to {
+            return;
+        }
+        if let Some(cells) = self.exterior_cells.remove(from) {
+            self.exterior_cells
+                .entry(to.into())
+                .or_default()
+                .extend(cells);
+        }
+        if let Some(cell) = self.worldspace_persistent_cells.remove(from) {
+            self.worldspace_persistent_cells.insert(to.into(), cell);
+        }
+        if let Some(climate) = self.worldspace_climates.remove(from) {
+            self.worldspace_climates.insert(to.into(), climate);
+        }
+        self.cell_form_id_lookup = std::sync::OnceLock::new();
+        self.refr_lookup = std::sync::OnceLock::new();
+    }
+
     /// #5757 — flatten a REFR's `XLMS` list into MSWP-shaped swap
     /// entries for the cell loader's shared per-shape swap path, in
     /// application order (the consumer applies later-wins): for each

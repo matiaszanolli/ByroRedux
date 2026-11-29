@@ -318,6 +318,15 @@ impl MenuRenderer {
             .insert((tile.to_lowercase(), trait_name.to_lowercase()), Scalar::Num(value));
     }
 
+    /// Supply a numeric trait for a named tile when the document leaves it unauthored.
+    pub fn set_default_trait(&mut self, tile: &str, trait_name: &str, value: f32) {
+        if let Some(index) = self.tile(tile)
+            && !self.doc.tiles[index].traits.contains_key(&trait_name.to_lowercase())
+        {
+            self.set_override(tile, trait_name, value);
+        }
+    }
+
     pub fn set_override_str(&mut self, tile: &str, trait_name: &str, value: &str) {
         self.overrides.insert(
             (tile.to_lowercase(), trait_name.to_lowercase()),
@@ -505,9 +514,15 @@ impl MenuRenderer {
         targets.iter().position(|tile| eval.trait_value(*tile, "xdefault").truthy())
     }
 
+    /// Reset navigation to the document's default target when a new modal replaces this one.
+    pub fn focus_default(&mut self) {
+        self.pressed = None;
+        self.focus = None;
+        self.key(MenuKey::Next);
+    }
+
     /// The keyboard-focused target, if any.
-    #[cfg(test)]
-    pub(crate) fn focused(&self) -> Option<TileHit> {
+    pub fn focused(&self) -> Option<TileHit> {
         self.focus.map(|tile| self.hit(tile))
     }
 
@@ -544,6 +559,26 @@ impl MenuRenderer {
     /// Tile index by name, for drivers that want to probe traits.
     pub fn tile(&self, name: &str) -> Option<usize> {
         self.doc.name_index.get(&name.to_lowercase()).copied()
+    }
+
+    /// Move a named tile into another tile's layout and draw order.
+    pub fn reparent_tile(&mut self, name: &str, parent_name: &str) -> bool {
+        let Some(tile) = self.tile(name) else { return false };
+        let Some(old_parent) = self.doc.tiles[tile].parent else { return false };
+        let Some(parent) = self.tile(parent_name) else { return false };
+        let mut ancestor = Some(parent);
+        while let Some(index) = ancestor {
+            if index == tile {
+                return false;
+            }
+            ancestor = self.doc.tiles[index].parent;
+        }
+        if old_parent != parent {
+            self.doc.tiles[old_parent].children.retain(|&child| child != tile);
+            self.doc.tiles[parent].children.push(tile);
+            self.doc.tiles[tile].parent = Some(parent);
+        }
+        true
     }
 
     pub fn screen(&self) -> ScreenTraits {

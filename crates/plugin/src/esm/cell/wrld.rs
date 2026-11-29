@@ -5,7 +5,7 @@
 use super::helpers::{read_form_id, read_zstring};
 use super::walkers::parse_refr_group;
 use super::*;
-use crate::esm::reader::GameKind;
+use crate::esm::reader::{GameKind, carries_partial_fields};
 use crate::esm::sub_reader::SubReader;
 use byroredux_core::bytes::{le_f32_at, le_u16_at};
 
@@ -233,8 +233,15 @@ pub(crate) fn parse_wrld_group(
                     record.parent_flags |=
                         super::worldspace::PNAM_INHERIT_LAND | INHERIT_LOD | INHERIT_WATER | INHERIT_CLIMATE;
                 }
-                if !record.editor_id.is_empty() {
-                    let key = record.editor_id.to_ascii_lowercase();
+                if !record.editor_id.is_empty() || carries_partial_fields(game, header.flags) {
+                    // A partial WRLD's children can arrive without an EDID.
+                    // NUL cannot start a decoded EDID. Use a private key
+                    // until the fold can resolve the master by its FormID.
+                    let key = if record.editor_id.is_empty() {
+                        format!("\0{:08x}", header.form_id)
+                    } else {
+                        record.editor_id.to_ascii_lowercase()
+                    };
                     let cell_bounds = record.usable_cell_bounds();
                     log::info!(
                         "Found worldspace: '{}' (form {:08X}, climate: {:08X?}, \
@@ -253,7 +260,7 @@ pub(crate) fn parse_wrld_group(
                     if let Some(clmt_fid) = climate_fid {
                         worldspace_climates.insert(key.clone(), clmt_fid);
                     }
-                    current_wrld_name = Some(record.editor_id.clone());
+                    current_wrld_name = Some(key.clone());
                     worldspaces.insert(key, record);
                 } else {
                     // #6047 — an EDID-less WRLD is unindexable, and its
@@ -319,6 +326,7 @@ fn parse_wrld_children_inner(
     // the worldspace's persistent CELL. Plain `None` means no CELL record
     // has established ownership for a following child group.
     let mut current_cell: Option<Option<(i32, i32)>> = None;
+    let mut unkeyed_cell: Option<CellData> = None;
 
     while reader.position() < end && reader.remaining() > 0 {
         if reader.is_group() {
@@ -379,7 +387,7 @@ fn parse_wrld_children_inner(
                 // re-derives the per-placement value during that descent;
                 // the value handed in here is only the entry scope.
                 6 | 8 | 9 => {
-                    if let Some(cell_target) = current_cell {
+                    if current_cell.is_some() || unkeyed_cell.is_some() {
                         let mut refs = Vec::new();
                         let mut land = None;
                         let mut navmeshes = Vec::new();
@@ -396,10 +404,10 @@ fn parse_wrld_children_inner(
                             sub_group.group_type as u8,
                             game,
                         )?;
-                        let cell = match cell_target {
+                        let cell = unkeyed_cell.as_mut().or_else(|| match current_cell? {
                             Some(grid) => exterior_cells.get_mut(&grid),
                             None => persistent_cell.as_mut(),
-                        };
+                        });
                         if let Some(cell) = cell {
                             cell.references.extend(refs);
                             cell.navmeshes.extend(navmeshes);
@@ -423,6 +431,11 @@ fn parse_wrld_children_inner(
         } else {
             let header = reader.read_record_header()?;
             if &header.record_type == b"CELL" {
+                if let Some(cell) = unkeyed_cell.take()
+                    && cell.form_id != header.form_id
+                {
+                    reader.defer_partial_exterior_cell(cell);
+                }
                 let subs = reader.read_sub_records(&header)?;
                 // #5309 — every walker-shared CELL sub-record decodes in
                 // `CellSubrecordFields::absorb` (see the interior walker);
@@ -476,6 +489,11 @@ fn parse_wrld_children_inner(
                 } else if let Some(g) = grid {
                     exterior_cells.insert(g, cell);
                     current_cell = Some(Some(g));
+                } else if carries_partial_fields(game, header.flags)
+                    && subs.iter().all(|sub| &sub.sub_type != b"XCLC")
+                {
+                    current_cell = None;
+                    unkeyed_cell = Some(cell);
                 } else if game == GameKind::Oblivion
                     && scope == WorldCellScope::OriginSubBlock
                     && subs.iter().all(|sub| &sub.sub_type != b"XCLC")
@@ -505,6 +523,9 @@ fn parse_wrld_children_inner(
                 reader.skip_record(&header);
             }
         }
+    }
+    if let Some(cell) = unkeyed_cell {
+        reader.defer_partial_exterior_cell(cell);
     }
     Ok(())
 }

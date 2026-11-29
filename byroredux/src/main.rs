@@ -1365,13 +1365,24 @@ impl App {
         if let Some(document) = owner.map(|position| &mut self.ui.menu_documents[position]) {
             let extent = document.extent();
             let mut routed = false;
+            let mut selection_changed = false;
             let mut rest_action = None;
             let dispatch = ui_input::dispatch_window_event(event, &mut self.ui.input_state, window_size, extent, |event| {
                 if crate::menuxml_rest::is_rest_document(document.code) {
                     rest_action = crate::menuxml_rest::direct_input(document, &event).or(rest_action);
                 }
-                routed |= crate::menu_xml_input::route(&mut document.renderer, &event);
+                let handled = crate::menu_xml_input::route(&mut document.renderer, &event);
+                routed |= handled;
+                selection_changed |= handled
+                    && matches!(
+                        event,
+                        byroredux_ui::UiInputEvent::KeyDown { .. }
+                            | byroredux_ui::UiInputEvent::MouseDown { .. }
+                    );
             });
+            if selection_changed && document.code == crate::menuxml_message::MESSAGE_MENU_CODE {
+                crate::menuxml_message::show_oblivion_focus(document);
+            }
             if routed {
                 document.touch();
             }

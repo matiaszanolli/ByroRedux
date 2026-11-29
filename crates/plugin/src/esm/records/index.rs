@@ -315,6 +315,9 @@ pub struct EsmIndex {
     /// it from the index it is folding in (a partial `LCTN` overlays the record it overrides, and the provenance marks
     /// the override) and never carries it into the merged index.
     pub partial_records: HashSet<u32>,
+    /// Parsed members and grid-less exterior cells carried by this plugin's partial forms.
+    #[doc(hidden)]
+    pub partial_form_payloads: crate::esm::reader::PartialFormPayloads,
     /// The sub-records no parser decoded in the plugin this index was parsed from, by remapped FormID (LMC-REC-010).
     /// Empty unless the parse asked for them ([`super::ParseOptions::collect_opaque`]); the load-order fold takes them
     /// out per plugin, stamps them with the plugin ([`crate::esm::opaque::OpaqueStore`]) and does not merge them.
@@ -1699,6 +1702,33 @@ impl EsmIndex {
             }
         }
 
+        // #7275 — inherit omitted headers before the normal cell and INFO
+        // child-record merge. See xEdit Core/wbConflict.pas, vnfIsPartialForm.
+        let partial_forms = &mut other.partial_form_payloads;
+        other.cells.inherit_partial_forms(&mut self.cells, partial_forms);
+        for (&form_id, carried) in &partial_forms.fields {
+            if let (Some(partial), Some(previous)) =
+                (other.dialogues.get_mut(&form_id), self.dialogues.get(&form_id))
+            {
+                if !carried.contains(b"EDID") {
+                    partial.editor_id.clone_from(&previous.editor_id);
+                }
+                if !carried.contains(b"FULL") {
+                    partial.full_name.clone_from(&previous.full_name);
+                }
+                if !carried.iter().any(|tag| matches!(tag, b"QNAM" | b"QSTI")) {
+                    partial.quest_refs.clone_from(&previous.quest_refs);
+                }
+                if !carried.contains(b"DATA") {
+                    partial.category = previous.category;
+                    partial.data_flags = previous.data_flags;
+                }
+                if !carried.contains(b"BNAM") {
+                    partial.branch = previous.branch;
+                }
+            }
+        }
+
         // Nested cell index — needs per-worldspace handling.
         self.cells.merge_from(std::mem::take(&mut other.cells));
 
@@ -1733,8 +1763,8 @@ impl EsmIndex {
         self.deleted_record_metadata.extend(deleted_record_metadata);
 
         // #7275 — a partial form carries only the sub-records it changes; overlay it on the record it overrides so the
-        // members it left out are inherited, not cleared. Quests (xEdit's "Partial Form" flag, `misc/quest.rs`) and
-        // locations (inferred, `misc/location.rs`); `CELL`, `DIAL` and `WRLD` partials still replace whole.
+        // members it left out are inherited. Quests (xEdit's "Partial Form" flag, `misc/quest.rs`) and
+        // locations (inferred, `misc/location.rs`) capture their own grouped members during decode.
         for form_id in std::mem::take(&mut other.partial_records) {
             if let (Some(partial), Some(previous)) = (other.locations.get(&form_id), self.locations.get(&form_id)) {
                 let overlaid = partial.overlaid_on(previous);
@@ -1780,6 +1810,229 @@ impl EsmIndex {
 mod tests {
     use super::*;
     use crate::esm::records::{ActiRecord, ScenePhase, SettingValue};
+
+    fn form_record(tag: &[u8; 4], id: u32, flags: u32, subs: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let size: usize = subs.iter().map(|(_, bytes)| 6 + bytes.len()).sum();
+        let mut record = tag.to_vec();
+        record.extend_from_slice(&(size as u32).to_le_bytes());
+        record.extend_from_slice(&flags.to_le_bytes());
+        record.extend_from_slice(&id.to_le_bytes());
+        record.extend_from_slice(&[0; 8]);
+        for (tag, bytes) in subs {
+            record.extend_from_slice(*tag);
+            record.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+            record.extend_from_slice(bytes);
+        }
+        record
+    }
+
+    fn form_group(kind: u32, label: [u8; 4], records: &[Vec<u8>]) -> Vec<u8> {
+        let size = 24 + records.iter().map(Vec::len).sum::<usize>();
+        let mut group = b"GRUP".to_vec();
+        group.extend_from_slice(&(size as u32).to_le_bytes());
+        group.extend_from_slice(&label);
+        group.extend_from_slice(&kind.to_le_bytes());
+        group.extend_from_slice(&[0; 8]);
+        for record in records {
+            group.extend_from_slice(record);
+        }
+        group
+    }
+
+    fn parse_partial_fixture(groups: &[Vec<u8>], game: GameKind) -> EsmIndex {
+        let hedr = [1.0f32.to_le_bytes(), [0; 4], [0; 4]].concat();
+        let mut bytes = form_record(b"TES4", 0, 0, &[(b"HEDR", &hedr)]);
+        for group in groups {
+            bytes.extend_from_slice(group);
+        }
+        super::super::parse_esm_with_options(
+            &bytes,
+            None,
+            super::super::ParseOptions {
+                game: Some(game),
+                ..Default::default()
+            },
+        )
+        .expect("parse partial form fixture")
+    }
+
+    fn cell_ref(id: u32) -> Vec<u8> {
+        form_record(
+            b"REFR",
+            id,
+            0,
+            &[(b"NAME", &0x500u32.to_le_bytes()), (b"DATA", &[0; 24])],
+        )
+    }
+
+    #[test]
+    fn partial_cell_overrides_use_authored_members_and_fold_children() {
+        use crate::esm::reader::{FLAG_DELETED, FLAG_PARTIAL_FORM};
+        const CELL: u32 = 0x100;
+        let plugin = |flags, fields: &[(&[u8; 4], &[u8])], children: &[Vec<u8>]| {
+            let child_group = form_group(
+                6,
+                CELL.to_le_bytes(),
+                &[form_group(9, CELL.to_le_bytes(), children)],
+            );
+            let records = [form_record(b"CELL", CELL, flags, fields), child_group];
+            parse_partial_fixture(&[form_group(0, *b"CELL", &records)], GameKind::Fallout4)
+        };
+        let mut master = plugin(
+            0,
+            &[
+                (b"EDID", b"PartialRoom\0"),
+                (b"FULL", b"The Room\0"),
+                (b"DATA", &[0x81, 0]),
+                (b"XCLW", &125.0f32.to_le_bytes()),
+                (b"LTMP", &0x250u32.to_le_bytes()),
+                (b"XCLR", &0x300u32.to_le_bytes()),
+            ],
+            &[cell_ref(0x101), cell_ref(0x102)],
+        );
+        let dlc = plugin(
+            FLAG_PARTIAL_FORM,
+            &[(b"XCLR", &[]), (b"LTMP", &0u32.to_le_bytes())],
+            &[
+                form_record(b"REFR", 0x101, FLAG_DELETED, &[]),
+                cell_ref(0x103),
+            ],
+        );
+        assert!(dlc.partial_records.contains(&CELL));
+        master.merge_from(dlc);
+        master.merge_from(plugin(FLAG_PARTIAL_FORM, &[], &[]));
+        let cell = &master.cells.cells["partialroom"];
+        assert!(cell.is_interior);
+        assert_eq!(cell.show_sky, Some(true));
+        assert_eq!(cell.display_name.as_deref(), Some("The Room"));
+        assert_eq!(cell.lighting_template_form, Some(0));
+        assert!(cell.regions.is_empty());
+        assert_eq!(cell.water_height, Some(125.0));
+        assert_eq!(
+            cell.references
+                .iter()
+                .map(|refr| refr.form_id)
+                .collect::<Vec<_>>(),
+            [0x102, 0x103]
+        );
+
+        master.merge_from(plugin(0, &[(b"EDID", b"PartialRoom\0")], &[]));
+        let cell = &master.cells.cells["partialroom"];
+        assert_eq!(cell.display_name, None);
+        assert_eq!(cell.lighting_template_form, None);
+        assert_eq!(cell.references.len(), 2);
+    }
+
+    #[test]
+    fn partial_world_and_gridless_exterior_cell_keep_their_children() {
+        use crate::esm::reader::FLAG_PARTIAL_FORM;
+        use byroredux_core::lighting::BETHESDA_UNITS_PER_METER as UNITS;
+        const WORLD: u32 = 0x200;
+        const CELL: u32 = 0x201;
+        let make_plugin =
+            |flags, world_fields: &[(&[u8; 4], &[u8])], cell_fields: &[(&[u8; 4], &[u8])], refr| {
+                let world = form_record(b"WRLD", WORLD, flags, world_fields);
+                let cell = form_record(b"CELL", CELL, flags, cell_fields);
+                let children = form_group(
+                    6,
+                    CELL.to_le_bytes(),
+                    &[form_group(9, CELL.to_le_bytes(), &[cell_ref(refr)])],
+                );
+                let block = form_group(4, [0; 4], &[form_group(5, [0; 4], &[cell, children])]);
+                let group = form_group(
+                    0,
+                    *b"WRLD",
+                    &[world, form_group(1, WORLD.to_le_bytes(), &[block])],
+                );
+                parse_partial_fixture(&[group], GameKind::Starfield)
+            };
+        let grid = [(-2i32).to_le_bytes(), 5i32.to_le_bytes()].concat();
+        let mut master = make_plugin(
+            0,
+            &[
+                (b"EDID", b"TestWorld\0"),
+                (b"CNAM", &0x600u32.to_le_bytes()),
+                (b"NAM2", &0x400u32.to_le_bytes()),
+            ],
+            &[(b"XCLC", &grid), (b"XCLW", &50.0f32.to_le_bytes())],
+            0x211,
+        );
+        master.merge_from(make_plugin(
+            FLAG_PARTIAL_FORM,
+            &[(b"NAM9", &[0, 0, 128, 63, 0, 0, 0, 64])],
+            &[(b"LTMP", &0x300u32.to_le_bytes())],
+            0x212,
+        ));
+        assert_eq!(
+            master.cells.worldspaces["testworld"].usable_max,
+            (UNITS, 2.0 * UNITS)
+        );
+        assert_eq!(master.cells.worldspace_climates["testworld"], 0x600);
+        let cell = master.cells.cell_by_form_id(CELL).unwrap();
+        assert_eq!(cell.references.len(), 2);
+        assert_eq!(cell.water_height, Some(50.0 * UNITS));
+
+        master.merge_from(make_plugin(
+            FLAG_PARTIAL_FORM,
+            &[
+                (b"EDID", b"RenamedWorld\0"),
+                (b"CNAM", &0u32.to_le_bytes()),
+                (b"NAM9", &0u32.to_le_bytes()),
+            ],
+            &[(b"XCLW", &75.0f32.to_le_bytes())],
+            0x213,
+        ));
+        let world = &master.cells.worldspaces["renamedworld"];
+        assert_eq!(world.water_form, Some(0x400));
+        assert_eq!(world.usable_max, (UNITS, 2.0 * UNITS));
+        assert!(master.cells.worldspace_climates.is_empty());
+        assert!(!master.cells.exterior_cells.contains_key("testworld"));
+        let cell = &master.cells.exterior_cells["renamedworld"][&(-2, 5)];
+        assert_eq!(cell.grid, Some((-2, 5)));
+        assert_eq!(cell.water_height, Some(75.0 * UNITS));
+        assert_eq!(cell.lighting_template_form, Some(0x300));
+        assert_eq!(cell.references.len(), 3);
+    }
+
+    #[test]
+    fn partial_dialogue_inherits_omitted_topic_fields_and_merges_info() {
+        use crate::esm::reader::FLAG_PARTIAL_FORM;
+        const DIAL: u32 = 0x300;
+        let plugin = |flags, fields: &[(&[u8; 4], &[u8])], info_id| {
+            let group = form_group(
+                0,
+                *b"DIAL",
+                &[
+                    form_record(b"DIAL", DIAL, flags, fields),
+                    form_group(
+                        7,
+                        DIAL.to_le_bytes(),
+                        &[form_record(b"INFO", info_id, 0, &[])],
+                    ),
+                ],
+            );
+            parse_partial_fixture(&[group], GameKind::Fallout4)
+        };
+        let mut master = plugin(
+            0,
+            &[
+                (b"EDID", b"DialogueGenericHello\0"),
+                (b"FULL", b"Dialogue title\0"),
+                (b"DATA", &[0, 3, 0, 0]),
+                (b"QNAM", &0x700u32.to_le_bytes()),
+                (b"BNAM", &0x701u32.to_le_bytes()),
+            ],
+            0x301,
+        );
+        master.merge_from(plugin(FLAG_PARTIAL_FORM, &[(b"FULL", b"\0")], 0x302));
+        let topic = &master.dialogues[&DIAL];
+        assert_eq!(topic.full_name, "");
+        assert_eq!(topic.category, super::super::DialogueCategory::Combat);
+        assert_eq!(topic.quest_refs, [0x700]);
+        assert_eq!(topic.branch, Some(0x701));
+        assert_eq!(master.generic_greeting_form, Some(DIAL));
+        assert_eq!(topic.infos.len(), 2);
+    }
 
     /// A cell's navmesh tiles come from the global map by their own parent: a
     /// typed (FO3 / FNV) NAVM by its `CELL`, a packed (Skyrim+) exterior one by
