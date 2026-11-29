@@ -1,9 +1,10 @@
 # Starfield Material Maps — Product Requirements
 
-**Status**: ACTIVE (2026-11-26). Revision 6 records Phase 0's results and
-the owner's two decisions on them; revision 7 corrects its census counts and
-records A4's confirmed samples. The owner approved revision 3, recorded as
-revision 4; §12 has the history.
+**Status**: ACTIVE (2026-11-29). Revision 8 records Bethesda's documented
+material occlusion rule and the Redux deviation. Revision 7 corrects Phase
+0's census counts and records A4's confirmed samples. Revision 6 records
+Phase 0's results and the owner's two decisions on them. The owner approved
+revision 3, recorded as revision 4. §12 has the history.
 Statements about how an original engine, format or tool behaves cite
 external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -427,7 +428,7 @@ Five facts at `9fd45cc65` shape the requirements:
 | # | Source behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
 | 1 | A material has several layers and blenders (F76U-hpp, F76U-comps) | One layer supplies each property (SMM-SRC-010, SMM-OPA-005) | — | A layered surface can show one layer's response everywhere → SMM-OBS-005 counts the materials affected |
-| 2 | **Phase 0: verify** how the original renderer applies authored occlusion. Not settled, and filed as #7424: no Creation Kit documentation was found. The viewer, with no shadows, multiplies it into direct and ambient diffuse and all specular (View-frag:665-672) | Occlusion is limited to the terms of SMM-AO-001 | — | Taking the lower of SSAO and material occlusion avoids stacking them, and may soften contact shading where both are partial → SMM-AO-001 |
+| 2 | Bethesda documents material AO as affecting ambient diffuse alone. It classifies reflection probe lighting as indirect specular. [Material Editor, AmbientOcclusion](https://starfield.creationkit.bethesda.net/Material_Editor_Properties_Panel#Texture_Maps) · [Lighting Volumes, Reflection Probe](https://starfield.creationkit.bethesda.net/Lighting_Volumes#Volumes_Inspector_Window) | SMM-AO-001 also applies material AO to the untraced probe share of environment reflections (#7424) | — | Probe reflections can be darker in Redux. Taking the lower of SSAO and material AO avoids stacking their effects and can soften contact shading where they overlap → SMM-AO-001 |
 | 3 | The database authors a value another source may also author | The other source wins (SMM-SRC-006) | — | A NIF placeholder could mask authored data → SMM-OBS-001 shows the winner |
 | 4 | The viewer fills an empty slot with roughness 0, metalness 0, occlusion 1, opacity 1 (SMM-SRC-007) | Today's engine fallbacks | — | Absent surfaces may differ from the original → reported as `absent` by SMM-OBS-001 |
 | 5 | The viewer uses slot 2 on effect materials without `HasOpacity` (SMM-OPA-006) | Opacity stays Absent | — | 432 materials draw without their authored opacity. Effect opacity combines layers through a component the index does not read, with blending this PRD leaves out (SMM-NG-001, -004) → counted by SMM-OBS-004 |
@@ -647,3 +648,4 @@ that its definition of done is met and the four properties moved here
 | 5 | 2026-11-26 | APPROVED → ACTIVE: tracking issues #7419 to #7423 filed, with Phase 0's verify items listed in #7420; the §9 Phase 0 wording now allows read-only access for the census in `crates/sfmaterial`; no requirement changed | — |
 | 6 | 2026-11-26 | Phase 0 results: census counts replace the §3.3 estimates; SMM-SRC-003 to -005, -009, SMM-OPA-004 and -005 carry their sourced rules; the owner kept SMM-OPA-006 for effect materials and SMM-SRC-011 over the viewer's fallback (§6 rows 5, 6) and agreed Q3 covers four terms and excludes three special paths (SMM-AO-001); §6 row 2 stays open; §7.2 names the meshes, the fixture generator, the launch flags and the output transfer, and lets a fixture use a different mesh from the captures, which the owner approved; §6 row 2 filed as #7424 | — |
 | 7 | 2026-11-26 | Census correction found by Phase 1's reach test: an authored empty texture path is no texture, as the viewer reads it; §3.3 and §6 row 5 counts replaced (opacity 1,912 / 19 / 37 / 303; slot 2 without the flag 926). Added texture bytes are unchanged to the published precision. "At HEAD" statements pinned to `9fd45cc65`; §7.2 records A4's confirmed samples. No requirement changed | — |
+| 8 | 2026-11-29 | Sourced Starfield's material AO rule from Bethesda's Creation Kit. §6 row 2 records the difference in SMM-AO-001's environment probe treatment (#7424). | — |
