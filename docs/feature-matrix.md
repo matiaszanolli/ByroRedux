@@ -84,14 +84,12 @@ extracts fine — that framing was a stale premise, closed by #699.)
 | Skinned GPU rendering | ✓ M29.5 | ✓ M29.5 | ✓ M29.5 | ~ |
 | AI / behavior | ~ | ~ | ~ | ~ |
 
-FO4 humanoid actors are `~` because `character assets\skeleton.nif` is absent
-from vanilla FO4 BA2s (only `_1stperson` skeleton exists). `Inventory` +
-`EquipmentSlots` components still land; visible skinned geometry awaits a
-complete vanilla skeleton asset. The `crates/hkx` reader covers Skyrim's
-Havok 2010 packfiles (the 2011 release's 32-bit packfiles and Special
-Edition's 64-bit ones) and FO4's Havok 2014 packfiles, including skeletons,
-clips, and behavior graphs. The FO4 real-data census is pinned by
-`fallout_4_behavior_graph_census_is_exact` in `crates/hkx/src/corpus_tests.rs`.
+Fallout 4's third-person humanoid skeleton ships in `Fallout4 - Meshes.ba2`
+at `meshes\actors\character\characterassets\skeleton.nif`, the path used by
+the spawn resolver. The partial FO4 spawn, composition, outfit and skinning
+ratings reflect limited live coverage across NPCs and cells. The
+[Med-Tek equipment smoke test](smoke-tests/m41-equip.sh) reports the
+equipped NPC count as a diagnostic for that cell.
 
 AI / behavior is `~` (M42, Tier 7) — 10 of ~17 `PACK` procedures have a
 runtime, and since M42.10 (2026-09-18) they run **by default** (single
@@ -100,12 +98,12 @@ Escort, Guard, and Patrol (aliases Wander's algorithm — no patrol-route
 data is decoded anywhere in this codebase), plus Eat/Sleep v0
 (`eat_sleep_system`, walk to the PLDT anchor then seat at the nearest
 furniture marker) and Dialogue (the force-greet bridge, #5367 Phase F).
-Walking NPCs are animated
-(authored per-body-class walk clips — KF games, Skyrim's humanoid HKX path,
-and FO4's Havok 2014 behavior-graph path; FO4 ambient NPC walking is not
-wired to this animation path yet) and their steps are physics-backed through
-Rapier's kinematic character controller, at each actor's authored stride
-speed (M42.11). v0 scope limits still apply: package selection (schedule
+Walking NPCs use authored per-body-class clips in KF games and Skyrim's
+humanoid HKX path. In Fallout 4 the scheduled `graph_locomotion_system`
+feeds displacement-derived `Speed` and `Direction` and `moveStart` /
+`moveStop` events to graph-driven actors. Walking steps use Rapier's
+kinematic character controller at each actor's authored stride speed
+(M42.11). v0 scope limits still apply: package selection (schedule
 + priority + CTDA conditions) runs at spawn and is re-evaluated once per
 in-game minute by `ambient_ai_package_system` (M42.9 / #2652) — not per
 frame — and movement remains straight-line within a single resident NAVM
@@ -147,9 +145,8 @@ Havok 2014 packfiles. It decodes `hkaSkeleton`, static / spline-compressed
 clip tracks, and FO4 behavior graphs; the FO4 census is pinned by
 `fallout_4_behavior_graph_census_is_exact` in
 `crates/hkx/src/corpus_tests.rs`. Skyrim's reader is wired into the animation
-asset provider for the MQ101 cart-idle catalog; FO4's graph runtime is wired
-for authored behavior-graph animation, while ambient NPC walking remains a
-separate integration gap. See the gaps table below.
+asset provider for the MQ101 cart-idle catalog. Fallout 4's Havok 2014
+runtime also receives the ambient locomotion inputs described above.
 
 ---
 
@@ -407,7 +404,7 @@ The engine stands in for what extender patches did, and does not load the patche
 | Gap | Blocking what | Milestone |
 |---|---|---|
 | Starfield Havok `.hkx` loader | Starfield animation | M41.x follow-up |
-| General NPC locomotion from `.hkx` / behavior graphs | Skyrim actors animating outside the MQ101 cart-idle catalog; FO4 ambient NPC walking | M41.x follow-up |
+| General NPC locomotion from `.hkx` / behavior graphs in Skyrim | Skyrim actors animating outside the MQ101 cart-idle catalog | M41.x follow-up |
 | `.btr` terrain normal maps | distant-terrain normal detail on Skyrim SE/FO4. Distance-based multi-band selection is **no longer a gap** — the four-level ladder shipped in #2371 and runs on every quad-based scheme, FO3/FNV included (#3508) | M35 |
 | Remaining `PACK` procedures (CastMagic; Find for non-item object types; UseWeapon's unmodelled conditions) | NPCs cast spells; find flora/furniture targets | M42 (Tier 7) |
 | Full Papyrus transpiler (M47.2) + VM | Arbitrary script execution on real content — the recognizer slice ships the static path and the bounded VM (`fragment/vm.rs`) runs the scripts the lowering declines | M47.2 (Tier 3) |
