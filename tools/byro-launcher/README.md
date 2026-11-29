@@ -1,16 +1,26 @@
 # byro-launcher
 
-The public-facing front end: find installed games, check them, press Play.
+Find and manage installed games, then launch them with ByroRedux.
 
 ```bash
-cargo run -p byro-launcher
-cargo run -p byro-launcher -- --profiles <path>   # use a different profiles file
+cargo build --release -p byroredux -p byro-launcher
+./target/release/byro-launcher
+```
+
+Run those commands from the checkout root. In a prebuilt release, run
+`./byro-launcher` from the extracted folder. For a trial with a separate game
+library from a source build, use:
+
+```bash
+trial_dir=$(mktemp -d)
+./target/release/byro-launcher --profiles "$trial_dir/profiles.toml"
 ```
 
 `--profiles` parsing is strict (#5294): a typo (`--profile x`), a bare
 trailing `--profiles`, or a flag where the path belongs is a usage error
-(exit 2), never a silent fall-back to `~/.byroredux/profiles.toml` — a Play
-click writes `[roots]` into the selected file. The engine is spawned with
+(exit 2), never a silent fall-back to `~/.byroredux/profiles.toml`. Adding a
+game, changing its folder, or launching it records its data path under
+`[roots]` in the selected file. The engine is spawned with
 `BYRO_PROFILES=<path>` so it resolves profiles through the same file
 (`docs/engine/launcher.md` §2.6).
 
@@ -35,9 +45,25 @@ It also stays resident behind the engine. If the engine dies during startup, the
 launcher shows the exit code and the last 200 lines of its stderr — a user who
 double-clicked an icon has no terminal to read a panic out of.
 
-## What a Play click does
+## Manage games
 
-1. Writes the game's path into the `[roots]` table of the profiles file.
+The library discovers Steam installs and shows one install per game profile.
+Use **Add game…** to select an install folder or its `Data` folder. The launcher
+saves recognized paths immediately and opens the file report, including any
+missing plugins or archives. A configured path takes precedence over Steam
+discovery for that profile.
+
+Use **Manage** or **Fix install** to open a game's report again. **Check files**
+refreshes that report. **Change folder…** updates the saved path after finding
+the selected game's main plugin in the replacement folder. **Rescan** reloads
+the profiles file and checks for Steam installs again.
+
+## Launch a game
+
+The launcher offers **New game** and **Explore** actions according to the
+selected game's profile. When you choose one, the launcher:
+
+1. Checks the game's files again and saves its path in the profiles file.
 2. Writes a `BootRequest` naming the **profile key**, not paths.
 3. Spawns `byroredux --boot <path>`.
 
@@ -49,16 +75,15 @@ this game need" rather than a second one living in the launcher.
 
 | File | Contains |
 |---|---|
-| `state.rs` | Every decision — which games are offered, which are launchable, what Play requests. Pure; tested without a window. |
+| `state.rs` | Detection, file validation, install persistence, and launch requests. Tested without a window. |
 | `engine.rs` | Locating the engine binary and supervising it. Tested against a stub engine. |
-| `app.rs` | Layout only. |
+| `app.rs` | Layout and event handling. |
 
 The invariant is that `app.rs` holds no logic that is not also reachable from a
 unit test without a window or a GPU.
 
 ## Scope
 
-P3 of [`docs/engine/launcher.md`](../../docs/engine/launcher.md): Library, Play,
-Details, Settings, GPU pre-flight, and detection with a Browse fallback. The
-save list (P4) and mod load order (P5) are not implemented; Play offers a
-profile's new-game placement and its sample cells.
+The game library includes install management, file validation, launch,
+settings, and GPU pre-flight. The [launcher design](../../docs/engine/launcher.md)
+tracks save selection, per-game compatibility notes, and mod load order.

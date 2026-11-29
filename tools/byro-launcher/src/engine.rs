@@ -41,6 +41,19 @@ pub fn locate_engine_beside_self() -> Option<PathBuf> {
     locate_engine(&byroredux_core::paths::exe_dir()?)
 }
 
+fn engine_working_dir<'a>(launcher_dir: &'a Path, engine: &'a Path) -> &'a Path {
+    // The profile loader prefers assets under the working directory. Keep
+    // that directory when the launcher used it, as in a source checkout.
+    if launcher_dir
+        .join(byroredux_game_detect::profiles::DEFAULT_PROFILES_PATH)
+        .is_file()
+    {
+        launcher_dir
+    } else {
+        engine.parent().unwrap_or(launcher_dir)
+    }
+}
+
 /// A running engine, plus the tail of what it has said.
 pub struct EngineProcess {
     child: Child,
@@ -148,10 +161,7 @@ impl EngineProcess {
             .arg("--boot")
             .arg(boot_request)
             .env(byroredux_game_detect::profiles::PROFILES_ENV, profiles_path)
-            // Run from the engine's own directory so its relative asset paths
-            // (`assets/debug_profiles.toml`, shader blobs) resolve the same way
-            // they do when started from a shell.
-            .current_dir(engine.parent().unwrap_or(Path::new(".")))
+            .current_dir(engine_working_dir(Path::new("."), engine))
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()?;
@@ -224,6 +234,24 @@ impl EngineProcess {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_build_keeps_the_checkouts_profile_catalog() {
+        let checkout = tempfile::tempdir().unwrap();
+        let engine_dir = checkout.path().join("target/release");
+        let engine = engine_dir.join(ENGINE_EXE);
+        assert_eq!(engine_working_dir(checkout.path(), &engine), engine_dir);
+
+        let catalog = checkout
+            .path()
+            .join(byroredux_game_detect::profiles::DEFAULT_PROFILES_PATH);
+        std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+        std::fs::write(catalog, "").unwrap();
+        assert_eq!(
+            engine_working_dir(checkout.path(), &engine),
+            checkout.path()
+        );
+    }
 
     #[test]
     fn the_engine_is_found_beside_the_launcher_first() {

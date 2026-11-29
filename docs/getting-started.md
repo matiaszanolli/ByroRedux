@@ -68,6 +68,26 @@ without installing a Bethesda game.
 
 ## 4. Choose a first engine run
 
+### Use the game library
+
+Build both binaries in the same Cargo profile so the launcher can find the
+engine beside it. From the checkout root, run:
+
+```bash
+cargo build --release -p byroredux -p byro-launcher
+./target/release/byro-launcher
+```
+
+The library shows detected Steam installs. To add one yourself, choose **Add
+game…** and select the install folder or its `Data` folder. The file report
+opens immediately. **Manage** reopens the report, **Check files** refreshes
+it, and **Change folder…** lets you point the same entry at a moved install.
+
+For a first run with Fallout: New Vegas, choose **Launch… → Explore
+GSProspectorSaloonInterior**. The engine should open in the Prospector Saloon
+while the library stays open. See the [launcher guide](../tools/byro-launcher/README.md)
+for a trial that uses a separate profiles file.
+
 ### Option A: load a loose NIF
 
 If you have an extracted `.nif` file, this is the smallest content-loading

@@ -13,18 +13,16 @@ the engine (window verified rendering all six detected games under a virtual
 display). **P3 landed**: the settings model moved into `core`, persistence into
 [`crates/settings-io/`](../../crates/settings-io/), and the launcher now has a
 Settings screen with presets and a GPU pre-flight (24 launcher tests, 8 in
-settings-io). **Not** implemented: the Windows-registry and GOG probes of §3.1 —
+settings-io). **Library management landed**: adding or relinking an install
+saves its data path immediately, opens its validation report, and keeps the
+entry across restarts. **Not** implemented: the Windows-registry and GOG probes of §3.1 —
 those need APIs that cannot be exercised on the dev box, so they are still
 design only rather than untested code. P4 onward is design only.
 
-The **launcher** is the first thing a non-developer sees. Today the engine's
-only entry point is a ~60-flag argv surface driven from a terminal, backed by a
-profile file whose default games root is hard-coded to one developer's
-`/mnt/data/SteamLibrary` path. Everything a launcher needs to *decide* already
-exists as data; what does not exist is a way for someone who is not us to reach
-it.
-
-This document is the development plan for closing that gap.
+The **launcher** is the first thing a non-developer sees. It uses the shared
+game profile registry to discover, check, and start installed games. The
+[launcher guide](../../tools/byro-launcher/README.md) describes the current
+workflow. This document records the design and remaining phases.
 
 **Goal**: a person who owns Skyrim SE, has never opened a terminal, and has
 never heard of a BSA can download ByroRedux, double-click it, and be walking
@@ -241,6 +239,11 @@ says so). Pre-#5294 the engine ignored a custom path entirely and the
 launcher's argument scan was loose — a typo like `--profile x` silently
 retargeted real writes at the default file.
 
+The engine inherits the launcher's working directory when that directory
+provides `assets/debug_profiles.toml`. This keeps both processes on the same
+catalog in a source checkout, where Cargo puts the binaries under
+`target/<profile>/`. Otherwise, the engine starts from its executable directory.
+
 ---
 
 ## 3. Install detection and validation
@@ -249,7 +252,8 @@ The single largest UX gap, and the highest-value early work.
 
 ### 3.1 Detection
 
-Detection produces *candidates*; the user confirms. Never silently pick.
+A saved `[roots]` entry takes precedence over Steam discovery for the same
+game profile. The library shows one install per profile.
 
 | Source | Method |
 |---|---|
@@ -257,15 +261,19 @@ Detection produces *candidates*; the user confirms. Never silently pick.
 | **Steam root** | Linux: `~/.steam/steam`, `~/.local/share/Steam`, plus Flatpak `~/.var/app/com.valvesoftware.Steam/data/Steam`. Windows: `HKCU\Software\Valve\Steam\SteamPath`. macOS: out of scope. |
 | **GOG** | Windows registry `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\<id>\path`. Linux: Heroic/Lutris config JSON. |
 | **Bethesda registry keys** | Windows `HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\<Game>\Installed Path` — still present for older titles. |
-| **Manual** | A "Browse…" button (`rfd` native dialog). Always available, never a fallback-only path. |
+| **Manual** | **Add game…** opens the native folder picker (`rfd`). The launcher checks for a known main plugin in the chosen folder or its `Data` subfolder. |
+| **Existing config** | Read the selected profiles file's `[roots]` entries before Steam discovery. The engine's separate shared-root resolution follows `--games-root`, `[defaults].games_root`, `BYROREDUX_GAMES_ROOT`, then the built-in default (`resolve_games_root`, #7189). |
 
-**Landed**: Steam, and reading back what is already configured. **Not landed**: the GOG, Bethesda-registry, and Windows Steam-registry rows — each needs a Windows API that cannot be exercised from the dev box, and untested registry code is worse than an honest gap. A non-Steam install is reachable today by hand-writing a `[roots]` entry, which `byro-detect` prints instructions for when it finds nothing.
-| **Existing config** | The per-user profiles file (a game's `[roots]` entry, then `[defaults].games_root`) and then `BYROREDUX_GAMES_ROOT` are read first and treated as authoritative, so a developer's box keeps working unchanged. The shared games root's full order is `--games-root`, `[defaults].games_root`, `BYROREDUX_GAMES_ROOT`, then the built-in default (`resolve_games_root`, #7189). |
+Steam discovery, existing config, and manual selection are available today.
+Automatic GOG and Windows registry probes remain design work. Use **Add game…**
+for an install from another source.
 
-Detection results are written back into `~/.byroredux/profiles.toml`, which
-means **detection makes the existing `--game <key>` CLI path work correctly for
-the first time on a machine that is not the dev box.** That is a standalone win,
-deliverable in P1, independent of any GUI.
+Adding a recognized game or changing its folder writes that profile's path
+under `[roots]` in the selected profiles file. **Change folder…** requires the
+same game's main plugin in the replacement folder. A recognized install with
+missing archives can still be saved and repaired later. Launch rechecks the
+files and records the selected path for the engine. The headless equivalent
+uses `byro-detect --write` to save discovered paths.
 
 **How the write-back is shaped, and why it is not a profile block.** The obvious
 form — emit a full `[profiles.<key>]` block with the detected `root` — is wrong.
@@ -571,8 +579,12 @@ day one, empty, so adding it later is not a `version` bump.
 
 ## 8. Screens
 
-Five, no more. Every additional screen is a place for a first-time user to get
-lost.
+The current library shows each game's path and file status. **Manage** and
+**Fix install** open its file report with **Check files** and **Change folder…**.
+A single launch action appears directly on the card and report. Multiple
+actions appear in **Launch…**. **Explore** opens a profile's sample cell.
+
+The following diagram shows the planned layout with compatibility and saves.
 
 ```
 ┌─ Library ──────────────────────────────────────────────┐
@@ -595,9 +607,8 @@ lost.
 
 Rules:
 
-- **Play is one click from launch** for a validated install with no save.
-- A failed validation replaces Play with **Fix** on the same button, opening
-  Details at the offending row.
+- A single start action is one click away when validation passes.
+- A failed validation surfaces **Fix install**, which opens the file report.
 - Advanced settings are behind a disclosure, not a separate mode. The console
   and debug overlay are never mentioned.
 - The launcher stays open behind the engine and shows a log tail on abnormal
@@ -675,20 +686,21 @@ window exists.
    **Landed.** `eframe 0.33` on `glow` shares the pinned `egui 0.33` and pulls
    no wgpu — verified with `cargo tree`, one `egui` and one `wgpu` in the
    lockfile.
-2. ~~Detection on first run, with Browse fallback.~~ **Landed** (`rfd` on
-   `xdg-portal`, so no GTK build dependency on Linux).
+2. ~~Detection on first run and a manual folder picker.~~ **Landed** (`rfd`
+   on `xdg-portal`). **Add game…** and **Change folder…** persist the selected
+   game path and open its validation report.
 3. ~~Launch by spawning `byroredux --boot <path>`; stay resident; tail the log
    and surface a non-zero exit.~~ **Landed**, with the argv shape, exit
    classification, and bounded log tail tested against a stub engine.
 
 **Gate**: a clean machine, no terminal, double-click to a walkable Whiterun.
-*Partially met.* The window, detection, validation, request-writing, and the
-`--boot` handoff are each verified — the last end-to-end through the real engine
-against FNV — but not yet as one GUI-driven click, which needs input injection
-the test rig does not have. Play offers each profile's authored start points
-(new-game placement where one exists, plus sample cells); **Starfield ships
-none**, so its card correctly reads "no start points configured" — a profile
-data gap, not a launcher one.
+The clean-machine Whiterun check remains open. On 2026-11-29, the source-built
+launcher passed an end-to-end trial on a virtual X11 display with real Fallout:
+New Vegas data and temporary profiles, settings, and save paths. The trial
+added the install through the native folder picker, rejected an empty
+replacement folder, saved a valid replacement, and reopened the library with
+that path. **Launch… → Explore GSProspectorSaloonInterior** rendered the
+Prospector Saloon from the relinked folder.
 
 ### P3 — Settings and pre-flight
 
@@ -763,5 +775,10 @@ Per §7, after the load-order design lands.
 - **Smoke** (`docs/smoke-tests/`, per the existing `--bench-hold` + `byro-dbg`
   pattern): write a `BootRequest` for Skyrim SE `WhiterunBanneredMare`, launch
   through it, assert entity count and a clean `tex.missing`.
+- **Library trial**: use the [separate profiles file](../../tools/byro-launcher/README.md)
+  from the launcher guide. Add an install, close and reopen the library,
+  and check the saved path. Use **Change folder…** with a replacement folder
+  for the same game, then **Check files** and an **Explore** action. Verify the
+  selected cell renders in the engine window.
 - **Manual matrix**: each of the six profiles, detected and validated, on the
   dev box; at minimum one clean-machine pass before P2's gate is claimed.

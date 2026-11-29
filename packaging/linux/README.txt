@@ -8,7 +8,7 @@ obtained copy of a supported game.
 
 What is in this folder
 ----------------------
-  byro-launcher   Window that finds installed games and starts the engine.
+  byro-launcher   Game library for finding, checking, and launching installs.
   byroredux       The engine itself (what the launcher runs).
   byro-detect     Prints the games it can find on this machine.
   byro-dbg        Console client for a running engine (see below).
@@ -35,7 +35,12 @@ shipped one -- do not copy it around, it goes stale on the next release.)
 
     cd byroredux-*-linux-x86_64
     ./byro-detect            # which games were found?
-    ./byro-launcher          # pick a game and press Play
+    ./byro-launcher          # open the game library
+
+Choose a detected Steam install or use Add game to select the game folder
+or its Data folder. The launcher remembers added paths. Use Manage or Fix
+install to review the file checks and Change folder to relink a moved install.
+Choose New game or an Explore location when the game offers those actions.
 
 Or start the engine directly, from the game's Data directory (bare archive
 names resolve against the current directory), e.g. Fallout: New Vegas:

@@ -1,9 +1,9 @@
 //! Launcher state and every decision it makes.
 //!
-//! All of it is pure over paths and structs, so the interesting behaviour —
-//! which games are offered, which are launchable, what a Play click actually
-//! requests — is tested without a window or a GPU. `ui.rs` only draws this.
+//! Discovery, validation, persistence, and launch decisions are testable
+//! without a window or a GPU.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use byroredux_boot_request::{Action, BootRequest};
@@ -22,19 +22,26 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn title(&self) -> &str {
+        match self.candidate.source {
+            detect::Source::Steam => &self.candidate.display_name,
+            detect::Source::Configured | detect::Source::Manual => &self.report.profile,
+        }
+    }
+
     pub fn is_launchable(&self) -> bool {
         self.profile.is_some() && self.report.is_launchable()
     }
 
-    /// One-word verdict for the card.
+    /// File status shown in the library and the validation report.
     pub fn verdict(&self) -> &'static str {
         if self.profile.is_none() {
-            return "unrecognised";
+            return "Unknown game";
         }
         match self.report.verdict() {
-            Severity::Ok => "ready",
-            Severity::Warn => "ready, with warnings",
-            Severity::Fail => "not ready",
+            Severity::Ok => "Files ready",
+            Severity::Warn => "Files ready with warnings",
+            Severity::Fail => "Files need attention",
         }
     }
 
@@ -43,7 +50,8 @@ impl Entry {
     /// Driven entirely by what the profile actually authors: `New game` is
     /// offered only where the profile carries a new-game placement (a cell for
     /// New Vegas, Fallout 3 and Oblivion; a worldspace grid for Skyrim SE),
-    /// because everywhere else the flag would resolve to nothing. Sample cells always work, which is why they are listed.
+    /// because everywhere else the flag would resolve to nothing. Each sample
+    /// cell supplies an `Explore` action.
     pub fn play_options(&self) -> Vec<(String, Action)> {
         let Some(profile) = &self.profile else {
             return Vec::new();
@@ -53,7 +61,10 @@ impl Entry {
             options.push(("New game".to_owned(), Action::NewGame));
         }
         for cell in &profile.sample_cells {
-            options.push((cell.clone(), Action::Cell { edid: cell.clone() }));
+            options.push((
+                format!("Explore {cell}"),
+                Action::Cell { edid: cell.clone() },
+            ));
         }
         options
     }
@@ -103,66 +114,103 @@ impl LauncherState {
         });
     }
 
-    /// Add a folder the user picked, validating it against every known profile
-    /// and keeping the first that matches.
-    ///
-    /// Returns whether the folder was recognised. A folder that matches nothing
-    /// is still added, so the user can see *why* it was rejected rather than
-    /// have the click do nothing.
-    pub fn add_manual(&mut self, data_dir: impl Into<PathBuf>) -> bool {
-        let data_dir = data_dir.into();
-        let matched = identify(&self.registry, &data_dir);
-        let profile_key = matched
-            .as_ref()
-            .map(|(key, _)| key.clone())
-            .unwrap_or_else(|| folder_label(&data_dir));
-
-        self.entries
-            .retain(|entry| entry.candidate.profile != profile_key);
-        let candidate = detect::Candidate {
-            display_name: matched
-                .as_ref()
-                .map(|(_, entry)| entry.name.clone())
-                .unwrap_or_else(|| folder_label(&data_dir)),
-            profile: profile_key,
+    /// Recognise a game from its install or data folder and remember it before
+    /// updating the library. An incomplete install still gets a validation report.
+    pub fn add_manual(&mut self, folder: &Path) -> Result<usize, String> {
+        let (data_dir, (key, profile)) = data_folders(folder)
+            .into_iter()
+            .find_map(|dir| identify(&self.registry, &dir).map(|matched| (dir, matched)))
+            .ok_or_else(|| {
+                format!(
+                    "No recognised game data in {}. Select a game folder or its Data folder.",
+                    folder.display()
+                )
+            })?;
+        self.save_install(detect::Candidate {
+            display_name: profile.name,
+            profile: key,
             data_dir,
             source: detect::Source::Manual,
-        };
-        let entry = build_entry(&self.registry, candidate);
-        let recognised = entry.profile.is_some();
-        self.entries.push(entry);
-        recognised
+        })
     }
 
-    /// Everything currently known, as a writable `[roots]` set.
-    pub fn overrides(&self) -> detect::RootOverrides {
-        detect::overrides_for(
-            &self
-                .entries
-                .iter()
-                .filter(|entry| entry.profile.is_some())
-                .map(|entry| entry.candidate.clone())
-                .collect::<Vec<_>>(),
-        )
+    /// Replace the selected game's folder only if it contains that game's main plugin.
+    pub fn relink(&mut self, index: usize, folder: &Path) -> Result<usize, String> {
+        let entry = &self.entries[index];
+        let profile = entry
+            .profile
+            .as_ref()
+            .ok_or_else(|| format!("{} has no engine profile.", entry.candidate.display_name))?;
+        let data_dir = data_folders(folder)
+            .into_iter()
+            .find(|dir| has_main_plugin(profile, dir))
+            .ok_or_else(|| format!("{} is missing from {}.", profile.esm, folder.display()))?;
+        self.save_install(detect::Candidate {
+            data_dir,
+            source: detect::Source::Manual,
+            ..entry.candidate.clone()
+        })
+    }
+
+    fn save_install(&mut self, candidate: detect::Candidate) -> Result<usize, String> {
+        let entry = build_entry(&self.registry, candidate);
+        remember_root(&self.profiles_path, &entry.candidate)?;
+        let index = match self
+            .entries
+            .iter()
+            .position(|existing| existing.candidate.profile == entry.candidate.profile)
+        {
+            Some(index) => {
+                self.entries[index] = entry;
+                index
+            }
+            None => {
+                let index = self.entries.len();
+                self.entries.push(entry);
+                index
+            }
+        };
+        self.selected = Some(index);
+        Ok(index)
+    }
+
+    pub fn revalidate(&mut self, index: usize) {
+        let entry = &mut self.entries[index];
+        if let Some(profile) = &entry.profile {
+            entry.report = detect::validate::validate(profile, &entry.candidate.data_dir);
+        }
     }
 
     /// Compose the request for a Play click.
     ///
-    /// Profile-driven, never self-contained: [`Self::remember`] records the
-    /// path in `[roots]` first, so the engine's own profile expander resolves
-    /// the ESM and all five archive categories. That keeps one implementation
-    /// of "which archives does this game need" rather than teaching the
-    /// launcher a second one.
+    /// The engine's profile expander reads the remembered path from `[roots]`
+    /// and resolves the ESM and archives.
     pub fn boot_request(&self, index: usize, action: Action) -> Option<BootRequest> {
         let entry = self.entries.get(index)?;
-        entry.profile.as_ref()?;
-        Some(BootRequest::for_profile(entry.candidate.profile.clone()).with_action(action))
+        entry
+            .is_launchable()
+            .then(|| BootRequest::for_profile(entry.candidate.profile.clone()).with_action(action))
     }
 
-    /// Persist the known paths so the engine resolves them the same way.
-    pub fn remember(&self) -> Result<(), detect::overrides::OverrideError> {
-        self.overrides().merge_into_file(&self.profiles_path)
+    /// Persist the selected path so the engine resolves the same install.
+    pub fn remember(&self, index: usize) -> Result<(), String> {
+        remember_root(&self.profiles_path, &self.entries[index].candidate)
     }
+}
+
+fn remember_root(profiles_path: &Path, candidate: &detect::Candidate) -> Result<(), String> {
+    let path = detect::profiles::absolutise_against_cwd(&candidate.data_dir);
+    let root = path.to_str().ok_or_else(|| {
+        format!(
+            "The game folder {} cannot be saved as text.",
+            path.display()
+        )
+    })?;
+    detect::RootOverrides {
+        roots: BTreeMap::from([(candidate.profile.clone(), root.to_owned())]),
+    }
+    .merge_into_file(profiles_path)
+    .map_err(|error| format!("Could not save the game folder. {error}"))
 }
 
 fn build_entries(registry: &GameProfileRegistry, candidates: &[detect::Candidate]) -> Vec<Entry> {
@@ -209,24 +257,25 @@ pub fn identify(
 ) -> Option<(String, GameProfileEntry)> {
     registry
         .iter()
-        .find(|(_, entry)| !entry.esm.is_empty() && data_dir.join(&entry.esm).is_file())
+        .find(|(_, entry)| has_main_plugin(entry, data_dir))
         .map(|(key, entry)| (key.to_string(), entry.clone()))
 }
 
-fn folder_label(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+fn has_main_plugin(profile: &GameProfileEntry, data_dir: &Path) -> bool {
+    !profile.esm.is_empty() && data_dir.join(&profile.esm).is_file()
+}
+
+fn data_folders(folder: &Path) -> [PathBuf; 3] {
+    let folder = detect::profiles::absolutise_against_cwd(folder);
+    [folder.join("Data"), folder.join("data"), folder]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-    use std::collections::BTreeMap as Map;
 
     fn registry() -> GameProfileRegistry {
-        GameProfileRegistry::new(Map::from([
+        GameProfileRegistry::new(BTreeMap::from([
             (
                 "fnv".to_owned(),
                 GameProfileEntry {
@@ -262,6 +311,21 @@ mod tests {
         )
     }
 
+    fn test_state(profiles_path: PathBuf) -> LauncherState {
+        LauncherState {
+            registry: registry(),
+            entries: Vec::new(),
+            profiles_path,
+            selected: None,
+        }
+    }
+
+    fn write_esm(path: &Path) {
+        let mut header = [0u8; 24];
+        header[..4].copy_from_slice(b"TES4");
+        std::fs::write(path, header).unwrap();
+    }
+
     /// New game is offered only where the profile authors a placement;
     /// offering it everywhere would give five of six games a button that
     /// silently does nothing.
@@ -277,21 +341,21 @@ mod tests {
         );
 
         let fnv = entry_for("fnv", PathBuf::from("/nope"));
-        assert!(fnv
-            .play_options()
-            .iter()
-            .all(|(label, _)| label != "New game"));
+        assert!(
+            fnv.play_options()
+                .iter()
+                .all(|(label, _)| label != "New game")
+        );
         assert_eq!(fnv.play_options().len(), 1);
     }
 
-    /// A folder that matches no profile is a real state the UI must render, not
-    /// an empty report that would read as "ready".
+    /// A configured root can outlive the profile it referred to.
     #[test]
     fn an_unrecognised_folder_reports_why_rather_than_looking_ready() {
         let entry = entry_for("not-a-game", PathBuf::from("/tmp"));
         assert!(entry.profile.is_none());
         assert!(!entry.is_launchable());
-        assert_eq!(entry.verdict(), "unrecognised");
+        assert_eq!(entry.verdict(), "Unknown game");
         assert_eq!(entry.report.verdict(), Severity::Fail);
         assert!(entry.play_options().is_empty());
     }
@@ -313,34 +377,24 @@ mod tests {
     #[test]
     fn a_play_click_requests_a_profile_not_a_path() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("FalloutNV.esm"), b"TES4").unwrap();
-        let mut state = LauncherState {
-            registry: registry(),
-            entries: Vec::new(),
-            profiles_path: dir.path().join("profiles.toml"),
-            selected: None,
+        let esm = dir.path().join("FalloutNV.esm");
+        write_esm(&esm);
+        let mut state = test_state(dir.path().join("profiles.toml"));
+        let index = state.add_manual(dir.path()).unwrap();
+        let action = Action::Cell {
+            edid: "GSDocMitchellHouse".into(),
         };
-        assert!(state.add_manual(dir.path()));
-
-        let request = state
-            .boot_request(
-                0,
-                Action::Cell {
-                    edid: "GSDocMitchellHouse".into(),
-                },
-            )
-            .unwrap();
+        let request = state.boot_request(index, action.clone()).unwrap();
         assert!(
             !request.is_self_contained(),
             "must defer to the profile expander"
         );
         assert_eq!(request.game.profile, "fnv");
-        assert_eq!(
-            request.action,
-            Some(Action::Cell {
-                edid: "GSDocMitchellHouse".into()
-            })
-        );
+        assert_eq!(request.action, Some(action.clone()));
+
+        std::fs::remove_file(&esm).unwrap();
+        state.revalidate(index);
+        assert!(state.boot_request(index, action).is_none());
     }
 
     /// Browsing to a folder must not create a second card for a game already
@@ -349,61 +403,93 @@ mod tests {
     fn browsing_to_a_known_game_replaces_its_entry() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("FalloutNV.esm"), b"TES4").unwrap();
-        let mut state = LauncherState {
-            registry: registry(),
-            entries: Vec::new(),
-            profiles_path: dir.path().join("profiles.toml"),
-            selected: None,
-        };
-        state.add_manual(dir.path());
-        state.add_manual(dir.path());
+        let mut state = test_state(dir.path().join("profiles.toml"));
+        let index = state.add_manual(dir.path()).unwrap();
+        assert_eq!(state.add_manual(dir.path()).unwrap(), index);
         assert_eq!(state.entries.len(), 1);
         assert_eq!(state.entries[0].candidate.profile, "fnv");
     }
 
-    /// An unrecognised folder is still listed, so the click does something the
-    /// user can act on.
     #[test]
-    fn browsing_to_a_folder_with_no_game_still_lists_it() {
+    fn an_unrecognised_folder_cannot_replace_a_matching_profile_key() {
         let dir = tempfile::tempdir().unwrap();
-        let mut state = LauncherState {
-            registry: registry(),
-            entries: Vec::new(),
-            profiles_path: dir.path().join("profiles.toml"),
-            selected: None,
-        };
-        assert!(!state.add_manual(dir.path()));
+        write_esm(&dir.path().join("FalloutNV.esm"));
+        let mut state = test_state(dir.path().join("profiles.toml"));
+        let index = state.add_manual(dir.path()).unwrap();
+        let unrelated = dir.path().join("fnv");
+        std::fs::create_dir(&unrelated).unwrap();
+
+        assert!(state.add_manual(&unrelated).is_err());
         assert_eq!(state.entries.len(), 1);
-        assert!(state.boot_request(0, Action::NewGame).is_none());
+        assert_eq!(state.entries[index].candidate.data_dir, dir.path());
     }
 
-    /// Only recognised games are written back: an unrecognised folder has no
-    /// profile key to be a `[roots]` entry for.
     #[test]
-    fn only_recognised_games_are_remembered() {
-        let games = tempfile::tempdir().unwrap();
-        std::fs::write(games.path().join("Skyrim.esm"), b"TES4").unwrap();
-        let junk = tempfile::tempdir().unwrap();
+    fn adding_an_install_folder_remembers_the_data_and_title_before_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Data");
+        std::fs::create_dir(&data).unwrap();
+        write_esm(&data.join("Custom.esm"));
+        let path = dir.path().join("profiles.toml");
+        std::fs::write(
+            &path,
+            "[profiles.custom]\nname = 'Custom Game'\nesm = 'Custom.esm'\n",
+        )
+        .unwrap();
+        let mut state = LauncherState::load(&path);
+        let index = state.add_manual(dir.path()).unwrap();
 
-        let mut state = LauncherState {
-            registry: registry(),
-            entries: Vec::new(),
-            profiles_path: games.path().join("profiles.toml"),
-            selected: None,
-        };
-        state.add_manual(games.path());
-        state.add_manual(junk.path());
+        assert_eq!(state.selected, Some(index));
+        assert_eq!(state.entries[index].title(), "Custom Game");
+        let reopened = LauncherState::load(&path);
+        let entry = reopened
+            .entries
+            .iter()
+            .find(|entry| entry.candidate.profile == "custom")
+            .unwrap();
+        assert_eq!(entry.title(), "Custom Game");
+        assert_eq!(entry.candidate.data_dir, data);
+    }
 
-        let overrides = state.overrides();
-        assert_eq!(overrides.roots.len(), 1);
-        assert!(overrides.roots.contains_key("skyrim_se"));
+    #[test]
+    fn relinking_requires_the_same_game_and_persists_the_new_folder() {
+        let old = tempfile::tempdir().unwrap();
+        write_esm(&old.path().join("FalloutNV.esm"));
+        let new = tempfile::tempdir().unwrap();
+        write_esm(&new.path().join("Skyrim.esm"));
+        let mut state = test_state(old.path().join("profiles.toml"));
+        let index = state.add_manual(old.path()).unwrap();
 
-        state.remember().unwrap();
-        let read = detect::RootOverrides::load(&state.profiles_path).unwrap();
+        assert!(state.relink(index, new.path()).is_err());
+        assert_eq!(state.entries[index].candidate.data_dir, old.path());
+
+        let new_data = new.path().join("data");
+        std::fs::create_dir(&new_data).unwrap();
+        // A recognised install can be saved while files still need attention.
+        std::fs::write(new_data.join("FalloutNV.esm"), b"TES4").unwrap();
+        assert_eq!(state.relink(index, new.path()).unwrap(), index);
+        assert_eq!(state.entries.len(), 1);
+        assert_eq!(state.entries[index].candidate.data_dir, new_data);
+        assert!(!state.entries[index].is_launchable());
         assert_eq!(
-            read.roots["skyrim_se"],
-            games.path().to_string_lossy().to_string()
+            detect::configured(&state.profiles_path)[0].data_dir,
+            new_data
         );
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_library_entry_unchanged() {
+        let old = tempfile::tempdir().unwrap();
+        write_esm(&old.path().join("FalloutNV.esm"));
+        let new = tempfile::tempdir().unwrap();
+        write_esm(&new.path().join("FalloutNV.esm"));
+        let mut state = test_state(old.path().join("profiles.toml"));
+        let index = state.add_manual(old.path()).unwrap();
+
+        std::fs::write(&state.profiles_path, b"[broken").unwrap();
+        assert!(state.relink(index, new.path()).is_err());
+        assert_eq!(state.entries[index].candidate.data_dir, old.path());
+        assert_eq!(std::fs::read(&state.profiles_path).unwrap(), b"[broken");
     }
 
     #[test]

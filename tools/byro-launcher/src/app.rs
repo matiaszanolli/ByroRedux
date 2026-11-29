@@ -17,8 +17,8 @@ use crate::state::LauncherState;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Screen {
     Library,
-    /// Validation detail for one entry, opened by Details or by Fix.
-    Details(usize),
+    /// Validation and folder management for the selected game.
+    Details,
     /// The engine exited non-zero. This is the screen that justifies the
     /// launcher being a separate, resident process at all.
     Failure {
@@ -35,8 +35,6 @@ pub struct LauncherApp {
     running: Option<EngineProcess>,
     screen: Screen,
     status: String,
-    /// Which entry's play menu is expanded, if any.
-    play_menu: Option<usize>,
     /// The shared settings registry, the shipped presets, and what this
     /// machine's GPU can do. Built at startup rather than on first use: a GPU
     /// that cannot run the engine is something to say *before* Play is pressed,
@@ -61,7 +59,6 @@ impl LauncherApp {
             running: None,
             screen: Screen::Library,
             status,
-            play_menu: None,
             settings: SettingsState::load(),
         }
     }
@@ -76,15 +73,17 @@ impl LauncherApp {
             self.status = "No engine binary to launch.".to_owned();
             return;
         };
-        if let Err(error) = self.state.remember() {
-            // Not fatal: the request may still resolve through the shipped
-            // profile. Say so and continue rather than refusing to play.
-            self.status = format!("Could not save game paths: {error}");
-        }
+        self.state.revalidate(index);
         let Some(request) = self.state.boot_request(index, action) else {
-            self.status = "That game has no engine profile to launch with.".to_owned();
+            self.state.selected = Some(index);
+            self.screen = Screen::Details;
+            self.status = "Check the game files before launching.".to_owned();
             return;
         };
+        if let Err(error) = self.state.remember(index) {
+            self.status = error;
+            return;
+        }
         let path = self.boot_request_path();
         if let Err(error) = request.save(&path) {
             self.status = format!("Could not write {}: {error}", path.display());
@@ -93,7 +92,7 @@ impl LauncherApp {
         match EngineProcess::spawn(&engine, &path, &self.state.profiles_path) {
             Ok(process) => {
                 self.running = Some(process);
-                self.play_menu = None;
+                self.screen = Screen::Library;
                 self.status = "Starting…".to_owned();
             }
             Err(error) => self.status = format!("Could not start the engine: {error}"),
@@ -129,25 +128,36 @@ impl LauncherApp {
         self.settings.reload();
     }
 
-    fn browse(&mut self, frame: &eframe::Frame) {
-        let Some(folder) = rfd::FileDialog::new()
-            .set_title("Select a game's Data folder")
+    fn browse(&mut self, frame: &eframe::Frame, relink: Option<usize>) {
+        let mut dialog = rfd::FileDialog::new()
             // Parent the portal dialog to the launcher window so it stacks
             // above it instead of floating free (rfd's `wayland` feature is
             // what honours the parent on Wayland).
-            .set_parent(frame)
-            .pick_folder()
-        else {
+            .set_parent(frame);
+        dialog = if let Some(index) = relink {
+            dialog.set_title(format!("Locate {}", self.state.entries[index].title()))
+        } else {
+            dialog.set_title("Select a game folder or its Data folder")
+        };
+        let Some(folder) = dialog.pick_folder() else {
             return;
         };
-        self.status = if self.state.add_manual(&folder) {
-            format!("Added {}.", folder.display())
-        } else {
-            format!(
-                "{} does not contain a game the engine recognises.",
-                folder.display()
-            )
+        let result = match relink {
+            Some(index) => self.state.relink(index, &folder),
+            None => self.state.add_manual(&folder),
         };
+        match result {
+            Ok(index) => {
+                let title = self.state.entries[index].title();
+                self.status = if relink.is_some() {
+                    format!("Updated the folder for {title}.")
+                } else {
+                    format!("Saved {title} to the library.")
+                };
+                self.screen = Screen::Details;
+            }
+            Err(error) => self.status = error,
+        }
     }
 }
 
@@ -164,30 +174,41 @@ impl eframe::App for LauncherApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(&self.status);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        egui::Panel::top("navigation").show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .selectable_label(self.screen == Screen::Library, "Library")
+                    .clicked()
+                {
+                    self.screen = Screen::Library;
+                }
+                if ui
+                    .selectable_label(self.screen == Screen::Settings, "Settings")
+                    .clicked()
+                {
+                    // The engine may have saved settings changed in game.
+                    self.settings.reload();
+                    self.screen = Screen::Settings;
+                }
+                ui.separator();
+                ui.add_enabled_ui(self.running.is_none(), |ui| {
+                    if ui.button("Add game…").clicked() {
+                        self.browse(frame, None);
+                    }
                     if ui.button("Rescan").clicked() {
                         self.state.refresh();
                         self.status = format!("{} game(s) found.", self.state.entries.len());
                     }
-                    if ui.button("Add game folder…").clicked() {
-                        self.browse(frame);
-                    }
-                    if ui.button("Settings").clicked() {
-                        // #5162 — show what is on disk now, not the
-                        // launcher's startup snapshot.
-                        self.settings.reload();
-                        self.screen = Screen::Settings;
-                    }
                 });
             });
+        });
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.label(&self.status);
         });
 
         egui::CentralPanel::default().show(ui, |ui| match self.screen.clone() {
             Screen::Library => self.draw_library(ui),
-            Screen::Details(index) => self.draw_details(ui, index),
+            Screen::Details => self.draw_details(ui, frame),
             Screen::Failure { code, tail } => self.draw_failure(ui, code, &tail),
             Screen::Settings => {
                 if settings_screen::draw(ui, &mut self.settings) {
@@ -200,7 +221,7 @@ impl eframe::App for LauncherApp {
 
 impl LauncherApp {
     fn draw_library(&mut self, ui: &mut egui::Ui) {
-        ui.heading("ByroRedux");
+        ui.heading("Game library");
         ui.add_space(4.0);
 
         // Surfaced here, not only in Settings: someone whose card cannot run
@@ -224,10 +245,7 @@ impl LauncherApp {
         }
         if self.state.entries.is_empty() {
             ui.label("No games found.");
-            ui.label(
-                "Only Steam installs are detected automatically. \
-                 Use “Add game folder…” to point at a game's Data folder.",
-            );
+            ui.label("Use “Add game…” to select a game folder or its Data folder.");
             return;
         }
 
@@ -248,75 +266,90 @@ impl LauncherApp {
     }
 
     fn draw_card(&mut self, ui: &mut egui::Ui, index: usize) {
-        // Read what the card needs before any `&mut self` call below.
-        let (title, verdict, severity, launchable, path, options) = {
-            let entry = &self.state.entries[index];
-            (
-                entry.candidate.display_name.clone(),
-                entry.verdict().to_owned(),
-                entry.report.verdict(),
-                entry.is_launchable(),
-                entry.candidate.data_dir.display().to_string(),
-                entry.play_options(),
-            )
-        };
-
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.strong(&title);
-                ui.colored_label(severity_color(severity), verdict);
-            });
-            ui.small(path);
-            ui.add_space(4.0);
-
-            ui.horizontal(|ui| {
-                if launchable {
-                    // One click to launch when there is only one way to start.
-                    if options.len() == 1 {
-                        if ui.button("Play").clicked() {
-                            self.play(index, options[0].1.clone());
-                        }
-                    } else if !options.is_empty() && ui.button("Play\u{2026}").clicked() {
-                        self.play_menu = (self.play_menu != Some(index)).then_some(index);
-                    }
-                    if options.is_empty() {
-                        ui.label("This profile has no start points configured.");
-                    }
-                } else if ui.button("Fix").clicked() {
-                    // A failed install swaps Play for Fix on the same button,
-                    // opening straight at the reason.
-                    self.screen = Screen::Details(index);
-                }
-                if ui.button("Details").clicked() {
-                    self.screen = Screen::Details(index);
-                }
-            });
-
-            if self.play_menu == Some(index) {
+        let id = egui::Id::new(&self.state.entries[index].candidate.profile);
+        ui.push_id(id, |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                let entry = &self.state.entries[index];
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(entry.title());
+                    ui.colored_label(severity_color(entry.report.verdict()), entry.verdict());
+                });
+                ui.small(entry.candidate.data_dir.display().to_string());
                 ui.add_space(4.0);
-                for (label, action) in &options {
-                    if ui.button(label).clicked() {
-                        self.play(index, action.clone());
+                let details = if entry.is_launchable() {
+                    "Manage"
+                } else {
+                    "Fix install"
+                };
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(details).clicked() {
+                        self.state.selected = Some(index);
+                        self.screen = Screen::Details;
                     }
-                }
-            }
+                    self.draw_launch(ui, index);
+                });
+            });
         });
     }
 
-    fn draw_details(&mut self, ui: &mut egui::Ui, index: usize) {
-        let Some(entry) = self.state.entries.get(index) else {
+    fn draw_launch(&mut self, ui: &mut egui::Ui, index: usize) {
+        let entry = &self.state.entries[index];
+        if !entry.is_launchable() {
+            return;
+        }
+        let options = entry.play_options();
+        match options.as_slice() {
+            [] => {
+                ui.label("This profile has no start points configured.");
+            }
+            [(label, action)] => {
+                if ui.button(label).clicked() {
+                    self.play(index, action.clone());
+                }
+            }
+            _ => {
+                ui.menu_button("Launch…", |ui| {
+                    for (label, action) in options {
+                        if ui.button(label).clicked() {
+                            ui.close();
+                            self.play(index, action);
+                            break;
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    fn draw_details(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) {
+        let Some(index) = self.state.selected else {
             self.screen = Screen::Library;
             return;
         };
+        let entry = &self.state.entries[index];
         if ui.button("Back").clicked() {
             self.screen = Screen::Library;
         }
         ui.add_space(4.0);
-        ui.heading(&entry.candidate.display_name);
+        ui.heading(entry.title());
         ui.small(entry.candidate.data_dir.display().to_string());
+        let can_relink = entry.profile.is_some();
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if can_relink && ui.button("Change folder…").clicked() {
+                self.browse(frame, Some(index));
+            }
+            if can_relink && ui.button("Check files").clicked() {
+                self.state.revalidate(index);
+                self.status = "Game files checked.".to_owned();
+            }
+            self.draw_launch(ui, index);
+        });
         ui.add_space(8.0);
 
+        let entry = &self.state.entries[index];
+        ui.colored_label(severity_color(entry.report.verdict()), entry.verdict());
         egui::ScrollArea::vertical().show(ui, |ui| {
             for check in &entry.report.checks {
                 ui.horizontal_wrapped(|ui| {
@@ -329,14 +362,6 @@ impl LauncherApp {
                 });
             }
         });
-
-        if !entry.is_launchable() {
-            ui.add_space(8.0);
-            ui.label(
-                "Fix the items marked ✕ and press Rescan. \
-                 If the folder above is wrong, use “Add game folder…”.",
-            );
-        }
     }
 
     fn draw_failure(&mut self, ui: &mut egui::Ui, code: Option<i32>, tail: &[String]) {
