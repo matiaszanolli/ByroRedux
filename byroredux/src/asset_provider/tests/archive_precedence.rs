@@ -1,6 +1,6 @@
 //! #3637 — last-listed archive wins on a mesh/texture path collision.
 //!
-//! `count_shadowed_entries` (the shadow-count diagnostic) is exercised
+//! `ArchiveSet::count_shadowed` (the shadow-count diagnostic) is exercised
 //! directly against two synthetic in-memory-sized archives; the actual
 //! extract-precedence fix needs real overlapping BA2 content to prove
 //! end-to-end (a synthetic single-entry archive can't reproduce "the same

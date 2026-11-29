@@ -32,13 +32,15 @@ pub(crate) enum MergeOutcome {
     /// loaded archive, a parse failure, or an unrecognised extension.
     /// Nothing was written; the mesh keeps its NIF-derived material.
     Unresolved,
-    /// The sidecar was recognised and confirmed present, but the merge
-    /// forwarded no authored field — only a routing flag. Today this is
-    /// exactly the Starfield `.mat` arm: the CDB-presence gate flips
-    /// `is_pbr` so the mesh takes the Disney lobe, and per-field
-    /// extraction from the Component Database is the deferred Phase 2
-    /// (#1289 / #2359). A caller counting "materials that actually
-    /// supplied data" must NOT count this.
+    /// The sidecar was recognised, but the merge forwarded no authored
+    /// field — only routing flags. This comes from the Starfield routes: a
+    /// Component Database lookup miss, where the CDB-presence gate still
+    /// flips `is_pbr` so the mesh takes the Disney lobe, or a database or
+    /// loose `.mat` hit that authors nothing the translation takes
+    /// (#1289 / #3398). Not only `.mat` names get here: a `.bgsm`/`.bgem`
+    /// that resolves to no sidecar falls back to the same database route
+    /// (#3230). A caller counting "materials that actually supplied data"
+    /// must NOT count this.
     PresenceOnly,
     /// At least one authored field (texture slot, scalar, alpha/blend
     /// state, or shader flag) was forwarded onto the `ImportedMaterial`.
@@ -76,10 +78,9 @@ impl MergeOutcome {
 /// invariant just above) this file may export only the one merge entry
 /// point, so a second `pub(crate)` helper isn't an option here anyway.
 ///
-/// `trace!`, not `debug!`: on Starfield this fires for close to 100% of
-/// materials (the CDB-gated `.mat` short-circuit below lands
-/// `PresenceOnly` on nearly every reference), so anything louder floods a
-/// debug-level log with a near-universal, expected outcome rather than
+/// `trace!`, not `debug!`: this is an expected outcome (see
+/// [`MergeOutcome::PresenceOnly`]) that can repeat across many Starfield
+/// materials, so anything louder would fill a debug-level log without
 /// surfacing an anomaly. `Unresolved`/`Merged` are not logged here —
 /// they're either already diagnosed elsewhere (an unresolved path logs
 /// its own warning) or the expected common case (an authored merge) with

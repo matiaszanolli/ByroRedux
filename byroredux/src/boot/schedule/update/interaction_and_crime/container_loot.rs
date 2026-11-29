@@ -21,7 +21,7 @@ pub(super) fn register_container_loot_systems(scheduler: &mut Scheduler) {
             .reads::<byroredux_scripting::SceneAliasCandidate>()
             .reads::<byroredux_core::ecs::components::Locked>()
             // #4574 — pickup_loot stamps PickedUp on the target and its
-            // subtree meshes; theft_owner reads ownership.
+            // subtree meshes; foreign_owner reads ownership.
             .writes::<crate::inventory::PickedUp>()
             .reads::<byroredux_core::ecs::components::Owned>()
             // #5866 — the theft rule reads a script's ownership change first.
