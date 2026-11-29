@@ -2,9 +2,11 @@
 
 **Status**: ACTIVE (2026-11-28). The owner approved revision 17 (the limits in
 §8.1, the rule that trees give up pool room, TREE-GEN-032, and the frame-cost
-rules TREE-VER-026 to 028), recorded as revision 18. "Today" statements describe commit `fa81d4e37` unless
-they name another; the separate placeholder fix (Q4), commit `50abc1c22`, later
-changed which image the placeholder draws and how it is sized. Captures on
+rules TREE-VER-026 to 028), recorded as revision 18. Revision 19, a Phase 1
+refresh of §3 and four TREE-DEC statements, is proposed and not approved.
+"Today" statements describe commit `fa81d4e37` unless they name another; the
+separate placeholder fix (Q4), commit `50abc1c22`, later changed which image
+the placeholder draws and how it is sized. Captures on
 2026-11-28 showed whole trees in Oblivion and whole shrubs in Fallout 3; the
 New Vegas close-up was inconclusive. Statements about how an original engine,
 format or tool behaves cite external sources; a claim that could not be verified is
@@ -116,7 +118,7 @@ many of its tags are in each state. A coverage report states both.
 |---|---|
 | **Consumed** | Name verified (TREE-DEC-011), and read by the generator |
 | **Provisional** | Named from a lead and read by the generator; the name is not verified |
-| **Decoded** | Walked and typed; the generator ignores it, with a stated reason |
+| **Decoded** | Walked and typed; the generator ignores it, with a stated reason. A section marker, which carries no value, counts here |
 | **Raw** | Walked into untyped values |
 | **Unwalked** | Past the point where the parser stops |
 
@@ -129,23 +131,24 @@ many of its tags are in each state. A coverage report states both.
 A model counts as **Generated** only when all of its variants do.
 
 The families and their tag ranges follow the spttools naming, which is a
-lead to verify (§10 Q1) and not yet a fact. The inventory below is the state
-at HEAD on 2026-11-28. TREE-DEC-005 replaces this hand-written column with a
-generated report in Phase 1.
+lead to verify (§10 Q1) and not yet a fact. How many of each family's tags are
+in each state is not written here: the TREE-DEC-005 command generates the
+[coverage report](../../crates/spt/docs/coverage.md), and
+[ROADMAP.md](../../ROADMAP.md) carries its totals.
 
-| # | Family (tag range) | Today |
-|---|---|---|
-| 1 | Texture paths for bark and leaves (2000, 4003) | Raw, with accessors; `ICON` overrides the leaf path |
-| 2 | Seeds, size and level count (1000s, 2000s) | Raw |
-| 3 | Leaf placement and leaf lighting (3000s, 4000s) | Raw |
-| 4 | Per-level branch settings and curves (6000s) | Raw; curve text kept as strings |
-| 5 | Materials and lighting (8000s) | Raw |
-| 6 | Detail levels (9000s) | Raw |
-| 7 | Texture-coordinate quads (10000s) | Raw |
-| 8 | Wind weighting and collision primitives (11000s, 12000s) | Raw |
-| 9 | Frond settings, first block (13000s) | Raw, except 13008, which follows 14007 and is Unwalked |
-| 10 | Everything from 14000 up, including frond maps, bark mapping, flares, self-shadow, composite map and leaf wind | Unwalked: `TAG_MAX` is 13 999 (`crates/spt/src/parser.rs:45`) |
-| 11 | Unnamed block (5000–5006) | Raw |
+| # | Family (tag range) |
+|---|---|
+| 1 | Texture paths for bark and leaves (2000, 4003) |
+| 2 | Seeds, size and level count (1000s, 2000s) |
+| 3 | Leaf placement and leaf lighting (3000s, 4000s) |
+| 4 | Per-level branch settings and curves (6000s) |
+| 5 | Materials and lighting (8000s) |
+| 6 | Detail levels (9000s) |
+| 7 | Texture-coordinate quads (10000s) |
+| 8 | Wind weighting and collision primitives (11000s, 12000s) |
+| 9 | Frond settings, first block (13000s) |
+| 10 | Everything from 14000 up, including frond maps, bark mapping, flares, self-shadow, composite map and leaf wind |
+| 11 | Unnamed block (5000–5006) |
 
 A byte search on 2026-11-28 of the 151 models in the §1 table found that
 every file contains all of 5000–5006, that the first 13008 follows the first
@@ -199,7 +202,8 @@ not imply phase order (§9).
 
 - **TREE-DEC-001.** The walker MUST reach end of file on every `.spt` in the
   vanilla corpus of the three games and Shivering Isles, with no unknown
-  tag. Today: it stops where the next word exceeds `TAG_MAX`.
+  tag. Today, at `348201597`, all 159 files walk to their last byte with no
+  unknown tag ([coverage report](../../crates/spt/docs/coverage.md)).
 - **TREE-DEC-002.** Every parameter the generator reads MUST have a typed,
   named accessor that records where its name came from, whether it is
   Provisional or Consumed and, if Consumed, the evidence that verified it.
@@ -219,9 +223,9 @@ not imply phase order (§9).
   of each family's tags in each parameter state.
 - **TREE-DEC-006.** `SNAM` MUST be decoded as SpeedTree seeds
   ([UESP TREE format](https://en.uesp.net/wiki/Oblivion_Mod:Mod_File_Format/TREE)).
-  Today `crates/plugin/src/esm/records/tree.rs` describes it as a leaf index
-  list. **Phase 0: verify** that Fallout 3 and New Vegas use the Oblivion
-  layout.
+  Today, at `348201597`, `crates/plugin/src/esm/records/tree.rs` reads it as
+  seeds for a record whose model is a `.spt`, and no importer reads them.
+  **Phase 0: verify** that Fallout 3 and New Vegas use the Oblivion layout.
 - **TREE-DEC-007.** spttools source code MUST NOT be copied into the
   repository; its parameter names are leads only (§10 Q1).
 - **TREE-DEC-008.** The TREE-DEC-005 command MUST also print every variant's
@@ -229,13 +233,16 @@ not imply phase order (§9).
 - **TREE-DEC-009.** `CNAM` MUST be decoded into its named fields, with Shadow
   Radius read as an integer
   ([same page](https://en.uesp.net/wiki/Oblivion_Mod:Mod_File_Format/TREE)).
-  Today all of it is read as floats. **Phase 0: verify** the layout on
-  Fallout 3 and New Vegas.
+  Today, at `348201597`, the 32-byte layout is decoded into named fields with a
+  signed integer radius, and no importer reads them. **Phase 0: verify** the
+  layout on Fallout 3 and New Vegas.
 - **TREE-DEC-010.** A definition containing a tag or section the walker does
   not know, including later-version sections a mod may carry, MUST end as
   Partial or Fallback naming the tag, never as a silently truncated parse.
-  Today a fatal parse error discards the whole scene
-  (`crates/spt/src/parser.rs`, `parse_spt`).
+  Today, at `348201597`, a walk that cannot continue keeps what it read and
+  records the tag, offset and reason (`crates/spt/src/scene.rs`,
+  `SptScene::stop`); the engine logs them and draws the placeholder. Variant
+  outcomes are first reported in Phase 2 (TREE-DEC-008).
 - **TREE-DEC-011.** A name MUST move from Provisional to Consumed only on a
   corpus check that tests what the name claims, or on the TREE-VER-010 test,
   and its record MUST say which kind of evidence it was: **structural** or
@@ -914,3 +921,4 @@ pass, and frame cost with wind is within budget.
 | 16 | 2026-11-28 | Owner approved revision 15 as drafted, including its two additions (scenario 1 names the only vanilla components that may be left out; §6 row 12) and the exemption list in TREE-VER-009. No content change | owner: approved |
 | 17 | 2026-11-28 | Proposed, not approved. The first TREE-VER-006 numbers, in new §8.1; TREE-VER-006 now points there. A baseline at the three densest tree cells showed the proposed 1 500 000-vertex cap exceeds the 353 843 vertices free to trees at the New Vegas fixture. The owner then agreed in conversation to three changes: no upload refused with full trees on, handled from Phase 2 (TREE-GEN-032); CPU cost as the median of five alternating runs a side, after a placeholder-only check (TREE-VER-026, 027); and a GPU limit that applies only with held clocks (TREE-VER-028). Added by this draft, not part of those choices: trees may not satisfy the no-refusal rule by dropping to the far tier at a fixture; the run conditions (one session, no build or second engine); which timers the CPU and GPU sums take; the clock samples; and a placeholder-only difference of half the limit blocks the comparison. Also scenario 5, §6 rows 13 and 14, a §8 metric, §9, the §11 map relabelled for the rewritten design, and the status line's on-screen check of the placeholder fix | claude: revise |
 | 18 | 2026-11-28 | Owner approved revision 17 as drafted: the §8.1 limits and the three changes, with its additions (no silent fallback at the fixtures, the timer sums, the run conditions and clock samples, and the half-limit placeholder-only block). This is the approval of the numbers that TREE-VER-006 requires. No content change | owner: approved |
+| 19 | 2026-11-28 | Proposed, not approved. Phase 1 refresh (`348201597`): the hand-written state column of the §3 family table is removed in favour of the generated TREE-DEC-005 report, as §3 planned; the "Today" sentences of TREE-DEC-001, 006, 009 and 010 now describe that commit. Added by this draft: §3 counts a section marker as Decoded, which the report already does. No requirement changed | — |
