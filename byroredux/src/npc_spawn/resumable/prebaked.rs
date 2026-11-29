@@ -64,6 +64,44 @@ impl PrebakedNpcState {
 pub(super) struct HeadFallbackPart {
     pub(super) path: String,
     pub(super) is_face: bool,
+    pub(super) speech: Option<HeadSpeech>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct HeadSpeech {
+    mesh_name: String,
+    tri_path: String,
+}
+
+impl HeadSpeech {
+    fn install(
+        &self,
+        scene: &mut byroredux_nif::import::ImportedScene,
+        assets: &TextureProvider,
+    ) -> bool {
+        let Some(mesh) = scene.meshes.iter_mut().find(|mesh| {
+            mesh.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&self.mesh_name))
+        }) else { return false };
+        let mut tri = assets.extract_mesh(&self.tri_path)
+            .and_then(|bytes| byroredux_facegen::tri::TriSpeech::parse(&bytes));
+        crate::systems::dialogue_face::install_skyrim_targets(mesh, &mut tri)
+    }
+
+    fn bind(&self, world: &mut World, ctx: &VulkanContext, root: EntityId, speaker: EntityId) {
+        let mesh = {
+            let Some(names) = world.query::<Name>() else { return };
+            let pool = world.resource::<StringPool>();
+            byroredux_core::ecs::hierarchy::collect_subtree(world, root).into_iter().find(|&entity| {
+                ctx.skin.morph_slots.get(&entity).is_some_and(|slot| {
+                    slot.target_count() as usize == byroredux_facegen::lip::PHONEMES.len()
+                }) && names.get(entity).and_then(|name| pool.resolve(name.0))
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&self.mesh_name))
+            })
+        };
+        if let Some(mesh) = mesh {
+            crate::systems::dialogue_face::bind(world, mesh, speaker);
+        }
+    }
 }
 
 /// `HDPT.PNAM` part type 1.
@@ -235,9 +273,14 @@ pub(super) fn prebaked_head_fallback_paths(
                 continue;
             };
             if !hdpt.model_path.is_empty() {
+                let is_face = hdpt.part_type == Some(HEAD_PART_TYPE_FACE);
+                let speech = hdpt.animation_tri.as_ref()
+                    .filter(|_| index.game == GameKind::Skyrim && is_face && !hdpt.editor_id.is_empty())
+                    .map(|path| HeadSpeech { mesh_name: hdpt.editor_id.clone(), tri_path: path.clone() });
                 paths.push(HeadFallbackPart {
                     path: hdpt.model_path.clone(),
-                    is_face: hdpt.part_type == Some(HEAD_PART_TYPE_FACE),
+                    is_face,
+                    speech,
                 });
             }
             // Reversed so the first authored extra pops first.
@@ -307,11 +350,16 @@ pub(super) fn advance_prebaked_unit(
             // every helmet: the mask, the biped→partition mapping and the
             // hook all existed and all worked; nothing wired them together.
             let hidden_biped_mask = state.facegen_hidden_mask;
-            let mut hide_displaced_head = |scene: &mut byroredux_nif::import::ImportedScene| {
-                hide_skin_partitions(scene, hidden_biped_mask);
+            let speech = state.head_fallback.iter().find_map(|part| part.speech.as_ref());
+            let mut installed_speech = None;
+            let mut prepare_head = |scene: &mut byroredux_nif::import::ImportedScene| {
+                installed_speech = speech.filter(|speech| speech.install(scene, tex_provider));
+                if hidden_biped_mask != 0 {
+                    hide_skin_partitions(scene, hidden_biped_mask);
+                }
             };
             let pre_spawn: Option<&mut dyn FnMut(&mut byroredux_nif::import::ImportedScene)> =
-                (hidden_biped_mask != 0).then_some(&mut hide_displaced_head);
+                (hidden_biped_mask != 0 || speech.is_some()).then_some(&mut prepare_head);
             let (_, root, _) = load_nif_bytes_with_skeleton(
                 world,
                 ctx,
@@ -325,6 +373,9 @@ pub(super) fn advance_prebaked_unit(
             );
             if let Some(root) = root {
                 parent_part(world, state.placement_root, root);
+                if let Some(speech) = installed_speech {
+                    speech.bind(world, ctx, root, state.placement_root);
+                }
                 if hidden_biped_mask != 0 {
                     state.appearance.original_roots.push(root);
                     state.appearance.parts.push(RestorePart {

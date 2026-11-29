@@ -15,6 +15,8 @@ pub struct HdptRecord {
     pub editor_id: String,
     pub full_name: String,
     pub model_path: String,
+    /// Skyrim's `NAM1` TRI path in the `NAM0` type 1 (animation) slot.
+    pub animation_tri: Option<String>,
     /// `DATA` flags byte, stored raw. Skyrim+ (xEdit `wbHDPT`): bit 0
     /// Playable, 1 Male, 2 Female, 3 Is Extra Part, 4 Use Solid Tint. The
     /// part's type is NOT in here — it is [`Self::part_type`].
@@ -41,8 +43,16 @@ pub fn parse_hdpt(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
     out.editor_id = common.editor_id;
     out.full_name = common.full_name;
     out.model_path = common.model_path;
+    let mut animation_tri_slot = false;
     for sub in subs {
         match &sub.sub_type {
+            b"NAM0" => animation_tri_slot = sub.data.as_slice() == 1_u32.to_le_bytes(),
+            b"NAM1" if std::mem::take(&mut animation_tri_slot) => {
+                let path = read_zstring(&sub.data);
+                if !path.is_empty() {
+                    out.animation_tri = Some(path);
+                }
+            }
             b"DATA" if !sub.data.is_empty() => {
                 out.flags = sub.data[0];
             }
@@ -239,6 +249,19 @@ mod tests {
         assert_eq!(h.flags, 0x01);
         assert_eq!(h.part_type, None);
         assert!(h.extra_parts.is_empty());
+    }
+
+    #[test]
+    fn parse_hdpt_uses_the_animation_tri_slot() {
+        let subs = vec![
+            sub(b"NAM0", 0u32.to_le_bytes()),
+            sub(b"NAM1", b"HeadRaces.tri\0"),
+            sub(b"NAM0", 1u32.to_le_bytes()),
+            sub(b"NAM1", b"Head.tri\0"),
+            sub(b"NAM0", 2u32.to_le_bytes()),
+            sub(b"NAM1", b"HeadCharGen.tri\0"),
+        ];
+        assert_eq!(parse_hdpt(1, &subs, &None).animation_tri.as_deref(), Some("Head.tri"));
     }
 
     /// #5408 — Skyrim+ `PNAM` is the part type (not a `DATA` bit field) and

@@ -1611,7 +1611,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // record and placement census that regenerates `crates/spt/docs/tree-record-census.md`.
         // TREE Phase 0 (#7446) re-measure: +116 LOC, no new target — the same census now reports the most placed
         // trees per main world and the fixed test placements of acceptance scenario 4.
-        ("plugin", 76, 11260),
+        // TREE Phase 0 (#7446) re-measure: +108 LOC, no new target — the same census now reports tree density
+        // and record–seed pairs at the densest windows, the basis of the proposed tree budgets.
+        ("plugin", 76, 11368),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).
@@ -1628,7 +1630,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // `--split`, which regenerates `crates/spt/docs/species-split.md` (TREE-VER-011).
         // TREE Phase 0 (#7446) re-measure: +382 LOC, no new target — the billboard census gained
         // `--foliage`, which regenerates `crates/spt/docs/foliage-census.md`.
-        ("spt", 8, 2693),
+        // TREE Phase 0 (#7446) re-measure: +19 LOC, no new target — the foliage census now reports whether
+        // bark texture names ship.
+        ("spt", 8, 2712),
         // #6195 — `layer_census.rs`, the real-data check that measured each
         // game's normal-map green convention for terrain height generation.
         // NIFAL synthetic-height census (2026-11-08) re-measure: +1 — `tileability_census.rs`, which scores each

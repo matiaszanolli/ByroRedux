@@ -357,7 +357,7 @@ fn handle_client(stream: Arc<TcpStream>, queue: CommandQueue, shutdown: Arc<Atom
             return;
         }
         // Read one request from the client.
-        let request: DebugRequest = match wire::decode(&mut reader) {
+        let request = match wire::decode_request(&mut reader) {
             Ok(req) => req,
             Err(e) => {
                 if e.kind() == std::io::ErrorKind::UnexpectedEof {
@@ -576,6 +576,25 @@ mod tests {
             q[0].cancel.load(Ordering::Acquire),
             "PendingCommand.cancel must observe the per-client thread's signal"
         );
+    }
+
+    /// CWE-502 — the server reads with the request limit, not the 16 MB
+    /// response limit: a header declaring one byte too many closes the
+    /// socket without waiting for (or allocating around) a payload.
+    #[test]
+    fn an_oversized_request_header_closes_the_connection() {
+        use std::io::Write;
+
+        let (_drain, handle) = spawn(0).unwrap();
+        let mut client = TcpStream::connect(handle.local_addr()).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let declared = byroredux_debug_protocol::wire::MAX_REQUEST_SIZE as u32 + 1;
+        client.write_all(&declared.to_be_bytes()).unwrap();
+
+        let n = client
+            .read(&mut [0u8; 1])
+            .expect("the server must close rather than wait for the payload");
+        assert_eq!(n, 0);
     }
 
     /// #3449 — connections beyond `MAX_CONCURRENT_CLIENTS` are refused

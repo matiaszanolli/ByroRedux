@@ -5,14 +5,14 @@ use std::sync::Arc;
 use byroredux_audio::AudioWorld;
 use byroredux_core::ecs::{AnimatedMorphWeights, Component, EntityId, World};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
-use byroredux_facegen::lip::{FalloutLip, PHONEMES};
+use byroredux_facegen::lip::{LipClip, PHONEMES};
 use byroredux_facegen::tri::TriSpeech;
 use byroredux_nif::import::{ImportedMesh, ImportedMorphTarget};
 
 pub(crate) struct DialogueFace {
     speaker: EntityId,
     source: Option<Arc<[u8]>>,
-    curves: Option<FalloutLip>,
+    curves: Option<LipClip>,
     moved: bool,
 }
 
@@ -26,9 +26,33 @@ pub(crate) fn bind(world: &mut World, mesh: EntityId, speaker: EntityId) {
 }
 
 pub(crate) fn install_targets(mesh: &mut ImportedMesh, tri: &mut Option<TriSpeech>) -> bool {
+    install_matching_targets(mesh, tri, |a, b| a == b)
+}
+
+pub(crate) fn install_skyrim_targets(mesh: &mut ImportedMesh, tri: &mut Option<TriSpeech>) -> bool {
+    // Skyrim's baked head can reorder triangles without renumbering vertices.
+    // Compare the indexed faces, including duplicates, before using the deltas.
+    install_matching_targets(mesh, tri, |a, b| {
+        fn sorted_faces(indices: &[u32]) -> Vec<[u32; 3]> {
+            let mut faces = indices.as_chunks::<3>().0.to_vec();
+            for face in &mut faces {
+                face.sort_unstable();
+            }
+            faces.sort_unstable();
+            faces
+        }
+        a == b || (a.len() == b.len() && a.len().is_multiple_of(3) && sorted_faces(a) == sorted_faces(b))
+    })
+}
+
+fn install_matching_targets(
+    mesh: &mut ImportedMesh,
+    tri: &mut Option<TriSpeech>,
+    topology_matches: impl FnOnce(&[u32], &[u32]) -> bool,
+) -> bool {
     let Some(sidecar) = tri.as_ref() else { return false };
     if mesh.skin.is_none() || mesh.positions.len() != sidecar.vertex_count
-        || mesh.indices != sidecar.indices
+        || !topology_matches(&mesh.indices, &sidecar.indices)
         || mesh.morph_targets.as_ref().is_some_and(|targets| !targets.is_empty())
     {
         return false;
@@ -60,7 +84,7 @@ impl DialogueFace {
         };
         if !self.source.as_ref().is_some_and(|old| Arc::ptr_eq(old, source)) {
             self.source = Some(Arc::clone(source));
-            self.curves = FalloutLip::parse(source);
+            self.curves = LipClip::parse(source);
         }
         let weights = self.curves.as_ref().map_or([0.0; PHONEMES.len()], |curves| curves.sample(position));
         if !self.moved && weights.iter().any(|&weight| weight > 0.0) {

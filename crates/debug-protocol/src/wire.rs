@@ -2,11 +2,20 @@
 //!
 //! Frame layout: `[4-byte BE length][UTF-8 JSON payload]`
 
+use crate::DebugRequest;
 use serde::{de::DeserializeOwned, Serialize};
 use std::io::{self, Read, Write};
 
 /// Maximum message size (16 MB) — sanity check against corrupt streams.
 pub const MAX_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
+
+/// Maximum size of a client → server request (64 KiB). Requests are commands,
+/// paths and typed expressions, so they need far less than responses do. The
+/// limit bounds what an untrusted peer can make the engine allocate and parse:
+/// the internally tagged [`DebugRequest`] is buffered as a generic tree before
+/// it is typed, which costs many times the frame size, and `Eval` text is
+/// parsed again on the engine side.
+pub const MAX_REQUEST_SIZE: usize = 64 * 1024;
 
 /// Encode a message as length-prefixed JSON bytes.
 pub fn encode<T: Serialize>(msg: &T) -> io::Result<Vec<u8>> {
@@ -30,19 +39,28 @@ pub fn encode<T: Serialize>(msg: &T) -> io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Read one length-prefixed JSON message from a stream.
+/// Read one length-prefixed JSON message from a stream, up to
+/// [`MAX_MESSAGE_SIZE`]. This is the client's side: responses can be large.
+/// The server reads with [`decode_request`].
 pub fn decode<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<T> {
+    decode_bounded(reader, MAX_MESSAGE_SIZE)
+}
+
+/// Read one request from a client, up to [`MAX_REQUEST_SIZE`].
+pub fn decode_request(reader: &mut impl Read) -> io::Result<DebugRequest> {
+    decode_bounded(reader, MAX_REQUEST_SIZE)
+}
+
+/// The declared length is checked before the payload buffer is allocated.
+fn decode_bounded<T: DeserializeOwned>(reader: &mut impl Read, max: usize) -> io::Result<T> {
     let mut len_buf = [0u8; 4];
     reader.read_exact(&mut len_buf)?;
     let len = u32::from_be_bytes(len_buf);
 
-    if len as usize > MAX_MESSAGE_SIZE {
+    if len as usize > max {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!(
-                "message too large: {} bytes (max {})",
-                len, MAX_MESSAGE_SIZE
-            ),
+            format!("message too large: {len} bytes (max {max})"),
         ));
     }
 
@@ -64,6 +82,43 @@ mod tests {
     use super::*;
     use crate::{DebugRequest, DebugResponse};
     use std::io::Cursor;
+
+    /// Only the header is supplied: a `message too large` error (not EOF)
+    /// proves the length is refused before any payload is read.
+    #[test]
+    fn requests_over_the_request_limit_are_refused_from_the_header() {
+        let header = (MAX_REQUEST_SIZE as u32 + 1).to_be_bytes();
+        let error = decode_request(&mut Cursor::new(header)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("message too large"));
+    }
+
+    #[test]
+    fn a_request_of_exactly_the_limit_is_accepted() {
+        let eval = |len| DebugRequest::Eval { expr: "x".repeat(len) };
+        let overhead = encode(&eval(0)).unwrap().len() - 4;
+        let frame = encode(&eval(MAX_REQUEST_SIZE - overhead)).unwrap();
+        assert_eq!(frame.len() - 4, MAX_REQUEST_SIZE);
+        decode_request(&mut Cursor::new(frame)).expect("a request at the limit decodes");
+    }
+
+    /// The request limit must not shrink what a client can receive.
+    #[test]
+    fn responses_may_exceed_the_request_limit() {
+        let frame = encode(&DebugResponse::error("x".repeat(MAX_REQUEST_SIZE * 2))).unwrap();
+        let _: DebugResponse = decode(&mut Cursor::new(frame)).expect("large response");
+    }
+
+    /// A web page can aim HTTP at a loopback port. The method bytes read as a
+    /// length far over the limit, so the first read fails and the server closes.
+    #[test]
+    fn an_http_request_is_refused_as_a_frame() {
+        for method in ["GET ", "POST", "PUT ", "HEAD", "DELE", "OPTI", "PATC"] {
+            let bytes = format!("{method} / HTTP/1.1\r\n\r\n");
+            let error = decode_request(&mut Cursor::new(bytes)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{method}");
+        }
+    }
 
     #[test]
     fn round_trip_request() {

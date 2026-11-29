@@ -1762,10 +1762,12 @@ mod tests {
                 HeadFallbackPart {
                     path: "actors\\character\\character assets\\malehead.nif".into(),
                     is_face: true,
+                    speech: None,
                 },
                 HeadFallbackPart {
                     path: "actors\\character\\character assets\\eyes.nif".into(),
                     is_face: false,
+                    speech: None,
                 },
             ],
             phase: PrebakedPhase::Facegen,
@@ -1809,7 +1811,7 @@ mod tests {
         };
         assert_eq!(
             prebaked_head_fallback_paths(&npc_with_parts, 0, Gender::Male, &index),
-            vec![HeadFallbackPart { path: "malehead.nif".to_owned(), is_face: false }],
+            vec![HeadFallbackPart { path: "malehead.nif".to_owned(), is_face: false, speech: None }],
             "authored order, dangling refs and path-less HDPTs skipped"
         );
 

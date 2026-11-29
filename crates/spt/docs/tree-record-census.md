@@ -41,6 +41,23 @@ Placement counts are references as authored: they include any that start disable
 | exterior 3×3 cells, any world | `toddland` | -2,-1 | 479 |
 | exterior 25×25 cells, main world | `tamriel` | -18,9 | 16795 |
 
+### Density in the main world
+
+The most trees whose ground position lies within a distance of one point, over the centres of
+every cell that holds a tree (a lower bound on the true maximum). One cell is 4096 units.
+
+| Distance (units) | Most trees |
+|---:|---:|
+| 2048 | 53 |
+| 4096 | 177 |
+| 8192 | 586 |
+| 16384 | 1976 |
+
+| 25×25-cell window | Trees | `TREE` records | Record–seed pairs (`SNAM` values; a record with none counts once) |
+|---|---:|---:|---:|
+| most trees | 16795 | 51 | 170 |
+| most record–seed pairs | 6396 | 72 | 249 |
+
 ### Most placed in the main world
 
 `TREE` records with a placement there: 98. The ten most placed:
@@ -101,6 +118,23 @@ Placement counts are references as authored: they include any that start disable
 | exterior 3×3 cells, main world | `wasteland` | -4,9 | 438 |
 | exterior 25×25 cells, main world | `wasteland` | 8,12 | 13008 |
 
+### Density in the main world
+
+The most trees whose ground position lies within a distance of one point, over the centres of
+every cell that holds a tree (a lower bound on the true maximum). One cell is 4096 units.
+
+| Distance (units) | Most trees |
+|---:|---:|
+| 2048 | 80 |
+| 4096 | 199 |
+| 8192 | 535 |
+| 16384 | 1661 |
+
+| 25×25-cell window | Trees | `TREE` records | Record–seed pairs (`SNAM` values; a record with none counts once) |
+|---|---:|---:|---:|
+| most trees | 13008 | 2 | 2 |
+| most record–seed pairs | 6078 | 5 | 5 |
+
 ### Most placed in the main world
 
 `TREE` records with a placement there: 5. The ten most placed:
@@ -154,6 +188,23 @@ Placement counts are references as authored: they include any that start disable
 | exterior 1×1 cells, main world | `wastelandnv` | 4,3 | 70 |
 | exterior 3×3 cells, main world | `wastelandnv` | 2,7 | 379 |
 | exterior 25×25 cells, main world | `wastelandnv` | -2,0 | 7506 |
+
+### Density in the main world
+
+The most trees whose ground position lies within a distance of one point, over the centres of
+every cell that holds a tree (a lower bound on the true maximum). One cell is 4096 units.
+
+| Distance (units) | Most trees |
+|---:|---:|
+| 2048 | 59 |
+| 4096 | 159 |
+| 8192 | 485 |
+| 16384 | 1368 |
+
+| 25×25-cell window | Trees | `TREE` records | Record–seed pairs (`SNAM` values; a record with none counts once) |
+|---|---:|---:|---:|
+| most trees | 7506 | 1 | 1 |
+| most record–seed pairs | 2430 | 3 | 7 |
 
 ### Most placed in the main world
 

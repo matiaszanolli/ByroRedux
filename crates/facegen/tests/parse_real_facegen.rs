@@ -27,7 +27,7 @@
 //! *assertion* rather than an accident of shared assets.
 
 use byroredux_bsa::BsaArchive;
-use byroredux_facegen::{EgmFile, EgtFile, TriHeader, lip::FalloutLip, tri::TriSpeech};
+use byroredux_facegen::{EgmFile, EgtFile, TriHeader, lip::{FalloutLip, LipClip}, tri::TriSpeech};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug)]
@@ -247,6 +247,48 @@ fn fallout_3_greetings_decode_short_and_long_timing_headers() {
     let speech = TriSpeech::parse(&bytes).expect("Gob's TRI speech targets");
     assert_eq!(speech.vertex_count, 1211);
     assert_eq!(speech.indices.len(), 2294 * 3);
+}
+
+#[test]
+#[ignore = "requires the installed Skyrim SE voice and mesh archives"]
+fn irileth_fuz_has_speech_curves_and_a_matching_head_tri() {
+    let env_var = "BYROREDUX_SKYRIMSE_DATA";
+    let default = std::path::Path::new(
+        "/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data",
+    );
+    let dir = std::env::var_os(env_var).map(PathBuf::from)
+        .filter(|path| path.is_dir()).unwrap_or_else(|| default.to_path_buf());
+    if !dir.is_dir() {
+        require_game_data(env_var, &dir);
+        return;
+    }
+    let voices = dir.join("Skyrim - Voices_en0.bsa");
+    let meshes = dir.join("Skyrim - Meshes0.bsa");
+    for path in [&voices, &meshes] {
+        if !path.is_file() {
+            require_archive(path);
+            return;
+        }
+    }
+    let voices = BsaArchive::open(voices).unwrap();
+    let greeting = voices.extract(
+        r"sound\voice\skyrim.esm\femaledarkelf\dialoguege_dialoguegeneric_000a9b3a_1.fuz",
+    ).unwrap();
+    assert_eq!(&greeting[..4], b"FUZE");
+    let lip_len = u32::from_le_bytes(greeting[8..12].try_into().unwrap()) as usize;
+    let lip = &greeting[12..12 + lip_len];
+    let clip = LipClip::parse(lip).expect("Irileth's embedded Skyrim LIP");
+    assert!((clip.sample(0.0)[0] - 0.6136).abs() < 0.001, "greeting opens with Aah");
+    assert!((clip.sample(0.3)[4] - 0.8517).abs() < 0.001, "the next pose is DST");
+    assert_eq!(clip.sample(4.0), [0.0; 16]);
+    assert!(LipClip::parse(&lip[..lip.len() - 1]).is_none());
+
+    let meshes = BsaArchive::open(meshes).unwrap();
+    let tri = meshes.extract(r"meshes\actors\character\character assets\femalehead.tri").unwrap();
+    let shapes = TriSpeech::parse(&tri).expect("Skyrim's 16 animated face shapes, including Eee");
+    assert_eq!(shapes.vertex_count, 996);
+    assert_eq!(shapes.indices.len(), 1706 * 3);
+    assert!(shapes.deltas[5].iter().any(|delta| *delta != [0.0; 3]));
 }
 
 // #4653 — the EGM deltas are scaled INT16s, so a correct decode yields

@@ -424,6 +424,8 @@ struct Foliage {
     icon: Option<String>,
     /// Size of the `ICON` texture in pixels.
     atlas: Option<(u32, u32)>,
+    /// File stem of the trunk and branch texture (2000).
+    bark: String,
     /// Per leaf map: texture file stem and card (width, height).
     leaf_maps: Vec<(String, [f32; 2])>,
     leaf_quads: Vec<[f32; 4]>,
@@ -539,6 +541,7 @@ fn foliage_of(
         editor_ids,
         icon,
         atlas,
+        bark: file_stem(&one(2000).text()),
         leaf_maps,
         leaf_quads: one(10002).quad_bounds(),
         leaf_frequency,
@@ -735,13 +738,29 @@ fn print_foliage(root: &str) {
     println!(
         "\n## Texture names in the definitions\n\nDistinct (game, file name) pairs that are \
          shipped. Read \"not shipped\" below beside these rates.\n\n| Names from | Shipped |\n\
-         |---|---:|\n| leaf maps (4003) | {} |\n| frond maps (14002) | {} |\n| record `ICON` | \
+         |---|---:|\n| trunk and branch (2000) | {} |\n| leaf maps (4003) | {} |\n| frond maps (14002) | {} |\n| record `ICON` | \
          {} |",
+        tally(&|m| vec![&m.bark]),
         tally(&|m| m.leaf_maps.iter().map(|l| &l.0).collect()),
         tally(&|m| m.frond_maps.iter().collect()),
         {
             let icons = models.iter().filter(|m| m.icon.is_some()).count();
             format!("{icons} of {icons} (the tool stops on a missing one)")
+        }
+    );
+
+    let missing_bark: Vec<String> = models
+        .iter()
+        .filter(|m| !shipped[m.game].contains(&m.bark))
+        .map(|m| format!("{} (`{}`)", label(m), m.bark))
+        .collect();
+    println!(
+        "\nModels whose trunk and branch texture name is not shipped ({}): {}.",
+        missing_bark.len(),
+        if missing_bark.is_empty() {
+            "none".to_owned()
+        } else {
+            missing_bark.join(", ")
         }
     );
 

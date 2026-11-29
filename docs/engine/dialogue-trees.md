@@ -254,14 +254,15 @@ see §5 phase 5.
    sidecar. The voice cache counts these bytes toward its budget and accepts
    up to 1 MiB of lip data per response. `AudioWorld::dialogue_lip_sync`
    exposes the bytes and the current audio position for the active segment.
-   For Fallout 3 and New Vegas, the LIP reader expands byte runs across the
-   timing fields and sample rows. It interpolates the 16 authored phoneme values at 30 Hz,
-   including the clip's signed initial frame. It binds the named TRI
-   difference morphs only when the vertex count and ordered triangle indices
-   match the skinned head. The skinning pass uses those weights, and the
-   head returns to neutral as soon as the segment stops. The live gate covers
-   Doc Mitchell and Gob. Additional facial channels and other
-   LIP dialects remain open.
+   Fallout 3, New Vegas and Skyrim LIP data use byte runs across the timing
+   fields and sample rows. Skyrim adds a phoneme count before the rows. The
+   reader interpolates the 16 authored phoneme values at 30 Hz from the
+   clip's signed initial frame. The vertex count and indexed triangles must
+   match the skinned head. Fallout requires the triangles in their original
+   order. A baked Skyrim head gets the animation TRI from its authored `HDPT`
+   and may store the same indexed faces in a different order. The skinning
+   pass uses the sampled weights and the head returns to neutral when audio
+   stops. Additional facial channels and other LIP dialects remain open.
    [FaceGen SDK TRI layout](https://facegen.com/dl/sdk/doc/manual/fileformats.html#tri)
    [GECK phoneme IDs](https://geckwiki.com/index.php/ModifyFaceGen).
 
@@ -269,7 +270,10 @@ see §5 phase 5.
    5.0-second greeting in New Vegas and Gob's 6.0-second greeting in Fallout 3.
    Gob's Ogg and LIP are in `Fallout - MenuVoices.bsa`. The Fallout 3 route
    verifies the neutral pose after playback and after closing the page early.
-   **Two conventions, not one universal rule.** The above is FO3/FNV.
+   The [Skyrim SE gate](../smoke-tests/dt2-skyrim-forcegreet.sh) plays Irileth's
+   2.2-second FUZE greeting and verifies the neutral pose after the greeting
+   and after interrupting the longer Housecarl reply.
+
    Oblivion (#5526) authors 0 `VTCK` on its 2,482 NPC_ and 0 `VTYP` records,
    so there is no voice type to key on; its voices (`Oblivion - Voices1/2.bsa`:
    38,898 `.mp3` + 38,882 `.lip`) are

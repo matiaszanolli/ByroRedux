@@ -33,6 +33,9 @@ const CELL_UNITS: f32 = 4096.0;
 /// Window half-widths in cells: the cell's neighbourhood, and the default
 /// full-detail radius (TREE-LOD-006).
 const WINDOW_RADII: [i32; 2] = [1, 12];
+/// Radii, in world units, of the circles tree counts are reported for: the
+/// candidates for the full-tree distance, and beyond.
+const DENSITY_RADII: [f32; 4] = [2048.0, 4096.0, 8192.0, 16384.0];
 /// A test placement needs no other `.spt` tree this close, so that walking
 /// into it tests one tree.
 const FIXTURE_CLEARANCE: f32 = 600.0;
@@ -405,6 +408,110 @@ fn densest<'a>(
     best
 }
 
+/// What a tree budget has to carry at the densest places of the main
+/// worldspace: how many trees lie within a distance, and how many distinct
+/// shapes the default full-detail window can ask for. Persistent and streamed
+/// exterior references are counted.
+fn density_report(
+    o: &mut String,
+    index: &esm::cell::EsmCellIndex,
+    trees: &HashMap<u32, TreeRecord>,
+    game: &SptGame,
+) {
+    let cells = index
+        .exterior_cells
+        .get(game.main_world)
+        .unwrap_or_else(|| die(format!("{}: no worldspace {}", game.label, game.main_world)));
+    // (grid square, x, y, base) per tree reference.
+    let placed: Vec<((i32, i32), f32, f32, u32)> = cells
+        .values()
+        .chain(index.worldspace_persistent_cells.get(game.main_world))
+        .flat_map(|c| &c.references)
+        .filter(|r| {
+            trees
+                .get(&r.base_form_id)
+                .is_some_and(TreeRecord::has_speedtree_binary)
+        })
+        .map(|r| {
+            let [x, y, _] = r.position;
+            let square = (
+                (x / CELL_UNITS).floor() as i32,
+                (y / CELL_UNITS).floor() as i32,
+            );
+            (square, x, y, r.base_form_id)
+        })
+        .collect();
+    let mut bins: BTreeMap<(i32, i32), Vec<(f32, f32)>> = BTreeMap::new();
+    for &(square, x, y, _) in &placed {
+        bins.entry(square).or_default().push((x, y));
+    }
+    let _ = writeln!(
+        o,
+        "\n### Density in the main world\n\nThe most trees whose ground position lies within \
+         a distance of one point, over the centres of\nevery cell that holds a tree (a lower \
+         bound on the true maximum). One cell is 4096 units.\n\n| Distance (units) | Most trees \
+         |\n|---:|---:|"
+    );
+    for radius in DENSITY_RADII {
+        let reach = (radius / CELL_UNITS).ceil() as i32;
+        let most = bins
+            .keys()
+            .map(|&(cx, cy)| {
+                let centre = (
+                    (cx as f32 + 0.5) * CELL_UNITS,
+                    (cy as f32 + 0.5) * CELL_UNITS,
+                );
+                (cx - reach..=cx + reach)
+                    .flat_map(|i| bins.range((i, cy - reach)..=(i, cy + reach)))
+                    .flat_map(|(_, points)| points)
+                    .filter(|(x, y)| (x - centre.0).hypot(y - centre.1) <= radius)
+                    .count()
+            })
+            .max()
+            .unwrap_or(0);
+        let _ = writeln!(o, "| {radius:.0} | {most} |");
+    }
+    let radius = WINDOW_RADII[1];
+    let side = 2 * radius + 1;
+    let window = |(cx, cy): (i32, i32)| {
+        move |&&((x, y), ..): &&((i32, i32), f32, f32, u32)| {
+            (x - cx).abs() <= radius && (y - cy).abs() <= radius
+        }
+    };
+    // Records present, and the record-and-seed pairs they author: a record
+    // with no `SNAM` counts once.
+    let shapes = |centre: (i32, i32)| {
+        let bases: BTreeSet<u32> = placed.iter().filter(window(centre)).map(|p| p.3).collect();
+        let pairs: usize = bases
+            .iter()
+            .map(|b| {
+                trees[b]
+                    .leaf_indices
+                    .iter()
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    .max(1)
+            })
+            .sum();
+        (
+            placed.iter().filter(window(centre)).count(),
+            bases.len(),
+            pairs,
+        )
+    };
+    let centres: Vec<(i32, i32)> = bins.keys().copied().collect();
+    let all: Vec<(usize, usize, usize)> = centres.iter().map(|&c| shapes(c)).collect();
+    let densest = all.iter().max_by_key(|s| s.0).copied().unwrap_or_default();
+    let varied = all.iter().max_by_key(|s| s.2).copied().unwrap_or_default();
+    let _ = writeln!(
+        o,
+        "\n| {side}×{side}-cell window | Trees | `TREE` records | Record–seed pairs (`SNAM` \
+         values; a record with none counts once) |\n|---|---:|---:|---:|\n| most trees | {} | \
+         {} | {} |\n| most record–seed pairs | {} | {} | {} |",
+        densest.0, densest.1, densest.2, varied.0, varied.1, varied.2
+    );
+}
+
 /// One named placement per fixture, by a fixed rule: a streamed reference in
 /// the main worldspace with no enable parent and no other `.spt` tree within
 /// [`FIXTURE_CLEARANCE`]; of those, the scale nearest 1, then the lowest
@@ -573,6 +680,7 @@ fn main() {
             game.main_world,
             authored,
         );
+        density_report(&mut o, &parsed.cells, &parsed.trees, game);
         fixture_report(&mut o, &parsed.cells, &parsed.trees, game);
     }
     let _ = writeln!(

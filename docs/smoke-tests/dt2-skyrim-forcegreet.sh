@@ -21,10 +21,10 @@
 #      the KCC walk, so the gate closes the distance directly) and
 #      poll `dialogue.status` until the conversation opens on
 #      `DialogueGenericHello` — no activation anywhere.
-#   6. The open line resolves its .fuz through VoiceSoundCache and decodes
-#      the embedded WMA v2 stream in process (#7415). The Phase V log
-#      carries the decoded duration.
+#   6. Irileth's greeting plays its .fuz audio and mouth poses. The head
+#      returns to neutral at the end and when the longer reply is interrupted.
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fixture.sh"
 
 PORT="${BYRO_DEBUG_PORT:-19879}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"
@@ -33,7 +33,9 @@ engine_pid=""
 
 stop_engine() {
     if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
+        local child
+        child=$(pgrep -P "$engine_pid" -x byroredux || true)
+        kill -TERM "${child:-$engine_pid}" 2>/dev/null || true
         wait "$engine_pid" 2>/dev/null || true
         engine_pid=""
     fi
@@ -65,6 +67,14 @@ fi
 cargo build --release --offline --quiet -p byroredux -p byro-dbg \
     || fail "release build failed"
 
+python3 - "$DATA" > "$LOG_DIR/profiles.toml" <<'PY'
+import json
+import sys
+
+print("[roots]")
+print(f"skyrim_se = {json.dumps(sys.argv[1], ensure_ascii=False)}")
+PY
+
 debug_command() {
     timeout "$TIMEOUT" env BYRO_DEBUG_PORT="$PORT" target/release/byro-dbg \
         >"$2" 2>&1 <<EOF
@@ -83,24 +93,31 @@ wait_status() {
     done
 }
 
-env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
+env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 BYRO_PROFILES="$LOG_DIR/profiles.toml" \
     BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
-    RUST_LOG="warn,byroredux::systems::npc_dialogue=info,byroredux::systems::dialogue_voice=info,byroredux=info" \
-    target/release/byroredux \
+    RUST_LOG="warn,byroredux=info,byroredux::systems::dialogue_face=debug" \
+    "${SMOKE_HEADLESS[@]}" target/release/byroredux \
     --game skyrim_se --cell WhiterunDragonsReach \
     --sounds-bsa "$DATA/Skyrim - Voices_en0.bsa" \
     --player --bench-frames 30 --bench-hold \
     >"$LOG_DIR/session.stdout" 2>"$LOG_DIR/session.stderr" &
 engine_pid=$!
 wait_log() {
-    local file="$1" pattern="$2" deadline=$((SECONDS + TIMEOUT))
-    until grep -Fq "$pattern" "$file"; do
+    local file="$1" pattern="$2" after="${3:-0}" limit="${4:-$TIMEOUT}"
+    local deadline=$((SECONDS + limit))
+    until awk -v after="$after" -v pattern="$pattern" \
+        'NR > after && index($0, pattern) { found = 1 } END { exit !found }' "$file"; do
         kill -0 "$engine_pid" 2>/dev/null || fail "engine exited waiting for $pattern"
         (( SECONDS < deadline )) || fail "timeout waiting for $pattern"
         sleep 0.25
     done
 }
-wait_log "$LOG_DIR/session.stderr" 'bench-hold:'
+engine_log="$LOG_DIR/session.stderr"
+wait_log "$engine_log" 'bench-hold:'
+if grep -Fq 'AudioManager init failed' "$engine_log"; then
+    echo "smoke[dt2-skyrim-forcegreet]: SKIP -- no working audio device; artifacts: $LOG_DIR"
+    exit 77
+fi
 sleep 2
 
 # Irileth — the deterministic Dragonsreach ACHR the gate drives.
@@ -140,6 +157,14 @@ debug_command 'cam.pos -250 40 -2840' "$LOG_DIR/tp.log" >/dev/null 2>&1 || true
 wait_status 'DialogueGenericHello'
 echo "smoke[dt2-skyrim-forcegreet]: open PASS — conversation opened with no activation"
 
+# The authored generic greeting has one embedded LIP segment. Let it play out.
+applied="dialogue face: speaker $entity applied phoneme weights"
+neutral="dialogue face: speaker $entity returned to neutral"
+wait_log "$engine_log" 'voice line info 0x000A9B3A -> 1 segment(s)'
+wait_log "$engine_log" "$applied"
+wait_log "$engine_log" "$neutral"
+echo "smoke[dt2-skyrim-forcegreet]: greeting PASS — embedded LIP played and the mouth returned to neutral"
+
 # ── Phase P (M48 GUI-PAGE-004, #6666): the conversation on the game's own movie ──
 # Q1: Skyrim's dialogue menu runs on `interface\dialoguemenu.swf` (S1) once its host calls are
 # served; the registry shows the menu open on that movie, and the presented line is the one the
@@ -147,12 +172,13 @@ echo "smoke[dt2-skyrim-forcegreet]: open PASS — conversation opened with no ac
 debug_command 'ui.menus' "$LOG_DIR/menus.log" >/dev/null 2>&1 || fail 'ui.menus unavailable'
 grep -Eq 'Dialogue Menu code=- surface=movie interface.+dialoguemenu\.swf' "$LOG_DIR/menus.log" \
     || fail "Phase P: the conversation is not on the dialogue movie: $(sed -n '1,6p' "$LOG_DIR/menus.log")"
-# The greeting voices for 0.6 s, already over by the first poll; the speaking cue is read on the
-# answer to the first topic the list offers ("What does a Housecarl do?"), selected as a click on
-# the list does.
+# Select the first topic ("What does a Housecarl do?") for the interruption leg.
 topic="$(sed 's/\\n/\n/g' "$LOG_DIR/status.log" | grep -oE "offers topic 0x[0-9A-Fa-f]+" | head -1 | grep -oE '0x[0-9A-Fa-f]+' || true)"
 [[ -n "$topic" ]] || fail "Phase P: the greeting offers no topic: $(sed -n '1,8p' "$LOG_DIR/status.log")"
+before_reply=$(wc -l < "$engine_log")
 debug_command "dialogue.select $topic" "$LOG_DIR/select.log" >/dev/null 2>&1 || fail 'dialogue.select unavailable'
+wait_log "$engine_log" 'voice line info 0x00093129 -> 3 segment(s)' "$before_reply"
+wait_log "$engine_log" "$applied" "$before_reply"
 debug_command 'dialogue.status' "$LOG_DIR/page.log" >/dev/null 2>&1 || fail 'dialogue.status unavailable'
 sed -i 's/\\n/\n/g' "$LOG_DIR/page.log"
 page="$(grep -E '^page: ' "$LOG_DIR/page.log" | head -1 || true)"
@@ -160,28 +186,14 @@ page="$(grep -E '^page: ' "$LOG_DIR/page.log" | head -1 || true)"
 grep -Fq "speaker 'Irileth'" <<<"$page" || fail "Phase P: the movie's speaker is not named: $page"
 grep -Eq 'list=(replies|topics)' <<<"$page" || fail "Phase P: no list mode: $page"
 grep -Fq 'speaking=true' <<<"$page" || fail "Phase P: the speaking cue is off right after the topic's answer started: $page"
+grep -Fq 'voiced=true' <<<"$page" || fail "Phase P: the topic's answer is missing its voice: $page"
 grep -Fq 'Dialogue Menu opened as movie' "$LOG_DIR/session.stderr" \
     || fail "Phase P: no dialogue movie open line in the log"
 echo "smoke[dt2-skyrim-forcegreet]: Phase P PASS — $page, on interface\dialoguemenu.swf"
 
-# ── The #5912 voice leg ────────────────────────────────────────────
-# The open line rides play_line_voice like every conversation: the .fuz
-# candidate composes from the applied selection's EDIDs, the FUZE
-# container parses, and the linked decoder handles the WMA payload.
-# The Phase V log line is the observable: N segment(s) with a real
-# duration replaces the subtitle estimate.
-sleep 3   # the voice resolve logs when the line starts speaking
-if grep -Eq '#5367 Phase V: voice line info [0-9A-FXx]+ -> [1-9][0-9]* segment\(s\), [0-9.]+s' \
-        "$LOG_DIR/session.stderr"; then
-    grep -E '#5367 Phase V: voice line info' "$LOG_DIR/session.stderr" | sed 's/^/smoke[dt2-skyrim-forcegreet]: voice /'
-    echo "smoke[dt2-skyrim-forcegreet]: voice PASS — .fuz resolved and decoded"
-else
-    # A silent line is only legal when the log says WHY (no audio device
-    # or no voice key) — a quiet nothing is a failure.
-    if grep -q 'no audio device\|is_active' "$LOG_DIR/session.stderr"; then
-        echo "smoke[dt2-skyrim-forcegreet]: SKIP voice leg -- no audio device on this host"
-    else
-        fail "the open line voiced no segment and logged no degradation: $(grep -c 'Phase V\|5912' "$LOG_DIR/session.stderr" || true) matching lines"
-    fi
-fi
-echo "smoke[dt2-skyrim-forcegreet]: PASS — Skyrim force-greet live; artifacts: $LOG_DIR"
+before_end=$(wc -l < "$engine_log")
+debug_command 'dialogue.end' "$LOG_DIR/end.log" || fail 'dialogue.end unavailable'
+grep -Fq "ended the conversation with npc $entity" "$LOG_DIR/end.log" \
+    || fail 'the reply was not open for interruption'
+wait_log "$engine_log" "$neutral" "$before_end" 3
+echo "smoke[dt2-skyrim-forcegreet]: PASS — Skyrim force-greet and lip-sync live; artifacts: $LOG_DIR"

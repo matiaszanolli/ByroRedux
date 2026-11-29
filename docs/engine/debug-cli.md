@@ -106,7 +106,8 @@ the render thread completely free of async runtime overhead. The TUI polls
 
 Length-prefixed JSON over TCP: `[4-byte big-endian length][UTF-8 JSON payload]`.
 
-- Max message: 16 MB (sanity check, not a practical limit)
+- Max response: 16 MB (sanity check, not a practical limit)
+- Max request: 64 KiB; the server checks the declared length before allocating, and closes the connection when it is over
 - Human-debuggable with `netcat` or `socat`
 - Serialization: `serde_json` (workspace dependency)
 - Encode/decode in `crates/debug-protocol/src/wire.rs` (6 round-trip tests)

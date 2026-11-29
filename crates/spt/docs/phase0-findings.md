@@ -19,7 +19,7 @@ corpus test that settles it; the issue beside it names the phase that closes it.
 | V4 | Fallout `SNAM` / `CNAM` layout | closed |
 | V5 | Which models enable fronds | answered by an unverified name; open, #7461, Phase 3 |
 | V6 | Are the quads the leaf-card regions | closed for 10002: yes |
-| V7 | Leaf Curvature angle rule | to be set in the generator design |
+| V7 | Leaf Curvature angle rule | set as an engine choice: each corner normal leans `atan(C)` outward ([EXAL Trees §8.4](../../../docs/engine/exal-trees.md#84-pipeline)) |
 | V8 | What fixes world size | filed as #7459, Phase 2 |
 | V9 | Main seed; seed per placement | main seed supported; assignment open, #7461, Phase 3 |
 | V10 | How the original shades moving trees | open, #7462, Phase 4 |
@@ -50,6 +50,10 @@ corpus test that settles it; the issue beside it names the phase that closes it.
   be tested from structure: **open**.
 - Tags 15002–16012 also occur once per level. They are matched to levels by
   order, which no check tests.
+- The unit of 6012 is open. As a count per parent branch it would ask for more
+  than 100 000 leaves in 104 of the 151 (median product 720 000; a script that is
+  not checked in), so a total for the level is the candidate reading
+  ([EXAL Trees §8.3](../../../docs/engine/exal-trees.md#83-settings-the-generator-reads)).
 
 ## V3 — curves
 

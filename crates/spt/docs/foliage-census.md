@@ -48,9 +48,12 @@ Distinct (game, file name) pairs that are shipped. Read "not shipped" below besi
 
 | Names from | Shipped |
 |---|---:|
+| trunk and branch (2000) | 49 of 49 |
 | leaf maps (4003) | 14 of 231 |
 | frond maps (14002) | 9 of 27 |
 | record `ICON` | 145 of 145 (the tool stops on a missing one) |
+
+Models whose trunk and branch texture name is not shipped (0): none.
 
 ## Fronds
 

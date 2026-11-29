@@ -3,7 +3,7 @@
 //! `.tri` files carry animated face morphs (talk shapes, blinks,
 //! emotion presets) keyed by string label. Format is significantly
 //! richer than EGM and EGT. The speech reader consumes the named
-//! difference morphs for classic Fallout heads. Stat targets and
+//! difference morphs for classic Fallout and Skyrim heads. Stat targets and
 //! additional TRI layouts stay outside this path (#3544).
 //! See the [FaceGen SDK](https://facegen.com/dl/sdk/doc/manual/fileformats.html#tri).
 //!
@@ -115,8 +115,7 @@ pub struct TriSpeech {
 }
 
 impl TriSpeech {
-    /// Read the unlabelled, triangle-only FRTRI003 layout used by the
-    /// vanilla New Vegas head meshes.
+    /// Read the triangle-only FRTRI003 layout used by Fallout and Skyrim heads.
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let h = TriHeader::parse(bytes).ok()?;
         if h.num_vertices == 0 || h.num_quads != 0 || h.lv != 0 || h.ls != 0
@@ -150,6 +149,7 @@ impl TriSpeech {
             let name = take(&mut remaining, name_len)?.strip_suffix(&[0])?;
             let scale = f32::from_bits(number(&mut remaining)?);
             let target = take(&mut remaining, delta_bytes)?;
+            let name = if name.eq_ignore_ascii_case(b"Eee") { b"Ee" } else { name };
             let Some(i) = PHONEMES.iter().position(|key| name.eq_ignore_ascii_case(key.as_bytes()))
             else { continue };
             if !deltas[i].is_empty() || !scale.is_finite() {
