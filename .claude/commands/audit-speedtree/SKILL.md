@@ -147,9 +147,11 @@ First step: `cargo test -p byroredux-spt placeholder`
   next tier; a bare `f32::clamp` is NaN-transparent and lets a NaN BNAM reach the quad, bounds and
   BLAS build, #3529). OBND beats BNAM on purpose (BNAM clamps tall trees). Measured: vanilla
   Oblivion has BNAM on 142/142 TREE records and no OBND, so the MODB tier is reached by 0 vanilla
-  records; whether Oblivion should size from BNAM or MODB is an unanswered format question with
-  no tracking issue (#3740 closed 2026-08-31 for its comment half only; still unanswered as of the
-  2026-11-18 audit) — a finding needs a source, not a re-file.
+  records. Which size fixes a tree's world height (the definition's own, BNAM, OBND or MODB, which
+  takes in whether Oblivion should size from BNAM or MODB) is still open, tracked by #7459
+  (TREE-GEN-008; #3740 closed 2026-08-31 for its comment half only). #7459 reports that Oblivion's
+  MODB follows from BNAM in 132 of 142 records, so it is not independent evidence. Add new evidence
+  there instead of filing again — a finding needs a source.
 - Winding: front-face normal is `-Z`, indices `[0, 3, 2, 2, 1, 0]`, because the billboard system
   rotates via `Quat::from_rotation_arc(-Z, look_dir)`; `bs_bound` Z-up→Y-up swap uses
   `zup_to_yup_pos` with half-extents `(hx, hz, hy)`.
