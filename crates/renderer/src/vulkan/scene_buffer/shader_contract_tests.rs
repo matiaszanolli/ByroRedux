@@ -3818,7 +3818,7 @@ fn bloom_dispatches_after_composite_and_applies_itself_downstream() {
         .find("\n    }\n")
         .expect("record_post_passes must close at impl indentation")];
     let composite_call = body
-        .find("self.record_composite_pass(cmd, frame, far_sun)")
+        .find("self.record_composite_pass(")
         .expect("record_post_passes must call record_composite_pass");
     let bloom_call = body
         .find("self.record_bloom_pass(cmd, frame)")

@@ -1101,7 +1101,9 @@ mod tests {
     /// three branches (164); the sky-air fade of distant geometry (`sky_clear_radiance` shares the
     /// clear-sky branches with the clouds' haze, VLM-AP-001) adds two (166),
     /// the penumbra-radius debug view adds three (169), and the far-sun
-    /// correction's eligibility adds three (172). Pins the current
+    /// correction's eligibility adds three (172). The local-fire
+    /// specialization adds one branch before driver specialization (173).
+    /// Pins the current
     /// count so a future stale-recompile of this file fails
     /// loudly instead of shipping silently, the same failure mode #1447
     /// fixed for `CameraUBO` size.
@@ -1110,8 +1112,8 @@ mod tests {
         let spv = include_bytes!("../../shaders/composite.frag.spv");
         let count = count_branch_conditionals(spv).expect("reflect composite.frag.spv");
         assert_eq!(
-            count, 172,
-            "composite.frag.spv has {count} OpBranchConditional instructions, expected 172 — \
+            count, 173,
+            "composite.frag.spv has {count} OpBranchConditional instructions, expected 173 — \
              the committed .spv looks stale relative to composite.frag; recompile it \
              (glslangValidator -V composite.frag -o composite.frag.spv from \
              crates/renderer/shaders). The raw correctness-debug guard is intentionally \

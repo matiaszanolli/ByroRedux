@@ -377,9 +377,10 @@ pub struct CompositePipeline {
 
     /// Graphics pipeline: fullscreen triangle + linear scene composition.
     pipeline: vk::Pipeline,
-    /// The same pipeline specialised for a frame with no sun radiance
-    /// (`LOCAL_FIRE_SUNLIT = false`), chosen by `dispatch(.., local_fire_sunlit)`.
+    /// The same pipeline specialised for a frame with live boxes and no sun.
     pipeline_sunless: vk::Pipeline,
+    /// The same composite without a local-fire march.
+    pipeline_no_fire: vk::Pipeline,
     pipeline_layout: vk::PipelineLayout,
     descriptor_set_layout: vk::DescriptorSetLayout,
     descriptor_pool: vk::DescriptorPool,
@@ -586,12 +587,20 @@ fn composite_upload_ranges(aperture_count: usize) -> [std::ops::Range<usize>; 2]
     ]
 }
 
-/// The `[sunlit, sunless]` pair out of the handles a failed
-/// `vkCreateGraphicsPipelines` returned for its two infos: the entries that
+/// The handles a failed `vkCreateGraphicsPipelines` returned for the
+/// sunlit, sunless, and march-free variants: the entries that
 /// built, and `VK_NULL_HANDLE` for the ones that failed or were not returned
 /// (#6834).
-fn surviving_pipeline_pair(built: &[vk::Pipeline]) -> [vk::Pipeline; 2] {
-    [0, 1].map(|i| built.get(i).copied().unwrap_or_else(vk::Pipeline::null))
+fn surviving_composite_pipelines(built: &[vk::Pipeline]) -> [vk::Pipeline; 3] {
+    std::array::from_fn(|i| built.get(i).copied().unwrap_or_else(vk::Pipeline::null))
+}
+
+/// The local-fire work the composite shader needs for this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocalFireMode {
+    Disabled,
+    Sunless,
+    Sunlit,
 }
 
 impl CompositePipeline {
@@ -681,6 +690,7 @@ impl CompositePipeline {
             composite_framebuffers: Vec::new(),
             pipeline: vk::Pipeline::null(),
             pipeline_sunless: vk::Pipeline::null(),
+            pipeline_no_fire: vk::Pipeline::null(),
             pipeline_layout: vk::PipelineLayout::null(),
             descriptor_set_layout: vk::DescriptorSetLayout::null(),
             descriptor_pool: vk::DescriptorPool::null(),
@@ -1179,7 +1189,7 @@ impl CompositePipeline {
         }
         Ok(())
     }
-    /// Stages 8-9: the shader modules and the sunlit and sunless graphics pipelines. Builds into `partial`; on a failure `try_or_cleanup!` has already
+    /// Stages 8-9: the shader modules and composite graphics pipelines. Builds into `partial`; on a failure `try_or_cleanup!` has already
     /// torn `partial` down, so the caller only propagates the error.
     fn build_pipelines(
         partial: &mut Self,
@@ -1204,32 +1214,23 @@ impl CompositePipeline {
 
         // ── 9. Graphics pipeline ─────────────────────────────────────
         let entry_point = c"main";
-        // `LOCAL_FIRE_SUNLIT` (constant_id 0, a VkBool32): the default pipeline
-        // keeps the sun path, the second folds it out.
-        let spec_entries = [vk::SpecializationMapEntry::default()
-            .constant_id(0)
-            .offset(0)
-            .size(std::mem::size_of::<u32>())];
-        let sunlit_data = 1u32.to_ne_bytes();
-        let sunless_data = 0u32.to_ne_bytes();
-        let sunlit_spec = vk::SpecializationInfo::default()
-            .map_entries(&spec_entries)
-            .data(&sunlit_data);
-        let sunless_spec = vk::SpecializationInfo::default()
-            .map_entries(&spec_entries)
-            .data(&sunless_data);
-        let stages = composite_stages(
-            partial.vert_module,
-            partial.frag_module,
-            entry_point,
-            &sunlit_spec,
-        );
-        let stages_sunless = composite_stages(
-            partial.vert_module,
-            partial.frag_module,
-            entry_point,
-            &sunless_spec,
-        );
+        // VkBool32 values for LOCAL_FIRE_SUNLIT (0) and LOCAL_FIRE_ENABLED (1).
+        let spec_entries = [0, 1].map(|id| {
+            vk::SpecializationMapEntry::default()
+                .constant_id(id)
+                .offset(id * std::mem::size_of::<u32>() as u32)
+                .size(std::mem::size_of::<u32>())
+        });
+        // Order: sunlit, sunless, no local march.
+        let spec_data = [[1u32, 1], [0, 1], [1, 0]].map(|flags| flags.map(u32::to_ne_bytes));
+        let specs = spec_data.each_ref().map(|data| {
+            vk::SpecializationInfo::default()
+                .map_entries(&spec_entries)
+                .data(data.as_flattened())
+        });
+        let stages = specs.each_ref().map(|spec| {
+            composite_stages(partial.vert_module, partial.frag_module, entry_point, spec)
+        });
 
         // No vertex input — the fullscreen triangle is generated in the
         // vertex shader from gl_VertexIndex.
@@ -1281,7 +1282,6 @@ impl CompositePipeline {
             vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_states);
 
         let pipeline_info = vk::GraphicsPipelineCreateInfo::default()
-            .stages(&stages)
             .vertex_input_state(&vertex_input)
             .input_assembly_state(&input_assembly)
             .viewport_state(&viewport_state)
@@ -1293,29 +1293,27 @@ impl CompositePipeline {
             .layout(partial.pipeline_layout)
             .render_pass(partial.composite_render_pass)
             .subpass(0);
-        let pipeline_info_sunless = pipeline_info.stages(&stages_sunless);
+        let pipeline_infos = stages.each_ref().map(|stages| pipeline_info.stages(stages));
 
-        // SAFETY: both infos reference partial.{vert_module,
+        // SAFETY: all infos reference partial.{vert_module,
         // frag_module, pipeline_layout, composite_render_pass} all
         // created above, and the specialization data outlives the call.
         // pipeline_cache is caller-provided.
         match unsafe {
-            device.create_graphics_pipelines(
-                pipeline_cache,
-                &[pipeline_info, pipeline_info_sunless],
-                None,
-            )
+            device.create_graphics_pipelines(pipeline_cache, &pipeline_infos, None)
         } {
             Ok(pipelines) => {
                 partial.pipeline = pipelines[0];
                 partial.pipeline_sunless = pipelines[1];
+                partial.pipeline_no_fire = pipelines[2];
             }
             Err((built, e)) => {
                 // #6834 — a multi-pipeline create can report an error and still
                 // return valid handles for the entries that built (the failed
                 // ones are VK_NULL_HANDLE). Hand them to `partial` so its
                 // null-guarded `destroy` frees them instead of leaking.
-                [partial.pipeline, partial.pipeline_sunless] = surviving_pipeline_pair(&built);
+                [partial.pipeline, partial.pipeline_sunless, partial.pipeline_no_fire] =
+                    surviving_composite_pipelines(&built);
                 // SAFETY: cleanup-on-error.
                 unsafe { partial.destroy(device, allocator) };
                 return Err(anyhow::anyhow!("composite graphics pipeline: {e}"));
@@ -1409,6 +1407,31 @@ impl CompositePipeline {
         bindless_set: vk::DescriptorSet,
         local_fire_sunlit: bool,
     ) {
+        let mode = if local_fire_sunlit {
+            LocalFireMode::Sunlit
+        } else {
+            LocalFireMode::Sunless
+        };
+        // SAFETY: this entry point has the same command buffer, frame and
+        // descriptor requirements as the specialized dispatch.
+        unsafe { self.dispatch_local_fire(device, cmd, frame, bindless_set, mode) };
+    }
+
+    /// Record composite with a local-fire mode obtained from this frame's
+    /// volumetrics pass.
+    ///
+    /// # Safety
+    ///
+    /// Same requirements as [`Self::dispatch`]. Use `Disabled` only when
+    /// the frame has no local fire to composite.
+    pub(crate) unsafe fn dispatch_local_fire(
+        &self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        frame: usize,
+        bindless_set: vk::DescriptorSet,
+        local_fire: LocalFireMode,
+    ) {
         let clear_values = [
             vk::ClearValue {
                 color: vk::ClearColorValue {
@@ -1438,10 +1461,10 @@ impl CompositePipeline {
             device.cmd_bind_pipeline(
                 cmd,
                 vk::PipelineBindPoint::GRAPHICS,
-                if local_fire_sunlit {
-                    self.pipeline
-                } else {
-                    self.pipeline_sunless
+                match local_fire {
+                    LocalFireMode::Disabled => self.pipeline_no_fire,
+                    LocalFireMode::Sunless => self.pipeline_sunless,
+                    LocalFireMode::Sunlit => self.pipeline,
                 },
             );
 
@@ -1765,6 +1788,7 @@ impl CompositePipeline {
                     pipelines: &mut [
                         &mut self.pipeline,
                         &mut self.pipeline_sunless,
+                        &mut self.pipeline_no_fire,
                         &mut self.far_sun_pipeline,
                     ],
                     layouts: &mut [&mut self.pipeline_layout],
@@ -2647,51 +2671,42 @@ mod composite_frag_doc_tests {
         );
     }
 
-    /// #6748 (b) — `LOCAL_FIRE_SUNLIT` is a specialization constant: the
-    /// pipeline that folds the sun path out is the same SPIR-V with constant 0
-    /// set false, and the CPU chooses between the two each frame from the
-    /// grid's own `sunlit()`. `composite_frag_spv_matches_recompiled_branch_count`
-    /// sees only the unspecialised module, so pin the id, the two values, the
-    /// pipeline order, the selection and the teardown.
+    /// #6748 / #6838 — all three variants specialize the same shader. Pin the
+    /// flag values, selection and teardown that the raw SPIR-V check cannot see.
     #[test]
-    fn the_sunless_composite_pipeline_is_the_same_shader_with_the_constant_false() {
+    fn composite_specializes_for_the_frame_local_fire_mode() {
         let shader = include_str!("../../shaders/composite.frag");
-        assert!(
-            shader.contains("layout(constant_id = 0) const bool LOCAL_FIRE_SUNLIT = true;"),
-            "composite.frag must declare LOCAL_FIRE_SUNLIT as constant_id 0, default true (#6748)"
-        );
+        for needle in [
+            "layout(constant_id = 0) const bool LOCAL_FIRE_SUNLIT = true;",
+            "layout(constant_id = 1) const bool LOCAL_FIRE_ENABLED = true;",
+            "if (LOCAL_FIRE_ENABLED && localGrid.info.z != 0u",
+        ] {
+            assert!(shader.contains(needle), "composite shader lost `{needle}`");
+        }
         let host = crate::source_scan::production_text(include_str!("composite.rs"));
         for needle in [
-            ".constant_id(0)",
-            "let sunlit_data = 1u32.to_ne_bytes();",
-            "let sunless_data = 0u32.to_ne_bytes();",
-            "&[pipeline_info, pipeline_info_sunless]",
+            "let spec_entries = [0, 1].map(",
+            "[[1u32, 1], [0, 1], [1, 0]]",
+            "device.create_graphics_pipelines(pipeline_cache, &pipeline_infos, None)",
             "partial.pipeline = pipelines[0];",
             "partial.pipeline_sunless = pipelines[1];",
-            // Torn down beside the sunlit one through the shared helper (#6371).
+            "partial.pipeline_no_fire = pipelines[2];",
+            "LocalFireMode::Disabled => self.pipeline_no_fire,",
+            "LocalFireMode::Sunless => self.pipeline_sunless,",
+            "LocalFireMode::Sunlit => self.pipeline,",
             "&mut self.pipeline_sunless,",
+            "&mut self.pipeline_no_fire,",
         ] {
-            assert!(
-                host.contains(needle),
-                "composite.rs lost `{needle}` — the sunlit/sunless specialization pair (#6748)"
-            );
+            assert!(host.contains(needle), "composite host lost `{needle}`");
         }
-        let select = host
-            .split("if local_fire_sunlit {")
-            .nth(1)
-            .expect("dispatch must pick the pipeline from local_fire_sunlit");
-        assert!(
-            select.trim_start().starts_with("self.pipeline\n")
-                && select.contains("self.pipeline_sunless"),
-            "local_fire_sunlit must select the sunlit pipeline, else the sunless one (#6748)"
-        );
         let post = crate::source_scan::production_text(include_str!(
             "context/post_passes.rs"
         ));
         assert!(
-            post.contains(".is_none_or(|v| v.local_fire_sunlit());")
-                && post.contains("composite.dispatch(&self.device, cmd, frame, bindless_set, local_fire_sunlit)"),
-            "the CPU choice must be the volumetrics grid's local_fire_sunlit() (#6748)"
+            post.contains("let local_fire = self.record_volumetrics_pass(")
+                && post.contains("return vol.local_fire_mode();")
+                && post.contains("composite.dispatch_local_fire(&self.device, cmd, frame, bindless_set, local_fire)"),
+            "composite must use the mode of this frame's recorded volumetric pass (#6838)"
         );
     }
 
@@ -2748,35 +2763,31 @@ mod composite_frag_doc_tests {
         assert!(!host.contains("write_mapped_prefix"), "upload_params is prefix-only again (#6836)");
     }
 
-    /// #6834 — a failed two-pipeline create must not drop the handle that
+    /// #6834 / #6838 — a failed batch create must not drop the handle that
     /// built: the error arm adopts every returned handle so `destroy` frees it.
     #[test]
-    fn a_failed_pipeline_pair_create_keeps_the_pipeline_that_built() {
-        use super::surviving_pipeline_pair;
+    fn a_failed_composite_pipeline_create_keeps_every_pipeline_that_built() {
+        use super::surviving_composite_pipelines;
         use ash::vk::{self, Handle};
         let built = vk::Pipeline::from_raw(0xB017);
+        let no_fire = vk::Pipeline::from_raw(0xB018);
         assert_eq!(
-            surviving_pipeline_pair(&[built, vk::Pipeline::null()]),
-            [built, vk::Pipeline::null()],
-            "sunlit built, sunless failed"
+            surviving_composite_pipelines(&[built, vk::Pipeline::null(), no_fire]),
+            [built, vk::Pipeline::null(), no_fire],
+            "sunlit and march-free built, sunless failed"
         );
         assert_eq!(
-            surviving_pipeline_pair(&[vk::Pipeline::null(), built]),
-            [vk::Pipeline::null(), built],
-            "sunless built, sunlit failed"
-        );
-        assert_eq!(
-            surviving_pipeline_pair(&[]),
-            [vk::Pipeline::null(); 2],
-            "a driver that returns nothing leaves both null"
+            surviving_composite_pipelines(&[vk::Pipeline::null(), built]),
+            [vk::Pipeline::null(), built, vk::Pipeline::null()],
+            "a short result keeps the sunless handle and pads the missing variant"
         );
         let host = crate::source_scan::production_text(include_str!("composite.rs"));
         assert!(
             !host.contains("Err((_, e))"),
-            "the pipeline-pair error arm discards the handles that built (#6834)"
+            "the batch error arm must retain the handles that built (#6834)"
         );
         assert!(host.contains(
-            "[partial.pipeline, partial.pipeline_sunless] = surviving_pipeline_pair(&built);"
+            "[partial.pipeline, partial.pipeline_sunless, partial.pipeline_no_fire] =\n                    surviving_composite_pipelines(&built);"
         ));
     }
 

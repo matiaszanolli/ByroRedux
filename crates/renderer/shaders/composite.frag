@@ -320,6 +320,9 @@ const int LOCAL_FIRE_MAX_STEPS_PER_BOX = int(LOCAL_GRID_DIM) * 5 / 2;
 // path costs ~0.1 ms of composite time per scene merely by existing in the
 // loop (register pressure), and every interior has no sun (#6535).
 layout(constant_id = 0) const bool LOCAL_FIRE_SUNLIT = true;
+// Fold the entire march out of the composite pipeline for frames with no
+// live local boxes (#6838).
+layout(constant_id = 1) const bool LOCAL_FIRE_ENABLED = true;
 // Empty-brick jumps a ray may take through one box: at most
 // 3 * LOCAL_GRID_BRICKS_PER_AXIS bricks are crossed along any axis-aligned path
 // and diagonals cross a few more, so the cap is eight per brick of box width.
@@ -1243,7 +1246,7 @@ void main() {
         // expression reduces exactly to `combined * vol.a + vol.rgb`.
         vec4 fire = vec4(0.0, 0.0, 0.0, 1.0);
         vec4 volIn = vec4(0.0, 0.0, 0.0, 1.0);
-        if (localGrid.info.z != 0u && (localGrid.info.w & LOCAL_GRID_DEBUG_NO_MARCH) == 0u) {
+        if (LOCAL_FIRE_ENABLED && localGrid.info.z != 0u && (localGrid.info.w & LOCAL_GRID_DEBUG_NO_MARCH) == 0u) {
             vec3 rayDirection = (worldPos - params.camera_pos.xyz) / max(worldDist, 1.0e-6);
             float tIn;
             fire = localFireMarch(

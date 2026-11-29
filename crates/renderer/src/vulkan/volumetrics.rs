@@ -1653,11 +1653,21 @@ impl VolumetricsPipeline {
         self.local_grid.as_ref().map(local_grid::LocalGrid::fire_views)
     }
 
-    /// Whether this frame's local-grid table has sun radiance: composite binds
-    /// its sun pipeline when so and the sun-less one (a leaner march loop)
-    /// otherwise. `true`, the always-correct choice, when there is no grid.
+    /// Whether this frame's local-grid table has sun radiance. A missing
+    /// grid leaves the caller on the general-purpose sunlit variant.
     pub fn local_fire_sunlit(&self) -> bool {
         self.local_grid.as_ref().is_none_or(local_grid::LocalGrid::sunlit)
+    }
+
+    /// The composite specialization for a successfully recorded volumetric
+    /// pass. The upload uses `has_work()` to publish the same live box mask.
+    pub(super) fn local_fire_mode(&self) -> super::composite::LocalFireMode {
+        use super::composite::LocalFireMode;
+        match self.local_grid.as_ref().filter(|grid| grid.has_work()) {
+            None => LocalFireMode::Disabled,
+            Some(grid) if grid.sunlit() => LocalFireMode::Sunlit,
+            Some(_) => LocalFireMode::Sunless,
+        }
     }
 
     /// Switch off every consumer of the local-grid table for `frame`. Called

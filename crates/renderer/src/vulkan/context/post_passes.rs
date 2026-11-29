@@ -8,7 +8,7 @@
 //! post-pass sequence.
 
 use super::super::descriptors::{memory_barrier, whole_buffer};
-use super::super::composite::FarSunProjection;
+use super::super::composite::{FarSunProjection, LocalFireMode};
 use crate::vulkan::gpu_timers::TimerPass;
 use super::super::frame_upscaler::{FsrFrameParameters, UpscaleDispatchInputs};
 use super::super::presentation::{ImageSpaceModifier, PresentationFrame, UiOverlayDraw};
@@ -400,7 +400,7 @@ impl VulkanContext {
         let frame_counter = self.frame_counter;
         self.record_svgf_pass(cmd, frame);
         self.record_caustic_splat_pass(cmd, frame, caustic_history_valid, sky_params.is_exterior);
-        self.record_volumetrics_pass(
+        let local_fire = self.record_volumetrics_pass(
             cmd,
             frame,
             VolumetricsPassInputs {
@@ -439,7 +439,7 @@ impl VulkanContext {
                 clip_sun_direction: (Mat4::from_cols_array(vp) * sun).to_array(),
             }
         });
-        self.record_composite_pass(cmd, frame, far_sun);
+        self.record_composite_pass(cmd, frame, far_sun, local_fire);
         // M-LIGHT RLT-REF-007 — the scene-linear capture reads composite's
         // output here, before bloom adds into it in place.
         // SAFETY: outside any render pass, after composite and before bloom,
@@ -735,7 +735,7 @@ impl VulkanContext {
         frame: usize,
         inputs: VolumetricsPassInputs<'_>,
         fog_cluster_ns: &mut u64,
-    ) {
+    ) -> LocalFireMode {
         let VolumetricsPassInputs {
             camera_pos,
             render_origin,
@@ -1093,9 +1093,12 @@ impl VulkanContext {
                         if let Err(e) = vol.clear_local_grid_params(&self.device, frame) {
                             log::warn!("local grid table not cleared on a skipped frame: {e:#}");
                         }
+                    } else {
+                        return vol.local_fire_mode();
                     }
                 }
         }
+        LocalFireMode::Disabled
     }
 
     /// TAA resolve (#2258 / TD1-080, extracted from `record_post_passes`):
@@ -1457,6 +1460,7 @@ impl VulkanContext {
         cmd: vk::CommandBuffer,
         frame: usize,
         far_sun: Option<FarSunProjection>,
+        local_fire: LocalFireMode,
     ) {
         // SAFETY: `cmd` is recording outside a render pass, and the composite
         // pipeline plus per-frame bindless descriptors remain live here.
@@ -1473,12 +1477,7 @@ impl VulkanContext {
                 if let Some(ref mut timers) = self.gpu_timers {
                     timers.cmd_start(TimerPass::Composite, &self.device, cmd, frame);
                 }
-                let local_fire_sunlit = self
-                    .post
-                    .volumetrics
-                    .as_ref()
-                    .is_none_or(|v| v.local_fire_sunlit());
-                composite.dispatch(&self.device, cmd, frame, bindless_set, local_fire_sunlit);
+                composite.dispatch_local_fire(&self.device, cmd, frame, bindless_set, local_fire);
                 if let Some(ref mut timers) = self.gpu_timers {
                     timers.cmd_end(TimerPass::Composite, &self.device, cmd, frame);
                 }
@@ -2346,7 +2345,7 @@ mod tests {
             .find("pub(super) fn record_post_passes(")
             .expect("record_post_passes must exist");
         let body = &src[fn_start..];
-        let composite = body.find("self.record_composite_pass(cmd, frame, far_sun);").expect("composite call");
+        let composite = body.find("self.record_composite_pass(").expect("composite call");
         let bloom = body.find("self.record_bloom_pass(cmd, frame);").expect("bloom call");
         let meter = body
             .find("self.record_exposure_meter_pass(cmd, frame);")
