@@ -557,6 +557,8 @@ mod bench_frame_distribution_tests {
     /// had a parity test. The three spell four brackets differently, so the table names each.
     #[test]
     fn every_bench_gpu_bracket_reaches_the_overlay_rows_and_the_hitch_line() {
+        use byroredux_core::ecs::{MetricsSnapshot, TotalTime, World};
+
         // (bench key, metrics_sample_system key, gpu_breakdown name)
         const READERS: [(&str, &str, &str); 30] = [
             ("skin_disp", "skin", "skin"),
@@ -596,35 +598,77 @@ mod bench_frame_distribution_tests {
             "the reader table follows BENCH_GPU_KEYS row for row (#7386)"
         );
 
-        let metrics = byroredux_core::source_scan::production_text(include_str!("systems/metrics.rs"));
-        let mut inserted: Vec<&str> = Vec::new();
-        for (at, _) in metrics.match_indices("gpu_pass_ms.insert(") {
-            let rest = metrics[at..].trim_start_matches("gpu_pass_ms.insert(").trim_start();
-            if let Some(name) = rest.strip_prefix('"').and_then(|r| r.split('"').next()) {
-                inserted.push(name);
-            }
+        // Every bracket ran and has its own time, so a reader wired to another bracket's field shows.
+        let mut cov = SkinCoverageStats::default();
+        let mut next_ms = 0.0;
+        macro_rules! ran {
+            ($($ms:ident $active:ident,)*) => {
+                $(next_ms += 1.0; cov.$ms = next_ms; cov.$active = true;)*
+            };
         }
-        let debug = byroredux_core::source_scan::production_text(include_str!("systems/debug.rs"));
-        let (_, breakdown) = debug.split_once("fn gpu_breakdown(").expect("gpu_breakdown must exist");
-        let format_string = &breakdown[..breakdown.find("rt_tier={}").expect("the format string's volumetrics tail")];
-        for (bench, metrics_key, breakdown_name) in READERS {
-            assert!(
-                inserted.contains(&metrics_key),
-                "metrics_sample_system has no gpu_pass_ms row for `{bench}` (key `{metrics_key}`): the overlay grid, its sum and the byro-dbg wire never show it (#7386)"
-            );
-            assert!(
-                format_string.contains(&format!(" {breakdown_name}={{}}")) || format_string.contains(&format!("\"{breakdown_name}={{}}")),
-                "gpu_breakdown (the slow-frame hitch line) never prints `{bench}` as `{breakdown_name}=` (#7386)"
-            );
+        ran! {
+            gpu_skin_dispatch_ms gpu_skin_dispatch_active,
+            gpu_skin_blas_refit_ms gpu_skin_blas_refit_active,
+            gpu_taa_ms gpu_taa_active,
+            gpu_upscale_ms gpu_upscale_active,
+            gpu_main_render_ms gpu_main_render_active,
+            gpu_svgf_ms gpu_svgf_active,
+            gpu_composite_ms gpu_composite_active,
+            gpu_ssao_ms gpu_ssao_active,
+            gpu_bloom_ms gpu_bloom_active,
+            gpu_volumetrics_ms gpu_volumetrics_active,
+            gpu_cluster_cull_ms gpu_cluster_cull_active,
+            gpu_presentation_ms gpu_presentation_active,
+            gpu_tlas_build_ms gpu_tlas_build_active,
+            gpu_caustic_splat_ms gpu_caustic_splat_active,
+            gpu_skin_palette_ms gpu_skin_palette_active,
+            gpu_depth_history_copy_ms gpu_depth_history_copy_active,
+            gpu_sky_cube_ms gpu_sky_cube_active,
+            gpu_groundcover_scatter_ms gpu_groundcover_scatter_active,
+            gpu_exposure_meter_ms gpu_exposure_meter_active,
+            gpu_groundcover_models_ms gpu_groundcover_models_active,
+            gpu_volumetrics_inject_ms gpu_volumetrics_inject_active,
+            gpu_volumetrics_integrate_ms gpu_volumetrics_integrate_active,
+            gpu_shadow_filter_ms gpu_shadow_filter_active,
+            gpu_cloud_shadow_ms gpu_cloud_shadow_active,
+            gpu_volumetrics_local_sim_ms gpu_volumetrics_local_sim_active,
+            gpu_far_sun_ms gpu_far_sun_active,
+            gpu_cache_update_ms gpu_cache_update_active,
+            gpu_cache_resolve_ms gpu_cache_resolve_active,
+            gpu_terrain_patch_ms gpu_terrain_patch_active,
+            gpu_terrain_patch_blas_ms gpu_terrain_patch_blas_active,
         }
-        let mut distinct = inserted.clone();
-        distinct.sort_unstable();
-        distinct.dedup();
-        assert_eq!(
-            distinct.len(),
-            READERS.len(),
-            "every gpu_pass_ms row belongs to a bench bracket and none repeats; rows: {inserted:?}"
+        let samples = bench_gpu_samples(&cov);
+        let mut times: Vec<f32> = samples.iter().map(|&(_, ms, _)| ms).collect();
+        times.sort_by(f32::total_cmp);
+        times.dedup();
+        assert!(
+            times.len() == READERS.len() && samples.iter().all(|&(_, _, active)| active),
+            "the list above runs every bench bracket with its own time: {samples:?}"
         );
+
+        let breakdown = crate::systems::gpu_breakdown(&cov);
+        let mut world = World::new();
+        world.insert_resource(TotalTime(0.0));
+        world.insert_resource(crate::systems::MetricsState::default());
+        world.insert_resource(MetricsSnapshot::default());
+        world.insert_resource(cov);
+        crate::systems::metrics_sample_system(&world, 0.0);
+        let rows = world.resource::<MetricsSnapshot>().gpu_pass_ms.clone();
+
+        for ((bench, metrics_key, breakdown_name), (_, ms, _)) in READERS.into_iter().zip(samples) {
+            assert_eq!(
+                rows.get(metrics_key),
+                Some(&Some(ms)),
+                "metrics_sample_system's `{metrics_key}` row (the overlay grid, its sum and the byro-dbg wire) must carry `{bench}` (#7386)"
+            );
+            let token = format!("{breakdown_name}={ms:.1}");
+            assert!(
+                breakdown.split_whitespace().any(|printed| printed == token),
+                "gpu_breakdown (the slow-frame hitch line) must print `{bench}` as `{token}` (#7386): {breakdown}"
+            );
+        }
+        assert_eq!(rows.len(), READERS.len(), "every gpu_pass_ms row belongs to a bench bracket; rows: {rows:?}");
     }
 
     /// #3629 — the key list and the printed line were free to drift, and

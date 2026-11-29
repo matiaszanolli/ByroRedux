@@ -66,7 +66,7 @@ fn is_slow_frame(frame_time_ms: f32, frames_recorded: usize) -> bool {
 /// approached. `main_render` is the per-fragment RT loop (shadow/GI/
 /// reflection rays + ReSTIR), `tlas` the acceleration-structure rebuild on
 /// cell-load frames, `svgf` the à-trous denoiser.
-fn gpu_breakdown(cov: &SkinCoverageStats) -> String {
+pub(crate) fn gpu_breakdown(cov: &SkinCoverageStats) -> String {
     // #2821 — `n/a` for a bracket that did not run this snapshot cycle. This
     // is the primary hitch-triage surface: reading `svgf=0.0` as "the
     // denoiser is free" when the dispatch was skipped entirely sends the
