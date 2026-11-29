@@ -210,8 +210,8 @@ placements), LOD, and `_physics.nif`, which must keep its authored root.
 `ImportedSkin` emits **global** bone indices (#613 — partition-local remap done at
 extraction) and carries the global skin transform (M41 Phase 1b.x). Palette skinning
 is game-agnostic downstream — but only for the entities that actually get a
-`SkinnedMesh` component, and until #2440 (NIFAL-D2-02) that was the loose-NIF
-path exclusively.
+`SkinnedMesh` component, and that is the loose-NIF path exclusively (the gap
+below, tracked at #7536).
 
 `ImportedMesh.skin` is populated identically by the shared mesh extractors on
 BOTH load paths, but only `scene/nif_loader.rs` (the sole `SkinnedMesh::
@@ -243,12 +243,13 @@ cell loader to grow a per-placement node-entity map it does not have today —
 a materially larger, riskier change than collapsing an existing translation
 onto a shared boundary (contrast #2439's `translate_light`, three producers
 converging on data already flowing through each site). Recorded here per
-#2440's own suggested resolution rather than attempted as a rushed structural
-change to the cell loader's spawn architecture.
+#2440 (NIFAL-D2-02)'s own suggested resolution rather than attempted as a rushed
+structural change to the cell loader's spawn architecture. #2440 was closed on
+this record alone; the open work is #7536.
 
 **Starfield external-skeleton sub-slice (#3549).** A second, independent
 skinning concern lives in `crates/nif/src/import/mesh/skeleton.rs`
-(`resolve_external_bone_names`) and is *not* part of the #2440 cell-loader gap
+(`resolve_external_bone_names`) and is *not* part of the #7536 cell-loader gap
 above. Starfield authors `BSSkin::Instance` bone refs as NULL at scale, so the
 bone *names* the palette needs are simply absent from the mesh file: census
 over 68,459 vanilla NIFs found 5,896 `BSSkin::Instance` blocks carrying 107,717

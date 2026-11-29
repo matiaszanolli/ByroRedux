@@ -1198,14 +1198,14 @@ pub(super) fn spawn_mesh_instance(
     // #3231 / #4399 — GPU morph-target slots are created only where the
     // canonical read gate (`bone_offset != 0`, which requires a
     // `SkinnedMesh` on the entity) can actually fire. This cell path
-    // attaches no `SkinnedMesh` (#2440 tracks that gap), so the slots it
+    // attaches no `SkinnedMesh` (#7536 tracks that gap), so the slots it
     // used to create behind the raw `mesh.skin.is_some()` gate were
     // staged into by `AnimatedMorphWeights` yet read by no draw — dead
     // GPU weight/delta buffers on arrival, kept warm by the #4294 LRU
     // and #3661 residency work for nothing. Creation now lives in
     // [`try_spawn_morph_slot`], called from the loose-NIF / NPC path in
     // `scene/nif_loader.rs` where the `SkinnedMesh` is actually built;
-    // when #2440 lands a cell-path `SkinnedMesh`, call it there too.
+    // when #7536 gives the cell path a `SkinnedMesh`, call it there too.
     let entity = spawn_mesh_entity(
         world,
         ctx,
@@ -1454,7 +1454,7 @@ fn flatten_morph_targets(
 /// `bone_offset != 0`, which only a `SkinnedMesh` produces — so callers must
 /// invoke this ONLY where a `SkinnedMesh` was actually attached (the
 /// loose-NIF / NPC path in `scene/nif_loader.rs`; the cell path cannot until
-/// #2440). Pre-#4399 the cell loader also created slots behind the raw
+/// #7536). Pre-#4399 the cell loader also created slots behind the raw
 /// `mesh.skin.is_some()` gate, which no read gate could ever reach. Created
 /// once at spawn (not lazily per-frame like `SkinSlot`) because morph delta
 /// data is only known at NIF-import/mesh-spawn time — see `MorphSlot`'s own
@@ -1565,7 +1565,7 @@ mod tests {
     /// #4399 — the #3231 creation site and the `bone_offset != 0` read gate
     /// used to live on paths that never intersect: creation was gated on the
     /// raw `mesh.skin.is_some()` (cell loader, which attaches no
-    /// `SkinnedMesh` — #2440), while the read gate requires the canonical
+    /// `SkinnedMesh` — #7536), while the read gate requires the canonical
     /// `SkinnedMesh` only `scene/nif_loader.rs` builds. Driving either path
     /// live needs a `VulkanContext`, so reachability is pinned at source
     /// level — the same shape as `morph_spawn_uses_mesh_handle_shared_delta_cache`
@@ -1601,7 +1601,7 @@ mod tests {
         assert!(
             !production.contains("if mesh.skin.is_some() {"),
             "the cell path must not create slots behind the raw skin gate — \
-             it attaches no SkinnedMesh (#2440), so those slots are read by \
+             it attaches no SkinnedMesh (#7536), so those slots are read by \
              no draw (#4399)"
         );
     }

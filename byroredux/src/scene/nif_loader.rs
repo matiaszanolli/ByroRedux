@@ -1422,7 +1422,7 @@ fn spawn_nif_mesh(
     // `bone_offset != 0` (`build_and_upload_instances`, `skin_vertices.comp`
     // dispatch), which nothing else produces. Pre-#4399 the only creation
     // site was the cell loader's raw `mesh.skin.is_some()` gate — a path
-    // that never builds a `SkinnedMesh` (#2440) — so the two conditions
+    // that never builds a `SkinnedMesh` (#7536) — so the two conditions
     // never met on any entity and the whole #3231 feature was inert.
     if skin_attached {
         crate::cell_loader::spawn::mesh_instance::try_spawn_morph_slot(ctx, entity, mesh, mesh_handle);
