@@ -437,10 +437,9 @@ pub fn parse_navm(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
     // Applied here rather than inside each row decoder because the typed
     // sub-records (`DATA` / `NVEX` / `NVDP`) and the packed `NVNM` blob
     // reach the same fields through two independent paths; one post-pass
-    // cannot miss a branch the way four threading points could. Latent
-    // until #2372 / EX-16 consumes the cross-tile joins and door
-    // associations, which is exactly when a wrong key would start to
-    // cost something.
+    // cannot miss a branch the way four threading points could. These are
+    // live lookup keys: `byroredux/src/systems/navmesh_path.rs` follows
+    // `external_connections` into neighbouring meshes (#2372).
     out.worldspace_form = out.worldspace_form.map(|f| remap_fid(f, remap));
     out.cell_form = out.cell_form.map(|f| remap_fid(f, remap));
     for conn in &mut out.external_connections {

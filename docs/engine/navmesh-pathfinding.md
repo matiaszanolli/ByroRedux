@@ -354,6 +354,15 @@ add indexing then, against real evidence.
    distinct `NavmeshTile` entities' geometry, and one confirming the
    same-tile fallback's output is byte-identical to before this phase
    landed.
+
+   **Authored links walked (2026-11-11, 1d4251590)** — the source triangle
+   can be recovered after all. It is not a field of the `NVEX` row: a
+   per-edge triangle flag (xEdit `wbNavmeshTriangleFlags`) marks that the
+   edge's `edge_neighbours` word is an index into the mesh's `NVEX` rows.
+   This supersedes the conclusion above that the source join has to come
+   from geometry. `external_links` adds these portals in both directions,
+   and the geometric join stays beside them. The ~67% figure measures the
+   geometric join alone; combined coverage has not been measured.
 3. **Phase 3 — wire into Wander/Travel** (§6's easy consumers first).
    **Travel half landed (2026-08-23)**, `byroredux/src/systems/travel.rs`
    + `crate::components::NavPath` (the cached-waypoint-queue component

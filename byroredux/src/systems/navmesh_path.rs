@@ -12,21 +12,23 @@
 //! procedures — travel / wander / patrol / follow / escort / guard — through
 //! `locomotion::step_along_waypoints_detailed`, not by `travel_system` alone.
 //!
-//! **Cross-tile (Phase 2, #3802)**: `external_connections` itself is still
-//! not walked — `NavmExternalConnection` has no confirmed source-triangle
-//! field, corpus-verified unrecoverable from the sub-record (design doc
-//! §9 Phase 2, "Resolved (2026-08-27, #3300)"). The join is instead
-//! recovered **geometrically**: two tiles' border edges that share exact
-//! vertex positions (within a 1e-2 world-unit bucket) are a genuine
-//! portal between them. Measured coverage on `FalloutNV.esm`: 67.1% of
-//! adjacent mesh pairs share at least one such vertex. The remaining ~33%
-//! (separately-authored meshes with small coordinate drift at their
-//! shared border) would need a tolerance sweep to recover, which the
-//! design doc explicitly flags as unmeasured — this module doesn't
-//! attempt it, same no-guessing posture as every other unconfirmed NAVM
-//! field. [`path_from_resident_tiles`] tries the exact same-tile search
-//! first (unchanged, zero behavior change for that case) and only reaches
-//! for the geometric cross-tile graph when `current` and `goal` localize
+//! **Cross-tile (Phase 2, #3802)**: portals come from two sources.
+//!
+//! * The **authored** links. An `NVEX` row names the destination mesh and
+//!   triangle but not the source; the source is the triangle whose flags
+//!   mark one of its edges as linked (`EDGE_LINK_FLAGS`), and that edge's
+//!   `edge_neighbours` entry indexes `external_connections`
+//!   (`external_links`). These are added in both directions, because a
+//!   neighbour need not split the shared border the same way.
+//! * **Geometric** matches: two tiles' border edges that share exact vertex
+//!   positions (within a 1e-2 world-unit bucket). On `FalloutNV.esm`, 67.1%
+//!   of adjacent mesh pairs share at least one such vertex, which measures
+//!   this source alone. Matching across small coordinate drift would need a
+//!   tolerance sweep the design doc flags as unmeasured, and this module
+//!   does not attempt it.
+//!
+//! [`path_from_resident_tiles`] tries the exact same-tile search first and
+//! only reaches for the cross-tile graph when `current` and `goal` localize
 //! onto different resident tiles.
 //!
 //! # Coordinate space

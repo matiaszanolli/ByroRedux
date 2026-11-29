@@ -31,9 +31,11 @@
 //!   the failure mode stays uniform), rebuild a fresh
 //!   `ExteriorWorldContext` + `WorldStreamingState` for the destination
 //!   worldspace/grid, and restream the initial radius. This is a full
-//!   drain-and-reparse, not a state-preserving crossing: live changes to
-//!   persistent refs made in the worldspace being left are not carried
-//!   forward across the crossing (EX-15/#2369 tracks closing that gap).
+//!   drain-and-reparse. The drain unloads through `unload::unload_cells`
+//!   (the persistent CELL's root too, unless the crossing preserves it), so
+//!   gameplay state on the departing references is parked by FormID
+//!   (`reference_state::capture`) and restored when they spawn again, as on
+//!   a streaming eviction.
 
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::Resource;

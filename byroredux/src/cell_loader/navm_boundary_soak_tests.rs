@@ -1,33 +1,22 @@
 //! EX-16 acceptance criterion 6 (#3806) — boundary + soak harness for an
 //! actor's NAVM path across a cell unload/reload cycle.
 //!
-//! # What this covers, and why only half the criterion
+//! # What this covers
 //!
 //! The criterion reads "boundary and soak tests cover unload/reload while
-//! an actor path crosses a cell edge." It was filed blocked on two things:
+//! an actor path crosses a cell edge." A path that crosses a cell edge is a
+//! computable object: [`path_from_resident_tiles`] joins two tiles across
+//! their shared border (#3802).
 //!
-//! - **#3802** — cross-tile NAVM path connectivity. *Landed* (`494f18ad`).
-//!   An actor path that "crosses a cell edge" is now a real, computable
-//!   object: [`path_from_resident_tiles`] joins two tiles through the
-//!   geometric portal their shared border edge forms.
-//! - **#3803** — actor/package suspend, migrate, resume across stream
-//!   boundaries. *Not landed.* It was closed as a duplicate of **#3299**,
-//!   which is still open. `unload_cell_inner` still despawns every
-//!   cell-owned entity wholesale, so there is no migration to observe.
-//!
-//! So the half of the criterion with substrate underneath it — *the path
-//! must not survive its tiles* — is tested here in full. The half that
-//! needs #3299 — *the actor must not duplicate, and must not lose package
-//! state, when its own cell unloads* — has nothing to assert against yet:
-//! today the actor is simply despawned, and a test pinning that would pin
-//! the very behaviour #3299 exists to replace. When #3299 lands, its
-//! `resume`-side tests belong in this file, next to these.
+//! This file tests the path's half: *the path must not survive its tiles*.
+//! The actor's half, the package state it carries from the unload of its
+//! own cell to its respawn, is `StreamStateSnapshots` (#3299), tested in
+//! `cell_loader/stream_snapshot.rs`.
 //!
 //! The actor entity below is therefore deliberately **not** stamped into
 //! either cell's root range. That models an actor whose own residency
 //! outlives the tiles it is pathing over, which is exactly the case this
-//! criterion cares about, and it is the one shape that stays valid on both
-//! sides of #3299.
+//! file cares about.
 //!
 //! # Why the unload is re-driven rather than called
 //!
