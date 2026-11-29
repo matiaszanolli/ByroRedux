@@ -735,6 +735,404 @@ pub(super) fn cutout_pixels(size: u32) -> Vec<u8> {
     pixels
 }
 
+fn setup_calibration_point_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+) -> (Vec3, Vec3) {
+    let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
+    spawn_object(
+        world,
+        plane,
+        neutral,
+        Vec3::new(0.0, -BOX_WALL_T, 0.0),
+        Quat::IDENTITY,
+        lambert([0.8; 3]),
+        "cal_plane",
+    );
+    spawn_reference_emitter(world, Vec3::new(0.0, 1.5 * M, 0.0), 2.0, "cal_emitter");
+    (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
+}
+
+fn setup_calibration_sun_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+) -> (Vec3, Vec3) {
+    let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
+    spawn_object(world, plane, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
+        lambert([0.8; 3]), "cal_plane");
+    insert_reference_sun(world, Vec3::from_array(CALIBRATION_SUN_DIR));
+    (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
+}
+
+fn setup_sky_environment_rung(
+    world: &mut World,
+    view: u32,
+) -> (Vec3, Vec3) {
+    insert_reference_sky(world, false, false);
+    world.insert_resource(HarnessCameraFov(std::f32::consts::FRAC_PI_2));
+    // `cornell_reference_view` refuses a view past the six faces (#7387): no clamp here.
+    let face = Vec3::from_array(SKY_ENV_FACES[view as usize]);
+    (Vec3::ZERO, face * M)
+}
+
+fn setup_sky_probe_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+    view: u32,
+) -> (Vec3, Vec3) {
+    insert_reference_sky(world, true, false);
+    let probe = builder.sphere(SKY_PROBE_RADIUS_M * M);
+    spawn_object(world, probe, neutral, Vec3::ZERO, Quat::IDENTITY,
+        sky_probe_material(view), "sky_probe");
+    world.insert_resource(RungMeasurements {
+        analytic_sky: true,
+        ..RungMeasurements::default()
+    });
+    (Vec3::new(0.0, 0.0, SKY_PROBE_CAMERA_M * M), Vec3::ZERO)
+}
+
+fn setup_sky_sun_plane_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+) -> (Vec3, Vec3) {
+    insert_reference_sky(world, true, true);
+    let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
+    spawn_object(world, plane, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
+        lambert([0.8; 3]), "sun_plane");
+    world.insert_resource(RungMeasurements {
+        analytic_sky: true,
+        ..RungMeasurements::default()
+    });
+    (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
+}
+
+fn setup_calibration_sky_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+) -> (Vec3, Vec3) {
+    let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
+    spawn_object(
+        world,
+        plane,
+        neutral,
+        Vec3::new(0.0, -BOX_WALL_T, 0.0),
+        Quat::IDENTITY,
+        lambert([1.0; 3]),
+        "cal_plane",
+    );
+    insert_reference_sun(world, Vec3::Y);
+    {
+        let mut sky = world.resource_mut::<crate::components::SkyParamsRes>();
+        let color = [0.35, 0.5, 0.75];
+        sky.zenith_color = color;
+        sky.horizon_color = color;
+        sky.lower_color = color;
+        sky.sun_intensity = 0.0;
+        sky.weather.cloud_coverage = 0.0;
+        sky.weather.sun_glare = 0.0;
+        sky.weather.moon_glare = 0.0;
+        sky.weather.stars_color = [0.0; 3];
+    }
+    let sky = crate::render::sky::build_sky_params(world);
+    world.insert_resource(RungMeasurements {
+        constant_sky: Some(sky.zenith_color),
+        ..RungMeasurements::default()
+    });
+    (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
+}
+
+fn setup_lambert_box_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+    view: u32,
+    rung: ReferenceRung,
+) -> (Vec3, Vec3) {
+    let h = BOX_HALF_W;
+    let floor = builder.box_mesh([h, BOX_WALL_T, h]);
+    let side = builder.box_mesh([BOX_WALL_T, BOX_HEIGHT * 0.5, h]);
+    let back = builder.box_mesh([h, BOX_HEIGHT * 0.5, BOX_WALL_T]);
+    let tall = builder.box_mesh([0.4 * M, 0.9 * M, 0.4 * M]);
+    let short = builder.box_mesh([0.4 * M, 0.4 * M, 0.4 * M]);
+    let white = [0.73; 3];
+    let walls = [
+        (floor, Vec3::new(0.0, -BOX_WALL_T, 0.0), white, "box_floor"),
+        (floor, Vec3::new(0.0, BOX_HEIGHT + BOX_WALL_T, 0.0), white, "box_ceiling"),
+        (back, Vec3::new(0.0, BOX_HEIGHT * 0.5, -h - BOX_WALL_T), white, "box_back"),
+        (side, Vec3::new(-h - BOX_WALL_T, BOX_HEIGHT * 0.5, 0.0), [0.65, 0.05, 0.05], "box_left_red"),
+        (side, Vec3::new(h + BOX_WALL_T, BOX_HEIGHT * 0.5, 0.0), [0.12, 0.45, 0.15], "box_right_green"),
+    ];
+    for (mesh, pos, color, name) in walls {
+        spawn_object(world, mesh, neutral, pos, Quat::IDENTITY, lambert(color), name);
+    }
+    spawn_object(
+        world,
+        tall,
+        neutral,
+        Vec3::new(-0.6 * M, 0.9 * M, -0.5 * M),
+        Quat::from_rotation_y(0.3),
+        lambert(white),
+        "box_tall_block",
+    );
+    spawn_object(
+        world,
+        short,
+        neutral,
+        Vec3::new(0.7 * M, 0.4 * M, 0.4 * M),
+        Quat::from_rotation_y(-0.3),
+        lambert(white),
+        "box_short_cube",
+    );
+    spawn_reference_emitter(
+        world,
+        Vec3::new(0.0, BOX_HEIGHT - 0.3 * M, 0.0),
+        3.0,
+        "box_emitter",
+    );
+    if rung == ReferenceRung::ReservoirClamp {
+        for i in 0..6 {
+            let angle = i as f32 * std::f32::consts::TAU / 6.0;
+            // 1.5 m out: clear of both blocks and 0.5 m inside the walls.
+            let pos = Vec3::new(1.5 * angle.cos() * M, 1.2 * M, 1.5 * angle.sin() * M);
+            spawn_reference_emitter(world, pos, 0.05, &format!("box_dim_emitter_{i}"));
+        }
+    }
+    if view == 1 {
+        // Close-up of the tall block's base, ~1.1 m away: SSAO's
+        // screen radius shrinks with distance (16 px / (d / 100 u)),
+        // so only a camera this close sees it act on the contact and
+        // the floor-wall junction (A8, RLT-GI-004).
+        (
+            Vec3::new(0.1 * M, 0.6 * M, 0.4 * M),
+            Vec3::new(-0.6 * M, 0.1 * M, -0.5 * M),
+        )
+    } else {
+        (
+            Vec3::new(0.0, BOX_HEIGHT * 0.5, h + 3.4 * M),
+            Vec3::new(0.0, BOX_HEIGHT * 0.5, 0.0),
+        )
+    }
+}
+
+fn setup_penumbra_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+    rung: ReferenceRung,
+) -> (Vec3, Vec3) {
+    let floor = builder.box_mesh([1.5 * M, BOX_WALL_T, 1.5 * M]);
+    spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
+        lambert([0.8; 3]), "pen_floor");
+    let plate = builder.box_mesh([PLATE_HALF_M * M, 0.01 * M, PLATE_HALF_M * M]);
+    spawn_object(world, plate, neutral, Vec3::new(0.0, PLATE_HEIGHT_M * M, 0.0), Quat::IDENTITY,
+        lambert([0.8; 3]), "pen_plate");
+    let (edge_x, camera) = if rung != ReferenceRung::PenumbraSun {
+        let rod = builder.box_mesh([0.005 * M, 0.005 * M, 0.3 * M]);
+        spawn_object(world, rod, neutral, Vec3::new(0.45 * M, PLATE_HEIGHT_M * M, 0.0),
+            Quat::IDENTITY, lambert([0.8; 3]), "pen_rod");
+        spawn_reference_emitter_sized(world, Vec3::new(0.0, PENUMBRA_LIGHT_HEIGHT_M * M, 0.0), 3.0,
+            PENUMBRA_SOURCE_RADIUS_M, "pen_emitter");
+        // Similar triangles: the plate edge's shadow centre on the floor.
+        let edge = PLATE_HALF_M * PENUMBRA_LIGHT_HEIGHT_M / (PENUMBRA_LIGHT_HEIGHT_M - PLATE_HEIGHT_M);
+        (edge, (Vec3::new(edge * M, 0.41 * M, 0.12 * M), Vec3::new(edge * M, 0.0, 0.0)))
+    } else {
+        let dir = Vec3::from_array(PENUMBRA_SUN_DIR).normalize();
+        insert_reference_sun(world, dir);
+        let edge = PLATE_HALF_M - PLATE_HEIGHT_M * dir.x / dir.y;
+        // 0.2 m above the floor, a 45° field 1280 px wide spans
+        // ~0.31 m: the physical sun's ~3.2 mm 10-90 % width is ~13 px.
+        (edge, (Vec3::new(edge * M, 0.2 * M, 0.06 * M), Vec3::new(edge * M, 0.0, 0.0)))
+    };
+    let reach = if rung != ReferenceRung::PenumbraSun { 0.12 } else { 0.03 };
+    let profile_lines = [-0.4f32, 0.0, 0.4]
+        .iter()
+        .map(|f| {
+            let z = f * reach;
+            ProfileLine {
+                name: format!("edge_z{:+.0}mm", z * 1000.0),
+                receiver: "pen_floor".into(),
+                start: Vec3::new((edge_x - reach) * M, 0.0, z * M),
+                end: Vec3::new((edge_x + reach) * M, 0.0, z * M),
+                half_width: 0.25 * reach * M,
+            }
+        })
+        .collect();
+    let mut regions = Vec::new();
+    let mut casters = vec!["pen_plate".to_string()];
+    if rung != ReferenceRung::PenumbraSun {
+        // The rod's shadow centre, by similar triangles, and its
+        // ~0.1 m penumbra either side.
+        let x = 0.45 * PENUMBRA_LIGHT_HEIGHT_M / (PENUMBRA_LIGHT_HEIGHT_M - PLATE_HEIGHT_M);
+        regions.push(MeasuredRegion {
+            name: "rod_shadow".into(),
+            receiver: "pen_floor".into(),
+            min: Vec3::new((x - 0.06) * M, -1.0, -0.1 * M),
+            max: Vec3::new((x + 0.06) * M, 1.0, 0.1 * M),
+        });
+        casters.push("pen_rod".into());
+    }
+    if rung == ReferenceRung::PenumbraMoving {
+        let cube = builder.box_mesh([0.05 * M, 0.05 * M, 0.05 * M]);
+        let start = Vec3::new(0.1 * M, 1.0 * M, 0.0);
+        let mover = spawn_object(world, cube, neutral, start, Quat::IDENTITY, lambert([0.8; 3]), "pen_mover");
+        // Its shadow (x doubled at the floor) sweeps 0.2 -> 1.2 m,
+        // across the plate's edge penumbra and the rod's shadow.
+        world.insert(
+            mover,
+            crate::bench_camera::BenchMover { start, end: Vec3::new(0.6 * M, 1.0 * M, 0.0) },
+        );
+        casters.push("pen_mover".into());
+    }
+    world.insert_resource(RungMeasurements {
+        profile_lines,
+        regions,
+        casters,
+        step_form: "disk_segment",
+        min_unshadowed: 0.05,
+        ..Default::default()
+    });
+    camera
+}
+
+fn setup_far_sun_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+    view: u32,
+) -> (Vec3, Vec3) {
+    // Low sun rakes across a matte ground plane. View 1 pulls back
+    // past the traced fade, and view 2 turns to put the caster out
+    // of frame while keeping receivers in the scene.
+    insert_reference_sun(world, Vec3::new(-1.0, 0.24, 0.15));
+    let ground = builder.box_mesh([4500.0, 20.0, 3200.0]);
+    spawn_object(world, ground, neutral, Vec3::new(0.0, -20.0, 0.0),
+        Quat::IDENTITY, lambert([0.5; 3]), "far_sun_ground");
+    let caster = builder.box_mesh([220.0, 450.0, 550.0]);
+    spawn_object(world, caster, neutral, Vec3::new(-500.0, 450.0, 0.0),
+        Quat::IDENTITY, lambert([0.7; 3]), "far_sun_caster");
+    // Blue fill overlaps the sun shadow on the side opposite the
+    // caster, making accidental attenuation of another light visible.
+    let fill = world.spawn();
+    let fill_pos = Vec3::new(1800.0, 750.0, 120.0);
+    world.insert(fill, Transform::new(fill_pos, Quat::IDENTITY, 1.0));
+    world.insert(fill, GlobalTransform::new(fill_pos, Quat::IDENTITY, 1.0));
+    world.insert(fill, LightSource {
+        emitter: Emitter::inverse_square_point(
+            RadiantIntensityRgb::new([0.0, 0.0, 160.0]),
+            Meters::new(80.0), Meters::new(0.0), VisibilityMask::NONE,
+        ),
+        ..Default::default()
+    });
+    name_entity(world, fill, "far_sun_fill");
+    match view {
+        0 => (Vec3::new(0.0, 2800.0, 6800.0), Vec3::ZERO),
+        1 => (Vec3::new(0.0, 3800.0, 15500.0), Vec3::ZERO),
+        _ => (Vec3::new(3000.0, 3800.0, 15500.0), Vec3::new(12500.0, 0.0, 0.0)),
+    }
+}
+
+fn setup_normal_plane_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+    view: u32,
+) -> (Vec3, Vec3) {
+    let floor = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
+    spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
+        lambert([0.0; 3]), "nm_floor_black");
+    let plane = builder.box_mesh_with_uv_tangents([0.3 * M, 0.005 * M, 0.3 * M]);
+    let entity = spawn_object(world, plane, neutral, Vec3::new(0.0, 0.01 * M, 0.0), Quat::IDENTITY,
+        lambert([0.8; 3]), "nm_plane");
+    let normal_map = builder.register_texture(16, 16, super::builders::wavy_normal_map_pixels(16));
+    insert_normal_map(world, entity, normal_map);
+    // 50° elevation, 1.5 m away, at azimuth 0°, 120° or 240°.
+    let azimuth = view as f32 * std::f32::consts::TAU / 3.0;
+    let (elevation, distance) = (50.0f32.to_radians(), 1.5);
+    let dir = Vec3::new(
+        elevation.cos() * azimuth.cos(),
+        elevation.sin(),
+        elevation.cos() * azimuth.sin(),
+    );
+    spawn_reference_emitter(world, dir * distance * M, 2.0, "nm_emitter");
+    (Vec3::new(0.0, 1.2 * M, 1.1 * M), Vec3::ZERO)
+}
+
+fn setup_materials_specular_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+    view: u32,
+) -> (Vec3, Vec3) {
+    let floor = builder.box_mesh([3.0 * M, BOX_WALL_T, 2.0 * M]);
+    spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
+        lambert([0.0; 3]), "mat_floor_black");
+    let plane = builder.box_mesh([0.3 * M, 0.005 * M, 0.3 * M]);
+    for (i, &roughness) in SKY_PROBE_ROUGHNESS.iter().enumerate() {
+        let x = (i as f32 - 2.0) * 0.8 * M;
+        let tag = (roughness * 100.0).round() as u32;
+        spawn_object(world, plane, neutral, Vec3::new(x, 0.01 * M, -0.4 * M), Quat::IDENTITY,
+            pbr_bsdf([0.5; 3], 0.0, roughness), &format!("mat_spec_dielectric_{tag:03}"));
+        spawn_object(world, plane, neutral, Vec3::new(x, 0.01 * M, 0.4 * M), Quat::IDENTITY,
+            pbr_bsdf([0.95; 3], 1.0, roughness), &format!("mat_spec_conductor_{tag:03}"));
+    }
+    spawn_reference_emitter(world, Vec3::new(0.0, 1.5 * M, 0.3 * M), 2.0, "mat_emitter");
+    let (height, back) = match view {
+        0 => (3.2 * M, 1.2 * M),
+        1 => (2.0 * M, 3.0 * M),
+        _ => (1.0 * M, 3.6 * M),
+    };
+    (Vec3::new(0.0, height, back), Vec3::ZERO)
+}
+
+fn setup_materials_rung(
+    world: &mut World,
+    builder: &mut MeshBuilder,
+    neutral: TextureHandle,
+    view: u32,
+) -> (Vec3, Vec3) {
+    // Planes 0.6 m square, 0.8 m apart, 1 cm above a black floor
+    // (zero albedo: no bounce reaches the planes, so direct-only and
+    // total agree up to the planes' own interreflection, which is
+    // none for coplanar planes).
+    let floor = builder.box_mesh([3.0 * M, BOX_WALL_T, 2.0 * M]);
+    spawn_object(
+        world,
+        floor,
+        neutral,
+        Vec3::new(0.0, -BOX_WALL_T, 0.0),
+        Quat::IDENTITY,
+        lambert([0.0; 3]),
+        "mat_floor_black",
+    );
+    let plane = builder.box_mesh([0.3 * M, 0.005 * M, 0.3 * M]);
+    let count = MATERIAL_PLANES.len() as f32;
+    for (i, (name, color)) in MATERIAL_PLANES.iter().enumerate() {
+        let x = (i as f32 - (count - 1.0) * 0.5) * 0.8 * M;
+        spawn_object(
+            world,
+            plane,
+            neutral,
+            Vec3::new(x, 0.01 * M, 0.0),
+            Quat::IDENTITY,
+            lambert(*color),
+            name,
+        );
+    }
+    spawn_reference_emitter(world, Vec3::new(0.0, 1.5 * M, 0.3 * M), 2.0, "mat_emitter");
+    // Three view angles over the row: steep, oblique, grazing-ish.
+    let (height, back) = match view {
+        0 => (3.2 * M, 1.2 * M),
+        1 => (2.0 * M, 3.0 * M),
+        _ => (1.0 * M, 3.6 * M),
+    };
+    (Vec3::new(0.0, height, back), Vec3::ZERO)
+}
+
 /// Build the rung. Returns the camera pose (position, target).
 pub(crate) fn setup_reference_scene(
     world: &mut World,
@@ -763,340 +1161,27 @@ pub(crate) fn setup_reference_scene(
     let neutral = TextureHandle(ctx.texture_registry.neutral_fallback());
     let mut builder = MeshBuilder::new(ctx);
     let camera = match rung {
-        ReferenceRung::CalibrationPoint => {
-            let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
-            spawn_object(
-                world,
-                plane,
-                neutral,
-                Vec3::new(0.0, -BOX_WALL_T, 0.0),
-                Quat::IDENTITY,
-                lambert([0.8; 3]),
-                "cal_plane",
-            );
-            spawn_reference_emitter(world, Vec3::new(0.0, 1.5 * M, 0.0), 2.0, "cal_emitter");
-            (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
-        }
-        ReferenceRung::CalibrationSun => {
-            let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
-            spawn_object(world, plane, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
-                lambert([0.8; 3]), "cal_plane");
-            insert_reference_sun(world, Vec3::from_array(CALIBRATION_SUN_DIR));
-            (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
-        }
-        ReferenceRung::SkyEnvironment => {
-            insert_reference_sky(world, false, false);
-            world.insert_resource(HarnessCameraFov(std::f32::consts::FRAC_PI_2));
-            // `cornell_reference_view` refuses a view past the six faces (#7387): no clamp here.
-            let face = Vec3::from_array(SKY_ENV_FACES[view as usize]);
-            (Vec3::ZERO, face * M)
-        }
-        ReferenceRung::SkyProbe => {
-            insert_reference_sky(world, true, false);
-            let probe = builder.sphere(SKY_PROBE_RADIUS_M * M);
-            spawn_object(world, probe, neutral, Vec3::ZERO, Quat::IDENTITY,
-                sky_probe_material(view), "sky_probe");
-            world.insert_resource(RungMeasurements {
-                analytic_sky: true,
-                ..RungMeasurements::default()
-            });
-            (Vec3::new(0.0, 0.0, SKY_PROBE_CAMERA_M * M), Vec3::ZERO)
-        }
-        ReferenceRung::SkySunPlane => {
-            insert_reference_sky(world, true, true);
-            let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
-            spawn_object(world, plane, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
-                lambert([0.8; 3]), "sun_plane");
-            world.insert_resource(RungMeasurements {
-                analytic_sky: true,
-                ..RungMeasurements::default()
-            });
-            (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
-        }
-        ReferenceRung::CalibrationSky => {
-            let plane = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
-            spawn_object(
-                world,
-                plane,
-                neutral,
-                Vec3::new(0.0, -BOX_WALL_T, 0.0),
-                Quat::IDENTITY,
-                lambert([1.0; 3]),
-                "cal_plane",
-            );
-            insert_reference_sun(world, Vec3::Y);
-            {
-                let mut sky = world.resource_mut::<crate::components::SkyParamsRes>();
-                let color = [0.35, 0.5, 0.75];
-                sky.zenith_color = color;
-                sky.horizon_color = color;
-                sky.lower_color = color;
-                sky.sun_intensity = 0.0;
-                sky.weather.cloud_coverage = 0.0;
-                sky.weather.sun_glare = 0.0;
-                sky.weather.moon_glare = 0.0;
-                sky.weather.stars_color = [0.0; 3];
-            }
-            let sky = crate::render::sky::build_sky_params(world);
-            world.insert_resource(RungMeasurements {
-                constant_sky: Some(sky.zenith_color),
-                ..RungMeasurements::default()
-            });
-            (Vec3::new(0.0, 2.6 * M, 2.6 * M), Vec3::ZERO)
-        }
+        ReferenceRung::CalibrationPoint => setup_calibration_point_rung(world, &mut builder, neutral),
+        ReferenceRung::CalibrationSun => setup_calibration_sun_rung(world, &mut builder, neutral),
+        ReferenceRung::SkyEnvironment => setup_sky_environment_rung(world, view),
+        ReferenceRung::SkyProbe => setup_sky_probe_rung(world, &mut builder, neutral, view),
+        ReferenceRung::SkySunPlane => setup_sky_sun_plane_rung(world, &mut builder, neutral),
+        ReferenceRung::CalibrationSky => setup_calibration_sky_rung(world, &mut builder, neutral),
         ReferenceRung::LambertBox | ReferenceRung::ReservoirClamp => {
-            let h = BOX_HALF_W;
-            let floor = builder.box_mesh([h, BOX_WALL_T, h]);
-            let side = builder.box_mesh([BOX_WALL_T, BOX_HEIGHT * 0.5, h]);
-            let back = builder.box_mesh([h, BOX_HEIGHT * 0.5, BOX_WALL_T]);
-            let tall = builder.box_mesh([0.4 * M, 0.9 * M, 0.4 * M]);
-            let short = builder.box_mesh([0.4 * M, 0.4 * M, 0.4 * M]);
-            let white = [0.73; 3];
-            let walls = [
-                (floor, Vec3::new(0.0, -BOX_WALL_T, 0.0), white, "box_floor"),
-                (floor, Vec3::new(0.0, BOX_HEIGHT + BOX_WALL_T, 0.0), white, "box_ceiling"),
-                (back, Vec3::new(0.0, BOX_HEIGHT * 0.5, -h - BOX_WALL_T), white, "box_back"),
-                (side, Vec3::new(-h - BOX_WALL_T, BOX_HEIGHT * 0.5, 0.0), [0.65, 0.05, 0.05], "box_left_red"),
-                (side, Vec3::new(h + BOX_WALL_T, BOX_HEIGHT * 0.5, 0.0), [0.12, 0.45, 0.15], "box_right_green"),
-            ];
-            for (mesh, pos, color, name) in walls {
-                spawn_object(world, mesh, neutral, pos, Quat::IDENTITY, lambert(color), name);
-            }
-            spawn_object(
-                world,
-                tall,
-                neutral,
-                Vec3::new(-0.6 * M, 0.9 * M, -0.5 * M),
-                Quat::from_rotation_y(0.3),
-                lambert(white),
-                "box_tall_block",
-            );
-            spawn_object(
-                world,
-                short,
-                neutral,
-                Vec3::new(0.7 * M, 0.4 * M, 0.4 * M),
-                Quat::from_rotation_y(-0.3),
-                lambert(white),
-                "box_short_cube",
-            );
-            spawn_reference_emitter(
-                world,
-                Vec3::new(0.0, BOX_HEIGHT - 0.3 * M, 0.0),
-                3.0,
-                "box_emitter",
-            );
-            if rung == ReferenceRung::ReservoirClamp {
-                for i in 0..6 {
-                    let angle = i as f32 * std::f32::consts::TAU / 6.0;
-                    // 1.5 m out: clear of both blocks and 0.5 m inside the walls.
-                    let pos = Vec3::new(1.5 * angle.cos() * M, 1.2 * M, 1.5 * angle.sin() * M);
-                    spawn_reference_emitter(world, pos, 0.05, &format!("box_dim_emitter_{i}"));
-                }
-            }
-            if view == 1 {
-                // Close-up of the tall block's base, ~1.1 m away: SSAO's
-                // screen radius shrinks with distance (16 px / (d / 100 u)),
-                // so only a camera this close sees it act on the contact and
-                // the floor-wall junction (A8, RLT-GI-004).
-                (
-                    Vec3::new(0.1 * M, 0.6 * M, 0.4 * M),
-                    Vec3::new(-0.6 * M, 0.1 * M, -0.5 * M),
-                )
-            } else {
-                (
-                    Vec3::new(0.0, BOX_HEIGHT * 0.5, h + 3.4 * M),
-                    Vec3::new(0.0, BOX_HEIGHT * 0.5, 0.0),
-                )
-            }
+            setup_lambert_box_rung(world, &mut builder, neutral, view, rung)
         }
         ReferenceRung::Penumbra | ReferenceRung::PenumbraSun | ReferenceRung::PenumbraMoving => {
-            let floor = builder.box_mesh([1.5 * M, BOX_WALL_T, 1.5 * M]);
-            spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
-                lambert([0.8; 3]), "pen_floor");
-            let plate = builder.box_mesh([PLATE_HALF_M * M, 0.01 * M, PLATE_HALF_M * M]);
-            spawn_object(world, plate, neutral, Vec3::new(0.0, PLATE_HEIGHT_M * M, 0.0), Quat::IDENTITY,
-                lambert([0.8; 3]), "pen_plate");
-            let (edge_x, camera) = if rung != ReferenceRung::PenumbraSun {
-                let rod = builder.box_mesh([0.005 * M, 0.005 * M, 0.3 * M]);
-                spawn_object(world, rod, neutral, Vec3::new(0.45 * M, PLATE_HEIGHT_M * M, 0.0),
-                    Quat::IDENTITY, lambert([0.8; 3]), "pen_rod");
-                spawn_reference_emitter_sized(world, Vec3::new(0.0, PENUMBRA_LIGHT_HEIGHT_M * M, 0.0), 3.0,
-                    PENUMBRA_SOURCE_RADIUS_M, "pen_emitter");
-                // Similar triangles: the plate edge's shadow centre on the floor.
-                let edge = PLATE_HALF_M * PENUMBRA_LIGHT_HEIGHT_M / (PENUMBRA_LIGHT_HEIGHT_M - PLATE_HEIGHT_M);
-                (edge, (Vec3::new(edge * M, 0.41 * M, 0.12 * M), Vec3::new(edge * M, 0.0, 0.0)))
-            } else {
-                let dir = Vec3::from_array(PENUMBRA_SUN_DIR).normalize();
-                insert_reference_sun(world, dir);
-                let edge = PLATE_HALF_M - PLATE_HEIGHT_M * dir.x / dir.y;
-                // 0.2 m above the floor, a 45° field 1280 px wide spans
-                // ~0.31 m: the physical sun's ~3.2 mm 10-90 % width is ~13 px.
-                (edge, (Vec3::new(edge * M, 0.2 * M, 0.06 * M), Vec3::new(edge * M, 0.0, 0.0)))
-            };
-            let reach = if rung != ReferenceRung::PenumbraSun { 0.12 } else { 0.03 };
-            let profile_lines = [-0.4f32, 0.0, 0.4]
-                .iter()
-                .map(|f| {
-                    let z = f * reach;
-                    ProfileLine {
-                        name: format!("edge_z{:+.0}mm", z * 1000.0),
-                        receiver: "pen_floor".into(),
-                        start: Vec3::new((edge_x - reach) * M, 0.0, z * M),
-                        end: Vec3::new((edge_x + reach) * M, 0.0, z * M),
-                        half_width: 0.25 * reach * M,
-                    }
-                })
-                .collect();
-            let mut regions = Vec::new();
-            let mut casters = vec!["pen_plate".to_string()];
-            if rung != ReferenceRung::PenumbraSun {
-                // The rod's shadow centre, by similar triangles, and its
-                // ~0.1 m penumbra either side.
-                let x = 0.45 * PENUMBRA_LIGHT_HEIGHT_M / (PENUMBRA_LIGHT_HEIGHT_M - PLATE_HEIGHT_M);
-                regions.push(MeasuredRegion {
-                    name: "rod_shadow".into(),
-                    receiver: "pen_floor".into(),
-                    min: Vec3::new((x - 0.06) * M, -1.0, -0.1 * M),
-                    max: Vec3::new((x + 0.06) * M, 1.0, 0.1 * M),
-                });
-                casters.push("pen_rod".into());
-            }
-            if rung == ReferenceRung::PenumbraMoving {
-                let cube = builder.box_mesh([0.05 * M, 0.05 * M, 0.05 * M]);
-                let start = Vec3::new(0.1 * M, 1.0 * M, 0.0);
-                let mover = spawn_object(world, cube, neutral, start, Quat::IDENTITY, lambert([0.8; 3]), "pen_mover");
-                // Its shadow (x doubled at the floor) sweeps 0.2 -> 1.2 m,
-                // across the plate's edge penumbra and the rod's shadow.
-                world.insert(
-                    mover,
-                    crate::bench_camera::BenchMover { start, end: Vec3::new(0.6 * M, 1.0 * M, 0.0) },
-                );
-                casters.push("pen_mover".into());
-            }
-            world.insert_resource(RungMeasurements {
-                profile_lines,
-                regions,
-                casters,
-                step_form: "disk_segment",
-                min_unshadowed: 0.05,
-                ..Default::default()
-            });
-            camera
+            setup_penumbra_rung(world, &mut builder, neutral, rung)
         }
-        ReferenceRung::FarSun => {
-            // Low sun rakes across a matte ground plane. View 1 pulls back
-            // past the traced fade, and view 2 turns to put the caster out
-            // of frame while keeping receivers in the scene.
-            insert_reference_sun(world, Vec3::new(-1.0, 0.24, 0.15));
-            let ground = builder.box_mesh([4500.0, 20.0, 3200.0]);
-            spawn_object(world, ground, neutral, Vec3::new(0.0, -20.0, 0.0),
-                Quat::IDENTITY, lambert([0.5; 3]), "far_sun_ground");
-            let caster = builder.box_mesh([220.0, 450.0, 550.0]);
-            spawn_object(world, caster, neutral, Vec3::new(-500.0, 450.0, 0.0),
-                Quat::IDENTITY, lambert([0.7; 3]), "far_sun_caster");
-            // Blue fill overlaps the sun shadow on the side opposite the
-            // caster, making accidental attenuation of another light visible.
-            let fill = world.spawn();
-            let fill_pos = Vec3::new(1800.0, 750.0, 120.0);
-            world.insert(fill, Transform::new(fill_pos, Quat::IDENTITY, 1.0));
-            world.insert(fill, GlobalTransform::new(fill_pos, Quat::IDENTITY, 1.0));
-            world.insert(fill, LightSource {
-                emitter: Emitter::inverse_square_point(
-                    RadiantIntensityRgb::new([0.0, 0.0, 160.0]),
-                    Meters::new(80.0), Meters::new(0.0), VisibilityMask::NONE,
-                ),
-                ..Default::default()
-            });
-            name_entity(world, fill, "far_sun_fill");
-            match view {
-                0 => (Vec3::new(0.0, 2800.0, 6800.0), Vec3::ZERO),
-                1 => (Vec3::new(0.0, 3800.0, 15500.0), Vec3::ZERO),
-                _ => (Vec3::new(3000.0, 3800.0, 15500.0), Vec3::new(12500.0, 0.0, 0.0)),
-            }
-        }
+        ReferenceRung::FarSun => setup_far_sun_rung(world, &mut builder, neutral, view),
         ReferenceRung::Contact => setup_contact_rung(world, &mut builder, neutral, true),
         ReferenceRung::ContactFlat => setup_contact_rung(world, &mut builder, neutral, false),
         ReferenceRung::ContactSky => setup_contact_sky_rung(world, &mut builder, neutral),
-        ReferenceRung::NormalPlane => {
-            let floor = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
-            spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
-                lambert([0.0; 3]), "nm_floor_black");
-            let plane = builder.box_mesh_with_uv_tangents([0.3 * M, 0.005 * M, 0.3 * M]);
-            let entity = spawn_object(world, plane, neutral, Vec3::new(0.0, 0.01 * M, 0.0), Quat::IDENTITY,
-                lambert([0.8; 3]), "nm_plane");
-            let normal_map = builder.register_texture(16, 16, super::builders::wavy_normal_map_pixels(16));
-            insert_normal_map(world, entity, normal_map);
-            // 50° elevation, 1.5 m away, at azimuth 0°, 120° or 240°.
-            let azimuth = view as f32 * std::f32::consts::TAU / 3.0;
-            let (elevation, distance) = (50.0f32.to_radians(), 1.5);
-            let dir = Vec3::new(
-                elevation.cos() * azimuth.cos(),
-                elevation.sin(),
-                elevation.cos() * azimuth.sin(),
-            );
-            spawn_reference_emitter(world, dir * distance * M, 2.0, "nm_emitter");
-            (Vec3::new(0.0, 1.2 * M, 1.1 * M), Vec3::ZERO)
-        }
+        ReferenceRung::NormalPlane => setup_normal_plane_rung(world, &mut builder, neutral, view),
         ReferenceRung::MaterialsSpecular => {
-            let floor = builder.box_mesh([3.0 * M, BOX_WALL_T, 2.0 * M]);
-            spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
-                lambert([0.0; 3]), "mat_floor_black");
-            let plane = builder.box_mesh([0.3 * M, 0.005 * M, 0.3 * M]);
-            for (i, &roughness) in SKY_PROBE_ROUGHNESS.iter().enumerate() {
-                let x = (i as f32 - 2.0) * 0.8 * M;
-                let tag = (roughness * 100.0).round() as u32;
-                spawn_object(world, plane, neutral, Vec3::new(x, 0.01 * M, -0.4 * M), Quat::IDENTITY,
-                    pbr_bsdf([0.5; 3], 0.0, roughness), &format!("mat_spec_dielectric_{tag:03}"));
-                spawn_object(world, plane, neutral, Vec3::new(x, 0.01 * M, 0.4 * M), Quat::IDENTITY,
-                    pbr_bsdf([0.95; 3], 1.0, roughness), &format!("mat_spec_conductor_{tag:03}"));
-            }
-            spawn_reference_emitter(world, Vec3::new(0.0, 1.5 * M, 0.3 * M), 2.0, "mat_emitter");
-            let (height, back) = match view {
-                0 => (3.2 * M, 1.2 * M),
-                1 => (2.0 * M, 3.0 * M),
-                _ => (1.0 * M, 3.6 * M),
-            };
-            (Vec3::new(0.0, height, back), Vec3::ZERO)
+            setup_materials_specular_rung(world, &mut builder, neutral, view)
         }
-        ReferenceRung::Materials => {
-            // Planes 0.6 m square, 0.8 m apart, 1 cm above a black floor
-            // (zero albedo: no bounce reaches the planes, so direct-only and
-            // total agree up to the planes' own interreflection, which is
-            // none for coplanar planes).
-            let floor = builder.box_mesh([3.0 * M, BOX_WALL_T, 2.0 * M]);
-            spawn_object(
-                world,
-                floor,
-                neutral,
-                Vec3::new(0.0, -BOX_WALL_T, 0.0),
-                Quat::IDENTITY,
-                lambert([0.0; 3]),
-                "mat_floor_black",
-            );
-            let plane = builder.box_mesh([0.3 * M, 0.005 * M, 0.3 * M]);
-            let count = MATERIAL_PLANES.len() as f32;
-            for (i, (name, color)) in MATERIAL_PLANES.iter().enumerate() {
-                let x = (i as f32 - (count - 1.0) * 0.5) * 0.8 * M;
-                spawn_object(
-                    world,
-                    plane,
-                    neutral,
-                    Vec3::new(x, 0.01 * M, 0.0),
-                    Quat::IDENTITY,
-                    lambert(*color),
-                    name,
-                );
-            }
-            spawn_reference_emitter(world, Vec3::new(0.0, 1.5 * M, 0.3 * M), 2.0, "mat_emitter");
-            // Three view angles over the row: steep, oblique, grazing-ish.
-            let (height, back) = match view {
-                0 => (3.2 * M, 1.2 * M),
-                1 => (2.0 * M, 3.0 * M),
-                _ => (1.0 * M, 3.6 * M),
-            };
-            (Vec3::new(0.0, height, back), Vec3::ZERO)
-        }
+        ReferenceRung::Materials => setup_materials_rung(world, &mut builder, neutral, view),
     };
     let (sources, textures) = builder.finish_recording_sources();
     world.insert_resource(CornellMeshSources(sources));
@@ -1110,6 +1195,15 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn reference_scene_dispatch_stays_within_its_line_budget() {
+        let lines = byroredux_core::source_scan::function_line_count(
+            include_str!("reference.rs"),
+            "fn setup_reference_scene(",
+        );
+        assert!(lines <= 100, "extract rung geometry into a builder ({lines} dispatch lines)");
     }
 
     #[test]
