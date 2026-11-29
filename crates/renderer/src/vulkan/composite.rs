@@ -2409,6 +2409,21 @@ mod composite_params_layout_tests {
         ] {
             assert!(shader.contains(named), "the god-ray march lost `{named}`");
         }
+        // #6486 — project each ray direction with w=0 and place its taps in homogeneous
+        // clip space. The visibility loop no longer multiplies every tap by a matrix.
+        for projection in [
+            "viewProj * vec4(params.camera_pos.xyz, 1.0)",
+            "viewProj * vec4(viewDir, 0.0)",
+            "viewProj * vec4(-travel, 0.0)",
+            "viewProj * vec4(sunDirection, 0.0)",
+            "vec4 pointClip = cameraClip + viewDirectionClip * t;",
+            "vec4 surfaceClip = pointClip + toSunClip * sunPath;",
+        ] {
+            assert!(
+                shader.contains(projection),
+                "the god-ray march lost `{projection}`"
+            );
+        }
         // The placement tables hold one entry per tap (three fractions below the surface, three
         // distances above it); the counts are constants so the cost has one home, but the tables
         // are literals, so pin the counts to their length.

@@ -884,18 +884,20 @@ float underwaterSurfaceFocus(vec2 entry, float seconds) {
     return pow(ridge, 6.0) * 2.4;
 }
 
-// Screen-space visibility of the sun from `p` underwater: taps up the sun's
-// path against the depth buffer, three along the refracted ray to the surface
-// (`toSun`, pointing up; submerged hulls and pilings) and three along the
-// unrefracted ray above it (`sunDirection`; docks, hulls, bridges overhead).
+// Screen-space visibility of the sun from a submerged point. Check scene
+// depth at three taps along the refracted ray to the surface and three along
+// the unrefracted ray above it. Submerged hulls and pilings can block the
+// first set. Docks and bridges can block the second.
 // A tap is blocked when the scene surface at its pixel lies just in front of
 // it, within a thin slab, so only geometry the ray really passes behind counts
 // and a rock merely nearer the camera than the sample casts nothing. Geometry
 // that is off screen cannot block; this is a contact-shadow term, not a trace.
-float underwaterSunVisibility(vec3 p, vec3 toSun, vec3 sunDirection, float sunPath, mat4 viewProj) {
+float underwaterSunVisibility(
+    vec4 pointClip, vec4 toSunClip, vec4 sunDirectionClip, float sunPath, ivec2 depthSize
+) {
     float visible = 1.0;
     float reach = min(sunPath, UNDERWATER_GODRAY_OCCLUDER_REACH);
-    vec3 surfacePoint = p + toSun * sunPath;
+    vec4 surfaceClip = pointClip + toSunClip * sunPath;
     // One tap per entry of the two placement tables below: the fractions along the refracted
     // ray and the distances along the unrefracted one (the counts are the shared constants).
     const int belowTaps = int(UNDERWATER_GODRAY_OCCLUDER_TAPS_BELOW);
@@ -904,15 +906,13 @@ float underwaterSunVisibility(vec3 p, vec3 toSun, vec3 sunDirection, float sunPa
     // LINEAR hdr_sampler, which would average near and far depth into a
     // phantom slab hit across silhouettes, and LINEAR on D32_SFLOAT needs a
     // format feature Vulkan does not mandate.
-    ivec2 depthSize = textureSize(depthTex, 0);
     for (int i = 0; i < taps; ++i) {
-        vec3 q;
+        vec4 clip;
         if (i < belowTaps) {
-            q = p + toSun * (reach * (i == 0 ? 0.15 : (i == 1 ? 0.4 : 0.75)));
+            clip = pointClip + toSunClip * (reach * (i == 0 ? 0.15 : (i == 1 ? 0.4 : 0.75)));
         } else {
-            q = surfacePoint + sunDirection * (i == 3 ? 60.0 : (i == 4 ? 180.0 : 420.0));
+            clip = surfaceClip + sunDirectionClip * (i == 3 ? 60.0 : (i == 4 ? 180.0 : 420.0));
         }
-        vec4 clip = viewProj * vec4(q, 1.0);
         if (clip.w <= 1.0e-3) continue;
         vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
@@ -956,8 +956,15 @@ vec3 underwaterGodRays(vec3 viewDir, vec3 sunDirection, float rayLength, float j
     float cosine = dot(travel, -viewDir);
     float phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cosine, 1.5);
 
+    // #6486 — projection is linear before the perspective divide. Project the
+    // camera and the three direction offsets once per pixel, then build each
+    // tap in homogeneous clip space at its original world-space distance.
     mat4 viewProj = params.view_proj;
-    vec3 toSun = -travel;
+    vec4 cameraClip = viewProj * vec4(params.camera_pos.xyz, 1.0);
+    vec4 viewDirectionClip = viewProj * vec4(viewDir, 0.0);
+    vec4 toSunClip = viewProj * vec4(-travel, 0.0);
+    vec4 sunDirectionClip = viewProj * vec4(sunDirection, 0.0);
+    ivec2 depthSize = textureSize(depthTex, 0);
     const int steps = int(UNDERWATER_GODRAY_STEPS);
     float k = 2.0 / span;
     float dt = tMax / float(steps);
@@ -971,7 +978,9 @@ vec3 underwaterGodRays(vec3 viewDir, vec3 sunDirection, float rayLength, float j
         float sunPath = below / -travel.y;
         vec2 entry = p.xz - travel.xz * sunPath;
         float focus = underwaterSurfaceFocus(entry, seconds) * exp(-k * (t + sunPath));
-        sum += focus * underwaterSunVisibility(p, toSun, sunDirection, sunPath, viewProj) * k * dt;
+        vec4 pointClip = cameraClip + viewDirectionClip * t;
+        sum += focus * underwaterSunVisibility(pointClip, toSunClip, sunDirectionClip, sunPath, depthSize)
+            * k * dt;
     }
     return vec3(sum * phase);
 }
