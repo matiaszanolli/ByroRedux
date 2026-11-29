@@ -666,7 +666,7 @@ performance finding. The measured knob table is in
   glass-coverage signal undecided; remaining blend modes (#5509).
 
 - [ ] **Parsed-but-unconsumed minimal records** (TD6-2026-10-25-01, #6387).
-  Nineteen `EsmIndex` maps built from EDID+FULL-only record types have no reader
+  Twenty `EsmIndex` maps built from EDID+FULL-only record types have no reader
   outside tests/examples (`dispatch_misc_stub.rs` is the deliberate parking
   lot), and each costs a `HashMap<u32, MinimalEsmRecord>` plus String allocs on
   every FNV/FO3/Oblivion load. The ones that are owed a consumer:
@@ -683,8 +683,9 @@ performance finding. The measured knob table is in
   `skipped_unconsumed_groups`, which already reports it): `animation_objects`
   (ANIO), `menu_icons` (MICN), `ammo_effects` (AMEF), `load_screen_types`
   (LSCT), `placeable_waters` (PWAT), `sigil_stones` (SGST), `debris` (DEBR),
-  `casinos` (CSNO), and Oblivion's `clothing` (CLOT) / `apparatuses` (APPA), whose
-  records are read through `items` and `cells.statics` instead. Re-derive the list
+  `ragdolls` (RGDL), `casinos` (CSNO), and Oblivion's `clothing` (CLOT) /
+  `apparatuses` (APPA), whose records are read through `items` and `cells.statics`
+  instead. Re-derive the list
   with `grep -w <field>` outside `tests/`, `examples/`, `index.rs`, `parse.rs`
   and `dispatch_misc_stub.rs`.
 
