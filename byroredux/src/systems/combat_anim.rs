@@ -35,9 +35,7 @@ use crate::components::{
     AnimationTarget, CombatTake, DraugrCombatAnim, DraugrCombatClips, WalkAnimSnapshot,
 };
 
-/// Sound paths pinned by the fixture doc (plain PCM WAV — the M44
-/// symphonia path decodes them as-is). The `.fuz` draugr dialogue family
-/// is deliberately out: no decoder, and the gate doesn't need it.
+/// Sound paths pinned by the combat fixture, which uses PCM WAV one-shots.
 const SWING_SOUND_PATH: &str = r"sound\fx\wpn\swing\blade2hand\fx_swing_blade2hand_03.wav";
 const IMPACT_SOUND_PATH: &str =
     r"sound\fx\wpn\impact\blade\2hand\fleshdraugr\wpn_impact_blade2hand_fleshdraugr_01.wav";

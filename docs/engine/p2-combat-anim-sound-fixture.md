@@ -60,8 +60,7 @@ time constant pinned in this doc's successor edit.
 
 ## Pinned sound set (Skyrim - Sounds.bsa)
 
-All plain RIFF/WAVE PCM — symphonia/M44 decode as-is, no xWM/`.fuz`
-handling required for the gate:
+The gate uses plain RIFF/WAVE PCM one-shots decoded through the M44 audio path.
 
 | Role | Path (in BSA) | Notes |
 |---|---|---|
@@ -70,11 +69,10 @@ handling required for the gate:
 | Death voice | `sound\fx\npc\draugr\death\npc_draugr_death_02.wav` | mono 44.1 kHz PCM, 195 KB |
 | Hit reaction voice | `sound\fx\npc\draugr\injured\npc_draugr_injured_02.wav` | same family as death, usable for the stagger |
 
-Deliberately out of the gate: `.fuz` voice containers (draugr dialogue
-grunts) and xWM — M44 has no decoder for either, and every sound the gate
-needs exists as plain WAV. SNDR descriptor resolution (the game's
-randomized per-attack sound selection) is likewise out: the gate pins one
-sound per event, wired through `AudioWorld::play_oneshot` directly.
+The gate pins one WAV per event through `AudioWorld::play_oneshot` so its
+sound selection is repeatable. The production audio path also decodes xWMA
+and `.fuz` voice containers. In Skyrim, `SNDR` descriptors drive randomized
+per-attack sound selection.
 
 ## Wiring shape (dependency order)
 

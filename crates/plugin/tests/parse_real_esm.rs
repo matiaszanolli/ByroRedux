@@ -735,8 +735,8 @@ fn skyrim_region_music_resolves_through_musc_and_must() {
     for t in playable.iter().take(3) {
         eprintln!("  sample track: {:?}", t.file);
     }
-    // Census (2026-11-04): 50 MUSC, 258 MUST, 28 RDMO — all 28 resolve to a track, every one authored
-    // `….wav` (and shipped as `.xwm`, which the streaming path cannot decode).
+    // Census (2026-11-04): 50 MUSC, 258 MUST, 28 RDMO. All 28 resolve to authored `.wav`
+    // paths. The runtime music provider resolves those paths to the shipped `.xwm` assets.
     assert_eq!((index.music_types.len(), index.music_tracks.len(), rdmo.len()), (50, 258, 28));
     assert_eq!(musc_hit, rdmo.len(), "every RDMO names a MUSC");
     assert_eq!(playable.len(), rdmo.len(), "every region music type resolves to a track file");

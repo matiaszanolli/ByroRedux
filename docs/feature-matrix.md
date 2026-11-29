@@ -155,10 +155,10 @@ runtime also receives the ambient locomotion inputs described above.
 | Feature | Status |
 |---|---|
 | 3D spatial audio (kira 0.12) | ✓ |
-| BSA sound decode (WAV, OGG Vorbis, MP3, FLAC) | ✓ (combat one-shots use the engine-wide `SoundCache`, which caches decoded paths and misses; voice and script sounds use the byte-budgeted `VoiceSoundCache`) |
+| BSA/BA2 sound decode (WAV, OGG Vorbis, MP3, FLAC, xWMA) | ✓ (combat one-shots use the engine-wide `SoundCache`, which caches decoded paths and misses; voice and script sounds use the byte-budgeted `VoiceSoundCache`) |
 | One-shot sounds + footstep system | ✓ |
 | Looping ambient (tweened stop on despawn) | ✓ |
-| Streaming music (OGG / MP3 / WAV, crossfade) | ✓ |
+| Streaming music (OGG / MP3 / WAV / xWMA, crossfade) | ✓ |
 | Game music controller — Oblivion / FO3 / FNV ([music.md](engine/music.md), Game Music PRD SHIPPED 2026-11-14) | ✓ one directive per layer (movie hold, sting, script, battle, location), shuffled playlists, fades. Location music from Oblivion's cell `XCMT` → region `RDMD` → worldspace `SNAM` categories; FO3/FNV's cell `XCMO` → worldspace `ZNAM` → Default Music; New Vegas audio markers (media sets as day / night layers stacking by depth, the conditional faction's relation lists, `NAM1`'s Faction Not Found and Random options, Dungeon sets with Suspense under tension). Census: source coverage 100 % on all three (ROADMAP music column) |
 | Battle music and stings | ✓ battle sets / Battle Music / Oblivion `Battle\` with intro, outro and recovery (none on Oblivion); FO3/FNV death and level-up stings are the `MUSDeath` / `MUSSuccess` sounds, Oblivion's `Special\death.mp3` / `success.mp3`; a sting stops the music until the next place, combat or script (#6901) |
 | Scripted music (`PlayMusic`, `StreamMusic`, OBSE `Get`/`SetCellMusicType`) | ✓ `PlayMusic` replaces the cell's music, folder-form types included (#6899, #6438); on New Vegas it plays beside an audio marker's music; Oblivion `StreamMusic` keywords and files with the original's cell-change and battle rules (#6903) |
@@ -169,7 +169,7 @@ runtime also receives the ambient locomotion inputs described above.
 | Underwater low-pass (submersion-driven, 900 Hz wet / dry bypass) | ✓ |
 | Water-surface splash + ripple one-shots (WATAL events) | ✓ |
 | Per-material footsteps (FOOT records) | ◐ mechanism shipped (`select_footstep_sound` + surface-material probe); no authored data yet — the FOOT→IPDS material table awaits decode |
-| Skyrim / FO4 music (`MUSC` / `MUST`) | ✗ the tracks ship as xWMA (`.xwm`), which the streaming path cannot decode; Skyrim's `RDMO` → `MUSC` → first `MUST` track resolves (28/28 vanilla regions) but nothing plays — waits on its own PRD (MUS-NG-001, #3816's Skyrim half) |
+| Skyrim SE / FO4 music (`MUSC` / `MUST`) | ◐ authored location and battle music stream shipped `.xwm` tracks, including fallback from authored `.wav` paths. Location precedence is provisional, and authored track conditions and the source coverage census are pending. [Music controller](engine/music.md), [#7416](https://github.com/matiaszanolli/ByroRedux/issues/7416) |
 | Region ambient (REGN) — incidental/loop sounds | ✗ (New Vegas's Incidental media sets are reported Unresolved) |
 
 ---

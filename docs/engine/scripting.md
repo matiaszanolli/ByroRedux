@@ -2045,13 +2045,12 @@ the key, and a `None` clears every type scripts assigned to that reference.
 ### MusicType.Add / Remove (M47.2)
 
 CK *Add - MusicType*: "Adds this music type to the music stack, causing it to start
-playing if it's the highest priority item"; *Remove* takes it off. The engine has no
-music player (the music files are xWMA, which it cannot decode), so the stack has no
-state anyone could observe and `<MusicType>.Add()` / `.Remove()` run as no-ops. They exist
-so the rest of the fragment (the `SetStage` beside a music cue, 66 FO4 fragments) runs.
-The receiver must be a property or variable of the running script declared a `MusicType`
-(checker and runtime share `declares_music_type`), so a script's own `Add()` function is
-not swallowed.
+playing if it's the highest priority item". `MusicType.Remove()` takes it off.
+The checker admits a `MusicType` receiver and the VM resolves it to a known `MUSC`
+before queuing an add or remove request. The music controller selects the highest
+priority request and resolves its authored `MUST` tracks through the streaming
+decoder, including `.xwm` assets. Removing the active request resumes arbitration
+among the remaining script requests, Battle and Location. See [Scripted music](music.md#4-the-script-layer).
 
 ### Script-created references (M47.2)
 
