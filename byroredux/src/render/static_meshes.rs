@@ -598,7 +598,7 @@ fn shader_variant_payload(material_kind: u32, mat: Option<&Material>) -> ShaderV
     //       the iris-centred authored-cubemap reflection,
     //       #5961)
     let stf = mat.and_then(|m| m.shader_type_fields.as_deref());
-    let skin_tint_rgba = if material_kind == 5 {
+    let skin_tint_rgba = if material_kind == byroredux_renderer::MATERIAL_KIND_SKIN_TINT {
         stf.and_then(|f| {
             f.skin_tint_color
                 .map(|c| [c[0], c[1], c[2], f.skin_tint_alpha.unwrap_or(1.0)])
@@ -617,16 +617,16 @@ fn shader_variant_payload(material_kind: u32, mat: Option<&Material>) -> ShaderV
     // `hair_tint_color` passes the albedo through untouched.
     // Vanilla FO4/Skyrim hair always authors the field; this only
     // guards modded / future content that omits it.
-    let hair_tint_rgb = if material_kind == 6 {
+    let hair_tint_rgb = if material_kind == byroredux_renderer::MATERIAL_KIND_HAIR_TINT {
         stf.and_then(|f| f.hair_tint_color).unwrap_or([1.0; 3])
     } else {
         // Non-HairTint kinds never reach the shader's
-        // `materialKind == 6u` branch, so the slot stays zeroed
+        // `MATERIAL_KIND_HAIR_TINT` branch, so the slot stays zeroed
         // exactly as `GpuMaterial::default` leaves it (`hair_tint_*`
         // is a `GpuMaterial` field, not `GpuInstance`).
         [0.0; 3]
     };
-    let sparkle_rgba = if material_kind == 14 {
+    let sparkle_rgba = if material_kind == byroredux_renderer::MATERIAL_KIND_SPARKLE_SNOW {
         stf.and_then(|f| f.sparkle_parameters).unwrap_or([0.0; 4])
     } else {
         [0.0; 4]
@@ -642,7 +642,7 @@ fn shader_variant_payload(material_kind: u32, mat: Option<&Material>) -> ShaderV
         multi_layer_inner_thickness,
         multi_layer_refraction_scale,
         multi_layer_inner_scale,
-    ) = if material_kind == 11 {
+    ) = if material_kind == byroredux_renderer::MATERIAL_KIND_MULTI_LAYER_PARALLAX {
         (
             stf.and_then(|f| f.multi_layer_envmap_strength)
                 .unwrap_or(env_map_scale),

@@ -3662,6 +3662,26 @@ fn material_kind_constants_stay_in_lockstep_across_rust_and_glsl() {
 
     let pairs: &[(&str, u32, u32)] = &[
         (
+            "MATERIAL_KIND_ENVMAP",
+            rust_authoritative::MATERIAL_KIND_ENVMAP,
+            rust_glsl_mirror::MATERIAL_KIND_ENVMAP,
+        ),
+        (
+            "MATERIAL_KIND_SKIN_TINT",
+            rust_authoritative::MATERIAL_KIND_SKIN_TINT,
+            rust_glsl_mirror::MATERIAL_KIND_SKIN_TINT,
+        ),
+        (
+            "MATERIAL_KIND_HAIR_TINT",
+            rust_authoritative::MATERIAL_KIND_HAIR_TINT,
+            rust_glsl_mirror::MATERIAL_KIND_HAIR_TINT,
+        ),
+        (
+            "MATERIAL_KIND_SPARKLE_SNOW",
+            rust_authoritative::MATERIAL_KIND_SPARKLE_SNOW,
+            rust_glsl_mirror::MATERIAL_KIND_SPARKLE_SNOW,
+        ),
+        (
             "MATERIAL_KIND_MULTI_LAYER_PARALLAX",
             rust_authoritative::MATERIAL_KIND_MULTI_LAYER_PARALLAX,
             rust_glsl_mirror::MATERIAL_KIND_MULTI_LAYER_PARALLAX,
@@ -3743,6 +3763,32 @@ fn material_kind_multi_layer_parallax_has_no_raw_literal_call_sites() {
              MATERIAL_KIND_MULTI_LAYER_PARALLAX."
         );
     }
+}
+
+/// #7524 — the CPU packs a variant's payload only for the kind whose branch in
+/// `triangle.frag` reads it, so the shader names every kind it compares with.
+/// Kind 0, the default lit path, is the one number left. `byroredux`'s
+/// `variant_pack_gating_tests` holds the CPU side to the same rule.
+#[test]
+fn triangle_frag_compares_material_kinds_by_name() {
+    let mut compared = 0;
+    for (number, line) in include_str!("../../../shaders/triangle.frag").lines().enumerate() {
+        let code = line.split("//").next().unwrap_or_default();
+        for rest in code.split("materialKind").skip(1) {
+            let rest = rest.trim_start();
+            let Some(operand) = rest.strip_prefix("==").or_else(|| rest.strip_prefix("!=")) else {
+                continue;
+            };
+            let operand = operand.trim_start();
+            compared += 1;
+            assert!(
+                operand.starts_with("MATERIAL_KIND_") || operand.starts_with("0u"),
+                "triangle.frag:{}: compare `materialKind` with a `MATERIAL_KIND_*` name, not `{operand}`",
+                number + 1,
+            );
+        }
+    }
+    assert!(compared > 0, "triangle.frag compares no material kind: this guard reads nothing");
 }
 
 /// #2796 / REN-D16-01 regression. Bloom must run AFTER composite (reading

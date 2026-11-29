@@ -26,6 +26,7 @@ pub use material::{
     BsEffectShaderData, NoLightingFalloff, ShaderTypeFields, TextureRole, TextureSlotContext,
     TextureSlotLayout,
 };
+pub use material::slot_role::bs_lighting;
 
 use crate::scene::NifScene;
 use crate::types::NiTransform;

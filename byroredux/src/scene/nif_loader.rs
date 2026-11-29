@@ -19,6 +19,7 @@ use byroredux_core::ecs::{
 };
 use byroredux_core::math::{Mat4, Quat, Vec3};
 use byroredux_core::string::StringPool;
+use byroredux_nif::import::bs_lighting;
 use byroredux_renderer::{SceneMeshUpload, Vertex, VulkanContext};
 
 use super::mesh_entity::{
@@ -34,11 +35,6 @@ use crate::helpers::add_child;
 
 /// Spawned node entities keyed by NIF node name.
 type NodeByName = std::collections::HashMap<std::sync::Arc<str>, EntityId>;
-
-/// Canonical `BSLightingShaderType::FaceTint` — the numbering
-/// `Material.material_kind` carries after `canonical_shader_type` (FO76 /
-/// Starfield's `BSShaderType155` FaceTint 3 is normalized to this value).
-const MATERIAL_KIND_FACE_TINT: u32 = 4;
 
 /// Apply a per-NPC FaceGen tint texture only to the FaceGen head shape.
 ///
@@ -59,7 +55,7 @@ fn select_facegen_diffuse(
     diffuse_override: Option<&str>,
     material_kind: u32,
 ) -> Option<String> {
-    if material_kind == MATERIAL_KIND_FACE_TINT {
+    if material_kind == bs_lighting::FACE_TINT {
         diffuse_override.map(str::to_owned).or(authored)
     } else {
         authored
@@ -823,9 +819,7 @@ mod embedded_player_hierarchy_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        loose_asset_path, parse_import_and_merge, select_facegen_diffuse, MATERIAL_KIND_FACE_TINT,
-    };
+    use super::{bs_lighting, loose_asset_path, parse_import_and_merge, select_facegen_diffuse};
     use crate::asset_provider::TextureProvider;
     use byroredux_core::animation::AnimationClipRegistry;
     use byroredux_core::ecs::World;
@@ -899,7 +893,7 @@ mod tests {
         // generic race texture.
         let cases = [
             (
-                MATERIAL_KIND_FACE_TINT,
+                bs_lighting::FACE_TINT,
                 r"textures\actors\character\male\malehead.dds",
                 FACE_TINT,
             ),
@@ -936,7 +930,7 @@ mod tests {
     #[test]
     fn face_tint_keeps_authored_diffuse_without_override() {
         assert_eq!(
-            select_facegen_diffuse(Some("head.dds".to_owned()), None, MATERIAL_KIND_FACE_TINT,)
+            select_facegen_diffuse(Some("head.dds".to_owned()), None, bs_lighting::FACE_TINT)
                 .as_deref(),
             Some("head.dds"),
         );
@@ -945,7 +939,7 @@ mod tests {
     #[test]
     fn face_tint_override_can_supply_missing_authored_diffuse() {
         assert_eq!(
-            select_facegen_diffuse(None, Some(FACE_TINT), MATERIAL_KIND_FACE_TINT).as_deref(),
+            select_facegen_diffuse(None, Some(FACE_TINT), bs_lighting::FACE_TINT).as_deref(),
             Some(FACE_TINT),
         );
     }

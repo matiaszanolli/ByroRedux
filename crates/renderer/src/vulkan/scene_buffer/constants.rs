@@ -401,9 +401,13 @@ pub const INSTANCE_FLAG_TERRAIN_PATCH: u32 = 1 << 11;
 /// (see #344). The high range (100..) is reserved for kinds the
 /// engine classifies itself from heuristics against the NIF material.
 ///
-/// `MultiLayerParallax` (11) is the one low-range value with its own
-/// named constant here: unlike the other verbatim-forwarded shader
-/// types, it is also consulted by RT classification logic
+/// A low-range value gets a named constant here when more than one place
+/// has to agree on it: the CPU payload pack and `triangle.frag`'s ladder
+/// read envmap, skin tint, hair tint, sparkle snow, multi-layer parallax
+/// and eye envmap (#7524). The numbering is the NIF importer's canonical
+/// one (`slot_role::bs_lighting`), which `byroredux` pins equal.
+///
+/// `MultiLayerParallax` (11) is also consulted by RT classification logic
 /// (`context::draw::is_refractive_glass`,
 /// `acceleration::predicates::shadow_mask_for_instance`) alongside the
 /// high-range engine-classified kinds below, so it needs the same
@@ -411,6 +415,21 @@ pub const INSTANCE_FLAG_TERRAIN_PATCH: u32 = 1 << 11;
 /// previously hand-copied as a local `const ... = 11` at four
 /// independent sites (three Rust, one raw `11u` in triangle.frag).
 pub const MATERIAL_KIND_MULTI_LAYER_PARALLAX: u32 = 11;
+
+/// BSLightingShaderProperty type 1 — environment map. `triangle.frag`
+/// takes it, beside a bound cubemap, as an explicit environment.
+pub const MATERIAL_KIND_ENVMAP: u32 = 1;
+
+/// BSLightingShaderProperty type 5 — skin tint (`skin_tint_*`).
+pub const MATERIAL_KIND_SKIN_TINT: u32 = 5;
+
+/// BSLightingShaderProperty type 6 — hair tint (`hair_tint_*`). The shader
+/// multiplies albedo by the payload, so a CPU pack that gated on another
+/// value would draw hair black.
+pub const MATERIAL_KIND_HAIR_TINT: u32 = 6;
+
+/// BSLightingShaderProperty type 14 — sparkle snow (`sparkle_*`).
+pub const MATERIAL_KIND_SPARKLE_SNOW: u32 = 14;
 
 /// BSLightingShaderProperty type 16 — EyeEnvmap (#5961). The packed
 /// `eye_left/right_center` + `eye_cubemap_scale` fields reach

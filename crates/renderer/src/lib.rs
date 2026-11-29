@@ -53,9 +53,10 @@ pub use vulkan::presentation::ImageSpaceModifier;
 pub use vulkan::render_debug::{RenderDebugMode, SelectedRayProbeResult};
 pub use vulkan::sky_cube::SKY_GROUND_ALBEDO;
 pub use vulkan::scene_buffer::{
-    GpuLight, MATERIAL_KIND_EFFECT_SHADER, MATERIAL_KIND_EYE_ENVMAP,
-    MATERIAL_KIND_FIRE_REFRACTION, MATERIAL_KIND_GLASS, MATERIAL_KIND_NO_LIGHTING,
-    MAX_MATERIALS, sort_lights_by_priority_with_ids,
+    GpuLight, MATERIAL_KIND_EFFECT_SHADER, MATERIAL_KIND_ENVMAP, MATERIAL_KIND_EYE_ENVMAP,
+    MATERIAL_KIND_FIRE_REFRACTION, MATERIAL_KIND_GLASS, MATERIAL_KIND_HAIR_TINT,
+    MATERIAL_KIND_MULTI_LAYER_PARALLAX, MATERIAL_KIND_NO_LIGHTING, MATERIAL_KIND_SKIN_TINT,
+    MATERIAL_KIND_SPARKLE_SNOW, MAX_MATERIALS, sort_lights_by_priority_with_ids,
 };
 pub use vulkan::upscaling::{
     FrameExtentSet, FsrQuality, RendererConfig, UpscalerMode, VolumetricsConfig,

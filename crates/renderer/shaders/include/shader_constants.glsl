@@ -281,7 +281,11 @@
 
 // Material kind enum (`GpuMaterial.materialKind`).
 // Authoritative values: scene_buffer/constants.rs. #1401.
+#define MATERIAL_KIND_ENVMAP 1u
+#define MATERIAL_KIND_SKIN_TINT 5u
+#define MATERIAL_KIND_HAIR_TINT 6u
 #define MATERIAL_KIND_MULTI_LAYER_PARALLAX 11u
+#define MATERIAL_KIND_SPARKLE_SNOW 14u
 #define MATERIAL_KIND_EYE_ENVMAP 16u
 // Decal slots per material — the GpuMaterial decal quartet (#5848)
 #define MATERIAL_DECAL_SLOTS 4u

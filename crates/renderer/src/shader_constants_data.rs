@@ -1177,10 +1177,9 @@ pub const TERRAIN_PATCH_READBACK_WORDS: u32 = 2 * TERRAIN_PATCH_EDGE_SAMPLES + 4
 
 // Material kind enum (GpuMaterial.materialKind).
 // Authoritative Rust-side values live in `scene_buffer/constants.rs`. #1401.
-// MULTI_LAYER_PARALLAX is the one low-range (NIF-forwarded shader_type)
-// value mirrored here too — see its doc comment in constants.rs (#2770 /
-// REN-D1-03) for why it needs the same GLSL lockstep as the high-range
-// engine-classified kinds below.
+// The low-range (NIF-forwarded shader_type) values triangle.frag branches
+// on are mirrored here too (#2770 / REN-D1-03, #7524): they need the same
+// GLSL lockstep as the high-range engine-classified kinds below.
 /// Decal slots per material — four named `GpuMaterial` fields
 /// (`decalMap0Index`..`decalMap3Index`) built from the four decal indices,
 /// matching `MaterialTextureSet::decals: [T; 4]` and the NIF importer's
@@ -1189,7 +1188,11 @@ pub const TERRAIN_PATCH_READBACK_WORDS: u32 = 2 * TERRAIN_PATCH_EDGE_SAMPLES + 4
 /// the count exists once per side of the shader boundary (#5848, the
 /// #3879 lockstep class one level down).
 pub const MATERIAL_DECAL_SLOTS: u32 = 4;
+pub const MATERIAL_KIND_ENVMAP: u32 = 1;
+pub const MATERIAL_KIND_SKIN_TINT: u32 = 5;
+pub const MATERIAL_KIND_HAIR_TINT: u32 = 6;
 pub const MATERIAL_KIND_MULTI_LAYER_PARALLAX: u32 = 11;
+pub const MATERIAL_KIND_SPARKLE_SNOW: u32 = 14;
 /// BSLightingShaderProperty type 16 — the eye environment map (#5961).
 /// The iris-centred reflection reads the material's authored cubemap
 /// (`envMapIndex`, the shader's EnvMap texture slot) with the reflection
@@ -3206,7 +3209,11 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     HeaderLine::Blank,
     HeaderLine::Comment("Material kind enum (`GpuMaterial.materialKind`)."),
     HeaderLine::Comment("Authoritative values: scene_buffer/constants.rs. #1401."),
+    shader_define!(Uint MATERIAL_KIND_ENVMAP),
+    shader_define!(Uint MATERIAL_KIND_SKIN_TINT),
+    shader_define!(Uint MATERIAL_KIND_HAIR_TINT),
     shader_define!(Uint MATERIAL_KIND_MULTI_LAYER_PARALLAX),
+    shader_define!(Uint MATERIAL_KIND_SPARKLE_SNOW),
     shader_define!(Uint MATERIAL_KIND_EYE_ENVMAP),
     HeaderLine::Comment("Decal slots per material — the GpuMaterial decal quartet (#5848)"),
     shader_define!(Uint MATERIAL_DECAL_SLOTS),

@@ -288,3 +288,38 @@ fn non_effect_kind_emits_identity_falloff_even_when_material_has_it() {
          regardless of Material.effect_falloff content"
     );
 }
+
+/// #7524 — the renderer's kind numbers (what the shader is compiled with) are
+/// the numbers the NIF importer writes into `Material::material_kind`.
+#[test]
+fn renderer_material_kinds_match_the_importers_numbering() {
+    use byroredux_nif::import::bs_lighting;
+    assert_eq!(byroredux_renderer::MATERIAL_KIND_SKIN_TINT, bs_lighting::SKIN_TINT);
+    assert_eq!(byroredux_renderer::MATERIAL_KIND_HAIR_TINT, bs_lighting::HAIR_TINT);
+    assert_eq!(byroredux_renderer::MATERIAL_KIND_MULTI_LAYER_PARALLAX, bs_lighting::MULTI_LAYER_PARALLAX);
+    assert_eq!(byroredux_renderer::MATERIAL_KIND_EYE_ENVMAP, bs_lighting::EYE_ENVMAP);
+}
+
+/// #7524 — the payload pack gates on named kinds, as `triangle.frag` does
+/// (`triangle_frag_compares_material_kinds_by_name`).
+#[test]
+fn static_mesh_pack_compares_material_kinds_by_name() {
+    let mut compared = 0;
+    for (number, line) in include_str!("static_meshes.rs").lines().enumerate() {
+        let code = line.split("//").next().unwrap_or_default();
+        for rest in code.split("material_kind").skip(1) {
+            let rest = rest.trim_start();
+            let Some(operand) = rest.strip_prefix("==").or_else(|| rest.strip_prefix("!=")) else {
+                continue;
+            };
+            compared += 1;
+            assert!(
+                !operand.trim_start().starts_with(|c: char| c.is_ascii_digit()),
+                "static_meshes.rs:{}: compare `material_kind` with a `MATERIAL_KIND_*` name: {}",
+                number + 1,
+                line.trim(),
+            );
+        }
+    }
+    assert!(compared > 0, "static_meshes.rs compares no material kind: this guard reads nothing");
+}

@@ -1701,7 +1701,7 @@ void main() {
     //
     // Already dispatched elsewhere by data presence (no ladder entry):
     //   · 1  Envmap       — `mat.envMapIndex != 0u || mat.materialKind
-    //                       == 1u` (the explicit-environment gate in the
+    //                       == MATERIAL_KIND_ENVMAP` (the explicit-environment gate in the
     //                       reflection block); the strength rides in
     //                       `mat.multiLayerEnvmapStrength`, which the CPU
     //                       pack fills from `env_map_scale` for every kind
@@ -1715,20 +1715,20 @@ void main() {
     // whose trailing payload (`skinTint*`, `hairTint*`, `sparkle*`,
     // `multiLayer*`, `eyeLeftCenter*`, …) can't be derived from
     // textures and must ride on GpuInstance. See plan in issue #562.
-    if (mat.materialKind == 5u) {
+    if (mat.materialKind == MATERIAL_KIND_SKIN_TINT) {
         // SkinTint — multiply albedo by the authored tint color,
         // weighted by `skinTintA` so an alpha of 0 cleanly disables
         // the tint (identity = texture). FO76's `Fo76SkinTint` ships
         // a real alpha; pre-FO76 Skyrim `SkinTint` fills alpha=1.0.
         vec3 skinTint = vec3(mat.skinTintR, mat.skinTintG, mat.skinTintB);
         albedo = mix(albedo, albedo * skinTint, mat.skinTintA);
-    } else if (mat.materialKind == 6u) {
+    } else if (mat.materialKind == MATERIAL_KIND_HAIR_TINT) {
         // HairTint — unconditional albedo multiply by the authored
         // hair color. No alpha field; author-set zero means
         // intentional black-out (never seen in vanilla).
         vec3 hairTint = vec3(mat.hairTintR, mat.hairTintG, mat.hairTintB);
         albedo *= hairTint;
-    } else if (mat.materialKind == 14u) {
+    } else if (mat.materialKind == MATERIAL_KIND_SPARKLE_SNOW) {
         // SparkleSnow — hash-driven glint overlay on top of the snow
         // albedo. `sparkleRGB` is the glint color (author-authored;
         // typical `(1, 1, 1)`), `sparkleIntensity` scales the overall
@@ -3200,7 +3200,7 @@ void main() {
     bool isEyeEnvmap = mat.materialKind == MATERIAL_KIND_EYE_ENVMAP
         && hasAuthoredCubemap && mat.eyeCubemapScale > 0.0;
     bool hasExplicitEnvironment =
-        hasAuthoredCubemap || mat.materialKind == 1u;
+        hasAuthoredCubemap || mat.materialKind == MATERIAL_KIND_ENVMAP;
     // Eyes are served exclusively by the iris-centred authored-cube branch
     // below — vanilla eye shading never scene-reflects, and letting both
     // run would stack a surface-point RT reflection on top of it.
@@ -5236,7 +5236,7 @@ void main() {
     // SMM-OPA-003 — a bound opacity map is authored opacity, not the noisy
     // colour-texture alpha this rule guards against: the material blends by it.
     bool coverageOnlyBlend = isAlphaBlend && !isGlass
-        && renderLayer != RENDER_LAYER_DECAL && mat.materialKind != 6u
+        && renderLayer != RENDER_LAYER_DECAL && mat.materialKind != MATERIAL_KIND_HAIR_TINT
         && mat.opacityMapIndex == 0u;
     if (coverageOnlyBlend) {
         finalAlpha = clamp(mat.materialAlpha, 0.0, 1.0);
