@@ -126,14 +126,6 @@ pub enum TargetSurface {
     Absent,
 }
 
-/// What a script that opens an absent menu gets (PRD §3.0 S4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AbsentFallback {
-    Placeholder,
-    Recorded,
-    Declined,
-}
-
 /// The surface an open menu has right now (PRD §3.0).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuSurface {
@@ -143,8 +135,11 @@ pub enum MenuSurface {
     MenuXml { path: String },
     /// S3: an engine-native page.
     Native { page: String },
-    /// S4: none.
-    Absent { fallback: AbsentFallback },
+    /// S4: none. The registry holds one only for a request it records (`ui.open`), so it
+    /// reports `fallback=recorded`. A script-opened absent menu never enters the registry:
+    /// `script.requests` or the VM's own handling reports its fallback (ui.md, "Script-opened
+    /// menus").
+    Absent,
 }
 
 impl fmt::Display for MenuSurface {
@@ -153,14 +148,7 @@ impl fmt::Display for MenuSurface {
             Self::Movie { path, profile } => write!(f, "movie {path} profile={profile}"),
             Self::MenuXml { path } => write!(f, "menuxml {path}"),
             Self::Native { page } => write!(f, "native {page}"),
-            Self::Absent { fallback } => {
-                let fallback = match fallback {
-                    AbsentFallback::Placeholder => "placeholder",
-                    AbsentFallback::Recorded => "recorded",
-                    AbsentFallback::Declined => "declined",
-                };
-                write!(f, "absent fallback={fallback}")
-            }
+            Self::Absent => f.write_str("absent fallback=recorded"),
         }
     }
 }

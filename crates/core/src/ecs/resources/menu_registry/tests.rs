@@ -227,3 +227,24 @@ fn script_functions_resolve_to_the_inventory_menu() {
     assert_eq!(named(MenuGame::Oblivion, "ShowBirthsignMenu").and_then(|(_, code)| code), Some(1029));
     assert_eq!(named(MenuGame::Skyrim, "NotAMenuFunction"), None);
 }
+
+/// #7521 — `ui.open` opens an `S3:<page>` target through [`NativeMenu::from_page`], so every
+/// page name a Phase 0 inventory gives has to parse. An absent menu reports the one fallback the
+/// registry produces.
+#[test]
+fn every_inventory_native_page_parses_and_an_absent_menu_reports_recorded() {
+    let mut pages = 0;
+    for game in ALL_GAMES {
+        for menu in tables::table(game).menus() {
+            for surface in [&menu.target, &menu.fallback] {
+                if let TargetSurface::Native(page) = surface {
+                    let parsed = NativeMenu::from_page(page);
+                    assert_eq!(parsed.map(NativeMenu::page), Some(page.as_str()), "{}: {}", game.label(), menu.name);
+                    pages += 1;
+                }
+            }
+        }
+    }
+    assert!(pages > 0, "no inventory row names a native page");
+    assert_eq!(MenuSurface::Absent.to_string(), "absent fallback=recorded");
+}

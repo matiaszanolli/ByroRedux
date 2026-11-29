@@ -903,6 +903,10 @@ MenuXml input parts are Phases 2 and 3. Evidence is in `docs/data/game-ui/`
   page, with no fallback. Papyrus menu functions the VM does not run yet (`ShowGiftMenu`,
   `ShowTrainingMenu`, `OpenInventory`, `ShowSPECIALMenu`) still decline their
   script.
+  **Gap against PRD §3.0:** `ui.menus` reports only `surface=absent
+  fallback=recorded`, for a menu `ui.open` opened with no surface. A
+  script-opened absent menu is not a registry entry, so `fallback=placeholder`
+  and `fallback=declined` are never reported there (#7521).
 - **Menu events** (GUI-EVT-001/002, #6668). Every opening and closing the
   registry makes (`open`, `close`, and a publish that drops a menu) leaves a
   `MenuTransition` under the table's spelling, at most 256 between drains.

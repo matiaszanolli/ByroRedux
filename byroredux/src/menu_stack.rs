@@ -18,7 +18,7 @@
 
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::resources::menu_registry::{
-    AbsentFallback, MenuFlags, MenuGame, MenuRegistry, MenuSurface, NativeMenu, TargetSurface,
+    MenuFlags, MenuGame, MenuRegistry, MenuSurface, NativeMenu, TargetSurface,
 };
 use byroredux_core::ecs::World;
 use byroredux_native_ui::GameMenuPage;
@@ -270,7 +270,7 @@ impl App {
             open.extend(movie_menus(&registry, self.ui.manager.as_ref()));
             // M48 GUI-PAGE-004 / Q1 — the menus on their own MenuXml documents (S2), in opening order.
             open.extend(self.ui.menu_documents.iter().map(|document| (document.name.clone(), MenuSurface::MenuXml { path: document.document.clone() })));
-            open.extend(absent.into_iter().map(|name| (name, MenuSurface::Absent { fallback: AbsentFallback::Recorded })));
+            open.extend(absent.into_iter().map(|name| (name, MenuSurface::Absent)));
             registry.publish(open);
             let movies = self.ui.manager.as_ref().is_some_and(|manager| !manager.is_empty());
             registry.set_movie_devices(if movies { UiManager::device_count() } else { 0 });
@@ -396,10 +396,10 @@ impl App {
     /// Open a native page by its Phase 0 name. Only the pages the player opens directly can be
     /// opened bare; the others need the game action that feeds them.
     fn open_native_page(&mut self, name: &str, page: &str) -> Result<String, String> {
-        match page {
-            "Inventory" => self.open_inventory_menu(),
-            "Pause" if !self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible) => self.toggle_game_menu(),
-            "Pause" => {}
+        match NativeMenu::from_page(page) {
+            Some(NativeMenu::Inventory) => self.open_inventory_menu(),
+            Some(NativeMenu::Pause) if !self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible) => self.toggle_game_menu(),
+            Some(NativeMenu::Pause) => {}
             _ => return Err(format!("ui.open: {name}'s native page ({page}) opens from its game action, not bare")),
         }
         Ok(format!("ui.open: {name} opened on the native {page} page"))
@@ -464,7 +464,7 @@ impl App {
             }
             MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_dialogue::DIALOGUE_MENU_CODE) => self.leave_open_dialogue(),
             MenuSurface::MenuXml { .. } => return Err(format!("ui.close: {name} is the MenuXml HUD; hide it with hud.off")),
-            MenuSurface::Absent { .. } => {
+            MenuSurface::Absent => {
                 if let Some(mut requests) = self.world.try_resource_mut::<MenuRequests>() {
                     requests.absent.retain(|open| !open.eq_ignore_ascii_case(&entry.name));
                 }
