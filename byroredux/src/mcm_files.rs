@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use byroredux_core::atomic_file;
 use byroredux_scripting::mcm::helper::settings::HelperFiles;
 use byroredux_scripting::mcm::helper::McmHelperStore;
 
@@ -70,15 +71,13 @@ impl HelperFiles for McmFiles {
 /// The profile's hotkey bindings (slice 4b), beside its mods' `<mod>.ini` files.
 const BINDINGS_FILE: &str = "keybinds.json";
 
-/// Write `text` beside `path` and rename it over, so a crash never leaves half a file.
+/// Create the profile directory on first write and durably replace its file.
 fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let extension = path.extension().map_or(String::new(), |ext| ext.to_string_lossy().into_owned());
-    let partial = path.with_extension(format!("{extension}.partial"));
-    std::fs::write(&partial, text)?;
-    std::fs::rename(&partial, path)
+    let temp_path = atomic_file::atomic_temp_path(path);
+    atomic_file::atomic_write(path, &temp_path, text.as_bytes())
 }
 
 /// A name usable as one path component: separators and characters Windows refuses become `_`.
@@ -314,10 +313,26 @@ mod tests {
         assert!(files.profile_settings("Frost").is_none());
         files.write_profile_settings("Frost", "[Main]\niLevel=3\n").unwrap();
         assert_eq!(files.profile_settings("Frost").as_deref(), Some(&b"[Main]\niLevel=3\n"[..]));
-        assert!(!dir.path().join("mcm/skyrim/default/Frost.ini.partial").exists(), "the partial file was renamed over");
         assert!(files.profile_registrations().is_none());
         files.write_profile_registrations("{}\n").unwrap();
         assert_eq!(files.profile_registrations().as_deref(), Some(&b"{}\n"[..]));
         assert!(dir.path().join("mcm/skyrim/default/keybinds.json").is_file());
+        assert_eq!(std::fs::read_dir(&files.profile_dir).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn profile_writes_use_the_shared_durable_writer() {
+        atomic_file::assert_no_clobber_fallback(include_str!("mcm_files.rs"));
+    }
+
+    #[test]
+    fn failed_profile_replace_cleans_up_the_staged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("settings.ini");
+        std::fs::create_dir(&blocked).unwrap();
+
+        assert!(write_atomically(&blocked, "[Main]\niLevel=3\n").is_err());
+        assert!(blocked.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

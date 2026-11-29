@@ -2447,3 +2447,31 @@ fn no_production_source_names_the_closed_pre_avif_resolver_as_a_blocker() {
         found.join("\n")
     );
 }
+
+/// Keep production file replacement on the shared durability path (#7483).
+#[test]
+fn production_file_replacement_uses_the_shared_atomic_writer() {
+    use byroredux_core::source_scan::{strip_comments, strip_test_modules};
+
+    let rename = concat!("fs::", "rename");
+    let mut found = Vec::new();
+    for root in production_scan_roots(false) {
+        visit_workspace_rs_files(&root, &mut |path, contents| {
+            if is_test_source(path)
+                || path.ends_with("crates/core/src/atomic_file.rs")
+                || !contents.contains(rename)
+            {
+                return;
+            }
+            let production = strip_comments(&strip_test_modules(contents));
+            if production.split(rename).skip(1).any(|tail| tail.trim_start().starts_with('(')) {
+                found.push(path.display().to_string());
+            }
+        });
+    }
+    assert!(
+        found.is_empty(),
+        "use atomic_file::atomic_write for production file replacement (#7483):\n{}",
+        found.join("\n")
+    );
+}
