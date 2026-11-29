@@ -85,9 +85,13 @@ impl Vm<'_> {
 
     /// The worn item `mask` selects: the lowest inventory entry among those whose slot bit is in the mask.
     fn worn_form(&self, actor: byroredux_core::ecs::EntityId, mask: u32) -> Option<u32> {
-        let slots = self.world.get::<EquipmentSlots>(actor)?;
+        // #7468 — the `EquipmentSlots` guard is dropped before `Inventory` is taken: the pair is taken through
+        // `query_2_mut_mut`, in `TypeId` order, so no read may overlap the two by hand (as `get_equipped`, #3580).
+        let first = {
+            let slots = self.world.get::<EquipmentSlots>(actor)?;
+            (0u8..32).filter(|bit| mask & (1 << bit) != 0).filter_map(|bit| slots.at(bit)).min_by_key(|index| index.0)?
+        };
         let inventory = self.world.get::<Inventory>(actor)?;
-        let first = (0u8..32).filter(|bit| mask & (1 << bit) != 0).filter_map(|bit| slots.at(bit)).min_by_key(|index| index.0)?;
         inventory.get(first).map(|stack| stack.base_form_id).filter(|form| *form != 0)
     }
 

@@ -748,6 +748,12 @@ reversed pair aborts a debug build as soon as both sites have run (#7365).
 | `ActorValues` | `ActorValueNames` | `read_caster` (`crates/scripting/src/player_cast.rs`) resolves names while its `ActorValues` guard is held; the reverse, `reset_health` holding the names across `clear_actor_value_damage`, was the cycle #7063 closed. |
 | `FormIdComponent` | `FormIdPool` | Storage first, then the pool; a gather that held the pool across a `FormIdComponent` query closed the reverse cycle. |
 
+**Never overlapped by hand.** `Inventory` / `EquipmentSlots` has no fixed
+direction: its writers take it through `query_2_mut_mut`, which orders by
+`TypeId`, and `TypeId` order moves with the unified feature set. A read copies
+what it needs from one and drops that guard before taking the other (#3580,
+#7468).
+
 Two properties make a violation cheap to miss and expensive to hit:
 
 - Exclusive systems can invert the order and never deadlock, because no two

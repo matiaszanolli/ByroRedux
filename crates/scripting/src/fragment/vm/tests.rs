@@ -8997,6 +8997,10 @@ fn skse_actor_equipment_reads_answer_from_the_worn_slots() {
             );
         }
     }
+    // #7468 — the fragment `EquipItem` arm takes this pair through `query_2_mut_mut`, in `TypeId` order. Recording
+    // that order first makes a native that overlaps the pair the other way fail here under the lock-order detector,
+    // in whichever feature set hashes it that way, without needing another test to have run.
+    drop(world.query_2_mut_mut::<Inventory, EquipmentSlots>());
     world.resource_mut::<QuestStageState>().set_stage(Q, 10);
     crate::fragment::quest_fragment_dispatch_system(&world);
     assert_eq!(quest_property(&world, "Results"), Some(1_111_111.0), "every read answered");

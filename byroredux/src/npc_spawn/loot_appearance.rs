@@ -628,15 +628,17 @@ pub(crate) fn reconcile_worn_gear(world: &World, wearer: EntityId) {
 /// no `Inventory` — the slots cannot say what is worn, which is not the
 /// same as "nothing is worn".
 fn equipped_forms(world: &World, wearer: EntityId) -> Option<Vec<u32>> {
-    let equipment = world.get::<EquipmentSlots>(wearer)?;
-    let inventory = world.get::<Inventory>(wearer)?;
-    let mut forms: Vec<u32> = Vec::new();
-    for stack in equipment
+    // #7468 — copy the occupied rows and drop `EquipmentSlots` before taking `Inventory`: the pair is taken through
+    // `query_2_mut_mut`, in `TypeId` order, so no read may overlap the two by hand.
+    let occupied: Vec<_> = world
+        .get::<EquipmentSlots>(wearer)?
         .occupants
         .iter()
         .filter_map(|slot| *slot)
-        .filter_map(|index| inventory.get(index))
-    {
+        .collect();
+    let inventory = world.get::<Inventory>(wearer)?;
+    let mut forms: Vec<u32> = Vec::new();
+    for stack in occupied.into_iter().filter_map(|index| inventory.get(index)) {
         if stack.count > 0 && !forms.contains(&stack.base_form_id) {
             forms.push(stack.base_form_id);
         }
@@ -2175,6 +2177,9 @@ mod tests {
     #[test]
     fn equipped_forms_reads_live_slots_and_distinguishes_unreadable() {
         let (mut world, wearer) = wearer_with_slots(&[0xAAA, 0xBBB]);
+        // #7468 — this pair is taken through `query_2_mut_mut`, in `TypeId` order. Recording this build's order
+        // first makes the lock-order detector fail the gather if it nests the two the other way.
+        drop(world.query_2_mut_mut::<Inventory, EquipmentSlots>());
         assert_eq!(equipped_forms(&world, wearer), Some(vec![0xAAA, 0xBBB]));
 
         world.get_mut::<EquipmentSlots>(wearer).unwrap().unequip(1);
