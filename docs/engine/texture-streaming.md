@@ -729,8 +729,8 @@ what exercises the eviction order. At `3f2bed575`, Skyrim at 30 MiB failed
 with a peak of 31.8 MiB (1.06) in all six runs, three of them with the
 reservation alone (`78c95f40c`): the unbudgeted first pass of §7.1.
 
-**A10** is not met. `p5-soak.sh fnv`, streaming on at a pinned 96 MiB, with
-the probe now on peak resident bytes:
+**A10** was not met on 2026-11-26. `p5-soak.sh fnv`, streaming on at a pinned
+96 MiB, with the probe now on peak resident bytes:
 
 - First 30-minute run: stopped at cycle 2, "door prompt missing", with the
   restored view pitched down at another body.
@@ -745,5 +745,18 @@ the probe now on peak resident bytes:
   session-peak resident 38.0 MiB against the 96 MiB budget, no eviction and
   no decline. The pin does not bind on this route, so the probe checks the
   limit without pressure. A short run is not the gate of record.
+
+**A10** passed on 2026-11-29: the same soak, release build of `042bdf374` plus
+the changes later committed as `a906dbdea`, `5bde9f0db` and `04cb836a6`.
+30 minutes, 70 cycles, 70 quicksaves and door transitions, session-peak
+resident 40.9 MiB on the 96 MiB budget. It is one run, with no streaming-off
+control beside it, and why 2026-11-26 differed was not investigated.
+
+- The memory gate was lenient in this run. The cycle-3 warm-up read
+  (2 333 MiB) fell on an early plateau, so the limit was 3 499 MiB. The peak,
+  2 387 MiB at cycle 1, is also under the 3 055 MiB limit of the failed run.
+- RSS still rose later. It fell to 1 354 MiB at cycle 6. Ten-cycle means were
+  1 634 MiB (cycles 11-20), 1 828, 1 999, 1 855, 1 943 and 2 099 (cycles
+  61-70), and the last cycle read 2 168 MiB, 1.60 times the cycle-6 reading.
 
 **Not run:** Starfield A7 and A8.

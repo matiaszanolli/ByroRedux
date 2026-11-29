@@ -180,7 +180,7 @@ last checked cost against it); re-run `scripts/m-light-baselines.sh` before citi
 
 ### Texture streaming (M39)
 
-Streaming off → on, release build, RTX 4070 Ti, measured 2026-11-04 (Starfield 2026-11-05); settle is the on arm. The A8 column was re-measured on 2026-11-25 (`612bb68a8`, after #7417) as session-peak resident ÷ budget; Starfield's has not been re-run and is a reading, not a peak, under the earlier eviction code. A10 is not met: its 30-minute soak fails the script's memory-growth gate, as the streaming-off control does; a 10-minute run peaked at 38.0 MiB resident on a 96 MiB budget. Open: Starfield A7 and A8, A10, A11, A9 (#6632) and the default flip. [PRD](docs/prd/texture-streaming.md) · [run record](docs/engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
+Streaming off → on, release build, RTX 4070 Ti, measured 2026-11-04 (Starfield 2026-11-05); settle is the on arm. The A8 column was re-measured on 2026-11-25 (`612bb68a8`, after #7417) as session-peak resident ÷ budget; Starfield's has not been re-run and is a reading, not a peak, under the earlier eviction code. A10 passed one 30-minute soak on 2026-11-29 (70 cycles, peak 40.9 MiB resident on a 96 MiB budget); engine memory still rose in later cycles, and both arms failed the memory-growth gate on 11-26. Open: Starfield A7 and A8, A11, A9 (#6632) and the default flip. [PRD](docs/prd/texture-streaming.md) · [run record](docs/engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
 | Scene | Resident MiB | Floor-ready ms | Settle ms | A8 budget → peak MiB (ratio) |
 |---|---:|---:|---:|---|
