@@ -2,10 +2,12 @@
 //! `SetPCSleepHours`, `PlayMusic` and `EssentialDeathReload`. (`PushActorAway` and `ForceFlee` have their
 //! own systems, [`super::knockdown`] and [`super::flee`].)
 
+use super::locomotion::facing;
 use byroredux_core::ecs::components::{ActorVitals, Dead, GlobalTransform, Inventory, ItemInstanceId, Transform};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::Component;
 use byroredux_core::ecs::{EntityId, World};
+#[cfg(test)]
 use byroredux_core::math::Quat;
 use byroredux_plugin::esm::records::ItemKind;
 use byroredux_scripting::obscript_more::{PendingSleep, ReloadRequest, ResetInventoryRequest, UseWeaponRequest};
@@ -29,11 +31,6 @@ const PATIENCE_SECS: f32 = 10.0;
 
 impl Component for UseWeaponRun {
     type Storage = SparseSetStorage<Self>;
-}
-
-/// The yaw that points an actor's forward (-Z) along the horizontal direction `(dx, dz)`.
-pub(crate) fn facing(dx: f32, dz: f32) -> Quat {
-    Quat::from_rotation_y((-dx).atan2(-dz))
 }
 
 /// `UseWeapon`: the actor turns to its target and uses the weapon on it `shots` times — a ranged weapon

@@ -56,6 +56,8 @@ use byroredux_core::ecs::components::{
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::{Quat, Vec3};
 
+use super::locomotion::facing;
+
 use crate::components::{SandboxSitClip, SeatReservations};
 
 /// Fallback max distance (world units) an actor claims a seat from the
@@ -98,28 +100,24 @@ pub(crate) fn is_sit_marker(m: &FurnitureMarker) -> bool {
 /// **Facing.** Skyrim+/FO4 markers carry a radian `heading` about +Z
 /// (`heading_z_radians`). Legacy Oblivion/FO3/FNV markers carry only an
 /// `Orientation` ushort that indexes `furnituremarkerNN.nif` (undecoded), so
-/// legacy facing is derived geometrically: the actor faces from the marker
-/// toward the furniture centre — the seating direction for tables/counters
-/// (each seat around a table faces its middle). In furniture-local space that
-/// direction is `normalize(-offset.xz)`; the model's forward is `+Z`, so the
-/// local yaw is `atan2(-offset.x, -offset.z)`, and `compose` maps it to world
-/// via `furn.rotation`. Inheriting the furniture's own rotation (the M42.0
-/// approximation) sat actors 90° sideways on the chair. Degenerate near-zero
-/// XZ (marker at the furniture pivot) → inherit furniture facing. The exact
-/// per-marker `Orientation` decode is deferred to Phase C.
+/// legacy facing points the actor's local `-Z` from the marker toward the
+/// furniture centre. The legacy parked sit clip is aligned to that facing
+/// when loaded (#7485). `compose` rotates this direction into world space.
+/// A marker at the pivot inherits the furniture's yaw. Exact legacy
+/// `Orientation` decoding remains a Phase C follow-up.
 pub(crate) fn seat_world_transform(furn: &GlobalTransform, m: &FurnitureMarker) -> GlobalTransform {
     let mut seat_local = Vec3::from_array(m.local_offset);
     if m.heading_z_radians.is_some() && m.kind == FurnitureMarkerKind::Sit {
         seat_local.y = 0.0;
     }
-    let facing = match m.heading_z_radians {
+    let rotation = match m.heading_z_radians {
         Some(h) => Quat::from_rotation_y(h),
         None if seat_local.x.abs() > 1e-3 || seat_local.z.abs() > 1e-3 => {
-            Quat::from_rotation_y((-seat_local.x).atan2(-seat_local.z))
+            facing(-seat_local.x, -seat_local.z)
         }
         None => Quat::IDENTITY, // degenerate → inherit furniture facing
     };
-    GlobalTransform::compose(furn, seat_local, facing, 1.0)
+    GlobalTransform::compose(furn, seat_local, rotation, 1.0)
 }
 
 /// Pick the nearest unreserved seat to `actor_pos` within `radius`. Pure —
@@ -777,7 +775,7 @@ mod tests {
         // the actor should face back toward the centre (−X), not sideways.
         let furn = GlobalTransform::new(Vec3::ZERO, Quat::IDENTITY, 1.0);
         let seat = seat_world_transform(&furn, &marker([30.0, -30.0, 0.0], None, 0));
-        let fwd = seat.rotation * Vec3::Z;
+        let fwd = seat.rotation * Vec3::NEG_Z;
         assert!(
             (fwd - (-Vec3::X)).length() < 1e-5,
             "should face the furniture centre (−X), got {fwd:?}"
@@ -794,8 +792,8 @@ mod tests {
             1.0,
         );
         let seat = seat_world_transform(&furn, &marker([0.0, -30.0, 0.0], None, 0));
-        let furn_fwd = furn.rotation * Vec3::Z;
-        let seat_fwd = seat.rotation * Vec3::Z;
+        let furn_fwd = furn.rotation * Vec3::NEG_Z;
+        let seat_fwd = seat.rotation * Vec3::NEG_Z;
         assert!(
             (seat_fwd - furn_fwd).length() < 1e-5,
             "degenerate offset should inherit furniture facing, got {seat_fwd:?}"
@@ -804,13 +802,14 @@ mod tests {
 
     #[test]
     fn seat_world_modern_heading_sets_facing() {
-        // Skyrim+ marker with a radian heading → yaw about Y by that heading.
-        let furn = GlobalTransform::new(Vec3::ZERO, Quat::IDENTITY, 1.0);
-        let seat = seat_world_transform(&furn, &marker([0.0, -30.0, 0.0], Some(0.0), 1));
-        let fwd = seat.rotation * Vec3::Z;
+        // A quarter-turn marker composes with the furniture's quarter-turn yaw.
+        let quarter_turn = core::f32::consts::FRAC_PI_2;
+        let furn = GlobalTransform::new(Vec3::ZERO, Quat::from_rotation_y(quarter_turn), 1.0);
+        let seat = seat_world_transform(&furn, &marker([20.0, -30.0, 0.0], Some(quarter_turn), 1));
+        let fwd = seat.rotation * Vec3::NEG_Z;
         assert!(
             (fwd - Vec3::Z).length() < 1e-5,
-            "heading 0 faces +Z, got {fwd:?}"
+            "two quarter turns face +Z, got {fwd:?}"
         );
     }
 

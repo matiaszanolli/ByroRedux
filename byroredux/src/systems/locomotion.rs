@@ -50,6 +50,11 @@ pub(crate) const LOCOMOTION_ARRIVAL_EPSILON: f32 = 8.0;
 /// as the `Quat::slerp` interpolation factor). Engine default.
 pub(crate) const LOCOMOTION_TURN_RATE: f32 = 4.0;
 
+/// Turn an actor's local forward axis (`-Z`) along a horizontal direction.
+pub(crate) fn facing(dx: f32, dz: f32) -> Quat {
+    Quat::from_rotation_y((-dx).atan2(-dz))
+}
+
 /// Raycast origin is lifted this far above the actor's last known Y
 /// before casting down, so walking uphill doesn't cast from underground:
 /// the capsule's centre, which is under the head and so under any ceiling
@@ -357,7 +362,7 @@ pub(crate) fn step_toward_detailed(
 
     let delta = Vec3::new(target_xz.x - current.x, 0.0, target_xz.z - current.z);
     let rotation = if delta.length_squared() > 1e-6 {
-        let desired_rot = super::script_requests::facing(delta.x, delta.z);
+        let desired_rot = facing(delta.x, delta.z);
         let t = (LOCOMOTION_TURN_RATE * dt).clamp(0.0, 1.0);
         Some(current_rotation.slerp(desired_rot, t))
     } else {

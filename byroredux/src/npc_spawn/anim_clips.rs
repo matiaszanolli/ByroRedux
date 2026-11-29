@@ -1,6 +1,9 @@
 //! Idle / walk / sit animation clip loading and the idle desync that keeps a crowd from moving in lockstep.
 
+use byroredux_core::animation::{TransformChannel, sample_rotation};
+
 use super::*;
+use crate::systems::locomotion::facing;
 
 /// Parse a `.kf` clip at `kf_path` from the texture provider's mesh
 /// archives, convert it through `byroredux_nif::anim::import_kf` →
@@ -44,15 +47,47 @@ pub fn load_sit_clip(
         return crate::asset_provider::load_skyrim_sit_clip(world, tex_provider);
     }
     let kf_path = sandbox_sit_enter_kf_path(game)?;
-    let handle = load_kf_clip_by_path(world, tex_provider, kf_path)?;
-    // The held-frame time is the clip duration; fetch it once now so the seat
-    // system doesn't re-query the registry per assignment.
-    let duration = world
-        .resource::<AnimationClipRegistry>()
-        .get(handle)
-        .map(|c| c.duration)
-        .unwrap_or(0.0);
-    Some((handle, duration))
+    let parked_key = format!("{kf_path}#parked");
+    {
+        let registry = world.resource::<AnimationClipRegistry>();
+        if let Some(handle) = registry.get_by_path(&parked_key) {
+            return Some((handle, registry.get(handle)?.duration));
+        }
+    }
+    let original = load_kf_clip_by_path(world, tex_provider, kf_path)?;
+    let nonaccum = world.resource::<StringPool>().get("bip01 nonaccum");
+    let mut registry = world.resource_mut::<AnimationClipRegistry>();
+    let mut parked = registry.get(original)?.clone();
+    let duration = parked.duration;
+    if let Some(channel) = nonaccum.and_then(|bone| parked.channels.get_mut(&bone)) {
+        align_parked_sit_yaw(channel, duration);
+    }
+    Some((
+        registry.get_or_insert_by_path(parked_key, || parked),
+        duration,
+    ))
+}
+
+/// The legacy left-enter KFs turn the body on `Bip01 NonAccum` while it sits.
+/// A parked actor is already placed at the seat's final heading, so cancel
+/// that turn on the parked copy and keep the authored lean and seat height.
+fn align_parked_sit_yaw(channel: &mut TransformChannel, duration: f32) {
+    let (Some(start), Some(end)) = (
+        sample_rotation(channel, 0.0),
+        sample_rotation(channel, duration),
+    ) else {
+        return;
+    };
+    let start = start * Vec3::NEG_Z;
+    let end = end * Vec3::NEG_Z;
+    let horizontal = |dir: Vec3| Vec3::new(dir.x, 0.0, dir.z).try_normalize();
+    let (Some(start), Some(end)) = (horizontal(start), horizontal(end)) else {
+        return;
+    };
+    let correction = facing(start.x, start.z) * facing(end.x, end.z).conjugate();
+    for key in &mut channel.rotation_keys {
+        key.value = correction * key.value;
+    }
 }
 
 /// Archive path of the humanoid **sit-enter** transition the Sandbox seat
@@ -452,4 +487,48 @@ pub(super) fn pick_idle_handle(pool: &[u32], form_id: u32) -> Option<u32> {
         .wrapping_mul(0xD6E8_FEB8_6659_FD93)
         .rotate_left(29);
     pool.get((h % pool.len() as u64) as usize).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use byroredux_core::animation::{KeyType, RotationKey, TranslationKey};
+
+    #[test]
+    fn parked_sit_cancels_the_enter_turn_and_keeps_the_lean_and_height() {
+        let start = Quat::from_rotation_y(1.4);
+        let lean = Quat::from_rotation_x(0.25);
+        let end = Quat::from_rotation_y(3.1) * lean;
+        let seat_height = Vec3::new(0.0, 37.0, 0.0);
+        let mut channel = TransformChannel {
+            translation_keys: vec![TranslationKey {
+                time: 1.0,
+                value: seat_height,
+                forward: Vec3::ZERO,
+                backward: Vec3::ZERO,
+                tbc: None,
+            }],
+            translation_type: KeyType::Linear,
+            rotation_keys: vec![
+                RotationKey {
+                    time: 0.0,
+                    value: start,
+                    tbc: None,
+                },
+                RotationKey {
+                    time: 1.0,
+                    value: end,
+                    tbc: None,
+                },
+            ],
+            rotation_type: KeyType::Linear,
+            scale_keys: Vec::new(),
+            scale_type: KeyType::Linear,
+            priority: 0,
+        };
+        align_parked_sit_yaw(&mut channel, 1.0);
+        let parked = sample_rotation(&channel, 1.0).unwrap();
+        assert!((parked * Vec3::NEG_Z).abs_diff_eq((start * lean) * Vec3::NEG_Z, 1e-5));
+        assert_eq!(channel.translation_keys[0].value, seat_height);
+    }
 }

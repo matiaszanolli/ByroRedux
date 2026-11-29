@@ -701,7 +701,7 @@ fn conversation_hold_inner(world: &World, dt: f32, walk_enabled: bool, stuck_sec
         for (partner, dx, dz) in faces {
             if let Some(t) = transforms.get_mut(partner)
                 && (dx != 0.0 || dz != 0.0) {
-                    t.rotation = crate::systems::script_requests::facing(dx, dz);
+                    t.rotation = super::locomotion::facing(dx, dz);
                 }
         }
     }
