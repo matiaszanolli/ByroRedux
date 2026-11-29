@@ -1,6 +1,6 @@
 ---
 name: source-command-audit-ecs-skill
-description: Audit ByroRedux's ECS: storage backends, queries and world access, lock ordering, resources, scheduler wiring and declared access, change tracking, hot-path invariants, component lifecycles, and the animation runtime, spanning crates/core/src/ecs and byroredux boot registration. Use when the user requests an ECS, byroredux-core, scheduler, or storage audit.
+description: "Audit ByroRedux's ECS: storage backends, queries and world access, lock ordering, resources, scheduler wiring and declared access, change tracking, hot-path invariants, component lifecycles, and the animation runtime, spanning crates/core/src/ecs and byroredux boot registration. Use when the user requests an ECS, byroredux-core, scheduler, or storage audit."
 ---
 
 # ECS Audit

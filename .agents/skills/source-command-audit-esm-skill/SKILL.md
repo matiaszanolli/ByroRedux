@@ -1,6 +1,6 @@
 ---
 name: source-command-audit-esm-skill
-description: Audit ByroRedux's ESM/ESP plugin parser: GRUP walk, sub-record byte accounting, per-record schema dispatch, FormID remap and load order, CELL/WRLD walkers, localized strings, EsmIndex-to-ECS handoff, and real-data validation across Oblivion, FO3/FNV, Skyrim, FO4/FO76, and Starfield masters. Use when the user requests an ESM, ESP, plugin parser, FormID, or load-order audit.
+description: "Audit ByroRedux's ESM/ESP plugin parser: GRUP walk, sub-record byte accounting, per-record schema dispatch, FormID remap and load order, CELL/WRLD walkers, localized strings, EsmIndex-to-ECS handoff, and real-data validation across Oblivion, FO3/FNV, Skyrim, FO4/FO76, and Starfield masters. Use when the user requests an ESM, ESP, plugin parser, FormID, or load-order audit."
 ---
 
 # ESM / Plugin Parser Audit

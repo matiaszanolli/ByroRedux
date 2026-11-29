@@ -1,6 +1,6 @@
 ---
 name: source-command-audit-sync-skill
-description: Re-sync every ByroRedux audit skill (.claude/commands/audit-*/SKILL.md and the shared _audit-* files) against the code landed since the last sync — closed-issue sweep, delta read, premise re-measure, ownership-map fold-in. Use when the user asks to update, refresh, or re-sync the audit skills.
+description: Refresh the canonical ByroRedux audit instructions against repository changes since the last sync. Recheck issue state, code premises, ownership, and Codex wrapper descriptions. Use when the user requests an audit-skill refresh against the code or invokes audit-sync.
 ---
 
 # Audit-Skill Sync

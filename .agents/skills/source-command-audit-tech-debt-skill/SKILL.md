@@ -17,7 +17,7 @@ Use the Claude Code command as the canonical workflow instead of maintaining a d
 
 - Treat the user's text after the skill request as the command arguments described by the canonical skill's `argument-hint`.
 - Resolve each `/audit-<name>` reference to that audit's `SKILL.md` under `.claude/commands/`, and keep cross-referenced out-of-scope work (e.g. NIFAL translation correctness) as routing, not findings.
-- Prefer the repository's codebase-memory graph tools for caller and consumer checks (dead code, duplication consolidation sites); use text search for the marker, stub, size, and literal greps the dimensions prescribe, plus `git log`/`git blame` aging.
+- Prefer the repository's codebase-memory graph tools for caller and consumer checks (dead code, duplication consolidation sites). Use text search for marker, stub, and literal checks and Git history for age. For size findings, use the canonical setup's self-tested [production LOC helper](../../../.claude/commands/audit-tech-debt/prod_loc.sh) for files and its code-line measure for functions.
 - Interpret Claude `Task`-agent instructions as Codex sub-agent delegation only when delegation is available and allowed. Otherwise execute the routed dimensions sequentially in the canonical's impact order.
 - Preserve the canonical output path and do not create GitHub issues; publishing remains a separate audit-publish action.
 
