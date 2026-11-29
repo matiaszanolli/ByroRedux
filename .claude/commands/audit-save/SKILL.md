@@ -182,15 +182,20 @@ First step: `git log -p -S'register_' --since=<last report> -- byroredux/src/sav
   `SetMotionType` lives in the `ReferenceMotionTypeState` ledger (`PRE_RELOAD_RESOURCES`), applied by
   `cell_loader::spawn::scripted_motion_type` to each collider. A re-registered `RigidBodyData` column is the
   regression.
-- **Determinism** (the `Snapshot` doc claims reproducible CRCs at equal state): `Snapshot` maps are
+- **Determinism** (the `Snapshot` doc does not promise reproducible CRCs at equal state): `Snapshot` maps are
   `BTreeMap` and component rows are sorted by entity id (`registry.rs`), but saved **resources** serialize
-  as-is — at 2026-09-19 `Globals(HashMap<u32, f32>)`, `QuestStageState`, `ReferenceEnableState` (`HashSet`),
-  `ReferenceLockState` and `PersistentReferenceStates::pair_rows` all emit hash-iteration order (since joined by
-  `DialogueSpokenInfoForms` (`HashSet`) and `StoryEventAliasFill` (`HashMap`)), so two saves
-  of equal state can differ in bytes/CRC. #4748 is closed as a doc fix: the `Snapshot` doc in `snapshot.rs` now
-  says the payload "is not guaranteed deterministic for equal logical state" (`Globals` is still a `HashMap`, by
-  design of that resolution). A new claim of reproducible CRCs, or a consumer that diffs/hashes saves, reopens
-  it (MEDIUM doc/contract mismatch, not data loss). Do not claim determinism at the row level without checking this.
+  as their own `Serialize` impls write them. As of 2026-11-28 `Globals`, `QuestStageState`, `ReferenceLockState`
+  and `StoryEventAliasFill` (`HashMap`s) and `ReferenceEnableState` and `DialogueSpokenInfoForms` (`HashSet`s)
+  emit hash-iteration order (the `stable_form_id::map` / `vec` adapters do not sort), so two saves of equal state
+  can differ in bytes/CRC. The parked store `PersistentReferenceStates` is sorted at row level: `save_parked`
+  (`byroredux/src/cell_loader/reference_state.rs`) orders both its state rows and its script rows by
+  `(plugin, local)`, and losing either sort is a regression. That does not reach everything nested in a row: a
+  script row's `ScriptVariables` values are a `HashMap`, and the engine binary's `serde_json` has
+  the *preserve_order* feature on (enabled by `ruffle_core`), so their hash order reaches the file. #4748 is closed as a doc
+  fix: the `Snapshot` doc in `snapshot.rs` says the payload "is not guaranteed deterministic for equal logical
+  state" (`Globals` is still a `HashMap`, by design of that resolution). A new claim of reproducible CRCs, or a
+  consumer that diffs/hashes saves, reopens it (MEDIUM doc/contract mismatch, not data loss). Do not claim
+  determinism at the row level without checking this.
 - **`next_entity`** is saved verbatim and replayed via `set_next_entity` before inserts; `insert_batch`'s
   `entity < next_entity` is a `debug_assert` only (release inserts at an unspawned id silently — MEDIUM);
   `StringPool::dump`/`from_dump` preserves symbol order (a reordered dump = every `Name` wrong = CRITICAL).
