@@ -10,6 +10,7 @@
 
 use std::sync::OnceLock;
 
+use byroredux_core::ini::ini_entries;
 use serde::Deserialize;
 
 /// The catalog as checked in, embedded so the preflight needs no install-relative path.
@@ -221,20 +222,12 @@ impl ModCatalog {
 
 /// The `section/key` names a game-format INI sets, lowercase, in file order; comments and blank lines skipped.
 pub fn ini_keys(text: &str) -> Vec<String> {
-    let mut section = String::new();
-    let mut keys = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with([';', '#']) {
-            continue;
-        }
-        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            section = name.trim().to_lowercase();
-        } else if let Some((key, _)) = line.split_once('=') {
-            keys.push(format!("{section}/{}", key.trim().to_lowercase()));
-        }
-    }
-    keys
+    ini_entries(text)
+        .map(|(section, key, _)| {
+            let section = section.unwrap_or("").trim().to_lowercase();
+            format!("{section}/{}", key.to_lowercase())
+        })
+        .collect()
 }
 
 #[cfg(test)]

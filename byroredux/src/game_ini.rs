@@ -4,6 +4,7 @@
 //! A key the INI does not set falls back to the executable's compiled-in default, which each caller
 //! states beside its key.
 
+use byroredux_core::ini::ini_entries;
 use byroredux_plugin::esm::reader::GameKind;
 
 /// The default INI each game ships beside its executable. Fallout 3 and New Vegas share a name.
@@ -37,24 +38,14 @@ pub(crate) fn chargen_quest(ini_text: &str) -> Option<u32> {
 }
 
 /// `[section] key` of an INI file's text, both matched case-insensitively: `Some("")` for a key set
-/// to nothing, `None` for one the section does not set. Lines starting with `;` are comments.
+/// to nothing, `None` for one the section does not set.
 pub(crate) fn ini_value(text: &str, section: &str, key: &str) -> Option<String> {
-    let mut in_section = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            in_section = name.trim().eq_ignore_ascii_case(section);
-            continue;
-        }
-        if !in_section || line.starts_with(';') {
-            continue;
-        }
-        if let Some((name, value)) = line.split_once('=')
-            && name.trim().eq_ignore_ascii_case(key) {
-                return Some(value.trim().to_string());
-            }
-    }
-    None
+    ini_entries(text)
+        .find(|(name, entry, _)| {
+            name.is_some_and(|name| name.trim().eq_ignore_ascii_case(section))
+                && entry.eq_ignore_ascii_case(key)
+        })
+        .map(|(_, _, value)| value.to_owned())
 }
 
 /// [`ini_value`] read as a number; `None` when unset or not a finite number.
@@ -83,7 +74,7 @@ mod tests {
 
     #[test]
     fn a_value_is_read_from_its_section_only_and_comments_are_skipped() {
-        let ini = "[General]\n; sIntroSequence=x\nsIntroSequence=a.bik\n[Audio]\nfDefaultMusicVolume=0.6000\nsEmpty=\n";
+        let ini = "\u{feff}[General]\n; sIntroSequence=x\nsIntroSequence=a.bik\n[Audio]\nfDefaultMusicVolume=0.6000\nsEmpty=\n";
         assert_eq!(ini_value(ini, "general", "SINTROSEQUENCE").as_deref(), Some("a.bik"));
         assert_eq!(ini_value(ini, "General", "fDefaultMusicVolume"), None, "another section's key");
         assert_eq!(ini_f32(ini, "Audio", "fDefaultMusicVolume"), Some(0.6));

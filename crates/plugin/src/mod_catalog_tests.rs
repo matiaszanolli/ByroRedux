@@ -64,8 +64,10 @@ fn documentation_is_not_game_data_and_a_star_stays_within_one_segment() {
 #[test]
 fn ini_keys_classify_by_section_and_dispositions_follow_per_game() {
     let catalog = ModCatalog::parse(SMALL).unwrap();
-    let keys = ini_keys("; comment\n[Papyrus]\nfPostLoadUpdateTimeMS=500.0\n\n[Display]\n iSize W = 1920\n");
+    let ini = "[Papyrus]\n; comment\nfPostLoadUpdateTimeMS=500.0\n\n[Display]\n iSize W = 1920\n";
+    let keys = ini_keys(ini);
     assert_eq!(keys, vec!["papyrus/fpostloadupdatetimems", "display/isize w"]);
+    assert_eq!(ini_keys(&format!("\u{feff}{ini}")), keys);
     let Classified::Mechanism(s8) = catalog.classify_ini_key("skyrim", &keys[0]) else { panic!("S8") };
     assert_eq!((s8.id.as_str(), s8.disposition_for("skyrim"), s8.disposition_for("fnv")), ("S8", "D3", "D2"));
     assert_eq!(id(catalog.classify_ini_key("skyrim", &keys[1])), "unclassified");

@@ -15,6 +15,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use byroredux_core::ini::ini_entries;
+
 /// The files the store reads and writes; the engine supplies the mod-root lookup and the profile
 /// directory.
 pub trait HelperFiles: Send + Sync {
@@ -129,25 +131,14 @@ impl ModSettings {
 /// Parse an INI file into `(key:Section, value)` pairs, in file order. A line outside a section, a
 /// comment (`;` or `#`) and a line without `=` are skipped.
 pub fn parse_ini(bytes: &[u8]) -> Vec<(String, String)> {
-    let text = String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)).into_owned();
-    let mut section = None::<String>;
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-            continue;
-        }
-        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            section = Some(name.trim().to_owned());
-            continue;
-        }
-        let (Some(section), Some((key, value))) = (&section, line.split_once('=')) else { continue };
-        let key = key.trim();
-        if !key.is_empty() {
-            out.push((format!("{key}:{section}"), value.trim().to_owned()));
-        }
-    }
-    out
+    let text = String::from_utf8_lossy(bytes);
+    ini_entries(&text)
+        .filter(|(_, key, _)| !key.is_empty())
+        .filter_map(|(section, key, value)| {
+            let section = section?.trim();
+            Some((format!("{key}:{section}"), value.to_owned()))
+        })
+        .collect()
 }
 
 /// Every mod's settings, read the first time a mod is asked about.

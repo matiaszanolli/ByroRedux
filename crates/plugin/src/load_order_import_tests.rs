@@ -58,7 +58,7 @@ fn mo2_directories_follow_the_ini_or_default_beside_it() {
     let (mods, overwrite, notes) = mo2_directories("[General]\ngameName=New Vegas\n", dir);
     assert_eq!((mods, overwrite), (dir.join("mods"), dir.join("overwrite")));
     assert!(notes.is_empty());
-    let ini = "[Settings]\nbase_directory=Z:/games/mo2\nmod_directory=%BASE_DIR%/my mods\noverwrite_directory=C:/ow\n";
+    let ini = "\u{feff}[Settings]\nbase_directory=Z:/games/mo2\nmod_directory=%BASE_DIR%/my mods\noverwrite_directory=C:/ow\n";
     let (mods, overwrite, notes) = mo2_directories(ini, dir);
     assert_eq!(mods, PathBuf::from("/games/mo2/my mods"));
     assert_eq!(overwrite, PathBuf::from("C:/ow"));

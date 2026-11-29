@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use byroredux_core::ini::ini_entries;
 
 use crate::esm::reader::GameKind;
 use crate::esm::strings_table::decode_entry;
@@ -203,17 +204,10 @@ pub fn parse_modlist(text: &str) -> Vec<ModlistEntry> {
 /// directory the file is in): `[Settings] base_directory`, else `ini_dir`; `mod_directory` and `overwrite_directory`,
 /// with `%BASE_DIR%`, else `<base>/mods` and `<base>/overwrite`. Windows paths are mapped through [`wine_path`].
 pub fn mo2_directories(ini: &str, ini_dir: &Path) -> (PathBuf, PathBuf, Vec<String>) {
-    let mut settings: HashMap<String, String> = HashMap::new();
-    let mut section = String::new();
-    for line in ini.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            section = name.to_owned();
-        } else if section == "Settings"
-            && let Some((key, value)) = line.split_once('=')
-        {
-            settings.insert(key.trim().to_owned(), value.trim().trim_matches('"').replace("\\\\", "\\"));
-        }
-    }
+    let settings: HashMap<&str, String> = ini_entries(ini)
+        .filter(|(section, _, _)| *section == Some("Settings"))
+        .map(|(_, key, value)| (key, value.trim_matches('"').replace("\\\\", "\\")))
+        .collect();
     let mut notes = Vec::new();
     let mut native = |value: &str| -> PathBuf {
         wine_path(value).unwrap_or_else(|| {
