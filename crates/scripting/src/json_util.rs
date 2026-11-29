@@ -46,6 +46,10 @@ pub trait JsonUtilFiles: Send + Sync {
     fn write(&self, path: &str, text: &str) -> Result<(), String>;
     /// The `.json` files directly in `folder` (a resolved folder path), by file name, each once.
     fn list(&self, folder: &str) -> Vec<String>;
+    /// The directory the profile's copies are kept in, for a host that keeps them in one.
+    fn profile_root(&self) -> Option<&std::path::Path> {
+        None
+    }
 }
 
 /// The value types, each its own section.
@@ -391,6 +395,11 @@ impl Resource for JsonUtilStore {}
 impl JsonUtilStore {
     pub fn new(files: Arc<dyn JsonUtilFiles>) -> Self {
         Self { files: Some(files), open: HashMap::new() }
+    }
+
+    /// Whether this store's files are the profile kept in `root`, so it is already the one to use for it.
+    pub fn serves(&self, root: &std::path::Path) -> bool {
+        self.files.as_ref().and_then(|files| files.profile_root()) == Some(root)
     }
 
     /// The open file at the resolved `path`, read on first use; `None` past [`MAX_OPEN_FILES`].

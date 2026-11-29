@@ -156,6 +156,9 @@ impl byroredux_scripting::json_util::JsonUtilFiles for JsonFiles {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
         std::fs::read(self.profile_path(path)).ok().or_else(|| self.sources.extract(&path.replace('/', "\\")))
     }
+    fn profile_root(&self) -> Option<&Path> {
+        Some(&self.data_dir)
+    }
     fn write(&self, path: &str, text: &str) -> Result<(), String> {
         let target = self.profile_path(path);
         write_atomically(&target, text).map_err(|error| format!("{}: {error}", target.display()))
@@ -185,6 +188,10 @@ impl byroredux_scripting::json_util::JsonUtilFiles for JsonFiles {
 
 /// Install the session's PapyrusUtil `JsonUtil` store (LMC PRD Q5) for the active load order's game and the
 /// session's profile.
+///
+/// #7472 — this runs on every cell load. The store holds the session's open files with their unsaved changes,
+/// so one that already serves this profile stays; only a load of another game (byro-dbg's `LoadInteriorCell` /
+/// `LoadExteriorCell` name their own plugin) replaces it.
 pub(crate) fn install_json_util(world: &mut byroredux_core::ecs::world::World) {
     let Some(base_master) = world
         .try_resource::<crate::cell_loader::load_order::ActiveLoadOrder>()
@@ -196,10 +203,17 @@ pub(crate) fn install_json_util(world: &mut byroredux_core::ecs::world::World) {
     let settings = crate::settings_io::SettingsPersistence::discover();
     let settings_dir = settings.path().parent().map(Path::to_path_buf).unwrap_or_default();
     let profile = crate::cli_args::parse_string_arg(&args, PROFILE_NAME_FLAG);
+    let data_dir = profile_dir(&settings_dir, "moddata", &base_master, profile.as_deref());
+    if world
+        .try_resource::<byroredux_scripting::json_util::JsonUtilStore>()
+        .is_some_and(|store| store.serves(&data_dir))
+    {
+        return;
+    }
     let files = JsonFiles {
         // Any loose tier: JContainers reads files anywhere under `Data/`.
         sources: LayeredSources::over(Vec::new(), &args, &[""], &[]),
-        data_dir: profile_dir(&settings_dir, "moddata", &base_master, profile.as_deref()),
+        data_dir,
     };
     log::debug!("JsonUtil: {} loose tier(s); files in {}", files.sources.tier_count(), files.data_dir.display());
     world.insert_resource(byroredux_scripting::json_util::JsonUtilStore::new(Arc::new(files)));
@@ -221,6 +235,27 @@ fn config_folders(paths: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #7472 — the installer runs on every cell load, so a script's unsaved `JsonUtil` changes must come through
+    /// it; only a load of another game replaces the store. Nothing here saves, so no profile file is written.
+    #[test]
+    fn a_cell_load_keeps_the_json_util_files_a_script_has_changed() {
+        use byroredux_scripting::json_util::{resolve, JsonUtilStore, Kind};
+        use crate::cell_loader::load_order::{ActiveLoadOrder, LoadOrder};
+        let load_order = |base: &str| ActiveLoadOrder(Arc::new(LoadOrder::all_regular(vec![base.to_owned()])));
+        let mut world = byroredux_core::ecs::world::World::new();
+        world.insert_resource(load_order("ByroJsonUtilTest.esm"));
+        install_json_util(&mut world);
+        let path = resolve("MyMod/Settings").unwrap();
+        world.resource_mut::<JsonUtilStore>().doc(&path).unwrap().set(Kind::Int, "difficulty", serde_json::json!(5));
+
+        install_json_util(&mut world);
+        assert!(world.resource::<JsonUtilStore>().is_pending_save(&path), "the next cell load kept the change");
+
+        world.insert_resource(load_order("ByroJsonUtilOther.esm"));
+        install_json_util(&mut world);
+        assert!(!world.resource::<JsonUtilStore>().is_pending_save(&path), "another game gets its own files");
+    }
 
     #[test]
     fn the_profile_directory_is_per_game_and_named_profile() {
