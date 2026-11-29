@@ -50,7 +50,7 @@ extracts fine — that framing was a stale premise, closed by #699.)
 | **Water + RT caustics** | ✓ All games | Vertex displacement, Fresnel, RT reflection/refraction; caustic splat compute (M38) |
 | **Bloom** | ✓ All games | Dual-pass pyramid (downsample + upsample) |
 | **SSAO** | ✓ All games | Screen-space, sampled in `triangle.frag` |
-| **Volumetrics** | ~ Partial | Procedural froxel-grid fog + clustered local fog volumes shipped (Session 62); authored CELL/WTHR extinction/chromaticity/peak-radiance/coverage now consumed; REGN-driven per-cell density and god-ray light shafts remain open (M55). Interior god rays and sky apertures are a vertical slice ([status](engine/interior-godrays-status.md)); the combustion solver and its world-space local grid (#6531, Phases 1–3) are built and await review |
+| **Volumetrics** | ~ Partial | Froxel-grid fog, local fog volumes, exterior sun shafts and per-cell weather selection from `REGN` tables are shipped. Interior shafts and sky apertures have a [vertical slice](engine/interior-godrays-status.md). M55 follow-ups include FO4/FO76 far height fog and high-density scale, using Skyrim SE `VOLI` and FO4 `GDRY` profiles to drive the medium, and conditional aerial-perspective LUT work. [M55 inventory](prd/volumetric-lighting.md#3-core-model). The combustion solver and its world-space local grid (#6531, Phases 1–3) are built and await review. |
 | **Depth of field** | ~ TAA-accumulated | Aperture disk jitter via TAA history; no explicit CoC pass |
 | **Disney BSDF** | ✓ FO4/Starfield/BGSM | `MAT_FLAG_PBR_BSDF`; subsurface/sheen/anisotropic |
 | **Glass RT refraction** | ✓ All games | `MATERIAL_KIND_GLASS` triggers RT refraction ray budget |
@@ -226,7 +226,7 @@ runtime also receives the ambient locomotion inputs described above.
 | Reference collections filled by scripts (`AddRef` / `AddArray` / `RemoveRef` / `GetCount` / `GetAt` / `Find`) | ✓ `crates/scripting/src/alias_collections.rs` |
 | Reference collections filled by conditions or a fill type; true LCTN / unloaded-world alias queries | ✗ |
 | Created-object spawning from aliases ("Create Reference to Object" At another alias; `PlaceAtMe`) | ✓ `crates/scripting/src/created_references.rs` (`eeb6793b7`, `3299c7dcb`) |
-| Dialogue tree + dialogue UI integration | ~ single-level topic selection + native response surface (P4, ab31cfefe/766e1746e — live in MarkarthWarrens); full tree + dialogue UI open |
+| Dialogue tree + dialogue UI integration | ~ Top-level, linked and blocking branches are modeled, with greetings, force-greet and voiced responses. Skyrim and New Vegas use their authored dialogue menus. FO3/FNV Say Once a Day timing and Always Darken shading on the native page remain open. [Dialogue status](engine/dialogue-trees.md) |
 
 Smoke test: [`docs/smoke-tests/m43-quest-runtime.sh`](smoke-tests/m43-quest-runtime.sh)
 drives the production ESM → runtime → TCP command path against installed
@@ -390,7 +390,7 @@ The engine stands in for what extender patches did, and does not load the patche
 |---|---|---|
 | Starfield Havok `.hkx` loader | Starfield animation | M41.x follow-up |
 | General NPC locomotion from `.hkx` / behavior graphs in Skyrim | Skyrim actors animating outside the MQ101 cart-idle catalog | M41.x follow-up |
-| Remaining `PACK` procedures (CastMagic; Find for non-item object types; UseWeapon's unmodelled conditions) | NPCs cast spells; find flora/furniture targets | M42 (Tier 7) |
+| Remaining `PACK` coverage (CastMagic, unsupported Find object types, UseWeapon's unmodelled conditions and weapon types) | More authored package variants can reach the ambient AI runtime | [M42](../ROADMAP.md#milestone-tiers) |
 | Full Papyrus transpiler (M47.2) + VM | Arbitrary script execution on real content — the recognizer slice ships the static path and the bounded VM (`fragment/vm.rs`) runs the scripts the lowering declines | M47.2 (Tier 3) |
 | Script-extender compatibility layer verified against real mods | Confidence that SKSE-family mod scripts (StorageUtil / JContainers / ModEvent consumers) actually run. The layer *exists* — ~23.9k LOC, six provider families, tested in-crate — but no audit pass has exercised it against shipped mod content, so its real-world coverage is unmeasured, not zero and not proven (#3953) | M47.2 follow-up |
 | Full Scaleform menus | In-game UI (method behavior / `_global.gfx`; native menu covers Pause/Settings/Inventory in parallel) | M48 / R4 decision |

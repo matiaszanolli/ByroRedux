@@ -12,15 +12,19 @@
 //!   (`0x14` is the player).
 //! - **Base object** (type 1): the nearest loaded reference of that base
 //!   inside the search area. An actor base is hunted, an item base picked up.
-//! - **Object type** (type 2): the nearest placed pickup item of that kind
-//!   inside the search area. Only the kinds the item records can classify:
-//!   Ammo (13), Alchemy (17) and Food (18, the `ALCH` Food Item flag).
+//! - **Object type** (type 2): the nearest matching object in the search area.
+//!   Item searches cover ammo, alchemy, food (the `ALCH` Food Item flag), armor,
+//!   books, ingredients, miscellaneous items, weapons, keys and apparatus.
+//!   Flora, furniture and containers are classified from their placed record
+//!   type. Actor searches can select NPCs, creatures or either class.
 //!
 //! ## What the actor does on reaching it
 //!
 //! - **An item** is picked up through the player's pickup path
 //!   ([`crate::inventory::take_placed_item`]): inventory, hidden placement,
 //!   tombstone, item events. The package is done at its object count.
+//! - **Furniture found by object type** is used by seating the actor at one
+//!   of that piece's markers.
 //! - **A creature or an actor the ambient hostility rules would attack** is
 //!   attacked: the actor is armed with an `AiCombatState`, which the combat
 //!   AI then fights. Unlike ambient hostility's, this combat is not dropped
@@ -29,17 +33,15 @@
 //!   Dialogue procedure uses takes over (generic greeting).
 //! - **Another friendly actor** is walked to and stood beside; a conversation
 //!   between two NPCs does not exist here.
-//! - **Anything else** (an activator) is activated: an `ActivateEvent` with
-//!   the actor as activator, queued through `PendingFragmentActivations` so
-//!   every Update consumer sees it next frame (#6466).
+//! - **Flora, containers and other activatable objects** receive an
+//!   `ActivateEvent` with the actor as activator. `PendingFragmentActivations`
+//!   queues the event for Update consumers on the next frame (#6466).
 //!
 //! ## v0 scope
 //!
-//! - A dead target is not hunted (the package finds nothing and the actor
-//!   idles), and neither are flora, furniture or the other object types.
-//! - The search runs once a second, nearest first; a target the actor cannot
-//!   reach (held against an obstacle) is dropped for good and the next
-//!   nearest is tried.
+//! - Candidates must be alive if actors, enabled, loaded and available.
+//! - The search runs once a second, nearest first. An unreachable target is
+//!   skipped for 30 seconds while the actor tries other candidates.
 //! - Straight-line/navmesh walk at the actor's stride, no run speed.
 //! - Not while fighting: combat suspends the package like any ambient one,
 //!   and the hunt starts afresh when it ends.
