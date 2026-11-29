@@ -97,12 +97,14 @@ pub(crate) fn install_runtime_registries(world: &mut World, scheduler: &Schedule
 
 #[cfg(test)]
 mod temp_sweep_tests {
-    /// #7366 — the movie soundtrack WAV is the engine's only temp-file kind
-    /// created through `atomic_file::create_temp_file`. Its creator and the
-    /// boot sweep use the same filename stem and extension.
+    /// #7366 — the movie soundtrack WAV is the engine's only temp-file kind created through
+    /// `atomic_file::create_temp_file`, and the boot sweep names it. The sweep is one call inside
+    /// boot's installer, so its argument is pinned in source; that the named kind matches the files
+    /// the soundtrack path writes runs in `byroredux-video`
+    /// (`the_boot_sweep_reclaims_the_soundtrack_wav_by_its_published_kind`).
     #[test]
     fn the_boot_sweep_names_every_temp_file_kind_the_engine_creates() {
-        let src = include_str!("registries.rs");
+        let src = byroredux_core::source_scan::production_text(include_str!("registries.rs"));
         let sweep = src
             .split_once("reclaim_stale_temp_files_in_temp_dir(")
             .expect("boot must sweep stale temp files (#7366)")
@@ -111,15 +113,5 @@ mod temp_sweep_tests {
             .expect("the sweep call ends")
             .0;
         assert!(sweep.contains("byroredux_video::SOUNDTRACK_TEMP_FILE"), "the movie soundtrack WAV is swept");
-        let video = include_str!("../../../crates/video/src/lib.rs");
-        assert!(
-            video.contains("SOUNDTRACK_TEMP_FILE: (&str, &str) = (SOUNDTRACK_STEM, \"wav\")"),
-            "the video constant carries the creator's stem and extension"
-        );
-        assert!(
-            video.contains("stem: SOUNDTRACK_STEM,")
-                && video.contains("create_temp_file(soundtrack.stem, \"wav\")"),
-            "the soundtrack creator uses the swept stem and extension"
-        );
     }
 }

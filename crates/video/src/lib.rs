@@ -1241,6 +1241,28 @@ mod tests {
         assert_eq!(left("byroredux-leak-kept"), 0, "dropping it before a movie takes it removes the WAV");
     }
 
+    /// #7366: the boot sweep recognises the WAV the production soundtrack path writes, by
+    /// [`SOUNDTRACK_TEMP_FILE`]. The sweep runs on a same-named file in a private directory, as
+    /// another process: over the real temp directory it could take a running engine's soundtrack.
+    #[test]
+    fn the_boot_sweep_reclaims_the_soundtrack_wav_by_its_published_kind() {
+        let info = MovieInfo { width: 1, height: 1, fps: 30.0, duration_secs: 1.0, audio_tracks: 1 };
+        let audio = decode_soundtrack("t", 1, Soundtrack::new(&info, 2, 44_100), |_, pcm| {
+            pcm.extend([1i16; 4]);
+            Ok(())
+        });
+        let wav = audio.wav.as_ref().expect("a decoded track keeps its WAV").path();
+        let left_behind = tempfile::tempdir().unwrap();
+        std::fs::write(left_behind.path().join(wav.file_name().unwrap()), b"left by a dead process").unwrap();
+        let removed = byroredux_core::atomic_file::reclaim_stale_temp_files(
+            left_behind.path(),
+            &[SOUNDTRACK_TEMP_FILE],
+            std::process::id().wrapping_add(1),
+            std::time::Duration::ZERO,
+        );
+        assert_eq!(removed, 1, "the sweep did not recognise {}", wav.display());
+    }
+
     /// #7162: only the Bink 2 crate's own refusal marks a movie unsupported (skipped); an OS-level
     /// `ErrorKind::Unsupported` from opening or reading it is unreadable.
     #[test]
