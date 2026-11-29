@@ -3,7 +3,7 @@
 
 use super::params::{self, BranchLevel};
 use super::random::{Stream, Use};
-use super::readings::{Choices, curve_value};
+use super::readings::{Choices, Position, Pull};
 use super::{Budget, Fallback, Limits, TreeInputs};
 use byroredux_core::math::{Quat, Vec3};
 use std::f32::consts::TAU;
@@ -67,6 +67,8 @@ impl Branch {
 /// left of its budgets.
 pub(super) struct Skeleton {
     pub(super) branches: Vec<Branch>,
+    /// World units per unit of the definition's size. Lengths, radii and
+    /// leaf distances are fractions of it (**reading**).
     pub(super) unit: f32,
     pub(super) spend: Spend,
 }
@@ -140,7 +142,7 @@ fn sweep(settings: &BranchLevel, start: Start, choices: &Choices) -> Branch {
     let (sides, segments) = resolution(settings);
     let (sides, segments) = (sides as usize, segments as usize);
     let stream = start.stream;
-    let gravity = curve_value(&settings.gravity, start.x, stream.signed(Use::Gravity, 0));
+    let gravity = choices.value(&settings.gravity, start.x, stream.signed(Use::Gravity, 0));
     // The first segment keeps the start direction; the turns come after it.
     let turns = (segments - 1).max(1) as f32;
     let step = start.length / segments as f32;
@@ -151,10 +153,14 @@ fn sweep(settings: &BranchLevel, start: Start, choices: &Choices) -> Branch {
     for i in 0..segments {
         if i > 0 {
             let s = i as f32 / segments as f32;
-            // Gravity turns toward world up when positive, and not past it.
-            let lift = gravity * curve_value(&settings.gravity_profile, s, 0.0);
+            // Gravity turns toward world up or down, and not past it.
+            let lift = gravity * choices.value(&settings.gravity_profile, s, 0.0);
             let angle = lift * choices.gravity_degrees.to_radians() / turns;
-            let target = if angle >= 0.0 { Vec3::Y } else { -Vec3::Y };
+            let upward = match choices.gravity {
+                Pull::Up => angle >= 0.0,
+                Pull::Down => angle < 0.0,
+            };
+            let target = if upward { Vec3::Y } else { -Vec3::Y };
             let room = heading.angle_between(target);
             if angle != 0.0 && room > 1e-6 {
                 let axis = heading.cross(target).normalize_or(across);
@@ -164,7 +170,7 @@ fn sweep(settings: &BranchLevel, start: Start, choices: &Choices) -> Branch {
             }
             // Disturbance turns by its value toward a random side.
             let spread = stream.signed(Use::DisturbanceSize, i as u32);
-            let size = curve_value(&settings.disturbance, start.x, spread).abs();
+            let size = choices.value(&settings.disturbance, start.x, spread).abs();
             let angle = size * choices.disturbance_degrees.to_radians() / turns.sqrt();
             if angle != 0.0 {
                 let side = stream.unit(Use::DisturbanceDirection, i as u32) * TAU;
@@ -183,7 +189,7 @@ fn sweep(settings: &BranchLevel, start: Start, choices: &Choices) -> Branch {
     let radii = (0..=segments)
         .map(|i| {
             let s = i as f32 / segments as f32;
-            start.radius * curve_value(&settings.radius_profile, s, 0.0).max(0.0)
+            start.radius * choices.value(&settings.radius_profile, s, 0.0).max(0.0)
         })
         .collect();
     Branch {
@@ -197,6 +203,13 @@ fn sweep(settings: &BranchLevel, start: Start, choices: &Choices) -> Branch {
         across: frames,
         stream,
     }
+}
+
+/// How many children the shares come to, however large each is.
+pub(super) fn total_of(shares: &[usize]) -> usize {
+    shares
+        .iter()
+        .fold(0usize, |sum, &share| sum.saturating_add(share))
 }
 
 /// Split `total` children among parents in proportion to `lengths`: lay the
@@ -257,13 +270,19 @@ pub(super) fn grow(
     let stream = variant.child(0);
     let (sides, segments) = resolution(trunk);
     spend.tube(sides, segments)?;
-    let length = curve_value(&trunk.length, 0.0, stream.signed(Use::Length, 0)).max(0.0) * unit;
+    let length = choices
+        .value(&trunk.length, 0.0, stream.signed(Use::Length, 0))
+        .max(0.0)
+        * unit;
     if length <= 0.0 {
         return Err(Fallback::Value {
             tag: params::LENGTH.info.tag,
         });
     }
-    let radius = curve_value(&trunk.radius, 0.0, stream.signed(Use::Radius, 0)).max(0.0) * unit;
+    let radius = choices
+        .value(&trunk.radius, 0.0, stream.signed(Use::Radius, 0))
+        .max(0.0)
+        * unit;
     let start = Start {
         level: 0,
         parent: None,
@@ -281,31 +300,35 @@ pub(super) fn grow(
     let mut parents = 0..1;
     for (level, settings) in definition.levels.iter().enumerate().skip(1) {
         let children = settings.children.ok_or(Fallback::Levels)?;
-        // The count is read as the whole level's, shared among the parents by
-        // their length (**reading**, #7460).
-        let total = f64::from(children.count.max(0.0).round());
-        if total + branches.len() as f64 > limits.branches as f64 {
+        let lengths: Vec<f32> = branches[parents.clone()].iter().map(|b| b.length).collect();
+        // What the count means is a **reading** (`Choices::count`, #7460).
+        let shares = choices.shares(children.count, &lengths, unit);
+        if total_of(&shares).saturating_add(branches.len()) > limits.branches {
             return Err(Fallback::Budget {
                 budget: Budget::Branches,
                 limit: limits.branches as u64,
             });
         }
-        let lengths: Vec<f32> = branches[parents.clone()].iter().map(|b| b.length).collect();
         let first = children.first.clamp(0.0, 1.0);
         let last = children.last.clamp(first, 1.0);
         let level_start = branches.len();
         let (sides, segments) = resolution(settings);
-        for (parent, share) in parents.clone().zip(apportion(total as usize, &lengths)) {
+        for (parent, share) in parents.clone().zip(shares) {
             let parent_stream = branches[parent].stream;
             let turn = parent_stream.unit(Use::AzimuthOffset, 0) * TAU;
             for j in 0..share {
                 let stream = parent_stream.child(j as u32);
-                // One child in each equal part of the range (**choice**); its
-                // curves are read at its place within the range (**reading**).
-                let x = (j as f32 + stream.unit(Use::Attach, 0)) / share as f32;
-                let attach = first + (last - first) * x;
-                let length =
-                    curve_value(&settings.length, x, stream.signed(Use::Length, 0)).max(0.0) * unit;
+                // One child in each equal part of the range (**choice**).
+                let place = (j as f32 + stream.unit(Use::Attach, 0)) / share as f32;
+                let attach = first + (last - first) * place;
+                let x = match choices.position {
+                    Position::InRange => place,
+                    Position::OnParent => attach,
+                };
+                let length = choices
+                    .value(&settings.length, x, stream.signed(Use::Length, 0))
+                    .max(0.0)
+                    * unit;
                 if length <= 0.0 {
                     continue;
                 }
@@ -319,11 +342,12 @@ pub(super) fn grow(
                 let jitter = stream.signed(Use::Azimuth, 0) * choices.azimuth_jitter_degrees;
                 let azimuth = turn + j as f32 * GOLDEN_ANGLE + jitter.to_radians();
                 let outward = Quat::from_axis_angle(along, azimuth) * from.across[i];
-                let angle =
-                    curve_value(&settings.start_angle, x, stream.signed(Use::StartAngle, 0))
-                        .clamp(-180.0, 180.0)
-                        .to_radians();
-                let radius = curve_value(&settings.radius, x, stream.signed(Use::Radius, 0)) * unit;
+                let angle = choices
+                    .value(&settings.start_angle, x, stream.signed(Use::StartAngle, 0))
+                    .clamp(-180.0, 180.0)
+                    .to_radians();
+                let radius =
+                    choices.value(&settings.radius, x, stream.signed(Use::Radius, 0)) * unit;
                 let start = Start {
                     level,
                     parent: Some(parent),

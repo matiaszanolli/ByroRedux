@@ -181,6 +181,11 @@ impl Prepared {
 
     /// One full variant, with the generator's default choices.
     pub fn grow(&self, seed: u32) -> Result<Tree, Fallback> {
+        self.grow_with(seed, &Choices::default())
+    }
+
+    /// One full variant, read as `choices` say.
+    pub fn grow_with(&self, seed: u32, choices: &Choices) -> Result<Tree, Fallback> {
         generate(
             &TreeInputs {
                 definition: &self.read.definition,
@@ -188,7 +193,7 @@ impl Prepared {
                 leaf: self.leaf,
                 textures: self.textures.sources(),
             },
-            &Choices::default(),
+            choices,
             &Limits::FULL,
         )
     }

@@ -340,11 +340,13 @@ Passing a budget ends as **Fallback** naming it (TREE-GEN-020).
 | `x` for the profile curves 6003, 6006, 6017 | position along the branch itself | — |
 | Length and radius units | fractions of the size, tag 2006 (with 2007 as its spread) | absolute units |
 
+All these rivals but the profile one have been run on the tuning set (§8.7).
+
 ### 8.3 Settings the generator reads
 
 | Part | Tags (block of level *k* unless stated) | Reading |
 |---|---|---|
-| Size | 2006, 2007 | model height scale; world height also needs one global constant chosen on the tuning set (**choice**, #7459) |
+| Size | 2006, 2007 | model height scale; the world height is that times the length curves times a world scale of 10, fitted on the tuning set (**choice**, §8.7, #7459) |
 | Children | 6010, 6011, 6012 of block *k−1* | where along each parent level-*k* branches start and end, and how many |
 | Shape | 6004 length, 6005 radius, 6006 radius profile, 6007 start angle (degrees), 6001 gravity with profile 6017, 6000 disturbance | §8.4 |
 | Mesh | 6008, 6009 | ring vertices, rings per branch |
@@ -359,7 +361,7 @@ count per parent branch, 104 of the 151 definitions would ask for more than
 not checked in). The candidate is a **total for the
 level**, shared among parents by their length; the leaf slot's values then run
 0 to 1 500 with a median of 200. A count per unit of parent length is the rival
-(**reading**).
+(**reading**). Neither rival could be judged on the tuning set (§8.7).
 
 ### 8.4 Pipeline
 
@@ -391,43 +393,6 @@ level**, shared among parents by their length; the leaf slot's values then run
 5. **Ground and axis.** The trunk base ring is centred on the origin at height
    zero (TREE-VER-014, -015).
 
-### 8.6 The generator as built (Phase 2, `byroredux-spt` `generate`)
-
-Steps 1 to 5 exist, with the library boundary of §4.1, the texture rules of
-§4.2 and the outcomes. Fronds, the detail level, the engine route and §4.3 to
-§4.5 do not, and nothing in the engine calls the generator. These are the points
-§8.2–§8.4 left open; each is a **reading** or a **choice**, none tuned, and no
-reference billboard was read:
-
-| Point | As built |
-|---|---|
-| Trunk curves | read at position 0 (**choice**: it has no parent) |
-| Child positions | one per equal part of the generation range, placed at random within it (**choice**) |
-| Child count | 6012 as the level's total, shared among parents by length: the parents are laid end to end and each takes what falls on its stretch, so fewer children than parents spread along them |
-| Gravity | a value of 1 turns a branch 90° over its length, toward up, never past it |
-| Disturbance | each step turns toward a random side by the value in degrees ÷ √turns; its spread is drawn per step |
-| First segment | keeps the start direction; gravity and disturbance act after it |
-| Azimuth | golden angle per child from a random start on each parent, ±20° |
-| World scale | 1 unit of size is 1 world unit, pending #7459, so heights are not yet right |
-| Tubes | at least 3 sides and 1 segment; both ends closed |
-| Bark coordinates | absolute tiling is repeats over the branch, otherwise repeats per unit of size; twist (15003) shifts U along the branch; 15002 shifts V at random |
-| Flare | 16003 lobes spaced evenly (less balance lets them drift), each fading with angle and height by its two exponents; 16013 picks their random draws; more than 32 is rejected |
-| Budgets | checked before allocation against PRD §8.1; over any one, the variant is a Fallback naming it, with nothing clamped to fit |
-| Leaf count and sites | the leaf level's 6012 as a total, shared among the last branch level's branches like children; one card per site, turned by the golden angle round its branch |
-| Leaf distance | the leaf block's 6004 curve, a fraction of size, outward from the branch |
-| Card size | 4005 as fractions of size. On the white pine and the dead tree, 4006 equals 4005 × size for every leaf map (**corpus**, those two files); on the white oak and the shrub some maps differ. 4006 is not read |
-| Card region | quad *i* of 10002 with V counted up from the bottom of the image, so the engine's V is 1 − V (**reading**: only so do the white pine's half-width quads fall on its half-width sprays) |
-| Card origin | 4004's first two numbers, as fractions from the card's left and bottom (**reading**: so the shrub's sheet is attached where its stems meet) |
-| Card tilt | the card's up leans from along the branch to straight out by a random angle in `CNAM`'s range, and its face points away from the branch (**choice**) |
-| Card spin | 4002 as a share of a half turn either way about the card's up (**choice**) |
-| No `CNAM` | curvature 2.5 and angles 5° to 85°, xEdit's TES4 defaults (**choice**) |
-| What calls for a part | foliage: a leaf count above zero; fronds: tag 13007 (both leads). Without a texture source the part is left out and named (TREE-GEN-031) |
-| Frond maps | looked for under `trees\leaves\` then `trees\branches\` (**choice**: no source says where they are) |
-
-The constants are in `readings.rs` (`Choices`), and the parameters read, with
-where each name came from, in `params.rs`, which the
-[coverage report](../../crates/spt/docs/coverage.md) lists (TREE-DEC-002, -012).
-
 ### 8.5 Decoded and not applied
 
 | Tags | Why |
@@ -447,6 +412,97 @@ where each name came from, in `params.rs`, which the
 3003–3006, 4001, 4006, 4007, 5000–5006, 14003, 18002–18004, 19002, 20003,
 20004. Mod definitions with tags the walker does not know end as Partial or
 Fallback naming the tag (TREE-DEC-010).
+
+### 8.6 The generator as built (Phase 2, `byroredux-spt` `generate`)
+
+Steps 1 to 5 exist, with the library boundary of §4.1, the texture rules of
+§4.2 and the outcomes. Fronds, the detail level, the engine route and §4.3 to
+§4.5 do not, and nothing in the engine calls the generator. These are the points
+§8.2–§8.4 left open; each is a **reading** or a **choice**. Only the gravity
+angle and the world scale were fitted to reference billboards (§8.7):
+
+| Point | As built |
+|---|---|
+| Trunk curves | read at position 0 (**choice**: it has no parent) |
+| Child positions | one per equal part of the generation range, placed at random within it (**choice**) |
+| Child count | 6012 as the level's total, shared among parents by length: the parents are laid end to end and each takes what falls on its stretch, so fewer children than parents spread along them |
+| Gravity | a value of 1 turns a branch 45° over its length, toward up, never past it (fitted, §8.7) |
+| Disturbance | each step turns toward a random side by the value in degrees ÷ √turns; its spread is drawn per step |
+| First segment | keeps the start direction; gravity and disturbance act after it |
+| Azimuth | golden angle per child from a random start on each parent, ±20° |
+| World scale | 1 unit of size is 10 world units (fitted, §8.7) |
+| Tubes | at least 3 sides and 1 segment; both ends closed |
+| Bark coordinates | absolute tiling is repeats over the branch, otherwise repeats per unit of size; twist (15003) shifts U along the branch; 15002 shifts V at random |
+| Flare | 16003 lobes spaced evenly (less balance lets them drift), each fading with angle and height by its two exponents; 16013 picks their random draws; more than 32 is rejected |
+| Budgets | checked before allocation against PRD §8.1; over any one, the variant is a Fallback naming it, with nothing clamped to fit |
+| Leaf count and sites | the leaf level's 6012 as a total, shared among the last branch level's branches like children; one card per site, turned by the golden angle round its branch |
+| Leaf distance | the leaf block's 6004 curve, a fraction of size, outward from the branch |
+| Card size | 4005 as fractions of size. On the white pine and the dead tree, 4006 equals 4005 × size for every leaf map (**corpus**, those two files); on the white oak and the shrub some maps differ. 4006 is not read |
+| Card region | quad *i* of 10002 with V counted up from the bottom of the image, so the engine's V is 1 − V (**reading**: only so do the white pine's half-width quads fall on its half-width sprays) |
+| Card origin | 4004's first two numbers, as fractions from the card's left and bottom (**reading**: so the shrub's sheet is attached where its stems meet) |
+| Card tilt | the card's up leans from along the branch to straight out by a random angle in `CNAM`'s range, and its face points away from the branch (**choice**) |
+| Card spin | 4002 as a share of a half turn either way about the card's up (**choice**) |
+| No `CNAM` | curvature 2.5 and angles 5° to 85°, xEdit's TES4 defaults (**choice**) |
+| What calls for a part | foliage: a leaf count above zero; fronds: tag 13007 (both leads). Without a texture source the part is left out and named (TREE-GEN-031) |
+| Frond maps | looked for under `trees\leaves\` then `trees\branches\` (**choice**: no source says where they are) |
+
+The constants are in `readings.rs` (`Choices`), and the parameters read, with
+where each name came from, in `params.rs`, which the
+[coverage report](../../crates/spt/docs/coverage.md) lists (TREE-DEC-002, -012).
+
+### 8.7 How the defaults were chosen (#7459, #7460)
+
+`spt_compare --readings` (`recon/fit.rs`) runs every rival over the 84 distinct
+tuning-set models that are not exempt, and writes
+[readings.md](../../crates/spt/docs/readings.md), with every figure below. The
+measure is the spread distance from each model's own reference. Each set of
+choices is fitted its own world scale. A rival passes only if it is closer by
+more than twice the standard error across species groups, without growing fewer
+models or bringing fewer within the height limit; that rule preceded the first
+run. The step from one adoption to the next did not: after the first round was
+seen, it was set to adopt only the clearest rival that passes and to try all of
+them again.
+
+**Outcome (2026-11-29).** One reading or constant moved: the gravity angle, from
+90° to 45° (twice the disturbance passed in round 1 too, and no longer did once
+gravity had moved). The world scale, 10, is the final round's fitted 10.05 to
+the nearest whole number. The gravity step is small, 0.009 on a distance of
+0.28, and with a dozen rivals a round at this margin, one pass by chance would
+not be surprising.
+
+| Reading (§8.2) | Rivals | Result on the tuning set |
+|---|---|---|
+| Curve header `a b` | base and scale | **far worse**; the reading in use is strongly preferred |
+| Curve header `c` | a share of the value | not decided |
+| Curve points | straight lines | worse, narrowly |
+| Where a child's curves are read | along the whole parent | worse |
+| 6012 counts | per parent; per parent length | not decided: they grow only 4 and 39 of the 84 models |
+| Positive gravity | turns down | not decided |
+| Leaf block 6004 | not applied | worse in the last round, narrowly |
+| Length unit | lengths of their own | the same shapes at other sizes, so judged by height alone: one constant brings 15 of 63 within the limit, against 48 |
+
+**World height.** No outside source read says how the original sizes a tree
+(the Construction Set wiki says only that `BNAM` is in units and shapes tree
+billboards). What supports size × length curves × 10 is the fit: one constant
+puts the generated height within 15 % of the target for 48 of the 63 models
+that grow, against 28 for the size setting alone, and within 15 % of `BNAM`'s
+height, which no image enters, for 41 against 20. Its limits: it rests on our
+unverified curve readings; 21 of the 84 models are over a budget and are not
+in it; only 3 of the 63 are Fallout models; and nothing was observed in the
+original. #7459 and TREE-GEN-008's provisional target are unchanged by this.
+
+**What stays open.** No name becomes Consumed: this chooses, and the
+TREE-VER-010 test that would verify one runs on held-out species, is not built
+and has not been run. No rival was tried for what the leaf block's generation
+range (6010, 6011) means, or for the profile curves' position.
+
+**Seen on the four Phase 2 sheets, not fitted for.** The white pine has 175
+side branches and 50 twigs by its counts, and only twigs carry leaves, so under
+the total reading 125 branches are bare. Which branches get a twig also leans
+to one side: the mean direction of the clothed branches has a length of 0.23
+to 0.30 over its four variants, where 50 random directions would typically
+give about 0.12 and an even spread 0 (a temporary probe, not checked in). Both
+the count reading and the sharing choice are behind it.
 
 ## 9. What each parameter must change (TREE-GEN-002)
 
@@ -483,11 +539,12 @@ it, which changes this table by a recorded row.
 2. ~~What is the per-vertex layout?~~ **Moot:** no vertices are stored.
 3. ~~Do texture counts match geometry blocks?~~ **Moot.**
 4. **World height** — which of the definition's size, `BNAM`, `OBND` or `MODB`
-   fixes it (#7459, Phase 2). Until settled, the height check uses the PRD's
-   provisional target, and the generator never sees it. A candidate reading may
-   scale to a record field; the default scales from the definition's size.
+   fixes it (#7459, Phase 2). The height check uses the PRD's provisional
+   target, and the generator never sees it. A candidate reading may scale to a
+   record field; the default scales from the definition's size, which the
+   tuning-set fit supports within limits (§8.7).
 5. **Curves and reused leaf slots** (#7460, Phase 2), including the unit of
-   6012 above.
+   6012 above: the rivals tried are in §8.7, and no name is verified.
 6. **Fronds and per-placement seeds** (#7461, Phase 3).
 7. **How the original lights moving trees** (#7462, Phase 4).
 8. **Collision** (#7463, Phase 5; [PHYSAL §8](physal.md#8-trees)).
@@ -546,8 +603,9 @@ tool writes the original-tree manifest (TREE-VER-024).
 **As built** (Phase 2, `recon/compare.rs` and `recon/raster.rs`, command
 `examples/spt_compare.rs`; its report is
 [comparison.md](../../crates/spt/docs/comparison.md)). The checks, outline
-measures, ranks and sheets exist. Self-recognition, the held-out record, the
-verdicts file and the manifest do not, so the tool generates and scores
+measures, ranks and sheets exist, as does the comparison of readings (§8.7).
+Self-recognition, the held-out record, the verdicts file and the manifest do
+not, so the tool generates and scores
 **tuning-set models only**; held-out reference images stand among a ranking's
 candidates. These are the points the definitions above left open, each a
 **choice**:

@@ -104,6 +104,16 @@ fn height_is_read_from_what_is_drawn_not_from_card_corners() {
     assert!(all.axis < 1e-3, "{all:?}");
     assert!(all.ground <= 0.0, "{all:?}");
     assert!(all.cover_ratio > 0.0 && all.cover_ratio <= 1.0);
+    let reach = tree
+        .bark
+        .positions
+        .iter()
+        .chain(&tree.leaves.positions)
+        .fold(0.0f32, |r, p| r.max(p[0].hypot(p[2])));
+    assert!(
+        all.width > reach && all.width <= 2.0 * reach + 2.0 * pixel,
+        "{all:?} {reach}"
+    );
 
     // A leaf card raised far above the tree counts only if it can be seen.
     let mut tall = tree.clone();
@@ -251,7 +261,7 @@ fn untextured_bark_or_drawn_foliage_fails_and_an_exempt_model_skips_height() {
 fn a_view_matches_itself_as_a_reference_and_an_empty_one_has_no_measures() {
     let tree = Synth::tree().tree_at(1);
     let wood = solid();
-    let frame = Frame::of(Some(200), None).unwrap();
+    let frame = Frame::of(Some(2000), None).unwrap();
     let view = reference_view(&tree, both(&wood), frame, 0.0, RENDER_SIZE);
     let own = Reference::new(Silhouette::from_alpha(view.size, view.size, &view.alpha).unwrap());
     let same = measures(&view, &own).unwrap();
@@ -272,7 +282,7 @@ fn a_view_matches_itself_as_a_reference_and_an_empty_one_has_no_measures() {
 fn a_spread_is_the_mean_over_every_tree_and_azimuth() {
     let (a, b) = (Synth::tree().tree_at(1), Synth::tree().tree_at(2));
     let wood = solid();
-    let frame = Frame::of(Some(200), None).unwrap();
+    let frame = Frame::of(Some(2000), None).unwrap();
     let spread = |trees: &[Tree]| generated_spread(trees, both(&wood), frame).unwrap();
     let (one, two) = (
         spread(std::slice::from_ref(&a)),
@@ -293,7 +303,7 @@ fn turning_a_tree_by_one_azimuth_step_changes_neither_spread_nor_cover() {
     let turn = |[x, y, z]: [f32; 3]| [x * cos - z * sin, y, x * sin + z * cos];
     let turned = moved(&tree, turn);
     let wood = solid();
-    let frame = Frame::of(Some(120), None).unwrap();
+    let frame = Frame::of(Some(1200), None).unwrap();
     let spread =
         |tree: &Tree| generated_spread(std::slice::from_ref(tree), both(&wood), frame).unwrap();
     let one_view =
@@ -371,6 +381,7 @@ fn variant(checks: Option<Checks>) -> VariantReport {
                 ground: checks.ground,
                 axis: checks.axis,
                 cover_ratio: checks.cover_ratio,
+                width: 100.0,
             },
             checks,
             measures: None,

@@ -1,11 +1,12 @@
-//! What the generator takes the curves to mean, and the constants it needs
+//! What the generator takes the settings to mean, and the constants it needs
 //! that no file holds.
 //!
 //! Everything here is a **reading** or a **choice**
-//! (`docs/engine/exal-trees.md` §8), not a verified fact. #7460 settles the
-//! readings by the TREE-VER-010 fit test; until then they are kept in one
-//! place so a rival can be run against them.
+//! (`docs/engine/exal-trees.md` §8), not a verified fact. They are kept in one
+//! place, each rival beside the reading in use, so that one can be run
+//! against another (`recon/fit.rs`, #7460).
 
+use super::skeleton::apportion;
 use crate::curve::Curve;
 
 /// Steps per Bézier segment when reading a curve at a position.
@@ -67,41 +68,179 @@ pub(super) fn curve_shape(curve: &Curve, x: f32) -> f32 {
     last.y
 }
 
-/// The value of a curve at `x`: `a + (b − a)·shape(x) + c·spread`, for header
-/// `a b c` and a `spread` in −1 to 1 (**reading**).
-pub(super) fn curve_value(curve: &Curve, x: f32, spread: f32) -> f32 {
-    let [a, b, c] = curve.header;
-    a + (b - a) * curve_shape(curve, x) + c * spread
+/// The rival to [`curve_shape`]: points are position and value, joined by
+/// straight lines.
+fn linear_shape(curve: &Curve, x: f32) -> f32 {
+    let (Some(first), Some(last)) = (curve.points.first(), curve.points.last()) else {
+        return 0.0;
+    };
+    if x <= first.x {
+        return first.y;
+    }
+    curve
+        .points
+        .windows(2)
+        .find(|pair| x <= pair[1].x)
+        .map_or(last.y, |pair| {
+            let (a, b) = (pair[0], pair[1]);
+            let span = b.x - a.x;
+            if span > 0.0 {
+                a.y + (b.y - a.y) * ((x - a.x) / span)
+            } else {
+                b.y
+            }
+        })
 }
 
-/// The generator's own constants. Each is a **choice**: no file holds it. None
-/// was tuned, and no reference image was read to pick one (TREE-GEN-022).
-/// Tuning them on the tuning set is later work, listed here with how each was
-/// then chosen.
+/// What a curve's header `a b c` means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Header {
+    /// `a` is the value where the shape is 0 and `b` where it is 1.
+    Range,
+    /// `a` is a base and `b` a scale on the shape.
+    BaseAndScale,
+}
+
+/// What the header's `c` means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spread {
+    Added,
+    /// A share of the value.
+    Share,
+}
+
+/// How a curve runs between its points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Points {
+    Bezier,
+    Linear,
+}
+
+/// Where a child's curves are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Position {
+    /// Its place within the parent's generation range, from 0 to 1.
+    InRange,
+    /// Its place along the whole parent.
+    OnParent,
+}
+
+/// What tag 6012 counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Count {
+    /// A level's total, shared among the parents by length.
+    LevelTotal,
+    /// The children of each parent.
+    PerParent,
+    /// Children per parent length, the length taken as a share of the size.
+    PerParentLength,
+}
+
+/// Which way a positive gravity value turns a branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pull {
+    Up,
+    Down,
+}
+
+/// What the placement distance in the leaf block (6004) does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafOffset {
+    /// It moves a card out from its branch.
+    Outward,
+    /// It is not applied: cards sit on their branch.
+    None,
+}
+
+/// The readings in use and the generator's own constants: everything about a
+/// tree that no file settles. Each constant is a **choice**. How each default
+/// was chosen is in `docs/readings.md`; apart from that, the generator reads
+/// nothing from a reference image (TREE-GEN-022).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Choices {
-    /// World units per unit of the definition's size. Chosen as 1 pending the
-    /// world-height question (#7459).
+    pub header: Header,
+    pub spread: Spread,
+    pub points: Points,
+    pub position: Position,
+    pub count: Count,
+    pub gravity: Pull,
+    pub leaf_offset: LeafOffset,
+    /// World units per unit of the definition's size (#7459).
     pub world_scale: f32,
     /// Degrees a branch turns over its whole length for a gravity value of 1.
-    /// Chosen as a quarter turn: level to upright.
     pub gravity_degrees: f32,
     /// Degrees of random turn per unit of the disturbance value, for a branch
-    /// of one turn; shared as 1/√turns. Chosen as 1: the value read as
-    /// degrees.
+    /// of one turn; shared as 1/√turns.
     pub disturbance_degrees: f32,
     /// Largest random shift of a child's direction around its parent, either
     /// way, on top of the golden-angle sequence.
     pub azimuth_jitter_degrees: f32,
 }
 
+impl Choices {
+    /// The values the generator was first built with, before any was compared
+    /// with a reference image: where the search of `recon/fit.rs` starts.
+    pub const FIRST_BUILT: Self = Self {
+        header: Header::Range,
+        spread: Spread::Added,
+        points: Points::Bezier,
+        position: Position::InRange,
+        count: Count::LevelTotal,
+        gravity: Pull::Up,
+        leaf_offset: LeafOffset::Outward,
+        world_scale: 1.0,
+        gravity_degrees: 90.0,
+        disturbance_degrees: 1.0,
+        azimuth_jitter_degrees: 20.0,
+    };
+}
+
+/// The two defaults that moved from [`Choices::FIRST_BUILT`], chosen on the
+/// tuning set by the search of `recon/fit.rs`; its report, with every rival
+/// tried, is `docs/readings.md`.
 impl Default for Choices {
     fn default() -> Self {
         Self {
-            world_scale: 1.0,
-            gravity_degrees: 90.0,
-            disturbance_degrees: 1.0,
-            azimuth_jitter_degrees: 20.0,
+            // The fitted scale, 10.05, to the nearest whole number.
+            world_scale: 10.0,
+            // Half the first value, adopted in round 1.
+            gravity_degrees: 45.0,
+            ..Self::FIRST_BUILT
+        }
+    }
+}
+
+impl Choices {
+    /// The value of a curve at `x`, with a `spread` in −1 to 1. With the
+    /// default readings and header `a b c`, it is
+    /// `a + (b − a)·shape(x) + c·spread`.
+    pub(super) fn value(&self, curve: &Curve, x: f32, spread: f32) -> f32 {
+        let [a, b, c] = curve.header;
+        let shape = match self.points {
+            Points::Bezier => curve_shape(curve, x),
+            Points::Linear => linear_shape(curve, x),
+        };
+        let mean = match self.header {
+            Header::Range => a + (b - a) * shape,
+            Header::BaseAndScale => a + b * shape,
+        };
+        match self.spread {
+            Spread::Added => mean + c * spread,
+            Spread::Share => mean * (1.0 + c * spread),
+        }
+    }
+
+    /// How many children each parent gets for a stored count. `lengths` are
+    /// the parents', and `unit` the tree's size in world units.
+    pub(super) fn shares(&self, count: f32, lengths: &[f32], unit: f32) -> Vec<usize> {
+        let whole = |value: f32| value.max(0.0).round() as usize;
+        match self.count {
+            Count::LevelTotal => apportion(whole(count), lengths),
+            Count::PerParent => vec![whole(count); lengths.len()],
+            Count::PerParentLength => lengths
+                .iter()
+                .map(|length| whole(count * length / unit))
+                .collect(),
         }
     }
 }
@@ -122,6 +261,7 @@ mod tests {
             curve("BezierSpline 0 1 0 { 2 0 0 0.707107 0.707107 0.2 1 1 0.707107 0.707107 0.2 }");
         for x in [0.0, 0.25, 0.5, 0.75, 1.0] {
             assert!((curve_shape(&line, x) - x).abs() < 1e-3, "{x}");
+            assert!((linear_shape(&line, x) - x).abs() < 1e-6, "{x}");
         }
         assert_eq!(curve_shape(&line, -1.0), 0.0);
         assert_eq!(curve_shape(&line, 2.0), 1.0);
@@ -130,10 +270,52 @@ mod tests {
     #[test]
     fn the_header_scales_the_shape_and_adds_the_spread() {
         let falling = curve("BezierSpline 10 30 4 { 2 0 1 1 0 0.1 1 0 1 0 0.1 }");
-        assert_eq!(curve_value(&falling, 0.0, 0.0), 30.0);
-        assert_eq!(curve_value(&falling, 1.0, 0.0), 10.0);
-        assert_eq!(curve_value(&falling, 1.0, -1.0), 6.0);
-        assert_eq!(curve_value(&falling, 1.0, 0.5), 12.0);
+        let read = Choices::default();
+        assert_eq!(read.value(&falling, 0.0, 0.0), 30.0);
+        assert_eq!(read.value(&falling, 1.0, 0.0), 10.0);
+        assert_eq!(read.value(&falling, 1.0, -1.0), 6.0);
+        assert_eq!(read.value(&falling, 1.0, 0.5), 12.0);
+    }
+
+    #[test]
+    fn each_rival_reading_gives_its_own_value() {
+        // Header 10 30 0.5, from shape 1 down to 0 with long flat handles.
+        let falling = curve("BezierSpline 10 30 0.5 { 2 0 1 1 0 0.4 1 0 1 0 0.4 }");
+        let read = Choices::default();
+        let scaled = Choices {
+            header: Header::BaseAndScale,
+            ..read
+        };
+        assert_eq!(scaled.value(&falling, 0.0, 0.0), 40.0);
+        assert_eq!(scaled.value(&falling, 1.0, 0.0), 10.0);
+        let share = Choices {
+            spread: Spread::Share,
+            ..read
+        };
+        assert_eq!(share.value(&falling, 1.0, 1.0), 15.0);
+        assert_eq!(share.value(&falling, 0.0, -1.0), 15.0);
+        let linear = Choices {
+            points: Points::Linear,
+            ..read
+        };
+        assert_eq!(linear.value(&falling, 0.25, 0.0), 25.0);
+        assert!(read.value(&falling, 0.25, 0.0) > 26.0);
+    }
+
+    #[test]
+    fn each_count_reading_shares_children_its_own_way() {
+        let read = |count| Choices {
+            count,
+            ..Choices::default()
+        };
+        let lengths = [10.0, 30.0];
+        assert_eq!(read(Count::LevelTotal).shares(8.0, &lengths, 20.0), [2, 6]);
+        assert_eq!(read(Count::PerParent).shares(8.0, &lengths, 20.0), [8, 8]);
+        assert_eq!(
+            read(Count::PerParentLength).shares(8.0, &lengths, 20.0),
+            [4, 12]
+        );
+        assert_eq!(read(Count::PerParent).shares(-3.0, &lengths, 20.0), [0, 0]);
     }
 
     #[test]

@@ -4,8 +4,8 @@
 
 use super::params::{LeafMap, Quad};
 use super::random::Use;
-use super::readings::curve_value;
-use super::skeleton::{GOLDEN_ANGLE, Skeleton, Spend, apportion};
+use super::readings::{Choices, LeafOffset, Position};
+use super::skeleton::{GOLDEN_ANGLE, Skeleton, Spend, total_of};
 use super::{Budget, Fallback, LeafShape, TreeInputs};
 use byroredux_core::math::{Quat, Vec3};
 use std::f32::consts::{PI, TAU};
@@ -108,20 +108,12 @@ fn sanitized(shape: LeafShape) -> LeafShape {
 /// foliage is enabled.
 pub(super) fn build(
     inputs: &TreeInputs<'_>,
+    choices: &Choices,
     skeleton: &Skeleton,
     spend: &mut Spend,
 ) -> Result<LeafMesh, Fallback> {
     let foliage = &inputs.definition.foliage;
     let limit = spend.limits.leaf_cards;
-    // The count is the level's total, shared by length, as for branches
-    // (**reading**, #7460).
-    let total = f64::from(foliage.placement.count.max(0.0).round());
-    if total > limit as f64 {
-        return Err(Fallback::Budget {
-            budget: Budget::LeafCards,
-            limit: limit as u64,
-        });
-    }
     let mut mesh = LeafMesh::default();
     if foliage.maps.is_empty() {
         return Ok(mesh);
@@ -135,17 +127,29 @@ pub(super) fn build(
         .iter()
         .map(|&i| skeleton.branches[i].length)
         .collect();
+    // The count is read as a branch count is (`Choices::count`, #7460).
+    let shares = choices.shares(foliage.placement.count, &lengths, skeleton.unit);
+    if total_of(&shares) > limit {
+        return Err(Fallback::Budget {
+            budget: Budget::LeafCards,
+            limit: limit as u64,
+        });
+    }
     let first = foliage.placement.first.clamp(0.0, 1.0);
     let last = foliage.placement.last.clamp(first, 1.0);
 
-    for (&index, share) in carriers.iter().zip(apportion(total as usize, &lengths)) {
+    for (&index, share) in carriers.iter().zip(shares) {
         let branch = &skeleton.branches[index];
         let carrier = branch.stream.child(LEAF_STREAM);
         let turn = carrier.unit(Use::AzimuthOffset, 0) * TAU;
         for j in 0..share {
             let stream = carrier.child(j as u32);
-            let x = (j as f32 + stream.unit(Use::Attach, 0)) / share as f32;
-            let along = first + (last - first) * x;
+            let place = (j as f32 + stream.unit(Use::Attach, 0)) / share as f32;
+            let along = first + (last - first) * place;
+            let x = match choices.position {
+                Position::InRange => place,
+                Position::OnParent => along,
+            };
             let pick = stream.unit(Use::LeafMap, 0) * foliage.maps.len() as f32;
             let map_index = (pick as usize).min(foliage.maps.len() - 1);
             let map = &foliage.maps[map_index];
@@ -162,8 +166,13 @@ pub(super) fn build(
             let tangent = branch.direction(i);
             let azimuth = turn + j as f32 * GOLDEN_ANGLE;
             let outward = Quat::from_axis_angle(tangent, azimuth) * branch.across[i];
-            let distance = curve_value(&foliage.distance, x, stream.signed(Use::LeafDistance, 0))
-                * skeleton.unit;
+            let distance = match choices.leaf_offset {
+                LeafOffset::None => 0.0,
+                LeafOffset::Outward => {
+                    let spread = stream.signed(Use::LeafDistance, 0);
+                    choices.value(&foliage.distance, x, spread) * skeleton.unit
+                }
+            };
             // The card's up leans from along the branch to straight out by
             // the tilt, and the card faces away from the branch.
             let tilt = (shape.min_angle

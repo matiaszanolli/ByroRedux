@@ -34,8 +34,10 @@ render *something* instead of failing or going treeless.
   hash (TREE-GEN-023) and no reference-billboard value (TREE-GEN-022); randomness is keyed by branch
   path, never a running state (TREE-GEN-001, checked across threads and processes); counts are
   checked against `Limits` before allocation and output is finite (TREE-GEN-012/-020). Its curve
-  readings and constants (`readings.rs`) are unverified (#7460): a wrong-looking shape is not by
-  itself a finding. Held-out species (`species-split.md`) must not be used to choose a reading or
+  readings and constants (`readings.rs`, each rival beside the one in use) are unverified (#7460):
+  a wrong-looking shape is not by itself a finding. A default moves only through the search of
+  `recon/fit.rs` (`spt_compare --readings`, `docs/readings.md`; tuning set only), which exits
+  non-zero when `Choices::default()` is not where it ends. It chooses and verifies no name. Held-out species (`species-split.md`) must not be used to choose a reading or
   constant (TREE-VER-011/-013), so audit probes report per-model results for tuning-set files only.
   The coverage report names held-out variants only with `--name-held-out`; audits report them as
   counts. Guards: `generate/tests.rs` (`each_setting_moves_its_property_and_leaves_lower_levels_alone`,
@@ -65,9 +67,9 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 ## Scope
 
 **Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `curve.rs`, `level.rs`, `version.rs`,
-`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `generate/`, `import/mod.rs`, feature-gated `recon/{mod,census,compare,coverage,games,raster,silhouette,split,variants}.rs` (analysis only,
+`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `generate/`, `import/mod.rs`, feature-gated `recon/{mod,census,compare,coverage,fit,games,raster,silhouette,split,variants}.rs` (analysis only,
 no runtime caller). The reports `crates/spt/docs/{tag-census,billboard-census,species-split}.md` are generated
-by `examples/spt_census.rs` / `examples/spt_billboard_census.rs`, `comparison.md` by
+by `examples/spt_census.rs` / `examples/spt_billboard_census.rs`, `comparison.md` and `readings.md` by
 `examples/spt_compare.rs` (all three read the games through `examples/common/corpus.rs`), and
 `crates/spt/docs/tree-record-census.md` by `crates/plugin/examples/dump_tree_stats.rs` (do not
 hand-edit them). Public surface in `lib.rs` (`parse_spt`,
@@ -125,8 +127,9 @@ with no panic or non-finite vertex; un-decoded trees render a billboard, never a
    when `Definition::read` takes that entry. `--coverage` takes no archive paths (it reads the
    masters and archives of `recon/games.rs`) and ends with every variant's outcome (TREE-DEC-008).
    The ROADMAP §SpeedTree trees table copies its totals.
-   And `comparison.md` (`spt_compare <directory-outside-the-repo> > comparison.md`): it changes only
-   with the generator, the tool or the game data. Do not run `--tuning` to look for one model to fix
+   And `comparison.md` (`spt_compare <directory-outside-the-repo> > comparison.md`) and
+   `readings.md` (`spt_compare --readings`, several minutes): they change only with the generator,
+   the tool or the game data. Do not run `--tuning` to look for one model to fix
    unless the work is tuning.
 
 ## Phase 2: Dimensions

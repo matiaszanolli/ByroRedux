@@ -32,7 +32,7 @@ pub use outcome::{Missing, Outcome, Part, TextureNames, TextureSources, TreeText
 pub use params::{
     Definition, DefinitionRead, Evidence, NameSource, NameState, PARAMS, ParamInfo, ParamRead,
 };
-pub use readings::Choices;
+pub use readings::{Choices, Count, Header, LeafOffset, Points, Position, Pull, Spread};
 pub use skeleton::Branch;
 
 use crate::parser::WalkStop;
@@ -178,7 +178,7 @@ pub fn generate(
     if inputs.definition.foliage.placement.count.round() > 0.0 {
         if inputs.textures.foliage {
             let mut spend = skeleton.spend;
-            leaves = leaves::build(inputs, &skeleton, &mut spend)?;
+            leaves = leaves::build(inputs, choices, &skeleton, &mut spend)?;
             if leaves.cards.is_empty() {
                 missing.push(Missing::LeafCards);
             }

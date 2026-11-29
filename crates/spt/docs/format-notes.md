@@ -1146,3 +1146,19 @@ three that have one (all tuning set; no reference billboard was read).
 
 All three are readings, untested by any fit.
 
+## 2026-11-29 — readings against their rivals, tuning set only (TREE Phase 2, #7459, #7460)
+
+Generator-fit evidence for choosing defaults; **no name is verified by it**. The
+figures are in [readings.md](readings.md) (`spt_compare --readings`), the method
+and its limits in
+[EXAL Trees §8.7](../../../docs/engine/exal-trees.md#87-how-the-defaults-were-chosen-7459-7460).
+
+- Header `a b` read as the values at shape 0 and 1 is strongly preferred to
+  base and scale. Bézier points and reading a child's curves within the
+  generation range are preferred narrowly. `c` is not decided.
+- Neither rival to "6012 is the level's total" can be judged: most models then
+  pass a budget.
+- One constant, 10, turns the generated height into the reference's within 15 %
+  for 48 of 63 models, and into `BNAM`'s for 41. The size setting alone does so
+  for at most 28 and 20, each at its own best constant. No outside source read
+  states how the original sizes a tree.

@@ -119,7 +119,7 @@ impl Synth {
         }
     }
 
-    fn bytes(&self) -> Vec<u8> {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
         let mut out = MAGIC_HEAD.to_vec();
         let word = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
         let value = |out: &mut Vec<u8>, tag: u32, v: u32| {
@@ -920,13 +920,67 @@ fn the_counted_cards_hang_from_the_last_branch_level_at_their_origin() {
         assert!((0.0..=1.0).contains(&card.along));
         maps.insert(card.map);
         assert!(anchor(&tree, &synth, i).distance(site(&tree, i).0) < 1e-3);
-        // Width and height are the map's fractions of the size, 100.
+        // Width and height are the map's fractions of the size.
         let [top_right, top_left, bottom_left, _] = corners(&tree, i);
         let size = synth.leaf_maps[card.map].size;
-        assert!((top_right.distance(top_left) - size[0] * 100.0).abs() < 1e-3);
-        assert!((top_left.distance(bottom_left) - size[1] * 100.0).abs() < 1e-3);
+        let unit = synth.size * Choices::default().world_scale;
+        assert!((top_right.distance(top_left) - size[0] * unit).abs() < 1e-2);
+        assert!((top_left.distance(bottom_left) - size[1] * unit).abs() < 1e-2);
     }
     assert_eq!(maps.len(), 2, "both maps are used");
+}
+
+/// The rivals that act in growth, which the search of `recon/fit.rs` runs.
+#[test]
+fn the_growth_rivals_change_what_they_name() {
+    let mut synth = Synth::tree();
+    // Children shorten the farther along the curve they are read.
+    synth.levels[1].length = profile(0.3, 0.05);
+    let definition = synth.read().expect("reads").definition;
+    let grow = |choices: Choices| {
+        generate(&synth.inputs(&definition, 5), &choices, &Limits::FULL).expect("generates")
+    };
+    let read = Choices::default();
+    let base = grow(read);
+    let rise = |tree: &Tree| -> f32 {
+        tree.branches[1..]
+            .iter()
+            .map(|b| b.direction(b.segments() - 1).y - b.direction(0).y)
+            .sum()
+    };
+    let down = grow(Choices {
+        gravity: Pull::Down,
+        ..read
+    });
+    assert!(rise(&base) > 0.0 && rise(&down) < 0.0);
+
+    // The generation range stops short of both ends of the parent, so reading
+    // along the whole parent sees less of the curve.
+    let on_parent = grow(Choices {
+        position: Position::OnParent,
+        ..read
+    });
+    let spread = |tree: &Tree| {
+        let lengths = || {
+            tree.branches
+                .iter()
+                .filter(|b| b.level == 1)
+                .map(|b| b.length)
+        };
+        lengths().fold(0.0, f32::max) - lengths().fold(f32::INFINITY, f32::min)
+    };
+    assert!(spread(&on_parent) < 0.9 * spread(&base));
+
+    let off_branch = |tree: &Tree| -> f32 {
+        (0..tree.leaves.cards.len())
+            .map(|i| anchor(tree, &synth, i).distance(site(tree, i).0))
+            .sum()
+    };
+    let seated = grow(Choices {
+        leaf_offset: LeafOffset::None,
+        ..read
+    });
+    assert!(off_branch(&seated) < 1e-2 && off_branch(&base) > 1.0);
 }
 
 #[test]

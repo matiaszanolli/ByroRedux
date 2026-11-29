@@ -14,6 +14,15 @@
 //!     <sheet-directory> > crates/spt/docs/comparison.md
 //! ```
 //!
+//! With `--readings` it prints instead what each reading and constant of the
+//! generator does against its rivals, over the tuning-set models
+//! (`recon::fit`). It is checked in as `crates/spt/docs/readings.md`:
+//!
+//! ```text
+//! cargo run --release -p byroredux-spt --features recon --example spt_compare -- \
+//!     --readings > crates/spt/docs/readings.md
+//! ```
+//!
 //! Without a flag it compares the four Phase 2 species. `--tuning` compares
 //! every tuning-set model. There is no way to compare a held-out model: its
 //! result may not steer the generator (TREE-VER-013), and nothing records a
@@ -30,6 +39,7 @@ use byroredux_spt::recon::compare::{
     SCORING_SEEDS, Textures, VariantReport, fitted_view, fitted_window, generated_spread, measures,
     rank, reference_view, render_report, shape,
 };
+use byroredux_spt::recon::fit::{self, Subject};
 use byroredux_spt::recon::games::{GAMES, steam_root};
 use byroredux_spt::recon::raster::{Render, Texture};
 use byroredux_spt::recon::variants::{
@@ -393,6 +403,90 @@ fn rank_model(
     }
 }
 
+/// The readings report: every distinct tuning-set model that is not exempt,
+/// with the record it is ranked with.
+fn readings(sources: &[Source], references: &References, split: &BTreeMap<&str, Listing>) {
+    let mut inputs = Vec::new();
+    let mut skipped = 0;
+    for (at, (_, candidate)) in references.distinct.iter().enumerate() {
+        let Some((game, model)) = references
+            .of
+            .iter()
+            .find(|(_, i)| **i == at)
+            .map(|(k, _)| k)
+        else {
+            continue;
+        };
+        let listing = listing(split, model);
+        let Some(candidate) = candidate.filter(|_| listing.set == SpeciesSet::Tuning) else {
+            continue;
+        };
+        let source = &sources[*game];
+        let record = &source.models[model][0];
+        let frame = Frame::of(record.bounds_height, record.billboard_height);
+        let exists = |path: &str| source.exists(path);
+        let prepared = Prepared::new(record, &source.definition(model), &exists);
+        let (Some(frame), Ok(prepared)) = (frame, prepared) else {
+            skipped += 1;
+            continue;
+        };
+        let bark = source.texture(prepared.textures.bark.found.as_ref());
+        let foliage = source.texture(prepared.textures.foliage.found.as_ref());
+        let reference = references.candidates[candidate].reference.clone();
+        inputs.push((
+            listing.group,
+            prepared,
+            bark,
+            foliage,
+            frame,
+            reference,
+            record.billboard_height,
+        ));
+    }
+    let subjects: Vec<Subject<'_>> = inputs
+        .iter()
+        .map(
+            |(group, prepared, bark, foliage, frame, reference, billboard_height)| Subject {
+                group,
+                prepared: prepared.clone(),
+                textures: Textures {
+                    bark: bark.as_deref(),
+                    foliage: foliage.as_deref(),
+                },
+                frame: *frame,
+                reference: reference.clone(),
+                billboard_height: *billboard_height,
+            },
+        )
+        .collect();
+    println!("# SpeedTree `.spt` readings against their rivals\n");
+    println!(
+        "**Generated** by `crates/spt/examples/spt_compare.rs --readings`; do not edit. Method \
+         and\nrule: `crates/spt/src/recon/fit.rs`.\n\n{} distinct tuning-set models, none \
+         exempt, each with the first record that names it\n({skipped} more could not be \
+         read or framed). No held-out model is grown. **This is evidence\nfor choosing \
+         defaults, not a verification of any name** (TREE-VER-010 runs on held-out\n\
+         species).\n\nThe rule, set before any rival was run: a rival passes if, with its \
+         own fitted world\nscale, its spread distance is lower than the reading in use by \
+         more than twice the standard\nerror across species groups, it grows no fewer \
+         models, and it brings no fewer within the\nheight limit. **Added after the first \
+         round was seen:** of the rivals that pass, only the\nclearest is adopted, and all \
+         are tried again from there until none passes.\n",
+        subjects.len()
+    );
+    let search = fit::Search::new(&subjects, Choices::FIRST_BUILT);
+    print!("{}", search.render(&subjects));
+    match search.end() {
+        Some(end) if end == Choices::default() => println!(
+            "\nThe generator's defaults are where the search ends, at a world scale of {}.",
+            end.world_scale
+        ),
+        end => die(format!(
+            "the generator's defaults are not where the search ends: {end:?}"
+        )),
+    }
+}
+
 fn escape(text: &str) -> String {
     text.replace('`', "")
         .replace('&', "&amp;")
@@ -461,10 +555,16 @@ fn write(path: &Path, text: &str) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--readings"] {
+        let sources = load(&steam_root());
+        let split = approved_split();
+        let references = references(&sources, &split);
+        return readings(&sources, &references, &split);
+    }
     let (directory, every_tuning) = match args.as_slice() {
         [directory] if !directory.starts_with("--") => (Path::new(directory), false),
         [directory, flag] if flag == "--tuning" => (Path::new(directory), true),
-        _ => die("usage: spt_compare <sheet-directory> [--tuning]".to_owned()),
+        _ => die("usage: spt_compare <sheet-directory> [--tuning] | --readings".to_owned()),
     };
     std::fs::create_dir_all(directory)
         .unwrap_or_else(|e| die(format!("{}: {e}", directory.display())));

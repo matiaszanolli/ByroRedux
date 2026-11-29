@@ -30,7 +30,7 @@ pub const AZIMUTHS: [f32; 8] = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315
 pub const SCORING_SEEDS: RangeInclusive<u32> = 1..=8;
 /// A rank this good or better counts toward the top-five share.
 pub const TOP_RANKS: usize = 5;
-const MAX_HEIGHT_ERROR: f32 = 0.15;
+pub const MAX_HEIGHT_ERROR: f32 = 0.15;
 const GROUND_RANGE: [f32; 2] = [-0.03, 0.01];
 const MAX_AXIS_ERROR: f32 = 0.02;
 const MIN_COVER_RATIO: f32 = 0.5;
@@ -184,6 +184,32 @@ pub struct Shape {
     pub axis: f32,
     /// The smallest ÷ the largest cover over the azimuths.
     pub cover_ratio: f32,
+    /// Twice the farthest drawn pixel from the axis, in world units.
+    pub width: f32,
+}
+
+impl Shape {
+    /// Whether its lowest geometry is at the ground (TREE-VER-014).
+    pub fn on_ground(&self) -> bool {
+        on_ground(self.ground)
+    }
+
+    /// Whether no side shows much less of it than another (TREE-VER-007).
+    pub fn round_enough(&self) -> bool {
+        round_enough(self.cover_ratio)
+    }
+}
+
+/// A limit is met when the value is within it, give or take rounding.
+const SLACK: f32 = 1e-6;
+
+fn on_ground(ground: f32) -> bool {
+    let [lowest, highest] = GROUND_RANGE;
+    (lowest - SLACK..=highest + SLACK).contains(&ground)
+}
+
+fn round_enough(cover_ratio: f32) -> bool {
+    cover_ratio >= MIN_COVER_RATIO - SLACK
 }
 
 /// The centre of the first ring of the trunk. A ring repeats its first vertex
@@ -202,10 +228,15 @@ pub fn shape(tree: &Tree, textures: Textures<'_>) -> Option<Shape> {
     let window = fitted_window(tree)?;
     let surfaces = surfaces(tree, textures);
     let pixel = window.side / RENDER_SIZE as f32;
-    let (mut height, mut covers) = (0.0f32, Vec::new());
+    let (mut height, mut reach, mut covers) = (0.0f32, 0.0f32, Vec::new());
     for azimuth in AZIMUTHS {
         let view = render(&surfaces, azimuth, window, RENDER_SIZE);
         covers.push(view.covered());
+        for (i, _) in view.alpha.iter().enumerate().filter(|(_, a)| **a > 0) {
+            // The pixel's edge that is farther from the axis.
+            let left = window.left + (i % RENDER_SIZE) as f32 * pixel;
+            reach = reach.max(left.abs().max((left + pixel).abs()));
+        }
         if let Some(row) = view.top_row() {
             height = height.max(window.bottom + window.side - row as f32 * pixel);
         }
@@ -222,6 +253,7 @@ pub fn shape(tree: &Tree, textures: Textures<'_>) -> Option<Shape> {
         ground: low / height,
         axis: x.hypot(z) / height,
         cover_ratio: least as f32 / most as f32,
+        width: 2.0 * reach,
     })
 }
 
@@ -236,6 +268,11 @@ impl Reference {
     pub fn new(silhouette: Silhouette) -> Self {
         let spread = silhouette.spread(SPREAD_BANDS);
         Self { silhouette, spread }
+    }
+
+    /// Its spread, over [`SPREAD_BANDS`] bands.
+    pub fn spread(&self) -> &[f32] {
+        &self.spread
     }
 
     /// The height a generated tree is checked against (TREE-GEN-008): the
@@ -258,9 +295,6 @@ pub struct Checks {
     pub textured: bool,
 }
 
-/// A limit is met when the value is within it, give or take rounding.
-const SLACK: f32 = 1e-6;
-
 impl Checks {
     pub fn new(
         tree: &Tree,
@@ -281,19 +315,15 @@ impl Checks {
 
     /// The names of the checks that fail.
     pub fn failures(&self) -> Vec<&'static str> {
-        let [lowest, highest] = GROUND_RANGE;
         [
             (
                 "height",
                 self.height_error
                     .is_none_or(|e| e <= MAX_HEIGHT_ERROR + SLACK),
             ),
-            (
-                "ground",
-                (lowest - SLACK..=highest + SLACK).contains(&self.ground),
-            ),
+            ("ground", on_ground(self.ground)),
             ("axis", self.axis <= MAX_AXIS_ERROR + SLACK),
-            ("cover", self.cover_ratio >= MIN_COVER_RATIO - SLACK),
+            ("cover", round_enough(self.cover_ratio)),
             ("textures", self.textured),
         ]
         .into_iter()

@@ -28,6 +28,7 @@
 pub mod census;
 pub mod compare;
 pub mod coverage;
+pub mod fit;
 pub mod games;
 pub mod raster;
 pub mod silhouette;
