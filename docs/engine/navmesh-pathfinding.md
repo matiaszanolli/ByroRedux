@@ -482,10 +482,23 @@ grid's own points.
 **When a walk takes the grid.** A grid is points, not a surface. It cannot say
 that the straight walk is blocked, and routing every walk over it sent the
 Imperial Prison's actors into the stair walls the straight walk had cleared.
-The character controller can say it. So a walk starts straight and switches
-to the grid once the controller has held it back for 1.5 s without a break
+The walk itself can say it. So a walk starts straight and switches to the
+grid once it has been held for 1.5 s without a break
 (`GridWalk::AFTER_BLOCKED_SECS`, shorter than the 2.5 s at which the movers
-that can give up do). One clipped corner clears the clock. A walk that has
+that can give up do). One clipped corner clears the clock.
+
+**When a walk is held** (`Headway::held`, #7464). Either the step gained less
+than a quarter of what it asked for toward its aim (`LOCOMOTION_BLOCKED_FRACTION`),
+or the walk has stalled: for 1.5 s (`Headway::STALL_SECS`) it has not got
+farther from where it last made headway than a quarter-speed walk would,
+which is 37.5 units at 100 units/s. The second catches a walker that every
+step moves and none of them gets anywhere. It is measured from where the
+walker was, so a live target that moves off is not a stall; a walker that
+swings farther than that distance each way is not caught. A stall is counted
+before the clocks above start, so a walk held by the stall alone takes the
+grid at 3 s. A flight (`ForceFlee`) uses the same test for its cornered clock.
+
+A walk that has
 switched stays on the grid until its `NavPath` is dropped (arrival, or
 another procedure taking over), and a new destination more than two snap
 radii from the old goal starts straight again.

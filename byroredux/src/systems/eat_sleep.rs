@@ -33,8 +33,8 @@
 //! movers use (#5452): `navmesh_path::cached_walk_step` routes it along the
 //! actor's cached single-resident-tile `NavPath` (straight at the goal when
 //! no tile covers it — the v0 pathing caveat the other M42 procedures
-//! document), and the KCC's `blocked` flag is consumed: an actor held
-//! against an obstacle for [`LOCOMOTION_STUCK_REPICK_SECS`](crate::systems::locomotion::LOCOMOTION_STUCK_REPICK_SECS) while inside
+//! document), and the step's `blocked` flag is consumed: an actor held
+//! up for [`LOCOMOTION_STUCK_REPICK_SECS`](crate::systems::locomotion::LOCOMOTION_STUCK_REPICK_SECS) while inside
 //! its seat-search radius stops walking and attempts the seat pick from
 //! where it stands, instead of grinding in place forever. Seating is one-shot: `Seated` skips the actor on later ticks,
 //! and the package handover's `clear_ambient_behavior` un-seats
@@ -143,7 +143,7 @@ struct EatSleepScratch {
     /// Seconds until an actor whose anchor did not resolve may resolve it
     /// again (#5527).
     anchor_retry: FxHashMap<EntityId, f32>,
-    /// Continuous KCC-blocked walk seconds per walking actor (#5452) —
+    /// Continuous held-walk seconds per walking actor (#5452) —
     /// runtime-only, the `WalkStuckTimer` role for this mover.
     stuck_secs: FxHashMap<EntityId, f32>,
     /// The frame's gathered actor list, kept for its capacity (#5707).
@@ -370,7 +370,7 @@ fn eat_sleep_system_inner(world: &World, dt: f32, scratch: &mut EatSleepScratch)
                 * crate::limbs::locomotion_mult(world, npc);
             // #5452 — routed along the cached NAVM path like Travel (which
             // also lines `destination.y` up with the ground contract), and
-            // the KCC's `blocked` flag feeds the stuck clock. #5371 —
+            // the step's `blocked` flag feeds the stuck clock. #5371 —
             // `cached_walk_step` keeps `PhysicsWorld` a lock-order sink: the
             // guard is its own scope, the `Transform` write comes after.
             let step = super::navmesh_path::cached_walk_step(

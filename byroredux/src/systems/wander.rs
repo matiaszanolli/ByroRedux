@@ -66,9 +66,10 @@
 //!   winning.
 //! - **Blocked legs re-pick, they don't grind (M42.10).** With the KCC
 //!   behind every step, a straight-line fallback aimed into architecture
-//!   now *hits* it. When the collide-and-slide result stays under
-//!   [`LOCOMOTION_BLOCKED_FRACTION`] of the requested move for
-//!   [`LOCOMOTION_STUCK_REPICK_SECS`] continuously, the walker re-picks a
+//!   now *hits* it. When the leg stays held for
+//!   [`LOCOMOTION_STUCK_REPICK_SECS`] continuously (each step gaining under
+//!   [`LOCOMOTION_BLOCKED_FRACTION`] of the requested move, or the walk
+//!   stalled: [`crate::components::Headway`]), the walker re-picks a
 //!   fresh deterministic target instead of pressing into the wall
 //!   forever. Travel/Follow/Escort/Guard keep their authored semantics
 //!   and may press against an obstacle until their own state machine
@@ -192,6 +193,7 @@ pub(crate) fn step_oscillating_wander(
     mut state: OscillateWalk,
     waypoint_override: Option<Vec3>,
     stuck_secs: &mut f32,
+    headway: &mut crate::components::Headway,
 ) -> (Vec3, Option<Quat>, OscillateWalk) {
     match state.phase {
         WanderPhase::Paused { remaining } => {
@@ -217,7 +219,9 @@ pub(crate) fn step_oscillating_wander(
 
             // M42.10 — a leg that grinds against a wall (straight-line
             // fallback aimed into architecture, or a hash-picked target
-            // inside a collider) re-picks instead of pressing forever.
+            // inside a collider), or that goes nowhere, re-picks instead of
+            // pressing forever.
+            let blocked = headway.held(blocked, new_pos, speed, dt);
             // The stuck timer rides the runtime-only `WalkStuckTimer`
             // component, not the save-shaped `WanderState`.
             if advance_stuck_repick(stuck_secs, blocked, dt) {
@@ -477,6 +481,7 @@ pub(crate) fn oscillating_walk_system_inner<B: OscillatingWalkProcedure>(
                 d.state,
                 d.waypoint_override,
                 &mut d.stuck_secs,
+                &mut d.grid.headway,
             );
             if !d.waypoints.is_empty() {
                 pop_reached_waypoint(new_pos, &mut d.waypoints);
@@ -491,8 +496,8 @@ pub(crate) fn oscillating_walk_system_inner<B: OscillatingWalkProcedure>(
                 goal: d.effective_goal,
                 residency_generation,
                 waypoints: std::mem::take(&mut d.waypoints),
-                // The leg is blocked while the stuck clock runs: it is zeroed by an unblocked
-                // step and by the re-pick it triggers.
+                // The leg is held while the stuck clock runs: it is zeroed by a step that is
+                // not held and by the re-pick it triggers.
                 grid: d.grid.stepped(d.stuck_secs > 0.0, dt),
             });
         }
@@ -903,5 +908,31 @@ mod tests {
         }
         let t = switched_at.expect("a leg held against a wall must take the grid before the re-pick at 2.5 s");
         assert!(t >= crate::components::GridWalk::AFTER_BLOCKED_SECS, "switched at {t}s");
+    }
+
+    /// #7464 — Wander counts a leg that gets nowhere as held: it takes the pathgrid, then
+    /// re-picks its target.
+    #[test]
+    fn a_wander_leg_getting_nowhere_takes_the_pathgrid_and_then_re_picks() {
+        let mut world = World::new();
+        world.register::<WanderBehavior>();
+        world.register::<WanderState>();
+        world.register::<Transform>();
+        world.register::<NavPath>();
+        world.register::<WalkStuckTimer>();
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(actor, WanderBehavior { wander_radius: Some(1000.0), form_id: 0x0012_0001, near_editor_location: false });
+        world.insert(actor, WanderState { home: Vec3::ZERO, target: Vec3::new(400.0, 0.0, 0.0), phase: WanderPhase::Walking, pick_count: 0 });
+        let mut tick = make_wander_system();
+
+        crate::systems::navmesh_path::test_tiles::assert_a_walk_going_nowhere_takes_the_grid(&world, actor, &mut tick);
+        let picks = |world: &World| world.get::<WanderState>(actor).expect("state").pick_count;
+        assert_eq!(picks(&world), 0, "the grid is tried before the target is given up");
+        for _ in 0..13 {
+            tick(&world, 0.1);
+            world.query_mut::<Transform>().unwrap().get_mut(actor).unwrap().translation = Vec3::ZERO;
+        }
+        assert_eq!(picks(&world), 1, "still nowhere a second later: the 2.5 s clock re-picks");
     }
 }

@@ -850,8 +850,9 @@ const SAME_WALK_GOAL_DRIFT: f32 = 2.0 * super::pathgrid_path::PATHGRID_SNAP_RADI
 pub(crate) struct CachedWalkStep {
     pub(crate) position: Vec3,
     pub(crate) rotation: Option<Quat>,
-    /// The KCC delivered less than [`super::locomotion::LOCOMOTION_BLOCKED_FRACTION`]
-    /// of the requested move.
+    /// The walk is held ([`crate::components::Headway::held`]): this step gained less than
+    /// [`super::locomotion::LOCOMOTION_BLOCKED_FRACTION`] of the requested move, or the
+    /// walk has stalled.
     pub(crate) blocked: bool,
 }
 
@@ -905,6 +906,14 @@ pub(crate) fn cached_walk_step(
             physics.as_deref(),
         )
     };
+    // A walker standing on its goal has nowhere to get to, so staying there is no stall.
+    let to_go = Vec3::new(goal.x - position.x, 0.0, goal.z - position.z).length();
+    let (grid, blocked) = if to_go > super::locomotion::LOCOMOTION_ARRIVAL_EPSILON {
+        grid.walked(blocked, position, speed, dt)
+    } else {
+        let arrived = crate::components::GridWalk { headway: Default::default(), ..grid };
+        (arrived.stepped(blocked, dt), blocked)
+    };
     // Cached even when empty: "no resident-tile path for this goal" is a
     // meaningful negative result (see `resolve_cached_waypoints`).
     if let Some(mut nav_paths) = world.query_mut::<NavPath>() {
@@ -914,7 +923,7 @@ pub(crate) fn cached_walk_step(
                 goal: effective_goal,
                 residency_generation,
                 waypoints,
-                grid: grid.stepped(blocked, dt),
+                grid,
             },
         );
     }
@@ -1014,6 +1023,35 @@ pub(crate) fn clear_cached_path(world: &World, npc: EntityId) {
 /// unconnected tiles instead of a boundary crossing.
 #[cfg(test)]
 pub(crate) mod test_tiles {
+    /// Ticks `walker` for six seconds, putting it back where it started after every tick, so each
+    /// step is clear and carries it nowhere. Only a stall (#7464) can hold such a walk, so it takes
+    /// the pathgrid once it has stalled and then stayed held: a system that ignores headway never
+    /// does. The world needs no `PhysicsWorld`.
+    pub(crate) fn assert_a_walk_going_nowhere_takes_the_grid(
+        world: &byroredux_core::ecs::World,
+        walker: byroredux_core::ecs::EntityId,
+        tick: &mut dyn FnMut(&byroredux_core::ecs::World, f32),
+    ) {
+        use byroredux_core::ecs::components::Transform;
+        let start = world.get::<Transform>(walker).expect("a walker").translation;
+        let expected = crate::components::Headway::STALL_SECS + crate::components::GridWalk::AFTER_BLOCKED_SECS;
+        for n in 1..=60 {
+            tick(world, 0.1);
+            let t = n as f32 * 0.1;
+            {
+                let mut transforms = world.query_mut::<Transform>().expect("Transform");
+                let at = &mut transforms.get_mut(walker).expect("a walker").translation;
+                assert!(n > 1 || *at != start, "the walker must be walking for this to test anything");
+                *at = start;
+            }
+            if world.get::<crate::components::NavPath>(walker).is_some_and(|path| path.grid.on_grid) {
+                assert!((expected..expected + 0.35).contains(&t), "took the grid at {t}s, expected about {expected}s");
+                return;
+            }
+        }
+        panic!("a walk that gets nowhere must count as held and take the pathgrid");
+    }
+
     /// A floor topped at y=0 and a wall across x=0 that spans z in [-300, 300]: a straight walk
     /// from x<0 to x>0 along z=0 hits it, and one that goes round by z=400 does not.
     pub(crate) fn walled_physics() -> byroredux_physics::PhysicsWorld {
@@ -1642,7 +1680,7 @@ mod tests {
             goal: Vec3::new(190.0, 0.0, 0.0),
             residency_generation: 1,
             waypoints: Default::default(),
-            grid: crate::components::GridWalk { blocked_secs: 0.0, on_grid, repath },
+            grid: crate::components::GridWalk { on_grid, repath, ..Default::default() },
         }
     }
 
@@ -1764,6 +1802,28 @@ mod tests {
             }
         }
         panic!("a walk held against a wall must take the pathgrid, ended at {at:?}");
+    }
+
+    /// #7464 — the single-actor movers read a stall as `blocked`, which is what their give-up
+    /// clocks count, and a walker standing on its goal is not stalled.
+    #[test]
+    fn a_cached_walk_step_that_gets_nowhere_reads_as_blocked_but_standing_on_the_goal_does_not() {
+        let mut world = byroredux_core::ecs::World::new();
+        world.register::<NavPath>();
+        let npc = world.spawn();
+        let goal = Vec3::new(400.0, 0.0, 0.0);
+        // Every call starts from one spot, so each step is clear and none of them adds up.
+        let walk_from = |at: Vec3| {
+            (1..=60).find_map(|n| {
+                let step = cached_walk_step(&world, npc, at, Quat::IDENTITY, goal, 0.0, 0.1, 100.0);
+                step.blocked.then_some(n as f32 * 0.1)
+            })
+        };
+        let first_blocked = walk_from(Vec3::ZERO).expect("a walk that gets nowhere must read as blocked");
+        let stall = crate::components::Headway::STALL_SECS;
+        assert!((stall..stall + 0.25).contains(&first_blocked), "read as blocked at {first_blocked}s");
+        assert!(world.get::<NavPath>(npc).is_some_and(|path| path.grid.blocked_secs > 0.0 || path.grid.on_grid));
+        assert_eq!(walk_from(goal), None, "a walker standing on its goal is not stalled");
     }
 
     /// #3256 (ECS-2026-08-24-08) regression — the negative cache must be

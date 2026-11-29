@@ -117,11 +117,17 @@ pub(crate) const LOCOMOTION_NPC_KCC_OFFSET_BU: f32 =
 /// walking off an exterior ledge teleported the actor to the terrain
 /// under the interior shell in a single tick.
 pub(crate) const LOCOMOTION_MAX_DROP: f32 = 256.0;
-/// M42.10 — a step counts as **blocked** when the KCC delivered less than
-/// this fraction of the requested horizontal move (the rest eaten by a
-/// wall/furniture contact). Pure threshold on the collide-and-slide
-/// result; deliberately lenient so slope climbing and corner scraping
-/// don't read as blocked.
+/// M42.10 — a step counts as **blocked** when it gained less than this fraction
+/// of the requested horizontal move **toward where it was aimed** (the rest eaten
+/// by a wall/furniture contact). Deliberately lenient: a 50-degree climb still
+/// gains 0.41, and a slide along a wall met up to 30 degrees off head-on reads
+/// as blocked, a more glancing one does not.
+///
+/// #7464 — it measured how far the step moved in any direction. The Moth priest
+/// walked into a diagonal wall in a two-step cycle, one step sliding along it and
+/// away from the target and the next straight back, which gained nothing but
+/// moved about a quarter of a step each time. Often enough one cleared the
+/// quarter to restart both stuck timers.
 pub(crate) const LOCOMOTION_BLOCKED_FRACTION: f32 = 0.25;
 /// M42.10 — how long (seconds) an oscillating walker (Wander/Patrol) may
 /// stay continuously blocked before it re-picks its target instead of
@@ -186,8 +192,8 @@ pub(crate) fn level_away(from: Vec3, to: Vec3) -> Vec3 {
 }
 
 /// [`step_toward`], plus a `blocked` flag: `true` when the tick asked for
-/// meaningful horizontal motion and the KCC delivered less than
-/// [`LOCOMOTION_BLOCKED_FRACTION`] of it. `step_toward` discards the flag;
+/// meaningful horizontal motion and gained less than
+/// [`LOCOMOTION_BLOCKED_FRACTION`] of it toward the target. `step_toward` discards the flag;
 /// the oscillating walkers (Wander/Patrol) consume it to re-pick targets
 /// they are grinding against instead of pressing into a wall forever.
 pub(crate) fn step_toward_detailed(
@@ -343,7 +349,9 @@ pub(crate) fn step_toward_detailed(
 
         if requested > 1e-6 {
             let moved_xz = Vec3::new(new_pos.x - current.x, 0.0, new_pos.z - current.z);
-            blocked = moved_xz.length() < requested * LOCOMOTION_BLOCKED_FRACTION;
+            // `requested` is positive only when there is somewhere to go, so the length is too.
+            let gained = moved_xz.dot(desired_xz) / desired_length;
+            blocked = gained < requested * LOCOMOTION_BLOCKED_FRACTION;
         }
     }
 
@@ -420,9 +428,9 @@ pub(crate) fn pop_reached_waypoint(new_pos: Vec3, waypoints: &mut VecDeque<Vec3>
 /// `waypoints` with the just-reached entry (if any) popped.
 ///
 /// Also returns the underlying step's `blocked` flag (see
-/// [`step_toward_detailed`]) — for movers that must notice a KCC-blocked
-/// walk, to give up on it (#5452) or to take the pathgrid (AIP-WALK-003)
-/// rather than grinding into the obstacle.
+/// [`step_toward_detailed`]) — for movers that must notice a held walk
+/// (through [`crate::components::GridWalk::walked`], which adds the stall test)
+/// to take the pathgrid (AIP-WALK-003) rather than grinding into an obstacle.
 pub(crate) fn step_along_waypoints_detailed(
     current: Vec3,
     current_rotation: Quat,
@@ -755,6 +763,115 @@ mod stuck_tests {
             last = blocked;
         }
         assert!(last, "pressed against a wall the walk reads as blocked (stopped at x = {})", pos.x);
+    }
+
+    /// #7464 — a walker that moves on every step and gains almost nothing is stuck. Slid along a wall met
+    /// 20 degrees off head-on it covers 0.34 of each step but only 0.12 of it toward the target, so both
+    /// timers must run: the pathgrid switch and the give-up. Measured by distance moved it never read as
+    /// blocked. A slide met at 45 degrees gains half of each step and is a walk, not a stall.
+    #[test]
+    fn a_walker_that_moves_but_gains_nothing_toward_its_target_counts_as_stuck() {
+        use super::{advance_stuck_repick, step_toward_detailed};
+        use crate::components::GridWalk;
+        use byroredux_core::math::{Quat, Vec3};
+        use byroredux_physics::world::PHYSICS_DT;
+
+        // Walks +x for four seconds into a long wall met `degrees` off head-on. Returns the distance
+        // moved, the distance gained toward the target, and what the two stuck timers made of it.
+        let slide = |degrees: f32| {
+            let turn = Quat::from_rotation_y(degrees.to_radians());
+            let mut pw = byroredux_physics::PhysicsWorld::new();
+            let _floor = pw.spawn_fixed_cuboid(Vec3::new(2000.0, 20.0, 2000.0), Vec3::new(0.0, -20.0, 0.0));
+            let _wall = pw.spawn_fixed_cuboid_rotated(Vec3::new(10.0, 200.0, 1000.0), Vec3::new(60.0, 200.0, 0.0), turn);
+            let start = Vec3::new(0.0, super::LOCOMOTION_NPC_KCC_OFFSET_BU, 0.0);
+            let mut pos = start;
+            let (mut grid, mut stuck, mut gave_up) = (GridWalk::default(), 0.0, false);
+            let (mut moved, mut gained) = (0.0, 0.0);
+            for tick in 0..240 {
+                let aim = Vec3::new(pos.x + 1000.0, pos.y, pos.z);
+                let (next, _, blocked) = step_toward_detailed(pos, Quat::IDENTITY, aim, PHYSICS_DT, 100.0, Some(&pw));
+                // The first second reaches the wall; measure the slide along it.
+                if tick >= 60 {
+                    moved += Vec3::new(next.x - pos.x, 0.0, next.z - pos.z).length();
+                    gained += next.x - pos.x;
+                }
+                grid = grid.stepped(blocked, PHYSICS_DT);
+                gave_up |= advance_stuck_repick(&mut stuck, blocked, PHYSICS_DT);
+                pos = next;
+            }
+            let asked = 180.0 * 100.0 * PHYSICS_DT;
+            (moved / asked, gained / asked, grid.on_grid, gave_up)
+        };
+
+        let (moved, gained, on_grid, gave_up) = slide(20.0);
+        let quarter = super::LOCOMOTION_BLOCKED_FRACTION;
+        assert!(moved > quarter && gained < quarter, "the case under test: moved {moved} and gained {gained} of each step");
+        assert!(on_grid && gave_up, "gaining {gained}: pathgrid switch {on_grid}, give-up {gave_up}");
+
+        let (_, gained, on_grid, gave_up) = slide(45.0);
+        assert!(gained > quarter, "the glancing case still gets somewhere: {gained}");
+        assert!(!on_grid && !gave_up, "gaining {gained}: pathgrid switch {on_grid}, give-up {gave_up}");
+    }
+
+    /// #7464 — progress is judged over time too. A walker thrown a long way forward and back on
+    /// alternate steps, none of them blocked, goes nowhere and is stuck. One that creeps at 0.3 of its
+    /// stride, or walks out and doubles back at full stride, gets somewhere and is not.
+    #[test]
+    fn a_walk_that_goes_nowhere_is_held_though_no_single_step_is() {
+        use super::advance_stuck_repick;
+        use crate::components::{GridWalk, Headway};
+        use byroredux_core::math::Vec3;
+        use byroredux_physics::world::PHYSICS_DT;
+        const SPEED: f32 = 100.0;
+        const STRIDE: f32 = SPEED * PHYSICS_DT;
+        // Eight seconds of a walk that stands at `x(n)` after step `n`, with no step blocked. Returns
+        // when it first read as held, when it took the pathgrid and when it gave up.
+        let run = |x: &dyn Fn(u32) -> f32| {
+            let (mut grid, mut stuck) = (GridWalk::default(), 0.0);
+            let (mut held_at, mut grid_at, mut gave_up_at) = (None, None, None);
+            for n in 0..480 {
+                let (next, held) = grid.walked(false, Vec3::new(x(n), 0.0, 0.0), SPEED, PHYSICS_DT);
+                grid = next;
+                let t = n as f32 * PHYSICS_DT;
+                if held {
+                    held_at.get_or_insert(t);
+                }
+                if grid.on_grid {
+                    grid_at.get_or_insert(t);
+                }
+                if advance_stuck_repick(&mut stuck, held, PHYSICS_DT) {
+                    gave_up_at.get_or_insert(t);
+                }
+            }
+            (held_at, grid_at, gave_up_at)
+        };
+
+        // Swings of twelve strides, 20 units each way.
+        let (held_at, grid_at, gave_up_at) = run(&|n| if n % 2 == 0 { 0.0 } else { 12.0 * STRIDE });
+        let near = |at: Option<f32>, expected: f32| at.is_some_and(|t| (t - expected).abs() < 0.1);
+        let stalled = Headway::STALL_SECS;
+        assert!(near(held_at, stalled), "held at {held_at:?}");
+        assert!(near(grid_at, stalled + GridWalk::AFTER_BLOCKED_SECS), "pathgrid at {grid_at:?}");
+        assert!(near(gave_up_at, stalled + super::LOCOMOTION_STUCK_REPICK_SECS), "gave up at {gave_up_at:?}");
+
+        let creeping = run(&|n| n as f32 * 0.3 * STRIDE);
+        assert_eq!(creeping, (None, None, None), "a slow walk gets somewhere");
+
+        let doubled_back = run(&|n| {
+            let walked = n as f32 * STRIDE;
+            if walked <= 200.0 { walked } else { 400.0 - walked }
+        });
+        assert_eq!(doubled_back, (None, None, None), "turning back at full stride is no stall");
+
+        // Stalled for four seconds, then off at full stride: held no longer once it is clear.
+        let mut headway = Headway::default();
+        let held: Vec<bool> = (0..300_u32)
+            .map(|n| {
+                let x = n.saturating_sub(240) as f32 * STRIDE;
+                headway.held(false, Vec3::new(x, 0.0, 0.0), SPEED, PHYSICS_DT)
+            })
+            .collect();
+        assert!(held[239] && !held[299], "a walk that gets going again is let go");
     }
 
     /// #5539 — the NPC analogue of the player's #2857 convex-floor sink

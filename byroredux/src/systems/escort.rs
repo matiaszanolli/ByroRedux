@@ -451,7 +451,7 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
                     goal: p.effective_goal,
                     residency_generation,
                     waypoints,
-                    grid: p.grid.stepped(blocked && !arrived, dt),
+                    grid: p.grid.walked(blocked, new_pos, p.speed, dt).0,
                 }),
             });
         }
@@ -600,6 +600,29 @@ mod tests {
             "the lead phase retries and uses the later-spawned PLDT target"
         );
         assert!(scratch.destination_retry.is_empty());
+    }
+
+    /// #7464 — Escort counts a walk that gets nowhere as held.
+    #[test]
+    fn an_escort_getting_nowhere_takes_the_pathgrid() {
+        let mut world = World::new();
+        register_all(&mut world);
+        world.register::<crate::components::NavPath>();
+        spawn_entity_at(&mut world, 0x0007_0001, Vec3::new(1000.0, 0.0, 0.0));
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(
+            actor,
+            EscortBehavior {
+                target_form_id: Some(0x0007_0001),
+                destination_form_id: None,
+                destination_radius: Some(200.0),
+                collect_distance: None,
+                form_id: 0x0007_0002,
+            },
+        );
+
+        crate::systems::navmesh_path::test_tiles::assert_a_walk_going_nowhere_takes_the_grid(&world, actor, &mut make_escort_system());
     }
 
     #[test]

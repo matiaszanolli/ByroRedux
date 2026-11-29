@@ -117,7 +117,7 @@ pub(crate) fn forcegreet_system(world: &World, dt: f32) {
 /// The switch is resolved once at registration, like the PostUpdate
 /// locomotion block's.
 pub(crate) fn make_forcegreet_system(walk_enabled: bool) -> impl FnMut(&World, f32) + Send + Sync {
-    // Continuous KCC-blocked approach seconds per greeter (#5452) —
+    // Continuous held-approach seconds per greeter (#5452) —
     // runtime-only scratch, the `WalkStuckTimer` role for this mover.
     let mut stuck_secs: HashMap<EntityId, f32> = HashMap::new();
     move |world: &World, dt: f32| {

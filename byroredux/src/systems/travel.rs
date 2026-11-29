@@ -476,7 +476,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                         goal: p.destination,
                         residency_generation,
                         waypoints,
-                        grid: p.grid.stepped(blocked && !arrived, dt),
+                        grid: p.grid.walked(blocked, new_pos, p.speed, dt).0,
                     })
                 },
             });
@@ -1260,6 +1260,15 @@ mod tests {
             "not before the controller has held it for the threshold: switched at {switched_at}s"
         );
         assert!(arrived_at.is_some(), "the grid route must carry the traveler round the wall");
+    }
+
+    /// #7464 — Travel counts a walk that gets nowhere as held.
+    #[test]
+    fn a_traveler_getting_nowhere_takes_the_pathgrid() {
+        let (mut world, actor) = grid_traveler(byroredux_physics::PhysicsWorld::new());
+        world.remove_resource::<byroredux_physics::PhysicsWorld>();
+
+        crate::systems::navmesh_path::test_tiles::assert_a_walk_going_nowhere_takes_the_grid(&world, actor, &mut make_travel_system());
     }
 
     /// The Imperial Prison regression: a straight walk that is clear never takes the grid, whatever

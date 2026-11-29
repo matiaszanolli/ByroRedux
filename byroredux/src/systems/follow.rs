@@ -308,7 +308,7 @@ fn follow_system_inner(world: &World, dt: f32, scratch: &mut FollowScratch) {
                     goal: d.effective_goal,
                     residency_generation,
                     waypoints,
-                    grid: d.grid.stepped(blocked, dt),
+                    grid: d.grid.walked(blocked, new_pos, d.speed, dt).0,
                 });
             }
             // `None` when not moving this tick — drops any stale cached
@@ -724,5 +724,24 @@ mod tests {
             }
         }
         panic!("a follower held against a wall must take the pathgrid");
+    }
+
+    /// #7464 — Follow counts a walk that gets nowhere as held.
+    #[test]
+    fn a_follower_getting_nowhere_takes_the_pathgrid() {
+        let mut world = World::new();
+        world.register::<FollowBehavior>();
+        world.register::<FollowState>();
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        world.register::<NavPath>();
+        let target = world.spawn();
+        world.insert(target, GlobalTransform::new(Vec3::new(400.0, 0.0, 0.0), Quat::IDENTITY, 1.0));
+        let follower = world.spawn();
+        world.insert(follower, Transform::from_translation(Vec3::ZERO));
+        world.insert(follower, FollowBehavior { target_form_id: None, follow_distance: Some(50.0) });
+        world.insert(follower, FollowState { target_entity: Some(target) });
+
+        crate::systems::navmesh_path::test_tiles::assert_a_walk_going_nowhere_takes_the_grid(&world, follower, &mut make_follow_system());
     }
 }

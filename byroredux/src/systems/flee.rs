@@ -18,6 +18,7 @@ use byroredux_scripting::obscript_more::FleeRequest;
 use byroredux_scripting::{AiCombatState, AiSuspended};
 
 use super::locomotion::step_toward_detailed;
+use crate::components::Headway;
 
 /// How far ahead (world units) the point an actor runs toward is placed along the flight line.
 const FLEE_LEG: f32 = 1024.0;
@@ -33,8 +34,10 @@ const FALLBACK_RANGE: f32 = 2048.0;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FleeState {
     pub(crate) threat: EntityId,
-    /// Seconds the flight has been held up against geometry.
+    /// Seconds the flight has been held up without a break.
     pub(crate) blocked: f32,
+    /// Whether the flight is getting anywhere.
+    pub(crate) headway: Headway,
 }
 
 impl Component for FleeState {
@@ -103,7 +106,7 @@ fn start_flights(world: &World) {
         }
         crate::npc_spawn::ai_package::clear_ambient_behavior(world, actor);
         if let Some(mut flights) = world.query_mut::<FleeState>() {
-            flights.insert(actor, FleeState { threat, blocked: 0.0 });
+            flights.insert(actor, FleeState { threat, blocked: 0.0, headway: Headway::default() });
         }
         if let Some(mut held) = world.query_mut::<AiSuspended>() {
             held.insert(actor, AiSuspended);
@@ -144,8 +147,9 @@ fn run_flights(world: &World, dt: f32) {
             let physics = world.try_resource::<byroredux_physics::PhysicsWorld>();
             moves
                 .iter()
-                .map(|&(actor, state, at, rotation, target, speed)| {
+                .map(|&(actor, mut state, at, rotation, target, speed)| {
                     let (position, turned, blocked) = step_toward_detailed(at, rotation, target, dt, speed, physics.as_deref());
+                    let blocked = state.headway.held(blocked, position, speed, dt);
                     (actor, state, position, turned, blocked)
                 })
                 .collect()
@@ -187,5 +191,35 @@ mod tests {
         assert_eq!(target.y, 5.0, "level with the actor");
         // Standing on the threat still picks a direction.
         assert!(flight_target(Vec3::ZERO, Vec3::ZERO).length() > 0.0);
+    }
+
+    /// #7464 — a flight that gets nowhere is cornered even though no step of it is blocked, and a
+    /// flight that is getting away is not.
+    #[test]
+    fn a_flight_that_gets_nowhere_is_cornered() {
+        // When the flight ended, ticking at 0.1 s, if it did within five seconds.
+        let flight_ends = |pushed_back: bool| {
+            let mut world = World::new();
+            world.register::<Transform>();
+            world.register::<GlobalTransform>();
+            world.register::<FleeState>();
+            world.register::<AiSuspended>();
+            let threat = world.spawn();
+            world.insert(threat, GlobalTransform::new(Vec3::new(-100.0, 0.0, 0.0), byroredux_core::math::Quat::IDENTITY, 1.0));
+            let actor = world.spawn();
+            world.insert(actor, Transform::from_translation(Vec3::ZERO));
+            world.insert(actor, FleeState { threat, blocked: 0.0, headway: Headway::default() });
+            (1..=50).find_map(|n| {
+                run_flights(&world, 0.1);
+                if pushed_back {
+                    world.query_mut::<Transform>().unwrap().get_mut(actor).unwrap().translation = Vec3::ZERO;
+                }
+                (!world.has::<FleeState>(actor)).then_some(n as f32 * 0.1)
+            })
+        };
+        let ended = flight_ends(true).expect("a flight that gets nowhere must end");
+        let expected = Headway::STALL_SECS + CORNERED_SECS;
+        assert!((expected - 0.05..expected + 0.35).contains(&ended), "cornered at {ended}s, expected about {expected}s");
+        assert_eq!(flight_ends(false), None, "a flight that is getting away goes on");
     }
 }

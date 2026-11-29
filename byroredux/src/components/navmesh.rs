@@ -187,42 +187,84 @@ pub(crate) struct NavPath {
 ///
 /// A grid is a set of points, not a surface: it cannot say that the straight walk is
 /// blocked, and routing every walk over it sent the Imperial Prison's party into the
-/// stair walls the straight walk had cleared. The character controller can say it, so
-/// a walk starts straight and switches to the grid once the controller has held it
+/// stair walls the straight walk had cleared. The walk itself can say it, so a walk
+/// starts straight and switches to the grid once it has been held ([`Headway::held`])
 /// for [`GridWalk::AFTER_BLOCKED_SECS`]. A walk that has switched stays on the grid
 /// until its [`NavPath`] is dropped (arrival, or another procedure taking over).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct GridWalk {
-    /// Seconds the walk has been blocked without a break, while still straight.
+    /// Seconds the walk has been held without a break, while still straight.
     pub(crate) blocked_secs: f32,
     /// Route over the grid from now on.
     pub(crate) on_grid: bool,
     /// The cached waypoints were computed before the switch: drop them and route
     /// again on the next tick.
     pub(crate) repath: bool,
+    /// Whether this walk is getting anywhere. It rides here so a walker keeps it for as
+    /// long as it keeps the walk, and starts it afresh on a new destination.
+    pub(crate) headway: Headway,
 }
 
 impl GridWalk {
-    /// How long a straight walk may be blocked before it takes the grid. Long enough
+    /// How long a straight walk may be held before it takes the grid. Long enough
     /// that one clipped corner does not trigger it, and short of
     /// `LOCOMOTION_STUCK_REPICK_SECS`, where the movers that can give up do.
     pub(crate) const AFTER_BLOCKED_SECS: f32 = 1.5;
 
-    /// This walk's state after one more tick: `blocked` is whether the controller held
-    /// the step back (and the walk had not arrived).
-    pub(crate) fn stepped(self, blocked: bool, dt: f32) -> Self {
-        if self.on_grid {
+    /// This walk after a step that ended at `at`, and whether it is held there
+    /// ([`Headway::held`], which takes the controller's `blocked`).
+    pub(crate) fn walked(mut self, blocked: bool, at: Vec3, speed: f32, dt: f32) -> (Self, bool) {
+        let held = self.headway.held(blocked, at, speed, dt);
+        (self.stepped(held, dt), held)
+    }
+
+    /// The pathgrid switch after one more tick of a walk that is or is not `held`.
+    pub(crate) fn stepped(self, held: bool, dt: f32) -> Self {
+        if self.on_grid || !held {
             return Self { blocked_secs: 0.0, repath: false, ..self };
-        }
-        if !blocked {
-            return Self::default();
         }
         let blocked_secs = self.blocked_secs + dt.max(0.0);
         if blocked_secs >= Self::AFTER_BLOCKED_SECS {
-            Self { blocked_secs: 0.0, on_grid: true, repath: true }
+            Self { blocked_secs: 0.0, on_grid: true, repath: true, ..self }
         } else {
-            Self { blocked_secs, on_grid: false, repath: false }
+            Self { blocked_secs, repath: false, ..self }
         }
+    }
+}
+
+/// Whether a walker is getting anywhere, which no single step can say (#7464).
+///
+/// A walk makes headway each time it gets clear of the spot where it last made headway:
+/// as far from it as a walk at `LOCOMOTION_BLOCKED_FRACTION` of its speed gets in
+/// [`Headway::STALL_SECS`] (37.5 units at 100 units/s). One that has walked that long
+/// without doing so has stalled, however far each step moved it. It is measured from
+/// where the walker was, not to its target, so a target that moves off or a route that
+/// turns back on itself is not a stall. A walker that swings further than that distance
+/// each way still reads as making headway.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Headway {
+    /// Where the walk last made headway; `None` before its first step.
+    from: Option<Vec3>,
+    /// Seconds walked since then.
+    secs: f32,
+}
+
+impl Headway {
+    /// How long a walk may go without headway before it has stalled. A walk that has
+    /// stalled is held, so [`GridWalk`] and the give-up clocks count from here.
+    pub(crate) const STALL_SECS: f32 = 1.5;
+
+    /// Whether the walk is held after a step that ended at `at`: the controller held the
+    /// step back (`blocked`), or the walk has stalled. Call it once for every step walked.
+    pub(crate) fn held(&mut self, blocked: bool, at: Vec3, speed: f32, dt: f32) -> bool {
+        let clear = speed * crate::systems::locomotion::LOCOMOTION_BLOCKED_FRACTION * Self::STALL_SECS;
+        match self.from {
+            Some(from) if Vec3::new(at.x - from.x, 0.0, at.z - from.z).length() < clear => {
+                self.secs += dt.max(0.0);
+            }
+            _ => *self = Self { from: Some(at), secs: 0.0 },
+        }
+        blocked || self.secs >= Self::STALL_SECS
     }
 }
 impl Component for NavPath {

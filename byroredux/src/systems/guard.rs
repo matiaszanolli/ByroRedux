@@ -297,7 +297,7 @@ fn guard_system_inner(world: &World, dt: f32, scratch: &mut GuardScratch) {
                             goal: anchor,
                             residency_generation,
                             waypoints,
-                            grid: p.grid.stepped(blocked, dt),
+                            grid: p.grid.walked(blocked, new_pos, p.speed, dt).0,
                         }),
                     )
                 }
@@ -744,6 +744,22 @@ mod tests {
             }
         }
         panic!("a guard held against a wall must take the pathgrid back to its post");
+    }
+
+    /// #7464 — Guard counts a walk that gets nowhere as held.
+    #[test]
+    fn a_guard_getting_nowhere_takes_the_pathgrid() {
+        let mut world = World::new();
+        world.register::<GuardBehavior>();
+        world.register::<GuardState>();
+        world.register::<Transform>();
+        world.register::<NavPath>();
+        let guard = world.spawn();
+        world.insert(guard, Transform::from_translation(Vec3::ZERO));
+        world.insert(guard, GuardBehavior { anchor_form_id: None, radius: Some(20.0), form_id: 0x0012_0001, near_editor_location: false });
+        world.insert(guard, GuardState { anchor: Vec3::new(400.0, 0.0, 0.0) });
+
+        crate::systems::navmesh_path::test_tiles::assert_a_walk_going_nowhere_takes_the_grid(&world, guard, &mut make_guard_system());
     }
 
     /// #7254 — a Near Editor Location Guard (FNV `DefaultGuardLinkedRef…StayAtEdLoc…`, `NovacBooneGuard`) whose
