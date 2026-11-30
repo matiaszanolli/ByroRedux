@@ -670,7 +670,7 @@ fn populate_candidates(world: &World, candidates: &mut FxHashMap<EntityId, Inter
     for entity in benches {
         candidates.entry(entity).or_insert(InteractionKind::Craft);
     }
-    // A jail cell's bed: resting in it is how a sentence ends, so a bed is offered only then.
+    // Ordinary rest and the jail sentence both start by activating a bed.
     if crate::oblivion_rest::supports_rest(world) || byroredux_scripting::jail::player_in_jail(world) {
         for entity in crate::crime::bed_entities(world) {
             candidates.entry(entity).or_insert(InteractionKind::Sleep);
@@ -1114,9 +1114,9 @@ mod tests {
         world
     }
 
-    /// Bed prompts cover ordinary Oblivion beds and jail beds. A chair is a seat.
+    /// Bed prompts cover ordinary beds and jail beds. A chair is a seat.
     #[test]
-    fn oblivion_and_jail_beds_are_sleep_candidates() {
+    fn ordinary_and_jail_beds_are_sleep_candidates() {
         use byroredux_core::ecs::components::{Furniture, FurnitureMarker, FurnitureMarkerKind};
         use byroredux_scripting::obscript_ledger::{JailSentence, ObScriptLedger};
         let marker = |kind| FurnitureMarker { local_offset: [0.0; 3], heading_z_radians: None, animation_type: 0, kind };
@@ -1130,7 +1130,7 @@ mod tests {
 
         let mut candidates = FxHashMap::default();
         populate_candidates(&world, &mut candidates);
-        assert!(!candidates.contains_key(&bed), "a free player's bed is just furniture");
+        assert!(!candidates.contains_key(&bed), "a scene without character rules has no rest action");
 
         world.resource_mut::<ObScriptLedger>().jail = Some(JailSentence { exit_marker: 1, days: 1.0 });
         populate_candidates(&world, &mut candidates);
@@ -1139,20 +1139,14 @@ mod tests {
         assert_eq!(InteractionKind::Sleep.verb(), "Sleep");
 
         world.resource_mut::<ObScriptLedger>().jail = None;
-        // #7212 — the bed follows the ruleset's leveling model, not the game: an Oblivion game under a Fallout
-        // ruleset offers none, a Skyrim game under the skill-use (Oblivion) ruleset does.
         use byroredux_core::character::{CharacterRuleset, LevelingModel};
-        use byroredux_plugin::esm::reader::GameKind;
-        world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Oblivion));
-        world.insert_resource(CharacterRuleset::new(LevelingModel::FNV));
-        candidates.clear();
-        populate_candidates(&world, &mut candidates);
-        assert!(!candidates.contains_key(&bed), "no skill-use leveling, no rest");
-        world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Skyrim));
-        world.insert_resource(CharacterRuleset::new(LevelingModel::OBLIVION));
-        candidates.clear();
-        populate_candidates(&world, &mut candidates);
-        assert_eq!(candidates.get(&bed), Some(&InteractionKind::Sleep), "ordinary bed under skill-use leveling");
+        for model in [LevelingModel::FNV, LevelingModel::OBLIVION] {
+            world.insert_resource(CharacterRuleset::new(model));
+            candidates.clear();
+            populate_candidates(&world, &mut candidates);
+            assert_eq!(candidates.get(&bed), Some(&InteractionKind::Sleep));
+            assert_eq!(candidates.get(&chair), Some(&InteractionKind::Sit));
+        }
     }
 
     #[test]

@@ -219,7 +219,7 @@ impl crate::App {
         }
     }
 
-    pub(crate) fn present_oblivion_rest(&mut self) {
+    pub(crate) fn present_rest(&mut self) {
         use crate::interaction::{ActionState, InputAction};
         use crate::oblivion_rest::{apply, request_wait, snapshot};
 

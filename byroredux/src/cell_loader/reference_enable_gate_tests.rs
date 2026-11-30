@@ -140,13 +140,8 @@ fn every_path_that_bypasses_spawn_placed_instances_consults_the_gate() {
         "a disabled actor must be skipped before its NPC job is built (#4327)"
     );
 
-    let volume = SYNTH_RS
-        .find("world.insert(entity, volume);")
-        .expect("the trigger volume insert");
     assert!(
-        SYNTH_RS[..volume]
-            .rfind("if !placement_disabled {")
-            .is_some(),
+        SYNTH_RS.contains("(!placement_disabled).then_some(volume)"),
         "a disabled trigger must not receive its volume (#4326)"
     );
     assert_eq!(

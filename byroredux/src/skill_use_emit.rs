@@ -908,6 +908,43 @@ mod tests {
     }
 
     #[test]
+    fn wait_and_bed_sleep_advance_time_with_xp_leveling() {
+        use byroredux_core::character::{CharacterRuleset, LevelingModel, SkillUseLevel};
+        use byroredux_native_ui::{RestAction, RestView};
+        use byroredux_scripting::oblivion_skill_use::{SleepCompletions, SleepSource};
+        use crate::oblivion_rest::{apply, bed_use_system, request_wait, snapshot};
+        use crate::systems::script_requests::sleep_system;
+
+        for leveling in [LevelingModel::FO3, LevelingModel::FNV, LevelingModel::FO4, LevelingModel::SKYRIM] {
+            let (mut world, player, _) = rest_world();
+            world.insert_resource(CharacterRuleset::new(leveling));
+            world.remove::<SkillUseLevel>(player);
+            let hours = || world.resource::<crate::components::GameTimeRes>().absolute_hours();
+
+            request_wait(&world);
+            assert_eq!(snapshot(&world), Some(RestView::Duration { sleeping: false, hours: 1 }));
+            apply(&world, RestAction::SetHours(2));
+            apply(&world, RestAction::Confirm);
+            sleep_system(&world, 0.0);
+            assert_eq!(hours(), 25.0);
+            assert!(world.resource::<SleepCompletions>().0.is_empty());
+
+            bed_use_system(&world, 0.0);
+            assert_eq!(snapshot(&world), Some(RestView::Duration { sleeping: true, hours: 1 }));
+            apply(&world, RestAction::Confirm);
+            sleep_system(&world, 0.0);
+            assert_eq!(hours(), 26.0);
+            {
+                let completions = world.resource::<SleepCompletions>();
+                assert_eq!(completions.0.len(), 1);
+                assert_eq!(completions.0[0].source, SleepSource::Bed(player));
+            }
+            oblivion_level_system(&world, 0.0);
+            assert!(snapshot(&world).is_none());
+        }
+    }
+
+    #[test]
     fn oblivion_bed_sleep_offers_only_the_oldest_pending_level() {
         use byroredux_core::character::SkillUseLevel;
         use byroredux_native_ui::{RestAction::*, RestView};

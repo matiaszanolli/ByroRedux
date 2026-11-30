@@ -350,6 +350,39 @@ fn trigger_volume_spawns_for_the_first_synth_child_only() {
     assert!(!should_spawn(true, false, false));
 }
 
+#[test]
+fn enabling_resident_primitive_trigger_fills_its_existing_root() {
+    use crate::cell_loader::enabled::RealizingPlacementRoots;
+    use crate::components::PlacementContentWithheld;
+    use byroredux_scripting::{TriggerShape, TriggerVolume};
+
+    let mut world = World::new();
+    world.insert_resource(FormIdPool::new());
+    let mut placed = actor_placement_fixture();
+    placed.initially_disabled = true;
+    let order = crate::cell_loader::load_order::LoadOrder::all_regular(vec!["Test.esm".into()]);
+    let pose = Transform::from_translation(Vec3::new(5.0, 10.0, 15.0));
+    let root = super::synth_child::spawn_primitive_trigger(&mut world, &placed, &order, pose, None);
+    assert!(world.has::<PlacementContentWithheld>(root));
+    assert!(!world.has::<TriggerVolume>(root));
+
+    let fid = world.get::<FormIdComponent>(root).unwrap().0;
+    world.insert_resource(RealizingPlacementRoots::new([(fid, root)]));
+    let volume = TriggerVolume {
+        center: pose.translation,
+        half_extents: Vec3::splat(4.0),
+        rotation: Quat::IDENTITY,
+        shape: TriggerShape::Box,
+        occupant_inside: None,
+    };
+    let next = world.next_entity_id();
+    let enabled = super::synth_child::spawn_primitive_trigger(&mut world, &placed, &order, pose, Some(volume));
+    assert_eq!(enabled, root);
+    assert_eq!(world.next_entity_id(), next);
+    assert!(!world.has::<PlacementContentWithheld>(root));
+    assert!(world.get::<TriggerVolume>(root).unwrap().contains(pose.translation));
+}
+
 /// #3016 — a synthetic child's own base-record script must attach
 /// regardless of whether it's the first child (`synth_idx == 0`) or a
 /// later one, because `attach_quest_reference_script` is keyed by
@@ -567,6 +600,7 @@ fn is_primary_synth_gates_every_identity_stamp_call_site() {
     // every call must be gated here) and `finish_light_synth_child` (gates its
     // own `stamp_quest_reference` on the `is_primary_synth` it is handed).
     let stamp_calls = body.matches("stamp_quest_reference(").count();
+    let trigger_calls = body.matches("spawn_primitive_trigger(").count();
     let logical_calls = body.matches("spawn_logical_synth_child(").count();
     let light_calls = body.matches("finish_light_synth_child(").count();
     assert_eq!(
@@ -574,10 +608,10 @@ fn is_primary_synth_gates_every_identity_stamp_call_site() {
         0,
         "spawn_synth_child spawns logical references only through spawn_logical_synth_child"
     );
-    let total_call_sites = stamp_calls + logical_calls;
+    let total_call_sites = stamp_calls + logical_calls + trigger_calls;
 
     let direct_gates = body.matches("if is_primary_synth {").count();
-    // The trigger-volume branch's `stamp_quest_reference` isn't behind a
+    // The trigger-volume branch's `spawn_primitive_trigger` isn't behind a
     // literal `if is_primary_synth {` — it's gated one level up, by
     // `trigger_volume_should_spawn_for_synth_child(is_primary_synth, ..)`.
     let composed_gates = body
@@ -586,16 +620,16 @@ fn is_primary_synth_gates_every_identity_stamp_call_site() {
     let total_gates = direct_gates + composed_gates;
 
     assert_eq!(
-        (stamp_calls, logical_calls, light_calls),
-        (2, 5, 2),
-        "expected 2 stamp_quest_reference + 5 spawn_logical_synth_child + 2 \
-         finish_light_synth_child call sites in spawn_synth_child; a changed \
+        (stamp_calls, logical_calls, light_calls, trigger_calls),
+        (1, 5, 2, 1),
+        "expected 1 stamp_quest_reference + 5 spawn_logical_synth_child + 2 \
+         finish_light_synth_child + 1 spawn_primitive_trigger call sites in spawn_synth_child; a changed \
          count means a branch was added/removed — re-verify its \
          is_primary_synth gate before updating this baseline",
     );
     assert_eq!(
         total_gates, total_call_sites,
-        "every stamp_quest_reference/spawn_logical_synth_child call site \
+        "every placement identity call site \
          in spawn_synth_child must be gated by is_primary_synth (directly or, \
          for the trigger-volume branch, via trigger_volume_should_spawn_for_\
          synth_child) — a mismatch means some call site lost its gate",

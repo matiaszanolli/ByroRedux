@@ -102,6 +102,7 @@ docs/smoke-tests/p4-fnv-quest-route.sh           # FNV: Sunny's force-greet -> l
 docs/smoke-tests/p5-fnv-quest-persistence.sh     # FNV: VCG02 + the meeting variable vs F9 + process restart
 docs/smoke-tests/fnv-new-game.sh                 # FNV: --new-game -> intro quest -> the five chargen screens -> Doc Mitchell's opening -> VCG02 -> Goodsprings
 docs/smoke-tests/fnv-vcg02-route.sh              # FNV: VCG02 in the saloon -> Sunny leaves through a load door (cross-cell actor travel) -> the shooting range -> her bark, a live Enable, the rifle -> three bottles
+docs/smoke-tests/fnv-ghost-town-gunfight.sh      # FNV: post-tutorial fixture -> live Enable of Cobb's trigger -> Ringo and Sunny's recruitment -> gunfight start -> scripted deaths -> stage 100 and quickload
 docs/smoke-tests/xct-scripted-move.sh            # FNV: Goodsprings, the saloon unloaded -> Sunny's logical identity -> ObScript MoveTo moves her across spaces through the ledger (XCT scenario 3)
 docs/smoke-tests/xct-census.sh [game]            # every unloaded actor with a cross-space package sent offscreen -> the clock advanced -> all Arrived or Unroutable with a reason; prints the arrival rate (XCT scenario 4)
 docs/smoke-tests/music-fo3.sh                    # FO3: cell music (public / dungeon / 1NoMusic), the exterior default, battle + recovery, level-up and death stings, the movie Hold layer (MUS scenarios 2-5)

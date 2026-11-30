@@ -288,7 +288,7 @@ fn release_instances(world: &World, instances: &[ItemInstanceId]) {
 
 // ── SetPCSleepHours ────────────────────────────────────────────────────────────────────────────────
 
-/// Run the clock for a confirmed Oblivion rest request or scripted sleep
+/// Run the clock for a confirmed player rest request or scripted sleep
 /// (`SetPCSleepHours`, also used to serve a jail sentence).
 pub(crate) fn sleep_system(world: &World, _dt: f32) {
     if crate::oblivion_rest::step_request(world) {

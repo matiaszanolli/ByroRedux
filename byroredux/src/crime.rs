@@ -315,18 +315,47 @@ fn has_sleep_marker(furniture: &byroredux_core::ecs::components::Furniture) -> b
     furniture.markers.iter().any(|marker| marker.kind == FurnitureMarkerKind::Sleep)
 }
 
-/// Whether `entity` is placed furniture with a sleeping position.
-pub(crate) fn is_bed(world: &World, entity: EntityId) -> bool {
-    world.get::<byroredux_core::ecs::components::Furniture>(entity).is_some_and(|furniture| has_sleep_marker(&furniture))
+/// A placed FURN carrying the load order's IsSleepFurniture keyword. The
+/// keyword grants the rest interaction without providing a sleeping pose.
+/// NOT_SAVED_BY_DESIGN: recreated on placement.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AuthoredSleepFurniture;
+
+impl Component for AuthoredSleepFurniture {
+    type Storage = SparseSetStorage<Self>;
 }
 
-/// The placed furniture with a sleeping position (a bed).
+pub(crate) fn stamp_sleep_furniture(world: &mut World, entity: EntityId, base: u32, index: &EsmIndex) {
+    if index.record_types.get(&base) == Some(b"FURN")
+        && index.placed_object_keywords.get(&base).is_some_and(|keywords| {
+            keywords.iter().any(|keyword| {
+                index.keywords.get(keyword).is_some_and(|record| record.editor_id.eq_ignore_ascii_case("IsSleepFurniture"))
+            })
+        })
+    {
+        world.insert(entity, AuthoredSleepFurniture);
+    }
+}
+
+/// Whether the reference's model or base record identifies it as a bed.
+pub(crate) fn is_bed(world: &World, entity: EntityId) -> bool {
+    world.has::<AuthoredSleepFurniture>(entity)
+        || world.get::<byroredux_core::ecs::components::Furniture>(entity).is_some_and(|furniture| has_sleep_marker(&furniture))
+}
+
+/// The placed references that support the bed interaction.
 pub(crate) fn bed_entities(world: &World) -> Vec<EntityId> {
     use byroredux_core::ecs::components::Furniture;
-    world
+    let mut beds: Vec<_> = world
         .query::<Furniture>()
         .map(|furniture| furniture.iter().filter(|(_, furniture)| has_sleep_marker(furniture)).map(|(entity, _)| entity).collect())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(authored) = world.query::<AuthoredSleepFurniture>() {
+        beds.extend(authored.iter().map(|(entity, _)| entity));
+        beds.sort_unstable();
+        beds.dedup();
+    }
+    beds
 }
 
 /// Resting in a bed while serving a jail sentence ends it: the player activated a bed (the
@@ -485,6 +514,26 @@ mod bed_tests {
         for entity in [bed, chair, player] {
             assert_eq!(is_bed(&world, entity), beds.contains(&entity), "{entity:?}");
         }
+    }
+
+    #[test]
+    fn an_authored_sleep_keyword_offers_rest_without_a_model_marker() {
+        const BED_BASE: u32 = 0x100;
+        const SLEEP_KEYWORD: u32 = 0x200;
+        let (mut world, _, existing_bed, _) = cell();
+        let bed = world.spawn();
+        let mut index = EsmIndex::default();
+        index.record_types.insert(BED_BASE, *b"FURN");
+        index.placed_object_keywords.insert(BED_BASE, vec![SLEEP_KEYWORD]);
+        index.keywords.insert(SLEEP_KEYWORD, byroredux_plugin::esm::records::KywdRecord {
+            form_id: SLEEP_KEYWORD,
+            editor_id: "IsSleepFurniture".into(),
+            ..Default::default()
+        });
+        stamp_sleep_furniture(&mut world, bed, BED_BASE, &index);
+        stamp_sleep_furniture(&mut world, existing_bed, BED_BASE, &index);
+        assert!(is_bed(&world, bed));
+        assert_eq!(bed_entities(&world), vec![existing_bed, bed]);
     }
 
     #[test]

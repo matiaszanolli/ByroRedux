@@ -1,4 +1,4 @@
-//! Oblivion rest and level-up sessions (GUI-XML-004 through 007, #7086).
+//! Player sleep and wait sessions, plus Oblivion's bed-triggered level-up.
 
 use byroredux_core::character::{CharacterLevel, SkillUseLevel};
 use byroredux_core::ecs::components::{ActorValues, Dead, Seated};
@@ -44,13 +44,12 @@ pub(crate) enum RestSession {
 
 impl Resource for RestSession {}
 
-/// #7212 — whether sleep, wait and the bed prompt are offered: the rest route exists for classic-TES skill-use
-/// leveling (a level is taken at a completed sleep), so it follows the installed ruleset's leveling model, not the
-/// game. Which MenuXml document draws it stays the UI's concern.
+/// The rest actions are available in a game session with an installed character ruleset.
+/// The leveling model only affects what a completed sleep can unlock.
 pub(crate) fn supports_rest(world: &World) -> bool {
     world
         .try_resource::<byroredux_core::character::CharacterRuleset>()
-        .is_some_and(|rules| rules.leveling.skill_use_costs().is_some())
+        .is_some()
 }
 
 fn state(world: &World) -> RestSession {
@@ -334,6 +333,7 @@ pub(crate) fn apply(world: &World, action: RestAction) {
 
 pub(crate) fn request_wait(world: &World) {
     if supports_rest(world)
+        && crate::systems::player_can_act(world)
         && !byroredux_scripting::jail::player_in_jail(world)
         && let Some(player) = crate::systems::PlayerEntity::get(world)
     {

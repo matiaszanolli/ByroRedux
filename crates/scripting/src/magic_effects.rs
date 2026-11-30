@@ -311,9 +311,9 @@ pub fn raise_cast_event(world: &World, caster: Option<EntityId>) {
     );
 }
 
-/// Stop the effects `source` put on `target` (every effect when `source` is `None`): their `Finish` blocks
-/// run and recovered values are given back at the next [`magic_effect_system`] pass, which sees them
-/// marked finished. Returns how many were ended.
+/// Stop the effects `source` put on `target` (every effect when `source` is `None`). The next
+/// [`magic_effect_system`] pass discards effects that have yet to start and runs cleanup for
+/// those that have started. Returns how many were marked to end.
 pub fn dispel(world: &World, target: EntityId, source: Option<u32>) -> usize {
     let Some(mut active) = world.query_mut::<ActiveMagicEffects>() else { return 0 };
     let Some(effects) = active.get_mut(target) else { return 0 };
@@ -428,8 +428,8 @@ pub fn magic_effect_system(world: &World, dt: f32) {
             };
             // The effect's own conditions, read each pass: an effect whose conditions fail does
             // nothing until they hold (its recovered value is given back meanwhile).
-            let holds = effect_conditions_hold(world, target, &effect);
-            if !effect.started {
+            let holds = !effect.ending && effect_conditions_hold(world, target, &effect);
+            if !effect.ending && !effect.started {
                 effect.started = true;
                 if let Some(value) = effect.value {
                     if effect.duration <= 0.0 && !effect.indefinite {
@@ -452,7 +452,7 @@ pub fn magic_effect_system(world: &World, dt: f32) {
                     }
                 }
                 run_blocks(world, &mut effect, BLOCK_SCRIPT_EFFECT_START);
-            } else {
+            } else if !effect.ending {
                 effect.elapsed += dt;
                 // A recovered value follows its conditions while the effect runs.
                 if let Some(value) = effect.value.filter(|value| value.recover && (effect.duration > 0.0 || effect.indefinite)) {
@@ -466,12 +466,19 @@ pub fn magic_effect_system(world: &World, dt: f32) {
                 }
             }
             let finished = effect.ending || (!effect.indefinite && effect.elapsed >= effect.duration);
-            if !finished || effect.duration > 0.0 {
+            if !effect.ending && (!finished || effect.duration > 0.0) {
                 run_blocks(world, &mut effect, BLOCK_SCRIPT_EFFECT_UPDATE);
             }
             // Per-second value changes: one for each whole second that has gone by.
-            if let Some(value) = effect.value.filter(|value| !value.recover && (effect.duration > 0.0 || effect.indefinite)) {
-                let due = effect.elapsed.floor().max(0.0) as u32;
+            if !effect.ending
+                && let Some(value) = effect.value.filter(|value| !value.recover && (effect.duration > 0.0 || effect.indefinite))
+            {
+                let elapsed = if effect.indefinite {
+                    effect.elapsed
+                } else {
+                    effect.elapsed.min(effect.duration)
+                };
+                let due = elapsed.floor().max(0.0) as u32;
                 let owed = due.saturating_sub(effect.ticks);
                 effect.ticks = effect.ticks.max(due);
                 // The seconds that pass while the conditions fail change nothing.
@@ -487,7 +494,7 @@ pub fn magic_effect_system(world: &World, dt: f32) {
                     });
                 }
             }
-            if finished {
+            if finished && effect.started {
                 run_blocks(world, &mut effect, BLOCK_SCRIPT_EFFECT_FINISH);
                 if let Some(value) = effect.value.filter(|value| value.recover && (effect.duration > 0.0 || effect.indefinite) && !effect.suspended) {
                     change_value(world, target, |values| values.mod_permanent(value.actor_value, -value.amount));
@@ -497,25 +504,30 @@ pub fn magic_effect_system(world: &World, dt: f32) {
             // Drain, a Fortify given back) may have taken Health to zero, and
             // nothing else sweeps actors at Health <= 0. Queue the death every
             // other producer does; the caster is the killer.
-            if effect.value.is_some() {
+            if effect.started && effect.value.is_some() {
                 let caster = effect.caster;
                 crate::fragment::queue_health_death_by(world, target, || {
                     crate::condition::resolve_entity_by_global_form_id(world, caster)
                         .filter(|&killer| caster != 0 && killer != target)
                 });
             }
-            // Write back — unless a script changed the list under us (a Dispel), which wins.
+            // A callback can dispel this same effect. Keep the stop request along
+            // with the start, timer, and local state from the block that just ran.
             if let Some(mut active) = world.query_mut::<ActiveMagicEffects>()
-                && let Some(list) = active.get_mut(target) {
-                    let same = list.0.get(index).is_some_and(|current| *current == original);
-                    if same {
-                        if finished {
-                            list.0.remove(index);
-                            continue;
-                        }
-                        list.0[index] = effect;
+                && let Some(list) = active.get_mut(target)
+                && let Some(current) = list.0.get(index)
+            {
+                let mut expected = original;
+                expected.ending = current.ending;
+                if *current == expected {
+                    if finished {
+                        list.0.remove(index);
+                        continue;
                     }
+                    effect.ending |= current.ending;
+                    list.0[index] = effect;
                 }
+            }
             index += 1;
         }
         if let Some(mut active) = world.query_mut::<ActiveMagicEffects>()
@@ -622,15 +634,18 @@ mod tests {
     #[test]
     fn a_per_second_effect_ticks_each_whole_second_and_ends_at_its_duration() {
         // Detrimental 10 a second for 3 seconds.
-        let (world, target) = world_with(index_with_value_effect(MGEF_FLAG_DETRIMENTAL, 10.0, 3));
-        assert!(cast_spell(&world, None, target, 0x500));
-        magic_effect_system(&world, 0.0);
-        assert_eq!(health(&world, target), 100.0, "nothing before the first second");
-        magic_effect_system(&world, 1.0);
-        assert_eq!(health(&world, target), 90.0);
-        magic_effect_system(&world, 2.0);
-        assert_eq!(health(&world, target), 70.0);
-        assert!(world.get::<ActiveMagicEffects>(target).is_none(), "ended at 3 s");
+        // Finish both exactly at expiry and with an update that crosses it.
+        for final_step in [2.0, 4.0] {
+            let (world, target) = world_with(index_with_value_effect(MGEF_FLAG_DETRIMENTAL, 10.0, 3));
+            assert!(cast_spell(&world, None, target, 0x500));
+            magic_effect_system(&world, 0.0);
+            assert_eq!(health(&world, target), 100.0, "nothing before the first second");
+            magic_effect_system(&world, 1.0);
+            assert_eq!(health(&world, target), 90.0);
+            magic_effect_system(&world, final_step);
+            assert_eq!(health(&world, target), 70.0);
+            assert!(world.get::<ActiveMagicEffects>(target).is_none(), "ended at 3 s");
+        }
     }
 
     /// A lasting effect that changes nothing here still goes on the target, so `HasMagicEffect` sees it:
@@ -883,5 +898,59 @@ mod tests {
         assert!(!has_effect(&world, target, 0x77));
         // A spell the target is not under has nothing to dispel.
         assert_eq!(dispel(&world, target, Some(0x999)), 0);
+    }
+
+    #[test]
+    fn dispel_stops_damage_before_the_next_tick() {
+        let (world, target) = world_with(index_with_value_effect(MGEF_FLAG_DETRIMENTAL, 10.0, 5));
+        assert!(cast_spell(&world, None, target, 0x500));
+        magic_effect_system(&world, 0.0);
+        magic_effect_system(&world, 1.0);
+        assert_eq!(health(&world, target), 90.0);
+
+        assert_eq!(dispel(&world, target, Some(0x500)), 1);
+        magic_effect_system(&world, 2.0);
+        assert_eq!(health(&world, target), 90.0);
+        assert!(!has_effect(&world, target, 0x77));
+    }
+
+    #[test]
+    fn dispel_cancels_an_effect_before_it_starts() {
+        let (world, target) = world_with(index_with_value_effect(MGEF_FLAG_DETRIMENTAL, 10.0, 0));
+        assert!(cast_spell(&world, None, target, 0x500));
+        assert_eq!(dispel(&world, target, None), 1);
+        magic_effect_system(&world, 1.0);
+        assert_eq!(health(&world, target), 100.0);
+        assert!(!has_effect(&world, target, 0x77));
+    }
+
+    #[test]
+    fn dispel_from_start_keeps_the_modifier_eligible_for_cleanup() {
+        use byroredux_plugin::esm::records::ScriptRef;
+
+        let mut index = index_with_value_effect(MGEF_FLAG_RECOVER, 25.0, 60);
+        let mut script = effect_script(&[]);
+        let mut begin = BLOCK_SCRIPT_EFFECT_START.to_le_bytes().to_vec();
+        begin.extend(0u32.to_le_bytes());
+        script.compiled.extend(statement(0x10, &begin));
+        script.compiled.extend(statement(0x1142, &[1, 0, b'r', 1, 0]));
+        script.compiled.extend(statement(0x11, &[]));
+        script.compiled_size = script.compiled.len() as u32;
+        script.num_refs = 1;
+        script.refs = vec![ScriptRef::Object(0x500)];
+        index.spells.get_mut(&0x500).unwrap().effects[0].script_form_id = script.form_id;
+        index.scripts.insert(script.form_id, script);
+
+        let (world, target) = world_with(index);
+        assert!(cast_spell(&world, None, target, 0x500));
+        magic_effect_system(&world, 0.0);
+        assert_eq!(health(&world, target), 125.0);
+        {
+            let active = world.get::<ActiveMagicEffects>(target).unwrap();
+            assert!(active.0[0].started && active.0[0].ending);
+        }
+        magic_effect_system(&world, 1.0);
+        assert_eq!(health(&world, target), 100.0);
+        assert!(!has_effect(&world, target, 0x77));
     }
 }

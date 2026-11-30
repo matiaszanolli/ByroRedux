@@ -76,6 +76,7 @@ fn register_interaction_system(scheduler: &mut Scheduler) {
             // position (none while the player is `Seated`); an activator runs an object script
             // whose table says it has the block.
             .reads::<byroredux_core::ecs::components::Seated>()
+            .reads::<crate::crime::AuthoredSleepFurniture>()
             .reads::<byroredux_scripting::obscript_objects::ObScriptInstance>()
             .reads_resource::<byroredux_scripting::obscript_objects::ObScriptObjectTable>()
             .reads_resource::<ActionState>()

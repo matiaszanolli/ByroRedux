@@ -677,6 +677,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("FogVolume", "converted once at cell/scene load from static XCLL/WTHR/NiFogProperty data, only read by the froxel injector"),
         ("FollowBehavior", "active-package-derived config rebuilt at spawn and replaced by ambient_ai_package_system; mutable companion FollowState is registered"),
         ("Furniture", "write-once at NIF import (BSFurnitureMarker), only ever read, never query_mut'd"),
+        ("AuthoredSleepFurniture", "rebuilt from the base FURN keywords when a reference is placed"),
         ("GlobalTransform", "recomputed every frame from saved Transform + Parent by transform_propagation_system; its own doc says \"never written by user code\""),
         ("GroundCoverPalette", "EXAL-derived (#2369): re-resolved from the worldspace identity + its GRAS records at every worldspace entry by install_ground_cover; saving it would pin a stale palette across a plugin change"),
         ("GuardBehavior", "active-package-derived config rebuilt at spawn and replaced by ambient_ai_package_system; mutable companion GuardState is registered"),

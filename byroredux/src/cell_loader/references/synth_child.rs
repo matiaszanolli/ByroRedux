@@ -9,7 +9,16 @@
 //! deeper.
 
 use super::*;
+use byroredux_core::form_id::FormId;
 use crate::cell_loader::load_order::LoadOrder;
+
+fn quest_reference_form_id(world: &World, reference: u32, load_order: &LoadOrder) -> FormId {
+    let plugin_name = plugin_for_form_id(reference, load_order).unwrap_or("Engine.esm");
+    world.resource_mut::<FormIdPool>().intern(FormIdPair {
+        plugin: PluginId::from_filename(plugin_name),
+        local: LocalFormId(reference),
+    })
+}
 
 fn water_current_volume_from_ref(
     placed_ref: &esm::cell::PlacedRef,
@@ -56,11 +65,7 @@ pub(super) fn stamp_quest_reference(
     placed_ref: &esm::cell::PlacedRef,
     load_order: &LoadOrder,
 ) {
-    let plugin_name = plugin_for_form_id(placed_ref.form_id, load_order).unwrap_or("Engine.esm");
-    let placement = world.resource_mut::<FormIdPool>().intern(FormIdPair {
-        plugin: PluginId::from_filename(plugin_name),
-        local: LocalFormId(placed_ref.form_id),
-    });
+    let placement = quest_reference_form_id(world, placed_ref.form_id, load_order);
     world.insert(entity, FormIdComponent(placement));
     // #7317 — an NPC picked its first package inside its spawn job, before this stamp, so a Once Per Day
     // block it noted is keyed by the entity; move it onto the reference a stream respawn keeps.
@@ -364,6 +369,38 @@ fn spawn_logical_synth_child(
     accum.entity_count += 1;
 }
 
+/// Realize a model-less trigger on its existing placement root after Enable().
+/// The root carries the attached script and remains owned by the loaded cell.
+pub(super) fn spawn_primitive_trigger(
+    world: &mut World,
+    placed_ref: &esm::cell::PlacedRef,
+    load_order: &LoadOrder,
+    pose: Transform,
+    volume: Option<byroredux_scripting::TriggerVolume>,
+) -> EntityId {
+    use crate::cell_loader::enabled::take_realizing_root;
+    use crate::components::PlacementContentWithheld;
+
+    let placement = quest_reference_form_id(world, placed_ref.form_id, load_order);
+    let root = take_realizing_root(world, placement).unwrap_or_else(|| {
+        let root = world.spawn();
+        world.insert(root, pose);
+        world.insert(root, GlobalTransform::new(pose.translation, pose.rotation, pose.scale));
+        stamp_quest_reference(world, root, placed_ref, load_order);
+        root
+    });
+    if let Some(volume) = volume {
+        world.remove::<PlacementContentWithheld>(root);
+        world.insert(root, volume);
+        if let Some(current) = water_current_volume_from_ref(placed_ref, pose.translation, pose.scale) {
+            world.insert(root, current);
+        }
+    } else {
+        world.insert(root, PlacementContentWithheld);
+    }
+    root
+}
+
 /// The script half of a light synthetic child that spawned its `LightSource` entity (#3016):
 /// `stamp_quest_reference` (the outer-REFR identity, #2026) stays on the first synthetic
 /// child, but the script attach is NOT gated — `child_form_id`'s own base-record SCRI/VMAD
@@ -450,8 +487,8 @@ pub(super) fn spawn_synth_child(
                 // synthetic child of a SCOL/PKIN expansion qualifies on
                 // this basis.
                 || refr_script_instance.is_some();
-    // #3015 — the whole branch is gated on `is_primary_synth`, not just
-    // `stamp_quest_reference` below. `placed_ref.primitive` (the `XPRM`
+    // #3015 — the whole branch is gated on `is_primary_synth`.
+    // `placed_ref.primitive` (the `XPRM`
     // this volume is built from) is a field on the outer REFR itself —
     // authored once, like `teleport`/`lock` (#3098) — not per synthetic
     // child. Composing it with a non-primary child's own transform would
@@ -464,40 +501,35 @@ pub(super) fn spawn_synth_child(
     // #3016), not through this REFR-level trigger path.
     if trigger_volume_should_spawn_for_synth_child(is_primary_synth, has_mesh, has_script)
         && let Some(prim) = placed_ref.primitive.as_ref()
-            && let Some(volume) = trigger_volume_from_primitive(prim, ref_pos, ref_rot, ref_scale) {
-                let entity = world.spawn();
-                world.insert(entity, Transform::new(ref_pos, ref_rot, ref_scale));
-                world.insert(entity, GlobalTransform::new(ref_pos, ref_rot, ref_scale));
-                // #4326 — a `Disable()`d trigger keeps its identity and
-                // scripts but gets no volume, so it can never fire; its
-                // re-attached `QuestAdvanceOnActivate` stays inert. Before
-                // this, a disabled or once-only trigger re-armed on every load.
-                if !placement_disabled {
-                    world.insert(entity, volume);
-                    if let Some(current) =
-                        water_current_volume_from_ref(placed_ref, ref_pos, ref_scale)
-                    {
-                        world.insert(entity, current);
-                    }
-                    accum.trigger_volumes += 1;
-                }
-                stamp_quest_reference(world, entity, placed_ref, load_order);
-                if attach_script_for_refr(
-                    world,
-                    entity,
-                    child_form_id,
-                    record_index,
-                    refr_script_instance,
-                    // A `Disable()`d trigger keeps identity and scripts but no volume.
-                    !placement_disabled,
-                ) {
-                    accum.scripts_recognized += 1;
-                }
-                accum.bounds_min = accum.bounds_min.min(ref_pos);
-                accum.bounds_max = accum.bounds_max.max(ref_pos);
-                accum.entity_count += 1;
-                return;
-            }
+        && let Some(volume) = trigger_volume_from_primitive(prim, ref_pos, ref_rot, ref_scale)
+    {
+        // #4326 — a disabled trigger retains its identity and scripts, and
+        // withholds the volume until the resident enable pass fills its root.
+        let entity = spawn_primitive_trigger(
+            world,
+            placed_ref,
+            load_order,
+            Transform::new(ref_pos, ref_rot, ref_scale),
+            (!placement_disabled).then_some(volume),
+        );
+        if !placement_disabled {
+            accum.trigger_volumes += 1;
+        }
+        if attach_script_for_refr(
+            world,
+            entity,
+            child_form_id,
+            record_index,
+            refr_script_instance,
+            !placement_disabled,
+        ) {
+            accum.scripts_recognized += 1;
+        }
+        accum.bounds_min = accum.bounds_min.min(ref_pos);
+        accum.bounds_max = accum.bounds_max.max(ref_pos);
+        accum.entity_count += 1;
+        return;
+    }
 
     let stat = match index.statics.get(&child_form_id) {
         Some(s) => {
@@ -885,6 +917,9 @@ pub(super) fn spawn_synth_child(
         mat_provider,
         placement_disabled,
     );
+    if !placement_disabled {
+        crate::crime::stamp_sleep_furniture(world, placement_root, child_form_id, record_index);
+    }
     accum.entity_count += count;
     // Skyrim's placed river/stream sections are activators whose `WNAM`
     // names the WATR they render and behave as — the NIF only supplies the

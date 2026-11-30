@@ -112,6 +112,17 @@ fn native_pages_register_under_the_game_menu_names() {
     assert_eq!(tables::table(MenuGame::Fallout3NV).by_name("DialogMenu").unwrap().code, Some(1009));
 }
 
+#[test]
+fn the_sleep_wait_page_pauses_and_claims_input_in_each_menu_family() {
+    for game in ALL_GAMES {
+        let mut registry = MenuRegistry::new(game);
+        let name = NativeMenu::SleepWait.menu_name(game);
+        registry.publish([(name.to_owned(), native(NativeMenu::SleepWait))]);
+        assert!(registry.paused(), "{} rest should pause", game.label());
+        assert_eq!(registry.input_owner().map(|entry| entry.name.as_str()), Some(name));
+    }
+}
+
 /// GUI-REG-001/002/003/009/011 — the stack, the derived answers, and the HUD under a modal.
 #[test]
 fn registry_answers_from_the_stack() {

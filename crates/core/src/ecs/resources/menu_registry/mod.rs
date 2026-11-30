@@ -192,6 +192,7 @@ impl NativeMenu {
             (Oblivion, Settings) => "OptionsMenu",
             (Oblivion, Barter) => "ContainerMenu",
             (Oblivion, CharGen) => "RaceSexMenu",
+            (Skyrim, SleepWait) => "Sleep/Wait Menu",
             (_, SleepWait) => "SleepWaitMenu",
             (_, LevelUp) => "LevelUpMenu",
             (Oblivion | Fallout3NV, Inventory) => "InventoryMenu",
@@ -372,8 +373,8 @@ impl MenuRegistry {
     /// Open `name` with `surface`, on top; an open one keeps its place and takes the new surface.
     /// A HUD goes to the bottom: it stays under every modal (GUI-REG-003).
     pub fn open(&mut self, name: &str, surface: MenuSurface) {
-        if let Some(open) = self.stack.iter_mut().find(|open| open.name.eq_ignore_ascii_case(name)) {
-            open.surface = surface;
+        let existing = self.stack.iter().position(|open| open.name.eq_ignore_ascii_case(name));
+        if existing.is_some_and(|index| self.stack[index].surface == surface) {
             return;
         }
         let def = self.def(name);
@@ -382,7 +383,22 @@ impl MenuRegistry {
         // neither pauses the world it inspects (#5141) nor puts the game in menu mode, whatever
         // the console's own row says; it takes input.
         let overlay = matches!(&surface, MenuSurface::Native { page } if page == NativeMenu::Console.page());
-        let (flags, basis) = if overlay { (MenuFlags::CLAIMS_INPUT, FlagsBasis::EngineDefault) } else { (def.flags, def.basis) };
+        let native_rest = matches!(&surface, MenuSurface::Native { page } if page == NativeMenu::SleepWait.page());
+        let (flags, basis) = if overlay {
+            (MenuFlags::CLAIMS_INPUT, FlagsBasis::EngineDefault)
+        } else if native_rest && !def.flags.contains(MenuFlags::CLAIMS_INPUT) {
+            // The native rest page captures gameplay input while its controls are open.
+            (def.flags | MenuFlags::CLAIMS_INPUT, FlagsBasis::EngineDefault)
+        } else {
+            (def.flags, def.basis)
+        };
+        if let Some(index) = existing {
+            let open = &mut self.stack[index];
+            open.surface = surface;
+            open.flags = flags;
+            open.basis = basis;
+            return;
+        }
         let entry = OpenMenu {
             name: def.name,
             code: def.code,

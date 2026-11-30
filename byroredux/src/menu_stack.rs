@@ -417,7 +417,17 @@ impl App {
             MenuResult::Accept => "accept",
             MenuResult::Cancel => "cancel",
         };
-        if entry.code.is_some_and(crate::menuxml_rest::is_rest_document) && crate::oblivion_rest::supports_rest(&self.world) {
+        let rest_surface = match &entry.surface {
+            MenuSurface::Native { page } => {
+                page == NativeMenu::SleepWait.page() || page == NativeMenu::LevelUp.page()
+            }
+            MenuSurface::MenuXml { .. } => {
+                self.world.resource::<MenuRegistry>().game() == MenuGame::Oblivion
+                    && entry.code.is_some_and(crate::menuxml_rest::is_rest_document)
+            }
+            _ => false,
+        };
+        if rest_surface {
             let action = match result {
                 MenuResult::Accept => byroredux_native_ui::RestAction::Confirm,
                 MenuResult::Cancel => byroredux_native_ui::RestAction::Cancel,

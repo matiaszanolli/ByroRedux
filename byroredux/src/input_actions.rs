@@ -74,7 +74,7 @@ pub(crate) enum InputAction {
     NextSpell,
     /// Player-spellcasting (PSC-RDY-003) — ready the previous castable spell (default Left arrow).
     PreviousSpell,
-    /// Oblivion's wait menu; consumed only by the Oblivion rest driver.
+    /// Open the wait menu.
     Wait,
 }
 
@@ -655,6 +655,7 @@ fn key_label(key: KeyCode) -> &'static str {
         KeyCode::KeyF => "F",
         KeyCode::KeyQ => "Q",
         KeyCode::KeyR => "R",
+        KeyCode::KeyT => "T",
         KeyCode::KeyV => "V",
         KeyCode::KeyG => "G",
         KeyCode::KeyC => "C",
