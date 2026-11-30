@@ -73,20 +73,53 @@ pub(super) struct HeadSpeech {
     tri_path: String,
 }
 
+/// How [`HeadSpeech`] finds the face mesh in a head scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SpeechMesh {
+    /// A baked FaceGen file holds every head part, each shape named after its `HDPT`.
+    NamedAfterHdpt,
+    /// A head part's own model holds that part alone, under the asset's shape name (vanilla
+    /// `FemaleHeadNord` is the shape `FemaleHead`), so the sidecar's topology finds it (#7549).
+    FittingTheSidecar,
+}
+
+/// The mesh that took the speech targets, by its shape name, for binding after the spawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SpeechTarget(Option<std::sync::Arc<str>>);
+
 impl HeadSpeech {
     fn install(
         &self,
         scene: &mut byroredux_nif::import::ImportedScene,
         assets: &TextureProvider,
-    ) -> bool {
-        let Some(mesh) = scene.meshes.iter_mut().find(|mesh| {
-            mesh.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&self.mesh_name))
-        }) else { return false };
-        let mut tri = assets.extract_mesh(&self.tri_path)
+        finding: SpeechMesh,
+    ) -> Option<SpeechTarget> {
+        let tri = assets.extract_mesh(&self.tri_path)
             .and_then(|bytes| byroredux_facegen::tri::TriSpeech::parse(&bytes));
-        crate::systems::dialogue_face::install_skyrim_targets(mesh, &mut tri)
+        self.install_into(&mut scene.meshes, tri, finding)
     }
 
+    pub(super) fn install_into(
+        &self,
+        meshes: &mut [byroredux_nif::import::ImportedMesh],
+        mut tri: Option<byroredux_facegen::tri::TriSpeech>,
+        finding: SpeechMesh,
+    ) -> Option<SpeechTarget> {
+        meshes
+            .iter_mut()
+            .filter(|mesh| {
+                finding == SpeechMesh::FittingTheSidecar
+                    || mesh.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&self.mesh_name))
+            })
+            // A mesh the sidecar does not fit leaves `tri` for the next one.
+            .find_map(|mesh| {
+                crate::systems::dialogue_face::install_skyrim_targets(mesh, &mut tri)
+                    .then(|| SpeechTarget(mesh.name.clone()))
+            })
+    }
+}
+
+impl SpeechTarget {
     fn bind(&self, world: &mut World, ctx: &VulkanContext, root: EntityId, speaker: EntityId) {
         let mesh = {
             let Some(names) = world.query::<Name>() else { return };
@@ -94,8 +127,10 @@ impl HeadSpeech {
             byroredux_core::ecs::hierarchy::collect_subtree(world, root).into_iter().find(|&entity| {
                 ctx.skin.morph_slots.get(&entity).is_some_and(|slot| {
                     slot.target_count() as usize == byroredux_facegen::lip::PHONEMES.len()
-                }) && names.get(entity).and_then(|name| pool.resolve(name.0))
-                    .is_some_and(|name| name.eq_ignore_ascii_case(&self.mesh_name))
+                }) && self.0.as_deref().is_none_or(|expected| {
+                    names.get(entity).and_then(|name| pool.resolve(name.0))
+                        .is_some_and(|name| name.eq_ignore_ascii_case(expected))
+                })
             })
         };
         if let Some(mesh) = mesh {
@@ -354,7 +389,8 @@ pub(super) fn advance_prebaked_unit(
             let speech = state.head_fallback.iter().find_map(|part| part.speech.as_ref());
             let mut installed_speech = None;
             let mut prepare_head = |scene: &mut byroredux_nif::import::ImportedScene| {
-                installed_speech = speech.filter(|speech| speech.install(scene, tex_provider));
+                installed_speech = speech
+                    .and_then(|speech| speech.install(scene, tex_provider, SpeechMesh::NamedAfterHdpt));
                 if hidden_biped_mask != 0 {
                     hide_skin_partitions(scene, hidden_biped_mask);
                 }
@@ -403,13 +439,19 @@ pub(super) fn advance_prebaked_unit(
             let part_path = fallback_part.path.as_str();
             let is_face = fallback_part.is_face;
             let hidden_biped_mask = state.facegen_hidden_mask;
-            let mut hide_displaced_head =
-                |scene: &mut byroredux_nif::import::ImportedScene| {
+            // #7549 — the face part takes its speech targets here, as the baked head does.
+            let speech = fallback_part.speech.as_ref();
+            let mut installed_speech = None;
+            let mut prepare_part = |scene: &mut byroredux_nif::import::ImportedScene| {
+                installed_speech = speech
+                    .and_then(|speech| speech.install(scene, tex_provider, SpeechMesh::FittingTheSidecar));
+                if hidden_biped_mask != 0 {
                     hide_skin_partitions(scene, hidden_biped_mask);
-                };
+                }
+            };
             let pre_spawn: Option<
                 &mut dyn FnMut(&mut byroredux_nif::import::ImportedScene),
-            > = (hidden_biped_mask != 0).then_some(&mut hide_displaced_head);
+            > = (hidden_biped_mask != 0 || speech.is_some()).then_some(&mut prepare_part);
             // #6124 — the PNAM fallback head parts are shared across
             // NPCs: the bytes are read only on an import-cache miss.
             let loaded = load_nif_extracting_with_skeleton(
@@ -426,6 +468,9 @@ pub(super) fn advance_prebaked_unit(
                 Some((_, root, _)) => {
                     if let Some(root) = root {
                         parent_part(world, state.placement_root, root);
+                        if let Some(speech) = installed_speech {
+                            speech.bind(world, ctx, root, state.placement_root);
+                        }
                         // #5095 — mark the fallback head so player.body can
                         // count it (the P3 head gate).
                         world.insert(root, crate::npc_spawn::HeadPartRoot { is_face });
@@ -533,4 +578,66 @@ pub(super) fn finalize_prebaked(
         &state.skel_map,
     );
     UnitOutcome::Complete(Some(state.placement_root))
+}
+
+#[cfg(test)]
+mod speech_tests {
+    use super::*;
+    use byroredux_facegen::tri::TriSpeech;
+    use byroredux_nif::import::{ImportedMesh, ImportedSkin};
+
+    fn skinned(name: &str, vertices: usize) -> ImportedMesh {
+        let indices = (0..vertices as u32).collect();
+        let mut mesh = ImportedMesh::from_geometry(
+            vec![[0.0; 3]; vertices], Vec::new(), Vec::new(), Vec::new(), Vec::new(), indices,
+        );
+        mesh.name = Some(name.into());
+        mesh.skin = Some(ImportedSkin {
+            bones: Vec::new(),
+            skeleton_root: None,
+            vertex_bone_indices: Vec::new(),
+            vertex_bone_weights: Vec::new(),
+            global_skin_transform: [[0.0; 4]; 4],
+            body_part_flags: Vec::new(),
+            triangle_body_parts: Vec::new(),
+        });
+        mesh
+    }
+
+    fn sidecar() -> TriSpeech {
+        TriSpeech {
+            vertex_count: 6,
+            indices: (0..6).collect(),
+            deltas: std::array::from_fn(|_| vec![[0.0; 3]; 6]),
+        }
+    }
+
+    /// #7549 — a head part's own model names its shape after the asset, not the `HDPT` (vanilla
+    /// `FemaleHeadNord` is `FemaleHead`), so the fallback finds the face by the sidecar's topology. A baked
+    /// FaceGen file holds many shapes and keeps finding the face by name.
+    #[test]
+    fn a_standalone_face_part_takes_speech_targets_whatever_its_shape_name() {
+        let speech = HeadSpeech { mesh_name: "FemaleHeadNord".to_owned(), tri_path: "femalehead.tri".to_owned() };
+
+        let mut part = [skinned("Brows", 3), skinned("FemaleHead", 6)];
+        assert_eq!(
+            speech.install_into(&mut part, Some(sidecar()), SpeechMesh::NamedAfterHdpt),
+            None,
+            "no shape carries the HDPT's name"
+        );
+        assert_eq!(
+            speech.install_into(&mut part, Some(sidecar()), SpeechMesh::FittingTheSidecar),
+            Some(SpeechTarget(Some("FemaleHead".into()))),
+        );
+        assert!(part[0].morph_targets.is_none(), "a shape the sidecar does not fit is left alone");
+        assert_eq!(part[1].morph_targets.as_ref().map(Vec::len), Some(byroredux_facegen::lip::PHONEMES.len()));
+
+        // The baked file: another shape of the same topology comes first; the name picks the face.
+        let mut baked = [skinned("Twin", 6), skinned("femaleheadnord", 6)];
+        assert_eq!(
+            speech.install_into(&mut baked, Some(sidecar()), SpeechMesh::NamedAfterHdpt),
+            Some(SpeechTarget(Some("femaleheadnord".into()))),
+        );
+        assert!(baked[0].morph_targets.is_none());
+    }
 }
