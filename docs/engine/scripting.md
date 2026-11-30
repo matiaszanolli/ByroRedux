@@ -784,7 +784,9 @@ runtime:
   object's inventory", returning "the object that was dropped") takes up to `aiCount` of the item out of
   the owner's inventory and creates one reference per item at the owner, returning the last; the CK
   stacks a count above one into a single reference, which created references have no count for. An
-  item the inventory does not hold drops nothing and reads None.
+  item the inventory does not hold drops nothing and reads None. Each reference carries the state
+  (improvement quality, condition) its copy had in the inventory, as ObScript's `DropMe` does, and
+  whoever picks it up gets that state back.
 - **Location loaded.** `Location.IsLoaded()` ("if this location is loaded or not") is true while a
   resident cell is one of the location's own (`location_loaded`); a loaded child location does not
   load its parent, and a form that is not a location stops the run.

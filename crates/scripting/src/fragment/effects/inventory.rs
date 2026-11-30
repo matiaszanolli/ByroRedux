@@ -1,5 +1,6 @@
 //! The inventory effect applier plus `add_items` / `remove_items`. (#5468, split from `effects.rs`)
 
+use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
 use byroredux_plugin::esm::records::SlotHands;
 use super::*;
 
@@ -12,28 +13,38 @@ use super::*;
 /// discipline); an emptied row's equipment is released. A fully drained
 /// stack that carries a per-instance identity travels whole to the
 /// destination, or returns its instance to the [`ItemInstancePool`] when the
-/// items vanish. Script `OnItemRemoved` / `OnItemAdded` see the move. Every
-/// guard is scoped: the inventory write, then equipment, then the pool, then
-/// the event batches — none is held across another.
+/// items vanish. Copies taken from a row that keeps some get their own slot
+/// holding the same state, so both sides keep it (#7560). Script
+/// `OnItemRemoved` / `OnItemAdded` see the move. Every guard is scoped: the
+/// source write, then the pool, then the destination write, then equipment,
+/// then the event batches — none is held across another.
+///
+/// Returns what left `source`, one entry per row in the order taken: how many
+/// copies, and the [`ItemInstance`] state each of them had. A caller that puts
+/// the copies back into the world hands that state to the new reference.
 pub fn remove_items(
     world: &World,
     source: EntityId,
     item_form_id: u32,
     count: u32,
     destination: Option<EntityId>,
-) {
+) -> Vec<(u32, Option<ItemInstance>)> {
     use byroredux_core::ecs::components::InventoryIndex;
     if count == 0 || destination == Some(source) {
-        return;
+        return Vec::new();
     }
     let mut removed = 0u32;
     let mut emptied: Vec<InventoryIndex> = Vec::new();
     // Rows a removal left with items, and how many: a row in both hands that drops below two keeps one (#7405).
     let mut reduced: Vec<(InventoryIndex, u32)> = Vec::new();
-    let mut freed_instances = Vec::new();
+    // What each row gave up: how many copies, the row's pool slot, and whether the whole row went.
+    let mut taken = Vec::new();
+    // The stacks bound for `destination`, and which of them still name a slot their source row keeps.
+    let mut moved: Vec<ItemStack> = Vec::new();
+    let mut shared: Vec<usize> = Vec::new();
     {
         let Some(mut inventories) = world.query_mut::<Inventory>() else {
-            return;
+            return Vec::new();
         };
         if let Some(destination) = destination {
             // Validate the destination before taking anything: a missing
@@ -44,9 +55,8 @@ pub fn remove_items(
         }
         let Some(inventory) = inventories.get_mut(source) else {
             log::debug!("fragment RemoveItem skipped: container has no Inventory");
-            return;
+            return Vec::new();
         };
-        let mut moved: Vec<ItemStack> = Vec::new();
         // #6544 — a removal by form is not a choice of copy, so plain rows go before instanced ones (an improved
         // piece carries its quality; `Inventory::add` appends a later plain copy after it, which index order
         // alone would have kept). Within each class the rows keep their index order.
@@ -65,7 +75,9 @@ pub fn remove_items(
             let stack = &mut inventory.items[index];
             let take = stack.count.min(count - removed);
             removed += take;
-            if take == stack.count {
+            let whole_row = take == stack.count;
+            taken.push((take, stack.instance, whole_row));
+            if whole_row {
                 // The whole row goes: its instance identity moves with it
                 // (or is freed), and its equipment is released below.
                 let whole = std::mem::replace(stack, ItemStack::new(item_form_id, 0));
@@ -74,8 +86,6 @@ pub fn remove_items(
                 }
                 if destination.is_some() {
                     moved.push(whole);
-                } else if let Some(instance) = whole.instance {
-                    freed_instances.push(instance);
                 }
             } else {
                 stack.count -= take;
@@ -83,23 +93,56 @@ pub fn remove_items(
                     reduced.push((InventoryIndex(row), stack.count));
                 }
                 if destination.is_some() {
-                    moved.push(ItemStack::new(item_form_id, take));
+                    if stack.instance.is_some() {
+                        shared.push(moved.len());
+                    }
+                    moved.push(ItemStack { instance: stack.instance, ..ItemStack::new(item_form_id, take) });
                 }
-            }
-        }
-        if let Some(destination) = destination {
-            let destination = inventories
-                .get_mut(destination)
-                .expect("validated under the same guard");
-            // #5871 — plain stacks fold into the destination's row for the
-            // form instead of fragmenting one row per transfer.
-            for stack in moved {
-                destination.add(stack);
             }
         }
     }
     if removed == 0 {
-        return;
+        return Vec::new();
+    }
+    let states: Vec<(u32, Option<ItemInstance>)> = {
+        let mut pool = taken
+            .iter()
+            .any(|(_, id, _)| id.is_some())
+            .then(|| world.try_resource_mut::<ItemInstancePool>())
+            .flatten();
+        let states = taken
+            .into_iter()
+            .map(|(count, id, whole_row)| {
+                let state = id.zip(pool.as_mut()).and_then(|(id, pool)| {
+                    if whole_row && destination.is_none() {
+                        pool.release(id)
+                    } else {
+                        pool.get(id).cloned()
+                    }
+                });
+                (count, state)
+            })
+            .collect();
+        for index in shared {
+            let kept = moved[index].instance.take();
+            moved[index].instance = kept.zip(pool.as_mut()).and_then(|(id, pool)| {
+                let state = pool.get(id).cloned()?;
+                Some(pool.allocate(state))
+            });
+        }
+        states
+    };
+    if let Some(destination) = destination
+        && let Some(mut inventories) = world.query_mut::<Inventory>()
+    {
+        let destination = inventories
+            .get_mut(destination)
+            .expect("validated before anything was taken");
+        // #5871 — plain stacks fold into the destination's row for the
+        // form instead of fragmenting one row per transfer.
+        for stack in moved {
+            destination.add(stack);
+        }
     }
     // #5863 — an emptied row that was equipped is an unequip: the slot is
     // released (below), the combat weapon is dropped with its row, and the
@@ -136,14 +179,6 @@ pub fn remove_items(
                 weapons.remove(source);
             }
     }
-    if !freed_instances.is_empty()
-        && let Some(mut pool) =
-            world.try_resource_mut::<byroredux_core::ecs::resources::ItemInstancePool>()
-        {
-            for instance in freed_instances {
-                pool.release(instance);
-            }
-        }
     let transfer = |added| crate::ItemTransfer {
         item_form_id,
         count: removed,
@@ -157,6 +192,7 @@ pub fn remove_items(
     if let Some(destination) = destination {
         crate::emit_item_transfers(world, destination, [transfer(true)]);
     }
+    states
 }
 
 /// `AddItem` / `EquipItem` — the `Inventory` + `EquipmentSlots` arms.
@@ -493,5 +529,38 @@ mod dual_wield_removal_tests {
         remove_items(&world, actor, DAGGER, 1, None);
         assert_eq!(world.get::<Inventory>(actor).unwrap().count_of(DAGGER), 1);
         assert_eq!(hands(&world), (Some(InventoryIndex(0)), None), "one left: the right hand keeps it, the left is empty");
+    }
+}
+
+#[cfg(test)]
+mod partial_move_state_tests {
+    use super::*;
+
+    /// #7560 — copies moved off a row that keeps some used to arrive as plain items. They arrive with the same
+    /// state in a pool slot of their own, so releasing one side leaves the other's intact.
+    #[test]
+    fn a_partial_move_gives_the_moved_copies_their_own_copy_of_the_state() {
+        const PISTOL: u32 = 0x0000_E3A1;
+        let mut world = World::new();
+        world.register::<Inventory>();
+        let (source, destination) = (world.spawn(), world.spawn());
+        let worn = ItemInstance { condition: Some(0.4), ..Default::default() };
+        let mut pool = ItemInstancePool::new();
+        let original = pool.allocate(worn.clone());
+        world.insert_resource(pool);
+        let mut inventory = Inventory::new();
+        inventory.push(ItemStack { instance: Some(original), ..ItemStack::new(PISTOL, 3) });
+        world.insert(source, inventory);
+
+        let removed = remove_items(&world, source, PISTOL, 2, Some(destination));
+
+        assert_eq!(removed, vec![(2, Some(worn.clone()))]);
+        let kept = world.get::<Inventory>(source).unwrap().items[0];
+        let moved = world.get::<Inventory>(destination).unwrap().items[0];
+        assert_eq!((kept.count, kept.instance), (1, Some(original)));
+        assert_eq!(moved.count, 2);
+        let copy = moved.instance.expect("the moved copies keep their condition");
+        assert_ne!(copy, original, "two rows never share a slot");
+        assert_eq!(world.resource::<ItemInstancePool>().get(copy), Some(&worn));
     }
 }

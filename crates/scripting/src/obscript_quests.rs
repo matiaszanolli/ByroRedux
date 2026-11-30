@@ -768,16 +768,21 @@ impl ObScriptCommandHost<'_> {
             // `DropMe`: "drops the calling item from its container ... The dropped item will appear
             // next to the container or the owner" (GECK) — taken out of the holder, placed in the world
             // at the holder, and, like `RemoveMe`, it ends the script (the item is gone from the
-            // inventory it ran in). Without a holder it does nothing.
+            // inventory it ran in). Without a holder it does nothing. The new reference carries the
+            // state the item had in the inventory (#7560).
             _ => {
                 let Some(holder) = resolve_entity_by_global_form_id(self.world, item.container) else {
                     return self.decline(cmd);
                 };
-                crate::fragment::remove_items(self.world, holder, item.item, 1, None);
+                let removed = crate::fragment::remove_items(self.world, holder, item.item, 1, None);
+                let state = removed.into_iter().find_map(|(_, state)| state);
                 let ids = self.world.try_resource::<crate::CreatedReferences>().map(|created| created.scripted_ids());
                 if let Some(form) = ids.and_then(|ids| ids.next())
                     && let Some(mut created) = self.world.try_resource_mut::<crate::CreatedReferences>() {
                         created.create_scripted(form, item.item, item.container, false);
+                        if let Some(state) = state {
+                            created.carry_instance(form, state);
+                        }
                     }
                 self.ends.set(true);
                 None

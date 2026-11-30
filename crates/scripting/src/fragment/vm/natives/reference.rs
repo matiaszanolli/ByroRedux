@@ -4,6 +4,7 @@
 //! and the ahead-of-time check of the same calls.
 
 use super::*;
+use crate::fragment::QueuedReference;
 
 /// The method names this family reads (gating the receiver's evaluation).
 pub(super) const READS: &[&str] = &[
@@ -73,7 +74,7 @@ impl Vm<'_> {
             let Some(form_id) = ids.next() else {
                 break;
             };
-            self.deferred.created_references.push((form_id, *base, at, delete_when_able));
+            self.deferred.created_references.push(QueuedReference { form_id, base: *base, at, delete_when_able, instance: None });
             last = Value::Form(form_id);
         }
         if disabled
@@ -179,7 +180,8 @@ impl Vm<'_> {
             // inventory and appear in the world at the owner, one reference
             // each (the CK stacks a count above one into a single reference,
             // which created references have no count for); an item the
-            // inventory does not hold drops nothing and reads None.
+            // inventory does not hold drops nothing and reads None. Each
+            // reference carries the state its copy had in the inventory (#7560).
             (Value::Form(owner), "dropobject") if (1..=2).contains(&args.len()) => {
                 let values = self.eval_args(frame, args)?;
                 let Some(Value::Form(item)) = values.first() else {
@@ -200,8 +202,14 @@ impl Vm<'_> {
                 if take == 0 {
                     return Ok(Some(Value::None));
                 }
-                crate::fragment::remove_items(self.world, entity, *item, take, None);
-                Some(self.place_at_me(*owner, &[Value::Form(*item), Value::Int(take as i32)])?)
+                let removed = crate::fragment::remove_items(self.world, entity, *item, take, None);
+                let queued = self.deferred.created_references.len();
+                let last = self.place_at_me(*owner, &[Value::Form(*item), Value::Int(take as i32)])?;
+                let states = removed.into_iter().flat_map(|(count, state)| std::iter::repeat_n(state, count as usize));
+                for (reference, state) in self.deferred.created_references[queued..].iter_mut().zip(states) {
+                    reference.instance = state;
+                }
+                Some(last)
             }
             // CK *IsFurnitureInUse*: "if any marker on the furniture is in use
             // (or reserved, if we aren't ignoring reservations)". The occupants

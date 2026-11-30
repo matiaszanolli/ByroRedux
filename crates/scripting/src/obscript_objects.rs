@@ -1688,6 +1688,25 @@ mod tests {
         assert_eq!(created.iter().filter(|reference| reference.base == ITEM && reference.at_reference == REF).count(), 1, "one reference now lies in the world");
     }
 
+    /// #7560 — the reference `DropMe` places carries the state the item had in the inventory.
+    #[test]
+    fn drop_me_keeps_the_items_condition() {
+        use byroredux_core::ecs::components::Inventory;
+        use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+        let (mut world, holder) = item_world(&[(BLOCK_ON_ADD, statement(0x10a6, &[0, 0]))]);
+        let worn = ItemInstance { condition: Some(0.4), ..Default::default() };
+        let mut pool = ItemInstancePool::new();
+        let instance = pool.allocate(worn.clone());
+        world.insert_resource(pool);
+        world.insert_resource(crate::CreatedReferences::default());
+        world.get_mut::<Inventory>(holder).unwrap().items[0].instance = Some(instance);
+        world.insert(holder, ItemEventBatch(vec![crate::ItemTransfer { item_form_id: ITEM, count: 1, added: true, stolen: false }]));
+        obscript_item_system(&world, 0.016);
+        let created = world.resource::<crate::CreatedReferences>();
+        let dropped = created.iter().find(|reference| reference.base == ITEM).expect("DropMe placed a reference");
+        assert_eq!(dropped.instance, Some(worn));
+    }
+
     /// `OnDrop` runs for a removal, `OnEquip` / `OnUnequip` for the equipment batch; a transfer in
     /// the other direction does not run the block.
     #[test]

@@ -55,6 +55,18 @@ pub(super) enum DeferredLockChange {
     Unlocked,
 }
 
+/// One script-created reference waiting for the quest guards to drop.
+#[derive(Debug)]
+pub(in crate::fragment) struct QueuedReference {
+    pub(in crate::fragment) form_id: u32,
+    pub(in crate::fragment) base: u32,
+    /// The reference it is placed at.
+    pub(in crate::fragment) at: u32,
+    pub(in crate::fragment) delete_when_able: bool,
+    /// The per-item state a dropped item had in its inventory row (#7560).
+    pub(in crate::fragment) instance: Option<byroredux_core::ecs::resources::ItemInstance>,
+}
+
 #[derive(Debug)]
 pub struct DeferredFragmentEffects {
     /// BIK-PRES-006 — the VM run called `Game.PlayBink`: its suspension waits for the movie, not a
@@ -162,10 +174,9 @@ pub struct DeferredFragmentEffects {
     /// M47.2 — the owner ids of the alias script instances and what each is
     /// attached to, snapshotted so a run knows what `Self` is.
     pub(in crate::fragment) alias_owners: Arc<HashMap<u32, (u32, i16)>>,
-    /// M47.2 — `PlaceAtMe` creations: (FormID, base, placed at,
-    /// delete when able), recorded on [`crate::CreatedReferences`] after the
-    /// guards drop.
-    pub(in crate::fragment) created_references: Vec<(u32, u32, u32, bool)>,
+    /// M47.2 — `PlaceAtMe` and `DropObject` creations, recorded on
+    /// [`crate::CreatedReferences`] after the guards drop.
+    pub(in crate::fragment) created_references: Vec<QueuedReference>,
     /// M47.2 — follower-flag writes: (actor FormID, teammate (with can-do-
     /// favor) or doing-favor), applied to [`crate::FollowerState`] after the
     /// guards drop.
@@ -796,8 +807,11 @@ impl DeferredFragmentEffects {
         if !self.created_references.is_empty() {
             match world.try_resource_mut::<crate::CreatedReferences>() {
                 Some(mut created) => {
-                    for (form_id, base, at, delete_when_able) in self.created_references.drain(..) {
+                    for QueuedReference { form_id, base, at, delete_when_able, instance } in self.created_references.drain(..) {
                         created.create_scripted(form_id, base, at, delete_when_able);
+                        if let Some(instance) = instance {
+                            created.carry_instance(form_id, instance);
+                        }
                         log::debug!("PlaceAtMe: created {form_id:08X} from base {base:08X} at {at:08X}");
                     }
                 }

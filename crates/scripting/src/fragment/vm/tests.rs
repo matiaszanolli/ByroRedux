@@ -4609,6 +4609,52 @@ fn drop_object_moves_inventory_items_into_the_world() {
     assert_eq!(world.resource::<crate::CreatedReferences>().iter().count(), 2, "one reference per dropped item");
 }
 
+/// #7560 — each dropped reference carries the state its copy had in the inventory, whether the drop
+/// empties the instanced row or leaves copies on it. Plain rows are dropped first.
+#[test]
+fn drop_object_references_carry_their_rows_item_state() {
+    use byroredux_core::ecs::components::{Inventory, ItemStack};
+    use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+    let worn = ItemInstance { condition: Some(0.4), ..Default::default() };
+    for (asked, expected, rows_left) in [(2, [None, Some(&worn)].as_slice(), 1), (3, [None, Some(&worn), Some(&worn)].as_slice(), 0)] {
+        let script = parsed_source(&format!(
+            "ScriptName QF_VmDropState extends Quest\n\
+             ObjectReference Property Marker Auto\n\
+             Form Property Alias_Item Auto\n\
+             Function Fragment_1()\n\
+               Marker.DropObject(Marker, {asked})\n\
+             EndFunction\n"
+        ));
+        let mut world = world_with_fragment(script);
+        world.register::<FormIdComponent>();
+        world.register::<Inventory>();
+        let mut forms = FormIdPool::default();
+        let id = forms.intern(FormIdPair { plugin: PluginId::from_filename("Skyrim.esm"), local: LocalFormId(MARKER) });
+        world.insert_resource(forms);
+        let owner = world.spawn();
+        world.insert(owner, FormIdComponent(id));
+        let mut pool = ItemInstancePool::new();
+        let instanced = ItemStack { instance: Some(pool.allocate(worn.clone())), ..ItemStack::new(MARKER, 2) };
+        world.insert_resource(pool);
+        let mut inventory = Inventory::new();
+        inventory.push(instanced);
+        inventory.push(ItemStack::new(MARKER, 1));
+        world.insert(owner, inventory);
+        world.resource_mut::<QuestStageState>().set_stage(Q, 10);
+        crate::fragment::quest_fragment_dispatch_system(&world);
+
+        let created = world.resource::<crate::CreatedReferences>();
+        let mut dropped: Vec<(u32, Option<&ItemInstance>)> =
+            created.iter().map(|reference| (reference.form_id, reference.instance.as_ref())).collect();
+        dropped.sort_by_key(|(form_id, _)| *form_id);
+        let states: Vec<Option<&ItemInstance>> = dropped.into_iter().map(|(_, state)| state).collect();
+        assert_eq!(states, expected, "DropObject({asked})");
+        let kept = world.get::<Inventory>(owner).unwrap();
+        assert_eq!(kept.items[0].count, rows_left, "DropObject({asked})");
+        assert_eq!(world.resource::<ItemInstancePool>().live_count(), rows_left as usize, "an emptied row frees its slot");
+    }
+}
+
 /// Starfield guards, as the decompiler lifts them (`Guard.lock(Name)` and
 /// `Guard.unlock(Name)`), pass: the arguments name guards, not values.
 #[test]
