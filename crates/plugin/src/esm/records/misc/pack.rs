@@ -5,7 +5,7 @@ use super::super::common::{read_zstring, remap_fid, CommonNamedFields};
 use super::super::condition::{push_ctda, ConditionList};
 use crate::esm::reader::{GameKind, SubRecord};
 use crate::esm::sub_reader::SubReader;
-use super::super::script_instance::{parse_package_fragments, PackageScriptFragment, ScriptInstanceData};
+use super::super::script_instance::{parse_package_fragments, PackageFragmentEvent, PackageScriptFragment, ScriptInstanceData};
 
 /// Bytes every package location / target body (`PLDT`, `PLD2`, `PTDT`, `PTD2`)
 /// must carry: type u32, union u32, count / radius i32. A trailing unknown f32
@@ -145,6 +145,8 @@ pub struct PackRecord {
     /// `condition_met` predicate rather than reaching across the crate
     /// boundary (scripting depends on plugin, not the reverse).
     pub conditions: ConditionList,
+    /// FO3/FNV `INAM` idles attached to package lifecycle events.
+    pub event_idles: PackEventIdles,
     /// M47.2 — Skyrim+ `VMAD` scripts section: the `PF_` package fragment
     /// script's properties.
     pub script_instance: Option<ScriptInstanceData>,
@@ -155,6 +157,13 @@ pub struct PackRecord {
     /// once at decode through the owning game's own enum ([`PackObjectClass::from_object_type`]). `None` for
     /// any other target, and for an object type no class names (a driver declines it by the raw number).
     pub object_class: Option<PackObjectClass>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PackEventIdles {
+    pub begin: Option<u32>,
+    pub end: Option<u32>,
+    pub change: Option<u32>,
 }
 
 /// PACK location data from PLDT — where a package's activity centers.
@@ -1304,9 +1313,24 @@ pub fn parse_pack_versioned(
     // other sub-record, so the per-record loop below is unchanged.
     let common = CommonNamedFields::from_subs_with_remap(subs, remap);
     out.editor_id = common.editor_id;
+    let mut idle_event = None;
     let pkcu_index = subs.iter().position(|sub| sub.sub_type == *b"PKCU");
     for (sub_index, sub) in subs.iter().enumerate() {
         match &sub.sub_type {
+            b"POBA" if game == GameKind::Fallout3NV => idle_event = Some(PackageFragmentEvent::Begin),
+            b"POEA" if game == GameKind::Fallout3NV => idle_event = Some(PackageFragmentEvent::End),
+            b"POCA" if game == GameKind::Fallout3NV => idle_event = Some(PackageFragmentEvent::Change),
+            b"INAM" if sub.data.len() >= 4 => {
+                if let Some(event) = idle_event.take() {
+                    let idle = remap_fid(SubReader::new(&sub.data).u32_or_default(), remap);
+                    let idle = (idle != 0).then_some(idle);
+                    match event {
+                        PackageFragmentEvent::Begin => out.event_idles.begin = idle,
+                        PackageFragmentEvent::End => out.event_idles.end = idle,
+                        PackageFragmentEvent::Change => out.event_idles.change = idle,
+                    }
+                }
+            }
             // M47.2 — the package fragment script and its bindings.
             b"VMAD" if !sub.data.is_empty() => {
                 out.script_instance = Some(ScriptInstanceData::parse_with_remap(&sub.data, remap));
@@ -1579,6 +1603,26 @@ mod tests {
     use super::*;
     use crate::esm::records::condition::Condition;
     use crate::esm::records::test_support::sub;
+
+    #[test]
+    fn fallout_package_event_idles_are_separate_and_remapped() {
+        let remap = Some(crate::esm::reader::FormIdRemap::regular(2, vec![0]));
+        let subs = [
+            sub(b"INAM", &0x44u32.to_le_bytes()),
+            sub(b"POBA", &[]),
+            sub(b"INAM", &0x0100_1111u32.to_le_bytes()),
+            sub(b"POEA", &[]),
+            sub(b"INAM", &0u32.to_le_bytes()),
+            sub(b"POCA", &[]),
+            sub(b"INAM", &0x2222u32.to_le_bytes()),
+        ];
+        let package = parse_pack(1, &subs, &remap, GameKind::Fallout3NV);
+        assert_eq!(package.event_idles, PackEventIdles {
+            begin: Some(0x0200_1111), end: None, change: Some(0x2222),
+        });
+        let unrelated = parse_pack(1, &subs, &remap, GameKind::Oblivion);
+        assert_eq!(unrelated.event_idles, PackEventIdles::default());
+    }
 
     /// #3042 — the seven production `active_package_is_*` wrappers were
     /// deleted as dead code (#2031 collapsed the spawn tail onto a single

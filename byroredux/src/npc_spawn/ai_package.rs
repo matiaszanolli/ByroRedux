@@ -1336,6 +1336,62 @@ pub(crate) fn reseat_ambient_packages_after_restore(world: &World) {
     ambient_ai_package_system(world, 0.0);
 }
 
+/// Fallout's opening scripts give the player a PACK to play an authored idle.
+/// The player capsule has its own mover and is outside the ambient NPC stack.
+fn play_player_script_package_idle(world: &World) {
+    use byroredux_scripting::papyrus_demo::PapyrusPlayerEntity;
+    use byroredux_scripting::script_packages::{mark_running, script_package_of};
+    use byroredux_scripting::{reported_package, report_package_transition, ActorCinematicState};
+
+    let Some(player) = PapyrusPlayerEntity::get(world) else { return };
+    let slot = script_package_of(world, player);
+    let previous_id = reported_package(world, player).flatten();
+    if slot.is_none() && previous_id.is_none() {
+        return;
+    }
+    let Some(registry) = world.try_resource::<PackageRegistry>() else { return };
+    let with_idle = |id| registry.package(id).filter(|package| {
+        package.event_idles.begin.is_some() || package.event_idles.change.is_some()
+    });
+    let previous = previous_id.and_then(with_idle);
+    let next = slot.and_then(|slot| with_idle(slot.package));
+    let from = previous.map(|package| package.form_id);
+    let to = next.map(|package| package.form_id);
+    let starting = to.is_some() && slot.is_some_and(|slot| slot.running_secs.is_none());
+    // VCG01 adds the same package twice to fire its OnChange idle. On a
+    // handover the incoming OnBegin wins if both packages name a clip.
+    let idle = if starting && from == to {
+        next.and_then(|package| package.event_idles.change)
+    } else if starting || to.is_none() {
+        next.and_then(|package| package.event_idles.begin)
+            .or_else(|| previous.and_then(|package| package.event_idles.change))
+    } else {
+        None
+    };
+    drop(registry);
+
+    if let Some(idle) = idle
+        && let Some(mut states) = world.query_mut::<ActorCinematicState>()
+    {
+        if let Some(state) = states.get_mut(player) {
+            state.request_idle(idle);
+        } else {
+            let mut state = ActorCinematicState::default();
+            state.request_idle(idle);
+            states.insert(player, state);
+        }
+        log::debug!("player package idle: {from:08X?} -> {to:08X?}, IDLE {idle:08X}");
+    }
+    if from != to {
+        // A running slot adopted after load or travel has already begun.
+        let reported_from = if from.is_none() && !starting { to } else { from };
+        report_package_transition(world, player, reported_from, to);
+    }
+    if starting {
+        mark_running(world, player);
+    }
+}
+
 /// M42.9 / #2652 — reevaluate ambient NPC package stacks.
 ///
 /// Scheduled immediately before `scene_package_system`: this system observes
@@ -1347,6 +1403,7 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
     // end when a Travel completes. Both queue a re-evaluation for the actor, so
     // they reach `requested` below. Nearly always a no-op: the component is rare.
     byroredux_scripting::script_packages::tick_script_packages(world, dt);
+    play_player_script_package_idle(world);
     for actor in byroredux_scripting::script_packages::running_script_package_actors(world) {
         if world.has::<Traveled>(actor) {
             byroredux_scripting::script_packages::finish_script_package(world, actor);
@@ -3571,6 +3628,37 @@ mod tests {
 
     fn active_package(world: &World, actor: EntityId) -> Option<u32> {
         world.get::<AmbientPackageRuntime>(actor).unwrap().active_package_form_id
+    }
+
+    #[test]
+    fn fallout_player_package_plays_begin_and_restarts_with_change() {
+        use byroredux_plugin::esm::records::misc::pack::PackEventIdles;
+        use byroredux_scripting::papyrus_demo::PapyrusPlayerEntity;
+        use byroredux_scripting::script_packages::{add_script_package, script_package_of};
+        use byroredux_scripting::ActorCinematicState;
+
+        let mut world = World::new();
+        register_runtime(&mut world, 10.0);
+        let player = world.spawn();
+        world.insert_resource(PapyrusPlayerEntity(player));
+        let mut package = pack(0x100, PROCEDURE_TRAVEL, None);
+        package.event_idles = PackEventIdles { begin: Some(0x200), change: Some(0x201), end: None };
+        install_package_records(&mut world, vec![package]);
+        let idle = || world.get::<ActorCinematicState>(player).map(|state| {
+            (state.requested_idle_form_id, state.idle_request_serial)
+        });
+
+        assert!(add_script_package(&world, player, 0x100));
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(idle(), Some((Some(0x200), 1)));
+        assert_eq!(script_package_of(&world, player).unwrap().running_secs, Some(0.0));
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(idle(), Some((Some(0x200), 1)));
+
+        assert!(add_script_package(&world, player, 0x100));
+        ambient_ai_package_system(&world, 0.0);
+        assert_eq!(idle(), Some((Some(0x201), 2)));
+        assert!(!world.has::<TravelBehavior>(player));
     }
 
     /// M47.3 — `AddScriptPackage` "takes precedence over all other packages":

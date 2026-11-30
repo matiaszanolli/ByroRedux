@@ -6,6 +6,14 @@ use byroredux_core::ecs::{Scheduler, Stage};
 
 /// ObScript quest ticks and stage results.
 pub(super) fn register_obscript_quests_systems(scheduler: &mut Scheduler) {
+    // A dialogue or object script can set a stage after last frame's result
+    // pass. Apply its result before GameMode reads the new stage with the
+    // previous stage's timer. VCG01's Sit Up must get its timed interval
+    // before the script assigns the package again for Bed Sit (#7457).
+    scheduler.add_exclusive(
+        Stage::Update,
+        byroredux_scripting::obscript_results::obscript_stage_result_system,
+    );
     // M47.3 — legacy ObScript quest scripts (Oblivion/FO3/FNV): run each
     // running quest's GameMode block on the vanilla 5 s cadence. Exclusive
     // beside `ambient_ai_package_system`: it drives `QuestStageState`
@@ -23,10 +31,31 @@ pub(super) fn register_obscript_quests_systems(scheduler: &mut Scheduler) {
         byroredux_scripting::obscript_quests::obscript_quest_menu_mode_system,
     );
     // M47.3 — the result scripts of the stage items set since the last run
-    // (by a quest script above, a dialogue line's script last frame, or the
-    // console), then of the stages they set. Its own quest-event subscriber.
+    // (including by the quest scripts above), then of the stages they set.
+    // Both passes share the subscriber so each result runs once.
     scheduler.add_exclusive(
         Stage::Update,
         byroredux_scripting::obscript_results::obscript_stage_result_system,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stage_results_run_before_and_after_the_quest_ticks() {
+        let mut scheduler = Scheduler::new();
+        register_obscript_quests_systems(&mut scheduler);
+        let systems = scheduler.system_names();
+        assert_eq!(
+            systems.iter().map(|name| name.rsplit("::").next().unwrap()).collect::<Vec<_>>(),
+            [
+                "obscript_stage_result_system",
+                "obscript_quest_tick_system",
+                "obscript_quest_menu_mode_system",
+                "obscript_stage_result_system",
+            ],
+        );
+    }
 }
