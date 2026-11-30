@@ -37,8 +37,9 @@
 //! The merged list keeps the order of the entries it started from: a changed form takes the place of its first entry,
 //! an added form goes at the end, so the indices of a form list's untouched entries stay put. A form list's null
 //! entries (`0xFFFFFFFF`, a slot the author left empty) hold a place, not a form: they are never an operation and keep
-//! their positions. Per-entry extra data (`COED` owner and condition) is not decoded, so it takes no part in the
-//! comparison. Locations (`LCTN`) and quests (`QUST`) still follow `legacy`: Fallout 4 and Starfield write overrides of
+//! their positions. Of an entry's extra data (`COED`), the condition is decoded and compared with the entry, so an
+//! override that changes only the condition is an operation; the owner fields are not decoded and take no part.
+//! Locations (`LCTN`) and quests (`QUST`) still follow `legacy`: Fallout 4 and Starfield write overrides of
 //! both as *partial forms* (record flag `0x4000`, xEdit "Partial Form"), which carry only the sub-records they change.
 //! The fold overlays a partial `LCTN` or `QUST` on the record it overrides (#7275, `LctnRecord::overlaid_on`,
 //! `QustRecord::overlaid_on`), so their absent members are inherited; extending the per-field merge to them is still

@@ -503,7 +503,6 @@ pub(crate) fn count_spawnable_nif_lights(
         .count()
 }
 
-#[inline]
 /// Has a Papyrus `Disable()` been recorded against this placement?
 ///
 /// #3278 — extracted from [`spawn_placed_instances`] so the decision is
@@ -626,6 +625,7 @@ pub(crate) fn scripted_motion_type(
 /// radii are 256–4096 units, so this default is a "covers the cell"
 /// net, not a typical value — a malformed LIGH record that ships
 /// `radius=0` becomes visible rather than silently invisible.
+#[inline]
 pub(crate) fn light_radius_or_default(radius: f32) -> f32 {
     if radius > 0.0 {
         radius
