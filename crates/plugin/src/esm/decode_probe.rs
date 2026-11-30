@@ -274,7 +274,10 @@ impl Rebuild<'_> {
 }
 
 fn index_digest(plugin: &[u8]) -> Result<u64> {
-    let index = parse_esm_with_load_order(plugin, None)?;
+    let mut index = parse_esm_with_load_order(plugin, None)?;
+    // #7547 — a partial form's carried-tag list names every sub-record it had, read or not, so it would make every
+    // removal look like a decode. What a parser does read still shows in the records themselves.
+    index.partial_form_payloads.fields.clear();
     Ok(structural_digest(&index))
 }
 
@@ -500,6 +503,27 @@ mod tests {
             assert!(misc_tags.contains(tag), "{} should be decoded: {misc_tags:?}", String::from_utf8_lossy(tag));
         }
         assert!(!misc_tags.contains(b"ZZZZ"), "an ignored sub-record is not decoded: {misc_tags:?}");
+    }
+
+    /// #7547 — a Fallout 4 or Starfield partial form keeps the list of every tag it carried, for the fold. That list
+    /// changes with any removal, so counting it would call every sub-record of a partial form decoded, and a table
+    /// that lists a sub-record no parser reads drops it from a mod.
+    #[test]
+    fn a_partial_forms_carried_tag_list_does_not_mark_a_sub_record_decoded() {
+        let mut world = record(b"WRLD", 0x0000_0A01, &[(b"EDID", b"TestWorld\0"), (b"ZZZZ", b"abcd")]);
+        world[8..12].copy_from_slice(&crate::esm::reader::FLAG_PARTIAL_FORM.to_le_bytes());
+        let mut hedr = 0.96f32.to_le_bytes().to_vec(); // Starfield
+        hedr.extend_from_slice(&[0u8; 8]);
+        let mut data = record(b"TES4", 0, &[(b"HEDR", &hedr)]);
+        data.extend_from_slice(&group(b"WRLD", 0, &world));
+        let index = parse_esm_with_load_order(&data, None).expect("parses");
+        assert!(index.partial_records.contains(&0x0000_0A01), "the fixture is read as a partial form");
+
+        let found = derive_decoded_subrecords(&data, &ProbeLimits::default()).expect("probe");
+        assert!(found.skipped.is_empty(), "{:?}", found.skipped);
+        let tags = &found.decoded[b"WRLD"];
+        assert!(tags.contains(b"EDID"), "{tags:?}");
+        assert!(!tags.contains(b"ZZZZ"), "an ignored sub-record is not decoded: {tags:?}");
     }
 
     /// Records are sampled for their different payloads, not all of them: a thousand records of one shape give a plugin

@@ -470,7 +470,11 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `TREE` tags no parser decodes after `348201597`; `02ff9cc16` (#7533) regenerated it and added
   `decoded_table_real_data` as its own step of the manual-only `parsers` job in `real-data-gates.yml` (no registered
   runner; the workflow measured a 1.6 GB peak over six games). Compare `git log` of the table with the parser commits
-  after it: decodes added later (`648b5935e`, `5f8de22bd`, `f7da2b3d6`) did not regenerate it. Guards in `opaque.rs` (`a_read_record_keeps_only_the_undecoded_sub_records`,
+  after it: only that lane compares the two. The measurement can also be fooled by index data that records tags nobody
+  decodes: `83a4eb7cf`'s partial-form carried-tag list made every sub-record of a sampled partial form look decoded
+  (17 Starfield `WRLD` tags), so `index_digest` clears it (#7547;
+  `a_partial_forms_carried_tag_list_does_not_mark_a_sub_record_decoded`). Any new raw-tag bookkeeping on `EsmIndex`
+  must be left out of that digest. Guards in `opaque.rs` (`a_read_record_keeps_only_the_undecoded_sub_records`,
   `a_skipped_record_is_kept_whole`, `the_store_keeps_each_carrier_of_a_form`) and `the_fold_holds_a_mods_undecoded_sub_records_and_not_the_masters`.
 - **Fold conformance gate** (`90a6770bd`): `docs/smoke-tests/lmc-fold-conformance.sh` runs the ignored `fold_conformance_tests.rs` dump of each installed
   game's official load order (plus `BYRO_FOLD_PROFILES`) and diffs it against `scripts/lmc-fold-oracle.py`, a raw read applying the last-carrier rule:
