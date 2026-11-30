@@ -261,6 +261,7 @@ impl App {
                 .try_resource::<crate::notifications::MessageBoxQueue>()
                 .is_some_and(|boxes| !boxes.0.is_empty()),
             barter_open: !self.ui.menu_documents.iter().any(|document| document.fallout_barter.is_some())
+                && !self.ui.skyrim_items.as_ref().is_some_and(crate::scaleform_items::ItemsMovie::is_barter)
                 && self.world.try_resource::<crate::barter::ActiveBarter>().is_some_and(|barter| barter.is_open()),
             overlay: ui.is_some_and(|ui| ui.visible),
             loading: self.loading_screen.active(),
@@ -320,6 +321,7 @@ impl App {
                 MenuRequest::OpenContainer(source) => {
                     let game = self.world.try_resource::<MenuRegistry>().map(|registry| registry.game());
                     match game {
+                        Some(MenuGame::Skyrim) => self.open_skyrim_container(source),
                         Some(MenuGame::Oblivion) => self.open_oblivion_container(source),
                         Some(MenuGame::Fallout4) => self.open_fo4_container(source),
                         _ => self.open_fallout_container(source),
@@ -343,7 +345,7 @@ impl App {
             let def = registry.table().by_name(name).cloned().ok_or_else(|| format!("ui.open: {name} is not a {} menu", registry.game().label()))?;
             (def, registry.game())
         };
-        if def.name == "ContainerMenu" && crate::scaleform_fo4_container::supported(&self.world) {
+        if def.name == "ContainerMenu" && (game == MenuGame::Skyrim || crate::scaleform_fo4_container::supported(&self.world)) {
             return Err("ui.open: activate a container to open ContainerMenu".into());
         }
         let page = match (&def.target, &def.fallback) {
@@ -414,6 +416,9 @@ impl App {
         match NativeMenu::from_page(page) {
             Some(NativeMenu::Inventory) => {
                 self.open_inventory_menu();
+                if self.ui.skyrim_items.is_some() {
+                    return Ok(format!("ui.open: {name} opened as movie interface\\inventorymenu.swf"));
+                }
                 if let Some(document) = self.menu_document_mut(crate::menuxml_inventory::INVENTORY_CODE) {
                     return Ok(format!("ui.open: {name} opened as menuxml {}", document.document));
                 }
@@ -463,7 +468,9 @@ impl App {
             MenuSurface::Movie { path, .. } => {
                 let manager = self.ui.manager.as_ref().ok_or("ui.close: no movie stack")?;
                 let menu = manager.layers().iter().find(|layer| layer.path() == path).map(|layer| layer.menu_name().to_owned());
-                if self.ui.fo4_container.as_ref().is_some_and(|items| Some(items.layer.as_str()) == menu.as_deref()) {
+                if self.ui.skyrim_items.as_ref().is_some_and(|items| Some(items.layer.as_str()) == menu.as_deref()) {
+                    self.close_skyrim_items();
+                } else if self.ui.fo4_container.as_ref().is_some_and(|items| Some(items.layer.as_str()) == menu.as_deref()) {
                     self.close_fo4_container();
                 } else if !menu.is_some_and(|menu| self.drop_movie_layer(&menu)) {
                     return Err(format!("ui.close: {name}'s movie is gone"));

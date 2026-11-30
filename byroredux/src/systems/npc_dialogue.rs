@@ -204,14 +204,14 @@ fn topic_entry(index: &EsmIndex, record: &DialRecord) -> TopicEntry {
 /// The NPC's topic list outside a blocking branch: every owned Top-Level
 /// entry with an INFO that passes for this NPC.
 fn top_level_menu<'a>(
-    index: &EsmIndex,
+    index: &'a EsmIndex,
     owned: &[&'a DialRecord],
     world: &World,
     npc: EntityId,
     player: EntityId,
     selected: Option<(&'a DialRecord, &'a InfoRecord)>,
 ) -> Vec<(&'a DialRecord, &'a InfoRecord)> {
-    owned
+    let mut menu: Vec<_> = owned
         .iter()
         .copied()
         .filter(|record| topic_entry(index, record) == TopicEntry::TopLevel)
@@ -222,7 +222,21 @@ fn top_level_menu<'a>(
                 .or_else(|| select_first_info(record, world, Some(npc), Some(player)))?;
             Some((record, info))
         })
-        .collect()
+        .collect();
+    if index.game == byroredux_plugin::esm::reader::GameKind::Skyrim
+        && let Some(record) = index.dialogues.values().find(|record| record.editor_id.eq_ignore_ascii_case("OfferServicesTopic"))
+        && !menu.iter().any(|(existing, _)| existing.form_id == record.form_id)
+        && record.quest_refs.iter().any(|&quest| {
+            world.try_resource::<byroredux_scripting::quest_stages::QuestStageState>()
+                .is_some_and(|stages| stages.is_running(QuestFormId(quest)))
+        })
+        && let Some(info) = select_first_info(record, world, Some(npc), Some(player))
+    {
+        // DialogueGeneric's service branch has no starting-topic link. The
+        // installed INFO conditions qualify the merchant and the active package.
+        menu.push((record, info));
+    }
+    menu
 }
 
 /// The topics `info` links to (`TCLT`) that pass for this NPC — what
@@ -374,12 +388,12 @@ fn open_conversation<'a>(
         }) {
             return select_on_topic(index, greeting, info, world, npc, player, &menu);
         }
-    if let Some((first, info)) = menu.first().copied() {
+    if let Some((first, info)) = menu.iter().copied().find(|(record, _)| !record.editor_id.eq_ignore_ascii_case("OfferServicesTopic")) {
         return select_on_topic(index, first, info, world, npc, player, &menu);
     }
     let greeting = generic_greeting_record(index)?;
     let info = select_first_info(greeting, world, Some(npc), Some(player))?;
-    select_on_topic(index, greeting, info, world, npc, player, &[])
+    select_on_topic(index, greeting, info, world, npc, player, &menu)
 }
 
 /// Apply one selection: registry install (the presentation side's record
@@ -559,7 +573,8 @@ pub(crate) fn finish_service_dialogue_line(world: &World) {
     }
     let game = world.try_resource::<MenuRegistry>().map(|registry| registry.game());
     if let Some(topic) = world.get::<NpcDialogueTopic>(speaker).and_then(|topic| {
-        (game == Some(MenuGame::Fallout3NV)).then(|| topic.clone())
+        (game == Some(MenuGame::Fallout3NV) || (game == Some(MenuGame::Skyrim)
+            && topic.topic_editor_id.eq_ignore_ascii_case("OfferServicesTopic"))).then(|| topic.clone())
     }) {
         speak_info_end_fragment(world, &topic, speaker);
     }

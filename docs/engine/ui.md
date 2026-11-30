@@ -1158,8 +1158,9 @@ text (it reads the text field's metrics, which Ruffle reports for the fallback f
 menus the engine can put up on the game's movie (S1; how many it feeds), document (S2), a
 native page (S3) or none (S4) — `menu_drivers::surface_coverage`, pinned for wave 1 by
 `wave_one_menu_surface_coverage_is_the_published_one` and published in ROADMAP's compatibility
-matrix. Skyrim SE covers 27 of 46 (23 movies, 3 fed, and 4 native pages including the Book Menu).
-New Vegas covers 10 of 49 (3 documents and 7 native pages including character creation).
+matrix. Skyrim SE covers 28 of 46 (26 movies, 6 fed, and 2 native pages including the Book Menu).
+New Vegas covers 13 of 49 (7 documents and 6 fallback pages including character creation).
+Oblivion covers 9 of 54 (8 documents and 1 fallback page).
 The unfed S1 / S2 menus are tracked on #7042.
 
 #### Oblivion inventory and containers
@@ -1245,6 +1246,48 @@ Moira. Each check made another trade after quicksave and confirmed that quickloa
 restored both inventories and both cap balances. Category tabs and condition changes
 from wear remain open. [Value and condition](https://geckwiki.com/index.php/Item_Condition_And_Value)
 [Vendor services](https://geckwiki.com/index.php?title=Class)
+
+#### Skyrim SE inventory and containers
+
+Tab opens `interface\\inventorymenu.swf`. Activating an unlocked chest or corpse
+opens `interface\\containermenu.swf`. The driver feeds the installed movies live
+item rows, counts, equipment marks, basic item stats, and the player's weight and
+gold. Use Up and Down to select a row and Left and Right to change category or
+switch between the chest and the player. E or Enter takes the selected item from
+the chest or acts on an inventory item. R takes everything from the chest or
+stores the selected player item while browsing the chest. Escape or Tab closes
+the menu. Each action checks that the live stack still matches the selected row.
+
+The list, card, and bottom bar come from imported movies in the interface archive.
+Ruffle preloads nested imports before the parent uses their exports. The navigator
+preserves the installed font glyph and code tables when mapping the active language's
+font classes. The native inventory page and direct loot action handle failed movie
+loads. Item previews, favorites, charging, and menu sounds remain open.
+
+The live Helgen Keep check took the Iron Sword from the Warden's Chest and equipped
+it through the Weapons category. After quicksave, the check equipped the Iron War
+Axe and emptied the chest. Quickload restored the equipped Iron Sword and the
+three items left in the chest when the game was saved. [Helgen smoke test](../smoke-tests/m48-skyrim-loot.sh)
+
+#### Skyrim SE barter
+
+The installed `interface\\bartermenu.swf` opens when the selected dialogue line
+runs `Actor.ShowBarterMenu()`. The generic merchant reply uses the installed
+quest and INFO conditions, including the current AI package's Offers Services
+flag. The End fragment opens barter when the reply finishes. [Creation Kit condition reference](https://starfield.creationkit.bethesda.net/GetOffersServicesNow)
+
+Left and Right switch between the merchant and player lists. Up and Down select
+an item. E or Enter confirms the selected item or opens the quantity slider.
+Left and Right adjust the quantity, and Home and End select the limits.
+Trade uses the price shown on the item card and the current stock and gold
+balances. An unavailable quote or insufficient gold leaves both inventories
+intact. Offers are grouped by base form. Partial payment, item previews, and
+menu sounds remain open.
+
+The installed-data check opened barter from Elgrim's shop dialogue in Riften,
+bought a recipe for 152 gold, and sold a potion for 6 gold. After quicksave,
+another purchase changed both inventories. Quickload restored the full
+inventories, 394 player gold, and 646 merchant gold.
 
 #### Native pages out of the operator crate (GUI-PAGE-006) — Phase 4 (#6666)
 

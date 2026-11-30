@@ -354,7 +354,7 @@ impl App {
         let document_items_open = self.ui.menu_documents.iter().any(|document| {
             document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some()
         });
-        let items_menu_open = document_items_open || self.ui.fo4_container.is_some();
+        let items_menu_open = document_items_open || self.ui.skyrim_items.is_some() || self.ui.fo4_container.is_some();
         let mut snapshot = if self
             .debug_ui
             .as_ref()
@@ -1053,6 +1053,7 @@ impl App {
         // they present.
         self.step_dialogue_movie();
         self.step_dialogue_document();
+        self.step_skyrim_items();
         self.step_fo4_container();
         self.step_message_box();
         self.open_inventory_on_injected_press();
@@ -1142,10 +1143,11 @@ impl App {
             return;
         };
         self.leave_open_dialogue();
+        self.close_skyrim_items();
         self.close_menu_document(crate::menuxml_barter::BARTER_CODE);
         match crate::barter::begin_barter(&mut self.world, request.vendor, request.discount) {
             Ok(()) => {
-                if self.open_fallout_barter() {
+                if self.open_fallout_barter() || self.open_skyrim_barter() {
                     return;
                 }
                 if let Some(ui) = self.debug_ui.as_mut() {

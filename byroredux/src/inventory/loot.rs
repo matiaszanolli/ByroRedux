@@ -404,7 +404,7 @@ pub(crate) fn transfer_loot(
 /// Games whose installed container UI can browse the source without transferring it.
 pub(crate) fn uses_container_browser(world: &World) -> bool {
     use byroredux_core::ecs::resources::menu_registry::{MenuGame, MenuRegistry};
-    world.try_resource::<MenuRegistry>().is_some_and(|registry| matches!(registry.game(), MenuGame::Oblivion | MenuGame::Fallout3NV))
+    world.try_resource::<MenuRegistry>().is_some_and(|registry| matches!(registry.game(), MenuGame::Oblivion | MenuGame::Fallout3NV | MenuGame::Skyrim))
         || crate::scaleform_fo4_container::supported(world)
 }
 

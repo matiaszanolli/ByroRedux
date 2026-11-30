@@ -28,6 +28,7 @@ fn rules(
         barter_max: game_max,
         barter_min: game_min,
         buy_floor: floor,
+        buy_minimum: 0,
         sell_ceiling: ceiling,
         perk_hooks: None,
         vendors: HashMap::from([(

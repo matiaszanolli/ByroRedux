@@ -89,6 +89,22 @@ impl BarterCart {
         self.buy.is_empty() && self.sell.is_empty()
     }
 
+    pub(super) fn single(side: TradeSide, item: &BarterItemView, count: u32) -> Option<Self> {
+        if count == 0 || count > item.count {
+            return None;
+        }
+        let line = Line {
+            item: item.clone(),
+            count,
+        };
+        let mut cart = Self::default();
+        match side {
+            TradeSide::Buy => cart.buy.push(line),
+            TradeSide::Sell => cart.sell.push(line),
+        }
+        Some(cart)
+    }
+
     /// Positive means the player owes caps. Negative means the vendor pays.
     pub(crate) fn balance(&self, view: &BarterSnapshot) -> Option<i128> {
         let total = |side: TradeSide| {

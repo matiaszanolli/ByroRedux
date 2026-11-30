@@ -328,9 +328,11 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: 
     let mut coverage = SurfaceCoverage::default();
     for def in registry.table().menus() {
         let code = def.code.unwrap_or(0);
+        let skyrim_items = registry.game() == MenuGame::Skyrim
+            && (matches!(def.name.as_str(), "InventoryMenu" | "ContainerMenu") || (barter && def.name == "BarterMenu"));
         let fallout4_container = fallout4 && registry.game() == MenuGame::Fallout4 && def.name == "ContainerMenu";
-        if fallout4_container {
-            // This driver opens the movie from container state.
+        if skyrim_items || fallout4_container {
+            // These drivers open the movies from player or container state.
             coverage.movie += 1;
             coverage.movie_fed += 1;
             continue;
@@ -342,7 +344,8 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: 
             }
             TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
                 || (registry.game() == MenuGame::Fallout3NV && matches!(code,
-                    crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE))
+                    crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
+                    | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE))
                 || (registry.game() == MenuGame::Oblivion && (crate::menuxml_rest::is_rest_document(code) || matches!(code,
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
                     | crate::menuxml_quantity::QUANTITY_CODE))) => coverage.document += 1,
@@ -363,8 +366,8 @@ mod tests {
     #[test]
     fn wave_one_menu_surface_coverage_is_the_published_one() {
         let skyrim = surface_coverage(&MenuRegistry::new(MenuGame::Skyrim), true, false);
-        assert_eq!(skyrim, SurfaceCoverage { movie: 23, movie_fed: 3, document: 0, native: 4, absent: 19 });
-        assert_eq!(skyrim.covered(), (27, 46));
+        assert_eq!(skyrim, SurfaceCoverage { movie: 26, movie_fed: 6, document: 0, native: 2, absent: 18 });
+        assert_eq!(skyrim.covered(), (28, 46));
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), true, false);
         assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 7, native: 6, absent: 36 });
         assert_eq!(new_vegas.covered(), (13, 49));

@@ -72,6 +72,7 @@ pub(crate) struct BarterRules {
     barter_min: f32,
     /// Purchase price floor, a multiple of the item's value.
     buy_floor: f32,
+    buy_minimum: u32,
     /// Sale price ceiling, a multiple of the item's value.
     sell_ceiling: f32,
     /// The (buy, sell) perk entry points, where the game's are decoded.
@@ -170,6 +171,7 @@ impl BarterRules {
             barter_max: model.map_or(1.0, |model| setting("fBarterMax", model.barter_max)),
             barter_min: model.map_or(1.0, |model| setting("fBarterMin", model.barter_min)),
             buy_floor: model.map_or(1.0, |model| setting(model.buy_floor_setting, model.buy_floor)),
+            buy_minimum: u32::from(index.game == GameKind::Skyrim),
             sell_ceiling: model.map_or(1.0, |model| setting("fBarterSellMax", model.sell_ceiling)),
             perk_hooks: model.and_then(|model| model.perk_hooks),
             vendors,
@@ -189,9 +191,8 @@ impl BarterRules {
     /// What the player pays for an item worth `value`.
     fn buy_price(&self, value: u32, factor: f32, modifier: f32) -> u32 {
         let value = value as f32;
-        (value * modifier * factor)
-            .round()
-            .max((value * self.buy_floor).round()) as u32
+        ((value * modifier * factor).round().max((value * self.buy_floor).round()) as u32)
+            .max(self.buy_minimum)
     }
 
     /// What the player is paid for an item worth `value`.
@@ -346,6 +347,21 @@ fn session(world: &World) -> Option<BarterSession> {
     world
         .try_resource::<ActiveBarter>()
         .and_then(|active| active.0)
+}
+
+pub(crate) fn stock_entity(world: &World) -> Option<EntityId> {
+    session(world).map(|session| session.stock)
+}
+
+pub(crate) fn trade_quote(
+    world: &World,
+    side: TradeSide,
+    item: &byroredux_native_ui::BarterItemView,
+    count: u32,
+) -> Result<(), std::borrow::Cow<'static, str>> {
+    let cart = BarterCart::single(side, item, count).ok_or("The selected quantity is unavailable.")?;
+    let total = i128::from(item.price) * i128::from(count);
+    apply_cart(world, &cart, if side == TradeSide::Buy { total } else { -total })
 }
 
 /// Item counts by base form, in first-held order.

@@ -2210,9 +2210,9 @@ aren't collected yet.
 ### Barter (M47.2)
 
 `Actor.ShowBarterMenu()` takes no arguments in Skyrim, Fallout 4 and
-Starfield. It opens the native barter page with the actor's vendor faction.
-The engine side is `byroredux/src/barter.rs`, and the scripting side only
-raises `PendingBarterMenu`.
+Starfield. It raises `PendingBarterMenu` with the actor whose vendor faction
+supplies the stock. Skyrim opens its installed barter movie. The engine can
+also open the fallback barter page. The trade runtime is `byroredux/src/barter.rs`.
 
 **Vendor data.** A `FACT` record names three things (xEdit TES5/FO4):
 - `VENC`, the "Merchant Container" `REFR`;
@@ -2250,9 +2250,9 @@ length of the session, an entity stands in for the chest under the chest's own
 FormID. It is seeded from the `CONT` and the chest's parked
 `PersistentReferenceStates` row, the same way a cell load seeds a container.
 Closing the page parks the stock again, so the next barter, or the chest's own
-cell load, sees what was traded. Each trade moves one unit and its gold
-through the fragment runtime's `remove_items`, so equipment indices and
-`OnItemAdded`/`OnItemRemoved` behave as they do for any other transfer.
+cell load, sees what was traded. The Skyrim movie settles the selected quantity
+and its gold together, updates equipment indices, and publishes the same
+`OnItemAdded` and `OnItemRemoved` events as other inventory transfers.
 
 The page pauses the game, like other menus. Opening it ends an open
 conversation, as the Inventory key does.

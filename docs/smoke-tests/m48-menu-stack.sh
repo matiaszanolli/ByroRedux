@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # M48 Phase 1 A3 (#6653) — the menu registry and stack on Skyrim SE: the vanilla HUD movie stays
-# open under a native modal and a second movie, input goes to the topmost menu whose flags claim
+# open under the inventory and message box movies, input goes to the topmost menu whose flags claim
 # it and back to the next owner when that menu closes, and every open movie renders through one
 # wgpu device (GUI-REG-003/005/007/009, GUI-OPS-001/005).
 #
@@ -9,7 +9,7 @@
 #      `Skyrim - Interface.bsa`).
 #   2. `ui.menus` after each step:
 #        boot                         -> HUD Menu open (movie), input_owner=world,         devices=1
-#        input.press inventory        -> + InventoryMenu (native), input_owner=InventoryMenu
+#        input.press inventory        -> + InventoryMenu (movie), input_owner=InventoryMenu
 #        ui.open MessageBoxMenu       -> + MessageBoxMenu (movie messagebox.swf), owner MessageBoxMenu
 #        ui.close MessageBoxMenu cancel -> MessageBoxMenu gone, input back to InventoryMenu
 #      The HUD is open on every line and the device count stays 1.
@@ -46,7 +46,7 @@ cd "$DATA"
 xvfb-run -a "$BIN_DIR/byroredux" \
     --esm "Skyrim.esm" --cell BleakFallsBarrow01 \
     --bsa "Skyrim - Meshes0.bsa" --textures-bsa "Skyrim - Textures0.bsa" \
-    --hud --bench-frames "$BENCH_FRAMES" --bench-hold \
+    --player --hud --bench-frames "$BENCH_FRAMES" --bench-hold \
     > "$OUT_DIR/engine.log" 2>&1 &
 ENGINE=$!
 cleanup_engine() {
@@ -124,9 +124,9 @@ echo "PASS: boot — HUD open, input with the world, devices=1"
 dbg_session "input.press inventory" > "$OUT_DIR/press.out" 2>&1 || fail "input.press session timed out twice"
 menus inventory
 common inventory InventoryMenu
-expect inventory "InventoryMenu code=- surface=native Inventory" "the native inventory page is open"
+expect inventory "InventoryMenu code=- surface=movie interface.+inventorymenu\.swf" "the installed inventory movie is open"
 expect inventory "paused=yes" "the inventory pauses the game"
-echo "PASS: input.press inventory — HUD under the native inventory, which owns input"
+echo "PASS: input.press inventory — the installed inventory movie owns input"
 
 dbg_session "ui.open MessageBoxMenu" > "$OUT_DIR/open.out" 2>&1 || fail "ui.open session timed out twice"
 menus messagebox

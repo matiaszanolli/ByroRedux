@@ -105,6 +105,7 @@ mod scene_import_cache;
 mod scheduler_access_tests;
 mod scaleform_dialogue;
 mod scaleform_fo4_container;
+mod scaleform_items;
 mod scaleform_messagebox;
 mod scaleform_hud;
 mod settings_io;
@@ -1429,6 +1430,13 @@ impl App {
             window_size,
             ui_size,
             |event| {
+                if let Some(movie) = self.ui.skyrim_items.as_mut()
+                    && ui_manager.input_owner() == Some(movie.layer.as_str())
+                    && let Some(layer) = ui_manager.layer_mut(&movie.layer)
+                    && movie.route(layer, &event)
+                {
+                    return;
+                }
                 if let Some(movie) = self.ui.fo4_container.as_ref()
                     && ui_manager.input_owner() == Some(movie.layer.as_str())
                     && let Some(layer) = ui_manager.layer_mut(&movie.layer)
@@ -1559,7 +1567,7 @@ impl App {
         self.leave_open_dialogue();
         crate::barter::end_barter(&mut self.world);
         crate::crafting::end_crafting(&self.world);
-        if self.open_oblivion_inventory() || self.open_fallout_inventory() {
+        if self.open_oblivion_inventory() || self.open_fallout_inventory() || self.open_skyrim_items(None) {
             if let Some(ui) = self.debug_ui.as_mut() {
                 ui.close_game_menu();
             }
