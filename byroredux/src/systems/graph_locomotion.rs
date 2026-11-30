@@ -15,14 +15,15 @@
 //! gait), and an actor that system already drives is left to it.
 
 use super::walk_anim::{WALK_ANIM_MIN_SPEED, WALK_ANIM_RELEASE_DWELL, WALK_ANIM_TAKE_DWELL};
-use crate::components::WalkAnimation;
+use crate::components::{AnimationTarget, IdleClipCatalog, WalkAnimation};
+use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::ecs::components::{Dead, Seated, Transform};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::{Component, EntityId};
 use byroredux_core::ecs::World;
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_scripting::animation_graph::{play_animation, set_variable_value};
-use byroredux_scripting::ObjectAnimationGraph;
+use byroredux_scripting::{ActorCinematicState, ObjectAnimationGraph, PlayingScriptedIdle};
 
 /// A displacement faster than this in one tick is a teleport (a cell change, a script's
 /// `MoveTo`), not walking: the baseline moves and no speed is read from it. A sprinting
@@ -126,34 +127,47 @@ struct Observed {
 /// Feed every graph-driven actor's `Speed` / `Direction` variables and `moveStart` /
 /// `moveStop` events from its motion; see the module docs. Exclusive, after the movers.
 pub(crate) fn graph_locomotion_system(world: &World, dt: f32) {
-    // Two phases so no guard is held across another acquisition: `Transform` is
-    // taken last and alone. Holding it while reading `WalkAnimation` / `Seated` /
-    // `Dead` / the cinematic state recorded `Transform` -> `WalkAnimation`, the
-    // reverse of the movers that hold `WalkAnimation` and then write `Transform`
-    // (a lock-order cycle under BYRO_LOCK_ORDER_CHECK=1).
+    // Drop the graph and walker guards before acquiring Transform. Movers
+    // acquire WalkAnimation before Transform (#4546).
     let candidates: Vec<(EntityId, bool)> = {
         let Some(graphs) = world.query::<ObjectAnimationGraph>() else { return };
         let walkers = world.query::<WalkAnimation>();
         let seated = world.query::<Seated>();
         let dead = world.query::<Dead>();
-        let cinematic = world.query::<byroredux_scripting::ActorCinematicState>();
         graphs
             .iter()
             .filter(|(entity, _)| !walkers.as_ref().is_some_and(|walkers| walkers.contains(*entity)))
             .map(|(entity, _)| {
                 let parked = seated.as_ref().is_some_and(|q| q.contains(entity))
-                    || dead.as_ref().is_some_and(|q| q.contains(entity))
-                    || cinematic.as_ref().is_some_and(|q| q.contains(entity));
+                    || dead.as_ref().is_some_and(|q| q.contains(entity));
                 (entity, parked)
             })
             .collect()
     };
+    if candidates.is_empty() {
+        return;
+    }
     let observed: Vec<Observed> = {
+        let idle_catalog = world.try_resource::<IdleClipCatalog>();
         let Some(transforms) = world.query::<Transform>() else { return };
+        let players = world.query::<AnimationPlayer>();
+        let targets = world.query::<AnimationTarget>();
+        let cinematic = world.query::<ActorCinematicState>();
+        let scripted_idles = world.query::<PlayingScriptedIdle>();
         candidates
             .into_iter()
             .filter_map(|(entity, parked)| {
                 let transform = transforms.get(entity)?;
+                let parked = parked
+                    || scripted_idles.as_ref().is_some_and(|q| q.contains(entity))
+                    || cinematic.as_ref().and_then(|q| q.get(entity)).is_some_and(|state| {
+                        super::cinematic::cinematic_controls_pose(
+                            state,
+                            targets.as_ref().and_then(|q| q.get(entity)),
+                            players.as_ref().and_then(|q| q.get(entity)).map(|player| player.clip_handle),
+                            idle_catalog.as_deref(),
+                        )
+                    });
                 Some(Observed { entity, position: transform.translation, rotation: transform.rotation, parked })
             })
             .collect()
@@ -412,6 +426,30 @@ mod tests {
         assert_eq!(variable(&world, actor, "Speed"), 0.0);
         let graphs = world.query::<ObjectAnimationGraph>().unwrap();
         assert_eq!(graphs.get(actor).unwrap().state(), 0, "moveStop returned it to the idle");
+    }
+
+    #[test]
+    fn graph_locomotion_resumes_after_scripted_idle() {
+        let (mut world, actor) = world_with_actor();
+        world.register::<ActorCinematicState>();
+        world.register::<AnimationTarget>();
+        world.register::<PlayingScriptedIdle>();
+        world.insert(actor, ActorCinematicState {
+            requested_idle_form_id: Some(1),
+            idle_request_serial: 1,
+            ..Default::default()
+        });
+        world.insert(actor, AnimationTarget { skeleton_root: actor, consumed_idle_serial: 1 });
+        world.insert(actor, PlayingScriptedIdle);
+
+        let step = Vec3::new(0.0, 0.0, -1.6);
+        walk(&world, actor, 40, 0.016, step);
+        assert_eq!(variable(&world, actor, "Speed"), 0.0);
+
+        world.query_mut::<PlayingScriptedIdle>().unwrap().remove(actor);
+        walk(&world, actor, 40, 0.016, step);
+        assert!((variable(&world, actor, "Speed") - 100.0).abs() < 2.0);
+        assert_eq!(world.get::<ObjectAnimationGraph>(actor).unwrap().state(), 1);
     }
 
     /// A graph-driven actor is carried by the root motion its clips extract, in its own

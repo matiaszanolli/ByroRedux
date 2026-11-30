@@ -17,6 +17,23 @@ use byroredux_scripting::{
 
 const SCENE_TRIGGER_APPROACH_SPEED: f32 = 500.0;
 
+/// A cinematic state also keeps its last idle request and event history after playback ends.
+pub(super) fn cinematic_controls_pose(
+    state: &ActorCinematicState,
+    animation_target: Option<&AnimationTarget>,
+    player_clip: Option<u32>,
+    catalog: Option<&IdleClipCatalog>,
+) -> bool {
+    state.vehicle.is_some()
+        || state.awaited_event.is_some()
+        || state.exit_root_motion_rotation.is_some()
+        || state.requested_idle_form_id.is_some_and(|form| {
+            animation_target.is_some_and(|target| target.consumed_idle_serial != state.idle_request_serial)
+                // Looping scripted idles own their pose while their clip is installed.
+                || player_clip.is_some_and(|clip| catalog.and_then(|catalog| catalog.handles.get(&form)) == Some(&clip))
+        })
+}
+
 /// Consume queued `PlayIdle` requests once their IDLE FormID has a decoded
 /// clip. Unresolved requests remain pending, allowing a later cell
 /// load to install the relevant archive without losing the authored request.
@@ -1725,17 +1742,18 @@ mod tests {
     }
 
     #[test]
-    fn partial_fallout_idle_samples_the_running_base_after_a_turning_one_shot() {
+    fn partial_fallout_idle_restores_the_running_base_and_releases_locomotion() {
         use byroredux_core::animation::{
             AnimationClip, AnimationClipRegistry, CycleType, KeyType, RotationKey, TransformChannel,
         };
         use byroredux_core::ecs::{Children, Name};
-        use byroredux_core::math::Quat;
+        use byroredux_core::math::{Quat, Vec3};
 
         let mut world = World::new();
         world.register::<AnimationStack>();
         world.register::<IdleResume>();
         world.register::<PlayingScriptedIdle>();
+        world.register::<crate::components::WalkAnimation>();
         world.register::<AnimationTextKeyEvents>();
         world.insert_resource(crate::components::NameIndex {
             map: Default::default(),
@@ -1786,6 +1804,9 @@ mod tests {
         let partial = clips.add(clip("partial", CycleType::Clamp, [
             (arm_name, track(1.4, 50)),
         ].into_iter().collect()));
+        let walk = clips.add(clip("walk", CycleType::Loop, [
+            (child_name, track(0.7, 20)), (foot_name, track(0.5, 20)),
+        ].into_iter().collect()));
         world.insert_resource(clips);
         let mut catalog = IdleClipCatalog::default();
         catalog.handles.extend([(1, turned), (2, partial)]);
@@ -1796,6 +1817,20 @@ mod tests {
             requested_idle_form_id: Some(1), idle_request_serial: 1, ..Default::default()
         });
         world.insert(actor, AnimationPlayer::new(base).with_root(skeleton).with_phase(0.25));
+        world.insert(actor, Transform::IDENTITY);
+        world.insert(actor, crate::components::WalkAnimation {
+            walk_handle: walk,
+            walking: false,
+            last_pos: Vec3::ZERO,
+            captured: None,
+            transition_secs: 0.0,
+        });
+        let move_actor = || {
+            for _ in 0..10 {
+                world.query_mut::<Transform>().unwrap().get_mut(actor).unwrap().translation.x += 3.0;
+                crate::systems::walk_anim::npc_walk_animation_system(&world, 1.0 / 60.0);
+            }
+        };
 
         let angle_is = |bone, angle| {
             let rotation = world.get::<Transform>(bone).unwrap().rotation;
@@ -1820,6 +1855,8 @@ mod tests {
         assert!(!world.has::<AnimationPlayer>(actor));
         assert!(world.has::<PlayingScriptedIdle>(actor));
         assert_eq!(world.get::<AnimationStack>(actor).unwrap().layers[0].local_time, 0.5);
+        move_actor();
+        assert!(!world.has::<AnimationPlayer>(actor), "the active scripted layer owns the pose");
 
         crate::systems::animation_system(&world, 1.75);
         idle_resume_system(&world, 0.0);
@@ -1828,6 +1865,13 @@ mod tests {
         drop(player);
         assert!(!world.has::<AnimationStack>(actor));
         assert!(!world.has::<PlayingScriptedIdle>(actor));
+        assert!(world.has::<ActorCinematicState>(actor), "the last request still exists");
+
+        move_actor();
+        assert_eq!(world.get::<AnimationPlayer>(actor).unwrap().clip_handle, walk);
+        crate::systems::animation_system(&world, 0.1);
+        angle_is(child, 0.7);
+        angle_is(foot, 0.5);
     }
 
     /// `ApplyHavokImpulse(0, 0, -1, 15)` on a Trap-layer body: the impulse is

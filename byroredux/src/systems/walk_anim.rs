@@ -55,6 +55,7 @@ use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::ecs::components::{Dead, Seated, Transform};
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::Vec3;
+use byroredux_scripting::{ActorCinematicState, PlayingScriptedIdle};
 
 /// Per-tick XZ displacement rate (world units/second) at or below which an
 /// actor counts as stationary for clip purposes. Locomotion steps at the
@@ -120,6 +121,7 @@ fn npc_walk_animation_system_inner(world: &World, dt: f32, scratch: &mut WalkAni
     // ── Pass 1: read-only gather + decide. ──
     scratch.decisions.clear();
     {
+        let idle_catalog = world.try_resource::<crate::components::IdleClipCatalog>();
         let Some(walk_q) = world.query::<WalkAnimation>() else {
             return;
         };
@@ -130,7 +132,8 @@ fn npc_walk_animation_system_inner(world: &World, dt: f32, scratch: &mut WalkAni
         let target_q = world.query::<crate::components::AnimationTarget>();
         let seated_q = world.query::<Seated>();
         let dead_q = world.query::<Dead>();
-        let cinematic_q = world.query::<byroredux_scripting::ActorCinematicState>();
+        let cinematic_q = world.query::<ActorCinematicState>();
+        let scripted_idles = world.query::<PlayingScriptedIdle>();
 
         for (entity, walk) in walk_q.iter() {
             let Some(transform) = transform_q.get(entity) else {
@@ -145,14 +148,16 @@ fn npc_walk_animation_system_inner(world: &World, dt: f32, scratch: &mut WalkAni
                     playing: p.playing,
                 }
             });
-            let skeleton_root =
-                target_q
-                    .as_ref()
-                    .and_then(|q| q.get(entity))
-                    .map(|t| t.skeleton_root);
+            let animation_target = target_q.as_ref().and_then(|q| q.get(entity));
+            let skeleton_root = animation_target.map(|target| target.skeleton_root);
             let pose_owned_elsewhere = seated_q.as_ref().is_some_and(|q| q.contains(entity))
                 || dead_q.as_ref().is_some_and(|q| q.contains(entity))
-                || cinematic_q.as_ref().is_some_and(|q| q.contains(entity));
+                || scripted_idles.as_ref().is_some_and(|q| q.contains(entity))
+                || cinematic_q.as_ref().and_then(|q| q.get(entity)).is_some_and(|state| {
+                    super::cinematic::cinematic_controls_pose(
+                        state, animation_target, player.map(|player| player.clip_handle), idle_catalog.as_deref(),
+                    )
+                });
 
             // Motion classification. Guard the division: a first tick after
             // a long hitch must not read as teleport-speed walking.
