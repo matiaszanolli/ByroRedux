@@ -26,7 +26,9 @@ ADDED = ["target_surface", "fallback_surface", "surface_basis", "host_classes"]
 
 # Engine-native pages that exist today (`GameMenuPage`, crates/native-ui/src/game_menu.rs):
 # Pause, Settings, Inventory, Dialogue, MessageBox, Barter, Crafting. A menu maps to a page
-# only when its name says so; nothing is inferred from function.
+# only when its name says so; nothing is inferred from function. Skyrim's console is the one
+# exception (`surface_for_movie`), and Fallout's pause menu is `StartMenu`
+# (`surface_for_document`).
 NATIVE = {
     "barter": "Barter", "negotiate": "Barter", "barter menu": "Barter", "bartermenu": "Barter",
     "inventory": "Inventory", "inventorymenu": "Inventory",
@@ -73,8 +75,12 @@ def movie_stem(movie_or_document):
     return m.group(1) if m else None
 
 
-def surface_for_movie(name, kind, stem, by_movie):
+def surface_for_movie(game, name, kind, stem, by_movie):
     fallback = native_page(name)
+    if game == "skyrim-se" and name == "Console":
+        # The console movie falls back to the operator overlay when it cannot load (#7042):
+        # `NativeMenu::Console`, whose page is `OperatorOverlay`.
+        fallback = "OperatorOverlay"
     fb = f"S3:{fallback}" if fallback else "S4:recorded"
     if kind == "hud":
         return "S1", fb, "HUD movie driven by the Scaleform HUD driver", ""
@@ -97,6 +103,10 @@ def surface_for_document(game, name, kind):
     if game == "oblivion" and name in ("SleepWait", "LevelUp") and kind == "top-level menu":
         return "S2", f"S3:{name}", "Oblivion rest driver with native fallback (GUI-XML-004)", "n/a"
     fallback = native_page(name)
+    if game in ("fo3", "fnv") and name in ("PauseMenu", "StartMenu"):
+        # Fallout's pause menu is 1013 `StartMenu` (xNVSE `s_menuNameToID`), so the native
+        # Pause page backs it, not the `PauseMenu` name (`NativeMenu::menu_name`).
+        fallback = "Pause" if name == "StartMenu" else None
     fb = f"S3:{fallback}" if fallback else "S4:recorded"
     if kind in ("top-level menu", "hud"):
         return "S2", fb, "MenuXml document under the game's MenuProfile (Q1: the game's own document)", ""
@@ -118,7 +128,7 @@ def main():
             if game in XML_GAMES:
                 s = surface_for_document(game, name, kind)
             else:
-                s = surface_for_movie(name, kind, movie_stem(doc), by_movie)
+                s = surface_for_movie(game, name, kind, movie_stem(doc), by_movie)
             out.append(r + list(s))
         write(path, header + ADDED, out)
         tally = Counter(r[-4] for r in out)

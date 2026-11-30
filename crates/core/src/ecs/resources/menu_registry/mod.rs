@@ -260,6 +260,7 @@ impl NativeMenu {
             Self::CharGen,
             Self::SleepWait,
             Self::LevelUp,
+            Self::Console,
         ]
         .into_iter()
         .find(|native| native.page().eq_ignore_ascii_case(page))
