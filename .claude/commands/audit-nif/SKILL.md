@@ -26,8 +26,9 @@ source is the tiebreaker.
 **Not in scope**: BSA/BA2/CSG archive-reader discipline and the FO4 previs header
 (`/audit-parsers`); per-game *material* translation and the canonical tier (`/audit-nifal`);
 SpeedTree `.spt` (`/audit-speedtree`); Havok→Rapier behaviour (`/audit-physics` — only the
-constraint CInfo decode is a NIF seam); the KF accumulation-root rules in
-`crates/nif/src/anim/{entry,sequence}.rs` and their spawn/playback half (#7444, `/audit-nifal` Dim 7).
+constraint CInfo decode is a NIF seam); the KF accumulation-root and stored-pose rules in
+`crates/nif/src/anim/{entry,sequence,transform}.rs` and their spawn/playback half (#7444, #7455,
+`/audit-nifal` Dim 7).
 
 ## Parameters (from $ARGUMENTS)
 
@@ -386,7 +387,7 @@ restitution / damping from its material + motion-property rows —
 **Output**: `/tmp/audit/nif/dim_5.md`
 
 ### Dimension 6: Allocation Hygiene (PERF)
-Paths: `crates/nif/src/stream.rs`, `blocks/**/*.rs` callers, `crates/nif/src/anim/bspline.rs`, `crates/nif/tests/heap_allocation_bounds*.rs`, `byroredux/src/streaming/pre_parse.rs` (`pre_parse_cell`)
+Paths: `crates/nif/src/stream.rs`, `blocks/**/*.rs` callers, `crates/nif/src/anim/{bspline,keys}.rs`, `crates/nif/tests/heap_allocation_bounds*.rs`, `byroredux/src/streaming/pre_parse.rs` (`pre_parse_cell`)
 First step: `cargo test -p byroredux-nif --features dhat-heap --test heap_allocation_bounds` (CI job `nif-heap-allocation-bounds` runs the three heap files, each its own process)
 **Guards**: the dhat-gated `heap_allocation_bounds.rs` (a `harness = false` sequential main since
 #5050 — libtest's own threads polluted its exact `total_blocks == 1` pin; single node, FO4 packed vertices,
@@ -436,6 +437,11 @@ exactly for a `VF_TANGENTS | VF_NORMALS` descriptor and not otherwise, both pack
   pre-10.1.0.106 `f32::MAX`/`f32::MIN` defaults must not). Sampling from the interpolator's own
   `stop_time` unclamped, or a per-channel `BsplineSampling::new()`, is the regression — the allocation abort it allows is not caught by
   `parse_one_nif`'s `catch_unwind`.
+- **XYZ-Euler densification** (`convert_xyz_euler_keys`, `anim/keys.rs`; 11f7b4210) is a second
+  import-side expansion: a span whose summed Euler travel exceeds a quarter turn gains
+  intermediate samples (so SLERP keeps a full turn), at most 64 segments per authored span and
+  4096 added keys per call. That cap is per call, not charged to a per-pass budget like the
+  B-spline one; dropping it is the regression.
 **Output**: `/tmp/audit/nif/dim_6.md`
 
 ## Phase 3: Merge

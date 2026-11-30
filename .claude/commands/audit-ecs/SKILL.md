@@ -59,7 +59,11 @@ detector on a real world, and the lane never saw them because no fixture registe
 `the_diner_gather_takes_walk_speed_before_global_transform`). Exclusive code needs the same order discipline as parallel code.
 Two more landed after: #7063 `4cad5d974` (`reset_health`, `crates/scripting/src/obscript_actor_values.rs`, held the `ActorValueNames` guard across `clear_actor_value_damage`, which locks `ActorValues` — every other site takes `ActorValues` first; the names guard now drops at the end of the block that resolves the owned vitals Vec, found only by the full `-p byroredux-scripting` lane) and the M66 door prompt, `populate_candidates` (`byroredux/src/interaction.rs`) nesting `Door` reads inside a `TwoStateActivator` iteration while the motion system takes the pair in `TypeId` order (`4288659fa`, pinned by `door_prompts_and_motion_share_the_lock_order`: snapshot the activators first, then read `Door`).
 
-The directions those cycles settled are now one table, `docs/engine/ecs.md` § Lock-ordering policy → **Settled pairs** (#7365 `86fa4449e`): `InventoryCatalog` → `Inventory`, `WalkSpeed` → `GlobalTransform`, `CreatureActor` → `Furniture` / `Seated` / `GlobalTransform`, `RapierHandles` → `WaterContact` → `ActorVitals`, `ActorValues` → `ActorValueNames`, `FormIdComponent` → `FormIdPool`, each with its site. The three `BYRO_LOCK_ORDER_CHECK` lanes are what pin a pair, so check a new multi-storage gather against the table first and add a row when a cycle fix settles a new direction.
+The directions those cycles settled are now one table, `docs/engine/ecs.md` § Lock-ordering policy → **Settled pairs** (#7365 `86fa4449e`): `InventoryCatalog` → `Inventory`, `WalkSpeed` → `GlobalTransform`, `CreatureActor` → `Furniture` / `Seated` / `GlobalTransform`, `RapierHandles` → `WaterContact` → `ActorVitals`, `ActorValues` → `ActorValueNames`, `FormIdComponent` → `FormIdPool`, `QuestStageState` → the resources the VM's natives read (`QuestOwnScripts`, `QuestScriptInstances`, `PackageRegistry`, `TriggerOccupancyState`; #7471 `b7822141e`),
+`FormIdComponent` / `FormIdPool` → `CellRoot` (#7469 `8b25bada8`), `WeatherDataRes` → `CellLightingRes` / `SkyParamsRes`, with `SkyParamsRes` / `CellLightingRes` never held together (#7473 `4ec9346b2`, found by reading the code), each with its site. `Inventory` / `EquipmentSlots` has no fixed direction and is never overlapped by hand: writers take it through
+`query_2_mut_mut` (`TypeId` order), a reader copies from one and drops it first (#7468 `5f5dbc586`). The three `BYRO_LOCK_ORDER_CHECK` lanes are what pin a pair, so check a new multi-storage gather against the table first and add a row when a cycle fix settles a new direction.
+The same 2026-11-28 batch also closed a same-thread re-acquire that panicked in release too (`hit_event_system` held `EquippedWeapon` across `OnHit` delivery, #7467 `2b6b5daf7`: copy what a script handler needs before delivering to it), a `StringPool` → `Name` → `Children` walk inverted against the
+`Children` → `Name` → pool order (#7470 `624bcbb92`), and overlapping guards in the diagnostic commands and the loading-stage walk (#7474 `33d70b125`, #7475 `978fc7dee`).
 
 A wrong lock order is HIGH. This dimension owns the *machinery*; system-level cycles, canonical-order
 adherence and CI detector coverage are `/audit-concurrency` Dim 3 and Dim 5.
@@ -177,10 +181,14 @@ First step: `grep -n 'unsafe' crates/core/src/ecs/query.rs` (expect exactly 4 de
   `release_finished_tethers` and `subtree_entities_under` all route through it, and #5713 `cfabdfd6a` moved the
   last five hand-rolled whole-subtree walks onto it (`player_owned_entities` in `cell_loader/unload.rs`,
   `player_body.rs`'s descendant walk, `subtree_has_skinned_mesh` + `common_shape_rotation` in
-  `npc_spawn/resumable/runtime.rs`, the water-plane scan in `cell_loader/water.rs`). Nothing mechanical forces a
-  new whole-subtree walk to use it — grep for hand-rolled `Children` stacks; the guarded walks still outside it
-  (propagation in `systems.rs`, `systems/bounds.rs`, `ragdoll.rs`, the subtree name map in `anim_convert.rs`)
-  carry their own visited set + budget. Call the collector *before* taking any other storage guard (#5954 above).
+  `npc_spawn/resumable/runtime.rs`, the water-plane scan in `cell_loader/water.rs`). A walk that needs sibling order
+  or first-match uses `collect_subtree_breadth_first` (same file; #7477 `47768e77a`, replacing the scripting crate's
+  hand-written `named_descendant` walk and its silent 4096-visit limit). `no_production_code_hand_rolls_a_children_walk`
+  (`byroredux/src/workspace_hygiene_tests.rs`, #6577; since #7477 under any binding name) fails an
+  `.extend(<binding>.0.iter()…)` worklist push outside its counted allowlist (`hierarchy.rs`, `ragdoll.rs`,
+  `ragdoll_pose.rs`). It matches that one spelling only, so a walk that pushes children another way (propagation in
+  `systems.rs`, `systems/bounds.rs`, the subtree name map in `anim_convert.rs`) is still checked by hand for a visited
+  set + budget. Call the collector *before* taking any other storage guard (#5954 above).
 
 ### 4. Resources & World-Level State
 
@@ -199,7 +207,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   site inserting a *configured* value, such as `TerrainHeightService`, is legitimately different).
   `World::resource_count()` (#6706 `70e58334f`) exists so `register_installs_the_same_resource_set` can pin the
   scripting crate's `register` to the exact resource count it produced before it became a flat list of per-subsystem `install`
-  calls (138 then, 161 at 2026-11-28 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
+  calls (138 then, 162 at 2026-11-30 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
 - **Read accessors, one spelling each**: the bin reads the player entity only through `PlayerEntity::get(world)`
   (`byroredux/src/systems/character.rs`, #6362 `67722b6e4` — it replaced 66 hand-spelled reads, and
   `no_source_hand_spells_the_player_entity_read` keeps it so). It is deliberately NOT synchronised with the scripting
@@ -226,7 +234,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   classes, and `texture_resident_bytes` — M39 streaming promotes and evicts with what is wanted; a strictly increasing
   series must also rise past `OCCUPANCY_GROWTH_TOLERANCE_PERMILLE` of its first sample, #6058 `adaa7a263`). A leaking class reclassified `Bounded`/`Monotonic`/`Occupancy` to turn the gate
   green is the finding.
-- `MenuRegistry` (`resources/menu_registry/`, M48 #6653 `3ef0a2cb2`) is the one list of open menus that menu mode, pause and the input owner read; surfaces report into it and the app republishes it every frame, so it is presentation state, `NOT_SAVED_BY_DESIGN`. `NativeMenu` gained `SleepWait` and `LevelUp` (`250a5ba67`, the Oblivion bed and level-up menus); a variant missing from `NativeMenu::from_page`'s list cannot be named by an `S3:<page>` target.
+- `MenuRegistry` (`resources/menu_registry/`, M48 #6653 `3ef0a2cb2`) is the one list of open menus that menu mode, pause and the input owner read; surfaces report into it and the app republishes it every frame, so it is presentation state, `NOT_SAVED_BY_DESIGN`. `NativeMenu` gained `SleepWait` and `LevelUp` (`250a5ba67`, the Oblivion bed and level-up menus) and `Book` (`aba7148b2`); a variant missing from `NativeMenu::from_page`'s list cannot be named by an `S3:<page>` target (`Loading` and `Hud` are not in it). `MenuSurface::Absent` carries no fallback kind: the registry holds one only for a recorded `ui.open` (#7521 `b7c546717`).
 - `DeltaTime` is stamped once per frame by the main loop (`byroredux/src/app_events.rs`); a system that
   writes it or `TotalTime` is a finding.
 
@@ -271,7 +279,7 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   callees to depth 3, plus the explicit cross-file hops in `PARALLEL_SYSTEMS`) and fails if an acquired
   type is missing from its `Access`; `the_parallel_system_table_covers_every_parallel_registration`
   fails when an `add_to_with_access` lands outside the table; some declared exclusives have a
-  `<system>_declares_everything_it_acquires` test: 20 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires`) against 57 `add_exclusive_with_access` registrations at 2026-11-23, so most exclusive rows have no scan; recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
+  `<system>_declares_everything_it_acquires` test: 20 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` and `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`) against 58 `add_exclusive_with_access` registrations at 2026-11-30, so most exclusive rows have no scan; recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The scan's source blobs must reach every file of a split module: `FRAGMENT_EFFECTS_SRC` had omitted 8 of the 19 files under `fragment/effects/`, and `fragment_effects_src_covers_every_effect_file` / `condition_src_covers_every_condition_file` now walk the two directories (#7478; #7479 / #7480 added the combat rows' missing cross-file hops and the extension custom-event row, which had declared only `ExtensionHostSlot`; all `1223ccccb`). A new hand-listed `include_str!` blob over another directory has no such walk. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
   cross-file hops of `interaction_system` (`supports_rest` / `player_in_jail`) and `combat_damage_system` (the kill branch: `raise_kill_story_event`, `note_death`,
   `mod_misc_stat`, challenges); #7319 `623fccb8c` six exclusives — `detection_tick_system`, `sneak_stance_system`, `player_cast_system`,
   `player_bow_system`, `player_seat_system`, `combat_input_system` — whose rows had under-declared what their cross-file callees take, so the
@@ -322,7 +330,10 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   exactly `debug_drain_system` through it (its name is a shared constant asserted against the live schedule, #5292 `8a9989070`) while the pause menu gates `run` (pinned by
   `run_exclusive_named_runs_only_the_named_system`). It bypasses stage order and per-system timing, so any
   new caller must name a system with no same-frame producer/consumer dependency.
-  `add_*` warns on duplicate names; `try_add_*` returns `Err(name)` across the flat name space (#312).
+  `add_*` warns on duplicate names; `try_add_*` returns `Err(name)` across the flat name space (#312). One engine
+  system is registered twice under one name on purpose: `obscript_stage_result_system`, before and after the ObScript
+  quest ticks (`f7da2b3d6`, pinned by `stage_results_run_before_and_after_the_quest_ticks`); a `run_before` /
+  `run_after` constraint naming it would apply to both slots, and `BuiltSchedule::position` panics on it as ambiguous.
 - Cross-stage sequencing (a consumer in an earlier stage than its producer) is invisible to the
   analyzer — see `/audit-concurrency` Dim 4 for the pinned cases and the by-hand rule. The same blind spot
   covers same-stage order against a one-frame marker: `HitEvent` producers (melee, NPC strike, force-greet,
@@ -376,13 +387,21 @@ First step: `cargo test -p byroredux-core ecs::systems`
 
 ### 7. Component Lifecycles (load/unload, transient, idempotency)
 
-Paths: `byroredux/src/{streaming,npc_spawn}*`, `byroredux/src/cell_loader/{unload,load,exterior}.rs`, `byroredux/src/systems/cinematic.rs`, `crates/core/src/ecs/components/`, `crates/scripting/src/{events,timer,cleanup}.rs`, `crates/core/src/animation/registry.rs`
+Paths: `byroredux/src/{streaming,npc_spawn}*`, `byroredux/src/cell_loader/{unload,load,exterior,enabled}.rs`, `byroredux/src/{mcm_files,held_torch}.rs`, `byroredux/src/systems/cinematic.rs`, `crates/core/src/ecs/components/`, `crates/scripting/src/{events,timer,cleanup}.rs`, `crates/core/src/animation/registry.rs`
 First step: `cargo test -p byroredux --bin byroredux -- rapier_release persistent_cell_stamp_tests detach_tests cinematic_retention_tests` (pinned 1.100.0 toolchain) then read `git log --since=<last-report-date> -- crates/core/src/ecs/components`
 
 - **Cell load/unload symmetry** (`streaming/`, `cell_loader/unload.rs`): every component/resource row a
   cell load attaches is removed on unload (no orphan `CharacterController`, `LightFlicker`,
   `RapierHandles`, animation players, `SeatReservations` claims whose furniture or claimant is gone).
-  Spawn dispatch is idempotent — one REFR FormId never spawns twice.
+  Spawn dispatch is idempotent — one REFR FormId never spawns twice. A reference disabled at load keeps a bare
+  `PlacementContentWithheld` root that the enable edge fills once (`cell_loader/enabled.rs`; actors too, and its
+  already-attached scripts get only the load event, via `ScriptsAwaitingLoad`; #7465 `5bde9f0db` / `6d634071b`).
+  Installers that run on every cell load must keep live session state: `install_json_util` replaces `JsonUtilStore`
+  only for another profile directory (#7472 `490636c3d`, `a_cell_load_keeps_the_json_util_files_a_script_has_changed`)
+  and `mcm_files::install` leaves the helper store and `McmHost` alone while profile and load order are unchanged
+  (#7476 `89d32b948`, `a_cell_load_keeps_registered_mcm_hotkeys_and_the_open_page`). A derived entity must retire with
+  its owner: `HeldTorchLight` sits on the light entity and names its holder, so a despawned or stowed holder's light is
+  despawned (#7482 `e89a2c799`).
 - **`CellRoot` stamp discipline** (`stamp_cell_root_range`, `cell_loader/load.rs`): every resumable applier
   stamps only the `[first, last)` range captured inside its own `advance`; a cursor that spans frames claims
   whatever spawned in between. #5483 `5a68e983e`: the persistent-CELL job seeded once and gave the camera,
@@ -512,7 +531,14 @@ blending, root-motion split and text-key dispatch, driven by an ECS system.
   keeps the moved bind turn for `XRGD` corpse poses; both components are unsaved and re-derived on spawn. Pinned by
   `a_kf_rigs_facing_does_not_depend_on_which_clips_played_before`,
   `an_unsettled_root_keeps_its_rotation_under_a_clip_that_keys_none` and
-  `both_kf_skeleton_routes_settle_the_accumulation_root_first`. Open follow-ups: #7455-#7458 (check state).
+  `both_kf_skeleton_routes_settle_the_accumulation_root_first` (the settle's name match is lowercased and bypasses the
+  case-mismatch reporter, #7466 `04cb836a6`). Follow-ups: #7455 is fixed at the import boundary (every unkeyed
+  translation / rotation / scale component of a `NiTransformInterpolator` takes its stored pose, `aea9a2eea`, replacing
+  the `NonAccum`-only rotation special case; the importer is `/audit-nif`), and #7456 (`5f8de22bd`) layers clamped
+  body-part / Special Idle Fallout `PlayIdle` requests over the actor's still-advancing base clip, which supplies the
+  unkeyed bones and returns at its playhead (`docs/engine/animation.md`); `7cf4e0079` gates the walk clips and graph
+  locomotion on active cinematic pose ownership, so a finished `PlayIdle`'s request history no longer parks a moving
+  actor. #7457 / #7458 were open at 2026-11-30 (check state).
 - **Clip sinks**: the loose-NIF, KF and cell-REFR spawn sites attach a clip's non-transform channels and read
   its start phase through `anim_convert::attach_clip_sinks` / `clip_start_phase` (#5590 `d58e7dbad`, pinned by
   a source-scan test) — a hand-rolled fourth copy is the drift.

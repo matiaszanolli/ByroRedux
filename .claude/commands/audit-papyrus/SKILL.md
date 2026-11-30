@@ -49,7 +49,7 @@ that a recognizer accepts, or copy-propagation / boolean-collapse folds into the
 ## Phase 1: Setup
 
 `mkdir -p /tmp/audit/papyrus`; dedup `gh issue list --repo matiaszanolli/ByroRedux --limit 300 --json number,title,state,labels > /tmp/audit/papyrus/issues.json`;
-read the newest `docs/audits/AUDIT_SCRIPTING_*.md` (Dims 1-4 findings; pre-split reports use the old
+read the newest `docs/audits/AUDIT_PAPYRUS_*.md` (older findings are in `docs/audits/AUDIT_SCRIPTING_*.md` Dims 1-4; pre-split reports use the old
 8-dimension numbering) and `docs/engine/m47-2-design.md` §"Frontends in detail"/"Risks & mitigations" to
 separate designed declines from defects. Run `cargo test -p byroredux-pex -p byroredux-papyrus`.
 Delta-first: `git log --since=<last report> --format='%h %cs %s' -- crates/pex crates/papyrus` — these crates
@@ -74,7 +74,7 @@ First step: `cargo test -p byroredux-pex`  (then re-read any guard named below t
   owned copy of a table string (a new model field, a new scan) must be charged; guards
   `string_copies_past_the_budget_are_refused`, `call_site_copies_are_bounded_by_the_string_budget` (it sums
   only `source_file` bytes of static calls, so it does not see the other copies). **Check
-  `CallSite::receiver_type`** (`48ad80799`, `calls_carry_the_receivers_declared_type`): as of 7bc1211a3
+  `CallSite::receiver_type`** (`48ad80799`, `calls_carry_the_receivers_declared_type`): as of 560a2df83
   `record_bytes` does not charge it — a method call copies the receiver's declared type name, which can be far
   longer than the charged receiver name — and `receiver_type()` finds it by a linear scan of params + locals +
   object variables per call (the O(calls × declarations) shape #3938 removed for debug lines). If both still

@@ -5,7 +5,7 @@ argument-hint: "--focus <dimensions> --game <name> --depth shallow|deep"
 
 # ESM / Plugin Parser Audit
 
-Audit `crates/plugin/` (~94k LOC in `src/`) as a parser: GRUP walker, sub-record byte
+Audit `crates/plugin/` (~95k LOC in `src/`) as a parser: GRUP walker, sub-record byte
 accounting, per-record schema dispatch, FormID load-order remap, CELL/WRLD walkers, and
 the `EsmIndex` → ECS handoff. Per-game audits (`/audit-fnv`, `/audit-skyrim`, …) each
 sample one game's slice; this skill owns the parser itself.
@@ -279,7 +279,7 @@ FormID-param function needs its row.
   The `--esm` must activate and stay last or boot stops with the report. The cell loader, exterior
   context, `--list-cells` and the saved plugin set read the activated order — a consumer that re-reads the raw
   `--master` argv is the regression. Guards: the `activation_tests.rs` cases (hoist, missing master, cycle,
-  duplicate, unreadable, determinism) and `plugin_activation.rs`'s
+  duplicate, unreadable, determinism; `overlapping_master_cycles_keep_each_members_first_report`, `3a96e9cf8`) and `plugin_activation.rs`'s
   `the_session_plugin_must_activate_and_load_last`.
 - **Plugin identity is one key** (LMC-ID-001/-009): `byroredux_core::form_id::plugin_key` — the basename, Unicode
   `to_lowercase`, `\` and `/` equivalent — feeds the load-order key (`plugin_basename_lc`), `MAST` matching, script
@@ -326,7 +326,7 @@ First step: `cargo test -p byroredux-plugin -- dispatch_handled_fourccs every_in
 handled, `PDCL` is deliberately absent; `LCTN`/`LCRT`/`RELA` are routed through `dispatch_misc_stub` into typed maps since M47.2, and `LCTN` is in the list — the stale "LCTN has no arm" prose was corrected in `cacdbb955`, #6451; `AORU` is a `dispatch_misc_gameplay_a` arm);
 `index::tests::every_index_map_is_a_category_or_a_recorded_exclusion` (every `EsmIndex`
 map is a `categories()` row — `map_category!` or a hand-written row recognized by its count
-closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `record_types`, the derived
+closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `record_types`, `partial_records`, the derived
 `generic_greeting_form` cache, the derived `game_settings_by_edid` side-table, `opaque_subrecords` (LMC-REC-010 — taken out per plugin by the fold, never merged); the non-`HashMap` `deleted_record_metadata` /
 `skipped_unconsumed_groups` sit in its `MANUALLY_MERGED` table); `cell::plugin_loading_doc_pin_tests::the_documented_esm_cell_index_lists_every_field` and
 `…::the_audio_record_split_matches_the_dispatcher` (docs ↔ code).
@@ -362,6 +362,16 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `oblivion_weapon_ignores_resistance_by_flag_or_enchantment`, `skyrim_weapon_dnam_keeps_the_speed`,
   `oblivion_ammo_keeps_the_speed_and_the_resistance_flag` (`items.rs`); real data `crates/plugin/tests/bow_real_data.rs`
   (ignored lane) and the `spell_cast_census` example.
+- **Fallout item data** (`648b5935e`; all gated to FO3/FNV; decode only — barter, loot and condition use are
+  `/audit-gameplay`): the `COED` that follows a `CNTO` or `LVLO` row → `condition` (f32 @8, kept only in 0..=1) on
+  `InventoryEntry`, `NpcInventoryEntry` and `LeveledEntry`, part of each list-merge entry's data;
+  `equip::expand_conditioned_loot` carries it through leveled expansion (the deepest entry that authors one wins). `CONT` dispatches
+  through `parse_cont_for_game` (`parse_cont` assumes Skyrim and drops `COED`, so a production caller of it is the
+  regression). `CommonItemFields::quest_item` is record-header bit 10, `non_playable` is `ARMO BMDT` general flags `0x40`,
+  `fallout_equip_type` is `ETYP`; `ClassRecord` / `NpcRecord::fallout_services` come from `CLAS DATA` / `AIDT`;
+  `PlacedRef::merchant_container` is an `ACHR` `XMRC` (remapped); an `ALCH` with value 0, a full `ENIT` and the
+  no-auto-calc bit clear takes its effect count as value. All item labels except `OMOD` dispatch through one
+  `extract_records_with_modl_and_flags` walk (`dispatch_items.rs`).
 - **`LSCR`** (`parse_lscr`, header flags via `extract_records_with_flags`): `LNAM` stores
   grid **Y before X**; malformed known fields land in `malformed_fields` rather than
   producing an unrestricted screen; truncated fixed fields are safe and visible.
@@ -415,10 +425,17 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `merge_from` overlays a partial one on the record it overrides (`LctnRecord::overlaid_on` / `QustRecord::overlaid_on`;
   `2831d317a`, Refs #7275). Each inherits by its `carried` bits (QUST follows xEdit's member order; stages, objectives
   and aliases are carried or inherited whole), so a newly decoded top-level member needs a bit *and* an `overlaid_on`
-  arm or a partial override's value is dropped. The code marks the `LCTN` reading as inferred. #7275 closed (83a4eb7cf): partial
-  `CELL`, `DIAL` and `WRLD` overrides now inherit their omitted members by FormID before the child-record fold (xEdit
-  `Core/wbConflict.pas`, `vnfIsPartialForm`), and a grid-less exterior cell resolves to its earlier tile. `plugins.conflicts` marks them `[partial]`
-  (`FoldProvenance::is_partial`). Guards `a_partial_location_inherits_what_it_leaves_out`,
+  arm or a partial override's value is dropped. The code marks the `LCTN` reading as inferred. Partial `CELL`, `DIAL` and
+  `WRLD` overrides inherit too (#7275 closed, `83a4eb7cf`; xEdit `Core/wbConflict.pas`, `vnfIsPartialForm`) by a second
+  route: for FO4 and Starfield only (`carries_partial_fields`) `read_sub_records` records which sub-record tags the record
+  carried (`PartialFormPayloads`, `EsmIndex::partial_form_payloads`), and `merge_from` copies each omitted member from the
+  earlier record before the child-record fold (`inherit_partial_cell` / `inherit_partial_worldspace` in `cell/index.rs`, the
+  `DIAL` header block in `records/index.rs`). Those are hand-written tag → field lists, so a newly decoded `CELL`, `WRLD`
+  or `DIAL` header member with no row is cleared by a partial override. A grid-less partial exterior `CELL` is deferred
+  (`unkeyed_cells`) and resolved to its earlier tile by FormID, else dropped with a warning; any new post-walk pass over
+  cells must chain that map, as the navmesh drain and `spatial_units::normalize` do. A partial `WRLD` without `EDID` walks
+  under a private NUL-prefixed key until the fold takes the earlier key, and a renamed one moves its cell, persistent-cell
+  and climate buckets together. `plugins.conflicts` marks partial overrides `[partial]` (`FoldProvenance::is_partial`). Guards `a_partial_location_inherits_what_it_leaves_out`,
   `a_partial_quest_inherits_what_it_leaves_out`, `a_partial_location_override_inherits_and_is_marked`,
   `partial_cell_overrides_use_authored_members_and_fold_children`, `partial_world_and_gridless_exterior_cell_keep_their_children`,
   `partial_dialogue_inherits_omitted_topic_fields_and_merges_info`. `LCTN`'s Master
@@ -449,7 +466,11 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `decode_probe.rs` re-parses a rebuilt plugin with one tag removed at a time and compares `structural_digest` (moved here from the load-order tests), and
   `inspect decoded-subrecords` regenerates the file byte for byte. Hazards: a table entry for a tag no parser decodes drops that tag's bytes (the
   ignored `decoded_table_real_data.rs` lane fails first on it); a parser that gains or loses a decoded sub-record needs the table regenerated; a
-  game or record type with no entry keeps everything (errs toward keeping). Guards in `opaque.rs` (`a_read_record_keeps_only_the_undecoded_sub_records`,
+  game or record type with no entry keeps everything (errs toward keeping). The table gate had gone stale unrun, listing
+  `TREE` tags no parser decodes after `348201597`; `02ff9cc16` (#7533) regenerated it and added
+  `decoded_table_real_data` as its own step of the manual-only `parsers` job in `real-data-gates.yml` (no registered
+  runner; the workflow measured a 1.6 GB peak over six games). Compare `git log` of the table with the parser commits
+  after it: decodes added later (`648b5935e`, `5f8de22bd`, `f7da2b3d6`) did not regenerate it. Guards in `opaque.rs` (`a_read_record_keeps_only_the_undecoded_sub_records`,
   `a_skipped_record_is_kept_whole`, `the_store_keeps_each_carrier_of_a_form`) and `the_fold_holds_a_mods_undecoded_sub_records_and_not_the_masters`.
 - **Fold conformance gate** (`90a6770bd`): `docs/smoke-tests/lmc-fold-conformance.sh` runs the ignored `fold_conformance_tests.rs` dump of each installed
   game's official load order (plus `BYRO_FOLD_PROFILES`) and diffs it against `scripts/lmc-fold-oracle.py`, a raw read applying the last-carrier rule:
@@ -483,8 +504,9 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   inserting into `game_settings` directly leaves the linear-scan fallback (test fixtures only) serving.
   Top-level maps merge through `categories()`; `EsmCellIndex::merge_from` destructures
   exhaustively (#4904 — a `..` there is the regression that dropped `landscape_grasses`).
-  A CELL override's record fields come from the override **as parsed** — an omitted
-  sub-record is omitted on purpose (Update.esm drops `XCWT`, a DLC drops `XCRI`); only child
+  A non-partial CELL override's record fields come from the override **as parsed** — an omitted
+  sub-record is omitted on purpose (Update.esm drops `XCWT`, a DLC drops `XCRI`; FO4/Starfield
+  partial forms are the exception above); only child
   records (placements, landscape, navmeshes, pathgrids) and a missing EDID inherit from the
   base (`merge_cell_override`, exhaustive `CellData` destructure; `2fa227d72`, #6086, pinned by
   `cell_record_fields_come_from_the_winning_override` / `child_records_still_inherit_from_the_base`).
@@ -616,8 +638,14 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
   into the shared parse by `588c87bc4`, #6123; FO3's four "Use Land Data" children measured co-located with the Wasteland's LAND, `a9472103b`, #6089 — the real-data census fills 100–120 LAND-less cells; FO4's NukaWorld Market/Amphitheater and Goodneighbor "Use Land Data" children were added, 29 LAND-less content cells, `977936719`, #6464 — pinned by `use_land_data_children_inherit_on_the_measured_games_only`; Skyrim joined with #6594, 308 LAND-less cells over its seven Tamriel children, pinned by the ignored real-data `skyrim_use_land_data_children_inherit_tamriels_landscape`) fills a child's LAND-less cells from the nearest
   ancestor's LAND (`75b921cf4`, #5505). `XCLC` byte 8 is kept raw as `CellData.land_flags`
   (Hide Quad bits 0-3, FO4+ No Collision bits 4-7; `79477b4a3`, #6043) — like `grid`, a CELL
-  record field, so an override's value wins as parsed (#6086, Dim 4). An EDID-less `WRLD` clears the current-worldspace binding so its children are not
-  filed under the previous worldspace (`6f803356d`, #6047).
+  record field, so a non-partial override's value wins as parsed (#6086, Dim 4). An EDID-less `WRLD` clears the current-worldspace binding so its children are not
+  filed under the previous worldspace (`6f803356d`, #6047; an FO4/Starfield partial form is instead kept, Dim 4).
+- Oblivion `XCLC`-less exterior cells (`ff7af190c`, #7452): only a `CELL` under exterior block and sub-block (0, 0)
+  (`WorldCellScope::OriginSubBlock`) is indexed at tile (0, 0), with `CellData.grid` left `None` and only into a vacant
+  slot; every other grid-less, non-partial exterior cell is still skipped. In `merge_from` the inferred cell cannot displace a
+  different `CELL` with an authored grid, an authored one replaces it without inheriting its children, and a same-form
+  override keeps the base's grid and land flags. Guards `oblivion_authored_origin_wins_over_a_different_inferred_cell`,
+  `nested_xclc_less_cell_does_not_replace_worldspace_persistent_cell`; real data in `parse_rate_oblivion_esm` (ignored lane).
 - `parse_land_record`: quadrant/layer counts and splat rows are fixed-stride. An `ATXT`
   with no following `VTXT` must flush with `alpha: None` (`pending_atxt`, #4078;
   measured 14× on `Oblivion.esm`). `LTEX.GNAM` is an **array** of grasses, kept in
