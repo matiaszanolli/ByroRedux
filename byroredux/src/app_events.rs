@@ -1322,6 +1322,8 @@ impl ApplicationHandler for App {
         // modal native surface so it gets a visible cursor and world movement
         // cannot continue behind a slider or text field.
         if pressed_key == Some(KeyCode::F3) {
+            self.close_skyrim_console();
+            self.ui.console_fallback = false;
             let visible = if let Some(ui) = self.debug_ui.as_mut() {
                 ui.toggle();
                 ui.visible
@@ -1344,6 +1346,12 @@ impl ApplicationHandler for App {
             return;
         }
         let debug_overlay_open = self.debug_ui.as_ref().is_some_and(|ui| ui.visible);
+        if pressed_key == Some(KeyCode::Backquote)
+            && (!debug_overlay_open || self.ui.console_fallback)
+            && self.toggle_skyrim_console()
+        {
+            return;
+        }
         if debug_overlay_open
             && !matches!(event, WindowEvent::CloseRequested | WindowEvent::Resized(_))
         {

@@ -348,6 +348,11 @@ impl App {
         if def.name == "ContainerMenu" && (game == MenuGame::Skyrim || crate::scaleform_fo4_container::supported(&self.world)) {
             return Err("ui.open: activate a container to open ContainerMenu".into());
         }
+        if game == MenuGame::Skyrim && def.name == crate::scaleform_console::MENU
+            && let Some(path) = def.document.as_deref()
+        {
+            return self.open_skyrim_console(path);
+        }
         if def.name == NativeMenu::SleepWait.menu_name(game)
             && matches!(game, MenuGame::Skyrim | MenuGame::Fallout3NV | MenuGame::Oblivion)
         {
@@ -498,6 +503,10 @@ impl App {
         }
         match &entry.surface {
             MenuSurface::Movie { path, .. } => {
+                if self.ui.console_movie.is_some() && entry.name == crate::scaleform_console::MENU {
+                    self.close_skyrim_console();
+                    return Ok(format!("ui.close: {} closed result={verdict}", entry.name));
+                }
                 let manager = self.ui.manager.as_ref().ok_or("ui.close: no movie stack")?;
                 let menu = manager.layers().iter().find(|layer| layer.path() == path).map(|layer| layer.menu_name().to_owned());
                 if self.ui.skyrim_items.as_ref().is_some_and(|items| Some(items.layer.as_str()) == menu.as_deref()) {
@@ -514,8 +523,12 @@ impl App {
                 crate::notifications::answer_message_box(&self.world, choice);
             }
             MenuSurface::Native { page } if page == NativeMenu::Console.page() => {
+                let fallback = std::mem::take(&mut self.ui.console_fallback);
                 if let Some(ui) = self.debug_ui.as_mut() {
                     ui.set_visible(false);
+                }
+                if fallback {
+                    self.capture_world_input();
                 }
             }
             MenuSurface::Native { page } if [NativeMenu::Hud.page(), NativeMenu::Loading.page()].contains(&page.as_str()) => {

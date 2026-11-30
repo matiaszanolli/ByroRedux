@@ -349,6 +349,7 @@ impl App {
                 ui.set_visible(visible);
             }
         self.present_modal_pages();
+        self.step_skyrim_console();
         // M48 Phase 1 — UI extent, the console's ui.open / ui.close, the registry.
         self.step_loading_movie();
         self.step_loading_document();

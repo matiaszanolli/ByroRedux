@@ -287,7 +287,7 @@ impl App {
 }
 
 /// The movies the engine feeds (S1): the HUD driver's, and the drivers above.
-const FED_MOVIES: [&str; 5] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu", crate::scaleform_rest::MENU, crate::scaleform_loading::MENU];
+const FED_MOVIES: [&str; 6] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu", crate::scaleform_rest::MENU, crate::scaleform_loading::MENU, crate::scaleform_console::MENU];
 /// Documents fed on both MenuXml tracks, by `MenuMode` code.
 const FED_DOCUMENTS: [u32; 3] = [1004, crate::menuxml_message::MESSAGE_MENU_CODE, crate::menuxml_dialogue::DIALOGUE_MENU_CODE];
 /// The native pages the engine opens from a game action or the player (S3); barter needs the
@@ -370,7 +370,7 @@ mod tests {
     #[test]
     fn wave_one_menu_surface_coverage_is_the_published_one() {
         let skyrim = surface_coverage(&MenuRegistry::new(MenuGame::Skyrim), true, false);
-        assert_eq!(skyrim, SurfaceCoverage { movie: 26, movie_fed: 8, document: 0, native: 2, absent: 18 });
+        assert_eq!(skyrim, SurfaceCoverage { movie: 26, movie_fed: 9, document: 0, native: 2, absent: 18 });
         assert_eq!(skyrim.covered(), (28, 46));
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), true, false);
         assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 10, native: 5, absent: 34 });

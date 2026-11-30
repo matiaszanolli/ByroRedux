@@ -44,6 +44,8 @@ pub(crate) struct UiState {
     /// M48 Q1 — the script message box on the game's own movie (S1, Skyrim), when open.
     pub(crate) message_box_movie: Option<crate::scaleform_messagebox::MessageBoxMovie>,
     pub(crate) rest_movie: Option<crate::scaleform_rest::RestMovie>,
+    pub(crate) console_movie: Option<crate::scaleform_console::ConsoleMovie>,
+    pub(crate) console_fallback: bool,
     pub(crate) loading_movie: Option<crate::scaleform_loading::LoadingMovie>,
     pub(crate) return_to_fallout_pause: bool,
     /// Per movie layer a driver serves (the dialogue and message box movies), the host calls the

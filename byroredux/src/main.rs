@@ -105,6 +105,7 @@ mod scene;
 mod scene_import_cache;
 #[cfg(test)]
 mod scheduler_access_tests;
+mod scaleform_console;
 mod scaleform_dialogue;
 mod scaleform_fo4_container;
 mod scaleform_items;
@@ -1436,6 +1437,12 @@ impl App {
             window_size,
             ui_size,
             |event| {
+                if let Some(movie) = self.ui.console_movie.as_mut()
+                    && ui_manager.input_owner() == Some(movie.layer.as_str())
+                    && let Some(layer) = ui_manager.layer_mut(&movie.layer)
+                {
+                    movie.observe_input(layer, &event);
+                }
                 if let Some(movie) = self.ui.rest_movie.as_ref()
                     && ui_manager.input_owner() == Some(movie.layer.as_str())
                     && let Some(layer) = ui_manager.layer_mut(&movie.layer)
