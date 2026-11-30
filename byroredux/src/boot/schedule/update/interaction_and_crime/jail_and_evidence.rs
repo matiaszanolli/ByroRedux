@@ -43,6 +43,7 @@ pub(super) fn register_jail_and_evidence_systems(scheduler: &mut Scheduler) {
             .reads_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
             .reads::<byroredux_core::ecs::components::FormIdComponent>()
             .reads_resource::<byroredux_core::form_id::FormIdPool>()
+            .writes_resource::<byroredux_core::ecs::resources::ItemInstancePool>()
             .writes::<byroredux_core::ecs::components::Inventory>(),
     );
 }

@@ -118,14 +118,14 @@ impl ReferenceState {
     }
 }
 
-/// Put `count` of `item` into the inventory of the placed reference `reference` (a global FormID),
-/// resident or not: a loaded reference gets them directly; one whose cell is not loaded has them
+/// Put `count` of `item`, with the `state` those copies had, into the inventory of the placed reference
+/// `reference` (a global FormID), resident or not: a loaded reference gets them directly; one whose cell is not loaded has them
 /// added to its parked inventory — or a new parked row holding just them, so the caller must only
 /// target a container whose authored contents are empty (the row replaces the authored inventory
 /// at respawn). `false` when the reference can be neither found nor parked.
-pub(crate) fn deposit_into_reference(world: &World, reference: u32, item: u32, count: u32) -> bool {
+pub(crate) fn deposit_into_reference(world: &World, reference: u32, item: u32, count: u32, state: Option<&ItemInstance>) -> bool {
     if let Some(entity) = byroredux_scripting::condition::resolve_entity_by_global_form_id(world, reference) {
-        byroredux_scripting::add_items(world, entity, item, count);
+        byroredux_scripting::add_items_with_state(world, entity, item, count, state);
         return true;
     }
     let Some(pair) = world
@@ -138,9 +138,13 @@ pub(crate) fn deposit_into_reference(world: &World, reference: u32, item: u32, c
         return false;
     };
     let stacks = store.rows.entry(pair).or_insert_with(ReferenceState::blank).inventory.get_or_insert_with(Vec::new);
-    match stacks.iter_mut().find(|stack| stack.base_form_id == item && stack.instance.is_none()) {
+    // Only plain copies fold into a plain row: copies with state keep a row of their own.
+    let plain = stacks
+        .iter_mut()
+        .find(|stack| state.is_none() && stack.base_form_id == item && stack.instance.is_none());
+    match plain {
         Some(stack) => stack.count = stack.count.saturating_add(count),
-        None => stacks.push(StoredStack { base_form_id: item, count, instance: None }),
+        None => stacks.push(StoredStack { base_form_id: item, count, instance: state.cloned() }),
     }
     true
 }
@@ -1774,9 +1778,9 @@ mod tests {
         const CHEST: u32 = 0x0003_0001;
 
         // Not resident: the row holds them, merged by item.
-        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 3));
-        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 2));
-        assert!(deposit_into_reference(&world, CHEST, 0xBBBB, 1));
+        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 3, None));
+        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 2, None));
+        assert!(deposit_into_reference(&world, CHEST, 0xBBBB, 1, None));
         // The chest's cell loads: its authored (empty) inventory is replaced by the parked one.
         let chest = reference(&mut world, "Oblivion.esm", CHEST);
         world.insert(chest, Inventory::new());
@@ -1786,13 +1790,49 @@ mod tests {
 
         // Resident: straight into the inventory.
         world.insert_resource(byroredux_core::ecs::resources::ItemInstancePool::new());
-        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 4));
+        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 4, None));
         let aaaa = world.get::<Inventory>(chest).unwrap().count_of(0xAAAA);
         assert_eq!(aaaa, 9);
 
         // No load order, no way to name the reference.
         world.remove_resource::<GlobalFormIdResolver>();
-        assert!(!deposit_into_reference(&world, 0x0009_9999, 0xAAAA, 1));
+        assert!(!deposit_into_reference(&world, 0x0009_9999, 0xAAAA, 1, None));
+    }
+
+    /// #7561 — confiscated goods keep their state in the chest, whether the delivery system reaches a parked or
+    /// a resident one, and a plain deposit does not fold into a row that carries state.
+    #[test]
+    fn deposited_goods_keep_their_state_in_a_parked_and_a_resident_chest() {
+        use super::super::load_order::{GlobalFormIdResolver, LoadOrder};
+        use byroredux_scripting::jail::{EvidenceDeposit, PendingEvidenceDeposits};
+        const CHEST: u32 = 0x0003_0001;
+        let mut world = world();
+        world.register::<Inventory>();
+        world.insert_resource(GlobalFormIdResolver::from_load_order(&LoadOrder::new(
+            vec!["Oblivion.esm".into()],
+            vec![byroredux_plugin::esm::reader::GlobalSlot::Regular(0)],
+        )));
+        let worn = ItemInstance { condition: Some(0.4), ..Default::default() };
+        let held = |world: &World, chest: EntityId| -> Vec<(u32, Option<ItemInstance>)> {
+            let pool = world.resource::<ItemInstancePool>();
+            let inventory = world.get::<Inventory>(chest).unwrap();
+            inventory.items.iter().map(|stack| (stack.count, stack.instance.map(|id| pool.get(id).unwrap().clone()))).collect()
+        };
+
+        // Parked: the state waits in the row and arrives with the cell.
+        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 1, Some(&worn)));
+        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 3, None));
+        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 2, None));
+        let chest = reference(&mut world, "Oblivion.esm", CHEST);
+        world.insert(chest, Inventory::new());
+        assert!(restore(&mut world, chest));
+        assert_eq!(held(&world, chest), vec![(1, Some(worn.clone())), (5, None)]);
+
+        // Resident, through the delivery system.
+        world.insert_resource(PendingEvidenceDeposits(vec![EvidenceDeposit { chest: CHEST, item: 0xAAAA, count: 1, state: Some(worn.clone()) }]));
+        crate::crime::evidence_deposit_system(&world, 0.0);
+        assert_eq!(held(&world, chest), vec![(1, Some(worn.clone())), (5, None), (1, Some(worn.clone()))]);
+        assert_eq!(world.resource::<ItemInstancePool>().live_count(), 2, "each row has its own slot");
     }
 
     #[test]

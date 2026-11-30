@@ -396,7 +396,7 @@ mod evidence_tests {
     #[test]
     fn an_unreachable_chest_leaves_the_goods_in_the_evidence() {
         let mut world = World::new();
-        world.insert_resource(PendingEvidenceDeposits(vec![EvidenceDeposit { chest: 0xC0FFEE, item: 0xAAAA, count: 3 }]));
+        world.insert_resource(PendingEvidenceDeposits(vec![EvidenceDeposit { chest: 0xC0FFEE, item: 0xAAAA, count: 3, state: None }]));
         let mut ledger = ObScriptLedger::default();
         ledger.note_stolen(0xAAAA, 3);
         ledger.confiscate(0xAAAA, 3);
@@ -817,7 +817,7 @@ pub(crate) fn evidence_deposit_system(world: &World, _dt: f32) {
         _ => return,
     };
     for deposit in deposits {
-        if crate::cell_loader::reference_state::deposit_into_reference(world, deposit.chest, deposit.item, deposit.count) {
+        if crate::cell_loader::reference_state::deposit_into_reference(world, deposit.chest, deposit.item, deposit.count, deposit.state.as_ref()) {
             if let Some(mut ledger) = world.try_resource_mut::<ObScriptLedger>() {
                 ledger.release_evidence(deposit.item, deposit.count);
             }

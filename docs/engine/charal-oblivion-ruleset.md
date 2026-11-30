@@ -1540,8 +1540,10 @@ GMSTs overriding the defaults, consumed by `byroredux/src/crime.rs`.
   author no contents of their own), whether or not that cell is loaded: a
   loaded chest receives them directly, an unloaded one has them added to its
   parked inventory (`reference_state::deposit_into_reference`), and the ledger's
-  `evidence` holds them until they arrive. Not built: the skill loss for time
-  served (UESP names no rule for which skill).
+  `evidence` holds them until they arrive. The goods arrive with the
+  improvement quality and condition they had on the player; `evidence` itself
+  is a count. Not built: the skill loss for time served (UESP names no rule for
+  which skill).
 - Assault is charged once per victim (the original turns the victim
   hostile; a hostile victim is self-defence). A kill in one blow is only a
   murder. "Non-hostile" is the hostility pass's own judgement plus not

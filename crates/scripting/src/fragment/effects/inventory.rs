@@ -416,6 +416,23 @@ pub fn add_items(world: &World, container: EntityId, item_form_id: u32, count: u
         }
         return;
     }
+    add_stack(world, container, ItemStack::new(item_form_id, count));
+}
+
+/// [`add_items`] for copies that are leaving another inventory, with the `state` they had there (#7561):
+/// they arrive with that state in a pool slot of their own. Nothing is resolved as a leveled list when
+/// there is state to carry, since a held item is never one.
+pub fn add_items_with_state(world: &World, container: EntityId, item_form_id: u32, count: u32, state: Option<&ItemInstance>) {
+    let Some(state) = state.filter(|_| count != 0) else {
+        return add_items(world, container, item_form_id, count);
+    };
+    let instance = world.try_resource_mut::<ItemInstancePool>().map(|mut pool| pool.allocate(state.clone()));
+    add_stack(world, container, ItemStack { instance, ..ItemStack::new(item_form_id, count) });
+}
+
+/// Put `stack` into `container`'s inventory and announce it.
+fn add_stack(world: &World, container: EntityId, stack: ItemStack) {
+    let (item_form_id, count) = (stack.base_form_id, stack.count);
     let Some(mut inventories) = world.query_mut::<Inventory>() else {
         log::debug!("fragment AddItem skipped: Inventory component never registered");
         return;
@@ -428,7 +445,7 @@ pub fn add_items(world: &World, container: EntityId, item_form_id: u32, count: u
     inventories
         .get_mut(container)
         .expect("just present or inserted above")
-        .add(ItemStack::new(item_form_id, count));
+        .add(stack);
     drop(inventories);
     // `OnItemAdded` sees a scripted add like any other (M47.2).
     crate::emit_item_transfers(

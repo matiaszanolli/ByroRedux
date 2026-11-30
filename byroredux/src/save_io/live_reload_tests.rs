@@ -1095,6 +1095,7 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
         chest: 0xC4E57,
         item: 0xF,
         count: 3,
+        state: None,
     }]));
     // #6508 — an F9 taken inside VATS must not bring the loaded session up frozen on stale entity ids.
     let stale_part = crate::components::VatsTargetPart {

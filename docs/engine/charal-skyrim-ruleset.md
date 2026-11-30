@@ -913,7 +913,8 @@ profile, `FactionCrime` parsed from the `FACT` Crime tab
   higher." `CrimeModel::max_sentence_days` (#6757), `Some(7.0)` on Skyrim and
   `None` on Oblivion (uncapped); read by `SendPlayerToJail`'s `JailSentence`.
 - **Jail, built.** `Faction.SendPlayerToJail` (#6569, #6573) sends the player
-  to the faction's `JAIL` exterior marker, moves the held goods into its `PLCN`
+  to the faction's `JAIL` exterior marker, moves the held goods, each with its
+  improvement quality and condition, into its `PLCN`
   container, raises the Story Manager's arrest event and starts a
   `JailSentence`; `serve_sentence` advances the clock (`crates/scripting/src/jail.rs`).
 - **Not built.** Skyrim's guards (the `IsGuardFaction` arrest / kill AI and
