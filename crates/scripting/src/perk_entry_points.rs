@@ -1255,7 +1255,7 @@ mod bodies;
 mod catalog;
 mod gates;
 pub use catalog::{hook, hooks, Hook, HookState, UNCLASSIFIED};
-pub use gates::{plan_take_perk, PerkRefusal, PerkTake};
+pub use gates::{plan_take_perk, plan_take_perk_with_skill_increases, PerkRefusal, PerkTake};
 pub use activate::{compose_activate_choices, run_activate_choice, ActivateChoiceOffer, ActivateChoiceRun, PerkActivateChoice};
 pub use bodies::{perk_body_system, reconcile_perk_bodies, PerkBodyState};
 

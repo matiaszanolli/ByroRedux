@@ -157,6 +157,7 @@
 mod catalog;
 mod context;
 mod eval;
+pub(crate) use eval::first_failing_condition_with_skill_increases;
 mod requirement;
 
 pub use catalog::ConditionFunction;

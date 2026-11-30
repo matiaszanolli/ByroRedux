@@ -1233,8 +1233,8 @@ pub(crate) fn grant_experience(world: &World, player: EntityId, xp: u32) {
         rewards.perk_points,
         rewards.pool_picks
     );
-    // Banked points can only be spent from the `levelup` console command
-    // today, so say what is waiting.
+    // Report what is banked. The Fallout menu reads these same rewards once
+    // gameplay can hand over input.
     let (skill_points, perk_points, pool_total) =
         (rewards.skill_points, rewards.perk_points, rewards.pool_picks);
     if granted.0 > 0.0 {

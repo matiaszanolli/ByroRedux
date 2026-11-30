@@ -349,6 +349,7 @@ impl App {
                 ui.set_visible(visible);
             }
         self.present_modal_pages();
+        self.step_fallout_level_up();
         self.step_skyrim_console();
         // M48 Phase 1 — UI extent, the console's ui.open / ui.close, the registry.
         self.step_loading_movie();
@@ -358,6 +359,7 @@ impl App {
             document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some()
         });
         let items_menu_open = document_items_open || self.ui.skyrim_items.is_some() || self.ui.fo4_container.is_some();
+        let level_up_open = self.ui.menu_documents.iter().any(|document| document.fallout_level_up.is_some());
         let pause_open = self.ui.menu_documents.iter().any(|document| document.name == crate::menuxml_pause::MENU);
         let mut snapshot = if self
             .debug_ui
@@ -403,24 +405,12 @@ impl App {
         {
             snapshot.game.loading_tip = self.loading_screen.tip().map(str::to_owned);
         }
-        if self.loading_screen.active() || items_menu_open || pause_open {
+        if self.loading_screen.active() || items_menu_open || pause_open || level_up_open {
             strip_gameplay_hud(&mut snapshot, &mut self.ui.objective_hud_cache);
             snapshot.game.interaction_prompt = None;
         }
 
-        // #5153 — objective journal transitions (a stage fragment's
-        // SetObjectiveDisplayed/Completed) announce themselves the same way
-        // save/pickup/unlock feedback does, ahead of the frame's own queued
-        // messages so a completion + new-objective pair reads in order.
-        let objective_messages = crate::objectives::drain_transition_notifications(&self.world);
-        let mut player_messages = crate::notifications::drain(&self.world);
-        if !objective_messages.is_empty() {
-            player_messages.splice(..0, objective_messages);
-        }
-        if let Some(ui) = self.debug_ui.as_mut()
-            && !player_messages.is_empty() {
-                ui.push_player_message(player_messages.join("\n"));
-            }
+        self.present_player_messages(level_up_open);
 
         let (egui_frame, outputs) =
             if let (Some(ref mut ui), Some(win)) = (self.debug_ui.as_mut(), self.window.as_ref()) {
@@ -652,7 +642,7 @@ impl App {
                 vec![movie]
             } else if loading && loading_layer.is_none() {
                 self.loading_screen.texture().into_iter().collect()
-            } else if !loading && (document_items_open || pause_open) {
+            } else if !loading && (document_items_open || pause_open || level_up_open) {
                 Vec::new()
             } else if !loading && self.ui.hud.is_some() {
                 // Read the control resource before mutably borrowing the
@@ -1024,6 +1014,28 @@ impl App {
         // M51 PTR-VAL-004 — `--export-mitsuba DIR`, once a frame has rendered.
         self.advance_mitsuba_export();
         self.sample_bench_rt_tier(); // M-LIGHT RLT-PERF-005
+    }
+
+    /// Put objective transitions ahead of other notifications (#5153).
+    /// While Fallout's level-up menu is open, retain them in the console
+    /// so the XP and reward notices leave the menu's first row visible.
+    fn present_player_messages(&mut self, level_up_open: bool) {
+        let objective_messages = crate::objectives::drain_transition_notifications(&self.world);
+        let mut player_messages = crate::notifications::drain(&self.world);
+        if !objective_messages.is_empty() {
+            player_messages.splice(..0, objective_messages);
+        }
+        if let Some(ui) = self.debug_ui.as_mut()
+            && !player_messages.is_empty()
+        {
+            if level_up_open {
+                for line in player_messages {
+                    ui.push_console_line(line);
+                }
+            } else {
+                ui.push_player_message(player_messages.join("\n"));
+            }
+        }
     }
 
     /// The pause menu's Quit, taken mid-frame: the egui frame built this

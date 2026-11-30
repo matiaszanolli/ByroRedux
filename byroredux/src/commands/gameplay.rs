@@ -645,7 +645,7 @@ mod tests {
     }
 }
 
-/// M47.2 — `levelup` — the Fallout/Skyrim level-up menu's work, until a menu exists for it: show
+/// M47.2 — `levelup` — the console route to the Fallout/Skyrim level-up rules: show
 /// the player's banked level-up rewards, spend skill points on a skill of the
 /// game's roster (one point raises it one, never past 100 — the Fallout
 /// level-up menu's cap), or spend a perk point on a perk rank (the record's playable flag, minimum level and level-up
@@ -746,16 +746,8 @@ impl ConsoleCommand for LevelUpCommand {
                 else {
                     return CommandOutput::error("levelup: the skill has no actor value");
                 };
-                let current = byroredux_scripting::condition::evaluate_function(
-                    byroredux_scripting::condition::ConditionFunction::GetActorValue,
-                    &byroredux_plugin::esm::records::condition::Condition {
-                        param_1: avif,
-                        ..Default::default()
-                    },
-                    player,
-                    world,
-                );
-                let room = (100.0 - current).max(0.0).floor() as u32;
+                let current = crate::level_up::skill_value(world, player, avif);
+                let room = crate::level_up::skill_room(current);
                 let spend = points.min(rewards.skill_points).min(room);
                 if spend == 0 {
                     return CommandOutput::error(format!(
@@ -771,8 +763,7 @@ impl ConsoleCommand for LevelUpCommand {
                 let Some(values) = value_query.get_mut(player) else {
                     return CommandOutput::error("levelup: player has no actor values");
                 };
-                let base = values.get_base(avif).map_or(0.0, |value| value.base);
-                values.set_base(avif, base + spend as f32);
+                crate::level_up::increase_skill(values, avif, spend);
                 drop(value_query);
                 if let Some(mut stored) = world.query_mut::<LevelUpPoints>()
                     && let Some(stored) = stored.get_mut(player) {
@@ -809,14 +800,8 @@ impl ConsoleCommand for LevelUpCommand {
                         perks.insert(player, Perks::default());
                     }
                     let owned = perks.get_mut(player).expect("present or inserted");
-                    if !owned.try_set_rank(take.perk, take.rank, take.max_rank) {
-                        return CommandOutput::error(format!(
-                            "levelup: perk {:08X} rejected rank {} (maximum {})",
-                            take.perk, take.rank, take.max_rank
-                        ));
-                    }
-                    if let Some(previous) = take.replaces {
-                        owned.remove(previous);
+                    if let Err(reason) = crate::level_up::apply_perk(owned, take) {
+                        return CommandOutput::error(format!("levelup: {reason}"));
                     }
                 }
                 let (perk, rank) = (take.perk, take.rank);

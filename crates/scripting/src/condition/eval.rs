@@ -29,6 +29,15 @@ use super::context::ConditionContext;
 /// Returns the boolean result. Used internally by [`evaluate`]; exposed
 /// for tests + diagnostic dumps.
 pub fn evaluate_condition(condition: &Condition, world: &World, ctx: &ConditionContext) -> bool {
+    evaluate_condition_with_skill_increases(condition, world, ctx, &[])
+}
+
+fn evaluate_condition_with_skill_increases(
+    condition: &Condition,
+    world: &World,
+    ctx: &ConditionContext,
+    skill_increases: &[(u32, f32)],
+) -> bool {
     // Resolve Run-On to a concrete entity. `None` → condition fails
     // (Bethesda: "missing reference fails the predicate").
     let Some(entity) = ctx.resolve(condition.run_on, condition, world) else {
@@ -57,9 +66,19 @@ pub fn evaluate_condition(condition: &Condition, world: &World, ctx: &ConditionC
         evaluate_function(function, condition, entity, world)
     };
 
+    // A staged base-skill increase affects every direct value view of that skill.
+    let increase = if entity == ctx.subject && !skill_increases.is_empty()
+        && matches!(function, ConditionFunction::GetActorValue | ConditionFunction::GetBaseActorValue | ConditionFunction::GetPermanentActorValue)
+    {
+        crate::actor_value_names::condition_actor_value_form(world, condition.param_1)
+            .and_then(|avif| skill_increases.iter().find(|(skill, _)| *skill == avif))
+            .map_or(0.0, |(_, increase)| *increase)
+    } else {
+        0.0
+    };
     condition
         .comparator
-        .apply(function_result, comparand_value(condition, world))
+        .apply(function_result + increase, comparand_value(condition, world))
 }
 
 /// The function CTDA `index` names in the loaded game (Oblivion's own
@@ -790,8 +809,19 @@ pub fn evaluate(conditions: &ConditionList, world: &World, ctx: &ConditionContex
 /// level-up gate, PERK-GATE-001): the first member of the first OR block that no member satisfies.
 /// `None` when the list passes (or is empty).
 pub fn first_failing_condition(conditions: &ConditionList, world: &World, ctx: &ConditionContext) -> Option<usize> {
+    first_failing_condition_with_skill_increases(conditions, world, ctx, &[])
+}
+
+pub(crate) fn first_failing_condition_with_skill_increases(
+    conditions: &ConditionList,
+    world: &World,
+    ctx: &ConditionContext,
+    skill_increases: &[(u32, f32)],
+) -> Option<usize> {
     or_blocks(conditions).find_map(|block| {
-        let passes = conditions[block.clone()].iter().any(|condition| evaluate_condition(condition, world, ctx));
+        let passes = conditions[block.clone()].iter().any(|condition| {
+            evaluate_condition_with_skill_increases(condition, world, ctx, skill_increases)
+        });
         (!passes).then(|| *block.start())
     })
 }

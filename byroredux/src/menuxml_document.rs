@@ -30,6 +30,7 @@ pub(crate) struct MenuDocument {
     pub(crate) fallout_container: Option<crate::menuxml_container::ContainerInput>,
     pub(crate) item_quantity: Option<crate::menuxml_quantity::QuantityInput>,
     pub(crate) fallout_barter: Option<crate::menuxml_barter::BarterInput>,
+    pub(crate) fallout_level_up: Option<crate::menuxml_level_up::LevelUpMenu>,
     pub(crate) loading_spinner: Option<crate::menuxml_loading::Spinner>,
     assets: HudAssets,
     texture: u32,
@@ -51,6 +52,8 @@ impl MenuDocument {
         let (w, h) = match code {
             crate::menuxml_pause::DOCUMENT_CODE if name == crate::menuxml_pause::MENU =>
                 crate::menuxml_pause::CANVAS,
+            crate::menuxml_level_up::CODE if assets.profile.menu.label != "Oblivion" =>
+                crate::menuxml_level_up::CANVAS,
             crate::menuxml_rest::SLEEP_WAIT_CODE
                 if matches!(assets.profile.menu.label, "Fallout 3" | "Fallout: New Vegas") =>
             {
@@ -77,7 +80,7 @@ impl MenuDocument {
     }
 
     fn with(code: u32, name: String, document: String, renderer: MenuRenderer, assets: HudAssets, texture: u32, (width, height): (u32, u32)) -> Self {
-        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, fallout_barter: None, loading_spinner: None, assets, texture, width, height, upload_buffer: Framebuffer { width, height, pixels: Vec::new() }, dirty: true }
+        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, fallout_barter: None, fallout_level_up: None, loading_spinner: None, assets, texture, width, height, upload_buffer: Framebuffer { width, height, pixels: Vec::new() }, dirty: true }
     }
 
     /// A document with no GPU texture, for the corpus tests.

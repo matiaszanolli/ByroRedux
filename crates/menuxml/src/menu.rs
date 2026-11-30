@@ -593,6 +593,11 @@ impl MenuRenderer {
         self.doc.name_index.get(&name.to_lowercase()).copied()
     }
 
+    /// The parent of a hit tile, including a child in an instantiated row.
+    pub fn parent_tile(&self, tile: usize) -> Option<usize> {
+        self.doc.tiles.get(tile)?.parent
+    }
+
     /// Move a named tile into another tile's layout and draw order.
     pub fn reparent_tile(&mut self, name: &str, parent_name: &str) -> bool {
         let Some(tile) = self.tile(name) else { return false };

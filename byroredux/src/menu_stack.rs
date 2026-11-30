@@ -353,6 +353,10 @@ impl App {
         {
             return self.open_skyrim_console(path);
         }
+        if game == MenuGame::Fallout3NV && def.name == crate::menuxml_level_up::MENU {
+            self.open_fallout_level_up().map_err(|reason| format!("ui.open: {reason}"))?;
+            return Ok(format!("ui.open: {} opened as menuxml", def.name));
+        }
         if def.name == NativeMenu::SleepWait.menu_name(game)
             && matches!(game, MenuGame::Skyrim | MenuGame::Fallout3NV | MenuGame::Oblivion)
         {
@@ -543,6 +547,13 @@ impl App {
             MenuSurface::Native { .. } => self.resume_from_game_menu(),
             MenuSurface::MenuXml { .. } if entry.name == crate::menuxml_pause::MENU => {
                 self.close_menu_document(crate::menuxml_pause::DOCUMENT_CODE);
+            }
+            MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_level_up::CODE) => {
+                if result == MenuResult::Accept {
+                    self.accept_fallout_level_up().map_err(|reason| format!("ui.close: {reason}"))?;
+                    return Ok(format!("ui.close: {} accepted the current page", entry.name));
+                }
+                self.cancel_fallout_level_up();
             }
             // The message box and dialogue documents (Phase 4) close as their native pages do.
             MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_message::MESSAGE_MENU_CODE) => {

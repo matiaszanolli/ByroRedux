@@ -78,6 +78,7 @@ mod menu_stack;
 mod menu_xml_input;
 mod menu_drivers;
 mod book_menu;
+mod level_up;
 mod menuxml_dialogue;
 mod menuxml_barter;
 mod menuxml_container;
@@ -90,6 +91,7 @@ mod oblivion_dialogue_ui;
 mod oblivion_rest;
 mod menuxml_message;
 mod menuxml_loading;
+mod menuxml_level_up;
 mod menuxml_pause;
 mod name_lookup;
 mod npc_spawn;
@@ -1381,11 +1383,13 @@ impl App {
             let mut selection_changed = false;
             let mut rest_action = None;
             let dispatch = ui_input::dispatch_window_event(event, &mut self.ui.input_state, window_size, extent, |event| {
-                if crate::menuxml_rest::is_rest_document(document.code) {
+                if document.fallout_level_up.is_none() && crate::menuxml_rest::is_rest_document(document.code) {
                     rest_action = crate::menuxml_rest::direct_input(document, &event).or(rest_action);
                 }
                 let handled = if document.name == crate::menuxml_pause::MENU {
                     crate::menuxml_pause::route(document, &event)
+                } else if let Some(level_up) = document.fallout_level_up.as_mut() {
+                    level_up.route(&mut document.renderer, &event)
                 } else if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
                     dialogue.route(&mut document.renderer, &event)
                 } else if let Some(items) = document.oblivion_items.as_mut() {

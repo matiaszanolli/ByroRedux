@@ -309,7 +309,9 @@ impl crate::App {
     pub(crate) fn close_rest_surface(&mut self) {
         self.close_skyrim_rest_movie();
         self.close_menu_document(SLEEP_WAIT_CODE);
-        self.close_menu_document(LEVEL_UP_CODE);
+        if self.menu_document_mut(LEVEL_UP_CODE).is_some_and(|doc| doc.fallout_level_up.is_none()) {
+            self.close_menu_document(LEVEL_UP_CODE);
+        }
         if let Some(ui) = self.debug_ui.as_mut()
             && ui.rest_menu_visible()
         {
@@ -324,6 +326,7 @@ impl crate::App {
         for code in [SLEEP_WAIT_CODE, LEVEL_UP_CODE] {
             let activations = self
                 .menu_document_mut(code)
+                .filter(|document| document.fallout_level_up.is_none())
                 .map(|document| document.renderer.take_activations())
                 .unwrap_or_default();
             for action in activations.iter().filter_map(action_of) {
@@ -341,7 +344,7 @@ impl crate::App {
             self.ui
                 .menu_documents
                 .iter()
-                .any(|document| !is_rest_document(document.code))
+                .any(|document| document.fallout_level_up.is_some() || !is_rest_document(document.code))
                 || self
                     .ui
                     .manager

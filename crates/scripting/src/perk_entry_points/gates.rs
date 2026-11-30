@@ -21,7 +21,7 @@ use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 
 use super::{PerkEntryTable, PerkGateRecord};
-use crate::condition::{first_failing_condition, function_of, is_modeled, ConditionContext};
+use crate::condition::{first_failing_condition_with_skill_increases, function_of, is_modeled, ConditionContext};
 
 /// Why the player may not take a perk.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +74,16 @@ pub struct PerkTake {
 
 /// The plan for the player taking `perk` at the level-up menu, or the first gate that refuses it.
 pub fn plan_take_perk(world: &World, player: EntityId, perk: u32) -> Result<PerkTake, PerkRefusal> {
+    plan_take_perk_with_skill_increases(world, player, perk, &[])
+}
+
+/// Check perk eligibility with the player's draft skill allocations.
+pub fn plan_take_perk_with_skill_increases(
+    world: &World,
+    player: EntityId,
+    perk: u32,
+    skill_increases: &[(u32, f32)],
+) -> Result<PerkTake, PerkRefusal> {
     // Everything read from the table is copied out before the evaluator takes its own locks.
     let (held_rank, record, chain_next, max_rank) = {
         let table = world.try_resource::<PerkEntryTable>().ok_or(PerkRefusal::NoTable)?;
@@ -93,7 +103,7 @@ pub fn plan_take_perk(world: &World, player: EntityId, perk: u32) -> Result<Perk
         if next.level < record.level || held_next {
             return Err(PerkRefusal::AtLastRank { perk });
         }
-        check_record(world, player, next_perk, &next)?;
+        check_record(world, player, next_perk, &next, skill_increases)?;
         return Ok(PerkTake { perk: next_perk, rank: 1, replaces: Some(perk), max_rank: next_max });
     }
 
@@ -101,12 +111,12 @@ pub fn plan_take_perk(world: &World, player: EntityId, perk: u32) -> Result<Perk
     if rank > max_rank {
         return Err(PerkRefusal::AtMaxRank { perk, max_rank });
     }
-    check_record(world, player, perk, &record)?;
+    check_record(world, player, perk, &record, skill_increases)?;
     Ok(PerkTake { perk, rank, replaces: None, max_rank })
 }
 
 /// PERK-GATE-003, -002, -001 in that order, for one record.
-fn check_record(world: &World, player: EntityId, perk: u32, record: &PerkGateRecord) -> Result<(), PerkRefusal> {
+fn check_record(world: &World, player: EntityId, perk: u32, record: &PerkGateRecord, skill_increases: &[(u32, f32)]) -> Result<(), PerkRefusal> {
     if !record.playable {
         return Err(PerkRefusal::NotPlayable(perk));
     }
@@ -120,7 +130,7 @@ fn check_record(world: &World, player: EntityId, perk: u32, record: &PerkGateRec
         return Err(refusal_for(world, perk, condition.function_index, false));
     }
     let ctx = ConditionContext::for_subject(player);
-    if let Some(at) = first_failing_condition(&record.conditions, world, &ctx) {
+    if let Some(at) = first_failing_condition_with_skill_increases(&record.conditions, world, &ctx, skill_increases) {
         return Err(refusal_for(world, perk, record.conditions[at].function_index, true));
     }
     Ok(())
