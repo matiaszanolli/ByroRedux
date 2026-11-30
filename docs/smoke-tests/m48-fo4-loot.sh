@@ -3,11 +3,6 @@
 set -euo pipefail
 
 script="$(realpath "${BASH_SOURCE[0]}")"
-if [[ "${BYRO_SMOKE_FO4_LOOT_X11:-}" != 1 ]]; then
-    exec env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u XDG_SESSION_TYPE BYRO_SMOKE_FO4_LOOT_X11=1 \
-        xvfb-run -a -s '-screen 0 1600x900x24' bash "$script"
-fi
-
 dir="$(dirname "$script")"
 bin="$dir/../../target/debug"
 data="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data}"
@@ -18,12 +13,21 @@ for file in Fallout4.esm 'Fallout4 - Interface.ba2' 'Fallout4 - Meshes.ba2' \
         exit 77
     fi
 done
+# Only after the data check: a dataless host SKIPs (77) whether or not it has xvfb-run (#7554).
+if [[ "${BYRO_SMOKE_FO4_LOOT_X11:-}" != 1 ]]; then
+    exec env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u XDG_SESSION_TYPE BYRO_SMOKE_FO4_LOOT_X11=1 \
+        xvfb-run -a -s '-screen 0 1600x900x24' bash "$script"
+fi
 data="$(cd "$data" && pwd)"
 [[ -x "$bin/byroredux" && -x "$bin/byro-dbg" ]] || { echo "Run cargo build before this smoke test." >&2; exit 1; }
 
 out="$(mktemp -d)"
 export BYROREDUX_SETTINGS_PATH="$out/settings.toml" BYROREDUX_SAVE_DIR="$out/saves"
 export BYRO_DEBUG_PORT="${BYRO_DEBUG_PORT:-9927}" BYRO_DEBUG_SERVER=1
+if ss -ltn "sport = :$BYRO_DEBUG_PORT" | grep -q LISTEN; then
+    echo "smoke[m48-fo4-loot]: FAIL -- port $BYRO_DEBUG_PORT already occupied; refusing to attach to another session" >&2
+    exit 1
+fi
 cd "$out"
 "$bin/byroredux" --esm "$data/Fallout4.esm" --cell MedTekResearch01 \
     --bsa "$data/Fallout4 - Meshes.ba2" --bsa "$data/Fallout4 - MeshesExtra.ba2" \

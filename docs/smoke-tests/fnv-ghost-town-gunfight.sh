@@ -14,6 +14,10 @@ smoke_require_data
 engine="${BYRO_GTG_ENGINE_BIN:-$SMOKE_ROOT_DIR/target/release/byroredux}"
 debugger="${BYRO_GTG_DEBUG_BIN:-$SMOKE_ROOT_DIR/target/release/byro-dbg}"
 export BYRO_DEBUG_PORT="${BYRO_DEBUG_PORT:-9876}"
+if ss -ltn "sport = :$BYRO_DEBUG_PORT" | grep -q LISTEN; then
+    echo "smoke[$SMOKE_GATE]: FAIL -- port $BYRO_DEBUG_PORT already occupied; refusing to attach to another session" >&2
+    exit 1
+fi
 if [[ ! -x "$engine" || ! -x "$debugger" ]]; then
     (cd "$SMOKE_ROOT_DIR" && cargo build --release -p byroredux -p byro-dbg)
 fi
