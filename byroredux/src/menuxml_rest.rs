@@ -286,7 +286,7 @@ pub(crate) fn direct_input(
         }
         UiInputEvent::MouseWheel { delta } if fallout => {
             let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
-            (y != 0.0).then(|| RestAction::AdjustHours(if y > 0.0 { 1 } else { -1 }))
+            (y != 0.0).then_some(RestAction::AdjustHours(if y > 0.0 { 1 } else { -1 }))
         }
         // Fallout's thumb is wider than one step. Releasing it without dragging
         // should leave the selected hour alone regardless of where it was grabbed.

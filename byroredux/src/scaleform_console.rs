@@ -167,28 +167,27 @@ impl crate::App {
                 }
                 Ok(line)
             });
-        if movie.is_ok() {
-            if let Some(manager) = self.ui.manager.as_mut() {
-                manager.set_input_owner(Some(&layer_name));
-            }
-            self.ui.movie_calls.insert(layer_name.clone(), Vec::new());
-            self.ui.console_movie = Some(ConsoleMovie {
-                layer: layer_name,
-                close_at: None,
-                submission: None,
-            });
-        } else {
+        if let Err(error) = &movie {
             self.drop_movie_layer(&layer_name);
             let Some(ui) = self.debug_ui.as_mut() else {
                 return movie;
             };
-            log::warn!("{}; opening the native console", movie.unwrap_err());
+            log::warn!("{error}; opening the native console");
             ui.panels.active_tab = byroredux_debug_ui::PanelTab::Console;
             ui.set_visible(true);
             self.ui.console_fallback = true;
             self.release_world_input_for_ui();
             return Ok(format!("ui.open: {MENU} opened on the native console"));
         }
+        if let Some(manager) = self.ui.manager.as_mut() {
+            manager.set_input_owner(Some(&layer_name));
+        }
+        self.ui.movie_calls.insert(layer_name.clone(), Vec::new());
+        self.ui.console_movie = Some(ConsoleMovie {
+            layer: layer_name,
+            close_at: None,
+            submission: None,
+        });
         self.release_world_input_for_ui();
         movie
     }

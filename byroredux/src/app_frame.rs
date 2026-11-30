@@ -644,16 +644,15 @@ impl App {
                 self.loading_screen.texture().into_iter().collect()
             } else if !loading && (document_items_open || pause_open || level_up_open) {
                 Vec::new()
-            } else if !loading && self.ui.hud.is_some() {
-                // Read the control resource before mutably borrowing the
-                // HUD renderer (disjoint-field borrows, but the resource
-                // read is cheap and keeps the tick function parameter-clean).
+            } else if !loading && let Some(hud) = self.ui.hud.as_mut() {
+                // The HUD control resource is copied out first, keeping the
+                // tick function parameter-clean (`self.world` and `self.ui`
+                // are disjoint fields).
                 let control = self
                     .world
                     .try_resource::<crate::hud::HudControl>()
                     .map(|control| *control)
                     .unwrap_or_default();
-                let hud = self.ui.hud.as_mut().expect("is_some checked above");
                 tick_hud_overlay(hud, &self.world, ctx, frame.cam_forward, &control)
                     .into_iter()
                     .collect()
