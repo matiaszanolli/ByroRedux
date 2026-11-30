@@ -22,7 +22,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock, RwLock};
 
-use swf::{ExportedAsset, Font, FontFlag, SwfStr, Tag};
+use swf::{ExportedAsset, FontFlag, SwfStr, Tag};
 
 use crate::navigator::ScaleformResourceProvider;
 
@@ -175,30 +175,39 @@ pub(crate) fn font_library(provider: &dyn ScaleformResourceProvider, spellings: 
             _ => log::warn!("Scaleform font library {path:?} is not in the interface archive"),
         }
     }
-    let movies: Vec<swf::Swf<'_>> = buffers.iter().filter_map(|buffer| swf::parse_swf(buffer).ok()).collect();
-    let mut faces: Vec<&Font<'_>> = Vec::new();
-    for movie in &movies {
-        for tag in &movie.tags {
-            if let Tag::DefineFont2(font) = tag {
-                faces.push(font);
+    let mut faces = Vec::new();
+    for buffer in &buffers {
+        let mut reader = swf::read::Reader::new(&buffer.data, buffer.header.version());
+        while !reader.get_ref().is_empty() {
+            let record = reader.get_ref();
+            let Ok(tag) = reader.read_tag() else { break };
+            match tag {
+                Tag::DefineFont2(font) => {
+                    let header = u16::from_le_bytes([record[0], record[1]]);
+                    let offset = if header & 63 == 63 { 6 } else { 2 };
+                    let length = record.len() - reader.get_ref().len();
+                    faces.push((font, header >> 6, &record[offset..length]));
+                }
+                Tag::End => break,
+                _ => {}
             }
         }
     }
 
     let mut chosen: HashMap<usize, u16> = HashMap::new();
-    let mut fonts: Vec<Font<'_>> = Vec::new();
+    let mut fonts = Vec::new();
     let mut exports: Vec<(u16, String)> = Vec::new();
     let mut unresolved = Vec::new();
     for map in &config.maps {
-        let style_matches = |font: &&Font<'_>| {
+        let style_matches = |font: &swf::Font<'_>| {
             map.bold.is_none_or(|bold| font.flags.contains(FontFlag::IS_BOLD) == bold)
                 && map.italic.is_none_or(|italic| font.flags.contains(FontFlag::IS_ITALIC) == italic)
         };
-        let named = |font: &&Font<'_>| font.name.to_str_lossy(swf::UTF_8).eq_ignore_ascii_case(&map.face);
+        let named = |font: &swf::Font<'_>| font.name.to_str_lossy(swf::UTF_8).eq_ignore_ascii_case(&map.face);
         let found = faces
             .iter()
-            .position(|font| named(font) && style_matches(font))
-            .or_else(|| faces.iter().position(named));
+            .position(|(font, ..)| named(font) && style_matches(font))
+            .or_else(|| faces.iter().position(|(font, ..)| named(font)));
         let Some(index) = found else {
             report_unresolved(&map.class, &format!("maps to {:?}, which no font library carries", map.face));
             unresolved.push(map.class.clone());
@@ -206,17 +215,20 @@ pub(crate) fn font_library(provider: &dyn ScaleformResourceProvider, spellings: 
         };
         let id = *chosen.entry(index).or_insert_with(|| {
             let id = fonts.len() as u16 + 1;
-            let mut font = faces[index].clone();
-            font.id = id;
-            fonts.push(font);
+            // Preserve the glyph table and the original width flags. Re-encoding can change
+            // the width of offsets or codes while leaving the flags in the original format.
+            let (_, tag_code, body) = &faces[index];
+            let mut body = body.to_vec();
+            body[..2].copy_from_slice(&id.to_le_bytes());
+            fonts.push((*tag_code, body));
             id
         });
         exports.push((id, map.class.clone()));
     }
 
-    let version = movies.first().map_or(10, |movie| movie.header.version()).max(8);
+    let version = buffers.first().map_or(10, |buffer| buffer.header.version()).max(8);
     let names: Vec<&SwfStr> = exports.iter().map(|(_, class)| SwfStr::from_utf8_str(class)).collect();
-    let mut tags: Vec<Tag<'_>> = fonts.into_iter().map(|font| Tag::DefineFont2(Box::new(font))).collect();
+    let mut tags: Vec<Tag<'_>> = fonts.iter().map(|(tag_code, data)| Tag::Unknown { tag_code: *tag_code, data }).collect();
     tags.push(Tag::ExportAssets(
         exports.iter().zip(&names).map(|((id, _), name)| ExportedAsset { id: *id, name }).collect(),
     ));
@@ -241,6 +253,7 @@ pub(crate) fn is_font_library_request(archive_path: &str) -> bool {
 mod tests {
     use super::*;
     use std::io;
+    use swf::Font;
 
     struct Memory(HashMap<String, Vec<u8>>);
 
@@ -337,6 +350,8 @@ mod tests {
         let path = data_dir(SKYRIM_SE_ENV, SKYRIM_SE_DEFAULT).join("Skyrim - Interface.bsa");
         let archive = byroredux_bsa::BsaArchive::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
         let built = font_library(&archive, &["english".into(), "en".into()]).expect("fontconfig.txt");
+        let swf = swf::decompress_swf(&built.swf[..]).expect("font library header");
+        swf::parse_swf(&swf).expect("installed glyph and code tables must decode");
         for class in ["$EverywhereMediumFont", "$DragonFont", "$EverywhereFont", "$EverywhereBoldFont", "$ConsoleFont"] {
             assert!(built.classes.iter().any(|c| c == class), "{class} missing from {:?}", built.classes);
         }
