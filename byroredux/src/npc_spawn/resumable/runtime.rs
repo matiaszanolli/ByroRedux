@@ -66,6 +66,7 @@ pub(super) struct RuntimeNpcState {
     pub(super) head_sub_paths: Vec<String>,
     pub(super) eye_texture_override: Option<String>,
     pub(super) inventory: Option<Inventory>,
+    pub(super) conditions: Vec<(byroredux_core::ecs::components::InventoryIndex, f32)>,
     pub(super) equipment_slots: Option<EquipmentSlots>,
     pub(super) equipped_weapon: Option<EquippedWeapon>,
     pub(super) armor: Vec<SpawnArmor>,
@@ -417,6 +418,7 @@ pub(super) fn prepare_runtime_state(
         head_sub_paths,
         eye_texture_override,
         inventory: Some(equip.inventory),
+        conditions: equip.conditions,
         equipment_slots: Some(equip.equipment_slots),
         equipped_weapon: equip.equipped_weapon,
         armor,
@@ -625,6 +627,7 @@ pub(super) fn prepare_creature_state(
         head_sub_paths: Vec::new(),
         eye_texture_override: None,
         inventory: Some(equip.inventory),
+        conditions: equip.conditions,
         equipment_slots: Some(equip.equipment_slots),
         equipped_weapon: equip.equipped_weapon,
         armor,
@@ -1065,10 +1068,12 @@ fn advance_finalize(
         // (see `prepare_prebaked_state`'s mirrored note): only the mesh
         // assembly and `NpcEquipmentPart` ownership stamps are wanted.
         if !state.player_body {
-            world.insert(
-                state.placement_root,
+            let inventory = crate::inventory::materialize_fallout_conditions(
+                world,
                 state.inventory.take().unwrap_or_default(),
+                std::mem::take(&mut state.conditions),
             );
+            world.insert(state.placement_root, inventory);
             let equipment_slots = state.equipment_slots.take().unwrap_or_default();
             world.insert(state.placement_root, equipment_slots);
             if let Some(weapon) = state.equipped_weapon.take() {

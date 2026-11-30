@@ -168,6 +168,8 @@ pub struct FactionMembership {
 pub struct NpcInventoryEntry {
     pub item_form_id: u32,
     pub count: i32,
+    /// Fallout `COED` condition, from 0.0 to 1.0.
+    pub condition: Option<f32>,
 }
 
 /// ACBS flag bit 7 — "PC Level Mult".

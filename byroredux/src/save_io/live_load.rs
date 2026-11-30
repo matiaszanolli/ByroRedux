@@ -1370,7 +1370,7 @@ mod removed_plugin_tests {
     fn absent_inventory_stacks_are_removed_in_place() {
         let mut world = World::new();
         let mut pool = ItemInstancePool::new();
-        let instance = pool.allocate(ItemInstance { quality: 2 });
+        let instance = pool.allocate(ItemInstance { quality: 2, condition: None });
         world.insert_resource(pool);
         let mut inventory = Inventory::new();
         inventory.push(ItemStack::new(0x0000_0100, 3));

@@ -1413,7 +1413,9 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // LMC-SCR-004 — v151: the new saved `InputEventRegistrations`, refreshed WITH the major bump above.
     // LMC-SCR-004 — v152: the new saved `ModEventRegistrations`, refreshed WITH the major bump above.
     // LMC-SCR-004 — v153: the new saved `VmModEventBuilders`, refreshed WITH the major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x3779_67b6_7fae_978a;
+    // Fallout item condition adds an optional ItemInstance member. Old snapshots
+    // omit it and still decode as full condition without a format-major change.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x698b_a9e9_21ac_3531;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

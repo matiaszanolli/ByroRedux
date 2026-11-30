@@ -27,7 +27,7 @@ pub(super) fn dispatch_container_group(
             extract_records_with_modl(reader, end, b"CONT", statics, &mut |fid, subs| {
                 index
                     .containers
-                    .insert(fid, parse_cont(fid, subs, &cont_remap));
+                    .insert(fid, container::parse_cont_for_game(fid, subs, &cont_remap, game));
                 index.placed_object_keywords.insert(fid, kwda_keywords(subs, &cont_remap));
             })?
         }

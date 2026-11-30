@@ -1787,6 +1787,9 @@ pub struct ItemInstance {
     /// Exquisite, `4` Flawless, `5` Epic, `6` Legendary (UESP *Skyrim:Smithing*, *Item Quality*). Required
     /// (no default on the wire): a snapshot from before it has no record of an item's improvement.
     pub quality: u8,
+    /// Authored Fallout equipment condition. Older snapshots and ordinary stacks use full condition.
+    #[cfg_attr(feature = "inspect", serde(skip_serializing_if = "Option::is_none"))]
+    pub condition: Option<f32>,
 }
 
 /// Sparse arena for [`ItemInstance`]s with a free-list for slot reuse.
@@ -2372,6 +2375,17 @@ mod tests {
         // Slot 0 is reserved; first allocation must land at 1.
         assert_eq!(id.0.get(), 1);
         assert_eq!(pool.live_count(), 1);
+    }
+
+    #[cfg(feature = "inspect")]
+    #[test]
+    fn item_instance_condition_round_trips_and_old_snapshots_read() {
+        let old: ItemInstance = serde_json::from_str(r#"{"quality":2}"#).unwrap();
+        assert_eq!(old.quality, 2);
+        assert_eq!(old.condition, None);
+        let item = ItemInstance { condition: Some(0.5), ..Default::default() };
+        let restored: ItemInstance = serde_json::from_str(&serde_json::to_string(&item).unwrap()).unwrap();
+        assert_eq!(restored.condition, Some(0.5));
     }
 
     #[test]

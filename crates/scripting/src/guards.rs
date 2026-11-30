@@ -131,6 +131,7 @@ mod tests {
             major_skills: Vec::new(),
             flags_oblivion: flags,
             class_flags: flags,
+            fallout_services: None,
         }
     }
 

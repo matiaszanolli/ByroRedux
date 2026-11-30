@@ -143,10 +143,12 @@ fn barter_trades_with_an_unloaded_merchant_chest_and_parks_its_stock() {
                 InventoryEntry {
                     item_form_id: SWORD,
                     count: 2,
+                    condition: None,
                 },
                 InventoryEntry {
                     item_form_id: CURRENCY,
                     count: 1000,
+                    condition: None,
                 },
             ],
         },

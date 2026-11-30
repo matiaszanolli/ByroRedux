@@ -14,6 +14,7 @@ fn list(id: u32, entries: &[(u16, u32)]) -> LeveledList {
                 level,
                 form_id,
                 count: 1,
+                condition: None,
             })
             .collect(),
     }
@@ -40,6 +41,7 @@ fn fixture(creature: bool) -> (NpcRecord, EsmIndex) {
         inventory: vec![NpcInventoryEntry {
             item_form_id: 100,
             count: 1,
+            condition: None,
         }],
         ..Default::default()
     };

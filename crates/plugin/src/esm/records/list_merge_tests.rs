@@ -7,7 +7,7 @@ const BOW: u32 = 0x0000_0A03;
 const AXE: u32 = 0x0000_0A04;
 
 fn entry(form_id: u32, level: u16, count: u16) -> LeveledEntry {
-    LeveledEntry { level, form_id, count }
+    LeveledEntry { level, form_id, count, condition: None }
 }
 
 fn list(entries: &[LeveledEntry]) -> LeveledList {
@@ -284,7 +284,7 @@ fn container(name: &str, contents: &[(u32, i32)]) -> ContainerRecord {
         close_sound: 0,
         script_form_id: 0,
         script_instance: None,
-        contents: contents.iter().map(|&(item_form_id, count)| InventoryEntry { item_form_id, count }).collect(),
+        contents: contents.iter().map(|&(item_form_id, count)| InventoryEntry { item_form_id, count, condition: None }).collect(),
     }
 }
 
@@ -360,7 +360,7 @@ fn npc(level: i16, inventory: &[(u32, i32)], factions: &[(u32, i8)], spells: &[u
         form_id: LIST,
         editor_id: "Guard".into(),
         level,
-        inventory: inventory.iter().map(|&(item_form_id, count)| NpcInventoryEntry { item_form_id, count }).collect(),
+        inventory: inventory.iter().map(|&(item_form_id, count)| NpcInventoryEntry { item_form_id, count, condition: None }).collect(),
         factions: factions.iter().map(|&(faction_form_id, rank)| FactionMembership { faction_form_id, rank }).collect(),
         spells: spells.to_vec(),
         ..NpcRecord::default()

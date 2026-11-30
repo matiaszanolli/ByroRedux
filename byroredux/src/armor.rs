@@ -237,7 +237,7 @@ mod tests {
         byroredux_scripting::install_actor_value_names(&mut world, &index);
         install_armor_book(&mut world, &index);
         let mut pool = ItemInstancePool::new();
-        let instance = (quality > 0).then(|| pool.allocate(ItemInstance { quality }));
+        let instance = (quality > 0).then(|| pool.allocate(ItemInstance { quality, condition: None }));
         world.insert_resource(pool);
         let entity = world.spawn();
         let mut inventory = Inventory::new();

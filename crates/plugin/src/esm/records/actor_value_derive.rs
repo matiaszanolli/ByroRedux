@@ -2091,6 +2091,7 @@ mod tests {
                     level: 1,
                     form_id: 0x3000,
                     count: 1,
+                    condition: None,
                 }],
             },
         );

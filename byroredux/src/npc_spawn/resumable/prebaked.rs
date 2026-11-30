@@ -165,7 +165,8 @@ pub(super) fn prepare_prebaked_state(
     // them with a second resolution's rows would orphan the player's real
     // instances.
     if !player_body {
-        world.insert(placement_root, equip.inventory);
+        let inventory = crate::inventory::materialize_fallout_conditions(world, equip.inventory, equip.conditions);
+        world.insert(placement_root, inventory);
         world.insert(placement_root, equip.equipment_slots);
         if let Some(weapon) = equip.equipped_weapon {
             world.insert(placement_root, weapon);

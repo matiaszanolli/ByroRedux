@@ -807,6 +807,9 @@ pub fn parse_armo(
                 {
                     armor_type = Some(u32::from(general & 0x80 != 0));
                 }
+                if game == GameKind::Fallout3NV {
+                    common.non_playable = r.u8_or_default() & 0x40 != 0;
+                }
             }
             // BOD2 (Skyrim+): biped_slots (u32) + armor_type (u32).
             // armor_type: xEdit `wbArmorTypeEnum` — 0 Light Armor, 1 Heavy Armor, 2 Clothing.
@@ -1238,6 +1241,7 @@ pub fn parse_alch(
     let mut common = CommonItemFields::from_subs_with_remap(subs, remap);
     let mut magic_effects = Vec::new();
     let mut addiction_chance = 0.0f32;
+    let mut fallout_auto_value = false;
 
     for sub in subs {
         match &sub.sub_type {
@@ -1248,8 +1252,14 @@ pub fn parse_alch(
                 // ENIT (FNV ALCH): value(i32), flags(u8), pad(u8)x3, withdrawal(formID),
                 // addictChance(f32), consumedSound(formID)
                 let mut r = SubReader::new(&sub.data);
-                common.value = r.u32_or_default();
-                let _flags_pad = r.u32_or_default();
+                common.value = if game == GameKind::Fallout3NV {
+                    r.i32().unwrap_or_default().max(0) as u32
+                } else {
+                    r.u32_or_default()
+                };
+                let flags = r.u32_or_default();
+                fallout_auto_value = game == GameKind::Fallout3NV
+                    && sub.data.len() >= 20 && common.value == 0 && flags & 1 == 0;
                 let _withdrawal = r.u32_or_default();
                 addiction_chance = r.f32_or_default();
             }
@@ -1265,6 +1275,10 @@ pub fn parse_alch(
             }
             _ => {}
         }
+    }
+
+    if fallout_auto_value {
+        common.value = u32::try_from(magic_effects.len()).unwrap_or(u32::MAX);
     }
 
     ItemRecord {
@@ -1664,6 +1678,23 @@ pub fn parse_note(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallout_auto_value_uses_the_effect_count_for_an_unpriced_ingestible() {
+        use crate::esm::records::test_support::sub;
+
+        let data = vec![0; 20];
+        let mut effects = vec![sub(b"ENIT", data)];
+        for form in [1u32, 2, 3] {
+            effects.push(sub(b"EFID", form.to_le_bytes().to_vec()));
+        }
+        let parse = |subs: &[SubRecord]| {
+            parse_alch(0x0010_3B1E, subs, GameKind::Fallout3NV, &None).common.value
+        };
+        assert_eq!(parse(&effects), 3);
+        effects[0].data[4] = 1;
+        assert_eq!(parse(&effects), 0);
+    }
 
     /// AIP-FIND-006 -- Oblivion's `ENIT` is a Value s32 and a one-byte Flags (bit 1 Food Item); FO3 / FNV's is a
     /// type word and a flags word. The Find driver tells Alchemy from Food by the flag on both.

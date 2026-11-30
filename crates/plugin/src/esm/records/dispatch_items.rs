@@ -6,6 +6,7 @@
 //! into one pass over the same `subs` slice.
 
 use super::*;
+use crate::esm::sub_reader::SubReader;
 
 /// Handles one of the item labels; the caller has already verified
 /// `label` is one of this domain's.
@@ -18,74 +19,44 @@ pub(super) fn dispatch_item_group(
     game: GameKind,
 ) -> Result<()> {
     let remap = reader.get_form_id_remap();
-    match label {
-        b"APPA" => extract_records_with_modl(reader, end, b"APPA", statics, &mut |fid, subs| {
-            index
-                .apparatuses
-                .insert(fid, parse_minimal_esm_record(fid, subs));
-            if let Some(item) = parse_appa(fid, subs, game, &remap) {
-                index.items.insert(fid, item);
-            }
-        })?,
-        b"LIGH" => extract_records_with_modl(reader, end, b"LIGH", statics, &mut |fid, subs| {
-            if let Some(item) = parse_carryable_light(fid, subs, game, &remap) {
-                index.items.insert(fid, item);
-            } else {
-                // A later record in this file may clear Can Be Carried.
-                index.items.remove(&fid);
-            }
-        })?,
-        // ── Dual-target labels — typed record + cells.statics in one walk. ──
-        //
-        // Every label below ships BOTH a typed `EsmIndex.<map>`
-        // entry AND wants `cells.statics` populated for visual
-        // placement (REFRs targeting the form ID still need a
-        // model_path / VMAD-script flag). Pre-#527 they were
-        // walked twice — once by the cell first-pass, once by the
-        // records second-pass. The fused helper walks each group
-        // once and dispatches both consumers from the same
-        // `subs` slice.
-        b"WEAP" => extract_records_with_modl(reader, end, b"WEAP", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_weap(fid, subs, game, &remap));
-        })?,
-        b"ARMO" => extract_records_with_modl(reader, end, b"ARMO", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_armo(fid, subs, game, &remap));
-        })?,
-        b"AMMO" => extract_records_with_modl(reader, end, b"AMMO", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_ammo(fid, subs, game, &remap));
-        })?,
-        b"MISC" => extract_records_with_modl(reader, end, b"MISC", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_misc(fid, subs, game, &remap));
-        })?,
-        b"KEYM" => extract_records_with_modl(reader, end, b"KEYM", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_keym(fid, subs, &remap));
-        })?,
-        b"ALCH" => extract_records_with_modl(reader, end, b"ALCH", statics, &mut |fid, subs| {
-            index
-                .items
-                .insert(fid, parse_alch_for_game(fid, subs, game, &remap));
-        })?,
-        b"INGR" => extract_records_with_modl(reader, end, b"INGR", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_ingr(fid, subs, game, &remap));
-        })?,
-        b"BOOK" => extract_records_with_modl(reader, end, b"BOOK", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_book(fid, subs, game, &remap));
-        })?,
-        b"SCRL" => extract_records_with_modl(reader, end, b"SCRL", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_scrl(fid, subs, &remap));
-        })?,
-        b"NOTE" => extract_records_with_modl(reader, end, b"NOTE", statics, &mut |fid, subs| {
-            index.items.insert(fid, parse_note(fid, subs, &remap));
-        })?,
-        // OMOD is a modification definition, not the stack shown in the
-        // Pip-Boy. Keep only its LNAM relationship here; the post-walk pass
-        // promotes that referenced loose MISC object to ItemKind::Mod.
-        b"OMOD" => extract_records(reader, end, b"OMOD", &mut |fid, subs| {
-            index
-                .object_mod_loose_items
-                .insert(fid, parse_omod_loose_item(subs, &remap));
-        })?,
-        _ => unreachable!("dispatch_item_group: unexpected label {label:?}"),
+    if label == b"OMOD" {
+        // The post-walk pass promotes the linked loose MISC to ItemKind::Mod.
+        return extract_records(reader, end, b"OMOD", &mut |fid, subs| {
+            index.object_mod_loose_items.insert(fid, parse_omod_loose_item(subs, &remap));
+        });
     }
-    Ok(())
+
+    // Fallout's GECK Quest Item checkbox is bit 10 of the base-record header.
+    const QUEST_ITEM: u32 = 1 << 10;
+    extract_records_with_modl_and_flags(reader, end, label, statics, &mut |fid, flags, subs| {
+        let item = match label {
+            b"APPA" => {
+                index.apparatuses.insert(fid, parse_minimal_esm_record(fid, subs));
+                parse_appa(fid, subs, game, &remap)
+            }
+            b"LIGH" => parse_carryable_light(fid, subs, game, &remap),
+            b"WEAP" => Some(parse_weap(fid, subs, game, &remap)),
+            b"ARMO" => Some(parse_armo(fid, subs, game, &remap)),
+            b"AMMO" => Some(parse_ammo(fid, subs, game, &remap)),
+            b"MISC" => Some(parse_misc(fid, subs, game, &remap)),
+            b"KEYM" => Some(parse_keym(fid, subs, &remap)),
+            b"ALCH" => Some(parse_alch_for_game(fid, subs, game, &remap)),
+            b"INGR" => Some(parse_ingr(fid, subs, game, &remap)),
+            b"BOOK" => Some(parse_book(fid, subs, game, &remap)),
+            b"SCRL" => Some(parse_scrl(fid, subs, &remap)),
+            b"NOTE" => Some(parse_note(fid, subs, &remap)),
+            _ => unreachable!("dispatch_item_group: unexpected label {label:?}"),
+        };
+        if let Some(mut item) = item {
+            item.common.quest_item = game == GameKind::Fallout3NV && flags & QUEST_ITEM != 0;
+            if game == GameKind::Fallout3NV {
+                item.common.fallout_equip_type = subs.iter().find(|sub| &sub.sub_type == b"ETYP")
+                    .and_then(|sub| SubReader::new(&sub.data).u32().ok());
+            }
+            index.items.insert(fid, item);
+        } else if label == b"LIGH" {
+            // A later record in this file may clear Can Be Carried.
+            index.items.remove(&fid);
+        }
+    })
 }

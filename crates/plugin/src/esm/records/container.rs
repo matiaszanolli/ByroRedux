@@ -14,6 +14,13 @@ use crate::esm::sub_reader::SubReader;
 pub struct InventoryEntry {
     pub item_form_id: u32,
     pub count: i32,
+    /// Fallout `COED` condition, from 0.0 to 1.0.
+    pub condition: Option<f32>,
+}
+
+pub(super) fn inventory_condition(bytes: &[u8]) -> Option<f32> {
+    let condition = SubReader::new(bytes.get(8..12)?).f32().ok()?;
+    (0.0..=1.0).contains(&condition).then_some(condition)
 }
 
 impl InventoryEntry {
@@ -31,6 +38,8 @@ pub struct LeveledEntry {
     pub form_id: u32,
     /// How many copies (1 for most NPC entries, more for arrows/ammo).
     pub count: u16,
+    /// Fallout `LVLO` companion `COED` condition.
+    pub condition: Option<f32>,
 }
 
 #[derive(Debug, Clone)]
@@ -91,6 +100,15 @@ pub fn parse_cont(
     subs: &[SubRecord],
     remap: &Option<FormIdRemap>,
 ) -> ContainerRecord {
+    parse_cont_for_game(form_id, subs, remap, GameKind::Skyrim)
+}
+
+pub fn parse_cont_for_game(
+    form_id: u32,
+    subs: &[SubRecord],
+    remap: &Option<FormIdRemap>,
+    game: GameKind,
+) -> ContainerRecord {
     // Pre-populate the universal named fields (EDID / FULL / MODL / SCRI /
     // VMAD) in one pass via the shared helper (TD3-006 / #1045). #4067 —
     // `SCRI` is now remapped inside `from_subs_with_remap` itself, so
@@ -113,7 +131,7 @@ pub fn parse_cont(
         script_instance: common.script_instance,
         contents: Vec::new(),
     };
-    for sub in subs {
+    for (position, sub) in subs.iter().enumerate() {
         match &sub.sub_type {
             // CNTO: item form ID (u32) + count (i32)
             b"CNTO" if sub.data.len() >= InventoryEntry::WIRE_SIZE => {
@@ -123,6 +141,7 @@ pub fn parse_cont(
                 record.contents.push(InventoryEntry {
                     item_form_id,
                     count,
+                    condition: (game == GameKind::Fallout3NV).then(|| next_inventory_condition(subs, position)).flatten(),
                 });
             }
             // DATA: weight(f32) + flags(u8). FNV / FO3 / Skyrim+ ship
@@ -151,6 +170,11 @@ pub fn parse_cont(
         }
     }
     record
+}
+
+pub(super) fn next_inventory_condition(subs: &[SubRecord], position: usize) -> Option<f32> {
+    let next = subs.get(position + 1)?;
+    (&next.sub_type == b"COED").then(|| inventory_condition(&next.data)).flatten()
 }
 
 /// Shared parser for CONT-adjacent leveled lists — LVLI, LVLN, and the
@@ -197,7 +221,7 @@ pub fn parse_leveled_list_for_game(
     // the `LVLD` arm so an `LVLF` that arrives *after* the `LVLD` cannot
     // overwrite the synthesized bit with its assignment.
     let mut lvld_all_levels_bit = false;
-    for sub in subs {
+    for (position, sub) in subs.iter().enumerate() {
         // Even a malformed LVLO begins a new entry; its companions must
         // never overwrite the preceding valid entry.
         if sub.sub_type == *b"LVLO" {
@@ -225,6 +249,7 @@ pub fn parse_leveled_list_for_game(
                     level: 1,
                     form_id: remap_fid(SubReader::new(&sub.data).u32_or_default(), remap),
                     count: 1,
+                    condition: None,
                 });
             }
             b"LVLV" | b"LVIV" if game == GameKind::Fallout76 && sub.data.len() == 4 => {
@@ -273,6 +298,7 @@ pub fn parse_leveled_list_for_game(
                     level,
                     form_id: entry_form,
                     count,
+                    condition: (game == GameKind::Fallout3NV).then(|| next_inventory_condition(subs, position)).flatten(),
                 });
             }
             _ => {}

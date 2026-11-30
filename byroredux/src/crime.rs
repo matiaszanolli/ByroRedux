@@ -432,7 +432,7 @@ mod evidence_tests {
             contents,
         };
         let mut index = EsmIndex::default();
-        index.containers.insert(STOCKED_BASE, container(STOCKED_BASE, vec![InventoryEntry { item_form_id: 0xF, count: 5 }]));
+        index.containers.insert(STOCKED_BASE, container(STOCKED_BASE, vec![InventoryEntry { item_form_id: 0xF, count: 5, condition: None }]));
         index.containers.insert(EMPTY_BASE, container(EMPTY_BASE, Vec::new()));
         let mut cell = CellData::default();
         for (form_id, base) in [(STOCKED_REF, STOCKED_BASE), (EMPTY_REF, EMPTY_BASE)] {
@@ -617,6 +617,7 @@ mod alarm_tests {
                 major_skills: Vec::new(),
                 flags_oblivion: None,
                 class_flags: Some(0b10),
+                fallout_services: None,
             },
         );
         byroredux_scripting::guards::install_guard_classes(&mut world, &index);
@@ -927,6 +928,7 @@ mod rush_tests {
                 major_skills: Vec::new(),
                 flags_oblivion: None,
                 class_flags: Some(0b10),
+                fallout_services: None,
             },
         );
         byroredux_scripting::guards::install_guard_classes(&mut world, &index);

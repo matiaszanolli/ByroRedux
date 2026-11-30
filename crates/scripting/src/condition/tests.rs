@@ -2587,6 +2587,7 @@ fn guard_and_player(game: byroredux_plugin::esm::reader::GameKind) -> (World, En
             major_skills: Vec::new(),
             flags_oblivion: Some(0b11),
             class_flags: Some(0b11),
+            fallout_services: None,
         },
     );
     let mut world = World::new();

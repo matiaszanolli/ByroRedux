@@ -601,7 +601,7 @@ mod tests {
             editor_id: "LItemSwords".into(),
             chance_none: 0,
             flags: 0,
-            entries: forms.iter().map(|&form_id| LeveledEntry { level: 1, form_id, count: 1 }).collect(),
+            entries: forms.iter().map(|&form_id| LeveledEntry { level: 1, form_id, count: 1, condition: None }).collect(),
         };
         // DeadMoney adds a shield to FalloutNV's list; MyMod, mastering both, carries DeadMoney's list unchanged.
         let lists = [list(&[0xA01]), list(&[0xA01, 0xA02]), list(&[0xA01, 0xA02])];

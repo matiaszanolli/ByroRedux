@@ -335,15 +335,20 @@ pub(crate) fn authored_container_inventory(
             continue;
         }
         resolved.clear();
-        byroredux_plugin::equip::expand_leveled_loot(
+        byroredux_plugin::equip::expand_conditioned_loot(
             entry.item_form_id,
             runtime_count,
             level,
             index,
+            entry.condition,
             &mut resolved,
         );
-        for (form_id, count) in resolved.drain(..) {
-            inventory.push(ItemStack::new(form_id, count));
+        for (form_id, count, condition) in resolved.drain(..) {
+            let mut stack = ItemStack::new(form_id, count);
+            if let Some(condition) = condition && crate::inventory::conditioned_item(index, form_id) {
+                crate::inventory::apply_fallout_condition(world, &mut stack, condition);
+            }
+            inventory.push(stack);
         }
     }
     Some(inventory)
@@ -1415,6 +1420,7 @@ mod container_inventory_tests {
                 .map(|&(item_form_id, count)| InventoryEntry {
                     item_form_id,
                     count,
+                    condition: None,
                 })
                 .collect(),
         }
@@ -1523,11 +1529,13 @@ mod container_inventory_tests {
                         level: 1,
                         form_id: 10,
                         count: 2,
+                        condition: None,
                     },
                     LeveledEntry {
                         level: 5,
                         form_id: 20,
                         count: 4,
+                        condition: None,
                     },
                 ],
             },

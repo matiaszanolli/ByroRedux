@@ -1217,19 +1217,45 @@ pub fn expand_leveled_items(
     lists: &std::collections::HashMap<u32, crate::esm::records::LeveledList>,
     out: &mut Vec<(u32, u32)>,
 ) {
+    walk_leveled_items(form_id, count, level, lists, None, &mut |form, count, _| out.push((form, count)));
+}
+
+/// Expand authored container or actor loot with its Fallout item condition.
+pub fn expand_conditioned_loot(
+    form_id: u32,
+    count: u32,
+    level: u16,
+    index: &EsmIndex,
+    condition: Option<f32>,
+    out: &mut Vec<(u32, u32, Option<f32>)>,
+) {
+    walk_leveled_items(form_id, count, level, &index.leveled_items, condition, &mut |form, count, condition| {
+        out.push((form, count, condition));
+    });
+}
+
+fn walk_leveled_items(
+    form_id: u32,
+    count: u32,
+    level: u16,
+    lists: &std::collections::HashMap<u32, crate::esm::records::LeveledList>,
+    condition: Option<f32>,
+    out: &mut impl FnMut(u32, u32, Option<f32>),
+) {
     fn walk(
         form_id: u32,
         count: u32,
         level: u16,
         lists: &std::collections::HashMap<u32, crate::esm::records::LeveledList>,
-        out: &mut Vec<(u32, u32)>,
+        condition: Option<f32>,
+        out: &mut impl FnMut(u32, u32, Option<f32>),
         path: &mut Vec<u32>,
     ) {
         if count == 0 {
             return;
         }
         let Some(list) = lists.get(&form_id) else {
-            out.push((form_id, count));
+            out(form_id, count, condition);
             return;
         };
         if list.chance_none >= 100
@@ -1247,6 +1273,7 @@ pub fn expand_leveled_items(
                     count.saturating_mul(u32::from(entry.count)),
                     level,
                     lists,
+                    entry.condition.or(condition),
                     out,
                     path,
                 );
@@ -1257,13 +1284,14 @@ pub fn expand_leveled_items(
                 count.saturating_mul(u32::from(entry.count)),
                 level,
                 lists,
+                entry.condition.or(condition),
                 out,
                 path,
             );
         }
         path.pop();
     }
-    walk(form_id, count, level, lists, out, &mut Vec::new());
+    walk(form_id, count, level, lists, condition, out, &mut Vec::new());
 }
 
 #[cfg(test)]
@@ -1816,6 +1844,7 @@ mod tests {
                         level,
                         form_id,
                         count,
+                        condition: None,
                     })
                     .collect(),
             },
@@ -2178,6 +2207,7 @@ mod tests {
         npc.inventory.push(NpcInventoryEntry {
             item_form_id: 0xAAAA,
             count: 1,
+            condition: None,
         });
         let idx = empty_index();
         let inv = resolve_inherited_inventory(&npc, 1, &idx);
@@ -2204,12 +2234,14 @@ mod tests {
         default_tpl.inventory.push(NpcInventoryEntry {
             item_form_id: 0xDDDD,
             count: 1,
+            condition: None,
         });
         default_tpl.level = 10;
         let mut pa_tpl = npc_with(0x0100_0003, "PowerArmorTemplate");
         pa_tpl.inventory.push(NpcInventoryEntry {
             item_form_id: 0xBBBB,
             count: 2,
+            condition: None,
         });
         pa_tpl.level = 5;
 
@@ -2244,6 +2276,7 @@ mod tests {
         base.inventory.push(NpcInventoryEntry {
             item_form_id: 0xEEEE,
             count: 1,
+            condition: None,
         });
         let mut idx = empty_index();
         idx.npcs.insert(base.form_id, base);
@@ -2297,6 +2330,7 @@ mod tests {
         base.inventory.push(NpcInventoryEntry {
             item_form_id: 0xBBBB,
             count: 1,
+            condition: None,
         });
         let mut idx = empty_index();
         idx.npcs.insert(base.form_id, base);
@@ -2316,6 +2350,7 @@ mod tests {
         base.inventory.push(NpcInventoryEntry {
             item_form_id: 0x000A_4730, // PowderGang armor 03
             count: 1,
+            condition: None,
         });
         let mut idx = empty_index();
         idx.npcs.insert(base.form_id, base);
@@ -2336,11 +2371,13 @@ mod tests {
         low.inventory.push(NpcInventoryEntry {
             item_form_id: 0xC0FFEE,
             count: 1,
+            condition: None,
         });
         let mut high = npc_with(0x0010_0023, "HighVariant");
         high.inventory.push(NpcInventoryEntry {
             item_form_id: 0xBADF00D,
             count: 1,
+            condition: None,
         });
         let mut idx = empty_index();
         idx.npcs.insert(low.form_id, low);
@@ -2359,11 +2396,13 @@ mod tests {
                         level: 1,
                         form_id: 0x0010_0022,
                         count: 1,
+                        condition: None,
                     },
                     crate::esm::records::container::LeveledEntry {
                         level: 8,
                         form_id: 0x0010_0023,
                         count: 1,
+                        condition: None,
                     },
                 ],
             },
@@ -2398,7 +2437,7 @@ mod tests {
                 editor_id: String::new(),
                 chance_none: 0,
                 flags: 0,
-                entries: vec![LeveledEntry { level: 1, form_id: 0x0010_0072, count: 1 }],
+                entries: vec![LeveledEntry { level: 1, form_id: 0x0010_0072, count: 1, condition: None }],
             },
         );
         add_armo(&mut idx, 0x0044_4444);
@@ -2437,7 +2476,7 @@ mod tests {
                 editor_id: String::new(),
                 chance_none: 0,
                 flags: 0,
-                entries: vec![LeveledEntry { level: 3, form_id: 0x0010_0082, count: 1 }],
+                entries: vec![LeveledEntry { level: 3, form_id: 0x0010_0082, count: 1, condition: None }],
             },
         );
         assert_eq!(ResolvedNpc::resolve(&shell, &idx).level(), 7);
@@ -2508,6 +2547,7 @@ mod tests {
         b.inventory.push(NpcInventoryEntry {
             item_form_id: 0xDEAD,
             count: 1,
+            condition: None,
         });
         let mut idx = empty_index();
         idx.npcs.insert(b.form_id, b);

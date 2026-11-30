@@ -662,6 +662,7 @@ fn parse_refr_group_inner(
             // M47.2 — `XMRK` opens the map-marker block; its `FNAM` is the
             // marker's flags.
             let mut map_marker: Option<u8> = None;
+            let mut merchant_container = None;
             // #6882 — `MMRK` opens the New Vegas audio-marker block.
             let mut audio_marker: Option<AudioMarker> = None;
             let mut encounter_zone_form: Option<u32> = None;
@@ -950,6 +951,9 @@ fn parse_refr_group_inner(
                     b"XEZN" => {
                         encounter_zone_form = r.u32().ok().map(|fid| reader.remap_form_id(fid));
                     }
+                    b"XMRC" if game == GameKind::Fallout3NV && &header.record_type == b"ACHR" => {
+                        merchant_container = r.u32().ok().map(|form| reader.remap_form_id(form)).filter(|&form| form != 0);
+                    }
                     b"XMRK" => map_marker = Some(0),
                     b"FNAM" if map_marker.is_some() && !sub.data.is_empty() => {
                         map_marker = Some(sub.data[0]);
@@ -984,6 +988,7 @@ fn parse_refr_group_inner(
                     // REFR placed) was retained.
                     form_id: header.form_id,
                     base_form_id,
+                    merchant_container,
                     group_type,
                     position,
                     rotation,

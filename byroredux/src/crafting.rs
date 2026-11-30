@@ -390,14 +390,14 @@ fn improve_item(world: &World, player: EntityId, recipe: &Recipe, enchanted: boo
         }
         // One plain copy: give its row an instance.
         (true, None) => {
-            let id = pooled(world, &|pool| Some(pool.allocate(ItemInstance { quality: plan.to })))?;
+            let id = pooled(world, &|pool| Some(pool.allocate(ItemInstance { quality: plan.to, condition: None })))?;
             if let Some(mut inventories) = world.query_mut::<Inventory>() {
                 inventories.get_mut(player).ok_or("no inventory")?.items[plan.stack].instance = Some(id);
             }
         }
         // One copy out of a stack: split it off as its own improved row.
         (false, _) => {
-            let id = pooled(world, &|pool| Some(pool.allocate(ItemInstance { quality: plan.to })))?;
+            let id = pooled(world, &|pool| Some(pool.allocate(ItemInstance { quality: plan.to, condition: None })))?;
             let left = if let Some(mut inventories) = world.query_mut::<Inventory>() {
                 let inventory = inventories.get_mut(player).ok_or("no inventory")?;
                 inventory.items[plan.stack].count -= 1;

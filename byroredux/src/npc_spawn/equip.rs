@@ -145,6 +145,7 @@ impl byroredux_core::ecs::Component for PendingGearRelease {
 /// the eventual save round-trip (M45).
 pub(super) struct NpcEquipState<'a> {
     pub(super) inventory: Inventory,
+    pub(super) conditions: Vec<(InventoryIndex, f32)>,
     pub(super) equipment_slots: EquipmentSlots,
     pub(super) equipped_weapon: Option<EquippedWeapon>,
     pub(super) armor_to_spawn: Vec<ResolvedArmor<'a>>,
@@ -211,9 +212,11 @@ pub(super) fn build_npc_equip_state<'a>(
         form_id: u32,
         source_form_id: u32,
         count: u32,
+        condition: Option<f32>,
     }
 
     let mut inventory = Inventory::new();
+    let mut conditions = Vec::new();
     let mut equipment_slots = EquipmentSlots::new();
     let mut equipped_weapon: Option<EquippedWeapon> = None;
     let mut armor_to_spawn: Vec<ResolvedArmor<'a>> = Vec::new();
@@ -309,6 +312,7 @@ pub(super) fn build_npc_equip_state<'a>(
                     form_id,
                     source_form_id: fid,
                     count: 1,
+                    condition: None,
                 }));
             }
         }
@@ -336,17 +340,19 @@ pub(super) fn build_npc_equip_state<'a>(
             continue;
         }
         resolved_buf.clear();
-        byroredux_plugin::equip::expand_leveled_loot(
+        byroredux_plugin::equip::expand_conditioned_loot(
             entry.item_form_id,
             count,
             actor_level.max(0) as u16,
             index,
+            entry.condition,
             &mut loot_buf,
         );
-        expanded.extend(loot_buf.drain(..).map(|(form_id, count)| ExpandedEquip {
+        expanded.extend(loot_buf.drain(..).map(|(form_id, count, condition)| ExpandedEquip {
             form_id,
             source_form_id: entry.item_form_id,
             count,
+            condition,
         }));
     }
 
@@ -354,6 +360,9 @@ pub(super) fn build_npc_equip_state<'a>(
         let form_id = expanded.form_id;
         let stack = ItemStack::new(form_id, expanded.count);
         let inv_idx = inventory.push(stack);
+        if let Some(condition) = expanded.condition && crate::inventory::conditioned_item(index, form_id) {
+            conditions.push((inv_idx, condition));
+        }
 
         let Some(item) = index.items.get(&form_id) else {
             // LVLI dispatcher already flattened to base records;
@@ -517,6 +526,7 @@ pub(super) fn build_npc_equip_state<'a>(
 
     NpcEquipState {
         inventory,
+        conditions,
         equipment_slots,
         equipped_weapon,
         armor_to_spawn,

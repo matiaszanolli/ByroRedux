@@ -1750,10 +1750,12 @@ fn player_template_uses_authored_inventory_and_equipment_slots() {
                 NpcInventoryEntry {
                     item_form_id: armor_form,
                     count: 1,
+                    condition: None,
                 },
                 NpcInventoryEntry {
                     item_form_id: ammo_form,
                     count: 20,
+                    condition: None,
                 },
             ],
             level: 1,
@@ -3184,7 +3186,7 @@ fn an_improved_item_is_not_dropped() {
     });
     world.resource_mut::<InventoryCatalog>().containers.clear();
     let mut pool = ItemInstancePool::new();
-    let instance = pool.allocate(ItemInstance { quality: 3 });
+    let instance = pool.allocate(ItemInstance { quality: 3, condition: None });
     world.insert_resource(pool);
     world.get_mut::<Inventory>(player).unwrap().items[2].instance = Some(instance);
 
@@ -3215,7 +3217,7 @@ fn an_improved_weapons_instance_adds_its_quality_bonus_to_the_equipped_damage() 
     world.register::<EquippedWeapon>();
     let player = world.spawn();
     let mut pool = ItemInstancePool::new();
-    let improved = pool.allocate(ItemInstance { quality: 3 }); // Exquisite: +5 damage
+    let improved = pool.allocate(ItemInstance { quality: 3, condition: None }); // Exquisite: +5 damage
     world.insert_resource(pool);
     let mut inventory = Inventory::new();
     inventory.push(ItemStack::new(SWORD, 1));
@@ -3260,7 +3262,7 @@ fn the_inventory_snapshot_shows_an_improved_weapons_quality_and_value() {
     world.register::<EquipmentSlots>();
     let player = world.spawn();
     let mut pool = ItemInstancePool::new();
-    let improved = pool.allocate(ItemInstance { quality: 2 }); // Superior: +3 damage, value x1.333
+    let improved = pool.allocate(ItemInstance { quality: 2, condition: None }); // Superior: +3 damage, value x1.333
     world.insert_resource(pool);
     let mut inventory = Inventory::new();
     inventory.push(ItemStack::new(SWORD, 1));
@@ -3565,7 +3567,7 @@ fn authored_weapon_slots_control_player_equips_and_starting_inventory() {
     index.npcs.insert(PLAYER_NPC_FORM_ID, NpcRecord {
         form_id: PLAYER_NPC_FORM_ID,
         inventory: [NON_HAND_WEAPON, LEFT_ONLY_WEAPON].into_iter()
-            .map(|item_form_id| NpcInventoryEntry { item_form_id, count: 1 }).collect(),
+            .map(|item_form_id| NpcInventoryEntry { item_form_id, count: 1, condition: None }).collect(),
         ..Default::default()
     });
     let template = build_player_template(&index);

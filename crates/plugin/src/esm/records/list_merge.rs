@@ -112,32 +112,32 @@ pub trait ListEntry: Copy {
 }
 
 impl ListEntry for LeveledEntry {
-    type Data = (u16, u16);
+    type Data = (u16, u16, Option<u32>);
     fn form(&self) -> u32 {
         self.form_id
     }
-    fn data(&self) -> (u16, u16) {
-        (self.level, self.count)
+    fn data(&self) -> Self::Data {
+        (self.level, self.count, self.condition.map(f32::to_bits))
     }
 }
 
 impl ListEntry for InventoryEntry {
-    type Data = i32;
+    type Data = (i32, Option<u32>);
     fn form(&self) -> u32 {
         self.item_form_id
     }
-    fn data(&self) -> i32 {
-        self.count
+    fn data(&self) -> Self::Data {
+        (self.count, self.condition.map(f32::to_bits))
     }
 }
 
 impl ListEntry for NpcInventoryEntry {
-    type Data = i32;
+    type Data = (i32, Option<u32>);
     fn form(&self) -> u32 {
         self.item_form_id
     }
-    fn data(&self) -> i32 {
-        self.count
+    fn data(&self) -> Self::Data {
+        (self.count, self.condition.map(f32::to_bits))
     }
 }
 
@@ -310,6 +310,7 @@ list_record!(NpcRecord,
             oblivion_pools: "health and magicka", oblivion_ai_values: "AI values", data_base_health: "base health",
             data_attributes: "attributes", race_form_id: "race", class_form_id: "class", voice_form_id: "voice",
             default_outfit: "default outfit", worn_skin: "skin", ai_packages: "AI packages", ai_data: "AI data",
+            fallout_services: "vendor services",
             combat_style_form_id: "combat style",
             death_item_form_id: "death item", level: "level", calc_min: "calc min", magicka_offset: "magicka offset",
             stamina_offset: "stamina offset", health_offset: "health offset", disposition_base: "disposition",
@@ -369,6 +370,9 @@ const _: fn(&ItemRecord) = |item| {
                 script_form_id: _,
                 value: _,
                 weight: _,
+                quest_item: _,
+                non_playable: _,
+                fallout_equip_type: _,
                 has_script: _,
                 script_instance: _,
                 keywords: _,
@@ -380,7 +384,9 @@ const _: fn(&ItemRecord) = |item| {
 list_record!(@impl ItemRecord, lists [common.keywords: "keyword"],
     fields [common.editor_id: "editor ID", common.full_name: "name", common.model_path: "model",
             common.icon_path: "icon", common.script_form_id: "script", common.value: "value",
-            common.weight: "weight", common.has_script: "has script", common.script_instance: "script properties",
+            common.weight: "weight", common.quest_item: "quest item", common.non_playable: "non-playable",
+            common.fallout_equip_type: "equip type",
+            common.has_script: "has script", common.script_instance: "script properties",
             common.enchantment: "enchantment", kind: "type data" by ItemKind::same_authored],
     maps [Item => items]);
 

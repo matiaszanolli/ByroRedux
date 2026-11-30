@@ -69,6 +69,8 @@ pub struct ClassRecord {
     /// bit 0 Playable, bit 1 Guard (xEdit `wbDefinitionsTES4` / `FO3` / `FNV`). `None`
     /// on Skyrim and later, whose classes carry no such word.
     pub class_flags: Option<u32>,
+    /// Fallout `CLAS DATA` Buys/Sells and Services, after the class flags.
+    pub fallout_services: Option<u32>,
 }
 
 /// `CLAS` `DATA` flag bit 1: "Guard" (xEdit `wbDefinitionsTES4` / `FO3` / `FNV`,
@@ -100,6 +102,7 @@ pub fn parse_clas(form_id: u32, subs: &[SubRecord], game: GameKind) -> ClassReco
         major_skills: Vec::new(),
         flags_oblivion: None,
         class_flags: None,
+        fallout_services: None,
     };
 
     let is_oblivion = matches!(game, GameKind::Oblivion);
@@ -180,6 +183,9 @@ pub fn parse_clas(form_id: u32, subs: &[SubRecord], game: GameKind) -> ClassReco
                 }
                 // The flags word follows the four tag skills (FO3 / FNV `DATA`: tags, flags, services...).
                 record.class_flags = r.u32().ok();
+                if game == GameKind::Fallout3NV {
+                    record.fallout_services = r.u32().ok();
+                }
             }
             // ATTR subrecord (FNV/FO3 CLAS, fopdoc): the 7 base SPECIAL
             // attributes (Str, Per, End, Cha, Int, Agi, Luck), each a u8.

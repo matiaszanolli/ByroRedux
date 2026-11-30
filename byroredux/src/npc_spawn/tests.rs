@@ -1515,6 +1515,7 @@ fn prebaked_equip_state_selects_one_highest_damage_weapon() {
         npc.inventory.push(NpcInventoryEntry {
             item_form_id: form_id,
             count: 1,
+            condition: None,
         });
     }
     let mut index = EsmIndex {
@@ -1598,8 +1599,8 @@ fn skyrim_npc_dual_wield_requires_both_flags_and_a_free_left_hand() {
     npc.template_form_id = TEMPLATE;
     npc.template_flags = TEMPLATE_FLAG_USE_TRAITS | TEMPLATE_FLAG_USE_AI_DATA;
     npc.inventory = vec![
-        NpcInventoryEntry { item_form_id: SWORD, count: 1 },
-        NpcInventoryEntry { item_form_id: DAGGER, count: 1 },
+        NpcInventoryEntry { item_form_id: SWORD, count: 1, condition: None },
+        NpcInventoryEntry { item_form_id: DAGGER, count: 1, condition: None },
     ];
     fn spawn_equip<'a>(npc: &'a NpcRecord, index: &'a EsmIndex) -> NpcEquipState<'a> {
         build_npc_equip_state(&ResolvedNpc::resolve(npc, index), index, GameKind::Skyrim, Gender::Male)
@@ -1628,13 +1629,13 @@ fn skyrim_npc_dual_wield_requires_both_flags_and_a_free_left_hand() {
     assert_eq!(left_weapon(&state), Some(SWORD), "a second copy can share the inventory row");
     assert_eq!(state.equipped_weapon.unwrap().base_form_id, SWORD);
 
-    npc.inventory.push(NpcInventoryEntry { item_form_id: SHIELD, count: 1 });
+    npc.inventory.push(NpcInventoryEntry { item_form_id: SHIELD, count: 1, condition: None });
     let state = spawn_equip(&npc, &index);
     assert_eq!(left_weapon(&state), None);
     let shield = state.equipment_slots.at(12).and_then(|row| state.inventory.get(row));
     assert_eq!(shield.map(|stack| stack.base_form_id), Some(SHIELD));
 
-    npc.inventory.push(NpcInventoryEntry { item_form_id: GREATSWORD, count: 1 });
+    npc.inventory.push(NpcInventoryEntry { item_form_id: GREATSWORD, count: 1, condition: None });
     let state = spawn_equip(&npc, &index);
     assert_eq!(state.equipped_weapon.unwrap().base_form_id, GREATSWORD);
     assert_eq!(left_weapon(&state), None, "the primary two-hander already occupies both hands");
@@ -1659,6 +1660,7 @@ fn prebaked_equip_state_inherits_templated_inventory() {
     base.inventory.push(NpcInventoryEntry {
         item_form_id: GEAR,
         count: 1,
+        condition: None,
     });
 
     let mut templated = test_npc(TEMPLATE, "LvlTemplatedNpc");
@@ -1706,6 +1708,7 @@ fn prebaked_equip_state_uses_own_inventory_without_template() {
     npc.inventory.push(NpcInventoryEntry {
         item_form_id: GEAR,
         count: 1,
+        condition: None,
     });
 
     let mut index = EsmIndex {
@@ -1896,6 +1899,7 @@ fn unified_equip_state_covers_fallout_runtime_body_and_preserves_count() {
     npc.inventory.push(NpcInventoryEntry {
         item_form_id: ARMOR,
         count: 3,
+        condition: None,
     });
     let mut index = EsmIndex {
         game: GameKind::Fallout3NV,
@@ -1979,6 +1983,7 @@ fn prebaked_race_skin_remains_intrinsic_through_equip_and_corpse_loot() {
         .push(byroredux_plugin::esm::records::NpcInventoryEntry {
             item_form_id: FEET,
             count: 1,
+            condition: None,
         });
 
     let mut index = EsmIndex {
@@ -2084,6 +2089,7 @@ fn prebaked_race_skin_remains_intrinsic_through_equip_and_corpse_loot() {
         .push(byroredux_plugin::esm::records::NpcInventoryEntry {
             item_form_id: SKIN,
             count: 1,
+            condition: None,
         });
     let explicit = build_npc_equip_state(&ResolvedNpc::resolve(&npc, &index), &index, GameKind::Skyrim, Gender::Male);
     assert_eq!(explicit.inventory.len(), 2);
@@ -2098,6 +2104,7 @@ fn prebaked_race_skin_remains_intrinsic_through_equip_and_corpse_loot() {
         .push(byroredux_plugin::esm::records::NpcInventoryEntry {
             item_form_id: WEAPON,
             count: 1,
+            condition: None,
         });
     index.items.insert(WEAPON, weapon_item(WEAPON, 18));
     let armed = build_npc_equip_state(&ResolvedNpc::resolve(&npc, &index), &index, GameKind::Skyrim, Gender::Male);
@@ -2325,6 +2332,7 @@ fn prebaked_equip_state_marks_only_partially_displaced_skin_slots() {
         .push(byroredux_plugin::esm::records::NpcInventoryEntry {
             item_form_id: TORSO,
             count: 1,
+            condition: None,
         });
 
     let mut index = EsmIndex {
@@ -2497,6 +2505,7 @@ fn zero_mask_exemption_does_not_disable_the_occupancy_filter() {
         .push(byroredux_plugin::esm::records::NpcInventoryEntry {
             item_form_id: TORSO,
             count: 1,
+            condition: None,
         });
 
     let mut index = EsmIndex {
@@ -2586,6 +2595,7 @@ fn facegen_mask_fixture(helmet_bits: u64, skin_bits: u64) -> u32 {
             .push(byroredux_plugin::esm::records::NpcInventoryEntry {
                 item_form_id: HELM,
                 count: 1,
+                condition: None,
             });
     }
 
@@ -2715,6 +2725,7 @@ fn prebaked_equip_state_drops_skin_mesh_fully_displaced_by_gear() {
         .push(byroredux_plugin::esm::records::NpcInventoryEntry {
             item_form_id: TORSO,
             count: 1,
+            condition: None,
         });
 
     let mut index = EsmIndex {
@@ -3860,6 +3871,7 @@ fn prebaked_equip_state_reads_outfit_and_level_from_tplt_terminals() {
                 level: 10,
                 form_id: GEAR,
                 count: 1,
+                condition: None,
             }],
         },
     );
@@ -3900,6 +3912,7 @@ fn cnto_leveled_counts_match_the_container_path() {
     npc.inventory.push(NpcInventoryEntry {
         item_form_id: LVL_A,
         count: 2,
+        condition: None,
     });
 
     let mut index = EsmIndex {
@@ -3918,6 +3931,7 @@ fn cnto_leveled_counts_match_the_container_path() {
                 level: 1,
                 form_id: LVL_B,
                 count: 3,
+                condition: None,
             }],
         },
     );
@@ -3932,6 +3946,7 @@ fn cnto_leveled_counts_match_the_container_path() {
                 level: 1,
                 form_id: ITEM,
                 count: 5,
+                condition: None,
             }],
         },
     );

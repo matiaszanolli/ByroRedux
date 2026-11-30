@@ -296,6 +296,8 @@ pub struct NpcRecord {
     /// (Oblivion's 0-100 aggression scale feeds a disposition formula with
     /// no settled source).
     pub ai_data: Option<ActorAiData>,
+    /// Fallout `AIDT` service flags, before the training fields.
+    pub fallout_services: Option<u32>,
     /// Skyrim `ZNAM`, inherited through the Use AI Data template category.
     pub combat_style_form_id: Option<u32>,
     /// #4415 — the actor's spell list (`SPLO`, one FormID each, load-order
@@ -554,6 +556,7 @@ pub fn parse_npc(
         worn_skin: None,
         ai_packages: Vec::new(),
         ai_data: None,
+        fallout_services: None,
         combat_style_form_id: None,
         spells: Vec::new(),
         death_item_form_id: 0,
@@ -599,8 +602,14 @@ pub fn parse_npc(
     // `captures_fo4_face`). So at most one helper acts on any given sub,
     // preserving the single-match-arm-wins semantics of the pre-split
     // form. The per-arm `captures_*` guards moved up to these gates.
-    for sub in subs {
+    for (position, sub) in subs.iter().enumerate() {
         parse_npc_core(&mut record, sub, game, remap);
+        if game == GameKind::Fallout3NV && &sub.sub_type == b"CNTO"
+            && sub.data.len() >= super::super::container::InventoryEntry::WIRE_SIZE
+            && let Some(entry) = record.inventory.last_mut()
+        {
+            entry.condition = super::super::container::next_inventory_condition(subs, position);
+        }
         if captures_runtime_facegen {
             parse_npc_runtime_facegen(&mut recipe, sub, remap);
         }
@@ -835,6 +844,7 @@ fn parse_npc_core(
             record.inventory.push(NpcInventoryEntry {
                 item_form_id: remap_fid(item, remap),
                 count: r.i32_or_default(),
+                condition: None,
             });
         }
         b"PKID" if sub.data.len() >= 4 => {
@@ -847,6 +857,10 @@ fn parse_npc_core(
         }
         b"AIDT" => {
             record.ai_data = decode_ai_data(&sub.data, game);
+            if game == GameKind::Fallout3NV {
+                record.fallout_services = sub.data.get(8..12)
+                    .and_then(|bytes| SubReader::new(bytes).u32().ok());
+            }
             if game == GameKind::Oblivion && sub.data.len() >= OBLIVION_AIDT_LEN {
                 record.oblivion_ai_values = SubReader::new(&sub.data).fixed::<4>().ok();
             }

@@ -28,6 +28,25 @@ pub(crate) use actions::*;
 pub(crate) use catalog::*;
 pub(crate) use loot::*;
 
+pub(crate) fn apply_fallout_condition(world: &World, stack: &mut ItemStack, condition: f32) {
+    use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+    if condition < 1.0 && let Some(mut pool) = world.try_resource_mut::<ItemInstancePool>() {
+        stack.instance = Some(pool.allocate(ItemInstance { condition: Some(condition), ..Default::default() }));
+    }
+}
+
+pub(crate) fn conditioned_item(index: &EsmIndex, form: u32) -> bool {
+    index.game == byroredux_plugin::esm::reader::GameKind::Fallout3NV
+        && index.items.get(&form).is_some_and(|item| matches!(item.kind, ItemKind::Weapon { .. } | ItemKind::Armor { .. }))
+}
+
+pub(crate) fn materialize_fallout_conditions(world: &World, mut inventory: Inventory, conditions: Vec<(InventoryIndex, f32)>) -> Inventory {
+    for (index, condition) in conditions {
+        apply_fallout_condition(world, &mut inventory.items[index.0 as usize], condition);
+    }
+    inventory
+}
+
 /// Every production file of this module, for the source-shape scans that used to `include_str!` the
 /// single `inventory.rs` (#6356); `tests.rs` is excluded, as it never carried the scanned calls.
 #[cfg(test)]

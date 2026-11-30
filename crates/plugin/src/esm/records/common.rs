@@ -445,6 +445,12 @@ pub struct CommonItemFields {
     pub script_form_id: u32,
     pub value: u32,
     pub weight: f32,
+    /// Fallout 3/New Vegas base form quest-item flag (record header bit 10).
+    pub quest_item: bool,
+    /// Fallout 3/New Vegas armor marked Non-Playable in `BMDT`.
+    pub non_playable: bool,
+    /// Fallout equip type (`ETYP`) distinguishes food, alcohol, medicine and chems.
+    pub fallout_equip_type: Option<u32>,
     /// True when the record carries a `VMAD` sub-record (Skyrim+ Papyrus
     /// VM). Presence-only; the decoded attachments live in
     /// [`Self::script_instance`]. Kept so the many presence-only consumers

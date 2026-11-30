@@ -43,6 +43,8 @@ pub struct PlacedRef {
     /// on legacy fixtures that pre-date the field.
     pub form_id: u32,
     pub base_form_id: u32,
+    /// Fallout 3/New Vegas ACHR `XMRC`, the placed merchant container.
+    pub merchant_container: Option<u32>,
     /// The ESM group-type this placement's REFR/ACHR/ACRE record was found
     /// directly under: `8` = Cell Persistent Children, `9` = Cell
     /// Temporary Children, `10` = Cell Visible Distant Children. `0xFF` on
@@ -298,6 +300,7 @@ impl PlacedRef {
         Self {
             form_id,
             base_form_id,
+            merchant_container: None,
             group_type: 0xFF,
             position,
             rotation,

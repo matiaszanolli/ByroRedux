@@ -426,8 +426,8 @@ mod leveled_add_tests {
         let list = LeveledList {
             form_id: LIST,
             entries: vec![
-                LeveledEntry { level: 1, form_id: PISTOL, count: 1 },
-                LeveledEntry { level: 10, form_id: RIFLE, count: 1 },
+                LeveledEntry { level: 1, form_id: PISTOL, count: 1, condition: None },
+                LeveledEntry { level: 10, form_id: RIFLE, count: 1, condition: None },
             ],
             editor_id: "CondNV9mmPistolLoot".into(),
             chance_none: 0,

@@ -1344,6 +1344,7 @@ mod script_kill_tests {
         PlacedRef {
             form_id,
             base_form_id,
+            merchant_container: None,
             group_type: 0xFF,
             position: [0.0; 3],
             rotation: [0.0; 3],
