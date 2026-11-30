@@ -298,7 +298,7 @@ const NATIVE_PAGES: [&str; 6] = ["Inventory", "Book", "Pause", "Dialogue", "Mess
 pub(crate) struct SurfaceCoverage {
     /// S1: the movie loads when the menu opens (`ui.open`, a script request).
     pub(crate) movie: usize,
-    /// …of which the engine feeds (the HUD, dialogue and message box drivers).
+    /// …of which the engine feeds with live game state.
     pub(crate) movie_fed: usize,
     /// S2: a document the engine opens and feeds.
     pub(crate) document: usize,
@@ -317,8 +317,9 @@ impl SurfaceCoverage {
 }
 
 /// Measure [`SurfaceCoverage`] over `registry`'s table; `barter` says whether the game has barter
-/// rules (its barter page can open).
-pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool) -> SurfaceCoverage {
+/// rules (its barter page can open). The shared Fallout 4 table also backs Starfield and
+/// Fallout 76, so only count the container movie when this is an actual Fallout 4 load.
+pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: bool) -> SurfaceCoverage {
     let page_opens = |surface: &TargetSurface| match surface {
         TargetSurface::Native(page) => NATIVE_PAGES.contains(&page.as_str()) || (barter && page == "Barter"),
         _ => false,
@@ -327,6 +328,13 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool) -> Surface
     let mut coverage = SurfaceCoverage::default();
     for def in registry.table().menus() {
         let code = def.code.unwrap_or(0);
+        let fallout4_container = fallout4 && registry.game() == MenuGame::Fallout4 && def.name == "ContainerMenu";
+        if fallout4_container {
+            // This driver opens the movie from container state.
+            coverage.movie += 1;
+            coverage.movie_fed += 1;
+            continue;
+        }
         match &def.target {
             TargetSurface::Movie if def.document.is_some() => {
                 coverage.movie += 1;
@@ -354,15 +362,15 @@ mod tests {
     /// A menu gaining or losing a surface moves these numbers: re-measure and update the matrix.
     #[test]
     fn wave_one_menu_surface_coverage_is_the_published_one() {
-        let skyrim = surface_coverage(&MenuRegistry::new(MenuGame::Skyrim), true);
+        let skyrim = surface_coverage(&MenuRegistry::new(MenuGame::Skyrim), true, false);
         assert_eq!(skyrim, SurfaceCoverage { movie: 23, movie_fed: 3, document: 0, native: 4, absent: 19 });
         assert_eq!(skyrim.covered(), (27, 46));
         // New Vegas has no barter rules: its barter page cannot open.
-        let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), false);
+        let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), false, false);
         assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 6, native: 6, absent: 37 });
         assert_eq!(new_vegas.covered(), (12, 49));
         // Oblivion also serves inventory, container and stack quantity on their documents.
-        let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false);
+        let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false, false);
         assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 8, native: 1, absent: 45 });
         assert_eq!(oblivion.covered(), (9, 54));
     }

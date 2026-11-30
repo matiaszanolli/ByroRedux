@@ -1174,6 +1174,16 @@ The container's icons and Q switch between source and player storage. R takes al
 from the source. The Summitmist Manor gate covers inventory, partial transfer,
 quantity cancellation and quickload.
 
+#### Fallout 4 container browser
+
+Activating a loot source opens the installed `interface\containermenu.swf` from
+`Fallout4 - Interface.ba2`. The AVM2 adapter binds its constructor-initialized
+host object. The driver supplies both inventory lists, item values and weights,
+and the player's carry weight and caps. The movie handles focus, category filtering
+and the embedded quantity dialog. Transfers and Take All use the shared inventory
+and theft rules. The Med-Tek gate checks partial ammo transfer, cancellation,
+Take All and quickload. The Pip-Boy and 3D item previews still need gameplay drivers.
+
 #### Fallout 3 and New Vegas Items page
 
 Tab opens the installed `menus\main\inventory_menu.xml`. `menuxml_inventory` feeds its

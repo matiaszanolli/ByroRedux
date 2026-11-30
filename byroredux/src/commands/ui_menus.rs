@@ -47,7 +47,7 @@ impl ConsoleCommand for UiCoverageCommand {
             return CommandOutput::error("ui.coverage: no menu registry");
         };
         let barter = world.try_resource::<crate::barter::BarterRules>().is_some();
-        let c = crate::menu_drivers::surface_coverage(&registry, barter);
+        let c = crate::menu_drivers::surface_coverage(&registry, barter, crate::scaleform_fo4_container::supported(world));
         let (covered, total) = c.covered();
         CommandOutput::line(format!(
             "ui.coverage: game={} S1 {} ({} fed) · S2 {} · S3 {} · S4 {} — {covered} of {total} menus with a surface",

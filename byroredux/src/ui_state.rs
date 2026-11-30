@@ -39,6 +39,7 @@ pub(crate) struct UiState {
     pub(crate) host_reports: std::collections::HashMap<String, (String, byroredux_ui::HostCallReport)>,
     /// M48 GUI-PAGE-004 — the conversation on the game's own dialogue movie (S1), when open.
     pub(crate) dialogue_movie: Option<crate::scaleform_dialogue::DialogueMovie>,
+    pub(crate) fo4_container: Option<crate::scaleform_fo4_container::ContainerMovie>,
     /// M48 Q1 — the script message box on the game's own movie (S1, Skyrim), when open.
     pub(crate) message_box_movie: Option<crate::scaleform_messagebox::MessageBoxMovie>,
     /// Per movie layer a driver serves (the dialogue and message box movies), the host calls the

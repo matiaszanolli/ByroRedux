@@ -103,6 +103,7 @@ mod scene_import_cache;
 #[cfg(test)]
 mod scheduler_access_tests;
 mod scaleform_dialogue;
+mod scaleform_fo4_container;
 mod scaleform_messagebox;
 mod scaleform_hud;
 mod settings_io;
@@ -1425,6 +1426,13 @@ impl App {
             window_size,
             ui_size,
             |event| {
+                if let Some(movie) = self.ui.fo4_container.as_ref()
+                    && ui_manager.input_owner() == Some(movie.layer.as_str())
+                    && let Some(layer) = ui_manager.layer_mut(&movie.layer)
+                    && movie.route(layer, &event)
+                {
+                    return;
+                }
                 // Focus ownership already guarantees modal capture. The
                 // per-listener handled result is intentionally not used to
                 // decide whether world input receives this event.

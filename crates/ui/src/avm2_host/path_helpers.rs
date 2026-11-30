@@ -732,7 +732,7 @@ mod tests {
     }
 
     fn start() -> Arc<Mutex<Player>> {
-        let adapter = build_adapter_abc(ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2), &[], false).unwrap();
+        let adapter = build_adapter_abc(ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2), &[], true, false).unwrap();
         let driver = driver_abc();
         let mut header = swf::Header::default_with_swf_version(15);
         header.frame_rate = swf::Fixed8::from_f32(30.0);

@@ -320,6 +320,7 @@ impl App {
                     let game = self.world.try_resource::<MenuRegistry>().map(|registry| registry.game());
                     match game {
                         Some(MenuGame::Oblivion) => self.open_oblivion_container(source),
+                        Some(MenuGame::Fallout4) => self.open_fo4_container(source),
                         _ => self.open_fallout_container(source),
                     }
                     continue;
@@ -341,6 +342,9 @@ impl App {
             let def = registry.table().by_name(name).cloned().ok_or_else(|| format!("ui.open: {name} is not a {} menu", registry.game().label()))?;
             (def, registry.game())
         };
+        if def.name == "ContainerMenu" && crate::scaleform_fo4_container::supported(&self.world) {
+            return Err("ui.open: activate a container to open ContainerMenu".into());
+        }
         let page = match (&def.target, &def.fallback) {
             (TargetSurface::Native(page), _) | (TargetSurface::MenuXml, TargetSurface::Native(page)) => Some(page.clone()),
             _ => None,
@@ -458,7 +462,9 @@ impl App {
             MenuSurface::Movie { path, .. } => {
                 let manager = self.ui.manager.as_ref().ok_or("ui.close: no movie stack")?;
                 let menu = manager.layers().iter().find(|layer| layer.path() == path).map(|layer| layer.menu_name().to_owned());
-                if !menu.is_some_and(|menu| self.drop_movie_layer(&menu)) {
+                if self.ui.fo4_container.as_ref().is_some_and(|items| Some(items.layer.as_str()) == menu.as_deref()) {
+                    self.close_fo4_container();
+                } else if !menu.is_some_and(|menu| self.drop_movie_layer(&menu)) {
                     return Err(format!("ui.close: {name}'s movie is gone"));
                 }
             }

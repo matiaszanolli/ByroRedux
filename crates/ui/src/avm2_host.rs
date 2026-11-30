@@ -1,8 +1,8 @@
 //! Fallout 4's AVM2 native-object adapter.
 //!
 //! Vanilla menus create `root.BGSCodeObj` themselves. The game populates that
-//! dynamic object with native functions, then calls `onCodeObjCreate` on the
-//! root. Ruffle intentionally keeps its AVM2 object model private, so the
+//! dynamic object with native functions, then calls `onCodeObjCreate` when
+//! the class declares it. Ruffle intentionally keeps its AVM2 object model private, so the
 //! adapter is injected as ordinary ABC bytecode before Ruffle parses the SWF.
 //! The lifecycle class constructor is patched immediately after it initializes
 //! `BGSCodeObj`; that bootstrap fills the object and forwards each call through
@@ -146,9 +146,17 @@ pub(crate) fn inject_into_parsed_movie(
         return Ok((None, state));
     }
 
+    // The installed ContainerMenu supplies a code-object slot in its
+    // constructor and uses it immediately. Its display class has no create
+    // or destroy hook. Require the actual symbol binding for this variant.
+    let container_symbol = tags.iter().any(|tag| {
+        matches!(tag, Tag::SymbolClass(symbols)
+            if symbols.iter().any(|symbol| symbol.class_name.as_bytes() == b"ContainerMenu"))
+    });
     let declares_contract = tags.iter().any(|tag| {
         abc_payload(tag).is_some_and(|abc| {
-            contains_bytes(abc, b"BGSCodeObj") && contains_bytes(abc, b"onCodeObjCreate")
+            contains_bytes(abc, b"BGSCodeObj")
+                && (contains_bytes(abc, b"onCodeObjCreate") || container_symbol)
         })
     });
     if !declares_contract {
@@ -160,8 +168,7 @@ pub(crate) fn inject_into_parsed_movie(
         .expect("contract scan requires a host-object profile");
     let mut root_abc_index = None;
     let mut root_class = None;
-    // #2963 — only `property` + `on_create` are required to identify the
-    // lifecycle class. `on_destroy` (`onCodeObjDestruction`) is real, shipped
+    // #2963 — the standard lifecycle class declares `property` and `on_create`. `on_destroy` (`onCodeObjDestruction`) is real, shipped
     // ABC's own choice to omit: DialogueMenu, MultiActivateMenu, SPECIALMenu
     // and Terminal all declare `BGSCodeObj` + `onCodeObjCreate` but never
     // their own `onCodeObjDestruction` trait. Requiring it here used to make
@@ -169,6 +176,7 @@ pub(crate) fn inject_into_parsed_movie(
     // over a hook nothing but the adapter's own optional destroy callback
     // ever calls. `has_destroy_trait` records whether this movie's class
     // carries the hook, so `build_adapter_abc` can wire (or skip) it.
+    let mut has_create_trait = false;
     let mut has_destroy_trait = false;
     for (index, tag) in tags.iter().enumerate() {
         let Some(data) = abc_payload(tag) else {
@@ -189,23 +197,22 @@ pub(crate) fn inject_into_parsed_movie(
                 continue;
             }
         };
+        let has_trait = |instance: &swf::avm2::types::Instance, name: &str| {
+            instance.traits.iter().any(|trait_| {
+                multiname_local_name(&abc, trait_.name).as_deref() == Some(name.as_bytes())
+            })
+        };
         let contract_class = abc.instances.iter().find(|instance| {
-            [object.property, object.on_create]
-                .into_iter()
-                .all(|required| {
-                    instance.traits.iter().any(|trait_| {
-                        multiname_local_name(&abc, trait_.name).as_deref()
-                            == Some(required.as_bytes())
-                    })
-                })
+            has_trait(instance, object.property)
+                && (has_trait(instance, object.on_create)
+                    || (container_symbol
+                        && qualified_name(&abc, instance.name).as_deref() == Some(b"ContainerMenu")))
         });
         if let Some(contract_class) = contract_class {
             root_abc_index = Some(index);
             root_class = qualified_name(&abc, contract_class.name);
-            has_destroy_trait = contract_class.traits.iter().any(|trait_| {
-                multiname_local_name(&abc, trait_.name).as_deref()
-                    == Some(object.on_destroy.as_bytes())
-            });
+            has_create_trait = has_trait(contract_class, object.on_create);
+            has_destroy_trait = has_trait(contract_class, object.on_destroy);
             break;
         }
     }
@@ -270,7 +277,7 @@ pub(crate) fn inject_into_parsed_movie(
         );
     }
 
-    let adapter = build_adapter_abc(catalog, &uncataloged, has_destroy_trait)
+    let adapter = build_adapter_abc(catalog, &uncataloged, has_create_trait, has_destroy_trait)
         .map_err(|error| format!("building Fallout 4 AVM2 adapter: {error}"))?;
     let replacement = match &tags[root_abc_index] {
         Tag::DoAbc(_) => Tag::DoAbc(&patched_root_abc),
@@ -787,6 +794,7 @@ where
 fn build_adapter_abc(
     catalog: ScaleformHostCatalog,
     uncataloged: &[String],
+    has_create_trait: bool,
     has_destroy_trait: bool,
 ) -> std::io::Result<Vec<u8>> {
     let object = catalog
@@ -826,7 +834,7 @@ fn build_adapter_abc(
     // M48 GUI-PATH-001 — the path service's get / set / call: their pool entries now (the installer
     // registers them), their methods after the fixed tail, which keeps its indices.
     let paths = path_helpers::prepare(&mut pools, &names);
-    let installer_method = add_installer_method(&names, &forwarders, &paths.registrations, &mut out)?;
+    let installer_method = add_installer_method(&names, &forwarders, &paths.registrations, has_create_trait, &mut out)?;
     out.traits.push(method_trait(names.install_helper, installer_method, next_disp_id));
     let init_method = add_init_method(&names, &mut out)?;
     next_disp_id += 1;
@@ -1139,12 +1147,13 @@ fn add_destroy_method(
 }
 
 /// The installer: stores the movie root, sets every forwarding helper on the code object, runs
-/// the lifecycle class's `onCodeObjCreate`, and registers the ready (and, #2963, destroy)
+/// the lifecycle class's `onCodeObjCreate` when declared, and registers the ready (and destroy)
 /// callbacks with the host.
 fn add_installer_method(
     names: &AdapterNames,
     forwarders: &[(Index<Multiname>, Index<Multiname>)],
     paths: &path_helpers::PathHelpers,
+    has_create_trait: bool,
     out: &mut AdapterMethods,
 ) -> std::io::Result<Index<Method>> {
     let mut install_ops = vec![
@@ -1168,12 +1177,16 @@ fn add_installer_method(
             Op::SetProperty { index: *property },
         ]);
     }
+    if has_create_trait {
+        install_ops.extend([
+            Op::GetLocal { index: 1 },
+            Op::CallPropVoid {
+                index: names.on_create,
+                num_args: 0,
+            },
+        ]);
+    }
     install_ops.extend([
-        Op::GetLocal { index: 1 },
-        Op::CallPropVoid {
-            index: names.on_create,
-            num_args: 0,
-        },
         Op::GetLex {
             index: names.external_interface,
         },
@@ -1456,7 +1469,7 @@ mod tests {
     #[test]
     fn generated_adapter_is_valid_abc_with_one_helper_per_method() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
-        let bytes = build_adapter_abc(catalog, &[], true).unwrap();
+        let bytes = build_adapter_abc(catalog, &[], true, true).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
 
         // + the M48 path service's walker and get / set / call, after the fixed tail.
@@ -1529,7 +1542,7 @@ mod tests {
     #[test]
     fn generated_adapter_omits_destroy_helper_when_class_lacks_the_trait() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
-        let bytes = build_adapter_abc(catalog, &[], false).unwrap();
+        let bytes = build_adapter_abc(catalog, &[], true, false).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
 
         // One fewer method/body/trait than the has-destroy-trait case: no
@@ -1592,7 +1605,7 @@ mod tests {
         let extra = vec!["ZetaExtra".to_string(), "AlphaExtra".to_string()];
         let names = installed_method_names(catalog, &extra);
         for destroy in [false, true] {
-            let bytes = build_adapter_abc(catalog, &extra, destroy).unwrap();
+            let bytes = build_adapter_abc(catalog, &extra, true, destroy).unwrap();
             let abc = Reader::new(&bytes).read().unwrap();
             let strings = &abc.constant_pool.strings;
             let string = |i: Index<String>| strings[i.as_u30() as usize - 1].clone();
@@ -1678,6 +1691,7 @@ mod tests {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
         for path in [
             "interface\\dialoguemenu.swf",
+            "interface\\containermenu.swf",
             "interface\\multiactivatemenu.swf",
             "interface\\specialmenu.swf",
             "interface\\terminalmenu.swf",
@@ -1706,7 +1720,7 @@ mod tests {
     #[test]
     fn generated_adapter_pool_carries_no_abandoned_loader_strategy() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
-        let bytes = build_adapter_abc(catalog, &[], true).unwrap();
+        let bytes = build_adapter_abc(catalog, &[], true, true).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
 
         // `flash.display` is not here: since #7036 the path service's attach names
@@ -1964,7 +1978,7 @@ mod tests {
     fn an_uncataloged_method_gets_its_own_installed_forwarder() {
         let catalog = ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2);
         let extra = vec!["SomeUnknownFO4Method".to_string()];
-        let bytes = build_adapter_abc(catalog, &extra, true).unwrap();
+        let bytes = build_adapter_abc(catalog, &extra, true, true).unwrap();
         let abc = Reader::new(&bytes).read().unwrap();
         let installed = catalog.len() + extra.len();
 

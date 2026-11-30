@@ -354,7 +354,7 @@ impl App {
         let document_items_open = self.ui.menu_documents.iter().any(|document| {
             document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some()
         });
-        let items_menu_open = document_items_open;
+        let items_menu_open = document_items_open || self.ui.fo4_container.is_some();
         let mut snapshot = if self
             .debug_ui
             .as_ref()
@@ -1053,6 +1053,7 @@ impl App {
         // they present.
         self.step_dialogue_movie();
         self.step_dialogue_document();
+        self.step_fo4_container();
         self.step_message_box();
         self.open_inventory_on_injected_press();
         self.step_oblivion_items(crate::menuxml_inventory::INVENTORY_CODE);
