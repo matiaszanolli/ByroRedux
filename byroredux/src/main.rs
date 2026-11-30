@@ -1560,6 +1560,17 @@ impl App {
         }
     }
 
+    /// What every path that leaves or replaces a native page ends first, before its visibility
+    /// flip: the open conversation (#5409), a barter or crafting session, and an open mod
+    /// configuration page, whose script hears `OnConfigClose` (LMC-UI-002; Escape and the
+    /// Inventory key too, #7548).
+    fn end_native_page_sessions(&mut self) {
+        self.leave_open_dialogue();
+        crate::barter::end_barter(&mut self.world);
+        crate::crafting::end_crafting(&self.world);
+        crate::mcm_page::leave(&self.world);
+    }
+
     fn toggle_game_menu(&mut self) {
         if self.close_menu_document(crate::menuxml_pause::DOCUMENT_CODE) {
             return;
@@ -1574,9 +1585,7 @@ impl App {
         // here) must end the open conversation exactly like the page's
         // Close button; the bare visibility flip used to skip OnEnd and
         // leave the stale selection on the NPC.
-        self.leave_open_dialogue();
-        crate::barter::end_barter(&mut self.world);
-        crate::crafting::end_crafting(&self.world);
+        self.end_native_page_sessions();
         if !self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible)
             && self.open_fallout_pause()
         {
@@ -1599,9 +1608,7 @@ impl App {
         }
         // #5409 — the Inventory key replaces the dialogue page outright;
         // the open line ends before the page switch, same as Escape.
-        self.leave_open_dialogue();
-        crate::barter::end_barter(&mut self.world);
-        crate::crafting::end_crafting(&self.world);
+        self.end_native_page_sessions();
         if self.open_oblivion_inventory() || self.open_fallout_inventory() || self.open_skyrim_items(None) {
             if let Some(ui) = self.debug_ui.as_mut() {
                 ui.close_game_menu();
@@ -1737,11 +1744,7 @@ impl App {
         // [`Self::leave_dialogue_page`]) ends the open line: the OnEnd
         // fragment runs and the selection clears, before the shared
         // close/teardown.
-        self.leave_open_dialogue();
-        crate::barter::end_barter(&mut self.world);
-        crate::crafting::end_crafting(&self.world);
-        // LMC-UI-002 — leaving the menus with a config page open closes it (`OnConfigClose`).
-        crate::mcm_page::leave(&self.world);
+        self.end_native_page_sessions();
         self.close_menu_document(crate::menuxml_pause::DOCUMENT_CODE);
         if let Some(ui) = self.debug_ui.as_mut() {
             ui.close_game_menu();
@@ -2232,9 +2235,11 @@ mod dialogue_page_leave_tests {
     /// (Escape's `toggle_game_menu`, the Inventory key's
     /// `open_inventory_menu`, and the Close button's
     /// `resume_from_game_menu`) each funnel through
-    /// [`App::leave_open_dialogue`], which runs [`App::leave_dialogue_page`]
+    /// [`App::end_native_page_sessions`]. It runs
+    /// [`App::leave_open_dialogue`] and so [`App::leave_dialogue_page`]
     /// for either surface (the native page, or since #6666 the dialogue
-    /// movie) — sampled before their visibility flip. Static by necessity (the paths need a live window + UI);
+    /// movie), and closes an open mod configuration page (#7548) — all sampled before the
+    /// visibility flip. Static by necessity (the paths need a live window + UI);
     /// same convention as the cinematic purge's wiring pin.
     #[test]
     fn every_native_page_leave_path_routes_through_the_shared_teardown() {
@@ -2250,15 +2255,30 @@ mod dialogue_page_leave_tests {
             1,
             "leave_open_dialogue runs the shared teardown for either surface"
         );
-        assert_eq!(
-            production
-                .matches("        self.leave_open_dialogue();")
-                .count(),
-            3,
-            "expected toggle_game_menu, open_inventory_menu and \
-             resume_from_game_menu to each run the shared dialogue-page \
-             teardown before their flip (#5409)"
-        );
+        let teardown = production
+            .split("fn end_native_page_sessions(&mut self) {")
+            .nth(1)
+            .and_then(|rest| rest.split("\n    }\n").next())
+            .expect("the shared teardown exists");
+        for step in [
+            "self.leave_open_dialogue();",
+            "crate::barter::end_barter(&mut self.world);",
+            "crate::crafting::end_crafting(&self.world);",
+            "crate::mcm_page::leave(&self.world);",
+        ] {
+            assert!(teardown.contains(step), "the shared teardown runs {step}");
+        }
+        for path in ["toggle_game_menu", "open_inventory_menu", "resume_from_game_menu"] {
+            let body = production
+                .split(&format!("    fn {path}(&mut self) {{"))
+                .nth(1)
+                .and_then(|rest| rest.split("\n    }\n").next())
+                .expect("the page-leave path exists");
+            assert!(
+                body.contains("        self.end_native_page_sessions();"),
+                "{path} runs the shared teardown before its flip (#5409, #7548)"
+            );
+        }
     }
 }
 
