@@ -95,9 +95,11 @@ pub(crate) fn feed(document: &mut MenuDocument, snapshot: &DialogueTopicSnapshot
     }
 }
 
-fn signature(snapshot: &DialogueTopicSnapshot) -> u64 {
+pub(crate) fn signature(snapshot: &DialogueTopicSnapshot) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    snapshot.npc.hash(&mut hasher);
+    snapshot.info_form_id.hash(&mut hasher);
     snapshot.speaker_name.hash(&mut hasher);
     snapshot.response_text.hash(&mut hasher);
     snapshot.speaking.hash(&mut hasher);

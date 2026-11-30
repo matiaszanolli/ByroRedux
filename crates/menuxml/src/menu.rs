@@ -526,6 +526,18 @@ impl MenuRenderer {
         self.focus.map(|tile| self.hit(tile))
     }
 
+    /// Focus the named tile if it currently takes input.
+    pub fn focus_tile(&mut self, name: &str) -> bool {
+        let Some(tile) = self.tile(name) else {
+            return false;
+        };
+        if !self.hit_targets().iter().any(|target| target.tile == tile) {
+            return false;
+        }
+        self.focus = Some(tile);
+        true
+    }
+
     /// The current pointer capture, if a target received a press.
     pub fn pressed(&self) -> Option<TileHit> {
         self.pressed.map(|tile| self.hit(tile))

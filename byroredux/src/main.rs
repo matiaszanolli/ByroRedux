@@ -81,6 +81,7 @@ mod book_menu;
 mod menuxml_dialogue;
 mod menuxml_document;
 mod menuxml_rest;
+mod oblivion_dialogue_ui;
 mod oblivion_rest;
 mod menuxml_message;
 mod name_lookup;
@@ -1371,7 +1372,11 @@ impl App {
                 if crate::menuxml_rest::is_rest_document(document.code) {
                     rest_action = crate::menuxml_rest::direct_input(document, &event).or(rest_action);
                 }
-                let handled = crate::menu_xml_input::route(&mut document.renderer, &event);
+                let handled = if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
+                    dialogue.route(&mut document.renderer, &event)
+                } else {
+                    crate::menu_xml_input::route(&mut document.renderer, &event)
+                };
                 routed |= handled;
                 selection_changed |= handled
                     && matches!(
@@ -1541,8 +1546,7 @@ impl App {
     /// machinery as the pause/inventory pages: gameplay input released while
     /// it is open, focus recaptured by `resume_from_game_menu` on close.
     fn open_dialogue_menu(&mut self) {
-        // M48 GUI-PAGE-004 — the game's own dialogue movie when the registry names one and it loads
-        // (Skyrim), else the native page (Q1's fallback).
+        // M48 GUI-PAGE-004 — prefer the game's movie or XML when its driver can load the surface.
         if self.open_dialogue_movie() || self.open_dialogue_document() {
             self.release_world_input_for_ui();
             return;

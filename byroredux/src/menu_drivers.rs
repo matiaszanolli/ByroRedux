@@ -95,9 +95,17 @@ impl App {
         true
     }
 
-    /// Open the conversation on the game's dialogue document (S2, Fallout 3 / New Vegas).
+    /// Open the conversation on the game's dialogue document (S2).
     pub(crate) fn open_dialogue_document(&mut self) -> bool {
-        self.open_menu_document(MenuGame::Fallout3NV, crate::menuxml_dialogue::DIALOGUE_MENU_CODE, "the conversation", crate::menuxml_dialogue::prepare)
+        let Some(game) = self.world.try_resource::<MenuRegistry>().map(|registry| registry.game()) else {
+            return false;
+        };
+        let prepare = match game {
+            MenuGame::Oblivion => crate::oblivion_dialogue_ui::prepare,
+            MenuGame::Fallout3NV => crate::menuxml_dialogue::prepare,
+            _ => return false,
+        };
+        self.open_menu_document(game, crate::menuxml_dialogue::DIALOGUE_MENU_CODE, "the conversation", prepare)
     }
 
     /// M48 GUI-PAGE-004 — the dialogue document's frame: apply what its input asked, then present
@@ -107,6 +115,10 @@ impl App {
         let Some(document) = self.menu_document_mut(code) else {
             return;
         };
+        if document.oblivion_dialogue.is_some() {
+            self.step_oblivion_dialogue_document();
+            return;
+        }
         let actions: Vec<_> = document.renderer.take_activations().iter().filter_map(crate::menuxml_dialogue::action_of).collect();
         let npc = self.world.try_resource::<crate::systems::npc_dialogue::DialogueSurfaceState>().and_then(|surface| surface.npc);
         let snapshot = crate::systems::npc_dialogue::dialogue_snapshot(&self.world);
@@ -124,6 +136,47 @@ impl App {
         let snapshot = crate::systems::npc_dialogue::dialogue_snapshot(&self.world);
         if let (Some(snapshot), Some(document)) = (snapshot.as_ref(), self.menu_document_mut(code)) {
             crate::menuxml_dialogue::feed(document, snapshot);
+        }
+    }
+
+    fn step_oblivion_dialogue_document(&mut self) {
+        use crate::oblivion_dialogue_ui::{Action, feed};
+        use crate::systems::npc_dialogue::{dialogue_snapshot, end_open_conversation, select_topic_by_form_id};
+
+        let code = crate::menuxml_dialogue::DIALOGUE_MENU_CODE;
+        let Some(snapshot) = dialogue_snapshot(&self.world) else {
+            self.close_menu_document(code);
+            return;
+        };
+        let Some(document) = self.menu_document_mut(code) else { return };
+        let Some(driver) = document.oblivion_dialogue.as_mut() else { return };
+        let refresh = match driver.take_action() {
+            Some(Action::Close) => {
+                end_open_conversation(&self.world);
+                self.close_menu_document(code);
+                return;
+            }
+            Some(Action::Skip) => {
+                crate::scaleform_dialogue::apply(&self.world, Some(snapshot.npc), Some(&snapshot), crate::scaleform_dialogue::DialogueCall::Skip);
+                true
+            }
+            Some(Action::Select(npc, topic))
+                if snapshot.npc == npc && !snapshot.speaking && snapshot.topics.iter().any(|entry| entry.topic_form_id == topic) =>
+            {
+                if let Err(error) = select_topic_by_form_id(&self.world, npc, topic) {
+                    log::warn!("Oblivion dialogue: topic {topic:08X} was unavailable: {error}");
+                }
+                true
+            }
+            Some(Action::Scroll(delta)) if driver.scroll(&mut document.renderer, delta) => {
+                document.signature = None;
+                false
+            }
+            _ => false,
+        };
+        let snapshot = if refresh { dialogue_snapshot(&self.world) } else { Some(snapshot) };
+        if let (Some(snapshot), Some(document)) = (snapshot.as_ref(), self.menu_document_mut(code)) {
+            feed(document, snapshot);
         }
     }
 
@@ -233,8 +286,8 @@ impl App {
 
 /// The movies the engine feeds (S1): the HUD driver's, and the drivers above.
 const FED_MOVIES: [&str; 3] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu"];
-/// Documents fed on both MenuXml tracks, by `MenuMode` code: the HUD and the message box.
-const FED_DOCUMENTS: [u32; 2] = [1004, crate::menuxml_message::MESSAGE_MENU_CODE];
+/// Documents fed on both MenuXml tracks, by `MenuMode` code.
+const FED_DOCUMENTS: [u32; 3] = [1004, crate::menuxml_message::MESSAGE_MENU_CODE, crate::menuxml_dialogue::DIALOGUE_MENU_CODE];
 /// The native pages the engine opens from a game action or the player (S3); barter needs the
 /// game's barter rules (`BarterRules`), which only some games carry.
 const NATIVE_PAGES: [&str; 6] = ["Inventory", "Book", "Pause", "Dialogue", "MessageBox", "Crafting"];
@@ -280,7 +333,6 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool) -> Surface
                 coverage.movie_fed += usize::from(FED_MOVIES.contains(&def.name.as_str()));
             }
             TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
-                || (registry.game() == MenuGame::Fallout3NV && code == crate::menuxml_dialogue::DIALOGUE_MENU_CODE)
                 || (registry.game() == MenuGame::Oblivion && crate::menuxml_rest::is_rest_document(code)) => coverage.document += 1,
             target if page_opens(target) || page_opens(&def.fallback) => coverage.native += 1,
             _ if chargen && crate::chargen::ChargenScreen::MENU_CODES.contains(&code) => coverage.native += 1,
@@ -305,9 +357,9 @@ mod tests {
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), false);
         assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 3, native: 7, absent: 39 });
         assert_eq!(new_vegas.covered(), (10, 49));
-        // Oblivion serves the HUD, message box and rest documents. Dialogue uses its fallback.
+        // Oblivion serves the HUD, message box, rest and dialogue documents.
         let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false);
-        assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 4, native: 3, absent: 47 });
+        assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 5, native: 2, absent: 47 });
         assert_eq!(oblivion.covered(), (7, 54));
     }
 }

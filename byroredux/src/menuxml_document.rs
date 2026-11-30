@@ -1,4 +1,4 @@
-//! M48 Phase 4 (#6666) — a Fallout 3 / New Vegas menu open on the game's own MenuXml document
+//! M48 — a legacy game's menu open on its own MenuXml document
 //! (S2): the document loaded through the session's `MenuProfile`, rasterized when what it shows
 //! changed, and composited over the HUD as a UI texture. Input reaches it through
 //! `menu_xml_input` while the registry names it the input owner; its activations stay in the
@@ -23,6 +23,8 @@ pub(crate) struct MenuDocument {
     pub(crate) renderer: MenuRenderer,
     /// The driver's fingerprint of what it last fed, so an unchanged state is not re-sent.
     pub(crate) signature: Option<u64>,
+    /// Input bindings for the five visible slots of Oblivion's dialogue menu.
+    pub(crate) oblivion_dialogue: Option<crate::oblivion_dialogue_ui::DialogueInput>,
     assets: HudAssets,
     texture: u32,
     width: u32,
@@ -53,7 +55,7 @@ impl MenuDocument {
     }
 
     fn with(code: u32, name: String, document: String, renderer: MenuRenderer, assets: HudAssets, texture: u32, (width, height): (u32, u32)) -> Self {
-        Self { code, name, document, renderer, signature: None, assets, texture, width, height, upload_buffer: Vec::new(), dirty: true }
+        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, assets, texture, width, height, upload_buffer: Vec::new(), dirty: true }
     }
 
     /// A document with no GPU texture, for the corpus tests.

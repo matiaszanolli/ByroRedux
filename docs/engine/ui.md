@@ -1087,6 +1087,26 @@ Mitchell with the speaking cue. Live, the document draws the speaker and the
 wrapped line in `Glow_Monofonto_VL_dialogs` on its panel. The list's bracket art
 (`fade_to_top.dds` / `fade_to_bottom.dds`, `solid.dds`) does not resolve yet.
 
+#### Oblivion dialogue on its installed MenuXml document
+
+`oblivion_dialogue_ui` feeds the speaker name and current line into
+`menus\dialog\dialog_menu.xml`. When the line ends, the menu shows the topic
+list and the authored goodbye button. The driver instantiates the document's
+`topic_template` for the five visible rows. Keyboard navigation, mouse wheel,
+and scrollbar arrows or track clicks expose the rest of the topic list. Each
+row captures the FormID it presents and the conversation validates that choice
+before dispatching the response. The focus artwork follows keyboard navigation
+and pointer selection. The document's vertical safe area keeps its text and controls
+above the HUD. Escape and the goodbye button use the shared conversation
+teardown. Service menus and scrollbar dragging need separate input or gameplay
+integration.
+
+The installed-data test `installed_oblivion_dialogue_document_presents_and_routes_conversation`
+checks the speaking view, said markers, pointer and keyboard selection, scrolling
+past the fifth topic, and closing. The live fixture uses Velwyn Benirus in
+`AnvilTheCountsArms`. Quest `MS02` at stage 80 offers two authored responses.
+Selecting `No, not yet.` chooses topic `00009268` and INFO `0000927A`.
+
 #### Script message boxes on the game's own surfaces (Q1) — Phase 4 (#6666)
 
 After dialogue, the script message box is the one other menu the engine opens itself whose Q1
