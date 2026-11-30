@@ -42,7 +42,7 @@ shadows on RTX 4070 Ti. Current entity count + bench numbers in
 | **Scripting** | Papyrus `.psc` parser + `.pex` decompiler; conservative QUST/SCEN/INFO fragment lowering with a bounded Papyrus-interpreter fallback; an SCDA interpreter for Oblivion / FO3 / FNV quest and object scripts; ECS-native quests, aliases, objectives, globals, events, timers, packages and persisted reference state |
 | **Save/load** | Atomic rotating slots; typed preflight; interior/exterior live rebuild + stable FormID delta overlay; saved FormIDs are (plugin, object) identities, so a live load reloads the session's own plugins and reports removed, added and reordered mods; player pose, notifications and corrupt-slot fallback |
 | **Mods** | [Legacy mod compatibility](docs/prd/legacy-mod-compatibility.md) (active PRD, #6670): `--import-load-order` reads `plugins.txt`, MO2 profiles and Vortex deployments; one merged record index with provenance and a conflict report (`--plugin-report`, `--merge-policy`); `--mod-root` folders layer over the vanilla archives; a headless `--preflight` classifies a mod's files; saves record their profile, and a live load follows the session's plugins, reporting removed, added and reordered mods. An engine-owned MCM host ([mcm-host.md](docs/engine/mcm-host.md)) runs SkyUI, MCM Helper and Fallout 4 MCM menus on a native Mod Configuration page; New Vegas' MCM is designed |
-| **UI** | Native egui HUD + pause/settings/inventory menus; native MenuXml HUDs for Oblivion / FO3 / FNV and the vanilla Skyrim / FO4 `hudmenu.swf` via `--hud`; Scaleform / SWF compatibility menus via Ruffle (offscreen wgpu → Vulkan texture overlay) |
+| **UI** | Each game's installed menus where the engine feeds them — MenuXml documents for Oblivion / FO3 / FNV and Scaleform movies via Ruffle (offscreen wgpu → Vulkan texture overlay) for Skyrim / FO4 — among them HUD, dialogue, inventory, containers, barter, rest, loading, pause, level-up and console; native egui pages as the fallback. Per-game counts: [ROADMAP menu column](ROADMAP.md#compatibility-matrix) |
 | **Audio** | kira 0.12 — 3D positional sound, NPC voice, footsteps and impacts, per-cell reverb, underwater low-pass; a per-game **music controller** for Oblivion, Fallout 3 and New Vegas (cell, worldspace, region and New Vegas audio-marker music, battle music, stings, scripted `PlayMusic` / `StreamMusic`), and authored location and battle music on Skyrim SE and Fallout 4 — see [music.md](docs/engine/music.md) |
 | **Video** | The games' own Bink movies, decoded in process: Bink 1 via [`mercs2_bink`](https://crates.io/crates/mercs2_bink), Bink 2 and its Bink Audio soundtrack via ByroRedux's own **clean-room decoders** ([below](#clean-room-decoders)). Every installed movie measured decodes to its last frame (101 of 101, Bink 1 and Bink 2) — per-game counts in the [ROADMAP video column](ROADMAP.md#compatibility-matrix) |
 
@@ -70,8 +70,8 @@ working session (`v0.<session number>`); see [Releasing](docs/releasing.md).
 
 The interactive default layout is `WASD` movement, `Space` jump/ascend,
 `Left Shift` sprint/boost, `E` activate, `Tab` inventory, and `Q` descend in
-the developer fly camera. `V` toggles first/third-person view, and `F5` / `F9`
-quicksave and quickload. Click the game view to capture mouse look. `Escape`
+the developer fly camera (`F` toggles walk ↔ fly). `V` toggles first/third-person
+view, and `F5` / `F9` quicksave and quickload. Click the game view to capture mouse look. `Escape`
 opens the native pause menu; `F3` opens the developer overlay. Native menus
 release the cursor and prevent held world input from leaking through.
 
@@ -84,13 +84,8 @@ one. Values persist to the platform config directory
 an explicit file in automated or portable runs. Explicit renderer CLI flags
 still win for that launch.
 
-The native Inventory screen reads the player's canonical `Inventory` and
-`EquipmentSlots` components. It filters by resolved category and shows counts,
-weight, value, and equipped state; armor with authored biped slots can be
-equipped or unequipped directly. Fallout 4/76 keep `Mods`, `Junk`, and `Misc`
-distinct: component-bearing MISC records are Junk, while an OMOD's loose MISC
-object appears under Mods. Weapon selection and visible player-mesh attachment
-remain follow-up work.
+`Tab` opens the game's own inventory menu where the engine feeds it, else the
+native Inventory page over the player's canonical `Inventory` and `EquipmentSlots`.
 
 ## Highlights
 
@@ -105,15 +100,10 @@ remain follow-up work.
   content; classic Gamebryo content keeps the legacy lobe.
 - **NIFAL — one canonical translation tier** — every supported engine version
   (Oblivion → Starfield) decodes its native NIF into raw per-game `Imported*`
-  structs, then a single explicit `translate()` boundary per data category
-  resolves them into one canonical, fully-resolved representation the ECS /
-  renderer / gameplay consume identically. Materials are the converged
-  reference slice (`metalness`/`roughness` plain `f32`, glass classified once,
-  the two duplicate construction sites collapsed into
-  `byroredux/src/material_translate.rs`); geometry, skinning, lights, and
-  collision are likewise canonical, with particle emitter base params and
-  authored birth-rate / size folded in this session. See
-  [docs/engine/nifal.md](docs/engine/nifal.md).
+  structs, then one explicit `translate()` boundary per data category resolves
+  them into a canonical representation the ECS, renderer and gameplay consume
+  identically: materials, geometry, skinning, lights, collision and particles.
+  See [docs/engine/nifal.md](docs/engine/nifal.md).
 - **100% recoverable parse coverage** across all seven supported Bethesda titles,
   gated over every mesh-bearing archive each game ships. Per-game clean rates and
   the remaining truncation tails are in the
@@ -357,12 +347,6 @@ cargo run --release -- texture-upscale discover \
 cargo run -p byro-dbg
 ```
 
-**Controls**: click the game view to capture the mouse; `Escape` opens the
-pause/settings menu. WASD + mouse moves, Space jumps/ascends, Q descends in
-fly mode, and Left Shift sprints/boosts. Press `F` to toggle walk ↔ fly. Walk
-mode is the M28.5 kinematic capsule (gravity + collide-and-slide + autostep);
-fly mode keeps the legacy no-clip cam.
-
 **Studio / SDK.** `--studio` is the first host for the public
 [`byroredux-sdk`](crates/sdk/README.md) surface. The SDK owns document state,
 asset fitting, selection snapshots, ray picking, and typed edit commands; the
@@ -418,13 +402,10 @@ skips it; `--bench-frames` runs skip it unless given `--start-movies`). Over
 `byro-dbg`, `video.status` / `video.skip` and `music.status` report and drive them
 ([video-playback.md](docs/engine/video-playback.md), [music.md](docs/engine/music.md)).
 
-**Sibling archive auto-load.** When `--bsa` / `--textures-bsa` points
-at an unsuffixed `.bsa` / `.ba2` (e.g. `Fallout - Textures.bsa`), the
-loader also opens `<stem>2.bsa` … `<stem>9.bsa` next to it on disk.
-That covers FNV/FO3's split textures (`Textures.bsa` +
-`Textures2.bsa`) without a second flag. Skyrim's already-numeric
-`Skyrim - Meshes0.bsa` / `Meshes1.bsa` is inert under this rule —
-list each archive explicitly.
+**Sibling archive auto-load.** An unsuffixed `--bsa` / `--textures-bsa`
+(e.g. `Fallout - Textures.bsa`) also opens `<stem>2.bsa` … `<stem>9.bsa` beside
+it, covering FNV/FO3's split textures. Skyrim's already-numeric
+`Skyrim - Meshes0.bsa` / `Meshes1.bsa` must each be listed.
 
 **Diagnostics.** `BYROREDUX_RENDER_DEBUG` enables fragment-shader
 bypass / viz bits for ad-hoc bisection: `0x4` outputs world-space
@@ -569,17 +550,13 @@ BYROREDUX_STARFIELD_DATA  .../Starfield/Data
   ByroRedux's UI layer embeds Ruffle to render the Scaleform/SWF menus
   Bethesda shipped with every Creation Engine title.
 - [**OpenMW**](https://gitlab.com/OpenMW/openmw) — the open-source
-  reimplementation of Morrowind that runs the full legacy-Gamebryo
-  pipeline (Morrowind / Oblivion / FO3 / FNV / Skyrim LE) correctly.
-  ByroRedux's understanding of the legacy `NiSkinData` skinning
-  convention — specifically the role of `NiSkinData::mTransform` (the
-  global skin transform) which NifSkope's partition path silently
-  drops — comes from reading OpenMW's NIF skinning evaluator at
-  `components/sceneutil/riggeometry.cpp` and the loader at
-  `components/nifosg/nifloader.cpp`. OpenMW is GPLv3; we use it as a
-  reference only — no code is copied. See M41.0 Phase 1b.x research
-  in [byroredux/tests/skinning_e2e.rs](byroredux/tests/skinning_e2e.rs)
-  for the specific findings.
+  Morrowind engine reimplementation, which also runs later Gamebryo content.
+  ByroRedux's reading of
+  `NiSkinData::mTransform` (the global skin transform, which NifSkope's
+  partition path drops) comes from OpenMW's `components/sceneutil/riggeometry.cpp`
+  and `components/nifosg/nifloader.cpp`; findings in
+  [byroredux/tests/skinning_e2e.rs](byroredux/tests/skinning_e2e.rs). GPLv3;
+  reference only — no code is copied.
 - [**GLSL-PathTracer**](https://github.com/knightcrawler25/GLSL-PathTracer)
   — the open-source GLSL path tracer (MIT License, Copyright (c) 2019
   Asif Ali) whose single-Disney-BSDF shader is ByroRedux's reference

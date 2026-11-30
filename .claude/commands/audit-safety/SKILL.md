@@ -218,9 +218,9 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   after `queue_submit` succeeds (#6811, 8f95465c4) — a discarded command buffer must not leave stale staging to be averaged
   into the EXR.
 - **Multi-pipeline create failure** (#6834, a45fd0669): `vkCreateGraphicsPipelines` can return `Err` together with valid
-  handles for the entries that built. Composite's `[sunlit, sunless]` pair hands every returned handle to `partial` through
-  `surviving_pipeline_pair` before its null-guarded `destroy`, so the half that built is freed
-  (`a_failed_pipeline_pair_create_keeps_the_pipeline_that_built`); `pipeline.rs`'s multi-info batch already destroys its
+  handles for the entries that built. Composite's three pipelines (`LocalFireMode::{Sunlit, Sunless, Disabled}`, #6838
+  94574cd4a) hand every returned handle to `partial` through `surviving_composite_pipelines` before its null-guarded
+  `destroy`, so every pipeline that built is freed (`a_failed_composite_pipeline_create_keeps_every_pipeline_that_built`); `pipeline.rs`'s multi-info batch already destroys its
   partials, and every other pass builds one pipeline, where a failed entry is null. A new multi-info create that matches
   `Err((_, e))` is the regression.
 - **Pass teardown helper** (#6371, still open as the tracker; b7fe116f1, then 54e8aeaa8 / 5f3b20d89 / dbed3ebeb / 35ab58d55): the passes

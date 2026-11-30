@@ -415,10 +415,13 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   `merge_from` overlays a partial one on the record it overrides (`LctnRecord::overlaid_on` / `QustRecord::overlaid_on`;
   `2831d317a`, Refs #7275). Each inherits by its `carried` bits (QUST follows xEdit's member order; stages, objectives
   and aliases are carried or inherited whole), so a newly decoded top-level member needs a bit *and* an `overlaid_on`
-  arm or a partial override's value is dropped. The code marks the `LCTN` reading as inferred. #7275 stays open: partial
-  `CELL`, `DIAL` and `WRLD` overrides still replace whole. `plugins.conflicts` marks them `[partial]`
+  arm or a partial override's value is dropped. The code marks the `LCTN` reading as inferred. #7275 closed (83a4eb7cf): partial
+  `CELL`, `DIAL` and `WRLD` overrides now inherit their omitted members by FormID before the child-record fold (xEdit
+  `Core/wbConflict.pas`, `vnfIsPartialForm`), and a grid-less exterior cell resolves to its earlier tile. `plugins.conflicts` marks them `[partial]`
   (`FoldProvenance::is_partial`). Guards `a_partial_location_inherits_what_it_leaves_out`,
-  `a_partial_quest_inherits_what_it_leaves_out`, `a_partial_location_override_inherits_and_is_marked`. `LCTN`'s Master
+  `a_partial_quest_inherits_what_it_leaves_out`, `a_partial_location_override_inherits_and_is_marked`,
+  `partial_cell_overrides_use_authored_members_and_fold_children`, `partial_world_and_gridless_exterior_cell_keep_their_children`,
+  `partial_dialogue_inherits_omitted_topic_fields_and_merges_info`. `LCTN`'s Master
   (`LC*`), Added (`AC*`) and Removed (`RC*`) tables decode apart (`LctnRefTables`; the effective tables are Master plus
   Added less Removed); how several plugins' tables combine is unsourced (#7276, open) and the winner's are kept.
   Every list-less record follows `legacy`.

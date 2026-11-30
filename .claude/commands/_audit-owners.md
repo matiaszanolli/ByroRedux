@@ -251,7 +251,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/inventory` | gameplay, character Dim 4 | MEDIUM |
 | `byroredux/src/crafting.rs` | gameplay, scripting Dim 5, save Dim 1 | MEDIUM |
 | `byroredux/src/{bow,player_cast}.rs` | gameplay, character, scripting Dim 5, save Dims 1-2, ecs; oblivion, skyrim | MEDIUM |
-| `byroredux/src/{oblivion_rest,menuxml_rest}.rs` | ui, gameplay, character, ecs; oblivion | MEDIUM |
+| `byroredux/src/{oblivion_rest,menuxml_rest}.rs` | ui, gameplay, character, ecs; oblivion, fo3, fnv | MEDIUM |
 | `byroredux/src/{smithing,lockpick}.rs` | gameplay, scripting Dim 5, save Dim 1 | MEDIUM |
 | `byroredux/src/limbs.rs` | character, gameplay, ecs; fo3, fnv | MEDIUM |
 | `byroredux/src/static_height.rs` | exterior Dim 2, nifal, renderer, performance Dim 7, ecs | MEDIUM |
@@ -267,6 +267,7 @@ Rules: rows are **path prefixes**; the FIRST matching row routes a changed file,
 | `byroredux/src/{detection,skill_use_emit}` | character, gameplay, ecs; oblivion | MEDIUM |
 | `byroredux/src/scaleform_hud.rs` | ui | MEDIUM |
 | `byroredux/src/{menu_stack,menu_drivers,menu_xml_input,menuxml_document,menuxml_dialogue,menuxml_message,scaleform_dialogue,scaleform_messagebox}` | ui, gameplay Dim 2, ecs | MEDIUM |
+| `byroredux/src/{book_menu,menuxml_barter,menuxml_container,menuxml_inventory,menuxml_level_up,menuxml_loading,menuxml_oblivion_items,oblivion_dialogue_ui,scaleform_console,scaleform_fo4_container,scaleform_items,scaleform_rest}` | ui, gameplay Dim 2, ecs | MEDIUM |
 | `byroredux/src/mcm_page.rs` | ui, scripting, legacy-compat | MEDIUM |
 | `byroredux/src/mcm_hotkeys.rs` | scripting, ui Dim 6, ecs, legacy-compat, performance Dim 1 | MEDIUM |
 | `byroredux/src/mcm_files.rs` | scripting, tooling Dim 4, parsers (loose-tier reads), ecs, save, legacy-compat | MEDIUM |
