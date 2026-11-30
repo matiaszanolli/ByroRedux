@@ -132,6 +132,7 @@ done
 # its control binary.
 # The Session 122 gates fnv-ghost-town-gunfight (1ffe8a959) and the M48 loot gates m48-fo4-loot (21171d5f2),
 # m48-oblivion-loot (8f625c39c) and m48-skyrim-loot (c94298a83) join them.
+# The installed VATS menu gate vats-menu (84ad689ac) joins them; with no argument it checks its FNV data.
 for name in dt1-dialogue-layers m42-eat-sleep sm1-story-manager dt2-skyrim-forcegreet m47-3-obscript fo4-ragdoll m41-ragdoll \
     p4-fnv-quest-route p5-fnv-quest-persistence m42-package-procedures vats-targeting m43-adia-conversations m43-item-drop m43-crafting \
     m43-armor m43-attraction m43-attraction-reaction m43-fo4-actions m43-hello m43-mines m43-node-window \
@@ -142,7 +143,7 @@ for name in dt1-dialogue-layers m42-eat-sleep sm1-story-manager dt2-skyrim-force
     oblivion-actor-values oblivion-live-load-plugin-set \
     m42-oblivion-packages m42-skyrim-ambient oblivion-level-up oblivion-spellcasting oblivion-archery skyrim-archery oblivion-block oblivion-fall oblivion-armor oblivion-ghost door-runtime lmc-activation lmc-fold-conformance lmc-profile-change-save \
     skyrim-block skyrim-oil-pool xwma-effects xwma-music m-light-portal-sky fnv-ghost-town-gunfight \
-    m48-fo4-loot m48-oblivion-loot m48-skyrim-loot; do
+    m48-fo4-loot m48-oblivion-loot m48-skyrim-loot vats-menu; do
     smoke="$ROOT_DIR/docs/smoke-tests/$name.sh"
     set +e
     output="$(env "${DATA_NEUTRALISE[@]}" "$smoke" 2>&1)"

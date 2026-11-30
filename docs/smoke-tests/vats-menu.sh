@@ -28,7 +28,7 @@ case "$game" in
 esac
 for file in "$master" 'Fallout - Misc.bsa' 'Fallout - Meshes.bsa' 'Fallout - Textures.bsa'; do
     if [[ ! -f "$data/$file" ]]; then
-        echo "smoke[vats-menu/$game]: SKIP missing $data/$file"
+        echo "smoke[vats-menu]: SKIP -- missing $data/$file ($game)"
         exit 77
     fi
 done
