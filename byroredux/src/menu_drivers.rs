@@ -349,7 +349,7 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: 
                 || (registry.game() == MenuGame::Fallout3NV && matches!(code,
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
                     | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE
-                    | crate::menuxml_loading::CODE))
+                    | crate::menuxml_loading::CODE | crate::menuxml_pause::DOCUMENT_CODE))
                 || (registry.game() == MenuGame::Oblivion && matches!(code,
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
                     | crate::menuxml_quantity::QUANTITY_CODE)) => coverage.document += 1,
@@ -373,7 +373,7 @@ mod tests {
         assert_eq!(skyrim, SurfaceCoverage { movie: 26, movie_fed: 8, document: 0, native: 2, absent: 18 });
         assert_eq!(skyrim.covered(), (28, 46));
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), true, false);
-        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 9, native: 6, absent: 34 });
+        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 10, native: 5, absent: 34 });
         assert_eq!(new_vegas.covered(), (15, 49));
         // Oblivion also serves inventory, container and stack quantity on their documents.
         let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false, false);

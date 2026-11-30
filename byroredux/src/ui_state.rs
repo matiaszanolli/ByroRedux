@@ -45,6 +45,7 @@ pub(crate) struct UiState {
     pub(crate) message_box_movie: Option<crate::scaleform_messagebox::MessageBoxMovie>,
     pub(crate) rest_movie: Option<crate::scaleform_rest::RestMovie>,
     pub(crate) loading_movie: Option<crate::scaleform_loading::LoadingMovie>,
+    pub(crate) return_to_fallout_pause: bool,
     /// Per movie layer a driver serves (the dialogue and message box movies), the host calls the
     /// frame's drain took, for that driver's next step. A layer is a key while its driver is open.
     pub(crate) movie_calls: std::collections::HashMap<String, Vec<byroredux_ui::ScaleformHostCall>>,

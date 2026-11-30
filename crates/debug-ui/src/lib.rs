@@ -281,6 +281,11 @@ impl DebugUiState {
         self.game_menu.page = GameMenuPage::Inventory;
     }
 
+    pub fn open_settings_menu(&mut self) {
+        self.game_menu.visible = true;
+        self.game_menu.page = GameMenuPage::Settings;
+    }
+
     pub fn inventory_menu_visible(&self) -> bool {
         self.game_menu.visible && self.game_menu.page == GameMenuPage::Inventory
     }

@@ -49,6 +49,8 @@ impl MenuDocument {
         document: String,
     ) -> Result<Self, String> {
         let (w, h) = match code {
+            crate::menuxml_pause::DOCUMENT_CODE if name == crate::menuxml_pause::MENU =>
+                crate::menuxml_pause::CANVAS,
             crate::menuxml_rest::SLEEP_WAIT_CODE
                 if matches!(assets.profile.menu.label, "Fallout 3" | "Fallout: New Vegas") =>
             {

@@ -976,6 +976,22 @@ fn overrides_win_over_authored() {
     assert_eq!(eval.trait_value(bar, "user0").as_num(), 0.25);
 }
 
+#[test]
+fn grandparent_selector_reads_two_levels_up() {
+    let (doc, values) = eval_all(
+        r#"<menu name="M">
+            <alpha> 160 </alpha>
+            <rect name="row">
+                <alpha> 20 </alpha>
+                <text name="label">
+                    <alpha> <copy src="grandparent()" trait="alpha"/> </alpha>
+                </text>
+            </rect>
+        </menu>"#,
+    );
+    assert_eq!(values[&(doc.name_index["label"], "alpha".into())].as_num(), 160.0);
+}
+
 /// #6666 — `globals()` reads the FO3/FNV globals document (`_background_fill_alpha` is the
 /// dialogue menu's panel alpha); without one it reads 0.
 #[test]

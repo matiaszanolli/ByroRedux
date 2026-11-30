@@ -670,13 +670,15 @@ impl MenuRenderer {
                     ..
                 } => {
                     if let Some(tex) = self.texture(assets, filename) {
+                        // The shared solid atlas tile fills its authored rect.
+                        let tiled = *tiled || filename.trim().eq_ignore_ascii_case("solid.dds");
                         self.frame
                             .blit(
                                 &tex,
                                 *rect,
                                 *crop,
                                 *zoom,
-                                *tiled,
+                                tiled,
                                 crate::raster::BlitStyle {
                                     tint: *tint,
                                     alpha: *alpha,
@@ -743,6 +745,13 @@ impl MenuRenderer {
             v
         } else if let Some(rest) = lowered.strip_prefix("textures\\") {
             vec![format!("textures\\{rest}")]
+        } else if lowered == "solid.dds" {
+            // Fallout's box prefab names this tile through InterfaceShared.tai.
+            // Both games also ship the shared solid tile as a standalone DDS.
+            vec![
+                "textures\\solid.dds".to_owned(),
+                "textures\\interface\\shared\\solid.dds".to_owned(),
+            ]
         } else {
             vec![format!("textures\\{lowered}")]
         };

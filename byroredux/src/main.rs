@@ -90,6 +90,7 @@ mod oblivion_dialogue_ui;
 mod oblivion_rest;
 mod menuxml_message;
 mod menuxml_loading;
+mod menuxml_pause;
 mod name_lookup;
 mod npc_spawn;
 mod ownership_sample;
@@ -1382,7 +1383,9 @@ impl App {
                 if crate::menuxml_rest::is_rest_document(document.code) {
                     rest_action = crate::menuxml_rest::direct_input(document, &event).or(rest_action);
                 }
-                let handled = if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
+                let handled = if document.name == crate::menuxml_pause::MENU {
+                    crate::menuxml_pause::route(document, &event)
+                } else if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
                     dialogue.route(&mut document.renderer, &event)
                 } else if let Some(items) = document.oblivion_items.as_mut() {
                     items.route(&mut document.renderer, &event)
@@ -1544,6 +1547,9 @@ impl App {
     }
 
     fn toggle_game_menu(&mut self) {
+        if self.close_menu_document(crate::menuxml_pause::DOCUMENT_CODE) {
+            return;
+        }
         if self.close_book_menu() {
             return;
         }
@@ -1557,6 +1563,11 @@ impl App {
         self.leave_open_dialogue();
         crate::barter::end_barter(&mut self.world);
         crate::crafting::end_crafting(&self.world);
+        if !self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible)
+            && self.open_fallout_pause()
+        {
+            return;
+        }
         let opened = self
             .debug_ui
             .as_mut()
@@ -1717,6 +1728,7 @@ impl App {
         crate::crafting::end_crafting(&self.world);
         // LMC-UI-002 — leaving the menus with a config page open closes it (`OnConfigClose`).
         crate::mcm_page::leave(&self.world);
+        self.close_menu_document(crate::menuxml_pause::DOCUMENT_CODE);
         if let Some(ui) = self.debug_ui.as_mut() {
             ui.close_game_menu();
         }

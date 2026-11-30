@@ -357,6 +357,7 @@ impl App {
             document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some()
         });
         let items_menu_open = document_items_open || self.ui.skyrim_items.is_some() || self.ui.fo4_container.is_some();
+        let pause_open = self.ui.menu_documents.iter().any(|document| document.name == crate::menuxml_pause::MENU);
         let mut snapshot = if self
             .debug_ui
             .as_ref()
@@ -401,7 +402,7 @@ impl App {
         {
             snapshot.game.loading_tip = self.loading_screen.tip().map(str::to_owned);
         }
-        if self.loading_screen.active() || items_menu_open {
+        if self.loading_screen.active() || items_menu_open || pause_open {
             strip_gameplay_hud(&mut snapshot, &mut self.ui.objective_hud_cache);
             snapshot.game.interaction_prompt = None;
         }
@@ -650,7 +651,7 @@ impl App {
                 vec![movie]
             } else if loading && loading_layer.is_none() {
                 self.loading_screen.texture().into_iter().collect()
-            } else if !loading && document_items_open {
+            } else if !loading && (document_items_open || pause_open) {
                 Vec::new()
             } else if !loading && self.ui.hud.is_some() {
                 // Read the control resource before mutably borrowing the
@@ -1078,6 +1079,7 @@ impl App {
         self.step_fallout_inventory();
         self.step_fallout_container();
         self.step_fallout_barter();
+        self.step_fallout_pause();
         crate::systems::npc_dialogue::finish_service_dialogue_line(&self.world);
         self.present_barter_menu();
         self.present_crafting_menu();
@@ -1200,7 +1202,10 @@ impl App {
             return;
         }
         if self.ui.rest_movie.is_some()
-            || self.ui.menu_documents.iter().any(|document| crate::menuxml_rest::is_rest_document(document.code))
+            || self.ui.menu_documents.iter().any(|document| {
+                document.name == crate::menuxml_pause::MENU
+                    || crate::menuxml_rest::is_rest_document(document.code)
+            })
         {
             return;
         }

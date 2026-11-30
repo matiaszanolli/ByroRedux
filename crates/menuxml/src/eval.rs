@@ -8,7 +8,7 @@
 //! are numbers, `&true;` == 2; comparisons return 2 / 0; `onlyif`
 //! returns the working value when its argument is true, else zero.
 //!
-//! Trait reads resolve through [`Selector`]s (`me()`, `parent()`,
+//! Trait reads resolve through [`Selector`]s (`me()`, `parent()`, `grandparent()`,
 //! `sibling(name)`, `child(name)`, `screen()`, `strings()`, or a bare
 //! tile name). Evaluation is memoised per frame in document order —
 //! parents precede children in the arena, and vanilla expressions only
@@ -60,8 +60,8 @@ pub type Overrides = HashMap<(String, String), Scalar>;
 enum Selector<'a> {
     /// `me()`
     Me,
-    /// `parent()`
-    Parent,
+    /// `parent()` or `grandparent()`.
+    Ancestor(u8),
     /// `sibling(name)`
     Sibling(&'a str),
     /// `child(name)`
@@ -80,7 +80,8 @@ fn parse_selector(src: &str) -> Selector<'_> {
     if let Some(inner) = trimmed.strip_suffix("()") {
         match inner {
             "me" => return Selector::Me,
-            "parent" => return Selector::Parent,
+            "parent" => return Selector::Ancestor(1),
+            "grandparent" => return Selector::Ancestor(2),
             "screen" => return Selector::Pseudo("screen"),
             "strings" => return Selector::Pseudo("strings"),
             "globals" => return Selector::Pseudo("globals"),
@@ -256,12 +257,14 @@ impl<'a> EvalState<'a> {
         match parse_selector(src) {
             Selector::Me => self.trait_value(tile, trait_name),
             Selector::Io => self.trait_value(0, trait_name),
-            Selector::Parent => match self.doc.tiles[tile].parent {
-                Some(p) => self.trait_value(p, trait_name),
-                // Root's parent: read against the root itself (harmless
-                // 0 for unknown traits).
-                None => self.trait_value(0, trait_name),
-            },
+            Selector::Ancestor(depth) => {
+                let mut ancestor = tile;
+                for _ in 0..depth {
+                    // A walk past the menu's root stays at the root.
+                    ancestor = self.doc.tiles[ancestor].parent.unwrap_or(0);
+                }
+                self.trait_value(ancestor, trait_name)
+            }
             Selector::Sibling(name) => {
                 let parent = self.doc.tiles[tile].parent;
                 let sibling = parent.and_then(|p| {

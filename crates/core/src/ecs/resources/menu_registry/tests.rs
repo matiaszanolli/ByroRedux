@@ -44,7 +44,11 @@ fn phase0_tables_parse_with_the_flags_the_design_states() {
     let fallout = |name: &str| def(MenuGame::Fallout3NV, name);
     assert_eq!(fallout("MessageMenu").code, Some(1001));
     assert_eq!((fallout("InventoryMenu").code, fallout("InventoryMenu").class), (Some(1002), MenuClass::BigFour));
-    assert_eq!(fallout("StartMenu").code, Some(1013));
+    let pause = fallout("StartMenu");
+    assert_eq!(pause.code, Some(1013));
+    assert_eq!(pause.document.as_deref(), Some(r"menus\options\start_menu.xml"));
+    assert_eq!(pause.target, TargetSurface::MenuXml);
+    assert_eq!(pause.fallback, TargetSurface::Native(NativeMenu::Pause.page().into()));
     assert_eq!(fallout("BarterMenu").code, Some(1053));
     assert_eq!(fallout("CreditsMenu").code, Some(1047));
     assert_eq!(fallout("LockPickMenu").code, Some(1014));
@@ -56,7 +60,7 @@ fn phase0_tables_parse_with_the_flags_the_design_states() {
     assert_eq!(fallout("InventoryMenu").fallback, TargetSurface::Native("Inventory".into()));
     assert_eq!(fallout("DialogMenu").flags, MenuFlags::MENU_MODE | MenuFlags::CLAIMS_INPUT);
     assert_eq!(fallout("VATSMenu").flags, MenuFlags::MENU_MODE | MenuFlags::CLAIMS_INPUT);
-    assert_eq!(fallout("StartMenu").flags, MenuFlags::PAUSES_GAME | MenuFlags::MENU_MODE | MenuFlags::CLAIMS_INPUT);
+    assert_eq!(pause.flags, MenuFlags::PAUSES_GAME | MenuFlags::MENU_MODE | MenuFlags::CLAIMS_INPUT);
     assert_eq!(fallout("QuickKeysMenu").flags, MenuFlags::NONE);
 
     // Oblivion: codes joined by the CS name; barter is the container menu 1008.

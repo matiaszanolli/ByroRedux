@@ -436,8 +436,16 @@ impl App {
                     return Ok(format!("ui.open: {name} opened as menuxml {}", document.document));
                 }
             }
-            Some(NativeMenu::Pause) if !self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible) => self.toggle_game_menu(),
-            Some(NativeMenu::Pause) => {}
+            Some(NativeMenu::Pause) => {
+                if self.menu_document_mut(crate::menuxml_pause::DOCUMENT_CODE).is_none()
+                    && !self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible)
+                {
+                    self.toggle_game_menu();
+                }
+                if let Some(document) = self.menu_document_mut(crate::menuxml_pause::DOCUMENT_CODE) {
+                    return Ok(format!("ui.open: {} opened as menuxml {}", document.name, document.document));
+                }
+            }
             _ => return Err(format!("ui.open: {name}'s native page ({page}) opens from its game action, not bare")),
         }
         Ok(format!("ui.open: {name} opened on the native {page} page"))
@@ -520,6 +528,9 @@ impl App {
                 self.resume_from_game_menu();
             }
             MenuSurface::Native { .. } => self.resume_from_game_menu(),
+            MenuSurface::MenuXml { .. } if entry.name == crate::menuxml_pause::MENU => {
+                self.close_menu_document(crate::menuxml_pause::DOCUMENT_CODE);
+            }
             // The message box and dialogue documents (Phase 4) close as their native pages do.
             MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_message::MESSAGE_MENU_CODE) => {
                 let choice = (result == MenuResult::Accept).then_some(0);
