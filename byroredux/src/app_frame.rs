@@ -351,6 +351,10 @@ impl App {
         self.present_modal_pages();
         // M48 Phase 1 — UI extent, the console's ui.open / ui.close, the registry.
         self.step_menus();
+        let document_items_open = self.ui.menu_documents.iter().any(|document| {
+            document.fallout_inventory.is_some() || document.fallout_container.is_some()
+        });
+        let items_menu_open = document_items_open;
         let mut snapshot = if self
             .debug_ui
             .as_ref()
@@ -391,7 +395,7 @@ impl App {
         }
         self.debug_ui_refresh_entities = false;
         snapshot.game.loading_tip = self.loading_screen.tip().map(str::to_owned);
-        if snapshot.game.loading_tip.is_some() {
+        if snapshot.game.loading_tip.is_some() || items_menu_open {
             strip_gameplay_hud(&mut snapshot, &mut self.ui.objective_hud_cache);
             snapshot.game.interaction_prompt = None;
         }
@@ -638,16 +642,16 @@ impl App {
                 vec![movie]
             } else if self.loading_screen.active() {
                 self.loading_screen.texture().into_iter().collect()
-            } else if self.ui.hud.is_some() {
-                // Read the control resource before mutably borrowing the
-                // HUD renderer (disjoint-field borrows, but the resource
-                // read is cheap and keeps the tick function parameter-clean).
+            } else if document_items_open {
+                Vec::new()
+            } else if let Some(hud) = self.ui.hud.as_mut() {
+                // Read the control resource here: the copy is cheap and
+                // keeps the tick function parameter-clean.
                 let control = self
                     .world
                     .try_resource::<crate::hud::HudControl>()
                     .map(|control| *control)
                     .unwrap_or_default();
-                let hud = self.ui.hud.as_mut().expect("is_some checked above");
                 tick_hud_overlay(hud, &self.world, ctx, frame.cam_forward, &control)
                     .into_iter()
                     .collect()
@@ -659,6 +663,7 @@ impl App {
                     frame.cam_forward,
                     self.ui.scaleform_hud.as_mut(),
                     UiOverlayState {
+                        hide_gameplay_hud: items_menu_open,
                         dropped_host_calls: &mut self.ui.dropped_host_calls,
                         host_reports: &mut self.ui.host_reports,
                         movie_calls: &mut self.ui.movie_calls,
@@ -1050,6 +1055,8 @@ impl App {
         self.step_dialogue_document();
         self.step_message_box();
         self.open_inventory_on_injected_press();
+        self.step_fallout_inventory();
+        self.step_fallout_container();
         self.present_barter_menu();
         self.present_crafting_menu();
         self.present_script_messages();
@@ -1457,6 +1464,7 @@ fn collect_and_prepare_groundcover(
 /// The Scaleform overlay's latches and diagnostic sets, as disjoint borrows
 /// of `App`'s fields.
 struct UiOverlayState<'a> {
+    hide_gameplay_hud: bool,
     dropped_host_calls: &'a mut std::collections::HashMap<String, (u64, String)>,
     host_reports: &'a mut std::collections::HashMap<String, (String, byroredux_ui::HostCallReport)>,
     /// Per movie layer a driver serves, its drained host calls (GUI-PAGE-004, Q1).
@@ -1560,7 +1568,7 @@ fn tick_ui_overlay(
     ctx: &mut byroredux_renderer::vulkan::context::VulkanContext,
     ui_manager: &mut Option<byroredux_ui::UiManager>,
     cam_forward: [f32; 3],
-    scaleform_hud: Option<&mut crate::scaleform_hud::ScaleformHudDriver>,
+    mut scaleform_hud: Option<&mut crate::scaleform_hud::ScaleformHudDriver>,
     ui_state: UiOverlayState<'_>,
 ) -> Vec<u32> {
     let mut ui_textures = Vec::new();
@@ -1701,12 +1709,16 @@ fn tick_ui_overlay(
     // driver's pushes mark the surface dirty, so the render below
     // uploads them this frame, and any GameDelegate calls the movie
     // makes in response are drained next tick.
-    if let Some(driver) = scaleform_hud {
+    if let Some(driver) = scaleform_hud.as_deref_mut() {
         let layer = manager.layer_mut(driver.menu());
         driver.tick(world, layer, cam_forward);
     }
 
+    let hud_menu = scaleform_hud.as_ref().map(|driver| driver.menu());
     for ui in manager.layers_mut() {
+        if ui_state.hide_gameplay_hud && hud_menu == Some(ui.menu_name()) {
+            continue;
+        }
         let texture = ui.texture();
         // #2972 — three-state, so "hidden" and "unchanged" no longer
         // share one `None`. A hidden layer contributes no texture, which

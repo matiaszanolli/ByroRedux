@@ -10,6 +10,8 @@ pub(super) fn register_container_loot_systems(scheduler: &mut Scheduler) {
         Stage::Update,
         crate::inventory::container_loot_system,
         Access::new()
+            .reads_resource::<byroredux_core::ecs::resources::menu_registry::MenuRegistry>()
+            .writes_resource::<crate::menu_stack::MenuRequests>()
             .writes_resource::<crate::notifications::PlayerNotifications>()
             .reads::<byroredux_core::ecs::components::Dead>()
             .writes::<byroredux_core::ecs::components::EquipmentSlots>()

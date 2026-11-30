@@ -198,6 +198,7 @@ pub(crate) enum MenuResult {
 pub(crate) enum MenuRequest {
     Open(String),
     Close(String, MenuResult),
+    OpenContainer(byroredux_core::ecs::EntityId),
 }
 
 /// The console's menu requests, and the menus `ui.open` opened with no surface (S4, PRD §3.0).
@@ -299,7 +300,7 @@ impl App {
             .is_some_and(|actions| actions.was_pressed(crate::interaction::InputAction::Inventory));
         let page_up = self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible);
         let movie_owns_input = self.ui.manager.as_ref().is_some_and(UiManager::has_input_focus);
-        if pressed && !page_up && !movie_owns_input {
+        if pressed && !page_up && !movie_owns_input && self.ui.menu_documents.is_empty() {
             self.open_inventory_menu();
         }
     }
@@ -315,6 +316,10 @@ impl App {
             let outcome = match request {
                 MenuRequest::Open(name) => self.open_menu(&name),
                 MenuRequest::Close(name, result) => self.close_menu(&name, result),
+                MenuRequest::OpenContainer(source) => {
+                    self.open_fallout_container(source);
+                    continue;
+                }
             };
             match outcome {
                 Ok(line) => log::info!("{line}"),
@@ -398,7 +403,12 @@ impl App {
     /// opened bare; the others need the game action that feeds them.
     fn open_native_page(&mut self, name: &str, page: &str) -> Result<String, String> {
         match NativeMenu::from_page(page) {
-            Some(NativeMenu::Inventory) => self.open_inventory_menu(),
+            Some(NativeMenu::Inventory) => {
+                self.open_inventory_menu();
+                if let Some(document) = self.menu_document_mut(crate::menuxml_inventory::INVENTORY_CODE) {
+                    return Ok(format!("ui.open: {name} opened as menuxml {}", document.document));
+                }
+            }
             Some(NativeMenu::Pause) if !self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::game_menu_visible) => self.toggle_game_menu(),
             Some(NativeMenu::Pause) => {}
             _ => return Err(format!("ui.open: {name}'s native page ({page}) opens from its game action, not bare")),
@@ -474,6 +484,15 @@ impl App {
                 crate::notifications::answer_message_box(&self.world, choice);
             }
             MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_dialogue::DIALOGUE_MENU_CODE) => self.leave_open_dialogue(),
+            MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_inventory::INVENTORY_CODE) => {
+                self.close_menu_document(crate::menuxml_inventory::INVENTORY_CODE);
+            }
+            MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_container::CONTAINER_CODE) => {
+                self.close_container_document();
+            }
+            MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_quantity::QUANTITY_CODE) => {
+                self.close_menu_document(crate::menuxml_quantity::QUANTITY_CODE);
+            }
             MenuSurface::MenuXml { .. } => return Err(format!("ui.close: {name} is the MenuXml HUD; hide it with hud.off")),
             MenuSurface::Absent => {
                 if let Some(mut requests) = self.world.try_resource_mut::<MenuRequests>() {

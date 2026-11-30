@@ -38,6 +38,20 @@ pub(crate) fn drain(world: &World) -> Vec<String> {
 pub(crate) struct MessageBoxQueue(pub(crate) VecDeque<byroredux_scripting::ScriptMessage>);
 impl Resource for MessageBoxQueue {}
 
+pub(crate) fn open_engine_message_box(world: &World, text: impl Into<String>) {
+    if let Some(mut boxes) = world.try_resource_mut::<MessageBoxQueue>()
+        && boxes.0.len() < MAX_PENDING_BOXES
+    {
+        boxes.0.push_back(byroredux_scripting::ScriptMessage {
+            title: String::new(),
+            text: text.into(),
+            message_box: true,
+            buttons: Vec::new(),
+            answer: byroredux_scripting::MessageAnswer::Unread,
+        });
+    }
+}
+
 /// Route this frame's script messages: boxes queue for the message-box page,
 /// everything else is a notification. Returns whether a box is waiting.
 pub(crate) fn route_script_messages(world: &World) -> bool {

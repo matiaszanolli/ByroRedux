@@ -79,6 +79,9 @@ mod menu_xml_input;
 mod menu_drivers;
 mod book_menu;
 mod menuxml_dialogue;
+mod menuxml_container;
+mod menuxml_inventory;
+mod menuxml_quantity;
 mod menuxml_document;
 mod menuxml_rest;
 mod oblivion_dialogue_ui;
@@ -1374,6 +1377,12 @@ impl App {
                 }
                 let handled = if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
                     dialogue.route(&mut document.renderer, &event)
+                } else if let Some(inventory) = document.fallout_inventory.as_mut() {
+                    inventory.route(&mut document.renderer, &event)
+                } else if let Some(container) = document.fallout_container.as_mut() {
+                    container.route(&mut document.renderer, &event)
+                } else if let Some(quantity) = document.item_quantity.as_mut() {
+                    quantity.route(&mut document.renderer, &event)
                 } else {
                     crate::menu_xml_input::route(&mut document.renderer, &event)
                 };
@@ -1536,6 +1545,13 @@ impl App {
         self.leave_open_dialogue();
         crate::barter::end_barter(&mut self.world);
         crate::crafting::end_crafting(&self.world);
+        if self.open_fallout_inventory() {
+            if let Some(ui) = self.debug_ui.as_mut() {
+                ui.close_game_menu();
+            }
+            self.release_world_input_for_ui();
+            return;
+        }
         if let Some(ui) = self.debug_ui.as_mut() {
             ui.open_inventory_menu();
             self.release_world_input_for_ui();
@@ -1784,9 +1800,16 @@ fn ui_labels(world: &World) -> byroredux_core::ui_labels::UiLabels {
 }
 
 fn build_interaction_prompt(world: &World) -> Option<byroredux_native_ui::InteractionPrompt> {
-    let verb = world
+    let target = world
         .try_resource::<crate::interaction::InteractionState>()
-        .and_then(|state| state.prompt_verb())?;
+        .and_then(|state| state.target)?;
+    let verb = if matches!(target.kind, crate::interaction::InteractionKind::Container | crate::interaction::InteractionKind::Corpse)
+        && crate::inventory::uses_container_browser(world)
+    {
+        "Open"
+    } else {
+        target.kind.verb()
+    };
     let binding = world
         .try_resource::<crate::interaction::ActionBindings>()
         .map(|bindings| bindings.binding_label(crate::interaction::InputAction::Activate))

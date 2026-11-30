@@ -1162,6 +1162,44 @@ matrix. Skyrim SE covers 27 of 46 (23 movies, 3 fed, and 4 native pages includin
 New Vegas covers 10 of 49 (3 documents and 7 native pages including character creation).
 The unfed S1 / S2 menus are tracked on #7042.
 
+#### Fallout 3 and New Vegas Items page
+
+Tab opens the installed `menus\main\inventory_menu.xml`. `menuxml_inventory` feeds its
+list template and item stat tiles from the canonical inventory snapshot. The document
+uses the Pip-Boy's 1024×768 canvas and the input router maps window coordinates to it.
+The authored tabs and Left and Right filter the list. Up and Down, Page Up and
+Page Down, and the mouse wheel reach items beyond the visible rows. A click selects the item for inspection. Enter or the action button uses a
+consumable or toggles equipment, and the Drop button drops one unequipped item. Tab,
+Escape and Close return control to the world. Actions validate the displayed stack
+against the live inventory before using the existing mutation path.
+
+The two installed-data `inventory_document_routes_items` tests cover the authored
+documents and input bindings. A live New Vegas run in the Prospector Saloon equipped
+the 9mm pistol and used a Stimpak, then quickloaded to the saved equipment and stack
+count after changing both. Item icons and the other Pip-Boy services still need feeds.
+
+#### Fallout 3 and New Vegas container browser
+
+Activating an unlocked container or corpse opens the installed
+`menus\container_menu.xml`. The left pane shows the player's items and the right pane
+shows the container's contents. Use the arrow keys or mouse wheel to browse, Enter or
+a click on a row to transfer it to the other pane, and A or Take All to empty the
+container and close the menu. Stack transfers open `menus\quantity_menu.xml`. Use
+the arrows or mouse wheel to adjust the amount, Enter to confirm, or Escape to cancel
+and return to the container. Quest items and non-playable armor are protected from
+deposit. Category filters remain open.
+
+Stack takes and Take All share the engine's loot transfer. That path owns inventory
+updates, quest events, theft, and corpse equipment bookkeeping. The engine validates
+the source and selected stack again before moving anything. The old take-all action
+remains available to games without this document and when the Fallout document cannot
+be opened.
+
+The installed-data `container_document_routes_loot` tests exercise the original
+documents for both games. In the live Prospector Saloon check, take three Sunset
+Sarsaparillas, cancel a deposit, then deposit one and use one from Items. Quickload
+restores one bottle in the player inventory and four in the same crate.
+
 #### Native pages out of the operator crate (GUI-PAGE-006) — Phase 4 (#6666)
 
 The player's HUD and native pages (pause, settings, inventory, message box, barter, crafting,

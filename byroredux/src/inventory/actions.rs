@@ -6,7 +6,11 @@ use byroredux_scripting::hands::{hands_taken, Hand, HandCatalog, HandEquip};
 
 /// Build the presentation snapshot only while the native inventory is visible.
 pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::InventorySnapshot> {
-    let player = PlayerEntity::get(world)?;
+    snapshot_for(world, PlayerEntity::get(world)?)
+}
+
+/// Build the same inventory view for another actor or a placed container.
+pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId) -> Option<byroredux_native_ui::InventorySnapshot> {
     // Clone each component before acquiring the next storage lock. The menu
     // is off the hot path, and this preserves the ECS invariant that callers
     // never hold independently-acquired component locks in an arbitrary order.

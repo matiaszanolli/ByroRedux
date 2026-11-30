@@ -334,6 +334,26 @@ impl MenuRenderer {
         );
     }
 
+    /// Bind a prefab tile's trait to its parent before instantiating the prefab.
+    pub fn copy_parent_trait(&mut self, tile: &str, name: &str) -> bool {
+        use crate::parse::{Op, OpArg, OpKind, RawTrait};
+        let Some(index) = self.tile(tile) else {
+            return false;
+        };
+        let name = name.to_lowercase();
+        let copy = Op {
+            kind: OpKind::Copy,
+            arg: OpArg::Src {
+                src: "parent()".into(),
+                trait_name: Some(name.clone()),
+            },
+        };
+        self.doc.tiles[index]
+            .traits
+            .insert(name, RawTrait::Ops(vec![copy]));
+        true
+    }
+
     /// Runtime menu-API: clone a `<template>` prototype's content subtree
     /// under the named tile, renaming the clone's root `new_name`.
     ///

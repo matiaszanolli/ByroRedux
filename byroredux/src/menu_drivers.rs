@@ -333,6 +333,8 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool) -> Surface
                 coverage.movie_fed += usize::from(FED_MOVIES.contains(&def.name.as_str()));
             }
             TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
+                || (registry.game() == MenuGame::Fallout3NV && matches!(code,
+                    crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE | crate::menuxml_quantity::QUANTITY_CODE))
                 || (registry.game() == MenuGame::Oblivion && crate::menuxml_rest::is_rest_document(code)) => coverage.document += 1,
             target if page_opens(target) || page_opens(&def.fallback) => coverage.native += 1,
             _ if chargen && crate::chargen::ChargenScreen::MENU_CODES.contains(&code) => coverage.native += 1,
@@ -355,8 +357,8 @@ mod tests {
         assert_eq!(skyrim.covered(), (27, 46));
         // New Vegas has no barter rules: its barter page cannot open.
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), false);
-        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 3, native: 7, absent: 39 });
-        assert_eq!(new_vegas.covered(), (10, 49));
+        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 6, native: 6, absent: 37 });
+        assert_eq!(new_vegas.covered(), (12, 49));
         // Oblivion serves the HUD, message box, rest and dialogue documents.
         let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false);
         assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 5, native: 2, absent: 47 });

@@ -878,6 +878,31 @@ fn take_all_reports_and_moves_only_the_rows_that_hold_items() {
 }
 
 #[test]
+fn exact_container_transfers_keep_the_equipped_row_until_it_is_empty() {
+    let (mut world, player) = fixture();
+    let container = activated_container(&mut world, player);
+    let stock = ItemStack::new(0x5678, 7);
+    let original = world.get::<Inventory>(player).unwrap().count_of(stock.base_form_id);
+    let take = LootSelection::Amount { index: InventoryIndex(0), expected: stock, count: 2 };
+    assert_eq!(transfer_loot(&world, player, container, take).unwrap().item_count, 2);
+    assert!(transfer_loot(&world, player, container, take).is_none(), "a stale choice moves nothing");
+    let (index, carrying) = {
+        let inventory = world.get::<Inventory>(player).unwrap();
+        let index = inventory.first_row_of(stock.base_form_id).unwrap();
+        (InventoryIndex(index as u32), inventory.items[index])
+    };
+    world.get_mut::<EquipmentSlots>(player).unwrap().equip_weapon(index);
+    assert_eq!(carrying.count, original + 2);
+    deposit_stack(&world, player, container, index, carrying, 1).unwrap();
+    assert!(world.get::<EquipmentSlots>(player).unwrap().is_equipped(index));
+    let carrying = *world.get::<Inventory>(player).unwrap().get(index).unwrap();
+    deposit_stack(&world, player, container, index, carrying, carrying.count).unwrap();
+    assert!(!world.get::<EquipmentSlots>(player).unwrap().is_equipped(index));
+    assert_eq!(world.get::<Inventory>(player).unwrap().get(index).unwrap().count, 0);
+    assert_eq!(world.get::<Inventory>(container).unwrap().count_of(stock.base_form_id), 7 + original);
+}
+
+#[test]
 fn container_loot_preserves_stacks_instances_equipment_and_activation() {
     let (mut world, player) = fixture();
     let container = activated_container(&mut world, player);
@@ -927,6 +952,23 @@ fn container_loot_preserves_stacks_instances_equipment_and_activation() {
             .is_some(),
         "script consumers must still observe the activation"
     );
+}
+
+#[test]
+fn fallout_activation_opens_container_once_without_transferring_items() {
+    use byroredux_core::ecs::resources::menu_registry::{MenuGame, MenuRegistry};
+    use crate::menu_stack::{MenuRequest, MenuRequests};
+
+    let (mut world, player) = fixture();
+    world.insert_resource(MenuRegistry::new(MenuGame::Fallout3NV));
+    world.insert_resource(MenuRequests::default());
+    let container = activated_container(&mut world, player);
+    let before = world.get::<Inventory>(player).unwrap().count_of(0x5678);
+    container_loot_system(&world, 0.0);
+    container_loot_system(&world, 0.0);
+    assert_eq!(world.resource::<MenuRequests>().queue, [MenuRequest::OpenContainer(container)]);
+    assert_eq!(world.get::<Inventory>(player).unwrap().count_of(0x5678), before);
+    assert_eq!(world.get::<Inventory>(container).unwrap().count_of(0x5678), 7);
 }
 
 /// #4712 — a scripted `ContainerRef.Activate(PlayerRef)` from a quest

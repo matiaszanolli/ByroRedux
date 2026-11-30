@@ -92,12 +92,6 @@ pub(crate) struct InteractionState {
 
 impl Resource for InteractionState {}
 
-impl InteractionState {
-    pub(crate) fn prompt_verb(&self) -> Option<&'static str> {
-        self.target.map(|target| target.kind.verb())
-    }
-}
-
 /// #3059 (PERF-D1-02) — reusable buffer for [`collect_candidates`],
 /// mirroring `FootstepScratch`'s per-frame Vec reuse (`components.rs`):
 /// `collect_candidates` clears and refills this map instead of
@@ -558,13 +552,14 @@ pub(crate) fn add_perk_choice_actors(world: &World, candidates: &mut FxHashMap<E
 }
 
 fn populate_candidates(world: &World, candidates: &mut FxHashMap<EntityId, InteractionKind>) {
+    let browse = crate::inventory::uses_container_browser(world);
     // Release Inventory before checking reference identity/catalog resources.
     let inventories: Vec<_> = world
         .query::<byroredux_core::ecs::components::Inventory>()
         .map(|query| {
             query
                 .iter()
-                .filter(|(_, inventory)| inventory.items.iter().any(|stack| stack.count > 0))
+                .filter(|(_, inventory)| browse || inventory.items.iter().any(|stack| stack.count > 0))
                 .map(|(entity, _)| entity)
                 .collect()
         })

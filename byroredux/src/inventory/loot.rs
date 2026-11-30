@@ -125,15 +125,108 @@ pub(crate) fn foreign_owner(
 pub(crate) enum LootSelection {
     /// Every stack, then reset the source's equipment (take-all).
     All,
-    /// One stack row by inventory index. The source row is zeroed in place
-    /// (the `consume_item` convention) so the source's remaining equipment
-    /// indices never shift; an instance handle travels with the moved row.
-    /// #4464 — constructed nowhere yet: the P3 spec explicitly defers
-    /// selective transfer ("a basic take-all action, not a container
-    /// browser"), so this arm waits for that UI. `transfer_loot` implements
-    /// and tests it end to end; only the constructor is missing.
-    #[allow(dead_code)] // #4464 — forward-latent until the selective-take UI
-    Stack(InventoryIndex),
+    /// An exact amount from the row the player saw when opening the quantity menu.
+    Amount { index: InventoryIndex, expected: ItemStack, count: u32 },
+}
+
+/// Move items from a single row under the same guard that validates both inventories.
+pub(crate) fn move_stack(
+    from: &mut Inventory,
+    index: InventoryIndex,
+    expected: ItemStack,
+    count: u32,
+) -> Option<(ItemStack, u32)> {
+    let row = from.items.get_mut(index.0 as usize)?;
+    if *row != expected || count == 0 || count > row.count || (row.instance.is_some() && count != row.count) {
+        return None;
+    }
+    if count == row.count {
+        let whole = std::mem::replace(row, ItemStack::new(row.base_form_id, 0));
+        return Some((whole, 0));
+    }
+    row.count -= count;
+    Some((ItemStack::new(row.base_form_id, count), row.count))
+}
+
+pub(crate) fn update_transferred_equipment(world: &World, source: byroredux_core::ecs::EntityId, index: InventoryIndex, form: u32, remaining: u32) {
+    let mut unequipped = false;
+    if let Some(mut equipment) = world.query_mut::<EquipmentSlots>()
+        && let Some(slots) = equipment.get_mut(source)
+    {
+        if remaining > 0 {
+            slots.settle_hands_for_count(index, remaining);
+            return;
+        }
+        unequipped = slots.release(index);
+    }
+    if remaining == 0 && let Some(mut weapons) = world.query_mut::<EquippedWeapon>()
+        && weapons.get(source).is_some_and(|weapon| weapon.inventory_index == index)
+    {
+        weapons.remove(source);
+        unequipped = true;
+    }
+    if unequipped {
+        byroredux_scripting::emit_equipment_changes(world, source, [byroredux_scripting::EquipmentChange {
+            item_form_id: form,
+            equipped: false,
+        }]);
+    }
+}
+
+/// Deposits move the selected player row into an open container and emit the
+/// same inventory events as a take, with the sender and recipient reversed.
+pub(crate) fn deposit_stack(
+    world: &World,
+    player: byroredux_core::ecs::EntityId,
+    target: byroredux_core::ecs::EntityId,
+    index: InventoryIndex,
+    expected: ItemStack,
+    count: u32,
+) -> Option<()> {
+    if player == target || !is_loot_source(world, target) || fallout_item_transfer_restriction(world, expected.base_form_id).is_some()
+        || world.get::<byroredux_core::ecs::components::Locked>(target).is_some()
+    {
+        return None;
+    }
+    let (stack, remaining) = {
+        let mut inventories = world.query_mut::<Inventory>()?;
+        can_receive_stack(inventories.get_mut(target)?, expected, count)?;
+        let (stack, remaining) = move_stack(inventories.get_mut(player)?, index, expected, count)?;
+        inventories.get_mut(target).expect("validated under the same guard").add(stack);
+        (stack, remaining)
+    };
+    let event = |added| byroredux_scripting::ItemTransfer {
+        item_form_id: stack.base_form_id,
+        count: stack.count,
+        added,
+        stolen: false,
+    };
+    byroredux_scripting::emit_item_transfers(world, player, [event(false)]);
+    byroredux_scripting::emit_item_transfers(world, target, [event(true)]);
+    update_transferred_equipment(world, player, index, stack.base_form_id, remaining);
+    Some(())
+}
+
+pub(crate) fn fallout_item_transfer_restriction(world: &World, form: u32) -> Option<&'static str> {
+    let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
+    let item = &index.0.items.get(&form)?.common;
+    if item.quest_item {
+        Some("Quest items cannot be stored.")
+    } else if item.non_playable {
+        Some("This item cannot be transferred.")
+    } else {
+        None
+    }
+}
+
+/// Check that `Inventory::add` can merge this plain stack without saturating.
+pub(crate) fn can_receive_stack(inventory: &Inventory, stack: ItemStack, count: u32) -> Option<()> {
+    if stack.instance.is_none()
+        && let Some(row) = inventory.items.iter().find(|row| row.instance.is_none() && row.base_form_id == stack.base_form_id)
+    {
+        row.count.checked_add(count)?;
+    }
+    Some(())
 }
 
 /// What one validated transfer moved — drives the notification wording and
@@ -179,14 +272,17 @@ pub(crate) fn transfer_loot(
     // Indices (not copies) of source rows this transfer emptied, each with
     // its base form id, so source equipment pointing at them can be released
     // after the storage guard drops. `All` clears every equipped index;
-    // `Stack` at most one.
-    let mut cleared_source_indices: Vec<(InventoryIndex, u32)> = Vec::new();
+    // `Amount` changes one row.
+    let mut changed_stack = None;
     let mut source_form_ids: Option<Vec<u32>> = None;
     {
         let mut inventories = world.query_mut::<Inventory>()?;
         // One storage write guard covers both inventories; validate the
         // destination before taking anything so a missing player loses no loot.
-        inventories.get_mut(player)?;
+        let destination = inventories.get_mut(player)?;
+        if let LootSelection::Amount { expected, count, .. } = selection {
+            can_receive_stack(destination, expected, count)?;
+        }
         let source_inventory = inventories.get_mut(source)?;
         match selection {
             LootSelection::All => {
@@ -214,20 +310,11 @@ pub(crate) fn transfer_loot(
                     destination.add(stack);
                 }
             }
-            LootSelection::Stack(index) => {
-                let stack = source_inventory
-                    .items
-                    .get(index.0 as usize)
-                    .copied()
-                    .filter(|stack| stack.count > 0)?;
+            LootSelection::Amount { index, expected, count } => {
+                let (stack, remaining) = move_stack(source_inventory, index, expected, count)?;
                 outcome.item_count = u64::from(stack.count);
                 outcome.rows.push((stack.base_form_id, stack.count));
-                // Zero in place, `consume_item`-style: the row keeps its
-                // position (source equipment indices above it stay valid)
-                // and the instance handle travels with the moved row.
-                source_inventory.items[index.0 as usize] =
-                    ItemStack::new(stack.base_form_id, 0);
-                cleared_source_indices.push((index, stack.base_form_id));
+                changed_stack = Some((index, stack.base_form_id, remaining));
                 let destination = inventories
                     .get_mut(player)
                     .expect("validated under the same guard");
@@ -308,51 +395,34 @@ pub(crate) fn transfer_loot(
                 })
             }),
         );
-    } else {
-        // A selectively taken row that the source still had equipped stops
-        // being equipped: the armor left with the player. Release exactly
-        // that index so a partially looted corpse's other slots survive.
-        for (index, item_form_id) in cleared_source_indices {
-            let mut was_equipped = false;
-            if let Some(mut equipment) = world.query_mut::<EquipmentSlots>()
-                && let Some(slots) = equipment.get_mut(source) {
-                    was_equipped = slots.is_equipped(index);
-                    if was_equipped {
-                        slots.release(index);
-                    }
-                }
-            if let Some(mut weapons) = world.query_mut::<EquippedWeapon>()
-                && weapons
-                    .get(source)
-                    .is_some_and(|weapon| weapon.inventory_index == index)
-                {
-                    weapons.remove(source);
-                    was_equipped = true;
-                }
-            if was_equipped {
-                byroredux_scripting::emit_equipment_changes(
-                    world,
-                    source,
-                    [byroredux_scripting::EquipmentChange {
-                        item_form_id,
-                        equipped: false,
-                    }],
-                );
-            }
-        }
+    } else if let Some((index, form, remaining)) = changed_stack {
+        update_transferred_equipment(world, source, index, form, remaining);
     }
     Some(outcome)
 }
 
+/// Games whose installed container UI can browse the source without transferring it.
+pub(crate) fn uses_container_browser(world: &World) -> bool {
+    use byroredux_core::ecs::resources::menu_registry::{MenuGame, MenuRegistry};
+    world.try_resource::<MenuRegistry>().is_some_and(|registry| matches!(registry.game(), MenuGame::Fallout3NV))
+}
+
+fn request_container_browser(world: &World, source: byroredux_core::ecs::EntityId) -> bool {
+    use crate::menu_stack::{MenuRequest, MenuRequests};
+    if !uses_container_browser(world) {
+        return false;
+    }
+    let Some(mut requests) = world.try_resource_mut::<MenuRequests>() else { return false };
+    if !requests.queue.iter().any(|request| matches!(request, MenuRequest::OpenContainer(_))) {
+        requests.queue.push(MenuRequest::OpenContainer(source));
+    }
+    true
+}
+
 /// Consume canonical activation events without draining them: scripts observe
-/// the same activation later in Update. A container or corpse activation is
-/// **Take All** (#4464): the P3 spec's "basic take-all action, not a
-/// container browser" (`docs/engine/playable-vertical-slice.md`) — every
-/// stack moves whole through [`transfer_loot`], the source's equipment
-/// clears with one unequip event per slot, and locked/non-container
-/// activations are rejected inside the transfer's own safety gates. An
-/// already-empty source transfers nothing and says nothing. A loose world
-/// item is picked up directly — the whole placed stack (`XCNT`, #4706).
+/// the same activation later in Update. Supported menus browse the source.
+/// Other titles take all through [`transfer_loot`]. Loose world items still
+/// go directly through [`pickup_loot`], including their authored `XCNT` count.
 pub(crate) fn container_loot_system(world: &World, _dt: f32) {
     let Some(player) = PlayerEntity::get(world)
     else {
@@ -382,7 +452,11 @@ pub(crate) fn container_loot_system(world: &World, _dt: f32) {
             continue;
         }
         if is_loot_source(world, target) {
-            transfer_loot(world, player, target, LootSelection::All);
+            if world.get::<byroredux_core::ecs::components::Locked>(target).is_none()
+                && !request_container_browser(world, target)
+            {
+                transfer_loot(world, player, target, LootSelection::All);
+            }
         } else if pickup_loot(world, player, target) {
             // Handled: the item moved and the placement hid itself.
         }
