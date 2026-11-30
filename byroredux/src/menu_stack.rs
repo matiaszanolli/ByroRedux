@@ -224,6 +224,7 @@ impl App {
     pub(crate) fn step_menus(&mut self) {
         self.sync_ui_extent();
         self.apply_menu_requests();
+        self.step_fallout_vats_menu();
         self.publish_menu_registry();
     }
 
@@ -355,6 +356,10 @@ impl App {
         }
         if game == MenuGame::Fallout3NV && def.name == crate::menuxml_level_up::MENU {
             self.open_fallout_level_up().map_err(|reason| format!("ui.open: {reason}"))?;
+            return Ok(format!("ui.open: {} opened as menuxml", def.name));
+        }
+        if game == MenuGame::Fallout3NV && def.name == crate::menuxml_vats::MENU {
+            self.open_fallout_vats_menu().map_err(|reason| format!("ui.open: {reason}"))?;
             return Ok(format!("ui.open: {} opened as menuxml", def.name));
         }
         if def.name == NativeMenu::SleepWait.menu_name(game)
@@ -547,6 +552,10 @@ impl App {
             MenuSurface::Native { .. } => self.resume_from_game_menu(),
             MenuSurface::MenuXml { .. } if entry.name == crate::menuxml_pause::MENU => {
                 self.close_menu_document(crate::menuxml_pause::DOCUMENT_CODE);
+            }
+            MenuSurface::MenuXml { .. } if entry.name == crate::menuxml_vats::MENU => {
+                self.close_fallout_vats_menu(result == MenuResult::Accept)
+                    .map_err(|reason| format!("ui.close: {reason}"))?;
             }
             MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_level_up::CODE) => {
                 if result == MenuResult::Accept {

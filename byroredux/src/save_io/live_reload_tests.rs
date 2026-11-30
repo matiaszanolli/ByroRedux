@@ -1101,6 +1101,7 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
         entity: byroredux_core::ecs::EntityId::from(9u32),
         part_index: 0,
         part_name: "Torso".into(),
+        anchor: None,
         hit_chance: 50.0,
         ap_cost: 20.0,
         damage_mult: 1.0,
@@ -1114,6 +1115,7 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
         queue: vec![stale_part],
         roll_state: 0xDEAD_BEEF,
         sequence_targets: Vec::new(),
+        menu_feed: None,
     });
     assert_eq!(world.resource::<crate::components::VatsState>().world_time_scale(), 0.0);
     // #6927 — a relocation, a scripted move and an Unroutable reason raised before the load name

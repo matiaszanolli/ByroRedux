@@ -1129,7 +1129,7 @@ pub(crate) fn select_topic_by_form_id(
 
 /// The speaker's authored full name: its `NPC_` record's `FULL`, found through the placement's base
 /// form. Empty when the actor has no base the index knows or the record authors no name.
-fn speaker_full_name(world: &World, npc: EntityId) -> String {
+pub(crate) fn actor_full_name(world: &World, npc: EntityId) -> String {
     let Some(base) = world
         .get::<byroredux_scripting::SceneAliasCandidate>(npc)
         .map(|identity| identity.base_form_id)
@@ -1138,7 +1138,10 @@ fn speaker_full_name(world: &World, npc: EntityId) -> String {
     };
     world
         .try_resource::<crate::components::LoadedCellIndex>()
-        .and_then(|index| index.0.npcs.get(&base).map(|record| record.full_name.clone()))
+        .and_then(|index| {
+            index.0.npcs.get(&base).or_else(|| index.0.creatures.get(&base))
+                .map(|record| record.full_name.clone())
+        })
         .unwrap_or_default()
 }
 
@@ -1164,7 +1167,7 @@ pub(crate) fn dialogue_snapshot(
         voiced: surface.line_voiced,
         choices: topic.choices,
         npc,
-        speaker_name: speaker_full_name(world, npc),
+        speaker_name: actor_full_name(world, npc),
         topic_form_id: topic.topic_form_id,
         topic_name: topic.topic_name.clone(),
         info_form_id: topic.info_form_id,
@@ -1315,8 +1318,8 @@ mod tests {
             },
         );
         let unknown = world.spawn();
-        assert_eq!(speaker_full_name(&world, known), "Eltrys");
-        assert_eq!(speaker_full_name(&world, unknown), "", "no base: no name rather than a guess");
+        assert_eq!(actor_full_name(&world, known), "Eltrys");
+        assert_eq!(actor_full_name(&world, unknown), "", "no base: no name rather than a guess");
     }
 
     /// #6287 — the scalar refusal (activation, topic clicks, `forcegreet`, barter, the open-partner

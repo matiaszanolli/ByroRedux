@@ -91,6 +91,7 @@ mod oblivion_dialogue_ui;
 mod oblivion_rest;
 mod menuxml_message;
 mod menuxml_loading;
+mod menuxml_vats;
 mod menuxml_level_up;
 mod menuxml_pause;
 mod name_lookup;
@@ -1390,6 +1391,8 @@ impl App {
                     crate::menuxml_pause::route(document, &event)
                 } else if let Some(level_up) = document.fallout_level_up.as_mut() {
                     level_up.route(&mut document.renderer, &event)
+                } else if let Some(vats) = document.fallout_vats.as_mut() {
+                    vats.route(&mut document.renderer, &event)
                 } else if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
                     dialogue.route(&mut document.renderer, &event)
                 } else if let Some(items) = document.oblivion_items.as_mut() {

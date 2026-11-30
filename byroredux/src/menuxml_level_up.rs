@@ -529,6 +529,7 @@ impl crate::App {
     fn fallout_level_up_ready(&self) -> Option<RewardKey> {
         if self.cover_holds_game()
             || self.interior_transition.is_some()
+            || crate::systems::vats::vats_active(&self.world)
             || !self.ui.menu_documents.is_empty()
             || self
                 .ui

@@ -1367,7 +1367,9 @@ impl ApplicationHandler for App {
         ) {
             return;
         }
-        if self.route_scaleform_window_event(&event) {
+        if pressed_key.is_some_and(|key| self.cancel_vats_on_bound_key(key))
+            || self.route_scaleform_window_event(&event)
+        {
             return;
         }
 
@@ -1431,6 +1433,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    let view_key_is_vats = code == KeyCode::KeyV && self.is_fallout_vats_binding(code);
                     // The player taking control ends the explicit-start pin
                     // (#5968). Only a press that reached this world-input arm
                     // counts: the loading / movie cover, the bench harness, egui,
@@ -1473,14 +1476,19 @@ impl ApplicationHandler for App {
                                 //   place until the user toggles back.
                                 drop(input);
                                 toggle_player_mode(&mut self.world);
-                            } else if code == KeyCode::KeyV && !event.repeat {
+                            } else if code == KeyCode::KeyV
+                                && (!view_key_is_vats || input.keys_held.contains(&KeyCode::ShiftLeft)
+                                    || input.keys_held.contains(&KeyCode::ShiftRight))
+                            {
                                 // P3 player body — first/third-person view
-                                // toggle (Bethesda's POV switch). Character
+                                // toggle (Shift+V when V is bound to Fallout VATS). Character
                                 // mode only: FlyCam has no body to show. The
                                 // `player.view` console command calls the same
                                 // toggle for smoke gates and byro-dbg sessions.
-                                drop(input);
-                                crate::player_body::toggle_third_person(&self.world);
+                                if !event.repeat {
+                                    drop(input);
+                                    crate::player_body::toggle_third_person(&self.world);
+                                }
                             } else {
                                 input.keys_held.insert(code);
                             }

@@ -52,15 +52,20 @@ pub(crate) fn vats_mode_system(world: &World, _dt: f32) {
         }
         return;
     }
-    if vats_entry_refusal(world).is_some() {
-        return;
+    let _ = vats_enter(world);
+}
+
+/// Enter and scan through the same gates for the action binding and both consoles.
+pub(crate) fn vats_enter(world: &World) -> Result<(), &'static str> {
+    if vats_active(world) {
+        return Ok(());
     }
-    if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
-        vats.mode = VatsMode::TargetSelect;
+    if let Some(reason) = vats_entry_refusal(world) {
+        return Err(reason);
     }
-    // Entering is a scan: fill the target list the overlay and queue
-    // read. Re-runs (`vats.scan`) re-price against live positions.
+    world.try_resource_mut::<VatsState>().ok_or("no VATS state (engine boot)")?.mode = VatsMode::TargetSelect;
     vats_scan(world);
+    Ok(())
 }
 
 /// Whether the player entity carries `Dead`. A world with no player (fly-cam,
@@ -216,6 +221,7 @@ mod tests {
             entity: EntityId::from(9u32),
             part_index: 0,
             part_name: "Torso".into(),
+            anchor: None,
             hit_chance: 50.0,
             ap_cost: 20.0,
             damage_mult: 1.0,
@@ -541,6 +547,7 @@ fn perk_hit_chance(world: &World, player: EntityId, target: EntityId, model: &Va
 pub(crate) fn vats_scan(world: &World) {
     if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
         vats.targets.clear();
+        vats.menu_feed = None;
     }
     let Some(model) = world.try_resource::<VatsModel>().map(|model| *model) else {
         return;
@@ -655,6 +662,7 @@ pub(crate) fn vats_scan(world: &World) {
                         damage_mult: part.damage_mult,
                         body_location: Some(part.part_type),
                         limb_actor_value: part.actor_value,
+                        anchor: Some(position),
                     });
                 }
             }
@@ -685,6 +693,7 @@ pub(crate) fn vats_scan(world: &World) {
                     damage_mult: VatsTargetPart::NO_LIMB_DATA.0,
                     body_location: VatsTargetPart::NO_LIMB_DATA.1,
                     limb_actor_value: VatsTargetPart::NO_LIMB_DATA.2,
+                    anchor: Some(center),
                 });
             }
         }
@@ -795,7 +804,7 @@ pub(crate) fn vats_active(world: &World) -> bool {
 /// player without the stamped pool — VATS then has no AP economy to
 /// enforce (the degraded rule: a modded load order must never fail the
 /// mode, it degrades).
-fn player_ap(world: &World) -> Option<(u32, f32)> {
+pub(crate) fn player_ap(world: &World) -> Option<(u32, f32)> {
     let player = PlayerEntity::get(world)?;
     let avif = world
         .try_resource::<LoadedCellIndex>()
@@ -865,6 +874,7 @@ pub(crate) fn vats_queue_part(
     if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
         vats.ap_reserved = needed;
         vats.queue.push(part);
+        vats.menu_feed = None;
     }
     Ok(())
 }

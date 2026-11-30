@@ -356,7 +356,7 @@ impl App {
         self.step_loading_document();
         self.step_menus();
         let document_items_open = self.ui.menu_documents.iter().any(|document| {
-            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some()
+            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some() || document.fallout_vats.is_some()
         });
         let items_menu_open = document_items_open || self.ui.skyrim_items.is_some() || self.ui.fo4_container.is_some();
         let level_up_open = self.ui.menu_documents.iter().any(|document| document.fallout_level_up.is_some());
@@ -1216,6 +1216,7 @@ impl App {
         if self.ui.rest_movie.is_some()
             || self.ui.menu_documents.iter().any(|document| {
                 document.name == crate::menuxml_pause::MENU
+                    || document.fallout_vats.is_some()
                     || crate::menuxml_rest::is_rest_document(document.code)
             })
         {

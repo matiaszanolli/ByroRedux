@@ -60,11 +60,23 @@ pub(crate) struct VatsTargetPart {
     pub body_location: Option<u8>,
     /// `BPND` @7 - the limb-condition actor value enum the part names (`255` = none).
     pub limb_actor_value: u8,
+    /// The position the scan priced, usually the part's authored VATS node.
+    pub anchor: Option<byroredux_core::math::Vec3>,
 }
 
 impl VatsTargetPart {
     /// The part that stands in for a whole body when the actor's limb table did not resolve.
     pub(crate) const NO_LIMB_DATA: (f32, Option<u8>, u8) = (1.0, None, 255);
+}
+
+/// The numeric values supplied to the installed menu on its last feed.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VatsMenuFeed {
+    pub target: Option<EntityId>,
+    pub parts: Vec<VatsTargetPart>,
+    pub queue: Vec<VatsTargetPart>,
+    pub ap: Option<f32>,
+    pub reserved: f32,
 }
 
 /// VATS mode state — a `Resource`, transient by design (never saved:
@@ -86,6 +98,7 @@ pub(crate) struct VatsState {
     /// The targets of the sequence just confirmed, until `vats_sequence_end_system` settles it: the sequence
     /// "ends with a kill" when one of them is dead then (PERK-HOOK-004). Empty outside a sequence.
     pub sequence_targets: Vec<byroredux_core::ecs::EntityId>,
+    pub menu_feed: Option<VatsMenuFeed>,
 }
 
 impl Resource for VatsState {}
@@ -108,6 +121,7 @@ impl VatsState {
         self.mode = VatsMode::None;
         self.targets.clear();
         self.queue.clear();
+        self.menu_feed = None;
         // The reservation is dropped rather than refunded here: the
         // caller owns the ActorValues write (and on execution the spend
         // is already committed).

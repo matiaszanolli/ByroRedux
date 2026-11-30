@@ -4,14 +4,14 @@
 //! `vats.enter/queue/confirm/exit` drive the full loop without a UI.
 
 use super::shared::*;
-use crate::components::{VatsMode, VatsState};
+use crate::components::{VatsMode, VatsState, VatsTargetPart};
 use crate::systems::vats::{
-    vats_active, vats_cancel, vats_confirm, vats_entry_refusal, vats_queue_part, vats_scan,
+    player_ap, vats_active, vats_cancel, vats_confirm, vats_enter, vats_queue_part, vats_scan,
     VatsQueueRefusal,
 };
 use byroredux_core::ecs::World;
 
-/// `vats.enter` — enter targeting (the key's gates, [`vats_entry_refusal`]:
+/// `vats.enter` — enter targeting (the key's gates, [`vats_enter`]:
 /// model, living player in the character mode, enabled control domain).
 /// Runs the scan.
 pub(crate) struct VatsEnterCommand;
@@ -33,13 +33,9 @@ impl ConsoleCommand for VatsEnterCommand {
         {
             return CommandOutput::line("vats: already active");
         }
-        if let Some(why) = vats_entry_refusal(world) {
+        if let Err(why) = vats_enter(world) {
             return CommandOutput::error(format!("vats: {why}"));
         }
-        if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
-            vats.mode = VatsMode::TargetSelect;
-        }
-        vats_scan(world);
         let count = world
             .try_resource::<VatsState>()
             .map(|vats| vats.targets.len())
@@ -82,6 +78,7 @@ impl ConsoleCommand for VatsStatusCommand {
         "Report VATS mode, target parts with hit percentages and AP costs, and the queue"
     }
     fn execute(&self, world: &World, _args: &str) -> CommandOutput {
+        let ap = player_ap(world).map_or_else(|| "-".into(), |(_, ap)| format!("{ap:.3}"));
         let Some(vats) = world.try_resource::<VatsState>() else {
             return CommandOutput::error("vats: no VATS state (engine boot)");
         };
@@ -93,7 +90,7 @@ impl ConsoleCommand for VatsStatusCommand {
             VatsMode::Playback => "playback",
         };
         let mut out = format!(
-            "vats: mode={mode} world_time_scale={:.2} parts={} queue={} ap_reserved={:.0}",
+            "vats: mode={mode} world_time_scale={:.2} parts={} queue={} ap_reserved={:.0} ap_current={ap}",
             vats.world_time_scale(),
             vats.targets.len(),
             vats.queue.len(),
@@ -105,8 +102,37 @@ impl ConsoleCommand for VatsStatusCommand {
                 part.entity, part.part_name, part.hit_chance, part.ap_cost
             ));
         }
+        if let Some(menu) = &vats.menu_feed {
+            let target = menu.target.map_or_else(|| "-".into(), |entity| entity.to_string());
+            let displayed_ap = menu.ap.map_or_else(|| "-".into(), |ap| format!("{ap:.0}"));
+            out.push_str(&format!(
+                "\n  menu target={target} rows={} queue_rows={} ap={displayed_ap} reserved={:.0}",
+                menu.parts.len(), menu.queue.len(), menu.reserved
+            ));
+            for (row, part) in menu.parts.iter().enumerate() {
+                if let Some(current) = vats.targets.iter()
+                    .find(|current| current.entity == part.entity && current.part_index == part.part_index)
+                {
+                    append_part(&mut out, "selected", row, current);
+                }
+                append_part(&mut out, "menu_part", row, part);
+            }
+            for (row, (current, displayed)) in vats.queue.iter()
+                .skip(vats.queue.len().saturating_sub(menu.queue.len()))
+                .zip(&menu.queue).enumerate()
+            {
+                append_part(&mut out, "queued", row, current);
+                append_part(&mut out, "menu_queue", row, displayed);
+            }
+        }
         CommandOutput::line(out)
     }
+}
+
+fn append_part(out: &mut String, kind: &str, row: usize, part: &VatsTargetPart) {
+    use std::fmt::Write;
+    let _ = write!(out, "\n  {kind}[{row}] entity={} part={} hit={:.0}% ap={:.0}",
+        part.entity, part.part_name, part.hit_chance, part.ap_cost);
 }
 
 /// Format a [`crate::systems::vats::LimbReport`] and the actor's dismemberment record as `vats.limbs` prints them.
