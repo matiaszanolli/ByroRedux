@@ -1820,9 +1820,8 @@ mod tests {
     }
 
     /// REG-07 (#1639 / #1481, hoist #48906670): the SVGF temporal pass clamps
-    /// each incoming GI sample against a SPATIAL (current-frame 3×3) mean+3σ
-    /// firefly threshold BEFORE the `hasHistory` branch, so the freshly-
-    /// disoccluded (no-history) path is clamped too. Re-scoped inside
+    /// incoming GI samples without history against a SPATIAL (current-frame
+    /// 3×3) mean+3σ threshold before the `hasHistory` branch. Re-scoped inside
     /// `hasHistory`, a GI spike leaks into history for one frame on
     /// disocclusion edges. Source assertion because the ordering lives
     /// entirely in the compiled `.spv` — moving the clamp compiles clean and
@@ -1845,6 +1844,38 @@ mod tests {
              one-frame un-clamped firefly on the disocclusion (no-history) \
              path. Keep `currInd *= maxL` ahead of `if (hasHistory)`."
         );
+    }
+
+    #[test]
+    fn svgf_firefly_threshold_uses_independent_surface_neighbors() {
+        let src = include_str!("../../shaders/svgf_temporal.comp");
+        let clamp = src
+            .split_once("// ── Firefly outlier rejection")
+            .unwrap()
+            .1
+            .split_once("if (hasHistory)")
+            .unwrap()
+            .0;
+        // Including the centre in nine samples gives it at most sqrt(8) sigma.
+        // A 3-sigma test on that distribution cannot clamp any finite outlier.
+        for required in [
+            "if (!hasHistory && currLum > minLumaAllowance)",
+            "float sumL = 0.0;",
+            "float sumL2 = 0.0;",
+            "if (dx == 0 && dy == 0) continue;",
+            "ivec2 q = p + ivec2(dx, dy);",
+            "if (q.x < 0 || q.y < 0 || q.x >= dim.x || q.y >= dim.y) continue;",
+            "stableMeshIdsMatch(texelFetch(currMeshIdTex, q, 0).r, currID)",
+            "if (isnan(sl) || isinf(sl)) continue;",
+            "if (neighbors >= 3)",
+            "float nMean = sumL / float(neighbors);",
+            "sumL2 / float(neighbors)",
+        ] {
+            assert!(clamp.contains(required), "firefly clamp lost `{required}`");
+        }
+        let (bilinear, nearest) = src.split_once("} else if (length(motion * screen.xy)").unwrap();
+        assert!(bilinear.contains("|| sMom.z <= 0.0"));
+        assert!(nearest.contains("if (sMom.z > 0.0 &&"));
     }
 
     /// Dugout lighting-ablation regression: a flat wall may have constant

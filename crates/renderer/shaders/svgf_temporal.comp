@@ -177,7 +177,7 @@ void main() {
 
             vec3 sInd = texelFetch(prevIndirectHistTex, q, 0).rgb;
             vec4 sMom = texelFetch(prevMomentsHistTex, q, 0);
-            // #903 — drop NaN/Inf history taps BEFORE the weighted sum.
+            // #903 — drop NaN/Inf and never-accumulated taps BEFORE the weighted sum.
             // Unlike TAA's YCoCg variance clamp (which acts as an implicit
             // NaN filter on the same-named driver behaviour), SVGF does a
             // plain weighted blend (the `histInd += w * sInd` / `histMom += w * sMom`
@@ -187,7 +187,7 @@ void main() {
             // today; dormant defence-in-depth against a future RT branch
             // producing NaN in the indirect / moments writes.
             if (any(isnan(sInd)) || any(isinf(sInd))
-                || any(isnan(sMom)) || any(isinf(sMom))) {
+                || any(isnan(sMom)) || any(isinf(sMom)) || sMom.z <= 0.0) {
                 continue;
             }
 
@@ -243,7 +243,7 @@ void main() {
                     // self-perpetuated for as long as the camera stayed
                     // parked. hasHistory stays false and the pixel
                     // restarts accumulation from the sanitized currInd.
-                    if (!(any(isnan(nInd)) || any(isinf(nInd))
+                    if (sMom.z > 0.0 && !(any(isnan(nInd)) || any(isinf(nInd))
                         || any(isnan(sMom)) || any(isinf(sMom)))) {
                         histInd   = nInd;
                         histMom   = sMom.xy;
@@ -259,46 +259,48 @@ void main() {
     // A rare high-energy GI sample — a cosine bounce that randomly hits
     // the small bright emissive light panel — lands many σ above the
     // temporal mean. Averaged blindly via 1/N it needs far more than the
-    // histAge cap to settle, which is the "diffuse dither that won't
-    // resolve" on GI-dominated surfaces (the dark Cornell floor). Clamp
-    // the INCOMING sample's luminance to a SPATIAL (current-frame 3×3)
-    // mean + k·σ. This is outlier rejection, not a hard radiance cap: the
-    // threshold tracks the local neighbourhood, so legitimate bright bleed
-    // is preserved and only the per-frame variance spike is removed.
+    // histAge cap to settle. At a newly visible pixel it also goes straight
+    // to the display for one frame. Clamp this first sample against a
+    // current-frame 3×3 mean + 3σ of the other pixels on the same surface.
+    // Including the centre in nine samples caps its deviation at sqrt(8)
+    // standard deviations, so a three-sigma test could never reject it.
     //
     // INVARIANT (REG-07 / #1639, #1481): this firefly clamp runs BEFORE the
     // `hasHistory` branch — moving it inside `hasHistory` re-arms a one-frame
     // un-clamped firefly on the disocclusion (no-history) path.
-    // The spatial statistic needs no histAge gate — it is available every
-    // frame — so it must also clamp the freshly-disoccluded (no-history) path
-    // that writes
-    // `currInd` straight to history below. Scoped inside `hasHistory`, a
-    // GI spike leaked into history for one frame on disocclusion edges.
-    // A persistent firefly source self-inflates the TEMPORAL variance (so
-    // a temporal mean+kσ clamp would barely fire), whereas a single-pixel
-    // firefly cannot inflate its 8 neighbours, so the neighbourhood
-    // statistic is a robust local-expected-value. Caustics ride a SEPARATE
-    // buffer (composite-time), untouched here.
-    {
-        float sumL = currLum;
-        float sumL2 = currLum2;
+    // Once reprojection supplies valid history, let the temporal blend
+    // attenuate individual samples. Clamping every frame suppresses real
+    // sparse bounces and darkens even a parked, converged image.
+    const float minLumaAllowance = 0.02;
+    if (!hasHistory && currLum > minLumaAllowance) {
+        float sumL = 0.0;
+        float sumL2 = 0.0;
+        int neighbors = 0;
+        ivec2 dim = ivec2(screen.xy);
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
                 if (dx == 0 && dy == 0) continue;
-                ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0),
-                                ivec2(screen.xy) - ivec2(1));
+                ivec2 q = p + ivec2(dx, dy);
+                if (q.x < 0 || q.y < 0 || q.x >= dim.x || q.y >= dim.y) continue;
+                if (!stableMeshIdsMatch(texelFetch(currMeshIdTex, q, 0).r, currID)) continue;
                 float sl = luminance(texelFetch(currIndirectTex, q, 0).rgb);
+                if (isnan(sl) || isinf(sl)) continue;
                 sumL += sl;
                 sumL2 += sl * sl;
+                neighbors++;
             }
         }
-        float nMean = sumL / 9.0;
-        float nVar = max(sumL2 / 9.0 - nMean * nMean, 0.0);
-        float maxL = nMean + 3.0 * sqrt(nVar) + 0.02;
-        if (currLum > maxL) {
-            currInd *= maxL / max(currLum, 1.0e-4);
-            currLum = maxL;
-            currLum2 = maxL * maxL;
+        // A thin silhouette may have too little same-surface evidence to
+        // distinguish an isolated firefly from actual illumination.
+        if (neighbors >= 3) {
+            float nMean = sumL / float(neighbors);
+            float nVar = max(sumL2 / float(neighbors) - nMean * nMean, 0.0);
+            float maxL = nMean + 3.0 * sqrt(nVar) + minLumaAllowance;
+            if (currLum > maxL) {
+                currInd *= maxL / max(currLum, 1.0e-4);
+                currLum = maxL;
+                currLum2 = maxL * maxL;
+            }
         }
     }
 
@@ -330,8 +332,6 @@ void main() {
         // (#4046); only GpuCamera's knee lane still takes the bare camera
         // fact.
         //
-        // (Firefly outlier rejection was hoisted ahead of this branch —
-        //  #1481 — so it also clamps the no-history disocclusion path.)
         float invN = 1.0 / (histAge + 1.0);
         float floorC = params.w > 0.5 ? 0.0 : params.x;
         float floorM = params.w > 0.5 ? 0.0 : params.y;
