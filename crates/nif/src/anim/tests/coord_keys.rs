@@ -93,7 +93,7 @@ fn convert_xyz_euler_keys_90_deg_x_matches_cw_positive_sign() {
             keys: Vec::new(),
         },
     };
-    let (keys, _) = convert_xyz_euler_keys(&data);
+    let (keys, _) = convert_xyz_euler_keys(&data, &mut crate::anim::BsplineSampling::new());
     assert_eq!(keys.len(), 1);
 
     // Ground truth: the core SoT every other Gamebryo Euler consumer
@@ -165,7 +165,7 @@ fn convert_xyz_euler_keys_matches_core_sot_for_asymmetric_multi_axis() {
             keys: Vec::new(),
         },
     };
-    let (keys, _) = convert_xyz_euler_keys(&data);
+    let (keys, _) = convert_xyz_euler_keys(&data, &mut crate::anim::BsplineSampling::new());
     assert_eq!(keys.len(), 1);
 
     let expected = byroredux_core::math::coord::euler_zup_to_quat_yup(rx, ry, rz);
@@ -298,7 +298,7 @@ fn convert_xyz_euler_keys_produces_rotation_keys() {
         },
     };
 
-    let (keys, key_type) = convert_xyz_euler_keys(&data);
+    let (keys, key_type) = convert_xyz_euler_keys(&data, &mut crate::anim::BsplineSampling::new());
     assert_eq!(key_type, byroredux_core::animation::types::KeyType::Linear);
     assert_eq!(
         keys.len(),
@@ -330,3 +330,61 @@ fn convert_xyz_euler_keys_produces_rotation_keys() {
 }
 
 // ── B-spline evaluator tests (issue #155) ──────────────────────────
+
+/// An XYZ-Euler rotation about X only, with `values` (radians) one second apart.
+fn x_spin(values: &[f32]) -> NiTransformData {
+    let axis = |keys: Vec<FloatKey>| KeyGroup { key_type: KeyType::Linear, keys };
+    let x = values
+        .iter()
+        .enumerate()
+        .map(|(i, &value)| FloatKey { time: i as f32, value, tangent_forward: 0.0, tangent_backward: 0.0, tbc: None })
+        .collect();
+    NiTransformData {
+        rotation_type: Some(KeyType::XyzRotation),
+        rotation_keys: Vec::new(),
+        xyz_rotations: Some([axis(x), axis(Vec::new()), axis(Vec::new())]),
+        translations: KeyGroup { key_type: KeyType::Linear, keys: Vec::new() },
+        scales: KeyGroup { key_type: KeyType::Linear, keys: Vec::new() },
+    }
+}
+
+/// An unwrapped turn gets intermediate samples, so no step between keys reaches a half turn.
+#[test]
+fn an_unwrapped_euler_turn_is_densified_below_a_half_turn_per_step() {
+    let two_turns = x_spin(&[0.0, 4.0 * std::f32::consts::PI]);
+    let (keys, _) = convert_xyz_euler_keys(&two_turns, &mut crate::anim::BsplineSampling::new());
+    // 4π of travel at a quarter turn per segment: 8 segments, so 7 samples between the 2 authored keys.
+    assert_eq!(keys.len(), 9);
+    for pair in keys.windows(2) {
+        let dot = pair[0].value.dot(pair[1].value).abs().min(1.0);
+        assert!(2.0 * dot.acos() < std::f32::consts::PI - 1e-3, "{pair:?}");
+    }
+}
+
+/// #7555 — the added samples are capped per channel and charged to one budget per import, so channels
+/// sharing one high-travel block cannot each add the maximum without end.
+#[test]
+fn euler_densification_is_capped_per_channel_and_per_import() {
+    use crate::anim::bspline::{BsplineSampling, BSPLINE_IMPORT_KEY_BUDGET, EULER_MAX_ADDED_KEYS_PER_CHANNEL};
+    // 99 spans of 1000 radians each want 63 samples: far past the per-channel cap.
+    let values: Vec<f32> = (0..100).map(|i| if i % 2 == 0 { 0.0 } else { 1000.0 }).collect();
+    let authored = values.len();
+    let data = x_spin(&values);
+
+    let mut sampling = BsplineSampling::new();
+    let (first, _) = convert_xyz_euler_keys(&data, &mut sampling);
+    assert_eq!(first.len(), authored + EULER_MAX_ADDED_KEYS_PER_CHANNEL);
+    assert_eq!(sampling.thinned(), 0, "the per-channel cap is not the budget running out");
+
+    let channels = BSPLINE_IMPORT_KEY_BUDGET / EULER_MAX_ADDED_KEYS_PER_CHANNEL + 4;
+    let mut added = first.len() - authored;
+    let mut last = 0;
+    for _ in 1..channels {
+        last = convert_xyz_euler_keys(&data, &mut sampling).0.len();
+        added += last - authored;
+    }
+    assert_eq!(added, BSPLINE_IMPORT_KEY_BUDGET, "every channel's additions come out of one budget");
+    assert_eq!(last, authored, "once it is spent a channel keeps its authored keys");
+    assert!(sampling.thinned() > 0);
+    assert!(sampling.reserve(0.0, 1.0, 3).is_none(), "B-spline resampling shares the same budget");
+}

@@ -107,7 +107,7 @@ mod sanitize_keyframe_streams {
                 keys: vec![],
             },
         };
-        let (keys, _) = convert_quat_keys(&data);
+        let (keys, _) = convert_quat_keys(&data, &mut crate::anim::BsplineSampling::new());
         assert_eq!(keys.len(), 1, "only the clean identity quaternion survives");
         assert_eq!(keys[0].time, 0.0);
     }
@@ -159,7 +159,7 @@ mod sanitize_keyframe_streams {
                 keys: vec![],
             },
         };
-        let (keys, _) = convert_quat_keys(&data);
+        let (keys, _) = convert_quat_keys(&data, &mut crate::anim::BsplineSampling::new());
         assert_eq!(
             keys.len(),
             1,

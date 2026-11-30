@@ -440,8 +440,11 @@ exactly for a `VF_TANGENTS | VF_NORMALS` descriptor and not otherwise, both pack
 - **XYZ-Euler densification** (`convert_xyz_euler_keys`, `anim/keys.rs`; 11f7b4210) is a second
   import-side expansion: a span whose summed Euler travel exceeds a quarter turn gains
   intermediate samples (so SLERP keeps a full turn), at most 64 segments per authored span and
-  4096 added keys per call. That cap is per call, not charged to a per-pass budget like the
-  B-spline one; dropping it is the regression.
+  4096 added keys per channel (`EULER_MAX_ADDED_KEYS_PER_CHANNEL`), charged to the same per-pass
+  `BsplineSampling` budget as B-spline resampling (#7555; a spent budget keeps the authored keys and
+  logs once). Dropping either bound is the regression
+  (`euler_densification_is_capped_per_channel_and_per_import`,
+  `an_unwrapped_euler_turn_is_densified_below_a_half_turn_per_step`).
 **Output**: `/tmp/audit/nif/dim_6.md`
 
 ## Phase 3: Merge

@@ -128,11 +128,14 @@ pub fn convert_vec3_keys(group: &KeyGroup<Vec3Key>) -> (Vec<TranslationKey>, Cor
     (keys, canonical_key_type(group.key_type))
 }
 
-pub fn convert_quat_keys(data: &NiTransformData) -> (Vec<RotationKey>, CoreKeyType) {
+pub fn convert_quat_keys(
+    data: &NiTransformData,
+    sampling: &mut super::bspline::BsplineSampling,
+) -> (Vec<RotationKey>, CoreKeyType) {
     let rotation_type = data.rotation_type.unwrap_or(KeyType::Linear);
 
     if rotation_type == KeyType::XyzRotation {
-        return convert_xyz_euler_keys(data);
+        return convert_xyz_euler_keys(data, sampling);
     }
 
     let keys = data
@@ -163,8 +166,12 @@ pub fn convert_quat_keys(data: &NiTransformData) -> (Vec<RotationKey>, CoreKeyTy
 /// Each axis has its own `KeyGroup<FloatKey>` with potentially different key counts
 /// and interpolation types. We collect all unique timestamps, sample each axis at
 /// each time, compose the euler angles into a quaternion, and apply Z-up→Y-up conversion.
-/// Unwrapped turns need intermediate samples before shortest-path SLERP sees them.
-pub fn convert_xyz_euler_keys(data: &NiTransformData) -> (Vec<RotationKey>, CoreKeyType) {
+/// Unwrapped turns need intermediate samples before shortest-path SLERP sees them; those added samples
+/// are capped per channel and charged to the import's `sampling` budget (#7555).
+pub fn convert_xyz_euler_keys(
+    data: &NiTransformData,
+    sampling: &mut super::bspline::BsplineSampling,
+) -> (Vec<RotationKey>, CoreKeyType) {
     let Some(ref xyz) = data.xyz_rotations else {
         return (Vec::new(), CoreKeyType::Linear);
     };
@@ -182,27 +189,35 @@ pub fn convert_xyz_euler_keys(data: &NiTransformData) -> (Vec<RotationKey>, Core
     }
 
     let authored: Vec<_> = times.iter().copied().collect();
-    let mut remaining = 4096;
+    let allowance = sampling.densify_allowance();
+    let mut remaining = allowance;
+    let mut cut_short = false;
     for pair in authored.windows(2) {
         let (start, end) = (pair[0].0, pair[1].0);
         let span = end - start;
-        if remaining == 0 || !span.is_finite() || span <= 0.0 {
+        if !span.is_finite() || span <= 0.0 {
             continue;
+        }
+        if remaining == 0 {
+            cut_short = true;
+            break;
         }
         let travel: f32 = xyz.iter().filter(|axis| axis.key_type != KeyType::Constant)
             .map(|axis| (sample_float_key_group(axis, end) - sample_float_key_group(axis, start)).abs())
             .sum();
         // Keep each quaternion segment below a half-turn, including the faster
         // middle of an eased Euler curve. Cap the additional work per track.
-        let segments = ((travel / std::f32::consts::FRAC_PI_2).ceil() as usize)
-            .min(64)
-            .min(remaining + 1);
+        let wanted = ((travel / std::f32::consts::FRAC_PI_2).ceil() as usize).min(64);
+        let segments = wanted.min(remaining + 1);
+        cut_short |= segments < wanted;
         for step in 1..segments {
             if times.insert(OrderedF32(start + span * (step as f32 / segments as f32))) {
                 remaining -= 1;
             }
         }
     }
+
+    sampling.charge_densified(allowance - remaining, cut_short);
 
     let keys: Vec<RotationKey> = times
         .iter()

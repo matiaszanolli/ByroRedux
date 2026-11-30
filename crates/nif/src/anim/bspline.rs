@@ -59,7 +59,14 @@ pub const BSPLINE_MAX_SAMPLES_PER_CHANNEL: usize = 108_000;
 /// worst case, ~10× the largest vanilla `.kf`.
 pub const BSPLINE_IMPORT_KEY_BUDGET: usize = 1_000_000;
 
-/// #5486 — per-import B-spline sampling context, threaded through the
+/// #7555 — the most keys one XYZ-Euler channel's densification may add. The
+/// additions are charged against [`BSPLINE_IMPORT_KEY_BUDGET`] too: controlled
+/// blocks sharing one high-travel `NiTransformData` would otherwise each add
+/// this many.
+pub(crate) const EULER_MAX_ADDED_KEYS_PER_CHANNEL: usize = 4_096;
+
+/// #5486 — per-import synthesized-key context (B-spline and path
+/// resampling, XYZ-Euler densification), threaded through the
 /// channel extractors. Owns the two aggregate bounds the per-channel
 /// ceiling cannot express: the owning sequence's span (a sequence with
 /// `stop_time = 1.0` must not pay for an interpolator that claims
@@ -75,6 +82,9 @@ pub struct BsplineSampling {
     /// to a one-key static pose). Charged in import order, so which
     /// channels degrade depends on sequence / block order.
     degraded: usize,
+    /// #7555 — XYZ-Euler channels the budget left with fewer added samples
+    /// than they wanted.
+    thinned: usize,
 }
 
 impl Default for BsplineSampling {
@@ -89,6 +99,7 @@ impl BsplineSampling {
             seq_span: None,
             remaining_keys: BSPLINE_IMPORT_KEY_BUDGET,
             degraded: 0,
+            thinned: 0,
         }
     }
 
@@ -139,9 +150,37 @@ impl BsplineSampling {
         self.degraded
     }
 
+    /// #7555 — how many keys one XYZ-Euler channel may add: its own cap, within
+    /// what is left of the import budget.
+    pub(crate) fn densify_allowance(&self) -> usize {
+        EULER_MAX_ADDED_KEYS_PER_CHANNEL.min(self.remaining_keys)
+    }
+
+    /// Charge the keys a channel added, at most its [`Self::densify_allowance`].
+    /// `cut_short` says it wanted more than that allowance.
+    pub(crate) fn charge_densified(&mut self, added: usize, cut_short: bool) {
+        if cut_short && self.densify_allowance() < EULER_MAX_ADDED_KEYS_PER_CHANNEL {
+            self.thinned += 1;
+        }
+        self.remaining_keys = self.remaining_keys.saturating_sub(added);
+    }
+
+    /// XYZ-Euler channels the budget cut short so far (#7555).
+    pub fn thinned(&self) -> usize {
+        self.thinned
+    }
+
     /// Log once, at the end of an import, how many channels the
     /// aggregate budget degraded to their static pose. Silent when none.
     pub fn log_degraded(&self) {
+        if self.thinned > 0 {
+            log::warn!(
+                "animation import key budget ({}) exhausted — {} XYZ-Euler channel(s) \
+                 got fewer intermediate rotation samples (#7555)",
+                BSPLINE_IMPORT_KEY_BUDGET,
+                self.thinned,
+            );
+        }
         if self.degraded > 0 {
             log::warn!(
                 "B-spline import key budget ({}) exhausted — {} channel(s) fell \

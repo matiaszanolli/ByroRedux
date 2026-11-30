@@ -57,7 +57,7 @@ pub fn extract_transform_channel_at(
         };
 
         let (translation_keys, translation_type) = convert_vec3_keys(&data.translations);
-        let (rotation_keys, rotation_type) = convert_quat_keys(data);
+        let (rotation_keys, rotation_type) = convert_quat_keys(data, sampling);
         let (scale_keys, scale_type) = convert_float_keys(&data.scales);
 
         let mut channel = TransformChannel {
