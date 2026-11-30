@@ -717,10 +717,12 @@ impl VulkanContext {
         // Resolve each published terrain cell against the live registry.
         // A cell whose mesh has been evicted is dropped rather than sampled
         // at a stale offset, which would read another mesh's vertices as
-        // terrain and quietly change the numbers.
+        // terrain and quietly change the numbers. One not yet rebuilt into the
+        // bound buffer is dropped too: its offset is past the end (#7562).
         let cells: Vec<super::super::groundcover_bench::BenchCellInput> = self
             .exterior.groundcover_bench_cells
             .iter()
+            .filter(|cell| self.mesh_registry.is_geometry_resident(cell.mesh_id))
             .filter_map(|cell| {
                 self.mesh_registry.get(cell.mesh_id).map(|mesh| {
                     super::super::groundcover_bench::BenchCellInput {

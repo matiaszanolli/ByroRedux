@@ -544,7 +544,13 @@ impl GroundCoverModelTier {
             let Some(record) = records.get_mut(*shape_record as usize) else {
                 continue;
             };
-            let Some(mesh) = mesh_registry.get(draw.mesh_handle) else {
+            // #7562 — the indirect draws fetch the template's vertices and
+            // indices at these offsets, so a template the bound global buffers
+            // do not hold yet is not placed this frame.
+            let Some(mesh) = mesh_registry
+                .get(draw.mesh_handle)
+                .filter(|_| mesh_registry.is_geometry_resident(draw.mesh_handle))
+            else {
                 continue;
             };
             // Shapes arrive sorted by record, so a record's shapes are

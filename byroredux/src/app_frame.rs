@@ -470,8 +470,6 @@ impl App {
             crate::render::update_morph_weights(&self.world, ctx);
             // #6195 — bind terrain height maps that finished generating.
             crate::terrain_height::apply_ready_heights(&self.world, ctx);
-            // #7152 — TSD-4.1 terrain patches for this frame's compute pass.
-            crate::terrain_patches::push_terrain_patches(&self.world, ctx);
 
             // #4052 — EXAL ground cover §11.1; no-ops without `--bench-groundcover-sampling`.
             drive_groundcover_bench(
@@ -544,6 +542,12 @@ impl App {
                 self.water_commands
                     .retain(|command| ctx.mesh_registry.is_geometry_resident(command.mesh_handle));
             }
+
+            // #7152 — TSD-4.1 terrain patches for this frame's compute pass.
+            // #7562 — after the rebuild step: the compute reads each base
+            // cell's vertices from the bound buffer, so a cell the rebuild has
+            // not reached stages no patch.
+            crate::terrain_patches::push_terrain_patches(&self.world, ctx, &mut self.draw_commands);
 
             // Creation-era loading cover (Skyrim/FO4 LSCR model): the
             // stage owns the frame while the cover is up — only its

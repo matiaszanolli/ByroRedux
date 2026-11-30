@@ -10,9 +10,11 @@
 //!   each patch's base cell draw command onto the patch mesh. It keeps the
 //!   base's `in_tlas` (unless `terrain.patches rt off`): the renderer gives each patch mesh its own refit BLAS
 //!   and admits the draw to the TLAS once that BLAS matches the frame (#7221);
-//! - [`push_terrain_patches`] (after it, with the renderer) stages the slots
-//!   and the shared parameters for `draw_frame`'s compute pass, and publishes
-//!   the last seam check for the `terrain.patches` console command.
+//! - [`push_terrain_patches`] (after it and after the frame's geometry rebuild,
+//!   with the renderer) stages the slots and the shared parameters for
+//!   `draw_frame`'s compute pass, and publishes the last seam check for the
+//!   `terrain.patches` console command. A patch whose base cell is not in the
+//!   bound global geometry buffers yet is left out of both (#7562).
 //!
 //! Assignment is by distance: every square whose footprint comes within
 //! `range` of the camera (XZ) gets a patch, nearest first while slots last; a
@@ -676,9 +678,57 @@ pub(crate) fn emit_patch_draws(
     }
 }
 
+/// This frame's compute work: every assigned patch whose base cell is in the
+/// bound global geometry buffers (#7562).
+///
+/// A cell that streamed in but has not been rebuilt into those buffers has a
+/// vertex offset past their end, so `terrain_patch.comp` must not read it. The
+/// frame's residency mask cannot catch the matching patch draws, which name the
+/// reserved (always resident) patch mesh, so they are taken out of raster and
+/// the TLAS here. A patch never crosses a cell border, so a cell drops whole
+/// and no staged patch gains a neighbour its `missing_mask` does not name.
+fn stage_resident_patches(
+    assignments: &[Option<PatchAssignment>; SLOTS],
+    is_resident: impl Fn(u32) -> bool,
+    frame_slots: &mut Vec<TerrainPatchSlot>,
+    draw_commands: &mut [DrawCommand],
+) {
+    frame_slots.clear();
+    for (slot, assignment) in assignments.iter().enumerate() {
+        let Some(a) = assignment else {
+            continue;
+        };
+        if !is_resident(a.cell.base_mesh) {
+            let entity = PATCH_ENTITY_ID_BASE - slot as u32;
+            if let Some(draw) = draw_commands.iter_mut().find(|d| d.entity_id == entity) {
+                draw.in_raster = false;
+                draw.in_tlas = false;
+            }
+            continue;
+        }
+        frame_slots.push(TerrainPatchSlot {
+            slot: slot as u32,
+            patch_col: a.key.col,
+            patch_row: a.key.row,
+            cell_origin_xz: a.cell.origin_xz,
+            base_mesh: a.cell.base_mesh,
+            terrain_tile: a.cell.tile,
+            missing_mask: a.missing_mask,
+            coarse: a.coarse,
+            coarse_mask: a.coarse_mask,
+        });
+    }
+}
+
 /// Stage this frame's patches for the renderer's compute pass, and pick up the
-/// pool and the last seam check from it. Called after `build_render_data`.
-pub(crate) fn push_terrain_patches(world: &World, ctx: &mut byroredux_renderer::VulkanContext) {
+/// pool and the last seam check from it. Called after `build_render_data` and
+/// after the frame's geometry rebuild step, which is what makes a streamed-in
+/// base cell resident ([`stage_resident_patches`]).
+pub(crate) fn push_terrain_patches(
+    world: &World,
+    ctx: &mut byroredux_renderer::VulkanContext,
+    draw_commands: &mut [DrawCommand],
+) {
     let Some(mut state) = world.try_resource_mut::<TerrainPatchState>() else {
         return;
     };
@@ -695,25 +745,12 @@ pub(crate) fn push_terrain_patches(world: &World, ctx: &mut byroredux_renderer::
     let state = &mut *state;
     let params = state.params();
     let slots = &mut state.scratch.frame_slots;
-    slots.clear();
-    slots.extend(state
-        .slots
-        .iter()
-        .enumerate()
-        .filter_map(|(slot, a)| {
-            a.map(|a| TerrainPatchSlot {
-                slot: slot as u32,
-                patch_col: a.key.col,
-                patch_row: a.key.row,
-                cell_origin_xz: a.cell.origin_xz,
-                base_mesh: a.cell.base_mesh,
-                terrain_tile: a.cell.tile,
-                missing_mask: a.missing_mask,
-                coarse: a.coarse,
-                coarse_mask: a.coarse_mask,
-            })
-        })
-        );
+    stage_resident_patches(
+        &state.slots,
+        |mesh| ctx.mesh_registry.is_geometry_resident(mesh),
+        slots,
+        draw_commands,
+    );
     if slots.is_empty() {
         return;
     }
@@ -865,6 +902,56 @@ mod tests {
         assert!(slots.iter().flatten().count() > 0);
         assign_patches(&mut slots, &[], at(&c, 2000.0, 2000.0), ranges(RANGE));
         assert_eq!(slots.iter().flatten().count(), 0);
+    }
+
+    /// #7562 — a base cell the geometry rebuild has not reached stages no
+    /// compute, and its patch draws leave raster and the TLAS. The frame's
+    /// residency mask cannot do the second: a patch draw names the reserved
+    /// patch mesh.
+    #[test]
+    fn a_patch_on_a_non_resident_base_cell_is_neither_dispatched_nor_drawn() {
+        let (west, east) = (cell(1, 0, 0), cell(2, 1, 0));
+        let mut assignments = [None; SLOTS];
+        // The camera on their shared border puts patches on both cells.
+        assign_patches(&mut assignments, &[west, east], at(&east, 0.0, 2000.0), ranges(RANGE));
+        let on = |c: &PatchCell| assignments.iter().flatten().filter(|a| a.cell.entity == c.entity).count();
+        assert!(on(&west) > 0 && on(&east) > 0, "the fixture must hold patches on both cells");
+
+        let mut draws: Vec<DrawCommand> = assignments
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.is_some())
+            .map(|(slot, _)| {
+                let mut draw = crate::render::draw_sort_key_tests::cmd(false, false, false);
+                draw.entity_id = PATCH_ENTITY_ID_BASE - slot as u32;
+                draw.in_raster = true;
+                draw.in_tlas = true;
+                draw
+            })
+            .collect();
+        let mut staged = Vec::new();
+        stage_resident_patches(&assignments, |mesh| mesh == west.base_mesh, &mut staged, &mut draws);
+
+        assert_eq!(staged.len(), on(&west));
+        assert!(staged.iter().all(|s| s.base_mesh == west.base_mesh));
+        for draw in &draws {
+            let slot = (PATCH_ENTITY_ID_BASE - draw.entity_id) as usize;
+            let resident = assignments[slot].unwrap().cell.entity == west.entity;
+            assert_eq!((draw.in_raster, draw.in_tlas), (resident, resident), "slot {slot}");
+        }
+    }
+
+    /// #7562 — residency is only settled once the frame's rebuild step has run,
+    /// so the patches are staged after it and after the draw mask it feeds.
+    #[test]
+    fn the_patches_are_staged_after_the_geometry_rebuild_step() {
+        let frame = byroredux_core::source_scan::production_text(include_str!("app_frame.rs"));
+        let pos = |needle: &str| frame.find(needle).unwrap_or_else(|| panic!("app_frame.rs must contain `{needle}`"));
+        let rebuild = pos("ctx.mesh_registry.rebuild_geometry_ssbo(");
+        let mask = pos(".retain(|command| ctx.mesh_registry.is_geometry_resident(command.mesh_handle));");
+        let push = pos("crate::terrain_patches::push_terrain_patches(");
+        let draw = pos("let draw_result = ctx.draw_frame(FrameInputs {");
+        assert!(rebuild < mask && mask < push && push < draw);
     }
 
     #[test]

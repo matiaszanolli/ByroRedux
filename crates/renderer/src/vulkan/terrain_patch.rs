@@ -699,6 +699,13 @@ impl TerrainPatchPass {
             ) else {
                 continue;
             };
+            // #7562 — the compute reads the base cell's vertices out of the
+            // bound buffer. The host stages no non-resident base (it also has
+            // to mask that patch's draw); this keeps the dispatch in bounds
+            // for a slot staged before an early-returned frame.
+            if !registry.is_geometry_resident(slot.base_mesh) {
+                continue;
+            }
             if base.vertex_count != crate::shader_constants::LAND_GRID_VERTS.pow(2)
                 || patch.vertex_count != slot.vertex_count()
             {
@@ -1091,5 +1098,37 @@ mod tests {
         decode_readback_words(&bytes[..8], &mut words);
         assert_eq!(words, [0, 1], "the old words are cleared, not appended to");
         assert_eq!((words.as_ptr(), words.capacity()), before, "the second frame reuses the first frame's allocation");
+    }
+
+    /// #7562 — each of these reads (or has a shader read) the bound global
+    /// geometry buffers at a registry offset, which for a mesh appended since
+    /// the last rebuild lies past their end. Every one gates on the residency
+    /// predicate before using the offset.
+    #[test]
+    fn every_global_pool_offset_reader_here_gates_on_residency() {
+        for (site, src, gate, offset) in [
+            (
+                "terrain patch dispatch",
+                crate::source_scan::production_text(include_str!("terrain_patch.rs")),
+                "if !registry.is_geometry_resident(slot.base_mesh) {",
+                "base.global_vertex_offset,",
+            ),
+            (
+                "ground-cover model shapes",
+                crate::source_scan::production_text(include_str!("groundcover_models.rs")),
+                ".filter(|_| mesh_registry.is_geometry_resident(draw.mesh_handle))",
+                "vertex_offset: mesh.global_vertex_offset,",
+            ),
+            (
+                "ground-cover sampling bench",
+                crate::source_scan::production_text(include_str!("context/dispatch_skin_and_cluster.rs")),
+                ".filter(|cell| self.mesh_registry.is_geometry_resident(cell.mesh_id))",
+                "vertex_offset: mesh.global_vertex_offset,",
+            ),
+        ] {
+            let gate_at = src.find(gate).unwrap_or_else(|| panic!("{site}: missing `{gate}`"));
+            let offset_at = src.find(offset).unwrap_or_else(|| panic!("{site}: missing `{offset}`"));
+            assert!(gate_at < offset_at, "{site}: the residency gate must come before the offset is used");
+        }
     }
 }

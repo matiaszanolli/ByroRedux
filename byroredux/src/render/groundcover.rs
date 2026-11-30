@@ -468,7 +468,14 @@ pub(crate) fn collect_groundcover_frame(
         let (Some(cover), Some(mesh)) = (cover_q.get(entity), mesh_q.get(entity)) else {
             continue;
         };
-        let Some(gpu_mesh) = mesh_registry.get(mesh.0) else {
+        // #7562 — a streamed-in cell whose vertices are not in the bound
+        // global buffer yet has an offset past its end, which the scatter and
+        // model passes would read out of bounds. It joins when the rebuild
+        // lands.
+        let Some(gpu_mesh) = mesh_registry
+            .get(mesh.0)
+            .filter(|_| mesh_registry.is_geometry_resident(mesh.0))
+        else {
             continue;
         };
         resident.push((
@@ -2262,8 +2269,23 @@ mod tests {
             );
         }
     }
-}
 
+    /// #7562 — the scatter and model passes read each cell's vertices from the
+    /// bound global buffer, so a cell the geometry rebuild has not reached is
+    /// not published.
+    #[test]
+    fn a_non_resident_terrain_cell_is_not_published_to_the_scatter() {
+        let src = byroredux_core::source_scan::production_text_or_whole(include_str!("groundcover.rs"));
+        let body = &src[src.find("pub(crate) fn collect_groundcover_frame(").expect("the collector")..];
+        let gate = body
+            .find(".filter(|_| mesh_registry.is_geometry_resident(mesh.0))")
+            .expect("the cell walk must gate on geometry residency");
+        let offset = body
+            .find("vertex_offset: gpu_mesh.global_vertex_offset,")
+            .expect("the cell record must still carry the offset");
+        assert!(gate < offset);
+    }
+}
 #[cfg(test)]
 mod palette_decode_tests {
     use super::srgb_to_linear;
