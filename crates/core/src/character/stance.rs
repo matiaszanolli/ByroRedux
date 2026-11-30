@@ -19,6 +19,8 @@
 //! * Starfield and Fallout 76: no source read yet, so the stance does not
 //!   change the speed ([`SneakSpeed::Unscaled`]).
 
+use super::gmst::non_negative;
+
 /// Where a game's speed in the sneak stance comes from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SneakSpeed {
@@ -70,9 +72,10 @@ impl StanceModel {
 
     /// Resolve the row against a load order: `gmst` reads a numeric game
     /// setting, `speeds` a movement type's `SPED` floats by EditorID. A
-    /// missing record or a non-positive default speed leaves the speed
-    /// unscaled rather than inventing one; [`SneakMovement::source`] says
-    /// which happened, for the install log.
+    /// missing record, a non-positive default speed or a non-finite or
+    /// negative speed leaves the speed unscaled rather than inventing one,
+    /// and such a setting leaves the row's default (#7551);
+    /// [`SneakMovement::source`] says which happened, for the install log.
     #[must_use]
     pub fn resolve(
         self,
@@ -81,7 +84,7 @@ impl StanceModel {
     ) -> SneakMovement {
         match self.sneak_speed {
             SneakSpeed::Setting { default } => {
-                let (mult, source) = match gmst("fMoveSneakMult") {
+                let (mult, source) = match non_negative(&gmst, "fMoveSneakMult") {
                     Some(value) => (value, SneakSpeedSource::Authored),
                     None => (default, SneakSpeedSource::ExecutableDefault),
                 };
@@ -90,7 +93,7 @@ impl StanceModel {
             SneakSpeed::MovementTypes { sneak, default, walk_index, run_index } => {
                 let ratio = |sneaking: &[f32], standing: &[f32], at: usize| {
                     let (s, d) = (*sneaking.get(at)?, *standing.get(at)?);
-                    (d > 0.0 && s.is_finite()).then_some(s / d)
+                    (d > 0.0 && d.is_finite() && s >= 0.0 && s.is_finite()).then_some(s / d)
                 };
                 let resolved = speeds(sneak).zip(speeds(default)).and_then(|(s, d)| {
                     Some((ratio(&s, &d, walk_index)?, ratio(&s, &d, run_index)?))
@@ -150,6 +153,30 @@ impl crate::ecs::resource::Resource for SneakMovement {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #7551 — a setting or movement speed the controller cannot use never becomes the multiplier.
+    #[test]
+    fn an_unusable_sneak_speed_value_is_ignored() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.5] {
+            let setting = StanceModel::FALLOUT.resolve(|_| Some(bad), |_| None);
+            assert_eq!(
+                (setting.walk_mult, setting.run_mult, setting.source),
+                (0.6, 0.6, SneakSpeedSource::ExecutableDefault),
+                "fMoveSneakMult = {bad}"
+            );
+            // The bad value as the sneaking speed, then as the standing speed (infinity would make it 0).
+            for sneaking_is_bad in [true, false] {
+                let movement = StanceModel::SKYRIM.resolve(
+                    |_| None,
+                    |editor_id| {
+                        let sneaking = editor_id == "NPC_Sneaking_MT";
+                        Some(vec![if sneaking == sneaking_is_bad { bad } else { 100.0 }; 11])
+                    },
+                );
+                assert_eq!(movement, SneakMovement::UNSCALED_MISSING, "speed {bad}, sneaking: {sneaking_is_bad}");
+            }
+        }
+    }
 
     /// `Skyrim.esm`'s `SPED` for the two types (§13.3 of the design, V2).
     #[allow(clippy::approx_constant)] // 1.57 / 3.14 are authored SPED rotation speeds, not approximations of PI
