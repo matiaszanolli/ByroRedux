@@ -293,8 +293,8 @@ see §5 phase 5.
    (`an_installed_oblivion_voice_line_resolves_and_decodes`) pins a known line
    through the same provider and `.mp3` decoder playback uses. A speaker whose
    race has no `VNAM` or a nameless voice race keeps the Phase-L subtitle
-   estimate rather than a guessed folder. Not yet gated live (the dt1 smoke is
-   FNV), and the DLC voice archives are untouched by this change.
+   estimate rather than a guessed folder. Not yet gated live (the dt1 smoke
+   covers FNV and FO3), and the DLC voice archives are untouched by this change.
 
 ## 6. What this document does NOT decide
 

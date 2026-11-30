@@ -312,8 +312,10 @@ does the same in three places:
   settled root the clip keys no turn for, it writes identity, so a turn an
   earlier clip left cannot stay. A clip that does key one plays it.
 - **Import.** A standalone `.kf` sequence loses a root rotation that never
-  changes (it accumulates nothing). The `NonAccum` channel takes the
-  interpolator's constant rotation when its data keys none.
+  changes (it accumulates nothing). Every transform component a
+  `NiTransformInterpolator`'s data does not key takes the interpolator's stored
+  pose (#7455), as Gamebryo's update overwrites only keyed components; this
+  includes the `NonAccum` channel's constant rotation.
 
 Sequences built into a placed model are not covered by setup or by the root
 drop: there the root's rotation is the node's pose.

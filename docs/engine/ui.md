@@ -1158,8 +1158,8 @@ text (it reads the text field's metrics, which Ruffle reports for the fallback f
 menus the engine can put up on the game's movie (S1; how many it feeds), document (S2), a
 native page (S3) or none (S4) — `menu_drivers::surface_coverage`, pinned for wave 1 by
 `wave_one_menu_surface_coverage_is_the_published_one` and published in ROADMAP's compatibility
-matrix. Skyrim SE covers 28 of 46 (26 movies, 6 fed, and 2 native pages including the Book Menu).
-New Vegas covers 13 of 49 (7 documents and 6 fallback pages including character creation).
+matrix. Skyrim SE covers 28 of 46 (26 movies, 9 fed, and 2 native pages including the Book Menu).
+New Vegas covers 17 of 49 (12 documents and 5 native pages).
 Oblivion covers 9 of 54 (8 documents and 1 fallback page).
 The unfed S1 / S2 menus are tracked on #7042.
 
