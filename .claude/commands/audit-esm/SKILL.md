@@ -31,7 +31,7 @@ data tier `base_objects`/`cell_data`/`index`/`landscape`/`lighting`/`placed_ref`
 `esm/strings_table.rs`, `equip.rs`, the Legacy Mod Compat load-order tier (#6670 Phase 1: `activation.rs` profile activation, `archive_pairing.rs`, `esm/raw_record.rs` single-record reader + field diff, `esm/records/provenance.rs` fold provenance, `esm/records/list_merge.rs` list-record merge; `esm/opaque.rs` undecoded sub-records kept per plugin (LMC-REC-010) with `esm/decode_probe.rs` + `esm/structural_digest.rs` + `data/decoded_subrecords.toml` measuring what the parsers decode; `mod_catalog.rs` the mechanism catalog the `--preflight` classifier reads; `load_order_import.rs` imports a `plugins.txt` / MO2 profile / Vortex deployment into a profile, LMC-ID-006; the identity key `plugin_key` lives in `crates/core/src/form_id.rs`), `esm/records/oblivion_actor_values.rs` + `oblivion_population.rs` (Oblivion's executable-defined actor-value roster and record→canonical values; the CHARAL feed), and the Redux-native tier
 (`datastore`/`manifest`/`record`/`resolver`).
 
-**Not in scope**: cell-loader consumption of `CellData` (`/audit-<game>` Dim 1); VMAD
+**Not in scope**: how a mod profile is assembled and checked before the fold (activation, plugin identity, paired archives, load-order import, the `--preflight` classifier and its catalog: `/audit-mods`; record bytes and the fold stay here); cell-loader consumption of `CellData` (`/audit-<game>` Dim 1); VMAD
 translation (`/audit-scripting`); NIF (`/audit-nif`); BSA/BA2/CSG incl. the FO4 previs
 header → cell-grid recovery (`/audit-parsers`); `src/extension.rs` + `crates/sdk` extension
 manifests (`/audit-tooling`); WTHR/CLMT/WATR/LTEX/GRAS *translation* and HNAM sun
@@ -207,7 +207,7 @@ any fn returning `SubRecord` built from a parameter 4-CC, not only fixed names).
 **Output**: `/tmp/audit/esm/dim_2.md`
 
 ### Dimension 3: FormID Remap, Load Order & ESL Space
-Paths: `crates/plugin/src/esm/reader.rs` (`FormIdRemap`, `GlobalSlot`), `esm/records/tests.rs`, `esm/records/common.rs`, `crates/plugin/src/activation.rs`, `crates/core/src/form_id.rs`, `byroredux/src/cell_loader/load_order.rs`, `byroredux/src/plugin_activation.rs`
+Paths: `crates/plugin/src/esm/reader.rs` (`FormIdRemap`, `GlobalSlot`), `esm/records/tests.rs`, `esm/records/common.rs`, `crates/core/src/form_id.rs`, `byroredux/src/cell_loader/load_order.rs`
 First step: `cargo test -p byroredux-plugin -- every_record_parser_takes_a_remap parsers_that_take_a_remap no_parser_with_a_remap remap_fid_has_exactly_one`
 **Guards**: `records::tests::all_record_parsers` walks `records/` at test time and requires
 every `pub fn parse_*` to take a `remap` parameter or sit in `EXEMPT_NO_U32_READS`
@@ -269,44 +269,10 @@ FormID-param function needs its row.
   `reader.rs`; a fixture or new caller building `FormIdRemap` for Starfield with the default
   scheme is the regression.
 - Master list read in file order; a missing master fails diagnosably, not as a silently
-  shifted slot table. Since #6670 Phase 1 the profile is activated **before** any walk
-  (`activate_plugin_args` → `activation::activate`, LMC-ID-003/-011): a master listed after its dependent is hoisted to
-  just ahead of the first dependent that needs it and nothing else moves; a plugin whose master is not in the profile
-  is disabled with every transitive dependent (duplicate identity, master cycle and unreadable `TES4` likewise) and
-  the rest activates. A duplicate keeps the earlier entry and is reported as a repeat or an identity collision by its
-  bytes (LMC-ID-010, `bb60c628b`: `activate` works on names alone, `Activation::compare_duplicates` +
-  `same_file_content` fill the content in; `a_duplicate_with_different_content_is_an_identity_collision`).
-  The `--esm` must activate and stay last or boot stops with the report. The cell loader, exterior
-  context, `--list-cells` and the saved plugin set read the activated order — a consumer that re-reads the raw
-  `--master` argv is the regression. Guards: the `activation_tests.rs` cases (hoist, missing master, cycle,
-  duplicate, unreadable, determinism; `overlapping_master_cycles_keep_each_members_first_report`, `3a96e9cf8`) and `plugin_activation.rs`'s
-  `the_session_plugin_must_activate_and_load_last`.
-- **Plugin identity is one key** (LMC-ID-001/-009): `byroredux_core::form_id::plugin_key` — the basename, Unicode
-  `to_lowercase`, `\` and `/` equivalent — feeds the load-order key (`plugin_basename_lc`), `MAST` matching, script
-  `GetFormFromFile`/`IsDLCInstalled` names and `PluginId::from_filename` (UUID v5 over the key bytes), pinned by
-  `plugin_identity_folds_case_and_path`. A hand-rolled `to_ascii_lowercase` / `eq_ignore_ascii_case` on a plugin
-  name is the regression (script names once hashed apart from the load order's). The fold is *not* ASCII-only
-  (#7249, `6438f700a`): a non-ASCII capital changes a plugin's `PluginId` against the old key (saves are not kept
-  compatible across it) and it is not NTFS's per-character rule (final sigma, `İ`) — which host rule to match stays an
-  open LMC-ID-009 decision, documented, not a finding.
-- **Paired archives** (LMC-AST-002, `archive_pairing.rs`): each activated plugin brings the archives its game pairs
-  with it by name, from its own directory, per the base master's `GameKind` (Oblivion `<stem>` + nothing/space/`-`/`_`;
-  FO3/FNV `<stem>.bsa` or `<stem> - *.bsa`; Skyrim `<stem>.bsa`; FO4 and Starfield the `- Main`/`- Textures`/… `.ba2`
-  set). Last-wins providers (mesh, texture, sound, material) get them after the listed archives in load order; the
-  first-wins script provider gets them ahead, **reversed**, so one archive wins everywhere; an archive the args already
-  name keeps its place and flags. Guards `each_game_pairs_its_documented_names`,
-  `paired_archives_feed_every_provider_with_the_later_plugin_winning`. The boot path asks one `ArchiveDirectory` per
-  directory (names sorted by folded key, candidates by stem prefix, `pairs_with` still deciding; `d480e0a98`,
-  `the_directory_index_pairs_what_testing_every_name_pairs`) — testing every archive against every plugin is the
-  regression (LMC-PERF-001). The fold likewise resolves masters through one name → position map and a bitset closure
+  shifted slot table. Which plugins activate, and in what order (identity, paired archives and load-order import included) → `/audit-mods` Dim 1; the walk here reads the activated order.
+- The fold resolves masters through one name → position map and a bitset closure
   (`transitive_masters` → `MasterClosure`, `e4a03118b`, LMC-PERF-002; `the_master_closure_matches_a_walk_of_the_graph`,
   with the timing cases in `load_order_scale_tests.rs` in the ignored lane).
-- **Legacy load-order import** (LMC-ID-006, `load_order_import.rs`, `7a1eb8c64`; reached by `--import-load-order <source>` and `--write <boot.toml>`):
-  `plugins.txt` / `loadorder.txt`, an MO2 profile or a Vortex deployment becomes the active plugins in load order plus the mod roots (lowest
-  priority first), one diagnostic per unresolved entry. Rules cite libloadorder / MO2 revisions per `GameKind` (`rules_for`: timestamp order for
-  Oblivion/FO3/FNV, `loadorder.txt` for Skyrim LE, asterisk `plugins.txt` for SSE/FO4/Starfield; early-loading plugins and the `.ccc` list first);
-  a rule with no citation is a guess. Nothing loads a plugin there — activation runs on the result as on any profile; the unmodelled list at the top of
-  the module (`sTestFile`, ghosted plugins, MO2 `archives.txt`) is documented, not a finding. Guards `load_order_import_tests.rs`, smoke leg 8.
 - Multi-plugin is live (`--master` repeatable → `parse_esm_with_load_order`); `parse_esm`
   passes `None`. Verify every embedded FormID in a newly-touched parser goes through
   `remap_fid`. The guard walk sees only `pub`/`pub(crate)`/`pub(super) fn parse_*` in
@@ -480,13 +446,6 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   game's official load order (plus `BYRO_FOLD_PROFILES`) and diffs it against `scripts/lmc-fold-oracle.py`, a raw read applying the last-carrier rule:
   presence and record type per form, tombstones in every category, placed references, navmeshes and the provenance winner. Record groups the parser
   skips are listed as not checked; FormIDs whose mod index points past the master list are reported as known (#7329). A fold change with no run of it is unmeasured.
-- **`--preflight`** (`byroredux/src/preflight.rs`, LMC-DX-001, #6671): prints the plugin report, then classifies every file a mod root ships through
-  `mod_catalog` (`assets/legacy_mod_compat/mechanisms.toml`, `catalog_version` 2: per-mechanism `paths` / `game_dir_paths` / `ini_keys` patterns, most
-  literal characters wins, a `[not_game_data]` list; `scripts/check-lmc-catalog.py` C15 checks the patterns). A file, INI key or extender call with no
-  pattern is *unclassified* and fails §7.3 rule 2 of `scripts/lmc-conformance.py`; the unmanaged `Data` root is listed, not classified (LMC-REC-008).
-  Nothing a mod ships is executed. It also resolves each root's scanned script calls against the extender catalog and
-  prints per-family probe answers (`48ad80799`, `6210c1f88`; `byroredux_scripting::extender_catalog` owns those
-  semantics, not this skill). Guards `mod_catalog_tests.rs`, `preflight_tests.rs`.
 - `EsmIndex::merge_from`: last-write-wins matches Bethesda override semantics (levelled lists excepted under `merge`, above); `game` is
   only adopted when `other.total() > 0` (a failed-parse `EsmIndex::default()` must not
   relabel the load order as FO3/FNV, #3403); `character_rules` is first-non-`NONE` wins.

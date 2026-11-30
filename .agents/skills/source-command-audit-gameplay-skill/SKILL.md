@@ -1,6 +1,6 @@
 ---
 name: source-command-audit-gameplay-skill
-description: Audit ByroRedux's gameplay layer in byroredux/src — inventory/equipment, interaction/locks/loot persistence, consumables, combat + death, NPC spawn → AI packages → locomotion, player feedback, gameplay-state save coverage and stage order. Use when the user requests a gameplay, combat, inventory, or AI-package audit.
+description: Audit ByroRedux's gameplay layer in byroredux/src — inventory/equipment, interaction/locks/loot persistence, consumables, combat + death, player feedback, gameplay-state save coverage and stage order. Use when the user requests a gameplay, combat, or inventory audit; NPC AI belongs to the AI audit.
 ---
 
 # Gameplay Audit

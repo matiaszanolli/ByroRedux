@@ -29,7 +29,7 @@ Each audit delta-scopes itself (`_audit-common.md` § Delta-first scoping), so a
 | `nif-all-games` | NIF parser vs every corpus | `nif --game` each of fnv fo3 skyrim oblivion fo4 starfield |
 | `runtime-regression` | telemetry vs baselines | `runtime --game all` |
 
-`comprehensive` covers every owner in `_audit-owners.md`: renderer · performance · ecs · concurrency · safety · nif · nifal · esm · parsers · physics · character · gameplay · exterior · ui · audio · speedtree · scripting · papyrus · save · tooling · legacy-compat · tech-debt · the six per-game audits · regression. If an owner row names an audit missing from this list, add it here — `_audit-validate.sh` fails on owners that have no skill, and reading the map is the coverage check.
+`comprehensive` covers every owner in `_audit-owners.md`: renderer · performance · ecs · concurrency · safety · nif · nifal · esm · parsers · physics · character · gameplay · ai · exterior · ui · audio · speedtree · scripting · papyrus · save · tooling · mods · legacy-compat · tech-debt · the six per-game audits · regression. If an owner row names an audit missing from this list, add it here — `_audit-validate.sh` fails on owners that have no skill, and reading the map is the coverage check.
 
 ## Neighbors (added by `--area` / `--changed`)
 
@@ -41,7 +41,8 @@ Each audit delta-scopes itself (`_audit-common.md` § Delta-first scoping), so a
 | esm | the per-game audit, only when a title is the target |
 | physics | concurrency · safety |
 | character | esm · ecs |
-| gameplay | ecs · save · physics |
+| gameplay | ecs · save · physics · ai (when NPC behaviour is touched) |
+| ai | gameplay · ecs · save · physics |
 | exterior | renderer · physics (water half) · esm (WATR/WTHR/GRAS decode) |
 | parsers | safety · the format's per-game audit |
 | audio | concurrency · safety |
@@ -50,6 +51,7 @@ Each audit delta-scopes itself (`_audit-common.md` § Delta-first scoping), so a
 | papyrus | scripting · safety (decompiler recursion/panic bounds) |
 | save | ecs · gameplay |
 | tooling | concurrency (debug-server threads) · safety |
+| mods | esm · scripting · tooling · safety |
 
 ## Aliases for the old `*-deep` presets
 
@@ -69,7 +71,7 @@ Each is just `--area` over these paths (neighbors apply):
 | `ui-deep` / `audio-deep` / `save-deep` | `crates/ui/` `crates/menuxml/` `crates/native-ui/` `crates/video/` `crates/core/src/ecs/resources/menu_registry/` `byroredux/src/{hud,scaleform_hud,ui_input,ui_state,objectives,video,menu_stack,menu_drivers,menu_xml_input,menuxml_document,menuxml_dialogue,menuxml_message,scaleform_dialogue,scaleform_messagebox,menuxml_rest,oblivion_rest,mcm_page,ui_translate}.rs` `byroredux/src/{menuxml_inventory,menuxml_container,menuxml_quantity,menuxml_barter,menuxml_oblivion_items,menuxml_pause,menuxml_level_up,level_up,menuxml_loading,oblivion_dialogue_ui,scaleform_console,scaleform_items,scaleform_fo4_container,scaleform_rest,scaleform_loading,book_menu}.rs` `byroredux/src/menuxml_loading/` / `crates/audio/` `crates/xwma/` `byroredux/src/music/` / `crates/save/` `byroredux/src/save_io/` |
 | `scripting-deep` / `speedtree-deep` | `crates/{scripting,pex,papyrus}/` / `crates/spt/` |
 | `streaming-deep` | `byroredux/src/streaming/` `byroredux/src/npc_spawn/` `byroredux/src/cell_loader/` |
-| `exterior-deep` / `gameplay-deep` / `parsers-deep` / `tooling-deep` | the new owners' `Paths:` lines |
+| `exterior-deep` / `gameplay-deep` / `ai-deep` / `parsers-deep` / `tooling-deep` / `mods-deep` | the new owners' `Paths:` lines |
 | `legacy-deep` | `legacy-compat` alone |
 
 ## Execution

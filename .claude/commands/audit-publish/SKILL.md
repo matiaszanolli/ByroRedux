@@ -172,6 +172,8 @@ domain/type; a per-finding `Dimension`/domain always overrides it:
 | `AUDIT_RUNTIME_*` | (per finding) | `bug` | `performance` on fps/draw-call drift |
 | `AUDIT_EXTERIOR_*` | `terrain-exterior` | `bug` | `water` / `shaders` / `renderer` per finding |
 | `AUDIT_GAMEPLAY_*` | `gameplay` | `bug` | `inventory` / `combat` / `ai` / `quests` / `dialogue` per finding |
+| `AUDIT_AI_*` | `ai` | `bug` | `combat` / `dialogue` / `quests` per finding; `gameplay` as well |
+| `AUDIT_MODS_*` | `legacy-compat` | `bug` | native-host findings `tech-debt` *(no own label — flag the gap)*; `game:*` where title-specific |
 | `AUDIT_PARSERS_*` | `import-pipeline` | `bug` | `game:*` where title-specific |
 | `AUDIT_TOOLING_*` | `tech-debt` | `bug` | — |
 | `AUDIT_FNV_*` / `AUDIT_FO3_*` / `AUDIT_FO4_*` / `AUDIT_SKYRIM_*` / `AUDIT_OBLIVION_*` / `AUDIT_STARFIELD_*` | (per finding) | `bug` | the matching `game:*` on **every** finding + `legacy-compat` |

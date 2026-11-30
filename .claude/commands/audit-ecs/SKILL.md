@@ -10,8 +10,8 @@ Scope: `crates/core/src/ecs/` (one file per concern: `storage.rs` traits, `packe
 backends, `world.rs`, `query.rs`, `resource.rs`, `scheduler.rs`, `access.rs`, `lock_tracker.rs`,
 `systems.rs` transform propagation, `hierarchy.rs`), its `components/` + `resources/` trees, the
 `crates/core/src/animation/` runtime (Dim 9), and scheduler *registration* in `byroredux/src/boot/schedule/`.
-Owner map: _audit-owners.md. Gameplay-system logic (combat, inventory, AI-package behaviors,
-containers/loot, notifications) belongs to `/audit-gameplay`; this audit keeps only ECS *shape* — storage
+Owner map: _audit-owners.md. Gameplay-system logic (combat, inventory,
+containers/loot, notifications) belongs to `/audit-gameplay`, AI-package and movement behaviour to `/audit-ai`; this audit keeps only ECS *shape* — storage
 class, lifecycle, lock/access declaration.
 
 Dimensions run in order of blast radius. Per-dimension `Paths:` / `First step:` let you skip a
@@ -425,7 +425,7 @@ First step: `cargo test -p byroredux --bin byroredux -- rapier_release persisten
   `SparseSetStorage`. The roster is pinned in the debug registry by
   `roster_tests::every_ai_procedure_behavior_component_is_registered`
   (`crates/debug-server/src/registration.rs`, #4063); teardown completeness
-  (`clear_ambient_behavior`, `npc_spawn/ai_package.rs`) and behavior semantics are `/audit-gameplay`.
+  (`clear_ambient_behavior`, `npc_spawn/ai_package.rs`) and behavior semantics are `/audit-ai`.
 - **Transient markers** (two-pattern contract, #2672, `crates/scripting/src/cleanup.rs` `contract_tests`):
   Pattern A markers with no single owning consumer (`ActivateEvent`, `HitEvent`, `SplashEvent`, `RippleEvent`,
   `TimerExpired`, `AnimationTextKeyEvents`, the `*Batch` / command markers, …) are removed by

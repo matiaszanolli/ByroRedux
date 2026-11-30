@@ -1,0 +1,25 @@
+---
+name: source-command-audit-mods-skill
+description: Audit ByroRedux's legacy mod support end to end and its native extension host — mod profile activation, load-order import, preflight and the mechanism catalog, layer handoffs, conformance gates, and extension delivery, commit and saved state. Use when the user requests a mod-support, load-order, preflight, or extension-host audit.
+---
+
+# Mod Support Audit
+
+Use the Claude Code command as the canonical workflow instead of maintaining a duplicated snapshot.
+
+## Load the Canonical Command
+
+1. Read `.claude/commands/audit-mods/SKILL.md` completely.
+2. Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.md` completely before auditing.
+3. Follow the canonical command's delta-first dimension selection, per-dimension paths and guards, ground-truth doc and gate re-verification, gap ledger, deduplication, and report format with its two matrices.
+
+## Adapt Claude Conventions to Codex
+
+- Treat the user's text after the skill request as the command arguments described by the canonical skill's `argument-hint`.
+- Resolve each `/audit-<name>` reference to that audit's `SKILL.md` under `.claude/commands/`, and load a sibling audit only when a finding falls wholly inside one layer.
+- Prefer the repository's codebase-memory graph tools for tracing a mod's content from one layer to the next; use text search for mechanism ids, requirement ids and guard test names.
+- Interpret Claude `Task`-agent instructions as Codex sub-agent delegation only when delegation is available and allowed. Otherwise audit one dimension at a time.
+- Treat the canonical gap ledger as cite-don't-refile context, never check in mod files, and never launch a second engine beside the user's.
+- Preserve the canonical output path and do not create GitHub issues; publishing remains a separate audit-publish action.
+
+Do not copy the canonical command body into this skill. The Claude command is the single source of truth.

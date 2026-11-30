@@ -22,7 +22,7 @@ Dim 2's lock rules cover both.
 `/audit-papyrus` (untrusted-input bounds, decompiler soundness, depth caps). `crates/hkx` parsing →
 `/audit-parsers` (this skill keeps only cinematic *playback* of decoded clips, Dim 5). `crates/sdk` →
 `/audit-tooling` (this skill keeps the provider/extension *seam*, Dim 7). AI-package procedure runtimes and
-`systems/combat_ai.rs` → `/audit-gameplay`; scheduler/lock shape in general → `/audit-ecs`,
+`systems/combat_ai.rs` → `/audit-ai`; scheduler/lock shape in general → `/audit-ecs`,
 `/audit-concurrency`.
 
 **Architecture**: Orchestrator; each dimension is a Task agent (max 3 concurrent).
@@ -831,7 +831,7 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   `dialogue.forcegreet` console door (any Dialogue package, unconditionally — the drivable one, smoke `dt1`/`dt2`)
   and FO3/FNV ambient package selection, which installs only from a fully-modeled, player-targeted (PTDT 0x14 or
   none) Conversation (`PackRecord::dialogue_type` 0) — #5376 `4e58f241d`, `AmbientBehavior::from_package` in
-  `byroredux/src/npc_spawn/ai_package.rs` (`/audit-gameplay`), pinned by `dialogue_ambient_install_declines_unmodeled_offtarget_sayto`;
+  `byroredux/src/npc_spawn/ai_package.rs` (`/audit-ai`), pinned by `dialogue_ambient_install_declines_unmodeled_offtarget_sayto`;
   the Skyrim+ tree dialect installs a `ForceGreet` leaf from the ambient driver under the same rule (every leaf condition modelled,
   target the player or absent; `ai_package/tree.rs`, AIP-TREE-005, `88c239b35`). A failed open consumes the directive (no per-frame retry);
   `forcegreet_system` holds every directive while `player_can_act` is false and holds one while the player talks
@@ -940,7 +940,7 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   used to spend the cap every frame forever, #6010 `26e8afb52`,
   `one_shots_that_re_arm_each_other_are_dropped_once_a_step_saturates`), and graph-raised events reach `OnAnimationEvent` through registrations
   (`fragment/anim_events.rs`). FO4 actors run their own graph (`asset_provider/actor_graph.rs`,
-  `systems/graph_locomotion.rs`) — `/audit-gameplay`.
+  `systems/graph_locomotion.rs`) — `/audit-ai` Dim 3.
   The behavior-graph decode is `/audit-parsers`; collider/motion halves `/audit-physics`.
 - **Marker patterns** for this domain (Pattern B, drained at consumer head): `Scene{Start,Stop}Request`,
   `SceneActionCompletionBatch`, `DialoguePresentationEventBatch`, `DialogueLineCompletionBatch`,

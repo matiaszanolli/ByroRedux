@@ -13,6 +13,8 @@ ecs: ecs save
 scripting: scripting
 papyrus-character: papyrus character
 gameplay: gameplay
+ai: ai
+mods: mods
 physics-audio: physics audio
 exterior: exterior runtime
 fnv: fnv
