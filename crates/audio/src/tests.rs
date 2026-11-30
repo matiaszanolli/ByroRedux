@@ -69,6 +69,11 @@ fn test_sound() -> Arc<StaticSoundData> {
     })
 }
 
+/// A dialogue segment with no lip data: the entity-anchored queue play (#5410).
+fn voice(sound: Arc<StaticSoundData>) -> DialogueVoice {
+    DialogueVoice { sound, lip: None }
+}
+
 #[test]
 fn explicit_headless_world_discards_playback_without_retaining_sound() {
     let mut audio = AudioWorld::headless();
@@ -88,21 +93,15 @@ fn explicit_headless_world_discards_playback_without_retaining_sound() {
     assert_eq!(Arc::strong_count(&sound), 1);
 }
 
-/// #5410 — the entity-anchored queue variant carries the same
+/// #5410 — the entity-anchored queue play carries the same
 /// drops-on-inactive-audio contract as `play_oneshot` (#853): a
 /// headless world counts the request and queues nothing.
 #[test]
-fn play_oneshot_following_drops_on_inactive_audio() {
+fn play_dialogue_segment_drops_on_inactive_audio() {
     let mut audio = AudioWorld::headless();
     assert!(!audio.is_active());
     let before = audio.oneshots_requested();
-    audio.play_oneshot_following(
-        7,
-        test_sound(),
-        Vec3::ZERO,
-        Attenuation::default(),
-        1.0,
-    );
+    audio.play_dialogue_segment(7, &voice(test_sound()), Vec3::ZERO, 0.0);
     assert_eq!(
         audio.oneshots_requested(),
         before + 1,
@@ -122,13 +121,7 @@ fn play_oneshot_following_drops_on_inactive_audio() {
 fn stop_sounds_for_is_a_no_op_on_a_headless_world() {
     let mut audio = AudioWorld::headless();
     assert_eq!(audio.stop_sounds_for(7, 200.0), 0);
-    audio.play_oneshot_following(
-        7,
-        test_sound(),
-        Vec3::ZERO,
-        Attenuation::default(),
-        1.0,
-    );
+    audio.play_dialogue_segment(7, &voice(test_sound()), Vec3::ZERO, 0.0);
     assert_eq!(
         audio.stop_sounds_for(7, 200.0),
         0,
@@ -1939,12 +1932,12 @@ fn anchored_voice_follows_survives_prune_and_stops() {
     // SFX emitter, and the anchored line must not care.
 
     // Queue the anchored line (the dialogue-voice call shape) and tick.
-    audio_world.play_oneshot_following(
+    // The frames are all zero: the assertions are on bookkeeping.
+    audio_world.play_dialogue_segment(
         npc,
-        Arc::clone(&sound),
+        &voice(Arc::clone(&sound)),
         glam::Vec3::new(0.0, 0.0, 5.0),
-        Attenuation::default(),
-        0.0, // silence — the assertions are on bookkeeping
+        0.0,
     );
     world.insert_resource(audio_world);
     audio_system(&world, 0.016);
@@ -2000,11 +1993,10 @@ fn anchored_voice_follows_survives_prune_and_stops() {
     // The orphan half: an anchored line still has no AudioEmitter, so
     // despawning its speaker must be detected through GlobalTransform and
     // faded by the prune pass.
-    world.resource_mut::<AudioWorld>().play_oneshot_following(
+    world.resource_mut::<AudioWorld>().play_dialogue_segment(
         npc,
-        Arc::clone(&sound),
+        &voice(Arc::clone(&sound)),
         glam::Vec3::new(3.0, 0.0, 5.0),
-        Attenuation::default(),
         0.0,
     );
     audio_system(&world, 0.016);

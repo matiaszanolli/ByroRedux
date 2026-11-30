@@ -32,7 +32,7 @@ pub(crate) const SEND_TRACK_CAPACITY: usize = 32;
 ///   `AudioEmitter` so a downstream cleanup system can despawn the
 ///   entity.
 /// - [`SoundSource::Anchored`] (#5410) — an entity-anchored queue play
-///   ([`AudioWorld::play_oneshot_following`]): the follow pass tracks
+///   ([`AudioWorld::play_dialogue_segment`]): the follow pass tracks
 ///   the entity exactly like `Emitter`, but there is no emitter
 ///   component lifecycle — the sound plays to natural termination
 ///   unless [`AudioWorld::stop_sounds_for`] stops it or the followed
@@ -123,7 +123,7 @@ pub(crate) fn orphaned_anchored_entity(source: &SoundSource, has_global_transfor
 }
 
 /// One-shot queued through [`AudioWorld::play_oneshot`] (detached) or
-/// [`AudioWorld::play_oneshot_following`] (entity-anchored). Drained and
+/// [`AudioWorld::play_dialogue_segment`] (entity-anchored). Drained and
 /// dispatched by `audio_system` at the start of each frame. Lives in
 /// `AudioWorld` rather than as ECS components so callers without
 /// `&mut World` (Systems) can still trigger sounds.
@@ -384,13 +384,14 @@ impl AudioWorld {
         self.pending_oneshots.len()
     }
 
-    /// Total calls to [`Self::play_oneshot`], including calls discarded
-    /// because this world has no active audio manager.
+    /// Total one-shot requests ([`Self::play_oneshot`] and
+    /// [`Self::play_dialogue_segment`]), including those discarded because
+    /// this world has no active audio manager.
     pub fn oneshots_requested(&self) -> u64 {
         self.oneshots_requested
     }
 
-    /// #5738 — the shared `play_oneshot*` prologue: the requested-count
+    /// #5738 — the shared one-shot prologue: the requested-count
     /// bump, the inactive-manager gate, and the 256-entry FIFO cap
     /// (O(1) front-pop — `Vec::remove(0)` was O(n); see #852). Returns
     /// whether the caller should push its entry.
@@ -475,38 +476,19 @@ impl AudioWorld {
         });
     }
 
-    /// #5410 — as [`Self::play_oneshot`], but the dispatched sound is
-    /// ANCHORED to `entity`: the per-tick follow pass repositions its
-    /// spatial track at the entity's `GlobalTransform`, so a speaker
-    /// who walks while talking (force-greet approach, followers, a
-    /// package resuming after Goodbye) keeps voicing from where they
-    /// are, not where the line began. Unlike the `AudioEmitter` flow
-    /// there is no emitter component lifecycle — the sound plays to
-    /// natural termination unless [`Self::stop_sounds_for`] stops it,
-    /// so ambient SFX emitter churn on the same entity cannot truncate
-    /// a line. `position` is still required (the dispatch-time anchor
-    /// and the fallback if the entity's transform is absent on a tick).
-    pub fn play_oneshot_following(
-        &mut self,
-        entity: EntityId,
-        sound: Arc<StaticSoundData>,
-        position: Vec3,
-        attenuation: Attenuation,
-        volume: f32,
-    ) {
-        self.queue_oneshot(PendingOneShot {
-            source: SoundSource::Anchored(entity),
-            sound,
-            lip: None,
-            position,
-            attenuation,
-            volume,
-            positional: true,
-        });
-    }
-
     /// Schedule a response segment and keep its lip data with the speaker's
     /// sound for the same lifetime.
+    ///
+    /// #5410 — the sound is ANCHORED to `speaker`: the per-tick follow pass
+    /// repositions its spatial track at the speaker's `GlobalTransform`, so
+    /// one who walks while talking (force-greet approach, followers, a
+    /// package resuming after Goodbye) keeps voicing from where they are,
+    /// not where the line began. Unlike the `AudioEmitter` flow there is no
+    /// emitter component lifecycle — the sound plays to natural termination
+    /// unless [`Self::stop_sounds_for`] stops it, so ambient SFX emitter
+    /// churn on the same entity cannot truncate a line. `position` is the
+    /// dispatch-time anchor and the fallback if the speaker's transform is
+    /// absent on a tick.
     pub fn play_dialogue_segment(
         &mut self,
         speaker: EntityId,

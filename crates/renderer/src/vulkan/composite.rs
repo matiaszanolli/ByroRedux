@@ -1393,37 +1393,14 @@ impl CompositePipeline {
         }
     }
 
-    /// Compose the complete render-resolution linear-HDR scene.
+    /// Compose the complete render-resolution linear-HDR scene, with the
+    /// local-fire mode obtained from this frame's volumetrics pass.
     ///
     /// # Safety
     ///
     /// `cmd` must be recording outside a render pass and `frame` must be
-    /// smaller than `MAX_FRAMES_IN_FLIGHT`.
-    pub unsafe fn dispatch(
-        &self,
-        device: &ash::Device,
-        cmd: vk::CommandBuffer,
-        frame: usize,
-        bindless_set: vk::DescriptorSet,
-        local_fire_sunlit: bool,
-    ) {
-        let mode = if local_fire_sunlit {
-            LocalFireMode::Sunlit
-        } else {
-            LocalFireMode::Sunless
-        };
-        // SAFETY: this entry point has the same command buffer, frame and
-        // descriptor requirements as the specialized dispatch.
-        unsafe { self.dispatch_local_fire(device, cmd, frame, bindless_set, mode) };
-    }
-
-    /// Record composite with a local-fire mode obtained from this frame's
-    /// volumetrics pass.
-    ///
-    /// # Safety
-    ///
-    /// Same requirements as [`Self::dispatch`]. Use `Disabled` only when
-    /// the frame has no local fire to composite.
+    /// smaller than `MAX_FRAMES_IN_FLIGHT`. Use `Disabled` only when the
+    /// frame has no local fire to composite.
     pub(crate) unsafe fn dispatch_local_fire(
         &self,
         device: &ash::Device,
