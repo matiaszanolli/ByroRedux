@@ -342,7 +342,7 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: 
             }
             TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
                 || (registry.game() == MenuGame::Fallout3NV && matches!(code,
-                    crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE | crate::menuxml_quantity::QUANTITY_CODE))
+                    crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE))
                 || (registry.game() == MenuGame::Oblivion && (crate::menuxml_rest::is_rest_document(code) || matches!(code,
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
                     | crate::menuxml_quantity::QUANTITY_CODE))) => coverage.document += 1,
@@ -365,10 +365,9 @@ mod tests {
         let skyrim = surface_coverage(&MenuRegistry::new(MenuGame::Skyrim), true, false);
         assert_eq!(skyrim, SurfaceCoverage { movie: 23, movie_fed: 3, document: 0, native: 4, absent: 19 });
         assert_eq!(skyrim.covered(), (27, 46));
-        // New Vegas has no barter rules: its barter page cannot open.
-        let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), false, false);
-        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 6, native: 6, absent: 37 });
-        assert_eq!(new_vegas.covered(), (12, 49));
+        let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), true, false);
+        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 7, native: 6, absent: 36 });
+        assert_eq!(new_vegas.covered(), (13, 49));
         // Oblivion also serves inventory, container and stack quantity on their documents.
         let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false, false);
         assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 8, native: 1, absent: 45 });

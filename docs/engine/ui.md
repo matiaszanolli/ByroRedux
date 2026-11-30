@@ -1222,6 +1222,30 @@ documents for both games. In the live Prospector Saloon check, take three Sunset
 Sarsaparillas, cancel a deposit, then deposit one and use one from Items. Quickload
 restores one bottle in the player inventory and four in the same crate.
 
+#### Fallout 3 and New Vegas barter
+
+The authored `ShowBarterMenu` dialogue command opens `menus\barter_menu.xml`,
+including when it runs in the End script of a line that just finished. The
+vendor's placed `XMRC` links to its merchant stock, and existing reference-state
+persistence covers changes to that stock. The two panes show the player's items and
+the vendor's stock and caps. Prices use the Barter skill, the game's `fBarterBuy*`
+and `fBarterSell*` settings, and the dialogue command's adjustment. Ingestibles with
+a zero authored value and auto-calculation enabled use their effect count. Condition
+from authored inventory and leveled lists affects the value of each copy. The vendor's
+effective service flags filter the stock offered to the player. Players can still sell
+eligible items outside those service categories.
+
+Use Enter to add one unit and Backspace to remove it, or click a visible row to
+toggle one unit. Accept settles both sides and the net cap payment together. Exit
+discards the pending deal. A refused trade leaves the inventories intact. Installed
+data checks opened Trudy's stock from her New Vegas dialogue, bought a Sunset
+Sarsaparilla for four caps, and sold a Stimpak. Trudy kept the Stimpak in stock and
+its category stayed off her list of offers. The Fallout 3 check bought a Stimpak from
+Moira. Each check made another trade after quicksave and confirmed that quickload
+restored both inventories and both cap balances. Category tabs and condition changes
+from wear remain open. [Value and condition](https://geckwiki.com/index.php/Item_Condition_And_Value)
+[Vendor services](https://geckwiki.com/index.php?title=Class)
+
 #### Native pages out of the operator crate (GUI-PAGE-006) — Phase 4 (#6666)
 
 The player's HUD and native pages (pause, settings, inventory, message box, barter, crafting,

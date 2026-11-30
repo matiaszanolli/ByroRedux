@@ -1,5 +1,5 @@
-//! The barter menu (M47.2): `Actor.ShowBarterMenu()` trades with the actor's
-//! vendor faction.
+//! Barter sessions share merchant stock, pricing, and inventory transfers.
+//! Fallout 3/New Vegas use the placed actor's `XMRC` and the Barter skill.
 //!
 //! **Vendors.** A Skyrim / Fallout 4 `FACT` names its "Merchant Container"
 //! (`VENC`, a `REFR`) and its "Vendor Buy/Sell List" (`VEND`, an `FLST`);
@@ -36,9 +36,10 @@
 //! menu closes — so the stock a later cell load restores is the stock the
 //! player traded with.
 //!
-//! Not modelled: vendor hours and radius (a script opening the menu bypasses
-//! both), stolen-goods rules, restocking, FO4's perk prices (its `PERK` entry
-//! layout is not decoded), and per-instance items are traded as their base.
+//! Fallout 3/New Vegas stage individual inventory rows and price each copy by
+//! its condition. Skyrim and Fallout 4 group their offers by base form.
+//! Vendor hours and radius, stolen-goods rules, restocking, and Fallout 4 perk
+//! prices remain open.
 
 use std::collections::{HashMap, HashSet};
 
@@ -46,8 +47,13 @@ use byroredux_core::ecs::components::{FactionRanks, FormIdComponent, Inventory};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{Resource, World};
 use byroredux_core::form_id::FormIdPool;
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::{EsmIndex, VendorData};
 use byroredux_scripting::condition::{evaluate_function, ConditionFunction};
+
+mod cart;
+mod fallout;
+pub(crate) use cart::{BarterCart, TradeSide, apply_cart};
 
 /// Gold (Skyrim `Gold001`) and caps (Fallout 4 `Caps001`).
 const CURRENCY: u32 = 0x0000_000F;
@@ -78,6 +84,31 @@ pub(crate) struct BarterRules {
     lists: HashMap<u32, HashSet<u32>>,
     /// Item → its keywords.
     item_keywords: HashMap<u32, Vec<u32>>,
+    fallout: Option<FalloutTrade>,
+}
+
+#[derive(Debug, Clone)]
+struct FalloutTrade {
+    stock: HashMap<u32, u32>,
+    buy_base: f32,
+    buy_mult: f32,
+    sell_base: f32,
+    sell_mult: f32,
+    condition_value: fallout::ConditionValue,
+}
+
+impl FalloutTrade {
+    fn prices(&self, value: u32, skill: f32, discount: i32) -> (u32, u32) {
+        if discount == 100 {
+            return (0, 0);
+        }
+        let skill = skill.clamp(0.0, 100.0) / 100.0;
+        let adjustment = discount as f32 / 100.0;
+        let buy = (self.buy_base + skill * self.buy_mult).max(1.0) * (1.0 - adjustment);
+        let sell = (self.sell_base + skill * self.sell_mult).min(1.0) * (1.0 + adjustment);
+        let value = value as f32;
+        ((value * buy).round() as u32, (value * sell).round() as u32)
+    }
 }
 
 impl Resource for BarterRules {}
@@ -86,29 +117,38 @@ impl BarterRules {
     fn from_index(index: &EsmIndex) -> Option<Self> {
         // #5921 — the price model is the character profile's row: executable
         // defaults, overridden by the masters' GMSTs.
-        let model = index.character_rules.barter()?;
         let setting = |name: &str, default: f32| index.game_setting_float(name).unwrap_or(default);
+        let cells = &index.cells;
+        let placements = || cells.cells.values()
+            .chain(cells.exterior_cells.values().flat_map(HashMap::values))
+            .chain(cells.worldspace_persistent_cells.values())
+            .flat_map(|cell| &cell.references);
+        let fallout = (index.game == GameKind::Fallout3NV).then(|| FalloutTrade {
+            stock: placements().filter_map(|placed| Some((placed.form_id, placed.merchant_container?))).collect(),
+            buy_base: setting("fBarterBuyBase", 1.55),
+            buy_mult: setting("fBarterBuyMult", -0.45),
+            sell_base: setting("fBarterSellBase", 0.45),
+            sell_mult: setting("fBarterSellMult", 0.45),
+            condition_value: fallout::ConditionValue {
+                base: setting("fItemConditionValueBase", 0.0),
+                multiplier: setting("fItemConditionValueMult", 0.0316),
+                exponent: setting("fItemConditionValueExp", 1.5),
+            },
+        });
+        let model = index.character_rules.barter();
+        if model.is_none() && fallout.is_none() {
+            return None;
+        }
         let vendors: HashMap<u32, VendorData> = index
             .factions
             .values()
             .filter_map(|faction| Some((faction.form_id, faction.vendor.clone()?)))
             .filter(|(_, vendor)| vendor.container != 0)
             .collect();
-        let wanted: HashSet<u32> = vendors.values().map(|vendor| vendor.container).collect();
-        let mut containers = HashMap::new();
-        let cells = &index.cells;
-        let all_cells = cells
-            .cells
-            .values()
-            .chain(cells.exterior_cells.values().flat_map(HashMap::values))
-            .chain(cells.worldspace_persistent_cells.values());
-        for cell in all_cells {
-            for placed in &cell.references {
-                if wanted.contains(&placed.form_id) {
-                    containers.insert(placed.form_id, placed.base_form_id);
-                }
-            }
-        }
+        let mut wanted: HashSet<u32> = vendors.values().map(|vendor| vendor.container).collect();
+        wanted.extend(fallout.iter().flat_map(|legacy| legacy.stock.values().copied()));
+        let containers = placements().filter(|placed| wanted.contains(&placed.form_id))
+            .map(|placed| (placed.form_id, placed.base_form_id)).collect();
         let lists = vendors
             .values()
             .filter(|vendor| vendor.buy_sell_list != 0)
@@ -124,18 +164,19 @@ impl BarterRules {
             .map(|item| (item.form_id, item.common.keywords.clone()))
             .collect();
         Some(Self {
-            skill: index.actor_value_form_id(model.skill)?,
-            skill_scale: model.skill_scale,
-            skill_cap: model.skill_cap,
-            barter_max: setting("fBarterMax", model.barter_max),
-            barter_min: setting("fBarterMin", model.barter_min),
-            buy_floor: setting(model.buy_floor_setting, model.buy_floor),
-            sell_ceiling: setting("fBarterSellMax", model.sell_ceiling),
-            perk_hooks: model.perk_hooks,
+            skill: index.actor_value_form_id(model.map_or("Barter", |model| model.skill))?,
+            skill_scale: model.map_or(100.0, |model| model.skill_scale),
+            skill_cap: model.and_then(|model| model.skill_cap),
+            barter_max: model.map_or(1.0, |model| setting("fBarterMax", model.barter_max)),
+            barter_min: model.map_or(1.0, |model| setting("fBarterMin", model.barter_min)),
+            buy_floor: model.map_or(1.0, |model| setting(model.buy_floor_setting, model.buy_floor)),
+            sell_ceiling: model.map_or(1.0, |model| setting("fBarterSellMax", model.sell_ceiling)),
+            perk_hooks: model.and_then(|model| model.perk_hooks),
             vendors,
             containers,
             lists,
             item_keywords,
+            fallout,
         })
     }
 
@@ -178,7 +219,7 @@ impl BarterRules {
 pub(crate) fn install_barter_rules(world: &mut World, index: &EsmIndex) -> usize {
     match BarterRules::from_index(index) {
         Some(rules) => {
-            let count = rules.vendors.len();
+            let count = rules.fallout.as_ref().map_or(rules.vendors.len(), |legacy| legacy.stock.len());
             world.insert_resource(rules);
             count
         }
@@ -194,9 +235,10 @@ pub(crate) fn install_barter_rules(world: &mut World, index: &EsmIndex) -> usize
 #[derive(Debug, Clone, Copy)]
 struct BarterSession {
     vendor: EntityId,
-    faction: u32,
+    faction: Option<u32>,
     stock: EntityId,
     stand_in: bool,
+    discount: i32,
 }
 
 /// The barter session in progress. `NOT_SAVED_BY_DESIGN`: player save
@@ -216,7 +258,7 @@ impl ActiveBarter {
 }
 
 /// Open a barter session with `vendor`'s merchant faction.
-pub(crate) fn begin_barter(world: &mut World, vendor: EntityId) -> Result<(), &'static str> {
+pub(crate) fn begin_barter(world: &mut World, vendor: EntityId, discount: i32) -> Result<(), &'static str> {
     end_barter(world);
     // #5867 — no trading with a corpse, a fighter or an unconscious vendor
     // (a dead speaker's OnEnd fragment can reach `ShowBarterMenu`).
@@ -227,24 +269,33 @@ pub(crate) fn begin_barter(world: &mut World, vendor: EntityId) -> Result<(), &'
         let rules = world
             .try_resource::<BarterRules>()
             .ok_or("this game has no barter rules")?;
-        let ranks = world.get::<FactionRanks>(vendor).ok_or("not a vendor")?;
-        ranks
-            .0
-            .iter()
-            .find_map(|(faction, _)| Some((*faction, rules.vendors.get(faction)?.container)))
-            .ok_or("not a vendor")?
+        if let Some(fallout) = &rules.fallout {
+            let form = byroredux_scripting::obscript_state::reference_form(world, vendor).ok_or("vendor has no placed reference")?;
+            (None, fallout.stock.get(&form).copied())
+        } else {
+            let ranks = world.get::<FactionRanks>(vendor).ok_or("not a vendor")?;
+            ranks.0.iter().find_map(|(faction, _)| Some((Some(*faction), Some(rules.vendors.get(faction)?.container))))
+                .ok_or("not a vendor")?
+        }
     };
-    let (stock, stand_in) =
-        match byroredux_scripting::condition::resolve_entity_by_global_form_id(world, container) {
+    let (stock, stand_in) = match container {
+        Some(container) => match byroredux_scripting::condition::resolve_entity_by_global_form_id(world, container) {
             Some(stock) => (stock, false),
             None => (stand_in_container(world, container)?, true),
-        };
+        },
+        // Script-opened vendors may offer their own inventory without an XMRC.
+        None => (vendor, false),
+    };
+    if Some(stock) == crate::systems::PlayerEntity::get(world) || world.get::<Inventory>(stock).is_none() {
+        return Err("merchant has no stock inventory");
+    }
     world.init_resource::<ActiveBarter>();
     world.resource_mut::<ActiveBarter>().0 = Some(BarterSession {
         vendor,
         faction,
         stock,
         stand_in,
+        discount,
     });
     Ok(())
 }
@@ -306,7 +357,7 @@ fn grouped(world: &World, entity: EntityId) -> Vec<(u32, u32)> {
                 .iter_mut()
                 .find(|(form, _)| *form == stack.base_form_id)
             {
-                Some(row) => row.1 += stack.count,
+                Some(row) => row.1 = row.1.saturating_add(stack.count),
                 None => rows.push((stack.base_form_id, stack.count)),
             }
         }
@@ -341,20 +392,23 @@ fn price_terms(
             ),
         )
     });
-    (rules.price_factor(skill), buy, sell)
+    (skill, buy, sell)
 }
 
 /// The barter page's view of the open session.
 pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::BarterSnapshot> {
     let session = session(world)?;
     let player = crate::systems::PlayerEntity::get(world)?;
-    let rules = world.try_resource::<BarterRules>()?.clone();
-    let vendor_data = rules.vendors.get(&session.faction)?.clone();
-    let (factor, buy_mod, sell_mod) = price_terms(world, &rules, player, session.vendor);
-    let catalog = world
-        .try_resource::<crate::inventory::InventoryCatalog>()?
-        .clone();
-    let view = |form: u32, count: u32, price: u32| {
+    let rules = world.try_resource::<BarterRules>()?;
+    let vendor_data = session.faction.and_then(|faction| rules.vendors.get(&faction));
+    let (skill, buy_mod, sell_mod) = price_terms(world, &rules, player, session.vendor);
+    let factor = rules.price_factor(skill);
+    let prices = |value| match &rules.fallout {
+        Some(fallout) => fallout.prices(value, skill, session.discount),
+        None => (rules.buy_price(value, factor, buy_mod), rules.sell_price(value, factor, sell_mod)),
+    };
+    let catalog = world.try_resource::<crate::inventory::InventoryCatalog>()?;
+    let view = |form: u32, count: u32, price: u32, stack| {
         let name = catalog
             .sdk_metadata(form)
             .map_or_else(|| format!("{form:08X}"), |item| item.name().to_owned());
@@ -363,32 +417,70 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::BarterSnaps
             name,
             count,
             price,
+            stack,
         }
     };
     let value = |form: u32| catalog.sdk_metadata(form).map(|item| item.value());
+    let index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
+    let vendor_base = byroredux_scripting::relationships::actor_base(world, session.vendor);
+    let services = vendor_base.and_then(|base| fallout::services(index.as_deref()?, base));
+    let fallout_rows = |legacy: &FalloutTrade, entity, buy: bool| {
+        use byroredux_core::ecs::components::InventoryIndex;
+        use byroredux_core::ecs::resources::ItemInstancePool;
+        let inventory = world.get::<Inventory>(entity).map(|inventory| inventory.items.clone()).unwrap_or_default();
+        let pool = world.try_resource::<ItemInstancePool>();
+        inventory.into_iter().enumerate().filter_map(|(row, stack)| {
+            let form = stack.base_form_id;
+            if form == CURRENCY || stack.count == 0 {
+                return None;
+            }
+            if let Some(item) = index.as_ref().and_then(|index| index.items.get(&form))
+                && ((buy && !fallout::sells(services, item)) || (!buy && (item.common.non_playable || item.common.quest_item)))
+            {
+                return None;
+            }
+            let condition = stack.instance.and_then(|id| pool.as_ref()?.get(id)?.condition);
+            let value = legacy.condition_value.apply(value(form)?, condition);
+            let (bid, ask) = legacy.prices(value, skill, session.discount);
+            let mut item = view(form, stack.count, if buy { bid } else { ask }, Some((InventoryIndex(u32::try_from(row).ok()?), stack)));
+            if let Some(condition) = condition {
+                item.name = format!("{} ({:.0}%)", item.name, condition * 100.0);
+            }
+            Some(item)
+        }).collect()
+    };
+    let (buy, sell) = if let Some(legacy) = &rules.fallout {
+        (fallout_rows(legacy, session.stock, true), fallout_rows(legacy, player, false))
+    } else {
     let buy = grouped(world, session.stock)
         .into_iter()
         .filter(|(form, _)| *form != CURRENCY)
+        .filter(|(form, _)| crate::inventory::fallout_item_transfer_restriction(world, *form).is_none())
         .filter_map(|(form, count)| {
             Some(view(
                 form,
                 count,
-                rules.buy_price(value(form)?, factor, buy_mod),
+                prices(value(form)?).0,
+                None,
             ))
         })
         .collect();
     let sell = grouped(world, player)
         .into_iter()
-        .filter(|(form, _)| *form != CURRENCY && rules.buys(&vendor_data, *form))
+        .filter(|(form, _)| *form != CURRENCY && vendor_data.is_none_or(|vendor| rules.buys(vendor, *form)))
+        .filter(|(form, _)| crate::inventory::fallout_item_transfer_restriction(world, *form).is_none())
         .filter_map(|(form, count)| {
             Some(view(
                 form,
                 count,
-                rules.sell_price(value(form)?, factor, sell_mod),
+                prices(value(form)?).1,
+                None,
             ))
         })
         .collect();
-    let vendor_name = byroredux_scripting::relationships::actor_base(world, session.vendor)
+    (buy, sell)
+    };
+    let vendor_name = vendor_base
         .and_then(|base| {
             world
                 .try_resource::<byroredux_scripting::MessageCatalog>()?
@@ -422,6 +514,15 @@ pub(crate) fn apply_action(
     let session = session(world).ok_or("no barter in progress")?;
     let player = crate::systems::PlayerEntity::get(world).ok_or("no player")?;
     match action {
+        BarterAction::TradeStack { buy, index, stack } => {
+            let side = if buy { TradeSide::Buy } else { TradeSide::Sell };
+            let item = side.items(&snapshot).iter().find(|item| item.stack == Some((index, stack)))
+                .ok_or("The selected stock changed.")?;
+            let mut cart = BarterCart::default();
+            cart.change(side, item, true);
+            let balance = cart.balance(&snapshot).ok_or("The selected stock changed.")?;
+            apply_cart(world, &cart, balance)?;
+        }
         BarterAction::Buy { form_id } => {
             let item = snapshot
                 .buy

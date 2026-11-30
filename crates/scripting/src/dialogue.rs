@@ -787,6 +787,8 @@ pub struct DialogueSurfaceState {
     /// voice resolved, the subtitle estimate otherwise); `None` before any line. The page's speaking cue
     /// and subtitle emphasis read it.
     pub line_ends_at: Option<f32>,
+    /// The End script or fragment has run for the current line.
+    pub line_end_ran: bool,
     /// M43 — the current line has real voice audio (as opposed to a subtitle-only estimate).
     pub line_voiced: bool,
 }

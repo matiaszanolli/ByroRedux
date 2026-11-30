@@ -260,7 +260,7 @@ fn message_box_page_draws_only_game_and_listed_words() {
 
 #[test]
 fn barter_page_draws_only_game_and_listed_words() {
-    let goods = |name: &str| BarterItemView { form_id: 1, name: name.into(), count: 3, price: 12 };
+    let goods = |name: &str| BarterItemView { form_id: 1, name: name.into(), count: 3, price: 12, stack: None };
     let snapshot = PageSnapshot {
         barter: Some(BarterSnapshot {
             vendor_name: "Belethor".into(),

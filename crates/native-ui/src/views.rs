@@ -90,6 +90,8 @@ pub struct BarterItemView {
     pub name: String,
     pub count: u32,
     pub price: u32,
+    /// The exact Fallout inventory row and its contents when quoted.
+    pub stack: Option<(byroredux_core::ecs::components::InventoryIndex, byroredux_core::ecs::components::ItemStack)>,
 }
 
 /// One unit bought from or sold to the merchant.
@@ -97,6 +99,11 @@ pub struct BarterItemView {
 pub enum BarterAction {
     Buy { form_id: u32 },
     Sell { form_id: u32 },
+    TradeStack {
+        buy: bool,
+        index: byroredux_core::ecs::components::InventoryIndex,
+        stack: byroredux_core::ecs::components::ItemStack,
+    },
 }
 
 /// One recipe a workbench offers, with what the player holds of each ingredient.

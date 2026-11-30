@@ -41,6 +41,7 @@ fn rules(
         containers: HashMap::from([(CHEST_REF, CHEST_BASE)]),
         lists: HashMap::from([(VENDOR_LIST, HashSet::from([GEM_KEYWORD]))]),
         item_keywords: HashMap::from([(GEM, vec![GEM_KEYWORD])]),
+        fallout: None,
     }
 }
 
@@ -113,6 +114,79 @@ fn count(world: &World, entity: EntityId, form: u32) -> u32 {
     world.get::<Inventory>(entity).map_or(0, |inventory| inventory.count_of(form))
 }
 
+#[test]
+fn barter_cart_validates_both_legs_and_settles_net_caps() {
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    let player = world.spawn();
+    let vendor = world.spawn();
+    let mut rules = skyrim();
+    rules.fallout = Some(FalloutTrade {
+        stock: HashMap::new(), buy_base: 1.55, buy_mult: -0.45, sell_base: 0.45, sell_mult: 0.45,
+        condition_value: fallout::ConditionValue { base: 0.0, multiplier: 0.0316, exponent: 1.5 },
+    });
+    world.insert_resource(rules);
+    world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+    world.insert_resource(ActiveBarter(Some(BarterSession { vendor, faction: None, stock: vendor, stand_in: false, discount: 0 })));
+    world.insert(player, Inventory { items: vec![ItemStack::new(CURRENCY, 2), ItemStack::new(GEM, 1)] });
+    world.insert(vendor, Inventory { items: vec![ItemStack::new(SWORD, 2), ItemStack::new(CURRENCY, 5)] });
+    let mut index = EsmIndex::default();
+    index.items.insert(SWORD, misc(SWORD, "Sword", 25));
+    index.items.insert(GEM, misc(GEM, "Garnet", 100));
+    crate::inventory::install_catalog(&mut world, &index);
+    let view = snapshot(&world).unwrap();
+    let mut cart = BarterCart::default();
+    cart.change(TradeSide::Buy, &view.buy[0], true);
+    let price = cart.balance(&view).unwrap();
+    assert!(apply_cart(&world, &cart, price).is_err());
+    assert_eq!(count(&world, vendor, SWORD), 2);
+    cart.change(TradeSide::Sell, &view.sell[0], true);
+    let balance = cart.balance(&view).unwrap();
+    assert_eq!(balance, -6);
+    assert!(apply_cart(&world, &cart, balance).is_err());
+    assert_eq!(count(&world, player, GEM), 1);
+    world.get_mut::<Inventory>(vendor).unwrap().add(ItemStack::new(CURRENCY, 10));
+    apply_cart(&world, &cart, balance).unwrap();
+    assert_eq!(count(&world, player, CURRENCY), 8);
+    assert_eq!(count(&world, vendor, CURRENCY), 9);
+    assert_eq!(count(&world, player, SWORD), 1);
+    assert_eq!(count(&world, vendor, GEM), 1);
+    assert!(apply_cart(&world, &cart, balance).is_err(), "the accepted deal cannot be applied twice");
+}
+
+#[test]
+fn fallout_barter_prices_and_moves_the_selected_copy() {
+    use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    let player = world.spawn();
+    let vendor = world.spawn();
+    let mut pool = ItemInstancePool::new();
+    let worn = pool.allocate(ItemInstance { condition: Some(0.5), ..Default::default() });
+    world.insert_resource(pool);
+    let mut rules = skyrim();
+    rules.fallout = Some(FalloutTrade {
+        stock: HashMap::new(), buy_base: 1.55, buy_mult: -0.45, sell_base: 0.45, sell_mult: 0.45,
+        condition_value: fallout::ConditionValue { base: 0.0, multiplier: 0.0316, exponent: 1.5 },
+    });
+    world.insert_resource(rules);
+    world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+    world.insert_resource(ActiveBarter(Some(BarterSession { vendor, faction: None, stock: vendor, stand_in: false, discount: 0 })));
+    world.insert(player, Inventory { items: vec![ItemStack::new(CURRENCY, 100)] });
+    world.insert(vendor, Inventory { items: vec![ItemStack::new(SWORD, 1), ItemStack { base_form_id: SWORD, count: 1, instance: Some(worn) }] });
+    let mut index = EsmIndex::default();
+    index.items.insert(SWORD, misc(SWORD, "Sword", 100));
+    crate::inventory::install_catalog(&mut world, &index);
+    let view = snapshot(&world).unwrap();
+    assert_eq!(view.buy.iter().map(|item| item.price).collect::<Vec<_>>(), [155, 54]);
+    let mut cart = BarterCart::default();
+    cart.change(TradeSide::Buy, &view.buy[1], true);
+    apply_cart(&world, &cart, 54).unwrap();
+    assert_eq!(count(&world, player, CURRENCY), 46);
+    assert_eq!(world.get::<Inventory>(player).unwrap().items[1].instance, Some(worn));
+    assert_eq!(world.get::<Inventory>(vendor).unwrap().items[0].count, 1);
+}
+
 /// A merchant chest in an unloaded cell: the session stands in for it, the
 /// trades move items and gold both ways, and the stock parks on close — so the
 /// next session (or the chest's own cell load) sees the traded stock.
@@ -180,7 +254,7 @@ fn barter_trades_with_an_unloaded_merchant_chest_and_parks_its_stock() {
     let vendor = world.spawn();
     world.insert(vendor, FactionRanks::from_pairs([(FACTION, 0)]));
 
-    begin_barter(&mut world, vendor).expect("vendor faction with a placed chest");
+    begin_barter(&mut world, vendor, 0).expect("vendor faction with a placed chest");
     let view = snapshot(&world).unwrap();
     // No Speech on the player: factor 3.3. 25 × 3.3 = 82.5 → 83; 100 / 3.3 → 30.
     assert_eq!(
@@ -216,10 +290,10 @@ fn barter_trades_with_an_unloaded_merchant_chest_and_parks_its_stock() {
     // `ShowBarterMenu`) opens no session.
     world.register::<byroredux_core::ecs::components::Dead>();
     world.insert(vendor, byroredux_core::ecs::components::Dead);
-    assert_eq!(begin_barter(&mut world, vendor), Err("that actor is dead"));
+    assert_eq!(begin_barter(&mut world, vendor, 0), Err("that actor is dead"));
     assert!(session(&world).is_none());
     world.remove::<byroredux_core::ecs::components::Dead>(vendor);
-    begin_barter(&mut world, vendor).unwrap();
+    begin_barter(&mut world, vendor, 0).unwrap();
     let view = snapshot(&world).unwrap();
     assert_eq!(
         view.vendor_gold,

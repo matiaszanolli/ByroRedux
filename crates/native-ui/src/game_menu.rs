@@ -262,7 +262,7 @@ fn draw_barter_page(
                   gold: u32,
                   items: &[BarterItemView],
                   salt: &str,
-                  action: fn(u32) -> BarterAction,
+                  buy: bool,
                   outputs: &mut PageOutputs| {
         ui.vertical(|ui| {
             ui.label(RichText::new(format!("{title} — {gold} {}", labels.text("gold"))).strong());
@@ -283,7 +283,12 @@ fn draw_barter_page(
                             labels.text("gold")
                         );
                         if ui.selectable_label(false, label).clicked() {
-                            outputs.barter_actions.push(action(item.form_id));
+                            let action = match item.stack {
+                                Some((index, stack)) => BarterAction::TradeStack { buy, index, stack },
+                                None if buy => BarterAction::Buy { form_id: item.form_id },
+                                None => BarterAction::Sell { form_id: item.form_id },
+                            };
+                            outputs.barter_actions.push(action);
                         }
                     }
                 });
@@ -296,7 +301,7 @@ fn draw_barter_page(
             barter.vendor_gold,
             &barter.buy,
             "native_barter_buy",
-            |form_id| BarterAction::Buy { form_id },
+            true,
             outputs,
         );
         ui.separator();
@@ -306,7 +311,7 @@ fn draw_barter_page(
             barter.player_gold,
             &barter.sell,
             "native_barter_sell",
-            |form_id| BarterAction::Sell { form_id },
+            false,
             outputs,
         );
     });

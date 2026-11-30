@@ -352,7 +352,7 @@ impl App {
         // M48 Phase 1 — UI extent, the console's ui.open / ui.close, the registry.
         self.step_menus();
         let document_items_open = self.ui.menu_documents.iter().any(|document| {
-            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some()
+            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some()
         });
         let items_menu_open = document_items_open || self.ui.fo4_container.is_some();
         let mut snapshot = if self
@@ -1060,6 +1060,8 @@ impl App {
         self.step_oblivion_items(crate::menuxml_container::CONTAINER_CODE);
         self.step_fallout_inventory();
         self.step_fallout_container();
+        self.step_fallout_barter();
+        crate::systems::npc_dialogue::finish_service_dialogue_line(&self.world);
         self.present_barter_menu();
         self.present_crafting_menu();
         self.present_script_messages();
@@ -1136,12 +1138,16 @@ impl App {
     /// M47.2 — a script's `ShowBarterMenu`: the barter page replaces any
     /// open page (ending an open conversation, as the Inventory key does).
     fn present_barter_menu(&mut self) {
-        let Some(vendor) = byroredux_scripting::menus::take_barter_request(&self.world) else {
+        let Some(request) = byroredux_scripting::menus::take_barter_request(&self.world) else {
             return;
         };
         self.leave_open_dialogue();
-        match crate::barter::begin_barter(&mut self.world, vendor) {
+        self.close_menu_document(crate::menuxml_barter::BARTER_CODE);
+        match crate::barter::begin_barter(&mut self.world, request.vendor, request.discount) {
             Ok(()) => {
+                if self.open_fallout_barter() {
+                    return;
+                }
                 if let Some(ui) = self.debug_ui.as_mut() {
                     ui.open_barter_menu();
                     self.release_world_input_for_ui();

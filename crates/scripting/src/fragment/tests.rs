@@ -6400,7 +6400,7 @@ fn show_barter_menu_requests_the_vendor() {
             vendor: ActorRef::Object(ObjectRef::Property("::Vendor_var".into())),
         }],
     );
-    assert_eq!(crate::menus::take_barter_request(&world), Some(vendor));
+    assert_eq!(crate::menus::take_barter_request(&world), Some(crate::menus::BarterRequest { vendor, discount: 0 }));
     assert_eq!(crate::menus::take_barter_request(&world), None, "consumed once");
 }
 

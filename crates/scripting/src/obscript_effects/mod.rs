@@ -138,6 +138,7 @@ const CMD_PLACE_AT_ME: u16 = 0x1025;
 const CMD_RESET_AI: u16 = 0x11fa;
 const CMD_SAY: u16 = 0x1033;
 const CMD_SHOW_MESSAGE: u16 = 0x1059;
+const CMD_SHOW_BARTER_MENU: u16 = 0x1173;
 const CMD_START_CONVERSATION: u16 = 0x1056;
 const CMD_UNEQUIP_ITEM: u16 = 0x10ef;
 const CMD_PLAY_SOUND_3D: u16 = 0x10b2;
@@ -368,6 +369,7 @@ pub(crate) const EFFECT_COMMANDS: &[Command] = &[
     Command { id: CMD_SAY, games: Games::Any, needs_caller: true, handler: say },
     Command { id: CMD_SAY_TO, games: Games::Any, needs_caller: true, handler: say },
     Command { id: CMD_SHOW_MESSAGE, games: Games::Fallout, needs_caller: false, handler: show_message },
+    Command { id: CMD_SHOW_BARTER_MENU, games: Games::Fallout, needs_caller: true, handler: show_barter_menu },
     Command { id: CMD_START_CONVERSATION, games: Games::Any, needs_caller: true, handler: start_conversation },
     Command { id: CMD_UNEQUIP_ITEM, games: Games::Any, needs_caller: true, handler: unequip_item },
     Command { id: CMD_PLAY_SOUND_3D, games: Games::Any, needs_caller: true, handler: play_sound_3d },

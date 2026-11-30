@@ -79,6 +79,7 @@ mod menu_xml_input;
 mod menu_drivers;
 mod book_menu;
 mod menuxml_dialogue;
+mod menuxml_barter;
 mod menuxml_container;
 mod menuxml_inventory;
 mod menuxml_oblivion_items;
@@ -1387,6 +1388,8 @@ impl App {
                     container.route(&mut document.renderer, &event)
                 } else if let Some(quantity) = document.item_quantity.as_mut() {
                     quantity.route(&mut document.renderer, &event)
+                } else if let Some(barter) = document.fallout_barter.as_mut() {
+                    barter.route(&mut document.renderer, &event)
                 } else {
                     crate::menu_xml_input::route(&mut document.renderer, &event)
                 };

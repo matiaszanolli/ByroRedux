@@ -260,7 +260,8 @@ impl App {
                 .world
                 .try_resource::<crate::notifications::MessageBoxQueue>()
                 .is_some_and(|boxes| !boxes.0.is_empty()),
-            barter_open: self.world.try_resource::<crate::barter::ActiveBarter>().is_some_and(|barter| barter.is_open()),
+            barter_open: !self.ui.menu_documents.iter().any(|document| document.fallout_barter.is_some())
+                && self.world.try_resource::<crate::barter::ActiveBarter>().is_some_and(|barter| barter.is_open()),
             overlay: ui.is_some_and(|ui| ui.visible),
             loading: self.loading_screen.active(),
             hud_document: self.ui.hud.as_ref().map(|hud| hud.document_path().to_owned()),
@@ -503,6 +504,7 @@ impl App {
             MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_quantity::QUANTITY_CODE) => {
                 self.close_menu_document(crate::menuxml_quantity::QUANTITY_CODE);
             }
+            MenuSurface::MenuXml { .. } if entry.code == Some(crate::menuxml_barter::BARTER_CODE) => self.close_fallout_barter(),
             MenuSurface::MenuXml { .. } => return Err(format!("ui.close: {name} is the MenuXml HUD; hide it with hud.off")),
             MenuSurface::Absent => {
                 if let Some(mut requests) = self.world.try_resource_mut::<MenuRequests>() {

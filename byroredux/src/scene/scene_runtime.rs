@@ -225,10 +225,10 @@ pub(crate) fn populate_scene_runtime(
     if archetypes > 0 {
         log::info!("Installed subgraph table: {archetypes} animation archetype keywords");
     }
-    // M47.2 — vendor factions and barter prices, for ShowBarterMenu.
+    // Vendor stock and prices for ShowBarterMenu.
     let vendors = crate::barter::install_barter_rules(world, index);
     if vendors > 0 {
-        log::info!("Installed barter rules: {vendors} vendor factions");
+        log::info!("Installed barter rules: {vendors} vendors");
     }
     // M47.2 — every quest's VMAD, for quest-script bodies inlined into
     // INFO and scene fragments.

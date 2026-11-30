@@ -457,6 +457,7 @@ fn apply_selection(world: &World, npc: EntityId, topic: NpcDialogueTopic, record
     if let Some(mut surface) = world.try_resource_mut::<DialogueSurfaceState>() {
         surface.serial += 1;
         surface.npc = Some(npc);
+        surface.line_end_ran = false;
         // #5367 Phase L — a Goodbye line closes the conversation when its
         // presentation finishes (voice duration when Phase V resolved
         // it, the subtitle estimate otherwise).
@@ -528,12 +529,40 @@ fn speak_info_begin_fragment(world: &World, topic: &NpcDialogueTopic, speaker: E
 /// another selection replaces it ([`apply_selection`]) and when the
 /// conversation surface closes ([`end_open_conversation`]).
 fn speak_info_end_fragment(world: &World, topic: &NpcDialogueTopic, speaker: EntityId) {
+    if let Some(mut surface) = world.try_resource_mut::<DialogueSurfaceState>()
+        && surface.npc == Some(speaker)
+    {
+        if surface.line_end_ran {
+            return;
+        }
+        surface.line_end_ran = true;
+    }
     run_spoken_result_script(world, topic, speaker, false);
     let Some((effects, context, vmad)) = spoken_fragment_effects(world, topic.info_form_id, false)
     else {
         return;
     };
     dispatch_spoken_fragment(world, &effects, context, vmad.as_ref(), speaker);
+}
+
+/// Service replies run their End script or fragment when the line finishes.
+/// Topic replacement and conversation close share the same one-shot gate.
+pub(crate) fn finish_service_dialogue_line(world: &World) {
+    use byroredux_core::ecs::resources::menu_registry::{MenuGame, MenuRegistry};
+    let Some((speaker, end)) = world.try_resource::<DialogueSurfaceState>().and_then(|surface| {
+        if surface.line_end_ran { return None; }
+        Some((surface.npc?, surface.line_ends_at?))
+    }) else { return };
+    let now = world.try_resource::<byroredux_core::ecs::resources::TotalTime>().map_or(0.0, |time| time.0);
+    if now < end {
+        return;
+    }
+    let game = world.try_resource::<MenuRegistry>().map(|registry| registry.game());
+    if let Some(topic) = world.get::<NpcDialogueTopic>(speaker).and_then(|topic| {
+        (game == Some(MenuGame::Fallout3NV)).then(|| topic.clone())
+    }) {
+        speak_info_end_fragment(world, &topic, speaker);
+    }
 }
 
 /// M47.3 — the Oblivion / FO3 / FNV form of a spoken line's script: the
@@ -1203,6 +1232,53 @@ mod voice_lifetime_source_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallout_dialogue_end_opens_barter_once_when_the_line_finishes() {
+        use byroredux_core::ecs::components::FormIdComponent;
+        use byroredux_core::ecs::resources::{TotalTime, menu_registry::{MenuGame, MenuRegistry}};
+        use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
+        use byroredux_plugin::esm::{reader::GameKind, records::ScriptRecord};
+        use byroredux_scripting::menus::{BarterRequest, PendingBarterMenu, take_barter_request};
+        use std::sync::Arc;
+
+        let mut world = World::new();
+        world.register::<FormIdComponent>();
+        world.register::<NpcDialogueTopic>();
+        world.insert_resource(DialogueSurfaceState::default());
+        world.insert_resource(MenuRegistry::new(MenuGame::Fallout3NV));
+        world.insert_resource(PendingBarterMenu::default());
+        world.insert_resource(byroredux_scripting::ScriptGame(GameKind::Fallout3NV));
+        world.insert_resource(TotalTime(1.0));
+        let speaker = world.spawn();
+        let mut pool = FormIdPool::new();
+        let form = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(0x234) });
+        world.insert_resource(pool);
+        world.insert(speaker, FormIdComponent(form));
+        let record = DialRecord { form_id: 1, infos: vec![InfoRecord {
+            form_id: 2,
+            // The no-argument ShowBarterMenu statement in a Fallout INFO End result.
+            result_script_end: Some(Arc::new(ScriptRecord { compiled: vec![0x73, 0x11, 2, 0, 0, 0], ..Default::default() })),
+            ..Default::default()
+        }], ..Default::default() };
+        let mut index = EsmIndex::default();
+        index.dialogues.insert(record.form_id, record.clone());
+        world.insert_resource(LoadedCellIndex(Arc::new(index)));
+        apply_selection(&world, speaker, NpcDialogueTopic {
+            topic_form_id: 1, topic_editor_id: String::new(), topic_name: String::new(), info_form_id: 2,
+            owning_quest: None, speaker_text: "Take a look.".into(), response_number: 1, emotion_type: 0,
+            topics: Vec::new(), goodbye: false, choices: false,
+        }, &record);
+
+        finish_service_dialogue_line(&world);
+        assert_eq!(take_barter_request(&world), None);
+        world.resource_mut::<TotalTime>().0 = 100.0;
+        finish_service_dialogue_line(&world);
+        assert_eq!(take_barter_request(&world), Some(BarterRequest { vendor: speaker, discount: 0 }));
+        finish_service_dialogue_line(&world);
+        end_open_conversation(&world);
+        assert_eq!(take_barter_request(&world), None);
+    }
 
     /// The dialogue page names its speaker: the `FULL` of the placement's base `NPC_`.
     #[test]

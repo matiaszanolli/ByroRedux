@@ -185,6 +185,16 @@ pub(super) fn show_message(world: &World, _fallout: bool, cmd: u16, args: &[ObSc
     finish_effects(world, cmd, context, caller, &bind, effects)
 }
 
+pub(super) fn show_barter_menu(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], context: &Context) -> Action {
+    let Some((caller, vendor)) = live_caller(world, context) else { return Action::Declined };
+    let discount = num(args, 0) as i32;
+    if !(-100..=100).contains(&discount) {
+        return Action::Declined;
+    }
+    crate::menus::request_barter_with_discount(world, vendor, discount);
+    Action::Done { value: None, effect: format!("ShowBarterMenu {caller:08X} ({discount}%)") }
+}
+
 // `StartConversation <target> [topic]` ("force a conversation ... starting with a specified
 // topic", and "set the player as the TargetActor" to force-greet): the actor walks up to the
 // player and opens the topic, through the force-greet the dialogue runtime already has. A
