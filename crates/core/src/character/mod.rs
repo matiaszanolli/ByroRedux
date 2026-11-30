@@ -150,7 +150,7 @@ pub use fallout::{
 pub use leveling::{LevelReward, LevelingModel};
 pub use profile::{
     BarterModel, CharacterRulesProfile, NpcHealthCurve, NpcStatModel, OverEncumberedRule,
-    PerkEntryPointDialect,
+    PerkEntryPointDialect, PriceFactorBarter, SkillLineBarter,
 };
 pub use regen::{
     magicka_regen_per_sec, pool_regen_tick_system, PoolRegenAccumulator, PoolRegenConfig,

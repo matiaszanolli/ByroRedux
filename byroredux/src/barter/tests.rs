@@ -312,25 +312,41 @@ fn barter_trades_with_an_unloaded_merchant_chest_and_parks_its_stock() {
 #[test]
 fn barter_rules_follow_the_profile_not_the_game() {
     let mut world = World::new();
+    let avif = |editor_id: &str| byroredux_plugin::esm::records::AvifRecord {
+        form_id: 0x2B,
+        editor_id: editor_id.into(),
+        ..Default::default()
+    };
+    // The Skyrim row on a Fallout 3 / NV master: the Speechcraft price factor, none of the skill lines.
     let mut skyrim_profile = EsmIndex {
         game: GameKind::Fallout3NV,
         character_rules: CharacterRulesProfile::SKYRIM,
         ..Default::default()
     };
-    // The Skyrim row prices off the Speechcraft AVIF.
-    skyrim_profile.actor_values.insert(
-        0x2B,
-        byroredux_plugin::esm::records::AvifRecord {
-            form_id: 0x2B,
-            editor_id: "Speechcraft".into(),
-            ..Default::default()
-        },
-    );
+    skyrim_profile.actor_values.insert(0x2B, avif("Speechcraft"));
     install_barter_rules(&mut world, &skyrim_profile);
-    assert!(world.try_resource::<BarterRules>().is_some());
-    let no_row = EsmIndex {
+    {
+        let rules = world.resource::<BarterRules>();
+        assert!(rules.fallout.is_none(), "the price path is the row's, not the game's");
+        assert_eq!(rules.buy_minimum, 1);
+    }
+    // The New Vegas row on a Skyrim master: the skill lines, without Skyrim's one-gold minimum.
+    let mut fallout_profile = EsmIndex {
         game: GameKind::Skyrim,
         character_rules: CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+        ..Default::default()
+    };
+    fallout_profile.actor_values.insert(0x2B, avif("Barter"));
+    install_barter_rules(&mut world, &fallout_profile);
+    {
+        let rules = world.resource::<BarterRules>();
+        assert!(rules.fallout.is_some(), "the price path is the row's, not the game's");
+        assert_eq!(rules.buy_minimum, 0);
+    }
+    // A row with no sourced model installs nothing, whatever the game.
+    let no_row = EsmIndex {
+        game: GameKind::Fallout3NV,
+        character_rules: CharacterRulesProfile::NONE,
         ..Default::default()
     };
     install_barter_rules(&mut world, &no_row);

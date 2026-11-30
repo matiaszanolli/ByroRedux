@@ -6,6 +6,7 @@
 //! games, so the parser translates its header once into this profile and all
 //! downstream character consumers read the same table.
 
+use super::gmst::{finite_or, non_negative_or};
 use super::{
     fallout3_ruleset_with_gmst, fallout4_ruleset_with_gmst, falloutnv_ruleset_with_gmst, skyrim_ruleset, CharacterRuleset, CrimeModel,
     SkillSet, SpellCastModel, StanceModel, VatsModel, ArmorModel, ArmorRatingModel, BlockModel, BowModel, FallModel,
@@ -193,10 +194,20 @@ impl PerkEntryPointDialect {
     }
 }
 
-/// A game's barter price model (#5921): the executable defaults the
-/// masters' GMSTs override, by setting name.
+/// A game's barter price model (#5921, #7550): which rules price a trade, with the executable defaults
+/// the masters' GMSTs override. A consumer takes its price path from this, never from the game.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BarterModel {
+pub enum BarterModel {
+    /// Skyrim and Fallout 4: one price factor over the skill, with merchant factions.
+    PriceFactor(PriceFactorBarter),
+    /// Fallout 3 and New Vegas: separate buy and sell lines over the skill, values scaled by item
+    /// condition, and stock named by the vendor reference's `XMRC`.
+    SkillLines(SkillLineBarter),
+}
+
+/// The Skyrim / Fallout 4 price factor's defaults, by setting name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PriceFactorBarter {
     /// The AVIF editor id prices scale with.
     pub skill: &'static str,
     /// The skill value that reaches `barter_min`.
@@ -211,9 +222,78 @@ pub struct BarterModel {
     pub buy_floor: f32,
     /// `fBarterSellMax` default.
     pub sell_ceiling: f32,
+    /// The least a purchase costs.
+    pub minimum_price: u32,
     /// The (buy, sell) price perk entry points, where the game's perk
     /// entries are decoded.
     pub perk_hooks: Option<(u8, u8)>,
+}
+
+/// The Fallout 3 / New Vegas price lines' defaults.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkillLineBarter {
+    /// The AVIF editor id prices scale with, over 0..=100.
+    pub skill: &'static str,
+    /// `fBarterBuyBase` / `fBarterBuyMult`.
+    pub buy_base: f32,
+    pub buy_mult: f32,
+    /// `fBarterSellBase` / `fBarterSellMult`.
+    pub sell_base: f32,
+    pub sell_mult: f32,
+    /// `fItemConditionValueBase` / `Mult` / `Exp`: an item's value at a condition.
+    pub condition_base: f32,
+    pub condition_mult: f32,
+    pub condition_exponent: f32,
+}
+
+impl SkillLineBarter {
+    /// Fallout 3 and New Vegas price alike.
+    pub const FALLOUT: Self = Self {
+        skill: "Barter",
+        buy_base: 1.55,
+        buy_mult: -0.45,
+        sell_base: 0.45,
+        sell_mult: 0.45,
+        condition_base: 0.0,
+        condition_mult: 0.0316,
+        condition_exponent: 1.5,
+    };
+}
+
+impl BarterModel {
+    /// The AVIF editor id prices scale with.
+    #[must_use]
+    pub const fn skill(self) -> &'static str {
+        match self {
+            Self::PriceFactor(model) => model.skill,
+            Self::SkillLines(model) => model.skill,
+        }
+    }
+
+    /// The row with the load order's game settings over its defaults. A non-finite setting is ignored,
+    /// and so is a negative one where only the price lines' slopes and offsets may be negative.
+    #[must_use]
+    pub fn with_gmst(self, gmst: impl Fn(&str) -> Option<f32>) -> Self {
+        match self {
+            Self::PriceFactor(model) => Self::PriceFactor(PriceFactorBarter {
+                barter_max: non_negative_or(&gmst, "fBarterMax", model.barter_max),
+                barter_min: non_negative_or(&gmst, "fBarterMin", model.barter_min),
+                buy_floor: non_negative_or(&gmst, model.buy_floor_setting, model.buy_floor),
+                sell_ceiling: non_negative_or(&gmst, "fBarterSellMax", model.sell_ceiling),
+                ..model
+            }),
+            Self::SkillLines(model) => Self::SkillLines(SkillLineBarter {
+                buy_base: finite_or(&gmst, "fBarterBuyBase", model.buy_base),
+                buy_mult: finite_or(&gmst, "fBarterBuyMult", model.buy_mult),
+                sell_base: finite_or(&gmst, "fBarterSellBase", model.sell_base),
+                sell_mult: finite_or(&gmst, "fBarterSellMult", model.sell_mult),
+                condition_base: finite_or(&gmst, "fItemConditionValueBase", model.condition_base),
+                condition_mult: non_negative_or(&gmst, "fItemConditionValueMult", model.condition_mult),
+                condition_exponent: non_negative_or(&gmst, "fItemConditionValueExp", model.condition_exponent),
+                ..model
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -464,7 +544,7 @@ impl CharacterRulesProfile {
         // Fallout3.exe's setting table; the GECK says 10 s.
         essential_death_time_secs: Some(10.0),
         combat_distance: Some(128.0),
-        barter: None,
+        barter: Some(BarterModel::SkillLines(SkillLineBarter::FALLOUT)),
         perk_entry_points: PerkEntryPointDialect::Fallout3NV,
         add_perk_raises_rank: true,
         level_cap_raises: &[],
@@ -506,7 +586,7 @@ impl CharacterRulesProfile {
         // engine and the GECK page documents both.
         essential_death_time_secs: Some(10.0),
         combat_distance: Some(128.0),
-        barter: None,
+        barter: Some(BarterModel::SkillLines(SkillLineBarter::FALLOUT)),
         perk_entry_points: PerkEntryPointDialect::Fallout3NV,
         add_perk_raises_rank: true,
         // #6227 — each story add-on raises the cap by 5 (Fallout wiki *Level*:
@@ -550,7 +630,7 @@ impl CharacterRulesProfile {
         // SkyrimSE.exe's setting table.
         essential_death_time_secs: Some(30.0),
         combat_distance: Some(141.0),
-        barter: Some(BarterModel {
+        barter: Some(BarterModel::PriceFactor(PriceFactorBarter {
             skill: "Speechcraft",
             skill_scale: 100.0,
             // "skill levels over 100 have no effect".
@@ -562,8 +642,9 @@ impl CharacterRulesProfile {
             buy_floor_setting: "fBarterBuyMin",
             buy_floor: 1.05,
             sell_ceiling: 0.95,
+            minimum_price: 1,
             perk_hooks: Some((SKYRIM_MOD_BUY_PRICES, SKYRIM_MOD_SELL_PRICES)),
-        }),
+        })),
         perk_entry_points: PerkEntryPointDialect::Skyrim,
         add_perk_raises_rank: false,
         level_cap_raises: &[],
@@ -598,7 +679,7 @@ impl CharacterRulesProfile {
         // Fallout4.exe's setting table.
         essential_death_time_secs: Some(30.0),
         combat_distance: Some(141.0),
-        barter: Some(BarterModel {
+        barter: Some(BarterModel::PriceFactor(PriceFactorBarter {
             skill: "Charisma",
             skill_scale: 10.0,
             skill_cap: None,
@@ -611,8 +692,9 @@ impl CharacterRulesProfile {
             sell_ceiling: 0.95,
             // FO4's `wbEntryPointsEnum` carries Mod Buy Prices (8) and Mod Sell Prices (60) like Skyrim's;
             // barter does not compose them for FO4 yet.
+            minimum_price: 0,
             perk_hooks: None,
-        }),
+        })),
         perk_entry_points: PerkEntryPointDialect::Fallout4,
         add_perk_raises_rank: true,
         level_cap_raises: &[],
@@ -1022,13 +1104,13 @@ mod tests {
         let rows = [
             (CharacterRulesProfile::NONE, E::None, false, None, None, P::None),
             (CharacterRulesProfile::OBLIVION, E::None, false, Some(10.0), None, P::None),
-            (CharacterRulesProfile::FALLOUT3, E::SpeedMult, true, Some(10.0), None, P::Fallout3NV),
+            (CharacterRulesProfile::FALLOUT3, E::SpeedMult, true, Some(10.0), Some("Barter"), P::Fallout3NV),
             (
                 CharacterRulesProfile::FALLOUT_NEW_VEGAS,
                 E::SpeedMult,
                 true,
                 Some(10.0),
-                None,
+                Some("Barter"),
                 P::Fallout3NV,
             ),
             (
@@ -1048,13 +1130,44 @@ mod tests {
             assert_eq!(profile.over_encumbered(), encumbered, "{name}");
             assert_eq!(profile.awards_kill_experience(), kill_xp, "{name}");
             assert_eq!(profile.essential_death_time_secs(), death_time, "{name}");
-            assert_eq!(profile.barter().map(|b| b.skill), barter_skill, "{name}");
+            assert_eq!(profile.barter().map(BarterModel::skill), barter_skill, "{name}");
             assert_eq!(profile.perk_entry_points(), perks, "{name}");
         }
         // The price perk hooks exist only where the perk entries decode.
+        let price_factor = |profile: CharacterRulesProfile| match profile.barter() {
+            Some(BarterModel::PriceFactor(model)) => model,
+            other => panic!("{}: expected the price-factor model, got {other:?}", profile.name()),
+        };
+        let skyrim = price_factor(CharacterRulesProfile::SKYRIM);
+        assert_eq!((skyrim.perk_hooks, skyrim.minimum_price), (Some((8, 60)), 1));
+        let fallout4 = price_factor(CharacterRulesProfile::FALLOUT4);
+        assert_eq!((fallout4.perk_hooks, fallout4.minimum_price), (None, 0));
+        for profile in [CharacterRulesProfile::FALLOUT3, CharacterRulesProfile::FALLOUT_NEW_VEGAS] {
+            assert_eq!(profile.barter(), Some(BarterModel::SkillLines(SkillLineBarter::FALLOUT)));
+        }
+    }
+
+    /// #7550 — barter settings go through the shared GMST filters: a non-finite value, or a negative
+    /// one outside the price lines' slopes and offsets, leaves the row's default.
+    #[test]
+    fn barter_settings_ignore_values_the_prices_cannot_use() {
+        let lines = BarterModel::SkillLines(SkillLineBarter::FALLOUT);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(lines.with_gmst(|_| Some(bad)), lines);
+            let skyrim = CharacterRulesProfile::SKYRIM.barter().unwrap();
+            assert_eq!(skyrim.with_gmst(|_| Some(bad)), skyrim);
+        }
+        // A negative slope is authored data; a negative curve multiplier or exponent is not usable.
+        let Some(BarterModel::SkillLines(overlaid)) = Some(lines.with_gmst(|_| Some(-2.0))) else { panic!() };
+        assert_eq!((overlaid.buy_mult, overlaid.sell_mult), (-2.0, -2.0));
+        assert_eq!(
+            (overlaid.condition_mult, overlaid.condition_exponent),
+            (SkillLineBarter::FALLOUT.condition_mult, SkillLineBarter::FALLOUT.condition_exponent)
+        );
         let skyrim = CharacterRulesProfile::SKYRIM.barter().unwrap();
-        assert_eq!(skyrim.perk_hooks, Some((8, 60)));
-        assert_eq!(CharacterRulesProfile::FALLOUT4.barter().unwrap().perk_hooks, None);
+        assert_eq!(skyrim.with_gmst(|_| Some(-1.0)), skyrim);
+        let Some(BarterModel::PriceFactor(authored)) = Some(skyrim.with_gmst(|name| (name == "fBarterMax").then_some(3.3))) else { panic!() };
+        assert_eq!((authored.barter_max, authored.barter_min), (3.3, 1.4));
     }
 
     /// #6619 — only the games whose sources say so raise a held perk's rank on

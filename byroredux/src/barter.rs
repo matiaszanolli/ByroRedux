@@ -43,11 +43,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use byroredux_core::character::BarterModel;
 use byroredux_core::ecs::components::{FactionRanks, FormIdComponent, Inventory};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{Resource, World};
 use byroredux_core::form_id::FormIdPool;
-use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::{EsmIndex, VendorData};
 use byroredux_scripting::condition::{evaluate_function, ConditionFunction};
 
@@ -116,30 +116,33 @@ impl Resource for BarterRules {}
 
 impl BarterRules {
     fn from_index(index: &EsmIndex) -> Option<Self> {
-        // #5921 — the price model is the character profile's row: executable
-        // defaults, overridden by the masters' GMSTs.
-        let setting = |name: &str, default: f32| index.game_setting_float(name).unwrap_or(default);
+        // #5921 / #7550 — the price path and its numbers are the character profile's row: executable
+        // defaults, overridden by the masters' GMSTs. Nothing here asks which game is loaded.
+        let model = index
+            .character_rules
+            .barter()?
+            .with_gmst(|name| index.game_setting_float(name));
+        let (factor, lines) = match model {
+            BarterModel::PriceFactor(factor) => (Some(factor), None),
+            BarterModel::SkillLines(lines) => (None, Some(lines)),
+        };
         let cells = &index.cells;
         let placements = || cells.cells.values()
             .chain(cells.exterior_cells.values().flat_map(HashMap::values))
             .chain(cells.worldspace_persistent_cells.values())
             .flat_map(|cell| &cell.references);
-        let fallout = (index.game == GameKind::Fallout3NV).then(|| FalloutTrade {
+        let fallout = lines.map(|lines| FalloutTrade {
             stock: placements().filter_map(|placed| Some((placed.form_id, placed.merchant_container?))).collect(),
-            buy_base: setting("fBarterBuyBase", 1.55),
-            buy_mult: setting("fBarterBuyMult", -0.45),
-            sell_base: setting("fBarterSellBase", 0.45),
-            sell_mult: setting("fBarterSellMult", 0.45),
+            buy_base: lines.buy_base,
+            buy_mult: lines.buy_mult,
+            sell_base: lines.sell_base,
+            sell_mult: lines.sell_mult,
             condition_value: fallout::ConditionValue {
-                base: setting("fItemConditionValueBase", 0.0),
-                multiplier: setting("fItemConditionValueMult", 0.0316),
-                exponent: setting("fItemConditionValueExp", 1.5),
+                base: lines.condition_base,
+                multiplier: lines.condition_mult,
+                exponent: lines.condition_exponent,
             },
         });
-        let model = index.character_rules.barter();
-        if model.is_none() && fallout.is_none() {
-            return None;
-        }
         let vendors: HashMap<u32, VendorData> = index
             .factions
             .values()
@@ -164,16 +167,17 @@ impl BarterRules {
             .filter(|item| !item.common.keywords.is_empty())
             .map(|item| (item.form_id, item.common.keywords.clone()))
             .collect();
+        // The price-factor fields are unused on the skill-lines path.
         Some(Self {
-            skill: index.actor_value_form_id(model.map_or("Barter", |model| model.skill))?,
-            skill_scale: model.map_or(100.0, |model| model.skill_scale),
-            skill_cap: model.and_then(|model| model.skill_cap),
-            barter_max: model.map_or(1.0, |model| setting("fBarterMax", model.barter_max)),
-            barter_min: model.map_or(1.0, |model| setting("fBarterMin", model.barter_min)),
-            buy_floor: model.map_or(1.0, |model| setting(model.buy_floor_setting, model.buy_floor)),
-            buy_minimum: u32::from(index.game == GameKind::Skyrim),
-            sell_ceiling: model.map_or(1.0, |model| setting("fBarterSellMax", model.sell_ceiling)),
-            perk_hooks: model.and_then(|model| model.perk_hooks),
+            skill: index.actor_value_form_id(model.skill())?,
+            skill_scale: factor.map_or(100.0, |factor| factor.skill_scale),
+            skill_cap: factor.and_then(|factor| factor.skill_cap),
+            barter_max: factor.map_or(1.0, |factor| factor.barter_max),
+            barter_min: factor.map_or(1.0, |factor| factor.barter_min),
+            buy_floor: factor.map_or(1.0, |factor| factor.buy_floor),
+            buy_minimum: factor.map_or(0, |factor| factor.minimum_price),
+            sell_ceiling: factor.map_or(1.0, |factor| factor.sell_ceiling),
+            perk_hooks: factor.and_then(|factor| factor.perk_hooks),
             vendors,
             containers,
             lists,
