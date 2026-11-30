@@ -2,7 +2,13 @@
 //!
 //! Split out of `quest_scene.rs` (#6704); the rows, their order and their comments are unchanged.
 
-use byroredux_core::ecs::{Scheduler, Stage};
+use byroredux_core::ecs::{Scheduler, Stage, World};
+
+/// The stage-result pass that runs ahead of the quest ticks. It is the same system as the later
+/// pass, under its own name: the scheduler warns when a name is registered twice (#7558).
+fn obscript_stage_results_before_quest_ticks(world: &World, dt: f32) {
+    byroredux_scripting::obscript_results::obscript_stage_result_system(world, dt);
+}
 
 /// ObScript quest ticks and stage results.
 pub(super) fn register_obscript_quests_systems(scheduler: &mut Scheduler) {
@@ -10,10 +16,7 @@ pub(super) fn register_obscript_quests_systems(scheduler: &mut Scheduler) {
     // pass. Apply its result before GameMode reads the new stage with the
     // previous stage's timer. VCG01's Sit Up must get its timed interval
     // before the script assigns the package again for Bed Sit (#7457).
-    scheduler.add_exclusive(
-        Stage::Update,
-        byroredux_scripting::obscript_results::obscript_stage_result_system,
-    );
+    scheduler.add_exclusive(Stage::Update, obscript_stage_results_before_quest_ticks);
     // M47.3 — legacy ObScript quest scripts (Oblivion/FO3/FNV): run each
     // running quest's GameMode block on the vanilla 5 s cadence. Exclusive
     // beside `ambient_ai_package_system`: it drives `QuestStageState`
@@ -51,7 +54,7 @@ mod tests {
         assert_eq!(
             systems.iter().map(|name| name.rsplit("::").next().unwrap()).collect::<Vec<_>>(),
             [
-                "obscript_stage_result_system",
+                "obscript_stage_results_before_quest_ticks",
                 "obscript_quest_tick_system",
                 "obscript_quest_menu_mode_system",
                 "obscript_stage_result_system",

@@ -189,6 +189,22 @@ mod schedule_order {
     fn position_panics_on_a_name_the_schedule_does_not_hold() {
         BuiltSchedule::new().position("audio");
     }
+
+    /// #7558 — the scheduler warns on a repeated name to catch an accidental double registration, so a
+    /// deliberate second pass takes a name of its own and the boot log stays quiet.
+    #[test]
+    fn no_system_name_is_registered_twice() {
+        let report = super::build_scheduler().access_report();
+        let mut seen = std::collections::HashSet::new();
+        let repeated: Vec<&str> = report
+            .stages
+            .iter()
+            .flat_map(|stage| stage.systems.iter())
+            .map(|row| row.name.as_str())
+            .filter(|name| !seen.insert(*name))
+            .collect();
+        assert!(repeated.is_empty(), "registered twice under one name: {repeated:?}");
+    }
 }
 
 #[cfg(test)]

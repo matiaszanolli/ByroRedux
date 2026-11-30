@@ -1091,7 +1091,7 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   `.github/workflows/real-data-gates.yml` (#5088 `1377d3463`).
 - **Result scripts** (`obscript_results.rs`, `6db47b0e4`): the compiled streams a FO3/FNV/Oblivion `QUST` stage item and
   a dialogue `INFO` carry inline (`QuestStageLogEntry::result_script`, `result_script_begin`/`_end`).
-  `obscript_stage_result_system` (exclusive `Update`, registered **twice**: before `obscript_quest_tick_system`, so a
+  `obscript_stage_result_system` (exclusive `Update`, run **twice**: first as `obscript_stage_results_before_quest_ticks` (#7558), before `obscript_quest_tick_system`, so a
   stage set after last frame's pass applies its result before GameMode reads it, and after the tick and MenuMode
   systems; `f7da2b3d6`, `stage_results_run_before_and_after_the_quest_ticks`) polls the quest journal as
   its own subscriber, shared by both registrations so each result runs once (`OBSCRIPT_STAGE_QUEST_EVENT_SUBSCRIBER`, Dim 2), and runs every stage item whose conditions pass

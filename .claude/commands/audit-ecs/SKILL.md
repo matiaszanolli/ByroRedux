@@ -331,9 +331,10 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   `run_exclusive_named_runs_only_the_named_system`). It bypasses stage order and per-system timing, so any
   new caller must name a system with no same-frame producer/consumer dependency.
   `add_*` warns on duplicate names; `try_add_*` returns `Err(name)` across the flat name space (#312). One engine
-  system is registered twice under one name on purpose: `obscript_stage_result_system`, before and after the ObScript
-  quest ticks (`f7da2b3d6`, pinned by `stage_results_run_before_and_after_the_quest_ticks`); a `run_before` /
-  `run_after` constraint naming it would apply to both slots, and `BuiltSchedule::position` panics on it as ambiguous.
+  system function runs twice on purpose, before and after the ObScript quest ticks (`f7da2b3d6`, pinned by
+  `stage_results_run_before_and_after_the_quest_ticks`); the first pass is registered under its own name,
+  `obscript_stage_results_before_quest_ticks` (#7558). No two systems may share a name
+  (`no_system_name_is_registered_twice`).
 - Cross-stage sequencing (a consumer in an earlier stage than its producer) is invisible to the
   analyzer — see `/audit-concurrency` Dim 4 for the pinned cases and the by-hand rule. The same blind spot
   covers same-stage order against a one-frame marker: `HitEvent` producers (melee, NPC strike, force-greet,
