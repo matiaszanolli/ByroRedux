@@ -25,6 +25,7 @@ pub(crate) struct MenuDocument {
     pub(crate) signature: Option<u64>,
     /// Input bindings for the five visible slots of Oblivion's dialogue menu.
     pub(crate) oblivion_dialogue: Option<crate::oblivion_dialogue_ui::DialogueInput>,
+    pub(crate) oblivion_items: Option<crate::menuxml_oblivion_items::ItemsInput>,
     pub(crate) fallout_inventory: Option<crate::menuxml_inventory::InventoryInput>,
     pub(crate) fallout_container: Option<crate::menuxml_container::ContainerInput>,
     pub(crate) item_quantity: Option<crate::menuxml_quantity::QuantityInput>,
@@ -46,6 +47,9 @@ impl MenuDocument {
         document: String,
     ) -> Result<Self, String> {
         let (w, h) = match code {
+            crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
+            | crate::menuxml_quantity::QUANTITY_CODE
+                if assets.profile.menu.label == "Oblivion" => crate::menuxml_oblivion_items::CANVAS,
             crate::menuxml_inventory::INVENTORY_CODE => crate::menuxml_inventory::CANVAS,
             crate::menuxml_container::CONTAINER_CODE => crate::menuxml_container::CANVAS,
             crate::menuxml_quantity::QUANTITY_CODE => crate::menuxml_container::CANVAS,
@@ -63,7 +67,7 @@ impl MenuDocument {
     }
 
     fn with(code: u32, name: String, document: String, renderer: MenuRenderer, assets: HudAssets, texture: u32, (width, height): (u32, u32)) -> Self {
-        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, fallout_inventory: None, fallout_container: None, item_quantity: None, assets, texture, width, height, upload_buffer: Vec::new(), dirty: true }
+        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, assets, texture, width, height, upload_buffer: Vec::new(), dirty: true }
     }
 
     /// A document with no GPU texture, for the corpus tests.

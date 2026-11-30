@@ -81,6 +81,7 @@ mod book_menu;
 mod menuxml_dialogue;
 mod menuxml_container;
 mod menuxml_inventory;
+mod menuxml_oblivion_items;
 mod menuxml_quantity;
 mod menuxml_document;
 mod menuxml_rest;
@@ -1377,6 +1378,8 @@ impl App {
                 }
                 let handled = if let Some(dialogue) = document.oblivion_dialogue.as_mut() {
                     dialogue.route(&mut document.renderer, &event)
+                } else if let Some(items) = document.oblivion_items.as_mut() {
+                    items.route(&mut document.renderer, &event)
                 } else if let Some(inventory) = document.fallout_inventory.as_mut() {
                     inventory.route(&mut document.renderer, &event)
                 } else if let Some(container) = document.fallout_container.as_mut() {
@@ -1545,7 +1548,7 @@ impl App {
         self.leave_open_dialogue();
         crate::barter::end_barter(&mut self.world);
         crate::crafting::end_crafting(&self.world);
-        if self.open_fallout_inventory() {
+        if self.open_oblivion_inventory() || self.open_fallout_inventory() {
             if let Some(ui) = self.debug_ui.as_mut() {
                 ui.close_game_menu();
             }

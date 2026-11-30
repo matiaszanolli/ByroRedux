@@ -352,7 +352,7 @@ impl App {
         // M48 Phase 1 — UI extent, the console's ui.open / ui.close, the registry.
         self.step_menus();
         let document_items_open = self.ui.menu_documents.iter().any(|document| {
-            document.fallout_inventory.is_some() || document.fallout_container.is_some()
+            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some()
         });
         let items_menu_open = document_items_open;
         let mut snapshot = if self
@@ -1055,6 +1055,8 @@ impl App {
         self.step_dialogue_document();
         self.step_message_box();
         self.open_inventory_on_injected_press();
+        self.step_oblivion_items(crate::menuxml_inventory::INVENTORY_CODE);
+        self.step_oblivion_items(crate::menuxml_container::CONTAINER_CODE);
         self.step_fallout_inventory();
         self.step_fallout_container();
         self.present_barter_menu();

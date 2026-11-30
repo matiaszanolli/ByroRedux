@@ -317,7 +317,11 @@ impl App {
                 MenuRequest::Open(name) => self.open_menu(&name),
                 MenuRequest::Close(name, result) => self.close_menu(&name, result),
                 MenuRequest::OpenContainer(source) => {
-                    self.open_fallout_container(source);
+                    let game = self.world.try_resource::<MenuRegistry>().map(|registry| registry.game());
+                    match game {
+                        Some(MenuGame::Oblivion) => self.open_oblivion_container(source),
+                        _ => self.open_fallout_container(source),
+                    }
                     continue;
                 }
             };

@@ -67,6 +67,17 @@ pub(crate) struct PendingTransfer {
     pub(crate) stack: ItemStack,
 }
 
+impl PendingTransfer {
+    pub(crate) fn new(from_player: bool, index: InventoryIndex, stack: ItemStack) -> Self {
+        let side = if from_player {
+            Side::Player
+        } else {
+            Side::Source
+        };
+        Self { side, index, stack }
+    }
+}
+
 #[derive(Default)]
 struct Pane {
     items: Vec<InventoryItemView>,

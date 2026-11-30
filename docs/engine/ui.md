@@ -1162,6 +1162,18 @@ matrix. Skyrim SE covers 27 of 46 (23 movies, 3 fed, and 4 native pages includin
 New Vegas covers 10 of 49 (3 documents and 7 native pages including character creation).
 The unfed S1 / S2 menus are tracked on #7042.
 
+#### Oblivion inventory and containers
+
+Tab opens the installed `menus\main\inventory_menu.xml`. Activating an unlocked
+container or corpse opens `menus\container_menu.xml`. The driver instantiates the
+documents' row templates and supplies the lists, icons, stats, and selection from the
+live inventories. Click the authored tabs or use Left and Right to filter. Enter or a
+row click equips or uses the selected item in Inventory. In a container it transfers
+the selection, with an installed `menus\quantity_menu.xml` dialog for stacked items.
+The container's icons and Q switch between source and player storage. R takes all
+from the source. The Summitmist Manor gate covers inventory, partial transfer,
+quantity cancellation and quickload.
+
 #### Fallout 3 and New Vegas Items page
 
 Tab opens the installed `menus\main\inventory_menu.xml`. `menuxml_inventory` feeds its
