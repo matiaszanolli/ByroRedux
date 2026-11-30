@@ -52,6 +52,18 @@ const STALE_TAIL_LOD_FILES: &[&str] = &[
     r"meshes\landscape\lod\60.-32.-32.32.nif",
 ];
 
+/// #7553 — a required archive missing from a resolved data directory skips only outside the strict lane.
+#[test]
+fn a_missing_required_archive_fails_the_strict_lane() {
+    let path = std::env::temp_dir().join(format!("byroredux-absent-{}.bsa", std::process::id()));
+    let kind = Game::Oblivion.archive_kind();
+    assert!(common::open_required_archive("Oblivion", &path, kind, false).is_none());
+    let strict = std::panic::catch_unwind(|| {
+        common::open_required_archive("Oblivion", &path, Game::Oblivion.archive_kind(), true)
+    });
+    assert!(strict.is_err(), "the strict lane must not skip a missing required archive");
+}
+
 #[test]
 fn optional_oblivion_mesh_archives_skip_absent_and_reject_present_invalid_files() {
     let data_dir = std::env::temp_dir().join(format!(

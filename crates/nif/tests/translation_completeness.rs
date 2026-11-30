@@ -46,7 +46,7 @@ mod common;
 use byroredux_core::string::StringPool;
 use byroredux_nif::import::{import_nif_with_resolver, ImportedMesh, MeshResolver};
 use byroredux_nif::parse_nif;
-use common::{open_all_mesh_archives, open_ba2_by_name, open_mesh_archive, Game, MeshArchive};
+use common::{open_all_mesh_archives, open_mesh_archive, open_optional_ba2_by_name, Game, MeshArchive};
 use std::collections::{BTreeMap, VecDeque};
 
 /// Every game the cross-game completeness signal walks. Kept in lock-step
@@ -101,8 +101,12 @@ fn starfield_resolver() -> Option<ChainResolver> {
         "Starfield - MeshesPatch.ba2",
     ]
     .iter()
-    .filter_map(|name| open_ba2_by_name(Game::Starfield, name))
+    .filter_map(|name| open_optional_ba2_by_name(Game::Starfield, name))
     .collect();
+    if archives.is_empty() {
+        // #7553 — none of the geometry archives: report the primary as missing (a strict-lane failure).
+        let _ = open_mesh_archive(Game::Starfield);
+    }
     (!archives.is_empty()).then_some(ChainResolver { archives })
 }
 

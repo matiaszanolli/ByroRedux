@@ -333,13 +333,39 @@ impl MeshArchive {
 /// never a pass" rule (`docs/smoke-tests/README.md`, #3003).
 #[track_caller]
 pub fn require_game_data(env_var: &str, tried: &std::path::Path) {
-    if std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0") {
+    if strict_game_data() {
         panic!(
             "BYROREDUX_REQUIRE_GAME_DATA is set, but no game data was found: \
              {env_var} is unset (or names a non-directory) and the default \
              {tried:?} is not a directory"
         );
     }
+}
+
+/// Whether the strict real-data lane is on.
+fn strict_game_data() -> bool {
+    std::env::var("BYROREDUX_REQUIRE_GAME_DATA").is_ok_and(|v| v != "0")
+}
+
+/// Open an archive a gate cannot do without. Absent is a skip (`None`), or under the strict lane
+/// (`strict`) a failure: the data directory resolved, so the gate would otherwise go green without
+/// reading what it names (#7553). Present but unopenable always panics ([`open_present_archive`]).
+#[track_caller]
+pub fn open_required_archive(
+    label: &str,
+    path: &std::path::Path,
+    kind: ArchiveKind,
+    strict: bool,
+) -> Option<MeshArchive> {
+    if !path.is_file() {
+        assert!(
+            !strict,
+            "[{label}] BYROREDUX_REQUIRE_GAME_DATA is set, but a required archive is missing: {path:?}"
+        );
+        eprintln!("[{label}] skipping: {path:?} not found");
+        return None;
+    }
+    Some(open_present_archive(label, path, kind))
 }
 
 /// Resolve the data directory for a game, falling back to the default Steam
@@ -392,15 +418,12 @@ pub fn open_present_archive(label: &str, path: &std::path::Path, kind: ArchiveKi
 /// Open the primary mesh archive for a game if present. Picks BSA or BA2
 /// based on the game's `archive_kind`.
 ///
-/// `None` means absent only; present-but-unopenable panics ([`open_present_archive`]).
+/// `None` means absent only, and the strict lane fails instead ([`open_required_archive`]);
+/// present-but-unopenable panics ([`open_present_archive`]).
 pub fn open_mesh_archive(game: Game) -> Option<MeshArchive> {
     let data = game_data_dir(game)?;
     let archive_path = data.join(game.mesh_archive());
-    if !archive_path.is_file() {
-        eprintln!("[{}] skipping: {:?} not found", game.label(), archive_path);
-        return None;
-    }
-    Some(open_present_archive(game.label(), &archive_path, game.archive_kind()))
+    open_required_archive(game.label(), &archive_path, game.archive_kind(), strict_game_data())
 }
 
 /// Open **every** archive in [`Game::mesh_archives`], or `None` if any of
@@ -411,7 +434,8 @@ pub fn open_mesh_archive(game: Game) -> Option<MeshArchive> {
 /// isn't a smaller-but-valid sample — it reports every absent DLC's blocks
 /// as `PARSED shrank`, i.e. a parser regression that didn't happen. A host
 /// with only the base game skips the game instead, the same way it already
-/// skips a host with no game data at all.
+/// skips a host with no game data at all — so the strict lane fails on a
+/// missing archive here too (#7553).
 ///
 /// `None` is reserved for an absent file. An archive that is present but
 /// fails to `open` panics (#5232, the #4660 sibling rule): a BA2/BSA reader
@@ -423,17 +447,9 @@ pub fn open_all_mesh_archives(game: Game) -> Option<Vec<(&'static str, MeshArchi
     let mut opened = Vec::with_capacity(game.mesh_archives().len());
     for name in game.mesh_archives() {
         let path = data.join(name);
-        if !path.is_file() {
-            eprintln!(
-                "[{}] skipping: {:?} not found — the baseline corpus is all {} \
-                 archive(s) or nothing (#2334)",
-                game.label(),
-                path,
-                game.mesh_archives().len(),
-            );
-            return None;
-        }
-        opened.push((*name, open_present_archive(game.label(), &path, game.archive_kind())));
+        // The baseline corpus is every listed archive or nothing (#2334).
+        let archive = open_required_archive(game.label(), &path, game.archive_kind(), strict_game_data())?;
+        opened.push((*name, archive));
     }
     Some(opened)
 }
@@ -494,13 +510,15 @@ pub fn open_optional_mesh_archives_from(
     opened
 }
 
-/// Open an arbitrary BA2 archive by explicit filename within a game's data dir.
-/// Used by multi-archive tests (e.g. the 5-archive Starfield mesh sweep).
+/// Open a BA2 archive by filename within a game's data dir, for a sweep that
+/// tolerates the ones an install lacks (the per-archive rate gates, #3466; the
+/// Starfield `.mesh` resolver). Its caller must require at least one: absence
+/// is not reported to the strict lane here.
 ///
 /// `None` means absent only; present-but-unopenable panics (#5232, the
 /// #4660 sibling rule — an open failure here would otherwise make every
 /// caller's `continue` a silent skip-green).
-pub fn open_ba2_by_name(game: Game, archive_name: &str) -> Option<MeshArchive> {
+pub fn open_optional_ba2_by_name(game: Game, archive_name: &str) -> Option<MeshArchive> {
     let data = game_data_dir(game)?;
     let archive_path = data.join(archive_name);
     if !archive_path.is_file() {

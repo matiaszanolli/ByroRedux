@@ -18,7 +18,7 @@
 mod common;
 
 use common::{
-    open_all_mesh_archives, open_ba2_by_name, open_mesh_archive, open_optional_mesh_archives,
+    open_all_mesh_archives, open_mesh_archive, open_optional_ba2_by_name, open_optional_mesh_archives,
     parse_all_nifs_in_archive, Game, ParseStats,
 };
 
@@ -322,7 +322,7 @@ fn run_all_meshes_gate(game: Game, archives: &[ArchiveSpec]) {
     let mut walked = 0usize;
     let mut total_nifs = 0usize;
     for spec in archives {
-        let Some(archive) = open_ba2_by_name(game, spec.name) else {
+        let Some(archive) = open_optional_ba2_by_name(game, spec.name) else {
             eprintln!("[{}] skipping {}: not found", game.label(), spec.name);
             continue;
         };
@@ -376,7 +376,7 @@ fn run_all_meshes_gate(game: Game, archives: &[ArchiveSpec]) {
     );
 }
 
-/// Full Starfield mesh corpus — walks all 5 vanilla mesh archives so the
+/// Full Starfield mesh corpus — walks every listed mesh-bearing archive so the
 /// per-archive clean rates are each independently gated. The headline
 /// `parse_rate_starfield` test only covers Meshes01 (~35% of total NIFs).
 ///
