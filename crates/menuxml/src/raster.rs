@@ -105,6 +105,62 @@ impl Framebuffer {
         self.pixels[o + 3] = out_a.clamp(0, 255) as u8;
     }
 
+    /// Draw a projected, textured UI triangle using normalized texture coordinates.
+    /// Shared edges belong to just one triangle so transparent quads blend once.
+    pub fn blit_triangle(
+        &mut self,
+        tex: &Rgba8,
+        mut positions: [[f32; 2]; 3],
+        mut uv: [[f32; 2]; 3],
+        clip: Rect,
+    ) {
+        if tex.width == 0 || tex.height == 0 || !rect_finite(clip)
+            || !positions.iter().chain(&uv).flatten().all(|v| v.is_finite())
+        {
+            return;
+        }
+        let edge = |[ax, ay]: [f32; 2], [bx, by]: [f32; 2], [x, y]: [f32; 2]| {
+            (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+        };
+        let area = edge(positions[0], positions[1], positions[2]);
+        if !area.is_finite() || area.abs() <= f32::EPSILON {
+            return;
+        }
+        if area < 0.0 {
+            positions.swap(1, 2);
+            uv.swap(1, 2);
+        }
+        let span = |axis, clip_start: f32, clip_size: f32, limit| {
+            let [a, b, c]: [f32; 3] = positions.map(|p| p[axis]);
+            axis_span(a.min(b).min(c).max(clip_start), a.max(b).max(c).min(clip_start + clip_size), limit)
+        };
+        let cols = span(0, clip.x, clip.w, self.width);
+        let rows = span(1, clip.y, clip.h, self.height);
+        let [a, b, c] = positions;
+        let edges = [(b, c), (c, a), (a, b)];
+        let inclusive = edges.map(|(from, to)| {
+            to[1] < from[1] || (to[1] == from[1] && to[0] > from[0])
+        });
+        for y in rows {
+            for x in cols.clone() {
+                let point = [x as f32 + 0.5, y as f32 + 0.5];
+                let weights = edges.map(|(from, to)| edge(from, to, point));
+                if weights.iter().zip(inclusive).any(|(&w, include)| w < 0.0 || (w == 0.0 && !include)) {
+                    continue;
+                }
+                let coord = |axis| {
+                    weights.iter().zip(uv).map(|(&w, p)| w * p[axis]).sum::<f32>() / area.abs()
+                };
+                let tx = ((coord(0) * tex.width as f32) as u32).min(tex.width - 1);
+                let ty = ((coord(1) * tex.height as f32) as u32).min(tex.height - 1);
+                let offset = (ty as usize * tex.width as usize + tx as usize) * 4;
+                if let Some(&[r, g, b, a]) = tex.pixels.get(offset..).and_then(|p| p.first_chunk::<4>()) {
+                    self.blend(x, y, [r, g, b], a);
+                }
+            }
+        }
+    }
+
     /// Resolve the shared tint/alpha pair, or `None` when the whole draw
     /// fades to nothing (#4570 — one home for the style math that `blit`,
     /// `text_line` and `blit_sub` each used to repeat).

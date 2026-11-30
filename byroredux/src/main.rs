@@ -89,6 +89,7 @@ mod menuxml_rest;
 mod oblivion_dialogue_ui;
 mod oblivion_rest;
 mod menuxml_message;
+mod menuxml_loading;
 mod name_lookup;
 mod npc_spawn;
 mod ownership_sample;
@@ -106,7 +107,9 @@ mod scheduler_access_tests;
 mod scaleform_dialogue;
 mod scaleform_fo4_container;
 mod scaleform_items;
+mod scaleform_loading;
 mod scaleform_messagebox;
+mod scaleform_rest;
 mod scaleform_hud;
 mod settings_io;
 mod sf_smoke;
@@ -1430,6 +1433,13 @@ impl App {
             window_size,
             ui_size,
             |event| {
+                if let Some(movie) = self.ui.rest_movie.as_ref()
+                    && ui_manager.input_owner() == Some(movie.layer.as_str())
+                    && let Some(layer) = ui_manager.layer_mut(&movie.layer)
+                    && movie.route(layer, &event)
+                {
+                    return;
+                }
                 if let Some(movie) = self.ui.skyrim_items.as_mut()
                     && ui_manager.input_owner() == Some(movie.layer.as_str())
                     && let Some(layer) = ui_manager.layer_mut(&movie.layer)

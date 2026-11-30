@@ -348,6 +348,19 @@ impl App {
         if def.name == "ContainerMenu" && (game == MenuGame::Skyrim || crate::scaleform_fo4_container::supported(&self.world)) {
             return Err("ui.open: activate a container to open ContainerMenu".into());
         }
+        if def.name == NativeMenu::SleepWait.menu_name(game)
+            && matches!(game, MenuGame::Skyrim | MenuGame::Fallout3NV | MenuGame::Oblivion)
+        {
+            crate::oblivion_rest::request_wait(&self.world);
+            return Ok(format!("ui.open: {} requested", def.name));
+        }
+        if def.name == NativeMenu::Loading.menu_name(game) && matches!(game, MenuGame::Skyrim | MenuGame::Fallout3NV) {
+            return if self.loading_screen.active() {
+                Ok(format!("ui.open: {} owns the loading cover", def.name))
+            } else {
+                Err(format!("ui.open: {} opens during a cell transition or save load", def.name))
+            };
+        }
         let page = match (&def.target, &def.fallback) {
             (TargetSurface::Native(page), _) | (TargetSurface::MenuXml, TargetSurface::Native(page)) => Some(page.clone()),
             _ => None,
@@ -441,19 +454,30 @@ impl App {
             MenuResult::Accept => "accept",
             MenuResult::Cancel => "cancel",
         };
+        if self.loading_screen.active()
+            && (entry.name == crate::scaleform_loading::MENU || entry.code == Some(crate::menuxml_loading::CODE))
+        {
+            return Err(format!("ui.close: {name} is owned by the active transition"));
+        }
         let rest_surface = match &entry.surface {
             MenuSurface::Native { page } => {
                 page == NativeMenu::SleepWait.page() || page == NativeMenu::LevelUp.page()
             }
             MenuSurface::MenuXml { .. } => {
-                self.world.resource::<MenuRegistry>().game() == MenuGame::Oblivion
-                    && entry.code.is_some_and(crate::menuxml_rest::is_rest_document)
+                let game = self.world.resource::<MenuRegistry>().game();
+                entry.code.is_some_and(|code| crate::menuxml_rest::supports_document(game, code))
+            }
+            MenuSurface::Movie { .. } => {
+                self.ui.rest_movie.is_some() && entry.name == crate::scaleform_rest::MENU
             }
             _ => false,
         };
         if rest_surface {
             let action = match result {
-                MenuResult::Accept => byroredux_native_ui::RestAction::Confirm,
+                MenuResult::Accept => {
+                    self.sync_skyrim_rest_selection();
+                    byroredux_native_ui::RestAction::Confirm
+                }
                 MenuResult::Cancel => byroredux_native_ui::RestAction::Cancel,
             };
             let before = crate::oblivion_rest::snapshot(&self.world);

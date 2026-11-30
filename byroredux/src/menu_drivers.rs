@@ -89,7 +89,9 @@ impl App {
             document.close(ctx);
         }
         let native_page_open = self.debug_ui.as_ref().is_some_and(|ui| ui.game_menu_visible());
-        if self.ui.menu_documents.is_empty() && self.ui.dialogue_movie.is_none() && self.ui.message_box_movie.is_none() && !native_page_open {
+        if code != crate::menuxml_loading::CODE && self.ui.menu_documents.is_empty()
+            && self.ui.dialogue_movie.is_none() && self.ui.message_box_movie.is_none() && !native_page_open
+        {
             self.capture_world_input();
         }
         true
@@ -285,7 +287,7 @@ impl App {
 }
 
 /// The movies the engine feeds (S1): the HUD driver's, and the drivers above.
-const FED_MOVIES: [&str; 3] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu"];
+const FED_MOVIES: [&str; 5] = ["HUD Menu", "Dialogue Menu", "MessageBoxMenu", crate::scaleform_rest::MENU, crate::scaleform_loading::MENU];
 /// Documents fed on both MenuXml tracks, by `MenuMode` code.
 const FED_DOCUMENTS: [u32; 3] = [1004, crate::menuxml_message::MESSAGE_MENU_CODE, crate::menuxml_dialogue::DIALOGUE_MENU_CODE];
 /// The native pages the engine opens from a game action or the player (S3); barter needs the
@@ -343,12 +345,14 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: 
                 coverage.movie_fed += usize::from(FED_MOVIES.contains(&def.name.as_str()));
             }
             TargetSurface::MenuXml if FED_DOCUMENTS.contains(&code)
+                || crate::menuxml_rest::supports_document(registry.game(), code)
                 || (registry.game() == MenuGame::Fallout3NV && matches!(code,
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
-                    | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE))
-                || (registry.game() == MenuGame::Oblivion && (crate::menuxml_rest::is_rest_document(code) || matches!(code,
+                    | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE
+                    | crate::menuxml_loading::CODE))
+                || (registry.game() == MenuGame::Oblivion && matches!(code,
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
-                    | crate::menuxml_quantity::QUANTITY_CODE))) => coverage.document += 1,
+                    | crate::menuxml_quantity::QUANTITY_CODE)) => coverage.document += 1,
             target if page_opens(target) || page_opens(&def.fallback) => coverage.native += 1,
             _ if chargen && crate::chargen::ChargenScreen::MENU_CODES.contains(&code) => coverage.native += 1,
             _ => coverage.absent += 1,
@@ -366,11 +370,11 @@ mod tests {
     #[test]
     fn wave_one_menu_surface_coverage_is_the_published_one() {
         let skyrim = surface_coverage(&MenuRegistry::new(MenuGame::Skyrim), true, false);
-        assert_eq!(skyrim, SurfaceCoverage { movie: 26, movie_fed: 6, document: 0, native: 2, absent: 18 });
+        assert_eq!(skyrim, SurfaceCoverage { movie: 26, movie_fed: 8, document: 0, native: 2, absent: 18 });
         assert_eq!(skyrim.covered(), (28, 46));
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), true, false);
-        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 7, native: 6, absent: 36 });
-        assert_eq!(new_vegas.covered(), (13, 49));
+        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 9, native: 6, absent: 34 });
+        assert_eq!(new_vegas.covered(), (15, 49));
         // Oblivion also serves inventory, container and stack quantity on their documents.
         let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false, false);
         assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 8, native: 1, absent: 45 });

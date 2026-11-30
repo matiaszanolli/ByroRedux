@@ -383,11 +383,13 @@ impl MenuRegistry {
         // neither pauses the world it inspects (#5141) nor puts the game in menu mode, whatever
         // the console's own row says; it takes input.
         let overlay = matches!(&surface, MenuSurface::Native { page } if page == NativeMenu::Console.page());
-        let native_rest = matches!(&surface, MenuSurface::Native { page } if page == NativeMenu::SleepWait.page());
+        let rest = def.name == NativeMenu::SleepWait.menu_name(self.game)
+            && matches!(&surface, MenuSurface::Native { .. } | MenuSurface::Movie { .. });
         let (flags, basis) = if overlay {
             (MenuFlags::CLAIMS_INPUT, FlagsBasis::EngineDefault)
-        } else if native_rest && !def.flags.contains(MenuFlags::CLAIMS_INPUT) {
-            // The native rest page captures gameplay input while its controls are open.
+        } else if rest && !def.flags.contains(MenuFlags::CLAIMS_INPUT) {
+            // The rest controls capture input even without kUsesMenuContext in the
+            // Skyrim application menu's measured flags.
             (def.flags | MenuFlags::CLAIMS_INPUT, FlagsBasis::EngineDefault)
         } else {
             (def.flags, def.basis)

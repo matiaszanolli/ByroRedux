@@ -8,7 +8,7 @@
 //! the native code that fed it, setting the traits the document marks "set in code"
 //! (`menuxml_dialogue` for the dialogue menu, `menuxml_message` for script message boxes).
 
-use byroredux_menuxml::{MenuRenderer, ScreenTraits};
+use byroredux_menuxml::{Framebuffer, MenuRenderer, ScreenTraits};
 
 use crate::hud::HudAssets;
 
@@ -30,11 +30,12 @@ pub(crate) struct MenuDocument {
     pub(crate) fallout_container: Option<crate::menuxml_container::ContainerInput>,
     pub(crate) item_quantity: Option<crate::menuxml_quantity::QuantityInput>,
     pub(crate) fallout_barter: Option<crate::menuxml_barter::BarterInput>,
+    pub(crate) loading_spinner: Option<crate::menuxml_loading::Spinner>,
     assets: HudAssets,
     texture: u32,
     width: u32,
     height: u32,
-    upload_buffer: Vec<u8>,
+    upload_buffer: Framebuffer,
     dirty: bool,
 }
 
@@ -48,6 +49,11 @@ impl MenuDocument {
         document: String,
     ) -> Result<Self, String> {
         let (w, h) = match code {
+            crate::menuxml_rest::SLEEP_WAIT_CODE
+                if matches!(assets.profile.menu.label, "Fallout 3" | "Fallout: New Vegas") =>
+            {
+                crate::menuxml_rest::FALLOUT_CANVAS
+            }
             crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
             | crate::menuxml_quantity::QUANTITY_CODE
                 if assets.profile.menu.label == "Oblivion" => crate::menuxml_oblivion_items::CANVAS,
@@ -69,7 +75,7 @@ impl MenuDocument {
     }
 
     fn with(code: u32, name: String, document: String, renderer: MenuRenderer, assets: HudAssets, texture: u32, (width, height): (u32, u32)) -> Self {
-        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, fallout_barter: None, assets, texture, width, height, upload_buffer: Vec::new(), dirty: true }
+        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, fallout_barter: None, loading_spinner: None, assets, texture, width, height, upload_buffer: Framebuffer { width, height, pixels: Vec::new() }, dirty: true }
     }
 
     /// A document with no GPU texture, for the corpus tests.
@@ -103,15 +109,21 @@ impl MenuDocument {
 
     /// Rasterize and upload when something changed; the texture to composite either way.
     fn render_and_upload(&mut self, ctx: &mut byroredux_renderer::vulkan::context::VulkanContext) -> u32 {
+        let animate = self.loading_spinner.as_mut().is_some_and(crate::menuxml_loading::Spinner::tick);
         if self.dirty {
-            self.dirty = false;
-            let pixels = self.renderer.render_frame(&self.assets);
-            self.upload_buffer.clear();
-            self.upload_buffer.extend_from_slice(pixels);
+            self.renderer.render_frame(&self.assets);
+        }
+        if self.dirty || animate {
+            self.upload_buffer.pixels.clear();
+            self.upload_buffer.pixels.extend_from_slice(self.renderer.frame_pixels());
+            if let Some(spinner) = self.loading_spinner.as_mut() {
+                spinner.draw(&mut self.upload_buffer);
+            }
             let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
-            if let Err(error) = ctx.texture_registry.write_rgba_inplace(upload_ctx, self.texture, self.width, self.height, &self.upload_buffer) {
+            if let Err(error) = ctx.texture_registry.write_rgba_inplace(upload_ctx, self.texture, self.width, self.height, &self.upload_buffer.pixels) {
                 log::error!("{}: texture upload failed: {error:#}", self.document);
             }
+            self.dirty = false;
         }
         self.texture
     }
@@ -127,18 +139,14 @@ impl MenuDocument {
     }
 }
 
-/// Composite the open `documents` (in opening order, the last on top) over the UI overlay's
-/// `textures`, unless a video or loading screen `covered` the frame.
+/// Composite the visible documents in opening order over the UI overlay.
 pub(crate) fn composite(
     documents: &mut [MenuDocument],
     ctx: &mut byroredux_renderer::vulkan::context::VulkanContext,
-    covered: bool,
+    visible: impl Fn(&MenuDocument) -> bool,
     textures: &mut Vec<u32>,
 ) {
-    if covered {
-        return;
-    }
-    for document in documents {
+    for document in documents.iter_mut().filter(|document| visible(document)) {
         textures.push(document.render_and_upload(ctx));
     }
 }

@@ -350,6 +350,8 @@ impl App {
             }
         self.present_modal_pages();
         // M48 Phase 1 — UI extent, the console's ui.open / ui.close, the registry.
+        self.step_loading_movie();
+        self.step_loading_document();
         self.step_menus();
         let document_items_open = self.ui.menu_documents.iter().any(|document| {
             document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some()
@@ -394,8 +396,12 @@ impl App {
             strip_gameplay_hud(&mut snapshot, &mut self.ui.objective_hud_cache);
         }
         self.debug_ui_refresh_entities = false;
-        snapshot.game.loading_tip = self.loading_screen.tip().map(str::to_owned);
-        if snapshot.game.loading_tip.is_some() || items_menu_open {
+        if !self.ui.loading_movie.as_ref().is_some_and(|movie| movie.ready)
+            && !self.ui.menu_documents.iter().any(|doc| doc.code == crate::menuxml_loading::CODE)
+        {
+            snapshot.game.loading_tip = self.loading_screen.tip().map(str::to_owned);
+        }
+        if self.loading_screen.active() || items_menu_open {
             strip_gameplay_hud(&mut snapshot, &mut self.ui.objective_hud_cache);
             snapshot.game.interaction_prompt = None;
         }
@@ -638,20 +644,24 @@ impl App {
             // (M48.4) owns the overlay when live; otherwise this is the
             // Ruffle SWF player.
             let ui_t0 = Instant::now();
+            let loading = self.loading_screen.active();
+            let loading_layer = self.ui.loading_movie.as_ref().map(|movie| movie.layer.as_str());
             let mut ui_textures: Vec<u32> = if let Some(movie) = self.video.tick(ctx, &self.world) {
                 vec![movie]
-            } else if self.loading_screen.active() {
+            } else if loading && loading_layer.is_none() {
                 self.loading_screen.texture().into_iter().collect()
-            } else if document_items_open {
+            } else if !loading && document_items_open {
                 Vec::new()
-            } else if let Some(hud) = self.ui.hud.as_mut() {
-                // Read the control resource here: the copy is cheap and
-                // keeps the tick function parameter-clean.
+            } else if !loading && self.ui.hud.is_some() {
+                // Read the control resource before mutably borrowing the
+                // HUD renderer (disjoint-field borrows, but the resource
+                // read is cheap and keeps the tick function parameter-clean).
                 let control = self
                     .world
                     .try_resource::<crate::hud::HudControl>()
                     .map(|control| *control)
                     .unwrap_or_default();
+                let hud = self.ui.hud.as_mut().expect("is_some checked above");
                 tick_hud_overlay(hud, &self.world, ctx, frame.cam_forward, &control)
                     .into_iter()
                     .collect()
@@ -661,8 +671,9 @@ impl App {
                     ctx,
                     &mut self.ui.manager,
                     frame.cam_forward,
-                    self.ui.scaleform_hud.as_mut(),
+                    self.ui.scaleform_hud.as_mut().filter(|_| !loading),
                     UiOverlayState {
+                        only_layer: loading_layer,
                         hide_gameplay_hud: items_menu_open,
                         dropped_host_calls: &mut self.ui.dropped_host_calls,
                         host_reports: &mut self.ui.host_reports,
@@ -673,8 +684,13 @@ impl App {
                 )
             };
             // M48 GUI-PAGE-004 — the dialogue document (S2) composites over the HUD / movies.
-            let covered = self.video.active() || self.loading_screen.active();
-            crate::menuxml_document::composite(&mut self.ui.menu_documents, ctx, covered, &mut ui_textures);
+            let video = self.video.active();
+            crate::menuxml_document::composite(
+                &mut self.ui.menu_documents,
+                ctx,
+                |document| !video && (!loading || document.code == crate::menuxml_loading::CODE),
+                &mut ui_textures,
+            );
             if is_benching {
                 self.bench.ui_ns += ui_t0.elapsed().as_nanos() as u64;
             }
@@ -1183,7 +1199,9 @@ impl App {
         if self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::mod_configuration_visible) {
             return;
         }
-        if self.ui.menu_documents.iter().any(|document| crate::menuxml_rest::is_rest_document(document.code)) {
+        if self.ui.rest_movie.is_some()
+            || self.ui.menu_documents.iter().any(|document| crate::menuxml_rest::is_rest_document(document.code))
+        {
             return;
         }
         // M48 Q1 — the game's own message box surface when it has one (Skyrim's movie, FO3 / FNV's
@@ -1475,6 +1493,7 @@ fn collect_and_prepare_groundcover(
 /// The Scaleform overlay's latches and diagnostic sets, as disjoint borrows
 /// of `App`'s fields.
 struct UiOverlayState<'a> {
+    only_layer: Option<&'a str>,
     hide_gameplay_hud: bool,
     dropped_host_calls: &'a mut std::collections::HashMap<String, (u64, String)>,
     host_reports: &'a mut std::collections::HashMap<String, (String, byroredux_ui::HostCallReport)>,
@@ -1596,7 +1615,11 @@ fn tick_ui_overlay(
         .map(|d| d.0 as f64)
         .unwrap_or(1.0 / 60.0);
     let (ui_w, ui_h) = (manager.width, manager.height);
-    manager.tick(dt);
+    if let Some(menu) = ui_state.only_layer {
+        manager.tick_layer(menu, dt);
+    } else {
+        manager.tick(dt);
+    }
     // A closed movie's latch goes with it.
     ui_state
         .dropped_host_calls
@@ -1605,7 +1628,9 @@ fn tick_ui_overlay(
     ui_state.host_reports.retain(|menu, _| manager.layer(menu).is_some());
     let mut reports_changed = reports_before != ui_state.host_reports.len();
 
-    for ui in manager.layers_mut() {
+    for ui in manager.layers_mut().iter_mut().filter(|layer| {
+        ui_state.only_layer.is_none_or(|name| layer.menu_name() == name)
+    }) {
         // Consume what the menu asked of the host (#2714). The bridge
         // is drain-based by design and had no consumer outside its own
         // tests, so every ActionScript call was retained for the life
@@ -1727,7 +1752,9 @@ fn tick_ui_overlay(
 
     let hud_menu = scaleform_hud.as_ref().map(|driver| driver.menu());
     for ui in manager.layers_mut() {
-        if ui_state.hide_gameplay_hud && hud_menu == Some(ui.menu_name()) {
+        if ui_state.only_layer.is_some_and(|name| ui.menu_name() != name)
+            || (ui_state.hide_gameplay_hud && hud_menu == Some(ui.menu_name()))
+        {
             continue;
         }
         let texture = ui.texture();

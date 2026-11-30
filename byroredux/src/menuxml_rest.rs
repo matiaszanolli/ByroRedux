@@ -1,19 +1,35 @@
-//! Oblivion's installed sleep/wait and level-up documents (GUI-XML-004).
+//! Installed sleep/wait documents for Oblivion, Fallout 3 and New Vegas, and
+//! Oblivion's level-up document (GUI-XML-004).
 
 use std::hash::{Hash, Hasher};
 
 use byroredux_core::ecs::resources::menu_registry::MenuGame;
 use byroredux_menuxml::{MenuRenderer, TileHit};
 use byroredux_native_ui::{GameMenuPage, RestAction, RestView};
-use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiNamedKey};
+use byroredux_ui::{UiInputEvent, UiLogicalKey, UiMouseButton, UiMouseWheelDelta, UiNamedKey};
 
+use crate::components::GameTimeRes;
 use crate::menuxml_document::MenuDocument;
 
 pub(crate) const SLEEP_WAIT_CODE: u32 = 1012;
 pub(crate) const LEVEL_UP_CODE: u32 = 1027;
+pub(crate) const FALLOUT_CANVAS: (u32, u32) = (1280, 720);
+
+const FALLOUT_SCROLLBAR: &str = "SWM_Scrollbar";
+const FALLOUT_MARKER: &str = "scrollbar_horiz_marker";
+const FALLOUT_CONFIRM: &str = "SWM_WaitButton";
+const FALLOUT_CANCEL: &str = "SWM_CancelButton";
 
 pub(crate) const fn is_rest_document(code: u32) -> bool {
     matches!(code, SLEEP_WAIT_CODE | LEVEL_UP_CODE)
+}
+
+pub(crate) const fn supports_document(game: MenuGame, code: u32) -> bool {
+    match game {
+        MenuGame::Oblivion => is_rest_document(code),
+        MenuGame::Fallout3NV => code == SLEEP_WAIT_CODE,
+        _ => false,
+    }
 }
 
 fn row_name(code: usize) -> String {
@@ -49,6 +65,32 @@ fn prepare_duration(document: &mut MenuDocument) -> Result<(), String> {
     // generic percentage trait divides by `max`. Use zero-based ticks.
     renderer.set_override("sleep_scroll", "user1", 0.0);
     renderer.set_override("sleep_scroll", "user2", 23.0);
+    Ok(())
+}
+
+fn prepare_fallout_duration(document: &mut MenuDocument) -> Result<(), String> {
+    require_tiles(
+        document,
+        &[
+            FALLOUT_SCROLLBAR,
+            FALLOUT_MARKER,
+            FALLOUT_CONFIRM,
+            FALLOUT_CANCEL,
+            "SWM_HowManyText",
+            "SWM_HoursChosen",
+            "SWM_CurrentTime",
+            "scrollbar_horiz_page_left",
+            "scrollbar_horiz_page_right",
+        ],
+    )?;
+    let renderer = &mut document.renderer;
+    renderer.set_default_font(1);
+    // The prefab selects the host-fed index when _SetInCode is set.
+    renderer.set_override(FALLOUT_SCROLLBAR, "_SetInCode", 1.0);
+    for (button, key) in [(FALLOUT_CONFIRM, "W"), (FALLOUT_CANCEL, "E")] {
+        renderer.set_override(button, "target", 2.0);
+        renderer.set_override_str(button, "_PCButtonText", key);
+    }
     Ok(())
 }
 
@@ -124,12 +166,48 @@ fn feed(
     }
 }
 
+fn feed_fallout_duration(
+    document: &mut MenuDocument,
+    sleeping: bool,
+    hours: u8,
+    clock: Option<GameTimeRes>,
+    labels: &byroredux_core::ui_labels::UiLabels,
+) {
+    let minute = clock.map(|clock| (clock.hour * 60.0).floor() as u32);
+    let verb = labels.text(if sleeping { "Sleep" } else { "Wait" });
+    let hours_label = labels.text("Hours");
+    let cancel = labels.text("Cancel");
+    let mut hasher = rustc_hash::FxHasher::default();
+    (hours, minute, verb, hours_label, cancel).hash(&mut hasher);
+    if !document.changed(hasher.finish()) {
+        return;
+    }
+    let renderer = &mut document.renderer;
+    renderer.set_override(FALLOUT_SCROLLBAR, "_current_value", f32::from(hours - 1));
+    renderer.set_override_str(
+        "SWM_HowManyText",
+        "string",
+        &format!("{verb} ({hours_label})"),
+    );
+    renderer.set_override_str("SWM_HoursChosen", "string", &hours.to_string());
+    let time = minute.map_or_else(String::new, |minute| {
+        format!("{:02}:{:02}", minute / 60, minute % 60)
+    });
+    renderer.set_override_str("SWM_CurrentTime", "string", &time);
+    renderer.set_override_str(FALLOUT_CONFIRM, "string", verb);
+    renderer.set_override_str(FALLOUT_CANCEL, "string", cancel);
+}
+
 fn action_of(hit: &TileHit) -> Option<RestAction> {
     match hit.name.as_deref()? {
-        "sleep_button_sleep_wait" | "levelup_exit_button" => Some(RestAction::Confirm),
-        "sleep_button_cancel" => Some(RestAction::Cancel),
+        "sleep_button_sleep_wait" | "levelup_exit_button" | FALLOUT_CONFIRM => {
+            Some(RestAction::Confirm)
+        }
+        "sleep_button_cancel" | FALLOUT_CANCEL => Some(RestAction::Cancel),
         "horizontal_scroll_left" => Some(RestAction::AdjustHours(-1)),
         "horizontal_scroll_right" => Some(RestAction::AdjustHours(1)),
+        "scrollbar_horiz_page_left" => Some(RestAction::AdjustHours(-6)),
+        "scrollbar_horiz_page_right" => Some(RestAction::AdjustHours(6)),
         row => row
             .strip_prefix("LevelAttribute")?
             .parse()
@@ -147,10 +225,16 @@ fn duration_at(renderer: &MenuRenderer, x: f32) -> Option<RestAction> {
             .find(|target| target.tile == tile)
             .map(|target| target.rect)
     };
-    let left = bounds("horizontal_scroll_left")?;
-    let right = bounds("horizontal_scroll_right")?;
-    let start = left.x + left.w;
-    let fraction = ((x - start) / (right.x - start).max(1.0)).clamp(0.0, 1.0);
+    let (start, width) = if let Some(track) = bounds(FALLOUT_SCROLLBAR) {
+        let marker = bounds(FALLOUT_MARKER)?;
+        (track.x + marker.w / 2.0, track.w - marker.w)
+    } else {
+        let left = bounds("horizontal_scroll_left")?;
+        let right = bounds("horizontal_scroll_right")?;
+        let start = left.x + left.w;
+        (start, right.x - start)
+    };
+    let fraction = ((x - start) / width.max(1.0)).clamp(0.0, 1.0);
     Some(RestAction::SetHours(1 + (fraction * 23.0).round() as u8))
 }
 
@@ -163,6 +247,7 @@ fn slider(target: Option<TileHit>) -> bool {
                     | "horizontal_scroll_leftside"
                     | "horizontal_scroll_rightside"
                     | "sleep_scroll_marker"
+                    | FALLOUT_MARKER
             )
         )
     })
@@ -174,6 +259,7 @@ pub(crate) fn direct_input(
     event: &UiInputEvent,
 ) -> Option<RestAction> {
     let duration = document.code == SLEEP_WAIT_CODE;
+    let fallout = duration && document.renderer.tile(FALLOUT_SCROLLBAR).is_some();
     match event {
         UiInputEvent::FocusLost => {
             document.renderer.cancel_pointer();
@@ -181,6 +267,8 @@ pub(crate) fn direct_input(
         }
         UiInputEvent::KeyDown { key } => match key.logical_key {
             UiLogicalKey::Named(UiNamedKey::Escape) => Some(RestAction::Cancel),
+            UiLogicalKey::Character('w' | 'W') if fallout => Some(RestAction::Confirm),
+            UiLogicalKey::Character('e' | 'E') if fallout => Some(RestAction::Cancel),
             UiLogicalKey::Named(UiNamedKey::ArrowLeft) if duration => {
                 Some(RestAction::AdjustHours(-1))
             }
@@ -193,15 +281,24 @@ pub(crate) fn direct_input(
             x,
             y,
             button: UiMouseButton::Left,
-        } if duration && slider(document.renderer.hit_test(*x as f32, *y as f32)) => {
+        } if duration && !fallout && slider(document.renderer.hit_test(*x as f32, *y as f32)) => {
             duration_at(&document.renderer, *x as f32)
         }
+        UiInputEvent::MouseWheel { delta } if fallout => {
+            let (UiMouseWheelDelta::Lines(y) | UiMouseWheelDelta::Pixels(y)) = *delta;
+            (y != 0.0).then(|| RestAction::AdjustHours(if y > 0.0 { 1 } else { -1 }))
+        }
+        // Fallout's thumb is wider than one step. Releasing it without dragging
+        // should leave the selected hour alone regardless of where it was grabbed.
         UiInputEvent::MouseMove { x, .. }
         | UiInputEvent::MouseUp {
             x,
             button: UiMouseButton::Left,
             ..
-        } if duration && slider(document.renderer.pressed()) => {
+        } if duration
+            && (!fallout || matches!(event, UiInputEvent::MouseMove { .. }))
+            && slider(document.renderer.pressed()) =>
+        {
             duration_at(&document.renderer, *x as f32)
         }
         _ => None,
@@ -210,6 +307,7 @@ pub(crate) fn direct_input(
 
 impl crate::App {
     pub(crate) fn close_rest_surface(&mut self) {
+        self.close_skyrim_rest_movie();
         self.close_menu_document(SLEEP_WAIT_CODE);
         self.close_menu_document(LEVEL_UP_CODE);
         if let Some(ui) = self.debug_ui.as_mut()
@@ -233,6 +331,10 @@ impl crate::App {
             }
         }
         if self.cover_holds_game() {
+            return;
+        }
+        if self.ui.rest_movie.is_some() {
+            self.step_skyrim_rest_movie();
             return;
         }
         let other_owns_input =
@@ -263,20 +365,9 @@ impl crate::App {
         if other_owns_input {
             return;
         }
-        type Prepare = fn(&mut MenuDocument) -> Result<(), String>;
-        let (code, other_code, page, prepare) = match view {
-            RestView::Duration { .. } => (
-                SLEEP_WAIT_CODE,
-                LEVEL_UP_CODE,
-                GameMenuPage::SleepWait,
-                prepare_duration as Prepare,
-            ),
-            RestView::LevelUp { .. } => (
-                LEVEL_UP_CODE,
-                SLEEP_WAIT_CODE,
-                GameMenuPage::LevelUp,
-                prepare_level as Prepare,
-            ),
+        let (code, other_code, page) = match view {
+            RestView::Duration { .. } => (SLEEP_WAIT_CODE, LEVEL_UP_CODE, GameMenuPage::SleepWait),
+            RestView::LevelUp { .. } => (LEVEL_UP_CODE, SLEEP_WAIT_CODE, GameMenuPage::LevelUp),
         };
         self.close_menu_document(other_code);
         if self
@@ -287,11 +378,40 @@ impl crate::App {
         {
             return;
         }
+        let game = self
+            .world
+            .try_resource::<byroredux_core::ecs::resources::MenuRegistry>()
+            .map(|registry| registry.game());
+        if game == Some(MenuGame::Skyrim)
+            && matches!(view, RestView::Duration { .. })
+            && self.open_skyrim_rest_movie()
+        {
+            return;
+        }
         let opened = self.menu_document_mut(code).is_some();
-        if opened || self.open_menu_document(MenuGame::Oblivion, code, "Oblivion rest", prepare) {
+        let open_document = |app: &mut Self, game| {
+            if !supports_document(game, code) {
+                return false;
+            }
+            let prepare = match (game, code) {
+                (MenuGame::Fallout3NV, _) => prepare_fallout_duration,
+                (_, SLEEP_WAIT_CODE) => prepare_duration,
+                _ => prepare_level,
+            };
+            app.open_menu_document(game, code, "the rest menu", prepare)
+        };
+        if opened || game.is_some_and(|game| open_document(self, game)) {
             let labels = crate::ui_labels(&self.world);
+            let clock = self.world.try_resource::<GameTimeRes>().map(|time| *time);
             if let Some(document) = self.menu_document_mut(code) {
-                feed(document, &view, &labels);
+                match view {
+                    RestView::Duration { sleeping, hours }
+                        if game == Some(MenuGame::Fallout3NV) =>
+                    {
+                        feed_fallout_duration(document, sleeping, hours, clock, &labels);
+                    }
+                    _ => feed(document, &view, &labels),
+                }
             }
             if !opened {
                 self.release_world_input_for_ui();
@@ -342,6 +462,131 @@ mod tests {
             .take_activations()
             .iter()
             .find_map(action_of)
+    }
+
+    #[test]
+    #[ignore = "needs the installed Fallout 3 and New Vegas UI archives"]
+    fn installed_fallout_rest_documents_display_and_route_their_actions() {
+        use byroredux_menuxml::Scalar;
+        use byroredux_plugin::esm::test_paths::{fnv_data_dir, fo3_data_dir};
+        use byroredux_ui::{UiKeyDescriptor, UiKeyLocation, UiPhysicalKey};
+
+        for (profile, data) in [
+            (HudGameProfile::fallout3(), fo3_data_dir()),
+            (HudGameProfile::fallout_nv(), fnv_data_dir()),
+        ] {
+            let assets = HudAssets::open_in(profile, &data).expect("Fallout UI archives");
+            let mut document = MenuDocument::headless(
+                SLEEP_WAIT_CODE,
+                "SleepWaitMenu",
+                "menus\\sleep_wait_menu.xml",
+                assets,
+                FALLOUT_CANVAS,
+            );
+            prepare_fallout_duration(&mut document).unwrap();
+            let labels = UiLabels::default();
+            let clock = Some(GameTimeRes::frozen_at(23.5));
+            feed_fallout_duration(&mut document, false, 1, clock, &labels);
+            assert_eq!(
+                document.renderer.value("SWM_CurrentTime", "string"),
+                Some(Scalar::Str("23:30".into()))
+            );
+            assert_eq!(
+                document.renderer.value(FALLOUT_CONFIRM, "string"),
+                Some(Scalar::Str("Wait".into()))
+            );
+            assert_eq!(
+                click(&mut document, "scrollbar_horiz_page_right"),
+                Some(RestAction::AdjustHours(6))
+            );
+            assert_eq!(
+                click(&mut document, FALLOUT_CONFIRM),
+                Some(RestAction::Confirm)
+            );
+            assert_eq!(
+                click(&mut document, FALLOUT_CANCEL),
+                Some(RestAction::Cancel)
+            );
+
+            let marker = |document: &MenuDocument| {
+                let tile = document.renderer.tile(FALLOUT_MARKER).unwrap();
+                document
+                    .renderer
+                    .hit_targets()
+                    .into_iter()
+                    .find(|hit| hit.tile == tile)
+                    .expect("visible slider marker")
+                    .rect
+            };
+            let left = marker(&document);
+            let (x, y) = (left.x + left.w / 2.0, left.y + left.h / 2.0);
+            let edge = left.x + left.w - 1.0;
+            document.renderer.pointer_down(edge, y);
+            assert_eq!(
+                document.renderer.pressed().unwrap().name.as_deref(),
+                Some(FALLOUT_MARKER)
+            );
+            assert_eq!(
+                direct_input(
+                    &mut document,
+                    &UiInputEvent::MouseUp {
+                        x: f64::from(edge),
+                        y: f64::from(y),
+                        button: UiMouseButton::Left,
+                    },
+                ),
+                None
+            );
+            document.renderer.pointer_up(edge, y);
+            document.renderer.pointer_down(x, y);
+            assert_eq!(
+                direct_input(
+                    &mut document,
+                    &UiInputEvent::MouseMove {
+                        x: 980.0,
+                        y: f64::from(y)
+                    }
+                ),
+                Some(RestAction::SetHours(24))
+            );
+            document.renderer.cancel_pointer();
+            feed_fallout_duration(&mut document, true, 24, clock, &labels);
+            assert!(marker(&document).x > left.x + 500.0);
+            assert_eq!(
+                document.renderer.value(FALLOUT_CONFIRM, "string"),
+                Some(Scalar::Str("Sleep".into()))
+            );
+            assert_eq!(
+                document
+                    .renderer
+                    .value("SWM_HoursChosen", "string")
+                    .unwrap()
+                    .as_num(),
+                24.0
+            );
+            assert_eq!(
+                click(&mut document, "scrollbar_horiz_page_left"),
+                Some(RestAction::AdjustHours(-6))
+            );
+            let key = |logical_key| UiInputEvent::KeyDown {
+                key: UiKeyDescriptor {
+                    physical_key: UiPhysicalKey::Unknown,
+                    logical_key,
+                    key_location: UiKeyLocation::Standard,
+                },
+            };
+            for (logical, action) in [
+                (UiLogicalKey::Character('w'), RestAction::Confirm),
+                (UiLogicalKey::Character('e'), RestAction::Cancel),
+                (
+                    UiLogicalKey::Named(UiNamedKey::ArrowLeft),
+                    RestAction::AdjustHours(-1),
+                ),
+            ] {
+                assert_eq!(direct_input(&mut document, &key(logical)), Some(action));
+            }
+            assert!(document.render().chunks_exact(4).any(|pixel| pixel[3] != 0));
+        }
     }
 
     #[test]

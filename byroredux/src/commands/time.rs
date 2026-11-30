@@ -38,7 +38,7 @@ fn parse_hour(value: &str) -> Option<f32> {
     (hour.is_finite() && (0.0..24.0).contains(&hour)).then_some(hour)
 }
 
-fn format_clock(hour: f32) -> String {
+pub(crate) fn format_clock(hour: f32) -> String {
     let hour = hour.rem_euclid(24.0);
     let whole_hour = hour.floor() as u32;
     let minute = ((hour - hour.floor()) * 60.0).floor() as u32;

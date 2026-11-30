@@ -123,6 +123,18 @@ fn the_sleep_wait_page_pauses_and_claims_input_in_each_menu_family() {
     }
 }
 
+#[test]
+fn the_skyrim_sleep_wait_movie_owns_input() {
+    let mut registry = MenuRegistry::new(MenuGame::Skyrim);
+    let name = NativeMenu::SleepWait.menu_name(MenuGame::Skyrim);
+    registry.publish([(name.to_owned(), MenuSurface::Movie {
+        path: "interface\\sleepwaitmenu.swf".to_owned(),
+        profile: "SkyrimAvm1".to_owned(),
+    })]);
+    assert!(registry.paused());
+    assert_eq!(registry.input_owner().map(|entry| entry.name.as_str()), Some(name));
+}
+
 /// GUI-REG-001/002/003/009/011 — the stack, the derived answers, and the HUD under a modal.
 #[test]
 fn registry_answers_from_the_stack() {

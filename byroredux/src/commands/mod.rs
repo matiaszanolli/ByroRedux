@@ -63,6 +63,7 @@ pub(crate) mod shared;
 mod studio;
 mod terrain;
 mod time;
+pub(crate) use time::format_clock;
 mod ui_menus;
 mod view;
 mod water;

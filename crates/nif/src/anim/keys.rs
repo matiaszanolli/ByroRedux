@@ -163,6 +163,7 @@ pub fn convert_quat_keys(data: &NiTransformData) -> (Vec<RotationKey>, CoreKeyTy
 /// Each axis has its own `KeyGroup<FloatKey>` with potentially different key counts
 /// and interpolation types. We collect all unique timestamps, sample each axis at
 /// each time, compose the euler angles into a quaternion, and apply Z-up→Y-up conversion.
+/// Unwrapped turns need intermediate samples before shortest-path SLERP sees them.
 pub fn convert_xyz_euler_keys(data: &NiTransformData) -> (Vec<RotationKey>, CoreKeyType) {
     let Some(ref xyz) = data.xyz_rotations else {
         return (Vec::new(), CoreKeyType::Linear);
@@ -178,6 +179,29 @@ pub fn convert_xyz_euler_keys(data: &NiTransformData) -> (Vec<RotationKey>, Core
 
     if times.is_empty() {
         return (Vec::new(), CoreKeyType::Linear);
+    }
+
+    let authored: Vec<_> = times.iter().copied().collect();
+    let mut remaining = 4096;
+    for pair in authored.windows(2) {
+        let (start, end) = (pair[0].0, pair[1].0);
+        let span = end - start;
+        if remaining == 0 || !span.is_finite() || span <= 0.0 {
+            continue;
+        }
+        let travel: f32 = xyz.iter().filter(|axis| axis.key_type != KeyType::Constant)
+            .map(|axis| (sample_float_key_group(axis, end) - sample_float_key_group(axis, start)).abs())
+            .sum();
+        // Keep each quaternion segment below a half-turn, including the faster
+        // middle of an eased Euler curve. Cap the additional work per track.
+        let segments = ((travel / std::f32::consts::FRAC_PI_2).ceil() as usize)
+            .min(64)
+            .min(remaining + 1);
+        for step in 1..segments {
+            if times.insert(OrderedF32(start + span * (step as f32 / segments as f32))) {
+                remaining -= 1;
+            }
+        }
     }
 
     let keys: Vec<RotationKey> = times

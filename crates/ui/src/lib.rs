@@ -367,6 +367,14 @@ impl UiManager {
         }
     }
 
+    /// Advance only a covering movie, holding the layers below it.
+    pub fn tick_layer(&mut self, name: &str, dt: f64) {
+        if let Some(layer) = self.layer_mut(name).filter(|layer| layer.visible) {
+            layer.player.tick(dt);
+            layer.retry_queued_paths();
+        }
+    }
+
     /// Re-render every movie at a new viewport extent (GUI-REG-008, design § *Resize*): the
     /// engine calls this after it recreates the swapchain, and the next upload of each layer
     /// replaces its texture at the new size. `false` when the extent did not change.
