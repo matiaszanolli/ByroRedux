@@ -488,9 +488,14 @@ impl<'gc> MovieClip<'gc> {
         let (swf, progress) = (&shared.swf_data, &shared.preload_progress);
 
         if progress.awaiting_import.get() {
-            // No matter how much of this movie we have loaded, we must not continue preloading
-            // until the import is finished.
-            return false;
+            // byroredux patch: an imported file may also have imports of its own.
+            let Some(import) = shared.pending_import.get() else {
+                return false;
+            };
+            if !import.preload(context, chunk_limit) {
+                return false;
+            }
+            self.set_import_movie(context.gc(), None);
         }
 
         if progress.next_preload_chunk.get() >= swf.len() as u64 {
@@ -603,9 +608,8 @@ impl<'gc> MovieClip<'gc> {
                 || !result.unwrap_or_default()
                 || reader.get_ref().is_empty());
 
-        shared.import_exports_of_importer(context);
-
         if is_finished {
+            shared.import_exports_of_importer(context);
             if progress.cur_preload_frame.get() == 1 {
                 // If this clip did not have any show frame tags,
                 // treat the end-of-clip as a ShowFrame
@@ -622,13 +626,25 @@ impl<'gc> MovieClip<'gc> {
         is_finished
     }
 
-    pub fn finish_importing(self) {
-        self.0
-            .shared
-            .get()
-            .preload_progress
-            .awaiting_import
-            .set(false);
+    pub fn set_import_movie(self, mc: &Mutation<'gc>, movie: Option<MovieClip<'gc>>) {
+        let shared = self.0.shared.get();
+        unlock!(Gc::write(mc, shared), MovieClipShared, pending_import).set(movie);
+        shared.preload_progress.awaiting_import.set(movie.is_some());
+    }
+
+    pub(crate) fn can_import_movie(self, url: &str) -> bool {
+        let mut movie = Some(self);
+        for _ in 0..32 {
+            let Some(ancestor) = movie else {
+                return true;
+            };
+            let shared = ancestor.0.shared.get();
+            if shared.movie().url() == url {
+                return false;
+            }
+            movie = shared.importer_movie;
+        }
+        false
     }
 
     #[inline]
@@ -4701,6 +4717,8 @@ struct MovieClipShared<'gc> {
     /// Preload progress for the given clip's tag stream.
     #[collect(require_static)]
     preload_progress: PreloadProgress,
+    /// An ImportAssets child remains live until its own dependencies and exports are ready.
+    pending_import: Lock<Option<MovieClip<'gc>>>,
     /// The last known symbol name under which this movie clip was exported.
     /// Used for looking up constructors registered with `Object.registerClass`.
     exported_name: Lock<Option<AvmString<'gc>>>,
@@ -4783,6 +4801,7 @@ impl<'gc> MovieClipShared<'gc> {
             swf_data,
             header_frames,
             preload_progress: Default::default(),
+            pending_import: Lock::new(None),
             exported_name: Lock::new(None),
             avm2_class: Lock::new(None),
             loader_info,

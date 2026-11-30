@@ -3,7 +3,7 @@
 `ruffle_core`, `ruffle_common` and `ruffle_macros` from
 [ruffle-rs/ruffle](https://github.com/ruffle-rs/ruffle) at revision
 `2edfd97d11897e6cf6301c30cd87e86d774919c1` — the revision the workspace's git dependencies pin —
-with one engine patch. The root `Cargo.toml` redirects those three crates here through
+with engine patches. The root `Cargo.toml` redirects those three crates here through
 `[patch."https://github.com/ruffle-rs/ruffle"]`; every other Ruffle crate (`ruffle_render`,
 `ruffle_render_wgpu`, `ruffle_video*`, `swf`, `ruffle_wstr`, `flv-rs`, `naga-agal`,
 `build_playerglobal`) still comes from git at the same revision, and the vendored manifests name
@@ -39,11 +39,18 @@ GFx shows a translation-table entry in a text field whose text is a `$` key
 The engine side is `crates/ui/src/translate.rs` (`install_translations`); its test
 `the_ruffle_text_pass_translates_installed_keys` exercises the patch.
 
+## Patch: nested ImportAssets
+
+The loader hands the imported clip back to its importer. The importer keeps that
+clip alive and steps its preload until it can resolve nested imports and register
+its exports. Skyrim's item menus import list and card components that themselves
+import fonts. Cycles and excessive import depth degrade to missing assets.
+
 ## Moving to a new Ruffle revision
 
 1. Bump the `rev` of every Ruffle git dependency in the workspace.
 2. Re-copy `core` (without `build_playerglobal`) and Ruffle's root `Cargo.toml` into this
-   directory, redo the layout changes above with the new revision, and re-apply the three
+   directory, redo the layout changes above with the new revision, and re-apply the
    `byroredux patch` sites (`rg "byroredux patch" third_party/ruffle`).
 3. `cargo tree -p byroredux-ui | rg ruffle_` must show `ruffle_core` / `ruffle_common` /
    `ruffle_macros` from this path and every other Ruffle crate once, from git.

@@ -1062,6 +1062,64 @@ mod tests {
         assert_eq!(player.resource_error(), None);
     }
 
+    #[test]
+    fn nested_import_keeps_preloading_until_its_export_is_placed() {
+        use crate::{PathOp, PathOutcome, ScaleformValue};
+        use swf::{ExportedAsset, PlaceObject, PlaceObjectAction, Sprite};
+
+        let component = SwfStr::from_utf8_str("ItemList");
+        let root = movie(vec![
+            Tag::ImportAssets {
+                url: SwfStr::from_utf8_str("components.swf"),
+                imports: vec![ExportedAsset { id: 10, name: component }],
+            },
+            Tag::PlaceObject(Box::new(PlaceObject {
+                version: 2,
+                action: PlaceObjectAction::Place(10),
+                depth: 1,
+                matrix: None,
+                color_transform: None,
+                ratio: None,
+                name: Some(SwfStr::from_utf8_str("List_mc")),
+                clip_depth: None,
+                class_name: None,
+                filters: None,
+                background_color: None,
+                blend_mode: None,
+                clip_actions: None,
+                has_image: false,
+                is_bitmap_cached: None,
+                is_visible: None,
+                amf_data: None,
+            })),
+        ]);
+        let imported = movie(vec![
+            Tag::ImportAssets {
+                url: SwfStr::from_utf8_str("dependency.swf"),
+                imports: vec![ExportedAsset { id: 2, name: SwfStr::from_utf8_str("Unused") }],
+            },
+            Tag::DefineSprite(Sprite { id: 1, num_frames: 1, tags: vec![Tag::ShowFrame] }),
+            Tag::ExportAssets(vec![ExportedAsset { id: 1, name: component }]),
+        ]);
+        let provider = Arc::new(MemoryProvider(HashMap::from([
+            ("interface\\test.swf".to_string(), root),
+            ("interface\\components.swf".to_string(), imported),
+            ("interface\\dependency.swf".to_string(), movie(Vec::new())),
+        ])));
+
+        if !crate::player::vulkan_adapter_available() {
+            eprintln!("skipped: no Vulkan adapter (headless CI) — #4595");
+            return;
+        }
+        let mut player = SwfPlayer::from_resource_provider(provider, "interface\\test.swf", 64, 64, None).unwrap();
+        player.tick(1.0 / 30.0);
+        assert_eq!(player.resource_error(), None);
+        assert_eq!(
+            player.path_op(&PathOp::Get("_root.List_mc._currentframe".into())),
+            PathOutcome::Found(ScaleformValue::Number(1.0)),
+        );
+    }
+
     /// #3771 — `profile: None` (the archive route's only production caller,
     /// `byroredux/src/scene.rs`, no longer pre-detects and passes
     /// `Some(..)`) must still resolve the correct profile from

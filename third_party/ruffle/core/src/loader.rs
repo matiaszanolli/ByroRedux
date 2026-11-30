@@ -351,7 +351,10 @@ impl<'gc> LoadManager<'gc> {
                     player.lock().unwrap().mutate_with_update_context(|uc| {
                         let importer_movie = importer_movie.fetch(uc);
 
-                        if matches!(content_type, ContentType::Swf) {
+                        let imported = if !importer_movie.can_import_movie(&url) {
+                            tracing::warn!("Cyclic or excessively nested ImportAssets: {url:?}");
+                            None
+                        } else if matches!(content_type, ContentType::Swf) {
                             let movie = SwfMovieData::from_data(
                                 &body,
                                 url.clone(),
@@ -365,26 +368,19 @@ impl<'gc> LoadManager<'gc> {
                             let clip = MovieClip::new_import_assets(uc, movie, importer_movie);
 
                             clip.set_cur_preload_frame(0);
-                            let mut execution_limit = ExecutionLimit::none();
-
-                            tracing::debug!("Preloading swf to run exports {:?}", url);
-
                             // Create library for exports before preloading
                             uc.library.library_for_movie_mut(clip.movie());
-                            let res = clip.preload(uc, &mut execution_limit);
-                            tracing::debug!(
-                                "Preloaded swf to run exports result {:?} {}",
-                                url,
-                                res
-                            );
+                            Some(clip)
                         } else {
                             tracing::warn!(
                                 "Unsupported content type for ImportAssets: {:?}",
                                 content_type
                             );
-                        }
+                            None
+                        };
 
-                        importer_movie.finish_importing();
+                        // byroredux patch: the importer drives this clip until all exports are ready.
+                        importer_movie.set_import_movie(uc.gc(), imported);
                     });
                     Ok(())
                 }
