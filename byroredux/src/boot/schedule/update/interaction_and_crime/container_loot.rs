@@ -32,6 +32,9 @@ pub(super) fn register_container_loot_systems(scheduler: &mut Scheduler) {
             // #4706 — the placed stack size pickup_loot grants.
             .reads::<crate::inventory::PlacedItemCount>()
             .writes::<byroredux_core::ecs::components::Inventory>()
+            // #7546 — a dropped item's pickup takes its carried `ItemInstance` back into the pool.
+            .writes_resource::<byroredux_scripting::CreatedReferences>()
+            .writes_resource::<byroredux_core::ecs::resources::ItemInstancePool>()
             // #4996 — pickup_loot's helpers. `mesh_entities_under` walks the
             // subtree; `mark_picked_up` resolves the ref's FormId and records
             // it; `remove_collision_bodies` (#4818) matches the ref's Havok

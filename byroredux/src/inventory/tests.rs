@@ -3206,16 +3206,17 @@ fn dropping_an_item_creates_a_reference_and_raises_remove_from_player() {
     );
 }
 
-/// #7343 — an improved item (an instanced row) is not dropped: a created reference stands for a base form only, so
-/// the item would come back from the floor unimproved. The drop is refused with a notice and the row is untouched;
-/// the plain stack of the same fixture still drops.
+/// #7546 (and #7343) — an instanced row can be dropped, and the item comes back from the floor with the same
+/// quality and condition: the created reference carries the `ItemInstance`, also through a save, and the pickup
+/// moves it back into the pool. A row that keeps items keeps its own instance.
 #[test]
-fn an_improved_item_is_not_dropped() {
+fn a_dropped_item_keeps_its_instance_through_pickup() {
     use byroredux_core::ecs::components::GlobalTransform;
     use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
     let (mut world, player) = fixture();
     byroredux_scripting::register(&mut world);
     world.register::<GlobalTransform>();
+    world.register::<PickedUp>();
     world.insert(player, GlobalTransform::default());
     world.insert_resource(crate::notifications::PlayerNotifications::default());
     world.insert_resource(byroredux_scripting::CreatedReferences::default());
@@ -3227,24 +3228,69 @@ fn an_improved_item_is_not_dropped() {
         masters: Vec::new(),
     });
     world.resource_mut::<InventoryCatalog>().containers.clear();
+    let state = ItemInstance { quality: 3, condition: Some(0.4) };
     let mut pool = ItemInstancePool::new();
-    let instance = pool.allocate(ItemInstance { quality: 3, condition: None });
+    let instance = pool.allocate(state.clone());
     world.insert_resource(pool);
     world.get_mut::<Inventory>(player).unwrap().items[2].instance = Some(instance);
 
-    let improved = byroredux_native_ui::InventoryAction::Drop { index: 2, form_id: 0x9ABC };
-    assert_eq!(apply_action(&mut world, improved), MutationResult::Unavailable);
+    // Drop the only item of the instanced row: the reference takes the state and the slot is freed.
+    let drop_it = byroredux_native_ui::InventoryAction::Drop { index: 2, form_id: 0x9ABC };
+    assert_eq!(apply_action(&mut world, drop_it), MutationResult::Dropped);
     let row = world.get::<Inventory>(player).unwrap().items[2];
-    assert_eq!((row.count, row.instance), (1, Some(instance)), "the improved row is untouched");
-    assert!(world.resource::<ItemInstancePool>().get(instance).is_some(), "its quality is kept");
-    assert_eq!(world.resource::<byroredux_scripting::CreatedReferences>().iter().count(), 0, "nothing on the floor");
-    assert!(
-        crate::notifications::drain(&world).iter().any(|line| line.contains("improved item cannot be dropped")),
-        "the player is told why"
-    );
+    assert_eq!((row.count, row.instance), (0, None));
+    assert_eq!(world.resource::<ItemInstancePool>().live_count(), 0);
+    let record = world.resource::<byroredux_scripting::CreatedReferences>().iter().next().expect("on the floor").clone();
+    assert_eq!(record.instance, Some(state.clone()));
 
-    let plain = byroredux_native_ui::InventoryAction::Drop { index: 1, form_id: 0x5678 };
-    assert_eq!(apply_action(&mut world, plain), MutationResult::Dropped);
+    // The carried state is part of the saved record.
+    let saved = serde_json::to_string(&*world.resource::<byroredux_scripting::CreatedReferences>()).unwrap();
+    let reloaded: byroredux_scripting::CreatedReferences = serde_json::from_str(&saved).unwrap();
+    assert_eq!(reloaded.iter().next().and_then(|record| record.instance.clone()), Some(state.clone()));
+    world.insert_resource(reloaded);
+
+    // Pick the spawned reference up: the same state is back on a row, and the reference gives it up.
+    let item = world.spawn();
+    world.insert(
+        item,
+        byroredux_scripting::SceneAliasCandidate {
+            reference_form_id: record.form_id,
+            base_form_id: 0x9ABC,
+            ..Default::default()
+        },
+    );
+    assert!(pickup_loot(&world, player, item));
+    let held = world
+        .get::<Inventory>(player)
+        .unwrap()
+        .items
+        .iter()
+        .find(|row| row.base_form_id == 0x9ABC && row.count > 0)
+        .copied()
+        .expect("the item is back");
+    let held_id = held.instance.expect("instanced again");
+    assert_eq!(world.resource::<ItemInstancePool>().get(held_id), Some(&state));
+    assert!(world
+        .resource::<byroredux_scripting::CreatedReferences>()
+        .iter()
+        .all(|record| record.instance.is_none()));
+
+    // A stack sharing one instance: the dropped item carries a copy and the rest keep theirs.
+    let shared = world.resource_mut::<ItemInstancePool>().allocate(state.clone());
+    {
+        let inventory = world.get_mut::<Inventory>(player).unwrap();
+        inventory.items[1].instance = Some(shared);
+    }
+    let before = world.get::<Inventory>(player).unwrap().items[1].count;
+    let one_of_many = byroredux_native_ui::InventoryAction::Drop { index: 1, form_id: 0x5678 };
+    assert_eq!(apply_action(&mut world, one_of_many), MutationResult::Dropped);
+    let row = world.get::<Inventory>(player).unwrap().items[1];
+    assert_eq!((row.count, row.instance), (before - 1, Some(shared)));
+    assert_eq!(world.resource::<ItemInstancePool>().get(shared), Some(&state));
+    assert!(world
+        .resource::<byroredux_scripting::CreatedReferences>()
+        .iter()
+        .any(|record| record.base == 0x5678 && record.instance == Some(state.clone())));
 }
 
 /// M43 — an improved weapon (quality in its item instance) hits harder by the quality's rating bonus when it is

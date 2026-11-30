@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 
 use byroredux_core::ecs::resource::Resource;
+use byroredux_core::ecs::resources::ItemInstance;
 use byroredux_core::ecs::world::World;
 
 use crate::quest_stages::QuestFormId;
@@ -130,6 +131,9 @@ pub struct CreatedReference {
     /// Resolved by the engine from `at_reference`; `None` until then.
     pub placement: Option<CreatedPlacement>,
     pub deletion: CreatedDeletion,
+    /// The per-item state a dropped item had in its inventory row (#7546); whoever picks the
+    /// reference up takes it back. `None` for every other created reference.
+    pub instance: Option<ItemInstance>,
 }
 
 /// Every created reference of a running quest, by quest and alias. Saved.
@@ -176,6 +180,7 @@ impl CreatedReferences {
                 at_reference,
                 placement: None,
                 deletion: CreatedDeletion::Kept,
+                instance: None,
             },
         );
         Some(form_id)
@@ -200,7 +205,20 @@ impl CreatedReferences {
             } else {
                 CreatedDeletion::Kept
             },
+            instance: None,
         });
+    }
+
+    /// Give `form_id` the per-item state it carries: a dropped item's quality and condition.
+    pub fn carry_instance(&mut self, form_id: u32, instance: ItemInstance) {
+        if let Some(record) = self.record_mut(form_id) {
+            record.instance = Some(instance);
+        }
+    }
+
+    /// Hand over what `form_id` carries. The state moves, so it is given out once.
+    pub fn take_instance(&mut self, form_id: u32) -> Option<ItemInstance> {
+        self.record_mut(form_id)?.instance.take()
     }
 
     /// Drop the records of quests `running` rejects.

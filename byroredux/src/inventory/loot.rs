@@ -528,9 +528,9 @@ pub(crate) fn take_placed_item(
     if !is_pickup_target(world, target) {
         return false;
     }
-    let Some(base) = world
+    let Some((reference, base)) = world
         .get::<byroredux_scripting::SceneAliasCandidate>(target)
-        .map(|identity| identity.base_form_id)
+        .map(|identity| (identity.reference_form_id, identity.base_form_id))
     else {
         return false;
     };
@@ -539,6 +539,20 @@ pub(crate) fn take_placed_item(
     let count = world
         .get::<PlacedItemCount>(target)
         .map_or(1, |count| count.0.max(1));
+    // Checked first, so a taker with nowhere to put the item leaves the reference's state on it.
+    if world.get::<Inventory>(player).is_none() {
+        return false;
+    }
+    // #7546 — a dropped item's reference carries its row's `ItemInstance`; whoever takes it gets
+    // that state back. The two resource guards are taken one after the other, never nested.
+    let carried = world
+        .try_resource_mut::<byroredux_scripting::CreatedReferences>()
+        .and_then(|mut created| created.take_instance(reference));
+    let instance = carried.and_then(|state| {
+        world
+            .try_resource_mut::<byroredux_core::ecs::resources::ItemInstancePool>()
+            .map(|mut pool| pool.allocate(state))
+    });
     {
         let Some(mut inventories) = world.query_mut::<Inventory>() else {
             return false;
@@ -546,7 +560,10 @@ pub(crate) fn take_placed_item(
         let Some(destination) = inventories.get_mut(player) else {
             return false;
         };
-        destination.add(ItemStack::new(base, count));
+        destination.add(ItemStack {
+            instance,
+            ..ItemStack::new(base, count)
+        });
     }
     // A `&World` system inserts through the query write guard (the
     // `apply_player_drowning_damage` pattern), which needs the storage to

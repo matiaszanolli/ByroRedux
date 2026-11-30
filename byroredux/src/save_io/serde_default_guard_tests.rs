@@ -920,7 +920,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // LMC-SCR-004 — refreshed WITH a major bump (v150 -> v151): the new saved `InputEventRegistrations`.
     // LMC-SCR-004 — refreshed WITH a major bump (v151 -> v152): the new saved `ModEventRegistrations`.
     // LMC-SCR-004 — refreshed WITH a major bump (v152 -> v153): the new saved `VmModEventBuilders`.
-    const BASELINE_MAJOR: u16 = 153;
+    // #7546 — refreshed WITH a major bump (v153 -> v154): `CreatedReference::instance`.
+    const BASELINE_MAJOR: u16 = 154;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1415,7 +1416,9 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // LMC-SCR-004 — v153: the new saved `VmModEventBuilders`, refreshed WITH the major bump above.
     // Fallout item condition adds an optional ItemInstance member. Old snapshots
     // omit it and still decode as full condition without a format-major change.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x698b_a9e9_21ac_3531;
+    // #7546 — v154: `CreatedReference::instance` (a new saved `Option`), refreshed WITH the major bump
+    // above. The bump also keeps a v153 build from accepting a save that carries item condition.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x150b_e9a1_6728_c67e;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

@@ -1780,7 +1780,7 @@ impl Resource for SelectedRef {}
 /// charge, food spoilage) extend this struct rather than parallel
 /// inventory types. Phase A of #896 ships it minimal; Phase B/C and
 /// M45 fill in real fields.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
 pub struct ItemInstance {
     /// The improvement quality (Skyrim tempering): `0` unimproved, then `1` Fine, `2` Superior, `3`

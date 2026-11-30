@@ -722,7 +722,11 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v152 -> v153 (LMC-SCR-004): the saved `VmModEventBuilders` resource (the `ModEvent` handle builders SKSE's object
 /// storage keeps in its co-save); a v152 save has none.
-pub const FORMAT_MAJOR: u16 = 153;
+///
+/// v153 -> v154 (#7546): each record of the saved `CreatedReferences` gained `instance`, a dropped item's
+/// `ItemInstance`. A v153 build would accept a newer save and lose it. The same refusal covers
+/// `ItemInstance.condition`, which joined the saved `ItemInstancePool` under v153 without a bump.
+pub const FORMAT_MAJOR: u16 = 154;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

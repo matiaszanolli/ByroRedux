@@ -247,6 +247,16 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
     if !scripted.is_empty() {
         byroredux_scripting::magic_effects::start_effects(world, player, Some(player), form_id, &scripted, false);
     }
+    spend_one_from_row(world, player, index);
+    crate::notifications::push(world, format!("Used {name}"));
+    // New Vegas challenges that count items used (`Use an Item`, `Use an Item from a List`).
+    byroredux_scripting::challenges::note(world, byroredux_scripting::challenges::ChallengeEvent::ItemUsed { item: form_id });
+    MutationResult::Consumed
+}
+
+/// Take one item off an inventory row. The row keeps its position; an emptied row gives its
+/// `ItemInstance` slot back to the pool.
+fn spend_one_from_row(world: &mut World, player: byroredux_core::ecs::EntityId, index: u32) {
     let released = {
         let inventory = world.get_mut::<Inventory>(player).unwrap();
         let stack = &mut inventory.items[index as usize];
@@ -258,21 +268,19 @@ pub(super) fn consume_item(world: &mut World, index: u32, form_id: u32) -> Mutat
         }
     };
     if let Some(instance) = released {
-        world.resource_mut::<ItemInstancePool>().release(instance);
+        world
+            .resource_mut::<byroredux_core::ecs::resources::ItemInstancePool>()
+            .release(instance);
     }
-    crate::notifications::push(world, format!("Used {name}"));
-    // New Vegas challenges that count items used (`Use an Item`, `Use an Item from a List`).
-    byroredux_scripting::challenges::note(world, byroredux_scripting::challenges::ChallengeEvent::ItemUsed { item: form_id });
-    MutationResult::Consumed
 }
 
 /// Drop one item of an inventory row into the world: it leaves the inventory (the row keeps its
 /// position, like a use) and a created reference of the same base stands where the player does, which
-/// the ordinary placement spawns and the pickup path can take back. Refused for an equipped row, a
-/// dead player, an improved item (#7343: an instanced row; a created reference carries no
-/// `ItemInstance`, so its quality would be lost on the floor), or a base the pickup path would not take
-/// (a container, an uncatalogued form) — a dropped item must be one the player can pick up again,
-/// unchanged.
+/// the ordinary placement spawns and the pickup path can take back. The reference carries a copy of
+/// the row's `ItemInstance` (quality, condition), so the item comes back from the floor unchanged
+/// (#7343, #7546). Refused for an equipped row, a dead player, or a base the pickup path would not
+/// take (a container, an uncatalogued form) — a dropped item must be one the player can pick up
+/// again.
 ///
 /// The Story Manager's `REMP` (Player Remove Item) needs the dropped reference as `R2`; the entity
 /// exists only once the placement spawns it, so the drop is queued on [`PendingDroppedItems`] and
@@ -300,13 +308,20 @@ pub(super) fn drop_item(world: &mut World, index: u32, form_id: u32) -> Mutation
     {
         return MutationResult::Unavailable;
     }
-    // #7343 — a created reference stands for a base form only, so an improved item dropped and picked up
-    // again would come back unimproved. Refused, with the reason, until a reference can carry the instance.
-    if stack.instance.is_some() {
-        log::warn!("drop_item {form_id:08X} refused: an improved item cannot be dropped (its quality would be lost)");
-        crate::notifications::push(world, "An improved item cannot be dropped.".to_string());
-        return MutationResult::Unavailable;
-    }
+    // Read before anything moves: an instanced row whose state cannot be read is not dropped.
+    let carried = match stack.instance {
+        None => None,
+        Some(id) => {
+            let state = world
+                .try_resource::<byroredux_core::ecs::resources::ItemInstancePool>()
+                .and_then(|pool| pool.get(id).cloned());
+            let Some(state) = state else {
+                log::warn!("drop_item {form_id:08X} refused: the row's ItemInstancePool slot is gone");
+                return MutationResult::Unavailable;
+            };
+            Some(state)
+        }
+    };
     // Where it lands: the player's own spot, in the cell the player occupies.
     let Some(placement) = player_drop_placement(world, player) else {
         return MutationResult::Unavailable;
@@ -317,12 +332,14 @@ pub(super) fn drop_item(world: &mut World, index: u32, form_id: u32) -> Mutation
     let Some(reference) = created.next() else {
         return MutationResult::Unavailable;
     };
-    // A plain row: the count goes down and the row stays where it is.
-    world.get_mut::<Inventory>(player).unwrap().items[index as usize].count -= 1;
+    spend_one_from_row(world, player, index);
     {
         let mut created = world.resource_mut::<byroredux_scripting::CreatedReferences>();
         created.create_scripted(reference, form_id, byroredux_scripting::PLAYER_REFERENCE, false);
         created.place(reference, placement);
+        if let Some(state) = carried {
+            created.carry_instance(reference, state);
+        }
     }
     byroredux_scripting::emit_item_transfers(
         world,
