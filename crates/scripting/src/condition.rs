@@ -22,7 +22,7 @@
 //! ## Function catalog status
 //!
 //! Bethesda ships ~300 condition functions across the four-game
-//! lineage. This catalog ships **107 functions** at their canonical CTDA
+//! lineage. This catalog ships **108 functions** at their canonical CTDA
 //! function indices, verified against TES5Edit `wbDefinitions*.pas`
 //! (the same value `parse_ctda` reads from CTDA bytes 8–11; FO3 == FNV
 //! for every shared function):
@@ -40,6 +40,7 @@
 //! | 68    | GetIsClass             | `Background.class_form_id`  |
 //! | 69    | GetIsRace              | `Background.race_form_id`   |
 //! | 71    | GetInFaction           | `FactionRanks` (Skyrim)     |
+//! | 255   | GetOffersServicesNow   | Current package's Offers Services flag |
 //! | 72    | GetIsID                | `SceneAliasCandidate` base  |
 //! | 73    | GetFactionRank         | `FactionRanks`              |
 //! | 74    | GetGlobalValue         | `Globals[param_1]`          |

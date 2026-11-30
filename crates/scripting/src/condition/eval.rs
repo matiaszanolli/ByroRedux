@@ -594,6 +594,14 @@ pub fn evaluate_function(
         ConditionFunction::GetInCell => reference::get_in_cell(condition, entity, world),
         ConditionFunction::GetFactionRank => actor::get_faction_rank(condition, entity, world),
         ConditionFunction::GetInFaction => actor::get_in_faction(condition, entity, world),
+        ConditionFunction::GetOffersServicesNow => {
+            let package = world.try_resource::<crate::ActivePackages>().and_then(|active| active.0.get(&entity).copied());
+            truth(package.is_some_and(|form| {
+                world.try_resource::<crate::package::PackageRegistry>()
+                    .and_then(|registry| registry.package(form).map(|record| record.package_flags & 1 != 0))
+                    .unwrap_or(false)
+            }))
+        }
         ConditionFunction::GetLevel => actor::get_level(entity, world),
         ConditionFunction::GetEquipped => actor::get_equipped(condition, entity, world),
         ConditionFunction::IsTorchOut => truth(crate::hands::torch_out(world, entity)),

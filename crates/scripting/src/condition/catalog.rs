@@ -86,6 +86,8 @@ pub enum ConditionFunction {
     /// `param_1` a FACT), and also on FO3 (2 450 uses) and FNV (3 535) where
     /// 71 is `GetInFaction` too (#5996).
     GetInFaction,
+    /// Whether the run-on actor's current package offers services.
+    GetOffersServicesNow,
     /// `GetLevel → f32`. The Run-On actor's character level from its
     /// `CharacterLevel` component (0.0 when absent). No parameter.
     /// FO3 / FNV / Skyrim index **80**.
@@ -537,6 +539,7 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::GetIsID, indices: &[72], name: "GetIsID", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: true },
     Row { func: ConditionFunction::GetFactionRank, indices: &[73], name: "GetFactionRank", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetInFaction, indices: &[71], name: "GetInFaction", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetOffersServicesNow, indices: &[255], name: "GetOffersServicesNow", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetLevel, indices: &[80], name: "GetLevel", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetEquipped, indices: &[182], name: "GetEquipped", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     // The one game-variant pair: 448 Skyrim, 449 FO3/FNV — both map to the
@@ -804,7 +807,7 @@ impl ConditionFunction {
 
     /// Every known (non-[`Unknown`](Self::Unknown)) function — the catalog the
     /// debug console enumerates and resolves names against.
-    pub const CATALOG: [ConditionFunction; 107] = [
+    pub const CATALOG: [ConditionFunction; 108] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -817,6 +820,7 @@ impl ConditionFunction {
         Self::GetIsID,
         Self::GetFactionRank,
         Self::GetInFaction,
+        Self::GetOffersServicesNow,
         Self::GetLevel,
         Self::GetEquipped,
         Self::HasPerk,
@@ -1105,6 +1109,7 @@ mod tests {
                 ConditionFunction::GetInCell |
                 ConditionFunction::GetFactionRank |
                 ConditionFunction::GetInFaction |
+                ConditionFunction::GetOffersServicesNow |
                 ConditionFunction::GetLevel |
                 ConditionFunction::GetEquipped |
                 ConditionFunction::GetXPForNextLevel |

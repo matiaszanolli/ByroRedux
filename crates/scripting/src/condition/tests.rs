@@ -18,6 +18,25 @@ fn hardcore_condition_reads_the_live_mode_flag() {
     assert!(!evaluate_condition(&condition, &world, &ctx(actor)));
 }
 
+#[test]
+fn get_offers_services_now_reads_the_active_package() {
+    use byroredux_plugin::esm::records::PackRecord;
+
+    let mut world = World::new();
+    let actor = world.spawn();
+    world.insert_resource(crate::ActivePackages::default());
+    world.insert_resource(crate::package::PackageRegistry::from_records([
+        PackRecord { form_id: 1, package_flags: 1, ..Default::default() },
+        PackRecord { form_id: 2, ..Default::default() },
+    ]));
+    let condition = cond(255, ComparisonOp::Eq, 1.0, false);
+    assert!(!evaluate_condition(&condition, &world, &ctx(actor)));
+    world.resource_mut::<crate::ActivePackages>().0.insert(actor, 1);
+    assert!(evaluate_condition(&condition, &world, &ctx(actor)));
+    world.resource_mut::<crate::ActivePackages>().0.insert(actor, 2);
+    assert!(!evaluate_condition(&condition, &world, &ctx(actor)));
+}
+
 /// #5979 — `entity_global_form_id` is the inverse of
 /// `resolve_entity_by_global_form_id` for the player too: the player body's
 /// pool pair is local 1, but the id scripts, ledgers and saved keys use is
