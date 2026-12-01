@@ -1105,8 +1105,7 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   `PlayMusic` *replaces* what plays — the vanilla scripts re-issue it every frame to stay queued and `PlayMusic 1NoMusic` cuts the
   cell's music (#6899 `d8654678f`), and a folder-form `MUSC` `FNAM` (the #6438 "nothing plays" fence) now expands to the playable files directly in the folder
   (`music/directive.rs`; an empty folder or a missing file leaves the playing track alone, MUS-SRC-012) — `systems/script_requests.rs`
-  holds no music or video consumer (it keeps `UseWeapon`, inventory reset, sleep, actor alpha, reload, menu reporting and
-  the `find_case_insensitive` helper). `PlayBink` (`PendingVideos`, string-form command) goes to the app's
+  holds no music or video consumer (it keeps `UseWeapon`, inventory reset, sleep, actor alpha, reload and menu reporting; the case-insensitive name lookup is `name_lookup.rs`'s `get_case_insensitive`). `PlayBink` (`PendingVideos`, string-form command) goes to the app's
   movie player (`video.rs`) and logs nothing to `ScriptRequestLog`; character-creation `PendingMenus` open `chargen.rs`'s page.
   Skyrim's Papyrus `MusicType.Add` / `Remove` (no longer a no-op, `fdd2c34a6`) queue onto `PendingMusicTypes`
   (`music_requests.rs`) only for a form `MusicTracks` knows; `MusicController::apply_music_type_requests` keeps one

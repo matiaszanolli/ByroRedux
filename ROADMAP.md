@@ -8,7 +8,7 @@ A Rust + Vulkan rebuild of the Gamebryo/Creation engine lineage, targeting the f
 
 ## Status
 
-**Last session close:** Session 122, 2026-11-30. Workspace numbers (tests, LOC,
+**Last session close:** Session 123, 2026-12-01. Workspace numbers (tests, LOC,
 files, issue dirs) live in [Project Stats](#project-stats) only.
 
 **Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the bin crate's 1.96 MSRV (wasmtime 49). The bench-of-record below (`6805b264b`, 2026-12-01) shows HEAD slower than the
@@ -174,7 +174,7 @@ baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier histogram pas
 | MedTek Research 01 | 0 / 0 (0 / 0) | 27.73 / 16.36 |
 | FO4 Dugout Inn | 0 / 1 (0 / 0.01) | 15.51 / 12.40 |
 
-The baseline is 1733 commits old at the Session 122 close (Session 108's Phase 2 exit A13
+The baseline is 1854 commits old at the Session 123 close (Session 108's Phase 2 exit A13
 last checked cost against it); re-run `scripts/m-light-baselines.sh` before citing it.
 
 ### Texture streaming (M39)
@@ -694,16 +694,16 @@ performance finding. The measured knob table is in
 
 ## Project Stats
 
-Workspace counts at the Session 122 close (2026-11-30, `e6900ece9`). The NIF sweeps retain their measurement dates below.
+Workspace counts at the Session 123 close (2026-12-01, `ada8afe7d`). The NIF sweeps retain their measurement dates below.
 
 | Metric                                  | Value                        |
 |-----------------------------------------|------------------------------|
-| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 055 222 |
-| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 123 927 |
-| Source files (tracked `.rs`, excl. `third_party/`) | 2042 total · 1916 outside `tests/` dirs |
+| Rust source lines (tracked `.rs` in `src/` dirs, excl. `third_party/`) | 1 063 623 |
+| Rust total lines (tracked `.rs`, excl. `third_party/`) | 1 132 517 |
+| Source files (tracked `.rs`, excl. `third_party/`) | 2048 total · 1922 outside `tests/` dirs |
 | Workspace members                       | 40 (count the `[workspace] members` block only; 35 crates — `video`, `bink2`, `binkaudio` joined in Session 111, `native-ui` with M48 GUI-PAGE-006, `xwma` with the xWMA PRD — + `byroredux` binary + 4 tools — `tools/nifskope` is on disk but not a member) |
-| Tests                                   | **13 770 passing, 2 failing, 538 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-11-30; the README line ceiling, trimmed at this close, and `menu_registry`'s Skyrim `Console` page from `7041826ac`). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
-| Open issue directories                  | 7231 (`.claude/issues/`)     |
+| Tests                                   | **13 922 passing, 0 failing, 541 ignored** (`cargo test --workspace --no-fail-fast` on rustc 1.100.0, 2026-12-01). Pass `--no-fail-fast` so the count includes suites scheduled after any failure. |
+| Open issue directories                  | 7392 (`.claude/issues/`)     |
 | NIFs in per-game integration sweeps     | **562 069** across eight games (Skyrim SE re-measured 2026-09-29 at 33 468 over 8 archives, #3712 added Animations; FO76's tail closed by #3461 and the 2026-10-03 re-measure (#4628) swept 102 980 over 5 of its 20 mesh-bearing archives; Skyrim LE 22 466 gated since fb8173fe0; earlier widenings #3369/#3466, Oblivion DLC #3925, Starfield #4440). Oblivion 9 612 · FO3 17 172 · FNV 20 746 · Skyrim SE 33 468 · Skyrim LE 22 466 · FO4 235 082 · FO76 102 980 · Starfield 120 543. |
 | Per-game NIF clean-parse rate           | See the [compatibility matrix](#compatibility-matrix) — it is the single home for per-game parse rates, sweep dates and residual truncation tails. Summary only: 100% clean on all eight titles (Starfield re-measured 2026-09-24 #4440; FO76's `GeneratedMeshes` truncation tail closed by #3461 and re-measured 2026-10-03, #4628). |
 | Supported archive formats               | BSA v103/v104/v105, BA2 v1/v2/v3/v7/v8 |
