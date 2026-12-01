@@ -11,8 +11,8 @@ A Rust + Vulkan rebuild of the Gamebryo/Creation engine lineage, targeting the f
 **Last session close:** Session 122, 2026-11-30. Workspace numbers (tests, LOC,
 files, issue dirs) live in [Project Stats](#project-stats) only.
 
-**Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the bin crate's 1.96 MSRV (wasmtime 49). The bench-of-record below (`d9a201c71`, 2026-10-22) shows HEAD 1–9% slower than the
-outgoing record under a same-machine control (R6a-regress-23). Its older **R6a-regress-22** was the bench camera
+**Gates.** `rust-toolchain.toml` pins rustc 1.100.0 (#5308; raised from 1.96.0 on 2026-11-14), above the bin crate's 1.96 MSRV (wasmtime 49). The bench-of-record below (`6805b264b`, 2026-12-01) shows HEAD slower than the
+outgoing record `d9a201c71` under a same-machine control on four of five scenes: −3% to +19% TAA, +9% to +27% FSR Quality (R6a-regress-24). The older **R6a-regress-22** was the bench camera
 moving with `b9e961eeb`'s spawn ladder, not renderer code (#5128); a small residual stays open — the top-of-frame
 all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half of closed #4606/#5117).
 
@@ -132,32 +132,32 @@ Superseded records (R6a-stale-15 at `8a668eff` through `4c9a5b36`) are in
 [`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records);
 raw rows for every matrix are in `docs/audits/BENCH_*.tsv`.
 
-### Bench-of-record (LIVE) — stepped-camera refresh (2026-10-22, HEAD `d9a201c71`)
+### Bench-of-record (LIVE) — stepped-camera refresh (2026-12-01, HEAD `6805b264b`)
 
-Full matrix, 5 scenes × 5 configs × 3 runs of 300 frames, median with range, 1280×720 output, per-scene CWD set to that game's `Data/`. **75 runs, zero rejections**, every fingerprint gate passing.
-Raw rows: `docs/audits/BENCH_stepped-camera_d9a201c71.tsv`. Repro: `scripts/fsr-bench-matrix.sh 3 300`, harness `994620123` (the previous harness plus two appended timer columns the outgoing build
-does not emit).
+Full matrix, 5 scenes × 5 configs × 3 runs of 300 frames, median, 1280×720 output, per-scene CWD set to that game's `Data/`, run on the desktop (an xvfb probe read Cornell at 31.6 FPS, X11 present-bound, so it is not comparable). **75 runs, zero rejections**, every fingerprint gate passing.
+Raw rows: `docs/audits/BENCH_stepped-camera_6805b264b.tsv`. Repro: `scripts/fsr-bench-matrix.sh 3 300`, harness `e7d7af3c9` (the previous harness with the scene table moved verbatim into `scripts/bench-scenes.sh`; provenance: `scripts/check-bench-harness-provenance.sh`).
 
-**Same-machine control:** the outgoing record `a3a7a43b0` rebuilt in a worktree and run scene by scene, alternating with HEAD, under HEAD's harness copied in byte-identically (its TSV header still
-stamps `a4ede5fa0`): `docs/audits/CONTROL_stepped-camera_a3a7a43b0_under-994620123.tsv`. Same camera pose (Prospector within 1 BU) and same draw counts on all five scenes.
+**Same-machine control:** the outgoing record `d9a201c71` rebuilt in a worktree and run scene by scene, alternating with HEAD, under HEAD's harness copied in byte-identically (its TSV header still stamps `994620123`): `docs/audits/CONTROL_stepped-camera_d9a201c71_under-e7d7af3c9.tsv`. Both builds were compiled with rustc 1.100.0 (the control's own pin is older; this keeps the control about the code, not the compiler). Same camera pose on all five scenes; each scene ran both builds back to back, a fresh `BYROREDUX_SETTINGS_PATH` per scene and build.
 
-**Run conditions:** RTX 4070 Ti at 20–25% utilisation, 1-minute load 1.9–2.9 per launch (7.7 at Whiterun HEAD), desktop resident, settings path fresh per run. Not idle.
+**Run conditions:** RTX 4070 Ti at 9–26% utilisation before launch, 1-minute load 1.5–3.0 per launch, desktop resident (Firefox, Steam, shell). Not idle. The harness does not pin the ray-quality tier (see below).
 
 | Scene | TAA (native) | FSR Quality | net recovery | FSR Performance |
 |---|---:|---:|---:|---:|
-| Cornell (37 ent, redistributable control) | **86.3 FPS / 11.59 ms** | 119.6 FPS / 8.36 ms | +3.23 ms (+28%) | 167.4 / 5.97 (+48%) |
-| Prospector (2359 ent) | **83.8 FPS / 11.93 ms** | 101.9 FPS / 9.81 ms | +2.12 ms (+18%) | 137.8 / 7.25 (+39%) |
-| Whiterun BanneredMare (5853 ent) | **83.7 FPS / 11.94 ms** | 135.1 FPS / 7.40 ms | +4.54 ms (+38%) | 192.1 / 5.21 (+56%) |
-| MedTek Research 01 (24923 ent) | **35.4 FPS / 28.22 ms** | 59.7 FPS / 16.75 ms | +11.47 ms (+41%) | 71.4 / 14.00 (+50%) |
-| FO4 Dugout Inn (9254 ent) | **66.1 FPS / 15.12 ms** | 93.2 FPS / 10.73 ms | +4.39 ms (+29%) | 116.8 / 8.56 (+43%) |
+| Cornell (39 ent, redistributable control) | **87.9 FPS / 11.38 ms** | 109.9 FPS / 9.10 ms | +2.28 ms (+20%) | 153.1 / 6.53 (+43%) |
+| Prospector (4261 ent) | **78.8 FPS / 12.69 ms** | 89.3 FPS / 11.20 ms | +1.49 ms (+12%) | 128.0 / 7.82 (+38%) |
+| Whiterun BanneredMare (6675 ent) | **67.6 FPS / 14.80 ms** | 117.6 FPS / 8.51 ms | +6.29 ms (+43%) | 164.7 / 6.07 (+59%) |
+| MedTek Research 01 (21680 ent) | **32.4 FPS / 30.83 ms** | 53.4 FPS / 18.71 ms | +12.12 ms (+39%) | 67.9 / 14.73 (+52%) |
+| FO4 Dugout Inn (9211 ent) | **55.9 FPS / 17.89 ms** | 74.3 FPS / 13.46 ms | +4.43 ms (+25%) | 107.1 / 9.33 (+48%) |
 
-FSR Quality nets +18% to +41%, Performance +39% to +56%; `native-aa` loses 2% to 5%.
+FSR Quality nets +12% to +43%, Performance +38% to +59%; `native-aa` loses 2% to 6% (Cornell −2%, Prospector −3%, Whiterun −3%, MedTek −2%, Dugout −6%).
 
-**Against the control (frame ms, `a3a7a43b0` → `d9a201c71`), TAA / Quality:** Cornell 10.60 → 11.59 (+9.3%) / 8.09 → 8.36 (+3.3%); Prospector 11.73 → 11.93 (+1.7%) / 9.43 → 9.81 (+4.0%); Whiterun
-11.17 → 11.94 (+6.9%) / 6.85 → 7.40 (+8.0%); MedTek 26.30 → 28.22 (+7.3%) / 15.48 → 16.75 (+8.2%); Dugout 14.78 → 15.12 (+2.3%) / 10.63 → 10.73 (+0.9%). Every scene is slower at HEAD, with run ranges
-of at most 0.7 ms. Cornell is the content-identical control (37 entities, 32 draws on both builds), so its +0.99 ms TAA is renderer cost (R6a-regress-23); the game scenes' populations moved by under
-3%. The outgoing record's own figures differ from the control's by up to ±4% (Cornell TAA 10.23 vs 10.60 ms), hence the control. Prospector's TAA *gpu_main* is bimodal on both builds (about 4–5 or 10
-ms between runs) with steady wall time: use frame ms. **No scene mounts `--scripts-bsa`, so this record cannot see the Papyrus interpreter** (first Known Issue).
+**Against the control (frame ms, `d9a201c71` → `6805b264b`), TAA / Quality:** Cornell 11.73 → 11.38 (−3.0%, run range 11.26–13.44) / 8.36 → 9.10 (+8.9%); Prospector 12.22 → 12.69 (+3.8%) / 9.91 → 11.20 (+13.0%); Whiterun 12.43 → 14.80 (+19.1%) / 7.79 → 8.51 (+9.2%); MedTek 29.41 → 30.83 (+4.8%) / 16.78 → 18.71 (+11.5%); Dugout 15.98 → 17.89 (+12.0%) / 10.60 → 13.46 (+27.0%). Four of five scenes are slower on both columns (R6a-regress-24). The control itself reads 1.2–5.7% slower than its own 2026-10-22 record (Cornell 11.59 → 11.73, Prospector 11.93 → 12.22, Whiterun 11.94 → 12.43, MedTek 28.22 → 29.41, Dugout 15.12 → 15.98), with identical entity counts, so the machine or toolchain moved by that much since; read the HEAD figures against the control, not the old record.
+
+**What the comparison does not control:**
+- *Population.* Draw streams match to within 1% (Prospector 814/221b/62c on both; Dugout 1394 vs 1401; Whiterun 1285 vs 1289; MedTek 7945 vs 8062; Cornell identical), but entity counts moved: Prospector 2359 → 4261 (+81%), Whiterun 5853 → 6675 (+14%), MedTek 24923 → 21680 (−13%), Dugout 9254 → 9211, Cornell 37 → 39. The extra entities draw nothing; the cause is not traced here.
+- *Ray tier.* The adaptive ray budget settles per run and the harness does not pin it. FSR Quality ran at the same tier on both builds on all five scenes (Cornell 2, Prospector 2, Whiterun 3, MedTek 0, Dugout 2). The TAA column did not: Prospector settled at tier 0 on HEAD (3 of 3 runs) against 0 / 1 / 1 on the control, and Whiterun at 0 / 1 / 0 against 1 / 1 / 1, so those two TAA deltas are partly tier. Whiterun HEAD TAA `gpu_main` is bimodal (12.3, 12.7, 6.3 ms) with wall time steady: use frame ms. Prospector TAA `gpu_main` is likewise 5.0–5.6 on HEAD and 4.7 / 10.7 / 10.8 on the control, which is why the frame-ms column is the one quoted.
+- No scene mounts `--scripts-bsa`, so this record cannot see the Papyrus interpreter (first Known Issue).
+
 
 ### Lighting fidelity (M-LIGHT, [PRD](docs/prd/reference-lighting.md))
 
@@ -557,8 +557,8 @@ it; the full list as it stood on 2026-09-29 (open and closed) is in
 
 ### Performance and measurement
 
-- [ ] **R6a-regress-23 — HEAD is 1–9% slower than `a3a7a43b0` under a same-machine control**
-  (2026-10-22, `d9a201c71`; table under §Bench-of-record). Cornell, the content-identical scene, is +0.99 ms TAA. The SVGF bracket is +0.22–0.35 ms on every scene, equal to the new `gpu_shadow_filter` bracket inside it; `gpu_main` is +0.5–1.2 ms on Cornell, Whiterun and MedTek, unattributed (742-commit window: ReSTIR `c2647d468` / `17e0b7464` / `6110b6078`, GI sampling `0b56f1133`, SVGF history `1092b5b9e` / `24eb7dba8`, cloud-shadow map `c231f5b5f`). Next: bisect Cornell `gpu_main`. The record is 2233 commits old at the Session 122 close (renderer paths since: the ray budget's tier-0 exit `2c0ef3394`, exterior fog height `ac558feb7`, render-layer depth bias `0c118907c`, explicit LODs on streamed textures `f754eee28`, synthetic parallax `51ce1c2f9` (off by default), cloud deck drift `ea1f464b9`, shadow filter `0999490b9` and its reach `a2180dd18`, shadow-ray cosine weighting `55ba81e20`, ReSTIR taint `bed162262`, water waves/shores `7dd294ee3`, geometry-pool caps and admission tiers `bb97be77c` / `22d6e1a80`, terrain softening `e71451d08`, the fire local grid `d3e3acc7b`, M-LIGHT GI energy `6f43c9bd4` and ray offsets `49324fc95`, M39's mip-range upload path `073e3af53` / `494d077b2` with streaming off), the sky IBL probe and traced sky occlusion `84104564e` / `5f51748d5`, terrain displacement patches and their BLAS `84f04205f` / `ff339f658`, the 4.3 level selector `1fecf6447` and residual parallax `d4fcb4c69`, the alpha-aware sky-occlusion walk `481b84689`, and the helper-lane ray skip `d9d119733`, Session 121's sky ground ambient `b2843ee62`, parallax depth march `4ed8103f6` and grass root angles `0392c0d1e`, and Session 122's SVGF firefly threshold `9cb696e3a`, march-free composite `94574cd4a` and shared BLAS geometry `4471e8522`; none was re-benched, so re-run before citing it.
+- [ ] **R6a-regress-24 — HEAD is slower than `d9a201c71` on four of five scenes under a same-machine control**
+  (2026-12-01, `6805b264b`; table under §Bench-of-record). Frame ms, control → HEAD, TAA / FSR Quality: Cornell 11.73 → 11.38 (−3.0%) / 8.36 → 9.10 (+8.9%); Prospector 12.22 → 12.69 (+3.8%) / 9.91 → 11.20 (+13.0%); Whiterun 12.43 → 14.80 (+19.1%) / 7.79 → 8.51 (+9.2%); MedTek 29.41 → 30.83 (+4.8%) / 16.78 → 18.71 (+11.5%); Dugout 15.98 → 17.89 (+12.0%) / 10.60 → 13.46 (+27.0%). FSR Quality ran at the same ray tier on both builds everywhere, with draw streams within 1%, so its deltas are not tier or draw count; Dugout's is the largest (+0.9 ms of its +2.9 ms in `gpu_main`, the rest outside it) and Prospector's the least explained (same tier 2, same 814 draws, +1.29 ms). The TAA deltas on Prospector and Whiterun are partly ray tier (tier 0 on HEAD, 0 / 1 / 1 and 1 / 1 / 1 on the control). Entity counts also moved (Prospector +81%, Whiterun +14%, MedTek −13%) with no change in draws. **Not yet attributed:** no bisect or per-pass breakdown was done in this refresh. Next: re-run Prospector, Whiterun and Dugout with `--rt-test-ray-quality-tier` pinned on both builds, then bisect the 2 350-commit window on Dugout FSR Quality. Supersedes R6a-regress-23 (1–9% slower than `a3a7a43b0`, 2026-10-22; text in [`roadmap-history.md` §2](docs/archive/roadmap-history.md#2-superseded-bench-records)).
 - [ ] **Papyrus interpreter: what the frame budget does not bound** (#5764).
   #5763 gave the four exclusive `Update` systems a shared 10 000-statement
   frame allowance (runaway frame 13.6 → 1.4 ms; a never-ending handler dies at
@@ -718,7 +718,7 @@ Workspace counts at the Session 122 close (2026-11-30, `e6900ece9`). The NIF swe
 | Claim                                                                     | Command                                                                                                                                                                                        |
 |---------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Texture streaming (M39)** — every figure under §Texture streaming except the A10 reading | `BYRO_DEBUG_SERVER=1 BYROREDUX_SETTINGS_PATH=<toml> target/release/byroredux --game <g> --cell <cell> --bench-frames 300 --bench-hold`, then `tex.residency` and `tex.missing` through `byro-dbg`; the `tex-stream:` line prints floor-ready and settle. The TOML holds `version = 1`, `[settings]`, `"render.texture_streaming" = true` (`false` for the control) and, for A8, `"render.texture_budget_mib" = <MiB>.0` |
-| **Bench-of-record (LIVE)** — the command behind every FPS/ms figure in the live bench table above (§Bench-of-record, HEAD `d9a201c71`, 2026-10-22). Per-scene CWD applies; scene subset via `FSR_BENCH_SCENES`, output via `FSR_BENCH_OUT`. The default set is four interiors plus Cornell — no ground cover (R6a-groundcover-1). | `scripts/fsr-bench-matrix.sh 3 300` |
+| **Bench-of-record (LIVE)** — the command behind every FPS/ms figure in the live bench table above (§Bench-of-record, HEAD `6805b264b`, 2026-12-01). Per-scene CWD applies; scene subset via `FSR_BENCH_SCENES`, output via `FSR_BENCH_OUT`. The default set is four interiors plus Cornell — no ground cover (R6a-groundcover-1). | `scripts/fsr-bench-matrix.sh 3 300` |
 | **Papyrus interpreter cost census** — every µs/ms figure in the interpreter Known Issue (idle scan, `OnCellLoad` burst, polling, runaway cap) | `cargo test -p byroredux-scripting --release --lib -- --ignored --nocapture vm_cost` |
 | **Scripted-scene A/B** — the +0.16 ms / +1.0% figure: BleakFallsBarrow01 from Skyrim `Data/`, 3 alternating runs with and without `--scripts-bsa` (the ~70 µs per-system figures come from the log patch recorded in the audit file) | `byroredux --esm Skyrim.esm --cell BleakFallsBarrow01 --bsa "Skyrim - Meshes0.bsa" --bsa "Skyrim - Meshes1.bsa" --textures-bsa "Skyrim - Textures0.bsa" … --upscaler taa --bench-frames 600 --bench-mode renderer-stepped --bench-camera orbit [--scripts-bsa "Skyrim - Misc.bsa"]` |
 | **Same-machine control** (the method that makes a refresh interpretable — see **Standing methodology** under How to run a bench; used to prove PERF-REGRESSION-6c56e311 was code, and to prove R6a-stale-17's apparent regressions were not). Rebuild the prior record's commit in a worktree and bench it in the same session under the same load; the harness must be byte-identical at both commits (`diff` both scripts before trusting the comparison). | `git worktree add <dir> <prior-commit> && cd <dir> && cargo build --release && FSR_BENCH_SCENES="cornell prospector medtek" FSR_BENCH_OUT=<dir>/out <dir>/scripts/fsr-bench-matrix.sh 3 300` |

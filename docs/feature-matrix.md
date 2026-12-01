@@ -7,7 +7,7 @@ run the engine, what do you see?
 **Legend:** ✓ Working · ~ Partial / known gaps · ✗ Not started · — Not applicable
 
 **Bench record:** Numbers in the *Cells* row reference the stepped-camera
-75-run matrix (`d9a201c71`, 2026-10-22): all 75 runs accepted, with a
+75-run matrix (`6805b264b`, 2026-12-01): all 75 runs accepted, with a
 same-machine control. See [ROADMAP.md](../ROADMAP.md) for the full preset table
 and repro commands.
 
@@ -21,7 +21,7 @@ and repro commands.
 | **Exterior grid (7×7)** | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ |
 | **LAND heightmap + splatting** | parse ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ |
 | **World streaming (M40)** | — | ✓ | ✓ | ✓ | ✓ | — | ✓ |
-| **Confirmed bench** | 6 043 ent · 2 355 draws (#2368) | device check pending | 2 359 ent · 83.8 FPS TAA | 5 853 ent · 83.7 FPS TAA | 24 923 ent · 35.4 FPS TAA (MedTek; bench of record `d9a201c71`) | — | Cydonia walkable |
+| **Confirmed bench** | 6 043 ent · 2 355 draws (#2368) | device check pending | 4 261 ent · 78.8 FPS TAA | 6 675 ent · 67.6 FPS TAA | 21 680 ent · 32.4 FPS TAA (MedTek; bench of record `6805b264b`) | — | Cydonia walkable |
 
 **Oblivion exterior**: TES4 worldspace + LAND parse + load ✓ — closed by
 #2368 (2026-08-12): Tamriel `(0,0)` radius 1 on-device, 6,043 entities /

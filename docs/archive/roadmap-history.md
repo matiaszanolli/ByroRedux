@@ -362,6 +362,40 @@ when `a3a7a43b0` became the record.
 
 (`a3a7a43b0`'s record, below, moved 2026-10-22 when `d9a201c71` became the record.)
 
+(`d9a201c71`'s record, below, moved 2026-12-01 when `6805b264b` became the record.)
+
+### Superseded — stepped-camera refresh (2026-10-22, HEAD `d9a201c71`)
+
+Full matrix, 5 scenes × 5 configs × 3 runs of 300 frames, median with range, 1280×720 output, per-scene CWD set to that game's `Data/`. **75 runs, zero rejections**, every fingerprint gate passing.
+Raw rows: `docs/audits/BENCH_stepped-camera_d9a201c71.tsv`. Repro: `scripts/fsr-bench-matrix.sh 3 300`, harness `994620123` (the previous harness plus two appended timer columns the outgoing build
+does not emit).
+
+**Same-machine control:** the outgoing record `a3a7a43b0` rebuilt in a worktree and run scene by scene, alternating with HEAD, under HEAD's harness copied in byte-identically (its TSV header still
+stamps `a4ede5fa0`): `docs/audits/CONTROL_stepped-camera_a3a7a43b0_under-994620123.tsv`. Same camera pose (Prospector within 1 BU) and same draw counts on all five scenes.
+
+**Run conditions:** RTX 4070 Ti at 20–25% utilisation, 1-minute load 1.9–2.9 per launch (7.7 at Whiterun HEAD), desktop resident, settings path fresh per run. Not idle.
+
+| Scene | TAA (native) | FSR Quality | net recovery | FSR Performance |
+|---|---:|---:|---:|---:|
+| Cornell (37 ent, redistributable control) | **86.3 FPS / 11.59 ms** | 119.6 FPS / 8.36 ms | +3.23 ms (+28%) | 167.4 / 5.97 (+48%) |
+| Prospector (2359 ent) | **83.8 FPS / 11.93 ms** | 101.9 FPS / 9.81 ms | +2.12 ms (+18%) | 137.8 / 7.25 (+39%) |
+| Whiterun BanneredMare (5853 ent) | **83.7 FPS / 11.94 ms** | 135.1 FPS / 7.40 ms | +4.54 ms (+38%) | 192.1 / 5.21 (+56%) |
+| MedTek Research 01 (24923 ent) | **35.4 FPS / 28.22 ms** | 59.7 FPS / 16.75 ms | +11.47 ms (+41%) | 71.4 / 14.00 (+50%) |
+| FO4 Dugout Inn (9254 ent) | **66.1 FPS / 15.12 ms** | 93.2 FPS / 10.73 ms | +4.39 ms (+29%) | 116.8 / 8.56 (+43%) |
+
+FSR Quality nets +18% to +41%, Performance +39% to +56%; `native-aa` loses 2% to 5%.
+
+**Against the control (frame ms, `a3a7a43b0` → `d9a201c71`), TAA / Quality:** Cornell 10.60 → 11.59 (+9.3%) / 8.09 → 8.36 (+3.3%); Prospector 11.73 → 11.93 (+1.7%) / 9.43 → 9.81 (+4.0%); Whiterun
+11.17 → 11.94 (+6.9%) / 6.85 → 7.40 (+8.0%); MedTek 26.30 → 28.22 (+7.3%) / 15.48 → 16.75 (+8.2%); Dugout 14.78 → 15.12 (+2.3%) / 10.63 → 10.73 (+0.9%). Every scene is slower at HEAD, with run ranges
+of at most 0.7 ms. Cornell is the content-identical control (37 entities, 32 draws on both builds), so its +0.99 ms TAA is renderer cost (R6a-regress-23); the game scenes' populations moved by under
+3%. The outgoing record's own figures differ from the control's by up to ±4% (Cornell TAA 10.23 vs 10.60 ms), hence the control. Prospector's TAA *gpu_main* is bimodal on both builds (about 4–5 or 10
+ms between runs) with steady wall time: use frame ms. **No scene mounts `--scripts-bsa`, so this record cannot see the Papyrus interpreter** (first Known Issue).
+
+**Known Issue text at supersession (R6a-regress-23, moved 2026-12-01):**
+
+- [ ] **R6a-regress-23 — HEAD is 1–9% slower than `a3a7a43b0` under a same-machine control**
+  (2026-10-22, `d9a201c71`; table under §Bench-of-record). Cornell, the content-identical scene, is +0.99 ms TAA. The SVGF bracket is +0.22–0.35 ms on every scene, equal to the new `gpu_shadow_filter` bracket inside it; `gpu_main` is +0.5–1.2 ms on Cornell, Whiterun and MedTek, unattributed (742-commit window: ReSTIR `c2647d468` / `17e0b7464` / `6110b6078`, GI sampling `0b56f1133`, SVGF history `1092b5b9e` / `24eb7dba8`, cloud-shadow map `c231f5b5f`). Next: bisect Cornell `gpu_main`. The record is 2233 commits old at the Session 122 close (renderer paths since: the ray budget's tier-0 exit `2c0ef3394`, exterior fog height `ac558feb7`, render-layer depth bias `0c118907c`, explicit LODs on streamed textures `f754eee28`, synthetic parallax `51ce1c2f9` (off by default), cloud deck drift `ea1f464b9`, shadow filter `0999490b9` and its reach `a2180dd18`, shadow-ray cosine weighting `55ba81e20`, ReSTIR taint `bed162262`, water waves/shores `7dd294ee3`, geometry-pool caps and admission tiers `bb97be77c` / `22d6e1a80`, terrain softening `e71451d08`, the fire local grid `d3e3acc7b`, M-LIGHT GI energy `6f43c9bd4` and ray offsets `49324fc95`, M39's mip-range upload path `073e3af53` / `494d077b2` with streaming off), the sky IBL probe and traced sky occlusion `84104564e` / `5f51748d5`, terrain displacement patches and their BLAS `84f04205f` / `ff339f658`, the 4.3 level selector `1fecf6447` and residual parallax `d4fcb4c69`, the alpha-aware sky-occlusion walk `481b84689`, and the helper-lane ray skip `d9d119733`, Session 121's sky ground ambient `b2843ee62`, parallax depth march `4ed8103f6` and grass root angles `0392c0d1e`, and Session 122's SVGF firefly threshold `9cb696e3a`, march-free composite `94574cd4a` and shared BLAS geometry `4471e8522`; none was re-benched, so re-run before citing it.
+
 ### Superseded — stepped-camera refresh (2026-10-13, HEAD `a3a7a43b0`)
 
 Full matrix, 5 scenes × 5 configs × 3 runs of 300 frames, median with range,
