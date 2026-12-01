@@ -60,6 +60,8 @@ NEAR_MIRROR_ROUGHNESS_FLOOR = 0.04  # merge.rs: (1 - smoothness).clamp(0.04, 1)
 BGSM_NO_GLOSS_FALLBACK = 0.5        # merge.rs / material_translate.rs fallback
 MATERIAL_KIND_GLASS = 100           # shader_constants_data.rs: the shared glass surface
 MATERIAL_KIND_EFFECT_SHADER = 101   # shader_constants_data.rs: BGEM / effect materials
+# Engine flags naming a file this runner reads back.
+OUTPUT_FLAGS = ("--linear-capture", "--material-dump")
 
 
 def log(message: str) -> None:
@@ -105,6 +107,10 @@ class Engine:
         workdir, args, floor = scene_spec(scene)
         log_path = self.out / "logs" / f"{scene}_{name}.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
+        outputs = [Path(value) for flag, value in zip(extra, extra[1:]) if flag in OUTPUT_FLAGS]
+        # A reused --out still holds the last run's files: none may stand in for this run's.
+        for path in outputs:
+            path.unlink(missing_ok=True)
         with tempfile.TemporaryDirectory() as settings_dir:
             env = dict(os.environ, RUST_LOG="warn",
                        BYROREDUX_SETTINGS_PATH=str(Path(settings_dir) / "settings.toml"))
@@ -113,8 +119,10 @@ class Engine:
             with open(log_path, "w") as log_file:
                 log_file.write(f"cloud_seed={env['BYRO_CLOUD_SEED']}\n")
                 log_file.flush()
-                subprocess.run([str(self.binary), *args, *extra], cwd=workdir, env=env,
-                               stdout=log_file, stderr=subprocess.STDOUT, timeout=1800)
+                status = subprocess.run([str(self.binary), *args, *extra], cwd=workdir, env=env,
+                                        stdout=log_file, stderr=subprocess.STDOUT, timeout=1800).returncode
+        if status != 0:
+            raise SystemExit(f"m-light-baselines: {scene}/{name}: the engine exited {status}; see {log_path}")
         text = log_path.read_text(errors="replace")
         lines = [l for l in text.splitlines() if l.startswith("bench:")]
         if not lines:
@@ -125,6 +133,11 @@ class Engine:
         entities = int(bench_fields(line).get("entities", "0"))
         if entities < floor:
             raise SystemExit(f"m-light-baselines: {scene}/{name}: {entities} entities < floor {floor}")
+        # Checked as well as the status: a failed --material-dump only logs, and an
+        # older --control-binary exits 0 after a failed capture.
+        for path in outputs:
+            if not path.is_file() or path.stat().st_size == 0:
+                raise SystemExit(f"m-light-baselines: {scene}/{name} wrote no {path}; see {log_path}")
         return line, log_path
 
 

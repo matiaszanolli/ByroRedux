@@ -442,6 +442,12 @@ done
     || fail "found only $screenshot_harnesses --screenshot harnesses: did the argument's spelling change?"
 echo "playable-smoke-contracts: PASS -- $screenshot_harnesses --screenshot harnesses remove the target first"
 
+# The M-LIGHT baseline runner reads EXRs and dumps back from a reusable --out. Its tests drive
+# Engine.run with a stand-in engine (no GPU, game data, NumPy or Mitsuba).
+python3 -I -B "$ROOT_DIR/scripts/m-light/test_baselines.py" > "$MISSING_DATA/baselines-test.log" 2>&1 \
+    || { cat "$MISSING_DATA/baselines-test.log" >&2; fail "scripts/m-light/test_baselines.py failed"; }
+echo "playable-smoke-contracts: PASS -- m-light baselines read back only files the run wrote"
+
 # #7631 — a gate stops only what it launched and never starts on a taken debug port.
 "$ROOT_DIR/scripts/check-smoke-engine-lifecycle.sh" || fail "the smoke-engine lifecycle contract failed"
 

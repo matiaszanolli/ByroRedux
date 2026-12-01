@@ -279,7 +279,9 @@ Game content is held by declared changes, not a reference (RLT-CNT).
 adaptive ray-quality tier (`rt_tier_hist` on the bench line, 60-frame
 warm-up), the frame time with the tier pinned there, the material-class
 report (`--material-dump`), and two seeded linear captures of `final` at the
-pinned pose — the content anchor. `scripts/m-light/content.py compare`
+pinned pose — the content anchor. Each of its engine runs must exit 0 and
+write its EXR or dump afresh (the old file is removed first), so a reused
+`--out` never supplies an earlier one. `scripts/m-light/content.py compare`
 then checks a later capture against the anchor on a 32 × 32 tile grid: a
 tile passes inside its two-capture floor plus the scene margin, or inside a
 declared region changed the declared way.
