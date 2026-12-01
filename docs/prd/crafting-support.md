@@ -1,13 +1,14 @@
 # Crafting Support — Product Requirements
 
-**Status**: PROPOSED (2026-11-30). Revision 6 for owner review: review rounds 1–5 folded in.
+**Status**: PROPOSED (2026-11-30). Revision 7 for owner review: review rounds 1–6 folded in.
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
 operations. Playable targets are Fallout 3, Fallout: New Vegas, Skyrim,
 Fallout 4, and Starfield, delivered by the waves in §7. Fallout 76 is a
-data-only target. Building placement, automated production, dynamic alchemy
-and enchanting, and online progression are outside this contract.
+data-only target. Building placement, automated production and online
+progression are outside this contract; dynamic alchemy and enchanting are
+pending Q3 (CRFT-NG-002).
 
 **Related**: This PRD states player and mod-author behavior. Phase 0 writes
 the missing crafting design and its conformance corpus.
@@ -264,9 +265,10 @@ scenario report keyed by game and operation.
   MUST resolve to the same durable identities under supported load-order
   changes. Removed content follows the field-specific missing-reference
   disposition. [Portable Save References](portable-save-references.md)
-- **CRFT-SAVE-003.** Loading a save MUST rebuild the catalog from the active
-  definitions. An in-flight crafting session, preview or pending request
-  expires on load and cannot spend materials after restore.
+- **CRFT-SAVE-003.** An in-flight crafting session, preview or pending
+  request MUST expire on load and cannot spend materials after restore. The
+  catalog after load is derived from the active definitions, never from the
+  save; CRFT-UI-008 governs whether it is reused.
 
 ## 6. Deliberate deviations and risks
 
@@ -437,3 +439,4 @@ every pinned record.
 | 4 | 2026-11-30 | Review round 3 folded in: WBDT station kind in FO4 and Starfield; reward table defers the credited skill to the station | claude: revise |
 | 5 | 2026-11-30 | Review round 4 folded in: Starfield research bench per the CK Furniture page; TXN-007 covers titles without skills | claude: revise |
 | 6 | 2026-11-30 | Review round 5 folded in: RSPJ citation for the Starfield research bench | claude: revise |
+| 7 | 2026-11-30 | Review round 6 folded in: Scope line defers dynamic alchemy and enchanting to Q3; SAVE-003 one observable, catalog reuse left to UI-008 | claude: revise |
