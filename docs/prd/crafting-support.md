@@ -1,6 +1,6 @@
 # Crafting Support — Product Requirements
 
-**Status**: PROPOSED (2026-11-30). Revision 7 for owner review: review rounds 1–6 folded in.
+**Status**: PROPOSED (2026-11-30). Revision 8 for owner review: review rounds 1–7 folded in; round 7 found nothing.
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
@@ -440,3 +440,4 @@ every pinned record.
 | 5 | 2026-11-30 | Review round 4 folded in: Starfield research bench per the CK Furniture page; TXN-007 covers titles without skills | claude: revise |
 | 6 | 2026-11-30 | Review round 5 folded in: RSPJ citation for the Starfield research bench | claude: revise |
 | 7 | 2026-11-30 | Review round 6 folded in: Scope line defers dynamic alchemy and enchanting to Q3; SAVE-003 one observable, catalog reuse left to UI-008 | claude: revise |
+| 8 | 2026-11-30 | Review round 7: no findings; ready for the owner's approval | claude: revise |
