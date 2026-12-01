@@ -589,3 +589,29 @@ fn drop_holed_trees_keeps_the_non_resident_cells_trees() {
     assert_eq!(kept[0].position[0], x0 + 4096.0 * 3.0 + 10.0);
     assert_eq!(drop_holed_trees(&trees, 4, 8, 0).len(), 3, "no mask, no change");
 }
+
+/// #7564 — the atlas reference belongs to whoever took it. The shared upload
+/// releases nothing, so a refused Oblivion cell cannot free the ring's one
+/// atlas reference; the `.btt` caller gives back the reference it took.
+/// (Source pin: the upload needs a device.)
+#[test]
+fn a_refused_tree_upload_leaves_the_atlas_reference_to_its_owner() {
+    fn body<'a>(src: &'a str, signature: &str) -> &'a str {
+        let from = &src[src.find(signature).unwrap_or_else(|| panic!("missing `{signature}`"))..];
+        &from[..from.find("\n}\n").expect("the function ends at a column-0 brace")]
+    }
+    let shared = include_str!("tree_lod.rs");
+    assert!(
+        !body(shared, "pub(super) fn spawn_tree_lod_mesh(").contains("release_lod_gpu_resources"),
+        "the shared upload must not release a reference it did not take"
+    );
+    let quad = body(shared, "fn spawn_tree_lod_quad(");
+    let taken = quad.find("resolve_texture(ctx, tex_provider").expect("the quad takes its own reference");
+    let released = quad.find("release_lod_gpu_resources(ctx, &[], &textures);").expect("and gives it back");
+    assert!(taken < released);
+    let legacy = include_str!("tree_lod_legacy.rs");
+    assert!(
+        !body(legacy, "fn spawn_legacy_tree_unit(").contains("release_lod_gpu_resources"),
+        "an Oblivion cell holds no atlas reference to release"
+    );
+}

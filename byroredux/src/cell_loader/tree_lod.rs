@@ -655,8 +655,13 @@ fn spawn_tree_lod_quad(
     let atlas_path = tree_lod_atlas_path(lod_worldspace_key);
     let atlas = resolve_texture(ctx, tex_provider, Some(atlas_path.as_str()));
     let atlas = if atlas == ctx.texture_registry.fallback() { 0 } else { atlas };
-    // The atlas handle is refcounted per quad: it is released with the block.
-    let block = spawn_tree_lod_mesh(world, ctx, &mesh, atlas, Some(atlas_path), path, hole_mask)?;
+    // The atlas handle is refcounted per quad: it is released with the block,
+    // or here when the upload is refused and there is no block to hold it.
+    let Some(block) = spawn_tree_lod_mesh(world, ctx, &mesh, atlas, Some(atlas_path), path, hole_mask) else {
+        let textures: Vec<u32> = (atlas != 0).then_some(atlas).into_iter().collect();
+        release_lod_gpu_resources(ctx, &[], &textures);
+        return None;
+    };
     if parsed.trailing_bytes > 0 || mesh.skipped > 0 {
         log::debug!(
             "Tree-LOD '{path}': {} trees drawn, {} skipped (no usable species), {} trailing bytes",
@@ -672,8 +677,12 @@ fn spawn_tree_lod_quad(
 /// translates into this one representation, so the per-game parse stops before here).
 ///
 /// `atlas` is the texture handle the cards sample (`0` = untextured / fallback), `atlas_name` the path the
-/// NIFAL texture-only material records for it, `label` the archive key the upload is attributed to. On a
-/// refused upload the atlas refcount taken by the caller is released and `None` is returned.
+/// NIFAL texture-only material records for it, `label` the archive key the upload is attributed to.
+///
+/// A refused upload returns `None` and releases nothing: who holds the `atlas` reference differs by
+/// family, so releasing it is the caller's job. The `.btt` quad takes one per quad and gives it back;
+/// Oblivion's ring owns a single reference for all its cells, and releasing it here freed the atlas
+/// every resident card samples (#7564).
 pub(super) fn spawn_tree_lod_mesh(
     world: &mut World,
     ctx: &mut VulkanContext,
@@ -690,8 +699,6 @@ pub(super) fn spawn_tree_lod_mesh(
         Ok(handle) => handle,
         Err(e) => {
             log::warn!("Tree-LOD '{label}' mesh upload failed: {e}");
-            let textures: Vec<u32> = (atlas != 0).then_some(atlas).into_iter().collect();
-            release_lod_gpu_resources(ctx, &[], &textures);
             return None;
         }
     };
