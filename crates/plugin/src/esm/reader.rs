@@ -1460,9 +1460,11 @@ impl<'a> EsmReader<'a> {
                         u32::from_le_bytes([sub.data[4], sub.data[5], sub.data[6], sub.data[7]]);
                 }
                 b"MAST" => {
-                    // Null-terminated string.
+                    // Null-terminated string. #7594 — decoded as the load-order importer decodes a plugin name
+                    // (UTF-8, else Windows-1252): a lossy decode turns a cp1252 `é` into U+FFFD, a name no file
+                    // carries, so the master would never match and its dependents would be disabled as missing it.
                     let name = sub.data.split(|&b| b == 0).next().unwrap_or(&sub.data);
-                    masters.push(String::from_utf8_lossy(name).to_string());
+                    masters.push(super::strings_table::decode_entry(name));
                 }
                 _ => {}
             }
@@ -2254,6 +2256,19 @@ mod tests {
         let fh = reader.read_file_header().unwrap();
         assert_eq!(fh.record_count, 42);
         assert_eq!(fh.master_files, vec!["FalloutNV.esm"]);
+    }
+
+    /// #7594 — a master named with a Windows-1252 byte decodes to the name the importer and the file system use,
+    /// not to U+FFFD, and a UTF-8 name stays as it is.
+    #[test]
+    fn master_names_decode_as_utf8_else_windows_1252() {
+        let header_of = |mast: &[u8]| {
+            let tes4 = build_record(b"TES4", 0, &[(b"HEDR", &[0u8; 12][..]), (b"MAST", mast), (b"DATA", &0u64.to_le_bytes())]);
+            EsmReader::with_variant(&tes4, EsmVariant::Tes5Plus).read_file_header().unwrap().master_files
+        };
+        assert_eq!(header_of(b"Caf\xe9.esm\0"), vec!["Café.esm"]);
+        assert_eq!(header_of(b"Caf\xc3\xa9.esm\0"), vec!["Café.esm"]);
+        assert_eq!(header_of(b"Plain.esm\0"), vec!["Plain.esm"]);
     }
 
     // ── Oblivion (20-byte header) tests ────────────────────────────────

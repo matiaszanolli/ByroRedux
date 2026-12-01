@@ -249,6 +249,37 @@ fn every_activated_plugin_follows_its_masters_and_the_result_is_deterministic() 
     }
 }
 
+/// #7594 — a plugin whose master name carries a Windows-1252 byte activates against the file of that name: the
+/// header's `Café.esm` is the on-disk `Café.esm`, so the dependent is kept instead of disabled for a missing master.
+#[test]
+fn a_master_named_with_a_windows_1252_byte_matches_its_file() {
+    fn tes4(master: &[u8]) -> Vec<u8> {
+        let mut body = b"HEDR".to_vec();
+        body.extend_from_slice(&12u16.to_le_bytes());
+        body.extend_from_slice(&[0x9A, 0x99, 0xD9, 0x3F, 0, 0, 0, 0, 0, 0, 0, 0]);
+        if !master.is_empty() {
+            body.extend_from_slice(b"MAST");
+            body.extend_from_slice(&(master.len() as u16).to_le_bytes());
+            body.extend_from_slice(master);
+        }
+        let mut file = b"TES4".to_vec();
+        file.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        file.extend_from_slice(&[0; 16]);
+        file.extend_from_slice(&body);
+        file
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("Café.esm");
+    let dependent = tmp.path().join("Dep.esp");
+    std::fs::write(&base, tes4(b"")).unwrap();
+    std::fs::write(&dependent, tes4(b"Caf\xe9.esm\0")).unwrap();
+    let profile = [read_profile_plugin(base.to_str().unwrap()), read_profile_plugin(dependent.to_str().unwrap())];
+    assert_eq!(profile[1].masters, Some(vec!["Café.esm".to_owned()]));
+    let activation = activate(&profile);
+    assert!(activation.disabled.is_empty(), "{:?}", activation.report(&profile));
+    assert_eq!(activation.order, vec![0, 1]);
+}
+
 /// `read_plugin_header` reads the `TES4` record of a file and nothing past it; a file that is not a plugin becomes an
 /// unreadable entry rather than an error.
 #[test]

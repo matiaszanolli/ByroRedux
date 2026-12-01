@@ -47,7 +47,11 @@ Asks one question the layer audits do not: **does a real mod load and work, star
   name is the regression (script names once hashed apart from the load order's). The fold is *not* ASCII-only
   (#7249, `6438f700a`): a non-ASCII capital changes a plugin's `PluginId` against the old key (saves are not kept
   compatible across it) and it is not NTFS's per-character rule (final sigma, `İ`) — which host rule to match stays an
-  open LMC-ID-009 decision, documented, not a finding.
+  open LMC-ID-009 decision, documented, not a finding. A `MAST` name decodes through `decode_entry` (UTF-8, else
+  cp1252), the way the load-order importer decodes a plugin name; a lossy decode makes a cp1252 `é` U+FFFD, which
+  no file carries, so activation disables the dependent as missing its master (#7594;
+  `master_names_decode_as_utf8_else_windows_1252`, `a_master_named_with_a_windows_1252_byte_matches_its_file`).
+  Other legacy codepages stay the LMC-ID-009 decision.
 - **Paired archives** (LMC-AST-002, `archive_pairing.rs`): each activated plugin brings the archives its game pairs
   with it by name, per the base master's `GameKind` (Oblivion `<stem>` + nothing/space/`-`/`_`;
   FO3/FNV `<stem>.bsa` or `<stem> - *.bsa`; Skyrim `<stem>.bsa`; FO4 and Starfield the `- Main`/`- Textures`/… `.ba2`
