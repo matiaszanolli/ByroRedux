@@ -128,6 +128,10 @@ docs/smoke-tests/m43-attraction-reaction.sh       # FO4: a created matching NPC 
 docs/smoke-tests/m43-hello.sh                      # Skyrim SE: staged movers among Whiterun's real conversation participants raise AHEL (M43)
 docs/smoke-tests/m43-node-window.sh                # FO4: a node's HNAM reset window blocks a re-fire for 48 h and lets it through after (M43)
 docs/smoke-tests/m43-tempering.sh                 # Skyrim SE: a held Steel Sword is improved in place at the grindstone (M43)
+docs/smoke-tests/crafting-fnv.sh                  # FNV: Goodsprings workbench, reloading bench and tutorial campfire: own categories, free refusals, exact ledgers (crafting Phase 1, #7656; SKIP until armed)
+docs/smoke-tests/crafting-fo3.sh                  # FO3: Moira's schematic workbench: note acquisition and upgrade, the Railway Rifle branch once (crafting Phase 2, #7657; SKIP until armed)
+docs/smoke-tests/crafting-fo4.sh                  # FO4: Railroad HQ stove, weapons and armor workbenches: authored count, 10mm receiver, leather lining (crafting Phase 3, #7658; SKIP until armed)
+docs/smoke-tests/crafting-starfield.sh            # Starfield: POI064RedDevilHq01 industrial batch cost, research-locked backpack mod (crafting Phase 4, #7659; SKIP until armed)
 docs/smoke-tests/skyrim-oil-pool.sh              # Skyrim SE: walk the same Bleak Falls oil-pool trigger with a torch or sword, verify stock settings and the equipment check with live Papyrus property overrides (Hand Equipment §7.2)
 docs/smoke-tests/skyrim-block.sh                 # Skyrim SE: Mikael's dagger hits a shield, sword, torch and bare-hands player at Block 100 (HND-READ-004)
 docs/smoke-tests/perk-entry-points.sh [fnv|skyrim]  # FNV: levelup perk refuses a failing condition (naming it), takes Swift Learner, perk.compose shows it; Skyrim: an Ability perk's spell is in SpellList once, before and after F5/F9 (M24.2)
@@ -517,6 +521,7 @@ falls back to the canonical Steam install paths:
 | `BYROREDUX_OBLIVION_DATA`   | `/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data`                                  |
 | `BYROREDUX_SKYRIMSE_DATA`     | `/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data`                    |
 | `BYROREDUX_FO4_DATA`        | `/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data`                                 |
+| `BYROREDUX_STARFIELD_DATA`  | `/mnt/data/SteamLibrary/steamapps/common/Starfield/Data`                                 |
 | `BYROREDUX_SMOKE_GAME`      | `skyrim_se` (playable-slice gate title; also the gates' first positional argument)        |
 | `BYRO_DEBUG_PORT`           | `9876`                                                                                   |
 | `BYROREDUX_SMOKE_FRAMES`    | `30` (static exterior and other smoke bench frames before hold)                           |

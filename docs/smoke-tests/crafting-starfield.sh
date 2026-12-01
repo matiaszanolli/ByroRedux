@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Crafting gate — Starfield workbench and research (crafting-support PRD §7.2 "Starfield workbench and
+# research", Phase 4, #7659).
+#
+# Route (pinned from Starfield.esm; docs/engine/crafting-corpus.md §5, `crafting-census.py starfield-pins`):
+#   POI064RedDevilHq01 (cell 0028DC4A) loads with the current bring-up (`--game starfield --cell`, 143 709
+#   entities, 2026-12-01). It places a research bench (`WorkbenchResearch`, ref 000E2243), an industrial
+#   workbench (`WorkbenchIndustrial`, ref 00084D79) and an armor workbench (`WorkbenchArmor`, ref 00094957).
+#   The walkable Cydonia cell places none of them.
+#
+# Expected outcomes (the recipes' COBJ / RSPJ data):
+#   1. Industrial workbench: `co_mfg_Tier01_AdaptiveFrame` (002457C1) turns 1 ResInorgCommonIron (000057C7)
+#      and 1 ResInorgCommonAluminum (000057D6) into 1 Mfg_Tier01_AdaptiveFrame (00246B6A); a batch of N
+#      spends N times the cost (the quantity verb Phase 4 adds to `craft make`).
+#   2. Armor workbench: before `Equipment_Research_Backpack_01` (RSPJ 000C11A5) completes,
+#      `co_mod_Backpack_Slot02_Medic` (001CB593) is not offered.
+# Phase 4 adds the research contribution (a partial contribution survives save/load, completion unlocks
+# the recipe once) and the modification on the selected backpack; those steps join this gate then.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+source docs/smoke-tests/lib/crafting.sh
+
+CRAFT_PHASE_LANDED=0
+crafting_init crafting-starfield 19905
+DATA="${BYROREDUX_STARFIELD_DATA:-/mnt/data/SteamLibrary/steamapps/common/Starfield/Data}"
+crafting_require_data "$DATA" "Starfield.esm" "Starfield - Meshes01.ba2" "Starfield - Textures01.ba2"
+crafting_require_phase "Phase 4 (#7659)"
+
+crafting_boot --game starfield --cell POI064RedDevilHq01
+crafting_player
+
+# 1. The industrial workbench: the validated cost.
+crafting_goto_bench 00084D79
+crafting_cmd "inv.add 0x000057C7 1" "$LOG_DIR/add-iron.log" || crafting_fail "inv.add unavailable"
+crafting_cmd "inv.add 0x000057D6 1" "$LOG_DIR/add-aluminum.log" || crafting_fail "inv.add unavailable"
+crafting_cmd "craft list" "$LOG_DIR/industrial.log" || crafting_fail "craft unavailable"
+crafting_expect "$LOG_DIR/industrial.log" "002457C1 " "the industrial workbench does not list co_mfg_Tier01_AdaptiveFrame"
+crafting_make_expect 002457C1 "the adaptive frame" 000057C7:-1 000057D6:-1 00246B6A:1
+
+# 2. The research gate: the backpack modification is locked until its project completes.
+crafting_goto_bench 00094957
+crafting_cmd "craft list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
+if grep -Eq '^001CB593 ' "$LOG_DIR/armor.log"; then
+    crafting_fail "co_mod_Backpack_Slot02_Medic is offered before its research: $(sed -n '1,12p' "$LOG_DIR/armor.log")"
+fi
+
+crafting_pass "the industrial workbench spent the validated cost, and the research-gated backpack" \
+    "modification stayed locked."

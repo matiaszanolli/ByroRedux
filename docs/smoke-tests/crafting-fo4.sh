@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Crafting gate — Fallout 4 components and gear (crafting-support PRD §7.2 "FO4 components and gear",
+# Phase 3, #7658).
+#
+# Route (pinned from Fallout4.esm; docs/engine/crafting-corpus.md §5, `crafting-census.py fo4-pins`):
+#   RailroadHQ01 places a cooking stove (`WorkbenchCookingStove`, ref 00070038), a weapons workbench
+#   (`workbenchWeaponsB`, ref 001AB76D) and an armor workbench (`WorkbenchArmorA`, ref 001A0BE0).
+#
+# Expected outcomes (the recipes' COBJ data; the modification link is corpus §5):
+#   1. Stove: `co_food_VegetableStarch` (000657FD) turns 3 Tato, 3 Corn, 3 Mutfruit and 1 WaterPurified
+#      into the authored count (1) of VegetableStarch (000657FE).
+#   2. Weapons workbench, a held 10mm pistol (00004822): `co_mod_10mm_Receiver_MoreDamage1` (0014FC8F, no
+#      perk) is offered for the selected copy and spends 6 steel, 4 screws, 3 oil, 3 adhesive, 4 gears.
+#   3. Armor workbench, a held leather chest piece (Armor_Leather_Torso 0007B9C6):
+#      `co_mod_armor_Leather_Lining_Torso_Lighter` (00194436, no perk) spends 4 cork, 3 adhesive,
+#      3 rubber, 4 fiberglass.
+#   Components are given as their loose scrap items (CMPO "Scrap Item": c_Steel_scrap 000731A4 and kin).
+# Phase 3 adds the steps the verified ledger needs (#7664: workbench-first sources, junk breakdown and
+# surplus; #7665: swap and removal) and the save/reload of the modified copies; they join this gate then.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+source docs/smoke-tests/lib/crafting.sh
+
+CRAFT_PHASE_LANDED=0
+crafting_init crafting-fo4 19904
+DATA="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data}"
+crafting_require_data "$DATA" "Fallout4.esm" "Fallout4 - Meshes.ba2" "Fallout4 - Textures1.ba2"
+crafting_require_phase "Phase 3 (#7658)"
+
+crafting_boot --game fo4 --cell RailroadHQ01
+crafting_player
+
+give() { crafting_cmd "inv.add 0x$1 $2" "$LOG_DIR/add-$1.log" || crafting_fail "inv.add unavailable"; }
+
+# 1. The stove: the authored output count.
+crafting_goto_bench 00070038
+give 0009DCC4 3; give 000330F8 3; give 00033102 3; give 000366C0 1
+crafting_cmd "craft list" "$LOG_DIR/stove.log" || crafting_fail "craft unavailable"
+crafting_expect "$LOG_DIR/stove.log" "000657FD " "the stove does not list co_food_VegetableStarch"
+crafting_make_expect 000657FD "the vegetable starch" 0009DCC4:-3 000330F8:-3 00033102:-3 000366C0:-1 000657FE:1
+
+# 2. The weapons workbench: a receiver on the held 10mm.
+crafting_goto_bench 001AB76D
+give 00004822 1
+give 000731A4 6; give 00069081 4; give 001BF732 3; give 001BF72E 3; give 0006907E 4
+crafting_cmd "craft list" "$LOG_DIR/weapons.log" || crafting_fail "craft unavailable"
+crafting_expect "$LOG_DIR/weapons.log" "0014FC8F " "the weapons workbench does not offer the 10mm receiver"
+crafting_make_expect 0014FC8F "the 10mm receiver" 000731A4:-6 00069081:-4 001BF732:-3 001BF72E:-3 0006907E:-4 00004822:0
+
+# 3. The armor workbench: a lining on the held leather chest piece.
+crafting_goto_bench 001A0BE0
+give 0007B9C6 1
+give 000AEC60 4; give 001BF72E 3; give 00106D98 3; give 000AEC61 4
+crafting_cmd "craft list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
+crafting_expect "$LOG_DIR/armor.log" "00194436 " "the armor workbench does not offer the leather lining"
+crafting_make_expect 00194436 "the leather lining" 000AEC60:-4 001BF72E:-3 00106D98:-3 000AEC61:-4 0007B9C6:0
+
+crafting_pass "the stove made its authored count, and the selected 10mm and leather chest piece took their" \
+    "modifications for the exact component cost."

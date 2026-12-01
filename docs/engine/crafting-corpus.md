@@ -457,13 +457,74 @@ catalog gains the row (LMC-SCR-004); that is a Phase 1 choice, not made here.
 ## 10. Reproduce
 
 ```bash
-python3 scripts/crafting-census.py all         # every title, ~15 s
+python3 scripts/crafting-census.py all         # every title, ~25 s
 python3 scripts/crafting-census.py skyrim      # one job
 python3 scripts/crafting-census.py fo4-omod    # the modification-recipe link (#7665)
 python3 scripts/crafting-census.py starfield-perks   # perk activities and crafting entry points (#7666)
 python3 scripts/crafting-census.py starfield-pins    # bench placements and the research-gated recipe (#7667)
+python3 scripts/crafting-census.py fnv-pins          # the §11 gate routes; also fo3-pins, fo4-pins
 FO3_SCRIPT_DIR=/some/dir python3 scripts/crafting-census.py fo3   # also writes the schematic scripts as text
 ```
 
 Paths come from `BYRO_STEAM` and `SKYRIM_LE_DATA`, defaulting to this
 machine's install. A missing install skips its job (PRD §7.2).
+
+## 11. Acceptance routes and the measurement baseline
+
+**Routes (PRD §7.2).** Each playable row has a gate under `docs/smoke-tests/`,
+built on [`lib/crafting.sh`](../smoke-tests/lib/crafting.sh): it boots the
+pinned cell with `--bench-hold`, walks the player to a pinned bench reference
+read from `craft benches`, and drives `craft list` / `craft make` over
+`byro-dbg` with exact before and after counts (CRFT-UI-007). Until its phase
+lands a gate exits 77 after its data check; the phase arms it by setting
+`CRAFT_PHASE_LANDED=1`, after which a missing bench fails. The pins come from
+`crafting-census.py <title>-pins`; the masters are the ones §1 pins.
+
+| §7.2 row | Gate | Pinned route | Owner |
+|---|---|---|---|
+| Shared transaction | engine bin test target | Owned synthetic fixtures | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656) |
+| Vanilla Skyrim | [`m43-crafting.sh`](../smoke-tests/m43-crafting.sh), [`m43-tempering.sh`](../smoke-tests/m43-tempering.sh) | Whiterun's rack; `HaltedStreamCamp01`'s grindstone | The existing M43 gates; Phase 1 adds the perk-gated forge, cooking and no-skill cases |
+| FNV stations | [`crafting-fnv.sh`](../smoke-tests/crafting-fnv.sh) | Goodsprings `WastelandNV` (-17,0): workbench `00171B9B`, reloading bench `00171B9A`; the VCG03 campfire `000CDB95` (grid -16,-5) | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656); the Dead Money vending route is Phase 1's |
+| FO3 schematics | [`crafting-fo3.sh`](../smoke-tests/crafting-fo3.sh) | `MegatonCratersideSupply` workbench `000BB001`, the Railway Rifle branch | Phase 2, [#7657](https://github.com/matiaszanolli/ByroRedux/issues/7657); the condition rule waits on [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661), the extension fixture on Q2 / [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670) |
+| FO4 components and gear | [`crafting-fo4.sh`](../smoke-tests/crafting-fo4.sh) | `RailroadHQ01`: stove `00070038`, weapons workbench `001AB76D`, armor workbench `001A0BE0` | Phase 3, [#7658](https://github.com/matiaszanolli/ByroRedux/issues/7658); the ledger waits on [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664) and [#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665) |
+| Starfield workbench and research | [`crafting-starfield.sh`](../smoke-tests/crafting-starfield.sh) | `POI064RedDevilHq01` (§5 pins) | Phase 4, [#7659](https://github.com/matiaszanolli/ByroRedux/issues/7659) |
+| Fallout 76 corpus | preflight corpus run | `SeventySix.esm`, §1 and §5 | Phase 4, [#7659](https://github.com/matiaszanolli/ByroRedux/issues/7659) |
+| Mod wins and saved identity | engine bin test target and a live gate | Two owned fixture plugins, authored with the rows they test | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656) (its exit names the row) |
+
+A forced run of `crafting-fnv.sh` (`BYRO_SMOKE_CRAFT_FORCE=1`, 2026-12-01)
+booted the route, held, and answered `craft benches` with `0 loaded bench(es)`:
+the plumbing works, and no FNV activator is a crafting bench yet.
+
+**Reference machine and build (PRD §8).** AMD Ryzen 9 7950X (16 cores, 32
+threads), 32 GB, NVIDIA RTX 4070 Ti (driver 580.178.04), Linux 7.3.0;
+`cargo build --release` with the pinned rustc 1.100.0. Each published number
+records the commit it was taken at.
+
+**Protocol.**
+
+| Metric | How it is taken |
+|---|---|
+| Menu CPU time | A timer around the station query and the snapshot build only (no disk I/O, no rendering). 100 warm-up samples, then 1 000 per case: cold open (the first query after a session begins), one dependency change (one ingredient count changes) and idle (frames with a session open and no change). Report p50, p95 and max. Fixtures: the synthetic catalog of the next row, and the Skyrim forge live (158 of `Skyrim.esm`'s 592 installed recipes). Ceiling 4 ms p95 (Q4). |
+| Idle evaluations | A count of recipe eligibility evaluations per frame. Target 0 on a frame where nothing the station reads changed. |
+| Station query complexity | Recipe candidates examined at a station with 100 relevant recipes in a 10 000-recipe catalog, against the same 100 alone. Target: equal. |
+| Load cost | Catalog-construction time and peak resident memory at `Installed N crafting recipes`, against a run with the catalog skipped, per title and master set. |
+
+**Baseline at HEAD (2026-12-01), from the code and the data.**
+
+- Station query: `recipes_at` (`byroredux/src/crafting.rs`) scans every
+  installed recipe and keeps those whose bench keyword the station carries,
+  so it examines the whole catalog: 592 candidates at any Skyrim station for
+  `Skyrim.esm` alone, and 10 000 against 100 in the complexity fixture. The
+  target is not met today. Conditions are evaluated only for keyword matches.
+- Idle: with no crafting session, `crafting::snapshot` returns before any
+  query, so idle frames evaluate nothing. With the crafting page open, the
+  frame's UI snapshot (`build_debug_ui_snapshot`, built every frame a game
+  menu is visible, `byroredux/src/app_frame.rs`) calls `recipes_at` each
+  frame: 158 evaluations per frame at a Skyrim forge with no change. The
+  zero-idle target is not met today.
+- Menu CPU wall time: HEAD has no timer around the query and snapshot, and
+  Phase 0 adds no engine code. The first number is taken by Phase 1
+  ([#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656)) with
+  that timer before it changes the query, on this machine, which is the
+  re-baseline Q4 requires before Phase 1 closes.
+

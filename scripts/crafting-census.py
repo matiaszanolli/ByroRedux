@@ -7,7 +7,7 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|starfield|starfield-perks|starfield-pins|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
@@ -422,6 +422,77 @@ def starfield_perks():
               sorted(names.get(f, "?") for f in per_point[point]))
 
 
+def placements(path, bases):
+    """Every REFR whose base form (NAME) is in `bases`: its FormID, base, cell, worldspace and position.
+    A REFR belongs to the cell whose children GRUP (type 6, 8, 9 or 10) holds it, and an exterior cell to
+    the worldspace whose GRUP (type 1) holds it; DATA's first three floats are the position (Z-up)."""
+    buf = open(path, "rb").read()
+    out = []
+
+    def go(off, end, cell, world):
+        while off < end:
+            tag, size = buf[off:off + 4], struct.unpack_from("<I", buf, off + 4)[0]
+            if tag == b"GRUP":
+                kind, label = struct.unpack_from("<i", buf, off + 12)[0], struct.unpack_from("<I", buf, off + 8)[0]
+                go(off + 24, off + size, label if kind in (6, 8, 9, 10) else cell, label if kind == 1 else world)
+                off += size
+                continue
+            if tag == b"REFR":
+                flags, fid = struct.unpack_from("<II", buf, off + 8)
+                body = buf[off + 24:off + 24 + size]
+                if flags & 0x40000:
+                    body = zlib.decompress(body[4:])
+                d = dict(subs(body))
+                if b"NAME" in d and u32(d[b"NAME"]) in bases:
+                    pos = struct.unpack_from("<3f", d[b"DATA"]) if len(d.get(b"DATA", b"")) >= 12 else None
+                    out.append({"ref": fid, "base": u32(d[b"NAME"]), "cell": cell, "world": world, "pos": pos,
+                                "flags": flags})
+            off += 24 + size
+
+    go(24 + struct.unpack_from("<I", buf, 4)[0], len(buf), 0, 0)
+    return out
+
+
+def _bench_pins(path, bench_names, cells, extra=()):
+    """The placed references of the named bench bases in the named cells: FormID, base and Z-up position."""
+    recs = load(path, [b"ACTI", b"FURN", b"CELL"] + list(extra))
+    names = edids(recs)
+    bases = {f for f, n in names.items() if n in bench_names}
+    by_cell = {}
+    for ref in placements(path, bases):
+        by_cell.setdefault(names.get(ref["cell"], f"{ref['cell']:08X}"), []).append(ref)
+    for cell in cells:
+        print(f"  {cell}:")
+        for ref in by_cell.get(cell, []):
+            x, y, z = ref["pos"]
+            print(f"    {names[ref['base']]} ref {ref['ref']:08X} at ({x:.0f}, {y:.0f}, {z:.0f})")
+    return by_cell
+
+
+def fnv_pins():
+    """crafting-fnv.sh: Goodsprings' workbench and reloading bench (grid -17,0) and the VCG03 campfire, a
+    persistent reference of WastelandNV's persistent cell (its position puts it in grid -16,-5)."""
+    by_cell = _bench_pins(f"{FNV}/FalloutNV.esm", {"WorkBench", "ReloadingBench", "VCG03CampfireCrafting03"},
+                          ["000DAEB9"])
+    for refs in by_cell.values():
+        for ref in refs:
+            if ref["ref"] == 0x000CDB95:
+                print(f"  VCG03CampfireCrafting03 ref 000CDB95 at {tuple(round(v) for v in ref['pos'])}, "
+                      f"cell {ref['cell']:08X}")
+
+
+def fo3_pins():
+    """crafting-fo3.sh: the schematic workbench (base `WorkBench`, script SchematicsWorkbenchScript) in
+    Moira's shop."""
+    _bench_pins(f"{FO3}/Fallout3.esm", {"WorkBench"}, ["MegatonCratersideSupply"])
+
+
+def fo4_pins():
+    """crafting-fo4.sh: the cooking stove, weapons workbench and armor workbench in the Railroad HQ."""
+    _bench_pins(f"{FO4}/Fallout4.esm", {"WorkbenchCookingStove", "workbenchWeaponsB", "WorkbenchArmorA"},
+                ["RailroadHQ01"])
+
+
 SF_PIN_BENCHES = ("WorkbenchResearch", "WorkbenchResearchStation", "WorkbenchIndustrial", "WorkbenchArmor",
                   "WorkbenchWeapon")
 SF_PIN_CELLS = ("POI064RedDevilHq01", "SettleHopeTech", "CityCydoniaMainLevel", "CityCydoniaMainLevel02")
@@ -446,30 +517,9 @@ def starfield_pins():
                 d = dict(subs(body))
                 print(f"  recipe {nm(f)} {f:08X}: creates {nm(u32(d[b'CNAM']))}, bench {nm(u32(d[b'BNAM']))}, "
                       f"conditions {sum(1 for t, _ in subs(body) if t == b'CTDA')}, perks {len(d.get(b'RQPK', b'')) // 12}")
-    buf = open(path, "rb").read()
     placed = {}
-
-    def go(off, end, cell):
-        while off < end:
-            tag, size = buf[off:off + 4], struct.unpack_from("<I", buf, off + 4)[0]
-            if tag == b"GRUP":
-                kind = struct.unpack_from("<i", buf, off + 12)[0]
-                go(off + 24, off + size, struct.unpack_from("<I", buf, off + 8)[0] if kind in (6, 8, 9, 10) else cell)
-                off += size
-                continue
-            if tag == b"REFR":
-                flags, fid = struct.unpack_from("<II", buf, off + 8)
-                body = buf[off + 24:off + 24 + size]
-                if flags & 0x40000:
-                    body = zlib.decompress(body[4:])
-                for t, x in subs(body):
-                    if t == b"NAME":
-                        if u32(x) in wanted:
-                            placed.setdefault(cell, {}).setdefault(nm(u32(x)), []).append(fid)
-                        break
-            off += 24 + size
-
-    go(24 + struct.unpack_from("<I", buf, 4)[0], len(buf), 0)
+    for ref in placements(path, wanted):
+        placed.setdefault(ref["cell"], {}).setdefault(nm(ref["base"]), []).append(ref["ref"])
     cells = {nm(f): f for t, f, _ in recs if t == b"CELL"}
     for name in SF_PIN_CELLS:
         found = placed.get(cells[name], {})
@@ -538,7 +588,8 @@ def hashes():
 
 
 JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod,
-        "starfield": starfield, "starfield-perks": starfield_perks, "starfield-pins": starfield_pins, "fo76": fo76, "hash": hashes}
+        "starfield": starfield, "starfield-perks": starfield_perks, "fo76": fo76, "hash": hashes,
+        "fnv-pins": fnv_pins, "fo3-pins": fo3_pins, "fo4-pins": fo4_pins, "starfield-pins": starfield_pins}
 
 if __name__ == "__main__":
     pick = sys.argv[1] if len(sys.argv) > 1 else "all"
