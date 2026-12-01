@@ -304,10 +304,10 @@ name = "LOD-generator outputs: generated plugins, object / tree / grass LOD mesh
 examples = "DynDOLOD, TexGen, xLODGen"
 disposition = "D1"
 games = ["skyrim", "fo4"]
-paths = ["meshes/lod/**", "textures/lod/**", "meshes/terrain/**", "textures/terrain/**", "lodsettings/**", "dyndolod.esp", "dyndolod.esm", "skse/plugins/dyndolod_data/**"]
+paths = ["meshes/lod/**", "meshes/lod/**/*.nif", "textures/lod/**", "textures/lod/**/*.dds", "meshes/terrain/**", "textures/terrain/**", "lodsettings/**", "dyndolod.esp", "dyndolod.esm", "skse/plugins/dyndolod_data/**"]
 reason = "The .bto / .btr ladder (M35) consumes generated static LOD like vanilla LOD, until engine-side LOD generation (M53) makes it redundant."
 citations = ["https://dyndolod.info/Help/Generation-Instructions", "docs/prd/legacy-mod-compatibility.md §3.1 A10"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "A10.occlusion-dll"
@@ -340,10 +340,10 @@ name = "Papyrus .pex (new scripts, overriding vanilla scripts)"
 examples = "Skyrim+/FO4/SF mods"
 disposition = "D1"
 games = ["skyrim", "fo4", "starfield"]
-paths = ["scripts/*.pex", "scripts/source/*.psc", "source/scripts/*.psc"]
-reason = "Lowering plus the bounded M47.2 VM run them; per-game rates are in ROADMAP."
+paths = ["scripts/**/*.pex", "scripts/source/**/*.psc", "source/scripts/**/*.psc"]
+reason = "Lowering plus the bounded M47.2 VM run them; per-game rates are in ROADMAP. A namespaced script (scripts/workshopframework/main.pex) is one too."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.4 LMC-SCR-001"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "S2"
@@ -646,11 +646,11 @@ name = "Font replacements (fontconfig.txt, .swf fonts, .fnt)"
 examples = "UI mods"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-paths = ["interface/fontconfig.txt", "interface/fonts_*.swf", "textures/fonts/*.fnt"]
-reason = "fontconfig.txt and fonts_*.swf resolve through the Scaleform sources, .fnt through the MenuXml sources, each layering every mod tier over the vanilla archives (#7336)."
-citations = ["docs/prd/legacy-mod-compatibility.md §3.1 U5", "byroredux/src/asset_provider/layered.rs"]
+paths = ["interface/fontconfig.txt", "interface/fonts_*.swf", "textures/fonts/*.fnt", "textures/fonts/*.tex", "textures/fonts/*.dds", "fonts/*.fnt", "fonts/*.tex"]
+reason = "fontconfig.txt and fonts_*.swf resolve through the Scaleform sources, .fnt and its .tex / .dds atlas through the MenuXml sources (Oblivion under fonts/, Fallout 3 / New Vegas under textures/fonts/), each layering every mod tier over the vanilla archives (#7336)."
+citations = ["docs/prd/legacy-mod-compatibility.md §3.1 U5", "byroredux/src/asset_provider/layered.rs", "crates/menuxml/src/profile.rs"]
 verify = ["font-replacement handling"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "U6"

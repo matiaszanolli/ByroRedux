@@ -163,6 +163,17 @@ fn the_embedded_catalog_classifies_common_mod_files() {
         ("skyrim", "Interface/Translations/SkyUI_ENGLISH.txt", "U4"),
         ("skyrim", "SKSE/Plugins/SomethingUnknown.dll", "unclassified"),
         ("skyrim", "fomod/info.xml", "not game data"),
+        // #7605 — a namespaced script, Oblivion's and Fallout's font files, and the LOD generators' own file kinds.
+        ("fo4", "Scripts/WorkshopFramework/Main.pex", "S1"),
+        ("starfield", "scripts/source/user/a.psc", "S1"),
+        ("oblivion", "Fonts/Kingthings_Regular.fnt", "U5"),
+        ("oblivion", "fonts/kingthings_regular.tex", "U5"),
+        ("fnv", "Textures/Fonts/fo3_font_1.tex", "U5"),
+        ("fnv", "Textures/Fonts/fo3_font_1.dds", "U5"),
+        ("skyrim", "Meshes/LOD/Tamriel/Objects/rock.nif", "A10.assets"),
+        ("skyrim", "Textures/LOD/Tamriel/Objects/rock.dds", "A10.assets"),
+        ("fo4", "Meshes/Terrain/Commonwealth/Commonwealth.4.0.0.btr", "A10.assets"),
+        ("fnv", "Meshes/LOD/rock.nif", "A6"),
     ] {
         assert_eq!(id(catalog.classify_path(game, path)), want, "{game} {path}");
     }
