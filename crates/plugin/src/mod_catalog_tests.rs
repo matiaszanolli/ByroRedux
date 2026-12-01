@@ -130,6 +130,23 @@ fn script_libraries_and_mcm_are_served_only_where_the_engine_has_a_service() {
     }
 }
 
+/// #7611 — fix plugins, unofficial patches and the extenders' facilities are unsupported (D5) until what the catalog
+/// promises is built: the built-in fix catalog is proposed, no patch is skipped, and a facility is served per function.
+#[test]
+fn promises_the_engine_has_not_built_are_not_catalogued_as_redundant() {
+    let catalog = ModCatalog::embedded();
+    for game in ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"] {
+        for id in ["N2", "T1", "N1.facilities"] {
+            let mechanism = catalog.get(id).unwrap_or_else(|| panic!("{id}: not in the catalog"));
+            assert_eq!(mechanism.disposition_for(game), "D5", "{id} on {game}");
+        }
+    }
+    let Classified::Mechanism(nvac) = catalog.classify_path("fnv", "NVSE/Plugins/nvac.dll") else { panic!("nvac.dll") };
+    assert_eq!((nvac.id.as_str(), nvac.disposition_for("fnv")), ("N2", "D5"));
+    // The binary itself is still never loaded.
+    assert_eq!(catalog.get("N1.binary").map(|binary| binary.disposition_for("skyrim")), Some("D3"));
+}
+
 /// The checked-in catalog classifies the files the Wave 1 games' mods ship.
 #[test]
 fn the_embedded_catalog_classifies_common_mod_files() {

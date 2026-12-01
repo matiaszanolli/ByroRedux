@@ -456,11 +456,12 @@ id = "N1.facilities"
 group = "native"
 name = "Extender runtime binaries: the facilities they provide (SKSE/F4SE/xNVSE/OBSE/SFSE)"
 examples = "-"
-disposition = "D2"
+disposition = "D5"
+target = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "The facilities are SDK services; nothing of the binary is needed."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-001"]
-version = 1
+reason = "Served function by function, not wholesale: a catalogued function the engine serves runs (S4.covered) and the rest is reported (S4.uncovered). Measured coverage is in extender-catalog.md §5; the ObScript VM serves no function generally. The binary itself is never needed (N1.binary)."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-001", "docs/engine/extender-catalog.md"]
+version = 2
 
 [[mechanism]]
 id = "N1.binary"
@@ -479,12 +480,13 @@ id = "N2"
 group = "native"
 name = "Engine-fix plugins"
 examples = "SSE Engine Fixes, Bug Fixes SSE, Scrambled Bugs, NVAC, NVTF, Buffout 4, Oblivion engine fixes"
-disposition = "D2"
+disposition = "D5"
+target = "D2"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 paths = ["skse/plugins/enginefixes.dll", "skse/plugins/bugfixessse.dll", "skse/plugins/scrambledbugs.dll", "nvse/plugins/nvac.dll", "nvse/plugins/nvtf.dll", "f4se/plugins/buffout4.dll"]
-reason = "Each fix is re-derived into the built-in fix catalog."
-citations = ["docs/engine/builtin-fixes.md", "docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-002"]
-version = 1
+reason = "The fix plugin's DLL is never loaded, and no fix is built in yet: the built-in fix catalog is proposed and none of it is built (builtin-fixes.md). A fix for a defect Redux does not have needs nothing (D2); the rest wait for the catalog."
+citations = ["docs/engine/builtin-fixes.md", "docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-002", "#6673"]
+version = 2
 
 [[mechanism]]
 id = "N3"
@@ -666,11 +668,12 @@ id = "T1"
 group = "tooling"
 name = "Unofficial patches as plugins"
 examples = "UOP, UFO3P, YUP, USSEP, UFO4P, SCP"
-disposition = "D2"
+disposition = "D5"
+target = "D2"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "A known patch is not loaded; the engine stands in for dependents (decision Q1)."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.8 LMC-FIX-001", "docs/prd/legacy-mod-compatibility.md §5.8 LMC-FIX-004"]
-version = 1
+reason = "Not built: no patch is skipped and nothing stands in for its dependents, so a known patch loads like any plugin (R1). Decision Q1 is the target: a known patch is not loaded, and the engine stands in for its dependents."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.8 LMC-FIX-001", "docs/prd/legacy-mod-compatibility.md §5.8 LMC-FIX-004", "#6673"]
+version = 2
 
 [[mechanism]]
 id = "T2.plugin"

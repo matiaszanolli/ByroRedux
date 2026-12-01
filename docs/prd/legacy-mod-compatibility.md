@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-11-30). Revision 68 corrects the catalog's S5 and U2: a script library or MCM with no engine service is D5 (#7610).
+**Status**: ACTIVE (2026-11-30). Revision 69 corrects the catalog's N2, T1 and N1.facilities: what is not built is D5, not D2 (#7611).
+Revision 68 corrects the catalog's S5 and U2: a script library or MCM with no engine service is D5 (#7610).
 Revision 67 corrects the catalog's N7, N8 and T8: routes with no code are D5, not D4 (#7609).
 Revision 66 corrects the catalog's N6: behaviour-graph generators' output is D5, not D1 (#7608).
 Revision 65 verifies Skyrim Papyrus music requests.
@@ -256,9 +257,9 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 
 | Id | Mechanism | Examples | Disp. | Games | Reason and citation | v |
 |---|---|---|---|---|---|---|
-| N1.facilities | Extender runtime binaries: the facilities they provide (SKSE/F4SE/xNVSE/OBSE/SFSE) | - | D2 | all | The facilities are SDK services; nothing of the binary is needed. (§5.5 LMC-EXT-001) | 1 |
+| N1.facilities | Extender runtime binaries: the facilities they provide (SKSE/F4SE/xNVSE/OBSE/SFSE) | - | D5 → D1 | all | Served function by function, not wholesale: a catalogued function the engine serves runs (S4.covered) and the rest is reported (S4.uncovered). Measured coverage is in extender-catalog.md §5; the ObScript VM serves no function generally. The binary itself is never needed (N1.binary). (§5.5 LMC-EXT-001; [extender-catalog.md](../engine/extender-catalog.md)) | 2 |
 | N1.binary | Extender runtime binaries: the executable itself | - | D3 | all | It patches the original executable and is never loaded. (§5.5 LMC-EXT-001) | 1 |
-| N2 | Engine-fix plugins | SSE Engine Fixes, Bug Fixes SSE, Scrambled Bugs, NVAC, NVTF, Buffout 4, Oblivion engine fixes | D2 | all | Each fix is re-derived into the built-in fix catalog. ([builtin-fixes.md](../engine/builtin-fixes.md); §5.5 LMC-EXT-002) | 1 |
+| N2 | Engine-fix plugins | SSE Engine Fixes, Bug Fixes SSE, Scrambled Bugs, NVAC, NVTF, Buffout 4, Oblivion engine fixes | D5 → D2 | all | The fix plugin's DLL is never loaded, and no fix is built in yet: the built-in fix catalog is proposed and none of it is built (builtin-fixes.md). A fix for a defect Redux does not have needs nothing (D2); the rest wait for the catalog. ([builtin-fixes.md](../engine/builtin-fixes.md); §5.5 LMC-EXT-002; #6673) | 2 |
 | N3 | Memory / heap / LAA / crash-logger / address-library / preloader plugins | 4GB patch, SSE Display Tweaks' allocator half, Address Library | D3 | all | The engine is 64-bit Rust; there is nothing to port. (§3.1 N3) | 1 |
 | N4 | Gameplay plugins with engine hooks | Precision, TK Dodge RE, Place Everywhere, Better Jumping | D4 | all | Valid gameplay semantics behind native code; supported by source port to the SDK. ([sandboxed-linked-mods.md](../engine/sandboxed-linked-mods.md#16-c-and-c-sdk-requirements); §5.5 LMC-EXT-004) | 1 |
 | N5 | Renderer injectors | ENB, ReShade, Community Shaders, Oblivion Reloaded | D3 | all | A different renderer by design. (§3.1 N5) | 1 |
@@ -283,7 +284,7 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 
 | Id | Mechanism | Examples | Disp. | Games | Reason and citation | v |
 |---|---|---|---|---|---|---|
-| T1 | Unofficial patches as plugins | UOP, UFO3P, YUP, USSEP, UFO4P, SCP | D2 | all | A known patch is not loaded; the engine stands in for dependents (decision Q1). (§5.8 LMC-FIX-001; §5.8 LMC-FIX-004) | 1 |
+| T1 | Unofficial patches as plugins | UOP, UFO3P, YUP, USSEP, UFO4P, SCP | D5 → D2 | all | Not built: no patch is skipped and nothing stands in for its dependents, so a known patch loads like any plugin (R1). Decision Q1 is the target: a known patch is not loaded, and the engine stands in for its dependents. (§5.8 LMC-FIX-001; §5.8 LMC-FIX-004; #6673) | 2 |
 | T2.plugin | Generated patch plugins: the plugin | Bashed Patch, Smashed Patch, Synthesis output, Reqtificator output | D1 | all | A generated plugin loads as any plugin. (§3.1 T2) | 1 |
 | T2.necessity | Generated patch plugins: the need for them where record merging covers it | Bashed Patch, Smashed Patch, Synthesis output | D2 | all | The per-form merge policy covers the case the patch exists for: levelled lists, form lists, outfits, containers, the lists of actors and races, and the keywords of items, activators, flora, furniture and containers today; locations and quests are still last-wins until partial forms are overlaid. (§5.2 LMC-REC-003; [`crates/plugin/src/esm/records/list_merge.rs`](../../crates/plugin/src/esm/records/list_merge.rs)) | 5 |
 | T3.plugin | Merged plugins, ESL-flagged plugins, 'cleaned' masters: the plugin | load-order management | D1 | all | Loads as any plugin; there is no slot ceiling in the design. (§5.1 LMC-ID-004) | 1 |
@@ -1790,3 +1791,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 66 | 2026-11-30 | #7608: N6 (behaviour-graph generator output) is D5 with target D1 on Skyrim and Fallout 4: Skyrim runs no actor behaviour graph and reads neither animationdata file, and no modded Fallout 4 graph has been run. The clip and skeleton files a mod ships are a new row, N6.clips, also D5 with target D1: a clip plays only where a system the engine runs selects it. Catalog version 5. | — |
 | 67 | 2026-11-30 | #7609: N7 (DAR and OAR conditional animation replacement), N8 (head and face overrides) and T8 (mod-provided INI and JSON for ported extensions) are D5 with target D4. Nothing reads the DAR and OAR folders, no override table exists, and the host interface has no content-read interface; the routes are designed and not built. | — |
 | 68 | 2026-11-30 | #7610: S5 is split. PapyrusUtil's StorageUtil and JsonUtil and JContainers, which the Papyrus VM serves, stay D4 on Skyrim; powerofthree's Papyrus Extender, ConsoleUtil and UIExtensions, which nothing implements, are the new row S5.unserved, D5 with target D4. U2 (MCM) is D4 on Skyrim and Fallout 4, where SkyUI's, MCM Helper's and Fallout 4's front ends exist, and D5 on Oblivion, Fallout 3, New Vegas and Starfield. Catalog version 6. | — |
+| 69 | 2026-11-30 | #7611: N2 (engine-fix plugins), T1 (unofficial patches) and N1.facilities (the extenders' facilities) are D5, with targets D2, D2 and D1, not D2. The built-in fix catalog is proposed and none of it is built; no patch is skipped and nothing stands in for its dependents, so a patch loads like any plugin; and a facility is served function by function (S4.covered, S4.uncovered). Decision Q1 is the target, not the current behaviour. | — |
