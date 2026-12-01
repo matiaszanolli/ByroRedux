@@ -449,10 +449,8 @@ gives the exact same `0.75`/`0.005`/`0.2`/`0.015` with `BladeSkill` swapped in
 for `BluntSkill`, confirming this is a **shared weapon-type-skill damage
 shape**, not a Blunt-specific one (governing skill is the only per-weapon-type
 variable — `WeaponSkill` above stands for whichever of Blade/Blunt governs the
-equipped weapon). Cross-check target for the remaining two weapon skills
-(Marksman, Hand-to-Hand) still open — Hand-to-Hand in particular is a likely
-divergence point, since FO3/FNV's Unarmed Damage is skill-chained rather than
-a weapon-damage multiplier (see below).
+equipped weapon). The Complete Damage Formula below confirms that Marksman
+shares this shape and Hand-to-Hand has its own formula.
 
 Two multiplicative affine factors — a Strength-driven factor and a Blunt-
 skill-driven factor — expand cleanly into `DerivedStatFormula::bilinear`'s
@@ -480,20 +478,12 @@ Oblivion's is the first to need genuine `DerivedScope::Multiplier` +
 two-input `bilinear` at once — though **not** via `DerivedStatFormula` itself
 in the end (see below).
 
-**BUILT 2026-07-04** as `oblivion_weapon_damage_multiplier` in the new
-`crates/core/src/combat.rs` module (sibling of `crate::stealth`, not under
-`character/`) rather than as a `DerivedStatFormula` row: the formula needs
-the Luck-chained `modified_skill()` (below) folded in first, and
-`DerivedStatFormula`'s `DerivedInput` reads a raw stored AV, not a computed
-intermediate — so this is combat-time function composition, the same
-"reusable piece built ahead of its consumer system" pattern already used for
-`stealth::detection_score` (no attack-resolution system exists yet to wire
-it into). 6 tests (bias-term cross-check against this doc's own hand-
-expansion, Luck monotonicity, the `[0,100]` input clamp UESP states
-explicitly). Marksman uses the identical function (Agility in place of
-Strength — no separate code, same shared shape now confirmed by both source
-pages and the implementation). Hand-to-Hand is genuinely divergent — see the
-Complete Damage Formula section below, also now BUILT.
+`OblivionDamageSettings::weapon_multiplier` composes the two factors with
+the Luck-adjusted skill and reads the load order's settings (#7199). Its
+tests cover the bias term, Luck monotonicity, and the `[0,100]` input clamp.
+`BowModel::shot_damage` uses it with Agility and Marksman for Oblivion arrow
+damage. The melee path in `byroredux/src/combat.rs::attack_damage` still uses
+equipped-weapon or creature damage and a flat unarmed fallback.
 
 Both Blade and Blunt increase by a flat **+0.5 XP per hit on a living target**
 (inanimate targets in training rooms grant nothing) — same constant on both
@@ -529,10 +519,9 @@ shape: `ModifiedSkill` is itself a plain two-input **affine** formula
 (`bias=−20, c_Skill=1, c_Luck=0.4`, no cross term) that **chains** into the
 existing bilinear, exactly the same "derivation chains" pattern already
 established for FO3/FNV's Unarmed Damage (← Unarmed skill ← SPECIAL) — just
-one hop longer. **BUILT** as `combat::modified_skill(skill, luck)` — a plain
-function rather than a `DerivedStatFormula` row, since it's evaluated at
-combat/haggling time against transient skill values, not stored `ActorValues`
-(see the module docs in `crates/core/src/combat.rs`).
+one hop longer. `OblivionDamageSettings::modified_skill(skill, luck)` computes
+the intermediate value for the weapon and Hand-to-Hand formulas. The spell
+cost model shares its default Luck coefficients.
 
 **2. Hand-to-Hand confirmed divergent, as predicted** — and simpler:
 ```
@@ -546,14 +535,11 @@ STR or Skill term at all, unlike Blade/Blunt/Marksman's three-term shape.
 2-hop chain) — the deepest confirmed derivation chain found yet (Luck+Skill →
 ModifiedSkill → Health_Damage → Fatigue_Damage, 3 hops). Both still route as
 combat-system math (damage output, not a stored AV), same boundary as every
-other weapon-damage formula here. **BUILT** as
-`combat::oblivion_hand_to_hand_damage(strength, skill, luck) -> (health,
-fatigue)`, alongside the weapon-damage multiplier above (3 tests: the
-worked-zero and worked-max cases, plus a chain-invariant test asserting
-`fatigue == 1 + 0.5·health` for arbitrary inputs). Unlike the weapon-damage
-multiplier, the `[0,100]` input clamp is **not** applied here — UESP states
-that clamp only in the Weapon Damage section, not Hand-to-Hand, so the
-implementation doesn't assume it (no-guessing).
+other weapon-damage formula here. `OblivionDamageSettings::hand_to_hand(strength,
+skill, luck)` returns `(health, fatigue)`. Tests cover zero and maximum skill
+and Strength, and verify `fatigue == 1 + 0.5·health` at the defaults. The method
+uses the inputs as supplied. UESP specifies the `[0,100]` clamp for weapon
+damage only.
 
 **3. An Armor-skill-governed Armor Rating candidate — directly comparable
 to Skyrim's built `LIGHT_ARMOR_RATING_COEFF`, now built the same way.** Per-piece:

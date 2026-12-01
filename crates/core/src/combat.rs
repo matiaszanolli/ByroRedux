@@ -1,37 +1,13 @@
-//! Classic Oblivion combat-damage math (CHARAL-adjacent, not CHARAL itself).
+//! Classic Oblivion combat-damage formulas and their load-order settings.
 //!
-//! Sibling of [`crate::stealth`], not a submodule of [`crate::character`]:
-//! these formulas read SPECIAL/skill actor values as *inputs* but are
-//! evaluated at combat-resolution time against transient per-hit state
-//! (weapon condition, base weapon damage) that never lives in `ActorValues`
-//! — the same "AV in, mechanic-formula out" boundary already drawn for
-//! Sneak Detection (`crate::stealth`) and documented for Lockpicking/
-//! Acrobatics in `docs/engine/charal-oblivion-ruleset.md`.
-//!
-//! ## Status: shipped consumer, but not this module's consumer (#2979)
-//!
-//! A combat/attack-resolution consumer *does* now exist —
-//! `byroredux/src/combat.rs`'s `combat_input_system` + `combat_damage_system`
-//! (two `Stage::Update` exclusives, `byroredux/src/boot/schedule/update/`), a ray → hit →
-//! damage → death melee slice that landed 2026-08-15/16. It does not route
-//! through this module: its damage model is `EquippedWeapon.damage` plus the
-//! CHARAL `MeleeDamage` bonus (#3092), or the flat `UNARMED_DAMAGE` baseline
-//! — nothing here had a caller outside its own tests until the player's bow
-//! (#7055): `BowModel`'s Oblivion damage rule carries [`OblivionDamageSettings`]
-//! and rates each arrow through it.
-//!
-//! That is not (yet) a bug: this module is *classic Oblivion* math, and the
-//! live slice runs on Skyrim/FNV content, where these formulas do not apply.
-//! Whether the shipped consumer should dispatch per-game into this module is
-//! the open design question tracked by #2962 and
-//! `AUDIT_CHARACTER_2026-08-16` § CHAR-2026-08-16-D1-01 — read the
-//! zero-caller state as *unresolved*, not as deliberate.
+//! [`crate::character::BowModel`] uses [`OblivionDamageSettings`] to derive
+//! arrow damage from Agility, Marksman, Luck, and Fatigue. The spell-cast
+//! model shares the default Luck coefficients. Melee attack resolution in
+//! `byroredux/src/combat.rs` uses equipped-weapon or creature damage and a flat
+//! unarmed fallback. The Hand-to-Hand formula is covered by tests.
 //!
 //! Source: UESP *Oblivion:The Complete Damage Formula*, *Oblivion:Blade*,
-//! *Oblivion:Blunt* (`docs/engine/charal-oblivion-ruleset.md`). Scope is
-//! **classic Oblivion (2006, Gamebryo)** — Oblivion Remastered's diverging
-//! damage/regen math (noted throughout that doc) is out of scope, matching
-//! the precedent already set in `character::tes::oblivion_health_gain_per_level`.
+//! and *Oblivion:Blunt* (`docs/engine/charal-oblivion-ruleset.md`).
 
 use crate::character::gmst::finite_or;
 
@@ -146,9 +122,8 @@ impl OblivionDamageSettings {
     }
 
     /// Oblivion's combat-time **Luck-chained effective skill**: `Skill + fActorLuckSkillMult × Luck +
-    /// iActorLuckSkillBase` (`Skill + 0.4 × (Luck − 50)` at the defaults). Used at combat/haggling resolution,
-    /// distinct from Luck's role in a stat's base value — reused verbatim across weapon damage, Hand-to-Hand damage
-    /// and spell cost (`docs/engine/charal-oblivion-ruleset.md`). Not clamped here; each formula states its own clamp.
+    /// iActorLuckSkillBase` (`Skill + 0.4 × (Luck − 50)` at the defaults). The weapon and Hand-to-Hand methods
+    /// share this calculation. Each caller applies its own clamp where the formula specifies one.
     #[must_use]
     pub fn modified_skill(&self, skill: f32, luck: f32) -> f32 {
         skill + self.luck_skill_mult * luck + self.luck_skill_base
