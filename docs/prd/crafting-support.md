@@ -1,6 +1,8 @@
 # Crafting Support — Product Requirements
 
-**Status**: APPROVED (2026-11-30). Revision 9 records the owner's approval: Q1–Q4 decided as recommended and folded in. Revisions 2–8 folded in review rounds 1–7.
+**Status**: ACTIVE (2026-11-30). Revision 10 files the tracking issues. Revision 9 records the owner's approval: Q1–Q4 decided as recommended and folded in. Revisions 2–8 folded in review rounds 1–7.
+
+**Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Phase 0's verify items are listed in #7655.
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
@@ -448,3 +450,4 @@ every pinned record.
 | 7 | 2026-11-30 | Review round 6 folded in: Scope line defers dynamic alchemy and enchanting to Q3; SAVE-003 one observable, catalog reuse left to UI-008 | claude: revise |
 | 8 | 2026-11-30 | Review round 7: no findings; ready for the owner's approval | claude: revise |
 | 9 | 2026-11-30 | Owner approval: Q1–Q4 decided as recommended and folded in (Scope line, CRFT-NG-002, §8 menu ceiling, Phase 0 CRAFT profiling, Phase 2 fixtures) | owner: approved |
+| 10 | 2026-11-30 | APPROVED → ACTIVE: tracking issues filed (#7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4)), each with acceptance criteria citing CRFT IDs | — |
