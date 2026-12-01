@@ -7,7 +7,7 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|starfield|starfield-perks|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|starfield|starfield-perks|starfield-pins|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
@@ -422,6 +422,63 @@ def starfield_perks():
               sorted(names.get(f, "?") for f in per_point[point]))
 
 
+SF_PIN_BENCHES = ("WorkbenchResearch", "WorkbenchResearchStation", "WorkbenchIndustrial", "WorkbenchArmor",
+                  "WorkbenchWeapon")
+SF_PIN_CELLS = ("POI064RedDevilHq01", "SettleHopeTech", "CityCydoniaMainLevel", "CityCydoniaMainLevel02")
+
+
+def starfield_pins():
+    """Starfield acceptance pins (#7667): the placed bench references per cell, and the recipe that
+    `Equipment_Research_Backpack_01` unlocks. A REFR is placed in the cell whose GRUP (type 6, 8, 9 or 10)
+    holds it; its base form is NAME; a recipe's research gate is a CTDA of function 874
+    (IsResearchComplete) whose first parameter is the project."""
+    path = f"{SF}/Starfield.esm"
+    recs = load(path, [b"COBJ", b"RSPJ", b"FURN", b"CELL", b"OMOD", b"KYWD"])
+    names = edids(recs)
+    nm = lambda f: names.get(f, "%08X" % f)
+    wanted = {f for f in names if names[f] in SF_PIN_BENCHES}
+    project = next(f for f in names if names[f] == "Equipment_Research_Backpack_01")
+    print(f"research project {nm(project)} {project:08X}")
+    for _t, f, body in recs:
+        if _t == b"COBJ":
+            ctda = [x for t, x in subs(body) if t == b"CTDA" and func_of(x) == 874 and u32(x[12:16]) == project]
+            if ctda:
+                d = dict(subs(body))
+                print(f"  recipe {nm(f)} {f:08X}: creates {nm(u32(d[b'CNAM']))}, bench {nm(u32(d[b'BNAM']))}, "
+                      f"conditions {sum(1 for t, _ in subs(body) if t == b'CTDA')}, perks {len(d.get(b'RQPK', b'')) // 12}")
+    buf = open(path, "rb").read()
+    placed = {}
+
+    def go(off, end, cell):
+        while off < end:
+            tag, size = buf[off:off + 4], struct.unpack_from("<I", buf, off + 4)[0]
+            if tag == b"GRUP":
+                kind = struct.unpack_from("<i", buf, off + 12)[0]
+                go(off + 24, off + size, struct.unpack_from("<I", buf, off + 8)[0] if kind in (6, 8, 9, 10) else cell)
+                off += size
+                continue
+            if tag == b"REFR":
+                flags, fid = struct.unpack_from("<II", buf, off + 8)
+                body = buf[off + 24:off + 24 + size]
+                if flags & 0x40000:
+                    body = zlib.decompress(body[4:])
+                for t, x in subs(body):
+                    if t == b"NAME":
+                        if u32(x) in wanted:
+                            placed.setdefault(cell, {}).setdefault(nm(u32(x)), []).append(fid)
+                        break
+            off += 24 + size
+
+    go(24 + struct.unpack_from("<I", buf, 4)[0], len(buf), 0)
+    cells = {nm(f): f for t, f, _ in recs if t == b"CELL"}
+    for name in SF_PIN_CELLS:
+        found = placed.get(cells[name], {})
+        print(f"  {name} {cells[name]:08X}:", {k: [f"{r:08X}" for r in v] for k, v in sorted(found.items())} or "no bench")
+    both = [n for c, d in placed.items() for n in [nm(c)]
+            if ("WorkbenchResearch" in d or "WorkbenchResearchStation" in d) and "WorkbenchIndustrial" in d]
+    print(f"  cells with a research and an industrial bench: {len(both)} of {len(placed)} cells with any pinned bench")
+
+
 FO76_LEARN = {0: "picked up or by script", 1: "scrapping", 2: "ingested", 3: "known by default or when conditions are met",
               4: "plan", 5: "challenge"}
 
@@ -481,7 +538,7 @@ def hashes():
 
 
 JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod,
-        "starfield": starfield, "starfield-perks": starfield_perks, "fo76": fo76, "hash": hashes}
+        "starfield": starfield, "starfield-perks": starfield_perks, "starfield-pins": starfield_pins, "fo76": fo76, "hash": hashes}
 
 if __name__ == "__main__":
     pick = sys.argv[1] if len(sys.argv) > 1 else "all"

@@ -224,6 +224,47 @@ keyword (`WorkbenchResearch`, `WorkbenchResearchStation`). 987 recipe
 conditions are `IsResearchComplete` (index 874); research gates through
 conditions, not through the learn method.
 
+**Starfield acceptance pins** ([#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667);
+`scripts/crafting-census.py starfield-pins`). The bring-up's walkable cell,
+`CityCydoniaMainLevel`, places no research, industrial, armor or weapon bench
+(`CityCydoniaMainLevel02` places an armor and a weapon bench only), so the
+Starfield row pins a different interior. `POI064RedDevilHq01` (cell `0028DC4A`)
+holds every bench the row needs; `SettleHopeTech` (`00295336`) holds research
+and industrial benches only and is the second choice. 42 interior cells place
+both a research and an industrial bench.
+
+| Pin | Base form | Placed reference | Cell |
+|---|---|---|---|
+| Research bench | `WorkbenchResearch` (`0001A21B`) | `000E2243` (also `00015CA7`, `00010D30`) | `POI064RedDevilHq01` |
+| Research station | `WorkbenchResearchStation` (`0018E3F6`) | `00034C51` (a persistent reference) | `POI064RedDevilHq01` |
+| Industrial workbench | `WorkbenchIndustrial` (`001F50AD`) | `00084D79` | `POI064RedDevilHq01` |
+| Armor workbench (the recipe's bench) | `WorkbenchArmor` (`002B6A62`) | `00094957` | `POI064RedDevilHq01` |
+| Weapon workbench | `WorkbenchWeapon` (`002B6A63`) | `00094956` | `POI064RedDevilHq01` |
+
+The cell loads with the current bring-up: `byroredux --game starfield --cell
+POI064RedDevilHq01 --bench-frames 30` under Xvfb (2026-12-01) exited 0 with
+143 709 entities, 5 536 meshes and 1 084 textures. The headless `--sf-smoke`
+resolves 8 367 of the cell's 9 701 references (86.2%), 169 of them furniture,
+plus 580 pack-in references that expand to 13 333 template children. That shows
+the cell loads; it does not show each bench reference spawns or opens a menu,
+which is Phase 4 work.
+
+**The research-gated recipe.** One `COBJ` has an `IsResearchComplete`
+condition naming `Equipment_Research_Backpack_01` (`RSPJ` `000C11A5`):
+`co_mod_Backpack_Slot02_Medic` (`001CB593`). It creates the modification
+`mod_Armor_Backpack_Slot02_Medic`, at `WorkbenchArmorKeyword`, with that one
+condition, no perk requirement and two components of each of two forms
+(`0000ABF9`, `00077829`). The project itself needs 5, 8, 10 and 10 of four
+components (`00245785`, `00245788`, `000057D6`, `000057D8`) and rank 1 of
+`Skill_SpacesuitDesign`; per xEdit's `RSPJ` definition it also names a created
+item (`Spacesuit_Miner_Backpack`, an `ARMO`), a category keyword
+(`Category_ResearchSuit`) and the researches it requires (`RNAM`; it is the
+prerequisite of `Equipment_Research_Backpack_02`). So the pinned dependent
+recipe is a modification recipe for that backpack: an armor-bench item rather
+than a loose one, which needs the Phase 3 item-based selector
+([design §8](crafting.md#8-modify-operations-the-equipment-contract)) extended
+to Starfield, whose modification recipes do carry a bench keyword.
+
 **Condition coverage.** Every function the recipes use, with its uses
 (conditions / recipes) and whether the engine's condition catalog models it
 for that game: catalogued in `crates/scripting/src/condition/catalog.rs` and not
@@ -355,7 +396,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | FO4 material sources (CRFT-TXN-005) | Precedence settled; rest filed | Workbench first, then the player (CK, [§5](#5-fallout-4-starfield-and-fallout-76)). Exclusions, junk breakdown and surplus: [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664). Unconfirmed leads to test in the retail trace, from the community [Fallout Wiki](https://fallout.fandom.com/wiki/Workshop_(Fallout_4)) and forum posts (not an accepted source): junk is salvaged automatically for a build; a settlement workbench shares its junk with settlements joined by a supply line, but only as component totals, not as items shown elsewhere; a non-settlement station does not share between stations; unused components are returned to the workshop (or the player's inventory outside a settlement) |
 | FO4 modification station link, swap and removal (CRFT-TXN-006) | Link settled; swap, removal and the bench-to-class rule filed | The link is the five conditions in [§5](#5-fallout-4-starfield-and-fallout-76), from the CK and xEdit and checked on the 10mm pistol and the leather torso. A retail trace is still owed for swap, removal, which bench lists which class, and the other copies' state ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)) |
 | Per-title reward payloads and batch rules (CRFT-TXN-007) | Settled where a source exists; the rest unsourced with an interim rule | [§6](#6-per-title-reward-table); a retail trace would replace the interim rules ([#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666)) |
-| Starfield reachable bench and the research-gated equipment recipe | Filed | [#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667) |
+| Starfield reachable bench and the research-gated equipment recipe | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): bench references pinned in `POI064RedDevilHq01`, and the dependent recipe `co_mod_Backpack_Slot02_Medic` ([#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667)) |
 | Script entry points for preflight (CRFT-DATA-008) | Settled | [§9](#9-script-entry-points); the Starfield row stays a verify item (no readable source) ([#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668)) |
 | FO76 recipe sub-record meanings | Settled except two fields | [§5](#5-fallout-4-starfield-and-fallout-76), from [xEdit's FO76 definitions](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO76.pas#L12757-L12801); `RECF` and a created count of 0 stay unknown ([#7669](https://github.com/matiaszanolli/ByroRedux/issues/7669)) |
 | CRAFT framework paths (Q2) | Filed | [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670), [§8](#8-the-craft-framework-q2) |
@@ -412,6 +453,7 @@ python3 scripts/crafting-census.py all         # every title, ~15 s
 python3 scripts/crafting-census.py skyrim      # one job
 python3 scripts/crafting-census.py fo4-omod    # the modification-recipe link (#7665)
 python3 scripts/crafting-census.py starfield-perks   # perk activities and crafting entry points (#7666)
+python3 scripts/crafting-census.py starfield-pins    # bench placements and the research-gated recipe (#7667)
 FO3_SCRIPT_DIR=/some/dir python3 scripts/crafting-census.py fo3   # also writes the schematic scripts as text
 ```
 
