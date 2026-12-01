@@ -541,23 +541,25 @@ id = "N7"
 group = "native"
 name = "Conditional animation replacement conventions (DAR _CustomConditions, OAR config.json)"
 examples = "animation mods"
-disposition = "D4"
+disposition = "D5"
+target = "D4"
 games = ["skyrim"]
 paths = ["meshes/**/_customconditions/**", "meshes/**/openanimationreplacer/**"]
-reason = "Read natively by the engine (engine-native service), no DLL."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.9 LMC-ANIM-002"]
-version = 1
+reason = "Nothing reads the DAR _CustomConditions folders or the OAR config.json files, so a mod's conditional animation replacement has no effect. The engine-native reader is designed (LMC-ANIM-002) and not built."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.9 LMC-ANIM-002", "#6674"]
+version = 2
 
 [[mechanism]]
 id = "N8"
 group = "native"
 name = "Head / face asset overrides needing a DLL (Blockhead)"
 examples = "OCOv2"
-disposition = "D4"
+disposition = "D5"
+target = "D4"
 games = ["oblivion"]
-reason = "Replaced by a profile-level override table keyed by stable form identity (engine-native)."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.9 LMC-ANIM-005"]
-version = 1
+reason = "No profile-level override table exists, so a head or face override that needs the DLL has no effect. The engine-native table, keyed by stable form identity, is designed (LMC-ANIM-005) and not built."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.9 LMC-ANIM-005", "#6674"]
+version = 2
 
 [[mechanism]]
 id = "N9"
@@ -774,12 +776,13 @@ id = "T8"
 group = "tooling"
 name = "Mod-provided INIs / JSON (Data/SKSE/Plugins/*.ini, MCM/Settings/*.json, NVSE/Plugins/*.ini)"
 examples = "configurable DLL mods"
-disposition = "D4"
+disposition = "D5"
+target = "D4"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 paths = ["skse/plugins/*.ini", "skse/plugins/*.json", "skse/plugins/*.toml", "f4se/plugins/*.ini", "nvse/plugins/*.ini", "mcm/settings/*.ini", "mcm/settings/*.json"]
-reason = "Readable by a ported extension through scoped content read (SEC-018)."
-citations = ["docs/engine/sandboxed-linked-mods.md#102-requirements", "docs/prd/legacy-mod-compatibility.md §5.7 LMC-SET-003"]
-version = 1
+reason = "Planned route: a ported extension reads these files through scoped content read (SEC-018, LMC-EXT-005). The host interface has no file or content-read interface yet: its content catalog serves plugins and records only. A script reads some of these files through an engine service (JsonUtil, JContainers, MCM Helper: S5, U2)."
+citations = ["docs/engine/sandboxed-linked-mods.md#102-requirements", "docs/prd/legacy-mod-compatibility.md §5.7 LMC-SET-003", "#6675"]
+version = 2
 
 [[mechanism]]
 id = "T9"

@@ -93,6 +93,24 @@ fn behaviour_generator_output_and_shipped_clips_are_not_claimed_as_working() {
     }
 }
 
+/// #7609 — conditional animation replacement, head overrides and mod-provided config files are unsupported (D5) until
+/// the engine reads them: no code reads the DAR and OAR folders, no override table exists, and a ported extension has
+/// no content-read interface.
+#[test]
+fn routes_with_no_code_are_not_claimed_as_served() {
+    let catalog = ModCatalog::embedded();
+    for (game, path, want) in [
+        ("skyrim", "meshes/actors/character/animations/OpenAnimationReplacer/MyMod/config.json", "N7"),
+        ("skyrim", "meshes/actors/character/animations/DynamicAnimationReplacer/_CustomConditions/10_x/_conditions.txt", "N7"),
+        ("skyrim", "SKSE/Plugins/MyMod.ini", "T8"),
+        ("fnv", "NVSE/Plugins/MyMod.ini", "T8"),
+    ] {
+        let Classified::Mechanism(mechanism) = catalog.classify_path(game, path) else { panic!("{game} {path}: not classified") };
+        assert_eq!((mechanism.id.as_str(), mechanism.disposition_for(game)), (want, "D5"), "{game} {path}");
+    }
+    assert_eq!(catalog.get("N8").map(|n8| n8.disposition_for("oblivion")), Some("D5"));
+}
+
 /// The checked-in catalog classifies the files the Wave 1 games' mods ship.
 #[test]
 fn the_embedded_catalog_classifies_common_mod_files() {
