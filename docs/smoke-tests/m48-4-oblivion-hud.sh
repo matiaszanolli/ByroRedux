@@ -29,7 +29,15 @@ PORT="${BYRO_DEBUG_PORT:-9911}"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 OUT_DIR="$(mktemp -d)"
 # BYRO_SMOKE_KEEP=1 keeps $OUT_DIR after the run for offline analysis.
-[ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || trap 'rm -rf "$OUT_DIR"' EXIT
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
+ENGINE=""
+# Every exit stops the engine: a leftover one would hold the port against the next run.
+cleanup() {
+    smoke_stop_engine "$ENGINE"
+    [ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || rm -rf "$OUT_DIR"
+}
+trap cleanup EXIT
 # Resolve repo-relative binaries before `cd "$DATA"` below — the engine and
 # byro-dbg live in the repo's target dir, and a literal `$(dirname "$0")`
 # expansion would resolve against the Oblivion Data directory instead.
@@ -45,6 +53,7 @@ for f in "Oblivion.esm" "Oblivion - Meshes.bsa" \
 done
 [ -x "$BIN_DIR/byroredux" ] || { echo "FAIL: $BIN_DIR/byroredux not built"; exit 1; }
 
+smoke_require_free_port "$PORT"
 export BYRO_DEBUG_PORT=$PORT
 export BYRO_DEBUG_SERVER=1  # release debug-server opt-in (63c0aee3b)
 cd "$DATA"
@@ -131,8 +140,8 @@ CMDS
 done
 
 sleep 2
-kill $ENGINE 2>/dev/null
-wait $ENGINE 2>/dev/null || true
+smoke_stop_engine "$ENGINE"
+ENGINE=""
 
 # Gate 2 — the console reports a launched HUD.
 grep -q 'hud: launched visible=true' "$OUT_DIR/dbg.out" || { echo "FAIL: hud.status did not report launched"; exit 1; }

@@ -40,6 +40,9 @@ FO3_DATA="${BYROREDUX_FO3_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 
 OBL_DATA="${BYROREDUX_OBLIVION_DATA:-/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data}"
 
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 
 LOG_DIR="$(mktemp -d)"
@@ -59,6 +62,7 @@ run_cell () {
     echo "  smoke[$label]: launching engine in background"
     echo "═══════════════════════════════════════════════════════════════"
 
+    smoke_require_free_port "$PORT"
     # Release binaries gate the debug server behind this opt-in
     # (63c0aee3b); without it the held engine binds no port and byro-dbg
     # can never attach.

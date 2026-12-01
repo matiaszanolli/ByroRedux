@@ -60,6 +60,9 @@ FO4_DATA="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 
 # run that failed on a non-default port reported a port nothing had been
 # told to use. Exporting makes the reported value the one the children get.
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 export BYRO_DEBUG_PORT="$PORT"
 export BYRO_DEBUG_SERVER=1  # release debug-server opt-in (63c0aee3b)
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
@@ -92,6 +95,7 @@ run_menu () {
     echo "  smoke[m48-menu-load/$label]: $swf out of $(basename "$archive")"
     echo "═══════════════════════════════════════════════════════════════"
 
+    smoke_require_free_port "$PORT"
     "$CARGO" run --release --quiet -- \
         --menu "$swf" \
         --menu-archive "$archive" \

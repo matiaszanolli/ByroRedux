@@ -7,6 +7,9 @@ set -euo pipefail
 
 SKYRIM_DATA="${BYROREDUX_SKYRIMSE_DATA:-/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data}"
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 GRID="${BYROREDUX_DAY_NIGHT_GRID:-2,-4}"
 ENTITY_FLOOR="${BYROREDUX_ENTITY_FLOOR:-1000}"
@@ -49,6 +52,7 @@ debug_log="$LOG_DIR/debug.log"
 # without it the held engine binds no port and byro-dbg can never attach.
 export BYRO_DEBUG_SERVER=1
 
+smoke_require_free_port "$PORT"
 cargo run --release --quiet -- \
     --esm "$SKYRIM_DATA/Skyrim.esm" \
     --grid "$GRID" \

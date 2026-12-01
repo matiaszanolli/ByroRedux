@@ -33,6 +33,9 @@ set -euo pipefail
 
 SKYRIM_DATA="${BYROREDUX_SKYRIMSE_DATA:-/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data}"
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 QUEST="0x00018B4B"
 ELTRYS_REF_NAME="Eltrys"
@@ -79,6 +82,7 @@ export BYRO_DEBUG_PORT="$PORT"
 export BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml"
 rm -f "$BYROREDUX_SETTINGS_PATH"
 
+smoke_require_free_port "$PORT"
 (
     cd "$SKYRIM_DATA"
     exec "$REPO/target/release/byroredux" \

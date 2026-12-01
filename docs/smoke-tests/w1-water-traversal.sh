@@ -252,6 +252,7 @@ echo "================================================================"
 echo "  smoke[w1-water-traversal]: $FIXTURE_LABEL -- $W1_HEADLINE"
 echo "================================================================"
 
+smoke_require_free_port "$PORT"
 cd "$ROOT_DIR"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     RUST_LOG="error,byroredux::systems::water=info,byroredux::app_step=info,byroredux::streaming=info" \

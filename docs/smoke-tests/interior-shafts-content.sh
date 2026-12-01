@@ -97,6 +97,8 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(os.environ["BYRO_ROOT"])
+sys.path.insert(0, str(ROOT / "docs/smoke-tests/lib"))
+from engine_process import HELD_NOTICE, port_refusal
 BIN, DBG, OUT = os.environ["BYRO_BIN"], os.environ["BYRO_DBG"], Path(os.environ["BYRO_OUT"])
 PORT0 = int(os.environ["BYRO_PORT0"])
 WHICH = os.environ["BYRO_WHICH"]
@@ -376,6 +378,12 @@ def door_round_trip(port, logfile, cell):
 def run_cell(i, game, profile, cell, role, note):
     port = PORT0 + i
     tag = f"{game}_{cell}" + ("_door" if ROUTE == "door" else "")
+    rec = {"game": game, "cell": cell, "role": role, "note": note, "route": ROUTE}
+    # Each cell has its own port, so each one is checked.
+    why = port_refusal(port)
+    if why:
+        rec["status"], rec["why"], rec["port_refused"] = "error", why, True
+        return rec
     log = open(OUT / f"{tag}.engine.log", "w")
     env = dict(os.environ, BYRO_DEBUG_SERVER="1", BYRO_DEBUG_PORT=str(port),
                BYROREDUX_SETTINGS_PATH=str(OUT / f"{tag}.settings.toml"),
@@ -385,15 +393,16 @@ def run_cell(i, game, profile, cell, role, note):
     proc = subprocess.Popen(runner() + [BIN, "--game", profile, "--cell", cell, "--bench-frames", "60",
                                         "--bench-hold", "--fly", "--window-size", "1280x720"],
                             cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    rec = {"game": game, "cell": cell, "role": role, "note": note, "route": ROUTE}
+    held = False
     try:
         t0 = time.time()
-        while "bench-hold" not in (OUT / f"{tag}.engine.log").read_text(errors="replace"):
+        while HELD_NOTICE not in (OUT / f"{tag}.engine.log").read_text(errors="replace"):
             if proc.poll() is not None:
                 rec["status"] = "boot-failed"; return rec
             if time.time() - t0 > 420:
                 rec["status"] = "boot-timeout"; return rec
             time.sleep(1)
+        held = True
         direct_count = wait_ready(port)
         if direct_count is None:
             rec["status"] = "invalid"; rec["why"] = "the world never rendered (loading cover or stalled boot)"; return rec
@@ -469,11 +478,14 @@ def run_cell(i, game, profile, cell, role, note):
             rec["status"] = "PASS" if ok else "FAIL"
         return rec
     finally:
-        try:
-            dbg(port, "engine.quit", timeout=30)
-        except Exception:
-            pass
-        time.sleep(3)
+        # engine.quit reaches whoever holds the port. Only this run's engine gets it: one
+        # that said it holds the port, and is still alive.
+        if held and proc.poll() is None:
+            try:
+                dbg(port, "engine.quit", timeout=30)
+            except Exception:
+                pass
+            time.sleep(3)
         # xvfb-run and the engine belong to this private session. Never kill
         # unrelated Xvfb servers belonging to another run or desktop.
         try:
@@ -539,6 +551,8 @@ if not INVENTORY_ONLY:
             if counted or gaps:
                 print(f"  {g:4s} {sum(r.get('status')=='PASS' for r in counted)} / {len(counted)}{extra}")
 print(f"Captures, logs and results.json: {OUT}")
+if any(r.get("port_refused") for r in records):
+    sys.exit(1)  # a taken port is a FAIL in either mode
 if INVENTORY_ONLY:
     sys.exit(0)
 applicable = [r for r in records if r["status"] != "N/A"]

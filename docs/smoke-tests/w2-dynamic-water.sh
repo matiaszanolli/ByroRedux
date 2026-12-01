@@ -115,6 +115,7 @@ echo "================================================================"
 echo "  smoke[w2-dynamic-water]: $FIXTURE_LABEL -- $W2_HEADLINE"
 echo "================================================================"
 
+smoke_require_free_port "$PORT"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     RUST_LOG="error" \
     "$ENGINE_BIN" \

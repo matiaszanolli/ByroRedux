@@ -533,22 +533,30 @@ falls back to the canonical Steam install paths:
 
 ## Starting and stopping the engine (#7631)
 
-A gate stops only what it launched, and never starts on a taken debug port.
-Both come from [`lib/engine_process.sh`](lib/engine_process.sh), which
-`lib/fixture.sh` sources:
+A harness stops only what it launched, and sends nothing to an engine it did not
+launch. Shell gates take both from
+[`lib/engine_process.sh`](lib/engine_process.sh), which `lib/fixture.sh`
+sources; Python harnesses use [`lib/engine_process.py`](lib/engine_process.py).
 
-- `smoke_require_free_port "$PORT"` before every launch. A taken port is a
-  FAIL: the gate's own engine could not open its debug server there, and
-  `byro-dbg` would drive whoever holds the port.
-- `smoke_stop_engine "$engine_pid"` (the launch's `$!`) in the cleanup trap and
-  between launches. `$!` is usually the `xvfb-run` wrapper, so the helper stops
-  the engine under it by process ancestry.
+- **Check the port before every launch** (`smoke_require_free_port "$PORT"`, or
+  `port_refusal(port)`), each port when a run uses several. A taken port is a
+  FAIL, reported before anything boots. An engine launched with `--bench-hold`
+  exits by itself when it cannot bind; one launched without it runs on with no
+  debug server, and `byro-dbg` then reaches whoever holds the port (#7660).
+- **Wait for the full `bench-hold: engine held open` notice** (`HELD_NOTICE`),
+  or `bench-hold:` with its colon. The refusal an engine prints for a taken port,
+  `bench-hold-unavailable: ...`, contains the bare word `bench-hold`.
+- **Send commands, `engine.quit` included, only once your own engine is ready**,
+  and at cleanup only while it is still alive.
+- **Stop the engine with `smoke_stop_engine "$engine_pid"`** (the launch's `$!`)
+  in the cleanup trap and between launches. `$!` is usually the `xvfb-run`
+  wrapper, so the helper stops the engine under it by process ancestry. Never
+  find the engine by who listens on the port: that can be an engine you are
+  playing.
 
-Never find the engine by who listens on the port: that can be an engine you are
-playing. `scripts/check-smoke-engine-lifecycle.sh` (run by the playable-smoke
-contract check) enforces this for every gate that uses the helper and rejects
-port-owner lookups in any gate. Gates that still manage their engine by hand are
-not covered by the free-port rule.
+`scripts/check-smoke-engine-lifecycle.sh` (run by the playable-smoke contract
+check) enforces these. Many gates still stop an engine they launch directly with
+their own `kill`.
 
 ## Strict mode for the Rust real-data tests (#3850)
 

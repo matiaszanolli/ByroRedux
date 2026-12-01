@@ -33,6 +33,9 @@ set -euo pipefail
 
 FNV_DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 CELL="${BYROREDUX_RAGDOLL_CELL:-GSDocMitchellHouse}"
 # A vanilla FNV humanoid ragdoll has 18 bodies; floor well below that to
@@ -59,6 +62,7 @@ echo "════════════════════════�
 echo "  smoke[ragdoll]: launching FNV $CELL in background"
 echo "═══════════════════════════════════════════════════════════════"
 
+smoke_require_free_port "$PORT"
 # RUST_LOG=info so the loader's `Attached RagdollTemplate …` line lands.
 BYRO_DEBUG_SERVER=1 RUST_LOG="${RUST_LOG:-byroredux=info}" cargo run --release --quiet -- \
     --esm "$FNV_DATA/FalloutNV.esm" \

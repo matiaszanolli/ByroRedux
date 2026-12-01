@@ -87,9 +87,10 @@ smoke_port_listening() {
     [[ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]]
 }
 
-# Call before every launch. A gate started on a taken port does not stop there
-# by itself: its engine cannot open the debug server, and byro-dbg then drives
-# whoever holds the port. A port still closing gets 5 seconds.
+# Call before every launch: fails at once, naming the cause, when the port is
+# taken. An engine launched with --bench-hold would exit by itself after its bind
+# retries; one launched without it runs on with no debug server, and byro-dbg then
+# reaches whoever holds the port. A port still closing gets 5 seconds.
 smoke_require_free_port() {
     local port="$1" gate="${SMOKE_GATE:-${GATE:-$(basename "$0" .sh)}}" attempt
     if ! command -v ss >/dev/null; then

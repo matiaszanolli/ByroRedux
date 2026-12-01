@@ -25,6 +25,9 @@ frames="${2:-30}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 engine="${repo}/target/release/byroredux"
 debugger="${repo}/target/release/byro-dbg"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "${repo}/docs/smoke-tests/lib/engine_process.sh"
 games_root="${BYROREDUX_GAMES_ROOT:-/mnt/data/SteamLibrary/steamapps/common}"
 out="${BYROREDUX_MATERIAL_MATRIX_OUT:-${repo}/target/material-provider-matrix}"
 games_text="${BYROREDUX_MATERIAL_MATRIX_GAMES:-oblivion fnv skyrim_se fo4 starfield}"
@@ -149,6 +152,7 @@ for game in "${games[@]}"; do
         port=$((21000 + ($$ % 10000)))
 
         echo "material-provider-matrix: ${game} run ${run}/${runs}" >&2
+        smoke_require_free_port "${port}"
         # BYRO_DEBUG_SERVER=1: the release engine's explicit debug-server
         # opt-in (63c0aee3b) — without it the engine binds no port and every
         # byro-dbg session below times out (#5142).
@@ -176,6 +180,13 @@ for game in "${games[@]}"; do
             fi
             sleep 0.25
         done
+        # With no --bench-hold, an engine that cannot bind runs on without a debug
+        # server, and the sessions below would reach whoever holds the port. It tries
+        # the bind before the render loop, so a failure is in the log by now.
+        if rg -q 'Debug server failed to bind' "${engine_stderr}"; then
+            echo "material-provider-matrix: ${game} could not open its debug server on port ${port}" >&2
+            exit 1
+        fi
 
         if rg -q 'was specified but 0 .* archives opened' "${engine_stderr}"; then
             echo "material-provider-matrix: ${game} archive provider failed to open" >&2

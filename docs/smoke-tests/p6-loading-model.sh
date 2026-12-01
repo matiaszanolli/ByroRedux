@@ -91,6 +91,7 @@ for game in $GAMES; do
         extra_args+=(--bsa "Skyrim - Meshes1.bsa")
     fi
 
+    smoke_require_free_port "$PORT"
     engine_stderr="$LOG_DIR/$game.engine.stderr"
     census_log="$LOG_DIR/$game.census.debug.log"
     shot="$LOG_DIR/$game.cover.png"

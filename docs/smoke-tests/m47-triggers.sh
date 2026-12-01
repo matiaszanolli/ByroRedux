@@ -122,6 +122,9 @@ fi
 
 SKYRIM_DATA="${BYROREDUX_SKYRIMSE_DATA:-/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data}"
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 # #3160 — whether the cell is the pinned default decides the recognition
 # gate's severity, so capture it before defaulting rather than comparing the
@@ -164,6 +167,7 @@ echo "════════════════════════�
 engine_log="$LOG_DIR/engine.log"
 dbg_log="$LOG_DIR/dbg.log"
 
+smoke_require_free_port "$PORT"
 # Engine to background. log::info (incl. the `M47.2 scripts:` summary)
 # lands on stderr; the `bench:` summary lands on stdout.
 # Release binaries gate the debug server behind this opt-in (63c0aee3b);

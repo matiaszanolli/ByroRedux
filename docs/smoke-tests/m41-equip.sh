@@ -46,6 +46,9 @@ FO4_DATA="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 
 # Debug server port — matches the CLI default. Override if the engine
 # is launched with a custom `BYRO_DEBUG_PORT`.
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 # Release binaries gate the debug server behind this opt-in (63c0aee3b);
 # the engine launch below inherits the environment.
 export BYRO_DEBUG_SERVER=1
@@ -91,6 +94,7 @@ run_cell () {
     echo "  smoke[$label]: launching engine in background"
     echo "═══════════════════════════════════════════════════════════════"
 
+    smoke_require_free_port "$PORT"
     # Engine to background. Stderr captures the `bench-hold:` notice
     # we poll for; stdout captures the `bench:` summary line.
     cargo run --release --quiet -- \

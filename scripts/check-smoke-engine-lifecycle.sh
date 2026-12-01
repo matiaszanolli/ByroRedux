@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# #7631 — a smoke gate stops only what it launched, and never starts on a taken
-# debug port. Many gates used to kill whatever listened on that port, which
-# could be the user's own engine. CI-safe: no game data, no engine; every
+# #7631, #7660 — a smoke harness stops only what it launched, never starts on a
+# taken debug port, and sends nothing to an engine it did not launch. Many gates
+# used to kill whatever listened on their port, and one sent it `engine.quit`;
+# either could be the user's own engine. CI-safe: no game data, no engine; every
 # process this check signals or expects to survive is one it started.
 
 set -euo pipefail
@@ -38,6 +39,74 @@ for script in "${STOPPERS[@]}"; do
     grep -qE '^[[:space:]]*smoke_require_free_port "' "$script" \
         || fail "$(basename "$script") never calls smoke_require_free_port"
 done
+
+# #7660 — over every harness that launches an engine, shell and Python alike.
+python3 -I - "$ROOT_DIR" "$SMOKE_DIR" <<'PY' || fail "a harness breaks a debug-port rule (above)"
+import re, sys
+from pathlib import Path
+
+root, smoke = Path(sys.argv[1]), Path(sys.argv[2])
+files = [*smoke.glob("*.sh"), *smoke.glob("lib/*.sh"), *(root / "scripts").glob("**/*.sh"),
+         *(root / "scripts").glob("**/*.py")]
+files = sorted(f for f in files if not f.name.startswith("check-"))
+# What an engine prints when `--bench-hold` finds its port taken.
+refusal = "bench-hold-unavailable: the debug server could not bind 127.0.0.1:1 (x). Exiting instead of holding open."
+problems = []
+
+
+def code(path):
+    return "\n".join(l for l in path.read_text().split("\n") if not l.lstrip().startswith("#"))
+
+
+def with_libs(path, seen):
+    if path not in seen:
+        seen[path] = code(path)
+        for lib in re.findall(r"^\s*(?:source|\.)\s+.*?(lib/[\w.-]+\.sh)", seen[path], re.M):
+            if lib not in ("lib/fixture.sh", "lib/engine_process.sh"):
+                with_libs(smoke / lib, seen)
+    return seen
+
+
+checked = 0
+for path in files:
+    text = code(path)
+    name = path.relative_to(root) if path.is_relative_to(root) else path.name
+    # A readiness test loose enough to accept the refusal.
+    for line in text.split("\n"):
+        if "bench-hold" in line and re.search(r"grep|\brg\b|wait_|\bin\b.*(read_text|log)", line):
+            for pattern in re.findall(r"""["'](\^?bench-hold[^"']*)["']""", line):
+                if pattern.lstrip("^") in refusal:
+                    problems.append(f"{name}: readiness test accepts the refusal line: {line.strip()}")
+    # Python that opts an engine into the debug server checks the port (each
+    # launch's own), or reserves a free one.
+    if re.search(r"""BYRO_DEBUG_SERVER=["']1["'],""", text):
+        checked += 1
+        if "port_refusal(" not in text and 'bind(("127.0.0.1", 0))' not in text:
+            problems.append(f"{name}: launches an engine from Python without port_refusal or a reserved port")
+        continue
+    if path.suffix != ".sh":
+        continue
+    whole = "\n".join(with_libs(path, {}).values())
+    talks = re.search(r"byro-dbg|\$\{?DEBUG_BIN|debug_command\b|\$\{?debugger\b", whole)
+    if talks and ("--bench-hold" in whole or "BYRO_DEBUG_SERVER=1" in whole):
+        checked += 1
+        if not re.search(r"""^\s*(smoke_require_free_port "|if ss -ltn "sport = :)""", whole, re.M):
+            problems.append(f"{name}: launches an engine and talks to its port without a free-port check")
+
+if checked < 80:
+    problems.append(f"only {checked} harnesses recognised; the scan no longer sees them")
+# The engine lines the harnesses depend on.
+for source, needle in (("byroredux/src/app_events.rs", "bench-hold: engine held open"),
+                       ("byroredux/src/main.rs", "bench-hold-unavailable: "),
+                       ("byroredux/src/main.rs", "Debug server failed to bind")):
+    if needle not in (root / source).read_text():
+        problems.append(f"{source} no longer prints {needle!r}, which the harnesses depend on")
+for problem in problems:
+    print(f"smoke-engine-lifecycle: {problem}", file=sys.stderr)
+if not problems:
+    print(f"smoke-engine-lifecycle: {checked} harnesses hold the debug-port rules")
+sys.exit(1 if problems else 0)
+PY
 
 # --- behaviour: the shared helper --------------------------------------------
 
@@ -141,4 +210,95 @@ output="$(BYROREDUX_FNV_DATA="$TMP/data" BYRO_DEBUG_PORT="$PORT" \
 sleep 1
 foreign_survived "p5-fnv-quest-persistence after refusing the port"
 
-echo "smoke-engine-lifecycle: PASS -- ${#STOPPERS[@]} files stop only what they launched"
+# --- the Python harnesses (#7660) ---------------------------------------------
+
+python3 -I - "$SMOKE_DIR/lib" "$PORT" <<'PY' || fail "engine_process.py does not refuse a taken port"
+import socket, sys
+sys.path.insert(0, sys.argv[1])
+from engine_process import HELD_NOTICE, port_refusal
+assert "refusing to attach" in (port_refusal(int(sys.argv[2]), wait_s=0.2) or ""), "a taken port passed"
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    free = s.getsockname()[1]
+assert port_refusal(free, wait_s=0.2) is None, "a free port was refused"
+assert HELD_NOTICE not in "bench-hold-unavailable: the debug server could not bind"
+PY
+foreign_survived port_refusal
+
+# An engine that, like a real one on a taken port, prints the refusal and exits;
+# and a byro-dbg that records whatever it is sent.
+cat >"$TMP/engine" <<EOF
+#!/bin/sh
+echo "\$BYRO_DEBUG_PORT" >>"$TMP/launched"
+echo "bench-hold-unavailable: the debug server could not bind 127.0.0.1:\$BYRO_DEBUG_PORT. Exiting instead of holding open."
+exit 2
+EOF
+cat >"$TMP/dbg" <<EOF
+#!/bin/sh
+{ echo "port \$BYRO_DEBUG_PORT"; cat; } >>"$TMP/sent"
+EOF
+chmod +x "$TMP/engine" "$TMP/dbg"
+
+# interior-shafts-content gives cell i the port PORT0 + i and used to check only
+# PORT0, take the refusal for readiness and always send `engine.quit`. With the
+# dummy listener on cell 1's port: nothing may be sent anywhere, and cell 1 is
+# refused before anything is launched. --inventory-only otherwise exits 0, so
+# the FAIL has to come from the refusal. CI has no numpy or Pillow and the run
+# reads no image, so a `python3` that supplies empty stand-ins goes on PATH.
+mkdir -p "$TMP/bin" "$TMP/stubs/PIL" "$TMP/interior"
+printf 'def __getattr__(name):\n    return lambda *args, **kwargs: None\n' >"$TMP/stubs/numpy.py"
+: >"$TMP/stubs/PIL/__init__.py"
+: >"$TMP/stubs/PIL/Image.py"
+cat >"$TMP/bin/python3" <<EOF
+#!/bin/sh
+[ "\$1" = -I ] && shift
+PYTHONPATH="$TMP/stubs" exec "$(command -v python3)" -B "\$@"
+EOF
+chmod +x "$TMP/bin/python3"
+status=0
+PATH="$TMP/bin:$PATH" DISPLAY=:0 BYRO_INTERIOR_PORT=$((PORT - 1)) BYRO_INTERIOR_BIN="$TMP/engine" \
+    BYRO_INTERIOR_DBG="$TMP/dbg" BYRO_INTERIOR_OUT="$TMP/interior" \
+    timeout 120 "$SMOKE_DIR/interior-shafts-content.sh" fnv --inventory-only >"$TMP/interior.log" 2>&1 || status=$?
+[[ ! -e "$TMP/sent" ]] \
+    || fail "interior-shafts-content sent commands to a port its engine never held: $(tr '\n' ' ' <"$TMP/sent" | head -c 300)"
+grep -qx "$((PORT - 1))" "$TMP/launched" \
+    || fail "interior-shafts-content launched no cell: $(tail -5 "$TMP/interior.log")"
+grep -qx "$PORT" "$TMP/launched" && fail "interior-shafts-content launched a cell on a taken port"
+grep -q "port $PORT already occupied" "$TMP/interior/results.json" \
+    || fail "interior-shafts-content did not report the taken port (status $status): $(tail -5 "$TMP/interior.log")"
+[[ $status == 1 ]] || fail "interior-shafts-content with a taken port exited $status, not FAIL=1"
+foreign_survived interior-shafts-content
+
+# portal_sky: the refusal is not readiness (nothing is sent), and a taken port
+# is refused before a launch.
+rm -f "$TMP/launched" "$TMP/sent"
+timeout 60 python3 -I -B - "$ROOT_DIR/scripts/m-light" "$TMP" "$PORT" <<'PY' || fail "portal_sky breaks a debug-port rule (above)"
+import sys, types
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+for name in ("numpy", "mitsuba"):
+    stub = types.ModuleType(name)
+    stub.__getattr__ = lambda attr: lambda *args, **kwargs: None
+    sys.modules[name] = stub
+import portal_sky
+import socket
+
+tmp, foreign = Path(sys.argv[2]), int(sys.argv[3])
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    free = s.getsockname()[1]
+for port, expected in ((free, "did not reach bench-hold"), (foreign, "refusing to attach")):
+    portal_sky.PORT = port
+    try:
+        portal_sky.measure(tmp / "engine", tmp / "dbg", "fnv", "cell", 1, tmp / "portal", "control")
+    except SystemExit as error:
+        assert expected in str(error), f"port {port}: {error}"
+    else:
+        raise AssertionError(f"port {port}: measure() carried on")
+    assert not (tmp / "sent").exists(), "commands were sent to a port the engine never held"
+launched = (tmp / "launched").read_text().split()
+assert launched == [str(free)], f"launched on {launched}"
+PY
+foreign_survived portal_sky
+
+echo "smoke-engine-lifecycle: PASS -- ${#STOPPERS[@]} files stop only what they launched; no harness reaches an engine it did not launch"

@@ -250,6 +250,9 @@ SKYRIM_DATA="${BYROREDUX_SKYRIMSE_DATA:-/mnt/data/SteamLibrary/steamapps/common/
 FO4_DATA="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data}"
 
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 case "$MODE" in
     static)   BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}" ;;
     cycle)    BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}" ;;
@@ -500,6 +503,7 @@ run_profile () {
     printf '%q ' "$ENGINE_BIN" "$@" "${bench_args[@]}" > "$command_file"
     printf '\n' >> "$command_file"
 
+    smoke_require_free_port "$PORT"
     echo "exterior-smoke[$label]: launching $worldspace $grid (artifacts: $profile_dir)"
     (
         cd "$data_dir"

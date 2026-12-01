@@ -45,6 +45,9 @@ import numpy as np
 import mitsuba as mi
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "docs/smoke-tests/lib"))
+from engine_process import HELD_NOTICE, port_refusal  # noqa: E402
+
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 PORT = int(os.environ.get("BYRO_PORTAL_SKY_PORT", "19983"))
 SETTLE_S = 5.0
@@ -90,6 +93,9 @@ def shot(dbg_bin: Path, out: Path, name: str) -> float:
 
 def measure(binary: Path, dbg_bin: Path, game: str, cell: str, shots: int, out: Path,
             label: str) -> dict[tuple[str, str], float]:
+    why = port_refusal(PORT)
+    if why:
+        raise SystemExit(f"portal-sky: {label}: {why} (BYRO_PORTAL_SKY_PORT picks another)")
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, BYRO_DEBUG_SERVER="1", BYRO_DEBUG_PORT=str(PORT), RUST_LOG="warn",
                BYROREDUX_SETTINGS_PATH=str(out / f"{label}.settings.toml"))
@@ -103,7 +109,7 @@ def measure(binary: Path, dbg_bin: Path, game: str, cell: str, shots: int, out: 
                                 cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         t0 = time.time()
-        while "bench-hold" not in log_path.read_text(errors="replace"):
+        while HELD_NOTICE not in log_path.read_text(errors="replace"):
             if proc.poll() is not None or time.time() - t0 > 420:
                 raise SystemExit(f"portal-sky: {label} engine did not reach bench-hold, see {log_path}")
             time.sleep(1)
@@ -122,7 +128,10 @@ def measure(binary: Path, dbg_bin: Path, game: str, cell: str, shots: int, out: 
                     [shot(dbg_bin, out, f"{label}_{view}_{hour_name}_{k}") for k in range(shots)]))
         return levels
     finally:
-        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass  # it has already exited, and the error that brought us here must show
         proc.wait(timeout=60)
 
 

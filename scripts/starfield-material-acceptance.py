@@ -27,6 +27,9 @@ import sys
 import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "docs/smoke-tests/lib"))
+from engine_process import HELD_NOTICE, port_refusal  # noqa: E402
+
 DEBUG_PORT = "19878"
 SIZE = (1280, 720)
 
@@ -138,6 +141,9 @@ def session(out, tag, fixture_root, drive, extra_args=(), bench_frames=120):
                BYRO_DEBUG_PORT=DEBUG_PORT, RUST_LOG="info")
     for key in ("WAYLAND_DISPLAY", "XDG_SESSION_TYPE"):
         env.pop(key, None)
+    why = port_refusal(int(DEBUG_PORT))
+    if why:
+        raise SystemExit(f"{tag}: {why}")
     log = out / f"{tag}.log"
     (out / "screenshots").mkdir(exist_ok=True)
     with open(log, "w") as sink:
@@ -150,7 +156,7 @@ def session(out, tag, fixture_root, drive, extra_args=(), bench_frames=120):
         )
     try:
         deadline = time.time() + 300
-        while "bench-hold: engine held open" not in log.read_text(errors="replace"):
+        while HELD_NOTICE not in log.read_text(errors="replace"):
             if engine.poll() is not None or time.time() > deadline:
                 raise SystemExit(f"{tag}: the engine did not come up; see {log}")
             time.sleep(1)

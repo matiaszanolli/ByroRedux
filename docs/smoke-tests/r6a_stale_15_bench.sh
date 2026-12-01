@@ -38,6 +38,9 @@ BENCH_FRAMES="${BYROREDUX_BENCH_FRAMES:-300}"
 
 # Debug server port.
 PORT="${BYRO_DEBUG_PORT:-9876}"
+# smoke_require_free_port (#7660).
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
 
 # Repo root and prebuilt binaries — #5142: the engine must be launched by
 # path, not `cargo run`. `cargo run` from the game's Data/ directory (the
@@ -151,6 +154,7 @@ run_bench() {
     echo "Frames: $BENCH_FRAMES"
     echo ""
 
+    smoke_require_free_port "$PORT"
     # Run engine from game's Data/ directory (CWD rule enforced). `exec`
     # makes the subshell BE the engine, so the kill below reaches the
     # engine directly instead of orphaning it behind a dead wrapper.
