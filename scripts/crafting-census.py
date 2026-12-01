@@ -224,12 +224,38 @@ def fo3():
                 open(f"{out}/{names[fid]}.txt", "w").write(src)
 
 
-def _constructible(path, label, count_tag):
+CATALOG_RS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                          "crates", "scripting", "src", "condition", "catalog.rs")
+
+
+def catalog_indices(game):
+    """CTDA function indices the engine's condition catalog models for `game`.
+
+    Parsed from catalog.rs: every `Row { ..., indices: &[...] }` minus the
+    FOREIGN_INDICES entries that name `game` (`GameKind::<game>`). This is the
+    pure part of `is_modeled`: catalogued and not foreign. The dynamic parts it
+    cannot see are listed in docs/engine/crafting-corpus.md.
+    """
+    import re
+    src = open(CATALOG_RS).read()
+    rows = {int(i) for m in re.finditer(r"Row \{[^\n]*?indices: &\[([0-9, ]*)\]", src)
+            for i in m.group(1).replace(" ", "").split(",") if i}
+    foreign = set()
+    block = src[src.index("const FOREIGN_INDICES"):]
+    block = block[:block.index("];")]
+    for m in re.finditer(r"\((\d+), &\[([^\]]*)\]\)", block):
+        if f"GameKind::{game}" in m.group(2):
+            foreign.add(int(m.group(1)))
+    return rows - foreign
+
+
+def _constructible(path, label, count_tag, game):
     recs = load(path, [b"COBJ", b"KYWD", b"FURN", b"RSPJ", b"OMOD"])
     types = record_types(path)
     names = edids(recs)
     cobj = [r for r in recs if r[0] == b"COBJ"]
     stats, target, bench, funcs, learn = Counter(), Counter(), Counter(), Counter(), Counter()
+    per_recipe, recipes_using = [], Counter()
     for _t, _f, body in cobj:
         s = subs(body)
         kinds, d = Counter(t for t, _ in s), dict(s)
@@ -245,9 +271,13 @@ def _constructible(path, label, count_tag):
             bench["none"] += 1
         if b"LRNM" in d and len(d[b"LRNM"]) == 1:
             learn[d[b"LRNM"][0]] += 1
+        seen = set()
         for t, x in s:
             if t == b"CTDA":
                 funcs[func_of(x)] += 1
+                seen.add(func_of(x))
+        per_recipe.append(seen)
+        recipes_using.update(seen)
     wb = Counter()
     for t, _f, body in recs:
         if t == b"FURN":
@@ -258,7 +288,13 @@ def _constructible(path, label, count_tag):
           f"RSPJ {sum(1 for r in recs if r[0] == b'RSPJ')}; {dict(stats)}")
     print("  COBJ target record type:", dict(target.most_common(12)))
     print("  bench keyword:", dict(bench.most_common(16)))
-    print("  condition functions:", dict(funcs.most_common(8)))
+    modeled = catalog_indices(game)
+    print("  condition functions (index: conditions / recipes), * = not modeled by the engine catalog:")
+    print("   ", ", ".join(f"{i}{'' if i in modeled else '*'}: {funcs[i]}/{recipes_using[i]}"
+                          for i in sorted(funcs, key=lambda i: -funcs[i])))
+    unmodeled = {i for i in funcs if i not in modeled}
+    blocked = sum(1 for s in per_recipe if s & unmodeled)
+    print(f"  recipes with at least one unmodeled condition: {blocked} of {len(cobj)}")
     if learn:
         print("  LRNM learn method:", dict(learn))
     print("  FURN WBDT bench type:", dict(sorted(wb.items())))
@@ -266,11 +302,11 @@ def _constructible(path, label, count_tag):
 
 
 def fo4():
-    _constructible(f"{FO4}/Fallout4.esm", "Fallout4.esm", b"INTV")
+    _constructible(f"{FO4}/Fallout4.esm", "Fallout4.esm", b"INTV", "Fallout4")
 
 
 def starfield():
-    recs, _names = _constructible(f"{SF}/Starfield.esm", "Starfield.esm", b"NNAM")
+    recs, _names = _constructible(f"{SF}/Starfield.esm", "Starfield.esm", b"NNAM", "Starfield")
     research = Counter()
     names = edids(load(f"{SF}/Starfield.esm", [b"KYWD"]))
     for t, _f, body in recs:

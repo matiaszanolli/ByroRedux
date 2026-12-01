@@ -161,11 +161,46 @@ keyword (`WorkbenchResearch`, `WorkbenchResearchStation`). 987 recipe
 conditions are `IsResearchComplete` (index 874); research gates through
 conditions, not through the learn method.
 
-Fallout 4 conditions: `HasPerk` 1 204, `ModdedItemHasKeyword` 204,
-`GetGlobalValue` 44, `LocationHasKeyword` 42, `GetStageDone` 37, others
-fewer than 6. Starfield: `IsResearchComplete` 987, `HasKeyword` 810,
-`GetLevel` 481, `GetGlobalValue` 192, `GetPerkRank` 19, `GetQuestCompleted` 14.
-Whether the engine catalog models each is not measured here ([§7](#7-verify-register)).
+**Condition coverage.** Every function the recipes use, with its uses
+(conditions / recipes) and whether the engine's condition catalog models it
+for that game: catalogued in `crates/scripting/src/condition/catalog.rs` and not
+in its `FOREIGN_INDICES` for the game, which is the static part of
+`is_modeled`. Names are xEdit's. `scripts/crafting-census.py fo4` and
+`starfield` reprint it from the catalog source.
+
+| Fallout 4 index | Function | Uses | Modeled |
+|---|---|---|---|
+| 448 | `HasPerk` | 1 204 / 1 009 | yes |
+| 749 | `ModdedItemHasKeyword` | 204 / 204 | **no** |
+| 74 | `GetGlobalValue` | 44 / 44 | yes |
+| 562 | `LocationHasKeyword` | 42 / 41 | yes |
+| 59 | `GetStageDone` | 37 / 33 | yes |
+| 310, 71, 359, 47, 651 | `GetInWorldspace`, `GetInFaction`, `GetInCurrentLocation`, `GetItemCount`, `GetKeywordDataForCurrentLocation` | 5, 4, 3, 1, 1 | yes |
+| 691 | `GetWorkshopObjectCount` | 3 / 3 | **no** |
+
+| Starfield index | Function | Uses | Modeled |
+|---|---|---|---|
+| 874 | `IsResearchComplete` | 987 / 987 | **no** |
+| 560 | `HasKeyword` | 810 / 810 | yes |
+| 80 | `GetLevel` | 481 / 481 | yes |
+| 74 | `GetGlobalValue` | 192 / 191 | yes |
+| 507 | `GetPerkRank` | 19 / 19 | **no** |
+| 543 | `GetQuestCompleted` | 14 / 14 | **no** |
+| 59, 448, 72, 14 | `GetStageDone`, `HasPerk`, `GetIsID`, `GetValue` (index 14, the catalog's `GetActorValue`) | 12, 10, 4, 1 | yes |
+| 824 | `IsInSpaceship` | 5 / 5 | **no** |
+| 858 | `BodyHasKeyword` | 2 / 2 | **no** |
+
+Recipes with at least one unmodeled condition, the most CRFT-GATE-003 would
+block until the function is modeled: Fallout 4 **207 of 2 161** (204 are
+`ModdedItemHasKeyword`, the modification gate Phase 3 needs); Starfield
+**1 025 of 3 009** (987 are `IsResearchComplete`, so research-gated recipes need
+it before Phase 4). Skyrim has eight ([§3](#3-skyrim-stations-skill-and-conditions)).
+The bound is an upper bound: a modeled arm can still decide an authored
+expression. "Modeled" means catalogued and not foreign; none of these
+functions is a script-VM getter, and the one dynamic case is index 14, which
+needs its actor value to resolve to a loaded `AVIF`. Whether each modeled
+function answers meaningfully in a crafting context (a keyword test on a
+workbench or on a crafted item) is each phase's check.
 
 Fallout 76 is decoded and counted only: its recipe sub-records differ from
 Fallout 4's, and no xEdit definition for them is pinned, so what `LRNM`,
@@ -199,7 +234,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | Skyrim LE vs SE `COBJ` / `FURN` (§7.1) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): identical in every recipe-relevant field |
 | Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Settled for the zero-cost recipe; the no-output recipes filed | Skyrim: no `CNTO` is a valid zero-cost recipe (the two Blade of Woe improvements; UESP lists the material as "Nothing"), so a translator must not drop a recipe for an empty ingredient list. New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Whether the retail menu lists the seven recipes with no created object: [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662) |
 | Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight |
-| FO4 / Starfield condition coverage in the engine catalog | Filed | [#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663): code measurement |
+| FO4 / Starfield condition coverage in the engine catalog | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): Fallout 4 207 recipes and Starfield 1 025 have an unmodeled condition ([#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663)) |
 | FO4 material sources (CRFT-TXN-005) | Precedence settled; rest filed | Workbench first, then the player (CK, [§5](#5-fallout-4-starfield-and-fallout-76)); exclusions, junk breakdown and surplus: [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664) |
 | FO4 modification station link, swap and removal (CRFT-TXN-006) | Filed | [#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665); mods author no workbench keyword ([§5](#5-fallout-4-starfield-and-fallout-76)) |
 | Per-title reward payloads and batch rules (CRFT-TXN-007) | Partly settled | [§6](#6-per-title-reward-table); the rest: [#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666) |
