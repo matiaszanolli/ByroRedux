@@ -363,3 +363,28 @@ fn a_listed_archive_opens_and_is_not_reported_as_unpaired() {
     assert!(notes.contains("Paired.bsa: a higher root's archive of the same name replaces it"), "{notes}");
     assert!(notes.contains("Idle.bsa: no enabled plugin pairs with it"), "{notes}");
 }
+
+/// #7606 — the report says why a mechanism is not D1, in the catalog's own words: once per mechanism, in the text and
+/// in the JSON, for roots' files, calls and game-directory files alike, and never for a D1 mechanism.
+#[test]
+fn the_report_says_why_a_mechanism_is_not_d1() {
+    let catalog = ModCatalog::embedded();
+    let mut scan = RootScan { label: "mod".into(), ..RootScan::default() };
+    scan.mechanisms.entry("A4".into()).or_default().add("ArchiveInvalidationInvalidated!.bsa".into());
+    scan.mechanisms.entry("R1".into()).or_default().add("Mod.esp".into());
+    let game_dir = vec![("xlive.dll".to_owned(), "A4".to_owned())];
+    let lines = report_lines("fnv", catalog, std::slice::from_ref(&scan), &game_dir, &[]);
+    let a4 = catalog.get("A4").unwrap();
+    assert!(!a4.reason.is_empty());
+    let heading = lines.iter().position(|line| line == "why these are not D1 (LMC-CLS-004):").expect("a heading");
+    assert_eq!(lines[heading + 1], format!("  A4 D2 {}: {}", a4.name, a4.reason));
+    assert!(lines[heading + 1..].iter().take_while(|line| line.starts_with("  ")).count() == 1, "A4 once, R1 not at all");
+    let json = report_json("fnv", catalog, std::slice::from_ref(&scan), &game_dir, &[]);
+    assert_eq!(json["explained"]["A4"]["reason"], a4.reason.as_str());
+    assert_eq!(json["explained"]["A4"]["disposition"], "D2");
+    assert!(json["explained"].get("R1").is_none());
+
+    let quiet = RootScan { label: "mod".into(), ..RootScan::default() };
+    let lines = report_lines("fnv", catalog, std::slice::from_ref(&quiet), &[], &[]);
+    assert!(!lines.iter().any(|line| line.starts_with("why these are not D1")), "nothing to explain, no heading");
+}

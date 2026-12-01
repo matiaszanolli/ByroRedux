@@ -712,6 +712,13 @@ fn report_lines(
             lines.push(format!("  {file}: {id} {disposition} {name}"));
         }
     }
+    let explained = explained_mechanisms(game, catalog, scans, game_dir);
+    if !explained.is_empty() {
+        lines.push("why these are not D1 (LMC-CLS-004):".to_owned());
+        for (id, disposition, name, reason) in &explained {
+            lines.push(format!("  {id} {disposition} {name}: {}", if reason.is_empty() { "the catalog gives no reason" } else { reason }));
+        }
+    }
     lines.push(format!("asset paths more than one source ships: {}", conflicts.len()));
     lines.extend(conflicts.iter().take(EXAMPLES * 2).map(|line| format!("  {line}")));
     let summary: Vec<String> = coverage.iter().map(|(d, n)| format!("{d} {n}")).collect();
@@ -795,6 +802,27 @@ fn qualified(row: &byroredux_scripting::extender_catalog::CatalogRow) -> String 
     }
 }
 
+/// Every mechanism the report names with a disposition other than D1, once, as `(id, disposition, name, reason)`: the
+/// mechanisms of the roots' files, the extender calls filed under them, the files beside the executable, and the items
+/// that will not load stay out (they are D1 mechanisms). The reason is the catalog's own (#7606).
+fn explained_mechanisms<'a>(
+    game: &str,
+    catalog: &'a ModCatalog,
+    scans: &[RootScan],
+    game_dir: &[(String, String)],
+) -> Vec<(&'a str, &'a str, &'a str, &'a str)> {
+    let ids: BTreeSet<&str> = scans
+        .iter()
+        .flat_map(|scan| scan.mechanisms.keys().map(String::as_str).chain(scan.calls.keys().map(|(id, ..)| id.as_str())))
+        .chain(game_dir.iter().map(|(_, id)| id.as_str()))
+        .collect();
+    ids.into_iter()
+        .filter_map(|id| catalog.get(id))
+        .filter(|mechanism| mechanism.disposition_for(game) != "D1")
+        .map(|mechanism| (mechanism.id.as_str(), mechanism.disposition_for(game), mechanism.name.as_str(), mechanism.reason.as_str()))
+        .collect()
+}
+
 fn report_json(
     game: &str,
     catalog: &ModCatalog,
@@ -865,11 +893,17 @@ fn report_json(
             })
         })
         .collect();
-    let game_dir: Vec<serde_json::Value> = game_dir
+    let game_dir_pairs = game_dir;
+    let game_dir: Vec<serde_json::Value> = game_dir_pairs
         .iter()
         .map(|(file, id)| serde_json::json!({"file": file, "mechanism": id, "disposition": disposition_of(catalog, game, id).0}))
         .collect();
+    let explained: serde_json::Map<String, serde_json::Value> = explained_mechanisms(game, catalog, scans, game_dir_pairs)
+        .into_iter()
+        .map(|(id, disposition, name, reason)| (id.to_owned(), serde_json::json!({"disposition": disposition, "name": name, "reason": reason})))
+        .collect();
     serde_json::json!({
+        "explained": explained,
         "game": game, "catalog_version": catalog.version, "roots": roots, "game_dir": game_dir,
         "asset_conflicts": conflicts.len(), "asset_conflict_examples": conflicts.iter().take(50).collect::<Vec<_>>(),
         "unclassified": scans.iter().map(|scan| scan.unclassified.len()).sum::<usize>(),

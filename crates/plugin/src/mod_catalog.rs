@@ -44,6 +44,9 @@ struct RawMechanism {
     game_dir_paths: Vec<String>,
     #[serde(default)]
     ini_keys: Vec<String>,
+    /// Why the mechanism has its disposition (the catalog's `reason`).
+    #[serde(default)]
+    reason: String,
 }
 
 /// One compiled pattern: its segments and how many literal characters it has.
@@ -90,6 +93,9 @@ fn match_wildcard(pattern: &[u8], text: &[u8]) -> bool {
 pub struct Mechanism {
     pub id: String,
     pub name: String,
+    /// Why the mechanism has its disposition, as the catalog states it: the replacement, the service, the porting
+    /// guide or the unbuilt route (LMC-CLS-004, PRD §3 "Reported as").
+    pub reason: String,
     disposition: String,
     games: Vec<String>,
     per_game: std::collections::HashMap<String, String>,
@@ -165,6 +171,7 @@ impl ModCatalog {
                     ini_keys: compile(&m.ini_keys),
                     id: m.id,
                     name: m.name,
+                    reason: m.reason,
                     disposition: m.disposition,
                     games: m.games,
                     per_game: m.per_game,
