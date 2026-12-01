@@ -62,8 +62,10 @@ pub struct GameProfileEntry {
     /// must not warn (a `default_bsas` miss is a broken install and says so),
     /// and these are not category archives: unlike the vanilla
     /// `Skyrim - Meshes0` / `Textures0` split, one `cc*.bsa` carries that
-    /// mod's meshes, textures and sounds together, so each entry is expanded
-    /// into every content flag rather than just `--bsa`. Measured on a stock
+    /// mod's meshes, textures and sounds together (and, on Skyrim, its
+    /// compiled scripts, #7591), so each entry is expanded into every
+    /// provider flag that can read it in the base master's game rather than
+    /// just `--bsa`. Measured on a stock
     /// AE install, 2026-09-07: all five carry `meshes\` + `textures\`, and
     /// three also carry `sound\`.
     ///

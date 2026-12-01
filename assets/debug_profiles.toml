@@ -32,7 +32,11 @@
 #                         precedence puts add-on content on top, and
 #                         expanded into --bsa / --textures-bsa /
 #                         --sounds-bsa alike because these are whole-mod
-#                         bundles rather than category archives (#3924).
+#                         bundles rather than category archives (#3924),
+#                         plus --scripts-bsa (ahead of the listed ones)
+#                         where the game archives compiled scripts and
+#                         --materials-ba2 where its materials are .bgsm,
+#                         the rule paired archives follow (#7591).
 #   sample_cells          Curated cell editor IDs for one-click loads.
 #   [[profiles.<key>.releases]]
 #                         Alternate releases of the same game whose
@@ -261,9 +265,12 @@ default_sounds_bsas = ["Skyrim - Sounds.bsa", "Skyrim - Voices_en0.bsa"]
 # Anniversary Edition / Creation Club whole-mod archives (#3924). Present-only:
 # each is skipped silently when absent, since which of these an install carries
 # depends on the account and edition. Each entry is expanded into --bsa,
-# --textures-bsa and --sounds-bsa alike, because a cc archive is a mod bundle
-# rather than a category archive (measured 2026-09-07: all five carry meshes\
-# and textures\, three also carry sound\).
+# --textures-bsa, --sounds-bsa and --scripts-bsa alike, because a cc archive is
+# a mod bundle rather than a category archive (measured 2026-09-07: all five
+# carry meshes\ and textures\, three also carry sound\; measured 2026-11-30:
+# all five carry compiled scripts, 182 / 54 / 38 / 1 / 1 .pex for Fish,
+# AdvDSGS, SurvivalMode, Curios and _ResourcePack, none sharing a name with
+# `Skyrim - Misc.bsa`, #7591).
 #
 # `MarketplaceTextures.bsa` is deliberately absent despite the name: it holds
 # `interface\` content only (measured 2026-09-07), and the profile has no

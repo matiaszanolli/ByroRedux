@@ -297,25 +297,31 @@ fn pair_archives(
     paired
 }
 
-/// `args` with each paired archive given to every provider that can read it. A paired archive is a mod bundle, not a
-/// category archive, so it feeds the mesh, texture and sound providers, the script provider where the game archives
-/// its compiled scripts, and the material provider where its materials are `.bgsm` files. The last-wins providers get
-/// the archives appended in load order; the script provider, whose first-listed archive wins, gets them ahead of the
-/// archives already listed, in reverse, so the same archive wins in every provider.
-fn with_paired_archives(mut args: Vec<String>, paired: &[PairedArchives], game: GameKind) -> Vec<String> {
-    let archives: Vec<&String> = paired.iter().flat_map(|entry| &entry.archives).collect();
+/// `args` with each paired archive given to every provider that can read it ([`with_bundle_archives`]).
+fn with_paired_archives(args: Vec<String>, paired: &[PairedArchives], game: GameKind) -> Vec<String> {
+    let archives: Vec<&str> = paired.iter().flat_map(|entry| &entry.archives).map(String::as_str).collect();
+    with_bundle_archives(args, &archives, Some(game))
+}
+
+/// `args` with each of `archives`, mod bundles in load order, given to every provider that can read it in `game`. A
+/// bundle (a paired archive, a profile's Creation Club or DLC archive) is not a category archive, so it feeds the
+/// mesh, texture and sound providers, the script provider where the game archives its compiled scripts, and the
+/// material provider where its materials are `.bgsm` files; with no `game`, the three content providers only. The
+/// last-wins providers get the archives appended in order; the script provider, whose first-listed archive wins, gets
+/// them ahead of the archives already listed, in reverse, so the same archive wins in every provider.
+pub(crate) fn with_bundle_archives(mut args: Vec<String>, archives: &[&str], game: Option<GameKind>) -> Vec<String> {
     let mut flags = vec!["--bsa", "--textures-bsa", "--sounds-bsa"];
-    if archives_hold_bgsm_materials(game) {
+    if game.is_some_and(archives_hold_bgsm_materials) {
         flags.push("--materials-ba2");
     }
-    for archive in &archives {
+    for archive in archives {
         for flag in &flags {
-            args.extend([(*flag).to_owned(), (*archive).clone()]);
+            args.extend([(*flag).to_owned(), (*archive).to_owned()]);
         }
     }
-    if archives_hold_compiled_scripts(game) {
+    if game.is_some_and(archives_hold_compiled_scripts) {
         let at = args.iter().position(|arg| arg == "--scripts-bsa").unwrap_or(args.len());
-        let scripts = archives.iter().rev().flat_map(|archive| ["--scripts-bsa".to_owned(), (*archive).clone()]);
+        let scripts = archives.iter().rev().flat_map(|archive| ["--scripts-bsa".to_owned(), (*archive).to_owned()]);
         args.splice(at..at, scripts);
     }
     args

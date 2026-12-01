@@ -235,25 +235,28 @@ fn push_optional_archive_args(
     data_dir: &std::path::Path,
     optional_bsas: &[String],
     game_key: &str,
+    game: Option<byroredux_plugin::esm::reader::GameKind>,
 ) {
+    let mut present = Vec::new();
     for bsa in optional_bsas {
         let path = data_dir.join(bsa);
         if !path.is_file() {
             eprintln!("--game {game_key}: optional archive {bsa} not present, skipping");
             continue;
         }
-        let joined = path.to_string_lossy().into_owned();
-        // All three flags, not `--bsa` alone: a Creation Club archive is a
-        // mod bundle rather than a category archive, so one file carries
-        // that mod's meshes, textures and sounds together. The
-        // already-opened sets in `build_texture_provider` are per pool
-        // (#2584), so naming one path in two of them opens it in both
-        // rather than deduplicating it away.
-        for flag in ["--bsa", "--textures-bsa", "--sounds-bsa"] {
-            args.push(flag.to_string());
-            args.push(joined.clone());
-        }
+        present.push(path.to_string_lossy().into_owned());
     }
+    // Every provider that can read it, not `--bsa` alone: a Creation Club
+    // archive is a mod bundle rather than a category archive, so one file
+    // carries that mod's meshes, textures and sounds together, and on Skyrim
+    // its compiled scripts too (#7591: Fishing, Saints & Seducers and
+    // Survival Mode ship theirs only there). The same rule as a plugin's
+    // paired archives, which skip an archive the args already name. The
+    // already-opened sets in `build_texture_provider` are per pool (#2584),
+    // so naming one path in two of them opens it in both rather than
+    // deduplicating it away.
+    let present: Vec<&str> = present.iter().map(String::as_str).collect();
+    *args = crate::plugin_activation::with_bundle_archives(std::mem::take(args), &present, game);
 }
 
 /// The archive flags a profile expands into for `data_dir`: `--bsa`,
@@ -293,13 +296,11 @@ pub(crate) fn profile_archive_args(
     // install carries depends on the account and edition, so a miss is the
     // normal case, unlike a `default_bsas` miss, which is a broken install.
     //
-    // Expanded into all three content flags rather than `--bsa` alone: a
-    // Creation Club archive is a mod bundle, not a category archive, so one
-    // file carries that mod's meshes, textures and sounds together. The
-    // already-opened sets in `build_texture_provider` are per pool (#2584),
-    // so naming one path in two of them opens it in both rather than
-    // deduplicating it away.
-    push_optional_archive_args(&mut args, data_dir, &entry.optional_bsas, game_key);
+    // Expanded into every provider a mod bundle feeds in the base master's
+    // game (see `push_optional_archive_args`); with no readable base master,
+    // the three content providers.
+    let game = byroredux_plugin::activation::read_plugin_header(&data_dir.join(&entry.esm)).ok().map(|(_, kind)| kind);
+    push_optional_archive_args(&mut args, data_dir, &entry.optional_bsas, game_key, game);
     args
 }
 
@@ -496,6 +497,7 @@ mod optional_archive_tier_tests {
             dir.path(),
             &["absent.bsa".to_owned(), "present.bsa".to_owned()],
             "test",
+            None,
         );
 
         assert!(
@@ -524,6 +526,7 @@ mod optional_archive_tier_tests {
             dir.path(),
             &["notanarchive.bsa".to_owned()],
             "test",
+            None,
         );
         assert!(args.is_empty(), "{args:?}");
     }
@@ -537,7 +540,7 @@ mod optional_archive_tier_tests {
         std::fs::write(dir.path().join("cc.bsa"), b"x").unwrap();
 
         let mut args = Vec::new();
-        push_optional_archive_args(&mut args, dir.path(), &["cc.bsa".to_owned()], "test");
+        push_optional_archive_args(&mut args, dir.path(), &["cc.bsa".to_owned()], "test", None);
 
         let expected = dir.path().join("cc.bsa").to_string_lossy().into_owned();
         assert_eq!(
@@ -551,6 +554,29 @@ mod optional_archive_tier_tests {
                 expected,
             ]
         );
+    }
+
+    /// #7591 — on Skyrim a Creation Club archive also reaches the script
+    /// provider, ahead of the vanilla scripts archive (first-listed wins
+    /// there), so its quests' compiled scripts load. Pairing skips an archive
+    /// the args already name, so this tier is the only route for them under
+    /// `--game`. New Vegas compiles its scripts into the plugin.
+    #[test]
+    fn a_skyrim_bundle_also_feeds_the_script_provider() {
+        use byroredux_plugin::esm::reader::GameKind;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("cc.bsa"), b"x").unwrap();
+        let cc = dir.path().join("cc.bsa").to_string_lossy().into_owned();
+        let vanilla = || vec!["--scripts-bsa".to_owned(), "Skyrim - Misc.bsa".to_owned()];
+
+        let mut args = vanilla();
+        push_optional_archive_args(&mut args, dir.path(), &["cc.bsa".to_owned()], "test", Some(GameKind::Skyrim));
+        assert_eq!(&args[..4], ["--scripts-bsa", cc.as_str(), "--scripts-bsa", "Skyrim - Misc.bsa"]);
+        assert_eq!(args.iter().filter(|arg| *arg == &cc).count(), 4, "{args:?}");
+
+        let mut args = vanilla();
+        push_optional_archive_args(&mut args, dir.path(), &["cc.bsa".to_owned()], "test", Some(GameKind::Fallout3NV));
+        assert_eq!(args.iter().filter(|arg| *arg == "--scripts-bsa").count(), 1, "{args:?}");
     }
 }
 
