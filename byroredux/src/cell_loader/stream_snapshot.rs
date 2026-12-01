@@ -193,6 +193,24 @@ impl StreamStateSnapshots {
     }
 }
 
+/// #7679 — drop `form_id`'s row because the relocation ledger now decides
+/// where the actor is.
+///
+/// A row records where the actor stood and what its package had done *in the
+/// space it was evicted from*; it carries no notion of which space that was.
+/// An actor the ledger places or sends elsewhere comes back at its ledger
+/// pose in another cell, where that translation, `TravelState.destination`
+/// and `Traveled` mean nothing, so a row left behind is claimed at the spawn
+/// (`stamp_quest_reference`) and overwrites the ledger pose.
+/// [`super::unload::evict_actor`] avoids the hazard by never capturing a row;
+/// this is the same rule for the actors whose row was captured before the
+/// ledger took them. Idempotent: no resource or no row is a no-op.
+pub(crate) fn discard_actor_snapshot(world: &World, form_id: u32) {
+    if let Some(mut store) = world.try_resource_mut::<StreamStateSnapshots>() {
+        store.take(form_id);
+    }
+}
+
 /// The global FormID an entity's `FormIdComponent` resolves to, matching
 /// the key space `resolve_entity_by_global_form_id` searches.
 /// Capture the keep-set state of every victim that has any, keyed by FormID.
@@ -205,6 +223,18 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
     if victims.is_empty() || world.try_resource::<StreamStateSnapshots>().is_none() {
         return;
     }
+    // #7679 — an actor on an offscreen journey is being released from this
+    // cell *because* the ledger is sending it elsewhere (`depart_unwatched`
+    // runs on these same victims just before this call), so the row it would
+    // leave describes a place the actor no longer is. The ledger's placement
+    // and arrival pose are what spawn it next. An actor the ledger merely
+    // *places* keeps its row: it is still in this space, and the row is how
+    // its progress survives a respawn here. The guard is a statement-scoped
+    // read, dropped before any component query below (#4982).
+    let on_a_journey: Vec<u32> = world
+        .try_resource::<byroredux_scripting::ActorRelocations>()
+        .map(|ledger| ledger.journeys().map(|(actor, _)| actor).collect())
+        .unwrap_or_default();
     // #4616 — one guard per component per call, not a TypeId lookup +
     // tracked read per probe per victim. #4982 — and only ONE guard live at
     // a time: each probe is its own pass over the surviving victims. Holding
@@ -310,6 +340,9 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
             let Some(form_id) = global(fid) else {
                 continue;
             };
+            if on_a_journey.contains(&form_id) {
+                continue;
+            }
             snapshot.seated_furniture_form_id = furniture.and_then(global);
             snapshot.seated_animation_restore = snapshot
                 .seated_furniture_form_id

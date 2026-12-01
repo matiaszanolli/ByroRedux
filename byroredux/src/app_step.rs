@@ -1099,9 +1099,9 @@ impl App {
                 let on_the_road = relocated::continue_hop(&self.world, relocation, &loaded);
                 if !on_the_road {
                     log::info!("actor {actor:08X} -> {:?}", relocation.placement.cell);
-                    if let Some(mut ledger) = self.world.try_resource_mut::<byroredux_scripting::ActorRelocations>() {
-                        ledger.relocate(actor, relocation.placement.clone());
-                    }
+                    // #7679 — also drops the actor's stream-snapshot row, which
+                    // describes the place it is leaving.
+                    relocated::record_relocation(&self.world, actor, relocation.placement.clone());
                 }
                 if let (Some(entity), Some(ctx)) = (relocated::live_body(&self.world, actor), self.renderer.as_mut()) {
                     cell_loader::unload::evict_actor(&mut self.world, ctx, entity);

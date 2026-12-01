@@ -171,6 +171,13 @@ in this codebase gets (`crates/core/src/ecs/resources/ownership.rs`):
   same posture EX-16 item 6 already established for `navm_tiles_resident`)
   once this lands — it's exactly the kind of "generic reclaim path might
   silently leak" surface that tracker exists to catch.
+- A row is only valid for the space it was captured in, so it is dropped when
+  the relocation ledger takes the actor somewhere else (#7679): the unload
+  path skips the row of an actor `depart_unwatched` just put on an offscreen
+  journey, and `relocated::record_relocation` / `depart` drop an existing row
+  when they write the ledger (`stream_snapshot::discard_actor_snapshot`). An
+  actor the ledger merely *places* in the cell being unloaded keeps its row.
+  `unload::evict_actor` is the same rule by omission: it captures none.
 
 ---
 

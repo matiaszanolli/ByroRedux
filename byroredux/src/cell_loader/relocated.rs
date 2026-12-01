@@ -402,11 +402,33 @@ pub(crate) fn depart(world: &World, actor: u32, from: CreatedPlacement, target: 
     let journey = plan_journey(world, from, target, speed);
     let result = journey.as_ref().map(|_| ()).map_err(|reason| *reason);
     report(world, actor, result.err());
-    if let (Ok(journey), Some(mut ledger)) = (journey, world.try_resource_mut::<ActorRelocations>()) {
+    if let Ok(journey) = journey {
         log::info!("actor {actor:08X} -> offscreen toward {target:08X}, arrives at {:.2} h", journey.arrives_at_hours);
-        ledger.start_journey(actor, journey);
+        ledger_decides(world, actor, |ledger| ledger.start_journey(actor, journey));
     }
     result
+}
+
+/// Record that `actor` now stands at `placement`: the one place the relocation
+/// step writes the ledger for a move. The actor's stream-snapshot row goes
+/// with it ([`ledger_decides`]).
+pub(crate) fn record_relocation(world: &World, actor: u32, placement: CreatedPlacement) {
+    ledger_decides(world, actor, |ledger| ledger.relocate(actor, placement));
+}
+
+/// #7679 — write the relocation ledger for `actor`, then drop its stream
+/// snapshot row. The row was captured where the actor stood before the ledger
+/// took its place, in a space the actor is leaving; left in the store it is
+/// claimed when the actor is spawned at its ledger pose and overwrites that
+/// pose with the old space's coordinates and a frozen `TravelState`
+/// (`stamp_quest_reference` → `restore_actor_snapshot`). The ledger guard is
+/// released before the snapshot store is touched, so the two resources are
+/// never held together.
+fn ledger_decides(world: &World, actor: u32, write: impl FnOnce(&mut ActorRelocations)) {
+    if let Some(mut ledger) = world.try_resource_mut::<ActorRelocations>() {
+        write(&mut ledger);
+    }
+    super::stream_snapshot::discard_actor_snapshot(world, actor);
 }
 
 /// Record (or clear, `None`) why `actor` cannot route.
@@ -1181,6 +1203,99 @@ mod tests {
         world.remove_resource::<SaveReloadTeardown>();
         depart_unwatched(&world, &[actor]);
         assert!(world.resource::<ActorRelocations>().journey(SUNNY).is_some(), "an ordinary unload sends it on offscreen");
+    }
+
+    /// A saloon actor walking to a load door, as the stream snapshot sees it: a
+    /// FormID, a pose in the saloon's frame and a Travel destination there.
+    fn spawn_traveler(world: &mut World, raw: u32) -> EntityId {
+        use byroredux_core::ecs::components::{travel::TravelState, Transform};
+        use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+        use byroredux_core::math::{Quat, Vec3};
+        world.register::<CrossSpaceHop>();
+        world.register::<FormIdComponent>();
+        world.register::<Transform>();
+        world.register::<TravelState>();
+        let mut pool = world.remove_resource::<FormIdPool>().unwrap_or_default();
+        let id = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(raw) });
+        world.insert_resource(pool);
+        let actor = world.spawn();
+        world.insert(actor, FormIdComponent(id));
+        world.insert(actor, Transform { translation: Vec3::new(10.0, 20.0, 30.0), rotation: Quat::IDENTITY, scale: 1.0 });
+        world.insert(actor, TravelState { destination: Vec3::new(40.0, -20.0, -30.0) });
+        let door = CreatedPlacement {
+            cell: CreatedCell::Exterior { worldspace: "wastelandnv".into(), grid: (0, 0) },
+            position_zup: [1000.0, 0.0, 0.0],
+            rotation_zup: [0.0; 3],
+        };
+        world.insert(actor, CrossSpaceHop { door: 9, placement: door, target: MARKER });
+        actor
+    }
+
+    /// #7679 — the unload path runs `depart_unwatched` and then
+    /// `capture_actor_snapshots` on the same victims. An actor the first just
+    /// sent on an offscreen journey must not leave a stream row behind: the
+    /// row holds the saloon's coordinates and its Travel destination, and the
+    /// spawn at the journey's arrival would claim it and land the actor there.
+    #[test]
+    fn an_actor_sent_on_a_journey_leaves_no_stream_row_for_the_arrival_to_claim() {
+        use super::super::stream_snapshot::{capture_actor_snapshots, StreamStateSnapshots};
+        let mut world = world_with(town());
+        world.insert_resource(StreamStateSnapshots::default());
+        let actor = spawn_traveler(&mut world, SUNNY);
+
+        // Control: with no journey started (a save load's teardown), the same
+        // victim parks a row, so the fixture does produce one.
+        world.insert_resource(SaveReloadTeardown);
+        depart_unwatched(&world, &[actor]);
+        capture_actor_snapshots(&mut world, &[actor]);
+        assert_eq!(world.resource::<StreamStateSnapshots>().len(), 1, "control: the traveler's row is captured");
+        world.resource_mut::<StreamStateSnapshots>().clear();
+        world.remove_resource::<SaveReloadTeardown>();
+
+        depart_unwatched(&world, &[actor]);
+        capture_actor_snapshots(&mut world, &[actor]);
+        assert!(world.resource::<ActorRelocations>().journey(SUNNY).is_some(), "the unload sent it on offscreen");
+        assert!(
+            world.resource::<StreamStateSnapshots>().is_empty(),
+            "the ledger decides where it arrives; no row from the old space may overwrite that"
+        );
+    }
+
+    /// #7679 — a row captured before the ledger took the actor (its home cell
+    /// was evicted with a package, then a script moved it) is dropped when the
+    /// move is recorded, and only that actor's.
+    #[test]
+    fn recording_a_relocation_drops_the_row_captured_before_the_ledger_took_the_actor() {
+        use super::super::stream_snapshot::{capture_actor_snapshots, StreamStateSnapshots};
+        let mut world = world_with(town());
+        world.insert_resource(StreamStateSnapshots::default());
+        let moved = spawn_traveler(&mut world, SUNNY);
+        let bystander = spawn_traveler(&mut world, SUNNY + 1);
+        capture_actor_snapshots(&mut world, &[moved, bystander]);
+        assert_eq!(world.resource::<StreamStateSnapshots>().len(), 2, "both rows parked at the eviction");
+
+        record_relocation(&world, SUNNY, saloon_placement());
+
+        let rows = world.resource::<StreamStateSnapshots>();
+        assert!(rows.get(SUNNY).is_none(), "the ledger now places the actor; its old-space row is stale");
+        assert!(rows.get(SUNNY + 1).is_some(), "another actor's row is untouched");
+        drop(rows);
+        assert_eq!(world.resource::<ActorRelocations>().placement(SUNNY), Some(&saloon_placement()));
+    }
+
+    /// An actor the ledger merely *places* in the cell being unloaded keeps its
+    /// row: it stays in that space, and the row is how its walk survives the
+    /// respawn there. Only a journey (or a fresh relocation) invalidates it.
+    #[test]
+    fn a_placed_actor_keeps_its_row_across_an_unload_of_the_cell_it_stands_in() {
+        use super::super::stream_snapshot::{capture_actor_snapshots, StreamStateSnapshots};
+        let mut world = world_with(town());
+        world.insert_resource(StreamStateSnapshots::default());
+        let actor = spawn_traveler(&mut world, SUNNY);
+        world.resource_mut::<ActorRelocations>().relocate(SUNNY, saloon_placement());
+
+        capture_actor_snapshots(&mut world, &[actor]);
+        assert!(world.resource::<StreamStateSnapshots>().get(SUNNY).is_some());
     }
 
     /// #6917 — a multi-hop traveler holds both a placement (where it last
