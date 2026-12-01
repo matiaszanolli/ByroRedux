@@ -48,7 +48,7 @@ use byroredux_renderer::VulkanContext;
 
 use crate::asset_provider::TextureProvider;
 
-use super::lod_bands::{cells_from_bu, quad_min_chebyshev};
+use super::lod_bands::{cells_from_bu, lod_name_quad_in_range, quad_min_chebyshev};
 use super::lod_coverage::{count_moat_cells, QUAD_EDGE_CELLS};
 use super::lod_support::{
     keys_with_stale_holes, release_lod_gpu_resources, retain_resident, LodLoadGate,
@@ -271,6 +271,7 @@ pub(crate) fn lod_flat_nif_path(model_path: &str) -> Option<String> {
 
 /// One archive file name as a Fallout 3 tree quad: `Some((worldspace, level, x, y))` for
 /// `meshes\landscape\lod\<ws>\trees\<ws>.level<L>.x<X>.y<Y>.dtl` (any case, either separator).
+/// A name giving a quad that cannot be placed is not one ([`lod_name_quad_in_range`]).
 pub(crate) fn parse_dtl_name(path: &str) -> Option<(String, i32, i32, i32)> {
     let p = path.to_ascii_lowercase().replace('/', "\\");
     let rest = p.strip_prefix("meshes\\landscape\\lod\\")?;
@@ -281,7 +282,8 @@ pub(crate) fn parse_dtl_name(path: &str) -> Option<(String, i32, i32, i32)> {
     let level = parts.next()?.strip_prefix("level")?.parse::<i32>().ok()?;
     let qx = parts.next()?.strip_prefix('x')?.parse::<i32>().ok()?;
     let qy = parts.next()?.strip_prefix('y')?.parse::<i32>().ok()?;
-    parts.next().is_none().then(|| (world.to_owned(), level, qx, qy))
+    (parts.next().is_none() && lod_name_quad_in_range(level, qx, qy))
+        .then(|| (world.to_owned(), level, qx, qy))
 }
 
 /// Whether cell `(gx, gy)` lies inside the level-`level` quad whose south-west cell is `(qx, qy)`.

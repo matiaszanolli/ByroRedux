@@ -144,7 +144,7 @@ fn parse_level_x_y_stem(
     if fields.next().is_some() {
         return None;
     }
-    if !matches!(level, 4 | 8 | 16 | 32) {
+    if !super::lod_bands::lod_name_quad_in_range(level, qx, qy) {
         return None;
     }
     Some((family, world.to_string(), level, qx, qy))

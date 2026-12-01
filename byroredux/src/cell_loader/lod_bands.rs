@@ -270,6 +270,16 @@ impl LodBandLadder {
     }
 }
 
+/// Whether the quad an archive file name gives can be placed: a ladder level,
+/// at cell coordinates in the signed 16-bit range the LOD descriptors
+/// themselves use. Every archive-name quad parser applies this, because names
+/// are untrusted (#7565): [`quad_min_chebyshev`] clamps into
+/// `[q, q + level - 1]`, which panics for a level under 1, and the band math
+/// adds the level to the coordinate, which overflows near `i32::MAX`.
+pub(crate) fn lod_name_quad_in_range(level: i32, qx: i32, qy: i32) -> bool {
+    LOD_LEVELS.contains(&level) && [qx, qy].into_iter().all(|q| i16::try_from(q).is_ok())
+}
+
 /// Chebyshev distance in cells from `player` to the nearest cell of the
 /// level-`level` quad whose SW corner is `(qx, qy)` (covering cells
 /// `[qx, qx + level) × [qy, qy + level)`). `0` when the player stands

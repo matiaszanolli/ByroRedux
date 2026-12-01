@@ -144,6 +144,42 @@ fn dtl_file_names_parse_with_negative_coordinates() {
     assert_eq!(parse_dtl_name("meshes\\landscape\\lod\\wasteland\\trees\\other.level4.x0.y0.dtl"), None);
 }
 
+/// #7565 — archive names are untrusted. A level under 1 made the band math
+/// call `clamp` with min above max, and a coordinate near `i32::MAX`
+/// overflowed it; both panicked during exterior streaming. Such a name is no
+/// quad, in this parser and its two siblings.
+#[test]
+fn a_hostile_quad_name_is_not_a_quad_in_any_lod_name_parser() {
+    use super::super::legacy_lod_index::parse_legacy_lod_quad_name;
+    use super::super::tree_lod::parse_tree_quad_name;
+    let levels = [0, -4, 1, 3, 5, 64, i32::MAX, i32::MIN];
+    let far = [i32::from(i16::MAX) + 1, i32::from(i16::MIN) - 1, i32::MAX, i32::MIN];
+    let dtl = |l: i32, x: i32, y: i32| format!("meshes\\landscape\\lod\\w\\trees\\w.level{l}.x{x}.y{y}.dtl");
+    let blocks = |l: i32, x: i32, y: i32| format!("meshes\\landscape\\lod\\w\\blocks\\w.level{l}.x{x}.y{y}.nif");
+    let btt = |x: i32, y: i32| format!("meshes\\terrain\\w\\trees\\w.4.{x}.{y}.btt");
+    for level in levels {
+        assert_eq!(parse_dtl_name(&dtl(level, 0, 0)), None, "level {level}");
+        assert_eq!(parse_legacy_lod_quad_name(&blocks(level, 0, 0)), None, "level {level}");
+    }
+    for q in far {
+        for (x, y) in [(q, 0), (0, q)] {
+            assert_eq!(parse_dtl_name(&dtl(4, x, y)), None, "{x},{y}");
+            assert_eq!(parse_legacy_lod_quad_name(&blocks(4, x, y)), None, "{x},{y}");
+            assert_eq!(parse_tree_quad_name(&btt(x, y)), None, "{x},{y}");
+        }
+    }
+    // The extremes that are accepted go through the band math cleanly.
+    for level in [4, 8, 16, 32] {
+        for q in [i32::from(i16::MIN), i32::from(i16::MAX)] {
+            let (_, l, x, y) = parse_dtl_name(&dtl(level, q, q)).expect("in range");
+            let files = vec![(l, x, y, String::new())];
+            wanted_dtl_quads(&files, (0, 0), 10, 3, &HashSet::new());
+            assert!(parse_legacy_lod_quad_name(&blocks(level, q, q)).is_some());
+            assert!(parse_tree_quad_name(&btt(q, q)).is_some());
+        }
+    }
+}
+
 /// A tree standing in the middle of cell `(cx, cy)`.
 fn tree_in_cell(cx: i32, cy: i32) -> DtlTree {
     let centre = |c: i32| (c as f32 + 0.5) * 4096.0;

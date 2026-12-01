@@ -384,7 +384,10 @@ pub(crate) fn parse_tree_quad_name(path: &str) -> Option<(String, i32, i32)> {
     let level = parts.next()?.parse::<i32>().ok()?;
     let qx = parts.next()?.parse::<i32>().ok()?;
     let qy = parts.next()?.parse::<i32>().ok()?;
-    (level == TREE_LOD_LEVEL && parts.next().is_none()).then(|| (world.to_owned(), qx, qy))
+    (level == TREE_LOD_LEVEL
+        && parts.next().is_none()
+        && super::lod_bands::lod_name_quad_in_range(level, qx, qy))
+    .then(|| (world.to_owned(), qx, qy))
 }
 
 /// Every `.btt` quad of `worldspace_key` the open archives ship, sorted.
