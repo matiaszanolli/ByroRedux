@@ -1,14 +1,14 @@
 # Crafting Support — Product Requirements
 
-**Status**: PROPOSED (2026-11-30). Revision 8 for owner review: review rounds 1–7 folded in; round 7 found nothing.
+**Status**: APPROVED (2026-11-30). Revision 9 records the owner's approval: Q1–Q4 decided as recommended and folded in. Revisions 2–8 folded in review rounds 1–7.
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
 operations. Playable targets are Fallout 3, Fallout: New Vegas, Skyrim,
 Fallout 4, and Starfield, delivered by the waves in §7. Fallout 76 is a
-data-only target. Building placement, automated production and online
-progression are outside this contract; dynamic alchemy and enchanting are
-pending Q3 (CRFT-NG-002).
+data-only target. Building placement, automated production, dynamic alchemy
+and enchanting (Q3, CRFT-NG-002), and online progression are outside this
+contract.
 
 **Related**: This PRD states player and mod-author behavior. Phase 0 writes
 the missing crafting design and its conformance corpus.
@@ -108,7 +108,7 @@ scenario report keyed by game and operation.
 - **CRFT-NG-001.** World placement, workshop or outpost networks, ship
   building and factory automation have distinct placement and simulation
   lifecycles. Their recipes receive explicit catalog dispositions.
-- **CRFT-NG-002.** Pending Q3. Combinatorial alchemy, player-authored enchantments and
+- **CRFT-NG-002.** Decided by Q3. Combinatorial alchemy, player-authored enchantments and
   spellmaking need their own effect-composition requirements. Data-authored
   food and consumable recipes are in scope.
 - **CRFT-NG-003.** Fallout 76 online gameplay, account entitlements and
@@ -327,7 +327,9 @@ Phase 0 opens a crafting row in the [active Roadmap](../../ROADMAP.md#active-roa
 and the results below publish there. Keep per-test timings and the versioned
 inputs in the conformance results. Phase 0 names the reference machine and
 release build, collects the baseline, and records the measurement protocol.
-Q4 decides the menu budget below.
+By Q4, the menu CPU ceiling and zero idle evaluations below gate Phase 1,
+and the ceiling is re-baselined on the Phase 0 reference machine before
+Phase 1 closes.
 
 | Metric | Definition and proposed target | Granularity |
 |---|---|---|
@@ -335,7 +337,7 @@ Q4 decides the menu budget below.
 | Behavioral conformance | Passing required scenarios / total required scenarios. Target 100% for a playable wave. Record skips separately. | Game, wave and scenario |
 | Atomicity | Refused, interrupted or replayed requests with an unexpected state change. Target zero. | Fault type and operation |
 | Station query complexity | Candidate evaluations with 100 relevant recipes and 10,000 total recipes compared with the same 100 in a sparse catalog. Target equal evaluated recipe counts. | Cold open and state-change refresh |
-| Menu CPU time | Release-build p95 wall time of station query plus snapshot build, with disk I/O and rendering excluded. Proposed ceiling 4 ms on the reference machine for the fixture above. Idle frames have zero recipe eligibility evaluations. | Cold open, one dependency change, idle |
+| Menu CPU time | Release-build p95 wall time of station query plus snapshot build, with disk I/O and rendering excluded. Ceiling 4 ms on the reference machine for the fixture above (Q4). Idle frames have zero recipe eligibility evaluations. | Cold open, one dependency change, idle |
 | Load cost | Change in load time and peak resident memory attributable to recipe catalog construction versus the baseline. Report before promoting a new title wave. | Game, master set and load-order fixture |
 
 ## 9. Delivery sequence
@@ -347,9 +349,9 @@ versus placement. Record retail traces for FO3 schematic learning, condition
 and upgrades, FNV activation and outputs, FO4 component sources and surplus,
 and Starfield research and equipment changes. Build the per-title reward
 table: the crafting event and reward rule for each operation, with the
-credited skill taken from the station (CRFT-DATA-009). Apply
-Q1–Q4 as decided, and write the crafting design with its content authoring
-and save boundaries.
+credited skill taken from the station (CRFT-DATA-009). Profile the
+community CRAFT framework (Q2). Apply Q1–Q4 as decided, and write the
+crafting design with its content authoring and save boundaries.
 Dependencies: [Plugin Loading](../engine/plugin-loading.md), [Game
 Compatibility](../engine/game-compatibility.md), M43, M45, M46, M47 and M48.
 Exit: each playable row in §7 has a versioned fixture, reachable route,
@@ -370,8 +372,8 @@ budget Q4 sets.
 
 **Phase 2 — Scripted schematics (wave 2).** Add the verified FO3 schematic
 route and learning persistence through M47.3 and M45. Test one authored
-independent plugin and the selected legacy framework fixture if Q2 includes
-it. Exit: the corpus verifies the outcome of each vanilla schematic branch,
+independent plugin. By Q2 the CRAFT framework does not gate wave 2; it is
+promoted when its own fixture passes. Exit: the corpus verifies the outcome of each vanilla schematic branch,
 the scripted workbench passes the §7 condition and save/reload scenario,
 and measured duplicate mutations are zero.
 
@@ -397,24 +399,28 @@ every pinned record.
    multiple outputs before a scripted FO3 adapter or component sources
    enter the shared model. Alternative: FO3 first to release in title order,
    with scripting and schematic persistence on the critical path.
+   **Decided** (2026-11-30): as recommended: FNV leads wave 1 with Skyrim as the compatibility gate; FO3 follows in wave 2.
 2. **Q2 — What counts as the first FO3 mod compatibility promise?**
    Recommended: ship with an independently authored schematic fixture and
    profile the community CRAFT framework in Phase 0. Promote that framework
    when its authored dialogue and script paths pass as a separate fixture.
    Alternative: require the framework before wave 2 ships, adding its
    dialogue and script dependencies to the release gate.
+   **Decided** (2026-11-30): as recommended: wave 2 ships with an independently authored schematic fixture; the CRAFT framework is profiled in Phase 0 and promoted when its own fixture passes.
 3. **Q3 — How broad is the first crafting milestone?** Recommended: ship
    the station and item operations in §7 and let effect composition and
    world placement have their own requirements. Alternative: include
    dynamic alchemy and enchanting in the Skyrim wave, which adds authored
    effect composition, generated-item identity and additional save behavior
    to the first release.
+   **Decided** (2026-11-30): as recommended: the first milestone ships the §7 station and item operations; effect composition and world placement get their own requirements (CRFT-NG-001, CRFT-NG-002).
 4. **Q4 — What menu budget gates Phase 1?** Recommended: adopt the §8 menu
    CPU ceiling and zero idle evaluations as the Phase 1 exit gate, and
    re-baseline the ceiling on the Phase 0 reference machine before Phase 1
    closes. CRFT-G-004 then has a pass threshold from approval. Alternative:
    set no ceiling until Phase 0 publishes a baseline; Phase 1 then publishes
    its numbers without a threshold, and CRFT-G-004 waits for a later revision.
+   **Decided** (2026-11-30): as recommended: the §8 menu CPU ceiling and zero idle evaluations gate Phase 1, with the ceiling re-baselined on the Phase 0 reference machine before Phase 1 closes (CRFT-G-004).
 
 ## 11. Document map
 
@@ -441,3 +447,4 @@ every pinned record.
 | 6 | 2026-11-30 | Review round 5 folded in: RSPJ citation for the Starfield research bench | claude: revise |
 | 7 | 2026-11-30 | Review round 6 folded in: Scope line defers dynamic alchemy and enchanting to Q3; SAVE-003 one observable, catalog reuse left to UI-008 | claude: revise |
 | 8 | 2026-11-30 | Review round 7: no findings; ready for the owner's approval | claude: revise |
+| 9 | 2026-11-30 | Owner approval: Q1–Q4 decided as recommended and folded in (Scope line, CRFT-NG-002, §8 menu ceiling, Phase 0 CRAFT profiling, Phase 2 fixtures) | owner: approved |
