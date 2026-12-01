@@ -393,6 +393,67 @@ the `volumetrics` bracket, for `shadow_filter`, recorded inside `svgf`
 debug overlay lists them but leaves them out of its GPU Σ while
 the parent ran (#4977).
 
+## GPU skinning
+
+The skinned-mesh path from ECS to the pixel. [Per-frame draw](#per-frame-draw)
+steps 5, 8, 9 and 10 call into it; this section owns what they share, the
+bone palette. State at HEAD on 2026-12-01. The
+[bone-palette packing PRD](../prd/bone-palette-packing.md) changes the
+fixed-stride rows below, and the table is updated in the same change.
+
+**Chain.** A skinned entity carries a `SkinnedMesh` (bone entities plus
+`bind_inverses`, at most `MAX_BONES_PER_MESH` of them). Each frame:
+
+1. `build_skinned_palettes` (`byroredux/src/render/skinned.rs`) writes every
+   resident entity's bone world matrices into the CPU `bone_world` array and
+   hashes them; entities whose pose changed are marked `pose_dirty`.
+2. `upload_bone_worlds` copies the dirty spans of `bone_world` through a
+   staging buffer into the frame's device `bone_world` buffer.
+3. First-sight entities also get their `bind_inverses` copied once into the
+   persistent `bind_inverses` buffer (`drain_skin_slot_uploads`).
+4. `skin_palette.comp` writes `palette[i] = bone_world[i] × bind_inverses[i]`
+   over the first-sight and dirty ranges into the palette buffer.
+5. `skin_vertices.comp` skins each dirty entity's bind-pose vertices with the
+   palette into its `SkinSlot` output buffer; the skinned BLAS is refit
+   against that buffer.
+6. `triangle.vert` skins the same vertices again for the raster path, from the
+   palette and the previous frame's palette (motion vectors). Ray-hit shading
+   skins the hit's normal and tangent from the palette (`include/ray_hit.glsl`).
+
+**The palette is a fixed-stride array.** `bone_world`, `bind_inverses` and the
+palette are each `MAX_TOTAL_BONES` mat4 long, and an entity's range of them is
+`MAX_BONES_PER_MESH` long whatever it binds. Everything that assumes that
+length:
+
+| # | Site | Role | At HEAD |
+|---|---|---|---|
+| 1 | `MAX_BONES_PER_MESH` | Per-mesh ceiling and stride | 144 (`crates/core/src/ecs/components/skinned_mesh.rs`). A mesh that binds more is imported without skinning and draws in bind pose |
+| 2 | `MAX_TOTAL_BONES`, `MAX_SKIN_SLOTS` | Bone budget; pool capacity in slots | 196 608 and `196608 / 144 − 1` = 1 364 (`vulkan/scene_buffer/constants.rs`) |
+| 3 | `SkinSlotPool` | Assigns each entity a slot | Slot IDs from a LIFO free list; slot 0 is the identity palette that rigid vertices and unresolved bones read; capacity in slots; a full pool is a spill, and the entity draws in bind pose (`crates/core/src/ecs/resources/skin_slot_pool.rs`) |
+| 4 | `build_skinned_palettes` | Writes `bone_world` | Offset `slot × 144`; the array is resized to `(max_used_slot + 1) × 144` (`byroredux/src/render/skinned.rs`) |
+| 5 | `drain_skin_slot_uploads` | First-sight `bind_inverses` | Pads each entity's list to 144 with identity (`byroredux/src/app_frame.rs`) |
+| 6 | `bind_inverse_upload_staging` | First-sight staging | `MAX_SKIN_SLOTS × 144 × 64 B` ≈ 12.6 MB (`scene_buffer/buffers.rs`) |
+| 7 | `upload_bone_worlds` | Staging copy of `bone_world` | A full 144-bone stride per dirty slot, padding included (`scene_buffer/upload.rs`) |
+| 8 | Palette dispatch planning | Ranges `skin_palette.comp` recomputes | First-sight ranges are `slot × 144 … (slot + 1) × 144` (`vulkan/context/dispatch_skin_and_cluster.rs`) |
+| 9 | Shader bone-index clamp | Keeps a bad index inside the entity's range | `min(index, MAX_BONES_PER_MESH − 1)` in `triangle.vert`, `skin_vertices.comp` and `include/ray_hit.glsl`. It stays inside the entity's own range only because every range is 144 long |
+| 10 | Per-draw palette base | Tells shaders where the range starts | `GpuInstance::bone_offset` (160 B struct, free lanes `_reserved2a..c`) and the 32 B skin push-constant block (`scene_buffer/gpu_types.rs`, `skin_vertices.comp`) |
+| 11 | Telemetry | What a run reports | Slot counts only: `skin=L/M+S` and `skin_pool_live/max/overflow_attempts`. No stat reports bytes copied |
+| 12 | Mitsuba export | Offline palette clamp | `MAX_BONES_PER_MESH − 1` (`byroredux/src/cornell/mitsuba_export.rs`) |
+
+**Memory.** Eight bone-sized allocations of ≈ 12.6 MB each, ≈ 100.6 MB in
+all; the breakdown is in
+[Memory Budget § Scene Buffers](memory-budget.md#scene-buffers-per-frame-ssbos--ubos).
+The per-entity `SkinSlot` output buffers are separate and scale with vertex
+count, not bones.
+
+**How many bones meshes bind.** The padding a fixed stride leaves depends on
+the bound-bone distribution of each game's meshes, which is checked in at
+[Bone-palette distribution](bone-palette-distribution.md).
+
+**Diagnostics.** `skin.coverage` reports whether every skinned draw has a
+resident slot and a refit BLAS
+([Debug CLI](debug-cli.md#skincoverage--skinned-blas-refit-coverage-m293-closure)).
+
 ## Resize
 
 `recreate_swapchain(size)` in [`vulkan/context/resize.rs`](../../crates/renderer/src/vulkan/context/resize.rs):
