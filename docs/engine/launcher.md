@@ -1,7 +1,6 @@
 # ByroRedux Launcher — public-facing front end
 
-**Status**: PROPOSED (2026-08-30); **P1 landed the same day, minus the
-non-Steam probes** — [`crates/boot-request/`](../../crates/boot-request/) (the
+**Status**: PARTIAL. **P1 landed on 2026-08-30** with [`crates/boot-request/`](../../crates/boot-request/) (the
 contract, 16 tests), the `expand_boot_request` seam in
 [`boot/cli.rs`](../../byroredux/src/boot/cli.rs) (7 tests, including argv equivalence
 against the documented CLI), [`crates/game-detect/`](../../crates/game-detect/)
@@ -15,9 +14,8 @@ display). **P3 landed**: the settings model moved into `core`, persistence into
 Settings screen with presets and a GPU pre-flight (24 launcher tests, 8 in
 settings-io). **Library management landed**: adding or relinking an install
 saves its data path immediately, opens its validation report, and keeps the
-entry across restarts. **Not** implemented: the Windows-registry and GOG probes of §3.1 —
-those need APIs that cannot be exercised on the dev box, so they are still
-design only rather than untested code. P4 onward is design only.
+entry across restarts. Windows-registry and GOG discovery (§3.1), Continue and
+compatibility (P4), and Mods (P5) remain open.
 
 The **launcher** is the first thing a non-developer sees. It uses the shared
 game profile registry to discover, check, and start installed games. The

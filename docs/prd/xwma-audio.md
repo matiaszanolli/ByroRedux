@@ -46,7 +46,7 @@ mechanism promised here has an owner in this table, or Phase 0 writes the missin
 | The Skyrim and Fallout 4 music stack this PRD inherits from the music PRD's non-goal | [Game Music PRD](game-music.md) (MUS-NG-001) |
 | Voiced dialogue lines and their `.fuz` container | [Dialogue Trees](../engine/dialogue-trees.md) |
 | The in-process codec precedents (Bink 1, Bink 2 video and Bink Audio) | [Video Playback](../engine/video-playback.md) |
-| The xWMA decoder boundary, its provenance rules, its oracle and the streaming bound | [xWMA Decoding](../engine/xwma-decoding.md) (PROPOSED; evidence in the [Phase 0 findings](../engine/xwma-phase0-findings.md)) |
+| The xWMA decoder boundary, its provenance rules, its oracle and the streaming bound | [xWMA Decoding](../engine/xwma-decoding.md). [Phase 0 findings](../engine/xwma-phase0-findings.md) and [Phase 1 results](../engine/xwma-phase1-results.md). |
 
 Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119
 meanings, as in the related designs. Requirement IDs use the `XWMA-` prefix.

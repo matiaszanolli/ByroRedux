@@ -1,10 +1,9 @@
 # NAVM pathfinding
 
-**Status**: PROPOSED (2026-08-23). No code lands from this document by
-itself — it's the design authority for EX-16 item 3 (#2372), flagged in
-`docs/engine/exterior-readiness-plan.md` as "the single largest item in the
-whole epic" and deliberately deferred pending its own scoping pass. This is
-that pass.
+**Status**: PARTIAL. Resident NAVM routing and its locomotion integration landed
+in EX-16 item 3 (#2372). It crosses tile seams and follows authored external
+links. Full funnel string-pulling and door and cover triangle semantics remain
+open.
 
 ## 1. What already exists (the foundation this builds on)
 

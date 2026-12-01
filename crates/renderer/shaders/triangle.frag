@@ -2034,14 +2034,14 @@ void main() {
         float shown = viewMaterialRoughness ? roughness : metalness;
         vec3 shownColor = vec3(shown);
         // SMM-OBS-007 — a mirror with no maps of its own shows what traced-hit
-        // sampling reads where its reflection ray lands; magenta, nothing.
+        // sampling reads at the production reflection reach. Magenta marks a miss.
         if (mat.roughnessMapIndex == 0u && mat.metalnessMapIndex == 0u
             && rtEnabled && roughness <= 0.05 && metalness >= 0.95) {
             vec3 mirrorDir = reflect(-V, N);
             CoveredHit hit;
             traceClosestCoveredHit(
                 offsetRayOriginForDirection(fragWorldPos, N_bias, mirrorDir),
-                mirrorDir, 6000.0, fragInstanceIndex, hit);
+                mirrorDir, RT_REFLECTION_MAX_DIST, fragInstanceIndex, hit);
             shownColor = vec3(1.0, 0.0, 1.0);
             if (hit.instanceIdx >= 0) {
                 GpuMaterial hitMaterial =
@@ -2401,7 +2401,7 @@ void main() {
         if (fresnelScalar > 0.05) {
             vec4 reflRay = traceReflection(
                 offsetRayOriginForDirection(fragWorldPos, N_geom_view, glassReflectDir),
-                glassReflectDir, 3000.0,
+                glassReflectDir, RT_GLASS_REFLECTION_MAX_DIST,
                 glassOpticalRoughness * 8.0, fragInstanceIndex);
             reflColor = reflRay.rgb;
         }
@@ -3379,7 +3379,7 @@ void main() {
             // Alpha-aware: the binary trace made every cutout card a solid quad (#7369).
             if (lobeNdotL > 0.0 && traceOpaqueBlockedAlphaAware(
                     offsetRayOriginForDirection(fragWorldPos, N_bias, lobeL), lobeL,
-                    6000.0, VISIBILITY_MASK_ALL_OPAQUE)) {
+                    RT_SKY_ESCAPE_MAX_DIST, VISIBILITY_MASK_ALL_OPAQUE)) {
                 float lobeWeight = ggxSmithG1(lobeNdotL, roughness) / max(envAB.x + envAB.y, 1e-3);
                 envColor -= probeShare * lobeWeight * exteriorSkyRadianceOr(lobeL, ambientFallback, 0.0);
             }
@@ -4973,7 +4973,7 @@ void main() {
                 rayQueryEXT giRQ;
                 rayQueryInitializeEXT(
                     giRQ, topLevelAS, gl_RayFlagsOpaqueEXT, 0xFF,
-                    pathOrigin, 0.0, pathDir, 6000.0);
+                    pathOrigin, 0.0, pathDir, RT_SKY_ESCAPE_MAX_DIST);
                 while (rayQueryProceedEXT(giRQ)) {}
 
                 if (rayQueryGetIntersectionTypeEXT(giRQ, true)

@@ -203,28 +203,31 @@ mod tests {
         let mut intern = |raw: u32| pool.intern(FormIdPair { plugin: PluginId::from_filename("Skyrim.esm"), local: LocalFormId(raw) });
         let (corpse, other) = (intern(0x7709), intern(0x770A));
         world.insert_resource(pool);
-        let _near = watcher(&mut world, 300.0);
+        let near = watcher(&mut world, 300.0);
         let body = spawn_at(&mut world, 0.0);
         world.insert(body, Dead);
         world.insert(body, FormIdComponent(corpse));
         dead_body_discovery_system(&world, 1.5);
         assert_eq!(raised(&world).len(), 1);
+        // The story manager consumes the observer's event between scans.
+        world.remove::<StoryEvent>(near);
 
         // Evicted and respawned: a new entity, the same reference.
-        let mut world_after = world;
-        world_after.despawn(body);
-        let respawned = spawn_at(&mut world_after, 0.0);
-        world_after.insert(respawned, Dead);
-        world_after.insert(respawned, FormIdComponent(corpse));
-        dead_body_discovery_system(&world_after, 1.5);
-        assert_eq!(raised(&world_after).len(), 1, "the same corpse is not discovered again");
+        world.despawn(body);
+        let respawned = spawn_at(&mut world, 0.0);
+        world.insert(respawned, Dead);
+        world.insert(respawned, FormIdComponent(corpse));
+        dead_body_discovery_system(&world, 1.5);
+        assert!(raised(&world).is_empty(), "the same corpse is not discovered again");
 
         // Another reference is another body.
-        let second = spawn_at(&mut world_after, 10.0);
-        world_after.insert(second, Dead);
-        world_after.insert(second, FormIdComponent(other));
-        dead_body_discovery_system(&world_after, 1.5);
-        assert_eq!(raised(&world_after).len(), 2);
+        let second = spawn_at(&mut world, 10.0);
+        world.insert(second, Dead);
+        world.insert(second, FormIdComponent(other));
+        dead_body_discovery_system(&world, 1.5);
+        let events = raised(&world);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].reference_2, Some(second));
     }
 
     #[test]

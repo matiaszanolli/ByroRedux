@@ -1313,7 +1313,7 @@ mod tests {
         depart_unwatched(&world, &[actor]);
         capture_actor_snapshots(&mut world, &[actor]);
         assert_eq!(world.resource::<StreamStateSnapshots>().len(), 1, "control: the traveler's row is captured");
-        world.resource_mut::<StreamStateSnapshots>().clear();
+        world.insert_resource(StreamStateSnapshots::default());
         world.remove_resource::<SaveReloadTeardown>();
 
         depart_unwatched(&world, &[actor]);

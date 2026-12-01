@@ -1038,6 +1038,34 @@ fn readme_and_roadmap_hold_their_line_ceilings() {
     );
 }
 
+/// #7505 — the index and the design's own header report the same delivery status.
+#[test]
+fn engine_index_agrees_with_design_status_headers() {
+    let index = include_str!("../../docs/engine/index.md");
+    for (page, text) in [
+        ("door-runtime.md", include_str!("../../docs/engine/door-runtime.md")),
+        ("launcher.md", include_str!("../../docs/engine/launcher.md")),
+        ("mcm-host.md", include_str!("../../docs/engine/mcm-host.md")),
+        ("navmesh-pathfinding.md", include_str!("../../docs/engine/navmesh-pathfinding.md")),
+        ("penumbra-aware-shadow-filter.md", include_str!("../../docs/engine/penumbra-aware-shadow-filter.md")),
+        ("xwma-decoding.md", include_str!("../../docs/engine/xwma-decoding.md")),
+    ] {
+        let status = text
+            .lines()
+            .find_map(|line| line.strip_prefix("**Status**:"))
+            .and_then(|line| line.split_ascii_whitespace().next())
+            .unwrap_or_else(|| panic!("{page} has no Status header"));
+        let index_link = format!("]({page}) |");
+        let indexed_status = index
+            .lines()
+            .find(|row| row.starts_with('|') && row.contains(&index_link))
+            .and_then(|row| row.split('|').nth(3))
+            .and_then(|column| column.split_ascii_whitespace().next())
+            .unwrap_or_else(|| panic!("{page} has no status in the engine index"));
+        assert_eq!(indexed_status.trim_end_matches('.'), status.trim_end_matches('.'), "{page}");
+    }
+}
+
 /// #6969, #7508 — keep the workspace tree and the table of direct workspace
 /// dependencies in sync with the manifests. Cargo metadata includes inherited,
 /// optional, and target-specific declarations without building or fetching them.

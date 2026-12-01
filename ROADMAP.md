@@ -638,9 +638,9 @@ performance finding. The measured knob table is in
   `Fragment_11`'s `AddRaceSpells()` lowers onto the player's RACE `SPLO` set (#4415,
   `9813af435`). No live replay has re-checked either; the gate is open (#6667).
 - [ ] **Not yet checked on screen** (*tracked here only*): the tree stand-in's whole-plant billboard (`50abc1c22`) and per-blade grass root angles (`0392c0d1e`).
-- [ ] **A scripted Disable() on a resident reference takes effect on the next
-  cell load only** — needs per-placement GPU/physics teardown. The enable edge
-  is live for objects and actors (`cell_loader::enabled`, #7465) (*tracked here only*).
+- [ ] **Scripted `Disable()` takes effect on the next cell load.** Live disable
+  needs per-placement GPU and physics teardown. Scripted `Enable()` builds disabled
+  objects and actors in the live cell (`cell_loader::enabled`, #7465).
 - [ ] **`NiStencilProperty` is parsed but never applied** (stencil test off,
   stencil-less `D32_SFLOAT`). Needs per-material stencil variants plus a
   stencil format, so it waits for a consumer (*tracked here only*).
@@ -763,6 +763,7 @@ a new claim without one.
 | `byroredux-bgsm`              | FO4 / Skyrim SE / FO76 external material files (BGSM / BGEM v1–v22)                                              |
 | `byroredux-sfmaterial`        | Starfield `materialsbeta.cdb` component-database reader (`.mat` JSON descriptors resolve through it)            |
 | `byroredux-spt`               | SpeedTree `.spt` binary parser (Oblivion 4.x / FO3+FNV 5.x), placeholder-billboard fallback                     |
+| `byroredux-terrain-height`    | CPU terrain height maps from authored, normal, or diffuse textures, with BC4 DDS and mip generation              |
 | `byroredux-facegen`           | FaceGen sidecar parsers — `.egm` geometry morphs, `.egt` texture morphs, `.tri` animated morph targets          |
 | `byroredux-physics`           | Rapier3D bridge (M28 Phase 1, kinematic character controller M28.5)                                             |
 | `byroredux-scripting`         | ECS-native events + timers + condition evaluator (M47.1) + `papyrus_demo` hand-translations                     |
@@ -774,6 +775,7 @@ a new claim without one.
 | `byroredux-debug-server`      | TCP debug server (Late-stage exclusive system)                                                                   |
 | `byroredux-cxx-bridge`        | C++ interop via cxx                                                                                              |
 | `byroredux-audio`             | 3D spatial audio via kira 0.12 (spatial sub-tracks, reverb send, streaming music voices the music controller drives — M44) |
+| `byroredux-xwma`              | RIFF xWMA parsing and in-process WMA v2 decoding through the pinned static FFmpeg decoder                         |
 | `byroredux-boot-request`      | The launcher → engine handoff contract (`BootRequest`: what to play, not which flags express it)               |
 | `byroredux-game-detect`       | Install detection and pre-launch validation                                                                    |
 | `byroredux-settings-io`       | Persistent user settings — `(id, value)` pairs overlaid on the universal registry                              |

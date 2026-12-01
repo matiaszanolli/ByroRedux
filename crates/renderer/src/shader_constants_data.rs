@@ -274,6 +274,10 @@ pub const MAX_TRANSMISSION_SELF_SKIPS: u32 = 8;
 // Consolidated here so the claim is enforced, not aspirational.
 pub const RT_REFLECTION_MAX_DIST: f32 = 5000.0;
 pub const RT_REFRACTION_MAX_DIST: f32 = 2000.0;
+/// The separate reach for the grazing-angle glass reflection ray.
+pub const RT_GLASS_REFLECTION_MAX_DIST: f32 = 3000.0;
+/// Sky visibility reach shared by sky-probe occlusion and GI path segments.
+pub const RT_SKY_ESCAPE_MAX_DIST: f32 = 6000.0;
 /// Distance-based reflection/refraction intensity falloff rate. Despite
 /// `water.frag`'s pre-fix comment, `triangle.frag` has no matching
 /// consumer today (its nearest analogue is the glass optical-thickness
@@ -2998,6 +3002,9 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float RT_REFLECTION_MAX_DIST),
     shader_define!(Float RT_REFRACTION_MAX_DIST),
     shader_define!(Float RT_DIST_FALLOFF),
+    HeaderLine::Comment("Glass reflection and sky escape reaches (triangle.frag, #7525)"),
+    shader_define!(Float RT_GLASS_REFLECTION_MAX_DIST),
+    shader_define!(Float RT_SKY_ESCAPE_MAX_DIST),
     HeaderLine::Blank,
     HeaderLine::Comment("Vertex layout (global SSBO)"),
     shader_define!(Uint VERTEX_STRIDE_FLOATS),

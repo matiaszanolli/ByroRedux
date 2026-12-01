@@ -1,6 +1,6 @@
 # Door Runtime
 
-**Status**: DESIGN (Phase 0, 2026-11-19). The design of the promise in the [Door Runtime PRD](../prd/door-runtime.md) (tracking #7057; Phase 0 is #7058). It records the motion census, what the sources settle and what they do not, and the shape the later phases build. Nothing here is built yet.
+**Status**: PARTIAL. Phase 1 serves authored open and close sequences, locks, sounds, saved state, and `door.state` (§5, #7059). Procedural swings and their collision remain open (#7062). The [Door Runtime PRD](../prd/door-runtime.md) tracks delivery under #7057.
 
 **Scope**: an in-cell door, a `DOOR` placement with no teleport. Load doors and what an actor does at a door are out of it ([Cross-cell actor travel](cross-cell-travel.md); the AI packages PRD's AIP-DOOR).
 

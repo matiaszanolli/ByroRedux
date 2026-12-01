@@ -1,13 +1,12 @@
 # MCM Host — Design
 
-**Status**: DESIGN (2026-11-23); the owner took every §6 recommendation the same day. Slices 1 and 2 are built. Requirement:
-[LMC-UI-002](../prd/legacy-mod-compatibility.md) (catalog row U2: D4 on Skyrim and Fallout 4, where an
-engine-owned MCM host serves them, D5 for the other games), Phase 3 (#6672). Nothing here is built.
+**Status**: PARTIAL. Slices 1–5 serve SkyUI, MCM Helper, and Fallout 4 MCM through the shared engine host.
+New Vegas MCM remains open in slice 6 (§5.3). Requirement
+[LMC-UI-002](../prd/legacy-mod-compatibility.md), Phase 3 (#6672), and catalog row U2 track the supported routes.
 
-The engine owns one Mod Configuration Menu model. Four front ends feed it (SkyUI's `SKI_ConfigBase`
-Papyrus contract, MCM Helper's JSON, Fallout 4 MCM's JSON, New Vegas' MCM), and one presentation
-draws it. This document designs the model, the SkyUI front end and the first presentation; the other
-three front ends reuse the model and are sketched in §5.
+SkyUI's `SKI_ConfigBase` Papyrus contract, MCM Helper JSON, and Fallout 4 MCM JSON
+feed the same engine-owned menu model and native presentation. Section 5.3 describes
+how the New Vegas front end would use that model.
 
 ## 1. What the SkyUI contract is
 

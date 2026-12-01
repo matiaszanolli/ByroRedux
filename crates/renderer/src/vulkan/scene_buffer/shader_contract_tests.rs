@@ -8045,6 +8045,20 @@ fn main_pass_fragment_shaders_honour_structured_debug_views() {
     }
 }
 
+#[test]
+fn traced_mirror_material_debug_uses_the_production_reflection_reach() {
+    let triangle = include_str!("../../../shaders/triangle.frag");
+    assert!(triangle.contains("mirrorDir, RT_REFLECTION_MAX_DIST, fragInstanceIndex, hit)"));
+    assert!(triangle.contains("R, RT_REFLECTION_MAX_DIST,"));
+}
+
+#[test]
+fn sky_probe_occlusion_and_gi_share_the_sky_escape_reach() {
+    let triangle = include_str!("../../../shaders/triangle.frag");
+    assert!(triangle.contains("RT_SKY_ESCAPE_MAX_DIST, VISIBILITY_MASK_ALL_OPAQUE"));
+    assert!(triangle.contains("pathOrigin, 0.0, pathDir, RT_SKY_ESCAPE_MAX_DIST)"));
+}
+
 /// #5018 (REN-D10-2026-09-29-01) — the direct-light visibility ray must
 /// orient its origin toward the LIGHT, not the viewer. The #4946
 /// translucency back lobes are non-zero only when the light is behind the

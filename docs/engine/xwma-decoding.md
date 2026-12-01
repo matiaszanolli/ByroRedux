@@ -1,6 +1,7 @@
 # xWMA Decoding
 
-**Status**: PROPOSED (2026-11-24).
+**Status**: PARTIAL. The in-process decoder serves static effects, voices, and streamed music.
+Windows adjudication of the short decodes (#7413) and the remaining music-stack work (#7416) are open.
 
 This design covers the in-process decoder of the
 [xWMA Audio Decoding PRD](../prd/xwma-audio.md). The

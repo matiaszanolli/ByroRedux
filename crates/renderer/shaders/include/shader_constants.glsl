@@ -72,6 +72,9 @@
 #define RT_REFLECTION_MAX_DIST 5000.0
 #define RT_REFRACTION_MAX_DIST 2000.0
 #define RT_DIST_FALLOFF 0.0015
+// Glass reflection and sky escape reaches (triangle.frag, #7525)
+#define RT_GLASS_REFLECTION_MAX_DIST 3000.0
+#define RT_SKY_ESCAPE_MAX_DIST 6000.0
 
 // Vertex layout (global SSBO)
 #define VERTEX_STRIDE_FLOATS 26u
