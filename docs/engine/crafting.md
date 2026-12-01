@@ -173,13 +173,20 @@ One transaction serves exchange, modify and research (CRFT-G-003).
 4. **At most once.** A confirmation carries a nonce that the commit consumes;
    a replay or a second submission finds it spent (CRFT-TXN-003).
 
-Failure leaves state unchanged: the apply step stages every write and
-publishes them together, so an output that cannot be added, or a target that
-moved after the preview, aborts before the first removal (CRFT-TXN-002).
-Today's `craft` removes the ingredients and then tries to add the output;
-Phase 1 replaces that order. The existing primitives
-(`fragment::remove_items`, `inventory::add_item`, the item-instance pool) are
-reused, wrapped so the staging is theirs and not duplicated.
+Failure leaves state unchanged: an output that cannot be added, or a target
+that moved after the preview, aborts before the first removal (CRFT-TXN-002).
+The existing primitives (`fragment::remove_items`, `inventory::add_item`, the
+item-instance pool) change the world as they run and are reused as they are,
+so the apply orders them by what can fail. The fallible step goes first (the
+output, or the improved copy), the stock is checked again, and only then are
+the materials taken, which the check guarantees. A failure before the
+materials leave restores the player's inventory and the pool from a snapshot;
+the item-transfer events the primitives announced are not recalled. The
+implementation is `byroredux/src/crafting/transaction.rs`: `plan`, `preview`
+and `confirm`, with the session's generation bumped when the page opens or
+closes, a save loads or the catalog is replaced. The page's snapshot is cached
+against a digest of the inventory, actor values, perks, quest revision and
+globals, so an idle frame evaluates nothing (CRFT-UI-005).
 
 **Material sources** are an ordered list the translator attaches to a
 station: the actor's inventory for every title; Fallout 4 adds the settlement

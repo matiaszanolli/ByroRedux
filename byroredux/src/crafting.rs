@@ -31,6 +31,10 @@
 //! Not modelled: the crafting animation, and Fallout 4's component-based `COBJ` (`FVPA`), a different recipe
 //! format that reads as no ingredients and so offers nothing.
 
+mod transaction;
+
+pub(crate) use transaction::{craft, CraftingSession};
+
 use crate::inventory::InventoryCatalog;
 use crate::systems::PlayerEntity;
 use byroredux_core::ecs::components::Inventory;
@@ -59,6 +63,10 @@ pub(crate) struct Recipe {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct CraftingBook {
     recipes: Arc<Vec<Recipe>>,
+    /// Bench keyword → indices into `recipes` (ascending): the station query reads only these (CRFT-UI-004).
+    by_keyword: Arc<HashMap<u32, Vec<u32>>>,
+    /// What the book was built from, so an unchanged load order reuses it (CRFT-UI-008).
+    source: u64,
     bench_keywords: Arc<HashMap<u32, Vec<u32>>>,
     /// Furniture bases that carry a keyword some recipe is crafted at.
     bench_bases: Arc<std::collections::HashSet<u32>>,
@@ -106,6 +114,10 @@ impl CraftingBook {
             })
             .collect();
         recipes.sort_by_key(|recipe| recipe.form_id);
+        let mut by_keyword: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (at, recipe) in recipes.iter().enumerate() {
+            by_keyword.entry(recipe.bench_keyword).or_default().push(at as u32);
+        }
         let crafted_at: std::collections::HashSet<u32> = recipes.iter().map(|recipe| recipe.bench_keyword).collect();
         let bench_keywords: HashMap<u32, Vec<u32>> =
             index.furniture_keywords().map(|(base, keywords)| (base, keywords.clone())).collect();
@@ -122,6 +134,8 @@ impl CraftingBook {
             .collect();
         Self {
             recipes: Arc::new(recipes),
+            by_keyword: Arc::new(by_keyword),
+            source: source_digest(index),
             bench_keywords: Arc::new(bench_keywords),
             bench_bases: Arc::new(bench_bases),
             forge_keywords: Arc::new(forge_keywords),
@@ -143,16 +157,70 @@ impl CraftingBook {
         self.recipes.len()
     }
 
+    /// The recipe with this form id (the recipes are sorted by it).
+    fn recipe(&self, form_id: u32) -> Option<&Recipe> {
+        self.recipes.binary_search_by_key(&form_id, |recipe| recipe.form_id).ok().map(|at| &self.recipes[at])
+    }
+
     /// Whether a furniture base carries a keyword some recipe is crafted at.
     pub(crate) fn is_bench_base(&self, base: u32) -> bool {
         self.bench_bases.contains(&base)
     }
 }
 
+/// A digest of everything [`CraftingBook::from_index`] reads, so an interior cell load over the same load order
+/// finds the catalog it already has. Order-independent: the records sit in hash maps.
+fn source_digest(index: &EsmIndex) -> u64 {
+    use std::hash::{Hash, Hasher};
+    fn one(parts: impl Hash) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        parts.hash(&mut hasher);
+        hasher.finish()
+    }
+    let mut total = 0u64;
+    for cobj in index.recipes.values() {
+        total = total.wrapping_add(one((
+            cobj.form_id,
+            cobj.created_form,
+            cobj.created_count,
+            cobj.workbench_form,
+            &cobj.components,
+            format!("{:?}", cobj.conditions),
+        )));
+    }
+    for (base, keywords) in index.furniture_keywords() {
+        total = total.wrapping_add(one((base, keywords)));
+    }
+    for keyword in index.keywords.values() {
+        if SMITHING_FORGE_KEYWORDS.contains(&keyword.editor_id.as_str()) || IMPROVE_BENCH_KEYWORDS.contains(&keyword.editor_id.as_str()) {
+            total = total.wrapping_add(one((keyword.form_id, &keyword.editor_id)));
+        }
+    }
+    for item in index.items.values().filter(|item| item.common.enchantment != 0) {
+        total = total.wrapping_add(one(item.form_id));
+    }
+    total
+}
+
+/// Install the catalog for `index`, or keep the one already installed when it was built from the same records
+/// (CRFT-UI-008). Either way every outstanding crafting ticket expires (CRFT-GATE-004). Returns the recipe count.
 pub(crate) fn install_crafting(world: &mut World, index: &EsmIndex) -> usize {
-    let book = CraftingBook::from_index(index);
-    let count = book.len();
-    world.insert_resource(book);
+    world.init_resource::<CraftingSession>();
+    let source = source_digest(index);
+    let reusable = world.try_resource::<CraftingBook>().filter(|book| book.source == source).map(|book| book.len());
+    let count = match reusable {
+        Some(count) => count,
+        None => {
+            let book = CraftingBook::from_index(index);
+            let count = book.len();
+            world.insert_resource(book);
+            if let Some(mut session) = world.try_resource_mut::<CraftingSession>() {
+                session.catalog_builds += 1;
+            }
+            count
+        }
+    };
+    transaction::bump_generation(world);
     count
 }
 
@@ -196,11 +264,11 @@ fn conditions_met(world: &World, player: EntityId, conditions: &ConditionList) -
 
 /// What improving one held item would do.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct ImprovePlan {
+pub(crate) struct ImprovePlan {
     /// The inventory row holding the item.
-    stack: usize,
-    from: u8,
-    to: u8,
+    pub(crate) stack: usize,
+    pub(crate) from: u8,
+    pub(crate) to: u8,
 }
 
 /// The player's current Smithing level.
@@ -245,9 +313,14 @@ pub(crate) fn recipes_at(world: &World, bench: EntityId) -> Vec<RecipeView> {
         return Vec::new();
     };
     let held = |item: u32| world.get::<Inventory>(player).map_or(0, |inventory| inventory.count_of(item));
-    book.recipes
-        .iter()
-        .filter(|recipe| keywords.contains(&recipe.bench_keyword))
+    // The station query reads only the recipes at the keywords this bench carries (CRFT-UI-004), in form-id order.
+    let mut candidates: Vec<u32> = keywords.iter().filter_map(|keyword| book.by_keyword.get(keyword)).flatten().copied().collect();
+    candidates.sort_unstable();
+    candidates.dedup();
+    transaction::count_evaluations(world, candidates.len() as u64);
+    candidates
+        .into_iter()
+        .map(|at| &book.recipes[at as usize])
         // An improving recipe is offered only for an item the player holds, and is gated with that item's
         // enchantment in context (`EPTemperingItemIsEnchanted`).
         .filter(|recipe| !book.improve_keywords.contains(&recipe.bench_keyword) || held(recipe.output) > 0)
@@ -296,143 +369,6 @@ pub(crate) fn recipes_at(world: &World, bench: EntityId) -> Vec<RecipeView> {
         .collect()
 }
 
-/// Craft `recipe_form` at `bench`: the ingredients leave the player's inventory, the created item
-/// joins it, and `CRFT` is raised. The answer is the line to show the player, or why it was refused.
-pub(crate) fn craft(world: &World, recipe_form: u32, bench: EntityId) -> Result<String, String> {
-    if !crate::systems::player_can_act(world) {
-        return Err("you cannot craft now".to_owned());
-    }
-    let player = PlayerEntity::get(world).ok_or("no player")?;
-    let (recipe, keywords, forge) = {
-        let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
-        let recipe = book
-            .recipes
-            .iter()
-            .find(|recipe| recipe.form_id == recipe_form)
-            .cloned()
-            .ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
-        let keywords = base_of(world, bench)
-            .and_then(|base| book.bench_keywords.get(&base).cloned())
-            .unwrap_or_default();
-        let forge = book.forge_keywords.contains(&recipe.bench_keyword);
-        (recipe, keywords, forge)
-    };
-    if !keywords.contains(&recipe.bench_keyword) {
-        return Err("this bench does not make that".to_owned());
-    }
-    let (improving, enchanted) = {
-        let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
-        (book.improve_keywords.contains(&recipe.bench_keyword), book.enchanted_items.contains(&recipe.output))
-    };
-    let allowed = byroredux_scripting::tempering::with_item_enchanted(world, improving && enchanted, || conditions_met(world, player, &recipe.conditions));
-    if !allowed {
-        return Err(if improving { "you cannot improve that yet" } else { "you cannot craft that yet" }.to_owned());
-    }
-    let held = |item: u32| world.get::<Inventory>(player).map_or(0, |inventory| inventory.count_of(item));
-    if let Some(&(item, need)) = recipe.ingredients.iter().find(|&&(item, need)| held(item) < need) {
-        return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(item)));
-    }
-    if improving {
-        return improve_item(world, player, &recipe, enchanted);
-    }
-    for &(item, need) in &recipe.ingredients {
-        byroredux_scripting::fragment::remove_items(world, player, item, need, None);
-    }
-    crate::inventory::add_item(world, recipe.output, recipe.output_count)
-        .ok_or("the crafted item could not be added")?;
-    let name = item_name(world, recipe.output);
-    if forge {
-        let value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(recipe.output));
-        if let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingSkillAdvances>() {
-            pending.0.push((SMITHING_SKILL.to_owned(), smithing_xp(value)));
-        }
-    }
-    crate::systems::story_events::raise_craft_story_event(world, player, bench);
-    let line = if recipe.output_count > 1 {
-        format!("Crafted {name} ({})", recipe.output_count)
-    } else {
-        format!("Crafted {name}")
-    };
-    crate::notifications::push(world, line.clone());
-    Ok(line)
-}
-
-/// Improve one held copy of `recipe.output`: spend the materials, raise that copy's quality to what the Smithing
-/// level and the material perk allow, and earn the improvement XP. A copy out of a stack of several is split off
-/// as its own row (an improved item is not interchangeable with the rest).
-fn improve_item(world: &World, player: EntityId, recipe: &Recipe, enchanted: bool) -> Result<String, String> {
-    use byroredux_core::ecs::components::{InventoryIndex, ItemInstanceId, ItemStack};
-    use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
-    let plan = improve_plan(world, player, recipe.output, enchanted).ok_or("nothing to improve at your Smithing level")?;
-    for &(item, need) in &recipe.ingredients {
-        byroredux_scripting::fragment::remove_items(world, player, item, need, None);
-    }
-    // `remove_items` may have dropped a row (a stack of materials used up), shifting indices: find the row again.
-    let plan = improve_plan(world, player, recipe.output, enchanted).filter(|again| again.from == plan.from && again.to == plan.to).ok_or("the item changed while improving")?;
-    let row = {
-        let inventory = world.get::<Inventory>(player).ok_or("no inventory")?;
-        *inventory.items.get(plan.stack).ok_or("the item is gone")?
-    };
-    let in_place = row.count == 1;
-    let pooled = |world: &World, change: &dyn Fn(&mut ItemInstancePool) -> Option<ItemInstanceId>| -> Result<ItemInstanceId, String> {
-        world
-            .try_resource_mut::<ItemInstancePool>()
-            .and_then(|mut pool| change(&mut pool))
-            .ok_or_else(|| "no item instance pool".to_owned())
-    };
-    match (in_place, row.instance) {
-        // One copy that already has an instance: raise its quality.
-        (true, Some(id)) => {
-            pooled(world, &|pool| pool.get_mut(id).map(|inst| {
-                inst.quality = plan.to;
-                id
-            }))?;
-        }
-        // One plain copy: give its row an instance.
-        (true, None) => {
-            let id = pooled(world, &|pool| Some(pool.allocate(ItemInstance { quality: plan.to, condition: None })))?;
-            if let Some(mut inventories) = world.query_mut::<Inventory>() {
-                inventories.get_mut(player).ok_or("no inventory")?.items[plan.stack].instance = Some(id);
-            }
-        }
-        // One copy out of a stack: split it off as its own improved row.
-        (false, _) => {
-            let id = pooled(world, &|pool| Some(pool.allocate(ItemInstance { quality: plan.to, condition: None })))?;
-            let left = if let Some(mut inventories) = world.query_mut::<Inventory>() {
-                let inventory = inventories.get_mut(player).ok_or("no inventory")?;
-                inventory.items[plan.stack].count -= 1;
-                inventory.push(ItemStack { base_form_id: recipe.output, count: 1, instance: Some(id) });
-                Some(inventory.items[plan.stack].count)
-            } else {
-                None
-            };
-            // #7405 — the split copy leaves the stack: a stack held in both hands that is down to one keeps one hand.
-            if let Some(left) = left
-                && let Some(mut equipment) = world.query_mut::<byroredux_core::ecs::components::EquipmentSlots>()
-                && let Some(slots) = equipment.get_mut(player)
-            {
-                slots.settle_hands_for_count(InventoryIndex(plan.stack as u32), left);
-            }
-        }
-    }
-    // The equipped weapon follows its row when that very row was improved in place.
-    if in_place
-        && let Some(mut equipped) = world.query_mut::<byroredux_core::ecs::components::EquippedWeapon>()
-            && let Some(weapon) = equipped.get_mut(player)
-                && weapon.inventory_index == InventoryIndex(plan.stack as u32) {
-                    weapon.damage += crate::smithing::weapon_bonus(plan.to) - crate::smithing::weapon_bonus(plan.from);
-                }
-    let base_value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(recipe.output));
-    let xp = crate::smithing::improvement_xp(base_value, plan.from, plan.to);
-    if xp > 0.0
-        && let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingSkillAdvances>() {
-            pending.0.push((SMITHING_SKILL.to_owned(), xp));
-        }
-    let line = format!("Improved {} to {}", item_name(world, recipe.output), crate::smithing::quality_name(plan.to));
-    crate::notifications::push(world, line.clone());
-    Ok(line)
-}
-
 /// The bench whose page is open, if any. `NOT_SAVED_BY_DESIGN`: a menu session.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ActiveCrafting(pub(crate) Option<EntityId>);
@@ -463,18 +399,29 @@ pub(crate) fn begin_crafting(world: &World, bench: EntityId) -> Result<(), Strin
     }
     let mut active = world.try_resource_mut::<ActiveCrafting>().ok_or("no crafting session slot")?;
     active.0 = Some(bench);
+    drop(active);
+    transaction::bump_generation(world);
     Ok(())
 }
 
+/// Close the page. Every outstanding ticket expires with it (CRFT-GATE-004); a save load comes through here too
+/// (the load drain, #6574), so a session, preview or pending request never survives a restore (CRFT-SAVE-003).
 pub(crate) fn end_crafting(world: &World) {
     if let Some(mut active) = world.try_resource_mut::<ActiveCrafting>() {
         active.0 = None;
     }
+    transaction::bump_generation(world);
 }
 
 /// The page's snapshot while a session is open.
 pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::CraftingSnapshot> {
     let bench = world.try_resource::<ActiveCrafting>()?.0?;
+    // Rebuilt only when what its recipes read has changed: an idle frame evaluates nothing (CRFT-UI-005).
+    Some(transaction::cached_snapshot(world, bench, || build_snapshot(world, bench)))
+}
+
+/// The page's snapshot for `bench`, built from scratch: the station query and the snapshot, nothing cached.
+fn build_snapshot(world: &World, bench: EntityId) -> byroredux_native_ui::CraftingSnapshot {
     let bench_name = base_of(world, bench)
         .and_then(|base| {
             world
@@ -494,7 +441,55 @@ pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::CraftingSna
             craftable: recipe.craftable,
         })
         .collect();
-    Some(byroredux_native_ui::CraftingSnapshot { bench_name, recipes })
+    byroredux_native_ui::CraftingSnapshot { bench_name, recipes }
+}
+
+/// What `craft bench` reports: the menu's CPU time and the work behind it (PRD §8; corpus §11).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Measurement {
+    pub(crate) recipes: usize,
+    pub(crate) samples: usize,
+    /// Microseconds, from the sorted samples.
+    pub(crate) p50_us: f64,
+    pub(crate) p95_us: f64,
+    pub(crate) max_us: f64,
+    /// Recipe eligibility evaluations one query makes.
+    pub(crate) evaluations_per_query: u64,
+    pub(crate) catalog_builds: u64,
+    pub(crate) catalog_recipes: usize,
+}
+
+/// Time `samples` cold builds of the station query plus snapshot at `bench`, after a warm-up. Nothing is cached:
+/// each sample is the work a first frame after a state change does.
+pub(crate) fn measure(world: &World, bench: EntityId, samples: usize) -> Option<Measurement> {
+    let samples = samples.clamp(1, 20_000);
+    let before = world.try_resource::<CraftingSession>()?.evaluations.load(std::sync::atomic::Ordering::Relaxed);
+    let recipes = build_snapshot(world, bench).recipes.len();
+    let evaluations_per_query = world.try_resource::<CraftingSession>()?.evaluations.load(std::sync::atomic::Ordering::Relaxed) - before;
+    for _ in 0..samples.min(100) {
+        std::hint::black_box(build_snapshot(world, bench));
+    }
+    let mut micros: Vec<f64> = (0..samples)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            std::hint::black_box(build_snapshot(world, bench));
+            start.elapsed().as_secs_f64() * 1e6
+        })
+        .collect();
+    micros.sort_by(f64::total_cmp);
+    let at = |fraction: f64| micros[(((micros.len() - 1) as f64) * fraction).round() as usize];
+    let session = world.try_resource::<CraftingSession>()?;
+    let catalog_recipes = world.try_resource::<CraftingBook>().map_or(0, |book| book.len());
+    Some(Measurement {
+        recipes,
+        samples,
+        p50_us: at(0.5),
+        p95_us: at(0.95),
+        max_us: *micros.last()?,
+        evaluations_per_query,
+        catalog_builds: session.catalog_builds,
+        catalog_recipes,
+    })
 }
 
 /// A bench's editor id as a heading: `CraftingTanningRackMarker` -> `Tanning Rack` (the `Crafting`
@@ -868,5 +863,259 @@ mod tests {
         world.insert(player, perks);
         assert_eq!(recipes_at(&world, wheel).len(), 1, "with the perk the enchanted sword is listed");
         assert!(craft(&world, TEMPER, wheel).is_ok());
+    }
+
+    // ── The transaction (CRFT-TXN-001..004, CRFT-GATE-004) ──────────────────
+
+    use super::transaction::{confirm, confirm_with, plan, preview, Confirmation, Hooks};
+
+    /// The player's rows, to compare a state before and after a refusal.
+    fn rows(world: &World, player: EntityId) -> Vec<byroredux_core::ecs::components::ItemStack> {
+        world.get::<Inventory>(player).unwrap().items.clone()
+    }
+
+    fn stocked(count: u32) -> (World, EntityId, EntityId) {
+        let (mut world, player, forge, _cookpot) = world_with_bench();
+        give(&mut world, player, IRON_INGOT, count);
+        give(&mut world, player, LEATHER, count);
+        (world, player, forge)
+    }
+
+    /// The output cannot be created: nothing is spent and nothing is added (CRFT-TXN-002).
+    #[test]
+    fn an_output_failure_leaves_the_inventory_unchanged() {
+        let (world, player, forge) = stocked(2);
+        let before = rows(&world, player);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        let hooks = Hooks { fail_output: true, ..Default::default() };
+        assert!(confirm_with(&world, ticket, &hooks).is_err());
+        assert_eq!(rows(&world, player), before);
+        // The same holds for an improvement whose copy cannot be created.
+        let (world, player, wheel) = tempering_world(45.0, false);
+        let before = rows(&world, player);
+        let pool_before = world.resource::<byroredux_core::ecs::resources::ItemInstancePool>().live_count();
+        let (_, ticket) = preview(&world, TEMPER, wheel).unwrap();
+        assert!(confirm_with(&world, ticket, &hooks).is_err());
+        assert_eq!(rows(&world, player), before);
+        assert_eq!(world.resource::<byroredux_core::ecs::resources::ItemInstancePool>().live_count(), pool_before);
+        assert!(world.resource::<byroredux_scripting::PendingSkillAdvances>().0.is_empty(), "no reward for a refusal");
+    }
+
+    /// An ingredient consumed after the preview and the re-plan: the apply catches it, spends nothing more and
+    /// adds nothing (CRFT-TXN-002).
+    #[test]
+    fn a_material_consumed_after_the_preview_aborts_before_any_spend() {
+        let (world, player, forge) = stocked(1);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        let consume = |world: &World| {
+            byroredux_scripting::fragment::remove_items(world, player, LEATHER, 1, None);
+        };
+        let hooks = Hooks { after_plan: Some(&consume), ..Default::default() };
+        assert!(confirm_with(&world, ticket, &hooks).unwrap_err().contains("changed while crafting"));
+        let inventory = world.get::<Inventory>(player).unwrap();
+        assert_eq!((inventory.count_of(IRON_INGOT), inventory.count_of(LEATHER), inventory.count_of(IRON_DAGGER)), (1, 0, 0));
+    }
+
+    /// A plan that changed since the preview returns the new preview and spends nothing (CRFT-TXN-001): the
+    /// quality an improvement reaches follows the Smithing level, which rises between preview and confirm.
+    #[test]
+    fn a_changed_plan_returns_a_new_preview_and_spends_nothing() {
+        let (mut world, player, wheel) = tempering_world(45.0, false);
+        let (first, ticket) = preview(&world, TEMPER, wheel).unwrap();
+        let before = rows(&world, player);
+        world.get_mut::<byroredux_core::ecs::components::ActorValues>(player).unwrap().set_base(SMITHING, 90.0);
+        let Confirmation::Changed(second, new_ticket) = confirm(&world, ticket).unwrap() else { panic!("the plan changed") };
+        assert!(second.improve.unwrap().to > first.improve.unwrap().to, "{first:?} -> {second:?}");
+        assert_eq!(rows(&world, player), before, "a changed plan spends nothing");
+        assert!(world.resource::<byroredux_scripting::PendingSkillAdvances>().0.is_empty());
+        assert!(confirm(&world, ticket).is_err(), "the old ticket is spent");
+        let Confirmation::Done(line) = confirm(&world, new_ticket).unwrap() else { panic!("the new preview commits") };
+        assert!(line.contains(crate::smithing::quality_name(second.improve.unwrap().to)), "{line}");
+    }
+
+    /// Replay, rapid resubmission and a stale generation each commit at most once (CRFT-TXN-003, CRFT-GATE-004).
+    #[test]
+    fn a_ticket_commits_at_most_once() {
+        let (world, player, forge) = stocked(3);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        assert!(matches!(confirm(&world, ticket).unwrap(), Confirmation::Done(_)));
+        assert!(confirm(&world, ticket).is_err(), "a replay finds the ticket spent");
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 1, "one commit");
+
+        // Rapid resubmission: a second preview replaces the first, so only the newer ticket commits.
+        let (_, older) = preview(&world, RECIPE, forge).unwrap();
+        let (_, newer) = preview(&world, RECIPE, forge).unwrap();
+        assert!(confirm(&world, older).is_err());
+        assert!(matches!(confirm(&world, newer).unwrap(), Confirmation::Done(_)));
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 2);
+
+        // Station loss: closing the page ends the session and its tickets.
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        end_crafting(&world);
+        assert!(confirm(&world, ticket).unwrap_err().contains("ended"));
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 2);
+    }
+
+    /// Two requests for the last ingredient: the first commits, the second is refused for the stock.
+    #[test]
+    fn competing_requests_for_the_last_ingredient_commit_once() {
+        let (world, player, forge) = stocked(1);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        assert!(matches!(confirm(&world, ticket).unwrap(), Confirmation::Done(_)));
+        assert!(craft(&world, RECIPE, forge).unwrap_err().contains("not enough"));
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 1);
+    }
+
+    /// A stale station, actor or catalog is rejected (CRFT-GATE-004).
+    #[test]
+    fn a_stale_station_actor_or_catalog_is_rejected() {
+        let (mut world, player, forge) = stocked(2);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        world.despawn(forge);
+        assert!(confirm(&world, ticket).unwrap_err().contains("bench is gone"));
+
+        let (mut world, player2, forge) = stocked(2);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        let other = world.spawn();
+        world.insert(other, Inventory::new());
+        world.insert_resource(PlayerEntity(Some(other)));
+        assert!(confirm(&world, ticket).unwrap_err().contains("actor changed"));
+        let _ = (player, player2);
+
+        // The catalog replaced (a different load order): the generation moves.
+        let (mut world, _player, forge) = stocked(2);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        let mut index = EsmIndex::default();
+        index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: FORGE_KW, components: vec![(IRON_INGOT, 2)], created_count: 1, ..Default::default() });
+        index.placed_object_keywords.insert(FORGE, vec![FORGE_KW]);
+        index.record_types.insert(FORGE, *b"FURN");
+        install_crafting(&mut world, &index);
+        assert!(confirm(&world, ticket).unwrap_err().contains("ended"));
+    }
+
+    /// Quantity arithmetic is checked before any mutation (CRFT-TXN-004).
+    #[test]
+    fn quantities_are_checked_before_anything_moves() {
+        let recipe = |components: Vec<(u32, u32)>, created_count: u32| {
+            let (mut world, player, forge, _) = world_with_bench();
+            let mut index = EsmIndex::default();
+            index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: FORGE_KW, components, created_count, ..Default::default() });
+            index.placed_object_keywords.insert(FORGE, vec![FORGE_KW]);
+            index.record_types.insert(FORGE, *b"FURN");
+            install_crafting(&mut world, &index);
+            give(&mut world, player, IRON_INGOT, 1);
+            (world, player, forge)
+        };
+        // Repeated rows of one item are one demand: two rows of one ingot need two, and one is short.
+        let (world, player, forge) = recipe(vec![(IRON_INGOT, 1), (IRON_INGOT, 1)], 1);
+        assert!(plan(&world, RECIPE, forge).unwrap_err().contains("not enough"));
+        give_world(&world, player, IRON_INGOT, 1);
+        assert_eq!(plan(&world, RECIPE, forge).unwrap().spend, vec![(IRON_INGOT, 2)]);
+        assert!(craft(&world, RECIPE, forge).is_ok());
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_INGOT), 0);
+        // A zero quantity, an overflowing demand and an overflowing output are refusals.
+        let (world, _, forge) = recipe(vec![(IRON_INGOT, 0)], 1);
+        assert!(plan(&world, RECIPE, forge).unwrap_err().contains("none of"));
+        let (world, _, forge) = recipe(vec![(IRON_INGOT, u32::MAX), (IRON_INGOT, 1)], 1);
+        assert!(plan(&world, RECIPE, forge).unwrap_err().contains("too large"));
+        let (world, player, forge) = recipe(vec![(IRON_INGOT, 1)], 1);
+        give_world(&world, player, IRON_DAGGER, u32::MAX);
+        assert!(plan(&world, RECIPE, forge).unwrap_err().contains("carry that many"));
+        let before = rows(&world, player);
+        assert!(craft(&world, RECIPE, forge).is_err());
+        assert_eq!(rows(&world, player), before);
+    }
+
+    fn give_world(world: &World, player: EntityId, item: u32, count: u32) {
+        world.query_mut::<Inventory>().unwrap().get_mut(player).unwrap().items.push(ItemStack::new(item, count));
+    }
+
+    // ── The station query and the page (CRFT-UI-004, 005, 006, 008) ─────────
+
+    /// A catalog of `relevant` recipes at the forge and `unrelated` at other keywords.
+    fn catalog(relevant: u32, unrelated: u32) -> (World, EntityId, EntityId) {
+        let (mut world, player, forge, _) = world_with_bench();
+        let mut index = EsmIndex::default();
+        for n in 0..relevant {
+            let id = 0x10_0000 + n;
+            index.recipes.insert(id, CobjRecord { form_id: id, created_form: IRON_DAGGER, workbench_form: FORGE_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, ..Default::default() });
+        }
+        for n in 0..unrelated {
+            let id = 0x20_0000 + n;
+            index.recipes.insert(id, CobjRecord { form_id: id, created_form: IRON_DAGGER, workbench_form: 0x30_0000 + (n % 50), components: vec![(IRON_INGOT, 1)], created_count: 1, ..Default::default() });
+        }
+        index.placed_object_keywords.insert(FORGE, vec![FORGE_KW]);
+        index.record_types.insert(FORGE, *b"FURN");
+        install_crafting(&mut world, &index);
+        (world, player, forge)
+    }
+
+    fn evaluations(world: &World) -> u64 {
+        world.resource::<CraftingSession>().evaluations.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Adding unrelated recipes changes no evaluation count for an unchanged station (CRFT-UI-004).
+    #[test]
+    fn unrelated_recipes_add_no_evaluations_at_a_station() {
+        let (sparse, _, forge) = catalog(100, 0);
+        let (dense, _, dense_forge) = catalog(100, 10_000);
+        let before = (evaluations(&sparse), evaluations(&dense));
+        assert_eq!(recipes_at(&sparse, forge).len(), 100);
+        assert_eq!(recipes_at(&dense, dense_forge).len(), 100);
+        assert_eq!(evaluations(&sparse) - before.0, 100);
+        assert_eq!(evaluations(&dense) - before.1, 100, "the same 100 candidates in a 10 100-recipe catalog");
+    }
+
+    /// After the first snapshot an idle frame evaluates nothing; a change to what the recipes read rebuilds it
+    /// (CRFT-UI-005, CRFT-UI-006).
+    #[test]
+    fn an_idle_page_evaluates_nothing_and_a_change_rebuilds_it() {
+        let (mut world, player, forge) = catalog(20, 0);
+        world.insert_resource(ActiveCrafting(Some(forge)));
+        let first = snapshot(&world).unwrap();
+        let built = evaluations(&world);
+        assert_eq!(built, 20, "the initial snapshot evaluates its candidates");
+        for _ in 0..50 {
+            assert_eq!(snapshot(&world).unwrap(), first);
+        }
+        assert_eq!(evaluations(&world), built, "fifty idle frames evaluate nothing");
+        give_world(&world, player, IRON_INGOT, 1);
+        let changed = snapshot(&world).unwrap();
+        assert_eq!(evaluations(&world), built + 20, "an inventory change rebuilds the snapshot once");
+        assert!(changed.recipes.iter().all(|recipe| recipe.craftable));
+        assert_ne!(changed, first);
+    }
+
+    /// An unchanged load order keeps its catalog across cell loads; a changed one rebuilds (CRFT-UI-008).
+    #[test]
+    fn an_unchanged_load_order_reuses_the_catalog() {
+        let (mut world, _, _, _) = world_with_bench();
+        let builds = |world: &World| world.resource::<CraftingSession>().catalog_builds;
+        assert_eq!(builds(&world), 1);
+        let mut index = EsmIndex::default();
+        index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: FORGE_KW, components: vec![(IRON_INGOT, 1), (LEATHER, 1)], created_count: 1, ..Default::default() });
+        for (bench, keyword) in [(FORGE, FORGE_KW), (COOKPOT, COOK_KW)] {
+            index.placed_object_keywords.insert(bench, vec![keyword]);
+            index.record_types.insert(bench, *b"FURN");
+        }
+        for (form_id, editor_id) in [(FORGE_KW, "CraftingSmithingForge"), (COOK_KW, "CraftingCookpot")] {
+            index.keywords.insert(form_id, byroredux_plugin::esm::records::KywdRecord { form_id, editor_id: editor_id.into(), attraction_rule: 0 });
+        }
+        for _ in 0..3 {
+            install_crafting(&mut world, &index);
+        }
+        assert_eq!(builds(&world), 1, "three cell loads over the same records build the catalog once");
+        index.recipes.get_mut(&RECIPE).unwrap().created_count = 2;
+        install_crafting(&mut world, &index);
+        assert_eq!(builds(&world), 2, "a changed record rebuilds it");
+    }
+
+    /// `craft bench` times the cold query and reports the work behind it.
+    #[test]
+    fn the_bench_measurement_reports_work_and_times() {
+        let (world, _, forge) = catalog(30, 500);
+        let m = measure(&world, forge, 50).unwrap();
+        assert_eq!((m.recipes, m.evaluations_per_query, m.catalog_recipes, m.samples), (30, 30, 530, 50));
+        assert!(m.p50_us <= m.p95_us && m.p95_us <= m.max_us && m.max_us > 0.0);
     }
 }

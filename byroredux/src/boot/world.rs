@@ -424,6 +424,7 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     world.insert_resource(crate::video::VideoControl::default());
     world.insert_resource(crate::crafting::ActiveCrafting::default());
     world.insert_resource(crate::crafting::CraftingRequest::default());
+    world.insert_resource(crate::crafting::CraftingSession::default());
     world.insert_resource(crate::asset_provider::PendingActorGraphs::default());
     world.register::<crate::systems::archetype_idle::ArchetypeIdle>();
     world.insert_resource(crate::components::SeatReservations::default());

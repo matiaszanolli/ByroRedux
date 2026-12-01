@@ -73,7 +73,7 @@ EOF2
 
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
-    RUST_LOG="warn,byroredux::asset_provider=info" \
+    RUST_LOG="warn,byroredux::asset_provider=info,byroredux::scene::scene_runtime=info" \
     target/release/byroredux \
     --game skyrim_se --cell "$CELL" \
     --player --bench-frames 30 --bench-hold \
@@ -85,7 +85,7 @@ wait_log "$LOG_DIR/session.stderr" 'bench-hold:'
 sleep 10
 
 debug_command "craft benches" "$LOG_DIR/benches.log" || fail "craft unavailable"
-wheel="$(grep -E "^bench [0-9]+ base $WHEEL_BASE " "$LOG_DIR/benches.log" | head -1 || true)"
+wheel="$(grep -E "^bench [0-9]+ ref [0-9A-F]+ base $WHEEL_BASE " "$LOG_DIR/benches.log" | head -1 || true)"
 [[ -n "$wheel" ]] || fail "no sharpening wheel is loaded in $CELL: $(sed -n '1,8p' "$LOG_DIR/benches.log")"
 WHEEL_POS="$(sed -E 's/.* at \(([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\).*/\1 \2 \3/' <<<"$wheel")"
 debug_command "cam.pos $WHEEL_POS" "$LOG_DIR/move.log" || fail "cam.pos unavailable"

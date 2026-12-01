@@ -186,7 +186,7 @@ impl ConsoleCommand for CraftCommand {
     }
 
     fn description(&self) -> &str {
-        "Craft at the nearest workbench: craft list | craft open | craft make <recipe_form_hex>"
+        "Craft at the nearest workbench: craft list | craft open | craft make <recipe_form_hex> | craft bench [samples] | craft benches"
     }
 
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
@@ -242,6 +242,23 @@ impl ConsoleCommand for CraftCommand {
                 }
                 CommandOutput::lines(lines)
             }
+            // The menu's CPU time: cold station query plus snapshot builds, timed (PRD §8, Q4).
+            Some("bench") => {
+                let samples = parts.next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1000);
+                match crate::crafting::measure(world, bench, samples) {
+                    Some(m) => CommandOutput::lines(vec![
+                        format!(
+                            "craft bench: {} recipe(s) listed from a catalog of {}, {} evaluation(s) per query, {} catalog build(s)",
+                            m.recipes, m.catalog_recipes, m.evaluations_per_query, m.catalog_builds
+                        ),
+                        format!(
+                            "craft bench: {} samples, p50 {:.1} us, p95 {:.1} us, max {:.1} us",
+                            m.samples, m.p50_us, m.p95_us, m.max_us
+                        ),
+                    ]),
+                    None => CommandOutput::error("craft: no crafting session state to measure"),
+                }
+            }
             // The activation's own door: the app opens the crafting page next frame.
             Some("open") => {
                 crate::crafting::request_crafting(world, bench);
@@ -256,7 +273,7 @@ impl ConsoleCommand for CraftCommand {
                     Err(reason) => CommandOutput::error(format!("craft: {reason}")),
                 }
             }
-            _ => CommandOutput::error("usage: craft list | craft open | craft make <recipe_form_hex>"),
+            _ => CommandOutput::error("usage: craft list | craft open | craft make <recipe_form_hex> | craft bench [samples] | craft benches"),
         }
     }
 }

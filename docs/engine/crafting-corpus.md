@@ -509,22 +509,36 @@ records the commit it was taken at.
 | Station query complexity | Recipe candidates examined at a station with 100 relevant recipes in a 10 000-recipe catalog, against the same 100 alone. Target: equal. |
 | Load cost | Catalog-construction time and peak resident memory at `Installed N crafting recipes`, against a run with the catalog skipped, per title and master set. |
 
-**Baseline at HEAD (2026-12-01), from the code and the data.**
+**Baseline before Phase 1 slice 1 (2026-12-01, from the code and the data).**
 
-- Station query: `recipes_at` (`byroredux/src/crafting.rs`) scans every
-  installed recipe and keeps those whose bench keyword the station carries,
-  so it examines the whole catalog: 592 candidates at any Skyrim station for
-  `Skyrim.esm` alone, and 10 000 against 100 in the complexity fixture. The
-  target is not met today. Conditions are evaluated only for keyword matches.
-- Idle: with no crafting session, `crafting::snapshot` returns before any
-  query, so idle frames evaluate nothing. With the crafting page open, the
-  frame's UI snapshot (`build_debug_ui_snapshot`, built every frame a game
-  menu is visible, `byroredux/src/app_frame.rs`) calls `recipes_at` each
+- Station query: `recipes_at` scanned every installed recipe and kept those
+  whose bench keyword the station carries, so it examined the whole catalog:
+  592 candidates at any Skyrim station for `Skyrim.esm` alone, and 10 000
+  against 100 in the complexity fixture. The target was not met.
+- Idle: with no crafting session, `crafting::snapshot` returned before any
+  query. With the page open, the frame's UI snapshot called `recipes_at` every
   frame: 158 evaluations per frame at a Skyrim forge with no change. The
-  zero-idle target is not met today.
-- Menu CPU wall time: HEAD has no timer around the query and snapshot, and
-  Phase 0 adds no engine code. The first number is taken by Phase 1
-  ([#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656)) with
-  that timer before it changes the query, on this machine, which is the
-  re-baseline Q4 requires before Phase 1 closes.
+  zero-idle target was not met.
+- Catalog: rebuilt on every interior cell load.
 
+**Measured after slice 1 (2026-12-01, commit `71991a0ff` plus the slice).**
+`craft bench 2000` at the forge (ref `001048BA`) in `WarehouseCrafting` on the
+reference machine, release build, three runs after a 100-sample warm-up; each
+sample is one cold station query plus snapshot build, with no disk I/O or
+rendering:
+
+| Run | p50 | p95 | max |
+|---|---|---|---|
+| 1 | 91.9 µs | 100.5 µs | 173.6 µs |
+| 2 | 90.9 µs | 96.5 µs | 143.0 µs |
+| 3 | 90.5 µs | 106.5 µs | 155.6 µs |
+
+That is about 2.5% of the 4 ms ceiling. The query examines the 158 recipes
+at the forge's keywords (40 pass their conditions for a player with no perks)
+out of the 592-recipe catalog, one catalog build after the cell load. Unit
+tests pin the rest: 100 relevant recipes cost 100 evaluations with 10 000
+unrelated ones present (CRFT-UI-004), fifty idle frames cost none and a change
+to the inventory rebuilds the snapshot once (CRFT-UI-005), and three cell
+loads over one load order build the catalog once (CRFT-UI-008). Not yet
+measured: the dependency-change case with a perk or quest edit on a live
+session, FNV and the other titles, and load cost against a no-catalog run.
