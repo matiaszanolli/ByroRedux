@@ -1,3 +1,5 @@
+# regenerated: 2026-12-01 (#7674 — BPP-TEL-004: skin_*_bones_* and skin_copy_bytes rows ADDED from one
+# renderer-static capture at engine 3d8350fd8; no existing row was re-captured or changed here)
 # regenerated: 2026-10-28 (#6498 / #6499 — every row re-captured in ONE renderer-static run, engine ca8d26bc5; all five cells in the same run)
 # RT-3: entities_total 9499 -> 9809 (+3.3 %), cmds 2494 -> 2495, skin_pool_live 122 ->
 # 123. ATTRIBUTION (#6499): `entities_total` is `World::next_entity_id()` — the
@@ -200,3 +202,8 @@ bench_draws_cmds	2495
 bench_draws_raster_cmds	1786
 bench_draws_batches	643
 bench_draws_gpu_calls	34
+skin_bound_bones_live	803
+skin_reserved_bones_live	15264
+skin_bound_bones_dirty	124
+skin_reserved_bones_dirty	2448
+skin_copy_bytes	156672

@@ -111,6 +111,9 @@ Keys must match the committed TSV rows (`byroredux/src/bench.rs` `REQUIRED_METRI
 | `skin_pool_max` | `bench:` `skin=L/M+S` (`M`) | exact |
 | `skin_pool_overflow_attempts` | `skin=` (`S`) | `== 0` |
 | `skin_pool_live` | `skin=` (`L`) | advisory Δ |
+| `skin_bound_bones_live` / `skin_reserved_bones_live` | `bench:` `skin_bones_live=bound/reserved` | advisory Δ; report `1 − bound/reserved` (palette padding, #7674) |
+| `skin_bound_bones_dirty` / `skin_reserved_bones_dirty` | `bench:` `skin_bones_dirty=bound/reserved` | advisory Δ |
+| `skin_copy_bytes` | `bench:` `skin_copy_bytes=` | advisory Δ |
 | `bench_draws_cmds` / `_batches` / `_gpu_calls` | `draws=N/Mb/Kc` | ≤ baseline ×1.1 |
 | `bench_draws_raster_cmds` | `bench_draws_raster_cmds=R` | report which side of `DRAW_SORT_PARALLEL_THRESHOLD` (3000) it lands |
 | `bench_fps_p50` / `_avg` | `wall_fps` (one aggregate serves both) | advisory |

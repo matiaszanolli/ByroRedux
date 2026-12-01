@@ -1,3 +1,7 @@
+# regenerated: 2026-12-01 (#7674 — BPP-TEL-004: skin_*_bones_* and skin_copy_bytes rows ADDED from one
+# renderer-static capture at engine 3d8350fd8; no existing row was re-captured or changed here)
+# The FO4 capture ran with an uncommitted profile edit that adds Fallout4 - Animations.ba2;
+# it can move the dirty-span rows, not the live bound/reserved bones.
 # regenerated: 2026-10-28 (#6498 — every row re-captured in ONE renderer-static run, engine ca8d26bc5; all five cells in the same run)
 # RT-1: entities_total 16885 -> 14061 (-16.7 %); draws 3971/700b/108c raster 3618 ->
 # 2471/710b/110c raster 2247; skin_pool_live 132 -> 258. Dominant step `777351ec1`
@@ -216,3 +220,8 @@ bench_draws_cmds	2471
 bench_draws_raster_cmds	2247
 bench_draws_batches	710
 bench_draws_gpu_calls	110
+skin_bound_bones_live	1302
+skin_reserved_bones_live	12384
+skin_bound_bones_dirty	0
+skin_reserved_bones_dirty	0
+skin_copy_bytes	0

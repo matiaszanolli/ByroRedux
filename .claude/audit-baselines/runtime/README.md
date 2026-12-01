@@ -36,6 +36,11 @@ light_count_directional	1
 skin_pool_live	686
 skin_pool_max	1365
 skin_pool_overflow_attempts	0
+skin_bound_bones_live	1240
+skin_reserved_bones_live	15264
+skin_bound_bones_dirty	0
+skin_reserved_bones_dirty	0
+skin_copy_bytes	0
 bench_fps_p50	48.7
 bench_fps_avg	49.1
 bench_draws_cmds	1183
@@ -96,6 +101,15 @@ The key set above mirrors the committed TSVs exactly.
   creeps for the same benign reason as `entities_total`. The pair that
   actually signals a `SkinSlotPool` (#1284) problem is
   `skin_pool_overflow_attempts` (`== 0`) and `skin_pool_max` (exact).
+- **`skin_bound_bones_*` / `skin_reserved_bones_*` / `skin_copy_bytes`**
+  (#7674, bone-palette packing BPP-TEL-004) come from the `bench:` line's
+  `skin_bones_live=bound/reserved`, `skin_bones_dirty=bound/reserved` and
+  `skin_copy_bytes=` tokens. `1 − bound/reserved` is the palette padding
+  fraction, over the live skinned entities and over the spans the frame's
+  `bone_world` staging copy moved. All five are advisory, like
+  `skin_pool_live`: they follow the skinned population. In `renderer-static`
+  (`dt = 0`) the dirty and copy rows are usually 0; the upload figures need a
+  `renderer-stepped` run (PRD §7.2).
 
 `bench_fps_p50` / `bench_fps_avg` are still stored (for the visibility Δ) but
 are **advisory, not gating** as of #1701 (RT-2): the headless `wall_fps` is an

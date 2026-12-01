@@ -638,6 +638,14 @@ mod runtime_baseline_schema_tests {
         "skin_pool_live",
         "skin_pool_max",
         "skin_pool_overflow_attempts",
+        // BPP-TEL-004 (#7674): the bone-palette padding (`1 - bound/reserved`)
+        // and the staging-copy bytes, so a padding or upload regression is a
+        // baseline diff. Advisory like `skin_pool_live`.
+        "skin_bound_bones_live",
+        "skin_reserved_bones_live",
+        "skin_bound_bones_dirty",
+        "skin_reserved_bones_dirty",
+        "skin_copy_bytes",
         "bench_fps_p50",
         "bench_fps_avg",
         "bench_draws_cmds",

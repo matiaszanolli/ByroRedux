@@ -554,6 +554,27 @@ it; the full list as it stood on 2026-09-29 (open and closed) is in
 
 ### Performance and measurement
 
+- [ ] **Bone-palette padding — measured** (#7674, PRD
+  [bone-palette-packing](docs/prd/bone-palette-packing.md) §8; 2026-12-01,
+  engine `3d8350fd8`). Live padding from the `renderer-static` capture;
+  copied-set padding and upload bytes from a `renderer-stepped` run
+  (`--bench-camera static`, 240 frames at 1/60 s), whose last frame is the
+  measured one. "Bound-only" is what the same copy would move at 64 B per
+  bound bone. The FO4 runs carried an uncommitted profile edit adding
+  `Fallout4 - Animations.ba2`.
+
+  | Cell | Skinned | Padding, live | Padding, copied set | `bone_world` copy | Bound-only | Spills |
+  |---|---:|---:|---:|---:|---:|---:|
+  | FNV `FreesideAtomicWrangler` | 106 | 91.9 % | 91.6 % | 681 984 B | 57 216 B | 0 |
+  | FO3 `MegatonPlayerHouse` | 3 | 92.1 % | 92.1 % | 27 648 B | 2 176 B | 0 |
+  | Oblivion `ICMarketDistrictTheGildedCarafe` | 10 | 93.0 % | 93.0 % | 92 160 B | 6 464 B | 0 |
+  | Skyrim SE `WhiterunDragonsreach` | 106 | 94.7 % | 95.5 % | 267 264 B | 12 096 B | 0 |
+  | FO4 `InstituteBioScience` | 86 | 89.5 % | 89.5 % | 718 848 B | 75 200 B | 0 |
+
+  Q3 gate: every cell is ≥ 50 % padded, so Phase 2 (#7675, copy bound bones
+  only) goes ahead; no cell spills (at most 106 of 1 364 slots live), so
+  Phase 3 (#7676, packed layout) does not.
+
 - [ ] **R6a-regress-23 — HEAD is 1–9% slower than `a3a7a43b0` under a same-machine control**
   (2026-10-22, `d9a201c71`; table under §Bench-of-record). Cornell, the content-identical scene, is +0.99 ms TAA. The SVGF bracket is +0.22–0.35 ms on every scene, equal to the new `gpu_shadow_filter` bracket inside it; `gpu_main` is +0.5–1.2 ms on Cornell, Whiterun and MedTek, unattributed (742-commit window: ReSTIR `c2647d468` / `17e0b7464` / `6110b6078`, GI sampling `0b56f1133`, SVGF history `1092b5b9e` / `24eb7dba8`, cloud-shadow map `c231f5b5f`). Next: bisect Cornell `gpu_main`. The record is 2233 commits old at the Session 122 close (renderer paths since: the ray budget's tier-0 exit `2c0ef3394`, exterior fog height `ac558feb7`, render-layer depth bias `0c118907c`, explicit LODs on streamed textures `f754eee28`, synthetic parallax `51ce1c2f9` (off by default), cloud deck drift `ea1f464b9`, shadow filter `0999490b9` and its reach `a2180dd18`, shadow-ray cosine weighting `55ba81e20`, ReSTIR taint `bed162262`, water waves/shores `7dd294ee3`, geometry-pool caps and admission tiers `bb97be77c` / `22d6e1a80`, terrain softening `e71451d08`, the fire local grid `d3e3acc7b`, M-LIGHT GI energy `6f43c9bd4` and ray offsets `49324fc95`, M39's mip-range upload path `073e3af53` / `494d077b2` with streaming off), the sky IBL probe and traced sky occlusion `84104564e` / `5f51748d5`, terrain displacement patches and their BLAS `84f04205f` / `ff339f658`, the 4.3 level selector `1fecf6447` and residual parallax `d4fcb4c69`, the alpha-aware sky-occlusion walk `481b84689`, and the helper-lane ray skip `d9d119733`, Session 121's sky ground ambient `b2843ee62`, parallax depth march `4ed8103f6` and grass root angles `0392c0d1e`, and Session 122's SVGF firefly threshold `9cb696e3a`, march-free composite `94574cd4a` and shared BLAS geometry `4471e8522`; none was re-benched, so re-run before citing it.
 - [ ] **Papyrus interpreter: what the frame budget does not bound** (#5764).
