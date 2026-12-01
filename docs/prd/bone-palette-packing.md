@@ -1,7 +1,8 @@
 # Bone-Palette Packing — Product Requirements
 
-**Status**: ACTIVE (2026-12-01). Revision 6 clarifies BPP-UPL-003 and
-BPP-UPL-004 for Phase 2. Revision 5 files the tracking issues.
+**Status**: SHIPPED (2026-12-01). Revision 7 records the move: Phases 0–2
+met their exits and Q3 closed Phase 3 (§12). Revision 6 clarifies
+BPP-UPL-003 and BPP-UPL-004 for Phase 2. Revision 5 files the tracking issues.
 Revision 4 records the owner's
 approval; revision 3 recorded the answers to Q1–Q3 and folded them into
 the requirements, and revision 2 folded in review round 1 on the first
@@ -457,3 +458,4 @@ size classes holds to within 10 %.
 | 4 | 2026-12-01 | PROPOSED → APPROVED | owner: approved |
 | 5 | 2026-12-01 | APPROVED → ACTIVE: tracking issues filed (#7672 (parent). Phases: #7673 (0), #7674 (1), #7675 (2), #7676 (3)), each with acceptance criteria citing BPP IDs | — |
 | 6 | 2026-12-01 | BPP-UPL-003 reads "its bound bones": in Phase 2 a span is still the 144-bone slot, so "its span" named the stride it meant to exclude. BPP-UPL-004's identity comes from slot 0 of `bind_inverses_persistent` by a device-side copy, so BPP-UPL-002's upload carries no padding (owner's choice in #7675; wording only, no promise change) | — |
+| 7 | 2026-12-01 | ACTIVE → SHIPPED. Phase 0 exit `e10d9f12c` (distribution, size classes, GPU skinning section); Phase 1 `3d8350fd8` + `802c7f8ea` (telemetry; live padding 89.5–94.7 %, 0 spills; Q3 opens Phase 2 only); Phase 2 `79d729d78` (copy falls 89.5–95.5 %, exactly the bound bones); BPP-COR-003 `coverage: full` on all five cells at `94fd6019a` after #7711 (`b6aa50eeb`). Phase 3 (#7676) not built: closed by Q3 | — |

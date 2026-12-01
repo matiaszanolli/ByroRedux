@@ -489,7 +489,10 @@ T-pose humanoids at REFR positions (2026-05-07), outfits via OTFT + LVLI
 equip (2026-05-11) · Skyrim [Hand Equipment](docs/prd/hand-equipment.md) shipped
 (2026-11-29, #7397), including saved hand state, NPC dual-wield loadouts,
 Papyrus readers, block and oil-pool checks. Held torches follow the animated
-left hand and burn for their authored duration.
+left hand and burn for their authored duration. [Bone-palette packing](docs/prd/bone-palette-packing.md)
+shipped (2026-12-01, #7672): the per-frame `bone_world` copy moves each
+skinned slot's bound bones only, 89.5–95.5 % less on the five baselined cells
+([figures](docs/engine/bone-palette-distribution.md#live-padding-on-the-baselined-cells)).
 
 **RT renderer**
 M22 RT-first multi-light (SSBO lights, ray-query shadows, RT
@@ -553,15 +556,6 @@ it; the full list as it stood on 2026-09-29 (open and closed) is in
 [`roadmap-history.md` §7](docs/archive/roadmap-history.md#7-known-issues-full-open-and-closed).
 
 ### Performance and measurement
-
-- [ ] **Bone-palette padding — measured** (#7674, PRD
-  [bone-palette-packing](docs/prd/bone-palette-packing.md) §8; 2026-12-01, engine `3d8350fd8`).
-  A fixed 144-bone span leaves 89.5–94.7 % of the live skinned bones unused on the five baselined
-  cells, and 89.5–95.5 % of each frame's `bone_world` copy (`renderer-stepped`, 240 frames): 27–719 KB
-  moved against 2–75 KB of bound bones. No cell spills (at most 106 of 1 364 slots). Per cell:
-  [bone-palette-distribution.md](docs/engine/bone-palette-distribution.md#live-padding-on-the-baselined-cells).
-  Q3: Phase 2 (#7675) goes ahead; Phase 3 (#7676) closed, not planned. Phase 2 landed: the copy now
-  moves the bound bones only, 2–75 KB a frame (−89.5 to −95.5 %).
 
 - [ ] **R6a-regress-23 — HEAD is 1–9% slower than `a3a7a43b0` under a same-machine control**
   (2026-10-22, `d9a201c71`; table under §Bench-of-record). Cornell, the content-identical scene, is +0.99 ms TAA. The SVGF bracket is +0.22–0.35 ms on every scene, equal to the new `gpu_shadow_filter` bracket inside it; `gpu_main` is +0.5–1.2 ms on Cornell, Whiterun and MedTek, unattributed (742-commit window: ReSTIR `c2647d468` / `17e0b7464` / `6110b6078`, GI sampling `0b56f1133`, SVGF history `1092b5b9e` / `24eb7dba8`, cloud-shadow map `c231f5b5f`). Next: bisect Cornell `gpu_main`. The record is 2233 commits old at the Session 122 close (renderer paths since: the ray budget's tier-0 exit `2c0ef3394`, exterior fog height `ac558feb7`, render-layer depth bias `0c118907c`, explicit LODs on streamed textures `f754eee28`, synthetic parallax `51ce1c2f9` (off by default), cloud deck drift `ea1f464b9`, shadow filter `0999490b9` and its reach `a2180dd18`, shadow-ray cosine weighting `55ba81e20`, ReSTIR taint `bed162262`, water waves/shores `7dd294ee3`, geometry-pool caps and admission tiers `bb97be77c` / `22d6e1a80`, terrain softening `e71451d08`, the fire local grid `d3e3acc7b`, M-LIGHT GI energy `6f43c9bd4` and ray offsets `49324fc95`, M39's mip-range upload path `073e3af53` / `494d077b2` with streaming off), the sky IBL probe and traced sky occlusion `84104564e` / `5f51748d5`, terrain displacement patches and their BLAS `84f04205f` / `ff339f658`, the 4.3 level selector `1fecf6447` and residual parallax `d4fcb4c69`, the alpha-aware sky-occlusion walk `481b84689`, and the helper-lane ray skip `d9d119733`, Session 121's sky ground ambient `b2843ee62`, parallax depth march `4ed8103f6` and grass root angles `0392c0d1e`, and Session 122's SVGF firefly threshold `9cb696e3a`, march-free composite `94574cd4a` and shared BLAS geometry `4471e8522`; none was re-benched, so re-run before citing it.
