@@ -1221,7 +1221,8 @@ pub(super) fn apply_ai_package_behavior(
     // `npc.form_id` stays the shell's own identity throughout (this
     // actor's placement, not the template's) — only the package *list*
     // comes from the resolved terminal.
-    let packages_npc = resolved.ai_packages;
+    // #4137 — the `PKID` stack plus the `DPLT` default list beneath it.
+    let package_candidates = resolved.package_candidates(index);
     // #4704 — an empty PKID stack still gets the runtime: it is the only
     // thing `ambient_ai_package_system` visits, and it is where a quest
     // alias's injected packages (ALPC) are merged. Returning early here left
@@ -1243,8 +1244,7 @@ pub(super) fn apply_ai_package_behavior(
         game_hour,
         None,
         false,
-        packages_npc
-            .ai_packages
+        package_candidates
             .iter()
             .filter_map(|form_id| index.packages.get(form_id)),
     );
@@ -1280,7 +1280,7 @@ pub(super) fn apply_ai_package_behavior(
     world.insert(
         placement_root,
         AmbientPackageRuntime {
-            package_candidates: packages_npc.ai_packages.clone(),
+            package_candidates,
             active_package_form_id,
             actor_form_id: resolved.shell.form_id,
             // Force a first-tick confirmation after the cell loader installs
@@ -3622,6 +3622,77 @@ mod tests {
             world.has::<WanderBehavior>(actor),
             "a templated shell with Use AI Packages set must run the \
              template's package instead of standing idle"
+        );
+    }
+
+    /// Regression for #4137. A Skyrim `NPC_` with a `DPLT` default package list
+    /// and no `PKID` of its own (1,979 of 5,118 in Skyrim.esm) runs the list's
+    /// package instead of standing where it spawned; the `PKID` stack still
+    /// sits above the list, and a templated shell takes the list from its
+    /// template only under `Use Def Pack List` (0x0400).
+    #[test]
+    fn dplt_default_package_list_supplies_the_ambient_packages() {
+        use byroredux_plugin::esm::records::FlstRecord;
+        use byroredux_plugin::equip::TEMPLATE_FLAG_USE_DEF_PACK_LIST;
+
+        const LIST: u32 = 0x0040_0100;
+        const NPC: u32 = 0x0040_0001;
+        const TEMPLATE: u32 = 0x0040_0002;
+        const SHELL: u32 = 0x0040_0003;
+        let wander = pack(0x100, PROCEDURE_WANDER, None);
+        let own = pack(0x101, PROCEDURE_SANDBOX, None);
+
+        let mut index = EsmIndex::default();
+        index.packages.insert(wander.form_id, wander.clone());
+        index.packages.insert(own.form_id, own.clone());
+        index.form_lists.insert(
+            LIST,
+            FlstRecord { form_id: LIST, entries: vec![u32::MAX, wander.form_id, own.form_id], ..Default::default() },
+        );
+        index.npcs.insert(
+            NPC,
+            NpcRecord { form_id: NPC, default_package_list: Some(LIST), ..Default::default() },
+        );
+        index.npcs.insert(
+            TEMPLATE,
+            NpcRecord { form_id: TEMPLATE, default_package_list: Some(LIST), ..Default::default() },
+        );
+
+        // The list alone: the null slot is dropped and the order is kept.
+        let mut world = World::new();
+        register_runtime(&mut world, 10.0);
+        let actor = world.spawn();
+        let npc = &index.npcs[&NPC];
+        apply_ai_package_behavior(&mut world, actor, &ResolvedNpc::resolve(npc, &index), &index);
+        install_package_records(&mut world, vec![wander.clone(), own.clone()]);
+        assert_eq!(
+            world.get::<AmbientPackageRuntime>(actor).unwrap().package_candidates,
+            vec![wander.form_id, own.form_id]
+        );
+        ambient_ai_package_system(&world, 0.0);
+        assert!(world.has::<WanderBehavior>(actor), "the DPLT package must run, not leave the actor idle");
+
+        // PKID wins over the list, and a package named by both is listed once.
+        let shell = NpcRecord {
+            form_id: SHELL,
+            ai_packages: vec![own.form_id],
+            template_form_id: TEMPLATE,
+            ..Default::default()
+        };
+        assert_eq!(ResolvedNpc::resolve(&shell, &index).package_candidates(&index), vec![own.form_id]);
+        let shell = NpcRecord { default_package_list: Some(LIST), ..shell };
+        assert_eq!(
+            ResolvedNpc::resolve(&shell, &index).package_candidates(&index),
+            vec![own.form_id, wander.form_id]
+        );
+
+        // Template inheritance is gated on 0x0400: without it the shell's own (absent) list counts.
+        let shell = NpcRecord { ai_packages: Vec::new(), default_package_list: None, ..shell };
+        assert!(ResolvedNpc::resolve(&shell, &index).package_candidates(&index).is_empty());
+        let shell = NpcRecord { template_flags: TEMPLATE_FLAG_USE_DEF_PACK_LIST, ..shell };
+        assert_eq!(
+            ResolvedNpc::resolve(&shell, &index).package_candidates(&index),
+            vec![wander.form_id, own.form_id]
         );
     }
 

@@ -123,7 +123,7 @@ fn rearm_ai(world: &World, actor: EntityId) -> bool {
     runtimes.insert(
         actor,
         AmbientPackageRuntime {
-            package_candidates: resolved.ai_packages.ai_packages.clone(),
+            package_candidates: resolved.package_candidates(&index),
             active_package_form_id: None,
             actor_form_id: resolved.shell.form_id,
             last_evaluated_game_minute: None,

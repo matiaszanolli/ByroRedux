@@ -1465,6 +1465,7 @@ fn test_npc(form_id: u32, edid: &str) -> NpcRecord {
         inventory: Vec::new(),
         default_outfit: None,
         ai_packages: Vec::new(),
+        default_package_list: None,
         death_item_form_id: 0,
         level: 1,
         disposition_base: 50,

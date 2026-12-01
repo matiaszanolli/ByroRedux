@@ -1863,6 +1863,7 @@ fn esm_index_total_counts_all_categories() {
             inventory: Vec::new(),
             default_outfit: None,
             ai_packages: Vec::new(),
+            default_package_list: None,
             death_item_form_id: 0,
             level: 1,
             disposition_base: 50,

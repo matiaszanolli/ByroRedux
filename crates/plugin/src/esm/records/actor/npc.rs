@@ -291,6 +291,15 @@ pub struct NpcRecord {
     pub worn_skin: Option<u32>,
     /// AI packages (`PKID` sub-records, in priority order).
     pub ai_packages: Vec<u32>,
+    /// #4137 — the `DPLT` "Default Package List" (Skyrim, FO4): a `FLST` of
+    /// packages that sits **under** the `PKID` stack, evaluated only when none
+    /// of the actor's own packages is valid (CK *Package Stack*, *AI Packages
+    /// Tab*). Skyrim.esm: 1,979 of 5,118 `NPC_` carry it with no `PKID` at all
+    /// (`DefaultMasterPackageList` alone is 1,645). Template-flag `0x0400`
+    /// governs inheriting it, so consumers read it off the
+    /// [`ResolvedNpc`](crate::equip::ResolvedNpc) `default_packages` terminal.
+    /// `None` on games whose `NPC_` ships no `DPLT` (Oblivion / FO3 / FNV).
+    pub default_package_list: Option<u32>,
     /// #4414 — the actor's `AIDT` combat disposition, canonical. `None`
     /// when the record has no `AIDT` or the game's layout is not decoded
     /// (Oblivion's 0-100 aggression scale feeds a disposition formula with
@@ -445,8 +454,9 @@ pub struct NpcRecord {
     ///   * `0x0200` Script (#4137) — the template chain's `VMAD` scripts are
     ///     attached beside the actor's own (Skyrim, measured from saves;
     ///     `equip::scripts_terminal`).
-    ///   * `0x0400` Def Pack List — parsed and stored; no consumer yet (the
-    ///     `DPLT` list it governs is not decoded).
+    ///   * `0x0400` Def Pack List (#4137) — a `ResolvedNpc` terminal: the
+    ///     `DPLT` package list beneath the `PKID` stack
+    ///     (`ResolvedNpc::package_candidates`).
     ///   * `0x0800` Use Attack Data (Skyrim) — not parsed: the `ATKD` block it
     ///     governs has no reader, so the bit has nothing to gate.
     pub template_flags: u16,
@@ -555,6 +565,7 @@ pub fn parse_npc(
         default_outfit: None,
         worn_skin: None,
         ai_packages: Vec::new(),
+        default_package_list: None,
         ai_data: None,
         fallout_services: None,
         combat_style_form_id: None,
@@ -850,6 +861,10 @@ fn parse_npc_core(
         b"PKID" if sub.data.len() >= 4 => {
             let raw = SubReader::new(&sub.data).u32_or_default();
             record.ai_packages.push(remap_fid(raw, remap));
+        }
+        b"DPLT" if sub.data.len() >= 4 => {
+            let raw = SubReader::new(&sub.data).u32_or_default();
+            record.default_package_list = Some(remap_fid(raw, remap));
         }
         b"SPLO" if sub.data.len() >= 4 => {
             let raw = SubReader::new(&sub.data).u32_or_default();

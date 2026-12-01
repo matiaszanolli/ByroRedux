@@ -127,6 +127,18 @@ fn npc_extracts_race_class_factions_inventory() {
     assert_eq!(n.level, 5);
 }
 
+/// #4137 — `DPLT` is the actor's default package list (an `FLST` FormID), kept apart from `PKID`.
+#[test]
+fn parse_npc_reads_the_dplt_default_package_list() {
+    let subs = vec![sub(b"EDID", b"NpcDplt\0"), sub(b"DPLT", 0x0003_EAB0u32.to_le_bytes())];
+    let n = parse_npc(0x501, &subs, GameKind::Skyrim, &None);
+    assert_eq!(n.default_package_list, Some(0x0003_EAB0));
+    assert!(n.ai_packages.is_empty());
+
+    let n = parse_npc(0x502, &[sub(b"EDID", b"NpcNone\0")], GameKind::Skyrim, &None);
+    assert_eq!(n.default_package_list, None);
+}
+
 #[test]
 fn skyrim_npc_decodes_aidt_responsibility_for_morality() {
     for (raw, expected) in [

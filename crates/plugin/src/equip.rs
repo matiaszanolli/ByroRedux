@@ -371,9 +371,9 @@ pub const LVLI_MAX_DEPTH: u32 = 8;
 /// full set; the constants below name every bit a `ResolvedNpc` terminal
 /// consumes. `0x0200` Script is consumed by the cell loader's VMAD attach
 /// through [`scripts_terminal`], not a `ResolvedNpc` field (#4137); `0x0400`
-/// Def Pack List is parsed and stored with no consumer yet (its `DPLT` list is
-/// not decoded), and Skyrim's `0x0800` Use Attack Data names a block (`ATKD`)
-/// the parser does not read at all.
+/// Def Pack List is [`ResolvedNpc::default_packages`] (#4137), and Skyrim's
+/// `0x0800` Use Attack Data names a block (`ATKD`) the parser does not read at
+/// all.
 pub const TEMPLATE_FLAG_USE_TRAITS: u16 = 0x0001;
 pub const TEMPLATE_FLAG_USE_STATS: u16 = 0x0002;
 /// "Use Factions" — consumed by [`resolve_inherited_factions`] (#4093 /
@@ -422,6 +422,11 @@ pub const TEMPLATE_FLAG_USE_KEYWORDS: u16 = 0x1000;
 /// not named by the placed reference), while templated actors without the flag gained none (0 / 6). Consumed
 /// through [`scripts_terminal`] by the cell loader's VMAD attach.
 pub const TEMPLATE_FLAG_USE_SCRIPT: u16 = 0x0200;
+/// #4137 — "Use Def Pack List" (Skyrim `u16 @ 18` bit 10, FO4's "Def Package
+/// List" — the 11th `TPTA` slot): the `DPLT` default package list comes from
+/// the template. Consumed through [`ResolvedNpc::default_packages`] /
+/// [`ResolvedNpc::package_candidates`].
+pub const TEMPLATE_FLAG_USE_DEF_PACK_LIST: u16 = 0x0400;
 
 /// Maximum TPLT recursion depth for [`resolve_inherited_record`] and its
 /// public wrappers ([`resolve_inherited_inventory`],
@@ -775,6 +780,9 @@ pub struct ResolvedNpc<'a> {
     pub factions: &'a crate::esm::records::actor::NpcRecord,
     /// "Use AI Packages" chain terminal: the `PKID` candidate list.
     pub ai_packages: &'a crate::esm::records::actor::NpcRecord,
+    /// #4137 — "Use Def Pack List" chain terminal: the `DPLT` default package
+    /// list, the stack beneath `PKID`.
+    pub default_packages: &'a crate::esm::records::actor::NpcRecord,
     /// "Use Inventory" chain terminal: the `CNTO` carry list.
     pub inventory: &'a crate::esm::records::actor::NpcRecord,
     /// #4415 — "Use Actor Effect List" / "Spell List" chain terminal: the
@@ -846,6 +854,13 @@ impl<'a> ResolvedNpc<'a> {
                 TEMPLATE_FLAG_USE_AI_PACKAGES,
                 0,
             ),
+            default_packages: resolve_inherited_record(
+                shell,
+                shell_level,
+                index,
+                TEMPLATE_FLAG_USE_DEF_PACK_LIST,
+                0,
+            ),
             inventory: resolve_inherited_record(
                 shell,
                 shell_level,
@@ -900,6 +915,27 @@ impl<'a> ResolvedNpc<'a> {
     pub fn with_player_level(mut self, player_level: Option<u16>) -> Self {
         self.player_level = player_level;
         self
+    }
+
+    /// #4137 — the ambient package candidates, in the CK package-stack order: the
+    /// "Use AI Packages" terminal's own `PKID` list, then the packages of the
+    /// "Use Def Pack List" terminal's `DPLT` `FLST` (CK *Package Stack*: the
+    /// default list "sits underneath the actor form's AI Packages stack").
+    /// Null-form `FLST` slots and a package named twice are dropped; the global
+    /// "Default Pack List" Default Object beneath them is not modelled.
+    #[must_use]
+    pub fn package_candidates(&self, index: &EsmIndex) -> Vec<u32> {
+        let mut candidates = self.ai_packages.ai_packages.clone();
+        let default_list = self
+            .default_packages
+            .default_package_list
+            .and_then(|form_id| index.form_lists.get(&form_id));
+        for &form_id in default_list.iter().flat_map(|list| list.entries.iter()) {
+            if form_id != 0 && form_id != u32::MAX && !candidates.contains(&form_id) {
+                candidates.push(form_id);
+            }
+        }
+        candidates
     }
 
     /// #7193 — an Oblivion actor's leveled-list level, or `None` for another game's record or a PC-offset record with
@@ -2209,6 +2245,7 @@ mod tests {
             inventory: Vec::new(),
             default_outfit: None,
             ai_packages: Vec::new(),
+            default_package_list: None,
             death_item_form_id: 0,
             level: 1,
             disposition_base: 50,
