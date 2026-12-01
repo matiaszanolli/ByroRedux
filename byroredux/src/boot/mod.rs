@@ -678,7 +678,7 @@ pub(crate) fn run() -> Result<()> {
 
     // Every way out of the loop lands here, including a failed Vulkan init or
     // draw, so one check covers each way a capture can go missing.
-    app.capture.screenshot_outcome().map_err(anyhow::Error::msg)
+    app.capture.outcome().map_err(anyhow::Error::msg)
 }
 
 /// #3855 — pins for the two structural invariants [`SOURCES`] carries.

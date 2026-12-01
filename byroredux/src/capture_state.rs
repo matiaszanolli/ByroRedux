@@ -18,7 +18,7 @@ pub(crate) struct CaptureState {
     /// The `--screenshot` path while its PNG is still owed: set at boot and
     /// cleared only by a successful write. The capture path may give up on
     /// `screenshot_path` (bridge claimed, timeout), or the engine may quit
-    /// before reaching it; [`Self::screenshot_outcome`] turns what is left
+    /// before reaching it; [`Self::outcome`] turns what is left
     /// here into the process's error exit.
     screenshot_owed: Option<String>,
     /// `--linear-capture PATH [--linear-capture-frames N]`: on the
@@ -86,11 +86,19 @@ impl CaptureState {
     }
 
     /// Asked once, after the event loop ends: an error here is the engine's
-    /// exit status, so a harness cannot read a failed capture as success.
-    pub(crate) fn screenshot_outcome(&self) -> Result<(), String> {
-        match &self.screenshot_owed {
-            Some(path) => Err(format!("--screenshot {path} was requested but not written")),
-            None => Ok(()),
+    /// exit status, so a harness cannot read a failed `--screenshot` or
+    /// `--linear-capture` as success. Names every output still missing.
+    pub(crate) fn outcome(&self) -> Result<(), String> {
+        let screenshot = self
+            .screenshot_owed
+            .as_ref()
+            .map(|path| format!("--screenshot {path} was requested but not written"));
+        let linear = self.linear_capture.as_ref().and_then(|capture| capture.unwritten());
+        let missing: Vec<String> = screenshot.into_iter().chain(linear).collect();
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(missing.join("; "))
         }
     }
 }
@@ -114,7 +122,7 @@ mod tests {
     fn a_run_that_asked_for_no_screenshot_succeeds() {
         let mut capture = CaptureState::default();
         capture.request_screenshot(None);
-        assert_eq!(capture.screenshot_outcome(), Ok(()));
+        assert_eq!(capture.outcome(), Ok(()));
     }
 
     /// Covers every path that never reaches the write: a claimed bridge (which
@@ -124,8 +132,22 @@ mod tests {
         let mut capture = CaptureState::default();
         capture.request_screenshot(Some("never.png".to_owned()));
         capture.screenshot_path = None;
-        let error = capture.screenshot_outcome().unwrap_err();
+        let error = capture.outcome().unwrap_err();
         assert!(error.contains("never.png"), "{error}");
+    }
+
+    #[test]
+    fn one_failure_report_names_both_missing_outputs() {
+        let args = ["--linear-capture".to_owned(), "never.exr".to_owned()];
+        let mut capture = CaptureState {
+            linear_capture: crate::linear_capture::LinearCaptureCli::from_args(&args, Some(1))
+                .unwrap(),
+            ..CaptureState::default()
+        };
+        assert!(capture.outcome().unwrap_err().contains("never.exr"));
+        capture.request_screenshot(Some("never.png".to_owned()));
+        let error = capture.outcome().unwrap_err();
+        assert!(error.contains("never.png") && error.contains("never.exr"), "{error}");
     }
 
     #[test]
@@ -135,7 +157,7 @@ mod tests {
         let mut capture = CaptureState::default();
         capture.request_screenshot(Some(path.to_owned()));
         capture.store_screenshot(path, b"png");
-        assert!(capture.screenshot_outcome().is_err());
+        assert!(capture.outcome().is_err());
     }
 
     #[test]
@@ -148,6 +170,6 @@ mod tests {
         let written = std::fs::read(&file);
         std::fs::remove_file(&file).ok();
         assert_eq!(written.unwrap(), b"png");
-        assert_eq!(capture.screenshot_outcome(), Ok(()));
+        assert_eq!(capture.outcome(), Ok(()));
     }
 }

@@ -585,6 +585,9 @@ impl App {
             } else {
                 eprintln!("screenshot: timed out waiting for PNG result",);
             }
+            // Finished either way. Later ticks re-enter here while a
+            // `--linear-capture` is pending, and must not poll again.
+            self.capture.screenshot_path = None;
         }
         false
     }

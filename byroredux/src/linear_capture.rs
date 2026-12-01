@@ -17,6 +17,10 @@
 //! A listed frame that arrives while the previous capture is still in flight
 //! is reported as skipped.
 //!
+//! As with `--screenshot`, the engine exits with an error unless every
+//! requested EXR is written: skipped, failed, timed out, or never reached
+//! because the engine quit first.
+//!
 //! `--linear-capture-tap post-taa` reads TAA's resolved output instead of
 //! composite's (post-bloom, post-reconstruction; `final` view only), the
 //! image the temporal gates measure. The default, `pre-bloom`, is the
@@ -27,6 +31,8 @@
 //! `bench:` timings in a separate run.
 
 use std::path::PathBuf;
+
+use byroredux_renderer::vulkan::context::LinearCaptureReport;
 
 use crate::cli_args::parse_string_arg;
 
@@ -50,6 +56,9 @@ pub(crate) struct LinearCaptureCli {
     pub in_flight: Option<u32>,
     /// `--linear-capture-tap`: where every capture of this run reads.
     pub tap: byroredux_renderer::vulkan::context::LinearCaptureTap,
+    /// The files this run still owes: PATH, or one per listed frame. Only a
+    /// successful write removes one; what is left at exit fails the run.
+    owed: Vec<PathBuf>,
 }
 
 /// What the caller does after one tick of [`LinearCaptureCli::advance`].
@@ -117,7 +126,7 @@ impl LinearCaptureCli {
                 }
             },
         };
-        Ok(Some(Self {
+        let mut capture = Self {
             path: PathBuf::from(path),
             frames,
             deadline: None,
@@ -126,7 +135,43 @@ impl LinearCaptureCli {
             next: 0,
             in_flight: None,
             tap,
-        }))
+            owed: Vec::new(),
+        };
+        capture.owed = if capture.at.is_empty() {
+            vec![capture.path.clone()]
+        } else {
+            capture.at.iter().map(|&frame| capture.path_for(frame)).collect()
+        };
+        Ok(Some(capture))
+    }
+
+    /// Report one finished capture; only a written file stops being owed.
+    fn settle(&mut self, outcome: Result<LinearCaptureReport, String>, frame: Option<u32>) {
+        let at = frame.map(|f| format!(", bench_frame={f}")).unwrap_or_default();
+        match outcome {
+            Ok(report) => {
+                self.owed.retain(|path| *path != report.path);
+                println!(
+                    "linear-capture: wrote {} ({}x{}, frames={}, nonfinite={}{at})",
+                    report.path.display(),
+                    report.width,
+                    report.height,
+                    report.frames,
+                    report.nonfinite_samples
+                )
+            }
+            Err(e) => eprintln!("linear-capture: failed: {e}"),
+        }
+    }
+
+    /// The error for the process's exit when an EXR was requested but never
+    /// written; `None` once every one is on disk.
+    pub(crate) fn unwritten(&self) -> Option<String> {
+        if self.owed.is_empty() {
+            return None;
+        }
+        let paths: Vec<_> = self.owed.iter().map(|p| p.display().to_string()).collect();
+        Some(format!("--linear-capture {} was requested but not written", paths.join(", ")))
     }
 
     fn path_for(&self, frame: u32) -> PathBuf {
@@ -143,7 +188,7 @@ impl LinearCaptureCli {
         let mut requested = false;
         if let Some(captured) = self.in_flight
             && let Some(outcome) = ctx.take_linear_capture_outcome() {
-                report_outcome(outcome, Some(captured));
+                self.settle(outcome, Some(captured));
                 self.in_flight = None;
             }
         while self.next < self.at.len() && self.at[self.next] <= frame {
@@ -174,7 +219,7 @@ impl LinearCaptureCli {
             // bench waits for its last capture, then exits.
             let ticks_left = *self.deadline.get_or_insert(DEADLINE_SLACK_FRAMES);
             if let (Some(captured), Some(outcome)) = (self.in_flight, ctx.take_linear_capture_outcome()) {
-                report_outcome(outcome, Some(captured));
+                self.settle(outcome, Some(captured));
                 self.in_flight = None;
             }
             if (self.next >= self.at.len() && self.in_flight.is_none()) || ticks_left == 0 {
@@ -193,7 +238,7 @@ impl LinearCaptureCli {
             return LinearCaptureStep::Pending;
         };
         if let Some(outcome) = ctx.take_linear_capture_outcome() {
-            report_outcome(outcome, None);
+            self.settle(outcome, None);
             self.finished = true;
             return LinearCaptureStep::Done;
         }
@@ -204,24 +249,6 @@ impl LinearCaptureCli {
         }
         self.deadline = Some(ticks_left - 1);
         LinearCaptureStep::Pending
-    }
-}
-
-fn report_outcome(
-    outcome: Result<byroredux_renderer::vulkan::context::LinearCaptureReport, String>,
-    frame: Option<u32>,
-) {
-    let at = frame.map(|f| format!(", bench_frame={f}")).unwrap_or_default();
-    match outcome {
-        Ok(report) => println!(
-            "linear-capture: wrote {} ({}x{}, frames={}, nonfinite={}{at})",
-            report.path.display(),
-            report.width,
-            report.height,
-            report.frames,
-            report.nonfinite_samples
-        ),
-        Err(e) => eprintln!("linear-capture: failed: {e}"),
     }
 }
 
@@ -287,6 +314,47 @@ mod tests {
             Some(64)
         )
         .is_err());
+    }
+
+    fn written(path: &str) -> Result<LinearCaptureReport, String> {
+        Ok(LinearCaptureReport {
+            path: PathBuf::from(path),
+            width: 2,
+            height: 2,
+            frames: 1,
+            nonfinite_samples: 0,
+        })
+    }
+
+    #[test]
+    fn a_single_capture_is_owed_until_it_is_written() {
+        let mut capture = LinearCaptureCli::from_args(&args(&["--linear-capture", "a.exr"]), Some(8))
+            .unwrap()
+            .unwrap();
+        // Nothing has run: an engine that quits here must fail.
+        assert!(capture.unwritten().unwrap().contains("a.exr"));
+        capture.settle(Err("readback failed".to_owned()), None);
+        assert!(capture.unwritten().is_some(), "a failed capture settles nothing");
+        capture.settle(written("a.exr"), None);
+        assert_eq!(capture.unwritten(), None);
+    }
+
+    /// A skipped, unreached or timed-out frame never reaches `settle`.
+    #[test]
+    fn a_sequence_fails_while_any_listed_frame_is_missing() {
+        let mut capture = LinearCaptureCli::from_args(
+            &args(&["--linear-capture", "f_{frame}.exr", "--linear-capture-at", "4,5,9"]),
+            Some(16),
+        )
+        .unwrap()
+        .unwrap();
+        capture.settle(written("f_4.exr"), Some(4));
+        capture.settle(written("f_9.exr"), Some(9));
+        let error = capture.unwritten().unwrap();
+        assert!(error.contains("f_5.exr"), "{error}");
+        assert!(!error.contains("f_4.exr") && !error.contains("f_9.exr"), "{error}");
+        capture.settle(written("f_5.exr"), Some(5));
+        assert_eq!(capture.unwritten(), None);
     }
 
     #[test]
