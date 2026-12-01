@@ -34,7 +34,7 @@ Asks one question the layer audits do not: **does a real mod load and work, star
   is disabled with every transitive dependent (duplicate identity, master cycle and unreadable `TES4` likewise) and
   the rest activates. A duplicate keeps the earlier entry and is reported as a repeat or an identity collision by its
   bytes (LMC-ID-010, `bb60c628b`: `activate` works on names alone, `Activation::compare_duplicates` +
-  `same_file_content` fill the content in; `a_duplicate_with_different_content_is_an_identity_collision`).
+  `same_file_content` fill the content in; `a_duplicate_with_different_content_is_an_identity_collision`). A duplicate entry is not a plugin its root lost: `kept_plugins` leaves it out of what `mod_roots::apply_activation` reads, so its root is not disabled and a path listed twice in a root is not reported disabled, and the collision line says "the earlier one loads" only when it does (#7599; `a_duplicate_entry_is_not_a_plugin_its_root_lost`, `a_collision_with_a_disabled_earlier_entry_says_neither_loads`).
   The `--esm` must activate and stay last or boot stops with the report. The cell loader, exterior
   context, `--list-cells` and the saved plugin set read the activated order — a consumer that re-reads the raw
   `--master` argv is the regression. Guards: the `activation_tests.rs` cases (hoist, missing master, cycle,

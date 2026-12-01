@@ -141,7 +141,8 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    A directory listed twice, under any spelling, is one root at its first place; two different directories with one
    identity are reported as an identity collision and both load (LMC-ID-010). After activation, each root learns which of the profile's plugins
    it ships; a root whose every such plugin was disabled is disabled with them and its loose files leave the session,
-   while a root that keeps one keeps its assets with a warning. When the profile names any root, activation writes the
+   while a root that keeps one keeps its assets with a warning. A duplicate entry (LMC-ID-010) only drops that entry:
+   it is no plugin its root lost, so a root that ships only a duplicate keeps its loose files (#7599). When the profile names any root, activation writes the
    enabled roots into the effective args as `--loose-root` flags in order, and every asset provider's loose tier is
    their loose files in that order (`asset_provider::loose_dirs`), each root's index cached and walked once, the later
    root winning a path and the whole tier above every archive. Without `--mod-root` the loose tier is the `--esm`

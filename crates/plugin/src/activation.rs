@@ -185,9 +185,16 @@ impl Activation {
                 }
                 DisableCause::Duplicate { first, content: DuplicateContent::Different } => format!(
                     "identity collision (LMC-ID-010): {} has the identity of {}, which the profile lists earlier, but \
-                     different content; the earlier one loads",
+                     different content; {}",
                     profile.get(entry.plugin).map_or("?", |plugin| plugin.name.as_str()),
-                    profile.get(*first).map_or("?", |plugin| plugin.name.as_str())
+                    profile.get(*first).map_or("?", |plugin| plugin.name.as_str()),
+                    // The earlier entry may itself be disabled (a missing master, an unreadable header): then
+                    // neither loads, and saying the earlier one does would be wrong (#7599).
+                    if self.disabled_entry(*first).is_none() {
+                        "the earlier one loads"
+                    } else {
+                        "the earlier one is itself disabled, so neither loads"
+                    }
                 ),
                 DisableCause::Unreadable { error } => format!("its header could not be read: {error}"),
             };

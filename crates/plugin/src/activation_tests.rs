@@ -99,6 +99,27 @@ fn masters_match_by_case_folded_basename() {
     assert!(activation.hoists.is_empty() && activation.disabled.is_empty());
 }
 
+/// #7599 — the collision line says the earlier one loads only when it does.
+#[test]
+fn a_collision_with_a_disabled_earlier_entry_says_neither_loads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let write = |relative: &str, bytes: &[u8]| {
+        let path = tmp.path().join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let (base, first, second) = (write("Data/Skyrim.esm", b"base"), write("a/Patch.esp", b"v1"), write("b/Patch.esp", b"v2"));
+    let line = |first_masters: &[&str]| {
+        let profile = [plugin(&base, &[]), plugin(&first, first_masters), plugin(&second, &["Skyrim.esm"])];
+        let mut activation = activate(&profile);
+        activation.compare_duplicates(&profile, |a, b| same_file_content(Path::new(a), Path::new(b)).ok());
+        activation.report(&profile).into_iter().find(|line| line.contains("identity collision")).unwrap()
+    };
+    assert!(line(&["Skyrim.esm"]).ends_with("the earlier one loads"));
+    assert!(line(&["Gone.esm"]).ends_with("the earlier one is itself disabled, so neither loads"));
+}
+
 /// LMC-ID-010 — the second entry with an identity the profile already has is left out and reported; its dependents
 /// bind to the first.
 #[test]

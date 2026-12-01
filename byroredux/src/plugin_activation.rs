@@ -29,7 +29,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use byroredux_plugin::activation::{activate, read_profile_plugin, same_file_content, Activation, ProfilePlugin};
+use byroredux_plugin::activation::{
+    activate, read_profile_plugin, same_file_content, Activation, DisableCause, Disabled, ProfilePlugin,
+};
 use byroredux_plugin::archive_pairing::{
     archives_hold_bgsm_materials, archives_hold_compiled_scripts, ArchiveDirectory,
 };
@@ -153,11 +155,7 @@ pub(crate) fn activate_plugin_args(args: Vec<String>) -> anyhow::Result<Vec<Stri
     // LMC-ID-010: a duplicate entry is a repeat or an identity collision depending on its bytes.
     activation.compare_duplicates(&profile, |first, later| same_file_content(Path::new(first), Path::new(later)).ok());
     let mut report = session_report(&profile, &activation)?;
-    let kept: Vec<(String, bool)> = profile
-        .iter()
-        .enumerate()
-        .map(|(position, plugin)| (plugin.name.clone(), activation.disabled_entry(position).is_none()))
-        .collect();
+    let kept = kept_plugins(&profile, &activation);
     report.lines.extend(root_lines);
     report.lines.extend(crate::mod_roots::apply_activation(&mut roots, &kept));
     let activated_masters = report.order[..report.order.len() - 1].to_vec();
@@ -176,6 +174,21 @@ pub(crate) fn activate_plugin_args(args: Vec<String>) -> anyhow::Result<Vec<Stri
     // A second boot path in one process (a test) keeps the first report; the args it returns are still its own.
     let _ = REPORT.set(report);
     Ok(args)
+}
+
+/// Each profile plugin with whether activation kept it, for [`crate::mod_roots::apply_activation`]: the entries of the
+/// plugins the profile lists once, in profile order. A duplicate entry (LMC-ID-010) is left out. It only drops that entry,
+/// and the earlier one with its identity is what loads, so it is no plugin its root lost: a root shipping only a
+/// duplicate keeps its loose files, and a path listed twice in one root is not reported as a disabled plugin (#7599).
+fn kept_plugins(profile: &[ProfilePlugin], activation: &Activation) -> Vec<(String, bool)> {
+    profile
+        .iter()
+        .enumerate()
+        .filter_map(|(position, plugin)| match activation.disabled_entry(position) {
+            Some(Disabled { cause: DisableCause::Duplicate { .. }, .. }) => None,
+            entry => Some((plugin.name.clone(), entry.is_none())),
+        })
+        .collect()
 }
 
 /// The report for `activation` of `profile`, whose last plugin is the session's `--esm`; an error when that plugin is
@@ -488,6 +501,42 @@ mod tests {
                 PairedArchives { plugin: order[4].clone(), archives: vec![path(&loose, "Qux.bsa")] },
             ]
         );
+    }
+
+    /// #7599 — a duplicate entry is no plugin its root lost: a root shipping only a duplicate keeps its loose files, a
+    /// path listed twice in one root is not reported as a disabled plugin, and a root whose plugin really lost its
+    /// master is still disabled.
+    #[test]
+    fn a_duplicate_entry_is_not_a_plugin_its_root_lost() {
+        let tmp = tempfile::tempdir().unwrap();
+        let touch = |path: PathBuf| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        };
+        let (data, a, b, orphan) = (tmp.path().join("Data"), tmp.path().join("A"), tmp.path().join("B"), tmp.path().join("C"));
+        touch(data.join("FalloutNV.esm"));
+        touch(a.join("Foo.esp"));
+        touch(b.join("Foo.esp"));
+        touch(b.join("textures/b.dds"));
+        touch(orphan.join("Orphan.esp"));
+        let (mut roots, _) = crate::mod_roots::discover(Some(&data), &[a.clone(), b.clone(), orphan.clone()]);
+        let path = |dir: &Path, name: &str| dir.join(name).to_string_lossy().into_owned();
+        let profile = [
+            plugin(&path(&data, "FalloutNV.esm"), &[]),
+            plugin(&path(&a, "Foo.esp"), &["FalloutNV.esm"]),
+            plugin(&path(&b, "Foo.esp"), &["FalloutNV.esm"]),
+            plugin(&path(&a, "Foo.esp"), &["FalloutNV.esm"]),
+            plugin(&path(&orphan, "Orphan.esp"), &["Missing.esm"]),
+        ];
+        let activation = activate(&profile);
+        assert_eq!(activation.order, vec![0, 1]);
+        let kept = kept_plugins(&profile, &activation);
+        assert_eq!(kept.len(), 3, "the two duplicate entries are left out: {kept:?}");
+        let lines = crate::mod_roots::apply_activation(&mut roots, &kept);
+        assert!(!roots[2].disabled, "B ships only a duplicate: its textures stay");
+        assert!(lines.iter().all(|line| !line.contains("Foo.esp")), "{lines:?}");
+        assert!(roots[3].disabled, "C's only plugin lost its master");
+        assert_eq!(crate::mod_roots::loose_root_paths(&roots), [data.as_path(), a.as_path(), b.as_path()]);
     }
 
     /// A paired archive feeds every provider that can read it: after the listed archives where the last wins, ahead of
