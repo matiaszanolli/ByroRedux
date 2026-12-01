@@ -921,8 +921,9 @@ VulkanContext scratch buffers (R6):
 
 `SkinCoverageStats` records per-frame dispatches / first-sight / refit counters
 + slot-pool gauges. The green-bar is `coverage: full`
-(`refits_succeeded == dispatches_total && slots_failed == 0`). PARTIAL output
-names the miss count and lists sampled failed entity IDs for follow-up
+(`refits_succeeded + dispatches_skipped == dispatches_total && slots_failed == 0`:
+an entity skipped as unchanged, #1195, needs no refit, so it counts as covered, #7711).
+PARTIAL output names the miss count and lists sampled failed entity IDs for follow-up
 `inspect <id>`.
 
 ```

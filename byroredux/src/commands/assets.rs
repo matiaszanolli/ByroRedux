@@ -1199,13 +1199,15 @@ impl ConsoleCommand for MeshCacheCommand {
 /// Closes the "skinned BLAS coverage" observability gap: until this
 /// command, there was no way to confirm whether *every* visible
 /// skinned entity got a pre-skin + BLAS refit this frame. The
-/// green-bar is `refits_succeeded == dispatches_total && slots_failed
-/// == 0` (printed as `coverage: full` / `coverage: PARTIAL`).
+/// green-bar is `refits_succeeded + dispatches_skipped ==
+/// dispatches_total && slots_failed == 0` (printed as `coverage: full` /
+/// `coverage: PARTIAL`); an entity skipped as unchanged (#1195) needs no
+/// refit, so it counts as covered (#7711).
 ///
 /// Read after spawning a multi-NPC cell (FNV `GSDocMitchellHouse`,
 /// SSE `WhiterunBanneredMare`, FO4 `MedTekResearch01`) to verify the
-/// equip-pipeline NPCs reach the RT path. A drop in `refits_succeeded`
-/// relative to `dispatches_total` flags a regression somewhere between
+/// equip-pipeline NPCs reach the RT path. A drop in `refits_succeeded` plus
+/// `dispatches_skipped` relative to `dispatches_total` flags a regression somewhere between
 /// the visible-entity stream (`build_render_data`) and the per-frame
 /// refit (`draw_frame`).
 pub(crate) struct SkinCoverageCommand;
@@ -1325,10 +1327,10 @@ impl ConsoleCommand for SkinCoverageCommand {
         } else if cov.fully_covered() {
             lines.push("  coverage: full".to_string());
         } else {
-            let missed = cov.dispatches_total.saturating_sub(cov.refits_succeeded);
             lines.push(format!(
                 "  coverage: PARTIAL — {} of {} visible skinned entities missed this frame",
-                missed, cov.dispatches_total,
+                cov.missed(),
+                cov.dispatches_total,
             ));
         }
         if !cov.failed_entity_ids.is_empty() {

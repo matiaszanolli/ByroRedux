@@ -779,7 +779,8 @@ pub struct VolumetricsFrameState {
 /// refit — slot-pool exhaustion (`failed_skin_slots`), first-sight
 /// prime/BUILD failure, missing `MeshHandle`. This resource is the
 /// falsifiable signal that "every visible skinned entity refit this
-/// frame": `refits_succeeded == dispatches_total` is the green-bar.
+/// frame": `refits_succeeded + dispatches_skipped == dispatches_total` is the
+/// green-bar (an entity skipped as unchanged needs no refit, #7711).
 #[derive(Debug, Default)]
 pub struct SkinCoverageStats {
     /// State from the same submitted frame as the GPU timing snapshot.
@@ -1764,12 +1765,27 @@ pub use ownership::{
 };
 
 impl SkinCoverageStats {
-    /// True when every visible skinned entity got a refit this frame.
+    /// Visible skinned entities that were neither refit nor deliberately
+    /// skipped this frame.
+    ///
+    /// An entity the unchanged-pose gate skipped (#1195) is covered: its
+    /// output buffer and BLAS are already current, which is the condition
+    /// the gate tests. It never reaches the refit, so it is counted in
+    /// `dispatches_skipped`, not `refits_succeeded` (#7711).
+    pub fn missed(&self) -> u32 {
+        self.dispatches_total.saturating_sub(
+            self.refits_succeeded
+                .saturating_add(self.dispatches_skipped),
+        )
+    }
+
+    /// True when every visible skinned entity was refit or skipped as
+    /// unchanged this frame, and no slot creation failed.
     /// Reads correct only after `fill_skin_coverage_stats` populates
     /// the snapshot; before that all counters are 0 and this returns
     /// `true` trivially.
     pub fn fully_covered(&self) -> bool {
-        self.refits_succeeded == self.dispatches_total && self.slots_failed == 0
+        self.missed() == 0 && self.slots_failed == 0
     }
 }
 
@@ -2103,17 +2119,19 @@ mod tests {
     }
 
     /// #1194 / PERF-DIM7-INSTR — `dispatches_skipped` + GPU timer
-    /// fields. Pin: they default to zero and don't affect
-    /// `fully_covered` (the green-bar only reads dispatch/refit
-    /// counters). PERF-DIM7-01 / -02 / -03 (#1195 / #1196 / #1197)
-    /// landed the consumers that increment `dispatches_skipped` and
-    /// populate the GPU timer values; this test guards the fields
-    /// against accidental removal from the struct.
+    /// fields. Pin: they default to zero, and the GPU timers don't affect
+    /// `fully_covered`. `dispatches_skipped` does, in the one direction a
+    /// skip is true: an elided entity is covered, and it is never refit
+    /// (#7711), so the fixture holds 4 skipped and 6 refit, not 10 refit.
+    /// PERF-DIM7-01 / -02 / -03 (#1195 / #1196 / #1197) landed the
+    /// consumers that increment `dispatches_skipped` and populate the GPU
+    /// timer values; this test guards the fields against accidental
+    /// removal from the struct.
     #[test]
     fn skin_coverage_dim7_instr_fields_default_to_zero_and_dont_break_green_bar() {
         let cov = SkinCoverageStats {
             dispatches_total: 10,
-            refits_succeeded: 10,
+            refits_succeeded: 6,
             dispatches_skipped: 4, // some entities elided this frame
             gpu_skin_dispatch_ms: 1.234,
             gpu_skin_palette_ms: 0.789,
@@ -2132,6 +2150,47 @@ mod tests {
         assert!((cov.gpu_skin_palette_ms - 0.789).abs() < 1e-6);
         assert!((cov.gpu_skin_blas_refit_ms - 2.345).abs() < 1e-6);
         assert!((cov.gpu_taa_ms - 0.456).abs() < 1e-6);
+    }
+
+    /// #7711 — the measured shape: FNV `FreesideAtomicWrangler` reads
+    /// `dispatches_total 106`, `dispatches_skipped 7`, `refits_succeeded 99`
+    /// with nothing missed, and printed `PARTIAL — 7 of 106`.
+    #[test]
+    fn skin_coverage_full_when_every_entity_is_refit_or_skipped_as_unchanged() {
+        let cov = SkinCoverageStats {
+            dispatches_total: 106,
+            dispatches_skipped: 7,
+            refits_succeeded: 99,
+            ..Default::default()
+        };
+        assert_eq!(cov.missed(), 0);
+        assert!(cov.fully_covered());
+    }
+
+    /// A skip must not hide a real miss: 10 visible, 4 skipped, 5 refit
+    /// leaves one entity that was neither.
+    #[test]
+    fn skin_coverage_partial_counts_only_entities_neither_refit_nor_skipped() {
+        let cov = SkinCoverageStats {
+            dispatches_total: 10,
+            dispatches_skipped: 4,
+            refits_succeeded: 5,
+            ..Default::default()
+        };
+        assert_eq!(cov.missed(), 1);
+        assert!(!cov.fully_covered());
+    }
+
+    /// Counters from different moments can overshoot; `missed` never wraps.
+    #[test]
+    fn skin_coverage_missed_saturates_at_zero() {
+        let cov = SkinCoverageStats {
+            dispatches_total: 3,
+            dispatches_skipped: 3,
+            refits_succeeded: 2,
+            ..Default::default()
+        };
+        assert_eq!(cov.missed(), 0);
     }
 
     #[test]
