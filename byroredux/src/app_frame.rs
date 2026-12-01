@@ -830,6 +830,7 @@ impl App {
                 fog_volumes: &self.gpu_fog_volumes,
                 bone_world: &self.bone_world,
                 skin_offsets: &self.skin_offsets,
+                skin_slot_bound_bones: self.skin_slot_pool.slot_bound_bones(),
                 bind_inverse_pending_uploads: &pending_with_data,
                 materials: self.material_table.materials(),
                 has_effect_soft_material: frame.has_effect_soft_material,
@@ -1845,22 +1846,16 @@ fn drain_skin_slot_uploads(
             world
                 .get::<byroredux_core::ecs::SkinnedMesh>(entity)
                 .map(|skin| {
-                    let mut padded: Vec<[[f32; 4]; 4]> = skin
+                    // BPP-UPL-002 — the bound bones only. The renderer fills
+                    // the rest of the slot with identity on the device.
+                    let bound: Vec<[[f32; 4]; 4]> = skin
                         .bind_inverses
                         .iter()
+                        .take(byroredux_core::ecs::components::MAX_BONES_PER_MESH)
                         .map(|m| m.to_cols_array_2d())
                         .collect();
-                    padded.resize(
-                        byroredux_core::ecs::components::MAX_BONES_PER_MESH,
-                        [
-                            [1.0, 0.0, 0.0, 0.0],
-                            [0.0, 1.0, 0.0, 0.0],
-                            [0.0, 0.0, 1.0, 0.0],
-                            [0.0, 0.0, 0.0, 1.0],
-                        ],
-                    );
                     pending_for_requeue.push((slot, entity));
-                    (slot, padded)
+                    (slot, bound)
                 })
         })
         .collect();

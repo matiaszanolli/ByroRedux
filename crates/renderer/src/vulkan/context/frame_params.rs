@@ -2150,6 +2150,13 @@ pub struct FrameInputs<'a> {
     /// the staging/device transfer to dirty slots while retaining the dense
     /// shader input layout.
     pub skin_offsets: &'a rustc_hash::FxHashMap<EntityId, u32>,
+    /// Bones each palette slot's entity binds, indexed by slot ID
+    /// (`SkinSlotPool::slot_bound_bones`; `0` for slot 0, a free slot or an
+    /// entity that has not reported). The staging copy and the first-sight
+    /// palette range move this many bones of a slot, not the
+    /// `MAX_BONES_PER_MESH` stride (bone-palette packing PRD, BPP-UPL-001 /
+    /// -003).
+    pub skin_slot_bound_bones: &'a [u16],
     /// M29.6 — first-sight `bind_inverses` uploads to schedule this frame.
     /// Each entry is `(slot_id, per-mesh bind_inverses)`; the renderer writes
     /// them into the persistent SSBO at the slot's offset before dispatching

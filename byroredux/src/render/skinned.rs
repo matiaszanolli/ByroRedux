@@ -63,7 +63,10 @@ const IDENTITY_4X4: [[f32; 4]; 4] = [
 ///   because nothing ever reads it: a vertex's bone-weight index is
 ///   bounded by its own mesh's bone count at import time, so it
 ///   structurally cannot reach a reused or unallocated slot's stale
-///   content.
+///   content. The renderer's staging copy moves each slot's bound bones
+///   only, so that tail never reaches the device either: the device-side
+///   padding is seeded with identity once per slot assignment
+///   (bone-palette packing PRD, BPP-UPL-001 / -004).
 /// - `skin_offsets[entity] = slot_id × MAX_BONES_PER_MESH` for every
 ///   `SkinnedMesh` entity that successfully allocated a slot.
 /// - `pool.pending_uploads` contains entries for entities whose slots

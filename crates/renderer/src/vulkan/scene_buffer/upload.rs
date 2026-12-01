@@ -78,6 +78,209 @@ fn mark_bone_world_slot_written(state: &mut u8, frame_index: usize) {
     }
 }
 
+const MAT4_BYTES: usize = std::mem::size_of::<[[f32; 4]; 4]>();
+
+/// Bones of palette slot `slot` the staging copy moves (BPP-UPL-001): the
+/// bones its entity binds, never more than the `MAX_BONES_PER_MESH` stride.
+/// Slot 0 is the reserved identity and always moves its full stride.
+fn bone_world_slot_bones(slot: usize, bound: &[u16]) -> usize {
+    if slot == 0 {
+        return MAX_BONES_PER_MESH;
+    }
+    usize::from(bound.get(slot).copied().unwrap_or(0)).min(MAX_BONES_PER_MESH)
+}
+
+/// Append the `bone_world` staging→device copy regions for `frame_index`:
+/// one per slot that needs a copy into that frame's buffer, sized to the
+/// bones the slot's entity binds and clipped to the `count` bones of
+/// `bone_world` that exist. A slot that binds no bones has nothing to copy.
+fn plan_bone_world_copy_regions(
+    states: &[u8],
+    frame_index: usize,
+    count: usize,
+    bound: &[u16],
+    out: &mut Vec<vk::BufferCopy>,
+) {
+    for (slot, &state) in states.iter().enumerate() {
+        if !bone_world_slot_needs_copy(state, frame_index) {
+            continue;
+        }
+        let start = slot * MAX_BONES_PER_MESH;
+        if start >= count {
+            continue;
+        }
+        let bones = bone_world_slot_bones(slot, bound).min(count - start);
+        if bones == 0 {
+            continue;
+        }
+        let byte_offset = (start * MAT4_BYTES) as vk::DeviceSize;
+        out.push(vk::BufferCopy {
+            src_offset: byte_offset,
+            dst_offset: byte_offset,
+            size: (bones * MAT4_BYTES) as vk::DeviceSize,
+        });
+    }
+}
+
+/// Plan the identity-padding seeds for `frame_index` (BPP-UPL-004): for every
+/// slot whose padding that frame's device `bone_world` buffer still lacks, one
+/// copy from the identity matrices at the start of `bind_inverses_persistent`
+/// (slot 0) over `[bound, MAX_BONES_PER_MESH)`. `slots` receives every slot
+/// this plan settles, including one with no padding to write; a slot whose
+/// bound count is not yet known is left pending for a later frame.
+fn plan_bone_world_seed_regions(
+    seed_states: &[u8],
+    frame_index: usize,
+    bound: &[u16],
+    regions: &mut Vec<vk::BufferCopy>,
+    slots: &mut Vec<u32>,
+) {
+    for (slot, &state) in seed_states.iter().enumerate() {
+        if slot == 0 || state & (1u8 << frame_index) == 0 {
+            continue;
+        }
+        let bones = usize::from(bound.get(slot).copied().unwrap_or(0));
+        if bones == 0 {
+            continue;
+        }
+        slots.push(slot as u32);
+        if bones >= MAX_BONES_PER_MESH {
+            continue;
+        }
+        regions.push(vk::BufferCopy {
+            src_offset: 0,
+            dst_offset: ((slot * MAX_BONES_PER_MESH + bones) * MAT4_BYTES) as vk::DeviceSize,
+            size: ((MAX_BONES_PER_MESH - bones) * MAT4_BYTES) as vk::DeviceSize,
+        });
+    }
+}
+
+#[cfg(test)]
+mod bone_world_region_plan_tests {
+    use super::*;
+
+    const SLOTS: usize = 6;
+
+    fn pending() -> Vec<u8> {
+        vec![BONE_WORLD_SLOT_PENDING; SLOTS]
+    }
+
+    fn bones_of(region: &vk::BufferCopy) -> u64 {
+        region.size / MAT4_BYTES as u64
+    }
+
+    /// BPP-UPL-001: a dirty slot moves its entity's bound bones, from the
+    /// slot's own base, and not the full stride.
+    #[test]
+    fn a_dirty_slot_moves_only_its_bound_bones() {
+        let bound = [0u16, 3, 40, 144, 1, 0];
+        let mut out = Vec::new();
+        plan_bone_world_copy_regions(&pending(), 0, SLOTS * MAX_BONES_PER_MESH, &bound, &mut out);
+        // Slot 0 (identity) moves its stride; slot 5 binds nothing.
+        let sizes: Vec<u64> = out.iter().map(bones_of).collect();
+        assert_eq!(sizes, [MAX_BONES_PER_MESH as u64, 3, 40, 144, 1]);
+        for (region, slot) in out.iter().zip([0usize, 1, 2, 3, 4]) {
+            let base = (slot * MAX_BONES_PER_MESH * MAT4_BYTES) as u64;
+            assert_eq!((region.src_offset, region.dst_offset), (base, base));
+        }
+    }
+
+    /// BPP-COR-001 (the part this phase can break): no region reaches into the
+    /// next slot, so a short entity never overwrites a neighbour's matrices.
+    #[test]
+    fn no_region_crosses_its_slot_boundary() {
+        let bound = [0u16, 200, 144, 9, 0, 0];
+        let mut out = Vec::new();
+        plan_bone_world_copy_regions(&pending(), 0, SLOTS * MAX_BONES_PER_MESH, &bound, &mut out);
+        let stride = (MAX_BONES_PER_MESH * MAT4_BYTES) as u64;
+        for region in &out {
+            assert!(
+                region.dst_offset % stride + region.size <= stride,
+                "{region:?}"
+            );
+        }
+        assert_eq!(
+            bones_of(&out[1]),
+            MAX_BONES_PER_MESH as u64,
+            "an over-long count clamps"
+        );
+    }
+
+    #[test]
+    fn a_region_is_clipped_to_the_bone_world_array() {
+        let bound = [0u16, 50];
+        let mut out = Vec::new();
+        plan_bone_world_copy_regions(
+            &[BONE_WORLD_SLOT_PENDING; 2],
+            0,
+            MAX_BONES_PER_MESH + 10,
+            &bound,
+            &mut out,
+        );
+        assert_eq!(bones_of(&out[1]), 10);
+    }
+
+    #[test]
+    fn a_slot_already_copied_into_this_frame_buffer_is_skipped() {
+        let mut states = pending();
+        mark_bone_world_slot_written(&mut states[2], 0);
+        let bound = [0u16, 4, 4, 4, 0, 0];
+        let mut out = Vec::new();
+        plan_bone_world_copy_regions(&states, 0, SLOTS * MAX_BONES_PER_MESH, &bound, &mut out);
+        let dsts: Vec<u64> = out.iter().map(|r| r.dst_offset).collect();
+        assert!(!dsts.contains(&((2 * MAX_BONES_PER_MESH * MAT4_BYTES) as u64)));
+        // Frame 1 has not received it yet.
+        out.clear();
+        plan_bone_world_copy_regions(&states, 1, SLOTS * MAX_BONES_PER_MESH, &bound, &mut out);
+        assert_eq!(out.len(), 4, "slot 0 plus slots 1, 2, 3");
+    }
+
+    /// BPP-UPL-004: the seed covers exactly the padding, `[bound, stride)`,
+    /// from the identity source at the start of `bind_inverses_persistent`.
+    #[test]
+    fn the_seed_covers_exactly_the_padding() {
+        let mut states = vec![0u8; SLOTS];
+        states[2] = BONE_WORLD_FRAME_MASK;
+        states[3] = 1 << 1;
+        let bound = [0u16, 0, 40, 144, 0, 0];
+        let (mut regions, mut slots) = (Vec::new(), Vec::new());
+        plan_bone_world_seed_regions(&states, 0, &bound, &mut regions, &mut slots);
+        assert_eq!(slots, [2]);
+        assert_eq!(regions.len(), 1);
+        let r = regions[0];
+        assert_eq!(r.src_offset, 0);
+        assert_eq!(
+            r.dst_offset,
+            ((2 * MAX_BONES_PER_MESH + 40) * MAT4_BYTES) as u64
+        );
+        assert_eq!(bones_of(&r), (MAX_BONES_PER_MESH - 40) as u64);
+        // The identity source is slot 0's stride; the seed never outruns it.
+        assert!(r.src_offset + r.size <= (MAX_BONES_PER_MESH * MAT4_BYTES) as u64);
+    }
+
+    #[test]
+    fn a_full_stride_slot_is_settled_without_a_copy() {
+        let mut states = vec![0u8; SLOTS];
+        states[3] = BONE_WORLD_FRAME_MASK;
+        let bound = [0u16, 0, 0, MAX_BONES_PER_MESH as u16, 0, 0];
+        let (mut regions, mut slots) = (Vec::new(), Vec::new());
+        plan_bone_world_seed_regions(&states, 1, &bound, &mut regions, &mut slots);
+        assert!(regions.is_empty());
+        assert_eq!(slots, [3]);
+    }
+
+    /// An entity that has not reported its bone count has no known padding to
+    /// seed; its bit stays up for a later frame.
+    #[test]
+    fn an_unreported_slot_stays_pending() {
+        let mut states = vec![0u8; SLOTS];
+        states[1] = BONE_WORLD_FRAME_MASK;
+        let (mut regions, mut slots) = (Vec::new(), Vec::new());
+        plan_bone_world_seed_regions(&states, 0, &[0u16; SLOTS], &mut regions, &mut slots);
+        assert!(regions.is_empty() && slots.is_empty());
+    }
+}
+
 /// #6493 / #7385 — true on the first upload of an overflow episode, and latches
 /// `logged` so the rest of the episode stays quiet; an upload that fits the cap
 /// clears the latch, so the next overflow is reported again. Shared by the mover
@@ -335,8 +538,10 @@ impl super::buffers::SceneBuffers {
     /// been copied into the current frame-in-flight buffer. The high-water
     /// `bone_world` length is retained separately for the dense palette
     /// dispatch; it no longer determines the transfer width. Each copied
-    /// slot is still a full stride, padding tail included; packing slots by
-    /// bone count is deferred (#7535).
+    /// slot moves the bones its entity binds (`slot_bound`, indexed by slot),
+    /// not the full stride; the padding is seeded once per slot assignment by
+    /// [`Self::queue_bone_world_padding_seeds`]. Packing slots by bone count
+    /// is not done (#7535, PRD Phase 3).
     ///
     /// `dirty_slot_offsets` contains sparse `bone_world` offsets for entities
     /// whose CPU pose changed. The per-slot state stamps make a changed slot
@@ -350,10 +555,17 @@ impl super::buffers::SceneBuffers {
         frame_index: usize,
         bone_world: &[[[f32; 4]; 4]],
         dirty_slot_offsets: I,
+        slot_bound: &[u16],
     ) -> Result<()>
     where
         I: IntoIterator<Item = u32>,
     {
+        // The copy below moves each slot's bound bones only (BPP-UPL-001).
+        let slot_total = self.bone_world_slot_states.len();
+        self.bone_world_slot_bound.clear();
+        self.bone_world_slot_bound
+            .extend(slot_bound.iter().copied().take(slot_total));
+        self.bone_world_slot_bound.resize(slot_total, 0);
         let count = bone_world.len().min(MAX_TOTAL_BONES);
         let mat4_size = std::mem::size_of::<[[f32; 4]; 4]>();
         self.bone_world_dispatch_bytes[frame_index] = (mat4_size * count) as vk::DeviceSize;
@@ -378,23 +590,13 @@ impl super::buffers::SceneBuffers {
         }
 
         let copy_regions = &mut self.bone_world_copy_regions[frame_index];
-        for (slot, &state) in self.bone_world_slot_states.iter().enumerate() {
-            if !bone_world_slot_needs_copy(state, frame_index) {
-                continue;
-            }
-            let start = slot * MAX_BONES_PER_MESH;
-            if start >= count {
-                continue;
-            }
-            let slot_count = (count - start).min(MAX_BONES_PER_MESH);
-            let byte_offset = (start * mat4_size) as vk::DeviceSize;
-            let byte_size = (slot_count * mat4_size) as vk::DeviceSize;
-            copy_regions.push(vk::BufferCopy {
-                src_offset: byte_offset,
-                dst_offset: byte_offset,
-                size: byte_size,
-            });
-        }
+        plan_bone_world_copy_regions(
+            &self.bone_world_slot_states,
+            frame_index,
+            count,
+            &self.bone_world_slot_bound,
+            copy_regions,
+        );
         if copy_regions.is_empty() {
             return Ok(());
         }
@@ -448,9 +650,31 @@ impl super::buffers::SceneBuffers {
         cmd: vk::CommandBuffer,
         frame_index: usize,
     ) {
-        let barrier_size = self.bone_input_upload_bytes[frame_index];
+        // BPP-UPL-004 — identity-padding seeds owed to this frame's device
+        // buffer: slots assigned since it last saw them. Planned here, at
+        // record time, and settled by `promote_bone_world_writes` once the
+        // submit succeeds (the #3991 latch, applied to the seed bits).
+        let mut seed_regions = std::mem::take(&mut self.bone_world_seed_regions[frame_index]);
+        let mut seed_slots = std::mem::take(&mut self.bone_world_seed_slots[frame_index]);
+        seed_regions.clear();
+        seed_slots.clear();
+        plan_bone_world_seed_regions(
+            &self.bone_world_seed_states,
+            frame_index,
+            &self.bone_world_slot_bound,
+            &mut seed_regions,
+            &mut seed_slots,
+        );
+        let copy_end = self.bone_input_upload_bytes[frame_index];
         let region_count = self.bone_world_copy_regions[frame_index].len();
-        if barrier_size == 0 || region_count == 0 {
+        let has_copy = copy_end != 0 && region_count != 0;
+        let seed_end = seed_regions
+            .iter()
+            .map(|region| region.dst_offset + region.size)
+            .max()
+            .unwrap_or(0);
+        let barrier_size = copy_end.max(seed_end);
+        if !has_copy && seed_regions.is_empty() {
             // #3991 — clear the promotion latch explicitly rather than relying
             // on the previous use of this frame index having drained it.
             // Re-applying a stale latch would set this frame's bit on a slot
@@ -458,21 +682,39 @@ impl super::buffers::SceneBuffers {
             // `mark_bone_world_slot_dirty` would then read that bit as "already
             // copied into this buffer" and never re-copy it.
             self.bone_world_pending_promotion[frame_index] = 0;
+            // A slot with no padding to write is settled all the same.
+            self.bone_world_seed_regions[frame_index] = seed_regions;
+            self.bone_world_seed_slots[frame_index] = seed_slots;
             return;
         }
         unsafe {
             // SAFETY: `cmd` is in the recording state (the caller's frame command
-            // buffer). Both `bone_world_staging_buffers[frame_index]` and
-            // `bone_world_device_buffers[frame_index]` are device-owned and live for
-            // the renderer's lifetime; every sparse region is within the
-            // MAX_TOTAL_BONES-sized allocations, and the following barrier's
-            // [0, barrier_size) envelope covers every region.
-            device.cmd_copy_buffer(
-                cmd,
-                self.bone_world_staging_buffers[frame_index].buffer,
-                self.bone_world_device_buffers[frame_index].buffer,
-                &self.bone_world_copy_regions[frame_index],
-            );
+            // buffer). `bone_world_staging_buffers[frame_index]`,
+            // `bone_world_device_buffers[frame_index]` and
+            // `bind_inverses_persistent` are device-owned and live for the
+            // renderer's lifetime. Every staging region is within the
+            // MAX_TOTAL_BONES-sized allocations. Every seed region reads
+            // `[0, MAX_BONES_PER_MESH × 64)` of `bind_inverses_persistent`
+            // (slot 0, identity, TRANSFER_SRC) and writes inside one slot of the
+            // device buffer past its bound bones, so source and destination are
+            // different buffers and no two seed regions overlap. The following
+            // barrier's [0, barrier_size) envelope covers every written region.
+            if has_copy {
+                device.cmd_copy_buffer(
+                    cmd,
+                    self.bone_world_staging_buffers[frame_index].buffer,
+                    self.bone_world_device_buffers[frame_index].buffer,
+                    &self.bone_world_copy_regions[frame_index],
+                );
+            }
+            if !seed_regions.is_empty() {
+                device.cmd_copy_buffer(
+                    cmd,
+                    self.bind_inverses_persistent.buffer,
+                    self.bone_world_device_buffers[frame_index].buffer,
+                    &seed_regions,
+                );
+            }
             let barrier = vk::BufferMemoryBarrier::default()
                 .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
                 .dst_access_mask(vk::AccessFlags::SHADER_READ)
@@ -506,14 +748,39 @@ impl super::buffers::SceneBuffers {
         // applies it after a successful submit. The regions themselves are
         // already retained per frame index (they are only overwritten the next
         // time this slot is recorded, which is after its fence has been
-        // waited), so there is nothing else to keep alive.
-        self.bone_world_pending_promotion[frame_index] = region_count;
+        // waited), so there is nothing else to keep alive. The seed slots ride
+        // the same latch.
+        self.bone_world_pending_promotion[frame_index] = if has_copy { region_count } else { 0 };
+        self.bone_world_seed_regions[frame_index] = seed_regions;
+        self.bone_world_seed_slots[frame_index] = seed_slots;
+    }
+
+    /// BPP-UPL-004 — owe the identity padding of every slot in `slots` to each
+    /// frame-in-flight's device `bone_world` buffer. Call when slots are
+    /// (re)assigned, i.e. with the slots of this frame's first-sight uploads,
+    /// before [`Self::upload_bone_worlds`]; the seeding copy is recorded by the
+    /// next [`Self::record_bone_world_copy`] of each frame index. Seeding twice
+    /// is harmless: the source is constant identity.
+    pub fn queue_bone_world_padding_seeds(&mut self, slots: impl IntoIterator<Item = u32>) {
+        for slot in slots {
+            if slot == 0 {
+                continue;
+            }
+            if let Some(state) = self.bone_world_seed_states.get_mut(slot as usize) {
+                *state |= BONE_WORLD_FRAME_MASK;
+            }
+        }
     }
 
     /// #3991 / #917 — promote the bone-world slot bookkeeping this frame's
     /// [`Self::record_bone_world_copy`] deferred. Call **only** after
     /// `queue_submit` has returned `Ok` for `frame_index`.
     pub fn promote_bone_world_writes(&mut self, frame_index: usize) {
+        for slot in std::mem::take(&mut self.bone_world_seed_slots[frame_index]) {
+            if let Some(state) = self.bone_world_seed_states.get_mut(slot as usize) {
+                *state &= !(1u8 << frame_index);
+            }
+        }
         let region_count = std::mem::take(&mut self.bone_world_pending_promotion[frame_index]);
         for index in 0..region_count {
             let offset = self.bone_world_copy_regions[frame_index][index].dst_offset;
@@ -533,6 +800,8 @@ impl super::buffers::SceneBuffers {
     /// touched, so they still read "needs a copy into this frame's buffer",
     /// which is exactly what is true.
     pub fn discard_bone_world_promotion(&mut self, frame_index: usize) {
+        // The seed bits stay up: the padding copy never ran, so it is still owed.
+        self.bone_world_seed_slots[frame_index].clear();
         self.bone_world_pending_promotion[frame_index] = 0;
     }
 
@@ -543,11 +812,12 @@ impl super::buffers::SceneBuffers {
     /// the excess to the next frame's pending queue).
     ///
     /// Layout in the staging buffer: pending upload `i` (0-indexed)
-    /// occupies `[i × MBPM × 64 B .. (i+1) × MBPM × 64 B)`. The
-    /// matching [`record_pending_bind_inverse_copies`] consumes the
-    /// same `pending` list and issues one `cmd_copy_buffer` per
-    /// upload, targeting the slot's offset in
-    /// `bind_inverses_persistent`.
+    /// starts at `i × MBPM × 64 B` and holds the entity's bound bones only
+    /// (`bind_inverses.len()`, BPP-UPL-002). The matching
+    /// [`record_pending_bind_inverse_copies`] consumes the same `pending`
+    /// list, copies each upload's bound bones to the slot's offset in
+    /// `bind_inverses_persistent`, and fills the rest of the slot with
+    /// identity from the device (BPP-UPL-004).
     pub fn upload_pending_bind_inverses(
         &mut self,
         device: &ash::Device,
@@ -556,6 +826,7 @@ impl super::buffers::SceneBuffers {
         let capped = pending
             .len()
             .min(MAX_PENDING_BIND_INVERSE_UPLOADS_PER_FRAME);
+        self.bind_inverse_upload_lens.clear();
         if capped == 0 {
             return Ok(0);
         }
@@ -566,6 +837,10 @@ impl super::buffers::SceneBuffers {
             let bytes_this_mesh =
                 std::mem::size_of::<[[f32; 4]; 4]>() * bind_inverses.len().min(MAX_BONES_PER_MESH);
             let offset = i * slot_byte_stride;
+            // BPP-UPL-002 — the entity's bound bones, no identity padding; the
+            // padding is seeded device-side by `record_pending_bind_inverse_copies`.
+            self.bind_inverse_upload_lens
+                .push(bind_inverses.len().min(MAX_BONES_PER_MESH) as u16);
             // SAFETY: bytes_this_mesh ≤ MBPM × 64 = slot_byte_stride;
             // `i < capped ≤ MAX_PENDING_BIND_INVERSE_UPLOADS_PER_FRAME`
             // so offset + slot_byte_stride ≤ staging size.
@@ -607,6 +882,7 @@ impl super::buffers::SceneBuffers {
         let slot_byte_stride =
             (MAX_BONES_PER_MESH * std::mem::size_of::<[[f32; 4]; 4]>()) as vk::DeviceSize;
         let mut copies: Vec<vk::BufferCopy> = Vec::with_capacity(capped);
+        let mut padding: Vec<vk::BufferCopy> = Vec::new();
         for (i, &slot_id) in pending_slots.iter().take(capped).enumerate() {
             // M29.6 hotfix (#1193 / SAFE-D7-NEW-03) — defend against
             // a SkinSlotPool constructed with capacity past
@@ -628,11 +904,32 @@ impl super::buffers::SceneBuffers {
                 slot_id,
                 MAX_TOTAL_BONES,
             );
-            copies.push(vk::BufferCopy {
-                src_offset: (i as vk::DeviceSize) * slot_byte_stride,
-                dst_offset: (slot_id as vk::DeviceSize) * slot_byte_stride,
-                size: slot_byte_stride,
-            });
+            // BPP-UPL-002 / -004 — the bound bones come from staging; the
+            // rest of the slot is identity, copied from slot 0 of the same
+            // buffer (it holds `MAX_BONES_PER_MESH` identity matrices).
+            let bound_bones = usize::from(
+                self.bind_inverse_upload_lens
+                    .get(i)
+                    .copied()
+                    .unwrap_or(MAX_BONES_PER_MESH as u16),
+            )
+            .min(MAX_BONES_PER_MESH);
+            let data_bytes = (bound_bones * std::mem::size_of::<[[f32; 4]; 4]>()) as vk::DeviceSize;
+            let slot_base = (slot_id as vk::DeviceSize) * slot_byte_stride;
+            if data_bytes > 0 {
+                copies.push(vk::BufferCopy {
+                    src_offset: (i as vk::DeviceSize) * slot_byte_stride,
+                    dst_offset: slot_base,
+                    size: data_bytes,
+                });
+            }
+            if data_bytes < slot_byte_stride {
+                padding.push(vk::BufferCopy {
+                    src_offset: 0,
+                    dst_offset: slot_base + data_bytes,
+                    size: slot_byte_stride - data_bytes,
+                });
+            }
         }
         unsafe {
             // SAFETY: `cmd` is a recording-state command buffer; `bind_inverse_upload_staging`
@@ -645,12 +942,30 @@ impl super::buffers::SceneBuffers {
             // frame. Spec: all regions target the same dst buffer
             // (bind_inverses_persistent), so this is the standard
             // batched form.
-            device.cmd_copy_buffer(
-                cmd,
-                self.bind_inverse_upload_staging.buffer,
-                self.bind_inverses_persistent.buffer,
-                &copies,
-            );
+            if !copies.is_empty() {
+                device.cmd_copy_buffer(
+                    cmd,
+                    self.bind_inverse_upload_staging.buffer,
+                    self.bind_inverses_persistent.buffer,
+                    &copies,
+                );
+            }
+            // Identity padding: source and destination are the same buffer.
+            // The source is slot 0 (`[0, MBPM × 64)`, never a destination:
+            // the pool never hands out slot 0), every destination is inside a
+            // slot ≥ 1, and destinations are disjoint slot tails, so the
+            // regions do not overlap as VUID-vkCmdCopyBuffer-pRegions-00117
+            // requires. They are also disjoint from `copies` above, which
+            // write the bound-bone head of the same slots, so the two copies
+            // need no barrier between them.
+            if !padding.is_empty() {
+                device.cmd_copy_buffer(
+                    cmd,
+                    self.bind_inverses_persistent.buffer,
+                    self.bind_inverses_persistent.buffer,
+                    &padding,
+                );
+            }
             // Cover the whole persistent SSBO. Per-slot barriers
             // would be tighter but require N entries; the dst stage
             // mask is the same (COMPUTE_SHADER_READ) so a single
@@ -684,9 +999,6 @@ impl super::buffers::SceneBuffers {
         self.bone_input_upload_bytes[frame_index]
     }
 
-    /// Full dense bone-world span required by `skin_palette.comp` for this
-    /// frame. This remains high-water-sized even when the transfer itself is
-    /// sparse, because the current compute shader dispatch is dense.
     /// Bytes the staging copy for `frame_index` moves: the sum of its copy
     /// regions. Not [`Self::bone_input_upload_bytes`], which is the end of the
     /// flush envelope and so also counts the clean gaps between regions
@@ -740,6 +1052,9 @@ impl super::buffers::SceneBuffers {
         }
     }
 
+    /// Full dense bone-world span required by `skin_palette.comp` for this
+    /// frame. This remains high-water-sized even when the transfer itself is
+    /// sparse, because the current compute shader dispatch is dense.
     pub fn bone_world_dispatch_bytes(&self, frame_index: usize) -> vk::DeviceSize {
         self.bone_world_dispatch_bytes[frame_index]
     }
@@ -1465,9 +1780,12 @@ mod bone_world_promotion_tests {
              submit-time fact, and this function only records (#3991)"
         );
         assert!(
-            record.contains("self.bone_world_pending_promotion[frame_index] = region_count;"),
+            record.contains(
+                "self.bone_world_pending_promotion[frame_index] = if has_copy { region_count } else { 0 };"
+            ),
             "record_bone_world_copy must latch the region count for the \
-             post-submit promotion instead (#3991)"
+             post-submit promotion instead (#3991); it latches 0 when the \
+             frame recorded only identity-padding seeds"
         );
 
         let promote = src
@@ -1499,6 +1817,24 @@ mod bone_world_promotion_tests {
             !discard.contains("mark_bone_world_slot_"),
             "the rollback must not touch slot state — dropping the latch IS the \
              rollback (#3991)"
+        );
+
+        // The identity-padding seed bits follow the same rule (BPP-UPL-004):
+        // raised when slots are assigned, cleared only after the submit.
+        assert!(
+            !record.contains("bone_world_seed_states.get_mut"),
+            "record_bone_world_copy must not clear seed bits at record time — \
+             the seeding copy has not run until the frame is submitted"
+        );
+        assert!(
+            promote.contains("bone_world_seed_states.get_mut")
+                && promote.contains("bone_world_seed_slots"),
+            "the post-submit promotion must clear the seed bits it latched"
+        );
+        assert!(
+            !discard.contains("bone_world_seed_states"),
+            "a discarded frame's seeds are still owed: the rollback must leave \
+             the seed bits up"
         );
     }
 }

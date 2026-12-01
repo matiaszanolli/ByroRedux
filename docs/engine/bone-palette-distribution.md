@@ -158,3 +158,16 @@ ones.
 
 Q3: every cell is at least 50 % padded, so Phase 2 (#7675) goes ahead; no
 cell spills, so Phase 3 (#7676) does not run.
+
+**Phase 2** (#7675, copy bound bones only). The same `renderer-stepped`
+runs, before (`3d8350fd8`) and after, in one session on one host: the copy
+moves exactly the bound bones, so it falls by the before build's
+copied-set padding on every cell.
+
+| Cell | Copy before | Copy after | Fall |
+|---|---:|---:|---:|
+| FNV `FreesideAtomicWrangler` | 681 984 B | 57 216 B | 91.6 % |
+| FO3 `MegatonPlayerHouse` | 27 648 B | 2 176 B | 92.1 % |
+| Oblivion `ICMarketDistrictTheGildedCarafe` | 92 160 B | 6 464 B | 93.0 % |
+| Skyrim SE `WhiterunDragonsreach` | 267 264 B | 12 096 B | 95.5 % |
+| FO4 `InstituteBioScience` | 718 848 B | 75 200 B | 89.5 % |

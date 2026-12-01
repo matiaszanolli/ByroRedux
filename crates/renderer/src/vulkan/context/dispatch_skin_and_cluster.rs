@@ -35,6 +35,7 @@ impl VulkanContext {
             draw_commands,
             bone_world,
             skin_offsets,
+            skin_slot_bound_bones,
             bind_inverse_pending_uploads,
             pose_dirty,
             ..
@@ -66,11 +67,22 @@ impl VulkanContext {
         // memcpy + device copy would just rewrite identical bytes.
         self.skin.bone_world_copy_frame = None;
         if !skip_skin_gpu_refresh {
+            // BPP-UPL-004 — a slot assigned this frame owes its padding an
+            // identity seed in every frame-in-flight device buffer.
+            self.scene_buffers.queue_bone_world_padding_seeds(
+                bind_inverse_pending_uploads.iter().map(|(slot, _)| *slot),
+            );
             let dirty_slot_offsets = pose_dirty
                 .iter()
                 .filter_map(|entity| skin_offsets.get(entity).copied());
             self.scene_buffers
-                .upload_bone_worlds(&self.device, frame, bone_world, dirty_slot_offsets)
+                .upload_bone_worlds(
+                    &self.device,
+                    frame,
+                    bone_world,
+                    dirty_slot_offsets,
+                    skin_slot_bound_bones,
+                )
                 .unwrap_or_else(|e| log::warn!("Failed to upload bone_world: {e}"));
             self.skin.bone_world_copy_frame = Some(frame);
         }
@@ -190,9 +202,17 @@ impl VulkanContext {
             let mut palette_plan = std::mem::take(&mut self.scratch.palette_plan_scratch);
             super::super::skin_compute::plan_palette_dispatch(
                 self.scene_buffers.palette_dirty_bone_ranges(frame).chain(
-                    pending_slots
-                        .iter()
-                        .map(|&slot| (slot * stride, (slot + 1) * stride)),
+                    pending_slots.iter().map(|&slot| {
+                        // BPP-UPL-003 — a first-sight slot recomputes the
+                        // bones its entity binds, not the whole stride. An
+                        // entity that reported no bones keeps the stride.
+                        let bound = skin_slot_bound_bones
+                            .get(slot as usize)
+                            .copied()
+                            .filter(|&bones| bones > 0)
+                            .map_or(stride, |bones| u32::from(bones).min(stride));
+                        (slot * stride, slot * stride + bound)
+                    }),
                 ),
                 bone_count,
                 &mut palette_plan,

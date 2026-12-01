@@ -1,6 +1,7 @@
 # Bone-Palette Packing — Product Requirements
 
-**Status**: ACTIVE (2026-12-01). Revision 5 files the tracking issues.
+**Status**: ACTIVE (2026-12-01). Revision 6 clarifies BPP-UPL-003 and
+BPP-UPL-004 for Phase 2. Revision 5 files the tracking issues.
 Revision 4 records the owner's
 approval; revision 3 recorded the answers to Q1–Q3 and folded them into
 the requirements, and revision 2 folded in review round 1 on the first
@@ -195,7 +196,7 @@ rises, as at HEAD. What changes is the cause the report names (BPP-TEL-002).
   entity's bound bones and no identity padding. Today it pads to 144
   (`app_frame.rs:1848-1860`).
 - **BPP-UPL-003.** The palette dispatch for a first-sight entity MUST
-  cover its span, not a 144-bone stride. Today it covers the stride
+  cover its bound bones, not a 144-bone stride. Today it covers the stride
   (`dispatch_skin_and_cluster.rs:186-193`).
 - **BPP-UPL-004.** Before a span is first read, its padding MUST hold
   identity in `bind_inverses_persistent` and in the device `bone_world`
@@ -455,3 +456,4 @@ size classes holds to within 10 %.
 | 3 | 2026-12-01 | Owner's answers to Q1–Q3 recorded (size classes; keep the bone budget, raise capacity; measured gate) and folded into BPP-G-003/004, BPP-ALLOC-001/004/005/007, §6, §7.2 and §9 | — |
 | 4 | 2026-12-01 | PROPOSED → APPROVED | owner: approved |
 | 5 | 2026-12-01 | APPROVED → ACTIVE: tracking issues filed (#7672 (parent). Phases: #7673 (0), #7674 (1), #7675 (2), #7676 (3)), each with acceptance criteria citing BPP IDs | — |
+| 6 | 2026-12-01 | BPP-UPL-003 reads "its bound bones": in Phase 2 a span is still the 144-bone slot, so "its span" named the stride it meant to exclude. BPP-UPL-004's identity comes from slot 0 of `bind_inverses_persistent` by a device-side copy, so BPP-UPL-002's upload carries no padding (owner's choice in #7675; wording only, no promise change) | — |

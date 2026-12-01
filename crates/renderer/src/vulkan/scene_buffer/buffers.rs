@@ -149,6 +149,28 @@ pub struct SceneBuffers {
     /// marks a slot pending; the low `MAX_FRAMES_IN_FLIGHT` bits record which
     /// per-frame device buffers have received the current pose.
     pub(super) bone_world_slot_states: Vec<u8>,
+    /// Bones each palette slot's entity binds, indexed by slot ID: the copy of
+    /// `SkinSlotPool::slot_bound_bones` that [`Self::upload_bone_worlds`] took
+    /// this frame. The staging copy moves this many bones of a dirty slot, not
+    /// the whole `MAX_BONES_PER_MESH` stride (BPP-UPL-001). Slot 0 is the
+    /// reserved identity and always moves its full stride.
+    pub(super) bone_world_slot_bound: Vec<u16>,
+    /// Per-slot identity-padding seed state: bit `f` set means frame-in-flight
+    /// `f`'s device `bone_world` buffer has not yet had this slot's padding
+    /// (`[bound, MAX_BONES_PER_MESH)`) set to identity since the slot was last
+    /// assigned. Raised by [`Self::queue_bone_world_padding_seeds`], cleared
+    /// by [`Self::promote_bone_world_writes`] once the seeding copy is
+    /// submitted (BPP-UPL-004).
+    pub(super) bone_world_seed_states: Vec<u8>,
+    /// Per frame-in-flight: the identity-padding copies `record_bone_world_copy`
+    /// recorded, and the slots they cover. Held until the submit succeeds
+    /// (same latch as `bone_world_pending_promotion`, #3991).
+    pub(super) bone_world_seed_regions: Vec<Vec<vk::BufferCopy>>,
+    pub(super) bone_world_seed_slots: Vec<Vec<u32>>,
+    /// Bound-bone count of each first-sight bind-inverse upload staged this
+    /// frame, parallel to the `pending` list `upload_pending_bind_inverses`
+    /// took. `record_pending_bind_inverse_copies` sizes its copies from it.
+    pub(super) bind_inverse_upload_lens: Vec<u16>,
     /// One SSBO per frame-in-flight (per-instance data for instanced drawing).
     /// Each entry contains model matrix + texture index + bone offset.
     pub(super) instance_buffers: Vec<GpuBuffer>,
@@ -770,11 +792,16 @@ fn allocate_scene_render_buffers(
     // offset every frame thereafter. Replaces the M29.5 per-frame
     // host→device upload of NIF-static data, which grew with the
     // skinned high-water mark up to this 12.6 MB buffer every frame.
+    // TRANSFER_SRC: its slot 0 holds `MAX_BONES_PER_MESH` identity matrices
+    // (`seed_persistent_bind_inverses_identity`), the source of every
+    // identity-padding copy (BPP-UPL-004).
     let bind_inverses_persistent = GpuBuffer::create_device_local_uninit(
         device,
         allocator,
         bone_buf_size,
-        vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+        vk::BufferUsageFlags::STORAGE_BUFFER
+            | vk::BufferUsageFlags::TRANSFER_DST
+            | vk::BufferUsageFlags::TRANSFER_SRC,
     )?;
     // M29.6 — small (relative to `bind_inverses_persistent`) HOST_VISIBLE
     // staging that holds up to MAX_PENDING_BIND_INVERSE_UPLOADS_PER_FRAME ×
@@ -1139,6 +1166,10 @@ impl SceneBuffers {
         let bone_world_copy_regions = (0..MAX_FRAMES_IN_FLIGHT).map(|_| Vec::new()).collect();
         let bone_world_pending_promotion = vec![0usize; MAX_FRAMES_IN_FLIGHT];
         let bone_world_dispatch_bytes = vec![0; MAX_FRAMES_IN_FLIGHT];
+        let bone_world_slot_bound = vec![0u16; MAX_TOTAL_BONES / MAX_BONES_PER_MESH];
+        let bone_world_seed_states = vec![0u8; MAX_TOTAL_BONES / MAX_BONES_PER_MESH];
+        let bone_world_seed_regions = (0..MAX_FRAMES_IN_FLIGHT).map(|_| Vec::new()).collect();
+        let bone_world_seed_slots = (0..MAX_FRAMES_IN_FLIGHT).map(|_| Vec::new()).collect();
         let mut bone_world_slot_states = vec![0; MAX_TOTAL_BONES / MAX_BONES_PER_MESH];
         // Slot 0 is the global identity fallback and is never present in
         // `pose_dirty` (the pool reserves it), so explicitly seed it as
@@ -1159,6 +1190,11 @@ impl SceneBuffers {
             bone_world_pending_promotion,
             bone_world_dispatch_bytes,
             bone_world_slot_states,
+            bone_world_slot_bound,
+            bone_world_seed_states,
+            bone_world_seed_regions,
+            bone_world_seed_slots,
+            bind_inverse_upload_lens: Vec::new(),
             instance_buffers: bufs.instance_buffers,
             previous_model_buffers: bufs.previous_model_buffers,
             instance_capacity: [INITIAL_INSTANCE_CAPACITY; MAX_FRAMES_IN_FLIGHT],

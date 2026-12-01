@@ -271,6 +271,14 @@ impl SkinSlotPool {
         }
     }
 
+    /// Bones each slot's entity binds, indexed by slot ID (`0` for slot 0, a
+    /// free slot, or an entity that has not reported yet). The renderer sizes
+    /// the per-frame `bone_world` copy and the first-sight palette range from
+    /// it (bone-palette packing PRD, BPP-UPL-001 / -003).
+    pub fn slot_bound_bones(&self) -> &[u16] {
+        &self.slot_bound_bones
+    }
+
     /// Σ bound bones over the resident entities (BPP-TEL-001).
     pub fn live_bound_bones(&self) -> u32 {
         self.entity_to_slot
@@ -1204,6 +1212,23 @@ mod skin_slot_pool_tests {
         assert_eq!(pool.span_at(slot * stride), Some((7, stride)));
         assert_eq!(pool.span_at(slot * stride + 1), None);
         assert_eq!(pool.span_at(3 * stride), None, "past the last slot");
+    }
+
+    #[test]
+    fn slot_bound_bones_table_tracks_set_and_sweep() {
+        let mut pool = SkinSlotPool::new(3);
+        let slot = pool.allocate(10, 1).unwrap() as usize;
+        assert_eq!(pool.slot_bound_bones().len(), 4, "slot 0 plus three slots");
+        assert_eq!(pool.slot_bound_bones()[slot], 0, "unreported until set");
+        pool.set_bound_bones(10, 17);
+        assert_eq!(pool.slot_bound_bones()[slot], 17);
+        assert_eq!(
+            pool.slot_bound_bones()[0],
+            0,
+            "slot 0 never carries a count"
+        );
+        pool.sweep(10, 3);
+        assert_eq!(pool.slot_bound_bones()[slot], 0);
     }
 
     #[test]
