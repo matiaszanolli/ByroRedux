@@ -9,7 +9,7 @@
 //!
 //! See M46.0 / #561 / #445 for the multi-plugin landing.
 
-use crate::asset_provider::{extract_first, Archive};
+use crate::asset_provider::{extract_first, loose_dirs, loose_matches, Archive, LayeredSources};
 use byroredux_core::ecs::Resource;
 use byroredux_core::form_id::{FormIdPair, PluginId, ENGINE_PLUGIN_ID};
 use byroredux_plugin::esm;
@@ -635,6 +635,7 @@ fn load_string_tables<F>(
     localized: bool,
     plugin_path: &str,
     language: &str,
+    loose: &HashMap<String, PathBuf>,
     read_archive: &mut F,
 ) -> Option<esm::StringTableSet>
 where
@@ -644,10 +645,12 @@ where
         return None;
     }
     let plugin_path_ref = Path::new(plugin_path);
-    let tables =
-        esm::StringTableSet::load_with_archive(plugin_path_ref, language, |relative_path| {
-            read_archive(plugin_path_ref, relative_path)
-        });
+    let tables = esm::StringTableSet::load_with_sources(
+        plugin_path_ref,
+        language,
+        |name| loose.get(&byroredux_bsa::normalize_path(name)).cloned(),
+        |relative_path| read_archive(plugin_path_ref, relative_path),
+    );
     // #4073 (ESM-2026-09-09-D6-02) — a plugin that resolves ZERO string
     // tables (loose miss, then archive miss, on all three extensions) is
     // otherwise silent: `load_file`'s absent-file arm doesn't log (only a
@@ -662,18 +665,44 @@ where
         log::warn!(
             "{plugin_path}: localized plugin resolved NO string tables for language \
              `{language}` (looked for .STRINGS/.DLSTRINGS/.ILSTRINGS as loose files under \
-             Strings/, then in archives) — every lstring field will read as a \
+             Strings/ in the mod roots and beside the plugin, then in the session's and nearby \
+             archives) — every lstring field will read as a \
              `<lstring 0x…>` placeholder"
         );
     }
     Some(tables)
 }
 
-/// Lazily opened archive set used only for localized companion strings.
-/// The plugin crate remains archive-agnostic; this engine boundary owns
-/// BSA/BA2 discovery and extraction.
+/// The loose string tables of the profile's loose directories, by case-folded file name: each `Strings/` file once,
+/// from the highest-priority directory that has it, whatever plugin it is for (#7618). `loose_roots` is lowest
+/// priority first, as [`loose_dirs`] gives it, so a translation root's table replaces the one another root ships with
+/// its plugin. Listed once per parse: `strings` is not a loose asset root, and a lookup per table and per plugin
+/// would list every root again (LMC-PERF-001).
+fn loose_string_tables(loose_roots: &[PathBuf]) -> HashMap<String, PathBuf> {
+    let mut tables = HashMap::new();
+    for folder in loose_roots.iter().flat_map(|root| loose_matches(root, "strings")) {
+        let mut files: Vec<PathBuf> =
+            std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        files.sort();
+        for file in files.into_iter().filter(|file| file.is_file()) {
+            if let Some(name) = file.file_name() {
+                tables.insert(byroredux_bsa::normalize_path(&name.to_string_lossy()), file);
+            }
+        }
+    }
+    tables
+}
+
+/// The archives localized companion strings are read from when no loose file serves a table. The plugin crate remains
+/// archive-agnostic; this engine boundary owns BSA/BA2 precedence, discovery and extraction. The session's `--bsa`
+/// archives come first, the last listed winning (a profile's paired and Creation Club archives follow the listed ones,
+/// #7618), then what [`discover`](Self::discover) finds near the plugin.
 #[derive(Default)]
 struct ArchiveStringSource {
+    /// The session's args: its archive flags and, for `Data`, its loose directories.
+    args: Vec<String>,
+    /// The `--bsa` archives, opened at the first table no loose file serves.
+    session: Option<LayeredSources>,
     by_plugin: HashMap<PathBuf, Vec<Archive>>,
 }
 
@@ -695,27 +724,47 @@ fn strings_archive_directory(plugin_path: &Path) -> &Path {
 }
 
 impl ArchiveStringSource {
+    fn for_args(args: Vec<String>) -> Self {
+        Self { args, ..Self::default() }
+    }
+
     fn read(&mut self, plugin_path: &Path, relative_path: &str) -> Option<Vec<u8>> {
+        let session = self
+            .session
+            .get_or_insert_with(|| LayeredSources::over(Vec::new(), &self.args, &[], &["--bsa"]));
+        if let Some(table) = session.extract(relative_path) {
+            return Some(table);
+        }
         let archives = self
             .by_plugin
             .entry(plugin_path.to_path_buf())
-            .or_insert_with(|| Self::discover(plugin_path));
+            .or_insert_with(|| Self::discover(plugin_path, loose_dirs(&self.args).first().map(PathBuf::as_path)));
         extract_first(archives.iter(), relative_path)
     }
 
-    fn discover(plugin_path: &Path) -> Vec<Archive> {
-        let directory = strings_archive_directory(plugin_path);
+    /// The plugin's own string archives and the shared ones, in the plugin's directory and then in `data_dir`, the
+    /// game's `Data`: a master a mod root replaces (a cleaned DLC) keeps its text in `Data`'s shared archive, which
+    /// nothing pairs with it.
+    fn discover(plugin_path: &Path, data_dir: Option<&Path>) -> Vec<Archive> {
+        let own = strings_archive_directory(plugin_path);
+        let canonical = |dir: &Path| std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let data_dir = data_dir.filter(|dir| canonical(dir) != canonical(own));
         let plugin_stem = plugin_path
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy()
             .to_ascii_lowercase();
-        let mut candidates: Vec<(u8, PathBuf)> = std::fs::read_dir(directory)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path();
+        let mut candidates: Vec<(u8, usize, PathBuf)> = std::iter::once(own)
+            .chain(data_dir)
+            .enumerate()
+            .flat_map(|(nearness, directory)| {
+                std::fs::read_dir(directory)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(move |entry| (nearness, entry.path()))
+            })
+            .filter_map(|(nearness, path)| {
                 let extension = path.extension()?.to_string_lossy();
                 if !extension.eq_ignore_ascii_case("bsa") && !extension.eq_ignore_ascii_case("ba2")
                 {
@@ -733,16 +782,14 @@ impl ArchiveStringSource {
                     || stem.ends_with(" - localization")
                     || stem.ends_with(" - strings");
                 (plugin_archive || shared_archive)
-                    .then_some((if plugin_archive { 0 } else { 1 }, path))
+                    .then_some((if plugin_archive { 0 } else { 1 }, nearness, path))
             })
             .collect();
-        candidates.sort_by(|(priority_a, path_a), (priority_b, path_b)| {
-            priority_a.cmp(priority_b).then_with(|| path_a.cmp(path_b))
-        });
+        candidates.sort();
         candidates
             .into_iter()
-            .filter_map(|(_, path)| match Archive::open(&path.to_string_lossy()) {
-                Ok(archive) => Some(archive),
+            .filter_map(|(_, _, path)| match Archive::open_shared(&path.to_string_lossy()) {
+                Ok((archive, _)) => Some(archive),
                 Err(error) => {
                     log::warn!("failed to open localized-strings archive: {error}");
                     None
@@ -777,7 +824,7 @@ pub(crate) fn parse_record_indexes_in_load_order_with_policy(
     plugin_paths: &[&str],
     policy: esm::records::list_merge::MergePolicy,
 ) -> anyhow::Result<(esm::records::EsmIndex, LoadOrder)> {
-    let mut archive_source = ArchiveStringSource::default();
+    let mut archive_source = ArchiveStringSource::for_args(crate::cli_args::effective_args());
     parse_record_indexes_in_load_order_with_archive(
         plugin_paths,
         |plugin_path, relative_path| archive_source.read(plugin_path, relative_path),
@@ -956,6 +1003,8 @@ where
     }
     // #1553 — companion `.STRINGS` language. Read once outside the loop.
     let strings_language = strings_language();
+    // #7618 — a mod root's loose string tables serve whichever plugin they are named for.
+    let loose_tables = loose_string_tables(&loose_dirs(&crate::cli_args::effective_args()));
     // M48 GUI-FONT-002 / -004 — the same language picks the Scaleform font configuration and the
     // translation table.
     byroredux_ui::set_text_languages(byroredux_plugin::esm::strings_table::language_candidates(&strings_language));
@@ -1062,8 +1111,13 @@ where
             // instead of `<lstring 0xNNNNNNNN>`. The RAII guard installs them
             // on the walking thread for exactly this plugin's walk, so each
             // plugin sees only its own tables.
-            let tables =
-                load_string_tables(header.localized, path, &strings_language, &mut read_archive);
+            let tables = load_string_tables(
+                header.localized,
+                path,
+                &strings_language,
+                &loose_tables,
+                &mut read_archive,
+            );
             let walk_plugin = move || {
                 let started = std::time::Instant::now();
                 let _strings_guard = tables.map(esm::StringsTableGuard::new);
@@ -2348,6 +2402,90 @@ fn string_archive_discovery_treats_a_bare_plugin_name_as_the_cwd() {
     let read = std::fs::read_dir(strings_archive_directory(Path::new("Cargo.toml")))
         .expect("the cwd fallback must be a readable directory");
     assert!(read.count() > 0, "the cwd fallback must list the cwd");
+}
+
+/// #7618 — a profile's string tables reach a localized plugin from wherever the profile serves them: loose files of
+/// any mod root (the highest winning, whatever the plugin's own directory ships), then the session's `--bsa` archives
+/// (the last listed winning), then the archives found near the plugin, `Data`'s shared ones included.
+#[test]
+fn a_localized_plugins_tables_come_from_the_whole_profile() {
+    use crate::asset_provider::tests::write_ba2;
+    /// A `.STRINGS` file holding the one entry `1 -> text`.
+    fn table(text: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        for word in [1u32, text.len() as u32 + 1, 1, 0] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out.extend_from_slice(text.as_bytes());
+        out.push(0);
+        out
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = |name: &str| {
+        let dir = tmp.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    };
+    let loose_file = |root: &Path, relative: &str, text: &str| {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, table(text)).unwrap();
+    };
+    let archive = |path: PathBuf, entries: &[(&str, &str)]| {
+        let tables: Vec<(&str, Vec<u8>)> = entries.iter().map(|&(name, text)| (name, table(text))).collect();
+        let entries: Vec<(&str, &[u8], bool)> = tables.iter().map(|(name, bytes)| (*name, &bytes[..], false)).collect();
+        write_ba2(&path, &entries);
+        path.to_string_lossy().into_owned()
+    };
+    let (data, original, translation, cleaned) = (dir("Data"), dir("original"), dir("translation"), dir("cleaned"));
+    loose_file(&original, "Strings/Mod_english.STRINGS", "Original");
+    loose_file(&translation, "strings/mod_english.strings", "Translated");
+    loose_file(&translation, "STRINGS/Other_english.STRINGS", "Translated other");
+    loose_file(&data, "Strings/Loose_english.STRINGS", "Loose");
+    let first = archive(
+        tmp.path().join("first.ba2"),
+        &[(r"strings\packed_english.strings", "First"), (r"strings\loose_english.strings", "Packed")],
+    );
+    let last = archive(
+        tmp.path().join("last.ba2"),
+        &[(r"strings\packed_english.strings", "Last"), (r"strings\dawn_english.strings", "Session")],
+    );
+    archive(
+        data.join("Game - Interface.ba2"),
+        &[(r"strings\dawn_english.strings", "Shared"), (r"strings\dusk_english.strings", "Shared dusk")],
+    );
+
+    let resolve = |roots: &[&PathBuf], plugin: PathBuf| {
+        let mut args: Vec<String> = Vec::new();
+        for root in roots {
+            args.extend(["--loose-root".to_owned(), root.to_string_lossy().into_owned()]);
+        }
+        for path in [&first, &last] {
+            args.extend(["--bsa".to_owned(), path.clone()]);
+        }
+        let loose = loose_string_tables(&loose_dirs(&args));
+        let mut source = ArchiveStringSource::for_args(args);
+        let tables = load_string_tables(true, plugin.to_str().unwrap(), "english", &loose, &mut |plugin, path| {
+            source.read(plugin, path)
+        });
+        tables.and_then(|tables| tables.resolve(1).map(str::to_owned))
+    };
+    let all = [&data, &original, &translation];
+    let some = |text: &str| Some(text.to_owned());
+
+    // A translation root replaces the table beside the plugin, and serves a plugin it does not ship.
+    assert_eq!(resolve(&all, original.join("Mod.esp")), some("Translated"));
+    assert_eq!(resolve(&all, original.join("Other.esp")), some("Translated other"));
+    // A root that replaces only the plugin keeps the lower root's loose table.
+    assert_eq!(resolve(&[&data, &original], cleaned.join("Mod.esp")), some("Original"));
+    // `Data`'s loose table serves a plugin in another root, ahead of any archive.
+    assert_eq!(resolve(&all, cleaned.join("Loose.esp")), some("Loose"));
+    // A table only the session's archives hold, the last listed winning.
+    assert_eq!(resolve(&all, original.join("Packed.esp")), some("Last"));
+    // A session archive outranks the shared one in `Data`, which still serves a plugin outside `Data` otherwise.
+    assert_eq!(resolve(&all, cleaned.join("Dawn.esp")), some("Session"));
+    assert_eq!(resolve(&all, cleaned.join("Dusk.esp")), some("Shared dusk"));
+    assert_eq!(resolve(&all, cleaned.join("Absent.esp")), None);
 }
 
 /// #6123 — the memo that keeps a door transition from re-parsing the load

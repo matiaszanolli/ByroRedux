@@ -91,6 +91,14 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    place and its flags. What each plugin brought is logged and shown by `plugins.activation` and `--plugin-report`:
    `DeadMoney.esm pairs DeadMoney - Main.bsa, DeadMoney - Sounds.bsa`.
 
+   **Localized string tables (#7618)** are found across the whole profile, not only beside the plugin. For each table
+   name (`<plugin>_<language>.STRINGS` and its two siblings) the first of these serves: a loose `Strings/` file in the
+   mod roots, the higher root winning, whether or not that root ships the plugin (a translation root); a loose file
+   beside a plugin that lies outside every root; the session's `--bsa` archives, paired ones included, the last listed
+   winning; then the string, interface and localization archives found by name in the plugin's directory and in `Data`
+   (a DLC master that a mod root replaces keeps its text in `Data`'s shared interface archive, which no plugin pairs
+   with). Each language spelling (`_english`, `_en`) runs through that order before the next is tried.
+
 6. **Records with lists merge (LMC-REC-003).** Under the session's record policy, `--merge-policy merge` (the default,
    per the PRD's decision Q2) or `legacy`, the fold combines independent overrides of a record with lists (the levelled
    lists `LVLI`, `LVLN`, `LVLC`, `LVSP`, form lists `FLST`, outfits `OTFT`, containers `CONT`; actors `NPC_` and `CREA`:

@@ -5,11 +5,12 @@
 //! replacement (U5) or HUD texture therefore never reached the screen. A [`LayeredSources`] resolves a path through
 //! the tiers the other asset providers layer, highest priority first: each root's loose files (the last mod root
 //! first; a loose file beats any archive), then the session's archives under the given flags with the last listed
-//! winning (plugin-paired mod archives come after the game's own, #3637), then the base archives.
+//! winning (plugin-paired mod archives come after the game's own, #3637), then the base archives. A localized
+//! plugin's string tables take the same archive order (#7618).
 
 use super::archive::{open_loose_tiers, Archive};
 
-/// Sources a UI path resolves through, highest priority first.
+/// Sources a path resolves through, highest priority first.
 pub(crate) struct LayeredSources {
     tiers: Vec<Archive>,
 }
@@ -35,7 +36,7 @@ impl LayeredSources {
             }
             match Archive::open_shared(path) {
                 Ok((archive, _)) => tiers.push(archive),
-                Err(error) => log::warn!("UI sources: {path}: {error}"),
+                Err(error) => log::warn!("layered sources: {path}: {error}"),
             }
         }
         tiers.extend(base.into_iter().rev());

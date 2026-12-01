@@ -387,8 +387,22 @@ impl StringTableSet {
     /// `strings\Skyrim_english.STRINGS`. A loose file always wins, matching
     /// Bethesda's override order; the callback is consulted only when that
     /// loose file is absent.
-    pub fn load_with_archive<F>(plugin_path: &Path, language: &str, mut read_archive: F) -> Self
+    pub fn load_with_archive<F>(plugin_path: &Path, language: &str, read_archive: F) -> Self
     where
+        F: FnMut(&str) -> Option<Vec<u8>>,
+    {
+        Self::load_with_sources(plugin_path, language, |_| None, read_archive)
+    }
+
+    /// [`load_with_archive`](Self::load_with_archive) with loose files that outrank the plugin's own directory.
+    ///
+    /// `find_loose` receives a table's file name (`Skyrim_english.STRINGS`) and answers the loose file the caller's
+    /// profile serves for it: a mod root's `Strings/` file, which the games see in the same `Data` as the plugin,
+    /// whichever directory the plugin file came from (#7618). Without one, the file beside the plugin serves, then
+    /// `read_archive`.
+    pub fn load_with_sources<L, F>(plugin_path: &Path, language: &str, mut find_loose: L, mut read_archive: F) -> Self
+    where
+        L: FnMut(&str) -> Option<std::path::PathBuf>,
         F: FnMut(&str) -> Option<Vec<u8>>,
     {
         let stem = plugin_path
@@ -443,7 +457,7 @@ impl StringTableSet {
         let mut load_file = |ext: &str, has_prefix: bool| -> Option<StringsTable> {
             for candidate in &candidates {
                 let name = format!("{stem}_{candidate}.{ext}");
-                let (data, source) = match loose_candidate(&name) {
+                let (data, source) = match find_loose(&name).or_else(|| loose_candidate(&name)) {
                     Some(path) => match std::fs::read(&path) {
                         Ok(data) => (data, path.display().to_string()),
                         Err(_) => {
@@ -719,6 +733,30 @@ mod tests {
 
         assert_eq!(set.resolve(0x0001), Some("Loose Sword"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #7618 — the caller's loose file outranks the one beside the plugin, which outranks the archive; a name the
+    /// caller has no file for falls to the lower two.
+    #[test]
+    fn a_callers_loose_table_outranks_the_one_beside_the_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (own, other) = (tmp.path().join("own/Strings"), tmp.path().join("other"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(own.join("Mod_english.STRINGS"), build_strings_file(&[(1, "Own")], false)).unwrap();
+        std::fs::write(own.join("Mod_english.DLSTRINGS"), build_strings_file(&[(2, "Own lore")], true)).unwrap();
+        let translated = other.join("translated");
+        std::fs::write(&translated, build_strings_file(&[(1, "Translated")], false)).unwrap();
+
+        let set = StringTableSet::load_with_sources(
+            &tmp.path().join("own/Mod.esp"),
+            "english",
+            |name| (name == "Mod_english.STRINGS").then(|| translated.clone()),
+            |_| Some(build_strings_file(&[(1, "Packed")], false)),
+        );
+
+        assert_eq!(set.resolve(1), Some("Translated"));
+        assert_eq!(set.resolve_in(StringsFile::DlStrings, 2), Some("Own lore"));
     }
 
     #[test]
