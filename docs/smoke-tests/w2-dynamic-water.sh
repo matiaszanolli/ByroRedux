@@ -22,8 +22,79 @@
 # `fixtures/<game>.env` (the `W2_*` block). A fixture without one SKIPs (77).
 #
 #   docs/smoke-tests/w2-dynamic-water.sh fnv
+#   docs/smoke-tests/w2-dynamic-water.sh --self-test   # hold decision only, no engine or game data
 
 set -euo pipefail
+
+# ── the float and hold decisions, over one sample ────────────────────────
+# SAMPLE_BODIES holds one `entity depth fraction` row per wet body.
+numeric() { [[ "$1" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; }
+
+# Every listed body sits in the band. It says nothing about which bodies are
+# listed: an empty sample passes.
+in_band() {
+    local entity depth fraction ok=1
+    while read -r entity depth fraction; do
+        [[ -n "$entity" ]] || continue
+        numeric "$depth" && numeric "$fraction" || return 1
+        awk -v f="$fraction" -v d="$depth" -v lo="$W2_FRACTION_MIN" -v hi="$W2_FRACTION_MAX" -v md="$W2_MAX_SURFACE_DEPTH" \
+            'BEGIN { exit !(f >= lo && f <= hi && d >= 0 && d <= md) }' || ok=0
+    done <<<"$SAMPLE_BODIES"
+    (( ok == 1 ))
+}
+
+# The observe loop's verdict on one sample, given the entity ids that passed
+# the float check: prints why the hold broke, or nothing. A body that leaves
+# the water reads `material=none` (and a despawned one has no row), so it
+# drops out of the sample: each settled id must still be listed (#7570).
+hold_violation() {
+    local id missing=""
+    if [[ -z "$1" ]]; then
+        echo "no settled float was recorded to hold"
+        return 0
+    fi
+    for id in $1; do
+        awk -v id="$id" '$1 == id { found = 1 } END { exit !found }' <<<"$SAMPLE_BODIES" \
+            || missing+=" $id"
+    done
+    if [[ -n "$missing" ]]; then
+        echo "settled float(s)$missing no longer in the fixture water while observed"
+    elif ! in_band; then
+        echo "a floating body left the equilibrium band while observed"
+    fi
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+    W2_FRACTION_MIN=0.35 W2_FRACTION_MAX=0.85 W2_MAX_SURFACE_DEPTH=40
+    fails=0
+    check() {
+        local want="$1" name="$2" settled="$3" got=held
+        SAMPLE_BODIES="$4"
+        [[ -z "$(hold_violation "$settled")" ]] || got=broken
+        if [[ "$got" != "$want" ]]; then
+            echo "  self-test FAIL: $name = $got, want $want"
+            fails=1
+        else
+            echo "  ok: $name = $got"
+        fi
+    }
+    a="11 12.5 0.600" b="12 9.0 0.550"
+    check held "both-floats" $'11\n12' "$a"$'\n'"$b"
+    check held "late-arrival-in-band" $'11\n12' "$a"$'\n'"$b"$'\n13 10.0 0.600'
+    check broken "empty-sample" $'11\n12' ""
+    check broken "one-float-gone" $'11\n12' "$a"
+    check broken "float-replaced" $'11\n12' "$a"$'\n13 10.0 0.600'
+    check broken "id-prefix-is-not-the-id" $'1\n12' "$a"$'\n'"$b"
+    check broken "float-too-deep" $'11\n12' "$a"$'\n12 90.0 0.550'
+    check broken "fraction-out-of-band" $'11\n12' "$a"$'\n12 9.0 0.950'
+    check broken "nothing-settled" "" "$a"
+    if (( fails != 0 )); then
+        echo "smoke[w2-dynamic-water]: --self-test FAILED"
+        exit 1
+    fi
+    echo "smoke[w2-dynamic-water]: --self-test PASS"
+    exit 0
+fi
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fixture.sh"
 smoke_load_fixture w2-dynamic-water "$@"
@@ -108,8 +179,6 @@ sample() {
     SAMPLE_AWAKE="$(sed 's/\\n/\n/g' "$stats" | sed -nE 's/.*awake dynamic=([0-9]+).*/\1/p' | head -1)"
 }
 
-numeric() { [[ "$1" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; }
-
 cd "$ROOT_DIR"
 echo "================================================================"
 echo "  smoke[w2-dynamic-water]: $FIXTURE_LABEL -- $W2_HEADLINE"
@@ -154,16 +223,6 @@ done
 pass "$count authored dynamic bodies are in water $W2_WATER_SOURCE (WaterContact published)"
 
 # ── float: every body reaches the buoyancy equilibrium band ──────────────
-in_band() {
-    local line entity depth fraction ok=1
-    while read -r entity depth fraction; do
-        [[ -n "$entity" ]] || continue
-        numeric "$depth" && numeric "$fraction" || return 1
-        awk -v f="$fraction" -v d="$depth" -v lo="$W2_FRACTION_MIN" -v hi="$W2_FRACTION_MAX" -v md="$W2_MAX_SURFACE_DEPTH" \
-            'BEGIN { exit !(f >= lo && f <= hi && d >= 0 && d <= md) }' || ok=0
-    done <<<"$SAMPLE_BODIES"
-    (( ok == 1 ))
-}
 deadline=$(( $(date +%s) + W2_SETTLE_SECONDS ))
 until sample && (( $(printf '%s\n' "$SAMPLE_BODIES" | grep -c .) >= W2_MIN_BODIES )) && in_band; do
     (( $(date +%s) < deadline )) || {
@@ -173,6 +232,7 @@ until sample && (( $(printf '%s\n' "$SAMPLE_BODIES" | grep -c .) >= W2_MIN_BODIE
     kill -0 "$engine_pid" 2>/dev/null || fail "engine exited while the bodies were settling"
     sleep 1
 done
+settled_ids="$(awk 'NF { print $1 }' <<<"$SAMPLE_BODIES")"
 pass "every body floats at the equilibrium (fraction in [$W2_FRACTION_MIN, $W2_FRACTION_MAX], depth <= $W2_MAX_SURFACE_DEPTH)"
 
 # ── stay: no sinking, no launch, no pinned-awake world ───────────────────
@@ -181,9 +241,10 @@ samples=0
 max_awake=0
 while (( $(date +%s) < observe_until )); do
     sample || fail "the physics sink could not be read while observing"
-    in_band || {
+    violation="$(hold_violation "$settled_ids")"
+    [[ -z "$violation" ]] || {
         printf '%s\n' "$SAMPLE_BODIES"
-        fail "a floating body left the equilibrium band while observed"
+        fail "$violation"
     }
     numeric "$SAMPLE_AWAKE" || fail "phys.stats did not report an awake dynamic count"
     wet="$(printf '%s\n' "$SAMPLE_BODIES" | grep -c . || true)"

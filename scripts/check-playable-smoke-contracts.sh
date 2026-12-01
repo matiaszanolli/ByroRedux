@@ -298,6 +298,14 @@ grep -Fq 'check reject fo4 1 3 "7,2/8,2"' "$EXTERIORS_SMOKE" \
 grep -Fq 'check3 reject fo3 6 161 "$megaton_pairs;2,-7/3,-7"' "$EXTERIORS_SMOKE" \
     || fail "m-exteriors.sh --self-test no longer covers a new pair beside MegatonWorld's"
 
+# #7570 — the W2 hold phase passed when a settled float left the water, since its
+# row then drops out of the sample. Run the gate's hold-decision self-test.
+W2_SMOKE="$ROOT_DIR/docs/smoke-tests/w2-dynamic-water.sh"
+bash "$W2_SMOKE" --self-test > /dev/null \
+    || fail "w2-dynamic-water.sh --self-test failed (hold decision)"
+grep -Fq 'check broken "one-float-gone"' "$W2_SMOKE" \
+    || fail "w2-dynamic-water.sh --self-test no longer covers a float that left the sample"
+
 # EXT-D7-2026-09-21-01 / #4730 — every gate the workflow dispatches must
 # resolve to a real script. The m-exteriors arm passed `m-exteriors.sh`
 # into run_gate, which appends `.sh` itself, so CI executed
