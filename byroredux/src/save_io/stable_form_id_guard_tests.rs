@@ -12,7 +12,7 @@ use std::collections::HashMap;
 /// Columns whose FormIDs are written as stable identities (adapters, wire types or codecs).
 const STABLE: &[&str] = &[
     "Inventory", "EquippedWeapon", "EquippedAmmo", "Perks", "FactionReputation", "CharacterIdentity", "SpellList",
-    "ReadiedSpell", "ScriptPackage", "SpeakingLine", "ActorCinematicState", "HorseTetherState", "ScriptVariables",
+    "ReadiedSpell", "ScriptPackage", "SpeakingLine", "ForceGreetDirective", "ActorCinematicState", "HorseTetherState", "ScriptVariables",
     "TimedRestorations", "ActiveMagicEffects", "ActorValues", "ActorVitals", "SkillProgress", "PersistentReferenceStates",
     "QuestStageState", "QuestObjectiveState", "StoryManagerNodeState", "StoryEventAliasFill", "QuestScriptVariables",
     "QuestScriptObjects", "LocationAliasBindings", "LocationClearState", "AliasOverrides", "CreatedReferences",

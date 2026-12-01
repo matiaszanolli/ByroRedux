@@ -101,6 +101,10 @@ pub(crate) struct ActorStreamSnapshot {
     /// marker). Without it a respawn installs the package afresh and the greeter walks up and
     /// opens the same conversation again.
     pub(crate) greeted: bool,
+    /// A greeting no package owns (a script's `StartConversation`, the alarm, the rush; #7695): the
+    /// directive is the only record of a one-shot request, so an eviction before the greeter arrives
+    /// would otherwise drop it. The topic is a FormID and the radius a distance, so both carry.
+    pub(crate) scripted_greet: Option<crate::systems::forcegreet::SavedForceGreet>,
     /// `Seated.furniture` as the furniture's **global FormID**.
     ///
     /// `EntityId` allocation is monotonic and never recycled (#372), so a
@@ -136,6 +140,7 @@ impl ActorStreamSnapshot {
             || self.traveled
             || self.escorted
             || self.greeted
+            || self.scripted_greet.is_some()
             || self.seated_furniture_form_id.is_some()
     }
 }
@@ -273,6 +278,7 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
                         traveled: false,
                         escorted: false,
                         greeted: false,
+                        scripted_greet: None,
                         seated_furniture_form_id: None,
                         seated_animation_restore: None,
                         seated_marker_idx: None,
@@ -336,6 +342,11 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
         if let Some(greeted_q) = world.query::<crate::systems::forcegreet::Greeted>() {
             for (victim, _, snapshot) in &mut rows {
                 snapshot.greeted = greeted_q.get(*victim).is_some();
+            }
+        }
+        if let Some(greets) = world.query::<crate::systems::forcegreet::ForceGreetDirective>() {
+            for (victim, _, snapshot) in &mut rows {
+                snapshot.scripted_greet = greets.get(*victim).and_then(|d| crate::systems::forcegreet::SavedForceGreet::of(&d));
             }
         }
         // `global_form_id` last, under the pool alone — victims and seated
@@ -495,6 +506,13 @@ pub(crate) fn restore_actor_snapshot(
             done.insert(entity, crate::systems::forcegreet::Greeted);
             restored = true;
         }
+    // #7695 — a greeting nobody re-derives, after the handover above (which clears package directives). It
+    // does not depend on a package: a script sent the actor, whatever it is running.
+    if let Some(directive) = snapshot.scripted_greet.and_then(crate::systems::forcegreet::SavedForceGreet::restore)
+        && let Some(mut greets) = world.query_mut::<crate::systems::forcegreet::ForceGreetDirective>() {
+            greets.insert(entity, directive);
+            restored = true;
+        }
 
     if let Some(furniture_form_id) = snapshot
         .seated_furniture_form_id
@@ -622,6 +640,7 @@ mod tests {
         world.register::<Traveled>();
         world.register::<Escorted>();
         world.register::<crate::systems::forcegreet::Greeted>();
+        world.register::<crate::systems::forcegreet::ForceGreetDirective>();
         world.register::<Seated>();
         world.register::<WanderState>();
         // #5501 — the seated restore runs the full seating write path.
@@ -695,6 +714,35 @@ mod tests {
             "the actor must stay where it walked to, not snap back to the \
              authored REFR placement"
         );
+    }
+
+    /// #7695 — a scripted greeting (`StartConversation`) is not lost when the greeter's tile is evicted and
+    /// respawned before it arrives; a package-owned directive is left to its package.
+    #[test]
+    fn a_scripted_greeting_survives_an_eviction_and_respawn_cycle() {
+        use crate::systems::forcegreet::ForceGreetDirective;
+        const ACTOR: u32 = 0x0001_7695;
+        let mut world = fixture();
+        let actor = spawn_with_form_id(&mut world, ACTOR);
+        at(&mut world, actor, Vec3::ZERO);
+        world.insert(actor, ForceGreetDirective { interrupts_package: true, topic: Some(0x0010_4C20), radius: 150.0, trigger: None });
+        capture_actor_snapshots(&mut world, &[actor]);
+        assert_eq!(world.resource::<StreamStateSnapshots>().len(), 1, "a pending greeting is worth a row");
+
+        world.despawn(actor);
+        let respawned = spawn_with_form_id(&mut world, ACTOR);
+        at(&mut world, respawned, Vec3::ZERO);
+        assert!(restore_actor_snapshot(&mut world, respawned, ACTOR, Vec3::ZERO, Quat::IDENTITY));
+        let back = world.get::<ForceGreetDirective>(respawned).map(|d| *d).expect("the greeting comes back");
+        assert!(back.interrupts_package && back.trigger.is_none());
+        assert_eq!((back.topic, back.radius), (Some(0x0010_4C20), 150.0));
+
+        // A package's own directive is not carried: the reinstalled package stamps it.
+        let owned = spawn_with_form_id(&mut world, ACTOR + 1);
+        at(&mut world, owned, Vec3::ZERO);
+        world.insert(owned, ForceGreetDirective { interrupts_package: false, topic: None, radius: 120.0, trigger: None });
+        capture_actor_snapshots(&mut world, &[owned]);
+        assert_eq!(world.resource::<StreamStateSnapshots>().len(), 0, "the restored row was consumed and none was added");
     }
 
     /// #7693 — a Dialogue package that already greeted must not greet again when its actor's tile

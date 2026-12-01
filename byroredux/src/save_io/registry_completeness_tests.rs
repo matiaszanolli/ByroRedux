@@ -636,8 +636,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("StoryManagerRng", "selection RNG for random node policies (#5366 Phase 3); which radiant a post-load pick chooses is not state anything reads back"),
         // ── Dialogue trees (#5367) ──────────────────────────────────
         ("DialogueRandomState", "selection RNG; which greeting an old save rolled is not state anything reads back"),
-        ("ForceGreetDirective", "one-shot force-greet bridge consumed when its conversation opens; a save taken mid-approach re-greets after load, the behavior the procedure describes"),
-        ("Greeted", "#7693 — marks a Dialogue package's finished greeting across a stream respawn (ActorStreamSnapshot.greeted); not saved, so a load re-greets once, as the directive's own row says"),
+        ("Greeted", "#7693 — marks a Dialogue package's finished greeting across a stream respawn (ActorStreamSnapshot.greeted); not saved, so a load re-greets once, as a package-owned ForceGreetDirective does (the directive column saves only the ones no package owns, #7695)"),
         ("AudioWorld", "owns live kira manager/handles and is reconstructed as process audio infrastructure"),
         ("AudioListener", "derived marker attached to the active camera during scene setup"),
         ("AudioEmitter", "decoded asset/handle payload rebuilt from authored sound data when its source spawns"),
@@ -1440,6 +1439,8 @@ fn every_delta_column_is_parked_or_explicitly_not() {
         // The terminal marker of a finished escort: without it the escort
         // package re-runs after eviction and fires its PF_ fragments twice.
         ("Escorted", "escorted"),
+        // A greeting no package owns (a script's `StartConversation`, the alarm, the rush; #7695).
+        ("ForceGreetDirective", "scripted_greet"),
     ];
     /// Parked fields that no delta column maps to.
     const FIELDS_WITHOUT_A_COLUMN: &[&str] = &[
@@ -1648,7 +1649,9 @@ fn the_schema_fingerprint_is_pinned() {
     // registry as a new resource column, registered after `MenuEventRegistrations`.
     // LMC-SCR-004 — `ModEventRegistrations` (SKSE's mod-event registrations) joined after `InputEventRegistrations`.
     // LMC-SCR-004 — `VmModEventBuilders` (the `ModEvent` handle builders) joined after `ModEventRegistrations`.
-    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0xa7cf_8548_d69f_be27;
+    // #7695 — `ForceGreetDirective` (a script's, the alarm's or the rush's greeting) joined the registry as a new
+    // component codec column, registered after `CharacterIdentity`.
+    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0x0f36_c4ab_3b80_44e7;
     let actual = build_save_registry().schema_fingerprint();
     assert_eq!(
         actual, BASELINE_SCHEMA_FINGERPRINT,

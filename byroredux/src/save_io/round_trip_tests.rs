@@ -83,6 +83,8 @@ fn delta_columns_carry_only_session_stable_fields() {
         "DismemberRecord",
         // CharacterIdentity: an owned String name, a bool and two u32 FormIDs (race, class).
         "CharacterIdentity",
+        // #7695 — ForceGreetDirective: a topic FormID and a radius. Delta-safe.
+        "ForceGreetDirective",
         // #2014 — WanderState/PatrolState: home/target Vec3 + WanderPhase
         // enum (Walking, or Paused{remaining: f32}) + pick_count u32.
         // TravelState: destination Vec3. GuardState: anchor Vec3.
@@ -2566,6 +2568,41 @@ fn a_line_in_flight_survives_save_load_round_trip() {
     dst.insert_resource(FormIdPool::new());
     restore_world(&mut dst, &reg, &decoded).unwrap();
     assert_eq!(dst.get::<SpeakingLine>(actor).map(|l| l.clone()), Some(line));
+}
+
+/// #7695 — a greeting a script, the alarm or the rush sent an actor to open survives a save and a load; a
+/// package's own directive does not (the reinstalled package stamps it again).
+#[test]
+fn an_unowned_force_greet_directive_survives_save_load_round_trip() {
+    use crate::systems::forcegreet::ForceGreetDirective;
+    use byroredux_core::ecs::components::EatSleepLocation;
+
+    let reg = build_save_registry();
+    let mut src = World::new();
+    src.insert_resource(StringPool::new());
+    src.insert_resource(FormIdPool::new());
+    src.register::<ForceGreetDirective>();
+    let (scripted, package) = (src.spawn(), src.spawn());
+    src.insert(scripted, ForceGreetDirective { interrupts_package: true, topic: Some(0x0010_4C20), radius: 150.0, trigger: None });
+    src.insert(package, ForceGreetDirective {
+        interrupts_package: false,
+        topic: None,
+        radius: 120.0,
+        trigger: Some((EatSleepLocation::NearEditorLocation, 512.0)),
+    });
+
+    let snapshot = save_world(&src, &reg).unwrap();
+    let bytes = encode(&snapshot, reg.schema_fingerprint()).unwrap();
+    let decoded = decode(&bytes, reg.schema_fingerprint()).unwrap();
+
+    let mut dst = World::new();
+    dst.insert_resource(FormIdPool::new());
+    dst.register::<ForceGreetDirective>();
+    restore_world(&mut dst, &reg, &decoded).unwrap();
+    let restored = dst.get::<ForceGreetDirective>(scripted).map(|d| *d).expect("the script's greeting is kept");
+    assert!(restored.interrupts_package && restored.trigger.is_none());
+    assert_eq!((restored.topic, restored.radius), (Some(0x0010_4C20), 150.0));
+    assert!(!dst.has::<ForceGreetDirective>(package), "a package-owned directive is re-stamped by its package");
 }
 
 /// BOW-AMM-002 (#7055, `equipped_ammo_round_trips`): the player's equipped arrow type survives a save and a load, and

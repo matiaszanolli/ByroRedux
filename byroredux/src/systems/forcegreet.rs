@@ -58,11 +58,14 @@ fn within_loaded_grid(npc: Vec3, player: Vec3) -> bool {
 }
 
 /// The force-greet bridge state. One-shot: consumed the moment the
-/// conversation opens (removed with the directive). `NOT_SAVED_BY_DESIGN`
-/// — a save taken mid-approach re-greets after load, which is the
-/// behavior the procedure describes anyway. A greeting that already
-/// happened is remembered across a stream respawn by [`Greeted`], but not
-/// across a load (#7693).
+/// conversation opens (removed with the directive). A directive no package
+/// owns (a script's `StartConversation`, the crime alarm, the guard rush) is
+/// saved ([`SavedForceGreet`], #7695), so a save taken mid-approach keeps the
+/// greeting; a package's own is re-stamped when the package is reinstalled,
+/// so a save taken mid-approach re-greets after load, which is the behavior
+/// the procedure describes anyway. A greeting that already happened is
+/// remembered across a stream respawn by [`Greeted`], but not across a load
+/// (#7693).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ForceGreetDirective {
     /// Crime, scripts, and operator requests take priority over ambient packages.
@@ -98,6 +101,56 @@ pub(crate) struct Greeted;
 
 impl Component for Greeted {
     type Storage = SparseSetStorage<Self>;
+}
+
+/// #7695 — what a save keeps of a [`ForceGreetDirective`] nobody re-derives: a directive that a package does
+/// not own (`interrupts_package`, no trigger zone). A script's `StartConversation` is a one-shot event that
+/// already ran, so the directive is the only record of it and a save taken while the actor walks up would
+/// lose the greeting; the guard rush and the crime alarm restamp theirs, so saving those too only restores
+/// what the next second would. A package's own directive is not saved: the package is reinstalled and
+/// stamps it again ([`Greeted`] is what a respawn remembers of it).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SavedForceGreet {
+    /// The topic the script named, or `None` for the master's generic greeting.
+    #[serde(with = "byroredux_core::stable_form_id::option")]
+    pub(crate) topic: Option<u32>,
+    pub(crate) radius: f32,
+}
+
+impl SavedForceGreet {
+    /// The saved form of `directive`, or `None` when a package owns it.
+    pub(crate) fn of(directive: &ForceGreetDirective) -> Option<Self> {
+        (directive.interrupts_package && directive.trigger.is_none())
+            .then_some(Self { topic: directive.topic, radius: directive.radius })
+    }
+
+    /// The directive this restores: the greeter walks up and opens the topic, as the script asked.
+    pub(crate) fn restore(self) -> Option<ForceGreetDirective> {
+        (self.radius.is_finite() && self.radius > 0.0).then_some(ForceGreetDirective {
+            interrupts_package: true,
+            topic: self.topic,
+            radius: self.radius,
+            trigger: None,
+        })
+    }
+}
+
+/// Codec encode for the saved `ForceGreetDirective` column: a package-owned directive is a `None` row.
+pub(crate) fn save_force_greet(
+    _world: &World,
+    _entity: u32,
+    directive: &ForceGreetDirective,
+) -> Result<Option<SavedForceGreet>, byroredux_save::SaveError> {
+    Ok(SavedForceGreet::of(directive))
+}
+
+/// Codec decode: a `None` row, or a radius that is not a distance, restores nothing.
+pub(crate) fn load_force_greet(
+    _world: &World,
+    _entity: u32,
+    saved: Option<SavedForceGreet>,
+) -> Result<Option<ForceGreetDirective>, byroredux_save::SaveError> {
+    Ok(saved.and_then(SavedForceGreet::restore))
 }
 
 /// M47.3 — `StartConversation player <topic>` from an ObScript: stamp each requested actor with

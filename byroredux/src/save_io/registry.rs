@@ -127,6 +127,8 @@ pub(crate) const MUTABLE_DELTA_COLUMNS: &[&str] = &[
     // (`crates/save/src/validate.rs`), not just the `EntityId` one this
     // comment used to name alone. Those three still ride the full
     // register_component round-trip above, just not the live overlay.
+    // #7695 — a topic FormID (stable) and a radius; no session-local identity. Additive, see the registration.
+    "ForceGreetDirective",
     "WanderState",
     "TravelState",
     "Traveled",
@@ -365,6 +367,12 @@ pub fn build_save_registry() -> SaveRegistry {
     // behavior. All nine ride full register_component (restore_world
     // preserves entity ids verbatim); see MUTABLE_DELTA_COLUMNS below
     // for which additionally get the live-overlay fast path.
+    // #7695 — the directive a package does not own (a script's `StartConversation`, the alarm, the rush): a
+    // script's call is a one-shot event that already ran, so a save taken while the greeter walks up would
+    // lose the greeting. Additive: a package's own directive is a `None` row, and the reinstalled package
+    // stamps it again.
+    r.register_component_codec("ForceGreetDirective", false,
+        crate::systems::forcegreet::save_force_greet, crate::systems::forcegreet::load_force_greet);
     r.register_component::<WanderState>("WanderState");
     r.register_component::<TravelState>("TravelState");
     r.register_component::<Traveled>("Traveled");

@@ -922,7 +922,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // LMC-SCR-004 — refreshed WITH a major bump (v152 -> v153): the new saved `VmModEventBuilders`.
     // #7546 — refreshed WITH a major bump (v153 -> v154): `CreatedReference::instance`.
     // #7589 — refreshed WITH a major bump (v154 -> v155): `ObScriptLedger` lost its `evidence` column.
-    const BASELINE_MAJOR: u16 = 155;
+    // #7695 — refreshed WITH a major bump (v155 -> v156): the new saved `ForceGreetDirective` column.
+    const BASELINE_MAJOR: u16 = 156;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1420,7 +1421,9 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7546 — v154: `CreatedReference::instance` (a new saved `Option`), refreshed WITH the major bump
     // above. The bump also keeps a v153 build from accepting a save that carries item condition.
     // #7589 — v155: `ObScriptLedger` lost its `evidence` column, refreshed WITH the major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x6271_d811_e195_1fee;
+    // #7695 — v156: `ForceGreetDirective` (a script's, the alarm's or the rush's greeting) joined the saved
+    // registry as a NEW component column, refreshed WITH the major bump above.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x9a25_517a_4496_d8b3;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

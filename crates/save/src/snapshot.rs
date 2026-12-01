@@ -729,7 +729,11 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v154 -> v155 (#7589): the saved `ObScriptLedger` lost its `evidence` column. Confiscated goods now reach the
 /// jail's chest within the confiscation, so nothing waits to be delivered.
-pub const FORMAT_MAJOR: u16 = 155;
+///
+/// v155 -> v156 (#7695): a new component column, `ForceGreetDirective` (the greeting a script's
+/// `StartConversation`, the crime alarm or the guard rush sent an actor to open), so a save taken while the
+/// greeter walks up keeps it; a v155 save has no such column and the schema no longer matches.
+pub const FORMAT_MAJOR: u16 = 156;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 
