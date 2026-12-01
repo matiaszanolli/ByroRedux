@@ -180,7 +180,8 @@ pub(crate) fn detection_tick_system(world: &World, dt: f32) {
 
     let mut summary = PlayerDetection::default();
     let mut hostile_values = HostileValues::default();
-    for detector in crate::systems::faction_hostility::living_actors(world) {
+    // #7691 — an incapacitated actor does not react to what it detects, so it is no detector.
+    for detector in crate::systems::faction_hostility::acting_actors(world) {
         if detector == player {
             continue;
         }
@@ -588,6 +589,24 @@ mod tests {
         assert!(!turned.in_cone, "190° cone, player straight behind");
         assert_eq!(turned.level, DetectionLevel::Lost, "{:?}", turned.terms);
         assert!(!detects(&world, detector, player));
+    }
+
+    /// #7691 — "an unconscious actor does not react to what it detects" (CK *SetUnconscious*): it is no
+    /// detector, so it takes no level toward the player and stays out of the summary, and a witness count
+    /// built on `player_seen_by` cannot include it. Awake again, it is evaluated like any other.
+    #[test]
+    fn an_incapacitated_actor_is_no_detector() {
+        let (mut world, _player, detector) = scene(StealthKind::FalloutNv);
+        world.register::<byroredux_scripting::ActorControlState>();
+        assert!(byroredux_scripting::update_actor_control(&world, detector, |state| state.set_unconscious(true)));
+        detection_tick_system(&world, 0.016);
+        assert!(world.get::<Awareness>(detector).is_none(), "no level while unconscious");
+        assert_eq!(world.resource::<PlayerDetection>().detector, None, "and not in the summary");
+        assert!(!player_seen_by(&world, detector));
+
+        byroredux_scripting::update_actor_control(&world, detector, |state| state.set_unconscious(false));
+        detection_tick_system(&world, 0.016);
+        assert_eq!(world.get::<Awareness>(detector).map(|a| a.level), Some(DetectionLevel::Seen));
     }
 
     #[test]

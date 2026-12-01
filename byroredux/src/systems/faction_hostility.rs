@@ -210,6 +210,20 @@ pub(crate) fn living_actors(world: &World) -> Vec<EntityId> {
     actors.into_iter().filter(|actor| world.get::<Dead>(*actor).is_none()).collect()
 }
 
+/// [`living_actors`] that can perceive and act: less the incapacitated ([`byroredux_scripting::collect_unconscious`]:
+/// unconscious, bleeding out, [`AiSuspended`](byroredux_scripting::AiSuspended), `SetActorsAI 0`). The roster for
+/// every consumer that asks what an actor *notices or does* (#7691): crime witnesses and responding guards, the
+/// guard rush, the detection fold, corpse discovery. An unconscious actor "does not react to what it detects"
+/// and cannot yell an alarm (CK *SetUnconscious*). The consumers that act *on* actors keep [`living_actors`]: the
+/// mine blast still hits a downed one, and Robotics Expert still sees a suspended robot.
+pub(crate) fn acting_actors(world: &World) -> Vec<EntityId> {
+    let mut incapacitated = Vec::new();
+    byroredux_scripting::collect_unconscious(world, &mut incapacitated);
+    let mut actors = living_actors(world);
+    actors.retain(|actor| !incapacitated.contains(actor));
+    actors
+}
+
 /// Whether a movable object (a dynamic body: a crate, a barrel, a dropped weapon) is the first solid thing
 /// between `shooter` and `target` (a UseWeapon package's Hold Fire When Blocked, AIP-UW-003). Walls, fixed
 /// props and actors do not count; the shooter's and target's own bodies are skipped. `false` without a

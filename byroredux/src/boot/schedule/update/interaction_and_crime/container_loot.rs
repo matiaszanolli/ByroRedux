@@ -64,6 +64,10 @@ pub(super) fn register_container_loot_systems(scheduler: &mut Scheduler) {
             .reads_resource::<byroredux_scripting::CrimeFactionOverrides>()
             .writes_resource::<byroredux_scripting::FactionCrimeGold>()
             .reads_resource::<crate::cell_loader::LoadedCellIndex>()
+            // #7691 — `acting_actors` leaves the incapacitated out of the witness / guard roster.
+            .reads::<byroredux_scripting::ActorControlState>()
+            .reads::<byroredux_scripting::AiSuspended>()
+            .reads::<byroredux_scripting::Bleedout>()
             .reads::<byroredux_scripting::AiCombatState>()
             .reads::<crate::systems::faction_hostility::CombatDisposition>()
             .reads::<byroredux_core::ecs::components::CreatureActor>()

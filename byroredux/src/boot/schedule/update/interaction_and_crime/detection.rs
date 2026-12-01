@@ -46,6 +46,10 @@ pub(super) fn register_detection(scheduler: &mut Scheduler) {
             .reads::<byroredux_scripting::AiCombatState>()
             // SNK-DET-014 — `SetNotShowOnStealthMeter` keeps a detector out of the fold.
             .reads::<byroredux_scripting::ActorControlState>()
+            // #7691 — `acting_actors` leaves the incapacitated out of the detector roster
+            // (`collect_unconscious`: unconscious, `AiSuspended`, bleedout, `SetActorsAI 0`).
+            .reads::<byroredux_scripting::AiSuspended>()
+            .reads::<byroredux_scripting::Bleedout>()
             .reads::<crate::systems::CombatDisposition>()
             .reads::<byroredux_physics::RapierHandles>()
             .reads::<byroredux_core::ecs::components::Awareness>()

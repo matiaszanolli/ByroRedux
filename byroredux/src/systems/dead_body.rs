@@ -66,11 +66,9 @@ pub(crate) fn dead_body_discovery_system(world: &World, dt: f32) {
         return;
     }
     let player = crate::systems::PlayerEntity::get(world);
-    let mut incapacitated = Vec::new();
-    byroredux_scripting::collect_unconscious(world, &mut incapacitated);
-    let observers: Vec<EntityId> = crate::systems::faction_hostility::living_actors(world)
+    let observers: Vec<EntityId> = crate::systems::faction_hostility::acting_actors(world)
         .into_iter()
-        .filter(|actor| Some(*actor) != player && !incapacitated.contains(actor))
+        .filter(|actor| Some(*actor) != player)
         .collect();
     if observers.is_empty() {
         return;

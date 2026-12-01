@@ -1353,7 +1353,13 @@ mod system_access_declaration_tests {
     #[test]
     fn detection_tick_system_declares_everything_it_acquires() {
         assert_declares_everything_it_acquires(
-            &[(DETECTION_TICK_SRC, "detection_tick_system")],
+            &[
+                (DETECTION_TICK_SRC, "detection_tick_system"),
+                // #7691 — the roster minus the incapacitated.
+                (FACTION_HOSTILITY_SRC, "acting_actors"),
+                (PLAYER_CONTROL_SRC, "collect_unconscious"),
+                (OBSCRIPT_MORE_SRC, "ai_disabled_actors"),
+            ],
             "detection_tick_system",
         );
     }

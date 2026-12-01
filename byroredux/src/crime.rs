@@ -67,11 +67,12 @@ pub(crate) fn install_crime_model(world: &mut World, index: &EsmIndex) {
     }
 }
 
-/// The living actors who have seen the player (level Seen, Q5): the people a crime is reported by. Creatures
-/// witness only where the game's model says they do (Skyrim's animals do, Oblivion's NPCs only).
+/// The living, conscious actors who have seen the player (level Seen, Q5): the people a crime is reported by.
+/// An incapacitated actor reports nothing (#7691). Creatures witness only where the game's model says they do
+/// (Skyrim's animals do, Oblivion's NPCs only).
 fn witnesses(world: &World, player: EntityId) -> Vec<EntityId> {
     let creatures = world.try_resource::<CrimeModel>().is_some_and(|model| model.creatures_witness);
-    crate::systems::faction_hostility::living_actors(world)
+    crate::systems::faction_hostility::acting_actors(world)
         .into_iter()
         .filter(|&observer| {
             observer != player
@@ -156,7 +157,7 @@ fn raise_alarm(world: &World, model: CrimeModel, player: EntityId, kind: CrimeKi
         return;
     };
     let heard_from: Vec<_> = witnesses.iter().filter_map(|&w| position(w)).collect();
-    let mut guards: Vec<(f32, EntityId)> = crate::systems::faction_hostility::living_actors(world)
+    let mut guards: Vec<(f32, EntityId)> = crate::systems::faction_hostility::acting_actors(world)
         .into_iter()
         .filter(|&actor| {
             actor != player
@@ -657,6 +658,34 @@ mod alarm_tests {
         assert!(!summoned(&town, town.witness), "a citizen is not a guard");
     }
 
+    /// #7691 — "an unconscious actor does not react to what it detects" and cannot yell an alarm (CK
+    /// *SetUnconscious*): a downed witness reports nothing, and a downed guard is not one of the responders, so
+    /// the next guard takes the slot.
+    #[test]
+    fn an_incapacitated_witness_or_guard_takes_no_part_in_the_crime_response() {
+        let town = town(Some(CrimeModel { guards_responding: 1, ..CrimeModel::OBLIVION }));
+        for who in [town.witness, town.nearer_guard] {
+            byroredux_scripting::update_actor_control(&town.world, who, |state| state.set_unconscious(true));
+        }
+        report_theft(&town.world, town.player, OWNER, &[(0x5678, 3)]);
+        assert!(!knows(&town, town.witness, CrimeKind::Steal), "the downed citizen saw nothing");
+        assert!(!summoned(&town, town.nearer_guard), "the downed guard answers no alarm");
+
+        // A bleeding-out actor is just as incapacitated as an unconscious one.
+        let town = town_with_downed(Some(CrimeModel { guards_responding: 1, ..CrimeModel::OBLIVION }));
+        report_theft(&town.world, town.player, OWNER, &[(0x5678, 3)]);
+        assert!(knows(&town, town.witness, CrimeKind::Steal));
+        assert!(!summoned(&town, town.nearer_guard), "the downed guard is not a responder");
+        assert!(summoned(&town, town.near_guard), "the next guard in earshot takes the slot");
+    }
+
+    /// `town` with the nearer guard unconscious (and the witness awake).
+    fn town_with_downed(model: Option<CrimeModel>) -> Town {
+        let town = town(model);
+        byroredux_scripting::update_actor_control(&town.world, town.nearer_guard, |state| state.set_unconscious(true));
+        town
+    }
+
     #[test]
     fn only_the_nearest_guards_up_to_the_setting_come() {
         let town = town(Some(CrimeModel { guards_responding: 1, ..CrimeModel::OBLIVION }));
@@ -838,7 +867,7 @@ fn rush_wanted_player(world: &World, waiting: &mut std::collections::HashMap<Ent
     if talking || !crate::systems::player_can_act(world) {
         return;
     }
-    for guard in crate::systems::faction_hostility::living_actors(world) {
+    for guard in crate::systems::faction_hostility::acting_actors(world) {
         if guard == player
             || waiting.contains_key(&guard)
             || !byroredux_scripting::guards::is_guard(world, guard)
@@ -936,6 +965,20 @@ mod rush_tests {
         assert!(rushed(&world, near));
         assert!(!rushed(&world, far), "out of sight");
         assert!(!rushed(&world, citizen), "a citizen is not a guard");
+    }
+
+    /// #7691 — an unconscious guard is not rushed (its directive would be consumed as a refusal and burn the
+    /// retry slot); the waking guard is, like any other.
+    #[test]
+    fn an_unconscious_guard_is_not_rushed() {
+        let (world, _player, near, ..) = street(500);
+        byroredux_scripting::update_actor_control(&world, near, |state| state.set_unconscious(true));
+        let mut system = make_guard_rush_system();
+        tick(&world, &mut system, 1.0);
+        assert!(!rushed(&world, near), "a downed guard rushes nobody");
+        byroredux_scripting::update_actor_control(&world, near, |state| state.set_unconscious(false));
+        tick(&world, &mut system, 1.0);
+        assert!(rushed(&world, near), "and no retry slot was burnt while it was down");
     }
 
     #[test]

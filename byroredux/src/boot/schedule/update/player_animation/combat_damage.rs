@@ -103,6 +103,9 @@ fn register_damage_pass(scheduler: &mut Scheduler) {
             .writes_resource::<byroredux_scripting::crime_knowledge::CrimeKnowledge>()
             .reads_resource::<byroredux_scripting::guards::GuardClasses>()
             .reads::<byroredux_core::character::Background>()
+            // #7691 — `acting_actors` leaves the incapacitated out of the witness / guard roster.
+            .reads::<byroredux_scripting::ActorControlState>()
+            .reads::<byroredux_scripting::AiSuspended>()
             .writes::<crate::systems::forcegreet::ForceGreetDirective>()
             // `crime::charge_crime_factions` — Skyrim's per-hold bounty: the witnesses' crime factions.
             .reads_resource::<byroredux_scripting::crime_faction::CrimeFactionData>()

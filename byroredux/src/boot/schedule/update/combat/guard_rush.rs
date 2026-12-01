@@ -26,6 +26,10 @@ pub(super) fn register_guard_rush_systems(scheduler: &mut Scheduler) {
             .reads::<byroredux_core::ecs::components::Dead>()
             .reads::<byroredux_core::ecs::components::CreatureActor>()
             .reads::<byroredux_core::ecs::components::GlobalTransform>()
+            // #7691 — `acting_actors` leaves the incapacitated out of the witness / guard roster.
+            .reads::<byroredux_scripting::ActorControlState>()
+            .reads::<byroredux_scripting::AiSuspended>()
+            .reads::<byroredux_scripting::Bleedout>()
             .reads::<byroredux_scripting::AiCombatState>()
             .writes::<crate::systems::forcegreet::ForceGreetDirective>()
     );
