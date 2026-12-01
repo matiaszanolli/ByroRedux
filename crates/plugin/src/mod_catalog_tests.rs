@@ -73,6 +73,26 @@ fn ini_keys_classify_by_section_and_dispositions_follow_per_game() {
     assert_eq!(id(catalog.classify_ini_key("skyrim", &keys[1])), "unclassified");
 }
 
+/// #7608 — a behaviour-graph generator's output is told apart from the clips and skeletons a mod ships, and both are
+/// unsupported (D5) on Skyrim and Fallout 4 until a corpus scenario shows a modded graph or clip playing.
+#[test]
+fn behaviour_generator_output_and_shipped_clips_are_not_claimed_as_working() {
+    let catalog = ModCatalog::embedded();
+    for (path, want) in [
+        ("meshes/actors/character/behaviors/0_master.hkx", "N6"),
+        ("meshes/animationdatasinglefile.txt", "N6"),
+        ("meshes/animationsetdatasinglefile.txt", "N6"),
+        ("meshes/actors/character/animations/FNIS_MyMod_List.txt", "N6"),
+        ("meshes/actors/character/animations/1hm_walkforward.hkx", "N6.clips"),
+        ("meshes/actors/character/character assets/skeleton.hkx", "N6.clips"),
+    ] {
+        for game in ["skyrim", "fo4"] {
+            let Classified::Mechanism(mechanism) = catalog.classify_path(game, path) else { panic!("{game} {path}: not classified") };
+            assert_eq!((mechanism.id.as_str(), mechanism.disposition_for(game)), (want, "D5"), "{game} {path}");
+        }
+    }
+}
+
 /// The checked-in catalog classifies the files the Wave 1 games' mods ship.
 #[test]
 fn the_embedded_catalog_classifies_common_mod_files() {

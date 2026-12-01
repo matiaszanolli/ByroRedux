@@ -30,7 +30,7 @@
 #
 # Dispositions: D1 works, D2 redundant, D3 not applicable, D4 port / served by
 # an engine service, D5 unsupported and tracked.
-catalog_version = 4
+catalog_version = 5
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 
 [[mechanism]]
@@ -513,13 +513,27 @@ version = 1
 [[mechanism]]
 id = "N6"
 group = "native"
-name = "Behaviour-graph generators' outputs (behaviors/*.hkx, animations/*.hkx, animationdatasinglefile.txt)"
+name = "Behaviour-graph generators' outputs (behaviors/*.hkx, animationdatasinglefile.txt)"
 examples = "FNIS, Nemesis, Pandora"
-disposition = "D1"
+disposition = "D5"
+target = "D1"
 games = ["skyrim", "fo4"]
-paths = ["meshes/**/*.hkx", "meshes/**/animationdatasinglefile.txt", "meshes/**/animationsetdatasinglefile.txt", "meshes/**/fnis_*.txt"]
-reason = "The outputs are assets; crates/hkx reads Skyrim and FO4 graphs. The modded-graph runtime is unverified."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.9 LMC-ANIM-001"]
+paths = ["meshes/**/behaviors/*.hkx", "meshes/**/animationdatasinglefile.txt", "meshes/**/animationsetdatasinglefile.txt", "meshes/**/fnis_*.txt"]
+reason = "Skyrim: the engine runs no actor behaviour graph. It installs the IDLE clips content plays and one walk cycle, and nothing reads animationdatasinglefile.txt or animationsetdatasinglefile.txt, so a generator's output has no effect. Fallout 4: an actor's graph is built from its race's subgraph data and runs, but no modded graph has been run. Promotion to D1 awaits a corpus scenario for FNIS, Nemesis or Pandora output."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.9 LMC-ANIM-001", "#6674"]
+version = 2
+
+[[mechanism]]
+id = "N6.clips"
+group = "native"
+name = "Animation clips and skeletons a mod ships (meshes/**/*.hkx other than the behaviour graphs)"
+examples = "XPMSSE, idle and walk replacers, FNIS and Nemesis animation packs"
+disposition = "D5"
+target = "D1"
+games = ["skyrim", "fo4"]
+paths = ["meshes/**/*.hkx"]
+reason = "A clip or skeleton is read through the mesh provider, loose files over archives, when a system the engine runs asks for it: Skyrim's IDLE clips that content plays and one walk cycle, Fallout 4's clips an actor's graph names. A clip no such system selects, which includes every clip only a generated graph reaches (N6), is never played, and nothing says so. Promotion to D1 awaits a corpus scenario."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.9 LMC-ANIM-001", "#6674"]
 version = 1
 
 [[mechanism]]
