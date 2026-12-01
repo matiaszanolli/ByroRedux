@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Crafting record census over the installed masters (PRD crafting-support, Phase 0, #7655).
+
+Reads the masters as bytes and prints, per title, the numbers that
+docs/engine/crafting-corpus.md publishes: recipe counts, the shapes the
+engine's translation has to handle (no ingredients, no output, default count,
+NULL category), station bench data, condition functions, and the Skyrim LE vs SE
+difference. It never writes, never imports game data, and needs only the stdlib.
+
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|starfield|fo76|hash|all]
+
+Data roots come from the environment, defaulting to this machine's Steam library:
+    BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
+Output is deterministic for a given install, so a diff against the published
+tables is the regression check.
+"""
+import hashlib
+import os
+import struct
+import sys
+import zlib
+from collections import Counter
+
+STEAM = os.environ.get("BYRO_STEAM", "/mnt/data/SteamLibrary/steamapps/common")
+SE = f"{STEAM}/Skyrim Special Edition/Data"
+LE = os.environ.get(
+    "SKYRIM_LE_DATA",
+    "/home/matias/Games/skyrim-original/drive_c/Program Files (x86)/The Elder Scrolls V Skyrim/Data",
+)
+FNV = f"{STEAM}/Fallout New Vegas/Data"
+FO3 = f"{STEAM}/Fallout 3 goty/Data"
+FO4 = f"{STEAM}/Fallout 4/Data"
+SF = f"{STEAM}/Starfield/Data"
+FO76 = f"{STEAM}/Fallout76/Data"
+FNV_MASTERS = ["FalloutNV.esm", "DeadMoney.esm", "HonestHearts.esm", "OldWorldBlues.esm",
+               "LonesomeRoad.esm", "GunRunnersArsenal.esm"]
+
+
+def subs(data):
+    """Sub-records of one record body, honouring the XXXX oversize marker."""
+    i, out = 0, []
+    while i + 6 <= len(data):
+        tag, n = data[i:i + 4], struct.unpack_from("<H", data, i + 4)[0]
+        if tag == b"XXXX":
+            big = struct.unpack_from("<I", data, i + 6)[0]
+            i += 10
+            tag = data[i:i + 4]
+            out.append((tag, data[i + 6:i + 6 + big]))
+            i += 6 + big
+            continue
+        out.append((tag, data[i + 6:i + 6 + n]))
+        i += 6 + n
+    return out
+
+
+def _walk(buf, off, end, want, out):
+    while off < end:
+        tag, size = buf[off:off + 4], struct.unpack_from("<I", buf, off + 4)[0]
+        if tag == b"GRUP":
+            label, kind = buf[off + 8:off + 12], struct.unpack_from("<i", buf, off + 12)[0]
+            if kind != 0 or label in want:
+                _walk(buf, off + 24, off + size, want, out)
+            off += size
+            continue
+        flags, fid = struct.unpack_from("<II", buf, off + 8)
+        if tag in want:
+            body = buf[off + 24:off + 24 + size]
+            if flags & 0x40000:
+                try:
+                    body = zlib.decompress(body[4:])
+                except zlib.error:
+                    body = None
+            out.append((tag, fid, body))
+        off += 24 + size
+
+
+def load(path, want):
+    buf = open(path, "rb").read()
+    out = []
+    _walk(buf, 24 + struct.unpack_from("<I", buf, 4)[0], len(buf), set(want), out)
+    return out
+
+
+def record_types(path):
+    """FormID → record type for every record, without decompressing any body."""
+    buf = open(path, "rb").read()
+    types = {}
+
+    def go(off, end):
+        while off < end:
+            tag, size = buf[off:off + 4], struct.unpack_from("<I", buf, off + 4)[0]
+            if tag == b"GRUP":
+                go(off + 24, off + size)
+            else:
+                types[struct.unpack_from("<I", buf, off + 12)[0]] = tag.decode("latin1")
+            off += size if tag == b"GRUP" else 24 + size
+
+    go(24 + struct.unpack_from("<I", buf, 4)[0], len(buf))
+    return types
+
+
+def edids(recs):
+    names = {}
+    for _t, fid, body in recs:
+        for tag, data in subs(body or b""):
+            if tag == b"EDID":
+                names[fid] = data.rstrip(b"\0").decode("latin1")
+                break
+    return names
+
+
+def func_of(ctda):
+    """Condition function index: u16 at offset 8 of a CTDA in every title here."""
+    return struct.unpack_from("<H", ctda, 8)[0]
+
+
+def u32(b):
+    return struct.unpack_from("<I", b)[0]
+
+
+def skyrim():
+    recs = load(f"{SE}/Skyrim.esm", [b"COBJ", b"KYWD", b"FURN"])
+    names = edids(recs)
+    cobj = [r for r in recs if r[0] == b"COBJ"]
+    count, miss, bench, funcs, with_cond, qc = len(cobj), Counter(), Counter(), Counter(), 0, []
+    for _t, fid, body in cobj:
+        kinds = Counter(t for t, _ in subs(body))
+        for need in (b"CNTO", b"CNAM", b"NAM1", b"BNAM"):
+            if not kinds[need]:
+                miss[need.decode()] += 1
+        conds = [d for t, d in subs(body) if t == b"CTDA"]
+        with_cond += bool(conds)
+        for d in conds:
+            funcs[func_of(d)] += 1
+        for t, d in subs(body):
+            if t == b"BNAM":
+                bench[names.get(u32(d), "?")] += 1
+        if any(func_of(d) == 543 for d in conds):
+            qc.append(names.get(fid, hex(fid)))
+    print(f"Skyrim.esm (SE): COBJ {count}; without CNTO {miss['CNTO']}, CNAM {miss['CNAM']}, "
+          f"NAM1 {miss['NAM1']}, BNAM {miss['BNAM']}; with conditions {with_cond}")
+    print("  bench keyword:", dict(bench.most_common()))
+    print("  condition functions (index: uses):", dict(sorted(funcs.items(), key=lambda kv: -kv[1])))
+    print(f"  GetQuestCompleted (543, not in the engine catalog) gates {len(qc)}: {', '.join(qc)}")
+    rows = Counter()
+    bt = ["None", "Create object", "Smithing Weapon", "Enchanting", "Enchanting Experiment",
+          "Alchemy", "Alchemy Experiment", "Smithing Armor"]
+    for t, fid, body in recs:
+        if t != b"FURN":
+            continue
+        d = dict(subs(body))
+        if b"WBDT" not in d:
+            continue
+        kw = d.get(b"KWDA", b"")
+        keys = [names.get(u32(kw[i:i + 4]), "?") for i in range(0, len(kw), 4)]
+        craft = tuple(sorted(k for k in keys if k.startswith(("Crafting", "isCook")) or "Smelter" in k or "Tanning" in k))
+        skill = struct.unpack_from("<b", d[b"WBDT"], 1)[0]
+        if d[b"WBDT"][0] or craft:
+            rows[(bt[d[b"WBDT"][0]], skill, craft)] += 1
+    print("  FURN WBDT (bench type, Uses Skill, crafting keywords): count")
+    for (b, s, k), n in sorted(rows.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        print(f"    {n:3d}  {b:20s} skill={s:3d}  {', '.join(k)}")
+
+
+def le_vs_se():
+    a, b = load(f"{LE}/Skyrim.esm", [b"COBJ", b"FURN"]), load(f"{SE}/Skyrim.esm", [b"COBJ", b"FURN"])
+    A = {(t, f): subs(x) for t, f, x in a}
+    B = {(t, f): subs(x) for t, f, x in b}
+    for typ in (b"COBJ", b"FURN"):
+        ka, kb = {k for k in A if k[0] == typ}, {k for k in B if k[0] == typ}
+        diff = [k for k in ka & kb if A[k] != B[k]]
+        which = Counter()
+        for k in diff:
+            da, db = dict(A[k]), dict(B[k])
+            which.update(t.decode("latin1") for t in set(da) | set(db) if da.get(t) != db.get(t))
+        print(f"{typ.decode()}: LE {len(ka)}, SE {len(kb)}, only-LE {len(ka - kb)}, only-SE {len(kb - ka)}, "
+              f"differing {len(diff)} {dict(which)}")
+
+
+def fnv():
+    for m in FNV_MASTERS:
+        p = f"{FNV}/{m}"
+        if not os.path.exists(p):
+            continue
+        recs = load(p, [b"RCPE", b"RCCT"])
+        names = edids(recs)
+        rc = [r for r in recs if r[0] == b"RCPE"]
+        stats, cats, funcs = Counter(), Counter(), Counter()
+        for _t, _f, body in rc:
+            s = subs(body)
+            kinds = Counter(t for t, _ in s)
+            stats["no ingredient"] += not kinds[b"RCIL"]
+            stats["no output"] += not kinds[b"RCOD"]
+            stats["multi-output"] += kinds[b"RCOD"] > 1
+            stats["with conditions"] += bool(kinds[b"CTDA"])
+            for t, d in s:
+                if t == b"RCQY" and u32(d) == 0:
+                    stats["zero quantity"] += 1
+                if t == b"CTDA":
+                    funcs[func_of(d)] += 1
+                if t == b"DATA" and len(d) >= 16:
+                    cat = struct.unpack_from("<iIII", d)[2]
+                    if cat == 0:
+                        stats["NULL category"] += 1
+                    else:
+                        cats[names.get(cat, f"{cat:08X}")] += 1
+        print(f"{m}: RCPE {len(rc)}, RCCT {sum(1 for r in recs if r[0] == b'RCCT')}; {dict(stats)}")
+        print(f"  category (FormID without an EDID here is a master's RCCT): {dict(cats)}")
+        print(f"  condition functions: {dict(funcs)}")
+
+
+def fo3():
+    p = f"{FO3}/Fallout3.esm"
+    recs = load(p, [b"SCPT", b"COBJ", b"RCPE", b"RCCT"])
+    kinds = Counter(t.decode() for t, _, _ in recs)
+    print(f"Fallout3.esm: COBJ {kinds['COBJ']}, RCPE {kinds['RCPE']}, RCCT {kinds['RCCT']}, SCPT {kinds['SCPT']}")
+    names = edids(recs)
+    out = os.environ.get("FO3_SCRIPT_DIR")
+    for t, fid, body in recs:
+        if t == b"SCPT" and "chematic" in names.get(fid, ""):
+            src = dict(subs(body)).get(b"SCTX", b"").decode("latin1")
+            print(f"  {names[fid]} ({fid:08X}): {src.count(chr(10)) + 1} lines")
+            if out:
+                open(f"{out}/{names[fid]}.txt", "w").write(src)
+
+
+def _constructible(path, label, count_tag):
+    recs = load(path, [b"COBJ", b"KYWD", b"FURN", b"RSPJ", b"OMOD"])
+    types = record_types(path)
+    names = edids(recs)
+    cobj = [r for r in recs if r[0] == b"COBJ"]
+    stats, target, bench, funcs, learn = Counter(), Counter(), Counter(), Counter(), Counter()
+    for _t, _f, body in cobj:
+        s = subs(body)
+        kinds, d = Counter(t for t, _ in s), dict(s)
+        stats["no FVPA components"] += not kinds[b"FVPA"]
+        stats[f"no {count_tag.decode()} count"] += not kinds[count_tag]
+        stats["with RQPK perks"] += bool(kinds[b"RQPK"])
+        stats["with FNAM category"] += bool(kinds[b"FNAM"])
+        if b"CNAM" in d:
+            target[types.get(u32(d[b"CNAM"]), "?")] += 1
+        if b"BNAM" in d:
+            bench[names.get(u32(d[b"BNAM"]), "NULL" if u32(d[b"BNAM"]) == 0 else "?")] += 1
+        if b"LRNM" in d and len(d[b"LRNM"]) == 1:
+            learn[d[b"LRNM"][0]] += 1
+        for t, x in s:
+            if t == b"CTDA":
+                funcs[func_of(x)] += 1
+    wb = Counter()
+    for t, _f, body in recs:
+        if t == b"FURN":
+            d = dict(subs(body))
+            if b"WBDT" in d:
+                wb[d[b"WBDT"][0]] += 1
+    print(f"{label}: COBJ {len(cobj)}, OMOD {sum(1 for r in recs if r[0] == b'OMOD')}, "
+          f"RSPJ {sum(1 for r in recs if r[0] == b'RSPJ')}; {dict(stats)}")
+    print("  COBJ target record type:", dict(target.most_common(12)))
+    print("  bench keyword:", dict(bench.most_common(16)))
+    print("  condition functions:", dict(funcs.most_common(8)))
+    if learn:
+        print("  LRNM learn method:", dict(learn))
+    print("  FURN WBDT bench type:", dict(sorted(wb.items())))
+    return recs, names
+
+
+def fo4():
+    _constructible(f"{FO4}/Fallout4.esm", "Fallout4.esm", b"INTV")
+
+
+def starfield():
+    recs, _names = _constructible(f"{SF}/Starfield.esm", "Starfield.esm", b"NNAM")
+    research = Counter()
+    names = edids(load(f"{SF}/Starfield.esm", [b"KYWD"]))
+    for t, _f, body in recs:
+        if t == b"RSPJ":
+            d = dict(subs(body))
+            research[names.get(u32(d[b"BNAM"]), "?") if b"BNAM" in d else "none"] += 1
+    print("  RSPJ workbench keyword:", dict(research))
+
+
+def fo76():
+    recs = load(f"{FO76}/SeventySix.esm", [b"COBJ", b"CMPO", b"OMOD"])
+    kinds = Counter(t.decode() for t, _, _ in recs)
+    sub = Counter()
+    for t, _f, body in recs:
+        if t == b"COBJ":
+            sub.update(tag.decode("latin1") for tag, _ in subs(body))
+    print(f"SeventySix.esm: COBJ {kinds['COBJ']}, CMPO {kinds['CMPO']}, OMOD {kinds['OMOD']}")
+    print("  COBJ sub-records:", dict(sub.most_common(14)))
+
+
+def hashes():
+    paths = [f"{SE}/Skyrim.esm", f"{LE}/Skyrim.esm"] + [f"{FNV}/{m}" for m in FNV_MASTERS] + [
+        f"{FO3}/Fallout3.esm", f"{FO4}/Fallout4.esm", f"{SF}/Starfield.esm", f"{FO76}/SeventySix.esm"]
+    for p in paths:
+        if os.path.exists(p):
+            h = hashlib.sha256()
+            with open(p, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 22), b""):
+                    h.update(chunk)
+            print(f"{h.hexdigest()[:16]}  {os.path.getsize(p):>11d}  {os.path.basename(os.path.dirname(os.path.dirname(p)))}/{os.path.basename(p)}"
+                  if os.path.basename(p) != "Skyrim.esm" else
+                  f"{h.hexdigest()[:16]}  {os.path.getsize(p):>11d}  {'Skyrim LE' if p.startswith(LE) else 'Skyrim SE'}/Skyrim.esm")
+
+
+JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fo3": fo3, "fo4": fo4,
+        "starfield": starfield, "fo76": fo76, "hash": hashes}
+
+if __name__ == "__main__":
+    pick = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if pick != "all" and pick not in JOBS:
+        sys.exit(f"unknown job {pick!r}; one of {', '.join(JOBS)} or all")
+    for name, job in JOBS.items():
+        if pick in ("all", name):
+            print(f"== {name}")
+            job()

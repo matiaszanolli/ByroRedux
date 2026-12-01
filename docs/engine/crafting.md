@@ -1,0 +1,253 @@
+# Crafting — Design
+
+**Status**: DESIGN (Phase 0, 2026-11-30). The how of the
+[Crafting Support PRD](../prd/crafting-support.md) (tracking
+[#7654](https://github.com/matiaszanolli/ByroRedux/issues/7654), Phase 0
+[#7655](https://github.com/matiaszanolli/ByroRedux/issues/7655)). The measured
+inputs are in the [corpus](crafting-corpus.md); this document cites PRD
+requirement IDs and does not restate them. Nothing here is built beyond the
+Skyrim path that [byroredux/src/crafting.rs](../../byroredux/src/crafting.rs)
+already runs; each section says which phase builds it.
+
+## 1. Shape
+
+Every title's recipe reaches one runtime, and only the first step knows the
+title.
+
+| Step | Owns | Per-title? | Phase |
+|---|---|---|---|
+| Ingest | `plugin` decodes the recipe and station records into typed records | Yes: one decoder per dialect | 1 (Skyrim exists, FNV new), 3, 4 |
+| Translate | One boundary turns a typed record into a canonical `Recipe` | Yes: this is the only per-title code (CRFT-DATA-005) | 1 |
+| Catalog | An ECS resource indexes recipes by station and carries a generation | No | 1 |
+| Session | Binds an actor, a station and the catalog generation | No | 1 |
+| Plan, preview, commit | One transaction for exchange, modify and research | No | 1 |
+| Consequences | Event and reward after a successful commit | Reads the reward table | 1 |
+
+The boundary follows the NIFAL rule: nothing past `Translate` branches on the
+game. A difference the runtime must see (a skill gate, a batch range, a
+research bench) is a field of the canonical `Recipe` or station, filled by the
+translator.
+
+## 2. The canonical records
+
+A `Recipe` carries: its identity ([§3](#3-identity-and-load-order)); an
+operation kind (exchange, modify, research: PRD §3); an ingredient list of
+`(item, count)` rows, where Fallout 4 and Starfield component rows resolve to
+the items they stand for at translation; an output list of `(item, count)`;
+the authored conditions; the gate (skill and level for New Vegas, required
+perks for Starfield); and the station selector. A recipe whose output is a
+modification is a modify operation and names the modification, not an item.
+
+A station selector is either a **keyword** (Skyrim, Fallout 4, Starfield: the
+recipe's `BNAM`) or a **category** (New Vegas: the recipe's `RCPE` category).
+A **station** is what the player activates; it resolves to a set of selectors
+and an operation kind.
+
+| Source | Operation kind | Credited skill | Selectors |
+|---|---|---|---|
+| Furniture `WBDT` Bench Type (Skyrim, Fallout 4, Starfield) | From the Bench Type | Skyrim: Uses Skill; Fallout 4 and Starfield: none | The furniture's keywords |
+| A menu request carrying a category (New Vegas `ShowRecipeMenu`) | Exchange | The recipe's own skill gate | The named category |
+
+New Vegas furniture authors no `WBDT` ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)),
+so the category is the only link there (CRFT-GATE-001). This replaces today's
+hard-coded keyword editor IDs (`IMPROVE_BENCH_KEYWORDS`,
+`SMITHING_FORGE_KEYWORDS`): the station's `WBDT` decides improve versus create
+and which skill is credited (CRFT-DATA-006, CRFT-DATA-009). Phase 1 decodes
+Skyrim `WBDT` in `crates/plugin`; Phases 3 and 4 add their dialect's.
+
+## 3. Identity and load order
+
+A recipe's identity is its authored source: the record's content-addressed
+FormID (the keep-list decision on plugin identity), never its slot or its
+winning plugin; the winner is provenance (CRFT-DATA-003). A recipe the
+translator derives from a script needs a branch identity, a stable key inside
+the script (the button, for Fallout 3). Saved references use
+[Portable Save References](../prd/portable-save-references.md); this design
+adds no second scheme (CRFT-SAVE-002).
+
+The catalog is built from the record index after the plugin merge, so deleted
+winners are absent by construction (CRFT-DATA-001).
+
+## 4. Catalog and sessions
+
+`CraftingCatalog` is a resource: the recipe list, an index from station
+selector to recipe indices, and a **generation** number. Today's
+`CraftingBook` is the same shape without the index and the generation.
+
+- **Query.** A station's menu reads `index[selector]` for each of its
+  selectors; no other recipe is touched (CRFT-UI-004). The full scan in
+  `recipes_at` goes away.
+- **Reuse.** The catalog is rebuilt only when the active load order changes.
+  Today `install_crafting` runs inside `populate_scene_runtime` on every
+  interior cell load; Phase 1 moves the build behind a load-order identity
+  check (CRFT-UI-008). Phase 1 names the identity token (the form resolver
+  already holds the installed load order) and counts builds for the load
+  benchmark.
+- **Never saved.** The catalog is derived state (CRFT-SAVE-003). It is
+  rebuilt after a load from the active definitions, or reused when the
+  load-order identity matches.
+- **Session.** `(actor, station reference or menu authorization, catalog
+  generation)`. A commit carries its session; the commit rejects a session
+  whose station is gone, whose cell changed, whose actor differs or whose
+  generation is stale (CRFT-GATE-004). A load drops every open session
+  (CRFT-SAVE-003).
+
+## 5. Eligibility
+
+Each recipe's eligibility is the conjunction of its gate, its conditions and
+its materials, reported as separate reasons so the menu can show *hidden*,
+*visible but blocked* and *craftable* distinctly (CRFT-GATE-002,
+CRFT-UI-001).
+
+- **Visibility versus craftability.** New Vegas conditions decide
+  visibility; skill, level and ingredients decide craftability (GECK *Recipe
+  Entry*). Skyrim and Fallout 4 conditions decide visibility, and materials
+  decide craftability. The translator records which side each authored gate
+  falls on.
+- **Unresolved conditions.** A condition with no model blocks the recipe,
+  unless a modeled arm already decides the authored Boolean expression
+  (CRFT-GATE-003). The measured effect is eight Skyrim recipes
+  ([corpus §3](crafting-corpus.md#3-skyrim-stations-skill-and-conditions)); the
+  diagnostic names the condition so a blocked recipe is explainable.
+- **Dependencies.** An evaluation reads inventory, actor values, perks, quest
+  variables and the station. The menu records which it read so a change to
+  one invalidates the preview and nothing else (CRFT-UI-006). Idle frames
+  reuse the snapshot (CRFT-UI-005). Both are counted by an evaluation counter
+  the benchmark reads (§8 metrics).
+
+## 6. Fallout 3: script-derived operations
+
+Fallout 3 has no recipe record; its workbench is a script
+([corpus §4](crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)). The
+design keeps the ObScript VM as the authority for what a script does, and
+moves only the **mutation** of a recognized pattern onto the transaction
+(CRFT-DATA-007).
+
+A pattern qualifies when a script's commit block is: a gate on note
+ownership, a check of item counts, a removal of those items, and an addition
+of an output with a condition. The vanilla workbench's seven branches share
+that shape: each of the seven has one success message and one `Weapons Created` stat
+update, and adds its weapon with `AddItemHealthPercent`. For a
+qualifying branch the translator emits a recipe whose gate
+is the note test, whose ingredients are the counted items, and whose output
+carries the computed condition; the branch key is its identity. The
+transaction then owns the removal and the addition, and the script's own
+`RemoveItem` and `AddItem` for that branch are not run, so the inventory
+changes once.
+
+A script that does not match keeps its existing ObScript route and appears in
+preflight as unsupported (CRFT-DATA-008). Schematic acquisition (the item
+script's `OnAdd`, which swaps note tiers) is not crafting; it stays in the VM
+and its result, a note in the inventory, is what the gate reads. Phase 2
+confirms each branch against the corpus before the pattern is enabled for it.
+
+## 7. The transaction
+
+One transaction serves exchange, modify and research (CRFT-G-003).
+
+1. **Plan.** From a recipe, a session and a quantity, build the full effect
+   without touching state: aggregated demand per item (repeated rows are
+   summed), the material sources used, the outputs, and any modification. Every
+   count is checked arithmetic, so a zero quantity, an overflow or a short
+   stock is a refusal before anything moves (CRFT-TXN-004).
+2. **Preview.** The plan is what the menu shows. It carries the session
+   generation and the inventory it read.
+3. **Commit.** Revalidate the session, re-run the plan against current state,
+   and compare it with the previewed plan. If it differs, return the new
+   preview and spend nothing (CRFT-TXN-001). If it matches, apply every
+   change under the component locks in `TypeId` order (the architecture
+   invariant; CRFT-TXN-008), then publish the event and the reward.
+4. **At most once.** A confirmation carries a nonce that the commit consumes;
+   a replay or a second submission finds it spent (CRFT-TXN-003).
+
+Failure leaves state unchanged: the apply step stages every write and
+publishes them together, so an output that cannot be added, or a target that
+moved after the preview, aborts before the first removal (CRFT-TXN-002).
+Today's `craft` removes the ingredients and then tries to add the output;
+Phase 1 replaces that order. The existing primitives
+(`fragment::remove_items`, `inventory::add_item`, the item-instance pool) are
+reused, wrapped so the staging is theirs and not duplicated.
+
+**Material sources** are an ordered list the translator attaches to a
+station: the actor's inventory for every title; Fallout 4 adds the settlement
+workshop and junk-component breakdown. The order and exclusions are a
+**Phase 0: verify** item ([corpus §7](crafting-corpus.md#7-verify-register));
+Phase 3 implements the verified order (CRFT-TXN-005).
+
+## 8. Modify operations: the equipment contract
+
+A modify operation targets one item instance, not a base form (CRFT-GATE-005).
+
+- **Selection.** The target is a row in the actor's inventory resolved to an
+  `ItemInstanceId` in the item-instance pool. A stack of several is split so
+  the selected copy becomes its own row; the others keep their state. Skyrim's
+  `improve_item` already does this for quality.
+- **Change.** The result is a new value of the instance's quality, condition
+  or installed modifications. Everything the operation does not name is
+  preserved (CRFT-TXN-006). Equipped state follows the instance: an equipped
+  item stays equipped and its stats and attachments update.
+- **Returns.** A swap or removal can return the loose modification the
+  record authors (`OMOD`'s loose-item link); the transaction adds it in the
+  same commit.
+- **Save.** Instance state is saved with the `ItemInstancePool`; adding a
+  field is a save-format change and follows
+  [Save/Load Roundtrip](save-load-roundtrip.md).
+
+The Fallout 4 modification family, its swap rules and the visual attachment
+are verify items filed in the corpus; Phase 3 builds them on this contract.
+[Hand Equipment](hand-equipment.md) owns what the equipped item looks like.
+
+## 9. Research
+
+A research project (Starfield `RSPJ`) holds required items and perks, and
+becomes reachable at the stations carrying its workbench keyword. A
+contribution is a transaction: it spends items, advances the project's
+progress, and on completion unlocks what the project names, all in one commit
+(CRFT-TXN-002, CRFT-TXN-003). Progress and completion are saved state
+(CRFT-SAVE-001). Phase 4 builds it.
+
+## 10. Consequences and rewards
+
+After a successful commit the transaction emits the title's crafting event and
+progression reward once, from the per-title table
+([corpus §6](crafting-corpus.md#6-per-title-reward-table)). The credited skill
+is the station's (CRFT-DATA-009). The Story Manager's `CRFT` event is the
+Skyrim event today (`raise_craft_story_event`). A refusal emits nothing.
+
+## 11. Saved and unsaved
+
+| State | Saved? | Why |
+|---|---|---|
+| Inventory and item-instance changes | Yes | The result of a craft |
+| Learned recipes, schematic tiers (notes), unlocks | Yes | Persistent eligibility inputs |
+| Research progress and completion | Yes | Phase 4 |
+| Catalog, station index | No | Derived from the load order |
+| Sessions, previews, pending confirmations | No | Expire on load |
+
+## 12. Preflight
+
+The crafting section of the headless profile check
+([Legacy Mod Compatibility](../prd/legacy-mod-compatibility.md#511-tooling-and-explainability-lmc-dx),
+LMC-DX-001) lists, per title, each recipe form and script entry point with its
+disposition, the winning plugin, and the reason for every unsupported or
+invalid one: unknown required fields, absent references, NULL categories,
+placement recipes, recipes that need an unmodeled condition (CRFT-DATA-003,
+CRFT-DATA-004, CRFT-DATA-008). It is built from the translator's output, so it
+cannot disagree with what runs.
+
+## 13. Requirement map
+
+| Requirements | Section |
+|---|---|
+| CRFT-DATA-001 to -003, -005, -006 | §1 to §4 |
+| CRFT-DATA-004, -008 | §12 |
+| CRFT-DATA-007 | §6 |
+| CRFT-DATA-009 | §2 |
+| CRFT-GATE-001, -002, -003 | §2, §5 |
+| CRFT-GATE-004 | §4 |
+| CRFT-GATE-005, CRFT-TXN-006 | §8 |
+| CRFT-TXN-001 to -005, -008 | §7 |
+| CRFT-TXN-007 | §10 |
+| CRFT-UI-001, -004 to -006, -008 | §4, §5 |
+| CRFT-UI-002, -003, -007 | Phase 1 and 4 menu work, on this transaction |
+| CRFT-SAVE-001 to -003 | §4, §9, §11 |
