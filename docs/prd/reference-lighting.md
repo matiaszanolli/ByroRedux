@@ -1,6 +1,6 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-11-22). Revision 51. The change history is in
+**Status**: ACTIVE (2026-12-01). Revision 52. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue.
 
@@ -173,7 +173,8 @@ their owner.
 | L3 | Sky IBL, diffuse and specular, exteriors | A6, A17 |
 | L4 | Multi-bounce diffuse GI | A7, A8 |
 
-Each term's state lives in the generated Lighting fidelity table (RLT-REF-004, §8) in
+Each term's state lives in the Lighting fidelity table (§8), updated by hand
+from each phase's checked-in manifest (RLT-REF-004), in
 [ROADMAP § Lighting fidelity](../../ROADMAP.md#lighting-fidelity-m-light-prd), which
 replaced this section's hand-written state column from the Phase 1b exit, as rev 3 set
 out. Revision 50's §3.1 holds the state at HEAD on 2026-11-01.
@@ -722,8 +723,8 @@ live in the rung subsection of the exporter design (Related table).
   `CONTACT_REFERENCE_SPP_FACTOR` times the run's sample count and records
   the count per row (rev 28; the single-render noise that motivated it is
   in rev 27). At HEAD on 2026-11-20 this is met: `triangle.frag` weights
-  each ray on the unnormalised vectors (the shadow-ray loop near line
-  4212), with the centre-cosine floor max(`SHADOW_COS_WEIGHT_MIN_CENTRE`,
+  each ray on the unnormalised vectors (the main shadow-ray loop), with
+  the centre-cosine floor max(`SHADOW_COS_WEIGHT_MIN_CENTRE`,
   twice the disk's angular reach) and the cap `SHADOW_COS_WEIGHT_MAX`
   (`crates/renderer/src/shader_constants_data.rs`), both SPIR-V variants
   are rebuilt, and `shadow_ray_transmission_is_cosine_weighted_on_unnormalised_vectors`
@@ -953,7 +954,11 @@ reach.
   nothing pins a floor: dropping tier 2 to one shaded hit, or lowering
   tier 3 and `MAX_SHADED_HITS` together to one, passes every test. The
   pin MUST assert at least two shaded hits and two path segments at tiers
-  2 and 3.
+  2 and 3. Met in Phase 1b: `bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three`
+  (`crates/renderer/src/vulkan/scene_buffer/shader_contract_tests.rs`)
+  asserts at least two shaded hits and two path segments at tiers 2 and 3,
+  `MAX_SHADED_HITS` ≥ 2 and `MAX_DIFFUSE_BOUNCES` ≥ 2 (checked at HEAD on
+  2026-12-01); the ceiling test above stays beside it.
 - **RLT-GI-002.** The Cornell energy deficit (§2) and its relative error
   distribution MUST be published per ray quality tier on the floor,
   back-wall and ceiling regions, from `indirect_only` × albedo against the
@@ -1082,9 +1087,13 @@ reach.
   describes for that scene, and no scene's settled tier MUST fall below
   its Phase 1b value. This is checked separately from RLT-PERF-004.
 - **RLT-PERF-006.** The GPU time all phases add together MUST stay within
-  the whole-milestone cap Q8 decides, on every game benchmark scene,
-  measured against the Phase 1b baseline with the tier pinned as in
-  RLT-PERF-004.
+  the whole-milestone cap Q8 decides, on every game benchmark scene. The
+  quantity is the sum of the GPU brackets every phase added (RLT-PERF-001),
+  measured with the tier pinned at the scene's Phase 1b settled tier as in
+  RLT-PERF-004 — the rule the owner applied to A13 at the Phase 3 exit
+  (rev 41) — not a whole-frame delta against the Phase 1b capture, which
+  would charge other milestones' renderer changes to M-LIGHT. The Phase 1b
+  pinned-tier frame time is only the denominator of Q8's 12 %.
 
 ### 5.7 Gate operation (`RLT-OPS`)
 
@@ -1268,7 +1277,7 @@ scenarios need the user's own installed data; nothing is checked in.
 | A4 | Filter bands and thin rod | gate (visibility error, thin rod pending a budget) | `scripts/m-light-gates.sh --gates A4` | none + reference | RLT-SHD-003, RLT-SHD-004, RLT-SHD-009 |
 | A5 | Contact bands | gate (visibility error) | `scripts/m-light-gates.sh --gates A5` (block, cube, plank, normal-mapped floor, alpha-tested caster, skinned proxy mid-animation in the RLT-REF-017 mode). The flat-floor plank is report-only (`--cornell-reference contact-flat`, RLT-SHD-012). | none + reference | RLT-CON-001…003, RLT-CON-006…008, RLT-SHD-012, RLT-REF-017 |
 | A6 | Sky IBL energy | gate | `scripts/m-light-gates.sh --gates A6` (probe-only sky rung, L5 sweep, specular-only and Lambertian probes; the `contact-sky` rung's contact bands and open-floor control, RLT-IBL-004, rev 49). The time-of-day step is the renderer test `the_sky_probe_bakes_every_frame_from_that_frames_composite_parameters` (owner, rev 49): the probe re-bakes every frame before the geometry pass from that frame's composite sky, so the lag is zero frames by construction | none + reference | RLT-IBL-001…004, RLT-IBL-007, RLT-REF-021 |
-| A7 | GI deficit | report (gate once Q5's mechanism lands, RLT-GI-003) | `scripts/m-light-gates.sh --gates A7` on the Lambertian `--cornell-reference lambert-box` rung: tiers 0–3 pinned, plus the clamp off (`--rt-test-no-gi-clamp`) and the RT-LOD gate off at tier 3; deficit, mean and 95th-percentile relative error per region with both sides' floors in the RLT-REF-004 manifest. The tier floor of the bounded path is pinned by `bounded_path_preserves_the_accepted_segment_and_diffuse_budgets` (`cargo test -p byroredux-renderer`); the box-rung coverage of RLT-GI-012 is the RCG PRD's RCG-VAL-001 (`--gates RCG-COV`) | none + reference | RLT-GI-001, RLT-GI-002, RLT-GI-003, RLT-GI-006, RLT-GI-010, RLT-GI-011, RLT-GI-012 |
+| A7 | GI deficit | report (gate once Q5's mechanism lands, RLT-GI-003) | `scripts/m-light-gates.sh --gates A7` on the Lambertian `--cornell-reference lambert-box` rung: tiers 0–3 pinned, plus the clamp off (`--rt-test-no-gi-clamp`) and the RT-LOD gate off at tier 3; deficit, mean and 95th-percentile relative error per region with both sides' floors in the RLT-REF-004 manifest. The bounded path's tier floor is pinned by `bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three` and its ceiling by `bounded_path_preserves_the_accepted_segment_and_diffuse_budgets` (both `cargo test -p byroredux-renderer`); the box-rung coverage of RLT-GI-012 is the RCG PRD's RCG-VAL-001 (`--gates RCG-COV`) | none + reference | RLT-GI-001, RLT-GI-002, RLT-GI-003, RLT-GI-006, RLT-GI-010, RLT-GI-011, RLT-GI-012 |
 | A8 | Traced share free of SSAO | gate | `scripts/m-light-gates.sh --gates A8`: the `traced_share` view with and without `DBG_DISABLE_AO` (`0x800`) on the box rung | none | RLT-GI-004, RLT-GI-009 |
 | A9 | Material translation and anchor luminance | report | material-class distribution dump (Phase 1 tool) and `scripts/check-render-anchor.sh` on linear captures, HEAD vs the pre-IBL anchor | FNV, Skyrim SE, FO4 | RLT-IBL-008, RLT-IBL-009 |
 | A10 | Real-content bounce | report | `scripts/renderer-eval-fnv.sh` (`DBG_VIZ_GI_BOUNCE` view) | FNV | RLT-GI-007 |
@@ -1278,7 +1287,7 @@ scenarios need the user's own installed data; nothing is checked in.
 | A14 | Moving blocker | self-consistency gate (temporal error) | `scripts/m-light-gates.sh --gates A14` (`renderer-stepped`, `--bench-camera static`, the blocker on the bench clock; excess over the held control from frame 80, both seeds) | none | RLT-SHD-010, RLT-SHD-011 |
 | A15 | Calibration and materials | gate | test `cornell_calibration_and_material_rungs` in `byroredux/tests/m_light_gates.rs` (runs `scripts/m-light-gates.sh --gates A15`): calibration ratio 1 per emitter kind over the plane and a 3 × 3 constancy grid, each kind from the phase that first uses it; the Lambertian flat planes at three view angles from Phase 1a, the normal-mapped plane from Phase 3; the specular rows (`--gates A15-SPEC`, the `materials-spec` rung, multiple-scattering compensation off) from Phase 4 | none + reference | RLT-REF-008, RLT-REF-010, RLT-REF-014, RLT-IBL-011 |
 | A16 | Closure | gate | test `cornell_components_sum_to_total` in `byroredux/tests/m_light_gates.rs` (`--gates A16`): SVGF bypassed (`DBG_DISABLE_SVGF`), `final` unjittered (`--rt-test-no-jitter`) and read before TAA; SVGF's energy change and the B10G11R11 storage cost reported | none + reference | RLT-REF-011, RLT-REF-018, RLT-REF-020 |
-| A17 | Sun counted once | gate | new test `cornell_sun_energy_counted_once` | none + reference | RLT-IBL-010, RLT-REF-012, RLT-REF-019 |
+| A17 | Sun counted once | gate | `scripts/m-light-gates.sh --gates A17` on the `sky-sun-plane` rung (linear `final`, SVGF bypassed, no jitter; rev 43) | none + reference | RLT-IBL-010, RLT-REF-012, RLT-REF-019 |
 | A18 | Apparatus cost | report | `scripts/m-light-gates.sh` prints its wall-clock at the end of every run; `--cold` empties the reference cache first. The temporal gates' parked engine captures join when Phase 3 adds them | none | RLT-REF-015, RLT-REF-016 |
 | A19 | Far-field sun visibility | gate (engine self-consistency) | `scripts/m-light-gates.sh --gates CON-004 --profile release` on the `far-sun` rung: a near caster darkens through the traced shadow, a far caster darkens through the screen-space term without brightening any pixel by more than 2<sup>−10</sup>, an off-screen caster and `DBG_DISABLE_DIRECT_SHADOWS` change nothing; the pass's GPU bracket reported | none | RLT-CON-004, RLT-PERF-001 |
 
@@ -1757,4 +1766,5 @@ Each needs the project owner. The recommendation is the first option.
 | 48 | 2026-11-21 | RLT-IBL-001…004, RLT-IBL-010 and RLT-IBL-006 implemented (#6604), under the declarations committed before their code. Environment specular is the split sum from an exactly integrated table (`scripts/gen_env_brdf_lut.py`, set 1 / binding 26: a constant array cost the main pass +2 to +8.5 ms), with the probe mip above roughness 0.6, Lagarde's occlusion on the probe share, and the probe baked without the sun disc (`SKY_CUBE_SUN_DISC_OFF`); a GI path that leaves a Show Sky interior, or crosses a marked opening (binding 27, `GpuCamera` 384 B), reads the portal sky. Owner decisions (2026-11-21): the dielectric Fresnel gap as a recorded mapping difference (§6 row 7); the zero floors re-frozen at their current values; the p95 budget 0.45; RLT-IBL-006 in both interior modes. [Gates](../audits/MLIGHT_phase4_ibl001_gates_2026-11-21.tsv): every row passes except A15 `normal-plane-azimuth2` at 0.998461, its value since before Phase 4. [A11](../audits/MLIGHT_phase4_ibl001_A11_2026-11-21.tsv): 0 tiles outside on four scenes and one on Whiterun, a tile that moves between repeats of the same two binaries. [A13](../audits/MLIGHT_phase4_ibl001_A13_2026-11-21.tsv): eight of ten cases within their ceiling and every settled tier held; Prospector and Whiterun FSR read +0.75 / +0.56 ms against 0.53 / 0.48, and the [attribution](../audits/MLIGHT_phase4_ibl001_A13attr_2026-11-21.tsv) run measures them at +0.05 / +0.13 ms wall with every bracket within ±0.1 ms. [A12](../audits/MLIGHT_phase4_A12_2026-11-21.tsv) published on FO4 `DBTechHighSchool01` (the row's title corrected: FNV has no Show Sky interior, and Skyrim SE `AbandonedShackInterior` and FNV `NellisHangar1` cannot discriminate). [A9](../audits/MLIGHT_materials_2026-11-21.tsv) re-published: F3 narrowed to the materials its rule covers (#7151, [per-path table](../audits/MLIGHT_phase4_F3_paths_2026-11-21.tsv)) reads 0 on MedTek and Dugout; F1 and F2 as accepted in rev 47 | owner: approved |
 | 49 | 2026-11-22 | RLT-IBL-004 measured and met, RLT-IBL-007 pinned (#6604). A new `contact-sky` rung (the contact rung's static casters on a specular-only conductor floor at roughness 0.74 under the probe-only sky) and A6 contact rows: with SSAO as the occlusion input the bands read 1.42 / 1.75 / 1.15 of the reference against 1.05 on open floor ([SSAO baseline](../audits/MLIGHT_phase4_contact_sky_ssao_2026-11-21.tsv)). Owner decisions (2026-11-22): the traced alternative RLT-IBL-004 names, one lobe ray per exterior probe pixel removing its own direction's sky radiance weighted G1(L) ⁄ (A + B), among five measured forms; the contact-row budget 0.20 (the open floor under rev 45's 0.10), the residual recorded as §6 row 12; RLT-IBL-007's time-of-day step as the contract test `the_sky_probe_bakes_every_frame_from_that_frames_composite_parameters`; A13's Prospector and Whiterun FSR cases of rev 48 accepted as noise; Whiterun A11 tile (37,20), mean +0.0225 against 0.0225 in every capture since rev 48, accepted as an undeclared rev 48 change at the tolerance edge (RLT-OPS-004), correcting rev 48, which called it frame noise. The declaration was committed before the code with no entries (every A11 scene is an interior or the Cornell room, which the exterior-only mechanism does not reach). [A6 and A17](../audits/MLIGHT_phase4_exit_gates_A6A17_2026-11-22.tsv): all 28 gated rows pass; contact bands 0.845 / 0.990 / 0.902, open floor 1.023, A17 0.9977. [A11](../audits/MLIGHT_phase4_ibl004_A11_2026-11-22.tsv): 0 tiles outside on four scenes, the accepted Whiterun tile on the fifth. [A13](../audits/MLIGHT_phase4_ibl004_A13_2026-11-22.tsv) against the rev 48 control: every case within its ceiling (−0.30 to +0.38 ms) and every settled tier held; its scenes are interiors, so the exterior ray's cost is not in it | owner: approved |
 | 50 | 2026-11-22 | Phase 4 exit (#6604), on rev 49's evidence: A6 and A17 pass every gated row ([gates](../audits/MLIGHT_phase4_exit_gates_A6A17_2026-11-22.tsv)), A9 is re-published with F3 at 0 and F1 / F2 accepted ([A9](../audits/MLIGHT_materials_2026-11-21.tsv)), A12 is published on FO4 `DBTechHighSchool01` ([A12](../audits/MLIGHT_phase4_A12_2026-11-21.tsv)), A11 passes under the phase declaration with the owner-accepted Whiterun tile ([A11](../audits/MLIGHT_phase4_ibl004_A11_2026-11-22.tsv)), and A13 is within every Q8 ceiling ([A13](../audits/MLIGHT_phase4_ibl004_A13_2026-11-22.tsv)). RLT-IBL-001…004, RLT-IBL-006, RLT-IBL-007, RLT-IBL-010 and RLT-IBL-011 are met; RLT-IBL-008's flags are resolved. Phase 5 (#6599) waits on the RCG radiance cache (#7072) | owner: approved |
-| 51 | 2026-11-22 | Review round 6 folded in: §3.1's hand-written state column replaced by the link to the generated Lighting fidelity table its own text promised (revision 50's §3.1 is the 2026-11-01 record); the owner set L1, L2 and L3 at S3 from their Phase 3 and 4 exits, recorded in ROADMAP; §9 records Phase 4 closed in rev 50 with its evidence and the fixes after it (#7268, #7269, `4adcb79b4`); RLT-IBL-004 scoped to the probe's share (#7269); the Tracking line's phase list on one line | claude: revise |
+| 51 | 2026-11-22 | Review round 7 folded in: §3.1's hand-written state column replaced by the link to the generated Lighting fidelity table its own text promised (revision 50's §3.1 is the 2026-11-01 record); the owner set L1, L2 and L3 at S3 from their Phase 3 and 4 exits, recorded in ROADMAP; §9 records Phase 4 closed in rev 50 with its evidence and the fixes after it (#7268, #7269, `4adcb79b4`); RLT-IBL-004 scoped to the probe's share (#7269); the Tracking line's phase list on one line | claude: revise |
+| 52 | 2026-12-01 | Review round 8 folded in: A17's command named as it exists at HEAD (`--gates A17`, not a test that was never written); RLT-GI-001 marked met by its Phase 1b floor pin `bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three`, named beside the ceiling test in A7; §3.1's Lighting fidelity table described as hand-maintained, not generated; RLT-PERF-006 measured as the sum of the phases' own GPU brackets with the tier pinned (rev 41's rule), the Phase 1b frame time only the 12 % denominator; rev 51 relabelled review round 7 (rev 39 is round 6); RLT-SHD-012's stale line reference dropped | claude: revise |
