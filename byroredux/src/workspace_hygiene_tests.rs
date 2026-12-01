@@ -1038,33 +1038,93 @@ fn readme_and_roadmap_hold_their_line_ceilings() {
     );
 }
 
-/// #6969 — every crate under `crates/` has a row in the "Internal Crate
-/// Dependencies" table of `docs/engine/dependencies.md` and an entry in the
-/// workspace tree of `docs/engine/architecture.md`. Both are hand-written and
-/// fell behind twice (#6164, #6969: `video`, `bink2`, `binkaudio` and six
-/// others were missing), so a new crate fails here until both docs name it.
+/// #6969, #7508 — keep the workspace tree and the table of direct workspace
+/// dependencies in sync with the manifests. Cargo metadata includes inherited,
+/// optional, and target-specific declarations without building or fetching them.
 #[test]
-fn every_crate_is_named_in_the_dependency_table_and_the_workspace_tree() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+fn workspace_dependency_docs_match_the_manifests() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::{Path, PathBuf};
+
+    #[derive(serde::Deserialize)]
+    struct Metadata {
+        packages: Vec<Package>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Package {
+        name: String,
+        manifest_path: PathBuf,
+        dependencies: Vec<Dependency>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Dependency {
+        name: String,
+        path: Option<PathBuf>,
+        kind: Option<String>,
+        optional: bool,
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let output = std::process::Command::new(env!("CARGO"))
+        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .current_dir(root)
+        .output()
+        .expect("could not run cargo metadata");
+    assert!(
+        output.status.success(),
+        "cargo metadata failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata: Metadata = serde_json::from_slice(&output.stdout).expect("invalid cargo metadata");
+    let member_dirs: BTreeSet<_> = metadata.packages.iter()
+        .map(|package| package.manifest_path.parent().unwrap())
+        .collect();
+
     let dependencies = std::fs::read_to_string(root.join("docs/engine/dependencies.md")).unwrap();
     let architecture = std::fs::read_to_string(root.join("docs/engine/architecture.md")).unwrap();
-    let mut missing = Vec::new();
-    for entry in std::fs::read_dir(root.join("crates")).unwrap() {
-        let dir = entry.unwrap().path();
-        let Ok(manifest) = std::fs::read_to_string(dir.join("Cargo.toml")) else { continue };
-        let package = manifest
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("name = \"")?.strip_suffix('"'))
-            .unwrap_or_else(|| panic!("{} has no package name", dir.display()));
-        let dir_name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        if !dependencies.lines().any(|line| line.starts_with(&format!("| {package} "))) {
-            missing.push(format!("dependencies.md has no row for `{package}`"));
+    let (_, table) = dependencies.split_once("## Internal Crate Dependencies\n").unwrap();
+    let mut rows = BTreeMap::new();
+    let table_rows = table.lines().take_while(|line| !line.starts_with("## "))
+        .filter_map(|line| line.strip_prefix('|')?.strip_suffix('|'));
+    for row in table_rows.skip(2) {
+        let [name, runtime, build, dev]: [&str; 4] = row.split('|').map(str::trim)
+            .collect::<Vec<_>>().try_into()
+            .unwrap_or_else(|_| panic!("invalid internal dependency row: {row}"));
+        assert!(rows.insert(name, [runtime, build, dev]).is_none(), "duplicate dependency row for {name}");
+    }
+
+    let mut mismatches = Vec::new();
+    for package in &metadata.packages {
+        let name = package.name.as_str();
+        let dir = package.manifest_path.parent().unwrap();
+        let dir_name = dir.file_name().unwrap().to_string_lossy();
+        if dir.starts_with(root.join("crates")) && !architecture.contains(&format!("── {dir_name}/ ")) {
+            mismatches.push(format!("architecture.md's workspace tree has no `{dir_name}/`"));
         }
-        if !architecture.contains(&format!("── {dir_name}/ ")) {
-            missing.push(format!("architecture.md's workspace tree has no `{dir_name}/`"));
+        let Some(cells) = rows.remove(name) else {
+            mismatches.push(format!("dependencies.md has no row for `{name}`"));
+            continue;
+        };
+        let columns = [("Runtime", None), ("Build", Some("build")), ("Development", Some("dev"))];
+        for ((label, kind), cell) in columns.into_iter().zip(cells) {
+            let expected: BTreeSet<_> = package.dependencies.iter().filter(|dep| {
+                dep.kind.as_deref() == kind && dep.path.as_deref().is_some_and(|path| member_dirs.contains(path))
+            })
+                .map(|dep| if dep.optional { format!("{} (optional)", dep.name) } else { dep.name.clone() })
+                .collect();
+            let mut actual: Vec<_> = if cell == "—" { Vec::new() } else { cell.split(',').map(str::trim).collect() };
+            actual.sort_unstable();
+            if actual.into_iter().ne(expected.iter().map(String::as_str)) {
+                let expected = expected.into_iter().collect::<Vec<_>>().join(", ");
+                let expected = if expected.is_empty() { "—" } else { &expected };
+                mismatches.push(format!("`{name}` {label}: expected `{expected}`, found `{cell}`"));
+            }
         }
     }
-    assert!(missing.is_empty(), "crates missing from the engine docs:\n{}", missing.join("\n"));
+    mismatches.extend(rows.keys().map(|name| format!("dependencies.md has a row for non-member `{name}`")));
+    assert!(mismatches.is_empty(), "workspace dependency docs are out of sync:\n{}", mismatches.join("\n"));
 }
 
 /// #5009 — production code in the bin crate must resolve archive content

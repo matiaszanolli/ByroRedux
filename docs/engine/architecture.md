@@ -238,52 +238,9 @@ Ryzen 9 7950X with an NVIDIA RTX 4070 Ti (12 GB) running Wayland.
 
 `byroredux-core` is the spine — most engine crates depend on it for ECS types,
 math, animation, string interning, form IDs, and the console registry. A second
-small hub is `byroredux-bsa`, which the asset-format crates depend on so they
-can pull bytes straight out of archives. The internal edges (verified against
-each crate's `Cargo.toml`):
-
-```
-byroredux (binary)  →  core, save, renderer, platform, scripting, nif, hkx,
-                       spt, bsa, bgsm, sfmaterial, facegen, audio, physics,
-                       plugin, cxx-bridge, ui, debug-ui, native-ui
-                       (+ debug-server, optional)
-
-core            → (no internal deps — spine)
-bsa             → (no internal deps — leaf)
-cxx-bridge      → (no internal deps — leaf)
-papyrus         → (no internal deps — leaf)
-debug-protocol  → (no internal deps — leaf)
-platform        → (no internal deps — leaf)
-hkx             → (no runtime internal deps; bsa dev-only)
-fsr3-sys        → (no internal deps — native SDK boundary)
-
-save            → core
-plugin          → core
-physics         → core
-renderer        → core, fsr3-sys
-ui              → bsa
-nif             → core            (+ bsa as a dev-dependency, see below)
-spt             → core, nif        (+ bsa dev-only)
-bgsm            → (bsa dev-only)
-sfmaterial      → (bsa dev-only)
-facegen         → (bsa dev-only)
-audio           → core             (+ bsa dev-only)
-pex             → papyrus          (+ bsa dev-only)
-scripting       → core, plugin, papyrus, pex (+ bsa dev-only)
-debug-server    → core, papyrus, debug-protocol
-debug-ui        → core, native-ui
-native-ui       → core
-```
-
-`byroredux-physics` depends only on `core`, keeping `rapier3d` / `nalgebra`
-out of every other crate's build graph. The NIF parser's only *runtime*
-internal dependency is `core`; it pulls in `byroredux-bsa` as a plain
-**dev-dependency** (declared directly under `[dev-dependencies]` in
-[`crates/nif/Cargo.toml`](../../crates/nif/Cargo.toml))
-so the integration tests in
-[`crates/nif/tests/parse_real_nifs.rs`](../../crates/nif/tests/parse_real_nifs.rs)
-can walk both BSA and BA2 archives through a unified `MeshArchive` enum
-(defined in `crates/nif/tests/common/mod.rs`).
+hub is `byroredux-bsa`, which provides archive access to the asset loaders
+and real-data tests. The [internal dependency table](dependencies.md#internal-crate-dependencies)
+lists direct runtime, build, and development dependencies for every workspace member.
 
 ## Subsystem map
 

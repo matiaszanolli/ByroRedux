@@ -1,72 +1,73 @@
 # Dependencies
 
-External dependencies live in the workspace root [`Cargo.toml`](../../Cargo.toml)
-under `[workspace.dependencies]` and are consumed by individual crates via
-`{ workspace = true }`. The internal crate graph is documented in
-[Architecture Overview](architecture.md#crate-dependency-graph).
-
-> Versions last reconciled against the tree on **2026-10-10** (the
-> 2026-10 dependency update: every external crate moved to its latest
-> release that fits the pinned 1.96.0 toolchain; the hold-backs are listed
-> under "Notable version notes"). The crate inventory itself was last
-> reconciled on 2026-08-25 (Session 72 closeout).
+The workspace root [`Cargo.toml`](../../Cargo.toml) holds shared dependency
+versions. Individual manifests declare the dependencies each crate uses and
+carry any crate-specific version requirements. CI builds with the toolchain
+pinned in [`rust-toolchain.toml`](../../rust-toolchain.toml).
 
 ## External Dependencies
 
-Versions are the workspace-level pins in the root `Cargo.toml`. "Used by"
-lists the crates that pull the dependency in (transitive consumers via the
-internal graph are not repeated).
+Versions are the requirements in the workspace or crate manifests. "Used by"
+lists direct consumers, with build-script and test-only dependencies marked
+as `(build)` and `(dev)`.
 
 | Crate              | Version  | Used by                                       | Purpose                                                       |
 |--------------------|----------|-----------------------------------------------|---------------------------------------------------------------|
 | **Vulkan / GPU**   |          |                                               |                                                               |
-| ash                | 0.38     | renderer, fsr3-sys, byroredux                 | Raw Vulkan bindings                                           |
+| ash                | 0.38     | renderer, fsr3-sys (dev), byro-launcher, byroredux (dev) | Raw Vulkan bindings |
 | ash-window         | 0.13     | renderer                                      | Surface creation from window handles                          |
 | gpu-allocator      | 0.28 (`vulkan`) | renderer                               | Vulkan memory allocation (shared `SharedAllocator`)           |
 | rspirv             | 0.12     | renderer                                      | SPIR-V reflection — cross-check descriptor layouts vs shader declarations (#427) |
 | **Windowing**      |          |                                               |                                                               |
-| winit              | 0.30     | platform, debug-ui, byroredux                 | Cross-platform windowing                                      |
+| winit              | 0.30     | platform, debug-ui, byro-launcher, byroredux  | Cross-platform windowing |
+| eframe             | 0.36 (`glow`) | byro-launcher                                 | OpenGL-backed launcher UI |
+| rfd                | 0.17.1   | byro-launcher                                 | Launcher file and folder pickers |
 | raw-window-handle  | 0.6      | platform, renderer                            | Platform-agnostic window handle traits                        |
 | **Math**           |          |                                               |                                                               |
-| glam               | 0.33 (`mint`) | core, physics, audio, save               | Linear algebra (Vec, Mat, Quat) — the same glam rapier and kira use, so their `Vec3`/`Quat` are ours |
+| glam               | 0.33 (`mint`) | core, save (dev), physics, audio              | Linear algebra (Vec, Mat, Quat) — the same glam rapier and kira use, so their `Vec3`/`Quat` are ours |
 | nalgebra           | 0.35     | nif                                           | SVD for degenerate NIF rotation repair (rapier pulls the same copy) |
 | **Physics**        |          |                                               |                                                               |
 | rapier3d           | 0.36     | physics                                       | Rigid-body / collision sim — BVH broad phase, multibody ragdolls, kinematic character controller (M28.5) |
 | **Sandboxed mods** |          |                                               |                                                               |
 | wasmtime           | 49.0.2 (minimal Component Model + Cranelift features) | mod-runtime | Isolated WebAssembly Component compilation, linking, resource limits, and fuel interruption |
-| wat                | 1        | mod-runtime (dev)                             | Assemble readable Component Model test fixtures               |
+| wat                | 1        | mod-runtime (dev), byroredux (dev)            | Assemble readable Component Model test fixtures |
 | **Audio**          |          |                                               |                                                               |
-| kira               | 0.12 (defaults off: `cpal`, `wav`/`pcm`, `ogg`/`vorbis`, `mp3`, `flac`) | audio | 3D spatial audio — SpatialScene, reverb, streaming (M44) |
+| kira               | 0.12 (defaults off) | audio                                         | 3D spatial audio — SpatialScene, reverb, streaming (M44) |
+| symphonia          | 0.6 (defaults off) | audio                                         | Streaming audio decoder API |
+| **Video**          |          |                                               |                                                               |
+| mercs2_bink        | =0.1.0   | video                                         | In-process Bink 1 video and audio decoding |
 | **Parallelism**    |          |                                               |                                                               |
-| rayon              | 1        | core (`parallel-scheduler`), byroredux        | Parallel system dispatch (M27) + draw-command sort            |
+| rayon              | 1        | core (parallel-scheduler), physics, xwma (dev), byroredux | Parallel system dispatch (M27) + draw-command sort |
 | **Strings**        |          |                                               |                                                               |
 | string-interner    | 0.20     | core                                          | O(1) string equality via interning                           |
 | **Identity**       |          |                                               |                                                               |
 | uuid               | 1 (`v5`, `serde`) | core, plugin                         | Plugin identity (`v5` content hashing)                       |
-| semver             | 1 (`serde`) | plugin                                     | Plugin version constraints                                    |
+| semver             | 1 (`serde`) | plugin, sdk, mod-runtime, byroredux (dev)     | Plugin version constraints |
 | **Serialization**  |          |                                               |                                                               |
-| serde              | 1 (`derive`) | save, plugin, physics, scripting (optional), debug-protocol, debug-server, byroredux, core (`inspect`), texture-upscale | Save data, manifests, debug wire, and profile serialization |
-| serde_json         | 1        | save, debug-protocol, debug-server, byro-dbg, byroredux, core (`inspect`), texture-upscale | Save payloads, JSON protocol, and upscale provenance reports |
-| toml               | 0.9      | plugin, byroredux, texture-upscale            | Plugin, game-profile, and texture-set manifests               |
-| clap               | 4.6 (`derive`) | texture-upscale                         | Offline texture-workbench CLI                                 |
+| serde              | 1 (`derive`) | core (inspect), boot-request, game-detect, plugin, sdk, settings-io, save, physics, scripting (save), terrain-height, debug-protocol, debug-server, byro-texture-upscale, byroredux | Save data, manifests, debug wire, and profile serialization |
+| serde_json         | 1        | core (inspect), plugin, sdk (dev), save, scripting, debug-protocol, debug-server, byro-dbg, byro-texture-upscale, byroredux | Save payloads, JSON protocol, and upscale provenance reports |
+| toml               | 0.9      | boot-request, game-detect, plugin, settings-io, byro-texture-upscale | Plugin, game-profile, and texture-set manifests |
+| toml_edit          | 0.25     | game-detect                                   | Format-preserving edits of user profile files |
+| clap               | 4.6 (`derive`) | byro-texture-upscale                    | Offline texture-workbench CLI                                 |
 | crc32fast          | 1        | save                                          | Save-container payload checksum                               |
 | **Compression**    |          |                                               |                                                               |
-| flate2             | 1        | bsa, plugin                                   | Zlib decompression for BSA + BA2 + ESM records                |
+| flate2             | 1        | bsa, plugin (dev), ui                         | Zlib decompression for BSA + BA2 + ESM records |
 | lz4_flex           | 0.14     | bsa                                           | LZ4 frame (BSA v105) + LZ4 block (BA2 v3 / Starfield) decompression |
 | **Image**          |          |                                               |                                                               |
-| image              | 0.25     | renderer, byroredux (dev — golden frames), texture-upscale | Image I/O plus BC1/BC2/BC3 DDS decode for the upscale workbench; the renderer adds the `exr` feature for the one OpenEXR writer (`write_linear_exr`, M51 PTR-OUT-001: 32-bit-float RGB, deterministic, bit-exact round trip — M51 V5) |
+| image              | 0.25     | spt (dev), renderer, terrain-height (dev), byro-texture-upscale, byroredux (dev) | Image I/O plus BC1/BC2/BC3 DDS decode for the upscale workbench; the renderer adds the `exr` feature for the one OpenEXR writer (`write_linear_exr`, M51 PTR-OUT-001: 32-bit-float RGB, deterministic, bit-exact round trip — M51 V5) |
 | half               | 2        | renderer                                      | IEEE binary16 decode of the RGBA16F linear-capture readback (M-LIGHT RLT-REF-007); already in the graph through `image`'s `exr` feature |
-| tempfile           | 3        | texture-upscale, byroredux (dev)              | Isolated external-upscaler files and profile-loader fixtures   |
-| walkdir            | 2.5      | texture-upscale                               | Recursive loose-texture source indexing                       |
-| rustc-hash         | 2        | core, renderer, byroredux                     | Fast non-cryptographic maps and sets on hot paths              |
+| tempfile           | 3        | boot-request (dev), game-detect (dev), plugin (dev), settings-io (dev), video (dev), byro-launcher (dev), byro-texture-upscale, byroredux (dev) | Isolated external-upscaler files and profile-loader fixtures |
+| walkdir            | 2.5      | byro-texture-upscale                          | Recursive loose-texture source indexing                       |
+| rustc-hash         | 2        | core, physics, renderer, scripting, byroredux | Fast non-cryptographic maps and sets on hot paths |
 | rustfft            | 6        | terrain-height                                | 2D FFT for Frankot–Chellappa normal-map integration (#6195); already in the lock via Ruffle's `realfft` |
 | twox-hash          | 2 (`xxhash64` only) | byroredux                          | Content hash keying the on-disk terrain height-map cache (#6195); already in the lock via `lz4_flex` |
 | **Profiling**      |          |                                               |                                                               |
 | tracing            | 0.1      | byroredux                                     | Wall-clock span ladder for the cell-load critical path (#886) |
-| tracing-subscriber | 0.3      | byroredux                                     | `fmt` + `env-filter` span output                              |
+| tracing-subscriber | 0.3      | byroredux (tracing-tracy)                     | `fmt` + `env-filter` span output |
 | tracing-tracy      | 0.12     | byroredux (`tracing-tracy` feature, opt-in)   | Pipe spans into a Tracy capture session                       |
-| dhat               | 0.3      | nif (`dhat-heap` feature, opt-in)             | Heap-allocation regression gate for NIF-PERF / #408 pins (#1247) |
-| sysinfo            | 0.39 (defaults off; bin `system`, texture-upscale `disk`) | byroredux, texture-upscale | Host CPU/RAM sampling plus offline texture-workbench disk-space preflight |
+| dhat               | 0.3      | nif (dhat-heap), byroredux (dhat-heap)        | Heap-allocation regression gate for NIF-PERF / #408 pins (#1247) |
+| sysinfo            | 0.39 (defaults off) | byroredux, byro-texture-upscale                | Host CPU/RAM sampling plus offline texture-workbench disk-space preflight |
+| nvml-wrapper       | 0.13     | byroredux                                     | NVIDIA GPU telemetry |
 | **Debug UI**       |          |                                               |                                                               |
 | egui               | 0.36     | renderer, debug-ui, native-ui, byro-launcher  | CPU-side immediate-mode UI for the embedded overlay (Phase 4) and the launcher |
 | egui-winit         | 0.36     | debug-ui                                      | winit event → egui input bridge                               |
@@ -75,40 +76,33 @@ internal graph are not repeated).
 | crossterm          | 0.29     | byro-dbg                                       | Terminal backend for ratatui                                  |
 | **C++ interop**    |          |                                               |                                                               |
 | cxx                | 1        | cxx-bridge                                     | Type-safe C++ FFI                                            |
-| cxx-build          | 1 (build)| cxx-bridge build script                       | C++ compilation for the cxx bridge                            |
-| cc                 | 1 (build)| fsr3-sys build script                         | FidelityFX SDK C/C++ compilation                              |
+| cxx-build          | 1        | cxx-bridge (build)                            | C++ compilation for the cxx bridge                            |
+| cc                 | 1        | fsr3-sys (build), xwma (build)                | FidelityFX SDK and xWMA bridge compilation |
+| sha2               | 0.10     | xwma (build, dev)                             | FFmpeg source digest verification |
+| libc               | 0.2      | xwma (dev)                                    | Native types for xWMA tests |
 | **Parsing**        |          |                                               |                                                               |
 | logos              | 0.16     | papyrus                                        | Lexer derive for the Papyrus tokenizer (M30)                  |
 | bitflags           | 2        | papyrus                                        | Bitflag types in the Papyrus AST                              |
 | async-channel      | 2        | ui                                             | Host/player coordination around the Ruffle render worker       |
 | url                | 2        | ui                                             | URL handling for Ruffle content                               |
+| quick-xml          | 0.41     | byroredux                                     | XML parsing |
+| syn                | 2 (`full`, `visit`) | byroredux (dev)                               | Syntax-tree checks for schedule access declarations |
 | **Logging**        |          |                                               |                                                               |
-| log                | 0.4      | nearly all crates                              | Logging facade                                                |
-| env_logger         | 0.11     | byroredux, examples, integration tests         | Stderr log output                                            |
+| log                | 0.4      | core, game-detect, bsa, plugin, nif, hkx, menuxml, settings-io, save, physics, renderer, platform, scripting, sfmaterial, ui, audio, video, debug-server, byro-launcher, byroredux | Logging facade |
+| env_logger         | 0.11     | bsa (dev), plugin (dev), nif (dev), menuxml (dev), byro-launcher, byroredux | Stderr log output |
 | **Errors**         |          |                                               |                                                               |
-| anyhow             | 1        | plugin, platform, renderer, ui, debug-ui, byroredux | Context-rich error handling                            |
-| thiserror          | 2        | core, save, renderer, hkx, bgsm, sfmaterial, facegen, pex, mod-runtime | Error type derives               |
+| anyhow             | 1        | plugin, renderer, platform, ui, byro-texture-upscale, byroredux | Context-rich error handling |
+| thiserror          | 2        | core, boot-request, game-detect, plugin, sdk, hkx, menuxml, save, renderer, pex, mod-runtime, bgsm, sfmaterial, facegen, video, byroredux | Error type derives |
 
-### Per-crate (non-workspace) dependencies
+### Ruffle and its render host
 
-A few crates pin their own versions outside the workspace table, because the
-dependency is only ever consumed by that one crate:
-
-- **`byroredux-ui`** vendors the **Ruffle** Flash player from git (pinned to
-  rev `2edfd97d…`, nightly-2026-10-10): `ruffle_core`, `ruffle_render`,
-  `ruffle_render_wgpu`, `ruffle_video_software`, and `swf`. It also pulls
-  **`wgpu` 30** (the version that Ruffle commit builds against; re-exported
-  by `ruffle_render_wgpu` but needed for type references) and **`futures`
-  0.3** (async executor for wgpu device creation). This is the one
-  wgpu-backed render path — it stays inside the UI crate so the main Vulkan
-  renderer never links wgpu. Ruffle's `flash-lso` pins exact versions of
-  `thiserror`, `enumset` and `nom`, which holds those three a few patch
-  releases back workspace-wide.
-- **`byroredux-debug-protocol`** pins `serde_json = "1"` directly rather than
-  via the workspace alias; everywhere else `serde_json` is workspace-managed.
-- **`byroredux`** (binary) carries a **dev-dependency on `tempfile` 3** for
-  the game-profile loader's merge-shipped-with-user round-trip test
-  (debug-UI Phase 5).
+`byroredux-ui` declares the Ruffle packages `ruffle_core`, `ruffle_render_wgpu`,
+`ruffle_video_software`, and `swf` at git revision `2edfd97d…` (nightly-2026-10-10).
+The workspace patches `ruffle_core`, `ruffle_common`, and `ruffle_macros` to
+the vendored copies in `third_party/ruffle`.
+The UI crate also declares `wgpu` 30 and uses `futures` 0.3 to drive device
+creation. Ruffle's `flash-lso` pins exact versions of `thiserror`, `enumset`, and
+`nom`.
 
 ### Notable version notes (carried from the root `Cargo.toml` comments)
 
@@ -133,48 +127,53 @@ dependency is only ever consumed by that one crate:
 
 ## Internal Crate Dependencies
 
-| Crate                       | Depends on |
-|-----------------------------|------------|
-| byroredux-core              | (none — leaf; optional `rayon` under `parallel-scheduler`, `serde`/`serde_json` under `inspect`) |
-| byroredux-bsa               | (none — leaf) |
-| byroredux-bgsm              | (none — leaf; `byroredux-bsa` dev-only) |
-| byroredux-sfmaterial        | (none — leaf; `byroredux-bsa` dev-only) |
-| byroredux-facegen           | (none — leaf; `byroredux-bsa` dev-only) |
-| byroredux-menuxml           | (none — leaf; `byroredux-bsa` dev-only) |
-| byroredux-terrain-height    | (none — leaf; `byroredux-bsa`, `byroredux-menuxml` dev-only) |
-| byroredux-hkx               | (none — leaf; `byroredux-bsa`, `byroredux-plugin` dev-only) |
-| byroredux-papyrus           | (none — leaf) |
-| byroredux-bink2             | (none — leaf; clean-room, no dependencies by design) |
-| byroredux-binkaudio         | (none — leaf; clean-room; `byroredux-bink2` dev-only) |
-| byroredux-xwma              | (none — leaf; links FFmpeg's `wmav2` statically, fetched at a pinned digest and built by `build.rs`; `byroredux-bsa` and `rayon` dev-only; used by `byroredux-audio`) |
-| byroredux-cxx-bridge        | (none — leaf) |
-| byroredux-debug-protocol    | (none — leaf) |
-| byroredux-platform          | (none — leaf) |
-| byroredux-fsr3-sys          | (none — leaf; native FidelityFX SDK boundary) |
-| byroredux-save              | byroredux-core |
-| byroredux-sdk               | byroredux-core |
-| byroredux-boot-request      | byroredux-core |
-| byroredux-settings-io       | byroredux-core |
-| byroredux-nif               | byroredux-core, byroredux-hkx (the Havok packfile container, #6954) (`byroredux-bsa` dev-only) |
-| byroredux-spt               | byroredux-core, byroredux-nif (`byroredux-bsa` dev-only) |
-| byroredux-plugin            | byroredux-core, byroredux-bsa, byroredux-sdk |
-| byroredux-game-detect       | byroredux-core, byroredux-bsa, byroredux-plugin |
-| byroredux-physics           | byroredux-core |
-| byroredux-audio             | byroredux-core, byroredux-xwma (`byroredux-bsa` and `byroredux-plugin` dev-only) |
-| byroredux-video             | byroredux-bink2, byroredux-binkaudio |
-| byroredux-pex               | byroredux-papyrus (`byroredux-bsa` dev-only) |
-| byroredux-mod-runtime       | byroredux-sdk (Wasmtime host boundary) |
-| byroredux-scripting         | byroredux-core, byroredux-plugin, byroredux-papyrus, byroredux-pex, byroredux-hkx, byroredux-sdk; optional byroredux-save under `save` (`byroredux-bsa` dev-only) |
-| byroredux-ui                | byroredux-bsa (+ vendored Ruffle/wgpu; `byroredux-plugin` dev-only) |
-| byroredux-renderer          | byroredux-core, byroredux-fsr3-sys (`byroredux-core` also build-time) |
-| byroredux-debug-server      | byroredux-core (`inspect`), byroredux-papyrus, byroredux-scripting, byroredux-debug-protocol |
-| byroredux-debug-ui          | byroredux-core, byroredux-sdk, byroredux-native-ui |
-| byroredux-native-ui         | byroredux-core |
-| byroredux (binary)          | every engine crate above except fsr3-sys (reached through the renderer), bink2 / binkaudio (through video), xwma (through audio), pex (through scripting) and debug-protocol (through debug-server), + byro-texture-upscale; debug-server is optional, on by default; `byroredux-papyrus` dev-only |
-| byro-dbg (tool)             | byroredux-debug-protocol |
-| byro-launcher (tool)        | byroredux-core, byroredux-boot-request, byroredux-game-detect, byroredux-settings-io |
-| byro-detect (tool)          | byroredux-game-detect |
-| byro-texture-upscale (tool) | byroredux-bsa |
+These are direct dependencies on workspace packages. Each column follows the
+corresponding manifest section, including target-specific entries. `(optional)`
+marks dependencies declared with `optional = true`. A dash denotes an empty
+section.
+
+| Crate | Runtime | Build | Development |
+|---|---|---|---|
+| byroredux-core | — | — | — |
+| byroredux-bsa | — | — | — |
+| byroredux-bgsm | — | — | byroredux-bsa |
+| byroredux-sfmaterial | — | — | byroredux-bsa |
+| byroredux-facegen | — | — | byroredux-bsa |
+| byroredux-menuxml | — | — | byroredux-bsa |
+| byroredux-terrain-height | — | — | byroredux-bsa, byroredux-menuxml |
+| byroredux-hkx | — | — | byroredux-bsa, byroredux-plugin |
+| byroredux-papyrus | — | — | — |
+| byroredux-bink2 | — | — | — |
+| byroredux-binkaudio | — | — | byroredux-bink2 |
+| byroredux-xwma | — | — | byroredux-bsa |
+| byroredux-cxx-bridge | — | — | — |
+| byroredux-debug-protocol | — | — | — |
+| byroredux-platform | — | — | — |
+| byroredux-fsr3-sys | — | — | — |
+| byroredux-save | byroredux-core | — | — |
+| byroredux-sdk | byroredux-core | — | — |
+| byroredux-boot-request | byroredux-core | — | — |
+| byroredux-settings-io | byroredux-core | — | — |
+| byroredux-nif | byroredux-core, byroredux-hkx | — | byroredux-bsa |
+| byroredux-spt | byroredux-core, byroredux-nif | — | byroredux-bsa, byroredux-menuxml, byroredux-plugin |
+| byroredux-plugin | byroredux-bsa, byroredux-core, byroredux-sdk | — | byroredux-spt |
+| byroredux-game-detect | byroredux-bsa, byroredux-core, byroredux-plugin | — | — |
+| byroredux-physics | byroredux-core | — | — |
+| byroredux-audio | byroredux-core, byroredux-xwma | — | byroredux-bsa, byroredux-plugin |
+| byroredux-video | byroredux-bink2, byroredux-binkaudio, byroredux-core | — | — |
+| byroredux-pex | byroredux-papyrus | — | byroredux-bsa |
+| byroredux-mod-runtime | byroredux-sdk | — | — |
+| byroredux-scripting | byroredux-core, byroredux-hkx, byroredux-papyrus, byroredux-pex, byroredux-plugin, byroredux-save (optional), byroredux-sdk | — | byroredux-bsa |
+| byroredux-ui | byroredux-bsa | — | byroredux-plugin |
+| byroredux-renderer | byroredux-core, byroredux-fsr3-sys | byroredux-core | — |
+| byroredux-debug-server | byroredux-core, byroredux-debug-protocol, byroredux-papyrus, byroredux-scripting | — | — |
+| byroredux-debug-ui | byroredux-core, byroredux-native-ui, byroredux-sdk | — | — |
+| byroredux-native-ui | byroredux-core | — | — |
+| byroredux | byro-texture-upscale, byroredux-audio, byroredux-bgsm, byroredux-boot-request, byroredux-bsa, byroredux-core, byroredux-cxx-bridge, byroredux-debug-server (optional), byroredux-debug-ui, byroredux-facegen, byroredux-game-detect, byroredux-hkx, byroredux-menuxml, byroredux-mod-runtime, byroredux-native-ui, byroredux-nif, byroredux-pex, byroredux-physics, byroredux-platform, byroredux-plugin, byroredux-renderer, byroredux-save, byroredux-scripting, byroredux-sdk, byroredux-settings-io, byroredux-sfmaterial, byroredux-spt, byroredux-terrain-height, byroredux-ui, byroredux-video | — | byroredux-papyrus, byroredux-sfmaterial |
+| byro-dbg | byroredux-debug-protocol | — | — |
+| byro-launcher | byroredux-boot-request, byroredux-core, byroredux-game-detect, byroredux-settings-io | — | — |
+| byro-detect | byroredux-game-detect | — | — |
+| byro-texture-upscale | byroredux-bsa, byroredux-core | — | — |
 
 `byroredux-spt` (SpeedTree) depends on `byroredux-nif` so its importer emits
 the same `Imported*` scene types the cell loader spawns through one canonical
@@ -196,9 +195,9 @@ their corpus-parse regression tests.
 - **Minimal.** No frameworks. Single-purpose focused crates.
 - **Workspace-managed.** Versions live in one place; no per-crate version
   drift. Adding a new crate means one entry in the root `Cargo.toml` and
-  one `{ workspace = true }` reference. The handful of per-crate pins
-  (Ruffle/wgpu/futures in `ui`, `tempfile` dev-dep in `byroredux`) are
-  deliberate exceptions where the dependency is single-consumer.
+  one `{ workspace = true }` reference. Some dependencies carry a version
+  requirement in the consuming manifest, including Ruffle in `ui` and
+  `mercs2_bink` in `video`.
 - **Mostly no duplicates.** Each capability is generally covered by exactly
   one crate (one math library, one log facade, one allocator, one `image`
   series). Since rapier 0.32 moved to glam, nalgebra is only the NIF SVD
