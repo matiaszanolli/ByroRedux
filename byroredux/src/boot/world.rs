@@ -233,6 +233,7 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     world.insert_resource(byroredux_physics::PhysicsWaterConstants::default());
     world.insert_resource(byroredux_physics::WaterContactScratch::default());
     world.insert_resource(crate::render::WaterDrawIndexScratch::default());
+    world.insert_resource(byroredux_core::ecs::components::water::WaterDriftClock::default());
     // M44 Phase 1 — audio world. Init failure (no audio device,
     // CI, headless server) leaves the inner `AudioManager` as
     // `None` and every subsequent audio operation no-ops. Boot

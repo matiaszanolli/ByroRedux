@@ -81,7 +81,7 @@ pub(crate) const WATER_VERT_SPV: &[u8] = include_bytes!("../../shaders/water.ver
 pub(crate) const WATER_FRAG_SPV: &[u8] = include_bytes!("../../shaders/water.frag.spv");
 
 /// Canonical GPU material payload for one water draw. Layout matches
-/// `WaterParams` (`include/water_params.glsl`) exactly (23 std430 vec4 slots).
+/// `WaterParams` (`include/water_params.glsl`) exactly (25 std430 vec4 slots).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GpuWaterParams {
@@ -173,6 +173,14 @@ pub struct GpuWaterParams {
     /// remains separate from `shallow.a`/`deep.a`, which are actual fog
     /// distances.
     pub optical: [f32; 4],
+    /// xy = how far normal layer A has drifted, zw = layer B, in each
+    /// layer's UV units (`WaterMaterial::wave_offsets`). `water.frag` samples
+    /// at `uv - drift`; `scroll` is only the velocity now (#7563).
+    pub drift_ab: [f32; 4],
+    /// xy = layer C's drift; zw = the wind-free UV/s speeds of layers A and B
+    /// (`WaterMaterial::ripple_scroll_speeds`), which `water.vert` takes the
+    /// ripple rate from.
+    pub drift_c: [f32; 4],
 }
 
 // SAFETY: every field is `[f32; 4]` or `[u32; 4]` — homogeneous scalar
@@ -190,8 +198,8 @@ impl GpuWaterParams {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<GpuWaterParams>() == 368,
-    "GpuWaterParams must remain 23 std430 vec4 slots"
+    std::mem::size_of::<GpuWaterParams>() == 400,
+    "GpuWaterParams must remain 25 std430 vec4 slots"
 );
 
 /// Pack three non-negative legacy rain controls into the reserved fourth
@@ -1107,7 +1115,7 @@ mod tests {
 
     #[test]
     fn water_gpu_contract_layouts_are_stable() {
-        assert_eq!(std::mem::size_of::<GpuWaterParams>(), 368);
+        assert_eq!(std::mem::size_of::<GpuWaterParams>(), 400);
         assert_eq!(std::mem::align_of::<GpuWaterParams>(), 4);
         assert_eq!(std::mem::size_of::<WaterPush>(), 16);
         assert_eq!(std::mem::align_of::<WaterPush>(), 4);
@@ -1139,14 +1147,14 @@ mod tests {
     #[test]
     fn water_vertex_shader_keeps_the_full_material_array_stride() {
         // The vertex stage selects a material by index, so it has to read the
-        // same 368-byte record as Rust and water.frag. Sharing the declaration
+        // same 400-byte record as Rust and water.frag. Sharing the declaration
         // is what guarantees it; `gpu_water_params_rust_and_glsl_copies_stay_in_lockstep`
         // pins that declaration to Rust.
         let src = include_str!("../../shaders/water.vert");
         assert!(
             src.contains("#include \"include/water_params.glsl\""),
             "water.vert must read WaterParams from the shared header so indexed \
-             elements retain the 368-byte std430 stride used by Rust and water.frag"
+             elements retain the 400-byte std430 stride used by Rust and water.frag"
         );
     }
 
@@ -1194,39 +1202,26 @@ mod tests {
         }
     }
 
-    /// #4728 — the flat-water pattern must travel along +scroll, not
-    /// −scroll: `sampleScrollingNormal` advances its sample point at
-    /// `-scroll * time` in BOTH branches (textured and procedural), the
-    /// waterfall branch keeps its vertical-only vectors positive-V (down
-    /// the sheet under the same convention), and `water.vert` drives BOTH
-    /// wave phases with the −t sign so their crests travel along their
-    /// scroll-derived directions. Pre-fix the flat branches added
-    /// `+scroll * time` and wave A used `+t`, so every flowing surface's
-    /// visible motion ran upstream against the physics current and the
-    /// rapids foam streaks.
+    /// #4728 — the flat-water pattern must travel along its velocity, not
+    /// against it: `sampleScrollingNormal` samples at `uv - drift` in BOTH
+    /// branches (textured and procedural), and `water.vert` drives BOTH wave
+    /// phases with the −t sign so their crests travel along their
+    /// scroll-derived directions. Pre-fix the flat branches added the motion
+    /// and wave A used `+t`, so every flowing surface's visible motion ran
+    /// upstream against the physics current and the rapids foam streaks.
+    /// A waterfall's +V-only drift is built on the host
+    /// (`a_waterfall_sheet_runs_straight_down_at_its_own_speed_whatever_the_wind_does`
+    /// in core).
     #[test]
     fn water_pattern_moves_along_scroll_not_against_it() {
         let frag = include_str!("../../shaders/water.frag");
         assert!(
-            frag.matches("- scroll * time").count() >= 2
-                && !frag.contains("+ scroll * time"),
-            "sampleScrollingNormal must advance the sample point at \
-             -scroll·t in both branches so features travel along +scroll \
-             (#4728)"
+            frag.matches("+ uvOffset - drift;").count() == 2
+                && frag.contains("- o + uvOffset - drift;")
+                && !frag.contains("+ drift"),
+            "sampleScrollingNormal must sample at uv - drift in both \
+             branches so features travel along the layer's velocity (#4728)"
         );
-        let waterfall = frag
-            .split_once("kind == WATER_WATERFALL")
-            .map(|(_, rest)| rest)
-            .expect("water.frag must keep the waterfall branch");
-        for vector in ["normalScrollA", "normalScrollB", "normalScrollC"] {
-            let assignment = format!("{vector} = vec2(0.0, length(");
-            assert!(
-                waterfall.contains(&assignment),
-                "{vector} must keep +V (down the sheet) under the \
-                 along-+scroll convention; a negated vector would run the \
-                 fall back UP"
-            );
-        }
         let vert = include_str!("../../shaders/water.vert");
         assert!(
             vert.contains("- water.timing.x * frequency * waveRateA")
@@ -1234,6 +1229,28 @@ mod tests {
                 && !vert.contains("+ water.timing.x * frequency * waveRateA"),
             "water.vert wave phases must both use the −t sign so wave A and \
              B travel along their directions, not against them (#4728)"
+        );
+    }
+
+    /// #7563 — nothing in either water stage may multiply a wind-dependent
+    /// rate by the uptime: normal layers move by the host's drift, and the
+    /// vertex ripple takes its rate from the wind-free speeds.
+    #[test]
+    fn no_water_stage_multiplies_the_live_scroll_by_the_uptime() {
+        let frag = include_str!("../../shaders/water.frag");
+        for retired in ["scroll * time", "Scroll * time", "drift * time"] {
+            assert!(!frag.contains(retired), "water.frag multiplies `{retired}`");
+        }
+        for layer in ["push.drift_ab.xy", "push.drift_ab.zw", "vec2 thirdDrift = push.drift_c.xy;"] {
+            assert!(frag.contains(layer), "water.frag must sample with `{layer}`");
+        }
+        let vert = include_str!("../../shaders/water.vert");
+        assert!(
+            vert.contains("clamp(water.drift_c.z / WATER_WAVE_DEFAULT_SCROLL_A")
+                && vert.contains("clamp(water.drift_c.w / WATER_WAVE_DEFAULT_SCROLL_B")
+                && !vert.contains("length(water.scroll.xy) / WATER_WAVE_DEFAULT_SCROLL_A")
+                && !vert.contains("length(water.scroll.zw) / WATER_WAVE_DEFAULT_SCROLL_B"),
+            "water.vert's ripple rate must come from the wind-free speeds"
         );
     }
 
@@ -1417,16 +1434,10 @@ mod tests {
         let src = include_str!("../../shaders/water.frag");
         assert!(src.contains("vec3 fallAxis = length(push.flow.xyz) > 1.0e-5"));
         assert!(src.contains("uvWorld = vec2(dot(vWorldPos, sheetAcross), dot(vWorldPos, fallAxis));"));
-        // #4728 — the sample point advances at -scroll·t, so features travel
-        // along +scroll: the vertical-only waterfall vectors keep +V
-        // (fallAxis is downward) to move the pattern down the sheet. The
-        // negated form was the pre-#4728 compensation for the flat
-        // branches' inverted sign and ran the fall back UP under the fixed
-        // convention.
-        assert!(src.contains("normalScrollA = vec2(0.0, length(push.scroll.xy));"));
-        assert!(src.contains("normalScrollB = vec2(0.0, length(push.scroll.zw));"));
-        assert!(src.contains("normalScrollC = vec2(0.0, length(push.scroll_c.xy));"));
-        assert!(!src.contains("normalScrollA = vec2(0.0, -length("));
+        // The sheet's +V-only motion (fallAxis is downward, #4728) comes from
+        // the host drift (#7563). Rebuilding it here from the live velocity
+        // would put the gusting wind back into the sheet's speed.
+        assert!(!src.contains("normalScrollA = vec2(0.0,"));
         // #4930 — both flow-map phases and their blend are zeroed on the
         // waterfall sheet; the canonical WaterFlow owns its motion.
         assert!(src.contains("flowOffset0 = vec2(0.0);\n        flowOffset1 = vec2(0.0);\n        flowPhaseBlend = 0.0;"));
@@ -1579,7 +1590,7 @@ mod tests {
     fn water_rapids_third_layer_uses_world_xz_flow() {
         let src = include_str!("../../shaders/water.frag");
         // #4929 superseded the raw-speed arm this test used to pin: the
-        // Rapids third layer now consumes the CPU-baked `normalScrollC`
+        // Rapids third layer now consumes the CPU-baked layer C motion
         // (authored rate, flow-biased at the translate boundary). What
         // still needs pinning is that no arm re-derives a scroll from the
         // Y-up flow vector in the wrong plane — world XY instead of XZ —
@@ -1593,7 +1604,7 @@ mod tests {
             "no layer may read the flow's BU/s magnitude as a UV/s scroll rate (#4929)"
         );
         assert!(
-            src.contains("vec2 thirdScroll = normalScrollC;"),
+            src.contains("vec2 thirdDrift = push.drift_c.xy;"),
             "the Rapids third layer consumes the translate's flow-biased authored rate"
         );
     }
@@ -1973,6 +1984,8 @@ mod tests {
                 alpha: [0.0; 4],
                 uv_offset: [0.0; 4],
                 optical: [0.0; 4],
+                drift_ab: [0.0; 4],
+                drift_c: [0.0; 4],
             },
         }
     }
@@ -2353,7 +2366,7 @@ mod absorption_ramp_tests {
                 // `sampleFlowAdvectedNormal` (#4930) that every layer —
                 // nC included — routes through.
                 && src.matches("freqScale, offsetNoise)").count() == 4
-                && src.matches("scale, time, ampScale, freqScale, offsetNoise)").count() == 2,
+                && src.matches("drift, scale, ampScale, freqScale, offsetNoise)").count() == 2,
             "water.frag must decode WaterNormalEncoding::OffsetNoise on every normal layer"
         );
 
@@ -2681,7 +2694,7 @@ mod reflection_intensity_contract_tests {
     #[test]
     fn rapids_third_layer_uses_the_authored_scroll_rate() {
         assert!(
-            WATER_FRAG_SRC.contains("vec2 thirdScroll = normalScrollC;"),
+            WATER_FRAG_SRC.contains("vec2 thirdDrift = push.drift_c.xy;"),
             "water.frag re-derived the Rapids third-layer scroll from the \
              raw flow speed (#4929 relapse) — the translate boundary owns \
              the flow-biased rate; the shader must consume it"

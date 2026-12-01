@@ -3387,8 +3387,8 @@ fn gpu_water_params_rust_and_glsl_copies_stay_in_lockstep() {
     let glsl_fields = parse_glsl_struct_fields(WATER_PARAMS_GLSL, "struct WaterParams");
     assert_eq!(
         rust_fields.len(),
-        23,
-        "GpuWaterParams must remain 23 vec4 slots"
+        25,
+        "GpuWaterParams must remain 25 vec4 slots"
     );
     assert_eq!(
         glsl_fields, rust_fields,

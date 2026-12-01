@@ -584,7 +584,7 @@ the volumetric fog tint therefore carry linear-light RGB.
 | 352 | 16 | `exterior_sky_tint` | xyz = the outdoor palette's sky zenith colour (#3323). In an interior it comes from the canonical outdoor `SkyParamsRes` that every cell boot now carries (`0572bfd5a`, #4902 — no "no exterior loaded yet" state and no render-time fallback), so only a non-cell harness still sees `SkyParams::default()`'s value. Its one shader reader is `triangle.frag`'s window-portal escape, and there only as the fallback when the sky cube is not live: the escape samples the baked outdoor cube along `-V` (#4950) through `exteriorSkyRadianceOr`. **w = sky-cubemap ready flag** (1.0 when `SkyCubePipeline` exists, else 0.0), written in `assemble_camera_and_lights.rs` and gating every `skyCube` read (`bindings.glsl`, `lighting.glsl`, `triangle.frag`): set 1 / binding 20 is `PARTIALLY_BOUND` and never written when the bake fails to initialise, so reading it without this gate samples undefined data. Not a free slot — same trap as the `render_origin.w` / `render_debug.w` rows above (#4299) |
 | 368 | 16 | `interior_sky` | x = the interior's sky mode (0 none, 1 Show Sky, 2 bounded apertures), the value the composite packs into `sky_lower.w` (`interior_sky_mode`, `context/sky_apertures.rs`); yzw = 0. A GI path that leaves the cell in a Show Sky interior, or through a set 1 / binding 27 aperture in a bounded one, reads the portal sky (M-LIGHT RLT-IBL-006) |
 
-### `GpuWaterParams` — 368 bytes, SSBO (Set 2, Binding 1)
+### `GpuWaterParams` — 400 bytes, SSBO (Set 2, Binding 1)
 
 One std430 record per active water draw. The buffer starts at a small initial
 capacity and grows geometrically; the retired 186-entry / ~64 KiB uniform-buffer
@@ -618,7 +618,9 @@ unsized SSBO declaration in both shader stages.
 | 304 | 16 | `underwater` | underwater RGB and fog amount |
 | 320 | 16 | `alpha` | shallow/deep alpha and distance thresholds |
 | 336 | 16 | `uv_offset` | mesh UV offset, flow-map index bits, tile scale |
-| 352 | 16 | `optical` | x = Creation-era depth amount; yzw reserved |
+| 352 | 16 | `optical` | x = Creation-era depth amount, y = normal encoding, z = swell crest height, w = swell heading |
+| 368 | 16 | `drift_ab` | how far normal layers A and B have drifted, UV units (host integral of `scroll`, #7563) |
+| 384 | 16 | `drift_c` | xy = layer C's drift; zw = wind-free layer A/B speeds, the vertex ripple rate source |
 
 ### `GpuInstance` — 160 bytes, SSBO (Set 1, Binding 4)
 
@@ -928,7 +930,7 @@ pipeline. Defined in
 | 1 | 26 | `STORAGE_BUFFER` (read-only) | `EnvBrdfLutBuffer` — the split-sum environment BRDF, (A, B) at a `ENV_BRDF_LUT_SIZE`² grid over (NdotV, roughness), integrated exactly by `scripts/gen_env_brdf_lut.py` and written once at scene-buffer creation (M-LIGHT RLT-IBL-003). Read through `envBRDFLut` (`include/env_brdf_lut.glsl`) by the environment specular term | triangle |
 | 1 | 27 | `STORAGE_BUFFER` (read-only) | `SkyAperturePlanes` — `uvec4` header (`x` = count) and up to `MAX_COMPOSITE_SKY_APERTURES` aperture source planes (`GpuSkyAperturePlane`: centre relative to the render origin, half extents, world-to-aperture rotation), the openings a GI path must cross to read the portal sky in a bounded-aperture interior (M-LIGHT RLT-IBL-006, `pathCrossesSkyAperture`). Written every frame by `upload_sky_apertures`; zero count elsewhere | triangle |
 | 2 | 0 | `STORAGE_IMAGE` (`R32_UINT`) | Water caustic accumulator | water.frag (atomic add) |
-| 2 | 1 | `STORAGE_BUFFER` (std430, growable) | Unsized `GpuWaterParams[]` table, 368 B per active water draw | water.vert, water.frag |
+| 2 | 1 | `STORAGE_BUFFER` (std430, growable) | Unsized `GpuWaterParams[]` table, 400 B per active water draw | water.vert, water.frag |
 
 `caustic_splat.comp` likewise uses its own private `set = 0` layout — one
 descriptor set layout, bindings 0-10 (`depthTex`, `normalTex`, `meshIdTex`, its

@@ -1104,6 +1104,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("TerrainLayerHeights", "per-lane height-map source paths, re-resolved from the LAND/LTEX/TXST records by the terrain-spawn path every load (#6195) — same posture as its TerrainTileSlot sibling"),
         ("TwoSided", "marker for backface-culling state, rederived identically from NIF material data every load"),
         ("VisibleWhenDistant", "spawn-time classification derived from the streaming-ring/LOD-radius relationship (#1889), rederived identically every load"),
+        ("WaterDriftClock", "#7563 — how far the wind has carried the water normal patterns this session: presentation phase only, like CloudSimState's drift; never saved, and which phase the surface pattern is at has no gameplay effect"),
         ("WaterDrawIndexScratch", "per-frame render scratch whose map is cleared and rebuilt from the current sorted draw list; only allocation capacity persists"),
         ("WeatherDataRes", "WTHR NAM0 sky-color table, rebuilt from the parsed record whenever weather is (re)applied"),
         ("WeatherTransitionRes", "one-shot weather-blend accumulator, present only mid-transition and removed on completion"),

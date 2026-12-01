@@ -1,6 +1,6 @@
 // The one GLSL declaration of the Rust `GpuWaterParams` (`vulkan/water.rs`), read
-// by both water stages. Every array element uses the same 368-byte std430 stride
-// (23 vec4 slots). Each stage keeps its own `WaterParamsBlock`.
+// by both water stages. Every array element uses the same 400-byte std430 stride
+// (25 vec4 slots). Each stage keeps its own `WaterParamsBlock`.
 #ifndef BYRO_WATER_PARAMS_GLSL
 #define BYRO_WATER_PARAMS_GLSL
 
@@ -17,8 +17,10 @@ struct WaterParams {
     vec4 shallow;
     // rgb = deep_color (linear), a = fog_far
     vec4 deep;
-    // xy = scroll_a (UV/s — the pattern velocity; features travel along
-    // +scroll, #4728), zw = scroll_b
+    // xy = scroll_a (UV/s — the pattern velocity now; features travel along
+    // +scroll, #4728), zw = scroll_b. Never multiply by `timing.x`: the
+    // velocity follows the gusting wind, so the position is `drift_ab` below
+    // (#7563).
     vec4 scroll;
     // xy = scroll_c for the authored third normal layer; zw = underwater
     // fog near/far for the camera-below-surface presentation.
@@ -75,6 +77,12 @@ struct WaterParams {
     // (0 tangent normal, 1 offset noise); zw reserved. x is not a
     // substitute for the fog distances in shallow.a/deep.a.
     vec4 optical;
+    // xy = how far normal layer A has drifted, zw = layer B (UV units): the
+    // host's integral of the velocity. Layers sample at `uv - drift`.
+    vec4 drift_ab;
+    // xy = layer C's drift; zw = the wind-free speeds of layers A and B (UV/s),
+    // the source of the vertex ripple rate.
+    vec4 drift_c;
 };
 
 #endif // BYRO_WATER_PARAMS_GLSL

@@ -2202,7 +2202,7 @@ mod tests {
         use byroredux_core::ecs::resources::TotalTime;
 
         let material = WaterMaterial {
-            wave_amplitude: 6.0,
+            wave_amplitude: 12.0,
             wave_frequency: 1.0,
             scroll_a: [0.012, 0.004],
             scroll_b: [-0.006, 0.01],
@@ -2229,7 +2229,8 @@ mod tests {
             },
         );
         world.insert_resource(WindField {
-            direction: [1.0, 0.0],
+            // A crosswind: damping turns the ripple heading, seen away from the origin.
+            direction: [0.0, 1.0],
             speed: 60.0,
             gust_amplitude: 0.0,
             gust_frequency: 0.0,
@@ -2237,7 +2238,7 @@ mod tests {
         let t = 3.7_f32;
         world.insert_resource(TotalTime(t));
 
-        let pos = Vec3::new(0.0, -5.0, 0.0);
+        let pos = Vec3::new(60.0, -5.0, 40.0);
         let state = sample_player_water(&world, pos, 32.0).expect("player is in the column");
 
         let (scroll, scale) = byroredux_physics::weather_wave_adjustment(&world, t);

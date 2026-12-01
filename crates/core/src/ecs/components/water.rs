@@ -780,7 +780,9 @@ impl WaterSwell {
 /// The three normal/wave layer scroll vectors exactly as the GPU receives
 /// them (`GpuWaterParams.scroll` / `scroll_c`): authored scroll × flow-map
 /// scale, rotated by the NAM1 angular velocity at `time_secs`, plus the
-/// layer's share of the weather scroll.
+/// layer's share of the weather scroll. These are velocities. Where a layer's
+/// pattern *is* comes from [`WaterMaterial::wave_offsets`], never from a
+/// velocity times the session time (#7563).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WaterWaveScrolls {
     pub a: [f32; 2],
@@ -1075,6 +1077,9 @@ pub struct WaterSurfaceMesh {
 }
 
 mod surface_grid;
+
+mod drift;
+pub use drift::{WaterDriftClock, WaterWaveOffsets, WaterWindTravel};
 
 mod bed_field;
 pub use bed_field::{WaterBedField, WaterBedSample};

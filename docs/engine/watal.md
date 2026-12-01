@@ -663,6 +663,23 @@ touched then; since 2026-11-11 it shares the 20 m/s figure at full wind
 (`CLOUD_MAX_DRIFT_M_PER_S`, skyal.md §2.4). Measured sky drift on Skyrim before
 the cap was ~0.5 deg/s.
 
+**Where the pattern is comes from an integral, not a rate × uptime (#7563,
+2026-11-30).** `wave_scrolls` is a velocity, and it follows the gusting,
+changing wind. Both water stages used to multiply it by the session time, whose
+rate of change is `velocity + time · d(velocity)/dt`: after ten minutes at a
+median wind the surface slewed by ±500 BU/s against an intended 4.5, growing
+with uptime, and every weather change jumped it. The host now integrates the
+wind (`WaterDriftClock`, shared totals so equal water types stay continuous
+across cells) and uploads each layer's offset
+(`WaterMaterial::wave_offsets` → `GpuWaterParams::drift_ab` / `drift_c`);
+`water.frag` samples at `uv - drift`. The vertex ripple's rate cannot be
+integrated that way (a clamped vector length), so by owner decision it is
+**wind-free**: `ripple_scroll_speeds`, read by `water.vert` and the CPU crest
+sampler. Wind still sets ripple and swell height, ripple heading and pattern
+drift. This replaces the 2026-10-26 note above that the wave rate follows the
+scroll magnitude. A waterfall sheet's drift is straight down at its wind-free
+speed. Any new time-animated term driven by a live value must integrate it.
+
 **Waves, shores and river motion share one bed field (2026-10-26).** User
 direction: "basic motion physics for rivers, and waves and shores for lakes and
 oceans, for all games". Both need the depth of water over the bed and the way

@@ -608,12 +608,15 @@ pub fn authored_wave_height_over_bed(
         dir_a = turn(dir_a, refraction * WATER_SHORE_RIPPLE_TURN_SHARE);
         dir_b = turn(dir_b, refraction * WATER_SHORE_RIPPLE_TURN_SHARE);
     }
-    let rate = |scroll: [f32; 2], reference: f32| {
-        ((scroll[0] * scroll[0] + scroll[1] * scroll[1]).sqrt() / reference)
-            .clamp(WATER_WAVE_RATE_MIN, WATER_WAVE_RATE_MAX)
+    // #7563 — the rate multiplies the session time, so it comes from the
+    // plane's wind-free motion: a gusting rate would slew the phase by
+    // `time × d(rate)/dt`. `water.vert` reads the same speeds.
+    let rate = |speed: f32, reference: f32| {
+        (speed / reference).clamp(WATER_WAVE_RATE_MIN, WATER_WAVE_RATE_MAX)
     };
-    let rate_a = rate(scroll_a, WATER_WAVE_DEFAULT_SCROLL_A);
-    let rate_b = rate(scroll_b, WATER_WAVE_DEFAULT_SCROLL_B);
+    let [speed_a, speed_b] = material.ripple_scroll_speeds();
+    let rate_a = rate(speed_a, WATER_WAVE_DEFAULT_SCROLL_A);
+    let rate_b = rate(speed_b, WATER_WAVE_DEFAULT_SCROLL_B);
     // #4728 — wave A travels along +dir_a (the −t sign), in lockstep with
     // `water.vert`'s phaseA under the same convention flip.
     let phase_a =
@@ -2906,11 +2909,35 @@ mod tests {
         );
     }
 
+    /// #7563 — the CPU crest's ripple rate is wind-free, like `water.vert`'s:
+    /// late in a session a change of wind speed along the same heading leaves
+    /// the crest where it was. A rate that followed the wind moved the phase
+    /// by `time × Δrate`.
+    #[test]
+    fn the_crest_phase_does_not_follow_the_wind_speed() {
+        let material = byroredux_core::ecs::components::water::WaterMaterial {
+            wave_amplitude: 6.0,
+            wave_frequency: 1.0,
+            scroll_a: [0.012, 0.0],
+            scroll_b: [0.01, 0.0],
+            wind_driven: false,
+            ..Default::default()
+        };
+        let at = Vec3::new(60.0, 0.0, 40.0);
+        for time in [2.3_f32, 600.0, 3600.0] {
+            let calm = authored_wave_height_with_weather(&material, at, time, [0.0, 0.0], 1.0);
+            for wind in [0.05_f32, 0.15, 0.3] {
+                let windy = authored_wave_height_with_weather(&material, at, time, [wind, 0.0], 1.0);
+                assert!((windy - calm).abs() < 1.0e-4, "t={time} wind={wind}: {windy} vs {calm}");
+            }
+        }
+    }
+
     /// #5354 — buoyancy must sample the crest the renderer and the camera
     /// do. `FLOWING_WATER_WEATHER_TRANSPORT` damps the weather scroll on
-    /// flowing kinds, and `authored_wave_height_with_weather` derives crest
-    /// direction and speed from the post-weather scroll, so a sampler that
-    /// skipped the damping tracked a different crest. Drives the real
+    /// flowing kinds, and `authored_wave_height_with_weather` derives the
+    /// ripple heading (and a lake's swell) from the post-weather scroll, so a
+    /// sampler that skipped the damping tracked a different crest. Drives the real
     /// `physics_sync_system` over a River plane with wind and compares the
     /// recorded contact depth with the kind-aware surface; the fixture's
     /// undamped surface is asserted to differ so the test cannot pass
@@ -2925,7 +2952,7 @@ mod tests {
         let start_y = -6.0_f32;
         let (mut world, water, body) = submerged_ball_world(start_y);
         let material = byroredux_core::ecs::components::water::WaterMaterial {
-            wave_amplitude: 6.0,
+            wave_amplitude: 12.0,
             wave_frequency: 1.0,
             scroll_a: [0.012, 0.004],
             scroll_b: [-0.006, 0.01],
@@ -2939,8 +2966,23 @@ mod tests {
                 damage_per_second: 0.0,
             },
         );
+        // A crosswind, sampled away from the origin: damping changes the
+        // ripple heading, which only shows where `dot(position, heading)` does.
+        let (x, z) = (60.0_f32, 40.0_f32);
+        world.insert(
+            body,
+            byroredux_core::ecs::components::GlobalTransform::new(
+                Vec3::new(x, start_y, z),
+                byroredux_core::math::Quat::IDENTITY,
+                1.0,
+            ),
+        );
+        world.insert(
+            body,
+            byroredux_core::ecs::components::Transform::from_translation(Vec3::new(x, start_y, z)),
+        );
         world.insert_resource(WindField {
-            direction: [1.0, 0.0],
+            direction: [0.0, 1.0],
             speed: 60.0,
             gust_amplitude: 0.0,
             gust_frequency: 0.0,
@@ -2952,7 +2994,7 @@ mod tests {
         let contact = world.get::<WaterContact>(body).expect("body is wet");
 
         let (scroll, scale) = weather_wave_adjustment(&world, t);
-        let at = Vec3::new(0.0, start_y, 0.0);
+        let at = Vec3::new(x, start_y, z);
         let damped = authored_wave_height_with_weather(
             &material,
             at,

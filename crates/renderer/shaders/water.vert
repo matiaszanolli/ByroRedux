@@ -133,18 +133,18 @@ void main() {
         float spatialA = max(abs(water.tune.x), WATER_WAVE_SPATIAL_FLOOR_A);
         float spatialB = max(abs(water.tune.y), WATER_WAVE_SPATIAL_FLOOR_B);
         float frequency = max(abs(water.misc.y), 0.0);
-        // The CPU adds the live Weather/WindField velocity to both scroll
-        // vectors (the same field that bends SpeedTree objects). Feed that
-        // velocity into the low-frequency displacement too, otherwise wind
-        // only moves the fragment normal map while the silhouette keeps a
-        // fixed-time rhythm. The sentinel defaults reproduce a rate of one;
-        // clamp the response so malformed or storm-strength records cannot
-        // turn a surface into a numerically unstable choppy sheet. Every
-        // WATER_WAVE_* tuning value comes from the generated header, owned by
-        // core beside the CPU crest sampler that mirrors this block (#5582).
-        float waveRateA = clamp(length(water.scroll.xy) / WATER_WAVE_DEFAULT_SCROLL_A,
+        // The rate multiplies the session time, so it comes from the plane's
+        // wind-free speeds (`drift_c.zw`, #7563): a rate that followed the
+        // gusting wind would slew the phase by `time * d(rate)/dt`. Wind
+        // still sets the ripple and swell heights and the ripple heading.
+        // The sentinel defaults reproduce a rate of one; clamp the response
+        // so malformed records cannot turn a surface into a numerically
+        // unstable choppy sheet. Every WATER_WAVE_* tuning value comes from
+        // the generated header, owned by core beside the CPU crest sampler
+        // that mirrors this block (#5582).
+        float waveRateA = clamp(water.drift_c.z / WATER_WAVE_DEFAULT_SCROLL_A,
                                 WATER_WAVE_RATE_MIN, WATER_WAVE_RATE_MAX);
-        float waveRateB = clamp(length(water.scroll.zw) / WATER_WAVE_DEFAULT_SCROLL_B,
+        float waveRateB = clamp(water.drift_c.w / WATER_WAVE_DEFAULT_SCROLL_B,
                                 WATER_WAVE_RATE_MIN, WATER_WAVE_RATE_MAX);
         // #4728 — both dominant layers travel ALONG their scroll-derived
         // direction (sin(kx - wt) moves +x), matching the canonical

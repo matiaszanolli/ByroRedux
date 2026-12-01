@@ -725,3 +725,47 @@ fn flowing_kinds_damp_the_weather_transport_but_calm_keeps_it() {
          only transport is damped"
     );
 }
+
+/// #7563 — the frame builder advances the drift clock and uploads each layer's
+/// drift, so late in a session under a gusting wind the pattern moves by the
+/// velocity in force. `velocity × time` moved it by `time × Δvelocity`.
+#[test]
+fn the_uploaded_drift_moves_at_the_uploaded_velocity_under_a_gusting_wind() {
+    use byroredux_core::ecs::components::water::WaterDriftClock;
+    let mut world = world_with_water_plane(
+        0.05,
+        0.6,
+        50.0,
+        1.0 / 512.0,
+        [1.0; 3],
+        [1.0; 4],
+        [0.0, 0.0, 1.0, 1.0],
+    );
+    world.insert_resource(WaterDriftClock::default());
+    world.insert_resource(WindField {
+        direction: [1.0, 0.0],
+        speed: 22.0,
+        gust_amplitude: 7.0,
+        gust_frequency: 0.19,
+    });
+    const STEP: f32 = 1.0 / 64.0;
+    let start = 3600.0_f32;
+    world.insert_resource(TotalTime(start));
+    let mut previous = run_build(&world)[0].params;
+    for frame in 1..=8 {
+        world.insert_resource(TotalTime(start + frame as f32 * STEP));
+        let now = run_build(&world)[0].params;
+        for axis in 0..2 {
+            let moved = now.drift_ab[axis] - previous.drift_ab[axis];
+            let expected = now.scroll[axis] * STEP;
+            // f32 drift an hour in quantises near 1e-6.
+            assert!((moved - expected).abs() < 1.0e-5, "frame {frame} axis {axis}: {moved} vs {expected}");
+        }
+        assert_eq!(
+            [now.drift_c[2], now.drift_c[3]],
+            [previous.drift_c[2], previous.drift_c[3]],
+            "the ripple speeds must not follow the gust"
+        );
+        previous = now;
+    }
+}

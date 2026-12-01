@@ -91,6 +91,16 @@ pub(super) fn reemit_water_planes(
     // retune.
     let (weather_scroll, wind_wave_scale) =
         byroredux_physics::weather_wave_adjustment(world, time_secs);
+    // #7563 — add this frame's wind to the drift totals before anything can
+    // return early, so a stretch with no water in view is still counted. The
+    // copy releases the guard before any query below.
+    let drift_clock = world
+        .try_resource_mut::<byroredux_core::ecs::components::water::WaterDriftClock>()
+        .map(|mut clock| {
+            clock.advance_to(time_secs, weather_scroll);
+            *clock
+        })
+        .unwrap_or_default();
     let weather = world.try_resource::<crate::components::WeatherDataRes>();
     let precipitation = weather
         .as_ref()
@@ -217,6 +227,10 @@ pub(super) fn reemit_water_planes(
         // prep the CPU crest sampler also calls (#5582), so the uploaded
         // scrolls and the buoyancy crest cannot drift apart.
         let scrolls = mat.wave_scrolls(weather_scroll, time_secs);
+        // #7563 — where each layer's pattern is. `scrolls` is only the
+        // velocity now (ripple heading, the river's bounded local current).
+        let offsets = mat.wave_offsets(plane.kind, &drift_clock, time_secs);
+        let ripple_speeds = mat.ripple_scroll_speeds();
         // The wind-driven swell (core owns the numbers; the CPU crest sampler
         // evaluates the same wave): crest height in `optical.z`, heading
         // angle in `optical.w`, zero amplitude for water that has none.
@@ -345,6 +359,8 @@ pub(super) fn reemit_water_planes(
                 swell.map_or(0.0, |swell| swell.amplitude),
                 swell.map_or(0.0, |swell| swell.direction[1].atan2(swell.direction[0])),
             ],
+            drift_ab: [offsets.a[0], offsets.a[1], offsets.b[0], offsets.b[1]],
+            drift_c: [offsets.c[0], offsets.c[1], ripple_speeds[0], ripple_speeds[1]],
         };
         water_commands.push(WaterDrawCommand {
             mesh_handle: draw_commands[idx].mesh_handle,

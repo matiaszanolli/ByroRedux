@@ -57,7 +57,7 @@ layout(early_fragment_tests) in;
 //   composite-pass tone-mapper + TAA handles the residual jitter.
 //
 // Per-water material data lives in a compact, growable per-frame SSBO. Keeping the
-// 368-byte record here, rather than in push constants, leaves room to grow
+// 400-byte record here, rather than in push constants, leaves room to grow
 // the canonical cross-game material without raising device requirements.
 #include "include/water_params.glsl"
 
@@ -214,7 +214,7 @@ float valueNoise(vec2 p) {
 // authored WATR (or one that round-trips the sentinel) reproduces
 // the pre-#2240 hardcoded chop exactly; other authored values scale
 // the perturbation strength / chop density proportionally.
-vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 scroll, float scale, float time, float ampScale, float freqScale, bool offsetNoise) {
+vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 drift, float scale, float ampScale, float freqScale, bool offsetNoise) {
     if (normalMapIndex == 0xFFFFFFFFu) {
         // Procedural fallback — animated six-octave value-noise gradient.
         // The broad first octave carries the swell while the lighter higher
@@ -249,12 +249,13 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
         // multiplier puts the tangent-space normal at
         // `(±0.12, ±0.12, 1)` worst case → world tilt < 10°, well
         // under the 23° threshold where crest foam starts firing.
-        // #4728 — scroll is the pattern's world-space velocity: the sample
-        // point moves at -scroll so a texture feature travels along
-        // +scroll (downstream for a river current, downwind for the
-        // weather term), matching the physics current and the rapids
-        // foam streaks.
-        vec2 uv = (uvBase - originOffset) * scale + uvOffset - scroll * time;
+        // #4728 — the sample point moves against the layer's velocity, so a
+        // texture feature travels along it (downstream for a river current,
+        // downwind for the weather term), matching the physics current and
+        // the rapids foam streaks. `drift` is the host's integral of that
+        // velocity (#7563): a velocity times the session time slews by
+        // `time * d(velocity)/dt` under a gusting wind.
+        vec2 uv = (uvBase - originOffset) * scale + uvOffset - drift;
         float h0 = valueNoise(uv * 4.0 * freqScale);
         float h1 = valueNoise(uv * 9.0 * freqScale + 17.0);
         float h2 = valueNoise(uv * 16.0 * freqScale + 41.0);
@@ -298,7 +299,7 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
     // `originOffset` (small, since fragments render near the camera)
     // plus a bounded fractional remainder.
     vec2 o = floor(originOffset * scale * freqScale);
-    vec2 uv = uvBase * scale * freqScale - o + uvOffset - scroll * time;
+    vec2 uv = uvBase * scale * freqScale - o + uvOffset - drift;
     vec3 n = texture(textures[nonuniformEXT(normalMapIndex)], uv).xyz * 2.0 - 1.0;
     // `WaterNormalEncoding::OffsetNoise` (FO3/FNV): the texel is an offset
     // on the surface up axis, not a unit normal — FNV's WATER000.pso builds
@@ -319,14 +320,14 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
 // half a cycle apart, cross-faded so each phase is invisible at its own
 // reset. The offset is therefore bounded (it used to grow as `flow·t` for
 // the whole uptime) and is SUBTRACTED like `sampleScrollingNormal`'s
-// scroll term, so features travel along +flow (#4728). `phaseBlend == 0`
+// drift term, so features travel along +flow (#4728). `phaseBlend == 0`
 // (no flow map, or the instant phase 1 resets) costs a single sample.
-vec3 sampleFlowAdvectedNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 flowOffset0, vec2 flowOffset1, float phaseBlend, vec2 scroll, float scale, float time, float ampScale, float freqScale, bool offsetNoise) {
-    vec3 n0 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset0, scroll, scale, time, ampScale, freqScale, offsetNoise);
+vec3 sampleFlowAdvectedNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 flowOffset0, vec2 flowOffset1, float phaseBlend, vec2 drift, float scale, float ampScale, float freqScale, bool offsetNoise) {
+    vec3 n0 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset0, drift, scale, ampScale, freqScale, offsetNoise);
     if (phaseBlend <= 0.0) {
         return n0;
     }
-    vec3 n1 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset1, scroll, scale, time, ampScale, freqScale, offsetNoise);
+    vec3 n1 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset1, drift, scale, ampScale, freqScale, offsetNoise);
     return normalize(mix(n0, n1, phaseBlend));
 }
 
@@ -761,15 +762,10 @@ void main() {
         // its hash input origin-relative (#1997) without disturbing the
         // textured branch's absolute (wrapping) UV.
         uvOrigin = vec2(dot(renderOrigin.xyz, sheetAcross), dot(renderOrigin.xyz, fallAxis));
-        // The sample point moves at -scroll, so a texture feature travels
-        // along +scroll (#4728). `fallAxis` points downward and V grows
-        // along it, so the vertical-only vectors keep the pattern advancing
-        // down the sheet. Retain each authored layer's rate, but remove
-        // horizontal weather / tangent contamination from this
-        // vertical-only representation.
-        normalScrollA = vec2(0.0, length(push.scroll.xy));
-        normalScrollB = vec2(0.0, length(push.scroll.zw));
-        normalScrollC = vec2(0.0, length(push.scroll_c.xy));
+        // `fallAxis` points downward and V grows along it. The host builds
+        // a waterfall's drift as +V only, at each layer's own wind-free rate
+        // (`WaterMaterial::wave_offsets`), so the pattern advances down the
+        // sheet with no horizontal weather / tangent contamination (#4728).
         // Flow-map vectors are tangent/UV-space, so they cannot establish
         // a dependable world-down direction on legacy waterfall meshes.
         // The canonical WaterFlow above owns motion for this representation.
@@ -816,15 +812,15 @@ void main() {
                 riverAdvectC = normalScrollC;
             }
             // The local current varies across the surface, so it must not
-            // ride the unbounded `scroll * time` term: a scroll that differs
-            // between neighbouring fragments shears the UVs by
-            // `Δscroll × uptime`, which outgrows the texture's own UV
+            // be part of anything that accumulates over the uptime: a motion
+            // that differs between neighbouring fragments shears the UVs by
+            // `Δvelocity × uptime`, which outgrows the texture's own UV
             // gradient within a minute and folds at every triangle edge of
             // the interpolated bed field — the long zigzag streaks seen under
-            // the Riverwood bridge. The plane's uniform scroll keeps the
-            // unbounded term (it shears nothing); only the departure from it
-            // advects, through the bounded dual-phase offsets #4930 gave
-            // BGSM flow maps.
+            // the Riverwood bridge. The plane's uniform motion is the
+            // accumulated one (the host's drift, which shears nothing); only
+            // the departure from it advects, through the bounded dual-phase
+            // offsets #4930 gave BGSM flow maps.
             riverAdvectA = riverAdvectA * depthSpeed - normalScrollA;
             riverAdvectB = riverAdvectB * depthSpeed - normalScrollB;
             riverAdvectC = riverAdvectC * depthSpeed - normalScrollC;
@@ -835,15 +831,15 @@ void main() {
         }
     }
     // Two scrolling normal layers (the "movement on flat surfaces"
-    // case). For River/Rapids/Waterfall, layer A's scroll vector is
-    // baked from `flow` on the CPU side, so we don't have to branch
-    // here. Push constants carry the final scroll vectors.
+    // case). For River/Rapids/Waterfall, layer A's motion is baked from
+    // `flow` on the CPU side, so we don't have to branch here: the params
+    // carry each layer's final drift.
     vec2 normalUvOffset = push.uv_offset.xy;
     // `WaterNormalEncoding` rides `optical.y` (0 = unit tangent normal,
     // 1 = FO3/FNV offset noise).
     bool offsetNoise = push.optical.y > 0.5;
-    vec3 nA = sampleFlowAdvectedNormal(noiseMapA, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectA * advectTime0, flowOffset1 + riverAdvectA * advectTime1, flowPhaseBlend, normalScrollA, push.tune.x, time, ampScale * max(push.detail.y, 0.05) * max(push.depth.z, 0.0), freqScale, offsetNoise);
-    vec3 nB = sampleFlowAdvectedNormal(noiseMapB, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectB * advectTime0, flowOffset1 + riverAdvectB * advectTime1, flowPhaseBlend, normalScrollB, push.tune.y, time, ampScale * max(push.detail.z, 0.05) * max(push.depth.z, 0.0), freqScale, offsetNoise);
+    vec3 nA = sampleFlowAdvectedNormal(noiseMapA, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectA * advectTime0, flowOffset1 + riverAdvectA * advectTime1, flowPhaseBlend, push.drift_ab.xy, push.tune.x, ampScale * max(push.detail.y, 0.05) * max(push.depth.z, 0.0), freqScale, offsetNoise);
+    vec3 nB = sampleFlowAdvectedNormal(noiseMapB, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectB * advectTime0, flowOffset1 + riverAdvectB * advectTime1, flowPhaseBlend, push.drift_ab.zw, push.tune.y, ampScale * max(push.detail.z, 0.05) * max(push.depth.z, 0.0), freqScale, offsetNoise);
 
     // A distinct authored NAM4 layer contributes on every horizontal water
     // kind. Rapids uses the faster flow-biased path for whitewater; calm and
@@ -857,12 +853,12 @@ void main() {
     bool hasAuthoredThirdLayer = noiseMapC != noiseMapA && noiseMapC != noiseMapB;
     if (blendAuthoredNormals && (kind == WATER_RAPIDS || hasAuthoredThirdLayer)) {
         // #4929 — Rapids shares the authored third-layer rate
-        // (`normalScrollC`, flow-biased on the CPU side like layer A).
+        // (layer C's drift, flow-biased on the CPU side like layer A).
         // The former `flow.xz * flow.w * 2.0` arm read the current's
         // BU/s directly as UV/s — 44x the translate's intent (8 BU/s
         // scrolled 16 UV/s) — strobing the whitewater and leaving the
         // cross-current wind scroll as the only coherent motion.
-        vec2 thirdScroll = normalScrollC;
+        vec2 thirdDrift = push.drift_c.xy;
         float thirdWeight = kind == WATER_RAPIDS ? 0.7 : 0.35;
         vec3 nC = sampleFlowAdvectedNormal(
             noiseMapC,
@@ -872,9 +868,8 @@ void main() {
             flowOffset0 + riverAdvectC * advectTime0,
             flowOffset1 + riverAdvectC * advectTime1,
             flowPhaseBlend,
-            thirdScroll,
+            thirdDrift,
             push.detail.x,
-            time,
             ampScale * max(push.detail.w, 0.05) * max(push.depth.z, 0.0),
             freqScale,
             offsetNoise

@@ -1381,7 +1381,7 @@ find a gap in it. These are known and not yet folded into the rough budget:
   total follows the resident skinned vertex count, so it is scene-dependent.
 - **Water parameter SSBOs.** `WaterPipeline::param_buffers` holds one
   host-visible buffer per frame slot, starting at
-  `INITIAL_WATER_DRAW_CAPACITY` (8) × 368 B `GpuWaterParams` = 2,944 B and
+  `INITIAL_WATER_DRAW_CAPACITY` (8) × 400 B `GpuWaterParams` = 3,200 B and
   growing to the next power of two of the frame's water draw count. Small in
   practice (kilobytes), but unbounded by any constant.
 
