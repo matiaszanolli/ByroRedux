@@ -30,7 +30,7 @@
 #
 # Dispositions: D1 works, D2 redundant, D3 not applicable, D4 port / served by
 # an engine service, D5 unsupported and tracked.
-catalog_version = 6
+catalog_version = 7
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 
 [[mechanism]]
@@ -52,9 +52,9 @@ name = "Record overrides of a master's records"
 examples = "patches, overhauls"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Last-in-order wins at the fold (the legacy policy); under the default merge policy independent overrides of a levelled list, form list, outfit, container, actor, race, carried item or base object's keyword list combine per list entry form and per field (LMC-REC-003). Deletions are carried. Partial forms (record flag 0x4000, Fallout 4 and Starfield) are not overlaid on the record they override yet: they replace it whole."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-001", "docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-003", "crates/plugin/src/esm/records/list_merge.rs"]
-version = 5
+reason = "Last-in-order wins at the fold (the legacy policy). Under the default merge policy independent overrides of a levelled list, form list, outfit, container, actor, race, carried item or base object's keyword list combine per list entry form and per field (LMC-REC-003). Deletions are carried. Partial QUST, LCTN, CELL, DIAL and WRLD forms (flag 0x4000 in Fallout 4 and Starfield) overlay their authored changes and inherit omitted data."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-001", "docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-003", "crates/plugin/src/esm/records/list_merge.rs", "2831d317a", "83a4eb7cf"]
+version = 6
 
 [[mechanism]]
 id = "R3"
@@ -242,10 +242,23 @@ name = "Sound / voice / lip (.wav, .mp3, .ogg, .fuz, .lip)"
 examples = "voiced mods"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
+per_game = { starfield = "D5" }
 paths = ["sound/**/*.wav", "sound/**/*.mp3", "sound/**/*.fuz", "sound/**/*.lip", "sound/**/*.ogg", "music/**/*.mp3", "music/**/*.wav"]
-reason = "M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. Live Fallout 3, New Vegas and Skyrim SE greetings apply the authored speech curves to matching head morphs. Standalone xWMA effects and music are A7.xwma and A7.xwma.music."
-citations = ["docs/prd/legacy-mod-compatibility.md LMC-AST-009", "docs/engine/dialogue-trees.md", "#7415"]
-version = 8
+reason = "M44 audio plays WAV, Ogg and MP3 and decodes FUZE audio in process. Dialogue resolves standalone and embedded lip data and exposes it with its audio playhead. Live Fallout 3, New Vegas and Skyrim SE greetings apply authored speech curves to matching head morphs. Standalone xWMA effects and music are A7.xwma and A7.xwma.music. Starfield uses Wwise media (.wem) and soundbanks (.bnk), which the engine does not decode."
+citations = ["docs/prd/legacy-mod-compatibility.md LMC-AST-009", "docs/engine/dialogue-trees.md", "docs/engine/xwma-phase0-findings.md", "byroredux/src/music/translate.rs", "#7415", "#7643"]
+version = 9
+
+[[mechanism]]
+id = "A7.wwise"
+group = "assets"
+name = "Wwise media and soundbanks (.wem, .bnk)"
+examples = "Starfield sound and voice mods"
+disposition = "D5"
+games = ["starfield"]
+paths = ["**/*.wem", "**/*.bnk"]
+reason = "Starfield sound, voice and music use Wwise. The engine has no decoder for Wwise media or soundbanks."
+citations = ["docs/engine/xwma-phase0-findings.md", "byroredux/src/systems/dialogue_voice.rs", "byroredux/src/music/translate.rs", "#7643"]
+version = 1
 
 [[mechanism]]
 id = "A7.xwma"
@@ -400,9 +413,9 @@ examples = "frameworks"
 disposition = "D4"
 games = ["skyrim"]
 paths = ["skse/plugins/papyrusutil.dll", "skse/plugins/jcontainers64.dll"]
-reason = "Served by engine-owned compatibility services in the Papyrus VM. Each function they do not serve stops the script with a message naming it (json-util.md and jcontainers.md list them)."
+reason = "Engine-owned Papyrus VM services provide StorageUtil, file-backed JsonUtil and JContainers, including the JDB and JFormDB stores. Calls outside these services' implemented APIs stop the script and name the unsupported function. The JsonUtil and JContainers engine docs list those functions."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-003", "docs/engine/json-util.md#4-served-and-not-served", "docs/engine/jcontainers.md#3-served-and-not-served"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "S5.unserved"
@@ -472,10 +485,10 @@ name = "Extender runtime binaries: the executable itself"
 examples = "-"
 disposition = "D3"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-game_dir_paths = ["*_loader.exe", "skse64_*.dll", "f4se_*.dll", "nvse_*.dll", "obse_*.dll", "sfse_*.dll"]
+game_dir_paths = ["*_loader.exe", "skse64_*.dll", "skse_*.dll", "f4se_*.dll", "fose_*.dll", "nvse_*.dll", "obse_*.dll", "sfse_*.dll"]
 reason = "It patches the original executable and is never loaded."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-001"]
-version = 1
+citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-001", "#7645"]
+version = 2
 
 [[mechanism]]
 id = "N2"
@@ -697,9 +710,9 @@ name = "Generated patch plugins: the need for them where record merging covers i
 examples = "Bashed Patch, Smashed Patch, Synthesis output"
 disposition = "D2"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "The per-form merge policy covers the case the patch exists for: levelled lists, form lists, outfits, containers, the lists of actors and races, and the keywords of items, activators, flora, furniture and containers today; locations and quests are still last-wins until partial forms are overlaid."
+reason = "The per-form merge policy covers levelled lists, form lists, outfits, containers, the lists of actors and races, and the keywords of items, activators, flora, furniture and containers. Location and quest lists still use the legacy last-wins policy."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-003", "crates/plugin/src/esm/records/list_merge.rs"]
-version = 5
+version = 6
 
 [[mechanism]]
 id = "T3.plugin"

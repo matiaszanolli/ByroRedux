@@ -278,6 +278,7 @@ fn a_vortex_deployment_gives_its_staged_mods_as_roots_in_winning_order() {
         imported.roots.iter().map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
     assert_eq!(roots, vec!["ModB", "ModA"]);
     assert_eq!(names(&imported), vec!["Fallout4.esm", "ModB.esp"]);
+    assert!(imported.notes.iter().any(|note| note.contains("Undeploy through Vortex")));
     assert!(imported.notes.iter().any(|n| n.starts_with("Vortex mod 'ModGone': no staging folder")), "{:?}", imported.notes);
 }
 

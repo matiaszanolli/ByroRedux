@@ -540,6 +540,12 @@ fn import_vortex(manifest_path: &Path, data_dir: &Path, out: &mut ImportedProfil
             target.display(),
             data_dir.display()
         ));
+    } else if !deployment.files.is_empty() {
+        out.notes.push(
+            "Files deployed into Data remain there when imported staging roots are disabled or reordered. \
+             Undeploy through Vortex to remove the deployed copies from Data."
+                .to_owned(),
+        );
     }
     let Some(staging) = wine_path(&deployment.staging_path) else {
         out.notes.push(format!(

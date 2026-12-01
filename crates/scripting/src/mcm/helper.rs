@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::world::World;
+use byroredux_core::form_id::plugin_key;
 
 use self::config::{ActionTarget, Dialect, Control, ControlKind, DefaultValue, FormSpec, GroupBehavior, HelperConfig, NumberKind, PageContent, Param, Source};
 use self::keybinds::{HotkeyAction, Keybind, Registrations};
@@ -98,7 +99,7 @@ pub struct McmHelperStore {
     pub settings: SettingStore,
     /// Each plugin's file stem by its identity: a config quest's mod is its plugin's stem.
     plugin_stems: HashMap<u128, String>,
-    /// The session's plugin file names, lowercase (`pluginRequirements`).
+    /// The session's canonical plugin keys (`pluginRequirements`).
     plugins: Vec<String>,
     page: Option<HelperPage>,
     pending: Vec<PendingAction>,
@@ -133,7 +134,7 @@ impl McmHelperStore {
         Self {
             files: Some(files),
             plugin_stems,
-            plugins: plugins.iter().map(|name| name.to_ascii_lowercase()).collect(),
+            plugins: plugins.iter().map(|name| plugin_key(name)).collect(),
             version_code: VERSION_CODE,
             ..Default::default()
         }
@@ -187,7 +188,7 @@ impl McmHelperStore {
         config
             .plugin_requirements
             .iter()
-            .find(|plugin| !self.plugins.contains(&plugin.to_ascii_lowercase()))
+            .find(|plugin| !self.plugins.contains(&plugin_key(plugin)))
             .map(|plugin| format!("the config needs {plugin}, which is not loaded"))
     }
 
@@ -387,7 +388,7 @@ pub fn register_config_menus(world: &World) {
                 store.config_mods.retain(|name| name != &mod_name);
                 continue;
             }
-            let own = ["esp", "esm", "esl"].iter().any(|ext| store.plugins.contains(&format!("{mod_name}.{ext}").to_ascii_lowercase()));
+            let own = ["esp", "esm", "esl"].iter().any(|ext| store.plugins.contains(&plugin_key(&format!("{mod_name}.{ext}"))));
             if config.plugin_requirements.is_empty() && !own {
                 log::info!("FO4 MCM: {mod_name} is not listed: no plugin of that name is loaded");
                 store.config_mods.retain(|name| name != &mod_name);
@@ -403,6 +404,31 @@ pub fn register_config_menus(world: &World) {
         };
         world.resource_mut::<McmHost>().register_config(&registration.2, registration.0, registration.1);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn config_registration_uses_canonical_plugin_names() {
+    use self::settings::tests::MemoryFiles;
+
+    let files = MemoryFiles {
+        config: HashMap::from([
+            (
+                "Shared".to_owned(),
+                r#"{"modName":"Shared","content":[],"pluginRequirements":["Data\\ünï.ESP"]}"#.to_owned(),
+            ),
+            ("Étoile".to_owned(), r#"{"modName":"Étoile","content":[]}"#.to_owned()),
+        ]),
+        ..MemoryFiles::default()
+    };
+    let plugins = ["Ünï.esp".to_owned(), "étoile.ESL".to_owned()];
+    let mut world = World::new();
+    world.insert_resource(McmHost::default());
+    world.insert_resource(McmHelperStore::new(Arc::new(files), &plugins).for_fallout4(vec!["Shared".into(), "Étoile".into()]));
+
+    register_config_menus(&world);
+    let host = world.resource::<McmHost>();
+    assert_eq!(host.mods.iter().filter_map(|menu| menu.config.as_deref()).collect::<Vec<_>>(), ["Shared", "Étoile"]);
 }
 
 /// `MCM.RefreshMenu()` (FO4's global): the open page's values again, whichever menu it is.

@@ -73,6 +73,17 @@ fn ini_keys_classify_by_section_and_dispositions_follow_per_game() {
     assert_eq!(id(catalog.classify_ini_key("skyrim", &keys[1])), "unclassified");
 }
 
+#[test]
+fn starfield_wwise_assets_are_catalogued_as_unsupported() {
+    let catalog = ModCatalog::embedded();
+    assert_eq!(catalog.get("A7").unwrap().disposition_for("starfield"), "D5");
+    assert_eq!(catalog.get("A7").unwrap().disposition_for("skyrim"), "D1");
+    for path in ["sound/voice/Mod.esm/Speaker/Line.WEM", "SoundBanks/Effects.bnk"] {
+        let Classified::Mechanism(mechanism) = catalog.classify_path("starfield", path) else { panic!("{path}") };
+        assert_eq!((mechanism.id.as_str(), mechanism.disposition_for("starfield")), ("A7.wwise", "D5"));
+    }
+}
+
 /// #7608 — a behaviour-graph generator's output is told apart from the clips and skeletons a mod ships, and both are
 /// unsupported (D5) on Skyrim and Fallout 4 until a corpus scenario shows a modded graph or clip playing.
 #[test]

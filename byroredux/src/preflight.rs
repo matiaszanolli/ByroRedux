@@ -20,19 +20,20 @@
 //! scan says what it cannot see (another plugin's ObScript commands, expression syntax with no command name). Nothing
 //! a mod ships is executed; DLLs are named, never loaded.
 //!
-//! The unmanaged root (the game's `Data` directory) is listed but its loose files are not classified: there is no
-//! source list of the game's own files to tell them from a mod's (LMC-REC-008). Install a mod as a `--mod-root` to
-//! preflight it.
+//! The scan excludes files and scripts in the unmanaged `Data` root because it cannot distinguish a mod's files
+//! from the game's own (LMC-REC-008). The report identifies this gap. Install a mod as a `--mod-root` to preflight it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
+use byroredux_core::form_id::plugin_key;
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::mod_catalog::{ini_keys, Classified, ModCatalog};
 use byroredux_scripting::compatibility::{CompatibilityDisposition, CompatibilityReport, ExtenderFamily};
 
 use crate::cli_args::parse_string_arg;
+use crate::asset_provider::{is_loose_asset_path, walk_mod_files};
 use crate::mod_roots::ModRoot;
 
 /// The flag that runs the preflight.
@@ -41,8 +42,6 @@ pub(crate) const PREFLIGHT_FLAG: &str = "--preflight";
 const JSON_FLAG: &str = "--preflight-json";
 /// Lines of examples a section prints.
 const EXAMPLES: usize = 5;
-/// How deep a root's directory tree is walked.
-const MAX_DEPTH: usize = 32;
 
 /// The catalog's name for the session's game.
 fn catalog_game(kind: GameKind, base_master: &Path) -> Option<&'static str> {
@@ -96,6 +95,7 @@ struct RootScan {
     unclassified: Vec<String>,
     not_game_data: usize,
     notes: Vec<String>,
+    incomplete: Tally,
     papyrus_scripts: usize,
     obscript_scripts: usize,
     /// Calls to functions the base game's own scripts declare, which the SDK adapts but no extender provides.
@@ -250,25 +250,18 @@ impl RootScan {
     }
 }
 
-/// Every file under `dir`, as (path relative to `dir` with `/`, absolute path), sorted.
-fn walk(dir: &Path) -> Vec<(String, PathBuf)> {
-    fn visit(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<(String, PathBuf)>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let relative = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-            if path.is_dir() {
-                if depth < MAX_DEPTH {
-                    visit(&path, &relative, depth + 1, out);
-                }
-            } else if path.is_file() {
-                out.push((relative, path));
-            }
-        }
-    }
+/// The files under `dir`, ordered by relative path. Record unreadable paths and traversal limits.
+fn walk(dir: &Path, skip: impl Fn(&Path) -> bool, incomplete: &mut Tally) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
-    visit(dir, "", 0, &mut out);
+    walk_mod_files(
+        dir,
+        skip,
+        |path| {
+            let relative = path.strip_prefix(dir).expect("walk stays under its root by path");
+            out.push((relative.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"), path));
+        },
+        |path, why| incomplete.add(format!("{}: {why}", path.display())),
+    );
     out.sort();
     out
 }
@@ -312,16 +305,16 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
             ..RootScan::default()
         };
         if root.unmanaged {
-            scan.notes.push(format!(
-                "{} plugin(s), {} archive(s); loose files are not classified: no source list of the game's own files \
-                 tells them from a mod's (LMC-REC-008). Install a mod as a --mod-root to preflight it.",
+            scan.incomplete.add(format!(
+                "{} plugin(s), {} archive(s). Unmanaged Data files are not classified and their loose, archived and \
+                 plugin scripts are not scanned (LMC-REC-008). Install a mod as a --mod-root to preflight it.",
                 root.plugins.len(),
                 root.archives.len()
             ));
         } else {
             scan_root(root, position, game, catalog, &paired_position, script_defined, &mut scan, &mut sources);
             if script_defined.is_none() && scan.papyrus_scripts > 0 {
-                scan.notes.push(
+                scan.incomplete.add(
                     "the profile lists no scripts archive, so Papyrus calls to a script nothing supplies are not checked \
                      (#7601)"
                         .to_owned(),
@@ -383,14 +376,14 @@ fn scan_root(
     sources: &mut BTreeMap<String, Sources>,
 ) {
     let kept: HashMap<String, bool> =
-        root.profile_plugins.iter().map(|(name, kept)| (plugin_file_name(name), *kept)).collect();
+        root.profile_plugins.iter().map(|(name, kept)| (plugin_key(name), *kept)).collect();
     let plugin_stems: HashSet<String> = root
         .plugins
         .iter()
         .filter_map(|name| name.rsplit_once('.').map(|(stem, _)| stem.to_lowercase()))
         .collect();
 
-    for (relative, path) in walk(&root.path) {
+    for (relative, path) in walk(&root.path, |_| false, &mut scan.incomplete) {
         scan.files += 1;
         let lower = relative.to_lowercase();
         let top_level = !lower.contains('/');
@@ -428,21 +421,28 @@ fn scan_root(
             }
             "ini" if top_level && lower.rsplit_once('.').is_some_and(|(stem, _)| plugin_stems.contains(stem)) => {
                 // A plugin-named INI sets game INI values (LMC-SET-001): each key is its own item.
-                let text = std::fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
-                for key in ini_keys(&text) {
-                    scan.classify(catalog.classify_ini_key(game, &key), format!("{relative} [{key}]"));
+                match std::fs::read(&path) {
+                    Ok(bytes) => {
+                        for key in ini_keys(&String::from_utf8_lossy(&bytes)) {
+                            scan.classify(catalog.classify_ini_key(game, &key), format!("{relative} [{key}]"));
+                        }
+                    }
+                    Err(error) => scan.incomplete.add(format!("{relative}: cannot read plugin INI: {error}")),
                 }
             }
             _ => {
-                let classified = catalog.classify_path(game, &lower);
-                scan.classify(classified, relative.clone());
-                if is_papyrus(&lower)
-                    && let Ok(bytes) = std::fs::read(&path)
-                {
-                    scan_papyrus(game, &relative, &bytes, script_defined, scan);
+                scan.classify(catalog.classify_path(game, &lower), relative.clone());
+                if is_papyrus(&lower) {
+                    match std::fs::read(&path) {
+                        Ok(bytes) => scan_papyrus(game, &relative, &bytes, script_defined, scan),
+                        Err(error) => scan.incomplete.add(format!("{relative}: cannot read compiled script: {error}")),
+                    }
                 }
-                if matches!(classified, Classified::Mechanism(_)) && !lower.ends_with(".dll") && !lower.ends_with(".ini") {
-                    sources.entry(lower).or_default().push((position, None));
+                if !root.disabled && is_loose_asset_path(&relative) {
+                    let from = sources.entry(asset_key(&relative)).or_default();
+                    if !from.contains(&(position, None)) {
+                        from.push((position, None));
+                    }
                 }
             }
         }
@@ -456,11 +456,19 @@ fn scan_root(
         let kind = if game == "oblivion" { GameKind::Oblivion } else { GameKind::Fallout3NV };
         let options = byroredux_plugin::esm::records::ParseOptions { game: Some(kind), ..Default::default() };
         for (name, _) in root.profile_plugins.iter().filter(|(_, kept)| *kept) {
-            let path = root.path.join(plugin_file_name(name));
-            let Ok(bytes) = std::fs::read(&path) else { continue };
-            let Ok(index) = byroredux_plugin::esm::records::parse_esm_with_options(&bytes, None, options) else {
-                scan.notes.push(format!("{name}: its records could not be parsed for the script scan"));
-                continue;
+            let bytes = match std::fs::read(name) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    scan.incomplete.add(format!("{name}: cannot read plugin for the script scan: {error}"));
+                    continue;
+                }
+            };
+            let index = match byroredux_plugin::esm::records::parse_esm_with_options(&bytes, None, options) {
+                Ok(index) => index,
+                Err(error) => {
+                    scan.incomplete.add(format!("{name}: cannot parse plugin for the script scan: {error}"));
+                    continue;
+                }
             };
             let dialect = crate::cell_loader::references::obscript_dialect_for(index.game, index.character_rules);
             let found = obscript_sources(&index, name);
@@ -482,7 +490,10 @@ fn scan_root(
                         &script.compiled,
                         dialect,
                     ),
-                    (None, None) => continue,
+                    (None, None) => {
+                        scan.incomplete.add(format!("{label}: no dialect for the compiled script"));
+                        continue;
+                    }
                 };
                 scan.add_report(game, &label, &report, &|call| byroredux_scripting::extender_catalog::obscript_row(game, &call.function));
             }
@@ -537,9 +548,9 @@ fn obscript_sources<'a>(
     found
 }
 
-/// The plugin file name a profile entry names, case-folded.
-fn plugin_file_name(name: &str) -> String {
-    name.rsplit(['/', '\\']).next().unwrap_or(name).to_lowercase()
+/// The runtime archive key, with slashes for the report.
+fn asset_key(path: &str) -> String {
+    byroredux_bsa::normalize_path(path).replace('\\', "/")
 }
 
 #[allow(clippy::too_many_arguments)] // one root's scan: its place, the shared catalog and script lookups, and two accumulators
@@ -557,18 +568,17 @@ fn scan_archive(
     let archive = match crate::asset_provider::Archive::open(&path.to_string_lossy()) {
         Ok(archive) => archive,
         Err(error) => {
-            scan.notes.push(format!("{relative}: cannot be read: {error}"));
+            scan.incomplete.add(format!("{relative}: cannot be read: {error}"));
             return;
         }
     };
     let name = relative.to_lowercase();
-    let files: Vec<(String, String)> =
-        archive.all_paths().into_iter().map(|entry| (entry.replace('\\', "/").to_lowercase(), entry.to_owned())).collect();
-    for (file, entry) in files {
+    for entry in archive.all_paths() {
+        let file = asset_key(entry);
         if is_papyrus(&file) {
-            match archive.extract(&entry) {
+            match archive.extract(entry) {
                 Ok(bytes) => scan_papyrus(game, &format!("{relative}:{file}"), &bytes, script_defined, scan),
-                Err(error) => scan.notes.push(format!("{relative}:{file}: cannot be extracted: {error}")),
+                Err(error) => scan.incomplete.add(format!("{relative}:{file}: cannot be extracted: {error}")),
             }
         }
         sources.entry(file).or_default().push((root_position, Some((name.clone(), order))));
@@ -598,32 +608,42 @@ fn scan_papyrus(game: &str, label: &str, bytes: &[u8], script_defined: ScriptDef
     }
 }
 
-/// Files beside the game's executable the catalog names (extender loaders, renderer injectors), as
-/// `(relative path, mechanism id)`. Everything else there is the game's own and is not listed.
-fn scan_game_dir(roots: &[ModRoot], game: &str, catalog: &ModCatalog) -> Vec<(String, String)> {
-    let Some(game_dir) = roots.iter().find(|root| root.unmanaged).and_then(|root| root.path.parent()) else {
-        return Vec::new();
+#[derive(Default)]
+struct GameDirScan {
+    items: Vec<(String, String)>,
+    incomplete: Tally,
+}
+
+/// Resolve a relative Data path (including "." from a bare --esm) before taking its parent.
+fn game_dir_for(data: &Path) -> anyhow::Result<PathBuf> {
+    let data = std::path::absolute(data)?;
+    Ok(data.parent().context("Data directory has no parent")?.to_path_buf())
+}
+
+/// Files beside the game's executable named by the catalog, as `(relative path, mechanism id)`.
+fn scan_game_dir(roots: &[ModRoot], game: &str, catalog: &ModCatalog) -> GameDirScan {
+    let mut scan = GameDirScan::default();
+    let Some(data) = roots.iter().find(|root| root.unmanaged) else {
+        scan.incomplete.add("no unmanaged Data root to locate the game directory".to_owned());
+        return scan;
     };
-    let mut found = Vec::new();
-    let Ok(entries) = std::fs::read_dir(game_dir) else { return found };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.eq_ignore_ascii_case("data") {
-            continue;
+    let game_dir = match game_dir_for(&data.path) {
+        Ok(path) => path,
+        Err(error) => {
+            scan.incomplete.add(format!("{}: cannot locate game directory: {error}", data.path.display()));
+            return scan;
         }
-        let files = if entry.path().is_dir() {
-            walk(&entry.path()).into_iter().map(|(relative, _)| format!("{name}/{relative}")).collect()
-        } else {
-            vec![name]
-        };
-        for file in files {
-            if let Classified::Mechanism(mechanism) = catalog.classify_game_dir(game, &file) {
-                found.push((file, mechanism.id.clone()));
-            }
+    };
+    let skip_data = |path: &Path| {
+        path.parent() == Some(game_dir.as_path())
+            && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("data"))
+    };
+    for (file, _) in walk(&game_dir, skip_data, &mut scan.incomplete) {
+        if let Classified::Mechanism(mechanism) = catalog.classify_game_dir(game, &file) {
+            scan.items.push((file, mechanism.id.clone()));
         }
     }
-    found.sort();
-    found
+    scan
 }
 
 /// Every asset path more than one source ships, with the one that wins (LMC-AST-010: the later root's loose file over
@@ -658,7 +678,7 @@ fn report_lines(
     game: &str,
     catalog: &ModCatalog,
     scans: &[RootScan],
-    game_dir: &[(String, String)],
+    game_dir: &GameDirScan,
     conflicts: &[String],
 ) -> Vec<String> {
     let mut lines = vec![format!("preflight: {game}, mechanism catalog v{}", catalog.version)];
@@ -703,16 +723,18 @@ fn report_lines(
             lines.extend(scan.unclassified.iter().take(EXAMPLES * 4).map(|item| format!("    {item}")));
         }
         lines.extend(scan.notes.iter().map(|note| format!("  note: {note}")));
+        lines.extend(scan.incomplete.examples.iter().map(|note| format!("  scan incomplete: {note}")));
     }
-    if !game_dir.is_empty() {
+    if !game_dir.items.is_empty() || game_dir.incomplete.count > 0 {
         lines.push("game directory:".to_owned());
-        for (file, id) in game_dir {
+        for (file, id) in &game_dir.items {
             let (disposition, name) = disposition_of(catalog, game, id);
             *coverage.entry(disposition.to_owned()).or_default() += 1;
             lines.push(format!("  {file}: {id} {disposition} {name}"));
         }
+        lines.extend(game_dir.incomplete.examples.iter().map(|note| format!("  scan incomplete: {note}")));
     }
-    let explained = explained_mechanisms(game, catalog, scans, game_dir);
+    let explained = explained_mechanisms(game, catalog, scans, &game_dir.items);
     if !explained.is_empty() {
         lines.push("why these are not D1 (LMC-CLS-004):".to_owned());
         for (id, disposition, name, reason) in &explained {
@@ -723,8 +745,11 @@ fn report_lines(
     lines.extend(conflicts.iter().take(EXAMPLES * 2).map(|line| format!("  {line}")));
     let summary: Vec<String> = coverage.iter().map(|(d, n)| format!("{d} {n}")).collect();
     lines.push(format!("coverage: {}; unclassified {unclassified}", summary.join(", ")));
+    let incomplete = incomplete_count(scans, game_dir);
     let scripts_scanned = scans.iter().any(|scan| scan.papyrus_scripts + scan.obscript_scripts > 0);
-    lines.push(if unclassified == 0 && scripts_scanned {
+    lines.push(if incomplete > 0 {
+        format!("preflight: scan incomplete ({incomplete} coverage gap(s), {unclassified} unclassified item(s)); see scan notes")
+    } else if unclassified == 0 && scripts_scanned {
         "preflight: every item the scan can see is classified (extender calls it cannot see are named in the notes)".to_owned()
     } else if unclassified == 0 {
         "preflight: every item is classified".to_owned()
@@ -732,6 +757,10 @@ fn report_lines(
         format!("preflight: {unclassified} unclassified item(s) — the catalog has no entry for them (§7.3 rule 2)")
     });
     lines
+}
+
+fn incomplete_count(scans: &[RootScan], game_dir: &GameDirScan) -> usize {
+    game_dir.incomplete.count + scans.iter().map(|scan| scan.incomplete.count).sum::<usize>()
 }
 
 /// LMC-SCR-005 — a root's catalogued calls per family: how many functions it calls, how many the engine serves, and
@@ -827,7 +856,7 @@ fn report_json(
     game: &str,
     catalog: &ModCatalog,
     scans: &[RootScan],
-    game_dir: &[(String, String)],
+    game_dir: &GameDirScan,
     conflicts: &[String],
 ) -> serde_json::Value {
     let roots: Vec<serde_json::Value> = scans
@@ -890,21 +919,23 @@ fn report_json(
                 "obscript_scripts": scan.obscript_scripts, "base_game_calls": scan.base_game_calls,
                 "not_game_data": scan.not_game_data,
                 "unclassified": scan.unclassified, "notes": scan.notes,
+                "incomplete_count": scan.incomplete.count, "incomplete_notes": scan.incomplete.examples,
             })
         })
         .collect();
-    let game_dir_pairs = game_dir;
-    let game_dir: Vec<serde_json::Value> = game_dir_pairs
+    let game_dir_items: Vec<serde_json::Value> = game_dir.items
         .iter()
         .map(|(file, id)| serde_json::json!({"file": file, "mechanism": id, "disposition": disposition_of(catalog, game, id).0}))
         .collect();
-    let explained: serde_json::Map<String, serde_json::Value> = explained_mechanisms(game, catalog, scans, game_dir_pairs)
+    let explained: serde_json::Map<String, serde_json::Value> = explained_mechanisms(game, catalog, scans, &game_dir.items)
         .into_iter()
         .map(|(id, disposition, name, reason)| (id.to_owned(), serde_json::json!({"disposition": disposition, "name": name, "reason": reason})))
         .collect();
     serde_json::json!({
         "explained": explained,
-        "game": game, "catalog_version": catalog.version, "roots": roots, "game_dir": game_dir,
+        "game": game, "catalog_version": catalog.version, "roots": roots, "game_dir": game_dir_items,
+        "incomplete_count": incomplete_count(scans, game_dir), "game_dir_incomplete_count": game_dir.incomplete.count,
+        "game_dir_incomplete_notes": game_dir.incomplete.examples,
         "asset_conflicts": conflicts.len(), "asset_conflict_examples": conflicts.iter().take(50).collect::<Vec<_>>(),
         "unclassified": scans.iter().map(|scan| scan.unclassified.len()).sum::<usize>(),
     })

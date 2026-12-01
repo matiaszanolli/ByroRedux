@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use byroredux_core::form_id::plugin_key;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -143,8 +144,7 @@ impl ContentCatalog {
             .zip(records)
             .enumerate()
         {
-            let folded = plugin.name.to_ascii_lowercase();
-            if !names.insert(folded) {
+            if !names.insert(plugin_key(&plugin.name)) {
                 return Err(ContentCatalogError::DuplicatePluginName(
                     plugin.name.clone(),
                 ));
@@ -232,10 +232,11 @@ impl ContentCatalog {
     }
 
     pub fn find(&self, name: &str) -> Option<(u32, &PluginInfo)> {
+        let key = plugin_key(name);
         self.0
             .iter()
             .enumerate()
-            .find(|(_, plugin)| plugin.name.eq_ignore_ascii_case(name))
+            .find(|(_, plugin)| plugin_key(&plugin.name) == key)
             .map(|(index, plugin)| {
                 (
                     u32::try_from(index).expect("content catalog is bounded below u32::MAX"),
@@ -307,12 +308,12 @@ mod tests {
     fn catalog_lookup_is_case_insensitive_but_identity_is_portable() {
         let catalog = ContentCatalog::new(vec![
             plugin("Skyrim.esm", 1, PluginKind::Regular),
-            plugin("Update.esm", 2, PluginKind::Regular),
+            plugin("Étoile.esm", 2, PluginKind::Regular),
         ])
         .unwrap();
         assert_eq!(catalog.find("SKYRIM.ESM").unwrap().0, 0);
         assert_eq!(
-            catalog.qualify_form("update.ESM", 0x1234),
+            catalog.qualify_form(r"Data\étoile.ESM", 0x1234),
             Some(FormRef::new(2_u128.to_be_bytes(), 0x1234))
         );
         assert_eq!(catalog.qualify_form("missing.esm", 1), None);
@@ -336,8 +337,8 @@ mod tests {
     fn catalog_rejects_ambiguous_or_unsafe_sources() {
         assert!(matches!(
             ContentCatalog::new(vec![
-                plugin("Example.esm", 1, PluginKind::Regular),
-                plugin("example.ESM", 2, PluginKind::Regular),
+                plugin("Étoile.esm", 1, PluginKind::Regular),
+                plugin("étoile.ESM", 2, PluginKind::Regular),
             ]),
             Err(ContentCatalogError::DuplicatePluginName(_))
         ));

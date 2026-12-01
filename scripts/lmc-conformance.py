@@ -257,6 +257,9 @@ def judge_preflight(preflight: dict | None, root_label: str) -> tuple[bool, str]
     root = next((r for r in preflight.get("roots", []) if r.get("root") == root_label), None)
     if root is None:
         return False, f"the preflight lists no mod root {root_label}"
+    if incomplete := root.get("incomplete_count", 0):
+        shown = "; ".join(root.get("incomplete_notes", [])[:3])
+        return False, f"{incomplete} preflight coverage gap(s): {shown}"
     counts: dict[str, int] = {}
     for mech in root.get("mechanisms", {}).values():
         counts[mech["disposition"]] = counts.get(mech["disposition"], 0) + mech["count"]
@@ -734,6 +737,8 @@ def self_test() -> int:
     check("rule 2: a classified root passes and names its catalogued D5", pok and "D5 2" in pwhy and "Ar_Map" in pwhy, pwhy)
     dirty = {"roots": [{"root": "fnv-b", "unclassified": ["NVSE/Plugins/x.dll"], "mechanisms": {}, "calls": []}]}
     check("rule 2: an unclassified item fails", not judge_preflight(dirty, "fnv-b")[0])
+    partial = {"roots": [{"root": "fnv-b", "incomplete_count": 1, "incomplete_notes": ["cannot read script"]}]}
+    check("rule 2: an incomplete mod root fails", judge_preflight(partial, "fnv-b") == (False, "1 preflight coverage gap(s): cannot read script"))
     check("rule 2: no preflight fails", not judge_preflight(None, "fnv-b")[0])
     check("rule 2: the mod's root missing fails", not judge_preflight(clean, "fnv-c")[0])
     position = r"theme\.xwm at ([0-9.]+)s"

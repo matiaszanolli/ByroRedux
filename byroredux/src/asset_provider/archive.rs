@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::archive_set::ArchiveSet;
@@ -74,6 +75,13 @@ const LOOSE_ASSET_ROOTS: [&str; 12] = [
     "fonts", "mcm",
 ];
 
+/// Whether a file relative to Data belongs to the runtime loose asset index.
+pub(crate) fn is_loose_asset_path(relative: &str) -> bool {
+    relative
+        .split_once('/')
+        .is_some_and(|(root, _)| LOOSE_ASSET_ROOTS.contains(&root.to_ascii_lowercase().as_str()))
+}
+
 /// How many directory levels below an asset root the loose index descends.
 /// Archive paths are shallow (vanilla nests a handful deep), so this only
 /// ever stops a tree no game could address (#6243).
@@ -100,6 +108,82 @@ struct WalkState {
     /// Links cut because they pointed back at an ancestor.
     loops_cut: usize,
     budget_hit: bool,
+}
+
+impl WalkState {
+    fn new(budget: usize) -> Self {
+        Self { ancestors: Vec::new(), examined: 0, budget, loops_cut: 0, budget_hit: false }
+    }
+
+    /// Follow deployed directory links, cutting only ancestor cycles so that
+    /// distinct aliases still resolve under their own paths (#6243, #6483).
+    fn walk(
+        &mut self,
+        dir: &Path,
+        depth: usize,
+        skip: &impl Fn(&Path) -> bool,
+        file: &mut impl FnMut(PathBuf),
+        omitted: &mut impl FnMut(&Path, &dyn std::fmt::Display),
+    ) {
+        if depth > MAX_LOOSE_DEPTH {
+            omitted(dir, &"directory depth limit reached");
+            return;
+        }
+        let canonical = match std::fs::canonicalize(dir) {
+            Ok(path) => path,
+            Err(error) => {
+                omitted(dir, &error);
+                return;
+            }
+        };
+        if self.ancestors.contains(&canonical) {
+            self.loops_cut += 1;
+            omitted(dir, &"directory link points back to an ancestor");
+            return;
+        }
+        let entries = sorted_entries(dir, self.budget.saturating_sub(self.examined), |error| omitted(dir, &error));
+        let (entries, dropped) = match entries {
+            Ok(entries) => entries,
+            Err(error) => {
+                omitted(dir, &error);
+                return;
+            }
+        };
+        self.budget_hit |= dropped;
+        self.ancestors.push(canonical);
+        for entry in entries {
+            if self.examined >= self.budget {
+                self.budget_hit = true;
+                break;
+            }
+            self.examined += 1;
+            let path = entry.path();
+            if skip(&path) {
+                continue;
+            }
+            match std::fs::metadata(&path) {
+                Ok(metadata) if metadata.is_dir() => self.walk(&path, depth + 1, skip, file, omitted),
+                Ok(metadata) if metadata.is_file() => file(path),
+                Ok(_) => {}
+                Err(error) => omitted(&path, &error),
+            }
+        }
+        self.ancestors.pop();
+    }
+}
+
+/// Walk all files under a root for preflight, using the loose index's traversal limits.
+pub(crate) fn walk_mod_files(
+    root: &Path,
+    skip: impl Fn(&Path) -> bool,
+    mut file: impl FnMut(PathBuf),
+    mut omitted: impl FnMut(&Path, &dyn std::fmt::Display),
+) {
+    let mut state = WalkState::new(MAX_LOOSE_ENTRIES);
+    state.walk(root, 0, &skip, &mut file, &mut omitted);
+    if state.budget_hit {
+        omitted(root, &format_args!("directory entry limit ({}) reached", state.budget));
+    }
 }
 
 /// Loose files under a game's `Data` directory, indexed by the archive-style
@@ -130,12 +214,16 @@ pub(super) fn loose_keys_bounded(data_dir: &std::path::Path, budget: usize) -> V
 /// from run to run). #7156 — never more than `2 * keep` entries are held while the listing streams,
 /// so a directory of millions of files costs what the budget left allows, not what it holds; each
 /// name is read once, not per comparison.
-fn sorted_entries(dir: &std::path::Path, keep: usize) -> Option<(Vec<std::fs::DirEntry>, bool)> {
-    let mut listing = std::fs::read_dir(dir).ok()?.flatten();
+fn sorted_entries(
+    dir: &Path,
+    keep: usize,
+    mut omitted: impl FnMut(std::io::Error),
+) -> std::io::Result<(Vec<std::fs::DirEntry>, bool)> {
+    let mut listing = std::fs::read_dir(dir)?;
     if keep == 0 {
         // #7171 — an exhausted budget keeps nothing: one entry answers whether any were left
         // out, where streaming the whole listing to find out cost a directory's worth of reads.
-        return Some((Vec::new(), listing.next().is_some()));
+        return Ok((Vec::new(), listing.next().is_some()));
     }
     let mut entries: Vec<(std::ffi::OsString, std::fs::DirEntry)> = Vec::new();
     let mut dropped = false;
@@ -146,13 +234,20 @@ fn sorted_entries(dir: &std::path::Path, keep: usize) -> Option<(Vec<std::fs::Di
         entries.truncate(keep);
     };
     for entry in listing {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                omitted(error);
+                continue;
+            }
+        };
         entries.push((entry.file_name(), entry));
         if entries.len() >= keep.saturating_mul(2).max(64) {
             trim(&mut entries);
         }
     }
     trim(&mut entries);
-    Some((entries.into_iter().map(|(_, entry)| entry).collect(), dropped))
+    Ok((entries.into_iter().map(|(_, entry)| entry).collect(), dropped))
 }
 
 impl LooseDir {
@@ -175,13 +270,27 @@ impl LooseDir {
             .filter(|entry| LOOSE_ASSET_ROOTS.contains(&entry.file_name().to_string_lossy().to_ascii_lowercase().as_str()))
             .collect();
         entries.sort_by_cached_key(std::fs::DirEntry::file_name);
-        let mut state =
-            WalkState { ancestors: Vec::new(), examined: 0, budget, loops_cut: 0, budget_hit: false };
+        let mut state = WalkState::new(budget);
         let mut collisions = Vec::new();
         for entry in entries {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if LOOSE_ASSET_ROOTS.contains(&name.as_str()) && entry.path().is_dir() {
-                Self::walk(&entry.path(), &name, 0, &mut state, &mut files, &mut collisions);
+            let path = entry.path();
+            if path.is_dir() {
+                state.walk(&path, 0, &|_| false, &mut |path| {
+                    let relative = path.strip_prefix(data_dir).expect("walk stays under Data by path");
+                    let key = byroredux_bsa::normalize_path(&relative.to_string_lossy());
+                    // A colliding key resolves to the lexicographically last path.
+                    match files.entry(key) {
+                        std::collections::hash_map::Entry::Vacant(slot) => {
+                            slot.insert(path);
+                        }
+                        std::collections::hash_map::Entry::Occupied(mut slot) => {
+                            collisions.push(slot.key().clone());
+                            if path > *slot.get() {
+                                slot.insert(path);
+                            }
+                        }
+                    }
+                }, &mut |_, _| {});
             }
         }
         if state.budget_hit {
@@ -211,73 +320,6 @@ impl LooseDir {
             );
         }
         Self { files }
-    }
-
-    /// Index `dir` under `key`. Symlinked directories are followed (mod
-    /// managers deploy by link). A link back to a directory on the current
-    /// path (an ancestor stack of canonical paths) is a loop and is cut; a
-    /// second, legitimate link to a directory reached another way is walked
-    /// again and indexed under its own key, so `textures\a` and `textures\b`
-    /// both resolve when both link to one mod directory (#6483). Total work is
-    /// bounded by [`MAX_LOOSE_ENTRIES`]: unguarded, one looping link re-indexed
-    /// its subtree ~40 times (until `ELOOP`) and two made ~2^40 `read_dir`
-    /// calls at boot (#6243), and the ancestor stack alone does not bound a
-    /// chain of doubled links. Entries are walked in name order, so an index
-    /// the budget cuts short is the same on every run (#7141).
-    fn walk(
-        dir: &std::path::Path,
-        key: &str,
-        depth: usize,
-        state: &mut WalkState,
-        files: &mut HashMap<String, std::path::PathBuf>,
-        collisions: &mut Vec<String>,
-    ) {
-        if depth > MAX_LOOSE_DEPTH {
-            return;
-        }
-        let Ok(canonical) = std::fs::canonicalize(dir) else {
-            return;
-        };
-        if state.ancestors.contains(&canonical) {
-            state.loops_cut += 1;
-            return;
-        }
-        let Some((entries, dropped)) = sorted_entries(dir, state.budget.saturating_sub(state.examined)) else {
-            return;
-        };
-        state.budget_hit |= dropped;
-        state.ancestors.push(canonical);
-        for entry in entries {
-            if state.examined >= state.budget {
-                state.budget_hit = true;
-                break;
-            }
-            state.examined += 1;
-            let child = format!(
-                "{key}\\{}",
-                byroredux_bsa::normalize_path(&entry.file_name().to_string_lossy())
-            );
-            let path = entry.path();
-            if path.is_dir() {
-                Self::walk(&path, &child, depth + 1, state, files, collisions);
-            } else if path.is_file() {
-                // `read_dir` order is arbitrary, so a colliding key must
-                // resolve by something stable: the greater path wins, the
-                // same last-listed-wins direction the archive tiers use.
-                match files.entry(child) {
-                    std::collections::hash_map::Entry::Vacant(slot) => {
-                        slot.insert(path);
-                    }
-                    std::collections::hash_map::Entry::Occupied(mut slot) => {
-                        collisions.push(slot.key().clone());
-                        if path > *slot.get() {
-                            slot.insert(path);
-                        }
-                    }
-                }
-            }
-        }
-        state.ancestors.pop();
     }
 
     fn key(path: &str) -> String {
@@ -1207,7 +1249,7 @@ mod tests {
             std::fs::write(dir.path().join(format!("f{i:03}")), b"").unwrap();
         }
         let names = |keep| {
-            let (entries, dropped) = super::sorted_entries(dir.path(), keep).unwrap();
+            let (entries, dropped) = super::sorted_entries(dir.path(), keep, |_| {}).unwrap();
             let names: Vec<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
             (names, dropped)
         };
@@ -1219,7 +1261,8 @@ mod tests {
         assert!(!dropped);
         assert_eq!(names(0), (Vec::new(), true), "an exhausted budget keeps nothing and says so");
         let empty = tempfile::tempdir().unwrap();
-        assert_eq!(super::sorted_entries(empty.path(), 0).map(|(e, d)| (e.len(), d)), Some((0, false)));
+        let (entries, dropped) = super::sorted_entries(empty.path(), 0, |_| {}).unwrap();
+        assert!(entries.is_empty() && !dropped);
     }
 
     /// #2584 (SK-D5-LZ4-LOW-01) — the exact scenario the issue describes:

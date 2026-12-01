@@ -122,10 +122,9 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    the operations overruled. `plugins.conflicts <formid>` shows a merged record's contributors and, per list entry form
    (`inventory 00000A02: added by mergea.esp`) and field, who decided it and whom they overruled; its carrier chain ends
    `(merged)`. Every such base has a keyword-list entry, empty when it authors none, so an override that drops every
-   keyword clears them under either policy. Locations (`LCTN`) and quests (`QUST`) are still last-wins: Fallout 4 and
-   Starfield write overrides of them as partial forms (record flag `0x4000`), which carry only the sub-records they
-   change, and the fold does not overlay a partial form on the record it overrides yet (it replaces it whole, under
-   either policy).
+   keyword clears them under either policy. Location (`LCTN`) and quest (`QUST`) lists still use the legacy last-wins
+   policy. Under either policy, Fallout 4 and Starfield partial `QUST`, `LCTN`, `CELL`, `DIAL` and `WRLD` forms
+   (record flag `0x4000`) overlay their authored changes and inherit omitted data.
 
    The merge's ownership follows LMC-REC-006: an override identical to the record it would replace is a no-op that
    takes no ownership (it neither wins whole nor becomes a contributor), and an independent override identical to its

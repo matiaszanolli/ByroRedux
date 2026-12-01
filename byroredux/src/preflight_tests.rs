@@ -83,6 +83,86 @@ fn a_mod_root_is_classified_file_by_file() {
     assert_eq!(sources.keys().collect::<Vec<_>>(), vec!["meshes/clutter/apple.nif", "textures/clutter/apple.dds"]);
 }
 
+#[test]
+fn loose_conflicts_include_unclassified_assets_and_exclude_inactive_roots() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut roots = [root("low", false), root("high", false), root("disabled", false)];
+    roots[2].disabled = true;
+    let catalog = ModCatalog::embedded();
+    let mut sources = BTreeMap::new();
+    for (position, root) in roots.iter_mut().enumerate() {
+        root.path = tmp.path().join(root.label());
+        for relative in ["Materials/Shared.BGSM", "Meshes/Shared.tri", "mod-notes/Shared.bgsm"] {
+            let path = root.path.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"").unwrap();
+        }
+        let mut scan = RootScan::default();
+        scan_root(root, position, "fo4", catalog, &HashMap::new(), None, &mut scan, &mut sources);
+        assert!(scan.unclassified.iter().any(|file| file == "Materials/Shared.BGSM"));
+    }
+    assert_eq!(
+        conflict_lines(&sources, &roots),
+        ["materials/shared.bgsm: high (loose) over low (loose)", "meshes/shared.tri: high (loose) over low (loose)"]
+    );
+}
+
+#[test]
+fn preflight_reports_unreadable_plugins_and_withholds_a_complete_verdict() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut root = root("mod", false);
+    root.path = tmp.path().to_path_buf();
+    root.profile_plugins = vec![(root.path.join("Missing.esp").to_string_lossy().into_owned(), true)];
+    let catalog = ModCatalog::embedded();
+    let mut scan = RootScan::default();
+    scan_root(&root, 0, "fnv", catalog, &HashMap::new(), None, &mut scan, &mut BTreeMap::new());
+    assert!(scan.unclassified.is_empty());
+    let scans = &[scan];
+    let game_dir = GameDirScan::default();
+    let lines = report_lines("fnv", catalog, scans, &game_dir, &[]);
+    assert!(lines.iter().any(|line| line.contains("Missing.esp: cannot read plugin for the script scan")));
+    assert!(lines.last().unwrap().starts_with("preflight: scan incomplete"));
+    let json = report_json("fnv", catalog, scans, &game_dir, &[]);
+    assert_eq!(json["incomplete_count"], 1);
+    assert_eq!(json["roots"][0]["incomplete_count"], 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn preflight_cuts_directory_cycles_and_reports_dangling_links() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("present.txt"), b"").unwrap();
+    symlink(".", tmp.path().join("loop-a")).unwrap();
+    symlink(".", tmp.path().join("loop-b")).unwrap();
+    symlink("missing.pex", tmp.path().join("dangling.pex")).unwrap();
+    let mut incomplete = Tally::default();
+    let entries = walk(tmp.path(), |_| false, &mut incomplete);
+    assert_eq!(entries, [("present.txt".into(), tmp.path().join("present.txt"))]);
+    assert_eq!(incomplete.count, 3);
+    assert!(incomplete.examples.iter().any(|note| note.contains("dangling.pex:")));
+    assert_eq!(incomplete.examples.iter().filter(|note| note.contains("points back to an ancestor")).count(), 2);
+}
+
+#[test]
+fn game_directory_finds_fose_and_skyrim_le_skse_beside_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut data = root("unmanaged", true);
+    data.path = tmp.path().join("Data");
+    std::fs::create_dir(&data.path).unwrap();
+    std::fs::write(data.path.join("skse_loader.exe"), b"").unwrap();
+    assert_eq!(game_dir_for(Path::new(".")).unwrap(), std::env::current_dir().unwrap().parent().unwrap());
+    let catalog = ModCatalog::embedded();
+    for (game, binary) in [("fo3", "fose_1_7.dll"), ("skyrim", "skse_1_9_32.dll")] {
+        let path = tmp.path().join(binary);
+        std::fs::write(&path, b"").unwrap();
+        let scan = scan_game_dir(std::slice::from_ref(&data), game, catalog);
+        assert_eq!(scan.items, [(binary.to_owned(), "N1.binary".into())]);
+        assert_eq!(scan.incomplete.count, 0);
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
 /// #7590 — an archive opens by its path, not its file name: a lower root's archive that a higher root's of the same
 /// name replaces says so, and one nothing pairs with keeps the plain note.
 #[test]
@@ -359,7 +439,7 @@ fn a_listed_archive_opens_and_is_not_reported_as_unpaired() {
     scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &position, None, &mut scan, &mut BTreeMap::new());
     let notes = scan.notes.join("\n");
     assert!(!notes.contains("Listed.bsa: no enabled plugin pairs"), "{notes}");
-    assert!(notes.contains("Listed.bsa: cannot be read"), "it is opened and scanned: {notes}");
+    assert!(scan.incomplete.examples.iter().any(|note| note.contains("Listed.bsa: cannot be read")));
     assert!(notes.contains("Paired.bsa: a higher root's archive of the same name replaces it"), "{notes}");
     assert!(notes.contains("Idle.bsa: no enabled plugin pairs with it"), "{notes}");
 }
@@ -372,7 +452,7 @@ fn the_report_says_why_a_mechanism_is_not_d1() {
     let mut scan = RootScan { label: "mod".into(), ..RootScan::default() };
     scan.mechanisms.entry("A4".into()).or_default().add("ArchiveInvalidationInvalidated!.bsa".into());
     scan.mechanisms.entry("R1".into()).or_default().add("Mod.esp".into());
-    let game_dir = vec![("xlive.dll".to_owned(), "A4".to_owned())];
+    let game_dir = GameDirScan { items: vec![("xlive.dll".to_owned(), "A4".to_owned())], ..GameDirScan::default() };
     let lines = report_lines("fnv", catalog, std::slice::from_ref(&scan), &game_dir, &[]);
     let a4 = catalog.get("A4").unwrap();
     assert!(!a4.reason.is_empty());
@@ -385,6 +465,6 @@ fn the_report_says_why_a_mechanism_is_not_d1() {
     assert!(json["explained"].get("R1").is_none());
 
     let quiet = RootScan { label: "mod".into(), ..RootScan::default() };
-    let lines = report_lines("fnv", catalog, std::slice::from_ref(&quiet), &[], &[]);
+    let lines = report_lines("fnv", catalog, std::slice::from_ref(&quiet), &GameDirScan::default(), &[]);
     assert!(!lines.iter().any(|line| line.starts_with("why these are not D1")), "nothing to explain, no heading");
 }
