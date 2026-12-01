@@ -69,7 +69,7 @@ fn a_mod_root_is_classified_file_by_file() {
 
     let mut scan = RootScan::default();
     let mut sources = BTreeMap::new();
-    scan_root(&mymod, 1, "fnv", ModCatalog::embedded(), &HashMap::new(), &mut scan, &mut sources);
+    scan_root(&mymod, 1, "fnv", ModCatalog::embedded(), &HashMap::new(), None, &mut scan, &mut sources);
 
     let counts: BTreeMap<&str, usize> = scan.mechanisms.iter().map(|(id, t)| (id.as_str(), t.count)).collect();
     assert_eq!(counts, BTreeMap::from([("A5", 1), ("A6", 1), ("N2", 1), ("R1", 2), ("T8", 1)]));
@@ -97,7 +97,7 @@ fn a_replaced_archive_is_told_apart_from_an_unpaired_one() {
     let paired_position = HashMap::from([(opened.as_str(), 0)]);
 
     let mut scan = RootScan::default();
-    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &paired_position, &mut scan, &mut BTreeMap::new());
+    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &paired_position, None, &mut scan, &mut BTreeMap::new());
     let mut notes = scan.notes.clone();
     notes.sort();
     assert_eq!(
@@ -198,4 +198,30 @@ fn extender_calls_are_filed_by_what_the_engine_serves() {
     assert_eq!(filed["evalluastr"], ("S5", "not catalogued; SDK Unsupported"));
     assert_eq!(filed["nativething"], ("S4.covered", "not catalogued; SDK Native"));
     assert_eq!(filed["mappedthing"], ("S4.uncovered", "not catalogued; SDK Mapped"));
+}
+
+/// #7601 — a static call to a script nothing explains is unclassified, once per `provider.function` per root: not one
+/// the SDK covers, the catalog lists, the mod's own scripts define, or the game and the profile supply.
+#[test]
+fn a_static_call_to_a_script_nothing_supplies_is_unclassified() {
+    use byroredux_pex::CallTarget;
+    let call = |provider: &str, function: &str| extender_call(function, CallTarget::StaticType(provider.into()), Some(provider));
+    let calls = vec![
+        call("ConsoleUtil", "ExecuteCommand"),
+        call("consoleutil", "executecommand"),
+        call("ConsoleUtil", "PrintMessage"),
+        call("Debug", "Notification"),
+        call("OwnScript", "Helper"),
+        call("LibraryShipped", "Thing"),
+        call("Game", "GetPlayer"),
+    ];
+    let own = |script: &str| script.eq_ignore_ascii_case("OwnScript").then(String::new);
+    let defined = |script: &str| matches!(script.to_lowercase().as_str(), "debug" | "libraryshipped");
+    let mut scan = RootScan::default();
+    scan.add_unknown_static_calls("skyrim", "Mod.pex", calls.clone(), &own, &defined);
+    assert_eq!(scan.unclassified.len(), 2, "{:?}", scan.unclassified);
+    assert!(scan.unclassified[0].contains("calls ConsoleUtil.ExecuteCommand"), "{:?}", scan.unclassified);
+    assert!(scan.unclassified[1].contains("calls ConsoleUtil.PrintMessage"), "{:?}", scan.unclassified);
+    scan.add_unknown_static_calls("skyrim", "Other.pex", calls, &own, &defined);
+    assert_eq!(scan.unclassified.len(), 2, "a call already listed is not listed again");
 }

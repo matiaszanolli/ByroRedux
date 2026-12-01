@@ -15,8 +15,10 @@
 //! eager, not only the scripts a session happens to attach). Then the files beside the game's executable the catalog
 //! names (extender loaders, renderer injectors), every asset path two sources ship with the one that wins
 //! (LMC-AST-010), and a coverage summary per disposition. A file, INI key or script call the catalog has no entry for
-//! is *unclassified*: §7.3 rule 2 fails on it until the catalog says what it is. Nothing a mod ships is executed; DLLs
-//! are named, never loaded.
+//! is *unclassified*: §7.3 rule 2 fails on it until the catalog says what it is. A Papyrus static call counts as one
+//! when no adapter, catalog row, own script or script of the game or profile explains its provider (#7601), and the
+//! scan says what it cannot see (another plugin's ObScript commands, expression syntax with no command name). Nothing
+//! a mod ships is executed; DLLs are named, never loaded.
 //!
 //! The unmanaged root (the game's `Data` directory) is listed but its loose files are not classified: there is no
 //! source list of the game's own files to tell them from a mod's (LMC-REC-008). Install a mod as a `--mod-root` to
@@ -101,6 +103,8 @@ struct RootScan {
     catalog_calls: BTreeMap<CatalogKey, CatalogTally>,
     /// Method calls whose receiver's declared type neither the mod's scripts nor the game's hierarchy names.
     unresolved_receivers: usize,
+    /// Static calls (`provider.function`, case-folded) already reported as unknown, so each is listed once per root.
+    unknown_static_calls: BTreeSet<String>,
 }
 
 /// (family, script or `-`, function), case-folded.
@@ -137,6 +141,37 @@ impl RootScan {
             families.entry(tally.row.family.as_str()).or_default().push(tally);
         }
         families
+    }
+
+    /// #7601 — a static call to a script that nothing explains is unclassified, so the verdict cannot say "every item is
+    /// classified" over it: the SDK has no adapter for it, the extender catalog no row, the mod's own scripts do not
+    /// define it, and no script of that name is supplied by the game or any root or archive of the profile (a library
+    /// the mod needs but the profile lacks). A static call to a library whose script the profile does ship, with natives
+    /// the engine may not serve, is not seen here.
+    fn add_unknown_static_calls(
+        &mut self,
+        game: &str,
+        label: &str,
+        calls: Vec<byroredux_pex::CallSite>,
+        own: &dyn Fn(&str) -> Option<String>,
+        defined: &dyn Fn(&str) -> bool,
+    ) {
+        for call in calls {
+            let byroredux_pex::CallTarget::StaticType(provider) = &call.target else { continue };
+            let known = byroredux_sdk::compatibility::classify_static_call(provider, &call.function).is_some()
+                || byroredux_sdk::compatibility::is_base_game_papyrus_function(game, provider, &call.function)
+                || byroredux_scripting::extender_catalog::resolve_pex_call(game, &call, own).is_some()
+                || own(provider).is_some()
+                || defined(provider);
+            if known || !self.unknown_static_calls.insert(format!("{provider}.{}", call.function).to_lowercase()) {
+                continue;
+            }
+            self.unclassified.push(format!(
+                "{label}: calls {provider}.{}, a script the profile does not supply, the catalog does not list and no \
+                 SDK adapter covers (is its library installed?)",
+                call.function
+            ));
+        }
     }
 
     fn classify(&mut self, classified: Classified<'_>, example: String) {
@@ -246,6 +281,13 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
     let paired: Vec<String> = report.paired.iter().flat_map(|entry| entry.archives.iter()).map(|path| path.to_lowercase()).collect();
     let paired_position: HashMap<&str, usize> = paired.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
 
+    // #7601 — the scripts the game and the profile supply, as the VM would find them: loose roots over the scripts
+    // archives. With no scripts archive in the profile (a launch by raw `--esm` paths names none) the game's own scripts
+    // cannot be told from a missing library's, so the unknown-call check is skipped and said so.
+    let script_provider = crate::asset_provider::build_script_provider(args);
+    let script_defined_fn = |name: &str| script_provider.resolve_pex(name).is_some();
+    let script_defined: ScriptDefined = (!script_provider.is_empty()).then_some(&script_defined_fn);
+
     let mut scans = Vec::new();
     let mut sources: BTreeMap<String, Sources> = BTreeMap::new();
     for (position, root) in report.roots.iter().enumerate() {
@@ -263,7 +305,22 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
                 root.archives.len()
             ));
         } else {
-            scan_root(root, position, game, catalog, &paired_position, &mut scan, &mut sources);
+            scan_root(root, position, game, catalog, &paired_position, script_defined, &mut scan, &mut sources);
+            if script_defined.is_none() && scan.papyrus_scripts > 0 {
+                scan.notes.push(
+                    "the profile lists no scripts archive, so Papyrus calls to a script nothing supplies are not checked \
+                     (#7601)"
+                        .to_owned(),
+                );
+            }
+            if scan.obscript_scripts > 0 {
+                scan.notes.push(
+                    "ObScript calls are counted by command name against the catalogued extender families: a command of \
+                     another NVSE/OBSE plugin, expression syntax with no command name (`:=`, `a[0]`) and, for a script \
+                     with no source text, any command beyond the decoder's short list are not seen (#7601)"
+                        .to_owned(),
+                );
+            }
         }
         scans.push(scan);
     }
@@ -280,12 +337,18 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
     Ok(())
 }
 
+/// Whether a script of this name is supplied by the game, a root or an archive of the profile; `None` when the profile
+/// lists no scripts archive to ask (#7601).
+type ScriptDefined<'a> = Option<&'a dyn Fn(&str) -> bool>;
+
+#[allow(clippy::too_many_arguments)] // one root's scan: its place, the shared catalog and script lookups, and two accumulators
 fn scan_root(
     root: &ModRoot,
     position: usize,
     game: &str,
     catalog: &ModCatalog,
     paired_position: &HashMap<&str, usize>,
+    script_defined: ScriptDefined,
     scan: &mut RootScan,
     sources: &mut BTreeMap<String, Sources>,
 ) {
@@ -326,7 +389,7 @@ fn scan_root(
                     });
                     continue;
                 };
-                scan_archive(game, &path, &relative, position, order, scan, sources);
+                scan_archive(game, &path, &relative, position, order, script_defined, scan, sources);
             }
             "ini" if top_level && lower.rsplit_once('.').is_some_and(|(stem, _)| plugin_stems.contains(stem)) => {
                 // A plugin-named INI sets game INI values (LMC-SET-001): each key is its own item.
@@ -341,7 +404,7 @@ fn scan_root(
                 if is_papyrus(&lower)
                     && let Ok(bytes) = std::fs::read(&path)
                 {
-                    scan_papyrus(game, &relative, &bytes, scan);
+                    scan_papyrus(game, &relative, &bytes, script_defined, scan);
                 }
                 if matches!(classified, Classified::Mechanism(_)) && !lower.ends_with(".dll") && !lower.ends_with(".ini") {
                     sources.entry(lower).or_default().push((position, None));
@@ -393,12 +456,14 @@ fn plugin_file_name(name: &str) -> String {
     name.rsplit(['/', '\\']).next().unwrap_or(name).to_lowercase()
 }
 
+#[allow(clippy::too_many_arguments)] // one root's scan: its place, the shared catalog and script lookups, and two accumulators
 fn scan_archive(
     game: &str,
     path: &Path,
     relative: &str,
     root_position: usize,
     order: usize,
+    script_defined: ScriptDefined,
     scan: &mut RootScan,
     sources: &mut BTreeMap<String, Sources>,
 ) {
@@ -416,7 +481,7 @@ fn scan_archive(
     for (file, entry) in files {
         if is_papyrus(&file) {
             match archive.extract(&entry) {
-                Ok(bytes) => scan_papyrus(game, &format!("{relative}:{file}"), &bytes, scan),
+                Ok(bytes) => scan_papyrus(game, &format!("{relative}:{file}"), &bytes, script_defined, scan),
                 Err(error) => scan.notes.push(format!("{relative}:{file}: cannot be extracted: {error}")),
             }
         }
@@ -424,7 +489,7 @@ fn scan_archive(
     }
 }
 
-fn scan_papyrus(game: &str, label: &str, bytes: &[u8], scan: &mut RootScan) {
+fn scan_papyrus(game: &str, label: &str, bytes: &[u8], script_defined: ScriptDefined, scan: &mut RootScan) {
     scan.papyrus_scripts += 1;
     match byroredux_pex::parse(bytes) {
         Ok(pex) => {
@@ -439,6 +504,9 @@ fn scan_papyrus(game: &str, label: &str, bytes: &[u8], scan: &mut RootScan) {
                 scan.add_catalog_call(row, label);
             }
             scan.unresolved_receivers += calls.unresolved_receivers;
+            if let Some(defined) = script_defined {
+                scan.add_unknown_static_calls(game, label, pex.call_sites().calls, &own, defined);
+            }
         }
         Err(error) => scan.unclassified.push(format!("{label}: not a readable compiled script: {error}")),
     }
@@ -557,7 +625,10 @@ fn report_lines(
     lines.extend(conflicts.iter().take(EXAMPLES * 2).map(|line| format!("  {line}")));
     let summary: Vec<String> = coverage.iter().map(|(d, n)| format!("{d} {n}")).collect();
     lines.push(format!("coverage: {}; unclassified {unclassified}", summary.join(", ")));
-    lines.push(if unclassified == 0 {
+    let scripts_scanned = scans.iter().any(|scan| scan.papyrus_scripts + scan.obscript_scripts > 0);
+    lines.push(if unclassified == 0 && scripts_scanned {
+        "preflight: every item the scan can see is classified (extender calls it cannot see are named in the notes)".to_owned()
+    } else if unclassified == 0 {
         "preflight: every item is classified".to_owned()
     } else {
         format!("preflight: {unclassified} unclassified item(s) — the catalog has no entry for them (§7.3 rule 2)")
