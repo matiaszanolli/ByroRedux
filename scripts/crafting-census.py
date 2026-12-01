@@ -316,15 +316,48 @@ def starfield():
     print("  RSPJ workbench keyword:", dict(research))
 
 
+FO76_LEARN = {0: "picked up or by script", 1: "scrapping", 2: "ingested", 3: "known by default or when conditions are met",
+              4: "plan", 5: "challenge"}
+
+
 def fo76():
+    """Fallout 76 COBJ, decoded against xEdit's wbDefinitionsFO76.pas (the commit the PRD pins):
+    REPM repair method u8, LRNM learn method u8, DNAM {priority f32, created count u16, 2 unused},
+    GNAM learn-recipe-from form, FVPA components {form, count u32, curve table form (v152+)}."""
     recs = load(f"{FO76}/SeventySix.esm", [b"COBJ", b"CMPO", b"OMOD"])
     kinds = Counter(t.decode() for t, _, _ in recs)
-    sub = Counter()
+    sub, learn, repair, counts, recf, fvpa, funcs = Counter(), Counter(), Counter(), Counter(), Counter(), Counter(), Counter()
+    plan_without_source = no_bench = 0
     for t, _f, body in recs:
-        if t == b"COBJ":
-            sub.update(tag.decode("latin1") for tag, _ in subs(body))
+        if t != b"COBJ":
+            continue
+        s = subs(body)
+        d = dict(s)
+        sub.update(tag.decode("latin1") for tag, _ in s)
+        if b"LRNM" in d:
+            learn[d[b"LRNM"][0]] += 1
+            plan_without_source += d[b"LRNM"][0] == 4 and b"GNAM" not in d
+        if b"REPM" in d:
+            repair[d[b"REPM"][0]] += 1
+        if b"DNAM" in d and len(d[b"DNAM"]) >= 6:
+            counts[struct.unpack_from("<H", d[b"DNAM"], 4)[0]] += 1
+        if b"RECF" in d:
+            recf[d[b"RECF"].hex()] += 1
+        if b"FVPA" in d:
+            fvpa[len(d[b"FVPA"]) % 12 == 0 and "12-byte rows" or "other"] += 1
+        no_bench += b"BNAM" not in d or u32(d[b"BNAM"]) == 0
+        for tag, x in s:
+            if tag == b"CTDA":
+                funcs[func_of(x)] += 1
     print(f"SeventySix.esm: COBJ {kinds['COBJ']}, CMPO {kinds['CMPO']}, OMOD {kinds['OMOD']}")
-    print("  COBJ sub-records:", dict(sub.most_common(14)))
+    print("  COBJ sub-records (all):", dict(sub.most_common()))
+    print("  LRNM learn method:", {f"{k} {FO76_LEARN.get(k, '?')}": v for k, v in sorted(learn.items())})
+    print(f"  LRNM plan (4) without a GNAM source: {plan_without_source}")
+    print("  REPM repair method:", dict(sorted(repair.items())))
+    print("  DNAM created count (top):", dict(counts.most_common(6)))
+    print("  RECF bytes (all):", dict(recf.most_common()))
+    print("  FVPA layout:", dict(fvpa), "| no workbench keyword (absent or NULL):", no_bench)
+    print("  condition functions (index: conditions), top 8:", dict(funcs.most_common(8)))
 
 
 def hashes():

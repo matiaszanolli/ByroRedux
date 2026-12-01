@@ -202,9 +202,35 @@ needs its actor value to resolve to a loaded `AVIF`. Whether each modeled
 function answers meaningfully in a crafting context (a keyword test on a
 workbench or on a crafted item) is each phase's check.
 
-Fallout 76 is decoded and counted only: its recipe sub-records differ from
-Fallout 4's, and no xEdit definition for them is pinned, so what `LRNM`,
-`REPM` and `RECF` mean is not claimed here.
+**Fallout 76.** xEdit's definitions at the PRD's pinned commit give every
+recipe sub-record a meaning ([`COBJ`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO76.pas#L12757-L12801), the learn-method enum
+[`wbLRNM`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO76.pas#L12748-L12755), [`CMPO`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO76.pas#L15564-L15581)); each of the 27
+sub-record types in the master has a definition. It is a data-only title
+(CRFT-NG-003), so these meanings feed preflight, never execution.
+
+| Sub-record | xEdit meaning | Census |
+|---|---|---|
+| `FVPA` | Components: component form, count, curve table (12-byte rows) | 13 006 recipes, all 12-byte rows |
+| `CNAM` / `BNAM` | Created object / workbench keyword | 12 414 / 5 733; 9 064 recipes carry no keyword |
+| `LRNM` | Learn method: 0 picked up or by script, 1 scrapping, 2 ingested, 3 known by default or when conditions are met, 4 plan, 5 challenge | 813 / 1 226 / 1 / 9 520 / 3 096 / 139 |
+| `GNAM` | Learn recipe from: the item that teaches it | 5 275; **every one of the 3 096 plan recipes names one** |
+| `LRNC` | Learn chance (a global) | 1 498 |
+| `REPM`, `REPR`, `RCND` | Repair method (u8), repair components, repair condition | `REPM` 0: 14 127, 2: 51, 3: 41, 5: 576 |
+| `DNAM` | Priority (float), created object count (u16) | count 1: 14 516, 0: 148, others fewer; `INTV` carries the same pair in 2 |
+| `INAM`, `JNAM` | Camp maximum, workshop maximum (globals) | 627, 573: placement limits |
+| `ESCR` | Scrap received | 79 |
+| `FNAM`, `HNAM`, `CIFK`, `FTAG`, `ANAM` | Category keywords, build group name, instantiation filter keyword, form tags, menu art | 4 854, 1 829, 217, 130, 28 |
+| `XALG`, `CVT0`, `YNAM`, `ZNAM` | Flags (u64), scrap bonus curve, pick-up and put-down sounds | 2 897, 2 001, 2 984, 3 025 |
+| `RECF` | **Unknown**: xEdit says only 0x1, 0x2 and 0x3 matter | `0`: 14 764, `1`: 16, `2`: 15 |
+
+Recipe conditions are mostly entitlement and learn gates: `HasEntitlement`
+(index 859) 6 176 conditions, `HasLearnedRecipe` (853) 882, `GetGlobalValue` (74)
+507, `HasKeyword` (560) 268, `IsTrueForConditionForm` (875) 100, then
+`IsPlayerInCampOwned`, `IsInWorkshopPublic` and `GetValue`. By xEdit's name
+`HasEntitlement` is an account entitlement check, so a preflight disposition for it
+is "service-side" (CRFT-NG-003), not "unsupported"; what it tests is not
+documented in the definition. Open: what `RECF` selects, and what a
+created count of 0 means (148 recipes).
 
 ## 6. Per-title reward table
 
@@ -240,7 +266,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | Per-title reward payloads and batch rules (CRFT-TXN-007) | Partly settled | [§6](#6-per-title-reward-table); the rest: [#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666) |
 | Starfield reachable bench and the research-gated equipment recipe | Filed | [#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667) |
 | Script entry points for preflight (CRFT-DATA-008) | Settled | [§9](#9-script-entry-points); the Starfield row stays a verify item (no readable source) ([#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668)) |
-| FO76 recipe sub-record meanings | Filed | [#7669](https://github.com/matiaszanolli/ByroRedux/issues/7669): pin xEdit's Fallout 76 definitions |
+| FO76 recipe sub-record meanings | Settled except two fields | [§5](#5-fallout-4-starfield-and-fallout-76), from [xEdit's FO76 definitions](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO76.pas#L12757-L12801); `RECF` and a created count of 0 stay unknown ([#7669](https://github.com/matiaszanolli/ByroRedux/issues/7669)) |
 | CRAFT framework paths (Q2) | Filed | [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670), [§8](#8-the-craft-framework-q2) |
 
 ## 8. The CRAFT framework (Q2)
