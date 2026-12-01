@@ -154,6 +154,22 @@ fn promises_the_engine_has_not_built_are_not_catalogued_as_redundant() {
     assert_eq!(catalog.get("N1.binary").map(|binary| binary.disposition_for("skyrim")), Some("D3"));
 }
 
+/// #7613 — Starfield's Scaleform HUD host contract is not built, so a replaced movie or font there is not a working D1;
+/// the games whose menus the engine opens keep D1.
+#[test]
+fn starfield_scaleform_replacements_are_not_catalogued_as_working() {
+    let catalog = ModCatalog::embedded();
+    for id in ["U1", "U5"] {
+        let mechanism = catalog.get(id).unwrap_or_else(|| panic!("{id}: not in the catalog"));
+        assert_eq!(mechanism.disposition_for("starfield"), "D5", "{id} on starfield");
+        for game in ["skyrim", "fo4"] {
+            assert_eq!(mechanism.disposition_for(game), "D1", "{id} on {game}");
+        }
+    }
+    let Classified::Mechanism(movie) = catalog.classify_path("starfield", "Interface/HUDMenu.swf") else { panic!("hudmenu.swf") };
+    assert_eq!((movie.id.as_str(), movie.disposition_for("starfield")), ("U1", "D5"));
+}
+
 /// The checked-in catalog classifies the files the Wave 1 games' mods ship.
 #[test]
 fn the_embedded_catalog_classifies_common_mod_files() {

@@ -596,11 +596,12 @@ group = "ui"
 name = "Scaleform menu replacement .swf"
 examples = "SkyUI, DEF_UI, HUDFramework, StarUI"
 disposition = "D1"
+per_game = { starfield = "D5" }
 games = ["skyrim", "fo4", "starfield"]
 paths = ["interface/**/*.swf"]
-reason = "A mod's movie resolves over the vanilla interface archive through every mod tier: loose interface files per root, then plugin-paired archives (#7336). Its host methods are served within the M48 catalogs; an unmapped method is an attributed diagnostic."
+reason = "A mod's movie resolves over the vanilla interface archive through every mod tier: loose interface files per root, then plugin-paired archives (#7336). Its host methods are served within the M48 catalogs; an unmapped method is an attributed diagnostic. Only a menu the engine opens a surface for runs a replacement (most Skyrim menus have none yet: #7042, #6668). Starfield: not built, its HUD host contract needs a separate design (ui.md)."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.6", "byroredux/src/asset_provider/layered.rs"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "U2"
@@ -623,9 +624,9 @@ examples = "DarNified UI, Vanilla UI Plus, oHUD, UIO"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv"]
 paths = ["menus/**/*.xml"]
-reason = "crates/menuxml reads them, including <include> prefabs; a mod's menus, prefabs, fonts and HUD textures resolve over the vanilla Misc and texture archives through every mod tier (#7336)."
+reason = "crates/menuxml reads them, including <include> prefabs; a mod's menus, prefabs, fonts and HUD textures resolve over the vanilla Misc and texture archives through every mod tier (#7336). Only the documents the engine renders are read (HUD, reticle, meters, inventory, container, quantity, barter, loading, message, sleep/wait, level-up, dialogue, pause, VATS, game-gated); a replacement for any other menu XML is never opened and gets no diagnostic yet."
 citations = ["docs/prd/legacy-mod-compatibility.md §3.1 U3", "byroredux/src/asset_provider/layered.rs"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "U4"
@@ -646,12 +647,13 @@ group = "ui"
 name = "Font replacements (fontconfig.txt, .swf fonts, .fnt)"
 examples = "UI mods"
 disposition = "D1"
+per_game = { starfield = "D5" }
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 paths = ["interface/fontconfig.txt", "interface/fonts_*.swf", "textures/fonts/*.fnt", "textures/fonts/*.tex", "textures/fonts/*.dds", "fonts/*.fnt", "fonts/*.tex"]
-reason = "fontconfig.txt and fonts_*.swf resolve through the Scaleform sources, .fnt and its .tex / .dds atlas through the MenuXml sources (Oblivion under fonts/, Fallout 3 / New Vegas under textures/fonts/), each layering every mod tier over the vanilla archives (#7336)."
+reason = "fontconfig.txt and fonts_*.swf resolve through the Scaleform sources, .fnt and its .tex / .dds atlas through the MenuXml sources (Oblivion under fonts/, Fallout 3 / New Vegas under textures/fonts/), each layering every mod tier over the vanilla archives (#7336). Fallout 4: text-field font classes are not mapped from fontconfig.txt and draw in the fallback font (ui.md Phase 6), so a replacement does not reach them. Starfield: not built."
 citations = ["docs/prd/legacy-mod-compatibility.md §3.1 U5", "byroredux/src/asset_provider/layered.rs", "crates/menuxml/src/profile.rs"]
 verify = ["font-replacement handling"]
-version = 3
+version = 4
 
 [[mechanism]]
 id = "U6"
