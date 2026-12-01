@@ -15,6 +15,12 @@ pub(crate) struct CaptureState {
     /// `bench.frames_target` to be set (otherwise there is no
     /// deterministic capture frame). See `--screenshot`.
     pub(crate) screenshot_path: Option<String>,
+    /// The `--screenshot` path while its PNG is still owed: set at boot and
+    /// cleared only by a successful write. The capture path may give up on
+    /// `screenshot_path` (bridge claimed, timeout), or the engine may quit
+    /// before reaching it; [`Self::screenshot_outcome`] turns what is left
+    /// here into the process's error exit.
+    screenshot_owed: Option<String>,
     /// `--linear-capture PATH [--linear-capture-frames N]`: on the
     /// bench-exit frame, average the next N frames of composite's
     /// scene-linear output (before bloom, exposure, grading and tone
@@ -47,4 +53,101 @@ pub(crate) struct CaptureState {
     /// Decremented each AboutToWait pass while the result slot is
     /// empty.
     pub(crate) screenshot_deadline_frames: u32,
+}
+
+impl CaptureState {
+    /// Parse-time rule for `--screenshot`: the PNG is taken on the bench-exit
+    /// frame, so without `--bench-frames` it could never be written.
+    pub(crate) fn check_screenshot_args(
+        path: Option<&str>,
+        bench_frames: Option<u32>,
+    ) -> Result<(), &'static str> {
+        match (path, bench_frames) {
+            (Some(_), None) => Err("--screenshot requires --bench-frames N"),
+            _ => Ok(()),
+        }
+    }
+
+    /// Record the boot request.
+    pub(crate) fn request_screenshot(&mut self, path: Option<String>) {
+        self.screenshot_owed = path.clone();
+        self.screenshot_path = path;
+    }
+
+    /// Write the captured PNG. Only success settles the request.
+    pub(crate) fn store_screenshot(&mut self, path: &str, png: &[u8]) {
+        match std::fs::write(path, png) {
+            Ok(()) => {
+                self.screenshot_owed = None;
+                println!("screenshot: wrote {} bytes to {}", png.len(), path)
+            }
+            Err(e) => eprintln!("screenshot: failed to write {}: {e}", path),
+        }
+    }
+
+    /// Asked once, after the event loop ends: an error here is the engine's
+    /// exit status, so a harness cannot read a failed capture as success.
+    pub(crate) fn screenshot_outcome(&self) -> Result<(), String> {
+        match &self.screenshot_owed {
+            Some(path) => Err(format!("--screenshot {path} was requested but not written")),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CaptureState;
+
+    fn scratch_png(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("byro-capture-state-{}-{name}.png", std::process::id()))
+    }
+
+    #[test]
+    fn a_screenshot_needs_a_bench_frame_to_be_taken_on() {
+        assert!(CaptureState::check_screenshot_args(Some("a.png"), None).is_err());
+        assert!(CaptureState::check_screenshot_args(Some("a.png"), Some(1)).is_ok());
+        assert!(CaptureState::check_screenshot_args(None, None).is_ok());
+    }
+
+    #[test]
+    fn a_run_that_asked_for_no_screenshot_succeeds() {
+        let mut capture = CaptureState::default();
+        capture.request_screenshot(None);
+        assert_eq!(capture.screenshot_outcome(), Ok(()));
+    }
+
+    /// Covers every path that never reaches the write: a claimed bridge (which
+    /// drops `screenshot_path`), a timeout, and an engine that quits first.
+    #[test]
+    fn a_requested_screenshot_that_is_never_written_fails_the_run() {
+        let mut capture = CaptureState::default();
+        capture.request_screenshot(Some("never.png".to_owned()));
+        capture.screenshot_path = None;
+        let error = capture.screenshot_outcome().unwrap_err();
+        assert!(error.contains("never.png"), "{error}");
+    }
+
+    #[test]
+    fn a_failed_write_fails_the_run() {
+        let path = scratch_png("no-such-dir").join("frame.png");
+        let path = path.to_str().unwrap();
+        let mut capture = CaptureState::default();
+        capture.request_screenshot(Some(path.to_owned()));
+        capture.store_screenshot(path, b"png");
+        assert!(capture.screenshot_outcome().is_err());
+    }
+
+    #[test]
+    fn a_written_screenshot_settles_the_request() {
+        let file = scratch_png("written");
+        let path = file.to_str().unwrap();
+        let mut capture = CaptureState::default();
+        capture.request_screenshot(Some(path.to_owned()));
+        capture.store_screenshot(path, b"png");
+        let written = std::fs::read(&file);
+        std::fs::remove_file(&file).ok();
+        assert_eq!(written.unwrap(), b"png");
+        assert_eq!(capture.screenshot_outcome(), Ok(()));
+    }
 }

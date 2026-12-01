@@ -101,7 +101,7 @@ capture() { # game hour kind(final|radiance) [shadow(on|off)] [tag]
     on) occlusion=(BYRO_FROXEL_SUN_OCCLUSION=1) ;;
     off) occlusion=(BYRO_FROXEL_SUN_OCCLUSION=0) ;;
     esac
-    # A failed --screenshot exits 0 (#7571): drop any earlier frame, then require this run's.
+    # Drop any earlier frame, then require this run's (#7571).
     rm -f "$OUT/${name}.png"
     ( cd "$DATA_DIR" && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 BYRO_DEBUG_SERVER=0 BYRO_HOUR="$hour" BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}" \
         "${occlusion[@]}" BYROREDUX_SETTINGS_PATH="$OUT/settings_${name}.toml" \

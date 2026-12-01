@@ -578,12 +578,7 @@ impl App {
                     )
                 });
             if let Some(bytes) = maybe_bytes {
-                match std::fs::write(&path, &bytes) {
-                    Ok(()) => {
-                        println!("screenshot: wrote {} bytes to {}", bytes.len(), path)
-                    }
-                    Err(e) => eprintln!("screenshot: failed to write {}: {e}", path),
-                }
+                self.capture.store_screenshot(&path, &bytes);
             } else if self.capture.screenshot_deadline_frames > 0 {
                 self.capture.screenshot_deadline_frames -= 1;
                 return true; // keep pumping

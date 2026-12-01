@@ -27,6 +27,7 @@ use byroredux_core::console::CommandRegistry;
 use byroredux_core::ecs::{DebugStats, EngineConfig, SystemList, World};
 use winit::event_loop::{ControlFlow, EventLoop};
 
+use crate::capture_state::CaptureState;
 use crate::cli_args::{parse_renderer_config, parse_string_arg, parse_vec3_arg};
 use crate::commands::build_command_registry;
 use crate::App;
@@ -277,10 +278,13 @@ pub(crate) fn run() -> Result<()> {
     }
 
     // --screenshot PATH: when set, request a screenshot on the bench
-    // exit frame (requires --bench-frames) and write to PATH before
-    // quitting. No-op without --bench-frames. Used for offline
-    // rendering diagnostics / visual regression baselines.
+    // exit frame and write to PATH before quitting. Requires
+    // --bench-frames, and the engine exits with an error if the PNG is
+    // not written. Used for offline rendering diagnostics / visual
+    // regression baselines.
     let screenshot_path = parse_string_arg(&args, "--screenshot");
+    CaptureState::check_screenshot_args(screenshot_path.as_deref(), bench_frames)
+        .map_err(|e| anyhow::anyhow!(e))?;
 
     // --linear-capture PATH [--linear-capture-frames N]: the scene-linear
     // EXR twin of --screenshot (M-LIGHT RLT-REF-007). See `linear_capture`.
@@ -652,7 +656,7 @@ pub(crate) fn run() -> Result<()> {
     app.groundcover.bench = groundcover_bench;
     app.groundcover.debug_points = groundcover_debug_points;
     app.groundcover.off = groundcover_off;
-    app.capture.screenshot_path = screenshot_path;
+    app.capture.request_screenshot(screenshot_path);
     app.capture.linear_capture = linear_capture;
     app.capture.export_mitsuba_dir =
         parse_string_arg(&args, "--export-mitsuba").map(std::path::PathBuf::from);
@@ -672,7 +676,9 @@ pub(crate) fn run() -> Result<()> {
     app.capture.camera_forward_override = camera_forward;
     event_loop.run_app(&mut app)?;
 
-    Ok(())
+    // Every way out of the loop lands here, including a failed Vulkan init or
+    // draw, so one check covers each way a capture can go missing.
+    app.capture.screenshot_outcome().map_err(anyhow::Error::msg)
 }
 
 /// #3855 — pins for the two structural invariants [`SOURCES`] carries.

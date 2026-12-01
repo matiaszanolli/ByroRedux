@@ -395,8 +395,8 @@ for name in fog-grid-seam exterior-shafts-content; do
     echo "playable-smoke-contracts: PASS -- $name distinguishes SKIP from PASS"
 done
 
-# #7571 — the engine exits 0 when a requested --screenshot is skipped, times out or cannot be written. Run
-# fog-grid-seam against a stand-in engine that does just that, over an output directory holding an earlier
+# #7571 — a harness must not take the engine's exit status as proof of a new frame. Run fog-grid-seam
+# against a stand-in engine that exits 0 without writing one, over an output directory holding an earlier
 # run's frames: it must fail, both with no new frame at all and with only the `far` frame missing.
 mkdir -p "$MISSING_DATA/fnv-data" "$MISSING_DATA/seam-out"
 : > "$MISSING_DATA/fnv-data/FalloutNV.esm"

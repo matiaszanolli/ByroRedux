@@ -66,7 +66,7 @@ fi
 capture() { # <name> <lab flag> <render debug view> [extra engine arguments]
     local name="$1" lab="$2" view="$3"
     shift 3
-    rm -f "$OUT/$name.png" # a failed --screenshot exits 0; keep no earlier run's frame (#7571)
+    rm -f "$OUT/$name.png" # an earlier run's frame must never pass for this one (#7571)
     (cd "$OUT" && env -u WAYLAND_DISPLAY -u BYRO_HAZE_FLOOR XDG_SESSION_TYPE=x11 \
         BYROREDUX_SETTINGS_PATH="$OUT/settings_$name.toml" BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}" RUST_LOG=warn \
         "${DISPLAY_RUNNER[@]}" timeout 180s "$BIN" \

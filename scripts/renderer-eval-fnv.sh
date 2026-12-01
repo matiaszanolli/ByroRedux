@@ -48,7 +48,7 @@ capture() {
     fi
 
     echo "renderer-eval-fnv: ${case_name} (rotation=${rotation_mode}, debug=${debug_flags})"
-    rm -f "${png}" # a failed --screenshot exits 0; never hash an earlier run's PNG (#7571)
+    rm -f "${png}" # never hash an earlier run's PNG (#7571)
     BYROREDUX_RENDER_DEBUG="${debug_flags}" \
     RUST_LOG="${BYROREDUX_FNV_EVAL_LOG:-warn}" \
         "${runner_args[@]}" "${engine}" \

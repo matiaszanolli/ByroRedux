@@ -48,8 +48,9 @@ capture() {
     local label="$1" data="$2" far="$3" tag="$4"
     shift 4
     local png="$OUT/${label}_${tag}.png"
-    # The engine exits 0 when a requested --screenshot is skipped, times out or
-    # cannot be written (#7571): drop any earlier frame, then require this run's.
+    # Drop any earlier frame, then require this run's (#7571). The engine exits
+    # non-zero when it cannot write one, but a BYRO_SEAM_BIN built before that
+    # change exits 0.
     rm -f "$png"
     ( cd "$data" && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 BYRO_DEBUG_SERVER=0 BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}" \
         BYROREDUX_SETTINGS_PATH="$OUT/settings_${label}_${tag}.toml" \

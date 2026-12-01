@@ -485,8 +485,9 @@ run_profile () {
     # own default (fsr3), or any other `--upscaler` value. The reversed-Z flip is
     # gated under both `taa` and `default`, because FSR3's `depth_inverted` flag is
     # one of the converted sites and only the real upscaler exercises it.
-    # A failed --screenshot exits 0 (#7571): with a reused artifact directory an
-    # earlier run's frame would otherwise pass the image gate.
+    # With a reused artifact directory an earlier run's frame would otherwise
+    # pass the image gate (#7571). This gate does not read the held engine's
+    # exit status.
     rm -f "$screenshot"
     local bench_args=(--bench-frames "$BENCH_FRAMES" --bench-hold --screenshot "$screenshot")
     if [[ "$EXTERIOR_UPSCALER" != default ]]; then
