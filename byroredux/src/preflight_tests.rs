@@ -81,6 +81,34 @@ fn a_mod_root_is_classified_file_by_file() {
     assert_eq!(sources.keys().collect::<Vec<_>>(), vec!["meshes/clutter/apple.nif", "textures/clutter/apple.dds"]);
 }
 
+/// #7590 — an archive opens by its path, not its file name: a lower root's archive that a higher root's of the same
+/// name replaces says so, and one nothing pairs with keeps the plain note.
+#[test]
+fn a_replaced_archive_is_told_apart_from_an_unpaired_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (low, high) = (tmp.path().join("low"), tmp.path().join("high"));
+    for path in [low.join("Foo.bsa"), low.join("Stray.bsa"), high.join("foo.BSA")] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"").unwrap();
+    }
+    let mut root_low = root("low", false);
+    root_low.path = low.clone();
+    let opened = high.join("foo.BSA").to_string_lossy().to_lowercase();
+    let paired_position = HashMap::from([(opened.as_str(), 0)]);
+
+    let mut scan = RootScan::default();
+    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &paired_position, &mut scan, &mut BTreeMap::new());
+    let mut notes = scan.notes.clone();
+    notes.sort();
+    assert_eq!(
+        notes,
+        [
+            "Foo.bsa: a higher root's archive of the same name replaces it, so it does not open",
+            "Stray.bsa: no enabled plugin pairs with it, so it does not open",
+        ]
+    );
+}
+
 /// LMC-SCR-005 — a root's catalogued calls are reported per family: how many functions, how many the engine serves,
 /// and the unserved ones with the version that introduced them; method calls on types no table names are counted.
 #[test]

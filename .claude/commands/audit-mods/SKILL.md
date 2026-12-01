@@ -49,7 +49,7 @@ Asks one question the layer audits do not: **does a real mod load and work, star
   compatible across it) and it is not NTFS's per-character rule (final sigma, `İ`) — which host rule to match stays an
   open LMC-ID-009 decision, documented, not a finding.
 - **Paired archives** (LMC-AST-002, `archive_pairing.rs`): each activated plugin brings the archives its game pairs
-  with it by name, from its own directory, per the base master's `GameKind` (Oblivion `<stem>` + nothing/space/`-`/`_`;
+  with it by name, per the base master's `GameKind` (Oblivion `<stem>` + nothing/space/`-`/`_`;
   FO3/FNV `<stem>.bsa` or `<stem> - *.bsa`; Skyrim `<stem>.bsa`; FO4 and Starfield the `- Main`/`- Textures`/… `.ba2`
   set). Last-wins providers (mesh, texture, sound, material) get them after the listed archives in load order; the
   first-wins script provider gets them ahead, **reversed**, so one archive wins everywhere; an archive the args already
@@ -57,7 +57,11 @@ Asks one question the layer audits do not: **does a real mod load and work, star
   `paired_archives_feed_every_provider_with_the_later_plugin_winning`. The boot path asks one `ArchiveDirectory` per
   directory (names sorted by folded key, candidates by stem prefix, `pairs_with` still deciding; `d480e0a98`,
   `the_directory_index_pairs_what_testing_every_name_pairs`) — testing every archive against every plugin is the
-  regression (LMC-PERF-001).
+  regression (LMC-PERF-001). A plugin in a mod root pairs from the enabled roots' merged top level
+  (`mod_roots::merged_archives`, the higher root winning a file name; #7590), a plugin outside every root from its own
+  directory: listing only the winning plugin's directory is the regression (a root replacing only `Foo.esp` loses the
+  lower root's `Foo.bsa`; `a_plugin_in_a_root_pairs_from_the_merged_roots`). Preflight matches opened archives by
+  path, so a replaced lower-root archive is noted as replaced (`a_replaced_archive_is_told_apart_from_an_unpaired_one`).
 - **Legacy load-order import** (LMC-ID-006, `load_order_import.rs`, `7a1eb8c64`; reached by `--import-load-order <source>` and `--write <boot.toml>`):
   `plugins.txt` / `loadorder.txt`, an MO2 profile or a Vortex deployment becomes the active plugins in load order plus the mod roots (lowest
   priority first), one diagnostic per unresolved entry. Rules cite libloadorder / MO2 revisions per `GameKind` (`rules_for`: timestamp order for

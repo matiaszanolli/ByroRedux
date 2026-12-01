@@ -74,8 +74,12 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
    prints the same (with the activation report) without a window: `byroredux --game fnv --master … --plugin-report`.
 
 5. **Paired archives (LMC-AST-002).** After activation, each activated plugin brings the archives the game pairs with
-   it by name, found in the plugin's own directory, whatever its extension (`.esm` and `.esl` too, an owner ruling on
-   #6670). The rules are per game, from the base master's header (`crates/plugin/src/archive_pairing.rs`): Oblivion
+   it by name, whatever its extension (`.esm` and `.esl` too, an owner ruling on #6670). A plugin at the top level of
+   a mod root finds them in the merged top level of the enabled roots, the unmanaged `Data` first and the higher root
+   winning a file name, as a mod manager's virtual `Data` presents them (#7590): a root that replaces only `Foo.esp`
+   keeps the lower root's `Foo.bsa`, and a root that ships only a replacement `Foo.bsa` opens instead of the lower
+   one. A disabled root's archives leave with its loose files. A plugin outside every root finds them in its own
+   directory. The rules are per game, from the base master's header (`crates/plugin/src/archive_pairing.rs`): Oblivion
    `<stem>` then nothing or a space, `-` or `_`; Fallout 3 / New Vegas `<stem>.bsa` or `<stem> - <anything>.bsa`;
    Skyrim `<stem>.bsa`; Fallout 4 `- Main`, `- Textures`, `- Voices_en` `.ba2`; Starfield `- Main`, `- Textures`,
    `- Localization`, `- Voices_en` `.ba2`. A paired archive is a mod bundle (`DeadMoney - Main.bsa` carries meshes,

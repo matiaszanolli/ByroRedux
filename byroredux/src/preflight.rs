@@ -226,13 +226,9 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
     let game = catalog_game(kind, &base).with_context(|| format!("--preflight: no mechanism catalog for {kind:?}"))?;
     let catalog = ModCatalog::embedded();
 
-    // The archives that open, by file name, in load order (LMC-AST-002).
-    let paired: Vec<String> = report
-        .paired
-        .iter()
-        .flat_map(|entry| entry.archives.iter())
-        .map(|path| Path::new(path).file_name().map_or(String::new(), |n| n.to_string_lossy().to_lowercase()))
-        .collect();
+    // The archives that open, by case-folded path, in load order (LMC-AST-002). By path, not file name: a higher
+    // root's archive replaces a lower root's of the same name, and only the higher one opens (#7590).
+    let paired: Vec<String> = report.paired.iter().flat_map(|entry| entry.archives.iter()).map(|path| path.to_lowercase()).collect();
     let paired_position: HashMap<&str, usize> = paired.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
 
     let mut scans = Vec::new();
@@ -304,13 +300,18 @@ fn scan_root(
                 }
             }
             "bsa" | "ba2" if top_level => {
-                let opens = paired_position.contains_key(lower.as_str());
+                let key = path.to_string_lossy().to_lowercase();
                 scan.classify(catalog.classify_path(game, &lower), relative.clone());
-                if !opens {
-                    scan.notes.push(format!("{relative}: no enabled plugin pairs with it, so it does not open"));
+                let Some(&order) = paired_position.get(key.as_str()) else {
+                    let replaced = paired_position.keys().any(|opened| opened.rsplit(['/', '\\']).next() == Some(lower.as_str()));
+                    scan.notes.push(if replaced {
+                        format!("{relative}: a higher root's archive of the same name replaces it, so it does not open")
+                    } else {
+                        format!("{relative}: no enabled plugin pairs with it, so it does not open")
+                    });
                     continue;
-                }
-                scan_archive(game, &path, &relative, position, paired_position[lower.as_str()], scan, sources);
+                };
+                scan_archive(game, &path, &relative, position, order, scan, sources);
             }
             "ini" if top_level && lower.rsplit_once('.').is_some_and(|(stem, _)| plugin_stems.contains(stem)) => {
                 // A plugin-named INI sets game INI values (LMC-SET-001): each key is its own item.

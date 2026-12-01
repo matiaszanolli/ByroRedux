@@ -170,7 +170,7 @@ pub(crate) fn activate_plugin_args(args: Vec<String>) -> anyhow::Result<Vec<Stri
     report.roots = roots;
     // The base master names the game; every plugin of a profile is written for it.
     if let Some(game) = activation.order.first().and_then(|&position| profile[position].game) {
-        report.paired = pair_archives(&report.order, game, &listed_archives(&args), list_archives_in);
+        report.paired = pair_archives(&report.order, game, &listed_archives(&args), &report.roots, list_archives_in);
         args = with_paired_archives(args, &report.paired, game);
     }
     // A second boot path in one process (a test) keeps the first report; the args it returns are still its own.
@@ -253,30 +253,41 @@ fn list_archives_in(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The archives each plugin of `order` pairs with in `game`, found in the plugin's own directory by `list_dir` (read
-/// once per directory), leaving out those `listed` already names. An archive two plugins pair with (a Fallout
-/// `Foo - Bar.bsa` beside both `Foo.esp` and `Foo - Bar.esp`) is the first one's.
+/// The archives each plugin of `order` pairs with in `game`, leaving out those `listed` already names. A plugin at the
+/// top level of a root finds them in the merged top level of the enabled `roots`, the higher root winning a file name,
+/// as the game sees one `Data` (#7590): a root that replaces only the plugin keeps the lower root's archives, and a
+/// root that replaces only an archive opens its own. A plugin outside every root finds them in its own directory, by
+/// `list_dir` (read once per directory). An archive two plugins pair with (a Fallout `Foo - Bar.bsa` beside both
+/// `Foo.esp` and `Foo - Bar.esp`) is the first one's.
 fn pair_archives(
     order: &[String],
     game: GameKind,
     listed: &HashSet<String>,
+    roots: &[crate::mod_roots::ModRoot],
     mut list_dir: impl FnMut(&Path) -> Vec<String>,
 ) -> Vec<PairedArchives> {
+    let merged = crate::mod_roots::merged_archives(roots);
+    let merged_dir: HashMap<&str, &Path> = merged.iter().map(|(name, dir)| (name.as_str(), dir.as_path())).collect();
+    let merged_names = ArchiveDirectory::new(merged.iter().map(|(name, _)| name.as_str()));
     let mut listings: HashMap<PathBuf, ArchiveDirectory<String>> = HashMap::new();
     let mut taken: HashSet<String> = listed.clone();
     let mut paired = Vec::new();
     for plugin in order {
-        let dir = match Path::new(plugin).parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-            _ => PathBuf::from("."),
+        let found: Vec<PathBuf> = if crate::mod_roots::owner_of(plugin, roots).is_some() {
+            merged_names.paired(game, plugin).into_iter().map(|&name| merged_dir[name].join(name)).collect()
+        } else {
+            let dir = match Path::new(plugin).parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+                _ => PathBuf::from("."),
+            };
+            // LMC-PERF-001 — one indexed listing per directory: a plugin's archives are found by its stem, not by
+            // testing every archive in the directory against every plugin.
+            let names = listings.entry(dir.clone()).or_insert_with(|| ArchiveDirectory::new(list_dir(&dir)));
+            names.paired(game, plugin).into_iter().map(|name| dir.join(name)).collect()
         };
-        // LMC-PERF-001 — one indexed listing per directory: a plugin's archives are found by its stem, not by testing
-        // every archive in the directory against every plugin.
-        let names = listings.entry(dir.clone()).or_insert_with(|| ArchiveDirectory::new(list_dir(&dir)));
-        let archives: Vec<String> = names
-            .paired(game, plugin)
+        let archives: Vec<String> = found
             .into_iter()
-            .map(|name| dir.join(name).to_string_lossy().into_owned())
+            .map(|path| path.to_string_lossy().into_owned())
             .filter(|path| taken.insert(archive_identity(path)))
             .collect();
         if !archives.is_empty() {
@@ -409,7 +420,7 @@ mod tests {
         let order = args(&["/fnv/Data/FalloutNV.esm", "/fnv/Data/DeadMoney.esm", "/mods/Junky.esp"]);
         let listed: HashSet<String> = [archive_identity("/fnv/Data/DeadMoney - Sounds.bsa")].into();
         let mut reads = Vec::new();
-        let paired = pair_archives(&order, GameKind::Fallout3NV, &listed, |dir| {
+        let paired = pair_archives(&order, GameKind::Fallout3NV, &listed, &[], |dir| {
             reads.push(dir.to_path_buf());
             match dir.to_str() {
                 Some("/fnv/Data") => args(&["Fallout - Meshes.bsa", "DeadMoney - Sounds.bsa", "DeadMoney - Main.bsa"]),
@@ -426,6 +437,51 @@ mod tests {
         );
         let report = PluginActivationReport { profile: order.clone(), order, lines: Vec::new(), paired, roots: Vec::new() };
         assert_eq!(report.paired_lines(), ["DeadMoney.esm pairs DeadMoney - Main.bsa", "Junky.esp pairs Junky - Assets.bsa, Junky.bsa"]);
+    }
+
+    /// #7590 — a plugin in a root pairs from the roots' merged top level, as the game sees one `Data`: a higher root
+    /// that replaces only the plugin keeps the lower root's archive, a higher root's archive of the same name replaces
+    /// the lower one, a disabled root's archives leave, and a plugin outside every root still pairs from its own
+    /// directory.
+    #[test]
+    fn a_plugin_in_a_root_pairs_from_the_merged_roots() {
+        let tmp = tempfile::tempdir().unwrap();
+        let touch = |path: PathBuf| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        };
+        let data = tmp.path().join("Data");
+        touch(data.join("FalloutNV.esm"));
+        let (low, high, gone, loose) = (tmp.path().join("A"), tmp.path().join("B"), tmp.path().join("C"), tmp.path().join("D"));
+        touch(low.join("Foo.esp"));
+        touch(low.join("Foo.bsa"));
+        touch(low.join("Bar.esp"));
+        touch(low.join("Bar.bsa"));
+        touch(high.join("Foo.esp"));
+        touch(high.join("bar.BSA"));
+        touch(gone.join("Baz.bsa"));
+        touch(loose.join("Qux.esp"));
+        touch(loose.join("Qux.bsa"));
+        let (mut roots, _) = crate::mod_roots::discover(Some(&data), &[low.clone(), high.clone(), gone.clone()]);
+        roots[3].disabled = true;
+        let path = |dir: &Path, name: &str| dir.join(name).to_string_lossy().into_owned();
+        let order = vec![
+            path(&data, "FalloutNV.esm"),
+            crate::mod_roots::resolve_plugin("Foo.esp", &roots),
+            crate::mod_roots::resolve_plugin("Bar.esp", &roots),
+            path(&high, "Baz.esp"),
+            path(&loose, "Qux.esp"),
+        ];
+        assert_eq!(order[1], path(&high, "Foo.esp"), "the higher root's plugin wins");
+        let paired = pair_archives(&order, GameKind::Fallout3NV, &HashSet::new(), &roots, list_archives_in);
+        assert_eq!(
+            paired,
+            [
+                PairedArchives { plugin: order[1].clone(), archives: vec![path(&low, "Foo.bsa")] },
+                PairedArchives { plugin: order[2].clone(), archives: vec![path(&high, "bar.BSA")] },
+                PairedArchives { plugin: order[4].clone(), archives: vec![path(&loose, "Qux.bsa")] },
+            ]
+        );
     }
 
     /// A paired archive feeds every provider that can read it: after the listed archives where the last wins, ahead of

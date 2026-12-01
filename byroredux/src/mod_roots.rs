@@ -141,8 +141,21 @@ pub(crate) fn resolve_plugin(value: &str, roots: &[ModRoot]) -> String {
         .unwrap_or_else(|| value.to_owned())
 }
 
+/// The archives at the merged top level of the enabled roots, as a mod manager's virtual `Data` presents them: each
+/// case-folded file name once, the highest-priority root that ships it winning, as `(file name, that root's path)`
+/// (LMC-AST-002, #7590). A disabled root's archives leave the session with its loose files.
+pub(crate) fn merged_archives(roots: &[ModRoot]) -> Vec<(String, PathBuf)> {
+    let mut merged: std::collections::BTreeMap<String, (String, PathBuf)> = std::collections::BTreeMap::new();
+    for root in roots.iter().filter(|root| !root.disabled) {
+        for name in &root.archives {
+            merged.insert(name.to_lowercase(), (name.clone(), root.path.clone()));
+        }
+    }
+    merged.into_values().collect()
+}
+
 /// The root `plugin` (a path) lies at the top level of, by canonical directory; `None` for a plugin outside every root.
-fn owner_of(plugin: &str, roots: &[ModRoot]) -> Option<usize> {
+pub(crate) fn owner_of(plugin: &str, roots: &[ModRoot]) -> Option<usize> {
     let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = match Path::new(plugin).parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
