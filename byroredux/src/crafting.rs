@@ -599,8 +599,10 @@ pub(crate) fn measure(world: &World, bench: EntityId, samples: usize) -> Option<
         .collect();
     micros.sort_by(f64::total_cmp);
     let at = |fraction: f64| micros[(((micros.len() - 1) as f64) * fraction).round() as usize];
-    let session = world.try_resource::<CraftingSession>()?;
+    // The book is read and released before the session is taken: the recipe query holds the book while it counts
+    // evaluations on the session, so holding the session first closes a lock-order cycle.
     let catalog_recipes = world.try_resource::<CraftingBook>().map_or(0, |book| book.len());
+    let catalog_builds = world.try_resource::<CraftingSession>()?.catalog_builds;
     Some(Measurement {
         recipes,
         samples,
@@ -608,7 +610,7 @@ pub(crate) fn measure(world: &World, bench: EntityId, samples: usize) -> Option<
         p95_us: at(0.95),
         max_us: *micros.last()?,
         evaluations_per_query,
-        catalog_builds: session.catalog_builds,
+        catalog_builds,
         catalog_recipes,
     })
 }
