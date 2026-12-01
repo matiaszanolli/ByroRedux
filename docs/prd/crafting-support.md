@@ -1,6 +1,6 @@
 # Crafting Support — Product Requirements
 
-**Status**: PROPOSED (2026-11-30). Revision 5 for owner review: review rounds 1–4 folded in.
+**Status**: PROPOSED (2026-11-30). Revision 6 for owner review: review rounds 1–5 folded in.
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
@@ -160,7 +160,7 @@ scenario report keyed by game and operation.
   workbench data, so its operation follows the recipe category
   (CRFT-GATE-001). A fixture station with a new keyword and Bench Type
   Smithing Weapon improves the selected copy and credits its Uses Skill.
-  [CK Furniture](https://ck.uesp.net/wiki/Furniture) · [Skyrim xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L5173-L5185) · [FO4 xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L6821-L6836) · [Starfield xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L12209-L12224) · [Starfield CK Furniture](https://starfield.creationkit.bethesda.net/Furniture) · [FNV xEdit `FURN`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L4774-L4787)
+  [CK Furniture](https://ck.uesp.net/wiki/Furniture) · [Skyrim xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L5173-L5185) · [FO4 xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L6821-L6836) · [Starfield xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L12209-L12224) · [Starfield CK Furniture](https://starfield.creationkit.bethesda.net/Furniture) · [Starfield xEdit RSPJ](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L16962-L16989) · [FNV xEdit `FURN`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L4774-L4787)
 
 ### 5.2 Activation and eligibility (`CRFT-GATE`)
 
@@ -436,3 +436,4 @@ every pinned record.
 | 3 | 2026-11-30 | Review round 2 folded in: preflight term (LMC-DX-001); FO3 and FNV sourcing via GECK Recipe Entry; WBDT station kind split into CRFT-DATA-009; Phase 0 reward table; Phase 1 exit tied to Q4; acceptance drivers | claude: revise |
 | 4 | 2026-11-30 | Review round 3 folded in: WBDT station kind in FO4 and Starfield; reward table defers the credited skill to the station | claude: revise |
 | 5 | 2026-11-30 | Review round 4 folded in: Starfield research bench per the CK Furniture page; TXN-007 covers titles without skills | claude: revise |
+| 6 | 2026-11-30 | Review round 5 folded in: RSPJ citation for the Starfield research bench | claude: revise |
