@@ -292,7 +292,7 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
 
     // The archives that open, by case-folded path, in load order (LMC-AST-002). By path, not file name: a higher
     // root's archive replaces a lower root's of the same name, and only the higher one opens (#7590).
-    let paired: Vec<String> = report.paired.iter().flat_map(|entry| entry.archives.iter()).map(|path| path.to_lowercase()).collect();
+    let paired: Vec<String> = opened_archives(report);
     let paired_position: HashMap<&str, usize> = paired.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
 
     // #7601 — the scripts the game and the profile supply, as the VM would find them: loose roots over the scripts
@@ -352,6 +352,21 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
     Ok(())
 }
 
+/// The archives that open, by [`crate::plugin_activation::archive_identity`], in load order: the ones the args name
+/// (the game's official list, a boot request's, the command line's) first, then each plugin's paired archives. By
+/// identity, so one archive reached by two spellings is one and a same-named archive in another root is another
+/// (#7590, #7604).
+fn opened_archives(report: &crate::plugin_activation::PluginActivationReport) -> Vec<String> {
+    let mut seen = HashSet::new();
+    report
+        .listed
+        .iter()
+        .chain(report.paired.iter().flat_map(|entry| entry.archives.iter()))
+        .map(|path| crate::plugin_activation::archive_identity(path))
+        .filter(|identity| seen.insert(identity.clone()))
+        .collect()
+}
+
 /// Whether a script of this name is supplied by the game, a root or an archive of the profile; `None` when the profile
 /// lists no scripts archive to ask (#7601).
 type ScriptDefined<'a> = Option<&'a dyn Fn(&str) -> bool>;
@@ -396,7 +411,7 @@ fn scan_root(
                 }
             }
             "bsa" | "ba2" if top_level => {
-                let key = path.to_string_lossy().to_lowercase();
+                let key = crate::plugin_activation::archive_identity(&path.to_string_lossy());
                 let classified = catalog.classify_path(game, &lower);
                 let Some(&order) = paired_position.get(key.as_str()) else {
                     scan.classify_unloaded(classified, relative.clone(), game);

@@ -67,6 +67,10 @@ pub(crate) struct PluginActivationReport {
     pub(crate) lines: Vec<String>,
     /// The archives each activated plugin brought (LMC-AST-002), in load order; plugins that brought none are left out.
     pub(crate) paired: Vec<PairedArchives>,
+    /// The archives the args already named with an archive flag (the profile's list, a boot request's, the command
+    /// line's), in flag order. They open without pairing, so [`Self::paired`] leaves them out; preflight needs both to
+    /// tell an archive that opens from one that does not (#7604).
+    pub(crate) listed: Vec<String>,
     /// The profile's roots in order, the unmanaged root first, with what each ships (LMC-ID-012).
     pub(crate) roots: Vec<crate::mod_roots::ModRoot>,
 }
@@ -168,6 +172,7 @@ pub(crate) fn activate_plugin_args(args: Vec<String>) -> anyhow::Result<Vec<Stri
     report.roots = roots;
     // The base master names the game; every plugin of a profile is written for it.
     if let Some(game) = activation.order.first().and_then(|&position| profile[position].game) {
+        report.listed = listed_archive_paths(&args);
         report.paired = pair_archives(&report.order, game, &listed_archives(&args), &report.roots, list_archives_in);
         args = with_paired_archives(args, &report.paired, game);
     }
@@ -231,13 +236,14 @@ fn session_report(profile: &[ProfilePlugin], activation: &Activation) -> anyhow:
         order: activation.order.iter().map(|&position| profile[position].name.clone()).collect(),
         lines,
         paired: Vec::new(),
+        listed: Vec::new(),
         roots: Vec::new(),
     })
 }
 
 /// The identity of an archive path: its canonical path when it exists, else its spelling with `\` as `/`, both
 /// case-folded as the games' file systems are.
-fn archive_identity(path: &str) -> String {
+pub(crate) fn archive_identity(path: &str) -> String {
     std::fs::canonicalize(path)
         .map(|canonical| canonical.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.replace('\\', "/"))
@@ -246,9 +252,17 @@ fn archive_identity(path: &str) -> String {
 
 /// Every archive the args name with an archive flag, by [`archive_identity`].
 fn listed_archives(args: &[String]) -> HashSet<String> {
+    listed_archive_paths(args).iter().map(|path| archive_identity(path)).collect()
+}
+
+/// The paths the args name with an archive flag, in flag order, each archive once (by [`archive_identity`]): one named
+/// for several providers (`--bsa` and `--textures-bsa`) is one archive.
+fn listed_archive_paths(args: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
     args.windows(2)
         .filter(|pair| crate::cli_args::ARCHIVE_FLAGS.contains(&pair[0].as_str()) && !pair[1].starts_with("--"))
-        .map(|pair| archive_identity(&pair[1]))
+        .map(|pair| pair[1].clone())
+        .filter(|path| seen.insert(archive_identity(path)))
         .collect()
 }
 
@@ -454,7 +468,7 @@ mod tests {
                 PairedArchives { plugin: order[2].clone(), archives: args(&["/mods/Junky - Assets.bsa", "/mods/Junky.bsa"]) },
             ]
         );
-        let report = PluginActivationReport { profile: order.clone(), order, lines: Vec::new(), paired, roots: Vec::new() };
+        let report = PluginActivationReport { profile: order.clone(), order, lines: Vec::new(), paired, listed: Vec::new(), roots: Vec::new() };
         assert_eq!(report.paired_lines(), ["DeadMoney.esm pairs DeadMoney - Main.bsa", "Junky.esp pairs Junky - Assets.bsa, Junky.bsa"]);
     }
 

@@ -101,7 +101,7 @@ fn a_replaced_archive_is_told_apart_from_an_unpaired_one() {
     let mut scan = RootScan::default();
     scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &paired_position, None, &mut scan, &mut BTreeMap::new());
     // #7603 — neither archive opens, so neither counts as a working A2.
-    assert!(scan.mechanisms.get("A2").is_none(), "{:?}", scan.mechanisms.keys().collect::<Vec<_>>());
+    assert!(!scan.mechanisms.contains_key("A2"), "{:?}", scan.mechanisms.keys().collect::<Vec<_>>());
     assert_eq!(scan.not_loaded["A2"].count, 2);
     let mut notes = scan.notes.clone();
     notes.sort();
@@ -326,4 +326,40 @@ fn the_redirection_archive_is_archive_invalidation_not_a_working_archive() {
     scan.classify_unloaded(catalog.classify_path("fnv", "Mod.bsa"), "y".into(), "fnv");
     assert_eq!(scan.mechanisms["A4"].count, 1, "a D2 mechanism keeps its own disposition");
     assert_eq!(scan.not_loaded["A2"].count, 1);
+}
+
+/// #7604 — an archive the args name opens without pairing, so it is in the open set (ahead of the paired ones, as the
+/// official list is), and an archive reached by two spellings is one: preflight no longer says a listed mod archive
+/// "does not open", and a same-named archive in another root stays another.
+#[test]
+fn a_listed_archive_opens_and_is_not_reported_as_unpaired() {
+    use crate::plugin_activation::{archive_identity, PairedArchives, PluginActivationReport};
+    let tmp = tempfile::tempdir().unwrap();
+    let (low, high) = (tmp.path().join("low"), tmp.path().join("high"));
+    for path in [low.join("Listed.bsa"), low.join("Paired.bsa"), low.join("Idle.bsa"), high.join("Paired.bsa")] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"not an archive").unwrap();
+    }
+    let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    let report = PluginActivationReport {
+        profile: Vec::new(),
+        order: Vec::new(),
+        lines: Vec::new(),
+        paired: vec![PairedArchives { plugin: "Mod.esp".into(), archives: vec![text(high.join("Paired.bsa")), text(low.join("Listed.bsa"))] }],
+        listed: vec![text(low.join("Listed.bsa")), text(low.join("../low/Listed.bsa"))],
+        roots: Vec::new(),
+    };
+    let opened = opened_archives(&report);
+    assert_eq!(opened, vec![archive_identity(&text(low.join("Listed.bsa"))), archive_identity(&text(high.join("Paired.bsa")))]);
+
+    let position: HashMap<&str, usize> = opened.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
+    let mut root_low = root("low", false);
+    root_low.path = low.clone();
+    let mut scan = RootScan::default();
+    scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &position, None, &mut scan, &mut BTreeMap::new());
+    let notes = scan.notes.join("\n");
+    assert!(!notes.contains("Listed.bsa: no enabled plugin pairs"), "{notes}");
+    assert!(notes.contains("Listed.bsa: cannot be read"), "it is opened and scanned: {notes}");
+    assert!(notes.contains("Paired.bsa: a higher root's archive of the same name replaces it"), "{notes}");
+    assert!(notes.contains("Idle.bsa: no enabled plugin pairs with it"), "{notes}");
 }
