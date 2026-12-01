@@ -724,6 +724,16 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         // Interior cells are skipped by `apply_neutral_exterior_fallback`'s
         // internal gate (sibling of the main path's `!is_interior`
         // check at line ~525).
+        //
+        // #7148 — an M-LIGHT reference rung's sun (`ReferenceEnvironment`
+        // without a weather table: `cal-sun`, `penumbra-sun`, `far-sun`)
+        // installs exactly the lighting it is measured under: no medium and
+        // fog beyond the scene (RLT-REF-009). The neutral default would
+        // re-fit the procedural fog ramp's medium over it every frame, so
+        // the rung keeps what it installed.
+        if world.try_resource::<crate::cornell::ReferenceEnvironment>().is_some() {
+            return;
+        }
         if let Some(mut cell_lit) = world.try_resource_mut::<CellLightingRes>() {
             apply_neutral_exterior_fallback(&mut cell_lit);
         }

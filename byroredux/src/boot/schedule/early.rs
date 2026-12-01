@@ -219,6 +219,8 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .writes_resource::<byroredux_core::ecs::components::groundcover::WindField>()
             .writes_resource::<crate::components::SkyParamsRes>()
             .writes_resource::<crate::components::CloudSimState>()
+            // #7148 — a reference rung without a weather table keeps its lighting.
+            .reads_resource::<crate::cornell::ReferenceEnvironment>()
             // #4416 — publishes the exterior's base image space.
             .writes_resource::<byroredux_scripting::ImageSpaceBase>(),
     );

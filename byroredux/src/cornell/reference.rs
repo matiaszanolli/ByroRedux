@@ -330,7 +330,10 @@ impl byroredux_core::ecs::Resource for ReferenceEnvironment {}
 
 /// The install-less exterior sun and sky at `dir` (the procedural fallback
 /// a plugin-less world gets), with the reference rungs' no-medium,
-/// fog-beyond-the-scene lighting (RLT-REF-009).
+/// fog-beyond-the-scene lighting (RLT-REF-009). That lighting holds on every
+/// exterior rung (#7148): `ReferenceEnvironment` keeps `weather_system`'s
+/// no-weather default from re-fitting a medium over it, and the engine's
+/// exterior haze floor (VLM-SH-010) is switched off here, not per rung.
 fn insert_reference_sun(world: &mut World, dir: Vec3) {
     let dir = dir.normalize().to_array();
     let lighting = crate::env_translate::procedural_fallback_cell_lighting(dir);
@@ -349,6 +352,10 @@ fn insert_reference_sun(world: &mut World, dir: Vec3) {
     });
     world.insert_resource(crate::env_translate::procedural_fallback_sky(dir));
     world.insert_resource(ReferenceEnvironment);
+    // RLT-REF-009: no medium. The exterior haze floor (VLM-SH-010) is an
+    // engine-supplied medium on every exterior; it adds in-scatter and
+    // extinction along every ray that the reference render never sees.
+    world.insert_resource(crate::fog::ExteriorHazeFloor::OFF);
 }
 
 /// The exterior sky of the sky rungs (RLT-REF-012, RLT-REF-019, RLT-REF-021):
@@ -368,15 +375,12 @@ fn insert_reference_sky(world: &mut World, disc: bool, sun: bool) {
             sky.sun_size = SUN_DISC_OFF;
         }
     }
-    // RLT-REF-009: no medium. The exterior haze floor (VLM-SH-010) is an
-    // engine-supplied medium on every exterior; along a sky ray it adds
-    // in-scatter the probe's lighting never sees, so the environment
-    // capture would carry it into the reference.
-    world.insert_resource(crate::fog::ExteriorHazeFloor::OFF);
-    // `weather_system` rewrites the exterior cell's fog medium every frame
-    // from the weather table, so the rung's `FogMedium::DISABLED` holds only
-    // if the table itself carries none: the procedural weather fits a
-    // medium from its fog ramp, which fogs every sky ray toward the horizon.
+    // RLT-REF-009: the haze floor is off (`insert_reference_sun`). With a
+    // weather table installed, `weather_system` rewrites the exterior cell's
+    // fog medium every frame from the table, so the rung's
+    // `FogMedium::DISABLED` holds only if the table itself carries none: the
+    // procedural weather fits a medium from its fog ramp, which fogs every
+    // sky ray toward the horizon.
     let mut weather = crate::env_translate::procedural_fallback_weather();
     weather.fog_media = [crate::fog::FogMedium::DISABLED, crate::fog::FogMedium::DISABLED];
     world.insert_resource(weather);
@@ -1267,5 +1271,38 @@ mod tests {
         // the calibration plane 1.5 m below it (RLT-REF-002, r/d ≤ 0.1).
         assert!(SOURCE_RADIUS_M / 0.3 <= 0.1);
         assert!(SOURCE_RADIUS_M * M >= 1.0, "below the shader's 1-unit sampling floor");
+    }
+
+    /// #7148 — the exterior sun rungs (`cal-sun`, `penumbra-sun`, `far-sun`)
+    /// carry no weather table, so `weather_system` takes its no-weather
+    /// branch every frame. That branch must leave the rung's no-medium,
+    /// fog-beyond-the-scene lighting in place (RLT-REF-009), and the haze
+    /// floor must be off. The control proves the branch would otherwise
+    /// re-fit the procedural fog ramp's medium.
+    #[test]
+    fn exterior_sun_rungs_keep_no_medium_through_the_weather_system() {
+        use crate::components::GameTimeRes;
+        use crate::fog::{ExteriorHazeFloor, FogMedium};
+
+        let mut world = World::new();
+        insert_reference_sun(&mut world, Vec3::from_array(PENUMBRA_SUN_DIR));
+        world.insert_resource(GameTimeRes::new(13.0, 0.0));
+        let installed = world.resource::<CellLightingRes>().clone();
+        crate::systems::weather::weather_system(&world, 0.016);
+
+        let lit = world.resource::<CellLightingRes>();
+        assert!(!lit.is_interior, "the sun rungs are exteriors");
+        assert_eq!(lit.fog_medium, FogMedium::DISABLED, "no medium (RLT-REF-009)");
+        assert_eq!((lit.fog_near, lit.fog_far), (installed.fog_near, installed.fog_far));
+        assert_eq!(lit.directional_fade, Some(1.0));
+        assert_eq!(lit.directional_dir, installed.directional_dir);
+        drop(lit);
+        assert_eq!(*world.resource::<ExteriorHazeFloor>(), ExteriorHazeFloor::OFF);
+
+        // Control: without the reference marker the no-weather default
+        // replaces the rung's lighting with the fallback's fitted medium.
+        world.remove_resource::<ReferenceEnvironment>();
+        crate::systems::weather::weather_system(&world, 0.016);
+        assert_ne!(world.resource::<CellLightingRes>().fog_medium, FogMedium::DISABLED);
     }
 }
