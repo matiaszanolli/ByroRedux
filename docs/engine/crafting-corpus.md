@@ -298,18 +298,46 @@ created count of 0 means (148 recipes).
 ## 6. Per-title reward table
 
 The crafting event and progression reward each operation emits (CRFT-TXN-007),
-with the skill credited by the station (CRFT-DATA-009). **Verified** means a
-source in this repository's references names the rule; the rest stays a
-Phase 0 verify item with a filed follow-up.
+with the skill credited by the station (CRFT-DATA-009). **Sourced** means a
+source of an accepted kind names the rule (the CK, GECK and UESP wikis, xEdit,
+the shipped data, a shipped script). **Unsourced** means none does, and the
+cell states the interim rule the design builds until a retail trace replaces it
+([#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666)).
 
 | Title | Crafting event | Progression reward | Status |
 |---|---|---|---|
-| Skyrim | `CRFT` Story Manager event with the bench in R1 (the existing M43 gate) | Smithing XP at a forge: `3 × value^0.65 + 25` (UESP *Skyrim:Smithing*, the engine's `smithing_xp`); none at a smelter, tanning rack or cook station (their `WBDT` Uses Skill is -1, [§3](#3-skyrim-stations-skill-and-conditions)) | Skill credit and the rack's `-1` verified; improve-path XP and event payload: #7666 |
-| Fallout 3 | none authored | `ModPCMiscStat "Weapons Created"` and, once all seven weapons are made, achievement 40; no XP, no skill advance ([§4](#4-fallout-3-the-workbench-is-a-script)) | Verified from the shipped script |
-| New Vegas | not established | `RCPE` `DATA` carries the required skill and level (a gate, not a reward) | Unverified: #7666 |
-| Fallout 4 | not established | Whether crafting awards XP is unverified (PRD CRFT-TXN-007) | Unverified: #7666 |
-| Starfield | not established | Perks name crafting effects (PRD CRFT-TXN-007); the rule is unverified | Unverified: #7666 |
+| Skyrim | `CRFT` Story Manager event. The CK lists its data as the actor, the workbench, the bench's location and the created base object ([*Craft Item*](https://ck.uesp.net/wiki/Craft_Item)); the engine carries the bench in R1 and the location in L1 | Smithing XP at a forge, `3 × value^0.65 + 25` (the engine's `smithing_xp`), and for an improvement `3.8 × Δvalue^0.5 × ΔQ^0.5`, which UESP gives as approximate (the engine's `improvement_xp`); none at a smelter or tanning rack (UESP *Skyrim:Smithing*, "Gaining Skill XP"; their `WBDT` Uses Skill is -1, [§3](#3-skyrim-stations-skill-and-conditions)) | Sourced. The created object is not carried by the event today; the real `CRFT` quests read only the bench, and the CK says `OnStoryCraftItem` "appears to be broken" and never appears in Bethesda's scripts |
+| Fallout 3 | none authored | `ModPCMiscStat "Weapons Created"` and, once all seven weapons are made, achievement 40; no XP, no skill advance ([§4](#4-fallout-3-the-workbench-is-a-script)) | Sourced (the shipped script) |
+| New Vegas | none in the base game. The JIP extender's `SetOnCraftingEventHandler` calls a script with the crafted item's base form and a quantity ([GECK](https://geckwiki.com/index.php?title=SetOnCraftingEventHandler)) | The misc stat `Items Crafted` (index 32) exists, with a challenge filter of the same name ([GECK](https://geckwiki.com/index.php?title=Misc_Stat_Codes)). A recipe's skill and level are a gate: "NONE" removes the requirement ([GECK *Recipe Entry*](https://geckwiki.com/index.php?title=Recipe_Entry)) | Event and stat sourced. **Unsourced:** any XP or skill advance, and what raises the stat. Interim: no XP, no skill advance; `Items Crafted` rises by 1 per commit |
+| Fallout 4 | none authored. `OnPlayerUseWorkBench` reports bench use, not a craft ([§9](#9-script-entry-points)) | The CK lists tracked stats `Chems Crafted`, `Food Cooked`, `Weapons Improved`, `Armor Improved`, `Objects Built` and `Items Scrapped` ([*List Of Tracked Stats*](https://falloutck.uesp.net/wiki/List_Of_Tracked_Stats)); xEdit also names `Items Crafted DLC03` | Stat names sourced. **Unsourced:** XP, and which operation raises which stat. Interim: no XP; a chemistry or cooking craft, a weapon or armor modification, a settlement build and a scrap raise the stat named for them by 1 per commit |
+| Starfield | none authored. A perk's **Craft** activity is evaluated with the player, the created item and the workbench (xEdit's `PERK` activity tracker; the shipped evaluators name those arguments) | No XP per craft. Progression is perk activities: 21 **Craft** activities on 7 perks (4 count unique items only; repetitions 5 to 50), and 9 `Build Workshop Item` activities (xEdit also defines a `Research Completed` type, which no shipped perk uses). The same tracked-stat names as Fallout 4 exist in xEdit's Starfield definitions | Sourced from xEdit and the shipped `Starfield.esm` (`scripts/crafting-census.py starfield-perks`). **Unsourced:** whether a batch counts once or N times toward an activity |
 | Fallout 76 | not executed (data-only title) | none | n/a |
+
+**Batches.** No source states whether a batch of N rewards N times, once, or by
+another rule. Skyrim has no batch; the New Vegas handler receives one quantity
+per craft event; Starfield's Craft activity counts "repetitions" without saying
+how a batch counts. Interim rule: a batch is one commit, so it raises one event
+(carrying the quantity where the title's event has one) and one reward.
+
+**Perks that change a craft's cost or result (Starfield).** xEdit names the
+entry points; the shipped `Starfield.esm` shows which perks use them:
+
+| Entry point (index) | Perks |
+|---|---|
+| Mod Crafting Cost (225) | `Skill_ResearchMethods` |
+| Mod Crafting Return Quantity (179) | `Skill_Chemistry` |
+| Mod Crafting Freebie Chance (204) | `Skill_Gastronomy` |
+| Mod Crafting Mod Freebie Chance (243) | `Skill_SpacesuitDesign`, `Perk_Clothing_Common` |
+| Mod Research Cost (169) | `Skill_ResearchMethods`, `Perk_Chem_ReducedResearchCost` |
+| Mod Research Crit Chance (168) | `Skill_ResearchMethods`, `Perk_Chem_ImprovedResearchCritChance`, `Perk_Clothing_Common` |
+| Mod Workshop Build Cost (174) | `Skill_OutpostEngineering` |
+| Mod Workshop Production Timer (161) | 9 perks (outpost crew and `Skill_OutpostManagement`) |
+| Mod Crafting Dupe Chance (178), Creation Recipe Level (181), Workshop Repair Cost (175) | none |
+
+The names say what each changes; the arithmetic (how the cost scales, what a
+freebie is) is unsourced. Interim: Phase 4 shows a recipe's authored cost
+unmodified, and preflight reports a mod or profile that depends on one of these
+entry points as not modeled.
 
 ## 7. Verify register
 
@@ -326,7 +354,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | FO4 / Starfield condition coverage in the engine catalog | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): Fallout 4 207 recipes and Starfield 1 025 have an unmodeled condition ([#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663)) |
 | FO4 material sources (CRFT-TXN-005) | Precedence settled; rest filed | Workbench first, then the player (CK, [§5](#5-fallout-4-starfield-and-fallout-76)). Exclusions, junk breakdown and surplus: [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664). Unconfirmed leads to test in the retail trace, from the community [Fallout Wiki](https://fallout.fandom.com/wiki/Workshop_(Fallout_4)) and forum posts (not an accepted source): junk is salvaged automatically for a build; a settlement workbench shares its junk with settlements joined by a supply line, but only as component totals, not as items shown elsewhere; a non-settlement station does not share between stations; unused components are returned to the workshop (or the player's inventory outside a settlement) |
 | FO4 modification station link, swap and removal (CRFT-TXN-006) | Link settled; swap, removal and the bench-to-class rule filed | The link is the five conditions in [§5](#5-fallout-4-starfield-and-fallout-76), from the CK and xEdit and checked on the 10mm pistol and the leather torso. A retail trace is still owed for swap, removal, which bench lists which class, and the other copies' state ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)) |
-| Per-title reward payloads and batch rules (CRFT-TXN-007) | Partly settled | [§6](#6-per-title-reward-table); the rest: [#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666) |
+| Per-title reward payloads and batch rules (CRFT-TXN-007) | Settled where a source exists; the rest unsourced with an interim rule | [§6](#6-per-title-reward-table); a retail trace would replace the interim rules ([#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666)) |
 | Starfield reachable bench and the research-gated equipment recipe | Filed | [#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667) |
 | Script entry points for preflight (CRFT-DATA-008) | Settled | [§9](#9-script-entry-points); the Starfield row stays a verify item (no readable source) ([#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668)) |
 | FO76 recipe sub-record meanings | Settled except two fields | [§5](#5-fallout-4-starfield-and-fallout-76), from [xEdit's FO76 definitions](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO76.pas#L12757-L12801); `RECF` and a created count of 0 stay unknown ([#7669](https://github.com/matiaszanolli/ByroRedux/issues/7669)) |
@@ -383,6 +411,7 @@ catalog gains the row (LMC-SCR-004); that is a Phase 1 choice, not made here.
 python3 scripts/crafting-census.py all         # every title, ~15 s
 python3 scripts/crafting-census.py skyrim      # one job
 python3 scripts/crafting-census.py fo4-omod    # the modification-recipe link (#7665)
+python3 scripts/crafting-census.py starfield-perks   # perk activities and crafting entry points (#7666)
 FO3_SCRIPT_DIR=/some/dir python3 scripts/crafting-census.py fo3   # also writes the schematic scripts as text
 ```
 

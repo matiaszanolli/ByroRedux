@@ -244,6 +244,13 @@ progression reward once, from the per-title table
 is the station's (CRFT-DATA-009). The Story Manager's `CRFT` event is the
 Skyrim event today (`raise_craft_story_event`). A refusal emits nothing.
 
+Where no source names a rule, the corpus states an interim and the design
+follows it: no XP outside Skyrim and Fallout 3's misc stat; one tracked-stat
+step per commit; a batch is one commit, one event and one reward. A Starfield
+perk that scales a craft's cost or result is reported by preflight as not
+modeled, and the recipe shows its authored cost
+([corpus §6](crafting-corpus.md#6-per-title-reward-table)).
+
 ## 11. Saved and unsaved
 
 | State | Saved? | Why |

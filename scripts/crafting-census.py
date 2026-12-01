@@ -7,7 +7,7 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|starfield|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|starfield|starfield-perks|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
@@ -384,6 +384,44 @@ def fo4_omod():
           {k: v for k, v in benches.items() if k != 8}, "; 8 Power Armor:", len(benches.get(8, [])))
 
 
+SF_CRAFT_ENTRY_POINTS = {
+    161: "Mod Workshop Production Timer", 168: "Mod Research Crit Chance", 169: "Mod Research Cost",
+    174: "Mod Workshop Build Cost", 175: "Mod Workshop Repair Cost", 178: "Mod Crafting Dupe Chance",
+    179: "Mod Crafting Return Quantity", 181: "Mod Crafting Creation Recipe Level",
+    204: "Mod Crafting Freebie Chance", 225: "Mod Crafting Cost", 243: "Mod Crafting Mod Freebie Chance",
+}
+
+
+def starfield_perks():
+    """Starfield perks that touch crafting (#7666), against xEdit's wbDefinitionsSF1.pas: a PERK effect is
+    PRKE {type u8 (2 = entry point), rank, priority} then DATA whose first byte is the entry point; a rank's
+    activity tracker is ATAN (activity type) .. ATAV (JSON configuration: Repetitions, OnlyUniqueItems)."""
+    recs = load(f"{SF}/Starfield.esm", [b"PERK"])
+    names = edids(recs)
+    per_point = {point: set() for point in SF_CRAFT_ENTRY_POINTS}
+    activities, craft_perks, repetitions = Counter(), set(), Counter()
+    for _t, fid, body in recs:
+        s = subs(body)
+        for i, (tag, data) in enumerate(s):
+            if tag == b"PRKE" and data[0] == 2 and i + 1 < len(s) and s[i + 1][0] == b"DATA":
+                if s[i + 1][1][0] in per_point:
+                    per_point[s[i + 1][1][0]].add(fid)
+            if tag == b"ATAN":
+                kind = data.rstrip(b"\0").decode("latin1")
+                activities[kind] += 1
+                if kind == "Craft":
+                    craft_perks.add(fid)
+                    config = next((d for t, d in s[i + 1:] if t == b"ATAV"), b"").decode("latin1")
+                    repetitions["unique items only" if '"OnlyUniqueItems" : "true"' in config else "any item"] += 1
+    print(f"{len(recs)} perks; activity trackers by type:", dict(activities.most_common()))
+    print(f"  Craft activities: {activities['Craft']} on {len(craft_perks)} perks "
+          f"({', '.join(sorted(names.get(f, '?') for f in craft_perks))}); {dict(repetitions)}")
+    print("  crafting perk entry points (point: perks):")
+    for point, name in SF_CRAFT_ENTRY_POINTS.items():
+        print(f"    {point} {name}: {len(per_point[point])}",
+              sorted(names.get(f, "?") for f in per_point[point]))
+
+
 FO76_LEARN = {0: "picked up or by script", 1: "scrapping", 2: "ingested", 3: "known by default or when conditions are met",
               4: "plan", 5: "challenge"}
 
@@ -443,7 +481,7 @@ def hashes():
 
 
 JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod,
-        "starfield": starfield, "fo76": fo76, "hash": hashes}
+        "starfield": starfield, "starfield-perks": starfield_perks, "fo76": fo76, "hash": hashes}
 
 if __name__ == "__main__":
     pick = sys.argv[1] if len(sys.argv) > 1 else "all"
