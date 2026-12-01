@@ -393,8 +393,8 @@ pub struct WorldStreamingState {
     /// `GameKind`). Cells load only outside the full-detail ring.
     pub placement_lod_blocks: HashMap<(i32, i32), crate::cell_loader::PlacementLodBlock>,
     /// Distant worldspace-wide LOD water quad (`NAM3`/`NAM4`, #2449 /
-    /// EXAL-01). `None` when the worldspace authors no LOD water, or the
-    /// mesh upload failed at spawn. Set once at worldspace entry (see
+    /// EXAL-01). `None` when the worldspace authors no water, sets "No LOD
+    /// Water" (#7581), or the mesh upload failed at spawn. Set once at worldspace entry (see
     /// [`LodWaterPlane`]'s doc for why this isn't reconciled per-block like
     /// `lod_blocks`), reclaimed once in `drain_streaming_state`.
     pub lod_water: Option<crate::streaming::LodWaterPlane>,
@@ -666,11 +666,11 @@ impl WorldStreamingState {
         // #5335 / #5337 — the default height and appearance come from the
         // full-detail resolver (which gives Oblivion sea level + `NAM2`),
         // with `NAM3`/`NAM4` only where the LOD data is authored.
-        let Some(source) = crate::env_translate::resolve_distant_water(
-            crate::env_translate::translate_lod_water(
-                &self.wctx.record_index.cells.worldspaces,
-                &self.wctx.worldspace_key,
-            ),
+        // #7581 — a worldspace that sets "No LOD Water" draws none.
+        let Some(source) = crate::env_translate::translate_distant_water(
+            &self.wctx.record_index.cells.worldspaces,
+            &self.wctx.worldspace_key,
+            self.wctx.record_index.game,
             (
                 self.wctx.default_water_height,
                 self.wctx.default_water_type_form,

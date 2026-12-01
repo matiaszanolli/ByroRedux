@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use byroredux_plugin::esm::cell::WorldspaceRecord;
+use byroredux_plugin::esm::cell::{worldspace_flags, WorldspaceRecord};
 use byroredux_plugin::esm::reader::GameKind;
 use super::{inherit_up_chain, pnam};
 
@@ -312,9 +312,46 @@ pub(crate) struct DistantWaterSource {
     pub form: Option<u32>,
 }
 
+/// WRLD `DATA` "No LOD Water", which sits at a different bit in the two flag
+/// layouts (#3506).
+const fn no_lod_water_bit(game: GameKind) -> u8 {
+    match game {
+        GameKind::Oblivion | GameKind::Fallout3NV => worldspace_flags::tes4::NO_LOD_WATER,
+        GameKind::Skyrim | GameKind::Fallout4 | GameKind::Fallout76 | GameKind::Starfield => {
+            worldspace_flags::tes5::NO_LOD_WATER
+        }
+    }
+}
+
+/// What the distant mesh of one worldspace draws, or `None` for no water at
+/// distance: the worldspace sets "No LOD Water" (#7581), or authors neither
+/// water pair. `default` is [`default_water_for_worldspace`]'s result.
+/// Full-detail water does not read the flag.
+///
+/// The flag is read from this worldspace alone. `PNAM` has no bit for `DATA`
+/// flags, and in the installed masters no flagged parent has an unflagged
+/// child, while flagged children under unflagged parents include ones that set
+/// "Use LOD Data" (WhiterunWorld, DiamondCity, MonumentWorld): taking the
+/// parent's flag along that bit would drop their own.
+pub(crate) fn translate_distant_water(
+    worldspaces: &HashMap<String, WorldspaceRecord>,
+    worldspace_key: &str,
+    game: GameKind,
+    default: (Option<f32>, Option<u32>),
+) -> Option<DistantWaterSource> {
+    let suppressed = worldspaces
+        .get(worldspace_key)
+        .is_some_and(|w| w.flags & no_lod_water_bit(game) != 0);
+    if suppressed {
+        return None;
+    }
+    resolve_distant_water(translate_lod_water(worldspaces, worldspace_key), default)
+}
+
 /// Combine the LOD-ring pair ([`translate_lod_water`]) with the full-detail
 /// pair ([`default_water_for_worldspace`]) into what the distant mesh uses.
 /// `None` when the worldspace authors neither — no water at distance.
+/// Callers go through [`translate_distant_water`].
 ///
 /// Two quantities, two sources, one rule each:
 /// * **Inherit height** is the full-detail default. `NAM4` is *not* it: the
@@ -324,7 +361,7 @@ pub(crate) struct DistantWaterSource {
 /// * **Form** prefers the authored LOD form, falling back to the full-detail
 ///   one — which is how Oblivion, whose WRLD authors `NAM2` but no
 ///   `NAM3`/`NAM4`/`DNAM`, gets distant water at all (#5335).
-pub(crate) fn resolve_distant_water(
+fn resolve_distant_water(
     lod: (Option<f32>, Option<u32>),
     default: (Option<f32>, Option<u32>),
 ) -> Option<DistantWaterSource> {
@@ -696,6 +733,85 @@ mod tests {
         assert_eq!(lod_only.display_height, -500.0);
         // Neither authored: no distant water.
         assert_eq!(resolve_distant_water((None, None), (None, None)), None);
+    }
+
+    /// A worldspace with default and LOD water, so only the flag can make it dry.
+    fn wet_world(flags: u8) -> HashMap<String, WorldspaceRecord> {
+        solo(WorldspaceRecord {
+            flags,
+            water_form: Some(0x0000_00B1),
+            default_water_height: Some(0.0),
+            lod_water_form: Some(0x0000_00B2),
+            ..Default::default()
+        })
+    }
+
+    fn draws_distant_water(game: GameKind, flags: u8) -> bool {
+        translate_distant_water(&wet_world(flags), "w", game, (Some(0.0), Some(0x0000_00B1)))
+            .is_some()
+    }
+
+    /// #7581 — "No LOD Water" is `0x10` for Oblivion / FO3 / FNV and `0x08`
+    /// from Skyrim on. The bytes are vanilla `DATA` values.
+    #[test]
+    fn a_flagged_worldspace_draws_no_distant_water() {
+        for (game, flags, name) in [
+            (GameKind::Oblivion, 0x11, "BravilWorld"),
+            (GameKind::Oblivion, 0x10, "SENSBliss"),
+            (GameKind::Fallout3NV, 0x11, "WashMonTop"),
+            (GameKind::Fallout3NV, 0x51, "MegatonWorld"),
+            (GameKind::Skyrim, 0x89, "WhiterunWorld"),
+            (GameKind::Fallout4, 0xD9, "DiamondCity"),
+            (GameKind::Fallout76, 0x08, "bit alone"),
+            (GameKind::Starfield, 0x08, "bit alone"),
+        ] {
+            assert!(
+                !draws_distant_water(game, flags),
+                "{game:?} {name} {flags:#04X}"
+            );
+        }
+        for (game, flags, name) in [
+            (GameKind::Oblivion, 0x00, "Tamriel"),
+            (GameKind::Fallout3NV, 0x80, "WastelandNV"),
+            (GameKind::Fallout4, 0x00, "Commonwealth"),
+            // The other layout's bit means something else, or nothing.
+            (GameKind::Fallout3NV, 0x08, "unnamed on TES4"),
+            (GameKind::Skyrim, 0x11, "No Landscape + Small World"),
+        ] {
+            assert!(
+                draws_distant_water(game, flags),
+                "{game:?} {name} {flags:#04X}"
+            );
+        }
+    }
+
+    /// #7581 — the flag is the worldspace's own, whatever `PNAM` inherits.
+    #[test]
+    fn no_lod_water_is_not_inherited_in_either_direction() {
+        let draws = |parent_flags_byte: u8, child_flags_byte: u8| {
+            let map = parent_child(
+                WorldspaceRecord {
+                    flags: parent_flags_byte,
+                    default_water_height: Some(0.0),
+                    lod_water_form: Some(0x0000_0777),
+                    ..Default::default()
+                },
+                pnam::INHERIT_LOD | pnam::INHERIT_WATER | pnam::INHERIT_LAND,
+                WorldspaceRecord {
+                    flags: child_flags_byte,
+                    ..Default::default()
+                },
+            );
+            translate_distant_water(&map, "c", GameKind::Skyrim, (Some(0.0), None)).is_some()
+        };
+        assert!(
+            !draws(0x00, 0x08),
+            "a flagged child under an unflagged parent stays dry"
+        );
+        assert!(
+            draws(0x08, 0x00),
+            "a parent's flag does not reach its child"
+        );
     }
 
     // ── PNAM parent inheritance (#2735) ──────────────────────────

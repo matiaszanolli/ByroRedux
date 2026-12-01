@@ -836,7 +836,9 @@ appearance directly. It does *not* read `NAM4` for the height an inherit
 (absent-XCLW) cell far-draws at: that is the full-detail default
 (`DNAM` / Oblivion sea level), so the water does not step at the streaming
 boundary (#5337); Oblivion, which authors no LOD water fields, draws
-distant water from the full-detail pair alone (#5335).
+distant water from the full-detail pair alone (#5335). A worldspace whose WRLD
+`DATA` sets "No LOD Water" draws no distant water at all
+(`translate_distant_water`, #7581; [WATAL §5.2](watal.md)).
 
 ---
 

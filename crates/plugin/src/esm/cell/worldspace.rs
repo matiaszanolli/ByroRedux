@@ -14,9 +14,9 @@ use byroredux_core::math::coord::EXTERIOR_CELL_UNITS;
 /// OpenMW `components/esm4/loadwrld.hpp:46-56`; bits neither column names
 /// are simply absent here rather than guessed at.
 ///
-/// Nothing in the engine reads these yet — they exist so the first consumer
-/// picks a column deliberately instead of inheriting the docblock's old,
-/// wrong single list.
+/// Each consumer picks a column by game. The first is the distant-water gate
+/// on `NO_LOD_WATER` (`env_translate::translate_distant_water`, #7581);
+/// nothing reads the other bits yet.
 pub mod worldspace_flags {
     /// Oblivion / FO3 / FNV. `0x08` is unnamed for this family; `0x20`,
     /// `0x40` and `0x80` are named by xEdit's FO3/FNV schemas only (#6046).
@@ -111,12 +111,10 @@ pub const PNAM_INHERIT_LAND: u16 = 0x01;
 ///   0x11, `ParadiseFalls` / `TranquilityLane` = 0x13,
 ///   `StatesmanRoofWorld` = 0x03, `Wasteland` = 0x00.
 ///
-///   **No engine code reads [`Self::flags`] yet** — only the parser
-///   writes it and the tests assert it. The first consumer (an EXAL
-///   sky / landscape / LOD-water gate is the obvious candidate, and
-///   `0x10` is exactly the bit such a gate would reach for) must
-///   branch on the plugin's game before interpreting any bit above
-///   `0x02`.
+///   One bit has a consumer: "No LOD Water" turns off the distant water
+///   mesh (`env_translate::translate_distant_water`, #7581). Any further
+///   consumer must likewise branch on the plugin's game before
+///   interpreting a bit above `0x02`.
 /// - `ZNAM` — default music FormID (u32, MUSC record).
 /// - `DNAM` — default land/water height (2 × f32); only the second
 ///   (water) is kept, as [`default_water_height`](Self::default_water_height).

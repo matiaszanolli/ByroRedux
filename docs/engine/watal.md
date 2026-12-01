@@ -1096,6 +1096,13 @@ boundary (`env_translate::resolve_distant_water`): the full-detail pair
 one. Oblivion authors `NAM2` but no `NAM3`/`NAM4`/`DNAM`, so it takes sea
 level 0 and the `NAM2` form from the full-detail resolver and draws distant
 water like every other title (#5335); worldspaces with neither draw none.
+Neither does a worldspace whose WRLD `DATA` sets "No LOD Water" (`0x10` on
+Oblivion / FO3 / FNV, `0x08` from Skyrim on; `translate_distant_water`, #7581).
+The flag is the worldspace's own and is not inherited; full-detail water in
+resident cells ignores it. In the installed masters it is set on 30 Oblivion
+city and Shivering Isles worldspaces, 8 in `Fallout3.esm` (WashMonTop,
+MegatonWorld and the other small worlds), 3 in `FalloutNV.esm`, Skyrim's
+WhiterunWorld and FO4's DiamondCity, and on none of the main worldspaces.
 Residency changes and grid crossings rebuild the mesh
 (`rebuild_lod_water_mesh`, coalesced to 250 ms, ring re-selected from a
 per-cell projection computed once at spawn — #5289) — the hole is *which
