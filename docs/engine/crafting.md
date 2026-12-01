@@ -188,6 +188,20 @@ closes, a save loads or the catalog is replaced. The page's snapshot is cached
 against a digest of the inventory, actor values, perks, quest revision and
 globals, so an idle frame evaluates nothing (CRFT-UI-005).
 
+**Stations and New Vegas.** A craft happens at a `Station`: a placed bench and,
+for a station that opens a category (a New Vegas bench's
+`ShowRecipeMenu <category>`), that category; a Skyrim station is its bench's
+keywords. The recipe's `station` field is the selector either way, so one
+index and one plan serve both. The `RCPE` translation keeps every output row
+(`RecipeBreakdown127mm` yields four), the recipe's own name, and its skill and
+level as a gate. Visibility and craftability stay distinct (CRFT-GATE-002): a
+condition the player fails hides the recipe, and a skill, level or material
+shortfall lists it and blocks the craft, spending nothing. A recipe with a NULL
+category is in no menu and is not translated. A committed New Vegas craft
+raises the `Items Crafted` misc stat by one, the interim rule of
+[corpus §6](crafting-corpus.md#6-per-title-reward-table). Opening the page from
+a bench (`ShowRecipeMenu`, furniture activation) is the next slice.
+
 **Material sources** are an ordered list the translator attaches to a
 station: the actor's inventory for every title; Fallout 4 adds the settlement
 workshop and junk-component breakdown. The order and exclusions are a

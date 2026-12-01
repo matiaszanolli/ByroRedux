@@ -268,16 +268,12 @@ pub(super) fn dispatch_misc_stub_group(
                 .casinos
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
-        // Recipe residuals (2):
+        // FNV's recipe format (CRFT-DATA-002): typed, with every output and the category.
         b"RCCT" => extract_records(reader, end, b"RCCT", &mut |fid, subs| {
-            index
-                .recipe_categories
-                .insert(fid, parse_minimal_esm_record(fid, subs));
+            index.recipe_categories.insert(fid, parse_rcct(fid, subs));
         })?,
         b"RCPE" => extract_records(reader, end, b"RCPE", &mut |fid, subs| {
-            index
-                .recipe_records
-                .insert(fid, parse_minimal_esm_record(fid, subs));
+            index.recipe_records.insert(fid, parse_rcpe(fid, subs, &remap));
         })?,
         // #966 / OBL-D3-NEW-02 — Oblivion-unique base records.
         // BSGN has no MODL (birthsign — UI / starting-bonus only)

@@ -46,16 +46,67 @@ use byroredux_plugin::esm::records::EsmIndex;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// A skill requirement: it blocks the craft, never the listing (GECK *Recipe Entry*; CRFT-GATE-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SkillGate {
+    /// The ObScript actor-value code (`RCPE` `DATA`), resolved to an AVIF when the recipe is planned.
+    pub(crate) code: u32,
+    pub(crate) level: u32,
+}
+
 /// One craftable recipe.
 #[derive(Debug, Clone)]
 pub(crate) struct Recipe {
     pub(crate) form_id: u32,
+    /// The first (for a Skyrim `COBJ`, the only) item the recipe yields, and how many.
     pub(crate) output: u32,
     pub(crate) output_count: u32,
+    /// The items after the first: a New Vegas breakdown yields several (CRFT-DATA-002).
+    pub(crate) extra_outputs: Vec<(u32, u32)>,
     pub(crate) ingredients: Vec<(u32, u32)>,
-    /// The `BNAM` bench keyword.
-    pub(crate) bench_keyword: u32,
+    /// The station selector: Skyrim's bench keyword (`COBJ` `BNAM`) or New Vegas's recipe category
+    /// (`RCPE` `DATA`), both of which a station resolves to a set of.
+    pub(crate) station: u32,
     pub(crate) conditions: ConditionList,
+    /// New Vegas: the skill and level the craft needs.
+    pub(crate) gate: Option<SkillGate>,
+    /// New Vegas: the recipe's own name in the menu (`FULL`); a `COBJ` is named for what it makes.
+    pub(crate) name: Option<String>,
+    /// The misc stat a committed craft raises: New Vegas's `Items Crafted` (corpus §6, interim rule).
+    pub(crate) stat: Option<&'static str>,
+}
+
+impl Recipe {
+    /// Every item the recipe yields, in authored order.
+    pub(crate) fn outputs(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        std::iter::once((self.output, self.output_count)).chain(self.extra_outputs.iter().copied())
+    }
+}
+
+/// Where a craft happens: a placed bench, and for a station that picks a category (a New Vegas bench's
+/// `ShowRecipeMenu <category>`) that category. A Skyrim station is its bench's keywords.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Station {
+    pub(crate) bench: EntityId,
+    pub(crate) category: Option<u32>,
+}
+
+impl Station {
+    pub(crate) fn at(bench: EntityId) -> Self {
+        Self { bench, category: None }
+    }
+
+    // The `ShowRecipeMenu` route (Phase 1 slice 2b) is the production caller.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn in_category(bench: EntityId, category: u32) -> Self {
+        Self { bench, category: Some(category) }
+    }
+}
+
+impl From<EntityId> for Station {
+    fn from(bench: EntityId) -> Self {
+        Self::at(bench)
+    }
 }
 
 /// Every recipe of the load order and the keywords of every furniture base.
@@ -95,6 +146,27 @@ pub(crate) fn smithing_xp(item_value: u32) -> f32 {
     3.0 * (item_value as f32).powf(0.65) + 25.0
 }
 
+/// The recipe a New Vegas `RCPE` translates to, or `None` when it is in no menu or makes nothing.
+fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option<Recipe> {
+    let (&(output, output_count), extra) = rcpe.outputs.split_first().filter(|_| rcpe.category != 0)?;
+    if output == 0 {
+        return None;
+    }
+    Some(Recipe {
+        form_id: rcpe.form_id,
+        output,
+        output_count,
+        extra_outputs: extra.iter().copied().filter(|&(item, _)| item != 0).collect(),
+        ingredients: rcpe.ingredients.iter().copied().filter(|&(item, _)| item != 0).collect(),
+        station: rcpe.category,
+        conditions: rcpe.conditions.clone(),
+        // A skill of -1 (or a level of 0) asks for nothing.
+        gate: u32::try_from(rcpe.skill).ok().filter(|_| rcpe.level > 0).map(|code| SkillGate { code, level: rcpe.level }),
+        name: Some(rcpe.full_name.clone()).filter(|name| !name.is_empty()),
+        stat: Some("Items Crafted"),
+    })
+}
+
 impl Resource for CraftingBook {}
 
 impl CraftingBook {
@@ -108,17 +180,24 @@ impl CraftingBook {
                 form_id: cobj.form_id,
                 output: cobj.created_form,
                 output_count: cobj.created_count.max(1),
+                extra_outputs: Vec::new(),
                 ingredients: cobj.components.clone(),
-                bench_keyword: cobj.workbench_form,
+                station: cobj.workbench_form,
                 conditions: cobj.conditions.clone(),
+                gate: None,
+                name: None,
+                stat: None,
             })
             .collect();
+        // New Vegas: every `RCPE` with a category and an output, whose category a bench script opens
+        // (`ShowRecipeMenu`). A NULL category is in no menu (GECK *Recipe Entry*) and is left out.
+        recipes.extend(index.recipe_records.values().filter_map(recipe_from_rcpe));
         recipes.sort_by_key(|recipe| recipe.form_id);
         let mut by_keyword: HashMap<u32, Vec<u32>> = HashMap::new();
         for (at, recipe) in recipes.iter().enumerate() {
-            by_keyword.entry(recipe.bench_keyword).or_default().push(at as u32);
+            by_keyword.entry(recipe.station).or_default().push(at as u32);
         }
-        let crafted_at: std::collections::HashSet<u32> = recipes.iter().map(|recipe| recipe.bench_keyword).collect();
+        let crafted_at: std::collections::HashSet<u32> = recipes.iter().map(|recipe| recipe.station).collect();
         let bench_keywords: HashMap<u32, Vec<u32>> =
             index.furniture_keywords().map(|(base, keywords)| (base, keywords.clone())).collect();
         let bench_bases = bench_keywords
@@ -157,6 +236,14 @@ impl CraftingBook {
         self.recipes.len()
     }
 
+    /// The selectors a station resolves to: its category, or the keywords its bench's base carries.
+    fn selectors(&self, world: &World, station: Station) -> Vec<u32> {
+        match station.category {
+            Some(category) => vec![category],
+            None => base_of(world, station.bench).and_then(|base| self.bench_keywords.get(&base).cloned()).unwrap_or_default(),
+        }
+    }
+
     /// The recipe with this form id (the recipes are sorted by it).
     fn recipe(&self, form_id: u32) -> Option<&Recipe> {
         self.recipes.binary_search_by_key(&form_id, |recipe| recipe.form_id).ok().map(|at| &self.recipes[at])
@@ -186,6 +273,18 @@ fn source_digest(index: &EsmIndex) -> u64 {
             cobj.workbench_form,
             &cobj.components,
             format!("{:?}", cobj.conditions),
+        )));
+    }
+    for rcpe in index.recipe_records.values() {
+        total = total.wrapping_add(one((
+            rcpe.form_id,
+            rcpe.category,
+            rcpe.skill,
+            rcpe.level,
+            &rcpe.ingredients,
+            &rcpe.outputs,
+            &rcpe.full_name,
+            format!("{:?}", rcpe.conditions),
         )));
     }
     for (base, keywords) in index.furniture_keywords() {
@@ -249,6 +348,21 @@ fn item_name(world: &World, form_id: u32) -> String {
         .unwrap_or_else(|| format!("Item {form_id:08X}"))
 }
 
+/// Whether the player's skill meets a recipe's requirement: `Err` names what is short. The skill code is an
+/// ObScript actor-value code the loaded game resolves to an AVIF; a code that resolves to none cannot be read,
+/// and the craft is blocked rather than let through.
+fn skill_met(world: &World, player: EntityId, gate: Option<SkillGate>) -> Result<(), String> {
+    let Some(gate) = gate else { return Ok(()) };
+    let form = byroredux_scripting::obscript_actor_values::actor_value_form(world, gate.code as f32)
+        .ok_or_else(|| format!("skill {} cannot be read in this load order", gate.code))?;
+    let have = world.get::<byroredux_core::ecs::components::ActorValues>(player).map_or(0.0, |values| values.current(form));
+    if have >= gate.level as f32 {
+        Ok(())
+    } else {
+        Err(format!("you need skill {} of {} ({} now)", gate.code, gate.level, have as i32))
+    }
+}
+
 /// Whether the player meets a recipe's conditions. A list with a function the evaluator does not
 /// model passes (the ambient-package rule: an undecidable gate is not a refusal).
 fn conditions_met(world: &World, player: EntityId, conditions: &ConditionList) -> bool {
@@ -300,18 +414,25 @@ fn improve_plan(world: &World, player: EntityId, item: u32, enchanted: bool) -> 
         .map(|(stack, from)| ImprovePlan { stack, from, to: target })
 }
 
-/// The recipes `bench` offers the player, in form-id order, with what the player holds of each
+/// The recipes the bench offers the player, in form-id order, with what the player holds of each
 /// ingredient. A recipe whose conditions the player fails is not listed at all (the CK hides it).
 pub(crate) fn recipes_at(world: &World, bench: EntityId) -> Vec<RecipeView> {
+    recipes_in(world, Station::at(bench))
+}
+
+/// The recipes `station` offers the player. Visibility and craftability stay distinct (CRFT-GATE-002): the
+/// conditions hide a recipe; its skill, level and materials only block it.
+pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
     let Some(player) = PlayerEntity::get(world) else {
         return Vec::new();
     };
     let Some(book) = world.try_resource::<CraftingBook>() else {
         return Vec::new();
     };
-    let Some(keywords) = base_of(world, bench).and_then(|base| book.bench_keywords.get(&base).cloned()) else {
+    let keywords = book.selectors(world, station);
+    if keywords.is_empty() {
         return Vec::new();
-    };
+    }
     let held = |item: u32| world.get::<Inventory>(player).map_or(0, |inventory| inventory.count_of(item));
     // The station query reads only the recipes at the keywords this bench carries (CRFT-UI-004), in form-id order.
     let mut candidates: Vec<u32> = keywords.iter().filter_map(|keyword| book.by_keyword.get(keyword)).flatten().copied().collect();
@@ -323,7 +444,7 @@ pub(crate) fn recipes_at(world: &World, bench: EntityId) -> Vec<RecipeView> {
         .map(|at| &book.recipes[at as usize])
         // An improving recipe is offered only for an item the player holds, and is gated with that item's
         // enchantment in context (`EPTemperingItemIsEnchanted`).
-        .filter(|recipe| !book.improve_keywords.contains(&recipe.bench_keyword) || held(recipe.output) > 0)
+        .filter(|recipe| !book.improve_keywords.contains(&recipe.station) || held(recipe.output) > 0)
         .filter(|recipe| {
             let enchanted = book.enchanted_items.contains(&recipe.output);
             byroredux_scripting::tempering::with_item_enchanted(world, enchanted, || conditions_met(world, player, &recipe.conditions))
@@ -334,8 +455,8 @@ pub(crate) fn recipes_at(world: &World, bench: EntityId) -> Vec<RecipeView> {
                 .iter()
                 .map(|&(item, need)| (item_name(world, item), need, held(item)))
                 .collect();
-            let have_materials = ingredients.iter().all(|(_, need, have)| have >= need);
-            if book.improve_keywords.contains(&recipe.bench_keyword) {
+            let have_materials = ingredients.iter().all(|(_, need, have)| have >= need) && skill_met(world, player, recipe.gate).is_ok();
+            if book.improve_keywords.contains(&recipe.station) {
                 let enchanted = book.enchanted_items.contains(&recipe.output);
                 let plan = improve_plan(world, player, recipe.output, enchanted);
                 let name = item_name(world, recipe.output);
@@ -360,8 +481,8 @@ pub(crate) fn recipes_at(world: &World, bench: EntityId) -> Vec<RecipeView> {
             }
             RecipeView {
                 form_id: recipe.form_id,
-                name: item_name(world, recipe.output),
-                output_count: recipe.output_count,
+                name: recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output)),
+                output_count: if recipe.extra_outputs.is_empty() { recipe.output_count } else { 1 },
                 craftable: have_materials,
                 ingredients,
             }
@@ -1117,5 +1238,127 @@ mod tests {
         let m = measure(&world, forge, 50).unwrap();
         assert_eq!((m.recipes, m.evaluations_per_query, m.catalog_recipes, m.samples), (30, 30, 530, 50));
         assert!(m.p50_us <= m.p95_us && m.p95_us <= m.max_us && m.max_us > 0.0);
+    }
+
+    // ── New Vegas recipes (CRFT-DATA-002, CRFT-GATE-001/002) ───────────────
+
+    const CAT_RELOAD: u32 = 0x7001;
+    const CAT_CAMP: u32 = 0x7002;
+    const BENCH_REF: u32 = 0x9200;
+    const REPAIR_CODE: i32 = 39;
+    const AV_REPAIR: u32 = 0x4B7;
+    const BREAKDOWN: u32 = 0x8001;
+    const MAKE_ROUND: u32 = 0x8002;
+    const STEAK: u32 = 0x8003;
+    const CASE: u32 = 0xA1;
+    const POWDER: u32 = 0xA2;
+    const PRIMER: u32 = 0xA3;
+    const LEAD: u32 = 0xA4;
+    const ROUND: u32 = 0xA5;
+    const MEAT: u32 = 0xA6;
+    const GECKO_STEAK: u32 = 0xA7;
+
+    /// A New Vegas world: a reloading category with a make and a breakdown recipe, a campfire category, and a
+    /// player with `repair` Repair standing at a bench.
+    fn fnv_world(repair: f32) -> (World, EntityId, EntityId) {
+        use byroredux_plugin::esm::records::RcpeRecord;
+        let mut world = World::new();
+        byroredux_scripting::register(&mut world);
+        world.register::<Inventory>();
+        world.register::<byroredux_core::ecs::components::ActorValues>();
+        world.register::<byroredux_scripting::SceneAliasCandidate>();
+        world.insert_resource(byroredux_scripting::MiscStats::default());
+        world.insert_resource(byroredux_scripting::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+        let mut index = EsmIndex::default();
+        let rcpe = |form_id: u32, name: &str, category: u32, skill: i32, level: u32, ingredients: Vec<(u32, u32)>, outputs: Vec<(u32, u32)>| RcpeRecord {
+            form_id,
+            editor_id: name.into(),
+            full_name: name.into(),
+            skill,
+            level,
+            category,
+            ingredients,
+            outputs,
+            ..Default::default()
+        };
+        // The round: 1 case, 12 powder, 1 primer, 31 lead -> 1 round; the breakdown reverses it into four outputs.
+        index.recipe_records.insert(MAKE_ROUND, rcpe(MAKE_ROUND, "Recipe127mm", CAT_RELOAD, REPAIR_CODE, 60, vec![(CASE, 1), (POWDER, 12), (PRIMER, 1), (LEAD, 31)], vec![(ROUND, 1)]));
+        index.recipe_records.insert(BREAKDOWN, rcpe(BREAKDOWN, "RecipeBreakdown127mm", CAT_RELOAD, REPAIR_CODE, 60, vec![(ROUND, 1)], vec![(CASE, 1), (POWDER, 10), (PRIMER, 1), (LEAD, 28)]));
+        index.recipe_records.insert(STEAK, rcpe(STEAK, "RecipeGeckoSteak", CAT_CAMP, -1, 0, vec![(MEAT, 1)], vec![(GECKO_STEAK, 1)]));
+        index.recipe_records.insert(0x8009, rcpe(0x8009, "RecipeNoMenu", 0, -1, 0, vec![(MEAT, 1)], vec![(GECKO_STEAK, 1)]));
+        index.actor_values.insert(AV_REPAIR, byroredux_plugin::esm::records::AvifRecord { form_id: AV_REPAIR, editor_id: "AVRepair".into(), ..Default::default() });
+        byroredux_scripting::install_actor_value_names(&mut world, &index);
+        install_crafting(&mut world, &index);
+        world.insert_resource(crate::notifications::PlayerNotifications::default());
+        let player = world.spawn();
+        world.insert(player, Inventory::new());
+        world.insert(player, byroredux_core::ecs::components::ActorValues::from_pairs([(AV_REPAIR, repair)]));
+        world.insert_resource(PlayerEntity(Some(player)));
+        let bench = world.spawn();
+        world.insert(bench, byroredux_scripting::SceneAliasCandidate { reference_form_id: BENCH_REF, base_form_id: 0x9201, ..Default::default() });
+        (world, player, bench)
+    }
+
+    /// Every authored output and quantity of a breakdown arrives, and the recipe is named as the record names
+    /// it; a NULL-category recipe is in no menu (CRFT-DATA-002).
+    #[test]
+    fn a_breakdown_yields_all_four_outputs_and_a_null_category_is_in_no_menu() {
+        let (mut world, player, bench) = fnv_world(70.0);
+        assert_eq!(world.resource::<CraftingBook>().len(), 3, "the NULL-category recipe is left out");
+        give(&mut world, player, ROUND, 2);
+        let station = Station::in_category(bench, CAT_RELOAD);
+        let line = craft(&world, BREAKDOWN, station).unwrap();
+        assert_eq!(line, "Crafted RecipeBreakdown127mm");
+        let inventory = world.get::<Inventory>(player).unwrap();
+        assert_eq!(
+            (inventory.count_of(ROUND), inventory.count_of(CASE), inventory.count_of(POWDER), inventory.count_of(PRIMER), inventory.count_of(LEAD)),
+            (1, 1, 10, 1, 28)
+        );
+        drop(inventory);
+        assert_eq!(byroredux_scripting::obscript_more::misc_stat(&world, "Items Crafted"), 1, "the interim reward rule");
+    }
+
+    /// A category lists its own recipes only (CRFT-GATE-001); the bench itself names none.
+    #[test]
+    fn a_station_lists_its_category() {
+        let (world, _player, bench) = fnv_world(70.0);
+        let listed = |category: u32| recipes_in(&world, Station::in_category(bench, category)).iter().map(|view| view.form_id).collect::<Vec<_>>();
+        assert_eq!(listed(CAT_RELOAD), vec![BREAKDOWN, MAKE_ROUND], "form-id order");
+        assert_eq!(listed(CAT_CAMP), vec![STEAK]);
+        assert!(recipes_at(&world, bench).is_empty(), "a bench with no keywords and no category offers nothing");
+        assert!(craft(&world, STEAK, Station::in_category(bench, CAT_RELOAD)).unwrap_err().contains("does not make"));
+    }
+
+    /// Skill and level block a craft and leave the recipe listed; materials block it too; nothing is spent on a
+    /// refusal; a condition the player fails hides the recipe (CRFT-GATE-002).
+    #[test]
+    fn skill_and_materials_block_while_conditions_hide() {
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        let (mut world, player, bench) = fnv_world(30.0);
+        for (item, count) in [(CASE, 1), (POWDER, 12), (PRIMER, 1), (LEAD, 31)] {
+            give(&mut world, player, item, count);
+        }
+        let station = Station::in_category(bench, CAT_RELOAD);
+        let before = rows(&world, player);
+        let listed = recipes_in(&world, station);
+        let make = listed.iter().find(|view| view.form_id == MAKE_ROUND).expect("still listed at Repair 30");
+        assert!(!make.craftable, "Repair 30 is under the 60 the recipe asks");
+        assert!(craft(&world, MAKE_ROUND, station).unwrap_err().contains("you need skill 39 of 60"));
+        assert_eq!(rows(&world, player), before, "a skill refusal spends nothing");
+
+        world.get_mut::<byroredux_core::ecs::components::ActorValues>(player).unwrap().set_base(AV_REPAIR, 60.0);
+        assert!(recipes_in(&world, station).iter().find(|view| view.form_id == MAKE_ROUND).unwrap().craftable);
+        assert!(craft(&world, MAKE_ROUND, station).is_ok());
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(ROUND), 1);
+        assert!(craft(&world, MAKE_ROUND, station).unwrap_err().contains("not enough"), "the materials are gone");
+
+        // A visibility condition the player fails hides the recipe altogether.
+        let mut index = EsmIndex::default();
+        let mut recipe = byroredux_plugin::esm::records::RcpeRecord { form_id: STEAK, editor_id: "RecipeGeckoSteak".into(), category: CAT_CAMP, skill: -1, outputs: vec![(GECKO_STEAK, 1)], ..Default::default() };
+        // `GetGlobalValue` (74) of a global the load order does not set reads 0, so `== 1` fails.
+        recipe.conditions = vec![Condition { function_index: 74, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(1.0), param_1: 0x5555, ..Default::default() }];
+        index.recipe_records.insert(STEAK, recipe);
+        install_crafting(&mut world, &index);
+        assert!(recipes_in(&world, Station::in_category(bench, CAT_CAMP)).is_empty(), "hidden, not merely blocked");
     }
 }

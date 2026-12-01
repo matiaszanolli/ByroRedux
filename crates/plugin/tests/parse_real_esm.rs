@@ -459,6 +459,32 @@ fn fnv_karma_good_global_decodes_float_payload_before_narrowing() {
     assert_eq!(karma.value.as_f32(), 250.0);
 }
 
+/// CRFT-DATA-002 — FNV's `RCPE` keeps every authored output and quantity, and the fixture recipes sit in the
+/// categories `ShowRecipeMenu` names (corpus §2; the census reads the same bytes in Python).
+#[test]
+#[ignore = "needs FNV game data on disk"]
+fn fnv_recipes_keep_every_output_and_their_categories() {
+    let Some(data) = data_dir(test_paths::FNV_ENV, test_paths::FNV_DEFAULT) else {
+        eprintln!("[FNV/RCPE] skipping: game data unavailable");
+        return;
+    };
+    let bytes = std::fs::read(data.join("FalloutNV.esm")).expect("read FalloutNV.esm");
+    let index = parse_esm(&bytes).expect("parse FalloutNV.esm");
+    let recipe = |name: &str| index.recipe_records.values().find(|recipe| recipe.editor_id == name).unwrap_or_else(|| panic!("{name}"));
+    let category = |recipe: &byroredux_plugin::esm::records::RcpeRecord| index.recipe_categories[&recipe.category].editor_id.as_str();
+
+    let breakdown = recipe("RecipeBreakdown127mm");
+    assert_eq!(breakdown.ingredients.len(), 1);
+    assert_eq!(breakdown.outputs.iter().map(|&(_, quantity)| quantity).collect::<Vec<_>>(), vec![1, 10, 1, 28]);
+    assert_eq!((category(breakdown), breakdown.skill, breakdown.level), ("ReloadingBenchRecipes", 0x27, 60));
+    let make = recipe("Recipe127mm");
+    assert_eq!(make.ingredients.iter().map(|&(_, quantity)| quantity).collect::<Vec<_>>(), vec![1, 1, 12, 31]);
+    assert_eq!(make.outputs.len(), 1);
+    assert_eq!(category(recipe("RecipeGeckoSteak")), "CampfireRecipes");
+    assert_eq!(category(recipe("RecipeWeaponRepairKit")), "WorkbenchRecipes");
+    assert!(index.recipe_records.len() >= 90);
+}
+
 /// #3816 — FNV's `MSET` census (2026-10-28): 32 battle / 81 location / 23
 /// dungeon / 4 incidental sets, and every `RDSI` that resolves names an
 /// incidental set whose day/night `SOUN`s are folder-form.

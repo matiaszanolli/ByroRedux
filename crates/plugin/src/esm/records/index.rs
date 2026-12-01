@@ -16,7 +16,7 @@ use super::{
     GdryRecord, LeveledList, LgtmRecord, LoadScreenRecord, LoadScreenTransform, MesgRecord, MgefRecord,
     DefaultMusic, MediaLocationRecord, MediaSetRecord, MinimalEsmRecord, MuscRecord, MustRecord, RadiationStageRecord, ResolvedLoadScreenModel,
     NaviRecord, NavmRecord,
-    NpcRecord, OtftRecord, PackRecord, PerkRecord, ProjRecord, QustRecord, RaceRecord, RegnRecord,
+    NpcRecord, OtftRecord, PackRecord, PerkRecord, ProjRecord, QustRecord, RaceRecord, RcctRecord, RcpeRecord, RegnRecord,
     RepuRecord, ScenRecord, ScriptRecord, SlgmRecord, SmNodeRecord, SounRecord, SpelRecord,
     TermRecord, TreeRecord, VoliRecord, WatrRecord, WeatherRecord, WeatherSettingsRecord,
 };
@@ -754,11 +754,11 @@ pub struct EsmIndex {
     /// `RCCT` recipe category — groups [`recipe_records`](Self::recipe_records)
     /// entries. FNV's live crafting-recipe format (#3040); COBJ (the FO4+
     /// successor named in #809) is empty on FNV, not the other way round.
-    pub recipe_categories: HashMap<u32, MinimalEsmRecord>,
+    pub recipe_categories: HashMap<u32, RcctRecord>,
     /// `RCPE` recipe — FNV's live recipe format (#3040), NOT superseded by
     /// COBJ on this game: `FalloutNV.esm` authors 106 `RCPE` records and an
     /// empty `COBJ` group. COBJ supersedes RCPE only from FO4 onward.
-    pub recipe_records: HashMap<u32, MinimalEsmRecord>,
+    pub recipe_records: HashMap<u32, RcpeRecord>,
     // ── #966 / OBL-D3-NEW-02 — Oblivion-unique base records ────────────
     //
     // Five record types that Oblivion (TES4) authors as distinct

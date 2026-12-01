@@ -48,6 +48,7 @@ mod magic;
 pub(crate) use magic::oblivion_effect_chain;
 pub mod pack;
 mod quest;
+mod recipe;
 mod scene;
 mod story_manager;
 mod water;
@@ -80,6 +81,7 @@ pub use music::{
     MustRecord, MUSC_ABRUPT_TRANSITION, MUSC_CYCLE_TRACKS, MUSC_DUCKS_CURRENT_TRACK,
     MUSC_MAINTAIN_TRACK_ORDER, MUSC_PLAYS_ONE_SELECTION,
 };
+pub use recipe::{parse_rcct, parse_rcpe, RcctRecord, RcpeRecord};
 pub use relationship::{parse_rela, RelaRecord};
 pub use magic::{
     parse_ench, parse_mgef, parse_mgef_for_game, parse_perk, parse_spel, ActorValueRef, EnchRecord,

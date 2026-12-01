@@ -31,16 +31,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Plan {
     pub(crate) recipe: u32,
-    pub(crate) bench: EntityId,
+    pub(crate) station: Station,
     pub(crate) player: EntityId,
     /// The materials spent: demand aggregated per item, ascending by form.
     pub(crate) spend: Vec<(u32, u32)>,
-    /// The item and count the craft yields; an improvement yields none.
-    pub(crate) output: (u32, u32),
+    /// What the craft yields, aggregated per item and ascending by form; an improvement yields none.
+    pub(crate) outputs: Vec<(u32, u32)>,
+    /// The item the recipe is named for: an improvement's target, otherwise the first output.
+    pub(crate) item: u32,
+    /// The recipe's name as the player is told it.
+    pub(crate) label: String,
     /// The held copy an improvement raises.
     pub(crate) improve: Option<ImprovePlan>,
     /// Whether the craft raises Smithing (a forge).
     pub(crate) forge: bool,
+    /// The misc stat a committed craft raises.
+    pub(crate) stat: Option<&'static str>,
 }
 
 /// The ticket a preview hands out; [`confirm`] spends it.
@@ -121,22 +127,24 @@ fn bench_in_use(world: &World, bench: EntityId) -> Result<(), String> {
     Ok(())
 }
 
-/// Build the plan for `recipe_form` at `bench` (CRFT-TXN-004). Reads only.
-pub(crate) fn plan(world: &World, recipe_form: u32, bench: EntityId) -> Result<Plan, String> {
+/// Build the plan for `recipe_form` at `station` (CRFT-TXN-004). Reads only. The checks run in the order the
+/// player meets them: the station, visibility (conditions), then what only blocks (skill, materials, room).
+pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<Plan, String> {
+    let station = station.into();
     if !crate::systems::player_can_act(world) {
         return Err("you cannot craft now".to_owned());
     }
     let player = PlayerEntity::get(world).ok_or("no player")?;
-    let (recipe, keywords, forge, improving, enchanted) = {
+    let (recipe, selectors, forge, improving, enchanted) = {
         let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
         let recipe = book.recipe(recipe_form).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
-        let keywords = base_of(world, bench).and_then(|base| book.bench_keywords.get(&base).cloned()).unwrap_or_default();
-        let forge = book.forge_keywords.contains(&recipe.bench_keyword);
-        let improving = book.improve_keywords.contains(&recipe.bench_keyword);
+        let selectors = book.selectors(world, station);
+        let forge = book.forge_keywords.contains(&recipe.station);
+        let improving = book.improve_keywords.contains(&recipe.station);
         let enchanted = book.enchanted_items.contains(&recipe.output);
-        (recipe, keywords, forge, improving, enchanted)
+        (recipe, selectors, forge, improving, enchanted)
     };
-    if !keywords.contains(&recipe.bench_keyword) {
+    if !selectors.contains(&recipe.station) {
         return Err("this bench does not make that".to_owned());
     }
     count_evaluations(world, 1);
@@ -146,6 +154,7 @@ pub(crate) fn plan(world: &World, recipe_form: u32, bench: EntityId) -> Result<P
     if !allowed {
         return Err(if improving { "you cannot improve that yet" } else { "you cannot craft that yet" }.to_owned());
     }
+    skill_met(world, player, recipe.gate)?;
     // Repeated rows of one item are one demand; a zero or an overflowing quantity is a malformed recipe.
     let mut demand: BTreeMap<u32, u32> = BTreeMap::new();
     for &(item, need) in &recipe.ingredients {
@@ -159,25 +168,33 @@ pub(crate) fn plan(world: &World, recipe_form: u32, bench: EntityId) -> Result<P
     if let Some(&(item, need)) = spend.iter().find(|&&(item, need)| held(world, player, item) < need) {
         return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(world, player, item)));
     }
-    let improve = if improving {
+    let (improve, outputs) = if improving {
         if world.try_resource::<ItemInstancePool>().is_none() {
             return Err("no item instance pool".to_owned());
         }
-        Some(improve_plan(world, player, recipe.output, enchanted).ok_or("nothing to improve at your Smithing level")?)
+        (Some(improve_plan(world, player, recipe.output, enchanted).ok_or("nothing to improve at your Smithing level")?), Vec::new())
     } else {
-        // The output joins the player's count: it must fit.
-        if recipe.output_count == 0 || held(world, player, recipe.output).checked_add(recipe.output_count).is_none() {
+        // Every output joins the player's count: each must be a real quantity and must fit.
+        let mut gain: BTreeMap<u32, u32> = BTreeMap::new();
+        for (item, count) in recipe.outputs() {
+            if count == 0 {
+                return Err(format!("the recipe yields none of {}", item_name(world, item)));
+            }
+            let total = gain.entry(item).or_insert(0);
+            *total = total.checked_add(count).ok_or("you cannot carry that many")?;
+        }
+        if gain.iter().any(|(&item, &count)| held(world, player, item).checked_add(count).is_none()) {
             return Err("you cannot carry that many".to_owned());
         }
-        None
+        (None, gain.into_iter().collect())
     };
-    let output = if improving { (recipe.output, 0) } else { (recipe.output, recipe.output_count) };
-    Ok(Plan { recipe: recipe_form, bench, player, spend, output, improve, forge })
+    let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
+    Ok(Plan { recipe: recipe_form, station, player, spend, outputs, item: recipe.output, label, improve, forge, stat: recipe.stat })
 }
 
-/// Plan `recipe_form` at `bench`, store it as the session's pending preview and return it with its ticket.
-pub(crate) fn preview(world: &World, recipe_form: u32, bench: EntityId) -> Result<(Plan, Ticket), String> {
-    let plan = plan(world, recipe_form, bench)?;
+/// Plan `recipe_form` at `station`, store it as the session's pending preview and return it with its ticket.
+pub(crate) fn preview(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<(Plan, Ticket), String> {
+    let plan = plan(world, recipe_form, station)?;
     let ticket = issue(world, &plan)?;
     Ok((plan, ticket))
 }
@@ -215,8 +232,8 @@ pub(crate) fn confirm_with(world: &World, ticket: Ticket, hooks: &Hooks) -> Resu
     if PlayerEntity::get(world) != Some(previewed.player) {
         return Err("the crafting actor changed".to_owned());
     }
-    bench_in_use(world, previewed.bench)?;
-    let current = plan(world, previewed.recipe, previewed.bench)?;
+    bench_in_use(world, previewed.station.bench)?;
+    let current = plan(world, previewed.recipe, previewed.station)?;
     if current != previewed {
         let ticket = issue(world, &current)?;
         return Ok(Confirmation::Changed(current, ticket));
@@ -229,8 +246,8 @@ pub(crate) fn confirm_with(world: &World, ticket: Ticket, hooks: &Hooks) -> Resu
 
 /// The diagnostic and page door: preview and confirm in one step. The plan cannot change between the two
 /// calls, so a `Changed` here is the world moving under the call and reads as a refusal.
-pub(crate) fn craft(world: &World, recipe_form: u32, bench: EntityId) -> Result<String, String> {
-    let (_, ticket) = preview(world, recipe_form, bench)?;
+pub(crate) fn craft(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<String, String> {
+    let (_, ticket) = preview(world, recipe_form, station)?;
     match confirm(world, ticket)? {
         Confirmation::Done(line) => Ok(line),
         Confirmation::Changed(..) => Err("the crafting changed; try again".to_owned()),
@@ -301,7 +318,7 @@ struct Staged {
 /// Raise the chosen copy: in place, or split off its own row. The only fallible half of an improvement.
 fn stage_improvement(world: &World, plan: &Plan, target: ImprovePlan, fail: bool) -> Result<Staged, String> {
     let player = plan.player;
-    let item = plan.output.0;
+    let item = plan.item;
     if fail {
         return Err("the improved item could not be created".to_owned());
     }
@@ -361,7 +378,9 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
     let staged = match plan.improve {
         Some(target) => stage_improvement(world, plan, target, hooks.fail_output)?,
         None => {
-            if hooks.fail_output || crate::inventory::add_item(world, plan.output.0, plan.output.1).is_none() {
+            // Every output joins the inventory, or none does.
+            let added = !hooks.fail_output && plan.outputs.iter().all(|&(item, count)| crate::inventory::add_item(world, item, count).is_some());
+            if !added {
                 restore(world, player, snapshot, PoolUndo::None);
                 return Err("the crafted item could not be added".to_owned());
             }
@@ -379,7 +398,7 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
         return Err(reason);
     }
     // 4. Published together: nothing below can fail.
-    let name = item_name(world, plan.output.0);
+    let name = item_name(world, plan.item);
     if let Some(target) = plan.improve {
         if let Some(left) = staged.split_left {
             // #7405 — the split copy leaves the stack: a stack held in both hands that is down to one keeps one hand.
@@ -397,7 +416,7 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
         {
             weapon.damage += crate::smithing::weapon_bonus(target.to) - crate::smithing::weapon_bonus(target.from);
         }
-        let base_value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.output.0));
+        let base_value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.item));
         let xp = crate::smithing::improvement_xp(base_value, target.from, target.to);
         if xp > 0.0
             && let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingSkillAdvances>()
@@ -409,13 +428,19 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
         return Ok(line);
     }
     if plan.forge {
-        let value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.output.0));
+        let value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.item));
         if let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingSkillAdvances>() {
             pending.0.push((SMITHING_SKILL.to_owned(), smithing_xp(value)));
         }
     }
-    crate::systems::story_events::raise_craft_story_event(world, player, plan.bench);
-    let line = if plan.output.1 > 1 { format!("Crafted {name} ({})", plan.output.1) } else { format!("Crafted {name}") };
+    if let Some(stat) = plan.stat {
+        byroredux_scripting::obscript_more::mod_misc_stat(world, stat, 1);
+    }
+    crate::systems::story_events::raise_craft_story_event(world, player, plan.station.bench);
+    let line = match plan.outputs.as_slice() {
+        [(_, count)] if *count > 1 => format!("Crafted {} ({count})", plan.label),
+        _ => format!("Crafted {}", plan.label),
+    };
     crate::notifications::push(world, line.clone());
     Ok(line)
 }
