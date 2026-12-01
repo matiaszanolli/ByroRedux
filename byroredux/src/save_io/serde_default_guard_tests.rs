@@ -921,7 +921,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // LMC-SCR-004 — refreshed WITH a major bump (v151 -> v152): the new saved `ModEventRegistrations`.
     // LMC-SCR-004 — refreshed WITH a major bump (v152 -> v153): the new saved `VmModEventBuilders`.
     // #7546 — refreshed WITH a major bump (v153 -> v154): `CreatedReference::instance`.
-    const BASELINE_MAJOR: u16 = 154;
+    // #7589 — refreshed WITH a major bump (v154 -> v155): `ObScriptLedger` lost its `evidence` column.
+    const BASELINE_MAJOR: u16 = 155;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1418,7 +1419,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // omit it and still decode as full condition without a format-major change.
     // #7546 — v154: `CreatedReference::instance` (a new saved `Option`), refreshed WITH the major bump
     // above. The bump also keeps a v153 build from accepting a save that carries item condition.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x150b_e9a1_6728_c67e;
+    // #7589 — v155: `ObScriptLedger` lost its `evidence` column, refreshed WITH the major bump above.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x6271_d811_e195_1fee;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.

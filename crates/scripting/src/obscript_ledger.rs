@@ -89,10 +89,6 @@ pub struct ObScriptLedger {
     /// confiscation takes no more than the player still holds of the item.
     #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::map"))]
     stolen_goods: BTreeMap<u32, u32>,
-    /// Stolen goods the law confiscated and that have not reached a jail's `StolenGoods`
-    /// chest yet (a jail with no usable chest never delivers them), by base form.
-    #[cfg_attr(feature = "save", serde(with = "byroredux_core::stable_form_id::map"))]
-    evidence: BTreeMap<u32, u32>,
     /// The sentence being served, if the player is in jail.
     pub jail: Option<JailSentence>,
     /// Friendly hits taken, by `(victim, attacker)` reference (`GetFriendHit`).
@@ -139,37 +135,13 @@ impl ObScriptLedger {
         self.stolen_goods.iter().map(|(&item, &count)| (item, count)).collect()
     }
 
-    /// `item` is no longer held stolen: it is erased from the stolen goods (what a confiscation
-    /// did not find any more, because the player sold, used or dropped it).
-    pub fn forget_stolen(&mut self, item: u32) {
-        self.stolen_goods.remove(&item);
-    }
-
-    /// Move `count` of `item` from the stolen goods to the evidence.
-    pub fn confiscate(&mut self, item: u32, count: u32) {
-        if let Some(held) = self.stolen_goods.get_mut(&item) {
-            *held = held.saturating_sub(count);
-            if *held == 0 {
-                self.stolen_goods.remove(&item);
-            }
+    /// Set how much of `item` is still held stolen after a confiscation; 0 erases it from the record.
+    pub fn set_stolen(&mut self, item: u32, count: u32) {
+        if count == 0 {
+            self.stolen_goods.remove(&item);
+        } else {
+            self.stolen_goods.insert(item, count);
         }
-        let kept = self.evidence.entry(item).or_default();
-        *kept = kept.saturating_add(count);
-    }
-
-    /// `count` of `item` reached the evidence chest: they leave the ledger's evidence.
-    pub fn release_evidence(&mut self, item: u32, count: u32) {
-        if let Some(kept) = self.evidence.get_mut(&item) {
-            *kept = kept.saturating_sub(count);
-            if *kept == 0 {
-                self.evidence.remove(&item);
-            }
-        }
-    }
-
-    /// The confiscated goods: `(base form, count)`.
-    pub fn evidence(&self) -> Vec<(u32, u32)> {
-        self.evidence.iter().map(|(&item, &count)| (item, count)).collect()
     }
 
     /// `ModCrimeGold`: saturating, so mod-supplied bytecode cannot wrap the bounty negative.
@@ -295,7 +267,6 @@ mod tests {
         ledger.set_reaction(0x0010_4C5F, 0x0001_B2A4, 1.0);
         ledger.note_friend_hit(0x0010_4E85, 0x14);
         ledger.note_stolen(0x5678, 7);
-        ledger.confiscate(0x5678, 3);
         ledger.jail = Some(JailSentence { exit_marker: 0x0003_8D6A, days: 2.5 });
         let json = serde_json::to_value(&ledger).expect("a populated ledger serializes");
         assert_eq!(serde_json::from_value::<ObScriptLedger>(json).unwrap(), ledger);

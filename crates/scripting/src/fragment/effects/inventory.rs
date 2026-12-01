@@ -4,6 +4,48 @@ use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
 use byroredux_plugin::esm::records::SlotHands;
 use super::*;
 
+/// The rows a removal of `count` of `item_form_id` takes, in order, and how many from each. A removal by form
+/// is not a choice of copy, so plain rows go before instanced ones (#6544: an improved piece carries its
+/// quality; `Inventory::add` appends a later plain copy after it, which index order alone would have kept).
+/// Within each class the rows keep their index order.
+fn removal_plan(inventory: &Inventory, item_form_id: u32, count: u32) -> Vec<(usize, u32)> {
+    let mut order: Vec<usize> = inventory
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, stack)| stack.base_form_id == item_form_id && stack.count != 0)
+        .map(|(index, _)| index)
+        .collect();
+    order.sort_by_key(|&index| (inventory.items[index].instance.is_some(), index));
+    let mut left = count;
+    order
+        .into_iter()
+        .map_while(|index| {
+            let take = inventory.items[index].count.min(left);
+            left -= take;
+            (take > 0).then_some((index, take))
+        })
+        .collect()
+}
+
+/// What [`remove_items`] would take from `source` for `count` of `item_form_id`, in the same order: per row,
+/// how many copies and the state they have. For a caller that must hand the copies on before letting them go.
+pub(crate) fn copies_to_remove(world: &World, source: EntityId, item_form_id: u32, count: u32) -> Vec<(u32, Option<ItemInstance>)> {
+    let rows: Vec<_> = {
+        let Some(inventory) = world.get::<Inventory>(source) else {
+            return Vec::new();
+        };
+        removal_plan(&inventory, item_form_id, count)
+            .into_iter()
+            .map(|(index, take)| (take, inventory.items[index].instance))
+            .collect()
+    };
+    let pool = world.try_resource::<ItemInstancePool>();
+    rows.into_iter()
+        .map(|(take, id)| (take, id.zip(pool.as_ref()).and_then(|(id, pool)| pool.get(id).cloned())))
+        .collect()
+}
+
 /// `RemoveItem`'s runtime (M47.2): take up to `count` of `item_form_id` from
 /// `source`'s stacks, first-authored first, and move them to `destination` or
 /// drop them.
@@ -57,23 +99,8 @@ pub fn remove_items(
             log::debug!("fragment RemoveItem skipped: container has no Inventory");
             return Vec::new();
         };
-        // #6544 — a removal by form is not a choice of copy, so plain rows go before instanced ones (an improved
-        // piece carries its quality; `Inventory::add` appends a later plain copy after it, which index order
-        // alone would have kept). Within each class the rows keep their index order.
-        let mut order: Vec<usize> = inventory
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, stack)| stack.base_form_id == item_form_id && stack.count != 0)
-            .map(|(index, _)| index)
-            .collect();
-        order.sort_by_key(|&index| (inventory.items[index].instance.is_some(), index));
-        for index in order {
-            if removed == count {
-                break;
-            }
+        for (index, take) in removal_plan(inventory, item_form_id, count) {
             let stack = &mut inventory.items[index];
-            let take = stack.count.min(count - removed);
             removed += take;
             let whole_row = take == stack.count;
             taken.push((take, stack.instance, whole_row));

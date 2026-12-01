@@ -26,13 +26,16 @@
 //!
 //! The confiscated goods go to the jail's `StolenGoods` chest ("the stolen items
 //! are put into the Stolengoods chest that needs to be placed in the same
-//! interior cell as the Prisonmarker"), where the player can fetch them back:
-//! each is recorded in the ledger's evidence, queued as an [`EvidenceDeposit`],
-//! and the app's deposit system moves it into the chest (resident or not) and
-//! releases the evidence. The goods reach the chest with the [`ItemInstance`]
-//! state they had on the player (#7561), on this path and on Skyrim's; the
-//! ledger's evidence is a count only. A jail whose chest authors its own contents is not
-//! used (a deposit never replaces them), and its goods stay in the evidence.
+//! interior cell as the Prisonmarker"), where the player can fetch them back.
+//! On this path and on Skyrim's, the chest (resident or not) takes them through
+//! [`EvidenceChestDeposit`] within the confiscation, with the [`ItemInstance`]
+//! state they had on the player (#7561), and a copy leaves the inventory only
+//! once the chest has it, so the goods are never in neither place (#6573,
+//! #7589). A jail with no usable chest (none placed, or one whose container
+//! authors its own contents: a deposit never replaces them) and a chest that
+//! cannot be reached leave the goods with the player, still on record as
+//! stolen; the fine and the sentence apply as usual. That is an engine choice:
+//! the CS wiki does not say what the original does without the chest.
 //!
 //! **Skyrim** (`Faction.SendPlayerToJail`): the CK's *Creating a Custom Crime Faction* has a guard's
 //! dialogue call `akSpeaker.GetCrimeFaction().SendPlayerToJail()`. The jail is the one whose exit is the
@@ -53,14 +56,14 @@ use std::sync::Arc;
 
 use byroredux_core::character::CrimeModel;
 use byroredux_core::ecs::components::GlobalTransform;
-use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+use byroredux_core::ecs::resources::ItemInstance;
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 use byroredux_plugin::esm::records::EsmIndex;
 
 use crate::cell_kind::{cell_kind_of, CellKind};
-use crate::fragment::{remove_items, PlayerMoveRequest};
+use crate::fragment::{copies_to_remove, remove_items, PlayerMoveRequest};
 use crate::guards::{bounty_of, can_pay_bounty, CURRENCY_FORM};
 use crate::obscript_ledger::{JailSentence, ObScriptLedger};
 use crate::obscript_more::PendingSleep;
@@ -74,35 +77,16 @@ pub const JAIL_MARKER_EDITOR_ID: &str = "PrisonMarker";
 /// *Jail*: "a Stolengoods container, placed in the jail interior cell").
 pub const JAIL_EVIDENCE_EDITOR_ID: &str = "StolenGoods";
 
-/// Confiscated stolen goods on their way into a jail's chest (the Oblivion path: `PayFine` / `GoToJail`).
-/// `NOT_SAVED_BY_DESIGN`: drained within the frame that queued them; the ledger's evidence is the durable
-/// record until delivered, and a load discards the queue. `Faction.SendPlayerToJail` does not use it: it
-/// deposits synchronously through [`EvidenceChestDeposit`] (#6573).
-#[derive(Debug, Default)]
-pub struct PendingEvidenceDeposits(pub Vec<EvidenceDeposit>);
-
-impl Resource for PendingEvidenceDeposits {}
-
 /// Put `count` of `item` into the placed reference `chest`, loaded or not (`chest`, `item`, `count`, and the
 /// state those copies had); `false`
 /// when the chest can be neither found nor parked. The engine installs the real one
 /// (`cell_loader::reference_state::deposit_into_reference`: parking needs the load order's FormID resolver
 /// and the persistent reference store, which this crate does not link); without one nothing is deposited and
-/// `Faction.SendPlayerToJail` takes nothing. `NOT_SAVED_BY_DESIGN`.
+/// no jail takes anything. `NOT_SAVED_BY_DESIGN`.
 #[derive(Clone, Copy)]
 pub struct EvidenceChestDeposit(pub fn(&World, u32, u32, u32, Option<&ItemInstance>) -> bool);
 
 impl Resource for EvidenceChestDeposit {}
-
-/// `count` of `item` for the chest placed as reference `chest`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EvidenceDeposit {
-    pub chest: u32,
-    pub item: u32,
-    pub count: u32,
-    /// The state these copies had on the player.
-    pub state: Option<ItemInstance>,
-}
 
 /// One jail: the marker inside the cell and the one at the exit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -215,36 +199,46 @@ fn player_of(world: &World) -> Option<EntityId> {
     crate::papyrus_demo::PapyrusPlayerEntity::get(world)
 }
 
-/// Take the stolen goods the player still holds into the evidence. Returns how
-/// many items left the inventory.
-fn confiscate_stolen_goods(world: &World, player: EntityId, chest: Option<u32>) -> u32 {
+/// Move up to `count` of `item` from the player into the chest `chest`, each copy with the state it has, and
+/// answer how many moved. A copy leaves the inventory only once the chest has taken it (#6573, #7589): with no
+/// installed seam, or a chest the load order cannot reach, the player keeps it.
+fn move_to_chest(world: &World, player: EntityId, chest: u32, item: u32, count: u32) -> u32 {
+    let Some(deposit) = world.try_resource::<EvidenceChestDeposit>().map(|seam| seam.0) else {
+        log::warn!("jail: no evidence-chest deposit is installed; {item:08X} stays with the player");
+        return 0;
+    };
+    let mut moved = 0;
+    for (copies, state) in copies_to_remove(world, player, item, count) {
+        if !deposit(world, chest, item, copies, state.as_ref()) {
+            log::warn!("jail: chest {chest:08X} cannot be reached; {item:08X} stays with the player");
+            break;
+        }
+        moved += copies;
+    }
+    // `remove_items` takes the same copies in the same order, so what leaves is what the chest took.
+    remove_items(world, player, item, moved, None);
+    moved
+}
+
+/// Move the stolen goods the player still holds into the jail's chest. What no chest takes stays with the
+/// player and stays on record as stolen.
+fn confiscate_stolen_goods(world: &World, player: EntityId, chest: Option<u32>) {
     let stolen = world.try_resource::<ObScriptLedger>().map(|ledger| ledger.stolen_goods()).unwrap_or_default();
-    let mut taken_total = 0;
+    if chest.is_none() && !stolen.is_empty() {
+        log::warn!("jail: no usable evidence chest; the stolen goods stay with the player");
+    }
     for (item, recorded) in stolen {
         let held: u32 = world
             .get::<byroredux_core::ecs::components::Inventory>(player)
             .map_or(0, |inventory| inventory.count_of(item));
-        let taken = held.min(recorded);
-        let mut removed = Vec::new();
-        if taken > 0 {
-            removed = remove_items(world, player, item, taken, None);
-            taken_total += taken;
-        }
-        // What was taken is evidence; whatever was recorded but is no longer held (sold, used,
-        // dropped) just leaves the stolen goods.
+        let due = held.min(recorded);
+        let moved = chest.map_or(0, |chest| move_to_chest(world, player, chest, item, due));
+        // What stays on record is what is still held and was not taken; whatever was recorded but is no longer
+        // held (sold, used, dropped) leaves the stolen goods.
         if let Some(mut ledger) = world.try_resource_mut::<ObScriptLedger>() {
-            if taken > 0 {
-                ledger.confiscate(item, taken);
-            }
-            ledger.forget_stolen(item);
+            ledger.set_stolen(item, due - moved);
         }
-        // What was taken goes to the jail's chest; the evidence stands until it arrives.
-        if let (Some(chest), true) = (chest, taken > 0)
-            && let Some(mut deposits) = world.try_resource_mut::<PendingEvidenceDeposits>() {
-                deposits.0.extend(removed.into_iter().map(|(count, state)| EvidenceDeposit { chest, item, count, state }));
-            }
     }
-    taken_total
 }
 
 /// `PayFineThief`: gold equal to the bounty leaves the inventory and the bounty is
@@ -411,41 +405,28 @@ pub fn send_player_to_jail(world: &World, faction: u32, guard: Option<EntityId>,
     sent
 }
 
-/// Everything the player holds, into the chest `chest`, one stack at a time: a stack leaves the inventory only
-/// once the chest has taken it. There is no ledger record on this path, so a deposit that cannot land (no
-/// installed seam, a chest the load order cannot resolve) must leave the goods with the player, never queue
-/// them (#6573). A chest that authors contents of its own is refused whole: a parked deposit replaces them.
+/// Everything the player holds, into the chest `chest`, item by item ([`move_to_chest`]). There is no record
+/// on this path, so what the chest cannot take must stay with the player (#6573). A chest that authors contents
+/// of its own is refused whole: a parked deposit replaces them.
 fn deposit_inventory(world: &World, player: EntityId, chest: u32) {
     if world.try_resource::<crate::crime_faction::CrimeFactionData>().is_some_and(|data| data.chest_is_stocked(chest)) {
         log::warn!("SendPlayerToJail: chest {chest:08X} authors contents of its own; the inventory stays with the player");
         return;
     }
-    let Some(deposit) = world.try_resource::<EvidenceChestDeposit>().map(|seam| seam.0) else {
-        log::warn!("SendPlayerToJail: no evidence-chest deposit is installed; the inventory stays with the player");
-        return;
-    };
-    let rows: Vec<byroredux_core::ecs::components::ItemStack> = world
+    let mut seen = std::collections::HashSet::new();
+    let held: Vec<(u32, u32)> = world
         .get::<byroredux_core::ecs::components::Inventory>(player)
-        .map(|inventory| inventory.items.iter().filter(|stack| stack.count > 0).copied().collect())
+        .map(|inventory| {
+            inventory
+                .items
+                .iter()
+                .filter(|stack| stack.count > 0 && seen.insert(stack.base_form_id))
+                .map(|stack| (stack.base_form_id, inventory.count_of(stack.base_form_id)))
+                .collect()
+        })
         .unwrap_or_default();
-    // Every row's state is read before anything is removed. `remove_items` takes by form, plain rows
-    // first, so the row it takes need not be the one just deposited; once every row has gone, each
-    // deposit has carried its own row's state.
-    let held: Vec<(u32, u32, Option<ItemInstance>)> = {
-        let pool = world.try_resource::<ItemInstancePool>();
-        rows.into_iter()
-            .map(|stack| {
-                let state = stack.instance.and_then(|id| pool.as_ref().and_then(|pool| pool.get(id).cloned()));
-                (stack.base_form_id, stack.count, state)
-            })
-            .collect()
-    };
-    for (item, count, state) in held {
-        if deposit(world, chest, item, count, state.as_ref()) {
-            remove_items(world, player, item, count, None);
-        } else {
-            log::warn!("SendPlayerToJail: chest {chest:08X} cannot be reached; {count} of {item:08X} stay with the player");
-        }
+    for (item, count) in held {
+        move_to_chest(world, player, chest, item, count);
     }
 }
 
@@ -511,19 +492,47 @@ fn request_move(world: &World, reference: u32) -> bool {
     }
 }
 
-/// #6706 — this subsystem's world setup, owned here instead of the crate's `register` hub.
-pub fn install(world: &mut byroredux_core::ecs::World) {
-    world.init_resource::<PendingEvidenceDeposits>();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use byroredux_core::ecs::components::{CellFormId, CellRoot, Inventory, ItemStack};
+    use byroredux_core::ecs::resources::ItemInstancePool;
 
     const BRAVIL: u32 = 0xB0;
     const ANVIL: u32 = 0xA0;
     const ARROW: u32 = 0x5678;
+
+    /// One deposit the stand-in chest took.
+    #[derive(Debug, PartialEq)]
+    struct Taken {
+        chest: u32,
+        item: u32,
+        count: u32,
+        state: Option<ItemInstance>,
+    }
+
+    /// What the stand-in chest has taken, and how many more deposits it will take: 0 is an unreachable chest.
+    struct Landed {
+        deposits: Vec<Taken>,
+        room: usize,
+    }
+    impl Default for Landed {
+        fn default() -> Self {
+            Self { deposits: Vec::new(), room: usize::MAX }
+        }
+    }
+    impl Resource for Landed {}
+
+    /// The test seam: lands the goods in `Landed` while it has room.
+    fn land(world: &World, chest: u32, item: u32, count: u32, state: Option<&ItemInstance>) -> bool {
+        let mut landed = world.resource_mut::<Landed>();
+        if landed.room == 0 {
+            return false;
+        }
+        landed.room -= 1;
+        landed.deposits.push(Taken { chest, item, count, state: state.cloned() });
+        true
+    }
 
     fn jail(cell_marker: u32, exit_marker: u32, worldspace: u32, at: [f32; 3]) -> Jail {
         Jail { cell_marker, exit_marker, exit_worldspace: worldspace, exit_position: at, evidence_chest: Some(0xC0FFEE) }
@@ -540,7 +549,8 @@ mod tests {
         world.register::<crate::cell_kind::ExteriorCell>();
         world.insert_resource(CrimeModel::OBLIVION);
         world.insert_resource(PendingSleep::default());
-        world.insert_resource(PendingEvidenceDeposits::default());
+        world.insert_resource(Landed::default());
+        world.insert_resource(EvidenceChestDeposit(land));
         world.insert_resource(PlayerMoveRequest::default());
         world.insert_resource(JailTable(Arc::new(vec![
             jail(1, 2, BRAVIL, [1000.0, 0.0, 0.0]),
@@ -615,29 +625,77 @@ mod tests {
         let ledger = world.resource::<ObScriptLedger>();
         assert_eq!(ledger.crime_gold, 0);
         assert!(ledger.stolen_goods().is_empty());
-        assert_eq!(ledger.evidence(), vec![(ARROW, 6)], "only what was actually found is evidence");
         assert_eq!(world.resource::<PlayerMoveRequest>().0, Some(2), "the exit of the nearest jail");
         assert_eq!(ledger.jail, None);
         assert_eq!(
-            world.resource::<PendingEvidenceDeposits>().0,
-            vec![EvidenceDeposit { chest: 0xC0FFEE, item: ARROW, count: 6, state: None }],
-            "the six arrows are on their way to the jail's chest"
+            world.resource::<Landed>().deposits,
+            vec![Taken { chest: 0xC0FFEE, item: ARROW, count: 6, state: None }],
+            "the six arrows are in the jail's chest when the command returns"
         );
     }
 
-    /// #7561 — confiscated goods are queued with the state they had. Plain copies are taken first.
+    /// #7561 — confiscated goods reach the chest with the state they had. Plain copies are taken first.
     #[test]
-    fn confiscated_goods_are_queued_with_their_state() {
+    fn confiscated_goods_reach_the_chest_with_their_state() {
         let (mut world, player) = world_with_player(BRAVIL, [900.0, 0.0, 0.0], 100);
         let worn = give_worn_arrows(&mut world, player, 2);
         start(&mut world, 40, &[(ARROW, 11)]);
         assert!(pay_fine(&world));
-        let arrows = EvidenceDeposit { chest: 0xC0FFEE, item: ARROW, count: 10, state: None };
-        assert_eq!(
-            world.resource::<PendingEvidenceDeposits>().0,
-            vec![arrows.clone(), EvidenceDeposit { count: 1, state: Some(worn), ..arrows }]
-        );
+        let arrows = |count, state| Taken { chest: 0xC0FFEE, item: ARROW, count, state };
+        assert_eq!(world.resource::<Landed>().deposits, vec![arrows(10, None), arrows(1, Some(worn))]);
         assert_eq!(held(&world, player, ARROW), 1, "one conditioned arrow was not stolen");
+    }
+
+    /// #7589 — a jail with no chest, a chest that cannot be reached and a host with no deposit seam take nothing:
+    /// the player keeps the goods, still on record as stolen, while the fine and the sentence go through.
+    #[test]
+    fn goods_no_chest_takes_stay_with_the_player_and_stay_stolen() {
+        type Setup = fn(&mut World);
+        let cases: [(&str, Setup); 3] = [
+            ("no chest", |world| {
+                world.insert_resource(JailTable(Arc::new(vec![Jail { evidence_chest: None, ..jail(1, 2, BRAVIL, [0.0; 3]) }])));
+            }),
+            ("unreachable chest", |world| world.resource_mut::<Landed>().room = 0),
+            ("no deposit seam", |world| {
+                world.remove_resource::<EvidenceChestDeposit>();
+            }),
+        ];
+        for (case, setup) in cases {
+            for command in [pay_fine as fn(&World) -> bool, go_to_jail] {
+                let (mut world, player) = world_with_player(BRAVIL, [0.0; 3], 100);
+                setup(&mut world);
+                start(&mut world, 40, &[(ARROW, 6), (0x9999, 3)]);
+                assert!(command(&world), "{case}: the command still runs");
+                assert_eq!(held(&world, player, ARROW), 10, "{case}");
+                assert!(world.resource::<Landed>().deposits.is_empty(), "{case}");
+                let ledger = world.resource::<ObScriptLedger>();
+                assert_eq!(ledger.stolen_goods(), vec![(ARROW, 6)], "{case}: what is no longer held leaves the record");
+                assert_eq!(ledger.crime_gold, 0, "{case}");
+            }
+        }
+    }
+
+    /// #7589 — when a chest takes only some of an item's rows, exactly those copies leave the inventory, and a
+    /// later confiscation takes the rest.
+    #[test]
+    fn only_the_copies_the_chest_took_leave_and_a_later_arrest_takes_the_rest() {
+        let (mut world, player) = world_with_player(BRAVIL, [0.0; 3], 100);
+        let worn = give_worn_arrows(&mut world, player, 2);
+        start(&mut world, 40, &[(ARROW, 12)]);
+        world.resource_mut::<Landed>().room = 1;
+        assert!(pay_fine(&world));
+        assert_eq!(held(&world, player, ARROW), 2, "the plain ten left; the worn two stay");
+        let row = world.get::<Inventory>(player).unwrap().items[0];
+        assert_eq!(row.instance.and_then(|id| world.resource::<ItemInstancePool>().get(id).cloned()), Some(worn.clone()));
+        assert_eq!(world.resource::<ObScriptLedger>().stolen_goods(), vec![(ARROW, 2)]);
+
+        world.resource_mut::<Landed>().room = usize::MAX;
+        world.resource_mut::<ObScriptLedger>().crime_gold = 40;
+        assert!(pay_fine(&world));
+        assert_eq!(held(&world, player, ARROW), 0);
+        assert_eq!(world.resource::<Landed>().deposits.last(), Some(&Taken { chest: 0xC0FFEE, item: ARROW, count: 2, state: Some(worn) }));
+        assert!(world.resource::<ObScriptLedger>().stolen_goods().is_empty());
+        assert_eq!(world.resource::<ItemInstancePool>().live_count(), 0);
     }
 
     #[test]
@@ -733,31 +791,8 @@ mod tests {
             WHITERUN,
             byroredux_plugin::esm::records::FactionCrime { exterior_jail_marker: 2, player_inventory_container: CHEST, ..Default::default() },
         )])));
-        world.insert_resource(Landed::default());
-        world.insert_resource(EvidenceChestDeposit(land));
         let guard = world.spawn();
         (world, player, guard)
-    }
-
-    /// What the stand-in chest has taken, and whether it takes anything (`reachable`).
-    struct Landed {
-        deposits: Vec<EvidenceDeposit>,
-        reachable: bool,
-    }
-    impl Default for Landed {
-        fn default() -> Self {
-            Self { deposits: Vec::new(), reachable: true }
-        }
-    }
-    impl Resource for Landed {}
-
-    /// The test seam: lands the goods in `Landed` unless the chest is unreachable.
-    fn land(world: &World, chest: u32, item: u32, count: u32, state: Option<&ItemInstance>) -> bool {
-        let mut landed = world.resource_mut::<Landed>();
-        if landed.reachable {
-            landed.deposits.push(EvidenceDeposit { chest, item, count, state: state.cloned() });
-        }
-        landed.reachable
     }
 
     /// The markers on entities plus the events a collision queued instead (one marker per entity).
@@ -786,7 +821,6 @@ mod tests {
         let landed = world.resource::<Landed>();
         assert_eq!(landed.deposits.len(), 2, "both stacks reached the chest");
         assert!(landed.deposits.iter().all(|d| d.chest == CHEST));
-        assert!(world.resource::<PendingEvidenceDeposits>().0.is_empty(), "nothing waits in a one-frame queue");
         let events = raised(&world);
         assert!(events.iter().any(|e| e.mnemonic == *b"ARRT" && e.reference_1 == guard && e.reference_2 == Some(player)));
         assert!(events.iter().any(|e| e.mnemonic == *b"JAIL" && e.reference_1 == guard));
@@ -802,7 +836,7 @@ mod tests {
         worn
     }
 
-    /// #7561 — each row reaches the chest with its own state, although removal by form takes the plain row first.
+    /// #7561 — each row reaches the chest with its own state, in the order removal takes them: plain first.
     #[test]
     fn a_real_jail_deposits_each_rows_state() {
         let (mut world, player, guard) = skyrim_world();
@@ -815,7 +849,7 @@ mod tests {
             .filter(|deposit| deposit.item == ARROW)
             .map(|deposit| (deposit.count, deposit.state.clone()))
             .collect();
-        assert_eq!(arrows, vec![(2, Some(worn)), (10, None)]);
+        assert_eq!(arrows, vec![(10, None), (2, Some(worn))]);
         assert_eq!(held(&world, player, ARROW), 0);
         assert_eq!(world.resource::<ItemInstancePool>().live_count(), 0, "the player's slot is freed");
     }
@@ -840,12 +874,11 @@ mod tests {
     #[test]
     fn an_unreachable_chest_takes_nothing_from_the_player() {
         let (world, player, guard) = skyrim_world();
-        world.resource_mut::<Landed>().reachable = false;
+        world.resource_mut::<Landed>().room = 0;
         assert!(send_player_to_jail(&world, WHITERUN, Some(guard), true, true), "the player is still jailed");
         assert_eq!(held(&world, player, ARROW), 10);
         assert_eq!(held(&world, player, CURRENCY_FORM), 100);
         assert!(world.resource::<Landed>().deposits.is_empty());
-        assert!(world.resource::<PendingEvidenceDeposits>().0.is_empty(), "no deferred deposit to lose");
     }
 
     /// #6573 — with no deposit seam installed (a host that cannot park goods) nothing is taken either.

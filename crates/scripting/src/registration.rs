@@ -44,7 +44,6 @@ pub fn register(world: &mut World) {
     crate::obscript_state::install(world);
     crate::obscript_ledger::install(world);
     crate::crime_knowledge::install(world);
-    jail::install(world);
     crate::challenges::install(world);
     crate::obscript_more::install(world);
     crate::magic_effects::install(world);
@@ -180,14 +179,14 @@ mod tests {
     /// `PendingStreamMusic`, +1 for MUS-SCR-004's `CellMusicTypes`, +1 for GUI-EVT-001's
     /// `MenuEventRegistrations`, +1 for M48 #6667's `PapyrusMessageAnswers`, +3 for Oblivion skill-use
     /// leveling's `PendingSkillUse`, `SkillUseClasses`, `SleepCompletions`, +1 for #7291's
-    /// `AmbientPackageRequestsSeen`, +1 for LMC-UI-002 slice 4's `McmHelperStore`, +1 for slice 5's `ExternalEventRegistrations`, +2 for the extenders' `InputEventRegistrations` and `HeldKeys`, +2 for SKSE's `ModEventRegistrations` and `VmModEventInbox`, +1 for the `ModEvent` builders' `VmModEventBuilders`); the list is
+    /// `AmbientPackageRequestsSeen`, +1 for LMC-UI-002 slice 4's `McmHelperStore`, +1 for slice 5's `ExternalEventRegistrations`, +2 for the extenders' `InputEventRegistrations` and `HeldKeys`, +2 for SKSE's `ModEventRegistrations` and `VmModEventInbox`, +1 for the `ModEvent` builders' `VmModEventBuilders`, -1 for #7589's removal of the evidence-deposit queue); the list is
     /// the types it used to initialise by hand, plus `PendingMusicTypes`, so a dropped install fails by name rather
     /// than by count alone.
     #[test]
     fn register_installs_the_same_resource_set() {
         let mut world = World::new();
         register(&mut world);
-        assert_eq!(world.resource_count(), 162, "the resource set `register` installs changed");
+        assert_eq!(world.resource_count(), 161, "the resource set `register` installs changed");
 
         macro_rules! present {
             ($($ty:path),+ $(,)?) => {$(
@@ -224,7 +223,6 @@ mod tests {
         crate::projectile_requests::PendingProjectileLaunches,
         crate::sound_requests::PendingSoundPlays,
         crate::trap_hit_requests::PendingTrapHits,
-        crate::jail::PendingEvidenceDeposits,
         crate::weather_state::CurrentWeather,
         crate::weather_state::WeatherClassifications,
         crate::fragment::AnimationEventRegistrations,

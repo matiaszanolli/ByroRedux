@@ -1799,12 +1799,11 @@ mod tests {
         assert!(!deposit_into_reference(&world, 0x0009_9999, 0xAAAA, 1, None));
     }
 
-    /// #7561 — confiscated goods keep their state in the chest, whether the delivery system reaches a parked or
-    /// a resident one, and a plain deposit does not fold into a row that carries state.
+    /// #7561 — confiscated goods keep their state in a parked and in a resident chest, and a plain deposit does
+    /// not fold into a row that carries state.
     #[test]
     fn deposited_goods_keep_their_state_in_a_parked_and_a_resident_chest() {
         use super::super::load_order::{GlobalFormIdResolver, LoadOrder};
-        use byroredux_scripting::jail::{EvidenceDeposit, PendingEvidenceDeposits};
         const CHEST: u32 = 0x0003_0001;
         let mut world = world();
         world.register::<Inventory>();
@@ -1828,9 +1827,8 @@ mod tests {
         assert!(restore(&mut world, chest));
         assert_eq!(held(&world, chest), vec![(1, Some(worn.clone())), (5, None)]);
 
-        // Resident, through the delivery system.
-        world.insert_resource(PendingEvidenceDeposits(vec![EvidenceDeposit { chest: CHEST, item: 0xAAAA, count: 1, state: Some(worn.clone()) }]));
-        crate::crime::evidence_deposit_system(&world, 0.0);
+        // Resident.
+        assert!(deposit_into_reference(&world, CHEST, 0xAAAA, 1, Some(&worn)));
         assert_eq!(held(&world, chest), vec![(1, Some(worn.clone())), (5, None), (1, Some(worn.clone()))]);
         assert_eq!(world.resource::<ItemInstancePool>().live_count(), 2, "each row has its own slot");
     }
