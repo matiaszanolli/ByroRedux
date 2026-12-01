@@ -274,6 +274,15 @@ pub(crate) fn actor_would_attack(world: &World, perceiver: EntityId, target: Ent
     attacks(&disposition, standing, from.distance(to))
 }
 
+/// Whether the player is a threat to `actor` (#7692): `actor` would attack them by the ambient rules, or its
+/// factions hold the player's as enemies. [`actor_would_attack`] answers from the *perceiver's* side, and the
+/// player has no `CombatDisposition`, so asked the other way round it is always `false`: this asks it from
+/// the actor's. The standing arm covers a Cowardly actor, which never attacks ([`attacks`]) but still has
+/// something to run from.
+pub(crate) fn player_threatens(world: &World, actor: EntityId, player: EntityId) -> bool {
+    actor_would_attack(world, actor, player) || standing_between(world, actor, player) == Some(Standing::Enemy)
+}
+
 /// How `perceiver`'s factions regard `target`'s, with the script overrides and the load order's
 /// authored relations applied ([`standing`]). `None` without a load-order identity to name the
 /// factions by.
@@ -1215,6 +1224,45 @@ mod tests {
         world.insert(guard, GlobalTransform::new(Vec3::new(0.0, 0.0, 200.0), Default::default(), 1.0));
         run_once(&world);
         assert_eq!(world.get::<AiCombatState>(ambusher).map(|s| s.target), Some(guard));
+    }
+
+    /// #7692 — `ForceFlee` finds the player as a threat. The player has no `CombatDisposition`, so the search
+    /// asked "would the player attack this actor?" and never got a yes: an NPC told to run from a hostile
+    /// player stood still. It now asks from the actor's side, which also covers a Cowardly actor.
+    #[test]
+    fn force_flee_runs_from_a_hostile_player_and_only_a_hostile_one() {
+        use byroredux_scripting::obscript_more::FleeRequest;
+        let build = |faction: u32, ai: ActorAiData| {
+            let mut world = fixture();
+            byroredux_scripting::register(&mut world);
+            world.register::<ActorVitals>();
+            world.register::<GlobalTransform>();
+            world.register::<super::super::flee::FleeState>();
+            let actor = spawn_actor(&mut world, Vec3::ZERO, faction, Some(ai));
+            let player = spawn_actor(&mut world, Vec3::new(0.0, 0.0, 400.0), PLAYER_FACTION, None);
+            world.insert(actor, ActorVitals { health: 100 });
+            world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+            world.resource_mut::<FactionRelations>().set_reaction(form(GUARDS), form(PLAYER_FACTION), CombatReaction::Enemy);
+            world.insert(actor, FleeRequest);
+            (world, actor, player)
+        };
+        let run = |world: &World| super::super::flee::flee_system(world, 0.0);
+
+        // Hostile faction, an Aggressive actor: the player is its enemy, so it runs from them.
+        let (world, actor, player) = build(GUARDS, disposition(Aggression::Aggressive));
+        run(&world);
+        assert_eq!(world.get::<super::super::flee::FleeState>(actor).map(|s| s.threat), Some(player));
+
+        // A Cowardly actor never attacks, but the player is still its enemy.
+        let coward = ActorAiData { confidence: Confidence::Cowardly, ..disposition(Aggression::Aggressive) };
+        let (world, actor, player) = build(GUARDS, coward);
+        run(&world);
+        assert_eq!(world.get::<super::super::flee::FleeState>(actor).map(|s| s.threat), Some(player));
+
+        // A friendly player is nothing to run from: the request finds no threat and the actor stays.
+        let (world, actor, _) = build(BANDITS, disposition(Aggression::Aggressive));
+        run(&world);
+        assert!(!world.has::<super::super::flee::FleeState>(actor));
     }
 
     /// #5017 — a dormant "Starts Unconscious" sentry detects but cannot

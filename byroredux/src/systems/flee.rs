@@ -63,6 +63,8 @@ pub(crate) fn range(world: &World) -> f32 {
 
 /// The nearest actor within `range` that fights `actor` or would attack it, and that `actor` is aware
 /// of (M65, SNK-USE-009): the player at the fleeing actor's level Seen, anyone else by the sight test (Q7).
+/// The player has no disposition to attack with, so they are a threat when `actor`'s own side holds them
+/// one ([`player_threatens`](super::faction_hostility::player_threatens), #7692).
 fn nearest_threat(world: &World, actor: EntityId, at: Vec3, range: f32) -> Option<EntityId> {
     let candidates: Vec<EntityId> = world.query::<byroredux_core::ecs::components::ActorVitals>()?.iter().map(|(entity, _)| entity).collect();
     let player = crate::systems::PlayerEntity::get(world);
@@ -74,7 +76,11 @@ fn nearest_threat(world: &World, actor: EntityId, at: Vec3, range: f32) -> Optio
         .filter(|&(other, distance)| {
             distance <= range
                 && (world.get::<AiCombatState>(other).is_some_and(|state| state.target == actor)
-                    || crate::systems::actor_would_attack(world, other, actor))
+                    || if Some(other) == player {
+                        super::faction_hostility::player_threatens(world, actor, other)
+                    } else {
+                        crate::systems::actor_would_attack(world, other, actor)
+                    })
                 && crate::detection::detects(world, actor, other)
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
