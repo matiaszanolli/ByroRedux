@@ -1078,7 +1078,7 @@ impl DeferredFragmentEffects {
                     DeferredCinematicPresentationEffect::ShowAppearanceMenu(mode) => u32::from(*mode),
                     _ => 0,
                 };
-                menus.0.push(crate::obscript_more::MenuRequest { menu, code: None, function: Some("ShowRaceMenu"), form, fallback });
+                menus.0.push(crate::obscript_more::MenuRequest { menu, code: None, function: Some("ShowRaceMenu"), form, fallback, source: 0 });
             }
         }
         drain_into_resource::<crate::CinematicPresentationState, _>(world, &mut self.cinematic_presentation, |state, effect| {

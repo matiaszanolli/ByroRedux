@@ -52,8 +52,10 @@ pub struct RcctRecord {
     pub form_id: u32,
     pub editor_id: String,
     pub full_name: String,
-    /// `DATA` — set on a sub-category (a grouping inside a menu), clear on a base category (a menu).
-    pub is_sub_category: bool,
+    /// `DATA`, raw. xEdit names it "Subcategory" and shows a boolean, but the master authors `0x00`, `0x01`,
+    /// `0x3c`, `0x6b`, `0xfe` and `0xff` (a base menu holds `0x3c`, `0x00` and `0xfe`), so it does not tell a
+    /// menu from a group: a category is a menu when some recipe names it as its category.
+    pub data: u8,
 }
 
 pub fn parse_rcct(form_id: u32, subs: &[SubRecord]) -> RcctRecord {
@@ -62,7 +64,7 @@ pub fn parse_rcct(form_id: u32, subs: &[SubRecord]) -> RcctRecord {
         form_id,
         editor_id: common.editor_id,
         full_name: common.full_name,
-        is_sub_category: subs.iter().any(|sub| &sub.sub_type == b"DATA" && sub.data.first().is_some_and(|&flag| flag != 0)),
+        data: subs.iter().find(|sub| &sub.sub_type == b"DATA").and_then(|sub| sub.data.first().copied()).unwrap_or(0),
     }
 }
 
@@ -154,10 +156,11 @@ mod tests {
         assert_eq!(recipe.outputs, vec![(0xB1, 2)]);
     }
 
+    /// The raw `DATA` byte is kept as authored; it is not a menu flag.
     #[test]
-    fn a_category_says_whether_it_groups_a_menu() {
-        let base = parse_rcct(1, &[sub(b"EDID", b"CampfireRecipes\0".to_vec()), sub(b"DATA", vec![0])]);
-        let group = parse_rcct(2, &[sub(b"EDID", b"FoodSubRecipes\0".to_vec()), sub(b"DATA", vec![1])]);
-        assert!(!base.is_sub_category && group.is_sub_category);
+    fn a_category_keeps_its_raw_data_byte() {
+        let reload = parse_rcct(1, &[sub(b"EDID", b"ReloadingBenchRecipes\0".to_vec()), sub(b"DATA", vec![0x3c])]);
+        assert_eq!((reload.editor_id.as_str(), reload.data), ("ReloadingBenchRecipes", 0x3c));
+        assert_eq!(parse_rcct(2, &[sub(b"EDID", b"X\0".to_vec())]).data, 0, "absent reads as zero");
     }
 }

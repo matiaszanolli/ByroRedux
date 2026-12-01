@@ -449,7 +449,7 @@ mod race_menu_tests {
         let mut world = World::new();
         world.insert_resource(MenuRegistry::new(game));
         world.insert_resource(ChargenSession::default());
-        world.insert_resource(PendingMenus(vec![MenuRequest { menu: "race", code: None, function: Some("ShowRaceMenu"), form: 0, fallback: None }]));
+        world.insert_resource(PendingMenus(vec![MenuRequest { menu: "race", code: None, function: Some("ShowRaceMenu"), form: 0, fallback: None, source: 0 }]));
         crate::systems::script_requests::script_ui_request_system(&world, 0.0);
         world
     }

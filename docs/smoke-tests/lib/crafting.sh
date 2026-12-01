@@ -18,7 +18,7 @@
 #   crafting_require_phase "Phase 1 (#7656)"            # SKIP 77 until CRAFT_PHASE_LANDED=1
 #   crafting_boot --game fnv …                           # build, free-port check, launch, wait for hold
 #   crafting_goto_bench 00171B9B                         # walk to the pinned bench reference
-#   crafting_cmd "craft list" "$LOG_DIR/list.log"
+#   crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/list.log"   # `craft at <ref>` names the pinned bench
 
 # SMOKE_HEADLESS and smoke_stop_engine / smoke_require_free_port (#7631).
 # shellcheck source=fixture.sh
@@ -114,6 +114,8 @@ crafting_goto_bench() {
     crafting_cmd "cam.pos $(sed -E 's/.* at \(([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\).*/\1 \2 \3/' <<<"$line")" \
         "$LOG_DIR/move-$1.log" || crafting_fail "cam.pos unavailable"
     sleep 3
+    # Every later `craft` names this reference (`craft at <ref> …`): a bench 240 units away may be nearer.
+    CRAFT_AT="$1"
 }
 
 crafting_player() {
@@ -145,7 +147,7 @@ crafting_make_expect() {
     for pair in "$@"; do
         before["${pair%%:*}"]="$(crafting_count "${pair%%:*}")"
     done
-    crafting_cmd "craft make $recipe" "$LOG_DIR/make-$recipe.log" || crafting_fail "craft unavailable"
+    crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }make $recipe" "$LOG_DIR/make-$recipe.log" || crafting_fail "craft unavailable"
     crafting_expect "$LOG_DIR/make-$recipe.log" "Crafted" "$label was refused"
     for pair in "$@"; do
         form="${pair%%:*}"
@@ -163,7 +165,7 @@ crafting_refuse_expect() {
     for form in "$@"; do
         before["$form"]="$(crafting_count "$form")"
     done
-    crafting_cmd "craft make $recipe" "$LOG_DIR/refuse-$recipe.log" || crafting_fail "craft unavailable"
+    crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }make $recipe" "$LOG_DIR/refuse-$recipe.log" || crafting_fail "craft unavailable"
     if grep -Fq "Crafted" "$LOG_DIR/refuse-$recipe.log"; then
         crafting_fail "$label should be refused: $(sed -n '1,4p' "$LOG_DIR/refuse-$recipe.log")"
     fi

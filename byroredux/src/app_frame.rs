@@ -1153,11 +1153,11 @@ impl App {
     /// M43 — a bench the player activated: the crafting page replaces any open page (ending an open
     /// conversation, as the Inventory key does).
     fn present_crafting_menu(&mut self) {
-        let Some(bench) = crate::crafting::take_crafting_request(&self.world) else {
+        let Some(station) = crate::crafting::take_crafting_request(&self.world) else {
             return;
         };
         self.leave_open_dialogue();
-        match crate::crafting::begin_crafting(&self.world, bench) {
+        match crate::crafting::begin_crafting(&self.world, station) {
             Ok(()) => {
                 if let Some(ui) = self.debug_ui.as_mut() {
                     ui.open_crafting_menu();

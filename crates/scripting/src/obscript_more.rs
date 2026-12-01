@@ -105,12 +105,20 @@ pub struct MenuRequest {
     /// Why the request has no surface (Fallout 4's appearance modes: no appearance editor until
     /// the slider milestone); `Some` means the request is reported only.
     pub fallback: Option<&'static str>,
+    /// The FormID of the script owner that asked (a bench reference running `OnActivate`), `0` when none:
+    /// the recipe menu opens at the reference whose script called `ShowRecipeMenu`.
+    pub source: u32,
 }
 
 impl MenuRequest {
     /// A menu request with its code, for the UI to show.
     pub fn coded(menu: &'static str, code: Option<u32>, form: u32) -> Self {
-        Self { menu, code, function: None, form, fallback: None }
+        Self { menu, code, function: None, form, fallback: None, source: 0 }
+    }
+
+    /// The same request, asked by the script owner `source`.
+    pub fn asked_by(self, source: u32) -> Self {
+        Self { source, ..self }
     }
 }
 

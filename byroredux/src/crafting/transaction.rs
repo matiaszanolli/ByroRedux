@@ -450,7 +450,7 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Fingerprint {
     generation: u64,
-    bench: EntityId,
+    station: Station,
     player: EntityId,
     /// A digest of the player's inventory, actor values, perks, quest state and globals.
     state: u64,
@@ -489,14 +489,14 @@ fn digest(world: &World, player: EntityId) -> u64 {
 /// The page's snapshot for `bench`, rebuilt only when what its recipes read has changed.
 pub(super) fn cached_snapshot(
     world: &World,
-    bench: EntityId,
+    station: Station,
     build: impl FnOnce() -> byroredux_native_ui::CraftingSnapshot,
 ) -> byroredux_native_ui::CraftingSnapshot {
     let Some(player) = PlayerEntity::get(world) else {
         return build();
     };
     let generation = world.try_resource::<CraftingSession>().map_or(0, |session| session.generation);
-    let now = Fingerprint { generation, bench, player, state: digest(world, player) };
+    let now = Fingerprint { generation, station, player, state: digest(world, player) };
     if let Some(session) = world.try_resource::<CraftingSession>()
         && let Some((fingerprint, snapshot)) = &session.cache
         && *fingerprint == now

@@ -186,7 +186,7 @@ impl ConsoleCommand for CraftCommand {
     }
 
     fn description(&self) -> &str {
-        "Craft at the nearest workbench: craft list | craft open | craft make <recipe_form_hex> | craft bench [samples] | craft benches"
+        "Craft at the nearest workbench: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> | bench [samples]; craft benches"
     }
 
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
@@ -216,7 +216,20 @@ impl ConsoleCommand for CraftCommand {
             }));
             return CommandOutput::lines(lines);
         }
-        let Some(bench) = crate::crafting::nearest_bench(world) else {
+        // `craft at <reference> list|make|open|bench`: the bench is that placed reference, not the nearest one.
+        let chosen = if parts.peek() == Some(&"at") {
+            parts.next();
+            let Some(reference) = parts.next().and_then(parse_console_form_id) else {
+                return CommandOutput::error("usage: craft at <bench_reference_hex> list | open | make <recipe_form_hex> | bench [samples]");
+            };
+            match crate::crafting::loaded_benches(world).into_iter().find(|bench| bench.reference == reference && bench.enabled) {
+                Some(bench) => Some(bench.entity),
+                None => return CommandOutput::error(format!("craft: no enabled bench loaded for reference {reference:08X}")),
+            }
+        } else {
+            None
+        };
+        let Some(bench) = chosen.or_else(|| crate::crafting::nearest_bench(world)) else {
             return CommandOutput::error("craft: no workbench is loaded");
         };
         match parts.next() {
@@ -245,7 +258,7 @@ impl ConsoleCommand for CraftCommand {
             // The menu's CPU time: cold station query plus snapshot builds, timed (PRD §8, Q4).
             Some("bench") => {
                 let samples = parts.next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1000);
-                match crate::crafting::measure(world, bench, samples) {
+                match crate::crafting::measure(world, crate::crafting::Station::at(bench), samples) {
                     Some(m) => CommandOutput::lines(vec![
                         format!(
                             "craft bench: {} recipe(s) listed from a catalog of {}, {} evaluation(s) per query, {} catalog build(s)",
@@ -273,7 +286,7 @@ impl ConsoleCommand for CraftCommand {
                     Err(reason) => CommandOutput::error(format!("craft: {reason}")),
                 }
             }
-            _ => CommandOutput::error("usage: craft list | craft open | craft make <recipe_form_hex> | craft bench [samples] | craft benches"),
+            _ => CommandOutput::error("usage: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> | bench [samples]; craft benches"),
         }
     }
 }

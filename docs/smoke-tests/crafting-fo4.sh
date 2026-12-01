@@ -35,7 +35,7 @@ give() { crafting_cmd "inv.add 0x$1 $2" "$LOG_DIR/add-$1.log" || crafting_fail "
 # 1. The stove: the authored output count.
 crafting_goto_bench 00070038
 give 0009DCC4 3; give 000330F8 3; give 00033102 3; give 000366C0 1
-crafting_cmd "craft list" "$LOG_DIR/stove.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/stove.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/stove.log" "000657FD " "the stove does not list co_food_VegetableStarch"
 crafting_make_expect 000657FD "the vegetable starch" 0009DCC4:-3 000330F8:-3 00033102:-3 000366C0:-1 000657FE:1
 
@@ -43,7 +43,7 @@ crafting_make_expect 000657FD "the vegetable starch" 0009DCC4:-3 000330F8:-3 000
 crafting_goto_bench 001AB76D
 give 00004822 1
 give 000731A4 6; give 00069081 4; give 001BF732 3; give 001BF72E 3; give 0006907E 4
-crafting_cmd "craft list" "$LOG_DIR/weapons.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/weapons.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/weapons.log" "0014FC8F " "the weapons workbench does not offer the 10mm receiver"
 crafting_make_expect 0014FC8F "the 10mm receiver" 000731A4:-6 00069081:-4 001BF732:-3 001BF72E:-3 0006907E:-4 00004822:0
 
@@ -51,7 +51,7 @@ crafting_make_expect 0014FC8F "the 10mm receiver" 000731A4:-6 00069081:-4 001BF7
 crafting_goto_bench 001A0BE0
 give 0007B9C6 1
 give 000AEC60 4; give 001BF72E 3; give 00106D98 3; give 000AEC61 4
-crafting_cmd "craft list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/armor.log" "00194436 " "the armor workbench does not offer the leather lining"
 crafting_make_expect 00194436 "the leather lining" 000AEC60:-4 001BF72E:-3 00106D98:-3 000AEC61:-4 0007B9C6:0
 

@@ -33,7 +33,7 @@ crafting_player
 crafting_goto_bench 000BB001
 
 # 1. No note: nothing for the Railway Rifle.
-crafting_cmd "craft list" "$LOG_DIR/no-note.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/no-note.log" || crafting_fail "craft unavailable"
 if grep -Fq "Railway Rifle" "$LOG_DIR/no-note.log"; then
     crafting_fail "the Railway Rifle is offered without its note: $(sed -n '1,12p' "$LOG_DIR/no-note.log")"
 fi
@@ -46,7 +46,7 @@ crafting_cmd "cond $PLAYER GetHasNote 0x00033BCA" "$LOG_DIR/note.log" || craftin
 crafting_expect "$LOG_DIR/note.log" "= 1" "picking up the schematic did not teach SchematicsRailwayRifleNote"
 
 # 3. The branch as a recipe: exact inputs, one rifle.
-crafting_cmd "craft list" "$LOG_DIR/list.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/list.log" || crafting_fail "craft unavailable"
 RECIPE="$(crafting_recipe_id "$LOG_DIR/list.log" "Railway Rifle")"
 crafting_refuse_expect "$RECIPE" "the Railway Rifle without components" "${INPUTS[@]}" 00004348
 for form in "${INPUTS[@]}"; do

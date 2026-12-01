@@ -33,13 +33,13 @@ crafting_player
 crafting_goto_bench 00084D79
 crafting_cmd "inv.add 0x000057C7 1" "$LOG_DIR/add-iron.log" || crafting_fail "inv.add unavailable"
 crafting_cmd "inv.add 0x000057D6 1" "$LOG_DIR/add-aluminum.log" || crafting_fail "inv.add unavailable"
-crafting_cmd "craft list" "$LOG_DIR/industrial.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/industrial.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/industrial.log" "002457C1 " "the industrial workbench does not list co_mfg_Tier01_AdaptiveFrame"
 crafting_make_expect 002457C1 "the adaptive frame" 000057C7:-1 000057D6:-1 00246B6A:1
 
 # 2. The research gate: the backpack modification is locked until its project completes.
 crafting_goto_bench 00094957
-crafting_cmd "craft list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
 if grep -Eq '^001CB593 ' "$LOG_DIR/armor.log"; then
     crafting_fail "co_mod_Backpack_Slot02_Medic is offered before its research: $(sed -n '1,12p' "$LOG_DIR/armor.log")"
 fi

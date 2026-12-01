@@ -721,6 +721,19 @@ fn show_map_adds_the_marker_and_opens_no_menu() {
     assert!(world.try_resource::<PendingMenus>().is_none_or(|menus| menus.0.is_empty()), "no menu request");
 }
 
+/// `ShowRecipeMenu <category>` queues the recipe menu for that category and records the script owner that asked,
+/// so the crafting page opens at the bench whose script ran (CRFT-GATE-001).
+#[test]
+fn show_recipe_menu_names_its_category_and_the_asking_script_owner() {
+    const CATEGORY: u32 = 0x0001_5361;
+    const BENCH_REF: u32 = 0x0017_1B9A;
+    let (world, ..) = world(GameKind::Fallout3NV);
+    let asking = Context { owner: BENCH_REF, ..ctx(None) };
+    assert!(is_done(&run(&world, 0x1250, &refs(&[CATEGORY]), &asking)));
+    let request = world.try_resource::<PendingMenus>().unwrap().0.last().cloned().unwrap();
+    assert_eq!((request.menu, request.code, request.form, request.source), ("recipes", Some(1077), CATEGORY, BENCH_REF));
+}
+
 #[test]
 fn the_character_creation_commands_queue_their_screens_with_their_points() {
     let (world, ..) = world(GameKind::Fallout3NV);

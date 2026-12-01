@@ -199,8 +199,14 @@ condition the player fails hides the recipe, and a skill, level or material
 shortfall lists it and blocks the craft, spending nothing. A recipe with a NULL
 category is in no menu and is not translated. A committed New Vegas craft
 raises the `Items Crafted` misc stat by one, the interim rule of
-[corpus §6](crafting-corpus.md#6-per-title-reward-table). Opening the page from
-a bench (`ShowRecipeMenu`, furniture activation) is the next slice.
+[corpus §6](crafting-corpus.md#6-per-title-reward-table). The page opens from the bench's own
+script: `ShowRecipeMenu <category>` queues a recipe-menu request that carries the
+script owner, and the engine opens the crafting page at that reference with that
+category, so a bench a script gates (the tutorial campfire) behaves as authored.
+For the diagnostic path an activator whose script names a recipe menu is a
+station too, so `craft list` and `craft make` find it (`craft at <reference> …`
+names one when several are in reach). A menu is a category some recipe names as
+its category; the `RCCT` `DATA` byte does not say so.
 
 **Material sources** are an ordered list the translator attaches to a
 station: the actor's inventory for every title; Fallout 4 adds the settlement

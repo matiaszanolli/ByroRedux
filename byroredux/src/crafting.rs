@@ -96,8 +96,6 @@ impl Station {
         Self { bench, category: None }
     }
 
-    // The `ShowRecipeMenu` route (Phase 1 slice 2b) is the production caller.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn in_category(bench: EntityId, category: u32) -> Self {
         Self { bench, category: Some(category) }
     }
@@ -118,6 +116,11 @@ pub(crate) struct CraftingBook {
     by_keyword: Arc<HashMap<u32, Vec<u32>>>,
     /// What the book was built from, so an unchanged load order reuses it (CRFT-UI-008).
     source: u64,
+    /// New Vegas: the activator bases whose script opens a recipe category (`ShowRecipeMenu <category>`),
+    /// so the diagnostic path finds a bench the way an activation would.
+    bench_categories: Arc<HashMap<u32, u32>>,
+    /// New Vegas: the base recipe categories, by name for the page's heading.
+    category_names: Arc<HashMap<u32, String>>,
     bench_keywords: Arc<HashMap<u32, Vec<u32>>>,
     /// Furniture bases that carry a keyword some recipe is crafted at.
     bench_bases: Arc<std::collections::HashSet<u32>>,
@@ -165,6 +168,45 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         name: Some(rcpe.full_name.clone()).filter(|name| !name.is_empty()),
         stat: Some("Items Crafted"),
     })
+}
+
+/// The recipe menus: the categories some recipe names as its category (an `RCCT`'s own `DATA` does not tell a
+/// menu from a group, see `RcctRecord`).
+fn menu_categories(index: &EsmIndex) -> std::collections::HashSet<u32> {
+    index.recipe_records.values().map(|recipe| recipe.category).filter(|&category| category != 0).collect()
+}
+
+/// The activator bases whose script names a recipe category it opens (`player.ShowRecipeMenu WorkbenchRecipes`):
+/// the script's object references that are recipe menus. A script that names none is no bench.
+fn category_benches(index: &EsmIndex) -> HashMap<u32, u32> {
+    let menus = menu_categories(index);
+    index
+        .activators
+        .values()
+        .filter(|activator| activator.script_form_id != 0)
+        .filter_map(|activator| {
+            let script = index.scripts.get(&activator.script_form_id)?;
+            let category = script.refs.iter().find_map(|reference| match reference {
+                byroredux_plugin::esm::records::ScriptRef::Object(form) if menus.contains(form) => Some(*form),
+                _ => None,
+            })?;
+            Some((activator.form_id, category))
+        })
+        .collect()
+}
+
+/// The base categories' menu names: the record's `FULL`, else its editor id read as words.
+fn category_names(index: &EsmIndex) -> HashMap<u32, String> {
+    let menus = menu_categories(index);
+    index
+        .recipe_categories
+        .values()
+        .filter(|category| menus.contains(&category.form_id))
+        .map(|category| {
+            let name = if category.full_name.is_empty() { bench_display_name(&category.editor_id) } else { category.full_name.clone() };
+            (category.form_id, name)
+        })
+        .collect()
 }
 
 impl Resource for CraftingBook {}
@@ -215,6 +257,8 @@ impl CraftingBook {
             recipes: Arc::new(recipes),
             by_keyword: Arc::new(by_keyword),
             source: source_digest(index),
+            bench_categories: Arc::new(category_benches(index)),
+            category_names: Arc::new(category_names(index)),
             bench_keywords: Arc::new(bench_keywords),
             bench_bases: Arc::new(bench_bases),
             forge_keywords: Arc::new(forge_keywords),
@@ -240,8 +284,24 @@ impl CraftingBook {
     fn selectors(&self, world: &World, station: Station) -> Vec<u32> {
         match station.category {
             Some(category) => vec![category],
-            None => base_of(world, station.bench).and_then(|base| self.bench_keywords.get(&base).cloned()).unwrap_or_default(),
+            None => base_of(world, station.bench)
+                .map(|base| {
+                    let mut selectors = self.bench_keywords.get(&base).cloned().unwrap_or_default();
+                    selectors.extend(self.bench_categories.get(&base));
+                    selectors
+                })
+                .unwrap_or_default(),
         }
+    }
+
+    /// Whether `category` is a recipe menu some recipe is listed under.
+    pub(crate) fn is_category(&self, category: u32) -> bool {
+        self.category_names.contains_key(&category)
+    }
+
+    /// Whether a base is a station: a furniture with a recipe keyword, or an activator that opens a category.
+    pub(crate) fn is_station_base(&self, base: u32) -> bool {
+        self.bench_bases.contains(&base) || self.bench_categories.contains_key(&base)
     }
 
     /// The recipe with this form id (the recipes are sorted by it).
@@ -286,6 +346,12 @@ fn source_digest(index: &EsmIndex) -> u64 {
             &rcpe.full_name,
             format!("{:?}", rcpe.conditions),
         )));
+    }
+    for (base, category) in category_benches(index) {
+        total = total.wrapping_add(one((base, category)));
+    }
+    for category in index.recipe_categories.values() {
+        total = total.wrapping_add(one((category.form_id, &category.full_name, &category.editor_id)));
     }
     for (base, keywords) in index.furniture_keywords() {
         total = total.wrapping_add(one((base, keywords)));
@@ -490,36 +556,52 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
         .collect()
 }
 
-/// The bench whose page is open, if any. `NOT_SAVED_BY_DESIGN`: a menu session.
+/// The station whose page is open, if any. `NOT_SAVED_BY_DESIGN`: a menu session.
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct ActiveCrafting(pub(crate) Option<EntityId>);
+pub(crate) struct ActiveCrafting(pub(crate) Option<Station>);
 
 impl Resource for ActiveCrafting {}
 
-/// A bench the player activated, waiting for the app to open its page. `NOT_SAVED_BY_DESIGN`.
+/// A station the player activated, waiting for the app to open its page. `NOT_SAVED_BY_DESIGN`.
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct CraftingRequest(pub(crate) Option<EntityId>);
+pub(crate) struct CraftingRequest(pub(crate) Option<Station>);
 
 impl Resource for CraftingRequest {}
 
 /// Ask for the crafting page at `bench` (the activation of a bench).
 pub(crate) fn request_crafting(world: &World, bench: EntityId) {
     if let Some(mut request) = world.try_resource_mut::<CraftingRequest>() {
-        request.0 = Some(bench);
+        request.0 = Some(Station::at(bench));
     }
 }
 
-pub(crate) fn take_crafting_request(world: &World) -> Option<EntityId> {
+/// A bench script's `ShowRecipeMenu <category>`: ask for the page at the placed reference `source` (the script's
+/// owner) with `category`. Refused when no loaded reference has that FormID or the category is not a recipe menu.
+pub(crate) fn request_category(world: &World, category: u32, source: u32) -> Result<(), String> {
+    if !world.try_resource::<CraftingBook>().is_some_and(|book| book.is_category(category)) {
+        return Err("not a recipe category in this load order".to_owned());
+    }
+    let bench = world
+        .query::<byroredux_scripting::SceneAliasCandidate>()
+        .and_then(|all| all.iter().find(|(_, identity)| source != 0 && identity.reference_form_id == source).map(|(entity, _)| entity))
+        .ok_or("no loaded reference runs that script")?;
+    if let Some(mut request) = world.try_resource_mut::<CraftingRequest>() {
+        request.0 = Some(Station::in_category(bench, category));
+    }
+    Ok(())
+}
+
+pub(crate) fn take_crafting_request(world: &World) -> Option<Station> {
     world.try_resource_mut::<CraftingRequest>()?.0.take()
 }
 
 /// Open a session at `bench`; refused when it offers nothing.
-pub(crate) fn begin_crafting(world: &World, bench: EntityId) -> Result<(), String> {
-    if recipes_at(world, bench).is_empty() {
+pub(crate) fn begin_crafting(world: &World, station: Station) -> Result<(), String> {
+    if recipes_in(world, station).is_empty() {
         return Err("this bench offers no recipes".to_owned());
     }
     let mut active = world.try_resource_mut::<ActiveCrafting>().ok_or("no crafting session slot")?;
-    active.0 = Some(bench);
+    active.0 = Some(station);
     drop(active);
     transaction::bump_generation(world);
     Ok(())
@@ -536,23 +618,29 @@ pub(crate) fn end_crafting(world: &World) {
 
 /// The page's snapshot while a session is open.
 pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::CraftingSnapshot> {
-    let bench = world.try_resource::<ActiveCrafting>()?.0?;
+    let station = world.try_resource::<ActiveCrafting>()?.0?;
     // Rebuilt only when what its recipes read has changed: an idle frame evaluates nothing (CRFT-UI-005).
-    Some(transaction::cached_snapshot(world, bench, || build_snapshot(world, bench)))
+    Some(transaction::cached_snapshot(world, station, || build_snapshot(world, station)))
 }
 
 /// The page's snapshot for `bench`, built from scratch: the station query and the snapshot, nothing cached.
-fn build_snapshot(world: &World, bench: EntityId) -> byroredux_native_ui::CraftingSnapshot {
-    let bench_name = base_of(world, bench)
-        .and_then(|base| {
-            world
-                .try_resource::<crate::cell_loader::LoadedCellIndex>()
-                .and_then(|index| index.0.cells.statics.get(&base).map(|object| object.editor_id.clone()))
+fn build_snapshot(world: &World, station: Station) -> byroredux_native_ui::CraftingSnapshot {
+    // A category menu is named for its category; a keyword bench for its furniture.
+    let bench_name = station
+        .category
+        .and_then(|category| world.try_resource::<CraftingBook>().and_then(|book| book.category_names.get(&category).cloned()))
+        .or_else(|| {
+            base_of(world, station.bench)
+                .and_then(|base| {
+                    world
+                        .try_resource::<crate::cell_loader::LoadedCellIndex>()
+                        .and_then(|index| index.0.cells.statics.get(&base).map(|object| object.editor_id.clone()))
+                })
+                .map(|name| bench_display_name(&name))
         })
-        .map(|name| bench_display_name(&name))
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "Workbench".to_owned());
-    let recipes = recipes_at(world, bench)
+    let recipes = recipes_in(world, station)
         .into_iter()
         .map(|recipe| byroredux_native_ui::CraftingRecipeView {
             form_id: recipe.form_id,
@@ -582,18 +670,18 @@ pub(crate) struct Measurement {
 
 /// Time `samples` cold builds of the station query plus snapshot at `bench`, after a warm-up. Nothing is cached:
 /// each sample is the work a first frame after a state change does.
-pub(crate) fn measure(world: &World, bench: EntityId, samples: usize) -> Option<Measurement> {
+pub(crate) fn measure(world: &World, station: Station, samples: usize) -> Option<Measurement> {
     let samples = samples.clamp(1, 20_000);
     let before = world.try_resource::<CraftingSession>()?.evaluations.load(std::sync::atomic::Ordering::Relaxed);
-    let recipes = build_snapshot(world, bench).recipes.len();
+    let recipes = build_snapshot(world, station).recipes.len();
     let evaluations_per_query = world.try_resource::<CraftingSession>()?.evaluations.load(std::sync::atomic::Ordering::Relaxed) - before;
     for _ in 0..samples.min(100) {
-        std::hint::black_box(build_snapshot(world, bench));
+        std::hint::black_box(build_snapshot(world, station));
     }
     let mut micros: Vec<f64> = (0..samples)
         .map(|_| {
             let start = std::time::Instant::now();
-            std::hint::black_box(build_snapshot(world, bench));
+            std::hint::black_box(build_snapshot(world, station));
             start.elapsed().as_secs_f64() * 1e6
         })
         .collect();
@@ -633,11 +721,11 @@ fn bench_display_name(editor_id: &str) -> String {
 /// Apply the page's action at the open bench.
 pub(crate) fn apply_action(world: &World, action: byroredux_native_ui::CraftingAction) -> Result<String, String> {
     let byroredux_native_ui::CraftingAction::Craft { recipe } = action;
-    let bench = world
+    let station = world
         .try_resource::<ActiveCrafting>()
         .and_then(|active| active.0)
         .ok_or("no bench is open")?;
-    craft(world, recipe, bench)
+    craft(world, recipe, station)
 }
 
 
@@ -659,7 +747,7 @@ pub(crate) fn loaded_benches(world: &World) -> Vec<LoadedBench> {
     };
     let found: Vec<(EntityId, u32, u32)> = world
         .query::<byroredux_scripting::SceneAliasCandidate>()
-        .map(|all| all.iter().filter(|(_, identity)| book.is_bench_base(identity.base_form_id)).map(|(entity, identity)| (entity, identity.base_form_id, identity.reference_form_id)).collect())
+        .map(|all| all.iter().filter(|(_, identity)| book.is_station_base(identity.base_form_id)).map(|(entity, identity)| (entity, identity.base_form_id, identity.reference_form_id)).collect())
         .unwrap_or_default();
     drop(book);
     found
@@ -787,7 +875,7 @@ mod tests {
         give(&mut world, player, LEATHER, 1);
         let action = byroredux_native_ui::CraftingAction::Craft { recipe: RECIPE };
         assert!(apply_action(&world, action).is_err(), "no bench open");
-        begin_crafting(&world, forge).unwrap();
+        begin_crafting(&world, Station::at(forge)).unwrap();
         assert!(apply_action(&world, action).is_ok());
         assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 1);
         end_crafting(&world);
@@ -1194,7 +1282,7 @@ mod tests {
     #[test]
     fn an_idle_page_evaluates_nothing_and_a_change_rebuilds_it() {
         let (mut world, player, forge) = catalog(20, 0);
-        world.insert_resource(ActiveCrafting(Some(forge)));
+        world.insert_resource(ActiveCrafting(Some(Station::at(forge))));
         let first = snapshot(&world).unwrap();
         let built = evaluations(&world);
         assert_eq!(built, 20, "the initial snapshot evaluates its candidates");
@@ -1237,7 +1325,7 @@ mod tests {
     #[test]
     fn the_bench_measurement_reports_work_and_times() {
         let (world, _, forge) = catalog(30, 500);
-        let m = measure(&world, forge, 50).unwrap();
+        let m = measure(&world, Station::at(forge), 50).unwrap();
         assert_eq!((m.recipes, m.evaluations_per_query, m.catalog_recipes, m.samples), (30, 30, 530, 50));
         assert!(m.p50_us <= m.p95_us && m.p95_us <= m.max_us && m.max_us > 0.0);
     }
@@ -1362,5 +1450,82 @@ mod tests {
         index.recipe_records.insert(STEAK, recipe);
         install_crafting(&mut world, &index);
         assert!(recipes_in(&world, Station::in_category(bench, CAT_CAMP)).is_empty(), "hidden, not merely blocked");
+    }
+
+    // ── Activation: ShowRecipeMenu and the category benches (CRFT-GATE-001) ─
+
+    const BENCH_BASE: u32 = 0x9201;
+    const BENCH_SCRIPT: u32 = 0x9300;
+
+    /// `fnv_world` plus an activator base whose script names the reloading category, as `CraftingReloadingBenchRecipesScript`
+    /// does (`player.ShowRecipeMenu ReloadingBenchRecipes`), and a placed reference of it.
+    fn bench_world() -> (World, EntityId, EntityId) {
+        use byroredux_plugin::esm::records::{ActiRecord, RcctRecord, ScriptRecord, ScriptRef};
+        let (mut world, player, bench) = fnv_world(70.0);
+        let mut index = EsmIndex::default();
+        // The recipes again (a rebuild replaces the book), then the categories and the bench.
+        let source = world.resource::<CraftingBook>().recipes.clone();
+        for recipe in source.iter().filter(|recipe| recipe.name.is_some()) {
+            index.recipe_records.insert(
+                recipe.form_id,
+                byroredux_plugin::esm::records::RcpeRecord {
+                    form_id: recipe.form_id,
+                    editor_id: recipe.name.clone().unwrap(),
+                    full_name: recipe.name.clone().unwrap(),
+                    skill: -1,
+                    category: recipe.station,
+                    ingredients: recipe.ingredients.clone(),
+                    outputs: recipe.outputs().collect(),
+                    ..Default::default()
+                },
+            );
+        }
+        for (form_id, name, sub) in [(CAT_RELOAD, "ReloadingBenchRecipes", false), (CAT_CAMP, "CampfireRecipes", false), (0x7003, "AmmoSubRecipes", true)] {
+            index.recipe_categories.insert(form_id, RcctRecord { form_id, editor_id: name.into(), full_name: String::new(), data: u8::from(sub) });
+        }
+        index.activators.insert(BENCH_BASE, ActiRecord { form_id: BENCH_BASE, editor_id: "ReloadingBench".into(), script_form_id: BENCH_SCRIPT, ..Default::default() });
+        index.scripts.insert(
+            BENCH_SCRIPT,
+            ScriptRecord { form_id: BENCH_SCRIPT, refs: vec![ScriptRef::Variable(1), ScriptRef::Object(0x7003), ScriptRef::Object(CAT_RELOAD)], ..Default::default() },
+        );
+        install_crafting(&mut world, &index);
+        world.register::<byroredux_core::ecs::components::GlobalTransform>();
+        world.insert(bench, byroredux_core::ecs::components::GlobalTransform::default());
+        (world, player, bench)
+    }
+
+    /// A bench's script names its category: the diagnostic path finds the bench and lists that category, and the
+    /// page is headed with the category's name (a sub-category in the script's references is not the menu).
+    #[test]
+    fn an_activator_whose_script_names_a_category_is_a_station() {
+        let (world, _player, bench) = bench_world();
+        let book = world.resource::<CraftingBook>();
+        assert!(book.is_station_base(BENCH_BASE) && !book.is_bench_base(BENCH_BASE), "a station, but not a keyword bench: the script opens it");
+        drop(book);
+        assert_eq!(loaded_benches(&world).iter().map(|loaded| loaded.entity).collect::<Vec<_>>(), vec![bench]);
+        assert_eq!(recipes_at(&world, bench).iter().map(|view| view.form_id).collect::<Vec<_>>(), vec![BREAKDOWN, MAKE_ROUND]);
+        let page = build_snapshot(&world, Station::in_category(bench, CAT_RELOAD));
+        assert_eq!(page.bench_name, "Reloading Bench Recipes");
+        assert_eq!(page.recipes.len(), 2);
+    }
+
+    /// `ShowRecipeMenu <category>` asked by the bench's script opens the page at that bench; a request nothing
+    /// owns, or one that is not a recipe menu, is refused.
+    #[test]
+    fn a_show_recipe_menu_request_opens_the_category_page_at_its_bench() {
+        use byroredux_scripting::obscript_more::{MenuRequest, PendingMenus};
+        let (mut world, _player, bench) = bench_world();
+        world.insert_resource(CraftingRequest::default());
+        world.insert_resource(ActiveCrafting::default());
+        world.insert_resource(PendingMenus(vec![MenuRequest::coded("recipes", Some(1077), CAT_RELOAD).asked_by(BENCH_REF)]));
+        world.insert_resource(crate::systems::script_requests::ScriptRequestLog::default());
+        crate::systems::script_requests::script_ui_request_system(&world, 0.0);
+        let request = take_crafting_request(&world).expect("the page was requested");
+        assert_eq!(request, Station::in_category(bench, CAT_RELOAD));
+        begin_crafting(&world, request).unwrap();
+        assert_eq!(snapshot(&world).unwrap().recipes.len(), 2);
+        assert!(request_category(&world, CAT_RELOAD, 0x1).is_err(), "no loaded reference runs that script");
+        assert!(request_category(&world, 0x7003, BENCH_REF).is_err(), "a sub-category is not a menu");
+        assert!(request_category(&world, 0xDEAD, BENCH_REF).is_err());
     }
 }

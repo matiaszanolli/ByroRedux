@@ -484,16 +484,19 @@ lands a gate exits 77 after its data check; the phase arms it by setting
 |---|---|---|---|
 | Shared transaction | engine bin test target | Owned synthetic fixtures | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656) |
 | Vanilla Skyrim | [`m43-crafting.sh`](../smoke-tests/m43-crafting.sh), [`m43-tempering.sh`](../smoke-tests/m43-tempering.sh) | Whiterun's rack; `HaltedStreamCamp01`'s grindstone | The existing M43 gates; Phase 1 adds the perk-gated forge, cooking and no-skill cases |
-| FNV stations | [`crafting-fnv.sh`](../smoke-tests/crafting-fnv.sh) | Goodsprings `WastelandNV` (-17,0): workbench `00171B9B`, reloading bench `00171B9A`; the VCG03 campfire `000CDB95` (grid -16,-5) | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656); the Dead Money vending route is Phase 1's |
+| FNV stations | [`crafting-fnv.sh`](../smoke-tests/crafting-fnv.sh) | Goodsprings `WastelandNV` (-17,0): workbench `00171B9B`, reloading bench `00171B9A`; the VCG03 campfire `000CDB95` (grid -16,-5) | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656); **armed and passing since slice 2b** (2026-12-01); the Dead Money vending route and a mod's own bench are Phase 1's |
 | FO3 schematics | [`crafting-fo3.sh`](../smoke-tests/crafting-fo3.sh) | `MegatonCratersideSupply` workbench `000BB001`, the Railway Rifle branch | Phase 2, [#7657](https://github.com/matiaszanolli/ByroRedux/issues/7657); the condition rule waits on [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661), the extension fixture on Q2 / [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670) |
 | FO4 components and gear | [`crafting-fo4.sh`](../smoke-tests/crafting-fo4.sh) | `RailroadHQ01`: stove `00070038`, weapons workbench `001AB76D`, armor workbench `001A0BE0` | Phase 3, [#7658](https://github.com/matiaszanolli/ByroRedux/issues/7658); the ledger waits on [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664) and [#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665) |
 | Starfield workbench and research | [`crafting-starfield.sh`](../smoke-tests/crafting-starfield.sh) | `POI064RedDevilHq01` (§5 pins) | Phase 4, [#7659](https://github.com/matiaszanolli/ByroRedux/issues/7659) |
 | Fallout 76 corpus | preflight corpus run | `SeventySix.esm`, §1 and §5 | Phase 4, [#7659](https://github.com/matiaszanolli/ByroRedux/issues/7659) |
 | Mod wins and saved identity | engine bin test target and a live gate | Two owned fixture plugins, authored with the rows they test | Phase 1, [#7656](https://github.com/matiaszanolli/ByroRedux/issues/7656) (its exit names the row) |
 
-A forced run of `crafting-fnv.sh` (`BYRO_SMOKE_CRAFT_FORCE=1`, 2026-12-01)
-booted the route, held, and answered `craft benches` with `0 loaded bench(es)`:
-the plumbing works, and no FNV activator is a crafting bench yet.
+`crafting-fnv.sh` is armed (slice 2b): the workbench, reloading bench and
+campfire list their own categories, refuse without skill or materials at no
+cost, exchange the exact authored ledgers (the breakdown's four outputs
+included), and `script.activate` on the workbench runs its own script, whose
+`ShowRecipeMenu WorkbenchRecipes` opens the recipe page. The other three gates
+stay unarmed until their phases.
 
 **Reference machine and build (PRD §8).** AMD Ryzen 9 7950X (16 cores, 32
 threads), 32 GB, NVIDIA RTX 4070 Ti (driver 580.178.04), Linux 7.3.0;

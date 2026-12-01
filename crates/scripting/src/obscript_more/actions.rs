@@ -219,7 +219,7 @@ fn open_teammate_container(world: &World, _fallout: bool, cmd: u16, args: &[ObSc
     if let Some(mut menus) = world.try_resource_mut::<PendingMenus>() {
         // GECK *MenuTypes*: 1077 Recipe, 1008 Container.
         let (menu, code) = if cmd == 0x1250 { ("recipes", 1077) } else { ("teammate container", 1008) };
-        menus.0.push(MenuRequest::coded(menu, Some(code), form_arg(args, 0).or(ctx.caller).unwrap_or(0)));
+        menus.0.push(MenuRequest::coded(menu, Some(code), form_arg(args, 0).or(ctx.caller).unwrap_or(0)).asked_by(ctx.owner));
     }
     done(format!("{cmd:#06x}"))
 }

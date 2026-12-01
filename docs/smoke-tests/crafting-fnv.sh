@@ -18,25 +18,27 @@
 #      10 powder, 1 primer, 28 lead).
 #   3. Campfire: `RecipeGeckoSteak` (001613CD, Survival 25) turns 1 NVGeckoMeat into 1 NVGeckoSteak.
 #   The workbench list does not offer the reloading or campfire recipes (each bench has its own category).
-# Not routed here: the Dead Money vending machine (`RecipeNVDLC01VendingWeaponRepairKit`), which needs
-# the Sierra Madre load order; Phase 1 routes it.
+#   1b. Activation: `script.activate` on the workbench runs its own script, which calls
+#      `player.ShowRecipeMenu WorkbenchRecipes`, and the RecipeMenu (code 1077) page opens, taking input.
+# Armed by Phase 1 slice 2b (#7656). Not routed here: the Dead Money vending machine
+# (`RecipeNVDLC01VendingWeaponRepairKit`), which needs the Sierra Madre load order, and a mod's own bench.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
 
-CRAFT_PHASE_LANDED=0
+CRAFT_PHASE_LANDED=1
 crafting_init crafting-fnv 19902
 DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
 crafting_require_data "$DATA" "FalloutNV.esm" "Fallout - Meshes.bsa" "Fallout - Textures.bsa"
 crafting_require_phase "Phase 1 (#7656)"
 
 REPAIR=4B7 SURVIVAL=4BC
-crafting_boot --game fnv --wrld WastelandNV --grid -17,-2 --radius 3 --camera-pos -68900,8450,-3700
+CRAFT_RUST_LOG="warn,byroredux::systems::script_requests=info" crafting_boot --game fnv --wrld WastelandNV --grid -17,-2 --radius 3 --camera-pos -68900,8450,-3700
 crafting_player
 
 # 1. The workbench: its own category, the skill gate, the material gate, then the exact exchange.
 crafting_goto_bench 00171B9B
-crafting_cmd "craft list" "$LOG_DIR/workbench.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/workbench.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/workbench.log" "00140A67 " "the workbench does not list RecipeWeaponRepairKit"
 if grep -Eq '^(0017BA3E|001613CD) ' "$LOG_DIR/workbench.log"; then
     crafting_fail "the workbench lists another bench's category: $(sed -n '1,12p' "$LOG_DIR/workbench.log")"
@@ -52,9 +54,16 @@ crafting_refuse_expect 00140A67 "a repair kit at Repair 10" "${KIT_INPUTS[@]}" 0
 crafting_cmd "setav $PLAYER 0x$REPAIR 60" "$LOG_DIR/repair60.log"
 crafting_make_expect 00140A67 "the repair kit" 00031944:-2 0013B2B1:-1 0005B6D0:-1 0002210A:-1 0013B2B2:-1 00140A68:1
 
+# 1b. The bench's own script opens the category page (before the player leaves Goodsprings: the grid follows the camera).
+crafting_cmd "script.activate 0x00171B9B" "$LOG_DIR/activate.log" || crafting_fail "script.activate unavailable"
+sleep 3
+crafting_cmd "ui.menus" "$LOG_DIR/menus.log" || crafting_fail "ui.menus unavailable"
+crafting_expect "$LOG_DIR/menus.log" "RecipeMenu code=1077" "activating the workbench did not open the recipe page"
+crafting_expect "$LOG_DIR/session.stderr" "ShowRecipeMenu 0013B2C1 opens the crafting page" "the workbench's script did not ask for its category"
+
 # 2. The reloading bench: make a round, then break it down into all four outputs.
 crafting_goto_bench 00171B9A
-crafting_cmd "craft list" "$LOG_DIR/reloading.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/reloading.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/reloading.log" "0017BA3E " "the reloading bench does not list Recipe127mm"
 crafting_expect "$LOG_DIR/reloading.log" "0017BA3D " "the reloading bench does not list RecipeBreakdown127mm"
 crafting_cmd "inv.add 0x00140AAA 1" "$LOG_DIR/add-primer.log"
@@ -66,11 +75,11 @@ crafting_make_expect 0017BA3D "the 12.7mm breakdown" 001429CF:-1 001429D3:1 0014
 
 # 3. The campfire, gated on Survival.
 crafting_goto_bench 000CDB95
-crafting_cmd "craft list" "$LOG_DIR/campfire.log" || crafting_fail "craft unavailable"
+crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/campfire.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/campfire.log" "001613CD " "the campfire does not list RecipeGeckoSteak"
 crafting_cmd "inv.add 0x0011B9AE 1" "$LOG_DIR/add-meat.log"
 crafting_cmd "setav $PLAYER 0x$SURVIVAL 25" "$LOG_DIR/survival.log"
 crafting_make_expect 001613CD "the gecko steak" 0011B9AE:-1 000E2F65:1
 
 crafting_pass "the workbench, reloading bench and campfire each listed their own category, refused without" \
-    "skill or materials at no cost, and exchanged the exact authored ledger, breakdown outputs included."
+    "skill or materials at no cost, exchanged the exact authored ledger (breakdown outputs included), and the workbench's own script opened its page."

@@ -1087,8 +1087,8 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
     world.insert_resource(PendingScriptMessages::default());
     world.insert_resource(crate::notifications::MessageBoxQueue::default());
     // #6574 — the M43 transients: an open crafting session, a bench queued this tick, a drop awaiting REMP.
-    world.insert_resource(crate::crafting::ActiveCrafting(Some(byroredux_core::ecs::EntityId::from(7u32))));
-    world.insert_resource(crate::crafting::CraftingRequest(Some(byroredux_core::ecs::EntityId::from(8u32))));
+    world.insert_resource(crate::crafting::ActiveCrafting(Some(crate::crafting::Station::at(byroredux_core::ecs::EntityId::from(7u32)))));
+    world.insert_resource(crate::crafting::CraftingRequest(Some(crate::crafting::Station::at(byroredux_core::ecs::EntityId::from(8u32)))));
     world.insert_resource(crate::inventory::PendingDroppedItems(vec![(0xFF00_0001, 2.5)]));
     // #6508 — an F9 taken inside VATS must not bring the loaded session up frozen on stale entity ids.
     let stale_part = crate::components::VatsTargetPart {

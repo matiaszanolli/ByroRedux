@@ -426,6 +426,15 @@ pub(crate) fn script_ui_request_system(world: &World, _dt: f32) {
         // registry under its game-facing name; a request whose effect already stood in for the
         // menu (`fallback`) is reported only.
         let chargen = menu.fallback.is_none().then(|| crate::chargen::ChargenScreen::for_request(menu.menu, menu.form)).flatten();
+        // `ShowRecipeMenu <category>` from a bench's script opens the crafting page at that bench with that
+        // category (CRFT-GATE-001); a request no bench in the loaded cells owns is reported only.
+        if menu.menu == "recipes" && menu.fallback.is_none() {
+            match crate::crafting::request_category(world, menu.form, menu.source) {
+                Ok(()) => log::info!("script request: ShowRecipeMenu {:08X} opens the crafting page", menu.form),
+                Err(reason) => lines.push(format!("{} ({reason})", script_menu_report(world, &menu))),
+            }
+            continue;
+        }
         match chargen {
             Some(screen) => {
                 // PRD Q4 — a race menu that takes the name (Skyrim, Oblivion) is the RaceSex
@@ -817,6 +826,7 @@ mod script_menu_tests {
             function: Some("ShowRaceMenu"),
             form: 3,
             fallback: Some("no appearance editor until the slider milestone (GUI-NG-005)"),
+            source: 0,
         };
         assert_eq!(
             script_menu_report(&world, &appearance),
