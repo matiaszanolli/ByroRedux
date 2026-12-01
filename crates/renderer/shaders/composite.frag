@@ -100,6 +100,10 @@ layout(set = 0, binding = 3) uniform CompositeParams {
     // The forward view-projection inv_view_proj inverts (#6486), appended last: the underwater
     // god-ray march projects its sun-visibility taps through it, so it must not invert per pixel.
     mat4 view_proj;
+    // How far the precipitation overlay has moved, integrated on the host
+    // (#7566): xy = rain grid offset (cells), z = snow sideways offset,
+    // w = lightning bursts elapsed.
+    vec4 precipitation_motion;
 } params;
 layout(set = 0, binding = 4) uniform sampler2D depthTex;     // depth buffer
 layout(set = 0, binding = 5) uniform usampler2DArray causticTex; // RGB in three R32_UINT layers (#321)
@@ -689,7 +693,6 @@ vec3 weather_precipitation(vec3 color, vec2 uv) {
         return color;
     }
     float time = params.weather_params.w;
-    float wind_speed = params.weather_wind.y;
     vec2 wind = params.weather_wind.xz;
 
     // Rain is a coherent screen-space field: every streak advects in the
@@ -697,9 +700,10 @@ vec3 weather_precipitation(vec3 color, vec2 uv) {
     // fall seen in gusts. It is a presentation overlay for distant rain;
     // authored/local particle emitters remain responsible for close impacts.
     // Move the whole grid so streaks cross cell boundaries continuously.
-    vec2 rain_grid = uv * vec2(150.0, 90.0)
-        - vec2(wind.x * time * (0.11 + wind_speed * 0.23),
-               time * (0.42 + wind_speed * 0.8));
+    // The offset is the host's integral of the wind-driven rate (#7566):
+    // that rate times the session time ran the rain backwards whenever the
+    // wind was changing.
+    vec2 rain_grid = uv * vec2(150.0, 90.0) - params.precipitation_motion.xy;
     vec2 rain_cell = floor(rain_grid);
     vec2 rain_local = fract(rain_grid);
     float rain_seed = weather_hash21(rain_cell);
@@ -718,7 +722,7 @@ vec3 weather_precipitation(vec3 color, vec2 uv) {
     vec2 snow_local = fract(snow_grid);
     float snow_seed = weather_hash21(snow_cell + 91.7);
     vec2 snow_pos = fract(vec2(snow_seed, snow_seed * 5.7)
-        + vec2(wind.x * time * 0.06, time * 0.075));
+        + vec2(params.precipitation_motion.z, time * 0.075));
     float flake = 1.0 - smoothstep(0.0, 0.095, length(snow_local - snow_pos));
     float snow = flake * smoothstep(0.72, 0.98, snow_seed)
         * params.weather_params.y;
@@ -734,9 +738,10 @@ vec3 weather_precipitation(vec3 color, vec2 uv) {
     // the only gate is zero ("no lightning", `lightning_frequency` in
     // env_translate/sky_weather.rs). Scaling the flash by frequency left
     // Skyrim's storms (0.04) and FO4's rain (0.02) with invisible strikes.
-    float burst_rate = 0.12 + params.weather_params.z * 2.2;
-    float burst_id = floor(time * burst_rate);
-    float burst_phase = fract(time * burst_rate);
+    // The burst count is integrated too: the rate follows the cross-fading
+    // thunder value (#7566).
+    float burst_id = floor(params.precipitation_motion.w);
+    float burst_phase = fract(params.precipitation_motion.w);
     float burst_seed = weather_hash21(vec2(burst_id, 37.1));
     float flash = (1.0 - smoothstep(0.0, 0.045, burst_phase))
         * step(0.64, burst_seed)

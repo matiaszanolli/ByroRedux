@@ -326,6 +326,11 @@ pub struct CompositeParams {
     /// inverse per submerged pixel (~150 flops x every pixel under water). Derived
     /// from `inv_view_proj` on the CPU, once per frame, in `build_composite_params`.
     pub view_proj: [[f32; 4]; 4],
+    /// #7566 — how far the screen precipitation overlay has moved, integrated
+    /// on the host (`SkyWeatherParams::precipitation_motion`): xy = rain grid
+    /// offset in cells, z = snow sideways offset, w = lightning bursts
+    /// elapsed. Appended last, so every earlier offset is unchanged.
+    pub precipitation_motion: [f32; 4],
 }
 
 // SAFETY: every field is a 16-byte lane. `sky_aperture_count` is `[u32; 4]`;
@@ -574,9 +579,10 @@ fn composite_stages<'a>(
 /// `sky_apertures`, so the unused tail of the 12 KB aperture array is not
 /// copied or flushed on ordinary frames: the first range carries everything up
 /// to and including the populated apertures. Everything after the array
-/// (`view_proj`) is the second range, which is always written -- a prefix alone
-/// never reaches it, not even with all `MAX_SKY_APERTURES` populated (the prefix
-/// then ends exactly at its offset).
+/// (`view_proj`, `precipitation_motion`) is the second range, from `view_proj`
+/// to the end of the struct, which is always written -- a prefix alone never
+/// reaches it, not even with all `MAX_SKY_APERTURES` populated (the prefix then
+/// ends exactly at `view_proj`'s offset).
 fn composite_upload_ranges(aperture_count: usize) -> [std::ops::Range<usize>; 2] {
     let aperture_count = aperture_count.min(MAX_SKY_APERTURES);
     let prefix = std::mem::offset_of!(CompositeParams, sky_apertures)
@@ -2196,12 +2202,38 @@ mod composite_params_layout_tests {
             offset_of!(CompositeParams, view_proj),
             528 + MAX_SKY_APERTURES * 48
         );
+        // #7566 — `precipitation_motion` follows `view_proj`.
+        assert_eq!(
+            offset_of!(CompositeParams, precipitation_motion),
+            528 + MAX_SKY_APERTURES * 48 + 64
+        );
         assert_eq!(
             size_of::<CompositeParams>(),
-            528 + MAX_SKY_APERTURES * 48 + 64,
-            "CompositeParams window-plane array + view_proj must match the GLSL UBO"
+            528 + MAX_SKY_APERTURES * 48 + 80,
+            "CompositeParams window-plane array + view_proj + precipitation motion must match the GLSL UBO"
         );
         assert!(size_of::<CompositeParams>() <= 16 * 1024);
+    }
+
+    /// #7566 — the precipitation overlay's wind- and thunder-driven motion
+    /// comes from the host's integral; the shader may not rebuild it as a
+    /// live rate times the session time.
+    #[test]
+    fn precipitation_motion_is_not_a_live_rate_times_the_session_time() {
+        let shader = include_str!("../../shaders/composite.frag");
+        let body = &shader[shader.find("vec3 weather_precipitation(").expect("the overlay")..];
+        let body = &body[..body.find("\n}\n").expect("the function ends at a column-0 brace")];
+        for retired in ["time * (", "time * burst_rate", "wind.x * time", "weather_wind.y", "weather_params.z * 2.2"] {
+            assert!(!body.contains(retired), "weather_precipitation reads `{retired}` again");
+        }
+        for used in [
+            "- params.precipitation_motion.xy;",
+            "params.precipitation_motion.z, time * 0.075",
+            "floor(params.precipitation_motion.w)",
+            "fract(params.precipitation_motion.w)",
+        ] {
+            assert!(body.contains(used), "weather_precipitation lost `{used}`");
+        }
     }
 
     /// #6486 — the god-ray march reads the forward matrix from the UBO. A shader-side
@@ -2742,12 +2774,15 @@ mod composite_frag_doc_tests {
                 "count {count}: the unused aperture tail is being copied again"
             );
         }
-        // `view_proj` must stay the last field and end the struct, or a member
-        // appended after it would silently fall outside both ranges.
+        // The trailing range starts right after the aperture array and runs to
+        // the end of the struct (checked byte by byte above), so a member
+        // appended later is uploaded too. One placed between the array and
+        // `view_proj` would fall in neither range.
         assert_eq!(
-            view_proj + std::mem::size_of::<[[f32; 4]; 4]>(),
-            size,
-            "a field was appended after view_proj; extend composite_upload_ranges"
+            std::mem::offset_of!(CompositeParams, sky_apertures)
+                + MAX_SKY_APERTURES * std::mem::size_of::<CompositeSkyAperture>(),
+            view_proj,
+            "a field sits between sky_apertures and view_proj; extend composite_upload_ranges"
         );
         // And the real upload goes through those ranges.
         let host = crate::source_scan::production_text(include_str!("composite.rs"));

@@ -104,6 +104,7 @@ fn cloud_sim_state_survives_sky_params_unload_reload() {
         cloud_scroll_2: [0.18, 0.91],
         cloud_scroll_3: [0.50, 0.50],
         deck_drift_m: [12_345.5, 678.25],
+        ..Default::default()
     });
     // Manual remove/reinsert cycle on `SkyParamsRes` — pins the
     // independence invariant. Production `unload_cell` no longer

@@ -619,6 +619,10 @@ pub struct SkyWeatherParams {
     /// along world X / Z, integrated on the host and wrapped where the cloud
     /// noise tiles. Packed into `weather_wind.w` / `cloud_origin.w`.
     pub cloud_drift: [f32; 2],
+    /// #7566 — the screen precipitation overlay's motion, integrated on the
+    /// host: `[rain grid x, rain grid y, snow sideways, lightning bursts]`.
+    /// Packed into `CompositeParams::precipitation_motion`.
+    pub precipitation_motion: [f32; 4],
     /// History-dependent exposed-ground rain film, normalized to `[0, 1]`.
     /// Packed into the low 16 bits of `GpuCamera.render_debug.w`.
     pub surface_wetness: f32,
@@ -643,6 +647,7 @@ impl Default for SkyWeatherParams {
             wind_direction: [1.0, 0.0],
             wind_speed: 0.0,
             cloud_drift: [0.0; 2],
+            precipitation_motion: [0.0; 4],
             surface_wetness: 0.0,
             surface_snow: 0.0,
         }

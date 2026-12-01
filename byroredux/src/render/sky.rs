@@ -188,6 +188,15 @@ fn outdoor_sky_params(
         wind_direction: sky_res.weather.wind_direction,
         wind_speed: sky_res.weather.wind_speed,
         cloud_drift: clouds.as_ref().map_or([0.0; 2], |c| [c.deck_drift_m[0] as f32, c.deck_drift_m[1] as f32]),
+        precipitation_motion: clouds.as_ref().map_or([0.0; 4], |c| {
+            let m = c.precipitation;
+            [
+                m.rain_cells[0] as f32,
+                m.rain_cells[1] as f32,
+                m.snow_drift as f32,
+                m.lightning_bursts as f32,
+            ]
+        }),
         surface_wetness: world
             .try_resource::<WeatherSurfaceState>()
             .map_or(0.0, |surface| surface.wetness),

@@ -1049,6 +1049,8 @@ pub(super) fn build_composite_params(
         ],
         sky_apertures,
         view_proj: view_proj.to_cols_array_2d(),
+        // The same sky `pack_sky_dome` was handed, so the portal palette agrees.
+        precipitation_motion: sky_params.weather.precipitation_motion,
     }
 }
 

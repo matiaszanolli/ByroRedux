@@ -996,8 +996,27 @@ pub(crate) struct CloudSimState {
     /// (`systems::weather::advance_deck_drift`). f64 so a calm wind's
     /// per-frame step (millimetres) is not lost to the accumulator's ulp.
     pub(crate) deck_drift_m: [f64; 2],
+    /// #7566 — how far the screen-space precipitation overlay has moved
+    /// (`systems::weather::advance_precipitation_motion`).
+    pub(crate) precipitation: PrecipitationMotion,
 }
 impl Resource for CloudSimState {}
+
+/// The integrated motion of `composite.frag`'s rain, snow and lightning
+/// overlay. Their rates follow the live wind and thunder values, so a rate
+/// times the session time is not a position: during a cross-fade its
+/// `time * d(rate)/dt` term ran the rain backwards (#7566, the #6939 fault).
+/// f64 so a frame's step survives a long session's total.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct PrecipitationMotion {
+    /// Offset of the rain streak grid, in grid cells (x wind slant, y fall).
+    pub(crate) rain_cells: [f64; 2],
+    /// Sideways offset of the snow flakes, in flake-cell widths.
+    pub(crate) snow_drift: f64,
+    /// Lightning bursts elapsed; the whole part names the burst, the fraction
+    /// is the time within it.
+    pub(crate) lightning_bursts: f64,
+}
 
 /// Continuous exterior-ground response to the current weather.
 ///

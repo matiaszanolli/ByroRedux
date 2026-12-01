@@ -12,8 +12,8 @@ use crate::env_translate::{build_tod_keys, pick_tod_pair, tod_slot_night_factor}
 #[cfg(test)]
 use crate::env_translate::night_factor_for_hour;
 use crate::components::{
-    CellLightingRes, CloudSimState, GameTimeRes, SkyParamsRes, WeatherDataRes, WeatherSkyState,
-    WeatherSurfaceState, WeatherTransitionRes,
+    CellLightingRes, CloudSimState, GameTimeRes, PrecipitationMotion, SkyParamsRes, WeatherDataRes,
+    WeatherSkyState, WeatherSurfaceState, WeatherTransitionRes,
 };
 
 /// South-tilt of the sun arc (engine +Z = Bethesda −Y = south). The arc is
@@ -556,6 +556,28 @@ pub(crate) fn advance_deck_drift(drift: &mut [f64; 2], direction: [f32; 2], spee
     for (axis, dir) in drift.iter_mut().zip(direction) {
         *axis = (*axis + f64::from(dir) * step).rem_euclid(CLOUD_DECK_DRIFT_WRAP_M);
     }
+}
+
+/// #7566 — advance the precipitation overlay by this frame's rates: the wind's
+/// X heading and normalised speed (the values `composite.frag` is handed), and
+/// the thunder frequency, which sets how often a burst comes. The rate
+/// constants are the overlay's art direction.
+pub(crate) fn advance_precipitation_motion(
+    motion: &mut PrecipitationMotion,
+    wind_x: f32,
+    wind_speed: f32,
+    thunder_frequency: f32,
+    dt: f32,
+) {
+    let dt = f64::from(dt);
+    let (wind_x, speed, thunder) = (f64::from(wind_x), f64::from(wind_speed), f64::from(thunder_frequency));
+    if !(dt.is_finite() && wind_x.is_finite() && speed.is_finite() && thunder.is_finite()) {
+        return;
+    }
+    motion.rain_cells[0] += wind_x * (0.11 + speed * 0.23) * dt;
+    motion.rain_cells[1] += (0.42 + speed * 0.8) * dt;
+    motion.snow_drift += wind_x * 0.06 * dt;
+    motion.lightning_bursts += (0.12 + thunder * 2.2) * dt;
 }
 
 #[inline]
@@ -1106,6 +1128,14 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         advance_cloud_scroll(&mut clouds.cloud_scroll_3, scroll_vectors[3], dt);
         // The volumetric deck, along the same wind the dome is handed (`sky.weather` above).
         advance_deck_drift(&mut clouds.deck_drift_m, wind_direction, weather.wind_speed, dt);
+        advance_precipitation_motion(
+            &mut clouds.precipitation,
+            // The overlay's slant uses the heading the dome is handed.
+            weather.wind_direction[0],
+            weather.wind_speed,
+            weather.thunder_frequency,
+            dt,
+        );
     }
 
     // Update CellLightingRes — exterior cells only. Interior cells own
@@ -3086,6 +3116,51 @@ mod sun_arc_crossfade_tests {
             sky.sun_direction,
             compute_sun_arc(12.0, [6.0, 10.0, 18.0, 22.0]).0
         );
+    }
+}
+
+#[cfg(test)]
+mod precipitation_motion_tests {
+    //! #7566 — the overlay's motion is integrated, so a changing wind or
+    //! thunder value only changes how fast it moves from here on.
+    use super::*;
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// An 8 s cross-fade with the wind and thunder falling, half an hour in.
+    /// The rain keeps falling, at the rate in force each frame. Rate times
+    /// session time ran it upward at about 35 cells a second here.
+    #[test]
+    fn rain_keeps_falling_and_bursts_keep_pace_while_the_weather_fades() {
+        let mut motion = PrecipitationMotion::default();
+        for _ in 0..(30 * 60) {
+            advance_precipitation_motion(&mut motion, 1.0, 0.4, 0.5, 1.0);
+        }
+        for frame in 0..(8 * 60) {
+            let t = frame as f32 / (8.0 * 60.0);
+            let (speed, thunder) = (0.4 - 0.2 * t, 0.5 - 0.4 * t);
+            let before = motion;
+            advance_precipitation_motion(&mut motion, 1.0, speed, thunder, DT);
+            let fell = motion.rain_cells[1] - before.rain_cells[1];
+            let want = f64::from((0.42 + speed * 0.8) * DT);
+            assert!(fell > 0.0 && (fell - want).abs() < 1.0e-6, "frame {frame}: fell {fell}, want {want}");
+            let bursts = motion.lightning_bursts - before.lightning_bursts;
+            assert!(bursts > 0.0 && bursts < f64::from((0.12 + 0.5 * 2.2) * DT) + 1.0e-6, "{bursts}");
+        }
+    }
+
+    #[test]
+    fn a_non_finite_input_leaves_the_motion_alone() {
+        let mut motion = PrecipitationMotion::default();
+        for (x, speed, thunder, dt) in [
+            (f32::NAN, 0.0, 0.0, DT),
+            (0.0, f32::INFINITY, 0.0, DT),
+            (0.0, 0.0, f32::NAN, DT),
+            (0.0, 0.0, 0.0, f32::NAN),
+        ] {
+            advance_precipitation_motion(&mut motion, x, speed, thunder, dt);
+        }
+        assert_eq!(motion, PrecipitationMotion::default());
     }
 }
 

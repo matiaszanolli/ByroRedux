@@ -738,6 +738,17 @@ would have erased the decoded Skyrim storms (246 → 0.04) and FO4 rain
 `lightning_frequency_decodes_the_inverted_byte_behind_a_thunder_sound` and
 `parse_wthr_snam_thunder_sound_sets_the_lightning_signal`.
 
+**The precipitation overlay's motion is integrated (#7566, 2026-11-30).** The
+rain grid's slant and fall, the snow's sideways drift and the lightning burst
+count follow the live wind and thunder values. The composite used to multiply
+those rates by the session time, so during a cross-fade the speed was
+`rate + time · d(rate)/dt`: half an hour in, a falling wind ran the rain
+upward at ~35 grid cells/s. `advance_precipitation_motion` now adds them up on
+the host beside the cloud deck's drift (`CloudSimState::precipitation`), and
+the shader reads `CompositeParams::precipitation_motion`. The deck had the
+same fault (#6939), as did the water normals (#7563). The snow's fall rate and
+the aurora's are constants and stay `rate · time`.
+
 ### FO3/FNV weather evidence (2026-09-14)
 
 Direct WTHR record inspection confirms that a filename is not a cloud-type
