@@ -34,6 +34,7 @@ FAR_M=512
 
 [[ -x "$BIN" ]] || { echo "SKIP: engine binary not found at $BIN" >&2; exit 77; }
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)" # the engine runs in the game's Data directory
 printf '%s\n' "${BYRO_CLOUD_SEED:-0}" > "$OUT/cloud_seed.txt"
 if [[ -z "${DISPLAY:-}" ]]; then
     command -v xvfb-run >/dev/null || { echo "SKIP: no X display or xvfb-run" >&2; exit 77; }
@@ -46,13 +47,22 @@ fi
 capture() {
     local label="$1" data="$2" far="$3" tag="$4"
     shift 4
+    local png="$OUT/${label}_${tag}.png"
+    # The engine exits 0 when a requested --screenshot is skipped, times out or
+    # cannot be written (#7571): drop any earlier frame, then require this run's.
+    rm -f "$png"
     ( cd "$data" && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 BYRO_DEBUG_SERVER=0 BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}" \
         BYROREDUX_SETTINGS_PATH="$OUT/settings_${label}_${tag}.toml" \
         "${RUNNER[@]}" timeout 400s "$BIN" "$@" \
         --bench-mode renderer-stepped --fly --bench-camera static --bench-frames 40 \
         --upscaler taa --window-size 1280x720 --fog-grid-far-m "$far" \
-        --screenshot "$OUT/${label}_${tag}.png" ) >"$OUT/${label}_${tag}.log" 2>&1 || {
+        --screenshot "$png" ) >"$OUT/${label}_${tag}.log" 2>&1 || {
         echo "FAIL: $label $tag capture failed; see $OUT/${label}_${tag}.log" >&2
+        tail -15 "$OUT/${label}_${tag}.log" >&2
+        exit 1
+    }
+    [[ -s "$png" ]] || {
+        echo "FAIL: $label $tag wrote no screenshot; see $OUT/${label}_${tag}.log" >&2
         tail -15 "$OUT/${label}_${tag}.log" >&2
         exit 1
     }
@@ -68,7 +78,7 @@ run_fnv() {
     capture fnv "$FNV_DATA" "$NEAR_M" a "${args[@]}"
     capture fnv "$FNV_DATA" "$NEAR_M" b "${args[@]}"
     capture fnv "$FNV_DATA" "$FAR_M" far "${args[@]}"
-    ran=$((ran + 1))
+    ran+=(fnv)
 }
 
 run_skyrim() {
@@ -81,10 +91,10 @@ run_skyrim() {
     capture skyrim "$SKYRIM_DATA" "$NEAR_M" a "${args[@]}"
     capture skyrim "$SKYRIM_DATA" "$NEAR_M" b "${args[@]}"
     capture skyrim "$SKYRIM_DATA" "$FAR_M" far "${args[@]}"
-    ran=$((ran + 1))
+    ran+=(skyrim)
 }
 
-ran=0
+ran=()
 case "$WHICH" in
     fnv) run_fnv ;;
     skyrim) run_skyrim ;;
@@ -92,13 +102,13 @@ case "$WHICH" in
     *) echo "usage: $0 [fnv|skyrim|all]" >&2; exit 2 ;;
 esac
 # SKIP != PASS: with no game captured the comparison below finds nothing and would report a 0.00 pass.
-(( ran > 0 )) || exit 77
-if [[ "$WHICH" == all && "$ran" -ne 2 ]]; then
-    echo "SKIP: A6 requires both FNV and Skyrim fixtures; only $ran ran" >&2
+(( ${#ran[@]} > 0 )) || exit 77
+if [[ "$WHICH" == all && "${#ran[@]}" -ne 2 ]]; then
+    echo "SKIP: A6 requires both FNV and Skyrim fixtures; only ${#ran[@]} ran" >&2
     exit 77
 fi
 
-python3 -I - "$OUT" "$NEAR_M" "$FAR_M" "${GATE:-1}" "${SEAM_TOLERANCE:-2.5}" <<'PY'
+python3 -I - "$OUT" "$NEAR_M" "$FAR_M" "${GATE:-1}" "${SEAM_TOLERANCE:-2.5}" "${ran[@]}" <<'PY'
 import sys
 from pathlib import Path
 
@@ -106,6 +116,7 @@ import numpy as np
 from PIL import Image
 
 out, near, far, gate, tolerance = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4] == "1", float(sys.argv[5])
+captured = sys.argv[6:]  # the titles this run captured; a missing frame of one is a failure
 
 # Row / column windows (720p) over content that sits well beyond the
 # near plane in each pose. They approximate "pixels beyond the larger far plane": no depth view
@@ -128,9 +139,8 @@ def load(label, tag):
 
 
 worst = 0.0
-for label, regions in REGIONS.items():
-    if not (out / f"{label}_far.png").exists():
-        continue
+for label in captured:
+    regions = REGIONS[label]
     a, b, c = load(label, "a"), load(label, "b"), load(label, "far")
     print(f"{label}: repeat max |dL| {np.abs(a - b).max():.1f}, mean {np.abs(a - b).mean():.4f}")
     for name, (r0, r1, c0, c1) in regions.items():

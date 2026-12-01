@@ -44,6 +44,7 @@ fi
 
 [[ -x "$BIN" ]] || { echo "SKIP: engine binary not found at $BIN" >&2; exit 77; }
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)" # the engine runs in the game's Data directory
 printf '%s\n' "${BYRO_CLOUD_SEED:-0}" > "$OUT/cloud_seed.txt"
 if [[ -z "${DISPLAY:-}" ]]; then
     command -v xvfb-run >/dev/null || { echo "SKIP: no X display or xvfb-run" >&2; exit 77; }
@@ -100,12 +101,16 @@ capture() { # game hour kind(final|radiance) [shadow(on|off)] [tag]
     on) occlusion=(BYRO_FROXEL_SUN_OCCLUSION=1) ;;
     off) occlusion=(BYRO_FROXEL_SUN_OCCLUSION=0) ;;
     esac
+    # A failed --screenshot exits 0 (#7571): drop any earlier frame, then require this run's.
+    rm -f "$OUT/${name}.png"
     ( cd "$DATA_DIR" && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 BYRO_DEBUG_SERVER=0 BYRO_HOUR="$hour" BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}" \
         "${occlusion[@]}" BYROREDUX_SETTINGS_PATH="$OUT/settings_${name}.toml" \
         "${RUNNER[@]}" timeout 300s "$BIN" "${ARGS[@]}" --bench-mode renderer-stepped --bench-camera static \
         --bench-frames 40 --upscaler taa --window-size 1280x720 "${CAMERA[@]}" "${debug[@]}" \
         --screenshot "$OUT/${name}.png" ) >"$OUT/${name}.log" 2>&1 \
         || { echo "FAIL: $name; see $OUT/${name}.log" >&2; exit 1; }
+    [[ -s "$OUT/${name}.png" ]] \
+        || { echo "FAIL: $name wrote no screenshot; see $OUT/${name}.log" >&2; exit 1; }
 }
 
 games=(fnv fo3 obl sky fo4)

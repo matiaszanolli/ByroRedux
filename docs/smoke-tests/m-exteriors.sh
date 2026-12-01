@@ -485,6 +485,9 @@ run_profile () {
     # own default (fsr3), or any other `--upscaler` value. The reversed-Z flip is
     # gated under both `taa` and `default`, because FSR3's `depth_inverted` flag is
     # one of the converted sites and only the real upscaler exercises it.
+    # A failed --screenshot exits 0 (#7571): with a reused artifact directory an
+    # earlier run's frame would otherwise pass the image gate.
+    rm -f "$screenshot"
     local bench_args=(--bench-frames "$BENCH_FRAMES" --bench-hold --screenshot "$screenshot")
     if [[ "$EXTERIOR_UPSCALER" != default ]]; then
         bench_args+=(--upscaler "$EXTERIOR_UPSCALER")
@@ -546,13 +549,13 @@ run_profile () {
             for shot_name in sunrise sunrise-composite-term noon \
                 noon-composite-term night night-composite-term \
                 noon-2-composite-term; do
-                rm -f "$shot_dir/$shot_name.png"
+                rm -f "$shot_dir/$shot_name.png" "$profile_dir/$shot_name.png"
             done
             ;;
         water)
             for shot_name in water-surface water-term water-normal \
                 water-refl water-underwater; do
-                rm -f "$shot_dir/$shot_name.png"
+                rm -f "$shot_dir/$shot_name.png" "$profile_dir/$shot_name.png"
             done
             ;;
     esac

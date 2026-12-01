@@ -151,6 +151,7 @@ run_one() {
     local rust_log="warn"
     if [[ "${kind}" == telemetry ]]; then
         capture="${out}/captures/${scene}_${scale}.png"
+        rm -f "${capture}" # a failed --screenshot exits 0; keep no earlier run's PNG (#7571)
         extra+=(--rt-test-lod-telemetry --screenshot "${capture}")
         rust_log="warn,byroredux_renderer::vulkan::context::draw=info"
     fi

@@ -395,6 +395,53 @@ for name in fog-grid-seam exterior-shafts-content; do
     echo "playable-smoke-contracts: PASS -- $name distinguishes SKIP from PASS"
 done
 
+# #7571 — the engine exits 0 when a requested --screenshot is skipped, times out or cannot be written. Run
+# fog-grid-seam against a stand-in engine that does just that, over an output directory holding an earlier
+# run's frames: it must fail, both with no new frame at all and with only the `far` frame missing.
+mkdir -p "$MISSING_DATA/fnv-data" "$MISSING_DATA/seam-out"
+: > "$MISSING_DATA/fnv-data/FalloutNV.esm"
+cat > "$MISSING_DATA/failed-screenshot-engine" <<'STUB'
+#!/usr/bin/env bash
+while (( $# > 1 )); do
+    if [[ "$1" == --screenshot && "$2" != *_far.png && "${STUB_WRITES_NEAR:-0}" == 1 ]]; then
+        echo frame > "$2"
+    fi
+    shift
+done
+STUB
+chmod +x "$MISSING_DATA/failed-screenshot-engine"
+for case_spec in "0:fnv a" "1:fnv far"; do
+    for tag in a b far; do echo earlier > "$MISSING_DATA/seam-out/fnv_$tag.png"; done
+    set +e
+    output="$(env "${DATA_NEUTRALISE[@]}" BYROREDUX_FNV_DATA="$MISSING_DATA/fnv-data" DISPLAY=:0 \
+        STUB_WRITES_NEAR="${case_spec%%:*}" BYRO_SEAM_BIN="$MISSING_DATA/failed-screenshot-engine" \
+        BYRO_SEAM_OUT="$MISSING_DATA/seam-out" "$ROOT_DIR/docs/smoke-tests/fog-grid-seam.sh" fnv 2>&1)"
+    status=$?
+    set -e
+    [[ $status -eq 1 ]] && grep -Fq "FAIL: ${case_spec#*:} wrote no screenshot" <<<"$output" \
+        || fail "fog-grid-seam with no new ${case_spec#*:} frame exited $status without naming it"
+done
+echo "playable-smoke-contracts: PASS -- fog-grid-seam fails on a screenshot the engine did not write"
+
+# Every harness that passes --screenshot must remove that target on an earlier line, so no earlier run's
+# image can stand in for a capture that failed.
+screenshot_harnesses=0
+for script in "$ROOT_DIR"/scripts/*.sh "$ROOT_DIR"/docs/smoke-tests/*.sh; do
+    [[ "$(basename "$script")" == check-playable-smoke-contracts.sh ]] && continue
+    uses="$(grep -nE -- '--screenshot "' "$script" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
+    [[ -n "$uses" ]] || continue
+    screenshot_harnesses=$(( screenshot_harnesses + 1 ))
+    while IFS= read -r use; do
+        target="$(sed -E 's/.*--screenshot "([^"]+)".*/\1/' <<<"$use")"
+        before="$(head -n "${use%%:*}" "$script" | grep -E '^[[:space:]]*rm -f ' || true)"
+        grep -Fq -- "$target" <<<"$before" \
+            || fail "${script#"$ROOT_DIR"/}:${use%%:*} passes --screenshot \"$target\" without an earlier rm -f of it"
+    done <<<"$uses"
+done
+(( screenshot_harnesses >= 10 )) \
+    || fail "found only $screenshot_harnesses --screenshot harnesses: did the argument's spelling change?"
+echo "playable-smoke-contracts: PASS -- $screenshot_harnesses --screenshot harnesses remove the target first"
+
 # #7631 — a gate stops only what it launched and never starts on a taken debug port.
 "$ROOT_DIR/scripts/check-smoke-engine-lifecycle.sh" || fail "the smoke-engine lifecycle contract failed"
 

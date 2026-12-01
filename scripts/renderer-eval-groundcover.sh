@@ -126,6 +126,9 @@ capture() {
     fi
 
     echo "renderer-eval-groundcover: ${case_name} (${game} ${grid})"
+    # The engine exits 0 when --screenshot is not written (#7571): without this an
+    # earlier run's PNG would be hashed and washout-checked as this one's.
+    rm -f "${png}"
     BYRO_HOUR=7 \
     RUST_LOG="${BYROREDUX_GROUNDCOVER_EVAL_LOG:-warn}" \
         "${runner_args[@]}" "${engine}" \

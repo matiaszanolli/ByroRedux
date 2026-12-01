@@ -35,6 +35,7 @@ for mode in open sealed; do
     else
         scene=--godray-lab-sealed
     fi
+    rm -f "$OUT/$mode.png" # a failed --screenshot exits 0; keep no earlier run's frame (#7571)
     env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
         "${DISPLAY_RUNNER[@]}" timeout 90s "$BIN" \
         "$scene" --fly --window-size 320x180 --bench-frames 1 \
