@@ -317,6 +317,33 @@ pub(crate) fn route_toward(world: &World, actor: EntityId, target: Option<u32>) 
     {
         return Route::SameSpace;
     }
+    route_through_doors(world, actor, target)
+}
+
+/// #7688 — the route home for a Near Editor Location Travel: the actor's authored placement is its
+/// destination. An actor the ledger never moved is home already (`SameSpace`: it walks to its
+/// `EditorPlacement`), and so is one standing in its home's space; one standing in another space is
+/// routed through the load doors, `Door` / `Unroutable` as for any destination there.
+pub(crate) fn route_home(world: &World, actor: EntityId) -> Route {
+    let Some(form) = local_form(world, actor) else {
+        return Route::SameSpace;
+    };
+    let moved = world
+        .try_resource::<ActorRelocations>()
+        .is_some_and(|ledger| ledger.placement(form).is_some() || ledger.journey(form).is_some());
+    if !moved {
+        return Route::SameSpace;
+    }
+    match route_through_doors(world, actor, form) {
+        // In its own space: the ordinary walk to the editor placement, with the package's radius.
+        Route::Within(_) => Route::SameSpace,
+        route => route,
+    }
+}
+
+/// The route from where `actor` stands to the reference `target` through load doors: the part of
+/// [`route_toward`] that does not care whether the target is resident.
+fn route_through_doors(world: &World, actor: EntityId, target: u32) -> Route {
     let (Some(index), Some(data)) = (
         world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)),
         travel_data(world),
@@ -358,6 +385,41 @@ pub(crate) fn route_toward(world: &World, actor: EntityId, target: Option<u32>) 
         return Route::Unroutable("its destination is not in the load order");
     };
     Route::Door { door, position: Vec3::from(zup_to_yup_pos(first.approach)), placement }
+}
+
+/// #7688 — put the authored placement back on actors the relocation step just spawned at their ledger
+/// pose (`spawned`: each one's FormID and entity). The spawn path stamps `EditorPlacement` and
+/// `EditorLocation` from the pose it spawns at, which for a relocated actor is the far side of the
+/// door it came through; both are the actor's authored `ACHR`/`ACRE` position, "never moved". The
+/// authored `EditorLocation` is what `MoveToMyEditorLocation` returns to. The authored
+/// `EditorPlacement` anchors the Near Editor Location packages, which walk, sit and guard within a
+/// radius of it in the actor's own space: where the actor stands in another space than its home, that
+/// anchor would be coordinates of the wrong space, so the component is left off and the package
+/// anchors where the actor stands, as for a script-created actor ([`route_home`] takes a Travel home).
+pub(crate) fn restore_authored_placement(world: &mut World, spawned: &[(u32, EntityId)]) {
+    use byroredux_core::ecs::components::EditorPlacement;
+    let Some(index) = world.try_resource::<super::LoadedCellIndex>().map(|index| Arc::clone(&index.0)) else {
+        return;
+    };
+    for &(form, entity) in spawned {
+        let Some((_, authored)) = index.cells.locate_refr(form) else { continue };
+        let home = Vec3::from(zup_to_yup_pos(authored.position));
+        let rotation = crate::zup_yup::euler_zup_to_quat_yup_refr(authored.rotation[0], authored.rotation[1], authored.rotation[2]);
+        let in_home_space = world
+            .try_resource::<ActorRelocations>()
+            .and_then(|ledger| ledger.placement(form).map(|placement| space_key(&placement.cell)))
+            .is_none_or(|here| index.cells.space_of_refr(form) == Some(here));
+        if world.has::<byroredux_scripting::EditorLocation>(entity) {
+            world.insert(entity, byroredux_scripting::EditorLocation { translation: home, rotation });
+        }
+        if world.has::<EditorPlacement>(entity) {
+            if in_home_space {
+                world.insert(entity, EditorPlacement { translation: home });
+            } else {
+                world.remove::<EditorPlacement>(entity);
+            }
+        }
+    }
 }
 
 /// The journey `actor` makes from `from` to its destination reference `target`
@@ -1616,6 +1678,82 @@ mod tests {
         assert_eq!(alpha(&world), None, "called off: opaque again");
         assert!(world.get::<DoorFade>(actor).is_none());
         assert_eq!(passed(&world), 0, "and not passed");
+    }
+
+    fn wasteland_placement() -> CreatedPlacement {
+        CreatedPlacement {
+            cell: CreatedCell::Exterior { worldspace: "WastelandNV".into(), grid: (0, 0) },
+            position_zup: [1050.0, 0.0, 0.0],
+            rotation_zup: [0.0, 0.0, 1.0],
+        }
+    }
+
+    /// #7688 — the loader stamps `EditorPlacement` and `EditorLocation` from the pose it spawns a
+    /// relocated actor at, the far side of the door it came through. `restore_authored_placement` puts
+    /// the authored `ACHR` position back: always on `EditorLocation`, and on `EditorPlacement` only where
+    /// the actor stands in its home's space (elsewhere the component is left off, so a Near Editor
+    /// Location package anchors where the actor stands rather than on another space's coordinates).
+    #[test]
+    fn a_relocated_actor_gets_its_authored_placement_back() {
+        use byroredux_core::ecs::components::EditorPlacement;
+        use byroredux_core::math::Quat;
+        let mut world = world_with(town());
+        world.register::<EditorPlacement>();
+        world.register::<byroredux_scripting::EditorLocation>();
+        let authored = Vec3::from(zup_to_yup_pos([10.0, 20.0, 30.0]));
+        let stamped_at_arrival = |world: &mut World| {
+            let actor = world.spawn();
+            let arrival = Vec3::new(1050.0, 0.0, 0.0);
+            world.insert(actor, EditorPlacement { translation: arrival });
+            world.insert(actor, byroredux_scripting::EditorLocation { translation: arrival, rotation: Quat::IDENTITY });
+            actor
+        };
+
+        // Out in the wasteland: the home is another space.
+        world.resource_mut::<ActorRelocations>().relocate(SUNNY, wasteland_placement());
+        let outside = stamped_at_arrival(&mut world);
+        restore_authored_placement(&mut world, &[(SUNNY, outside)]);
+        assert_eq!(world.get::<byroredux_scripting::EditorLocation>(outside).map(|l| l.translation), Some(authored));
+        assert!(!world.has::<EditorPlacement>(outside), "another space: no anchor, rather than a wrong one");
+
+        // Moved to another spot of its own saloon: the authored placement is its anchor.
+        let mut elsewhere = saloon_placement();
+        elsewhere.position_zup = [400.0, 0.0, 0.0];
+        world.resource_mut::<ActorRelocations>().relocate(SUNNY, elsewhere);
+        let inside = stamped_at_arrival(&mut world);
+        restore_authored_placement(&mut world, &[(SUNNY, inside)]);
+        assert_eq!(world.get::<EditorPlacement>(inside).map(|p| p.translation), Some(authored));
+        assert_eq!(world.get::<byroredux_scripting::EditorLocation>(inside).map(|l| l.translation), Some(authored));
+    }
+
+    /// #7688 — a Near Editor Location Travel goes home through the load doors: an actor the ledger never
+    /// moved, or one in its home's space, walks to its `EditorPlacement` as before; one in another space
+    /// takes the first door of its way back.
+    #[test]
+    fn a_near_editor_location_travel_routes_an_actor_away_from_home_through_the_doors() {
+        use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+        let mut world = world_with(town());
+        let sunny = travel_town(&mut world, None);
+        assert!(matches!(route_home(&world, sunny), Route::SameSpace), "never moved: home");
+
+        // Out in the wasteland; its door back is the one at (1000, 0, 0).
+        world.resource_mut::<ActorRelocations>().relocate(SUNNY, wasteland_placement());
+        assert!(matches!(route_home(&world, sunny), Route::Unroutable(_)), "its way back is not loaded");
+        let mut pool = world.remove_resource::<FormIdPool>().unwrap();
+        let door_id = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(0x20) });
+        world.insert_resource(pool);
+        let way_back = world.spawn();
+        world.insert(way_back, FormIdComponent(door_id));
+        world.insert(way_back, DoorTeleport { destination_form_id: 0x10, position_zup: [50.0, 0.0, 0.0], rotation_zup: [0.0, 0.0, 1.0] });
+        let Route::Door { door, placement, .. } = route_home(&world, sunny) else {
+            panic!("away from home, the way back is a load door");
+        };
+        assert_eq!(door, way_back);
+        assert_eq!(placement.cell, interior("GSProspectorSaloonInterior"), "it lands in its home space");
+
+        // Back in the saloon, another spot of it: home.
+        world.resource_mut::<ActorRelocations>().relocate(SUNNY, saloon_placement());
+        assert!(matches!(route_home(&world, sunny), Route::SameSpace), "in its own space");
     }
 
     /// #7307 — XCT's logical-identity stub is the fourth caller of the script-attaching

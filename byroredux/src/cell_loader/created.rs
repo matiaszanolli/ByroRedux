@@ -319,8 +319,23 @@ pub(crate) fn spawn_relocated(
     world.insert_resource(super::relocated::RelocatedSpawning(
         refs.iter().map(|placed| placed.form_id).collect(),
     ));
-    spawn_into_cell(world, ctx, tex_provider, mat_provider, cell_root, refs, "relocated actors");
+    let range = spawn_into_cell(world, ctx, tex_provider, mat_provider, cell_root, refs, "relocated actors");
     world.remove_resource::<super::relocated::RelocatedSpawning>();
+    // #7688 — the loader stamped the ledger pose as the actors' authored placement.
+    if let Some((first, last)) = range {
+        let spawned: Vec<(u32, EntityId)> = world
+            .query::<byroredux_scripting::SceneAliasCandidate>()
+            .map(|candidates| {
+                (first..last)
+                    .filter_map(|entity| {
+                        let form = candidates.get(entity)?.reference_form_id;
+                        refs.iter().any(|placed| placed.form_id == form).then_some((form, entity))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        super::relocated::restore_authored_placement(world, &spawned);
+    }
     for placed in refs {
         log::info!("Spawned relocated actor {:08X} in its current cell", placed.form_id);
     }

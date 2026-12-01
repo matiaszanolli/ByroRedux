@@ -80,6 +80,19 @@ is not resident:
 | `Door` | a route exists; its first door is a live entity of the actor's cell | stamp `CrossSpaceHop`, walk to the door's approach (**Routing**) |
 | `Unroutable(reason)` | the destination is in no cell (XCT-DEST-003), the actor is not persistent (XCT-DEST-004, Q3), or no chain of doors leads there | stand still. The reason goes to `TravelReports` for `actor.where`, asked again after `ANCHOR_RETRY_SECS` |
 
+**Near Editor Location (#7688).** A Travel with no destination reference and the
+*Near Editor Location* flag has the actor's authored placement as its
+destination. `route_home` answers it like `route_toward` answers a reference: an
+actor the ledger never moved, or standing in its home's space, is `SameSpace`
+(it walks to its `EditorPlacement`, within the package radius); one standing in
+another space takes the first load door of its way back, the hop bound for the
+actor's own reference. A relocated actor's spawn does not stamp the arrival pose
+as its authored placement: `restore_authored_placement` sets `EditorLocation`
+(`MoveToMyEditorLocation`) and `EditorPlacement` from the load order, and leaves
+`EditorPlacement` off while the actor is outside its home's space, so the other
+Near Editor Location packages (Wander, Guard, Sandbox, Eat/Sleep) anchor where it
+stands, not on coordinates of another space.
+
 Reaching the approach (`DOOR_HOP_REACH`), the actor fades out over the game's
 `fActorTeleportFadeSeconds` (XCT-ROUTE-008; the `AnimatedAlpha` sink
 `SetActorAlpha` already drives). Then it passes: a request to the far side's

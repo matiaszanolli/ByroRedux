@@ -178,6 +178,23 @@ pub(super) fn package_home(world: &World, actor: EntityId, near_editor_location:
     super::eat_sleep::resolve_anchor(world, actor, Some(current), location)
 }
 
+/// #7688 — the route of a Travel and the reference its hop is bound for. A Near Editor Location
+/// Travel with no destination reference goes to the actor's authored placement, which for an actor
+/// the ledger moved away is in another space: the trip home is routed through the load doors like any
+/// other, toward the actor's own reference (its load-order placement is that home).
+fn route_for(
+    world: &World,
+    actor: EntityId,
+    target_form_id: Option<u32>,
+    near_editor_location: bool,
+) -> (crate::cell_loader::relocated::Route, u32) {
+    use crate::cell_loader::relocated::{local_form, route_home, route_toward};
+    if target_form_id.is_none() && near_editor_location {
+        return (route_home(world, actor), local_form(world, actor).unwrap_or(0));
+    }
+    (route_toward(world, actor, target_form_id), target_form_id.unwrap_or(0))
+}
+
 /// One actor's staged move input, collected in Pass 1a — `current`
 /// position, `rotation`, and the resolved `destination` (which may itself
 /// have required a `GlobalTransform` read via `resolve_destination`) — all
@@ -350,10 +367,9 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                     let met_before = !scratch.routed.insert(entity);
                     let has_hop = hop_q.as_ref().is_some_and(|q| q.contains(entity));
                     let rejoined = (!met_before && !has_hop)
-                        .then(|| crate::cell_loader::relocated::route_toward(world, entity, target_form_id));
+                        .then(|| route_for(world, entity, target_form_id, behavior.near_editor_location));
                     match rejoined {
-                        Some(crate::cell_loader::relocated::Route::Door { door, position, placement }) => {
-                            let target = target_form_id.unwrap_or(0);
+                        Some((crate::cell_loader::relocated::Route::Door { door, position, placement }, target)) => {
                             scratch.hops.push((entity, crate::cell_loader::relocated::CrossSpaceHop { door, placement, target }));
                             position
                         }
@@ -365,8 +381,8 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                     // XCT-ROUTE-001 / -003 — a destination in another space is
                     // reached through the load doors leading there, the first
                     // in the actor's own cell.
-                    use crate::cell_loader::relocated::{local_form, report, route_toward, CrossSpaceHop, Route};
-                    let route = route_toward(world, entity, target_form_id);
+                    use crate::cell_loader::relocated::{local_form, report, CrossSpaceHop, Route};
+                    let (route, routed_to) = route_for(world, entity, target_form_id, behavior.near_editor_location);
                     if let Some(form) = local_form(world, entity) {
                         report(world, form, match &route {
                             Route::Unroutable(reason) => Some(*reason),
@@ -376,8 +392,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                     match route {
                         Route::Door { door, position, placement } => {
                             scratch.anchor_retry.remove(&entity);
-                            let target = target_form_id.unwrap_or(0);
-                            scratch.hops.push((entity, CrossSpaceHop { door, placement, target }));
+                            scratch.hops.push((entity, CrossSpaceHop { door, placement, target: routed_to }));
                             position
                         }
                         // XCT-DEST-001 — in its own space but not resident: its
@@ -388,8 +403,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                         }
                         Route::Unroutable(reason) => {
                             log::info!(
-                                "Travel: actor {entity} cannot reach {:08X}: {reason}",
-                                target_form_id.unwrap_or(0)
+                                "Travel: actor {entity} cannot reach {routed_to:08X}: {reason}",
                             );
                             scratch.unroutable.insert(entity, ANCHOR_RETRY_SECS);
                             continue;
