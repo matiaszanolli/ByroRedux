@@ -211,7 +211,7 @@ fn guard_system_inner(world: &World, dt: f32, scratch: &mut GuardScratch) {
                     ) {
                         continue;
                     }
-                    let home = super::travel::package_home(world, entity, behavior.near_editor_location, current);
+                    let Some(home) = super::travel::package_home(world, entity, behavior.near_editor_location, current) else { continue };
                     let anchor = resolve_anchor(world, behavior, home);
                     (anchor, Some(GuardState { anchor }))
                 }

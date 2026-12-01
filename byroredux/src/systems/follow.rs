@@ -4,30 +4,9 @@
 //! M42.10 made this live by default (kill-switch:
 //! `BYRO_NO_AI_LOCOMOTION=1`; see `boot/schedule/post_update.rs`).
 //!
-//! Unlike Travel (resolve/pick a destination once, walk there, stop for
-//! good), Follow tracks a **live** target every tick: once
-//! `FollowState::target_entity` is resolved (lazily, on first sight,
-//! exactly like Travel resolves its destination), `follow_system` re-reads
-//! that entity's `GlobalTransform` fresh each tick — a moving target is
-//! actually followed, not just walked toward where it once was.
-//!
-//! ## Destination resolution
-//!
-//! - If [`FollowBehavior::target_form_id`] is `Some` (only ever populated
-//!   for `SpecificReference`/`ObjectId`-type PTDT targets — see
-//!   `crates/core`'s `follow.rs` module docs for why `Other` isn't
-//!   attempted), `byroredux_scripting::condition::resolve_entity_by_global_form_id`
-//!   resolves it to a live [`EntityId`] once, on this system's first tick
-//!   for that actor.
-//! - On any miss (unresolved, or no target FormID at all): the actor
-//!   simply never moves. Unlike Travel/Wander there's no
-//!   hash-picked-point fallback — a Follow package with no resolvable
-//!   target has nothing meaningful to do, and silently substituting some
-//!   other movement would be an undocumented behavior swap.
-//! - Resolution is **not retried** on later ticks if it fails once (v0 —
-//!   same "resolve once" discipline `TravelState` uses), and once
-//!   resolved, `target_entity` itself never changes — only its *position*
-//!   is re-read every tick, which is the whole point of this procedure.
+//! Follow reads the target's live transform each tick. If the target has
+//! not streamed in yet or has despawned, Follow retries the authored reference
+//! on the shared anchor retry interval and waits until it resolves.
 //!
 //! ## v0 scope (mirrors `wander.rs`/`travel.rs`'s documented approximations)
 //!
@@ -46,9 +25,6 @@
 //! - **No animation.** `AnimationPlayer` is untouched.
 //! - **Package re-evaluation is per in-game minute, not per frame.** Same
 //!   cadence as every other procedure here — see `systems::travel`.
-//! - **Target-entity resolution happens once.** If the target isn't
-//!   spawned yet on this actor's first tick, or later despawns, Follow
-//!   does not re-resolve — the actor stands still from that point on.
 //! - **No distance/relationship reasoning beyond stand-off.** Real Follow
 //!   packages also gate on combat state, dialogue, etc. — none of that
 //!   exists here; this is straight-line stand-off tracking only.
@@ -60,7 +36,7 @@ use byroredux_core::ecs::components::{FollowBehavior, FollowState, GlobalTransfo
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_scripting::condition::resolve_entity_by_global_form_id;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// Fallback stand-off distance (world units), used when
 /// `FollowBehavior.follow_distance` is `None` (no PTDT / distance 0).
@@ -76,11 +52,38 @@ const FOLLOW_DEFAULT_DISTANCE: f32 = 128.0;
 /// system already reasons in.
 pub(crate) const FOLLOW_REPATH_THRESHOLD: f32 = 64.0;
 
-/// Resolve this actor's follow target once, on first sight. `None` when
-/// there's no `target_form_id` or resolution fails — both are terminal
-/// for this actor (no retry), per this module's docs.
-fn resolve_follow_target(world: &World, behavior: &FollowBehavior) -> Option<EntityId> {
-    resolve_entity_by_global_form_id(world, behavior.target_form_id?)
+/// Read a cached live target or retry its authored reference. Follow and
+/// Escort's collect phase share the clock and never cache a despawned entity.
+pub(super) fn tracked_package_target(
+    world: &World,
+    cached: Option<EntityId>,
+    target_form_id: Option<u32>,
+    actor: EntityId,
+    dt: f32,
+    retries: &mut HashMap<EntityId, f32>,
+) -> Option<(EntityId, Vec3)> {
+    let with_position = |target| world.get::<GlobalTransform>(target).map(|gt| (target, gt.translation));
+    if let Some(live) = cached.and_then(with_position) {
+        retries.remove(&actor);
+        return Some(live);
+    }
+    let Some(form_id) = target_form_id else {
+        retries.remove(&actor);
+        return None;
+    };
+    if let Some(remaining) = retries.get_mut(&actor) {
+        *remaining -= dt.max(0.0);
+        if *remaining > 0.0 {
+            return None;
+        }
+    }
+    let resolved = resolve_entity_by_global_form_id(world, form_id).and_then(with_position);
+    if resolved.is_some() {
+        retries.remove(&actor);
+    } else {
+        retries.insert(actor, super::travel::ANCHOR_RETRY_SECS);
+    }
+    resolved
 }
 
 /// One actor's computed movement update for this tick, applied in Pass 2
@@ -143,6 +146,7 @@ impl super::navmesh_path::WalkDecision for FollowDecision {
 #[derive(Default)]
 struct FollowScratch {
     decisions: Vec<FollowDecision>,
+    target_retry: HashMap<EntityId, f32>,
 }
 
 /// Drive straight-line stand-off tracking for every [`FollowBehavior`]
@@ -154,8 +158,10 @@ struct FollowScratch {
 /// propagation root.
 fn follow_system_inner(world: &World, dt: f32, scratch: &mut FollowScratch) {
     let Some(behavior_q) = world.query::<FollowBehavior>() else {
+        scratch.target_retry.clear();
         return;
     };
+    scratch.target_retry.retain(|actor, _| behavior_q.contains(*actor));
 
     // ── Pass 1a: resolve targets + stage move inputs. `Transform` and
     // `GlobalTransform` are read here; `PhysicsWorld` is NOT acquired in
@@ -187,20 +193,12 @@ fn follow_system_inner(world: &World, dt: f32, scratch: &mut FollowScratch) {
             // VATS-LIMB-006 - crippled legs shorten the stride.
             let speed = speed * crate::limbs::locomotion_mult(world, entity);
             let existing_state = state_q.as_ref().and_then(|q| q.get(entity)).copied();
-            let (target_entity, state_to_insert) = match existing_state {
-                Some(s) => (s.target_entity, None),
-                None => {
-                    let resolved = resolve_follow_target(world, behavior);
-                    (
-                        resolved,
-                        Some(FollowState {
-                            target_entity: resolved,
-                        }),
-                    )
-                }
-            };
-
-            let Some(target_entity) = target_entity else {
+            let cached = existing_state.and_then(|state| state.target_entity);
+            let target = tracked_package_target(world, cached, behavior.target_form_id, entity, dt, &mut scratch.target_retry);
+            let target_entity = target.map(|(entity, _)| entity);
+            let state_to_insert = (existing_state.is_none() || cached != target_entity)
+                .then_some(FollowState { target_entity });
+            let Some((_, target_pos)) = target else {
                 scratch.decisions.push(FollowDecision {
                     entity,
                     speed,
@@ -214,26 +212,9 @@ fn follow_system_inner(world: &World, dt: f32, scratch: &mut FollowScratch) {
                 });
                 continue;
             };
-            let Some(target_gt) = world.get::<GlobalTransform>(target_entity) else {
-                // Target despawned since resolution — stand still this
-                // tick rather than re-resolving (v0 discipline).
-                scratch.decisions.push(FollowDecision {
-                    entity,
-                    speed,
-                    pending_move: None,
-                    waypoints: VecDeque::new(),
-                    effective_goal: Vec3::ZERO,
-                    grid: Default::default(),
-                    movement: None,
-                    nav_path: None,
-                    state_to_insert,
-                });
-                continue;
-            };
-
             let current = transform.translation;
             let distance = behavior.follow_distance.unwrap_or(FOLLOW_DEFAULT_DISTANCE);
-            let target_xz = Vec3::new(target_gt.translation.x, current.y, target_gt.translation.z);
+            let target_xz = Vec3::new(target_pos.x, current.y, target_pos.z);
             let horiz_delta = Vec3::new(target_xz.x - current.x, 0.0, target_xz.z - current.z);
 
             let pending_move = if horiz_delta.length() > distance + LOCOMOTION_ARRIVAL_EPSILON {
@@ -407,6 +388,35 @@ mod tests {
         world.insert(target, FormIdComponent(fid));
         world.insert(target, GlobalTransform::new(pos, Quat::IDENTITY, 1.0));
         target
+    }
+
+    #[test]
+    fn follow_retries_a_late_target_and_reacquires_it_after_streaming() {
+        let mut world = World::new();
+        world.register::<FollowBehavior>();
+        world.register::<FollowState>();
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        world.register::<FormIdComponent>();
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(actor, FollowBehavior { target_form_id: Some(0x42), follow_distance: None });
+        let mut tick = make_follow_system();
+        tick(&world, 0.1);
+        assert_eq!(world.get::<FollowState>(actor).unwrap().target_entity, None);
+
+        let target = spawn_target(&mut world, 0x42, Vec3::new(500.0, 0.0, 0.0));
+        tick(&world, 0.1);
+        assert_eq!(world.get::<FollowState>(actor).unwrap().target_entity, None);
+        tick(&world, super::super::travel::ANCHOR_RETRY_SECS);
+        assert_eq!(world.get::<FollowState>(actor).unwrap().target_entity, Some(target));
+
+        world.despawn(target);
+        tick(&world, 0.1);
+        assert_eq!(world.get::<FollowState>(actor).unwrap().target_entity, None);
+        let respawned = spawn_target(&mut world, 0x42, Vec3::new(600.0, 0.0, 0.0));
+        tick(&world, super::super::travel::ANCHOR_RETRY_SECS);
+        assert_eq!(world.get::<FollowState>(actor).unwrap().target_entity, Some(respawned));
     }
 
     #[test]

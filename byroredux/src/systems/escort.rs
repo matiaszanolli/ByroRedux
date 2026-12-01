@@ -21,14 +21,9 @@
 //!
 //! ## No target to collect
 //!
-//! Unlike Follow (which simply never moves without a resolvable target —
-//! see `follow.rs`'s module docs for why), Escort skips straight to the
-//! lead phase when there's nothing to collect: no `target_form_id`, or
-//! resolution fails, or the resolved entity has since despawned. This is a
-//! deliberate difference: Escort's whole point is reaching a destination,
-//! and (per `ai.rs`'s own PLDT doc) most FO3/FNV packages carry a PLDT
-//! regardless of PTDT, so falling back to "just go to the destination" is
-//! more useful than standing still forever.
+//! Escort starts leading immediately when the package authors no collect target.
+//! An authored reference is retried while it is missing, including after
+//! streaming evicts its former entity.
 //!
 //! ## v0 scope (mirrors `wander.rs`/`travel.rs`/`follow.rs`'s documented
 //! approximations)
@@ -49,10 +44,8 @@
 //! - **No animation.** `AnimationPlayer` is untouched.
 //! - **Package re-evaluation is per in-game minute, not per frame.** Same
 //!   cadence as every other procedure here — see `systems::travel`.
-//! - **Target-entity resolution happens once**, on this system's first
-//!   tick for the actor — mirrors `FollowState`'s discipline. If
-//!   resolution fails, Escort does not retry; it just treats this tick
-//!   as "nothing to collect" (see above).
+//! - **Collect waits for the authored reference.** If it has yet to spawn or
+//!   later streams out, the collect phase retries on the shared Follow clock.
 //! - **Destination is frozen once resolved**, exactly like
 //!   `TravelState::destination` — if the resolved/picked destination
 //!   later becomes stale (e.g. a `NearReference` target moves), Escort
@@ -76,7 +69,6 @@ use byroredux_core::ecs::components::{
 };
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::{Quat, Vec3};
-use byroredux_scripting::condition::resolve_entity_by_global_form_id;
 use std::collections::{HashMap, VecDeque};
 
 /// Distance (world units) within which the target is considered
@@ -102,12 +94,6 @@ const ESCORT_DEFAULT_RADIUS: f32 = super::locomotion::AI_PACKAGE_DEFAULT_RADIUS;
 /// same fact as `follow.rs::FOLLOW_REPATH_THRESHOLD`, imported rather
 /// than re-declared, so a retune of one moves both.
 use super::follow::FOLLOW_REPATH_THRESHOLD as ESCORT_COLLECT_REPATH_THRESHOLD;
-
-/// Resolve this actor's Escort target once, on first sight. Mirrors
-/// `follow.rs::resolve_follow_target`.
-fn resolve_escort_target(world: &World, behavior: &EscortBehavior) -> Option<EntityId> {
-    resolve_entity_by_global_form_id(world, behavior.target_form_id?)
-}
 
 /// Resolve (or pick) the lead-phase destination — delegates to
 /// `travel_system::resolve_destination` (M42.7 extracted it to primitive
@@ -214,6 +200,7 @@ struct EscortScratch {
     pending: Vec<EscortPending>,
     decisions: Vec<EscortDecision>,
     destination_retry: HashMap<EntityId, f32>,
+    collect_retry: HashMap<EntityId, f32>,
 }
 
 /// Drive the two-phase collect-then-lead locomotion for every
@@ -227,11 +214,11 @@ struct EscortScratch {
 fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
     let Some(behavior_q) = world.query::<EscortBehavior>() else {
         scratch.destination_retry.clear();
+        scratch.collect_retry.clear();
         return;
     };
-    scratch
-        .destination_retry
-        .retain(|entity, _| behavior_q.contains(*entity));
+    scratch.destination_retry.retain(|entity, _| behavior_q.contains(*entity));
+    scratch.collect_retry.retain(|entity, _| behavior_q.contains(*entity));
 
     // ── Pass 1a: resolve targets/destinations (reads only). Both the
     // collect target's live position and `resolve_destination`'s
@@ -270,11 +257,6 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
             let current = transform.translation;
             let existing_state = state_q.as_ref().and_then(|q| q.get(entity)).copied();
 
-            let target_entity = match existing_state {
-                Some(s) => s.target_entity,
-                None => resolve_escort_target(world, behavior),
-            };
-
             // ── Already leading: walk toward the frozen destination. ──
             if let Some(destination) = existing_state.and_then(|s| s.destination) {
                 // Effective goal discarded (`_`): with a `0.0` threshold
@@ -307,12 +289,13 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
             }
 
             // ── Not leading yet: check whether the target is collected. ──
-            let live_target_pos = target_entity
-                .and_then(|te| world.get::<GlobalTransform>(te))
-                .map(|gt| gt.translation);
-            let collected = match live_target_pos {
-                None => true, // nothing to collect — skip straight to leading
-                Some(pos) => {
+            let cached_target = existing_state.and_then(|state| state.target_entity);
+            let target = super::follow::tracked_package_target(world, cached_target, behavior.target_form_id, entity, dt, &mut scratch.collect_retry);
+            let target_entity = target.map(|(entity, _)| entity);
+            let collected = match target {
+                None if behavior.target_form_id.is_some() => continue,
+                None => true,
+                Some((_, pos)) => {
                     let d = Vec3::new(pos.x - current.x, 0.0, pos.z - current.z);
                     d.length()
                         <= behavior.collect_distance.unwrap_or(ESCORT_COLLECT_DISTANCE)
@@ -337,7 +320,17 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
                 // (nothing was ever computed for it before) and falls
                 // through to a fresh resolve — same shape as Travel's
                 // first tick.
-                let destination = resolve_destination(world, behavior, current);
+                let destination = if let Some(anchor) = world.get::<super::travel::PackageAnchorOverride>(entity).map(|a| a.0) {
+                    let Some(home) = super::eat_sleep::resolve_anchor(world, entity, Some(current), anchor) else { continue };
+                    match anchor {
+                        byroredux_core::ecs::components::EatSleepLocation::NearEditorLocation => {
+                            super::wander::pick_wander_target(home, behavior.destination_radius.unwrap_or(0.0), behavior.form_id, 0)
+                        }
+                        _ => home,
+                    }
+                } else {
+                    resolve_destination(world, behavior, current)
+                };
                 let cached = nav_path_q.as_ref().and_then(|q| q.get(entity));
                 let (_, waypoints, grid) = resolve_cached_waypoints(
                     cached,
@@ -368,7 +361,7 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
                 // Still collecting: walk toward the target's live
                 // position, with the same repath-threshold reuse
                 // `follow_system` uses for its own live target.
-                let pos = live_target_pos.expect("collected == false implies Some");
+                let (_, pos) = target.expect("collected == false implies a live target");
                 let cached = nav_path_q.as_ref().and_then(|q| q.get(entity));
                 let (effective_goal, waypoints, grid) = resolve_cached_waypoints(
                     cached,
@@ -388,7 +381,7 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
                     grid,
                     effective_goal,
                     kind: EscortPendingKind::Collect {
-                        new_state: existing_state.is_none().then_some(EscortState {
+                        new_state: (existing_state.is_none() || cached_target != target_entity).then_some(EscortState {
                             target_entity,
                             destination: None,
                         }),
@@ -526,6 +519,31 @@ mod tests {
         world.register::<Transform>();
         world.register::<GlobalTransform>();
         world.register::<FormIdComponent>();
+    }
+
+    #[test]
+    fn escort_waits_for_its_authored_charge_and_rebinds_during_collect() {
+        let mut world = World::new();
+        register_all(&mut world);
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(actor, EscortBehavior { target_form_id: Some(0x42), destination_form_id: None,
+            destination_radius: None, collect_distance: None, form_id: 0x43 });
+        let mut tick = make_escort_system();
+        tick(&world, 0.1);
+        assert!(!world.has::<EscortState>(actor));
+        assert!(!world.has::<Escorted>(actor));
+        let charge = spawn_entity_at(&mut world, 0x42, Vec3::new(1500.0, 0.0, 0.0));
+        tick(&world, super::super::travel::ANCHOR_RETRY_SECS);
+        assert_eq!(world.get::<EscortState>(actor).unwrap().target_entity, Some(charge));
+        world.despawn(charge);
+        tick(&world, 0.1);
+        assert_eq!(world.get::<EscortState>(actor).unwrap().destination, None);
+        let respawned = spawn_entity_at(&mut world, 0x42, Vec3::new(1600.0, 0.0, 0.0));
+        tick(&world, super::super::travel::ANCHOR_RETRY_SECS);
+        let state = world.get::<EscortState>(actor).unwrap();
+        assert_eq!(state.target_entity, Some(respawned));
+        assert_eq!(state.destination, None);
     }
 
     #[test]

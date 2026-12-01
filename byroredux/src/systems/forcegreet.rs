@@ -63,6 +63,8 @@ fn within_loaded_grid(npc: Vec3, player: Vec3) -> bool {
 /// behavior the procedure describes anyway.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ForceGreetDirective {
+    /// Crime, scripts, and operator requests take priority over ambient packages.
+    pub interrupts_package: bool,
     /// The topic the package authors (`PKDD`), or `None` for the
     /// master's generic greeting.
     pub topic: Option<u32>,
@@ -93,7 +95,7 @@ pub(crate) fn scripted_conversation_system(world: &World, _dt: f32) {
         return;
     };
     for (npc, topic) in requests {
-        directives.insert(npc, ForceGreetDirective { topic, radius: FORCE_GREET_RADIUS, trigger: None });
+        directives.insert(npc, ForceGreetDirective { interrupts_package: true, topic, radius: FORCE_GREET_RADIUS, trigger: None });
     }
 }
 
@@ -146,6 +148,18 @@ fn forcegreet_system_inner(
     if directives.is_empty() {
         stuck_secs.clear();
         return;
+    }
+    // Installers may run under a crime or dialogue system's locks. Clear the
+    // old mover here, in the exclusive approach pass, before any movement.
+    for &(npc, directive) in &directives {
+        if directive.interrupts_package {
+            crate::npc_spawn::suspend_ambient_behavior_for_combat(world, npc);
+            // The shared teardown also removes package-owned greetings.
+            if !world.has::<ForceGreetDirective>(npc)
+                && let Some(mut rows) = world.query_mut::<ForceGreetDirective>() {
+                    rows.insert(npc, directive);
+                }
+        }
     }
     stuck_secs.retain(|npc, _| directives.iter().any(|(carrier, _)| carrier == npc));
     let Some(player) = crate::systems::PlayerEntity::get(world)
@@ -339,6 +353,29 @@ mod tests {
     use super::*;
     use byroredux_core::ecs::components::{GlobalTransform, Transform};
 
+    #[test]
+    fn an_external_greeting_suspends_the_mover_without_consuming_the_directive() {
+        use byroredux_core::ecs::components::TravelBehavior;
+        use crate::components::AmbientPackageRuntime;
+        let mut world = World::new();
+        world.register::<ForceGreetDirective>();
+        world.register::<AmbientPackageRuntime>();
+        world.register::<TravelBehavior>();
+        let npc = world.spawn();
+        world.insert(npc, AmbientPackageRuntime {
+            package_candidates: vec![1], active_package_form_id: Some(1),
+            actor_form_id: 2, last_evaluated_game_minute: Some(10),
+        });
+        world.insert(npc, TravelBehavior { radius: None, target_form_id: None, form_id: 2, near_editor_location: false });
+        world.insert(npc, ForceGreetDirective { interrupts_package: true, topic: None, radius: FORCE_GREET_RADIUS, trigger: None });
+        forcegreet_system(&world, 0.0);
+        assert!(!world.has::<TravelBehavior>(npc));
+        assert!(world.has::<ForceGreetDirective>(npc));
+        let runtime = world.get::<AmbientPackageRuntime>(npc).unwrap();
+        assert_eq!(runtime.active_package_form_id, None);
+        assert_eq!(runtime.last_evaluated_game_minute, None);
+    }
+
     /// #5373 — the approach step must advance `Transform` (the
     /// authoritative pose on a propagation root), never
     /// `GlobalTransform`: with the old derived-global write, transform
@@ -378,6 +415,7 @@ mod tests {
         world.insert(
             npc,
             ForceGreetDirective {
+                interrupts_package: false,
                 topic: None,
                 radius: FORCE_GREET_RADIUS,
                 trigger: None,
@@ -434,7 +472,7 @@ mod tests {
         world.insert(npc, EditorPlacement { translation: Vec3::ZERO });
         world.insert(
             npc,
-            ForceGreetDirective { topic: None, radius: FORCE_GREET_RADIUS, trigger: Some((EatSleepLocation::NearEditorLocation, 512.0)) },
+            ForceGreetDirective { interrupts_package: false, topic: None, radius: FORCE_GREET_RADIUS, trigger: Some((EatSleepLocation::NearEditorLocation, 512.0)) },
         );
         forcegreet_system(&world, 0.5);
         assert_eq!(world.get::<Transform>(npc).unwrap().translation, Vec3::ZERO, "the player is outside the zone: the greeter waits");
@@ -473,7 +511,7 @@ mod tests {
         world.insert(npc, Transform::default());
         world.insert(
             npc,
-            ForceGreetDirective { topic: None, radius: FORCE_GREET_RADIUS, trigger: Some((EatSleepLocation::InCell(CELL), 256.0)) },
+            ForceGreetDirective { interrupts_package: false, topic: None, radius: FORCE_GREET_RADIUS, trigger: Some((EatSleepLocation::InCell(CELL), 256.0)) },
         );
         forcegreet_system(&world, 0.5);
         assert_ne!(world.get::<Transform>(npc).unwrap().translation, Vec3::ZERO, "in the cell, the greeter comes to the player");
@@ -497,7 +535,7 @@ mod tests {
         world.insert(npc, Transform { translation: start, ..Default::default() });
         world.insert(
             npc,
-            ForceGreetDirective { topic: None, radius: FORCE_GREET_RADIUS, trigger: None },
+            ForceGreetDirective { interrupts_package: false, topic: None, radius: FORCE_GREET_RADIUS, trigger: None },
         );
 
         let mut off = make_forcegreet_system(false);
@@ -536,6 +574,7 @@ mod tests {
         world.insert(
             npc,
             ForceGreetDirective {
+                interrupts_package: false,
                 topic: None,
                 radius: FORCE_GREET_RADIUS,
                 trigger: None,
@@ -621,6 +660,7 @@ mod tests {
         world.insert(
             npc,
             ForceGreetDirective {
+                interrupts_package: false,
                 topic: None,
                 radius: FORCE_GREET_RADIUS,
                 trigger: None,
@@ -661,7 +701,7 @@ mod tests {
         world.insert(npc, Transform { translation: start, ..Default::default() });
         world.insert(
             npc,
-            ForceGreetDirective { topic: None, radius: FORCE_GREET_RADIUS, trigger: None },
+            ForceGreetDirective { interrupts_package: false, topic: None, radius: FORCE_GREET_RADIUS, trigger: None },
         );
 
         let mut tick = make_forcegreet_system(true);

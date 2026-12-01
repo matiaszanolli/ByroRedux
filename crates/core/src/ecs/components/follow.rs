@@ -11,10 +11,8 @@
 //! Unlike [`super::travel::TravelBehavior`], whose destination is resolved
 //! or picked once and then frozen, Follow's whole point is tracking a
 //! moving target — so [`FollowState`] caches only the *resolved entity*
-//! (via `byroredux_scripting::condition::resolve_entity_by_global_form_id`,
-//! attempted once, lazily, on `follow_system`'s first tick per actor), and
-//! `follow_system` re-reads that entity's `GlobalTransform` fresh every
-//! tick rather than caching a position.
+//! while it is resident. The system reads the target's position each tick and
+//! retries the authored reference when its entity has not spawned or streams out.
 //!
 //! Both are `SparseSetStorage`: only following actors carry them, a small
 //! fraction of entities.
@@ -47,13 +45,8 @@ impl Component for FollowBehavior {
     type Storage = SparseSetStorage<Self>;
 }
 
-/// Runtime state for a [`FollowBehavior`] actor. `target_entity` is
-/// resolved exactly once (lazily, the first tick `follow_system` sees the
-/// actor) and then frozen — v0 does not retry a failed resolution on
-/// later frames, mirroring `TravelState`'s "resolve once" discipline.
-/// `None` means resolution failed (or there was no `target_form_id`); the
-/// actor then never moves, rather than falling back to some other
-/// behavior (an undocumented behavior swap Follow avoids on purpose).
+/// The last resolved live entity for a [`FollowBehavior`] actor. The mover
+/// waits and retries the authored reference wherever this cache is empty or stale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
 pub struct FollowState {

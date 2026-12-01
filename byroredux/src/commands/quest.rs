@@ -1251,6 +1251,7 @@ impl ConsoleCommand for DialogueForceGreetCommand {
             ));
         }
         let directive = crate::systems::forcegreet::ForceGreetDirective {
+            interrupts_package: true,
             topic: match line {
                 ForceGreetLine::Topic(topic) => Some(topic),
                 _ => None,

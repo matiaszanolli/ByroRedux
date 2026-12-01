@@ -65,12 +65,19 @@ use super::navmesh_path::resolve_cached_waypoints;
 use super::wander::pick_wander_target;
 use crate::components::NavPath;
 use byroredux_core::ecs::components::{
-    GlobalTransform, Transform, TravelBehavior, TravelState, Traveled,
+    EatSleepLocation, GlobalTransform, Transform, TravelBehavior, TravelState, Traveled,
 };
-use byroredux_core::ecs::{EntityId, World};
+use byroredux_core::ecs::{Component, EntityId, SparseSetStorage, World};
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_scripting::condition::resolve_entity_by_global_form_id;
 use std::collections::{HashMap, VecDeque};
+
+/// Location forms shared by multiple package movers and rebuilt at selection.
+pub(crate) struct PackageAnchorOverride(pub EatSleepLocation);
+
+impl Component for PackageAnchorOverride {
+    type Storage = SparseSetStorage<Self>;
+}
 
 /// Seconds to keep retrying a missing PLDT reference before using the
 /// procedure's documented fallback. Shared with Eat/Sleep anchor retries.
@@ -161,13 +168,14 @@ pub(crate) fn resolve_destination(
 /// The home a package's fallback centres on: the actor's `EditorPlacement` for a Near Editor Location
 /// package (Travel and Wander #7225, Guard and Ambush #7254, Sandbox #7262, as Eat/Sleep's anchor since #5391), otherwise
 /// where the actor stands. An actor with no placement (a script-created one) keeps its current position.
-pub(super) fn package_home(world: &World, actor: EntityId, near_editor_location: bool, current: Vec3) -> Vec3 {
-    if !near_editor_location {
-        return current;
-    }
-    world
-        .get::<byroredux_core::ecs::components::EditorPlacement>(actor)
-        .map_or(current, |placement| placement.translation)
+pub(super) fn package_home(world: &World, actor: EntityId, near_editor_location: bool, current: Vec3) -> Option<Vec3> {
+    let override_location = world.get::<PackageAnchorOverride>(actor).map(|anchor| anchor.0);
+    let location = override_location.unwrap_or(if near_editor_location {
+        EatSleepLocation::NearEditorLocation
+    } else {
+        EatSleepLocation::NearCurrentLocation
+    });
+    super::eat_sleep::resolve_anchor(world, actor, Some(current), location)
 }
 
 /// One actor's staged move input, collected in Pass 1a — `current`
@@ -310,6 +318,25 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             };
             let current = transform.translation;
             let state = state_q.as_ref().and_then(|q| q.get(entity)).copied();
+            let linked = world.has::<PackageAnchorOverride>(entity);
+            let needs_route = state.is_none() || !scratch.routed.contains(&entity);
+            if needs_route
+                && let Some(wait) = scratch.unroutable.get_mut(&entity) {
+                    *wait -= dt.max(0.0);
+                    if *wait > 0.0 {
+                        continue;
+                    }
+                    scratch.unroutable.remove(&entity);
+                }
+            let target_form_id = if linked && needs_route {
+                let Some(target) = super::eat_sleep::linked_package_reference(world, entity) else {
+                    scratch.unroutable.insert(entity, ANCHOR_RETRY_SECS);
+                    continue;
+                };
+                Some(target)
+            } else {
+                behavior.target_form_id
+            };
             let destination = match state {
                 Some(s) => {
                     scratch.anchor_retry.remove(&entity);
@@ -323,10 +350,10 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                     let met_before = !scratch.routed.insert(entity);
                     let has_hop = hop_q.as_ref().is_some_and(|q| q.contains(entity));
                     let rejoined = (!met_before && !has_hop)
-                        .then(|| crate::cell_loader::relocated::route_toward(world, entity, behavior.target_form_id));
+                        .then(|| crate::cell_loader::relocated::route_toward(world, entity, target_form_id));
                     match rejoined {
                         Some(crate::cell_loader::relocated::Route::Door { door, position, placement }) => {
-                            let target = behavior.target_form_id.unwrap_or(0);
+                            let target = target_form_id.unwrap_or(0);
                             scratch.hops.push((entity, crate::cell_loader::relocated::CrossSpaceHop { door, placement, target }));
                             position
                         }
@@ -335,18 +362,11 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                 }
                 None => {
                     scratch.routed.insert(entity);
-                    if let Some(wait) = scratch.unroutable.get_mut(&entity) {
-                        *wait -= dt.max(0.0);
-                        if *wait > 0.0 {
-                            continue;
-                        }
-                        scratch.unroutable.remove(&entity);
-                    }
                     // XCT-ROUTE-001 / -003 — a destination in another space is
                     // reached through the load doors leading there, the first
                     // in the actor's own cell.
                     use crate::cell_loader::relocated::{local_form, report, route_toward, CrossSpaceHop, Route};
-                    let route = route_toward(world, entity, behavior.target_form_id);
+                    let route = route_toward(world, entity, target_form_id);
                     if let Some(form) = local_form(world, entity) {
                         report(world, form, match &route {
                             Route::Unroutable(reason) => Some(*reason),
@@ -356,7 +376,7 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                     match route {
                         Route::Door { door, position, placement } => {
                             scratch.anchor_retry.remove(&entity);
-                            let target = behavior.target_form_id.unwrap_or(0);
+                            let target = target_form_id.unwrap_or(0);
                             scratch.hops.push((entity, CrossSpaceHop { door, placement, target }));
                             position
                         }
@@ -369,28 +389,26 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
                         Route::Unroutable(reason) => {
                             log::info!(
                                 "Travel: actor {entity} cannot reach {:08X}: {reason}",
-                                behavior.target_form_id.unwrap_or(0)
+                                target_form_id.unwrap_or(0)
                             );
                             scratch.unroutable.insert(entity, ANCHOR_RETRY_SECS);
                             continue;
                         }
                         Route::SameSpace => {
-                            if defer_unresolved_reference(
-                                world,
-                                behavior.target_form_id,
-                                entity,
-                                dt,
-                                &mut scratch.anchor_retry,
-                            ) {
-                                continue;
+                            if linked {
+                                let Some(destination) = resolve_near_reference_target(world, target_form_id)
+                                    .or_else(|| package_home(world, entity, false, current)) else {
+                                        scratch.unroutable.insert(entity, ANCHOR_RETRY_SECS);
+                                        continue;
+                                    };
+                                destination
+                            } else {
+                                if defer_unresolved_reference(world, target_form_id, entity, dt, &mut scratch.anchor_retry) {
+                                    continue;
+                                }
+                                let home = package_home(world, entity, behavior.near_editor_location, current).unwrap_or(current);
+                                resolve_destination(world, target_form_id, behavior.radius.unwrap_or(TRAVEL_DEFAULT_RADIUS), behavior.form_id, home)
                             }
-                            resolve_destination(
-                                world,
-                                behavior.target_form_id,
-                                behavior.radius.unwrap_or(TRAVEL_DEFAULT_RADIUS),
-                                behavior.form_id,
-                                package_home(world, entity, behavior.near_editor_location, current),
-                            )
                         }
                     }
                 }
@@ -809,6 +827,36 @@ mod tests {
             Vec3::new(300.0, 10.0, 400.0),
             "destination must be the resolved target's live position, not a hash-picked fallback"
         );
+    }
+
+    #[test]
+    fn linked_travel_waits_then_walks_to_the_authored_marker() {
+        let mut world = World::new();
+        world.register::<TravelBehavior>();
+        world.register::<PackageAnchorOverride>();
+        world.register::<TravelState>();
+        world.register::<Traveled>();
+        world.register::<Transform>();
+        world.register::<FormIdComponent>();
+        let actor = world.spawn();
+        let mut pool = FormIdPool::default();
+        let fid = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(0x42) });
+        world.insert_resource(pool);
+        world.insert(actor, FormIdComponent(fid));
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(actor, TravelBehavior { radius: None, target_form_id: None, form_id: 0x42, near_editor_location: false });
+        world.insert(actor, PackageAnchorOverride(EatSleepLocation::NearLinkedReference));
+        let mut tick = make_travel_system();
+        tick(&world, 0.1);
+        assert!(!world.has::<TravelState>(actor));
+        assert!(!world.has::<Traveled>(actor));
+
+        let destination = Vec3::new(400.0, 0.0, 100.0);
+        byroredux_scripting::install_package_linked_references(&mut world, vec![(0x42, vec![(0, 0x99)])]);
+        byroredux_scripting::install_package_target_positions(&mut world, vec![(0x99, destination)]);
+        tick(&world, ANCHOR_RETRY_SECS);
+        assert_eq!(world.get::<TravelState>(actor).unwrap().destination, destination);
+        assert!(!world.has::<Traveled>(actor));
     }
 
     #[test]

@@ -408,7 +408,7 @@ fn drive_find_packages(
                 if let Some(mut directives) = world.query_mut::<super::forcegreet::ForceGreetDirective>() {
                     directives.insert(
                         actor,
-                        super::forcegreet::ForceGreetDirective { topic: None, radius: super::forcegreet::FORCE_GREET_RADIUS, trigger: None },
+                        super::forcegreet::ForceGreetDirective { interrupts_package: false, topic: None, radius: super::forcegreet::FORCE_GREET_RADIUS, trigger: None },
                     );
                 }
                 progress.done = true;

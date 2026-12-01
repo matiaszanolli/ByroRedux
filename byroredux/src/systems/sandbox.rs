@@ -353,12 +353,12 @@ fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScrat
             let radius = behavior.search_radius.unwrap_or(SEAT_SEARCH_RADIUS);
             // #7262 — a Near Editor Location Sandbox searches around the actor's editor placement; its
             // `EditorPlacement` read is the leaf of this pass's locks, as in Eat/Sleep's anchor.
-            let centre = super::travel::package_home(
+            let Some(centre) = super::travel::package_home(
                 world,
                 npc,
                 behavior.near_editor_location,
                 npc_g.translation,
-            );
+            ) else { continue };
             // #7339 — the seat is taken by a snap (no pathing, v0), so it must also lie within the search radius
             // of where the actor stands: before #7262 the centre WAS the actor, and that bounded the snap. A
             // Near Editor Location sandboxer displaced from its placement waits rather than teleport home.

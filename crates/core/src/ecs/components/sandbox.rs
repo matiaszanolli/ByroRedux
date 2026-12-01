@@ -50,9 +50,9 @@ impl Component for SandboxBehavior {
     type Storage = SparseSetStorage<Self>;
 }
 
-/// #5495 — marks an actor spawned from a `CREA` (or an `ACHR` whose base
-/// resolved to one, #2567). Stamped once on the placement root in
-/// `prepare_creature_state`; nothing removes it.
+/// Marks a creature on its placement root. Legacy games identify it by a
+/// `CREA` record (#5495). Skyrim and later also identify creature `NPC_`
+/// records by authored actor-type keywords on the resolved race (#7681).
 ///
 /// The M42 seating paths consult it: furniture seating is a humanoid
 /// activity — the per-cell sit clip's channel names are human-rig bones,

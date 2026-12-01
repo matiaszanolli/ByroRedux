@@ -66,9 +66,11 @@ pub(crate) fn dead_body_discovery_system(world: &World, dt: f32) {
         return;
     }
     let player = crate::systems::PlayerEntity::get(world);
+    let mut incapacitated = Vec::new();
+    byroredux_scripting::collect_unconscious(world, &mut incapacitated);
     let observers: Vec<EntityId> = crate::systems::faction_hostility::living_actors(world)
         .into_iter()
-        .filter(|actor| Some(*actor) != player)
+        .filter(|actor| Some(*actor) != player && !incapacitated.contains(actor))
         .collect();
     if observers.is_empty() {
         return;
@@ -177,6 +179,18 @@ mod tests {
         assert_eq!((events[0].reference_1, events[0].reference_2), (near, Some(body)));
         dead_body_discovery_system(&world, 1.5);
         assert_eq!(raised(&world).len(), 1, "a body is discovered once");
+    }
+
+    #[test]
+    fn an_incapacitated_observer_does_not_spend_the_body_discovery() {
+        let mut world = world_with_dead_root(true);
+        let near = watcher(&mut world, 100.0);
+        let far = watcher(&mut world, 300.0);
+        world.insert(near, byroredux_scripting::ActorControlState { unconscious: true, ..Default::default() });
+        let body = spawn_at(&mut world, 0.0);
+        world.insert(body, Dead);
+        dead_body_discovery_system(&world, 1.5);
+        assert_eq!(raised(&world)[0].reference_1, far);
     }
 
     /// A body beyond everyone's sight range is not found; neither is anything on a title with no `DEAD` root.

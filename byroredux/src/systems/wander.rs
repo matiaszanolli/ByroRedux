@@ -394,23 +394,19 @@ pub(crate) fn oscillating_walk_system_inner<B: OscillatingWalkProcedure>(
             };
             let radius = behavior.authored_radius().unwrap_or(B::DEFAULT_RADIUS);
             let form_id = behavior.form_id();
-            let state = state_q
-                .as_ref()
-                .and_then(|q| q.get(entity))
-                .map(B::walk_of)
-                .unwrap_or_else(|| {
-                    let editor_home = behavior
-                        .homes_at_editor_placement()
-                        .then(|| world.get::<byroredux_core::ecs::components::EditorPlacement>(entity).map(|p| p.translation))
-                        .flatten();
-                    let home = editor_home.unwrap_or(transform.translation);
+            let state = match state_q.as_ref().and_then(|q| q.get(entity)) {
+                Some(state) => B::walk_of(state),
+                None => {
+                    let Some(home) = super::travel::package_home(world, entity, behavior.homes_at_editor_placement(), transform.translation)
+                        else { continue };
                     OscillateWalk {
                         home,
                         target: pick_wander_target(home, radius, form_id, 0),
                         phase: WanderPhase::Walking,
                         pick_count: 0,
                     }
-                });
+                }
+            };
             let stuck_secs = stuck_q
                 .as_ref()
                 .and_then(|q| q.get(entity))

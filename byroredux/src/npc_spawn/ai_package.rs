@@ -303,21 +303,19 @@ fn selectable_by_installer(package: &PackRecord, world: &World) -> bool {
 enum AmbientBehavior {
     Sandbox {
         search_radius: Option<f32>,
-        /// #7262 — the PLDT is Near Editor Location: the seat search centres on the `EditorPlacement`.
-        near_editor_location: bool,
+        allow_sitting: bool,
+        location: EatSleepLocation,
     },
     Wander {
         wander_radius: Option<f32>,
         actor_form_id: u32,
-        /// #7225 — the PLDT is Near Editor Location: home is the actor's `EditorPlacement`.
-        near_editor_location: bool,
+        location: EatSleepLocation,
     },
     Travel {
         radius: Option<f32>,
         target_form_id: Option<u32>,
         actor_form_id: u32,
-        /// #7225 — the PLDT is Near Editor Location: the pick centres on the actor's `EditorPlacement`.
-        near_editor_location: bool,
+        location: EatSleepLocation,
     },
     Follow {
         target_form_id: Option<u32>,
@@ -327,6 +325,7 @@ enum AmbientBehavior {
         target_form_id: Option<u32>,
         destination_form_id: Option<u32>,
         destination_radius: Option<f32>,
+        location: EatSleepLocation,
         /// #3332 — authored collect range, `PKE2` first then
         /// `PTDT.count_or_distance`.
         collect_distance: Option<f32>,
@@ -336,8 +335,7 @@ enum AmbientBehavior {
         anchor_form_id: Option<u32>,
         radius: Option<f32>,
         actor_form_id: u32,
-        /// #7254 — the PLDT is Near Editor Location: the anchor is the actor's `EditorPlacement`.
-        near_editor_location: bool,
+        location: EatSleepLocation,
     },
     Patrol {
         patrol_radius: Option<f32>,
@@ -372,8 +370,7 @@ enum AmbientBehavior {
         wait_radius: Option<f32>,
         ambush: AmbushBehavior,
         actor_form_id: u32,
-        /// #7254 — the wait location is Near Editor Location (as `Guard`'s).
-        near_editor_location: bool,
+        location: EatSleepLocation,
     },
     /// M42 — Find (procedure 0): `find_package_system` hunts the target.
     Find(FindPackageBehavior),
@@ -458,13 +455,14 @@ impl AmbientBehavior {
         if package.is_sandbox() {
             Some(Self::Sandbox {
                 search_radius: location_radius,
-                near_editor_location: matches!(location_anchor(package.location), EatSleepLocation::NearEditorLocation),
+                allow_sitting: true,
+                location: location_anchor(package.location),
             })
         } else if package.is_wander() {
             Some(Self::Wander {
                 wander_radius: location_radius,
                 actor_form_id,
-                near_editor_location: matches!(location_anchor(package.location), EatSleepLocation::NearEditorLocation),
+                location: location_anchor(package.location),
             })
         } else if package.is_travel() {
             // GECK *Travel Package*: "NPCs stop at the edge of the destination
@@ -493,7 +491,7 @@ impl AmbientBehavior {
                 radius,
                 target_form_id: location_reference,
                 actor_form_id,
-                near_editor_location: matches!(anchor, EatSleepLocation::NearEditorLocation),
+                location: anchor,
             })
         } else if package.is_follow() || package.is_accompany() {
             // Accompany authors Follow's data (PTDT reference + distance) and
@@ -509,6 +507,7 @@ impl AmbientBehavior {
                 target_form_id: target_reference,
                 destination_form_id: location_reference,
                 destination_radius: location_radius,
+                location: location_anchor(package.location),
                 // #3332 — `PKE2` is the field xEdit names "Escort Distance",
                 // and it is authored on all 12 vanilla FNV Escort packages.
                 // `PTDT.count_or_distance` is the fallback: it is the same
@@ -529,7 +528,7 @@ impl AmbientBehavior {
                 anchor_form_id: location_reference,
                 radius: location_radius,
                 actor_form_id,
-                near_editor_location: matches!(location_anchor(package.location), EatSleepLocation::NearEditorLocation),
+                location: location_anchor(package.location),
             })
         } else if package.is_flee_not_combat() {
             // Flee and Ambush take the actor over, so like Find / UseWeapon / Dialogue they install
@@ -552,7 +551,7 @@ impl AmbientBehavior {
                     target_form_id: target_reference,
                 },
                 actor_form_id,
-                near_editor_location: matches!(location_anchor(package.location), EatSleepLocation::NearEditorLocation),
+                location: location_anchor(package.location),
             })
         } else if package.is_find() {
             find_behavior(package, world).map(Self::Find)
@@ -655,20 +654,34 @@ impl AmbientBehavior {
     /// variant match: a new procedure edits this arm and the remover list below
     /// (#6361).
     fn install(self, sink: &mut impl ComponentSink, actor: EntityId) {
+        use crate::systems::PackageAnchorOverride;
+        let anchor_override = match self {
+            Self::Sandbox { location, allow_sitting: true, .. } | Self::Wander { location, .. }
+            | Self::Travel { location, .. } | Self::Guard { location, .. } | Self::Ambush { location, .. }
+                if location == EatSleepLocation::NearLinkedReference => Some(location),
+            Self::Escort { location, .. }
+                if matches!(location, EatSleepLocation::NearEditorLocation | EatSleepLocation::NearLinkedReference) => Some(location),
+            _ => None,
+        };
+        if let Some(location) = anchor_override {
+            sink.put(actor, PackageAnchorOverride(location));
+        }
         match self {
-            Self::Sandbox { search_radius, near_editor_location } => {
-                sink.put(actor, SandboxBehavior { search_radius, near_editor_location });
+            Self::Sandbox { search_radius, location, allow_sitting } => {
+                if allow_sitting {
+                    sink.put(actor, SandboxBehavior { search_radius, near_editor_location: location == EatSleepLocation::NearEditorLocation });
+                }
             }
             Self::Wander {
                 wander_radius,
                 actor_form_id,
-                near_editor_location,
+                location,
             } => {
                 sink.put(actor,
                     WanderBehavior {
                         wander_radius,
                         form_id: actor_form_id,
-                        near_editor_location,
+                        near_editor_location: location == EatSleepLocation::NearEditorLocation,
                     },
                 );
             }
@@ -676,14 +689,14 @@ impl AmbientBehavior {
                 radius,
                 target_form_id,
                 actor_form_id,
-                near_editor_location,
+                location,
             } => {
                 sink.put(actor,
                     TravelBehavior {
                         radius,
                         target_form_id,
                         form_id: actor_form_id,
-                        near_editor_location,
+                        near_editor_location: location == EatSleepLocation::NearEditorLocation,
                     },
                 );
             }
@@ -704,6 +717,7 @@ impl AmbientBehavior {
                 destination_radius,
                 collect_distance,
                 actor_form_id,
+                ..
             } => {
                 sink.put(actor,
                     EscortBehavior {
@@ -719,14 +733,14 @@ impl AmbientBehavior {
                 anchor_form_id,
                 radius,
                 actor_form_id,
-                near_editor_location,
+                location,
             } => {
                 sink.put(actor,
                     GuardBehavior {
                         anchor_form_id,
                         radius,
                         form_id: actor_form_id,
-                        near_editor_location,
+                        near_editor_location: location == EatSleepLocation::NearEditorLocation,
                     },
                 );
             }
@@ -735,14 +749,14 @@ impl AmbientBehavior {
                 wait_radius,
                 ambush,
                 actor_form_id,
-                near_editor_location,
+                location,
             } => {
                 sink.put(actor,
                     GuardBehavior {
                         anchor_form_id: wait_form_id,
                         radius: wait_radius,
                         form_id: actor_form_id,
-                        near_editor_location,
+                        near_editor_location: location == EatSleepLocation::NearEditorLocation,
                     },
                 );
                 sink.put(actor, ambush);
@@ -806,6 +820,7 @@ impl AmbientBehavior {
             Self::Dialogue { topic, trigger } => {
                 sink.put(actor,
                     crate::systems::forcegreet::ForceGreetDirective {
+                        interrupts_package: false,
                         topic,
                         radius: crate::systems::forcegreet::FORCE_GREET_RADIUS,
                         trigger,
@@ -909,6 +924,7 @@ pub(crate) fn clear_ambient_behavior(world: &World, actor: EntityId) {
     /// had to fix by hand for `NavPath`.
     const AMBIENT_COMPONENT_REMOVERS: &[fn(&World, EntityId)] = &[
         remove_component::<SandboxBehavior>,
+        remove_component::<crate::systems::PackageAnchorOverride>,
         remove_component::<Seated>,
         remove_component::<WanderBehavior>,
         remove_component::<WanderState>,
@@ -1499,6 +1515,9 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
     if let Some(combat) = world.query::<AiCombatState>() {
         due.retain(|&actor| combat.get(actor).is_none());
     }
+    if let Some(greetings) = world.query::<crate::systems::forcegreet::ForceGreetDirective>() {
+        due.retain(|&actor| !greetings.get(actor).is_some_and(|directive| directive.interrupts_package));
+    }
     due.retain(|actor| !unconscious.contains(actor));
     // M43 — an actor in a random conversation is taken over by `conversation_hold_system` until it ends.
     if let Some(held) = world.query::<crate::systems::random_conversation::ConversationHold>() {
@@ -2044,8 +2063,8 @@ mod tests {
     /// valid at install. A different leaf replaces the installed one; the same finished leaf is left standing.
     #[test]
     fn a_running_tree_package_reruns_its_tree_when_the_leaf_is_done() {
-        let travel = AmbientBehavior::Travel { radius: Some(0.0), target_form_id: None, actor_form_id: 0xAA, near_editor_location: false };
-        let wander = AmbientBehavior::Wander { wander_radius: Some(256.0), actor_form_id: 0xAA, near_editor_location: false };
+        let travel = AmbientBehavior::Travel { radius: Some(0.0), target_form_id: None, actor_form_id: 0xAA, location: EatSleepLocation::NearCurrentLocation };
+        let wander = AmbientBehavior::Wander { wander_radius: Some(256.0), actor_form_id: 0xAA, location: EatSleepLocation::NearCurrentLocation };
         let mut world = World::new();
         register_runtime(&mut world, 12.0);
         let actor = world.spawn();

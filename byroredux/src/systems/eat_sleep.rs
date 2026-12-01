@@ -462,10 +462,8 @@ pub(crate) fn resolve_anchor(
         // same registry the scene runtime reads (keyword 0 = the default
         // link, preferred over named edges).
         EatSleepLocation::NearLinkedReference => {
-            let actor_form_id = entity_global_form_id(world, npc)?;
-            let registry = world.try_resource::<PackageTargetRegistry>()?;
-            let linked = registry.linked_reference(actor_form_id)?;
-            registry.position(linked)
+            let linked = linked_package_reference(world, npc)?;
+            world.try_resource::<PackageTargetRegistry>()?.position(linked)
         }
         EatSleepLocation::InCell(cell_form_id) => {
             cell_is_resident(world, cell_form_id).then_some(current)
@@ -478,6 +476,12 @@ pub(crate) fn resolve_anchor(
         ),
         EatSleepLocation::NearCurrentLocation => Some(current),
     }
+}
+
+/// The form targeted by a Near Linked Reference package's authored XLKR edge.
+pub(super) fn linked_package_reference(world: &World, actor: EntityId) -> Option<u32> {
+    let actor_form = entity_global_form_id(world, actor)?;
+    world.try_resource::<PackageTargetRegistry>()?.linked_reference(actor_form)
 }
 
 /// Whether `cell_form_id` is the interior currently loaded. Exterior

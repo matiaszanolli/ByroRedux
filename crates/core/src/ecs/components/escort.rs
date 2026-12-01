@@ -71,11 +71,9 @@ impl Component for EscortBehavior {
 
 /// Runtime state for an [`EscortBehavior`] actor.
 ///
-/// `target_entity` is resolved exactly once (lazily, on `escort_system`'s
-/// first tick for this actor) and then frozen — mirrors
-/// [`super::follow::FollowState`]'s "resolve once" discipline. `None` means
-/// there was no `target_form_id`, or resolution failed; either way the
-/// actor skips straight into the lead phase.
+/// `target_entity` caches the live collect target. The collect phase retries a
+/// missing or evicted entity. An Escort with no authored target starts leading
+/// immediately.
 ///
 /// `destination` is `None` while still collecting (or immediately, when
 /// there's no target to collect) and becomes `Some` once resolved/picked —

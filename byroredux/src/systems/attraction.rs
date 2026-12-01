@@ -169,6 +169,8 @@ pub(crate) fn attraction_system(world: &World, dt: f32) {
     };
     drop(state);
 
+    let mut incapacitated = Vec::new();
+    byroredux_scripting::collect_unconscious(world, &mut incapacitated);
     let mut objects: Vec<(EntityId, Vec3, &Vec<u32>)> = Vec::new();
     let mut actors: Vec<(EntityId, Vec3, &Vec<u32>)> = Vec::new();
     if let Some(candidates) = world.query::<byroredux_scripting::SceneAliasCandidate>() {
@@ -190,6 +192,7 @@ pub(crate) fn attraction_system(world: &World, dt: f32) {
                 objects.push((entity, at, keywords));
             }
             if let Some(keywords) = is_actor
+                && !incapacitated.contains(&entity)
                 && world.get::<Dead>(entity).is_none() {
                     actors.push((entity, at, keywords));
                 }
@@ -364,5 +367,20 @@ mod tests {
         }
         assert_eq!(events(&world), 0);
         assert_eq!(tracked(&world).0, 0, "the console does not count it either");
+    }
+
+    #[test]
+    fn suspended_actors_react_only_after_recovering() {
+        let (mut world, actor, _) = setup(false);
+        world.insert(actor, byroredux_scripting::AiSuspended);
+        for _ in 0..6 {
+            attraction_system(&world, 1.0);
+        }
+        assert_eq!(events(&world), 0);
+        world.remove::<byroredux_scripting::AiSuspended>(actor);
+        for _ in 0..5 {
+            attraction_system(&world, 1.0);
+        }
+        assert_eq!(events(&world), 1);
     }
 }

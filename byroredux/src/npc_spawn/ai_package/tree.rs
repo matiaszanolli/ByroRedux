@@ -185,6 +185,16 @@ fn target_distance(target: byroredux_plugin::esm::records::PackDataTarget) -> Op
     Some(target.count_or_distance as f32).filter(|distance| *distance > 0.0)
 }
 
+/// The sixth Sandbox procedure input controls chair use. Vanilla templates name
+/// it AllowSitting or AllowFurniture. Resolve its sparse index before dropping
+/// missing inputs, and use the template value when the instance omits it.
+fn sandbox_allows_sitting(leaf: &PackProcedure, package: &PackRecord, template: &PackRecord) -> bool {
+    let Some(&index) = leaf.data_input_indexes.get(5).filter(|&&index| index != u8::MAX) else { return true };
+    package.data_inputs.iter().chain(&template.data_inputs)
+        .find(|input| input.index == index)
+        .is_none_or(|input| input.value != PackDataValue::Bool(false))
+}
+
 /// What one leaf installs.
 fn leaf_behavior(
     leaf: &PackProcedure,
@@ -200,8 +210,9 @@ fn leaf_behavior(
         // PACKAL §4: a search radius from the Location input.
         "Sandbox" => Ok(AmbientBehavior::Sandbox {
             search_radius: location.and_then(radius_of),
+            allow_sitting: sandbox_allows_sitting(leaf, package, template),
             // #7262 — Near Editor Location centres on the editor placement, as the flat Sandbox's does.
-            near_editor_location: matches!(location_anchor(location), EatSleepLocation::NearEditorLocation),
+            location: location_anchor(location),
         }),
         // PACKAL §5: the radius is the only resolved Float, never wrapped in a Location.
         "Patrol" => Ok(AmbientBehavior::Patrol {
@@ -223,14 +234,14 @@ fn leaf_behavior(
                     radius: radius_of(location),
                     target_form_id: Some(form_id),
                     actor_form_id,
-                    near_editor_location: false,
+                    location: EatSleepLocation::NearReference(form_id),
                 }),
                 PackLocationTarget::Other(_) if matches!(location.location_type, 2 | 3) => Ok(AmbientBehavior::Travel {
                     radius: radius_of(location),
                     target_form_id: None,
                     actor_form_id,
                     // Type 3 is Near Editor Location (#7225), type 2 Near Current Location.
-                    near_editor_location: location.location_type == 3,
+                    location: location_anchor(Some(location)),
                 }),
                 _ => Err(LeafDecline::UnresolvedInput),
             }
@@ -280,6 +291,7 @@ fn leaf_behavior(
                 target_form_id: Some(target_reference(target).ok_or(LeafDecline::UnresolvedInput)?),
                 destination_form_id: location.and_then(reference_of),
                 destination_radius: location.and_then(radius_of),
+                location: location_anchor(location),
                 collect_distance: target_distance(target),
                 actor_form_id,
             })
@@ -291,7 +303,7 @@ fn leaf_behavior(
                 radius: radius_of(location),
                 actor_form_id,
                 // #7254 — Near Editor Location anchors on the editor placement, as the flat Guard's does.
-                near_editor_location: matches!(location_anchor(Some(location)), EatSleepLocation::NearEditorLocation),
+                location: location_anchor(Some(location)),
             })
         }
         // Flee takes the actor over like the flat FleeNotCombat: only from conditions decided on modelled
@@ -312,7 +324,7 @@ fn leaf_behavior(
         "Wander" if whole_tree => Ok(AmbientBehavior::Wander {
             wander_radius: location.and_then(radius_of),
             actor_form_id,
-            near_editor_location: matches!(location_anchor(location), EatSleepLocation::NearEditorLocation),
+            location: location_anchor(location),
         }),
         "Wander" => Err(LeafDecline::NotRootLeaf),
         // Sit / UseIdleMarker wait on the seat runtime (AIP-SIT-002, -003); the rest have none.
@@ -378,6 +390,21 @@ mod tests {
         PackLocationTarget::NearReference(form_id)
     }
 
+    #[test]
+    fn sandbox_chair_permission_uses_the_sparse_slot_and_template_default() {
+        let mut world = world();
+        world.register::<SandboxBehavior>();
+        let actor = world.spawn();
+        let seat = |allow| PackDataInput { index: 42, value_type: "Bool".into(), value: PackDataValue::Bool(allow) };
+        let (mut package, mut template) = tree(vec![leaf("Sandbox", &[0, 255, 255, 255, 255, 42], vec![])], vec![]);
+        template.data_inputs.push(seat(false));
+        decide(&package, &template, None, &world).unwrap().insert_at_spawn(&mut world, actor);
+        assert!(!world.has::<SandboxBehavior>(actor));
+        package.data_inputs.push(seat(true));
+        decide(&package, &template, None, &world).unwrap().insert_at_spawn(&mut world, actor);
+        assert!(world.has::<SandboxBehavior>(actor));
+    }
+
     /// AIP-TREE-002 -- a Travel leaf installs `TravelBehavior`: a reference destination names it, the actor's own
     /// place (types 2, 3) leaves it open, and a destination the install cannot name declines the leaf.
     #[test]
@@ -386,12 +413,12 @@ mod tests {
         let (package, template) = tree(vec![leaf("Travel", &[0], vec![])], vec![location(0, 0, near_ref(0x1234), 300)]);
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Travel { radius: Some(300.0), target_form_id: Some(0x1234), actor_form_id: 0xAA, near_editor_location: false })
+            Ok(AmbientBehavior::Travel { radius: Some(300.0), target_form_id: Some(0x1234), actor_form_id: 0xAA, location: EatSleepLocation::NearReference(0x1234) })
         );
         let (package, template) = tree(vec![leaf("Travel", &[0], vec![])], vec![location(0, 3, PackLocationTarget::Other(0), 0)]);
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Travel { radius: None, target_form_id: None, actor_form_id: 0xAA, near_editor_location: true }),
+            Ok(AmbientBehavior::Travel { radius: None, target_form_id: None, actor_form_id: 0xAA, location: EatSleepLocation::NearEditorLocation }),
             "#7225: type 3 is Near Editor Location"
         );
         for (location_type, target) in [(1, PackLocationTarget::InCell(0x40)), (6, PackLocationTarget::Other(0)), (12, PackLocationTarget::Other(0))] {
@@ -413,7 +440,7 @@ mod tests {
         let world = world();
         let inputs = vec![location(0, 0, near_ref(0x1234), 256)];
         let (package, template) = tree(vec![leaf("Travel", &[0], vec![]), leaf("Sandbox", &[0], vec![])], inputs.clone());
-        assert_eq!(decide(&package, &template, None, &world), Ok(AmbientBehavior::Sandbox { search_radius: Some(256.0), near_editor_location: false }));
+        assert_eq!(decide(&package, &template, None, &world), Ok(AmbientBehavior::Sandbox { search_radius: Some(256.0), allow_sitting: true, location: EatSleepLocation::NearReference(0x1234) }));
         let (package, template) = tree(vec![leaf("Travel", &[0], vec![]), leaf("Sleep", &[0], vec![])], inputs.clone());
         assert!(matches!(decide(&package, &template, None, &world), Ok(AmbientBehavior::Travel { .. })), "tree order");
         let (package, template) = tree(vec![leaf("Sleep", &[0], vec![]), leaf("Travel", &[0], vec![])], inputs);
@@ -468,7 +495,7 @@ mod tests {
         let (package, template) = tree(vec![leaf("Wander", &[0], vec![])], loc.clone());
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Wander { wander_radius: Some(128.0), actor_form_id: 0xAA, near_editor_location: false })
+            Ok(AmbientBehavior::Wander { wander_radius: Some(128.0), actor_form_id: 0xAA, location: EatSleepLocation::NearReference(0x77) })
         );
         let (package, template) = tree(vec![leaf("Find", &[], vec![]), leaf("Wander", &[0], vec![])], loc.clone());
         assert_eq!(
@@ -486,7 +513,7 @@ mod tests {
         let (package, template) = tree(vec![leaf("Guard", &[0], vec![])], loc);
         assert_eq!(
             decide(&package, &template, None, &world),
-            Ok(AmbientBehavior::Guard { anchor_form_id: Some(0x77), radius: Some(128.0), actor_form_id: 0xAA, near_editor_location: false })
+            Ok(AmbientBehavior::Guard { anchor_form_id: Some(0x77), radius: Some(128.0), actor_form_id: 0xAA, location: EatSleepLocation::NearReference(0x77) })
         );
     }
 

@@ -1777,6 +1777,7 @@ mod tests {
             world.insert(
                 npc,
                 ForceGreetDirective {
+                    interrupts_package: false,
                     topic: None,
                     radius: crate::systems::forcegreet::FORCE_GREET_RADIUS,
                     trigger: None,

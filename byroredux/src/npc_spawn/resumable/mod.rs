@@ -385,6 +385,17 @@ fn spawn_placement_root<'a>(
     if player_body {
         return (placement_root, resolved);
     }
+    // Skyrim and later put creatures in NPC_ and identify them on their race.
+    // Keep the NPC_ body recipe, but apply the actor-kind gate for furniture.
+    if index.races.get(&resolved.r#traits.race_form_id).is_some_and(|race| race.keywords.iter().any(|id| {
+        index.keywords.get(id).is_some_and(|keyword| {
+            keyword.editor_id.eq_ignore_ascii_case("ActorTypeCreature")
+                || keyword.editor_id.eq_ignore_ascii_case("ActorTypeAnimal")
+        })
+    })) {
+        world.insert(placement_root, byroredux_core::ecs::components::CreatureActor);
+    }
+
     // #5391 — the authored placement, kept fixed for "near editor
     // location" packages however far later packages walk the actor.
     world.insert(
@@ -1403,6 +1414,24 @@ mod tests {
         };
         assert!(spawn(true), "a CREA spawn must carry CreatureActor");
         assert!(!spawn(false), "an NPC_ spawn must not");
+    }
+
+    #[test]
+    fn a_creature_race_stamps_a_skyrim_npc_spawn() {
+        use byroredux_core::ecs::components::CreatureActor;
+        use byroredux_plugin::esm::records::KywdRecord;
+        let mut index = EsmIndex { game: GameKind::Skyrim, ..Default::default() };
+        index.keywords.insert(1, KywdRecord { form_id: 1, editor_id: "ActorTypeCreature".into(), attraction_rule: 0 });
+        index.races.insert(2, RaceRecord { form_id: 2, keywords: vec![1], ..Default::default() });
+        let mut world = World::new();
+        let npc = NpcRecord { race_form_id: 2, ..Default::default() };
+        let creature = prepare_prebaked_state(&mut world, &npc, GameKind::Skyrim, "Skyrim.esm",
+            Vec3::ZERO, Quat::IDENTITY, 1.0, &index, false).placement_root;
+        assert!(world.has::<CreatureActor>(creature));
+        let humanoid = NpcRecord::default();
+        let humanoid = prepare_prebaked_state(&mut world, &humanoid, GameKind::Skyrim, "Skyrim.esm",
+            Vec3::ZERO, Quat::IDENTITY, 1.0, &index, false).placement_root;
+        assert!(!world.has::<CreatureActor>(humanoid));
     }
 
     #[test]

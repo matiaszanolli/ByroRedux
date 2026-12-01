@@ -64,6 +64,7 @@ fn register_npc_combat_ai(scheduler: &mut Scheduler) {
             // #4821 — the pairs themselves, removed through the generic
             // `remove_component::<T>`, were claimed above but never declared.
             .writes::<byroredux_core::ecs::components::SandboxBehavior>()
+            .writes::<crate::systems::PackageAnchorOverride>()
             .writes::<byroredux_core::ecs::components::WanderBehavior>()
             .writes::<byroredux_core::ecs::components::WanderState>()
             .writes::<byroredux_core::ecs::components::TravelBehavior>()

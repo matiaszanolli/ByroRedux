@@ -461,6 +461,7 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     // `query_mut::<Traveled>().insert(...)` resolve even before the first
     // traveling actor spawns.
     world.register::<byroredux_core::ecs::components::TravelBehavior>();
+    world.register::<crate::systems::PackageAnchorOverride>();
     world.register::<byroredux_core::ecs::components::TravelState>();
     world.register::<byroredux_core::ecs::components::Traveled>();
     // XCT-ROUTE-001 (#6853) — a traveler's chosen load door toward another
