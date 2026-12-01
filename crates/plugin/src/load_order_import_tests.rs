@@ -311,3 +311,60 @@ fn an_imported_order_is_activated_so_its_last_plugin_can_load_last() {
     assert_eq!(names(&clean), vec!["Fallout4.esm", "Late.esp", "Good.esp"]);
     assert!(clean.notes.is_empty(), "{:?}", clean.notes);
 }
+
+/// #7598 — a list that is not sorted still loads masters first, as libloadorder's `generic_insert_position` and
+/// `hoist_masters` place them: on Skyrim SE a plugin with an `.esm` or `.esl` extension is a master whatever its
+/// header flag says, and any plugin with the flag set is; the partition is stable and each move is a note. A plugin
+/// listed twice keeps its last entry, and an early-loading one keeps its pinned place.
+#[test]
+fn an_unsorted_asterisk_list_loads_its_masters_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("Data");
+    std::fs::create_dir(&data).unwrap();
+    for (name, flagged) in [
+        ("Skyrim.esm", true),
+        ("ModA.esp", false),
+        ("Flagged.esp", true),
+        ("ModB.esp", false),
+        ("Late.esm", false),
+        ("Light.esl", false),
+    ] {
+        plugin(&data, name, flagged, 0);
+    }
+    std::fs::write(
+        tmp.path().join("plugins.txt"),
+        "*ModA.esp\r\n*Flagged.esp\r\n*ModB.esp\r\n*Late.esm\r\n*Light.esl\r\n*ModA.esp\r\n*Skyrim.esm\r\n",
+    )
+    .unwrap();
+    let rules = rules_for(GameKind::Skyrim, 1.71, 44).unwrap();
+    let profile = import(&[ImportSource::PluginsTxt(tmp.path().join("plugins.txt"))], &data, &rules);
+    // Skyrim.esm keeps its early place though the list repeats it last; ModA.esp keeps its last entry, after ModB.esp.
+    assert_eq!(names(&profile), vec!["Skyrim.esm", "Flagged.esp", "Late.esm", "Light.esl", "ModB.esp", "ModA.esp"]);
+    let notes = profile.notes.join("\n");
+    // Flagged.esp is already ahead of every non-master once ModA.esp's first entry is dropped: no move, no note.
+    assert!(!notes.contains("Flagged.esp:"), "{notes}");
+    assert!(notes.contains("Late.esm: a master file loads ahead of the non-master plugins"), "{notes}");
+    assert!(notes.contains("Light.esl: a master file loads ahead"), "{notes}");
+    assert!(!notes.contains("Skyrim.esm:"), "{notes}");
+}
+
+/// #7598 — the extension rule is Skyrim SE / Fallout 4 / Starfield's: on a `loadorder.txt` game an `.esm` without the
+/// master flag is not a master, while a flagged `.esp` still is.
+#[test]
+fn a_load_order_txt_reads_the_master_flag_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("Data");
+    std::fs::create_dir(&data).unwrap();
+    for (name, flagged) in [("Skyrim.esm", true), ("Update.esm", true), ("ModA.esp", false), ("NoFlag.esm", false), ("Flagged.esp", true)] {
+        plugin(&data, name, flagged, 0);
+    }
+    std::fs::write(tmp.path().join("loadorder.txt"), "Skyrim.esm\r\nUpdate.esm\r\nModA.esp\r\nNoFlag.esm\r\nFlagged.esp\r\n").unwrap();
+    std::fs::write(tmp.path().join("plugins.txt"), "ModA.esp\r\nNoFlag.esm\r\nFlagged.esp\r\n").unwrap();
+    let rules = rules_for(GameKind::Skyrim, 0.94, 40).unwrap();
+    let profile = import(
+        &[ImportSource::LoadorderTxt(tmp.path().join("loadorder.txt")), ImportSource::PluginsTxt(tmp.path().join("plugins.txt"))],
+        &data,
+        &rules,
+    );
+    assert_eq!(names(&profile), vec!["Skyrim.esm", "Update.esm", "Flagged.esp", "ModA.esp", "NoFlag.esm"]);
+}

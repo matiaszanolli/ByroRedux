@@ -14,7 +14,14 @@
 //!   `plugins.txt`, a leading `*` marking an active plugin (`asterisk_based.rs` `plugin_line_mapper`). Lines starting
 //!   with `#` and empty lines are skipped. The hard-coded early-loading plugins and the `.ccc` Creation Club list load
 //!   first and are always active (`early_loading_plugins`); on New Vegas a `.nam` file activates the `.esm`/`.esp` of
-//!   its basename (`find_nam_plugins`); on Skyrim LE `Update.esm` is always active.
+//!   its basename (`find_nam_plugins`); on Skyrim LE `Update.esm` is always active. Whatever the method, a loaded
+//!   list is placed masters first (`mutable.rs` `generic_insert_position` and `hoist_masters`; #7598): a master file
+//!   goes ahead of the non-masters in a stable partition, with a note per move. A master file is one whose header
+//!   sets the master flag, and on Skyrim SE, Fallout 4 and Starfield also any `.esm` or `.esl` (esplugin
+//!   `Plugin::is_master_file`, the current source: libloadorder pins only `esplugin = "6.1"`). A plugin listed twice
+//!   keeps its last entry and that entry's `*` (`total_insertion_order`), but an early-loading one keeps its pinned
+//!   place. Hoisting a master a plugin declares is activation's job at boot. Starfield's blueprint masters, which
+//!   load after the other plugins of their scale, are not modelled.
 //! - **Mod Organizer 2** — `ModOrganizer2/modorganizer` at `4ba22f0d8b` (`src/profile.cpp`, `src/settings.cpp`,
 //!   `src/modinfoseparator.cpp`) and `modorganizer-game_bethesda` at `a6a2340313`: `modlist.txt` is written highest
 //!   priority first (`writeModlistNow` walks the priorities in reverse), `+` enabled, `-` disabled, `*` a foreign mod
@@ -643,6 +650,38 @@ fn has_master_flag(path: &Path) -> bool {
         && u32::from_le_bytes([head[8], head[9], head[10], head[11]]) & 1 == 1
 }
 
+/// Whether the file extension makes a plugin a master file on the games that read it so: Skyrim SE, Fallout 4 and
+/// Starfield treat `.esm` and `.esl` as masters whatever their header flag says (esplugin `Plugin::is_master_file`);
+/// the Gamebryo-era games and Skyrim LE read the flag alone.
+fn is_master_extension(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.ends_with(".esm") || lower.ends_with(".esl")
+}
+
+/// Stable masters-first partition of the imported order, one note per master that moves (#7598). libloadorder inserts
+/// each listed plugin through `generic_insert_position` (a master file goes before the first non-master) and then
+/// hoists the masters of masters, so a master listed after a non-master loads ahead of it in the game. Hoisting a
+/// declared master is activation's job at boot; this is the placement the list order alone does not give.
+fn masters_first(plugins: &mut Vec<ImportedPlugin>, notes: &mut Vec<String>, is_master: impl Fn(&ImportedPlugin) -> bool) {
+    let mut first_non_master: Option<String> = None;
+    for plugin in plugins.iter() {
+        if is_master(plugin) {
+            if let Some(ahead_of) = &first_non_master {
+                notes.push(format!(
+                    "{}: a master file loads ahead of the non-master plugins, as the game orders them (moved ahead of {ahead_of})",
+                    plugin.name
+                ));
+            }
+        } else if first_non_master.is_none() {
+            first_non_master = Some(plugin.name.clone());
+        }
+    }
+    let (masters, others): (Vec<ImportedPlugin>, Vec<ImportedPlugin>) =
+        std::mem::take(plugins).into_iter().partition(|plugin| is_master(plugin));
+    plugins.extend(masters);
+    plugins.extend(others);
+}
+
 fn order_plugins(
     out: &mut ImportedProfile,
     data_dir: &Path,
@@ -658,13 +697,16 @@ fn order_plugins(
         for path in plugin_files(&dir) {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-            available.insert(name.to_lowercase(), Available { root, name, master: has_master_flag(&path), mtime });
+            let master = has_master_flag(&path) || (rules.method == LoadOrderMethod::Asterisk && is_master_extension(&name));
+            available.insert(name.to_lowercase(), Available { root, name, master, mtime });
         }
     }
     let key = |name: &str| name.to_lowercase();
     let mut active: HashSet<String> = HashSet::new();
     let mut sequence: Vec<String> = Vec::new();
-    let early_present = |names: &mut Vec<String>| {
+    // The early-loading plugins that are present: libloadorder pins them at their hardcoded positions.
+    let mut early_keys: HashSet<String> = HashSet::new();
+    let early_present = |names: &mut Vec<String>, keys: &mut HashSet<String>| {
         let mut early: Vec<String> = rules.early.iter().map(|s| (*s).to_owned()).collect();
         if let Some(ccc) = rules.ccc
             && let Some(root) = data_dir.parent()
@@ -672,18 +714,24 @@ fn order_plugins(
         {
             early.extend(parse_plugin_list(&bytes).into_iter().map(|entry| entry.name));
         }
-        names.extend(early.into_iter().filter(|name| available.contains_key(&key(name))));
+        let present: Vec<String> = early.into_iter().filter(|name| available.contains_key(&key(name))).collect();
+        keys.extend(present.iter().map(|name| key(name)));
+        names.extend(present);
     };
     match rules.method {
         LoadOrderMethod::Asterisk => {
-            early_present(&mut sequence);
+            early_present(&mut sequence, &mut early_keys);
             active.extend(sequence.iter().map(|name| key(name)));
             match &plugin_list {
                 Some(list) => {
                     for entry in list {
                         sequence.push(entry.name.clone());
+                        // A plugin listed twice takes its last entry's state (libloadorder `total_insertion_order`);
+                        // an early-loading one is always active.
                         if entry.starred {
                             active.insert(key(&entry.name));
+                        } else if !early_keys.contains(&key(&entry.name)) {
+                            active.remove(&key(&entry.name));
                         }
                     }
                 }
@@ -695,7 +743,7 @@ fn order_plugins(
             }
         }
         LoadOrderMethod::Textfile | LoadOrderMethod::Timestamp => {
-            early_present(&mut sequence);
+            early_present(&mut sequence, &mut early_keys);
             active.extend(sequence.iter().map(|name| key(name)));
             match (&order_list, &plugin_list) {
                 (Some(order), _) => sequence.extend(order.iter().map(|entry| entry.name.clone())),
@@ -760,11 +808,15 @@ fn order_plugins(
             }
         }
     }
-    let mut seen: HashSet<String> = HashSet::new();
+    // A plugin listed more than once keeps its last entry, except an early-loading one, which keeps its pinned place
+    // (libloadorder `total_insertion_order` keeps the last duplicate; `insert_position` pins the early loaders).
+    let last_entry: HashMap<String, usize> = sequence.iter().enumerate().map(|(at, name)| (key(name), at)).collect();
+    let mut early_seen: HashSet<String> = HashSet::new();
     let mut inactive = 0usize;
-    for name in sequence {
-        let k = key(&name);
-        if !seen.insert(k.clone()) {
+    for (at, name) in sequence.iter().enumerate() {
+        let k = key(name);
+        let keep = if early_keys.contains(&k) { early_seen.insert(k.clone()) } else { last_entry[&k] == at };
+        if !keep {
             continue;
         }
         if !active.contains(&k) {
@@ -776,6 +828,9 @@ fn order_plugins(
             None => out.notes.push(format!("{name}: active, but in neither Data nor any root; left out")),
         }
     }
+    masters_first(&mut out.plugins, &mut out.notes, |plugin| {
+        available.get(&key(&plugin.name)).is_some_and(|available| available.master)
+    });
     if inactive > 0 {
         out.notes.push(format!("{inactive} inactive plugin(s) left out"));
     }
