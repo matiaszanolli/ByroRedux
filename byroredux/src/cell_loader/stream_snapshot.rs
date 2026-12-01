@@ -105,6 +105,11 @@ pub(crate) struct ActorStreamSnapshot {
     /// directive is the only record of a one-shot request, so an eviction before the greeter arrives
     /// would otherwise drop it. The topic is a FormID and the radius a distance, so both carry.
     pub(crate) scripted_greet: Option<crate::systems::forcegreet::SavedForceGreet>,
+    /// A Find run's progress, `(taken, done)` (#7708): `FindProgress` without its `target`, which
+    /// is an `EntityId` a respawn invalidates (#372). Without it a respawned finder restarts the
+    /// hunt, takes its count from the area again, re-greets or re-attacks, and a Must Complete
+    /// Find, no longer done, keeps winning past its window.
+    pub(crate) find_progress: Option<(u32, bool)>,
     /// `Seated.furniture` as the furniture's **global FormID**.
     ///
     /// `EntityId` allocation is monotonic and never recycled (#372), so a
@@ -141,6 +146,7 @@ impl ActorStreamSnapshot {
             || self.escorted
             || self.greeted
             || self.scripted_greet.is_some()
+            || self.find_progress.is_some()
             || self.seated_furniture_form_id.is_some()
     }
 }
@@ -279,6 +285,7 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
                         escorted: false,
                         greeted: false,
                         scripted_greet: None,
+                        find_progress: None,
                         seated_furniture_form_id: None,
                         seated_animation_restore: None,
                         seated_marker_idx: None,
@@ -337,6 +344,14 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
         if let Some(escorted_q) = world.query::<Escorted>() {
             for (victim, _, snapshot) in &mut rows {
                 snapshot.escorted = escorted_q.get(*victim).is_some();
+            }
+        }
+        if let Some(find_q) = world.query::<byroredux_core::ecs::components::FindProgress>() {
+            for (victim, _, snapshot) in &mut rows {
+                snapshot.find_progress = find_q
+                    .get(*victim)
+                    .filter(|progress| progress.done || progress.taken > 0)
+                    .map(|progress| (progress.taken, progress.done));
             }
         }
         if let Some(greeted_q) = world.query::<crate::systems::forcegreet::Greeted>() {
@@ -500,6 +515,15 @@ pub(crate) fn restore_actor_snapshot(
             done.insert(entity, Escorted);
             restored = true;
         }
+    // #7708 — a Find run's count and completion, laid over the package the handover installed.
+    if let Some((taken, done)) = snapshot.find_progress.filter(|_| package_restored)
+        && let Some(mut runs) = world.query_mut::<byroredux_core::ecs::components::FindProgress>() {
+            runs.insert(
+                entity,
+                byroredux_core::ecs::components::FindProgress { target: None, taken, done },
+            );
+            restored = true;
+        }
     // #7693 — after the package handover above, which clears the marker with the rest of the run.
     if snapshot.greeted && package_restored
         && let Some(mut done) = world.query_mut::<crate::systems::forcegreet::Greeted>() {
@@ -641,6 +665,7 @@ mod tests {
         world.register::<Escorted>();
         world.register::<crate::systems::forcegreet::Greeted>();
         world.register::<crate::systems::forcegreet::ForceGreetDirective>();
+        world.register::<byroredux_core::ecs::components::FindProgress>();
         world.register::<Seated>();
         world.register::<WanderState>();
         // #5501 — the seated restore runs the full seating write path.
@@ -714,6 +739,39 @@ mod tests {
             "the actor must stay where it walked to, not snap back to the \
              authored REFR placement"
         );
+    }
+
+    /// #7708 — a finished Find, and a half-finished one, keep their count across an eviction and
+    /// respawn: the finder does not take its items again, and a Must Complete hold can release.
+    #[test]
+    fn a_find_run_keeps_its_count_across_an_eviction_and_respawn_cycle() {
+        use byroredux_core::ecs::components::FindProgress;
+        const DONE: u32 = 0x0001_7708;
+        const HALF: u32 = DONE + 1;
+        const IDLE: u32 = DONE + 2;
+        let mut world = fixture();
+        let done = spawn_with_form_id(&mut world, DONE);
+        let half = spawn_with_form_id(&mut world, HALF);
+        let idle = spawn_with_form_id(&mut world, IDLE);
+        for actor in [done, half, idle] {
+            at(&mut world, actor, Vec3::ZERO);
+        }
+        let target = Some(world.spawn());
+        world.insert(done, FindProgress { target, taken: 3, done: true });
+        world.insert(half, FindProgress { target, taken: 1, done: false });
+        world.insert(idle, FindProgress::default());
+        capture_actor_snapshots(&mut world, &[done, half, idle]);
+        assert_eq!(world.resource::<StreamStateSnapshots>().len(), 2, "an untouched run is not worth a row");
+
+        for (form, old, expect) in [(DONE, done, (3, true)), (HALF, half, (1, false))] {
+            world.despawn(old);
+            let respawned = spawn_with_form_id(&mut world, form);
+            at(&mut world, respawned, Vec3::ZERO);
+            assert!(restore_actor_snapshot(&mut world, respawned, form, Vec3::ZERO, Quat::IDENTITY));
+            let run = world.get::<FindProgress>(respawned).map(|run| *run).expect("the run comes back");
+            assert_eq!((run.taken, run.done), expect);
+            assert_eq!(run.target, None, "the target's entity id is not carried (#372)");
+        }
     }
 
     /// #7695 — a scripted greeting (`StartConversation`) is not lost when the greeter's tile is evicted and

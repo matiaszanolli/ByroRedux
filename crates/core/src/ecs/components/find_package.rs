@@ -96,7 +96,8 @@ impl Component for FindPackageBehavior {
     type Storage = SparseSetStorage<Self>;
 }
 
-/// A Find run in progress. `NOT_SAVED_BY_DESIGN`.
+/// A Find run in progress. `NOT_SAVED_BY_DESIGN`: a load restarts the hunt. A stream respawn keeps `taken`
+/// and `done` (`ActorStreamSnapshot`, #7708); `target` is an entity id and is never carried.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
 pub struct FindProgress {

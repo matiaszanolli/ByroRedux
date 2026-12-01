@@ -3310,6 +3310,7 @@ mod tests {
             escorted: false,
             greeted: false,
             scripted_greet: None,
+            find_progress: None,
             seated_furniture_form_id: None,
             seated_animation_restore: None,
             seated_marker_idx: None,

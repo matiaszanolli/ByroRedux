@@ -121,6 +121,10 @@ to be classified — explicit allow-list, not a blanket rule:
   fact is exactly what must survive, per §2).
 - `Escorted` presence (#6294) — the same terminal-marker fact for Escort;
   `EscortState` is not kept (it holds the collect target's `EntityId`).
+- `FindProgress.taken` + `done` (#7708) — a Find run's count and completion,
+  so a respawned finder does not take its items again, re-greet or re-attack,
+  and a Must Complete Find can release its hold; `target` (an `EntityId`) is
+  not kept, and a load still restarts the hunt.
 - `Greeted` presence (#7693) — a Dialogue (force-greet) package's finished
   greeting, so a respawn does not walk the greeter up and open the same
   conversation again. The marker belongs to the package's run (a handover
