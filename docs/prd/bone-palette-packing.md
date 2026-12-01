@@ -1,12 +1,15 @@
 # Bone-Palette Packing — Product Requirements
 
-**Status**: APPROVED (2026-12-01). Revision 4 records the owner's
+**Status**: ACTIVE (2026-12-01). Revision 5 files the tracking issues.
+Revision 4 records the owner's
 approval; revision 3 recorded the answers to Q1–Q3 and folded them into
 the requirements, and revision 2 folded in review round 1 on the first
 draft, written from #7535 (§12). No statement here concerns how an original engine behaves: the
 bone-palette layout is internal to Redux, and BPP-COR holds rendered output
 unchanged. Claims about the engine at HEAD name the file and line that
 prove them.
+
+**Tracking**: #7672 (parent). Phases: #7673 (0), #7674 (1), #7675 (2), #7676 (3). Phase 0 has no verify items; its survey is #7673.
 
 **Scope**: the memory and upload bandwidth of the GPU bone palette that
 every skinned mesh draws from. In scope: how a skinned entity is given
@@ -451,3 +454,4 @@ size classes holds to within 10 %.
 | 2 | 2026-12-01 | Review round 1 folded in: budget-raise history, Phase 2 padding initialisation (BPP-UPL-004), stepped bench for upload checks, copy-set definition, GpuInstance producers, ALLOC-007 split, terms, links | claude: revise |
 | 3 | 2026-12-01 | Owner's answers to Q1–Q3 recorded (size classes; keep the bone budget, raise capacity; measured gate) and folded into BPP-G-003/004, BPP-ALLOC-001/004/005/007, §6, §7.2 and §9 | — |
 | 4 | 2026-12-01 | PROPOSED → APPROVED | owner: approved |
+| 5 | 2026-12-01 | APPROVED → ACTIVE: tracking issues filed (#7672 (parent). Phases: #7673 (0), #7674 (1), #7675 (2), #7676 (3)), each with acceptance criteria citing BPP IDs | — |
