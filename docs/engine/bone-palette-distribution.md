@@ -136,3 +136,25 @@ span. It ignores per-class fragmentation, so it is an upper bound.
   (118), Fallout 76 153 (133), Starfield 128 (114). This survey includes the
   extra archives listed above; the cause of each difference was not
   investigated.
+
+## Live padding on the baselined cells
+
+Measured 2026-12-01 at `3d8350fd8` (bone-palette packing PRD §7.2 and §8,
+#7674). Live padding is from a `renderer-static` capture; the copied-set
+padding and the copy bytes are from a `renderer-stepped` run
+(`--bench-camera static`, 240 frames at 1/60 s), whose last frame is the one
+measured. "Bound-only" is what the same copy would move at 64 B per bound
+bone. The FO4 runs carried an uncommitted profile edit that adds
+`Fallout4 - Animations.ba2`; it can move the copied-set figures, not the live
+ones.
+
+| Cell | Skinned | Padding, live | Padding, copied set | `bone_world` copy | Bound-only | Spills |
+|---|---:|---:|---:|---:|---:|---:|
+| FNV `FreesideAtomicWrangler` | 106 | 91.9 % | 91.6 % | 681 984 B | 57 216 B | 0 |
+| FO3 `MegatonPlayerHouse` | 3 | 92.1 % | 92.1 % | 27 648 B | 2 176 B | 0 |
+| Oblivion `ICMarketDistrictTheGildedCarafe` | 10 | 93.0 % | 93.0 % | 92 160 B | 6 464 B | 0 |
+| Skyrim SE `WhiterunDragonsreach` | 106 | 94.7 % | 95.5 % | 267 264 B | 12 096 B | 0 |
+| FO4 `InstituteBioScience` | 86 | 89.5 % | 89.5 % | 718 848 B | 75 200 B | 0 |
+
+Q3: every cell is at least 50 % padded, so Phase 2 (#7675) goes ahead; no
+cell spills, so Phase 3 (#7676) does not run.
