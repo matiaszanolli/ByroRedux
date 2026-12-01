@@ -1,6 +1,6 @@
 # Crafting Support — Product Requirements
 
-**Status**: PROPOSED (2026-11-30). Revision 4 for owner review: review rounds 1–3 folded in.
+**Status**: PROPOSED (2026-11-30). Revision 5 for owner review: review rounds 1–4 folded in.
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
@@ -154,12 +154,13 @@ scenario report keyed by game and operation.
 - **CRFT-DATA-009.** A station's operation kind and credited skill MUST come
   from its authored workbench data: in Skyrim, the furniture `WBDT` Bench
   Type selects the crafting menu and Uses Skill names the skill. Fallout 4
-  and Starfield author the same Bench Type without a skill, and Starfield's
-  Research type selects a research project. New Vegas furniture authors no
+  and Starfield author the same Bench Type without a skill. Starfield's
+  Research type opens the research menu, which lists the projects whose
+  workbench keyword the station carries. New Vegas furniture authors no
   workbench data, so its operation follows the recipe category
   (CRFT-GATE-001). A fixture station with a new keyword and Bench Type
   Smithing Weapon improves the selected copy and credits its Uses Skill.
-  [CK Furniture](https://ck.uesp.net/wiki/Furniture) · [Skyrim xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L5173-L5185) · [FO4 xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L6821-L6836) · [Starfield xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L12209-L12224) · [FNV xEdit `FURN`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L4774-L4787)
+  [CK Furniture](https://ck.uesp.net/wiki/Furniture) · [Skyrim xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L5173-L5185) · [FO4 xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L6821-L6836) · [Starfield xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L12209-L12224) · [Starfield CK Furniture](https://starfield.creationkit.bethesda.net/Furniture) · [FNV xEdit `FURN`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L4774-L4787)
 
 ### 5.2 Activation and eligibility (`CRFT-GATE`)
 
@@ -213,12 +214,14 @@ scenario report keyed by game and operation.
   appearance where the attachment path supports it, other copies, and
   authored loose-mod returns. **Phase 0: verify** the selected family and
   its swap/removal behavior against retail data.
-- **CRFT-TXN-007.** The title's crafting event and skill advance MUST be
-  emitted once per verified operation after successful commit. The Phase 0
-  per-title reward table names each operation's event and advance rule; the
-  skill it credits is the station's (CRFT-DATA-009). The Skyrim gate compares the event and XP counts before and after success,
-  failed commit and retry. **Phase 0: verify** per-title payloads and batch
-  reward rules, including FNV quantity handling and Starfield perks.
+- **CRFT-TXN-007.** The title's crafting event and progression reward MUST
+  be emitted once per verified operation after successful commit. The
+  Phase 0 per-title reward table names each operation's event and reward
+  rule; a skill it credits is the station's (CRFT-DATA-009). The Skyrim gate
+  compares the event and XP counts before and after success, failed commit
+  and retry. **Phase 0: verify** per-title payloads and batch reward rules,
+  including FNV quantity handling, whether Fallout 4 crafting awards
+  experience, and Starfield perks.
 - **CRFT-TXN-008.** Crafting mutations MUST honor the existing ECS lock order.
   Transaction acceptance exercises commit alongside inventory readers under
   lock tracking. [Architecture decisions](../../ROADMAP.md#architecture-decisions)
@@ -341,7 +344,7 @@ station links, visibility and gate coverage, and executable operations
 versus placement. Record retail traces for FO3 schematic learning, condition
 and upgrades, FNV activation and outputs, FO4 component sources and surplus,
 and Starfield research and equipment changes. Build the per-title reward
-table: the crafting event and advance rule for each operation, with the
+table: the crafting event and reward rule for each operation, with the
 credited skill taken from the station (CRFT-DATA-009). Apply
 Q1–Q4 as decided, and write the crafting design with its content authoring
 and save boundaries.
@@ -432,3 +435,4 @@ every pinned record.
 | 2 | 2026-11-30 | Review round 1 folded in: xEdit citations pinned to a commit; station kind and skill from FURN WBDT; HEAD inventory (per-cell catalog rebuild, zero-cost filter); FO3/FNV/LE sourcing; testable DATA-008/GATE-001/TXN-007; NG-002 vs Q3; menu budget decision Q4; Phase 0 exit and §10 timing; tier vocabulary; ROADMAP row; acceptance drivers | claude: revise |
 | 3 | 2026-11-30 | Review round 2 folded in: preflight term (LMC-DX-001); FO3 and FNV sourcing via GECK Recipe Entry; WBDT station kind split into CRFT-DATA-009; Phase 0 reward table; Phase 1 exit tied to Q4; acceptance drivers | claude: revise |
 | 4 | 2026-11-30 | Review round 3 folded in: WBDT station kind in FO4 and Starfield; reward table defers the credited skill to the station | claude: revise |
+| 5 | 2026-11-30 | Review round 4 folded in: Starfield research bench per the CK Furniture page; TXN-007 covers titles without skills | claude: revise |
