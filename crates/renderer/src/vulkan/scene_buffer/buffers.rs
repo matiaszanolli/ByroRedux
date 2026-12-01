@@ -95,7 +95,7 @@ pub struct SceneBuffers {
     pub(super) bone_world_device_buffers: Vec<GpuBuffer>,
     /// M29.6 — persistent inverse-bind-pose matrices SSBO. Single
     /// DEVICE_LOCAL buffer (NOT per-frame-in-flight) sized for
-    /// `MAX_TOTAL_BONES × mat4 = 2 MB`. Written once per skinned-mesh
+    /// `MAX_TOTAL_BONES × mat4` ≈ 12.6 MB. Written once per skinned-mesh
     /// first-sight via [`upload_pending_bind_inverses`]; read by
     /// `skin_palette.comp` (set 0 binding 1). Slot S's data lives at
     /// byte offset `S × MAX_BONES_PER_MESH × 64`; the slot pool
@@ -768,8 +768,8 @@ fn allocate_scene_render_buffers(
     // × mat4 sizing as the palette buffer; written once per skinned
     // mesh on first-sight and read by skin_palette.comp at the slot's
     // offset every frame thereafter. Replaces the M29.5 per-frame
-    // host→device upload of NIF-static data (~2 MB/frame saved in
-    // steady state).
+    // host→device upload of NIF-static data, which grew with the
+    // skinned high-water mark up to this 12.6 MB buffer every frame.
     let bind_inverses_persistent = GpuBuffer::create_device_local_uninit(
         device,
         allocator,

@@ -25,16 +25,19 @@ pub(super) const TERRAIN_SPLAT_LAYERS: usize =
     crate::shader_constants::TERRAIN_SPLAT_LAYERS as usize;
 
 /// Maximum bones we can upload per frame across all skinned meshes.
-/// 196608 × 64 B = 12 MB/frame × 3 frames-in-flight = 36 MB total.
+/// 196608 × 64 B ≈ 12.6 MB per bone-sized buffer. Eight such allocations
+/// exist (three families × `MAX_FRAMES_IN_FLIGHT` = 2, plus the persistent
+/// `bind_inverses` buffer and its first-sight staging), ≈ 100.6 MB in all;
+/// the breakdown is in `docs/engine/memory-budget.md` § Scene Buffers.
 /// Slot 0 is a reserved identity fallback (used by rigid vertices
 /// through the sum-of-weights escape hatch and by `SkinnedMesh` bones
 /// that failed to resolve). The remaining slots are assigned
 /// sequentially per skinned mesh, with each mesh consuming
 /// `MAX_BONES_PER_MESH` (144) slots for simplicity. That gives 1364
 /// skinned-mesh slots per frame. The compute shader has an early-out
-/// for unused slots (see `skin_palette.comp:33-34,68-76`) so unused
-/// tail headroom is free at dispatch time; only the SSBO bytes are
-/// paid up-front, and 36 MB is < 1 % of the 6 GB VRAM target.
+/// for unused slots (the `bone_end` tail guard in `skin_palette.comp`)
+/// so unused tail headroom is free at dispatch time; only the SSBO bytes
+/// are paid up-front, ≈ 1.7 % of the 6 GB VRAM target.
 ///
 /// History of bumps (each driven by a real-content overflow):
 /// - Pre-M41.0: 4096 bones (~31 meshes). Suited the no-NPC-spawn
