@@ -136,7 +136,7 @@ fn script_libraries_and_mcm_are_served_only_where_the_engine_has_a_service() {
 fn promises_the_engine_has_not_built_are_not_catalogued_as_redundant() {
     let catalog = ModCatalog::embedded();
     for game in ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"] {
-        for id in ["N2", "T1", "N1.facilities"] {
+        for id in ["N2", "T1", "N1.facilities", "T3.necessity"] {
             let mechanism = catalog.get(id).unwrap_or_else(|| panic!("{id}: not in the catalog"));
             assert_eq!(mechanism.disposition_for(game), "D5", "{id} on {game}");
         }

@@ -706,20 +706,21 @@ name = "Merged plugins, ESL-flagged plugins, 'cleaned' masters: the plugin"
 examples = "load-order management"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Loads as any plugin; there is no slot ceiling in the design."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.1 LMC-ID-004"]
-version = 1
+reason = "Loads as any plugin, up to the slot ceilings: 252 regular plugins (0xFC is the alias-script owner range), 4,096 light and 256 medium; the next one stops the fold with an error. The design's lifting of the ceiling (LMC-ID-004) is not built."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.1 LMC-ID-004", "byroredux/src/cell_loader/load_order.rs"]
+version = 2
 
 [[mechanism]]
 id = "T3.necessity"
 group = "tooling"
 name = "Merged plugins, ESL-flagged plugins, 'cleaned' masters: the need for them"
 examples = "load-order management"
-disposition = "D2"
+disposition = "D5"
+target = "D2"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Plugin-count workarounds are not needed."
+reason = "Not built: the load fails past 252 regular, 4,096 light or 256 medium plugins, so a large list still needs merging or ESL flagging as before; LMC-ID-004 (#6670) is open."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.1 LMC-ID-004"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "T4.data"
