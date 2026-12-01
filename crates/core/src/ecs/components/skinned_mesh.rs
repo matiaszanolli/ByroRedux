@@ -25,30 +25,38 @@ use crate::math::Mat4;
 /// Maximum bones per skinned mesh. Matches the renderer's `MAX_BONES_PER_MESH`
 /// — the palette SSBO reserves this many slots per instance.
 ///
-/// Sized against a 2026-05-17 #1135 survey of `NiSkinInstance.bone_refs` /
-/// `BsDism::bone_refs` / `BsSkin::bone_refs` counts across vanilla mesh
-/// archives for the 7 supported games (see
-/// `crates/nif/examples/r6_bone_count_survey.rs`):
+/// Sized against a survey of `NiSkinInstance.bone_refs` /
+/// `BsDism::bone_refs` / `BsSkin::bone_refs` counts across the vanilla mesh
+/// archives of the 7 supported games (see
+/// `crates/nif/examples/r6_bone_count_survey.rs`; re-measured 2026-12-01 in
+/// `docs/engine/bone-palette-distribution.md`, which also lists the bone-count
+/// distribution of each game):
 ///
 /// | Game        | Max bones |
 /// |-------------|-----------|
-/// | Oblivion    |        61 |
-/// | Fallout 3   |        47 |
+/// | Oblivion    |        98 |
+/// | Fallout 3   |        76 |
 /// | FNV         |        80 |
-/// | Skyrim SE   |        77 |
-/// | Fallout 4   |       118 |
-/// | Fallout 76  |       133 |
-/// | Starfield   |       114 |
+/// | Skyrim SE   |        78 |
+/// | Fallout 4   |       141 |
+/// | Fallout 76  |       153 |
+/// | Starfield   |       128 |
 ///
-/// 144 = next multiple of 16 above the FO76 ceiling, giving ~8% slack for
-/// modded content without ballooning GPU memory. The previous value (128)
-/// silently dropped 5+ FO76 vanilla meshes (`prewardress`, `radtoad`,
-/// `deathclawoutfit`, `thequack_outfit`) into bind pose because the
-/// importer's `> MAX_BONES_PER_MESH` skip-skinning branch fired.
+/// 144 = next multiple of 16 above every game's maximum but one. It covers
+/// all vanilla meshes of the other six games with 2-46% slack, and all but six
+/// Fallout 76 waving-flag meshes (153 bones, #7677), which the importer skips
+/// and which therefore draw unanimated. That is a known limit, kept: raising
+/// the ceiling for six props would cost every skinned slot 11% of the bone
+/// budget and recompile four shaders, in a game with no cell-load target. The
+/// previous value (128) silently dropped 5+ FO76 vanilla meshes
+/// (`prewardress`, `radtoad`, `deathclawoutfit`, `thequack_outfit`) into bind
+/// pose because the importer's `> MAX_BONES_PER_MESH` skip-skinning branch
+/// fired.
 ///
-/// Every mesh's bone-palette slot is this wide, so a mesh with fewer bones
-/// leaves padding. Variable-stride packing would remove it; that is deferred,
-/// unscheduled work tracked at #7535.
+/// Every mesh's bone-palette slot is this wide, but the per-frame copy and
+/// the first-sight upload move only the bones a mesh binds (bone-palette
+/// packing PRD, Phase 2). Packing the slots themselves was dropped by that
+/// PRD's Q3 gate: no baselined cell spills (#7535).
 pub const MAX_BONES_PER_MESH: usize = 144;
 
 /// Binds a mesh entity to the bones that deform it each frame.

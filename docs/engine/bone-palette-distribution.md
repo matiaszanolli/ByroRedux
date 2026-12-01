@@ -123,19 +123,21 @@ span. It ignores per-class fragmentation, so it is an upper bound.
 
 ## Findings outside the PRD
 
-- **Fallout 76 has meshes above the 144-bone ceiling.** Six waving-flag
-  meshes bind 153 bones (`meshes\animobjects\animobjectflagwaving.nif`,
+- **Fallout 76 has meshes above the 144-bone ceiling (#7677: kept at 144).**
+  Six waving-flag meshes bind 153 bones (`meshes\animobjects\animobjectflagwaving.nif`,
   `meshes\animobjects\animobj_emote_wavingflag02.nif`,
   `meshes\props\w05_mqs_203p_flagwaving\w05_mqs_203p_flagwaving.nif` and
   three under `meshes\atx\setdressing\atx_flagwaving\`). The importer skips
   skinning for them, so they draw in bind pose. The ceiling is the PRD's
-  non-goal BPP-NG-001; this is a separate issue.
-- **The maxima differ from the 2026-05-17 table** beside
+  non-goal BPP-NG-001. #7677 decided to keep it: raising it to 160 would cost
+  every slot 11 % of the bone budget (`MAX_SKIN_SLOTS` 1 364 → 1 227) and
+  recompile four shaders, for six props in a game with no cell-load target.
+- **The maxima differed from the 2026-05-17 table** beside
   `MAX_BONES_PER_MESH` (`crates/core/src/ecs/components/skinned_mesh.rs`):
   Oblivion 98 (table 61), Fallout 3 76 (47), Skyrim 78 (77), Fallout 4 141
   (118), Fallout 76 153 (133), Starfield 128 (114). This survey includes the
   extra archives listed above; the cause of each difference was not
-  investigated.
+  investigated. That table now carries the figures above (#7677).
 
 ## Live padding on the baselined cells
 
