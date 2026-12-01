@@ -680,6 +680,18 @@ drift. This replaces the 2026-10-26 note above that the wave rate follows the
 scroll magnitude. A waterfall sheet's drift is straight down at its wind-free
 speed. Any new time-animated term driven by a live value must integrate it.
 
+**`wave_frequency` is a rate, not a tiling density (#7567, 2026-11-30).**
+`water.frag` used to scale the normal sample's *position* by
+`wave_frequency / 0.6` (#2240) but not its motion, so a textured pattern moved
+at `0.6 / wave_frequency` of its intended speed (71 % on most Skyrim and FO4
+water, 60 % or 2.4× on FO3/FNV) and a zero value collapsed the sample to one
+texel. Skyrim/FO4 decode the field from the displacement simulator's
+*velocity*. Owner decision: it no longer touches tiling. Each normal layer
+tiles by its own UV scale; the field drives the vertex ripple's rate
+(`water.vert` and the CPU crest sampler). Ripple density therefore changed on
+every water whose value is not the 0.6 default; it has not been compared on
+screen.
+
 **Waves, shores and river motion share one bed field (2026-10-26).** User
 direction: "basic motion physics for rivers, and waves and shores for lakes and
 oceans, for all games". Both need the depth of water over the bed and the way

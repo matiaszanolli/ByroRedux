@@ -531,7 +531,6 @@
 #define WATER_WATERFALL 3u
 #define WATER_LAVA 4u
 #define DEFAULT_WATER_WAVE_AMPLITUDE 0.05
-#define DEFAULT_WATER_WAVE_FREQUENCY 0.6
 #define WATER_COLUMN_ABSORPTION_SHAPE 2.0
 #define WATER_FLOW_MAP_CYCLE_SECONDS 4.0
 // Water legacy rain-control lane packing — CPU half is `vulkan::water::pack_rain_controls` (TD7-2026-10-25-03).

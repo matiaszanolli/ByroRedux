@@ -1539,10 +1539,14 @@ mod tests {
 
         let header = include_str!("../shaders/include/shader_constants.glsl");
         assert!(header.contains("#define DEFAULT_WATER_WAVE_AMPLITUDE 0.05"));
-        assert!(header.contains("#define DEFAULT_WATER_WAVE_FREQUENCY 0.6"));
         let shader = include_str!("../shaders/water.frag");
         assert!(shader.contains("push.tune.w / DEFAULT_WATER_WAVE_AMPLITUDE"));
-        assert!(shader.contains("push.misc.y / DEFAULT_WATER_WAVE_FREQUENCY"));
+        // #7567 — `wave_frequency` is a rate: the vertex ripple reads it,
+        // and the fragment stage tiles by each layer's own UV scale alone.
+        assert!(!shader.contains("push.misc.y"));
+        assert!(!shader.contains("freqScale"));
+        let vert = include_str!("../shaders/water.vert");
+        assert!(vert.contains("float frequency = max(abs(water.misc.y), 0.0);"));
         assert!(!shader.contains("push.tune.w / 0.05"));
         assert!(!shader.contains("push.misc.y / 0.6"));
         // #4285 — the Starfield concentration reference was the one

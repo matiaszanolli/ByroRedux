@@ -110,7 +110,8 @@ pub struct GpuWaterParams {
     /// reserved; reflectivity moved to `tint_reflect.w` in #1069).
     pub tune: [f32; 4],
     /// x = fresnel_f0, y = wave_frequency (WATR `DATA` wave_frequency,
-    /// Hz, `#2240` — was reserved), z = normal_map_index bit-cast to
+    /// Hz, `#2240` — the vertex ripple's rate, read by `water.vert` only,
+    /// #7567), z = normal_map_index bit-cast to
     /// f32 (shader does `floatBitsToUint`), w = WATR `Sun Specular Power`
     /// (Blinn-Phong exponent for the direct-sun glint).
     pub misc: [f32; 4],
@@ -1232,6 +1233,19 @@ mod tests {
         );
     }
 
+    /// #7567 — a textured or procedural normal layer tiles by its own UV scale
+    /// and moves by its drift, so its world speed is `drift / scale` whatever
+    /// the record's `wave_frequency` is, and a zero one cannot collapse the
+    /// sample to a single texel.
+    #[test]
+    fn normal_layers_tile_by_their_own_uv_scale_alone() {
+        let frag = include_str!("../../shaders/water.frag");
+        assert!(frag.contains("vec2 o = floor(originOffset * scale);"));
+        assert!(frag.contains("vec2 uv = uvBase * scale - o + uvOffset - drift;"));
+        assert!(frag.contains("vec2 uv = (uvBase - originOffset) * scale + uvOffset - drift;"));
+        assert!(!frag.contains("freqScale") && !frag.contains("push.misc.y"));
+    }
+
     /// #7563 — nothing in either water stage may multiply a wind-dependent
     /// rate by the uptime: normal layers move by the host's drift, and the
     /// vertex ripple takes its rate from the wind-free speeds.
@@ -1658,10 +1672,8 @@ mod tests {
     fn water_shader_procedural_normals_use_consistent_gradient_weights() {
         let src = include_str!("../../shaders/water.frag");
         assert!(
-            src.contains("float hx = valueNoise(uv * 4.0 * freqScale + vec2(eps, 0.0)) * 0.38")
-                && src.contains(
-                    "float hy = valueNoise(uv * 4.0 * freqScale + vec2(0.0, eps)) * 0.38"
-                )
+            src.contains("float hx = valueNoise(uv * 4.0 + vec2(eps, 0.0)) * 0.38")
+                && src.contains("float hy = valueNoise(uv * 4.0 + vec2(0.0, eps)) * 0.38")
                 && src.contains("The old 0.45/0.30/0.15 prefix"),
             "procedural water gradients must differentiate the same weighted height field"
         );
@@ -2365,8 +2377,8 @@ mod absorption_ramp_tests {
                 // nA + nB call sites, plus the two phase samples inside
                 // `sampleFlowAdvectedNormal` (#4930) that every layer —
                 // nC included — routes through.
-                && src.matches("freqScale, offsetNoise)").count() == 4
-                && src.matches("drift, scale, ampScale, freqScale, offsetNoise)").count() == 2,
+                && src.matches(", offsetNoise);").count() == 4
+                && src.matches("drift, scale, ampScale, offsetNoise);").count() == 2,
             "water.frag must decode WaterNormalEncoding::OffsetNoise on every normal layer"
         );
 

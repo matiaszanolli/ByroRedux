@@ -207,14 +207,17 @@ float valueNoise(vec2 p) {
 // procedural noise gradient so the water still has wave motion — this
 // path runs for default-water cells that never had an XCWT.
 
-// `ampScale`/`freqScale` are the WATR-authored `wave_amplitude`/
-// `wave_frequency` (#2240), normalised against the engine sentinel
-// defaults (`WaterMaterial::default()` — see
-// `crates/core/src/ecs/components/water.rs`) so a plane with no
-// authored WATR (or one that round-trips the sentinel) reproduces
-// the pre-#2240 hardcoded chop exactly; other authored values scale
-// the perturbation strength / chop density proportionally.
-vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 drift, float scale, float ampScale, float freqScale, bool offsetNoise) {
+// `ampScale` is the WATR-authored `wave_amplitude` (#2240), normalised against
+// the engine sentinel default (`WaterMaterial::default()` — see
+// `crates/core/src/ecs/components/water.rs`) so a plane with no authored WATR
+// (or one that round-trips the sentinel) reproduces the pre-#2240 hardcoded
+// chop; other authored values scale the perturbation strength. Chop density
+// comes from the layer's own UV `scale` alone: `wave_frequency` is a rate (the
+// vertex ripple's, in `water.vert`; Skyrim/FO4 decode it from the displacement
+// simulator's velocity), and scaling the sample position by it moved textured
+// patterns at `0.6 / wave_frequency` of their intended speed, and collapsed
+// the sample to one texel at 0 (#7567).
+vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 drift, float scale, float ampScale, bool offsetNoise) {
     if (normalMapIndex == 0xFFFFFFFFu) {
         // Procedural fallback — animated six-octave value-noise gradient.
         // The broad first octave carries the swell while the lighter higher
@@ -256,12 +259,12 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
         // velocity (#7563): a velocity times the session time slews by
         // `time * d(velocity)/dt` under a gusting wind.
         vec2 uv = (uvBase - originOffset) * scale + uvOffset - drift;
-        float h0 = valueNoise(uv * 4.0 * freqScale);
-        float h1 = valueNoise(uv * 9.0 * freqScale + 17.0);
-        float h2 = valueNoise(uv * 16.0 * freqScale + 41.0);
-        float h3 = valueNoise(uv * 31.0 * freqScale + 73.0);
-        float h4 = valueNoise(uv * 52.0 * freqScale + 113.0);
-        float h5 = valueNoise(uv * 83.0 * freqScale + 157.0);
+        float h0 = valueNoise(uv * 4.0);
+        float h1 = valueNoise(uv * 9.0 + 17.0);
+        float h2 = valueNoise(uv * 16.0 + 41.0);
+        float h3 = valueNoise(uv * 31.0 + 73.0);
+        float h4 = valueNoise(uv * 52.0 + 113.0);
+        float h5 = valueNoise(uv * 83.0 + 157.0);
         float h  = h0 * 0.38 + h1 * 0.26 + h2 * 0.16 + h3 * 0.10
                  + h4 * 0.06 + h5 * 0.04;
         const float eps = 1.0;
@@ -270,36 +273,34 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
         // than h, which introduced a persistent diagonal tilt unrelated to
         // the sampled noise and made the fallback water catch the sun from
         // one preferred direction.
-        float hx = valueNoise(uv * 4.0 * freqScale + vec2(eps, 0.0)) * 0.38
-                 + valueNoise(uv * 9.0 * freqScale + vec2(eps, 0.0) + 17.0) * 0.26
-                 + valueNoise(uv * 16.0 * freqScale + vec2(eps, 0.0) + 41.0) * 0.16
-                 + valueNoise(uv * 31.0 * freqScale + vec2(eps, 0.0) + 73.0) * 0.10
-                 + valueNoise(uv * 52.0 * freqScale + vec2(eps, 0.0) + 113.0) * 0.06
-                 + valueNoise(uv * 83.0 * freqScale + vec2(eps, 0.0) + 157.0) * 0.04;
-        float hy = valueNoise(uv * 4.0 * freqScale + vec2(0.0, eps)) * 0.38
-                 + valueNoise(uv * 9.0 * freqScale + vec2(0.0, eps) + 17.0) * 0.26
-                 + valueNoise(uv * 16.0 * freqScale + vec2(0.0, eps) + 41.0) * 0.16
-                 + valueNoise(uv * 31.0 * freqScale + vec2(0.0, eps) + 73.0) * 0.10
-                 + valueNoise(uv * 52.0 * freqScale + vec2(0.0, eps) + 113.0) * 0.06
-                 + valueNoise(uv * 83.0 * freqScale + vec2(0.0, eps) + 157.0) * 0.04;
+        float hx = valueNoise(uv * 4.0 + vec2(eps, 0.0)) * 0.38
+                 + valueNoise(uv * 9.0 + vec2(eps, 0.0) + 17.0) * 0.26
+                 + valueNoise(uv * 16.0 + vec2(eps, 0.0) + 41.0) * 0.16
+                 + valueNoise(uv * 31.0 + vec2(eps, 0.0) + 73.0) * 0.10
+                 + valueNoise(uv * 52.0 + vec2(eps, 0.0) + 113.0) * 0.06
+                 + valueNoise(uv * 83.0 + vec2(eps, 0.0) + 157.0) * 0.04;
+        float hy = valueNoise(uv * 4.0 + vec2(0.0, eps)) * 0.38
+                 + valueNoise(uv * 9.0 + vec2(0.0, eps) + 17.0) * 0.26
+                 + valueNoise(uv * 16.0 + vec2(0.0, eps) + 41.0) * 0.16
+                 + valueNoise(uv * 31.0 + vec2(0.0, eps) + 73.0) * 0.10
+                 + valueNoise(uv * 52.0 + vec2(0.0, eps) + 113.0) * 0.06
+                 + valueNoise(uv * 83.0 + vec2(0.0, eps) + 157.0) * 0.04;
         return normalize(vec3((h - hx) * 0.12 * ampScale, (h - hy) * 0.12 * ampScale, 1.0));
     }
     // PRECISION BOUND (#2496, following #2240): this branch stays
     // ABSOLUTE (not origin-relative like the procedural branch above)
     // because the wrapping sampler needs a seamless UV at a render-origin
-    // crossing. #2240 folded the unclamped WATR `freqScale` into this
-    // product, scaling both the UV magnitude and its quantization step
-    // proportionally with no upper bound — at `uvBase` values up to
-    // ~176k (MarkarthWorld) and `freqScale` well above the 1.0 default,
-    // the f32 ULP can reach a meaningful fraction of a texel. Fix:
+    // crossing. At `uvBase` values up to ~176k (MarkarthWorld) the f32 ULP
+    // of `uvBase * scale` can reach a meaningful fraction of a texel for a
+    // fine layer. Fix:
     // subtract only the texel-*integral* part of the origin's own UV —
     // `texture()`'s REPEAT wrap is invariant under subtracting an
     // integer, so the sampled result is unchanged, but the magnitude fed
     // into the texture lookup collapses to `uvBase`'s offset from
     // `originOffset` (small, since fragments render near the camera)
     // plus a bounded fractional remainder.
-    vec2 o = floor(originOffset * scale * freqScale);
-    vec2 uv = uvBase * scale * freqScale - o + uvOffset - drift;
+    vec2 o = floor(originOffset * scale);
+    vec2 uv = uvBase * scale - o + uvOffset - drift;
     vec3 n = texture(textures[nonuniformEXT(normalMapIndex)], uv).xyz * 2.0 - 1.0;
     // `WaterNormalEncoding::OffsetNoise` (FO3/FNV): the texel is an offset
     // on the surface up axis, not a unit normal — FNV's WATER000.pso builds
@@ -322,12 +323,12 @@ vec3 sampleScrollingNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, 
 // the whole uptime) and is SUBTRACTED like `sampleScrollingNormal`'s
 // drift term, so features travel along +flow (#4728). `phaseBlend == 0`
 // (no flow map, or the instant phase 1 resets) costs a single sample.
-vec3 sampleFlowAdvectedNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 flowOffset0, vec2 flowOffset1, float phaseBlend, vec2 drift, float scale, float ampScale, float freqScale, bool offsetNoise) {
-    vec3 n0 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset0, drift, scale, ampScale, freqScale, offsetNoise);
+vec3 sampleFlowAdvectedNormal(uint normalMapIndex, vec2 uvBase, vec2 originOffset, vec2 uvOffset, vec2 flowOffset0, vec2 flowOffset1, float phaseBlend, vec2 drift, float scale, float ampScale, bool offsetNoise) {
+    vec3 n0 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset0, drift, scale, ampScale, offsetNoise);
     if (phaseBlend <= 0.0) {
         return n0;
     }
-    vec3 n1 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset1, drift, scale, ampScale, freqScale, offsetNoise);
+    vec3 n1 = sampleScrollingNormal(normalMapIndex, uvBase, originOffset, uvOffset - flowOffset1, drift, scale, ampScale, offsetNoise);
     return normalize(mix(n0, n1, phaseBlend));
 }
 
@@ -665,7 +666,6 @@ void main() {
     // against the WaterMaterial sentinel default (see
     // `sampleScrollingNormal`'s doc comment above).
     float ampScale  = push.tune.w / DEFAULT_WATER_WAVE_AMPLITUDE;
-    float freqScale = push.misc.y / DEFAULT_WATER_WAVE_FREQUENCY;
 
     // FO4/Starfield mesh water can author a BGSM flow map. Its RG direction
     // field bends the normal-map UVs over time; the world-WindField scroll is
@@ -838,8 +838,8 @@ void main() {
     // `WaterNormalEncoding` rides `optical.y` (0 = unit tangent normal,
     // 1 = FO3/FNV offset noise).
     bool offsetNoise = push.optical.y > 0.5;
-    vec3 nA = sampleFlowAdvectedNormal(noiseMapA, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectA * advectTime0, flowOffset1 + riverAdvectA * advectTime1, flowPhaseBlend, push.drift_ab.xy, push.tune.x, ampScale * max(push.detail.y, 0.05) * max(push.depth.z, 0.0), freqScale, offsetNoise);
-    vec3 nB = sampleFlowAdvectedNormal(noiseMapB, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectB * advectTime0, flowOffset1 + riverAdvectB * advectTime1, flowPhaseBlend, push.drift_ab.zw, push.tune.y, ampScale * max(push.detail.z, 0.05) * max(push.depth.z, 0.0), freqScale, offsetNoise);
+    vec3 nA = sampleFlowAdvectedNormal(noiseMapA, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectA * advectTime0, flowOffset1 + riverAdvectA * advectTime1, flowPhaseBlend, push.drift_ab.xy, push.tune.x, ampScale * max(push.detail.y, 0.05) * max(push.depth.z, 0.0), offsetNoise);
+    vec3 nB = sampleFlowAdvectedNormal(noiseMapB, uvWorld, uvOrigin, normalUvOffset, flowOffset0 + riverAdvectB * advectTime0, flowOffset1 + riverAdvectB * advectTime1, flowPhaseBlend, push.drift_ab.zw, push.tune.y, ampScale * max(push.detail.z, 0.05) * max(push.depth.z, 0.0), offsetNoise);
 
     // A distinct authored NAM4 layer contributes on every horizontal water
     // kind. Rapids uses the faster flow-biased path for whitewater; calm and
@@ -871,7 +871,6 @@ void main() {
             thirdDrift,
             push.detail.x,
             ampScale * max(push.detail.w, 0.05) * max(push.depth.z, 0.0),
-            freqScale,
             offsetNoise
         );
         nMix = normalize(nA + nB + nC * thirdWeight);

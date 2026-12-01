@@ -28,7 +28,8 @@ struct WaterParams {
     // x = uv_scale_a, y = uv_scale_b, z = shoreline_width,
     // w = wave_amplitude (WATR DATA wave_amplitude — #2240)
     vec4 tune;
-    // x = fresnel_f0, y = wave_frequency (WATR DATA wave_frequency, Hz — #2240),
+    // x = fresnel_f0, y = wave_frequency (WATR DATA wave_frequency, Hz — #2240;
+    // the vertex ripple's rate, water.vert only, #7567),
     // z = normal_map_index (uintBitsToFloat — sample with floatBitsToUint),
     // w = WATR Sun Specular Power (Blinn-Phong exponent)
     vec4 misc;

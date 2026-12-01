@@ -2034,8 +2034,6 @@ pub const DEFAULT_GLASS_BLUR_SCALE: f32 =
 /// See [`DEFAULT_GLASS_BLUR_SCALE`].
 pub const DEFAULT_GLASS_REFRACTION_SCALE: f32 =
     byroredux_core::ecs::components::material::DEFAULT_GLASS_REFRACTION_SCALE;
-pub const DEFAULT_WATER_WAVE_FREQUENCY: f32 =
-    byroredux_core::ecs::components::water::DEFAULT_WATER_WAVE_FREQUENCY;
 // #5582 — `water.vert`'s low-frequency two-wave displacement. Owned by core
 // beside `WEATHER_SCROLL_PER_BU_PER_S`, where the CPU crest sampler
 // (`physics::water::authored_wave_height_with_weather`) reads the same
@@ -3459,7 +3457,6 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint WATER_WATERFALL),
     shader_define!(Uint WATER_LAVA),
     shader_define!(Float DEFAULT_WATER_WAVE_AMPLITUDE),
-    shader_define!(Float DEFAULT_WATER_WAVE_FREQUENCY),
     shader_define!(Float WATER_COLUMN_ABSORPTION_SHAPE),
     shader_define!(Float WATER_FLOW_MAP_CYCLE_SECONDS),
     HeaderLine::Comment("Water legacy rain-control lane packing — CPU half is `vulkan::water::pack_rain_controls` (TD7-2026-10-25-03)."),

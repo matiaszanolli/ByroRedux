@@ -271,7 +271,7 @@ pub(super) fn reemit_water_planes(
             ],
             misc: [
                 mat.fresnel_f0,
-                mat.wave_frequency, // #2240 — WATR-authored, consumed by water.frag
+                mat.wave_frequency, // #2240 — WATR-authored ripple rate, consumed by water.vert
                 GpuWaterParams::pack_normal_index(mat.normal_map_index),
                 mat.sun_specular_power,
             ],
