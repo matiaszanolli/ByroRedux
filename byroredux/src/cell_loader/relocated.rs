@@ -119,8 +119,10 @@ impl Resource for TravelReports {}
 
 /// An actor walking to the load door that takes it toward its destination's
 /// space; passing the door relocates it to `placement` (XCT-ROUTE-001/002).
-/// `NOT_SAVED_BY_DESIGN`: the route is chosen again from the package after a
-/// load.
+/// `NOT_SAVED_BY_DESIGN`: the route is chosen again after a load. A traveler
+/// that comes back with its saved `TravelState` and no hop is routed once by
+/// `travel_system` (#7686); the state alone would have walked it to the door
+/// approach and marked it arrived without crossing.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CrossSpaceHop {
     pub(crate) door: EntityId,
@@ -1296,6 +1298,103 @@ mod tests {
 
         capture_actor_snapshots(&mut world, &[actor]);
         assert!(world.resource::<StreamStateSnapshots>().get(SUNNY).is_some());
+    }
+
+    /// The saloon of `town()` as a Travel actor sees it: Sunny (persistent) with her `TravelBehavior`
+    /// toward the marker in the wasteland, one load door away, and the saloon's door entity that route
+    /// leaves through. `with_state` gives her the `TravelState` a first tick would have stored (the
+    /// door approach `approach`), i.e. what a loaded save restores, and no `CrossSpaceHop`.
+    fn travel_town(world: &mut World, with_state: Option<Vec3>) -> EntityId {
+        use byroredux_core::ecs::components::{travel::TravelState, GlobalTransform, Transform, TravelBehavior};
+        use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+        use byroredux_core::math::Quat;
+        world.register::<CrossSpaceHop>();
+        world.register::<FormIdComponent>();
+        world.register::<DoorTeleport>();
+        world.register::<TravelBehavior>();
+        world.register::<TravelState>();
+        world.register::<byroredux_core::ecs::components::Traveled>();
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        let mut pool = world.remove_resource::<FormIdPool>().unwrap_or_default();
+        let mut intern = |raw: u32| pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(raw) });
+        let (sunny_id, door_id) = (intern(SUNNY), intern(0x10));
+        world.insert_resource(pool);
+        let door = world.spawn();
+        world.insert(door, FormIdComponent(door_id));
+        world.insert(door, DoorTeleport { destination_form_id: 0x20, position_zup: [1000.0, 0.0, 0.0], rotation_zup: [0.0, 0.0, 1.0] });
+        // Well outside the door's reach (64) of the approach at (50, 0, 0), so the first tick walks.
+        let at = Vec3::new(300.0, 0.0, 300.0);
+        let sunny = world.spawn();
+        world.insert(sunny, FormIdComponent(sunny_id));
+        world.insert(sunny, Transform::new(at, Quat::IDENTITY, 1.0));
+        world.insert(sunny, GlobalTransform::new(at, Quat::IDENTITY, 1.0));
+        world.insert(sunny, TravelBehavior { radius: None, target_form_id: Some(MARKER), form_id: SUNNY, near_editor_location: false });
+        if let Some(destination) = with_state {
+            world.insert(sunny, TravelState { destination });
+        }
+        sunny
+    }
+
+    /// #7686 — `CrossSpaceHop` is not saved, `TravelState` is, and the Travel system routes only an actor
+    /// with no state. An actor saved while walking to its load door came back with the door approach as
+    /// its destination and no hop, walked there, and was tagged `Traveled` without ever crossing. The
+    /// first time the system meets such an actor it routes it, as its first tick would have, and the
+    /// actor passes the door.
+    #[test]
+    fn a_traveler_loaded_with_its_door_approach_and_no_hop_still_passes_the_door() {
+        use byroredux_core::ecs::components::travel::TravelState;
+        // A fresh actor's first tick: the route, the door approach it stores, the hop it holds.
+        let mut world = world_with(town());
+        let sunny = travel_town(&mut world, None);
+        let mut system = crate::systems::make_travel_system();
+        system(&world, 0.1);
+        let hop = world.get::<CrossSpaceHop>(sunny).map(|hop| hop.clone()).expect("a fresh traveler is routed through its door");
+        assert_eq!(hop.target, MARKER);
+        let approach = world.get::<TravelState>(sunny).expect("it stores the approach").destination;
+
+        // The save: the state is saved, the hop is not. A fresh world and system (a cold boot),
+        // the actor standing where the walk had got to, a step short of the approach.
+        let mut loaded = world_with(town());
+        let sunny = travel_town(&mut loaded, Some(approach));
+        assert!(!loaded.has::<CrossSpaceHop>(sunny), "the premise: no hop after a load");
+        let mut system = crate::systems::make_travel_system();
+        system(&loaded, 0.1);
+        let rejoined = loaded.get::<CrossSpaceHop>(sunny).map(|hop| hop.clone());
+        assert_eq!(rejoined.as_ref().map(|hop| (&hop.placement, hop.target)), Some((&hop.placement, MARKER)), "the route is chosen again");
+        assert_eq!(loaded.get::<TravelState>(sunny).map(|state| state.destination), Some(approach), "to the same approach");
+
+        // At the door it passes: a relocation is requested, not a bare `Traveled` at the door.
+        loaded.query_mut::<byroredux_core::ecs::components::Transform>().unwrap().get_mut(sunny).unwrap().translation = approach;
+        system(&loaded, 0.1);
+        let pending = loaded.resource::<PendingRelocations>();
+        assert!(
+            pending.0.iter().any(|r| r.actor == SUNNY && r.onward.is_some()),
+            "reaching the door passes it, on toward the destination"
+        );
+    }
+
+    /// #7686 — only a door route changes a restored traveler: one whose destination is resident (a
+    /// same-space walk) keeps the destination it froze, and gets no hop.
+    #[test]
+    fn a_restored_same_space_traveler_keeps_its_frozen_destination() {
+        use byroredux_core::ecs::components::{travel::TravelState, FormIdComponent, GlobalTransform};
+        use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+        let mut world = world_with(town());
+        let frozen = Vec3::new(500.0, 30.0, 500.0);
+        let sunny = travel_town(&mut world, Some(frozen));
+        // The marker is resident: the first tick would have walked straight to it, not through a door.
+        let mut pool = world.remove_resource::<FormIdPool>().unwrap();
+        let marker_id = pool.intern(FormIdPair { plugin: PluginId::from_filename("FalloutNV.esm"), local: LocalFormId(MARKER) });
+        world.insert_resource(pool);
+        let marker = world.spawn();
+        world.insert(marker, FormIdComponent(marker_id));
+        world.insert(marker, GlobalTransform::new(Vec3::new(900.0, 0.0, 900.0), Default::default(), 1.0));
+
+        let mut system = crate::systems::make_travel_system();
+        system(&world, 0.1);
+        assert!(!world.has::<CrossSpaceHop>(sunny), "no door on a same-space route");
+        assert_eq!(world.get::<TravelState>(sunny).map(|state| state.destination), Some(frozen));
     }
 
     /// #6917 — a multi-hop traveler holds both a placement (where it last

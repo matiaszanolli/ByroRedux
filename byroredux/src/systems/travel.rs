@@ -245,6 +245,11 @@ struct TravelScratch {
     /// `ANCHOR_RETRY_SECS` rather than every frame: the route is an `O(n)`
     /// FormID resolve plus a door scan.
     unroutable: HashMap<EntityId, f32>,
+    /// #7686 — the actors whose route this system has decided or checked since it started. A traveler
+    /// first met *with* a [`TravelState`] and no [`CrossSpaceHop`] (a loaded save, or a stream
+    /// respawn from a snapshot: the state is saved, the hop is not) is routed once, as its first tick
+    /// would have, instead of being trusted to walk a door approach it cannot pass.
+    routed: std::collections::HashSet<EntityId>,
 }
 
 /// How close to the floor in front of a load door a traveler passes it: the
@@ -262,10 +267,12 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
     let Some(behavior_q) = world.query::<TravelBehavior>() else {
         scratch.anchor_retry.clear();
         scratch.unroutable.clear();
+        scratch.routed.clear();
         return;
     };
     scratch.anchor_retry.retain(|entity, _| behavior_q.contains(*entity));
     scratch.unroutable.retain(|entity, _| behavior_q.contains(*entity));
+    scratch.routed.retain(|entity| behavior_q.contains(*entity));
     scratch.hops.clear();
 
     // ── Pass 1a: resolve destinations (reads only; `resolve_destination`
@@ -306,9 +313,28 @@ fn travel_system_inner(world: &World, dt: f32, scratch: &mut TravelScratch) {
             let destination = match state {
                 Some(s) => {
                     scratch.anchor_retry.remove(&entity);
-                    s.destination
+                    // #7686 — a saved or snapshot-restored `TravelState` holds the door approach of an
+                    // actor that was routing through a load door, but `CrossSpaceHop` is not saved, and
+                    // with a state present the `None` arm below never runs: the actor would walk to the
+                    // approach, be tagged `Traveled` there with no hop, and never cross. So the first
+                    // time this session meets a traveler with a state and no hop, route it once; only a
+                    // door route changes anything (the actor rejoins it), any other answer leaves the
+                    // saved destination alone, since that one is frozen on purpose.
+                    let met_before = !scratch.routed.insert(entity);
+                    let has_hop = hop_q.as_ref().is_some_and(|q| q.contains(entity));
+                    let rejoined = (!met_before && !has_hop)
+                        .then(|| crate::cell_loader::relocated::route_toward(world, entity, behavior.target_form_id));
+                    match rejoined {
+                        Some(crate::cell_loader::relocated::Route::Door { door, position, placement }) => {
+                            let target = behavior.target_form_id.unwrap_or(0);
+                            scratch.hops.push((entity, crate::cell_loader::relocated::CrossSpaceHop { door, placement, target }));
+                            position
+                        }
+                        _ => s.destination,
+                    }
                 }
                 None => {
+                    scratch.routed.insert(entity);
                     if let Some(wait) = scratch.unroutable.get_mut(&entity) {
                         *wait -= dt.max(0.0);
                         if *wait > 0.0 {

@@ -193,8 +193,13 @@ so it waits for the stub/body reconciliation #2664 left open.
 Adding journeys changed its shape, so `FORMAT_MAJOR` moved with it and no
 field has a `serde(default)` (the save shape guard). `PendingRelocations`,
 `PendingActorMoves`, `TravelReports`, `CrossSpaceHop` and the door fade are
-`NOT_SAVED_BY_DESIGN`. A load re-chooses routes from the packages, and the
-stubs are rebuilt by §5's reconcile.
+`NOT_SAVED_BY_DESIGN`. A load re-chooses routes, and the stubs are rebuilt by
+§5's reconcile. `TravelState` is saved, and `travel_system` routes only an
+actor that has none, so the hop is re-chosen by routing a traveler the first
+time the system meets it with a state and no hop (#7686); a door route rejoins
+it at the same approach, any other answer leaves its frozen destination alone.
+A stream respawn from an actor snapshot restores the state the same way and is
+covered by the same rule.
 
 ## 8. Phase 0 census
 
