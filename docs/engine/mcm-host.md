@@ -1,8 +1,8 @@
 # MCM Host — Design
 
 **Status**: DESIGN (2026-11-23); the owner took every §6 recommendation the same day. Slices 1 and 2 are built. Requirement:
-[LMC-UI-002](../prd/legacy-mod-compatibility.md) (catalog row U2, D4 "served by an engine-owned MCM
-host"), Phase 3 (#6672). Nothing here is built.
+[LMC-UI-002](../prd/legacy-mod-compatibility.md) (catalog row U2: D4 on Skyrim and Fallout 4, where an
+engine-owned MCM host serves them, D5 for the other games), Phase 3 (#6672). Nothing here is built.
 
 The engine owns one Mod Configuration Menu model. Four front ends feed it (SkyUI's `SKI_ConfigBase`
 Papyrus contract, MCM Helper's JSON, Fallout 4 MCM's JSON, New Vegas' MCM), and one presentation

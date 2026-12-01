@@ -111,6 +111,25 @@ fn routes_with_no_code_are_not_claimed_as_served() {
     assert_eq!(catalog.get("N8").map(|n8| n8.disposition_for("oblivion")), Some("D5"));
 }
 
+/// #7610 — the script libraries the engine serves are told apart from those it does not, and an MCM is served only
+/// where a front end exists: Skyrim and Fallout 4.
+#[test]
+fn script_libraries_and_mcm_are_served_only_where_the_engine_has_a_service() {
+    let catalog = ModCatalog::embedded();
+    for (path, want, disposition) in [
+        ("SKSE/Plugins/PapyrusUtil.dll", "S5", "D4"),
+        ("SKSE/Plugins/JContainers64.dll", "S5", "D4"),
+        ("SKSE/Plugins/po3_PapyrusExtender.dll", "S5.unserved", "D5"),
+    ] {
+        let Classified::Mechanism(mechanism) = catalog.classify_path("skyrim", path) else { panic!("{path}: not classified") };
+        assert_eq!((mechanism.id.as_str(), mechanism.disposition_for("skyrim")), (want, disposition), "{path}");
+    }
+    for (game, disposition) in [("skyrim", "D4"), ("fo4", "D4"), ("oblivion", "D5"), ("fo3", "D5"), ("fnv", "D5"), ("starfield", "D5")] {
+        let Classified::Mechanism(mechanism) = catalog.classify_path(game, "MCM/Config/MyMod/config.json") else { panic!("{game}: not classified") };
+        assert_eq!((mechanism.id.as_str(), mechanism.disposition_for(game)), ("U2", disposition), "{game}");
+    }
+}
+
 /// The checked-in catalog classifies the files the Wave 1 games' mods ship.
 #[test]
 fn the_embedded_catalog_classifies_common_mod_files() {

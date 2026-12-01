@@ -30,7 +30,7 @@
 #
 # Dispositions: D1 works, D2 redundant, D3 not applicable, D4 port / served by
 # an engine service, D5 unsupported and tracked.
-catalog_version = 5
+catalog_version = 6
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 
 [[mechanism]]
@@ -393,13 +393,26 @@ version = 1
 [[mechanism]]
 id = "S5"
 group = "scripts"
-name = "Script-library DLLs' Papyrus API (PapyrusUtil StorageUtil, JContainers, powerofthree's Papyrus Extender, ConsoleUtil, UIExtensions)"
+name = "Script-library DLLs' Papyrus API that the engine serves (PapyrusUtil StorageUtil and JsonUtil, JContainers)"
 examples = "frameworks"
 disposition = "D4"
+games = ["skyrim"]
+paths = ["skse/plugins/papyrusutil.dll", "skse/plugins/jcontainers64.dll"]
+reason = "Served by engine-owned compatibility services in the Papyrus VM. Each function they do not serve stops the script with a message naming it (json-util.md and jcontainers.md list them)."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-003", "docs/engine/json-util.md#4-served-and-not-served", "docs/engine/jcontainers.md#3-served-and-not-served"]
+version = 2
+
+[[mechanism]]
+id = "S5.unserved"
+group = "scripts"
+name = "Script-library DLLs' Papyrus API with no engine service (powerofthree's Papyrus Extender, ConsoleUtil, UIExtensions)"
+examples = "frameworks"
+disposition = "D5"
+target = "D4"
 games = ["skyrim", "fo4", "starfield"]
-paths = ["skse/plugins/papyrusutil.dll", "skse/plugins/jcontainers64.dll", "skse/plugins/po3_papyrusextender.dll"]
-reason = "Served by engine-owned compatibility services; file-backed, object-scoped and JDB storage are unsupported until Phase 3."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-003"]
+paths = ["skse/plugins/po3_papyrusextender.dll"]
+reason = "Nothing in the engine implements these libraries' functions. The compatibility service the PRD calls for (LMC-EXT-003) is not built."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.5 LMC-EXT-003", "#6675"]
 verify = ["probe functions of MCM Helper, Fallout 4 MCM, ConsoleUtil, UIExtensions, HUDFramework, Workshop Framework and SFSE"]
 version = 1
 
@@ -591,11 +604,12 @@ group = "ui"
 name = "Mod Configuration Menus (SkyUI MCM, MCM Helper, FO4 MCM, FNV MCM via UIO)"
 examples = "most configurable mods"
 disposition = "D4"
+per_game = { oblivion = "D5", fo3 = "D5", fnv = "D5", starfield = "D5" }
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 paths = ["mcm/config/**"]
-reason = "Served by an engine-owned MCM host."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.6 LMC-UI-002"]
-version = 1
+reason = "Skyrim and Fallout 4: SkyUI's MCM, MCM Helper's menus and hotkeys and Fallout 4's MCM are served by an engine-owned MCM host. Not served: New Vegas' MCM is designed and not built, and no front end exists for Oblivion, Fallout 3 or Starfield."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.6 LMC-UI-002", "docs/engine/mcm-host.md"]
+version = 2
 
 [[mechanism]]
 id = "U3"
