@@ -146,6 +146,11 @@ script's `OnAdd`, which swaps note tiers) is not crafting; it stays in the VM
 and its result, a note in the inventory, is what the gate reads. Phase 2
 confirms each branch against the corpus before the pattern is enabled for it.
 
+A computed condition above 100% (a `…Note20` copy at Repair 100) is stored as 100%:
+no source documents the game's own result, so this is the interim rule
+([corpus §4](crafting-corpus.md#4-fallout-3-the-workbench-is-a-script),
+#7661).
+
 ## 7. The transaction
 
 One transaction serves exchange, modify and research (CRFT-G-003).
