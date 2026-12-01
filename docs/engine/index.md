@@ -111,6 +111,7 @@ a working checkout and want to understand or change engine internals.
 | [ESM Records](esm-records.md) | plugin | Cell loading, items, NPCs, factions, leveled lists |
 | [Asset Pipeline](asset-pipeline.md) | byroredux, nif, bsa | TextureProvider, mesh cache, NIF→ECS import, BGSM/BGEM material merge |
 | [Animation](animation.md) | core, nif | Keyframe pipeline, controllers, blending stack, GPU skinning |
+| [Cell-Placed Skinned Statics — PRD](../prd/cell-skinned-statics.md) | byroredux, nif | PROPOSED (2026-12-01), #7536. Cell-placed skinned references (Skyrim/FO4 banners, chains, hanging statics) get a `SkinnedMesh` and a bone palette instead of rendering frozen in bind pose |
 | [Bone-Palette Packing — PRD](../prd/bone-palette-packing.md) | core, renderer, byroredux | SHIPPED (2026-12-01), #7672. #7535: size each skinned mesh's bone-palette span by the bones it binds instead of reserving 144 |
 | [Bone-palette distribution](bone-palette-distribution.md) | nif, renderer | Bound bones per skinned mesh for every installed game, the chosen size classes, and the padding and capacity they predict (#7673) |
 | [Natural character movement — PRD](../prd/character-movement.md) | byroredux, core, physics, nif, hkx | ACTIVE (2026-11-28). Walking, transitions, feet on stairs and slopes, short climbs and physical reactions, built from each game's own clips on top of the Rapier kinematic controller |
