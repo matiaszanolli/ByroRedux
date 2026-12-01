@@ -71,7 +71,7 @@ The same paragraph names the two facts that make M52 the candidate lever:
 `build_render_data` walks every entity every frame and scales with cell
 complexity, and the live bench-of-record shows the FO4 scenes fence-bound
 from their current spawn views
-([Bench-of-record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-10-22-head-d9a201c71),
+([Bench-of-record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-12-01-head-6805b264b),
 [Known Issues § Performance](../../ROADMAP.md#performance-and-measurement),
 R6a-regress-22 and #5365).
 
@@ -554,7 +554,7 @@ A scenario passes when:
 ## 8. Metrics
 
 The numbers live in ROADMAP: Phase 0 adds an *M52 evidence* table under
-the [Bench-of-record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-10-22-head-d9a201c71)
+the [Bench-of-record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-12-01-head-6805b264b)
 section, and each phase exit adds a row to it; raw rows stay in
 `docs/audits/BENCH_*.tsv`.
 
@@ -703,7 +703,7 @@ table instead of a hand-written entity figure.
 | Need | Go to |
 |---|---|
 | Milestone row, Tier 11 start rule | [ROADMAP § Tier 11](../../ROADMAP.md#tier-11--performance-ceiling-post-tier-4-horizon) |
-| The live bench numbers M52 is judged against | [ROADMAP § Bench-of-record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-10-22-head-d9a201c71) |
+| The live bench numbers M52 is judged against | [ROADMAP § Bench-of-record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-12-01-head-6805b264b) |
 | Bench methodology (control, pinned camera, settings path) | [ROADMAP § How to run a bench](../../ROADMAP.md#how-to-run-a-bench), [roadmap-history § 2](../archive/roadmap-history.md#2-superseded-bench-records) |
 | Open performance issues (#5365, R6a-regress-22) | [ROADMAP § Performance and measurement](../../ROADMAP.md#performance-and-measurement) |
 | Anti-scope and keep list | [ROADMAP § anti-scope](../../ROADMAP.md#what-we-are-not-doing-anti-scope), [keep list](../../ROADMAP.md#the-keep-list--what-not-to-change-despite-temptation) |

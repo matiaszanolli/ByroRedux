@@ -81,7 +81,7 @@ renderer.
 The thesis is only true if the frame fits. A stereo frame has to be finished
 within one display period of the headset, for two views, at the per-eye image
 size the runtime recommends. The engine's
-[bench of record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-10-22-head-d9a201c71)
+[bench of record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-12-01-head-6805b264b)
 renders one view at its benchmark output size, which is smaller than a
 headset's per-eye image. In that record (checked 2026-11-01, HEAD
 `d9a201c71`), no scene's native-TAA frame time is under the period of a
@@ -588,7 +588,7 @@ for the existing smoke tests.
 | A6 | Session lifecycle and loss (VRX-SES-003, -006, -007) | new `cargo test` over a mock runtime state machine | none | X0 → X1 → X2 → X4 → X0 without process exit |
 | A7 | Stereo Cornell session | new script `docs/smoke-tests/m63-xr-session.sh`: `--xr --cornell --bench-frames 300 --bench-hold`, then `byro-dbg` `stats`; against the Phase 0 Monado setup, or live-gated per the fallback | none (Cornell is redistributable) | state X2 reported; both views presented; zero validation messages under `BYRO_VALIDATION=1` (VRX-REN-011) |
 | A8 | No-runtime fallback (VRX-SES-003) | same script with no runtime active (no XR runtime needed) | none | engine reaches X0, logs the failure, renders the desktop frame |
-| A9 | Budget-gap bench (VRX-G-001) | XR column set added to `scripts/fsr-bench-matrix.sh`, run with the methodology of VRX-PERF-005, against the Phase 0 Monado setup or live-gated per the fallback | every scene of the [bench of record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-10-22-head-d9a201c71), at the record's own invocations | stereo GPU time, display period and per-view extent published per scene in ROADMAP |
+| A9 | Budget-gap bench (VRX-G-001) | XR column set added to `scripts/fsr-bench-matrix.sh`, run with the methodology of VRX-PERF-005, against the Phase 0 Monado setup or live-gated per the fallback | every scene of the [bench of record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-12-01-head-6805b264b), at the record's own invocations | stereo GPU time, display period and per-view extent published per scene in ROADMAP |
 | A10 | Reference-scene fit (VRX-G-003) | A9 on the scene and rate Q3 decides | as Q3 | frame-budget hit rate meets the Phase 3 exit |
 | A11 | Wave 1 play (VRX-G-004) | live-gated on the owner's headset: walk, turn (snap and smooth), activate a door and a container, open the HUD menu | FNV, Skyrim SE installs | each step completes with the controller only; `byro-dbg` confirms the activation events |
 
@@ -749,7 +749,7 @@ Each needs the project owner. The recommendation is the first option.
 | Need | Go to |
 |---|---|
 | Milestone row and dependencies | [ROADMAP.md § Tier 9](../../ROADMAP.md#tier-9--better-than-bethesda-capability-stretch-post-tier-4-horizon) |
-| Bench numbers the budget gap is measured against | [ROADMAP.md § Bench of record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-10-22-head-d9a201c71), [§ How to run a bench](../../ROADMAP.md#how-to-run-a-bench) |
+| Bench numbers the budget gap is measured against | [ROADMAP.md § Bench of record](../../ROADMAP.md#bench-of-record-live--stepped-camera-refresh-2026-12-01-head-6805b264b), [§ How to run a bench](../../ROADMAP.md#how-to-run-a-bench) |
 | Init chain, per-frame draw, sync | [renderer.md](../engine/renderer.md#per-frame-draw) |
 | Pass order and `GpuCamera` | [shader-pipeline.md](../engine/shader-pipeline.md#per-frame-submission-order) |
 | Upscaler extents and temporal-history rules | [fsr3-upscaler-integration-plan.md](../engine/fsr3-upscaler-integration-plan.md#15-temporal-history-rules) |
