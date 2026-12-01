@@ -1102,6 +1102,10 @@ impl App {
                     // #7679 — also drops the actor's stream-snapshot row, which
                     // describes the place it is leaving.
                     relocated::record_relocation(&self.world, actor, relocation.placement.clone());
+                    // #7687 — the digest below hashes who is in which cell, not where, so a repeat move
+                    // inside the cell the actor already stands in leaves the key equal: the body evicted
+                    // here would never be spawned at its new pose. Every recorded move re-runs the respawn.
+                    self.relocation_step_key = None;
                 }
                 if let (Some(entity), Some(ctx)) = (relocated::live_body(&self.world, actor), self.renderer.as_mut()) {
                     cell_loader::unload::evict_actor(&mut self.world, ctx, entity);
@@ -1746,6 +1750,20 @@ mod tests {
             let at = body.find(key).unwrap_or_else(|| panic!("step_save_loads no longer resets `{key}` (SAVE-1)"));
             assert!(at > drain, "`{key}` must be reset after the drain, not before it");
         }
+    }
+
+    /// #7687 — `ActorRelocations::digest` ignores poses, so a second move of an already-ledgered actor
+    /// within one cell leaves the respawn step's key equal and the evicted body is never respawned. The
+    /// step forgets its key for every move it records. (`App` needs a device, so this reads the source.)
+    #[test]
+    fn a_recorded_relocation_forgets_the_respawn_step_key() {
+        let src = include_str!("app_step.rs");
+        let body = &src[src.find("pub(crate) fn step_actor_relocations(").expect("step_actor_relocations")..];
+        let body = &body[..body.find("\n    }\n").expect("body boundary")];
+        let record = body.find("relocated::record_relocation(").expect("the ledger write");
+        let forget = body.find("self.relocation_step_key = None;").expect("the key reset (#7687)");
+        let gate = body.find("self.relocation_step_key == Some(key)").expect("the key gate");
+        assert!(record < forget && forget < gate, "the key must be reset after the ledger write and before the gate reads it");
     }
 
     /// #4138 — the save gate is only as good as the flag it reads, and the
