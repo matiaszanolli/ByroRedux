@@ -241,6 +241,8 @@ def _constructible(path, label, count_tag):
             target[types.get(u32(d[b"CNAM"]), "?")] += 1
         if b"BNAM" in d:
             bench[names.get(u32(d[b"BNAM"]), "NULL" if u32(d[b"BNAM"]) == 0 else "?")] += 1
+        else:
+            bench["none"] += 1
         if b"LRNM" in d and len(d[b"LRNM"]) == 1:
             learn[d[b"LRNM"][0]] += 1
         for t, x in s:

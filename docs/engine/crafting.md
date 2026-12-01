@@ -40,6 +40,10 @@ modification is a modify operation and names the modification, not an item.
 
 A station selector is either a **keyword** (Skyrim, Fallout 4, Starfield: the
 recipe's `BNAM`) or a **category** (New Vegas: the recipe's `RCPE` category).
+Fallout 4 modification recipes author no `BNAM`; the Fallout 4 CK says they
+reach a workbench through attach-point and mod-association keywords
+([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)), so
+Phase 3 adds that selector once the link is verified.
 A **station** is what the player activates; it resolves to a set of selectors
 and an operation kind.
 

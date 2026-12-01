@@ -120,8 +120,12 @@ runs the SE fixtures; the Wine LE install is only needed for a runtime claim.
 
 Which step the engine needs from the crafting transaction is in the
 [design](crafting.md#6-fallout-3-script-derived-operations). The script text is
-the authority for the flow; whether `AddItemHealthPercent` reads
-`Repair / 100` as a fraction or a percent is not settled by it ([§7](#7-verify-register)).
+the authority for the flow. `AddItemHealthPercent` takes a fraction
+([GECK *AddItemHealthPercent*](https://geckwiki.com/index.php?title=AddItemHealthPercent):
+`0.85` is 85% health), so `Repair / 100` is on the right scale and the
+script's clamp at 100 never fires. What the game does with a value above 1.0
+(a `…Note20` copy at Repair 100 gives 1.25; the mines and grenades pass 100) is
+not settled by the script ([§7](#7-verify-register)).
 
 ## 5. Fallout 4, Starfield and Fallout 76
 
@@ -130,11 +134,19 @@ the authority for the flow; whether `AddItemHealthPercent` reads
 | Recipes | 2 161 | 3 009 |
 | Create an `OMOD` (a modification) | 1 481 | 1 073 |
 | No components (`FVPA`) | 76, **all without a workbench keyword** | 1 016 |
-| No workbench keyword (NULL) | 76 | 483 |
+| No workbench keyword (absent or NULL) | 1 666, including all 1 481 modification recipes | 483 (NULL), of which 21 modification recipes |
 | Output count field | `INTV`, present in all | `NNAM` (required), present in all |
 | Required perks (`RQPK`) | 0 | 422 |
 | Learn method (`LRNM`) | none | 3 (known by default or when conditions are met) in all 3 009 |
 | Furniture with `WBDT` (type: count) | None 526, Create 1, Weapons 2, Alchemy 7, Armor 1, Power Armor 61 | None 882, Weapons 1, Alchemy 12, Armor 1, Robot Mod 1, Research 2 |
+
+Fallout 4 modification recipes author no workbench keyword. The Fallout 4 CK
+says the keyword "does not appear to be used for Object Mods", which reach a
+workbench through attach-point and mod-association keywords instead
+([CK *Constructible Object*](https://falloutck.uesp.net/wiki/Constructible_Object));
+the same page says required items are "consumed from the workbench first, then
+the player inventory". Starfield's modification recipes do carry one
+(`WorkbenchWeaponKeyword`, `WorkbenchArmorKeyword`).
 
 Benches. Fallout 4: workshop types (Furniture 143, Exterior 135, Settlement 76,
 Power 25, Decorations 21, Crafting 9, others 2) are placement; `WorkbenchChemlab`
@@ -168,32 +180,33 @@ Phase 0 verify item with a filed follow-up.
 
 | Title | Crafting event | Progression reward | Status |
 |---|---|---|---|
-| Skyrim | `CRFT` Story Manager event with the bench in R1 (the existing M43 gate) | Smithing XP at a forge: `3 × value^0.65 + 25` (UESP *Skyrim:Smithing*, the engine's `smithing_xp`); none at a smelter, tanning rack or cook station (their `WBDT` Uses Skill is -1, [§3](#3-skyrim-stations-skill-and-conditions)) | Skill credit and the rack's `-1` verified; the improve-path XP and event payload need a retail trace |
+| Skyrim | `CRFT` Story Manager event with the bench in R1 (the existing M43 gate) | Smithing XP at a forge: `3 × value^0.65 + 25` (UESP *Skyrim:Smithing*, the engine's `smithing_xp`); none at a smelter, tanning rack or cook station (their `WBDT` Uses Skill is -1, [§3](#3-skyrim-stations-skill-and-conditions)) | Skill credit and the rack's `-1` verified; improve-path XP and event payload: #7666 |
 | Fallout 3 | none authored | `ModPCMiscStat "Weapons Created"` and, once all seven weapons are made, achievement 40; no XP, no skill advance ([§4](#4-fallout-3-the-workbench-is-a-script)) | Verified from the shipped script |
-| New Vegas | not established | `RCPE` `DATA` carries the required skill and level (a gate, not a reward) | Reward unverified |
-| Fallout 4 | not established | Whether crafting awards XP is unverified (PRD CRFT-TXN-007) | Unverified |
-| Starfield | not established | Perks name crafting effects (PRD CRFT-TXN-007); the rule is unverified | Unverified |
+| New Vegas | not established | `RCPE` `DATA` carries the required skill and level (a gate, not a reward) | Unverified: #7666 |
+| Fallout 4 | not established | Whether crafting awards XP is unverified (PRD CRFT-TXN-007) | Unverified: #7666 |
+| Starfield | not established | Perks name crafting effects (PRD CRFT-TXN-007); the rule is unverified | Unverified: #7666 |
 | Fallout 76 | not executed (data-only title) | none | n/a |
 
 ## 7. Verify register
 
-Each PRD verify item is either settled above or filed. The follow-ups are
-issues under #7654; a row gets its number when filed.
+Each PRD verify item is settled above or filed as a follow-up under #7655.
 
-| PRD item | State | Settled by or follow-up |
+| PRD item | State | Settled by, or follow-up |
 |---|---|---|
 | FO3 vanilla flow, acquisition, upgrade, condition (§6 row 1, §7.1) | Settled | [§4](#4-fallout-3-the-workbench-is-a-script), the script text |
-| `AddItemHealthPercent` percent versus fraction | Filed | Needs a retail trace of a created weapon's condition |
+| `AddItemHealthPercent` scale | Settled | A fraction, per the GECK ([§4](#4-fallout-3-the-workbench-is-a-script)) |
+| FO3 condition above 1.0 (a `…Note20` copy; the mines and grenades) | Filed | [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661): retail trace |
 | Skyrim LE vs SE `COBJ` / `FURN` (§7.1) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): identical in every recipe-relevant field |
-| Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Settled for data; engine behavior filed | Skyrim: no `CNTO` is zero cost (2 vanilla recipes). New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Whether the original offers a zero-cost recipe is not shown |
+| Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Data settled; original behavior filed | Skyrim: no `CNTO` is zero cost (2 vanilla recipes). New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Whether the original offers them: [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662) |
 | Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight |
-| FO4 / Starfield condition coverage in the engine catalog | Filed | A Phase 1 and Phase 3 measurement |
-| FO4 material-source precedence and surplus (CRFT-TXN-005) | Filed | Needs a retail trace |
-| FO4 modification family, swap and removal (CRFT-TXN-006) | Filed | Needs retail data |
-| Per-title reward payloads and batch rules (CRFT-TXN-007) | Partly settled | [§6](#6-per-title-reward-table); FNV, FO4, Starfield filed |
-| Starfield reachable bench and the research-gated equipment recipe | Filed | Needs a loaded Starfield station (Phase 4) |
-| Script hooks for preflight (CRFT-DATA-008) | Filed | Against the original game and the host catalog |
-| FO76 recipe sub-record meanings | Filed | No xEdit definition is pinned |
+| FO4 / Starfield condition coverage in the engine catalog | Filed | [#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663): code measurement |
+| FO4 material sources (CRFT-TXN-005) | Precedence settled; rest filed | Workbench first, then the player (CK, [§5](#5-fallout-4-starfield-and-fallout-76)); exclusions, junk breakdown and surplus: [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664) |
+| FO4 modification station link, swap and removal (CRFT-TXN-006) | Filed | [#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665); mods author no workbench keyword ([§5](#5-fallout-4-starfield-and-fallout-76)) |
+| Per-title reward payloads and batch rules (CRFT-TXN-007) | Partly settled | [§6](#6-per-title-reward-table); the rest: [#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666) |
+| Starfield reachable bench and the research-gated equipment recipe | Filed | [#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667) |
+| Script entry points for preflight (CRFT-DATA-008) | Filed | [#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668) |
+| FO76 recipe sub-record meanings | Filed | [#7669](https://github.com/matiaszanolli/ByroRedux/issues/7669): pin xEdit's Fallout 76 definitions |
+| CRAFT framework paths (Q2) | Filed | [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670), [§8](#8-the-craft-framework-q2) |
 
 ## 8. The CRAFT framework (Q2)
 
@@ -208,8 +221,8 @@ dialogue and script paths are not inventoried.
 | It has workbench dialogue (a changelog fixes dialogue that vanished) | [CRAFT changelog](https://www.nexusmods.com/fallout3/mods/4447/.popup-topic) |
 | A port of New Vegas' recipe menu is a separate framework | [mod 23762](https://nexusmods.com/fallout3/mods/23762) |
 
-The paths CRAFT needs stay a follow-up (filed), as Q2 requires: wave 2 ships
-without it.
+The paths CRAFT needs are [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670); as Q2
+requires, wave 2 ships without it.
 
 ## 9. Reproduce
 
