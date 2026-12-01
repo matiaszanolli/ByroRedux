@@ -16,10 +16,19 @@ LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$LIB_DIR/../../../target/debug"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 OUT_DIR="$(mktemp -d)"
-[ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || trap 'rm -rf "$OUT_DIR"' EXIT
+# shellcheck source=/dev/null
+source "$LIB_DIR/engine_process.sh"
+ENGINE=""
+# Every exit stops the engine: a leftover one would hold the port against the next run.
+cleanup() {
+    smoke_stop_engine "$ENGINE"
+    [ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || rm -rf "$OUT_DIR"
+}
+trap cleanup EXIT
 [ -x "$BIN_DIR/byroredux" ] || { echo "FAIL: $BIN_DIR/byroredux not built"; exit 1; }
 [ -x "$BIN_DIR/byro-dbg" ] || { echo "FAIL: $BIN_DIR/byro-dbg not built"; exit 1; }
 
+smoke_require_free_port "$PORT"
 export BYRO_DEBUG_PORT=$PORT
 export BYRO_DEBUG_SERVER=1
 cd "$DATA"
@@ -27,12 +36,8 @@ xvfb-run -a "$BIN_DIR/byroredux" "${ENGINE_ARGS[@]}" --hud --bench-frames "$BENC
     > "$OUT_DIR/engine.log" 2>&1 &
 ENGINE=$!
 stop_engine() {
-    # `kill $ENGINE` can hit the xvfb-run wrapper rather than the engine.
-    kill $ENGINE 2>/dev/null || true
-    wait $ENGINE 2>/dev/null || true
-    local orphan
-    orphan=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1 || true)
-    [ -z "$orphan" ] || kill "$orphan" 2>/dev/null || true
+    smoke_stop_engine "$ENGINE"
+    ENGINE=""
 }
 fail() {
     echo "FAIL[$GATE]: $*"

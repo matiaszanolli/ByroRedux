@@ -384,6 +384,9 @@ for name in fog-grid-seam exterior-shafts-content; do
     echo "playable-smoke-contracts: PASS -- $name distinguishes SKIP from PASS"
 done
 
+# #7631 — a gate stops only what it launched and never starts on a taken debug port.
+"$ROOT_DIR/scripts/check-smoke-engine-lifecycle.sh" || fail "the smoke-engine lifecycle contract failed"
+
 # #6461 — a gate script that is in neither the loops above nor this list has an unenforced
 # SKIP != PASS contract: the class recurred three times (#5427, #6057, #6461) because the loops
 # were hand-kept. A new docs/smoke-tests/*.sh must join a loop (it exits 77 on missing data) or,

@@ -29,6 +29,10 @@ SMOKE_TESTS_DIR="$(cd "$SMOKE_LIB_DIR/.." && pwd)"
 SMOKE_ROOT_DIR="$(cd "$SMOKE_TESTS_DIR/../.." && pwd)"
 SMOKE_FIXTURE_DIR="$SMOKE_TESTS_DIR/fixtures"
 
+# smoke_stop_engine and smoke_require_free_port (#7631).
+# shellcheck source=engine_process.sh
+source "$SMOKE_LIB_DIR/engine_process.sh"
+
 # Resolve the requested game, load its fixture, and compose the engine's
 # data-path arguments.
 #

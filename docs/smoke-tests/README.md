@@ -531,6 +531,25 @@ falls back to the canonical Steam install paths:
 | `BYROREDUX_BENCH_FRAMES`    | `300` (bench frames — used by `r6a_stale_15_bench.sh`; override to e.g. `10` for validation) |
 | `BYROREDUX_REQUIRE_GAME_DATA` | unset (set to `1` to make the Rust real-data tests fail instead of skip — see below) |
 
+## Starting and stopping the engine (#7631)
+
+A gate stops only what it launched, and never starts on a taken debug port.
+Both come from [`lib/engine_process.sh`](lib/engine_process.sh), which
+`lib/fixture.sh` sources:
+
+- `smoke_require_free_port "$PORT"` before every launch. A taken port is a
+  FAIL: the gate's own engine could not open its debug server there, and
+  `byro-dbg` would drive whoever holds the port.
+- `smoke_stop_engine "$engine_pid"` (the launch's `$!`) in the cleanup trap and
+  between launches. `$!` is usually the `xvfb-run` wrapper, so the helper stops
+  the engine under it by process ancestry.
+
+Never find the engine by who listens on the port: that can be an engine you are
+playing. `scripts/check-smoke-engine-lifecycle.sh` (run by the playable-smoke
+contract check) enforces this for every gate that uses the helper and rejects
+port-owner lookups in any gate. Gates that still manage their engine by hand are
+not covered by the free-port rule.
+
 ## Strict mode for the Rust real-data tests (#3850)
 
 The shell gates above already refuse to report a pass they did not earn: a

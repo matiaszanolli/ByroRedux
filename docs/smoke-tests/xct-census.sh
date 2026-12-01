@@ -27,13 +27,8 @@ LOG_DIR="$(mktemp -d /tmp/byro-xct-census.XXXXXX)"
 engine_pid=""
 keep_artifacts="${BYROREDUX_KEEP_ARTIFACTS:-0}"
 cleanup() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-    fi
-    local orphan
-    orphan=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1 || true)
-    [[ -z "$orphan" ]] || kill "$orphan" 2>/dev/null || true
+    smoke_stop_engine "$engine_pid"
+    engine_pid=""
     (( keep_artifacts == 0 )) && rm -rf "$LOG_DIR"
     return 0
 }
@@ -58,6 +53,7 @@ ask() {
     sed 's/\\n/\n/g; s/\\"/"/g' "$LOG_DIR/ask.tmp"
 }
 
+smoke_require_free_port "$PORT"
 cd "$SMOKE_DATA"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \

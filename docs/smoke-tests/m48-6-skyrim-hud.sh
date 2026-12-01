@@ -37,7 +37,15 @@ DATA="${BYROREDUX_SKYRIMSE_DATA:-/mnt/data/SteamLibrary/steamapps/common/Skyrim 
 PORT="${BYRO_DEBUG_PORT:-9913}"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 OUT_DIR="$(mktemp -d)"
-[ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || trap 'rm -rf "$OUT_DIR"' EXIT
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
+ENGINE=""
+# Every exit stops the engine: a leftover one would hold the port against the next run.
+cleanup() {
+    smoke_stop_engine "$ENGINE"
+    [ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || rm -rf "$OUT_DIR"
+}
+trap cleanup EXIT
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN_DIR="$SCRIPT_DIR/../../target/debug"
 
@@ -50,6 +58,7 @@ for f in "Skyrim.esm" "Skyrim - Meshes0.bsa" "Skyrim - Textures0.bsa" \
 done
 [ -x "$BIN_DIR/byroredux" ] || { echo "FAIL: $BIN_DIR/byroredux not built"; exit 1; }
 
+smoke_require_free_port "$PORT"
 export BYRO_DEBUG_PORT=$PORT
 export BYRO_DEBUG_SERVER=1  # release debug-server opt-in (63c0aee3b)
 cd "$DATA"
@@ -160,12 +169,8 @@ sleep 1
 shoot hud_off.png
 
 sleep 2
-# `kill $ENGINE` can hit the xvfb-run wrapper rather than the engine —
-# make sure the listener on $PORT is gone too.
-kill $ENGINE 2>/dev/null
-wait $ENGINE 2>/dev/null || true
-ORPHAN=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1)
-[ -z "$ORPHAN" ] || kill "$ORPHAN" 2>/dev/null || true
+smoke_stop_engine "$ENGINE"
+ENGINE=""
 
 python3 - "$OUT_DIR" <<'PY'
 import sys, zlib, struct

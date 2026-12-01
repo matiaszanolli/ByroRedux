@@ -36,7 +36,15 @@ PORT="${BYRO_DEBUG_PORT:-9914}"
 BENCH_FRAMES="${BYROREDUX_SMOKE_FRAMES:-30}"
 OUT_DIR="$(mktemp -d)"
 # BYRO_SMOKE_KEEP=1 keeps $OUT_DIR after the run for offline analysis.
-[ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || trap 'rm -rf "$OUT_DIR"' EXIT
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/engine_process.sh"
+ENGINE=""
+# Every exit stops the engine: a leftover one would hold the port against the next run.
+cleanup() {
+    smoke_stop_engine "$ENGINE"
+    [ "${BYRO_SMOKE_KEEP:-0}" = "1" ] || rm -rf "$OUT_DIR"
+}
+trap cleanup EXIT
 # Resolve repo-relative binaries before `cd "$DATA"` below.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN_DIR="$SCRIPT_DIR/../../target/debug"
@@ -53,6 +61,7 @@ for f in "FalloutNV.esm" "HonestHearts.esm" "Fallout - Meshes.bsa" \
 done
 [ -x "$BIN_DIR/byroredux" ] || { echo "FAIL: $BIN_DIR/byroredux not built"; exit 1; }
 
+smoke_require_free_port "$PORT"
 export BYRO_DEBUG_PORT=$PORT
 export BYRO_DEBUG_SERVER=1  # release debug-server opt-in (63c0aee3b)
 cd "$DATA"
@@ -147,12 +156,8 @@ hud.status
 CMDS
 
 sleep 2
-# `kill $ENGINE` can hit the xvfb-run wrapper rather than the engine
-# (smoke README's caveat) — make sure the listener on $PORT is gone too.
-kill $ENGINE 2>/dev/null
-wait $ENGINE 2>/dev/null || true
-ORPHAN=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1)
-[ -z "$ORPHAN" ] || kill "$ORPHAN" 2>/dev/null || true
+smoke_stop_engine "$ENGINE"
+ENGINE=""
 
 # Gate 2 — the console reports a launched HUD with the Fallout bar labels.
 grep -q 'hud: launched visible=true hp=' "$OUT_DIR/dbg.out" || { echo "FAIL: hud.status did not report the Fallout bars"; exit 1; }

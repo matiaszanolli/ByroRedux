@@ -34,15 +34,8 @@ LOG_DIR="$(mktemp -d /tmp/byro-xwma-effects.XXXXXX)"
 engine_pid=""
 keep_artifacts="${BYROREDUX_KEEP_ARTIFACTS:-0}"
 stop_engine() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-        engine_pid=""
-    fi
-    local orphan
-    orphan=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1 || true)
-    [[ -z "$orphan" ]] || kill "$orphan" 2>/dev/null || true
-    for _ in $(seq 1 20); do ss -tln 2>/dev/null | grep -q ":$PORT " || break; sleep 0.5; done
+    smoke_stop_engine "$engine_pid"
+    engine_pid=""
 }
 cleanup() {
     stop_engine
@@ -75,6 +68,7 @@ start_engine() {
     local label="$1"
     shift
     stop_engine
+    smoke_require_free_port "$PORT"
     (
         cd "$SMOKE_DATA"
         exec env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \

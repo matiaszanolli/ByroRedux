@@ -20,19 +20,8 @@ LOG_DIR="$(mktemp -d /tmp/byro-dt1.XXXXXX)"
 engine_pid=""
 
 stop_engine() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-        engine_pid=""
-        # The pid is the xvfb-run wrapper; the engine is the port's listener.
-        local orphan
-        orphan=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1 || true)
-        [[ -z "$orphan" ]] || kill "$orphan" 2>/dev/null || true
-        for _ in {1..20}; do
-            ss -Hltn "sport = :$PORT" | grep -q LISTEN || break
-            sleep 0.25
-        done
-    fi
+    smoke_stop_engine "$engine_pid"
+    engine_pid=""
 }
 trap stop_engine EXIT
 trap 'exit 130' INT
@@ -81,9 +70,7 @@ for f in "$MASTER" "Fallout - Meshes.bsa" "Fallout - Textures.bsa" "$VOICE_ARCHI
     fi
 done
 
-if ss -ltn "sport = :$PORT" | grep -q LISTEN; then
-    fail "port $PORT already occupied; refusing to attach to another session"
-fi
+smoke_require_free_port "$PORT"
 
 cargo build --release --offline --quiet -p byroredux -p byro-dbg \
     || fail "release build failed"
@@ -118,6 +105,7 @@ wait_log() {
 
 start_engine() {
     local label="$1"
+    smoke_require_free_port "$PORT"
     env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 BYRO_PROFILES="$LOG_DIR/profiles.toml" \
         BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
         RUST_LOG="warn,byroredux::asset_provider=info,byroredux::systems::dialogue_voice=info,byroredux::systems::dialogue_face=debug" \

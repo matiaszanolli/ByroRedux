@@ -36,27 +36,14 @@ PORT="${BYRO_DEBUG_PORT:-19887}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-240}"
 WORK="$(mktemp -d "/tmp/byro-$GATE.XXXXXX")"
 engine_pid=""
-# Stopping xvfb-run does not wait for the engine under it: the engine holding the debug port is stopped too, and the
-# next leg starts once the port is free.
 stop_engine() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-        engine_pid=""
-    fi
-    local holder deadline=$((SECONDS + 30))
-    while holder="$(ss -ltnp "sport = :$PORT" 2>/dev/null | grep -oP 'pid=\K[0-9]+' | head -1)" && [[ -n "$holder" ]]; do
-        kill -TERM "$holder" 2>/dev/null || true
-        (( SECONDS < deadline )) || { kill -KILL "$holder" 2>/dev/null || true; }
-        sleep 0.5
-    done
+    smoke_stop_engine "$engine_pid"
+    engine_pid=""
 }
 trap stop_engine EXIT
 fail() { echo "smoke[$GATE]: FAIL -- $*; artifacts: $WORK" >&2; exit 1; }
 pass() { echo "smoke[$GATE]: ok -- $*"; }
-if ss -ltn "sport = :$PORT" | grep -q LISTEN; then
-    fail "port $PORT already occupied; refusing to attach to another session"
-fi
+smoke_require_free_port "$PORT"
 if [[ ! -x "$ENGINE_BIN" || ! -x "$DEBUG_BIN" ]]; then
     (cd "$ROOT_DIR" && cargo build --release --quiet -p byroredux -p byro-dbg) || fail 'build failed'
 fi
@@ -228,6 +215,7 @@ launch() {
     plugins=(--master "$SMOKE_DATA/$FIXTURE_ESM")
     for ((i = 1; i < $#; i++)); do plugins+=(--master "${!i}"); done
     plugins+=(--esm "${!#}")
+    smoke_require_free_port "$PORT"
     env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 BYROREDUX_SETTINGS_PATH="$WORK/settings.toml" \
         BYROREDUX_SAVE_DIR="$WORK/saves" RUST_LOG=warn,byroredux::save_io=info \
         "${SMOKE_HEADLESS[@]}" "$ENGINE_BIN" "${plugins[@]}" --mod-root "$WORK/mods/lmc" "${ARCHIVES[@]}" \

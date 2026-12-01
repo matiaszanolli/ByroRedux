@@ -39,13 +39,7 @@ LOG_DIR="$(mktemp -d /tmp/byro-p5-fnv-quest.XXXXXX)"
 engine_pid=""
 keep_artifacts="${BYROREDUX_KEEP_ARTIFACTS:-0}"
 kill_engine() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-    fi
-    local orphan
-    orphan=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1 || true)
-    [[ -z "$orphan" ]] || kill "$orphan" 2>/dev/null || true
+    smoke_stop_engine "$engine_pid"
     engine_pid=""
 }
 cleanup() {
@@ -62,9 +56,7 @@ fail() {
 }
 pass() { echo "smoke[p5-fnv-quest-persistence]: PASS -- $*"; }
 
-if ss -ltn "sport = :$PORT" | grep -q LISTEN; then
-    fail "port $PORT already occupied; refusing to attach to another session"
-fi
+smoke_require_free_port "$PORT"
 if [[ ! -x "$ENGINE_BIN" || ! -x "$DEBUG_BIN" ]]; then
     (cd "$ROOT_DIR" && cargo build --release --quiet -p byroredux -p byro-dbg)
 fi
@@ -104,6 +96,7 @@ wait_file() {
 launch() { # <phase> [extra engine args...]
     local phase="$1"
     shift
+    smoke_require_free_port "$PORT"
     (
         cd "$SMOKE_DATA"
         exec env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \

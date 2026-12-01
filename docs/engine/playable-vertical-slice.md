@@ -1251,9 +1251,10 @@ the first captures exposed and closed: the bench-window HUD suppression keyed
 on `bench.frames_target` (which stays set through `--bench-hold`, so the bars
 could never render in any smoke-style session — it now keys on
 `harness_active`, keeping automatic `--screenshot` bench captures HUD-free),
-and smoke cleanup now kills the port-listener orphan (a leaked engine's
-frame-time tail outruns byro-dbg's response window for every later GPU smoke
-on the machine). Derivation tools shipped with the gate:
+and smoke cleanup now stops the engine under its `xvfb-run` wrapper (a leaked
+engine's frame-time tail outruns byro-dbg's response window for every later GPU
+smoke on the machine; since #7631 it is found by process ancestry, never by who
+listens on the debug port). Derivation tools shipped with the gate:
 `probe_objective_fragments` (which QUST stages call `SetObjective*` in real
 `.pex` bytes) and `dump_stage_fragment_effects` (the production-lowered
 effects per stage — MS01 stage 10 displays nothing; 15 is the display stage).

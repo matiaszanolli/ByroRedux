@@ -36,18 +36,8 @@ LOG_DIR="$(mktemp -d /tmp/byro-p3-hud.XXXXXX)"
 engine_pid=""
 keep_artifacts=${BYROREDUX_KEEP_ARTIFACTS:-0}
 cleanup() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-    fi
-    # `kill $engine_pid` hits the xvfb-run wrapper, not the engine child —
-    # a leaked engine keeps rendering on the GPU and its frame-time tail
-    # then outruns byro-dbg's ~5 s response window for every later smoke
-    # on the machine (m48-6's comment documents the same trap). Make sure
-    # the listener on $PORT is gone too.
-    local orphan
-    orphan=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1)
-    [[ -z "$orphan" ]] || kill "$orphan" 2>/dev/null || true
+    smoke_stop_engine "$engine_pid"
+    engine_pid=""
     if (( keep_artifacts == 0 )); then
         rm -rf "$LOG_DIR"
     fi
@@ -99,6 +89,7 @@ echo "smoke[p3-hud]: $FIXTURE_LABEL -- native vitals + objective HUD"
 # capsule's XZ column (see plan_character_spawn).
 # Launch from the game data dir (like the m48 HUD smokes) so the engine's
 # exit-time default save lands beside the game files instead of in the repo.
+smoke_require_free_port "$PORT"
 cd "$SMOKE_DATA"
 # BYRO_DEBUG_SERVER=1: the release binary's explicit debug-server opt-in
 # (63c0aee3b) — without it the held engine binds no port and byro-dbg

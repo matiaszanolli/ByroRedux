@@ -38,15 +38,8 @@ LOG_DIR="$(mktemp -d /tmp/byro-p3-player-body.XXXXXX)"
 engine_pid=""
 keep_artifacts=${BYROREDUX_KEEP_ARTIFACTS:-0}
 cleanup() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-    fi
-    # Same orphan-listener trap p3-hud documents: a leaked engine keeps
-    # rendering and outruns byro-dbg's response window for later smokes.
-    local orphan
-    orphan=$(ss -tlnp 2>/dev/null | grep ":$PORT " | grep -oP 'pid=\K[0-9]+' | head -1)
-    [[ -z "$orphan" ]] || kill "$orphan" 2>/dev/null || true
+    smoke_stop_engine "$engine_pid"
+    engine_pid=""
     if (( keep_artifacts == 0 )); then
         rm -rf "$LOG_DIR"
     fi
@@ -100,6 +93,7 @@ echo "smoke[p3-player-body]: $FIXTURE_LABEL -- player body attach + view toggle"
 # (63c0aee3b): without it the held engine binds no port and byro-dbg can
 # never attach. RUST_LOG must keep byroredux at info — the attach-log wait
 # below greps a log::info! line, which a bare "error" filter would hide.
+smoke_require_free_port "$PORT"
 cd "$SMOKE_DATA"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     RUST_LOG="error,byroredux=info" \
