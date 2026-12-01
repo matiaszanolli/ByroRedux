@@ -204,6 +204,7 @@ name = "Archive invalidation (bInvalidateOlderFiles, redirection archives)"
 examples = "FO3/FNV/Oblivion texture mods"
 disposition = "D2"
 games = ["oblivion", "fo3", "fnv"]
+paths = ["archiveinvalidationinvalidated*.bsa"]
 ini_keys = ["archive/binvalidateolderfiles", "archive/sinvalidationfile"]
 reason = "Loose files always win in this engine, so the INI flag and the redirection archive are ignored with a note."
 citations = ["https://geck.uesp.net/wiki/BSA_Files", "https://en.uesp.net/wiki/Oblivion_Mod:BSAs_and_Archive_Invalidation", "docs/prd/legacy-mod-compatibility.md §5.3 LMC-AST-004"]

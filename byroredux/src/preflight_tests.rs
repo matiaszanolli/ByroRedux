@@ -72,7 +72,9 @@ fn a_mod_root_is_classified_file_by_file() {
     scan_root(&mymod, 1, "fnv", ModCatalog::embedded(), &HashMap::new(), None, &mut scan, &mut sources);
 
     let counts: BTreeMap<&str, usize> = scan.mechanisms.iter().map(|(id, t)| (id.as_str(), t.count)).collect();
-    assert_eq!(counts, BTreeMap::from([("A5", 1), ("A6", 1), ("N2", 1), ("R1", 2), ("T8", 1)]));
+    assert_eq!(counts, BTreeMap::from([("A5", 1), ("A6", 1), ("N2", 1), ("T8", 1)]));
+    // #7603 — the plugin activation disabled and the one outside the profile will not load: not counted as working.
+    assert_eq!(scan.not_loaded["R1"].count, 2);
     assert_eq!(scan.unclassified, vec!["NVSE/Plugins/mystery.dll", "bodyslide/project.osp"]);
     assert_eq!(scan.not_game_data, 1);
     assert!(scan.notes.contains(&"Inactive.esp: not in the profile".to_owned()), "{:?}", scan.notes);
@@ -98,6 +100,9 @@ fn a_replaced_archive_is_told_apart_from_an_unpaired_one() {
 
     let mut scan = RootScan::default();
     scan_root(&root_low, 1, "fnv", ModCatalog::embedded(), &paired_position, None, &mut scan, &mut BTreeMap::new());
+    // #7603 — neither archive opens, so neither counts as a working A2.
+    assert!(scan.mechanisms.get("A2").is_none(), "{:?}", scan.mechanisms.keys().collect::<Vec<_>>());
+    assert_eq!(scan.not_loaded["A2"].count, 2);
     let mut notes = scan.notes.clone();
     notes.sort();
     assert_eq!(
@@ -303,4 +308,22 @@ fn the_obscript_scan_reaches_embedded_result_scripts() {
             "Mod.esp PERK MyPerk entry",
         ]
     );
+}
+
+/// #7603 — the redirection archive is the catalog's A4 (skipped with a note, D2), not a plugin-paired A2 that works, so
+/// it stays a D2 item even though no plugin pairs with it; and the unloaded bucket takes only D1 items.
+#[test]
+fn the_redirection_archive_is_archive_invalidation_not_a_working_archive() {
+    let catalog = ModCatalog::embedded();
+    for game in ["oblivion", "fo3", "fnv"] {
+        match catalog.classify_path(game, "ArchiveInvalidationInvalidated!.bsa") {
+            Classified::Mechanism(mechanism) => assert_eq!((mechanism.id.as_str(), mechanism.disposition_for(game)), ("A4", "D2")),
+            _ => panic!("{game}: the redirection archive is unclassified"),
+        }
+    }
+    let mut scan = RootScan::default();
+    scan.classify_unloaded(catalog.classify_path("fnv", "ArchiveInvalidationInvalidated!.bsa"), "x".into(), "fnv");
+    scan.classify_unloaded(catalog.classify_path("fnv", "Mod.bsa"), "y".into(), "fnv");
+    assert_eq!(scan.mechanisms["A4"].count, 1, "a D2 mechanism keeps its own disposition");
+    assert_eq!(scan.not_loaded["A2"].count, 1);
 }

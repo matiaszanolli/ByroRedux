@@ -90,6 +90,9 @@ struct RootScan {
     files: usize,
     /// mechanism id → items.
     mechanisms: BTreeMap<String, Tally>,
+    /// mechanism id → D1 items that will not load (a plugin disabled or outside the profile, an archive no enabled
+    /// plugin pairs with): kept out of `mechanisms`, so the coverage line does not count them as working (#7603).
+    not_loaded: BTreeMap<String, Tally>,
     unclassified: Vec<String>,
     not_game_data: usize,
     notes: Vec<String>,
@@ -171,6 +174,17 @@ impl RootScan {
                  SDK adapter covers (is its library installed?)",
                 call.function
             ));
+        }
+    }
+
+    /// [`Self::classify`] for an item that will not load: one the catalog files as D1 (it works when loaded) is counted
+    /// as not loaded instead; a mechanism the engine does not run anyway (D2 and below) keeps its own disposition.
+    fn classify_unloaded(&mut self, classified: Classified<'_>, example: String, game: &str) {
+        match classified {
+            Classified::Mechanism(mechanism) if mechanism.disposition_for(game) == "D1" => {
+                self.not_loaded.entry(mechanism.id.clone()).or_default().add(example);
+            }
+            other => self.classify(other, example),
         }
     }
 
@@ -373,15 +387,19 @@ fn scan_root(
                     Some(false) => "disabled by activation",
                     None => "not in the profile",
                 };
-                scan.classify(catalog.classify_path(game, &lower), format!("{relative} ({state})"));
-                if state != "loaded" {
+                let classified = catalog.classify_path(game, &lower);
+                if state == "loaded" {
+                    scan.classify(classified, format!("{relative} ({state})"));
+                } else {
+                    scan.classify_unloaded(classified, format!("{relative} ({state})"), game);
                     scan.notes.push(format!("{relative}: {state}"));
                 }
             }
             "bsa" | "ba2" if top_level => {
                 let key = path.to_string_lossy().to_lowercase();
-                scan.classify(catalog.classify_path(game, &lower), relative.clone());
+                let classified = catalog.classify_path(game, &lower);
                 let Some(&order) = paired_position.get(key.as_str()) else {
+                    scan.classify_unloaded(classified, relative.clone(), game);
                     let replaced = paired_position.keys().any(|opened| opened.rsplit(['/', '\\']).next() == Some(lower.as_str()));
                     scan.notes.push(if replaced {
                         format!("{relative}: a higher root's archive of the same name replaces it, so it does not open")
@@ -390,6 +408,7 @@ fn scan_root(
                     });
                     continue;
                 };
+                scan.classify(classified, relative.clone());
                 scan_archive(game, &path, &relative, position, order, script_defined, scan, sources);
             }
             "ini" if top_level && lower.rsplit_once('.').is_some_and(|(stem, _)| plugin_stems.contains(stem)) => {
@@ -638,6 +657,11 @@ fn report_lines(
             *coverage.entry(disposition.to_owned()).or_default() += tally.count;
             lines.push(format!("  {id} {disposition} {name}: {} — {}", tally.count, tally.examples.join(", ")));
         }
+        for (id, tally) in &scan.not_loaded {
+            let (_, name) = disposition_of(catalog, game, id);
+            *coverage.entry("not loaded".to_owned()).or_default() += tally.count;
+            lines.push(format!("  {id} not loaded {name}: {} — {}", tally.count, tally.examples.join(", ")));
+        }
         if scan.papyrus_scripts + scan.obscript_scripts > 0 {
             lines.push(format!(
                 "  scripts: {} Papyrus, {} ObScript; {} call(s) to base-game functions the engine adapts; extender calls:",
@@ -774,6 +798,11 @@ fn report_json(
                     (id.clone(), serde_json::json!({"disposition": disposition, "count": tally.count, "examples": tally.examples}))
                 })
                 .collect();
+            let not_loaded: serde_json::Map<String, serde_json::Value> = scan
+                .not_loaded
+                .iter()
+                .map(|(id, tally)| (id.clone(), serde_json::json!({"count": tally.count, "examples": tally.examples})))
+                .collect();
             let calls: Vec<serde_json::Value> = scan
                 .calls
                 .iter()
@@ -814,7 +843,7 @@ fn report_json(
                 "catalog_calls": catalog_calls, "unresolved_receivers": scan.unresolved_receivers,
                 "probe_answers": probe_answers,
                 "root": scan.label, "unmanaged": scan.unmanaged, "disabled": scan.disabled, "files": scan.files,
-                "mechanisms": mechanisms, "calls": calls, "papyrus_scripts": scan.papyrus_scripts,
+                "mechanisms": mechanisms, "not_loaded": not_loaded, "calls": calls, "papyrus_scripts": scan.papyrus_scripts,
                 "obscript_scripts": scan.obscript_scripts, "base_game_calls": scan.base_game_calls,
                 "not_game_data": scan.not_game_data,
                 "unclassified": scan.unclassified, "notes": scan.notes,

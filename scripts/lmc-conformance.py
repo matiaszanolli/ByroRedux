@@ -262,6 +262,10 @@ def judge_preflight(preflight: dict | None, root_label: str) -> tuple[bool, str]
         counts[mech["disposition"]] = counts.get(mech["disposition"], 0) + mech["count"]
     for call in root.get("calls", []):
         counts[call["disposition"]] = counts.get(call["disposition"], 0) + call["occurrences"]
+    # Items that will not load (#7603) are not D1: they are listed apart, never counted as working.
+    not_loaded = sum(v["count"] for v in root.get("not_loaded", {}).values())
+    if not_loaded:
+        counts["not loaded"] = not_loaded
     tally = ", ".join(f"{d} {n}" for d, n in sorted(counts.items())) or "nothing classified"
     unclassified = root.get("unclassified", [])
     if unclassified:
