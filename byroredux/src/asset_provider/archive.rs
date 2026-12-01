@@ -67,6 +67,8 @@ enum Backend {
 /// ([`LayeredSources`](super::LayeredSources), #7336), and `menus` and `fonts`
 /// the MenuXml ones: a mod's loose menu and font replacements. `mcm` feeds
 /// the loose config and hotkey files read by MCM Helper and Fallout 4 MCM.
+/// A script's mod data (JsonUtil, JContainers) can sit in any folder, so it
+/// is not read through this index: [`loose_matches`] resolves it (#7592).
 const LOOSE_ASSET_ROOTS: [&str; 12] = [
     "textures", "meshes", "materials", "geometries", "music", "sound", "scripts", "lodsettings", "interface", "menus",
     "fonts", "mcm",
@@ -503,6 +505,30 @@ pub(crate) fn loose_dirs(args: &[String]) -> Vec<std::path::PathBuf> {
             .filter(|dir| dir.is_dir())
             .collect();
     if roots.is_empty() { loose_data_dir(args).into_iter().collect() } else { roots }
+}
+
+/// Every entry at `relative` (a `/`-separated path under `Data/`) in the loose directory `dir`, in path order, so
+/// that of several files the last is the one a [`LooseDir`] would keep. Components match as a loose key folds them
+/// (`normalize_path`), and every spelling of a folder is searched: on a case-sensitive filesystem, mods unpacked into
+/// one `Data/` can leave both `SKSE/` and `skse/`. For loose files outside [`LOOSE_ASSET_ROOTS`], which no index
+/// holds (#7592). A component that is not a bare name (`.`, `..`, a drive) matches nothing, so no path leaves `dir`.
+pub(crate) fn loose_matches(dir: &std::path::Path, relative: &str) -> Vec<std::path::PathBuf> {
+    let mut found = vec![dir.to_path_buf()];
+    for component in relative.split('/') {
+        if !byroredux_core::paths::is_bare_component(component) {
+            return Vec::new();
+        }
+        let wanted = byroredux_bsa::normalize_path(component);
+        found = found
+            .iter()
+            .filter_map(|parent| std::fs::read_dir(parent).ok())
+            .flat_map(|listing| listing.flatten())
+            .filter(|entry| byroredux_bsa::normalize_path(&entry.file_name().to_string_lossy()) == wanted)
+            .map(|entry| entry.path())
+            .collect();
+    }
+    found.sort();
+    found
 }
 
 /// The loose tiers of [`loose_dirs`], opened (each from the shared cache), lowest priority first; a root with no

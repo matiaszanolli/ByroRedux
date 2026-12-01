@@ -8,17 +8,19 @@
 //! §6.4): `<profile>` is `--profile-name` (a boot request's `[mods] name`), `default` without one. The
 //! base master's stem names the game, so New Vegas and Fallout 3 keep their settings apart.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use byroredux_core::atomic_file;
 use byroredux_core::ecs::{Resource, World};
 use byroredux_plugin::esm::reader::GlobalSlot;
+use byroredux_scripting::json_util;
 use byroredux_scripting::mcm::helper::settings::HelperFiles;
 use byroredux_scripting::mcm::helper::McmHelperStore;
 use byroredux_scripting::mcm::McmHost;
 
-use crate::asset_provider::LayeredSources;
+use crate::asset_provider::{loose_dirs, loose_matches, LayeredSources};
 use crate::cell_loader::load_order::ActiveLoadOrder;
 
 /// Names the profile whose settings a session reads and writes.
@@ -184,11 +186,24 @@ pub(crate) fn reset_session(world: &mut World) {
 /// [`byroredux_scripting::json_util`]): the profile's own copy under `<settings.toml's directory>/moddata/<base
 /// master>/<profile>/`, by its path under `Data/`, over a mod root's shipped file (loose files, as both read them).
 struct JsonFiles {
-    sources: LayeredSources,
+    /// The loose directories a shipped file is read from, highest priority first. Mod data can sit anywhere under
+    /// `Data/`, so it is looked up in them, not in the asset index, which holds the asset folders only (#7592).
+    shipped: Vec<PathBuf>,
     data_dir: PathBuf,
 }
 
 impl JsonFiles {
+    fn new(args: &[String], data_dir: PathBuf) -> Self {
+        let mut shipped = loose_dirs(args);
+        shipped.reverse();
+        Self { shipped, data_dir }
+    }
+
+    /// The file a mod ships at a resolved path: the highest loose directory's.
+    fn shipped_file(&self, path: &str) -> Option<PathBuf> {
+        self.shipped.iter().find_map(|dir| loose_matches(dir, path).into_iter().rfind(|file| file.is_file()))
+    }
+
     /// The profile's copy of a resolved path (lowercase, `/`-separated, never above `Data/`).
     fn profile_path(&self, path: &str) -> PathBuf {
         path.split('/').fold(self.data_dir.clone(), |dir, part| dir.join(part))
@@ -197,7 +212,10 @@ impl JsonFiles {
 
 impl byroredux_scripting::json_util::JsonUtilFiles for JsonFiles {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.profile_path(path)).ok().or_else(|| self.sources.extract(&path.replace('/', "\\")))
+        std::fs::read(self.profile_path(path)).ok().or_else(|| {
+            let file = self.shipped_file(path)?;
+            read_bounded(&file).map_err(|error| log::warn!("mod data: {}: {error}", file.display())).ok()
+        })
     }
     fn profile_root(&self) -> Option<&Path> {
         Some(&self.data_dir)
@@ -213,12 +231,13 @@ impl byroredux_scripting::json_util::JsonUtilFiles for JsonFiles {
             .flatten()
             .filter_map(|entry| entry.file_name().into_string().ok())
             .chain(
-                self.sources
-                    .list(&format!("{}\\", folder.replace('/', "\\")))
+                self.shipped
                     .iter()
-                    .filter_map(|path| path.rsplit_once('\\').map(|(dir, name)| (dir.to_owned(), name.to_owned())))
-                    .filter(|(dir, _)| dir.eq_ignore_ascii_case(&folder.replace('/', "\\")))
-                    .map(|(_, name)| name),
+                    .flat_map(|dir| loose_matches(dir, folder))
+                    .filter_map(|found| std::fs::read_dir(found).ok())
+                    .flat_map(|listing| listing.flatten())
+                    .filter(|entry| entry.path().is_file())
+                    .filter_map(|entry| entry.file_name().into_string().ok()),
             )
             .filter(|name| name.to_ascii_lowercase().ends_with(".json"))
             .map(|name| name.to_ascii_lowercase())
@@ -227,6 +246,14 @@ impl byroredux_scripting::json_util::JsonUtilFiles for JsonFiles {
         names.dedup();
         names
     }
+}
+
+/// A shipped mod data file's bytes, read no further than one byte past [`json_util::MAX_FILE_BYTES`]: enough for
+/// the caller to see that it is over the bound and say so.
+fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(json_util::MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Install the session's PapyrusUtil `JsonUtil` store (LMC PRD Q5) for the active load order's game and the
@@ -253,12 +280,8 @@ pub(crate) fn install_json_util(world: &mut byroredux_core::ecs::world::World) {
     {
         return;
     }
-    let files = JsonFiles {
-        // Any loose tier: JContainers reads files anywhere under `Data/`.
-        sources: LayeredSources::over(Vec::new(), &args, &[""], &[]),
-        data_dir,
-    };
-    log::debug!("JsonUtil: {} loose tier(s); files in {}", files.sources.tier_count(), files.data_dir.display());
+    let files = JsonFiles::new(&args, data_dir);
+    log::debug!("JsonUtil: {} loose folder(s); files in {}", files.shipped.len(), files.data_dir.display());
     world.insert_resource(byroredux_scripting::json_util::JsonUtilStore::new(Arc::new(files)));
 }
 
@@ -434,7 +457,7 @@ mod tests {
         let data_dir = profile_dir(&root, "moddata", "Skyrim.esm", Some("Main"));
         assert_eq!(data_dir, root.join("moddata/skyrim/Main"));
         let plugins_dir = data_dir.join("skse").join("plugins");
-        let files = JsonFiles { sources: LayeredSources::over(Vec::new(), &[], &[""], &[]), data_dir };
+        let files = JsonFiles::new(&[], data_dir);
         let path = resolve("MyMod/Settings").unwrap();
         assert!(files.read(&path).is_none());
         files.write(&path, "{\"int\":{\"a\":1}}").unwrap();
@@ -442,6 +465,79 @@ mod tests {
         assert!(plugins_dir.join("storageutildata/mymod/settings.json").is_file());
         assert_eq!(files.list(&resolve_folder("MyMod").unwrap()), vec!["settings.json".to_owned()]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #7592 — a mod's shipped JSON lives outside the asset folders (`SKSE/`, a folder of its own, or the top of
+    /// `Data/`), so it is read from the loose directories themselves: in any letter case, the highest root first,
+    /// under the profile's copy.
+    #[test]
+    fn a_mod_roots_shipped_json_is_read_and_listed_whatever_folder_it_is_in() {
+        use byroredux_scripting::json_util::{resolve, resolve_data_path, resolve_folder, JsonUtilFiles};
+        let tmp = tempfile::tempdir().unwrap();
+        let ship = |root: &Path, relative: &str, text: &str| {
+            let path = root.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let (data, preset, over) = (tmp.path().join("Data"), tmp.path().join("Preset"), tmp.path().join("Override"));
+        ship(&data, "TopLevel.json", "top");
+        ship(&data, "SKSE/Plugins/StorageUtilData/MyMod/FromData.json", "data");
+        // A second spelling of the same folders in one root, as unpacking two mods into `Data/` leaves it.
+        ship(&data, "skse/plugins/storageutildata/mymod/otherCase.json", "other case");
+        ship(&data, "SKSE/Plugins/StorageUtilData/MyMod/Shared.json", "data's");
+        // Roots that ship no asset folder at all.
+        ship(&preset, "SKSE/Plugins/StorageUtilData/MyMod/Shared.json", "preset's");
+        ship(&preset, "SKSE/Plugins/StorageUtilData/MyMod/Nested/Deeper.json", "deeper");
+        ship(&preset, "SKSE/Plugins/StorageUtilData/MyMod/readme.txt", "not json");
+        ship(&over, "McmRecorder/Recording/Step1.json", "step");
+        ship(tmp.path(), "outside.json", "not under any root");
+        let args: Vec<String> = [&data, &preset, &over]
+            .iter()
+            .flat_map(|root| ["--loose-root".to_owned(), root.to_string_lossy().into_owned()])
+            .collect();
+        let files = JsonFiles::new(&args, tmp.path().join("moddata"));
+        let text = |path: &str| files.read(path).map(|bytes| String::from_utf8(bytes).unwrap());
+
+        let jsonutil = |name: &str| text(&resolve(name).unwrap());
+        assert_eq!(jsonutil("MyMod/FromData").as_deref(), Some("data"));
+        assert_eq!(jsonutil("mymod/OTHERCASE").as_deref(), Some("other case"));
+        assert_eq!(jsonutil("MyMod/Shared").as_deref(), Some("preset's"), "the later root wins");
+        // JContainers names any file under `Data/`.
+        let jcontainers = |name: &str| text(&resolve_data_path(name).unwrap());
+        assert_eq!(jcontainers("Data/McmRecorder/Recording/step1.json").as_deref(), Some("step"));
+        assert_eq!(jcontainers("Data/toplevel.json").as_deref(), Some("top"));
+        assert_eq!(files.list(&resolve_data_path("Data/McmRecorder/Recording").unwrap()), ["step1.json"]);
+        // Every root's and spelling's files, each once, without sub-folders or other types.
+        let folder = resolve_folder("MyMod").unwrap();
+        assert_eq!(files.list(&folder), ["fromdata.json", "othercase.json", "shared.json"]);
+
+        // The profile's copy comes before any root's.
+        files.write(&resolve("MyMod/Shared").unwrap(), "profile's").unwrap();
+        assert_eq!(jsonutil("MyMod/Shared").as_deref(), Some("profile's"));
+        assert_eq!(files.list(&folder), ["fromdata.json", "othercase.json", "shared.json"]);
+
+        // Absent stays absent, and the shipped lookup never leaves a root (`read` takes resolved paths only,
+        // which the resolvers keep under `Data/`).
+        assert_eq!(jsonutil("MyMod/Missing"), None);
+        assert_eq!(text("mcmrecorder"), None, "a folder is not a file");
+        assert_eq!(resolve_data_path("Data/../outside.json"), None);
+        for escape in ["../outside.json", "mcmrecorder/../../outside.json", ".."] {
+            assert_eq!(files.shipped_file(escape), None, "{escape}");
+        }
+    }
+
+    /// Without mod roots the shipped file is the one beside the `--esm`, and an oversize file is cut one byte past
+    /// the bound, so the caller still sees it is over without the whole file being read.
+    #[test]
+    fn shipped_json_beside_the_esm_is_read_up_to_the_size_bound() {
+        use byroredux_scripting::json_util::{resolve, JsonUtilFiles, MAX_FILE_BYTES};
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("SKSE/Plugins/StorageUtilData");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Huge.json"), vec![b' '; MAX_FILE_BYTES + 4096]).unwrap();
+        let args = ["--esm".to_owned(), tmp.path().join("Skyrim.esm").to_string_lossy().into_owned()];
+        let files = JsonFiles::new(&args, tmp.path().join("moddata"));
+        assert_eq!(files.read(&resolve("huge").unwrap()).map(|bytes| bytes.len()), Some(MAX_FILE_BYTES + 1));
     }
 
     #[test]
