@@ -147,12 +147,22 @@ impl RootScan {
         }
     }
 
-    /// Fold one script's extender findings in, each call under the mechanism the catalog files it as: a script-library
-    /// DLL's API (PapyrusUtil, JContainers) is S5, a call the engine has no contract for S4.uncovered, the rest
-    /// S4.covered. A base-game function (`Game.GetPlayer`, and per game `Game.IsPluginInstalled` on Fallout 4) is no
-    /// extender call and is only counted. Malformed call metadata is unclassified: the scan could not say what the call
-    /// is.
-    fn add_report(&mut self, game: &str, script: &str, report: &CompatibilityReport) {
+    /// Fold one script's extender findings in, each call under the mechanism the engine's own measure files it as
+    /// (#7600). `resolve` finds the call's extender catalog row: a catalogued call is S4.covered when the engine serves
+    /// it (`extender_catalog::served`: the Papyrus VM's checker accepts it, or an SDK adapter is `Native`) and
+    /// S4.uncovered when it does not, so a `Mapped` call that no VM runs is not covered. A script-library DLL's API
+    /// (PapyrusUtil, JContainers), which the catalog has no rows for, stays S5 with the SDK's disposition in its label,
+    /// because the engine has no per-call measure of what those VM classes serve; any other call with no row is judged
+    /// by the SDK alone, `Native` covered and anything else not. A base-game function
+    /// (`Game.GetPlayer`, and per game `Game.IsPluginInstalled` on Fallout 4) is no extender call and is only
+    /// counted. Malformed call metadata is unclassified: the scan could not say what the call is.
+    fn add_report(
+        &mut self,
+        game: &str,
+        script: &str,
+        report: &CompatibilityReport,
+        resolve: &dyn Fn(&byroredux_pex::CallSite) -> Option<&'static byroredux_scripting::extender_catalog::CatalogRow>,
+    ) {
         for finding in &report.findings {
             let compatibility = &finding.compatibility;
             let base_game = compatibility.family == ExtenderFamily::BaseGame
@@ -162,16 +172,21 @@ impl RootScan {
                 self.base_game_calls += 1;
                 continue;
             }
-            let mechanism = match (compatibility.family, compatibility.disposition) {
-                (ExtenderFamily::PapyrusUtil | ExtenderFamily::JContainers, _) => "S5",
-                (_, CompatibilityDisposition::Unsupported) => "S4.uncovered",
-                _ => "S4.covered",
+            let library = matches!(compatibility.family, ExtenderFamily::PapyrusUtil | ExtenderFamily::JContainers);
+            let row = resolve(&finding.call);
+            let (mechanism, verdict) = match row.map(byroredux_scripting::extender_catalog::served_cached) {
+                Some(true) if library => ("S5", "served"),
+                Some(true) => ("S4.covered", "served"),
+                Some(false) => ("S4.uncovered", "not served"),
+                None if library => ("S5", "not catalogued"),
+                None if compatibility.disposition == CompatibilityDisposition::Native => ("S4.covered", "not catalogued"),
+                None => ("S4.uncovered", "not catalogued"),
             };
             let key = (
                 mechanism.to_owned(),
                 format!("{:?}", compatibility.family),
                 finding.call.function.to_lowercase(),
-                format!("{:?}", compatibility.disposition),
+                format!("{verdict}; SDK {:?}", compatibility.disposition),
             );
             let tally = self.calls.entry(key).or_default();
             if tally.spelling.is_empty() {
@@ -367,7 +382,7 @@ fn scan_root(
                     ),
                     (None, None) => continue,
                 };
-                scan.add_report(game, &label, &report);
+                scan.add_report(game, &label, &report, &|call| byroredux_scripting::extender_catalog::obscript_row(game, &call.function));
             }
         }
     }
@@ -413,7 +428,11 @@ fn scan_papyrus(game: &str, label: &str, bytes: &[u8], scan: &mut RootScan) {
     scan.papyrus_scripts += 1;
     match byroredux_pex::parse(bytes) {
         Ok(pex) => {
-            scan.add_report(game, label, &byroredux_scripting::compatibility::analyze_pex_compatibility(&pex));
+            let own = |script: &str| {
+                pex.objects.iter().find(|object| object.name.eq_ignore_ascii_case(script)).map(|object| object.parent_class_name.clone())
+            };
+            let report = byroredux_scripting::compatibility::analyze_pex_compatibility(&pex);
+            scan.add_report(game, label, &report, &|call| byroredux_scripting::extender_catalog::resolve_pex_call(game, call, &own));
             // LMC-SCR-005 — every call resolved against the extender catalog, through the receiver's declared type.
             let calls = byroredux_scripting::extender_catalog::pex_catalog_calls(game, &pex);
             for row in calls.rows {

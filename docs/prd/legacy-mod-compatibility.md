@@ -241,7 +241,7 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 | S1 | Papyrus .pex (new scripts, overriding vanilla scripts) | Skyrim+/FO4/SF mods | D1 | Sky, FO4, SF | Lowering plus the bounded M47.2 VM run them; per-game rates are in ROADMAP. (§5.4 LMC-SCR-001) | 1 |
 | S2 | ObScript in SCPT records | Oblivion/FO3/FNV mods | D1 | Obl, FO3, FNV | The SCDA interpreter (M47.3) runs them. (§3.1 S2) | 1 |
 | S3 | Extender language extensions in ObScript (NVSE/OBSE let/eval, arrays, string vars, user-defined functions) | JIP-era FNV mods, OBSE mods | D5 → D1 | Obl, FNV | Not modelled; tracked per construct and promoted to D1 construct by construct. (§5.4 LMC-SCR-008) | 1 |
-| S4.covered | Extender script functions the catalog covers (SKSE/F4SE/xNVSE/JIP/OBSE calls visible from Papyrus/ObScript) | nearly every scripted mod post-2012 | D1 | all | A function with a Native or Mapped catalog entry runs. (§5.4 LMC-SCR-004; [`crates/sdk/src/compatibility/`](../../crates/sdk/src/compatibility/)) | 1 |
+| S4.covered | Extender script functions the catalog covers (SKSE/F4SE/xNVSE/JIP/OBSE calls visible from Papyrus/ObScript) | nearly every scripted mod post-2012 | D1 | all | A catalogued function the engine serves runs: the Papyrus VM accepts it, or an SDK adapter is Native. (§5.4 LMC-SCR-004; [`crates/sdk/src/compatibility/`](../../crates/sdk/src/compatibility/)) | 1 |
 | S4.uncovered | Extender script functions the catalog does not cover | nearly every scripted mod post-2012 | D5 | all | Recognised, no route yet; each call produces an attributed diagnostic (LMC-SCR-003). (§5.4 LMC-SCR-003) | 1 |
 | S5 | Script-library DLLs' Papyrus API (PapyrusUtil StorageUtil, JContainers, powerofthree's Papyrus Extender, ConsoleUtil, UIExtensions) | frameworks | D4 | Sky, FO4, SF | Served by engine-owned compatibility services; file-backed, object-scoped and JDB storage are unsupported until Phase 3. (§5.5 LMC-EXT-003) | 1 |
 | S6 | NVSE script runner .txt scripts, OBSE plugin INIs | FNV/Oblivion tweak mods | D5 | Obl, FNV | Not modelled. (§3.1 S6) | 1 |
@@ -1530,7 +1530,7 @@ defines what is counted.
 | Mechanism coverage | D1 mechanisms ÷ mechanisms applicable to the game | per game |
 | Record coverage | record types consumed by any system that are decoded from non-master plugins ÷ consumed types | per game |
 | Script attach rate | corpus scripts attaching with zero unsupported diagnostics ÷ corpus scripts | per game; beside the existing lowering and VM rates |
-| Extender API coverage | `Native` + `Mapped` functions ÷ catalogued functions | per family, per game |
+| Extender API coverage | `Native` + `Mapped` functions ÷ catalogued functions (adapter coverage; preflight files each call by whether the engine serves it, S4.covered / S4.uncovered, #7600) | per family, per game |
 | UI method coverage | host methods served ÷ methods called by corpus `.swf` files | per game |
 | Corpus pass rate | corpus mods passing §7.3 ÷ corpus mods | per game, per wave |
 | Fix parity | `implemented` + `not-applicable` ÷ catalog entries ([builtin-fixes.md §3](../engine/builtin-fixes.md#3-fix-catalog)) | per game |

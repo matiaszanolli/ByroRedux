@@ -131,3 +131,71 @@ fn catalogued_calls_are_reported_per_family_with_their_versions() {
     let tally = scan.catalog_calls.values().find(|t| t.row.function == "InvokeString").unwrap();
     assert_eq!((tally.occurrences, tally.scripts.len()), (2, 2));
 }
+
+fn extender_call(function: &str, target: byroredux_pex::CallTarget, receiver: Option<&str>) -> byroredux_pex::CallSite {
+    byroredux_pex::CallSite {
+        source_file: "Probe".into(),
+        object: "Probe".into(),
+        scope: byroredux_pex::CallScope::StateFunction { state: String::new(), function: "OnInit".into() },
+        instruction_index: 0,
+        source_line: None,
+        target,
+        function: function.into(),
+        argument_count: 0,
+        receiver_type: receiver.map(str::to_owned),
+    }
+}
+
+/// #7600 — each extender call is filed by whether the engine serves it, not by the SDK adapter's disposition alone:
+/// a catalogued `Mapped` command no VM runs is S4.uncovered, an `Unsupported` call the Papyrus VM serves is
+/// S4.covered, a library call with no catalog row keeps S5 with the SDK's word in its label, and any other call with
+/// no row is judged by the SDK alone.
+#[test]
+fn extender_calls_are_filed_by_what_the_engine_serves() {
+    use byroredux_scripting::compatibility::{
+        CompatibilityFinding, CompatibilityMatch, CompatibilityReport, ExtenderFamily,
+    };
+    use byroredux_scripting::extender_catalog::{self, CatalogRow};
+    let matched = |family, disposition| CompatibilityMatch { family, disposition, service: None, guidance: "" };
+    let finding = |call, family, disposition| CompatibilityFinding { call, compatibility: matched(family, disposition) };
+    let static_call = |provider: &str, function: &str| extender_call(function, byroredux_pex::CallTarget::StaticType(provider.into()), None);
+    let row_of = |family: &str, function: &str| -> &'static CatalogRow {
+        extender_catalog::rows().iter().find(|row| row.family == family && row.function == function).unwrap()
+    };
+
+    let report = CompatibilityReport {
+        findings: vec![
+            // Mapped by the SDK, catalogued, and run by no VM.
+            finding(static_call("xNVSE", "GetNVSEVersion"), ExtenderFamily::Xnvse, CompatibilityDisposition::Mapped),
+            // Unsupported by the SDK, catalogued, and run by the Papyrus VM.
+            finding(static_call("Form", "RegisterForMenu"), ExtenderFamily::Skse, CompatibilityDisposition::Unsupported),
+            // Library calls the catalog has no rows for.
+            finding(static_call("JValue", "solveStr"), ExtenderFamily::JContainers, CompatibilityDisposition::Mapped),
+            finding(static_call("JValue", "evalLuaStr"), ExtenderFamily::JContainers, CompatibilityDisposition::Unsupported),
+            // No row, no library: the SDK alone decides.
+            finding(static_call("Other", "NativeThing"), ExtenderFamily::Skse, CompatibilityDisposition::Native),
+            finding(static_call("Other", "MappedThing"), ExtenderFamily::Skse, CompatibilityDisposition::Mapped),
+        ],
+        ..CompatibilityReport::default()
+    };
+    let resolve = |call: &byroredux_pex::CallSite| match call.function.as_str() {
+        "GetNVSEVersion" => Some(row_of("xnvse", "GetNVSEVersion")),
+        "RegisterForMenu" => extender_catalog::rows()
+            .iter()
+            .find(|row| row.family == "skse64" && row.script.as_deref() == Some("Form") && row.function == "RegisterForMenu"),
+        _ => None,
+    };
+    assert!(!extender_catalog::served_cached(row_of("xnvse", "GetNVSEVersion")), "no VM runs GetNVSEVersion");
+
+    let mut scan = RootScan::default();
+    scan.add_report("skyrim", "Probe", &report, &resolve);
+    let filed: BTreeMap<&str, (&str, &str)> =
+        scan.calls.keys().map(|(id, _, function, label)| (function.as_str(), (id.as_str(), label.as_str()))).collect();
+    assert_eq!(filed["getnvseversion"], ("S4.uncovered", "not served; SDK Mapped"));
+    assert_eq!(filed["registerformenu"], ("S4.covered", "served; SDK Unsupported"));
+    assert_eq!(filed["solvestr"], ("S5", "not catalogued; SDK Mapped"));
+    // No per-call measure exists for the library classes the VM serves: the SDK's word is shown, not trusted.
+    assert_eq!(filed["evalluastr"], ("S5", "not catalogued; SDK Unsupported"));
+    assert_eq!(filed["nativething"], ("S4.covered", "not catalogued; SDK Native"));
+    assert_eq!(filed["mappedthing"], ("S4.uncovered", "not catalogued; SDK Mapped"));
+}

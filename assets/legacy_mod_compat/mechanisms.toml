@@ -374,7 +374,7 @@ name = "Extender script functions the catalog covers (SKSE/F4SE/xNVSE/JIP/OBSE c
 examples = "nearly every scripted mod post-2012"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "A function with a Native or Mapped catalog entry runs."
+reason = "A catalogued function the engine serves runs: the Papyrus VM accepts it, or an SDK adapter is Native."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.4 LMC-SCR-004", "crates/sdk/src/compatibility/"]
 version = 1
 

@@ -59,7 +59,8 @@ labelled `first-release`, not presented as documented. SKSE64's history starts a
   instance function, and is checked as a quest script would be. So coverage is what the VM really
   runs, not a hand-kept list.
 - *ObScript.* A command is served when the SDK catalog classifies it `Native`
-  (`classify_obscript_command`). Today the ObScript VM runs no NVSE command (`mcm-host.md` §5.3).
+  (`classify_obscript_command`). Today the ObScript VM runs no NVSE command (`mcm-host.md` §5.3), and two OBSE ones
+  (`GetCellMusicType`, `SetCellMusicType`, `obscript_more/extras.rs`) that this predicate does not count (#7621).
 - *Publication.* Coverage counts per family and per game are published here, and pinned by a test so
   they cannot drift silently.
 
@@ -156,7 +157,7 @@ call set per family. The preflight reports those calls that are not covered.
 - What the engine serves for MCM (`mcm-host.md`) is engine script, not extender natives, so it isn't
   counted here.
 - The ObScript families are served only through the SDK's `Native` aliases (the load-order queries),
-  because the ObScript VM runs no NVSE or OBSE command.
+  because the ObScript VM runs no NVSE command and only two OBSE ones, which `served` does not count (#7621).
 
 ## 6. Slice 2: built (2026-11-23)
 

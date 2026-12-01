@@ -5,8 +5,9 @@
 //!
 //! Coverage is measured, never listed by hand. A Papyrus function is served when the Papyrus VM's own checker accepts
 //! a call of its declared signature ([`vm_serves`]), or when the SDK catalog classifies it `Native`
-//! ([`sdk_native`]). An ObScript command is served when the SDK catalog classifies it `Native`, because the ObScript
-//! VM runs no NVSE or OBSE command yet.
+//! ([`sdk_native`]). An ObScript command is served when the SDK catalog classifies it `Native`: the M47.3 ObScript VM
+//! runs two OBSE commands, `GetCellMusicType` and `SetCellMusicType` (`obscript_more/extras.rs`), which this predicate
+//! does not count (MODS-D3-06, #7621), and no NVSE command.
 
 use std::sync::{Arc, OnceLock};
 
@@ -171,6 +172,11 @@ pub fn resolve_pex_call(
         };
     }
     None
+}
+
+/// The catalog row of the ObScript command `command` in `game`'s families (case-insensitive), if it is catalogued.
+pub fn obscript_row(game: &str, command: &str) -> Option<&'static CatalogRow> {
+    find_row(game, None, command, None)
 }
 
 /// What one compiled script calls of the game's extender families.
