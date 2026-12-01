@@ -7,7 +7,7 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|starfield|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|starfield|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
@@ -316,6 +316,74 @@ def starfield():
     print("  RSPJ workbench keyword:", dict(research))
 
 
+def fo4_omod():
+    """Fallout 4 modification recipes (#7665): how a COBJ that creates an OMOD reaches an item.
+    OMOD DATA {include count u32, property count u32, 2 bool, form type u32 sig, max rank u8, tier u8,
+    attach point form, ...}; MNAM target mod-association keywords, LNAM loose mod; an item's attach
+    points are its APPR and its mod associations are in its KWDA (xEdit's wbDefinitionsFO4.pas)."""
+    recs = load(f"{FO4}/Fallout4.esm", [b"COBJ", b"OMOD", b"KYWD", b"ARMO", b"WEAP", b"FURN"])
+    names = edids(recs)
+    nm = lambda f: names.get(f, "%08X" % f)
+    forms = lambda blob: [u32(blob[i:i + 4]) for i in range(0, len(blob), 4)]
+    omod = {f: dict(subs(b)) for t, f, b in recs if t == b"OMOD"}
+    items = {f: (t, dict(subs(b))) for t, f, b in recs if t in (b"ARMO", b"WEAP")}
+    recipe = {}
+    for t, f, b in recs:
+        d = dict(subs(b)) if t == b"COBJ" else {}
+        if b"CNAM" in d and u32(d[b"CNAM"]) in omod:
+            recipe.setdefault(u32(d[b"CNAM"]), []).append(subs(b))
+    flat = [s for ss in recipe.values() for s in ss]
+    kind, loose, funcs, kw = Counter(), Counter(), Counter(), Counter()
+    ap_class = {}
+    for of, ss in recipe.items():
+        data = omod[of][b"DATA"]
+        ftype, ap = data[10:14].decode(), u32(data[16:20])
+        power = nm(ap).startswith("ap_PowerArmor")
+        ap_class.setdefault(ap, set()).add("power armor" if power else ftype)
+        for _ in ss:
+            kind["power armor" if power else ftype] += 1
+            loose["loose mod" if b"LNAM" in omod[of] else "no loose mod"] += 1
+    for s in flat:
+        for t, x in s:
+            if t == b"CTDA":
+                funcs[func_of(x)] += 1
+                if func_of(x) == 749:
+                    kw[nm(u32(x[12:16]))] += 1
+    print(f"modification recipes: {len(flat)} (workbench keyword: {sum(1 for s in flat if b'BNAM' in dict(s))}, "
+          f"recipe-filter FNAM: {sum(1 for s in flat if b'FNAM' in dict(s))})")
+    print("  by item class (attach point decides power armor):", dict(kind))
+    print("  loose-mod link (OMOD LNAM):", dict(loose))
+    print("  attach points used by recipes:", len(ap_class),
+          "; spanning more than one class:", {nm(k): sorted(v) for k, v in ap_class.items() if len(v) > 1})
+    print("  condition functions (FO4 index: conditions): ", dict(funcs.most_common()),
+          "(448 HasPerk, 749 ModdedItemHasKeyword, 74 GetGlobalValue, 59 GetStageDone)")
+    print("  ModdedItemHasKeyword keywords:", dict(kw.most_common(6)))
+    for key, want in (("10mm", b"WEAP"), ("Armor_Leather_Torso", b"ARMO")):
+        fid = next(f for f in items if nm(f) == key)
+        _t, d = items[fid]
+        item_kw, item_ap = forms(d.get(b"KWDA", b"")), forms(d.get(b"APPR", b""))
+        offered = []
+        for of in omod:
+            data = omod[of][b"DATA"]
+            ap, targets = u32(data[16:20]), forms(omod[of].get(b"MNAM", b""))
+            if data[10:14] == want and ap in item_ap and all(t in item_kw for t in targets):
+                offered.append(of)
+        listed = [of for of in offered if of in recipe]
+        per_ap = Counter(nm(u32(omod[of][b"DATA"][16:20])) for of in listed)
+        print(f"  {key}: attach points {[nm(a) for a in item_ap]}; mod associations "
+              f"{[nm(k) for k in item_kw if nm(k).startswith('ma_')]}")
+        print(f"    OMODs whose form type, attach point and mod association match: {len(offered)}; "
+              f"with a recipe: {len(listed)} {dict(per_ap)}")
+    benches = {}
+    for t, f, b in recs:
+        if t == b"FURN":
+            d = dict(subs(b))
+            if b"WBDT" in d and d[b"WBDT"][0] in (1, 2, 7, 8):
+                benches.setdefault(d[b"WBDT"][0], []).append(nm(f))
+    print("  FURN Bench Type 1 Create / 2 Weapons / 7 Armor:",
+          {k: v for k, v in benches.items() if k != 8}, "; 8 Power Armor:", len(benches.get(8, [])))
+
+
 FO76_LEARN = {0: "picked up or by script", 1: "scrapping", 2: "ingested", 3: "known by default or when conditions are met",
               4: "plan", 5: "challenge"}
 
@@ -374,7 +442,7 @@ def hashes():
                   f"{h.hexdigest()[:16]}  {os.path.getsize(p):>11d}  {'Skyrim LE' if p.startswith(LE) else 'Skyrim SE'}/Skyrim.esm")
 
 
-JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fo3": fo3, "fo4": fo4,
+JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod,
         "starfield": starfield, "fo76": fo76, "hash": hashes}
 
 if __name__ == "__main__":

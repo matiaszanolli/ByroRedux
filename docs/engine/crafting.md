@@ -43,7 +43,8 @@ recipe's `BNAM`) or a **category** (New Vegas: the recipe's `RCPE` category).
 Fallout 4 modification recipes author no `BNAM`; the Fallout 4 CK says they
 reach a workbench through attach-point and mod-association keywords
 ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)), so
-Phase 3 adds that selector once the link is verified.
+Phase 3 adds that selector: the item-based link of
+[§8](#8-modify-operations-the-equipment-contract).
 A **station** is what the player activates; it resolves to a set of selectors
 and an operation kind.
 
@@ -200,9 +201,31 @@ A modify operation targets one item instance, not a base form (CRFT-GATE-005).
   field is a save-format change and follows
   [Save/Load Roundtrip](save-load-roundtrip.md).
 
-The Fallout 4 modification family, its swap rules and the visual attachment
-are verify items filed in the corpus; Phase 3 builds them on this contract.
-[Hand Equipment](hand-equipment.md) owns what the equipped item looks like.
+**The Fallout 4 selector** is the selected item, not a bench keyword. A
+modification recipe is offered for an item when the recipe exists, the
+`OMOD`'s Target Type is the item's record type, its attach point is among the
+item's attach parent slots (or those of an installed mod), every keyword in its
+mod-association list is on the item, and the recipe conditions pass
+([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)). The
+attach point is the category the menu shows. Phase 3 implements this as a
+catalog query over an item, so a modification recipe never needs a bench
+keyword.
+
+Unsettled, with the interim rule Phase 3 builds until a retail trace replaces
+it ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)):
+
+- **Bench to class.** A weapons bench lists weapons, an armor bench lists armor
+  that is not power armor, and a power-armor bench lists armor at a
+  power-armor attach point. The data supports a clean partition; no source
+  names the rule.
+- **Swap.** The replaced modification is returned as its loose item when the
+  record authors one, and is lost when it does not.
+- **Removal without a replacement.** Not offered until the trace shows the
+  game offers it.
+- **Other copies.** Only the selected copy changes; a stack is split first.
+
+The visual attachment is Phase 3's, and [Hand Equipment](hand-equipment.md)
+owns what the equipped item looks like.
 
 ## 9. Research
 

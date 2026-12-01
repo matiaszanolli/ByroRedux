@@ -148,6 +148,69 @@ the same page says required items are "consumed from the workbench first, then
 the player inventory". Starfield's modification recipes do carry one
 (`WorkbenchWeaponKeyword`, `WorkbenchArmorKeyword`).
 
+**Fallout 4 modification recipes: the link to an item** ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)).
+A recipe that creates an `OMOD` is listed for a selected item when all of
+these hold. Sources: the CK pages
+[*Object Mod*](https://falloutck.uesp.net/wiki/Object_Mod) and
+[*Keyword*](https://falloutck.uesp.net/wiki/Keyword), and xEdit's
+[`OMOD` and keyword-type definitions](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L12438-L12474).
+
+1. **A recipe exists.** "An object mod must have a Constructible Object recipe
+   for it to be listed in-game", and it may require no materials.
+2. **Item class.** The `OMOD`'s Target Type (`DATA` form type: Armor, Weapon,
+   Non-player character or None) matches the selected item's record.
+3. **Attach point.** The `OMOD`'s attach point (a keyword of type Attach Point)
+   is one of the item's attach parent slots (`APPR`). The CK says a mod's own
+   Attach Parent Slots are the attach points that are part of the mod, so an
+   installed mod extends the set; the census below exercises only the item's.
+4. **Mod association.** Every keyword in the `OMOD`'s `MNAM` (Target Mod
+   Association Keywords) is in the item's keywords: "the item to be modded must
+   have all of the given keywords". A mod with none matches any item.
+5. **Recipe conditions** ("Match Conditions") pass. In the shipped recipes
+   these are `HasPerk` (1 109), `ModdedItemHasKeyword` (204, mostly the size
+   keywords `co_condition_IsSizeA/B/C`, 66 each), `GetGlobalValue` (22) and
+   `GetStageDone` (3).
+
+Workbench keyword, recipe-filter category and station do not take part: all
+1 481 modification recipes have neither a `BNAM` nor an `FNAM`. The attach point
+is also the category the player sees ("the Display Name is what will be shown at
+the modding workbenches as the mod category name"), ordered by the
+`do_ModMenuSlotKeywordList` form list. Within a category, mods are ordered by
+the value of their loose mod, and mods without one come last by name.
+
+Checked on the shipped `Fallout4.esm` (`scripts/crafting-census.py fo4-omod`):
+
+| Selected item | Attach points (`APPR`) | Mod associations (`KWDA`) | `OMOD`s matching class, attach point and association | Of those with a recipe |
+|---|---|---|---|---|
+| Weapon `10mm` | `ap_gun_receiver`, `ap_Legendary`, `ap_WeaponMaterial` | `ma_10mm`, `ma_BallisticGun`, `ma_CanHaveNullMuzzle`, `ma_WeaponMaterialSwaps` | 60 | 16 (15 receivers, 1 material) |
+| Armor `Armor_Leather_Torso` | `ap_armor_Tier`, `ap_armor_Lining`, `ap_armor_Size`, `ap_Legendary`, `ap_armor_Paint` | `ma_armor_Leather_Torso`, `ma_armor_lining`, `ma_armor_Leather_Paint` | 50 | 18 (6 tier, 11 lining, 1 paint) |
+
+The rest have no recipe (legendary effects, size variations that are mod
+collections, and default materials), so a player is never offered them. Across
+the whole master, the recipes' 26 attach points each serve one class: 759 weapon
+recipes, 406 armor recipes and 316 at a power-armor attach point
+(`ap_PowerArmor…`, which sit on armor records). 1 405 recipes link a loose mod
+(`LNAM`) and 76 do not; the CK says those must be built each time.
+
+What the sources do not settle, so the design keeps its interim rule
+([design §8](crafting.md#8-modify-operations-the-equipment-contract)):
+
+- **Which bench lists which class.** Fallout 4 has `FURN` Bench Types Weapons
+  (2 furniture: `workbenchWeaponsA`, `workbenchWeaponsB`), Armor (1:
+  `WorkbenchArmorA`) and Power Armor (61), and one Create Object bench. No
+  source says how a bench type chooses the items it lists; the data only shows
+  that no attach point spans classes.
+- **Swap.** What happens to a mod an incoming one replaces.
+- **Removal.** Whether a mod can be removed with no replacement and what it
+  returns. The CK documents only the script calls `RemoveModFromInventoryItem`
+  and `RemoveAllModsFromInventoryItem`.
+- **Favorites and other copies.** The CK's inventory-item calls "won't work if
+  the object it is called on has more than one of the item", so the mod acts on
+  a single copy; what happens to the other copies' state is not documented.
+  Changing an armor item's mods "causes it to be silently unequipped and
+  re-equipped" ([`AttachMod`](https://falloutck.uesp.net/wiki/AttachMod_-_ObjectReference)),
+  so the equipped state survives.
+
 Benches. Fallout 4: workshop types (Furniture 143, Exterior 135, Settlement 76,
 Power 25, Decorations 21, Crafting 9, others 2) are placement; `WorkbenchChemlab`
 49, `WorkbenchCooking` 34 and `GeneralWorkBench` 1 are item benches.
@@ -262,7 +325,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight |
 | FO4 / Starfield condition coverage in the engine catalog | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): Fallout 4 207 recipes and Starfield 1 025 have an unmodeled condition ([#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663)) |
 | FO4 material sources (CRFT-TXN-005) | Precedence settled; rest filed | Workbench first, then the player (CK, [§5](#5-fallout-4-starfield-and-fallout-76)). Exclusions, junk breakdown and surplus: [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664). Unconfirmed leads to test in the retail trace, from the community [Fallout Wiki](https://fallout.fandom.com/wiki/Workshop_(Fallout_4)) and forum posts (not an accepted source): junk is salvaged automatically for a build; a settlement workbench shares its junk with settlements joined by a supply line, but only as component totals, not as items shown elsewhere; a non-settlement station does not share between stations; unused components are returned to the workshop (or the player's inventory outside a settlement) |
-| FO4 modification station link, swap and removal (CRFT-TXN-006) | Filed | [#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665); mods author no workbench keyword ([§5](#5-fallout-4-starfield-and-fallout-76)) |
+| FO4 modification station link, swap and removal (CRFT-TXN-006) | Link settled; swap, removal and the bench-to-class rule filed | The link is the five conditions in [§5](#5-fallout-4-starfield-and-fallout-76), from the CK and xEdit and checked on the 10mm pistol and the leather torso. A retail trace is still owed for swap, removal, which bench lists which class, and the other copies' state ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)) |
 | Per-title reward payloads and batch rules (CRFT-TXN-007) | Partly settled | [§6](#6-per-title-reward-table); the rest: [#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666) |
 | Starfield reachable bench and the research-gated equipment recipe | Filed | [#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667) |
 | Script entry points for preflight (CRFT-DATA-008) | Settled | [§9](#9-script-entry-points); the Starfield row stays a verify item (no readable source) ([#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668)) |
@@ -319,6 +382,7 @@ catalog gains the row (LMC-SCR-004); that is a Phase 1 choice, not made here.
 ```bash
 python3 scripts/crafting-census.py all         # every title, ~15 s
 python3 scripts/crafting-census.py skyrim      # one job
+python3 scripts/crafting-census.py fo4-omod    # the modification-recipe link (#7665)
 FO3_SCRIPT_DIR=/some/dir python3 scripts/crafting-census.py fo3   # also writes the schematic scripts as text
 ```
 
