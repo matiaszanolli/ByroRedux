@@ -1694,7 +1694,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // tool whose report the PRD's clip tables now link (`docs/engine/locomotion-census.md`). It
         // reads KF, HKX and archives across eight installs, so no existing probe can absorb it; its
         // name and contact rules carry unit tests `cargo test` runs.
-        ("nif", 42, 4991),
+        // Bone-palette packing Phase 0 (#7673) re-measure: +129 LOC — `r6_bone_count_survey.rs` pools several
+        // archives, prints the full bound-bones histogram and an actor-path subset, and reports the padding
+        // and capacity of any `--classes` list (docs/engine/bone-palette-distribution.md); no new target.
+        ("nif", 42, 5120),
         // M43 — +1: `pex_list_fns.rs`, which prints a script's typed function signatures; it read the
         // FO4 `OnStory*` event payloads out of `Quest.pex` (docs/engine/story-manager.md §6.4).
         // M48 Phase 0 (#6643) re-measure: +1 — `pex_find_call.rs`, which lists every call site of a
