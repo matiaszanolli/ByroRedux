@@ -401,6 +401,29 @@ pub struct ImportedProfile {
     pub notes: Vec<String>,
 }
 
+/// Activate the imported order as the engine will at boot ([`crate::activation`]): a plugin whose master is missing
+/// or disabled is left out with its dependents, a master listed after its dependent moves ahead of it, and one note
+/// per change says why (LMC-ID-011, #7596). The profile then holds an order that activates unchanged, whose last plugin
+/// is a leaf no earlier plugin needs: boot gives that plugin to `--esm`, which must activate and load last, so an
+/// unmet master on the tail plugin would otherwise refuse the whole profile where the same defect elsewhere in the
+/// list is only a warning. `data_dir` is where a plugin that no root ships is read from.
+pub fn activate_imported(profile: &mut ImportedProfile, data_dir: &Path) {
+    let paths: Vec<String> = profile
+        .plugins
+        .iter()
+        .map(|plugin| {
+            let dir = plugin.root.and_then(|root| profile.roots.get(root)).map_or(data_dir, |root| root.path.as_path());
+            dir.join(&plugin.name).to_string_lossy().into_owned()
+        })
+        .collect();
+    let listed: Vec<crate::activation::ProfilePlugin> =
+        paths.iter().map(|path| crate::activation::read_profile_plugin(path)).collect();
+    let activation = crate::activation::activate(&listed);
+    profile.notes.extend(activation.report(&listed).into_iter().map(|line| format!("activation: {line}")));
+    let mut kept: Vec<Option<ImportedPlugin>> = std::mem::take(&mut profile.plugins).into_iter().map(Some).collect();
+    profile.plugins = activation.order.iter().filter_map(|&position| kept[position].take()).collect();
+}
+
 /// Import `sources` for the game whose `Data` directory is `data_dir` (its parent is the game's root, where the
 /// `.ccc` list lives). Later sources override earlier ones of the same kind, with a note.
 pub fn import(sources: &[ImportSource], data_dir: &Path, rules: &GameRules) -> ImportedProfile {

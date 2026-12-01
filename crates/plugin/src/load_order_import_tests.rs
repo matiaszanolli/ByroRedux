@@ -14,6 +14,24 @@ fn plugin(dir: &Path, name: &str, master: bool, minutes: u64) {
     file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + minutes * 60)).unwrap();
 }
 
+/// A TES4 plugin declaring `masters`, with a `HEDR` so the header reads as a Tes5+ one.
+fn plugin_with_masters(dir: &Path, name: &str, masters: &[&str]) {
+    let mut body = b"HEDR".to_vec();
+    body.extend_from_slice(&12u16.to_le_bytes());
+    body.extend_from_slice(&[0x9A, 0x99, 0xD9, 0x3F, 0, 0, 0, 0, 0, 0, 0, 0]);
+    for master in masters {
+        body.extend_from_slice(b"MAST");
+        body.extend_from_slice(&(master.len() as u16 + 1).to_le_bytes());
+        body.extend_from_slice(master.as_bytes());
+        body.push(0);
+    }
+    let mut bytes = b"TES4".to_vec();
+    bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&[0u8; 16]);
+    bytes.extend_from_slice(&body);
+    std::fs::write(dir.join(name), bytes).unwrap();
+}
+
 fn names(profile: &ImportedProfile) -> Vec<&str> {
     profile.plugins.iter().map(|p| p.name.as_str()).collect()
 }
@@ -261,4 +279,35 @@ fn a_vortex_deployment_gives_its_staged_mods_as_roots_in_winning_order() {
     assert_eq!(roots, vec!["ModB", "ModA"]);
     assert_eq!(names(&imported), vec!["Fallout4.esm", "ModB.esp"]);
     assert!(imported.notes.iter().any(|n| n.starts_with("Vortex mod 'ModGone': no staging folder")), "{:?}", imported.notes);
+}
+
+/// #7596 — the imported order is activated before it is written: a tail plugin whose master is missing is left out
+/// with a note instead of becoming an `--esm` that refuses the whole profile, a dependent of it goes too, a master
+/// listed after its dependent moves ahead, and an order that already activates is untouched.
+#[test]
+fn an_imported_order_is_activated_so_its_last_plugin_can_load_last() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path();
+    plugin_with_masters(data, "Fallout4.esm", &[]);
+    plugin_with_masters(data, "Good.esp", &["Fallout4.esm", "Late.esp"]);
+    plugin_with_masters(data, "Late.esp", &["Fallout4.esm"]);
+    plugin_with_masters(data, "Patch.esp", &["Fallout4.esm", "Absent.esp"]);
+    plugin_with_masters(data, "OnPatch.esp", &["Patch.esp"]);
+    let listed = |names: &[&str]| ImportedProfile {
+        plugins: names.iter().map(|name| ImportedPlugin { name: (*name).to_owned(), root: None }).collect(),
+        ..ImportedProfile::default()
+    };
+
+    let mut imported = listed(&["Fallout4.esm", "Good.esp", "Late.esp", "Patch.esp", "OnPatch.esp"]);
+    activate_imported(&mut imported, data);
+    assert_eq!(names(&imported), vec!["Fallout4.esm", "Late.esp", "Good.esp"], "{:?}", imported.notes);
+    let notes = imported.notes.join("\n");
+    assert!(notes.contains("activation: hoisted: Late.esp now loads ahead of Good.esp"), "{notes}");
+    assert!(notes.contains("activation: disabled: Patch.esp — its master Absent.esp is not in the profile"), "{notes}");
+    assert!(notes.contains("activation: disabled: OnPatch.esp — its master is disabled: Patch.esp"), "{notes}");
+
+    let mut clean = listed(&["Fallout4.esm", "Late.esp", "Good.esp"]);
+    activate_imported(&mut clean, data);
+    assert_eq!(names(&clean), vec!["Fallout4.esm", "Late.esp", "Good.esp"]);
+    assert!(clean.notes.is_empty(), "{:?}", clean.notes);
 }

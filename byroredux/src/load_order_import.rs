@@ -10,7 +10,10 @@
 //! A source is a `plugins.txt`, a `loadorder.txt`, a Mod Organizer 2 profile directory or a Vortex deployment
 //! (`vortex.deployment.json`, or the `Data` directory holding it); the flag repeats, so a Vortex deployment takes the
 //! game's own `plugins.txt` beside it. The game is the one the session's base master names (`--game`), and its rules
-//! decide the order ([`byroredux_plugin::load_order_import`]). The command prints the active plugins in load order with
+//! decide the order ([`byroredux_plugin::load_order_import`]), and the order is then activated as boot will activate it
+//! (LMC-ID-011, #7596): a plugin with a missing or disabled master is left out with its dependents, a master listed
+//! late moves ahead of its dependent, and each change is a note, so the last plugin, which boot gives to `--esm`, is
+//! one that can load last. The command prints the active plugins in load order with
 //! the root each comes from, the mod roots lowest priority first, and one note per entry it could not resolve.
 //! `--write <path>` stores the profile in the launcher's boot request (its `[mods]` table; the rest of an existing
 //! request is kept), which `--boot <path>` expands into `--master` / `--esm` / `--mod-root` like any profile.
@@ -19,7 +22,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use byroredux_boot_request::{BootRequest, ModsSpec};
-use byroredux_plugin::load_order_import::{import, rules_for, ImportSource, ImportedProfile, LoadOrderMethod};
+use byroredux_plugin::load_order_import::{
+    activate_imported, import, rules_for, ImportSource, ImportedProfile, LoadOrderMethod,
+};
 
 use crate::cli_args::{parse_all_string_args, parse_string_arg};
 
@@ -43,7 +48,10 @@ pub(crate) fn run(args: &[String]) -> anyhow::Result<()> {
     anyhow::ensure!(!given.is_empty(), "{IMPORT_FLAG} needs a source");
     let sources: Vec<ImportSource> =
         given.iter().map(|source| ImportSource::detect(Path::new(source))).collect::<anyhow::Result<_>>()?;
-    let imported = import(&sources, &data_dir, &rules);
+    let mut imported = import(&sources, &data_dir, &rules);
+    // #7596 — the profile is written as it will activate: boot gives the last plugin to `--esm`, which must activate
+    // and load last, so an unmet master there would refuse the whole profile.
+    activate_imported(&mut imported, &data_dir);
     let method = match rules.method {
         LoadOrderMethod::Timestamp => "file-time order",
         LoadOrderMethod::Textfile => "loadorder.txt order",
