@@ -1619,7 +1619,7 @@ impl Resource for ShadowMaskCensus {}
 /// update_terrain_seam_stats`) for the same reason `LodCoverageStats`'s
 /// does — this resource is just the stable snapshot the console command
 /// and smoke-test gate read.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TerrainSeamStats {
     /// At least one reconcile has populated this resource.
     pub sampled: bool,
@@ -1653,32 +1653,47 @@ pub struct TerrainSeamStats {
     /// this produces an actual visible lighting seam can fold it back into
     /// the hard-fail criterion if warranted.
     pub normal_mismatch_pairs: u32,
-    /// The lexicographically smallest height-dirty pair as `(a, b)` grid cells
-    /// (`a` west/south of `b`), or `None` when no pair is dirty (#6458). The
-    /// smallest, not the first met, so the field does not depend on the
-    /// resident set's iteration order. It lets a gate tell *which* seam is
-    /// cracked: counts alone cannot distinguish a known stock crack from a new
-    /// one of the same size elsewhere.
-    pub first_dirty_pair: Option<((i32, i32), (i32, i32))>,
+    /// Every height-dirty pair as `(a, b)` grid cells (`a` west/south of
+    /// `b`), kept sorted by [`Self::note_dirty_pair`] so it does not depend on
+    /// the resident set's iteration order. It lets a gate tell *which* seams
+    /// are cracked: counts alone cannot distinguish known stock cracks from
+    /// new ones of the same size (#6458), and the first pair alone cannot
+    /// speak for the rest (#7569).
+    pub dirty_pairs: Vec<((i32, i32), (i32, i32))>,
+}
+
+/// One seam pair as the machine line spells it: `gx,gy/gx,gy`.
+fn seam_pair_label(&((ax, ay), (bx, by)): &((i32, i32), (i32, i32))) -> String {
+    format!("{ax},{ay}/{bx},{by}")
 }
 
 impl TerrainSeamStats {
-    /// Fold a height-dirty pair into [`Self::first_dirty_pair`], keeping the
-    /// lexicographically smallest.
+    /// Add a height-dirty pair to [`Self::dirty_pairs`], keeping it sorted.
     pub fn note_dirty_pair(&mut self, a: (i32, i32), b: (i32, i32)) {
-        let pair = (a, b);
-        if self.first_dirty_pair.is_none_or(|cur| pair < cur) {
-            self.first_dirty_pair = Some(pair);
+        if let Err(at) = self.dirty_pairs.binary_search(&(a, b)) {
+            self.dirty_pairs.insert(at, (a, b));
         }
     }
 
-    /// [`Self::first_dirty_pair`] as the machine line spells it:
-    /// `gx,gy/gx,gy` (e.g. `3,0/4,0`), or `none`.
+    /// The lexicographically smallest dirty pair as the machine line spells
+    /// it: `gx,gy/gx,gy` (e.g. `3,0/4,0`), or `none`.
     pub fn first_dirty_pair_label(&self) -> String {
-        match self.first_dirty_pair {
-            Some(((ax, ay), (bx, by))) => format!("{ax},{ay}/{bx},{by}"),
-            None => "none".to_string(),
+        self.dirty_pairs
+            .first()
+            .map_or_else(|| "none".to_string(), seam_pair_label)
+    }
+
+    /// Every dirty pair in order, `;`-separated (`0,-8/0,-7;1,-8/1,-7`), or
+    /// `none`. One token: the line's fields are space-separated.
+    pub fn dirty_pair_list_label(&self) -> String {
+        if self.dirty_pairs.is_empty() {
+            return "none".to_string();
         }
+        self.dirty_pairs
+            .iter()
+            .map(seam_pair_label)
+            .collect::<Vec<_>>()
+            .join(";")
     }
 
     /// Stable three-state verdict, same shape as
@@ -1702,13 +1717,14 @@ impl TerrainSeamStats {
         format!(
             "terrain-seams: sampled={} pairs_checked={} pairs_dirty={} \
              height_mismatch_vertices={} normal_mismatch_pairs={} \
-             first_dirty_pair={} verdict={}",
+             first_dirty_pair={} dirty_pair_list={} verdict={}",
             u8::from(self.sampled),
             self.pairs_checked,
             self.pairs_dirty,
             self.height_mismatch_vertices,
             self.normal_mismatch_pairs,
             self.first_dirty_pair_label(),
+            self.dirty_pair_list_label(),
             self.verdict(),
         )
     }
@@ -2222,14 +2238,14 @@ mod tests {
             pairs_dirty: 0,
             height_mismatch_vertices: 0,
             normal_mismatch_pairs: 0,
-            first_dirty_pair: None,
+            dirty_pairs: Vec::new(),
         };
         assert_eq!(clean.verdict(), "PASS");
         assert_eq!(
             clean.machine_line(),
             "terrain-seams: sampled=1 pairs_checked=12 pairs_dirty=0 \
              height_mismatch_vertices=0 normal_mismatch_pairs=0 first_dirty_pair=none \
-             verdict=PASS"
+             dirty_pair_list=none verdict=PASS"
         );
     }
 
@@ -2243,23 +2259,25 @@ mod tests {
             pairs_dirty: 1,
             height_mismatch_vertices: 3,
             normal_mismatch_pairs: 15,
-            first_dirty_pair: None,
+            dirty_pairs: Vec::new(),
         };
         dirty.note_dirty_pair((3, 0), (4, 0));
         assert_eq!(
             dirty.machine_line(),
             "terrain-seams: sampled=1 pairs_checked=17 pairs_dirty=1 \
              height_mismatch_vertices=3 normal_mismatch_pairs=15 first_dirty_pair=3,0/4,0 \
-             verdict=FAIL"
+             dirty_pair_list=3,0/4,0 verdict=FAIL"
         );
-        // Negative coordinates keep the `gx,gy/gx,gy` shape.
-        dirty.first_dirty_pair = None;
+        // Negative coordinates keep the `gx,gy/gx,gy` shape, and every pair is
+        // listed, sorted, once (#7569).
         dirty.note_dirty_pair((-2, 5), (-1, 5));
+        dirty.note_dirty_pair((3, 0), (4, 0));
         assert_eq!(dirty.first_dirty_pair_label(), "-2,5/-1,5");
+        assert_eq!(dirty.dirty_pair_list_label(), "-2,5/-1,5;3,0/4,0");
     }
 
-    /// The reported pair is the smallest dirty one, whatever order the
-    /// resident set is walked in.
+    /// The list is sorted, so the first pair is the smallest dirty one,
+    /// whatever order the resident set is walked in.
     #[test]
     fn terrain_seam_stats_keeps_the_smallest_dirty_pair() {
         let pairs = [((5, 1), (6, 1)), ((3, 0), (3, 1)), ((3, 0), (4, 0)), ((7, -2), (8, -2))];
@@ -2269,7 +2287,11 @@ mod tests {
                 let (a, b) = pairs[(i + rotation) % pairs.len()];
                 stats.note_dirty_pair(a, b);
             }
-            assert_eq!(stats.first_dirty_pair, Some(((3, 0), (3, 1))), "rotation {rotation}");
+            assert_eq!(
+                stats.dirty_pair_list_label(),
+                "3,0/3,1;3,0/4,0;5,1/6,1;7,-2/8,-2",
+                "rotation {rotation}"
+            );
         }
     }
 
@@ -2286,7 +2308,7 @@ mod tests {
             pairs_dirty: 1,
             height_mismatch_vertices: 3,
             normal_mismatch_pairs: 0,
-            first_dirty_pair: Some(((3, 0), (4, 0))),
+            dirty_pairs: vec![((3, 0), (4, 0))],
         };
         assert_eq!(dirty.verdict(), "FAIL");
     }
@@ -2307,7 +2329,7 @@ mod tests {
             pairs_dirty: 0,
             height_mismatch_vertices: 0,
             normal_mismatch_pairs: 15,
-            first_dirty_pair: None,
+            dirty_pairs: Vec::new(),
         };
         assert_eq!(
             normal_only.verdict(),

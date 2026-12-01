@@ -294,6 +294,9 @@ bash "$EXTERIORS_SMOKE" --self-test > /dev/null \
 # Same counts on a different pair is the case the exemption exists to reject.
 grep -Fq 'check reject fo4 1 3 "7,2/8,2"' "$EXTERIORS_SMOKE" \
     || fail "m-exteriors.sh --self-test no longer covers a new crack with the known counts"
+# #7569 — FO3's twin: a new pair listed after MegatonWorld's must not pass with them.
+grep -Fq 'check3 reject fo3 6 161 "$megaton_pairs;2,-7/3,-7"' "$EXTERIORS_SMOKE" \
+    || fail "m-exteriors.sh --self-test no longer covers a new pair beside MegatonWorld's"
 
 # EXT-D7-2026-09-21-01 / #4730 — every gate the workflow dispatches must
 # resolve to a real script. The m-exteriors arm passed `m-exteriors.sh`

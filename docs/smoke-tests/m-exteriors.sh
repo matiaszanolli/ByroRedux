@@ -65,26 +65,19 @@ fo4_known_seam_crack() {
 # from the Wasteland's at the same grid (a deliberate drop-off ring), and neighbouring own-LAND cells
 # disagree on 28-33 of the 33 shared edge vertices (`inherit_parent_landscapes` lets an own LAND win;
 # parent-wins would give 0 of 20 dirty pairs, own-wins 17 of 20). The owner chose to exempt it in the
-# gate, as for #3306, and not to change which landscape draws (2026-11-10). Like #3306 this is not a
-# tolerance: the exemption needs the fo3 profile, a `first_dirty_pair` whose two cells both lie inside
-# MegatonWorld's 4x4 footprint (x -2..1, y -8..-5), and a mismatch count that fits whole edges (at most
-# 33 vertices per dirty pair). A seam anywhere else in FO3 (a Wasteland pair, a cell outside the
-# footprint), a mismatch count no whole edges can explain, or any other profile still hard-fails.
+# gate, as for #3306, and not to change which landscape draws (2026-11-10).
 #
-# Args:  <profile label> <pairs_dirty> <height_mismatch_vertices> <first_dirty_pair "ax,ay/bx,by">
-# Returns 0 when the dirty pairs are MegatonWorld's authored seams.
+# Like #3306 this is not a tolerance (#7569): the exemption is the measured signature and nothing
+# else, which is profile fo3, 5 dirty pairs, 160 vertices, and exactly these pairs in the line's
+# `dirty_pair_list`. Naming only the first pair let any later pair through with it, and a footprint
+# rule could reject nothing, since all 16 MegatonWorld cells are inside the footprint. Any other
+# pair set, count or profile hard-fails, including a run that reads fewer dirty pairs.
+#
+# Args:  <profile label> <pairs_dirty> <height_mismatch_vertices> <dirty_pair_list "ax,ay/bx,by;...">
+# Returns 0 when the dirty pairs are MegatonWorld's measured authored seams.
 fo3_known_megaton_seams() {
-    [[ "$1" == fo3 && "$2" =~ ^[0-9]+$ && "$3" =~ ^[0-9]+$ ]] || return 1
-    (( $2 >= 1 && $3 <= 33 * $2 )) || return 1
-    [[ "$4" =~ ^(-?[0-9]+),(-?[0-9]+)/(-?[0-9]+),(-?[0-9]+)$ ]] || return 1
-    local c
-    for c in "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}"; do
-        (( c >= -2 && c <= 1 )) || return 1
-    done
-    for c in "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"; do
-        (( c >= -8 && c <= -5 )) || return 1
-    done
-    return 0
+    [[ "$1" == fo3 && "$2" == 5 && "$3" == 160 \
+        && "$4" == "0,-8/0,-7;0,-7/0,-6;0,-7/1,-7;0,-6/1,-6;1,-7/1,-6" ]]
 }
 
 # ── DLOD-GATE-006: a family the profile's worldspace authors must be resident ──
@@ -219,19 +212,23 @@ if [[ "${1:-}" == "--self-test" ]]; then
         fi
     }
     echo "smoke[m-exteriors]: --self-test — FO3 MegatonWorld authored-seam exemption (#6500)"
-    # The measured boundary run: 5 dirty pairs, 160 vertices, first pair 0,-8/0,-7.
-    check3 exempt fo3 5 160 "0,-8/0,-7"
-    check3 exempt fo3 1 33 "-1,-7/0,-7"
-    # A pair outside the footprint, a Wasteland pair, or no named pair must not hide.
-    check3 reject fo3 5 160 "2,-7/3,-7"
-    check3 reject fo3 5 160 "0,-9/0,-8"
-    check3 reject fo3 5 160 "10,-9/11,-9"
+    # The measured boundary run, exactly.
+    megaton_pairs="0,-8/0,-7;0,-7/0,-6;0,-7/1,-7;0,-6/1,-6;1,-7/1,-6"
+    check3 exempt fo3 5 160 "$megaton_pairs"
+    # #7569 — a new pair that sorts after the Megaton pairs must not ride along with them.
+    check3 reject fo3 6 161 "$megaton_pairs;2,-7/3,-7"
+    check3 reject fo3 40 1320 "$megaton_pairs;10,-9/11,-9"
+    # Same counts, one pair replaced; or only the first pair named.
+    check3 reject fo3 5 160 "0,-8/0,-7;0,-7/0,-6;0,-7/1,-7;0,-6/1,-6;1,-6/2,-6"
+    check3 reject fo3 5 160 "0,-8/0,-7"
     check3 reject fo3 5 160 none
-    # More mismatched vertices than whole edges can hold, or no dirty pair at all.
-    check3 reject fo3 1 34 "0,-8/0,-7"
-    check3 reject fo3 0 0 "0,-8/0,-7"
+    # The right pairs with another signature, fewer pairs, or no dirty pair at all.
+    check3 reject fo3 5 161 "$megaton_pairs"
+    check3 reject fo3 6 160 "$megaton_pairs"
+    check3 reject fo3 4 127 "0,-8/0,-7;0,-7/0,-6;0,-7/1,-7;0,-6/1,-6"
+    check3 reject fo3 0 0 none
     # Another profile.
-    check3 reject fnv 5 160 "0,-8/0,-7"
+    check3 reject fnv 5 160 "$megaton_pairs"
     if (( fails != 0 )); then
         echo "smoke[m-exteriors]: --self-test FAILED"
         exit 1
@@ -1092,13 +1089,14 @@ EOF
         if [[ -z "$seam_line" ]]; then
             echo "exterior-smoke[$label]: WARN - terrain.seams reported nothing (pre-#2371-item-7 binary, or an interior-only profile)"
         else
-            local seam_sampled seam_checked seam_dirty seam_height_mismatch seam_normal_mismatch seam_first_pair
+            local seam_sampled seam_checked seam_dirty seam_height_mismatch seam_normal_mismatch seam_first_pair seam_pair_list
             seam_sampled="$(grep -oE 'sampled=[01]' <<< "$seam_line" | cut -d= -f2 || true)"
             seam_checked="$(grep -oE 'pairs_checked=[0-9]+' <<< "$seam_line" | cut -d= -f2 || true)"
             seam_dirty="$(grep -oE 'pairs_dirty=[0-9]+' <<< "$seam_line" | cut -d= -f2 || true)"
             seam_height_mismatch="$(grep -oE 'height_mismatch_vertices=[0-9]+' <<< "$seam_line" | cut -d= -f2 || true)"
             seam_normal_mismatch="$(grep -oE 'normal_mismatch_pairs=[0-9]+' <<< "$seam_line" | cut -d= -f2 || true)"
             seam_first_pair="$(grep -oE 'first_dirty_pair=[^ ]+' <<< "$seam_line" | cut -d= -f2 || true)"
+            seam_pair_list="$(grep -oE 'dirty_pair_list=[^ ]+' <<< "$seam_line" | cut -d= -f2 || true)"
             if [[ "$seam_sampled" != "1" ]]; then
                 echo "exterior-smoke[$label]: WARN - terrain.seams never sampled (no adjacent resident-cell pair with LAND on both sides this traversal)"
             elif [[ ! "$seam_checked" =~ ^[0-9]+$ || ! "$seam_dirty" =~ ^[0-9]+$ \
@@ -1118,7 +1116,7 @@ EOF
                 # hard-fails below, so a new defect cannot hide behind the
                 # known one (`--self-test` exercises the decision).
                 echo "exterior-smoke[$label]: PASS terrain seams (known vanilla Fallout4.esm crack, #3306): $seam_line"
-            elif fo3_known_megaton_seams "$label" "$seam_dirty" "$seam_height_mismatch" "$seam_first_pair"; then
+            elif fo3_known_megaton_seams "$label" "$seam_dirty" "$seam_height_mismatch" "$seam_pair_list"; then
                 # #6500 — MegatonWorld's own LAND is inconsistent with its neighbours' and with the
                 # Wasteland's: authored data (see `fo3_known_megaton_seams`), exempted by owner decision.
                 echo "exterior-smoke[$label]: PASS terrain seams (MegatonWorld's authored own-LAND seams, #6500): $seam_line"
