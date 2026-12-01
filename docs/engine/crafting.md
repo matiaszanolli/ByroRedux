@@ -153,7 +153,10 @@ One transaction serves exchange, modify and research (CRFT-G-003).
    without touching state: aggregated demand per item (repeated rows are
    summed), the material sources used, the outputs, and any modification. Every
    count is checked arithmetic, so a zero quantity, an overflow or a short
-   stock is a refusal before anything moves (CRFT-TXN-004).
+   stock is a refusal before anything moves (CRFT-TXN-004). A recipe with no
+   ingredient rows is valid, not a refusal: two vanilla Skyrim improvements
+   author none ([corpus §3](crafting-corpus.md#3-skyrim-stations-skill-and-conditions)),
+   and today's `from_index` drops them.
 2. **Preview.** The plan is what the menu shows. It carries the session
    generation and the inventory it read.
 3. **Commit.** Revalidate the session, re-run the plan against current state,

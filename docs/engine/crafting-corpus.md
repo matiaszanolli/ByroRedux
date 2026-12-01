@@ -93,8 +93,8 @@ baseline for CRFT-GATE-003.
 
 | Shape | Count | Recipes |
 |---|---|---|
-| No ingredients (`CNTO`) | 2 | `TemperWeaponDBBladeOfWoeReward`, `TemperWeaponDBBladeOfWoeAstrid`: free tempering at the sharpening wheel |
-| No created object (`CNAM`) | 7 | six `TemperArmor…` pieces (Gilded Elven, Steel Plate shield, DA03 mask) and `RecipeArmorSteelPlateShield` |
+| No ingredients (`CNTO`) | 2 | `TemperWeaponDBBladeOfWoeReward`, `TemperWeaponDBBladeOfWoeAstrid`: free tempering at the sharpening wheel. Both name their created object and carry the same conditions as every tempering recipe (`EPTemperingItemIsEnchanted` OR `HasPerk`, `HasPerk`), so the empty list is authored, and UESP's grindstone table lists the Blade of Woe's improvement material as "Nothing" ([UESP *Skyrim:Grindstone*](https://en.uesp.net/wiki/Skyrim:Grindstone)) |
+| No created object (`CNAM`) | 7 | six `TemperArmor…` pieces (Gilded Elven, Steel Plate shield, DA03 mask) and `RecipeArmorSteelPlateShield`; all authored with ingredients and the standard conditions. A recipe that names no item cannot match an inventory item, but whether the retail menu lists any of them is not shown by a source ([#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662)) |
 | No count (`NAM1`) | 0 | every recipe authors one |
 
 **Skyrim LE and SE.** `COBJ`: 601 in both, 0 differ. `FURN`: 400 in both, 12
@@ -197,7 +197,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | `AddItemHealthPercent` scale | Settled | A fraction, per the GECK ([§4](#4-fallout-3-the-workbench-is-a-script)) |
 | FO3 condition above 1.0 (a `…Note20` copy; the mines and grenades) | Filed | [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661): retail trace |
 | Skyrim LE vs SE `COBJ` / `FURN` (§7.1) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): identical in every recipe-relevant field |
-| Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Data settled; original behavior filed | Skyrim: no `CNTO` is zero cost (2 vanilla recipes). New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Whether the original offers them: [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662) |
+| Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Settled for the zero-cost recipe; the no-output recipes filed | Skyrim: no `CNTO` is a valid zero-cost recipe (the two Blade of Woe improvements; UESP lists the material as "Nothing"), so a translator must not drop a recipe for an empty ingredient list. New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Whether the retail menu lists the seven recipes with no created object: [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662) |
 | Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight |
 | FO4 / Starfield condition coverage in the engine catalog | Filed | [#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663): code measurement |
 | FO4 material sources (CRFT-TXN-005) | Precedence settled; rest filed | Workbench first, then the player (CK, [§5](#5-fallout-4-starfield-and-fallout-76)); exclusions, junk breakdown and surplus: [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664) |
