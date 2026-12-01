@@ -1,0 +1,22 @@
+# #7678 AI-4-02: A struck NPC never turns on its attacker (and a cowardly one never flees): no production path arms combat from a hit
+
+**Labels**: high,ai,gameplay,combat,bug
+
+From `docs/audits/AUDIT_AI_2026-12-01.md` (`/audit-ai`, audit HEAD 1a5317489).
+
+- **Severity**: HIGH (raised from the agent's MEDIUM at merge: an NPC the player strikes keeps doing what it was doing unless faction or disposition already made it hostile — the core melee loop on every title. Verified at merge: every other `AiCombatState` writer outside the four named is inside a `#[cfg(test)]` module, and neither `combat.rs`'s production half (lines 1–1952) nor `faction_hostility.rs` records a hit.)
+- **Dimension**: 4 (combat start: the skill lists only `Effect::StartCombat` and `faction_hostility_system`)
+- **Location**: `byroredux/src/combat.rs:748-880` (`combat_damage_system`: applies damage, kills, `report_strike`; no combat arm), `byroredux/src/crime.rs:262-310` (`report_strike`: charges "once per victim" on the premise that "the original turns the victim hostile"), production writers of `AiCombatState`: `byroredux/src/systems/faction_hostility.rs:589`, `crates/scripting/src/fragment/effects/ai_combat.rs:86`, `byroredux/src/systems/find_package.rs:263`, `byroredux/src/systems/knockdown.rs:192` only
+- **Status**: NEW (searched open and closed issues for retaliation / fight back / victim combat; `docs/audits/AUDIT_GAMEPLAY_2026-11-22/23.md` do not mention it; no doc lists it as a gap)
+- **Trigger**: any game, any cell, any hour: the player hits an NPC that the ambient rules do not already make hostile, e.g. FNV Goodsprings (a `GoodspringsFaction` Aggressive NPC against a Friend/Neutral player standing, or an Unaggressive one), Oblivion Anvil (a citizen, `Aggression::Rated`), Skyrim Whiterun (a Frenzied-free citizen). Equally an NPC-vs-NPC hit between non-enemies.
+- **Description**: `HitEvent` has no consumer that starts or redirects combat. After the hit the victim keeps its package (or stands) and is struck again until it dies; `crime.rs` itself documents that the original turns the victim hostile and uses that as the reason a second strike is not charged. The skill's "combat start" bullet matches the code (two paths), so this is a missing third path rather than skill drift. Cowardly actors are skipped by `attacks()` as "never engage", but nothing makes them flee either (`FleeNotCombat` is a PACK, `ForceFlee` a script request; neither is raised on a hit). The only retaliation anyone gets is when the faction / aggression rules already say "Enemy" or the attacked NPC is Frenzied.
+- **Evidence**: `grep -rn 'AiCombatState *{' byroredux/src crates --include='*.rs'` outside tests lists the four writers above; `combat_damage_system` calls `player_strike_is_crime`, `apply_health_damage`, `report_strike`, `raise_kill_story_event` and no `AiCombatState` insert; the `HitEvent` consumers are `combat_damage_system`, `combat_anim`, the script `OnHit` dispatch and the extension host.
+- **Impact**: the most visible AI behaviour in an RPG is missing: shoot a shopkeeper and it keeps standing. Guards still react through the crime path (alarm + force-greet), so a witnessed assault is not toothless, but the victim and non-guard bystanders are inert.
+- **Related**: `SendAssaultAlarm` already implements "the victim turns on the player" as `Effect::StartCombat` (`obscript_effects/combat.rs:130`), so the effect exists and only the hit-driven caller is missing; #4414 (hostility), #5046 (scripted vs ambient marker); `/audit-gameplay` Dim 4 owns the damage / crime half.
+- **Suggested Fix**: on a landed hit (after damage, not for a ghost or a killed target) arm the victim with `AiCombatState { target: aggressor }` through the same helper `StartCombat` uses (scripted semantics, so the lost-contact timer does not apply and `AmbientEngagement` is cleared), skipping Cowardly victims, who get a flee request instead; leave allies-join for later.
+
+## Completeness Checks
+- [ ] **SIBLING**: Same pattern checked in the related movers / producers / consumers named above
+- [ ] **LOCK_ORDER**: If a query or resource scope changes, TypeId-sorted acquisition and the system's declared `Access` are preserved
+- [ ] **SAVE**: If a saved component's shape or a NOT_SAVED reason changes, the registry, `FORMAT_MAJOR` rule and completeness guards are updated
+- [ ] **TESTS**: A regression test pins this specific fix
