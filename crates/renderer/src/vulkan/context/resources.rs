@@ -825,6 +825,23 @@ impl VulkanContext {
         }
     }
 
+    /// Bytes the last frame's `bone_world` staging copy moved: the sum of its
+    /// copy regions, `0` when the frame skipped the copy (BPP-TEL-003).
+    pub fn bone_world_copy_bytes(&self) -> u64 {
+        self.skin
+            .bone_world_copy_frame
+            .map_or(0, |frame| self.scene_buffers.bone_world_copy_bytes(frame))
+    }
+
+    /// The palette ranges `[start, end)` the last frame's `bone_world` staging
+    /// copy moved, i.e. its dirty spans; empty when the frame skipped the copy.
+    pub fn bone_world_copy_ranges(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.skin
+            .bone_world_copy_frame
+            .into_iter()
+            .flat_map(|frame| self.scene_buffers.palette_dirty_bone_ranges(frame))
+    }
+
     /// Authored-model tier placement totals, or `None` without the tier.
     pub fn groundcover_model_stats(
         &self,

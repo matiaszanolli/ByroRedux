@@ -781,6 +781,13 @@ pub struct SkinningState {
     /// to skip until the next dirty frame. See `draw_frame`'s bone_world
     /// upload section for the read side.
     pub clean_skin_frames: u32,
+    /// Frame-in-flight index whose `bone_world` staging copy the last
+    /// `draw_frame` recorded, or `None` when it skipped the copy (a clean
+    /// skin frame, or no skin dispatch at all). Read by
+    /// `bone_world_copy_bytes` / `bone_world_copy_ranges`, so a skipped frame
+    /// reports zero instead of the stale regions of an earlier use of the
+    /// same frame index. BPP-TEL-001 / -003.
+    pub bone_world_copy_frame: Option<usize>,
 }
 
 /// Post-pass runtime state (#6698): the exposure/tonemap settings the engine pushes
@@ -2398,6 +2405,7 @@ mod field_group_tests {
             "skin_state_submitted",
             "skin_pending_populated",
             "clean_skin_frames",
+            "bone_world_copy_frame",
             "bind_inverse_upload_failed",
             "bind_inverse_upload_warned",
             "bind_inverse_upload_failure_count",

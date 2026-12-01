@@ -401,6 +401,24 @@ pub struct DebugStats {
     /// loop on #1284: capture this from the `audit-runtime` baseline to
     /// know how far the next bump needs to go.
     pub skin_pool_overflow_attempts: u32,
+    /// `skin_pool_overflow_attempts` from a spent bone budget (BPP-TEL-002).
+    pub skin_pool_overflow_budget: u32,
+    /// `skin_pool_overflow_attempts` from a budget with room but no free
+    /// span long enough (BPP-TEL-002). Zero until the size-class allocator.
+    pub skin_pool_overflow_no_span: u32,
+    /// Σ bones the live skinned entities bind (BPP-TEL-001).
+    pub skin_bound_bones_live: u32,
+    /// Σ bones the live skinned entities reserve. `1 − bound / reserved` is
+    /// the padding fraction.
+    pub skin_reserved_bones_live: u32,
+    /// Σ bound bones over the spans the last frame's `bone_world` staging
+    /// copy moved (the dirty spans, BPP-TEL-001).
+    pub skin_bound_bones_dirty: u32,
+    /// Σ reserved bones over those same spans.
+    pub skin_reserved_bones_dirty: u32,
+    /// Bytes the last frame's `bone_world` staging copy moved: the sum of its
+    /// copy regions, `0` on a frame that skipped the copy (BPP-TEL-003).
+    pub skin_bone_world_copy_bytes: u64,
     /// `AnimationClipRegistry::len()` last frame — total clip slots,
     /// including ones `release` has stranded as empty stubs (see
     /// `anim_clip_stub_count`). Same "registry-wide, never drops"
@@ -449,6 +467,13 @@ impl Default for DebugStats {
             skin_pool_live: 0,
             skin_pool_max: 0,
             skin_pool_overflow_attempts: 0,
+            skin_pool_overflow_budget: 0,
+            skin_pool_overflow_no_span: 0,
+            skin_bound_bones_live: 0,
+            skin_reserved_bones_live: 0,
+            skin_bound_bones_dirty: 0,
+            skin_reserved_bones_dirty: 0,
+            skin_bone_world_copy_bytes: 0,
             anim_clip_count: 0,
             anim_clip_stub_count: 0,
             groundcover_model_demanded: 0,
@@ -1066,7 +1091,7 @@ impl Resource for CpuFrameTimings {}
 impl Resource for SkinCoverageStats {}
 
 pub mod skin_slot_pool;
-pub use skin_slot_pool::SkinSlotPool;
+pub use skin_slot_pool::{SkinSlotPool, SkinSpillCause};
 
 /// Pre-tonemap image-health counters (EX-05 / #2736).
 ///

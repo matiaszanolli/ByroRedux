@@ -687,6 +687,17 @@ impl super::buffers::SceneBuffers {
     /// Full dense bone-world span required by `skin_palette.comp` for this
     /// frame. This remains high-water-sized even when the transfer itself is
     /// sparse, because the current compute shader dispatch is dense.
+    /// Bytes the staging copy for `frame_index` moves: the sum of its copy
+    /// regions. Not [`Self::bone_input_upload_bytes`], which is the end of the
+    /// flush envelope and so also counts the clean gaps between regions
+    /// (BPP-TEL-003).
+    pub fn bone_world_copy_bytes(&self, frame_index: usize) -> u64 {
+        self.bone_world_copy_regions[frame_index]
+            .iter()
+            .map(|region| region.size)
+            .sum()
+    }
+
     /// #4204 — palette slots (as absolute mat4 index ranges) whose
     /// `bone_world` input this frame's staging copy refreshes for
     /// `frame_index`, i.e. exactly the palette entries that are stale in that

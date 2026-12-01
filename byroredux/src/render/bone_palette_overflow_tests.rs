@@ -165,3 +165,42 @@ fn over_capacity_breaks_loop_and_truncates_offsets() {
         palette.len()
     );
 }
+
+/// BPP-TEL-001 — the padding telemetry's numerator. `build_skinned_palettes`
+/// hands the pool each entity's bound-bone count, so the live sums and the
+/// per-span lookup the dirty-span sums use reflect what the meshes bind, not
+/// the stride the palette reserves for them.
+#[test]
+fn palette_build_reports_bound_bones_to_the_pool() {
+    let mut world = World::new();
+    let mut bound_by_entity = Vec::new();
+    for bound in [3usize, 40, 1] {
+        let e = world.spawn();
+        world.insert(e, GlobalTransform::IDENTITY);
+        world.insert(
+            e,
+            SkinnedMesh::new_with_global(
+                None,
+                vec![Some(e); bound],
+                vec![Mat4::IDENTITY; bound],
+                Mat4::IDENTITY,
+            ),
+        );
+        bound_by_entity.push((e, bound));
+    }
+    let mut pool = byroredux_core::ecs::resources::SkinSlotPool::new(8);
+    let mut bones = Vec::new();
+    let mut offsets = rustc_hash::FxHashMap::default();
+    super::skinned::build_skinned_palettes(&world, 1, &mut bones, &mut offsets, &mut pool);
+
+    assert_eq!(pool.live_bound_bones(), 3 + 40 + 1);
+    assert_eq!(pool.live_reserved_bones(), 3 * MAX_BONES_PER_MESH as u32);
+    for (entity, bound) in bound_by_entity {
+        let base = offsets[&entity];
+        assert_eq!(
+            pool.span_at(base),
+            Some((bound as u32, MAX_BONES_PER_MESH as u32)),
+            "span at palette index {base} must report the entity's own bones"
+        );
+    }
+}

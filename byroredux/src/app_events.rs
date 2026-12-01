@@ -349,7 +349,9 @@ impl App {
              lights={} tlas={} state_hash={:016x} \
              skin={}/{}+{} rt_tier={} volumetric_rt_tier={} volumetric_light_cap={} froxel_x={} froxel_y={} froxel_z={} transport_armed={} fog_volume_count={} fog_cluster_max_density={} fog_cluster_max_portal={} local_grid_boxes={} local_grid_cells={} local_grid_hash={:08x} \
              upscaler={} render_extent={} output_extent={} \
-             rt_tier_hist={}/{}/{}/{} rt_tier_warmup={}",
+             rt_tier_hist={}/{}/{}/{} rt_tier_warmup={} \
+             skin_bones_live={}/{} skin_bones_dirty={}/{} \
+             skin_spill_budget={} skin_spill_no_span={} skin_copy_bytes={}",
             bench_mode,
             bench_mode.gate_label(),
             bench_mode.dt_label(),
@@ -448,6 +450,18 @@ impl App {
             self.bench.rt_tier_hist[2],
             self.bench.rt_tier_hist[3],
             BENCH_RT_TIER_WARMUP_FRAMES,
+            // BPP-TEL-001…003 — appended (#3629 rule). `bound/reserved`
+            // bones: `1 − bound/reserved` is the padding fraction over the
+            // live skinned entities and over the spans the frame's staging
+            // copy moved. The spill counters are `skin=`'s `S` split by
+            // cause; `skin_copy_bytes` is the sum of the copy regions.
+            stats.skin_bound_bones_live,
+            stats.skin_reserved_bones_live,
+            stats.skin_bound_bones_dirty,
+            stats.skin_reserved_bones_dirty,
+            stats.skin_pool_overflow_budget,
+            stats.skin_pool_overflow_no_span,
+            stats.skin_bone_world_copy_bytes,
         );
         if let Some(line) = rt_integrity_line {
             println!("{line}");
@@ -837,6 +851,32 @@ impl App {
             stats.skin_pool_live = self.skin_slot_pool.live_slot_count();
             stats.skin_pool_max = self.skin_slot_pool.max_slot();
             stats.skin_pool_overflow_attempts = self.skin_slot_pool.overflow_attempt_count();
+            // Bone-palette packing PRD, BPP-TEL-001…003: what the palette
+            // reserves against what skinned entities bind, split live /
+            // copied this frame, and the spills by cause. This refresh runs
+            // before the frame's draw, so the copy figures are the previous
+            // frame's, read together with the pool state that frame drew from.
+            stats.skin_pool_overflow_budget = self
+                .skin_slot_pool
+                .overflow_count(byroredux_core::ecs::resources::SkinSpillCause::BudgetExhausted);
+            stats.skin_pool_overflow_no_span = self
+                .skin_slot_pool
+                .overflow_count(byroredux_core::ecs::resources::SkinSpillCause::NoFreeSpan);
+            stats.skin_bound_bones_live = self.skin_slot_pool.live_bound_bones();
+            stats.skin_reserved_bones_live = self.skin_slot_pool.live_reserved_bones();
+            let (mut bound_dirty, mut reserved_dirty, mut copy_bytes) = (0u32, 0u32, 0u64);
+            if let Some(ref ctx) = self.renderer {
+                for (start, _end) in ctx.bone_world_copy_ranges() {
+                    if let Some((bound, reserved)) = self.skin_slot_pool.span_at(start) {
+                        bound_dirty += bound;
+                        reserved_dirty += reserved;
+                    }
+                }
+                copy_bytes = ctx.bone_world_copy_bytes();
+            }
+            stats.skin_bound_bones_dirty = bound_dirty;
+            stats.skin_reserved_bones_dirty = reserved_dirty;
+            stats.skin_bone_world_copy_bytes = copy_bytes;
             // #2689 (SAFE-D8-01) — surface the AnimationClipRegistry's
             // permanently-stranded stub-slot count so the `stats` console
             // command makes the evict/reload leak observable.

@@ -64,6 +64,7 @@ impl VulkanContext {
         // is true: every live frame-in-flight buffer already holds
         // today's (unchanged) bone_world content, so the staging
         // memcpy + device copy would just rewrite identical bytes.
+        self.skin.bone_world_copy_frame = None;
         if !skip_skin_gpu_refresh {
             let dirty_slot_offsets = pose_dirty
                 .iter()
@@ -71,6 +72,7 @@ impl VulkanContext {
             self.scene_buffers
                 .upload_bone_worlds(&self.device, frame, bone_world, dirty_slot_offsets)
                 .unwrap_or_else(|e| log::warn!("Failed to upload bone_world: {e}"));
+            self.skin.bone_world_copy_frame = Some(frame);
         }
 
         // #3676 — the timestamp begins before the first transfer command in

@@ -119,6 +119,8 @@ pub(super) fn build_skinned_palettes(
             continue;
         };
         skin_offsets.insert(entity, slot * (MAX_BONES_PER_MESH as u32));
+        // BPP-TEL-001 — the padding telemetry's numerator.
+        pool.set_bound_bones(entity, skin.bones.len());
 
         if cfg!(debug_assertions) && frame_count >= 60 {
             let mut dropout_count: u32 = 0;

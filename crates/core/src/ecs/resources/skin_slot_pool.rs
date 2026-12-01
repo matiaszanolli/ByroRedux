@@ -25,9 +25,24 @@
 //! `FrameInputs.pose_dirty` stay Fx-hashed on the renderer side too.
 //! Pinned by `skin_slot_pool_maps_are_not_siphash`.
 
+use crate::ecs::components::MAX_BONES_PER_MESH;
 use crate::ecs::resource::Resource;
 use crate::ecs::storage::EntityId;
 use rustc_hash::{FxHashMap, FxHashSet};
+
+/// Why [`SkinSlotPool::allocate`] returned `None` (bone-palette packing PRD,
+/// BPP-TEL-002). The two causes call for different fixes: a spent budget
+/// needs more bones or fewer bound ones, a fragmented pool needs a better
+/// allocator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkinSpillCause {
+    /// Every bone of the palette budget is assigned.
+    BudgetExhausted,
+    /// The budget has room but no free span is long enough. Unreachable
+    /// while every span is one `MAX_BONES_PER_MESH` slot (a free slot always
+    /// fits); the size-class allocator can report it.
+    NoFreeSpan,
+}
 
 /// Per-entity persistent slot pool for the GPU bone-palette
 /// (`bone_world` + `bind_inverses`) SSBOs.
@@ -127,6 +142,15 @@ pub struct SkinSlotPool {
     /// future loop wanting per-frame distinct demand must track a
     /// separate frame-reset `HashSet<EntityId>` high-water.
     overflow_attempt_count: u32,
+    /// `overflow_attempt_count` split by [`SkinSpillCause`], indexed
+    /// `[BudgetExhausted, NoFreeSpan]`. Always sums to
+    /// `overflow_attempt_count`. BPP-TEL-002.
+    overflow_by_cause: [u32; 2],
+    /// Bones each resident entity binds (`SkinnedMesh::bones.len()`),
+    /// indexed by slot ID; `0` for slot 0, a free slot, or a slot whose
+    /// entity has not reported yet. Set by [`Self::set_bound_bones`],
+    /// cleared by [`Self::sweep`]. Feeds the padding telemetry (BPP-TEL-001).
+    slot_bound_bones: Vec<u16>,
 }
 
 impl SkinSlotPool {
@@ -149,6 +173,8 @@ impl SkinSlotPool {
             pose_dirty: FxHashSet::default(),
             rollback_pose_hash: FxHashMap::default(),
             overflow_attempt_count: 0,
+            overflow_by_cause: [0; 2],
+            slot_bound_bones: vec![0; max_skinned as usize + 1],
         }
     }
 
@@ -172,6 +198,9 @@ impl SkinSlotPool {
             s
         } else {
             self.overflow_attempt_count = self.overflow_attempt_count.saturating_add(1);
+            // Fixed-stride spans: the pool is full exactly when the budget
+            // is spent. The size-class allocator picks the cause itself.
+            self.record_spill(SkinSpillCause::BudgetExhausted);
             if !self.overflow_warned {
                 self.overflow_warned = true;
                 log::warn!(
@@ -215,6 +244,58 @@ impl SkinSlotPool {
     /// next `MAX_TOTAL_BONES` bump needs to go.
     pub fn overflow_attempt_count(&self) -> u32 {
         self.overflow_attempt_count
+    }
+
+    fn record_spill(&mut self, cause: SkinSpillCause) {
+        let i = cause as usize;
+        self.overflow_by_cause[i] = self.overflow_by_cause[i].saturating_add(1);
+    }
+
+    /// `overflow_attempt_count` for one cause. The causes sum to the total.
+    pub fn overflow_count(&self, cause: SkinSpillCause) -> u32 {
+        self.overflow_by_cause[cause as usize]
+    }
+
+    /// Bones the span of every resident entity reserves. Every span is one
+    /// `MAX_BONES_PER_MESH` slot until the packed layout lands
+    /// (bone-palette packing PRD, Phase 3).
+    pub const fn span_len(&self) -> u32 {
+        MAX_BONES_PER_MESH as u32
+    }
+
+    /// Record how many bones `entity` binds. Ignored for an entity without a
+    /// slot, so call it after [`Self::allocate`].
+    pub fn set_bound_bones(&mut self, entity: EntityId, bones: usize) {
+        if let Some(&slot) = self.entity_to_slot.get(&entity) {
+            self.slot_bound_bones[slot as usize] = bones.min(u16::MAX as usize) as u16;
+        }
+    }
+
+    /// Σ bound bones over the resident entities (BPP-TEL-001).
+    pub fn live_bound_bones(&self) -> u32 {
+        self.entity_to_slot
+            .values()
+            .map(|&slot| u32::from(self.slot_bound_bones[slot as usize]))
+            .sum()
+    }
+
+    /// Σ reserved bones (span lengths) over the resident entities.
+    pub fn live_reserved_bones(&self) -> u32 {
+        self.live_slot_count() * self.span_len()
+    }
+
+    /// `(bound, reserved)` bones of the span that starts at palette index
+    /// `base`, or `None` when no slot starts there. A slot that was freed but
+    /// is still being copied into another frame-in-flight buffer reports its
+    /// full reserved length and zero bound bones.
+    pub fn span_at(&self, base: u32) -> Option<(u32, u32)> {
+        let stride = self.span_len();
+        if !base.is_multiple_of(stride) {
+            return None;
+        }
+        let slot = (base / stride) as usize;
+        let bound = *self.slot_bound_bones.get(slot)?;
+        Some((u32::from(bound), stride))
     }
 
     /// Number of allocatable slots currently in use (excludes slot 0).
@@ -296,6 +377,7 @@ impl SkinSlotPool {
             .collect();
         for entity in doomed {
             if let Some(slot) = self.entity_to_slot.remove(&entity) {
+                self.slot_bound_bones[slot as usize] = 0;
                 self.free_list.push(slot);
                 freed.push(slot);
             }
@@ -454,7 +536,8 @@ impl Resource for SkinSlotPool {}
 
 #[cfg(test)]
 mod skin_slot_pool_tests {
-    use super::SkinSlotPool;
+    use super::{SkinSlotPool, SkinSpillCause};
+    use crate::ecs::components::MAX_BONES_PER_MESH;
 
     #[test]
     fn allocates_monotonically_then_recycles() {
@@ -1075,6 +1158,63 @@ mod skin_slot_pool_tests {
             "committed baseline from a successful frame must survive an \
              unrelated later rollback call"
         );
+    }
+
+    #[test]
+    fn live_bound_bones_sum_over_resident_entities() {
+        let mut pool = SkinSlotPool::new(8);
+        let a = pool.allocate(10, 1).unwrap();
+        let b = pool.allocate(11, 1).unwrap();
+        assert_ne!(a, b);
+        pool.set_bound_bones(10, 40);
+        pool.set_bound_bones(11, 2);
+        assert_eq!(pool.live_bound_bones(), 42);
+        assert_eq!(pool.live_reserved_bones(), 2 * MAX_BONES_PER_MESH as u32);
+    }
+
+    #[test]
+    fn set_bound_bones_ignores_an_entity_without_a_slot() {
+        let mut pool = SkinSlotPool::new(1);
+        pool.allocate(10, 1).unwrap();
+        assert!(pool.allocate(11, 1).is_none());
+        pool.set_bound_bones(11, 99);
+        assert_eq!(pool.live_bound_bones(), 0);
+    }
+
+    #[test]
+    fn sweep_clears_the_freed_slots_bound_bones() {
+        let mut pool = SkinSlotPool::new(4);
+        let slot = pool.allocate(10, 1).unwrap();
+        pool.set_bound_bones(10, 30);
+        let base = slot * MAX_BONES_PER_MESH as u32;
+        assert_eq!(pool.span_at(base), Some((30, MAX_BONES_PER_MESH as u32)));
+        pool.sweep(10, 3);
+        assert_eq!(pool.live_bound_bones(), 0);
+        // The slot is still copied into the other frame-in-flight buffer:
+        // reserved stays, bound is zero.
+        assert_eq!(pool.span_at(base), Some((0, MAX_BONES_PER_MESH as u32)));
+    }
+
+    #[test]
+    fn span_at_requires_a_slot_boundary_inside_the_pool() {
+        let mut pool = SkinSlotPool::new(2);
+        let slot = pool.allocate(10, 1).unwrap();
+        pool.set_bound_bones(10, 7);
+        let stride = MAX_BONES_PER_MESH as u32;
+        assert_eq!(pool.span_at(slot * stride), Some((7, stride)));
+        assert_eq!(pool.span_at(slot * stride + 1), None);
+        assert_eq!(pool.span_at(3 * stride), None, "past the last slot");
+    }
+
+    #[test]
+    fn a_full_pool_reports_its_spills_as_budget_exhausted() {
+        let mut pool = SkinSlotPool::new(1);
+        pool.allocate(10, 1).unwrap();
+        assert!(pool.allocate(11, 1).is_none());
+        assert!(pool.allocate(11, 2).is_none());
+        assert_eq!(pool.overflow_count(SkinSpillCause::BudgetExhausted), 2);
+        assert_eq!(pool.overflow_count(SkinSpillCause::NoFreeSpan), 0);
+        assert_eq!(pool.overflow_attempt_count(), 2);
     }
 }
 

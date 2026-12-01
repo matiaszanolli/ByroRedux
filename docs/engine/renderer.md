@@ -437,7 +437,7 @@ length:
 | 8 | Palette dispatch planning | Ranges `skin_palette.comp` recomputes | First-sight ranges are `slot × 144 … (slot + 1) × 144` (`vulkan/context/dispatch_skin_and_cluster.rs`) |
 | 9 | Shader bone-index clamp | Keeps a bad index inside the entity's range | `min(index, MAX_BONES_PER_MESH − 1)` in `triangle.vert`, `skin_vertices.comp` and `include/ray_hit.glsl`. It stays inside the entity's own range only because every range is 144 long |
 | 10 | Per-draw palette base | Tells shaders where the range starts | `GpuInstance::bone_offset` (160 B struct, free lanes `_reserved2a..c`) and the 32 B skin push-constant block (`scene_buffer/gpu_types.rs`, `skin_vertices.comp`) |
-| 11 | Telemetry | What a run reports | Slot counts only: `skin=L/M+S` and `skin_pool_live/max/overflow_attempts`. No stat reports bytes copied |
+| 11 | Telemetry | What a run reports | `skin=L/M+S` and `skin_pool_live/max/overflow_attempts` count slots. The `bench:` line also carries `skin_bones_live=bound/reserved` and `skin_bones_dirty=bound/reserved` (padding is `1 − bound/reserved`; *dirty* is the spans the frame's staging copy moved), `skin_spill_budget` / `skin_spill_no_span` (the spills by cause) and `skin_copy_bytes` (the sum of the staging copy's regions, not the flush envelope `bone_input_upload_bytes`). `DebugStats` holds the same figures |
 | 12 | Mitsuba export | Offline palette clamp | `MAX_BONES_PER_MESH − 1` (`byroredux/src/cornell/mitsuba_export.rs`) |
 
 **Memory.** Eight bone-sized allocations of ≈ 12.6 MB each, ≈ 100.6 MB in
