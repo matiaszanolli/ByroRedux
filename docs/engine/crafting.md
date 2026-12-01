@@ -240,7 +240,8 @@ disposition, the winning plugin, and the reason for every unsupported or
 invalid one: unknown required fields, absent references, NULL categories,
 placement recipes, recipes that need an unmodeled condition (CRFT-DATA-003,
 CRFT-DATA-004, CRFT-DATA-008). It is built from the translator's output, so it
-cannot disagree with what runs.
+cannot disagree with what runs. The dispositions of script entry points
+are the corpus's [§9](crafting-corpus.md#9-script-entry-points).
 
 ## 13. Requirement map
 

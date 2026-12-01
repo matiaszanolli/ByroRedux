@@ -239,7 +239,7 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | FO4 modification station link, swap and removal (CRFT-TXN-006) | Filed | [#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665); mods author no workbench keyword ([§5](#5-fallout-4-starfield-and-fallout-76)) |
 | Per-title reward payloads and batch rules (CRFT-TXN-007) | Partly settled | [§6](#6-per-title-reward-table); the rest: [#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666) |
 | Starfield reachable bench and the research-gated equipment recipe | Filed | [#7667](https://github.com/matiaszanolli/ByroRedux/issues/7667) |
-| Script entry points for preflight (CRFT-DATA-008) | Filed | [#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668) |
+| Script entry points for preflight (CRFT-DATA-008) | Settled | [§9](#9-script-entry-points); the Starfield row stays a verify item (no readable source) ([#7668](https://github.com/matiaszanolli/ByroRedux/issues/7668)) |
 | FO76 recipe sub-record meanings | Filed | [#7669](https://github.com/matiaszanolli/ByroRedux/issues/7669): pin xEdit's Fallout 76 definitions |
 | CRAFT framework paths (Q2) | Filed | [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670), [§8](#8-the-craft-framework-q2) |
 
@@ -259,7 +259,36 @@ dialogue and script paths are not inventoried.
 The paths CRAFT needs are [#7670](https://github.com/matiaszanolli/ByroRedux/issues/7670); as Q2
 requires, wave 2 ships without it.
 
-## 9. Reproduce
+## 9. Script entry points
+
+The ways a script reaches crafting, per title, for preflight's crafting
+section (CRFT-DATA-008). Each is sourced to the wiki that documents it and
+matched to what the runtime hosts today. **Hosted** means a handler answers it;
+**partly** says what is missing. The proposed disposition uses the PRD's terms:
+*supported* (runs as the author wrote it), *unsupported* (the mod needs porting
+or a later phase), and, for an extender function, *extender* (the engine runs
+no extender binary, LMC-NG-001; a mod that calls it is reported against the
+[extender catalog](extender-catalog.md)).
+
+| Title | Entry point | Author-facing behavior and source | Hosted? | Proposed disposition |
+|---|---|---|---|---|
+| FNV | `ShowRecipeMenu <category>` (alias `Craft`) | Opens the recipe menu from an actor or activator ([GECK](https://geckwiki.com/index.php?title=ShowRecipeMenu)) | **Partly.** `obscript_more/actions.rs:217-224` queues the request (menu code 1077); `systems/script_requests.rs:403` only logs it, so no recipe page opens | Unsupported until Phase 1 wires the category (CRFT-GATE-001) |
+| FNV | Lutana recipe functions (22, e.g. `GetFormRecipes`, `AddRecipeInputForm`, `SetRecipeRequiredSkillLevel`) | Read and edit `RCPE` data at runtime ([GECK wiki](https://geckwiki.com/index.php?title=GetFormRecipes), origin `LU`) | No; no row in the extender catalog | Extender |
+| FNV | JIP `GetRecipeMenuCategory`, `GetRecipeMenuSelection` | Read the open recipe menu's category and highlighted recipe ([GECK wiki](https://geckwiki.com/index.php?title=GetRecipeMenuCategory), origin `JIP`) | No; no row in the extender catalog | Extender |
+| FO3 | Workbench `OnActivate` / `GameMode` script: `ShowMessage`, `GetButtonPressed`, `GetHasNote`, `GetItemCount`, `RemoveItem`, `AddItemHealthPercent`, `ModPCMiscStat`, `PlaySound`, `AddAchievement` ([corpus §4](#4-fallout-3-the-workbench-is-a-script)) | The vanilla workbench; every command is GECK1 ([GECK](https://geckwiki.com/index.php?title=AddItemHealthPercent)) | **Hosted.** `ShowMessage`: `obscript_effects/presentation.rs:175`; `GetButtonPressed`: `messages.rs`; notes: `obscript_state.rs`; `RemoveItem` / `AddItem`: `fragment/effects/inventory.rs`; `AddItemHealthPercent`: `obscript_more/actions.rs:166` (argument ×100, a fraction as the GECK says); `ModPCMiscStat`: `challenges.rs`; `PlaySound`: `obscript_actions.rs`; `AddAchievement`: `registration.rs` | Supported through the VM; the transaction takes it over in Phase 2 (CRFT-DATA-007) |
+| FO3 / FNV | `RewardXP`, `ModPCSkill` | Experience and skill rewards a mod script may add (GECK1: [RewardXP](https://geckwiki.com/index.php?title=RewardXP), [ModPCSkill](https://geckwiki.com/index.php?title=ModPCSkill)) | `RewardXP` hosted (`docs/engine/scripting.md`). `ModPCSkill`: only the Oblivion skill-use path (`oblivion_skill_use.rs`) was found, not shown for FO3 or FNV | Supported (`RewardXP`); unsupported until checked (`ModPCSkill`) |
+| Skyrim | `OnStoryCraftItem(akBench, akLocation, akCreatedItem)`, the Story Manager `Craft Item` event | A quest starts when the player crafts; event data is the actor, bench, bench location and created base object ([CK Craft Item](https://ck.uesp.net/wiki/Craft_Item), [CK event](https://ck.uesp.net/wiki/OnStoryCraftItem_-_Quest)) | **Partly.** `systems/story_events.rs:342` raises it with the bench (R1) and location; the created item is not carried, as the event slots have none | Supported for quests that read the bench; unsupported for ones that read `akCreatedItem` |
+| Skyrim | SKSE `ConstructibleObject` natives (`Get/SetNthIngredient`, `Get/SetResult`, `Get/SetWorkbenchKeyword`, and the quantity forms) | Read and edit a `COBJ` at runtime ([CK, SKSE member pages](https://ck.uesp.net/wiki/SetResult_-_ConstructibleObject)); the vanilla `ConstructibleObject` script has no members ([CK](https://ck.uesp.net/wiki/ConstructibleObject_Script)) | No; no row in the extender catalog | Extender |
+| FO4 | `OnPlayerUseWorkBench(akWorkBench)` on the player | Event sent when the player uses a workbench ([FO4 CK](https://falloutck.uesp.net/wiki/OnPlayerUseWorkBench_-_Actor)); forum reports say it needs the remote-event form and is unreliable, so its behavior is **Phase 0: verify** | No; the name appears nowhere in the runtime | Unsupported |
+| FO4 | F4SE `ConstructibleObject` natives (`Get/SetConstructibleComponents`, `Get/SetCreatedObject`, `Get/SetCreatedCount`, `Get/SetPriority`, `Get/SetWorkbenchKeyword`) | Read and edit a `COBJ` at runtime ([FO4 CK, F4SE member pages](https://falloutck.uesp.net/wiki/SetCreatedObject_-_ConstructibleObject)) | No; no row in the extender catalog | Extender |
+| Starfield | Script crafting events and natives | No readable source: the Starfield Creation Kit's script reference was not available to this pass, and a search found no Starfield documentation for them | Not checked | **Phase 0: verify**; a recipe with no script entry is unaffected |
+
+Notes. The recipe, bench and stat commands a mod script uses are the ObScript
+VM's (M47.3); this table lists only the ones that reach crafting. A function
+that no row in the extender catalog covers is reported "extender" until the
+catalog gains the row (LMC-SCR-004); that is a Phase 1 choice, not made here.
+
+## 10. Reproduce
 
 ```bash
 python3 scripts/crafting-census.py all         # every title, ~15 s
