@@ -15,6 +15,10 @@ fn register_combat_damage_system(scheduler: &mut Scheduler) {
     register_damage_pass(scheduler);
     // PERK-HOOK-004 — a VATS sequence is settled once the funnel has resolved its hits (Player Kill AP Reward).
     scheduler.add_exclusive(Stage::Update, crate::systems::vats::vats_sequence_end_system);
+    // #7678 — the struck actor answers the hit: it turns on its attacker, or a Cowardly one runs. After
+    // the damage pass, which judges the strike's crime before the victim is fighting back (arming the
+    // victim first would make the first blow self-defence); before `event_cleanup_system` drains the hit.
+    scheduler.add_exclusive(Stage::Update, crate::systems::faction_hostility::provocation_system);
 }
 
 fn register_damage_pass(scheduler: &mut Scheduler) {

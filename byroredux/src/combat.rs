@@ -2655,6 +2655,42 @@ mod tests {
         assert_eq!(world.resource::<ObScriptLedger>().crime_gold, 0, "an NPC's strike");
     }
 
+    /// #7678 — the player strikes a bystander. The first blow is judged a crime *before* the victim is
+    /// fighting back (`provocation_system` runs after the damage pass), so it is charged as assault; the
+    /// victim then turns on the player, and a killing blow on someone fighting the player is self-defence
+    /// ("a hostile victim is self-defence, which is not a crime", `crime.rs`), not a murder. A victim that
+    /// never answers keeps the old outcome: assault, then murder.
+    #[test]
+    fn a_struck_bystander_fights_back_after_the_first_blow_is_charged() {
+        use crate::systems::faction_hostility::provocation_system;
+        use byroredux_core::character::CrimeModel;
+        use byroredux_scripting::obscript_ledger::ObScriptLedger;
+        let model = CrimeModel::OBLIVION;
+        let gold = |world: &World| world.resource::<ObScriptLedger>().crime_gold;
+
+        // Health 15, blows of 10: the second one kills.
+        let (world, player, victim) = crime_strike_fixture(15.0, 10.0);
+        combat_damage_system(&world, 0.0);
+        assert_eq!(gold(&world), model.attack_gold, "the first blow is an assault, judged before the victim reacts");
+        assert!(world.get::<byroredux_scripting::AiCombatState>(victim).is_none(), "the damage pass arms nothing itself");
+        provocation_system(&world, 0.0);
+        assert_eq!(
+            world.get::<byroredux_scripting::AiCombatState>(victim).map(|state| state.target),
+            Some(player),
+            "the struck bystander turns on the player"
+        );
+        combat_damage_system(&world, 0.0);
+        assert!(world.has::<Dead>(victim), "the second blow kills");
+        assert_eq!(gold(&world), model.attack_gold, "killing someone who is fighting you is self-defence, not murder");
+
+        // The contrast: with no answer from the victim the same two blows are an assault and a murder.
+        let (world, _player, victim) = crime_strike_fixture(15.0, 10.0);
+        combat_damage_system(&world, 0.0);
+        combat_damage_system(&world, 0.0);
+        assert!(world.has::<Dead>(victim));
+        assert_eq!(gold(&world), model.attack_gold + model.murder_gold);
+    }
+
     /// M47.2 — a strike carries the damage the aggressor's perks compose:
     /// vanilla FalloutNV `BloodyMess` (hook 0, ×1.05) at rank 1 turns an
     /// 18-damage weapon into 18.9, and an actor without the perk is

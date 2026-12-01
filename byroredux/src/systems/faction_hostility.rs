@@ -53,8 +53,13 @@
 //!   `iCombatTargetLostRemoveSearchCount` counts searches, and the search
 //!   behaviour itself is not modelled). A script's `StartCombat` is never
 //!   dropped this way; `StopCombat` ends it.
+//! - **A landed hit starts combat** (#7678, [`provocation_system`]). The
+//!   struck actor turns on its attacker whatever the faction standing, as
+//!   an ambient engagement, so the retaliation ends on the same lost-contact
+//!   rule; a Cowardly one runs instead. Friends and allies, the unconscious,
+//!   restrained, ghosts and actors already fighting are left as they are.
 
-use byroredux_core::ecs::components::{AmbushBehavior, Dead, FactionRanks, GlobalTransform};
+use byroredux_core::ecs::components::{ActorVitals, AmbushBehavior, Dead, FactionRanks, GlobalTransform};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::Component;
 use byroredux_core::ecs::{EntityId, World};
@@ -238,9 +243,23 @@ pub(crate) fn actor_would_attack(world: &World, perceiver: EntityId, target: Ent
     if matches!(disposition.aggression, Aggression::Rated(_)) {
         return rated_attack(world, perceiver, target).unwrap_or(false);
     }
-    let Some(identity) = world.try_resource::<LoadOrderIdentity>() else {
+    let (Some(from), Some(to)) = (
+        world.get::<GlobalTransform>(perceiver).map(|t| t.translation),
+        world.get::<GlobalTransform>(target).map(|t| t.translation),
+    ) else {
         return false;
     };
+    let Some(standing) = standing_between(world, perceiver, target) else {
+        return false;
+    };
+    attacks(&disposition, standing, from.distance(to))
+}
+
+/// How `perceiver`'s factions regard `target`'s, with the script overrides and the load order's
+/// authored relations applied ([`standing`]). `None` without a load-order identity to name the
+/// factions by.
+fn standing_between(world: &World, perceiver: EntityId, target: EntityId) -> Option<Standing> {
+    let identity = world.try_resource::<LoadOrderIdentity>()?;
     let factions = |entity: EntityId| -> Vec<FormRef> {
         world
             .get::<FactionRanks>(entity)
@@ -252,14 +271,7 @@ pub(crate) fn actor_would_attack(world: &World, perceiver: EntityId, target: Ent
         .try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
         .map(|resolver| resolver.faction_relationships())
         .unwrap_or_default();
-    let (Some(from), Some(to)) = (
-        world.get::<GlobalTransform>(perceiver).map(|t| t.translation),
-        world.get::<GlobalTransform>(target).map(|t| t.translation),
-    ) else {
-        return false;
-    };
-    let standing = standing(&factions(perceiver), &factions(target), &overrides, &catalog);
-    attacks(&disposition, standing, from.distance(to))
+    Some(standing(&factions(perceiver), &factions(target), &overrides, &catalog))
 }
 
 /// How a perceiver's factions, taken together, treat a target's.
@@ -313,6 +325,93 @@ pub(crate) fn attacks(disposition: &ActorAiData, standing: Standing, distance: f
         // no combat here.
         Aggression::Rated(_) => false,
     }
+}
+
+/// What a landed hit does to its victim ([`provoke`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Provocation {
+    /// Nothing: the victim cannot or should not react to this attacker.
+    Ignored,
+    /// The victim turns on its attacker.
+    Fights,
+    /// A Cowardly victim runs from its attacker.
+    Flees,
+}
+
+/// #7678 — the actor a hit lands on answers it. The hostility pass only ever started a fight from
+/// faction standing and aggression, so an NPC the player struck stood where it was and was struck
+/// again until it died; `crime` already rests on the original turning the victim hostile (a hostile
+/// victim is self-defence, "not a crime"). Runs each frame over the frame's [`HitEvent`]s, and must
+/// run **after** `combat_damage_system`: that system judges whether the strike was a crime *before*
+/// the victim is fighting back, so arming it first would turn the first blow into self-defence.
+pub(crate) fn provocation_system(world: &World, _dt: f32) {
+    let hits: Vec<(EntityId, EntityId)> = world
+        .query::<byroredux_scripting::HitEvent>()
+        .map(|events| {
+            events
+                .iter()
+                // A hit that deals nothing (a harmless launch) is no attack.
+                .filter(|(_, event)| event.damage > 0.0)
+                .map(|(victim, event)| (victim, event.aggressor))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (victim, aggressor) in hits {
+        provoke(world, victim, aggressor);
+    }
+}
+
+/// Answer one landed hit by `aggressor` on `victim`.
+///
+/// The victim answers only if it is an actor that can enter combat (one with AI data), is not
+/// already fighting (a fight is not retargeted, so a victim struck from two sides does not flicker
+/// between them), and is neither dead, a ghost ("will not enter combat", CS / GECK *SetGhost*), nor
+/// incapacitated. An unconscious actor "does not turn hostile when attacked, but does once conscious
+/// again" (CK *SetUnconscious*); a restrained one is held out of combat the same way. The aggressor
+/// must be a living actor, so a mine, a trap or a dead shooter's last arrow provokes nothing.
+///
+/// A victim whose factions are Friend or Ally to the aggressor is left alone: the original's
+/// tolerance for friendly hits is not documented here, and without one a companion caught in the
+/// player's splash would turn on them.
+///
+/// Then: Cowardly victims "NEVER engage in combat under any circumstances" (CK / GECK "AI Data"),
+/// and run from the attacker (engine policy for what they do instead); everyone else fights, as
+/// an *ambient* engagement, so the fight ends once the victim has lost sight of its attacker for the
+/// grace period and its package resumes (`disengage_lost_contact`), rather than chasing forever.
+pub(crate) fn provoke(world: &World, victim: EntityId, aggressor: EntityId) -> Provocation {
+    if victim == aggressor {
+        return Provocation::Ignored;
+    }
+    let Some(disposition) = world.get::<CombatDisposition>(victim).map(|d| d.0) else {
+        return Provocation::Ignored;
+    };
+    if world.has::<Dead>(victim)
+        || world.has::<AiCombatState>(victim)
+        || byroredux_scripting::is_ghost(world, victim)
+        || byroredux_scripting::is_incapacitated(world, victim)
+        || world
+            .get::<byroredux_scripting::ActorControlState>(victim)
+            .is_some_and(|state| state.restrained)
+    {
+        return Provocation::Ignored;
+    }
+    let player = crate::systems::PlayerEntity::get(world);
+    let living_actor = (player == Some(aggressor) || world.has::<ActorVitals>(aggressor)) && !world.has::<Dead>(aggressor);
+    if !living_actor || standing_between(world, victim, aggressor) == Some(Standing::Friendly) {
+        return Provocation::Ignored;
+    }
+    if disposition.confidence == Confidence::Cowardly {
+        super::flee::begin_flight(world, victim, aggressor);
+        return Provocation::Flees;
+    }
+    if let Some(mut states) = world.query_mut::<AiCombatState>() {
+        states.insert(victim, AiCombatState { target: aggressor, attack_cooldown_remaining: 0.0 });
+    }
+    // The marker `disengage_lost_contact` ages (#4816), in its own scope: no two guards overlap.
+    if let Some(mut engagements) = world.query_mut::<AmbientEngagement>() {
+        engagements.insert(victim, AmbientEngagement { target: aggressor, out_of_contact_secs: 0.0 });
+    }
+    Provocation::Fights
 }
 
 /// One actor as the evaluation sees it.
@@ -1396,5 +1495,164 @@ mod tests {
         let mut system = make_faction_hostility_system();
         system(&world, EVALUATION_PERIOD_SECS);
         assert!(world.get::<AiCombatState>(a).is_none());
+    }
+
+    /// A victim and an attacker standing 50 apart. Neither is hostile to the other by the ambient
+    /// rules (both unaggressive, no relation), so any fight is the hit's doing. The attacker is a
+    /// living actor (it has vitals), as an NPC striker is.
+    fn bystanders(victim_ai: ActorAiData) -> (World, EntityId, EntityId) {
+        let mut world = fixture();
+        world.register::<Dead>();
+        world.register::<ActorVitals>();
+        world.register::<byroredux_scripting::ActorControlState>();
+        world.register::<byroredux_scripting::AiSuspended>();
+        world.register::<super::super::flee::FleeState>();
+        let calm = disposition(Aggression::Unaggressive);
+        let victim = spawn_actor(&mut world, Vec3::ZERO, GUARDS, Some(victim_ai));
+        let attacker = spawn_actor(&mut world, Vec3::X * 50.0, BANDITS, Some(calm));
+        world.insert(attacker, ActorVitals { health: 100 });
+        (world, victim, attacker)
+    }
+
+    fn hit(aggressor: EntityId, damage: f32) -> byroredux_scripting::HitEvent {
+        byroredux_scripting::HitEvent {
+            aggressor,
+            source: aggressor,
+            projectile: 0,
+            damage,
+            physical: None,
+            power_attack: false,
+            sneak_attack: false,
+            bash_attack: false,
+            blocked: false,
+            arrow: false,
+            ignores_resistance: false,
+        }
+    }
+
+    /// #7678 — an actor struck by someone the ambient rules do not make it fight turns on them, as an
+    /// ambient engagement, so the fight ends once it has lost sight of its attacker for the grace
+    /// period (and its package resumes) rather than chasing for ever.
+    #[test]
+    fn a_struck_bystander_turns_on_its_attacker_and_gives_up_when_it_loses_sight() {
+        let (world, victim, attacker) = bystanders(disposition(Aggression::Unaggressive));
+        assert!(!actor_would_attack(&world, victim, attacker), "the premise: no ambient hostility");
+        run_once(&world);
+        assert!(world.get::<AiCombatState>(victim).is_none(), "and the hostility pass starts nothing");
+
+        assert_eq!(provoke(&world, victim, attacker), Provocation::Fights);
+        assert_eq!(world.get::<AiCombatState>(victim).map(|s| s.target), Some(attacker));
+        assert_eq!(world.get::<AmbientEngagement>(victim).map(|e| e.target), Some(attacker));
+
+        move_to(&world, attacker, Vec3::X * 1.0e6);
+        let evaluations = (DISENGAGE_GRACE_SECS / EVALUATION_PERIOD_SECS) as usize;
+        let mut system = make_faction_hostility_system();
+        for _ in 0..evaluations {
+            system(&world, EVALUATION_PERIOD_SECS);
+        }
+        assert!(world.get::<AiCombatState>(victim).is_none(), "a grace period out of sight ends the retaliation");
+    }
+
+    /// #7678 — a Cowardly victim "NEVER engages in combat" (CK / GECK AI Data): it runs from its attacker.
+    #[test]
+    fn a_struck_coward_runs_instead_of_fighting() {
+        let coward = ActorAiData { confidence: Confidence::Cowardly, ..disposition(Aggression::Unaggressive) };
+        let (world, victim, attacker) = bystanders(coward);
+        assert_eq!(provoke(&world, victim, attacker), Provocation::Flees);
+        assert!(world.get::<AiCombatState>(victim).is_none(), "a coward never engages");
+        assert_eq!(world.get::<super::super::flee::FleeState>(victim).map(|s| s.threat), Some(attacker));
+        assert!(world.has::<byroredux_scripting::AiSuspended>(victim), "the flight owns the actor");
+        // And a second hit while it runs changes nothing: it is held out of the AI.
+        assert_eq!(provoke(&world, victim, attacker), Provocation::Ignored);
+    }
+
+    /// #7678 — the cases a hit must not provoke: the reaction needs a victim that can fight, not one
+    /// that already is, and an attacker that is a living actor it is not allied with.
+    #[test]
+    fn a_hit_provokes_nothing_it_should_not() {
+        let calm = disposition(Aggression::Unaggressive);
+        let none_armed = |world: &World, victim: EntityId| {
+            assert!(world.get::<AiCombatState>(victim).is_none(), "nothing may start a fight");
+            assert!(world.get::<AmbientEngagement>(victim).is_none());
+        };
+
+        // A hit on oneself.
+        let (world, victim, _) = bystanders(calm);
+        assert_eq!(provoke(&world, victim, victim), Provocation::Ignored);
+        none_armed(&world, victim);
+
+        // A victim with no AI data (the player, a creature without any) cannot enter combat.
+        let (mut world, _, attacker) = bystanders(calm);
+        let unstamped = spawn_actor(&mut world, Vec3::Y * 50.0, PLAYER_FACTION, None);
+        assert_eq!(provoke(&world, unstamped, attacker), Provocation::Ignored);
+        none_armed(&world, unstamped);
+
+        // A corpse, a ghost ("will not enter combat"), an unconscious or a restrained actor.
+        for state in ["dead", "ghost", "unconscious", "restrained"] {
+            let (world, victim, attacker) = bystanders(calm);
+            match state {
+                "dead" => {
+                    world.query_mut::<Dead>().unwrap().insert(victim, Dead);
+                }
+                "ghost" => {
+                    byroredux_scripting::update_actor_control(&world, victim, |s| s.ghost = true);
+                }
+                "unconscious" => {
+                    byroredux_scripting::update_actor_control(&world, victim, |s| s.set_unconscious(true));
+                }
+                _ => {
+                    byroredux_scripting::update_actor_control(&world, victim, |s| s.set_restrained(true));
+                }
+            }
+            assert_eq!(provoke(&world, victim, attacker), Provocation::Ignored, "{state} victim");
+            none_armed(&world, victim);
+        }
+
+        // Already fighting: not retargeted, so a victim struck from two sides does not flicker.
+        let (mut world, victim, attacker) = bystanders(calm);
+        let busy_with = world.spawn();
+        world
+            .query_mut::<AiCombatState>()
+            .unwrap()
+            .insert(victim, AiCombatState { target: busy_with, attack_cooldown_remaining: 0.0 });
+        assert_eq!(provoke(&world, victim, attacker), Provocation::Ignored);
+        assert_eq!(world.get::<AiCombatState>(victim).map(|s| s.target), Some(busy_with));
+
+        // An attacker that is not a living actor (a mine, a trap), or is dead (its last arrow).
+        let (mut world, victim, _) = bystanders(calm);
+        let mine = world.spawn();
+        assert_eq!(provoke(&world, victim, mine), Provocation::Ignored, "a mine is not an actor");
+        none_armed(&world, victim);
+        let (world, victim, attacker) = bystanders(calm);
+        world.query_mut::<Dead>().unwrap().insert(attacker, Dead);
+        assert_eq!(provoke(&world, victim, attacker), Provocation::Ignored, "a dead shooter");
+        none_armed(&world, victim);
+    }
+
+    /// #7678 — friends and allies are not provoked: a companion caught in the player's splash must not
+    /// turn on them.
+    #[test]
+    fn a_struck_ally_is_left_alone() {
+        let (world, victim, attacker) = bystanders(disposition(Aggression::Unaggressive));
+        world.resource_mut::<FactionRelations>().set_reaction(form(GUARDS), form(BANDITS), CombatReaction::Friend);
+        assert_eq!(provoke(&world, victim, attacker), Provocation::Ignored);
+        assert!(world.get::<AiCombatState>(victim).is_none());
+        // The same pair as enemies is provoked.
+        world.resource_mut::<FactionRelations>().set_reaction(form(GUARDS), form(BANDITS), CombatReaction::Enemy);
+        assert_eq!(provoke(&world, victim, attacker), Provocation::Fights);
+    }
+
+    /// #7678 — the system reads the frame's hits; a hit that deals nothing (a harmless launch) is no
+    /// attack.
+    #[test]
+    fn the_system_answers_a_hit_that_deals_damage_and_not_one_that_does_not() {
+        let (mut world, victim, attacker) = bystanders(disposition(Aggression::Unaggressive));
+        world.register::<byroredux_scripting::HitEvent>();
+        world.query_mut::<byroredux_scripting::HitEvent>().unwrap().insert(victim, hit(attacker, 0.0));
+        provocation_system(&world, 0.0);
+        assert!(world.get::<AiCombatState>(victim).is_none(), "a zero-damage hit provokes nothing");
+        world.query_mut::<byroredux_scripting::HitEvent>().unwrap().insert(victim, hit(attacker, 7.0));
+        provocation_system(&world, 0.0);
+        assert_eq!(world.get::<AiCombatState>(victim).map(|s| s.target), Some(attacker));
     }
 }

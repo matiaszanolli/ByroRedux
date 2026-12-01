@@ -101,18 +101,26 @@ fn start_flights(world: &World) {
             log::info!("ForceFlee: actor {actor} found no threat and stays");
             continue;
         };
-        if let Some(mut combat) = world.query_mut::<AiCombatState>() {
-            combat.remove(actor);
-        }
-        crate::npc_spawn::ai_package::clear_ambient_behavior(world, actor);
-        if let Some(mut flights) = world.query_mut::<FleeState>() {
-            flights.insert(actor, FleeState { threat, blocked: 0.0, headway: Headway::default() });
-        }
-        if let Some(mut held) = world.query_mut::<AiSuspended>() {
-            held.insert(actor, AiSuspended);
-        }
-        log::info!("ForceFlee: actor {actor} runs from {threat}");
+        begin_flight(world, actor, threat);
     }
+}
+
+/// Take `actor` out of the AI and set it running from `threat`: its fight and its package end, and
+/// [`run_flights`] walks it away until the threat is out of detection range, when the AI takes it
+/// back. The one place a flight starts, whether a `ForceFlee` found the threat or a hit named it
+/// (#7678, a Cowardly victim running from whoever struck it).
+pub(crate) fn begin_flight(world: &World, actor: EntityId, threat: EntityId) {
+    if let Some(mut combat) = world.query_mut::<AiCombatState>() {
+        combat.remove(actor);
+    }
+    crate::npc_spawn::ai_package::clear_ambient_behavior(world, actor);
+    if let Some(mut flights) = world.query_mut::<FleeState>() {
+        flights.insert(actor, FleeState { threat, blocked: 0.0, headway: Headway::default() });
+    }
+    if let Some(mut held) = world.query_mut::<AiSuspended>() {
+        held.insert(actor, AiSuspended);
+    }
+    log::info!("Flee: actor {actor} runs from {threat}");
 }
 
 /// The horizontal point `FLEE_LEG` away from `threat`, level with `at`.

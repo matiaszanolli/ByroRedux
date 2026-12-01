@@ -321,6 +321,37 @@ mod fragment_activation_order_tests {
         }
     }
 
+    /// #7678 — the victim of a landed hit turns on its attacker (`provocation_system`). It reads the
+    /// frame's `HitEvent`s, so it follows every producer and drains before `event_cleanup_system`; and it
+    /// must follow `combat_damage_system`, which judges a strike's crime *before* the victim is fighting
+    /// back (`player_strike_is_crime` treats a victim already fighting the player as self-defence), so a
+    /// provocation ahead of it would let the first blow on a bystander go uncharged.
+    #[test]
+    fn provocation_follows_the_damage_pass_and_precedes_the_hit_cleanup() {
+        let schedule = BuiltSchedule::new();
+        let provocation = schedule.position("provocation_system");
+        assert!(
+            schedule.position("combat_damage_system").runs_before(provocation),
+            "`provocation_system` must run after `combat_damage_system`, or the first blow is self-defence"
+        );
+        for producer in [
+            "pending_trap_hit_flush_system",
+            "projectile_flight_system",
+            "combat_input_system",
+            "make_npc_combat_ai_system",
+            "mine_system",
+        ] {
+            assert!(
+                schedule.position(producer).runs_before(provocation),
+                "`provocation_system` must run after the `HitEvent` producer `{producer}`"
+            );
+        }
+        assert!(
+            provocation.runs_before(schedule.position("event_cleanup_system")),
+            "`provocation_system` must read the hits before `event_cleanup_system` drains them"
+        );
+    }
+
     /// #7320 — a VATS shot's `HitEvent`s come from `vats_confirm`, which only the `vats.confirm` console
     /// command reaches. Console commands run in the debug server's drain, which
     /// `byroredux_debug_server::start` appends to Late after the whole schedule, so it runs after
