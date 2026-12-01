@@ -286,6 +286,46 @@ pub(crate) fn parse_dtl_name(path: &str) -> Option<(String, i32, i32, i32)> {
         .then(|| (world.to_owned(), level, qx, qy))
 }
 
+/// The `.dtl` files the ring draws from for worldspace `ws` (lower case), as sorted `(level, x, y, name)`:
+/// one per quad, without the leftover finer quads ([`drop_covered_dtl_quads`]).
+pub(crate) fn dtl_files_of<'a>(names: impl Iterator<Item = &'a str>, ws: &str) -> Vec<(i32, i32, i32, String)> {
+    let mut files: Vec<(i32, i32, i32, String)> = names
+        .filter_map(|name| parse_dtl_name(name).map(|(w, l, x, y)| (w, l, x, y, name.to_owned())))
+        .filter(|(w, ..)| w == ws)
+        .map(|(_, l, x, y, name)| (l, x, y, name))
+        .collect();
+    files.sort_unstable();
+    files.dedup_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2));
+    drop_covered_dtl_quads(&mut files);
+    files
+}
+
+/// Drop each quad whose every cell coarser quads cover (#7568). A `.dtl` ring has no level bands: every file
+/// it keeps is drawn, so two levels over the same ground draw a tree twice. Vanilla Fallout 3 does this in one
+/// worldspace, `dcworld09`: each of its 4 level-4 areas lies inside its level-8 files taken together (they
+/// are not aligned, so one level-4 area can span two), and all 163 level-4 records name a reference a level-8
+/// file also names, 158 within 1 unit of the same position. Keeping the coarser file is this engine's choice:
+/// which level the original loads is not established. A finer quad with any cell of its own is kept whole.
+fn drop_covered_dtl_quads(files: &mut Vec<(i32, i32, i32, String)>) {
+    let mut levels: Vec<i32> = files.iter().map(|file| file.0).collect();
+    levels.sort_unstable_by(|a, b| b.cmp(a));
+    levels.dedup();
+    let cells = |level: i32, qx: i32, qy: i32| (qx..qx + level).flat_map(move |x| (qy..qy + level).map(move |y| (x, y)));
+    let mut covered: HashSet<(i32, i32)> = HashSet::new();
+    let mut leftover: HashSet<(i32, i32, i32)> = HashSet::new();
+    // Coarsest first; a level's own quads are judged before any of them counts as cover.
+    for level in levels {
+        let at_level = || files.iter().filter(|file| file.0 == level);
+        leftover.extend(
+            at_level()
+                .filter(|&&(l, x, y, _)| cells(l, x, y).all(|cell| covered.contains(&cell)))
+                .map(|&(l, x, y, _)| (l, x, y)),
+        );
+        covered.extend(at_level().flat_map(|&(l, x, y, _)| cells(l, x, y)));
+    }
+    files.retain(|&(l, x, y, _)| !leftover.contains(&(l, x, y)));
+}
+
 /// Whether cell `(gx, gy)` lies inside the level-`level` quad whose south-west cell is `(qx, qy)`.
 fn quad_holds_cell((level, qx, qy): (i32, i32, i32), (gx, gy): (i32, i32)) -> bool {
     gx >= qx && gx < qx + level && gy >= qy && gy < qy + level
@@ -531,17 +571,7 @@ pub(crate) fn stream_legacy_tree_lod_blocks(
             .collect(),
         LegacyTreeFamily::FalloutDtl => {
             let ws = wctx.lod_worldspace_key().to_ascii_lowercase();
-            let files = ring.dtl_files.get_or_insert_with(|| {
-                let mut files: Vec<(i32, i32, i32, String)> = tex_provider
-                    .all_archive_names()
-                    .filter_map(|name| parse_dtl_name(name).map(|(w, l, x, y)| (w, l, x, y, name.to_owned())))
-                    .filter(|(w, ..)| *w == ws)
-                    .map(|(_, l, x, y, name)| (l, x, y, name))
-                    .collect();
-                files.sort_unstable();
-                files.dedup_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2));
-                files
-            });
+            let files = ring.dtl_files.get_or_insert_with(|| dtl_files_of(tex_provider.all_archive_names(), &ws));
             wanted_dtl_quads(files, player, range, input.full_detail_radius, resident_full)
         }
     };

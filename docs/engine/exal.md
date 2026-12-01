@@ -753,6 +753,15 @@ than the mask holds (`resident_cells_in_quad`, `tree_lod_legacy.rs`; #7431).
 Oblivion's unit is one `.lod` cell, and only cells outside the resident set are
 wanted. `tree_moat_cells` and `full_detail_overlaps` count all three.
 
+**One level per area (#7568).** The `.dtl` ring has no level bands, so it
+draws every file it keeps. A file whose every cell coarser files cover is not
+one of them (`dtl_files_of`, `tree_lod_legacy.rs`). In the shipped Fallout 3
+data only `dcworld09` mixes levels: its 4 level-4 areas lie inside its level-8
+files taken together, and all 163 level-4 records name a reference a level-8
+file also names (158 within 1 unit of the same position). Drawing the coarser
+files is this engine's choice; which level the original loads is not
+established.
+
 A Fallout 3 ring whose reach ends inside the full-detail radius wants nothing
 (DLOD-BAND-007). The rule has to be explicit: a level-8 file within reach can
 extend past the resident cells, and drawing that part would put trees beyond

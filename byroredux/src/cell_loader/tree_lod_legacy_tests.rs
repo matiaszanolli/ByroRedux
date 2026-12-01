@@ -144,6 +144,36 @@ fn dtl_file_names_parse_with_negative_coordinates() {
     assert_eq!(parse_dtl_name("meshes\\landscape\\lod\\wasteland\\trees\\other.level4.x0.y0.dtl"), None);
 }
 
+/// #7568 — the eight `dcworld09` files of the shipped Fallout 3 meshes archive: each level-4 area is covered
+/// by the level-8 files taken together, so only those four are drawn. A finer quad with ground of its own, and
+/// another worldspace's files, are untouched.
+#[test]
+fn a_finer_dtl_quad_that_coarser_ones_cover_is_not_drawn() {
+    let name = |ws: &str, level: i32, x: i32, y: i32| {
+        format!("meshes\\landscape\\lod\\{ws}\\trees\\{ws}.level{level}.x{x}.y{y}.dtl")
+    };
+    let kept = |ws: &str, quads: &[(i32, i32, i32)]| -> Vec<(i32, i32, i32)> {
+        let names: Vec<String> = quads.iter().map(|&(l, x, y)| name(ws, l, x, y)).collect();
+        let all = names.iter().map(String::as_str);
+        dtl_files_of(all, ws).into_iter().map(|(l, x, y, _)| (l, x, y)).collect()
+    };
+    let coarse = [(8, 2, -16), (8, 10, -16), (8, 18, -16), (8, 18, -8)];
+    let fine = [(4, 7, -12), (4, 12, -12), (4, 16, -12), (4, 21, -12)];
+    let shipped: Vec<_> = fine.iter().chain(&coarse).copied().collect();
+    assert_eq!(kept("dcworld09", &shipped), coarse);
+
+    // One cell outside the coarser quad is ground of its own: both are kept. Two quads of one level never
+    // cover each other, and a level-4 set alone is untouched.
+    assert_eq!(kept("w", &[(8, 0, 0), (4, 5, 0)]), [(4, 5, 0), (8, 0, 0)]);
+    assert_eq!(kept("w", &[(8, 0, 0), (8, 4, 0)]), [(8, 0, 0), (8, 4, 0)]);
+    assert_eq!(kept("w", &fine), fine);
+    // A level-4 quad covered by a level-16 one is dropped across two levels too.
+    assert_eq!(kept("w", &[(16, 0, 0), (8, 0, 0), (4, 12, 12), (4, 16, 0)]), [(4, 16, 0), (16, 0, 0)]);
+
+    let other = name("wasteland", 4, 0, 0);
+    assert!(dtl_files_of([other.as_str()].into_iter(), "dcworld09").is_empty(), "another worldspace's file");
+}
+
 /// #7565 — archive names are untrusted. A level under 1 made the band math
 /// call `clamp` with min above max, and a coordinate near `i32::MAX`
 /// overflowed it; both panicked during exterior streaming. Such a name is no
