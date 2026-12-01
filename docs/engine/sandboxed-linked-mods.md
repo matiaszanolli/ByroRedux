@@ -228,7 +228,13 @@ embedded in the checksummed engine save,
 keyed by stable form identity rather than ECS IDs. Load preflight rejects
 unsupported formats or active-schema mismatches before teardown; missing
 packages and temporarily absent forms remain opaque and are written back
-unchanged, while returning forms rebind before event delivery.
+unchanged, while returning forms rebind before event delivery. The same holds
+for a row written this session on a reference that then leaves the world (a
+cell unload or streaming eviction despawns it): before each save and each
+delivery that binds forms, the host retains the rows of every handle whose
+entity no longer carries the form it was bound with, under that form, and
+releases the handle (#7593). A row on an entity with no stable form still
+refuses the save.
 Immutable artifact hashing, compilation cache, broader read-only ECS
 projections, linked community services, schema migration, status tooling,
 C/C++ examples, and high-count scheduling remain in the later phases below. In

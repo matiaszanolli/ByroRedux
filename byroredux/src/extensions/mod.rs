@@ -307,6 +307,10 @@ struct EntityHandleRegistry {
     next_object: u64,
     by_entity: BTreeMap<EntityId, EntityRef>,
     by_handle: BTreeMap<EntityRef, EntityId>,
+    /// #7593 — the stable form each handle's entity carried when it was bound, so the handle's rows can be
+    /// retained under it once the entity leaves the world (a cell unload despawns the reference, and with it the
+    /// `FormIdComponent` a save would read).
+    forms: BTreeMap<EntityRef, FormRef>,
 }
 
 impl EntityHandleRegistry {
@@ -316,7 +320,23 @@ impl EntityHandleRegistry {
             next_object: 1,
             by_entity: BTreeMap::new(),
             by_handle: BTreeMap::new(),
+            forms: BTreeMap::new(),
         }
+    }
+
+    /// [`Self::handle_for`], remembering `form` as the stable identity of the handle's entity.
+    fn handle_for_form(&mut self, entity: EntityId, form: FormRef) -> Result<EntityRef, ExtensionHostError> {
+        let handle = self.handle_for(entity)?;
+        self.forms.insert(handle, form);
+        Ok(handle)
+    }
+
+    /// Forget `handle`: its entity left the world, so the handle resolves to nothing from now on.
+    fn release(&mut self, handle: EntityRef) {
+        if let Some(entity) = self.by_handle.remove(&handle) {
+            self.by_entity.remove(&entity);
+        }
+        self.forms.remove(&handle);
     }
 
     fn handle_for(&mut self, entity: EntityId) -> Result<EntityRef, ExtensionHostError> {
@@ -348,6 +368,7 @@ impl EntityHandleRegistry {
         self.next_object = 1;
         self.by_entity.clear();
         self.by_handle.clear();
+        self.forms.clear();
         Ok(self.world_generation)
     }
 }

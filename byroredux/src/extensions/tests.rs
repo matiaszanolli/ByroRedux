@@ -5006,3 +5006,70 @@ fn every_engine_action_is_observable_withheld_or_unmapped() {
     }
     assert!(A::OBSERVABLE.contains(&A::Vats));
 }
+
+/// #7593 — a reference whose cell unloads keeps its extension row under its form: the next save writes the row
+/// instead of refusing, and when the cell reloads the form's new entity rebinds it, so the guest continues the same
+/// row rather than starting a second one.
+#[test]
+fn a_departed_references_rows_are_saved_under_its_form_and_rebind_when_it_returns() {
+    let slot = ExtensionHostSlot::from_host(host_with_package("org.example.unload"));
+    let host = slot.host().unwrap();
+    let (mut world, entity) = world_with_form_and_host(slot, form_pair_for_test());
+    let form = form_ref(form_pair_for_test());
+    let activation = |subject| RawActivation { subject, subject_form: Some(form), activator: None, activator_form: None };
+    host.lock().unwrap().dispatch_activations([activation(entity)]);
+    assert_eq!(capture_extension_state(&world, &mut empty_snapshot()).unwrap(), 1);
+
+    world.despawn(entity);
+    let mut snapshot = empty_snapshot();
+    assert_eq!(capture_extension_state(&world, &mut snapshot).unwrap(), 1, "saved under its form, not refused");
+    let saved: ExtensionStateSnapshot = serde_json::from_value(snapshot.resources[EXTENSION_STATE_RESOURCE].clone()).unwrap();
+    assert_eq!(saved.rows.len(), 1);
+    assert_eq!(saved.rows[0].entity, form);
+    assert!(host.lock().unwrap().handles.by_entity.is_empty(), "the departed entity's handle is released");
+
+    // The cell reloads: a new entity carries the form, and the departed row is retained until it binds.
+    let returned = world.spawn();
+    let id = world.resource_mut::<FormIdPool>().intern(form_pair_for_test());
+    world.insert(returned, FormIdComponent(id));
+    host.lock().unwrap().dispatch_activations([activation(returned)]);
+    let host = host.lock().unwrap();
+    let handle = host.handles.by_entity[&returned];
+    let owner = PrincipalId::new("org.example.unload").unwrap();
+    let schema = ComponentSchemaId::new("example.activation-count").unwrap();
+    assert_eq!(host.state().row(&owner, &schema, handle).and_then(|row| row.get("count")), Some(&ExtensionValue::I64(2)));
+    assert_eq!(host.state().rows().count(), 1, "one row, not a second one beside an orphan");
+    assert!(host.retained_rows.is_empty());
+}
+
+/// #7593 — delivery retains a departed reference's rows before it binds, so a reference that unloads and returns
+/// between two saves continues its row too.
+#[test]
+fn delivery_retains_departed_rows_before_binding_a_returning_form() {
+    let slot = ExtensionHostSlot::from_host(host_with_package("org.example.unload-between-saves"));
+    let host = slot.host().unwrap();
+    let (mut world, entity) = world_with_form_and_host(slot, form_pair_for_test());
+    let form = form_ref(form_pair_for_test());
+    host.lock().unwrap().dispatch_activations([RawActivation {
+        subject: entity,
+        subject_form: Some(form),
+        activator: None,
+        activator_form: None,
+    }]);
+    world.despawn(entity);
+    // A form-less entity stays bound: only a handle bound with a form is retained when its entity departs.
+    let transient = world.spawn();
+    host.lock().unwrap().dispatch_activations([RawActivation {
+        subject: transient,
+        subject_form: None,
+        activator: None,
+        activator_form: None,
+    }]);
+    let forms = crate::extensions::capture::forms_by_entity(&world);
+    let mut host = host.lock().unwrap();
+    assert_eq!(host.retain_departed_rows(|entity| forms.get(&entity).copied()), 1);
+    assert_eq!(host.retained_rows.len(), 1);
+    assert_eq!(host.retained_rows[0].entity, form);
+    assert!(host.handles.by_entity.contains_key(&transient));
+    assert!(!host.handles.by_entity.contains_key(&entity));
+}

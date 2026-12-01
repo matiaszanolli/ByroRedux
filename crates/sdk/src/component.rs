@@ -389,6 +389,28 @@ impl ExtensionComponentStore {
         removed
     }
 
+    /// Remove and return every row bound to `entity`, in key order.
+    ///
+    /// Hosts use this when the entity behind a handle leaves the world, to
+    /// retain its rows under the entity's stable form until the form returns.
+    pub fn take_entity_rows(
+        &mut self,
+        entity: EntityRef,
+    ) -> Vec<(PrincipalId, ComponentSchemaId, ComponentRow)> {
+        let keys: Vec<RowKey> = self
+            .rows
+            .keys()
+            .filter(|(_, _, row_entity)| *row_entity == entity)
+            .cloned()
+            .collect();
+        keys.into_iter()
+            .filter_map(|key| {
+                let row = self.rows.remove(&key)?;
+                Some((key.0, key.1, row))
+            })
+            .collect()
+    }
+
     /// Atomically replace all live rows with pre-rebound saved rows.
     ///
     /// The host authenticates principals and resolves stable form identities;

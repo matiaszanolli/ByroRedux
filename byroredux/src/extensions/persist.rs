@@ -130,6 +130,41 @@ impl ExtensionHost {
         Ok(())
     }
 
+    /// #7593 — retain the live rows of every handle whose entity no longer carries the form it was bound with
+    /// (`current_form` answers for an entity still in the world): the rows move to the retained set under that form,
+    /// as a save's rows for an absent form stay, and the handle is released. A cell unload or a streaming eviction
+    /// despawns the reference and never calls the host, so this runs before each delivery that binds forms and before
+    /// each save. The form's next entity rebinds them in [`Self::bind_entity`]. Returns the rows moved.
+    pub(super) fn retain_departed_rows(&mut self, current_form: impl Fn(EntityId) -> Option<FormRef>) -> usize {
+        let departed: Vec<(EntityRef, FormRef)> = self
+            .handles
+            .forms
+            .iter()
+            .filter(|&(handle, form)| {
+                self.handles.by_handle.get(handle).is_some_and(|&entity| current_form(entity) != Some(*form))
+            })
+            .map(|(&handle, &form)| (handle, form))
+            .collect();
+        let mut moved = 0;
+        for (handle, form) in departed {
+            for (principal, schema, row) in self.state.take_entity_rows(handle) {
+                let schema_version = self
+                    .state
+                    .schema(&principal, &schema)
+                    .expect("materialized extension row always has a registered schema")
+                    .version;
+                // The live row is the newer one; a retained row of the same key cannot coexist with it (binding the
+                // form rebinds every retained row), but replace rather than duplicate if it ever does.
+                self.retained_rows
+                    .retain(|retained| !(retained.principal == principal && retained.schema == schema && retained.entity == form));
+                self.retained_rows.push(PersistedComponentRow { principal, schema, schema_version, entity: form, row });
+                moved += 1;
+            }
+            self.handles.release(handle);
+        }
+        moved
+    }
+
     pub(super) fn capture_saved_state(
         &self,
         forms_by_entity: &BTreeMap<EntityId, FormRef>,
@@ -234,7 +269,7 @@ impl ExtensionHost {
                 principal: row.principal.clone(),
                 schema: row.schema.clone(),
                 schema_version: row.schema_version,
-                entity: staged_handles.handle_for(*entity)?,
+                entity: staged_handles.handle_for_form(*entity, row.entity)?,
                 row: row.row.clone(),
             });
         }
@@ -324,10 +359,12 @@ pub(crate) fn capture_extension_state(
     let Some(host) = host else {
         return Ok(0);
     };
-    let saved = host
-        .lock()
-        .expect("ExtensionHost mutex poisoned by a host panic")
-        .capture_saved_state(&forms)?;
+    let saved = {
+        let mut host = host.lock().expect("ExtensionHost mutex poisoned by a host panic");
+        // #7593 — a reference whose cell unloaded keeps its rows under its form instead of blocking the save.
+        host.retain_departed_rows(|entity| forms.get(&entity).copied());
+        host.capture_saved_state(&forms)?
+    };
     let row_count = saved.rows.len();
     snapshot.resources.insert(
         EXTENSION_STATE_RESOURCE.to_owned(),

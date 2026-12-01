@@ -597,6 +597,9 @@ pub(crate) fn extension_activation_dispatch_system(world: &World, _dt: f32) {
         });
 
     with_extension_host(world, "activation", |host| {
+        // #7593 — rows of references that left the world are retained under their forms first, so a returning
+        // form's new entity rebinds them here.
+        host.retain_departed_rows(|entity| form_bindings.get(&entity).copied());
         host.dispatch_activations_with_projections(activations, &projections)
     });
 }
@@ -628,6 +631,9 @@ pub(crate) fn extension_cell_load_dispatch_system(world: &World, _dt: f32) {
     });
 
     with_extension_host(world, "cell-load", |host| {
+        // #7593 — rows of references that left the world are retained under their forms first, so a returning
+        // form's new entity rebinds them here.
+        host.retain_departed_rows(|entity| form_bindings.get(&entity).copied());
         host.dispatch_cell_loads_with_projections(cell_loads, &projections)
     });
 }
@@ -684,6 +690,9 @@ pub(crate) fn extension_equipment_dispatch_system(world: &World, _dt: f32) {
     }
 
     with_extension_host(world, "equipment", |host| {
+        // #7593 — rows of references that left the world are retained under their forms first, so a returning
+        // form's new entity rebinds them here.
+        host.retain_departed_rows(|entity| form_bindings.get(&entity).copied());
         host.dispatch_equipment_changes_with_projections(changes, &projections)
     });
 }
@@ -808,6 +817,9 @@ pub(crate) fn extension_hit_dispatch_system(world: &World, _dt: f32) {
     );
 
     with_extension_host(world, "hit", |host| {
+        // #7593 — rows of references that left the world are retained under their forms first, so a returning
+        // form's new entity rebinds them here.
+        host.retain_departed_rows(|entity| form_bindings.get(&entity).copied());
         host.dispatch_hits_with_projections(hits, &projections)
     });
 }

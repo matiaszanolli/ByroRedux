@@ -258,7 +258,15 @@ jail — `ObScriptLedger.stolen_goods` / `evidence` / `jail`; v119 the `CrimeKno
   the blanket rule forbids for registry types. Verify: the range gate runs in `preflight_extension_state`
   (before teardown); every shape change to its rows bumps `EXTENSION_STATE_FORMAT_VERSION` (nothing enforces
   it — no shape baseline); rows without stable authored identity refuse the save rather than dropping;
-  `decode_saved_state` treats a missing key as empty but a present-and-malformed one as an abort.
+  `decode_saved_state` treats a missing key as empty but a present-and-malformed one as an abort. A row on a
+  reference that left the world (cell unload, streaming eviction) is not such a row: the handle registry records
+  the form each handle was bound with (`EntityHandleRegistry::forms`), and `ExtensionHost::retain_departed_rows`
+  moves a departed handle's rows into `retained_rows` under it before each save and each form-binding delivery,
+  so `bind_entity` rebinds them when the form returns (#7593; nothing in the cell loader calls the host, so a
+  capture that refuses such a row, or a returning form that starts a second row, is the regression:
+  `a_departed_references_rows_are_saved_under_its_form_and_rebind_when_it_returns`). A row on a form-less
+  entity still refuses the save after that entity is gone (the world has no liveness check to tell it apart from
+  a live one), and a guest write through a released handle is not rejected at commit.
 - **`ValidateFn` parity**: every `register_*` variant builds a `validate` closure that decodes the SAME type
   `load` does (`Vec<(u32, T)>` for columns, bare `T` for resources) — a missing/wrong one exempts a column
   from the preflight so it fails only after teardown.

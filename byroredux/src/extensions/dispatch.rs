@@ -153,11 +153,12 @@ impl ExtensionHost {
         form: Option<FormRef>,
     ) -> Result<EntityRef, ExtensionHostError> {
         let mut staged_handles = self.handles.clone();
-        let handle = staged_handles.handle_for(entity)?;
         let Some(form) = form else {
+            let handle = staged_handles.handle_for(entity)?;
             self.handles = staged_handles;
             return Ok(handle);
         };
+        let handle = staged_handles.handle_for_form(entity, form)?;
 
         let mut rebound = Vec::new();
         let mut retained = Vec::with_capacity(self.retained_rows.len());
