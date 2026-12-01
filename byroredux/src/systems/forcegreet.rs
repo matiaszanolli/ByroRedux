@@ -471,7 +471,7 @@ mod tests {
         let npc = world.spawn();
         world.insert(npc, AmbientPackageRuntime {
             package_candidates: vec![1], active_package_form_id: Some(1),
-            actor_form_id: 2, last_evaluated_game_minute: Some(10),
+            actor_form_id: 2, last_evaluated_game_minute: Some(10), suspended_package: None,
         });
         world.insert(npc, TravelBehavior { radius: None, target_form_id: None, form_id: 2, near_editor_location: false });
         world.insert(npc, ForceGreetDirective { interrupts_package: true, topic: None, radius: FORCE_GREET_RADIUS, trigger: None });

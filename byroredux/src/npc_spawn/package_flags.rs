@@ -228,10 +228,13 @@ fn kept_past_window(world: &World, actor: EntityId, current: Option<u32>, releas
         || (package.package_flags & PKDT_CONTINUE_IF_PC_NEAR != 0 && player_in_actors_cell(world, actor))
 }
 
-/// Whether a Once Per Day `package` is inside its 24-hour block and not the running package.
-fn once_per_day_blocked(world: &World, owner: BlockOwner, current: Option<u32>, package: &PackRecord, now: f64) -> bool {
+/// Whether a Once Per Day `package` is inside its 24-hour block and not the running package. `resumed` is the
+/// package a suspension (combat, knock-out, restraint, `SetActorsAI 0`) took from the actor (#7696): it was the
+/// running package a moment ago, so its own block does not turn it away, the same as `current`.
+fn once_per_day_blocked(world: &World, owner: BlockOwner, current: Option<u32>, resumed: Option<u32>, package: &PackRecord, now: f64) -> bool {
     package.package_flags & PKDT_ONCE_PER_DAY != 0
         && current != Some(package.form_id)
+        && resumed != Some(package.form_id)
         && world
             .try_resource::<PackageDayBlocks>()
             .and_then(|blocks| blocks.0.get(&(owner, package.form_id)).copied())
@@ -246,6 +249,7 @@ pub(super) fn scan_with_flags<'a>(
     actor: EntityId,
     clock: PackClock,
     current: Option<u32>,
+    resumed: Option<u32>,
     release_hold: bool,
     packages: impl IntoIterator<Item = &'a PackRecord>,
     condition_met: impl Fn(&PackRecord) -> bool,
@@ -254,7 +258,7 @@ pub(super) fn scan_with_flags<'a>(
     let owner = block_owner(world, actor);
     packages.into_iter().find(|package| {
         (package.scheduled_active_at(clock) || kept_past_window(world, actor, current, release_hold, package))
-            && !once_per_day_blocked(world, owner, current, package, now)
+            && !once_per_day_blocked(world, owner, current, resumed, package, now)
             && condition_met(package)
     })
 }
@@ -316,12 +320,12 @@ mod tests {
     }
 
     fn winner(world: &World, actor: EntityId, hour: f32, current: Option<u32>, packages: &[PackRecord]) -> Option<u32> {
-        scan_with_flags(world, actor, PackClock::from(hour), current, false, packages.iter(), |_| true).map(|p| p.form_id)
+        scan_with_flags(world, actor, PackClock::from(hour), current, None, false, packages.iter(), |_| true).map(|p| p.form_id)
     }
 
     /// The scan with an explicit `EvaluatePackage` releasing the running package's hold (#7243).
     fn winner_after_evp(world: &World, actor: EntityId, hour: f32, current: Option<u32>, packages: &[PackRecord]) -> Option<u32> {
-        scan_with_flags(world, actor, PackClock::from(hour), current, true, packages.iter(), |_| true).map(|p| p.form_id)
+        scan_with_flags(world, actor, PackClock::from(hour), current, None, true, packages.iter(), |_| true).map(|p| p.form_id)
     }
 
     /// INC7-6 -- an entry past its 24 hours blocks nothing, so the next selection drops it: the map does
@@ -565,6 +569,7 @@ mod tests {
                 active_package_form_id: Some(2),
                 actor_form_id: 0,
                 last_evaluated_game_minute: None,
+                suspended_package: None,
             },
         );
         // Another actor with no placed reference keeps its entity-keyed block for the package it runs.
@@ -577,6 +582,7 @@ mod tests {
                 active_package_form_id: Some(3),
                 actor_form_id: 0,
                 last_evaluated_game_minute: None,
+                suspended_package: None,
             },
         );
         drop_day_blocks_of_packages_not_running(&world);
@@ -598,6 +604,7 @@ mod tests {
             active_package_form_id: active,
             actor_form_id: 0,
             last_evaluated_game_minute: Some(5),
+            suspended_package: None,
         };
         for (blocked_earlier, expect) in [(true, None), (false, Some(1))] {
             let (mut world, actor) = world_at(1, 9.0);

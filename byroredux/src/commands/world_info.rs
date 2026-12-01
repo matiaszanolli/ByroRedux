@@ -1452,6 +1452,7 @@ mod cell_owners_tests {
                 active_package_form_id: package,
                 actor_form_id: actor_form,
                 last_evaluated_game_minute: None,
+                suspended_package: None,
             },
         );
     }

@@ -1014,6 +1014,9 @@ pub(crate) fn suspend_ambient_behavior_for_combat(world: &World, actor: EntityId
         && let Some(runtime) = runtimes.get_mut(actor) {
             runtime.active_package_form_id = None;
             runtime.last_evaluated_game_minute = None;
+            // #7696 — what was running is the one to resume past its own Once Per Day block. Kept when the
+            // actor is already suspended (`previous` is `None` then, e.g. an unseating pass).
+            runtime.suspended_package = previous.or(runtime.suspended_package);
         }
 }
 
@@ -1022,6 +1025,7 @@ fn select_active_package<'a>(
     actor: EntityId,
     game_hour: f32,
     current: Option<u32>,
+    resumed: Option<u32>,
     release_hold: bool,
     packages: impl IntoIterator<Item = &'a PackRecord>,
 ) -> Option<&'a PackRecord> {
@@ -1043,7 +1047,7 @@ fn select_active_package<'a>(
         month: None,
     };
     // AIP-FLG: Once Per Day, Must Complete and Continue If PC Near bend the schedule scan; see `package_flags`.
-    package_flags::scan_with_flags(world, actor, clock, current, release_hold, packages, |package| {
+    package_flags::scan_with_flags(world, actor, clock, current, resumed, release_hold, packages, |package| {
         package_conditions_pass(&package.conditions, world, &context)
             // #5499 / #5722 — skip any Dialogue package the installer
             // would decline: fail-open conditions, non-player targets, or
@@ -1246,6 +1250,7 @@ pub(super) fn apply_ai_package_behavior(
         placement_root,
         game_hour,
         None,
+        None,
         false,
         package_candidates
             .iter()
@@ -1289,6 +1294,7 @@ pub(super) fn apply_ai_package_behavior(
             // Force a first-tick confirmation after the cell loader installs
             // PACK, quest, and restored game-time resources.
             last_evaluated_game_minute: None,
+            suspended_package: None,
         },
     );
     if let Some(behavior) = behavior {
@@ -1600,6 +1606,7 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
                     actor,
                     game_hour,
                     runtime.active_package_form_id,
+                    runtime.suspended_package,
                     release_hold.contains(&actor),
                     packages.iter().copied(),
                 )
@@ -1696,6 +1703,8 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
             if let Some(runtime) = query.get_mut(actor) {
                 runtime.active_package_form_id = active_package_form_id;
                 runtime.last_evaluated_game_minute = Some(minute);
+                // #7696 — the reselect has happened: the resume allowance was for this one pass.
+                runtime.suspended_package = None;
             }
         }
     }
@@ -1899,7 +1908,7 @@ mod tests {
             let mut time = GameTimeRes::frozen_at(9.0);
             time.day = day;
             world.insert_resource(time);
-            select_active_package(world, actor, 9.0, None, false, packages.iter()).map(|p| p.form_id)
+            select_active_package(world, actor, 9.0, None, None, false, packages.iter()).map(|p| p.form_id)
         };
         // No start date authored: day 0 falls on a Sunday.
         origin(&mut world, GameKind::Fallout3NV, 1.34, None);
@@ -1971,7 +1980,7 @@ mod tests {
             let mut time = GameTimeRes::frozen_at(13.0);
             time.day = day;
             world.insert_resource(time);
-            select_active_package(world, actor, 13.0, None, false, packages.iter()).map(|p| p.form_id)
+            select_active_package(world, actor, 13.0, None, None, false, packages.iter()).map(|p| p.form_id)
         };
         assert_eq!(winner(&mut world, 0), Some(0x1B), "27 Last Seed");
         assert_eq!(winner(&mut world, 1), Some(0xFF), "the 28th");
@@ -3929,6 +3938,44 @@ mod tests {
                     < clone
             );
         }
+    }
+
+    /// #7696 — a Once Per Day package that was running when combat suspended it resumes once the fight is
+    /// over, within its window: the suspension forgets the running package, and its own 24-hour block must not
+    /// then turn it away. A package the suspension did not take is still held to its block, and the allowance
+    /// is for the one reselect.
+    #[test]
+    fn a_once_per_day_package_resumes_after_a_suspension_in_its_window() {
+        use byroredux_plugin::esm::records::PackSchedule;
+        let window = PackSchedule { start_hour: Some(8), duration_minutes: 4 * 60, ..Default::default() };
+        let mut daily = pack(0x100, PROCEDURE_WANDER, Some(window));
+        daily.package_flags = package_flags::PKDT_ONCE_PER_DAY;
+        let (mut world, actor) = setup_actor(10.0, vec![daily.clone()]);
+        assert!(world.has::<WanderBehavior>(actor));
+        world.insert_resource(package_flags::PackageDayBlocks::default());
+        package_flags::note_selected(&world, actor, daily.package_flags, daily.form_id);
+
+        let target = world.spawn();
+        world.insert(actor, byroredux_core::ecs::components::Transform::from_translation(Vec3::ZERO));
+        world.insert(target, byroredux_core::ecs::components::Transform::from_translation(Vec3::new(1000.0, 0.0, 0.0)));
+        world.insert(actor, AiCombatState { target, attack_cooldown_remaining: 0.0 });
+        crate::systems::npc_combat_ai_system(&world, 0.1);
+        assert!(!world.has::<WanderBehavior>(actor), "combat owns the actor");
+        assert_eq!(world.get::<AmbientPackageRuntime>(actor).unwrap().suspended_package, Some(0x100));
+
+        world.remove::<AiCombatState>(actor);
+        ambient_ai_package_system(&world, 0.0);
+        assert!(world.has::<WanderBehavior>(actor), "the interrupted daily package carries on");
+        let runtime = world.get::<AmbientPackageRuntime>(actor).unwrap().clone();
+        assert_eq!(runtime.active_package_form_id, Some(0x100));
+        assert_eq!(runtime.suspended_package, None, "the allowance was for the one reselect");
+
+        // Nothing resumes by being forgotten some other way: with no suspension the block rejects it.
+        world.query_mut::<AmbientPackageRuntime>().unwrap().get_mut(actor).unwrap().active_package_form_id = None;
+        world.query_mut::<AmbientPackageRuntime>().unwrap().get_mut(actor).unwrap().last_evaluated_game_minute = None;
+        clear_ambient_behavior(&world, actor);
+        ambient_ai_package_system(&world, 0.0);
+        assert!(!world.has::<WanderBehavior>(actor), "a package that is not the running one stays blocked");
     }
 
     /// #4703 — `StartCombat` on a Wander-active actor: the combat tick

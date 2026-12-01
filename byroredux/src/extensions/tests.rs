@@ -4099,6 +4099,7 @@ fn package_projection_unifies_ambient_and_scene_state_and_defers_reevaluation() 
             active_package_form_id: Some(0x31),
             actor_form_id: 0x20,
             last_evaluated_game_minute: Some(10),
+            suspended_package: None,
         },
     );
     world.insert(

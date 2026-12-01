@@ -127,6 +127,7 @@ fn rearm_ai(world: &World, actor: EntityId) -> bool {
             active_package_form_id: None,
             actor_form_id: resolved.shell.form_id,
             last_evaluated_game_minute: None,
+            suspended_package: None,
         },
     );
     true

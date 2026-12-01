@@ -3919,6 +3919,7 @@ mod tests {
                 active_package_form_id: Some(0x1000),
                 actor_form_id: 0x14,
                 last_evaluated_game_minute: Some(42),
+                suspended_package: None,
             },
         );
         world.insert(actor, EvaluatePackageRequest);

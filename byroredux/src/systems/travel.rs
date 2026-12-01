@@ -961,6 +961,7 @@ mod tests {
                     active_package_form_id: package,
                     actor_form_id: 0x0005_0005,
                     last_evaluated_game_minute: None,
+                    suspended_package: None,
                 },
             );
             actor

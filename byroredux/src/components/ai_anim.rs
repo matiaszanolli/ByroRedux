@@ -22,6 +22,12 @@ pub(crate) struct AmbientPackageRuntime {
     pub(crate) active_package_form_id: Option<u32>,
     pub(crate) actor_form_id: u32,
     pub(crate) last_evaluated_game_minute: Option<u16>,
+    /// The winner a suspension took (combat, knock-out, restraint, `SetActorsAI 0`), until the next pass
+    /// reselects (#7696). The suspension forgets the running package so the pass picks again afterwards, and a
+    /// Once Per Day package that was running then reads as one that is not, rejected by its own 24-hour block.
+    /// The pass hands this to the scan as the package to resume past that block, and clears it; the
+    /// Must Complete hold is deliberately not carried (the interruption ends it).
+    pub(crate) suspended_package: Option<u32>,
 }
 
 impl Component for AmbientPackageRuntime {

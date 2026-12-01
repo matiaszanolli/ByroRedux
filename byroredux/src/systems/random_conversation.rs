@@ -846,6 +846,7 @@ mod tests {
                         active_package_form_id: Some(0x77),
                         actor_form_id: 0x1000 + actor,
                         last_evaluated_game_minute: None,
+                        suspended_package: None,
                     },
                 );
                 actor
@@ -913,6 +914,7 @@ mod tests {
                         active_package_form_id: Some(0x77),
                         actor_form_id: 0x1000 + actor,
                         last_evaluated_game_minute: None,
+                        suspended_package: None,
                     },
                 );
                 actor
@@ -982,6 +984,7 @@ mod tests {
                         active_package_form_id: Some(0x77),
                         actor_form_id: 0x1000 + actor,
                         last_evaluated_game_minute: None,
+                        suspended_package: None,
                     },
                 );
             }
@@ -1039,6 +1042,7 @@ mod tests {
                     active_package_form_id: Some(0x77),
                     actor_form_id: 0x1000 + actor,
                     last_evaluated_game_minute: None,
+                    suspended_package: None,
                 },
             );
             actor
@@ -1194,6 +1198,7 @@ mod tests {
                     active_package_form_id: Some(0x77),
                     actor_form_id: 0x1000 + actor,
                     last_evaluated_game_minute: None,
+                    suspended_package: None,
                 },
             );
         }
