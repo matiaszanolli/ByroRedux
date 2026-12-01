@@ -190,12 +190,13 @@ id = "A3"
 group = "assets"
 name = "Archive list order (sResourceArchiveList, sArchiveList, .ccc)"
 examples = "official + CC content"
-disposition = "D1"
+disposition = "D5"
+target = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 ini_keys = ["archive/sresourcearchivelist", "archive/sresourcearchivelist2", "archive/sarchivelist"]
-reason = "Order semantics are imported into the profile and reproduced by profile order; the files are not read at runtime."
+reason = "Not built: the .ccc plugin list is imported (--import-load-order), but no INI archive list is read, so an archive named only by sResourceArchiveList, sResourceArchiveList2 or sArchiveList does not open. LMC-AST-003 (#6671) is unchecked."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.3 LMC-AST-003"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "A4"

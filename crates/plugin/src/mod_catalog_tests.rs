@@ -141,6 +141,13 @@ fn promises_the_engine_has_not_built_are_not_catalogued_as_redundant() {
             assert_eq!(mechanism.disposition_for(game), "D5", "{id} on {game}");
         }
     }
+    // #7607 — no INI archive list is read, so a mod's list key is a promise not built, not a working D1.
+    for game in ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"] {
+        let Classified::Mechanism(list) = catalog.classify_ini_key(game, "archive/sresourcearchivelist2") else {
+            panic!("{game}: the archive list key is unclassified")
+        };
+        assert_eq!((list.id.as_str(), list.disposition_for(game)), ("A3", "D5"), "{game}");
+    }
     let Classified::Mechanism(nvac) = catalog.classify_path("fnv", "NVSE/Plugins/nvac.dll") else { panic!("nvac.dll") };
     assert_eq!((nvac.id.as_str(), nvac.disposition_for("fnv")), ("N2", "D5"));
     // The binary itself is still never loaded.
