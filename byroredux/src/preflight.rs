@@ -316,8 +316,9 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
             if scan.obscript_scripts > 0 {
                 scan.notes.push(
                     "ObScript calls are counted by command name against the catalogued extender families: a command of \
-                     another NVSE/OBSE plugin, expression syntax with no command name (`:=`, `a[0]`) and, for a script \
-                     with no source text, any command beyond the decoder's short list are not seen (#7601)"
+                     another NVSE/OBSE plugin, expression syntax with no command name (`:=`, `a[0]`), scripts embedded in \
+                     records the plugin parser does not decode (terminal menu items, packages) and, for a script with no \
+                     source text, any command beyond the decoder's short list are not seen (#7601, #7602)"
                         .to_owned(),
                 );
             }
@@ -413,7 +414,8 @@ fn scan_root(
         }
     }
 
-    // ObScript SCPT records of the root's loaded plugins (Oblivion, FO3, FNV).
+    // ObScript scripts of the root's loaded plugins: SCPT records and the scripts quests, dialogue and perks embed
+    // (Oblivion, FO3, FNV).
     if matches!(game, "oblivion" | "fo3" | "fnv") {
         // LMC-REC-009 — read as the profile's game, as the fold reads it.
         use byroredux_plugin::esm::reader::GameKind;
@@ -427,9 +429,12 @@ fn scan_root(
                 continue;
             };
             let dialect = crate::cell_loader::references::obscript_dialect_for(index.game, index.character_rules);
-            for script in index.scripts.values() {
+            let found = obscript_sources(&index, name);
+            for (label, script) in found {
+                if script.source.is_none() && script.compiled.is_empty() {
+                    continue;
+                }
                 scan.obscript_scripts += 1;
-                let label = format!("{name} SCPT {}", script.editor_id);
                 // LMC-SCR-005 — the catalogued commands its source names.
                 if let Some(source) = script.source.as_deref() {
                     for row in byroredux_scripting::extender_catalog::obscript_source_calls(game, source) {
@@ -449,6 +454,53 @@ fn scan_root(
             }
         }
     }
+}
+
+/// Every ObScript script a plugin's records carry, labelled by where it lives, in form-ID order: the `SCPT` records, then
+/// the scripts records embed (#7602): a quest stage item's result script, an INFO's begin and end result scripts and a
+/// perk entry point's script, which the engine runs like any other.
+fn obscript_sources<'a>(
+    index: &'a byroredux_plugin::esm::records::EsmIndex,
+    name: &str,
+) -> Vec<(String, &'a byroredux_plugin::esm::records::ScriptRecord)> {
+    let mut found: Vec<(String, &byroredux_plugin::esm::records::ScriptRecord)> = Vec::new();
+    let mut scpt: Vec<_> = index.scripts.values().collect();
+    scpt.sort_by_key(|script| script.form_id);
+    found.extend(scpt.into_iter().map(|script| (format!("{name} SCPT {}", script.editor_id), script)));
+    let mut quests: Vec<_> = index.quests.values().collect();
+    quests.sort_by_key(|quest| quest.form_id);
+    for quest in quests {
+        for stage in &quest.stages {
+            for (item, entry) in stage.log_entries.iter().enumerate() {
+                if let Some(script) = entry.result_script.as_deref() {
+                    found.push((format!("{name} QUST {} stage {} item {item}", quest.editor_id, stage.index), script));
+                }
+            }
+        }
+    }
+    let mut topics: Vec<_> = index.dialogues.values().collect();
+    topics.sort_by_key(|topic| topic.form_id);
+    for topic in topics {
+        for info in &topic.infos {
+            for (slot, script) in [("begin", &info.result_script_begin), ("end", &info.result_script_end)] {
+                if let Some(script) = script.as_deref() {
+                    found.push((format!("{name} INFO {:08X} (topic {}) {slot}", info.form_id, topic.editor_id), script));
+                }
+            }
+        }
+    }
+    let mut perks: Vec<_> = index.perks.values().collect();
+    perks.sort_by_key(|perk| perk.form_id);
+    for perk in perks {
+        for entry in &perk.entries {
+            if let byroredux_plugin::esm::records::PerkEntryBody::EntryPoint { details, .. } = &entry.body
+                && let Some(script) = details.script.as_deref()
+            {
+                found.push((format!("{name} PERK {} entry", perk.editor_id), script));
+            }
+        }
+    }
+    found
 }
 
 /// The plugin file name a profile entry names, case-folded.

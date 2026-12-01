@@ -225,3 +225,82 @@ fn a_static_call_to_a_script_nothing_supplies_is_unclassified() {
     scan.add_unknown_static_calls("skyrim", "Other.pex", calls, &own, &defined);
     assert_eq!(scan.unclassified.len(), 2, "a call already listed is not listed again");
 }
+
+/// #7602 — the ObScript scan walks the scripts records embed, not only `SCPT`: a quest stage item's result script, an
+/// INFO's begin and end result scripts and a perk entry point's script, each labelled by its owner.
+#[test]
+fn the_obscript_scan_reaches_embedded_result_scripts() {
+    use byroredux_plugin::esm::records::{
+        DialRecord, EsmIndex, InfoRecord, PerkEntry, PerkEntryBody, PerkEntryDetails, PerkFunctionData, PerkRecord,
+        QuestStage,
+        QuestStageLogEntry, QustRecord, ScriptRecord,
+    };
+    use std::sync::Arc;
+    let script = |source: &str| ScriptRecord { source: Some(source.to_owned()), ..ScriptRecord::default() };
+    let mut index = EsmIndex::default();
+    index.scripts.insert(1, ScriptRecord { form_id: 1, editor_id: "Plain".into(), ..script("Begin GameMode\nEnd") });
+    index.quests.insert(
+        2,
+        QustRecord {
+            form_id: 2,
+            editor_id: "MyQuest".into(),
+            stages: vec![QuestStage {
+                index: 10,
+                log_entries: vec![
+                    QuestStageLogEntry::default(),
+                    QuestStageLogEntry { result_script: Some(Arc::new(script("GetNVSEVersion"))), ..Default::default() },
+                ],
+                ..QuestStage::default()
+            }],
+            ..QustRecord::default()
+        },
+    );
+    index.dialogues.insert(
+        3,
+        DialRecord {
+            form_id: 3,
+            editor_id: "MyTopic".into(),
+            infos: vec![InfoRecord {
+                form_id: 0x30,
+                result_script_begin: Some(Arc::new(script("a"))),
+                result_script_end: Some(Arc::new(script("b"))),
+                ..InfoRecord::default()
+            }],
+            ..DialRecord::default()
+        },
+    );
+    index.perks.insert(
+        4,
+        PerkRecord {
+            form_id: 4,
+            editor_id: "MyPerk".into(),
+            entries: vec![PerkEntry {
+                rank: 0,
+                priority: 0,
+                body: PerkEntryBody::EntryPoint {
+                    entry_point_index: 0,
+                    function: 0,
+                    tab_count: 0,
+                    param_type: 0,
+                    function_data: PerkFunctionData::None,
+                    formatter: Vec::new(),
+                    extra_flags: Vec::new(),
+                    details: PerkEntryDetails { script: Some(Box::new(script("c"))), ..PerkEntryDetails::default() },
+                },
+                condition_tabs: Vec::new(),
+            }],
+            ..PerkRecord::default()
+        },
+    );
+    let labels: Vec<String> = obscript_sources(&index, "Mod.esp").into_iter().map(|(label, _)| label).collect();
+    assert_eq!(
+        labels,
+        [
+            "Mod.esp SCPT Plain",
+            "Mod.esp QUST MyQuest stage 10 item 1",
+            "Mod.esp INFO 00000030 (topic MyTopic) begin",
+            "Mod.esp INFO 00000030 (topic MyTopic) end",
+            "Mod.esp PERK MyPerk entry",
+        ]
+    );
+}
