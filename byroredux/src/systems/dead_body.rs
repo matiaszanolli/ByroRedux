@@ -22,6 +22,7 @@ use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 use byroredux_scripting::story_manager::{raise_story_event, SmTree, StoryEvent};
+use crate::npc_spawn::package_flags::{block_owner, BlockOwner};
 use std::collections::HashSet;
 
 /// The `SMEN` mnemonic of the Discover Dead Body event.
@@ -31,12 +32,15 @@ pub(crate) const DEAD: [u8; 4] = *b"DEAD";
 /// be found within the half second it takes to look.
 const PASS_SECS: f32 = 1.0;
 
-/// The bodies already found and the pass clock. `NOT_SAVED_BY_DESIGN`: a load re-arms the scan, so a body
-/// found before the save can be found once more (the node's reset window bounds how often that starts a quest).
+/// The bodies already found and the pass clock. A body is keyed by its placed reference, which a stream
+/// respawn keeps (#7709), so a corpse whose tile is evicted and loaded again is not found a second time;
+/// a body with no reference (a script-created one) is keyed by its entity. `NOT_SAVED_BY_DESIGN`: a load
+/// re-arms the scan, so a body found before the save can be found once more (the node's reset window bounds
+/// how often that starts a quest).
 #[derive(Default)]
 pub(crate) struct DeadBodyState {
     clock: crate::systems::PassClock,
-    discovered: HashSet<EntityId>,
+    discovered: HashSet<BlockOwner>,
 }
 
 impl Resource for DeadBodyState {}
@@ -59,8 +63,15 @@ pub(crate) fn dead_body_discovery_system(world: &World, dt: f32) {
         .query::<Dead>()
         .map(|dead| dead.iter().map(|(entity, _)| entity).collect())
         .unwrap_or_default();
-    state.discovered.retain(|body| bodies.contains(body));
-    let fresh: Vec<EntityId> = bodies.into_iter().filter(|body| !state.discovered.contains(body)).collect();
+    let keyed: Vec<(EntityId, BlockOwner)> = bodies.into_iter().map(|body| (body, block_owner(world, body))).collect();
+    // A reference outlives its entity, so its key stays while the corpse is unloaded; an entity key
+    // dies with the entity.
+    state.discovered.retain(|key| match key {
+        BlockOwner::Entity(body) => keyed.iter().any(|(live, _)| live == body),
+        BlockOwner::Reference(_) => true,
+    });
+    let fresh: Vec<EntityId> =
+        keyed.into_iter().filter(|(_, key)| !state.discovered.contains(key)).map(|(body, _)| body).collect();
     drop(state);
     if fresh.is_empty() {
         return;
@@ -98,8 +109,9 @@ pub(crate) fn dead_body_discovery_system(world: &World, dt: f32) {
         // M65 (SNK-USE-008) — "When an enemy spots a dead body, it will often enter the [CAUTION]
         // state" (Fallout wiki *Sneak (Fallout 3)*): a discoverer hostile to the player turns Alert.
         crate::detection::alert_on_discovery(world, discoverer);
+        let key = block_owner(world, body);
         if let Some(mut state) = world.try_resource_mut::<DeadBodyState>() {
-            state.discovered.insert(body);
+            state.discovered.insert(key);
         }
         raise_story_event(
             world,
@@ -177,6 +189,42 @@ mod tests {
         assert_eq!((events[0].reference_1, events[0].reference_2), (near, Some(body)));
         dead_body_discovery_system(&world, 1.5);
         assert_eq!(raised(&world).len(), 1, "a body is discovered once");
+    }
+
+    /// #7709 — a found corpse whose tile is evicted and respawned (a new entity under the same placed
+    /// reference) is not found again; a different corpse is.
+    #[test]
+    fn a_found_body_stays_found_across_a_stream_respawn() {
+        use byroredux_core::ecs::components::FormIdComponent;
+        use byroredux_core::form_id::{FormIdPair, LocalFormId, PluginId};
+        let mut world = world_with_dead_root(true);
+        world.register::<FormIdComponent>();
+        let mut pool = byroredux_core::form_id::FormIdPool::default();
+        let mut intern = |raw: u32| pool.intern(FormIdPair { plugin: PluginId::from_filename("Skyrim.esm"), local: LocalFormId(raw) });
+        let (corpse, other) = (intern(0x7709), intern(0x770A));
+        world.insert_resource(pool);
+        let _near = watcher(&mut world, 300.0);
+        let body = spawn_at(&mut world, 0.0);
+        world.insert(body, Dead);
+        world.insert(body, FormIdComponent(corpse));
+        dead_body_discovery_system(&world, 1.5);
+        assert_eq!(raised(&world).len(), 1);
+
+        // Evicted and respawned: a new entity, the same reference.
+        let mut world_after = world;
+        world_after.despawn(body);
+        let respawned = spawn_at(&mut world_after, 0.0);
+        world_after.insert(respawned, Dead);
+        world_after.insert(respawned, FormIdComponent(corpse));
+        dead_body_discovery_system(&world_after, 1.5);
+        assert_eq!(raised(&world_after).len(), 1, "the same corpse is not discovered again");
+
+        // Another reference is another body.
+        let second = spawn_at(&mut world_after, 10.0);
+        world_after.insert(second, Dead);
+        world_after.insert(second, FormIdComponent(other));
+        dead_body_discovery_system(&world_after, 1.5);
+        assert_eq!(raised(&world_after).len(), 2);
     }
 
     #[test]

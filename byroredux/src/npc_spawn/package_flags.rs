@@ -44,17 +44,18 @@ const ONCE_PER_DAY_HOURS: f64 = 24.0;
 #[derive(Debug, Default, Clone)]
 pub(crate) struct PackageDayBlocks(HashMap<(BlockOwner, u32), f64>);
 
-/// Who a Once Per Day block belongs to: the actor's placed reference when it has one, which a stream
-/// respawn keeps, else the entity. An NPC selects its first package inside its spawn job, before the
-/// caller stamps the reference ([`adopt_entity_day_blocks`] moves those onto it).
+/// Who a piece of per-actor state belongs to: the actor's placed reference when it has one, which a
+/// stream respawn keeps, else the entity. A Once Per Day block is keyed by it (an NPC selects its first
+/// package inside its spawn job, before the caller stamps the reference: [`adopt_entity_day_blocks`] moves
+/// those onto it), and so is the set of dead bodies already found (#7709).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum BlockOwner {
     Reference(FormId),
     Entity(EntityId),
 }
 
-/// The owner of `actor`'s blocks. Reads `FormIdComponent` alone; callers take [`PackageDayBlocks`] after.
-fn block_owner(world: &World, actor: EntityId) -> BlockOwner {
+/// The owner of `actor`'s state. Reads `FormIdComponent` alone; callers take [`PackageDayBlocks`] after.
+pub(crate) fn block_owner(world: &World, actor: EntityId) -> BlockOwner {
     world
         .get::<FormIdComponent>(actor)
         .map(|form| BlockOwner::Reference(form.0))
