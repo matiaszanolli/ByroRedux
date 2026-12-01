@@ -58,6 +58,11 @@
 //!   an ambient engagement, so the retaliation ends on the same lost-contact
 //!   rule; a Cowardly one runs instead. Friends and allies, the unconscious,
 //!   restrained, ghosts and actors already fighting are left as they are.
+//! - **A restrained actor** (`SetRestrained`, #7690) "will not move from
+//!   their current position, or enter combat" (GECK, Oblivion / FO3 / FNV):
+//!   there it is not a perceiver and its fight is dropped. Skyrim+ (CK) says
+//!   only that it will not move and keeps thinking, so it still arms and
+//!   strikes what is within reach, but never chases.
 
 use byroredux_core::ecs::components::{ActorVitals, AmbushBehavior, Dead, FactionRanks, GlobalTransform};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
@@ -619,6 +624,13 @@ fn faction_hostility_system_inner(world: &World, dt: f32, scratch: &mut Hostilit
     // M47.2 — a ghost "will not enter combat" (CS / GECK *SetGhost*).
     let mut ghosts = Vec::new();
     byroredux_scripting::collect_ghosts(world, &mut ghosts);
+    // #7690 — "will not move from their current position, or enter combat" (GECK *SetRestrained*): on the
+    // GECK games a restrained actor arms no fight. Skyrim+ names no combat rule, so it arms and fights from
+    // where it stands (`npc_combat_ai_system` holds its legs).
+    let mut restrained = Vec::new();
+    if !byroredux_scripting::restrained_actors_may_fight(world) {
+        byroredux_scripting::collect_restrained(world, &mut restrained);
+    }
 
     let ambush_gates = ambush_gates(world);
     for (perceiver_index, perceiver) in actors.iter().enumerate() {
@@ -629,6 +641,7 @@ fn faction_hostility_system_inner(world: &World, dt: f32, scratch: &mut Hostilit
             || fighting.contains(&perceiver.entity)
             || unconscious.contains(&perceiver.entity)
             || ghosts.contains(&perceiver.entity)
+            || restrained.contains(&perceiver.entity)
         {
             continue;
         }
@@ -1225,6 +1238,43 @@ mod tests {
             world.get::<AiCombatState>(turret).is_some(),
             "awake: it fights"
         );
+    }
+
+    /// #7690 — `SetRestrained`: "will not move from their current position, or enter combat" (GECK, Oblivion /
+    /// FO3 / FNV). A restrained captive arms no fight though a hostile stands beside it; the hostile still
+    /// attacks it, and once released it fights. Skyrim+ (CK) names no combat rule, so there it arms.
+    #[test]
+    fn a_restrained_perceiver_arms_no_combat_on_the_geck_games_only() {
+        use byroredux_plugin::esm::reader::GameKind;
+        let very = disposition(Aggression::VeryAggressive);
+        let build = |game: Option<GameKind>| {
+            let mut world = fixture();
+            world.register::<byroredux_scripting::ActorControlState>();
+            if let Some(game) = game {
+                world.insert_resource(byroredux_scripting::ScriptGame(game));
+            }
+            let captive = spawn_actor(&mut world, Vec3::ZERO, BANDITS, Some(very));
+            let player = spawn_actor(&mut world, Vec3::new(0.0, 0.0, 800.0), PLAYER_FACTION, None);
+            world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+            let guard = spawn_actor(&mut world, Vec3::new(60.0, 0.0, 0.0), GUARDS, Some(very));
+            byroredux_scripting::update_actor_control(&world, captive, |state| state.set_restrained(true));
+            (world, captive, guard)
+        };
+
+        for game in [None, Some(GameKind::Oblivion), Some(GameKind::Fallout3NV)] {
+            let (world, captive, guard) = build(game);
+            run_once(&world);
+            assert!(world.get::<AiCombatState>(captive).is_none(), "{game:?}: a restrained actor enters no combat");
+            assert_eq!(world.get::<AiCombatState>(guard).map(|s| s.target), Some(captive), "{game:?}: still a target");
+            byroredux_scripting::update_actor_control(&world, captive, |state| state.set_restrained(false));
+            run_once(&world);
+            assert!(world.get::<AiCombatState>(captive).is_some(), "{game:?}: released, it fights");
+        }
+        for game in [GameKind::Skyrim, GameKind::Fallout4] {
+            let (world, captive, _) = build(Some(game));
+            run_once(&world);
+            assert!(world.get::<AiCombatState>(captive).is_some(), "{game:?}: the CK page names no combat rule");
+        }
     }
 
     fn move_to(world: &World, entity: EntityId, at: Vec3) {

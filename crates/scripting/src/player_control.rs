@@ -241,6 +241,28 @@ pub fn collect_ghosts(world: &World, out: &mut Vec<EntityId>) {
     }
 }
 
+/// Refill `out` with every restrained actor (`SetRestrained`), taking one guard and dropping it before
+/// returning (the [`collect_unconscious`] discipline). Restrained is not incapacitated: the actor still
+/// "thinks" and talks (#7690), so this set is read beside [`collect_unconscious`], never folded into it.
+pub fn collect_restrained(world: &World, out: &mut Vec<EntityId>) {
+    out.clear();
+    if let Some(states) = world.query::<ActorControlState>() {
+        out.extend(states.iter().filter(|(_, state)| state.restrained).map(|(entity, _)| entity));
+    }
+}
+
+/// Whether a restrained actor can still be in a fight where it stands (#7690). The GECK *SetRestrained*
+/// page (Oblivion, FO3, FNV): the actor "will not move from their current position, or enter combat".
+/// The Creation Kit page (Skyrim and later) says it "will not move from their current position, but will
+/// continue to 'think'" and names no combat rule, so there it keeps fighting what is within reach and
+/// only loses its legs. An unknown game takes the documented GECK rule, as [`ScriptGame`] never assumes one.
+pub fn restrained_actors_may_fight(world: &World) -> bool {
+    use byroredux_plugin::esm::reader::GameKind;
+    world.try_resource::<crate::ScriptGame>().is_some_and(|game| {
+        matches!(game.0, GameKind::Skyrim | GameKind::Fallout4 | GameKind::Fallout76 | GameKind::Starfield)
+    })
+}
+
 /// Refill `out` with every incapacitated entity — unconscious (bleedout included),
 /// [`AiSuspended`], or `SetActorsAI 0` ([`is_incapacitated`] is its scalar) — taking
 /// one guard at a time and dropping each before returning (#5017). Per-frame

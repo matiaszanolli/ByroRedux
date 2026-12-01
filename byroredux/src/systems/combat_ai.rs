@@ -63,6 +63,8 @@ struct CombatAiScratch {
     suspended: Vec<EntityId>,
     /// #5017 — unconscious actors, collected before any other guard.
     unconscious: Vec<EntityId>,
+    /// #7690 — restrained actors: they never chase, and on the GECK games take no part in combat at all.
+    restrained: Vec<EntityId>,
 }
 
 /// Mirrors `oscillating_walk_system_inner`'s read/write split: gather a decision per
@@ -83,11 +85,24 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
         pending,
         suspended,
         unconscious,
+        restrained,
     } = scratch;
     decisions.clear();
     steps.clear();
     pending.clear();
     byroredux_scripting::collect_unconscious(world, unconscious);
+    // #7690 — `SetRestrained`: "will not move from their current position, or enter combat" (GECK). A
+    // restrained actor of a game whose rule names no combat (Skyrim+) still fights, from where it stands.
+    byroredux_scripting::collect_restrained(world, restrained);
+    if !byroredux_scripting::restrained_actors_may_fight(world) {
+        // Their combat ends the way an unconscious attacker's does; the Skyrim+ ones stay in `restrained`,
+        // fighting in reach, and `resolve_pending_strikes` takes their legs away.
+        for actor in restrained.drain(..) {
+            if !unconscious.contains(&actor) {
+                unconscious.push(actor);
+            }
+        }
+    }
     suspended.clear();
     {
         let Some(combat_q) = world.query::<AiCombatState>() else {
@@ -172,6 +187,7 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
         world: &World,
         dt: f32,
         pending: &[PendingStrike],
+        restrained: &[EntityId],
         decisions: &mut Vec<Decision>,
         steps: &mut Vec<ChaseStep>,
     ) {
@@ -179,7 +195,17 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
             pending
         {
             let reach = crate::combat::attack_reach_bu(world, entity);
-            if dist_sq > reach * reach {
+            if dist_sq > reach * reach && restrained.contains(&entity) {
+                // #7690 — held where it stands: no chase, and no strike from out of reach. The cooldown
+                // keeps its value, so the first blow lands as soon as the target comes within reach.
+                decisions.push(Decision {
+                    entity,
+                    new_translation: actor_translation,
+                    new_rotation: None,
+                    state: Some(state),
+                    strike: None,
+                });
+            } else if dist_sq > reach * reach {
                 let target_xz = Vec3::new(
                     target_translation.x,
                     actor_translation.y,
@@ -237,7 +263,7 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
     }
 
     // #4605 — the second pass runs with NO storage guard live.
-    resolve_pending_strikes(world, dt, pending, decisions, steps);
+    resolve_pending_strikes(world, dt, pending, restrained, decisions, steps);
 
     for &attacker in suspended.iter() {
         crate::npc_spawn::suspend_ambient_behavior_for_combat(world, attacker);
@@ -438,6 +464,54 @@ mod tests {
         assert!(world.get::<AiCombatState>(attacker).is_none());
         assert_eq!(world.get::<Transform>(attacker).unwrap().translation, lying);
         assert!(world.get::<HitEvent>(target).is_none(), "no strike");
+    }
+
+    /// An attacker at the origin, its target at `target_x`, fight armed with no cooldown.
+    fn restrained_fight(game: Option<byroredux_plugin::esm::reader::GameKind>, target_x: f32) -> (World, EntityId, EntityId) {
+        let mut world = fixture();
+        if let Some(game) = game {
+            world.insert_resource(byroredux_scripting::ScriptGame(game));
+        }
+        let attacker = world.spawn();
+        let target = world.spawn();
+        world.insert(attacker, Transform::from_translation(Vec3::ZERO));
+        world.insert(target, Transform::from_translation(Vec3::new(target_x, 0.0, 0.0)));
+        world.insert(attacker, AiCombatState { target, attack_cooldown_remaining: 0.0 });
+        byroredux_scripting::update_actor_control(&world, attacker, |state| state.set_restrained(true));
+        (world, attacker, target)
+    }
+
+    /// #7690 — GECK *SetRestrained*: "will not move from their current position, or enter combat". On the
+    /// GECK games (and with no game known) the combat ends in place, in reach or out of it.
+    #[test]
+    fn a_restrained_attacker_drops_combat_in_place_on_the_geck_games() {
+        use byroredux_plugin::esm::reader::GameKind;
+        for game in [None, Some(GameKind::Oblivion), Some(GameKind::Fallout3NV)] {
+            for target_x in [1000.0, 1.0] {
+                let (world, attacker, target) = restrained_fight(game, target_x);
+                npc_combat_ai_system(&world, 1.0);
+                assert!(world.get::<AiCombatState>(attacker).is_none(), "{game:?} at {target_x}: combat ends");
+                assert_eq!(world.get::<Transform>(attacker).unwrap().translation, Vec3::ZERO, "{game:?}: no chase");
+                assert!(world.get::<HitEvent>(target).is_none(), "{game:?}: no strike");
+            }
+        }
+    }
+
+    /// #7690 — the Creation Kit page says a restrained actor "will not move from their current position, but
+    /// will continue to 'think'": on Skyrim+ it never chases, and strikes what comes within reach.
+    #[test]
+    fn a_restrained_attacker_on_skyrim_holds_its_ground_and_strikes_in_reach() {
+        use byroredux_plugin::esm::reader::GameKind;
+        let (mut world, attacker, target) = restrained_fight(Some(GameKind::Skyrim), 1000.0);
+        npc_combat_ai_system(&world, 1.0);
+        assert_eq!(world.get::<Transform>(attacker).unwrap().translation, Vec3::ZERO, "no chase");
+        assert!(world.get::<HitEvent>(target).is_none(), "out of reach: no strike");
+        assert!(world.get::<AiCombatState>(attacker).is_some(), "the fight goes on");
+
+        world.insert(target, Transform::from_translation(Vec3::new(1.0, 0.0, 0.0)));
+        npc_combat_ai_system(&world, 1.0);
+        assert_eq!(world.get::<Transform>(attacker).unwrap().translation, Vec3::ZERO);
+        assert!(world.get::<HitEvent>(target).is_some(), "in reach: it strikes");
     }
 
     #[test]

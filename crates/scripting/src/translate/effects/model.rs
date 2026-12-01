@@ -758,7 +758,7 @@ pub enum Effect {
     SetUnconscious { actor: ActorRef, unconscious: bool },
     /// `<actor>.SetRestrained([abRestrained = true])` on an actor other than the player (the player's is
     /// [`Self::SetPlayerRestrained`]): [`crate::ActorControlState::restrained`]. A restrained actor walks
-    /// no package; it still talks and fights.
+    /// no package and never chases; it still talks, and on Skyrim+ fights what is within reach (#7690).
     SetRestrained { actor: ActorRef, restrained: bool },
     /// M47.2 — `<actor>.SetGhost([abIsGhost = true])`
     /// ([`crate::ActorControlState::ghost`]).

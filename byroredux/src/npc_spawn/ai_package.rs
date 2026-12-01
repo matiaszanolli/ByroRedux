@@ -1433,10 +1433,10 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
     let mut unconscious = Vec::new();
     byroredux_scripting::collect_unconscious(world, &mut unconscious);
     // A restrained actor (`SetRestrained`) cannot move either: it walks no package, as the unconscious
-    // do, though unlike them it still talks and fights.
-    if let Some(states) = world.query::<byroredux_scripting::ActorControlState>() {
-        unconscious.extend(states.iter().filter(|(_, state)| state.restrained).map(|(entity, _)| entity));
-    }
+    // do, though unlike them it still talks, and on Skyrim+ fights where it stands (#7690).
+    let mut restrained = Vec::new();
+    byroredux_scripting::collect_restrained(world, &mut restrained);
+    unconscious.extend(restrained);
     for &actor in &unconscious {
         suspend_ambient_behavior_for_combat(world, actor);
     }
