@@ -373,6 +373,7 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     world.insert_resource(crate::systems::npc_dialogue::DialogueSurfaceState::default());
     // #5367 Phase F — force-greet directives (Dialogue-procedure packages).
     world.register::<crate::systems::forcegreet::ForceGreetDirective>();
+    world.register::<crate::systems::forcegreet::Greeted>();
     world.register::<crate::npc_spawn::loot_appearance::NpcLootAppearance>();
     world.register::<crate::npc_spawn::loot_appearance::NpcAppearanceHidden>();
     world.register::<crate::ragdoll::RagdollActive>();

@@ -60,7 +60,9 @@ fn within_loaded_grid(npc: Vec3, player: Vec3) -> bool {
 /// The force-greet bridge state. One-shot: consumed the moment the
 /// conversation opens (removed with the directive). `NOT_SAVED_BY_DESIGN`
 /// — a save taken mid-approach re-greets after load, which is the
-/// behavior the procedure describes anyway.
+/// behavior the procedure describes anyway. A greeting that already
+/// happened is remembered across a stream respawn by [`Greeted`], but not
+/// across a load (#7693).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ForceGreetDirective {
     /// Crime, scripts, and operator requests take priority over ambient packages.
@@ -80,6 +82,21 @@ pub(crate) struct ForceGreetDirective {
 }
 
 impl Component for ForceGreetDirective {
+    type Storage = SparseSetStorage<Self>;
+}
+
+/// #7693 — this actor's running Dialogue package has already greeted. The directive is the only
+/// other state and it is removed when the conversation opens, so a stream respawn installed the
+/// same package afresh and greeted again. The marker belongs to the package's run: a handover
+/// clears it with the rest of the procedure (`clear_ambient_behavior`), so the same package
+/// winning again on another day greets again, as in continuous play. It rides the stream snapshot
+/// (`ActorStreamSnapshot::greeted`); `NOT_SAVED_BY_DESIGN` — a load re-greets once, as before.
+/// Only a greeting the package itself owns (`ForceGreetDirective::interrupts_package == false`)
+/// sets it, and a scripted or crime-raised greeting ignores it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Greeted;
+
+impl Component for Greeted {
     type Storage = SparseSetStorage<Self>;
 }
 
@@ -141,10 +158,29 @@ fn forcegreet_system_inner(
     walk_enabled: bool,
     stuck_secs: &mut HashMap<EntityId, f32>,
 ) {
-    let directives: Vec<(EntityId, ForceGreetDirective)> = world
+    let mut directives: Vec<(EntityId, ForceGreetDirective)> = world
         .query::<ForceGreetDirective>()
         .map(|query| query.iter().map(|(npc, d)| (npc, *d)).collect())
         .unwrap_or_default();
+    // #7693 — a package greeting an actor that already greeted under this package (the marker came
+    // back with a stream respawn) is dropped, not walked: the directive a re-install stamped has
+    // nothing left to say.
+    let already_greeted: Vec<EntityId> = directives
+        .iter()
+        .filter(|(npc, directive)| !directive.interrupts_package && world.has::<Greeted>(*npc))
+        .map(|(npc, _)| *npc)
+        .collect();
+    if !already_greeted.is_empty() {
+        if let Some(mut rows) = world.query_mut::<ForceGreetDirective>() {
+            for npc in &already_greeted {
+                rows.remove(*npc);
+            }
+        }
+        directives.retain(|(npc, _)| !already_greeted.contains(npc));
+    }
+    // The carriers whose greeting is the package's own: they are marked once it is done.
+    let package_owned: Vec<EntityId> =
+        directives.iter().filter(|(_, directive)| !directive.interrupts_package).map(|(npc, _)| *npc).collect();
     if directives.is_empty() {
         stuck_secs.clear();
         return;
@@ -195,6 +231,8 @@ fn forcegreet_system_inner(
     // Pass 1 — gather under storage guards only.
     enum Step {
         Refuses,
+        /// The player is already talking to this greeter: nothing left to open, and it has greeted.
+        AlreadyOpen,
         Walk { new_pos: Vec3, rotation: Option<Quat> },
         Open { topic: Option<u32> },
     }
@@ -279,7 +317,7 @@ fn forcegreet_system_inner(
         match open_partner {
             // #5392 — already in conversation with this greeter: the
             // greeting has nothing left to open, so it is consumed.
-            Some(partner) if partner == npc => steps.push((npc, Step::Refuses)),
+            Some(partner) if partner == npc => steps.push((npc, Step::AlreadyOpen)),
             // Another conversation is open: hold the directive in
             // radius until it closes.
             Some(_) => {}
@@ -290,6 +328,8 @@ fn forcegreet_system_inner(
     // dialogue stack acquires its own guards; the physics guard is
     // long dropped).
     let mut opened: Vec<EntityId> = Vec::new();
+    // #7693 — the greeters that actually greeted (a refusing carrier did not).
+    let mut greeted: Vec<EntityId> = Vec::new();
     if let Some(mut transforms) = world.query_mut::<Transform>() {
         for (npc, step) in &steps {
             if let Step::Walk { new_pos, rotation } = step
@@ -304,6 +344,10 @@ fn forcegreet_system_inner(
     for (npc, step) in &steps {
         match step {
             Step::Refuses => opened.push(*npc), // consume below
+            Step::AlreadyOpen => {
+                opened.push(*npc);
+                greeted.push(*npc);
+            }
             Step::Open { topic } => {
                 // #5642 — Pass 1 judged `Open` against a snapshot taken
                 // before any conversation opened this frame. Two greeters in
@@ -316,11 +360,13 @@ fn forcegreet_system_inner(
                 match open_conversation_partner(world) {
                     Some(partner) if partner == *npc => {
                         opened.push(*npc);
+                        greeted.push(*npc);
                         continue;
                     }
                     Some(_) => continue,
                     None => {}
                 }
+                greeted.push(*npc);
                 if forcegreet_open(world, *npc, *topic) {
                     opened.push(*npc);
                 } else {
@@ -344,6 +390,14 @@ fn forcegreet_system_inner(
                 directives.remove(npc);
                 stuck_secs.remove(&npc);
                 crate::systems::navmesh_path::clear_cached_path(world, npc);
+            }
+        }
+    // #7693 — mark the package's own greeters, after the directive guard above is gone.
+    greeted.retain(|npc| package_owned.contains(npc));
+    if !greeted.is_empty()
+        && let Some(mut marks) = world.query_mut::<Greeted>() {
+            for npc in greeted {
+                marks.insert(npc, Greeted);
             }
         }
 }
@@ -623,6 +677,45 @@ mod tests {
             world.get::<ForceGreetDirective>(npc).is_none(),
             "already talking to the greeter: the greeting is consumed"
         );
+    }
+
+    /// #7693 — a package's own greeting marks the actor, so a re-install after a respawn finds the
+    /// marker and drops the directive; a greeting a script or the crime system raised neither
+    /// marks the actor nor yields to the marker.
+    #[test]
+    fn a_package_greeting_marks_the_actor_and_a_marked_actor_is_not_greeted_again() {
+        use crate::systems::npc_dialogue::DialogueSurfaceState;
+        // Greets: the (failed) open consumes the directive and the package's greeter is marked.
+        let (mut world, _player, npc) = in_radius_greeter();
+        world.register::<Greeted>();
+        forcegreet_system(&world, 0.5);
+        assert!(world.get::<ForceGreetDirective>(npc).is_none(), "the greeting happened");
+        assert!(world.has::<Greeted>(npc), "and the package's greeter is marked");
+
+        // A respawn re-installs the package: the marker is back, the directive is stamped again.
+        // Another conversation is open, so a directive that survived would be held, not consumed;
+        // this one is dropped outright.
+        let partner = world.spawn();
+        world.insert_resource(DialogueSurfaceState { npc: Some(partner), ..Default::default() });
+        world.insert(npc, ForceGreetDirective { interrupts_package: false, topic: None, radius: FORCE_GREET_RADIUS, trigger: None });
+        forcegreet_system(&world, 0.5);
+        assert!(world.get::<ForceGreetDirective>(npc).is_none(), "a marked actor is not greeted by its package again");
+
+        // A scripted greeting ignores the marker (and is held while the other conversation lasts).
+        world.insert(npc, ForceGreetDirective { interrupts_package: true, topic: None, radius: FORCE_GREET_RADIUS, trigger: None });
+        forcegreet_system(&world, 0.5);
+        assert!(world.get::<ForceGreetDirective>(npc).is_some(), "an external greeting is not the package's to drop");
+    }
+
+    /// #7693 — a scripted greeting does not mark the actor as having greeted for its package.
+    #[test]
+    fn an_external_greeting_does_not_mark_the_actor() {
+        let (mut world, _player, npc) = in_radius_greeter();
+        world.register::<Greeted>();
+        world.insert(npc, ForceGreetDirective { interrupts_package: true, topic: None, radius: FORCE_GREET_RADIUS, trigger: None });
+        forcegreet_system(&world, 0.5);
+        assert!(world.get::<ForceGreetDirective>(npc).is_none(), "the greeting happened");
+        assert!(!world.has::<Greeted>(npc));
     }
 
     /// #5371 — with a real `PhysicsWorld` installed (every loaded cell

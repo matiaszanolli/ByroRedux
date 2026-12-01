@@ -95,6 +95,7 @@ fn register_npc_combat_ai(scheduler: &mut Scheduler) {
             .writes::<byroredux_core::ecs::components::SleepBehavior>()
             .writes::<byroredux_core::ecs::components::EatSleepState>()
             .writes::<crate::systems::forcegreet::ForceGreetDirective>()
+            .writes::<crate::systems::forcegreet::Greeted>()
             .writes::<crate::components::WalkStuckTimer>()
             .writes::<crate::components::NavPath>()
             .writes::<byroredux_scripting::HitEvent>(),

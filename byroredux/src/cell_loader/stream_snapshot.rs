@@ -97,6 +97,10 @@ pub(crate) struct ActorStreamSnapshot {
     /// invalidates (#372). Without the marker a finished escort re-runs after
     /// a round trip and fires its PF_ fragments a second time.
     pub(crate) escorted: bool,
+    /// Whether the actor's running Dialogue package had already greeted (#7693, the `Greeted`
+    /// marker). Without it a respawn installs the package afresh and the greeter walks up and
+    /// opens the same conversation again.
+    pub(crate) greeted: bool,
     /// `Seated.furniture` as the furniture's **global FormID**.
     ///
     /// `EntityId` allocation is monotonic and never recycled (#372), so a
@@ -131,6 +135,7 @@ impl ActorStreamSnapshot {
             || self.travel_destination.is_some()
             || self.traveled
             || self.escorted
+            || self.greeted
             || self.seated_furniture_form_id.is_some()
     }
 }
@@ -267,6 +272,7 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
                         travel_destination: None,
                         traveled: false,
                         escorted: false,
+                        greeted: false,
                         seated_furniture_form_id: None,
                         seated_animation_restore: None,
                         seated_marker_idx: None,
@@ -325,6 +331,11 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
         if let Some(escorted_q) = world.query::<Escorted>() {
             for (victim, _, snapshot) in &mut rows {
                 snapshot.escorted = escorted_q.get(*victim).is_some();
+            }
+        }
+        if let Some(greeted_q) = world.query::<crate::systems::forcegreet::Greeted>() {
+            for (victim, _, snapshot) in &mut rows {
+                snapshot.greeted = greeted_q.get(*victim).is_some();
             }
         }
         // `global_form_id` last, under the pool alone — victims and seated
@@ -478,6 +489,12 @@ pub(crate) fn restore_actor_snapshot(
             done.insert(entity, Escorted);
             restored = true;
         }
+    // #7693 — after the package handover above, which clears the marker with the rest of the run.
+    if snapshot.greeted && package_restored
+        && let Some(mut done) = world.query_mut::<crate::systems::forcegreet::Greeted>() {
+            done.insert(entity, crate::systems::forcegreet::Greeted);
+            restored = true;
+        }
 
     if let Some(furniture_form_id) = snapshot
         .seated_furniture_form_id
@@ -604,6 +621,7 @@ mod tests {
         world.register::<TravelState>();
         world.register::<Traveled>();
         world.register::<Escorted>();
+        world.register::<crate::systems::forcegreet::Greeted>();
         world.register::<Seated>();
         world.register::<WanderState>();
         // #5501 — the seated restore runs the full seating write path.
@@ -677,6 +695,33 @@ mod tests {
             "the actor must stay where it walked to, not snap back to the \
              authored REFR placement"
         );
+    }
+
+    /// #7693 — a Dialogue package that already greeted must not greet again when its actor's tile
+    /// is evicted and respawned: the marker rides the snapshot, so the forcegreet system drops the
+    /// directive the re-install stamps.
+    #[test]
+    fn a_finished_greeting_survives_an_eviction_and_respawn_cycle() {
+        use crate::systems::forcegreet::Greeted;
+        const ACTOR: u32 = 0x0001_7693;
+        let mut world = fixture();
+        let actor = spawn_with_form_id(&mut world, ACTOR);
+        at(&mut world, actor, Vec3::ZERO);
+        world.insert(actor, Greeted);
+        capture_actor_snapshots(&mut world, &[actor]);
+        assert_eq!(world.resource::<StreamStateSnapshots>().len(), 1, "a greeted actor is worth a row");
+
+        world.despawn(actor);
+        let respawned = spawn_with_form_id(&mut world, ACTOR);
+        at(&mut world, respawned, Vec3::ZERO);
+        assert!(restore_actor_snapshot(&mut world, respawned, ACTOR, Vec3::ZERO, Quat::IDENTITY));
+        assert!(world.has::<Greeted>(respawned), "the greeting is remembered across the respawn");
+
+        // An actor that never greeted comes back unmarked.
+        let fresh = spawn_with_form_id(&mut world, ACTOR + 1);
+        at(&mut world, fresh, Vec3::ZERO);
+        capture_actor_snapshots(&mut world, &[fresh]);
+        assert!(!world.has::<Greeted>(fresh));
     }
 
     /// #6294 — a finished escort must not re-run after a stream round trip:

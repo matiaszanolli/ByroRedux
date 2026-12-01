@@ -956,6 +956,9 @@ pub(crate) fn clear_ambient_behavior(world: &World, actor: EntityId) {
         // package handover mid-approach must not leave the actor walking at
         // the player under its next procedure.
         remove_component::<crate::systems::forcegreet::ForceGreetDirective>,
+        // #7693 — the greeting belongs to the package's run: a handover (another winner, a
+        // combat suspend) starts the next run unmarked.
+        remove_component::<crate::systems::forcegreet::Greeted>,
         // M42.10 — the oscillating walkers' blocked-timer scratch belongs to
         // the behavior runtime, not the actor: a package handover must not
         // carry a half-accumulated stuck timer into the next procedure.
@@ -3305,6 +3308,7 @@ mod tests {
             travel_destination: Some(destination),
             traveled: false,
             escorted: false,
+            greeted: false,
             seated_furniture_form_id: None,
             seated_animation_restore: None,
             seated_marker_idx: None,
@@ -3522,6 +3526,19 @@ mod tests {
             !world.has::<NavPath>(actor),
             "a stale NavPath must not survive a package-switch handover"
         );
+    }
+
+    /// #7693 — the greeting belongs to the package's run: a handover starts the next run unmarked,
+    /// so the same Dialogue package winning on another day greets again.
+    #[test]
+    fn clear_ambient_behavior_removes_the_greeted_marker() {
+        use crate::systems::forcegreet::Greeted;
+        let mut world = World::new();
+        world.register::<Greeted>();
+        let actor = world.spawn();
+        world.insert(actor, Greeted);
+        clear_ambient_behavior(&world, actor);
+        assert!(!world.has::<Greeted>(actor));
     }
 
     #[test]

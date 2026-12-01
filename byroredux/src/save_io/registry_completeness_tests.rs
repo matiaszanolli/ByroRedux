@@ -637,6 +637,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         // ── Dialogue trees (#5367) ──────────────────────────────────
         ("DialogueRandomState", "selection RNG; which greeting an old save rolled is not state anything reads back"),
         ("ForceGreetDirective", "one-shot force-greet bridge consumed when its conversation opens; a save taken mid-approach re-greets after load, the behavior the procedure describes"),
+        ("Greeted", "#7693 — marks a Dialogue package's finished greeting across a stream respawn (ActorStreamSnapshot.greeted); not saved, so a load re-greets once, as the directive's own row says"),
         ("AudioWorld", "owns live kira manager/handles and is reconstructed as process audio infrastructure"),
         ("AudioListener", "derived marker attached to the active camera during scene setup"),
         ("AudioEmitter", "decoded asset/handle payload rebuilt from authored sound data when its source spawns"),
