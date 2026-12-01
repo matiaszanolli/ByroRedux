@@ -202,11 +202,6 @@ impl StreamStateSnapshots {
     pub(crate) fn take(&mut self, form_id: u32) -> Option<ActorStreamSnapshot> {
         self.by_form_id.remove(&form_id)
     }
-
-    /// §5's bound. Called from `drain_streaming_state`.
-    pub(crate) fn clear(&mut self) {
-        self.by_form_id.clear();
-    }
 }
 
 /// #7679 — drop `form_id`'s row because the relocation ledger now decides
@@ -1131,11 +1126,18 @@ mod tests {
 
         capture_actor_snapshots(&mut world, &[respawned]);
         assert_eq!(world.resource::<StreamStateSnapshots>().len(), 1);
-        world.resource_mut::<StreamStateSnapshots>().clear();
-        assert!(
-            world.resource::<StreamStateSnapshots>().is_empty(),
-            "drain_streaming_state's clear must empty the store"
-        );
+    }
+
+    /// #7710 — `drain_streaming_state` does not clear the store: its own batch unload re-captures a
+    /// row for every resident actor, so a clear before it bounded nothing, and the rows it leaves are
+    /// what a persistent-root actor needs across a worldspace crossing (§5). A clear returning here
+    /// must come with a way to carry those actors, not as a revived no-op.
+    #[test]
+    fn the_worldspace_drain_leaves_the_snapshot_rows_to_the_unload_that_writes_them() {
+        let drain = byroredux_core::source_scan::production_text(include_str!("../streaming_helpers.rs"));
+        assert!(!drain.contains("StreamStateSnapshots"), "the drain must not touch the store (#7710)");
+        let unload = byroredux_core::source_scan::production_text(include_str!("unload.rs"));
+        assert!(unload.contains("capture_actor_snapshots("), "the unload batch is what writes the rows");
     }
 
     /// An actor with nothing accumulated produces no row, so the store

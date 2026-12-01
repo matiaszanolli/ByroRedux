@@ -168,13 +168,21 @@ in this codebase gets (`crates/core/src/ecs/resources/ownership.rs`):
   consulted and cleared at the corresponding respawn (`spawn_npc_entity`/
   the ordinary REFR spawn path) for that same tile's re-entry.
 - A snapshot that's never claimed (the tile never comes back — worldspace
-  changed, save loaded elsewhere, session ended) must not accumulate
-  forever. Bound it the simple way first: clear on worldspace drain
-  (`drain_streaming_state`'s existing single choke point every exterior
-  teardown already funnels through) rather than inventing a TTL — a
-  snapshot is only ever meaningful for "the player might walk back to this
-  exact tile in this exact worldspace session," and drain is precisely the
-  point that's no longer true.
+  changed, save loaded elsewhere, session ended) is bounded by what writes
+  it, not by a clear: one row per actor with package state (the key is the
+  actor's FormID), consumed by the restore that claims it, and the whole
+  store removed by a save load (`reference_state.rs`). **A worldspace drain
+  does not clear it (#7710).** The drain unloads the whole resident set and
+  the persistent root in one batch, and that batch's own eviction captures a
+  row for every actor, so a clear before it emptied nothing that outlived the
+  drain; and the rows it leaves are what keep a persistent-root actor
+  (companions, quest NPCs: freed from radius streaming but drained at every
+  worldspace crossing) from losing its Travel / Escort progress on each door
+  round trip. A row therefore can outlive the worldspace session it was
+  captured in, up to the next restore of that actor or a save load, and
+  restores that older position and `Seated` state (`install_package_now`
+  reselects at the first tick). Bounding rows by game time is open work, not
+  done.
 - New `OwnershipTracker` class (`stream_snapshot_rows`, `Exact` policy,
   same posture EX-16 item 6 already established for `navm_tiles_resident`)
   once this lands — it's exactly the kind of "generic reclaim path might

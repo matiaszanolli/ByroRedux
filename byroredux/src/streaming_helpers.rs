@@ -779,15 +779,14 @@ pub fn drain_streaming_state(
     if let Some(job) = state.persistent_apply.take() {
         job.cancel(world);
     }
-    // #3299 §5 — the snapshot store's bound. A carried-over actor state is
-    // only meaningful for "the player might walk back to this tile in this
-    // worldspace session"; a drain is exactly when that stops being true,
-    // so this is the choke point rather than a TTL.
-    if let Some(mut snapshots) =
-        world.try_resource_mut::<crate::cell_loader::stream_snapshot::StreamStateSnapshots>()
-    {
-        snapshots.clear();
-    }
+    // #7710 — the snapshot store is deliberately left alone. It used to be cleared
+    // here, but the unload batch below captures a row for every resident actor with
+    // package state, so the clear emptied nothing that outlived this function. The
+    // rows that batch writes are what keeps a persistent-root actor (a companion, a
+    // quest NPC: freed from radius streaming but drained at every worldspace
+    // crossing) from losing its Travel / Escort progress on each door round trip;
+    // a row is consumed by the restore that claims it, and a save load removes the
+    // whole store (`reference_state.rs`).
     let cells: Vec<_> = state.loaded.drain().collect();
     let persistent_root = state.persistent_root.take();
     // #6076 — the window names the root being unloaded; a crossing that
