@@ -535,10 +535,52 @@ fn import_vortex(manifest_path: &Path, data_dir: &Path, out: &mut ImportedProfil
             staging.display()
         ));
     }
-    let carries = |name: &str, rel: &str| staging.join(name).join(rel.replace('\\', "/")).is_file();
+    // Case drift between mods is normal (their authors worked on case-insensitive file systems), and the
+    // loose tier folds case over Data: a mod carries a deployed path when it has a file there in any letter case, so
+    // each mod's files are indexed once under their folded paths rather than probed with the winner's spelling.
+    let wanted: HashSet<String> = deployment.files.iter().map(|(rel, _)| fold_relative(rel)).collect();
+    let indexes: HashMap<&str, HashSet<String>> =
+        present.iter().map(|name| (name.as_str(), folded_files(&staging.join(name), &wanted))).collect();
+    let carries = |name: &str, rel: &str| indexes.get(name).is_some_and(|files| files.contains(&fold_relative(rel)));
     let (order, notes) = order_by_winners(&present, &deployment.files, carries);
     out.notes.extend(notes);
     out.roots.extend(order.into_iter().map(|name| ImportedRoot { path: staging.join(name), kind: "Vortex mod" }));
+}
+
+/// A deployed path as the loose tier keys it: `/`-separated and case-folded.
+fn fold_relative(rel: &str) -> String {
+    rel.replace('\\', "/").trim_start_matches('/').to_lowercase()
+}
+
+/// The files under `root` whose folded path is in `wanted`, by folded path. Bounded in depth and in the entries
+/// examined, so a staging folder with a loop or an enormous tree cannot stall the import; a directory link is not
+/// followed, a file link counts as the file.
+fn folded_files(root: &Path, wanted: &HashSet<String>) -> HashSet<String> {
+    const MAX_DEPTH: usize = 32;
+    const MAX_ENTRIES: usize = 1 << 21;
+    let mut found = HashSet::new();
+    let mut examined = 0usize;
+    let mut pending = vec![(root.to_path_buf(), String::new(), 0usize)];
+    while let Some((dir, prefix, depth)) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            examined += 1;
+            if examined > MAX_ENTRIES {
+                return found;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_lowercase) else { continue };
+            let relative = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                if depth < MAX_DEPTH {
+                    pending.push((entry.path(), relative, depth + 1));
+                }
+            } else if (kind.is_file() || entry.path().is_file()) && wanted.contains(&relative) {
+                found.insert(relative);
+            }
+        }
+    }
+    found
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {

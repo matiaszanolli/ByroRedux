@@ -198,6 +198,38 @@ fn an_mo2_profile_gives_its_enabled_mods_as_roots_and_its_lists_the_order() {
     assert!(notes.contains("1 foreign entr"), "{notes}");
 }
 
+/// #7595 — a mod carries a deployed path whatever letter case its own folders and file use: Vortex's `relPath` is the
+/// winner's spelling, and the loose tier folds case over Data, so a loser spelled `textures/shared.dds` against a
+/// winner's `Textures\\Shared.dds` still sorts below it.
+#[test]
+fn a_loser_spelled_in_another_case_still_sorts_below_the_deployed_winner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("Data");
+    let staging = tmp.path().join("staging");
+    std::fs::create_dir(&data).unwrap();
+    plugin(&data, "Fallout4.esm", true, 0);
+    for (name, path) in [("ModA", "Textures/Shared.dds"), ("ModB", "textures/shared.dds")] {
+        let file = staging.join(name).join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, name).unwrap();
+    }
+    // ModA's copy was deployed (ModB deployed another file, so it is a root too), and ModB sorts after ModA by name:
+    // only the fold tells ModB it loses.
+    plugin(&staging.join("ModB"), "ModB.esp", false, 0);
+    let manifest = format!(
+        r#"{{"version":1,"stagingPath":"{}","targetPath":"{}","deploymentMethod":"hardlink_activator",
+            "files":[{{"relPath":"Textures\\Shared.dds","source":"ModA"}},{{"relPath":"ModB.esp","source":"ModB"}}]}}"#,
+        staging.display(),
+        data.display()
+    );
+    std::fs::write(data.join("vortex.deployment.json"), manifest).unwrap();
+    let rules = rules_for(GameKind::Fallout4, 1.0, 131).unwrap();
+    let imported = import(&[ImportSource::detect(&data).unwrap()], &data, &rules);
+    let roots: Vec<String> =
+        imported.roots.iter().map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(roots, vec!["ModB", "ModA"], "the deployed winner comes last: {:?}", imported.notes);
+}
+
 #[test]
 fn a_vortex_deployment_gives_its_staged_mods_as_roots_in_winning_order() {
     let tmp = tempfile::tempdir().unwrap();
