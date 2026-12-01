@@ -15,7 +15,7 @@
 //!
 //! This file holds only the argument contract and the pure frame schedule; the
 //! bridge handshake lives next to `advance_screenshot_request` in
-//! `app_events.rs`.
+//! `app_events/harness.rs`.
 
 use std::path::PathBuf;
 

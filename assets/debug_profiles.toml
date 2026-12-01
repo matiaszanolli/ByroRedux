@@ -311,7 +311,7 @@ name = "Fallout 4"
 subdir = "Fallout 4/Data"
 root = ""
 esm = "Fallout4.esm"
-default_bsas = ["Fallout4 - Meshes.ba2", "Fallout4 - MeshesExtra.ba2"]
+default_bsas = ["Fallout4 - Meshes.ba2", "Fallout4 - MeshesExtra.ba2", "Fallout4 - Animations.ba2"]
 default_textures_bsas = [
     "Fallout4 - Textures1.ba2",
     "Fallout4 - Textures2.ba2",
@@ -325,6 +325,17 @@ default_textures_bsas = [
     "Fallout4 - TexturesPatch.ba2",
 ]
 default_materials_bsas = ["Fallout4 - Materials.ba2"]
+default_scripts_bsas = ["Fallout4 - Misc.ba2"]
+default_sounds_bsas = ["Fallout4 - Sounds.ba2", "Fallout4 - Voices.ba2"]
+# A new game opens before the war, in the player's bathroom in Sanctuary Hills:
+# MQ101 ("War Never Changes") starts at MQ101MirrorMarker (REFR 001994A7, at
+# (-80271.5, 90723.4, 7973.2) in SanctuaryHillsWorld, cell (-20,22)).
+# Fallout4.esm places no PlayerRef; only MQ101's scripts can move the player
+# onto the marker. Pass `--camera-pos -80271.5,8088,-90723.4
+# --camera-forward 0.784,0,-0.621` to start at the mirror regardless.
+new_game_worldspace = "SanctuaryHillsWorld"
+new_game_grid = "-20,22"
+new_game_radius = 1
 # F6 (2026-05-26) — five of six pre-fix entries were broken:
 #   `Sanctuary` was a worldspace (interior is `SanctuaryRosaHouse` etc.);
 #   `DiamondCityMarket` had no matching interior cell;

@@ -403,8 +403,8 @@ fn resolve_under(video_root: &Path, file: &str) -> Option<PathBuf> {
         Some(rest) => (video_root.parent()?, rest),
         None => (video_root, file),
     };
-    // `find_case_insensitive` refuses any further `..`, so the movie stays under the data folder.
-    crate::systems::script_requests::find_case_insensitive(root, rest).filter(|path| path.is_file())
+    // The shared resolver rejects any further `..` path component.
+    byroredux_core::paths::find_path_ci(root, rest).filter(|path| path.is_file())
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ pub(crate) fn default_ini_name(game: GameKind) -> Option<&'static str> {
 pub(crate) fn read_default_ini(args: &[String], game: GameKind) -> Option<String> {
     let (_, data) = crate::cli_args::esm_discovery_root(args).ok()?;
     let install = data.parent()?.to_path_buf();
-    let path = crate::systems::script_requests::find_case_insensitive(&install, default_ini_name(game)?)?;
+    let path = byroredux_core::paths::find_entry_ci(&install, default_ini_name(game)?, std::path::Path::is_file)?;
     std::fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 

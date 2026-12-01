@@ -724,11 +724,7 @@ mod tests {
     fn independent_mods_merge_a_levelled_list_that_legacy_overwrites() {
         use byroredux_plugin::esm::records::list_merge::MergePolicy;
         let data = byroredux_plugin::esm::test_paths::fo4_data_dir();
-        let find = |name: &str| {
-            std::fs::read_dir(&data).ok()?.flatten().map(|entry| entry.path()).find(|path| {
-                path.file_name().is_some_and(|file| file.to_string_lossy().eq_ignore_ascii_case(name))
-            })
-        };
+        let find = |name: &str| byroredux_core::paths::find_entry_ci(&data, name, std::path::Path::is_file);
         let names = [
             "Fallout4.esm", "DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm", "DLCworkshop02.esm", "DLCworkshop03.esm",
             "DLCNukaWorld.esm", "ccbgsfo4044-hellfirepowerarmor.esl", "ccbgsfo4115-x02.esl", "ccbgsfo4116-heavyflamer.esl",
@@ -775,11 +771,7 @@ mod tests {
     fn independent_fo4_mods_merge_an_item_that_legacy_overwrites() {
         use byroredux_plugin::esm::records::list_merge::MergePolicy;
         let data = byroredux_plugin::esm::test_paths::fo4_data_dir();
-        let find = |name: &str| {
-            std::fs::read_dir(&data).ok()?.flatten().map(|entry| entry.path()).find(|path| {
-                path.file_name().is_some_and(|file| file.to_string_lossy().eq_ignore_ascii_case(name))
-            })
-        };
+        let find = |name: &str| byroredux_core::paths::find_entry_ci(&data, name, std::path::Path::is_file);
         let names = [
             "Fallout4.esm", "DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm", "DLCworkshop02.esm", "DLCworkshop03.esm",
             "DLCNukaWorld.esm", "ccbgsfo4044-hellfirepowerarmor.esl", "ccbgsfo4115-x02.esl", "ccbgsfo4116-heavyflamer.esl",
@@ -821,11 +813,7 @@ mod tests {
     fn independent_starfield_mods_merge_an_actor_that_legacy_reverts() {
         use byroredux_plugin::esm::records::list_merge::MergePolicy;
         let data = byroredux_plugin::esm::test_paths::starfield_data_dir();
-        let find = |name: &str| {
-            std::fs::read_dir(&data).ok()?.flatten().map(|entry| entry.path()).find(|path| {
-                path.file_name().is_some_and(|file| file.to_string_lossy().eq_ignore_ascii_case(name))
-            })
-        };
+        let find = |name: &str| byroredux_core::paths::find_entry_ci(&data, name, std::path::Path::is_file);
         // Starfield, the masters of the patches, the companion mod, the patches.
         let names = [
             "Starfield.esm", "SFBGS003.esm", "SFBGS00D.esm", "SFBGS004.esm", "SFBGS008.esm", "SFBGS007.esm", "SFBGS047.esm",
@@ -913,11 +901,7 @@ mod tests {
     fn independent_starfield_patches_merge_a_container_that_legacy_reverts() {
         use byroredux_plugin::esm::records::list_merge::MergePolicy;
         let data = byroredux_plugin::esm::test_paths::starfield_data_dir();
-        let find = |name: &str| {
-            std::fs::read_dir(&data).ok()?.flatten().map(|entry| entry.path()).find(|path| {
-                path.file_name().is_some_and(|file| file.to_string_lossy().eq_ignore_ascii_case(name))
-            })
-        };
+        let find = |name: &str| byroredux_core::paths::find_entry_ci(&data, name, std::path::Path::is_file);
         // Starfield, the masters of the three patches, the patches.
         let names = [
             "Starfield.esm", "SFBGS003.esm", "SFBGS00D.esm", "SFBGS004.esm", "SFBGS008.esm", "SFBGS007.esm", "SFBGS047.esm",

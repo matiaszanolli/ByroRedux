@@ -577,7 +577,10 @@ mod tests {
         assert_eq!(target("fo3"), cell("Vault101d"));
         assert_eq!(target("oblivion"), cell("ImperialDungeon01"));
         assert_eq!(target("skyrim_se"), (true, None, Some("Tamriel".to_owned()), Some("5,-24".to_owned())));
-        assert_eq!(target("fo4"), (false, None, None, None), "no new-game target authored");
+        assert_eq!(
+            target("fo4"),
+            (true, None, Some("SanctuaryHillsWorld".to_owned()), Some("-20,22".to_owned()))
+        );
         assert_eq!(target("starfield"), (false, None, None, None), "no new-game target authored");
     }
 

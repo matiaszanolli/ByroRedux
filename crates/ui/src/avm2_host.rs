@@ -2107,7 +2107,79 @@ mod tests {
         // found. That is exactly the "movie has no host object" case
         // `ScaleformHostObjectState::NotPresent` exists for, not a reason to
         // refuse the whole menu load.
-        let marker_abc = marker_abc();
+        let source = synthetic_movie(marker_abc());
+        let (bytes, state) = inject_host_object_adapter(
+            &source,
+            ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2),
+        )
+        .expect("a movie with no resolvable lifecycle class must degrade, not fail");
+        assert_eq!(state, ScaleformHostObjectState::NotPresent);
+        assert_eq!(bytes, source);
+    }
+
+    /// #7487 — exercise class discovery and constructor patching for the #2963 lifecycle.
+    #[test]
+    fn lifecycle_class_with_only_a_create_hook_gets_the_adapter() {
+        use super::{add_multiname, add_namespace, add_string, method_trait, qname};
+        use swf::avm2::types::{Class, Instance, Trait};
+
+        let mut abc = marker_abc();
+        let pool = &mut abc.constant_pool;
+        let empty = add_string(&mut pool.strings, Vec::new());
+        let public = add_namespace(&mut pool.namespaces, Namespace::Package(empty));
+        let root = add_string(&mut pool.strings, b"TestMenu".to_vec());
+        let root = add_multiname(&mut pool.multinames, qname(public, root));
+        let property = add_multiname(&mut pool.multinames, qname(public, Index::new(1)));
+        let create = add_multiname(&mut pool.multinames, qname(public, Index::new(2)));
+        let create_method = Index::new(1);
+        let mut method = abc.methods[0].clone();
+        method.body = Some(Index::new(1));
+        abc.methods.push(method);
+        let mut body = abc.method_bodies[0].clone();
+        body.method = create_method;
+        abc.method_bodies.push(body);
+        abc.instances.push(Instance {
+            name: root,
+            super_name: Index::new(0),
+            is_sealed: true,
+            is_final: false,
+            is_interface: false,
+            protected_namespace: None,
+            interfaces: Vec::new(),
+            init_method: Index::new(0),
+            traits: vec![
+                Trait {
+                    name: property,
+                    kind: TraitKind::Slot { slot_id: 1, type_name: Index::new(0), value: None },
+                    metadata: Vec::new(),
+                    is_final: false,
+                    is_override: false,
+                },
+                method_trait(create, create_method, 0),
+            ],
+        });
+        abc.classes.push(Class { init_method: create_method, traits: Vec::new() });
+        let constructor = &mut abc.method_bodies[0];
+        constructor.max_stack = 2;
+        constructor.code = write_ops(&[
+            Op::GetLocal { index: 0 },
+            Op::PushNull,
+            Op::InitProperty { index: property },
+            Op::ReturnVoid,
+        ]).unwrap();
+
+        let source = synthetic_movie(abc);
+        let (bytes, state) = inject_host_object_adapter(
+            &source,
+            ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2),
+        ).unwrap();
+        assert_eq!(state, ScaleformHostObjectState::AdapterInjectedWithoutDestroyHook);
+        assert_ne!(bytes, source);
+    }
+
+    fn synthetic_movie(abc: AbcFile) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        Writer::new(&mut bytes).write(abc).unwrap();
         let mut header = swf::Header::default_with_swf_version(15);
         header.num_frames = 1;
         header.frame_rate = swf::Fixed8::from_f32(30.0);
@@ -2116,25 +2188,17 @@ mod tests {
             Tag::DoAbc2(DoAbc2 {
                 flags: DoAbc2Flag::empty(),
                 name: SwfStr::from_utf8_str("contract-marker"),
-                data: &marker_abc,
+                data: &bytes,
             }),
             Tag::ShowFrame,
         ];
         let mut source = Vec::new();
         swf::write_swf(&header, &tags, &mut source).unwrap();
 
-        let (bytes, state) = inject_host_object_adapter(
-            &source,
-            ScaleformHostCatalog::for_profile(ScaleformProfile::Fallout4Avm2),
-        )
-        .expect("a movie with no resolvable lifecycle class must degrade, not fail");
-        assert_eq!(state, ScaleformHostObjectState::NotPresent);
-        // Unrewritten: `inject_host_object_adapter` hands back the original
-        // bytes unchanged when `inject_into_parsed_movie` returns `None`.
-        assert_eq!(bytes, source);
+        source
     }
 
-    fn marker_abc() -> Vec<u8> {
+    fn marker_abc() -> AbcFile {
         let method = Method {
             name: Index::new(0),
             params: Vec::new(),
@@ -2142,7 +2206,7 @@ mod tests {
             flags: MethodFlags::empty(),
             body: Some(Index::new(0)),
         };
-        let abc = AbcFile {
+        AbcFile {
             major_version: 46,
             minor_version: 16,
             constant_pool: ConstantPool {
@@ -2177,10 +2241,7 @@ mod tests {
                 exceptions: Vec::new(),
                 traits: Vec::new(),
             }],
-        };
-        let mut bytes = Vec::new();
-        Writer::new(&mut bytes).write(abc).unwrap();
-        bytes
+        }
     }
 
     /// Regression for #2716 / SAFEUI-02: the injected bootstrap needs

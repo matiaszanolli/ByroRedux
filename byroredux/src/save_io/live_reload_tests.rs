@@ -8,6 +8,22 @@ use byroredux_core::math::Vec3;
 use byroredux_core::string::StringPool;
 use byroredux_save::decode;
 
+const LIVE_LOAD_SOURCE: &str = include_str!("live_load.rs");
+
+fn load_phase_source(signature: &str) -> &'static str {
+    byroredux_core::source_scan::function_text(LIVE_LOAD_SOURCE, signature)
+}
+
+fn load_drain_source() -> &'static str {
+    load_phase_source("pub fn execute_pending_save_loads(")
+}
+
+#[test]
+fn live_load_drain_stays_within_its_size_budget() {
+    let lines = byroredux_core::source_scan::code_line_count(load_drain_source());
+    assert!(lines <= 200, "execute_pending_save_loads has {lines} code lines (limit 200, #7490)");
+}
+
 #[test]
 fn skyrim_held_weapon_and_spell_survive_a_changed_plugin_slot() {
     use crate::cell_loader::load_order::{
@@ -543,18 +559,8 @@ fn quest_alias_inventory_grant_ledger_survives_live_reload_with_new_entity_id() 
 /// is that the restore precedes the reload.
 #[test]
 fn saved_resources_are_restored_before_the_cell_reload() {
-    // No production/test split needed: this module lives in its own file,
-    // and `live_load.rs`'s inline test module contains none of the tokens
-    // matched below.
-    // #5585 — the drain moved from `save_io.rs` to `save_io/live_load.rs`;
-    // the fn and its tail stayed together, so the scan-to-EOF window
-    // keeps its meaning.
-    let source = include_str!("live_load.rs");
-    let start = source
-        .find("pub fn execute_pending_save_loads(")
-        .expect("the live-load drain must exist");
-    let body = &source[start..];
-
+    let body = load_drain_source();
+    let preflight = body.find("if !preflight_snapshot(").expect("the drain checks the snapshot before restoring it");
     let pre_restore = body
         .find(
             "byroredux_save::restore_resources_subset(world, &registry, &snapshot, \
@@ -565,15 +571,14 @@ fn saved_resources_are_restored_before_the_cell_reload() {
              subset, not the wholesale restore_resources (#4135 — a wholesale pre-reload \
              restore clobbers ItemInstancePool before the reload's teardown releases into it)",
         );
-    let interior_reload = body
-        .find("reload_interior_session(")
-        .expect("the drain must reload the saved interior");
-    let exterior_reload = body
-        .find("reload_exterior_session(")
-        .expect("the drain must reload the saved exterior");
+    let reload = body.find("let outcome = reload_saved_destination(").expect("the drain reloads the destination");
+    let reload_phase = load_phase_source("fn reload_saved_destination(");
+    for call in ["reload_interior_session(", "reload_exterior_session("] {
+        assert!(reload_phase.contains(call), "the reload phase must dispatch {call}");
+    }
 
     assert!(
-        pre_restore < interior_reload && pre_restore < exterior_reload,
+        preflight < pre_restore && pre_restore < reload,
         "saved resources must be restored BEFORE either reload branch — the \
          spawn gate reads `ReferenceEnableState` while the cell is being \
          built, and a post-reload restore arrives too late to affect it \
@@ -584,7 +589,7 @@ fn saved_resources_are_restored_before_the_cell_reload() {
     // reaches the same `spawn_placed_instances`. And the post-reload restore
     // must survive, since it is what re-asserts saved values over what the
     // reload itself rebuilt (`CurrentCellContext`, `PlayerPose`).
-    let after_reload = body[exterior_reload..]
+    let after_reload = body[reload..]
         .find("byroredux_save::restore_resources(world, &registry, &snapshot)")
         .expect(
             "the post-reload restore must stay — it re-asserts saved values \
@@ -604,14 +609,7 @@ fn saved_resources_are_restored_before_the_cell_reload() {
 ///   package change.
 #[test]
 fn post_reload_drain_steps_keep_their_order() {
-    // #5585 — the drain moved from `save_io.rs` to `save_io/live_load.rs`.
-    let source = include_str!("live_load.rs");
-    let start = source
-        .find("pub fn execute_pending_save_loads(")
-        .expect("the live-load drain must exist");
-    let rest = &source[start..];
-    // The drain body only: up to the next item at column 0.
-    let body = &rest[..rest.find("\n}\n").expect("the drain must close")];
+    let body = load_drain_source();
 
     // #6087 — the remap and the ScriptPackage pre-seat run BEFORE the
     // re-seat (the re-seat's selection honours a running script package,
@@ -636,8 +634,12 @@ fn post_reload_drain_steps_keep_their_order() {
         // #5460 — the worn-gear reconcile lives in the apply_deltas
         // reconciler arm and must run exactly once (a merge slip had left
         // it doubled; `matches().count() == 1` below pins that).
-        "loot_appearance::reconcile_worn_gear(world, player)",
+        "reconcile_overlaid_actors(world)",
     ];
+    let actors = load_phase_source("fn reconcile_overlaid_actors(");
+    let worn_gear = "loot_appearance::reconcile_worn_gear(world, player)";
+    assert_eq!(actors.matches(worn_gear).count(), 1);
+    assert!(!body.contains(worn_gear));
     let positions: Vec<usize> = steps
         .iter()
         .map(|step| {
@@ -909,10 +911,7 @@ fn an_aborted_load_hands_the_live_ledgers_back() {
 /// to the struct too.
 #[test]
 fn the_drain_captures_before_the_pre_reload_restore_and_reinstates_on_abort() {
-    let source = include_str!("live_load.rs");
-    let body = &source[source
-        .find("pub fn execute_pending_save_loads(")
-        .expect("the live-load drain must exist")..];
+    let body = load_drain_source();
     let capture = body
         .find("LiveReloadLedgers::capture(world)")
         .expect("the drain must capture the live ledgers (#6081)");
@@ -928,14 +927,14 @@ fn the_drain_captures_before_the_pre_reload_restore_and_reinstates_on_abort() {
         .find("live_ledgers.reinstate(world)")
         .expect("a refused reload must reinstate the live ledgers (#6081)");
     let session_replaced = body[none_arm..]
-        .find("reset_story_location_cursor(world)")
+        .find("discard_replaced_session_state(world)")
         .expect("the post-reload reset must exist");
     assert!(
         reinstate < session_replaced,
         "the reinstate belongs to the abort arm, before the session-replaced tail"
     );
 
-    let struct_src = &source[source.find("pub(super) struct LiveReloadLedgers").unwrap()..];
+    let struct_src = &LIVE_LOAD_SOURCE[LIVE_LOAD_SOURCE.find("pub(super) struct LiveReloadLedgers").unwrap()..];
     let fields = struct_src[..struct_src.find('}').unwrap()].matches("Option<").count();
     assert_eq!(
         fields,
@@ -984,38 +983,26 @@ fn load_reset_makes_the_first_cloc_independent_of_the_outgoing_session() {
 /// `VulkanContext`, so what is checkable is that the call is there.
 #[test]
 fn live_load_drain_resets_the_story_location_cursor() {
-    // #5585 — the drain moved from `save_io.rs` to `save_io/live_load.rs`.
-    let source = include_str!("live_load.rs");
-    let start = source
-        .find("pub fn execute_pending_save_loads(")
-        .expect("the live-load drain must exist");
-    let body = &source[start..];
-    let reload = body
-        .find("reload_exterior_session(")
-        .expect("the drain must reload the saved exterior");
-    let reset = body
-        .find("reset_story_location_cursor(world)")
-        .expect("the drain must reset the CLOC cursor on load (#5435)");
-    assert!(reset > reload, "the reset follows the session replacement");
-    let discard = body
-        .find("discard_pending_story_events(world)")
-        .expect("the drain must drop pending StoryEvent markers on load (#5435)");
-    assert!(discard > reload, "the discard follows the session replacement");
+    let body = load_drain_source();
+    let reload = body.find("let outcome = reload_saved_destination(").expect("the drain must reload");
+    let discard = body.find("discard_replaced_session_state(world)").expect("the drain must discard outgoing state");
+    assert!(reload < discard, "discard follows the session replacement");
+    let phase = load_phase_source("fn discard_replaced_session_state(");
+    assert!(phase.contains("reset_story_location_cursor(world)"), "reset the CLOC cursor on load (#5435)");
+    assert!(phase.contains("discard_pending_story_events(world)"), "drop pending StoryEvent markers on load (#5435)");
 }
 
 /// #6083 — the drain drops the unload deliveries its own teardown queued and
 /// re-baselines the actor watch, both after the session was replaced.
 #[test]
 fn live_load_drain_discards_the_outgoing_sessions_script_events() {
-    let source = include_str!("live_load.rs");
-    let body = &source[source
-        .find("pub fn execute_pending_save_loads(")
-        .expect("the live-load drain must exist")..];
+    let body = load_drain_source();
     let reload = body
-        .find("reload_exterior_session(")
+        .find("let outcome = reload_saved_destination(")
         .expect("the drain must reload the saved exterior");
+    assert!(load_phase_source("fn discard_replaced_session_state(").contains("discard_pending_unload_deliveries(world)"));
     let unloads = body
-        .find("discard_pending_unload_deliveries(world)")
+        .find("discard_replaced_session_state(world)")
         .expect("the drain must discard the teardown's unload deliveries (#6083)");
     let post_restore = body
         .find("byroredux_save::restore_resources(world, &registry, &snapshot)")
@@ -1052,15 +1039,13 @@ fn live_load_drain_discards_the_cell_resets_its_reload_raised() {
     discard_pending_cell_resets(&world);
     assert!(world.resource::<PendingCellResets>().cells().is_empty());
 
-    let source = include_str!("live_load.rs");
-    let body = &source[source
-        .find("pub fn execute_pending_save_loads(")
-        .expect("the live-load drain must exist")..];
+    let body = load_drain_source();
     let reload = body
-        .find("reload_exterior_session(")
+        .find("let outcome = reload_saved_destination(")
         .expect("the drain must reload the saved exterior");
+    assert!(load_phase_source("fn discard_replaced_session_state(").contains("discard_pending_cell_resets(world)"));
     let resets = body
-        .find("discard_pending_cell_resets(world)")
+        .find("discard_replaced_session_state(world)")
         .expect("the drain must discard the reload's cell resets (#6238)");
     let post_restore = body
         .find("byroredux_save::restore_resources(world, &registry, &snapshot)")
@@ -1208,15 +1193,14 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
     assert!(world.resource::<PendingMusic>().0.is_empty());
     assert!(world.resource::<PendingMusicTypes>().0.is_empty());
 
-    let source = include_str!("live_load.rs");
-    let body = &source[source
-        .find("pub fn execute_pending_save_loads(")
-        .expect("the live-load drain must exist")..];
-    let reload = body.find("reload_exterior_session(").expect("the drain must reload");
+    let body = load_drain_source();
+    let reload = body.find("let outcome = reload_saved_destination(").expect("the drain must reload");
     let discard = body
-        .find("discard_outgoing_session_requests(world)")
+        .find("discard_replaced_session_state(world)")
         .expect("the drain must discard the outgoing session's requests (#6239)");
-    let pose = body.find("apply_player_pose(").expect("the drain must restore the saved pose");
+    assert!(load_phase_source("fn discard_replaced_session_state(").contains("discard_outgoing_session_requests(world)"));
+    let pose = body.find("restore_loaded_pose(").expect("the drain must restore the saved pose");
+    assert!(load_phase_source("fn restore_loaded_pose(").contains("apply_player_pose(world, &pose)"));
     assert!(reload < discard && discard < pose, "discard after the reload, before the saved pose lands");
 }
 
@@ -1345,8 +1329,8 @@ fn the_day_blocks_restart_before_the_reload_and_survive_an_aborted_one() {
         "an aborted reload keeps the current session, blocks included"
     );
     // …and the load sequence runs its reload through it.
-    let source = include_str!("live_load.rs");
-    let sequence = &source[source.find("let outcome = crate::cell_loader::reference_state::without_parked_state").unwrap()..];
+    let sequence = load_phase_source("fn reload_saved_destination(");
+    assert!(sequence.contains("crate::cell_loader::reference_state::without_parked_state(world"));
     let reload_call = sequence.find("reload_interior_session(world").unwrap();
     assert!(sequence[..reload_call].contains("reload_with_fresh_day_blocks(world, |world|"), "the reload must run inside reload_with_fresh_day_blocks");
 }
@@ -1377,8 +1361,7 @@ fn a_profile_difference_is_logged_and_never_shown_as_a_failed_load() {
     assert!(shown.is_empty(), "nothing reaches the HUD, least of all {LOAD_FAILED:?}: {shown:?}");
 
     // And the drain does not route the report through `notify_player` (which always shows `LOAD_FAILED`).
-    let source = include_str!("live_load.rs");
-    let body = &source[source.find("pub fn execute_pending_save_loads(").expect("the drain")..];
+    let body = load_drain_source();
     let call = body.find("report_profile_difference(").expect("the drain reports the profile difference");
     let window = &body[call..(call + 300).min(body.len())];
     assert!(!window.contains("notify_player("), "a profile difference is not a failed load (#7347): {window}");
@@ -1401,7 +1384,7 @@ fn notify_player_is_only_ever_called_for_a_failed_load() {
         );
     }
     // The removed-mod report is logged and never reaches the HUD.
-    let drain = &source[source.find("pub fn execute_pending_save_loads(").expect("the drain")..];
+    let drain = load_drain_source();
     let report = drain.find("removed_mod_report(&removed_plugins").expect("the drain reports removed mods");
     let window = &drain[report..(report + 300).min(drain.len())];
     assert!(window.contains("log::warn!") && !window.contains("notify_player("), "{window}");
@@ -1435,10 +1418,9 @@ fn a_load_reports_against_the_profile_captured_before_the_reload() {
     assert_eq!(live_load::report_profile_difference(None, &snapshot), 0, "no record before the load, nothing to say");
 
     // The drain captures it ahead of the reload.
-    let source = include_str!("live_load.rs");
-    let body = &source[source.find("pub fn execute_pending_save_loads(").unwrap()..];
+    let body = load_drain_source();
     let captured = body.find("let profile_before =").expect("the drain captures the pre-load profile");
-    let reload = body.find("reload_with_fresh_day_blocks(world").expect("the reload runs in the drain");
+    let reload = body.find("let outcome = reload_saved_destination(").expect("the reload runs in the drain");
     let reported = body.find("report_profile_difference(profile_before.as_ref()").expect("the report reads the capture");
     assert!(captured < reload && reload < reported, "capture, then reload, then report (#7349)");
 }

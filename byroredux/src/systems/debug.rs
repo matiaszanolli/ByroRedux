@@ -413,7 +413,7 @@ mod tests {
         };
         let line = cpu_breakdown(&timings);
         let frame = byroredux_core::source_scan::production_text(include_str!("../app_frame.rs"));
-        let bench = byroredux_core::source_scan::production_text(include_str!("../app_events.rs"));
+        let bench = byroredux_core::source_scan::production_text_or_whole(include_str!("../app_events/harness.rs"));
         let metrics = byroredux_core::source_scan::production_text(include_str!("metrics.rs"));
         for (name, value) in [
             ("pipeline_compile", 11),

@@ -3,8 +3,8 @@
 //!
 //! [`execute_pending_save_loads`] runs between frames with
 //! `&mut World + &mut VulkanContext` and is the whole load side of the
-//! M45.1 contract; `PRE_RELOAD_RESOURCES` lives here beside it so the
-//! scan-from-fn-to-EOF pinning tests keep their window on one file.
+//! M45.1 contract. Its helpers preserve the order of teardown, restore,
+//! and reconciliation.
 
 use super::*;
 
@@ -699,24 +699,7 @@ pub fn execute_pending_save_loads(
     // #7349 — the profile the session was running, before the reload rebuilds it from the save's plugin list.
     let profile_before = world.try_resource::<crate::profile_fingerprint::SessionProfile>().map(|profile| profile.0.clone());
 
-    // #3163 — every typed column is decodable from the snapshot alone.
-    // Reject before the irreversible cell/streaming teardown so no serde
-    // failure can leave a half-overlaid world.
-    if let Err(e) = byroredux_save::validate_snapshot_types(&registry, &snapshot) {
-        let message = format!(
-            "save load ABORTED — snapshot columns failed typed preflight; keeping the current session: {e}"
-        );
-        log::error!("{message}");
-        notify_player(world, message);
-        return;
-    }
-    if let Err(error) = crate::extensions::preflight_extension_state(world, &snapshot) {
-        let message = format!(
-            "save load ABORTED — extension state failed preflight; keeping the current session: \
-             {error:#}"
-        );
-        log::error!("{message}");
-        notify_player(world, message);
+    if !preflight_snapshot(world, &registry, &snapshot) {
         return;
     }
 
@@ -811,39 +794,10 @@ pub fn execute_pending_save_loads(
         return;
     }
 
-    // Suppress ordinary eviction capture/respawn restoration during a save
-    // load: the outgoing session's parked state must not contaminate the save.
-    // Resident rows arrive from the snapshot's component overlay; nonresident
-    // rows arrive with the post-reload resource restore below.
-    let outcome = crate::cell_loader::reference_state::without_parked_state(world, |world| {
-        reload_with_fresh_day_blocks(world, |world| match &destination {
-            LoadDestination::SafeCell { cell_ctx, .. } => reload_interior_session(world, ctx, streaming, &args, cell_ctx),
-            LoadDestination::Current { location: SessionLocation::Interior(cell_ctx), .. } => {
-                reload_interior_session(world, ctx, streaming, &args, cell_ctx)
-            }
-            LoadDestination::Current { location: SessionLocation::Exterior(ext_ctx), .. } => {
-                reload_exterior_session(world, ctx, streaming, &args, ext_ctx)
-            }
-            LoadDestination::Saved => if let Some(mut cell_ctx) = snapshot_cell_context(&snapshot) {
-                if let Some((masters, esm_path)) = &session_plugins {
-                    cell_ctx.masters.clone_from(masters);
-                    cell_ctx.esm_path.clone_from(esm_path);
-                }
-                reload_interior_session(world, ctx, streaming, &args, &cell_ctx)
-            } else if let Some(mut ext_ctx) = snapshot_exterior_context(&snapshot) {
-                if let Some((masters, esm_path)) = &session_plugins {
-                    ext_ctx.masters.clone_from(masters);
-                    ext_ctx.esm_path.clone_from(esm_path);
-                }
-                reload_exterior_session(world, ctx, streaming, &args, &ext_ctx)
-            } else {
-                let message = "save load: snapshot lost its cell/exterior context between queue and drain";
-                log::error!("{message}");
-                notify_player(world, message);
-                None
-            },
-        })
-    });
+    let outcome = reload_saved_destination(
+        world, ctx, streaming, &args, &snapshot, &destination, session_plugins.as_ref(),
+    );
+
     let Some(ReloadOutcome {
         location_label,
         count_label,
@@ -855,32 +809,7 @@ pub fn execute_pending_save_loads(
         return;
     };
 
-    // #5435 — the session was replaced; the CLOC cursor still describes the
-    // outgoing one.
-    reset_story_location_cursor(world);
-    discard_pending_story_events(world);
-    // #5864 — and the package transitions the outgoing session's actors
-    // reported: running their Begin/Change fragments in the loaded session
-    // would fire for actors that never ran those packages.
-    byroredux_scripting::discard_package_reports(world);
-    // #6083 — the reload's own cell teardown queued `OnCellDetach` /
-    // `OnUnload` for the outgoing session's scripted references; Bethesda
-    // raises no unload event for a load, and the first post-load frame would
-    // run those handlers against the restored script/quest state.
-    byroredux_scripting::discard_pending_unload_deliveries(world);
-    // #6238 — and the cell resets it raised: each rebuilt cell noted the
-    // player entering it against the outgoing session's visits and clock.
-    byroredux_scripting::obscript_state::discard_pending_cell_resets(world);
-    discard_outgoing_session_requests(world);
-    crate::held_torch::reset_held_torch_lights(world);
-    // LMC-UI-002 — discard the outgoing session's menus and their helper state.
-    // Config scripts register again through OnGameReload against the restored quests.
-    crate::mcm_files::reset_session(world);
-    // LMC Q5 — a load discards JsonUtil changes the outgoing session did not save (`JsonUtil.psc`: "the loaded
-    // data will be discarded and revert back to whatever the contents of the current saved file are").
-    if let Some(mut store) = world.try_resource_mut::<byroredux_scripting::json_util::JsonUtilStore>() {
-        store.discard();
-    }
+    discard_replaced_session_state(world);
 
     // The cell/session replacement invalidates every transient SDK entity
     // handle even when the restored population happens to reuse the same raw
@@ -1037,40 +966,7 @@ pub fn execute_pending_save_loads(
             for line in profile_change_report(world, &snapshot, &remap) {
                 log::info!("save load: {line}");
             }
-            let dead = crate::combat::reconcile_dead_actor_runtime_state(world);
-            // #3488 — the overlay is additive-only, so a saved *absence*
-            // (unarmed) cannot clear a live `EquippedWeapon` off the
-            // process-lifetime player body, which survives the cell reload
-            // untouched. Re-derive it from the `EquipmentSlots` + `Inventory`
-            // rows just overlaid, using the same reconciler the runtime
-            // equip/unequip path uses. Sibling of the `Dead` reconciler
-            // above, per the contract in `byroredux_save::apply_deltas`.
-            let player = crate::systems::PlayerEntity::get(world);
-            if let Some(player) = player {
-                crate::inventory::reconcile_player_equipped_weapon(world, player);
-                // #5034 / #5255 — drop the player's mid-life gear handoff
-                // scratch before the reconcile diffs the body roots
-                // against the just-overlaid slots so worn gear agrees with
-                // the restored state (the visual sibling of the weapon
-                // re-derive above).
-                clear_player_gear_handoff_scratch(world, player);
-                // SAVE-2 — what `perk_body_system` last saw is the outgoing player's perks; left in
-                // place, every rank the save holds beyond them read as freshly taken and re-ran its
-                // Quest entries (StartQuest / SetStage). Without it the next pass baselines on the
-                // loaded perks, as on a cold start; the saved SpellList already carries the abilities.
-                world.remove::<byroredux_scripting::perk_entry_points::PerkBodyState>(player);
-                crate::npc_spawn::loot_appearance::reconcile_worn_gear(world, player);
-                // #5058 — the ledger reset above cannot name the player's
-                // stale alias-injected memberships anymore, so strip them
-                // before the first refresh reads them as authored.
-                crate::inventory::reset_player_factions_to_record(world, player);
-                // M47.2 — then the restored scripted memberships on top.
-                byroredux_scripting::reapply_scripted_faction_changes(
-                    world,
-                    player,
-                    byroredux_scripting::PLAYER_REFERENCE,
-                );
-            }
+            let dead = reconcile_overlaid_actors(world);
             log::info!(
                 "save load: {location_label} reloaded ({count_label}); applied {} saved deltas \
                  across {} form-id-matched entities; reconciled {} dead actors",
@@ -1120,28 +1016,8 @@ pub fn execute_pending_save_loads(
     crate::music::end_session_music(world);
     // INC4-2 — the overlay may have restored a different sex or race than the live body wears.
     crate::player_body::sync_body_after_load(world, identity_before);
-    let pose = match &destination {
-        LoadDestination::Saved => snapshot_player_pose(&snapshot),
-        // The saved pose belongs to the missing location: the safe cell's spawn point placed the player.
-        LoadDestination::SafeCell { .. } => None,
-        LoadDestination::Current { pose, .. } => *pose,
-    };
-    if let Some(pose) = pose
-        && apply_player_pose(world, &pose) {
-            log::info!(
-                "save load: restored player pose at ({:.1}, {:.1}, {:.1}) yaw={:.2} pitch={:.2} ({})",
-                pose.position[0],
-                pose.position[1],
-                pose.position[2],
-                pose.yaw,
-                pose.pitch,
-                if pose.character_mode {
-                    "character"
-                } else {
-                    "flycam"
-                },
-            );
-        }
+    restore_loaded_pose(world, &snapshot, &destination);
+
     log::info!("save load: load complete: slot {loaded_slot}, {location_label}");
     if let Err(error) = crate::extensions::queue_session_event(
         world,
@@ -1152,6 +1028,163 @@ pub fn execute_pending_save_loads(
     ) {
         log::warn!(
             "load slot {loaded_slot} completed, but its extension lifecycle event was not queued: {error}"
+        );
+    }
+}
+
+fn preflight_snapshot(world: &World, registry: &SaveRegistry, snapshot: &Snapshot) -> bool {
+    // #3163 — every typed column is decodable from the snapshot alone.
+    // Reject before the irreversible cell/streaming teardown so no serde
+    // failure can leave a half-overlaid world.
+    if let Err(e) = byroredux_save::validate_snapshot_types(registry, snapshot) {
+        let message = format!(
+            "save load ABORTED — snapshot columns failed typed preflight; keeping the current session: {e}"
+        );
+        log::error!("{message}");
+        notify_player(world, message);
+        return false;
+    }
+    if let Err(error) = crate::extensions::preflight_extension_state(world, snapshot) {
+        let message = format!(
+            "save load ABORTED — extension state failed preflight; keeping the current session: \
+             {error:#}"
+        );
+        log::error!("{message}");
+        notify_player(world, message);
+        return false;
+    }
+    true
+}
+
+fn reload_saved_destination(
+    world: &mut World,
+    ctx: &mut byroredux_renderer::VulkanContext,
+    streaming: &mut Option<crate::streaming::WorldStreamingState>,
+    args: &[String],
+    snapshot: &Snapshot,
+    destination: &LoadDestination,
+    session_plugins: Option<&(Vec<String>, String)>,
+) -> Option<ReloadOutcome> {
+    // Suppress ordinary eviction capture/respawn restoration during a save
+    // load: the outgoing session's parked state must not contaminate the save.
+    // Resident rows arrive from the snapshot's component overlay; nonresident
+    // rows arrive with the post-reload resource restore below.
+    crate::cell_loader::reference_state::without_parked_state(world, |world| {
+        reload_with_fresh_day_blocks(world, |world| match destination {
+            LoadDestination::SafeCell { cell_ctx, .. } => reload_interior_session(world, ctx, streaming, args, cell_ctx),
+            LoadDestination::Current { location: SessionLocation::Interior(cell_ctx), .. } => {
+                reload_interior_session(world, ctx, streaming, args, cell_ctx)
+            }
+            LoadDestination::Current { location: SessionLocation::Exterior(ext_ctx), .. } => {
+                reload_exterior_session(world, ctx, streaming, args, ext_ctx)
+            }
+            LoadDestination::Saved => if let Some(mut cell_ctx) = snapshot_cell_context(snapshot) {
+                if let Some((masters, esm_path)) = session_plugins {
+                    cell_ctx.masters.clone_from(masters);
+                    cell_ctx.esm_path.clone_from(esm_path);
+                }
+                reload_interior_session(world, ctx, streaming, args, &cell_ctx)
+            } else if let Some(mut ext_ctx) = snapshot_exterior_context(snapshot) {
+                if let Some((masters, esm_path)) = session_plugins {
+                    ext_ctx.masters.clone_from(masters);
+                    ext_ctx.esm_path.clone_from(esm_path);
+                }
+                reload_exterior_session(world, ctx, streaming, args, &ext_ctx)
+            } else {
+                let message = "save load: snapshot lost its cell/exterior context between queue and drain";
+                log::error!("{message}");
+                notify_player(world, message);
+                None
+            },
+        })
+    })
+}
+
+fn discard_replaced_session_state(world: &mut World) {
+    // #5435 — the session was replaced; the CLOC cursor still describes the
+    // outgoing one.
+    reset_story_location_cursor(world);
+    discard_pending_story_events(world);
+    // #5864 — and the package transitions the outgoing session's actors
+    // reported: running their Begin/Change fragments in the loaded session
+    // would fire for actors that never ran those packages.
+    byroredux_scripting::discard_package_reports(world);
+    // #6083 — the reload's own cell teardown queued `OnCellDetach` /
+    // `OnUnload` for the outgoing session's scripted references; Bethesda
+    // raises no unload event for a load, and the first post-load frame would
+    // run those handlers against the restored script/quest state.
+    byroredux_scripting::discard_pending_unload_deliveries(world);
+    // #6238 — and the cell resets it raised: each rebuilt cell noted the
+    // player entering it against the outgoing session's visits and clock.
+    byroredux_scripting::obscript_state::discard_pending_cell_resets(world);
+    discard_outgoing_session_requests(world);
+    crate::held_torch::reset_held_torch_lights(world);
+    // LMC-UI-002 — discard the outgoing session's menus and their helper state.
+    // Config scripts register again through OnGameReload against the restored quests.
+    crate::mcm_files::reset_session(world);
+    // LMC Q5 — a load discards JsonUtil changes the outgoing session did not save (`JsonUtil.psc`: "the loaded
+    // data will be discarded and revert back to whatever the contents of the current saved file are").
+    if let Some(mut store) = world.try_resource_mut::<byroredux_scripting::json_util::JsonUtilStore>() {
+        store.discard();
+    }
+}
+
+fn reconcile_overlaid_actors(world: &mut World) -> usize {
+    let dead = crate::combat::reconcile_dead_actor_runtime_state(world);
+    // #3488 — the overlay is additive-only, so a saved *absence*
+    // (unarmed) cannot clear a live `EquippedWeapon` off the
+    // process-lifetime player body, which survives the cell reload
+    // untouched. Re-derive it from the `EquipmentSlots` + `Inventory`
+    // rows just overlaid, using the same reconciler the runtime
+    // equip/unequip path uses. Sibling of the `Dead` reconciler
+    // above, per the contract in `byroredux_save::apply_deltas`.
+    let player = crate::systems::PlayerEntity::get(world);
+    if let Some(player) = player {
+        crate::inventory::reconcile_player_equipped_weapon(world, player);
+        // #5034 / #5255 — drop the player's mid-life gear handoff
+        // scratch before the reconcile diffs the body roots
+        // against the just-overlaid slots so worn gear agrees with
+        // the restored state (the visual sibling of the weapon
+        // re-derive above).
+        clear_player_gear_handoff_scratch(world, player);
+        // SAVE-2 — what `perk_body_system` last saw is the outgoing player's perks; left in
+        // place, every rank the save holds beyond them read as freshly taken and re-ran its
+        // Quest entries (StartQuest / SetStage). Without it the next pass baselines on the
+        // loaded perks, as on a cold start; the saved SpellList already carries the abilities.
+        world.remove::<byroredux_scripting::perk_entry_points::PerkBodyState>(player);
+        crate::npc_spawn::loot_appearance::reconcile_worn_gear(world, player);
+        // #5058 — the ledger reset above cannot name the player's
+        // stale alias-injected memberships anymore, so strip them
+        // before the first refresh reads them as authored.
+        crate::inventory::reset_player_factions_to_record(world, player);
+        // M47.2 — then the restored scripted memberships on top.
+        byroredux_scripting::reapply_scripted_faction_changes(
+            world,
+            player,
+            byroredux_scripting::PLAYER_REFERENCE,
+        );
+    }
+    dead
+}
+
+fn restore_loaded_pose(world: &mut World, snapshot: &Snapshot, destination: &LoadDestination) {
+    let pose = match destination {
+        LoadDestination::Saved => snapshot_player_pose(snapshot),
+        // The saved pose belongs to the missing location: the safe cell's spawn point placed the player.
+        LoadDestination::SafeCell { .. } => None,
+        LoadDestination::Current { pose, .. } => *pose,
+    };
+    if let Some(pose) = pose
+        && apply_player_pose(world, &pose)
+    {
+        log::info!(
+            "save load: restored player pose at ({:.1}, {:.1}, {:.1}) yaw={:.2} pitch={:.2} ({})",
+            pose.position[0],
+            pose.position[1],
+            pose.position[2],
+            pose.yaw,
+            pose.pitch,
+            if pose.character_mode { "character" } else { "flycam" },
         );
     }
 }

@@ -43,6 +43,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use byroredux_core::ini::ini_entries;
+use byroredux_core::paths::{files_with_extensions, find_entry_ci};
 
 use crate::esm::reader::GameKind;
 use crate::esm::strings_table::decode_entry;
@@ -354,10 +355,10 @@ impl ImportSource {
     /// Vortex deployment; a file by its name.
     pub fn detect(path: &Path) -> Result<Self> {
         if path.is_dir() {
-            if let Some(modlist) = find_ci(path, "modlist.txt") {
+            if let Some(modlist) = find_entry_ci(path, "modlist.txt", Path::is_file) {
                 return Ok(Self::Mo2Profile(modlist.parent().unwrap_or(path).to_path_buf()));
             }
-            if let Some(manifest) = find_ci(path, "vortex.deployment.json") {
+            if let Some(manifest) = find_entry_ci(path, "vortex.deployment.json", Path::is_file) {
                 return Ok(Self::Vortex(manifest));
             }
             anyhow::bail!("{}: a directory with neither modlist.txt (MO2 profile) nor vortex.deployment.json", path.display());
@@ -375,13 +376,6 @@ impl ImportSource {
             ),
         })
     }
-}
-
-/// The file named `name` in `dir`, any case.
-fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
-    std::fs::read_dir(dir).ok()?.flatten().map(|entry| entry.path()).find(|path| {
-        path.is_file() && path.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
-    })
 }
 
 /// A mod root the import found, in priority order (lowest first).
@@ -454,12 +448,12 @@ pub fn import(sources: &[ImportSource], data_dir: &Path, rules: &GameRules) -> I
             ImportSource::LoadorderTxt(path) => set_list(&mut order_list, path, &mut out.notes),
             ImportSource::Mo2Profile(dir) => {
                 import_mo2(dir, &mut out);
-                if let Some(path) = find_ci(dir, "plugins.txt") {
+                if let Some(path) = find_entry_ci(dir, "plugins.txt", Path::is_file) {
                     set_list(&mut plugin_list, &path, &mut out.notes);
                 } else {
                     out.notes.push(format!("MO2 profile {}: no plugins.txt", dir.display()));
                 }
-                if let Some(path) = find_ci(dir, "loadorder.txt") {
+                if let Some(path) = find_entry_ci(dir, "loadorder.txt", Path::is_file) {
                     set_list(&mut order_list, &path, &mut out.notes);
                 }
             }
@@ -471,7 +465,7 @@ pub fn import(sources: &[ImportSource], data_dir: &Path, rules: &GameRules) -> I
 }
 
 fn import_mo2(profile: &Path, out: &mut ImportedProfile) {
-    let modlist = match find_ci(profile, "modlist.txt").map(std::fs::read) {
+    let modlist = match find_entry_ci(profile, "modlist.txt", Path::is_file).map(std::fs::read) {
         Some(Ok(bytes)) => parse_modlist(&decode_entry(&bytes)),
         _ => {
             out.notes.push(format!("MO2 profile {}: modlist.txt cannot be read", profile.display()));
@@ -480,7 +474,7 @@ fn import_mo2(profile: &Path, out: &mut ImportedProfile) {
     };
     // profiles/<name> → the instance base, where ModOrganizer.ini lives in a portable instance.
     let base = profile.parent().and_then(Path::parent).unwrap_or(profile);
-    let (mods_dir, overwrite, notes) = match find_ci(base, "ModOrganizer.ini").map(std::fs::read_to_string) {
+    let (mods_dir, overwrite, notes) = match find_entry_ci(base, "ModOrganizer.ini", Path::is_file).map(std::fs::read_to_string) {
         Some(Ok(ini)) => mo2_directories(&ini, base),
         _ => {
             out.notes.push(format!(
@@ -516,7 +510,7 @@ fn import_mo2(profile: &Path, out: &mut ImportedProfile) {
     if std::fs::read_dir(&overwrite).is_ok_and(|mut entries| entries.next().is_some()) {
         out.roots.push(ImportedRoot { path: overwrite, kind: "MO2 overwrite" });
     }
-    if let Some(Ok(text)) = find_ci(profile, "archives.txt").map(std::fs::read)
+    if let Some(Ok(text)) = find_entry_ci(profile, "archives.txt", Path::is_file).map(std::fs::read)
         && !parse_plugin_list(&text).is_empty()
     {
         out.notes.push(
@@ -627,20 +621,6 @@ struct Available {
     mtime: std::time::SystemTime,
 }
 
-fn plugin_files(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|ext| ["esm", "esp", "esl"].iter().any(|e| ext.eq_ignore_ascii_case(e)))
-        })
-        .collect()
-}
-
 /// The TES4 record's master flag (`0x1`), read from the first 12 bytes.
 fn has_master_flag(path: &Path) -> bool {
     use std::io::Read;
@@ -694,7 +674,7 @@ fn order_plugins(
     let dirs = std::iter::once((None, data_dir.to_path_buf()))
         .chain(out.roots.iter().enumerate().map(|(i, root)| (Some(i), root.path.clone())));
     for (root, dir) in dirs {
-        for path in plugin_files(&dir) {
+        for path in files_with_extensions(&dir, &["esm", "esp", "esl"]) {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
             let master = has_master_flag(&path) || (rules.method == LoadOrderMethod::Asterisk && is_master_extension(&name));

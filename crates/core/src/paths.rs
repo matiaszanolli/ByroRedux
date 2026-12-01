@@ -33,6 +33,41 @@ pub fn is_bare_component(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':'])
 }
 
+/// The entry named `name` in `dir`, with its exact spelling preferred.
+/// `accepts` checks the required kind of entry, for example [`Path::is_file`].
+/// If several spellings match by ASCII case, use the first in path order.
+pub fn find_entry_ci(dir: &Path, name: &str, accepts: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    if !is_bare_component(name) {
+        return None;
+    }
+    let exact = dir.join(name);
+    if accepts(&exact) {
+        return Some(exact);
+    }
+    std::fs::read_dir(dir).ok()?.flatten()
+        .filter(|entry| entry.file_name().eq_ignore_ascii_case(name))
+        .map(|entry| entry.path())
+        .filter(|path| accepts(path))
+        .min()
+}
+
+/// Resolve a Windows-cased relative path, accepting either separator. Components
+/// such as `..` and drive prefixes are refused. Filesystem symlinks are followed.
+pub fn find_path_ci(root: &Path, relative: &str) -> Option<PathBuf> {
+    relative.split(['\\', '/']).filter(|part| !part.is_empty())
+        .try_fold(root.to_path_buf(), |dir, name| find_entry_ci(&dir, name, Path::exists))
+}
+
+/// Top-level files with any of these ASCII-case-insensitive extensions, without
+/// the dot. Symlinks to files count as files. The result is unordered.
+pub fn files_with_extensions(dir: &Path, extensions: &[&str]) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries.flatten().map(|entry| entry.path()).filter(|path| {
+        path.extension().is_some_and(|ext| extensions.iter().any(|candidate| ext.eq_ignore_ascii_case(candidate)))
+            && path.is_file()
+    }).collect()
+}
+
 /// `path` without leading separators and without one leading `Data\` folder (either separator, any case): the
 /// game's `Data` directory is the root every asset key is relative to, so an authored `Data\Meshes\x.nif` or
 /// `\textures\x.dds` names the same file as `meshes\x.nif` / `textures\x.dds` (LMC-AST-005). No installed game's
@@ -160,6 +195,39 @@ fn cache_root_from(env: Option<OsString>, exe_dir: Option<PathBuf>) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_paths_preserve_exact_spelling_and_list_only_files() {
+        let root = std::env::temp_dir().join(format!("byro-paths-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let data = root.join("Data");
+        std::fs::create_dir(&data).unwrap();
+        let plugin = data.join("Mod.ESP");
+        std::fs::write(&plugin, b"plugin").unwrap();
+        std::fs::create_dir(data.join("Directory.esm")).unwrap();
+        std::fs::write(data.join("Readme.txt"), b"text").unwrap();
+        assert_eq!(find_entry_ci(&data, "Mod.ESP", Path::is_file), Some(plugin.clone()));
+        assert_eq!(find_path_ci(&root, r"data\mod.esp"), Some(plugin.clone()));
+        assert_eq!(find_entry_ci(&data, "directory.ESM", Path::is_file), None);
+        assert_eq!(files_with_extensions(&data, &["esp", "esm"]), vec![plugin.clone()]);
+        #[cfg(unix)]
+        {
+            let archive = data.join("Linked.BA2");
+            std::os::unix::fs::symlink(&plugin, &archive).unwrap();
+            std::os::unix::fs::symlink(data.join("missing"), data.join("Missing.BA2")).unwrap();
+            assert_eq!(files_with_extensions(&data, &["ba2"]), vec![archive]);
+        }
+        for invalid in [r"data\..\Data\Mod.ESP", "data/./Mod.ESP", r"C:\Data\Mod.ESP"] {
+            assert_eq!(find_path_ci(&root, invalid), None);
+        }
+        let alternate = data.join("MOD.esp");
+        if !alternate.exists() {
+            std::fs::write(&alternate, b"alternate").unwrap();
+            assert_eq!(find_entry_ci(&data, "Mod.ESP", Path::is_file), Some(plugin));
+            assert_eq!(find_entry_ci(&data, "mod.esp", Path::is_file), Some(alternate));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     /// #7168 — a mesh key folds case beyond ASCII, so two spellings of one archive file share it.
     #[test]

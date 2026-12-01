@@ -693,11 +693,11 @@ mod bench_frame_distribution_tests {
     /// did: `gpu_timers.rs` owned 15 brackets, `BENCH_GPU_KEYS` named 12,
     /// and the format string printed those same 12 under a comment claiming
     /// a "full per-pass GPU breakdown". Tie the three together — every key
-    /// must appear as a `gpu_<key>=` token in the line `app_events` prints,
+    /// must appear as a `gpu_<key>=` token in the line the harness prints,
     /// so adding a bracket to one place without the others fails the build.
     #[test]
     fn every_bench_gpu_key_is_printed_on_the_bench_line() {
-        const APP_EVENTS_RS: &str = include_str!("app_events.rs");
+        const BENCH_HARNESS_RS: &str = include_str!("app_events/harness.rs");
 
         let line = bench_gpu_tokens(&bench_gpu_samples(&SkinCoverageStats::default()));
         for key in BENCH_GPU_KEYS {
@@ -708,16 +708,16 @@ mod bench_frame_distribution_tests {
                  BENCH_GPU_KEYS names a bracket the line never prints (#3629)",
             );
         }
-        // The tokens are what `app_events` prints, not a second hand-written list beside them.
+        // The tokens are what the harness prints, not a second hand-written list beside them.
         assert!(
-            APP_EVENTS_RS.contains("crate::bench_gpu_tokens(&gpu_samples)"),
+            BENCH_HARNESS_RS.contains("crate::bench_gpu_tokens(&gpu_samples)"),
             "the bench line must print the generated GPU tokens (#6337)"
         );
 
         // And the host-side TLAS number must stay distinguishable from the
         // device-side bracket now that both are on the line.
         assert!(
-            APP_EVENTS_RS.contains("cpu_tlas_ms={:.2}"),
+            BENCH_HARNESS_RS.contains("cpu_tlas_ms={:.2}"),
             "the FrameTimings TLAS cost must print as `cpu_tlas_ms=`, not a \
              bare `tlas_ms=`, now that `gpu_tlas_build=` shares the line \
              (#3629)",

@@ -61,15 +61,9 @@ pub(crate) fn mod_root_args(args: &[String]) -> Vec<PathBuf> {
 /// The file names at the top level of `dir` whose extension is one of `extensions` (lowercase, without the dot),
 /// sorted; empty when it cannot be read.
 fn top_level_files(dir: &Path, extensions: &[&str]) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter(|entry| entry.path().is_file())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| {
-            let lower = name.to_lowercase();
-            extensions.iter().any(|extension| lower.rsplit_once('.').is_some_and(|(_, ext)| ext == *extension))
-        })
+    let mut names: Vec<String> = byroredux_core::paths::files_with_extensions(dir, extensions)
+        .into_iter()
+        .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
         .collect();
     names.sort_by_key(|name| name.to_lowercase());
     names

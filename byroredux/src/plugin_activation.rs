@@ -268,15 +268,9 @@ fn listed_archive_paths(args: &[String]) -> Vec<String> {
 
 /// The `.bsa` / `.ba2` file names in `dir`, unordered; empty when it cannot be read.
 fn list_archives_in(dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    entries
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file() || kind.is_symlink()))
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| {
-            let lower = name.to_lowercase();
-            lower.ends_with(".bsa") || lower.ends_with(".ba2")
-        })
+    byroredux_core::paths::files_with_extensions(dir, &["bsa", "ba2"])
+        .into_iter()
+        .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
         .collect()
 }
 

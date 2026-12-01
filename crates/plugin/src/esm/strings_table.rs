@@ -413,22 +413,7 @@ impl StringTableSet {
         // #6797 — the directory component gets the same case-insensitive treatment as the file name
         // below: `strings/` is what archive extractors and mod packagers emit, and an exact-case
         // `Strings` probe misses it on a case-sensitive filesystem, letting the archive win.
-        let strings_dir = {
-            let exact = plugin_dir.join("Strings");
-            if exact.is_dir() {
-                exact
-            } else {
-                std::fs::read_dir(plugin_dir)
-                    .ok()
-                    .and_then(|entries| {
-                        entries.flatten().find(|entry| {
-                            entry.file_name().to_string_lossy().eq_ignore_ascii_case("Strings")
-                                && entry.path().is_dir()
-                        })
-                    })
-                    .map_or(exact, |entry| entry.path())
-            }
-        };
+        let strings_dir = byroredux_core::paths::find_entry_ci(plugin_dir, "Strings", Path::is_dir);
 
         // #4168 — try every spelling of the language segment, not just
         // the caller's. A loose file still beats an archive entry for the
@@ -436,23 +421,9 @@ impl StringTableSet {
         // candidate loop sits outside that so a fully-present `_english`
         // install is never shadowed by a stray loose `_en` file.
         let candidates = language_candidates(language);
-        // #4176 — the exact-case probe loses to a mod override whose file
-        // is cased differently from the canon name on a case-sensitive
-        // filesystem: the loose override then silently loses to the
-        // archive, inverting Bethesda's order. Fall back to a
-        // case-insensitive directory match before consulting the archive.
-        // (The archive path needs no fallback — its lookup already
-        // normalises case.)
-        let loose_candidate = |name: &str| -> Option<std::path::PathBuf> {
-            let exact = strings_dir.join(name);
-            if exact.is_file() {
-                return Some(exact);
-            }
-            let entries = std::fs::read_dir(&strings_dir).ok()?;
-            entries
-                .flatten()
-                .find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(name))
-                .map(|entry| entry.path())
+        // #4176 — a case variant of a loose table still takes precedence over the archive.
+        let loose_candidate = |name: &str| {
+            byroredux_core::paths::find_entry_ci(strings_dir.as_deref()?, name, Path::is_file)
         };
         let mut load_file = |ext: &str, has_prefix: bool| -> Option<StringsTable> {
             for candidate in &candidates {

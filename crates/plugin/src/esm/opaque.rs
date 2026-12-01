@@ -309,11 +309,9 @@ mod tests {
         use crate::esm::decode_probe::{for_each_record, layout_of, sub_records};
         use crate::esm::records::{parse_esm_with_options, ParseOptions};
         let data_dir = crate::esm::test_paths::fo4_data_dir();
-        let path = std::fs::read_dir(&data_dir).ok().and_then(|entries| {
-            entries.flatten().map(|entry| entry.path()).find(|path| {
-                path.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("unofficial fallout 4 patch.esp"))
-            })
-        });
+        let path = byroredux_core::paths::find_entry_ci(
+            &data_dir, "unofficial fallout 4 patch.esp", std::path::Path::is_file,
+        );
         let Some(path) = path else {
             crate::esm::test_paths::require_or_skip("the Unofficial Fallout 4 Patch");
             return;
