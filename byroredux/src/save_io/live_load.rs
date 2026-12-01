@@ -916,6 +916,16 @@ pub fn execute_pending_save_loads(
         Ok(_) => {}
         Err(error) => log::warn!("save load: ScriptPackage pre-seat failed: {error}"),
     }
+    // #7694 — the re-seat picks each winner from the actor's candidates, and two inputs of that were
+    // still the reload's: no quest-alias overlays existed (the reload spawned fresh actors and the refresh
+    // had not run), so an alias-driven actor was seated on its base `PKID` package, the saved procedure
+    // state overlaid on it, and the first Update swapped the alias package in and cleared that state as a
+    // package change; and the player stood at the reload's default spawn, so a `GetDistance` condition
+    // answered for the wrong pose. Seat the overlays and put the player at the saved pose first. The pose
+    // is placed again after the body sync below, and the first Update's refresh redoes the alias
+    // injections against the overlaid world.
+    byroredux_scripting::seat_alias_package_overlays(world);
+    restore_loaded_pose(world, &snapshot, &destination);
     crate::npc_spawn::ai_package::reseat_ambient_packages_after_restore(world);
     // #7350 — a block restarted above is kept only for the package its actor ended up running.
     crate::npc_spawn::package_flags::drop_day_blocks_of_packages_not_running(world);

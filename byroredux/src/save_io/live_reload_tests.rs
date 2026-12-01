@@ -627,6 +627,8 @@ fn post_reload_drain_steps_keep_their_order() {
         "reference_state::restore_resident(world)",
         "byroredux_save::build_form_id_remap(world, &registry, &snapshot)",
         "&[\"ScriptPackage\"])",
+        // #7694 — the alias overlays and the saved pose the re-seat selects against.
+        "seat_alias_package_overlays(world)",
         "ai_package::reseat_ambient_packages_after_restore(world)",
         // #7350 — after the re-seat, which decides which package each actor runs.
         "package_flags::drop_day_blocks_of_packages_not_running(world)",

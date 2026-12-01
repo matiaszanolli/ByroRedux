@@ -578,11 +578,15 @@ impl IdentityIndex {
     }
 }
 
+/// `packages_only` (#7694): stamp only the alias overlays (the injected packages the ambient selection reads)
+/// and leave the faction memberships, inventory grants and their ledger alone. A load seats the overlays
+/// before the delta overlay lands; the memberships and grants it would otherwise apply belong after it.
 fn apply_alias_injections(
     world: &World,
     quests: &[(QuestFormId, Vec<QuestAlias>)],
     resolved: &HashMap<(QuestFormId, i32), EntityId>,
     candidates: &[(EntityId, SceneAliasCandidate)],
+    packages_only: bool,
 ) {
     let mut desired_factions: HashMap<(EntityId, u32), HashSet<(QuestFormId, i32)>> =
         HashMap::new();
@@ -713,7 +717,7 @@ fn apply_alias_injections(
         .factions
         .clone();
     let mut next_factions = HashMap::new();
-    {
+    if !packages_only {
         let mut ranks = world
             .query_mut::<FactionRanks>()
             .expect("FactionRanks storage registered");
@@ -765,7 +769,7 @@ fn apply_alias_injections(
         .inventory_grants
         .clone();
     let mut next_grants = previous_grants;
-    {
+    if !packages_only {
         let mut inventories = world
             .query_mut::<Inventory>()
             .expect("Inventory storage registered");
@@ -826,9 +830,11 @@ fn apply_alias_injections(
         }
     }
 
-    let mut state = world.resource_mut::<QuestAliasInjectionState>();
-    state.factions = next_factions;
-    state.inventory_grants = next_grants;
+    if !packages_only {
+        let mut state = world.resource_mut::<QuestAliasInjectionState>();
+        state.factions = next_factions;
+        state.inventory_grants = next_grants;
+    }
 }
 
 /// Rebuild quest-alias → entity bindings from currently loaded candidates.
@@ -853,6 +859,33 @@ fn apply_alias_injections(
 /// unbound collection alias as `ReferenceCollectionRuntimeUnavailable`;
 /// simply never binding it here is what makes that diagnostic accurate.
 pub fn refresh_scene_actor_bindings(world: &World) -> usize {
+    refresh_bindings(world, false)
+}
+
+/// Seat the alias-injected package overlays of a freshly reloaded session (#7694), before the delta overlay
+/// restores each actor's saved procedure state. The reload spawns fresh entities with no overlays, so an
+/// alias-driven actor's package would be chosen from its base `PKID` stack, the saved state overlaid on
+/// that, and the first Update's refresh would swap the alias package in and clear the state as a package
+/// change.
+///
+/// Only the overlays are stamped: the faction memberships and inventory grants a full refresh applies
+/// belong after the overlay (they would be read against the outgoing session's player ranks), and the
+/// bindings are marked dirty again so the first Update's refresh redoes the whole of it against the
+/// overlaid world.
+pub fn seat_alias_package_overlays(world: &World) -> usize {
+    if let Some(mut bindings) = world.try_resource_mut::<SceneActorBindings>() {
+        bindings.dirty = true;
+    } else {
+        return 0;
+    }
+    let seated = refresh_bindings(world, true);
+    if let Some(mut bindings) = world.try_resource_mut::<SceneActorBindings>() {
+        bindings.dirty = true;
+    }
+    seated
+}
+
+fn refresh_bindings(world: &World, packages_only: bool) -> usize {
     let should_refresh = world
         .try_resource::<SceneActorBindings>()
         .is_some_and(|bindings| bindings.dirty);
@@ -1369,7 +1402,7 @@ pub fn refresh_scene_actor_bindings(world: &World) -> usize {
         }
     }
 
-    apply_alias_injections(world, &quests, &resolved, &candidates);
+    apply_alias_injections(world, &quests, &resolved, &candidates, packages_only);
 
     if let Some(locations) = locations {
         world

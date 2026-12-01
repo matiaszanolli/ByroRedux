@@ -331,7 +331,7 @@ pub use recurring_update::{recurring_update_tick_system, OnUpdateEvent, Recurrin
 pub use registry::{ScriptRegistry, ScriptSpawnFn};
 pub use scene::{
     install_scene_quest_aliases, install_scene_records, mark_scene_actor_bindings_dirty,
-    quest_alias_diagnostics, quest_alias_refresh_system, refresh_scene_actor_bindings,
+    quest_alias_diagnostics, quest_alias_refresh_system, refresh_scene_actor_bindings, seat_alias_package_overlays,
     running_quests_binding_entity, running_quest_bound_entities,
     running_quest_bound_entities_cached, scene_playback_system, actors_in_running_scenes, ActiveSceneAction,
     InventoryItemForms, QuestAliasDiagnostic, QuestAliasInjectedOverlays, QuestAliasInjectionState,

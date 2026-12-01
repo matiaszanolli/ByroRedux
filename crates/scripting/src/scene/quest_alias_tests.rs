@@ -1055,6 +1055,54 @@ fn quest_alias_injections_are_idempotent_and_clear_transient_factions() {
     );
 }
 
+/// #7694 — a load seats the alias package overlays before the saved procedure state is overlaid, and nothing
+/// else: the actor's factions and inventory are left for the first Update's refresh, which still runs.
+#[test]
+fn seating_a_load_stamps_only_the_alias_package_overlays() {
+    let mut world = World::new();
+    crate::register(&mut world);
+    let actor = world.spawn();
+    world.insert(
+        actor,
+        SceneAliasCandidate {
+            reference_form_id: 0xA1,
+            base_form_id: 0xB1,
+            linked_refs: Vec::new(),
+            location_ref_types: Vec::new(),
+        },
+    );
+    world.insert(actor, FactionRanks::from_pairs([(0xF1, 3)]));
+    install_scene_quest_aliases(
+        &mut world,
+        [QustRecord {
+            form_id: QUEST,
+            aliases: vec![QuestAlias {
+                alias_id: 1,
+                fill_type: Some(AliasFillType::ForcedReference(0xA1)),
+                injected: byroredux_plugin::esm::records::AliasInjectedData {
+                    factions: vec![0xF2],
+                    packages: vec![0xD1],
+                    inventory: vec![(0xC1, 2)],
+                    ..Default::default()
+                },
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    );
+
+    seat_alias_package_overlays(&world);
+    assert_eq!(world.get::<QuestAliasInjectedOverlays>(actor).unwrap().0.len(), 1, "the overlay is seated");
+    assert!(world.has::<crate::EvaluatePackageRequest>(actor), "and the selection is asked to take it");
+    assert_eq!(world.get::<FactionRanks>(actor).unwrap().rank(0xF2), None, "no faction injected yet");
+    assert!(world.get::<Inventory>(actor).is_none(), "no grant yet");
+    assert!(world.resource::<SceneActorBindings>().dirty, "the first Update's refresh still runs");
+
+    refresh_scene_actor_bindings(&world);
+    assert_eq!(world.get::<FactionRanks>(actor).unwrap().rank(0xF2), Some(0), "the full refresh then injects");
+    assert_eq!(world.get::<Inventory>(actor).unwrap().items.len(), 1, "and grants, once");
+}
+
 /// #6286 — an alias that grants a form the actor already holds adds to its
 /// plain row (the #5871 fold) rather than appending a duplicate one; two
 /// grants of the same form in one alias fold together too.
