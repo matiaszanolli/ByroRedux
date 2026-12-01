@@ -159,9 +159,27 @@ pub fn resolve_armor_meshes<'a>(
     index: &'a EsmIndex,
     game: GameKind,
 ) -> Vec<&'a str> {
+    resolve_armor_mesh_slots(armor, gender, race_form_id, index, game)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// [`resolve_armor_meshes`] with the biped slots each mesh's addon claims: the ARMA's own mask on Skyrim and later
+/// (the union of every addon that named the same NIF), the ARMO's on the games with no ARMA. A race skin is several
+/// addons over one ARMO mask (Fallout 4's `SkinNaked`: `NakedTorso` on the body slot, `NakedHands` on the two hand
+/// slots), so the slots an outfit covers decide per addon whether its mesh is drawn at all.
+pub fn resolve_armor_mesh_slots<'a>(
+    armor: &'a ItemRecord,
+    gender: Gender,
+    race_form_id: u32,
+    index: &'a EsmIndex,
+    game: GameKind,
+) -> Vec<(&'a str, u64)> {
     let ItemKind::Armor {
         ref armatures,
         ref female_model_path,
+        biped_flags: armor_biped_flags,
         ..
     } = armor.kind
     else {
@@ -196,7 +214,7 @@ pub fn resolve_armor_meshes<'a>(
         return if path.is_empty() {
             Vec::new()
         } else {
-            vec![path]
+            vec![(path, armor_biped_flags)]
         };
     }
 
@@ -271,7 +289,7 @@ pub fn resolve_armor_meshes<'a>(
     // than guessed at.
     // An ARMA declaring `0` carries no region claim at all, so there is
     // nothing to reason about: it is always accepted, as before.
-    let mut out: Vec<&'a str> = Vec::new();
+    let mut out: Vec<(&'a str, u64)> = Vec::new();
     let mut covered: u64 = 0;
     for &arma_fid in armatures {
         let Some(arma) = index.armor_addons.get(&arma_fid) else {
@@ -286,11 +304,17 @@ pub fn resolve_armor_meshes<'a>(
         if arma.biped_flags != 0 && arma.biped_flags & !covered == 0 {
             continue;
         }
-        if let Some(path) = pick_path(arma)
-            && !out.contains(&path) {
-                out.push(path);
-                covered |= arma.biped_flags;
+        if let Some(path) = pick_path(arma) {
+            // A second addon naming the same NIF adds its claim to that mesh; it
+            // does not widen `covered`, as it never did.
+            match out.iter_mut().find(|(seen, _)| *seen == path) {
+                Some((_, slots)) => *slots |= arma.biped_flags,
+                None => {
+                    out.push((path, arma.biped_flags));
+                    covered |= arma.biped_flags;
+                }
             }
+        }
     }
     if !out.is_empty() {
         return out;
@@ -308,7 +332,7 @@ pub fn resolve_armor_meshes<'a>(
             continue;
         };
         if let Some(path) = pick_path(arma) {
-            return vec![path];
+            return vec![(path, arma.biped_flags)];
         }
     }
 
@@ -2817,6 +2841,27 @@ mod arma_alternative_gate_tests {
             out.len(),
             2,
             "disjoint regions are complements, not alternatives"
+        );
+    }
+
+    /// Each mesh carries its own addon's slots, so a caller can tell a skin's
+    /// torso from its hands; the pre-ARMA games give the ARMO's mask.
+    #[test]
+    fn each_resolved_mesh_carries_its_addons_slots() {
+        let mut index = EsmIndex {
+            game: GameKind::Fallout4,
+            ..Default::default()
+        };
+        index
+            .armor_addons
+            .insert(0x0010_0400, arma(0x0010_0400, RACE, 0x00c0_0008, "Body.nif"));
+        index
+            .armor_addons
+            .insert(0x0010_0401, arma(0x0010_0401, RACE, 0x0000_0030, "Hands.nif"));
+        let item = armor(0x0010_0402, 0x0000_0038, vec![0x0010_0400, 0x0010_0401]);
+        assert_eq!(
+            resolve_armor_mesh_slots(&item, Gender::Male, RACE, &index, GameKind::Fallout4),
+            vec![("Body.nif", 0x00c0_0008), ("Hands.nif", 0x0000_0030)]
         );
     }
 

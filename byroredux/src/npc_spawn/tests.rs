@@ -2366,6 +2366,65 @@ fn prebaked_equip_state_marks_only_partially_displaced_skin_slots() {
     assert_eq!(state.restore_skin_paths, vec![r"actors\character\skin.nif"]);
 }
 
+/// Fallout 4's naked skin is two addons over one ARMO: `NakedTorso` on the
+/// body slot and `NakedHands` on the two hand slots. An outfit on the body
+/// slot covers every slot of the torso addon, so the torso mesh is not drawn,
+/// rather than only having partitions hidden: the Fallout 4 body tags no
+/// segment with a biped slot, so nothing was hidden and the naked body drew
+/// inside every outfit. The hands stay, and looting can still restore the
+/// torso.
+#[test]
+fn an_outfit_covering_a_skin_addons_every_slot_drops_that_addon_only() {
+    const RACE: u32 = 0x0100_0070;
+    const SKIN: u32 = 0x0100_0071;
+    const TORSO_ADDON: u32 = 0x0100_0072;
+    const HANDS_ADDON: u32 = 0x0100_0073;
+    const OUTFIT: u32 = 0x0100_0074;
+    const OUTFIT_ADDON: u32 = 0x0100_0075;
+    const BODY: u64 = 0x0008;
+    const HANDS: u64 = 0x0030;
+
+    let mut npc = test_npc(0x0100_0076, "Fo4OutfitOverNakedSkin");
+    npc.race_form_id = RACE;
+    npc.inventory.push(byroredux_plugin::esm::records::NpcInventoryEntry {
+        item_form_id: OUTFIT,
+        count: 1,
+        condition: None,
+    });
+    let mut index = EsmIndex { game: GameKind::Fallout4, ..Default::default() };
+    index.races.insert(
+        RACE,
+        byroredux_plugin::esm::records::RaceRecord { form_id: RACE, default_skin: Some(SKIN), ..Default::default() },
+    );
+    index.items.insert(SKIN, skyrim_armor_item(SKIN, BODY | HANDS, vec![TORSO_ADDON, HANDS_ADDON]));
+    // `NakedTorso` also claims the two dismemberment slots 52 and 53, outside the skin's mask.
+    for (form_id, slots, path) in [
+        (TORSO_ADDON, BODY | 0x00c0_0000, r"actors\character\characterassets\malebody.nif"),
+        (HANDS_ADDON, HANDS, r"actors\character\characterassets\malehands.nif"),
+        (OUTFIT_ADDON, BODY | 0x4000_0000, r"clothes\vaulttecscientist\vtscientistoutfit.nif"),
+    ] {
+        let mut addon = arma(form_id, path);
+        addon.biped_flags = slots;
+        addon.race_form_id = RACE;
+        index.armor_addons.insert(form_id, addon);
+    }
+    index.items.insert(OUTFIT, skyrim_armor_item(OUTFIT, BODY | 0xf800, vec![OUTFIT_ADDON]));
+
+    let state = build_npc_equip_state(&ResolvedNpc::resolve(&npc, &index), &index, GameKind::Fallout4, Gender::Male);
+
+    let mut drawn: Vec<&str> = state.armor_to_spawn.iter().map(|armor| armor.model_path).collect();
+    drawn.sort_unstable();
+    assert_eq!(
+        drawn,
+        [r"actors\character\characterassets\malehands.nif", r"clothes\vaulttecscientist\vtscientistoutfit.nif"]
+    );
+    assert!(
+        state.restore_skin_paths.contains(&r"actors\character\characterassets\malebody.nif"),
+        "a looted outfit restores the torso: {:?}",
+        state.restore_skin_paths
+    );
+}
+
 /// #3408 (SKY-2026-08-27b-D3-01) — a creature race whose default skin
 /// authors `BOD2 == 0` must keep its body mesh.
 ///
@@ -3394,6 +3453,44 @@ fn skyrim_data_dir() -> Option<std::path::PathBuf> {
     None
 }
 
+/// Fallout 4's naked body (`NakedTorso`) is not drawn under equipment that
+/// takes the body slot, on every vanilla NPC: the body mesh tags no segment
+/// with a biped slot, so hiding partitions left the whole body inside every
+/// outfit. The torso stays restorable, and the hands still resolve.
+#[test]
+#[ignore = "needs Fallout 4 game data on disk"]
+fn fallout4_naked_body_is_not_drawn_under_body_slot_equipment_on_real_data() {
+    let data = byroredux_plugin::esm::test_paths::fo4_data_dir();
+    let master = data.join("Fallout4.esm");
+    if !master.is_file() {
+        byroredux_plugin::esm::test_paths::require_or_skip(&format!("Fallout4.esm in {data:?}"));
+        return;
+    }
+    let index = byroredux_plugin::esm::records::parse_esm(&std::fs::read(&master).unwrap()).unwrap();
+    let is_naked_body = |path: &str| {
+        let path = path.to_ascii_lowercase();
+        path.ends_with("characterassets\\malebody.nif") || path.ends_with("characterassets\\femalebody.nif")
+    };
+    let (mut covered, mut bare) = (0, 0);
+    for npc in index.npcs.values() {
+        let resolved = ResolvedNpc::resolve(npc, &index);
+        let gender = Gender::from_acbs_flags(resolved.r#traits.acbs_flags);
+        let state = build_npc_equip_state(&resolved, &index, GameKind::Fallout4, gender);
+        let drawn_body = state.armor_to_spawn.iter().any(|armor| armor.intrinsic_skin && is_naked_body(armor.model_path));
+        if state.equipment_slots.occupants.get(3).is_some_and(Option::is_some) {
+            if !state.restore_skin_paths.iter().any(|path| is_naked_body(path)) {
+                continue; // a race whose skin is not the human naked body
+            }
+            covered += 1;
+            assert!(!drawn_body, "{}: the naked body is drawn under body-slot equipment", npc.editor_id);
+        } else if drawn_body {
+            bare += 1;
+        }
+    }
+    eprintln!("Fallout4.esm: {covered} clothed NPCs drop the naked body; {bare} unclothed NPCs keep it");
+    assert!(covered > 100, "too few clothed human NPCs measured: {covered}");
+}
+
 /// #3361 — pin the whole equip chain on real data: every Bannered Mare NPC
 /// must reach Inventory + EquipmentSlots, and their race skin must supply a
 /// TORSO mesh, not just the feet.
@@ -3430,11 +3527,18 @@ fn bannered_mare_npcs_resolve_a_full_equip_state_on_real_skyrim_data() {
         );
 
         // #3357 — the race skin must contribute a torso mesh. Pre-fix every
-        // one of these resolved to a Feet nif and nothing else.
-        let has_torso = state.armor_to_spawn.iter().any(|a| {
-            let p = a.model_path.to_ascii_lowercase();
-            p.contains("body") || p.contains("torso")
-        });
+        // one of these resolved to a Feet nif and nothing else. A torso an
+        // outfit covers is not drawn (Hulda's dress), but is kept to restore
+        // on loot, so it is looked for in both lists.
+        let has_torso = state
+            .armor_to_spawn
+            .iter()
+            .map(|a| a.model_path)
+            .chain(state.restore_skin_paths.iter().copied())
+            .any(|path| {
+                let p = path.to_ascii_lowercase();
+                p.contains("body") || p.contains("torso")
+            });
         assert!(
             has_torso,
             "{name}: no torso mesh among {:?} — the race skin resolved to the \

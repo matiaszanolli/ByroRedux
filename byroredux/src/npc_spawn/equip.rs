@@ -268,13 +268,23 @@ pub(super) fn build_npc_equip_state<'a>(
                     // addons (torso / hands / feet) serve any given race.
                     // One `ResolvedArmor` per mesh, all marked intrinsic,
                     // so every addon receives the same displacement mask.
-                    for model_path in byroredux_plugin::equip::resolve_armor_meshes(
+                    //
+                    // Each addon's mask is its own slots within the skin's: the
+                    // retain below drops an addon whose every slot an outfit
+                    // covers. Fallout 4's body mesh tags its segments with no
+                    // biped slot, so the partitions cannot hide `NakedTorso`
+                    // under clothes; without this the whole naked body drew
+                    // inside every outfit, because `NakedHands` kept the
+                    // skin's ARMO-wide mask from being covered. An addon
+                    // whose slots miss the skin's mask keeps the ARMO's.
+                    for (model_path, addon_slots) in byroredux_plugin::equip::resolve_armor_mesh_slots(
                         item,
                         gender,
                         race_form_id,
                         index,
                         game,
                     ) {
+                        let own_slots = addon_slots & biped_flags;
                         armor_to_spawn.push(ResolvedArmor {
                             form_id: skin_fid,
                             source_form_id: skin_fid,
@@ -282,7 +292,7 @@ pub(super) fn build_npc_equip_state<'a>(
                             hidden_biped_mask: 0,
                             inv_idx: None,
                             intrinsic_skin: true,
-                            authored_biped_mask: biped_flags,
+                            authored_biped_mask: if own_slots != 0 { own_slots } else { biped_flags },
                         });
                     }
                 }
