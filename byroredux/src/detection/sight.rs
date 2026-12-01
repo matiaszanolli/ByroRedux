@@ -8,6 +8,7 @@ use byroredux_core::ecs::components::{Dead, GlobalTransform};
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::Vec3;
+use byroredux_core::stealth::DetectionSettings;
 use byroredux_plugin::esm::records::EsmIndex;
 
 /// Detection range from the load order's GMSTs. Absent when the game does
@@ -16,25 +17,28 @@ use byroredux_plugin::esm::records::EsmIndex;
 pub(crate) struct DetectionConfig {
     /// `fSneakMaxDistance`, in BU.
     pub(crate) max_distance: f32,
-    /// `fSneakExteriorDistanceMult`, or `1.0` (no scaling) when the game
-    /// does not author it.
+    /// `fSneakExteriorDistanceMult`: the load order's, else the game's executable default.
     pub(crate) exterior_mult: f32,
 }
 
 impl Resource for DetectionConfig {}
 
 impl DetectionConfig {
+    /// The range as the detection rules row resolves it (#7689): both values come through
+    /// [`DetectionSettings::resolve`], the one place the per-game executable defaults live, so this
+    /// range and `StealthRules::range` (the player-target tick, the indicator) cannot disagree. Oblivion
+    /// authors no `fSneakExteriorDistanceMult`; reading its absence as "no scaling" halved the range
+    /// at which an ambient hostile starts a fight outdoors.
     pub(crate) fn from_index(index: &EsmIndex) -> Option<Self> {
-        let max_distance = index
+        // The game must author the range at all; absent, ambient hostility is off.
+        index
             .game_setting_float("fSneakMaxDistance")
             .filter(|d| d.is_finite() && *d > 0.0)?;
-        let exterior_mult = index
-            .game_setting_float("fSneakExteriorDistanceMult")
-            .filter(|m| m.is_finite() && *m > 0.0)
-            .unwrap_or(1.0);
+        let (settings, _) =
+            DetectionSettings::resolve(index.character_rules.stealth(), |name| index.game_setting_float(name));
         Some(Self {
-            max_distance,
-            exterior_mult,
+            max_distance: settings.max_distance,
+            exterior_mult: settings.exterior_distance_mult,
         })
     }
 
@@ -174,6 +178,55 @@ fn sight_is_clear(world: &World, from: Vec3, to: Vec3) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use byroredux_core::character::CharacterRulesProfile;
+    use byroredux_core::stealth::{StealthKind, StealthRules};
+    use byroredux_plugin::esm::records::{GameSetting, SettingValue};
+
+    fn index_authoring(rules: CharacterRulesProfile, settings: &[(&str, f32)]) -> EsmIndex {
+        let mut index = EsmIndex::default();
+        index.character_rules = rules;
+        for (at, (editor_id, value)) in settings.iter().enumerate() {
+            index.insert_game_setting(GameSetting {
+                form_id: 0x100 + at as u32,
+                editor_id: (*editor_id).into(),
+                value: SettingValue::Float(*value),
+            });
+        }
+        index
+    }
+
+    /// #7689 — `DetectionConfig` (ambient hostility start, the actor-to-actor sight test) and
+    /// `StealthRules::range` (the player-target tick) name one range. Oblivion authors
+    /// `fSneakMaxDistance` and not `fSneakExteriorDistanceMult`: both take the executable's 2.0, so an
+    /// exterior reads 3000 for each, where the config alone used to stop at 1500.
+    #[test]
+    fn oblivion_exteriors_have_one_detection_range_without_an_authored_multiplier() {
+        let index = index_authoring(CharacterRulesProfile::OBLIVION, &[("fSneakMaxDistance", 1500.0)]);
+        let config = DetectionConfig::from_index(&index).expect("the game authors the range");
+        let rules = StealthRules::resolve(StealthKind::Oblivion, |name| index.game_setting_float(name)).0;
+        assert_eq!(config.range(true), 3000.0);
+        assert_eq!(config.range(true), rules.range(true));
+        assert_eq!(config.range(false), 1500.0);
+        assert_eq!(config.range(false), rules.range(false));
+    }
+
+    /// An authored multiplier wins over the default, for the config as for the rules; a game that
+    /// authors no range has no config.
+    #[test]
+    fn an_authored_multiplier_wins_and_an_unauthored_range_disables_the_config() {
+        let index = index_authoring(
+            CharacterRulesProfile::FALLOUT_NEW_VEGAS,
+            &[("fSneakMaxDistance", 1200.0), ("fSneakExteriorDistanceMult", 1.5)],
+        );
+        let config = DetectionConfig::from_index(&index).unwrap();
+        let rules = StealthRules::resolve(StealthKind::FalloutNv, |name| index.game_setting_float(name)).0;
+        assert_eq!((config.range(true), config.range(false)), (1800.0, 1200.0));
+        assert_eq!(config.range(true), rules.range(true));
+        let none = index_authoring(CharacterRulesProfile::OBLIVION, &[]);
+        assert!(DetectionConfig::from_index(&none).is_none());
+    }
+
     /// PRD §7.2 scenario 4 (SNK-USE-007): outside the detection module, no code in the binary or the
     /// library crates calls `PhysicsWorld::line_of_sight_blocked` or reads the detection range off
     /// `DetectionConfig`; `GetLOS` and attraction call the module's exported line test.
