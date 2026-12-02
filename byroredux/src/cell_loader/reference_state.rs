@@ -2180,6 +2180,7 @@ mod tests {
         world.insert(
             door,
             crate::components::Door {
+                base_form_id: 0x100,
                 motion: crate::components::DoorMotion::Sequence { open: 1, close: 2 },
                 data: Default::default(),
                 flags: Default::default(),
@@ -2203,6 +2204,7 @@ mod tests {
     fn a_doors_parked_locals_come_back_with_the_open_state_mirror_rederived() {
         use byroredux_scripting::{ScriptVariables, TwoStateActivator};
         let door_component = || crate::components::Door {
+            base_form_id: 0x100,
             motion: crate::components::DoorMotion::Sequence { open: 1, close: 2 },
             data: Default::default(),
             flags: Default::default(),
@@ -2270,6 +2272,7 @@ mod tests {
             assert!(crate::systems::door::attach_door(
                 &mut world,
                 door,
+                0x100,
                 Default::default(),
                 byroredux_plugin::esm::reader::GameKind::Fallout3NV,
                 false,

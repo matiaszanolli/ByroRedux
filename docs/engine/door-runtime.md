@@ -1,6 +1,6 @@
 # Door Runtime
 
-**Status**: PARTIAL. Phase 1 serves authored open and close sequences, locks, sounds, saved state, and `door.state` (§5, #7059). Procedural swings and their collision remain open (#7062). The [Door Runtime PRD](../prd/door-runtime.md) tracks delivery under #7057.
+**Status**: PARTIAL. Authored door motion has live coverage on Oblivion, Fallout: New Vegas, Skyrim SE, and Fallout 4. Starfield has a census. The snap fallback and obstruction checks remain open in #7059, and original-game evidence is tracked in #7062. [Door Runtime PRD](../prd/door-runtime.md).
 
 **Scope**: an in-cell door, a `DOOR` placement with no teleport. Load doors and what an actor does at a door are out of it ([Cross-cell actor travel](cross-cell-travel.md); the AI packages PRD's AIP-DOOR).
 
@@ -15,7 +15,7 @@
 | Fallout: New Vegas | 137 | 109 / 1,379 | 0 / 0 | 28 / 99 |
 | Skyrim SE | 99 | 92 / 1,523 | 1 / 43 | 6 / 18 |
 | Fallout 4 | 164 | 161 / 2,368 | 0 / 0 | 3 / 7 |
-| Starfield | 235 | not read (see below) | not read | 231 / 6,293 (4 models not in the archives given) |
+| Starfield (census only) | 235 | — | — | — |
 
 ```bash
 cargo run --release -p byroredux --example door_motion_census -- <Master.esm> <meshes archive>...
@@ -25,10 +25,10 @@ cargo run --release -p byroredux --example door_motion_census -- <Master.esm> <m
 
 What the table says:
 
-- **`sequence` is the door.** In every game with a census, nine in ten in-cell door placements or more author a `NiControllerManager` whose sequences are named `Open` and `Close` (the clip names over the `sequence` bases: `open` and `close` on all but two or three bases per game). The motion is authored data; the engine does not invent it.
+- **`sequence` is the largest class.** Authored sequences cover 81% of the counted Oblivion placements and over 90% in each of Fallout 3, Fallout: New Vegas, Skyrim SE and Fallout 4. The common sequence names are `Open` and `Close`.
 - **`graph` is not a door class today.** The only base is a Skyrim hinge trap (`Traps\HingeTrap\TrapHingeTrigger01.nif`, 43 placements). No in-cell door names a behaviour graph. The PRD's `Graph event` class stays in the vocabulary for a game that needs it and has no work in it now.
-- **`none` is a minority and mostly not a swinging door.** The listed bases are ladders and ladder exits, trapdoors, hatches, manholes, elevator doors, static door frames, and a few hinged doors that author nothing (Oblivion's `ICDoorInt01`, `CastleDoor02`, `FarmHouseDoor01`; Skyrim's `FarmhouseDoor01`; FNV's `HotelDoor01`, `BlackDoor`). Those hinged ones are the only place the engine swing (DRT-MOVE-002) would be exercised, 411 of Oblivion's 2,156 placements and a few dozen elsewhere.
-- **Starfield is not read.** Its door models parse but name no sequence and no behaviour graph in the NIF, and its animation text tables have no reader, so `none` here means "not in the NIF", not "does not move". It stays census-only (decision Q3).
+- **`none` includes several shapes of door.** It covers 411 of Oblivion's 2,156 placements, including ladders, trapdoors, hatches, elevator doors, and static frames. The named hinged cases for a snap test are Oblivion's `ICDoorInt01`, `CastleDoor02` and `FarmHouseDoor01`, Skyrim's `FarmhouseDoor01`, and FNV's `HotelDoor01` and `BlackDoor` (DRT-MOVE-002).
+- **Starfield is census-only.** The 235 bases cover 6,298 placements. The three base-game mesh archives resolve 231 bases (6,293 placements). Those NIFs contain no sequence or behaviour-graph reference, so the tool reports them as `unclassified`. Starfield can author motion in external animation data. The remaining 4 bases (5 placements) are `missing`. The 2026-12-01 run used `Starfield - MeshesPatch.ba2`, `Starfield - Meshes01.ba2`, and `Starfield - Meshes02.ba2` in that order.
 
 ## 2. What the sources settle
 
@@ -42,10 +42,11 @@ What the table says:
 | `Minimal Use` | CS and GECK *Door* | NPCs do not use the door when path finding through the cell |
 | Find a door | CS *Find Package* | "Open it. Go through for load doors." |
 | Locks and actors | CK *Locking and Unlocking Doors* | for load doors: an actor must own the door, be in the owning faction or carry the key, "otherwise their AI package will not start" |
+| `Automatic Door` without a destination | [GECK Door](https://geckwiki.com/index.php/Door) | The GECK wiki reports that the flag on a non-load door freezes the player in place. ByroRedux reports the flag and uses the usual manual activation for in-cell doors. |
 
-The CS *SetOpenState* line bears on DRT-MOVE-002. It suggests that the original does not open a door that authors no animation by script, and it says nothing of what a player's activation of one does, so the swing's existence is still unsourced and the labelled approximation (decision Q2) stays.
+The [CS SetOpenState notes](https://cs.uesp.net/wiki/SetOpenState) report a freeze on some doors. They suggest missing animations as a possibility. The triggering models and the effect of ordinary player activation still need observation (DRT-MOVE-002).
 
-Not in any source read, and so still **Phase 0: verify** (filed as #7062): the swing's hinge, angle, duration and direction; what a door does when it closes onto a body; what an activation during a swing does; when the loop sound plays; whether the default-state return reaches exteriors or a cell restored from a save; whether an actor passes a locked in-cell door by ownership, faction or key; and what `Automatic Door` does to a door that leads nowhere.
+[#7062](https://github.com/matiaszanolli/ByroRedux/issues/7062) still needs original-game observations for the unanimated hinge and whether player activation moves it, an obstructed close, a second activation during motion, when `BNAM` starts and stops, exterior unload and save-load state, and actor access to a locked in-cell door. The [CS default-state docs](https://cs.uesp.net/wiki/GetDoorDefaultOpen) describe cell re-entry. The [CS setter docs](https://cs.uesp.net/wiki/SetDoorDefaultOpen) add that a nonpersistent door forgets a script's change to its **default** after unload. Exterior and save-load behavior of the **current state** still need measurements.
 
 ## 3. Shape of the runtime
 
@@ -53,7 +54,7 @@ Not in any source read, and so still **Phase 0: verify** (filed as #7062): the s
 
 **Authored data.** A second, immutable component, `DoorData`, carries what the record and the placement author: the decoded flags (DRT-REC-001), the three sounds (DRT-REC-002), the default state (DRT-REC-004) and the motion class with its clip handles or swing parameters. It carries no open or closed state, so there is still one state machine.
 
-**Motion.** The class is chosen once, where the model is imported (NIFAL): `Sequence` when the model has `Open` and `Close` clips (the existing `NamedSequences`), `Swing` when it has neither, `Graph event` reserved. A system plays the `Open` or `Close` clip through the object's animation player when `TwoStateActivator` changes, sets `is_animating` for the clip's length, clears it on the last frame, and never reads the game kind (DRT-MOVE-003). The swing, when it runs, rotates the door node about its hinge and is the only code with invented constants (decision Q2), held in one place.
+**Motion.** `Sequence` is selected at attachment when the imported `NamedSequences` contain `Open` and `Close`. A system plays the matching clip through the object's animation player when `TwoStateActivator` changes, sets `is_animating` for the clip's length, and clears it on the last frame (DRT-MOVE-003). Decision Q2 calls for a labelled instant `Snap` pose about the hinge when a model authors neither clip. `Graph event` remains reserved for a model with authored graph motion.
 
 **Collision.** Keyframed bodies already follow their entity's `GlobalTransform` (`crates/physics/src/sync.rs`, `push_kinematic`), and the door models author the collision object on the moving node (`bhkCollisionObject` beside the sequences). So the collider follows the clip with no new physics code, which DRT-MOVE-004's test proves. DRT-MOVE-005 (a closing door over a body) is the one physics addition: a capsule overlap test against the door's collider, run while `closing`.
 
@@ -80,7 +81,17 @@ Not in any source read, and so still **Phase 0: verify** (filed as #7062): the s
 | DRT-SND-001 (open sound as it starts opening, close sound as it starts closing) | built 2026-11-20: `door_sound` picks `SNAM` / `ANAM`, `scripted_sound::play_sound_record` plays it at the door through M44; the loop sound (`BNAM`) is deliberately not played, when it plays being unsourced (#7062). Unit-tested for the pick; the audible path rides the script-sound helper and is unverified live until `door-runtime.sh` |
 | DRT-STATE-003, DRT-SAVE-001, -002 (default on re-entry, saved state, open pose without a replayed swing) | built 2026-11-20: a unit test pins the re-entry default (the state is on the placement's entity, the unload despawns it, the next visit seeds `Open by Default`); a restored state over that seed snaps to its pose without animating (`a_door_at_rest_in_a_state_its_pose_does_not_show_snaps`) and `TwoStateActivator` round-trips in the save tests, with no shape change (DRT-SAVE-002). Not pinned: the collider passing a restored `open` door, which rides the snapped node |
 | DRT-ACT-002, -003, -004 (prompt, lock and the activator's key, `OnActivate` first) | built 2026-11-20: `door_activation_verdicts` sets a `DefaultActivation` verdict on each activation aimed at a door before `two_state_activator_system` reads it. *Refused* when the door is still `Locked` and the *activator's own* inventory has no key (`interaction::key_held_by`; the player's key or pick is settled at the press and has taken the lock off by then), or a script took the default processing over (`default_activation_blocked`); *admitted* otherwise, including a native `Activate`, whose default processing for a door is the toggle. The refusal leaves the event for the scripts, so `OnActivate` still runs. A lock is held against a native activation too (unsourced either way; PRD row 3). An actor's key admits it without unlocking the door for others |
-| DRT-MOVE-002 to -005 (the swing, collision, closing onto a body) | not built (the swing's hinge, angle and duration are unsourced, #7062) |
+| DRT-MOVE-002, -004, -005 (snap, collision and an obstructed close) | Open in #7059. Moving-node colliders use the existing keyframed physics path. Controller-passage coverage, the snap fallback and the obstruction rule remain pending. |
 | DRT-DX-001 (`door.state [entity]`) and the live gate | built 2026-11-20: `door.state` lists state, lock and key, default, flags, motion clips and sounds; `docs/smoke-tests/door-runtime.sh [oblivion\|fnv]` passes live on both and is in the smoke-contract loops: Oblivion `CheydinhalFightersGuild` (an authored-sequence door opens and closes, a level-50 keyless lock stays shut) and `TempleMothCatacombs02` (the Find-route door `00094D23` stays shut without `0009DAC6` and opens for its carrier); FNV `JacobstownLodge` (a door that is `Open by Default` spawns open and goes closed and back, a level-75 lock stays shut). Both report their sounds. Not covered: whether the sounds are audible, a swing door (unsourced, #7062), and a door at rest reads its new state for the frame between the toggle and the clip's start (`two_state_activator_system` runs after `door_motion_system`), so a second activation inside that frame is ignored as mid-motion |
 | `docs/smoke-tests/door-runtime.sh` | written 2026-11-20 (`180080de7`; the keyed-door and FNV legs `0be04d94d`): `door-runtime.sh [oblivion\|fnv]`, the live gate of the DRT-DX-001 row above |
 
+## 6. Skyrim and Fallout 4 verification
+
+The 2026-12-01 live runs checked the shared sequence class, the default-open state, and keyless lock refusal. `door.state` includes the base form, clip handles, flags and sound IDs. The fixture test imports and plays the `Open` clip from both installed models. The plugin fixture checks all five flag bits and all three descriptor fields, including `BNAM`.
+
+| Gate | Cell | Sequence door and verified sound descriptors | Keyless door that stayed shut |
+|---|---|---|---|
+| `door-runtime.sh skyrim_se` (#7060) | `FalkreathJarlsLonghouse` | `000F477C`, base `000C78A3`, open `0003C816`, close `0003C819` | `000F484A`, level 50 |
+| `door-runtime.sh fo4` (#7061) | `InstituteFEVLab` | `001D191B`, base `0008158A`, open `000E7587`, close `000E7588` | `00223279`, level 50 |
+
+These gates cover authored sequences. The Phase 1 snap and obstruction work still gates #7057. [Door Runtime PRD §9](../prd/door-runtime.md#9-delivery-sequence).

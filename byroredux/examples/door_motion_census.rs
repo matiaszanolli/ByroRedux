@@ -3,8 +3,8 @@
 //! An *in-cell door* is a `DOOR` placement with no teleport in an interior cell. For each base
 //! object placed that way the model is read from the mesh archives and classed by what it authors
 //! (§3 of the PRD): `sequence` (a `NiControllerSequence`), `graph` (a `BSBehaviorGraphExtraData`
-//! naming a behaviour graph), or `none` (the engine would swing it). Counts are given per base
-//! object and per placement.
+//! naming a behaviour graph), or `none`. Starfield models with neither are `unclassified`,
+//! since this tool only reads motion authored in the NIF. Counts are given per base and placement.
 //!
 //! ```text
 //! cargo run --release -p byroredux --example door_motion_census -- <Master.esm> <meshes.bsa|.ba2>...
@@ -19,6 +19,7 @@
 //! not parse as `unreadable`.
 
 use byroredux_bsa::{Ba2Archive, BsaArchive};
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::RecordType;
 use std::collections::{BTreeMap, HashMap};
 
@@ -44,9 +45,7 @@ struct Tally {
 
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
-    let esm = args
-        .next()
-        .expect("usage: door_motion_census <Master.esm> <meshes archive>...");
+    let esm = args.next().expect("usage: door_motion_census <Master.esm> <meshes archive>...");
     let archives: Vec<Archive> = args
         .map(|path| {
             let lower = path.to_ascii_lowercase();
@@ -57,8 +56,7 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .collect();
-    let index =
-        byroredux_plugin::esm::parse_esm(&std::fs::read(&esm)?).map_err(|e| anyhow::anyhow!(e))?;
+    let index = byroredux_plugin::esm::parse_esm(&std::fs::read(&esm)?).map_err(|e| anyhow::anyhow!(e))?;
 
     let mut placements: HashMap<u32, u32> = HashMap::new();
     for cell in index.cells.cells.values() {
@@ -95,6 +93,8 @@ fn main() -> anyhow::Result<()> {
                         "sequence"
                     } else if byroredux_nif::import::extract_behavior_graph_file(&scene).is_some() {
                         "graph"
+                    } else if index.game == GameKind::Starfield {
+                        "unclassified"
                     } else {
                         "none"
                     }

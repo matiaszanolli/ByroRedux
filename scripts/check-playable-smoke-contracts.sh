@@ -143,7 +143,7 @@ for name in dt1-dialogue-layers m42-eat-sleep sm1-story-manager dt2-skyrim-force
     xct-census xct-scripted-move m65-stealth-detection m65-robotics-expert \
     m48-fo4-hud-compass m48-fo4-hud-meters m48-skyrim-hud-meters m48-menu-stack \
     oblivion-actor-values oblivion-live-load-plugin-set \
-    m42-oblivion-packages m42-skyrim-ambient oblivion-level-up oblivion-spellcasting oblivion-archery skyrim-archery oblivion-block oblivion-fall oblivion-armor oblivion-ghost door-runtime lmc-activation lmc-fold-conformance lmc-profile-change-save \
+    m42-oblivion-packages m42-skyrim-ambient oblivion-level-up oblivion-spellcasting oblivion-archery skyrim-archery oblivion-block oblivion-fall oblivion-armor oblivion-ghost lmc-activation lmc-fold-conformance lmc-profile-change-save \
     skyrim-block skyrim-oil-pool xwma-effects xwma-music m-light-portal-sky fnv-ghost-town-gunfight \
     m48-fo4-loot m48-oblivion-loot m48-skyrim-loot vats-menu \
     crafting-fnv crafting-fo3 crafting-fo4 crafting-starfield; do
@@ -157,6 +157,17 @@ for name in dt1-dialogue-layers m42-eat-sleep sm1-story-manager dt2-skyrim-force
     grep -Fq "smoke[$name]: SKIP -- missing" <<<"$output" \
         || fail "$name did not emit an explicit SKIP diagnostic"
     echo "playable-smoke-contracts: PASS -- $name distinguishes SKIP from PASS"
+done
+
+# M66: every door-runtime leg skips before it can build or launch the engine.
+for game in oblivion fnv skyrim_se fo4; do
+    set +e
+    output="$(env "${DATA_NEUTRALISE[@]}" "$ROOT_DIR/docs/smoke-tests/door-runtime.sh" "$game" 2>&1)"
+    status=$?
+    set -e
+    [[ $status -eq 77 ]] && grep -Fq 'smoke[door-runtime]: SKIP -- missing' <<<"$output" \
+        || fail "door-runtime[$game] missing data must report SKIP=77: $output"
+    echo "playable-smoke-contracts: PASS -- door-runtime[$game] distinguishes SKIP from PASS"
 done
 
 # An unknown game must be a loud configuration error, never a SKIP that a CI
@@ -378,6 +389,17 @@ done
 (( $(grep -c 'exit 77' "$ROOT_DIR/docs/smoke-tests/exterior-shafts.sh") >= 3 )) \
     || fail "exterior-shafts.sh must exit 77 for each missing host dependency"
 echo "playable-smoke-contracts: PASS -- exterior-shafts.sh skips (77) on a missing host dependency"
+
+# #7579 — exterior and ground-cover captures must pin the cloud field and record the chosen seed.
+for capture in docs/smoke-tests/m-exteriors.sh scripts/renderer-eval-groundcover.sh; do
+    grep -Fq 'export BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}"' "$ROOT_DIR/$capture" \
+        || fail "$capture must default the cloud seed to 0 and preserve an explicit override"
+done
+grep -Fq 'cloud_seed.txt' "$ROOT_DIR/docs/smoke-tests/m-exteriors.sh" \
+    || fail "m-exteriors.sh must record the cloud seed beside its captures"
+grep -Fq "printf 'cloud_seed=%s\n'" "$ROOT_DIR/scripts/renderer-eval-groundcover.sh" \
+    || fail "renderer-eval-groundcover.sh must record the seed for each capture"
+echo "playable-smoke-contracts: PASS -- exterior and ground-cover captures record a pinned cloud seed"
 
 # The two capture-and-compare scripts check their engine binary and display first, so on a CI runner (no
 # release build) the loops above would only ever exercise that guard. Hand them a stub binary and a display

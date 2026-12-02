@@ -18,6 +18,8 @@ pub(crate) enum DoorMotion {
 /// A placed in-cell door.
 #[derive(Debug, Clone)]
 pub(crate) struct Door {
+    /// Global form ID of the base DOOR record.
+    pub(crate) base_form_id: u32,
     pub(crate) motion: DoorMotion,
     /// The base record's flag byte and sounds (DRT-REC-001, -002).
     pub(crate) data: DoorData,

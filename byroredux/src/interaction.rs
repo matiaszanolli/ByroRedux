@@ -2082,6 +2082,7 @@ mod tests {
         let door = world.spawn();
         world.insert(door, TwoStateActivator { is_open: true, ..Default::default() });
         world.insert(door, Door {
+            base_form_id: 0x100,
             motion: DoorMotion::Sequence { open: 0, close: 1 },
             data: Default::default(),
             flags: Default::default(),

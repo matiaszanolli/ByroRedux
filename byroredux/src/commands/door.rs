@@ -9,7 +9,7 @@ use super::shared::*;
 use crate::components::{Door, DoorMotion};
 
 /// `door.state [entity]` — the in-cell doors of the loaded cells, nearest the camera first, or the one named: the reference, the
-/// state (`open`, `closed`, `opening`, `closing`), the lock, the default state and the record's flags, and the sounds it plays.
+/// base form, state (`open`, `closed`, `opening`, `closing`), lock, default, flags, motion and sounds.
 pub(crate) struct DoorStatusCommand;
 
 impl ConsoleCommand for DoorStatusCommand {
@@ -18,7 +18,7 @@ impl ConsoleCommand for DoorStatusCommand {
     }
 
     fn description(&self) -> &str {
-        "List the in-cell doors (or the one entity) with their state, lock, default state, flags, motion and sounds: door.state [entity]"
+        "List the in-cell doors (or the one entity) with their base form, state, lock, default state, flags, motion and sounds: door.state [entity]"
     }
 
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
@@ -80,13 +80,14 @@ impl ConsoleCommand for DoorStatusCommand {
             .collect::<Vec<_>>();
             let sound = |id: Option<u32>| id.map_or("-".to_owned(), |id| format!("{id:08X}"));
             lines.push(format!(
-                "{distance:>8.1}  door {entity:>6} ref {reference}  {state}  {lock}  default {}  sequence clips {open}/{close}  flags {:02X} [{}]  sounds open {} close {} loop {}",
+                "{distance:>8.1}  door {entity:>6} ref {reference}  {state}  {lock}  default {}  sequence clips {open}/{close}  flags {:02X} [{}]  sounds open {} close {} loop {}  base {:08X}",
                 if door.default_open { "open" } else { "closed" },
                 door.data.fnam,
                 named.join(" "),
                 sound(door.data.open_sound),
                 sound(door.data.close_sound),
                 sound(door.data.loop_sound),
+                door.base_form_id,
             ));
         }
         CommandOutput::lines(lines)
@@ -104,6 +105,7 @@ mod tests {
         world.insert(
             entity,
             Door {
+                base_form_id: 0x100,
                 motion: DoorMotion::Sequence { open: 3, close: 4 },
                 data,
                 flags: data.flags(byroredux_plugin::esm::reader::GameKind::Oblivion),
@@ -136,6 +138,7 @@ mod tests {
         assert!(all.contains("opening  unlocked"), "{all}");
         assert!(all.contains("default open"), "{all}");
         assert!(all.contains("sequence clips 3/4"), "{all}");
+        assert!(all.contains("base 00000100"), "{all}");
         assert!(all.contains("flags 02 [automatic]"), "{all}");
         assert!(all.contains("sounds open 00000010 close - loop -"), "{all}");
 

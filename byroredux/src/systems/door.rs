@@ -194,6 +194,7 @@ pub(crate) fn door_motion_system(world: &World, dt: f32) {
 pub(crate) fn attach_door(
     world: &mut World,
     root: EntityId,
+    base_form_id: u32,
     data: byroredux_plugin::esm::cell::DoorData,
     game: byroredux_plugin::esm::reader::GameKind,
     default_open: bool,
@@ -211,6 +212,7 @@ pub(crate) fn attach_door(
     world.insert(
         root,
         Door {
+            base_form_id,
             motion: DoorMotion::Sequence { open, close },
             data,
             flags: data.flags(game),
@@ -262,6 +264,7 @@ mod tests {
         world.insert(
             door,
             Door {
+                base_form_id: 0x100,
                 motion: DoorMotion::Sequence { open, close },
                 data: Default::default(),
                 flags: Default::default(),
@@ -337,6 +340,63 @@ mod tests {
         assert_eq!(player_of(&world, door), (open, 0.0, true), "an opening plays `Open`");
     }
 
+    /// The M66 wave 2 and 3 gate bases carry their authored clips and SNDRs into the runtime.
+    #[test]
+    #[ignore = "needs Skyrim SE and Fallout 4 game data on disk"]
+    fn skyrim_and_fallout4_gate_doors_play_their_authored_sequences() {
+        use byroredux_core::animation::NamedSequences;
+        use byroredux_core::string::StringPool;
+        use byroredux_plugin::esm::{parse_esm, test_paths};
+        use std::sync::Arc;
+
+        let fixtures: [(_, _, _, &[_], _); 2] = [
+            (test_paths::skyrim_se_data_dir(), "Skyrim.esm", 0xC78A3,
+             &["Skyrim - Meshes0.bsa", "Skyrim - Meshes1.bsa"], (0x3C816, 0x3C819)),
+            (test_paths::fo4_data_dir(), "Fallout4.esm", 0x8158A,
+             &["Fallout4 - Meshes.ba2"], (0xE7587, 0xE7588)),
+        ];
+        for (dir, master, base_id, archives, sounds) in fixtures {
+            let index = parse_esm(&std::fs::read(dir.join(master)).unwrap()).unwrap();
+            let base = &index.cells.statics[&base_id];
+            let data = base.door.unwrap();
+            let path = byroredux_bsa::normalize_path(&format!("meshes\\{}", base.model_path));
+            let mesh = archives.iter().find_map(|archive| {
+                let file = dir.join(archive);
+                if archive.ends_with(".bsa") {
+                    byroredux_bsa::BsaArchive::open(&file).unwrap().extract(&path).ok()
+                } else {
+                    byroredux_bsa::Ba2Archive::open(&file).unwrap().extract(&path).ok()
+                }
+            }).unwrap_or_else(|| panic!("{master}: missing model {path}"));
+            let clips = byroredux_nif::anim::import_kf(&byroredux_nif::parse_nif(&mesh).unwrap());
+            let mut pool = StringPool::new();
+            let mut registry = AnimationClipRegistry::new();
+            let sequences = NamedSequences(Arc::from(clips.iter().map(|clip| {
+                (clip.name.to_ascii_lowercase().into_boxed_str(), registry.add(crate::anim_convert::convert_nif_clip(clip, &mut pool)))
+            }).collect::<Vec<_>>()));
+            let open = sequences.handle("open").expect("authored Open clip");
+            let close = sequences.handle("close").expect("authored Close clip");
+
+            let mut world = World::new();
+            world.register::<Door>();
+            world.register::<AnimationPlayer>();
+            byroredux_scripting::register(&mut world);
+            world.insert_resource(registry);
+            let entity = world.spawn();
+            world.insert(entity, sequences);
+            world.insert(entity, AnimationPlayer::new(open));
+            assert!(attach_door(&mut world, entity, base_id, data, index.game, false));
+            let actual = world.get::<Door>(entity).unwrap().clone();
+            assert_eq!(actual.base_form_id, base_id);
+            assert_eq!(actual.motion, DoorMotion::Sequence { open, close });
+            assert_eq!((actual.data.open_sound, actual.data.close_sound, actual.data.loop_sound),
+                       (Some(sounds.0), Some(sounds.1), None));
+            publish(&world, entity, TwoStateTransition::Opened);
+            tick(&world, 0.0);
+            assert_eq!(player_of(&world, entity), (open, 0.0, true));
+        }
+    }
+
     /// DRT-SAVE-001 — a door at rest whose pose does not match its state (restored from a save, set by a script)
     /// snaps: open shows the `Open` clip's last frame, closed its first, with no animation.
     #[test]
@@ -381,7 +441,7 @@ mod tests {
             root,
             byroredux_core::animation::NamedSequences(std::sync::Arc::from(vec![("Open".into(), 0u32), ("Close".into(), 1u32)])),
         );
-        assert!(attach_door(world, root, Default::default(), byroredux_plugin::esm::reader::GameKind::Oblivion, default_open));
+        assert!(attach_door(world, root, 0x100, Default::default(), byroredux_plugin::esm::reader::GameKind::Oblivion, default_open));
         root
     }
 

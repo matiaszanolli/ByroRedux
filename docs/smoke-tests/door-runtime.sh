@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Owner-run live gate for the in-cell door runtime (PRD door-runtime, M66, #7059): `door-runtime.sh [oblivion|fnv]`.
+# Owner-run live gate for the in-cell door runtime (M66, #7059–#7061): `door-runtime.sh [oblivion|fnv|skyrim_se|fo4]`.
 # Each leg boots a cell with an unlocked door that authors `Open` and `Close` sequences and a locked door with no key (or a
 # keyed one). The unlocked door changes state on an activation, settles, and returns on the next (it may start `open`: Open by Default); the locked door stays
 # `closed` under an activation by a keyless activator (DRT-ACT-003); both report their authored sounds (DRT-SND-001;
@@ -8,7 +8,9 @@
 #   oblivion: CheydinhalFightersGuild (a level-50 lock, no key), then TempleMothCatacombs02, where the level-10 door that
 #             ends the Moth priest's route (00094D23) stays shut without its key (0009DAC6) and opens with it.
 #   fnv:      JacobstownLodge (a level-75 lock, no key).
-# Requires a Vulkan device, display, and the game's data (BYROREDUX_OBLIVION_DATA, BYROREDUX_FNV_DATA).
+#   skyrim_se: FalkreathJarlsLonghouse (a level-50 lock, no key).
+#   fo4:      InstituteFEVLab (a level-50 lock, no key).
+# Requires a Vulkan device, display, and the game's data. BYRO_BIN and BYRO_DBG_BIN can point at prebuilt binaries.
 set -euo pipefail
 
 GATE=door-runtime
@@ -20,7 +22,13 @@ case "$GAME" in
     fnv)
         DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"; MASTER=FalloutNV.esm
         MESHES="Fallout - Meshes.bsa"; TEXTURES="Fallout - Textures.bsa"; VAR=BYROREDUX_FNV_DATA ;;
-    *) echo "smoke[$GATE]: usage: door-runtime.sh [oblivion|fnv]" >&2; exit 2 ;;
+    skyrim_se)
+        DATA="${BYROREDUX_SKYRIMSE_DATA:-/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data}"; MASTER=Skyrim.esm
+        MESHES="Skyrim - Meshes0.bsa"; TEXTURES="Skyrim - Textures0.bsa"; VAR=BYROREDUX_SKYRIMSE_DATA ;;
+    fo4)
+        DATA="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data}"; MASTER=Fallout4.esm
+        MESHES="Fallout4 - Meshes.ba2"; TEXTURES="Fallout4 - Textures1.ba2"; VAR=BYROREDUX_FO4_DATA ;;
+    *) echo "smoke[$GATE]: usage: door-runtime.sh [oblivion|fnv|skyrim_se|fo4]" >&2; exit 2 ;;
 esac
 if [[ -z "$DATA" || ! -f "$DATA/$MASTER" || ! -f "$DATA/$MESHES" || ! -f "$DATA/$TEXTURES" ]]; then
     echo "smoke[$GATE]: SKIP -- missing $VAR (set it to the $GAME Data directory)"
@@ -29,6 +37,16 @@ fi
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="$(cd "$DATA" && pwd)"
 cd "$ROOT"
+EXTRA_ARCHIVES=()
+case "$GAME" in
+    skyrim_se)
+        if [[ -f "$DATA/Skyrim - Meshes1.bsa" ]]; then EXTRA_ARCHIVES+=(--bsa "$DATA/Skyrim - Meshes1.bsa"); fi ;;
+    fo4)
+        if [[ -f "$DATA/Fallout4 - MeshesExtra.ba2" ]]; then EXTRA_ARCHIVES+=(--bsa "$DATA/Fallout4 - MeshesExtra.ba2"); fi
+        if [[ -f "$DATA/Fallout4 - Materials.ba2" ]]; then EXTRA_ARCHIVES+=(--materials-ba2 "$DATA/Fallout4 - Materials.ba2"); fi ;;
+esac
+ENGINE_BIN="${BYRO_BIN:-$ROOT/target/release/byroredux}"
+DEBUG_BIN="${BYRO_DBG_BIN:-$ROOT/target/release/byro-dbg}"
 PORT="${BYRO_DEBUG_PORT:-19885}"
 TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-300}"
 LOG_DIR="$(mktemp -d "/tmp/byro-$GATE.XXXXXX")"
@@ -37,6 +55,7 @@ stop_engine() {
     if [[ -n "$engine_pid" ]]; then
         kill -TERM "$engine_pid" 2>/dev/null || true
         wait "$engine_pid" 2>/dev/null || true
+        engine_pid=""
     fi
 }
 trap stop_engine EXIT
@@ -47,9 +66,12 @@ fi
 if pgrep -x byroredux >/dev/null; then
     fail 'another engine instance is already running'
 fi
-cargo build --release --offline --quiet -p byroredux -p byro-dbg || fail 'build failed'
+if [[ -z "${BYRO_BIN:-}" || -z "${BYRO_DBG_BIN:-}" ]]; then
+    cargo build --release --offline --quiet -p byroredux -p byro-dbg || fail 'build failed'
+fi
+[[ -x "$ENGINE_BIN" && -x "$DEBUG_BIN" ]] || fail 'missing engine or debug CLI binary'
 command() {
-    timeout "$TIMEOUT" env BYRO_DEBUG_PORT="$PORT" "$ROOT/target/release/byro-dbg" >"$2" 2>&1 <<CMDS
+    timeout "$TIMEOUT" env BYRO_DEBUG_PORT="$PORT" "$DEBUG_BIN" >"$2" 2>&1 <<CMDS
 $1
 .quit
 CMDS
@@ -60,8 +82,9 @@ start_engine() { # <cell>
     : >"$LOG_DIR/engine.log"
     env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
         BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
-        "$ROOT/target/release/byroredux" --esm "$DATA/$MASTER" --cell "$1" \
-        --bsa "$DATA/$MESHES" --textures-bsa "$DATA/$TEXTURES" \
+        BYROREDUX_SAVE_DIR="$LOG_DIR/saves" \
+        "$ENGINE_BIN" --esm "$DATA/$MASTER" --cell "$1" \
+        --bsa "$DATA/$MESHES" --textures-bsa "$DATA/$TEXTURES" "${EXTRA_ARCHIVES[@]}" \
         --player --bench-frames 30 --bench-hold >>"$LOG_DIR/engine.log" 2>&1 &
     engine_pid=$!
     local deadline=$((SECONDS + TIMEOUT))
@@ -90,7 +113,7 @@ settle() { sleep 3; }
 activate() { command "script.activate $1" "$LOG_DIR/activate.log" || fail "script.activate $1 failed"; }
 
 # A cell with a free door and a barred one: the free one opens and closes, the barred one stays shut.
-free_and_barred() { # <cell> <free ref> <barred ref> <lock text>
+free_and_barred() { # <cell> <free ref> <barred ref> <lock text> [free door metadata]
     start_engine "$1"
     status
     local free barred
@@ -108,8 +131,14 @@ free_and_barred() { # <cell> <free ref> <barred ref> <lock text>
     row "$3" | grep -Fq "$4" || fail "$1: the barred door is not locked as expected: $(row "$3")"
     local ref
     for ref in "$2" "$3"; do
-        row "$ref" | grep -Eq 'sounds open [0-9A-F]{8} close [0-9A-F]{8}' || fail "$1: door $ref carries no authored open and close sounds: $(row "$ref")"
+        row "$ref" | grep -Eq 'sequence clips [0-9]+/[0-9]+' || fail "$1: door $ref has no open/close sequence: $(row "$ref")"
+        if [[ "$GAME" != skyrim_se ]]; then
+            row "$ref" | grep -Eq 'sounds open [0-9A-F]{8} close [0-9A-F]{8}' || fail "$1: door $ref carries no authored open and close sounds: $(row "$ref")"
+        fi
     done
+    if [[ $# == 5 ]]; then
+        row "$2" | grep -Fq "$5" || fail "$1: door $2 did not report its authored metadata: $(row "$2")"
+    fi
     activate "$free"; wait_for "$2" "$other" || fail "$1: the free door did not go $other: $(row "$2")"; settle
     activate "$free"; wait_for "$2" "$start" || fail "$1: the free door did not return to $start: $(row "$2")"
     activate "$barred"; sleep 3; status
@@ -135,6 +164,14 @@ case "$GAME" in
         ;;
     fnv)
         free_and_barred JacobstownLodge 0013F713 0013D847 'locked (level 75'
+        ;;
+    skyrim_se)
+        free_and_barred FalkreathJarlsLonghouse 000F477C 000F484A 'locked (level 50' \
+            'sounds open 0003C816 close 0003C819 loop -  base 000C78A3'
+        ;;
+    fo4)
+        free_and_barred InstituteFEVLab 001D191B 00223279 'locked (level 50' \
+            'sounds open 000E7587 close 000E7588 loop -  base 0008158A'
         ;;
 esac
 grep -Eq 'panicked|PANIC' "$LOG_DIR/engine.log" && fail 'the engine panicked'

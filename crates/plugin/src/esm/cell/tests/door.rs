@@ -67,6 +67,23 @@ fn a_door_record_decodes_its_flags_and_sounds() {
     assert_eq!((bare.fnam, bare.open_sound, bare.close_sound, bare.loop_sound), (0, None, None, None));
 }
 
+#[test]
+fn skyrim_and_fallout4_doors_decode_flags_and_all_three_sound_descriptors() {
+    let group = door_group(0x55, Some(0x3E), [0x10, 0x11, 0x12]);
+    for game in [GameKind::Skyrim, GameKind::Fallout4] {
+        let door = parse_door_for(&group, 0x55, Some(game)).door.unwrap();
+        assert_eq!(door.flags(game), DoorFlags {
+            automatic: true,
+            hidden: true,
+            minimal_use: true,
+            sliding: true,
+            no_open_in_combat_search: true,
+            ..Default::default()
+        });
+        assert_eq!((door.open_sound, door.close_sound, door.loop_sound), (Some(0x10), Some(0x11), Some(0x12)));
+    }
+}
+
 /// Starfield's `ANAM` is the Facing Axis Override enum and its `BFCB` component blocks carry string
 /// `ANAM` / `BNAM`; its sounds are `DOSH` / `DCSH` / `DLSH` (`wbDefinitionsSF1.pas:11575-11626`). None of
 /// the three tags may become a sound there, while the same bytes on FO4 still do (#7098).

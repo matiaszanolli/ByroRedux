@@ -1,6 +1,6 @@
 # Door Runtime — Product Requirements
 
-**Status**: ACTIVE (2026-11-24). Revision 10 links to the AI package passage scenarios. See §12 for the revision history.
+**Status**: ACTIVE (2026-12-01). Revision 11 records the Skyrim SE and Fallout 4 sequence gates, the Starfield census, and the GECK evidence for in-cell `Automatic Door`. See §12 for the revision history.
 
 **Tracking**: #7057 (parent). Phases: #7058 (0), #7059 (1), #7060 (2), #7061 (3). Phase 0 residuals: #7062.
 
@@ -93,7 +93,7 @@ The Phase 0 census ([design §1](../engine/door-runtime.md#1-census-how-in-cell-
 - **DRT-NG-002.** Oblivion-gate and other random-teleport destinations (`TNAM`): a load-door feature.
 - **DRT-NG-003.** Door damage, destruction and the Papyrus destruction stages.
 - **DRT-NG-004.** Lockpicking policy and lock levels. `lockpick.rs` owns them; DRT only calls its gate.
-- **DRT-NG-005.** The `Automatic Door` flag on an in-cell door. The sources describe it for a door that moves the player into another cell (CS *Door*); what it does for a door that leads nowhere is **Phase 0: verify** and no requirement waits on it.
+- **DRT-NG-005.** The `Automatic Door` flag on an in-cell door. The [GECK Door documentation](https://geckwiki.com/index.php/Door) describes proximity activation for teleport doors and reports a player freeze when the flag is used without a destination. ByroRedux preserves the bit for `door.state` and uses normal manual activation for in-cell doors. Behavior in the other originals remains an evidence gap under #7062.
 - **DRT-NG-006.** Which doors an actor chooses to use or avoid when routing, including `Minimal Use`: AIP-DOOR-004, which this PRD feeds with the decoded flag (DRT-REC-001).
 
 ---
@@ -200,9 +200,9 @@ The numbers live in ROADMAP's Tier 7 table, in the row `M66 Door runtime` (decis
 
 **Phase 1 — State, activation, scripts and saves (wave 1).** DRT-STATE-001…004, DRT-ACT-001…004, DRT-REC-001, -002, -004 and DRT-SAVE-001, -002, with the authored-sequence class of DRT-MOVE-001 (the doors the census finds in every game), the snap for the doors that author nothing (DRT-MOVE-002), the collision (DRT-MOVE-004) and the closing rule (DRT-MOVE-005) and the sound (DRT-SND-001); Oblivion, Fallout 3 and Fallout New Vegas. Milestone dependencies: M28.5 (the character controller), M44 (audio), M47.2 (scripts and the activation event); the work runs under M66 (decision Q4). Exit: `door-runtime.sh` passes on Oblivion and FNV (an authored-sequence door opening and a locked door staying shut on each, and a snap door on Oblivion), and every fixture test in §5.1 to §5.6 passes.
 
-**Phase 2 — Skyrim (wave 2).** Skyrim's door flags and `SNDR` sounds (DRT-REC-001, -002) and DRT-DX-001; its doors move through the Phase 1 sequence class. Exit: `door-runtime.sh skyrim_se` opens a sequence door and leaves a locked one shut.
+**Phase 2 — Skyrim (wave 2).** Skyrim's door flags and `SNDR` sounds (DRT-REC-001, -002) and DRT-DX-001; its doors move through the Phase 1 sequence class. Exit: `door-runtime.sh skyrim_se` opens a sequence door and leaves a locked one shut. This leg passed in `FalkreathJarlsLonghouse` on 2026-12-01. [Fixtures and results](../engine/door-runtime.md#6-skyrim-and-fallout-4-verification).
 
-**Phase 3 — Fallout 4 (wave 3).** The Fallout 4 `DOOR` record, flags and sounds, whose doors move through the Phase 1 sequence class (decision Q3), and the Starfield census row. Exit: a Fallout 4 live leg opens a sequence door, or the phase is withdrawn with the census figure that shows why.
+**Phase 3 — Fallout 4 (wave 3).** The Fallout 4 `DOOR` record, flags and sounds, whose doors move through the Phase 1 sequence class (decision Q3), and the Starfield census row. Exit: a Fallout 4 live leg opens a sequence door, or the phase is withdrawn with the census figure that shows why. `door-runtime.sh fo4` passed in `InstituteFEVLab` on 2026-12-01. The Starfield census covers 235 bases and reports which NIFs require external animation data to classify. [Fixtures and results](../engine/door-runtime.md#6-skyrim-and-fallout-4-verification), [census](../engine/door-runtime.md#1-census-how-in-cell-doors-move).
 
 ---
 
@@ -254,3 +254,4 @@ Each decision needs the project owner. The recommendation is the first option.
 | 8 | 2026-11-22 | Review round 2 folded in: §3 rewritten at HEAD by symbol, linking the design's Phase 1 status, and the "Today" clauses of DRT-STATE-001, -003, -004, DRT-ACT-002, -003 and DRT-SAVE-001 dropped; §1 dated to the draft; Q2 re-decided by the owner (a door that authors no motion snaps to a labelled open pose; the motion class is renamed Snap), with DRT-MOVE-002, §6 row 1, scenarios 2 and 3 and Phase 1's exit aligned; §8 points at the M66 row, its live metric counts unlocked doors, and the numbers are published there; §11 gains the design and the motion census; the CK citations name *UnlockOwnedDoorsInCell*; the status line trimmed and #7062 on the Tracking line | claude: revise |
 | 9 | 2026-11-22 | DRT-ACT-003 and §6 row 3 cite CK *Locking and Unlocking Doors* for a locked load door (owner, owning faction or key), in place of revision 8's *UnlockOwnedDoorsInCell*, which revision 8 wrongly called the only source; the in-cell case stays **Phase 0: verify** (#7062) | — |
 | 10 | 2026-11-24 | Link to the AI Packages Completion PRD for the actor's passage and refusal scenarios | — |
+| 11 | 2026-12-01 | Record the Skyrim SE and Fallout 4 live sequence gates (#7060, #7061), clarify the Starfield census, and cite the GECK's in-cell `Automatic Door` result (#7062) | — |
