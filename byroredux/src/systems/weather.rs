@@ -701,8 +701,7 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
                 (0.0, false)
             } else {
                 tr.elapsed_secs += dt;
-                let dur = tr.duration_secs.max(1e-3);
-                let t = (tr.elapsed_secs / dur).clamp(0.0, 1.0);
+                let t = tr.blend_fraction();
                 (t, t >= 1.0)
             }
         } else {
@@ -1001,16 +1000,6 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
     } else {
         wd.wind_speed
     };
-    let weather_precipitation = if transition_t > 0.0 {
-        world
-            .try_resource::<WeatherTransitionRes>()
-            .map(|tr| {
-                wd.precipitation + (tr.target.precipitation - wd.precipitation) * transition_t
-            })
-            .unwrap_or(wd.precipitation)
-    } else {
-        wd.precipitation
-    };
     // #4057 — the ground-cover colour multiplier cross-fades with everything
     // else. A step here would show as the whole sward changing tint on the
     // frame a WTHR swap starts, while the sky it is standing under takes the
@@ -1025,13 +1014,6 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
     };
 
     drop(wd);
-
-    // Keep rainfall/snowfall disturbance continuous during a WTHR cross-fade;
-    // the completion path below still promotes the exact target snapshot.
-    if !transition_done
-        && let Some(mut wd) = world.try_resource_mut::<WeatherDataRes>() {
-            wd.precipitation = weather_precipitation.clamp(0.0, 1.0);
-        }
 
     // Keep the shared atmospheric wind live during weather transitions. The
     // ground-cover install path seeds this resource when entering a
@@ -1136,7 +1118,8 @@ pub(crate) fn weather_system(world: &World, dt: f32) {
         advance_cloud_scroll(&mut clouds.cloud_scroll_1, scroll_vectors[1], dt);
         advance_cloud_scroll(&mut clouds.cloud_scroll_2, scroll_vectors[2], dt);
         advance_cloud_scroll(&mut clouds.cloud_scroll_3, scroll_vectors[3], dt);
-        // The volumetric deck, along the same wind the dome is handed (`sky.weather` above).
+        // The volumetric deck uses the resolved wind, including the worldspace
+        // fallback when the weather has no authored direction.
         advance_deck_drift(&mut clouds.deck_drift_m, wind_direction, weather.wind_speed, dt);
         advance_precipitation_motion(
             &mut clouds.precipitation,

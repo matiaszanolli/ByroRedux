@@ -187,12 +187,12 @@ vec3 cloud_authored_colour(SkyDome dome, vec3 fallback) {
 // carried it, in metres along world X / Z. One helper so the sky march and the
 // cloud-shadow bake drift identically.
 //
-// The host integrates it (`advance_deck_drift` in `systems/weather.rs`): each
-// frame adds the wind direction (`weather_wind.xz`, the way it blows TOWARD,
-// `WindField::direction`, #4729) times the normalized speed (`.y`, the WTHR
-// wind byte over 255) times CLOUD_MAX_DRIFT_M_PER_S times the frame time, and
-// wraps the sum at 50 km, where both noise volumes tile (4 base and 45 detail
-// periods). It packs X into `weather_wind.w` and Z into `cloud_origin.w`.
+// The host integrates it (`advance_deck_drift` in `systems/weather.rs`) using
+// the resolved direction the wind blows toward. That includes the worldspace
+// fallback for weather without an authored direction. The normalized WTHR
+// speed scales cloud drift between 3 m/s and CLOUD_LAYER_MAX_DRIFT_M_PER_S.
+// The host wraps the sum at 50 km, where both noise volumes tile (4 base and
+// 45 detail periods), and packs X into `weather_wind.w` and Z into `cloud_origin.w`.
 // It used to be the current wind times the session time, so any change of
 // speed or direction moved the whole deck by the change times the session
 // time: kilometres after half an hour, across the cloud-shadow bake too (#6939).

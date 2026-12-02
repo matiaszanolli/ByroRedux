@@ -8,13 +8,13 @@
 //! rules out one multi-geometry BLAS without touching every hit path.
 //!
 //! Per frame, after the patch compute and before the TLAS build:
-//! - a patch whose mesh shows the same square as last frame is **refit**
-//!   (only the distance fade moved its vertices);
-//! - a patch whose mesh changed square, or was never built, or has been refit
-//!   [`TERRAIN_PATCH_BLAS_REBUILD_AFTER_REFITS`] times, is **built** — at most
-//!   [`MAX_TERRAIN_PATCH_BLAS_BUILDS_PER_FRAME`] a frame (§3.5);
-//! - the rest are **deferred**: their BLAS still describes another square, so
-//!   they stay out of the TLAS this frame and rays see the base terrain there.
+//! - a new patch or a patch whose content changed needs a **build**. These take
+//!   priority within [`MAX_TERRAIN_PATCH_BLAS_BUILDS_PER_FRAME`] (§3.5);
+//! - a matching patch is **refit**. Once it reaches
+//!   [`TERRAIN_PATCH_BLAS_REBUILD_AFTER_REFITS`], it uses a spare build slot
+//!   when available to restore BVH quality;
+//! - a patch that needs a build and has no slot is **deferred**. Rays see the
+//!   base terrain there until the patch has a BLAS for its current content.
 //!
 //! All of a frame's builds and refits go out in one
 //! `vkCmdBuildAccelerationStructuresKHR` call over disjoint regions of this
@@ -100,14 +100,26 @@ pub(super) fn plan_patch_blas_ops(
     rebuild_after: u32,
     ops: &mut Vec<PatchBlasOp>,
 ) {
-    let mut builds = 0;
+    let required_builds = requests
+        .iter()
+        .filter(|(previous, now)| previous.is_none_or(|(built, _)| built != *now))
+        .count();
+    let mut rebuild_slots = build_budget.saturating_sub(required_builds);
+    let mut build_slots = build_budget.min(required_builds);
     ops.clear();
     ops.extend(requests
         .iter()
         .map(|&(previous, now)| match previous {
-            Some((built, refits)) if built == now && refits < rebuild_after => PatchBlasOp::Refit,
-            _ if builds < build_budget => {
-                builds += 1;
+            Some((built, refits)) if built == now => {
+                if refits >= rebuild_after && rebuild_slots > 0 {
+                    rebuild_slots -= 1;
+                    PatchBlasOp::Build
+                } else {
+                    PatchBlasOp::Refit
+                }
+            }
+            _ if build_slots > 0 => {
+                build_slots -= 1;
                 PatchBlasOp::Build
             }
             _ => PatchBlasOp::Defer,
@@ -553,7 +565,7 @@ impl AccelerationManager {
                 PatchBlasOp::Refit => {
                     stats.refit += 1;
                     let (content, refits) = entry.content.expect("a refit has a built content");
-                    (content, refits + 1)
+                    (content, refits.saturating_add(1))
                 }
                 _ => {
                     stats.built += 1;
@@ -714,11 +726,30 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_pool_or_the_refit_limit_forces_a_build() {
+    fn a_moved_pool_requires_a_build_and_a_due_patch_uses_spare_budget() {
         let a = content(1);
         let moved = TerrainPatchBlasContent { vertex_address: 0x9000, ..a };
         let ops = plan(&[(Some((a, 0)), moved), (Some((a, 600)), a)], 4, 600);
         assert_eq!(ops, vec![PatchBlasOp::Build, PatchBlasOp::Build]);
+    }
+
+    #[test]
+    fn new_content_takes_priority_and_matching_patches_keep_refitting() {
+        use PatchBlasOp::{Build, Defer, Refit};
+        let a = content(1);
+        let b = content(2);
+        let c = content(3);
+        let requests = [
+            (Some((a, 600)), a),
+            (None, b),
+            (Some((b, 610)), b),
+            (Some((b, 0)), c),
+        ];
+
+        assert_eq!(plan(&requests, 0, 600), [Refit, Defer, Refit, Defer]);
+        assert_eq!(plan(&requests, 1, 600), [Refit, Build, Refit, Defer]);
+        assert_eq!(plan(&requests, 2, 600), [Refit, Build, Refit, Build]);
+        assert_eq!(plan(&requests, 3, 600), [Build, Build, Refit, Build]);
     }
 
     #[test]

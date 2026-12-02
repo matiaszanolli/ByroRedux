@@ -95,6 +95,46 @@ fn run_build(world: &World) -> Vec<byroredux_renderer::vulkan::water::WaterDrawC
 }
 
 #[test]
+fn water_precipitation_uses_the_weather_transition_fraction_at_any_frame_rate() {
+    use crate::components::{GameTimeRes, WeatherDataRes, WeatherTransitionRes};
+    use crate::env_translate::{ImageSpaceSources, translate_weather};
+    use byroredux_plugin::esm::records::weather::{WTHR_RAINY, WTHR_SNOW, WeatherRecord};
+
+    let weather = |classification| {
+        translate_weather(
+            &WeatherRecord { classification, ..Default::default() },
+            None,
+            &ImageSpaceSources::empty(),
+        )
+    };
+    for steps in [1, 8, 240] {
+        let mut world =
+            world_with_water_plane(0.05, 0.6, 50.0, 1.0 / 512.0, [1.0; 3], [1.0; 4], [1.0; 4]);
+        world.insert_resource(GameTimeRes::frozen_at(12.0));
+        world.insert_resource(weather(WTHR_SNOW));
+        world.insert_resource(WeatherTransitionRes {
+            target: weather(WTHR_RAINY),
+            elapsed_secs: 0.0,
+            duration_secs: 8.0,
+            done: false,
+        });
+        assert_eq!(run_build(&world)[0].params.absorption[3], 0.12);
+
+        for _ in 0..steps {
+            crate::systems::weather_system(&world, 4.0 / steps as f32);
+        }
+
+        let strength = run_build(&world)[0].params.absorption[3];
+        assert!((strength - 0.56).abs() < 1e-5, "{steps} steps to midpoint: {strength}");
+        assert_eq!(world.resource::<WeatherDataRes>().precipitation, 0.12);
+
+        crate::systems::weather_system(&world, 5.0);
+        assert!(world.resource::<WeatherTransitionRes>().done);
+        assert_eq!(run_build(&world)[0].params.absorption[3], 1.0);
+    }
+}
+
+#[test]
 fn mesh_water_reemit_preserves_sorted_slots_for_many_surfaces() {
     let mut world = world_with_water_plane(
         0.05,

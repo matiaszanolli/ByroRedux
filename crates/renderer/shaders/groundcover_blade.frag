@@ -160,9 +160,10 @@ void main() {
     // same reason `triangle.frag` captures its splat gradients outside
     // `terrainSplatActive`). And the blend is the terrain's own composition
     // — the BTXT base under the painted layers (#4907) — falling back to the
-    // painted-layer average only where the base is unresolved. A cell with a
-    // base and no ATXT paint has no terrain tile; its blades couple to the
-    // base alone, so no root-colour step appears at its border (#5174).
+    // painted-layer average only where the base is unresolved. BTXT-only
+    // LAND cells also request a tile (#7149), so the same blend samples
+    // their base alone. When the table is full, the cell's carried base
+    // still supplies the ground colour (#5174).
     // Widened by `GROUNDCOVER_GROUND_COLOUR_FOOTPRINT`: the ground's colour
     // under a blade is the AVERAGE of the soil around it, not the one texel
     // beneath the root. A per-texel sample hands every blade its own speck of
@@ -224,8 +225,8 @@ void main() {
             }
         }
     } else if (vTerrainBaseIndex != 0u) {
-        // #5174 — no tile: the terrain draws its base alone (no ATXT paint,
-        // or the tile table was full), so the base is the ground colour.
+        // #5174 — the tile table is full, so terrain draws its base alone.
+        // Use that same texture for the blade's ground colour.
         vec3 groundAlbedo = textureGrad(
             textures[nonuniformEXT(vTerrainBaseIndex)],
             vTerrainUv, terrainUvDx, terrainUvDy).rgb;

@@ -7,6 +7,9 @@
 
 set -euo pipefail
 
+# Keep the cloud field and its shadows comparable across captures (#7579).
+export BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}"
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fnv_data="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
 skyrim_data="${BYROREDUX_SKYRIMSE_DATA:-/mnt/data/SteamLibrary/steamapps/common/Skyrim Special Edition/Data}"
@@ -129,6 +132,7 @@ capture() {
     # An earlier run's PNG must never be hashed and washout-checked as this
     # one's (#7571).
     rm -f "${png}"
+    printf 'cloud_seed=%s\n' "${BYRO_CLOUD_SEED}" >"${log}"
     BYRO_HOUR=7 \
     RUST_LOG="${BYROREDUX_GROUNDCOVER_EVAL_LOG:-warn}" \
         "${runner_args[@]}" "${engine}" \
@@ -138,7 +142,7 @@ capture() {
         --bench-frames "${frames}" --bench-mode "${bench_mode}" \
         "${bench_camera_args[@]}" \
         "${window_size_args[@]}" \
-        --bench-groundcover-sampling --screenshot "${png}" >"${log}" 2>&1
+        --bench-groundcover-sampling --screenshot "${png}" >>"${log}" 2>&1
 
     if [[ ! -s "${png}" ]]; then
         echo "renderer-eval-groundcover: ${case_name} produced no screenshot" >&2

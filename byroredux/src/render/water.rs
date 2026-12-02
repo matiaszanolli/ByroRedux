@@ -32,6 +32,8 @@ use byroredux_renderer::vulkan::water::{pack_rain_controls, GpuWaterParams, Wate
 use byroredux_scripting::RippleEvent;
 use rustc_hash::FxHashMap;
 
+use crate::components::{GameTimeRes, SkyParamsRes, WeatherDataRes, WeatherTransitionRes};
+
 /// Reused `(entity, mesh handle)`-to-draw-position index for the post-sort
 /// water re-emit pass. Mesh-authored water can contribute dozens of
 /// surfaces, so production frames build this once in O(draws) instead of
@@ -101,13 +103,25 @@ pub(super) fn reemit_water_planes(
             *clock
         })
         .unwrap_or_default();
-    let weather = world.try_resource::<crate::components::WeatherDataRes>();
+    let weather = world.try_resource::<WeatherDataRes>();
+    // #7578 — sample water's rain/snow strength from the two weather snapshots
+    // at the same transition fraction as the sky. Keep the source intact for
+    // the next frame and follow the weather system's resource lock order.
     let precipitation = weather
         .as_ref()
-        .map(|w| w.precipitation.clamp(0.0, 1.0))
+        .map(|w| {
+            let source = w.precipitation;
+            let blended = world
+                .try_resource::<WeatherTransitionRes>()
+                .filter(|tr| !tr.done)
+                .map_or(source, |tr| {
+                    source + (tr.target.precipitation - source) * tr.blend_fraction()
+                });
+            blended.clamp(0.0, 1.0)
+        })
         .unwrap_or(0.0);
     let game_hour = world
-        .try_resource::<crate::components::GameTimeRes>()
+        .try_resource::<GameTimeRes>()
         .map(|clock| clock.hour);
     // #5179 — the effective breakpoints live on `SkyParamsRes` (the same
     // blended quad `compute_sun_arc` steers the sun by): during a WTHR
@@ -117,7 +131,7 @@ pub(super) fn reemit_water_planes(
     // Fall back to the installed weather's own breakpoints for a world where
     // no sky has been published yet.
     let tod_hours = world
-        .try_resource::<crate::components::SkyParamsRes>()
+        .try_resource::<SkyParamsRes>()
         .map(|sky| sky.tod_hours)
         .or_else(|| weather.as_ref().map(|w| w.tod_hours));
     drop(weather);

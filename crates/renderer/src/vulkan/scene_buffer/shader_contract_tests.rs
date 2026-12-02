@@ -8437,9 +8437,8 @@ fn blade_ground_colour_uses_the_shared_terrain_splat_chain() {
          own blend is an ordered mix over the base (#4907)"
     );
 
-    // #5174 — a cell with a BTXT base and no ATXT paint has no terrain tile.
-    // Its blades still couple to the base, from the cell record, or a root
-    // colour step appears along every border with a painted cell.
+    // #5174 — when the terrain tile table is full, the cell record still
+    // supplies the BTXT base the terrain draws, so its blades match the ground.
     let no_tile_arm = blade
         .split("} else if (vTerrainBaseIndex != 0u) {")
         .nth(1)

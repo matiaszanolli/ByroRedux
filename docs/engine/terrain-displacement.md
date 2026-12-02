@@ -120,10 +120,12 @@ max |border − lip| — the geometric analogue of the data-level `terrain.seams
    (the reason not to displace in the vertex shader and again in compute).
 3. TLAS: +≤24 instances (≈ +3 % on a ~730-instance Whiterun TLAS [anchor]); it is rebuilt every
    frame already (`tlas = 0.0 ms` measured).
-- **Slot (re)assignment** when the camera crosses a patch boundary: ≤ 2 patches/frame get a
-  full BLAS *build* (8 k triangles each); everything else only refits. Never inside the
-  cell-apply atomic span (§1, the 300 ms hot path) — a separate per-frame budgeted step.
-- Rebuild (not refit) a slot's BLAS after 600 refits, like skinned meshes.
+- **Slot (re)assignment** when the camera crosses a patch boundary gets first claim on the
+  two full BLAS builds per frame (8 k triangles each). A patch waiting for its first build
+  with the new assignment stays out of the TLAS. This work runs outside the cell-apply
+  atomic span (§1, the 300 ms hot path).
+- After 600 refits, a matching slot uses the next spare build slot to restore BVH quality.
+  It keeps refitting and stays in the TLAS while the build budget is full.
 
 ### 3.6 Interaction with TSD-3 parallax (must not double-count relief)
 Inside a patch the surface already carries `amplitude_geo` of relief, so the parallax depth
@@ -273,10 +275,10 @@ settings/UI. Each stage ends with a review, as in TSD-1–3.
   **one** `vkCmdBuildAccelerationStructuresKHR` call over disjoint regions of the patch
   set's own scratch buffer (`acceleration/blas_terrain_patch.rs`).
 - **Refit or build.** A mesh still showing last frame's square refits (only the
-  distance fade moved its vertices). A mesh that changed square or level, whose pool
-  addresses moved, or that reached 600 refits gets a full build, at most two a frame
-  (§3.5). A deferred one stays out of the TLAS that frame, so rays see the base terrain
-  there; it is not counted as a missing BLAS, so the TLAS integrity check stays clean.
+  distance fade moved its vertices). New meshes and changes to the square, level, or
+  pool addresses get first claim on the two full builds per frame (§3.5). Rebuilds
+  due after 600 refits use spare slots. A mesh waiting for a build with its new
+  content stays out of the TLAS, where rays see the base terrain.
   The static-BLAS restore path skips patch meshes, which it would otherwise snapshot.
 - **Frame order.** The patches now record ahead of the TLAS build: the terrain-tile
   upload (split out of the instance upload), the patch compute, the patch BLAS, then

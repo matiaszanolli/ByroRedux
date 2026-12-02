@@ -100,14 +100,12 @@ pub(crate) struct TerrainCoverInputs {
     pub(crate) water_y: f32,
     /// The terrain-tile SSBO slot this cell's splat layers live in, so
     /// §12.3's ground-colour coupling can sample the layer diffuse
-    /// textures the terrain itself shades with (#4056). `u32::MAX` when
-    /// the cell has no splat terrain (`allocate_terrain_tile` was never
-    /// called) — a valid slot index can be 0, so "absent" cannot be 0.
+    /// textures the terrain itself shades with (#4056). Every drawn LAND
+    /// cell requests a slot (#7149). `u32::MAX` marks a full table. Slot 0 is valid.
     pub(crate) terrain_tile_slot: u32,
-    /// The resolved BTXT base diffuse handle (0 = unresolved). Rides the
-    /// cover inputs, not only the terrain tile, because a cell with a base
-    /// and no ATXT paint gets no tile — §12.3's ground-colour coupling must
-    /// still root its blades in the base it shows (#5174).
+    /// The resolved BTXT base diffuse handle (0 = unresolved). Stored on
+    /// the cover inputs so §12.3's ground-colour coupling can still sample
+    /// the terrain's base when the tile table is full (#5174).
     pub(crate) base_diffuse_index: u32,
     /// Authored `GRAS` FormID lists associated with the same LAND splat
     /// lanes as `layer_affinity` — each lane carries its LTEX's

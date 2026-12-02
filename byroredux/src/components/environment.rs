@@ -1118,7 +1118,8 @@ pub(crate) struct WeatherDataRes {
     /// static cloud layer, which is the safe default.
     pub(crate) wind_speed: u8,
     /// WTHR precipitation intensity: rain is `1`, snow is a subtle wet-surface
-    /// contribution, and clear/cloudy/unclassified weather is `0`.
+    /// contribution, and clear/cloudy/unclassified weather is `0`. This is
+    /// the source strength throughout a cross-fade, until the target is promoted.
     pub(crate) precipitation: f32,
     /// Authored X/Y cloud motion controls for the four compatibility layers.
     pub(crate) cloud_layer_velocities: [[f32; 2]; 4],
@@ -1203,3 +1204,10 @@ pub(crate) struct WeatherTransitionRes {
     pub(crate) done: bool,
 }
 impl Resource for WeatherTransitionRes {}
+
+impl WeatherTransitionRes {
+    /// Blend fraction for an active transition.
+    pub(crate) fn blend_fraction(&self) -> f32 {
+        (self.elapsed_secs / self.duration_secs.max(1e-3)).clamp(0.0, 1.0)
+    }
+}

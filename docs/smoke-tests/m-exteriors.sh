@@ -42,6 +42,7 @@
 #   BYROREDUX_BOUNDARY_FRAMES=900
 #   BYROREDUX_SOAK_FRAMES=1800
 #   BYRO_DEBUG_PORT=9987
+#   BYRO_CLOUD_SEED=0                    (default)
 #   BYROREDUX_EXTERIOR_ARTIFACT_DIR=/tmp/exterior-smoke
 
 set -euo pipefail
@@ -278,6 +279,7 @@ CYCLE_NOON_MIN_SD="${BYROREDUX_CYCLE_NOON_MIN_SD:-0.039}"
 # Seconds to let sky/fog/exposure settle after each cycle-mode `time.set` before it is sampled (#6842).
 CYCLE_SETTLE_SECONDS="${BYROREDUX_CYCLE_SETTLE_SECONDS:-8}"
 ARTIFACT_DIR="${BYROREDUX_EXTERIOR_ARTIFACT_DIR:-$(mktemp -d /tmp/byro-exterior-smoke.XXXXXX)}"
+export BYRO_CLOUD_SEED="${BYRO_CLOUD_SEED:-0}"
 SUMMARY="$ARTIFACT_DIR/summary.tsv"
 ACTIVE_PID=""
 # #4489 — a data-less run must be distinguishable from a green one by exit
@@ -286,6 +288,7 @@ SKIP_COUNT=0
 RAN_COUNT=0
 
 mkdir -p "$ARTIFACT_DIR"
+printf '%s\n' "$BYRO_CLOUD_SEED" > "$ARTIFACT_DIR/cloud_seed.txt"
 printf 'profile\tresult\tentities\tdraws\timage_mean\timage_stddev\tenv\tmissing_textures\tfailed_nifs\tcrossings\tfull_samples\tfull_max_ms\tfull_superseded\tlod_samples\tlod_max_ms\tlod_superseded\tframe_p50_ms\tframe_p95_ms\tframe_max_ms\townership\tground_probe\n' > "$SUMMARY"
 
 cleanup_active () {
@@ -504,7 +507,8 @@ run_profile () {
     fi
     mkdir -p "$profile_dir"
 
-    printf '%q ' "$ENGINE_BIN" "$@" "${bench_args[@]}" > "$command_file"
+    printf 'BYRO_CLOUD_SEED=%q ' "$BYRO_CLOUD_SEED" > "$command_file"
+    printf '%q ' "$ENGINE_BIN" "$@" "${bench_args[@]}" >> "$command_file"
     printf '\n' >> "$command_file"
 
     smoke_require_free_port "$PORT"

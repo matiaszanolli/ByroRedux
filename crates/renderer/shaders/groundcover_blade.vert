@@ -177,11 +177,11 @@ layout(location = 17) out vec2 vTerrainUv;
 layout(location = 18) out vec4 vTerrainSplat0;
 layout(location = 19) out vec4 vTerrainSplat1;
 /// Terrain-tile SSBO slot for the layer diffuse indices, or
-/// `GROUNDCOVER_NO_TERRAIN_TILE`. `flat`: it is a per-cell constant and a
+/// `GROUNDCOVER_NO_TERRAIN_TILE` when the table is full. `flat`: it is a per-cell constant and a
 /// non-uniform index into `terrainTiles[]` must not be interpolated.
 layout(location = 20) flat out uint vTerrainTileSlot;
-/// The cell's BTXT base diffuse handle, 0 when unresolved — the coupling's
-/// substrate on cells with no terrain tile (a base and no ATXT paint, #5174).
+/// The cell's BTXT base diffuse handle, 0 when unresolved. It supplies
+/// the coupling fallback when the tile table is full (#5174, #7149).
 layout(location = 21) flat out uint vTerrainBaseIndex;
 /// [0,1) tone of the clump this blade belongs to (warm <-> cool), constant over
 /// the clump — the colour half of the per-clump variation.

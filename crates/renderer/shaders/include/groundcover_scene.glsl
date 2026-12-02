@@ -43,8 +43,8 @@ struct GroundCoverCell {
     /// density field's ordered mix in `byroGcAffinity`. Previously `pad1`.
     float baseAffinity;
     /// The BTXT base diffuse texture handle, 0 when unresolved. §12.3's
-    /// ground-colour coupling roots blades in it on cells with no terrain
-    /// tile (a base and no ATXT paint). Previously `pad2` (#5174).
+    /// ground-colour coupling uses it as a fallback when the tile table
+    /// is full. Previously `pad2` (#5174).
     uint baseDiffuseIndex;
     /// Linear-RGB colour of the grass each splat layer's texture grows —
     /// the mean of its listed `GRAS` records' own textures — in the same layer

@@ -608,10 +608,9 @@ pub(crate) fn collect_groundcover_frame(
                     base_affinity: cell.base_affinity,
                     // §12.3's ground-colour coupling reads the cell's layer
                     // diffuse indices from the terrain-tile SSBO through
-                    // this slot (#4056). u32::MAX = no splat terrain.
+                    // this slot (#4056). u32::MAX marks a full tile table.
                     terrain_tile_slot: cell.terrain_tile_slot,
-                    // #5174 — couples blades to the base on cells with no
-                    // tile (a base and no ATXT paint).
+                    // #5174 — couples blades to the base when the tile table is full.
                     base_diffuse_index: cell.base_diffuse_index,
                     layer_grass_colour0: cell.layer_grass_colour[0],
                     layer_grass_colour1: cell.layer_grass_colour[1],
@@ -772,7 +771,7 @@ pub(crate) struct EntityCell {
     /// mix (#4903).
     base_affinity: f32,
     /// §12.3's terrain-tile slot for the layer diffuse indices (#4056),
-    /// `u32::MAX` when the cell has no splat terrain.
+    /// `u32::MAX` when the tile table is full.
     terrain_tile_slot: u32,
     /// The BTXT base diffuse handle, 0 when unresolved (#5174).
     base_diffuse_index: u32,

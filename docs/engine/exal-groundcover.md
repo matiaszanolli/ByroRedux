@@ -684,8 +684,9 @@ Each phase is independently useful and independently reviewable.
   blends the species gradient toward the terrain albedo sampled at the blade
   base, by the per-species weight, fading to zero at the tip. The albedo is
   the terrain's own composition, the BTXT base under its ATXT layers (#4907).
-  A cell with a base and no paint has no terrain tile; its blades couple to the
-  base alone, carried on the ground-cover cell record (#5174). Fixed-camera
+  BTXT-only cells request a terrain tile too (#7149) and the blend samples
+  their base alone. When the tile table is full, the base carried on the
+  ground-cover cell record supplies the fallback (#5174). Fixed-camera
   visual acceptance remains pending.
 - **Phase 4 — RT proxy shell.** Per-chunk shell, stochastic-absorption hit
   handling, refit on density change. **Gated, not scheduled** (revised
@@ -1003,15 +1004,13 @@ now encoded in the script instead of only in audit prose (#4482, #4509):
 
    §11.1 originally described path A as reading "via a base-vertex offset
    carried on the terrain-tile record". No such field exists.
-   `GpuTerrainTile` was then 24 texture indices and nothing else — 96 bytes of
-   `uint[8] × 3`, pinned by *gpu_terrain_tile_is_96_bytes* and by
-   `ArrayStride 96` in the shipped `triangle.frag.spv`. (#4057 has since grown
-   it to 144 B with §12.5's terrain-receiver fields, then #4056 added the
+   `GpuTerrainTile` originally held 24 texture indices, with `ArrayStride 96`
+   in the original `triangle.frag.spv`. #4057 grew it to 144 B with §12.5's
+   terrain-receiver fields, then #4056 added the
    Tier-3 detail-atlas selector, #4903 the BTXT base lane and #6195 the
-   per-layer height handles, and #6197 the terrain-parallax settings —
-   bringing it to its current 224 B, pinned by
-   `gpu_terrain_tile_is_224_bytes` — and it
-   still carries no vertex offset.)
+   per-layer height handles. #6197 brought the stride to 224 B with the
+   terrain-parallax settings. With TSD-4.3's patch geometry, the current
+   stride is 240 B, pinned by `gpu_terrain_tile_is_240_bytes`.
 
    The locator is one record over: `GpuInstance.vertex_offset`
    ([`gpu_types.rs:109`](../../crates/renderer/src/vulkan/scene_buffer/gpu_types.rs#L109)).
@@ -1963,11 +1962,12 @@ grass-on-grass occlusion. Animated per-frame blade geometry in an RT-only engine
 would add rebuild cost for no visible gain.
 
 **Geometry (the spikes).** The Bezier control point was the exact chord
-midpoint, so every blade was a straight stick tilted about its root. It now stays
-over the root along the up axis and carries 5-30% of the lean per blade
-(`GROUNDCOVER_BEZIER_BEND_CARRY_*`), so the blade rises vertically and bows
-toward its tip. Wind, lean and interaction still act on the control point and tip
-only, at both clock samples. Default blades were made 1.5x taller at this point (temperate 9-21,
+midpoint, so every blade was a straight stick tilted about its root. The
+current root angles (§12.9) give the control point half of the root lean,
+so each resting blade starts at its own tilt. The control point carries
+5–30% of the remaining droop, wind and trampling offset
+(`GROUNDCOVER_BEZIER_BEND_CARRY_*`). That lets it bow toward the tip.
+Both clock samples use the same carry. Default blades were made 1.5x taller at this point (temperate 9-21,
 arid 6-13.5 units); the temperate default has since been retuned to 11-26
 (`c9433d501`, see §12.16). Both defaults' lengths were then doubled on a visual review
 ("grass would look better at about twice its length"): temperate 22-52 (mean 37), arid

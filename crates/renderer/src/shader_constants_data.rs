@@ -433,9 +433,9 @@ pub const GROUNDCOVER_BENCH_BLADE_VERTS: u32 = 8;
 /// `byroGcMoisture`, whose no-water path returns 1.0.
 pub const GROUNDCOVER_NO_WATER: f32 = byroredux_core::ecs::components::groundcover::NO_WATER_HEIGHT;
 
-/// §12.3 (#4056) — `GpuGroundCoverCell::terrain_tile_slot` sentinel: the
-/// cell has no splat terrain, so the blade fragment skips the ground-colour
-/// coupling. A valid slot index can be 0, which is why "absent" is not 0.
+/// §12.3 — `GpuGroundCoverCell::terrain_tile_slot` sentinel for a full tile
+/// table. The blade fragment can still couple to the cell's BTXT base (#5174).
+/// Slot 0 is valid.
 pub const GROUNDCOVER_NO_TERRAIN_TILE: u32 =
     byroredux_core::ecs::components::groundcover::GROUNDCOVER_NO_TERRAIN_TILE;
 
@@ -680,14 +680,10 @@ pub const GROUNDCOVER_COVERAGE_MAX_WIDEN: f32 = 6.0;
 /// Where the quadratic Bézier's control point sits along the blade's UP axis:
 /// half-way to the tip. This is geometry, not a visual tuning knob.
 pub const GROUNDCOVER_BEZIER_CONTROL_FRACTION: f32 = 0.5;
-/// How much of the tip's horizontal bend the control point carries, per blade
-/// (min..max by seed). The control point of a straight blade carries exactly
-/// half (it is the chord midpoint) — which is what every blade was before: a
-/// rigid stick tilted about its root. A smaller carry keeps the blade vertical
-/// at the root and lets it bow progressively toward its leaning tip (the offset
-/// at parameter t is `t² · bend` at carry 0, `t · bend` at carry 0.5), the
-/// curvature a real blade has. The range is art direction, recorded as such;
-/// the spread gives neighbouring blades different arcs.
+/// How much of the tip's droop, wind and trampling offset the control point
+/// carries (min..max by seed). The root lean always contributes at the chord
+/// midpoint's share, which sets the resting root angle. A smaller carry bows
+/// the blade toward its tip. The range gives neighbouring blades different arcs.
 pub const GROUNDCOVER_BEZIER_BEND_CARRY_MIN: f32 = 0.05;
 pub const GROUNDCOVER_BEZIER_BEND_CARRY_MAX: f32 = 0.30;
 /// Numerical guards for zero-length blade/wind vectors; not artistic tuning.

@@ -476,10 +476,7 @@ fn gpu_terrain_tile_field_offsets_match_shader_contract() {
     assert_eq!(offset_of!(GpuTerrainTile, patch_parallax), 236);
 }
 
-/// #7390 — comments that point at the tile-size pin by name went stale when TSD-4.3 grew the
-/// record 224 -> 240 B and renamed the test: a SAFETY comment kept sending readers to a test that
-/// no longer exists. Every mention of `gpu_terrain_tile_is_<N>_bytes` in the sources that carry
-/// one must name the live size (the real test is checked to exist under that name).
+/// #7390, #7486 — tie the current stride and the cited layout test to the actual Rust type.
 #[test]
 fn comments_name_the_tile_size_test_by_its_live_size() {
     let live = size_of::<GpuTerrainTile>();
@@ -488,10 +485,25 @@ fn comments_name_the_tile_size_test_by_its_live_size() {
     // A reference, not a scan: this fails to compile if the test is renamed again, so the
     // name every comment points at keeps existing.
     let _: fn() = gpu_terrain_tile_is_240_bytes;
-    for (file, text) in [
-        ("shaders/include/terrain_tile.glsl", include_str!("../../../shaders/include/terrain_tile.glsl")),
-        ("scene_buffer/upload.rs", include_str!("upload.rs")),
+    for (file, text, stride) in [
+        ("shaders/include/terrain_tile.glsl", include_str!("../../../shaders/include/terrain_tile.glsl"), None),
+        ("scene_buffer/upload.rs", include_str!("upload.rs"), None),
+        ("scene_buffer/gpu_types.rs", include_str!("gpu_types.rs"), Some(format!("{live} B std430 stride"))),
+        (
+            "shaders/include/terrain_sample.glsl",
+            include_str!("../../../shaders/include/terrain_sample.glsl"),
+            Some(format!("`GpuTerrainTile` ({live} B,")),
+        ),
+        (
+            "docs/engine/exal-groundcover.md",
+            include_str!("../../../../../docs/engine/exal-groundcover.md"),
+            Some(format!("stride is {live} B")),
+        ),
     ] {
+        if let Some(stride) = stride {
+            assert!(text.contains(&stride), "{file} must describe the current tile stride ({live} B)");
+        }
+        assert!(text.contains(&name), "{file} must cite the live layout test `{name}`");
         for (at, _) in text.match_indices("gpu_terrain_tile_is_") {
             let mention = &text[at..];
             let end = mention.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(mention.len());

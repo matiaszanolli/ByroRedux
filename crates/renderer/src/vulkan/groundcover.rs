@@ -99,17 +99,16 @@ pub struct GpuGroundCoverCell {
     pub water_y: f32,
     /// The terrain-tile SSBO slot carrying this cell's splat layer diffuse
     /// indices — §12.3's ground-colour coupling samples them at the blade
-    /// base (#4056). `u32::MAX` when the cell has no splat terrain; a valid
-    /// slot can be 0, so "absent" cannot be 0.
+    /// base (#4056). Every drawn LAND cell requests a slot (#7149).
+    /// `u32::MAX` marks a full table. Slot 0 is valid.
     pub terrain_tile_slot: u32,
     /// The BTXT base LTEX's own `cover_affinity` (#4903) — starts the
     /// density field's ordered mix in `byroGcAffinity`. Previously this slot
     /// was `pad1`.
     pub base_affinity: f32,
     /// The BTXT base diffuse texture handle, 0 when unresolved. §12.3's
-    /// ground-colour coupling roots blades in it on cells that have no
-    /// terrain tile (a base and no ATXT paint) — previously the `pad2` slot,
-    /// so the record stays 64 B (#5174).
+    /// ground-colour coupling uses it as a fallback when the tile table is
+    /// full. It occupies the old `pad2` slot, preserving the layout (#5174).
     pub base_diffuse_index: u32,
     /// Linear-RGB colour of the grass each splat layer's texture grows
     /// (`a` = 1 known, 0 unknown), same lane order as `affinity0/1`. Read by

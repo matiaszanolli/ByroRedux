@@ -8,6 +8,7 @@ use crate::vulkan::buffer::NoUninit;
 
 use super::constants::TERRAIN_SPLAT_LAYERS;
 
+/// Per-tile terrain data with a 240 B std430 stride, pinned by `gpu_terrain_tile_is_240_bytes`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GpuTerrainTile {
@@ -77,8 +78,7 @@ pub struct GpuTerrainTile {
     /// (`byroTerrainHeightBlend`), in normalised height units; 0 disables it.
     /// A global setting, broadcast to every live tile by
     /// `VulkanContext::set_terrain_height_blend_band`, riding the slot that
-    /// was the std430 tail pad (the stride was 208 at #6196, 224 since #6197) rather than growing the
-    /// camera UBO.
+    /// was the std430 tail pad at #6196 rather than growing the camera UBO.
     pub height_blend_band: f32,
     /// #6197 — near-camera terrain parallax occlusion, three more global
     /// settings broadcast like the band above by
@@ -86,9 +86,9 @@ pub struct GpuTerrainTile {
     /// amplitude in **world units** (the host converts the metre setting
     /// through `BETHESDA_UNITS_PER_METER`, once, there); 0 disables the
     /// effect. It fades to plain shading between `parallax_fade_start` and
-    /// `parallax_fade_end` world units from the camera. The fourth lane pads
-    /// the record to its 224-byte std430 stride (named, not implicit, so the
-    /// byte view stays padding-free).
+    /// `parallax_fade_end` world units from the camera. #6197 added these
+    /// three lanes and a named pad, which gave the record a 224 B stride
+    /// before the patch-geometry lanes were added.
     pub parallax_depth: f32,
     pub parallax_fade_start: f32,
     pub parallax_fade_end: f32,
@@ -97,8 +97,7 @@ pub struct GpuTerrainTile {
     /// splat albedo's sampling gradients, so far ground samples blurrier mips);
     /// it starts at half of it. 0 disables the softening. A global setting
     /// broadcast like the band above by
-    /// `VulkanContext::set_terrain_lod_soften_end`, riding the lane that was
-    /// the named pad (the stride stays 224).
+    /// `VulkanContext::set_terrain_lod_soften_end`, reusing the named pad.
     pub lod_soften_end: f32,
     /// TSD-4.3 (design §3.6) — the displacement patches' geometry, broadcast to every live tile by
     /// `VulkanContext::set_terrain_patch_frame` from the frame's `TerrainPatchParams`: the amplitude
