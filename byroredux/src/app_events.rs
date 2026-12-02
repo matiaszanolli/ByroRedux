@@ -97,8 +97,15 @@ impl App {
             || crate::menu_stack::simulation_paused(&self.world, self.cover_holds_game());
         let dt = dt * scale;
         let dt = if !paused && dt > 0.0 {
-            crate::commands::pose_probe::prepare_frame(&self.world).unwrap_or(dt)
+            crate::commands::pose_probe::prepare_frame(&self.world).unwrap_or_else(|| {
+                if crate::input_actions::simulated_input_active(&self.world) {
+                    crate::input_actions::SIMULATED_INPUT_STEP_SECONDS
+                } else {
+                    dt
+                }
+            })
         } else {
+            crate::input_actions::interrupt_simulated_input(&self.world);
             dt
         };
         (dt, paused)

@@ -11,11 +11,17 @@
 #
 #   docs/smoke-tests/p1-character-traversal.sh          # Skyrim SE
 #   docs/smoke-tests/p1-character-traversal.sh fnv      # Fallout New Vegas
+#   docs/smoke-tests/p1-character-traversal.sh fnv --simulated-time  # S7 baseline
 
 set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/fixture.sh"
-smoke_load_fixture p1-character-traversal "$@"
+mode="${2:-}"
+if (($# > 2)) || [[ -n "$mode" && "$mode" != --simulated-time ]]; then
+    echo 'usage: p1-character-traversal.sh [game [--simulated-time]]' >&2
+    exit 2
+fi
+smoke_load_fixture p1-character-traversal "${1:-}"
 smoke_require_fixture_fields \
     P1_CELL P1_CAMERA_POS P1_CAMERA_FORWARD P1_PROMPT P1_WALK_AWAY_FRAMES \
     P1_WALK_BACK_FRAMES P1_OUTBOUND_LOG P1_ARRIVAL_GRID P1_RETURN_LOG \
@@ -31,16 +37,19 @@ TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-360}"
 LOG_DIR="$(mktemp -d /tmp/byro-p1-traversal.XXXXXX)"
 engine_pid=""
 keep_artifacts=0
+simulated_steps=0
+waypoint_count=0
+engine_prefix=()
+engine_options=()
 cleanup() {
-    if [[ -n "$engine_pid" ]]; then
-        kill -TERM "$engine_pid" 2>/dev/null || true
-        wait "$engine_pid" 2>/dev/null || true
-    fi
+    smoke_stop_engine "$engine_pid"
     if (( keep_artifacts == 0 )); then
         rm -rf "$LOG_DIR"
     fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fail() {
     keep_artifacts=1
@@ -52,7 +61,17 @@ fail() {
 
 smoke_require_data
 
-if [[ ! -x "$ENGINE_BIN" || ! -x "$DEBUG_BIN" ]]; then
+if [[ "$mode" == --simulated-time ]]; then
+    keep_artifacts=1
+    engine_prefix=(env BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" "${SMOKE_HEADLESS[@]}")
+    engine_options=(--window-size 960x540)
+    revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+    smoke_require_fixture_fields P1_SIM_REFERENCE
+    printf '%s\n' "${P1_SIM_REFERENCE[@]}" >"$LOG_DIR/reference.txt"
+    engine_sources="$(git -C "$ROOT_DIR" status --porcelain -- byroredux crates tools Cargo.toml Cargo.lock rust-toolchain.toml)"
+    pinned_cargo="$(rustup which --toolchain 1.100.0 cargo)"
+    (cd "$ROOT_DIR" && PATH="$(dirname "$pinned_cargo"):$PATH" "$pinned_cargo" build --release --quiet -p byroredux -p byro-dbg)
+elif [[ ! -x "$ENGINE_BIN" || ! -x "$DEBUG_BIN" ]]; then
     echo "smoke[p1-character-traversal]: building release binaries"
     (cd "$ROOT_DIR" && cargo build --release --quiet -p byroredux -p byro-dbg)
 fi
@@ -92,6 +111,34 @@ wait_for_debug_pattern() {
     done
 }
 
+run_simulated_hold() {
+    local action="$1" steps="$2" description="$3" id deadline=$((SECONDS + TIMEOUT))
+    debug_command "input.hold.sim $action $steps" "$command_log" || fail "could not queue $description"
+    id="$(sed -nE 's/.*input\.hold\.sim: queued id=([0-9]+) steps=.*/\1/p' "$command_log")"
+    [[ "$id" =~ ^[0-9]+$ ]] || fail "$description did not start a simulated hold"
+    while ((SECONDS < deadline)) && kill -0 "$engine_pid" 2>/dev/null; do
+        if debug_command 'input.hold.sim' "$command_log"; then
+            if grep -Fq "id=$id status=complete consumed=$steps steps=$steps" "$command_log"; then
+                simulated_steps=$((simulated_steps + steps))
+                printf '%s\t%s\t%s\n' "$action" "$steps" "$description" >>"$LOG_DIR/holds.tsv"
+                return 0
+            fi
+            if grep -Fq "id=$id status=interrupted" "$command_log"; then
+                fail "$description simulated hold was interrupted"
+            fi
+        fi
+        sleep 0.05
+    done
+    fail "$description did not complete its $steps simulation steps"
+}
+
+record_waypoint() {
+    [[ "$mode" == --simulated-time ]] || return 0
+    waypoint_count=$((waypoint_count + 1))
+    debug_command 'player.status' "$LOG_DIR/waypoint-$waypoint_count.log" || fail "could not sample $1"
+    printf '%s\t%s\t%s\n' "$waypoint_count" "$simulated_steps" "$1" >>"$LOG_DIR/waypoints.tsv"
+}
+
 run_hold() {
     local action="$1"
     local frames="$2"
@@ -104,6 +151,11 @@ run_hold() {
         || fail "could not stabilize look for $description"
     grep -Fq "yaw=0.0° pitch=0.0°" "$command_log" \
         || fail "$description look stabilization was not applied"
+    if [[ "$mode" == --simulated-time ]]; then
+        run_simulated_hold "$action" "$frames" "$description"
+        wait_for_debug_pattern "player.status" "grounded=true" "$status_log" "$description grounded settle"
+        return
+    fi
     debug_command "input.hold $action $frames" "$command_log" \
         || fail "could not queue $description"
     grep -Fq "for $frames frames" "$command_log" \
@@ -169,9 +221,8 @@ coordinate_reached() {
     esac
 }
 
-# Reach a world-space waypoint through repeated bounded gameplay holds. Logical
-# frame time intentionally follows the live engine clock, so position — not a
-# fixed frame count — is the deterministic completion condition.
+# Reach a world-space waypoint through bounded gameplay holds. The waypoint
+# decides when to finish the leg in either clock mode.
 move_until() {
     local action="$1"
     local axis="$2"
@@ -217,6 +268,7 @@ run_route_leg() {
                     || fail "${field[3]} did not leave the player at ${field[4]}"
                 echo "smoke[p1-character-traversal]: PASS -- ${field[3]} reached ${field[4]}"
             fi
+            record_waypoint "${field[3]}"
             ;;
         until)
             move_until "${field[1]}" "${field[2]}" "${field[3]}" "${field[4]}" \
@@ -226,11 +278,19 @@ run_route_leg() {
                     || fail "${field[6]} did not leave the player at ${field[7]}"
                 echo "smoke[p1-character-traversal]: PASS -- ${field[6]} reached ${field[7]}"
             fi
+            record_waypoint "${field[6]}"
             ;;
         *)
             fail "unknown P1_ROUTE leg form '${field[0]}' in $SMOKE_GAME.env"
             ;;
     esac
+}
+
+aim_interior_door() {
+    if [[ "$mode" == --simulated-time && -n "${P1_SIM_INTERIOR_DOOR_LOOK:-}" ]]; then
+        debug_command "input.look $P1_SIM_INTERIOR_DOOR_LOOK" "$command_log" || fail 'could not aim at the interior door'
+        grep -Fq 'input.look: yaw=' "$command_log" || fail 'interior door look was refused'
+    fi
 }
 
 wait_for_engine_log() {
@@ -255,8 +315,8 @@ smoke_require_free_port "$PORT"
 cd "$ROOT_DIR"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
     RUST_LOG="error,byroredux::interaction=info,byroredux::cell_loader::transition=info,byroredux::app_step=info,byroredux::loading_screen=info" \
-    "$ENGINE_BIN" \
-    "${SMOKE_ENGINE_ARGS[@]}" \
+    "${engine_prefix[@]}" "$ENGINE_BIN" \
+    "${SMOKE_ENGINE_ARGS[@]}" "${engine_options[@]}" \
     --cell "$P1_CELL" \
     --player \
     --camera-pos "$P1_CAMERA_POS" \
@@ -274,15 +334,26 @@ smoke_end_boot_conversation "$command_log"
 wait_for_debug_pattern "player.status" "mode=Character" "$status_log" "Character mode is active"
 wait_for_debug_pattern "player.status" "grounded=true" "$status_log" "interior spawn settled on the floor"
 wait_for_debug_pattern "interaction.status" "$P1_PROMPT" "$interaction_log" "interior XTEL prompt is reachable"
+record_waypoint 'interior start'
 
 # Prove free walking and a collision-stable return to the threshold before
 # using the door. The extra return frames account for the capsule nudge.
-run_hold forward "$P1_WALK_AWAY_FRAMES" "interior walk-away"
+walk_away="$P1_WALK_AWAY_FRAMES"
+walk_back="$P1_WALK_BACK_FRAMES"
+if [[ "$mode" == --simulated-time ]]; then
+    walk_away="${P1_SIM_WALK_AWAY_STEPS:-$walk_away}"
+    walk_back="${P1_SIM_WALK_BACK_STEPS:-$walk_back}"
+fi
+run_hold forward "$walk_away" "interior walk-away"
+record_waypoint 'interior walk-away'
+aim_interior_door
 debug_command "interaction.status" "$interaction_log"
 grep -Fq "target=none prompt=none" "$interaction_log" \
     || fail "interior walk-away did not leave the door's interaction volume"
-run_hold backward "$P1_WALK_BACK_FRAMES" "interior threshold return"
+run_hold backward "$walk_back" "interior threshold return"
+aim_interior_door
 wait_for_debug_pattern "interaction.status" "$P1_PROMPT" "$interaction_log" "door prompt recovered after walking"
+record_waypoint 'interior threshold return'
 
 debug_command "input.press activate" "$command_log" || fail "could not activate the interior door"
 grep -Fq "input.press: queued action=Activate binding=E" "$command_log" \
@@ -290,6 +361,7 @@ grep -Fq "input.press: queued action=Activate binding=E" "$command_log" \
 wait_for_engine_log "$P1_OUTBOUND_LOG" "interior-to-exterior transition completed"
 wait_for_debug_pattern "player.status" "$P1_ARRIVAL_GRID" "$status_log" "exterior arrival grid is correct"
 wait_for_debug_pattern "player.status" "grounded=true" "$status_log" "exterior arrival settled after loading"
+record_waypoint 'exterior arrival'
 
 # Freeze yaw through the same InputState accumulator mouse look owns, then
 # traverse authored collision. Every leg is a normal KCC step through held
@@ -307,6 +379,7 @@ grep -Fq "input.press: queued action=Activate binding=E" "$command_log" \
 wait_for_engine_log "$P1_RETURN_LOG" "exterior-to-interior transition completed"
 wait_for_debug_pattern "player.status" "mode=Character" "$status_log" "character control survived the round trip"
 wait_for_debug_pattern "player.status" "grounded=true" "$status_log" "round-trip interior arrival settled on the floor"
+record_waypoint 'interior arrival'
 wait_for_debug_pattern "interaction.status" "activations=2" "$interaction_log" "exactly two door activations were consumed"
 grep -Fq "$P1_RETURN_OUTCOME" "$interaction_log" \
     || fail "reverse-door outcome was not retained"
@@ -340,4 +413,57 @@ if grep -Eiq 'panicked at|VUID-|validation error|ERROR.*Vulkan|Vulkan.*ERROR' \
 fi
 
 echo "$bench_line"
+if [[ "$mode" == --simulated-time ]]; then
+    python3 - "$LOG_DIR" "$revision" "$engine_sources" "$SMOKE_GAME" "$P1_CELL" "$crossings" "$P1_OUTBOUND_LOG" "$P1_RETURN_LOG" <<'PY'
+import json
+from math import dist, isfinite
+import re
+import sys
+from pathlib import Path
+
+directory, revision, engine_sources, game, cell, crossings, outbound, inbound = sys.argv[1:]
+directory = Path(directory)
+holds = []
+for line in (directory / "holds.tsv").read_text().splitlines():
+    action, steps, description = line.split("\t")
+    holds.append({"action": action, "steps": int(steps), "name": description})
+waypoints = []
+for line in (directory / "waypoints.tsv").read_text().splitlines():
+    waypoint, steps, name = line.split("\t")
+    status = (directory / f"waypoint-{waypoint}.log").read_text()
+    pose = re.search(r"body=\(([^)]+)\) grid=\((-?\d+),(-?\d+)\) grounded=(true|false)", status)
+    if not pose or pose[4] != "true":
+        sys.exit(f"no grounded capsule sample for {name} in {directory}")
+    position = list(map(float, pose[1].split(",")))
+    if len(position) != 3 or not all(map(isfinite, position)):
+        sys.exit(f"invalid capsule sample for {name} in {directory}")
+    waypoints.append({"name": name, "held_steps": int(steps),
+                      "capsule_bu": position,
+                      "grid": [int(pose[2]), int(pose[3])], "grounded": True})
+report = {"revision": revision, "engine_sources_dirty": bool(engine_sources),
+          "game": game, "cell": cell, "clock": "simulated-holds-60hz", "step_seconds": 1 / 60,
+          "door_transitions": [outbound, inbound], "streaming_crossings": int(crossings),
+          "holds": holds, "waypoints": waypoints}
+(directory / "results.json").write_text(json.dumps(report, indent=2) + "\n")
+print(f"smoke[p1-character-traversal]: simulated-time report {directory / 'results.json'}")
+
+reference = directory / "reference.txt"
+targets = [line.split("|") for line in reference.read_text().splitlines()]
+if len(targets) != len(waypoints):
+    sys.exit(f"incomplete simulated-time reference in {directory}")
+largest = 0.0
+for waypoint, (name, position, grid, radius) in zip(waypoints, targets, strict=True):
+    if name != waypoint["name"] or list(map(int, grid.split(","))) != waypoint["grid"]:
+        sys.exit(f"simulated-time route diverged at {waypoint['name']} in {directory}")
+    center = list(map(float, position.split(",")))
+    tolerance = float(radius)
+    if len(center) != 3 or not all(map(isfinite, [*center, tolerance])) or tolerance <= 0:
+        sys.exit(f"invalid simulated-time reference for {name}")
+    delta = dist(waypoint["capsule_bu"], center)
+    if delta > tolerance:
+        sys.exit(f"{name} missed its reference by {delta:.2f} BU (limit {tolerance:g} BU)")
+    largest = max(largest, delta)
+print(f"smoke[p1-character-traversal]: maximum error inside waypoint bounds {largest:.2f} BU")
+PY
+fi
 echo "smoke[p1-character-traversal]: PASS -- walk -> door -> boundary -> return -> door"

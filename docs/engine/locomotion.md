@@ -163,10 +163,13 @@ go under `docs/audits/` as `MOT_phase<N>_<commit>.json`, with aggregate metrics
 and reproducible route metadata. Shipped clip keys and motion curves stay in
 the user's installation.
 
-S7 follows the P1 door and streaming route using timed input from the
-Phase 1 replay driver. The driver samples positions and controller state at
-each settled waypoint. Establish tolerances with at least five runs before
-changing the frame clock. Keep the existing P3, package procedures,
+S7 follows the P1 door and streaming route. The pre-tick baseline uses
+`p1-character-traversal.sh <game> --simulated-time` and `input.hold.sim`.
+Each requested hold runs at 1/60 s per scheduler update through ordinary
+input bindings. The report saves the completed holds and samples positions,
+grid coordinates, and ground state at settled waypoints. The Phase 1 replay
+driver will retain these route observables when running independent simulation
+ticks. Keep the existing P3, package procedures,
 eat/sleep, Oblivion package and Skyrim ambient legs and record their
 individual results. This player baseline does not measure S1 or S9 determinism.
 

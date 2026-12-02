@@ -510,6 +510,8 @@ impl ConsoleCommand for CombatApproachCommand {
 /// resolves the action through the live keyboard bindings and lets the normal
 /// action refresh plus character controller consume every held frame.
 pub(crate) struct InputHoldCommand;
+const MAX_HOLD_FRAMES: u32 = 10_000;
+
 impl ConsoleCommand for InputHoldCommand {
     fn name(&self) -> &str {
         "input.hold"
@@ -520,7 +522,6 @@ impl ConsoleCommand for InputHoldCommand {
     }
 
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
-        const MAX_HOLD_FRAMES: u32 = 10_000;
         let mut parts = args.split_whitespace();
         let Some(action) = parts.next() else {
             return CommandOutput::line("usage: input.hold <action> <frames>");
@@ -536,6 +537,34 @@ impl ConsoleCommand for InputHoldCommand {
         match crate::interaction::queue_debug_action_hold(world, action, frames) {
             Ok(message) => CommandOutput::line(message),
             Err(error) => CommandOutput::line(format!("input.hold: {error}")),
+        }
+    }
+}
+
+/// Bounded movement duration expressed in exact 1/60 s scheduler steps.
+pub(crate) struct InputSimulatedHoldCommand;
+
+impl ConsoleCommand for InputSimulatedHoldCommand {
+    fn name(&self) -> &str {
+        "input.hold.sim"
+    }
+
+    fn description(&self) -> &str {
+        "Hold a gameplay action for a simulated duration, or read its completion status"
+    }
+
+    fn execute(&self, world: &World, args: &str) -> CommandOutput {
+        let mut words = args.split_whitespace();
+        let Some(action) = words.next() else {
+            return CommandOutput::line(crate::input_actions::simulated_input_status(world));
+        };
+        let steps = words.next().and_then(|word| word.parse::<u32>().ok());
+        let Some(steps) = steps.filter(|steps| (1..=MAX_HOLD_FRAMES).contains(steps) && words.next().is_none()) else {
+            return CommandOutput::error("usage: input.hold.sim <action> <1..10000 steps at 60 Hz>");
+        };
+        match crate::input_actions::queue_simulated_action_hold(world, action, steps) {
+            Ok(message) => CommandOutput::line(message),
+            Err(error) => CommandOutput::error(error),
         }
     }
 }

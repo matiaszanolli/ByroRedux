@@ -705,9 +705,26 @@ impl Resource for InjectedKeyPulse {}
 pub(crate) struct InjectedKeyHold {
     key: Option<KeyCode>,
     remaining_frames: u32,
+    simulated: SimulatedHold,
 }
 
 impl Resource for InjectedKeyHold {}
+
+pub(crate) const SIMULATED_INPUT_STEP_SECONDS: f32 = 1.0 / 60.0;
+
+#[derive(Debug, Default, Clone, Copy)]
+struct SimulatedHold {
+    id: u64,
+    steps: u32,
+    consumed: u32,
+    interrupted: bool,
+}
+
+impl SimulatedHold {
+    fn active(self) -> bool {
+        self.consumed < self.steps && !self.interrupted
+    }
+}
 
 impl InjectedKeyHold {
     fn take_key_for_frame(&mut self) -> Option<KeyCode> {
@@ -716,6 +733,9 @@ impl InjectedKeyHold {
             return None;
         }
         self.remaining_frames -= 1;
+        if self.simulated.active() {
+            self.simulated.consumed += 1;
+        }
         let key = self.key;
         if self.remaining_frames == 0 {
             self.key = None;
@@ -724,6 +744,9 @@ impl InjectedKeyHold {
     }
 
     fn clear(&mut self) {
+        if self.simulated.active() {
+            self.simulated.interrupted = true;
+        }
         self.key = None;
         self.remaining_frames = 0;
     }
@@ -782,6 +805,14 @@ pub(crate) fn queue_debug_action_hold(
     action_name: &str,
     frames: u32,
 ) -> Result<String, String> {
+    queue_action_hold(world, action_name, frames, false)
+}
+
+pub(crate) fn queue_simulated_action_hold(world: &World, action_name: &str, steps: u32) -> Result<String, String> {
+    queue_action_hold(world, action_name, steps, true)
+}
+
+fn queue_action_hold(world: &World, action_name: &str, frames: u32, simulated: bool) -> Result<String, String> {
     if frames == 0 {
         return Err("frame count must be greater than zero".to_string());
     }
@@ -799,12 +830,52 @@ pub(crate) fn queue_debug_action_hold(
     let mut hold = world
         .try_resource_mut::<InjectedKeyHold>()
         .ok_or_else(|| "InjectedKeyHold resource is not installed".to_string())?;
+    if simulated && hold.remaining_frames > 0 {
+        return Err("another hold is still active".into());
+    }
+    hold.clear();
     hold.key = Some(key);
     hold.remaining_frames = frames;
+    if simulated {
+        hold.simulated = SimulatedHold {
+            id: hold.simulated.id.wrapping_add(1),
+            steps: frames,
+            ..SimulatedHold::default()
+        };
+        return Ok(format!("input.hold.sim: queued id={} steps={frames}", hold.simulated.id));
+    }
     Ok(format!(
         "input.hold: queued {} through the {label} binding for {frames} frames",
         action.label()
     ))
+}
+
+pub(crate) fn simulated_input_active(world: &World) -> bool {
+    world.try_resource::<InjectedKeyHold>().is_some_and(|hold| hold.simulated.active())
+}
+
+/// A paused or zero-delta frame cannot consume simulated time even if the
+/// scheduler still refreshes input for the overlay.
+pub(crate) fn interrupt_simulated_input(world: &World) {
+    if let Some(mut hold) = world.try_resource_mut::<InjectedKeyHold>()
+        && hold.simulated.active()
+    {
+        hold.clear();
+    }
+}
+
+pub(crate) fn simulated_input_status(world: &World) -> String {
+    let Some(hold) = world.try_resource::<InjectedKeyHold>() else {
+        return "input.hold.sim: unavailable".into();
+    };
+    let run = hold.simulated;
+    let status = match (run.steps, run.interrupted, run.active()) {
+        (0, _, _) => "idle",
+        (_, true, _) => "interrupted",
+        (_, false, true) => "running",
+        (_, false, false) => "complete",
+    };
+    format!("input.hold.sim: id={} status={status} consumed={} steps={}", run.id, run.consumed, run.steps)
 }
 
 fn debug_action(name: &str) -> Option<InputAction> {
@@ -961,6 +1032,34 @@ pub(crate) mod tests {
         world.insert_resource(InjectedKeyHold::default());
         world.insert_resource(crate::save_io::PendingPlayerSaveActions::default());
         world
+    }
+
+    #[test]
+    fn simulated_hold_keeps_its_completion_after_the_key_is_released() {
+        let world = input_world();
+        let queued = queue_simulated_action_hold(&world, "left", 2).unwrap();
+        assert!(queued.contains("id=1 steps=2"));
+        assert!(simulated_input_active(&world));
+        refresh_action_state(&world);
+        assert!(world.resource::<ActionState>().was_pressed(InputAction::StrafeLeft));
+        assert!(simulated_input_status(&world).contains("status=running consumed=1 steps=2"));
+        refresh_action_state(&world);
+        assert!(!simulated_input_active(&world));
+        refresh_action_state(&world);
+        assert!(world.resource::<ActionState>().was_released(InputAction::StrafeLeft));
+        assert!(simulated_input_status(&world).contains("status=complete consumed=2 steps=2"));
+    }
+
+    #[test]
+    fn interrupted_simulated_hold_preserves_its_partial_duration() {
+        let world = input_world();
+        queue_simulated_action_hold(&world, "forward", 3).unwrap();
+        refresh_action_state(&world);
+        assert!(queue_simulated_action_hold(&world, "backward", 1).is_err());
+        interrupt_simulated_input(&world);
+        assert!(!simulated_input_active(&world));
+        assert!(simulated_input_status(&world).contains("id=1 status=interrupted consumed=1 steps=3"));
+        assert!(queue_simulated_action_hold(&world, "backward", 1).unwrap().contains("id=2 steps=1"));
     }
 
     #[test]

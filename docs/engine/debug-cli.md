@@ -351,7 +351,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**210**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**211**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -463,6 +463,7 @@ combat.status               → report player/target combat state
 combat.approach <id|.>      → place the player at a grounded melee approach pose
 input.press <action>        → inject a one-frame logical input action
 input.hold <action> <frames> → inject a bounded multi-frame input hold
+input.hold.sim [<action> <steps>] → hold for a duration in 1/60 s simulation steps, or read its completion status
 input.look <yaw> <pitch>    → inject a camera-look delta
 player.status               → report player mode, pose, and control state
 player.motion.trace [<action> <frames>] → trace a 1–120 frame input hold, or return the latest JSON trace

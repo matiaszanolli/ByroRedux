@@ -8,9 +8,9 @@ use byroredux_renderer::DrawCommand;
 use serde::Serialize;
 
 use super::motion_trace::PlayerMotionTrace;
+use crate::input_actions::SIMULATED_INPUT_STEP_SECONDS as FRAME_SECONDS;
 
 pub(super) const MAX_POSE_FRAMES: u32 = 24;
-const FRAME_SECONDS: f32 = 1.0 / 60.0;
 
 #[derive(Serialize)]
 pub(super) struct PoseProbe {

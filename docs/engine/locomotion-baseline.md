@@ -79,15 +79,11 @@ the pair traces and reports the full per-frame curves in `results.json`.
 
 ## S7 regression baseline
 
-The simulated-time route follows the interior, door round trip, and exterior
-streaming legs of the existing [P1 traversal gate](../smoke-tests/p1-character-traversal.sh)
-for New Vegas and Skyrim SE. Record the capsule positions at settled interior
-waypoints and each side of the door, the destination and return cell IDs, the
-loaded exterior grid at the streaming waypoint, and the grounded state at
-each waypoint. Use the fixture's existing positions, input directions, and
-door and streaming events. Phase 1 will supply the tick-indexed input and
-sample interface, establish the elapsed ticks for each movement leg, and
-record positions and spread over at least five repetitions of each leg.
+The S7 traversal baseline uses the interior, door round trip, and exterior
+streaming legs of the [P1 traversal gate](../smoke-tests/p1-character-traversal.sh).
+The existing body and package guards supply the other legs of S7. Phase 1
+will replay the traversal with independent simulation ticks and compare its
+waypoints with this baseline.
 
 One Skyrim SE legacy run crossed from grid `(6,-2)` into `(6,-3)` and
 returned to the Bannered Mare. Two initial New Vegas runs crossed from
@@ -105,6 +101,32 @@ that X coordinate in the tick-driven route.
 | [`m42-eat-sleep.sh`](../smoke-tests/m42-eat-sleep.sh) | Five runs passed. Sleep was inactive at boot and selected at 23:00. The actor stayed idle for the non-resident in-cell target. |
 | [`m42-oblivion-packages.sh`](../smoke-tests/m42-oblivion-packages.sh) | Five runs passed. A dinner guest sat on the authored clip. The Find subject walked 1,878–1,914 BU in 30 seconds. Target activation remains outside the gate's default assertion. The owner previously measured 10 to more than 90 seconds to clear the first ramp. [Owner's report](https://github.com/matiaszanolli/ByroRedux/issues/7436#issuecomment-7241813897) |
 | [`m42-skyrim-ambient.sh`](../smoke-tests/m42-skyrim-ambient.sh) | Five runs passed. Sandbox actors sat on the authored clip and the player stayed parked. |
+
+### Simulated-time traversal on the pre-tick scheduler
+
+`p1-character-traversal.sh <game> --simulated-time` drives `input.hold.sim`
+through the ordinary bindings. The scheduler consumes one step of 1/60 s
+per update while a timed hold is active. The clock is live between holds,
+including door loads. The gate verifies the interaction prompts and both
+door transitions, then checks that grounded capsule positions and grid
+coordinates match the fixture's recorded waypoints. `results.json` contains
+the completed holds, settled waypoints and the number of streaming crossings.
+
+Measured from `d4e17907b` with the timed traversal instrumentation applied.
+Each run completed the full door round trip and both boundary crossings.
+
+| Game | Runs | Grounded waypoints per run | Exterior grids | Held steps |
+|---|---:|---:|---|---:|
+| New Vegas | 5 | 10 | `(-17,0)` → `(-18,0)` → `(-17,0)` | 1,935–1,955 |
+| Skyrim SE | 5 | 15 | `(6,-2)` → `(6,-3)` → `(6,-2)` | 2,225 |
+
+Waypoint centers are the per-axis midpoints of the measured envelope. Each
+radius is the largest observed Euclidean distance from that center, plus
+1 BU and rounded up. The hold-step totals count the movement segments.
+New Vegas's final exterior waypoint varied by one 20-step chunk, so its
+reference uses a 36 BU radius. Skyrim's timed route uses shorter interior
+holds to stay in the open entrance and aims back at the exit to check that
+the walk moved out of its interaction volume.
 
 ## Metrics awaiting their instruments
 
