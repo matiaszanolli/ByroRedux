@@ -348,7 +348,7 @@ mod contract_tests {
         );
         survives("OnResetEvent", OnResetEvent);
         survives("PickIdleRequest", crate::PickIdleRequest);
-        survives("FleeRequest", FleeRequest);
+        survives("FleeRequest", FleeRequest::default());
         survives("PushActorRequest", PushActorRequest { from: 0, force: 0.0 });
         survives("ReviveRequest", ReviveRequest);
         survives(

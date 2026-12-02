@@ -6,8 +6,14 @@
 //! takes the actor out of the AI ([`AiSuspended`]) and walks it straight away from the threat at its own
 //! stride until the threat is out of detection range, when the AI takes it back.
 //!
-//! The engine has no run speed (combat chases at the actor's walk stride too) and no path-aware retreat:
-//! the flight is a straight line through the same collide-and-slide step every walker uses.
+//! `ForceFlee <cell>, <marker>` names where to run to: the actor flees "until it reaches that
+//! reference", threat or none, and the request carries the marker ([`Flight::To`], #7704). That walk
+//! routes through the navmesh like Travel's ([`cached_walk_step`]) and ends on arrival. A cell with no
+//! resident marker would need a cross-cell route, so the command declines it.
+//!
+//! The engine has no run speed (combat chases at the actor's walk stride too) and no path-aware retreat
+//! from a threat: that flight is a straight line through the same collide-and-slide step every walker
+//! uses.
 
 use byroredux_core::ecs::components::{Dead, GlobalTransform, Transform};
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
@@ -18,6 +24,7 @@ use byroredux_scripting::obscript_more::FleeRequest;
 use byroredux_scripting::{AiCombatState, AiSuspended};
 
 use super::locomotion::step_toward_detailed;
+use super::navmesh_path::cached_walk_step;
 use crate::components::Headway;
 
 /// How far ahead (world units) the point an actor runs toward is placed along the flight line.
@@ -29,15 +36,38 @@ const CORNERED_SECS: f32 = 1.0;
 /// stops being one. An engine choice, as the hostility system's range is absent without that setting.
 const FALLBACK_RANGE: f32 = 2048.0;
 
-/// An actor running from `threat`. `NOT_SAVED_BY_DESIGN`: a flight lasts seconds and a save keeps the
-/// actor standing.
+/// How close (world units, ground plane) to its marker a `ForceFlee <cell>, <marker>` flight counts as
+/// arrived: the same engine choice as a Flee package's refuge.
+const MARKER_ARRIVAL: f32 = 64.0;
+
+/// Where a flight is going.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Flight {
+    /// Away from this actor, until it is out of detection range.
+    From(EntityId),
+    /// To this reference, until the actor stands at it.
+    To(EntityId),
+}
+
+/// An actor on a flight. `NOT_SAVED_BY_DESIGN`: a flight lasts seconds and a save keeps the actor
+/// standing.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FleeState {
-    pub(crate) threat: EntityId,
+    pub(crate) flight: Flight,
     /// Seconds the flight has been held up without a break.
     pub(crate) blocked: f32,
     /// Whether the flight is getting anywhere.
     pub(crate) headway: Headway,
+}
+
+impl FleeState {
+    /// The actor this flight runs from, `None` for a flight to a marker.
+    pub(crate) fn threat(&self) -> Option<EntityId> {
+        match self.flight {
+            Flight::From(threat) => Some(threat),
+            Flight::To(_) => None,
+        }
+    }
 }
 
 impl Component for FleeState {
@@ -98,9 +128,14 @@ fn start_flights(world: &World) {
         return;
     }
     let reach = range(world);
-    for (actor, _) in asked {
+    for (actor, request) in asked {
         let Some(at) = world.get::<GlobalTransform>(actor).map(|t| t.translation) else { continue };
         if world.has::<Dead>(actor) {
+            continue;
+        }
+        // A named marker is the destination whether or not anything threatens the actor.
+        if let Some(marker) = request.destination {
+            begin_flight_as(world, actor, Flight::To(marker));
             continue;
         }
         let Some(threat) = nearest_threat(world, actor, at, reach) else {
@@ -116,17 +151,21 @@ fn start_flights(world: &World) {
 /// back. The one place a flight starts, whether a `ForceFlee` found the threat or a hit named it
 /// (#7678, a Cowardly victim running from whoever struck it).
 pub(crate) fn begin_flight(world: &World, actor: EntityId, threat: EntityId) {
+    begin_flight_as(world, actor, Flight::From(threat));
+}
+
+fn begin_flight_as(world: &World, actor: EntityId, flight: Flight) {
     if let Some(mut combat) = world.query_mut::<AiCombatState>() {
         combat.remove(actor);
     }
     crate::npc_spawn::ai_package::clear_ambient_behavior(world, actor);
     if let Some(mut flights) = world.query_mut::<FleeState>() {
-        flights.insert(actor, FleeState { threat, blocked: 0.0, headway: Headway::default() });
+        flights.insert(actor, FleeState { flight, blocked: 0.0, headway: Headway::default() });
     }
     if let Some(mut held) = world.query_mut::<AiSuspended>() {
         held.insert(actor, AiSuspended);
     }
-    log::info!("Flee: actor {actor} runs from {threat}");
+    log::info!("Flee: actor {actor} runs {flight:?}");
 }
 
 /// The horizontal point `FLEE_LEG` away from `threat`, level with `at`.
@@ -144,30 +183,51 @@ fn run_flights(world: &World, dt: f32) {
     let mut moves = Vec::new();
     let mut done = Vec::new();
     for (actor, state) in flights {
-        let threat_at = world.get::<GlobalTransform>(state.threat).map(|t| t.translation);
         let me = world.get::<Transform>(actor).map(|t| (t.translation, t.rotation));
-        match (me, threat_at) {
-            (Some((at, rotation)), Some(threat_at)) if !world.has::<Dead>(actor) && !world.has::<Dead>(state.threat) && at.distance(threat_at) <= reach => {
+        let Some((at, rotation)) = me.filter(|_| !world.has::<Dead>(actor)) else {
+            done.push(actor);
+            continue;
+        };
+        let goal = match state.flight {
+            Flight::From(threat) => world
+                .get::<GlobalTransform>(threat)
+                .map(|t| t.translation)
+                .filter(|&threat_at| !world.has::<Dead>(threat) && at.distance(threat_at) <= reach)
+                .map(|threat_at| flight_target(at, threat_at)),
+            // On arrival the flight is over; the step below is only for an actor still on its way.
+            Flight::To(marker) => world
+                .get::<GlobalTransform>(marker)
+                .map(|t| t.translation)
+                .filter(|&marker_at| Vec3::new(marker_at.x - at.x, 0.0, marker_at.z - at.z).length() > MARKER_ARRIVAL),
+        };
+        // Out of range, arrived, or either end gone: the flight is over.
+        match goal {
+            Some(goal) => {
                 let speed = crate::components::WalkSpeed::or_default(world.query::<crate::components::WalkSpeed>().as_ref().and_then(|q| q.get(actor)))
                     * crate::limbs::locomotion_mult(world, actor); // VATS-LIMB-006
-                moves.push((actor, state, at, rotation, flight_target(at, threat_at), speed));
+                moves.push((actor, state, at, rotation, goal, speed));
             }
-            // Out of range, or either of them gone: the flight is over.
-            _ => done.push(actor),
+            None => done.push(actor),
         }
     }
     if !moves.is_empty() {
-        let stepped: Vec<(EntityId, FleeState, Vec3, Option<byroredux_core::math::Quat>, bool)> = {
-            let physics = world.try_resource::<byroredux_physics::PhysicsWorld>();
-            moves
-                .iter()
-                .map(|&(actor, mut state, at, rotation, target, speed)| {
+        let stepped: Vec<(EntityId, FleeState, Vec3, Option<byroredux_core::math::Quat>, bool)> = moves
+            .iter()
+            .map(|&(actor, mut state, at, rotation, target, speed)| match state.flight {
+                Flight::From(_) => {
+                    let physics = world.try_resource::<byroredux_physics::PhysicsWorld>();
                     let (position, turned, blocked) = step_toward_detailed(at, rotation, target, dt, speed, physics.as_deref());
                     let blocked = state.headway.held(blocked, position, speed, dt);
                     (actor, state, position, turned, blocked)
-                })
-                .collect()
-        };
+                }
+                // The way to a marker is a walk like Travel's, round the architecture; its own stall
+                // test says when it is held.
+                Flight::To(_) => {
+                    let step = cached_walk_step(world, actor, at, rotation, target, super::follow::FOLLOW_REPATH_THRESHOLD, dt, speed);
+                    (actor, state, step.position, step.rotation, step.blocked)
+                }
+            })
+            .collect();
         super::navmesh_path::apply_walk_step(
             world,
             stepped.iter().map(|&(actor, _, position, turned, _)| (actor, position, turned)),
@@ -197,6 +257,7 @@ fn run_flights(world: &World, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use byroredux_scripting::obscript_more::FleeRequest;
 
     #[test]
     fn the_flight_line_runs_directly_away_from_the_threat_on_the_ground_plane() {
@@ -222,7 +283,7 @@ mod tests {
             world.insert(threat, GlobalTransform::new(Vec3::new(-100.0, 0.0, 0.0), byroredux_core::math::Quat::IDENTITY, 1.0));
             let actor = world.spawn();
             world.insert(actor, Transform::from_translation(Vec3::ZERO));
-            world.insert(actor, FleeState { threat, blocked: 0.0, headway: Headway::default() });
+            world.insert(actor, FleeState { flight: Flight::From(threat), blocked: 0.0, headway: Headway::default() });
             (1..=50).find_map(|n| {
                 run_flights(&world, 0.1);
                 if pushed_back {
@@ -235,5 +296,33 @@ mod tests {
         let expected = Headway::STALL_SECS + CORNERED_SECS;
         assert!((expected - 0.05..expected + 0.35).contains(&ended), "cornered at {ended}s, expected about {expected}s");
         assert_eq!(flight_ends(false), None, "a flight that is getting away goes on");
+    }
+
+    /// #7704 — `ForceFlee <cell>, <marker>` walks the actor to the marker with no threat anywhere, and
+    /// the flight ends on arrival and frees the AI.
+    #[test]
+    fn a_flight_to_a_marker_walks_there_without_a_threat_and_ends_on_arrival() {
+        let mut world = World::new();
+        world.register::<Transform>();
+        world.register::<GlobalTransform>();
+        world.register::<FleeState>();
+        world.register::<AiSuspended>();
+        world.register::<byroredux_scripting::obscript_more::FleeRequest>();
+        world.register::<byroredux_scripting::AiCombatState>();
+        let marker = world.spawn();
+        world.insert(marker, GlobalTransform::new(Vec3::new(400.0, 0.0, 0.0), byroredux_core::math::Quat::IDENTITY, 1.0));
+        let actor = world.spawn();
+        world.insert(actor, Transform::from_translation(Vec3::ZERO));
+        world.insert(actor, GlobalTransform::new(Vec3::ZERO, byroredux_core::math::Quat::IDENTITY, 1.0));
+        world.insert(actor, FleeRequest { destination: Some(marker) });
+        flee_system(&world, 0.1);
+        assert_eq!(world.get::<FleeState>(actor).map(|s| s.flight), Some(Flight::To(marker)), "no threat is needed");
+        assert!(world.has::<AiSuspended>(actor), "the flight holds the AI");
+        let started = world.get::<Transform>(actor).unwrap().translation.x;
+        assert!(started > 0.0, "the first step is toward the marker, not away from anything");
+        // Standing on the marker ends it.
+        world.query_mut::<Transform>().unwrap().get_mut(actor).unwrap().translation = Vec3::new(400.0, 0.0, 0.0);
+        flee_system(&world, 0.1);
+        assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "arrived: the AI takes the actor back");
     }
 }

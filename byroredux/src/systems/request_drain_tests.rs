@@ -77,7 +77,7 @@ fn scripted_havok_impulse_system_takes_its_request() {
 
 #[test]
 fn flee_system_takes_its_request() {
-    drains("FleeRequest", FleeRequest, |w| super::flee::flee_system(w, 0.0));
+    drains("FleeRequest", FleeRequest::default(), |w| super::flee::flee_system(w, 0.0));
 }
 
 #[test]

@@ -495,7 +495,7 @@ step moves and none of them gets anywhere. It is measured from where the
 walker was, so a live target that moves off is not a stall; a walker that
 swings farther than that distance each way is not caught. A stall is counted
 before the clocks above start, so a walk held by the stall alone takes the
-grid at 3 s. A flight (`ForceFlee`) uses the same test for its cornered clock.
+grid at 3 s. A flight from a threat (`ForceFlee`) uses the same test for its cornered clock; a flight to a named marker walks `cached_walk_step` and reads its stall verdict (#7704).
 
 A walk that has
 switched stays on the grid until its `NavPath` is dropped (arrival, or

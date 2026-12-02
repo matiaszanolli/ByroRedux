@@ -308,10 +308,26 @@ fn push_flee_and_reset_inventory_hand_the_app_a_request() {
     assert!(is_done(&run(&world, 0x118a, &[ObScriptValue::Ref(OTHER), ObScriptValue::Num(3.0)], &c)));
     assert_eq!(world.get::<PushActorRequest>(other).map(|r| (r.from, r.force)), Some((actor, 3.0)));
     run(&world, 0x10f5, &[], &c);
-    assert!(world.has::<FleeRequest>(actor));
+    assert_eq!(world.get::<FleeRequest>(actor).map(|r| r.destination), Some(None), "the bare form flees from a threat");
     run(&world, 0x11ed, &[], &c);
     assert!(world.has::<ResetInventoryRequest>(actor));
     assert_eq!(run(&world, 0x118a, &refs(&[0x00FF_FFFF]), &c), Action::Declined, "an unloaded target");
+}
+
+/// #7704 — `ForceFlee <cell>, <marker>` carries its marker to the flight; a form whose marker is not
+/// resident (a bare cell, or a marker in a cell that is not loaded) declines instead of running as the
+/// bare command.
+#[test]
+fn force_flee_carries_its_marker_and_declines_a_destination_it_cannot_reach() {
+    let (world, actor, other, _) = world(GameKind::Fallout3NV);
+    let c = ctx(Some(ACTOR));
+    const CELL: u32 = 0x0001_0000;
+    assert!(is_done(&run(&world, 0x10f5, &refs(&[CELL, OTHER]), &c)));
+    assert_eq!(world.get::<FleeRequest>(actor).map(|r| r.destination), Some(Some(other)));
+    world.query_mut::<FleeRequest>().unwrap().remove(actor);
+    assert_eq!(run(&world, 0x10f5, &refs(&[CELL]), &c), Action::Declined, "a cell with no marker");
+    assert_eq!(run(&world, 0x10f5, &refs(&[CELL, 0x00FF_FFFF]), &c), Action::Declined, "a marker that is not loaded");
+    assert!(!world.has::<FleeRequest>(actor), "a declined form raises nothing");
 }
 
 #[test]

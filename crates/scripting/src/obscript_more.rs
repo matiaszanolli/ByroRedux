@@ -139,9 +139,14 @@ impl byroredux_core::ecs::storage::Component for PushActorRequest {
     type Storage = byroredux_core::ecs::sparse_set::SparseSetStorage<Self>;
 }
 
-/// `ForceFlee`: the actor looks for a threat and runs from it. `NOT_SAVED_BY_DESIGN`: one frame.
+/// `ForceFlee`: the bare command has the actor look for a threat and run from it; `ForceFlee <cell>,
+/// <marker>` names where to run to, which `destination` carries. `NOT_SAVED_BY_DESIGN`: one frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct FleeRequest;
+pub struct FleeRequest {
+    /// The reference the actor flees to (GECK: "until it reaches that reference"), whatever threat
+    /// there is; `None` for the bare form.
+    pub destination: Option<EntityId>,
+}
 
 impl byroredux_core::ecs::storage::Component for FleeRequest {
     type Storage = byroredux_core::ecs::sparse_set::SparseSetStorage<Self>;

@@ -1243,7 +1243,7 @@ mod tests {
             world.insert(actor, ActorVitals { health: 100 });
             world.insert_resource(crate::systems::PlayerEntity(Some(player)));
             world.resource_mut::<FactionRelations>().set_reaction(form(GUARDS), form(PLAYER_FACTION), CombatReaction::Enemy);
-            world.insert(actor, FleeRequest);
+            world.insert(actor, FleeRequest::default());
             (world, actor, player)
         };
         let run = |world: &World| super::super::flee::flee_system(world, 0.0);
@@ -1251,13 +1251,13 @@ mod tests {
         // Hostile faction, an Aggressive actor: the player is its enemy, so it runs from them.
         let (world, actor, player) = build(GUARDS, disposition(Aggression::Aggressive));
         run(&world);
-        assert_eq!(world.get::<super::super::flee::FleeState>(actor).map(|s| s.threat), Some(player));
+        assert_eq!(world.get::<super::super::flee::FleeState>(actor).and_then(|s| s.threat()), Some(player));
 
         // A Cowardly actor never attacks, but the player is still its enemy.
         let coward = ActorAiData { confidence: Confidence::Cowardly, ..disposition(Aggression::Aggressive) };
         let (world, actor, player) = build(GUARDS, coward);
         run(&world);
-        assert_eq!(world.get::<super::super::flee::FleeState>(actor).map(|s| s.threat), Some(player));
+        assert_eq!(world.get::<super::super::flee::FleeState>(actor).and_then(|s| s.threat()), Some(player));
 
         // A friendly player is nothing to run from: the request finds no threat and the actor stays.
         let (world, actor, _) = build(BANDITS, disposition(Aggression::Aggressive));
@@ -1672,7 +1672,7 @@ mod tests {
         let (world, victim, attacker) = bystanders(coward);
         assert_eq!(provoke(&world, victim, attacker), Provocation::Flees);
         assert!(world.get::<AiCombatState>(victim).is_none(), "a coward never engages");
-        assert_eq!(world.get::<super::super::flee::FleeState>(victim).map(|s| s.threat), Some(attacker));
+        assert_eq!(world.get::<super::super::flee::FleeState>(victim).and_then(|s| s.threat()), Some(attacker));
         assert!(world.has::<byroredux_scripting::AiSuspended>(victim), "the flight owns the actor");
         // And a second hit while it runs changes nothing: it is held out of the AI.
         assert_eq!(provoke(&world, victim, attacker), Provocation::Ignored);

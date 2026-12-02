@@ -117,17 +117,31 @@ fn cmd_118a(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], ct
     }
 }
 
-// GECK *ForceFlee*: "the actor analyzes its surroundings for potential threats, and flees if one is found".
-fn force_flee(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], ctx: &Context) -> Action {
-    match caller(world, ctx) {
-        Some((_, actor)) => {
-            if let Some(mut requests) = world.query_mut::<super::FleeRequest>() {
-                requests.insert(actor, super::FleeRequest);
+// GECK *ForceFlee [CellID] [ObjectRefID]*: bare, "the actor analyzes its surroundings for potential
+// threats, and flees if one is found"; with a CellID the actor "will flee until it reaches the specified
+// cell", with an ObjectRefID until it reaches that reference.
+//
+// The reference form runs when the reference is resident: the actor walks to it. A cell with no
+// resident reference to run to needs a cross-cell route out of the actor's cell that no flight has, so
+// that form declines (with its reason in the log) rather than run as the bare one, which flees from the
+// wrong place or not at all (#7704).
+fn force_flee(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], ctx: &Context) -> Action {
+    let Some((_, actor)) = caller(world, ctx) else { return Action::Declined };
+    let destination = if args.is_empty() {
+        None
+    } else {
+        match form_arg(args, 1).and_then(|marker| live(world, marker)) {
+            Some(marker) => Some(marker),
+            None => {
+                log::info!("ForceFlee {args:?}: no resident reference to run to; a flight to a cell needs a cross-cell route and is declined");
+                return Action::Declined;
             }
-            done("ForceFlee")
         }
-        None => Action::Declined,
+    };
+    if let Some(mut requests) = world.query_mut::<super::FleeRequest>() {
+        requests.insert(actor, super::FleeRequest { destination });
     }
+    done("ForceFlee")
 }
 
 // GECK *ResetInventory*: "all previously added, removed, or calculated objects will be lost".
