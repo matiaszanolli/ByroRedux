@@ -156,15 +156,19 @@ impl FundingPool {
     }
 }
 
-/// How a queued DDS is viewed and what its header says about alpha: the three facts
-/// `enqueue_dds_for_view` forwards to the reservation together.
-struct DdsView {
-    view_kind: TextureViewKind,
-    color_space: TextureColorSpace,
-    has_alpha: bool,
+/// View and source metadata forwarded to the slot reservation.
+pub(super) struct DdsView {
+    pub(super) view_kind: TextureViewKind,
+    pub(super) color_space: TextureColorSpace,
+    pub(super) has_alpha: bool,
+    pub(super) generation: u64,
 }
 
 impl TextureRegistry {
+    /// A provider whose archive generation moved while it was opening files.
+    /// Its full DDS uploads stay whole, and it cannot supply streamed promotions.
+    pub const UNSTABLE_SOURCE_GENERATION: u64 = u64::MAX;
+
     /// Load a DDS texture from raw bytes, or return a cached handle if already loaded.
     ///
     /// Both the initial upload and a cache hit bump the entry's
@@ -308,6 +312,21 @@ impl TextureRegistry {
         clamp_mode: u8,
         color_space: TextureColorSpace,
     ) -> Result<TextureHandle> {
+        self.enqueue_dds_from_generation(
+            device, path, dds_bytes, clamp_mode, color_space, self.source_generation(),
+        )
+    }
+
+    /// Queue bytes from a provider whose archive generation is fixed for its lifetime.
+    pub fn enqueue_dds_from_generation(
+        &mut self,
+        device: &ash::Device,
+        path: &str,
+        dds_bytes: Vec<u8>,
+        clamp_mode: u8,
+        color_space: TextureColorSpace,
+        generation: u64,
+    ) -> Result<TextureHandle> {
         let meta = crate::vulkan::dds::parse_dds_with_color_space(&dds_bytes, color_space)?;
         anyhow::ensure!(
             !meta.is_cubemap,
@@ -323,6 +342,7 @@ impl TextureRegistry {
                 view_kind: TextureViewKind::D2,
                 color_space,
                 has_alpha: crate::vulkan::dds::format_has_alpha(meta.format),
+                generation,
             },
         )
     }
@@ -348,6 +368,7 @@ impl TextureRegistry {
                 view_kind: TextureViewKind::Cube,
                 color_space: TextureColorSpace::Srgb,
                 has_alpha: crate::vulkan::dds::format_has_alpha(meta.format),
+                generation: self.source_generation(),
             },
         )
     }
@@ -360,15 +381,8 @@ impl TextureRegistry {
         clamp_mode: u8,
         view: DdsView,
     ) -> Result<TextureHandle> {
-        let DdsView { view_kind, color_space, has_alpha } = view;
-        let outcome = self.queue_or_hit_for_view(
-            path,
-            dds_bytes,
-            clamp_mode,
-            view_kind,
-            color_space,
-            has_alpha,
-        )?;
+        let view_kind = view.view_kind;
+        let outcome = self.queue_or_hit_for_view(path, dds_bytes, clamp_mode, view)?;
         // For a fresh enqueue, redirect the freshly-reserved descriptor to
         // the dimension-matched fallback (the checkerboard for 2D, the
         // engine-owned 1x1 cube for a cubemap, #6624). Any
@@ -431,9 +445,12 @@ impl TextureRegistry {
             path,
             dds_bytes,
             clamp_mode,
-            TextureViewKind::D2,
-            TextureColorSpace::Srgb,
-            false,
+            DdsView {
+                view_kind: TextureViewKind::D2,
+                color_space: TextureColorSpace::Srgb,
+                has_alpha: false,
+                generation: self.source_generation(),
+            },
         )
     }
 
@@ -447,10 +464,9 @@ impl TextureRegistry {
         path: &str,
         dds_bytes: Vec<u8>,
         clamp_mode: u8,
-        view_kind: TextureViewKind,
-        color_space: TextureColorSpace,
-        has_alpha: bool,
+        view: DdsView,
     ) -> Result<EnqueueOutcome> {
+        let DdsView { view_kind, color_space, has_alpha, generation } = view;
         let clamp_mode = clamp_mode.min(3);
         let normalized =
             texture_keyed_path_with_color_space(path, clamp_mode, view_kind, color_space);
@@ -502,7 +518,7 @@ impl TextureRegistry {
             color_space,
             path: path.to_string(),
             change: None,
-            generation: self.source_generation(),
+            generation,
         });
         Ok(EnqueueOutcome::Reserved(handle))
     }
@@ -616,11 +632,8 @@ impl TextureRegistry {
         self.stream_sources.insert(handle, source);
     }
 
-    /// #7169 — the counter the host moves whenever an archive is replaced on
-    /// disk (`asset_provider::archive_replacements`), read as each upload is
-    /// queued. A cell load's provider notices a replacement while it is built,
-    /// before it reads that cell's floors, so the value at queue time says
-    /// which files a floor's bytes came from.
+    /// Default generation for callers whose bytes have no retained archive provider.
+    /// Streamed floors pass their provider's snapshot to `enqueue_dds_from_generation`.
     pub fn set_source_generation_counter(&mut self, counter: &'static std::sync::atomic::AtomicU64) {
         self.generation_source = Some(counter);
     }
@@ -636,8 +649,7 @@ impl TextureRegistry {
     /// that file, so no texture mixes mips of two files (it can still demote,
     /// and is re-floored from the new file once released and loaded again),
     /// while one floored from the new file promotes as soon as the reads do
-    /// too. #7169: the stamp is the generation at queue time, not a count the
-    /// host advanced afterwards, which retired the first new floors too. A
+    /// too. The stamp comes from the provider that read the floor (#7380). A
     /// change drops the requests not yet taken (they were asked for under the
     /// old reads); reads in flight land on the textures they were read for.
     pub fn set_promotable_generation(&mut self, generation: u64) {
@@ -1652,6 +1664,7 @@ impl TextureRegistry {
             Some(payload_first)
         } else {
             (self.streaming
+                && upload.generation != Self::UNSTABLE_SOURCE_GENERATION
                 && upload.view_kind == TextureViewKind::D2
                 && !meta.is_cubemap
                 && meta.array_layers == 1

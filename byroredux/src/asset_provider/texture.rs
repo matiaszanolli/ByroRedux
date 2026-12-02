@@ -9,6 +9,8 @@ use byroredux_renderer::{TextureColorSpace, VulkanContext};
 pub(crate) struct TextureProvider {
     texture_archives: ArchiveSet,
     mesh_archives: ArchiveSet,
+    /// The archive generation this provider opened. An unstable build reads full textures.
+    archive_generation: Option<u64>,
     /// Prefix for this provider's texture-registry cache keys — never for
     /// archive lookups. The registry keys bindless slots by path alone, which
     /// is exact for one game per process; the Studio gallery keeps several
@@ -60,6 +62,7 @@ impl TextureProvider {
         Self {
             texture_archives: ArchiveSet::new(),
             mesh_archives: ArchiveSet::new(),
+            archive_generation: Some(super::archive_replacements()),
             registry_namespace: None,
             resolve_extract: ResolveExtractCounters::default(),
             prefetch: Default::default(),
@@ -183,7 +186,11 @@ impl TextureProvider {
     /// with the renderer's streaming switch on, and never for a namespaced
     /// (Studio) provider, whose registry keys are not archive keys.
     pub(crate) fn streams_floors(&self, registry_streaming: bool) -> bool {
-        registry_streaming && self.registry_namespace.is_none()
+        registry_streaming && self.registry_namespace.is_none() && self.archive_generation.is_some()
+    }
+
+    pub(crate) fn archive_generation(&self) -> Option<u64> {
+        self.archive_generation
     }
 
     /// The one archive a streamed texture's floor and promotions are read from: the last-listed
@@ -547,6 +554,16 @@ fn missing_archive_errors(
 
 /// Build a TextureProvider from CLI arguments.
 pub(crate) fn build_texture_provider(args: &[String]) -> TextureProvider {
+    let provider = open_texture_provider(args);
+    // An open can discover a replacement. Reopen against the updated archive cache.
+    // If the generation moves again, use full textures until a stable provider is built.
+    if provider.archive_generation().is_none() {
+        return open_texture_provider(args);
+    }
+    provider
+}
+
+fn open_texture_provider(args: &[String]) -> TextureProvider {
     let mut provider = TextureProvider::new();
     let mut mesh_requested = false;
     let mut textures_requested = false;
@@ -614,6 +631,8 @@ pub(crate) fn build_texture_provider(args: &[String]) -> TextureProvider {
     ) {
         log::error!("{err}");
     }
+    provider.archive_generation = provider.archive_generation
+        .filter(|&generation| generation == super::archive_replacements());
     provider
 }
 
@@ -862,12 +881,13 @@ fn resolve_texture_view_with_clamp(
                 clamp_mode,
             )
         } else {
-            ctx.texture_registry.enqueue_dds_with_clamp_and_color_space(
+            ctx.texture_registry.enqueue_dds_from_generation(
                 &ctx.device,
                 &registry_key,
                 dds_bytes,
                 clamp_mode,
                 color_space,
+                tex_provider.archive_generation().unwrap_or(byroredux_renderer::TextureRegistry::UNSTABLE_SOURCE_GENERATION),
             )
         };
         match queued {

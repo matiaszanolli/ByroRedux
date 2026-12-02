@@ -4,6 +4,7 @@
 //! lines.
 
 use super::*;
+use super::upload::DdsView;
 
 /// #4197 — one flush must never stage more than `budget` bytes in a single
 /// submit. The splitter keeps queue order, covers every upload exactly once,
@@ -388,9 +389,7 @@ fn cache_separates_2d_and_cubemap_views() {
             "shared.dds",
             vec![0; 128],
             3,
-            TextureViewKind::Cube,
-            TextureColorSpace::Srgb,
-            false,
+            DdsView { view_kind: TextureViewKind::Cube, color_space: TextureColorSpace::Srgb, has_alpha: false, generation: 0 },
         )
         .unwrap();
     assert!(matches!(outcome, EnqueueOutcome::Reserved(2)));
@@ -839,9 +838,7 @@ fn a_reserved_cube_slot_is_redirected_to_the_cube_fallback() {
             "textures/cubemaps/env.dds",
             vec![0u8; 64],
             3,
-            TextureViewKind::Cube,
-            TextureColorSpace::Srgb,
-            false,
+            DdsView { view_kind: TextureViewKind::Cube, color_space: TextureColorSpace::Srgb, has_alpha: false, generation: 0 },
         )
         .unwrap();
     assert!(matches!(outcome, EnqueueOutcome::Reserved(3)));
@@ -892,9 +889,7 @@ fn reserved_slots_retain_their_view_kind() {
             "textures/env.dds",
             vec![0u8; 64],
             3,
-            TextureViewKind::Cube,
-            TextureColorSpace::Srgb,
-            false,
+            DdsView { view_kind: TextureViewKind::Cube, color_space: TextureColorSpace::Srgb, has_alpha: false, generation: 0 },
         )
         .unwrap();
     assert_eq!(
@@ -2251,9 +2246,7 @@ fn a_reserved_slot_reports_alpha_before_any_flush() {
             "textures/a_n.dds",
             vec![0; 128],
             3,
-            TextureViewKind::D2,
-            TextureColorSpace::Linear,
-            true,
+            DdsView { view_kind: TextureViewKind::D2, color_space: TextureColorSpace::Linear, has_alpha: true, generation: 0 },
         )
         .unwrap()
     {
@@ -2265,9 +2258,7 @@ fn a_reserved_slot_reports_alpha_before_any_flush() {
             "textures/b_n.dds",
             vec![0; 128],
             3,
-            TextureViewKind::D2,
-            TextureColorSpace::Linear,
-            false,
+            DdsView { view_kind: TextureViewKind::D2, color_space: TextureColorSpace::Linear, has_alpha: false, generation: 0 },
         )
         .unwrap()
     {
@@ -2286,7 +2277,7 @@ fn a_reserved_slot_reports_alpha_before_any_flush() {
 fn both_enqueue_entry_points_pass_the_parsed_alpha_to_the_reservation() {
     let src = registry_production_text(include_str!("texture_registry/upload.rs"));
     for entry in [
-        "pub fn enqueue_dds_with_clamp_and_color_space(",
+        "pub fn enqueue_dds_from_generation(",
         "pub fn enqueue_cubemap_dds_with_clamp(",
     ] {
         let from = src.find(entry).unwrap_or_else(|| panic!("`{entry}` not found"));
@@ -2298,34 +2289,29 @@ fn both_enqueue_entry_points_pass_the_parsed_alpha_to_the_reservation() {
     }
 }
 
-/// #7167, #7169 — a floor promotes only while it was queued under the generation the host's
-/// promotion reads come from. The order a replacement really takes: a cell load's provider build
-/// moves the counter, that cell's floors (read from the new file) are queued, and only then does
-/// the streamer rebuild and the host move the promotable generation. The first floors from the
-/// new file must not be retired with the old ones (#7169, which the #7167 counter did), and a
-/// floor from the old file must stop promoting once the reads come from the new file (#7167).
+/// A retained exterior provider can queue a floor after a different provider notices an archive
+/// replacement. The floor must still carry the generation of its own provider (#7380).
 #[test]
 fn a_floor_promotes_only_under_the_generation_it_was_read_from() {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let wanted = HashMap::from([
         (0, residency::WantedMip { level: 0, case: WantedCase::Drawn, distance: 1.0 }),
         (1, residency::WantedMip { level: 0, case: WantedCase::Drawn, distance: 1.0 }),
+        (2, residency::WantedMip { level: 0, case: WantedCase::Drawn, distance: 1.0 }),
     ]);
     let mut reg = make_registry_for_overflow_test(64, 0);
     reg.set_source_generation_counter(&COUNTER);
-    reg.textures.push(streamable_entry(7, 2));
-    reg.textures.push(streamable_entry(7, 2));
-    // What enqueue records for a floor: the counter's value as it is queued.
-    let floor = |reg: &TextureRegistry, handle| PendingDdsUpload {
-        handle,
-        dds_bytes: bc1_dds_from_level(2),
-        staged_bytes: 0,
-        clamp_mode: 0,
-        view_kind: TextureViewKind::D2,
-        color_space: TextureColorSpace::Srgb,
-        path: format!("textures\\t{handle}.dds"),
-        change: None,
-        generation: reg.source_generation(),
+    let queue_floor = |reg: &mut TextureRegistry, path, provider_generation| {
+        let handle = reg.queue_or_hit_for_view(path, bc1_dds_from_level(2), 0, DdsView {
+            view_kind: TextureViewKind::D2,
+            color_space: TextureColorSpace::Srgb,
+            has_alpha: false,
+            generation: provider_generation,
+        }).unwrap().handle();
+        let queued = std::mem::take(&mut reg.pending_dds_uploads);
+        assert_eq!(queued[0].generation, provider_generation);
+        reg.textures[handle as usize] = streamable_entry(7, 2);
+        reg.record_floor_sources(&queued, vec![(handle, false, 0, 128)]);
     };
     let requested = |reg: &mut TextureRegistry, frame| {
         reg.current_frame_id = frame;
@@ -2337,15 +2323,16 @@ fn a_floor_promotes_only_under_the_generation_it_was_read_from() {
         handles.sort_unstable();
         handles
     };
-    let old = [floor(&reg, 0)];
-    reg.record_floor_sources(&old, vec![(0, false, 0, 128)]);
+    let exterior_generation = reg.source_generation();
+    queue_floor(&mut reg, "textures/before_replacement.dds", exterior_generation);
     assert_eq!(requested(&mut reg, 10), [0], "a floor promotes under the reads it was floored with");
-    // A cell load's provider build notices a replaced archive, then floors that cell's texture.
+    // Another provider notices a replacement. The exterior worker still reads the old archive.
     COUNTER.store(1, std::sync::atomic::Ordering::Relaxed);
-    let new = [floor(&reg, 1)];
-    reg.record_floor_sources(&new, vec![(1, false, 0, 128)]);
-    assert_eq!(requested(&mut reg, 11), [0], "until the reads move, only the old floor promotes");
+    queue_floor(&mut reg, "textures/retained_provider.dds", exterior_generation);
+    let new_generation = reg.source_generation();
+    queue_floor(&mut reg, "textures/rebuilt_provider.dds", new_generation);
+    assert_eq!(requested(&mut reg, 11), [0, 1], "the old provider may promote both old floors");
     // The streamer rebuilds; its reads now come from the new file.
     reg.set_promotable_generation(1);
-    assert_eq!(requested(&mut reg, 12), [1], "the new floor promotes, the old one keeps its levels");
+    assert_eq!(requested(&mut reg, 12), [2], "only the new provider's floor may promote");
 }

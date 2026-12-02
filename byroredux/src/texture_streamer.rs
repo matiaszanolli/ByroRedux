@@ -51,7 +51,7 @@ pub(crate) struct TextureStreamer {
     pub(crate) last_wanted: WantedStats,
     /// PRD §8 settle time.
     settle: SettleClock,
-    /// [`crate::asset_provider::archive_replacements`] when `provider` was built (#7144).
+    /// Last observed archive generation, used to decide when to rebuild the provider.
     archive_generation: u64,
 }
 
@@ -131,6 +131,8 @@ impl SettleClock {
 
 impl TextureStreamer {
     pub(crate) fn new(provider: TextureProvider) -> Option<Self> {
+        let archive_generation = provider.archive_generation()
+            .unwrap_or_else(crate::asset_provider::archive_replacements);
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(2)
             .thread_name(|i| format!("texture-stream-{i}"))
@@ -147,7 +149,7 @@ impl TextureStreamer {
             wanted: FxHashMap::default(),
             last_wanted: WantedStats::default(),
             settle: SettleClock::default(),
-            archive_generation: crate::asset_provider::archive_replacements(),
+            archive_generation,
         })
     }
 
@@ -161,12 +163,16 @@ impl TextureStreamer {
     /// argument rather than read here so a test can drive the rule without the process-wide
     /// counter other tests move (#7164).
     pub(crate) fn refresh_provider(&mut self, generation: u64, build: impl FnOnce() -> TextureProvider) -> bool {
-        if generation == self.archive_generation {
+        if generation == self.archive_generation && self.provider.archive_generation().is_some() {
             return false;
         }
         self.provider = Arc::new(build());
         self.archive_generation = generation;
         true
+    }
+
+    pub(crate) fn provider_generation(&self) -> Option<u64> {
+        self.provider.archive_generation()
     }
 
     /// Advance the settle clock after this frame's reads and flush.

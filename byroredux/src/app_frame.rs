@@ -96,13 +96,15 @@ fn push_texture_streaming(
              textures floored from the old file keep the levels they hold"
         );
     }
-    // #7167, #7169 — floors are stamped with the archive generation they were queued under, and
-    // only those floored under the generation the streamer now reads from promote: a texture
-    // floored from a replaced file never mixes in the new one's mips, and one floored from the
-    // new file (by the cell load that noticed the replacement) promotes as soon as the reads do.
+    // #7380 — compare the generation of the floor's provider with the generation of the
+    // streamer's provider. A replacement discovered during that rebuild can move the counter.
+    // No floor is recorded while a provider has an unstable archive snapshot.
+    let promotable_generation = streamer.as_ref().map_or(Some(generation), |streamer| streamer.provider_generation());
     ctx.texture_registry
         .set_source_generation_counter(crate::asset_provider::archive_replacement_counter());
-    ctx.texture_registry.set_promotable_generation(generation);
+    ctx.texture_registry.set_promotable_generation(
+        promotable_generation.unwrap_or(byroredux_renderer::TextureRegistry::UNSTABLE_SOURCE_GENERATION),
+    );
     let budget_override_mib =
         crate::setting_number(world, byroredux_debug_ui::TEXTURE_BUDGET_MIB_SETTING_ID, 0.0)
             .max(0.0) as u64;
