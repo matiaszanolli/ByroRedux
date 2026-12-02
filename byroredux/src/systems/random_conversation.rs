@@ -676,17 +676,14 @@ fn conversation_hold_inner(world: &World, dt: f32, walk_enabled: bool, stuck_sec
     }
 
     // Pass 2 — apply.
-    if let Some(mut transforms) = world.query_mut::<Transform>() {
-        for (initiator, _, step) in &steps {
-            if let HoldStep::Walk { new_pos, rotation } = step
-                && let Some(t) = transforms.get_mut(*initiator) {
-                    t.translation = *new_pos;
-                    if let Some(rotation) = rotation {
-                        t.rotation = *rotation;
-                    }
-                }
-        }
-    }
+    // #7701 — the shared step write, not a private Transform loop (the #6364 guard pins it).
+    super::navmesh_path::apply_walk_step(
+        world,
+        steps.iter().filter_map(|(initiator, _, step)| match step {
+            HoldStep::Walk { new_pos, rotation } => Some((*initiator, *new_pos, *rotation)),
+            _ => None,
+        }),
+    );
     // The partner stops and turns to face the initiator while it is held.
     let faces: Vec<(EntityId, f32, f32)> = steps
         .iter()

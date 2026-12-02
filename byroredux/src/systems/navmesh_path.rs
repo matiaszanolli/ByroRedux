@@ -1094,6 +1094,27 @@ mod tests {
         }
     }
 
+    /// #7701 — the two single-actor movers that do use the `NavPath` cache through `cached_walk_step` (the
+    /// force-greet approach and the random-conversation walk) apply their step through [`apply_walk_step`] too:
+    /// neither is in the two lists above, and each had re-spelled the translation + facing write. The
+    /// conversation hold's partner-turn is a rotation-only write of a different actor, so the scan names the
+    /// walk write itself rather than every `Transform` loop.
+    #[test]
+    fn cached_single_actor_movers_share_apply_walk_step() {
+        let production = byroredux_core::source_scan::production_text_or_whole;
+        for (label, src) in [
+            ("forcegreet.rs", include_str!("forcegreet.rs")),
+            ("random_conversation.rs", include_str!("random_conversation.rs")),
+        ] {
+            let src = production(src);
+            assert!(
+                !src.contains("t.translation = *new_pos"),
+                "{label} writes its own walk-step Transform loop again instead of `apply_walk_step`"
+            );
+            assert!(src.contains("apply_walk_step("), "{label} must apply its step through `apply_walk_step`");
+        }
+    }
+
     // ── Phase 2 — cross-tile geometric join (#3802) ───────────────────
 
     #[test]

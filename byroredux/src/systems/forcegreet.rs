@@ -383,17 +383,14 @@ fn forcegreet_system_inner(
     let mut opened: Vec<EntityId> = Vec::new();
     // #7693 — the greeters that actually greeted (a refusing carrier did not).
     let mut greeted: Vec<EntityId> = Vec::new();
-    if let Some(mut transforms) = world.query_mut::<Transform>() {
-        for (npc, step) in &steps {
-            if let Step::Walk { new_pos, rotation } = step
-                && let Some(t) = transforms.get_mut(*npc) {
-                    t.translation = *new_pos;
-                    if let Some(rotation) = rotation {
-                        t.rotation = *rotation;
-                    }
-                }
-        }
-    }
+    // #7701 — the shared step write, not a private Transform loop (the #6364 guard pins it).
+    super::navmesh_path::apply_walk_step(
+        world,
+        steps.iter().filter_map(|(npc, step)| match step {
+            Step::Walk { new_pos, rotation } => Some((*npc, *new_pos, *rotation)),
+            _ => None,
+        }),
+    );
     for (npc, step) in &steps {
         match step {
             Step::Refuses => opened.push(*npc), // consume below
