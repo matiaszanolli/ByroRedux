@@ -47,6 +47,7 @@ pub mod soun;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod tree;
+mod vats_camera;
 pub mod weather;
 pub mod reflection;
 pub mod weather_settings;
@@ -135,6 +136,7 @@ pub use misc::{
 };
 pub use script::{parse_scpt, ScriptLocalVar, ScriptRecord, ScriptRef, ScriptType};
 pub use tree::{parse_tree, TreeRecord};
+pub use vats_camera::{CameraPathRecord, CameraShotData, CameraShotRecord};
 pub use weather::{parse_wthr, OblivionHdrLighting, SkyColor, WeatherRecord};
 pub use reflection::{parse_bgs_reflection, BgsReflection, ReflectionClass, ReflectionField};
 pub use weather_settings::{parse_wths, WeatherSettingsRecord};

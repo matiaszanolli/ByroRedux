@@ -1,0 +1,137 @@
+# VATS runtime
+
+[VATS and Action Points PRD](../prd/vats.md) · Parent [#6350](https://github.com/matiaszanolli/ByroRedux/issues/6350) · Phase 0 [#6644](https://github.com/matiaszanolli/ByroRedux/issues/6644)
+
+## Ownership and frame flow
+
+CHARAL selects a VATS profile at load time and overlays the winning GMSTs.
+The profile supplies tuning to the binary. The parser and translation layer
+resolve weapon costs and limb tables before runtime use. The
+[FO3/FNV ruleset](charal-fnv-fo3-ruleset.md#vats-tuning-action-points-regen-and-the-radiation-gauge--built-6350)
+records which settings came from the masters and which are fallback defaults.
+The [FO4 ruleset](charal-fo4-ruleset.md#action-points--locked) owns its AP pool.
+
+The Early VATS system enters target select after the input bindings have been
+refreshed. The runtime publishes the world time scale and gates ordinary
+player actions. The stable script values are 0 (none), 1 (target select), 2
+(menu mode), 3 (scan mode), and 4 (playback). Target select freezes the FO3/FNV
+world. The Fallout 4 profile is responsible for its selection scale. Mode,
+target and queue identities are tied to the current world. A cell change,
+player death or live load drops that session state. The save design stores
+the die sequence separately from the transient targeting state.
+
+The scan gathers living actors in range, resolves their limb tables, and
+prices each part from its authored node, weapon and skill data, and cover.
+Parts that share a limb-condition value use one row. ByroRedux picks the
+part with the highest current chance, with ties in authored order, and
+keeps one repeat count for the group. The current cover estimator uses
+three rays. Phase 1 owns the projected,
+unoccluded share and the remaining reach and pricing rules. An unresolved
+limb table falls back to a single Body row. The runtime scan and queue are the
+source for both the console and the installed menu.
+
+A queue action reserves AP. Confirm rechecks the pool and spends the
+reservation once. Canceling before confirm drops the reservation. Phase 3
+moves resolution from immediate execution to the individual landings of a
+playback sequence. The runtime owns the queue, rolls, weapon animation
+requests, and the per-action context used to evaluate camera conditions.
+
+The combat funnel owns part-strike consequences. VATS supplies the struck
+part and its health-damage multiplier. The funnel applies defenses and holds
+the limb-condition and dismemberment state used by scripts and saves. It
+will also own limb-condition loss after the Phase 0 damage rule is verified.
+Movement, ranged spread, and melee damage read crippled conditions through
+the shared limb effects model.
+
+The MenuXml host owns the installed FO3/FNV document and input. The existing
+screen-space marker follows the selected part's projected anchor.
+VATS-UI-004 assigns the shared body-part highlight to the binary's
+render-data collection and the renderer's scene/overlay pass. A selected
+actor and part identify the geometry to highlight. The VATS menu and
+`HighlightBodyPart` will publish through that same state. Fallout 4 uses
+its Scaleform menu adapter.
+
+Phase 3 owns playback time and the camera. The plugin reader decodes
+`CPTH` paths and `CAMS` shots. The runtime evaluates paths in authored
+order and takes the first deepest matching branch. It gives the active
+shot's time multipliers to the simulation and advances camera and menu
+timing on `VatsClock`. A path with no usable shot takes the first-person
+fallback specified by the PRD, subject to the vanilla check below.
+
+## Runtime status
+
+| Mechanism | Implemented | Remaining |
+|---|---|---|
+| Tuning and AP | FO3/FNV profiles, merged GMSTs, player AP pool and regen, player damage scaling in the combat funnel | #6645 owns measured regen units, default weapon pricing and reload. VATS-AP-005 waits on a combat critical-hit system. |
+| Scan and to-hit | BPTD, weapon AP override, equipped weapon skill, aim nodes, limb groups and three-ray cover | #6645 owns the vanilla-pinned chance chain, projected cover and melee. #6403 tracks the empty ground-truth fixture. |
+| Mode and queue | Target select, AP reservation, confirm and cancel, death/cell/load exits, save refusal during active VATS | #6645 owns the saved die sequence and script/scan integration. |
+| Limb routing | Per-shot `HitParts` metadata, per-part health damage, limb reporting, crippled movement/spread/melee and saved dismemberment record | #6646 owns limb-condition damage and healing parity, VATS and ordinary hit routing, and A4. |
+| Playback and camera | Queued shots roll on confirm. `VatsClock` publishes unscaled time. The plugin reader decodes FO3/FNV/FO4 CAMS and CPTH. | #6647 owns per-attack playback, animations, path selection, camera and script context. |
+| Menu | FO3/FNV installed MenuXml feed, input delegation, screen-space part marker and A6 gate | #6648 owns the shared rendered and scripted body-part highlight. #6650 owns the FO4 Scaleform leg. |
+| Perks | Hook 8 composes scan hit chance. The queue adds Concentrated Fire for repeat shots on one limb group. Hooks 39 and 40 compose the player's AP regen rate and queued attack cost. | #6649 owns vanilla confirmation of grouped repeats and the incoming-limb hook. |
+| Fallout 4 | The plugin reader decodes the race's body-part link and the part's limb-condition AVIF. The ruleset describes the AP pool. | #6650 owns runtime limb seeding and lookup, selection scale, chance, regen, Scaleform, and playback parity. VATS-FO4-006 waits on the combat critical-hit system. |
+
+The New Vegas master stores Math Wrath (PERK `00135EC3`) as Multiply
+0.9 on hook 40. Its description applies the reduction to VATS AP costs.
+Nerves of Steel (PERK `000E2C49`) uses Multiply 1.2 on hook 39 and
+describes faster AP recovery. The hooks compose the per-attack cost and
+the normalized AP rate. The base New Vegas regen unit still needs a
+vanilla timing measurement.
+
+### Tuning readers and ownership
+
+| Fields | Reader or phase |
+|---|---|
+| `ap.restore_rate`, `ap.restore_rate_per_frame` | AP regen through `ap_regen_per_second`. FNV units are pending a vanilla timer measurement. |
+| `ap.attack_pistol` | Current fallback in `resolve_weapon`. |
+| `ap.attack_rifle`, `ap.attack_one_hand_melee`, `ap.attack_two_hand_melee`, `ap.attack_unarmed`, `ap.attack_grenade`, `ap.attack_mine`, `ap.attack_launcher`, `ap.attack_handle`, `ap.reload` | Phase 1 weapon defaults and reload pricing. |
+| `ap.heal`, `ap.power_attack_mult`, `ap.vats_melee_mult` | Outside the priced action set in this delivery sequence. |
+| `hit_chance_mult`, `max_chance`, `distance_factor`, `skill_factor`, `max_engage_distance`, `screen_percent_factor`, `concentrated_fire_bonus` | Scan, to-hit and queue pricing. |
+| `melee_max_distance`, `melee_reach_mult` | Phase 1 reach. |
+| `player_damage_mult` | Incoming player weapon damage in the combat funnel while VATS is active. |
+| `critical_chance_bonus` | Deferred with VATS-AP-005 and VATS-FO4-006. |
+| `shot_burst_time`, `shot_long_burst_time`, `playback_delay` | Phase 3. The delay reader depends on the vanilla finding. |
+| `spread_mult`, `stealth_mult`, `automatic_melee_damage_mult`, `damage_to_weapon_mult`, `destructible_mult`, `melee_warp_distance_mult`, `h2h_warp_distance_mult`, `paralyze_palm_chance`, `stranger_odds`, `stranger_max_hp`, `stranger_distance`, `range_spread_max`, `range_spread_uncertainty` | Outside the delivered VATS phases. Scripted destructible eligibility is tracked separately under VATS-SCR-003. |
+
+## Vanilla captures
+
+Use the vanilla executable and official base master, with a separate test save
+and no gameplay overrides. Record the game build, cell and target reference,
+player and target positions in game units, relevant skill or Agility, both
+weapons, targeted part, arm condition, and cover. Capture the displayed
+integer percentage before queueing. For Concentrated Fire record the
+percentage after each queue action. Keep the evidence location with the row
+so a later formula change can be checked against the same capture.
+
+| Game | Fixture | First comparisons | Recorded percentages |
+|---|---|---|---|
+| Fallout: New Vegas | `GSProspectorSaloonInterior`, an unobstructed living humanoid | 10mm torso at fixed range, two Guns values, alternate weapon, half cover, and crippled shooting arm | Pending |
+| Fallout 3 | `MegatonMoriartysSaloon`, an unobstructed living humanoid | 10mm torso at fixed range, two Small Guns values, alternate weapon, half cover, and crippled shooting arm | Pending |
+| Fallout 4 | Dugout Inn, `DmndDugoutInn01` (CELL `00001E5D`), Vadim Bobrov (ACHR `00002EFD`, base NPC_ `00002EFC`) | Repeat the distance and cover sweep. Record the equipped weapon's accuracy inputs and AP-refill timings at two Agility values. | Pending |
+
+The Fallout 4 fixture is the A7 target. Its cell and actor placement resolve
+in the installed `Fallout4.esm` through `dump_cell_refs`. The acceptance
+run requires a living Vadim with separately reported race-linked limb parts
+and the selection time scale published by `vats.status`.
+
+### Verification still required
+
+| Requirement | Vanilla observation |
+|---|---|
+| VATS-TOHIT-003 | At the same range and skill, compare the player's 10mm and minigun. Then keep the player's weapon fixed and swap the target's held weapon. Record the ordinary body part and held-weapon percentages. |
+| VATS-TOHIT-004 / 006 | Compare an open part and that same part half behind cover. Repeat with a crippled and a healthy shooting arm. |
+| VATS-TOHIT-005 | Record the farthest valid FNV targeting distance with bare hands. |
+| VATS-AP-001 / 002 | Use one weapon with no AP override per animation class. Time full refill from empty in FNV at a recorded maximum AP. |
+| VATS-LIMB-004 / 005 / 007 | Measure known single-hit damage and pre/post limb condition in and out of VATS. Partially restore a crippled limb and record both the displayed and actor-value condition. The fill-in sheet is [vats-limb-captures.md](vats-limb-captures.md). |
+| VATS-PERK-001 | Queue repeat attacks on two body parts sharing a limb condition with Concentrated Fire unlocked. |
+| VATS-UI-004 | Capture the visual treatment of a hovered part in FNV. |
+| VATS-PLAY-007 / 009 | Record the no-shot camera fallback and compare attack spacing while changing `fVATSPlaybackDelay`. |
+| VATS-MODE-001 / 002 / 004 | Repeat the same encounter after load, attempt quicksave during target select and during playback, and log the vanilla script's mode value across transitions. |
+| VATS-FO4-002 / 003 / 004 | Measure selection time scale, capture the hit chance sweep and time AP refill at two Agility values. |
+| VATS-FO4-005 / 006 | Compare accuracy inputs with controlled weapon records and separately capture the critical meter before and after one VATS hit for the deferred critical system. |
+
+Bethesda's Starfield targeting guide describes on-foot reticle aiming and
+explicitly says enemy NPC body parts cannot be individually targeted.
+Targeting Control Systems selects ship systems. Starfield has no
+character VATS under the PRD's definition.
+[Bethesda Support, How do I target things in Starfield?](https://help.bethesda.net/app/answers/detail/a_id/61115/~/how-do-i-target-things-in-starfield%3F)

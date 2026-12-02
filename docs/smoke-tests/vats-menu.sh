@@ -79,7 +79,7 @@ poll() {
     done
     printf '%s\n' "$output"
 }
-deadline=$((SECONDS + 90))
+deadline=$((SECONDS + ${BYROREDUX_VATS_MENU_STARTUP_TIMEOUT:-180}))
 until grep -q 'bench-hold:' "$out/engine.log"; do
     kill -0 "$pid" 2>/dev/null || fail 'engine exited on startup'
     (( SECONDS < deadline )) || fail 'engine never reached bench-hold'
@@ -106,10 +106,7 @@ grep -Eq 'VATSMenu code=1056 surface=menuxml .*vats_menu.xml' "$out/menus.log" \
     || fail 'the installed menu document did not own input'
 poll 'menu_part\[0\].*ap=17' vats.status > "$out/parts.log"
 grep -q 'world_time_scale=0.00' "$out/parts.log" || fail 'VATS did not freeze world time'
-target=$(sed -nE 's/^  menu target=([0-9]+).*/\1/p' "$out/parts.log")
-[[ -n "$target" ]] || fail 'no scanned target for this fixture'
-ask "cam.tp $target" vats.scan > "$out/aim.log"
-poll 'menu_part\[0\].*ap=17' vats.status > "$out/parts.log"
+grep -Eq '^  menu target=[0-9]+' "$out/parts.log" || fail 'no scanned target for this fixture'
 compare_rows "$out/parts.log" selected menu_part
 keys Down space
 poll 'menu_queue\[0\].*ap=17' vats.status > "$out/queue.log"

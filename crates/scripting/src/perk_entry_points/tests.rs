@@ -1087,7 +1087,7 @@ mod catalog {
             HookState::Pending { id } => id,
             other => panic!("{index}: {other:?}"),
         };
-        assert_eq!(pending(PerkEntryPointDialect::Fallout3NV, 39), "PERK-HOOK-005");
+        assert_eq!(pending(PerkEntryPointDialect::Fallout3NV, 3), "PERK-HOOK-005");
         assert_eq!(pending(PerkEntryPointDialect::Fallout4, fo4::ACTIVATE), "PERK-HOOK-007");
         assert_eq!(pending(PerkEntryPointDialect::Skyrim, 51), "PERK-HOOK-009");
         for (dialect, index) in [(PerkEntryPointDialect::Fallout3NV, fnv::ACTIVATE), (PerkEntryPointDialect::Skyrim, skyrim::ACTIVATE)] {
@@ -1097,6 +1097,20 @@ mod catalog {
             assert_eq!(row.subjects, Some(&["Target"][..]));
         }
         assert_eq!(HookState::Pending { id: "X" }.report(), "pending: X");
+    }
+
+    #[test]
+    fn action_point_hooks_are_consumed_with_a_weapon_subject() {
+        for (calculation, index) in [
+            (PerkCalculation::ActionPointRegen, fnv::ACTION_POINT_REGEN),
+            (PerkCalculation::VatsActionPointCost, fnv::ACTION_POINT_COST),
+        ] {
+            let dialect = PerkEntryPointDialect::Fallout3NV;
+            assert_eq!(calculation.hook(dialect), Some(index));
+            let row = hook(dialect, index).unwrap();
+            assert!(matches!(row.state, HookState::Consumed { .. }));
+            assert_eq!(row.subjects, Some(&["Weapon"][..]));
+        }
     }
 
     /// FO3/FNV tab subjects are xEdit's `epc*` classes: Calculate Weapon Damage runs on the weapon and the target.

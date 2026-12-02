@@ -633,41 +633,24 @@ mod tests {
     /// order is unpinned. The captures are an acceptance item of #6350 (the
     /// VATS runtime umbrella), scheduled as #6644 (captures) and #6645 (the numbers).
     #[test]
-    #[ignore = "ground-truth captures pending (acceptance item of #6350): record the scenarios below in vanilla FNV, then fill GROUND_TRUTH and remove this attribute"]
+    #[ignore = "vanilla FNV and FO3 captures pending (#6644, #6645)"]
     fn to_hit_chance_matches_recorded_in_game_percentages() {
-        /// (label, input, displayed percentage as recorded by hand).
-        const GROUND_TRUTH: &[(&str, VatsHitInput, f32)] = &[
-            // (
-            //     "10mm pistol, torso, 512 units, Guns 50, full visibility",
-            //     VatsHitInput {
-            //         weapon_base_to_hit: 15.0,
-            //         part_to_hit: 100.0,
-            //         distance: 512.0,
-            //         skill: 50.0,
-            //         screen_percent: 1.0,
-            //         concentrated_shot: 1,
-            //     },
-            //     0.0, // ← replace with the in-game display
-            // ),
-        ];
-        let model = VatsModel::FALLOUT_NV.with_gmst(|name| {
-            // Fill from the load order's GMSTs when capturing; vanilla
-            // values equal the compiled defaults, so `|_| None` is
-            // correct for a clean vanilla run.
-            let _ = name;
-            None
-        });
-        for (label, input, recorded) in GROUND_TRUTH {
-            let computed = model.to_hit_chance(*input);
-            // The in-game display is integer percent.
-            assert!(
-                (computed - recorded).abs() <= 1.0,
-                "{label}: computed {computed:.1} vs recorded {recorded}"
-            );
+        /// (label, input, displayed integer percentage).
+        type Capture = (&'static str, VatsHitInput, u8);
+        const FALLOUT3: &[Capture] = &[];
+        const FALLOUT_NV: &[Capture] = &[];
+        for (game, model, captures) in [
+            ("Fallout 3", VatsModel::FALLOUT3, FALLOUT3),
+            ("Fallout: New Vegas", VatsModel::FALLOUT_NV, FALLOUT_NV),
+        ] {
+            assert!(!captures.is_empty(), "record at least one capture for {game}");
+            for &(label, input, recorded) in captures {
+                let computed = model.to_hit_chance(input);
+                assert!(
+                    (computed - f32::from(recorded)).abs() <= 1.0,
+                    "{game}, {label}: computed {computed:.1} vs recorded {recorded}"
+                );
+            }
         }
-        assert!(
-            !GROUND_TRUTH.is_empty(),
-            "fill GROUND_TRUTH before enabling this test"
-        );
     }
 }

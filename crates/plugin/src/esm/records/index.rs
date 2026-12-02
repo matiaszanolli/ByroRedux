@@ -7,6 +7,7 @@
 
 use super::super::cell::EsmCellIndex;
 use super::super::reader::GameKind;
+use super::vats_camera::{CameraPathRecord, CameraShotRecord};
 use super::{
     ActiRecord, ArmaRecord, AvifRecord, BptdRecord, ChalRecord, ClassRecord, ClimateRecord, CobjRecord,
     ContainerRecord, CstyRecord, DialRecord, DlbrRecord, CndfRecord, EqupRecord, KywdRecord, EcznRecord, EfshRecord, EnchRecord,
@@ -672,9 +673,9 @@ pub struct EsmIndex {
     /// Starfield-era). See [`EsmIndex::sound_echoes`] (#2636).
     pub audio_occlusion_primitives: HashMap<u32, MinimalEsmRecord>,
     /// `CAMS` camera shot.
-    pub camera_shots: HashMap<u32, MinimalEsmRecord>,
+    pub camera_shots: HashMap<u32, CameraShotRecord>,
     /// `CPTH` camera path.
-    pub camera_paths: HashMap<u32, MinimalEsmRecord>,
+    pub camera_paths: HashMap<u32, CameraPathRecord>,
     /// `DOBJ` default object.
     pub default_objects: HashMap<u32, MinimalEsmRecord>,
     /// `MICN` menu icon.

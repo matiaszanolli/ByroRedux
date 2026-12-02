@@ -42,7 +42,7 @@ use super::derived::DerivedScope;
 use super::ruleset::CharacterRuleset;
 use crate::ecs::components::ActorValues;
 use crate::ecs::resource::Resource;
-use crate::ecs::world::World;
+use crate::ecs::{EntityId, World};
 
 /// Fixed regen tick — 60 Hz. Matches `crates/physics::PHYSICS_DT`, the only
 /// other fixed-timestep precedent in the engine.
@@ -256,6 +256,16 @@ pub struct ActionPointsRegen {
 ///
 /// Also a no-op if less than one 60 Hz tick has elapsed.
 pub fn pool_regen_tick_system(world: &World, frame_dt: f32) {
+    pool_regen_tick_with_player_ap_rate(world, frame_dt, |_| None);
+}
+
+/// Advance the shared fixed-step pool clock. The host may adjust the
+/// player's AP rate before the actor-value write guard is acquired.
+pub fn pool_regen_tick_with_player_ap_rate(
+    world: &World,
+    frame_dt: f32,
+    player_ap_rate: impl FnOnce(f32) -> Option<(EntityId, f32)>,
+) {
     let Some(config_guard) = world.try_resource::<PoolRegenConfig>() else {
         return;
     };
@@ -288,6 +298,7 @@ pub fn pool_regen_tick_system(world: &World, frame_dt: f32) {
         return;
     }
     let elapsed = ticks as f32 * POOL_REGEN_DT;
+    let player_ap_rate = config.action_points.and_then(|ap| player_ap_rate(ap.per_second));
 
     // #3483 — optional, not a gate. `None` disables only the scoped-max
     // lookup below, which already has a `base_max` fallback for the
@@ -318,7 +329,10 @@ pub fn pool_regen_tick_system(world: &World, frame_dt: f32) {
         // free, matching vanilla.
         if let Some(ap) = config.action_points
             && avs.get(ap.avif).is_some() {
-                avs.restore(ap.avif, ap.per_second * elapsed);
+                let rate = player_ap_rate
+                    .filter(|&(player, _)| player == entity)
+                    .map_or(ap.per_second, |(_, rate)| rate);
+                avs.restore(ap.avif, rate * elapsed);
             }
         if let (Some((magicka, base_max)), Some(rates)) = (
             config.magicka_avif.and_then(|id| avs.get(id).map(|av| (id, av.undamaged()))),

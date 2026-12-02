@@ -11,6 +11,7 @@
 //! while decoding inventory economics and apparatus quality per game.
 
 use super::*;
+use super::vats_camera::{parse_cams, parse_cpth};
 
 /// Handles one of this domain's labels; the caller has already
 /// verified `label` is one of them.
@@ -67,14 +68,10 @@ pub(super) fn dispatch_misc_stub_group(
                 .insert(fid, parse_minimal_esm_record(fid, subs));
         })?,
         b"CAMS" => extract_records(reader, end, b"CAMS", &mut |fid, subs| {
-            index
-                .camera_shots
-                .insert(fid, parse_minimal_esm_record(fid, subs));
+            index.camera_shots.insert(fid, parse_cams(fid, subs, &remap));
         })?,
         b"CPTH" => extract_records(reader, end, b"CPTH", &mut |fid, subs| {
-            index
-                .camera_paths
-                .insert(fid, parse_minimal_esm_record(fid, subs));
+            index.camera_paths.insert(fid, parse_cpth(fid, subs, &remap));
         })?,
         b"DOBJ" => extract_records(reader, end, b"DOBJ", &mut |fid, subs| {
             // `DNAM` is a run of (4-char code, FormID) pairs; `CMPX` is the Complex Scene Object.

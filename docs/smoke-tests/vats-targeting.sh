@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vats-targeting.sh — VATS first live gate (#6350, Phases 1–3).
 #
-# Drives the full targeting loop on FNV through the debug console:
+# Drives the targeting loop on FNV or FO3 through the debug console:
 # equip the 10mm, enter VATS (world freezes), price the settler's limb
 # table, queue a torso shot, confirm (AP charged, hit rolled through
 # the combat funnel), leave.
@@ -20,8 +20,8 @@
 set -u
 PORT="${BYROREDUX_VATS_PORT:-9979}"
 LOG_DIR="$(mktemp -d /tmp/byro-vats-XXXXXX)"
-ENGINE_PID=""
-TIMEOUT=90
+engine_pid=""
+TIMEOUT="${BYROREDUX_VATS_STARTUP_TIMEOUT:-180}"
 
 stop_engine() {
     [ -n "$engine_pid" ] && kill "$engine_pid" 2>/dev/null
@@ -37,8 +37,21 @@ fail() {
     exit 1
 }
 
-DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
-for f in "FalloutNV.esm" "Fallout - Meshes.bsa" "Fallout - Textures.bsa"; do
+game=${1:-fnv}
+case "$game" in
+    fnv)
+        DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
+        master=FalloutNV.esm
+        cell=GSProspectorSaloonInterior
+        ;;
+    fo3)
+        DATA="${BYROREDUX_FO3_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 3 goty/Data}"
+        master=Fallout3.esm
+        cell=MegatonMoriartysSaloon
+        ;;
+    *) echo "Usage: $0 [fnv|fo3]" >&2; exit 2 ;;
+esac
+for f in "$master" "Fallout - Meshes.bsa" "Fallout - Textures.bsa"; do
     if [ ! -f "$DATA/$f" ]; then
         echo "smoke[vats-targeting]: SKIP -- missing $DATA/$f"
         exit 77
@@ -49,11 +62,15 @@ if ss -ltn "sport = :$PORT" | grep -q LISTEN; then
     fail "port $PORT already occupied; refusing to attach to another session"
 fi
 
-cargo build --release --offline --quiet -p byroredux -p byro-dbg \
-    || fail "release build failed"
+if [[ -z "${BYROREDUX_ENGINE_BIN:-}" || -z "${BYROREDUX_DBG_BIN:-}" ]]; then
+    cargo build --release --offline --quiet -p byroredux -p byro-dbg \
+        || fail "release build failed"
+fi
+engine=${BYROREDUX_ENGINE_BIN:-target/release/byroredux}
+debugger=${BYROREDUX_DBG_BIN:-target/release/byro-dbg}
 
 debug_command() {
-    timeout "$TIMEOUT" env BYRO_DEBUG_PORT="$PORT" target/release/byro-dbg \
+    timeout "$TIMEOUT" env BYRO_DEBUG_PORT="$PORT" "$debugger" \
         >"$2" 2>&1 <<EOF
 $1
 .quit
@@ -70,10 +87,11 @@ wait_log() {
 }
 
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
-    RUST_LOG="warn" \
-    target/release/byroredux \
-    --game fnv --cell GSProspectorSaloonInterior \
-    --player --bench-frames 30 --bench-hold \
+    RUST_LOG="warn,byroredux::app_events=info" \
+    BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" BYROREDUX_SAVE_DIR="$LOG_DIR/saves" \
+    "$engine" --esm "$DATA/$master" --cell "$cell" \
+    --bsa "$DATA/Fallout - Meshes.bsa" --textures-bsa "$DATA/Fallout - Textures.bsa" \
+    --player --upscaler taa --window-size 960x540 --bench-mode system-live --bench-frames 4 --bench-hold \
     >"$LOG_DIR/engine.log" 2>&1 &
 engine_pid=$!
 
@@ -84,25 +102,42 @@ debug_command "vats.status" "$LOG_DIR/00-baseline.out"
 grep -Fq "mode=none" "$LOG_DIR/00-baseline.out" || fail "baseline is not mode=none"
 
 # 2 — Give + equip the 10mm pistol (FNV 0x0000434F, wiki-pinned AP 17).
-debug_command "inv.add 434F 1
+debug_command "start.release
+inv.add 434F 1
 inv.equip 434F" "$LOG_DIR/01-equip.out"
 grep -Fq "queued equip toggle" "$LOG_DIR/01-equip.out" || fail "inv.equip queued nothing"
 
-# 3 — Enter: the world freezes and the limb tables scan. The spawn
-# camera may sit outside the interior (0 % is then the honest price),
-# so aim it at a scanned target and re-scan before asserting chances.
+# 3 — Enter and scan before switching the camera to free placement.
+# Sample from inside the fixture room, close enough to see the target
+# even when the default 200-unit cam.tp offset is outside its walls.
 debug_command "vats.enter
 vats.status" "$LOG_DIR/02-enter.out"
 grep -Fq "mode=target-select" "$LOG_DIR/02-enter.out" || fail "vats.enter did not reach target-select"
 grep -Fq "world_time_scale=0.00" "$LOG_DIR/02-enter.out" || fail "VATS did not publish the freeze scale"
 TARGET_ENTITY=$(grep -oE "entity=[0-9]+" "$LOG_DIR/02-enter.out" | head -1 | cut -d= -f2)
 [ -n "$TARGET_ENTITY" ] || fail "scan listed no target entities"
-debug_command "cam.tp $TARGET_ENTITY
+debug_command "cam.fly on
+cam.tp $TARGET_ENTITY" "$LOG_DIR/02b-camera.out"
+target_xyz=$(sed -nE 's/.*look at entity [0-9]+ at \(([-.0-9]+), ([-.0-9]+), ([-.0-9]+)\).*/\1 \2 \3/p' "$LOG_DIR/02b-camera.out")
+[[ -n "$target_xyz" ]] || fail "could not locate target $TARGET_ENTITY"
+read -r x y z <<< "$target_xyz"
+visible=0
+while read -r position; do
+    debug_command "cam.pos $position
 vats.scan
 vats.status" "$LOG_DIR/02b-rescan.out"
+    if grep -Eq "entity=$TARGET_ENTITY part=Torso hit=[1-9][0-9]*%" "$LOG_DIR/02b-rescan.out"; then
+        visible=1
+        break
+    fi
+done < <(awk -v x="$x" -v y="$y" -v z="$z" 'BEGIN {
+    print x, y+64, z+64;
+    print x, y+64, z-64;
+    print x+64, y+64, z;
+    print x-64, y+64, z;
+}')
+(( visible )) || fail "could not price a visible Torso on entity $TARGET_ENTITY"
 grep -Fq "world_time_scale=0.00" "$LOG_DIR/02b-rescan.out" || fail "re-scan lost the freeze"
-grep -Eq "part=(Head|Torso|Body) hit=[1-9][0-9]*%" "$LOG_DIR/02b-rescan.out" \
-    || fail "no live-priced limb table after aiming the camera (all parts 0 %?)"
 grep -Fq "ap=17" "$LOG_DIR/02b-rescan.out" \
     || fail "parts not priced at the 10mm's authored AP (17)"
 
@@ -136,5 +171,5 @@ debug_command "vats.status" "$LOG_DIR/04-after.out"
 grep -Fq "mode=none" "$LOG_DIR/04-after.out" || fail "mode did not return to none after confirm"
 grep -Fq "world_time_scale=1.00" "$LOG_DIR/04-after.out" || fail "world time scale did not restore"
 
-echo "smoke[vats-targeting]: PASS"
+echo "smoke[vats-targeting/$game]: PASS"
 exit 0

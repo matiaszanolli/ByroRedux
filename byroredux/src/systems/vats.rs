@@ -85,6 +85,7 @@ fn player_is_dead(world: &World) -> bool {
 pub(crate) fn end_vats_for_world_change(world: &World) {
     if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
         vats.exit_all();
+        vats.sequence_targets.clear();
     }
 }
 
@@ -405,9 +406,16 @@ fn resolve_weapon(
     // the per-anim-type standard (pistol for this gate — the anim-type mapping is Phase-4
     // polish). The `VATS` sub-record's AP is the melee special attack's (#6450), not this
     // attack's, so it is never charged here.
+    let base_ap = if *ap_cost > 0.0 { *ap_cost } else { world.resource::<VatsModel>().ap.attack_pistol };
+    let ap_cost = byroredux_scripting::perk_entry_points::compose_action_points(
+        world,
+        player,
+        byroredux_scripting::perk_entry_points::PerkCalculation::VatsActionPointCost,
+        base_ap,
+    );
     Some(VatsWeapon {
         base_to_hit: *vats_base_to_hit,
-        ap_cost: if *ap_cost > 0.0 { *ap_cost } else { world.resource::<VatsModel>().ap.attack_pistol },
+        ap_cost,
         // `DNAM`'s skill is an actor-value code; `ActorValues` is keyed by the code's AVIF.
         skill_form: skill_actor_value.and_then(|code| {
             byroredux_scripting::obscript_actor_values::actor_value_form(world, code as f32)
@@ -589,7 +597,8 @@ pub(crate) fn vats_scan(world: &World) {
         .query::<byroredux_physics::RapierHandles>()
         .and_then(|handles| handles.get(player).map(|h| h.body));
 
-    let mut targets = Vec::new();
+    let mut targets = Vec::<VatsTargetPart>::new();
+    let mut group_rows = HashMap::new();
     // #6444 — gather the candidates and drop the `GlobalTransform` guard
     // before pricing anything (the #5954 gather-then-filter pattern). Holding
     // it across the loop took `ActorVitals`, `RapierHandles`, the pools and a
@@ -653,7 +662,7 @@ pub(crate) fn vats_scan(world: &World) {
                             concentrated_shot: 1,
                         }),
                     );
-                    targets.push(VatsTargetPart {
+                    let priced = VatsTargetPart {
                         entity,
                         part_index,
                         part_name: part.name.clone(),
@@ -663,7 +672,20 @@ pub(crate) fn vats_scan(world: &World) {
                         body_location: Some(part.part_type),
                         limb_actor_value: part.actor_value,
                         anchor: Some(position),
-                    });
+                    };
+                    // One entry per limb-condition value. Use the best shot
+                    // among its parts so cover over one part leaves the other
+                    // available. Ties preserve authored order.
+                    if part.actor_value != u8::MAX {
+                        let row = group_rows.entry((entity, part.actor_value)).or_insert(targets.len());
+                        if let Some(current) = targets.get_mut(*row) {
+                            if priced.hit_chance > current.hit_chance {
+                                *current = priced;
+                            }
+                            continue;
+                        }
+                    }
+                    targets.push(priced);
                 }
             }
             None => {
@@ -813,6 +835,15 @@ pub(crate) fn player_ap(world: &World) -> Option<(u32, f32)> {
     avs.get(avif).map(|_| (avif, avs.current(avif)))
 }
 
+pub(crate) fn pool_regen_tick_system(world: &World, dt: f32) {
+    use byroredux_scripting::perk_entry_points::{PerkCalculation, compose_action_points};
+
+    byroredux_core::character::regen::pool_regen_tick_with_player_ap_rate(world, dt, |rate| {
+        let player = PlayerEntity::get(world)?;
+        Some((player, compose_action_points(world, player, PerkCalculation::ActionPointRegen, rate)))
+    });
+}
+
 /// Whether `needed` AP exceeds `available`. NaN counts as unaffordable.
 fn exceeds_ap(needed: f32, available: f32) -> bool {
     needed.is_nan() || needed > available
@@ -853,7 +884,10 @@ pub(crate) fn vats_queue_part(
     // where the repeat count is known, so the queue shows what confirm will roll.
     let mut part = part;
     let prior_shots = world.try_resource::<VatsState>().map_or(0, |vats| {
-        vats.queue.iter().filter(|q| q.entity == entity && q.part_index == part_index).count()
+        vats.queue.iter().filter(|q| {
+            q.entity == entity && (q.part_index == part_index
+                || (part.limb_actor_value != u8::MAX && q.limb_actor_value == part.limb_actor_value))
+        }).count()
     });
     if prior_shots > 0 {
         let perk = PlayerEntity::get(world).is_some_and(|player| {
@@ -1351,6 +1385,33 @@ mod scan_tests {
         );
     }
 
+    #[test]
+    fn cancel_death_and_cell_change_preserve_unspent_vats_action_points() {
+        let exits: [fn(&World); 3] = [
+            vats_cancel,
+            end_vats_for_world_change,
+            |world| vats_mode_system(world, 0.0),
+        ];
+        for (end, dies) in exits.into_iter().zip([false, false, true]) {
+            let (mut world, npc) = scan_world();
+            vats_scan(&world);
+            seed_ap(&world, 100.0);
+            assert_eq!(vats_queue_part(&world, npc, torso(&world, npc).part_index), Ok(()));
+            if dies {
+                let player = PlayerEntity::get(&world).unwrap();
+                world.insert(player, Dead);
+            }
+
+            end(&world);
+
+            assert_eq!(ap(&world), 100.0);
+            let vats = world.resource::<VatsState>();
+            assert_eq!(vats.mode, VatsMode::None);
+            assert!(vats.queue.is_empty());
+            assert_eq!(vats.ap_reserved, 0.0);
+        }
+    }
+
     /// #6422 — the queue ends where the AP does. 95 AP buys five 17-AP
     /// shots (85); the sixth (102) is refused with the figures, the
     /// reservation stays 85, and confirm charges exactly that.
@@ -1423,6 +1484,51 @@ mod scan_tests {
     /// entry point 33 (`Has Concentrated Fire`), form 0x44CAF in FalloutNV.esm.
     fn grant_concentrated_fire(world: &mut World) {
         grant_hook_perk(world, 0x0004_4CAF, 33, 1, 1.0);
+    }
+
+    #[test]
+    fn vats_ap_cost_hook_prices_the_scan_and_the_reservation() {
+        let (mut world, npc) = scan_world();
+        // FalloutNV.esm MathWrath applies Multiply 0.9 to entry point 40.
+        grant_hook_perk(&mut world, 0x0013_5EC3, 40, 3, 0.9);
+        vats_scan(&world);
+        let torso = torso(&world, npc);
+        assert!((torso.ap_cost - 15.3).abs() < 1e-4);
+        seed_ap(&world, 16.0);
+        assert_eq!(vats_queue_part(&world, npc, torso.part_index), Ok(()));
+        assert!(vats_confirm(&world));
+        assert!((ap(&world) - 0.7).abs() < 1e-4);
+    }
+
+    #[test]
+    fn vats_ap_regen_hook_scales_the_rate_for_the_player() {
+        use byroredux_core::character::regen::{ActionPointsRegen, POOL_REGEN_DT, PoolRegenAccumulator, PoolRegenConfig};
+
+        let (mut world, npc) = scan_world();
+        // FalloutNV.esm DLC03NervesOfSteel applies Multiply 1.2 to entry point 39.
+        grant_hook_perk(&mut world, 0x000E_2C49, 39, 3, 1.2);
+        world.insert_resource(PoolRegenAccumulator::default());
+        world.insert_resource(PoolRegenConfig {
+            fatigue_avif: None,
+            magicka_avif: None,
+            willpower_avif: None,
+            stunted_magicka_avif: None,
+            tes_rates: None,
+            action_points: Some(ActionPointsRegen { avif: 0x40AA, per_second: 3.6 }),
+        });
+        let player = PlayerEntity::get(&world).unwrap();
+        world.insert(npc, ActorValues::default());
+        for entity in [player, npc] {
+            let values = world.get_mut::<ActorValues>(entity).unwrap();
+            values.set_base(0x40AA, 100.0);
+            values.apply_damage(0x40AA, 100.0);
+        }
+
+        vats_cancel(&world);
+        pool_regen_tick_system(&world, POOL_REGEN_DT);
+        assert!((ap(&world) - 3.6 * 1.2 * POOL_REGEN_DT).abs() < 1e-5);
+        let npc_ap = world.get::<ActorValues>(npc).unwrap().current(0x40AA);
+        assert!((npc_ap - 3.6 * POOL_REGEN_DT).abs() < 1e-5);
     }
 
     /// §10 Q6 — the player's *Calculate To Hit Chance* entries (FO3 / FNV hook 8) scale every scanned part's chance
@@ -1554,6 +1660,82 @@ mod scan_tests {
         assert!((perked[1] - (torso_first + bonus).min(95.0)).abs() < 1e-3, "{perked:?}");
         assert!((perked[2] - head_first).abs() < 1e-4, "another part is its own first shot");
         assert!((perked[3] - (torso_first + 2.0 * bonus).min(95.0)).abs() < 1e-3, "{perked:?}");
+    }
+
+    #[test]
+    fn a_shared_limb_condition_keeps_one_target_row_and_one_repeat_count() {
+        let (mut world, npc) = scan_world();
+        grant_concentrated_fire(&mut world);
+        seed_ap(&world, 100.0);
+        let change_table = |world: &World, chance| {
+            let mut loaded = world.resource_mut::<LoadedCellIndex>();
+            let index = Arc::get_mut(&mut loaded.0).unwrap();
+            let parts = &mut index.body_parts.get_mut(&DEFAULT_BODY_PART_DATA).unwrap().parts;
+            parts.truncate(2);
+            let mut second_head = parts[0].clone();
+            second_head.name = "Second head".into();
+            second_head.to_hit_chance = chance;
+            parts.push(second_head);
+        };
+        let head_row = |world: &World| {
+            let vats = world.resource::<VatsState>();
+            let mut rows = vats.targets.iter().filter(|row| row.entity == npc && row.limb_actor_value == 25);
+            let first = rows.next().unwrap().clone();
+            assert!(rows.next().is_none());
+            first
+        };
+
+        change_table(&world, 90);
+        vats_scan(&world);
+        let selected = head_row(&world);
+        assert_eq!(selected.part_name, "Second head");
+        assert_eq!(vats_queue_part(&world, npc, selected.part_index), Ok(()));
+
+        change_table(&world, 5);
+        vats_scan(&world);
+        let selected = head_row(&world);
+        assert_eq!(selected.part_name, "Head");
+        assert_eq!(vats_queue_part(&world, npc, selected.part_index), Ok(()));
+        let vats = world.resource::<VatsState>();
+        assert_eq!(vats.queue[1].hit_chance, selected.hit_chance + 5.0);
+    }
+
+    #[test]
+    #[ignore = "requires the installed vanilla FalloutNV.esm"]
+    fn vanilla_concentrated_fire_prices_three_vats_shots() {
+        use byroredux_core::character::Perks;
+        use byroredux_plugin::esm::test_paths;
+
+        let path = test_paths::fnv_data_dir().join("FalloutNV.esm");
+        if !path.is_file() {
+            test_paths::require_or_skip(&path.display().to_string());
+            return;
+        }
+        let master = std::fs::read(path).expect("read vanilla FalloutNV.esm");
+        let index = byroredux_plugin::esm::parse_esm(&master).expect("parse vanilla FalloutNV.esm");
+        let perk = index.perks.values().find(|perk| perk.editor_id == "ConcentratedFire").unwrap();
+
+        let (mut world, npc) = scan_world();
+        world.insert_resource(VatsModel::FALLOUT_NV);
+        byroredux_scripting::perk_entry_points::install_perk_entry_points(&mut world, &index);
+        let player = PlayerEntity::get(&world).unwrap();
+        world.register::<Perks>();
+        let mut perks = Perks::default();
+        perks.set_rank(perk.form_id, 1);
+        world.insert(player, perks);
+
+        vats_scan(&world);
+        seed_ap(&world, 100.0);
+        let part_index = torso(&world, npc).part_index;
+        // Hold the example's first-shot percentage fixed to isolate the loaded perk.
+        world.resource_mut::<VatsState>().targets.iter_mut()
+            .find(|part| part.entity == npc && part.part_index == part_index).unwrap().hit_chance = 63.0;
+        for _ in 0..3 {
+            assert_eq!(vats_queue_part(&world, npc, part_index), Ok(()));
+        }
+        let vats = world.resource::<VatsState>();
+        let chances: Vec<f32> = vats.queue.iter().map(|part| part.hit_chance).collect();
+        assert_eq!(chances, [63.0, 68.0, 73.0]);
     }
 
     /// Damage already spent (regen has not caught up) shrinks what can be

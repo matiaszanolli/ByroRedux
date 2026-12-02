@@ -99,6 +99,8 @@ pub mod fnv {
     pub const MODIFY_DAMAGE_THRESHOLD_ATTACKER: u8 = 58;
     /// `Calculate To Hit Chance`: the GECK runs it "when the player queues a shot in VATS" (§10 Q6).
     pub const CALCULATE_TO_HIT_CHANCE: u8 = 8;
+    pub const ACTION_POINT_REGEN: u8 = 39;
+    pub const ACTION_POINT_COST: u8 = 40;
     /// `Activate`: "Run when the player activates something" (GECK *Entry Point*).
     pub const ACTIVATE: u8 = 27;
     /// `Ignore Running During Detection`: "If the value is modified to be non-zero, running will be ignored"
@@ -193,6 +195,8 @@ pub enum PerkCalculation {
     ProjectedWeaponDamage,
     /// The chance of a VATS shot the player queues (FO3 / FNV *Calculate To Hit Chance*, §10 Q6).
     VatsHitChance,
+    VatsActionPointCost,
+    ActionPointRegen,
     /// The player's activation of a reference (FO3 / FNV 27, Skyrim 14): its *Add Activate Choice* entries
     /// (PERK-HOOK-007). Fallout 4's *Activate* (14) has no row yet: its *Run Immediately* timing is a Phase 0
     /// verify item (the FO4 CK's two pages disagree), so its entries stay Pending until that settles.
@@ -231,6 +235,8 @@ impl PerkCalculation {
             (Self::WeaponDamage, Fallout4) => Some(fo4::MOD_WEAPON_ATTACK_DAMAGE),
             (Self::ProjectedWeaponDamage, Skyrim) => Some(skyrim::CALCULATE_WEAPON_DAMAGE),
             (Self::VatsHitChance, Fallout3NV) => Some(fnv::CALCULATE_TO_HIT_CHANCE),
+            (Self::VatsActionPointCost, Fallout3NV) => Some(fnv::ACTION_POINT_COST),
+            (Self::ActionPointRegen, Fallout3NV) => Some(fnv::ACTION_POINT_REGEN),
             (Self::Activate, Fallout3NV) => Some(fnv::ACTIVATE),
             (Self::Activate, Skyrim) => Some(skyrim::ACTIVATE),
             (Self::IgnoreRunningDuringDetection, Fallout3NV) => Some(fnv::IGNORE_RUNNING_DURING_DETECTION),
@@ -878,6 +884,15 @@ pub fn compose_player_kill_ap_reward(world: &World, player: EntityId, victim: En
 pub fn compose_vats_hit_chance(world: &World, player: EntityId, target: EntityId, chance: f32) -> f32 {
     with_attacker_weapon(world, player, |weapon| {
         compose_calculation(world, player, PerkCalculation::VatsHitChance, chance, &[weapon, Some(target)])
+    })
+}
+
+/// Compose the AP cost of one queued attack or the AP restored per second.
+/// Both hooks take the equipped weapon as their first subject.
+pub fn compose_action_points(world: &World, player: EntityId, calculation: PerkCalculation, base: f32) -> f32 {
+    with_attacker_weapon(world, player, |weapon| {
+        let adjusted = compose_calculation(world, player, calculation, base, &[weapon]);
+        if adjusted.is_finite() { adjusted.max(0.0) } else { base }
     })
 }
 

@@ -207,6 +207,9 @@ impl SaveCommand {
     /// pending actor moves (`execute_pending_player_save_actions`), and the console `execute` above calls it
     /// once no move is pending.
     pub(crate) fn save_now(&self, world: &World, args: &str) -> CommandOutput {
+        if crate::systems::vats::vats_active(world) {
+            return CommandOutput::error("save refused: exit VATS before saving");
+        }
         // `registry` (SaveRegistry) stays held through `save_world`/`encode`
         // below, alongside the ~26 component-storage + ~7 resource read
         // locks `save_world`/`validate_world`/`validate_form_ids` take —

@@ -183,6 +183,8 @@ pub struct RaceRecord {
     /// has zero mesh source for it — the FaceGeom NIF bakes head-only
     /// geometry, no body).
     pub default_skin: Option<u32>,
+    /// Fallout 4's `GNAM` link to a body-part data record.
+    pub body_part_form: Option<u32>,
     /// `KWDA` keywords (Skyrim+): every actor of the race has them too —
     /// Skyrim.esm authors `ActorTypeDaedra` on 4 races and 1 NPC_, and the
     /// CK's *Keyword* page has Banish "only affect Actors that have the
@@ -466,6 +468,7 @@ pub fn parse_race(
         facegen_face_clamp: None,
         race_reactions: Vec::new(),
         default_skin: None,
+        body_part_form: None,
         spells: Vec::new(),
         subgraph_template: None,
         subgraph_additive: None,
@@ -887,6 +890,11 @@ pub fn parse_race(
             b"WNAM" if game.uses_prebaked_facegen() && sub.data.len() >= 4 => {
                 let raw = SubReader::new(&sub.data).u32_or_default();
                 record.default_skin = Some(remap_fid(raw, remap));
+            }
+            b"GNAM" if game == GameKind::Fallout4 => {
+                record.body_part_form = byroredux_core::bytes::le_u32_at(&sub.data, 0)
+                    .map(|raw| remap_fid(raw, remap))
+                    .filter(|&form| form != 0);
             }
             _ => {}
         }

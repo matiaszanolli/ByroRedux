@@ -51,11 +51,14 @@ pub(super) fn register_player_stats_systems(scheduler: &mut Scheduler) {
     // of leaving a blank row where the dispute actually is.
     scheduler.add_exclusive_with_access(
         Stage::Update,
-        byroredux_core::character::pool_regen_tick_system,
+        crate::systems::vats::pool_regen_tick_system,
         Access::new()
             .reads_resource::<byroredux_core::character::PoolRegenConfig>()
             .writes_resource::<byroredux_core::character::PoolRegenAccumulator>()
             .reads_resource::<byroredux_core::character::CharacterRuleset>()
+            .reads_resource::<crate::systems::PlayerEntity>()
+            .with(byroredux_scripting::perk_entry_points::perk_entry_composition_access)
+            .reads::<byroredux_core::ecs::components::EquippedWeapon>()
             .reads::<byroredux_core::character::CharacterLevel>()
             .writes::<byroredux_core::ecs::components::ActorValues>(),
     );

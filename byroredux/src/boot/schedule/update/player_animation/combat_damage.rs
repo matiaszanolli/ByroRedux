@@ -95,6 +95,8 @@ fn register_damage_pass(scheduler: &mut Scheduler) {
             // `crime::report_strike` — the assault / murder bounty, its witnesses, and the
             // hostility judgement of the victim.
             .reads_resource::<crate::systems::PlayerEntity>()
+            .reads_resource::<crate::components::VatsState>()
+            .reads_resource::<byroredux_core::character::VatsModel>()
             .reads_resource::<byroredux_core::character::CrimeModel>()
             .writes_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
             .writes_resource::<crate::notifications::PlayerNotifications>()

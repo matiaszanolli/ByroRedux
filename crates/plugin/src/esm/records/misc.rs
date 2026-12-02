@@ -37,6 +37,7 @@ mod character;
 pub mod dialogue;
 mod effects;
 mod equipment;
+pub(crate) use equipment::parse_bptd_for_game;
 mod imagespace;
 mod location;
 mod media_location;

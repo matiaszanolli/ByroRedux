@@ -129,28 +129,8 @@ scripts by `GetVATSMode`.
 
 ### 3.2 Inventory: what #6350 Phases 1–3 shipped
 
-The inventory is the state at HEAD on 2026-11-03 (`8fb9b21d8`; no VATS
-code changed after the rev 1 read at `66550cf8a`). It is hand-written;
-Phase 0's `docs/engine/vats.md` replaces it with the design's own status
-table, and this section then links there.
-
-| # | Mechanism | Class | Today |
-|---|---|---|---|
-| 1 | `VatsModel` from load-order GMSTs | shipped | `VatsModel::with_gmst` (`crates/core/src/character/vats.rs`); built per load by `build_vats_model` (`byroredux/src/npc_spawn/stamps.rs`) from the profile row; FO3 and FNV rows in `crates/core/src/character/profile.rs`, every other game `vats: None` |
-| 2 | Live AP pool with regen | shipped, unit unverified on FNV | `PoolRegenConfig::action_points` from `VatsModel::ap_regen_per_second`; the FNV per-frame reading is flagged unverified in the ruleset capture |
-| 3 | Limb tables | shipped (FO3/FNV data, partial) | `BptdPart` decodes the 84-byte FO3/FNV `BPND` through offset 20 (damage multiplier, flags, part type, health percent, actor value, to-hit chance, explosion chance, debris, explosion); the gore, hit-reaction and impact-data fields past offset 20 are not decoded (`crates/plugin/src/esm/records/misc/equipment.rs:156-160`), and FO4's 101-byte `BPND` is left undecoded (`equipment.rs:294-299`, #6465). The scan reads name, target bone and to-hit chance only |
-| 4 | Weapon AP cost and base VATS chance | shipped (data) | `ItemKind::Weapon { ap_cost, vats_base_to_hit, .. }`, FO3/FNV `DNAM` offsets 68 and 40 (`crates/plugin/src/esm/records/items.rs`) |
-| 5 | Mode machine and world freeze | shipped | `vats_mode_system`, entry gates in `vats_entry_refusal`; the scale is applied in `byroredux/src/app_events.rs` |
-| 6 | Targeting scan | shipped, partial | `vats_scan`: engage distance, bone positions, a three-ray occlusion fan (`PART_FAN_OFFSETS`), the player's skill for the weapon's `DNAM` skill code, neutral 50 where either is missing; melee weapons priced like ranged ones |
-| 7 | AP-gated queue and confirm | shipped | `vats_queue_part`, `vats_confirm`, `vats_cancel`; shots at one target fold into one `HitEvent` plus `HitShots` |
-| 8 | Live gate | shipped | `docs/smoke-tests/vats-targeting.sh` (FNV, plumbing scope stated in its header) |
-| 9 | To-hit ground truth | open (#6644) | `to_hit_chance_matches_recorded_in_game_percentages` is `#[ignore]`d with an empty `GROUND_TRUTH` |
-| 10 | Per-limb damage, crippling | open | `HitEvent` (`crates/scripting/src/events.rs`) carries no body part; no system lowers a limb-condition value or reports a limb crippled |
-| 11 | Playback and camera | open | `CAMS` / `CPTH` decode as EDID + FULL stubs only (`crates/plugin/src/esm/records/dispatch_misc_stub.rs`); `VatsClock` is written each frame and read by nothing |
-| 12 | VATS menu | open | No menu; the loop is console-driven |
-| 13 | Concentrated Fire | partial (#6422) | `vats_queue_part` prices each repeat shot at the same part when the player holds the perk; `vats_scan` still prices a part's first shot (`concentrated_shot: 1`) |
-| 14 | FO4 lane | open | `CharacterRulesProfile::FALLOUT4` carries `vats: None` and `body_condition_base: None` (`crates/core/src/character/profile.rs:471`, `:442`); FO4 has no model, no AP regen, no slow-motion scale, no limb-condition values and no race-to-`BPTD` link (row 3) |
-| 15 | Limb-condition values (FO3/FNV) | shipped | The profile row's `body_condition_base` is 100 on FO3 and FNV (`profile.rs:345`, `:375`); `actor_value_derive.rs:257-268` seeds the seven GECK body-condition values (`consumables::BODY_CONDITION_VALUES`) on every actor whose derivation produced Health, pinned by `body_condition_seeding_follows_the_profile_not_the_game_kind`; restorative consumables raise them (`crates/plugin/src/consumables.rs:115-124`); they are saved with `ActorValues` |
+The [VATS runtime status table](../engine/vats.md#runtime-status) tracks
+which mechanisms are implemented and which phase owns the remaining work.
 
 ---
 
@@ -318,7 +298,7 @@ table, and this section then links there.
   Brain) "Base value is 100"; Fallout 4: FO4 CK wiki *OnCripple - Actor*,
   "The Actor Value is always initialized to 100". Today, at HEAD on
   2026-11-03: met on FO3/FNV for every actor whose derivation produced
-  Health (§3.2 row 15, `crates/plugin/src/esm/records/actor_value_derive.rs:257-268`);
+  Health (`crates/plugin/src/esm/records/actor_value_derive.rs:257-268`);
   not met on FO4, whose profile row seeds none (`body_condition_base: None`,
   `crates/core/src/character/profile.rs:442`). The FO4 half lands in Phase 6.
 - **VATS-LIMB-002.** A VATS hit MUST reach the combat funnel with the body part
@@ -605,7 +585,7 @@ perk-specific branch.
   FO3/FNV enum), both in the translate step, so that `vats.status` on FO4
   lists the race's parts instead of the degraded single "Body" part. Today,
   at HEAD on 2026-11-03: no race-to-`BPTD` link is decoded and FO4's `BPND`
-  is left undecoded (§3.2 rows 3 and 14).
+  is left undecoded (see the [runtime status](../engine/vats.md#runtime-status)).
 
 ---
 
@@ -703,7 +683,7 @@ VATS-AP-001…004, VATS-MODE-001…004, VATS-SCR-001. Exit: acceptance scenarios
 1, 2, 3 and 8 pass; ground-truth agreement is 100 % for FNV and FO3.
 
 **Phase 2 — Limbs.** VATS-LIMB-002…011 (with the `FORMAT_MAJOR` bump of
-VATS-LIMB-009); VATS-LIMB-001 is already met on FO3/FNV (§3.2 row 15) and
+VATS-LIMB-009); VATS-LIMB-001 is already met on FO3/FNV and
 Phase 2 only reports it through `vats.limbs`. Exit: scenario 4 passes on
 FNV and FO3, and the crippled-limb effect tests of VATS-LIMB-006, -010 and
 -011 pass.

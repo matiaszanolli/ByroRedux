@@ -154,7 +154,7 @@ pub(super) fn dispatch_misc_gameplay_b_group(
             extract_records(reader, end, b"BPTD", &mut |fid, subs| {
                 index
                     .body_parts
-                    .insert(fid, parse_bptd(fid, subs, &bptd_remap));
+                    .insert(fid, misc::parse_bptd_for_game(fid, subs, game, &bptd_remap));
             })?
         }
         // #809 / FNV-D2-NEW-02 — seven supporting records that

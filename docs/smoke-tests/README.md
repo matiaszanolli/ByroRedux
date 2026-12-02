@@ -139,7 +139,7 @@ docs/smoke-tests/m43-armor.sh                      # Skyrim SE: a worn cuirass g
 docs/smoke-tests/m43-fo4-actions.sh                # FO4: a locked terminal is hacked, a lock picked with a bobby pin, a pistol aimed — HACK / LOCK / IRON raised live (M43)
 docs/smoke-tests/m43-skyrim-actions.sh            # Skyrim SE: a word taught, the player jailed by a guard's call, the sentence escaped — NVPE / ARRT / ESJA raised live (M43)
 docs/smoke-tests/dt1-dialogue-layers.sh          # FNV: Doc Mitchell's greeting, mouth pose and PACK-driven force-greet. `fo3`: Gob's voiced greeting at Moriarty's Saloon with mouth reset on completion and interruption (#5367, #5429). Both check the dialogue MenuXml page (#6666).
-docs/smoke-tests/vats-targeting.sh             # FNV: VATS first live gate — freeze, limb pricing at the player's weapon skill, AP-charged queue execution (#6350; plumbing scope, see header)
+docs/smoke-tests/vats-targeting.sh [fnv|fo3]   # VATS freeze, limb pricing at the player's weapon skill, and AP-charged queue execution (#6645, A2/A3)
 docs/smoke-tests/vats-menu.sh fnv              # FNV: installed VATS document, scan and queue parity, time ownership, cancel and confirm (#6648, A6)
 docs/smoke-tests/vats-menu.sh fo3              # FO3: the same gate on its installed VATS document (#6648, A6)
 docs/smoke-tests/m42-eat-sleep.sh              # FNV: Eat/Sleep schedule procedures — window selection, idle-not-seat for a non-resident In-Cell package (#M42)

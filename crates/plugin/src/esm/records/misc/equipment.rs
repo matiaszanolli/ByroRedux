@@ -198,6 +198,8 @@ pub struct BptdPart {
     /// FO3/FNV AV layout; `255` = none). Parts sharing a value group
     /// into one VATS UI entry.
     pub actor_value: u8,
+    /// Fallout 4 stores an AVIF FormID at byte 67 in place of the legacy actor-value code.
+    pub actor_value_form: Option<u32>,
     /// `BPND` @8 — base to-hit chance in VATS (percent). The same on both default records'
     /// peers (head 30, torso 60, arms 45, legs 50), which fits a per-part VATS chance.
     pub to_hit_chance: u8,
@@ -262,6 +264,15 @@ pub fn parse_bptd(
     subs: &[SubRecord],
     remap: &Option<FormIdRemap>,
 ) -> BptdRecord {
+    parse_bptd_for_game(form_id, subs, GameKind::Fallout3NV, remap)
+}
+
+pub(crate) fn parse_bptd_for_game(
+    form_id: u32,
+    subs: &[SubRecord],
+    game: GameKind,
+    remap: &Option<FormIdRemap>,
+) -> BptdRecord {
     let mut out = BptdRecord {
         form_id,
         ..Default::default()
@@ -298,13 +309,21 @@ pub fn parse_bptd(
                     d.get(o..o + 4)
                         .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 };
-                // #6465 — this is the 84-byte FO3 / FNV (and Skyrim) dialect. FO4's BPND is 101
-                // bytes with a different layout: decoding it here made every field garbage and fed
-                // bogus FormIDs (float 1.0 = 0x3F800000) through `remap_fid`, 152 false warnings on a
-                // vanilla load. It stays undecoded here; its layout is xEdit
-                // `wbDefinitionsFO4.pas:7693-7760` and decoding it is `docs/prd/vats.md`
-                // VATS-FO4-007. The name run (BPTN / BPNN / BPNT / BPNI) is kept.
-                if d.len() <= BPND_LEGACY_LEN {
+                if game == GameKind::Fallout4 {
+                    // xEdit wbDefinitionsFO4.pas, BPTD.Node Data.
+                    part.damage_mult = f32_at(0);
+                    part.flags = u8_at(64);
+                    part.part_type = u8_at(65);
+                    part.health_percent = u8_at(66);
+                    part.actor_value = u8::MAX;
+                    let avif = remap_fid(u32_at(67), remap);
+                    part.actor_value_form = (avif != 0).then_some(avif);
+                    part.to_hit_chance = u8_at(71);
+                    part.explosion_chance = u8_at(72);
+                    part.debris_count = u16::from(u8_at(75));
+                    part.generic_debris = remap_fid(u32_at(4), remap);
+                    part.explosion = remap_fid(u32_at(8), remap);
+                } else if d.len() <= BPND_LEGACY_LEN {
                     let u16_at = |o: usize| d.get(o..o + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
                     part.damage_mult = f32_at(0);
                     part.flags = u8_at(4);
@@ -761,6 +780,39 @@ mod tests {
         assert_eq!(part.damage_mult, 0.0, "undecoded, not read at the 84-byte offsets");
         assert_eq!(part.generic_debris, 0);
         assert_eq!(part.explosion, 0);
+    }
+
+    #[test]
+    fn fo4_race_and_part_link_to_remapped_body_data_and_actor_value() {
+        let remap = Some(FormIdRemap::regular(2, vec![1]));
+        let race = crate::esm::records::parse_race(
+            0x0200_0001,
+            &[sub(b"GNAM", 0x0100_0123u32.to_le_bytes())],
+            GameKind::Fallout4,
+            &remap,
+        );
+        let body_data = race.body_part_form.unwrap();
+        assert_eq!(body_data, 0x0200_0123);
+
+        let mut data = [0; 101];
+        data[..4].copy_from_slice(&1.5f32.to_le_bytes());
+        data[12..16].copy_from_slice(&1.0f32.to_le_bytes());
+        data[64..67].copy_from_slice(&[8, 1, 20]);
+        data[67..71].copy_from_slice(&0x0000_0456u32.to_le_bytes());
+        data[71] = 30;
+        let record = parse_bptd_for_game(
+            body_data,
+            &[sub(b"BPNN", b"Head\0"), sub(b"BPND", data)],
+            GameKind::Fallout4,
+            &remap,
+        );
+        let part = &record.parts[0];
+        assert_eq!(part.node, "Head");
+        assert_eq!((part.damage_mult, part.flags, part.part_type), (1.5, 8, 1));
+        assert_eq!((part.health_percent, part.to_hit_chance), (20, 30));
+        assert_eq!(part.actor_value_form, Some(0x0100_0456));
+        assert_eq!(part.actor_value, u8::MAX);
+        assert_eq!(part.generic_debris, 0);
     }
 
     /// #6350 — short BPND payloads decode what they carry and default

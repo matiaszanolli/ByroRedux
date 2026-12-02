@@ -771,7 +771,7 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
         // VATS-LIMB-002/-003 - a VATS volley also carries each landed shot's own damage, already multiplied by the
         // struck part's `BPND` multiplier, so each shot meets the threshold at its own value. Snapshotted so the
         // component guard dies before the defence reads below take theirs.
-        let strikes = world
+        let mut strikes = world
             .get::<byroredux_scripting::HitParts>(target)
             .map(|parts| parts.0.clone());
         let damage = if event.blocked || byroredux_scripting::is_ghost(world, target) {
@@ -788,9 +788,12 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
                     apply_damage_threshold(world, event.aggressor, target, per_shot),
                 )
             };
-            match &strikes {
+            match &mut strikes {
                 Some(strikes) if !strikes.is_empty() => {
-                    strikes.iter().map(|strike| mitigated(strike.damage.max(0.0))).sum()
+                    for strike in &mut *strikes {
+                        strike.damage = mitigated(strike.damage.max(0.0));
+                    }
+                    strikes.iter().map(|strike| strike.damage).sum()
                 }
                 _ => {
                     let shots = world
@@ -802,10 +805,20 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
         };
         // #7054 — the target's own guard can stop a share of the hit.
         let guard = if event.blocked { None } else { target_block(world, &event, target) };
-        let damage = guard.map_or(damage, |stopped| damage * (1.0 - stopped));
         // Oblivion's armor rating and Resist Normal Weapons (the weapon-damage formula's last two terms).
         let defense = weapon_defense(world, &event, target);
-        let damage = defense.map_or(damage, |defense| damage * defense.factor());
+        let vats_multiplier = if PlayerEntity::get(world) == Some(target) && crate::systems::vats::vats_active(world) {
+            world
+                .try_resource::<byroredux_core::character::VatsModel>()
+                .map_or(1.0, |model| model.player_damage_mult)
+        } else {
+            1.0
+        };
+        let scale_damage = |damage| {
+            let damage = guard.map_or(damage, |stopped| damage * (1.0 - stopped));
+            defense.map_or(damage, |defense| damage * defense.factor()) * vats_multiplier
+        };
+        let damage = scale_damage(damage);
         // Judged before the strike lands: a kill clears the victim's combat state.
         let crime = crate::crime::player_strike_is_crime(world, event.aggressor, target);
         let Some((before, after)) = apply_health_damage(world, target, vitals.health, damage)
@@ -847,9 +860,16 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
             if let Some(mut dead) = world.query_mut::<Dead>() {
                 dead.insert(target, Dead);
             }
-            // VATS-LIMB-008 - the part the killing shot struck, for `GetKillingBlowLimb`. The volley's shots land
-            // in queue order, so the last strike is the one that killed.
-            if let Some(location) = strikes.as_ref().and_then(|strikes| strikes.last()).and_then(|strike| strike.body_location) {
+            // A folded volley can kill before its last shot. Use the first strike whose
+            // cumulative damage after defenses reaches the target's starting health.
+            let mut cumulative = 0.0;
+            let killing_strike = strikes.as_ref().and_then(|strikes| {
+                strikes.iter().find(|strike| {
+                    cumulative += strike.damage;
+                    before > 0.0 && scale_damage(cumulative) >= before
+                })
+            });
+            if let Some(location) = killing_strike.and_then(|strike| strike.body_location) {
                 record_killing_blow(world, target, location);
             }
             // #5366 / #5434 — KILL story event, raised on the slain actor
@@ -2949,10 +2969,9 @@ mod tests {
         assert!((equal_fold - 6.0).abs() < 1e-4, "the same 30 folded as two equal 15s lands 6, got {equal_fold}");
     }
 
-    /// VATS-LIMB-008 - a volley that kills records the body location of its last shot as the killing blow; a
-    /// volley that does not kill, and a kill by a hit that names no part, record nothing.
+    /// VATS-LIMB-008 — a lethal volley records the first strike that reaches the target's health.
     #[test]
-    fn a_killing_volley_records_the_part_of_its_last_shot() {
+    fn a_killing_volley_records_the_first_lethal_strike() {
         use byroredux_core::character::DismemberRecord;
         use byroredux_scripting::{HitParts, PartStrike};
         let strike = |location, damage| PartStrike { body_location: Some(location), limb_actor_value: 255, damage };
@@ -2976,6 +2995,9 @@ mod tests {
         assert!(killed);
         assert_eq!(record.and_then(|r| r.killing_blow), Some(1));
         assert_eq!(record.map(|r| r.gone), Some(0), "nothing is recorded gone");
+        let (killed, record) = run(8.0, two());
+        assert!(killed);
+        assert_eq!(record.and_then(|r| r.killing_blow), Some(0));
         // 30 damage against 500 health: alive, no record.
         let (killed, record) = run(500.0, two());
         assert!(!killed && record.is_none());
@@ -3255,6 +3277,26 @@ mod tests {
         let state = world.resource::<CombatState>();
         assert_eq!(state.hits_landed, 1);
         assert_eq!(state.kills, 0);
+    }
+
+    #[test]
+    fn vats_scales_damage_taken_by_the_player_only_while_active() {
+        use crate::components::{VatsMode, VatsState};
+        use byroredux_core::character::VatsModel;
+
+        for (model, mode, player_is_target, expected) in [
+            (VatsModel::FALLOUT3, VatsMode::TargetSelect, true, 98.0),
+            (VatsModel::FALLOUT_NV, VatsMode::Playback, true, 85.0),
+            (VatsModel::FALLOUT_NV, VatsMode::None, true, 80.0),
+            (VatsModel::FALLOUT_NV, VatsMode::TargetSelect, false, 80.0),
+        ] {
+            let (mut world, attacker, target) = damage_fixture(100.0, Some(20.0), false);
+            world.insert_resource(PlayerEntity(Some(if player_is_target { target } else { attacker })));
+            world.insert_resource(VatsState { mode, ..Default::default() });
+            world.insert_resource(model);
+            combat_damage_system(&world, 0.0);
+            assert_eq!(world.get::<ActorValues>(target).unwrap().current(0x2D4), expected);
+        }
     }
 
     #[test]

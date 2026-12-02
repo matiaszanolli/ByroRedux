@@ -7,6 +7,23 @@ use byroredux_core::ecs::components::Transform;
 use byroredux_core::form_id::FormIdPool;
 use byroredux_core::math::Vec3;
 
+#[test]
+fn vats_targeting_and_playback_refuse_console_saves_and_quicksaves() {
+    use crate::components::{VatsMode, VatsState};
+
+    let mut world = World::new();
+    world.insert_resource(VatsState::default());
+    for mode in [VatsMode::TargetSelect, VatsMode::Playback] {
+        world.resource_mut::<VatsState>().mode = mode;
+        for output in [SaveCommand.execute(&world, "fixture"), quicksave(&world)] {
+            assert!(command_output_is_failure(&output));
+            assert_eq!(output.lines, ["Error: save refused: exit VATS before saving"]);
+        }
+    }
+    world.resource_mut::<VatsState>().mode = VatsMode::None;
+    assert_eq!(quicksave(&world).lines, ["Error: save registry not installed"]);
+}
+
 /// A clean validation pass is the precondition every save checks.
 #[test]
 fn fresh_world_validates_clean() {

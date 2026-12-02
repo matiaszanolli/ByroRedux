@@ -331,7 +331,7 @@ list_record!(RaceRecord, lists [spells: "spell", keywords: "keyword", race_react
             starting_magicka: "starting magicka", starting_stamina: "starting stamina",
             base_attributes: "attributes", default_hair: "default hair", voice_forms: "voices",
             facegen_main_clamp: "face clamp (main)", facegen_face_clamp: "face clamp (face)",
-            default_skin: "skin", subgraph_template: "subgraph template",
+            default_skin: "skin", body_part_form: "body-part data", subgraph_template: "subgraph template",
             subgraph_additive: "subgraph additive race", subgraph_data: "subgraphs", bleedout: "bleedout"],
     maps [Race => races]);
 
