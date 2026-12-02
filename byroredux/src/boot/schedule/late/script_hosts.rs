@@ -1,11 +1,11 @@
-//! Translated OBSE/xNVSE load-order handlers and manifest-published Papyrus provider calls.
+//! Late registrations for OBSE/xNVSE handlers, dialogue, and Papyrus provider calls.
 //!
-//! Split out of `late.rs` (#6703); the rows, their order and their comments are unchanged.
+//! Split out of `late.rs` (#6703).
 
 use byroredux_core::ecs::{Access, Scheduler, Stage};
 
-/// Translated OBSE/xNVSE load-order handlers and manifest-published Papyrus provider calls.
-pub(super) fn register_script_host_systems(scheduler: &mut Scheduler) {
+/// Register dialogue between the load-order handlers and the Papyrus provider.
+pub(super) fn register_script_hosts_and_dialogue(scheduler: &mut Scheduler) {
     // Run translated OBSE/xNVSE load-order handlers after their shared live
     // catalog snapshot is published and before transient OnLoad/OnActivate
     // markers are drained. The program component is static translated data;
@@ -30,6 +30,11 @@ pub(super) fn register_script_host_systems(scheduler: &mut Scheduler) {
             .reads::<byroredux_scripting::NativeActivation>()
             .writes::<byroredux_scripting::ScriptVariables>(),
     );
+    // Spoken fragments can equip items, as in Doc Mitchell's VaultSuit21 result
+    // script. The Papyrus provider and gear reconcile must see that batch before
+    // Late cleanup drains it (#7481).
+    super::npc_dialogue::register_npc_dialogue_systems(scheduler);
+
     // Manifest-published `Provider.Function(...)` calls use the same live host
     // as ObScript, but their static Papyrus/PEX program is snapshotted before
     // guest entry so no ECS guard crosses the sandbox boundary.

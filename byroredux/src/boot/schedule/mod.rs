@@ -473,6 +473,25 @@ mod fragment_activation_order_tests {
         }
     }
 
+    /// #7481 — spoken fragments can equip items during Late, before the same-frame
+    /// consumers read the batch and event cleanup removes it.
+    #[test]
+    fn dialogue_equipment_events_reach_consumers_before_cleanup() {
+        let schedule = BuiltSchedule::new();
+        let dialogue = schedule.position("make_npc_dialogue_selection_system");
+        let cleanup = schedule.position("event_cleanup_system");
+        for name in [
+            "papyrus_provider_system",
+            "equipment_appearance_system",
+            "extension_equipment_dispatch_system",
+            "obscript_item_system",
+        ] {
+            let consumer = schedule.position(name);
+            assert!(dialogue.runs_before(consumer), "dialogue must produce equipment events before `{name}` reads them");
+            assert!(consumer.runs_before(cleanup), "`{name}` must read equipment events before cleanup");
+        }
+    }
+
     /// #3952 — the scene→quest→continuation chain is load-bearing and was
     /// unpinned: `activation_flush_is_scheduled_before_every_activate_event_consumer`
     /// above covers only the flush/`quest_advance` half.
