@@ -420,6 +420,7 @@ impl ApplicationHandler for App {
                 // BEFORE the event loop starts.
                 self.scheduler.run(&self.world, 0.0);
                 if self.fixed_simulation.is_some() {
+                    self.world.resource_mut::<InputState>().fixed_actions = Some(Default::default());
                     self.last_frame = Instant::now();
                     log::info!("fixed simulation: active at 60 Hz");
                 }
@@ -704,10 +705,12 @@ impl ApplicationHandler for App {
                                 }
                             } else {
                                 input.keys_held.insert(code);
+                                crate::input_actions::record_fixed_actions(&self.world, &mut input);
                             }
                         }
                         ElementState::Released => {
                             input.keys_held.remove(&code);
+                            crate::input_actions::record_fixed_actions(&self.world, &mut input);
                         }
                     }
                 }
@@ -736,6 +739,7 @@ impl ApplicationHandler for App {
                         input.mouse_buttons_held.remove(&button);
                     }
                 }
+                crate::input_actions::record_fixed_actions(&self.world, &mut input);
             }
             _ => {}
         }

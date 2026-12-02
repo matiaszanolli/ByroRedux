@@ -14,6 +14,7 @@ pub(crate) const DEFAULT_LOOK_SENSITIVITY: f32 = 0.002;
 pub(crate) struct InputState {
     pub(crate) keys_held: HashSet<KeyCode>,
     pub(crate) mouse_buttons_held: HashSet<MouseButton>,
+    pub(crate) fixed_actions: Option<crate::input_actions::FixedActionInput>,
     /// Yaw (horizontal) and pitch (vertical) in radians.
     pub(crate) yaw: f32,
     pub(crate) pitch: f32,
@@ -25,11 +26,22 @@ pub(crate) struct InputState {
 
 impl Resource for InputState {}
 
+impl InputState {
+    pub(crate) fn clear_held(&mut self) {
+        self.keys_held.clear();
+        self.mouse_buttons_held.clear();
+        if let Some(actions) = &mut self.fixed_actions {
+            actions.release_all();
+        }
+    }
+}
+
 impl Default for InputState {
     fn default() -> Self {
         Self {
             keys_held: HashSet::new(),
             mouse_buttons_held: HashSet::new(),
+            fixed_actions: None,
             yaw: 0.0,
             pitch: 0.0,
             mouse_captured: false,

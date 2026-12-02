@@ -56,6 +56,7 @@ impl App {
         };
         if frame_dt == 0.0 {
             // VATS and debug services still need the existing zero-time pass.
+            crate::input_actions::advance_fixed_actions(&self.world);
             self.scheduler.run(&self.world, 0.0);
             return 1;
         }
@@ -80,6 +81,7 @@ impl App {
             }
             world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = STEP_SECONDS);
             world_resource_set::<TotalTime>(&self.world, |time| time.0 += STEP_SECONDS);
+            crate::input_actions::advance_fixed_actions(&self.world);
             self.scheduler.run(&self.world, STEP_SECONDS);
             executed += 1;
         }
@@ -104,10 +106,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::InputState;
     use byroredux_core::ecs::components::{TravelBehavior, TravelState, Traveled};
     use byroredux_core::ecs::{Scheduler, Stage, Transform};
     use byroredux_core::math::{Quat, Vec3};
     use byroredux_physics::{CharacterController, PhysicsWorld};
+    use winit::keyboard::KeyCode;
 
     #[test]
     fn catch_up_discards_whole_ticks_and_retains_subtick_time() {
@@ -154,6 +158,7 @@ mod tests {
 
     fn replay_movers(render_intervals: impl IntoIterator<Item = Duration>) -> Vec<MovementSample> {
         let mut world = crate::input_actions::tests::input_world();
+        world.resource_mut::<InputState>().fixed_actions = Some(Default::default());
         world.register::<Transform>();
         world.register::<CharacterController>();
         world.register::<TravelBehavior>();
@@ -204,7 +209,6 @@ mod tests {
             for _ in 0..batch.steps {
                 let hold = match trace.len() {
                     0 => Some(("forward", 20)),
-                    20 => Some(("jump", 1)),
                     21 => Some(("right", 27)),
                     60 => Some(("backward", 20)),
                     _ => None,
@@ -213,6 +217,14 @@ mod tests {
                     crate::input_actions::queue_simulated_action_hold(&world, action, steps)
                         .unwrap();
                 }
+                if trace.len() == 20 {
+                    let mut input = world.resource_mut::<InputState>();
+                    input.keys_held.insert(KeyCode::Space);
+                    crate::input_actions::record_fixed_actions(&world, &mut input);
+                    input.keys_held.remove(&KeyCode::Space);
+                    crate::input_actions::record_fixed_actions(&world, &mut input);
+                }
+                crate::input_actions::advance_fixed_actions(&world);
                 scheduler.run(&world, STEP_SECONDS);
                 let controller = world.get::<CharacterController>(player).unwrap();
                 let position_bits = |entity| {

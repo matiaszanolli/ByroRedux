@@ -1,13 +1,13 @@
 //! Player input actions: physical keys and mouse buttons as stable gameplay
-//! intents with per-frame edges.
+//! intents with edges for each gameplay update.
 //!
 //! `InputState` remains the platform-facing physical-key snapshot, and
-//! [`refresh_action_state`] turns it into [`ActionState`] once per frame. The
+//! [`refresh_action_state`] publishes [`ActionState`] once per gameplay update. The
 //! bindings and their settings, the Papyrus key codes and the debug-injected
 //! key pulses and holds live here too. World interaction, which reads these
 //! actions, is `crate::interaction`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use byroredux_core::ecs::{Resource, World};
 use byroredux_core::settings::{
@@ -519,11 +519,7 @@ pub(crate) fn apply_control_setting(
             // A held key must not migrate into a newly-bound action halfway
             // through a press. The next physical press establishes fresh
             // held/pressed edges.
-            world.resource_mut::<InputState>().keys_held.clear();
-            world
-                .resource_mut::<InputState>()
-                .mouse_buttons_held
-                .clear();
+            world.resource_mut::<InputState>().clear_held();
             swapped.map(|(other, other_key)| {
                 SettingChange::new(
                     other.setting_id(),
@@ -923,7 +919,59 @@ pub(crate) fn injected_hold_frames_remaining(world: &World) -> u32 {
         .unwrap_or(0)
 }
 
-/// Derived per-frame action state with held/pressed/released semantics.
+/// Physical action changes waiting for the next fixed gameplay update.
+#[derive(Default)]
+pub(crate) struct FixedActionInput {
+    held: u32,
+    pending: VecDeque<u32>,
+}
+
+impl FixedActionInput {
+    fn record(&mut self, held: u32) {
+        if held != self.pending.back().copied().unwrap_or(self.held) {
+            self.pending.push_back(held);
+        }
+    }
+
+    pub(crate) fn release_all(&mut self) {
+        self.pending.clear();
+        self.record(0);
+    }
+
+    fn advance(&mut self) {
+        let mut changed = 0;
+        while let Some(&next) = self.pending.front() {
+            let edges = self.held ^ next;
+            // ActionState can publish one transition per action per tick.
+            // Leave a tap's second edge and later events for the next tick.
+            if edges & changed != 0 {
+                break;
+            }
+            changed |= edges;
+            self.held = next;
+            self.pending.pop_front();
+        }
+    }
+}
+
+/// Record a gameplay event after the window has updated its physical state.
+pub(crate) fn record_fixed_actions(world: &World, input: &mut InputState) {
+    if let Some(actions) = &mut input.fixed_actions {
+        let held = world
+            .resource::<ActionBindings>()
+            .held_mask(&input.keys_held, &input.mouse_buttons_held);
+        actions.record(held);
+    }
+}
+
+pub(crate) fn advance_fixed_actions(world: &World) {
+    let mut input = world.resource_mut::<InputState>();
+    if let Some(actions) = &mut input.fixed_actions {
+        actions.advance();
+    }
+}
+
+/// Derived action state with held/pressed/released semantics.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ActionState {
     held: u32,
@@ -967,7 +1015,7 @@ impl ActionState {
     }
 }
 
-/// Refresh the physical-input → gameplay-action snapshot once per frame.
+/// Refresh the physical-input → gameplay-action snapshot once per update.
 ///
 /// [`crate::systems::player_controller_system`] calls this in `Stage::Early`
 /// before either movement mode reads actions. [`interaction_system`] then
@@ -995,7 +1043,10 @@ pub(crate) fn refresh_action_state(world: &World) {
     let Some(bindings) = world.try_resource::<ActionBindings>() else {
         return;
     };
-    let mut next_held = bindings.held_mask(&input.keys_held, &input.mouse_buttons_held);
+    let mut next_held = input.fixed_actions.as_ref().map_or_else(
+        || bindings.held_mask(&input.keys_held, &input.mouse_buttons_held),
+        |actions| actions.held,
+    );
     drop(input);
     if let Some(action) = injected_key.and_then(|key| bindings.action_for_key(key)) {
         next_held |= action.bit();
@@ -1092,6 +1143,77 @@ pub(crate) mod tests {
         assert!(world
             .resource::<ActionState>()
             .was_released(InputAction::Activate));
+    }
+
+    #[test]
+    fn fixed_actions_retain_ordered_taps_and_coalesce_a_held_key_repeat() {
+        let world = input_world();
+        let mut input = world.resource_mut::<InputState>();
+        input.fixed_actions = Some(FixedActionInput::default());
+        input.keys_held.insert(KeyCode::KeyW);
+        record_fixed_actions(&world, &mut input);
+        input.keys_held.insert(KeyCode::Space);
+        record_fixed_actions(&world, &mut input);
+        record_fixed_actions(&world, &mut input); // OS repeat
+        input.keys_held.remove(&KeyCode::Space);
+        record_fixed_actions(&world, &mut input);
+        input.mouse_buttons_held.insert(MouseButton::Left);
+        record_fixed_actions(&world, &mut input);
+        input.keys_held.insert(KeyCode::Space);
+        record_fixed_actions(&world, &mut input);
+        input.mouse_buttons_held.remove(&MouseButton::Left);
+        record_fixed_actions(&world, &mut input);
+        input.keys_held.clear();
+        record_fixed_actions(&world, &mut input);
+        drop(input);
+
+        let forward = InputAction::MoveForward.bit();
+        let jump = InputAction::Jump.bit();
+        let attack = InputAction::Attack.bit();
+        for (held, pressed, released) in [
+            (forward | jump, forward | jump, 0),
+            (forward | attack, attack, jump),
+            (forward | jump, jump, attack),
+            (0, 0, forward | jump),
+            (0, 0, 0),
+        ] {
+            advance_fixed_actions(&world);
+            refresh_action_state(&world);
+            let actions = world.resource::<ActionState>();
+            assert_eq!((actions.held, actions.pressed, actions.released), (held, pressed, released));
+        }
+    }
+
+    #[test]
+    fn fixed_actions_discard_pending_input_at_modal_focus_transfer() {
+        let world = input_world();
+        let mut input = world.resource_mut::<InputState>();
+        input.fixed_actions = Some(FixedActionInput::default());
+        input.keys_held.insert(KeyCode::KeyW);
+        record_fixed_actions(&world, &mut input);
+        drop(input);
+        advance_fixed_actions(&world);
+        refresh_action_state(&world);
+
+        let mut input = world.resource_mut::<InputState>();
+        input.keys_held.insert(KeyCode::Space);
+        record_fixed_actions(&world, &mut input);
+        drop(input);
+        crate::ui_input::release_world_input(&world);
+
+        // The same key can be pressed again after the menu closes, before any tick.
+        let mut input = world.resource_mut::<InputState>();
+        input.keys_held.insert(KeyCode::KeyW);
+        record_fixed_actions(&world, &mut input);
+        drop(input);
+
+        let forward = InputAction::MoveForward.bit();
+        for (held, pressed, released) in [(0, 0, forward), (forward, forward, 0)] {
+            advance_fixed_actions(&world);
+            refresh_action_state(&world);
+            let actions = world.resource::<ActionState>();
+            assert_eq!((actions.held, actions.pressed, actions.released), (held, pressed, released));
+        }
     }
 
     #[test]

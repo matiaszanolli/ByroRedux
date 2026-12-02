@@ -58,8 +58,7 @@ pub(crate) struct UiWindowDispatch {
 pub(crate) fn release_world_input(world: &World) -> bool {
     let was_captured = {
         let mut input = world.resource_mut::<InputState>();
-        input.keys_held.clear();
-        input.mouse_buttons_held.clear();
+        input.clear_held();
         std::mem::replace(&mut input.mouse_captured, false)
     };
     crate::interaction::clear_debug_input(world);
