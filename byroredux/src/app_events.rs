@@ -91,7 +91,10 @@ impl App {
             .world
             .try_resource::<crate::components::VatsState>()
             .map_or(1.0, |vats| vats.world_time_scale());
-        let vats_dt = if scale < 1.0 { dt } else { 0.0 };
+        let vats_dt = self
+            .world
+            .try_resource::<crate::components::VatsState>()
+            .map_or(0.0, |vats| vats.clock_dt(dt));
         world_resource_set::<crate::components::VatsClock>(&self.world, |clock| clock.0 = vats_dt);
         let paused = held_simulation_frozen
             || crate::menu_stack::simulation_paused(&self.world, self.cover_holds_game());

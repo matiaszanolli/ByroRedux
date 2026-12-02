@@ -1097,6 +1097,7 @@ fn live_load_drain_discards_the_outgoing_sessions_requests() {
         roll_state: 0xDEAD_BEEF,
         sequence_targets: Vec::new(),
         menu_feed: None,
+        playback: None,
     });
     assert_eq!(world.resource::<crate::components::VatsState>().world_time_scale(), 0.0);
     // #6927 — a relocation, a scripted move and an Unroutable reason raised before the load name

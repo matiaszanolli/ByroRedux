@@ -16,10 +16,9 @@ use byroredux_core::ecs::EntityId;
 /// ARE the script-facing contract — keep them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
-// `MenuMode`/`ScanMode`/`Playback` exist because `GetVATSMode`'s contract
-// exposes all five states; their constructors are the Phase-3c scan/queue
-// and Phase-4 playback lanes.
-#[allow(dead_code, reason = "GetVATSMode contract surface; constructed by the 3c/Phase-4 lanes")]
+// `MenuMode`/`ScanMode` exist because `GetVATSMode`'s contract exposes all
+// five states; their constructors are the Phase-3c scan/queue lanes.
+#[allow(dead_code, reason = "GetVATSMode contract surface; constructed by the 3c lanes")]
 pub(crate) enum VatsMode {
     #[default]
     None = 0,
@@ -99,9 +98,68 @@ pub(crate) struct VatsState {
     /// "ends with a kill" when one of them is dead then (PERK-HOOK-004). Empty outside a sequence.
     pub sequence_targets: Vec<byroredux_core::ecs::EntityId>,
     pub menu_feed: Option<VatsMenuFeed>,
+    /// The confirmed queue while it plays (VATS-PLAY-001): `Some` exactly while `mode` is [`VatsMode::Playback`].
+    pub playback: Option<VatsPlayback>,
 }
 
 impl Resource for VatsState {}
+
+/// A confirmed VATS queue, played back one attack at a time (VATS-PLAY-001 / -002).
+///
+/// Confirm spends the AP and hands the queue here; `vats_playback_system` lands the attacks in order, each
+/// when its slot comes up on [`VatsClock`], and ends the mode after the last.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct VatsPlayback {
+    /// The queued attacks, in the order they were queued.
+    pub attacks: Vec<VatsTargetPart>,
+    /// Index of the next attack to land; `attacks.len()` once every attack has landed.
+    pub next: usize,
+    /// Seconds of [`VatsClock`] since the last attack landed.
+    pub since_landing: f32,
+    /// How long the slot that began with the last landing lasts before the next attack may land.
+    pub slot_secs: f32,
+    /// Every target a landed (rolled-hit) attack struck, in landing order: the sequence's targets once it ends.
+    pub struck: Vec<EntityId>,
+}
+
+impl VatsPlayback {
+    pub(crate) fn new(attacks: Vec<VatsTargetPart>) -> Self {
+        Self { attacks, ..Self::default() }
+    }
+
+    /// The attack due to land at `dt` further seconds on the clock, or `None` while the current slot runs or the
+    /// queue is spent. Advances the slot clock.
+    pub(crate) fn advance(&mut self, dt: f32) -> PlaybackStep {
+        if self.next > 0 {
+            self.since_landing += dt.max(0.0);
+            if self.since_landing < self.slot_secs {
+                return PlaybackStep::Waiting;
+            }
+        }
+        match self.attacks.get(self.next) {
+            Some(attack) => PlaybackStep::Land(attack.clone()),
+            None => PlaybackStep::Done,
+        }
+    }
+
+    /// Record that the attack `advance` named has landed, opening its slot.
+    pub(crate) fn landed(&mut self, slot_secs: f32) {
+        self.next += 1;
+        self.since_landing = 0.0;
+        self.slot_secs = slot_secs.max(0.0);
+    }
+}
+
+/// What a playback tick does next.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PlaybackStep {
+    /// The current attack's slot is still running.
+    Waiting,
+    /// Land this attack now.
+    Land(VatsTargetPart),
+    /// Every attack has landed and its slot has run out.
+    Done,
+}
 
 impl VatsState {
     /// The world time scale this state publishes: FO3/FNV freeze the
@@ -115,6 +173,12 @@ impl VatsState {
         }
     }
 
+    /// The frame's [`VatsClock`] value: the un-scaled `dt` whenever a VATS mode is up, 0 otherwise. Playback
+    /// timing (VATS-PLAY-006) reads it, so it must tick whatever scale the world runs at.
+    pub(crate) fn clock_dt(&self, dt: f32) -> f32 {
+        if self.mode == VatsMode::None { 0.0 } else { dt }
+    }
+
     /// Leave every mode and drop any un-executed AP reservation, without
     /// refunding it.
     pub(crate) fn exit_all(&mut self) {
@@ -122,6 +186,7 @@ impl VatsState {
         self.targets.clear();
         self.queue.clear();
         self.menu_feed = None;
+        self.playback = None;
         // The reservation is dropped rather than refunded here: the
         // caller owns the ActorValues write (and on execution the spend
         // is already committed).

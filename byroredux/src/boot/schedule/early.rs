@@ -172,6 +172,24 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .reads::<byroredux_physics::RapierHandles>()
             .reads::<byroredux_physics::ActorColliderOwner>(),
     );
+    // VATS-PLAY-001/-002/-006 — a confirmed queue plays back one attack per landing, on `VatsClock`. After
+    // `vats_mode_system` (the only other `VatsState` writer) and in Early, so the `HitEvent` a landing raises
+    // reaches this frame's damage funnel before `event_cleanup_system` drains it. Exclusive, so the
+    // declaration is for the `sys.accesses` report.
+    scheduler.add_exclusive_with_access(
+        Stage::Early,
+        crate::systems::vats::vats_playback_system,
+        Access::new()
+            .reads_resource::<crate::components::VatsClock>()
+            .writes_resource::<crate::components::VatsState>()
+            .reads_resource::<crate::systems::PlayerEntity>()
+            .reads_resource::<crate::cell_loader::LoadedCellIndex>()
+            .reads::<byroredux_core::ecs::components::Dead>()
+            .reads::<byroredux_core::ecs::components::EquippedWeapon>()
+            .writes::<byroredux_scripting::HitEvent>()
+            .writes::<byroredux_scripting::HitShots>()
+            .writes::<byroredux_scripting::HitParts>(),
+    );
     // M65 (SNK-STN-001) — the sneak stance toggles on the Sneak key's press edge, after this frame's
     // `ActionState` edges like VATS above. The controller reads the stance next frame. Exclusive, so
     // the declaration is for the `sys.accesses` report.

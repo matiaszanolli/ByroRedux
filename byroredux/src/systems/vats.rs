@@ -8,7 +8,7 @@
 //! parameter, not a precondition, the same property the loading cover's
 //! debug drain already relies on.
 
-use crate::components::{VatsMode, VatsState};
+use crate::components::{PlaybackStep, VatsClock, VatsMode, VatsPlayback, VatsState};
 use crate::interaction::ActionState;
 use crate::interaction::InputAction::Vats;
 use crate::systems::{player_can_act, PlayerEntity, PlayerMode};
@@ -31,6 +31,10 @@ pub(crate) fn vats_mode_system(world: &World, _dt: f32) {
     // frozen world would otherwise stay frozen under a dead player.
     if vats_active(world) && player_is_dead(world) {
         end_vats_for_world_change(world);
+        return;
+    }
+    // A confirmed sequence plays out: the VATS key does not cancel it (its AP is already spent).
+    if world.try_resource::<VatsState>().is_some_and(|vats| vats.mode == VatsMode::Playback) {
         return;
     }
     let pressed = world
@@ -157,6 +161,22 @@ mod tests {
     fn release_all(world: &World) {
         world.resource_mut::<InputState>().keys_held.clear();
         refresh_action_state(world);
+    }
+
+    /// A confirmed sequence plays out: its AP is spent, so the VATS key does not cancel it.
+    #[test]
+    fn the_vats_key_does_not_cancel_playback() {
+        let world = armed_world();
+        {
+            let mut vats = world.resource_mut::<VatsState>();
+            vats.mode = VatsMode::Playback;
+            vats.playback = Some(VatsPlayback::new(Vec::new()));
+        }
+        press_vats(&world);
+        vats_mode_system(&world, 0.0);
+        let vats = world.resource::<VatsState>();
+        assert_eq!(vats.mode, VatsMode::Playback);
+        assert!(vats.playback.is_some());
     }
 
     #[test]
@@ -913,17 +933,21 @@ pub(crate) fn vats_queue_part(
     Ok(())
 }
 
-/// Confirm the queue: charge the reserved AP, roll and execute every
-/// queued attack through the combat funnel, leave VATS. The die roll is
-/// a session-deterministic LCG (`VatsState::roll_state`) so gates and
-/// tests can rely on it.
+/// Confirm the queue: charge the reserved AP and hand the queue to playback (VATS-PLAY-001). The attacks do not
+/// roll or land here: [`vats_playback_system`] lands them one at a time (VATS-PLAY-002), so a confirm changes the
+/// mode and the AP and nothing else. The die roll is a session-deterministic LCG (`VatsState::roll_state`) so gates
+/// and tests can rely on it.
 pub(crate) fn vats_confirm(world: &World) -> bool {
     if !vats_active(world) {
         return false;
     }
-    let (queue, reserved, mut roll_state) = world
+    // Playback is not re-confirmable: the queue it plays is already paid for.
+    if world.try_resource::<VatsState>().is_some_and(|vats| vats.mode == VatsMode::Playback) {
+        return false;
+    }
+    let (queue, reserved) = world
         .try_resource::<VatsState>()
-        .map(|vats| (vats.queue.clone(), vats.ap_reserved, vats.roll_state))
+        .map(|vats| (vats.queue.clone(), vats.ap_reserved))
         .unwrap_or_default();
     if queue.is_empty() {
         return false;
@@ -946,10 +970,22 @@ pub(crate) fn vats_confirm(world: &World) -> bool {
             avs.apply_damage(ap_avif, reserved.max(0.0));
         }
 
-    // Execute: die roll per shot, then the combat funnel. The damage is the player's resolved attack damage ×
-    // the weapon's authored VATS damage multiplier × the struck part's BPTD damage multiplier (VATS-LIMB-003);
-    // routing a hit into the limb-condition actor values (VATS-LIMB-004) waits on its Phase 0 formula.
-    let weapon_mult = world
+    if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
+        // The scan and the queue are spent; the reservation is now a charge, not a hold.
+        vats.targets.clear();
+        vats.queue.clear();
+        vats.menu_feed = None;
+        vats.ap_reserved = 0.0;
+        vats.sequence_targets.clear();
+        vats.mode = VatsMode::Playback;
+        vats.playback = Some(VatsPlayback::new(queue));
+    }
+    true
+}
+
+/// The player's weapon's authored VATS damage multiplier (1.0 where the record carries none).
+fn equipped_weapon_vats_mult(world: &World, player: EntityId) -> f32 {
+    world
         .get::<EquippedWeapon>(player)
         .and_then(|weapon| {
             let index = world.try_resource::<LoadedCellIndex>()?;
@@ -962,90 +998,115 @@ pub(crate) fn vats_confirm(world: &World) -> bool {
                 _ => None,
             }
         })
-        .unwrap_or(1.0);
-    // Roll every queued shot first (pure), keeping the landed ones with the part each struck (VATS-LIMB-002).
-    // `HitEvent` is one component per entity, so a second `insert` for the same target would overwrite the
-    // first: the landed shots at one target fold into a single event carrying their summed damage (#6422), with
-    // one `PartStrike` per shot beside it (`HitParts`) so the combat funnel applies the target's per-shot
-    // defences (Damage Threshold) to each shot at its own part-adjusted damage, and sees which part each hit.
-    let mut landed: Vec<(EntityId, Vec<VatsTargetPart>)> = Vec::new();
-    for part in &queue {
-        roll_state = roll_state
-            .wrapping_mul(1_664_525)
-            .wrapping_add(1_013_904_223);
-        let roll = (roll_state >> 16) as f32 / 65_536.0 * 100.0;
-        if roll >= part.hit_chance.clamp(0.0, 100.0) {
-            continue;
-        }
-        match landed.iter_mut().find(|(entity, _)| *entity == part.entity) {
-            Some((_, shots)) => shots.push(part.clone()),
-            None => landed.push((part.entity, vec![part.clone()])),
-        }
-    }
-    // Per-shot damage is priced against each target (the aggressor's outgoing perk entry points compose per
-    // target), then multiplied by the struck part's `BPND` damage multiplier (VATS-LIMB-003), before the
-    // `HitEvent` write lock is taken.
-    let hits: Vec<(EntityId, f32, Vec<byroredux_scripting::PartStrike>)> = landed
-        .into_iter()
-        .map(|(target, shots)| {
-            let shot = (crate::combat::attack_damage_against(world, player, target) * weapon_mult).max(0.0);
-            let strikes: Vec<_> = shots
-                .iter()
-                .map(|part| byroredux_scripting::PartStrike {
-                    body_location: part.body_location,
-                    limb_actor_value: part.limb_actor_value,
-                    damage: shot * part.damage_mult.max(0.0),
-                })
-                .collect();
-            (target, strikes.iter().map(|strike| strike.damage).sum(), strikes)
-        })
-        .collect();
-    // M65 (SNK-ATK-001, -003) — each target's sneak attack, resolved before the events guard is taken.
-    let sneaks: Vec<(f32, bool)> = hits
-        .iter()
-        .map(|(target, damage, _)| crate::combat::sneak_strike(world, player, *target, *damage))
-        .collect();
-    let Some(mut events) = world.query_mut::<byroredux_scripting::HitEvent>() else {
-        return false;
+        .unwrap_or(1.0)
+}
+
+/// Land one playback attack (VATS-PLAY-002): roll it, and on a hit raise the funnel's events for the struck part.
+/// Returns the struck target. The damage is the player's resolved attack damage × the weapon's authored VATS damage
+/// multiplier × the struck part's BPTD damage multiplier (VATS-LIMB-003); routing a hit into the limb-condition
+/// actor values (VATS-LIMB-004) waits on its Phase 0 formula.
+///
+/// `HitEvent` is one component per entity and the funnel reads it the frame it is raised, so each landing carries
+/// exactly one shot (`HitShots(1)`, one `PartStrike`): the funnel applies the target's per-shot defences (Damage
+/// Threshold) to it at its own part-adjusted damage.
+fn land_attack(world: &World, player: EntityId, attack: &VatsTargetPart) -> Option<EntityId> {
+    let roll_state = {
+        let mut vats = world.try_resource_mut::<VatsState>()?;
+        vats.roll_state = vats.roll_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        vats.roll_state
     };
-    for ((target, _, _), (damage, sneak_attack)) in hits.iter().zip(&sneaks) {
-        events.insert(
-            *target,
-            byroredux_scripting::HitEvent {
-                aggressor: player,
-                source: player,
-                projectile: 0,
-                damage: *damage,
-                power_attack: false,
-                sneak_attack: *sneak_attack,
-                bash_attack: false,
-                blocked: false,
-                arrow: false,
-                physical: None,
-                ignores_resistance: false,
-            },
-        );
+    let roll = (roll_state >> 16) as f32 / 65_536.0 * 100.0;
+    if roll >= attack.hit_chance.clamp(0.0, 100.0) {
+        return None;
     }
+    let target = attack.entity;
+    // A target the sequence already killed (or that left the world) takes no further shot.
+    if world.has::<Dead>(target) {
+        return None;
+    }
+    let shot = (crate::combat::attack_damage_against(world, player, target) * equipped_weapon_vats_mult(world, player)).max(0.0);
+    let strike = byroredux_scripting::PartStrike {
+        body_location: attack.body_location,
+        limb_actor_value: attack.limb_actor_value,
+        damage: shot * attack.damage_mult.max(0.0),
+    };
+    let damage = strike.damage;
+    // M65 (SNK-ATK-001, -003) — the target's sneak attack, resolved before the events guard is taken.
+    let (damage, sneak_attack) = crate::combat::sneak_strike(world, player, target, damage);
+    let mut events = world.query_mut::<byroredux_scripting::HitEvent>()?;
+    events.insert(
+        target,
+        byroredux_scripting::HitEvent {
+            aggressor: player,
+            source: player,
+            projectile: 0,
+            damage,
+            power_attack: false,
+            sneak_attack,
+            bash_attack: false,
+            blocked: false,
+            arrow: false,
+            physical: None,
+            ignores_resistance: false,
+        },
+    );
     drop(events);
     // Guards are taken one at a time: the shot detail lands after the events guard is released, still before
-    // the funnel runs. `HitShots` keeps its count for any consumer that reads only that.
+    // the funnel runs.
     if let Some(mut shot_counts) = world.query_mut::<byroredux_scripting::HitShots>() {
-        for (target, _, strikes) in &hits {
-            shot_counts.insert(*target, byroredux_scripting::HitShots(strikes.len() as u32));
-        }
+        shot_counts.insert(target, byroredux_scripting::HitShots(1));
     }
     if let Some(mut parts) = world.query_mut::<byroredux_scripting::HitParts>() {
-        for (target, _, strikes) in &hits {
-            parts.insert(*target, byroredux_scripting::HitParts(strikes.clone()));
+        parts.insert(target, byroredux_scripting::HitParts(vec![strike]));
+    }
+    Some(target)
+}
+
+/// VATS playback (VATS-PLAY-001, -002, -006): while `VatsMode::Playback` is up, land the confirmed attacks in
+/// order, each when its slot comes up on [`VatsClock`] (the un-scaled frame time, so the sequence runs at the
+/// same pace whatever scale the world is at), then return to `None` after the last.
+///
+/// An Early exclusive after `vats_mode_system`: the `HitEvent` it raises reaches this frame's Update consumers
+/// (the damage funnel) before `event_cleanup_system` drains it.
+pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
+    let Some(clock_dt) = world.try_resource::<VatsClock>().map(|clock| clock.0) else {
+        return;
+    };
+    let step = {
+        let Some(mut vats) = world.try_resource_mut::<VatsState>() else {
+            return;
+        };
+        if vats.mode != VatsMode::Playback {
+            return;
+        }
+        match vats.playback.as_mut() {
+            Some(playback) => playback.advance(clock_dt),
+            // Playback with nothing to play (a hand-built state): leave it.
+            None => PlaybackStep::Done,
+        }
+    };
+    match step {
+        PlaybackStep::Waiting => {}
+        PlaybackStep::Land(attack) => {
+            let struck = PlayerEntity::get(world).and_then(|player| land_attack(world, player, &attack));
+            if let Some(mut vats) = world.try_resource_mut::<VatsState>()
+                && let Some(playback) = vats.playback.as_mut() {
+                    playback.landed(0.0);
+                    if let Some(target) = struck
+                        && !playback.struck.contains(&target) {
+                            playback.struck.push(target);
+                        }
+                }
+        }
+        PlaybackStep::Done => {
+            if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
+                // PERK-HOOK-004: the sequence is settled once the funnel has resolved its hits.
+                let struck = vats.playback.take().map(|playback| playback.struck).unwrap_or_default();
+                vats.exit_all();
+                vats.sequence_targets = struck;
+            }
         }
     }
-    if let Some(mut vats) = world.try_resource_mut::<VatsState>() {
-        vats.roll_state = roll_state;
-        vats.exit_all();
-        // PERK-HOOK-004: the sequence is settled once the funnel has resolved its hits.
-        vats.sequence_targets = hits.iter().map(|(target, _, _)| *target).collect();
-    }
-    true
 }
 
 /// PERK-HOOK-004 — settle a confirmed VATS sequence once the damage funnel has run: when at least one of its
@@ -1363,26 +1424,149 @@ mod scan_tests {
             .unwrap()
     }
 
+    /// One landing recorded by [`play_out`].
+    #[derive(Debug)]
+    struct Landing {
+        damage: f32,
+        shots: u32,
+        strikes: Vec<byroredux_scripting::PartStrike>,
+    }
+
+    /// Run playback to its end at `clock_dt` seconds of `VatsClock` per frame, taking each frame's landed hit on
+    /// `npc` off the target the way the frame cleanup does. Returns the landings in order and the frames run.
+    fn play_out(world: &mut World, npc: EntityId, clock_dt: f32) -> (Vec<Landing>, usize) {
+        let mut landings = Vec::new();
+        let mut frames = 0;
+        world.insert_resource(VatsClock(clock_dt));
+        while world.resource::<VatsState>().mode == VatsMode::Playback {
+            frames += 1;
+            assert!(frames < 10_000, "playback never ended");
+            vats_playback_system(world, 0.0);
+            if let Some(hit) = world.get::<byroredux_scripting::HitEvent>(npc).map(|hit| *hit) {
+                landings.push(Landing {
+                    damage: hit.damage,
+                    shots: world.get::<byroredux_scripting::HitShots>(npc).map_or(0, |shots| shots.0),
+                    strikes: world.get::<byroredux_scripting::HitParts>(npc).map(|parts| parts.0.clone()).unwrap_or_default(),
+                });
+                world.remove::<byroredux_scripting::HitEvent>(npc);
+                world.remove::<byroredux_scripting::HitShots>(npc);
+                world.remove::<byroredux_scripting::HitParts>(npc);
+            }
+        }
+        (landings, frames)
+    }
+
+    /// VATS-PLAY-001 - confirm charges the queue once and enters Playback (value 4); it neither rolls nor
+    /// lands an attack, and the queue plays out to `None`.
     #[test]
-    fn confirm_spends_reserved_ap_and_leaves_the_mode() {
-        let (world, npc) = scan_world();
+    fn confirm_spends_reserved_ap_and_enters_playback() {
+        let (mut world, npc) = scan_world();
         vats_scan(&world);
-        let torso = torso(&world, npc);
+        let mut torso = torso(&world, npc);
+        torso.hit_chance = 100.0;
         assert_eq!(torso.ap_cost, 17.0);
         // 8 shots x 17 AP = 136 fits a 140 pool.
         seed_ap(&world, 140.0);
         for _ in 0..8 {
             assert_eq!(vats_queue_part(&world, npc, torso.part_index), Ok(()));
         }
+        // The scan's own chance for the torso is not certain: make the queued shots sure ones.
+        world.resource_mut::<VatsState>().queue.iter_mut().for_each(|shot| shot.hit_chance = 100.0);
         assert!(vats_confirm(&world));
+        {
+            let vats = world.resource::<VatsState>();
+            assert_eq!(vats.mode, VatsMode::Playback, "confirm enters playback, not None");
+            assert_eq!(vats.mode.as_u32(), 4);
+            assert!(vats.queue.is_empty() && vats.targets.is_empty());
+            assert_eq!(vats.ap_reserved, 0.0, "the hold became a charge");
+            assert_eq!(vats.playback.as_ref().map(|p| (p.attacks.len(), p.next)), Some((8, 0)));
+            assert!(
+                (ap(&world) - (140.0 - 8.0 * 17.0)).abs() < 1e-3,
+                "8 queued shots at 17 AP, charged once: {}",
+                ap(&world)
+            );
+        }
+        assert!(world.get::<byroredux_scripting::HitEvent>(npc).is_none(), "nothing has landed at confirm");
+        let (landings, _) = play_out(&mut world, npc, 0.05);
+        assert_eq!(landings.len(), 8, "every attack lands, in order");
         let vats = world.resource::<VatsState>();
-        assert_eq!(vats.mode, VatsMode::None, "execution leaves VATS");
-        assert!(vats.queue.is_empty());
-        assert!(
-            (ap(&world) - (140.0 - 8.0 * 17.0)).abs() < 1e-3,
-            "8 queued shots at 17 AP: {}",
-            ap(&world)
-        );
+        assert_eq!(vats.mode, VatsMode::None, "playback returns to None after the last attack");
+        assert!(vats.playback.is_none());
+        assert_eq!(vats.sequence_targets, vec![npc]);
+        assert!((ap(&world) - (140.0 - 8.0 * 17.0)).abs() < 1e-3, "playback spends no further AP");
+    }
+
+    /// VATS-PLAY-002 - an attack applies when it lands, one per frame, and a rolled miss never damages the target.
+    #[test]
+    fn each_attack_lands_in_its_own_frame_and_a_miss_never_damages() {
+        let (mut world, npc) = scan_world();
+        vats_scan(&world);
+        let mut sure = torso(&world, npc);
+        sure.hit_chance = 100.0;
+        let mut never = sure.clone();
+        never.hit_chance = 0.0;
+        seed_ap(&world, 140.0);
+        {
+            let mut vats = world.resource_mut::<VatsState>();
+            vats.queue = vec![sure.clone(), never, sure.clone()];
+            vats.ap_reserved = 3.0 * sure.ap_cost;
+        }
+        let player = world.resource::<PlayerEntity>().0.unwrap();
+        let shot = crate::combat::attack_damage_against(&world, player, npc);
+        assert!(shot > 0.0, "fixture must deal damage");
+        assert!(vats_confirm(&world));
+        // The first tick lands the first attack and only it.
+        world.insert_resource(VatsClock(0.0));
+        vats_playback_system(&world, 0.0);
+        assert_eq!(world.resource::<VatsState>().playback.as_ref().map(|p| p.next), Some(1));
+        let first = *world.get::<byroredux_scripting::HitEvent>(npc).expect("the first attack landed");
+        assert!((first.damage - shot).abs() < 1e-3, "{} vs {shot}", first.damage);
+        world.remove::<byroredux_scripting::HitEvent>(npc);
+        // The second is a rolled miss: it passes its slot with no event.
+        vats_playback_system(&world, 0.0);
+        assert_eq!(world.resource::<VatsState>().playback.as_ref().map(|p| p.next), Some(2));
+        assert!(world.get::<byroredux_scripting::HitEvent>(npc).is_none(), "a miss never damages");
+        let (rest, _) = play_out(&mut world, npc, 0.0);
+        assert_eq!(rest.len(), 1, "the third attack lands");
+        assert_eq!(world.resource::<VatsState>().mode, VatsMode::None);
+    }
+
+    /// VATS-PLAY-006 - playback reads `VatsClock`, never the world's `dt`: the frame the system is handed is
+    /// irrelevant, and a slot that has not run out on the clock holds the next attack back.
+    #[test]
+    fn playback_waits_out_a_slot_on_the_vats_clock_not_the_world_dt() {
+        let mut playback = VatsPlayback::new(vec![VatsTargetPart {
+            entity: EntityId::from(1u32),
+            part_index: 0,
+            part_name: "Torso".into(),
+            hit_chance: 100.0,
+            ap_cost: 1.0,
+            damage_mult: 1.0,
+            body_location: Some(0),
+            limb_actor_value: 255,
+            anchor: None,
+        }; 2]);
+        assert!(matches!(playback.advance(0.0), PlaybackStep::Land(_)), "the first attack lands at once");
+        playback.landed(0.5);
+        assert_eq!(playback.advance(0.2), PlaybackStep::Waiting, "0.2 s into a 0.5 s slot");
+        assert_eq!(playback.advance(0.2), PlaybackStep::Waiting, "0.4 s");
+        assert!(matches!(playback.advance(0.1), PlaybackStep::Land(_)), "the slot has run out");
+        playback.landed(0.0);
+        assert_eq!(playback.advance(0.0), PlaybackStep::Done, "both landed and the empty slot has run out");
+
+        // The system reads the clock resource and nothing else: with none, it does not move a sequence.
+        let (mut world, npc) = scan_world();
+        vats_scan(&world);
+        let mut sure = torso(&world, npc);
+        sure.hit_chance = 100.0;
+        seed_ap(&world, 100.0);
+        world.resource_mut::<VatsState>().queue = vec![sure.clone(), sure.clone()];
+        world.resource_mut::<VatsState>().ap_reserved = 2.0 * sure.ap_cost;
+        assert!(vats_confirm(&world));
+        vats_playback_system(&world, 5.0);
+        assert_eq!(world.resource::<VatsState>().playback.as_ref().map(|p| p.next), Some(0), "no clock, no landing");
+        let (landings, _) = play_out(&mut world, npc, 0.0);
+        assert_eq!(landings.len(), 2);
     }
 
     #[test]
@@ -1813,12 +1997,12 @@ mod scan_tests {
         assert!(world.resource::<VatsState>().targets.is_empty());
     }
 
-    /// #6422 — `HitEvent` is one component per entity, so several landed
-    /// shots at one target must fold into a single event with the summed
-    /// damage rather than overwrite each other.
+    /// #6422 / #6440 / VATS-PLAY-002 - `HitEvent` is one component per entity and the funnel reads it the frame it
+    /// is raised, so each landed shot is its own one-shot event (the funnel applies the target's per-shot defences
+    /// to each); the landings together deal what the folded event did.
     #[test]
-    fn landed_shots_at_one_target_sum_into_one_hit_event() {
-        let (world, npc) = scan_world();
+    fn landed_shots_at_one_target_land_as_one_shot_events() {
+        let (mut world, npc) = scan_world();
         vats_scan(&world);
         let mut sure = torso(&world, npc);
         sure.hit_chance = 100.0; // a roll is always < 100
@@ -1834,20 +2018,13 @@ mod scan_tests {
         let one_shot = crate::combat::attack_damage_against(&world, player, npc);
         assert!(one_shot > 0.0, "fixture must deal damage");
         assert!(vats_confirm(&world));
-        let hit = *world
-            .get::<byroredux_scripting::HitEvent>(npc)
-            .expect("the landed shots produce a HitEvent");
-        assert!(
-            (hit.damage - 3.0 * one_shot).abs() < 1e-3,
-            "3 landed shots: {} vs 3 x {one_shot}",
-            hit.damage
-        );
-        // #6440 — the funnel needs the count to apply DT once per shot.
-        assert_eq!(
-            world.get::<byroredux_scripting::HitShots>(npc).map(|shots| shots.0),
-            Some(3),
-            "the fold carries its shot count beside the event"
-        );
+        let (landings, _) = play_out(&mut world, npc, 0.0);
+        assert_eq!(landings.len(), 3, "each landed shot raises its own event");
+        for landing in &landings {
+            assert!((landing.damage - one_shot).abs() < 1e-3, "{} vs {one_shot}", landing.damage);
+            // #6440 — the funnel needs the count to apply DT once per shot.
+            assert_eq!(landing.shots, 1);
+        }
     }
 
     /// VATS-LIMB-001 - `vats.limbs` reports the limb table, the condition value each part names, and which are
@@ -1890,11 +2067,11 @@ mod scan_tests {
     }
 
     /// VATS-LIMB-002 / -003 - a landed shot reaches the funnel with the part it struck, at that part's `BPND`
-    /// damage multiplier: two torso shots (x1) and a head shot (x2) at one target fold into one event whose damage
-    /// is the sum of the part-adjusted shots, with one strike per shot naming its body location.
+    /// damage multiplier: two torso shots (x1) and a head shot (x2) at one target land in queue order, each as a
+    /// one-shot event whose single strike names its body location.
     #[test]
     fn a_vats_hit_carries_the_part_it_struck_at_the_parts_multiplier() {
-        let (world, npc) = scan_world();
+        let (mut world, npc) = scan_world();
         vats_scan(&world);
         let mut torso = torso(&world, npc);
         torso.hit_chance = 100.0;
@@ -1918,16 +2095,17 @@ mod scan_tests {
         let shot = crate::combat::attack_damage_against(&world, player, npc);
         assert!(shot > 0.0);
         assert!(vats_confirm(&world));
-        let strikes = world.get::<byroredux_scripting::HitParts>(npc).expect("the volley carries its strikes").0.clone();
-        let locations: Vec<_> = strikes.iter().map(|s| s.body_location).collect();
-        assert_eq!(locations, [Some(0), Some(1), Some(0)], "each shot names the part it struck, in queue order");
-        let damages: Vec<f32> = strikes.iter().map(|s| s.damage).collect();
+        let (landings, _) = play_out(&mut world, npc, 0.0);
+        let locations: Vec<_> = landings.iter().map(|l| l.strikes.iter().map(|s| s.body_location).collect::<Vec<_>>()).collect();
+        assert_eq!(locations, [[Some(0)], [Some(1)], [Some(0)]], "each shot names the part it struck, in queue order");
+        let damages: Vec<f32> = landings.iter().map(|l| l.damage).collect();
         for (got, want) in damages.iter().zip([shot, 2.0 * shot, shot]) {
             assert!((got - want).abs() < 1e-3, "{damages:?} vs the part-adjusted shots");
         }
-        let hit = *world.get::<byroredux_scripting::HitEvent>(npc).unwrap();
-        assert!((hit.damage - 4.0 * shot).abs() < 1e-3, "the event totals the part-adjusted shots: {}", hit.damage);
-        assert_eq!(world.get::<byroredux_scripting::HitShots>(npc).map(|s| s.0), Some(3));
+        for landing in &landings {
+            assert_eq!(landing.strikes.len(), 1);
+            assert!((landing.strikes[0].damage - landing.damage).abs() < 1e-3);
+        }
     }
 
     /// #6484 — the cover fan's own-body set groups every body of one actor together and keeps

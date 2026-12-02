@@ -96,6 +96,15 @@ impl ConsoleCommand for VatsStatusCommand {
             vats.queue.len(),
             vats.ap_reserved
         );
+        if let Some(playback) = &vats.playback {
+            out.push_str(&format!(
+                "\n  playback landed={}/{} since_landing={:.2}s slot={:.2}s",
+                playback.next,
+                playback.attacks.len(),
+                playback.since_landing,
+                playback.slot_secs
+            ));
+        }
         for (index, part) in vats.targets.iter().take(16).enumerate() {
             out.push_str(&format!(
                 "\n  [{index}] entity={:?} part={} hit={:.0}% ap={:.0}",
@@ -262,7 +271,7 @@ impl ConsoleCommand for VatsConfirmCommand {
             return CommandOutput::error("vats.confirm: queue is empty (vats.queue <part> first)");
         }
         if vats_confirm(world) {
-            CommandOutput::line(format!("vats.confirm: executed {queued} queued attack(s)"))
+            CommandOutput::line(format!("vats.confirm: playback started for {queued} queued attack(s)"))
         } else {
             CommandOutput::error("vats.confirm: execution refused (no player, or the queue costs more AP than the pool holds)")
         }
