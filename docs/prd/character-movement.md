@@ -1,6 +1,6 @@
 # Natural character movement — Product Requirements
 
-**Status**: ACTIVE (2026-12-01). Revision 10 folds in review round 4. The
+**Status**: ACTIVE (2026-12-01). Revision 11 records review round 5, which found nothing. The
 wording of revisions 4, 5, 6, 8, 9 and 10 awaits the owner's approval (§12). The draft
 was written from the owner's research note of 2026-11-27 and from measurements
 of the installed game archives and of HEAD `8a6fe63ff` taken the same day (§3).
@@ -1188,3 +1188,4 @@ in Q8, this draft did not re-fetch them.
 | 8 | 2026-12-01 | Review round 2 folded in: V24 and a Q3 deviation row (§6 rows 4 and 10); multi-observable IDs split (MOT-SIM-009, MOT-GAIT-019, -020, MOT-WRP-006, MOT-FT-011, -012, MOT-TRV-012, MOT-DX-008, each taking the second observable of MOT-SIM-001, MOT-GAIT-016, MOT-WRP-001, MOT-FT-003, MOT-TRV-002 and MOT-DX-004); save and debug-CLI owners in Related; §2 terms (skeleton family, fixture, speed band, marked span); S4 and S10 per-game data; §3.7 row 3 wording; wave-order note; milestone dependencies in §9; census figures linked in §3.5, not restated; status line shortened. Wording of revisions 4, 5, 6 and 8 still awaits the owner's approval | claude: revise |
 | 9 | 2026-12-01 | Review round 3 folded in: compound IDs split (MOT-DATA-008 to -012, MOT-SUP-008, MOT-PHY-006, MOT-FT-013, each taking an observable of MOT-DATA-001, -004, MOT-SUP-003, MOT-PHY-003 and MOT-FT-008); S4 for Fallout 4 follows the behaviour graph; §8 says where per-gait and per-fixture values live, and Phase 0 names the report path. The wording of revisions 4, 5, 6, 8 and 9 awaits the owner's approval | claude: revise |
 | 10 | 2026-12-01 | Review round 4 folded in: MOT-SUP-008 retired as a duplicate of MOT-DX-001 (Phase 1 list updated); the derived-record coverage metric counts clips whose record holds every part that applies. The wording of revisions 4, 5, 6, 8, 9 and 10 awaits the owner's approval | claude: revise |
+| 11 | 2026-12-01 | Review round 5: no findings; no requirement changed | — |
