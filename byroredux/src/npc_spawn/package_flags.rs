@@ -529,7 +529,47 @@ mod tests {
         assert_eq!(explain_flags(&world, actor, Some(2), &once).1, None, "the running package is not turned away by its own block");
     }
 
-    /// A package with none of the flags is the old `active_package` scan.
+    /// The scan's selection rule, which `PackRecord::active_package` used to restate (#7699): the first
+    /// package in priority order whose schedule is open and whose conditions pass, so a daytime package
+    /// outranks an evening fallback only while its window is open, and a package whose conditions fail
+    /// is walked past.
+    #[test]
+    fn the_first_open_package_whose_conditions_pass_wins() {
+        let (world, actor) = world_at(0, 10.0);
+        let day = morning(1, 0);
+        let evening = PackRecord { schedule: Some(PackSchedule { start_hour: Some(20), duration_minutes: 2 * 60, ..Default::default() }), ..always(2) };
+        let fallback = always(3);
+        let packages = [day, evening, fallback];
+        let pick = |hour: f32, condition: &dyn Fn(&PackRecord) -> bool| {
+            scan_with_flags(&world, actor, PackClock::from(hour), None, None, false, packages.iter(), condition).map(|p| p.form_id)
+        };
+        assert_eq!(pick(10.0, &|_| true), Some(1), "the daytime package outranks what is behind it");
+        assert_eq!(pick(14.0, &|_| true), Some(3), "its window closed, the evening one has not opened: the fallback");
+        assert_eq!(pick(21.0, &|_| true), Some(2), "the evening window is open and ranks above the fallback");
+        assert_eq!(pick(10.0, &|p| p.form_id != 1), Some(3), "a package whose conditions fail is walked past");
+        assert_eq!(pick(10.0, &|_| false), None, "nothing passes");
+    }
+
+    /// #6079 -- a package scheduled for another weekday is walked past to the next in priority order.
+    #[test]
+    fn a_package_scheduled_for_another_day_is_walked_past() {
+        use byroredux_plugin::esm::records::misc::pack::PackDays;
+        let (world, actor) = world_at(0, 9.0);
+        let on = |form_id, days| PackRecord {
+            schedule: Some(PackSchedule { start_hour: Some(8), duration_minutes: 4 * 60, days, ..Default::default() }),
+            ..always(form_id)
+        };
+        let packages = [on(0x10, PackDays::MonWedFri), on(0x11, PackDays::TueThu)];
+        let pick = |weekday| {
+            let clock = PackClock { hour: 9.0, weekday: Some(weekday), day_of_month: None, month: None };
+            scan_with_flags(&world, actor, clock, None, None, false, packages.iter(), |_| true).map(|p| p.form_id)
+        };
+        assert_eq!(pick(1), Some(0x10));
+        assert_eq!(pick(2), Some(0x11));
+        assert_eq!(pick(0), None);
+    }
+
+    /// A package with none of the flags is the plain priority / schedule / conditions scan.
     #[test]
     fn unflagged_packages_scan_as_before() {
         let (world, actor) = world_at(0, 9.0);

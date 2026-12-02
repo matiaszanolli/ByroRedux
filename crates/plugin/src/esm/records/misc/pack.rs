@@ -141,9 +141,10 @@ pub struct PackRecord {
     /// (M42.2). Empty = unconditionally eligible (Bethesda's "no
     /// conditions = always fires"). The plugin crate only *carries* these
     /// — evaluation lives in `byroredux_scripting`'s M47.1 evaluator, so
-    /// [`active_package`] and friends take a caller-supplied
-    /// `condition_met` predicate rather than reaching across the crate
-    /// boundary (scripting depends on plugin, not the reverse).
+    /// the binary's package scan (`npc_spawn::package_flags::scan_with_flags`,
+    /// the one selector) takes a caller-supplied `condition_met` predicate
+    /// rather than reaching across the crate boundary (scripting depends on
+    /// plugin, not the reverse).
     pub conditions: ConditionList,
     /// FO3/FNV `INAM` idles attached to package lifecycle events.
     pub event_idles: PackEventIdles,
@@ -734,7 +735,7 @@ impl PackSchedule {
     /// `start_hour` paired with a zero duration (#3352).
     ///
     /// [`Self::active_at`] returns `false` for every hour of every day on such
-    /// a schedule, so the package is invisible to `active_package`. That is
+    /// a schedule, so the package is invisible to the package scan. That is
     /// what the arithmetic says; whether it is what the original engine did is
     /// **unknown**, and this predicate exists to make the case nameable and
     /// loggable instead of silently swallowed. See `active_at`'s notes for the
@@ -997,45 +998,6 @@ impl PackRecord {
         let clock = clock.into();
         self.schedule.is_none_or(|s| s.active_at(clock))
     }
-}
-
-/// Selection rule (M42.2): an NPC's *active* package at `hour` — the first
-/// package, in priority order (`NpcRecord.ai_packages` order), whose
-/// schedule includes `hour` **and** whose CTDA conditions pass. This keeps
-/// day-shift workers from being treated as idle sandboxers — e.g. a
-/// bartender whose 08:00–20:00 `AtBar` package outranks an evening `Sandbox`
-/// package is *not* seated at 10:00 — and now also skips a package whose
-/// author-set conditions (e.g. `GetIsID`, `GetActorValue`) don't hold.
-///
-/// `condition_met` is caller-supplied because the M47.1 condition evaluator
-/// lives in `byroredux_scripting`, which depends on this crate — so the
-/// evaluation is injected rather than called across the boundary. Pass
-/// `|_| true` for the schedule-only behavior (M42.1). Empty condition lists
-/// must map to `true` in the caller's predicate (Bethesda's "no conditions
-/// = always fires"). Unresolved packages are skipped by the caller (pass
-/// only resolved records, in order).
-///
-/// This is the *only* package selector (#3042). #2031 / PERF-D7-01
-/// collapsed the spawn tail onto a single resolve, and the seven
-/// `active_package_is_*` predicates plus the eight
-/// `active_*_location`/`active_*_target` accessors it replaced were deleted
-/// here — they had no remaining call site and `pub` visibility was
-/// suppressing the dead-code lint. Callers resolve the winning package once
-/// and read `procedure_type` / `location` / `target` (or `PackRecord::is_*`)
-/// straight off it, instead of re-running this walk — which re-evaluates
-/// every rejected package's CTDA conditions — once per projection. An NPC's
-/// active package is a single winning `PackRecord` by construction, so all
-/// those projections against the same `(packages, hour, condition_met)`
-/// resolved to the same package anyway.
-pub fn active_package<'a>(
-    packages: impl IntoIterator<Item = &'a PackRecord>,
-    clock: impl Into<PackClock>,
-    condition_met: impl Fn(&PackRecord) -> bool,
-) -> Option<&'a PackRecord> {
-    let clock = clock.into();
-    packages
-        .into_iter()
-        .find(|pk| pk.scheduled_active_at(clock) && condition_met(pk))
 }
 
 /// A `PTDT` / `PTD2` body: Target Type u32, Target union u32 (FormID or raw
@@ -1448,7 +1410,7 @@ pub fn parse_pack_versioned(
                 };
                 // #3352 — a `time >= 0, duration == 0` PSDT decodes to a
                 // zero-length window that `active_at` can never satisfy, so
-                // the package is unreachable by `active_package` at every
+                // the package is unreachable by the package scan at every
                 // hour. Twelve vanilla FNV packages author exactly that
                 // (5 of them Travel, an implemented procedure). What the
                 // original engine does with a zero-length window is not
@@ -1601,7 +1563,6 @@ pub const ZERO_DURATION_DECLINE: &str = "unsourced-semantics (zero-duration sche
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::esm::records::condition::Condition;
     use crate::esm::records::test_support::sub;
 
     #[test]
@@ -1623,33 +1584,6 @@ mod tests {
         let unrelated = parse_pack(1, &subs, &remap, GameKind::Oblivion);
         assert_eq!(unrelated.event_idles, PackEventIdles::default());
     }
-
-    /// #3042 — the seven production `active_package_is_*` wrappers were
-    /// deleted as dead code (#2031 collapsed the spawn tail onto a single
-    /// `active_package` resolve and left them unreachable). Their coverage
-    /// is worth keeping: it pins the selector's priority / schedule / CTDA
-    /// gating and the by-construction mutual exclusivity of the procedure
-    /// classes. These test-local shims express exactly what the deleted
-    /// wrappers did, over the surviving `active_package` +
-    /// `PackRecord::is_*` pair the spawn tail actually calls.
-    macro_rules! active_package_is {
-        ($name:ident, $pred:ident) => {
-            fn $name<'a>(
-                packages: impl IntoIterator<Item = &'a PackRecord>,
-                hour: f32,
-                condition_met: impl Fn(&PackRecord) -> bool,
-            ) -> bool {
-                active_package(packages, hour, condition_met).is_some_and(PackRecord::$pred)
-            }
-        };
-    }
-    active_package_is!(active_package_is_sandbox, is_sandbox);
-    active_package_is!(active_package_is_wander, is_wander);
-    active_package_is!(active_package_is_travel, is_travel);
-    active_package_is!(active_package_is_follow, is_follow);
-    active_package_is!(active_package_is_escort, is_escort);
-    active_package_is!(active_package_is_guard, is_guard);
-    active_package_is!(active_package_is_patrol, is_patrol);
 
     /// FNV `DefaultAmbushPackage1024Hide`: PLDT is the wait location, PLD2
     /// (authored twice, identical) the ambush location.
@@ -2093,7 +2027,7 @@ mod tests {
     /// #3352 — pins the zero-duration hole as *known*, not as correct.
     /// `HVPaladinPatrolGoToLocker` (0x0e327d) authors `time = 7,
     /// duration = 0`; the resulting window is `[7, 7)`, empty at every hour,
-    /// so `active_package` can never select it. Twelve vanilla FNV packages
+    /// so the package scan can never select it. Twelve vanilla FNV packages
     /// are in this state. If a future change adopts a real semantic for zero
     /// duration — sourced, not guessed — this test is the one to update, and
     /// `is_unsatisfiable` is the predicate that names the case.
@@ -2450,35 +2384,6 @@ mod tests {
         })));
     }
 
-    /// #6079 — `active_package` walks past a package whose day does not match
-    /// to the next one in priority order.
-    #[test]
-    fn active_package_skips_a_package_scheduled_for_another_day() {
-        let mut mwf = pack(PROCEDURE_TRAVEL, sched(Some(8), 4));
-        mwf.form_id = 0x10;
-        mwf.schedule.as_mut().unwrap().days = PackDays::MonWedFri;
-        let mut tt = pack(PROCEDURE_TRAVEL, sched(Some(8), 4));
-        tt.form_id = 0x11;
-        tt.schedule.as_mut().unwrap().days = PackDays::TueThu;
-        let packages = [mwf, tt];
-        let pick = |weekday| {
-            active_package(
-                packages.iter(),
-                PackClock {
-                    hour: 9.0,
-                    weekday: Some(weekday),
-                    day_of_month: None,
-                    month: None,
-                },
-                |_| true,
-            )
-            .map(|p| p.form_id)
-        };
-        assert_eq!(pick(1), Some(0x10));
-        assert_eq!(pick(2), Some(0x11));
-        assert_eq!(pick(0), None);
-    }
-
     fn pldt(location_type: u32, raw: u32, radius: i32) -> Vec<u8> {
         let mut data = Vec::new();
         data.extend_from_slice(&location_type.to_le_bytes());
@@ -2713,499 +2618,27 @@ mod tests {
         assert!(any.active_at(0.0) && any.active_at(15.0));
     }
 
+    /// The procedure classes are exclusive by construction: a package of each procedure answers true to
+    /// exactly its own `is_*` (the selector that once pinned this is gone; the package scan reads
+    /// `procedure_type` off the one winning record).
     #[test]
-    fn active_package_selector_respects_priority_and_schedule() {
-        // Bartender's daytime package outranks an evening Sandbox fallback.
-        let bartender = pack(6, sched(Some(8), 12)); // Travel/AtBar 08–20
-        let evening = pack(PROCEDURE_SANDBOX, sched(Some(20), 2)); // sandbox 20–22
-                                                                   // 10:00 → bartender active → NOT treated as sandbox (the Trudy bug).
-        assert!(!active_package_is_sandbox(
-            [&bartender, &evening],
-            10.0,
-            |_| true
-        ));
-        // 21:00 → bartender off-shift, evening sandbox active.
-        assert!(active_package_is_sandbox(
-            [&bartender, &evening],
-            21.0,
-            |_| true
-        ));
-        // Any-time saloon sandbox behind an inactive sleep package → sandbox.
-        let sleep = pack(4, sched(Some(22), 10));
-        let anytime_sandbox = pack(PROCEDURE_SANDBOX, None);
-        assert!(active_package_is_sandbox(
-            [&sleep, &anytime_sandbox],
-            10.0,
-            |_| true
-        ));
-        // No resolvable packages → not sandbox.
-        assert!(!active_package_is_sandbox(
-            std::iter::empty::<&PackRecord>(),
-            10.0,
-            |_| true
-        ));
-    }
-
-    #[test]
-    fn active_package_selector_gates_on_conditions() {
-        // Two packages both scheduled-active at 10:00: a higher-priority
-        // Sandbox whose condition fails, and a lower-priority Sandbox with no
-        // conditions. The condition predicate must skip the first and pick
-        // the second — proving CTDA gating changes the selection, not just
-        // the boolean.
-        let mut gated = pack(PROCEDURE_SANDBOX, None);
-        gated.editor_id = "GatedSandbox".into();
-        gated.conditions = vec![Condition {
-            function_index: 72, // GetIsID (arbitrary — the predicate decides)
-            ..Default::default()
-        }];
-        let fallback = pack(PROCEDURE_SANDBOX, None); // no conditions
-                                                      // Predicate: a package passes iff it has no conditions (models the
-                                                      // caller's fail path for the gated one).
-        let cond_met = |pk: &PackRecord| pk.conditions.is_empty();
-        // Still sandbox overall — the fallback wins.
-        assert!(active_package_is_sandbox(
-            [&gated, &fallback],
-            10.0,
-            cond_met
-        ));
-        // With only the gated package, its failing condition drops it → no
-        // active package → not sandbox. Contrast `|_| true` which passes it.
-        assert!(!active_package_is_sandbox([&gated], 10.0, cond_met));
-        assert!(active_package_is_sandbox([&gated], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_wander_selector_respects_priority_and_schedule() {
-        // Mirrors active_package_selector_respects_priority_and_schedule
-        // with Wander swapped in for Sandbox.
-        let bartender = pack(6, sched(Some(8), 12)); // Travel/AtBar 08–20
-        let evening = pack(PROCEDURE_WANDER, sched(Some(20), 2)); // wander 20–22
-                                                                  // 10:00 → bartender active → NOT treated as wander.
-        assert!(!active_package_is_wander(
-            [&bartender, &evening],
-            10.0,
-            |_| true
-        ));
-        // 21:00 → bartender off-shift, evening wander active.
-        assert!(active_package_is_wander(
-            [&bartender, &evening],
-            21.0,
-            |_| true
-        ));
-        // Any-time wander behind an inactive sleep package → wander.
-        let sleep = pack(4, sched(Some(22), 10));
-        let anytime_wander = pack(PROCEDURE_WANDER, None);
-        assert!(active_package_is_wander(
-            [&sleep, &anytime_wander],
-            10.0,
-            |_| true
-        ));
-        // No resolvable packages → not wander.
-        assert!(!active_package_is_wander(
-            std::iter::empty::<&PackRecord>(),
-            10.0,
-            |_| true
-        ));
-    }
-
-    #[test]
-    fn active_package_is_wander_selector_gates_on_conditions() {
-        // Mirrors active_package_selector_gates_on_conditions with Wander.
-        let mut gated = pack(PROCEDURE_WANDER, None);
-        gated.editor_id = "GatedWander".into();
-        gated.conditions = vec![Condition {
-            function_index: 72, // GetIsID (arbitrary — the predicate decides)
-            ..Default::default()
-        }];
-        let fallback = pack(PROCEDURE_WANDER, None); // no conditions
-        let cond_met = |pk: &PackRecord| pk.conditions.is_empty();
-        assert!(active_package_is_wander(
-            [&gated, &fallback],
-            10.0,
-            cond_met
-        ));
-        assert!(!active_package_is_wander([&gated], 10.0, cond_met));
-        assert!(active_package_is_wander([&gated], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_sandbox_and_is_wander_are_mutually_exclusive() {
-        // A single winning PackRecord can only satisfy one procedure check
-        // — Sandbox and Wander selection over the same package list/hour
-        // must never both report true.
-        let sandbox_only = pack(PROCEDURE_SANDBOX, None);
-        assert!(active_package_is_sandbox([&sandbox_only], 10.0, |_| true));
-        assert!(!active_package_is_wander([&sandbox_only], 10.0, |_| true));
-
-        let wander_only = pack(PROCEDURE_WANDER, None);
-        assert!(!active_package_is_sandbox([&wander_only], 10.0, |_| true));
-        assert!(active_package_is_wander([&wander_only], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_travel_selector_respects_priority_and_schedule() {
-        // Mirrors active_package_is_wander_selector_respects_priority_and_schedule
-        // with Travel swapped in for Wander. Bartender uses Follow (1) here
-        // — procedure 6 is now Travel itself, so it can't stand in as the
-        // generic "some other procedure" placeholder anymore.
-        let bartender = pack(1, sched(Some(8), 12)); // Follow/AtBar 08–20
-        let evening = pack(PROCEDURE_TRAVEL, sched(Some(20), 2)); // travel 20–22
-                                                                  // 10:00 → bartender active → NOT treated as travel.
-        assert!(!active_package_is_travel(
-            [&bartender, &evening],
-            10.0,
-            |_| true
-        ));
-        // 21:00 → bartender off-shift, evening travel active.
-        assert!(active_package_is_travel(
-            [&bartender, &evening],
-            21.0,
-            |_| true
-        ));
-        // Any-time travel behind an inactive sleep package → travel.
-        let sleep = pack(4, sched(Some(22), 10));
-        let anytime_travel = pack(PROCEDURE_TRAVEL, None);
-        assert!(active_package_is_travel(
-            [&sleep, &anytime_travel],
-            10.0,
-            |_| true
-        ));
-        // No resolvable packages → not travel.
-        assert!(!active_package_is_travel(
-            std::iter::empty::<&PackRecord>(),
-            10.0,
-            |_| true
-        ));
-    }
-
-    #[test]
-    fn active_package_is_travel_selector_gates_on_conditions() {
-        // Mirrors active_package_is_wander_selector_gates_on_conditions with Travel.
-        let mut gated = pack(PROCEDURE_TRAVEL, None);
-        gated.editor_id = "GatedTravel".into();
-        gated.conditions = vec![Condition {
-            function_index: 72, // GetIsID (arbitrary — the predicate decides)
-            ..Default::default()
-        }];
-        let fallback = pack(PROCEDURE_TRAVEL, None); // no conditions
-        let cond_met = |pk: &PackRecord| pk.conditions.is_empty();
-        assert!(active_package_is_travel(
-            [&gated, &fallback],
-            10.0,
-            cond_met
-        ));
-        assert!(!active_package_is_travel([&gated], 10.0, cond_met));
-        assert!(active_package_is_travel([&gated], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_sandbox_wander_and_travel_are_mutually_exclusive() {
-        // A single winning PackRecord can only satisfy one procedure check
-        // — Sandbox, Wander, Travel, and Follow selection over the same
-        // package list/hour must never report true for more than one.
-        let sandbox_only = pack(PROCEDURE_SANDBOX, None);
-        assert!(active_package_is_sandbox([&sandbox_only], 10.0, |_| true));
-        assert!(!active_package_is_wander([&sandbox_only], 10.0, |_| true));
-        assert!(!active_package_is_travel([&sandbox_only], 10.0, |_| true));
-        assert!(!active_package_is_follow([&sandbox_only], 10.0, |_| true));
-
-        let wander_only = pack(PROCEDURE_WANDER, None);
-        assert!(!active_package_is_sandbox([&wander_only], 10.0, |_| true));
-        assert!(active_package_is_wander([&wander_only], 10.0, |_| true));
-        assert!(!active_package_is_travel([&wander_only], 10.0, |_| true));
-        assert!(!active_package_is_follow([&wander_only], 10.0, |_| true));
-
-        let travel_only = pack(PROCEDURE_TRAVEL, None);
-        assert!(!active_package_is_sandbox([&travel_only], 10.0, |_| true));
-        assert!(!active_package_is_wander([&travel_only], 10.0, |_| true));
-        assert!(active_package_is_travel([&travel_only], 10.0, |_| true));
-        assert!(!active_package_is_follow([&travel_only], 10.0, |_| true));
-
-        let follow_only = pack(PROCEDURE_FOLLOW, None);
-        assert!(!active_package_is_sandbox([&follow_only], 10.0, |_| true));
-        assert!(!active_package_is_wander([&follow_only], 10.0, |_| true));
-        assert!(!active_package_is_travel([&follow_only], 10.0, |_| true));
-        assert!(active_package_is_follow([&follow_only], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_follow_selector_respects_priority_and_schedule() {
-        // Mirrors active_package_is_travel_selector_respects_priority_and_schedule
-        // with Follow swapped in. Bartender uses Escort (2) here — 1 is now
-        // Follow itself, so it can't stand in as the generic placeholder.
-        let bartender = pack(2, sched(Some(8), 12)); // Escort/AtBar 08–20
-        let evening = pack(PROCEDURE_FOLLOW, sched(Some(20), 2)); // follow 20–22
-        assert!(!active_package_is_follow(
-            [&bartender, &evening],
-            10.0,
-            |_| true
-        ));
-        assert!(active_package_is_follow(
-            [&bartender, &evening],
-            21.0,
-            |_| true
-        ));
-        let sleep = pack(4, sched(Some(22), 10));
-        let anytime_follow = pack(PROCEDURE_FOLLOW, None);
-        assert!(active_package_is_follow(
-            [&sleep, &anytime_follow],
-            10.0,
-            |_| true
-        ));
-        assert!(!active_package_is_follow(
-            std::iter::empty::<&PackRecord>(),
-            10.0,
-            |_| true
-        ));
-    }
-
-    #[test]
-    fn active_package_is_follow_selector_gates_on_conditions() {
-        let mut gated = pack(PROCEDURE_FOLLOW, None);
-        gated.editor_id = "GatedFollow".into();
-        gated.conditions = vec![Condition {
-            function_index: 72,
-            ..Default::default()
-        }];
-        let fallback = pack(PROCEDURE_FOLLOW, None);
-        let cond_met = |pk: &PackRecord| pk.conditions.is_empty();
-        assert!(active_package_is_follow(
-            [&gated, &fallback],
-            10.0,
-            cond_met
-        ));
-        assert!(!active_package_is_follow([&gated], 10.0, cond_met));
-        assert!(active_package_is_follow([&gated], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_escort_selector_respects_priority_and_schedule() {
-        // Mirrors active_package_is_follow_selector_respects_priority_and_schedule
-        // with Escort swapped in. Bartender uses Wander (5) here — 2 is now
-        // Escort itself, so it can't stand in as the generic placeholder.
-        let bartender = pack(PROCEDURE_WANDER, sched(Some(8), 12)); // Wander/AtBar 08–20
-        let evening = pack(PROCEDURE_ESCORT, sched(Some(20), 2)); // escort 20–22
-        assert!(!active_package_is_escort(
-            [&bartender, &evening],
-            10.0,
-            |_| true
-        ));
-        assert!(active_package_is_escort(
-            [&bartender, &evening],
-            21.0,
-            |_| true
-        ));
-        let sleep = pack(4, sched(Some(22), 10));
-        let anytime_escort = pack(PROCEDURE_ESCORT, None);
-        assert!(active_package_is_escort(
-            [&sleep, &anytime_escort],
-            10.0,
-            |_| true
-        ));
-        assert!(!active_package_is_escort(
-            std::iter::empty::<&PackRecord>(),
-            10.0,
-            |_| true
-        ));
-    }
-
-    #[test]
-    fn active_package_is_escort_selector_gates_on_conditions() {
-        let mut gated = pack(PROCEDURE_ESCORT, None);
-        gated.editor_id = "GatedEscort".into();
-        gated.conditions = vec![Condition {
-            function_index: 72,
-            ..Default::default()
-        }];
-        let fallback = pack(PROCEDURE_ESCORT, None);
-        let cond_met = |pk: &PackRecord| pk.conditions.is_empty();
-        assert!(active_package_is_escort(
-            [&gated, &fallback],
-            10.0,
-            cond_met
-        ));
-        assert!(!active_package_is_escort([&gated], 10.0, cond_met));
-        assert!(active_package_is_escort([&gated], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_sandbox_wander_travel_follow_and_escort_are_mutually_exclusive() {
-        // A single winning PackRecord can only satisfy one procedure check.
-        let escort_only = pack(PROCEDURE_ESCORT, None);
-        assert!(!active_package_is_sandbox([&escort_only], 10.0, |_| true));
-        assert!(!active_package_is_wander([&escort_only], 10.0, |_| true));
-        assert!(!active_package_is_travel([&escort_only], 10.0, |_| true));
-        assert!(!active_package_is_follow([&escort_only], 10.0, |_| true));
-        assert!(active_package_is_escort([&escort_only], 10.0, |_| true));
-
-        let follow_only = pack(PROCEDURE_FOLLOW, None);
-        assert!(!active_package_is_escort([&follow_only], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_guard_selector_respects_priority_and_schedule() {
-        // Mirrors active_package_is_travel_selector_respects_priority_and_schedule
-        // with Guard swapped in. Bartender uses Follow (1) here — 14 is now
-        // Guard itself, so it can't stand in as the generic placeholder.
-        let bartender = pack(PROCEDURE_FOLLOW, sched(Some(8), 12)); // Follow/AtBar 08–20
-        let evening = pack(PROCEDURE_GUARD, sched(Some(20), 2)); // guard 20–22
-        assert!(!active_package_is_guard(
-            [&bartender, &evening],
-            10.0,
-            |_| true
-        ));
-        assert!(active_package_is_guard(
-            [&bartender, &evening],
-            21.0,
-            |_| true
-        ));
-        let sleep = pack(4, sched(Some(22), 10));
-        let anytime_guard = pack(PROCEDURE_GUARD, None);
-        assert!(active_package_is_guard(
-            [&sleep, &anytime_guard],
-            10.0,
-            |_| true
-        ));
-        assert!(!active_package_is_guard(
-            std::iter::empty::<&PackRecord>(),
-            10.0,
-            |_| true
-        ));
-    }
-
-    #[test]
-    fn active_package_is_guard_selector_gates_on_conditions() {
-        let mut gated = pack(PROCEDURE_GUARD, None);
-        gated.editor_id = "GatedGuard".into();
-        gated.conditions = vec![Condition {
-            function_index: 72,
-            ..Default::default()
-        }];
-        let fallback = pack(PROCEDURE_GUARD, None);
-        let cond_met = |pk: &PackRecord| pk.conditions.is_empty();
-        assert!(active_package_is_guard([&gated, &fallback], 10.0, cond_met));
-        assert!(!active_package_is_guard([&gated], 10.0, cond_met));
-        assert!(active_package_is_guard([&gated], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_patrol_selector_respects_priority_and_schedule() {
-        // Mirrors active_package_is_wander_selector_respects_priority_and_schedule
-        // with Patrol swapped in. Bartender uses Guard (14) here — 13 is
-        // now Patrol itself, so it can't stand in as the generic placeholder.
-        let bartender = pack(PROCEDURE_GUARD, sched(Some(8), 12)); // Guard/AtBar 08–20
-        let evening = pack(PROCEDURE_PATROL, sched(Some(20), 2)); // patrol 20–22
-        assert!(!active_package_is_patrol(
-            [&bartender, &evening],
-            10.0,
-            |_| true
-        ));
-        assert!(active_package_is_patrol(
-            [&bartender, &evening],
-            21.0,
-            |_| true
-        ));
-        let sleep = pack(4, sched(Some(22), 10));
-        let anytime_patrol = pack(PROCEDURE_PATROL, None);
-        assert!(active_package_is_patrol(
-            [&sleep, &anytime_patrol],
-            10.0,
-            |_| true
-        ));
-        assert!(!active_package_is_patrol(
-            std::iter::empty::<&PackRecord>(),
-            10.0,
-            |_| true
-        ));
-    }
-
-    #[test]
-    fn active_package_is_patrol_selector_gates_on_conditions() {
-        let mut gated = pack(PROCEDURE_PATROL, None);
-        gated.editor_id = "GatedPatrol".into();
-        gated.conditions = vec![Condition {
-            function_index: 72,
-            ..Default::default()
-        }];
-        let fallback = pack(PROCEDURE_PATROL, None);
-        let cond_met = |pk: &PackRecord| pk.conditions.is_empty();
-        assert!(active_package_is_patrol(
-            [&gated, &fallback],
-            10.0,
-            cond_met
-        ));
-        assert!(!active_package_is_patrol([&gated], 10.0, cond_met));
-        assert!(active_package_is_patrol([&gated], 10.0, |_| true));
-    }
-
-    #[test]
-    fn active_package_is_sandbox_wander_travel_follow_escort_guard_and_patrol_are_mutually_exclusive(
-    ) {
-        // A single winning PackRecord can only satisfy one procedure check.
-        let guard_only = pack(PROCEDURE_GUARD, None);
-        assert!(!active_package_is_sandbox([&guard_only], 10.0, |_| true));
-        assert!(!active_package_is_wander([&guard_only], 10.0, |_| true));
-        assert!(!active_package_is_travel([&guard_only], 10.0, |_| true));
-        assert!(!active_package_is_follow([&guard_only], 10.0, |_| true));
-        assert!(!active_package_is_escort([&guard_only], 10.0, |_| true));
-        assert!(active_package_is_guard([&guard_only], 10.0, |_| true));
-        assert!(!active_package_is_patrol([&guard_only], 10.0, |_| true));
-
-        let patrol_only = pack(PROCEDURE_PATROL, None);
-        assert!(!active_package_is_sandbox([&patrol_only], 10.0, |_| true));
-        assert!(!active_package_is_wander([&patrol_only], 10.0, |_| true));
-        assert!(!active_package_is_travel([&patrol_only], 10.0, |_| true));
-        assert!(!active_package_is_follow([&patrol_only], 10.0, |_| true));
-        assert!(!active_package_is_escort([&patrol_only], 10.0, |_| true));
-        assert!(!active_package_is_guard([&patrol_only], 10.0, |_| true));
-        assert!(active_package_is_patrol([&patrol_only], 10.0, |_| true));
-    }
-
-    /// #2031 / PERF-D7-01 — the NPC spawn path (`byroredux::npc_spawn`) collapsed the
-    /// per-procedure `active_package_is_*`/`active_*_location`/
-    /// `active_*_target` calls into a single `active_package(...)` resolve,
-    /// then reads `procedure_type`/`location`/`target` directly off the one
-    /// resolved package. #3042 deleted those getters outright, so there is
-    /// no longer a second implementation to compare against; what these two
-    /// tests pin is the property the spawn tail depends on — one resolve
-    /// carries the full payload. Travel is the PLDT-only shape (mirrors
-    /// Sandbox/Wander/Guard/Patrol); Follow is the PTDT-only shape (mirrors
-    /// Escort's target-plus-location).
-    #[test]
-    fn active_package_single_resolve_exposes_travel_location_payload() {
-        let mut p = pack(PROCEDURE_TRAVEL, None);
-        let authored = PackLocation {
-            location_type: 0,
-            target: PackLocationTarget::NearReference(0xDEAD_BEEF),
-            radius: 512,
-        };
-        p.location = Some(authored);
-        let resolved = active_package([&p], 10.0, |_| true);
-        assert_eq!(
-            resolved.and_then(|pk| pk.location),
-            Some(authored),
-            "single active_package resolve must carry the authored PLDT payload"
-        );
-        assert!(resolved.is_some_and(PackRecord::is_travel));
-    }
-
-    #[test]
-    fn active_package_single_resolve_exposes_follow_target_payload() {
-        let mut p = pack(PROCEDURE_FOLLOW, None);
-        let authored = PackTarget {
-            target_type: 0,
-            target: PackTargetKind::SpecificReference(0xCAFE_F00D),
-            count_or_distance: 128,
-        };
-        p.target = Some(authored);
-        let resolved = active_package([&p], 10.0, |_| true);
-        assert_eq!(
-            resolved.and_then(|pk| pk.target),
-            Some(authored),
-            "single active_package resolve must carry the authored PTDT payload"
-        );
-        assert!(resolved.is_some_and(PackRecord::is_follow));
+    fn a_package_is_exactly_one_procedure_class() {
+        let classes: [(u32, fn(&PackRecord) -> bool); 7] = [
+            (PROCEDURE_SANDBOX, PackRecord::is_sandbox),
+            (PROCEDURE_WANDER, PackRecord::is_wander),
+            (PROCEDURE_TRAVEL, PackRecord::is_travel),
+            (PROCEDURE_FOLLOW, PackRecord::is_follow),
+            (PROCEDURE_ESCORT, PackRecord::is_escort),
+            (PROCEDURE_GUARD, PackRecord::is_guard),
+            (PROCEDURE_PATROL, PackRecord::is_patrol),
+        ];
+        for (procedure, own) in classes {
+            let record = pack(procedure, None);
+            for (other, test) in classes {
+                assert_eq!(test(&record), other == procedure, "procedure {procedure} against the class of {other}");
+            }
+            assert!(own(&record));
+        }
     }
 
     #[test]

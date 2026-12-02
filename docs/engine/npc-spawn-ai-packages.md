@@ -65,7 +65,7 @@ what's real, not what's planned.
 > from_package` until [PACKAL](packal.md)'s first slice (2026-08-19) added
 > a shape-fallback branch for Sandbox specifically — real data: 722 of
 > 2,052 `Skyrim.esm` NPCs now resolve a Sandbox radius, 0 before. The
-> `active_package()` + `PackRecord::is_*`/`PROCEDURE_*` machinery this doc
+> package scan (`package_flags::scan_with_flags`) + `PackRecord::is_*`/`PROCEDURE_*` machinery this doc
 > describes is unchanged and still FO3/FNV-only; PACKAL is a separate
 > fallback path in the same function, not a rewrite of anything here.
 > (`active_package_is_*` is a different, unrelated thing: the seven
@@ -146,10 +146,11 @@ sub-records) holds the NPC's package list in priority order.
 
 ## 4. Package selection: narrower than "priority stack" suggests
 
-`active_package` (`pack.rs`, private) picks the **first** package in
-priority order whose `PSDT` schedule covers a given hour (no `PSDT` =
-always eligible) **and whose `CTDA` conditions pass** — that's the
-selection logic as of M42.2. Package conditions *are* now evaluated
+The package scan (`scan_with_flags` in `npc_spawn/package_flags.rs`, the
+one selector since #7699 removed `PackRecord::active_package`) picks the
+**first** package in priority order whose `PSDT` schedule covers a given
+hour (no `PSDT` = always eligible) **and whose `CTDA` conditions pass** —
+that's the selection logic as of M42.2, plus the three `PKDT` flags. Package conditions *are* now evaluated
 (they were not before 2026-07-15): `parse_pack` captures the flat CTDA
 list onto `PackRecord.conditions`, and the selector takes a
 caller-supplied `condition_met` predicate that the spawn site fills
@@ -190,17 +191,16 @@ is captured as a raw integer and dispatched nowhere - no FO3/FNV package uses
 it, so there is nothing to run. The per-procedure
 `active_package_is_*` / `active_*_location` / `active_*_target` selectors
 this section used to describe are gone: #2031 collapsed the spawn path onto
-a single `active_package()` resolve whose winner goes to
+a single package-scan resolve whose winner goes to
 `AmbientBehavior::from_package`, and #3042 deleted the unreachable
-wrappers. What remains is the test-only `active_package_is!` macro in
-`pack.rs`'s test module, which generates the seven `active_package_is_*`
-helpers over `active_package` + `PackRecord::is_*`; since an NPC's active
-package is always a single winning `PackRecord`, the seven checks are
-naturally mutually exclusive per actor with no extra guard logic needed.
+wrappers. Since an NPC's active package is always a single winning
+`PackRecord`, the seven `PackRecord::is_*` checks are naturally mutually
+exclusive per actor with no extra guard logic needed
+(`a_package_is_exactly_one_procedure_class` in `pack.rs` pins it).
 
 ## 5. Sandbox seating
 
-Wired at `npc_spawn/ai_package.rs`: one `active_package()` resolve
+Wired at `npc_spawn/ai_package.rs`: one package-scan resolve
 (`crates/plugin/src/esm/records/misc/pack.rs`) picks the winning
 `PackRecord`, `PackRecord::is_sandbox()` routes it to
 `AmbientBehavior::from_package`'s Sandbox arm, which inserts
@@ -250,7 +250,7 @@ a near-term follow-up.
 The first non-Sandbox procedure runtime, and the first NPC locomotion
 of any kind in the engine — Sandbox never needed one because it
 teleports an actor onto a seat rather than walking there. Wired at
-`npc_spawn/ai_package.rs` exactly like Sandbox: one `active_package()`
+`npc_spawn/ai_package.rs` exactly like Sandbox: one package-scan
 resolve picks the winning PACK, and `AmbientBehavior::from_package`
 turns it into the `WanderBehavior` insert
 (`crates/core/src/ecs/components/wander.rs`). The per-procedure
@@ -291,7 +291,7 @@ straight-line move (XZ `Vec3::move_towards`, ground-snap via
 extracted from `wander_system` into `byroredux/src/systems/locomotion.rs`
 (`step_toward`) once a second procedure needed the exact same math,
 rather than copy-pasting it. Wired at `npc_spawn/ai_package.rs`
-alongside Sandbox/Wander: the same `active_package()` resolve, gated
+alongside Sandbox/Wander: the same package-scan resolve, gated
 on `PackRecord::is_travel()`, feeds `AmbientBehavior::from_package`'s
 Travel arm, which inserts `TravelBehavior`
 (`crates/core/src/ecs/components/travel.rs`) — the per-procedure
@@ -362,7 +362,7 @@ needs one yet.
 Follow's defining difference from both Wander and Travel: it's the first
 procedure to track a **live** target rather than a fixed point. Wired at
 `npc_spawn/ai_package.rs` alongside Sandbox/Wander/Travel: the same
-`active_package()` resolve, gated on `PackRecord::is_follow()`, feeds
+package-scan resolve, gated on `PackRecord::is_follow()`, feeds
 `AmbientBehavior::from_package`'s Follow arm, which inserts
 `FollowBehavior` (`crates/core/src/ecs/components/follow.rs`) — the
 per-procedure follow selectors this section used to describe were
@@ -398,7 +398,7 @@ same read Follow does) and `PLDT` (where to lead them, the same read
 Travel does), both landing on one `EscortBehavior`
 (`crates/core/src/ecs/components/escort.rs`). Wired at
 `npc_spawn/ai_package.rs` alongside Sandbox/Wander/Travel/Follow: the
-same `active_package()` resolve, gated on `PackRecord::is_escort()`,
+same package-scan resolve, gated on `PackRecord::is_escort()`,
 feeds `AmbientBehavior::from_package`'s Escort arm and inserts the
 component — the per-procedure
 escort selectors this section used to describe were replaced by that
@@ -446,7 +446,7 @@ taking the first lead-phase step on the same tick collection completes
 
 The fifth consumer of `step_toward`. Guard needs only `PLDT` — no new
 sub-record decode work. Wired at `npc_spawn/ai_package.rs` alongside
-Sandbox/Wander/Travel/Follow/Escort: the same `active_package()`
+Sandbox/Wander/Travel/Follow/Escort: the same package-scan
 resolve, gated on `PackRecord::is_guard()`, feeds
 `AmbientBehavior::from_package`'s Guard arm and inserts
 `GuardBehavior` (`crates/core/src/ecs/components/guard.rs`) — the
@@ -509,7 +509,7 @@ selectable/inspectable — every other M42 procedure has its own
 component pair too). `PatrolState` reuses `WanderPhase` directly rather
 than defining an identical second enum. Wired at
 `npc_spawn/ai_package.rs`: the winning package resolves through the
-same single `active_package()` call every other procedure uses,
+same single package-scan call every other procedure uses,
 mirroring Wander's own wiring exactly.
 
 If real patrol-route data is ever decoded, `patrol_system` is the seam
@@ -659,7 +659,7 @@ animation-clip swap).
   source-triangle field. See `docs/engine/navmesh-pathfinding.md` §9.
 - **A zero-length PACK schedule window is unsatisfiable.** A `PSDT` with
   a real start hour and `duration == 0` yields an empty window, so
-  `active_package` can never select it — 12 vanilla FNV packages, 5 of
+  the package scan can never select it — 12 vanilla FNV packages, 5 of
   them Travel. The original engine's semantic for a zero duration could
   not be sourced (xEdit types the field as a bare `itU32`), so no
   replacement was invented. See `PackSchedule::active_at` (#3352).

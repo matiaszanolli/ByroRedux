@@ -98,7 +98,7 @@ pub use misc::{
     parse_musc, parse_must, first_playable_track, parse_default_music, DefaultMusic, parse_aloc, FactionNotFound, LoopingOption, MediaLocationRecord, MuscRecord, MustKind, MustLoop, MustRecord, parse_mset, IncidentalMediaSet, MediaSetKind, MediaSetRecord,
     challenge_kind, parse_chal, ChalRecord, FLAG_RECURRING as CHALLENGE_FLAG_RECURRING,
     FLAG_START_DISABLED as CHALLENGE_FLAG_START_DISABLED,
-    active_package, parse_acti, parse_arma, parse_avif, ActorValueRef, MagicArchetype, SpellType,
+    parse_acti, parse_arma, parse_avif, ActorValueRef, MagicArchetype, SpellType,
     MGEF_FLAG_DETRIMENTAL, MGEF_FLAG_RECOVER, parse_bptd, parse_cobj, parse_csty,
     parse_dial, parse_dlbr, parse_cndf, parse_equp, parse_kywd, slot_hands, SlotHands, parse_aoru, parse_eczn, parse_efsh, parse_ench, parse_expl, parse_eyes, parse_hair, parse_hdpt,
     parse_idle, parse_imad, parse_imgs, parse_imod, parse_info, parse_ipct, parse_ipds, parse_lctn, parse_lgtm, parse_rela,
