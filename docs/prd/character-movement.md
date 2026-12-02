@@ -1,7 +1,7 @@
 # Natural character movement — Product Requirements
 
-**Status**: ACTIVE (2026-12-01). Revision 9 folds in review round 3. The
-wording of revisions 4, 5, 6, 8 and 9 awaits the owner's approval (§12). The draft
+**Status**: ACTIVE (2026-12-01). Revision 10 folds in review round 4. The
+wording of revisions 4, 5, 6, 8, 9 and 10 awaits the owner's approval (§12). The draft
 was written from the owner's research note of 2026-11-27 and from measurements
 of the installed game archives and of HEAD `8a6fe63ff` taken the same day (§3).
 Statements about how an original engine, format or tool behaves cite external
@@ -387,8 +387,8 @@ add.
 - **MOT-SUP-007.** The repository and the shipped binary MUST contain no clip,
   derived motion record or other motion data taken from game files; records are
   derived from the user's installation.
-- **MOT-SUP-008.** An Unserved need MUST be reported with its reason by
-  `anim.locomotion` (MOT-DX-001).
+- **MOT-SUP-008.** (withdrawn, rev 10) A duplicate of MOT-DX-001, which
+  reports the reason of an Unserved need.
 
 ### 5.2 Tick and determinism (`MOT-SIM`)
 
@@ -829,7 +829,7 @@ point over the reference windows of MOT-DATA-007.
 | Anchor error | Distance between an anchored point (hand, foot or first-person camera track) and its obstacle anchor during a contact span | per game and traversal move |
 | Input response | Ticks from an input change until capsule speed reaches 90 % of its new target, and until the presented pose, after interpolation, differs from the pose without the input by more than the response threshold; 95th percentile and maximum | per game, against the baseline |
 | Disposition coverage | Need variants in each disposition ÷ all need variants, with Unserved split by reason | per game and skeleton family |
-| Derived-record coverage | Locomotion-set clips with a record, split by authored or derived plant windows | per game |
+| Derived-record coverage | Locomotion-set clips whose record holds every part that applies to them (plant windows; a step phase if cyclic; a distance curve if there is a displacement source; marked spans), split by authored or derived plant windows; clips missing a part are listed by part | per game |
 | Pose cost | CPU time per skeleton, per evaluation and per second of play, at a stated actor count; mean and 95th percentile | per layer |
 | Determinism | S1 and S9 pass or fail | engine |
 
@@ -925,7 +925,7 @@ must record its baseline first.
 | V24 | How each original moves an actor along a route: by the walk clip's root motion, or at a speed set elsewhere | §6 rows 4 and 10 | External sources (UESP, CK and GECK wikis) and the games' settings |
 
 **Phase 1 — Tick and motion data.** MOT-SIM-001 to -006, -008 and -009,
-MOT-SUP-001 to -004, -007 and -008, MOT-DATA-001 to -005 and -007 to -012,
+MOT-SUP-001 to -004 and -007, MOT-DATA-001 to -005 and -007 to -012,
 MOT-LEG-001, -003
 and -006 for bipeds and the Skyrim horse, MOT-MM-*, MOT-DX-001, MOT-DX-004 and
 MOT-DX-008.
@@ -1187,3 +1187,4 @@ in Q8, this draft did not re-fetch them.
 | 7 | 2026-11-28 | Census regenerated after #7444, which imports the `NonAccum` bone's constant rotation: the New Vegas left walk now passes the pose check, so New Vegas footfall labels disagree in four gaits, not three (§3.5, V1). No requirement changed | — |
 | 8 | 2026-12-01 | Review round 2 folded in: V24 and a Q3 deviation row (§6 rows 4 and 10); multi-observable IDs split (MOT-SIM-009, MOT-GAIT-019, -020, MOT-WRP-006, MOT-FT-011, -012, MOT-TRV-012, MOT-DX-008, each taking the second observable of MOT-SIM-001, MOT-GAIT-016, MOT-WRP-001, MOT-FT-003, MOT-TRV-002 and MOT-DX-004); save and debug-CLI owners in Related; §2 terms (skeleton family, fixture, speed band, marked span); S4 and S10 per-game data; §3.7 row 3 wording; wave-order note; milestone dependencies in §9; census figures linked in §3.5, not restated; status line shortened. Wording of revisions 4, 5, 6 and 8 still awaits the owner's approval | claude: revise |
 | 9 | 2026-12-01 | Review round 3 folded in: compound IDs split (MOT-DATA-008 to -012, MOT-SUP-008, MOT-PHY-006, MOT-FT-013, each taking an observable of MOT-DATA-001, -004, MOT-SUP-003, MOT-PHY-003 and MOT-FT-008); S4 for Fallout 4 follows the behaviour graph; §8 says where per-gait and per-fixture values live, and Phase 0 names the report path. The wording of revisions 4, 5, 6, 8 and 9 awaits the owner's approval | claude: revise |
+| 10 | 2026-12-01 | Review round 4 folded in: MOT-SUP-008 retired as a duplicate of MOT-DX-001 (Phase 1 list updated); the derived-record coverage metric counts clips whose record holds every part that applies. The wording of revisions 4, 5, 6, 8, 9 and 10 awaits the owner's approval | claude: revise |
