@@ -1,6 +1,6 @@
 # Sneak and Detection — Product Requirements
 
-**Status**: SHIPPED (2026-11-19). Revision 13 moves the PRD to SHIPPED after every phase exit was re-checked (§12); it is retained as history. Revision 12 records Starfield's row, decoded from `Starfield.exe` (#7046); revision 11 records Fallout 4's row, decoded from `Fallout4.exe` (#6996); revision 10 records the Phase 6 outcome; revision 9 the Phase 5 findings; revision 8 the Phase 4 ones; revision 7 the Phase 2 scope moves.
+**Status**: SHIPPED (2026-12-01). Revision 14 records the original-game evidence and observations unavailable for #6935. Revision 13 records the 2026-11-19 phase exits and the shipped requirements (§12).
 Revision 5 filed the tracking issues. Revision 2
 folded in review round 1, revision 3 recorded the §10 decisions, and the owner
 approved it (§12).
@@ -239,8 +239,9 @@ is a branch on the game in the tick, a consumer or the HUD.
 - **SNK-STN-004.** The stance MUST NOT be entered while the `Control::Sneaking`
   layer or `DisablePlayerControls`' sneaking flag disables sneaking ("Enables
   or disables the player's ability to sneak on this layer", FO4 CK
-  *EnableSneaking - InputEnableLayer*). **Phase 0: verify** whether disabling
-  sneaking stands an already sneaking player up.
+  *EnableSneaking - InputEnableLayer*). Whether the original stands an already
+  crouched player up was unobservable in the V1 run.
+  [Original-game evidence](../engine/sneak-detection.md#134-original-game-evidence-6935).
 - **SNK-STN-005.** The player's movement speed in the stance MUST be scaled by
   the game's sneak multiplier read from the load order: Oblivion
   `fMoveSneakMult` ("Speed multiplier for being in sneak mode", CS *Movement
@@ -252,18 +253,14 @@ is a branch on the game in the tick, a consumer or the HUD.
   count as running in the detection value (the GECK formula's "Running *
   fSneakLightRunMult" term, GECK *Category:Detection*). The vanilla Silent
   Running perk of both masters is one *Ignore Running During Detection* (31)
-  entry (`perk_entry_census`, `CENSUS_ENTRY_POINT=31`), which has an effect
-  only if the player can run while sneaking. The sources disagree: the in-game
-  Sneak skill description says "You cannot run and sneak at the same time"
-  while the Fallout wiki says the player "can both sneak and run … However,
-  without the Silent Running perk, they will suffer a detection penalty while
-  running" (both on Fallout wiki *Sneak (Fallout 3)*). **Phase 0: verify** in
-  game which holds on FO3 and FNV; the requirement changes if the game forbids
-  it.
-- **SNK-STN-007.** The first-person camera SHOULD be lower in the stance (UESP
-  *Skyrim:Sneak*, a bug note: "in first-person mode your character's view will
-  be lower as if sneaking"). **Phase 0: verify** the height on each game; no
-  source gives it.
+  entry (`perk_entry_census`, `CENSUS_ENTRY_POINT=31`). Both originals describe
+  running while crouched in their loading tips and ship a faster sneak gait.
+  The live Always Run comparison was unobservable in the V3 run.
+  [Original-game evidence](../engine/sneak-detection.md#134-original-game-evidence-6935).
+- **SNK-STN-007.** The first-person camera SHOULD be lower in the stance.
+  First-person assets yield authored camera offsets for five games. Runtime
+  eye heights and Starfield's offset were unobservable in the V4 run.
+  [Camera pose measurements](../engine/sneak-detection.md#134-original-game-evidence-6935).
 - **SNK-STN-008.** The player's locomotion in the stance SHOULD play the game's
   own sneak animations. **Phase 0: verify** the clip names (FO3 / FNV / Oblivion
   KF) and the behaviour-graph variable (Skyrim) from the archives.
@@ -622,10 +619,10 @@ and the census table is checked in.
 
 | # | Verify item | IDs | What settles it | Issue |
 |---|---|---|---|---|
-| V1 | Whether disabling sneaking stands an already sneaking player up | SNK-STN-004 | An in-game test per game with the sneak control disabled | #6935 |
+| V1 | Whether disabling sneaking stands an already sneaking player up | SNK-STN-004 | An in-game test per game with the sneak control disabled | #6935, unobservable in this run |
 | V2 | The `MOVT` values vanilla Skyrim races name in `SNMV` | SNK-STN-005 | xEdit read of `Skyrim.esm` `RACE` and `MOVT` | closed (design §13.3) |
-| V3 | Whether FO3 and FNV let the player run in the stance | SNK-STN-006 | An in-game test on FO3 and FNV | #6935 |
-| V4 | First-person camera height in the stance | SNK-STN-007 | A camera-height game setting found by the census, or an in-game measurement | #6935 |
+| V3 | Whether FO3 and FNV let the player run in the stance | SNK-STN-006 | Original loading tips and paired movement clips, with an Always Run check in-game | #6935, faster gait authored, live check unobservable |
+| V4 | First-person camera height in the stance | SNK-STN-007 | First-person rig and clip, or an in-game measurement | #6935, five authored idle poses measured, runtime heights and Starfield unobservable |
 | V5 | Sneak clip names (KF games) and Skyrim's behaviour-graph variable | SNK-STN-008 | A scan of each game's archives | closed (design §2) |
 | V6 | Values of the FO3 / FNV detection coefficients | SNK-DET-004 | The census (§7.2 scenario 3) | closed (design §13.1) |
 | V7 | The FO3 / FNV detection cadence | SNK-DET-006 | A timer setting found by the census, or the executable's default table | closed (design §4.1) |
@@ -641,10 +638,10 @@ and the census table is checked in.
 | V17 | What `StartCannibal` and `StartMisterSandman` change, and whether "eaten" is saved | SNK-PERK-002 | An in-game test across a save and load | #6937 |
 | V18 | Which terms Skyrim 48 and 57 scale | SNK-PERK-004 | An in-game test with a vanilla perk using each, named by the census | closed (design §9) |
 | V19 | What FNV 69, 70 and 71 do | SNK-PERK-006 | The vanilla perks using each, named by the census, and an in-game test | closed (design §9): companion perception perks |
-| V20 | Each game's indicator table: FO3 / FNV [DETECTED] versus flashing [DANGER], the rest whole | SNK-HUD-002, §3.2, §6 row 9 | In-game captures of each state with its detector's level and hostility | #6935 |
+| V20 | Each game's indicator table: FO3 / FNV [DETECTED] versus flashing [DANGER], the rest whole | SNK-HUD-002, §3.2, §6 row 9 | In-game captures of each state with its detector's level and hostility | #6935, Fallout 3 statically decoded, other presentations sourced, live pairs unobservable |
 | V21 | The sneak element and trait of the vanilla `hud_main_menu.xml` | SNK-HUD-003 | Reading the XML from each MenuXml game's archives | closed (design §10) |
 | V22 | Whether each detector's timer runs on its own phase | §6 row 2 | An in-game timing test or the executable | closed (design §4.1) |
-| V23 | Whether detection state survives a save | §6 row 4 | An in-game test: save while an NPC searches, then load | #6935 |
+| V23 | Whether detection state survives a save | §6 row 4 | An in-game test: save while an NPC searches, then load | #6935, unobservable in this run |
 
 **Phase 1 — The stance.** SNK-STN-001 to -007, SNK-SAVE-001, SNK-DX-002, on
 every game. Exit: §7.2 scenario 1 passes, and `IsSneaking` reads 1 in a held
@@ -782,3 +779,4 @@ games are recorded out with the reason.
 | 11 | 2026-11-16 | Fallout 4's row built from `Fallout4.exe` (#6996): sound and visual values (`0x1406c8770`), the pair's visual range, line-of-sight reach and height-weighted distance (`0x140cc00c0`), stealth points split by sense with their thresholds, drain floor and eased refill (`0x140e94420`, `0x140e9f170`), and the twelve-class sneak table with Gun, Grenade and Mine (`0x140479660`); SNK-PERK-008's hooks Consumed; A2 transcription and A3 census (93 settings, 33 authored by `Fallout4.esm`) pass. Formula coverage 5 / 6 rows; Starfield keeps the sight test, its settings built by per-setting initializers that the defaults tool does not read yet | — |
 | 12 | 2026-11-18 | Starfield's row built from `Starfield.exe` (#7046): its settings are per-setting initializers (`scripts/exe-setting-defaults.py` reads them), its pair `0x140d7e2a0` is Fallout 4's model in metres with an ambient-sound term, a sprint tier and a visual range 1.5× the sound range, and its stealth points are Fallout 4's code over Starfield's defaults. A2 transcription and A3 census (101 settings, 52 authored by `Starfield.esm`) pass; formula coverage 6 / 6 sourced rows. The ambient sound class, the sky factor and the combat falloff set stay neutral (design §4.2) | — |
 | 13 | 2026-11-19 | → SHIPPED. Exits re-checked at HEAD `aea8db907`: scenario 1 (stance), 2 (formula, one test per ruleset row), 4 (the one-producer scan `the_detection_module_is_the_only_caller_of_the_line_test_and_the_range`), 6 (unseen theft), 8 (sneak attacks, every game) and 9 (the indicator per game) pass as `cargo test` (73 tests across the core, scripting and binary crates); scenario 3's census over six real masters passes; scenarios 5 and 7 pass live on FNV (`m65-stealth-detection.sh`: Lost behind cover, Seen in sight, indicator `[DETECTED]`; `m65-robotics-expert.sh`: Robotics Expert deactivates the robot under Chameleon). The verify table's V10, V11, V12, V15 and V18 rows are brought to the design's §13.3 (17 of 23 closed). Carried open as filed issues, which Phase 0's exit allows: #6935 (in-game checks V1, V3, V4, V23 and the Oblivion, Skyrim, Fallout 4 and Starfield indicator tables), #6936 (whether Oblivion has a view cone, V9) and #6937 (V17: the Cannibal family and Mister Sandman stay unoffered, SNK-PERK-002). The lower first-person camera (SNK-STN-007, a SHOULD) waits on #6935. Metrics stay in the ROADMAP M65 row | — |
+| 14 | 2026-12-01 | #6935 records the authored fast-sneak gait in both Fallout titles, five first-person camera pose measurements, the original HUD sources, and the runtime observations unavailable in the isolated launch tests. [Design §13.4](../engine/sneak-detection.md#134-original-game-evidence-6935). | — |

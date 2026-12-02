@@ -40,8 +40,8 @@ those defaults one for one.
   drives the same path (SNK-DX-002).
 - **Gate (SNK-STN-004).** The toggle refuses to *enter* while
   `PlayerControlState.sneaking_enabled` is false or a `Control::Sneaking` input layer
-  disables sneaking. Whether disabling stands a sneaking player up is V1 (#6935).
-  Until it is answered, Phase 1 leaves the player in the stance, the smaller change.
+  disables sneaking. It leaves an already crouched player in the stance. The effect
+  of disabling the control in the original games was unobservable in the V1 run (§13.4).
 - **Condition and natives (SNK-STN-002, -003).** `IsSneaking` (`CMD_IS_SNEAKING`
   `0x111e`, CTDA 286) answers whether the run-on actor carries `Sneaking`. Papyrus
   `Actor.IsSneaking` reads the same, and `Actor.StartSneaking` calls the toggle.
@@ -62,13 +62,13 @@ those defaults one for one.
   have no source read, so the stance leaves their speed unscaled. A load order
   missing the named types also stays unscaled; the install log names the source.
 - **Running (SNK-STN-006).** Phase 1 lets Sprint work in the stance on FO3 / FNV
-  and counts it as running in the value. The archives ship `sneakmtfast*` clips,
-  and Silent Running (entry point 31) only has an effect if the player can run while
-  sneaking. V3 (#6935) confirms it in game.
+  and counts it as running in the value. Both originals document running while
+  crouched and ship dedicated faster sneak locomotion. V3 records the authored
+  tracks and the scope of the measurement (§13.4).
 - **Camera (SNK-STN-007).** None of the three readable executables has a
-  camera-height setting for the stance (§13.3, V4). Phase 1 leaves the
-  first-person camera at standing height (the owner's call, 2026-11-15) until
-  #6935 measures the original; nothing is invented.
+  camera-height setting for the stance (§13.3, V4). The first-person rig and idle
+  clips supply authored offsets for five games (§13.4). ByroRedux still uses
+  standing height, pending runtime calibration and transition behavior.
 - **Locomotion clips (SNK-STN-008).** FO3 and FNV:
   `meshes\characters\_male\sneakmt{idle,forward,backward,left,right,fastforward,fastbackward,fastleft,fastright,turnleft,turnright}.kf`,
   with the `sneakmtjump*` set and per-weapon `sneak1h*` / `sneak2h*` sets.
@@ -577,11 +577,11 @@ a value above 0.
 
 | Game | Row | Labels | Source |
 |---|---|---|---|
-| Fallout 3, New Vegas | Fallout | bracketed defaults; neither master authors them | `Fallout3.exe` (above). New Vegas keeps the shared HUD code; its executable is encrypted |
-| Skyrim | Fallout, provisional | `Skyrim.esm` authors the four settings; `SkyrimSE.exe` carries the bracketed defaults | V20 on #6935 |
-| Fallout 4 | Fallout, provisional | `Fallout4.esm` authors them; `Fallout4.exe` defaults unbracketed | V20 on #6935 |
-| Starfield | Fallout, provisional, behind the `PERK` `Skill_Stealth` (`0x2CFCB2`) at rank 1 (SNK-HUD-005) | neither the master nor the executable carries them, so Fallout 4's stand in | V20 on #6935 |
-| Oblivion | Eye: lit while a detector sees or fights the player | none | UESP *Oblivion:Sneak*; V20 on #6935 |
+| Fallout 3, New Vegas | Fallout | bracketed defaults | `Fallout3.exe` gives the table above. New Vegas uses that table provisionally. Its manual documents the basic labels (§13.4). |
+| Skyrim | Fallout, provisional | current renderer uses the four game settings | The original's documented eye shows three degrees of detection (§13.4). |
+| Fallout 4 | Fallout, provisional | unbracketed | `Fallout4.exe` defaults and the shipped HUD (§13.4). |
+| Starfield | Fallout, provisional, behind the `PERK` `Skill_Stealth` (`0x2CFCB2`) at rank 1 (SNK-HUD-005) | current HUD uses Fallout 4 defaults | The original HUD and its English translation carry their own text and states (§13.4). |
+| Oblivion | Eye: lit while a detector sees or fights the player | none | The original PC manual documents the dim and bright eye (§13.4). |
 | Fallout 76 | none | — | no source |
 
 The labels resolve per load order from the four settings, then the executable
@@ -781,10 +781,10 @@ and it fails on a name with neither.
 
 | # | Item | Settled by | State |
 |---|---|---|---|
-| V1 | Disabling sneaking stands the player up? | — | #6935 |
+| V1 | Disabling sneaking stands the player up? | GECK control flag and Fallout 4 native declaration | The reaction of an already crouched player was unobservable (§13.4). |
 | V2 | Skyrim `SNMV` values | `Skyrim.esm` `RACE` / `MOVT` read | closed: no playable race authors `SNMV` (only 3 dragons → `Dragon_Default_MT`, 2 sabre cats → `SabreCat_Default_MT`); sneaking uses `NPC_Sneaking_MT` (§2) |
-| V3 | Running in the stance (FO3 / FNV) | archives, `Fallout3.exe` `0x57e300`, `0x6017c0` | evidence for (clips, perk 31, formula); in-game confirmation #6935 |
-| V4 | Camera height | `Fallout3.exe`, `Oblivion.exe`, `SkyrimSE.exe` | no setting exists; #6935 |
+| V3 | Running in the stance (FO3 / FNV) | both masters' loading tips, both manuals, and the paired walk and fast clips | Both titles document running while crouched and author a faster sneak gait. Live Always Run speed and HUD were unobservable (§13.4). |
+| V4 | Camera height | first-person rigs and authored clips | Five camera poses measured from assets. Runtime eye heights and Starfield's pose were unobservable (§13.4). |
 | V5 | Sneak clips; Skyrim graph variable | the meshes archives, `0_master.hkx` | closed (§2) |
 | V6 | FO3 / FNV detection coefficients | census | closed (§13.1): `fSneakAlertMod` 0.2, `fSneakCombatMod` −0.4, `fSneakLightMoveMult` 0.01, `fSneakLightRunMult` 0.2, `fSneakActionMult` 2, `fSneakDistanceAttenuationExponent` 2 |
 | V7 | FO3 / FNV cadence | `Fallout3.exe` default and `0x874421` | closed: `fDetectionTimerSetting` 0.3 s per detector |
@@ -800,12 +800,65 @@ and it fails on a name with neither.
 | V17 | `StartCannibal`, `StartMisterSandman`, "eaten" saved | `Fallout3.exe` `0x7aabd0`, `0x7dcd10` | partly (§9); #6937 |
 | V18 | Skyrim 48 and 57 | `perk_entry_census` on `Skyrim.esm`, `SkyrimSE.exe` `0x14041d0af`, `0x14041ce35` | closed (§9): 48 the visual movement multiplier, 57 the target's sneak skill |
 | V19 | FNV 69, 70, 71 | `perk_entry_census` and the perks' `DESC` on `FalloutNV.esm` | closed (§9): companion perception perks, not a detection term |
-| V20 | Indicator tables | `Fallout3.exe` `0x937a70`, `0x8d0da0`, `0x81ab50`, `0x8d4620` | FO3 / FNV decoded (§10). Oblivion, Skyrim, Fallout 4, Starfield provisional; #6935 |
+| V20 | Indicator tables | Fallout 3 machine code, PC manuals, and original HUD assets | Fallout 3 has the static decision table (§10). The other originals' presentations are documented to the extent supported by the sources. Live detector-state transitions were unobservable (§13.4). |
 | V21 | Vanilla sneak element | the Misc archives, `Fallout3.exe` `0x92b64e` | closed (§10): FO3 / FNV `sneak_nif`, Oblivion `hudreticle_sneak` |
 | V22 | Per-detector phase | `Fallout3.exe` `0x87445a` | closed: each detector keeps its own timer and phase |
-| V23 | Detection state across a save | — | #6935 |
+| V23 | Detection state across a save | requires saving and reloading during a search | Unobservable in the original games (§13.4). ByroRedux's Q4 policy is recorded in §12. |
 
-The Phase 0 verify-item metric (PRD §8): 12 of 23 closed (V2, V5–V8, V13–V16, V19,
-V21, V22), 8 partly answered and 3 open (V1, V4, V23). Phase 5 closed V10, V11, V12,
-V15 and V18 (17 of 23); V9 (Oblivion's cone) stays partly answered on #6936, the rest
-on #6935 and #6937.
+The Phase 0 verify-item metric (PRD §8) was 12 of 23 closed. The Phase 5 report
+recorded 17 of 23. V9 (Oblivion's cone) stays on #6936 and V17 stays on #6937.
+Section 13.4 records the evidence and observations unavailable for #6935.
+
+### 13.4 Original-game evidence (#6935)
+
+The Steam copies were tried in disposable Wine profiles on private displays.
+Oblivion and New Vegas showed a Steam error. Fallout 3, Skyrim SE, Fallout 4,
+and Starfield produced no game window within the launch probes. These runs
+could not measure an already crouched player after disabling sneak (V1) or
+an NPC search across save and reload (V23). The GECK sneak flag and the
+shipped Fallout 4 `InputEnableLayer.EnableSneaking` declaration describe
+control availability. They leave the existing stance unspecified.
+[GECK DisablePlayerControls](https://geckwiki.com/index.php?title=DisablePlayerControls),
+[Fallout 4 InputEnableLayer declaration](https://papyrus.bellcube.dev/fallout4/script/inputenablelayer/function/enablesneaking/).
+
+**V3 — Sneak running.** `Fallout3.esm` and `FalloutNV.esm` both describe the
+sound penalty for running while sneaking in their loading tips. Both PC manuals
+describe running under stealth. In each `Fallout - Meshes.bsa`, the third-person
+`meshes\characters\_male\sneakmtforward.kf` `Bip01` track travels about 92 units in
+1.53 seconds. `sneakmtfastforward.kf` travels about 133 units in 0.87 seconds.
+These amounts describe the two authored gaits. The original Always Run input,
+controller speed and HUD response could not be measured in this run.
+[Fallout 3 PC manual](https://cdn.akamai.steamstatic.com/steam/apps/22300/manuals/fallout3_us_pc_manual.pdf#page=18),
+[Fallout: New Vegas PC manual](https://shared.steamstatic.com/store_item_assets/steam/apps/22380/manuals/fnv_gfw_manual-10-steam.pdf).
+
+**V4 — Authored first-person camera positions.** The table gives the vertical
+camera position relative to the rig root, in each game's own asset units.
+For KF poses, compose the camera node and its ancestors at their first keys,
+using the skeleton reference transform for unkeyed channels. For HKX, resolve
+the clip's camera track through its binding, then read the idle pose and apply
+the authored additive offset where present.
+
+| Game | Installed assets and camera node | Standing | Sneaking | Drop |
+|---|---|---:|---:|---:|
+| Oblivion | `Oblivion - Meshes.bsa`, `meshes\characters\_1stperson\skeleton.nif`, `idle.kf` and `sneakidle.kf`. `Camera01` inherits the `Bip01 NonAccum` drop. | 118.00 | 93.19 | 24.81 |
+| Fallout 3 | `Fallout - Meshes.bsa`, `meshes\characters\_1stperson\skeleton.nif`, `mtidle.kf` and `sneakmtidle.kf`. `Camera1st` inherits the `Bip01 NonAccum` drop through `Bip01 Looking`. | 118.00 | 78.00 | 40.00 |
+| Fallout: New Vegas | The same first-person paths in New Vegas's own `Fallout - Meshes.bsa`, with the same camera hierarchy. | 118.00 | 78.00 | 40.00 |
+| Skyrim SE | `Skyrim - Animations.bsa`, `meshes\actors\character\_1stperson\characterassets\skeletonfirst.hkx` and `animations\{h2h_idle,sneakh2h_idle}.hkx`. `Camera1st [Cam1]` is bone 97, directly under `NPC Root`. | 120.50 | 86.43 | 34.07 |
+| Fallout 4 | `Fallout4 - Animations.ba2`, `meshes\actors\character\_1stperson\characterassets\skeleton.hkx` and `animations\h2h\{idle,sneakoffset}.hkx`. `Camera` is bone 78. Both the unarmed and common `sneakoffset.hkx` bind a −40 unit additive vertical translation to it. | 120.48 | 80.48 | 40.00 |
+| Starfield | The first-person unarmed idle and sneak idle ship as `.af` and `.afx` in `Starfield - Animations.ba2`. A camera pose could not be decoded in this run. | — | — | — |
+
+First-frame rig positions describe authored animation. Runtime eye height,
+race scaling, and transition timing were unobservable in this run.
+
+**V20 — Original HUD presentations.** The exact level, alert state and
+hostility combinations still require paired HUD and detector captures. The
+available sources establish the following display behavior.
+
+| Game | Display evidence |
+|---|---|
+| Fallout 3 | The executable resolves `[DANGER]`, `[CAUTION]`, `[DETECTED]` and `[HIDDEN]` in the order shown in §10. The recent-sighting combat branch flashes `[DANGER]`. |
+| Fallout: New Vegas | The PC manual describes `[HIDDEN]` for undetected, `[CAUTION]` for a search, and `[DANGER]` for enemy detection. The exact `[DETECTED]` versus flashing `[DANGER]` decision remains unobservable. [PC manual](https://shared.steamstatic.com/store_item_assets/steam/apps/22380/manuals/fnv_gfw_manual-10-steam.pdf). |
+| Oblivion | The PC manual describes a dim, translucent eye when undetected and a bright, solid eye when detected. [PC manual, The Arts of Stealth](https://assets.ctfassets.net/rporu91m20dc/35hpuLKJ2wsgsaWgKmsqaW/1ba5c2c99d147348094c06d0c8649b79/manual_oblivion-goty_pc_en-us.pdf#page=22). |
+| Skyrim | The PC manual documents a closed eye for hidden, a half-open eye when detection is a risk, and an open eye when detected. Skyrim SE's `Skyrim - Interface.bsa` `interface\hudmenu.swf` carries `SneakAnimInstance`. [PC manual, Sneaking](https://assets.ctfassets.net/rporu91m20dc/2VLVwistnGywCKuO8CUwCE/12180919f2102d4253bb034b0bb4b632/manual_skyrim-le_pc_en-int.pdf#page=10). |
+| Fallout 4 | `Fallout4 - Interface.ba2` `interface\hudmenu.swf` carries `SetStealthMeter` and the unbracketed `HIDDEN` text. The mode selection remains provisional. |
+| Starfield | `Starfield - Interface.ba2` `interface\hudmenu.swf` carries hidden, detected, caution and danger states and a separate `SneakEvading` text key. `interface\translate_en.txt` maps both `SneakEvading` and `SneakCaution` to `CAUTION`. The exact mode selection remains provisional. |
