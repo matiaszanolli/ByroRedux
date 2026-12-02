@@ -44,16 +44,30 @@ impl ConsoleCommand for PackAmbientCommand {
 
 fn format_row(row: &PackageExplanation) -> String {
     format!(
-        "{} {:08X} {:<28} {:<14} schedule {:<6} conditions {} {} -> {}",
+        "{} {:08X} {:<28} {:<14} schedule {:<6}{} conditions {} {} -> {}",
         if row.winner { "*" } else { " " },
         row.form_id,
         if row.editor_id.is_empty() { "-" } else { &row.editor_id },
         row.procedure,
         if row.schedule_open { "open" } else { "closed" },
+        flag_note(row),
         if row.conditions_pass { "pass" } else { "fail" },
         if row.conditions_modelled { "(modelled)" } else { "(NOT fully modelled)" },
         row.result
     )
+}
+
+/// What the selection flags did to the row (#7698): `kept (<flag>)` where a closed window is held open, and
+/// `blocked <hours>h (once-per-day)` where the Once Per Day block turns the package away. Empty without either.
+fn flag_note(row: &PackageExplanation) -> String {
+    let mut note = String::new();
+    if let Some(kept) = row.kept {
+        note.push_str(&format!(" kept ({})", kept.label()));
+    }
+    if let Some(hours) = row.blocked_hours {
+        note.push_str(&format!(" blocked {hours:.1}h (once-per-day)"));
+    }
+    note
 }
 
 /// The actor's walk source and cached waypoint count (AIP-DX-005): a cached `NavPath` with waypoints is a
@@ -103,6 +117,9 @@ fn no_winner_reason(rows: &[PackageExplanation]) -> String {
     if let Some(declined) = rows.iter().find(|row| row.schedule_open && row.conditions_pass && row.result.starts_with("declines")) {
         return format!("no winner: {:08X} {}", declined.form_id, declined.result);
     }
+    if let Some(blocked) = rows.iter().find(|row| row.schedule_open && row.conditions_pass && row.blocked_hours.is_some()) {
+        return format!("no winner: {:08X} is blocked for {:.1}h by Once Per Day", blocked.form_id, blocked.blocked_hours.unwrap_or_default());
+    }
     if rows.iter().all(|row| !row.schedule_open) {
         return "no winner: every schedule is closed".into();
     }
@@ -119,6 +136,8 @@ mod tests {
             editor_id: format!("Pack{form_id:X}"),
             procedure: "Find".into(),
             schedule_open: open,
+            kept: None,
+            blocked_hours: None,
             conditions_pass: pass,
             conditions_modelled: true,
             result: result.into(),
@@ -137,6 +156,25 @@ mod tests {
         let unmodelled = PackageExplanation { conditions_modelled: false, ..row(2, false, false, "installs", false) };
         let line = format_row(&unmodelled);
         assert!(line.contains("schedule closed") && line.contains("fail") && line.contains("NOT fully modelled"), "{line}");
+    }
+
+    /// #7698 -- the three selection flags show on the row: the flag holding a closed window open, and the
+    /// hours left on a Once Per Day block. A row with neither prints as before.
+    #[test]
+    fn a_row_shows_the_flag_that_kept_or_blocked_it() {
+        use crate::npc_spawn::package_flags::KeptBy;
+        let plain = format_row(&row(1, true, true, "installs", true));
+        assert!(!plain.contains("kept") && !plain.contains("blocked"), "{plain}");
+        let kept = PackageExplanation { kept: Some(KeptBy::MustComplete), ..row(1, false, true, "installs", true) };
+        let line = format_row(&kept);
+        assert!(line.contains("schedule closed") && line.contains("kept (must-complete)"), "{line}");
+        let near = PackageExplanation { kept: Some(KeptBy::ContinueIfPcNear), ..row(1, false, true, "installs", true) };
+        assert!(format_row(&near).contains("kept (continue-if-pc-near)"));
+        let blocked = PackageExplanation { blocked_hours: Some(13.5), ..row(2, true, true, "installs", false) };
+        let line = format_row(&blocked);
+        assert!(line.contains("blocked 13.5h (once-per-day)"), "{line}");
+        let why = no_winner_reason(&[blocked]);
+        assert!(why.contains("00000002") && why.contains("13.5h") && why.contains("Once Per Day"), "{why}");
     }
 
     /// AIP-DX-006 -- an actor with no winner says why.

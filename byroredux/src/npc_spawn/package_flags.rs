@@ -216,29 +216,69 @@ pub(super) fn now_hours(world: &World) -> f64 {
         .map_or(0.0, |time| time.day as f64 * 24.0 + f64::from(time.hour))
 }
 
-/// Whether the schedule of `package` is extended past its window for `actor` right now: it is the running
-/// package and Must Complete is unmet, or Continue If PC Near holds.
+/// Which flag extends a running package's schedule past its window (#7698: what `pack.ambient` names).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeptBy {
+    MustComplete,
+    ContinueIfPcNear,
+}
+
+impl KeptBy {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::MustComplete => "must-complete",
+            Self::ContinueIfPcNear => "continue-if-pc-near",
+        }
+    }
+}
+
+/// The flag, if any, that extends the schedule of `package` past its window for `actor` right now: it is the
+/// running package and Must Complete is unmet, or Continue If PC Near holds.
 /// `release_hold` is an explicit `EvaluatePackage` this pass (`ReleasePackageHold`): it ends the Must Complete
 /// hold, which is all the GECK says EVP drops; Continue If PC Near is left as it is.
-fn kept_past_window(world: &World, actor: EntityId, current: Option<u32>, release_hold: bool, package: &PackRecord) -> bool {
+pub(crate) fn kept_by(world: &World, actor: EntityId, current: Option<u32>, release_hold: bool, package: &PackRecord) -> Option<KeptBy> {
     if current != Some(package.form_id) {
-        return false;
+        return None;
     }
-    (!release_hold && package.package_flags & PKDT_MUST_COMPLETE != 0 && !procedure_done(world, actor, package))
-        || (package.package_flags & PKDT_CONTINUE_IF_PC_NEAR != 0 && player_in_actors_cell(world, actor))
+    if !release_hold && package.package_flags & PKDT_MUST_COMPLETE != 0 && !procedure_done(world, actor, package) {
+        return Some(KeptBy::MustComplete);
+    }
+    (package.package_flags & PKDT_CONTINUE_IF_PC_NEAR != 0 && player_in_actors_cell(world, actor)).then_some(KeptBy::ContinueIfPcNear)
+}
+
+fn kept_past_window(world: &World, actor: EntityId, current: Option<u32>, release_hold: bool, package: &PackRecord) -> bool {
+    kept_by(world, actor, current, release_hold, package).is_some()
 }
 
 /// Whether a Once Per Day `package` is inside its 24-hour block and not the running package. `resumed` is the
 /// package a suspension (combat, knock-out, restraint, `SetActorsAI 0`) took from the actor (#7696): it was the
 /// running package a moment ago, so its own block does not turn it away, the same as `current`.
 fn once_per_day_blocked(world: &World, owner: BlockOwner, current: Option<u32>, resumed: Option<u32>, package: &PackRecord, now: f64) -> bool {
-    package.package_flags & PKDT_ONCE_PER_DAY != 0
-        && current != Some(package.form_id)
-        && resumed != Some(package.form_id)
-        && world
-            .try_resource::<PackageDayBlocks>()
-            .and_then(|blocks| blocks.0.get(&(owner, package.form_id)).copied())
-            .is_some_and(|first| now - first < ONCE_PER_DAY_HOURS)
+    once_per_day_hours_left(world, owner, current, resumed, package, now).is_some()
+}
+
+/// The game hours left of the Once Per Day block that turns `package` away, `None` when it is not blocked (the
+/// answer [`once_per_day_blocked`] gives, with the time `pack.ambient` shows, #7698).
+fn once_per_day_hours_left(world: &World, owner: BlockOwner, current: Option<u32>, resumed: Option<u32>, package: &PackRecord, now: f64) -> Option<f64> {
+    if package.package_flags & PKDT_ONCE_PER_DAY == 0 || current == Some(package.form_id) || resumed == Some(package.form_id) {
+        return None;
+    }
+    let first = world
+        .try_resource::<PackageDayBlocks>()
+        .and_then(|blocks| blocks.0.get(&(owner, package.form_id)).copied())?;
+    let left = ONCE_PER_DAY_HOURS - (now - first);
+    (left > 0.0).then_some(left)
+}
+
+/// What the selection flags make of `package` for `actor` now, for `pack.ambient` (#7698): the flag keeping a
+/// window that has closed open, and the hours a Once Per Day block still has to run. Read through the same
+/// predicates the scan uses, with the running package as `current`.
+pub(crate) fn explain_flags(world: &World, actor: EntityId, current: Option<u32>, package: &PackRecord) -> (Option<KeptBy>, Option<f64>) {
+    let owner = block_owner(world, actor);
+    (
+        kept_by(world, actor, current, false, package),
+        once_per_day_hours_left(world, owner, current, None, package, now_hours(world)),
+    )
 }
 
 /// The first package, in priority order, whose (possibly extended) window is open, that is not blocked for
@@ -465,6 +505,28 @@ mod tests {
         // Re-selection restarts the block.
         note_selected(&world, actor, PKDT_ONCE_PER_DAY, 1);
         assert_eq!(winner(&world, actor, 9.0, Some(2), &packages), Some(2), "blocked again");
+    }
+
+    /// #7698 -- `explain_flags` reads the scan's own predicates: a closed window the running package is kept
+    /// open past names its flag, a Once Per Day block names the hours it has left, and the running package is
+    /// not blocked by its own block.
+    #[test]
+    fn explain_flags_names_the_flag_that_kept_or_blocked_a_package() {
+        let (mut world, actor) = world_at(0, 14.0);
+        let must = morning(1, PKDT_MUST_COMPLETE);
+        assert_eq!(explain_flags(&world, actor, Some(1), &must), (Some(KeptBy::MustComplete), None));
+        assert_eq!(explain_flags(&world, actor, None, &must), (None, None), "only the running package is kept");
+        assert_eq!(explain_flags(&world, actor, Some(1), &morning(1, 0)), (None, None), "no flag, nothing kept");
+
+        // Once Per Day, noted at 09:00 on day 0 and read at 14:00: 19 hours left.
+        world.insert_resource(GameTimeRes::frozen_at(9.0));
+        let once = morning(2, PKDT_ONCE_PER_DAY);
+        note_selected(&world, actor, PKDT_ONCE_PER_DAY, 2);
+        world.insert_resource(GameTimeRes::frozen_at(14.0));
+        let (kept, left) = explain_flags(&world, actor, Some(9), &once);
+        assert_eq!(kept, None);
+        assert!((left.expect("blocked") - 19.0).abs() < 1e-6, "{left:?}");
+        assert_eq!(explain_flags(&world, actor, Some(2), &once).1, None, "the running package is not turned away by its own block");
     }
 
     /// A package with none of the flags is the old `active_package` scan.

@@ -1115,8 +1115,13 @@ pub(crate) struct PackageExplanation {
     pub(crate) editor_id: String,
     /// The `PKDT` procedure type, named.
     pub(crate) procedure: String,
-    /// Whether the package's schedule is open now (a flag-extended window is reported by `kept`).
+    /// Whether the package's own schedule is open now. A window a flag holds open past its close is `kept`.
     pub(crate) schedule_open: bool,
+    /// The flag holding the running package's closed window open: Must Complete unmet, or Continue If PC Near
+    /// (#7698). Only the running package can be kept.
+    pub(crate) kept: Option<package_flags::KeptBy>,
+    /// Game hours left of the Once Per Day block turning this package away, when it is blocked (#7698).
+    pub(crate) blocked_hours: Option<f64>,
     pub(crate) conditions_pass: bool,
     pub(crate) conditions_modelled: bool,
     /// The installer's answer: `installs` or `declines: <reason>`.
@@ -1184,11 +1189,14 @@ pub(crate) fn explain_ambient_packages(world: &World, actor: EntityId) -> Option
             .filter_map(|&form_id| registry.package(form_id))
             .map(|package| {
                 let result = install_result(world, package, &registry, runtime.actor_form_id, Some(actor));
+                let (kept, blocked_hours) = package_flags::explain_flags(world, actor, runtime.active_package_form_id, package);
                 PackageExplanation {
                     form_id: package.form_id,
                     editor_id: package.editor_id.clone(),
                     procedure: procedure_name(package),
                     schedule_open: package.scheduled_active_at(clock),
+                    kept,
+                    blocked_hours,
                     conditions_pass: package_conditions_pass(&package.conditions, world, &context),
                     conditions_modelled: package_conditions_fully_modeled(&package.conditions, world),
                     result,
@@ -2654,6 +2662,7 @@ mod tests {
         assert_eq!(rows[0].procedure, "Find");
         assert_eq!(rows[0].result, "declines: unsupported-object-type 8");
         assert!(rows[0].schedule_open && rows[0].conditions_pass && rows[0].conditions_modelled);
+        assert!(rows[0].kept.is_none() && rows[0].blocked_hours.is_none(), "an unflagged package shows neither");
         assert!(!rows[0].winner, "the declined Find did not win");
         assert!(rows[1].winner, "the Guard package behind it did: {rows:?}");
         assert_eq!(rows[1].result, "installs");
