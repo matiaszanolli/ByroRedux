@@ -89,6 +89,25 @@ Finite authored music loops present an expanded timeline to kira. The adapter ro
 pass continues into the tail. The adapter retains no decoded loop buffer. Seeking on
 the expanded timeline maps to a source frame and uses the codec's existing seek path.
 
+### Fallout 4 effects and loose overrides (#7414)
+
+On 2026-12-01 the [effects smoke gate](../smoke-tests/xwma-effects.sh)
+verified the archive footstep and splash loads. A broken loose override
+won resolution and appeared in `snd.failed` with its xWMA error.
+
+Live checks captured the engine's PipeWire playback stream while it
+was linked to a physical audio sink. Walking in `MedTekResearch01` with
+`input.hold forward 60` produced the default footstep. Dropping the
+character into the water in Commonwealth grid `(0,-2)` from
+`cam.pos 1664 1000 6784` produced the default splash. Repeating the
+walk with the splash file at the footstep's path produced the
+replacement waveform in both a temporary loose mod root and a disposable
+`Data` directory. The capture was compared against the decoded source
+at 48 kHz using normalized waveform correlation. Peak correlations
+were 0.49 for the footstep, 0.80 for the splash, 0.69 for the mod-root
+override and 0.83 for the `Data` override. `snd.failed` was empty for each
+valid run.
+
 ## Streaming bound for XWMA-STRM-002
 
 **Per live voice, retain at most 36,864 decoded frame slots** from the
@@ -179,9 +198,9 @@ digest and metadata.
 - **The oracle is the same code.** The `ffmpeg` command line of the same pinned release,
   run out of process on the same file, decodes it with the command in the
   [V3 findings](xwma-phase0-findings.md#v3--candidate-oracle-and-tolerance). Agreement checks
-  the wrapper's packetising and sample conversion. The Phase 1 run used the V3 invocation
-  with FFmpeg `8.1.2-2ubuntu2`. The Windows measurement will adjudicate the 627 short entries
-  against Microsoft's decoder.
+  the wrapper's packetising and sample conversion. The pinned FFmpeg `9.1`
+  CLI matched all 198,700 entries sample for sample. The Windows measurement
+  will adjudicate the 627 short entries against Microsoft's decoder.
   [Phase 1 corpus results](xwma-phase1-results.md#microsoft-decoder-adjudication).
 - **What is recorded per file** is the corpus input hash, stream format, oracle version and
   invocation, reported and actual frames, first differing sample and maximum absolute

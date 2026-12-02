@@ -1,6 +1,7 @@
 # xWMA Audio Decoding — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 14 verifies streamed music from Interesting NPCs SE.
+**Status**: ACTIVE (2026-12-01). Revision 15 records the pinned-oracle run, the remaining original-runtime evidence gaps and the Fallout 4 static audio budget.
+Revision 14 verifies streamed music from Interesting NPCs SE.
 Revision 13 records finite loop regions and combat finales.
 Revision 12 records timed silence and layered palettes.
 Revision 11 records ducking and authored playlist selection.
@@ -31,7 +32,7 @@ is marked **Phase 0: verify** instead of being stated as fact.
 and a mod's, in process: the Fallout 4 effects (Static route), the Skyrim and Fallout 4
 music (Streamed route) with the `MUSC` / `MUST` priority and ducking stack that only
 matters once those tracks decode, and the `.fuz` voice
-streams that decode through the host's `ffmpeg` today (Voice route, Q2). A file the engine
+streams (Voice route, Q2). A file the engine
 cannot decode is reported by path. Outside the promise: encoding xWMA, converting a mod's
 files on disk, other codecs and console-only formats, Oblivion, Fallout 3 and New Vegas
 (none of their installed archives holds an xWMA, §7.1), and Fallout 76 and Starfield
@@ -126,12 +127,12 @@ Phase 1 lands (XWMA-DEC-001).
 
 | # | Where xWMA appears | Route | Vanilla files | Today |
 |---|---|---|---|---|
-| 1 | Fallout 4 effects (`sound\fx\**\*.xwm`) | Static | 6,463 of the game's 8,410 sounds (the rest `.wav`) | silent: the effect decoder is kira's, built for wav, ogg, mp3 and flac (`crates/audio/src/cache.rs`, `load_sound_from_bytes`) |
-| 2 | Fallout 4 music (`music\**\*.xwm`) | Streamed | 459 | refused as Unresolved (`byroredux/src/music/translate.rs:333`, MUS-NG-001) |
-| 3 | Skyrim music | Streamed | 269 | refused as Unresolved, as row 2 |
+| 1 | Fallout 4 effects and radio tracks (`sound\fx\**\*.xwm`) | Static for effects, Streamed for oversized radio tracks | 6,463 of the game's 8,410 sounds (the rest `.wav`) | The static loader serves 6,420 entries within its PCM budget and reports the 43 oversized radio tracks when requested as effects (XWMA-G-001). |
+| 2 | Fallout 4 music (`music\**\*.xwm`) | Streamed | 459 | Decodes in the current streamed music path. Exterior playback and combat takeover passed the live smoke gate (#7416). |
+| 3 | Skyrim music | Streamed | 269 | Decodes in the current streamed music path. Exterior playback and combat takeover passed the live smoke gate (#7416). |
 | 4 | Skyrim voices (`.fuz`, `Skyrim - Voices_en0.bsa`) | Voice | 75,408 | decodes in process through the shared static loader (#7415, committed `cd7988507`); the host-`ffmpeg` route is deleted |
 | 5 | Fallout 4 voices (`.fuz`, `Fallout4 - Voices.ba2`) | Voice | 116,101 | as row 4, except 15 `npcfmagnolia` lines (the Magnolia songs and their `_muffledreverb` and `_normalreverb` variants) whose decoded PCM exceeds the static budget and are refused with "exceeds the static PCM limit" (measured 2026-11-24, Phase 3 slice C) |
-| 6 | A mod's `.xwm` on Skyrim or Fallout 4 | Static or Streamed | — | silent, as rows 1 to 3 (catalog A7.xwma) |
+| 6 | A mod's `.xwm` on Skyrim or Fallout 4 | Static or Streamed | — | Loose or archived effects use the shared decoder. The Interesting NPCs SE chorus exercises streamed loose music in the [mod corpus](legacy-mod-compatibility.md). |
 | 7 | Skyrim effects | — | none (5,929 `.wav`) | plays |
 
 The codec, read from every xWMA's `fmt ` chunk (the `.fuz` rows from the embedded
@@ -156,8 +157,11 @@ installed Oblivion, Fallout 3 and New Vegas BSAs (54 archives) hold no `.xwm` an
 
 ### 4.1 Goals
 
-- **XWMA-G-001 — Fallout 4 effects play.** All 6,463 vanilla Fallout 4 xWMA effects
-  decode, and a weapon, footstep or impact that names one plays it (Static route).
+- **XWMA-G-001 — Fallout 4 effects play.** The 6,420 vanilla Fallout 4 xWMA
+  effects within the 64 MiB static PCM budget decode and play on the Static
+  route when a sound requests them. The other 43 files under `sound\fx` are
+  radio tracks that require a Streamed route. A static request for one of those
+  tracks reports its path and the static PCM limit in `snd.failed` (#7414).
 - **XWMA-G-002 — Skyrim and Fallout 4 music plays.** The 269 and 459 vanilla tracks
   decode and stream, and the `MUSC` / `MUST` stack chooses, layers and ducks them
   (Streamed route).
@@ -197,9 +201,9 @@ installed Oblivion, Fallout 3 and New Vegas BSAs (54 archives) hold no `.xwm` an
   of one FFmpeg build). The 627 of 198,700 entries whose FFmpeg frame count falls short of
   `dpds` (82 in `Fallout4 - Sounds.ba2`, 389 in `Skyrim - Voices_en0.bsa`, 156 in
   `Fallout4 - Voices.ba2`) MUST be adjudicated against Microsoft's decoder before Phase 1
-  exits. Today the wrapper and the V3 CLI invocation agree within tolerance across the
-  corpus. The [Phase 1 results](../engine/xwma-phase1-results.md) record the CLI version
-  and the pending Windows measurement.
+  exits. The wrapper and the pinned FFmpeg 9.1 V3 CLI invocation agreed sample
+  for sample across all 198,700 entries. The [Phase 1 results](../engine/xwma-phase1-results.md)
+  record the run and the pending Windows measurement.
 - **XWMA-DEC-003.** For a file it decodes, the decoder MUST report channel count, sample
   rate and frame count, and the frames it produces MUST equal the frame count it reported.
 - **XWMA-DEC-004.** A malformed or truncated file, or a `fmt ` format tag other than
@@ -211,8 +215,8 @@ installed Oblivion, Fallout 3 and New Vegas BSAs (54 archives) hold no `.xwm` an
   component disabled. The decoder MUST build and run without an FFmpeg installation (Q1).
   The build needs network access for the initial fetch on an empty cache or a local copy
   supplied through `XWMA_FFMPEG_TARBALL`. It uses `curl` for the download, a `tar` that
-  reads `.xz`, a C compiler, GNU Make and a POSIX shell. Today the voice route still starts
-  the host's `ffmpeg` binary through `crates/audio/src/fuz.rs` until Phase 3 (#7415).
+  reads `.xz`, a C compiler, GNU Make and a POSIX shell. The voice route uses
+  the same in-process decoder (#7415).
 - **XWMA-DEC-006.** The repository MUST carry the pinned release's identifier, its source
   digest, the compiled files' licence notice and the configure line that built it.
   [`third_party/ffmpeg/PATCHES.md`](../../third_party/ffmpeg/PATCHES.md) records the release,
@@ -225,9 +229,11 @@ installed Oblivion, Fallout 3 and New Vegas BSAs (54 archives) hold no `.xwm` an
 ### 5.2 Static route: effects (`XWMA-STAT`)
 
 - **XWMA-STAT-001.** A Fallout 4 `.xwm` effect named by a sound record or a default-sound
-  lookup MUST load into a `StaticSoundData` and play, as a `.wav` one does. Today the
-  load fails: kira, built for wav, ogg, mp3 and flac, has no WMA codec
-  (`crates/audio/src/cache.rs`).
+  lookup MUST load into a `StaticSoundData` and play, as a `.wav` one does.
+  The [effects smoke gate](../smoke-tests/xwma-effects.sh) checks the archive
+  footstep and splash loads and the failure listing. The
+  [live checks](../engine/xwma-decoding.md#fallout-4-effects-and-loose-overrides-7414)
+  identified both effects and a valid loose override in the playback stream.
 - **XWMA-STAT-002.** An effect that decodes MUST be cached by its path, so a second play
   of the same effect decodes nothing, as an effect in another format is today.
 
@@ -257,10 +263,11 @@ installed Oblivion, Fallout 3 and New Vegas BSAs (54 archives) hold no `.xwm` an
 
 ### 5.5 Music stack: `MUSC` and `MUST` (`XWMA-MUSC`)
 
-The behaviours below are the Creation Kit's own (CK wiki, *Music Type* and *Music
-Track*); the Fallout 4 pages list the same fields (Fallout CK wiki, *Music Type*, *Music
-Track*), and whether the behaviour is the same is **Phase 0: verify** in the
-original runtime ([V4 evidence on the shared fields](../engine/xwma-phase0-findings.md#v4--palette-layout-loop-data-and-fallout-4-behavior)).
+The Skyrim Creation Kit documents the behaviours below. The Fallout 4
+Creation Kit and xEdit describe the shared fields and Fallout 4's additional
+`Doesn't Queue` flag. Exact Fallout 4 runtime timing and flag interactions
+are a declared evidence gap (#7412) and remain open for the Fallout 4 leg
+of Phase 4. [V4 source comparison](../engine/xwma-phase0-findings.md#v4--palette-layout-loop-data-and-fallout-4-behavior).
 
 - **XWMA-MUSC-001.** On Skyrim and Fallout 4 the Location layer MUST translate the
   sources Phase 0 settles (V5) to a directive that plays. The translate step now resolves
@@ -290,10 +297,10 @@ original runtime ([V4 evidence on the shared fields](../engine/xwma-phase0-findi
   its count (CK wiki, *Music Track*, Contains Loop). The unit of begin and end and the
   meaning of a zero count are covered in the
   [V4 loop evidence](../engine/xwma-phase0-findings.md#v4--palette-layout-loop-data-and-fallout-4-behavior).
-  The editor fields specify seconds. A zero count with a present loop range is
-  **Phase 0: verify** in the original runtime. ByroRedux currently treats zero as no extra
-  passes. The [stream tests](../../crates/audio/tests/support/xwma_stream.rs) compare real source
-  samples at the wrap and tail.
+  The editor fields specify seconds. A zero count with an authored loop range
+  is a declared evidence gap in the original runtime (#7412). ByroRedux
+  treats zero as no extra passes. The [stream tests](../../crates/audio/tests/support/xwma_stream.rs)
+  compare real source samples at the wrap and tail.
 - **XWMA-MUSC-008.** A combat track that ends while its finale (`finale_file`) exists
   SHOULD crossfade into the finale when combat ends first ("crossfading from one of the
   Cue Points directly into the Finale track", CK wiki, *Music Track*). The controller
@@ -324,7 +331,7 @@ original runtime ([V4 evidence on the shared fields](../engine/xwma-phase0-findi
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | The games play xWMA through the platform's codec ([V1](../engine/xwma-phase0-findings.md#v1--riff-xwma-format-tag-and-packet-table) verifies platform support. The games' use of the API is **Phase 0: verify**). | FFmpeg's `wmav2` decoder, fetched at build time and linked statically (XWMA-DEC-005). | A host codec install; the `ffmpeg` binary for voices (Q2). | The decoder's samples may differ from the original's. XWMA-DEC-002 requires Microsoft decoder adjudication for the 627 of 198,700 entries short against `dpds` (82 in `Fallout4 - Sounds.ba2`, 389 in `Skyrim - Voices_en0.bsa`, 156 in `Fallout4 - Voices.ba2`). The decoder is C code reading untrusted mod files: XWMA-DEC-004 and scenario 6. The build needs a C toolchain and the engine carries an LGPL notice: XWMA-DEC-006, V7. |
+| 1 | XAudio2 supports xWMA. The original games' use of that API specifically for xWMA is a declared evidence gap (#7412). [V1 platform evidence](../engine/xwma-phase0-findings.md#v1--riff-xwma-format-tag-and-packet-table). | FFmpeg's `wmav2` decoder, fetched at build time and linked statically (XWMA-DEC-005). | A host codec install and the `ffmpeg` binary for voices (Q2). | The decoder's samples may differ from the original's. XWMA-DEC-002 requires Microsoft decoder adjudication for the 627 of 198,700 entries short against `dpds` (82 in `Fallout4 - Sounds.ba2`, 389 in `Skyrim - Voices_en0.bsa`, 156 in `Fallout4 - Voices.ba2`). XWMA-DEC-004 and scenario 6 exercise the C decoder on untrusted mod files. The build needs a C toolchain and the engine carries an LGPL notice (XWMA-DEC-006, V7). |
 | 2 | The CK describes music stack behaviour; the original's exact timing is not documented ([V4 comparison of the CK pages and record definitions](../engine/xwma-phase0-findings.md#v4--palette-layout-loop-data-and-fallout-4-behavior)). | The controller's playlist and crossfade model plays it (XWMA-MUSC-002 to -008). | None. | Music that chooses differently from the original: V4 and V5 settle the source order and the flags before Phase 4. |
 | 3 | A `.fuz` line decodes through whatever the host provides. | In-process (XWMA-VOX-001), `ffmpeg` no longer started. | The `ffmpeg` dependency for every Skyrim and Fallout 4 player. | A voice that played through `ffmpeg` now fails: scenario 5 compares every vanilla line, XWMA-DEC-001, XWMA-VOX-002. |
 
@@ -511,3 +518,4 @@ is published for Skyrim and Fallout 4.
 | 12 | 2026-11-25 | Preserved palette layer separators and played timed silence and layered palettes through the authored playlist (#7416). | — |
 | 13 | 2026-11-25 | Streamed finite authored loop regions and scheduled combat finales on the active track's cue timeline (#7416). | — |
 | 14 | 2026-11-28 | Verified the Interesting NPCs SE chorus through its authored playlist and loose xWMA file. The corpus checks that playback advances on an active audio device (#7416). | — |
+| 15 | 2026-12-01 | Declared three original-runtime evidence gaps (#7412), verified bit-for-bit agreement with the pinned FFmpeg 9.1 CLI and published strict decoder coverage (#7413), and recorded live Fallout 4 effects and the static PCM budget split (#7414). | — |

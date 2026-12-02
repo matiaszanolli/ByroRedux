@@ -168,6 +168,14 @@ range and count zero would distinguish no repeats from indefinite or other
 behavior. Equivalent timed probes in the original Fallout 4 runtime would
 establish transition timing and flag interactions.
 
+### Original-runtime evidence gaps (#7412)
+
+| Question | Evidence and remaining measurement |
+|---|---|
+| Fallout 4 `MUSC` and `MUST` behaviour | The Creation Kit pages and xEdit establish the shared controls and record layout. Fallout 4 also exposes `Doesn't Queue`. Timed runs with competing music types are still needed to establish how the original Fallout 4 runtime schedules transitions and combines these flags. [Fallout CK Music Type][fock-type], [Fallout CK Music Track][fock-track], [FO4 xEdit][xedit-fo4]. |
+| Zero loop count with an authored loop range | The CK gives the loop-point units and the vanilla scan found no zero-count case. XAudio2's buffer contract specifies no looping at zero and requires zero-valued loop points in that case. A controlled game fixture would establish how Skyrim and Fallout 4 map an authored `LNAM` with a nonempty range to playback. [XAUDIO2_BUFFER][xaudio-buffer], [Skyrim CK Music Track][ck-track], [Fallout CK Music Track][fock-track]. |
+| Original games' use of XAudio2 for xWMA | Microsoft documents the xWMA playback API. A 2026-12-01 static inspection found the string `XAudio2_7.dll` in both local game executables. This establishes only a library reference. A runtime trace of an xWMA buffer submission would establish which API consumes those files. [XAudio2 file loading][xaudio-loading], [XAudio2 versions][xaudio-versions]. |
+
 ## V5 — Location music sources and precedence
 
 | Source | Skyrim | Fallout 4 |
@@ -446,6 +454,8 @@ and object files. [Phase 1 corpus results](xwma-phase1-results.md).
 [ck-world]: https://skyrimck.uesp.net/wiki/World_Spaces
 [fock-track]: https://falloutck.uesp.net/wiki/Music_Track
 [fock-type]: https://falloutck.uesp.net/wiki/Music_Type
+[xaudio-buffer]: https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/ns-xaudio2-xaudio2_buffer
+[xaudio-versions]: https://learn.microsoft.com/en-us/windows/win32/xaudio2/xaudio2-versions
 [fock-cell]: https://falloutck.uesp.net/wiki/Cell
 [fock-location]: https://falloutck.uesp.net/wiki/Location
 [fock-world]: https://falloutck.uesp.net/wiki/WorldSpace

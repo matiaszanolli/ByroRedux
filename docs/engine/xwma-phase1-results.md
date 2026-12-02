@@ -18,11 +18,19 @@ Frame counts are per channel. Each archive reached the native maximum at
 768 (15), 896 (5), or 960 (4) frames. Fallout 4 voices were short by
 512 (146), 768 (8), or 960 (2) frames. The sound archive list follows below.
 
-The V3 command with FFmpeg `8.1.2-2ubuntu2` yielded equal channels, sample
-rate and decoded frame count for all 198,700 entries. The peak absolute
-sample difference was one signed 16-bit PCM count in each archive. The
-CLI produced the same shorter length on all 627 files, so the differential
-check passed while the strict `dpds` coverage check failed.
+On 2026-12-01 the V3 command with the pinned, unpatched FFmpeg `9.1` CLI
+and `ffprobe` matched channels, sample rate, frame count and every signed
+16-bit PCM sample for all 198,700 entries. The CLI and engine both produced
+the same shorter length on 627 entries. The earlier V3 comparison against
+FFmpeg `8.1.2-2ubuntu2` agreed on shape and length with a peak difference
+of one signed 16-bit count.
+
+In the Fallout 4 sound archive, all 459 music entries reached the declared
+end. The 82 short entries were in `sound\fx` (6,381 of 6,463 reached the
+declared end). Of the 6,463 entries in `sound\fx`, 43 exceed the 64 MiB
+static budget calculated from declared frames and Kira's eight-byte stereo
+frames. Those are 34 `mus\radio` tracks and nine `mus\magnolia` tracks.
+The playback budget and the decoder's declared-end check are independent.
 
 XWMA-DEC-006 passed on 16 fixed files, four per archive. Fresh processes with
 default and forced-zero `av_force_cpu_flags` yielded identical counts and
@@ -35,16 +43,34 @@ playback truncation exercise in scenario 6 belongs to Phase 4.
 
 Set `BYROREDUX_SKYRIMSE_DATA` and `BYROREDUX_FO4_DATA` to the two games'
 Data directories. The CLI and child-process checks use Linux memory files.
-The differential check requires `ffmpeg` and `ffprobe` on `PATH`. It uses
+The differential acceptance check requires FFmpeg `9.1`'s `ffmpeg` and
+`ffprobe` on `PATH`. It uses
 a seekable RAM-backed input file for the exact V3 command and probes the
 channel count and sample rate separately. The per-file report holds counts,
 digests and diagnostics. It defaults to `target/xwma-phase1.tsv`. Set
 `XWMA_CORPUS_REPORT` to place it elsewhere under the workspace's `target/`.
 [V3 command](xwma-phase0-findings.md#v3--candidate-oracle-and-tolerance).
 
+The 9.1 run built the two CLI binaries from the unpatched release tarball
+verified against the digest in [the engine's build recipe](../../crates/xwma/build.rs).
+Its configure options were:
+
+```sh
+./configure --disable-everything --disable-autodetect --disable-doc \
+  --disable-debug --disable-ffplay --disable-x86asm \
+  --enable-demuxer=xwma --enable-decoder=wmav2 --enable-encoder=pcm_s16le \
+  --enable-muxer=pcm_s16le --enable-protocol=file,pipe \
+  --enable-filter=aresample,aformat,anull
+make ffmpeg ffprobe
+```
+
+The generated `target/xwma-phase1-ffmpeg-9.1.tsv` has SHA-256
+`18815a946292be77a8e616b908f3b97cafbe3307a05691c80e5a1e0fc598305d`.
+
 ```sh
 cargo test -p byroredux-xwma --test corpus decode_all_to_declared_end -- --ignored --nocapture
-cargo test -p byroredux-xwma --test corpus compare_every_entry_with_v3_cli -- --ignored --nocapture
+XWMA_CORPUS_REPORT=target/xwma-phase1-ffmpeg-9.1.tsv \
+  cargo test --release -p byroredux-xwma --test corpus compare_every_entry_with_v3_cli -- --ignored --nocapture
 cargo test -p byroredux-xwma --test corpus cpu_flags_are_bit_identical -- --ignored --nocapture
 cargo test -p byroredux-xwma --test corpus bit_flips_terminate_within_limits -- --ignored --nocapture
 ```
@@ -69,7 +95,8 @@ Also measure playback of the original xWMA through XAudio2.9, passing the
 original `dpds` as `XAUDIO2_BUFFER_WMA`. Capture the source voice PCM at its
 native rate before device mixing. Distinguish the playback length from the
 raw decoder output, since the playback API receives the declared length as
-an input. The Windows measurements are pending. [XAUDIO2_BUFFER_WMA](https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/ns-xaudio2-xaudio2_buffer_wma).
+an input. The Windows measurements and the disposition of the 627 short
+decodes remain pending (#7413). [XAUDIO2_BUFFER_WMA](https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/ns-xaudio2-xaudio2_buffer_wma).
 
 ## Fallout 4 sound entries short against `dpds`
 
