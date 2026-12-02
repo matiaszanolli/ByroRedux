@@ -88,9 +88,26 @@ fn smooth(signal: &[bool]) -> Vec<bool> {
 /// The samples at which a looping leg goes from swinging to planted.
 pub fn touchdowns(signal: &[bool]) -> Vec<usize> {
     let signal = smooth(signal);
+    touchdown_samples(&signal).collect()
+}
+
+fn touchdown_samples(signal: &[bool]) -> impl Iterator<Item = usize> {
     let n = signal.len();
-    (0..n)
-        .filter(|&i| signal[i] && !signal[(i + n - 1) % n])
+    (0..n).filter(move |&i| signal[i] && !signal[(i + n - 1) % n])
+}
+
+/// Half-open plant windows in a looping clip. When lift-off precedes touchdown, the
+/// window crosses the loop seam. A signal without a touchdown has no measured window.
+pub fn plant_windows(signal: &[bool]) -> Vec<(usize, usize)> {
+    let signal = smooth(signal);
+    let n = signal.len();
+    touchdown_samples(&signal)
+        .filter_map(|start| {
+            (1..n)
+                .map(|distance| (start + distance) % n)
+                .find(|&at| !signal[at])
+                .map(|end| (start, end))
+        })
         .collect()
 }
 
@@ -127,6 +144,7 @@ mod tests {
     fn a_leg_touches_down_where_the_trace_does() {
         let down = planted(&[ankle(None)], None).unwrap();
         assert_eq!(touchdowns(&down), [5]);
+        assert_eq!(plant_windows(&down), [(5, 13)]);
     }
 
     #[test]
@@ -164,6 +182,14 @@ mod tests {
         signal[17..20].fill(true);
         signal[0..4].fill(true);
         assert_eq!(touchdowns(&signal), [17]);
+        assert_eq!(plant_windows(&signal), [(17, 4)]);
+    }
+
+    #[test]
+    fn a_plant_window_needs_a_touchdown_and_a_lift_off() {
+        assert!(plant_windows(&[]).is_empty());
+        assert!(plant_windows(&[false; 20]).is_empty());
+        assert!(plant_windows(&[true; 20]).is_empty());
     }
 
     #[test]

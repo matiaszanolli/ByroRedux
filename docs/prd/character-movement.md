@@ -34,7 +34,7 @@ motion is inside it only during a traversal (MOT-TRV-011).
 | What a save records and how it reloads (MOT-SIM-005, MOT-TRV-008) | [Save/Load Round-Trip](../engine/save-load-roundtrip.md) |
 | Debug commands (MOT-DX-001, -002) and the replay input surface (MOT-SIM-009, owner named in Phase 0) | [Debug CLI](../engine/debug-cli.md) |
 | Per-game translation boundary | [NIFAL](../engine/nifal.md) |
-| Locomotion sets, derived motion records, pose layers, traversal, physical reactions | `docs/engine/locomotion.md`, written in Phase 0 and linked here then |
+| Locomotion sets, derived motion records, pose layers, traversal, physical reactions | [Character locomotion](../engine/locomotion.md) |
 
 Four PRDs border this one. [AI Packages Completion](ai-packages-completion.md)
 owns where a package-driven NPC gets a walk source on Starfield (AIP-WALK-001,
@@ -902,7 +902,7 @@ must record its baseline first.
 | V1 | When `Enum: Left` / `Enum: Right` fire against foot contact, per KF game, and what share of locomotion clips carry them | MOT-DATA-002 | The census, comparing event times with foot-bone height; CS and GECK wiki; census, 2026-11-28, closed: labels name the landing foot in Oblivion and Fallout 3, and do not in some New Vegas gaits (§3.5) |
 | V2 | The same for `FootLeft` / `FootRight` on Skyrim and Fallout 4, and what the Skyrim horse's `FootFront` / `FootBack` mark | MOT-DATA-002, MOT-LEG-006 | As V1; CK and Fallout 4 CK wiki; closed 2026-11-28: Skyrim and Fallout 4 labels name the landing foot where one lands; the horse's name the front or rear pair in most cases (§3.5) |
 | V3 | The displacement source of every base-set clip | MOT-DATA-004 | The census; closed 2026-11-28 for every clip the engine can read |
-| V4 | Skyrim's bound-animation text format, and how a block names its clip | MOT-DATA-004 | An external format description checked against the shipped files; else a declared gap |
+| V4 | Skyrim's bound-animation text format, and how a block names its clip | MOT-DATA-004 | The shipped LE and SE caches match the published layout and link motion by the index in each project clip entry. [Phase 0 evidence](../engine/locomotion.md#phase-0-evidence) |
 | V5 | Skyrim LE's base set, events and displacement | §7.1 | The census on the LE archives; closed 2026-11-28: matches SE |
 | V6 | Whether any slope or stair motion ships under another name (graph blend children, a pitch variable) | MOT-FT-002 | Behaviour-graph dumps per Havok game; the census per KF game |
 | V7 | What the Fallout 4 vault clips are for, and which state plays them | MOT-TRV-003 | Graph dumps; Fallout 4 CK wiki |
@@ -1152,6 +1152,7 @@ Exit: S1 passes with reactions firing; S10 passes; and S7 matches.
 | Other sources of divergence between two runs | [P2P Co-op](p2p-coop.md#32-determinism-inventory) |
 | Modded animation | [Legacy Mod Compatibility](legacy-mod-compatibility.md) |
 | What each game ships and what the engine reads of it (generated) | [Locomotion clip census](../engine/locomotion-census.md) |
+| Phase 0 capsule route and metrics that need instruments | [Locomotion baseline](../engine/locomotion-baseline.md) |
 | Live milestone state and published metrics | [ROADMAP.md](../../ROADMAP.md) |
 
 ### Technique references

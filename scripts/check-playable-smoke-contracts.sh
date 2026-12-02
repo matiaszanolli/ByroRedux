@@ -145,7 +145,7 @@ for name in dt1-dialogue-layers m42-eat-sleep sm1-story-manager dt2-skyrim-force
     oblivion-actor-values oblivion-live-load-plugin-set \
     m42-oblivion-packages m42-skyrim-ambient oblivion-level-up oblivion-spellcasting oblivion-archery skyrim-archery oblivion-block oblivion-fall oblivion-armor oblivion-ghost lmc-activation lmc-fold-conformance lmc-profile-change-save \
     skyrim-block skyrim-oil-pool xwma-effects xwma-music m-light-portal-sky fnv-ghost-town-gunfight \
-    m48-fo4-loot m48-oblivion-loot m48-skyrim-loot vats-menu \
+    m48-fo4-loot m48-oblivion-loot m48-skyrim-loot vats-menu mot-locomotion \
     crafting-fnv crafting-fo3 crafting-fo4 crafting-starfield; do
     smoke="$ROOT_DIR/docs/smoke-tests/$name.sh"
     set +e

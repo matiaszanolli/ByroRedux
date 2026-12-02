@@ -264,10 +264,15 @@ removed by #3886) is recoverable from `git show 07dc6b16` if a game or
 mod corpus ever ships KFM data; until then rebuilding it would repeat
 the half-that-could-not-be-wrong mistake #3886 deleted.
 
-Crossfade on the classic paths stays a hard cut for the same reason:
-these sequences carry no authored blend duration, and inventing one is
-guessing. Tracking: #4128 (closed with the flag-0 slice and the
-no-shipped-KFM finding; reopen if KFM data appears).
+The classic runtime still hard-swaps locomotion clips. Fallout 3 and New
+Vegas base-set gaits carry `Blend` text keys in the KF sequences; the
+runtime does not consume those durations. The GECK text-key reference
+describes the `Blend` numeric value in units of 1/30 second. The engine's
+fallback duration and the remaining per-title questions are owned by the
+character movement PRD. The earlier #4128 closure covers the flag-0
+sequence driver and the absence of shipped KFM files.
+[GECK text keys](https://geckwiki.com/index.php?title=NiTextKeyExtraData),
+[Locomotion evidence](locomotion.md#phase-0-evidence).
 
 ## Root motion
 

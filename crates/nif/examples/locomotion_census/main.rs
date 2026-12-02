@@ -10,6 +10,7 @@
 //! cargo run --release -p byroredux-nif --example locomotion_census              # print it
 //! cargo test -p byroredux-nif --example locomotion_census                       # the name rules
 //! cargo run --release -p byroredux-nif --example locomotion_census -- --rig "Skyrim SE" <path> ...
+//! cargo run --release -p byroredux-nif --example locomotion_census -- --contact "Fallout New Vegas" humanoid <clip path>
 //! ```
 //!
 //! Game directories are found as the NIF real-data tests find them (`BYROREDUX_*_DATA`, else the
@@ -66,8 +67,82 @@ fn print_rig(label: &str, paths: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Measure independent contact windows for a locally installed cyclic gait (MOT-DATA-007).
+fn print_contacts(label: &str, family: &str, path: &str) -> Result<(), String> {
+    let game = Game::ALL
+        .into_iter()
+        .find(|g| g.label() == label)
+        .ok_or_else(|| format!("unknown game {label:?}"))?;
+    let humanoid = motion::humanoid_legs(game);
+    let (rig_path, legs): (&str, &[motion::LegNames]) = match family {
+        "humanoid" => (motion::humanoid_rig_path(game), &humanoid),
+        "horse" if matches!(game, Game::SkyrimLE | Game::SkyrimSE) => (
+            "meshes/actors/horse/character assets/skeleton.hkx",
+            &bones::HOOVES,
+        ),
+        _ => return Err(format!("no {family:?} contact fixture for {label}")),
+    };
+    let path = path.to_ascii_lowercase().replace('\\', "/");
+    if !path.ends_with(".kf") && !path.ends_with(".hkx") {
+        return Err("the contact fixture requires a KF or HKX gait".into());
+    }
+    let files = scan::Files::open(game).ok_or("missing game data or animation archives")?;
+    let rig = files.rig(rig_path)?;
+    let motion =
+        motion::Motion::load(&files, &rig, &path).map_err(|error| format!("{path}: {error}"))?;
+    let indices = motion::resolve(&rig, legs)?;
+    let mut contacts = Vec::new();
+    for (leg, indices) in legs.iter().zip(&indices) {
+        let trace = motion.leg(indices);
+        let windows = contact::planted(&trace, motion.speed)
+            .map(|signal| contact::plant_windows(&signal))
+            .unwrap_or_default();
+        if windows.is_empty() {
+            return Err(format!(
+                "{path}: no reference plant window for {}",
+                leg.name
+            ));
+        }
+        contacts.extend(
+            windows
+                .into_iter()
+                .map(|(start, end)| (leg.name, start, end)),
+        );
+    }
+    let time = motion.sample_time();
+    let rule = if motion.speed.is_some() {
+        "low+still"
+    } else {
+        "low"
+    };
+    println!("leg\ttouchdown_s\tlift_off_s\twraps\trule");
+    for (leg, start, end) in contacts {
+        println!(
+            "{leg}\t{:.6}\t{:.6}\t{}\t{rule}",
+            start as f32 * time,
+            end as f32 * time,
+            end < start,
+        );
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let mode = std::env::args().nth(1);
+    if mode.as_deref() == Some("--contact") {
+        let rest: Vec<String> = std::env::args().skip(2).collect();
+        let [game, family, clip] = rest.as_slice() else {
+            eprintln!(
+                "usage: locomotion_census --contact <game> <humanoid|horse> <cyclic clip path>"
+            );
+            return ExitCode::FAILURE;
+        };
+        if let Err(error) = print_contacts(game, family, clip) {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     if mode.as_deref() == Some("--rig") {
         let rest: Vec<String> = std::env::args().skip(2).collect();
         return match rest.split_first() {
