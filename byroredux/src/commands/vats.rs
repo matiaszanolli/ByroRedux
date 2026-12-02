@@ -97,12 +97,18 @@ impl ConsoleCommand for VatsStatusCommand {
             vats.ap_reserved
         );
         if let Some(playback) = &vats.playback {
+            let (player_scale, target_scale) = vats.actor_time_scales();
+            let camera = &playback.camera;
+            let path = camera.path.map_or_else(|| "none (first-person fallback)".into(), |path| format!("{path:08X}"));
             out.push_str(&format!(
-                "\n  playback landed={}/{} since_landing={:.2}s slot={:.2}s",
+                "\n  playback landed={}/{} since_landing={:.2}s slot={:.2}s camera_path={path} shot={}/{} shot_elapsed={:.2}s player_scale={player_scale:.2} target_scale={target_scale:.2}",
                 playback.next,
                 playback.attacks.len(),
                 playback.since_landing,
-                playback.slot_secs
+                playback.slot_secs,
+                camera.active_shot().map_or(0, |_| camera.active + 1),
+                camera.shots.len(),
+                camera.elapsed,
             ));
         }
         for (index, part) in vats.targets.iter().take(16).enumerate() {

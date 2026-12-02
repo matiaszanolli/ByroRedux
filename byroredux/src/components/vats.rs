@@ -120,6 +120,8 @@ pub(crate) struct VatsPlayback {
     pub slot_secs: f32,
     /// Every target a landed (rolled-hit) attack struck, in landing order: the sequence's targets once it ends.
     pub struck: Vec<EntityId>,
+    /// The camera path the current attack plays under, and where it is in its shots (VATS-PLAY-004 / -005).
+    pub camera: VatsCamera,
 }
 
 impl VatsPlayback {
@@ -130,6 +132,7 @@ impl VatsPlayback {
     /// The attack due to land at `dt` further seconds on the clock, or `None` while the current slot runs or the
     /// queue is spent. Advances the slot clock.
     pub(crate) fn advance(&mut self, dt: f32) -> PlaybackStep {
+        self.camera.advance(dt);
         if self.next > 0 {
             self.since_landing += dt.max(0.0);
             if self.since_landing < self.slot_secs {
@@ -150,6 +153,59 @@ impl VatsPlayback {
     }
 }
 
+/// One camera shot of the selected path: the fields playback acts on (VATS-PLAY-005).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VatsShot {
+    /// The `CAMS` record.
+    pub form_id: u32,
+    /// GECK *CameraShot* "Global": modifies the global time multiplier, "everything in the scene except for the
+    /// VATS playback CameraShot".
+    pub global_mult: f32,
+    /// "Player Multiplier": how fast the player moves in comparison to the modified global time.
+    pub player_mult: f32,
+    /// "Target Multiplier": how fast the target moves in comparison to the modified global time.
+    pub target_mult: f32,
+    /// Seconds the shot plays before the next shot may take over (`0` = no limit).
+    pub max_time: f32,
+}
+
+/// The camera path an attack plays under: the path the selector picked, its resolved shots, and the clock into the
+/// shot that is active. Empty when no path resolved a shot, which is the first-person fallback (VATS-PLAY-007).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct VatsCamera {
+    /// The `CPTH` the selector picked, `None` when no path's conditions were met.
+    pub path: Option<u32>,
+    pub shots: Vec<VatsShot>,
+    /// Index of the active shot.
+    pub active: usize,
+    /// Seconds of [`VatsClock`] into the active shot.
+    pub elapsed: f32,
+}
+
+impl VatsCamera {
+    /// The shot whose multipliers the simulation follows now; `None` is the first-person fallback.
+    pub(crate) fn active_shot(&self) -> Option<&VatsShot> {
+        self.shots.get(self.active)
+    }
+
+    /// Run the active shot's clock, handing over to the next shot once `max_time` has elapsed. The last shot
+    /// stays active.
+    pub(crate) fn advance(&mut self, dt: f32) {
+        if self.shots.is_empty() {
+            return;
+        }
+        self.elapsed += dt.max(0.0);
+        while self.active + 1 < self.shots.len() {
+            let max = self.shots[self.active].max_time;
+            if max <= 0.0 || self.elapsed < max {
+                break;
+            }
+            self.elapsed -= max;
+            self.active += 1;
+        }
+    }
+}
+
 /// What a playback tick does next.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PlaybackStep {
@@ -166,11 +222,26 @@ impl VatsState {
     /// world solid while any VATS mode is active (the FO4 slow-mo
     /// dialect is a follow-up lane and would publish its own scale).
     pub(crate) fn world_time_scale(&self) -> f32 {
-        if self.mode == VatsMode::None {
-            1.0
-        } else {
-            0.0
+        match self.mode {
+            VatsMode::None => 1.0,
+            // VATS-PLAY-005: playback follows the active shot's Global multiplier. No shot (no path resolved one:
+            // the first-person fallback) keeps the world as frozen as target select leaves it.
+            VatsMode::Playback => self
+                .playback
+                .as_ref()
+                .and_then(|playback| playback.camera.active_shot())
+                .map_or(0.0, |shot| shot.global_mult.max(0.0)),
+            _ => 0.0,
         }
+    }
+
+    /// The active shot's (player, target) multipliers, relative to the world scale (VATS-PLAY-005); `(1, 1)`
+    /// outside playback and under the first-person fallback.
+    pub(crate) fn actor_time_scales(&self) -> (f32, f32) {
+        self.playback
+            .as_ref()
+            .and_then(|playback| playback.camera.active_shot())
+            .map_or((1.0, 1.0), |shot| (shot.player_mult.max(0.0), shot.target_mult.max(0.0)))
     }
 
     /// The frame's [`VatsClock`] value: the un-scaled `dt` whenever a VATS mode is up, 0 otherwise. Playback

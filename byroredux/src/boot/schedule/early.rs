@@ -186,6 +186,10 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .reads_resource::<crate::cell_loader::LoadedCellIndex>()
             .reads::<byroredux_core::ecs::components::Dead>()
             .reads::<byroredux_core::ecs::components::EquippedWeapon>()
+            // VATS-PLAY-004 / VATS-PERK-002 — the per-attack `GetVATSValue` context and the camera path's
+            // conditions read against it.
+            .writes_resource::<byroredux_scripting::vats_context::VatsActionContext>()
+            .reads::<GlobalTransform>()
             .writes::<byroredux_scripting::HitEvent>()
             .writes::<byroredux_scripting::HitShots>()
             .writes::<byroredux_scripting::HitParts>(),

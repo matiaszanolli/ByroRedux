@@ -8,7 +8,7 @@
 //! parameter, not a precondition, the same property the loading cover's
 //! debug drain already relies on.
 
-use crate::components::{PlaybackStep, VatsClock, VatsMode, VatsPlayback, VatsState};
+use crate::components::{PlaybackStep, VatsCamera, VatsClock, VatsMode, VatsPlayback, VatsState};
 use crate::interaction::ActionState;
 use crate::interaction::InputAction::Vats;
 use crate::systems::{player_can_act, PlayerEntity, PlayerMode};
@@ -1001,24 +1001,26 @@ fn equipped_weapon_vats_mult(world: &World, player: EntityId) -> f32 {
         .unwrap_or(1.0)
 }
 
-/// Land one playback attack (VATS-PLAY-002): roll it, and on a hit raise the funnel's events for the struck part.
-/// Returns the struck target. The damage is the player's resolved attack damage × the weapon's authored VATS damage
-/// multiplier × the struck part's BPTD damage multiplier (VATS-LIMB-003); routing a hit into the limb-condition
-/// actor values (VATS-LIMB-004) waits on its Phase 0 formula.
+/// Roll one playback attack against its chance (VATS-PLAY-002): `true` when it lands. Advances the session's
+/// deterministic die.
+fn roll_attack(world: &World, attack: &VatsTargetPart) -> bool {
+    let Some(mut vats) = world.try_resource_mut::<VatsState>() else {
+        return false;
+    };
+    vats.roll_state = vats.roll_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    let roll = (vats.roll_state >> 16) as f32 / 65_536.0 * 100.0;
+    roll < attack.hit_chance.clamp(0.0, 100.0)
+}
+
+/// Apply one rolled-hit playback attack: raise the funnel's events for the struck part. Returns the struck
+/// target. The damage is the player's resolved attack damage × the weapon's authored VATS damage multiplier × the
+/// struck part's BPTD damage multiplier (VATS-LIMB-003); routing a hit into the limb-condition actor values
+/// (VATS-LIMB-004) waits on its Phase 0 formula.
 ///
 /// `HitEvent` is one component per entity and the funnel reads it the frame it is raised, so each landing carries
 /// exactly one shot (`HitShots(1)`, one `PartStrike`): the funnel applies the target's per-shot defences (Damage
 /// Threshold) to it at its own part-adjusted damage.
-fn land_attack(world: &World, player: EntityId, attack: &VatsTargetPart) -> Option<EntityId> {
-    let roll_state = {
-        let mut vats = world.try_resource_mut::<VatsState>()?;
-        vats.roll_state = vats.roll_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        vats.roll_state
-    };
-    let roll = (roll_state >> 16) as f32 / 65_536.0 * 100.0;
-    if roll >= attack.hit_chance.clamp(0.0, 100.0) {
-        return None;
-    }
+fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart) -> Option<EntityId> {
     let target = attack.entity;
     // A target the sequence already killed (or that left the world) takes no further shot.
     if world.has::<Dead>(target) {
@@ -1062,6 +1064,81 @@ fn land_attack(world: &World, player: EntityId, attack: &VatsTargetPart) -> Opti
     Some(target)
 }
 
+/// The VATS action (xEdit `wbConditionVATSValueEnum`) a weapon's animation type (`wbWeaponAnimTypeEnum`) plays.
+fn vats_action_for_anim_type(anim_type: u8) -> u32 {
+    match anim_type {
+        0 => 0,           // Hand to Hand -> Unarmed Attack
+        1 => 1,           // Melee (1 Hand) -> One Hand Melee Attack
+        2 => 2,           // Melee (2 Hand) -> Two Hand Melee Attack
+        3 | 4 => 3,       // Pistol, ballistic / energy -> Fire Pistol
+        5..=7 => 4,       // Rifle, ballistic / automatic / energy -> Fire Rifle
+        8 => 5,           // Handle -> Fire Handle Weapon
+        9 => 6,           // Launcher -> Fire Launcher
+        10 => 7,          // Grenade Throw -> Throw Grenade
+        11 | 12 => 8,     // Land Mine / Mine Drop -> Place Mine
+        13 => 19,         // Thrown -> Throw Weapon
+        _ => 3,
+    }
+}
+
+/// The context `GetVATSValue` reads for one playback attack (VATS-PERK-002). `fatal`, `cripple`, `explode` and
+/// `dismember` are outcomes of the damage funnel, which runs after this tick, and there is no critical-hit
+/// system yet: they stay false.
+fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit: bool) -> byroredux_scripting::vats_context::VatsActionContext {
+    use byroredux_scripting::condition::ConditionFunction;
+    let (weapon, weapon_anim_type) = world
+        .get::<EquippedWeapon>(player)
+        .map(|weapon| {
+            let anim = world
+                .try_resource::<LoadedCellIndex>()
+                .and_then(|index| match &index.0.items.get(&weapon.base_form_id)?.kind {
+                    ItemKind::Weapon { anim_type, .. } => Some(*anim_type),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            (weapon.base_form_id, anim)
+        })
+        .unwrap_or((0, 0));
+    let position = |entity| world.get::<GlobalTransform>(entity).map(|transform| transform.translation);
+    let target_distance = match (position(player), position(attack.entity)) {
+        (Some(from), Some(to)) => from.distance(to),
+        _ => 0.0,
+    };
+    byroredux_scripting::vats_context::VatsActionContext {
+        weapon,
+        weapon_anim_type,
+        target_base: ConditionFunction::GetIsID.run_on_identity(attack.entity, world).unwrap_or(0),
+        target_distance,
+        targeted_part: (attack.limb_actor_value != u8::MAX).then_some(u32::from(attack.limb_actor_value)),
+        action: vats_action_for_anim_type(weapon_anim_type),
+        success: hit,
+        ..Default::default()
+    }
+}
+
+/// The camera an attack plays under (VATS-PLAY-004): the first, deepest `CPTH` whose conditions hold against the
+/// context just written, and its resolved shots. No loaded path matching, or a matching path with no usable shot,
+/// is the first-person fallback (VATS-PLAY-007) — an empty camera.
+fn select_attack_camera(world: &World, player: EntityId) -> VatsCamera {
+    let Some(index) = world.try_resource::<LoadedCellIndex>().map(|index| index.0.clone()) else {
+        return VatsCamera::default();
+    };
+    let context = byroredux_scripting::ConditionContext::for_subject(player);
+    let passes = |path: &byroredux_plugin::esm::records::CameraPathRecord| {
+        // A path whose conditions were cut short cannot be trusted to hold: decline it.
+        !path.malformed_conditions && byroredux_scripting::evaluate_condition_list(&path.conditions, world, &context)
+    };
+    let Some(path) = super::vats_camera::select_path(&index.camera_paths, &passes) else {
+        return VatsCamera::default();
+    };
+    let shots = index
+        .camera_paths
+        .get(&path)
+        .map(|record| super::vats_camera::resolve_shots(&index, record))
+        .unwrap_or_default();
+    VatsCamera { path: Some(path), shots, active: 0, elapsed: 0.0 }
+}
+
 /// VATS playback (VATS-PLAY-001, -002, -006): while `VatsMode::Playback` is up, land the confirmed attacks in
 /// order, each when its slot comes up on [`VatsClock`] (the un-scaled frame time, so the sequence runs at the
 /// same pace whatever scale the world is at), then return to `None` after the last.
@@ -1088,10 +1165,22 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
     match step {
         PlaybackStep::Waiting => {}
         PlaybackStep::Land(attack) => {
-            let struck = PlayerEntity::get(world).and_then(|player| land_attack(world, player, &attack));
+            let player = PlayerEntity::get(world);
+            let hit = roll_attack(world, &attack);
+            if let Some(player) = player {
+                // The context first (the camera path's conditions read it), then the path, then the damage.
+                if let Some(mut context) = world.try_resource_mut::<byroredux_scripting::vats_context::VatsActionContext>() {
+                    *context = action_context(world, player, &attack, hit);
+                }
+            }
+            let camera = player.map(|player| select_attack_camera(world, player));
+            let struck = player.filter(|_| hit).and_then(|player| apply_attack(world, player, &attack));
             if let Some(mut vats) = world.try_resource_mut::<VatsState>()
                 && let Some(playback) = vats.playback.as_mut() {
                     playback.landed(0.0);
+                    if let Some(camera) = camera {
+                        playback.camera = camera;
+                    }
                     if let Some(target) = struck
                         && !playback.struck.contains(&target) {
                             playback.struck.push(target);
@@ -1567,6 +1656,167 @@ mod scan_tests {
         assert_eq!(world.resource::<VatsState>().playback.as_ref().map(|p| p.next), Some(0), "no clock, no landing");
         let (landings, _) = play_out(&mut world, npc, 0.0);
         assert_eq!(landings.len(), 2);
+    }
+
+    /// A condition `GetVATSValue(query, 0) == wanted` for a camera path.
+    fn vats_condition(query: u32, wanted: f32) -> byroredux_plugin::esm::records::condition::Condition {
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        Condition {
+            function_index: 408,
+            comparator: ComparisonOp::Eq,
+            comparand: ConditionValue::Literal(wanted),
+            param_1: query,
+            ..Default::default()
+        }
+    }
+
+    /// Install two top-level camera paths into the fixture's load order: the first plays when the attack
+    /// succeeded (a slow-motion shot, then a normal-speed one), the second when it did not.
+    fn install_camera_paths(world: &mut World) {
+        use byroredux_plugin::esm::records::{CameraPathRecord, CameraShotData, CameraShotRecord};
+        let data = |global, player, target, max_time| CameraShotData {
+            action: 0,
+            location: 0,
+            target: 0,
+            flags: 0,
+            player_time_mult: player,
+            target_time_mult: target,
+            global_time_mult: global,
+            max_time,
+            min_time: 0.0,
+            target_percent_between_actors: None,
+            near_target_distance: None,
+            location_spring: None,
+            target_spring: None,
+            rotation_offset: None,
+        };
+        // The fixture holds the only handle on its index: take it back, add the camera records, put it in.
+        let loaded = world.remove_resource::<LoadedCellIndex>().expect("the fixture installs an index");
+        let mut index = std::sync::Arc::try_unwrap(loaded.0).unwrap_or_else(|_| panic!("the fixture's index is shared"));
+        for (form_id, shot) in [(0x701, data(0.25, 0.5, 2.0, 1.0)), (0x702, data(1.0, 1.0, 1.0, 0.0)), (0x703, data(0.5, 1.0, 1.0, 0.0))] {
+            index.camera_shots.insert(
+                form_id,
+                CameraShotRecord {
+                    form_id,
+                    editor_id: String::new(),
+                    model_path: None,
+                    data: Some(shot),
+                    imagespace_modifier: None,
+                    conditions: Vec::new(),
+                    malformed_conditions: false,
+                },
+            );
+        }
+        let path = |form_id, previous, success, shots: Vec<u32>| CameraPathRecord {
+            form_id,
+            editor_id: String::new(),
+            parent: None,
+            previous,
+            zoom_or_flags: None,
+            shots,
+            conditions: vec![vats_condition(7, success)],
+            malformed_conditions: false,
+        };
+        index.camera_paths.insert(0x601, path(0x601, None, 1.0, vec![0x701, 0x702]));
+        index.camera_paths.insert(0x602, path(0x602, Some(0x601), 0.0, vec![0x703]));
+        world.insert_resource(LoadedCellIndex(std::sync::Arc::new(index)));
+    }
+
+    /// VATS-PLAY-004 / -005 / VATS-PERK-002 - each attack plays under the first camera path whose
+    /// `GetVATSValue` conditions hold for it: a landed hit takes the success path, a rolled miss the other, and the
+    /// world's time scale follows the active shot's Global multiplier.
+    #[test]
+    fn each_attack_plays_under_the_camera_path_its_context_selects() {
+        let (mut world, npc) = scan_world();
+        install_camera_paths(&mut world);
+        world.insert_resource(byroredux_scripting::vats_context::VatsActionContext::default());
+        let player = world.resource::<PlayerEntity>().0.unwrap();
+        world.insert(player, GlobalTransform { translation: Vec3::ZERO, rotation: Default::default(), scale: 1.0 });
+        vats_scan(&world);
+        let mut sure = torso(&world, npc);
+        sure.hit_chance = 100.0;
+        let mut never = sure.clone();
+        never.hit_chance = 0.0;
+        seed_ap(&world, 100.0);
+        {
+            let mut vats = world.resource_mut::<VatsState>();
+            vats.queue = vec![sure.clone(), never];
+            vats.ap_reserved = 2.0 * sure.ap_cost;
+        }
+        assert!(vats_confirm(&world));
+        assert_eq!(world.resource::<VatsState>().world_time_scale(), 0.0, "no shot chosen yet: still frozen");
+
+        world.insert_resource(VatsClock(0.0));
+        vats_playback_system(&world, 0.0);
+        {
+            let vats = world.resource::<VatsState>();
+            let camera = &vats.playback.as_ref().unwrap().camera;
+            assert_eq!(camera.path, Some(0x601), "a landed hit satisfies Is Success");
+            assert_eq!(camera.shots.len(), 2);
+            assert_eq!(vats.world_time_scale(), 0.25, "the first shot's Global multiplier");
+            assert_eq!(vats.actor_time_scales(), (0.5, 2.0), "its Player and Target multipliers");
+        }
+        let context = world.resource::<byroredux_scripting::vats_context::VatsActionContext>().clone();
+        assert_eq!((context.weapon, context.success, context.action), (0x434F, true, 0));
+        assert!((context.target_distance - 512.0).abs() < 1e-3, "{}", context.target_distance);
+        world.remove::<byroredux_scripting::HitEvent>(npc);
+
+        vats_playback_system(&world, 0.0);
+        let vats = world.resource::<VatsState>();
+        assert_eq!(vats.playback.as_ref().unwrap().camera.path, Some(0x602), "a rolled miss takes the other path");
+        assert_eq!(vats.world_time_scale(), 0.5);
+        assert!(!world.resource::<byroredux_scripting::vats_context::VatsActionContext>().success);
+        drop(vats);
+        let (_, _) = play_out(&mut world, npc, 0.0);
+        assert_eq!(world.resource::<VatsState>().world_time_scale(), 1.0, "the world runs again after playback");
+    }
+
+    /// VATS-PLAY-007 - with no camera path loaded (or none whose conditions hold) the attack plays under the
+    /// first-person fallback: no shot, the world as frozen as target select leaves it, actors unscaled.
+    #[test]
+    fn no_resolved_path_is_the_first_person_fallback() {
+        let (mut world, npc) = scan_world();
+        vats_scan(&world);
+        let mut sure = torso(&world, npc);
+        sure.hit_chance = 100.0;
+        seed_ap(&world, 100.0);
+        world.resource_mut::<VatsState>().queue = vec![sure.clone()];
+        world.resource_mut::<VatsState>().ap_reserved = sure.ap_cost;
+        assert!(vats_confirm(&world));
+        world.insert_resource(VatsClock(0.0));
+        vats_playback_system(&world, 0.0);
+        let vats = world.resource::<VatsState>();
+        let camera = &vats.playback.as_ref().unwrap().camera;
+        assert_eq!((camera.path, camera.shots.len()), (None, 0));
+        assert_eq!(vats.world_time_scale(), 0.0);
+        assert_eq!(vats.actor_time_scales(), (1.0, 1.0));
+        assert!(world.get::<byroredux_scripting::HitEvent>(npc).is_some(), "the attack still landed");
+    }
+
+    /// VATS-PLAY-005 / -006 - the shots of a path run on the clock: a shot hands over to the next once its
+    /// `max_time` has elapsed, a zero `max_time` never hands over, and the last shot stays.
+    #[test]
+    fn camera_shots_advance_on_their_max_time() {
+        let shot = |form_id, max_time| crate::components::VatsShot {
+            form_id,
+            global_mult: 1.0,
+            player_mult: 1.0,
+            target_mult: 1.0,
+            max_time,
+        };
+        let mut camera = VatsCamera { path: Some(1), shots: vec![shot(1, 1.0), shot(2, 0.5), shot(3, 0.0)], active: 0, elapsed: 0.0 };
+        camera.advance(0.9);
+        assert_eq!(camera.active, 0);
+        camera.advance(0.2);
+        assert_eq!(camera.active, 1, "1.1 s into a 1.0 s shot");
+        assert!((camera.elapsed - 0.1).abs() < 1e-5, "the overshoot carries into the next shot");
+        camera.advance(10.0);
+        assert_eq!(camera.active, 2, "the long tick runs through the 0.5 s shot");
+        camera.advance(100.0);
+        assert_eq!(camera.active, 2, "a zero max_time never hands over, and the last shot stays");
+        let mut none = VatsCamera::default();
+        none.advance(5.0);
+        assert!(none.active_shot().is_none());
     }
 
     #[test]
