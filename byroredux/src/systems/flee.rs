@@ -23,6 +23,7 @@ use byroredux_core::math::Vec3;
 use byroredux_scripting::obscript_more::FleeRequest;
 use byroredux_scripting::{AiCombatState, AiSuspended};
 
+use super::knockdown::KnockedDown;
 use super::locomotion::step_toward_detailed;
 use super::navmesh_path::cached_walk_step;
 use crate::components::Headway;
@@ -72,6 +73,15 @@ impl FleeState {
 
 impl Component for FleeState {
     type Storage = SparseSetStorage<Self>;
+}
+
+/// Whether something other than a flight holds `actor` out of the AI or off its feet: unconscious or
+/// bleeding out, switched off by `SetActorsAI 0` (`ai_disabled`), or knocked down by a push (#7705).
+/// [`AiSuspended`] is no signal here, as a flight holds it too. Such an actor neither starts a flight
+/// nor goes on with one: it would slide on `Transform` while down, and the flight's end would hand a
+/// package back to an actor still lying under its ragdoll.
+fn held_by_another(world: &World, actor: EntityId, ai_disabled: &[EntityId]) -> bool {
+    world.has::<KnockedDown>(actor) || byroredux_scripting::is_unconscious(world, actor) || ai_disabled.contains(&actor)
 }
 
 /// Whether an ambient package (flee, find) may drive `actor` this tick: not
@@ -128,9 +138,14 @@ fn start_flights(world: &World) {
         return;
     }
     let reach = range(world);
+    let ai_disabled = byroredux_scripting::obscript_more::ai_disabled_actors(world);
     for (actor, request) in asked {
         let Some(at) = world.get::<GlobalTransform>(actor).map(|t| t.translation) else { continue };
         if world.has::<Dead>(actor) {
+            continue;
+        }
+        if held_by_another(world, actor, &ai_disabled) {
+            log::info!("ForceFlee: actor {actor} is down or switched off and stays");
             continue;
         }
         // A named marker is the destination whether or not anything threatens the actor.
@@ -180,11 +195,12 @@ fn run_flights(world: &World, dt: f32) {
         _ => return,
     };
     let reach = range(world);
+    let ai_disabled = byroredux_scripting::obscript_more::ai_disabled_actors(world);
     let mut moves = Vec::new();
     let mut done = Vec::new();
     for (actor, state) in flights {
         let me = world.get::<Transform>(actor).map(|t| (t.translation, t.rotation));
-        let Some((at, rotation)) = me.filter(|_| !world.has::<Dead>(actor)) else {
+        let Some((at, rotation)) = me.filter(|_| !world.has::<Dead>(actor) && !held_by_another(world, actor, &ai_disabled)) else {
             done.push(actor);
             continue;
         };
@@ -247,7 +263,10 @@ fn run_flights(world: &World, dt: f32) {
         if let Some(mut flights) = world.query_mut::<FleeState>() {
             flights.remove(actor);
         }
-        if let Some(mut held) = world.query_mut::<AiSuspended>() {
+        // A push that landed on the flight owns the suspension from here: its get-up gives it back.
+        if !world.has::<KnockedDown>(actor)
+            && let Some(mut held) = world.query_mut::<AiSuspended>()
+        {
             held.remove(actor);
         }
         log::info!("ForceFlee: actor {actor} is clear and stops");
@@ -324,5 +343,61 @@ mod tests {
         world.query_mut::<Transform>().unwrap().get_mut(actor).unwrap().translation = Vec3::new(400.0, 0.0, 0.0);
         flee_system(&world, 0.1);
         assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "arrived: the AI takes the actor back");
+    }
+
+    /// #7705 — a flight is not started on an actor that is unconscious, bleeding out, knocked down or
+    /// switched off, and one in progress ends when the actor goes down, leaving a push's suspension
+    /// for its get-up to remove.
+    #[test]
+    fn a_downed_actor_neither_starts_nor_keeps_a_flight() {
+        use byroredux_scripting::ActorControlState;
+        let build = || {
+            let mut world = World::new();
+            world.register::<Transform>();
+            world.register::<GlobalTransform>();
+            world.register::<FleeState>();
+            world.register::<AiSuspended>();
+            world.register::<KnockedDown>();
+            world.register::<ActorControlState>();
+            world.register::<FleeRequest>();
+            world.register::<byroredux_scripting::AiCombatState>();
+            let marker = world.spawn();
+            world.insert(marker, GlobalTransform::new(Vec3::new(400.0, 0.0, 0.0), byroredux_core::math::Quat::IDENTITY, 1.0));
+            let actor = world.spawn();
+            world.insert(actor, Transform::from_translation(Vec3::ZERO));
+            world.insert(actor, GlobalTransform::new(Vec3::ZERO, byroredux_core::math::Quat::IDENTITY, 1.0));
+            (world, actor, marker)
+        };
+        let knocked = KnockedDown { rested: 0.0, fighting: None };
+        let unconscious = ActorControlState { unconscious: true, ..Default::default() };
+
+        // Refused at the start: no flight, and no suspension to leak.
+        for (label, put_down) in [
+            ("unconscious", (|w: &mut World, a| w.insert(a, ActorControlState { unconscious: true, ..Default::default() })) as fn(&mut World, EntityId)),
+            ("knocked down", |w: &mut World, a| w.insert(a, KnockedDown { rested: 0.0, fighting: None })),
+        ] {
+            let (mut world, actor, marker) = build();
+            put_down(&mut world, actor);
+            world.insert(actor, FleeRequest { destination: Some(marker) });
+            flee_system(&world, 0.1);
+            assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "{label}: no flight");
+        }
+
+        // Ended on the way: the flight goes, and the suspension goes only when nothing else holds it.
+        let (mut world, actor, marker) = build();
+        world.insert(actor, FleeRequest { destination: Some(marker) });
+        flee_system(&world, 0.1);
+        assert!(world.has::<FleeState>(actor));
+        world.insert(actor, unconscious);
+        flee_system(&world, 0.1);
+        assert!(!world.has::<FleeState>(actor) && !world.has::<AiSuspended>(actor), "unconscious: the flight ends clean");
+
+        let (mut world, actor, marker) = build();
+        world.insert(actor, FleeRequest { destination: Some(marker) });
+        flee_system(&world, 0.1);
+        world.insert(actor, knocked);
+        flee_system(&world, 0.1);
+        assert!(!world.has::<FleeState>(actor), "a push ends the flight");
+        assert!(world.has::<AiSuspended>(actor), "the push owns the suspension until the actor gets up");
     }
 }
