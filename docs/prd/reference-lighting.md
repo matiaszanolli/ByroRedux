@@ -1291,6 +1291,15 @@ scenarios need the user's own installed data; nothing is checked in.
 | A18 | Apparatus cost | report | `scripts/m-light-gates.sh` prints its wall-clock at the end of every run; `--cold` empties the reference cache first. The temporal gates' parked engine captures join when Phase 3 adds them | none | RLT-REF-015, RLT-REF-016 |
 | A19 | Far-field sun visibility | gate (engine self-consistency) | `scripts/m-light-gates.sh --gates CON-004 --profile release` on the `far-sun` rung: a near caster darkens through the traced shadow, a far caster darkens through the screen-space term without brightening any pixel by more than 2<sup>−10</sup>, an off-screen caster and `DBG_DISABLE_DIRECT_SHADOWS` change nothing; the pass's GPU bracket reported | none | RLT-CON-004, RLT-PERF-001 |
 
+**A13 exterior sky-probe ray (#7370).** The ray runs at quality tier 1 and
+above. Tier 0 uses SSAO. Three interleaved release runs per build on an RTX
+4070 Ti used tier 0, 960 × 540 TAA and 120 benchmark frames. The builds differed
+only in the ray condition. With the ray off, median GPU main-pass time fell
+from 4.27 to 3.82 ms in FNV Goodsprings (`-18,0`) and from 3.64 to 3.23 ms in
+Skyrim SE Whiterun (`2,-4`). Median frame wall time fell from 10.00 to 9.47 ms
+in Goodsprings and rose from 8.84 to 9.78 ms in Whiterun. The tier was fixed
+throughout the comparison.
+
 ### 7.3 Where the gates run
 
 | Gates | Where | When | Cross-GPU |

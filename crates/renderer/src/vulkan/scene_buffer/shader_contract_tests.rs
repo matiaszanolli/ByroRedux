@@ -304,6 +304,7 @@ fn environment_specular_is_the_exact_split_sum_with_probe_occlusion() {
         .expect("the traced sky-occlusion block")
         .1;
     let condition = &traced[..traced.find(") {").expect("the block's condition ends")];
+    assert!(condition.contains("&& rayBudget.qualityTier >= 1u"), "#7370: tier 0 uses SSAO");
     assert!(
         condition.contains("&& !hasAuthoredCubemap"),
         "the traced sky occlusion must skip authored-cubemap materials (#7269)"
