@@ -58,7 +58,7 @@
 //!   `travel_system` moving on the very tick it resolves) — there's no
 //!   extra idle tick in between.
 
-use super::locomotion::{step_along_waypoints_detailed, LOCOMOTION_ARRIVAL_EPSILON};
+use super::locomotion::{LOCOMOTION_ARRIVAL_EPSILON, step_along_waypoints_detailed};
 use super::navmesh_path::resolve_cached_waypoints;
 use super::travel::{
     defer_unresolved_reference, resolve_destination as resolve_travel_destination,
@@ -217,8 +217,12 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
         scratch.collect_retry.clear();
         return;
     };
-    scratch.destination_retry.retain(|entity, _| behavior_q.contains(*entity));
-    scratch.collect_retry.retain(|entity, _| behavior_q.contains(*entity));
+    scratch
+        .destination_retry
+        .retain(|entity, _| behavior_q.contains(*entity));
+    scratch
+        .collect_retry
+        .retain(|entity, _| behavior_q.contains(*entity));
 
     // ── Pass 1a: resolve targets/destinations (reads only). Both the
     // collect target's live position and `resolve_destination`'s
@@ -290,7 +294,14 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
 
             // ── Not leading yet: check whether the target is collected. ──
             let cached_target = existing_state.and_then(|state| state.target_entity);
-            let target = super::follow::tracked_package_target(world, cached_target, behavior.target_form_id, entity, dt, &mut scratch.collect_retry);
+            let target = super::follow::tracked_package_target(
+                world,
+                cached_target,
+                behavior.target_form_id,
+                entity,
+                dt,
+                &mut scratch.collect_retry,
+            );
             let target_entity = target.map(|(entity, _)| entity);
             let collected = match target {
                 None if behavior.target_form_id.is_some() => continue,
@@ -320,11 +331,23 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
                 // (nothing was ever computed for it before) and falls
                 // through to a fresh resolve — same shape as Travel's
                 // first tick.
-                let destination = if let Some(anchor) = world.get::<super::travel::PackageAnchorOverride>(entity).map(|a| a.0) {
-                    let Some(home) = super::eat_sleep::resolve_anchor(world, entity, Some(current), anchor) else { continue };
+                let destination = if let Some(anchor) = world
+                    .get::<super::travel::PackageAnchorOverride>(entity)
+                    .map(|a| a.0)
+                {
+                    let Some(home) =
+                        super::eat_sleep::resolve_anchor(world, entity, Some(current), anchor)
+                    else {
+                        continue;
+                    };
                     match anchor {
                         byroredux_core::ecs::components::EatSleepLocation::NearEditorLocation => {
-                            super::wander::pick_wander_target(home, behavior.destination_radius.unwrap_or(0.0), behavior.form_id, 0)
+                            super::wander::pick_wander_target(
+                                home,
+                                behavior.destination_radius.unwrap_or(0.0),
+                                behavior.form_id,
+                                0,
+                            )
                         }
                         _ => home,
                     }
@@ -381,10 +404,11 @@ fn escort_system_inner(world: &World, dt: f32, scratch: &mut EscortScratch) {
                     grid,
                     effective_goal,
                     kind: EscortPendingKind::Collect {
-                        new_state: (existing_state.is_none() || cached_target != target_entity).then_some(EscortState {
-                            target_entity,
-                            destination: None,
-                        }),
+                        new_state: (existing_state.is_none() || cached_target != target_entity)
+                            .then_some(EscortState {
+                                target_entity,
+                                destination: None,
+                            }),
                     },
                 });
             }
@@ -527,15 +551,26 @@ mod tests {
         register_all(&mut world);
         let actor = world.spawn();
         world.insert(actor, Transform::from_translation(Vec3::ZERO));
-        world.insert(actor, EscortBehavior { target_form_id: Some(0x42), destination_form_id: None,
-            destination_radius: None, collect_distance: None, form_id: 0x43 });
+        world.insert(
+            actor,
+            EscortBehavior {
+                target_form_id: Some(0x42),
+                destination_form_id: None,
+                destination_radius: None,
+                collect_distance: None,
+                form_id: 0x43,
+            },
+        );
         let mut tick = make_escort_system();
         tick(&world, 0.1);
         assert!(!world.has::<EscortState>(actor));
         assert!(!world.has::<Escorted>(actor));
         let charge = spawn_entity_at(&mut world, 0x42, Vec3::new(1500.0, 0.0, 0.0));
         tick(&world, super::super::travel::ANCHOR_RETRY_SECS);
-        assert_eq!(world.get::<EscortState>(actor).unwrap().target_entity, Some(charge));
+        assert_eq!(
+            world.get::<EscortState>(actor).unwrap().target_entity,
+            Some(charge)
+        );
         world.despawn(charge);
         tick(&world, 0.1);
         assert_eq!(world.get::<EscortState>(actor).unwrap().destination, None);
@@ -640,7 +675,11 @@ mod tests {
             },
         );
 
-        crate::systems::navmesh_path::test_tiles::assert_a_walk_going_nowhere_takes_the_grid(&world, actor, &mut make_escort_system());
+        crate::systems::navmesh_path::test_tiles::assert_a_walk_going_nowhere_takes_the_grid(
+            &world,
+            actor,
+            &mut make_escort_system(),
+        );
     }
 
     #[test]

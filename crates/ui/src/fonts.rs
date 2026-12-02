@@ -28,7 +28,8 @@ use crate::navigator::ScaleformResourceProvider;
 
 /// The bundled fallback face.
 pub const FALLBACK_FONT_NAME: &str = "Noto Sans";
-const FALLBACK_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/noto-sans/NotoSans-Regular.ttf");
+const FALLBACK_REGULAR: &[u8] =
+    include_bytes!("../../../assets/fonts/noto-sans/NotoSans-Regular.ttf");
 const FALLBACK_BOLD: &[u8] = include_bytes!("../../../assets/fonts/noto-sans/NotoSans-Bold.ttf");
 
 /// Register the fallback face with `player` and make it the default sans, serif and typewriter
@@ -45,7 +46,11 @@ pub(crate) fn install_fallback_fonts(player: &mut ruffle_core::Player) {
             index: 0,
         });
     }
-    for font in [DefaultFont::Sans, DefaultFont::Serif, DefaultFont::Typewriter] {
+    for font in [
+        DefaultFont::Sans,
+        DefaultFont::Serif,
+        DefaultFont::Typewriter,
+    ] {
         player.set_default_font(font, vec![FALLBACK_FONT_NAME.to_owned()]);
     }
 }
@@ -66,7 +71,10 @@ pub fn set_text_languages(spellings: Vec<String>) {
 
 /// The spellings [`set_text_languages`] set.
 pub fn text_languages() -> Vec<String> {
-    languages().read().map(|languages| languages.clone()).unwrap_or_default()
+    languages()
+        .read()
+        .map(|languages| languages.clone())
+        .unwrap_or_default()
 }
 
 /// One `map` line: a font class, the face it names and the style it asks for (`None`: any).
@@ -99,7 +107,9 @@ pub(crate) fn parse_fontconfig(text: &str) -> FontConfig {
         let line = line.trim();
         if line.starts_with("fontlib") {
             if let Some(path) = quoted(line).first() {
-                config.libraries.push(path.replace('/', "\\").to_ascii_lowercase());
+                config
+                    .libraries
+                    .push(path.replace('/', "\\").to_ascii_lowercase());
             }
         } else if line.starts_with("map") {
             let parts = quoted(line);
@@ -115,7 +125,12 @@ pub(crate) fn parse_fontconfig(text: &str) -> FontConfig {
                 // `Roman`, `Demi` (the Creation Club font): no style GFx's map syntax names.
                 _ => (None, None),
             };
-            config.maps.push(FontMap { class: (*class).to_owned(), face: (*face).to_owned(), bold, italic });
+            config.maps.push(FontMap {
+                class: (*class).to_owned(),
+                face: (*face).to_owned(),
+                bold,
+                italic,
+            });
         }
     }
     config
@@ -123,10 +138,18 @@ pub(crate) fn parse_fontconfig(text: &str) -> FontConfig {
 
 /// The language's font configuration in `provider`: `interface\fontconfig_<spelling>.txt` for the
 /// first spelling the archive ships, else `interface\fontconfig.txt` (GUI-FONT-002).
-pub(crate) fn load_fontconfig(provider: &dyn ScaleformResourceProvider, spellings: &[String]) -> Option<FontConfig> {
+pub(crate) fn load_fontconfig(
+    provider: &dyn ScaleformResourceProvider,
+    spellings: &[String],
+) -> Option<FontConfig> {
     let candidates = spellings
         .iter()
-        .map(|spelling| format!("interface\\fontconfig_{}.txt", spelling.to_ascii_lowercase()))
+        .map(|spelling| {
+            format!(
+                "interface\\fontconfig_{}.txt",
+                spelling.to_ascii_lowercase()
+            )
+        })
         .chain(std::iter::once("interface\\fontconfig.txt".to_owned()));
     for path in candidates {
         if let Ok(Some(bytes)) = provider.load(&path) {
@@ -139,9 +162,14 @@ pub(crate) fn load_fontconfig(provider: &dyn ScaleformResourceProvider, spelling
 /// Report an unresolved font class once per process.
 fn report_unresolved(class: &str, why: &str) {
     static REPORTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let mut reported = REPORTED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let mut reported = REPORTED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if reported.len() < crate::MAX_DISTINCT_HOST_METHOD_NAMES && reported.insert(class.to_owned()) {
-        log::warn!("Scaleform font class '{class}' {why}; its text falls back to {FALLBACK_FONT_NAME}");
+        log::warn!(
+            "Scaleform font class '{class}' {why}; its text falls back to {FALLBACK_FONT_NAME}"
+        );
     }
 }
 
@@ -158,19 +186,26 @@ pub(crate) struct FontLibrary {
 
 /// Build the `gfxfontlib.swf` the language's font configuration describes (GUI-FONT-001), or
 /// `None` when `provider` carries no configuration.
-pub(crate) fn font_library(provider: &dyn ScaleformResourceProvider, spellings: &[String]) -> Option<FontLibrary> {
+pub(crate) fn font_library(
+    provider: &dyn ScaleformResourceProvider,
+    spellings: &[String],
+) -> Option<FontLibrary> {
     let config = load_fontconfig(provider, spellings)?;
     // Each library, decompressed; the parsed fonts borrow from these buffers.
     let mut buffers = Vec::new();
     for path in &config.libraries {
         match provider.load(path) {
             // #5966 — archive input: refuse a declared length past the ceiling before inflating.
-            Ok(Some(bytes)) if let Err(error) = crate::prepare::ensure_declared_len_within_ceiling(&bytes) => {
+            Ok(Some(bytes))
+                if let Err(error) = crate::prepare::ensure_declared_len_within_ceiling(&bytes) =>
+            {
                 log::warn!("Scaleform font library {path:?} refused: {error}");
             }
             Ok(Some(bytes)) => match swf::decompress_swf(&bytes[..]) {
                 Ok(buffer) => buffers.push(buffer),
-                Err(error) => log::warn!("Scaleform font library {path:?} does not decode: {error}"),
+                Err(error) => {
+                    log::warn!("Scaleform font library {path:?} does not decode: {error}")
+                }
             },
             _ => log::warn!("Scaleform font library {path:?} is not in the interface archive"),
         }
@@ -200,16 +235,26 @@ pub(crate) fn font_library(provider: &dyn ScaleformResourceProvider, spellings: 
     let mut unresolved = Vec::new();
     for map in &config.maps {
         let style_matches = |font: &swf::Font<'_>| {
-            map.bold.is_none_or(|bold| font.flags.contains(FontFlag::IS_BOLD) == bold)
-                && map.italic.is_none_or(|italic| font.flags.contains(FontFlag::IS_ITALIC) == italic)
+            map.bold
+                .is_none_or(|bold| font.flags.contains(FontFlag::IS_BOLD) == bold)
+                && map
+                    .italic
+                    .is_none_or(|italic| font.flags.contains(FontFlag::IS_ITALIC) == italic)
         };
-        let named = |font: &swf::Font<'_>| font.name.to_str_lossy(swf::UTF_8).eq_ignore_ascii_case(&map.face);
+        let named = |font: &swf::Font<'_>| {
+            font.name
+                .to_str_lossy(swf::UTF_8)
+                .eq_ignore_ascii_case(&map.face)
+        };
         let found = faces
             .iter()
             .position(|(font, ..)| named(font) && style_matches(font))
             .or_else(|| faces.iter().position(|(font, ..)| named(font)));
         let Some(index) = found else {
-            report_unresolved(&map.class, &format!("maps to {:?}, which no font library carries", map.face));
+            report_unresolved(
+                &map.class,
+                &format!("maps to {:?}, which no font library carries", map.face),
+            );
             unresolved.push(map.class.clone());
             continue;
         };
@@ -226,11 +271,27 @@ pub(crate) fn font_library(provider: &dyn ScaleformResourceProvider, spellings: 
         exports.push((id, map.class.clone()));
     }
 
-    let version = buffers.first().map_or(10, |buffer| buffer.header.version()).max(8);
-    let names: Vec<&SwfStr> = exports.iter().map(|(_, class)| SwfStr::from_utf8_str(class)).collect();
-    let mut tags: Vec<Tag<'_>> = fonts.iter().map(|(tag_code, data)| Tag::Unknown { tag_code: *tag_code, data }).collect();
+    let version = buffers
+        .first()
+        .map_or(10, |buffer| buffer.header.version())
+        .max(8);
+    let names: Vec<&SwfStr> = exports
+        .iter()
+        .map(|(_, class)| SwfStr::from_utf8_str(class))
+        .collect();
+    let mut tags: Vec<Tag<'_>> = fonts
+        .iter()
+        .map(|(tag_code, data)| Tag::Unknown {
+            tag_code: *tag_code,
+            data,
+        })
+        .collect();
     tags.push(Tag::ExportAssets(
-        exports.iter().zip(&names).map(|((id, _), name)| ExportedAsset { id: *id, name }).collect(),
+        exports
+            .iter()
+            .zip(&names)
+            .map(|((id, _), name)| ExportedAsset { id: *id, name })
+            .collect(),
     ));
     tags.push(Tag::ShowFrame);
     let mut header = swf::Header::default_with_swf_version(version);
@@ -240,12 +301,19 @@ pub(crate) fn font_library(provider: &dyn ScaleformResourceProvider, spellings: 
         log::warn!("Scaleform font library could not be written: {error}");
         return None;
     }
-    Some(FontLibrary { swf, classes: exports.into_iter().map(|(_, class)| class).collect(), unresolved })
+    Some(FontLibrary {
+        swf,
+        classes: exports.into_iter().map(|(_, class)| class).collect(),
+        unresolved,
+    })
 }
 
 /// Whether `archive_path` is the font library movies import their classes from.
 pub(crate) fn is_font_library_request(archive_path: &str) -> bool {
-    let name = archive_path.rsplit(['\\', '/']).next().unwrap_or(archive_path);
+    let name = archive_path
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(archive_path);
     name.eq_ignore_ascii_case("gfxfontlib.swf")
 }
 
@@ -271,12 +339,19 @@ mod tests {
             language: swf::Language::Unknown,
             layout: None,
             glyphs: Vec::new(),
-            flags: if bold { FontFlag::IS_BOLD } else { FontFlag::empty() },
+            flags: if bold {
+                FontFlag::IS_BOLD
+            } else {
+                FontFlag::empty()
+            },
         }
     }
 
     fn library(fonts: Vec<Font<'_>>) -> Vec<u8> {
-        let mut tags: Vec<Tag<'_>> = fonts.into_iter().map(|font| Tag::DefineFont2(Box::new(font))).collect();
+        let mut tags: Vec<Tag<'_>> = fonts
+            .into_iter()
+            .map(|font| Tag::DefineFont2(Box::new(font)))
+            .collect();
         tags.push(Tag::ShowFrame);
         let mut bytes = Vec::new();
         swf::write_swf(&swf::Header::default_with_swf_version(8), &tags, &mut bytes).unwrap();
@@ -295,8 +370,20 @@ mod tests {
         let config = parse_fontconfig(CONFIG);
         assert_eq!(config.libraries, ["interface\\fonts_en.swf"]);
         assert_eq!(config.maps.len(), 4);
-        assert_eq!(config.maps[1], FontMap { class: "$EverywhereBoldFont".into(), face: "Futura Condensed".into(), bold: Some(true), italic: Some(false) });
-        assert_eq!((config.maps[3].bold, config.maps[3].italic), (None, None), "Roman names no GFx style");
+        assert_eq!(
+            config.maps[1],
+            FontMap {
+                class: "$EverywhereBoldFont".into(),
+                face: "Futura Condensed".into(),
+                bold: Some(true),
+                italic: Some(false)
+            }
+        );
+        assert_eq!(
+            (config.maps[3].bold, config.maps[3].italic),
+            (None, None),
+            "Roman names no GFx style"
+        );
     }
 
     /// GUI-FONT-001/002 — the library exports every mapped class under its name, pointing at the
@@ -305,14 +392,27 @@ mod tests {
     #[test]
     fn the_font_library_exports_each_mapped_class_from_the_language_configuration() {
         let mut files = HashMap::new();
-        files.insert("interface\\fontconfig.txt".to_owned(), CONFIG.as_bytes().to_vec());
+        files.insert(
+            "interface\\fontconfig.txt".to_owned(),
+            CONFIG.as_bytes().to_vec(),
+        );
         files.insert(
             "interface\\fonts_en.swf".to_owned(),
-            library(vec![font(7, "Futura Condensed", false), font(9, "Futura Condensed", true)]),
+            library(vec![
+                font(7, "Futura Condensed", false),
+                font(9, "Futura Condensed", true),
+            ]),
         );
         let provider = Memory(files);
         let built = font_library(&provider, &["english".into(), "en".into()]).unwrap();
-        assert_eq!(built.classes, ["$EverywhereMediumFont", "$EverywhereBoldFont", "$StartMenuFont"]);
+        assert_eq!(
+            built.classes,
+            [
+                "$EverywhereMediumFont",
+                "$EverywhereBoldFont",
+                "$StartMenuFont"
+            ]
+        );
         assert_eq!(built.unresolved, ["$CClub_Font"]);
         let swf = swf::decompress_swf(&built.swf[..]).unwrap();
         let movie = swf::parse_swf(&swf).unwrap();
@@ -323,22 +423,42 @@ mod tests {
                 Tag::DefineFont2(font) => {
                     fonts.insert(font.id, font.flags.contains(FontFlag::IS_BOLD));
                 }
-                Tag::ExportAssets(assets) => exports.extend(assets.iter().map(|a| (a.name.to_str_lossy(swf::UTF_8).into_owned(), a.id))),
+                Tag::ExportAssets(assets) => exports.extend(
+                    assets
+                        .iter()
+                        .map(|a| (a.name.to_str_lossy(swf::UTF_8).into_owned(), a.id)),
+                ),
                 _ => {}
             }
         }
         assert_eq!(fonts.len(), 2, "one copy per face");
         let bold = |class: &str| fonts[&exports.iter().find(|(name, _)| name == class).unwrap().1];
-        assert!(!bold("$EverywhereMediumFont") && bold("$EverywhereBoldFont") && !bold("$StartMenuFont"));
+        assert!(
+            !bold("$EverywhereMediumFont")
+                && bold("$EverywhereBoldFont")
+                && !bold("$StartMenuFont")
+        );
 
         // A language with its own configuration uses it.
         let mut files = provider.0.clone();
-        files.insert("interface\\fontconfig_pl.txt".to_owned(), b"fontlib \"Interface\\fonts_pl.swf\"\nmap \"$X\" = \"Polish Face\" Normal\n".to_vec());
-        files.insert("interface\\fonts_pl.swf".to_owned(), library(vec![font(1, "Polish Face", false)]));
+        files.insert(
+            "interface\\fontconfig_pl.txt".to_owned(),
+            b"fontlib \"Interface\\fonts_pl.swf\"\nmap \"$X\" = \"Polish Face\" Normal\n".to_vec(),
+        );
+        files.insert(
+            "interface\\fonts_pl.swf".to_owned(),
+            library(vec![font(1, "Polish Face", false)]),
+        );
         let polish = font_library(&Memory(files), &["polish".into(), "pl".into()]).unwrap();
         assert_eq!(polish.classes, ["$X"]);
-        assert!(font_library(&Memory(HashMap::new()), &[]).is_none(), "no configuration, no library");
-        assert!(is_font_library_request("interface\\gfxfontlib.swf") && !is_font_library_request("interface\\fonts_en.swf"));
+        assert!(
+            font_library(&Memory(HashMap::new()), &[]).is_none(),
+            "no configuration, no library"
+        );
+        assert!(
+            is_font_library_request("interface\\gfxfontlib.swf")
+                && !is_font_library_request("interface\\fonts_en.swf")
+        );
     }
 
     /// GUI-FONT-001 on the installed Skyrim SE archive: the library exports the classes
@@ -346,15 +466,31 @@ mod tests {
     #[test]
     #[ignore = "needs Skyrim SE game data on disk"]
     fn installed_skyrim_font_configuration_builds_the_classes_the_hud_imports() {
-        use byroredux_plugin::esm::test_paths::{data_dir, SKYRIM_SE_DEFAULT, SKYRIM_SE_ENV};
+        use byroredux_plugin::esm::test_paths::{SKYRIM_SE_DEFAULT, SKYRIM_SE_ENV, data_dir};
         let path = data_dir(SKYRIM_SE_ENV, SKYRIM_SE_DEFAULT).join("Skyrim - Interface.bsa");
-        let archive = byroredux_bsa::BsaArchive::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
-        let built = font_library(&archive, &["english".into(), "en".into()]).expect("fontconfig.txt");
+        let archive =
+            byroredux_bsa::BsaArchive::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
+        let built =
+            font_library(&archive, &["english".into(), "en".into()]).expect("fontconfig.txt");
         let swf = swf::decompress_swf(&built.swf[..]).expect("font library header");
         swf::parse_swf(&swf).expect("installed glyph and code tables must decode");
-        for class in ["$EverywhereMediumFont", "$DragonFont", "$EverywhereFont", "$EverywhereBoldFont", "$ConsoleFont"] {
-            assert!(built.classes.iter().any(|c| c == class), "{class} missing from {:?}", built.classes);
+        for class in [
+            "$EverywhereMediumFont",
+            "$DragonFont",
+            "$EverywhereFont",
+            "$EverywhereBoldFont",
+            "$ConsoleFont",
+        ] {
+            assert!(
+                built.classes.iter().any(|c| c == class),
+                "{class} missing from {:?}",
+                built.classes
+            );
         }
-        assert!(built.unresolved.is_empty(), "unresolved vanilla classes: {:?}", built.unresolved);
+        assert!(
+            built.unresolved.is_empty(),
+            "unresolved vanilla classes: {:?}",
+            built.unresolved
+        );
     }
 }
