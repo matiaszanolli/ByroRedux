@@ -368,13 +368,13 @@ mod tests {
             world.insert(actor, GlobalTransform::new(Vec3::ZERO, byroredux_core::math::Quat::IDENTITY, 1.0));
             (world, actor, marker)
         };
-        let knocked = KnockedDown { rested: 0.0, fighting: None };
+        let knocked = KnockedDown { rested: 0.0, fighting: None, ambient: false };
         let unconscious = ActorControlState { unconscious: true, ..Default::default() };
 
         // Refused at the start: no flight, and no suspension to leak.
         for (label, put_down) in [
             ("unconscious", (|w: &mut World, a| w.insert(a, ActorControlState { unconscious: true, ..Default::default() })) as fn(&mut World, EntityId)),
-            ("knocked down", |w: &mut World, a| w.insert(a, KnockedDown { rested: 0.0, fighting: None })),
+            ("knocked down", |w: &mut World, a| w.insert(a, KnockedDown { rested: 0.0, fighting: None, ambient: false })),
         ] {
             let (mut world, actor, marker) = build();
             put_down(&mut world, actor);

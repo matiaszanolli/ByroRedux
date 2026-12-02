@@ -46,6 +46,9 @@ pub(crate) struct KnockedDown {
     pub(crate) rested: f32,
     /// The target the actor was fighting, to take up again on getting up.
     pub(crate) fighting: Option<EntityId>,
+    /// The fight was one `faction_hostility_system` started (it carried an [`AmbientEngagement`]), so getting
+    /// up takes it up as an ambient fight again, on the lost-contact timer, not as a scripted one (#7706).
+    pub(crate) ambient: bool,
 }
 
 impl Component for KnockedDown {
@@ -99,7 +102,7 @@ fn knock_down(world: &World, actor: EntityId, request: PushActorRequest) -> Resu
         crate::ragdoll::activate_ragdoll(world, root)?;
     }
     // The animation and the AI that would fight the simulation stop, as they do for a death.
-    let fighting = world.get::<byroredux_scripting::AiCombatState>(actor).map(|state| state.target);
+    let (fighting, ambient) = fight_to_resume(world, actor);
     release_actor_for_ragdoll(world, actor, root);
     let cap = world.try_resource::<KnockbackForceMax>().map_or(DEFAULT_FORCE_MAX, |max| max.0);
     let speed = request.force.abs().min(cap);
@@ -114,13 +117,40 @@ fn knock_down(world: &World, actor: EntityId, request: PushActorRequest) -> Resu
         }
     }
     if let Some(mut down) = world.query_mut::<KnockedDown>() {
-        down.insert(actor, KnockedDown { rested: 0.0, fighting });
+        down.insert(actor, KnockedDown { rested: 0.0, fighting, ambient });
     }
     // An actor that is down neither walks nor thinks: the ambient AI skips it until it gets up.
     if let Some(mut held) = world.query_mut::<byroredux_scripting::AiSuspended>() {
         held.insert(actor, byroredux_scripting::AiSuspended);
     }
     Ok(format!("knocked down ({} bodies) at {speed} u/s", bodies.len()))
+}
+
+/// The fight to take up again on getting up, and whether it was an ambient one (#7706). The live fight when
+/// there is one; otherwise the one an earlier push already took down: a second push within the actor's down
+/// time finds no `AiCombatState` (the first removed it), and must not overwrite what the first kept.
+fn fight_to_resume(world: &World, actor: EntityId) -> (Option<EntityId>, bool) {
+    if let Some(target) = world.get::<byroredux_scripting::AiCombatState>(actor).map(|state| state.target) {
+        let ambient = world.get::<byroredux_scripting::AmbientEngagement>(actor).is_some_and(|engagement| engagement.target == target);
+        return (Some(target), ambient);
+    }
+    world.get::<KnockedDown>(actor).map_or((None, false), |down| (down.fighting, down.ambient))
+}
+
+/// Take the fight a [`KnockedDown`] actor kept up again: the combat state, and for an ambient fight the
+/// marker `faction_hostility_system` dropped while the actor was down (the combat state was gone, so the
+/// marker read as stale), so the fight ends on lost contact like the one it was.
+fn resume_fight(world: &World, actor: EntityId, state: KnockedDown) {
+    let Some(target) = state.fighting.filter(|&target| !world.has::<Dead>(target)) else {
+        return;
+    };
+    if let Some(mut combat) = world.query_mut::<byroredux_scripting::AiCombatState>() {
+        combat.insert(actor, byroredux_scripting::AiCombatState { target, attack_cooldown_remaining: 0.0 });
+    }
+    if state.ambient
+        && let Some(mut engagements) = world.query_mut::<byroredux_scripting::AmbientEngagement>() {
+            engagements.insert(actor, byroredux_scripting::AmbientEngagement { target, out_of_contact_secs: 0.0 });
+        }
 }
 
 /// Stop what would fight the simulation for the pose: the animation on the actor and on its skeleton,
@@ -187,10 +217,7 @@ pub(crate) fn get_up_system(world: &World, dt: f32) {
             && let Some(transform) = transforms.get_mut(actor) {
                 transform.translation = Vec3::new(centre.x, ground.unwrap_or(transform.translation.y), centre.z);
             }
-        if let Some(target) = state.fighting.filter(|&target| !world.has::<Dead>(target))
-            && let Some(mut combat) = world.query_mut::<byroredux_scripting::AiCombatState>() {
-                combat.insert(actor, byroredux_scripting::AiCombatState { target, attack_cooldown_remaining: 0.0 });
-            }
+        resume_fight(world, actor, state);
         release(world, actor);
         log::info!("actor {actor} got up: {}", notes.join("; "));
     }
@@ -246,6 +273,58 @@ mod tests {
         let error = knock_down(&world, actor, PushActorRequest { from: pusher, force: 100.0 }).unwrap_err();
         assert!(error.contains("RagdollTemplate"), "{error}");
         assert_untouched(&world, actor, target);
+    }
+
+    /// #7706 — a knockdown keeps the fight and whether it was ambient: the get-up gives the actor its
+    /// combat state back with the marker the ambient pass would have given it, and a fight against a target
+    /// that died meanwhile is not resumed.
+    #[test]
+    fn getting_up_resumes_an_ambient_fight_as_an_ambient_one() {
+        use byroredux_scripting::{AiCombatState, AmbientEngagement};
+        let mut world = World::new();
+        world.register::<AiCombatState>();
+        world.register::<AmbientEngagement>();
+        world.register::<Dead>();
+        let (actor, target) = (world.spawn(), world.spawn());
+        resume_fight(&world, actor, KnockedDown { rested: 1.0, fighting: Some(target), ambient: true });
+        assert_eq!(world.get::<AiCombatState>(actor).map(|s| s.target), Some(target));
+        assert_eq!(world.get::<AmbientEngagement>(actor).map(|e| (e.target, e.out_of_contact_secs)), Some((target, 0.0)));
+        // A scripted fight comes back without the marker.
+        let scripted = world.spawn();
+        resume_fight(&world, scripted, KnockedDown { rested: 1.0, fighting: Some(target), ambient: false });
+        assert!(world.has::<AiCombatState>(scripted) && !world.has::<AmbientEngagement>(scripted));
+        // A target that died while the actor was down is not fought.
+        world.insert(target, Dead);
+        let late = world.spawn();
+        resume_fight(&world, late, KnockedDown { rested: 1.0, fighting: Some(target), ambient: true });
+        assert!(!world.has::<AiCombatState>(late) && !world.has::<AmbientEngagement>(late));
+    }
+
+    /// #7706 — a second push within the down time reads no combat state (the first removed it), and must keep
+    /// what the first took down instead of overwriting it with nothing.
+    #[test]
+    fn a_second_push_keeps_the_fight_the_first_took_down() {
+        use byroredux_scripting::{AiCombatState, AmbientEngagement};
+        let mut world = World::new();
+        world.register::<AiCombatState>();
+        world.register::<AmbientEngagement>();
+        world.register::<KnockedDown>();
+        let (actor, target, other) = (world.spawn(), world.spawn(), world.spawn());
+        // First push: a live ambient fight.
+        world.insert(actor, AiCombatState { target, attack_cooldown_remaining: 0.0 });
+        world.insert(actor, AmbientEngagement { target, out_of_contact_secs: 2.0 });
+        assert_eq!(fight_to_resume(&world, actor), (Some(target), true));
+        // The marker of a fight against someone else is not this fight's.
+        world.insert(actor, AmbientEngagement { target: other, out_of_contact_secs: 0.0 });
+        assert_eq!(fight_to_resume(&world, actor), (Some(target), false));
+        // The first push took the combat state and the marker away and wrote the row.
+        world.query_mut::<AiCombatState>().unwrap().remove(actor);
+        world.query_mut::<AmbientEngagement>().unwrap().remove(actor);
+        world.insert(actor, KnockedDown { rested: 0.5, fighting: Some(target), ambient: true });
+        assert_eq!(fight_to_resume(&world, actor), (Some(target), true), "the second push keeps the first's fight");
+        // An actor that was never fighting stays that way.
+        let idle = world.spawn();
+        assert_eq!(fight_to_resume(&world, idle), (None, false));
     }
 
     /// #6230 — the player is refused outright.
