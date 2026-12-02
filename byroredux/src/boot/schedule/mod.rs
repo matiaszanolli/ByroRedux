@@ -682,12 +682,15 @@ mod ambient_locomotion_default_on_tests {
     /// Unlike the two text pins above, this reads the built schedule: walk
     /// playback's order against the movers holds whichever file registers them.
     /// The movers register only while `BYRO_NO_AI_LOCOMOTION` is unset, so run
-    /// this test without it.
+    /// this test without it. Every system in the kill-switch block that writes
+    /// `Transform` is listed (#7703: the sandbox seat snap was the one missing).
     #[test]
-    fn walk_animation_registers_after_all_seven_movers() {
+    fn walk_animation_registers_after_every_mover() {
         let schedule = super::schedule_order::BuiltSchedule::new();
         let walk_anim = schedule.position("make_npc_walk_animation_system");
         for mover in [
+            // #7703 — the seat snap writes `Transform` too (`sandbox.rs`), and registers first.
+            "make_sandbox_seat_system",
             "make_wander_system",
             "make_travel_system",
             "make_follow_system",

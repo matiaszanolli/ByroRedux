@@ -229,11 +229,11 @@ pub fn register_all(registry: &mut ComponentRegistry) {
     // live per-tick state — Wander/Patrol's oscillation phase, Travel's
     // frozen destination, Follow/Escort's re-resolved target, Guard's
     // anchor and leash — which is exactly what an operator needs when an
-    // actor misbehaves, and exactly what the env-var gates
-    // (BYRO_WANDER / BYRO_TRAVEL / BYRO_FOLLOW / BYRO_ESCORT / BYRO_GUARD /
-    // BYRO_PATROL) exist to be debugged through. Kept in roster order so
-    // this list reads against `clear_ambient_behavior`'s teardown, which is
-    // the other place the same seven-procedure set is enumerated.
+    // actor misbehaves. (The per-procedure env-var gates this once named
+    // were removed in M42.10; `BYRO_NO_AI_LOCOMOTION` is the one switch.)
+    // Kept in roster order so this list reads against
+    // `clear_ambient_behavior`'s teardown, which is the other place the
+    // same seven-procedure set is enumerated.
     register_component::<WanderBehavior>(
         registry,
         "WanderBehavior",
