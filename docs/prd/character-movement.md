@@ -1,6 +1,6 @@
 # Natural character movement — Product Requirements
 
-**Status**: ACTIVE (2026-12-01). Revision 11 records review round 5, which found nothing. The
+**Status**: ACTIVE (2026-12-01). Revision 12 records review round 6, which found nothing. The
 wording of revisions 4, 5, 6, 8, 9 and 10 awaits the owner's approval (§12). The draft
 was written from the owner's research note of 2026-11-27 and from measurements
 of the installed game archives and of HEAD `8a6fe63ff` taken the same day (§3).
@@ -1189,3 +1189,4 @@ in Q8, this draft did not re-fetch them.
 | 9 | 2026-12-01 | Review round 3 folded in: compound IDs split (MOT-DATA-008 to -012, MOT-SUP-008, MOT-PHY-006, MOT-FT-013, each taking an observable of MOT-DATA-001, -004, MOT-SUP-003, MOT-PHY-003 and MOT-FT-008); S4 for Fallout 4 follows the behaviour graph; §8 says where per-gait and per-fixture values live, and Phase 0 names the report path. The wording of revisions 4, 5, 6, 8 and 9 awaits the owner's approval | claude: revise |
 | 10 | 2026-12-01 | Review round 4 folded in: MOT-SUP-008 retired as a duplicate of MOT-DX-001 (Phase 1 list updated); the derived-record coverage metric counts clips whose record holds every part that applies. The wording of revisions 4, 5, 6, 8, 9 and 10 awaits the owner's approval | claude: revise |
 | 11 | 2026-12-01 | Review round 5: no findings; no requirement changed | — |
+| 12 | 2026-12-01 | Review round 6: no findings; PRD and cited code unchanged since round 5 | — |
