@@ -1256,9 +1256,6 @@ pub(super) fn apply_ai_package_behavior(
             .iter()
             .filter_map(|form_id| index.packages.get(form_id)),
     );
-    if let Some(package) = active {
-        package_flags::note_selected(world, placement_root, package.package_flags, package.form_id);
-    }
     fn template_of<'a>(index: &'a EsmIndex, package: &'a PackRecord) -> &'a PackRecord {
         package.package_template_form_id.and_then(|form_id| index.packages.get(&form_id)).unwrap_or(package)
     }
@@ -1268,6 +1265,12 @@ pub(super) fn apply_ai_package_behavior(
     // would never install the right leaf. Leave it unselected: the first tick installs it against the
     // actor, as a reselect and `install_package_now` do.
     let active = active.filter(|package| !tree::needs_an_actor(template_of(index, package)));
+    // #7697 — a Once Per Day block starts with the package the spawn actually installs. Noted before the
+    // deferral above, it dated a block for a package the actor never started, and the first tick (which
+    // notes the package it selects itself) then turned that package away for 24 game hours.
+    if let Some(package) = active {
+        package_flags::note_selected(world, placement_root, package.package_flags, package.form_id);
+    }
     let active_package_form_id = active.map(|package| package.form_id);
     let behavior = active.and_then(|package| {
         AmbientBehavior::from_package(package, template_of(index, package), resolved.shell.form_id, None, world)

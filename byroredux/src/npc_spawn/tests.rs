@@ -2947,6 +2947,38 @@ fn apply_ai_package_behavior_defers_a_tree_whose_leaf_has_conditions() {
     }
 }
 
+/// #7697 — a Once Per Day package whose tree the spawn defers (a leaf with its own conditions) is not noted
+/// at spawn: the actor never started it, and a block dated then turned it away at the first tick. One the
+/// spawn installs is noted, as before.
+#[test]
+fn a_deferred_once_per_day_tree_is_not_blocked_by_the_spawn() {
+    use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+    use byroredux_plugin::esm::records::{PackDataInput, PackDataValue, PackLocation, PackLocationTarget, PackProcedure, PackRecord};
+    let alive = Condition { function_index: 46, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(0.0), ..Default::default() };
+    for (conditions, deferred) in [(vec![alive], true), (Vec::new(), false)] {
+        let mut world = World::new();
+        world.insert_resource(crate::npc_spawn::package_flags::PackageDayBlocks::default());
+        let placement_root = world.spawn();
+        let package = PackRecord {
+            form_id: 0xCCCC,
+            package_flags: crate::npc_spawn::package_flags::PKDT_ONCE_PER_DAY,
+            procedures: vec![PackProcedure { procedure_type: "Sandbox".into(), data_input_indexes: vec![0], conditions, ..Default::default() }],
+            data_inputs: vec![PackDataInput {
+                index: 0,
+                value_type: "Location".into(),
+                value: PackDataValue::Location(PackLocation { location_type: 3, target: PackLocationTarget::Other(0), radius: 512 }),
+            }],
+            ..Default::default()
+        };
+        let npc = NpcRecord { ai_packages: vec![0xCCCC], ..Default::default() };
+        let mut index = EsmIndex::default();
+        index.packages.insert(0xCCCC, package);
+        apply_ai_package_behavior(&mut world, placement_root, &ResolvedNpc::resolve(&npc, &index), &index);
+        let blocks = world.resource::<crate::npc_spawn::package_flags::PackageDayBlocks>();
+        assert_eq!(blocks.holds(placement_root, 0xCCCC), !deferred, "deferred: {deferred}");
+    }
+}
+
 /// No `ai_packages` at all → no active package → no Behavior
 /// component of any kind gets tagged. Mirrors the pre-#2052 pre-baked
 /// path's behavior for NPCs with no packages, and confirms the
