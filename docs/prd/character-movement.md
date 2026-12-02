@@ -1,7 +1,7 @@
 # Natural character movement — Product Requirements
 
-**Status**: ACTIVE (2026-12-01). Revision 8 folds in review round 2. The
-wording of revisions 4, 5, 6 and 8 awaits the owner's approval (§12). The draft
+**Status**: ACTIVE (2026-12-01). Revision 9 folds in review round 3. The
+wording of revisions 4, 5, 6, 8 and 9 awaits the owner's approval (§12). The draft
 was written from the owner's research note of 2026-11-27 and from measurements
 of the installed game archives and of HEAD `8a6fe63ff` taken the same day (§3).
 Statements about how an original engine, format or tool behaves cite external
@@ -104,7 +104,7 @@ determinism.**
 | **Plant window** | The span of a clip during which one leg's foot is on the ground |
 | **Step phase** | One scalar per cyclic clip that locates a time inside the gait cycle |
 | **Leg chain** | The ordered bones of one leg of a skeleton, from its root joint to its ground contact |
-| **Derived motion record** | What the engine computes from a clip: plant windows, step phase, distance curve, capsule-driving spans (MOT-DATA-001) |
+| **Derived motion record** | What the engine computes from a clip: plant windows, step phase, distance curve, capsule-driving spans (MOT-DATA-001, -008 to -010) |
 | **Locomotion tick** | One fixed 1/60 s simulation step on which movement state advances |
 | **Traversal move** | A continuous motion that carries the body onto or over an obstacle too tall for the controller's step |
 | **Need variant** | One locomotion need at one speed band and heading; a band or heading that does not apply is left out |
@@ -114,7 +114,7 @@ determinism.**
 | **Skeleton family** | The actors that share one skeleton layout (the humanoid, the Skyrim horse, a creature rig), the unit a locomotion set and its leg chains are resolved for |
 | **Fixture** | Generated collision geometry (a staircase, a ramp, a ledge, a steep face) that a scenario of §7.2 drives a body over |
 | **Speed band** | A range of capsule speeds served by one gait clip of a locomotion set; its edges and hysteresis are the band rule (MOT-GAIT-002, §8.1) |
-| **Marked span** | A span of a clip that its derived motion record or authored graph marks as driving the capsule (MOT-DATA-001, MOT-GAIT-007) |
+| **Marked span** | A span of a clip that its derived motion record or authored graph marks as driving the capsule (MOT-DATA-010, MOT-GAIT-007) |
 
 ---
 
@@ -375,9 +375,8 @@ add.
   translation boundary; no movement or pose-layer system may read the game
   kind. This extends AIP-WALK-004 beyond the walk-animation systems it names.
 - **MOT-SUP-003.** An Unserved need MUST leave the actor on the fallback that
-  the design's per-need table names, with the reason reported. Phase 0 writes
-  the table; each entry is behaviour the actor has today or has from authored
-  data.
+  the design's per-need table names. Phase 0 writes the table; each entry is
+  behaviour the actor has today or has from authored data.
 - **MOT-SUP-004.** Every clip in a locomotion set MUST come from the loaded
   game's own archives or the user's loaded content.
 - **MOT-SUP-005.** An unarmed Oblivion biped's forward walk MUST resolve to
@@ -388,6 +387,8 @@ add.
 - **MOT-SUP-007.** The repository and the shipped binary MUST contain no clip,
   derived motion record or other motion data taken from game files; records are
   derived from the user's installation.
+- **MOT-SUP-008.** An Unserved need MUST be reported with its reason by
+  `anim.locomotion` (MOT-DX-001).
 
 ### 5.2 Tick and determinism (`MOT-SIM`)
 
@@ -427,11 +428,16 @@ add.
 ### 5.3 Derived motion data (`MOT-DATA`)
 
 - **MOT-DATA-001.** Every clip in a locomotion set MUST have a derived motion
-  record: plant windows per leg chain; a step phase if it is cyclic; a distance
-  curve if it has a displacement source; and the spans in which it drives the
-  capsule (MOT-GAIT-007), each naming its source: the authored graph, an
-  authored label, or a labelled engine choice. **Phase 0: verify** what marks
-  such spans in a KF clip (V19).
+  record that holds its plant windows per leg chain. The record's other parts
+  are MOT-DATA-008 to -010.
+- **MOT-DATA-008.** The derived motion record of a cyclic clip MUST hold a step
+  phase.
+- **MOT-DATA-009.** The derived motion record of a clip with a displacement
+  source MUST hold a distance curve.
+- **MOT-DATA-010.** The derived motion record MUST hold the spans in which the
+  clip drives the capsule (MOT-GAIT-007), each naming its source: the authored
+  graph, an authored label, or a labelled engine choice. **Phase 0: verify**
+  what marks such spans in a KF clip (V19).
 - **MOT-DATA-002.** A touchdown time MUST come from the clip's authored foot
   event where one exists and Phase 0 has confirmed its timing (V1, V2);
   otherwise it MUST be derived from the foot bone's height and speed. The end
@@ -440,12 +446,13 @@ add.
 - **MOT-DATA-003.** Each plant window MUST record whether it is authored or
   derived.
 - **MOT-DATA-004.** A clip's displacement MUST come from that game's authored
-  displacement source. A clip with none, or with one the engine cannot read,
-  MUST be reported `no displacement source`, and no speed is made up and
-  presented as authored. Where Skyrim's source stays unread (V4 ends in a
-  declared gap), the actor MUST keep walking with its set's walk clip at a
-  speed labelled as an engine choice (§10 Q14). Today the Skyrim samples have
-  no source that the engine reads (§3.5), and `walk_speed_for` falls back to a
+  displacement source, and no speed is made up and presented as authored.
+- **MOT-DATA-011.** A clip with no displacement source, or with one the engine
+  cannot read, MUST be reported `no displacement source`.
+- **MOT-DATA-012.** Where Skyrim's source stays unread (V4 ends in a declared
+  gap), the actor MUST keep walking with its set's walk clip at a speed
+  labelled as an engine choice (§10 Q14). Today the Skyrim samples have no
+  source that the engine reads (§3.5), and `walk_speed_for` falls back to a
   default. **Phase 0: verify** the Skyrim bound-animation format and how a
   block names its clip (V4).
 - **MOT-DATA-005.** Deriving a record twice from the same clip bytes MUST give
@@ -476,7 +483,7 @@ add.
 - **MOT-GAIT-006.** Authored start, stop and reversal clips SHOULD be played
   when the matching change of motion happens.
 - **MOT-GAIT-007.** Which spans of a clip drive the capsule MUST be data in
-  the clip's record or its authored graph (MOT-DATA-001), not a rule inside a
+  the clip's record or its authored graph (MOT-DATA-010), not a rule inside a
   state machine. Outside those spans the capsule's motion is the authority
   (§10 Q3).
 - **MOT-GAIT-008.** Positional response and rotational response MUST be
@@ -574,7 +581,9 @@ add.
 - **MOT-FT-007.** The feet layer MUST be off while an actor swims, is
   ragdolled, is seated or is in a cinematic.
 - **MOT-FT-008.** Skinning and the actor's hit colliders MUST see the adjusted
-  pose. Blocking colliders do not (MOT-SIM-007).
+  pose.
+- **MOT-FT-013.** The actor's blocking colliders MUST NOT see the adjusted
+  pose (MOT-SIM-007).
 - **MOT-FT-009.** The feet layer MAY be skipped for actors that are off screen
   or beyond a distance setting. A skip chosen from the camera MUST NOT change
   anything simulation reads, hit colliders included.
@@ -664,13 +673,14 @@ add.
   the actor is doing.
 - **MOT-PHY-003.** Reactions MUST drive joints only on ragdolls whose joint
   limits and motors [PHYSAL](../engine/physal.md#active-motorised-ragdoll--data-captured-simulation-deferred)
-  supports; any other actor reports the need Unserved, `no joint data`. PHYSAL
-  records that Oblivion's constraints carry no motor data;
+  supports. PHYSAL records that Oblivion's constraints carry no motor data;
   **Phase 0: verify** whether its ragdolls can be driven all the same (V20).
 - **MOT-PHY-004.** The same ticks and the same hit MUST give the same reaction
   pose (MOT-SIM-001).
 - **MOT-PHY-005.** A death or knockdown during a reaction MUST take over into
   the full ragdoll, which behaves as it does today.
+- **MOT-PHY-006.** An actor without joint data MUST report the reaction need
+  Unserved, `no joint data`.
 
 ### 5.11 Phase data and motion matching (`MOT-MM`)
 
@@ -763,7 +773,7 @@ script and later phases add the tests.
 | S1 | **Determinism.** One input log with fixed seeds is run with ticks grouped at 30, 60 and 144 frames per second and unevenly; capsule positions and MOT-SIM-002 state match at every tick | `cargo test`, synthetic physics world; no game data |
 | S2 | **Reference walk.** The player and an NPC follow a scripted route with a speed sweep, diagonals, turns and stops. The gait observable is that `anim.locomotion` names the clip for each heading and band; the facing observable is that no body turns faster than the turn rate limit, outside the changes MOT-GAIT-017 exempts; the §8 metrics print | `mot-locomotion.sh`; `FalloutNV.esm` and its meshes and textures archives |
 | S3 | **Degradation.** The same route on Oblivion: diagonals report Adapted (from Phase 3), starts and stops report Adapted through MOT-WRP-005, and no source lies outside the Oblivion archives | `mot-locomotion.sh`; `Oblivion.esm` and its archives |
-| S4 | **Stairs and slopes.** A biped walks a generated staircase and ramp, up and down; foot height error, penetration and stair smoothness stay inside their bounds | ignored real-data test, run once per game of waves 1 and 2: generated collision, that game's humanoid skeleton and base-set walk clips (`Oblivion.esm`, `Fallout3.esm`, `FalloutNV.esm`, `Skyrim.esm`, `Fallout4.esm` and their archives) |
+| S4 | **Stairs and slopes.** A biped walks a generated staircase and ramp, up and down; foot height error, penetration and stair smoothness stay inside their bounds | ignored real-data test, run once per game of waves 1 and 2: generated collision, that game's humanoid skeleton and base-set walk clips (`Oblivion.esm`, `Fallout3.esm`, `FalloutNV.esm`, `Skyrim.esm`, `Fallout4.esm` and their archives); for Fallout 4 the clips its behaviour graph chooses at the route's speeds (MOT-GAIT-013, S8) |
 | S5 | **Quadruped.** S4 with the Skyrim horse, whose body pitch also stays within the body tilt limit on the ramp, and whose drawn body stays within the body penetration limit on both fixtures | ignored real-data test: the Skyrim horse skeleton, body mesh and clips |
 | S6 | **Ledges.** Obstacles inside the envelope are traversed; those too tall or with no room are refused with a reason. On each traversal the clip `anim.locomotion` names is the one playing, anchor error at each contact span (and hand error where arm IK runs) is inside its bound, and in first person the motion of MOT-TRV-011 is present | `cargo test`, synthetic collision; a smoke leg on New Vegas and one on Skyrim |
 | S7 | **Nothing regresses.** A headless traversal route, driven by simulated time and checked against positions within stated tolerances, which stands in for the frame-counted `p1-character-traversal.sh`; and `p3-player-body.sh`, `m42-package-procedures.sh`, `m42-eat-sleep.sh`, `m42-oblivion-packages.sh` and `m42-skyrim-ambient.sh`. Each matches its recorded baseline | `docs/smoke-tests/`; the data each script names |
@@ -794,8 +804,11 @@ A scenario passes when:
 
 Published in [ROADMAP.md § Compatibility matrix](../../ROADMAP.md#compatibility-matrix):
 one movement entry per game, with pose cost and determinism as engine-wide
-entries. Contact metrics are taken at each leg's contact point over the
-reference windows of MOT-DATA-007.
+entries. The entry holds each game's headline values and links to the report
+that MOT-DX-004's output produces at each phase exit; the values finer than a
+game (per gait, fixture, skeleton family or layer) live in that report, whose
+checked-in path Phase 0 names. Contact metrics are taken at each leg's contact
+point over the reference windows of MOT-DATA-007.
 
 | Metric | Definition | Granularity |
 |---|---|---|
@@ -875,7 +888,7 @@ so for any metric that must wait; corrects what
 [Animation § State machine](../engine/animation.md#state-machine-the-consumer-anchored-slice-ar-09--4128)
 says about authored blend durations (§3.5); adds the ROADMAP milestone entry
 with its milestone dependencies; names the input surface of MOT-SIM-009 and the
-design that owns it; says whether MOT-TRV-008 needs a change to what a save
+design that owns it; names the checked-in path of the metrics report (§8); says whether MOT-TRV-008 needs a change to what a save
 records (the `FORMAT_MAJOR` surface) and files it if so; files the issue for
 PHYSAL's active-ragdoll slice, which Phase 7 needs; and has the owner fix the
 limits offline data supports (§8.1). The derived motion data the later phases consume is engine
@@ -904,7 +917,7 @@ must record its baseline first.
 | V16 | Which bones form the leg chains of each creature family | MOT-LEG-001 | The shipped skeletons; 2026-11-28: the humanoid and horse legs are read; many creature skeletons stay unresolved by the name-and-height rule |
 | V17 | Whether the rotation jumps the Fallout 4 clip census flags are decode faults or authored motion | MOT-TRN-001 | The flagged tracks compared with their source control points |
 | V18 | Which wave 1 and wave 2 games ship first-person clips a traversal can use | MOT-TRV-011 | The census on the first-person directories; closed 2026-11-28: every readable game names first-person jump or landing clips, and none a first-person climb or mantle |
-| V19 | What marks the capsule-driving spans of a KF clip | MOT-DATA-001, MOT-GAIT-007 | The census; CS and GECK wiki; else a labelled engine choice |
+| V19 | What marks the capsule-driving spans of a KF clip | MOT-DATA-010, MOT-GAIT-007 | The census; CS and GECK wiki; else a labelled engine choice |
 | V20 | Whether Oblivion ragdolls, whose constraints carry no motors, can be driven | MOT-PHY-003 | PHYSAL's decoder and nif.xml; else `no joint data` |
 | V21 | Whether both clips play during a transition on Oblivion, Skyrim and Fallout 4 | §6 row 1 | External sources (UESP, CK wikis) |
 | V22 | How fast each original turns the player's body and NPCs, in place and while moving | §6 row 8 | External sources and the games' settings |
@@ -912,7 +925,8 @@ must record its baseline first.
 | V24 | How each original moves an actor along a route: by the walk clip's root motion, or at a speed set elsewhere | §6 rows 4 and 10 | External sources (UESP, CK and GECK wikis) and the games' settings |
 
 **Phase 1 — Tick and motion data.** MOT-SIM-001 to -006, -008 and -009,
-MOT-SUP-001 to -004 and -007, MOT-DATA-001 to -005 and -007, MOT-LEG-001, -003
+MOT-SUP-001 to -004, -007 and -008, MOT-DATA-001 to -005 and -007 to -012,
+MOT-LEG-001, -003
 and -006 for bipeds and the Skyrim horse, MOT-MM-*, MOT-DX-001, MOT-DX-004 and
 MOT-DX-008.
 Waves 1 and 2. Depends on Q1, Q2, V1 to V5, V19, and V16 for those skeletons;
@@ -1172,3 +1186,4 @@ in Q8, this draft did not re-fetch them.
 | 6 | 2026-11-28 | On the owner's direction against physically impossible horses: a maximum tilt (MOT-LEG-008, and MOT-LEG-004 now capped by it), a walkable-slope limit by any route (MOT-LEG-009) and no standing past it (MOT-LEG-010), Q18, V23 and S11; riding stays out and inherits the limits. As written before, MOT-LEG-004 required the body to follow any slope with no maximum. Census bone results recorded: footfall labels (New Vegas unconfirmed), V1, V2, V11 and V18 closed, V16 open. This wording has not been approved by the owner | claude: revise |
 | 7 | 2026-11-28 | Census regenerated after #7444, which imports the `NonAccum` bone's constant rotation: the New Vegas left walk now passes the pose check, so New Vegas footfall labels disagree in four gaits, not three (§3.5, V1). No requirement changed | — |
 | 8 | 2026-12-01 | Review round 2 folded in: V24 and a Q3 deviation row (§6 rows 4 and 10); multi-observable IDs split (MOT-SIM-009, MOT-GAIT-019, -020, MOT-WRP-006, MOT-FT-011, -012, MOT-TRV-012, MOT-DX-008, each taking the second observable of MOT-SIM-001, MOT-GAIT-016, MOT-WRP-001, MOT-FT-003, MOT-TRV-002 and MOT-DX-004); save and debug-CLI owners in Related; §2 terms (skeleton family, fixture, speed band, marked span); S4 and S10 per-game data; §3.7 row 3 wording; wave-order note; milestone dependencies in §9; census figures linked in §3.5, not restated; status line shortened. Wording of revisions 4, 5, 6 and 8 still awaits the owner's approval | claude: revise |
+| 9 | 2026-12-01 | Review round 3 folded in: compound IDs split (MOT-DATA-008 to -012, MOT-SUP-008, MOT-PHY-006, MOT-FT-013, each taking an observable of MOT-DATA-001, -004, MOT-SUP-003, MOT-PHY-003 and MOT-FT-008); S4 for Fallout 4 follows the behaviour graph; §8 says where per-gait and per-fixture values live, and Phase 0 names the report path. The wording of revisions 4, 5, 6, 8 and 9 awaits the owner's approval | claude: revise |
