@@ -264,6 +264,10 @@ fn environment_specular_is_the_exact_split_sum_with_probe_occlusion() {
     assert!(!env.contains("envBRDFApprox("), "the 2014 fit is 0.83-1.16 of the exact weights (rev 48)");
     assert!(!env.contains("(1.0 - roughness)"), "RLT-IBL-003 retired the (1 - roughness) heuristic");
     assert!(env.contains("DBG_DISABLE_MULTISCATTER"), "RLT-REF-008: the bit governs the environment term too");
+    assert!(
+        env.contains("environmentWeight *= multiScatterEnergyCompensation(F0, envAB.x + envAB.y);"),
+        "#7372: compensate the single-scatter lobe with its own directional albedo"
+    );
     assert!(env.contains("exp2(-16.0 * roughness - 1.0)"), "RLT-IBL-004: Lagarde's specular occlusion");
     // RLT-IBL-004 (rev 49): on an exterior the probe share is occluded by one
     // traced lobe sample that removes its own direction's sky radiance,

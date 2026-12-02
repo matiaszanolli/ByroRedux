@@ -3329,9 +3329,9 @@ void main() {
 
         // M-LIGHT RLT-IBL-003: the split-sum environment BRDF (Karis 2013),
         // from the exactly integrated table (`include/env_brdf_lut.glsl`),
-        // replaces the old `F * (1 - roughness)` stand-in, with the same
-        // multiple-scattering compensation the light loop applies and the
-        // same debug bit (RLT-REF-008). Karis's 2014 LUT-free fit
+        // replaces the old `F * (1 - roughness)` stand-in. Compensation uses
+        // this lobe's directional albedo A+B and honors DBG_DISABLE_MULTISCATTER
+        // (RLT-REF-008, #7372). Karis's 2014 LUT-free fit
         // (`envBRDFApprox`) was 0.83-1.16 of the exact weights on the A6 sweep.
         // The table bakes the standard Schlick curve, so a material's authored
         // `fresnelPower` reaches the diffuse weight and the light loop but not this
@@ -3339,7 +3339,7 @@ void main() {
         vec2 envAB = envBRDFLut(NdotV, roughness);
         vec3 environmentWeight = F0 * envAB.x + envAB.y;
         if ((dbgFlags & DBG_DISABLE_MULTISCATTER) == 0u) {
-            environmentWeight *= multiScatterEnergyCompensation(F0, NdotV, roughness);
+            environmentWeight *= multiScatterEnergyCompensation(F0, envAB.x + envAB.y);
         }
         // M-LIGHT RLT-IBL-004: specular occlusion of the probe's share
         // (Lagarde and de Rousiers 2014, "Moving Frostbite to PBR", the

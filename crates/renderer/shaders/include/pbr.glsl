@@ -397,10 +397,14 @@ vec2 envBRDFApprox(float NdotV, float roughness) {
 //   - Fdez-Agüera, "A Multiple-Scattering Microfacet Model for Real-Time
 //     Image-Based Lighting" (JCGT 2019) §4.
 //   - Filament documentation §4.7.2 "Energy compensation".
+vec3 multiScatterEnergyCompensation(vec3 F0, float Ess) {
+    return 1.0 + F0 * (1.0 / max(Ess, 1e-3) - 1.0);
+}
+
+// The direct-light lobe retains its fitted directional albedo.
 vec3 multiScatterEnergyCompensation(vec3 F0, float NdotV, float roughness) {
     vec2 ab = envBRDFApprox(NdotV, roughness);
-    float Ess = ab.x + ab.y;
-    return 1.0 + F0 * (1.0 / max(Ess, 1e-3) - 1.0);
+    return multiScatterEnergyCompensation(F0, ab.x + ab.y);
 }
 
 // ── Bounded path-transport BSDF ─────────────────────────────────────
