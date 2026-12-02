@@ -612,6 +612,15 @@ pub fn param2_is_form_id(function_index: u32) -> bool {
     )
 }
 
+/// `GetVATSValue` (FO3 / FNV 408): `param_1` is the query, and `param_2` is a form only for the queries that name
+/// one (xEdit `wbConditionVATSValueParameters`: weapon 0, weapon list 1, target 2, target list 3, critical effect 9,
+/// critical effect list 10). Mirrored by `byroredux_scripting::vats_context::query_param_is_form_id`.
+const GET_VATS_VALUE: u32 = 408;
+
+fn vats_value_param_is_form_id(query: u32) -> bool {
+    matches!(query, 0..=3 | 9 | 10)
+}
+
 /// Rewrite a condition's FormID-bearing fields from plugin-local space into
 /// global load-order space, using the owning plugin's [`FormIdRemap`].
 ///
@@ -647,6 +656,14 @@ pub fn remap_condition_form_ids(cond: &mut Condition, remap: &Option<FormIdRemap
         cond.param_1 = remap.remap(cond.param_1);
     }
     if !is_param_sentinel(cond.param_2) && param2_is_form_id(cond.function_index) {
+        cond.param_2 = remap.remap(cond.param_2);
+    }
+    // 408 is `GetVATSValue` on FO3 / FNV only; Skyrim and later author `IsKiller` (a `param_1` form) there.
+    if cond.function_index == GET_VATS_VALUE
+        && matches!(super::common::current_plugin_game(), None | Some(GameKind::Fallout3NV))
+        && vats_value_param_is_form_id(cond.param_1)
+        && !is_param_sentinel(cond.param_2)
+    {
         cond.param_2 = remap.remap(cond.param_2);
     }
 }
@@ -1083,6 +1100,25 @@ mod tests {
         }
         assert_eq!(remapped(Some(GameKind::Fallout4)), 0x0300_0009, "FO4: an AVIF FormID is remapped");
         assert_eq!(remapped(None), 0x0300_0009, "outside a walk the FormID reading is kept");
+    }
+
+    /// VATS-PERK-002: `GetVATSValue` (FO3 / FNV 408) takes its query in `param_1` and a form in `param_2` only for
+    /// the queries that name one; Skyrim and later author 408 as `IsKiller`, whose `param_2` is untouched.
+    #[test]
+    fn get_vats_value_remaps_param_2_only_for_the_form_queries() {
+        let remapped = |game: Option<GameKind>, query: u32| {
+            let _guard = game.map(super::super::common::PluginGameGuard::new);
+            let mut cond = Condition { function_index: 408, param_1: query, param_2: 5, ..Default::default() };
+            remap_condition_form_ids(&mut cond, &Some(FormIdRemap::regular(3, vec![])));
+            (cond.param_1, cond.param_2)
+        };
+        assert_eq!(remapped(Some(GameKind::Fallout3NV), 0), (0, 0x0300_0005), "Weapon Is names a weapon");
+        assert_eq!(remapped(Some(GameKind::Fallout3NV), 3), (3, 0x0300_0005), "Target In List names a list");
+        assert_eq!(remapped(Some(GameKind::Fallout3NV), 10), (10, 0x0300_0005), "Crit Effect In List names a list");
+        for literal in [4, 5, 6, 7, 15] {
+            assert_eq!(remapped(Some(GameKind::Fallout3NV), literal), (literal, 5), "query {literal}'s parameter is a literal");
+        }
+        assert_eq!(remapped(Some(GameKind::Skyrim), 0), (0, 5), "Skyrim's 408 is IsKiller");
     }
 
     /// #7120: Starfield authors `0xFFFF_FFFE` in every `GetDistance` (fn 1)

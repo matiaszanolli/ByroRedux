@@ -583,6 +583,7 @@ pub fn evaluate_function(
         ConditionFunction::GetQuestRunning => global::get_quest_running(condition, world),
         ConditionFunction::GetGlobalValue => global::get_global_value(condition, world),
         ConditionFunction::GetRandomPercent => global::get_random_percent(world),
+        ConditionFunction::GetVATSValue => crate::vats_context::get_vats_value(condition.param_1, condition.param_2, world),
         ConditionFunction::GetDistance => reference::get_distance(condition, entity, world),
         ConditionFunction::GetRelationshipRank => actor::get_relationship_rank(condition, entity, world),
         ConditionFunction::GetIsGhost => truth(crate::is_ghost(world, entity)),

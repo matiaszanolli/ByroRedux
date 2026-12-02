@@ -144,6 +144,43 @@ fn cond(
     }
 }
 
+/// VATS-PERK-002 — `GetVATSValue` (408) answers the live VATS action's context on FO3 / FNV, is 0 outside
+/// playback, and is not claimed on the games that author 408 as `IsKiller`.
+#[test]
+fn get_vats_value_reads_the_playing_actions_context() {
+    use crate::vats_context::{query, VatsActionContext};
+    use byroredux_plugin::esm::reader::GameKind::{Fallout3NV, Skyrim};
+
+    let mut world = World::new();
+    crate::register(&mut world);
+    world.insert_resource(crate::ScriptGame(Fallout3NV));
+    let subject = world.spawn();
+    let vats = |q: u32, param: u32, value: f32| {
+        cond(408, ComparisonOp::Eq, value, false).with_param_1(q).with_param_2(param)
+    };
+
+    // Outside playback the function is 0 (GECK: "will not return a meaningful value").
+    assert!(evaluate_condition(&vats(query::IS_SUCCESS, 0, 0.0), &world, &ctx(subject)));
+
+    world.insert_resource(VatsActionContext {
+        weapon: 0x434F,
+        success: true,
+        action: 3,
+        targeted_part: Some(29),
+        ..Default::default()
+    });
+    assert!(is_modeled(&world, &vats(query::WEAPON_IS, 0x434F, 1.0)));
+    assert!(evaluate_condition(&vats(query::WEAPON_IS, 0x434F, 1.0), &world, &ctx(subject)));
+    assert!(evaluate_condition(&vats(query::WEAPON_IS, 0x1, 0.0), &world, &ctx(subject)));
+    assert!(evaluate_condition(&vats(query::IS_SUCCESS, 0, 1.0), &world, &ctx(subject)));
+    assert!(evaluate_condition(&vats(query::VATS_ACTION, 3, 1.0), &world, &ctx(subject)));
+    assert!(evaluate_condition(&vats(query::TARGET_PART, 29, 1.0), &world, &ctx(subject)));
+
+    // Skyrim authors 408 as `IsKiller`: unmodeled there, so it passes through rather than running this.
+    world.insert_resource(crate::ScriptGame(Skyrim));
+    assert!(!is_modeled(&world, &vats(query::IS_SUCCESS, 0, 1.0)));
+}
+
 /// #5990 — an index another game reuses for a different function must not run
 /// the catalog row's function there: it is unmodeled (so the fail-closed
 /// consumers decline it) and the fail-open evaluation passes it, exactly like

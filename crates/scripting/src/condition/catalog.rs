@@ -355,6 +355,12 @@ pub enum ConditionFunction {
     /// tab, the attacker (Stonewall, Hit the Deck). FO3 / FNV only: only their weapon decode names
     /// the skill, see [`FOREIGN_INDICES`], and Oblivion's 109 takes no argument.
     IsWeaponSkillType,
+    /// `GetVATSValue(query, parameter) → f32` (VATS-PERK-002): a query against the VATS action being played
+    /// (weapon, target, targeted part, action, distance, success, critical, fatal, ...), for camera-path
+    /// conditions. FO3 / FNV index **408** (Skyrim and later author 408 as `IsKiller`). `param_1` is the query,
+    /// not a form, so the load-order remap leaves it; `param_2` is a form for the queries that name one. Reads
+    /// [`crate::vats_context::VatsActionContext`], 0 without one.
+    GetVATSValue,
     /// `IsInList(form_list) → f32` (#6460): 1.0 when the Run-On actor's base is in `param_1`. FO3 /
     /// FNV index **372**; the ObScript getter's body.
     IsInList,
@@ -624,6 +630,7 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::GetHasNote, indices: &[382], name: "GetHasNote", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsWeaponSkillType, indices: &[109], name: "IsWeaponSkillType", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsInList, indices: &[372], name: "IsInList", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSValue, indices: &[408], name: "GetVATSValue", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetLocked, indices: &[5], name: "GetLocked", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetCurrentTime, indices: &[18], name: "GetCurrentTime", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetInSameCell, indices: &[32], name: "GetInSameCell", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
@@ -747,6 +754,9 @@ const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
     (495, &[GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
     // `GetIsCreatureType` is FO3 / FNV's; Fallout 4, Fallout 76 and Starfield author 438 as `HasKey`.
     (438, &[GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
+    // `GetVATSValue` is FO3 / FNV's; Skyrim, Fallout 4, Fallout 76 and Starfield author 408 as `IsKiller` (each
+    // `wbDefinitions*.pas`).
+    (408, &[GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
 ];
 
 /// Whether CTDA function `index` is a different function in `game` than the
@@ -807,7 +817,7 @@ impl ConditionFunction {
 
     /// Every known (non-[`Unknown`](Self::Unknown)) function — the catalog the
     /// debug console enumerates and resolves names against.
-    pub const CATALOG: [ConditionFunction; 108] = [
+    pub const CATALOG: [ConditionFunction; 109] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -879,6 +889,7 @@ impl ConditionFunction {
         Self::GetHasNote,
         Self::IsWeaponSkillType,
         Self::IsInList,
+        Self::GetVATSValue,
         Self::GetLocked,
         Self::GetCurrentTime,
         Self::GetInSameCell,
@@ -1097,6 +1108,7 @@ mod tests {
             |function: ConditionFunction| ROWS.iter().filter(|&row| row.func == function).count();
         for function in ConditionFunction::CATALOG {
             match function {
+                ConditionFunction::GetVATSValue |
                 ConditionFunction::GetActorValue |
                 ConditionFunction::GetQuestRunning |
                 ConditionFunction::GetGlobalValue |

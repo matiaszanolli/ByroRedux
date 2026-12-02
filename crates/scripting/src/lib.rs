@@ -51,6 +51,7 @@ pub mod menus;
 pub mod alias_collections;
 pub mod followers;
 pub mod form_lists;
+pub mod vats_context;
 pub mod input_layers;
 pub mod actor_base_traits;
 pub mod crime_faction;
