@@ -45,6 +45,7 @@
 //! disambiguation needs the marker's furniture-type resolved and is visually
 //! validated on-device (Phase C), not decodable from the marker alone.
 
+use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 
 use byroredux_core::animation::AnimationPlayer;
@@ -157,7 +158,15 @@ pub(crate) fn pick_nearest_seat<K: Copy + Eq + std::hash::Hash>(
 struct SandboxScratch {
     assignments: Vec<(EntityId, EntityId, GlobalTransform)>,
     seats: Vec<((EntityId, u32), GlobalTransform)>,
+    /// Seconds an actor that found no seat waits before it looks again (#7700), the retry clock
+    /// Eat/Sleep has (#5449). Without it one sandboxer that cannot seat (no chair in reach, every chair
+    /// taken) re-gathered every marker of the loaded set each frame for the life of the cell.
+    retry: FxHashMap<EntityId, f32>,
 }
+
+/// Seconds between seat attempts for a sandboxer that found none: one in-game minute at the default
+/// `time_scale`, the cadence the ambient pass re-evaluates at and the Eat/Sleep retry's own value.
+const SEAT_RETRY_SECS: f32 = 2.0;
 
 /// Gather the world-space seat transform of every furniture marker
 /// matching `accept`, keyed `(furniture entity, marker index)` so a
@@ -273,7 +282,7 @@ pub(crate) fn apply_seat_assignments(
 /// `add_exclusive(Stage::PostUpdate, …)` so it reads this frame's
 /// propagated `GlobalTransform`s; the snapped root propagates to the
 /// skeleton next frame.
-fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScratch) {
+fn sandbox_seat_system_inner(world: &World, dt: f32, scratch: &mut SandboxScratch) {
     // No sit-enter clip → nothing to seat (Skyrim+/Havok games, or the clip
     // wasn't archived). Resolved once per cell into this resource as
     // `(handle, hold_time)` — `hold_time` is the clip duration; parking the
@@ -291,6 +300,11 @@ fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScrat
     // lock-tracker sees no conflict; writes happen in Pass 2 after these
     // read guards drop.
     scratch.assignments.clear();
+    // #7700 — the retry clocks run down once per frame, and an expired one is dropped.
+    scratch.retry.retain(|_, wait| {
+        *wait -= dt;
+        *wait > 0.0
+    });
     // #3354 — the real steady-state early-out. None of the guards above
     // ("no sit clip", "no furniture", "no seats") is "everyone who wants a
     // seat already has one", and `SandboxBehavior` is never removed on
@@ -302,12 +316,20 @@ fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScrat
     // Scoped (not held across the seat gather below) so
     // `collect_marker_seats`' own `Seated`-free guards never nest inside
     // another same-type acquisition.
+    //
+    // #7700 — "wants a seat" is narrower than "unseated": a creature never takes furniture (#5495) and an
+    // actor that has just failed to find one is waiting out its retry clock. Counting either kept the
+    // early-out from ever holding in a cell with a sandboxing creature. `CreatureActor` is taken before
+    // `Seated`, the order the main pass below documents.
     {
+        let creature_q = world.query::<CreatureActor>();
         let seated_q = world.query::<Seated>();
-        let any_unseated = sandbox_q
-            .iter()
-            .any(|(npc, _)| !seated_q.as_ref().is_some_and(|s| s.contains(npc)));
-        if !any_unseated {
+        let any_wants_a_seat = sandbox_q.iter().any(|(npc, _)| {
+            !seated_q.as_ref().is_some_and(|s| s.contains(npc))
+                && !creature_q.as_ref().is_some_and(|c| c.contains(npc))
+                && !scratch.retry.contains_key(&npc)
+        });
+        if !any_wants_a_seat {
             return;
         }
     }
@@ -347,6 +369,9 @@ fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScrat
             if creature_q.as_ref().is_some_and(|c| c.contains(npc)) {
                 continue; // creature — furniture is a humanoid activity
             }
+            if scratch.retry.contains_key(&npc) {
+                continue; // #7700 — failed a moment ago; waits out its clock
+            }
             let Some(npc_g) = gq.get(npc) else {
                 continue;
             };
@@ -358,7 +383,10 @@ fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScrat
                 npc,
                 behavior.near_editor_location,
                 npc_g.translation,
-            ) else { continue };
+            ) else {
+                scratch.retry.insert(npc, SEAT_RETRY_SECS);
+                continue;
+            };
             // #7339 — the seat is taken by a snap (no pathing, v0), so it must also lie within the search radius
             // of where the actor stands: before #7262 the centre WAS the actor, and that bounded the snap. A
             // Near Editor Location sandboxer displaced from its placement waits rather than teleport home.
@@ -406,6 +434,9 @@ fn sandbox_seat_system_inner(world: &World, _dt: f32, scratch: &mut SandboxScrat
                     (seat.translation - npc_g.translation).length(),
                 );
                 scratch.assignments.push((npc, furn_e, seat));
+            } else {
+                // #7700 — nothing free in reach: look again after the clock, not next frame.
+                scratch.retry.insert(npc, SEAT_RETRY_SECS);
             }
         }
     }
@@ -525,6 +556,50 @@ mod tests {
             scratch.seats.is_empty(),
             "a fully-seated world must not rebuild the seat table (#3354)"
         );
+    }
+
+    /// #7700 — a sandboxer that finds no seat looks again after a retry clock, not every frame: the seat
+    /// table is not re-gathered in between, and is again once the clock runs out. The same actor seats the
+    /// moment a seat is in reach.
+    #[test]
+    fn a_sandboxer_that_found_no_seat_waits_out_its_retry_clock() {
+        use byroredux_core::ecs::components::{GlobalTransform, Seated};
+        let world = world_with_one_actor(false);
+        // Too far for the seat (radius 1000): the first attempt fails.
+        let actor = world.query::<SandboxBehavior>().unwrap().iter().next().unwrap().0;
+        world.query_mut::<GlobalTransform>().unwrap().insert(
+            actor,
+            GlobalTransform::new(Vec3::new(5000.0, 0.0, 0.0), Default::default(), 1.0),
+        );
+        let mut scratch = SandboxScratch::default();
+        sandbox_seat_system_inner(&world, 0.1, &mut scratch);
+        assert_eq!(scratch.seats.len(), 1, "the first frame gathers the markers");
+        assert!(scratch.assignments.is_empty());
+
+        scratch.seats.clear();
+        sandbox_seat_system_inner(&world, 0.1, &mut scratch);
+        assert!(scratch.seats.is_empty(), "no re-gather while the actor waits");
+        sandbox_seat_system_inner(&world, SEAT_RETRY_SECS, &mut scratch);
+        assert_eq!(scratch.seats.len(), 1, "the clock ran out: it looks again");
+
+        // A seat comes within reach: the next attempt after the clock seats it.
+        world.query_mut::<GlobalTransform>().unwrap().insert(actor, GlobalTransform::default());
+        sandbox_seat_system_inner(&world, SEAT_RETRY_SECS, &mut scratch);
+        assert!(world.query::<Seated>().is_some_and(|q| q.contains(actor)), "seated once a seat is in reach");
+    }
+
+    /// #7700 — a cell whose only sandboxer is a creature never gathers the markers: a creature does not
+    /// want a seat, so the early-out holds (it could not while creatures counted as unseated).
+    #[test]
+    fn a_creature_alone_never_builds_the_seat_table() {
+        use byroredux_core::ecs::components::CreatureActor;
+        let mut world = world_with_one_actor(false);
+        world.register::<CreatureActor>();
+        let actor = world.query::<SandboxBehavior>().unwrap().iter().next().unwrap().0;
+        world.insert(actor, CreatureActor);
+        let mut scratch = SandboxScratch::default();
+        sandbox_seat_system_inner(&world, 0.1, &mut scratch);
+        assert!(scratch.seats.is_empty(), "a creature is not a reason to rebuild the seat table");
     }
 
     /// #5495 — a creature-marked actor never takes furniture. Creatures
