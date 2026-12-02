@@ -49,6 +49,7 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .writes_resource::<crate::combat::PendingDeathReconciliations>()
             .writes_resource::<InjectedKeyPulse>()
             .writes_resource::<InjectedKeyHold>()
+            .writes_resource::<crate::commands::motion_trace::PlayerMotionTrace>()
             .reads_resource::<byroredux_scripting::PlayerControlState>()
             .reads_resource::<byroredux_physics::PhysicsWorld>()
             .writes_resource::<byroredux_physics::PhysicsWorld>()

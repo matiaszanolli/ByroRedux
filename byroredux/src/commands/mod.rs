@@ -47,6 +47,7 @@ mod depth;
 mod env_health;
 mod gameplay;
 mod hud;
+pub(crate) mod motion_trace;
 mod pack_ambient;
 mod perk;
 mod vats;
@@ -214,6 +215,7 @@ pub(crate) fn build_command_registry() -> CommandRegistry {
     registry.register(InputHoldCommand);
     registry.register(InputLookCommand);
     registry.register(PlayerStatusCommand);
+    registry.register(motion_trace::PlayerMotionTraceCommand);
     registry.register(PlayerViewCommand);
     registry.register(PlayerBodyCommand);
     registry.register(InvAddCommand);

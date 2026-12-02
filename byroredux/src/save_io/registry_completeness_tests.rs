@@ -1003,6 +1003,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("IdleClipCatalog", "process-lifetime IDLE FormID -> animation handle mapping, populated once and read-only afterward — same posture as AnimationClipRegistry"),
         ("InjectedKeyPulse", "one-frame debug/smoke input ingress drained by refresh_action_state; never canonical gameplay state"),
         ("InjectedKeyHold", "bounded debug/smoke input ingress drained by refresh_action_state; never canonical gameplay state"),
+        ("PlayerMotionTrace", "bounded session-local debug samples of controller input and capsule response"),
         ("InputState", "live keyboard/mouse state for the fly camera, inherently process-session-local"),
         ("InventoryCatalog", "read-only item presentation metadata rebuilt from the resolved plugin index on every content load"),
         ("InteractionCandidateScratch", "per-frame scratch buffer for collect_candidates's take/restore reuse pattern (#3059) — capacity-only persistence, no gameplay state"),

@@ -31,6 +31,29 @@ with the default 180-second timeout. Oblivion uses the loader-selected start
 in `TempleMothCatacombs02`. The spawn probe reported `no-floor` at the P0
 `AbandonedMine` door pose, and the capsule fell when released there.
 
+## Pre-tick capsule response
+
+Measured from `ff7f41167` with the Phase 1 trace instrumentation applied.
+Each hold uses the same action binding as ordinary input. The trace compares
+the corrected horizontal capsule displacement to the controller's request
+on the step that consumes the input. It counts the first completed step as
+one and uses the projection along the requested direction to detect 90% of
+the target speed. The measured frame and controller durations were equal
+on every step that first reached 90% in this sample.
+
+| Game | Holds reaching 90% | Steps, p95 / max | Elapsed controller ms, p95 / max |
+|---|---:|---:|---:|
+| New Vegas | 12 / 12 | 1 / 1 | 27.247 / 27.247 |
+| Fallout 3 | 2 / 2 | 1 / 1 | 23.967 / 23.967 |
+| Fallout 4 | 2 / 2 | 1 / 1 | 27.036 / 27.036 |
+| Oblivion | 2 / 2 | 1 / 1 | 22.551 / 22.551 |
+| Skyrim SE | 2 / 2 | 1 / 1 | 25.226 / 25.226 |
+
+`mot-locomotion.sh` keeps the step traces and writes the per-hold results and
+nearest-rank p95 to `results.json`. These figures cover short lateral holds
+on the named fixtures. Presented-pose response still needs a paired run
+with the same playback state and no input change.
+
 ## S7 regression baseline
 
 The simulated-time route follows the interior, door round trip, and exterior
@@ -65,8 +88,8 @@ that X coordinate in the tick-driven route.
 The census measures clip displacement and contact candidates. It does not
 include live foot slip, which requires the Phase 1 reference windows with
 sampled skeletons and capsule transforms. The held-frame route gives capsule
-movement and ground state. Input response and S1/S9 determinism require the
-tick stream, presented pose comparison, and replay driver in Phase 1.
+movement, ground state and pre-tick capsule response. The presented-pose
+comparison and S1/S9 determinism require the Phase 1 replay driver.
 Switch discontinuity and body turn rate need the Phase 2 poses. Limited-tick
 share, warp error, pose distortion, and body offset need the Phase 3 layers.
 Ground height error, swing penetration, and stair smoothness need Phase 4

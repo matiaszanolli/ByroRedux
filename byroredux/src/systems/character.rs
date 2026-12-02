@@ -265,6 +265,7 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
     // #2886 — the clamp value lives on `CharacterController` so the preset's
     // own invariant test can state the terminal-velocity bound in velocity
     // units instead of comparing against a bare acceleration.
+    let frame_seconds = dt;
     let dt = dt.min(byroredux_physics::CharacterController::MAX_FRAME_DT);
     let mode = world
         .try_resource::<PlayerMode>()
@@ -775,6 +776,17 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
     // — the EntityId-keyed helper does the actual lookup. (`body_handle`
     // itself is consumed by the grounded support probe above, #2857.)
     byroredux_physics::set_kinematic_translation(world, player_entity, new_pos);
+    if let Some(mut trace) = world.try_resource_mut::<crate::commands::motion_trace::PlayerMotionTrace>() {
+        trace.record(|| crate::commands::motion_trace::CapsuleMotionStep {
+            frame_seconds,
+            step_seconds: dt,
+            before_bu: current_pos.to_array(),
+            after_bu: new_pos.to_array(),
+            requested_xz_bu: [horizontal_translation.x, horizontal_translation.z],
+            grounded,
+            swimming: swim.is_some(),
+        });
+    }
 }
 
 /// P3 player body — third-person camera boom length behind the head, in BU.

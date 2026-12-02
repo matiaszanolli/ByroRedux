@@ -172,6 +172,7 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     world.insert_resource(ActionState::default());
     world.insert_resource(InjectedKeyPulse::default());
     world.insert_resource(InjectedKeyHold::default());
+    world.insert_resource(crate::commands::motion_trace::PlayerMotionTrace::default());
     world.insert_resource(InteractionState::default());
     world.insert_resource(InteractionTrace::default());
     // #3059 — reused per-frame scratch for `collect_candidates`'s

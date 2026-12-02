@@ -142,8 +142,13 @@ The [baseline report](locomotion-baseline.md) records the measurements from
 the current per-frame engine. Run `docs/smoke-tests/mot-locomotion.sh <game>`
 to repeat the player leg. It uses the named start from the baseline report,
 samples `player.status` before and after two opposing 24-frame holds,
-and saves the samples and build revision in `results.json`. This is a
-wall-clock rendering baseline with frame-counted input. Phase-exit reports
+and saves the samples and build revision in `results.json`. The Phase 1
+baseline instrument `player.motion.trace` records the controller's requested
+horizontal displacement, the capsule positions before and after collision,
+and both frame and controller durations. The driver reports when motion
+first reaches 90% of the requested speed along the requested heading on the
+dry route. This is a live rendering baseline with frame-counted input.
+Phase-exit reports
 go under `docs/audits/` as `MOT_phase<N>_<commit>.json`, with aggregate metrics
 and reproducible route metadata. Shipped clip keys and motion curves stay in
 the user's installation.

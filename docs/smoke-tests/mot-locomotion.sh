@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MOT Phase 0. Sample the current player's capsule during a short live route.
+# MOT pre-tick baseline. Sample the player capsule during a short live route.
 # Usage: mot-locomotion.sh [fnv|fo3|oblivion|skyrim_se|fo4] [repetitions]
 # The route uses the fixtures below. The holds count rendered frames;
 # Phase 1 will replace that input surface for the simulated-time S7 check.
@@ -37,6 +37,7 @@ fi
 root="$SMOKE_ROOT_DIR"
 port="${BYRO_DEBUG_PORT:-19793}"
 limit="${BYROREDUX_SMOKE_TIMEOUT:-180}"
+held_frames=24
 if [[ ! "$limit" =~ ^[1-9][0-9]*$ ]]; then
     echo 'smoke[mot-locomotion]: timeout must be a positive number of seconds' >&2
     exit 2
@@ -105,10 +106,11 @@ for ((run = 1; run <= runs; run++)); do
     grep -Fq 'player.view: ThirdPerson' "$leg/start.log" || fail 'could not switch to third person'
     poll_status "$leg/before.log" 'grounded=true'
     for action in right left; do
-        debug_command "input.hold $action 24" "$leg/$action.input" || fail "could not inject $action"
-        grep -Fq 'for 24 frames' "$leg/$action.input" || fail "hold $action was refused"
+        debug_command "player.motion.trace $action $held_frames" "$leg/$action.input" || fail "could not inject $action"
+        grep -Fq "for $held_frames frames" "$leg/$action.input" || fail "hold $action was refused"
         poll_status "$leg/$action.active" 'input_hold_frames_remaining=[1-9][0-9]*'
         poll_status "$leg/$action.log" 'input_hold_frames_remaining=0'
+        debug_command 'player.motion.trace' "$leg/$action.trace" || fail "could not read the $action trace"
     done
     debug_command 'player.body' "$leg/body.log" || fail 'could not inspect the player body'
     debug_command 'engine.quit' "$leg/quit.log" || true
@@ -116,15 +118,55 @@ for ((run = 1; run <= runs; run++)); do
     engine_pid=""
 done
 
-python3 - "$out" "$revision" "$source_dirty" "$SMOKE_GAME" "$cell" "$runs" <<'PY'
+python3 - "$out" "$revision" "$source_dirty" "$SMOKE_GAME" "$cell" "$runs" "$held_frames" <<'PY'
 import json
 import re
 import sys
-from math import dist, isfinite
+from math import ceil, dist, isfinite
 from pathlib import Path
 
-directory, revision, source_dirty, game, cell, runs = sys.argv[1:]
+directory, revision, source_dirty, game, cell, runs, held_frames = sys.argv[1:]
 directory = Path(directory)
+held_frames = int(held_frames)
+
+def capsule_response(path, expected_steps):
+    for line in path.read_text().splitlines():
+        payload = line.removeprefix("byro> ")
+        if payload.startswith('"{'):
+            payload = json.loads(payload)
+        if payload.startswith("{"):
+            trace = json.loads(payload)
+            break
+    else:
+        sys.exit(f"missing capsule trace in {path}")
+    steps = trace["steps"]
+    if trace["requested_steps"] != expected_steps or len(steps) != expected_steps:
+        sys.exit(f"expected {expected_steps} controller steps in {path}, got {len(steps)}")
+
+    frame_seconds = step_seconds = 0.0
+    reached = None
+    for index, step in enumerate(steps, 1):
+        x, z = step["requested_xz_bu"]
+        x0, _, z0 = step["before_bu"]
+        x1, _, z1 = step["after_bu"]
+        frame_dt, step_dt = step["frame_seconds"], step["step_seconds"]
+        values = (x, z, x0, z0, x1, z1, frame_dt, step_dt)
+        if not all(isinstance(value, (int, float)) and isfinite(value) for value in values):
+            sys.exit(f"non-finite capsule trace at step {index} in {path}")
+        request_squared = x * x + z * z
+        if request_squared == 0.0 or step["swimming"] or not 0.0 < step_dt <= frame_dt:
+            sys.exit(f"no valid dry movement request at step {index} in {path}")
+        frame_seconds += frame_dt
+        step_seconds += step_dt
+        # Project the actual displacement onto the request's direction. Both
+        # speeds would use the same controller dt, which cancels in this ratio.
+        progress = ((x1 - x0) * x + (z1 - z0) * z) / request_squared
+        if reached is None and progress >= 0.9:
+            reached = {"steps_to_90_percent": index,
+                       "frame_ms_to_90_percent": round(1000 * frame_seconds, 3),
+                       "controller_ms_to_90_percent": round(1000 * step_seconds, 3)}
+    return reached
+
 samples = []
 for run in range(1, int(runs) + 1):
     leg = directory / f"run-{run}"
@@ -145,17 +187,28 @@ for run in range(1, int(runs) + 1):
     samples.append({"run": run, "poses": poses,
                     "right_bu": round(horizontal("before", "right"), 2),
                     "left_bu": round(horizontal("right", "left"), 2),
-                    "return_error_bu": round(horizontal("before", "left"), 2)})
+                    "return_error_bu": round(horizontal("before", "left"), 2),
+                    "capsule_response": {action: capsule_response(leg / f"{action}.trace", held_frames)
+                                         for action in ("right", "left")}})
+
+hold_responses = [response for sample in samples for response in sample["capsule_response"].values()
+                  if response is not None]
+response_summary = {"holds": 2 * len(samples), "reached_90_percent": len(hold_responses)}
+for field in ("steps_to_90_percent", "frame_ms_to_90_percent", "controller_ms_to_90_percent"):
+    measures = sorted(response[field] for response in hold_responses)
+    response_summary[field] = (None if not measures else
+                               {"p95": measures[ceil(0.95 * len(measures)) - 1], "max": measures[-1]})
 
 report = {"revision": revision, "engine_sources_dirty": source_dirty == "true",
           "game": game, "cell": cell, "clock": "frame-counted-live",
-          "held_frames_per_leg": 24, "samples": samples,
+          "held_frames_per_leg": held_frames, "samples": samples,
+          "capsule_response_summary": response_summary,
           "unavailable_metrics": [
               "planted-foot slip", "limited-tick share", "switch discontinuity",
               "foot height error", "swing penetration", "stair smoothness",
               "warping error", "pose distortion", "body offset", "facing turn rate",
               "body tilt error", "body penetration", "lean from level", "steepest ground held",
-              "anchor error", "input response", "disposition coverage", "derived-record coverage",
+              "anchor error", "presented-pose response", "disposition coverage", "derived-record coverage",
               "pose cost", "determinism",
           ]}
 (directory / "results.json").write_text(json.dumps(report, indent=2) + "\n")
