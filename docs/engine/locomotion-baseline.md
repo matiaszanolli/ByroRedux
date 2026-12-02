@@ -51,8 +51,31 @@ on every step that first reached 90% in this sample.
 
 `mot-locomotion.sh` keeps the step traces and writes the per-hold results and
 nearest-rank p95 to `results.json`. These figures cover short lateral holds
-on the named fixtures. Presented-pose response still needs a paired run
-with the same playback state and no input change.
+on the named fixtures.
+
+## Pre-tick presented-pose response
+
+Measured from `9052b858b` with the paired pose probe applied. For each pair,
+the probe resets standing playback and presents the starting pose. It then
+compares 24 idle frames with 24 frames of right strafe at 1/60 s per frame.
+The measurement uses the largest change in bone origin relative to the
+capsule among joints present in every raster frame of both trials. Each
+pair matched its starting pose within 0.001 BU.
+
+| Game | Pairs | Joints compared / observed | First frame above 1 BU | Maximum delta (BU) |
+|---|---:|---:|---:|---:|
+| New Vegas | 5 | 56 / 56 | 7 (116.7 ms) | 35.220 |
+| Fallout 3 | 5 | 56 / 56 | 7 (116.7 ms) | 28.326 |
+| Fallout 4 | 5 | 92 / 92 | Beyond the 24-frame trial | 0.000006 |
+| Oblivion | 5 | 53 / 56 | 7 (116.7 ms) | 41.452 |
+| Skyrim SE | 5 | 64 / 64 | 7 (116.7 ms) | 44.124 |
+
+The table uses 1 BU to report response consistently. The acceptance
+threshold still needs the owner's decision under §8.1. The Fallout 4
+fixture reported `anim=none` on the third-person body. Oblivion's draw set
+changed during the strafe, so the comparison used the 53 joints that were
+visible throughout. `mot-locomotion.sh <game> <repetitions> --pose` retains
+the pair traces and reports the full per-frame curves in `results.json`.
 
 ## S7 regression baseline
 
@@ -88,8 +111,9 @@ that X coordinate in the tick-driven route.
 The census measures clip displacement and contact candidates. It does not
 include live foot slip, which requires the Phase 1 reference windows with
 sampled skeletons and capsule transforms. The held-frame route gives capsule
-movement, ground state and pre-tick capsule response. The presented-pose
-comparison and S1/S9 determinism require the Phase 1 replay driver.
+movement, ground state and pre-tick capsule response. The paired route adds
+pre-tick presented-pose response. The corresponding fixed-tick comparison
+and S1/S9 determinism require the Phase 1 replay driver.
 Switch discontinuity and body turn rate need the Phase 2 poses. Limited-tick
 share, warp error, pose distortion, and body offset need the Phase 3 layers.
 Ground height error, swing penetration, and stair smoothness need Phase 4

@@ -148,6 +148,16 @@ horizontal displacement, the capsule positions before and after collision,
 and both frame and controller durations. The driver reports when motion
 first reaches 90% of the requested speed along the requested heading on the
 dry route. This is a live rendering baseline with frame-counted input.
+`mot-locomotion.sh <game> <repetitions> --pose` pairs an idle trial with a
+right-strafe trial from the same standing pose. Each probe presents a
+common starting frame, then advances the current per-frame scheduler once
+per draw at a diagnostic 1/60 s. The reported distance is the largest
+separation between matching skinned bone origins submitted for raster
+draw, with the capsule translation removed. The comparison uses joints
+present in every frame of both trials and also reports the total observed
+joint count. Differing starting poses and frames that fail to present
+invalidate the pair. The curves give the pre-tick values for choosing the
+PRD threshold.
 Phase-exit reports
 go under `docs/audits/` as `MOT_phase<N>_<commit>.json`, with aggregate metrics
 and reproducible route metadata. Shipped clip keys and motion curves stay in

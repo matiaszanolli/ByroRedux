@@ -921,6 +921,9 @@ impl App {
             match draw_result {
                 Ok(needs_recreate) => {
                     if !needs_recreate && ctx.frame_counter != frame_before_draw {
+                        crate::commands::pose_probe::frame_presented(
+                            &self.world, &self.draw_commands, &self.bone_world,
+                        );
                         self.loading_screen.frame_presented(
                             !ctx.mesh_registry.is_geometry_dirty()
                                 && ctx.texture_registry.pending_dds_upload_count() == 0,

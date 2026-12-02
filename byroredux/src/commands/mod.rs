@@ -48,6 +48,7 @@ mod env_health;
 mod gameplay;
 mod hud;
 pub(crate) mod motion_trace;
+pub(crate) mod pose_probe;
 mod pack_ambient;
 mod perk;
 mod vats;

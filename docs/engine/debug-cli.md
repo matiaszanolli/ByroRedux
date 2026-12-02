@@ -466,6 +466,7 @@ input.hold <action> <frames> → inject a bounded multi-frame input hold
 input.look <yaw> <pitch>    → inject a camera-look delta
 player.status               → report player mode, pose, and control state
 player.motion.trace [<action> <frames>] → trace a 1–120 frame input hold, or return the latest JSON trace
+player.motion.trace pose [<idle|right|left|forward|backward> <frames>] → capture or read a paired-pose trial
 player.view [first|third]   → show or switch the player camera view (V key)
 player.body                 → report the assembled player body (root, meshes, view, equipment parts)
 inventory.status            → report the player's live inventory/equipment state

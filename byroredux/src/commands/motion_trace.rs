@@ -4,8 +4,12 @@ use byroredux_core::console::{CommandOutput, ConsoleCommand};
 use byroredux_core::ecs::{Resource, World};
 use serde::Serialize;
 
+use super::pose_probe::{MAX_POSE_FRAMES, PoseProbe};
+
 const MAX_STEPS: u32 = 120;
 const USAGE: &str = "usage: player.motion.trace [<action> <1..120 frames>]";
+const POSE_USAGE: &str =
+    "usage: player.motion.trace pose <idle|right|left|forward|backward> <1..24 frames>";
 
 #[derive(Serialize)]
 pub(crate) struct CapsuleMotionStep {
@@ -22,16 +26,58 @@ pub(crate) struct CapsuleMotionStep {
 pub(crate) struct PlayerMotionTrace {
     requested_steps: usize,
     steps: Vec<CapsuleMotionStep>,
+    #[serde(skip)]
+    pub(super) pose: Option<PoseProbe>,
 }
 
 impl Resource for PlayerMotionTrace {}
 
 impl PlayerMotionTrace {
     pub(crate) fn record(&mut self, make_step: impl FnOnce() -> CapsuleMotionStep) {
-        if self.steps.len() < self.requested_steps {
-            self.steps.push(make_step());
+        let capture_capsule = self.steps.len() < self.requested_steps;
+        let pose = self.pose.as_mut().filter(|pose| pose.awaiting_frame());
+        if capture_capsule || pose.is_some() {
+            let step = make_step();
+            if let Some(pose) = pose {
+                pose.controller_step(
+                    step.grounded,
+                    step.swimming,
+                    step.requested_xz_bu != [0.0; 2],
+                );
+            }
+            if capture_capsule {
+                self.steps.push(step);
+            }
         }
     }
+}
+
+fn pose_command(world: &World, mut words: std::str::SplitWhitespace<'_>) -> CommandOutput {
+    let Some(mut trace) = world.try_resource_mut::<PlayerMotionTrace>() else {
+        return CommandOutput::error("player.motion.trace: unavailable");
+    };
+    let Some(action) = words.next() else {
+        return match serde_json::to_string(&trace.pose) {
+            Ok(json) => CommandOutput::line(json),
+            Err(error) => CommandOutput::error(error.to_string()),
+        };
+    };
+    let frames = words.next().and_then(|word| word.parse::<u32>().ok());
+    let Some(frames) = frames.filter(|frames| (1..=MAX_POSE_FRAMES).contains(frames)) else {
+        return CommandOutput::error(POSE_USAGE);
+    };
+    if !matches!(action, "idle" | "right" | "left" | "forward" | "backward")
+        || words.next().is_some()
+    {
+        return CommandOutput::error(POSE_USAGE);
+    }
+    if trace.pose.as_ref().is_some_and(PoseProbe::recording) {
+        return CommandOutput::error("player.motion.trace: a pose trial is already recording");
+    }
+    trace.pose = Some(PoseProbe::new(action, frames));
+    CommandOutput::line(format!(
+        "player.motion.trace: queued pose {action} for {frames} frames"
+    ))
 }
 
 pub(crate) struct PlayerMotionTraceCommand;
@@ -56,6 +102,9 @@ impl ConsoleCommand for PlayerMotionTraceCommand {
                 Err(error) => CommandOutput::line(format!("player.motion.trace: {error}")),
             };
         };
+        if action == "pose" {
+            return pose_command(world, words);
+        }
         let Some(frames) = words.next().and_then(|word| word.parse::<u32>().ok()) else {
             return CommandOutput::line(USAGE);
         };

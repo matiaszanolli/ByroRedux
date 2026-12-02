@@ -85,6 +85,25 @@ pub(crate) fn quit_waits_for_a_queued_save(world: &byroredux_core::ecs::World) -
 impl byroredux_core::ecs::Resource for GracefulExitRequested {}
 
 impl App {
+    fn gameplay_frame_clock(&self, dt: f32, held_simulation_frozen: bool) -> (f32, bool) {
+        // #6350 — VATS freezes the world while the overlay keeps advancing.
+        let scale = self
+            .world
+            .try_resource::<crate::components::VatsState>()
+            .map_or(1.0, |vats| vats.world_time_scale());
+        let vats_dt = if scale < 1.0 { dt } else { 0.0 };
+        world_resource_set::<crate::components::VatsClock>(&self.world, |clock| clock.0 = vats_dt);
+        let paused = held_simulation_frozen
+            || crate::menu_stack::simulation_paused(&self.world, self.cover_holds_game());
+        let dt = dt * scale;
+        let dt = if !paused && dt > 0.0 {
+            crate::commands::pose_probe::prepare_frame(&self.world).unwrap_or(dt)
+        } else {
+            dt
+        };
+        (dt, paused)
+    }
+
     /// Shared orderly shutdown for both the OS close button and the native
     /// pause menu's Quit action.
     pub(crate) fn shutdown(&mut self, event_loop: &ActiveEventLoop) {
@@ -801,26 +820,7 @@ impl ApplicationHandler for App {
         };
         self.last_frame = now;
 
-        // #6350 — VATS freeze. While any VATS mode is active the world
-        // runs at a 0.0 time scale (FO3/FNV freeze solid), on the exact
-        // axis the loading cover already pins dt to 0.0 on — the dt=0
-        // audit (every divide guarded, every integrator early-returns)
-        // is documented on `VatsState::world_time_scale`. `VatsClock`
-        // carries the UN-scaled dt so the overlay and camera keep
-        // animating (the LoadingCoverClock pattern).
-        let vats_scale = self
-            .world
-            .try_resource::<crate::components::VatsState>()
-            .map_or(1.0, |vats| vats.world_time_scale());
-        let unscaled_dt = dt;
-        let dt = dt * vats_scale;
-        let vats_dt = if vats_scale < 1.0 { unscaled_dt } else { 0.0 };
-        world_resource_set::<crate::components::VatsClock>(&self.world, |r| r.0 = vats_dt);
-
-        // M48 GUI-REG-010 — the open registry menus' PauseGame flags, whatever
-        // their surface (a native page, a movie, a MenuXml document).
-        let simulation_paused = held_simulation_frozen
-            || crate::menu_stack::simulation_paused(&self.world, self.cover_holds_game());
+        let (dt, simulation_paused) = self.gameplay_frame_clock(dt, held_simulation_frozen);
 
         // Update time resources.
         world_resource_set::<DeltaTime>(&self.world, |r| r.0 = dt);
