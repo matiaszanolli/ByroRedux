@@ -179,8 +179,8 @@ struct EatSleepActor {
     global: Option<Vec3>,
     /// Local rotation (the authoritative pose on a propagation root).
     rotation: Quat,
-    /// Authored walk speed, if the actor carries one.
-    walk_speed: Option<f32>,
+    /// Walk speed: the authored `WalkSpeed`, or the engine default (resolved at the gather, #7702).
+    walk_speed: f32,
 }
 
 /// Eat/Sleep system factory: captures the persistent [`EatSleepScratch`]
@@ -219,7 +219,7 @@ fn eat_sleep_system_inner(world: &World, dt: f32, scratch: &mut EatSleepScratch)
                     destination: None,
                     global: None,
                     rotation: Quat::IDENTITY,
-                    walk_speed: None,
+                    walk_speed: crate::systems::locomotion::LOCOMOTION_WALK_SPEED,
                 });
             }
         }
@@ -236,7 +236,7 @@ fn eat_sleep_system_inner(world: &World, dt: f32, scratch: &mut EatSleepScratch)
                     destination: None,
                     global: None,
                     rotation: Quat::IDENTITY,
-                    walk_speed: None,
+                    walk_speed: crate::systems::locomotion::LOCOMOTION_WALK_SPEED,
                 });
             }
         }
@@ -291,10 +291,7 @@ fn eat_sleep_system_inner(world: &World, dt: f32, scratch: &mut EatSleepScratch)
                 .as_ref()
                 .and_then(|q| q.get(actor.npc))
                 .map(|transform| transform.translation);
-            actor.walk_speed = speed_q
-                .as_ref()
-                .and_then(|q| q.get(actor.npc))
-                .map(|speed| speed.0);
+            actor.walk_speed = crate::components::WalkSpeed::or_default(speed_q.as_ref().and_then(|q| q.get(actor.npc)));
             actor.rotation = transform_q
                 .as_ref()
                 .and_then(|q| q.get(actor.npc))
@@ -366,8 +363,7 @@ fn eat_sleep_system_inner(world: &World, dt: f32, scratch: &mut EatSleepScratch)
             // step every frame and the diner never reached its marker.
             // Same write shape as travel/wander's pass 2.
             // VATS-LIMB-006 - crippled legs shorten the stride (INC7-3).
-            let speed = walk_speed.unwrap_or(crate::systems::locomotion::LOCOMOTION_WALK_SPEED)
-                * crate::limbs::locomotion_mult(world, npc);
+            let speed = walk_speed * crate::limbs::locomotion_mult(world, npc);
             // #5452 — routed along the cached NAVM path like Travel (which
             // also lines `destination.y` up with the ground contract), and
             // the step's `blocked` flag feeds the stuck clock. #5371 —

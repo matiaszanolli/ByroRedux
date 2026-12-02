@@ -95,7 +95,7 @@ pub(crate) fn locomotion_mult(world: &World, actor: EntityId) -> f32 {
 /// multiplier, and find, eat/sleep, force-greet and the conversation approach did not (INC7-3); they
 /// go through this. Takes no guard across the two reads.
 pub(crate) fn actor_walk_speed(world: &World, actor: EntityId) -> f32 {
-    let base = world.get::<crate::components::WalkSpeed>(actor).map_or(crate::systems::locomotion::LOCOMOTION_WALK_SPEED, |speed| speed.0);
+    let base = crate::components::WalkSpeed::or_default(world.get::<crate::components::WalkSpeed>(actor).as_deref());
     base * locomotion_mult(world, actor)
 }
 

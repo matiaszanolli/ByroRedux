@@ -484,6 +484,15 @@ mod stuck_tests {
                 "{name}.rs hand-rolls the walk-speed fallback chain — use \
                  WalkSpeed::or_default (#5587)"
             );
+            // #7702 — the fallback has other spellings than `.map(|s| s.0)`: a `map_or` / `unwrap_or` over
+            // `LOCOMOTION_WALK_SPEED` is the same hand-rolled chain.
+            for (n, line) in src.lines().enumerate() {
+                assert!(
+                    !(line.contains("LOCOMOTION_WALK_SPEED") && (line.contains("map_or(") || line.contains("unwrap_or("))),
+                    "{name}.rs:{} hand-rolls the walk-speed fallback — use WalkSpeed::or_default (#7702)",
+                    n + 1
+                );
+            }
             // A 64.0 that is not a repath threshold (eat_sleep's
             // ARRIVE_RADIUS) is a different fact and stays.
             assert!(
@@ -492,6 +501,14 @@ mod stuck_tests {
                  follow.rs::FOLLOW_REPATH_THRESHOLD (#5587)"
             );
         }
+        // #7702 — the shared speed read: the seat approach of a Travel package walked at the bare `WalkSpeed`.
+        let travel = std::fs::read_to_string(format!("{}/src/systems/travel.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert!(travel.contains("limbs::actor_walk_speed("), "travel.rs must walk its seat approach at `limbs::actor_walk_speed` (crippled legs, #7702)");
+        let limbs = std::fs::read_to_string(format!("{}/src/limbs.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert!(
+            limbs.lines().all(|l| !(l.contains("LOCOMOTION_WALK_SPEED") && l.contains("map_or(")) || l.trim_start().starts_with("//")),
+            "limbs.rs hand-rolls the walk-speed fallback — use WalkSpeed::or_default (#7702)"
+        );
         // The shared homes themselves exist and keep their values.
         assert_eq!(super::AI_PACKAGE_DEFAULT_RADIUS, 512.0);
         assert_eq!(super::LOCOMOTION_WALK_SPEED, 100.0);

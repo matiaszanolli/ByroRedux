@@ -659,7 +659,8 @@ fn seat_arrived_travelers(world: &World, dt: f32, seats: &mut super::eat_sleep::
                 let Some((current, rotation)) = world.get::<Transform>(actor).map(|t| (t.translation, t.rotation)) else {
                     continue;
                 };
-                let speed = world.get::<crate::components::WalkSpeed>(actor).map_or(super::locomotion::LOCOMOTION_WALK_SPEED, |s| s.0);
+                // #7702 — the shared speed: `WalkSpeed` (or the default) times the crippled-leg multiplier.
+                let speed = crate::limbs::actor_walk_speed(world, actor);
                 let step = super::navmesh_path::cached_walk_step(world, actor, current, rotation, marker, 0.0, dt, speed);
                 super::navmesh_path::apply_walk_step(world, [(actor, step.position, step.rotation)]);
             }
