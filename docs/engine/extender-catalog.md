@@ -236,11 +236,11 @@ conservative choice: mods read 0 as "no extender", never as a newer one.
 **At run time** (Skyrim and Fallout 4 sessions):
 
 - The VM serves `SKSE` and `F4SE` as engine static classes (`fragment/vm/natives/extender_probes.rs`).
-- The caller's mod is the source the running body's script resolves from: a mod root's loose scripts or a script
-  archive (`ScriptProvider::source_of`). Its call set is every script that source owns: those it ships that no
-  higher-priority source overrides (LMC-ID-012).
-- `ExtenderProbes` computes a source's answer on its first probe, with the preflight's resolution
-  (`pex_catalog_calls`), and keeps it for the session.
+- The caller belongs to the mod root that supplies the running script. The root's call set includes its winning
+  loose and archived scripts. An archive mounted outside the profile has its own call set (LMC-ID-012).
+- `ExtenderProbes` computes the mod's answer on its first probe and caches it for the session. Preflight scans the
+  same winning scripts from enabled roots and uses the same `pex_catalog_calls` resolver (#7620).
+- Saved script state and mod events use the principal of the supplying loose tier or archive.
 - A script no source holds answers absent.
 - `GetScriptVersionRelease()` is no native: SKSE.psc and F4SE.psc return a constant compiled into the installed script
   (75 and 33 at the pinned commits), which mods compare with `GetVersionRelease()` to catch a mismatch. The engine owns

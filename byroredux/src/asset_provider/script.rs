@@ -1,9 +1,12 @@
 use super::*;
 use byroredux_sdk::identity::PrincipalId;
+use std::path::{Path, PathBuf};
 
 struct ScriptArchive {
     archive: Archive,
     principal: PrincipalId,
+    root: Option<PathBuf>,
+    loose: bool,
 }
 
 pub(crate) struct ResolvedPex {
@@ -121,7 +124,7 @@ impl ScriptProvider {
     pub(crate) fn resolve_pex(&self, script_name: &str) -> Option<ResolvedPex> {
         let name = pex_archive_path(script_name);
         // #4658 — a present-but-corrupt `.pex` is named, not silently missed.
-        self.archives.iter().find_map(|source| {
+        self.script_candidates(&name).find_map(|(_, source)| {
             source
                 .archive
                 .extract_or_warn(&name)
@@ -136,40 +139,80 @@ impl ScriptProvider {
         self.archives.iter().map(|source| &source.principal)
     }
 
-    /// LMC-SCR-010 — the source (by index, in [`Self::resolve_pex`]'s order) a script resolves to.
-    pub(crate) fn source_of(&self, script_name: &str) -> Option<usize> {
-        let name = pex_archive_path(script_name);
-        self.archives.iter().position(|source| source.archive.contains(&name))
+    fn script_candidates<'a>(&'a self, key: &'a str) -> impl Iterator<Item = (usize, &'a ScriptArchive)> {
+        self.archives.iter().enumerate().filter(move |(_, source)| source.archive.contains(key))
     }
 
-    /// LMC-SCR-010 — every compiled script one source owns: those it ships that resolve from it, not from a
-    /// higher-priority source overriding them (LMC-ID-012).
-    pub(crate) fn source_scripts(&self, index: usize) -> Vec<Vec<u8>> {
-        let Some(source) = self.archives.get(index) else {
-            return Vec::new();
-        };
-        source
-            .archive
-            .all_paths()
-            .into_iter()
-            .filter(|path| {
-                let lower = path.replace('/', "\\").to_ascii_lowercase();
-                lower.starts_with("scripts\\") && lower.ends_with(".pex") && self.source_of(&lower) == Some(index)
+    /// The winning tier. A readable higher-priority copy shadows lower tiers. If extraction fails,
+    /// resolve an overlapping key in the same order as `resolve_pex`.
+    pub(crate) fn source_of(&self, script_name: &str) -> Option<usize> {
+        let name = pex_archive_path(script_name);
+        let mut candidates = self.script_candidates(&name).peekable();
+        let (first, source) = candidates.next()?;
+        if candidates.peek().is_none() || source.archive.extract_or_warn(&name).is_some() {
+            return Some(first);
+        }
+        candidates.find_map(|(index, source)| source.archive.extract_or_warn(&name).map(|_| index))
+    }
+
+    /// The mod whose probe answer the running script uses. A root groups its loose tier and all of
+    /// its mounted archives. An explicitly mounted archive outside the profile is its own group.
+    fn probe_source_of(&self, script_name: &str) -> Option<usize> {
+        let source = self.source_of(script_name)?;
+        Some(self.archives[source].root.as_deref().and_then(|root| self.root_source(root)).unwrap_or(source))
+    }
+
+    fn root_source(&self, root: &Path) -> Option<usize> {
+        self.archives.iter().position(|source| source.root.as_deref() == Some(root))
+    }
+
+    /// Winning compiled scripts in a probe group, for both the VM and preflight.
+    fn group_script_paths(&self, index: usize) -> impl Iterator<Item = (&ScriptArchive, &str)> {
+        let root = self.archives.get(index).and_then(|source| source.root.as_ref());
+        self.archives
+            .iter()
+            .enumerate()
+            .filter(move |(tier, source)| *tier == index || root.is_some_and(|root| source.root.as_ref() == Some(root)))
+            .flat_map(move |(tier, source)| {
+                let mut paths = source.archive.all_paths();
+                paths.sort_unstable();
+                paths.into_iter().filter(move |path| {
+                    let lower = path.replace('/', "\\").to_ascii_lowercase();
+                    lower.starts_with("scripts\\") && lower.ends_with(".pex") && self.source_of(&lower) == Some(tier)
+                }).map(move |path| (source, path))
             })
-            .filter_map(|path| source.archive.extract_or_warn(path))
+    }
+
+    pub(crate) fn source_scripts(&self, index: usize) -> Vec<Vec<u8>> {
+        self.group_script_paths(index)
+            .filter_map(|(source, path)| source.archive.extract_or_warn(path))
             .collect()
+    }
+
+    pub(crate) fn root_scripts(&self, root: &Path) -> impl Iterator<Item = (String, std::io::Result<Vec<u8>>)> {
+        let source = std::fs::canonicalize(root).ok().and_then(|root| self.root_source(&root));
+        source.into_iter().flat_map(move |index| self.group_script_paths(index)).map(|(source, path)| {
+            let name = path.replace('\\', "/");
+            let label = if source.loose {
+                name
+            } else {
+                let archive_name = Path::new(source.archive.path()).file_name().unwrap_or_default();
+                format!("{}:{name}", archive_name.to_string_lossy())
+            };
+            (label, source.archive.extract(path))
+        })
     }
 }
 
 impl byroredux_core::ecs::resource::Resource for ScriptProvider {}
 
-/// The session's script sources, as [`ScriptProvider`] resolves them: a mod root's loose scripts or a script archive,
-/// each with its principal (LMC-SCR-010 version probes, LMC-SCR-004 mod events).
+/// Version probes group the winning tiers by mod root. Mod events use the winning tier's
+/// principal, which is also the saved identity of its script state.
 struct ProviderScriptSources;
 
 impl byroredux_scripting::script_sources::ScriptSources for ProviderScriptSources {
     fn source_of(&self, world: &byroredux_core::ecs::world::World, script: &str) -> Option<usize> {
-        world.try_resource::<ScriptProvider>()?.source_of(script)
+        world.try_resource::<ScriptProvider>()?.probe_source_of(script)
     }
 
     fn scripts(&self, world: &byroredux_core::ecs::world::World, source: usize) -> Vec<Vec<u8>> {
@@ -1248,16 +1291,20 @@ pub(crate) fn ensure_obscript_tables(
 /// provider when there is neither a flag nor a loose script.
 pub(crate) fn build_script_provider(args: &[String]) -> ScriptProvider {
     let mut provider = ScriptProvider::new();
-    for (dir, loose) in crate::asset_provider::loose_dirs(args)
-        .into_iter()
+    let roots: Vec<_> = crate::asset_provider::loose_dirs(args).into_iter()
+        .filter_map(|dir| Some((std::fs::canonicalize(&dir).ok()?, dir)))
+        .collect();
+    for (root, dir, loose) in roots.iter()
         .rev()
-        .filter_map(|dir| Archive::open_loose(&dir).map(|loose| (dir, loose)))
+        .filter_map(|(root, dir)| Archive::open_loose(dir).map(|loose| (root, dir, loose)))
     {
         if loose.all_paths().iter().any(|path| path.starts_with("scripts\\")) {
             log::info!("Loose scripts layered from '{}'", dir.display());
             provider.archives.push(ScriptArchive {
                 archive: loose,
                 principal: legacy_script_principal(&dir.to_string_lossy()),
+                root: Some(root.clone()),
+                loose: true,
             });
         }
     }
@@ -1268,9 +1315,14 @@ pub(crate) fn build_script_provider(args: &[String]) -> ScriptProvider {
                 match Archive::open(path) {
                     Ok(a) => {
                         log::info!("Opened script archive: '{path}'");
+                        let directory = Path::new(path).parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                        let root = std::fs::canonicalize(directory).ok()
+                            .filter(|directory| roots.iter().any(|(root, _)| root == directory));
                         provider.archives.push(ScriptArchive {
                             archive: a,
                             principal: legacy_script_principal(path),
+                            root,
+                            loose: false,
                         });
                     }
                     Err(e) => log::warn!("Failed to open script archive '{path}': {e}"),

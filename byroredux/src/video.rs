@@ -390,31 +390,70 @@ fn play_audio(world: &World, wav: &Path) {
     }
 }
 
-/// `file` under the data folder's `Video`, matching case-insensitively. One leading `..\` climbs out of
-/// `Video` into the data folder (the GECK's `PlayBink "..\sound\videos\x.bik"`); nothing climbs
-/// further, since the path is a script's (INC4-3: `..\..\..\` reached any file on disk).
+/// `file` under an active root's `Video`, highest priority first. One leading `..\` climbs out of
+/// `Video` into that root (the GECK's `PlayBink "..\sound\videos\x.bik"`). The shared path resolver
+/// rejects traversal beyond it (INC4-3).
 fn movie_path(file: &str) -> Option<PathBuf> {
-    let (_, data) = crate::cli_args::esm_discovery_root(&crate::cli_args::effective_args()).ok()?;
-    resolve_under(&data.join("Video"), file)
+    resolve_movie(&crate::cli_args::effective_args(), file)
 }
 
-fn resolve_under(video_root: &Path, file: &str) -> Option<PathBuf> {
-    let (root, rest) = match file.strip_prefix("..\\").or_else(|| file.strip_prefix("../")) {
-        Some(rest) => (video_root.parent()?, rest),
-        None => (video_root, file),
+fn resolve_movie(args: &[String], file: &str) -> Option<PathBuf> {
+    let roots = crate::asset_provider::loose_dirs(args);
+    roots.iter()
+        .rev()
+        .find_map(|root| resolve_under(root, file))
+        .or_else(|| {
+            let data = crate::asset_provider::game_data_dir(args)?;
+            if roots.contains(&data) { return None; }
+            resolve_under(&data, file)
+        })
+}
+
+fn resolve_under(data_root: &Path, file: &str) -> Option<PathBuf> {
+    use byroredux_core::paths::{find_entry_ci, find_path_ci};
+
+    let path = match file.strip_prefix("..\\").or_else(|| file.strip_prefix("../")) {
+        Some(rest) => find_path_ci(data_root, rest),
+        None => find_path_ci(&find_entry_ci(data_root, "Video", Path::is_dir)?, file),
     };
     // The shared resolver rejects any further `..` path component.
-    byroredux_core::paths::find_path_ci(root, rest).filter(|path| path.is_file())
+    path.filter(|path| path.is_file())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn movies_layer_mod_roots_over_the_install_with_a_mod_session_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("Game/Data");
+        let quest = tmp.path().join("QuestMod");
+        let movies = tmp.path().join("MoviesMod");
+        for root in [&data, &quest, &movies] {
+            std::fs::create_dir_all(root.join("VIDEO")).unwrap();
+            std::fs::write(root.join("VIDEO/Intro.bik"), b"intro").unwrap();
+        }
+        std::fs::write(data.join("VIDEO/Vanilla.bik"), b"vanilla").unwrap();
+        let mut args = vec![
+            "--master".to_owned(), data.join("Skyrim.esm").display().to_string(),
+            "--esm".to_owned(), quest.join("QuestMod.esp").display().to_string(),
+        ];
+        assert_eq!(resolve_movie(&args, "intro.bik"), Some(quest.join("VIDEO/Intro.bik")));
+        assert_eq!(resolve_movie(&args, "vanilla.bik"), Some(data.join("VIDEO/Vanilla.bik")));
+        for root in [&data, &quest, &movies] {
+            args.extend(["--loose-root".to_owned(), root.display().to_string()]);
+        }
+        assert_eq!(resolve_movie(&args, "intro.bik"), Some(movies.join("VIDEO/Intro.bik")));
+        assert_eq!(resolve_movie(&args, "vanilla.bik"), Some(data.join("VIDEO/Vanilla.bik")));
+        assert_eq!(resolve_movie(&args, "..\\..\\intro.bik"), None);
+    }
+
     /// The GECK's `PlayBink` paths: relative to `Video`, any case, and `..\` out of it.
     #[test]
     fn a_movie_resolves_under_video_in_any_case_and_a_dotdot_climbs_out() {
         let dir = tempfile::tempdir().unwrap();
+        let resolve = |file| resolve_under(dir.path(), file);
         let video = dir.path().join("Video");
         std::fs::create_dir_all(video.join("Mymod")).unwrap();
         std::fs::create_dir_all(dir.path().join("sound").join("videos")).unwrap();
@@ -422,16 +461,16 @@ mod tests {
         std::fs::write(video.join("Mymod").join("MyNew.bik"), b"x").unwrap();
         std::fs::write(dir.path().join("sound").join("videos").join("Other.bik"), b"x").unwrap();
 
-        assert_eq!(resolve_under(&video, "fnvintro.BIK"), Some(video.join("FNVIntro.bik")));
-        assert_eq!(resolve_under(&video, "Mymod\\MyNew.bik"), Some(video.join("Mymod").join("MyNew.bik")));
-        assert_eq!(resolve_under(&video, "..\\sound\\videos\\Other.bik"), Some(dir.path().join("sound").join("videos").join("Other.bik")));
-        assert_eq!(resolve_under(&video, "Missing.bik"), None);
-        assert_eq!(resolve_under(&video, "Mymod"), None, "a folder is no movie");
+        assert_eq!(resolve("fnvintro.BIK"), Some(video.join("FNVIntro.bik")));
+        assert_eq!(resolve("Mymod\\MyNew.bik"), Some(video.join("Mymod").join("MyNew.bik")));
+        assert_eq!(resolve("..\\sound\\videos\\Other.bik"), Some(dir.path().join("sound").join("videos").join("Other.bik")));
+        assert_eq!(resolve("Missing.bik"), None);
+        assert_eq!(resolve("Mymod"), None, "a folder is no movie");
         // INC4-3: a script's path never leaves the data folder.
         std::fs::write(dir.path().join("secret.bik"), b"x").unwrap();
-        assert_eq!(resolve_under(&video, "..\\..\\secret.bik"), None, "one `..` at most");
-        assert_eq!(resolve_under(&video, "Mymod\\..\\..\\secret.bik"), None, "no `..` inside the path");
-        assert_eq!(resolve_under(&video, "..\\secret.bik"), Some(dir.path().join("secret.bik")), "the data folder itself is in reach");
+        assert_eq!(resolve("..\\..\\secret.bik"), None, "one `..` at most");
+        assert_eq!(resolve("Mymod\\..\\..\\secret.bik"), None, "no `..` inside the path");
+        assert_eq!(resolve("..\\secret.bik"), Some(dir.path().join("secret.bik")), "the data folder itself is in reach");
         // #7142: nor a drive prefix or any `:`, which on Windows re-roots the walk. Each target
         // exists here under that literal name, so only the component rule refuses it on any host.
         #[cfg(unix)]
@@ -442,7 +481,7 @@ mod tests {
             }
         }
         for path in ["C:\\x.bik", "C:/x.bik", "D:x.bik", "x.bik:stream", "Mymod\\C:\\x.bik"] {
-            assert_eq!(resolve_under(&video, path), None, "{path:?}");
+            assert_eq!(resolve(path), None, "{path:?}");
         }
     }
 

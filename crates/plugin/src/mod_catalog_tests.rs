@@ -84,6 +84,42 @@ fn starfield_wwise_assets_are_catalogued_as_unsupported() {
     }
 }
 
+#[test]
+fn legacy_face_textures_distinguish_runtime_morphs_from_served_assets() {
+    let catalog = ModCatalog::embedded();
+    for game in ["oblivion", "fo3", "fnv"] {
+        for (path, expected, disposition) in [
+            ("Meshes/Characters/Head.EGT", "A9.texture-morphs", "D5"),
+            ("meshes/characters/facegendata/head.egt", "A9.texture-morphs", "D5"),
+            ("Textures/Characters/FaceMods/Example.esp/Head.DDS", "A9.texture-morphs", "D5"),
+            ("meshes/characters/head.egm", "A9", "D1"),
+            ("textures/characters/head.dds", "A5", "D1"),
+        ] {
+            let Classified::Mechanism(mechanism) = catalog.classify_path(game, path) else { panic!("{game} {path}") };
+            assert_eq!((mechanism.id.as_str(), mechanism.disposition_for(game)), (expected, disposition));
+        }
+    }
+}
+
+#[test]
+fn tooling_dispositions_reflect_which_paths_the_engine_serves() {
+    let catalog = ModCatalog::embedded();
+    for game in ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"] {
+        for id in ["T7.registered", "T12"] {
+            assert_eq!(catalog.get(id).unwrap().disposition_for(game), "D5", "{game} {id}");
+        }
+    }
+    assert_eq!(catalog.get("T4.data").unwrap().disposition_for("fo4"), "D1");
+    assert_eq!(catalog.get("T4.necessity").unwrap().disposition_for("fo4"), "D5");
+    for (path, expected, disposition) in [
+        ("SKSE/Plugins/DynDOLOD_Data/World.txt", "A10.occlusion-dll", "D2"),
+        ("meshes/terrain/tamriel/tamriel.4.0.0.bto", "A10.assets", "D1"),
+    ] {
+        let Classified::Mechanism(mechanism) = catalog.classify_path("skyrim", path) else { panic!("{path}") };
+        assert_eq!((mechanism.id.as_str(), mechanism.disposition_for("skyrim")), (expected, disposition));
+    }
+}
+
 /// #7608 — a behaviour-graph generator's output is told apart from the clips and skeletons a mod ships, and both are
 /// unsupported (D5) on Skyrim and Fallout 4 until a corpus scenario shows a modded graph or clip playing.
 #[test]

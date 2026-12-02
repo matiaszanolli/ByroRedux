@@ -217,6 +217,121 @@ fn catalogued_calls_are_reported_per_family_with_their_versions() {
     assert_eq!((tally.occurrences, tally.scripts.len()), (2, 2));
 }
 
+/// A Skyrim script whose only call is a static extender function.
+fn probe_pex(script: &str, provider: &str, function: &str) -> Vec<u8> {
+    use byroredux_pex::OpCode;
+
+    fn shorts(out: &mut Vec<u8>, values: &[u16]) {
+        for value in values {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+    fn string(out: &mut Vec<u8>, value: &str) {
+        shorts(out, &[value.len() as u16]);
+        out.extend_from_slice(value.as_bytes());
+    }
+
+    let strings = [script, "ObjectReference", "", "None", "OnLoad", provider, function, "::nonevar"];
+    let mut out = 0xDEC0_57FA_u32.to_le_bytes().to_vec();
+    out.extend([3, 2]); // PEX version
+    shorts(&mut out, &[0]); // game id
+    out.extend(0i64.to_be_bytes());
+    for value in [script, "byroredux", ""] {
+        string(&mut out, value);
+    }
+    shorts(&mut out, &[strings.len() as u16]);
+    for value in strings {
+        string(&mut out, value);
+    }
+    out.push(0); // no debug data
+    shorts(&mut out, &[0, 1, 0]); // no user flags, one object named by string 0
+    out.extend(0u32.to_be_bytes()); // unused object size
+    shorts(&mut out, &[1, 2]); // parent and doc string indices
+    out.extend(0u32.to_be_bytes()); // user flags
+    shorts(&mut out, &[2, 0, 0, 1, 2, 1, 4, 3, 2]); // default state with one function, returning None
+    out.extend(0u32.to_be_bytes());
+    out.push(0); // function flags
+    shorts(&mut out, &[0, 0, 2]); // parameters, locals, instructions
+    out.push(OpCode::CallStatic as u8);
+    for identifier in [5, 6, 7] {
+        out.push(1);
+        shorts(&mut out, &[identifier]);
+    }
+    out.push(3); // integer argument count
+    out.extend(0u32.to_be_bytes());
+    out.extend([OpCode::Return as u8, 0]);
+    out
+}
+
+#[test]
+fn preflight_and_vm_answer_from_the_same_winning_scripts_per_mod() {
+    use crate::asset_provider::{build_script_provider, install_extender_probes, tests::write_ba2};
+    use crate::cell_loader::load_order::{ActiveLoadOrder, LoadOrder};
+    use byroredux_core::ecs::World;
+    use byroredux_scripting::extender_catalog::probe_answer_for;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut roots = [root("mixed", false), root("override", false), root("disabled", false)];
+    roots[2].disabled = true;
+    for root in &mut roots {
+        root.path = tmp.path().join(&root.identity);
+        std::fs::create_dir_all(root.path.join("Scripts")).unwrap();
+    }
+    let write = |root: &ModRoot, name: &str, provider, function| {
+        std::fs::write(root.path.join(format!("Scripts/{name}.pex")), probe_pex(name, provider, function)).unwrap();
+    };
+    write(&roots[0], "LooseProbe", "SKSE", "GetVersion");
+    write(&roots[0], "LocalShadow", "SKSE", "GetVersion");
+    write(&roots[1], "OtherShadow", "SKSE", "GetVersion");
+    write(&roots[2], "DisabledProbe", "UI", "InvokeString");
+    let archive = roots[0].path.join("Mixed.ba2");
+    let archived = probe_pex("ArchiveProbe", "UI", "InvokeString");
+    let shadow = probe_pex("Shadow", "UI", "InvokeInt");
+    write_ba2(&archive, &[
+        (r"scripts\archiveprobe.pex", &archived, false),
+        (r"scripts\localshadow.pex", &shadow, false),
+        (r"scripts\othershadow.pex", &shadow, false),
+    ]);
+
+    let args = vec![
+        "--loose-root".into(), roots[0].path.display().to_string(),
+        "--loose-root".into(), roots[1].path.display().to_string(),
+        "--scripts-bsa".into(), archive.display().to_string(),
+    ];
+    let provider = build_script_provider(&args);
+    let archive_key = crate::plugin_activation::archive_identity(&archive.to_string_lossy());
+    let paired = HashMap::from([(archive_key.as_str(), 0)]);
+    let mut scans = Vec::new();
+    let mut sources = BTreeMap::new();
+    for (position, root) in roots.iter().enumerate() {
+        let mut scan = RootScan::default();
+        scan_root(root, position, "skyrim", ModCatalog::embedded(), &paired, Some(&provider), &mut scan, &mut sources);
+        assert!(scan.unclassified.is_empty(), "{:?}", scan.unclassified);
+        scans.push(scan);
+    }
+    assert_eq!(scans.iter().map(|scan| scan.papyrus_scripts).collect::<Vec<_>>(), [3, 1, 0]);
+    assert!(scans[2].catalog_calls.is_empty());
+
+    let mut world = World::new();
+    world.insert_resource(ActiveLoadOrder(LoadOrder::all_regular(vec!["Skyrim.esm".into()]).into()));
+    world.insert_resource(provider);
+    install_extender_probes(&mut world);
+    for (position, scripts) in [(0, &["LooseProbe", "ArchiveProbe", "LocalShadow"][..]), (1, &["OtherShadow"][..])] {
+        let families = scans[position].catalog_families();
+        let expected = probe_answer("skse64", &families["skse64"]);
+        assert_eq!(expected.level.is_none(), position == 0);
+        for script in scripts {
+            let actual = probe_answer_for(&world, "skse64", script);
+            assert_eq!(actual.level, expected.level, "{script}");
+            assert_eq!(actual.release, expected.release, "{script}");
+            let capped_by = |answer: &byroredux_scripting::extender_catalog::ProbeAnswer| {
+                answer.capped_by.iter().map(|row| row.function.clone()).collect::<Vec<_>>()
+            };
+            assert_eq!(capped_by(&actual), capped_by(&expected), "{script}");
+        }
+    }
+}
+
 fn extender_call(function: &str, target: byroredux_pex::CallTarget, receiver: Option<&str>) -> byroredux_pex::CallSite {
     byroredux_pex::CallSite {
         source_file: "Probe".into(),
@@ -283,6 +398,18 @@ fn extender_calls_are_filed_by_what_the_engine_serves() {
     assert_eq!(filed["evalluastr"], ("S5", "not catalogued; SDK Unsupported"));
     assert_eq!(filed["nativething"], ("S4.covered", "not catalogued; SDK Native"));
     assert_eq!(filed["mappedthing"], ("S4.uncovered", "not catalogued; SDK Mapped"));
+
+    // #7625 — only a matching classification grants a D5 exception. A catalog-only sighting has no disposition.
+    scan.add_catalog_call(row_of("xnvse", "GetNVSEVersion"), "Probe");
+    scan.add_catalog_call(row_of("skse64", "SetName"), "Probe");
+    let json = report_json("skyrim", ModCatalog::embedded(), &[scan], &GameDirScan::default(), &[]);
+    let calls = json["roots"][0]["catalog_calls"].as_array().unwrap();
+    let classified = calls.iter().find(|call| call["function"] == "GetNVSEVersion").unwrap();
+    assert_eq!(classified["served"], false);
+    assert_eq!(classified["disposition"], "D5");
+    let catalog_only = calls.iter().find(|call| call["function"] == "Form.SetName").unwrap();
+    assert_eq!(catalog_only["served"], false);
+    assert!(catalog_only["disposition"].is_null());
 }
 
 /// #7601 — a static call to a script nothing explains is unclassified, once per `provider.function` per root: not one

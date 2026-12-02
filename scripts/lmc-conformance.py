@@ -27,11 +27,10 @@ Per mod, the §7.3 rules:
                mechanism's disposition needs the preflight (LMC-DX-001):
                until it exists, rule 1 is activation only.
   2 preflight  the same run is `--preflight` (LMC-DX-001), which prints the
-               plugin report first and writes `preflight.json`: every file,
-               INI key and extender call the mod's own root ships must be
-               classified by the mechanism catalog (a catalogued D5 is
-               reported, not failed, as §7.3 rule 2 says); an unclassified
-               item fails the rule until the catalog says what it is
+               plugin report first and writes `preflight.json`. Unclassified
+               items, coverage gaps, and unsupported or unserved calls without
+               a D5 disposition fail the rule for the mod's own root. Catalogued
+               D5 gaps appear in the detail.
   3 scenario   the mod's acceptance scenario (`[mod.scenario]` in the corpus):
                the engine is launched on the profile with `--bench-hold`, and
                each step's byro-dbg command must print its `expect` text. An
@@ -250,6 +249,12 @@ def judge_activation(report: str, status: int, own: list[str], root_label: str) 
 
 # ── rule 2: preflight ───────────────────────────────────────────────────────
 
+def unsupported_call(call: dict) -> bool:
+    verdict, _, sdk = call.get("compatibility", "").partition("; SDK ")
+    # The runtime catalog verdict takes precedence over the SDK classification.
+    return verdict == "not served" or (verdict != "served" and "Unsupported" in (verdict, sdk))
+
+
 def judge_preflight(preflight: dict | None, root_label: str) -> tuple[bool, str]:
     """Read `--preflight-json` output for the mod's own root: (passed, reason)."""
     if preflight is None:
@@ -260,21 +265,34 @@ def judge_preflight(preflight: dict | None, root_label: str) -> tuple[bool, str]
     if incomplete := root.get("incomplete_count", 0):
         shown = "; ".join(root.get("incomplete_notes", [])[:3])
         return False, f"{incomplete} preflight coverage gap(s): {shown}"
+    failures = []
+    unclassified = root.get("unclassified", [])
+    if unclassified:
+        shown = "; ".join(unclassified[:3]) + (f"; … {len(unclassified) - 3} more" if len(unclassified) > 3 else "")
+        failures.append(f"{len(unclassified)} unclassified: {shown}")
+    calls = root.get("calls", [])
+    catalog_calls = root.get("catalog_calls", [])
+    unserved = [call for call in calls if unsupported_call(call)]
+    unserved.extend(call for call in catalog_calls if call.get("served") is False)
+    gaps = sorted({f"{call['function']} ({call.get('disposition') or 'no disposition'})"
+                   for call in unserved if call.get("disposition") != "D5"})
+    if gaps:
+        shown = ", ".join(gaps[:5]) + (f", … {len(gaps) - 5} more" if len(gaps) > 5 else "")
+        failures.append(f"Unsupported or unserved calls require a D5 disposition. {shown}")
+    if failures:
+        return False, " | ".join(failures)
+
     counts: dict[str, int] = {}
     for mech in root.get("mechanisms", {}).values():
         counts[mech["disposition"]] = counts.get(mech["disposition"], 0) + mech["count"]
-    for call in root.get("calls", []):
+    for call in calls:
         counts[call["disposition"]] = counts.get(call["disposition"], 0) + call["occurrences"]
     # Items that will not load (#7603) are not D1: they are listed apart, never counted as working.
     not_loaded = sum(v["count"] for v in root.get("not_loaded", {}).values())
     if not_loaded:
         counts["not loaded"] = not_loaded
     tally = ", ".join(f"{d} {n}" for d, n in sorted(counts.items())) or "nothing classified"
-    unclassified = root.get("unclassified", [])
-    if unclassified:
-        shown = "; ".join(unclassified[:3]) + (f"; … {len(unclassified) - 3} more" if len(unclassified) > 3 else "")
-        return False, f"{len(unclassified)} unclassified: {shown}"
-    d5 = [c["function"] for c in root.get("calls", []) if c["disposition"] == "D5"]
+    d5 = [c["function"] for c in calls + catalog_calls if c.get("disposition") == "D5"]
     d5 += [m for m, v in root.get("mechanisms", {}).items() if v["disposition"] == "D5"]
     return True, tally + (f"; catalogued D5: {', '.join(sorted(set(d5))[:5])}" if d5 else "")
 
@@ -732,9 +750,33 @@ def self_test() -> int:
     check("an asset root that opens passes", judge_activation(good, 0, [], "fnv-tex")[0])
     clean = {"roots": [{"root": "fnv-b", "unclassified": [],
                         "mechanisms": {"R1": {"disposition": "D1", "count": 1}},
-                        "calls": [{"function": "Ar_Map", "disposition": "D5", "occurrences": 2}]}]}
+                        "calls": [{"function": "Ar_Map", "disposition": "D5", "occurrences": 2,
+                                   "compatibility": "Unsupported"}]}]}
     pok, pwhy = judge_preflight(clean, "fnv-b")
     check("rule 2: a classified root passes and names its catalogued D5", pok and "D5 2" in pwhy and "Ar_Map" in pwhy, pwhy)
+    library_call = {"function": "evalLuaStr", "disposition": "D4", "occurrences": 2,
+                    "compatibility": "not catalogued; SDK Unsupported"}
+    preflight = {"roots": [{"root": "skyrim-mod", "calls": [library_call]}]}
+    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    check("rule 2: an unsupported D4 library call fails", not pok and "evalLuaStr (D4)" in pwhy, pwhy)
+    library_call["compatibility"] = "served; SDK Unsupported"
+    check("rule 2: a served call passes despite the SDK label", judge_preflight(preflight, "skyrim-mod")[0])
+    library_call["compatibility"] = "not served; SDK Mapped"
+    check("rule 2: an unserved D4 mapped call fails", not judge_preflight(preflight, "skyrim-mod")[0])
+
+    catalog_call = {"function": "Form.SetName", "served": False}
+    preflight = {"roots": [{"root": "skyrim-mod", "catalog_calls": [catalog_call]}]}
+    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    check("rule 2: an unserved catalog-only function fails", not pok and "Form.SetName (no disposition)" in pwhy, pwhy)
+    preflight["roots"][0]["unclassified"] = ["another-missing-call"]
+    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    check("rule 2: reports unserved functions alongside unclassified items",
+          not pok and "another-missing-call" in pwhy and "Form.SetName" in pwhy, pwhy)
+    preflight["roots"][0]["unclassified"] = []
+    catalog_call["disposition"] = "D5"
+    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    check("rule 2: an explicitly catalogued D5 gap passes and is named", pok and "Form.SetName" in pwhy, pwhy)
+
     dirty = {"roots": [{"root": "fnv-b", "unclassified": ["NVSE/Plugins/x.dll"], "mechanisms": {}, "calls": []}]}
     check("rule 2: an unclassified item fails", not judge_preflight(dirty, "fnv-b")[0])
     partial = {"roots": [{"root": "fnv-b", "incomplete_count": 1, "incomplete_notes": ["cannot read script"]}]}

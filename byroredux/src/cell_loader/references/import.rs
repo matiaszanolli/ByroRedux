@@ -377,11 +377,40 @@ pub(super) fn resolve_spt_model_path(model_path: &str, probe: impl Fn(&str) -> b
         }
     }
     log::warn!(
-        "TREE MODL '{model_path}' resolves in no loaded mesh archive, verbatim, \
+        "TREE MODL '{model_path}' resolves in no loaded mesh source, verbatim, \
          under `meshes\\`, or under {SPT_CANDIDATE_DIRS:?} — the SpeedTree \
          placeholder will not spawn (#3735)"
     );
     rooted
+}
+
+#[test]
+fn loose_tree_and_placement_lod_reach_the_mesh_lookup() {
+    use crate::asset_provider::{build_texture_provider, is_loose_asset_path, tests::write_ba2};
+    use crate::cell_loader::placement_lod::placement_lod_cell_path;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("mod");
+    let tree_path = r"trees\oak.spt";
+    let lod_path = r"distantlod\tamriel_-34_-10.lod";
+    let archive = tmp.path().join("base.ba2");
+    write_ba2(&archive, &[(tree_path, b"archived oak", false), (lod_path, b"archived LOD", false)]);
+    for (relative, bytes) in [("Trees/Oak.SPT", b"loose oak"), ("DistantLOD/Tamriel_-34_-10.LOD", b"loose LOD")] {
+        assert!(is_loose_asset_path(relative));
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let provider = build_texture_provider(&[
+        "--bsa".into(), archive.display().to_string(),
+        "--loose-root".into(), root.display().to_string(),
+    ]);
+    let tree = resolve_spt_model_path(r"\oak.spt", |path| provider.has_mesh_exact(path));
+    let lod = placement_lod_cell_path("Tamriel", "Tamriel", -34, -10, |path| provider.has_mesh_exact(path)).unwrap();
+    assert_eq!(tree, tree_path);
+    assert_eq!(lod, lod_path);
+    assert_eq!(provider.extract_mesh_exact(&tree).as_deref(), Some(b"loose oak".as_slice()));
+    assert_eq!(provider.extract_mesh_exact(&lod).as_deref(), Some(b"loose LOD".as_slice()));
 }
 
 /// Read a `.spt`, for both load routes (cells and the loose `--tree` path).

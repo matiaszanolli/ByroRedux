@@ -20,12 +20,12 @@ pub(crate) fn default_ini_name(game: GameKind) -> Option<&'static str> {
     })
 }
 
-/// The text of `game`'s default INI in the install `args` load from (the parent of the `--esm`
-/// plugin's `Data` folder), matched case-insensitively. `None` without an `--esm` or an INI.
+/// The text of `game`'s default INI beside the install's Data directory, matched case-insensitively.
+/// The unmanaged Data root is first in the activated profile's loose directories.
 pub(crate) fn read_default_ini(args: &[String], game: GameKind) -> Option<String> {
-    let (_, data) = crate::cli_args::esm_discovery_root(args).ok()?;
-    let install = data.parent()?.to_path_buf();
-    let path = byroredux_core::paths::find_entry_ci(&install, default_ini_name(game)?, std::path::Path::is_file)?;
+    let data = crate::asset_provider::game_data_dir(args)?;
+    let data = std::path::absolute(data).ok()?;
+    let path = byroredux_core::paths::find_entry_ci(data.parent()?, default_ini_name(game)?, std::path::Path::is_file)?;
     std::fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -71,6 +71,28 @@ pub(crate) fn plugin_game(path: &std::path::Path) -> Option<GameKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_ini_comes_from_the_install_with_a_mod_session_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("Game/Data");
+        let mod_root = tmp.path().join("Mods/QuestMod");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&mod_root).unwrap();
+        let ini = "[Audio]\nfDefaultMusicVolume=0.6\n";
+        std::fs::write(data.parent().unwrap().join("skyrim_default.INI"), ini).unwrap();
+        std::fs::write(mod_root.parent().unwrap().join("Skyrim_Default.ini"), "wrong install").unwrap();
+        let args = vec![
+            "--master".to_owned(), data.join("Skyrim.esm").display().to_string(),
+            "--esm".to_owned(), mod_root.join("QuestMod.esp").display().to_string(),
+        ];
+        assert_eq!(read_default_ini(&args, GameKind::Skyrim).as_deref(), Some(ini));
+        let mut activated = args;
+        for root in [&data, &mod_root] {
+            activated.extend(["--loose-root".to_owned(), root.display().to_string()]);
+        }
+        assert_eq!(read_default_ini(&activated, GameKind::Skyrim).as_deref(), Some(ini));
+    }
 
     #[test]
     fn a_value_is_read_from_its_section_only_and_comments_are_skipped() {

@@ -55,6 +55,8 @@ enum Backend {
 
 /// The asset folders a game's `Data` directory can carry loose overrides in:
 /// the same top-level roots the archives store their entries under.
+/// `trees` serves legacy SpeedTree definitions and `distantlod` serves Oblivion
+/// placement LOD, both through the mesh provider's exact-key lookups (#7617).
 /// `geometries` is Starfield's external `.mesh` data (`geometries\<hash>.mesh`,
 /// no `meshes\` prefix — see [`normalize_mesh_path`](byroredux_core::paths::normalize_mesh_path)); without it a loose NIF
 /// override that names new `.mesh` bodies resolves none of them (#6330).
@@ -70,9 +72,9 @@ enum Backend {
 /// the loose config and hotkey files read by MCM Helper and Fallout 4 MCM.
 /// A script's mod data (JsonUtil, JContainers) can sit in any folder, so it
 /// is not read through this index: [`loose_matches`] resolves it (#7592).
-const LOOSE_ASSET_ROOTS: [&str; 12] = [
+const LOOSE_ASSET_ROOTS: [&str; 14] = [
     "textures", "meshes", "materials", "geometries", "music", "sound", "scripts", "lodsettings", "interface", "menus",
-    "fonts", "mcm",
+    "fonts", "mcm", "trees", "distantlod",
 ];
 
 /// Whether a file relative to Data belongs to the runtime loose asset index.
@@ -521,31 +523,38 @@ impl Archive {
     }
 }
 
-/// The game `Data` directory an invocation loads from: the directory the
-/// `--esm` plugin sits in, which is `Data` by definition. `None` without an
-/// `--esm` (a loose-NIF viewer run), so no loose tier is opened.
+/// The directory of the `--esm` plugin, used by the loose tier of a single-directory launch.
 pub(crate) fn loose_data_dir(args: &[String]) -> Option<std::path::PathBuf> {
-    let esm = args
-        .windows(2)
-        .find(|pair| pair[0] == "--esm")
-        .map(|pair| std::path::Path::new(&pair[1]))?;
-    let dir = match esm.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-        _ => std::path::PathBuf::from("."),
-    };
-    dir.is_dir().then_some(dir)
+    let esm = args.windows(2).find(|pair| pair[0] == "--esm")?;
+    plugin_directory(&esm[1])
+}
+
+fn plugin_directory(plugin: &str) -> Option<PathBuf> {
+    let dir = Path::new(plugin).parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    dir.is_dir().then(|| dir.to_path_buf())
+}
+
+/// The install's Data directory, as opposed to the directory of a session plugin in a mod root.
+/// Activation puts the unmanaged root first. For launches without a profile, the first master
+/// anchors the install if one is given.
+pub(crate) fn game_data_dir(args: &[String]) -> Option<PathBuf> {
+    profile_loose_dirs(args).next().or_else(|| {
+        crate::cli_args::parse_all_string_args(args, "--master").first().and_then(|master| plugin_directory(master))
+    }).or_else(|| loose_data_dir(args))
+}
+
+fn profile_loose_dirs(args: &[String]) -> impl Iterator<Item = PathBuf> {
+    crate::cli_args::parse_all_string_args(args, crate::mod_roots::LOOSE_ROOT_FLAG)
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
 }
 
 /// The directories whose loose files an invocation layers, lowest priority first: the `--loose-root` flags boot
 /// activation writes for a profile with mod roots (the unmanaged `Data` root, then each enabled mod root, LMC-AST-010,
 /// LMC-ID-012), else the [`loose_data_dir`] alone.
 pub(crate) fn loose_dirs(args: &[String]) -> Vec<std::path::PathBuf> {
-    let roots: Vec<std::path::PathBuf> =
-        crate::cli_args::parse_all_string_args(args, crate::mod_roots::LOOSE_ROOT_FLAG)
-            .into_iter()
-            .map(std::path::PathBuf::from)
-            .filter(|dir| dir.is_dir())
-            .collect();
+    let roots: Vec<_> = profile_loose_dirs(args).collect();
     if roots.is_empty() { loose_data_dir(args).into_iter().collect() } else { roots }
 }
 

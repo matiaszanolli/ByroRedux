@@ -294,9 +294,9 @@ examples = "Oblivion/FO3/FNV tree mods"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv"]
 paths = ["trees/**/*.spt"]
-reason = "crates/spt reads them and imports billboards."
-citations = ["docs/prd/legacy-mod-compatibility.md §3.1 A8"]
-version = 1
+reason = "The mesh provider resolves loose and archived tree definitions. The current SpeedTree importer draws billboards."
+citations = ["docs/prd/legacy-mod-compatibility.md §3.1 A8", "#7617"]
+version = 2
 
 [[mechanism]]
 id = "A9"
@@ -305,10 +305,23 @@ name = "FaceGen data (facegendata/) overrides"
 examples = "NPC overhauls"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-paths = ["meshes/**/facegendata/**", "textures/**/facegendata/**", "meshes/**/*.egm", "meshes/**/*.egt"]
+paths = ["meshes/**/facegendata/**", "textures/**/facegendata/**", "meshes/**/*.egm"]
 reason = "M41 FaceGen reads the data."
 citations = ["docs/prd/legacy-mod-compatibility.md §3.1 A9"]
 verify = ["override of FaceGen data by loose path"]
+version = 2
+
+[[mechanism]]
+id = "A9.texture-morphs"
+group = "assets"
+name = "Legacy FaceGen texture morphs and per-NPC face textures"
+examples = "Oblivion/FO3/FNV NPC overhauls"
+disposition = "D5"
+target = "D1"
+games = ["oblivion", "fo3", "fnv"]
+paths = ["meshes/**/*.egt", "meshes/**/facegendata/**/*.egt", "textures/characters/facemods/**/*.dds"]
+reason = "The FaceGen crate parses EGT texture morphs; NPC spawning does not composite them or look up per-NPC textures under facemods. Explicit DDS paths authored in meshes still use the regular texture loader."
+citations = ["crates/facegen/src/lib.rs", "byroredux/src/npc_spawn/resumable/runtime.rs", "#7614"]
 version = 1
 
 [[mechanism]]
@@ -318,10 +331,10 @@ name = "LOD-generator outputs: generated plugins, object / tree / grass LOD mesh
 examples = "DynDOLOD, TexGen, xLODGen"
 disposition = "D1"
 games = ["skyrim", "fo4"]
-paths = ["meshes/lod/**", "meshes/lod/**/*.nif", "textures/lod/**", "textures/lod/**/*.dds", "meshes/terrain/**", "textures/terrain/**", "lodsettings/**", "dyndolod.esp", "dyndolod.esm", "skse/plugins/dyndolod_data/**"]
+paths = ["meshes/lod/**", "meshes/lod/**/*.nif", "textures/lod/**", "textures/lod/**/*.dds", "meshes/terrain/**", "textures/terrain/**", "lodsettings/**", "dyndolod.esp", "dyndolod.esm"]
 reason = "The .bto / .btr ladder (M35) consumes generated static LOD like vanilla LOD, until engine-side LOD generation (M53) makes it redundant."
 citations = ["https://dyndolod.info/Help/Generation-Instructions", "docs/prd/legacy-mod-compatibility.md §3.1 A10"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "A10.occlusion-dll"
@@ -330,10 +343,10 @@ name = "DynDOLOD Occlusion.esp and the DynDOLOD DLL"
 examples = "DynDOLOD"
 disposition = "D2"
 games = ["skyrim"]
-paths = ["occlusion.esp", "skse/plugins/dyndolod.dll"]
-reason = "The engine has no occlusion planes to feed and owns dynamic LOD; the DLL is never loaded."
+paths = ["occlusion.esp", "skse/plugins/dyndolod.dll", "skse/plugins/dyndolod_data/**"]
+reason = "The engine owns dynamic LOD and has no occlusion planes to feed. The DLL and its dyndolod_data files are unused."
 citations = ["https://dyndolod.info/Help/DynDOLOD-DLL", "docs/prd/legacy-mod-compatibility.md §3.1 A10"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "A11"
@@ -753,11 +766,12 @@ id = "T4.necessity"
 group = "tooling"
 name = "FO4 precombine / previs repair packs: the need for them"
 examples = "PRP"
-disposition = "D2"
+disposition = "D5"
+target = "D2"
 games = ["fo4"]
-reason = "Forced REFR-first on override covers the case."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-012"]
-version = 1
+reason = "Cells fall back to placed references when a bake is absent. Reference overrides can still leave a winning CELL's bake active, so repair packs may still be needed."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-012", "#7615"]
+version = 2
 
 [[mechanism]]
 id = "T5"
@@ -788,12 +802,13 @@ id = "T7.registered"
 group = "tooling"
 name = "Game INI edits for gameplay-visible values the settings registry has"
 examples = "FOV, difficulty, fXP..."
-disposition = "D1"
+disposition = "D5"
+target = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "An honoured key maps to a registry entry (the honoured-INI table, LMC-SET-001)."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.7 LMC-SET-001"]
+reason = "The honoured-INI table and import from mod INIs into the settings registry are pending (LMC-SET-001)."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.7 LMC-SET-001", "#7616"]
 verify = ["the honoured-INI table: INI key to registry entry per game, each key from a primary source"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "T7.other"
@@ -880,11 +895,12 @@ id = "T12"
 group = "tooling"
 name = "Total conversions"
 examples = "Tale of Two Wastelands, Enderal"
-disposition = "D1"
+disposition = "D5"
+target = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Content loads as content; not attempted, corpus tier is decision Q6."
-citations = ["docs/prd/legacy-mod-compatibility.md §10 Q6"]
-version = 1
+reason = "Total conversions await corpus validation (decision Q6)."
+citations = ["docs/prd/legacy-mod-compatibility.md §10 Q6", "#7616"]
+version = 2
 
 # Files a mod ships that are not game data: documentation, installer metadata, screenshots. The preflight lists them
 # apart from the mechanisms and does not count them as unclassified.

@@ -102,9 +102,10 @@ and Fallout 4's `GameIntro_V3_B` are identical across tracks too).
   (`obscript_more::movies_idle`, fed by the `MoviePlaying` flag the app writes
   each frame). That is the CK's "It will not return until the movie is over, or
   the user has canceled the movie".
-- Files resolve under `Data\Video`, case-insensitively, `..\` climbing out of it
-  (the GECK's `PlayBink "..\sound\videos\x.bik"`). A missing file is **Failed**
-  (BIK-REQ-003).
+- Files resolve under `Video` in the enabled loose roots, highest priority first,
+  with the game's `Data` as the fallback (#7619). Matching is case-insensitive.
+  One leading `..\` starts at the current root for paths such as the GECK's
+  `PlayBink "..\sound\videos\x.bik"`. A missing file is **Failed** (BIK-REQ-003).
 
 ## 5. Start sequences (BIK-REQ-004, -005)
 
@@ -112,7 +113,8 @@ Once a run, when the boot load has finished, the player queues the game's start
 sequence ahead of any request: `sIntroSequence` (comma- or semicolon-separated),
 then `sMainMenuMovieIntro`. Each setting is read from the install's shipped
 default INI when it sets the key (even to nothing), and from the executable's
-compiled-in default otherwise.
+compiled-in default otherwise. The install is anchored by the unmanaged Data
+root even when the session plugin comes from a mod root (#7619).
 
 The compiled-in defaults were read out of each executable on 2026-11-13. A
 Bethesda setting object stores its default immediately before the pointer to its

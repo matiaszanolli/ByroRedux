@@ -10,9 +10,9 @@
 //! winners, merged lists, reverts), then, per mod root, every file the root ships classified by the mechanism catalog
 //! (`assets/legacy_mod_compat/mechanisms.toml`, read through [`byroredux_plugin::mod_catalog`]) with its disposition:
 //! plugins with their activation state, archives with whether a plugin pairs with them, native DLLs (LMC-EXT-001), the
-//! keys of a plugin-named INI (LMC-SET-001), and the rest. Every Papyrus script the root ships, loose or in an archive
-//! its plugins pair with, and every ObScript SCPT record of its plugins is scanned for extender calls (LMC-SCR-005:
-//! eager, not only the scripts a session happens to attach). Then the files beside the game's executable the catalog
+//! keys of a plugin-named INI (LMC-SET-001), and the rest. Winning Papyrus scripts from the root's loose files and
+//! mounted archives, and every ObScript SCPT record of its active plugins, are scanned for extender calls
+//! (LMC-SCR-005). Then the files beside the game's executable the catalog
 //! names (extender loaders, renderer injectors), every asset path two sources ship with the one that wins
 //! (LMC-AST-010), and a coverage summary per disposition. A file, INI key or script call the catalog has no entry for
 //! is *unclassified*: §7.3 rule 2 fails on it until the catalog says what it is. A Papyrus static call counts as one
@@ -33,7 +33,7 @@ use byroredux_plugin::mod_catalog::{ini_keys, Classified, ModCatalog};
 use byroredux_scripting::compatibility::{CompatibilityDisposition, CompatibilityReport, ExtenderFamily};
 
 use crate::cli_args::parse_string_arg;
-use crate::asset_provider::{is_loose_asset_path, walk_mod_files};
+use crate::asset_provider::{ScriptProvider, is_loose_asset_path, walk_mod_files};
 use crate::mod_roots::ModRoot;
 
 /// The flag that runs the preflight.
@@ -104,6 +104,8 @@ struct RootScan {
     calls: BTreeMap<(String, String, String, String), CallTally>,
     /// LMC-SCR-005 — every call the extender catalog resolves (`docs/engine/extender-catalog.md` §2), by catalog row.
     catalog_calls: BTreeMap<CatalogKey, CatalogTally>,
+    /// Mechanisms assigned by the compatibility report to each resolved catalog function.
+    catalog_mechanisms: BTreeMap<CatalogKey, BTreeSet<&'static str>>,
     /// Method calls whose receiver's declared type neither the mod's scripts nor the game's hierarchy names.
     unresolved_receivers: usize,
     /// Static calls (`provider.function`, case-folded) already reported as unknown, so each is listed once per root.
@@ -112,6 +114,10 @@ struct RootScan {
 
 /// (family, script or `-`, function), case-folded.
 type CatalogKey = (String, String, String);
+
+fn catalog_key(row: &byroredux_scripting::extender_catalog::CatalogRow) -> CatalogKey {
+    (row.family.clone(), row.script.as_deref().unwrap_or("-").to_lowercase(), row.function.to_lowercase())
+}
 
 /// One catalogued function a root's scripts call.
 struct CatalogTally {
@@ -124,8 +130,7 @@ struct CatalogTally {
 impl RootScan {
     /// LMC-SCR-005 — fold one catalogued call in.
     fn add_catalog_call(&mut self, row: &'static byroredux_scripting::extender_catalog::CatalogRow, script: &str) {
-        let key = (row.family.clone(), row.script.clone().unwrap_or_else(|| "-".into()).to_lowercase(), row.function.to_lowercase());
-        let tally = self.catalog_calls.entry(key).or_insert_with(|| CatalogTally {
+        let tally = self.catalog_calls.entry(catalog_key(row)).or_insert_with(|| CatalogTally {
             row,
             served: byroredux_scripting::extender_catalog::served_cached(row),
             occurrences: 0,
@@ -231,6 +236,9 @@ impl RootScan {
                 None if compatibility.disposition == CompatibilityDisposition::Native => ("S4.covered", "not catalogued"),
                 None => ("S4.uncovered", "not catalogued"),
             };
+            if let Some(row) = row {
+                self.catalog_mechanisms.entry(catalog_key(row)).or_default().insert(mechanism);
+            }
             let key = (
                 mechanism.to_owned(),
                 format!("{:?}", compatibility.family),
@@ -266,10 +274,6 @@ fn walk(dir: &Path, skip: impl Fn(&Path) -> bool, incomplete: &mut Tally) -> Vec
     out
 }
 
-fn is_papyrus(path: &str) -> bool {
-    path.starts_with("scripts/") && path.ends_with(".pex")
-}
-
 /// One asset path's sources, for the conflict section: (root position, `None` for a loose file or the archive's name,
 /// the archive's position in load order).
 type Sources = Vec<(usize, Option<(String, usize)>)>;
@@ -288,12 +292,8 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
     let paired: Vec<String> = opened_archives(report);
     let paired_position: HashMap<&str, usize> = paired.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
 
-    // #7601 — the scripts the game and the profile supply, as the VM would find them: loose roots over the scripts
-    // archives. With no scripts archive in the profile (a launch by raw `--esm` paths names none) the game's own scripts
-    // cannot be told from a missing library's, so the unknown-call check is skipped and said so.
+    // #7620 — use the runtime provider for the root's scripts and for the script-name lookups those scripts make.
     let script_provider = crate::asset_provider::build_script_provider(args);
-    let script_defined_fn = |name: &str| script_provider.resolve_pex(name).is_some();
-    let script_defined: ScriptDefined = (!script_provider.is_empty()).then_some(&script_defined_fn);
 
     let mut scans = Vec::new();
     let mut sources: BTreeMap<String, Sources> = BTreeMap::new();
@@ -312,14 +312,7 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
                 root.archives.len()
             ));
         } else {
-            scan_root(root, position, game, catalog, &paired_position, script_defined, &mut scan, &mut sources);
-            if script_defined.is_none() && scan.papyrus_scripts > 0 {
-                scan.incomplete.add(
-                    "the profile lists no scripts archive, so Papyrus calls to a script nothing supplies are not checked \
-                     (#7601)"
-                        .to_owned(),
-                );
-            }
+            scan_root(root, position, game, catalog, &paired_position, Some(&script_provider), &mut scan, &mut sources);
             if scan.obscript_scripts > 0 {
                 scan.notes.push(
                     "ObScript calls are counted by command name against the catalogued extender families: a command of \
@@ -371,7 +364,7 @@ fn scan_root(
     game: &str,
     catalog: &ModCatalog,
     paired_position: &HashMap<&str, usize>,
-    script_defined: ScriptDefined,
+    scripts: Option<&ScriptProvider>,
     scan: &mut RootScan,
     sources: &mut BTreeMap<String, Sources>,
 ) {
@@ -417,7 +410,7 @@ fn scan_root(
                     continue;
                 };
                 scan.classify(classified, relative.clone());
-                scan_archive(game, &path, &relative, position, order, script_defined, scan, sources);
+                scan_archive(&path, &relative, position, order, scan, sources);
             }
             "ini" if top_level && lower.rsplit_once('.').is_some_and(|(stem, _)| plugin_stems.contains(stem)) => {
                 // A plugin-named INI sets game INI values (LMC-SET-001): each key is its own item.
@@ -432,18 +425,22 @@ fn scan_root(
             }
             _ => {
                 scan.classify(catalog.classify_path(game, &lower), relative.clone());
-                if is_papyrus(&lower) {
-                    match std::fs::read(&path) {
-                        Ok(bytes) => scan_papyrus(game, &relative, &bytes, script_defined, scan),
-                        Err(error) => scan.incomplete.add(format!("{relative}: cannot read compiled script: {error}")),
-                    }
-                }
                 if !root.disabled && is_loose_asset_path(&relative) {
                     let from = sources.entry(asset_key(&relative)).or_default();
                     if !from.contains(&(position, None)) {
                         from.push((position, None));
                     }
                 }
+            }
+        }
+    }
+
+    if !root.disabled && let Some(scripts) = scripts {
+        let defined = |name: &str| scripts.resolve_pex(name).is_some();
+        for (label, script) in scripts.root_scripts(&root.path) {
+            match script {
+                Ok(bytes) => scan_papyrus(game, &label, &bytes, Some(&defined), scan),
+                Err(error) => scan.incomplete.add(format!("{label}: cannot read compiled script: {error}")),
             }
         }
     }
@@ -553,14 +550,11 @@ fn asset_key(path: &str) -> String {
     byroredux_bsa::normalize_path(path).replace('\\', "/")
 }
 
-#[allow(clippy::too_many_arguments)] // one root's scan: its place, the shared catalog and script lookups, and two accumulators
 fn scan_archive(
-    game: &str,
     path: &Path,
     relative: &str,
     root_position: usize,
     order: usize,
-    script_defined: ScriptDefined,
     scan: &mut RootScan,
     sources: &mut BTreeMap<String, Sources>,
 ) {
@@ -575,12 +569,6 @@ fn scan_archive(
     let name = relative.to_lowercase();
     for entry in archive.all_paths() {
         let file = asset_key(entry);
-        if is_papyrus(&file) {
-            match archive.extract(entry) {
-                Ok(bytes) => scan_papyrus(game, &format!("{relative}:{file}"), &bytes, script_defined, scan),
-                Err(error) => scan.incomplete.add(format!("{relative}:{file}: cannot be extracted: {error}")),
-            }
-        }
         sources.entry(file).or_default().push((root_position, Some((name.clone(), order))));
     }
 }
@@ -888,11 +876,18 @@ fn report_json(
                 .collect();
             let catalog_calls: Vec<serde_json::Value> = scan
                 .catalog_calls
-                .values()
-                .map(|t| {
+                .iter()
+                .map(|(key, t)| {
+                    // A catalog row without an agreeing mechanism has no disposition to grant a D5 exception.
+                    let disposition = scan.catalog_mechanisms.get(key).and_then(|mechanisms| {
+                        let mut dispositions = mechanisms.iter().map(|id| disposition_of(catalog, game, id).0);
+                        let first = dispositions.next()?;
+                        dispositions.all(|disposition| disposition == first).then_some(first)
+                    });
                     serde_json::json!({
                         "family": t.row.family, "function": qualified(t.row), "introduced": t.row.introduced,
                         "introduced_source": t.row.introduced_source, "served": t.served,
+                        "disposition": disposition,
                         "occurrences": t.occurrences, "scripts": t.scripts.len(),
                     })
                 })
