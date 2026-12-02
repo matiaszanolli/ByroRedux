@@ -128,6 +128,22 @@ reference uses a 36 BU radius. Skyrim's timed route uses shorter interior
 holds to stay in the open entrance and aims back at the exit to check that
 the walk moved out of its interaction volume.
 
+### Traversal with the opt-in fixed scheduler
+
+With `BYROREDUX_FIXED_SIMULATION=1`, both headless routes completed the two
+door transitions and two streaming crossings within the same waypoint bounds.
+New Vegas uses ten-tick holds for the final approach to the saloon.
+
+| Game | Grounded waypoints | Maximum error (BU) | Completed ticks | Dropped ticks |
+|---|---:|---:|---:|---:|
+| New Vegas | 10 | 12.49 | 2,920 | 197 |
+| Skyrim SE | 15 | 1.75 | 2,554 | 3,790 |
+
+Each row records one run. Totals cover the entire session, including waits
+between holds, and count drops above the five-tick catch-up cap. The smoke
+gate checks the route despite those drops. S9 still requires tick-indexed
+replay across render rates and recorded cell activation boundaries.
+
 ## Metrics awaiting their instruments
 
 The census measures clip displacement and contact candidates. It does not

@@ -62,6 +62,9 @@ fn pose_command(world: &World, mut words: std::str::SplitWhitespace<'_>) -> Comm
             Err(error) => CommandOutput::error(error.to_string()),
         };
     };
+    if crate::fixed_simulation::enabled() {
+        return CommandOutput::error("player.motion.trace: paired pose requires the per-frame clock");
+    }
     let frames = words.next().and_then(|word| word.parse::<u32>().ok());
     let Some(frames) = frames.filter(|frames| (1..=MAX_POSE_FRAMES).contains(frames)) else {
         return CommandOutput::error(POSE_USAGE);

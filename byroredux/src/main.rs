@@ -41,6 +41,7 @@ mod encumbrance;
 mod limbs;
 mod env_translate;
 mod extensions;
+mod fixed_simulation;
 mod fog;
 mod game_ini;
 mod game_profiles;
@@ -735,6 +736,7 @@ struct App {
     renderer_config: RendererConfig,
     world: World,
     scheduler: Scheduler,
+    fixed_simulation: Option<crate::fixed_simulation::FixedSimulationClock>,
     last_frame: Instant,
     /// UI overlay and HUD state (#6695). See [`crate::ui_state::UiState`].
     ui: crate::ui_state::UiState,
@@ -1276,6 +1278,7 @@ impl App {
             renderer_config,
             world,
             scheduler,
+            fixed_simulation: crate::fixed_simulation::enabled().then(Default::default),
             last_frame: Instant::now(),
             draw_commands: Vec::new(),
             frame_work_deadline: None,

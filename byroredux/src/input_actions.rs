@@ -710,7 +710,7 @@ pub(crate) struct InjectedKeyHold {
 
 impl Resource for InjectedKeyHold {}
 
-pub(crate) const SIMULATED_INPUT_STEP_SECONDS: f32 = 1.0 / 60.0;
+pub(crate) const SIMULATED_INPUT_STEP_SECONDS: f32 = crate::fixed_simulation::STEP_SECONDS;
 
 #[derive(Debug, Default, Clone, Copy)]
 struct SimulatedHold {

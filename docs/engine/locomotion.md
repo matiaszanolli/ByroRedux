@@ -56,6 +56,21 @@ cargo run --release -p byroredux-nif --example locomotion_census -- \
   --contact 'Fallout New Vegas' humanoid meshes/characters/_male/locomotion/male/mtforward.kf
 ```
 
+### Opt-in fixed scheduler
+
+`BYROREDUX_FIXED_SIMULATION=1` opts into the 60 Hz gameplay scheduler. It
+banks elapsed time below one tick, runs at most five catch-up ticks per
+frame, and logs every whole tick dropped above that cap. Each simulation
+tick sees the same `DeltaTime` and advances `TotalTime` once. The VATS
+and menu paths keep their zero-time service. The engine reports total
+completed and dropped ticks at shutdown.
+
+Set the option when running `p1-character-traversal.sh <game> --simulated-time`
+to route S7's timed holds through the fixed scheduler. The app still services
+cell loads and streaming between rendered frames.
+Render interpolation, tick-indexed load and input replay, and the full
+S1/S9 acceptance checks remain Phase 1 work.
+
 ## Fallbacks by need
 
 These are the fallbacks when a need is Unserved. The runtime diagnostic
@@ -78,9 +93,9 @@ Phase 0 records the existing behaviour and the phases that will add a pose.
 
 ## Tick and pose boundaries
 
-The live player controller and NPC movers advance on the frame today. Phase 1
-introduces the 60 Hz locomotion tick for gameplay inputs, movement, and all
-state that feeds the next tick. Stage held player actions until they change.
+The default scheduler advances the player controller and NPC movers once per
+frame. The Phase 1 design moves gameplay inputs, movement, and all state that
+feeds the next tick to a 60 Hz clock. Stage held player actions until they change.
 Retain ordered input edges until a tick consumes them once. The tick driver
 owns the accumulator and drop counter. Simulation drops whole ticks for every
 participant together and records the loss in the replay. Interpolation presents

@@ -37,10 +37,13 @@ TIMEOUT="${BYROREDUX_SMOKE_TIMEOUT:-360}"
 LOG_DIR="$(mktemp -d /tmp/byro-p1-traversal.XXXXXX)"
 engine_pid=""
 keep_artifacts=0
+fixed_simulation=0
 simulated_steps=0
 waypoint_count=0
 engine_prefix=()
 engine_options=()
+engine_log="error,byroredux::interaction=info,byroredux::cell_loader::transition=info,byroredux::app_step=info,byroredux::loading_screen=info"
+fixed_log=""
 cleanup() {
     smoke_stop_engine "$engine_pid"
     if (( keep_artifacts == 0 )); then
@@ -65,6 +68,10 @@ if [[ "$mode" == --simulated-time ]]; then
     keep_artifacts=1
     engine_prefix=(env BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" "${SMOKE_HEADLESS[@]}")
     engine_options=(--window-size 960x540)
+    if [[ "${BYROREDUX_FIXED_SIMULATION:-}" == 1 ]]; then
+        fixed_simulation=1
+        engine_log+=",byroredux::app_events=info,byroredux::fixed_simulation=warn"
+    fi
     revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
     smoke_require_fixture_fields P1_SIM_REFERENCE
     printf '%s\n' "${P1_SIM_REFERENCE[@]}" >"$LOG_DIR/reference.txt"
@@ -230,8 +237,9 @@ move_until() {
     local target="$4"
     local description="$5"
     local chunk_frames="${6:-100}"
+    local attempts="${7:-20}"
     local attempt current
-    for attempt in $(seq 1 20); do
+    for attempt in $(seq 1 "$attempts"); do
         current="$(body_coordinate "$axis")"
         [[ "$current" =~ ^-?[0-9]+([.][0-9]+)?$ ]] \
             || fail "$description could not parse player $axis coordinate"
@@ -253,7 +261,8 @@ move_until() {
 }
 
 # Drive one fixture-declared route leg. See the P1_ROUTE comment in
-# `fixtures/<game>.env` for the two leg forms.
+# `fixtures/skyrim_se.env` for the two leg forms. An until leg may append
+# a fixed-simulation target and chunk after its grid token.
 run_route_leg() {
     local leg="$1"
     local IFS='|'
@@ -271,8 +280,16 @@ run_route_leg() {
             record_waypoint "${field[3]}"
             ;;
         until)
-            move_until "${field[1]}" "${field[2]}" "${field[3]}" "${field[4]}" \
-                "${field[6]}" "${field[5]}"
+            local target="${field[4]}" chunk="${field[5]}" attempts=20
+            if ((fixed_simulation)) && [[ -n "${field[8]:-}" ]]; then
+                local timed_chunk="${field[9]:-}"
+                [[ "$timed_chunk" =~ ^[1-9][0-9]*$ ]] || fail "invalid simulated chunk for ${field[6]}"
+                target="${field[8]}"
+                attempts=$((attempts * chunk / timed_chunk))
+                chunk="$timed_chunk"
+            fi
+            move_until "${field[1]}" "${field[2]}" "${field[3]}" "$target" \
+                "${field[6]}" "$chunk" "$attempts"
             if [[ -n "${field[7]:-}" ]]; then
                 grep -Fq "${field[7]}" "$status_log" \
                     || fail "${field[6]} did not leave the player at ${field[7]}"
@@ -314,7 +331,7 @@ echo "================================================================"
 smoke_require_free_port "$PORT"
 cd "$ROOT_DIR"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
-    RUST_LOG="error,byroredux::interaction=info,byroredux::cell_loader::transition=info,byroredux::app_step=info,byroredux::loading_screen=info" \
+    RUST_LOG="$engine_log" \
     "${engine_prefix[@]}" "$ENGINE_BIN" \
     "${SMOKE_ENGINE_ARGS[@]}" "${engine_options[@]}" \
     --cell "$P1_CELL" \
@@ -328,6 +345,9 @@ env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
 engine_pid=$!
 
 wait_for_engine_log "bench-hold:" "engine reached the held interactive state"
+if ((fixed_simulation)); then
+    wait_for_engine_log 'fixed simulation: active at 60 Hz' 'fixed simulation clock is active'
+fi
 # A boot-time force-greet (Sunny Smiles) holds the dialogue page and clears
 # injected input every frame; end it before any input.hold (#6052).
 smoke_end_boot_conversation "$command_log"
@@ -414,14 +434,19 @@ fi
 
 echo "$bench_line"
 if [[ "$mode" == --simulated-time ]]; then
-    python3 - "$LOG_DIR" "$revision" "$engine_sources" "$SMOKE_GAME" "$P1_CELL" "$crossings" "$P1_OUTBOUND_LOG" "$P1_RETURN_LOG" <<'PY'
+    if ((fixed_simulation)); then
+        debug_command 'engine.quit' "$command_log" || fail 'could not request the fixed simulation totals'
+        wait_for_engine_log 'fixed simulation: completed_ticks=' 'fixed simulation totals were reported'
+        fixed_log="$(grep -F 'fixed simulation: completed_ticks=' "$engine_stderr" | tail -n 1)"
+    fi
+    python3 - "$LOG_DIR" "$revision" "$engine_sources" "$SMOKE_GAME" "$P1_CELL" "$crossings" "$P1_OUTBOUND_LOG" "$P1_RETURN_LOG" "$fixed_log" <<'PY'
 import json
 from math import dist, isfinite
 import re
 import sys
 from pathlib import Path
 
-directory, revision, engine_sources, game, cell, crossings, outbound, inbound = sys.argv[1:]
+directory, revision, engine_sources, game, cell, crossings, outbound, inbound, fixed_log = sys.argv[1:]
 directory = Path(directory)
 holds = []
 for line in (directory / "holds.tsv").read_text().splitlines():
@@ -444,6 +469,11 @@ report = {"revision": revision, "engine_sources_dirty": bool(engine_sources),
           "game": game, "cell": cell, "clock": "simulated-holds-60hz", "step_seconds": 1 / 60,
           "door_transitions": [outbound, inbound], "streaming_crossings": int(crossings),
           "holds": holds, "waypoints": waypoints}
+if fixed_log:
+    counts = re.search(r"completed_ticks=(\d+) total_dropped_ticks=(\d+)", fixed_log)
+    if not counts or int(counts[1]) < sum(hold["steps"] for hold in holds):
+        sys.exit(f"missing or incomplete fixed simulation totals in {directory}")
+    report.update(clock="fixed-simulation-60hz", completed_ticks=int(counts[1]), dropped_ticks=int(counts[2]))
 (directory / "results.json").write_text(json.dumps(report, indent=2) + "\n")
 print(f"smoke[p1-character-traversal]: simulated-time report {directory / 'results.json'}")
 

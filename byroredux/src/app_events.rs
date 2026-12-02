@@ -20,7 +20,7 @@ use byroredux_core::settings::SettingsRegistry;
 use byroredux_platform::window::{self, WindowConfig};
 use byroredux_renderer::VulkanContext;
 use byroredux_ui::UiManager;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -85,7 +85,37 @@ pub(crate) fn quit_waits_for_a_queued_save(world: &byroredux_core::ecs::World) -
 impl byroredux_core::ecs::Resource for GracefulExitRequested {}
 
 impl App {
-    fn gameplay_frame_clock(&self, dt: f32, held_simulation_frozen: bool) -> (f32, bool) {
+    fn frame_time_source(&self, wall_elapsed: Duration, held_frozen: bool) -> (f32, Option<Duration>) {
+        if self.cover_holds_game() || held_frozen {
+            return (0.0, None);
+        }
+        let wall_dt = wall_elapsed.as_secs_f32();
+        // A finite benchmark owns its time source until the summary. Keep the
+        // precise wall interval on the live path, including held inspection.
+        if crate::bench::harness_active(self.bench.summary_printed) {
+            use crate::bench::BenchMode;
+            match self.bench.mode {
+                Some(BenchMode::SystemLive) => {}
+                Some(mode) => return (mode.delta_time(wall_dt), None),
+                None => {
+                    if let Some(dt) = std::env::var("BYROREDUX_FIXED_DT")
+                        .ok()
+                        .and_then(|value| value.parse::<f32>().ok())
+                    {
+                        return (dt, None);
+                    }
+                }
+            }
+        }
+        (wall_dt, Some(wall_elapsed))
+    }
+
+    fn gameplay_frame_clock(
+        &self,
+        dt: f32,
+        exact_elapsed: Option<Duration>,
+        held_simulation_frozen: bool,
+    ) -> (f32, bool, Option<Duration>) {
         // #6350 — VATS freezes the world while the overlay keeps advancing.
         let scale = self
             .world
@@ -99,7 +129,10 @@ impl App {
         let paused = held_simulation_frozen
             || crate::menu_stack::simulation_paused(&self.world, self.cover_holds_game());
         let dt = dt * scale;
-        let dt = if !paused && dt > 0.0 {
+        let dt = if paused || !dt.is_finite() || dt <= 0.0 {
+            crate::input_actions::interrupt_simulated_input(&self.world);
+            dt
+        } else if self.fixed_simulation.is_none() {
             crate::commands::pose_probe::prepare_frame(&self.world).unwrap_or_else(|| {
                 if crate::input_actions::simulated_input_active(&self.world) {
                     crate::input_actions::SIMULATED_INPUT_STEP_SECONDS
@@ -108,16 +141,18 @@ impl App {
                 }
             })
         } else {
-            crate::input_actions::interrupt_simulated_input(&self.world);
             dt
         };
-        (dt, paused)
+        (dt, paused, exact_elapsed.filter(|_| scale == 1.0))
     }
 
     /// Shared orderly shutdown for both the OS close button and the native
     /// pause menu's Quit action.
     pub(crate) fn shutdown(&mut self, event_loop: &ActiveEventLoop) {
         log::info!("Shutdown requested");
+        if let Some(clock) = &self.fixed_simulation {
+            log::info!("fixed simulation: completed_ticks={} total_dropped_ticks={}", clock.completed_ticks, clock.dropped_ticks);
+        }
         crate::extensions::shutdown_extension_host(&self.world);
         self.cancel_interior_cell_apply();
         if let (Some(ref mut state), Some(ref mut ctx)) =
@@ -384,6 +419,10 @@ impl ApplicationHandler for App {
                 // M41.0 Phase 1b.x — Prime the scene's transform state
                 // BEFORE the event loop starts.
                 self.scheduler.run(&self.world, 0.0);
+                if self.fixed_simulation.is_some() {
+                    self.last_frame = Instant::now();
+                    log::info!("fixed simulation: active at 60 Hz");
+                }
                 self.renderer.as_ref().unwrap().log_memory_usage();
                 log::info!("Engine ready — entering game loop");
             }
@@ -787,50 +826,19 @@ impl ApplicationHandler for App {
 
         let atw_pre_t0 = Instant::now();
         let now = atw_pre_t0;
-        // Finite benchmarks resolve one named mode before the event loop
-        // starts, so delta-time cannot drift independently of camera policy.
-        // Outside a finite bench, retain BYROREDUX_FIXED_DT as a diagnostic
-        // override for tools that do not emit benchmark conclusions.
-        let wall_dt = now.duration_since(self.last_frame).as_secs_f32();
+        let wall_elapsed = now.duration_since(self.last_frame);
+        let wall_dt = wall_elapsed.as_secs_f32();
         let held_simulation_frozen = crate::bench::held_simulation_frozen(
             self.bench.frames_target.is_some(),
             self.bench.hold,
             self.bench.summary_printed,
             crate::bench::freeze_held_simulation(),
         );
-        let dt = if self.cover_holds_game() {
-            // Continue the scheduler's debug drain while holding simulation
-            // time still; gameplay input is cleared above on every load tick.
-            // A movie holds the game the same way (GECK *PlayBink*: it "appears to
-            // stop game time", BIK-PRES-002).
-            0.0
-        } else if crate::bench::harness_active(self.bench.summary_printed) {
-            self.bench.mode.map_or_else(
-                || {
-                    // Preserve the environment override for non-benchmark
-                    // tools. Finite benches resolve it once into a named mode
-                    // in boot/schedule/.
-                    std::env::var("BYROREDUX_FIXED_DT")
-                        .ok()
-                        .and_then(|s| s.parse::<f32>().ok())
-                        .unwrap_or(wall_dt)
-                },
-                |mode| mode.delta_time(wall_dt),
-            )
-        } else {
-            // A held session becomes interactive after its finite benchmark:
-            // fixed dt (including a legacy environment override resolved by
-            // the bench) must no longer suppress walk/fly movement unless
-            // the explicit capture diagnostic requests a frozen simulation.
-            if held_simulation_frozen {
-                0.0
-            } else {
-                wall_dt
-            }
-        };
+        let (dt, exact_elapsed) = self.frame_time_source(wall_elapsed, held_simulation_frozen);
         self.last_frame = now;
 
-        let (dt, simulation_paused) = self.gameplay_frame_clock(dt, held_simulation_frozen);
+        let (dt, simulation_paused, exact_elapsed) =
+            self.gameplay_frame_clock(dt, exact_elapsed, held_simulation_frozen);
 
         // Update time resources.
         world_resource_set::<DeltaTime>(&self.world, |r| r.0 = dt);
@@ -844,7 +852,7 @@ impl ApplicationHandler for App {
         world_resource_set::<crate::components::LoadingCoverClock>(&self.world, |r| {
             r.0 = cover_dt
         });
-        if !simulation_paused {
+        if !simulation_paused && self.fixed_simulation.is_none() {
             world_resource_set::<TotalTime>(&self.world, |r| r.0 += dt);
         }
 
@@ -859,15 +867,16 @@ impl ApplicationHandler for App {
 
         // Run all systems.
         let systems_t0 = Instant::now();
-        if !simulation_paused {
-            self.scheduler.run(&self.world, dt);
+        let systems_ticks = if !simulation_paused {
+            self.run_gameplay_scheduler(dt, exact_elapsed)
         } else {
             self.run_paused_frame(dt, wall_dt, held_simulation_frozen);
-        }
+            1
+        };
         let atw_scheduler_ns = systems_t0.elapsed().as_nanos() as u64;
         if self.bench.frames_target.is_some() && self.renderer.is_some() {
             self.bench.systems_ns += atw_scheduler_ns;
-            self.bench.systems_ticks += 1;
+            self.bench.systems_ticks += u64::from(systems_ticks);
         }
 
         // Post-scheduler phase starts here (Phase 10 bracket).
@@ -1679,7 +1688,7 @@ mod atw_bracket_nesting_tests {
             pos("let atw_pre_t0 = Instant::now();"),
             pos("let atw_pre_ns = atw_pre_t0.elapsed()"),
             pos("let systems_t0 = Instant::now();"),
-            pos("self.scheduler.run(&self.world, dt);"),
+            pos("self.run_gameplay_scheduler(dt, exact_elapsed)"),
             pos("let atw_scheduler_ns = systems_t0.elapsed()"),
             pos("let atw_post_t0 = Instant::now();"),
             pos("self.render_one_frame(event_loop);"),
@@ -1713,7 +1722,7 @@ mod atw_bracket_nesting_tests {
             .find("if self.renderer.is_none() {\n            return;\n        }")
             .expect("about_to_wait lost its no-renderer early return (#4992)");
         let scheduler = body
-            .find("self.scheduler.run(&self.world, dt)")
+            .find("self.run_gameplay_scheduler(dt, exact_elapsed)")
             .expect("about_to_wait no longer runs the scheduler");
         assert!(
             gate < scheduler,
