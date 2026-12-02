@@ -43,6 +43,15 @@ struct Decision {
     strike: Option<(EntityId, f32)>,
 }
 
+/// #7707 — the heading that turns `from` toward `to` on the ground plane, for an attacker striking from
+/// inside its reach: without it the attacker kept the heading it arrived with, so a target circling behind it
+/// was struck from behind and, in an ambient fight, left the attacker's view cone (`sight::sees`), which
+/// reads as lost contact. `None` when the two stand on the same spot (no direction to face).
+fn face_target(from: Vec3, to: Vec3) -> Option<Quat> {
+    let (dx, dz) = (to.x - from.x, to.z - from.z);
+    (dx != 0.0 || dz != 0.0).then(|| super::locomotion::facing(dx, dz))
+}
+
 /// #4605 — per-attacker snapshot for the guard-free second pass: (entity,
 /// actor translation, actor rotation, target translation, distance², combat
 /// state).
@@ -238,7 +247,7 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
                 decisions.push(Decision {
                     entity,
                     new_translation: actor_translation,
-                    new_rotation: None,
+                    new_rotation: face_target(actor_translation, target_translation),
                     state: Some(AiCombatState {
                         target: state.target,
                         attack_cooldown_remaining: crate::combat::attack_cooldown_seconds(
@@ -251,7 +260,7 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
                 decisions.push(Decision {
                     entity,
                     new_translation: actor_translation,
-                    new_rotation: None,
+                    new_rotation: face_target(actor_translation, target_translation),
                     state: Some(AiCombatState {
                         target: state.target,
                         attack_cooldown_remaining: state.attack_cooldown_remaining - dt,
@@ -572,6 +581,34 @@ mod tests {
             state.attack_cooldown_remaining > 0.0,
             "cooldown must be armed after striking"
         );
+    }
+
+    /// #7707 — inside its reach the attacker turns to its target, whether it strikes this tick or waits out
+    /// the cooldown, so a target that circles it is not struck from behind.
+    #[test]
+    fn an_attacker_in_reach_turns_toward_its_target() {
+        for cooldown in [0.0, 1.0] {
+            let mut world = fixture();
+            let (attacker, target) = (world.spawn(), world.spawn());
+            world.insert(attacker, Transform::from_translation(Vec3::ZERO));
+            world.insert(target, Transform::from_translation(Vec3::new(10.0, 0.0, 0.0)));
+            world.insert(attacker, AiCombatState { target, attack_cooldown_remaining: cooldown });
+            npc_combat_ai_system(&world, 1.0 / 60.0);
+            let faced = world.get::<Transform>(attacker).unwrap().rotation;
+            assert!(faced.dot(super::super::locomotion::facing(10.0, 0.0)).abs() > 1.0 - 1e-5, "cooldown {cooldown}: {faced:?}");
+            // The target circles round to the other side: the attacker follows it.
+            world.get_mut::<Transform>(target).unwrap().translation = Vec3::new(-10.0, 0.0, 0.0);
+            npc_combat_ai_system(&world, 1.0 / 60.0);
+            let faced = world.get::<Transform>(attacker).unwrap().rotation;
+            assert!(faced.dot(super::super::locomotion::facing(-10.0, 0.0)).abs() > 1.0 - 1e-5, "cooldown {cooldown}: {faced:?}");
+        }
+    }
+
+    /// #7707 — no direction to face when the two stand on one spot, and a vertical offset alone is none.
+    #[test]
+    fn facing_needs_a_horizontal_offset() {
+        assert_eq!(face_target(Vec3::ZERO, Vec3::new(0.0, 5.0, 0.0)), None);
+        assert!(face_target(Vec3::ZERO, Vec3::new(0.0, 0.0, 5.0)).is_some());
     }
 
     #[test]
