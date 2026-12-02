@@ -19,6 +19,7 @@ pub(super) fn register_detection(scheduler: &mut Scheduler) {
             .reads_resource::<crate::systems::PlayerEntity>()
             .reads_resource::<crate::interaction::ActionState>()
             .reads_resource::<crate::components::CellLightingRes>()
+            .reads_resource::<crate::components::SkyParamsRes>()
             .reads_resource::<crate::detection::DetectionConfig>()
             .reads_resource::<byroredux_physics::PhysicsWorld>()
             .reads_resource::<crate::inventory::InventoryCatalog>()

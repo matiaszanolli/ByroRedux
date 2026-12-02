@@ -19,6 +19,12 @@ use crate::components::{CellLightingRes, SkyParamsRes};
 
 use super::{SUN_INTENSITY_PEAK, compute_directional_upload};
 
+pub(crate) fn scene_sun_intensity(world: &World) -> f32 {
+    world
+        .try_resource::<SkyParamsRes>()
+        .map_or(SUN_INTENSITY_PEAK, |sky| sky.sun_intensity)
+}
+
 /// LIGH `radius` → renderer **cull radius** multiplier.
 ///
 /// Bethesda's LIGH `radius` is a "design value": the light is fully
@@ -190,10 +196,7 @@ pub(super) fn collect_lights(
     // `SkyParamsRes` is never taken while `CellLightingRes` is held (the
     // settled order in `docs/engine/ecs.md`). See invariant #4, #313, #1410
     // and #7473.
-    let sun_intensity = world
-        .try_resource::<SkyParamsRes>()
-        .map(|sky| sky.sun_intensity)
-        .unwrap_or(SUN_INTENSITY_PEAK);
+    let sun_intensity = scene_sun_intensity(world);
     // RLT-REF-019: the sky-only reference rungs drop the directional light
     // here, after `compute_directional_upload`, and leave the dome alone.
     let sky_only = world.try_resource::<crate::cornell::ReferenceSkyOnly>().is_some();
@@ -419,6 +422,52 @@ mod directional_source_contract_tests {
                 cloud_coverage: 0.0,
                 ..crate::components::WeatherSkyState::default()
             },
+        }
+    }
+
+    #[test]
+    fn detection_exterior_sun_matches_uploaded_colour_through_the_daylight_ramp() {
+        let mut world = World::new();
+        world.insert_resource(exterior_cell_lit([0.5; 3]));
+        for sun_intensity in [0.0, SUN_INTENSITY_PEAK * 0.25, SUN_INTENSITY_PEAK] {
+            world.insert_resource(SkyParamsRes { sun_intensity, ..full_sun_sky_params() });
+            let mut lights = Vec::new();
+            collect_lights(&world, &mut lights, &mut Vec::new(), &mut Vec::new());
+            let expected = 0.1 + lights.first().map_or(0.0, |sun| sun.color_type[0]);
+            let level = crate::detection::light_level_at(&world, byroredux_core::math::Vec3::ZERO);
+            assert!((level - expected).abs() < 1e-6, "sun intensity {sun_intensity}: {level} vs {expected}");
+        }
+    }
+
+    #[test]
+    fn detection_spot_uses_the_uploaded_cone_and_distance_law() {
+        use byroredux_core::math::{Quat, Vec3};
+
+        let mut world = World::new();
+        world.register::<LightSource>();
+        world.register::<GlobalTransform>();
+        let lamp = world.spawn();
+        let emitter = Emitter::from_legacy_world_units(
+            256.0, [0.4; 3], EmitterKind::Spot, [0.0, 0.0, 1.0], 0.6, 1.0,
+            VisibilityMask::for_legacy_local_light(),
+        );
+        world.insert(lamp, LightSource { emitter, dimmer: 0.5, intensity: 0.5, ..Default::default() });
+        world.insert(lamp, GlobalTransform::new(Vec3::ZERO, Quat::IDENTITY, 1.0));
+        let gpu = gpu_light_from_emitter([0.0; 3], emitter, 0.25);
+
+        for position in [Vec3::new(0.0, 0.0, 128.0), Vec3::new(60.0, 0.0, 80.0), Vec3::X * 128.0, Vec3::NEG_Z * 128.0, Vec3::Z * 384.0] {
+            let distance = position.length();
+            let direction = Vec3::new(gpu.direction_angle[0], gpu.direction_angle[1], gpu.direction_angle[2]).normalize();
+            let outer = gpu.direction_angle[3];
+            let cone = ((position.normalize().dot(direction) - outer) / (1.0 - outer).max(1e-4)).clamp(0.0, 1.0);
+            // The default legacy branch of pointSpotAtten, evaluated from the uploaded fields.
+            let radius = gpu.position_radius[3];
+            let knee = (radius / LIGHT_RANGE_EXTENSION).max(gpu.params[1]).max(1.0);
+            let t = ((distance - knee) / (radius.max(knee + 1.0) - knee)).clamp(0.0, 1.0);
+            let falloff = (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + gpu.params[0] * (distance / knee).powi(2));
+            let expected = gpu.color_type[0] * falloff * cone;
+            let level = crate::detection::light_level_at(&world, position);
+            assert!((level - expected).abs() < 1e-6, "{position:?}: {level} vs {expected}");
         }
     }
 

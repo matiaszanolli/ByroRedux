@@ -1,11 +1,11 @@
 //! The light level at the player (Q3, SNK-DET-009; design §6): computed on the
 //! CPU from the lights the renderer is given, so it is deterministic, testable
-//! and has no frame of latency. It is blind to ray-traced shadowing (PRD §6
-//! row 1); `stealth.status` prints it.
+//! and has no frame of latency. It measures unshadowed sources. Ray-traced
+//! occlusion and GPU cloud transmittance remain renderer inputs.
 
 use byroredux_core::ecs::components::{GlobalTransform, LightSource};
 use byroredux_core::ecs::World;
-use byroredux_core::lighting::Meters;
+use byroredux_core::lighting::{EmitterKind, Meters};
 use byroredux_core::math::Vec3;
 
 /// Rec. 709 luminance weights.
@@ -27,9 +27,12 @@ pub(crate) fn ambient_light(world: &World) -> f32 {
 /// (`Emitter::distance_attenuation`), as luminance, clamped.
 pub(crate) fn light_level_at(world: &World, position: Vec3) -> f32 {
     let mut level = ambient_light(world);
+    let sun_intensity = crate::render::lights::scene_sun_intensity(world);
     if let Some(cell) = world.try_resource::<crate::components::CellLightingRes>()
         && !cell.is_interior {
-            level += luminance(cell.directional_color);
+            level += luminance(crate::render::compute_directional_upload(
+                &cell.directional_color, false, sun_intensity, None,
+            ));
         }
     // `GlobalTransform` before `LightSource`, the order `render::lights::collect_lights` takes them in:
     // the opposite order closed a lock-order cycle under the ABBA detector.
@@ -42,9 +45,18 @@ pub(crate) fn light_level_at(world: &World, position: Vec3) -> f32 {
         _ => Vec::new(),
     };
     for (light, at) in lights {
-        let distance = Meters::from_bethesda_units(at.distance(position));
-        let colour = light.emitter.radiant_intensity.get();
-        level += luminance(colour) * light.dimmer * light.intensity * light.emitter.distance_attenuation(distance);
+        let emitter = light.emitter;
+        let outgoing = position - at;
+        let distance = outgoing.length();
+        let mut attenuation = emitter.distance_attenuation(Meters::from_bethesda_units(distance));
+        if emitter.kind == EmitterKind::Spot {
+            // Match shadowableLightRadiance's cosine ramp, including its narrow-cone guard.
+            let direction = Vec3::from_array(emitter.direction).normalize_or_zero();
+            let cosine = (outgoing / distance.max(0.001)).dot(direction);
+            let outer = emitter.outer_cone_cos;
+            attenuation *= ((cosine - outer) / (1.0 - outer).max(1e-4)).clamp(0.0, 1.0);
+        }
+        level += luminance(emitter.radiant_intensity.get()) * light.dimmer * light.intensity * attenuation;
     }
     level.clamp(0.0, 1.0)
 }

@@ -384,8 +384,9 @@ detection module (SNK-USE-007, PRD §7.2 scenario 4).
 
 Computed on the CPU at the player's chest each period: the cell's ambient
 (`CellLightingRes`), the directional light where it reaches (exteriors), and each
-placed light's attenuated contribution, using the renderer's own falloff from
-`GpuLight` radius. The result is luminance, clamped to 0–1, then scaled to the row's
+placed light's attenuated contribution. The exterior sun uses the renderer's
+dawn and dusk ramp. Spotlights use the renderer's cosine cone as well as its
+distance falloff. The result is luminance, clamped to 0–1, then scaled to the row's
 range:
 
 - Oblivion 0–100 ("Falls in range from 0 to 100", CS *Category:Detection*);
@@ -396,7 +397,8 @@ range:
   of the ambient share and `iLightLevelInteriorMod` (`Fallout4.exe` `0x140d38f49`),
   then night eye, clamped to `iLightLevelMax` (150 in `Fallout4.esm`).
 
-It is blind to RT shadowing (PRD §6 row 1); `stealth.status` prints it.
+`stealth.status` reports this unshadowed estimate. The ray-traced shadows
+and cloud transmittance are evaluated by the renderer.
 
 ## 7. Consumer migration
 
