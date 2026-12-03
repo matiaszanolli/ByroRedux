@@ -39,7 +39,7 @@
 //! of archives by mod order the engine does not reproduce (LMC-ID-006).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
 use byroredux_core::ini::ini_entries;
@@ -352,8 +352,19 @@ pub enum ImportSource {
 
 impl ImportSource {
     /// Classify `path`: a directory holding `modlist.txt` is an MO2 profile, one holding `vortex.deployment.json` a
-    /// Vortex deployment; a file by its name.
+    /// Vortex deployment; a file by its name. Keep an absolute path so an MO2 profile has its instance ancestors.
     pub fn detect(path: &Path) -> Result<Self> {
+        let absolute = std::path::absolute(path).with_context(|| format!("resolve {}", path.display()))?;
+        // Resolve explicit parent traversals before inferring the instance
+        // directory. Keep the spelling of a symlinked profile or list.
+        let mut resolved = PathBuf::new();
+        for component in absolute.components() {
+            resolved.push(component);
+            if component == Component::ParentDir {
+                resolved = resolved.canonicalize().with_context(|| format!("resolve {}", path.display()))?;
+            }
+        }
+        let path = resolved.as_path();
         if path.is_dir() {
             if let Some(modlist) = find_entry_ci(path, "modlist.txt", Path::is_file) {
                 return Ok(Self::Mo2Profile(modlist.parent().unwrap_or(path).to_path_buf()));
@@ -460,6 +471,23 @@ pub fn import(sources: &[ImportSource], data_dir: &Path, rules: &GameRules) -> I
             ImportSource::Vortex(path) => import_vortex(path, data_dir, &mut out),
         }
     }
+    // MO2's INI can supply a relative directory. Preserve the lookup that
+    // found it and make the root independent of the cwd used at boot.
+    out.roots.retain_mut(|root| {
+        if root.path.is_absolute() {
+            return true;
+        }
+        match std::path::absolute(&root.path) {
+            Ok(path) => {
+                root.path = path;
+                true
+            }
+            Err(error) => {
+                out.notes.push(format!("{}: cannot resolve root path: {error}", root.path.display()));
+                false
+            }
+        }
+    });
     order_plugins(&mut out, data_dir, rules, plugin_list.map(|(_, list)| list), order_list.map(|(_, list)| list));
     out
 }

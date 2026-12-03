@@ -1,0 +1,62 @@
+use std::path::Path;
+use std::process::Command;
+
+use byroredux_boot_request::BootRequest;
+
+fn write_fnv_plugin(path: &Path, masters: &[&str]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut body = b"HEDR\x0c\0".to_vec();
+    body.extend_from_slice(&1.34f32.to_le_bytes());
+    body.extend_from_slice(&[0; 8]);
+    for master in masters {
+        body.extend_from_slice(b"MAST");
+        body.extend_from_slice(&(master.len() as u16 + 1).to_le_bytes());
+        body.extend_from_slice(master.as_bytes());
+        body.push(0);
+    }
+    let mut bytes = b"TES4".to_vec();
+    bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&[0; 16]);
+    bytes.extend_from_slice(&body);
+    std::fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn relative_mo2_sources_import_and_persist_the_same_absolute_roots() {
+    let temp = tempfile::tempdir().unwrap();
+    let profiles = temp.path().join("mo2/profiles");
+    let profile = profiles.join("Default");
+    let sibling = profiles.join("Other");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::create_dir(&sibling).unwrap();
+    std::fs::write(profile.join("modlist.txt"), "+Weapons\n").unwrap();
+    std::fs::write(profile.join("plugins.txt"), "Patch.esp\n").unwrap();
+    let root = temp.path().join("mo2/mods/Weapons");
+    let base = temp.path().join("Data/FalloutNV.esm");
+    write_fnv_plugin(&base, &[]);
+    write_fnv_plugin(&root.join("Patch.esp"), &["FalloutNV.esm"]);
+    let request = temp.path().join("boot.toml");
+    BootRequest::for_profile("fnv").save(&request).unwrap();
+
+    for (cwd, source) in [
+        (&profiles, Path::new("Default")),
+        (&profile, Path::new(".")),
+        (&profile, Path::new("modlist.txt")),
+        (&sibling, Path::new("../Default/modlist.txt")),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_byroredux"))
+            .current_dir(cwd)
+            .arg("--esm")
+            .arg(&base)
+            .arg("--import-load-order")
+            .arg(source)
+            .arg("--write")
+            .arg(&request)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let saved = BootRequest::load(&request).unwrap();
+        assert_eq!(saved.mods.roots, [root.to_str().unwrap()], "{cwd:?} {source:?}");
+        assert_eq!(saved.mods.load_order, ["FalloutNV.esm", "Patch.esp"]);
+    }
+}
