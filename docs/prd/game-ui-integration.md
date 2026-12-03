@@ -841,6 +841,18 @@ statement that revision 10 carried and that the 2026-11-27 re-check refuted.
 open; the other items it named at the exit are answered (the Fallout 4 compass, #7036; `ShowMap`, #6823; the
 native-page residues, #6825; the AVM2 path adapter, which Phase 2 built with its absent-path test).
 
+**Skyrim MQ101 stage 0 (#6824).** The runtime retains the QSDT conditions but
+does not evaluate them for Papyrus fragments. The VMAD parser drops the
+log-entry index, the fragment loader groups effects by quest and stage, and
+`quest_fragment_dispatch_system` runs the combined chain.
+`quest_terminal_stage_system` evaluates the conditions for terminal flags
+and successor quests after fragment dispatch.
+
+Skyrim SE binds `Fragment_27` and `Fragment_156` to stage 0 log entries 3
+and 4, respectively. Their `MQQuickstart` comparisons are 3 and 4 and
+the normal value is 0. Stage 75's `Fragment_13` has no log-entry condition.
+#7714 tracks the runtime gate and its regression test before Skyrim A9.
+
 | Item | Why open | Owner |
 |---|---|---|
 | GUI-REG-003, HUD *drawn* under a modal | No public source names the rule. The registry default (HUD keeps drawing) stands until measured. | #7430 |
@@ -849,7 +861,7 @@ native-page residues, #6825; the AVM2 path adapter, which Phase 2 built with its
 | Ruffle's behaviour for the `provisional:` extension rows | Rest on Autodesk semantics, not a Ruffle test. | #6826 |
 | Skyrim LE: `ToggleFavorite`, exported `.gfx` menu paths | Catalog and path-resolution gaps; LE is in scope (§7.1). | #6826 |
 | FNV default setting text (GUI-FONT-005) | Packed executable. | #6665 |
-| Does the runtime honour the `MQQuickstart` stage 0 conditions | Unchecked. | #6824 |
+| Gate Skyrim MQ101 stage 0 fragments on their authored conditions | Dispatch currently ignores the log-entry conditions. The fix gates Skyrim A9. | #7714 |
 | Whether `ShowRaceMenu` returns before its menu closes, on every game (GUI-PAGE-002) | No script found tells the two apart. | #6667 |
 
 **Phase 1 — Registry and stack.** GUI-REG-001…011, GUI-PAGE-001,

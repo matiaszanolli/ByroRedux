@@ -1401,9 +1401,8 @@ As built (checked 2026-11-27); the promise and what is still open are the
   unchanged, along with its queued screens. With no native UI the screen is
   dismissed unchanged. Which screen is open is never saved.
 - **Open** (#6667): the `m48-race-menu.sh` gate (PRD §7.2 scenario 9), the
-  MQ101 known issue, whether the stage 0 `MQQuickstart` conditions are
-  honoured (#6824), and whether the original call returns before its menu
-  closes.
+  MQ101 known issue, the stage 0 `MQQuickstart` fragment condition gate
+  (#7714), and whether the original call returns before its menu closes.
 
 #### Strings and fonts the design depends on
 
