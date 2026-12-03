@@ -351,7 +351,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**211**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**212**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -464,6 +464,7 @@ combat.approach <id|.>      → place the player at a grounded melee approach po
 input.press <action>        → inject a one-frame logical input action
 input.hold <action> <frames> → inject a bounded multi-frame input hold
 input.hold.sim [<action> <steps>] → hold for a duration in 1/60 s simulation steps, or read its completion status
+input.replay [<manifest>|report|cancel] → start a tick-indexed movement replay, check its status, read its samples, or cancel it
 input.look <yaw> <pitch>    → inject a camera-look delta
 player.status               → report player mode, pose, and control state
 player.motion.trace [<action> <frames>] → trace a 1–120 frame input hold, or return the latest JSON trace
@@ -676,6 +677,37 @@ identifiers, so they can't collide with member-access chains.
 same `CommandRegistry`. New commands added via `CommandRegistry::register` on
 the engine side automatically become reachable from `byro-dbg` with no
 protocol change.
+
+### `input.replay` — tick-indexed movement
+
+Start the engine with `BYROREDUX_FIXED_SIMULATION=1` and load a character
+scene. In the `byro-dbg` REPL, run `input.replay <manifest>` with a local JSON
+file. The debugger sends the file contents to the engine.
+
+```json
+{
+  "version": 1,
+  "ticks": 60,
+  "events": [
+    {"tick": 0, "look_degrees": [0, 0], "held": ["forward"]},
+    {"tick": 30, "held": ["jump"]},
+    {"tick": 31, "held": []}
+  ]
+}
+```
+
+Ticks start at zero. The optional `held` list replaces the current movement
+actions and the optional `look_degrees` pair sets absolute yaw and pitch.
+Omitted values carry forward. Tick zero supplies the starting look direction.
+Supported actions are `forward`, `backward`, `left`, `right`, `jump`, `sprint`,
+and `sneak`.
+
+Use `input.replay` to check progress, `input.replay report` to read the initial
+capsule state and samples indexed by completed tick, or `input.replay cancel`
+to stop the run. The report includes the exact float bits and dropped-tick
+count. Compare starting states before comparing tick samples. This command
+replays movement in the loaded scene. Fixture loading, random seeds, and
+tick-indexed streaming are still pending.
 
 ### `mesh.info` — the "what is this entity?" dump
 

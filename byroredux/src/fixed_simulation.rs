@@ -13,6 +13,7 @@ use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
 
 use crate::components::{PlayerEntity, VatsMode, VatsState};
+use crate::input_actions::replay;
 use crate::player_body::PlayerCameraView;
 use crate::systems::PlayerMode;
 use crate::{App, helpers::world_resource_set};
@@ -324,6 +325,7 @@ impl App {
             // VATS and debug services still need the existing zero-time pass.
             clock.camera = CameraHistory::default();
             clock.actors.motion.clear();
+            replay::interrupt(&self.world, "world time stopped");
             crate::input_actions::advance_fixed_actions(&self.world);
             self.scheduler.run(&self.world, 0.0);
             return 1;
@@ -334,6 +336,7 @@ impl App {
         };
         let batch = clock.advance(elapsed);
         if batch.dropped != 0 {
+            replay::record_dropped_ticks(&self.world, batch.dropped);
             log::warn!(
                 "fixed simulation: dropped_ticks={} total_dropped_ticks={}",
                 batch.dropped,
@@ -345,6 +348,7 @@ impl App {
             // A menu or VATS can open during a batch. Later passes belong to paused time.
             if executed != 0 && fixed_tick_paused(&self.world, covered) {
                 crate::input_actions::interrupt_simulated_input(&self.world);
+                replay::interrupt(&self.world, "world time stopped");
                 break;
             }
             world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = STEP_SECONDS);
@@ -353,6 +357,7 @@ impl App {
             let camera_before = CameraSample::read(&self.world);
             clock.actors.begin_tick(&self.world);
             self.scheduler.run(&self.world, STEP_SECONDS);
+            replay::finish_tick(&self.world);
             clock
                 .camera
                 .finish_tick(camera_before, CameraSample::read(&self.world));
@@ -376,6 +381,7 @@ fn fixed_tick_paused(world: &World, covered: bool) -> bool {
 mod tests {
     use super::*;
     use crate::components::InputState;
+    use byroredux_core::console::ConsoleCommand;
     use byroredux_core::ecs::components::{TravelBehavior, TravelState, Traveled};
     use byroredux_core::ecs::{Scheduler, Stage};
     use byroredux_physics::{CharacterController, PhysicsWorld};
@@ -633,7 +639,10 @@ mod tests {
         traveler_arrived: bool,
     }
 
-    fn replay_movers(render_intervals: impl IntoIterator<Item = Duration>) -> Vec<MovementSample> {
+    fn replay_movers(
+        render_intervals: impl IntoIterator<Item = Duration>,
+        manifest: Option<&str>,
+    ) -> Vec<MovementSample> {
         let mut world = crate::input_actions::tests::input_world();
         world.resource_mut::<InputState>().fixed_actions = Some(Default::default());
         world.register::<Transform>();
@@ -678,31 +687,39 @@ mod tests {
         let mut scheduler = Scheduler::new();
         scheduler.add_exclusive(Stage::Early, crate::systems::player_controller_system);
         scheduler.add_exclusive(Stage::PostUpdate, crate::systems::make_travel_system());
+        if let Some(manifest) = manifest {
+            let response = replay::InputReplayCommand.execute(&world, manifest);
+            let response: serde_json::Value = serde_json::from_str(&response.lines[0]).unwrap();
+            assert_eq!(response["status"], "running");
+        }
         let mut clock = FixedSimulationClock::default();
         let mut trace = Vec::new();
         for frame in render_intervals {
             let batch = clock.advance(frame);
             assert_eq!(batch.dropped, 0);
             for _ in 0..batch.steps {
-                let hold = match trace.len() {
-                    0 => Some(("forward", 20)),
-                    21 => Some(("right", 27)),
-                    60 => Some(("backward", 20)),
-                    _ => None,
-                };
-                if let Some((action, steps)) = hold {
-                    crate::input_actions::queue_simulated_action_hold(&world, action, steps)
-                        .unwrap();
-                }
-                if trace.len() == 20 {
-                    let mut input = world.resource_mut::<InputState>();
-                    input.keys_held.insert(KeyCode::Space);
-                    crate::input_actions::record_fixed_actions(&world, &mut input);
-                    input.keys_held.remove(&KeyCode::Space);
-                    crate::input_actions::record_fixed_actions(&world, &mut input);
+                if manifest.is_none() {
+                    let hold = match trace.len() {
+                        0 => Some(("forward", 20)),
+                        21 => Some(("right", 27)),
+                        60 => Some(("backward", 20)),
+                        _ => None,
+                    };
+                    if let Some((action, steps)) = hold {
+                        crate::input_actions::queue_simulated_action_hold(&world, action, steps)
+                            .unwrap();
+                    }
+                    if trace.len() == 20 {
+                        let mut input = world.resource_mut::<InputState>();
+                        input.keys_held.insert(KeyCode::Space);
+                        crate::input_actions::record_fixed_actions(&world, &mut input);
+                        input.keys_held.remove(&KeyCode::Space);
+                        crate::input_actions::record_fixed_actions(&world, &mut input);
+                    }
                 }
                 crate::input_actions::advance_fixed_actions(&world);
                 scheduler.run(&world, STEP_SECONDS);
+                replay::finish_tick(&world);
                 let controller = world.get::<CharacterController>(player).unwrap();
                 let position_bits = |entity| {
                     world
@@ -736,26 +753,54 @@ mod tests {
             trace[119].traveler_position,
             traveler_origin.to_array().map(f32::to_bits)
         );
+        if manifest.is_some() {
+            let report = replay::InputReplayCommand.execute(&world, "report");
+            let report: serde_json::Value = serde_json::from_str(&report.lines[0]).unwrap();
+            assert_eq!(report["status"], "complete");
+            assert_eq!(report["dropped_ticks"], 0);
+            let samples = report["capsule_after_tick"].as_array().unwrap();
+            assert_eq!(samples.len(), trace.len());
+            for (sample, expected) in samples.iter().zip(&trace) {
+                assert_eq!(
+                    sample["position_bits"],
+                    serde_json::json!(expected.capsule_position)
+                );
+                assert_eq!(sample["vertical_velocity_bits"], expected.vertical_velocity);
+                assert_eq!(sample["grounded"], expected.grounded);
+            }
+        }
         trace
     }
 
     #[test]
     fn render_grouping_preserves_player_and_npc_movement_at_each_tick() {
-        let trace_at = |refresh_hz: u64| {
-            replay_movers((0..2 * refresh_hz).map(|frame| {
-                Duration::from_nanos(
-                    (frame + 1) * 1_000_000_000 / refresh_hz - frame * 1_000_000_000 / refresh_hz,
-                )
-            }))
+        let trace_at = |refresh_hz: u64, manifest| {
+            replay_movers(
+                (0..2 * refresh_hz).map(|frame| {
+                    Duration::from_nanos(
+                        (frame + 1) * 1_000_000_000 / refresh_hz
+                            - frame * 1_000_000_000 / refresh_hz,
+                    )
+                }),
+                manifest,
+            )
         };
-        let reference = trace_at(60);
-        assert_eq!(trace_at(30), reference);
-        assert_eq!(trace_at(144), reference);
+        let reference = trace_at(60, None);
+        let manifest = r#"{
+            "version":1,"ticks":120,"events":[
+                {"tick":0,"look_degrees":[0,0],"held":["forward"]},
+                {"tick":20,"held":["jump"]}, {"tick":21,"held":["right"]},
+                {"tick":48,"held":[]}, {"tick":60,"held":["backward"]}, {"tick":80,"held":[]}
+            ]
+        }"#;
+        assert_eq!(trace_at(30, Some(manifest)), reference);
+        assert_eq!(trace_at(60, Some(manifest)), reference);
+        assert_eq!(trace_at(144, Some(manifest)), reference);
         let uneven = [3, 12, 27, 8, 50]
             .into_iter()
             .cycle()
             .take(100)
             .map(Duration::from_millis);
-        assert_eq!(replay_movers(uneven), reference);
+        assert_eq!(replay_movers(uneven, Some(manifest)), reference);
     }
 }

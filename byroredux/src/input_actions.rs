@@ -19,6 +19,8 @@ use winit::keyboard::KeyCode;
 
 use crate::components::{InputState, DEFAULT_LOOK_SENSITIVITY};
 
+pub(crate) mod replay;
+
 pub(crate) const MOUSE_SENSITIVITY_SETTING_ID: &str = "controls.mouse_sensitivity";
 pub(crate) const INVERT_LOOK_Y_SETTING_ID: &str = "controls.invert_y";
 
@@ -749,6 +751,9 @@ impl InjectedKeyHold {
 }
 
 pub(crate) fn queue_debug_action_press(world: &World, action_name: &str) -> Result<String, String> {
+    if replay::is_running(world) {
+        return Err("a tick replay owns player input".into());
+    }
     let action =
         debug_action(action_name).ok_or_else(|| format!("unknown action `{action_name}`"))?;
     let (key, label) = {
@@ -809,6 +814,9 @@ pub(crate) fn queue_simulated_action_hold(world: &World, action_name: &str, step
 }
 
 fn queue_action_hold(world: &World, action_name: &str, frames: u32, simulated: bool) -> Result<String, String> {
+    if replay::is_running(world) {
+        return Err("a tick replay owns player input".into());
+    }
     if frames == 0 {
         return Err("frame count must be greater than zero".to_string());
     }
@@ -924,6 +932,7 @@ pub(crate) fn injected_hold_frames_remaining(world: &World) -> u32 {
 pub(crate) struct FixedActionInput {
     held: u32,
     pending: VecDeque<u32>,
+    replay: Option<replay::TickReplay>,
 }
 
 impl FixedActionInput {
@@ -936,6 +945,9 @@ impl FixedActionInput {
     pub(crate) fn release_all(&mut self) {
         self.pending.clear();
         self.record(0);
+        if let Some(replay) = &mut self.replay {
+            replay.interrupt("input focus or bindings changed");
+        }
     }
 
     fn advance(&mut self) {
@@ -956,7 +968,9 @@ impl FixedActionInput {
 
 /// Record a gameplay event after the window has updated its physical state.
 pub(crate) fn record_fixed_actions(world: &World, input: &mut InputState) {
-    if let Some(actions) = &mut input.fixed_actions {
+    if let Some(actions) = &mut input.fixed_actions
+        && !actions.replay.as_ref().is_some_and(replay::TickReplay::is_running)
+    {
         let held = world
             .resource::<ActionBindings>()
             .held_mask(&input.keys_held, &input.mouse_buttons_held);
@@ -967,7 +981,11 @@ pub(crate) fn record_fixed_actions(world: &World, input: &mut InputState) {
 pub(crate) fn advance_fixed_actions(world: &World) {
     let mut input = world.resource_mut::<InputState>();
     if let Some(actions) = &mut input.fixed_actions {
-        actions.advance();
+        if let Some(look) = actions.replay.as_mut().and_then(|replay| replay.begin_tick(world)) {
+            [input.yaw, input.pitch] = look;
+        } else {
+            actions.advance();
+        }
     }
 }
 
@@ -1025,6 +1043,19 @@ pub(crate) fn refresh_action_state(world: &World) {
     let Some(input) = world.try_resource::<InputState>() else {
         return;
     };
+    if let Some(replay) = input.fixed_actions.as_ref().and_then(|actions| actions.replay.as_ref())
+        && let Some(held) = replay.prepared_actions()
+    {
+        let starting = replay.is_first_tick();
+        drop(input);
+        if let Some(mut state) = world.try_resource_mut::<ActionState>() {
+            if starting {
+                state.held = 0;
+            }
+            state.refresh(held);
+        }
+        return;
+    }
     // #3060 — the two `HashSet` clones this used to make existed purely
     // to release `input`'s guard before acquiring `InjectedKeyPulse` /
     // `InjectedKeyHold` (both `_mut`) and `ActionBindings`. Since those

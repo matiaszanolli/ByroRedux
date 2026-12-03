@@ -9,9 +9,10 @@ mod display;
 mod tui;
 
 use byroredux_debug_protocol::{
-    wire, CLIENT_READ_TIMEOUT, DebugRequest, DebugResponse, DEFAULT_PORT,
+    CLIENT_READ_TIMEOUT, DEFAULT_PORT, DebugRequest, DebugResponse, wire,
 };
-use std::io::{self, BufRead, Write};
+use std::fs::File;
+use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
 
 fn main() {
@@ -82,11 +83,12 @@ fn main() {
         }
 
         // Map shorthand commands to protocol requests
-        let request = match parse_shorthand(line) {
-            Some(req) => req,
-            None => DebugRequest::Eval {
-                expr: line.to_string(),
-            },
+        let request = match prepare_request(line) {
+            Ok(request) => request,
+            Err(error) => {
+                eprintln!("{error}");
+                continue;
+            }
         };
 
         if let Err(e) = wire::send(&mut stream, &request) {
@@ -102,6 +104,40 @@ fn main() {
             }
         }
     }
+}
+
+fn prepare_request(line: &str) -> io::Result<DebugRequest> {
+    if let Some(("input.replay", path)) = line.split_once(char::is_whitespace) {
+        let path = path.trim();
+        if !matches!(path, "" | "report" | "cancel") {
+            let path = path
+                .strip_prefix('"')
+                .and_then(|path| path.strip_suffix('"'))
+                .unwrap_or(path);
+            let mut manifest = String::new();
+            File::open(path)
+                .and_then(|file| {
+                    file.take(wire::MAX_REQUEST_SIZE as u64 + 1)
+                        .read_to_string(&mut manifest)
+                })
+                .map_err(|error| {
+                    io::Error::new(error.kind(), format!("input.replay: {path}: {error}"))
+                })?;
+            let request = DebugRequest::Eval {
+                expr: format!("input.replay {manifest}"),
+            };
+            if wire::encode(&request)?.len() - size_of::<u32>() > wire::MAX_REQUEST_SIZE {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "input.replay: manifest exceeds the debug request limit",
+                ));
+            }
+            return Ok(request);
+        }
+    }
+    Ok(parse_shorthand(line).unwrap_or_else(|| DebugRequest::Eval {
+        expr: line.to_owned(),
+    }))
 }
 
 /// Recognize shorthand commands that map to specific protocol requests.

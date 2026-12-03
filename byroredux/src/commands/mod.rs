@@ -215,6 +215,7 @@ pub(crate) fn build_command_registry() -> CommandRegistry {
     registry.register(InputPressCommand);
     registry.register(InputHoldCommand);
     registry.register(InputSimulatedHoldCommand);
+    registry.register(crate::input_actions::replay::InputReplayCommand);
     registry.register(InputLookCommand);
     registry.register(PlayerStatusCommand);
     registry.register(motion_trace::PlayerMotionTraceCommand);
