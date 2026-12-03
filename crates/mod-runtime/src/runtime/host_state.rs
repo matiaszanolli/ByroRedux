@@ -2,6 +2,30 @@
 
 use super::*;
 
+pub(crate) enum CustomSubscription {
+    OtherEvent,
+    Manifest { event: EventId, active: bool },
+    Runtime(Option<EventId>),
+}
+
+impl CustomSubscription {
+    pub(crate) fn active_event(&self) -> Option<&EventId> {
+        match self {
+            Self::Manifest { event, active: true } => Some(event),
+            Self::Runtime(event) => event.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn deactivate(&mut self) {
+        match self {
+            Self::Manifest { active, .. } => *active = false,
+            Self::Runtime(event) => *event = None,
+            Self::OtherEvent => {}
+        }
+    }
+}
+
 pub(crate) struct HostState {
     pub(crate) principal: Principal,
     pub(crate) grants: CapabilitySet,
@@ -23,7 +47,9 @@ pub(crate) struct HostState {
     pub(crate) subscribed_to_equipment: bool,
     pub(crate) subscribed_to_input: bool,
     pub(crate) subscribed_to_session: bool,
-    pub(crate) custom_subscriptions: Vec<EventId>,
+    /// Manifest slots (including other events) keep their positions. Runtime
+    /// registrations use slots after the manifest range.
+    pub(crate) custom_subscriptions: Vec<CustomSubscription>,
     pub(crate) legacy_mod_event_callbacks: BTreeMap<EventId, String>,
     pub(crate) legacy_mod_event_builders: LegacySkseModEventBuilders,
     pub(crate) legacy_containers: LegacyContainerRegistry,

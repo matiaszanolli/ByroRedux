@@ -8,8 +8,9 @@ use byroredux_sdk::component::{
 };
 use byroredux_sdk::console::ConsoleCommandDeclaration;
 use byroredux_sdk::event::{
-    ActivationEvent, CellLoadEvent, EquipmentEvent, HitEvent, InputAction, InputActionEvent,
-    InputPhase, SessionEvent, SessionPhase, UpdateEvent,
+    legacy_skse_mod_event_id, ActivationEvent, CellLoadEvent, CustomEvent, EquipmentEvent, HitEvent,
+    InputAction, InputActionEvent, InputPhase, LegacyModEventSubscriptionCommand, SessionEvent,
+    SessionPhase, UpdateEvent,
 };
 use byroredux_sdk::identity::{
     CapabilityId, ComponentId, ConsoleCommandId, EventId, ExtensionId, FormRef, ScriptFunctionId,
@@ -244,7 +245,15 @@ fn custom_event_publisher_component() -> String {
                 {ON_EQUIPMENT_CORE}
                 {ON_INPUT_CORE}
                 {ON_SESSION_CORE}
-                {ON_CUSTOM_EVENT_CORE}
+                (func (export "on-custom-event") (param $index i32)
+                    i32.const 68
+                    local.get $index
+                    i32.store
+                    i32.const 0
+                    i32.const 45
+                    i32.const 68
+                    i32.const 4
+                    call $publish)
                 {ON_UPDATE_CORE}
                 {ON_CONSOLE_CORE}
             )
@@ -2976,6 +2985,73 @@ fn custom_event_publication_is_deferred_attributed_and_capability_gated() {
         Err(SandboxError::GuestFault { .. })
     ));
     assert!(matches!(denied.status(), InstanceStatus::Quarantined(_)));
+}
+
+#[test]
+fn custom_event_indices_keep_their_manifest_positions_through_legacy_registration_changes() {
+    let runtime = runtime(SandboxConfig::default());
+    let mut manifest = manifest();
+    manifest.capabilities = [EVENTS_SUBSCRIBE_CAPABILITY, EVENTS_PUBLISH_CAPABILITY]
+        .map(|id| CapabilityRequest {
+            id: CapabilityId::new(id).unwrap(),
+            required: true,
+        })
+        .to_vec();
+    let legacy = legacy_skse_mod_event_id("Declared").unwrap();
+    let dynamic = legacy_skse_mod_event_id("Dynamic").unwrap();
+    let native = EventId::new("mod.org.byroredux.tests.lifecycle.event.ready").unwrap();
+    manifest.subscriptions = [EventId::new(ACTIVATE_EVENT).unwrap(), legacy.clone(), native.clone()]
+        .map(|event| EventSubscription {
+            event,
+            filters: Vec::new(),
+            interval_millis: None,
+        })
+        .to_vec();
+    let compiled = compile_wat_for(&runtime, &manifest, &custom_event_publisher_component());
+    let mut grants = CapabilitySet::new();
+    grants.grant(EVENTS_SUBSCRIBE_CAPABILITY).unwrap();
+    grants.grant(EVENTS_PUBLISH_CAPABILITY).unwrap();
+    let mut instance = runtime.instantiate(&compiled, &manifest, grants).unwrap();
+    instance.initialize().unwrap();
+    let sender = instance.principal().id().clone();
+    let event = |id: &EventId| CustomEvent {
+        event: id.clone(),
+        sender: sender.clone(),
+        payload: Vec::new(),
+    };
+    let assert_index = |instance: &mut crate::ModInstance, id, index: u32| {
+        let commands = instance.on_custom_event(event(id)).unwrap();
+        let [HostCommand::PublishEvent(command)] = commands.as_slice() else {
+            panic!("expected the guest to publish its callback index");
+        };
+        assert_eq!(command.payload, index.to_le_bytes());
+    };
+
+    assert_index(&mut instance, &legacy, 1);
+    assert_index(&mut instance, &native, 2);
+    instance.apply_legacy_mod_event_subscription_commands(&[
+        LegacyModEventSubscriptionCommand::subscribe("Dynamic", "OnDynamic".to_owned()).unwrap(),
+        LegacyModEventSubscriptionCommand::unsubscribe("Declared").unwrap(),
+    ]);
+    assert!(matches!(
+        instance.on_custom_event(event(&legacy)),
+        Err(SandboxError::EventNotSubscribed(_))
+    ));
+    assert_index(&mut instance, &native, 2);
+    assert_index(&mut instance, &dynamic, 3);
+
+    instance.apply_legacy_mod_event_subscription_commands(&[
+        LegacyModEventSubscriptionCommand::subscribe("Declared", "OnDeclared".to_owned()).unwrap(),
+    ]);
+    assert_index(&mut instance, &legacy, 1);
+    instance.apply_legacy_mod_event_subscription_commands(&[LegacyModEventSubscriptionCommand::UnsubscribeAll]);
+    for id in [&legacy, &dynamic] {
+        assert!(matches!(
+            instance.on_custom_event(event(id)),
+            Err(SandboxError::EventNotSubscribed(_))
+        ));
+    }
+    assert_index(&mut instance, &native, 2);
 }
 
 #[test]

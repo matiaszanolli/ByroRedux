@@ -31,8 +31,9 @@ interface context {
 /// Capability-gated, bounded custom/mod event publication and callback-local
 /// payload access. Native channels remain principal-owned; reserved legacy
 /// compatibility channels are shared and engine-owned. The callback receives
-/// the exact manifest subscription index, so channels never become
-/// guest-chosen numeric identifiers.
+/// the exact index in the full manifest subscription list for declared
+/// channels. A runtime-only registration receives a host-assigned index
+/// after that list, valid for the lifetime of the registration.
 interface events {
     use state.{form-ref};
 

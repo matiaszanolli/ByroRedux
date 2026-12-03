@@ -1,5 +1,6 @@
 //! Engine + linker construction: `SandboxRuntime` and mod compilation.
 
+use super::host_state::CustomSubscription;
 use super::*;
 
 /// Every capability the catalog advertises, with the description a mod
@@ -353,8 +354,16 @@ impl SandboxRuntime {
             custom_subscriptions: manifest
                 .subscriptions
                 .iter()
-                .filter(|subscription| is_custom_event_id(&subscription.event))
-                .map(|subscription| subscription.event.clone())
+                .map(|subscription| {
+                    if is_custom_event_id(&subscription.event) {
+                        CustomSubscription::Manifest {
+                            event: subscription.event.clone(),
+                            active: true,
+                        }
+                    } else {
+                        CustomSubscription::OtherEvent
+                    }
+                })
                 .collect(),
             legacy_mod_event_callbacks: BTreeMap::new(),
             legacy_mod_event_builders: LegacySkseModEventBuilders::new(),

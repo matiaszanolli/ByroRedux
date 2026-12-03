@@ -1,5 +1,6 @@
 //! `ModInstance` — the per-mod guest handle and its lifecycle entry points.
 
+use super::host_state::CustomSubscription;
 use super::*;
 
 /// A linked component isolated in its own Wasmtime store and principal state.
@@ -344,20 +345,39 @@ impl ModInstance {
         for command in commands {
             match command {
                 LegacyModEventSubscriptionCommand::Subscribe { event, callback } => {
-                    if !data.custom_subscriptions.contains(event) {
-                        data.custom_subscriptions.push(event.clone());
+                    if let Some(CustomSubscription::Manifest { active, .. }) =
+                        data.custom_subscriptions.iter_mut().find(|slot| {
+                            matches!(slot, CustomSubscription::Manifest { event: declared, .. } if declared == event)
+                        })
+                    {
+                        *active = true;
+                    } else if !data.legacy_mod_event_callbacks.contains_key(event) {
+                        let slot = CustomSubscription::Runtime(Some(event.clone()));
+                        if let Some(vacant) = data.custom_subscriptions.iter_mut().find(|candidate| {
+                            matches!(candidate, CustomSubscription::Runtime(None))
+                        }) {
+                            *vacant = slot;
+                        } else {
+                            data.custom_subscriptions.push(slot);
+                        }
                     }
                     data.legacy_mod_event_callbacks
                         .insert(event.clone(), callback.clone());
                 }
                 LegacyModEventSubscriptionCommand::Unsubscribe { event } => {
-                    data.custom_subscriptions
-                        .retain(|candidate| candidate != event);
+                    if let Some(slot) = data.custom_subscriptions.iter_mut().find(|slot| {
+                        slot.active_event() == Some(event)
+                    }) {
+                        slot.deactivate();
+                    }
                     data.legacy_mod_event_callbacks.remove(event);
                 }
                 LegacyModEventSubscriptionCommand::UnsubscribeAll => {
-                    data.custom_subscriptions
-                        .retain(|event| !is_legacy_skse_mod_event_id(event));
+                    for slot in &mut data.custom_subscriptions {
+                        if slot.active_event().is_some_and(is_legacy_skse_mod_event_id) {
+                            slot.deactivate();
+                        }
+                    }
                     data.legacy_mod_event_callbacks.clear();
                 }
             }
@@ -375,8 +395,9 @@ impl ModInstance {
 
     /// Deliver one custom event to an exact static or runtime subscriber.
     ///
-    /// The callback receives the manifest subscription index. Its opaque bytes
-    /// are readable only for the duration of this callback through `events`.
+    /// The callback receives the manifest index or a runtime registration
+    /// index after the manifest range. Its opaque bytes are readable only
+    /// for the duration of this callback through `events`.
     pub fn on_custom_event(&mut self, event: CustomEvent) -> Result<Vec<HostCommand>> {
         if self.status != InstanceStatus::Active {
             return Err(SandboxError::InvalidLifecycle {
@@ -389,7 +410,7 @@ impl ModInstance {
             .data()
             .custom_subscriptions
             .iter()
-            .position(|subscribed| subscribed == &event.event)
+            .position(|slot| slot.active_event() == Some(&event.event))
         else {
             return Err(SandboxError::EventNotSubscribed(event.event));
         };
