@@ -23,9 +23,10 @@ Per mod, the §7.3 rules:
                none; a mod with no plugin has its root opened and kept. The
                profile is the mod's plugins with their masters, found in the
                game's Data directory or in another installed corpus mod, plus
-               the installed corpus mods it `requires`. Checking each
-               mechanism's disposition needs the preflight (LMC-DX-001):
-               until it exists, rule 1 is activation only.
+               the installed corpus mods it `requires`. Preflight checks
+               for evidence of each declared mechanism in the mod's own root.
+               Activation is recorded separately. Rule 1 stays partial until
+               engine behavior has been checked against catalog dispositions.
   2 preflight  the same run is `--preflight` (LMC-DX-001), which prints the
                plugin report first and writes `preflight.json`. Unclassified
                items, coverage gaps, and unsupported or unserved calls without
@@ -245,6 +246,31 @@ def judge_activation(report: str, status: int, own: list[str], root_label: str) 
             return False, f"root {root_label}: {m.group(1)}"
         return True, f"root opened: {m.group(1)}"
     return True, f"{len(own)} plugin(s) loaded: {', '.join(own)}"
+
+
+def applicable_mechanisms(catalog: list[dict], game: str, declared: str) -> set[str]:
+    return {m["id"] for m in catalog if game in m["games"]
+            and (m["id"] == declared or m["id"].startswith(declared + "."))}
+
+
+def observed_mechanisms(root: dict | None) -> set[str]:
+    if root is None:
+        return set()
+    observed = {mid for mid, tally in root.get("mechanisms", {}).items() if tally["count"] > 0}
+    observed.update(call["mechanism"] for call in root.get("calls", []) if call["occurrences"] > 0)
+    return observed
+
+
+def activation_rule(activated: bool, detail: str, mod: dict, catalog: list[dict], observed: set[str]) -> dict:
+    if not activated:
+        return {"status": "fail", "detail": detail}
+    missing = [mid for mid in mod["mechanisms"]
+               if observed.isdisjoint(applicable_mechanisms(catalog, mod["game"], mid))]
+    if missing:
+        detail += f"; no preflight evidence for {', '.join(missing)}"
+    # The report copies dispositions from the catalog. Only an independent
+    # behavior check could turn this into a full pass.
+    return {"status": "partial", "detail": detail + "; disposition behavior unverified"}
 
 
 # ── rule 2: preflight ───────────────────────────────────────────────────────
@@ -505,16 +531,17 @@ def summarise(results: list[dict], corpus: list[dict]) -> dict:
             g["run"] += 1
             g["blocked"] += r["verdict"] == "blocked"
             scored = r["verdict"] != "blocked"
-            activated = scored and r["rules"]["activate"]["status"] == "pass"
-            passed = scored and r["verdict"] == "pass"
+            activated = r["profile_activated"]
+            passed = r["verdict"] == "pass"
         g["activated"] += activated
         g["passed"] += passed
         for mech in m["mechanisms"]:
             row = g["mechanisms"].setdefault(mech, {"mods": 0, "measured": 0, "activated": 0, "passed": 0})
             row["mods"] += 1
-            row["measured"] += scored
-            row["activated"] += activated
-            row["passed"] += passed
+            observed = r is not None and mech in r["observed_mechanisms"]
+            row["measured"] += scored and observed
+            row["activated"] += activated and observed
+            row["passed"] += passed and observed
     for g in games.values():
         for row in g["mechanisms"].values():
             row["status"] = "pass" if row["passed"] == row["mods"] else "open"
@@ -592,6 +619,7 @@ def main() -> int:
         print("lmc-conformance: SKIP -- missing engine binary (cargo build -p byroredux, or set BYRO_BIN)")
         return SKIP
     dbg = find_binary("byro-dbg", os.environ.get("BYRO_DBG_BIN"))
+    catalog = tomllib.loads(CATALOG.read_text(encoding="utf-8"))["mechanism"]
     corpus = tomllib.loads(a.corpus.read_text(encoding="utf-8"))["mod"]
     games = a.game or sorted(FIXTURE_OF)
     corpus = [m for m in corpus if m["game"] in games]
@@ -624,6 +652,7 @@ def main() -> int:
             mwork.mkdir(exist_ok=True)
             prof = build_profile(mod, base_esm.parent, installed)
             rules: dict[str, dict] = {}
+            ok, observed = False, set()
             if prof.missing:
                 rules["activate"] = {"status": "blocked", "detail": "masters not installed: " + ", ".join(prof.missing)}
                 for rule in ("preflight", "scenario", "save"):
@@ -640,8 +669,10 @@ def main() -> int:
                 (mwork / "activate.log").write_text(report)
                 own_root = installed[mod["id"]].name.lower()
                 ok, why = judge_activation(report, res.returncode, prof.own, own_root)
-                rules["activate"] = {"status": "pass" if ok else "fail", "detail": why}
                 preflight = json.loads(preflight_json.read_text()) if res.returncode == 0 and preflight_json.is_file() else None
+                root = next((r for r in (preflight or {}).get("roots", []) if r.get("root") == own_root), None)
+                observed = observed_mechanisms(root)
+                rules["activate"] = activation_rule(ok, why, mod, catalog, observed)
                 pok, pwhy = judge_preflight(preflight, own_root)
                 rules["preflight"] = {"status": "pass" if pok else "fail", "detail": pwhy}
                 scenario = mod.get("scenario")
@@ -674,6 +705,7 @@ def main() -> int:
                     rules["save"] = {"status": "pass" if vok else "fail", "detail": vwhy}
             rules = {k: rules[k] for k in RULES}
             results.append({"id": mod["id"], "game": game, "verdict": mod_verdict(rules), "rules": rules,
+                            "profile_activated": ok, "observed_mechanisms": sorted(observed),
                             "profile": {"data_plugins": [p.name for p in prof.data_plugins],
                                         "roots": [r.name for r in prof.roots],
                                         "root_plugins": prof.root_plugins},
@@ -815,12 +847,31 @@ def self_test() -> int:
     corpus_rows = [{"id": "a", "game": "fnv", "mechanisms": ["R1", "A2"]},
                    {"id": "b", "game": "fnv", "mechanisms": ["R1"]},
                    {"id": "c", "game": "fnv", "mechanisms": ["A2"]}]
-    results = [{"id": "a", "verdict": "pass", "rules": rules_pass},
-               {"id": "b", "verdict": "blocked", "rules": dict(rules_pass, activate={"status": "blocked"})}]
+    results = [{"id": "a", "verdict": "pass", "rules": rules_pass,
+                "profile_activated": True, "observed_mechanisms": ["R1"]},
+               {"id": "b", "verdict": "blocked", "rules": dict(rules_pass, activate={"status": "blocked"}),
+                "profile_activated": False, "observed_mechanisms": []}]
     s = summarise(results, corpus_rows)["fnv"]
     check("game counts", (s["listed"], s["run"], s["blocked"], s["passed"]) == (3, 2, 1, 1), s)
     check("a mechanism with an uninstalled mod stays open", s["mechanisms"]["A2"]["status"] == "open", s)
     check("a mechanism with a blocked mod stays open", s["mechanisms"]["R1"]["status"] == "open", s)
+    check("no mechanism credit without observation",
+          s["mechanisms"]["A2"] == {"mods": 2, "measured": 0, "activated": 0, "passed": 0, "status": "open"}, s)
+    observed = observed_mechanisms({
+        "mechanisms": {"R1": {"count": 1}, "A5": {"count": 0}},
+        "not_loaded": {"A2": {"count": 1}},
+        "calls": [{"mechanism": "S4.covered", "occurrences": 1}],
+    })
+    check("observation needs positive evidence from classified content or calls", observed == {"R1", "S4.covered"})
+    mod = {"game": "fnv", "mechanisms": ["R1", "S4", "A2"]}
+    catalog = [{"id": mid, "games": ["fnv"]} for mid in ("R1", "A2", "S4.covered", "S4.uncovered")]
+    partial = activation_rule(True, "loaded", mod, catalog, observed)
+    check("activation reports missing observations by declared ID",
+          partial == {"status": "partial", "detail": "loaded; no preflight evidence for A2; disposition behavior unverified"},
+          partial)
+    complete = activation_rule(True, "loaded", mod, catalog, observed | {"A2"})
+    check("observing all declarations does not prove disposition behavior",
+          mod_verdict(dict(rules_pass, activate=complete)) == "incomplete", complete)
     print("lmc-conformance self-test:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 

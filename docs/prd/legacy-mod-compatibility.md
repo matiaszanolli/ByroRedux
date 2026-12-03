@@ -1280,10 +1280,13 @@ adds the user-facing contract:
   Built ahead of Phase 7 (#6676), so every later slice moves a measured
   number: `scripts/lmc-conformance.py` runs each installed corpus mod of
   `assets/legacy_mod_compat/corpus.toml` from a local corpus directory.
-  Rule 1 of §7.3 is measured as activation (the profile, with masters
-  resolved from the Data directory or other corpus mods, loads every plugin
-  of the mod and disables none); rule 3 runs the mod's `[mod.scenario]`
-  steps through `--bench-hold` and byro-dbg. Rule 2 is the same headless
+  The runner records profile activation and compares each mod's declared
+  mechanisms with the evidence in its own preflight root. A mechanism
+  receives credit only when the root reports classified content or calls
+  for it. Rule 1 stays partial until an independent check verifies the
+  engine's behavior against the catalog dispositions (#7627).
+  Rule 3 runs the mod's `[mod.scenario]` steps through `--bench-hold` and
+  byro-dbg. Rule 2 is the same headless
   run's `--preflight`. Unclassified items and coverage gaps in the mod's root
   fail the rule. Reported unsupported or unserved calls require a D5
   disposition, including calls found only in the extender catalog scan (#7625).
