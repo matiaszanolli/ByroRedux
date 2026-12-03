@@ -659,7 +659,7 @@ performance finding. The measured knob table is in
   occlusion 4.56 / 119, all four 13.48 / 408; by path: layer unresolved 2, no flag 926. Resident: sagebrush opacity +2.7 MiB, Gagarin statue roughness and metalness +1.3 MiB.
 - [ ] **Starfield material leftovers from #3398** (*tracked here only*, except
   #5509): a live Cydonia render (waits on the load fitting in memory,
-  [PRD](docs/prd/memory-residency.md), approved); decal settings, UV transform,
+  [PRD](docs/prd/memory-residency.md), active); decal settings, UV transform,
   address mode, shader route, flow, layer opacity mixing and collision material
   unread; two-sided source not established; emissive brightness parked;
   glass-coverage signal undecided; remaining blend modes (#5509).

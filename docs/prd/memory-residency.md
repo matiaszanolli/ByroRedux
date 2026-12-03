@@ -1,6 +1,6 @@
 # Memory Residency — Product Requirements
 
-**Status**: APPROVED (2026-12-03). Revision 1 widened the
+**Status**: ACTIVE (2026-12-03). Revision 1 widened the
 [Starfield Memory Efficiency PRD](starfield-memory.md) to every supported
 title and superseded it. Revision 2 folds in review round 1 and adds session
 growth. Revision 3 records the owner's decisions on §10, and the owner
@@ -8,6 +8,10 @@ approved it at revision 4.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
+
+**Tracking**: #7715 (parent). Phases: #7716 (0), #7717 (1), #7718 (2),
+#7719 (3), #7720 (4), #7721 (5), #7722 (6), #7723 (7). Phase 0's verify items
+are listed in #7716; the one under Q4's rejected alternative is moot.
 
 **Scope**: the host RAM a loaded world costs, how that cost changes over a
 long session, and the VRAM that moves with it. In scope: what the engine
@@ -709,3 +713,4 @@ Where the superseded draft's items went:
 | 2 | 2026-12-03 | Review round 1 folded in: budget basis, session growth (owner: in scope), Cydonia correction, HEAD claims, dropped Starfield items, acceptance coverage, testability | claude: revise |
 | 3 | 2026-12-03 | Owner decided Q1–Q8, each as recommended | — |
 | 4 | 2026-12-03 | PROPOSED → APPROVED | owner: approved |
+| 5 | 2026-12-03 | APPROVED → ACTIVE: tracking #7715, phases #7716–#7723 | — |
