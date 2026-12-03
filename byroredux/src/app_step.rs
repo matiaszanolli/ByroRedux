@@ -1365,6 +1365,73 @@ impl App {
         self.world.insert_resource(provider);
     }
 
+    /// Apply a scheduled interior arrival before the next replay tick.
+    pub(crate) fn apply_replay_cell_transition(
+        &mut self,
+        destination_ref: u32,
+    ) -> anyhow::Result<String> {
+        anyhow::ensure!(
+            self.streaming.is_none()
+                && self.interior_transition.is_none()
+                && self
+                    .world
+                    .try_resource::<cell_loader::CurrentCellContext>()
+                    .is_some(),
+            "scheduled cell transitions require a loaded interior"
+        );
+        anyhow::ensure!(
+            !self
+                .world
+                .try_resource::<cell_loader::PendingCellTransitionSlot>()
+                .is_some_and(|slot| slot.0.is_some()),
+            "another cell transition is already queued"
+        );
+        let ctx = self
+            .renderer
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("renderer is unavailable"))?;
+        let queued = cell_loader::queue_transition_to_reference(&self.world, destination_ref, None)?;
+        let pending = cell_loader::take_pending_transition(&self.world)
+            .ok_or_else(|| anyhow::anyhow!("scheduled transition was not queued"))?;
+        let cell_loader::TransitionDestination::Interior {
+            editor_id,
+            masters,
+            esm_path,
+        } = pending.destination
+        else {
+            anyhow::bail!("scheduled cell transitions require an interior destination");
+        };
+        cell_loader::validate_cell_loadable(&masters, &esm_path, &editor_id)?;
+        crate::systems::vats::end_vats_for_world_change(&self.world);
+        let args = crate::cli_args::effective_args();
+        let apply = begin_interior_transition(
+            &mut self.world,
+            ctx,
+            &mut self.streaming,
+            cell_loader::InteriorCellRequest {
+                editor_id: &editor_id,
+                masters: &masters,
+                esm_path: &esm_path,
+                dest_pos_zup: pending.destination_position_zup,
+                dest_rot_zup: pending.destination_rotation_zup,
+            },
+            queued.destination_label,
+            &args,
+        )?;
+        let mut budget = cell_loader::FrameTimeBudget::unlimited();
+        match apply.advance(&mut self.world, ctx, &mut budget) {
+            cell_loader::InteriorCellApplyProgress::Complete { .. } => {
+                ctx.signal_temporal_discontinuity(SVGF_TAA_STREAMING_RECOVERY_FRAMES);
+                ctx.log_memory_usage();
+                Ok(editor_id)
+            }
+            cell_loader::InteriorCellApplyProgress::Pending(apply) => {
+                apply.cancel(&mut self.world, ctx);
+                anyhow::bail!("scheduled interior load did not finish")
+            }
+        }
+    }
+
     /// Drain any queued [`cell_loader::PendingCellTransition`] and
     /// dispatch the orchestrator. Runs once per frame after
     /// `step_streaming`. No-op on frames with no pending transition.
@@ -1518,31 +1585,10 @@ impl App {
                 masters,
                 esm_path,
             } => {
-                // Exterior → Interior: drain the streaming state before
-                // the interior load fires. Mirrors the CloseRequested
-                // shutdown sequence: unload every loaded cell so its
-                // BLAS / mesh / texture refs drain, flush deferred
-                // destroys, then shutdown the worker with a bounded
-                // timeout. The owned providers held by the streaming
-                // state drop alongside the take().
-                if self.streaming.is_some() {
-                    crate::streaming_helpers::drain_streaming_state(
-                        &mut self.world,
-                        ctx,
-                        &mut self.streaming,
-                    );
-                }
-                cell_loader::unload_current_interior(&mut self.world, ctx);
-                // XCT-LOC-005 — the interior's actors get their bodies from
-                // its load: their logical identities step aside first.
-                cell_loader::relocated::promote_for_interior(&mut self.world, &editor_id);
-                let tex_provider = crate::asset_provider::build_texture_provider(&args);
-                let mat_provider = crate::asset_provider::build_material_provider(&args);
-                match cell_loader::InteriorCellApply::begin(
+                match begin_interior_transition(
                     &mut self.world,
                     ctx,
-                    tex_provider,
-                    mat_provider,
+                    &mut self.streaming,
                     cell_loader::InteriorCellRequest {
                         editor_id: &editor_id,
                         masters: &masters,
@@ -1551,6 +1597,7 @@ impl App {
                         dest_rot_zup: pending.destination_rotation_zup,
                     },
                     dest_label.clone(),
+                    &args,
                 ) {
                     Ok(apply) => self.interior_transition = Some(apply),
                     Err(e) => {
@@ -1717,6 +1764,33 @@ fn exterior_transition_radius(args: &[String]) -> i32 {
         .unwrap_or(crate::scene::DEFAULT_EXTERIOR_RADIUS)
 }
 
+fn begin_interior_transition(
+    world: &mut byroredux_core::ecs::World,
+    ctx: &mut byroredux_renderer::VulkanContext,
+    streaming: &mut Option<WorldStreamingState>,
+    request: cell_loader::InteriorCellRequest<'_>,
+    dest_label: String,
+    args: &[String],
+) -> anyhow::Result<cell_loader::InteriorCellApply> {
+    // Exterior → interior: unload all streamed cells before the destination loads.
+    if streaming.is_some() {
+        crate::streaming_helpers::drain_streaming_state(world, ctx, streaming);
+    }
+    cell_loader::unload_current_interior(world, ctx);
+    // XCT-LOC-005 — the destination load gives relocated actors their bodies.
+    cell_loader::relocated::promote_for_interior(world, request.editor_id);
+    let tex_provider = crate::asset_provider::build_texture_provider(args);
+    let mat_provider = crate::asset_provider::build_material_provider(args);
+    cell_loader::InteriorCellApply::begin(
+        world,
+        ctx,
+        tex_provider,
+        mat_provider,
+        request,
+        dest_label,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::exterior_transition_radius;
@@ -1847,7 +1921,10 @@ mod tests {
             .expect("step_cell_transition body boundary not found");
         let body = &body[..body_end];
         assert!(
-            body.contains("InteriorCellApply::begin("),
+            body.contains("begin_interior_transition(")
+                && src.split_once("\nfn begin_interior_transition(")
+                    .and_then(|(_, helper)| helper.split_once("\n}\n"))
+                    .is_some_and(|(helper, _)| helper.contains("InteriorCellApply::begin(")),
             "interior transitions must create the resumable apply state (#3671)"
         );
         assert!(

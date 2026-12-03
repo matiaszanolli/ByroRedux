@@ -364,6 +364,8 @@ impl App {
                 clock.dropped_ticks,
             );
         }
+        let first_tick = clock.completed_ticks;
+        let startup_replay = clock.startup_replay.is_some();
         let mut executed = 0;
         for _ in 0..batch.steps {
             // A menu or VATS can open during a batch. Later passes belong to paused time.
@@ -372,6 +374,16 @@ impl App {
                 replay::interrupt(&self.world, "world time stopped");
                 break;
             }
+            if startup_replay
+                && (!replay::is_running(&self.world)
+                    || !self.apply_scheduled_replay_transition(first_tick + u64::from(executed)))
+            {
+                break;
+            }
+            let clock = self
+                .fixed_simulation
+                .as_mut()
+                .expect("fixed clock is active");
             world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = STEP_SECONDS);
             world_resource_set::<TotalTime>(&self.world, |time| time.0 += STEP_SECONDS);
             crate::input_actions::advance_fixed_actions(&self.world);
@@ -384,13 +396,48 @@ impl App {
                 .finish_tick(camera_before, CameraSample::read(&self.world));
             clock.actors.finish_tick(&self.world);
             executed += 1;
-            if clock.startup_replay.is_some() && !replay::is_running(&self.world) {
-                break;
-            }
         }
         world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = frame_dt);
+        let clock = self
+            .fixed_simulation
+            .as_mut()
+            .expect("fixed clock is active");
         clock.completed_ticks = clock.completed_ticks.saturating_add(u64::from(executed));
         executed
+    }
+
+    fn apply_scheduled_replay_transition(&mut self, tick: u64) -> bool {
+        let Some(transition) = self
+            .fixed_simulation
+            .as_mut()
+            .and_then(|clock| clock.startup_replay.as_mut())
+            .and_then(|startup| startup.cell_transition_at(tick))
+        else {
+            return true;
+        };
+        let destination_ref = transition.destination_ref.get();
+        let cell = match self.apply_replay_cell_transition(destination_ref) {
+            Ok(cell) => cell,
+            Err(error) => {
+                replay::interrupt(
+                    &self.world,
+                    &format!("cell transition at tick {tick} to {destination_ref:08X}: {error:#}"),
+                );
+                return false;
+            }
+        };
+        let clock = self
+            .fixed_simulation
+            .as_mut()
+            .expect("fixed clock is active");
+        clock.camera = CameraHistory::default();
+        clock.actors.motion.clear();
+        clock
+            .startup_replay
+            .as_mut()
+            .expect("startup replay is active")
+            .record_cell_transition(transition, cell);
+        true
     }
 }
 

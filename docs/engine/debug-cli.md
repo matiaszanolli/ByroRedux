@@ -722,8 +722,15 @@ streams before scene load, with both defaulting to `1` and dialogue requiring
 a nonzero seed. A gameplay pause interrupts the trial. The report includes
 the menu that owns input when one is open.
 
-The engine launch arguments select the fixture. Scheduling further cell
-loads and streaming events in the manifest remains Phase 1 work.
+Startup manifests can also schedule interior cell transitions. Add a
+top-level `"cell_transitions": [{"tick": 15, "destination_ref": 12345}]`
+with strictly increasing, zero-based ticks below `ticks`. Set
+`destination_ref` to the placed reference's numeric FormID in the active
+load order. Its parent interior and authored placement determine the
+destination. The engine loads that cell before advancing the named tick
+and lists successful arrivals in `startup.cell_transitions`. If a load
+fails, the report retains the samples recorded before the failure.
+Exterior streaming schedules remain Phase 1 work.
 
 ### `mesh.info` — the "what is this entity?" dump
 

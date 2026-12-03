@@ -1,8 +1,9 @@
 //! Tick-indexed movement input and capsule samples for character scenes.
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Read;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 use byroredux_core::console::{CommandOutput, ConsoleCommand};
@@ -36,6 +37,15 @@ struct Manifest {
     #[serde(default)]
     trace_sweeps: bool,
     seeds: Option<ReplaySeeds>,
+    #[serde(default)]
+    cell_transitions: VecDeque<CellTransition>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CellTransition {
+    pub(crate) tick: u64,
+    pub(crate) destination_ref: NonZeroU32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -73,6 +83,7 @@ struct ReplayPlan {
     events: Vec<TickEvent>,
     trace_sweeps: bool,
     seeds: Option<ReplaySeeds>,
+    cell_transitions: VecDeque<CellTransition>,
 }
 
 fn movement_mask(names: Vec<String>) -> Result<u32, String> {
@@ -105,6 +116,18 @@ impl Manifest {
             return Err(format!(
                 "sweep traces support at most {MAX_SWEEP_TRACE_TICKS} ticks"
             ));
+        }
+        let mut previous = None;
+        for transition in &manifest.cell_transitions {
+            if transition.tick >= manifest.ticks as u64
+                || previous.is_some_and(|tick| tick >= transition.tick)
+            {
+                return Err(
+                    "cell transition ticks must be strictly increasing and smaller than ticks"
+                        .into(),
+                );
+            }
+            previous = Some(transition.tick);
         }
         if manifest
             .events
@@ -148,16 +171,26 @@ impl Manifest {
             events,
             trace_sweeps: manifest.trace_sweeps,
             seeds: manifest.seeds,
+            cell_transitions: manifest.cell_transitions,
         })
     }
 }
 
 pub(crate) struct StartupReplay {
     plan: Option<ReplayPlan>,
+    cell_transitions: VecDeque<CellTransition>,
+    applied_transitions: Vec<AppliedCellTransition>,
     seeds: ReplaySeeds,
     render_hz: u64,
     frames: u64,
     outcome: Option<Result<(), String>>,
+}
+
+#[derive(Serialize)]
+struct AppliedCellTransition {
+    #[serde(flatten)]
+    transition: CellTransition,
+    cell: String,
 }
 
 impl StartupReplay {
@@ -214,10 +247,12 @@ impl StartupReplay {
         Ok(Some(Self::new(plan, render_hz)))
     }
 
-    fn new(plan: ReplayPlan, render_hz: u64) -> Self {
+    fn new(mut plan: ReplayPlan, render_hz: u64) -> Self {
         Self {
             seeds: plan.seeds.unwrap_or_default(),
+            cell_transitions: std::mem::take(&mut plan.cell_transitions),
             plan: Some(plan),
+            applied_transitions: Vec::new(),
             render_hz,
             frames: 0,
             outcome: None,
@@ -250,6 +285,16 @@ impl StartupReplay {
         true
     }
 
+    pub(crate) fn cell_transition_at(&mut self, tick: u64) -> Option<CellTransition> {
+        self.cell_transitions
+            .pop_front_if(|transition| transition.tick == tick)
+    }
+
+    pub(crate) fn record_cell_transition(&mut self, transition: CellTransition, cell: String) {
+        self.applied_transitions
+            .push(AppliedCellTransition { transition, cell });
+    }
+
     pub(crate) fn interrupt(&mut self, world: &World, reason: &'static str) {
         if self.plan.is_some() {
             self.outcome = Some(Err(reason.into()));
@@ -271,7 +316,7 @@ impl StartupReplay {
             else {
                 return false;
             };
-            self.outcome = Some(replay.interruption.map_or_else(
+            self.outcome = Some(replay.interruption.as_ref().map_or_else(
                 || {
                     if replay.dropped_ticks == 0 {
                         Ok(())
@@ -279,7 +324,7 @@ impl StartupReplay {
                         Err("startup replay dropped ticks".into())
                     }
                 },
-                |reason| Err(reason.into()),
+                |reason| Err(reason.clone()),
             ));
             replay.report(true)
         };
@@ -291,8 +336,12 @@ impl StartupReplay {
                 report["input_owner"] = json!(owner.name);
             }
         }
-        report["startup"] =
-            json!({"render_hz": self.render_hz, "render_frames": self.frames, "seeds": self.seeds});
+        report["startup"] = json!({
+            "render_hz": self.render_hz,
+            "render_frames": self.frames,
+            "seeds": self.seeds,
+            "cell_transitions": self.applied_transitions,
+        });
         println!("input.replay: {report}");
         true
     }
@@ -462,7 +511,7 @@ pub(super) struct TickReplay {
     samples: Vec<CapsuleSample>,
     sweeps: Option<Vec<Option<SweepSample>>>,
     dropped_ticks: u64,
-    interruption: Option<&'static str>,
+    interruption: Option<String>,
 }
 
 impl TickReplay {
@@ -510,15 +559,15 @@ impl TickReplay {
         Some(self.look)
     }
 
-    pub(super) fn interrupt(&mut self, reason: &'static str) {
+    pub(super) fn interrupt(&mut self, reason: &str) {
         if self.is_running() {
-            self.interruption = Some(reason);
+            self.interruption = Some(reason.into());
             self.prepared = false;
         }
     }
 
     fn report(&self, include_samples: bool) -> serde_json::Value {
-        let status = match (self.is_running(), self.interruption) {
+        let status = match (self.is_running(), self.interruption.as_ref()) {
             (_, Some(_)) => "interrupted",
             (true, None) => "running",
             (false, None) => "complete",
@@ -588,7 +637,7 @@ pub(crate) fn finish_tick(world: &World) {
     }
 }
 
-pub(crate) fn interrupt(world: &World, reason: &'static str) {
+pub(crate) fn interrupt(world: &World, reason: &str) {
     let Some(mut input) = world.try_resource_mut::<InputState>() else {
         return;
     };
@@ -619,6 +668,9 @@ fn start(world: &World, manifest: &str) -> Result<serde_json::Value, String> {
     let plan = Manifest::parse(manifest)?;
     if plan.seeds.is_some() {
         return Err("replay seeds require --replay-manifest at engine startup".into());
+    }
+    if !plan.cell_transitions.is_empty() {
+        return Err("cell transitions require --replay-manifest at engine startup".into());
     }
     start_plan(world, plan)
 }
@@ -792,6 +844,32 @@ mod tests {
     }
 
     #[test]
+    fn startup_replay_takes_cell_transitions_once_before_their_tick() {
+        let manifest = r#"{
+            "version":1,"ticks":6,"events":[{"tick":0,"look_degrees":[0,0]}],
+            "cell_transitions":[{"tick":1,"destination_ref":123},{"tick":5,"destination_ref":456}]
+        }"#;
+        for rate in [30, 144] {
+            let mut replay = StartupReplay::new(Manifest::parse(manifest).unwrap(), rate);
+            assert!(replay.cell_transition_at(0).is_none());
+            assert_eq!(
+                replay.cell_transition_at(1).unwrap().destination_ref.get(),
+                123
+            );
+            assert!(replay.cell_transition_at(1).is_none());
+            assert!(replay.cell_transition_at(4).is_none());
+            assert_eq!(
+                replay.cell_transition_at(5).unwrap().destination_ref.get(),
+                456
+            );
+        }
+        assert_eq!(
+            start(&World::new(), manifest).unwrap_err(),
+            "cell transitions require --replay-manifest at engine startup"
+        );
+    }
+
+    #[test]
     fn manifest_rejects_ambiguous_ticks_and_features_the_engine_cannot_replay_yet() {
         for manifest in [
             r#"{"version":1,"ticks":3,"events":[{"tick":0,"look_degrees":[0,0]},{"tick":0,"held":[]}]}"#,
@@ -799,6 +877,9 @@ mod tests {
             r#"{"version":1,"ticks":1,"events":[{"tick":0,"look_degrees":[0,0],"held":["activate"]}]}"#,
             r#"{"version":1,"ticks":1,"events":[{"tick":0,"look_degrees":[0,0]}],"seeds":{}}"#,
             r#"{"version":1,"ticks":601,"trace_sweeps":true,"events":[{"tick":0,"look_degrees":[0,0]}]}"#,
+            r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"cell_transitions":[{"tick":2,"destination_ref":1}]}"#,
+            r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"cell_transitions":[{"tick":0,"destination_ref":0}]}"#,
+            r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"cell_transitions":[{"tick":1,"destination_ref":1},{"tick":1,"destination_ref":2}]}"#,
         ] {
             assert!(Manifest::parse(manifest).is_err(), "accepted {manifest}");
         }
