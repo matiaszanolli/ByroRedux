@@ -1842,7 +1842,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // TREE Phase 1 (#7447) re-measure: +2 LOC, no new target — `dump_tree_stats.rs` reads definitions
         // through the shared `byroredux_spt::walk`, and rustfmt wraps the longer call.
         // TREE Phase 1 (#7447) re-measure: -10 LOC — the same census reads `CNAM` as named fields.
-        ("plugin", 76, 11360),
+        // Memory Residency Phase 0 (#7716) re-measure: +487 LOC, no new target — `esm_dim8_bench` gained
+        // `--memory` (record-index bytes by category, the `PlacedRef` census, the parse's RSS peak;
+        // MRS-IDX-011) and `--land` (stored `LAND` payload sizes, MRS-IDX-003).
+        ("plugin", 76, 11847),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

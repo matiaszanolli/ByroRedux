@@ -6,6 +6,141 @@ target is 6 GB. Constants are verified against source; byte math is shown.
 
 ---
 
+## Memory report
+
+**Designed, not built** ([Memory Residency PRD](../prd/memory-residency.md)
+Phase 1, MRS-TEL-001…006, MRS-ALC-001/002).
+
+**Line.** One `mem:` line, printed after `bench:` at `bench-hold` and on demand
+by a `mem` console command, from one formatter:
+
+```text
+mem: rss_mib=… peak_rss_mib=… vram_mib=… alloc_free_mib=… unattributed_mib=…
+     unattributed_share=… peak_upload_queue_mib=… <owner>_mib=…:<disposition> …
+```
+
+(one line in the output). `<disposition>` is `needed`, `deferrable` or
+`dupdead`, the three of the PRD's §3. The owners are the rows of its §3.1.
+
+**Collection** extends the existing ownership sample
+(`byroredux/src/ownership_sample.rs`, `OwnershipSnapshot`) with byte fields,
+keeping its split: an ECS-and-resource half that needs no device and a GPU half.
+The walks are proportional to the index and the world, so they run only for the
+line and the command, never on the per-frame telemetry cadence.
+
+| Owner (§3.1 row) | How it is sized |
+|---|---|
+| Allocator-held (1) | glibc `mallinfo2().fordblks`, which sums every arena (`__libc_mallinfo2`, glibc 2.44). It counts free chunk space whether or not its pages were already released, so after a trim it overstates resident bytes; the line therefore also reports the RSS drop of the last trim. Absent on other platforms |
+| Raw navmesh bodies (2), placed references (3), terrain (4) | `heap_bytes()` on the record types: capacities, not lengths |
+| Other records (5) | The record index total less rows 2–4, where the total is the allocator's in-use bytes (`uordblks + hblkhd`) read before and after the parse in `SharedParseCache`. Anything another thread allocates during the parse is counted here |
+| Plugin bytes (6) | The largest plugin held during the parse; 0 afterwards |
+| Walker tables (7), clips (11), material index (13) | `heap_bytes()` on the table, `AnimationClipRegistry` and component database |
+| Host geometry pools (8) | Pool capacity × element size |
+| Collision (9) | Vertex and index capacities of component copies and of parry shapes, plus the shapes' node arrays |
+| Upload queue (10) | A running counter and its high water (MRS-UPL-002) |
+| Dead texture roles (12) | **VRAM**, not RAM: bytes of textures resolved only for a dead role. Printed, and left out of the host sum |
+| Other (14) | NIF import cache, ECS storage capacities, sound caches' `bytes_estimate()`, UI, archive tables |
+
+`unattributed = rss − Σ host owners`. It includes driver mappings, code and
+stacks, so MRS-TEL-003's 15 % applies to the owners against *live heap* in a
+`dhat-heap` build, where live heap is known.
+
+**VRAM.** The engine already reads `VK_EXT_memory_budget`
+(`query_live_memory_budget`, `crates/renderer/src/vulkan/allocator.rs`);
+`vram_mib` is its device-local `heapUsage`. The PRD defines process VRAM as
+NVML reports it, which `docs/smoke-tests/mem-residency.sh` reads from outside.
+Phase 1 records both on every acceptance scene; if they differ by more than the
+run-to-run range, the definition goes back to the owner as a PRD revision.
+
+**Per cell load** (MRS-TEL-002): RSS and `vram_mib` read at the start and end of
+the load, logged beside `Cell load phases`.
+
+**Heap profile** (MRS-TEL-005): the `dhat-heap` build keeps its `dhat::Profiler`
+in a static that is dropped where `bench-hold:` is printed.
+
+**Allocator return** (MRS-ALC-001/002). `malloc_trim(0)` runs after an interior
+load, after the exterior initial load and after each settled streaming batch, on
+a worker thread, with its duration logged; it is skipped under `dhat-heap` and
+off glibc. It does stall other threads: glibc 2.44's `__malloc_trim` takes each
+arena's lock in turn and calls `madvise` while holding it, and `malloc` waits on
+the calling thread's own arena rather than moving to another. A worker thread
+therefore narrows the stall to the time the frame thread's arena is being
+trimmed, it does not remove it. A11 judges it; if streaming frame times leave
+the control's range, trims move to loading covers only and the PRD's MRS-ALC-001
+returns to the owner.
+
+---
+
+## Session growth
+
+**Designed, not built** (MRS-GRW-001…004; instrumentation in Phase 1, fixes in
+Phase 2). Recorded runs: [PRD §3.3](../prd/memory-residency.md#33-session-growth-recorded-so-far).
+
+**Measured 2026-12-03** (Phase 0, #7716): FNV `p5-soak.sh`, streaming off,
+release build with the engine code of `9a2f2518c`. It failed the 1.5× bound at
+cycle 79, after 1 759 s. No 10-second sample showed the process using swap, so
+the RSS curve is its whole footprint.
+
+| Reading | MiB |
+|---|---|
+| Cycle 3 (warm-up) | 2 328 |
+| Cycle 10 | 2 330 |
+| Cycle 30 | 2 729 |
+| Cycle 79 | 3 498 |
+| Mean of cycles 11–20 | 2 443 |
+| Mean of the last ten cycles | 3 434 |
+
+The ratio of those two means is **1.41**, against Q8's 1.10. From cycle 30 on,
+RSS rose 15.7 MiB a cycle. The cause is **not identified**.
+
+The run also used up all 32 767 bindless texture slots, after the 59th of its
+158 quickloads (about cycle 30). At the 90 % warning, 169 slots were live and
+29 322 dead (#7724, § Texture Registry). From then on a texture that needs a new slot
+fails to load and draws the checkerboard, so the later part of the curve does not
+include those textures, and the soak does not fail on it. The 2026-11-29
+streaming-on run ran out after the same 59th quickload, of 140.
+
+An earlier run the same day stopped at cycle 13 on a race in the harness, fixed
+in `p5-soak.sh`.
+
+**Instrumentation.** `p5-soak.sh` sends `mem` once per cycle and appends the
+line's fields to `soak.csv` as columns. The growth between the mean of cycles
+11–20 and the mean of the last ten cycles is then, column by column, owners plus
+allocator-held plus unattributed.
+
+**Gate.** Beside its 1.5× bound, the soak fails when the last ten cycles' mean
+RSS exceeds 1.10 × the mean of cycles 11–20 (Q8). It needs at least 30 cycles to
+judge; a run of the default duration with fewer fails as unmeasured, and a
+shortened run prints the ratio without judging it. Both streaming arms run.
+
+**What can grow.** These outlive a cell unload. Each needs a byte cap, or a
+stated reason it is bounded by content, in this table before Phase 2 closes
+(MRS-GRW-004). The state is HEAD on 2026-12-03; which of them actually grows in
+a soak is **not measured**.
+
+| Structure | Bound today |
+|---|---|
+| `SparseSetStorage::sparse` (`crates/core/src/ecs/sparse_set.rs`) | **None.** Indexed by raw `EntityId`, and ids are never reused (#372), so every sparse storage touched near the high-water mark holds 4 bytes per entity ever spawned. Packed storages do not |
+| `AnimationClipRegistry` | No cap; released slots stay as stubs |
+| `StringPool` | Append-only |
+| `ActorGraphCache`, `ObjectGraphCache`, `DecompiledPexCache`, `ObjectSequenceStore` | No cap; keyed by content, so bounded by what the load order holds |
+| Physics world | Bodies are removed with their cell; the FO4 exterior soak leaves 17 (#6632) |
+| `NifImportRegistry` | 2 048 entries, a count and not a byte cap (§ NIF Import Cache) |
+| `SceneImportCache` | 300 entries, a count |
+| Material / BGSM caches | Entry counts (§ Material / BGSM Cache) |
+| `SharedToneCache` | 32 MiB and 256 entries |
+| `SoundCache` / `VoiceSoundCache` | Closed key space / byte budget |
+| CSG `ChunkCache` | Fixed entry count |
+| Geometry host pools | High-water capacity kept (§ Mesh Registry); removed by MRS-GEO-001 |
+| Staging pools | 128 MiB each (§ Mesh Registry, § Texture Registry) |
+| Texture prefetch store | Owned by § Texture Prefetch Store |
+
+The first row is the one to size first: its cost is
+`4 bytes × entities spawned × sparse storages that reached the high-water mark`,
+and a soak spawns a cell's entities again on every reload.
+
+---
+
 ## Starfield Component Database (CPU-side)
 
 The Starfield `materialsbeta.cdb` is 105,037,616 B on disk. The production
@@ -139,6 +274,74 @@ Most of the maps are lean, but a meaningful fraction — `camera_shots`,
 Trimming or lazily-populating those is a separate, unscoped follow-up.
 
 ---
+
+### Index by category
+
+Base masters, measured 2026-12-03.
+
+Heap bytes the index holds after parsing one master, in MiB: bytes requested
+from the allocator, read back as each part is dropped, so allocator overhead is
+not included. Release build at `9a2f2518c`
+([PRD](../prd/memory-residency.md) Phase 0, MRS-IDX-011). Repro, one master per
+process:
+
+```bash
+cargo run --release -p byroredux-plugin --example esm_dim8_bench -- <master.esm> --memory --loaded-cell <cell>
+cargo run --release -p byroredux-plugin --example esm_dim8_bench -- <master.esm> --land
+```
+
+| Category | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
+|---|---:|---:|---:|---:|---:|
+| **Live heap after parse** | **1 357** | **855** | **686** | **839** | **1 345** |
+| Placed refs: interior, temporary | 145 | 104 | 64 | 180 | 236 |
+| Placed refs: exterior, temporary | 327 | 157 | 75 | 132 | 323 |
+| Placed refs: persistent (all cells) | 8 | 7 | 7 | 21 | 30 |
+| Placed refs: unused vector capacity | 1 | 1 | 1 | 2 | 1 |
+| Terrain (decoded `LAND`) | 681 | 376 | 354 | 250 | 342 |
+| Navmesh raw bodies | 0 | 0 | 0 | 0 | 136 |
+| Navmeshes, decoded | 0 | 80 | 30 | 99 | 4 |
+| Emptied per-cell navmesh vectors | 0 | 4 | 3 | 8 | 4 |
+| Path grids | 50 | 0 | 0 | 0 | 0 |
+| Other cell data | 62 | 65 | 54 | 24 | 71 |
+| Dialogue | 27 | 33 | 44 | 48 | 100 |
+| Everything else | 58 | 28 | 51 | 76 | 98 |
+
+"Persistent" is `PlacedRef::is_persistent`, wherever the cell is. The emptied
+per-cell vectors are dead bytes: the parse `drain`s each cell's navmeshes into
+the index's map, which leaves their capacity allocated.
+
+**Parse peak.** On all five masters the parse's RSS peak exceeds RSS after it by
+0.99–1.00 × the file size, the plugin's bytes held whole (MRS-IDX-008 asks for
+at most 0.25).
+
+**`PlacedRef`** is 488 bytes. "Optional data" is every field but the form ids,
+transform, group type and flag booleans.
+
+| | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
+|---|---:|---:|---:|---:|---:|
+| Placed references | 1 029 280 | 573 960 | 314 269 | 704 214 | 1 253 520 |
+| With no optional data | 98.2 % | 91.4 % | 88.2 % | 86.7 % | 75.6 % |
+| Most common optional field | `enable_parent` 9 661 | `emissive_light_ref` 18 013 | `emissive_light_ref` 11 592 | `enable_parent` 23 566 | `material_swap_ref` 154 155 |
+
+**Unloaded cells' references.** On Fallout 4, the temporary references of every
+cell but `MedTekResearch01` take 557 MiB, 17 % of that scene's 3 210 MiB RSS
+after load. This is the share MRS-G-007 names.
+
+**Stored `LAND` payloads**, in bytes per record as on disk (compressed), the
+bound of MRS-IDX-003:
+
+| | Oblivion | Fallout 3 | New Vegas | Skyrim SE | Fallout 4 |
+|---|---:|---:|---:|---:|---:|
+| Records | 31 823 | 40 256 | 29 363 | 15 564 | 37 020 |
+| Compressed | 31 083 | 40 256 | 29 363 | 15 563 | 37 019 |
+| Median | 4 058 | 3 498 | 4 449 | 5 355 | 92 |
+| 90th percentile | 12 171 | 4 007 | 11 618 | 10 891 | 4 867 |
+| 99th percentile | 18 983 | 15 688 | 21 699 | 14 124 | 10 156 |
+| Largest | 27 466 | 20 823 | 35 804 | 22 511 | 20 205 |
+| Total stored, MiB | 160 | 155 | 157 | 88 | 73 |
+| Total decompressed, MiB | 310 | 213 | 238 | 137 | 196 |
+
+Decoded terrain is 2 to 5 times the stored bytes.
 
 ## Texture Prefetch Store (CPU-side)
 
@@ -917,7 +1120,9 @@ signal this is happening; `check_slot_available` logs a one-time
 warning at 90% capacity including both counts. A real fix (generational
 free-list gated on a deferred-destroy fence proving no live
 `GpuInstance.texture_index` still references the slot) is tracked as
-tech debt — not yet implemented.
+#7724 — not yet implemented. The ceiling is reached in well under half an hour of
+repeated transitions: the FNV soak runs out at about cycle 30
+(§ Session growth).
 
 ### Terrain per-layer height maps (#6195, #6314)
 
@@ -1083,6 +1288,55 @@ Source of truth for the doubling is `GeometryRebuildInProgress`'s own doc
 comment (`crates/renderer/src/mesh/geometry_ssbo.rs` since #3451); this row
 exists so a budget decision made from this page does not silently assume one
 generation.
+
+### Replacing the host pools
+
+**Designed, not built** ([Memory Residency PRD](../prd/memory-residency.md)
+Phase 4, MRS-GEO-001…007).
+Everything above in this section describes the engine today.
+
+`pending_vertices` / `pending_indices` have three readers, all under
+`crates/renderer/src/mesh/`: the SSBO build and rebuild (`geometry_ssbo.rs`),
+the sharing byte comparison (`geometry_sharing.rs`) and the duplicate census
+(`geometry_residency.rs`).
+
+**Host side: a tail, not a pool.** The vectors hold only what has been appended
+since the last flush. A mesh's offset is `flushed count + position in the
+tail`. A flush copies the tail to the device buffer and releases it.
+`rollback_global_geometry` and `abandon_scene_geometry_group` truncate the tail,
+so a flush must not run between a mark and its rollback; both are synchronous
+today and a test pins it.
+
+**Growth and compaction are device copies** (MRS-GEO-002). A new buffer is
+allocated, surviving ranges are copied into it with `vkCmdCopyBuffer` in the
+order `plan_geometry_compaction` already produces, and the tail is uploaded
+behind them. The in-place `copy_within` goes away with the pool: a compaction
+always writes a new generation, and offsets are published at the swap as now
+(#3372). The chunked path keeps its per-frame budget, copying device ranges
+instead of staging host slices.
+
+**When both generations do not fit** (MRS-GEO-003, Q3): after the device idle,
+the surviving ranges are read back to a host buffer, the old generation is
+freed, the new one is allocated and filled, and the host buffer is dropped.
+The `mem:` line reports those bytes while they exist. A switch forces this path
+so A13 can run it on a card with room.
+
+**Sharing without the bytes** (MRS-GEO-004). Each shareable mesh keeps a
+SHA-256 of its sanitised vertex and index bytes, its counts and its RT flag, and
+two meshes share only when all of these are equal. The existing 64-bit
+fingerprint is a lookup accelerator that must be confirmed by comparing bytes;
+it cannot stand alone. A cryptographic digest can: content crafted or
+accidental cannot collide it in practice. This replaces a byte proof with a
+digest proof. `sha2` is already in the workspace (`crates/xwma`). The
+`geometry_sharing` tests keep passing unchanged.
+
+**Census** (MRS-GEO-007). Digest, byte count, vertex count, RT flag, the
+skinned flag (any non-zero bone weight, evaluated at upload) and the provenance
+label are recorded per mesh at upload. The census groups by digest from those
+records and needs no vertex data.
+
+**Not affected:** meshes with dedicated vertex and index buffers keep them; UI
+meshes never entered the pools.
 
 ---
 

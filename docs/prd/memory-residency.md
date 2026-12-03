@@ -4,7 +4,7 @@
 [Starfield Memory Efficiency PRD](starfield-memory.md) to every supported
 title and superseded it. Revision 2 folds in review round 1 and adds session
 growth. Revision 3 records the owner's decisions on §10, and the owner
-approved it at revision 4.
+approved it at revision 4. Revision 6 records what Phase 0 verified.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -32,13 +32,13 @@ writes the missing design.
 
 | Mechanism | Owning design |
 |---|---|
-| Memory ceilings, owner accounting, the `mem:` report, allocator trim | [Memory Budget](../engine/memory-budget.md); Phase 0 writes its "Memory report" section |
-| Session growth and the caps of caches that survive a cell unload | [Memory Budget](../engine/memory-budget.md); Phase 0 writes its "Session growth" section |
+| Memory ceilings, owner accounting, the `mem:` report, allocator trim | [Memory Budget § Memory report](../engine/memory-budget.md#memory-report) |
+| Session growth and the caps of caches that survive a cell unload | [Memory Budget § Session growth](../engine/memory-budget.md#session-growth) |
 | Record index residency, compact records, shared parse | [Memory Budget § ESM Index](../engine/memory-budget.md#esm-index-cpu-side), [ESM Records § `EsmIndex`](../engine/esm-records.md#esmindex) |
-| On-demand reference locator | [ESM Records § Cell tier](../engine/esm-records.md#cell-tier); Phase 0 writes its section |
+| On-demand reference locator | [ESM Records § Reference locator](../engine/esm-records.md#reference-locator) |
 | Terrain data consumers | [EXAL](../engine/exal.md) |
 | Navmesh consumers | [Navmesh Pathfinding](../engine/navmesh-pathfinding.md) |
-| Global geometry pools and their rebuild | [Memory Budget § Mesh Registry](../engine/memory-budget.md#mesh-registry), [§ Global geometry SSBO rebuild](../engine/memory-budget.md#global-geometry-ssbo-rebuild-3298--3463) |
+| Global geometry pools and their rebuild | [Memory Budget § Mesh Registry](../engine/memory-budget.md#mesh-registry), [§ Global geometry SSBO rebuild](../engine/memory-budget.md#global-geometry-ssbo-rebuild-3298--3463), [§ Replacing the host pools](../engine/memory-budget.md#replacing-the-host-pools) |
 | Collision shapes | [PHYSAL](../engine/physal.md), [Physics § Shape mapping](../engine/physics.md#shape-mapping), [§ Packed-Havok geometry fallbacks](../engine/physics.md#packed-havok-geometry-fallbacks) |
 | Queued texture uploads | [Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry), [Texture Streaming](../engine/texture-streaming.md) |
 | Animation clip lifetime | [Animation § Clip data model](../engine/animation.md#clip-data-model) |
@@ -131,24 +131,23 @@ The inventory below is the state at HEAD on 2026-12-03 (`a669dae7a`).
 | 4 | Terrain records | deferrable → decoded per cell | `parse_land_record` decodes heights, normals, colours and texture layers for every cell during the parse (`crates/plugin/src/esm/cell/walkers.rs`) | IDX |
 | 5 | Other records | needed | One map per record type ([Memory Budget § ESM Index](../engine/memory-budget.md#esm-index-cpu-side)); not broken down here | TEL |
 | 6 | Plugin bytes during the parse | parse only → not held whole | Each plugin is read whole (`std::fs::read`, `cell_loader/load_order.rs`) | IDX |
-| 7 | Tables built by whole-index walkers | deferrable | The walkers are listed below the table; scene, package and linked-route tables among them walk every placed reference when a cell finishes (`populate_scene_runtime`) | IDX |
+| 7 | Tables built by whole-index walkers | deferrable | Described below the table; scene, package and linked-route tables among them walk every placed reference when a cell finishes (`populate_scene_runtime`) | IDX |
 | 8 | Host geometry pools | duplicate → not held | Kept for the session. Three readers: the global SSBO build and rebuild (`mesh/geometry_ssbo.rs`), geometry sharing's byte comparison (`mesh/geometry_sharing.rs`) and the duplicate census behind `BYROREDUX_GEOMETRY_CENSUS` (`mesh/geometry_residency.rs`) | GEO |
 | 9 | Collision shapes | duplicate → one per shape key | The component clones the shape, with its vertex and index vectors, per placement (`cell_loader/spawn.rs`; fallback trimeshes in `synthesize_static_trimesh`) and the physics crate builds a parry shape per body (`crates/physics/src/convert.rs`) | COL |
 | 10 | Texture bytes queued for upload | needed → bounded | A yielded load flushes at `MAX_UPLOAD_BATCH_BYTES`; the unlimited-budget cell load never yields (`cell_loader/load.rs`), so its queue holds every file until the phase completes | UPL |
 | 11 | Archetype idle clips | deferrable → on first need | `populate_archetype_idles` builds the clip of every Havok `MT` entry of the load order at cell finish | ANM |
-| 12 | Dead texture roles | dead → not uploaded | Starfield's emissive map stays bound while its emissive colour is parked (`asset_provider/material/merge.rs`); the lighting, flow and wrinkle maps are uploaded and not shaded (`crates/renderer/src/vulkan/material.rs`, #2712); the greyscale lookup is sampled only under its flags (`triangle.frag`), and **Phase 0: verify** whether it is uploaded without them | TEX |
+| 12 | Dead texture roles | dead → not uploaded | Starfield's emissive map stays bound while its emissive colour is parked (`asset_provider/material/merge.rs`); the lighting, flow and wrinkle maps are uploaded and not shaded (`crates/renderer/src/vulkan/material.rs`, #2712); the greyscale lookup is sampled only under its flags (`triangle.frag`) but uploaded without them (`map_secondary_texture_handles` resolves every authored role and checks no flag, `byroredux/src/asset_provider/texture.rs`) | TEX |
 | 13 | Material index (Starfield) | needed | [Memory Budget § Starfield Component Database](../engine/memory-budget.md#starfield-component-database-cpu-side) | TEL |
 | 14 | NIF import cache, ECS, audio, UI, archive tables | needed | Not broken down; the report sizes them | TEL |
 | 15 | Texture levels in VRAM and the prefetch store | owned by [Texture Streaming](texture-streaming.md) | Not changed here ([Memory Budget § Texture Prefetch Store](../engine/memory-budget.md#texture-prefetch-store-cpu-side)) | — |
 
-Whole-index walkers at HEAD on 2026-12-03. Not all of them read placed
-references; **Phase 0: verify** which do.
-
-| Crate | Walkers |
-|---|---|
-| `byroredux` | `populate_scene_runtime`, `populate_quest_trigger_approaches`, the barter table's `from_index`, the music translation's `new` |
-| `byroredux-scripting` | `install_jail_table`; the `from_index` of the location, activate-parent, encounter-level, map-marker and ObScript tail tables |
-| `byroredux-plugin` | the cell-space table builder (`esm/cell/spaces.rs`) |
+Phase 0 checked which whole-index walkers read placed references. Those that
+do, and what each reads, are listed in
+[ESM Records § Reference locator](../engine/esm-records.md#reference-locator).
+Among them are walkers revision 5 did not list: scene alias stubs,
+script-killed corpses, travel data, stocked inventory chests and
+authored-disabled references. The location, encounter-level and ObScript tail
+tables read cell fields only.
 
 Single references are resolved by `locate_refr`
 (`crates/plugin/src/esm/cell/index.rs`), a lazy reverse index built from every
@@ -162,8 +161,10 @@ release build of `a6375147b` plus replay edits since committed as
 `c977e7914`, headless (`xvfb-run`), `--game <key>` with `--bench-frames 300
 --bench-hold`. These runs loaded the owner's own settings file (TAA upscaler,
 texture streaming off, 1280×720), so they are **not** in the reference
-configuration and are not published numbers. Phase 0 re-measures them. VRAM
-is NVML per process.
+configuration and are not published numbers. Phase 0 re-measured them in it:
+[ROADMAP § Memory residency](../../ROADMAP.md#memory-residency) and
+[Memory Budget § Index by category](../engine/memory-budget.md#index-by-category).
+VRAM is NVML per process.
 
 | Scene | Peak RSS (`VmHWM`) | Process VRAM |
 |---|---|---|
@@ -222,7 +223,9 @@ after three warm-up cycles. Figures are MiB, from
 [Texture Streaming § Soaks](../engine/texture-streaming.md#123-soaks-a9-a10)
 and
 [§ Reads in flight](../engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
-None was re-measured at HEAD.
+The last row is the Phase 0 run, from
+[memory-budget § Session growth](../engine/memory-budget.md#session-growth); the
+others were not re-measured.
 
 | Run | Streaming | RSS | Gate |
 |---|---|---|---|
@@ -231,6 +234,11 @@ None was re-measured at HEAD.
 | 2026-11-26 | on | 2,037 after warm-up → 3,084 at cycle 54 | failed |
 | 2026-11-26, control | off | 2,347 after warm-up → 3,532 at cycle 80 | failed |
 | 2026-11-29 | on | ten-cycle mean 1,634 (cycles 11–20) → 2,099 (cycles 61–70) | passed; its warm-up reading was high |
+| 2026-12-03 | off | 2,328 after warm-up → 3,498 at cycle 79 | failed |
+
+In the 2026-11-29 and 2026-12-03 runs the bindless texture slots ran out after
+the 59th quickload (#7724), so textures needing a new slot did not load for the
+rest of the run.
 
 The growth appears with streaming off, so streaming does not explain it. Its
 cause has not been investigated. `p5-soak.sh` records RSS and the quicksave
@@ -323,9 +331,9 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
   which since 2.8 covers all arenas. Today nothing does.
 - **MRS-ALC-002.** Each return call's duration MUST be logged, and on the
   streaming route of §7.2 the frame times with the call enabled MUST stay
-  within the control's run-to-run range. **Phase 0: verify** whether the call
-  blocks allocation on other threads while it runs, which the glibc source
-  would settle, before choosing the thread it runs on.
+  within the control's run-to-run range. The call blocks allocation on the
+  arena it is trimming: glibc 2.44 holds each arena's lock while it does so
+  ([Memory Budget § Memory report](../engine/memory-budget.md#memory-report)).
 
 ### 5.3 Record index (`MRS-IDX`)
 
@@ -337,8 +345,9 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
   (new, `placed_ref_inline_size_is_bounded`) pins it. Today it is 488.
 - **MRS-IDX-003.** Terrain data held for a cell that is not loaded MUST NOT
   exceed the size of that cell's `LAND` record payload as stored on disk.
-  **Phase 0: verify** the stored size distribution per master, compressed
-  records included.
+  The stored sizes per master
+  are in
+  [Memory Budget § Index by category](../engine/memory-budget.md#index-by-category).
 - **MRS-IDX-004.** A consumer of terrain data outside the loaded cells
   (terrain LOD, seam checks) MUST read the same heights, normals, vertex
   colours and texture layers as before MRS-IDX-003.
@@ -445,11 +454,11 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | **Phase 0: verify** whether the original keeps every cell's references of a plugin resident; settled by CK wiki or UESP documentation of cell loading | Unloaded cells' references load on demand | Holding the world for one cell | A quest, package or door reads nothing → MRS-IDX-007, MRS-IDX-009; streaming hitches → MRS-IDX-010 |
+| 1 | Persistent references stay loaded and others unload ([CK: Persistence](https://ck.uesp.net/wiki/Persistence_(Papyrus)), [FO4 CK: Persistence](https://falloutck.uesp.net/wiki/Persistence_(Papyrus))); a script reading an unloaded cell finds only persistent references ([GECK](https://geckwiki.com/index.php?title=GetFirstRefInCell), [Oblivion CS wiki](https://cs.uesp.net/wiki/GetFirstRefInCell), where an unloaded exterior returns none) | Unloaded cells' references load on demand | Holding the world for one cell | A quest, package or door reads nothing → MRS-IDX-007, MRS-IDX-009; streaming hitches → MRS-IDX-010 |
 | 2 | — | Terrain is decoded when a cell or LOD block needs it | Decoded terrain for every cell | LOD or seam code reads different values → MRS-IDX-004, MRS-IDX-005 |
 | 3 | — | Optional reference data lives out of line | Inline `Option` and `Vec` fields | A converted accessor drops a value → MRS-IDX-005 |
 | 4 | — | The GPU holds the only geometry copy | The host pools | A rebuild on a full card has no source → MRS-GEO-003; a hash-only share aliases different meshes → MRS-GEO-004; the census loses its input → MRS-GEO-007 |
-| 5 | **Phase 0: verify** whether the original shares Havok shapes between placements; settled by a Havok or Creation Kit collision-authoring reference | One shape per shape key | Per-placement copies | A shared shape mutated for one placement moves every sharer → shapes are immutable after build, MRS-COL-002, MRS-COL-005 |
+| 5 | Unverified: whether the original shares shapes between placements. The Havok SDK lets bodies share one shape (`hkpShapeSharingUtil`, 2007 SDK), but no source found says the games' content does | One shape per shape key | Per-placement copies | A shared shape mutated for one placement moves every sharer → shapes are immutable after build, MRS-COL-002, MRS-COL-005 |
 | 6 | — | Clips are built on first need | The load-order preload | An actor stands in the wrong pose for a moment → MRS-ANM-002 |
 | 7 | — | Dead roles are not uploaded | Uploads nothing samples | A later shader reads a role and samples the fallback → MRS-TEX-001 |
 | 8 | — | Freed memory is returned during play | Allocator retention | The return stalls a frame → MRS-ALC-002 |
@@ -714,3 +723,4 @@ Where the superseded draft's items went:
 | 3 | 2026-12-03 | Owner decided Q1–Q8, each as recommended | — |
 | 4 | 2026-12-03 | PROPOSED → APPROVED | owner: approved |
 | 5 | 2026-12-03 | APPROVED → ACTIVE: tracking #7715, phases #7716–#7723 | — |
+| 6 | 2026-12-03 | Phase 0 results: verify items recorded (walkers, greyscale upload, allocator trim blocking, `LAND` sizes, §6 rows 1 and 5), walker list corrected, design links added, the Phase 0 soak added to §3.3; no requirement changed | — |

@@ -344,6 +344,74 @@ The walker:
 point lights for mesh-less lights), an `AddonData` payload for `ADDN`
 records (#370), and a `has_script` flag.
 
+### Reference locator
+
+**Designed, not built** ([Memory Residency PRD](../prd/memory-residency.md)
+Phase 6, MRS-IDX-006…010). Today every cell's `PlacedRef`s stay resident for
+the session, and `EsmCellIndex::locate_refr` builds a reverse index over them
+on first use and returns borrows.
+
+**What the index keeps.** Persistent references
+(`PlacedRef::is_persistent`) stay as they are. Temporary and visible-distant
+references are not held. In their place:
+
+- per cell, an ordered list of *contributions*: (plugin, file offset, length)
+  of each plugin's temporary and visible-distant children groups;
+- per such reference, form id → (cell slot, winning plugin, record offset).
+
+That is the size of today's reverse index, and it replaces it: `locate_refr`
+keeps its name and returns an owned reference, because the temporary ones have
+no resident storage to borrow. A loaded cell holds its decoded references for
+as long as it is loaded, and lookups try those first.
+
+**Reading.** Each plugin file stays open with its parse context (variant,
+load-order remap, string tables). The file's length and modification time are
+recorded; a plugin that changed on disk during a session is an error, not a
+silent misread.
+
+- *A whole cell:* read its contributions in load order, decode them with the
+  parse's own walker, and combine them by the merge's own rule (overlay by
+  form id, deletion tombstones, partial forms). The parse calls the same
+  function, so there is one implementation and MRS-IDX-005's digest checks it.
+- *One reference* (MRS-IDX-007): form id → record offset → decode that record.
+  No other record of the cell is read.
+- *During streaming* (MRS-IDX-010): the pre-parse worker, which already walks
+  `cell.references` (`byroredux/src/streaming/pre_parse.rs`), reads and decodes
+  the incoming cell off the frame thread.
+
+**Parse peak** (MRS-IDX-008). Today the peak exceeds the resident size by the
+whole file, because each plugin is read into one buffer. The reader takes the
+file in windows no larger than one cell sub-block group instead. Phase 6
+measures the largest such group before fixing the window.
+
+**Whole-index walkers** (MRS-IDX-009). Their predicates differ, and some depend
+on other records, so the parse does not try to pre-filter for them. After the
+load order is merged, one *reference sweep* decodes each cell's references,
+hands them to every registered walker and drops them, cell by cell and in
+parallel across cells. It costs one more decode of the reference records, which
+Phase 6 measures. What each walker reads today:
+
+| Walker | Where | References it reads |
+|---|---|---|
+| `populate_scene_runtime` | `byroredux/src/scene/scene_runtime.rs` | Those with linked references; positions and headings of link sources, link targets and package targets |
+| `materialize_scene_actor_alias_stubs` | same | Those whose base is a unique-actor alias, or that carry a wanted location ref type |
+| `populate_quest_trigger_approaches` | `byroredux/src/asset_provider/script.rs` | Those with a primitive and a script |
+| Barter table `from_index` | `byroredux/src/barter.rs` | Those with a merchant container |
+| Music translation `new` | `byroredux/src/music/translate.rs` | Audio markers with a radius |
+| `script_killed_corpse_forms_for_load_order` | `byroredux/src/cell_loader/reference_state.rs` | Linked references under dismemberment-script bases; actors with self-kill scripts |
+| `travel_data` | `byroredux/src/cell_loader/relocated.rs` | Persistent actors only |
+| `SpaceGraph::build` | `crates/plugin/src/esm/cell/spaces.rs` | Those with a teleport, and each destination through `locate_refr` |
+| `install_jail_table` | `crates/scripting/src/jail.rs` | Exterior placements of jail marker bases; evidence containers |
+| Activate-parent table `from_index` | `crates/scripting/src/activate_parents.rs` | Those with activate parents or "parent activate only" |
+| Map-marker table `from_index` | `crates/scripting/src/map_markers.rs` | Map markers |
+| `stocked_player_inventory_chests` | `crates/scripting/src/crime_faction.rs` | Named form ids: single-reference lookups |
+| `install_authored_disabled_references` | `crates/scripting/src/fragment/state.rs` | Those initially disabled or with an enable parent |
+
+Pack-in expansion (`byroredux/src/cell_loader/refr.rs`) reads a template
+cell's references and loads that cell the same way. `--list-cells` takes its
+counts from the locator. The location, encounter-level and ObScript-tail tables
+and the interior cell lookups read cell fields only.
+
 ### XCLL interior lighting
 
 `XCLL` carries the cell's interior lighting. The on-disk size is

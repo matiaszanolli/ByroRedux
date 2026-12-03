@@ -190,6 +190,16 @@ Streaming off → on, release build, RTX 4070 Ti, measured 2026-11-04 (Starfield
 | FO3 MegatonMoriartysSaloon | 36.8 → 17.3 | 414 → 341 | 225 | 15 → 15.1 (1.007); 13 → 13.1 (1.008) |
 | Starfield citycydoniamainlevel | 1 370.8 → 116.4 | 10 754 → 9 580 | 3 512 | 100 → 101.8 (1.018); 85 → 86.8 (1.021), 11-05 |
 
+### Memory residency
+
+Host RAM and process VRAM in MiB, release `9a2f2518c`, RTX 4070 Ti, 2026-12-03, in the reference configuration of the [PRD](docs/prd/memory-residency.md) §7.2: median of 3 runs (the exterior shows both of its valid runs; the third was paged out). Budgets follow Phase 1. [Record index by category](docs/engine/memory-budget.md#index-by-category). The 30-minute FNV soak (streaming off) **fails**: 2 328 MiB after warm-up → 3 498 MiB at cycle 79, with no swap, and the bindless texture slots run out at about cycle 30 (#7724; [session growth](docs/engine/memory-budget.md#session-growth)).
+
+| MiB | FNV Prospector | Skyrim SE BanneredMare | FO4 MedTek 01 | FNV WastelandNV 0,0 | Oblivion Oaken Halls | FO3 Megaton house |
+|---|---:|---:|---:|---:|---:|---:|
+| Peak RSS | 1 816 | 2 123 | 3 210 | 4 458 · 4 479 | 2 479 | 1 878 |
+| RSS after load | 1 816 | 2 123 | 3 210 | 4 202 · 4 297 | 2 479 | 1 878 |
+| Process VRAM | 989 | 1 394 | 1 886 | 3 083 | 844 | 856 |
+
 ### Compatibility matrix
 
 NIF rates come from
@@ -486,18 +496,13 @@ one-liners archived 2026-11-02 in
 [`roadmap-history.md` §5](docs/archive/roadmap-history.md#5-tier-17-milestone-tables-with-full-rows).
 
 **Animation and actors**
-M21 animation playback (.kf, linear/Hermite/TBC, 8 controller types,
-blending stack) · KFM binary parser (Gamebryo 1.2.0.0 → 2.2.0.0) ·
-BSAnimNote / BSAnimNotes with IK hints · skeletal skinning end-to-end
-(#178) · M29 skinning chain verification · M29.5 GPU bone-palette compute
-(Session 40) · M41.0 FaceGen heads (2026-05-05) · M41 NPC spawning —
-T-pose humanoids at REFR positions (2026-05-07), outfits via OTFT + LVLI
-equip (2026-05-11) · Skyrim [Hand Equipment](docs/prd/hand-equipment.md) shipped
-(2026-11-29, #7397), including saved hand state, NPC dual-wield loadouts,
-Papyrus readers, block and oil-pool checks. Held torches follow the animated
-left hand and burn for their authored duration. [Bone-palette packing](docs/prd/bone-palette-packing.md)
-shipped (2026-12-01, #7672): the per-frame `bone_world` copy moves each
-skinned slot's bound bones only, 89.5–95.5 % less on the five baselined cells
+M21 animation playback (.kf, linear/Hermite/TBC, 8 controller types, blending stack) · KFM binary parser (Gamebryo 1.2.0.0 → 2.2.0.0) ·
+BSAnimNote / BSAnimNotes with IK hints · skeletal skinning end-to-end (#178) · M29 skinning chain verification · M29.5 GPU bone-palette
+compute (Session 40) · M41.0 FaceGen heads (2026-05-05) · M41 NPC spawning — T-pose humanoids at REFR positions (2026-05-07), outfits via
+OTFT + LVLI equip (2026-05-11) · Skyrim [Hand Equipment](docs/prd/hand-equipment.md) shipped (2026-11-29, #7397), including saved hand
+state, NPC dual-wield loadouts, Papyrus readers, block and oil-pool checks. Held torches follow the animated left hand and burn for their
+authored duration. [Bone-palette packing](docs/prd/bone-palette-packing.md) shipped (2026-12-01, #7672): the per-frame `bone_world` copy
+moves each skinned slot's bound bones only, 89.5–95.5 % less on the five baselined cells
 ([figures](docs/engine/bone-palette-distribution.md#live-padding-on-the-baselined-cells)).
 
 **RT renderer**
@@ -526,18 +531,11 @@ M40 world streaming (async pre-parse, LRU BLAS eviction, interior↔exterior
 swap; 2026-05-24) · M35 terrain and distant LOD on every target (closed 2026-11-10, #6633).
 
 **Scripting, physics, UI, audio, persistence**
-M12 ECS-native scripting foundation (events + timers) ·
-M28 Phase 1 physics (Rapier3D bridge) · M28.5 character controller
-(2026-05-22) ·
-M30 Phase 1 Papyrus parser (logos lexer + Pratt expression parser,
-full AST) · M30.2 Papyrus Phases 2–4 (2026-05-23) ·
-R5 Papyrus quest prototype — verdict "go ECS-native" (2026-05-16) ·
-M47.0 event hooks runtime and M47.1 condition evaluator (2026-05-23) ·
-M47.2 full scripting runtime (2026-10-12) ·
-M20 Scaleform/SWF UI via Ruffle · R4 SWF/GFx decision — pinned Ruffle with
-ByroRedux-owned host profiles (2026-07-25) ·
-M44 spatial audio (2026-05-06) ·
-M45 save/load and M45.1 live load-apply (2026-06-21).
+M12 ECS-native scripting foundation (events + timers) · M28 Phase 1 physics (Rapier3D bridge) · M28.5 character controller (2026-05-22) ·
+M30 Phase 1 Papyrus parser (logos lexer + Pratt expression parser, full AST) · M30.2 Papyrus Phases 2–4 (2026-05-23) · R5 Papyrus quest
+prototype — verdict "go ECS-native" (2026-05-16) · M47.0 event hooks runtime and M47.1 condition evaluator (2026-05-23) · M47.2 full
+scripting runtime (2026-10-12) · M20 Scaleform/SWF UI via Ruffle · R4 SWF/GFx decision — pinned Ruffle with ByroRedux-owned host profiles
+(2026-07-25) · M44 spatial audio (2026-05-06) · M45 save/load and M45.1 live load-apply (2026-06-21).
 
 **Playable vertical slice**
 P0 input and interaction (2026-08-10) · P1 traversal · P2 melee → loot
@@ -723,6 +721,7 @@ Workspace counts at the Session 123 close (2026-12-01, `ada8afe7d`). The NIF swe
 
 | Claim                                                                     | Command                                                                                                                                                                                        |
 |---------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Memory residency** — the RSS and VRAM figures under §Memory residency, and its soak | `BYROREDUX_MEM_RUNS=3 docs/smoke-tests/mem-residency.sh`; soak: `BYROREDUX_SOAK_TEXTURE_STREAMING=0 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a docs/smoke-tests/p5-soak.sh fnv` |
 | **Texture streaming (M39)** — every figure under §Texture streaming except the A10 reading | `BYRO_DEBUG_SERVER=1 BYROREDUX_SETTINGS_PATH=<toml> target/release/byroredux --game <g> --cell <cell> --bench-frames 300 --bench-hold`, then `tex.residency` and `tex.missing` through `byro-dbg`; the `tex-stream:` line prints floor-ready and settle. The TOML holds `version = 1`, `[settings]`, `"render.texture_streaming" = true` (`false` for the control) and, for A8, `"render.texture_budget_mib" = <MiB>.0` |
 | **Bench-of-record (LIVE)** — the command behind every FPS/ms figure in the live bench table above (§Bench-of-record, HEAD `6805b264b`, 2026-12-01). Per-scene CWD applies; scene subset via `FSR_BENCH_SCENES`, output via `FSR_BENCH_OUT`. The default set is four interiors plus Cornell — no ground cover (R6a-groundcover-1). | `scripts/fsr-bench-matrix.sh 3 300` |
 | **Papyrus interpreter cost census** — every µs/ms figure in the interpreter Known Issue (idle scan, `OnCellLoad` burst, polling, runaway cap) | `cargo test -p byroredux-scripting --release --lib -- --ignored --nocapture vm_cost` |
