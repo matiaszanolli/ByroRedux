@@ -138,6 +138,7 @@ class Profile:
     root_plugins: list[str] = field(default_factory=list)
     own: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+    missing_mods: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
     def engine_args(self, base_esm: Path) -> list[str]:
@@ -164,7 +165,7 @@ class Profile:
                        root_plugins=[n for n in self.root_plugins if n.lower() not in own])
 
 
-def build_profile(mod: dict, data_dir: Path, installed: dict[str, Path]) -> Profile:
+def build_profile(mod: dict, data_dir: Path, installed: dict[str, Path], corpus_by_id: dict[str, dict]) -> Profile:
     prof = Profile()
     data_files = {p.name.lower(): p for p in data_dir.iterdir() if p.is_file()} if data_dir.is_dir() else {}
     # Every installed corpus root's plugins, by lower-cased name → (root, file name).
@@ -206,13 +207,22 @@ def build_profile(mod: dict, data_dir: Path, installed: dict[str, Path]) -> Prof
             add_root(root)
             prof.root_plugins.append(path.name)
 
-    for req in mod.get("requires") or []:
-        if req in installed and req != mod["id"]:
-            for p in root_plugins(installed[req]):
-                visit(p.name, p, installed[req])
-            add_root(installed[req])
-        elif req.startswith(("fnv-", "sky-")) and req not in installed:
-            prof.notes.append(f"requires {req}, which is not installed")
+    seen_mods = {mod["id"]}
+
+    def add_requirements(row: dict):
+        for req in row.get("requires") or []:
+            if req in seen_mods:
+                continue
+            seen_mods.add(req)
+            if req in installed:
+                add_requirements(corpus_by_id[req])
+                for p in root_plugins(installed[req]):
+                    visit(p.name, p, installed[req])
+                add_root(installed[req])
+            elif req in corpus_by_id or req.startswith(("fnv-", "sky-")):
+                prof.missing_mods.append(req)
+
+    add_requirements(mod)
     for p in root_plugins(own_root):
         visit(p.name, p, own_root)
         prof.own.append(p.name)
@@ -221,6 +231,17 @@ def build_profile(mod: dict, data_dir: Path, installed: dict[str, Path]) -> Prof
         prof.roots.remove(own_root)
     prof.roots.append(own_root)
     return prof
+
+
+def profile_blockers(mod: dict, profile: Profile) -> list[str]:
+    blockers = []
+    if profile.missing:
+        blockers.append("masters not installed: " + ", ".join(profile.missing))
+    if profile.missing_mods:
+        blockers.append("required mods not installed: " + ", ".join(profile.missing_mods))
+    if mod["kind"] in ("plugin", "total-conversion") and not profile.own:
+        blockers.append(f"{mod['kind']} mod has no top-level plugin")
+    return blockers
 
 
 # ── rule 1: activation ──────────────────────────────────────────────────────
@@ -254,10 +275,10 @@ def applicable_mechanisms(catalog: list[dict], game: str, declared: str) -> set[
 
 
 def observed_mechanisms(root: dict | None) -> set[str]:
-    if root is None:
+    if root is None or root["disabled"]:
         return set()
-    observed = {mid for mid, tally in root.get("mechanisms", {}).items() if tally["count"] > 0}
-    observed.update(call["mechanism"] for call in root.get("calls", []) if call["occurrences"] > 0)
+    observed = {mid for mid, tally in root["mechanisms"].items() if tally["count"] > 0}
+    observed.update(call["mechanism"] for call in root["calls"] if call["occurrences"] > 0)
     return observed
 
 
@@ -275,33 +296,75 @@ def activation_rule(activated: bool, detail: str, mod: dict, catalog: list[dict]
 
 # ── rule 2: preflight ───────────────────────────────────────────────────────
 
+def require_fields(value, fields: dict, label: str) -> None:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be an object")
+    for key, kind in fields.items():
+        if key not in value:
+            raise ValueError(f"{label} is missing {key}")
+        item = value[key]
+        if not isinstance(item, kind) or (kind is int and (type(item) is not int or item < 0)):
+            raise ValueError(f"{label}.{key} has an invalid type or count")
+
+
+def preflight_root(report, root_label: str) -> dict:
+    """Validate the parts of the engine's preflight JSON the runner scores."""
+    require_fields(report, {"roots": list}, "preflight")
+    roots = []
+    for root in report["roots"]:
+        require_fields(root, {"root": str}, "preflight root")
+        if root["root"] == root_label:
+            roots.append(root)
+    if len(roots) != 1:
+        raise ValueError(f"expected one preflight root {root_label}, found {len(roots)}")
+    root = roots[0]
+    require_fields(root, {
+        "disabled": bool, "files": int, "incomplete_count": int, "incomplete_notes": list,
+        "unclassified": list, "mechanisms": dict, "not_loaded": dict, "calls": list, "catalog_calls": list,
+    }, root_label)
+    for key in ("unclassified", "incomplete_notes"):
+        if not all(isinstance(item, str) for item in root[key]):
+            raise ValueError(f"{root_label}.{key} must contain strings")
+    for mid, tally in root["mechanisms"].items():
+        require_fields(tally, {"disposition": str, "count": int}, f"{root_label}.mechanisms.{mid}")
+    for mid, tally in root["not_loaded"].items():
+        require_fields(tally, {"count": int}, f"{root_label}.not_loaded.{mid}")
+    for call in root["calls"]:
+        require_fields(call, {
+            "function": str, "mechanism": str, "disposition": str, "compatibility": str, "occurrences": int,
+        }, f"{root_label}.calls entry")
+    for call in root["catalog_calls"]:
+        require_fields(call, {"function": str, "served": bool, "disposition": (str, type(None))},
+                       f"{root_label}.catalog_calls entry")
+    return root
+
+
 def unsupported_call(call: dict) -> bool:
-    verdict, _, sdk = call.get("compatibility", "").partition("; SDK ")
+    verdict, _, sdk = call["compatibility"].partition("; SDK ")
     # The runtime catalog verdict takes precedence over the SDK classification.
     return verdict == "not served" or (verdict != "served" and "Unsupported" in (verdict, sdk))
 
 
-def judge_preflight(preflight: dict | None, root_label: str) -> tuple[bool, str]:
-    """Read `--preflight-json` output for the mod's own root: (passed, reason)."""
-    if preflight is None:
-        return False, "the preflight did not run (the profile did not activate)"
-    root = next((r for r in preflight.get("roots", []) if r.get("root") == root_label), None)
-    if root is None:
-        return False, f"the preflight lists no mod root {root_label}"
-    if incomplete := root.get("incomplete_count", 0):
-        shown = "; ".join(root.get("incomplete_notes", [])[:3])
+def judge_preflight(root: dict) -> tuple[bool, str]:
+    """Score the mod's validated preflight root: (passed, reason)."""
+    if root["disabled"]:
+        return False, "the mod root is disabled"
+    if incomplete := root["incomplete_count"]:
+        shown = "; ".join(root["incomplete_notes"][:3])
         return False, f"{incomplete} preflight coverage gap(s): {shown}"
+    if root["files"] == 0:
+        return False, "the mod root is empty"
     failures = []
-    unclassified = root.get("unclassified", [])
+    unclassified = root["unclassified"]
     if unclassified:
         shown = "; ".join(unclassified[:3]) + (f"; … {len(unclassified) - 3} more" if len(unclassified) > 3 else "")
         failures.append(f"{len(unclassified)} unclassified: {shown}")
-    calls = root.get("calls", [])
-    catalog_calls = root.get("catalog_calls", [])
+    calls = root["calls"]
+    catalog_calls = root["catalog_calls"]
     unserved = [call for call in calls if unsupported_call(call)]
-    unserved.extend(call for call in catalog_calls if call.get("served") is False)
-    gaps = sorted({f"{call['function']} ({call.get('disposition') or 'no disposition'})"
-                   for call in unserved if call.get("disposition") != "D5"})
+    unserved.extend(call for call in catalog_calls if not call["served"])
+    gaps = sorted({f"{call['function']} ({call['disposition'] or 'no disposition'})"
+                   for call in unserved if call["disposition"] != "D5"})
     if gaps:
         shown = ", ".join(gaps[:5]) + (f", … {len(gaps) - 5} more" if len(gaps) > 5 else "")
         failures.append(f"Unsupported or unserved calls require a D5 disposition. {shown}")
@@ -309,17 +372,17 @@ def judge_preflight(preflight: dict | None, root_label: str) -> tuple[bool, str]
         return False, " | ".join(failures)
 
     counts: dict[str, int] = {}
-    for mech in root.get("mechanisms", {}).values():
+    for mech in root["mechanisms"].values():
         counts[mech["disposition"]] = counts.get(mech["disposition"], 0) + mech["count"]
     for call in calls:
         counts[call["disposition"]] = counts.get(call["disposition"], 0) + call["occurrences"]
     # Items that will not load (#7603) are not D1: they are listed apart, never counted as working.
-    not_loaded = sum(v["count"] for v in root.get("not_loaded", {}).values())
+    not_loaded = sum(v["count"] for v in root["not_loaded"].values())
     if not_loaded:
         counts["not loaded"] = not_loaded
     tally = ", ".join(f"{d} {n}" for d, n in sorted(counts.items())) or "nothing classified"
-    d5 = [c["function"] for c in calls + catalog_calls if c.get("disposition") == "D5"]
-    d5 += [m for m, v in root.get("mechanisms", {}).items() if v["disposition"] == "D5"]
+    d5 = [c["function"] for c in calls + catalog_calls if c["disposition"] == "D5"]
+    d5 += [m for m, v in root["mechanisms"].items() if v["disposition"] == "D5"]
     return True, tally + (f"; catalogued D5: {', '.join(sorted(set(d5))[:5])}" if d5 else "")
 
 
@@ -621,6 +684,7 @@ def main() -> int:
     dbg = find_binary("byro-dbg", os.environ.get("BYRO_DBG_BIN"))
     catalog = tomllib.loads(CATALOG.read_text(encoding="utf-8"))["mechanism"]
     corpus = tomllib.loads(a.corpus.read_text(encoding="utf-8"))["mod"]
+    corpus_by_id = {m["id"]: m for m in corpus}
     games = a.game or sorted(FIXTURE_OF)
     corpus = [m for m in corpus if m["game"] in games]
     unknown = set(a.mod or []) - {m["id"] for m in corpus}
@@ -650,11 +714,11 @@ def main() -> int:
         for mod in mods:
             mwork = work / mod["id"]
             mwork.mkdir(exist_ok=True)
-            prof = build_profile(mod, base_esm.parent, installed)
+            prof = build_profile(mod, base_esm.parent, installed, corpus_by_id)
             rules: dict[str, dict] = {}
             ok, observed = False, set()
-            if prof.missing:
-                rules["activate"] = {"status": "blocked", "detail": "masters not installed: " + ", ".join(prof.missing)}
+            if blockers := profile_blockers(mod, prof):
+                rules["activate"] = {"status": "blocked", "detail": "; ".join(blockers)}
                 for rule in ("preflight", "scenario", "save"):
                     rules[rule] = {"status": "blocked", "detail": "profile does not resolve"}
             else:
@@ -669,11 +733,20 @@ def main() -> int:
                 (mwork / "activate.log").write_text(report)
                 own_root = installed[mod["id"]].name.lower()
                 ok, why = judge_activation(report, res.returncode, prof.own, own_root)
-                preflight = json.loads(preflight_json.read_text()) if res.returncode == 0 and preflight_json.is_file() else None
-                root = next((r for r in (preflight or {}).get("roots", []) if r.get("root") == own_root), None)
+                root = None
+                if res.returncode != 0:
+                    pok, pwhy = False, "the preflight process did not complete"
+                else:
+                    try:
+                        root = preflight_root(json.loads(preflight_json.read_text(encoding="utf-8")), own_root)
+                    except (ValueError, OSError) as error:
+                        pok, pwhy = False, f"invalid preflight report: {error}"
+                    else:
+                        pok, pwhy = judge_preflight(root)
+                if ok and (root is None or root["disabled"] or root["files"] == 0):
+                    ok, why = False, pwhy
                 observed = observed_mechanisms(root)
                 rules["activate"] = activation_rule(ok, why, mod, catalog, observed)
-                pok, pwhy = judge_preflight(preflight, own_root)
                 rules["preflight"] = {"status": "pass" if pok else "fail", "detail": pwhy}
                 scenario = mod.get("scenario")
                 if not isinstance(scenario, dict):
@@ -754,21 +827,32 @@ def self_test() -> int:
         check("MAST list read", plugin_masters(corpus / "fnv-b" / "ModB.esp") == ["FALLOUTNV.ESM", "DeadMoney.esm",
                                                                                  "shared.esm"])
         installed = {i: (corpus / i) for i in ("fnv-a", "fnv-b", "fnv-c", "fnv-tex")}
-        p = build_profile({"id": "fnv-b", "requires": ["fnv-tex", "fnv-zzz"]}, data, installed)
+        by_id = {i: {"id": i} for i in installed}
+        by_id["fnv-tex"]["requires"] = ["fnv-dependency"]
+        p = build_profile({"id": "fnv-b", "requires": ["fnv-tex", "fnv-zzz"]}, data, installed, by_id)
         check("data masters by case-folded name, in master order",
               [x.name for x in p.data_plugins] == ["FalloutNV.esm", "DeadMoney.esm"], p.data_plugins)
         check("a master from another corpus root", p.root_plugins == ["Shared.esm", "ModB.esp"], p.root_plugins)
         check("roots: required and master roots first, own root last",
               [r.name for r in p.roots] == ["fnv-tex", "fnv-a", "fnv-b"], p.roots)
-        check("a required mod not installed is noted", any("fnv-zzz" in n for n in p.notes), p.notes)
+        check("missing direct and transitive required mods block the profile",
+              profile_blockers({"kind": "plugin"}, p) == ["required mods not installed: fnv-dependency, fnv-zzz"])
         args = p.engine_args(data / "FalloutNV.esm")
         check("engine args: last plugin is --esm, roots listed",
               args[-2:] == ["--esm", "ModB.esp"] and args.count("--mod-root") == 3, args)
-        c = build_profile({"id": "fnv-c"}, data, installed)
+        c = build_profile({"id": "fnv-c"}, data, installed, by_id)
         check("a missing master blocks the profile", c.missing == ["Absent.esm"], c.missing)
-        tex = build_profile({"id": "fnv-tex"}, data, installed)
+        tex = build_profile({"id": "fnv-tex"}, data, installed, by_id)
         check("an asset-only mod activates on the base master",
-              tex.engine_args(data / "FalloutNV.esm")[-2:] == ["--esm", str(data / "FalloutNV.esm")])
+              not profile_blockers({"kind": "assets"}, tex)
+              and tex.engine_args(data / "FalloutNV.esm")[-2:] == ["--esm", str(data / "FalloutNV.esm")])
+        nested = corpus / "fnv-tex" / "Data"
+        nested.mkdir()
+        (nested / "Misplaced.esp").write_bytes(_plugin(["FalloutNV.esm"]))
+        misplaced = build_profile({"id": "fnv-tex"}, data, installed, by_id)
+        for kind in ("plugin", "total-conversion"):
+            check(f"{kind} with only a nested plugin is blocked",
+                  profile_blockers({"kind": kind}, misplaced) == [f"{kind} mod has no top-level plugin"])
 
     good = ("load order (3):\n    0  FalloutNV.esm\n    1  Shared.esm\n    2  ModB.esp\n"
             "mod roots (1), lowest priority first:\n    0  fnv-tex: 0 plugins (0 in the profile), 0 archives, 1 loose file\n")
@@ -780,41 +864,62 @@ def self_test() -> int:
     dis = good + "disabled: ModB.esp — its master Absent.esm is not in the profile\n"
     check("a disabled plugin fails", not judge_activation(dis, 0, ["ModB.esp"], "x")[0])
     check("an asset root that opens passes", judge_activation(good, 0, [], "fnv-tex")[0])
-    clean = {"roots": [{"root": "fnv-b", "unclassified": [],
-                        "mechanisms": {"R1": {"disposition": "D1", "count": 1}},
-                        "calls": [{"function": "Ar_Map", "disposition": "D5", "occurrences": 2,
-                                   "compatibility": "Unsupported"}]}]}
-    pok, pwhy = judge_preflight(clean, "fnv-b")
+    def scan(**overrides):
+        return {"root": "mod", "disabled": False, "files": 1, "unclassified": [],
+                "incomplete_count": 0, "incomplete_notes": [], "mechanisms": {}, "not_loaded": {},
+                "calls": [], "catalog_calls": [], **overrides}
+
+    def score(root):
+        return judge_preflight(preflight_root({"roots": [root]}, "mod"))
+
+    clean = scan(mechanisms={"R1": {"disposition": "D1", "count": 1}},
+                 calls=[{"function": "Ar_Map", "mechanism": "S4.uncovered", "disposition": "D5",
+                         "occurrences": 2, "compatibility": "Unsupported"}])
+    pok, pwhy = score(clean)
     check("rule 2: a classified root passes and names its catalogued D5", pok and "D5 2" in pwhy and "Ar_Map" in pwhy, pwhy)
-    library_call = {"function": "evalLuaStr", "disposition": "D4", "occurrences": 2,
+    library_call = {"function": "evalLuaStr", "mechanism": "S4.covered", "disposition": "D4", "occurrences": 2,
                     "compatibility": "not catalogued; SDK Unsupported"}
-    preflight = {"roots": [{"root": "skyrim-mod", "calls": [library_call]}]}
-    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    preflight = scan(calls=[library_call])
+    pok, pwhy = score(preflight)
     check("rule 2: an unsupported D4 library call fails", not pok and "evalLuaStr (D4)" in pwhy, pwhy)
     library_call["compatibility"] = "served; SDK Unsupported"
-    check("rule 2: a served call passes despite the SDK label", judge_preflight(preflight, "skyrim-mod")[0])
+    check("rule 2: a served call passes despite the SDK label", score(preflight)[0])
     library_call["compatibility"] = "not served; SDK Mapped"
-    check("rule 2: an unserved D4 mapped call fails", not judge_preflight(preflight, "skyrim-mod")[0])
+    check("rule 2: an unserved D4 mapped call fails", not score(preflight)[0])
 
-    catalog_call = {"function": "Form.SetName", "served": False}
-    preflight = {"roots": [{"root": "skyrim-mod", "catalog_calls": [catalog_call]}]}
-    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    catalog_call = {"function": "Form.SetName", "served": False, "disposition": None}
+    preflight = scan(catalog_calls=[catalog_call])
+    pok, pwhy = score(preflight)
     check("rule 2: an unserved catalog-only function fails", not pok and "Form.SetName (no disposition)" in pwhy, pwhy)
-    preflight["roots"][0]["unclassified"] = ["another-missing-call"]
-    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    preflight["unclassified"] = ["another-missing-call"]
+    pok, pwhy = score(preflight)
     check("rule 2: reports unserved functions alongside unclassified items",
           not pok and "another-missing-call" in pwhy and "Form.SetName" in pwhy, pwhy)
-    preflight["roots"][0]["unclassified"] = []
+    preflight["unclassified"] = []
     catalog_call["disposition"] = "D5"
-    pok, pwhy = judge_preflight(preflight, "skyrim-mod")
+    pok, pwhy = score(preflight)
     check("rule 2: an explicitly catalogued D5 gap passes and is named", pok and "Form.SetName" in pwhy, pwhy)
 
-    dirty = {"roots": [{"root": "fnv-b", "unclassified": ["NVSE/Plugins/x.dll"], "mechanisms": {}, "calls": []}]}
-    check("rule 2: an unclassified item fails", not judge_preflight(dirty, "fnv-b")[0])
-    partial = {"roots": [{"root": "fnv-b", "incomplete_count": 1, "incomplete_notes": ["cannot read script"]}]}
-    check("rule 2: an incomplete mod root fails", judge_preflight(partial, "fnv-b") == (False, "1 preflight coverage gap(s): cannot read script"))
-    check("rule 2: no preflight fails", not judge_preflight(None, "fnv-b")[0])
-    check("rule 2: the mod's root missing fails", not judge_preflight(clean, "fnv-c")[0])
+    check("rule 2: an unclassified item fails", not score(scan(unclassified=["NVSE/Plugins/x.dll"]))[0])
+    partial = scan(incomplete_count=1, incomplete_notes=["cannot read script"])
+    check("rule 2: an incomplete mod root fails", score(partial) == (False, "1 preflight coverage gap(s): cannot read script"))
+    check("rule 2: empty root fails", score(scan(files=0)) == (False, "the mod root is empty"))
+    for key in scan().keys() - {"root"}:
+        missing = scan()
+        del missing[key]
+        try:
+            score(missing)
+        except ValueError as error:
+            check(f"missing {key} is reported", key in str(error), str(error))
+        else:
+            check(f"missing {key} fails validation", False)
+    for invalid in (None, {"roots": []}, {"roots": [scan(calls=[{"function": "f"}])]}):
+        try:
+            preflight_root(invalid, "mod")
+        except ValueError:
+            pass
+        else:
+            check("invalid preflight report fails validation", False, invalid)
     position = r"theme\.xwm at ([0-9.]+)s"
     check("rule 3: the same track advances", value_advanced(position, "theme.xwm at 9.9s", "theme.xwm at 10.1s"))
     check("rule 3: a stalled or changed track fails",
@@ -858,6 +963,7 @@ def self_test() -> int:
     check("no mechanism credit without observation",
           s["mechanisms"]["A2"] == {"mods": 2, "measured": 0, "activated": 0, "passed": 0, "status": "open"}, s)
     observed = observed_mechanisms({
+        "disabled": False,
         "mechanisms": {"R1": {"count": 1}, "A5": {"count": 0}},
         "not_loaded": {"A2": {"count": 1}},
         "calls": [{"mechanism": "S4.covered", "occurrences": 1}],

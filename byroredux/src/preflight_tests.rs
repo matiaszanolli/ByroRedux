@@ -127,6 +127,31 @@ fn preflight_reports_unreadable_plugins_and_withholds_a_complete_verdict() {
     assert_eq!(json["roots"][0]["incomplete_count"], 1);
 }
 
+#[test]
+fn preflight_json_carries_the_conformance_runner_fields_even_for_an_empty_root() {
+    let scan = RootScan {
+        label: "empty".to_owned(),
+        ..RootScan::default()
+    };
+    let report = report_json("fnv", ModCatalog::embedded(), &[scan], &GameDirScan::default(), &[]);
+    let root = &report["roots"][0];
+    let expected = serde_json::json!({
+        "root": "empty",
+        "disabled": false,
+        "files": 0,
+        "incomplete_count": 0,
+        "incomplete_notes": [],
+        "unclassified": [],
+        "mechanisms": {},
+        "not_loaded": {},
+        "calls": [],
+        "catalog_calls": [],
+    });
+    for (field, value) in expected.as_object().unwrap() {
+        assert_eq!(root.get(field), Some(value), "conformance field {field}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn preflight_cuts_directory_cycles_and_reports_dangling_links() {
