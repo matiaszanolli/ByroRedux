@@ -226,14 +226,15 @@ ROADMAP's M42 row (§8).
 
 - **XCT-OFF-001.** An **Offscreen** actor MUST become **Arrived** after the
   game time a walk of its route takes (route length ÷ its walk speed, scaled
-  by the game's time scale), with no positions in between (Q1). Low-process actors are processed about
-  every 120 seconds in the original
-  ([GECK: GetActorProcessingLevel](https://geck.uesp.net/wiki/GetActorProcessingLevel));
-  **Phase 0: verify** how that bounds an unwatched Travel's duration;
-  settled by timing one in the original game (filed #6892). A journey starts
-  when a **Routing** actor's cell unloads, when a hop lands in an unloaded
-  cell, or by the census sweep; a package started on an actor that is already
-  unloaded starts none (deviation 8).
+  by the game's time scale), with no positions in between (Q1). In the
+  original Fallout 3 1.7.0.4, a package triggered on an already-unloaded actor
+  arrived roughly one game hour later in two trials at the default 30×
+  time scale ([#6892 observation](../../.claude/issues/6892/OBSERVATION.md)).
+  The measurement covers the condition change through arrival, including any
+  package-selection delay. A ByroRedux journey starts when a
+  **Routing** actor's cell unloads, when a hop lands in an unloaded cell, or by
+  the census sweep. A package started on an actor that is already unloaded
+  starts no journey (deviation 8).
 - **XCT-OFF-002.** When the player enters the destination space after that
   time, the actor MUST spawn at its package location. In the original
   Fallout 3 1.7.0.4, an unloaded actor arrived at its exact package marker
