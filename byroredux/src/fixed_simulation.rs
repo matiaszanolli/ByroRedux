@@ -416,6 +416,18 @@ impl App {
     }
 
     fn apply_scheduled_replay_transition(&mut self, tick: u64) -> bool {
+        self.step_player_move_request();
+        if self
+            .world
+            .try_resource::<crate::cell_loader::PendingCellTransitionSlot>()
+            .is_some_and(|slot| slot.0.is_some())
+        {
+            replay::interrupt(
+                &self.world,
+                &format!("unscheduled cell transition before tick {tick}"),
+            );
+            return false;
+        }
         let Some(transition) = self
             .fixed_simulation
             .as_mut()
@@ -425,8 +437,8 @@ impl App {
             return true;
         };
         let destination_ref = transition.destination_ref.get();
-        let cell = match self.apply_replay_cell_transition(destination_ref) {
-            Ok(cell) => cell,
+        let destination = match self.apply_replay_cell_transition(destination_ref) {
+            Ok(destination) => destination,
             Err(error) => {
                 replay::interrupt(
                     &self.world,
@@ -445,7 +457,7 @@ impl App {
             .startup_replay
             .as_mut()
             .expect("startup replay is active")
-            .record_cell_transition(transition, cell);
+            .record_cell_transition(transition, destination);
         true
     }
 

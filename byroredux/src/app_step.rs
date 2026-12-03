@@ -103,9 +103,7 @@ impl App {
                     reconcile_lod_rings(&mut self.world, ctx, state, grid, usize::MAX, None);
                 streaming::report_lod_settle(state, grid, started.elapsed(), &progress);
             }
-            let mut resident_cells: Vec<_> = state.loaded.keys().copied().collect();
-            resident_cells.sort_unstable();
-            Some(resident_cells)
+            Some(resident_exterior_cells(state))
         } else {
             None
         };
@@ -1358,71 +1356,196 @@ impl App {
         self.world.insert_resource(provider);
     }
 
-    /// Apply a scheduled interior arrival before the next replay tick.
-    pub(crate) fn apply_replay_cell_transition(
+    /// Apply a scheduled arrival before the next replay tick.
+    pub(super) fn apply_replay_cell_transition(
         &mut self,
         destination_ref: u32,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<crate::input_actions::replay::ReplayDestination> {
+        use crate::input_actions::replay::ReplayDestination;
+
         anyhow::ensure!(
-            self.streaming.is_none()
-                && self.interior_transition.is_none()
-                && self
+            self.interior_transition.is_none()
+                && (self
                     .world
                     .try_resource::<cell_loader::CurrentCellContext>()
-                    .is_some(),
-            "scheduled cell transitions require a loaded interior"
+                    .is_some()
+                    || self
+                        .streaming
+                        .as_ref()
+                        .is_some_and(|state| !state.cell_load_in_progress())),
+            "scheduled cell transition requires a loaded cell"
         );
-        anyhow::ensure!(
-            !self
-                .world
-                .try_resource::<cell_loader::PendingCellTransitionSlot>()
-                .is_some_and(|slot| slot.0.is_some()),
-            "another cell transition is already queued"
-        );
-        let ctx = self
-            .renderer
-            .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("renderer is unavailable"))?;
-        let queued = cell_loader::queue_transition_to_reference(&self.world, destination_ref, None)?;
+        let queued =
+            cell_loader::queue_transition_to_reference(&self.world, destination_ref, None)?;
         let pending = cell_loader::take_pending_transition(&self.world)
             .ok_or_else(|| anyhow::anyhow!("scheduled transition was not queued"))?;
-        let cell_loader::TransitionDestination::Interior {
-            editor_id,
+        crate::systems::vats::end_vats_for_world_change(&self.world);
+        let args = crate::cli_args::effective_args();
+        match pending {
+            cell_loader::PendingCellTransition {
+                destination:
+                    cell_loader::TransitionDestination::Interior {
+                        editor_id,
+                        masters,
+                        esm_path,
+                    },
+                destination_position_zup,
+                destination_rotation_zup,
+                ..
+            } => {
+                let ctx = self
+                    .renderer
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("renderer is unavailable"))?;
+                cell_loader::validate_cell_loadable(&masters, &esm_path, &editor_id)?;
+                let apply = begin_interior_transition(
+                    &mut self.world,
+                    ctx,
+                    &mut self.streaming,
+                    cell_loader::InteriorCellRequest {
+                        editor_id: &editor_id,
+                        masters: &masters,
+                        esm_path: &esm_path,
+                        dest_pos_zup: destination_position_zup,
+                        dest_rot_zup: destination_rotation_zup,
+                    },
+                    queued.destination_label,
+                    &args,
+                )?;
+                let mut budget = cell_loader::FrameTimeBudget::unlimited();
+                match apply.advance(&mut self.world, ctx, &mut budget) {
+                    cell_loader::InteriorCellApplyProgress::Complete { .. } => {
+                        ctx.signal_temporal_discontinuity(SVGF_TAA_STREAMING_RECOVERY_FRAMES);
+                        ctx.log_memory_usage();
+                        Ok(ReplayDestination::Interior { cell: editor_id })
+                    }
+                    cell_loader::InteriorCellApplyProgress::Pending(apply) => {
+                        apply.cancel(&mut self.world, ctx);
+                        anyhow::bail!("scheduled interior load did not finish")
+                    }
+                }
+            }
+            pending => {
+                self.load_exterior_arrival(
+                    pending,
+                    &args,
+                    crate::scene::ExteriorBootstrapMode::FullRadius,
+                )?;
+                let state = self
+                    .streaming
+                    .as_ref()
+                    .expect("exterior arrival installed streaming");
+                Ok(ReplayDestination::Exterior {
+                    worldspace: state.wctx.worldspace_key.clone(),
+                    grid: state
+                        .last_player_grid
+                        .expect("exterior arrival installed the grid"),
+                    resident_cells: resident_exterior_cells(state),
+                })
+            }
+        }
+    }
+
+    fn load_exterior_arrival(
+        &mut self,
+        pending: cell_loader::PendingCellTransition,
+        args: &[String],
+        mode: crate::scene::ExteriorBootstrapMode,
+    ) -> anyhow::Result<byroredux_core::math::Vec3> {
+        let cell_loader::TransitionDestination::Exterior {
+            worldspace,
+            grid,
             masters,
             esm_path,
         } = pending.destination
         else {
-            anyhow::bail!("scheduled cell transitions require an interior destination");
+            anyhow::bail!("an exterior destination is required");
         };
-        cell_loader::validate_cell_loadable(&masters, &esm_path, &editor_id)?;
-        crate::systems::vats::end_vats_for_world_change(&self.world);
-        let args = crate::cli_args::effective_args();
-        let apply = begin_interior_transition(
+        let ctx = self
+            .renderer
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("renderer is unavailable"))?;
+        let radius = exterior_transition_radius(args);
+
+        // Resolve the worldspace and its persistent CELL before discarding the source.
+        let wctx = cell_loader::build_exterior_world_context(
+            &masters,
+            &esm_path,
+            grid.0,
+            grid.1,
+            radius,
+            Some(&worldspace),
+        )?;
+        let replay = mode == crate::scene::ExteriorBootstrapMode::FullRadius;
+        if replay {
+            anyhow::ensure!(
+                wctx.foreground_readiness(grid, 0).is_content_backed(),
+                "arrival grid ({},{}) in '{worldspace}' has no cell content",
+                grid.0,
+                grid.1,
+            );
+        }
+        cell_loader::unload_current_interior(&mut self.world, ctx);
+
+        // EX-14/15 item C2 — detach a shared, complete persistent root so the
+        // drain can free the old tiles without freeing the root.
+        let preserved_persistent_root = self.streaming.as_mut().and_then(|state| {
+            let root = cell_loader::persistent_root_survives_crossing(
+                &self.world,
+                state.persistent_root,
+                &wctx,
+                // #3376 — unfinished roots must be rebuilt.
+                state.persistent_apply.is_some(),
+            )?;
+            state.persistent_root = None;
+            Some(root)
+        });
+        if self.streaming.is_some() {
+            crate::streaming_helpers::drain_streaming_state(
+                &mut self.world,
+                ctx,
+                &mut self.streaming,
+            );
+        }
+        let worldspace_key = wctx.worldspace_key.clone();
+        let tex_provider = crate::asset_provider::build_texture_provider(args);
+        let mat_provider = crate::asset_provider::build_material_provider(args);
+        let (state, _) = crate::scene::assemble_exterior_streaming(
             &mut self.world,
             ctx,
-            &mut self.streaming,
-            cell_loader::InteriorCellRequest {
-                editor_id: &editor_id,
-                masters: &masters,
-                esm_path: &esm_path,
-                dest_pos_zup: pending.destination_position_zup,
-                dest_rot_zup: pending.destination_rotation_zup,
-            },
-            queued.destination_label,
-            &args,
-        )?;
-        let mut budget = cell_loader::FrameTimeBudget::unlimited();
-        match apply.advance(&mut self.world, ctx, &mut budget) {
-            cell_loader::InteriorCellApplyProgress::Complete { .. } => {
-                ctx.signal_temporal_discontinuity(SVGF_TAA_STREAMING_RECOVERY_FRAMES);
-                ctx.log_memory_usage();
-                Ok(editor_id)
-            }
-            cell_loader::InteriorCellApplyProgress::Pending(apply) => {
-                apply.cancel(&mut self.world, ctx);
-                anyhow::bail!("scheduled interior load did not finish")
-            }
-        }
+            wctx,
+            tex_provider,
+            mat_provider,
+            grid,
+            radius,
+            mode,
+            preserved_persistent_root,
+        );
+        let ready = state.loaded.contains_key(&grid) && !state.cell_load_in_progress();
+        self.world
+            .insert_resource(cell_loader::CurrentExteriorContext {
+                worldspace_key,
+                esm_path,
+                masters,
+                grid,
+                radius_load: state.radius_load,
+                radius_unload: state.radius_unload,
+            });
+        // Keep a failed bootstrap reachable by shutdown so it can drain its cells and worker.
+        self.streaming = Some(state);
+        anyhow::ensure!(!replay || ready, "exterior arrival did not finish loading");
+
+        let dest_pos = crate::zup_yup::position_zup_to_yup(pending.destination_position_zup);
+        let dest_rot = crate::zup_yup::rotation_zup_to_yup_quat(pending.destination_rotation_zup);
+        cell_loader::reposition_camera(&mut self.world, dest_pos, dest_rot);
+        // #1874 / #2869 — move and ground the body at the authored arrival pose.
+        let placed = crate::systems::ground_character_body_at(&self.world, dest_pos);
+        anyhow::ensure!(
+            !replay || placed,
+            "player capsule could not be placed at the exterior arrival"
+        );
+        ctx.signal_temporal_discontinuity(SVGF_TAA_STREAMING_RECOVERY_FRAMES);
+        Ok(dest_pos)
     }
 
     /// Drain any queued [`cell_loader::PendingCellTransition`] and
@@ -1474,7 +1597,10 @@ impl App {
     pub(crate) fn step_cell_transition(&mut self) {
         // M47.2 — a fragment's player `MoveTo` becomes an in-place move or
         // a queued transition this same call dispatches.
-        self.step_player_move_request();
+        let replay = self.startup_replay_active();
+        if !replay {
+            self.step_player_move_request();
+        }
         self.step_created_references();
         self.step_enabled_placements();
         self.step_video();
@@ -1482,7 +1608,10 @@ impl App {
         self.step_actor_graphs();
         self.step_kf_idles();
         self.step_texture_swaps();
-        if self.loading_screen.waiting_for_presentation() || self.loading_screen.owns_save() {
+        if replay
+            || self.loading_screen.waiting_for_presentation()
+            || self.loading_screen.owns_save()
+        {
             return;
         }
         let Some(ctx) = self.renderer.as_mut() else {
@@ -1570,13 +1699,17 @@ impl App {
         let dest_label = cell_loader::log_transition_header(&pending);
         let args: Vec<String> = crate::cli_args::effective_args();
 
-        let transition_radius = exterior_transition_radius(&args);
-
-        match pending.destination {
-            cell_loader::TransitionDestination::Interior {
-                editor_id,
-                masters,
-                esm_path,
+        match pending {
+            cell_loader::PendingCellTransition {
+                destination:
+                    cell_loader::TransitionDestination::Interior {
+                        editor_id,
+                        masters,
+                        esm_path,
+                    },
+                destination_position_zup,
+                destination_rotation_zup,
+                ..
             } => {
                 match begin_interior_transition(
                     &mut self.world,
@@ -1586,8 +1719,8 @@ impl App {
                         editor_id: &editor_id,
                         masters: &masters,
                         esm_path: &esm_path,
-                        dest_pos_zup: pending.destination_position_zup,
-                        dest_rot_zup: pending.destination_rotation_zup,
+                        dest_pos_zup: destination_position_zup,
+                        dest_rot_zup: destination_rotation_zup,
                     },
                     dest_label.clone(),
                     &args,
@@ -1599,152 +1732,26 @@ impl App {
                     }
                 }
             }
-            cell_loader::TransitionDestination::Exterior {
-                worldspace,
-                grid,
-                masters,
-                esm_path,
-            } => {
-                // 1. Tear down any active interior cell first — its
-                // CurrentCellRoot would otherwise leak alongside the
-                // new streaming state. No-op on the
-                // Exterior→Exterior cross-worldspace path (no interior
-                // was loaded).
-                cell_loader::unload_current_interior(&mut self.world, ctx);
-
-                // 2. Build the destination worldspace context FIRST,
-                // before any destructive teardown — mirrors the
-                // SAVE-D6-02 preflight-before-teardown posture
-                // `save_io::reload_exterior_session` already established,
-                // and (EX-14/15 item C2, #2369) is what makes the
-                // persistent-CELL identity comparison below possible: the
-                // comparison needs the destination's resolved index, which
-                // only exists once this parse has run. `wrld_override`
-                // pins the worldspace to what the reverse-lookup returned
-                // so the heuristic search inside `build_exterior_world_context`
-                // doesn't pick something else.
-                match cell_loader::build_exterior_world_context(
-                    &masters,
-                    &esm_path,
-                    grid.0,
-                    grid.1,
-                    transition_radius,
-                    Some(&worldspace),
-                ) {
-                    Ok(wctx) => {
-                        // 3. EX-14/15 item C2 — does this crossing resolve
-                        // to the SAME persistent CELL the currently-active
-                        // root already is (a child worldspace crossing
-                        // back to its parent, or between siblings sharing
-                        // one ancestor's persistent CELL via the WNAM
-                        // chain)? If so, detach that root from the old
-                        // streaming state now, before draining, so the
-                        // drain's unconditional `unload_cell(persistent_root)`
-                        // never sees it and it survives the crossing intact
-                        // instead of being torn down and immediately
-                        // rebuilt identically.
-                        let preserved_persistent_root = self.streaming.as_mut().and_then(|state| {
-                            let root = cell_loader::persistent_root_survives_crossing(
-                                &self.world,
-                                state.persistent_root,
-                                &wctx,
-                                // #3376 — an unfinished root must be
-                                // rebuilt, not preserved: the job that
-                                // would finish it does not survive the
-                                // drain below.
-                                state.persistent_apply.is_some(),
-                            )?;
-                            state.persistent_root = None;
-                            Some(root)
-                        });
-
-                        // 4. Tear down any existing streaming state. The
-                        // ordinary grid tiles always rebuild — only the
-                        // persistent-CELL root, when preserved above, is
-                        // spared.
-                        if self.streaming.is_some() {
-                            crate::streaming_helpers::drain_streaming_state(
-                                &mut self.world,
-                                ctx,
-                                &mut self.streaming,
-                            );
-                        }
-
-                        // 5. Assemble the fresh streaming state for the
-                        // destination worldspace + initial grid, handing
-                        // back the preserved persistent root (if any)
-                        // instead of paying a second ESM parse the way
-                        // `begin_exterior_streaming` would.
-                        let worldspace_key = wctx.worldspace_key.clone();
-                        let tex_provider = crate::asset_provider::build_texture_provider(&args);
-                        let mat_provider = crate::asset_provider::build_material_provider(&args);
-                        let (state, _cam_center) = crate::scene::assemble_exterior_streaming(
-                            &mut self.world,
-                            ctx,
-                            wctx,
-                            tex_provider,
-                            mat_provider,
-                            grid,
-                            transition_radius,
-                            crate::scene::ExteriorBootstrapMode::ForegroundFirst,
-                            preserved_persistent_root,
-                        );
-                        self.world
-                            .insert_resource(cell_loader::CurrentExteriorContext {
-                                worldspace_key,
-                                esm_path: esm_path.to_string(),
-                                masters: masters.to_vec(),
-                                grid,
-                                radius_load: state.radius_load,
-                                radius_unload: state.radius_unload,
-                            });
-                        self.streaming = Some(state);
-
-                        // 6. Reposition the camera at the destination
-                        // spawn point. Foreground-first bootstrap has made
-                        // the arrival cell coherent; here we still want the
-                        // XTEL-authored pose, not its terrain centre.
-                        let dest_pos =
-                            crate::zup_yup::position_zup_to_yup(pending.destination_position_zup);
-                        let dest_rot =
-                            crate::zup_yup::rotation_zup_to_yup_quat(pending.destination_rotation_zup);
-                        cell_loader::reposition_camera(&mut self.world, dest_pos, dest_rot);
-                        // #1874 — without a body move here,
-                        // `camera_follow_system` snaps the camera back
-                        // toward the stale (pre-transition) capsule
-                        // position on the next tick, fighting this
-                        // reposition every frame and producing a stuck
-                        // TAA/SVGF ghost.
-                        //
-                        // #2869 — and it must GROUND the body against the
-                        // floor-level XTEL destination, not derive it from
-                        // the camera by subtracting `eye_height`
-                        // (`snap_character_body_to_camera`, whose
-                        // camera-is-at-eye-height premise does not hold
-                        // here). See `ground_character_body_at`.
-                        crate::systems::ground_character_body_at(&self.world, dest_pos);
-
-                        self.loading_screen.destination_ready();
-
-                        log::info!(
-                            "Cell transition applied: → {} at world ({:.1}, {:.1}, {:.1})",
-                            dest_label,
-                            dest_pos.x,
-                            dest_pos.y,
-                            dest_pos.z,
-                        );
-                        ctx.signal_temporal_discontinuity(SVGF_TAA_STREAMING_RECOVERY_FRAMES);
-                    }
-                    Err(e) => {
-                        self.loading_screen.cancel();
-                        log::error!(
-                            "Cell transition to {} FAILED at exterior context build: {:#}",
-                            dest_label,
-                            e,
-                        );
-                    }
+            pending => match self.load_exterior_arrival(
+                pending,
+                &args,
+                crate::scene::ExteriorBootstrapMode::ForegroundFirst,
+            ) {
+                Ok(dest_pos) => {
+                    self.loading_screen.destination_ready();
+                    log::info!(
+                        "Cell transition applied: → {} at world ({:.1}, {:.1}, {:.1})",
+                        dest_label,
+                        dest_pos.x,
+                        dest_pos.y,
+                        dest_pos.z,
+                    );
                 }
-            }
+                Err(e) => {
+                    self.loading_screen.cancel();
+                    log::error!("Cell transition to {} FAILED: {:#}", dest_label, e);
+                }
+            },
         }
     }
 }
@@ -1761,6 +1768,12 @@ fn streaming_position(world: &byroredux_core::ecs::World) -> Option<byroredux_co
     use byroredux_core::ecs::{ActiveCamera, Transform};
     let camera = world.try_resource::<ActiveCamera>()?.0;
     world.query::<Transform>()?.get(camera).map(|pose| pose.translation)
+}
+
+fn resident_exterior_cells(state: &WorldStreamingState) -> Vec<(i32, i32)> {
+    let mut cells: Vec<_> = state.loaded.keys().copied().collect();
+    cells.sort_unstable();
+    cells
 }
 
 fn validate_replay_streaming_grid(state: &WorldStreamingState, grid: (i32, i32)) -> anyhow::Result<()> {

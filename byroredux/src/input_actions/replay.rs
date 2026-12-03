@@ -221,7 +221,21 @@ pub(crate) struct StartupReplay {
 struct AppliedCellTransition {
     #[serde(flatten)]
     transition: CellTransition,
-    cell: String,
+    #[serde(flatten)]
+    destination: ReplayDestination,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum ReplayDestination {
+    Interior {
+        cell: String,
+    },
+    Exterior {
+        worldspace: String,
+        grid: (i32, i32),
+        resident_cells: Vec<(i32, i32)>,
+    },
 }
 
 #[derive(Serialize)]
@@ -296,12 +310,6 @@ impl StartupReplay {
         }
         let plan = Manifest::parse(&manifest)
             .map_err(|error| format!("invalid replay manifest {path}: {error}"))?;
-        if !plan.streaming.is_empty() && !exterior {
-            return Err("a streaming schedule requires startup replay with --grid".into());
-        }
-        if !plan.cell_transitions.is_empty() && exterior {
-            return Err("a cell transition schedule requires startup replay with --cell".into());
-        }
         Ok(Some(Self::new(plan, render_hz)))
     }
 
@@ -350,9 +358,15 @@ impl StartupReplay {
             .pop_front_if(|transition| transition.tick == tick)
     }
 
-    pub(crate) fn record_cell_transition(&mut self, transition: CellTransition, cell: String) {
-        self.applied_transitions
-            .push(AppliedCellTransition { transition, cell });
+    pub(crate) fn record_cell_transition(
+        &mut self,
+        transition: CellTransition,
+        destination: ReplayDestination,
+    ) {
+        self.applied_transitions.push(AppliedCellTransition {
+            transition,
+            destination,
+        });
     }
 
     pub(crate) fn streaming_step_at(&mut self, tick: u64) -> Option<StreamingStep> {
@@ -963,6 +977,33 @@ mod tests {
         assert_eq!(
             start(&World::new(), manifest).unwrap_err(),
             "cell transitions require --replay-manifest at engine startup"
+        );
+    }
+
+    #[test]
+    fn startup_replay_can_stream_the_destination_on_the_arrival_tick() {
+        let manifest = r#"{
+            "version":1,"ticks":6,"events":[{"tick":0,"look_degrees":[0,0]}],
+            "cell_transitions":[{"tick":3,"destination_ref":123}],
+            "streaming":[{"tick":3,"grid":[-17,0]}]
+        }"#;
+        let mut replay = StartupReplay::new(Manifest::parse(manifest).unwrap(), 144);
+        let transition = replay.cell_transition_at(3).unwrap();
+        replay.record_cell_transition(
+            transition,
+            ReplayDestination::Exterior {
+                worldspace: "wastelandnv".into(),
+                grid: (-17, 0),
+                resident_cells: vec![(-17, 0)],
+            },
+        );
+        assert_eq!(replay.streaming_step_at(3).unwrap().grid, (-17, 0));
+        assert_eq!(
+            serde_json::to_value(&replay.applied_transitions).unwrap(),
+            json!([{
+                "tick": 3, "destination_ref": 123, "worldspace": "wastelandnv",
+                "grid": [-17, 0], "resident_cells": [[-17, 0]],
+            }]),
         );
     }
 
