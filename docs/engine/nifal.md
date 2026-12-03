@@ -1253,12 +1253,29 @@ The material slice was executed this session as the template. Mechanics:
      `false`; the arm is live only for BGEM / CDB-miss stubs). The wires are
      pinned by `an_authored_env_mask_reaches_the_classifier_through_the_adapter`
      and `overlay_recompute_forwards_the_environment_mask_role`; the shader
-     literals by `env_mask_classifier_and_shader_literals_agree`. **Measured
-     population: FNV only** (3,576 meshes author mask + scale, 591 reflective
-     before the ceiling). The rule is not game-gated, so Skyrim kind-1 and FO4
-     non-BGSM shapes that fill the `environment_mask` role take the roughness
-     half too (Skyrim SE `armor/ebony/m/cuirass_0.nif`: 0.8 → 0.55); that
-     population is unmeasured, and the per-texel metalness half is kind-0 only.
+     literals by `env_mask_classifier_and_shader_literals_agree`. Both wires
+     enable the ceiling only for default lit materials (kind 0), which also
+     receive the shader's per-texel mask weighting. Other kinds retain their
+     regular roughness and their authored environment-mask role.
+
+     Run `cargo run --release -p byroredux-nif --example env_mask_census -- <archive>...`
+     to compare inline classification with and without the ceiling. Counts
+     are per imported shape. A declared sidecar is counted separately because
+     resolving it can change the inline scalars.
+
+     | Archives | Material kind | Mask and scale > 0.3 | Already below 0.6 | Crossed below 0.6 with ceiling |
+     |---|---:|---:|---:|---:|
+     | Fallout New Vegas base meshes | 0 | 3,576 | 591 | 2,971 |
+     | Fallout 3 base meshes and all five DLC main archives | 0 | 3,855 | 561 | 3,277 |
+     | Skyrim SE Meshes0 and Meshes1 | 1 | 2,583 | 2,148 | 95 |
+     | Fallout 4 Meshes, MeshesExtra and six DLC main archives, inline | 1 | 38 | 36 | 0 |
+     | Fallout 4 same archives, inline | 101 | 168 | 108 | 60 |
+     | Fallout 4 same archives, sidecar declared | 101 | 361 | 268 | 93 |
+
+     The Skyrim SE and Fallout 4 entries show the effect of lifting the
+     kind-0 gate for comparison. Skyrim SE's ebony cuirass is one of the
+     cases that would enter the reflective tier without the matching mask
+     weighting.
   4. classifies glass once, alpha-aware
      (`helpers::classify_glass_into_material_with_provenance`), after the PBR
      resolve so the forced glass roughness wins. The classifier consumes two

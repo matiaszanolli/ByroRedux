@@ -678,7 +678,8 @@ pub(crate) fn translate_material_with_provenance(
                     specular_color: source.specular_color,
                     specular_authored: source.specular_authored,
                     has_gloss_map: textures.smooth_spec.is_some(),
-                    has_env_mask: textures.environment_mask.is_some(),
+                    // Match the import-time gate and the shader's per-texel weighting (#6816).
+                    has_env_mask: source.material_kind == 0 && textures.environment_mask.is_some(),
                 },
             ),
         )
@@ -4249,6 +4250,17 @@ mod overlay_pbr_divergence_tests {
             masked.roughness, ENV_MASK_ROUGHNESS_CEILING,
             "the recompute arm must forward a resolved environment_mask role"
         );
+        let non_default = ImportedMaterial {
+            material_kind: 1,
+            ..source
+        };
+        let masked_non_default = translate_material(
+            &non_default,
+            Some("Typewriter"),
+            paths(Some("textures/clutter/office/typewriter01_em.dds")),
+            0,
+        );
+        assert_eq!(masked_non_default.roughness, 0.8);
     }
 
     #[test]

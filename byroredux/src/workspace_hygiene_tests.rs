@@ -1787,7 +1787,8 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // and capacity of any `--classes` list (docs/engine/bone-palette-distribution.md); no new target.
         // Natural movement Phase 1 (#7437) re-measure: +75 LOC for independent plant-window
         // export and its fixture tests within the existing locomotion census target.
-        ("nif", 42, 5195),
+        // #6816 — env_mask_census compares the reflection threshold crossings by material kind.
+        ("nif", 43, 5304),
         // M43 — +1: `pex_list_fns.rs`, which prints a script's typed function signatures; it read the
         // FO4 `OnStory*` event payloads out of `Quest.pex` (docs/engine/story-manager.md §6.4).
         // M48 Phase 0 (#6643) re-measure: +1 — `pex_find_call.rs`, which lists every call site of a
