@@ -60,3 +60,51 @@ fn relative_mo2_sources_import_and_persist_the_same_absolute_roots() {
         assert_eq!(saved.mods.load_order, ["FalloutNV.esm", "Patch.esp"]);
     }
 }
+
+#[test]
+fn hoisted_base_master_supplies_the_unmanaged_loose_root() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("Data");
+    let mod_root = temp.path().join("Weapons");
+    let base = data.join("FalloutNV.esm");
+    let patch = mod_root.join("Patch.esp");
+    let session = data.join("Session.esp");
+    let standalone = temp.path().join("Standalone/Independent.esp");
+    write_fnv_plugin(&base, &[]);
+    write_fnv_plugin(&patch, &["FalloutNV.esm"]);
+    write_fnv_plugin(&session, &["FalloutNV.esm", "Patch.esp"]);
+    write_fnv_plugin(&standalone, &[]);
+    for dir in [&data, &mod_root] {
+        std::fs::create_dir(dir.join("textures")).unwrap();
+        std::fs::write(dir.join("textures/shared.dds"), b"fixture").unwrap();
+    }
+
+    for session in [session.as_path(), Path::new("Session.esp")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_byroredux"));
+        command
+            .current_dir(temp.path())
+            .arg("--mod-root")
+            .arg(&mod_root)
+            .arg("--master")
+            .arg(&patch);
+        if session.is_absolute() {
+            // This independent plugin is a plausible initial directory hint,
+            // but the patch hoists its master ahead of it.
+            command.arg("--master").arg(&standalone);
+        }
+        let output = command
+            .arg("--master")
+            .arg(&base)
+            .arg("--esm")
+            .arg(session)
+            .arg("--plugin-report")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let report = String::from_utf8(output.stdout).unwrap();
+        assert!(report.contains("mod roots (2), lowest priority first"), "{report}");
+        assert!(report.contains(&format!("0  unmanaged ({})", data.display())), "{report}");
+        assert!(report.contains("1  weapons: 1 plugin (1 in the profile)"), "{report}");
+        assert!(report.contains("1 over unmanaged's"), "{report}");
+    }
+}

@@ -102,6 +102,13 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+fn plugin_dir(path: &str) -> &Path {
+    Path::new(path)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
 static REPORT: OnceLock<PluginActivationReport> = OnceLock::new();
 
 /// The boot activation's report, when the session has a plugin profile.
@@ -139,18 +146,18 @@ pub(crate) fn activate_plugin_args(args: Vec<String>) -> anyhow::Result<Vec<Stri
         return Ok(args);
     };
     let masters = crate::cli_args::parse_all_string_args(&args, "--master");
-    // LMC-ID-012 — the base master's directory is the game's `Data`, the unmanaged root; the named roots follow it. A
-    // profile that names every plugin by file name (an imported load order, LMC-ID-006) takes it from the base master
-    // `--game` appends as a later `--esm`, which first-occurrence-wins otherwise ignores.
+    // Use a base directory hint for bare-name resolution. An imported profile
+    // can name every plugin by file name and get its Data directory from the
+    // base master that `--game` appends as a later `--esm`.
     let given_roots = crate::mod_roots::mod_root_args(&args);
     let later_esms: Vec<String> = crate::cli_args::parse_all_string_args(&args, "--esm").into_iter().skip(1).collect();
-    let unmanaged = masters.iter().chain(std::iter::once(&esm)).chain(&later_esms).find(|path| Path::new(path).is_file()).map(|path| {
-        match Path::new(path).parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-            _ => PathBuf::from("."),
-        }
-    });
-    let (mut roots, root_lines) = crate::mod_roots::discover(unmanaged.as_deref(), &given_roots);
+    let mut existing = masters.iter().chain(std::iter::once(&esm)).chain(&later_esms).filter(|path| Path::new(path).is_file());
+    let data_hint = existing
+        .clone()
+        .find(|path| read_profile_plugin(path).masters.is_some_and(|masters| masters.is_empty()))
+        .or_else(|| existing.next())
+        .map(|path| plugin_dir(path));
+    let (mut roots, mut root_lines) = crate::mod_roots::discover(data_hint, &given_roots);
     let masters: Vec<String> = masters.iter().map(|name| crate::mod_roots::resolve_plugin(name, &roots)).collect();
     let resolved_esm = crate::mod_roots::resolve_plugin(&esm, &roots);
     let profile: Vec<ProfilePlugin> =
@@ -159,6 +166,12 @@ pub(crate) fn activate_plugin_args(args: Vec<String>) -> anyhow::Result<Vec<Stri
     // LMC-ID-010: a duplicate entry is a repeat or an identity collision depending on its bytes.
     activation.compare_duplicates(&profile, |first, later| same_file_content(Path::new(first), Path::new(later)).ok());
     let mut report = session_report(&profile, &activation)?;
+    // LMC-ID-012 — the activated base master determines Data and root
+    // ownership. Activation can hoist it ahead of a listed mod.
+    let unmanaged = report.order.first().map(|base| plugin_dir(base));
+    if unmanaged != data_hint {
+        (roots, root_lines) = crate::mod_roots::discover(unmanaged, &given_roots);
+    }
     let kept = kept_plugins(&profile, &activation);
     report.lines.extend(root_lines);
     report.lines.extend(crate::mod_roots::apply_activation(&mut roots, &kept));
@@ -297,13 +310,10 @@ fn pair_archives(
         let found: Vec<PathBuf> = if crate::mod_roots::owner_of(plugin, roots).is_some() {
             merged_names.paired(game, plugin).into_iter().map(|&name| merged_dir[name].join(name)).collect()
         } else {
-            let dir = match Path::new(plugin).parent() {
-                Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-                _ => PathBuf::from("."),
-            };
+            let dir = plugin_dir(plugin);
             // LMC-PERF-001 — one indexed listing per directory: a plugin's archives are found by its stem, not by
             // testing every archive in the directory against every plugin.
-            let names = listings.entry(dir.clone()).or_insert_with(|| ArchiveDirectory::new(list_dir(&dir)));
+            let names = listings.entry(dir.to_path_buf()).or_insert_with(|| ArchiveDirectory::new(list_dir(dir)));
             names.paired(game, plugin).into_iter().map(|name| dir.join(name)).collect()
         };
         let archives: Vec<String> = found
