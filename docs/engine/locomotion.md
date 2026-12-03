@@ -68,8 +68,11 @@ completed and dropped ticks at shutdown.
 Set the option when running `p1-character-traversal.sh <game> --simulated-time`
 to route S7's timed holds through the fixed scheduler. The app still services
 cell loads and streaming between rendered frames.
-Render interpolation, tick-indexed load and input replay, and the full
-S1/S9 acceptance checks remain Phase 1 work.
+Camera extraction blends the previous and latest tick positions using the
+remaining fraction of a tick. It reads the current tick's camera orientation.
+The view snaps at camera cuts and deferred pose changes. VATS uses its own
+camera clock. Actor interpolation, tick-indexed load and input replay, and
+the full S1/S9 acceptance checks remain Phase 1 work.
 
 ## Fallbacks by need
 

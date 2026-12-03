@@ -23,7 +23,7 @@ use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::helpers::world_resource_set;
-use crate::render::build_render_data;
+use crate::render::{RenderScene, build_render_data};
 use crate::streaming;
 use crate::systems::compute_underwater_frame;
 use crate::App;
@@ -439,6 +439,7 @@ impl App {
             return;
         }
 
+        let camera_position = self.interpolated_camera_position();
         if let Some(ref mut ctx) = self.renderer {
             if let Some((egui_ctx, output)) = egui_frame {
                 ctx.submit_egui_frame(egui_ctx, output);
@@ -447,7 +448,10 @@ impl App {
 
             let brd_t0 = Instant::now();
             let mut frame = build_render_data(
-                &self.world,
+                RenderScene {
+                    world: &self.world,
+                    camera_position,
+                },
                 &mut self.draw_commands,
                 &mut self.groundcover.cover_template_draws,
                 &mut self.water_commands,

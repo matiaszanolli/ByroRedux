@@ -1091,6 +1091,21 @@ pub(crate) struct RenderFrameView {
     pub tlas_policy: static_meshes::TlasPolicyCounts,
 }
 
+/// Presentation inputs that accompany the authoritative world snapshot.
+pub(crate) struct RenderScene<'a> {
+    pub(crate) world: &'a World,
+    pub(crate) camera_position: Option<Vec3>,
+}
+
+impl<'a> From<&'a World> for RenderScene<'a> {
+    fn from(world: &'a World) -> Self {
+        Self {
+            world,
+            camera_position: None,
+        }
+    }
+}
+
 /// Build the view-projection matrix and draw command list from ECS queries.
 ///
 /// All scratch buffers — `draw_commands`, `gpu_lights`, `gpu_fog_volumes`,
@@ -1104,8 +1119,8 @@ pub(crate) struct RenderFrameView {
 /// SSBO indexed by [`SkinSlotPool`] slot — written once per
 /// skinned-mesh first-sight rather than per frame).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_render_data(
-    world: &World,
+pub(crate) fn build_render_data<'a>(
+    scene: impl Into<RenderScene<'a>>,
     draw_commands: &mut Vec<DrawCommand>,
     // #4413 — the authored ground-cover templates' built draws, tagged with
     // their record, handed to the ground-cover model tier instead of drawn.
@@ -1125,6 +1140,10 @@ pub(crate) fn build_render_data(
     material_table: &mut MaterialTable,
     particle_quad_handle: Option<u32>,
 ) -> RenderFrameView {
+    let RenderScene {
+        world,
+        camera_position,
+    } = scene.into();
     let frame_count = FRAME_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let has_effect_soft_material = scene_has_effect_soft_material(world);
 
@@ -1210,7 +1229,7 @@ pub(crate) fn build_render_data(
             );
             took(start)
         },
-        || camera::assemble_camera(world),
+        || camera::assemble_camera(world, camera_position),
     );
     let camera::CameraView {
         view_proj,

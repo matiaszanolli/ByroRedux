@@ -2,8 +2,12 @@
 
 use std::{ffi::OsStr, time::Duration};
 
-use byroredux_core::ecs::{DeltaTime, TotalTime};
+use byroredux_core::ecs::{ActiveCamera, DeltaTime, EntityId, TotalTime, Transform, World};
+use byroredux_core::math::{Quat, Vec3};
 
+use crate::components::{VatsMode, VatsState};
+use crate::player_body::PlayerCameraView;
+use crate::systems::PlayerMode;
 use crate::{App, helpers::world_resource_set};
 
 const RATE_HZ: u128 = 60;
@@ -22,6 +26,7 @@ pub(crate) struct FixedSimulationClock {
     remainder: u128,
     pub(crate) completed_ticks: u64,
     pub(crate) dropped_ticks: u64,
+    camera: CameraHistory,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -40,9 +45,94 @@ impl FixedSimulationClock {
         self.dropped_ticks = self.dropped_ticks.saturating_add(dropped);
         TickBatch { steps, dropped }
     }
+
+    fn interpolation_alpha(&self) -> f32 {
+        (self.remainder as f64 / NANOS_PER_SECOND as f64) as f32
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct CameraSample {
+    entity: EntityId,
+    position: Vec3,
+    rotation: Quat,
+    mode: PlayerMode,
+    view: PlayerCameraView,
+}
+
+impl CameraSample {
+    fn read(world: &World) -> Option<Self> {
+        // VATS camera shots run on their own wall clock.
+        if world
+            .try_resource::<VatsState>()
+            .is_some_and(|vats| vats.mode != VatsMode::None)
+        {
+            return None;
+        }
+        let entity = world.try_resource::<ActiveCamera>()?.0;
+        let pose = *world.get::<Transform>(entity)?;
+        Some(Self {
+            entity,
+            position: pose.translation,
+            rotation: pose.rotation,
+            mode: world
+                .try_resource::<PlayerMode>()
+                .map(|mode| *mode)
+                .unwrap_or_default(),
+            view: world
+                .try_resource::<PlayerCameraView>()
+                .map(|view| *view)
+                .unwrap_or_default(),
+        })
+    }
+
+    fn can_interpolate_to(self, next: Self) -> bool {
+        // Use the renderer's cut scales (256 BU or a turn past 90 degrees).
+        // A teleport must reach the renderer as a cut for temporal history.
+        self.entity == next.entity
+            && self.mode == next.mode
+            && self.view == next.view
+            && self.position.distance_squared(next.position) <= 256.0 * 256.0
+            && (self.rotation * Vec3::Z).dot(next.rotation * Vec3::Z) >= 0.0
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct CameraHistory {
+    previous: Option<CameraSample>,
+    latest: Option<CameraSample>,
+}
+
+impl CameraHistory {
+    fn finish_tick(&mut self, before: Option<CameraSample>, after: Option<CameraSample>) {
+        // Deferred cell loads, view toggles and other frame work can replace
+        // the preceding tick's endpoint before this tick begins.
+        self.previous = before.filter(|before| {
+            self.latest.is_none_or(|last| last == *before)
+                && after.is_some_and(|after| before.can_interpolate_to(after))
+        });
+        self.latest = after;
+    }
+
+    fn position(self, live: CameraSample, alpha: f32) -> Option<Vec3> {
+        let latest = self.latest.filter(|sample| *sample == live)?;
+        let start = self.previous?.position;
+        Some(start + (latest.position - start) * alpha)
+    }
 }
 
 impl App {
+    pub(super) fn interpolated_camera_position(&self) -> Option<Vec3> {
+        let clock = self.fixed_simulation.as_ref()?;
+        if self.cover_holds_game() || self.bench.camera_applied_pose.is_some() {
+            return None;
+        }
+        clock.camera.position(
+            CameraSample::read(&self.world)?,
+            clock.interpolation_alpha(),
+        )
+    }
+
     /// Run the existing scheduler at one fixed delta per tick. The caller owns
     /// presentation, streaming and other frame services.
     pub(super) fn run_gameplay_scheduler(
@@ -56,6 +146,7 @@ impl App {
         };
         if frame_dt == 0.0 {
             // VATS and debug services still need the existing zero-time pass.
+            clock.camera = CameraHistory::default();
             crate::input_actions::advance_fixed_actions(&self.world);
             self.scheduler.run(&self.world, 0.0);
             return 1;
@@ -65,6 +156,7 @@ impl App {
             return 0;
         };
         let batch = clock.advance(elapsed);
+        let mut camera_history = clock.camera;
         if batch.dropped != 0 {
             log::warn!(
                 "fixed simulation: dropped_ticks={} total_dropped_ticks={}",
@@ -82,7 +174,9 @@ impl App {
             world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = STEP_SECONDS);
             world_resource_set::<TotalTime>(&self.world, |time| time.0 += STEP_SECONDS);
             crate::input_actions::advance_fixed_actions(&self.world);
+            let camera_before = CameraSample::read(&self.world);
             self.scheduler.run(&self.world, STEP_SECONDS);
+            camera_history.finish_tick(camera_before, CameraSample::read(&self.world));
             executed += 1;
         }
         world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = frame_dt);
@@ -90,6 +184,7 @@ impl App {
             .fixed_simulation
             .as_mut()
             .expect("fixed rehearsal is active");
+        clock.camera = camera_history;
         clock.completed_ticks = clock.completed_ticks.saturating_add(u64::from(executed));
         executed
     }
@@ -98,7 +193,7 @@ impl App {
         crate::menu_stack::simulation_paused(&self.world, self.cover_holds_game())
             || self
                 .world
-                .try_resource::<crate::components::VatsState>()
+                .try_resource::<VatsState>()
                 .is_some_and(|vats| vats.world_time_scale() == 0.0)
     }
 }
@@ -108,8 +203,7 @@ mod tests {
     use super::*;
     use crate::components::InputState;
     use byroredux_core::ecs::components::{TravelBehavior, TravelState, Traveled};
-    use byroredux_core::ecs::{Scheduler, Stage, Transform};
-    use byroredux_core::math::{Quat, Vec3};
+    use byroredux_core::ecs::{Scheduler, Stage};
     use byroredux_physics::{CharacterController, PhysicsWorld};
     use winit::keyboard::KeyCode;
 
@@ -145,6 +239,93 @@ mod tests {
             }
         );
         assert_eq!(clock.dropped_ticks, 2);
+    }
+
+    #[test]
+    fn camera_interpolation_moves_on_frames_without_a_tick() {
+        let mut clock = FixedSimulationClock::default();
+        let mut world = World::new();
+        let entity = world.spawn();
+        world.insert(entity, Transform::IDENTITY);
+        world.insert_resource(ActiveCamera(entity));
+
+        let mut last_presented_x = 0.0;
+        let mut frames_without_a_tick = 0;
+        for frame in 1..=24 {
+            let elapsed = Duration::from_nanos(
+                frame * 1_000_000_000 / 144 - (frame - 1) * 1_000_000_000 / 144,
+            );
+            let batch = clock.advance(elapsed);
+            for _ in 0..batch.steps {
+                let before = CameraSample::read(&world);
+                world.get_mut::<Transform>(entity).unwrap().translation.x += 2.0;
+                clock.camera.finish_tick(before, CameraSample::read(&world));
+            }
+            let live = CameraSample::read(&world).unwrap();
+            let position = clock.camera.position(live, clock.interpolation_alpha());
+            if frame <= 2 {
+                assert!(position.is_none());
+                continue;
+            }
+            let presented_x = position.unwrap().x;
+            let expected = (frame as f32 * 60.0 / 144.0 - 1.0) * 2.0;
+            assert!((presented_x - expected).abs() < 1.0e-5);
+            assert!(presented_x > last_presented_x);
+            assert_eq!(
+                world.get::<Transform>(entity).unwrap().translation,
+                live.position
+            );
+            last_presented_x = presented_x;
+            frames_without_a_tick += u32::from(batch.steps == 0);
+        }
+        assert!(frames_without_a_tick > 0);
+    }
+
+    #[test]
+    fn camera_interpolation_skips_cuts_and_out_of_tick_pose_changes() {
+        let mut world = World::new();
+        let entity = world.spawn();
+        world.insert(entity, Transform::IDENTITY);
+        world.insert_resource(ActiveCamera(entity));
+        let start = CameraSample::read(&world).unwrap();
+        let end = CameraSample {
+            position: Vec3::X * 4.0,
+            ..start
+        };
+        let mut camera = CameraHistory::default();
+        camera.finish_tick(Some(start), Some(end));
+
+        let deferred_move = CameraSample {
+            position: end.position + Vec3::Y,
+            ..end
+        };
+        assert_eq!(camera.position(deferred_move, 0.5), None);
+        let next = CameraSample {
+            position: deferred_move.position + Vec3::X,
+            ..end
+        };
+        camera.finish_tick(Some(deferred_move), Some(next));
+        assert_eq!(camera.position(next, 0.5), None);
+
+        let teleport = CameraSample {
+            position: next.position + Vec3::X * 4096.0,
+            ..next
+        };
+        camera.finish_tick(Some(next), Some(teleport));
+        assert_eq!(camera.position(teleport, 0.5), None);
+
+        let third_person = CameraSample {
+            view: PlayerCameraView::ThirdPerson,
+            ..teleport
+        };
+        camera.finish_tick(Some(teleport), Some(third_person));
+        assert_eq!(camera.position(third_person, 0.5), None);
+
+        world.insert_resource(VatsState {
+            mode: VatsMode::Playback,
+            ..VatsState::default()
+        });
+        assert!(CameraSample::read(&world).is_none());
     }
 
     #[derive(Debug, PartialEq, Eq)]

@@ -121,7 +121,7 @@ pub(super) struct CameraView {
 /// Returns identity matrices and a degenerate frustum when no active
 /// camera is set (engine just opened, between cell loads, or missing
 /// `Transform` / `Camera` components on the active entity).
-pub(super) fn assemble_camera(world: &World) -> CameraView {
+pub(super) fn assemble_camera(world: &World, presentation_position: Option<Vec3>) -> CameraView {
     let mut cam_pos = Vec3::ZERO;
     let mut cam_right = Vec3::X;
     let mut cam_up = Vec3::Y;
@@ -151,7 +151,7 @@ pub(super) fn assemble_camera(world: &World) -> CameraView {
                 let t = tq.get(cam_entity);
                 match (cam, t) {
                     (Some(c), Some(t)) => {
-                        cam_pos = t.translation;
+                        cam_pos = presentation_position.unwrap_or(t.translation);
                         // Extract world-space basis from the Transform rotation.
                         // Camera local axes: X=right, Y=up, -Z=forward (look direction).
                         let rot = t.rotation;
@@ -164,7 +164,11 @@ pub(super) fn assemble_camera(world: &World) -> CameraView {
                         camera_fov_y = c.fov_y;
                         aperture = c.aperture;
                         focus_dist = c.focus_dist;
-                        proj_mat * Camera::view_matrix(t)
+                        let render_pose = Transform {
+                            translation: cam_pos,
+                            ..*t
+                        };
+                        proj_mat * Camera::view_matrix(&render_pose)
                     }
                     _ => Mat4::IDENTITY,
                 }
@@ -218,4 +222,43 @@ pub(super) fn assemble_camera(world: &World) -> CameraView {
 /// rule (render extent, §7.3), so the projection is written once.
 pub(crate) fn px_per_unit_at_unit_depth(height: u32, fov_y: f32) -> f32 {
     height as f32 * 0.5 / (fov_y * 0.5).tan().max(1.0e-4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use byroredux_renderer::vulkan::scene_buffer::{RENDER_ORIGIN_SNAP, snap_render_origin};
+
+    #[test]
+    fn presentation_position_drives_culling_and_render_origin_without_writing_the_world() {
+        let mut world = World::new();
+        let entity = world.spawn();
+        let camera = Camera::default();
+        let translation = Vec3::X * (RENDER_ORIGIN_SNAP + 1.0);
+        let presentation = translation - Vec3::X * 2.0;
+        world.insert(entity, camera);
+        world.insert(entity, Transform::from_translation(translation));
+        world.insert_resource(ActiveCamera(entity));
+
+        let view = assemble_camera(&world, Some(presentation));
+        let origin = snap_render_origin(presentation);
+        assert_eq!(view.cam_pos, presentation);
+        assert_eq!(view.render_origin, origin);
+        assert_ne!(view.render_origin, snap_render_origin(translation));
+        let camera = world.get::<Camera>(entity).unwrap();
+        let projection = camera.projection_matrix();
+        assert_eq!(
+            view.vp_mat,
+            projection * Camera::view_matrix(&Transform::from_translation(presentation)),
+        );
+        assert_eq!(
+            view.view_proj,
+            (projection * Camera::view_matrix(&Transform::from_translation(presentation - origin)))
+                .to_cols_array(),
+        );
+        assert_eq!(
+            world.get::<Transform>(entity).unwrap().translation,
+            translation
+        );
+    }
 }
