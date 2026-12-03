@@ -440,6 +440,7 @@ impl App {
         }
 
         let camera_position = self.interpolated_camera_position();
+        self.prepare_actor_interpolation();
         if let Some(ref mut ctx) = self.renderer {
             if let Some((egui_ctx, output)) = egui_frame {
                 ctx.submit_egui_frame(egui_ctx, output);
@@ -451,6 +452,7 @@ impl App {
                 RenderScene {
                     world: &self.world,
                     camera_position,
+                    actor_offsets: self.fixed_simulation.as_ref().and_then(|clock| clock.actor_offsets()),
                 },
                 &mut self.draw_commands,
                 &mut self.groundcover.cover_template_draws,

@@ -1092,9 +1092,11 @@ pub(crate) struct RenderFrameView {
 }
 
 /// Presentation inputs that accompany the authoritative world snapshot.
+#[derive(Clone, Copy)]
 pub(crate) struct RenderScene<'a> {
     pub(crate) world: &'a World,
     pub(crate) camera_position: Option<Vec3>,
+    pub(crate) actor_offsets: Option<&'a FxHashMap<EntityId, Vec3>>,
 }
 
 impl<'a> From<&'a World> for RenderScene<'a> {
@@ -1102,7 +1104,14 @@ impl<'a> From<&'a World> for RenderScene<'a> {
         Self {
             world,
             camera_position: None,
+            actor_offsets: None,
         }
+    }
+}
+
+impl RenderScene<'_> {
+    fn actor_offset(&self, entity: EntityId) -> Option<Vec3> {
+        self.actor_offsets?.get(&entity).copied()
     }
 }
 
@@ -1140,10 +1149,8 @@ pub(crate) fn build_render_data<'a>(
     material_table: &mut MaterialTable,
     particle_quad_handle: Option<u32>,
 ) -> RenderFrameView {
-    let RenderScene {
-        world,
-        camera_position,
-    } = scene.into();
+    let scene = scene.into();
+    let world = scene.world;
     let frame_count = FRAME_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let has_effect_soft_material = scene_has_effect_soft_material(world);
 
@@ -1221,7 +1228,7 @@ pub(crate) fn build_render_data<'a>(
         || {
             let start = mark(profile);
             skinned::build_skinned_palettes(
-                world,
+                scene,
                 frame_count,
                 bone_world,
                 skin_offsets,
@@ -1229,7 +1236,7 @@ pub(crate) fn build_render_data<'a>(
             );
             took(start)
         },
-        || camera::assemble_camera(world, camera_position),
+        || camera::assemble_camera(world, scene.camera_position),
     );
     let camera::CameraView {
         view_proj,
@@ -1259,7 +1266,7 @@ pub(crate) fn build_render_data<'a>(
         || {
             let start = mark(profile);
             let summary = static_meshes::collect_static_mesh_draws(
-                world,
+                scene,
                 &frustum,
                 vp_mat,
                 cam_pos,

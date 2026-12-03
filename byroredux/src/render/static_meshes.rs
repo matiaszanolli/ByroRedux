@@ -41,7 +41,7 @@ use crate::components::{
 
 use super::camera::FrustumPlanes;
 use super::visibility::{self, VisibilityCandidate};
-use super::{f32_sortable_u32, quantize_fade};
+use super::{RenderScene, f32_sortable_u32, quantize_fade};
 
 /// Include an LOD sphere when any part of it can intersect the conservative
 /// receiver-fade + directional-trace reach around the camera.
@@ -1347,6 +1347,20 @@ fn build_static_draw_command(
     }
 }
 
+fn presented_mesh_pose(
+    mut transform: GlobalTransform,
+    mut bound: Option<WorldBound>,
+    offset: Option<Vec3>,
+) -> (GlobalTransform, Option<WorldBound>) {
+    if let Some(offset) = offset {
+        transform.translation += offset;
+        if let Some(bound) = &mut bound {
+            bound.center += offset;
+        }
+    }
+    (transform, bound)
+}
+
 /// Walk every (GlobalTransform, MeshHandle) entity, apply per-entity
 /// optional-component overrides, frustum-cull, intern materials, and
 /// append the resulting `DrawCommand`s to `draw_commands`.
@@ -1359,7 +1373,7 @@ fn build_static_draw_command(
 /// hand, so callers need not rescan `draw_commands` for them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn collect_static_mesh_draws(
-    world: &World,
+    scene: RenderScene<'_>,
     frustum: &FrustumPlanes,
     vp_mat: Mat4,
     cam_pos: Vec3,
@@ -1370,7 +1384,7 @@ pub(super) fn collect_static_mesh_draws(
 ) -> StaticMeshSummary {
     let mut tlas_policy = TlasPolicyCounts::default();
     let mut saw_architecture_glass = false;
-    let queries = StaticDrawQueries::new(world);
+    let queries = StaticDrawQueries::new(scene.world);
     if let (Some(tq), Some(mq)) = (queries.tq.as_ref(), queries.mq.as_ref()) {
         for (entity, mesh) in mq.iter() {
             // #1377 / D2-NEW-04 (#1805): single lookup instead of a
@@ -1423,7 +1437,8 @@ pub(super) fn collect_static_mesh_draws(
             // without a WorldBound (or radius 0, i.e. not yet computed)
             // pass through as visible. See #237 (original cull) +
             // #516 (split raster / TLAS predicate).
-            let world_bound = queries.wb_q.as_ref().and_then(|q| q.get(entity));
+            let bound = queries.wb_q.as_ref().and_then(|q| q.get(entity)).copied();
+            let (transform, world_bound) = presented_mesh_pose(*transform, bound, scene.actor_offset(entity));
             // A template sits at the world origin and is never culled: its
             // draw only carries the shape's material and local transform.
             let cover_template_tag = queries.cover_template_q.as_ref().and_then(|q| q.get(entity));
@@ -1434,7 +1449,7 @@ pub(super) fn collect_static_mesh_draws(
             }
             let cover_template = cover_template_tag.map(|template| template.record);
             let in_raster = visibility::raster_visible(
-                world_bound,
+                world_bound.as_ref(),
                 cover_template.is_some(),
                 frustum,
                 queries.no_cull,
@@ -1457,7 +1472,7 @@ pub(super) fn collect_static_mesh_draws(
             } else {
                 visibility::ray_exclusion(
                     VisibilityCandidate {
-                        world_bound: world_bound.copied(),
+                        world_bound,
                         is_lod,
                         is_decal_mesh,
                         material_kind,
@@ -1482,7 +1497,7 @@ pub(super) fn collect_static_mesh_draws(
                 &queries,
                 entity,
                 mesh,
-                transform,
+                &transform,
                 skin_offsets,
                 vp_mat,
                 in_raster,
@@ -1860,6 +1875,36 @@ mod tests {
         entity
     }
 
+    #[test]
+    fn presented_actor_mesh_moves_its_draw_and_frustum_bound_together() {
+        let mut world = World::new();
+        let entity = spawn_mesh_entity(&mut world);
+        let position = Vec3::X * 2.0;
+        world.get_mut::<GlobalTransform>(entity).unwrap().translation = position;
+        world.insert(entity, WorldBound::new(position, 0.25));
+        let offsets = FxHashMap::from_iter([(entity, -position)]);
+        let scene = RenderScene {
+            actor_offsets: Some(&offsets),
+            ..(&world).into()
+        };
+        let mut draws = Vec::new();
+        collect_static_mesh_draws(
+            scene,
+            &FrustumPlanes::from_view_proj(Mat4::IDENTITY),
+            Mat4::IDENTITY,
+            Vec3::ZERO,
+            &FxHashMap::default(),
+            &mut draws,
+            &mut Vec::new(),
+            &mut MaterialTable::new(),
+        );
+        assert_eq!(draws.len(), 1);
+        assert!(draws[0].in_raster);
+        assert_eq!(draws[0].model_matrix, Mat4::IDENTITY.to_cols_array());
+        assert_eq!(world.get::<GlobalTransform>(entity).unwrap().translation, position);
+        assert_eq!(world.get::<WorldBound>(entity).unwrap().center, position);
+    }
+
     /// #2221 end-to-end: an animated alpha/color sink must REPLACE the
     /// static `Material` value all the way through to the interned
     /// `GpuMaterial` — not just land in the `DrawCommand` intermediate.
@@ -1885,7 +1930,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         collect_static_mesh_draws(
-            &world,
+            (&world).into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,
@@ -1936,7 +1981,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         let summary = collect_static_mesh_draws(
-            world,
+            world.into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,
@@ -2037,7 +2082,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         collect_static_mesh_draws(
-            &world,
+            (&world).into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,
@@ -2066,7 +2111,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         collect_static_mesh_draws(
-            &world,
+            (&world).into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,
@@ -2120,7 +2165,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         collect_static_mesh_draws(
-            &world,
+            (&world).into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,
@@ -2163,7 +2208,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         collect_static_mesh_draws(
-            &world,
+            (&world).into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,
@@ -2339,7 +2384,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         collect_static_mesh_draws(
-            &world,
+            (&world).into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,
@@ -2379,7 +2424,7 @@ mod tests {
         let mut draw_commands = Vec::new();
         let mut material_table = MaterialTable::new();
         collect_static_mesh_draws(
-            &world,
+            (&world).into(),
             &frustum,
             Mat4::IDENTITY,
             Vec3::ZERO,

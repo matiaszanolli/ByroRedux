@@ -2,10 +2,17 @@
 
 use std::{ffi::OsStr, time::Duration};
 
-use byroredux_core::ecs::{ActiveCamera, DeltaTime, EntityId, TotalTime, Transform, World};
+use byroredux_core::ecs::components::EditorPlacement;
+use byroredux_core::ecs::{
+    ActiveCamera, Children, DeltaTime, EntityId, GlobalTransform, Parent, TotalTime, Transform,
+    World,
+};
 use byroredux_core::math::{Quat, Vec3};
+use byroredux_physics::Ragdoll;
+use rustc_hash::FxHashMap;
+use std::collections::hash_map::Entry;
 
-use crate::components::{VatsMode, VatsState};
+use crate::components::{PlayerEntity, VatsMode, VatsState};
 use crate::player_body::PlayerCameraView;
 use crate::systems::PlayerMode;
 use crate::{App, helpers::world_resource_set};
@@ -14,6 +21,7 @@ const RATE_HZ: u128 = 60;
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
 pub(crate) const STEP_SECONDS: f32 = 1.0 / RATE_HZ as f32;
 const MAX_CATCH_UP_STEPS: u32 = 5;
+const PRESENTATION_CUT_DISTANCE_SQUARED: f32 = 256.0 * 256.0;
 
 pub(crate) fn enabled() -> bool {
     std::env::var_os("BYROREDUX_FIXED_SIMULATION").as_deref() == Some(OsStr::new("1"))
@@ -27,6 +35,7 @@ pub(crate) struct FixedSimulationClock {
     pub(crate) completed_ticks: u64,
     pub(crate) dropped_ticks: u64,
     camera: CameraHistory,
+    actors: ActorHistory,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,6 +57,10 @@ impl FixedSimulationClock {
 
     fn interpolation_alpha(&self) -> f32 {
         (self.remainder as f64 / NANOS_PER_SECOND as f64) as f32
+    }
+
+    pub(super) fn actor_offsets(&self) -> Option<&FxHashMap<EntityId, Vec3>> {
+        (!self.actors.offsets.is_empty()).then_some(&self.actors.offsets)
     }
 }
 
@@ -92,12 +105,12 @@ impl CameraSample {
         self.entity == next.entity
             && self.mode == next.mode
             && self.view == next.view
-            && self.position.distance_squared(next.position) <= 256.0 * 256.0
+            && self.position.distance_squared(next.position) <= PRESENTATION_CUT_DISTANCE_SQUARED
             && (self.rotation * Vec3::Z).dot(next.rotation * Vec3::Z) >= 0.0
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default)]
 struct CameraHistory {
     previous: Option<CameraSample>,
     latest: Option<CameraSample>,
@@ -114,10 +127,159 @@ impl CameraHistory {
         self.latest = after;
     }
 
-    fn position(self, live: CameraSample, alpha: f32) -> Option<Vec3> {
+    fn position(&self, live: CameraSample, alpha: f32) -> Option<Vec3> {
         let latest = self.latest.filter(|sample| *sample == live)?;
         let start = self.previous?.position;
         Some(start + (latest.position - start) * alpha)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ActorSample {
+    local: Vec3,
+    global: Vec3,
+    parent: Option<EntityId>,
+}
+
+fn visit_actor_samples(world: &World, mut visit: impl FnMut(EntityId, ActorSample)) {
+    let (Some(locals), Some(globals)) =
+        (world.query::<Transform>(), world.query::<GlobalTransform>())
+    else {
+        return;
+    };
+    let parents = world.query::<Parent>();
+    let ragdolls = world.query::<Ragdoll>();
+    let placements = world.query::<EditorPlacement>();
+    // NPC and creature placement roots carry EditorPlacement. The player
+    // capsule owns the player's visual subtree and is registered separately.
+    let actors = placements
+        .as_ref()
+        .into_iter()
+        .flat_map(|query| query.iter().map(|(actor, _)| actor))
+        .chain(PlayerEntity::get(world));
+    for actor in actors {
+        let (Some(local), Some(global)) = (locals.get(actor), globals.get(actor)) else {
+            continue;
+        };
+        if ragdolls.as_ref().is_some_and(|query| query.contains(actor)) {
+            continue;
+        }
+        visit(
+            actor,
+            ActorSample {
+                local: local.translation,
+                global: global.translation,
+                parent: parents
+                    .as_ref()
+                    .and_then(|query| query.get(actor))
+                    .map(|parent| parent.0),
+            },
+        );
+    }
+}
+
+struct ActorMotion {
+    latest: ActorSample,
+    prior_position: Vec3,
+}
+
+#[derive(Default)]
+struct ActorHistory {
+    before: FxHashMap<EntityId, ActorSample>,
+    motion: FxHashMap<EntityId, ActorMotion>,
+    offsets: FxHashMap<EntityId, Vec3>,
+    pending: Vec<EntityId>,
+}
+
+impl ActorHistory {
+    fn begin_tick(&mut self, world: &World) {
+        self.before.clear();
+        visit_actor_samples(world, |actor, sample| {
+            // Frame services can install a load or post a move between ticks.
+            if self
+                .motion
+                .get(&actor)
+                .is_none_or(|motion| motion.latest == sample)
+            {
+                self.before.insert(actor, sample);
+            }
+        });
+    }
+
+    fn finish_tick(&mut self, world: &World) {
+        self.motion.clear();
+        visit_actor_samples(world, |actor, latest| {
+            // Match the root position actually used by the renderer. A mover can
+            // update its local Transform after this tick's global propagation.
+            let prior_position = self
+                .before
+                .get(&actor)
+                .filter(|before| {
+                    before.parent == latest.parent
+                        && before.local.distance_squared(latest.local)
+                            <= PRESENTATION_CUT_DISTANCE_SQUARED
+                        && before.global.distance_squared(latest.global)
+                            <= PRESENTATION_CUT_DISTANCE_SQUARED
+                })
+                .map_or(latest.global, |before| before.global);
+            self.motion.insert(
+                actor,
+                ActorMotion {
+                    latest,
+                    prior_position,
+                },
+            );
+        });
+    }
+
+    fn prepare_offsets(&mut self, world: &World, alpha: f32) {
+        self.offsets.clear();
+        if self.motion.is_empty() {
+            return;
+        }
+        visit_actor_samples(world, |actor, live| {
+            let Some(motion) = self
+                .motion
+                .get(&actor)
+                .filter(|motion| motion.latest == live)
+            else {
+                return;
+            };
+            let offset = (motion.prior_position - live.global) * (1.0 - alpha);
+            if offset != Vec3::ZERO {
+                self.offsets.insert(actor, offset);
+                self.pending.push(actor);
+            }
+        });
+
+        let children = world.query::<Children>();
+        let parents = world.query::<Parent>();
+        let placements = world.query::<EditorPlacement>();
+        let player = PlayerEntity::get(world);
+        while let Some(entity) = self.pending.pop() {
+            let Some(children) = children.as_ref().and_then(|query| query.get(entity)) else {
+                continue;
+            };
+            let offset = self.offsets[&entity];
+            for &child in &children.0 {
+                if Some(child) == player
+                    || placements
+                        .as_ref()
+                        .is_some_and(|query| query.contains(child))
+                    || parents
+                        .as_ref()
+                        .and_then(|query| query.get(child))
+                        .is_none_or(|parent| parent.0 != entity)
+                {
+                    continue;
+                }
+                // Only visit each descendant once, even with duplicated links.
+                if let Entry::Vacant(entry) = self.offsets.entry(child) {
+                    entry.insert(offset);
+                    self.pending.push(child);
+                }
+            }
+        }
     }
 }
 
@@ -133,6 +295,19 @@ impl App {
         )
     }
 
+    pub(super) fn prepare_actor_interpolation(&mut self) {
+        let covered = self.fixed_simulation.is_some() && self.cover_holds_game();
+        if let Some(clock) = &mut self.fixed_simulation {
+            if covered {
+                clock.actors.offsets.clear();
+            } else {
+                clock
+                    .actors
+                    .prepare_offsets(&self.world, clock.interpolation_alpha());
+            }
+        }
+    }
+
     /// Run the existing scheduler at one fixed delta per tick. The caller owns
     /// presentation, streaming and other frame services.
     pub(super) fn run_gameplay_scheduler(
@@ -140,6 +315,7 @@ impl App {
         frame_dt: f32,
         exact_elapsed: Option<Duration>,
     ) -> u32 {
+        let covered = self.fixed_simulation.is_some() && self.cover_holds_game();
         let Some(clock) = &mut self.fixed_simulation else {
             self.scheduler.run(&self.world, frame_dt);
             return 1;
@@ -147,6 +323,7 @@ impl App {
         if frame_dt == 0.0 {
             // VATS and debug services still need the existing zero-time pass.
             clock.camera = CameraHistory::default();
+            clock.actors.motion.clear();
             crate::input_actions::advance_fixed_actions(&self.world);
             self.scheduler.run(&self.world, 0.0);
             return 1;
@@ -156,7 +333,6 @@ impl App {
             return 0;
         };
         let batch = clock.advance(elapsed);
-        let mut camera_history = clock.camera;
         if batch.dropped != 0 {
             log::warn!(
                 "fixed simulation: dropped_ticks={} total_dropped_ticks={}",
@@ -167,7 +343,7 @@ impl App {
         let mut executed = 0;
         for _ in 0..batch.steps {
             // A menu or VATS can open during a batch. Later passes belong to paused time.
-            if executed != 0 && self.fixed_tick_paused() {
+            if executed != 0 && fixed_tick_paused(&self.world, covered) {
                 crate::input_actions::interrupt_simulated_input(&self.world);
                 break;
             }
@@ -175,27 +351,25 @@ impl App {
             world_resource_set::<TotalTime>(&self.world, |time| time.0 += STEP_SECONDS);
             crate::input_actions::advance_fixed_actions(&self.world);
             let camera_before = CameraSample::read(&self.world);
+            clock.actors.begin_tick(&self.world);
             self.scheduler.run(&self.world, STEP_SECONDS);
-            camera_history.finish_tick(camera_before, CameraSample::read(&self.world));
+            clock
+                .camera
+                .finish_tick(camera_before, CameraSample::read(&self.world));
+            clock.actors.finish_tick(&self.world);
             executed += 1;
         }
         world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = frame_dt);
-        let clock = self
-            .fixed_simulation
-            .as_mut()
-            .expect("fixed rehearsal is active");
-        clock.camera = camera_history;
         clock.completed_ticks = clock.completed_ticks.saturating_add(u64::from(executed));
         executed
     }
+}
 
-    fn fixed_tick_paused(&self) -> bool {
-        crate::menu_stack::simulation_paused(&self.world, self.cover_holds_game())
-            || self
-                .world
-                .try_resource::<VatsState>()
-                .is_some_and(|vats| vats.world_time_scale() == 0.0)
-    }
+fn fixed_tick_paused(world: &World, covered: bool) -> bool {
+    crate::menu_stack::simulation_paused(world, covered)
+        || world
+            .try_resource::<VatsState>()
+            .is_some_and(|vats| vats.world_time_scale() == 0.0)
 }
 
 #[cfg(test)]
@@ -326,6 +500,128 @@ mod tests {
             ..VatsState::default()
         });
         assert!(CameraSample::read(&world).is_none());
+    }
+
+    #[test]
+    fn actor_presentation_offsets_follow_a_moving_player_and_npc_at_144_hz() {
+        let mut world = World::new();
+        let player = world.spawn();
+        let npc = world.spawn();
+        let gear = world.spawn();
+        let unrelated = world.spawn();
+        world.insert_resource(PlayerEntity(Some(player)));
+        world.insert(
+            npc,
+            EditorPlacement {
+                translation: Vec3::ZERO,
+            },
+        );
+        world.insert(npc, Children(vec![gear, unrelated]));
+        world.insert(gear, Parent(npc));
+        for root in [player, npc] {
+            world.insert(root, Transform::IDENTITY);
+            world.insert(root, GlobalTransform::IDENTITY);
+        }
+        let mut clock = FixedSimulationClock::default();
+        let mut previous_render_x = 0.0;
+        for frame in 1..=24 {
+            let elapsed = Duration::from_nanos(
+                frame * 1_000_000_000 / 144 - (frame - 1) * 1_000_000_000 / 144,
+            );
+            for _ in 0..clock.advance(elapsed).steps {
+                clock.actors.begin_tick(&world);
+                for root in [player, npc] {
+                    world.get_mut::<Transform>(root).unwrap().translation.x += 2.0;
+                    world
+                        .get_mut::<GlobalTransform>(root)
+                        .unwrap()
+                        .translation
+                        .x += 2.0;
+                }
+                clock.actors.finish_tick(&world);
+            }
+            clock
+                .actors
+                .prepare_offsets(&world, clock.interpolation_alpha());
+            if frame <= 2 {
+                assert!(clock.actor_offsets().is_none());
+                continue;
+            }
+            let offset = |entity| {
+                clock
+                    .actor_offsets()
+                    .and_then(|offsets| offsets.get(&entity))
+                    .copied()
+            };
+            assert_eq!(offset(player), offset(npc));
+            assert_eq!(offset(npc), offset(gear));
+            assert_eq!(offset(unrelated), None);
+            let current = world.get::<GlobalTransform>(npc).unwrap().translation.x;
+            let rendered = current + offset(npc).unwrap_or_default().x;
+            let expected = (frame as f32 * 60.0 / 144.0 - 1.0) * 2.0;
+            assert!((rendered - expected).abs() < 1.0e-5);
+            assert!(rendered > previous_render_x);
+            previous_render_x = rendered;
+        }
+    }
+
+    #[test]
+    fn actor_interpolation_rejects_deferred_moves_teleports_and_ragdoll_takeover() {
+        let mut world = World::new();
+        let actor = world.spawn();
+        world.insert(
+            actor,
+            EditorPlacement {
+                translation: Vec3::ZERO,
+            },
+        );
+        world.insert(actor, Transform::IDENTITY);
+        world.insert(actor, GlobalTransform::IDENTITY);
+        let mut history = ActorHistory::default();
+        let move_to = |world: &mut World, x| {
+            world.get_mut::<Transform>(actor).unwrap().translation.x = x;
+            world
+                .get_mut::<GlobalTransform>(actor)
+                .unwrap()
+                .translation
+                .x = x;
+        };
+
+        history.begin_tick(&world);
+        move_to(&mut world, 8.0);
+        history.finish_tick(&world);
+        history.prepare_offsets(&world, 0.5);
+        assert_eq!(history.offsets[&actor], -Vec3::X * 4.0);
+
+        // Frame services can write the local pose before propagation updates the global.
+        world.get_mut::<Transform>(actor).unwrap().translation.x = 9.0;
+        history.prepare_offsets(&world, 0.5);
+        assert!(history.offsets.is_empty());
+        history.begin_tick(&world);
+        move_to(&mut world, 10.0);
+        history.finish_tick(&world);
+        history.prepare_offsets(&world, 0.5);
+        assert!(history.offsets.is_empty());
+
+        history.begin_tick(&world);
+        move_to(&mut world, 4096.0);
+        history.finish_tick(&world);
+        history.prepare_offsets(&world, 0.5);
+        assert!(history.offsets.is_empty());
+
+        history.begin_tick(&world);
+        move_to(&mut world, 4100.0);
+        history.finish_tick(&world);
+        world.insert(
+            actor,
+            Ragdoll {
+                bodies: Vec::new(),
+                joints: Vec::new(),
+                buoyancy: Vec::new(),
+            },
+        );
+        history.prepare_offsets(&world, 0.5);
+        assert!(history.offsets.is_empty());
     }
 
     #[derive(Debug, PartialEq, Eq)]

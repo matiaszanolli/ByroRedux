@@ -74,13 +74,15 @@ const IDENTITY_4X4: [[f32; 4]; 4] = [
 ///
 /// `frame_count` drives the pool's `mark_seen` for steady-state
 /// entries and the dropout-debug-dump gate (≥ 60).
-pub(super) fn build_skinned_palettes(
-    world: &World,
+pub(super) fn build_skinned_palettes<'a>(
+    scene: impl Into<super::RenderScene<'a>>,
     frame_count: u64,
     bone_world_out: &mut Vec<[[f32; 4]; 4]>,
     skin_offsets: &mut FxHashMap<EntityId, u32>,
     pool: &mut SkinSlotPool,
 ) {
+    let scene = scene.into();
+    let world = scene.world;
     let gt_q = world.query::<GlobalTransform>();
     let skin_q = world.query::<SkinnedMesh>();
     let appearance_hidden = world.query::<crate::components::NpcAppearanceHidden>();
@@ -205,7 +207,13 @@ pub(super) fn build_skinned_palettes(
         for (i, bone_entity) in skin.bones.iter().enumerate().take(MAX_BONES_PER_MESH) {
             let world_mat = match bone_entity {
                 Some(e) => match gt_q.get(*e) {
-                    Some(gt) => gt.to_matrix(),
+                    Some(gt) => {
+                        let mut pose = *gt;
+                        if let Some(offset) = scene.actor_offset(*e) {
+                            pose.translation += offset;
+                        }
+                        pose.to_matrix()
+                    }
                     None => byroredux_core::math::Mat4::IDENTITY,
                 },
                 None => byroredux_core::math::Mat4::IDENTITY,
@@ -411,6 +419,28 @@ mod build_skinned_palettes_tests {
             ),
         );
         mesh
+    }
+
+    #[test]
+    fn an_interpolated_actor_bone_updates_the_palette_without_writing_its_transform() {
+        let mut world = World::new();
+        let position = Vec3::new(10.0, 4.0, -6.0);
+        let mesh = spawn_skinned(&mut world, position);
+        let bone = world.get::<SkinnedMesh>(mesh).unwrap().bones[0].unwrap();
+        let mut pool = SkinSlotPool::new(10);
+        let mut bone_world = vec![IDENTITY_4X4];
+        let mut skin_offsets = FxHashMap::default();
+        for (frame, x) in [(0, 6.0), (1, 8.0)] {
+            let offsets = FxHashMap::from_iter([(bone, Vec3::X * (x - position.x))]);
+            let scene = super::super::RenderScene {
+                actor_offsets: Some(&offsets),
+                ..(&world).into()
+            };
+            build_skinned_palettes(scene, frame, &mut bone_world, &mut skin_offsets, &mut pool);
+            let slot = skin_offsets[&mesh] as usize;
+            assert_eq!(bone_world[slot][3], [x, position.y, position.z, 1.0]);
+        }
+        assert_eq!(world.get::<GlobalTransform>(bone).unwrap().translation, position);
     }
 
     #[test]
