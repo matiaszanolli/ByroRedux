@@ -9,6 +9,8 @@
 # A form, reference or navmesh the fold gets wrong, a provenance winner that is not the last carrier, or a tombstone any
 # record category still holds fails the gate. FormIDs whose mod index points past the master list are reported as known
 # (#7329) and do not fail it.
+# Each game's known unindexed types are pinned in the oracle (#7630). The gate fails when another type goes missing
+# or when the fold drops a requested provenance winner for an indexed type.
 #
 # Games: FO3 (BYROREDUX_FO3_DATA), FNV (BYROREDUX_FNV_DATA), Skyrim SE (BYROREDUX_SKYRIMSE_DATA), FO4
 # (BYROREDUX_FO4_DATA); a game whose base master is absent is skipped. BYRO_FOLD_PROFILES adds load orders of your own,
