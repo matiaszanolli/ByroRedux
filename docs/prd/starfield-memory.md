@@ -1,6 +1,11 @@
 # Starfield Memory Efficiency — Product Requirements
 
-**Status**: PROPOSED (2026-11-04). Revision 2 folds in review round 1 (§12).
+**Status**: SUPERSEDED (2026-12-03). Revision 3 retires this draft in
+favour of the all-games PRD; its measurements and decisions text are kept as
+history.
+
+**Superseded by**: [Memory Residency PRD](memory-residency.md)
+
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -565,3 +570,4 @@ and the Starfield interior memory table is published (§8).
 |---|---|---|---|
 | 1 | 2026-11-03 | First draft | — |
 | 2 | 2026-11-04 | Review round 1 folded in: HEAD citations (config line, settle-time source, Cydonia growth, peak-RSS definition, collider column), emissive premise, parry and tagfile sources (the parry check also corrected Q1 (a): pseudo-normals are built under `ORIENTED` too), IDX-002/003 and COL-004 observables, host texture-bytes owner, missing designs, Phase 0 scope, ROADMAP ceiling, locator risk (new SFM-IDX-006/007, A9), source-kind default, numbers in prose | claude: revise |
+| 3 | 2026-12-03 | Superseded: widened to every title as [Memory Residency](memory-residency.md), not approved or built | — |

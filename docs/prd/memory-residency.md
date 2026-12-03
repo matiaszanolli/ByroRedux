@@ -1,0 +1,711 @@
+# Memory Residency — Product Requirements
+
+**Status**: APPROVED (2026-12-03). Revision 1 widened the
+[Starfield Memory Efficiency PRD](starfield-memory.md) to every supported
+title and superseded it. Revision 2 folds in review round 1 and adds session
+growth. Revision 3 records the owner's decisions on §10, and the owner
+approved it at revision 4.
+Statements about how an original engine, format, tool or library behaves
+cite external sources; a claim that could not be verified is marked
+**Phase 0: verify** instead of being stated as fact.
+
+**Scope**: the host RAM a loaded world costs, how that cost changes over a
+long session, and the VRAM that moves with it. In scope: what the engine
+returns to the operating system, growth across cell loads and unloads, the
+plugin record index (placed references, terrain, navmeshes, the plugin bytes
+held while parsing), the host copy of geometry already on the GPU, collision
+shapes, texture bytes queued for upload, preloaded animation clips, texture
+roles no shader reads, and the report that makes each owner visible. The
+promise is that loaded worlds hold within the §4 budgets, and keep holding
+them as the player moves, with what is drawn, what the player collides with
+and what game systems read unchanged. Out of scope: texture streaming and its
+budget, re-encoding textures, mesh level of detail, decoding packed Havok
+collision, and load time except where a memory change moves it.
+
+**Related**: this document states the *promise*; the designs below own the
+*how*. Every mechanism promised here has an owner in this table, or Phase 0
+writes the missing design.
+
+| Mechanism | Owning design |
+|---|---|
+| Memory ceilings, owner accounting, the `mem:` report, allocator trim | [Memory Budget](../engine/memory-budget.md); Phase 0 writes its "Memory report" section |
+| Session growth and the caps of caches that survive a cell unload | [Memory Budget](../engine/memory-budget.md); Phase 0 writes its "Session growth" section |
+| Record index residency, compact records, shared parse | [Memory Budget § ESM Index](../engine/memory-budget.md#esm-index-cpu-side), [ESM Records § `EsmIndex`](../engine/esm-records.md#esmindex) |
+| On-demand reference locator | [ESM Records § Cell tier](../engine/esm-records.md#cell-tier); Phase 0 writes its section |
+| Terrain data consumers | [EXAL](../engine/exal.md) |
+| Navmesh consumers | [Navmesh Pathfinding](../engine/navmesh-pathfinding.md) |
+| Global geometry pools and their rebuild | [Memory Budget § Mesh Registry](../engine/memory-budget.md#mesh-registry), [§ Global geometry SSBO rebuild](../engine/memory-budget.md#global-geometry-ssbo-rebuild-3298--3463) |
+| Collision shapes | [PHYSAL](../engine/physal.md), [Physics § Shape mapping](../engine/physics.md#shape-mapping), [§ Packed-Havok geometry fallbacks](../engine/physics.md#packed-havok-geometry-fallbacks) |
+| Queued texture uploads | [Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry), [Texture Streaming](../engine/texture-streaming.md) |
+| Animation clip lifetime | [Animation § Clip data model](../engine/animation.md#clip-data-model) |
+| Material texture roles | [NIFAL](../engine/nifal.md), [Material Abstraction](../engine/material-abstraction.md) |
+
+Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119
+meanings, as in the related designs. Requirement IDs use the `MRS-` prefix.
+
+---
+
+## 1. Product thesis
+
+The owner's framing (2026-12-03): *"Games are using lots of conventional RAM
+while VRAM is almost empty."* And, for Starfield (2026-11-03): *"We're eating
+up insane amounts of both RAM and VRAM for interiors."* The owner confirmed
+on 2026-12-03 that growth over a long session is part of this work.
+
+The measurements in §3.2 confirm the symptom on three titles and show that
+much of it is not data that belongs in VRAM. In the one interior profiled by
+owner (Fallout 4), the largest owner is the record index: parsed records of
+the whole plugin, which the CPU's game systems read and the GPU never does.
+The index holds every cell's references, terrain and navmesh in a session
+that loaded one cell. In the one exterior profiled (New Vegas), the largest
+single movable owner is a host copy of geometry that is already in VRAM.
+Smaller owners are memory the allocator keeps after a load, one collision
+shape per placement, texture files queued for upload, and clips built before
+any actor needs them. Recorded soaks (§3.3) also show RSS rising over a long
+session, with the cause not yet investigated.
+
+The feature is for anyone running the engine on a machine near the
+[Memory Budget](../engine/memory-budget.md) targets, and for every later
+milestone that loads more world.
+
+**Corollary:** memory is paid once per thing the player can reach, in one
+place, and given back when they leave. Never once per placement for data
+placements share, never for the whole plugin's world when a part of it is
+loaded, never in RAM for a copy the GPU already holds, never for data nothing
+reads, and never more on the hundredth visit than on the tenth. The engine
+will not use VRAM as a store for data only the CPU reads, and will not trade
+away what is drawn or collided with to meet a budget.
+
+---
+
+## 2. Terminology
+
+| Term | Meaning |
+|---|---|
+| **RSS** | The engine process's resident set (`VmRSS`); **peak RSS** is `VmHWM` over a run; **RSS after load** is `VmRSS` at `bench-hold` |
+| **Live heap** | Bytes allocated by the engine's Rust allocator and not yet freed; excludes driver and library allocations |
+| **Allocator-held** | Memory the engine has freed that the allocator has not returned to the operating system |
+| **Session growth** | The rise in RSS between visits to the same place in one running process |
+| **Process VRAM** | Device memory the engine process holds, as NVML reports it per process |
+| **Memory owner** | One row of §3.1; every attributed byte is charged to exactly one |
+| **Reference configuration** | The settings of §7.2 under which every budget and acceptance number is measured |
+| **Record index** | `EsmIndex` and the per-cell tables built from a plugin set ([Memory Budget § ESM Index](../engine/memory-budget.md#esm-index-cpu-side)) |
+| **Optional reference data** | Every `PlacedRef` field other than its form ids, transform, group type and flag booleans |
+| **Locator** | What replaces other cells' placed references in a session: enough to load a cell's references, or one reference, on demand |
+| **Whole-index walker** | A function that visits every cell of the record index |
+| **Geometry pools** | The registry's global vertex and index pools (`pending_vertices`, `pending_indices`) |
+| **Shape key** | The pair (source collision geometry, placement scale) that fully determines a collider's shape |
+| **Dead role** | A texture role a material resolves and uploads although no shader reads it under that material's flags |
+
+---
+
+## 3. Core model
+
+Every byte the memory report attributes belongs to one owner, and each owner
+has one of three dispositions:
+
+| Disposition | Meaning | Rule |
+|---|---|---|
+| **Needed** | Something reads it while the world is loaded | Held once, in the smallest form that keeps the values unchanged |
+| **Deferrable** | Read only when a cell, actor or system that is not active becomes active | Built or loaded then, released with it |
+| **Duplicate or dead** | Another copy serves the reader, or nothing reads it | Not held |
+
+The report prints each owner's bytes and disposition, and the remainder it
+cannot attribute. Session growth is not a fourth disposition: it is bytes of
+an owner, or allocator-held or unattributed bytes, that a cell unload should
+have released, and a soak measures it per owner.
+
+### 3.1 Memory owners
+
+The inventory below is the state at HEAD on 2026-12-03 (`a669dae7a`).
+
+| # | Owner | Disposition today → target | Today | Area |
+|---|---|---|---|---|
+| 1 | Allocator-held memory | duplicate or dead → returned | glibc `malloc`; nothing in `byroredux/src` or `crates` calls `malloc_trim`; the only engine global allocator is the optional `dhat` profiler (`byroredux/src/main.rs`) | ALC |
+| 2 | Raw navmesh bodies | dead → not held | `parse_navm` keeps an undecoded body in `NavmRecord::packed_geometry`; its readers are the `dump_navmesh` example and tests (Fallout 4's body layout is undecoded, [Navmesh Pathfinding](../engine/navmesh-pathfinding.md)) | IDX |
+| 3 | Placed references | needed + deferrable → compact, then on demand | Every cell's `PlacedRef`s for the session, each `Option` and `Vec` field inline; `LoadedCellIndex` retains the index (`cell_loader/load.rs`) and `SharedParseCache` shares it | IDX |
+| 4 | Terrain records | deferrable → decoded per cell | `parse_land_record` decodes heights, normals, colours and texture layers for every cell during the parse (`crates/plugin/src/esm/cell/walkers.rs`) | IDX |
+| 5 | Other records | needed | One map per record type ([Memory Budget § ESM Index](../engine/memory-budget.md#esm-index-cpu-side)); not broken down here | TEL |
+| 6 | Plugin bytes during the parse | parse only → not held whole | Each plugin is read whole (`std::fs::read`, `cell_loader/load_order.rs`) | IDX |
+| 7 | Tables built by whole-index walkers | deferrable | The walkers are listed below the table; scene, package and linked-route tables among them walk every placed reference when a cell finishes (`populate_scene_runtime`) | IDX |
+| 8 | Host geometry pools | duplicate → not held | Kept for the session. Three readers: the global SSBO build and rebuild (`mesh/geometry_ssbo.rs`), geometry sharing's byte comparison (`mesh/geometry_sharing.rs`) and the duplicate census behind `BYROREDUX_GEOMETRY_CENSUS` (`mesh/geometry_residency.rs`) | GEO |
+| 9 | Collision shapes | duplicate → one per shape key | The component clones the shape, with its vertex and index vectors, per placement (`cell_loader/spawn.rs`; fallback trimeshes in `synthesize_static_trimesh`) and the physics crate builds a parry shape per body (`crates/physics/src/convert.rs`) | COL |
+| 10 | Texture bytes queued for upload | needed → bounded | A yielded load flushes at `MAX_UPLOAD_BATCH_BYTES`; the unlimited-budget cell load never yields (`cell_loader/load.rs`), so its queue holds every file until the phase completes | UPL |
+| 11 | Archetype idle clips | deferrable → on first need | `populate_archetype_idles` builds the clip of every Havok `MT` entry of the load order at cell finish | ANM |
+| 12 | Dead texture roles | dead → not uploaded | Starfield's emissive map stays bound while its emissive colour is parked (`asset_provider/material/merge.rs`); the lighting, flow and wrinkle maps are uploaded and not shaded (`crates/renderer/src/vulkan/material.rs`, #2712); the greyscale lookup is sampled only under its flags (`triangle.frag`), and **Phase 0: verify** whether it is uploaded without them | TEX |
+| 13 | Material index (Starfield) | needed | [Memory Budget § Starfield Component Database](../engine/memory-budget.md#starfield-component-database-cpu-side) | TEL |
+| 14 | NIF import cache, ECS, audio, UI, archive tables | needed | Not broken down; the report sizes them | TEL |
+| 15 | Texture levels in VRAM and the prefetch store | owned by [Texture Streaming](texture-streaming.md) | Not changed here ([Memory Budget § Texture Prefetch Store](../engine/memory-budget.md#texture-prefetch-store-cpu-side)) | — |
+
+Whole-index walkers at HEAD on 2026-12-03. Not all of them read placed
+references; **Phase 0: verify** which do.
+
+| Crate | Walkers |
+|---|---|
+| `byroredux` | `populate_scene_runtime`, `populate_quest_trigger_approaches`, the barter table's `from_index`, the music translation's `new` |
+| `byroredux-scripting` | `install_jail_table`; the `from_index` of the location, activate-parent, encounter-level, map-marker and ObScript tail tables |
+| `byroredux-plugin` | the cell-space table builder (`esm/cell/spaces.rs`) |
+
+Single references are resolved by `locate_refr`
+(`crates/plugin/src/esm/cell/index.rs`), a lazy reverse index built from every
+cell's held references that returns borrows into them. Its callers include
+cell transitions, relocation, interior spawn, enable state and tree LOD.
+
+### 3.2 Measurements that motivate this PRD
+
+Measured 2026-12-03 on the dev machine (RTX 4070 Ti 12 GB, 30 GB RAM):
+release build of `a6375147b` plus replay edits since committed as
+`c977e7914`, headless (`xvfb-run`), `--game <key>` with `--bench-frames 300
+--bench-hold`. These runs loaded the owner's own settings file (TAA upscaler,
+texture streaming off, 1280×720), so they are **not** in the reference
+configuration and are not published numbers. Phase 0 re-measures them. VRAM
+is NVML per process.
+
+| Scene | Peak RSS (`VmHWM`) | Process VRAM |
+|---|---|---|
+| FNV `GSProspectorSaloonInterior` | 1,749 MiB | 1,198 MiB |
+| Skyrim SE `WhiterunBanneredMare` | 2,073 MiB | 1,619 MiB |
+| FO4 `MedTekResearch01` | 3,232 MiB | 2,127 MiB |
+| FNV `WastelandNV` 0,0, default radius | 4,427 MiB | 3,308 MiB |
+
+Live heap by owner once the load finished, from a `dhat` build with an
+uncommitted probe that writes the profile at `bench-hold`. The exterior row
+set is radius 4: the default radius did not finish loading under the
+profiler within 15 minutes.
+
+| Owner (§3.1 row) | FO4 `MedTekResearch01` | FNV exterior, radius 4 |
+|---|---|---|
+| Placed references (3) | 584 MiB | 147 MiB |
+| Terrain records (4) | 342 MiB | 354 MiB |
+| Navmesh records (2, 5) | 144 MiB | 34 MiB |
+| Other records and the SDK content catalog (5) | 388 MiB | 179 MiB |
+| Host geometry pools (8) | 54 MiB | 429 MiB |
+| Collision: physics shapes (9) | 207 MiB | 166 MiB |
+| Collision: component copies (9) | 33 MiB | 14 MiB |
+| Animation clips (11) | 116 MiB | 6 MiB |
+| NIF import cache (14) | 75 MiB | 60 MiB |
+| Everything else (14) | 238 MiB | 200 MiB |
+| **Total live heap** | **2,181 MiB** | **1,589 MiB** |
+
+| Observation | Value |
+|---|---|
+| Raw navmesh bodies within FO4's navmesh records | 126 MiB |
+| FO4 interior: texture bytes queued for upload at the load's heap peak | 660 MiB |
+| Returned by one `malloc_trim(0)` after load, FNV exterior default radius (allocator-held before: 588 MiB) | 499 MiB |
+| Returned by one `malloc_trim(0)` after load, FO4 `MedTekResearch01` (allocator-held before: 110 MiB) | 75 MiB |
+| `size_of::<PlacedRef>()` | 488 bytes |
+
+| Master | Placed references | Their bytes | With no optional reference data |
+|---|---|---|---|
+| `Fallout4.esm` | 1,253,520 | 584 MiB | 76 % |
+| `FalloutNV.esm` | 314,269 | 147 MiB | 88 % |
+| `Skyrim.esm` | 704,214 | 329 MiB | 87 % |
+
+Not measured: Oblivion, Fallout 3, Skyrim by owner, and the split of
+collision between authored shapes and fallbacks.
+
+Starfield was not re-measured. The superseded draft's §3.2 records
+`citycydoniamainlevel` killed during its load on 2026-11-03, with about 13 GB
+of host RAM held by a tmpfs. A later run on 2026-11-05 loaded it, peaking at
+about 16 GiB RSS
+([Texture Streaming § Not met](../engine/texture-streaming.md#125-not-met)).
+
+### 3.3 Session growth recorded so far
+
+All runs are the 30-minute FNV `p5-soak.sh`, which quicksaves, quickloads and
+crosses a door each cycle and fails when RSS passes 1.5 times its reading
+after three warm-up cycles. Figures are MiB, from
+[Texture Streaming § Soaks](../engine/texture-streaming.md#123-soaks-a9-a10)
+and
+[§ Reads in flight](../engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
+None was re-measured at HEAD.
+
+| Run | Streaming | RSS | Gate |
+|---|---|---|---|
+| First results | on | 2,954 → 4,134 at cycle 77; 3,809 at cycle 105 | passed |
+| First results, control | off | 2,661 → 3,836 by cycle 50 | — |
+| 2026-11-26 | on | 2,037 after warm-up → 3,084 at cycle 54 | failed |
+| 2026-11-26, control | off | 2,347 after warm-up → 3,532 at cycle 80 | failed |
+| 2026-11-29 | on | ten-cycle mean 1,634 (cycles 11–20) → 2,099 (cycles 61–70) | passed; its warm-up reading was high |
+
+The growth appears with streaming off, so streaming does not explain it. Its
+cause has not been investigated. `p5-soak.sh` records RSS and the quicksave
+count per cycle, so the runs cannot say which owner grows. Separately, the FO4
+exterior soak leaves 17 physics bodies unreclaimed (#6632).
+
+---
+
+## 4. Goals and non-goals
+
+### 4.1 Goals
+
+| Scene | Peak RSS measured | Budget | Wave |
+|---|---|---|---|
+| FNV `GSProspectorSaloonInterior` | 1,749 MiB | set per Q1 | 1 |
+| Skyrim SE `WhiterunBanneredMare` | 2,073 MiB | set per Q1 | 1 |
+| FO4 `MedTekResearch01` | 3,232 MiB | set per Q1 | 1 |
+| FNV `WastelandNV` 0,0, default radius | 4,427 MiB | set per Q1 | 1 |
+| Starfield `citycydoniamainlevel` | about 16 GiB (2026-11-05) | 8,192 MiB peak RSS; 4,096 MiB process VRAM | 2 |
+
+- **MRS-G-001 — Wave 1 scenes hold within budget.** Each wave 1 scene's peak
+  RSS and RSS after load are each at or under their Q1 figures.
+- **MRS-G-002 — Nothing in RAM that the GPU already holds.** The host
+  geometry pool bytes on the `mem:` line are zero after a load, on a device
+  whose memory budget fits the rebuild.
+- **MRS-G-003 — Collision is paid per shape.** On every acceptance scene the
+  physics world holds exactly one shape per distinct shape key.
+- **MRS-G-004 — Nothing seen, touched or read changes.** Record values,
+  collision probes and images on the acceptance scenes match the HEAD
+  control (§7.2).
+- **MRS-G-005 — Cydonia fits.** Starfield `citycydoniamainlevel` reaches
+  `bench-hold` within the RAM and VRAM budgets above (wave 2).
+- **MRS-G-006 — A long session does not grow.** The 30-minute soak holds the
+  Q8 bound, with texture streaming off and on.
+- **MRS-G-007 — A session does not hold the world.** On FO4
+  `MedTekResearch01`, and on Starfield `aaaMarkers` in wave 2, RSS after load
+  drops by at least the share Phase 0 attributes to the references of
+  unloaded cells.
+
+### 4.2 Non-goals
+
+- **MRS-NG-001.** The texture streaming default, pool budget, eviction and
+  prefetch store. The [Texture Streaming PRD](texture-streaming.md) owns
+  them; the superseded draft's default-on question moves there.
+- **MRS-NG-002.** Re-encoding textures. That is the
+  [Asset Preprocessing PRD](asset-preprocessing.md)'s work.
+- **MRS-NG-003.** Mesh level of detail and vertex compression, owned by the
+  [Virtual Geometry PRD](virtual-geometry.md).
+- **MRS-NG-004.** Moving CPU-read data into VRAM. No GPU pass consumes the
+  record index, so VRAM headroom is not a place to put it.
+- **MRS-NG-005.** Decoding packed Havok collision, which PHYSAL keeps out of
+  scope (#6302), or Fallout 4's packed navmesh body.
+- **MRS-NG-006.** Load time, except where a requirement bounds a stall it
+  introduces (MRS-ALC-002, MRS-IDX-007, MRS-IDX-010, MRS-ANM-002).
+- **MRS-NG-007.** Starfield exteriors and planets: no scene or budget here
+  covers one. Exterior runtime completion is tracked under #2377.
+- **MRS-NG-008.** Skipping environment cubemaps to save memory. Under ray
+  tracing they still serve beyond ray reach and gate which surfaces trace
+  reflection rays (`triangle.frag`).
+
+---
+
+## 5. Requirements by area
+
+### 5.1 Memory report (`MRS-TEL`)
+
+- **MRS-TEL-001.** A `mem:` bench line (new) MUST carry RSS, peak RSS,
+  process VRAM, allocator-held bytes, and the bytes and §3 disposition of
+  each §3.1 owner. Today no such line exists.
+- **MRS-TEL-002.** Each cell load MUST log its RSS and process VRAM deltas
+  beside the `Cell load phases` line (`cell_loader/load.rs`).
+- **MRS-TEL-003.** The `mem:` line MUST print the unattributed share of RSS
+  as its own field. In a `dhat-heap` build, which is where live heap is known,
+  the attributed owners SHOULD come within 15 % of it on every §7.2 scene.
+- **MRS-TEL-004.** A console command MUST report collider count, distinct
+  shape keys, shapes held, authored versus fallback colliders, and the bytes
+  of the engine's geometry copy.
+- **MRS-TEL-005.** A `dhat-heap` build MUST write its heap profile when the
+  run reaches `bench-hold`. Today the profile is written at exit
+  (`byroredux/src/boot/mod.rs`) and a default report shows the load peak.
+- **MRS-TEL-006.** A console command (new) MUST print the `mem:` fields on
+  demand in a running session.
+
+### 5.2 Allocator (`MRS-ALC`)
+
+- **MRS-ALC-001.** After a completed interior load, exterior initial load and
+  settled streaming batch, the engine MUST ask the allocator to return free
+  memory, on platforms whose allocator offers it. On glibc that is
+  [`malloc_trim(3)`](https://man7.org/linux/man-pages/man3/malloc_trim.3.html),
+  which since 2.8 covers all arenas. Today nothing does.
+- **MRS-ALC-002.** Each return call's duration MUST be logged, and on the
+  streaming route of §7.2 the frame times with the call enabled MUST stay
+  within the control's run-to-run range. **Phase 0: verify** whether the call
+  blocks allocation on other threads while it runs, which the glibc source
+  would settle, before choosing the thread it runs on.
+
+### 5.3 Record index (`MRS-IDX`)
+
+- **MRS-IDX-001.** A default parse MUST NOT retain an undecoded navmesh body
+  after the record is parsed; the diagnostic example MUST be able to ask for
+  it through `ParseOptions`.
+- **MRS-IDX-002.** `size_of::<PlacedRef>()` MUST be at most 64 bytes, with
+  optional reference data allocated only for references that carry it. A test
+  (new, `placed_ref_inline_size_is_bounded`) pins it. Today it is 488.
+- **MRS-IDX-003.** Terrain data held for a cell that is not loaded MUST NOT
+  exceed the size of that cell's `LAND` record payload as stored on disk.
+  **Phase 0: verify** the stored size distribution per master, compressed
+  records included.
+- **MRS-IDX-004.** A consumer of terrain data outside the loaded cells
+  (terrain LOD, seam checks) MUST read the same heights, normals, vertex
+  colours and texture layers as before MRS-IDX-003.
+- **MRS-IDX-005.** A test or example (new) MUST digest every field of every
+  placed reference, terrain record and decoded navmesh a master parses to,
+  leaving out the undecoded navmesh bodies MRS-IDX-001 removes, and the
+  digest MUST be equal before and after each change in this area.
+- **MRS-IDX-006.** The record index MUST NOT hold the placed references of
+  cells other than the loaded ones and the persistent references; the locator
+  stands in for them (Q2). A test (new,
+  `session_index_holds_no_unloaded_cells_references`) pins it.
+- **MRS-IDX-007.** A lookup that needs an unloaded reference (a quest alias, a
+  package target, a linked route, a door's destination) MUST resolve it
+  through the locator in at most 1 ms on the dev machine. A test (new,
+  `unloaded_cell_reference_resolves_through_the_locator`) covers each kind.
+  The locator is the one reverse index: it takes over from `locate_refr`'s
+  held-references form rather than being added beside it.
+- **MRS-IDX-008.** The parse MUST NOT hold a plugin's bytes whole: peak RSS
+  during the parse minus RSS after it MUST be at most a quarter of the file
+  size, as a new `esm_dim8_bench` mode reports it. Today the example prints
+  file size, timings and record counts, not memory.
+- **MRS-IDX-009.** A table a whole-index walker builds from placed references
+  MUST be built from what the parse or the locator provides, not from
+  references of unloaded cells held in memory, whatever its size.
+- **MRS-IDX-010.** During exterior streaming, loading an incoming cell's
+  references MUST NOT run on the frame thread.
+- **MRS-IDX-011.** `esm_dim8_bench` MUST publish the record index's bytes by
+  category, placed references split by cell kind (interior, exterior,
+  persistent). The mode is new.
+
+### 5.4 Geometry pools (`MRS-GEO`)
+
+- **MRS-GEO-001.** Once vertex and index data are in the global GPU buffers,
+  the registry MUST NOT keep a host copy of them for the session.
+- **MRS-GEO-002.** Growing and compacting the global buffers MUST copy the
+  surviving ranges between device buffers where both generations fit the live
+  memory budget.
+- **MRS-GEO-003.** Where both generations do not fit, the rebuild MUST follow
+  Q3, and the `mem:` line MUST report any host bytes it holds. A switch (new)
+  forces that path for testing.
+- **MRS-GEO-004.** Geometry sharing MUST NOT alias two meshes whose vertex or
+  index bytes differ. Today it compares against the host pools; the existing
+  `geometry_sharing` tests keep passing against the replacement, which Phase 0
+  writes in Memory Budget.
+- **MRS-GEO-005.** On the exterior boundary route, the 99th-percentile frame
+  time SHOULD stay within the control's run-to-run range.
+- **MRS-GEO-006.** `ownership_sample.rs` MUST sample host geometry pool bytes.
+- **MRS-GEO-007.** The duplicate-geometry census MUST report the same counts
+  as the HEAD control without a session-long host copy.
+
+### 5.5 Collision shapes (`MRS-COL`)
+
+- **MRS-COL-001.** Colliders with equal shape keys MUST share one physics
+  shape, authored and fallback alike. A Vulkan-free test (new,
+  `colliders_share_one_shape_per_key`) spawns two placements of one mesh at
+  one scale and asserts both bodies reference the same shape.
+- **MRS-COL-002.** `CollisionShape` MUST NOT own a per-placement copy of
+  shared geometry.
+- **MRS-COL-003.** A shared shape MUST be released when its last body is
+  removed. `ownership_sample.rs` MUST sample collider bytes beside
+  `physics_bodies`.
+- **MRS-COL-004.** Trimesh build flags MUST stay those of Q5, as the
+  MRS-TEL-004 command prints them.
+- **MRS-COL-005.** The `spawn-probe:` result, collider count and ground height
+  on each §7.2 scene MUST equal the HEAD control.
+
+### 5.6 Upload queue and clips (`MRS-UPL`, `MRS-ANM`)
+
+- **MRS-UPL-001.** On every load path, texture bytes queued for upload MUST
+  NOT exceed `MAX_UPLOAD_BATCH_BYTES` plus one texture, whether or not the
+  load yields.
+- **MRS-UPL-002.** The `mem:` line MUST report the session's peak queued
+  bytes.
+- **MRS-ANM-001.** An archetype idle clip SHOULD be built when an actor first
+  needs it, not for every entry of the load order at cell finish.
+- **MRS-ANM-002.** Building a clip on first need MUST NOT block the frame
+  thread for more than 2 ms on the dev machine; a build that would exceed it
+  runs off the frame thread and the actor takes the clip when it is ready.
+
+### 5.7 Dead texture roles (`MRS-TEX`)
+
+- **MRS-TEX-001.** A material MUST NOT resolve or upload a texture role no
+  shader reads under its flags (Q6). A test (new, `dead_roles_are_not_resolved`)
+  covers each role of §3.1 row 12 and fails if the shader side or the upload
+  side moves without the other.
+- **MRS-TEX-002.** A Starfield interior load MUST upload no emissive map while
+  the emissive colour is parked (Q6).
+
+### 5.8 Session growth (`MRS-GRW`)
+
+- **MRS-GRW-001.** `p5-soak.sh` MUST record the `mem:` fields of every cycle
+  in `soak.csv`. Today it records RSS and the quicksave count.
+- **MRS-GRW-002.** The growth between the mean of cycles 11–20 and the mean of
+  the last ten cycles of a 30-minute soak MUST be split into owners,
+  allocator-held and unattributed bytes, and published in Memory Budget.
+- **MRS-GRW-003.** The mean RSS of the last ten cycles MUST NOT exceed the Q8
+  bound relative to the mean of cycles 11–20. `p5-soak.sh` gates it (new).
+- **MRS-GRW-004.** Every cache that outlives a cell unload MUST have a byte
+  cap listed in Memory Budget, and the `mem:` fields MUST report its size.
+
+---
+
+## 6. Deliberate deviations and risks
+
+| # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
+|---|---|---|---|---|
+| 1 | **Phase 0: verify** whether the original keeps every cell's references of a plugin resident; settled by CK wiki or UESP documentation of cell loading | Unloaded cells' references load on demand | Holding the world for one cell | A quest, package or door reads nothing → MRS-IDX-007, MRS-IDX-009; streaming hitches → MRS-IDX-010 |
+| 2 | — | Terrain is decoded when a cell or LOD block needs it | Decoded terrain for every cell | LOD or seam code reads different values → MRS-IDX-004, MRS-IDX-005 |
+| 3 | — | Optional reference data lives out of line | Inline `Option` and `Vec` fields | A converted accessor drops a value → MRS-IDX-005 |
+| 4 | — | The GPU holds the only geometry copy | The host pools | A rebuild on a full card has no source → MRS-GEO-003; a hash-only share aliases different meshes → MRS-GEO-004; the census loses its input → MRS-GEO-007 |
+| 5 | **Phase 0: verify** whether the original shares Havok shapes between placements; settled by a Havok or Creation Kit collision-authoring reference | One shape per shape key | Per-placement copies | A shared shape mutated for one placement moves every sharer → shapes are immutable after build, MRS-COL-002, MRS-COL-005 |
+| 6 | — | Clips are built on first need | The load-order preload | An actor stands in the wrong pose for a moment → MRS-ANM-002 |
+| 7 | — | Dead roles are not uploaded | Uploads nothing samples | A later shader reads a role and samples the fallback → MRS-TEX-001 |
+| 8 | — | Freed memory is returned during play | Allocator retention | The return stalls a frame → MRS-ALC-002 |
+| 9 | — | Caches that outlive a cell are capped | Unbounded retention | A cap evicts something needed again and the next visit hitches → MRS-GRW-004 names each cap |
+
+---
+
+## 7. Per-game scope and acceptance
+
+### 7.1 Per-game scope
+
+The mechanisms are shared engine and parser code and carry no per-game branch
+past the translation boundary.
+
+| Game | In scope | Why / wave |
+|---|---|---|
+| Oblivion | yes, wave 1 | Shares the record index, geometry pools, collision and upload paths |
+| Fallout 3 | yes, wave 1 | As Oblivion |
+| Fallout: New Vegas | yes, wave 1 | Measured; reference title, interior and exterior budgets, and the session soak |
+| Skyrim (LE / SE / AE) | yes, wave 1 | Measured; interior budget on SE |
+| Fallout 4 | yes, wave 1 | Measured; the largest peak RSS of the measured interiors |
+| Fallout 76 | n/a | No cell loader ([Game Compatibility](../engine/game-compatibility.md)), so no loaded world to budget |
+| Starfield | yes, wave 2 | Interiors only (MRS-NG-007); its performance runs wait for the owner (Q7) |
+
+### 7.2 Acceptance
+
+Every number is taken in the reference configuration:
+
+| Setting | Value |
+|---|---|
+| Build | release; `--bench-frames 300 --bench-hold`, `BYRO_DEBUG_SERVER=1` |
+| Settings | an isolated file through `BYROREDUX_SETTINGS_PATH` |
+| Upscaler and window | `--upscaler fsr3`, 1280×720 (the defaults) |
+| Ray quality tier | pinned with `--rt-test-ray-quality-tier`; Phase 0 records the value in the script |
+| Texture streaming | off (the default), except A10 and the streaming arm of A15 |
+| Camera | pinned `--camera-pos` / `--camera-forward` |
+| Control | the outgoing commit built and run in the same session ([ROADMAP § How to run a bench](../../ROADMAP.md#how-to-run-a-bench)) |
+
+Phase 0 checks the driver in as `docs/smoke-tests/mem-residency.sh` (new) and
+indexes it in the smoke-test README. No game data is checked in.
+
+| # | Scenario | Data | Passes when |
+|---|---|---|---|
+| A1 | Interior budgets | FNV `GSProspectorSaloonInterior`, Skyrim SE `WhiterunBanneredMare`, FO4 `MedTekResearch01` | peak RSS and RSS after load at or under budget (MRS-G-001) |
+| A2 | Exterior budget | FNV `WastelandNV` 0,0, default radius | as A1; host geometry pool bytes zero (MRS-G-002) |
+| A3 | Other wave 1 titles | Oblivion `AnvilHeinrichOakenHallsHouse`, FO3 `MegatonPlayerHouse` | peak RSS no higher than the Phase 0 baseline; A6 and A7 pass |
+| A4 | Unit contracts | `cargo test`: the tests named in §5 | all pass |
+| A5 | Record parity | each wave 1 master | the MRS-IDX-005 digest equals the HEAD control |
+| A6 | Collision parity | every A1–A3 scene, with the MRS-TEL-004 command | MRS-COL-004, MRS-COL-005 and MRS-G-003 hold |
+| A7 | Image parity | every A1–A3 scene, `screenshot` on the change and twice on the control | pixel delta within the delta between the two control runs |
+| A8 | Unload returns memory | `docs/smoke-tests/m-exteriors.sh fnv soak` and `fo4 soak`, on the change and the control | no owner fails that passes on the control (FO4's `physics_bodies` failure is #6632); collider bytes and geometry pool bytes return to baseline each cycle |
+| A9 | Doors and quests across unloaded cells | FNV: `docs/smoke-tests/door-runtime.sh fnv` and `fnv-vcg02-route.sh`, on the Phase 6 build and the control | no assertion fails that passes on the control |
+| A10 | Cydonia (wave 2) | Starfield `citycydoniamainlevel`, texture streaming on | reaches `bench-hold`; peak RSS and process VRAM at or under budget (MRS-G-005) |
+| A11 | Allocator return | `m-exteriors.sh fnv soak` with and without the return | durations logged; frame times within the control's range (MRS-ALC-001, MRS-ALC-002) |
+| A12 | Record sizes | `esm_dim8_bench` new modes on each wave 1 master | MRS-IDX-003, MRS-IDX-007 and MRS-IDX-008 hold; MRS-IDX-011's table is published |
+| A13 | Geometry rebuild | `m-exteriors.sh fnv boundary`, once normally and once with the MRS-GEO-003 switch; the census on A2's scene | MRS-GEO-003, MRS-GEO-005 and MRS-GEO-007 hold |
+| A14 | Queue and clips | every A1–A3 scene | peak queued bytes within MRS-UPL-001; no clip build over MRS-ANM-002's bound on the frame thread |
+| A15 | Session growth | 30-minute `p5-soak.sh fnv`, streaming off and on | MRS-GRW-001 columns present; MRS-GRW-003 holds in both arms |
+| A16 | No unloaded world | FO4 `MedTekResearch01`; Starfield `aaaMarkers` in wave 2 | MRS-G-007 holds |
+
+---
+
+## 8. Metrics
+
+The per-scene headline numbers (peak RSS, RSS after load, process VRAM, soak
+growth) go in a new "Memory residency" table in
+[ROADMAP § Status](../../ROADMAP.md#status), added with an equal removal
+because ROADMAP is at its line ceiling. The per-owner breakdown goes in
+[Memory Budget](../engine/memory-budget.md). Each number carries its repro
+command.
+
+| Metric | Definition | Granularity |
+|---|---|---|
+| Peak RSS | `VmHWM` over the run | per scene |
+| RSS after load | `VmRSS` at `bench-hold` | per scene |
+| Process VRAM | NVML per-process used memory at `bench-hold` | per scene |
+| Owner bytes | bytes charged to each §3.1 owner | per scene, per owner |
+| Unattributed share | (RSS after load − Σ owner bytes) ÷ RSS after load | per scene |
+| Owner coverage | Σ owner bytes ÷ live heap, in a `dhat-heap` build | per scene |
+| Session growth ratio | mean RSS of the last ten soak cycles ÷ mean of cycles 11–20 | per soak arm |
+| Shape sharing ratio | physics shapes held ÷ distinct shape keys | per scene |
+| Peak queued upload bytes | high-water of the texture upload queue | per scene |
+| Parse peak | (peak RSS − RSS after parse) ÷ file size | per master |
+| Locator lookup | maximum time to resolve one reference | per master |
+
+---
+
+## 9. Delivery sequence
+
+Each phase is measured before the next starts.
+
+**Phase 0 — Baseline and decide (no engine code).** Check in
+`docs/smoke-tests/mem-residency.sh`; re-measure §3.2 on every wave 1 scene in
+the reference configuration, Oblivion and Fallout 3 included; re-run the
+30-minute soak with streaming off; add the census modes to `esm_dim8_bench`,
+which is a measurement example and not engine code (MRS-IDX-011, the
+`PlacedRef` census, stored `LAND` sizes); close the **Phase 0: verify** items;
+the owner answers §10; write the design sections for the memory report,
+session growth, the geometry-pool replacement and the locator. Exit: the
+script, the baseline table and the four sections are checked in, and every §10
+item is **Decided**.
+
+**Phase 1 — Report, attribution and cheap returns.** MRS-TEL-001…006,
+MRS-ALC-001/002, MRS-IDX-001, MRS-UPL-001/002, MRS-GRW-001/002. Exit: a `mem:`
+line on every A1–A3 scene with the unattributed share published; per-owner
+profiles from MRS-TEL-005; the growth split published; A11 passes. The wave 1
+budgets are then added by revision, per Q1.
+
+**Phase 2 — Session growth.** MRS-GRW-003/004, with fixes for whatever Phase 1
+attributes. Exit: A15 passes, or the remaining growth is published with the
+owner that holds it.
+
+**Phase 3 — Compact records.** MRS-IDX-002…005. Exit: A5 passes on every wave
+1 master and the record-index owner bytes are published against Phase 1.
+
+**Phase 4 — Shared shapes and deferred clips.** MRS-COL-001…005,
+MRS-ANM-001/002. Exit: A6 passes and the collision and clip owner bytes are
+published against Phase 3.
+
+**Phase 5 — Geometry and textures.** MRS-GEO-001…007, MRS-TEX-001. Exit: A1,
+A2, A3, A7, A8, A13, A14 and A15 pass, or the shortfall per scene is
+published with the owner that holds it.
+
+**Phase 6 — Records on demand.** MRS-IDX-006…010, entered per Q2. Exit: A4,
+A5, A9, A12 and A16's wave 1 scene pass.
+
+**Phase 7 — Starfield (wave 2).** Follows Phases 4 and 6, and needs the
+[Texture Streaming PRD](texture-streaming.md)'s streaming on Starfield for
+A10. MRS-TEX-002. Exit: A10 and A16's Starfield scene are run and their
+numbers published, passing or not.
+
+---
+
+## 10. Decisions required
+
+1. **Q1 — How and when budgets are set.** Recommended: set the wave 1 budgets
+   after Phase 1, from the reference-configuration baseline and the per-owner
+   profiles, as two figures per scene (peak RSS and RSS after load), added by
+   a revision you approve; adopt the Starfield figures of §4.1 now. They leave
+   a 16 GB machine room for the system and match the engine's VRAM budget in
+   [Memory Budget](../engine/memory-budget.md). Alternative (a): adopt revision
+   1's wave 1 targets now (1,280, 1,536, 2,304 and 3,072 MiB peak). Phases 1–2
+   then have figures to aim at, but none is supported: two have no estimate,
+   and without the allocator return, which cannot lower a peak already
+   reached, the other two estimates land at 2,326 and 3,362 MiB. Alternative
+   (b): set no RSS budgets and only publish numbers; MRS-G-001 is then
+   withdrawn.
+   **Decided** (2026-12-03): as recommended. Wave 1 figures follow Phase 1 by
+   revision; the Starfield figures stand.
+
+   What is known about each change's effect, estimated and not measured:
+
+   | Change | FO4 interior | FNV exterior | Lowers RSS after load | Lowers load peak |
+   |---|---|---|---|---|
+   | Allocator return | 75 MiB | 500 MiB | yes | no |
+   | Raw navmesh bodies | 126 MiB | not estimated | yes | yes |
+   | Compact references | 390 MiB | 115 MiB | yes | yes |
+   | Terrain on demand | under 342 MiB | under 354 MiB | yes | yes |
+   | Host geometry pools | 50 MiB | 600 MiB | yes | depends on the design |
+   | Bounded upload queue | none | not estimated | no | up to the 660 MiB queued on FO4 |
+   | Shared collision, deferred clips | not estimated | not estimated | yes | yes |
+2. **Q2 — When to stop holding unloaded cells' references.** Recommended:
+   compact records first (Phase 3), then build the locator in Phase 6. It is
+   the largest and riskiest change, and compaction removes much of its saving
+   on wave 1. Alternative (a): build it only if a budget is missed.
+   Alternative (b): never; MRS-IDX-006, MRS-IDX-007, MRS-IDX-009, MRS-IDX-010
+   and MRS-G-007 are then withdrawn.
+   **Decided** (2026-12-03): as recommended: compact first, the locator in
+   Phase 6.
+3. **Q3 — Geometry rebuild when both generations do not fit.** Recommended:
+   read the surviving ranges back to host memory for that rebuild only, then
+   free them. The path already stalls, and no card pays a permanent copy.
+   Alternative (a): keep the host pools only on devices whose budget cannot
+   fit the rebuild; those machines see no saving. Alternative (b): keep the
+   host pools everywhere and withdraw MRS-GEO and MRS-G-002.
+   **Decided** (2026-12-03): as recommended: read back for that rebuild only.
+4. **Q4 — Allocator.** Recommended: keep the system allocator and return free
+   memory after loads (MRS-ALC-001). Alternative: replace the global
+   allocator. That adds a dependency, and its behaviour per supported platform
+   (**Phase 0: verify** from its documentation) needs its own measurement
+   before it can be chosen.
+   **Decided** (2026-12-03): as recommended: keep the system allocator.
+5. **Q5 — Collision.** Recommended: share one shape per shape key and keep
+   today's build flags, so collision is identical. Alternative (a): also drop
+   `ORIENTED` and `FIX_INTERNAL_EDGES` on fallback trimeshes; parry builds
+   pseudo-normals under either (parry3d 0.31.1,
+   `src/shape/trimesh.rs:811-813`), and `crates/physics/src/config.rs` records
+   why both are set. Alternative (b): build colliders only near the player and
+   active bodies; memory then scales with what is near, but distant physics
+   needs its own radius.
+   **Decided** (2026-12-03): as recommended: share per shape key, build flags
+   unchanged.
+6. **Q6 — Textures for roles no shader reads.** Recommended: resolve and
+   upload a role only while a shader reads it, Starfield emissive maps
+   included. This revises the Fallout 4 upload decision recorded in
+   `crates/renderer/src/vulkan/material.rs`, and the test
+   `cdb_emissive_settings_are_parked_not_forwarded_raw`, which today asserts
+   the emissive map stays bound. Alternative: wire the Starfield emissive
+   colour now, a look change with its own calibration problem (#5283, #5503).
+   **Decided** (2026-12-03): as recommended: a role is uploaded only while a
+   shader reads it.
+7. **Q7 — Starfield timing.** Recommended: wave 2, run only when you ask. On
+   2026-11-26 you put Starfield compatibility ahead of its performance gates.
+   Alternative: put Cydonia in wave 1, which moves Phase 6 ahead of Phase 3.
+   **Decided** (2026-12-03): as recommended: wave 2, run only when the owner
+   asks.
+8. **Q8 — The session growth bound.** Recommended: the last ten cycles' mean
+   RSS at most 1.10 times the mean of cycles 11–20. The 2026-11-29 run reads
+   1.28, so it would fail today, and neighbouring ten-cycle means in that run
+   differ by up to about 8 %. Alternative (a): keep `p5-soak.sh`'s 1.5 times a
+   warm-up reading, which has passed runs that were still growing. Alternative
+   (b): set the bound after Phase 1 has attributed the growth; MRS-G-006 has no
+   pass rule until then.
+   **Decided** (2026-12-03): as recommended: 1.10 times the mean of cycles
+   11–20.
+
+---
+
+## 11. Document map
+
+| Need | Go to |
+|---|---|
+| Ceilings and the per-subsystem ledger | [Memory Budget](../engine/memory-budget.md) |
+| Record index sizes per master | [Memory Budget § ESM Index](../engine/memory-budget.md#esm-index-cpu-side), [ESM Records § `EsmIndex`](../engine/esm-records.md#esmindex) |
+| Cell references and the reverse index | [ESM Records § Cell tier](../engine/esm-records.md#cell-tier) |
+| Geometry pool caps and rebuild | [Memory Budget § Mesh Registry](../engine/memory-budget.md#mesh-registry), [§ Global geometry SSBO rebuild](../engine/memory-budget.md#global-geometry-ssbo-rebuild-3298--3463) |
+| Collision policy and shape mapping | [PHYSAL](../engine/physal.md), [Physics § Shape mapping](../engine/physics.md#shape-mapping), [§ Packed-Havok geometry fallbacks](../engine/physics.md#packed-havok-geometry-fallbacks) |
+| Terrain and navmesh consumers | [EXAL](../engine/exal.md), [Navmesh Pathfinding](../engine/navmesh-pathfinding.md) |
+| Texture queue and streaming | [Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry), [Texture Streaming](../engine/texture-streaming.md) |
+| Recorded soaks and the Cydonia run | [Texture Streaming § Soaks](../engine/texture-streaming.md#123-soaks-a9-a10), [§ Not met](../engine/texture-streaming.md#125-not-met) |
+| Clips | [Animation § Clip data model](../engine/animation.md#clip-data-model) |
+| Material roles | [NIFAL](../engine/nifal.md), [Material Abstraction](../engine/material-abstraction.md) |
+| The earlier Starfield measurements | [Starfield Memory Efficiency PRD](starfield-memory.md) |
+| Live milestone state | [ROADMAP.md](../../ROADMAP.md) |
+
+Where the superseded draft's items went:
+
+| Superseded | Here |
+|---|---|
+| SFM-G-001, -002 | MRS-G-005 |
+| SFM-G-003, -005 | MRS-G-003, MRS-G-004 |
+| SFM-G-004 | MRS-G-007, A16 |
+| SFM-NG-005, -006 | MRS-NG-008, MRS-NG-007 |
+| SFM-TEL-001…004 | MRS-TEL-001…004 |
+| SFM-COL-001…005 | MRS-COL-001…005 (widened to authored shapes) |
+| SFM-IDX-001 | MRS-IDX-011 |
+| SFM-IDX-002…005 | MRS-IDX-006, -008, -007, -009 |
+| SFM-IDX-006, -007 and its parse-peak scenario | §8, MRS-IDX-007, A12 |
+| SFM-TEX-001, Q4 | Non-goal MRS-NG-001 |
+| SFM-TEX-002, -003 | MRS-TEX-001, -002 |
+| SFM-TEX-004 | Dropped; the Asset Preprocessing PRD measures its own input |
+| SFM Q2 | Q5 alternative (b) |
+
+---
+
+## 12. Revision and review log
+
+| Rev | Date | Change | Review |
+|---|---|---|---|
+| 1 | 2026-12-03 | First draft: the Starfield draft widened to every title, with 2026-12-03 measurements | — |
+| 2 | 2026-12-03 | Review round 1 folded in: budget basis, session growth (owner: in scope), Cydonia correction, HEAD claims, dropped Starfield items, acceptance coverage, testability | claude: revise |
+| 3 | 2026-12-03 | Owner decided Q1–Q8, each as recommended | — |
+| 4 | 2026-12-03 | PROPOSED → APPROVED | owner: approved |
