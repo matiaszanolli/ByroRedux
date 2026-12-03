@@ -239,7 +239,7 @@ by Q3: 22 FNV pairs, 8 FO3, 4 Oblivion, 340 Skyrim, 78 FO4, 63 Starfield.
 |---|---|---|
 | XCT-ROUTE-001: which door the original routes Sunny through | observing VCG02 stage 10 in the original | filed #6891 (needs the original game) |
 | XCT-OFF-001: how long an unwatched Travel takes in the original | timing one in the original | filed #6892 |
-| XCT-OFF-002: where an offscreen arrival stands | observation in the original | filed #6893 |
+| XCT-OFF-002: where an offscreen arrival stands | observation in the original | #6893: Fallout 3 placed the unloaded actor exactly at its package marker before the player entered the destination. |
 | XCT-LOC-003: the FO3 / FNV / FO4 / Starfield save equivalents of *Moved* / *Cell Changed* | published save-format documentation | filed #6894: none published. UESP documents only Oblivion and Skyrim. The FO4 lead is the ReSaver editor's source |
 
 The engine's defaults until they close: the nearest door at each hop (§2),

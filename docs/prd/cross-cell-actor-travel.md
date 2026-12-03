@@ -235,9 +235,9 @@ ROADMAP's M42 row (§8).
   cell, or by the census sweep; a package started on an actor that is already
   unloaded starts none (deviation 8).
 - **XCT-OFF-002.** When the player enters the destination space after that
-  time, the actor MUST spawn at its package location. **Phase 0: verify**
-  where the original places it; settled by observation in the original
-  (filed #6893).
+  time, the actor MUST spawn at its package location. In the original
+  Fallout 3 1.7.0.4, an unloaded actor arrived at its exact package marker
+  before the player entered the destination ([#6893 observation](../../.claude/issues/6893/OBSERVATION.md#fallout-3-result-1704-2026-12-03)).
 - **XCT-OFF-003.** When the player enters the destination space *before*
   that time, the actor MUST NOT be spawned there yet.
 - **XCT-OFF-004.** When the player is already in the destination space at

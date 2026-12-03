@@ -68,3 +68,38 @@ The filled record sheet and the editor positions of M and the door marker (Route
 ## Why this and not more disassembly
 
 Eight static passes on `Fallout3.exe` decoded the placement routines (save load and `Enable` put an actor at its package location, position and cell) but not the trigger that handles an unwatched arrival during play; see `INVESTIGATION.md`. This run settles it directly.
+
+## Fallout 3 result (1.7.0.4, 2026-12-03)
+
+Ran the controlled test in the original Fallout 3 executable with
+`Fallout3.esm` and a scratch `XCTProbe.esp`, without script extenders. The
+test reused two connected interiors and a neutral waiting room on a default
+time scale of 30. The persistent actor had one Travel package with radius
+0 and the condition `GetGlobalValue XCTProbeGo == 1`.
+
+| Fixture element | Record or pose |
+|---|---|
+| Origin | `Tenpenny01` (`00017F34`) |
+| Destination | `Tenpenny03` (`000178B8`) |
+| Neutral cell | `MegatonClinic` (`00003A2E`) |
+| Actor and Travel package | `01000803` and `01000801` |
+| Package marker | `01000804`, position (1054.91, 1195.91, 5408.00) |
+| Far-side `XTEL` landing | `00018351` → `000178BF`, position (2047.41, 2294.80, 5408.00) |
+
+I checked the actor at (2329.94, 1566.21, 2785.01) in the origin, moved
+the player to the neutral cell, purged the cell buffers, and saved the
+baseline with `XCTProbeGo` at 0. Each run triggered the package in the
+neutral cell. There were no saves, reloads, fast travels, or commands
+that move the actor between the trigger and the observations.
+
+| Action | GameHour | Player cell | Actor cell | Actor XYZ |
+|---|---:|---|---|---|
+| Trigger package | 12.1680 | `MegatonClinic` | `Tenpenny01` | (2329.94, 1566.21, 2785.01) |
+| Read after one hour via the Wait menu plus ordinary play | 13.3150 | `MegatonClinic` | `Tenpenny03` | (1054.91, 1195.91, 5408.00) |
+| Read after entering the destination | 13.3673 | `Tenpenny03` | `Tenpenny03` | (1062.81, 1215.69, 5409.01) |
+
+Before the player entered the destination, the actor's position matched
+the marker to console precision. The next sample, 6.3 simulation seconds
+later with the player in the destination, was 21.3 units from the marker
+and 1,461 units from the door landing. The unloaded sample
+establishes package-location placement for this Fallout 3 case.
