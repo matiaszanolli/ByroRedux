@@ -47,8 +47,8 @@ Per mod, the §7.3 rules:
 A mod passes when every rule passes; it fails when a measured rule fails; it is
 incomplete when nothing failed but a rule is unmeasurable, unwritten or skipped.
 Only passes count towards the pass rate, so the published rate never runs ahead
-of what was checked. A mod whose masters are not installed is `blocked` (a
-setup problem, not an engine result) and is left out of the rates.
+of what was checked. Rates use the full listed corpus for each selected game.
+Blocked mods are reported separately, and `--mod` runs are labelled partial.
 
 Usage:
     lmc-conformance.py [--game fnv|skyrim] [--mod ID ...] [--corpus-dir DIR] [--corpus FILE]
@@ -578,10 +578,11 @@ def mod_verdict(rules: dict[str, dict]) -> str:
     return "pass" if all(st == "pass" for st in statuses) else "incomplete"
 
 
-def summarise(results: list[dict], corpus: list[dict]) -> dict:
+def summarise(results: list[dict], corpus: list[dict], catalog: list[dict]) -> dict:
     """Per game and per mechanism: mods run, activated and fully passed.
-    A mechanism passes only when every corpus mod exercising it is installed
-    and passes (§7.3); blocked mods are left out of the rates."""
+    Every applicable component of a bare declaration has the mod in its
+    denominator. A component passes when every such mod passed and supplied
+    its own evidence for that component (§7.3)."""
     by_id = {r["id"]: r for r in results}
     games: dict[str, dict] = {}
     for m in corpus:
@@ -598,7 +599,9 @@ def summarise(results: list[dict], corpus: list[dict]) -> dict:
             passed = r["verdict"] == "pass"
         g["activated"] += activated
         g["passed"] += passed
-        for mech in m["mechanisms"]:
+        components = {component for mid in m["mechanisms"]
+                      for component in (applicable_mechanisms(catalog, m["game"], mid) or {mid})}
+        for mech in sorted(components):
             row = g["mechanisms"].setdefault(mech, {"mods": 0, "measured": 0, "activated": 0, "passed": 0})
             row["mods"] += 1
             observed = r is not None and mech in r["observed_mechanisms"]
@@ -611,7 +614,7 @@ def summarise(results: list[dict], corpus: list[dict]) -> dict:
     return games
 
 
-def print_summary(results: list[dict], games: dict) -> None:
+def print_summary(results: list[dict], games: dict, partial_selection: bool) -> None:
     for r in results:
         print(f"lmc-conformance: {r['id']}: {r['verdict'].upper()}")
         for rule in RULES:
@@ -620,9 +623,9 @@ def print_summary(results: list[dict], games: dict) -> None:
         for n in r.get("notes", []):
             print(f"    note: {n}")
     for game, g in games.items():
-        scored = g["run"] - g["blocked"]
-        print(f"lmc-conformance: {game}: ran {g['run']} of {g['listed']} listed, {g['blocked']} blocked; "
-              f"activated {g['activated']}/{scored}, passed {g['passed']}/{scored}")
+        selection = "partial (--mod), " if partial_selection else ""
+        print(f"lmc-conformance: {game}: {selection}ran {g['run']} of {g['listed']} listed, {g['blocked']} blocked; "
+              f"activated {g['activated']}/{g['listed']}, passed {g['passed']}/{g['listed']}")
         for mech in sorted(g["mechanisms"], key=lambda k: (k[0], int(re.sub(r'\D', '', k) or 0))):
             row = g["mechanisms"][mech]
             print(f"    {mech:4} {row['status']:4}  mods {row['mods']}, measured {row['measured']}, "
@@ -785,9 +788,12 @@ def main() -> int:
                             "notes": prof.notes})
     if not results:
         return SKIP
-    summary = summarise(results, [m for m in corpus if m["game"] in {r["game"] for r in results}])
-    (work / "results.json").write_text(json.dumps({"mods": results, "games": summary}, indent=2) + "\n")
-    print_summary(results, summary)
+    selected_games = {m["game"] for m in corpus if not a.mod or m["id"] in a.mod}
+    summary = summarise(results, [m for m in corpus if m["game"] in selected_games], catalog)
+    partial_selection = bool(a.mod)
+    (work / "results.json").write_text(json.dumps(
+        {"mods": results, "games": summary, "partial_selection": partial_selection}, indent=2) + "\n")
+    print_summary(results, summary, partial_selection)
     print(f"lmc-conformance: results in {work / 'results.json'}")
     failed = any(r["verdict"] == "fail" for r in results)
     return 1 if (a.gate and failed) else 0
@@ -956,12 +962,38 @@ def self_test() -> int:
                 "profile_activated": True, "observed_mechanisms": ["R1"]},
                {"id": "b", "verdict": "blocked", "rules": dict(rules_pass, activate={"status": "blocked"}),
                 "profile_activated": False, "observed_mechanisms": []}]
-    s = summarise(results, corpus_rows)["fnv"]
+    components = [{"id": mid, "games": ["fnv"]} for mid in ("R1", "A2")]
+    s = summarise(results, corpus_rows, components)["fnv"]
     check("game counts", (s["listed"], s["run"], s["blocked"], s["passed"]) == (3, 2, 1, 1), s)
     check("a mechanism with an uninstalled mod stays open", s["mechanisms"]["A2"]["status"] == "open", s)
     check("a mechanism with a blocked mod stays open", s["mechanisms"]["R1"]["status"] == "open", s)
     check("no mechanism credit without observation",
           s["mechanisms"]["A2"] == {"mods": 2, "measured": 0, "activated": 0, "passed": 0, "status": "open"}, s)
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    out = StringIO()
+    with redirect_stdout(out):
+        print_summary([], {"fnv": s}, partial_selection=True)
+    check("selected runs are partial and the denominator includes blocked and absent mods",
+          "partial (--mod), ran 2 of 3 listed, 1 blocked; activated 1/3, passed 1/3" in out.getvalue(), out.getvalue())
+    split_corpus = [
+        {"id": "a", "game": "fnv", "mechanisms": ["S4", "S4.covered"]},
+        {"id": "b", "game": "fnv", "mechanisms": ["S4"]},
+        {"id": "c", "game": "fnv", "mechanisms": ["S4.uncovered"]},
+    ]
+    split_catalog = [
+        {"id": "S4.covered", "games": ["fnv"]},
+        {"id": "S4.uncovered", "games": ["fnv"]},
+        {"id": "S4.other_game", "games": ["skyrim"]},
+    ]
+    split = summarise([dict(results[0], observed_mechanisms=["S4.covered"])], split_corpus, split_catalog)
+    rows = split["fnv"]["mechanisms"]
+    check("bare declarations include all applicable components once and keep a one-mod result open",
+          rows == {
+              "S4.covered": {"mods": 2, "measured": 1, "activated": 1, "passed": 1, "status": "open"},
+              "S4.uncovered": {"mods": 3, "measured": 0, "activated": 0, "passed": 0, "status": "open"},
+          }, rows)
     observed = observed_mechanisms({
         "disabled": False,
         "mechanisms": {"R1": {"count": 1}, "A5": {"count": 0}},

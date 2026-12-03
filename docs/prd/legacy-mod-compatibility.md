@@ -1293,8 +1293,11 @@ adds the user-facing contract:
   Rule 4 saves on the profile (where the scenario plays, else
   the fixture's cell), loads that save in a fresh process on the same
   profile and saves again, then loads it in a process without the mod's own
-  plugins and root and saves again; every load must complete. A mod whose
-  masters are not installed is blocked and left out of the rates.
+  plugins and root and saves again. Every load must complete. Missing
+  masters and required corpus mods block the profile. Rates use all
+  listed corpus mods, including blocked and uninstalled entries. The
+  runner labels `--mod` selections as partial and counts each bare mechanism
+  declaration toward every applicable catalog component (#7629).
 - **LMC-DX-004.** The published per-game compatibility matrix grows from the
   current `COMPATIBILITY.md` §15 rows into per-mechanism rows with the
   corpus pass rate. One home (ROADMAP), refreshed at session close.
