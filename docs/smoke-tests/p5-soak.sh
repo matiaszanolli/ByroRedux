@@ -158,8 +158,11 @@ quickload_to_standoff() { # <cycle> <label>
     grep -Fq 'action=Quickload binding=F9' "$LOG_DIR/c$cycle.$label.f9.log" \
         || fail "cycle $cycle: F9 edge not recognized ($label)"
     local restore_deadline=$((SECONDS + TIMEOUT))
+    # Wait for the load's last line, not the restored pose: one load logs the
+    # pose twice, and a mark taken between the two left the second to satisfy
+    # the next quickload's wait before that load had run (#7716).
     until tail -c +"$((stderr_mark + 1))" "$LOG_DIR/session.stderr" \
-          | grep -Fq 'save load: restored player pose'; do
+          | grep -Fq 'save load: load complete'; do
         kill -0 "$engine_pid" 2>/dev/null \
             || fail "cycle $cycle: engine died during quickload ($label; see artifacts)"
         (( SECONDS < restore_deadline )) || fail "cycle $cycle: quickload restore stuck >${TIMEOUT}s ($label)"
