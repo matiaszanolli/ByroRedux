@@ -267,16 +267,14 @@ const STORAGE_COMPONENT: &str = r#"
       i64.const 1
       call $increment)
     (func (export "on-custom-event") (param $subscription-index i32)
+      ;; Store index + 1 so delivery at index zero is visible.
+      i32.const 0
+      i32.const 16
       local.get $subscription-index
-      i32.eqz
-      if
-        i32.const 0
-        i32.const 16
-        i64.const 1
-        call $increment
-      else
-        unreachable
-      end)
+      i64.extend_i32_u
+      i64.const 1
+      i64.add
+      call $increment)
     (func (export "on-update") (param f32)
       i32.const 0
       i32.const 16
@@ -1213,11 +1211,13 @@ fn legacy_mod_event_runtime_registration_controls_live_routing() {
     let delivered = host.dispatch_custom_events();
     assert_eq!(delivered.deliveries, 1);
     assert_eq!(delivered.commands_applied, 1);
+    assert_eq!(delivered.faults, 0);
+    // Runtime index 1 follows the activation subscription, and the guest stores index + 1.
     assert_eq!(
         host.principal_storage
             .values(&subscriber)
             .and_then(|values| values.get(&key)),
-        Some(&PrincipalStorageValue::I64(1))
+        Some(&PrincipalStorageValue::I64(2))
     );
 
     let unsubscribe =
