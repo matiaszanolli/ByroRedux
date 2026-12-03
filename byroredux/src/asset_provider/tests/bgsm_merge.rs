@@ -1143,11 +1143,8 @@ fn bgsm_merge_falls_back_to_neutral_roughness_when_smoothness_is_one_with_no_glo
 
     assert_eq!(
         mesh.material.roughness_override,
-        Some(0.5),
-        "no gloss map anywhere in the chain to recover the floor with — must \
-         fall back to the chosen mid roughness (NEAR_MIRROR_NEUTRAL_ROUGHNESS; \
-         whether it should be the classifier's no-signal neutral is #6818), \
-         not stay pinned at 0.04"
+        Some(byroredux_core::ecs::components::material::PbrMaterial::NO_SIGNAL_NEUTRAL.roughness),
+        "a near-mirror BGSM with no gloss map uses the classifier's no-signal roughness (#6818)"
     );
 }
 

@@ -1757,6 +1757,8 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // census of PRD door-runtime DRT-REC-003; it needs the plugin, bsa and nif crates together, which only the binary has.
         // Door Runtime Phase 1 (#7059) re-measure: +14 LOC for the locked-door rows in the existing census.
         ("byroredux", 5, 854),
+        // #6818 — near_mirror_gloss_census measures the archive bindings behind the BGSM fallback.
+        ("bgsm", 1, 118),
         // #5912 — +1: `fuz_census.rs`, the grounding probe for the .fuz
         // payload census (40/40 SE voice files = WMAUDIO2 in an xWMA
         // container), kept alongside the crate's other archive probes.

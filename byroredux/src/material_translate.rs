@@ -99,7 +99,7 @@ use crate::components::{
     AlphaBlend, IsDecalMesh, MaterialTextureHandles, NoSorter, TwoSided,
     decal_uses_implicit_alpha_blend,
 };
-use byroredux_core::ecs::components::material::{EffectFalloff, Material};
+use byroredux_core::ecs::components::material::{EffectFalloff, Material, PbrMaterial};
 use byroredux_core::ecs::components::water::{
     WaterFlow, WaterKind, WaterMaterial, WaterPlane, WaterSurfaceMesh, WaterVolume,
 };
@@ -1384,15 +1384,15 @@ pub(crate) fn resolve_normal_alpha_spec_roughness(
         }
 }
 
-/// The roughness a near-mirror BGSM falls back to when no gloss map can
-/// modulate the clamp floor per-texel (#3639). A chosen mid roughness: it equals
-/// `Material::default()`'s roughness and the classifier's skin / body arm
-/// (`crates/core/src/ecs/components/material.rs`), and is **not** the
-/// classifier's no-signal terminal (`PbrMaterial::NO_SIGNAL_NEUTRAL`, 0.85,
-/// #5197). Whether it should be that neutral is an open NIFAL call. Shared with
-/// [`unresolved_gloss_neutral_roughness`], which
-/// owns the authored-but-unresolvable half of the same rule (#3905).
-pub(crate) const NEAR_MIRROR_NEUTRAL_ROUGHNESS: f32 = 0.5;
+/// Use the classifier's no-signal roughness when a near-mirror BGSM has no
+/// bound gloss map to modulate its clamp floor (#3639, #3905, #6818).
+/// This keeps missing gloss bindings above the renderer's reflection cutoff.
+/// `near_mirror_gloss_census` found 4,378 specular-enabled, full-smoothness
+/// BGSMs in Fallout4 - Materials.ba2: 4,261 gloss bindings extracted,
+/// 56 had no gloss slot, and 61 referenced a path absent from both the
+/// base and standard DLC texture archives. Three of 6,616 BGSMs failed
+/// to resolve. Counts are per sidecar before inline NIF overrides.
+pub(crate) const NEAR_MIRROR_NEUTRAL_ROUGHNESS: f32 = PbrMaterial::NO_SIGNAL_NEUTRAL.roughness;
 
 /// The floor `(1.0 - smoothness).clamp(..)` pins a near-mirror BGSM to. A
 /// material still sitting exactly here at spawn has had no gloss map recover
@@ -1418,13 +1418,12 @@ pub(crate) const NEAR_MIRROR_ROUGHNESS_FLOOR: f32 = 0.04;
 /// re-derive per draw" shape as [`normal_alpha_spec_roughness`] beside it.
 ///
 /// The floor test is what keeps this a no-op on everything else, including
-/// the population the boundary already neutralised (it is sitting at 0.5, not
-/// the floor) and every material whose authored smoothness was not near-mirror.
+/// the population the boundary already neutralised and every material whose
+/// authored smoothness was not near-mirror.
 ///
 /// `mirror_pane_forced` (#5230) exempts the glass classifier's forced mirror
 /// state: its 0.04 has exactly the floor's value but not the floor's meaning,
-/// and rewriting it leaves metalness 1.0 / roughness 0.5 — a blurred chrome
-/// sheet that is neither authored nor the classifier's mirror.
+/// and rewriting it would erase the classifier's deliberate mirror finish.
 pub(crate) fn unresolved_gloss_neutral_roughness(
     bgsm_pbr_scalars_authored: bool,
     mirror_pane_forced: bool,
@@ -4461,7 +4460,7 @@ mod unresolved_gloss_neutral_tests {
     fn an_authored_but_unresolved_gloss_map_takes_the_neutral_fallback() {
         assert_eq!(
             unresolved_gloss_neutral_roughness(true, false, NEAR_MIRROR_ROUGHNESS_FLOOR, 0),
-            Some(NEAR_MIRROR_NEUTRAL_ROUGHNESS),
+            Some(PbrMaterial::NO_SIGNAL_NEUTRAL.roughness),
             "handle 0 means no gloss map is bound — whether none was authored \
              or the authored one failed to resolve. Both leave the material \
              pinned at the floor with no per-pixel escape (#3905 / #3639)"
@@ -4511,7 +4510,7 @@ mod unresolved_gloss_neutral_tests {
 
     /// A material that is merely glossy — not pinned at the floor — keeps its
     /// authored roughness. Without this bound the fallback would flatten every
-    /// gloss-map-less BGSM toward 0.5.
+    /// gloss-map-less BGSM toward the no-signal roughness.
     #[test]
     fn an_authored_roughness_above_the_floor_is_left_alone() {
         for roughness in [0.05_f32, 0.2, 0.6, 1.0] {
@@ -4551,7 +4550,7 @@ mod unresolved_gloss_neutral_tests {
     fn a_bgsm_mirror_pane_keeps_its_mirror_through_the_spawn_pass_gate() {
         let source = ImportedMaterial {
             // The post-#3639 merge outcome for a spec-on pane with no gloss
-            // authored anywhere: neutralised to 0.5, scalars authored.
+            // authored anywhere: neutral roughness with BGSM scalar provenance.
             bgsm_pbr_scalars_authored: true,
             from_bgsm: true,
             metalness_override: Some(0.0),
@@ -4596,7 +4595,7 @@ mod unresolved_gloss_neutral_tests {
         assert!(
             boundary.contains("material.roughness_override = Some(NEAR_MIRROR_NEUTRAL_ROUGHNESS);"),
             "the merge boundary's #3639 arm must use the shared constant, not a \
-             second 0.5 literal — the two sites cover disjoint populations of \
+             second roughness value — the two sites cover disjoint populations of \
              one rule and must not drift apart (#3905)"
         );
     }
