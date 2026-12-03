@@ -156,10 +156,14 @@ pub struct ListEntry {
     pub starred: bool,
 }
 
+fn decode_list(bytes: &[u8]) -> String {
+    decode_entry(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+}
+
 /// The entries of a plugin list, in file order: `#` lines and empty lines skipped, a leading `*` taken off and kept as
-/// [`ListEntry::starred`]. Decoded as UTF-8, else Windows-1252 (the games write the latter; ASCII is both).
+/// [`ListEntry::starred`]. Decoded as UTF-8, else Windows-1252, after removing an optional UTF-8 BOM.
 pub fn parse_plugin_list(bytes: &[u8]) -> Vec<ListEntry> {
-    decode_entry(bytes)
+    decode_list(bytes)
         .lines()
         .map(|line| line.trim_end_matches('\r'))
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -188,6 +192,7 @@ pub struct ModlistEntry {
 /// The mods of a `modlist.txt`, **lowest priority first** (the file is written highest first). Separators
 /// (`*_separator`), `overwrite`, comments and empty lines are left out.
 pub fn parse_modlist(text: &str) -> Vec<ModlistEntry> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut mods: Vec<ModlistEntry> = text
         .lines()
         .map(str::trim)
@@ -494,7 +499,7 @@ pub fn import(sources: &[ImportSource], data_dir: &Path, rules: &GameRules) -> I
 
 fn import_mo2(profile: &Path, out: &mut ImportedProfile) {
     let modlist = match find_entry_ci(profile, "modlist.txt", Path::is_file).map(std::fs::read) {
-        Some(Ok(bytes)) => parse_modlist(&decode_entry(&bytes)),
+        Some(Ok(bytes)) => parse_modlist(&decode_list(&bytes)),
         _ => {
             out.notes.push(format!("MO2 profile {}: modlist.txt cannot be read", profile.display()));
             return;
