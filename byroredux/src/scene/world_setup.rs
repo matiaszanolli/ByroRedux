@@ -1364,14 +1364,16 @@ pub(crate) enum ExteriorBootstrapMode {
     /// Wait only for the arrival cell. The rest of the radius stays queued
     /// and is applied by the normal per-frame streaming budget.
     ForegroundFirst,
-    /// Wait for every requested cell. Used by deterministic benchmarks so
-    /// measurement never includes initial-radius population.
+    /// Wait for every requested cell before a deterministic benchmark or replay.
     FullRadius,
 }
 
 impl ExteriorBootstrapMode {
     pub(crate) fn from_cli_args(args: &[String]) -> Self {
-        if args.iter().any(|arg| arg == "--bench-frames") {
+        if args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--bench-frames" | "--replay-manifest"))
+        {
             Self::FullRadius
         } else {
             Self::ForegroundFirst
@@ -1859,7 +1861,7 @@ mod tests {
     }
 
     #[test]
-    fn bench_cli_selects_full_radius_bootstrap() {
+    fn bench_and_replay_cli_select_full_radius_bootstrap() {
         let interactive = vec!["byroredux".to_string(), "--grid".to_string()];
         assert_eq!(
             ExteriorBootstrapMode::from_cli_args(&interactive),
@@ -1873,6 +1875,12 @@ mod tests {
         ];
         assert_eq!(
             ExteriorBootstrapMode::from_cli_args(&bench),
+            ExteriorBootstrapMode::FullRadius
+        );
+        let replay = ["byroredux", "--grid", "-17,0", "--replay-manifest", "route.json"]
+            .map(String::from);
+        assert_eq!(
+            ExteriorBootstrapMode::from_cli_args(&replay),
             ExteriorBootstrapMode::FullRadius
         );
     }

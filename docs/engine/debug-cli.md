@@ -709,10 +709,11 @@ count. Compare starting states before comparing tick samples. Set
 `"trace_sweeps": true` for up to 600 ticks to include the requested and
 corrected movement, total sweep hits and the first four hits at each tick.
 
-To start at the first simulation tick of a freshly loaded interior, pass
-`--replay-manifest <file>` to the engine with the same game, plugin, `--cell`,
-and player-start arguments on each run. Use `--skip-movies` for titles with
-a startup movie. Replay starts from a fresh scene and rejects `--load`.
+To start at the first simulation tick of a freshly loaded scene, pass
+`--replay-manifest <file>` with the same game, plugins, location (`--cell`
+or `--grid`) and player-start arguments on each run. Use `--skip-movies` for
+titles with a startup movie. Replay starts from a fresh scene and rejects
+`--load`.
 The engine enables the fixed scheduler and prints a JSON report prefixed
 with `input.replay: ` before exiting.
 `--replay-render-hz <12..240>` sets the render grouping separately and defaults
@@ -722,15 +723,23 @@ streams before scene load, with both defaulting to `1` and dialogue requiring
 a nonzero seed. A gameplay pause interrupts the trial. The report includes
 the menu that owns input when one is open.
 
-Startup manifests can also schedule interior cell transitions. Add a
-top-level `"cell_transitions": [{"tick": 15, "destination_ref": 12345}]`
+For an interior replay, start with `--cell` and add a top-level
+`"cell_transitions": [{"tick": 15, "destination_ref": 12345}]`
 with strictly increasing, zero-based ticks below `ticks`. Set
 `destination_ref` to the placed reference's numeric FormID in the active
 load order. Its parent interior and authored placement determine the
 destination. The engine loads that cell before advancing the named tick
 and lists successful arrivals in `startup.cell_transitions`. If a load
 fails, the report retains the samples recorded before the failure.
-Exterior streaming schedules remain Phase 1 work.
+
+For an exterior replay, start with `--grid <x>,<y>` and a fixed worldspace
+and radius. The engine loads the initial radius before ticking. Add
+top-level `"streaming": [{"tick": 15, "grid": [-18, 0]}]` to move the
+streaming center inside that worldspace. Ticks use the same ordering rules
+as interior transitions. Each entry applies the load and unload radii
+before its named tick without moving the player. Between entries the
+resident cells stay in place even when the player crosses a grid boundary.
+`startup.streaming` reports the resident cell coordinates after each step.
 
 ### `mesh.info` — the "what is this entity?" dump
 

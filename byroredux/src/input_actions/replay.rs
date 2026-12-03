@@ -39,6 +39,8 @@ struct Manifest {
     seeds: Option<ReplaySeeds>,
     #[serde(default)]
     cell_transitions: VecDeque<CellTransition>,
+    #[serde(default)]
+    streaming: VecDeque<StreamingStep>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -46,6 +48,13 @@ struct Manifest {
 pub(crate) struct CellTransition {
     pub(crate) tick: u64,
     pub(crate) destination_ref: NonZeroU32,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StreamingStep {
+    pub(crate) tick: u64,
+    pub(crate) grid: (i32, i32),
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -84,6 +93,24 @@ struct ReplayPlan {
     trace_sweeps: bool,
     seeds: Option<ReplaySeeds>,
     cell_transitions: VecDeque<CellTransition>,
+    streaming: VecDeque<StreamingStep>,
+}
+
+fn validate_schedule(
+    ticks: impl Iterator<Item = u64>,
+    limit: usize,
+    name: &str,
+) -> Result<(), String> {
+    let mut previous = None;
+    for tick in ticks {
+        if tick >= limit as u64 || previous.is_some_and(|previous| previous >= tick) {
+            return Err(format!(
+                "{name} ticks must be strictly increasing and smaller than ticks"
+            ));
+        }
+        previous = Some(tick);
+    }
+    Ok(())
 }
 
 fn movement_mask(names: Vec<String>) -> Result<u32, String> {
@@ -117,18 +144,19 @@ impl Manifest {
                 "sweep traces support at most {MAX_SWEEP_TRACE_TICKS} ticks"
             ));
         }
-        let mut previous = None;
-        for transition in &manifest.cell_transitions {
-            if transition.tick >= manifest.ticks as u64
-                || previous.is_some_and(|tick| tick >= transition.tick)
-            {
-                return Err(
-                    "cell transition ticks must be strictly increasing and smaller than ticks"
-                        .into(),
-                );
-            }
-            previous = Some(transition.tick);
-        }
+        validate_schedule(
+            manifest
+                .cell_transitions
+                .iter()
+                .map(|transition| transition.tick),
+            manifest.ticks,
+            "cell transition",
+        )?;
+        validate_schedule(
+            manifest.streaming.iter().map(|step| step.tick),
+            manifest.ticks,
+            "streaming",
+        )?;
         if manifest
             .events
             .first()
@@ -172,6 +200,7 @@ impl Manifest {
             trace_sweeps: manifest.trace_sweeps,
             seeds: manifest.seeds,
             cell_transitions: manifest.cell_transitions,
+            streaming: manifest.streaming,
         })
     }
 }
@@ -180,6 +209,8 @@ pub(crate) struct StartupReplay {
     plan: Option<ReplayPlan>,
     cell_transitions: VecDeque<CellTransition>,
     applied_transitions: Vec<AppliedCellTransition>,
+    streaming: VecDeque<StreamingStep>,
+    applied_streaming: Vec<AppliedStreamingStep>,
     seeds: ReplaySeeds,
     render_hz: u64,
     frames: u64,
@@ -191,6 +222,13 @@ struct AppliedCellTransition {
     #[serde(flatten)]
     transition: CellTransition,
     cell: String,
+}
+
+#[derive(Serialize)]
+struct AppliedStreamingStep {
+    #[serde(flatten)]
+    step: StreamingStep,
+    resident_cells: Vec<(i32, i32)>,
 }
 
 impl StartupReplay {
@@ -209,12 +247,26 @@ impl StartupReplay {
         let path = parse_string_arg(args, "--replay-manifest")
             .filter(|path| !path.starts_with("--"))
             .ok_or("--replay-manifest requires a JSON file path")?;
-        if parse_string_arg(args, "--cell").is_none_or(|cell| cell.starts_with("--"))
-            || args
-                .iter()
-                .any(|arg| matches!(arg.as_str(), "--cmd" | "--grid" | "--fly"))
+        let valid_location = |flag| {
+            parse_string_arg(args, flag)
+                .is_some_and(|value| !value.is_empty() && !value.starts_with("--"))
+        };
+        let exterior = requested("--grid");
+        if requested("--cell") == exterior
+            || !valid_location(if exterior { "--grid" } else { "--cell" })
+            || requested("--cmd")
+            || requested("--fly")
         {
-            return Err("startup replay requires an interior --cell in Character mode".into());
+            return Err("startup replay requires one --cell or --grid in Character mode".into());
+        }
+        if exterior
+            && !parse_string_arg(args, "--grid").is_some_and(|grid| {
+                grid.split_once(',').is_some_and(|(x, y)| {
+                    x.trim().parse::<i32>().is_ok() && y.trim().parse::<i32>().is_ok()
+                })
+            })
+        {
+            return Err("startup replay requires integer --grid coordinates in x,y form".into());
         }
         if requested("--load") {
             return Err("startup replay needs a fresh scene and cannot use --load".into());
@@ -244,6 +296,12 @@ impl StartupReplay {
         }
         let plan = Manifest::parse(&manifest)
             .map_err(|error| format!("invalid replay manifest {path}: {error}"))?;
+        if !plan.streaming.is_empty() && !exterior {
+            return Err("a streaming schedule requires startup replay with --grid".into());
+        }
+        if !plan.cell_transitions.is_empty() && exterior {
+            return Err("a cell transition schedule requires startup replay with --cell".into());
+        }
         Ok(Some(Self::new(plan, render_hz)))
     }
 
@@ -251,8 +309,10 @@ impl StartupReplay {
         Self {
             seeds: plan.seeds.unwrap_or_default(),
             cell_transitions: std::mem::take(&mut plan.cell_transitions),
+            streaming: std::mem::take(&mut plan.streaming),
             plan: Some(plan),
             applied_transitions: Vec::new(),
+            applied_streaming: Vec::new(),
             render_hz,
             frames: 0,
             outcome: None,
@@ -293,6 +353,21 @@ impl StartupReplay {
     pub(crate) fn record_cell_transition(&mut self, transition: CellTransition, cell: String) {
         self.applied_transitions
             .push(AppliedCellTransition { transition, cell });
+    }
+
+    pub(crate) fn streaming_step_at(&mut self, tick: u64) -> Option<StreamingStep> {
+        self.streaming.pop_front_if(|step| step.tick == tick)
+    }
+
+    pub(crate) fn record_streaming_step(
+        &mut self,
+        step: StreamingStep,
+        resident_cells: Vec<(i32, i32)>,
+    ) {
+        self.applied_streaming.push(AppliedStreamingStep {
+            step,
+            resident_cells,
+        });
     }
 
     pub(crate) fn interrupt(&mut self, world: &World, reason: &'static str) {
@@ -341,6 +416,7 @@ impl StartupReplay {
             "render_frames": self.frames,
             "seeds": self.seeds,
             "cell_transitions": self.applied_transitions,
+            "streaming": self.applied_streaming,
         });
         println!("input.replay: {report}");
         true
@@ -672,6 +748,9 @@ fn start(world: &World, manifest: &str) -> Result<serde_json::Value, String> {
     if !plan.cell_transitions.is_empty() {
         return Err("cell transitions require --replay-manifest at engine startup".into());
     }
+    if !plan.streaming.is_empty() {
+        return Err("streaming requires --replay-manifest at engine startup".into());
+    }
     start_plan(world, plan)
 }
 
@@ -808,6 +887,24 @@ mod tests {
         };
         assert!(parse(&["--replay-render-hz", "60"]).is_err());
         assert_eq!(
+            parse(&["--grid", "bad,0", "--replay-manifest", "missing.json"])
+                .err()
+                .as_deref(),
+            Some("startup replay requires integer --grid coordinates in x,y form")
+        );
+        assert!(
+            parse(&[
+                "--grid",
+                "5,13",
+                "--cell",
+                "fixture",
+                "--replay-manifest",
+                "missing.json"
+            ])
+            .err()
+            .is_some_and(|error| error.contains("one --cell or --grid"))
+        );
+        assert_eq!(
             parse(&[
                 "--cell",
                 "fixture",
@@ -870,6 +967,23 @@ mod tests {
     }
 
     #[test]
+    fn startup_replay_takes_scheduled_streaming_steps_at_their_tick() {
+        let manifest = r#"{
+            "version":1,"ticks":6,"events":[{"tick":0,"look_degrees":[0,0]}],
+            "streaming":[{"tick":1,"grid":[-17,0]},{"tick":5,"grid":[-18,0]}]
+        }"#;
+        let mut replay = StartupReplay::new(Manifest::parse(manifest).unwrap(), 144);
+        assert!(replay.streaming_step_at(0).is_none());
+        assert_eq!(replay.streaming_step_at(1).unwrap().grid, (-17, 0));
+        assert!(replay.streaming_step_at(1).is_none());
+        assert_eq!(replay.streaming_step_at(5).unwrap().grid, (-18, 0));
+        assert_eq!(
+            start(&World::new(), manifest).unwrap_err(),
+            "streaming requires --replay-manifest at engine startup"
+        );
+    }
+
+    #[test]
     fn manifest_rejects_ambiguous_ticks_and_features_the_engine_cannot_replay_yet() {
         for manifest in [
             r#"{"version":1,"ticks":3,"events":[{"tick":0,"look_degrees":[0,0]},{"tick":0,"held":[]}]}"#,
@@ -880,6 +994,8 @@ mod tests {
             r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"cell_transitions":[{"tick":2,"destination_ref":1}]}"#,
             r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"cell_transitions":[{"tick":0,"destination_ref":0}]}"#,
             r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"cell_transitions":[{"tick":1,"destination_ref":1},{"tick":1,"destination_ref":2}]}"#,
+            r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"streaming":[{"tick":2,"grid":[1,2]}]}"#,
+            r#"{"version":1,"ticks":2,"events":[{"tick":0,"look_degrees":[0,0]}],"streaming":[{"tick":1,"grid":[1,2]},{"tick":0,"grid":[2,3]}]}"#,
         ] {
             assert!(Manifest::parse(manifest).is_err(), "accepted {manifest}");
         }

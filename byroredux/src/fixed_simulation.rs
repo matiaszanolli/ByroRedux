@@ -289,6 +289,12 @@ impl ActorHistory {
 }
 
 impl App {
+    pub(super) fn startup_replay_active(&self) -> bool {
+        self.fixed_simulation
+            .as_ref()
+            .is_some_and(|clock| clock.startup_replay.is_some())
+    }
+
     pub(super) fn startup_replay_finished(&mut self) -> bool {
         self.fixed_simulation
             .as_mut()
@@ -374,11 +380,14 @@ impl App {
                 replay::interrupt(&self.world, "world time stopped");
                 break;
             }
-            if startup_replay
-                && (!replay::is_running(&self.world)
-                    || !self.apply_scheduled_replay_transition(first_tick + u64::from(executed)))
-            {
-                break;
+            if startup_replay {
+                let tick = first_tick + u64::from(executed);
+                if !replay::is_running(&self.world)
+                    || !self.apply_scheduled_replay_transition(tick)
+                    || !self.apply_scheduled_replay_streaming(tick)
+                {
+                    break;
+                }
             }
             let clock = self
                 .fixed_simulation
@@ -437,6 +446,29 @@ impl App {
             .as_mut()
             .expect("startup replay is active")
             .record_cell_transition(transition, cell);
+        true
+    }
+
+    fn apply_scheduled_replay_streaming(&mut self, tick: u64) -> bool {
+        let step = self
+            .fixed_simulation
+            .as_mut()
+            .and_then(|clock| clock.startup_replay.as_mut())
+            .and_then(|startup| startup.streaming_step_at(tick));
+        match self.step_replay_streaming(step.map(|step| step.grid)) {
+            Ok(Some(cells)) => {
+                self.fixed_simulation
+                    .as_mut()
+                    .and_then(|clock| clock.startup_replay.as_mut())
+                    .expect("startup replay is active")
+                    .record_streaming_step(step.expect("streaming step was scheduled"), cells);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                replay::interrupt(&self.world, &format!("streaming at tick {tick}: {error:#}"));
+                return false;
+            }
+        }
         true
     }
 }

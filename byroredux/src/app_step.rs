@@ -56,8 +56,66 @@ impl App {
     const BOUNDARY_LOD_RECONCILE_SAFETY_CEILING: Duration = Duration::from_millis(500);
 
     pub(crate) fn step_streaming(&mut self) {
-        self.step_streaming_session();
+        if !self.startup_replay_active() {
+            self.step_streaming_session();
+        }
         self.sync_nif_cache_eviction();
+    }
+
+    pub(super) fn step_replay_streaming(
+        &mut self,
+        grid: Option<(i32, i32)>,
+    ) -> anyhow::Result<Option<Vec<(i32, i32)>>> {
+        let Some(state) = &mut self.streaming else {
+            anyhow::ensure!(grid.is_none(), "streaming schedule requires a loaded exterior");
+            return Ok(None);
+        };
+        anyhow::ensure!(
+            !state.cell_load_in_progress(),
+            "exterior streaming was still in progress at the start of a replay tick"
+        );
+        let ctx = self
+            .renderer
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("renderer is unavailable"))?;
+        let player_pos = streaming_position(&self.world)
+            .ok_or_else(|| anyhow::anyhow!("streaming camera is unavailable"))?;
+        let resident_cells = if let Some(grid) = grid {
+            if state.last_player_grid != Some(grid) {
+                validate_replay_streaming_grid(state, grid)?;
+                streaming::dispatch_boundary_crossing(&mut self.world, ctx, state, grid, player_pos);
+                while !state.pending.is_empty() {
+                    let payload = state.payload_rx.recv()?;
+                    crate::streaming_helpers::consume_streaming_payload(
+                        &mut self.world,
+                        ctx,
+                        state,
+                        payload,
+                    );
+                }
+                anyhow::ensure!(state.loaded.contains_key(&grid), "streaming center did not load");
+                byroredux_physics::register_newcomers_and_refresh_queries(&self.world);
+                state.refresh_lod_water(&mut self.world, ctx, grid, state.loaded_residency_changed);
+                let started = Instant::now();
+                state.telemetry.observe_pending(0);
+                state.telemetry.settle_full_detail(started);
+                let progress =
+                    reconcile_lod_rings(&mut self.world, ctx, state, grid, usize::MAX, None);
+                streaming::report_lod_settle(state, grid, started.elapsed(), &progress);
+            }
+            let mut resident_cells: Vec<_> = state.loaded.keys().copied().collect();
+            resident_cells.sort_unstable();
+            Some(resident_cells)
+        } else {
+            None
+        };
+        refresh_streaming_environment(
+            &mut self.world,
+            ctx,
+            state,
+            world_pos_to_grid(player_pos.x, player_pos.z),
+        );
+        Ok(resident_cells)
     }
 
     /// #6114 — hold `NifImportRegistry` LRU eviction off while a cell load is
@@ -98,77 +156,12 @@ impl App {
         }
 
         // ── 1. Diff + dispatch ──────────────────────────────────────
-        let player_pos = {
-            let Some(active) = self
-                .world
-                .try_resource::<byroredux_core::ecs::ActiveCamera>()
-            else {
-                return;
-            };
-            let cam_entity = active.0;
-            let Some(tq) = self.world.query::<byroredux_core::ecs::Transform>() else {
-                return;
-            };
-            let Some(tform) = tq.get(cam_entity) else {
-                return;
-            };
-            tform.translation
+        let Some(player_pos) = streaming_position(&self.world) else {
+            return;
         };
         let player_grid = world_pos_to_grid(player_pos.x, player_pos.z);
         let state = self.streaming.as_mut().unwrap();
-        // #3817 — cinematic convoy entities pending cell re-adoption.
-        // One resource read when the pending list is empty (the normal
-        // session); the stream step is where the world and the loaded-cell
-        // map coexist, so it is also the only place adoption can resolve.
-        crate::systems::retry_cinematic_readoption(
-            &mut self.world,
-            &state.loaded,
-        );
-        // M47.2 — animated props the streamed cells spawned get their Havok
-        // behavior graph (a cheap no-op while none is waiting).
-        crate::asset_provider::populate_object_graphs(&mut self.world, &state.tex_provider);
-        // #2451 / EXAL-03 — a cell may pin its own CLMT via XCCM, and its regions may
-        // author a weather table (VLM-REG), which re-resolves sky + weather (through the same crossfade a
-        // worldspace change uses) when it differs from what is installed.
-        // Deliberately OUTSIDE the `grid_changed` guard below: bootstrap
-        // seeds `last_player_grid` before the first step, so a session
-        // starting *inside* an override cell would otherwise never apply
-        // it until the player left and came back. Each grid cell is
-        // resolved once (`climate_override_grid`, #5529) — success or
-        // failure — so every other frame costs one `Option` compare.
-        crate::scene::apply_cell_weather(
-            &mut self.world,
-            ctx,
-            &state.tex_provider,
-            &state.wctx,
-            player_grid,
-            &mut state.applied_weather,
-            &mut state.climate_override_grid,
-        );
-        // ObScript `ForceWeather` / `SetWeather` / `ReleaseWeatherOverride`: re-install the sky when the
-        // forced weather changed.
-        crate::scene::apply_forced_weather(
-            &mut self.world,
-            ctx,
-            &state.tex_provider,
-            &state.wctx,
-            state.applied_weather,
-        );
-        // EX-16 item 1 (#2372) — same "outside the grid_changed guard"
-        // placement as the climate override immediately above, and for
-        // the same reason: a session that starts inside a region-tagged
-        // cell must get its ambient directive on frame 0, not only on
-        // the first subsequent boundary crossing. Unlike the climate call,
-        // its own per-grid-cell cache (`applied_region_ambient`, #3679) is
-        // what keeps the common frame cheap — `RegionAmbientRes::resolve`
-        // itself allocates and sorts a `Vec`, so it must not run
-        // unconditionally the way the climate override's map lookup does.
-        crate::scene::apply_cell_region_ambient(
-            &mut self.world,
-            &state.wctx,
-            player_grid,
-            &mut state.applied_region_ambient,
-        );
+        refresh_streaming_environment(&mut self.world, ctx, state, player_grid);
         streaming::service_pool_admission(&mut self.world, ctx, state, player_grid);
         let grid_changed = state.last_player_grid != Some(player_grid);
         if grid_changed {
@@ -1762,6 +1755,97 @@ fn exterior_transition_radius(args: &[String]) -> i32 {
     crate::cli_args::parse_string_arg(args, "--radius")
         .map(|value| crate::scene::parse_exterior_radius(&value))
         .unwrap_or(crate::scene::DEFAULT_EXTERIOR_RADIUS)
+}
+
+fn streaming_position(world: &byroredux_core::ecs::World) -> Option<byroredux_core::math::Vec3> {
+    use byroredux_core::ecs::{ActiveCamera, Transform};
+    let camera = world.try_resource::<ActiveCamera>()?.0;
+    world.query::<Transform>()?.get(camera).map(|pose| pose.translation)
+}
+
+fn validate_replay_streaming_grid(state: &WorldStreamingState, grid: (i32, i32)) -> anyhow::Result<()> {
+    let cells = state
+        .wctx
+        .record_index
+        .cells
+        .exterior_cells
+        .get(&state.wctx.worldspace_key);
+    anyhow::ensure!(
+        cells.is_some_and(|cells| cells.contains_key(&grid)),
+        "grid ({},{}) has no authored cell in '{}'",
+        grid.0, grid.1, state.wctx.worldspace_key,
+    );
+    let safe = |axis: i32| {
+        axis.checked_sub(state.radius_unload).is_some()
+            && axis.checked_add(state.radius_unload).is_some()
+    };
+    anyhow::ensure!(
+        safe(grid.0) && safe(grid.1)
+            && state.loaded.keys().all(|&(x, y)| {
+                x.abs_diff(grid.0) <= i32::MAX as u32 && y.abs_diff(grid.1) <= i32::MAX as u32
+            }),
+        "grid ({},{}) is outside the supported streaming range",
+        grid.0, grid.1,
+    );
+    Ok(())
+}
+
+fn refresh_streaming_environment(
+    world: &mut byroredux_core::ecs::World,
+    ctx: &mut byroredux_renderer::VulkanContext,
+    state: &mut WorldStreamingState,
+    player_grid: (i32, i32),
+) {
+    // #3817 — cinematic convoy entities pending cell re-adoption.
+    // One resource read when the pending list is empty (the normal
+    // session); the stream step is where the world and the loaded-cell
+    // map coexist, so it is also the only place adoption can resolve.
+    crate::systems::retry_cinematic_readoption(world, &state.loaded);
+    // M47.2 — animated props the streamed cells spawned get their Havok
+    // behavior graph (a cheap no-op while none is waiting).
+    crate::asset_provider::populate_object_graphs(world, &state.tex_provider);
+    // #2451 / EXAL-03 — a cell may pin its own CLMT via XCCM, and its regions may
+    // author a weather table (VLM-REG), which re-resolves sky + weather (through the same crossfade a
+    // worldspace change uses) when it differs from what is installed.
+    // Run on every streaming update: bootstrap
+    // seeds `last_player_grid` before the first step, so a session
+    // starting *inside* an override cell would otherwise never apply
+    // it until the player left and came back. Each grid cell is
+    // resolved once (`climate_override_grid`, #5529) — success or
+    // failure — so every other frame costs one `Option` compare.
+    crate::scene::apply_cell_weather(
+        world,
+        ctx,
+        &state.tex_provider,
+        &state.wctx,
+        player_grid,
+        &mut state.applied_weather,
+        &mut state.climate_override_grid,
+    );
+    // ObScript `ForceWeather` / `SetWeather` / `ReleaseWeatherOverride`: re-install the sky when the
+    // forced weather changed.
+    crate::scene::apply_forced_weather(
+        world,
+        ctx,
+        &state.tex_provider,
+        &state.wctx,
+        state.applied_weather,
+    );
+    // EX-16 item 1 (#2372) — same "outside the grid_changed guard"
+    // placement as the climate override immediately above, and for
+    // the same reason: a session that starts inside a region-tagged
+    // cell must get its ambient directive on frame 0, not only on
+    // the first subsequent boundary crossing. Unlike the climate call,
+    // its own per-grid-cell cache (`applied_region_ambient`, #3679) is
+    // what keeps the common frame cheap — `RegionAmbientRes::resolve`
+    // itself allocates and sorts a `Vec`, so it must not run
+    // unconditionally the way the climate override's map lookup does.
+    crate::scene::apply_cell_region_ambient(
+        world,
+        &state.wctx,
+        player_grid,
+        &mut state.applied_region_ambient,
+    );
 }
 
 fn begin_interior_transition(
