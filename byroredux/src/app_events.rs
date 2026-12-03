@@ -85,9 +85,21 @@ pub(crate) fn quit_waits_for_a_queued_save(world: &byroredux_core::ecs::World) -
 impl byroredux_core::ecs::Resource for GracefulExitRequested {}
 
 impl App {
-    fn frame_time_source(&self, wall_elapsed: Duration, held_frozen: bool) -> (f32, Option<Duration>) {
+    fn frame_time_source(
+        &mut self,
+        wall_elapsed: Duration,
+        held_frozen: bool,
+    ) -> (f32, Option<Duration>) {
         if self.cover_holds_game() || held_frozen {
             return (0.0, None);
+        }
+        if let Some(replay) = self
+            .fixed_simulation
+            .as_mut()
+            .and_then(|clock| clock.startup_replay.as_mut())
+        {
+            let elapsed = replay.next_frame_elapsed();
+            return (elapsed.as_secs_f32(), Some(elapsed));
         }
         let wall_dt = wall_elapsed.as_secs_f32();
         // A finite benchmark owns its time source until the summary. Keep the
@@ -190,6 +202,13 @@ impl App {
     /// Split out of `about_to_wait` to hold its size pin (#7065).
     #[cfg_attr(not(feature = "debug-server"), allow(unused_variables))]
     fn run_paused_frame(&mut self, dt: f32, wall_dt: f32, held_simulation_frozen: bool) {
+        if let Some(replay) = self
+            .fixed_simulation
+            .as_mut()
+            .and_then(|clock| clock.startup_replay.as_mut())
+        {
+            replay.interrupt(&self.world, "world time stopped");
+        }
         // GUI-EVT-006 — an open menu pauses the world, but the original
         // runs `Begin MenuMode` blocks exactly then (and their stages'
         // result scripts with them).
@@ -799,7 +818,7 @@ impl ApplicationHandler for App {
         // `engine.quit` (or any future non-window frontend) asked for the
         // orderly shutdown. Same arm as `CloseRequested` and the pause-menu
         // Quit; see `GracefulExitRequested` for the one-frame-later polling.
-        if graceful_exit_due(&self.world) {
+        if graceful_exit_due(&self.world) || self.startup_replay_finished() {
             self.shutdown(event_loop);
             return;
         }

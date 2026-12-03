@@ -26,6 +26,9 @@ const PRESENTATION_CUT_DISTANCE_SQUARED: f32 = 256.0 * 256.0;
 
 pub(crate) fn enabled() -> bool {
     std::env::var_os("BYROREDUX_FIXED_SIMULATION").as_deref() == Some(OsStr::new("1"))
+        || crate::cli_args::effective_args()
+            .iter()
+            .any(|arg| arg == "--replay-manifest")
 }
 
 #[derive(Default)]
@@ -35,6 +38,7 @@ pub(crate) struct FixedSimulationClock {
     remainder: u128,
     pub(crate) completed_ticks: u64,
     pub(crate) dropped_ticks: u64,
+    pub(crate) startup_replay: Option<replay::StartupReplay>,
     camera: CameraHistory,
     actors: ActorHistory,
 }
@@ -285,6 +289,13 @@ impl ActorHistory {
 }
 
 impl App {
+    pub(super) fn startup_replay_finished(&mut self) -> bool {
+        self.fixed_simulation
+            .as_mut()
+            .and_then(|clock| clock.startup_replay.as_mut())
+            .is_some_and(|replay| replay.report_if_finished(&self.world))
+    }
+
     pub(super) fn interpolated_camera_position(&self) -> Option<Vec3> {
         let clock = self.fixed_simulation.as_ref()?;
         if self.cover_holds_game() || self.bench.camera_applied_pose.is_some() {
@@ -325,7 +336,11 @@ impl App {
             // VATS and debug services still need the existing zero-time pass.
             clock.camera = CameraHistory::default();
             clock.actors.motion.clear();
-            replay::interrupt(&self.world, "world time stopped");
+            if let Some(startup) = &mut clock.startup_replay {
+                startup.interrupt(&self.world, "world time stopped");
+            } else {
+                replay::interrupt(&self.world, "world time stopped");
+            }
             crate::input_actions::advance_fixed_actions(&self.world);
             self.scheduler.run(&self.world, 0.0);
             return 1;
@@ -335,6 +350,12 @@ impl App {
             return 0;
         };
         let batch = clock.advance(elapsed);
+        if batch.steps != 0
+            && let Some(startup) = &mut clock.startup_replay
+            && !startup.arm(&self.world)
+        {
+            return 0;
+        }
         if batch.dropped != 0 {
             replay::record_dropped_ticks(&self.world, batch.dropped);
             log::warn!(
@@ -363,6 +384,9 @@ impl App {
                 .finish_tick(camera_before, CameraSample::read(&self.world));
             clock.actors.finish_tick(&self.world);
             executed += 1;
+            if clock.startup_replay.is_some() && !replay::is_running(&self.world) {
+                break;
+            }
         }
         world_resource_set::<DeltaTime>(&self.world, |dt| dt.0 = frame_dt);
         clock.completed_ticks = clock.completed_ticks.saturating_add(u64::from(executed));

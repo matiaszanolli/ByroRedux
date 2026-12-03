@@ -705,9 +705,25 @@ and `sneak`.
 Use `input.replay` to check progress, `input.replay report` to read the initial
 capsule state and samples indexed by completed tick, or `input.replay cancel`
 to stop the run. The report includes the exact float bits and dropped-tick
-count. Compare starting states before comparing tick samples. This command
-replays movement in the loaded scene. Fixture loading, random seeds, and
-tick-indexed streaming are still pending.
+count. Compare starting states before comparing tick samples. Set
+`"trace_sweeps": true` for up to 600 ticks to include the requested and
+corrected movement, total sweep hits and the first four hits at each tick.
+
+To start at the first simulation tick of a freshly loaded interior, pass
+`--replay-manifest <file>` to the engine with the same game, plugin, `--cell`,
+and player-start arguments on each run. Use `--skip-movies` for titles with
+a startup movie. Replay starts from a fresh scene and rejects `--load`.
+The engine enables the fixed scheduler and prints a JSON report prefixed
+with `input.replay: ` before exiting.
+`--replay-render-hz <12..240>` sets the render grouping separately and defaults
+to 60. Startup reports include the rate, frame count and initial RNG seeds.
+An optional `"seeds": {"story_manager": 41, "dialogue": 73}` sets the two
+streams before scene load, with both defaulting to `1` and dialogue requiring
+a nonzero seed. A gameplay pause interrupts the trial. The report includes
+the menu that owns input when one is open.
+
+The engine launch arguments select the fixture. Scheduling further cell
+loads and streaming events in the manifest remains Phase 1 work.
 
 ### `mesh.info` — the "what is this entity?" dump
 

@@ -1,4 +1,9 @@
-//! Tick-indexed movement input and capsule samples for a loaded character scene.
+//! Tick-indexed movement input and capsule samples for character scenes.
+
+use std::fs::File;
+use std::io::Read;
+use std::num::NonZeroU64;
+use std::time::Duration;
 
 use byroredux_core::console::{CommandOutput, ConsoleCommand};
 use byroredux_core::ecs::components::{FormIdComponent, PhysicsSourceForm};
@@ -20,6 +25,7 @@ use crate::systems::{PlayerEntity, PlayerMode};
 const MAX_TICKS: usize = 10_000;
 const MAX_SWEEP_TRACE_TICKS: usize = 600;
 const MAX_SWEEP_HITS: usize = 4;
+const MAX_STARTUP_MANIFEST_BYTES: u64 = 64 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +35,23 @@ struct Manifest {
     events: Vec<ManifestEvent>,
     #[serde(default)]
     trace_sweeps: bool,
+    seeds: Option<ReplaySeeds>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReplaySeeds {
+    story_manager: u64,
+    dialogue: NonZeroU64,
+}
+
+impl Default for ReplaySeeds {
+    fn default() -> Self {
+        Self {
+            story_manager: 1,
+            dialogue: NonZeroU64::MIN,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -49,6 +72,7 @@ struct ReplayPlan {
     ticks: usize,
     events: Vec<TickEvent>,
     trace_sweeps: bool,
+    seeds: Option<ReplaySeeds>,
 }
 
 fn movement_mask(names: Vec<String>) -> Result<u32, String> {
@@ -123,7 +147,160 @@ impl Manifest {
             ticks: manifest.ticks,
             events,
             trace_sweeps: manifest.trace_sweeps,
+            seeds: manifest.seeds,
         })
+    }
+}
+
+pub(crate) struct StartupReplay {
+    plan: Option<ReplayPlan>,
+    seeds: ReplaySeeds,
+    render_hz: u64,
+    frames: u64,
+    outcome: Option<Result<(), String>>,
+}
+
+impl StartupReplay {
+    pub(crate) fn from_args(args: &[String]) -> Result<Option<Self>, String> {
+        use crate::cli_args::parse_string_arg;
+        let requested = |flag| args.iter().any(|arg| arg.split('=').next() == Some(flag));
+        let has_manifest = requested("--replay-manifest");
+        let has_rate = requested("--replay-render-hz");
+        if !has_manifest {
+            return if has_rate {
+                Err("--replay-render-hz requires --replay-manifest".into())
+            } else {
+                Ok(None)
+            };
+        }
+        let path = parse_string_arg(args, "--replay-manifest")
+            .filter(|path| !path.starts_with("--"))
+            .ok_or("--replay-manifest requires a JSON file path")?;
+        if parse_string_arg(args, "--cell").is_none_or(|cell| cell.starts_with("--"))
+            || args
+                .iter()
+                .any(|arg| matches!(arg.as_str(), "--cmd" | "--grid" | "--fly"))
+        {
+            return Err("startup replay requires an interior --cell in Character mode".into());
+        }
+        if requested("--load") {
+            return Err("startup replay needs a fresh scene and cannot use --load".into());
+        }
+        if args.iter().any(|arg| arg.starts_with("--bench-")) {
+            return Err(
+                "startup replay supplies its own clock and cannot use --bench-* options".into(),
+            );
+        }
+        let render_hz = if has_rate {
+            parse_string_arg(args, "--replay-render-hz")
+                .and_then(|value| value.parse().ok())
+                .filter(|rate| (12..=240).contains(rate))
+                .ok_or("--replay-render-hz requires an integer in 12..=240")?
+        } else {
+            60
+        };
+        let mut manifest = String::new();
+        File::open(&path)
+            .and_then(|file| {
+                file.take(MAX_STARTUP_MANIFEST_BYTES + 1)
+                    .read_to_string(&mut manifest)
+            })
+            .map_err(|error| format!("cannot read replay manifest {path}: {error}"))?;
+        if manifest.len() as u64 > MAX_STARTUP_MANIFEST_BYTES {
+            return Err("startup replay manifest exceeds 64 KiB".into());
+        }
+        let plan = Manifest::parse(&manifest)
+            .map_err(|error| format!("invalid replay manifest {path}: {error}"))?;
+        Ok(Some(Self::new(plan, render_hz)))
+    }
+
+    fn new(plan: ReplayPlan, render_hz: u64) -> Self {
+        Self {
+            seeds: plan.seeds.unwrap_or_default(),
+            plan: Some(plan),
+            render_hz,
+            frames: 0,
+            outcome: None,
+        }
+    }
+
+    pub(crate) fn install_seeds(&self, world: &mut World) {
+        world.insert_resource(byroredux_scripting::StoryManagerRng {
+            state: self.seeds.story_manager,
+        });
+        world.insert_resource(byroredux_scripting::DialogueRandomState(
+            self.seeds.dialogue.get(),
+        ));
+    }
+
+    pub(crate) fn next_frame_elapsed(&mut self) -> Duration {
+        let previous = self.frames * 1_000_000_000 / self.render_hz;
+        self.frames += 1;
+        let current = self.frames * 1_000_000_000 / self.render_hz;
+        Duration::from_nanos(current - previous)
+    }
+
+    pub(crate) fn arm(&mut self, world: &World) -> bool {
+        if let Some(plan) = self.plan.take()
+            && let Err(error) = start_plan(world, plan)
+        {
+            self.outcome = Some(Err(error));
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn interrupt(&mut self, world: &World, reason: &'static str) {
+        if self.plan.is_some() {
+            self.outcome = Some(Err(reason.into()));
+        }
+        interrupt(world, reason);
+    }
+
+    pub(crate) fn report_if_finished(&mut self, world: &World) -> bool {
+        let mut report = if let Some(Err(reason)) = &self.outcome {
+            json!({ "version": 1, "status": "interrupted", "completed_ticks": 0,
+                "dropped_ticks": 0, "interruption": reason })
+        } else {
+            let input = world.try_resource::<InputState>();
+            let Some(replay) = input
+                .as_ref()
+                .and_then(|input| input.fixed_actions.as_ref())
+                .and_then(|actions| actions.replay.as_ref())
+                .filter(|replay| self.plan.is_none() && !replay.is_running())
+            else {
+                return false;
+            };
+            self.outcome = Some(replay.interruption.map_or_else(
+                || {
+                    if replay.dropped_ticks == 0 {
+                        Ok(())
+                    } else {
+                        Err("startup replay dropped ticks".into())
+                    }
+                },
+                |reason| Err(reason.into()),
+            ));
+            replay.report(true)
+        };
+        if report["status"] == "interrupted" {
+            use byroredux_core::ecs::resources::MenuRegistry;
+            if let Some(registry) = world.try_resource::<MenuRegistry>()
+                && let Some(owner) = registry.input_owner()
+            {
+                report["input_owner"] = json!(owner.name);
+            }
+        }
+        report["startup"] =
+            json!({"render_hz": self.render_hz, "render_frames": self.frames, "seeds": self.seeds});
+        println!("input.replay: {report}");
+        true
+    }
+
+    pub(crate) fn outcome(&self) -> Result<(), String> {
+        self.outcome
+            .clone()
+            .unwrap_or_else(|| Err("startup replay exited before its report".into()))
     }
 }
 
@@ -365,7 +542,7 @@ impl TickReplay {
     }
 }
 
-pub(super) fn is_running(world: &World) -> bool {
+pub(crate) fn is_running(world: &World) -> bool {
     let Some(input) = world.try_resource::<InputState>() else {
         return false;
     };
@@ -439,11 +616,20 @@ pub(crate) fn record_dropped_ticks(world: &World, count: u64) {
 }
 
 fn start(world: &World, manifest: &str) -> Result<serde_json::Value, String> {
+    let plan = Manifest::parse(manifest)?;
+    if plan.seeds.is_some() {
+        return Err("replay seeds require --replay-manifest at engine startup".into());
+    }
+    start_plan(world, plan)
+}
+
+fn start_plan(world: &World, plan: ReplayPlan) -> Result<serde_json::Value, String> {
     let ReplayPlan {
         ticks,
         events,
         trace_sweeps,
-    } = Manifest::parse(manifest)?;
+        ..
+    } = plan;
     if trace_sweeps && world.try_resource::<PlayerMotionTrace>().is_none() {
         return Err("player sweep tracing is unavailable".into());
     }
@@ -525,6 +711,85 @@ impl ConsoleCommand for InputReplayCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_replay_seeds_the_scene_and_uses_an_exact_render_schedule() {
+        let manifest = r#"{
+            "version":1,"ticks":60,"seeds":{"story_manager":41,"dialogue":73},
+            "events":[{"tick":0,"look_degrees":[0,0]}]
+        }"#;
+        let mut world = World::new();
+        for rate in [30, 60, 144] {
+            let mut startup = StartupReplay::new(Manifest::parse(manifest).unwrap(), rate);
+            startup.install_seeds(&mut world);
+            world.init_resource::<byroredux_scripting::StoryManagerRng>();
+            world.init_resource::<byroredux_scripting::DialogueRandomState>();
+            assert_eq!(
+                world
+                    .resource::<byroredux_scripting::StoryManagerRng>()
+                    .state,
+                41
+            );
+            assert_eq!(
+                world
+                    .resource::<byroredux_scripting::DialogueRandomState>()
+                    .0,
+                73
+            );
+            assert_eq!(
+                (0..rate)
+                    .map(|_| startup.next_frame_elapsed())
+                    .sum::<Duration>(),
+                Duration::from_secs(1)
+            );
+        }
+        assert_eq!(
+            start(&world, manifest).unwrap_err(),
+            "replay seeds require --replay-manifest at engine startup"
+        );
+    }
+
+    #[test]
+    fn startup_replay_rejects_a_disabled_clock_and_an_invalid_rate() {
+        let parse = |args: &[&str]| {
+            StartupReplay::from_args(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert!(parse(&["--replay-render-hz", "60"]).is_err());
+        assert_eq!(
+            parse(&[
+                "--cell",
+                "fixture",
+                "--replay-manifest",
+                "missing.json",
+                "--load",
+                "3"
+            ])
+            .err()
+            .as_deref(),
+            Some("startup replay needs a fresh scene and cannot use --load")
+        );
+        assert!(
+            parse(&[
+                "--cell",
+                "fixture",
+                "--replay-manifest",
+                "missing.json",
+                "--bench-hold"
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(&[
+                "--cell",
+                "fixture",
+                "--replay-manifest",
+                "missing.json",
+                "--replay-render-hz",
+                "8"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn manifest_rejects_ambiguous_ticks_and_features_the_engine_cannot_replay_yet() {

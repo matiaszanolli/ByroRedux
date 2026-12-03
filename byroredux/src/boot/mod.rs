@@ -264,6 +264,8 @@ pub(crate) fn run() -> Result<()> {
     // hoisted ahead of their dependents, a plugin with a missing master left out with its dependents, both reported.
     // The activated `--master` list replaces the given one, so every reader below sees one load order.
     let args = crate::plugin_activation::activate_plugin_args(args)?;
+    let startup_replay = crate::input_actions::replay::StartupReplay::from_args(&args)
+        .map_err(anyhow::Error::msg)?;
     crate::cli_args::set_effective_args(args.clone());
     let debug_mode = args.iter().any(|a| a == "--debug");
 
@@ -645,6 +647,12 @@ pub(crate) fn run() -> Result<()> {
     event_loop.set_control_flow(ControlFlow::Poll);
 
     let mut app = App::new(debug_mode, &args, renderer_config);
+    if let Some(replay) = startup_replay {
+        replay.install_seeds(&mut app.world);
+        app.fixed_simulation
+            .get_or_insert_with(Default::default)
+            .startup_replay = Some(replay);
+    }
     if let Some(mode) = initial_render_debug_mode {
         app.world
             .resource_mut::<crate::components::RenderDebugControl>()
@@ -678,7 +686,15 @@ pub(crate) fn run() -> Result<()> {
 
     // Every way out of the loop lands here, including a failed Vulkan init or
     // draw, so one check covers each way a capture can go missing.
-    app.capture.outcome().map_err(anyhow::Error::msg)
+    app.capture.outcome().map_err(anyhow::Error::msg)?;
+    if let Some(replay) = app
+        .fixed_simulation
+        .as_ref()
+        .and_then(|clock| clock.startup_replay.as_ref())
+    {
+        replay.outcome().map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
 }
 
 /// #3855 — pins for the two structural invariants [`SOURCES`] carries.
