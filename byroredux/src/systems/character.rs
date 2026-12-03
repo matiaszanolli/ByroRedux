@@ -294,9 +294,9 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
     // (WATAL W1, reference OpenMW `movementsolver.cpp:161-165`), so the look
     // axis a walker only ever sends to the camera becomes a movement input
     // the moment the capsule drops below swimlevel.
-    let (yaw, pitch) = world
+    let (yaw, pitch, observe_sweep) = world
         .try_resource::<InputState>()
-        .map(|input| (input.yaw, input.pitch))
+        .map(|input| (input.yaw, input.pitch, crate::input_actions::replay::observes_sweep(&input)))
         .unwrap_or_default();
     let Some(actions) = world.try_resource::<ActionState>() else {
         return;
@@ -591,7 +591,7 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
     let desired_translation = horizontal_translation + Vec3::Y * desired_vertical;
 
     // Ask Rapier's KCC for the collide-and-slide-corrected motion.
-    let result = pw.move_character(byroredux_physics::CharacterMoveParams {
+    let params = byroredux_physics::CharacterMoveParams {
         capsule_half_height: controller.half_height,
         capsule_radius: controller.radius,
         position: current_pos,
@@ -615,7 +615,8 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
         // consulted, not a physics fix.
         filter_groups: None,
         kcc_offset_bu: kcc_offset,
-    });
+    };
+    let (result, replay_sweep) = crate::input_actions::replay::move_player(&pw, params, observe_sweep);
     // #5155 — a fall the KCC blocked without calling it ground. The support
     // probe above only runs for a capsule that was grounded last frame, and a
     // teleport (save restore, door arrival) hands over an ungrounded capsule:
@@ -777,6 +778,9 @@ pub(crate) fn character_controller_system(world: &World, dt: f32) {
     // itself is consumed by the grounded support probe above, #2857.)
     byroredux_physics::set_kinematic_translation(world, player_entity, new_pos);
     if let Some(mut trace) = world.try_resource_mut::<crate::commands::motion_trace::PlayerMotionTrace>() {
+        if observe_sweep {
+            trace.replay_sweep = replay_sweep;
+        }
         trace.record(|| crate::commands::motion_trace::CapsuleMotionStep {
             frame_seconds,
             step_seconds: dt,

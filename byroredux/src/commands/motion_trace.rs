@@ -28,6 +28,8 @@ pub(crate) struct PlayerMotionTrace {
     steps: Vec<CapsuleMotionStep>,
     #[serde(skip)]
     pub(super) pose: Option<PoseProbe>,
+    #[serde(skip)]
+    pub(crate) replay_sweep: Option<crate::input_actions::replay::PlayerSweep>,
 }
 
 impl Resource for PlayerMotionTrace {}

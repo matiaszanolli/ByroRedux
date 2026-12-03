@@ -28,6 +28,20 @@ pub struct CharacterMoveResult {
     pub is_sliding_down_slope: bool,
 }
 
+/// A hit reported by Rapier during the character's movement sweep.
+#[derive(Debug, Clone, Copy)]
+pub struct CharacterSweepHit {
+    pub collider: (u32, u32),
+    pub body: Option<RigidBodyHandle>,
+    pub shape: &'static str,
+    pub actor_bone: bool,
+    pub dynamic: bool,
+    pub collider_position: byroredux_core::math::Vec3,
+    pub collider_rotation: byroredux_core::math::Quat,
+    pub normal: byroredux_core::math::Vec3,
+    pub distance: f32,
+}
+
 /// Movement-step parameters for [`PhysicsWorld::move_character`]. Pure
 /// data so the engine-side controller stays decoupled from
 /// `rapier3d::control::KinematicCharacterController` field layout.
@@ -788,6 +802,16 @@ impl PhysicsWorld {
     ///   3. Resetting `vertical_velocity` to 0 on `result.grounded`
     ///      transitions and to `jump_velocity` on jump triggers.
     pub fn move_character(&self, params: CharacterMoveParams) -> CharacterMoveResult {
+        self.move_character_observing(params, |_| {})
+    }
+
+    /// Run the same movement query and observe its sweep hits in solver order.
+    /// Support probes, ground snap, and penetration recovery use other queries.
+    pub fn move_character_observing(
+        &self,
+        params: CharacterMoveParams,
+        mut observe: impl FnMut(CharacterSweepHit),
+    ) -> CharacterMoveResult {
         use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
         use rapier3d::prelude::*;
 
@@ -853,7 +877,25 @@ impl PhysicsWorld {
             &shape,
             &pos,
             desired,
-            |_| {},
+            |collision| {
+                let Some(collider) = self.colliders.get(collision.handle) else {
+                    return;
+                };
+                let body = collider.parent();
+                observe(CharacterSweepHit {
+                    collider: collision.handle.into_raw_parts(),
+                    body,
+                    shape: shape_label(collider.shape().shape_type()),
+                    actor_bone: collider.collision_groups().memberships == super::ACTOR_BONE_GROUP,
+                    dynamic: body
+                        .and_then(|body| self.bodies.get(body))
+                        .is_some_and(RigidBody::is_dynamic),
+                    collider_position: collider.position().translation,
+                    collider_rotation: collider.position().rotation,
+                    normal: collision.hit.normal1,
+                    distance: collision.hit.time_of_impact,
+                });
+            },
         );
 
         CharacterMoveResult {

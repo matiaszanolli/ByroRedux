@@ -16,7 +16,7 @@ use rustc_hash::FxHashSet;
 mod queries;
 mod recovery;
 
-pub use queries::{CharacterMoveParams, CharacterMoveResult};
+pub use queries::{CharacterMoveParams, CharacterMoveResult, CharacterSweepHit};
 use recovery::{body_state_is_finite, restore_invalid_dynamic_bodies, DynamicBodySnapshot};
 #[cfg(test)]
 use recovery::MAX_DYNAMIC_SUBSTEP_DISPLACEMENT;

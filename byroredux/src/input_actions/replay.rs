@@ -1,15 +1,25 @@
 //! Tick-indexed movement input and capsule samples for a loaded character scene.
 
 use byroredux_core::console::{CommandOutput, ConsoleCommand};
+use byroredux_core::ecs::components::{FormIdComponent, PhysicsSourceForm};
 use byroredux_core::ecs::{EntityId, Transform, World};
-use byroredux_physics::CharacterController;
+use byroredux_core::form_id::FormIdPool;
+use byroredux_core::math::Vec3;
+use byroredux_physics::world::CharacterSweepHit;
+use byroredux_physics::{
+    ActorColliderOwner, CharacterController, CharacterMoveParams, CharacterMoveResult,
+    PhysicsRayHit, PhysicsWorld,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{InputAction, InputState, clear_debug_input, debug_action};
+use crate::commands::motion_trace::PlayerMotionTrace;
 use crate::systems::{PlayerEntity, PlayerMode};
 
 const MAX_TICKS: usize = 10_000;
+const MAX_SWEEP_TRACE_TICKS: usize = 600;
+const MAX_SWEEP_HITS: usize = 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +27,8 @@ struct Manifest {
     version: u32,
     ticks: usize,
     events: Vec<ManifestEvent>,
+    #[serde(default)]
+    trace_sweeps: bool,
 }
 
 #[derive(Deserialize)]
@@ -31,6 +43,12 @@ struct TickEvent {
     tick: usize,
     held: Option<u32>,
     look: Option<[f32; 2]>,
+}
+
+struct ReplayPlan {
+    ticks: usize,
+    events: Vec<TickEvent>,
+    trace_sweeps: bool,
 }
 
 fn movement_mask(names: Vec<String>) -> Result<u32, String> {
@@ -54,10 +72,15 @@ fn movement_mask(names: Vec<String>) -> Result<u32, String> {
 }
 
 impl Manifest {
-    fn parse(contents: &str) -> Result<(usize, Vec<TickEvent>), String> {
+    fn parse(contents: &str) -> Result<ReplayPlan, String> {
         let manifest: Self = serde_json::from_str(contents).map_err(|error| error.to_string())?;
         if manifest.version != 1 || !(1..=MAX_TICKS).contains(&manifest.ticks) {
             return Err(format!("expected version 1 and ticks in 1..={MAX_TICKS}"));
+        }
+        if manifest.trace_sweeps && manifest.ticks > MAX_SWEEP_TRACE_TICKS {
+            return Err(format!(
+                "sweep traces support at most {MAX_SWEEP_TRACE_TICKS} ticks"
+            ));
         }
         if manifest
             .events
@@ -96,7 +119,127 @@ impl Manifest {
                 look,
             });
         }
-        Ok((manifest.ticks, events))
+        Ok(ReplayPlan {
+            ticks: manifest.ticks,
+            events,
+            trace_sweeps: manifest.trace_sweeps,
+        })
+    }
+}
+
+pub(crate) struct PlayerSweep {
+    requested: Vec3,
+    result: CharacterMoveResult,
+    hit_count: usize,
+    hits: Vec<CharacterSweepHit>,
+}
+
+pub(crate) fn observes_sweep(input: &InputState) -> bool {
+    input
+        .fixed_actions
+        .as_ref()
+        .and_then(|actions| actions.replay.as_ref())
+        .is_some_and(|replay| replay.prepared && replay.sweeps.is_some())
+}
+
+pub(crate) fn move_player(
+    physics: &PhysicsWorld,
+    params: CharacterMoveParams,
+    observe: bool,
+) -> (CharacterMoveResult, Option<PlayerSweep>) {
+    if !observe {
+        return (physics.move_character(params), None);
+    }
+    let mut hits = Vec::new();
+    let mut hit_count = 0;
+    let result = physics.move_character_observing(params, |hit| {
+        hit_count += 1;
+        if hits.len() < MAX_SWEEP_HITS {
+            hits.push(hit);
+        }
+    });
+    (
+        result,
+        Some(PlayerSweep {
+            requested: params.desired_translation,
+            result,
+            hit_count,
+            hits,
+        }),
+    )
+}
+
+#[derive(Serialize)]
+struct SweepHitSample {
+    collider_handle: (u32, u32),
+    shape: &'static str,
+    actor_bone: bool,
+    dynamic: bool,
+    source_form: Option<String>,
+    collider_position_bits: [u32; 3],
+    collider_rotation_bits: [u32; 4],
+    normal_bits: [u32; 3],
+    distance_bits: u32,
+}
+
+impl SweepHitSample {
+    fn read(world: &World, hit: CharacterSweepHit) -> Self {
+        // Sweep hits and rays report the same parent rigid-body identity.
+        let entity = crate::interaction::ray_hit_entity(
+            world,
+            &PhysicsRayHit {
+                body: hit.body,
+                distance: hit.distance,
+            },
+        );
+        let form = entity.and_then(|entity| {
+            let actor = world.get::<ActorColliderOwner>(entity).map(|owner| owner.0);
+            actor
+                .and_then(|actor| world.get::<FormIdComponent>(actor).map(|form| form.0))
+                .or_else(|| world.get::<PhysicsSourceForm>(entity).map(|form| form.0))
+                .or_else(|| world.get::<FormIdComponent>(entity).map(|form| form.0))
+        });
+        let source_form = form.and_then(|form| {
+            let pool = world.try_resource::<FormIdPool>()?;
+            let pair = pool.resolve(form)?;
+            Some(format!("{:032x}:{:08x}", pair.plugin.0, pair.local.0))
+        });
+        Self {
+            collider_handle: hit.collider,
+            shape: hit.shape,
+            actor_bone: hit.actor_bone,
+            dynamic: hit.dynamic,
+            source_form,
+            collider_position_bits: hit.collider_position.to_array().map(f32::to_bits),
+            collider_rotation_bits: hit.collider_rotation.to_array().map(f32::to_bits),
+            normal_bits: hit.normal.to_array().map(f32::to_bits),
+            distance_bits: hit.distance.to_bits(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct SweepSample {
+    requested_bits: [u32; 3],
+    corrected_bits: [u32; 3],
+    sweep_grounded: bool,
+    hit_count: usize,
+    hits: Vec<SweepHitSample>,
+}
+
+impl SweepSample {
+    fn read(world: &World, sweep: PlayerSweep) -> Self {
+        Self {
+            requested_bits: sweep.requested.to_array().map(f32::to_bits),
+            corrected_bits: sweep.result.translation.to_array().map(f32::to_bits),
+            sweep_grounded: sweep.result.grounded,
+            hit_count: sweep.hit_count,
+            hits: sweep
+                .hits
+                .into_iter()
+                .map(|hit| SweepHitSample::read(world, hit))
+                .collect(),
+        }
     }
 }
 
@@ -140,6 +283,7 @@ pub(super) struct TickReplay {
     look: [f32; 2],
     prepared: bool,
     samples: Vec<CapsuleSample>,
+    sweeps: Option<Vec<Option<SweepSample>>>,
     dropped_ticks: u64,
     interruption: Option<&'static str>,
 }
@@ -213,6 +357,9 @@ impl TickReplay {
         if include_samples {
             report["initial_capsule"] = json!(self.initial_capsule);
             report["capsule_after_tick"] = json!(self.samples);
+            if let Some(sweeps) = &self.sweeps {
+                report["sweep_after_tick"] = json!(sweeps);
+            }
         }
         report
     }
@@ -230,6 +377,17 @@ pub(super) fn is_running(world: &World) -> bool {
 }
 
 pub(crate) fn finish_tick(world: &World) {
+    let observing = world
+        .try_resource::<InputState>()
+        .is_some_and(|input| observes_sweep(&input));
+    let sweep = if observing {
+        let sweep = world
+            .try_resource_mut::<PlayerMotionTrace>()
+            .and_then(|mut trace| trace.replay_sweep.take());
+        sweep.map(|sweep| SweepSample::read(world, sweep))
+    } else {
+        None
+    };
     let mut input = world.resource_mut::<InputState>();
     let Some(replay) = input
         .fixed_actions
@@ -242,6 +400,9 @@ pub(crate) fn finish_tick(world: &World) {
     replay.prepared = false;
     if let Some((_, sample)) = capsule(world).filter(|(player, _)| *player == replay.player) {
         replay.samples.push(sample);
+        if let Some(sweeps) = &mut replay.sweeps {
+            sweeps.push(sweep);
+        }
     } else {
         replay.interrupt("player capsule changed");
     }
@@ -278,7 +439,14 @@ pub(crate) fn record_dropped_ticks(world: &World, count: u64) {
 }
 
 fn start(world: &World, manifest: &str) -> Result<serde_json::Value, String> {
-    let (ticks, events) = Manifest::parse(manifest)?;
+    let ReplayPlan {
+        ticks,
+        events,
+        trace_sweeps,
+    } = Manifest::parse(manifest)?;
+    if trace_sweeps && world.try_resource::<PlayerMotionTrace>().is_none() {
+        return Err("player sweep tracing is unavailable".into());
+    }
     let (player, _) = capsule(world).ok_or("a loaded character capsule is required")?;
     let mut input = world
         .try_resource_mut::<InputState>()
@@ -301,6 +469,7 @@ fn start(world: &World, manifest: &str) -> Result<serde_json::Value, String> {
         look: [0.0; 2],
         prepared: false,
         samples: Vec::with_capacity(ticks),
+        sweeps: trace_sweeps.then(|| Vec::with_capacity(ticks)),
         dropped_ticks: 0,
         interruption: None,
     };
@@ -311,6 +480,9 @@ fn start(world: &World, manifest: &str) -> Result<serde_json::Value, String> {
         .expect("fixed input was checked")
         .replay = Some(replay);
     drop(input);
+    if trace_sweeps && let Some(mut trace) = world.try_resource_mut::<PlayerMotionTrace>() {
+        trace.replay_sweep = None;
+    }
     clear_debug_input(world);
     Ok(response)
 }
@@ -361,9 +533,50 @@ mod tests {
             r#"{"version":1,"ticks":1,"events":[{"tick":0,"held":["forward"]}]}"#,
             r#"{"version":1,"ticks":1,"events":[{"tick":0,"look_degrees":[0,0],"held":["activate"]}]}"#,
             r#"{"version":1,"ticks":1,"events":[{"tick":0,"look_degrees":[0,0]}],"seeds":{}}"#,
+            r#"{"version":1,"ticks":601,"trace_sweeps":true,"events":[{"tick":0,"look_degrees":[0,0]}]}"#,
         ] {
             assert!(Manifest::parse(manifest).is_err(), "accepted {manifest}");
         }
+    }
+
+    #[test]
+    fn replay_report_captures_the_wall_hit_during_the_player_tick() {
+        let mut world = super::super::tests::input_world();
+        world.resource_mut::<InputState>().fixed_actions = Some(Default::default());
+        world.insert_resource(PlayerMotionTrace::default());
+        let player = world.spawn();
+        let controller = CharacterController {
+            is_grounded: true,
+            ..CharacterController::HUMAN
+        };
+        let position = Vec3::Y * (controller.half_height + controller.radius + 4.0);
+        world.insert(player, Transform::from_translation(position));
+        world.insert(player, controller);
+        world.insert_resource(PlayerMode::Character);
+        world.insert_resource(PlayerEntity(Some(player)));
+        let mut physics = PhysicsWorld::new();
+        physics.spawn_fixed_cuboid(Vec3::new(100.0, 20.0, 100.0), Vec3::Y * -20.0);
+        physics.spawn_fixed_cuboid(
+            Vec3::new(100.0, 100.0, 2.0),
+            position - Vec3::Z * (controller.radius + 4.0 + 2.25),
+        );
+        physics.step(crate::fixed_simulation::STEP_SECONDS);
+        world.insert_resource(physics);
+        start(&world, r#"{"version":1,"ticks":1,"trace_sweeps":true,"events":[{"tick":0,"look_degrees":[0,0],"held":["forward"]}]}"#).unwrap();
+        super::super::advance_fixed_actions(&world);
+        crate::systems::player_controller_system(&world, crate::fixed_simulation::STEP_SECONDS);
+        finish_tick(&world);
+        let report = InputReplayCommand.execute(&world, "report");
+        let report: serde_json::Value = serde_json::from_str(&report.lines[0]).unwrap();
+        assert_eq!(report["status"], "complete");
+        let sweep = &report["sweep_after_tick"][0];
+        let hit = &sweep["hits"][0];
+        assert_eq!(hit["shape"], "Cuboid");
+        assert_eq!(hit["actor_bone"], false);
+        assert_eq!(hit["dynamic"], false);
+        let request = f32::from_bits(sweep["requested_bits"][2].as_u64().unwrap() as u32);
+        let correction = f32::from_bits(sweep["corrected_bits"][2].as_u64().unwrap() as u32);
+        assert!(request < correction && correction < 0.0);
     }
 
     #[test]
