@@ -402,9 +402,9 @@ name = "Extender script functions the catalog covers (SKSE/F4SE/xNVSE/JIP/OBSE c
 examples = "nearly every scripted mod post-2012"
 disposition = "D1"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "A catalogued function the engine serves runs: the Papyrus VM accepts it, or an SDK adapter is Native."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.4 LMC-SCR-004", "crates/sdk/src/compatibility/"]
-version = 1
+reason = "A catalogued function the engine serves runs: the VM that runs its script accepts it, or, for a Papyrus function, an SDK adapter is Native."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.4 LMC-SCR-004", "crates/sdk/src/compatibility/", "docs/engine/extender-catalog.md §5"]
+version = 2
 
 [[mechanism]]
 id = "S4.uncovered"
@@ -413,10 +413,10 @@ name = "Extender script functions the catalog does not cover"
 examples = "nearly every scripted mod post-2012"
 disposition = "D5"
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
-reason = "Recognised, no route yet; each call produces an attributed diagnostic (LMC-SCR-003)."
-citations = ["docs/prd/legacy-mod-compatibility.md §5.4 LMC-SCR-003"]
+reason = "Recognised, no route yet: the Papyrus VM logs the name of a script it declines at attach or stops while running. A diagnostic naming the mod, script, function and line is not built (LMC-SCR-003)."
+citations = ["docs/prd/legacy-mod-compatibility.md §5.4 LMC-SCR-003", "byroredux/src/asset_provider/script.rs"]
 verify = ["per-function 'introduced in' API level of every extender and library family, from changelogs"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "S5"

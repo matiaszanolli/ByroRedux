@@ -284,6 +284,12 @@ impl byroredux_scripting::translate::effects::ScriptLibrary for ProviderScriptLi
     }
 }
 
+/// #7624 — a script the VM declines at attach does nothing, so it is said at the default log level, once per script
+/// name (the verdict is cached). Naming the mod it came from is LMC-SCR-003's open work (#6672).
+fn report_vm_decline(kind: &str, script: &str, why: &dyn std::fmt::Display) {
+    log::info!("M47.2: the Papyrus VM declines {kind} script '{script}', so it does not run: {why}");
+}
+
 /// M47.2 — per script name, whether the Papyrus VM runs it as a reference
 /// script: the events it handles and the scripts its runs need, or `None`.
 /// Checked once per session — a script decompiles and checks the same for
@@ -338,7 +344,7 @@ pub(crate) fn attach_vm_reference_script(
                         &byroredux_scripting::DELIVERED_EVENTS,
                         Some(&library),
                     )
-                    .map_err(|why| log::trace!("M47.2: the Papyrus VM declines '{}': {why}", instance.name))
+                    .map_err(|why| report_vm_decline("reference", &instance.name, &why))
                     .ok()
                 })
             };
@@ -461,7 +467,7 @@ pub(crate) fn check_running_quest_alias_scripts(world: &byroredux_core::ecs::wor
                             &byroredux_scripting::DELIVERED_ALIAS_EVENTS,
                             Some(&library),
                         )
-                        .map_err(|why| log::trace!("M47.2: the Papyrus VM declines alias script '{}': {why}", instance.name))
+                        .map_err(|why| report_vm_decline("alias", &instance.name, &why))
                         .ok()
                     });
                     if let Some(mut checks) = world.try_resource_mut::<VmAliasScriptChecks>() {
@@ -575,7 +581,7 @@ pub(crate) fn check_quest_own_scripts(world: &byroredux_core::ecs::world::World)
                             &byroredux_scripting::DELIVERED_QUEST_EVENTS,
                             Some(&library),
                         )
-                        .map_err(|why| log::trace!("the Papyrus VM declines quest script '{}': {why}", instance.name))
+                        .map_err(|why| report_vm_decline("quest", &instance.name, &why))
                         .ok()
                     });
                     if let Some(mut checks) = world.try_resource_mut::<VmQuestScriptChecks>() {
@@ -1378,6 +1384,22 @@ mod tests {
         let cache = attach.find("VmReferenceScriptChecks").expect("verdict cache lookup");
         let provider = attach.find("ScriptProvider>()").expect("provider lookup");
         assert!(gate < cache && gate < provider, "the gate must come before any decompile work");
+    }
+
+    /// #7624 — every script the VM declines at attach is reported through `report_vm_decline`, never swallowed at a
+    /// level the default filter drops.
+    #[test]
+    fn a_script_the_vm_declines_is_reported() {
+        let production = byroredux_core::source_scan::production_text(include_str!("script.rs"));
+        for (check, kind) in [("check_reference_script(", "reference"), ("check_alias_script(", "alias"), ("check_quest_script(", "quest")] {
+            let after = &production[production.find(check).unwrap_or_else(|| panic!("{check} present"))..];
+            let reported = format!("report_vm_decline(\"{kind}\"");
+            let report = after.find(&reported).unwrap_or_else(|| panic!("{check} reports its decline"));
+            assert!(report < 400, "{check}: the report belongs to this check");
+        }
+        let helper = &production[production.find("fn report_vm_decline").expect("helper")..];
+        let level = helper.find("log::info!").expect("reported at the default level");
+        assert!(level < 200);
     }
 
     /// #6001 — the allowance is spent per uncached script, runs out after
