@@ -31,7 +31,9 @@ Per mod, the §7.3 rules:
                plugin report first and writes `preflight.json`. Unclassified
                items, coverage gaps, and unsupported or unserved calls without
                a D5 disposition fail the rule for the mod's own root. Catalogued
-               D5 gaps appear in the detail.
+               D5 gaps appear in the detail. A root that clears them is partial:
+               preflight does not measure the host methods or record constructs
+               §7.3 rule 2 also names (#7625).
   3 scenario   the mod's acceptance scenario (`[mod.scenario]` in the corpus):
                the engine is launched on the profile with `--bench-hold`, and
                each step's byro-dbg command must print its `expect` text. An
@@ -343,6 +345,14 @@ def unsupported_call(call: dict) -> bool:
     verdict, _, sdk = call["compatibility"].partition("; SDK ")
     # The runtime catalog verdict takes precedence over the SDK classification.
     return verdict == "not served" or (verdict != "served" and "Unsupported" in (verdict, sdk))
+
+
+def preflight_rule(passed: bool, detail: str) -> dict:
+    """Rule 2's record. §7.3 also names host methods and record constructs, which preflight does not measure, so
+    what it does measure can fail the rule but cannot pass it (#7625)."""
+    if not passed:
+        return {"status": "fail", "detail": detail}
+    return {"status": "partial", "detail": detail + "; host methods and record constructs unmeasured"}
 
 
 def judge_preflight(root: dict) -> tuple[bool, str]:
@@ -750,7 +760,7 @@ def main() -> int:
                     ok, why = False, pwhy
                 observed = observed_mechanisms(root)
                 rules["activate"] = activation_rule(ok, why, mod, catalog, observed)
-                rules["preflight"] = {"status": "pass" if pok else "fail", "detail": pwhy}
+                rules["preflight"] = preflight_rule(pok, pwhy)
                 scenario = mod.get("scenario")
                 if not isinstance(scenario, dict):
                     rules["scenario"] = {"status": "missing", "detail": "no acceptance scenario written (§7.3 rule 3)"}
@@ -906,6 +916,9 @@ def self_test() -> int:
     pok, pwhy = score(preflight)
     check("rule 2: an explicitly catalogued D5 gap passes and is named", pok and "Form.SetName" in pwhy, pwhy)
 
+    check("rule 2: clearing what preflight measures is partial, not a pass",
+          preflight_rule(True, "D1 1") == {"status": "partial", "detail": "D1 1; host methods and record constructs unmeasured"})
+    check("rule 2: a preflight failure fails the rule", preflight_rule(False, "x") == {"status": "fail", "detail": "x"})
     check("rule 2: an unclassified item fails", not score(scan(unclassified=["NVSE/Plugins/x.dll"]))[0])
     partial = scan(incomplete_count=1, incomplete_notes=["cannot read script"])
     check("rule 2: an incomplete mod root fails", score(partial) == (False, "1 preflight coverage gap(s): cannot read script"))

@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 70 corrects the catalog's S4.covered and S4.uncovered text (#7621, #7624).
+**Status**: ACTIVE (2026-12-04). Revision 71 records conformance rule 2 as partial (#7625).
+Revision 70 corrects the catalog's S4.covered and S4.uncovered text (#7621, #7624).
 Revision 69 corrects the catalog's N2, T1 and N1.facilities: what is not built is D5, not D2 (#7611).
 Revision 68 corrects the catalog's S5 and U2: a script library or MCM with no engine service is D5 (#7610).
 Revision 67 corrects the catalog's N7, N8 and T8: routes with no code are D5, not D4 (#7609).
@@ -1287,10 +1288,12 @@ adds the user-facing contract:
   for it. Rule 1 stays partial until an independent check verifies the
   engine's behavior against the catalog dispositions (#7627).
   Rule 3 runs the mod's `[mod.scenario]` steps through `--bench-hold` and
-  byro-dbg. Rule 2 is the same headless
-  run's `--preflight`. Unclassified items and coverage gaps in the mod's root
-  fail the rule. Reported unsupported or unserved calls require a D5
-  disposition, including calls found only in the extender catalog scan (#7625).
+  byro-dbg. Rule 2 is the same headless run's `--preflight`. Unclassified items
+  and coverage gaps in the mod's root fail the rule. Reported unsupported or
+  unserved calls require a D5 disposition, including calls found only in the
+  extender catalog scan (#7625). A root that clears these is recorded as
+  partial, not passed: preflight does not measure the host methods or record
+  constructs §7.3 rule 2 also names.
   Rule 4 saves on the profile (where the scenario plays, else
   the fixture's cell), loads that save in a fresh process on the same
   profile and saves again, then loads it in a process without the mod's own
@@ -1806,3 +1809,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 68 | 2026-11-30 | #7610: S5 is split. PapyrusUtil's StorageUtil and JsonUtil and JContainers, which the Papyrus VM serves, stay D4 on Skyrim; powerofthree's Papyrus Extender, ConsoleUtil and UIExtensions, which nothing implements, are the new row S5.unserved, D5 with target D4. U2 (MCM) is D4 on Skyrim and Fallout 4, where SkyUI's, MCM Helper's and Fallout 4's front ends exist, and D5 on Oblivion, Fallout 3, New Vegas and Starfield. Catalog version 6. | — |
 | 69 | 2026-11-30 | #7611: N2 (engine-fix plugins), T1 (unofficial patches) and N1.facilities (the extenders' facilities) are D5, with targets D2, D2 and D1, not D2. The built-in fix catalog is proposed and none of it is built; no patch is skipped and nothing stands in for its dependents, so a patch loads like any plugin; and a facility is served function by function (S4.covered, S4.uncovered). Decision Q1 is the target, not the current behaviour. | — |
 | 70 | 2026-12-04 | #7621 and #7624: S4.covered says an ObScript command is served only by the ObScript VM, not by an SDK adapter. S4.uncovered no longer claims that each call produces an attributed diagnostic: the Papyrus VM logs the name of a script it declines or stops, and LMC-SCR-003's diagnostic naming the mod, script, function and line is not built (#6672). No disposition changes. | — |
+| 71 | 2026-12-04 | #7625 (LMC-DX-003): the conformance runner records a cleared preflight as partial, not passed. It fails a mod on unclassified items, coverage gaps and unsupported or unserved calls without a D5 disposition, but preflight does not measure the host methods or record constructs §7.3 rule 2 also names. The rule itself is unchanged. | — |
