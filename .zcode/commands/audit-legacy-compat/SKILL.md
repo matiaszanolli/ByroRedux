@@ -1,1 +1,0 @@
-/mnt/data/src/gamebyro-redux/.claude/commands/audit-legacy-compat/SKILL.md
