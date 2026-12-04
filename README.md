@@ -585,6 +585,12 @@ Ali); the BRDF model it implements is Brent Burley / Walt Disney Animation
 Studios' published "Physically Based Shading at Disney" (SIGGRAPH 2012) —
 model only, no Disney code or assets.
 
+ByroRedux includes no executable code copied from any game and no decompiler
+output from a game executable. Some of its behaviour, default values and text
+strings were determined from game executables, by the project's own analysis or
+by community reverse engineering. ByroRedux includes no means of bypassing a
+game's copy protection or licence checks. See the [legal notice](LEGAL.md).
+
 ## Contributors
 
 In order of first contribution:

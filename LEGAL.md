@@ -28,8 +28,10 @@ formats and tools ByroRedux works with.
 - The test scripts in [`docs/r5/source/`](docs/r5/source/) were written for this project. One
   keeps the name, property names and calls of a game script, so that the engine's recognizer
   for it can be tested.
-- ByroRedux includes no code from any game executable, and no means of bypassing a game's
-  copy protection or licence checks.
+- ByroRedux includes no executable code copied from any game and no decompiler output from a
+  game executable. Some of its behaviour, default values and text strings were determined from
+  game executables, by the project's own analysis or by community reverse engineering.
+  ByroRedux includes no means of bypassing a game's copy protection or licence checks.
 
 ## Scope of the clean-room claim
 
