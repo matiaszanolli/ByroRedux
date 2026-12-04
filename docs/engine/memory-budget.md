@@ -26,7 +26,9 @@ mem: rss_mib=… peak_rss_mib=… vram_mib=… alloc_free_mib=… unattributed_m
 (`byroredux/src/ownership_sample.rs`, `OwnershipSnapshot`) with byte fields,
 keeping its split: an ECS-and-resource half that needs no device and a GPU half.
 The walks are proportional to the index and the world, so they run only for the
-line and the command, never on the per-frame telemetry cadence.
+line and the command, never on the per-frame telemetry cadence. Phase 6 adds the
+held placed references (loaded-cell, persistent, other) and the locator's own
+bytes to the line (MRS-G-007).
 
 | Owner (§3.1 row) | How it is sized |
 |---|---|
@@ -75,7 +77,8 @@ returns to the owner.
 
 **The growth is fixed** (#7718, below). The instrumentation and gates of
 MRS-GRW-001, -003 and -004 are **designed, not built**. Runs from before the
-fix: [PRD §3.3](../prd/memory-residency.md#33-session-growth-recorded-so-far).
+fix are also in [Texture Streaming § Soaks](texture-streaming.md#123-soaks-a9-a10) and
+[§ Reads in flight](texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
 **Measured 2026-12-03** (Phase 0, #7716): FNV `p5-soak.sh`, streaming off,
 release build with the engine code of `9a2f2518c`. It failed the 1.5× bound at
@@ -171,13 +174,13 @@ line's fields to `soak.csv` as columns. The growth between the mean of cycles
 allocator-held plus unattributed.
 
 **Gate** (designed). Beside its 1.5× bound, the soak fails when the last ten cycles' mean
-RSS exceeds 1.10 × the mean of cycles 11–20 (Q8). It needs at least 30 cycles to
+RSS plus swap exceeds 1.10 × that of cycles 11–20 (Q8). It needs at least 30 cycles to
 judge; a run of the default duration with fewer fails as unmeasured, and a
 shortened run prints the ratio without judging it. Both streaming arms run.
 
 **What can grow.** These outlive a cell unload. Each needs a byte cap, or a
-stated reason it is bounded by content, in this table before Phase 2 closes
-(MRS-GRW-004). The state is HEAD on 2026-12-03; which of them actually grows in
+stated bound and why it holds (a content limit, or a cost per never-reused id),
+in this table before Phase 2 closes (MRS-GRW-004). The state is HEAD on 2026-12-03; which of them actually grows in
 a soak is **not measured**, except as the probe run above shows: it saw no net
 growth in any of them.
 
@@ -385,7 +388,7 @@ transform, group type and flag booleans.
 
 **Unloaded cells' references.** On Fallout 4, the temporary references of every
 cell but `MedTekResearch01` take 557 MiB, 17 % of that scene's 3 210 MiB RSS
-after load. This is the share MRS-G-007 names.
+after load. Phase 6 stops holding them (MRS-G-007).
 
 **Stored `LAND` payloads**, in bytes per record as on disk (compressed), the
 bound of MRS-IDX-003:
