@@ -34,6 +34,8 @@ checked against the catalog:
       mod's game
   C13 a `verified` mod carries an acceptance scenario and a licence note
       (PRD §7.3 rule 3, LMC-LEGAL-001)
+  C17 `measured` names only games where the entry is D1, each with at least one corpus mod exercising it and
+      every such mod `verified` (PRD §7.3)
   C16 a `[mod.save]` table (rule 4) has only `setup` / `check` step lists, shaped as scenario steps, and an
       optional `removal_launch` list of engine arguments
   C14 a scenario has the shape scripts/lmc-conformance.py runs: a `summary`,
@@ -237,6 +239,29 @@ def pattern_errors(cat: dict) -> list[str]:
     return errors
 
 
+def disposition_for(e: dict, game: str):
+    return (e.get("per_game") or {}).get(game, e.get("disposition"))
+
+
+def exercises(mod: dict, entry_id: str) -> bool:
+    """Whether a corpus mod exercises a catalog entry (a bare id covers its components, as in C12)."""
+    return any(entry_id == mid or entry_id.startswith(f"{mid}.") for mid in mod.get("mechanisms") or [])
+
+
+def measured_errors(cat: dict, corpus: dict) -> list[str]:
+    """C17: the part of §7.3 a checked-in file can show. A measured D1 needs a corpus mod of the game
+    exercising it, and none of them left unverified. The pass itself is a local conformance run."""
+    errors = []
+    for e in cat.get("mechanism", []):
+        for game in e.get("measured") or []:
+            mods = [m for m in corpus.get("mod", []) if m.get("game") == game and exercises(m, str(e.get("id")))]
+            if not mods:
+                errors.append(f"C17 {e.get('id')}: `measured` names {game}, but no corpus mod exercises it there")
+            elif unverified := [m.get("id") for m in mods if m.get("status") != "verified"]:
+                errors.append(f"C17 {e.get('id')}: `measured` names {game}, but {unverified[0]} is not verified")
+    return errors
+
+
 def validate(cat: dict, root: Path) -> list[str]:
     errors: list[str] = pattern_errors(cat)
     if not isinstance(cat.get("catalog_version"), int):
@@ -268,6 +293,13 @@ def validate(cat: dict, root: Path) -> list[str]:
                 errors.append(f"C4 {label}: `per_game` names unknown game {g!r}")
             elif d not in DISPOSITIONS:
                 errors.append(f"C4 {label}: `per_game.{g}` {d!r} is not one of D1..D5")
+        measured = e.get("measured", [])
+        if not isinstance(measured, list) or not all(isinstance(g, str) for g in measured):
+            errors.append(f"C17 {label}: `measured` must be a list of games")
+        else:
+            for g in measured:
+                if g not in (e.get("games") or []) or disposition_for(e, g) != "D1":
+                    errors.append(f"C17 {label}: `measured` names {g}, where the mechanism is not D1")
         eg = e.get("games") or []
         if not eg or not set(eg) <= set(games):
             errors.append(f"C5 {label}: `games` must be a non-empty subset of {games}")
@@ -315,6 +347,12 @@ def disposition_cell(e: dict) -> str:
     return d
 
 
+def measured_cell(e: dict) -> str:
+    if not any(disposition_for(e, g) == "D1" for g in e["games"]):
+        return "—"
+    return ", ".join(GAME_LABEL[g] for g in e.get("measured") or []) or "none"
+
+
 def render(cat: dict) -> str:
     games = cat["games"]
     mechs = cat["mechanism"]
@@ -325,19 +363,22 @@ def render(cat: dict) -> str:
         "Games: " + ", ".join(f"{GAME_LABEL[g]} = {g}" for g in games)
         + ". A game not listed for a row has no such mechanism.",
         "",
+        "**Measured** lists the games where the row's D1 has passed §7.3 on the corpus. A D1 for any other game "
+        "is unmeasured: designed as supported, and not confirmed by a corpus run.",
+        "",
     ]
     for key, title in GROUPS:
         rows = [e for e in mechs if e["group"] == key]
         if not rows:
             continue
         lines += [f"**{title}**", "",
-                  "| Id | Mechanism | Examples | Disp. | Games | Reason and citation | v |",
-                  "|---|---|---|---|---|---|---|"]
+                  "| Id | Mechanism | Examples | Disp. | Measured | Games | Reason and citation | v |",
+                  "|---|---|---|---|---|---|---|---|"]
         for e in rows:
             glist = "all" if e["games"] == games else ", ".join(GAME_LABEL[g] for g in e["games"])
             cites = "; ".join(render_citation(c) for c in e["citations"])
             lines.append(
-                f"| {e['id']} | {e['name']} | {e['examples']} | {disposition_cell(e)} | {glist} "
+                f"| {e['id']} | {e['name']} | {e['examples']} | {disposition_cell(e)} | {measured_cell(e)} | {glist} "
                 f"| {e['reason']} ({cites}) | {e['version']} |"
             )
         lines.append("")
@@ -364,6 +405,7 @@ def run(root: Path, write: bool) -> list[str]:
         errors.append(f"C10 {CORPUS} is missing")
     else:
         errors += validate_corpus(load(root, CORPUS), cat)
+        errors += measured_errors(cat, load(root, CORPUS))
     if errors:
         return errors
     prd_path = root / PRD
@@ -418,6 +460,24 @@ def self_test() -> int:
         check("C7 missing path", good.replace("docs/engine/x.md", "docs/engine/nope.md"), "C7")
         check("C7 undefined LMC id", good.replace("LMC-AST-001\"", "LMC-AST-999\""), "C7")
         check("C8 PRD refers to a missing mechanism", good.replace('id = "R1"', 'id = "R2"'), "C8")
+        measured = good + 'measured = ["fnv"]\n'
+        check("C17 measured where not D1", measured.replace('disposition = "D1"', 'disposition = "D5"'), "C17")
+        check("C17 measured game the mechanism lacks", good + 'measured = ["skyrim"]\n', "C17")
+        for label, text, want in [
+            ("C17 unverified mod", corpus, "not verified"),
+            ("C17 no exercising mod", corpus.replace('["R1"]', '["R9"]'), "no corpus mod"),
+        ]:
+            (root / CATALOG).write_text(measured)
+            (root / CORPUS).write_text(text)
+            errs = measured_errors(load(root), load(root, CORPUS))
+            if not any(want in e for e in errs):
+                ok = False
+                print(f"self-test FAIL: {label}: wanted {want}, got {errs}")
+        (root / CORPUS).write_text(corpus.replace('"candidate"', '"verified"'))
+        if measured_errors(load(root), load(root, CORPUS)):
+            ok = False
+            print("self-test FAIL: a measured D1 with only verified mods was rejected")
+        (root / CORPUS).write_text(corpus)
         def check_corpus(label: str, text: str, want: str):
             nonlocal ok
             (root / CATALOG).write_text(good)

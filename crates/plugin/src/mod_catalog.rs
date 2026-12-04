@@ -39,6 +39,8 @@ struct RawMechanism {
     #[serde(default)]
     per_game: std::collections::HashMap<String, String>,
     #[serde(default)]
+    measured: Vec<String>,
+    #[serde(default)]
     paths: Vec<String>,
     #[serde(default)]
     game_dir_paths: Vec<String>,
@@ -99,6 +101,7 @@ pub struct Mechanism {
     disposition: String,
     games: Vec<String>,
     per_game: std::collections::HashMap<String, String>,
+    measured: Vec<String>,
     paths: Vec<Pattern>,
     game_dir_paths: Vec<Pattern>,
     ini_keys: Vec<Pattern>,
@@ -108,6 +111,20 @@ impl Mechanism {
     /// The disposition (`D1`..`D5`) the catalog gives this mechanism for `game`.
     pub fn disposition_for(&self, game: &str) -> &str {
         self.per_game.get(game).unwrap_or(&self.disposition)
+    }
+
+    /// Whether the mechanism is D1 for `game` without the catalog recording it as measured on the corpus (§7.3).
+    pub fn unmeasured_for(&self, game: &str) -> bool {
+        self.disposition_for(game) == "D1" && !self.measured.iter().any(|g| g == game)
+    }
+
+    /// The disposition as a report prints it: an unmeasured D1 says so (LMC-CLS-003).
+    pub fn disposition_label(&self, game: &str) -> &str {
+        if self.unmeasured_for(game) {
+            "D1 (unmeasured)"
+        } else {
+            self.disposition_for(game)
+        }
     }
 
     /// Whether the mechanism exists for `game`.
@@ -175,6 +192,7 @@ impl ModCatalog {
                     disposition: m.disposition,
                     games: m.games,
                     per_game: m.per_game,
+                    measured: m.measured,
                 })
                 .collect(),
             not_game_data: compile(&raw.not_game_data.paths),

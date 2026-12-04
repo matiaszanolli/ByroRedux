@@ -653,3 +653,23 @@ fn the_report_says_why_a_mechanism_is_not_d1() {
     let lines = report_lines("fnv", catalog, std::slice::from_ref(&quiet), &GameDirScan::default(), &[]);
     assert!(!lines.iter().any(|line| line.starts_with("why these are not D1")), "nothing to explain, no heading");
 }
+
+/// #7632 — a D1 the catalog does not record as measured says so, in the text and in the JSON; no other disposition does.
+#[test]
+fn the_report_marks_an_unmeasured_d1() {
+    let catalog = ModCatalog::embedded();
+    let r1 = catalog.get("R1").unwrap();
+    assert!(r1.unmeasured_for("fnv"), "FNV has no measured R1; pick another row once it does");
+    let mut scan = RootScan { label: "mod".into(), ..RootScan::default() };
+    scan.mechanisms.entry("R1".into()).or_default().add("Mod.esp".into());
+    scan.mechanisms.entry("A4".into()).or_default().add("ArchiveInvalidationInvalidated!.bsa".into());
+    let lines = report_lines("fnv", catalog, std::slice::from_ref(&scan), &GameDirScan::default(), &[]);
+    assert!(lines.iter().any(|line| line.starts_with(&format!("  R1 D1 (unmeasured) {}:", r1.name))), "{lines:#?}");
+    assert!(lines.iter().any(|line| line.starts_with("  A4 D2 ")), "{lines:#?}");
+    assert!(lines.iter().any(|line| line.starts_with("coverage: D1 (unmeasured) 1, D2 1;")), "{lines:#?}");
+    let json = report_json("fnv", catalog, std::slice::from_ref(&scan), &GameDirScan::default(), &[]);
+    let mechanisms = &json["roots"][0]["mechanisms"];
+    assert_eq!(mechanisms["R1"]["disposition"], "D1", "the disposition itself is unchanged");
+    assert_eq!(mechanisms["R1"]["unmeasured"], true);
+    assert_eq!(mechanisms["A4"]["unmeasured"], false);
+}

@@ -17,6 +17,7 @@ id = "A6"
 name = "meshes"
 disposition = "D1"
 games = ["fnv", "skyrim"]
+measured = ["skyrim"]
 paths = ["meshes/**/*.nif"]
 
 [[mechanism]]
@@ -263,4 +264,17 @@ fn skyrim_book_illustrations_have_a_supported_disposition() {
     };
     assert_eq!((book.id.as_str(), book.disposition_for("skyrim")), ("U6", "D1"));
     assert_eq!(id(catalog.classify_path("skyrim", "Textures/Clutter/other.png")), "unclassified");
+}
+
+/// #7632 — only a D1 the catalog records as measured for the game is reported plainly.
+#[test]
+fn an_unmeasured_d1_says_so() {
+    let catalog = ModCatalog::parse(SMALL).unwrap();
+    let meshes = catalog.get("A6").unwrap();
+    assert_eq!(meshes.disposition_label("skyrim"), "D1");
+    assert_eq!(meshes.disposition_label("fnv"), "D1 (unmeasured)");
+    assert!(meshes.unmeasured_for("fnv") && !meshes.unmeasured_for("skyrim"));
+    let ini = catalog.get("S8").unwrap();
+    assert_eq!(ini.disposition_label("fnv"), "D2");
+    assert!(!ini.unmeasured_for("fnv"));
 }

@@ -672,6 +672,15 @@ fn disposition_of<'a>(catalog: &'a ModCatalog, game: &str, id: &str) -> (&'a str
     catalog.get(id).map_or(("D?", "?"), |m| (m.disposition_for(game), m.name.as_str()))
 }
 
+/// [`disposition_of`] for the printed report, where an unmeasured D1 says so (#7632).
+fn label_of<'a>(catalog: &'a ModCatalog, game: &str, id: &str) -> (&'a str, &'a str) {
+    catalog.get(id).map_or(("D?", "?"), |m| (m.disposition_label(game), m.name.as_str()))
+}
+
+fn unmeasured(catalog: &ModCatalog, game: &str, id: &str) -> bool {
+    catalog.get(id).is_some_and(|m| m.unmeasured_for(game))
+}
+
 fn report_lines(
     game: &str,
     catalog: &ModCatalog,
@@ -686,12 +695,12 @@ fn report_lines(
         let state = if scan.disabled { ", disabled" } else { "" };
         lines.push(format!("root {}{state}: {} file(s)", scan.label, scan.files));
         for (id, tally) in &scan.mechanisms {
-            let (disposition, name) = disposition_of(catalog, game, id);
+            let (disposition, name) = label_of(catalog, game, id);
             *coverage.entry(disposition.to_owned()).or_default() += tally.count;
             lines.push(format!("  {id} {disposition} {name}: {} — {}", tally.count, tally.examples.join(", ")));
         }
         for (id, tally) in &scan.not_loaded {
-            let (_, name) = disposition_of(catalog, game, id);
+            let (_, name) = label_of(catalog, game, id);
             *coverage.entry("not loaded".to_owned()).or_default() += tally.count;
             lines.push(format!("  {id} not loaded {name}: {} — {}", tally.count, tally.examples.join(", ")));
         }
@@ -702,7 +711,7 @@ fn report_lines(
             ));
         }
         for ((id, family, _, compatibility), tally) in &scan.calls {
-            let (disposition, _) = disposition_of(catalog, game, id);
+            let (disposition, _) = label_of(catalog, game, id);
             *coverage.entry(disposition.to_owned()).or_default() += tally.occurrences;
             lines.push(format!(
                 "    {id} {disposition} {family} {} ({compatibility}): {} call(s) in {} script(s)",
@@ -726,7 +735,7 @@ fn report_lines(
     if !game_dir.items.is_empty() || game_dir.incomplete.count > 0 {
         lines.push("game directory:".to_owned());
         for (file, id) in &game_dir.items {
-            let (disposition, name) = disposition_of(catalog, game, id);
+            let (disposition, name) = label_of(catalog, game, id);
             *coverage.entry(disposition.to_owned()).or_default() += 1;
             lines.push(format!("  {file}: {id} {disposition} {name}"));
         }
@@ -865,7 +874,11 @@ fn report_json(
                 .iter()
                 .map(|(id, tally)| {
                     let (disposition, _) = disposition_of(catalog, game, id);
-                    (id.clone(), serde_json::json!({"disposition": disposition, "count": tally.count, "examples": tally.examples}))
+                    let value = serde_json::json!({
+                        "disposition": disposition, "unmeasured": unmeasured(catalog, game, id),
+                        "count": tally.count, "examples": tally.examples,
+                    });
+                    (id.clone(), value)
                 })
                 .collect();
             let not_loaded: serde_json::Map<String, serde_json::Value> = scan
@@ -878,7 +891,8 @@ fn report_json(
                 .iter()
                 .map(|((id, family, _, compatibility), tally)| {
                     serde_json::json!({
-                        "mechanism": id, "disposition": disposition_of(catalog, game, id).0, "family": family,
+                        "mechanism": id, "disposition": disposition_of(catalog, game, id).0,
+                        "unmeasured": unmeasured(catalog, game, id), "family": family,
                         "function": tally.spelling, "compatibility": compatibility, "occurrences": tally.occurrences,
                         "scripts": tally.scripts.len(),
                     })
@@ -930,7 +944,12 @@ fn report_json(
         .collect();
     let game_dir_items: Vec<serde_json::Value> = game_dir.items
         .iter()
-        .map(|(file, id)| serde_json::json!({"file": file, "mechanism": id, "disposition": disposition_of(catalog, game, id).0}))
+        .map(|(file, id)| {
+            serde_json::json!({
+                "file": file, "mechanism": id, "disposition": disposition_of(catalog, game, id).0,
+                "unmeasured": unmeasured(catalog, game, id),
+            })
+        })
         .collect();
     let explained: serde_json::Map<String, serde_json::Value> = explained_mechanisms(game, catalog, scans, &game_dir.items)
         .into_iter()

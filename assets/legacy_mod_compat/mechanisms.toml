@@ -14,6 +14,10 @@
 # - `disposition` is the CURRENT disposition; `target`, when present, is the
 #   one the mechanism is promoted to (S3 per construct);
 # - `per_game` overrides `disposition` for one game, with its own reason;
+# - `measured` lists the games where the entry's D1 has passed §7.3 on every
+#   corpus mod exercising it; a D1 for any other game is reported unmeasured.
+#   Add a game only after a conformance run recording that pass (C17 checks
+#   that the corpus has exercising mods and that all are verified);
 # - every entry has a `reason`, at least one `citation`, and a `version`
 #   that is bumped, with the citation updated, on any disposition change;
 # - `verify` lists the Phase 0 questions still open for the entry. An entry
@@ -30,7 +34,7 @@
 #
 # Dispositions: D1 works, D2 redundant, D3 not applicable, D4 port / served by
 # an engine service, D5 unsupported and tracked.
-catalog_version = 7
+catalog_version = 8
 games = ["oblivion", "fo3", "fnv", "skyrim", "fo4", "starfield"]
 
 [[mechanism]]
