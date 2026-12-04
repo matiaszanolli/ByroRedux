@@ -1,13 +1,13 @@
-//! M30.2 Phase 4 — round-trip the four R5 source `.psc` files through
+//! M30.2 Phase 4 — round-trip the four R5 test `.psc` files through
 //! the full parser to validate end-to-end shape: lex → parse_script →
 //! typed AST with the expected items.
 //!
-//! These are the same scripts the R5 prototype hand-translated, so
-//! they exercise every grammar feature that M47.2's transpiler will
-//! need to handle: `ScriptName Extends`, `Auto State` / `State`
+//! They are written for these tests, not taken from a game, and follow
+//! the shapes the R5 prototype hand-translated, so they
+//! exercise every grammar feature that M47.2's transpiler will need to handle: `ScriptName Extends`, `Auto State` / `State`
 //! blocks, typed Properties with initializers, Events with parameter
 //! lists + bodies, If/EndIf control flow, member-access call chains
-//! (`Self.GetOwningQuest().SetStage(40)`), `as` casts, comparison
+//! (`Self.GetOwningQuest().SetStage(70)`), `as` casts, comparison
 //! operators, line comments, doc comments.
 //!
 //! Sources live at `docs/r5/source/*.psc` for reference next to the
@@ -42,7 +42,7 @@ fn parse_default_rumble_on_activate() {
     let script = parse_or_panic("defaultRumbleOnActivate.psc", src);
 
     assert_eq!(script.name.node.0, "defaultRumbleOnActivate");
-    assert_eq!(script.parent.as_ref().unwrap().node.0, "objectreference");
+    assert_eq!(script.parent.as_ref().unwrap().node.0, "ObjectReference");
 
     // 5 properties + 3 states.
     let props: Vec<&Property> = script
@@ -110,11 +110,11 @@ fn parse_default_rumble_on_activate() {
 }
 
 #[test]
-fn parse_da10_main_door_script() {
-    let src = include_str!("../../../docs/r5/source/DA10MainDoorScript.psc");
-    let script = parse_or_panic("DA10MainDoorScript.psc", src);
+fn parse_stage_gate_script() {
+    let src = include_str!("../../../docs/r5/source/ExampleStageGate.psc");
+    let script = parse_or_panic("ExampleStageGate.psc", src);
 
-    assert_eq!(script.name.node.0, "DA10MainDoorScript");
+    assert_eq!(script.name.node.0, "ExampleStageGate");
     assert_eq!(script.parent.as_ref().unwrap().node.0, "ReferenceAlias");
 
     // Single OnActivate event with the stage-gated SetStage body.
@@ -142,14 +142,14 @@ fn parse_da10_main_door_script() {
 }
 
 #[test]
-fn parse_mg07_labyrinthian_door_script() {
-    let src = include_str!("../../../docs/r5/source/MG07LabyrinthianDoorScript.psc");
-    let script = parse_or_panic("MG07LabyrinthianDoorScript.psc", src);
+fn parse_keyed_door_script() {
+    let src = include_str!("../../../docs/r5/source/ExampleKeyedDoor.psc");
+    let script = parse_or_panic("ExampleKeyedDoor.psc", src);
 
-    assert_eq!(script.name.node.0, "MG07LabyrinthianDoorSCRIPT");
+    assert_eq!(script.name.node.0, "ExampleKeyedDoor");
     assert_eq!(script.parent.as_ref().unwrap().node.0, "ObjectReference");
 
-    // Variables: beenOpened
+    // Variables: hasOpened
     let vars: Vec<&Variable> = script
         .body
         .iter()
@@ -160,12 +160,11 @@ fn parse_mg07_labyrinthian_door_script() {
         .collect();
     let var_names: Vec<&str> = vars.iter().map(|v| v.name.node.0.as_str()).collect();
     assert!(
-        var_names.contains(&"beenOpened"),
-        "expected `beenOpened` script-level variable, found {var_names:?}"
+        var_names.contains(&"hasOpened"),
+        "expected `hasOpened` script-level variable, found {var_names:?}"
     );
 
-    // Properties: MG07, MG07Keystone, delayAfterInsert,
-    // dunLabyrinthianDenialMSG, myDoor.
+    // Properties: GateQuest, GateToken, openDelay, RefusedMessage, linkedDoor.
     let prop_names: Vec<&str> = script
         .body
         .iter()
@@ -174,11 +173,11 @@ fn parse_mg07_labyrinthian_door_script() {
             _ => None,
         })
         .collect();
-    assert!(prop_names.contains(&"MG07"));
-    assert!(prop_names.contains(&"MG07Keystone"));
-    assert!(prop_names.contains(&"delayAfterInsert"));
-    assert!(prop_names.contains(&"dunLabyrinthianDenialMSG"));
-    assert!(prop_names.contains(&"myDoor"));
+    assert!(prop_names.contains(&"GateQuest"));
+    assert!(prop_names.contains(&"GateToken"));
+    assert!(prop_names.contains(&"openDelay"));
+    assert!(prop_names.contains(&"RefusedMessage"));
+    assert!(prop_names.contains(&"linkedDoor"));
 
     // Two states: inactive (empty), waiting (with onActivate).
     let states: Vec<&State> = script
@@ -219,11 +218,11 @@ fn parse_mg07_labyrinthian_door_script() {
 }
 
 #[test]
-fn parse_dlc2_ttr4a_player_script() {
-    let src = include_str!("../../../docs/r5/source/DLC2TTR4aPlayerScript.psc");
-    let script = parse_or_panic("DLC2TTR4aPlayerScript.psc", src);
+fn parse_polled_alias_script() {
+    let src = include_str!("../../../docs/r5/source/ExamplePolledAlias.psc");
+    let script = parse_or_panic("ExamplePolledAlias.psc", src);
 
-    assert_eq!(script.name.node.0, "DLC2TTR4aPlayerScript");
+    assert_eq!(script.name.node.0, "ExamplePolledAlias");
     assert_eq!(script.parent.as_ref().unwrap().node.0, "ReferenceAlias");
 
     // This script's interesting axis is "RecurringUpdate / OnUpdate"

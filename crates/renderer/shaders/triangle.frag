@@ -1632,11 +1632,7 @@ void main() {
     }
 
     // #704 / O4-06 — NiTexturingProperty slot 3 gloss map. Per the
-    // Gamebryo 2.3 source (Include/NiStandardMaterial.h):
-    //
-    //   virtual bool HandleGlossMap(Context&, NiMaterialResource* pkUVSet,
-    //                               NiMaterialResource*& pkGlossiness);
-    //
+    // Gamebryo 2.3 source (Include/NiStandardMaterial.h),
     // the slot-3 sample feeds the **glossiness / shininess** (Phong
     // exponent) channel — NOT the specular strength as #399 originally
     // wired. White (1.0) → keep authored shininess (smooth, sharp

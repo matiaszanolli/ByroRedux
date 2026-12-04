@@ -24,7 +24,7 @@ Source:
 | Interpolation modes       | Linear, Quadratic (Hermite tangents), TBC (Kochanek-Bartels), Constant (step), XYZ Euler — plus compressed B-splines (`NiBSplineComp*Interpolator`, #155) |
 | Cycle modes               | Clamp, Loop, Reverse (ping-pong) |
 | Blending                  | `AnimationStack` with weighted layers + blend-in/out timers; per-channel priority from `ControlledBlock.priority` |
-| State machine             | **None.** `AnimationController` (#338 / AR-09) was deleted unconsumed on 2026-09-11 (#3886); `byroredux_nif::kfm` still parses the catalog a state machine would need, and has no caller either |
+| State machine             | **None.** `AnimationController` (#338 / AR-09) was deleted unconsumed on 2026-09-11 (#3886). No KFM catalog parser is kept: no shipped title carries `.kfm` files |
 | Targeting                 | Pre-interned `FixedString` channel keys + text-key labels (no per-frame allocations — #340 / #231 / SI-04) |
 | GPU skinning              | M29 / M29.5 / M29.6 closed — GPU bone-palette compute (`skin_palette.comp`) → pre-skin (`skin_vertices.comp`) → per-skinned-entity BLAS refit. Raster reads pre-skinned verts (M29.3) still deferred. |
 

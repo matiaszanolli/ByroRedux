@@ -2,7 +2,7 @@
 //! canonical "register-for-update, poll-actor-value, fire-once,
 //! cancel" pattern.
 //!
-//! Source: [`docs/r5/source/DLC2TTR4aPlayerScript.psc`](../../../../docs/r5/source/DLC2TTR4aPlayerScript.psc).
+//! Source: the script of that name shipped with Skyrim (not kept in this repository).
 //! Sibling to [`super::quest_advance`] (SetStage demo) and the
 //! parent module's `defaultRumbleOnActivate` translation; together
 //! they cover three of the four major Papyrus pattern families
@@ -10,22 +10,9 @@
 //!
 //! ## The source script in full
 //!
-//! ```papyrus
-//! ScriptName DLC2TTR4aPlayerScript Extends ReferenceAlias
-//!
-//! Quest Property DLC2TTR4a Auto
-//!
-//! Event OnInit()
-//!   Self.RegisterForUpdate(5 as Float)
-//! EndEvent
-//!
-//! Event OnUpdate()
-//!   If Game.GetPlayer().GetActorValue("Variable05") > 0 as Float
-//!     DLC2TTR4a.SetStage(200)
-//!     Self.UnregisterForUpdate()
-//!   EndIf
-//! EndEvent
-//! ```
+//! The game script is a reference alias that registers a 5-second update on init;
+//! each update, once the player's `Variable05` is above zero, it sets stage 200 on
+//! its quest property and unregisters.
 //!
 //! 13 LOC of actual code (excluding the Champollion-emitted
 //! compiler-generated stubs). The pattern:

@@ -62,7 +62,7 @@ load-bearing finding: **a Papyrus event handler with a latent wait splits into
 two systems** — code-before-`Wait` runs on the event, code-after-`Wait` runs on
 whichever frame the dt counter hits zero. That is the entire pattern. The
 verdict was *go ECS-native*; full evaluation at
-[`docs/r5-evaluation.md`](../r5-evaluation.md), reference fixtures at
+[`docs/r5-evaluation.md`](../r5-evaluation.md), hand-written test scripts at
 [`docs/r5/source/`](../r5/source/).
 
 | | ObScript | Papyrus | ByroRedux |
@@ -3481,6 +3481,6 @@ Ground-truth milestone state: always confirm against [ROADMAP.md](../../ROADMAP.
 - Internal: [`docs/legacy/creation-engine-ui.md`](../legacy/creation-engine-ui.md) (Scaleform UI system, Ruffle strategy)
 - Internal: [`docs/engine/lighting-from-cells.md`](lighting-from-cells.md) (cell-based lighting, probe seeding)
 - Internal: [`docs/engine/m47-0-design.md`](m47-0-design.md) (event-hooks runtime design)
-- Internal: [`docs/r5-evaluation.md`](../r5-evaluation.md) + [`docs/r5/source/`](../r5/source/) (R5 prototype evaluation + reference `.psc` fixtures)
+- Internal: [`docs/r5-evaluation.md`](../r5-evaluation.md) + [`docs/r5/source/`](../r5/source/) (R5 prototype evaluation + hand-written `.psc` test scripts)
 - Code: [`crates/scripting/`](../../crates/scripting/), [`crates/papyrus/`](../../crates/papyrus/)
 - Memory: `papyrus_reference.md`, `papyrus_events_catalog.md`, `scripting_as_ecs.md`

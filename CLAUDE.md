@@ -64,8 +64,8 @@ Full invocation set: [README.md § Run](README.md#run).
   `renderer` (Vulkan), `nif`, `plugin` (ESM/ESP), `bsa` (BSA/BA2), `audio`, `scripting`,
   `physics`, `save`, `ui` and more. `tools/` holds `byro-dbg` and other CLIs.
 - Designs live in `docs/engine/` ([index](docs/engine/index.md)), PRDs in `docs/prd/`,
-  and the Gamebryo 2.3 analysis in `docs/legacy/` (the source path and key headers are in
-  [key-files.md](docs/legacy/key-files.md)).
+  and format and API references in `docs/legacy/`. What may not be committed is in
+  [LEGAL.md](LEGAL.md#contributors).
 - The file-level map is [docs/engine/workspace-map.md](docs/engine/workspace-map.md). It
   is not loaded into context: read the part you need, and confirm a path with `ls` / `rg`
   before relying on it.

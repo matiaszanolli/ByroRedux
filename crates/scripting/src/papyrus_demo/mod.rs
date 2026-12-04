@@ -5,9 +5,9 @@
 //! The demo is a faithful translation of
 //! `defaultRumbleOnActivate.psc` (47 LOC of Papyrus, ships attached to
 //! hundreds of vanilla Skyrim references — pressure plates, activator
-//! buttons, shrines). The source `.psc` is reproduced under
-//! `docs/r5/source/defaultRumbleOnActivate.psc` for reference. The
-//! evaluation lives at `docs/r5-evaluation.md`.
+//! buttons, shrines). The game's source is not kept in this repository;
+//! `docs/r5/source/defaultRumbleOnActivate.psc` is a hand-written test
+//! stand-in with the same shape. The evaluation lives at `docs/r5-evaluation.md`.
 //!
 //! ## Why this script
 //!
@@ -49,9 +49,8 @@
 //!     * **`RegisterFor*` event subscriptions** — Papyrus's
 //!       broadcast-pub/sub. Not in this script.
 //!     * **Quest stages / `SetStage` cross-quest state**. Not in this
-//!       script either; covered by the secondary fixture
-//!       `MG07LabyrinthianDoorScript.psc` (also at
-//!       `docs/r5/source/`) which is left untranslated as future work.
+//!       script either; covered by `MG07LabyrinthianDoorScript`
+//!       ([`mg07_door`]).
 
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
@@ -261,23 +260,11 @@ pub fn register(world: &mut World) {
 /// Run order: between [`crate::events::ActivateEvent`] arrival and
 /// the end-of-frame [`crate::event_cleanup_system`] sweep.
 ///
-/// Equivalent Papyrus (active state):
+/// In the `active` state, the game script's `onActivate` handler shakes the
+/// camera and the controller, goes `busy`, waits `duration`, then returns to
+/// `active` if `repeatable` and to `inactive` if not.
 ///
-/// ```papyrus
-/// Event onActivate(ObjectReference actronaut)
-///   Game.shakeCamera(None, cameraIntensity, 0.0)
-///   Game.shakeController(shakeLeft, shakeRight, duration)
-///   Self.GotoState("busy")
-///   Utility.wait(duration)
-///   If repeatable
-///     Self.GotoState("active")
-///   Else
-///     Self.GotoState("inactive")
-///   EndIf
-/// EndEvent
-/// ```
-///
-/// Equivalent Papyrus (busy / inactive states):
+/// In the `busy` and `inactive` states the handler is empty:
 ///
 /// ```papyrus
 /// Event onActivate(ObjectReference actronaut)

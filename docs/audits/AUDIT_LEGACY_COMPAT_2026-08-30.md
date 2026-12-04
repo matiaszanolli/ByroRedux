@@ -30,7 +30,7 @@ on ESM water planes).
 
 | Reference | Status |
 |---|---|
-| Gamebryo 2.3 source (`/media/matias/Respaldo 2TB/…/Gamebryo_2.3/`) | **UNMOUNTED** — `ls` returns "No such file or directory". Not consulted. Substitutions are stated at each finding. |
+| Gamebryo 2.3 source (`[local source path redacted]`) | **UNMOUNTED** — `ls` returns "No such file or directory". Not consulted. Substitutions are stated at each finding. |
 | `/mnt/data/src/reference/gamebryo-v32/Include/NiTransform.h` | **Consulted** — `m_Rotate` / `m_Translate` / `float m_fScale` (lines 25-27), settling the transform-fidelity question in D7. |
 | `/mnt/data/src/reference/nifxml/nif.xml` | **Consulted** — `bhkHingeConstraintCInfo` (`:2447-2464`, both era layouts), `AlphaFlags` bitfield (`:1554-1563`), `NiTexturingProperty` field list (`:5229-5269`). |
 | Vanilla mesh/texture archives (Oblivion, FO3, FNV, Skyrim SE, FO4, Starfield) | **UNMOUNTED this run** — `/media/matias` holds only `ROMS` and a `Videos` volume; a filesystem-wide `find` for `*.bsa` returns only synthetic `/tmp` test fixtures. **No corpus census was possible.** Every occupancy figure quoted below is re-quoted from a cited prior measurement, never re-measured, and each finding whose premise depends on unmeasured occupancy says so in its Confidence line. |

@@ -581,20 +581,20 @@ mod tests {
         PropertyValue, ScriptInstance, ScriptInstanceData, ScriptProperty,
     };
 
-    const DA10_SRC: &str = include_str!("../../../../../docs/r5/source/DA10MainDoorScript.psc");
+    const GATE_SRC: &str = include_str!("../../../../../docs/r5/source/ExampleStageGate.psc");
     const DA10_QUEST: u32 = 0x0002_2f08; // the real DA10 quest FormID
 
     #[test]
-    fn recognizes_da10_and_reproduces_hand_builder() {
-        let (script, errors) = parse_script(DA10_SRC).expect("DA10 .psc parses");
+    fn recognizes_the_stage_gate_and_matches_the_hand_builder_shape() {
+        let (script, errors) = parse_script(GATE_SRC).expect("stage-gate .psc parses");
         assert!(errors.is_empty(), "clean parse: {errors:?}");
         let source = ScriptSource::PapyrusSource(&script);
 
-        // DA10 uses GetOwningQuest → owning quest comes from the alias
+        // The script uses GetOwningQuest → owning quest comes from the alias
         // attach context (here the real DA10 quest FormID).
         let recognized = translate_script(&source, GameKind::Skyrim, None, Some(DA10_QUEST))
             .expect("quest_stage_gate recognized");
-        assert_eq!(recognized.archetype, "quest_stage_gate@DA10MainDoorScript");
+        assert_eq!(recognized.archetype, "quest_stage_gate@ExampleStageGate");
 
         let mut world = byroredux_core::ecs::world::World::new();
         crate::register(&mut world);
@@ -605,16 +605,20 @@ mod tests {
             .query::<QuestAdvanceOnActivate>()
             .expect("QuestAdvanceOnActivate registered");
         let got = q.get(entity).expect("component spawned");
-        let expected = da10_main_door(QuestFormId(DA10_QUEST));
+        // The hand builder's shape with the test script's own stages (60 done,
+        // 70 not yet, set 70).
+        let mut expected = da10_main_door(QuestFormId(DA10_QUEST));
+        expected.target_stage = 70;
+        expected.conditions[0].param_2 = 60;
+        expected.conditions[1].param_2 = 70;
 
-        // The recognizer must reproduce the hand-builder byte-for-byte.
         assert_eq!(got.owning_quest, expected.owning_quest);
-        assert_eq!(got.target_stage, expected.target_stage); // 40
+        assert_eq!(got.target_stage, expected.target_stage); // 70
         assert_eq!(got.conditions.len(), expected.conditions.len()); // 2
         for (g, e) in got.conditions.iter().zip(expected.conditions.iter()) {
             assert_eq!(g.function_index, e.function_index); // 59
             assert_eq!(g.param_1, e.param_1); // quest
-            assert_eq!(g.param_2, e.param_2); // stage 37 / 40
+            assert_eq!(g.param_2, e.param_2); // stage 60 / 70
             assert_eq!(g.comparand, e.comparand); // 1.0 / 0.0
         }
     }
@@ -625,7 +629,7 @@ mod tests {
         // the recognizer can read the stage logic but can't bind the
         // quest, so it declines (silent miss until the attach context
         // provides it).
-        let (script, _) = parse_script(DA10_SRC).unwrap();
+        let (script, _) = parse_script(GATE_SRC).unwrap();
         let source = ScriptSource::PapyrusSource(&script);
         assert!(translate_script(&source, GameKind::Skyrim, None, None).is_none());
     }

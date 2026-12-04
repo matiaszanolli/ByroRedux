@@ -12,10 +12,7 @@
 
 Walker skips NiNode blocks when `node.av.flags & 0x21 != 0`, intended to filter "hidden OR editor-marker" (commit 5e6c27b). Per Gamebryo 2.3 source (`NiAVObject.h:226-244`):
 
-```cpp
-APP_CULLED_MASK     = 0x0001,   // the actual hidden bit
-DISPLAY_OBJECT_MASK = 0x0020,   // occlusion display helper — SHOULD render
-```
+[quoted source lines removed]
 
 The commit labeled `0x20` as APP_CULLED (wrong). Net effect: nodes tagged with the occlusion-display bit are silently skipped. Editor markers are actually filtered elsewhere (BSXFlags bit 5 + name prefix in `is_editor_marker`), so the `0x20` gate is redundant on vanilla content and over-aggressive on mods that use the display-object flag.
 

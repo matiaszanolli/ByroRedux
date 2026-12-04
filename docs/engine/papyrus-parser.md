@@ -308,11 +308,11 @@ list ( refreshed 2026-09-21: 108 unit + 4 round-trip). By module:
 
 ### Integration tests
 
-`tests/r5_round_trip.rs` parses the four R5 reference scripts end-to-end with zero
+`tests/r5_round_trip.rs` parses four hand-written test scripts end-to-end with zero
 recovered errors, asserting structural shape (item counts, names, key flags):
-`defaultRumbleOnActivate`, `DA10MainDoorScript`, `MG07LabyrinthianDoorScript`,
-`DLC2TTR4aPlayerScript`. These are the scripts that motivated M30.2 — see
-[`docs/r5-evaluation.md`](../r5-evaluation.md) and the fixtures in `docs/r5/source/`.
+`defaultRumbleOnActivate`, `ExampleStageGate`, `ExampleKeyedDoor`,
+`ExamplePolledAlias`. They follow the shapes of the game scripts that motivated M30.2 —
+see [`docs/r5-evaluation.md`](../r5-evaluation.md) and the fixtures in `docs/r5/source/`.
 
 ## ECS Transpilation Target (M47.2)
 

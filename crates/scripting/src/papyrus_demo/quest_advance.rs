@@ -2,7 +2,7 @@
 //! canonical "stage-gated SetStage on activate" pattern that recurs
 //! across Skyrim's quest content).
 //!
-//! Source: [`docs/r5/source/DA10MainDoorScript.psc`](../../../../docs/r5/source/DA10MainDoorScript.psc).
+//! Source: the script of that name shipped with Skyrim (not kept in this repository).
 //! Companion to the `defaultRumbleOnActivate` translation in the
 //! parent module (the latent-wait / state-machine demo); together
 //! they cover R5's two outstanding pattern families: stateful timing
@@ -10,16 +10,8 @@
 //!
 //! ## The source script in full
 //!
-//! ```papyrus
-//! ScriptName DA10MainDoorScript Extends ReferenceAlias
-//!
-//! Event OnActivate(ObjectReference akActionRef)
-//!   If (Self.GetOwningQuest().GetStageDone(37) == 1 as Bool) && \
-//!      (Self.GetOwningQuest().GetStageDone(40) == 0 as Bool)
-//!     Self.GetOwningQuest().SetStage(40)
-//!   EndIf
-//! EndEvent
-//! ```
+//! The game script is a reference alias whose `OnActivate` sets its owning
+//! quest's stage 40 when stage 37 is done and stage 40 is not.
 //!
 //! Six lines of code (excluding doc comments + compiler-generated
 //! stubs Champollion left in). Pattern:

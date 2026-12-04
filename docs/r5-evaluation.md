@@ -1,7 +1,7 @@
 # R5 — Papyrus quest prototype evaluation
 
 Status: **prototype landed**, verdict below.
-Source: [`docs/r5/source/defaultRumbleOnActivate.psc`](r5/source/defaultRumbleOnActivate.psc)
+Source: Skyrim's `defaultRumbleOnActivate` script (not kept in this repository; [a hand-written test stand-in](r5/source/defaultRumbleOnActivate.psc) follows its shape)
 Translation: [`crates/scripting/src/papyrus_demo/mod.rs`](../crates/scripting/src/papyrus_demo/mod.rs)
 Tests: [`crates/scripting/src/papyrus_demo/tests.rs`](../crates/scripting/src/papyrus_demo/tests.rs)
 ROADMAP gate cleared: Tier 3 / R5 — sequenced first per the 2026-05-03 priority review.
@@ -150,8 +150,7 @@ component directly, or emits an event marker the target's system picks up.
 Both patterns are already in the existing `crates/scripting` toolbox
 (`ActivateEvent` is exactly this — a marker emitted by one entity's
 system, consumed by another's). A second R5 follow-up against the
-already-stashed `MG07LabyrinthianDoorScript.psc` (at
-`docs/r5/source/MG07LabyrinthianDoorScript.psc`) would close this gap —
+game's `MG07LabyrinthianDoorScript.psc` would close this gap —
 it has a `myDoor.activate(actronaut, False)` line that is exactly the
 cross-reference-method-call pattern, plus a quest-stage condition
 (`MG07.getStageDone(10)`) which is the second outstanding form.
@@ -211,16 +210,8 @@ exercising both a write (`SetStage`) and a read (`GetStage` /
 `GetStageDone`) — selected `DA10MainDoorScript.psc` (13 LOC raw, 6
 LOC of actual code) as the canonical example:
 
-```papyrus
-ScriptName DA10MainDoorScript Extends ReferenceAlias
-
-Event OnActivate(ObjectReference akActionRef)
-  If (Self.GetOwningQuest().GetStageDone(37) == 1) && \
-     (Self.GetOwningQuest().GetStageDone(40) == 0)
-    Self.GetOwningQuest().SetStage(40)
-  EndIf
-EndEvent
-```
+A reference alias whose `OnActivate` sets its owning quest's stage 40 when
+stage 37 is done and stage 40 is not.
 
 Same shape recurs across dozens of Skyrim quest scripts — the
 "activate-this-thing-to-advance-the-quest, gated on prior stage
@@ -336,22 +327,9 @@ an `Event OnUpdate()` body. Selected `DLC2TTR4aPlayerScript.psc`
 (23 LOC raw, 13 of actual code, from Dragonborn DLC) as the
 canonical example. It hits the full lifecycle in isolation:
 
-```papyrus
-ScriptName DLC2TTR4aPlayerScript Extends ReferenceAlias
-
-Quest Property DLC2TTR4a Auto
-
-Event OnInit()
-  Self.RegisterForUpdate(5 as Float)
-EndEvent
-
-Event OnUpdate()
-  If Game.GetPlayer().GetActorValue("Variable05") > 0
-    DLC2TTR4a.SetStage(200)
-    Self.UnregisterForUpdate()
-  EndIf
-EndEvent
-```
+A reference alias that registers a 5-second update on init; each update, once
+the player's `Variable05` is above zero, it sets stage 200 on its quest property
+and unregisters.
 
 The "register on init, poll periodically, fire once on threshold
 cross, self-cancel" idiom is one of the two ways Papyrus does
@@ -700,19 +678,14 @@ patterns is the same shape every time (Component impl + register
 # follow-up + the quest_stages resource).
 cargo test -p byroredux-scripting
 
-# Inspect the sources side-by-side with their translations:
-cat docs/r5/source/defaultRumbleOnActivate.psc      # rumble demo
+# Read the translations (the game scripts themselves are not in the repository):
 cat crates/scripting/src/papyrus_demo/mod.rs
-
-cat docs/r5/source/DA10MainDoorScript.psc           # SetStage demo
 cat crates/scripting/src/papyrus_demo/quest_advance.rs
 cat crates/scripting/src/quest_stages.rs
 
-cat docs/r5/source/DLC2TTR4aPlayerScript.psc        # RegisterForUpdate demo
 cat crates/scripting/src/papyrus_demo/dlc2_ttr4a.rs
 cat crates/scripting/src/recurring_update.rs
 
-cat docs/r5/source/MG07LabyrinthianDoorScript.psc   # cross-reference call demo
 cat crates/scripting/src/papyrus_demo/mg07_door.rs
 
 # Decompile additional candidates from the Skyrim BSA (requires wine +

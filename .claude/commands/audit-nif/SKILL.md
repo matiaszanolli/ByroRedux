@@ -20,8 +20,7 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 shared protocol (layout, game-data locations, dedup, finding format). Do not duplicate them.
 `docs/engine/nif-parser.md` is the code-verified reference (module map, version handling,
 per-game coverage matrix, block coverage) — prefer it over re-deriving. The authoritative
-block spec is `/mnt/data/src/reference/nifxml/nif.xml` (*reference_nifxml*); Gamebryo 2.3
-source is the tiebreaker.
+block spec is `/mnt/data/src/reference/nifxml/nif.xml` (*reference_nifxml*).
 
 **Not in scope**: BSA/BA2/CSG archive-reader discipline and the FO4 previs header
 (`/audit-parsers`); per-game *material* translation and the canonical tier (`/audit-nifal`);
@@ -155,7 +154,7 @@ First step: `git log --since=<last report> --format='%h %s' -- crates/nif/src/ve
 **Output**: `/tmp/audit/nif/dim_2.md`
 
 ### Dimension 3: Block Dispatch Coverage
-Paths: `crates/nif/src/blocks/mod.rs` + `blocks/dispatch.rs` (the per-family dispatchers, #6144), `crates/nif/tests/{per_block,block_coverage}_baselines.rs`, `crates/nif/tests/data/`, `crates/nif/src/corpus.rs`, `crates/nif/src/kfm.rs`
+Paths: `crates/nif/src/blocks/mod.rs` + `blocks/dispatch.rs` (the per-family dispatchers, #6144), `crates/nif/tests/{per_block,block_coverage}_baselines.rs`, `crates/nif/tests/data/`, `crates/nif/src/corpus.rs`
 First step: `cargo run -p byroredux-nif --release --example nif_stats -- <archive-or-dir> --tsv` — but do **not** diff it directly against `tests/data/per_block_baselines/<game>.tsv`: the two TSVs use different keys (#4265 — `nif_stats` keys `parsed` on the dispatched Rust struct name, the baselines on the header-advertised wire name), so they legitimately disagree on alias-collapsed families. Use `nif_stats --tsv` for the unknown/parsed split per struct, and the `per_block_baselines` gate itself (`--unknown-only` for the short view) for wire-name comparison against the checked-in baselines
 **Checklist**:
 - Dispatch is hand-written `match type_name` arms, split since 8b6bfc952 (#6144) into nine
@@ -200,10 +199,6 @@ First step: `cargo run -p byroredux-nif --release --example nif_stats -- <archiv
   `corpus::is_nif_entry` and the #5259 scan also rejects `eq_ignore_ascii_case("nif")` and
   `== / != "nif"` compares (ffa85a0b4, #5440; pinned by
   `the_corpus_scan_knows_both_hand_rolled_spellings`). Regression guards, not open gaps.
-- `kfm.rs` (KFM binary catalog, v1.2.0.0–2.2.0.0, transcribed from `NiKFMTool::ReadBinary`)
-  has no engine consumer today — audit for version-gate fidelity and `allocate_vec` bounds
-  only (its `read_cstring` bounds the `i32` length against remaining bytes and
-  `MAX_SINGLE_ALLOC_BYTES`, #4631); "unused" is not a finding.
 **Output**: `/tmp/audit/nif/dim_3.md`
 
 ### Dimension 4: Geometry Extraction & Import Handoff

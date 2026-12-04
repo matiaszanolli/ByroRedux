@@ -56,8 +56,7 @@ top-level GRUPs; on `b"CELL"` it calls the CELL-walker entry point,
 populates `EsmIndex.cells`. Back in `load_cell_with_masters`, the
 requested editor ID is looked up in that index.
 
-See [ESM Records](esm-records.md) and [Cell Record Structure](../legacy/gamebryo-2.3-architecture.md)
-for the record layout this walk produces.
+See [ESM Records](esm-records.md) for the record layout this walk produces.
 
 ## 3. BSA/BA2 → NIF bytes
 

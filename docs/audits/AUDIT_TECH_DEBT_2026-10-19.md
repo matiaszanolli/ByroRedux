@@ -14,7 +14,7 @@ The one-sentence story: **the 10-15 report's whole backlog was worked off in fou
 | LOW | 49 |
 | **Total** | **57** |
 
-By dimension: Dim 1 ×9 · Dim 2 ×15 · Dim 3 ×12 · Dim 4 ×6 · Dim 5 ×1 · Dim 6 ×2 · Dim 7 ×2 · Dim 8 ×5 · Dim 9 ×5. (Two cross-dimension overlaps kept in the reporting dimension: `TD7-02` is also Dim 2 duplication; `TD9-03` is also a Dim 7 hardcoded path. `TD4-2026-10-19-05`'s "Gamebryo 2.3 source drive not mounted" note is wrong — see TD3-12, the tree exists at `/run/media/matias/Respaldo 2TB/…`, only the documented `/media/…` prefix is stale.)
+By dimension: Dim 1 ×9 · Dim 2 ×15 · Dim 3 ×12 · Dim 4 ×6 · Dim 5 ×1 · Dim 6 ×2 · Dim 7 ×2 · Dim 8 ×5 · Dim 9 ×5. (Two cross-dimension overlaps kept in the reporting dimension: `TD7-02` is also Dim 2 duplication; `TD9-03` is also a Dim 7 hardcoded path. `TD4-2026-10-19-05`'s "Gamebryo 2.3 source drive not mounted" note is wrong — see TD3-12, the tree exists at `[local source path redacted]`, only the documented `/media/…` prefix is stale.)
 
 - **MEDIUM (8):**
   - `TD2-01` — eight `initialize_layouts` bodies / sixteen callers in the renderer; #6063 (landed today) fixed the in-flight-destroy premise for the shadow filter only, and **five sibling callers still destroy images a submitted command buffer may touch** (`init.rs:848,1223,1320,1526`, `resize.rs:1674`). Duplication with divergent bug-fix history; the bug itself belongs to the renderer/concurrency audits.
@@ -545,8 +545,8 @@ Notable: GPU-struct sizes are CLEAN (Vertex 104, GpuWaterParams 368, GpuCamera 3
 ### TD3-2026-10-19-12: Gamebryo 2.3 source path points at a mount that no longer exists
 - Severity: LOW · Effort: trivial (CLAUDE.md is user-owned) · Status: NEW
 - Locations: `CLAUDE.md:418`, `docs/legacy/key-files.md:4`, `docs/legacy/gamebryo-2.3-architecture.md:3`
-- Evidence: `/media/matias/Respaldo 2TB/...` does not exist (`/media/matias/` holds `Respaldo 4TB`, `ROMS`); the tree is at `/run/media/matias/Respaldo 2TB/Start-Game/Leaks/Gamebryo_2.3 SRC/Gamebryo_2.3/` (the user's memory notes the same move, 2026-04-19). Reference copies of v2.6/v3.2 are under `/mnt/data/src/reference/`.
-- Proposed fix: state the path as `/run/media/matias/Respaldo 2TB/...` (or "mount point varies; look under /run/media/$USER") in all three.
+- Evidence: `[local source path redacted]` does not exist (`/media/matias/` holds `Respaldo 4TB`, `ROMS`); the tree is at `[local source path redacted]` (the user's memory notes the same move, 2026-04-19). Reference copies of v2.6/v3.2 are under `/mnt/data/src/reference/`.
+- Proposed fix: state the path as `[local source path redacted]` (or "mount point varies; look under /run/media/$USER") in all three.
 
 ## Verified clean (checks that came up empty)
 - `_audit-validate.sh`: 0 STALE path refs in skills and docs/engine; no skill-symbol advisories (Dim 4 note: count 0).
@@ -628,7 +628,7 @@ Notable: GPU-struct sizes are CLEAN (Vertex 104, GpuWaterParams 368, GpuCamera 3
 - Struct sizes and counts re-measured in `audit-renderer`/`audit-safety`/`audit-ui`/`audit-exterior` (see TD4-06 list): all match.
 
 ## Unverifiable here
-- The Gamebryo 2.3 source path (`/media/matias/Respaldo 2TB/...`, in `CLAUDE.md`, `_audit-common.md`, `legacy-lookup/SKILL.md`, `legacy-specialist.md`) does not exist on this machine today (`/media/matias` holds only `Respaldo 4TB` and `ROMS`); header-count claims and `/legacy-lookup` cannot be checked. (Correction at merge: the tree exists at `/run/media/matias/Respaldo 2TB/…`; only the documented `/media/…` prefix is stale — see TD3-2026-10-19-12. The header-count claims are therefore checkable.)
+- The Gamebryo 2.3 source path (`[local source path redacted]`, in `CLAUDE.md`, `_audit-common.md`, `legacy-lookup/SKILL.md`, `legacy-specialist.md`) does not exist on this machine today (`/media/matias` holds only `Respaldo 4TB` and `ROMS`); header-count claims and `/legacy-lookup` cannot be checked. (Correction at merge: the tree exists at `[local source path redacted]`; only the documented `/media/…` prefix is stale — see TD3-2026-10-19-12. The header-count claims are therefore checkable.)
 - Corpus counts in the per-game skills (FNV/FO3/Oblivion/Starfield census figures) need game data and were not re-measured.
 
 

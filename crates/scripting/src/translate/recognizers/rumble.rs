@@ -175,11 +175,11 @@ mod tests {
             .query::<RumbleOnActivate>()
             .expect("RumbleOnActivate registered");
         let r = q.get(entity).expect("rumble component spawned");
-        assert_eq!(r.camera_intensity, 0.25);
-        assert_eq!(r.duration, 0.25);
+        assert_eq!(r.camera_intensity, 0.4);
+        assert_eq!(r.duration, 0.5);
         assert!(r.repeatable);
-        assert_eq!(r.shake_left, 0.25);
-        assert_eq!(r.shake_right, 0.25);
+        assert_eq!(r.shake_left, 0.3);
+        assert_eq!(r.shake_right, 0.6);
         assert_eq!(r.state, RumbleState::Active);
     }
 

@@ -1386,15 +1386,15 @@ Import Debug
 
     #[test]
     fn parse_full_rumble_on_activate_translation() {
-        // The R5 source script that motivated M30.2.
+        // A skeleton with the shape of the script that motivated M30.2.
         let src = "\
 ScriptName defaultRumbleOnActivate Extends ObjectReference
 
-Float Property cameraIntensity = 0.25 Auto
-Float Property duration = 0.25 Auto
+Float Property cameraIntensity = 0.4 Auto
+Float Property duration = 0.5 Auto
 Bool Property repeatable = True Auto
-Float Property shakeLeft = 0.25 Auto
-Float Property shakeRight = 0.25 Auto
+Float Property shakeLeft = 0.3 Auto
+Float Property shakeRight = 0.6 Auto
 
 Auto State active
   Event OnActivate(ObjectReference actronaut)

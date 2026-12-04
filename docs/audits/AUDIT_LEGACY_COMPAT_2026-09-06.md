@@ -28,7 +28,7 @@ forward.
 
 | Reference | Status |
 |---|---|
-| Gamebryo 2.3 source (`/media/matias/Respaldo 2TB/…/Gamebryo_2.3/`) | **UNMOUNTED** — not consulted. |
+| Gamebryo 2.3 source (`[local source path redacted]`) | **UNMOUNTED** — not consulted. |
 | `/mnt/data/src/reference/` (gamebryo-v26, gamebryo-v32, nifxml, havok-2007/2013, openmw, nifly, Champollion, …) | **Present** — available; consulted only where a finding needed it. |
 | Vanilla archives (Oblivion, FO3, FNV, Skyrim SE, FO4, Starfield) | **MOUNTED this run** (first time in three sweeps) — but **no corpus census was run**: only ~8 GB RAM was free against 29 GB total, and whole-ESM parsing in `byroredux-plugin` has killed this session three times before (`plugin_ignored_tests_oom`). Occupancy-dependent premises say so explicitly. |
 

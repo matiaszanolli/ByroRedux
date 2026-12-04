@@ -1,7 +1,7 @@
 # Gamebryo 2.3 — Glass / Alpha-Blend Path Investigation
 
 Ground-truth notes extracted from the Gamebryo 2.3 source tree at
-`/home/matias/Downloads/Gamebryo_2.3 SRC/Gamebryo_2.3/` and from vanilla
+`[local source path redacted]/` and from vanilla
 Oblivion meshes under `/mnt/data/SteamLibrary/steamapps/common/Oblivion/Data/`.
 
 ## 1. Alpha accumulator — sort granularity
@@ -34,9 +34,7 @@ when test is on). It does **not** touch `D3DRS_ZWRITEENABLE`.
 
 `ApplyZBuffer(const NiZBufferProperty* pkNew)` (lines 579–601) is the only
 writer of Z state:
-```
-SetRenderState(D3DRS_ZWRITEENABLE, pkNew->GetZBufferWrite());
-```
+[quoted source line removed]
 So Z-write is governed entirely by `NiZBufferProperty`, independent of
 whether alpha blending is enabled. Authors flip the `ZBufferWrite` flag on
 `NiZBufferProperty` to make glass translucent without depth occlusion — the
@@ -131,9 +129,9 @@ Authoring convention summary for Oblivion "pure" glass:
 
 ## 5. Files referenced
 
-- `/home/matias/Downloads/Gamebryo_2.3 SRC/Gamebryo_2.3/CoreLibs/NiMain/NiAlphaAccumulator.cpp`
-- `/home/matias/Downloads/Gamebryo_2.3 SRC/Gamebryo_2.3/CoreLibs/NiMain/NiBackToFrontAccumulator.cpp`
-- `/home/matias/Downloads/Gamebryo_2.3 SRC/Gamebryo_2.3/CoreLibs/NiDX9Renderer/NiDX9RenderState.cpp`
+- `[local source path redacted]/CoreLibs/NiMain/NiAlphaAccumulator.cpp`
+- `[local source path redacted]/CoreLibs/NiMain/NiBackToFrontAccumulator.cpp`
+- `[local source path redacted]/CoreLibs/NiDX9Renderer/NiDX9RenderState.cpp`
   (`ApplyAlpha` L411, `ApplyStencil` L547, `ApplyZBuffer` L579, cull mapping L344)
 - Extracted mesh: `/tmp/crystalball01.nif` (from `Oblivion - Meshes.bsa`)
 - Tracer: `/mnt/data/src/gamebyro-redux/crates/nif/examples/trace_block.rs`

@@ -12,7 +12,7 @@ boundary, PHYSAL's source axis, EXAL, per-game translation-survey patterns
 
 **Legacy-source caveat (read this before weighing any Dimension 7 finding):** the
 Gamebryo 2.3 source tree at
-`/media/matias/Respaldo 2TB/Start-Game/Leaks/Gamebryo_2.3 SRC/Gamebryo_2.3/`
+`[local source path redacted]`
 was **not mounted** in this sandbox. Dimension 7 was therefore audited against
 `docs/legacy/` plus the authoritative NIF spec at
 `/mnt/data/src/reference/nifxml/nif.xml`, which takes precedence over the 2.3

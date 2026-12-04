@@ -6,7 +6,7 @@
 
 This run is delta-scoped against the 2026-10-05 baseline. There are 116 commits in range.
 
-- **Legacy source.** The Gamebryo 2.3 drive is **not mounted** (`/media/matias/Respaldo 2TB/...` is absent). I used `/mnt/data/src/reference/gamebryo-v32/Include` and `gamebryo-v26/NiAnimation` instead. Those trees hold headers only, so no `.cpp` bodies were available.
+- **Legacy source.** The Gamebryo 2.3 drive is **not mounted** (`[local source path redacted]` is absent). I used `/mnt/data/src/reference/gamebryo-v32/Include` and `gamebryo-v26/NiAnimation` instead. Those trees hold headers only, so no `.cpp` bodies were available.
 - **External references** (fetched to scratch, read-only):
   - xEdit `wbDefinitions{TES4,FO3,FNV,TES5,FO4}.pas` (dev-4.1.6).
   - CommonLibSSE-NG `BGSStoryManager{NodeBase,QuestNode,BranchNode}.h`.

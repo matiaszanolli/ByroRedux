@@ -44,7 +44,7 @@ Two NIF eras share `Oblivion - Meshes.bsa`: the **retail body** (v20.0.0.4, `bsv
 ## Phase 2: Launch Dimension Agents (parallel)
 
 ### Dimension 1: NIF Version Handling & Corpus Integrity (v20.0.0.4 + the v10.x tail)
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 Routing: generic stream position / dispatch / version gating -> `/audit-nif`; collision translation -> `/audit-nifal`, `/audit-physics`. This dimension owns the Oblivion-only bands and the corpus.
 **Paths**: `crates/nif/src/header.rs`, `crates/nif/src/version.rs`, `crates/nif/src/stream.rs`, `crates/nif/src/lib.rs`, `crates/nif/src/blocks/` (controller/, properties.rs, legacy blocks), `crates/nif/tests/`
 **First step**: the Phase 1 corpus lane; `git log --since=<date> --format='%h %cs %s' -- crates/nif/src/header.rs crates/nif/src/blocks crates/nif/src/lib.rs`

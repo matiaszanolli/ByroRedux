@@ -187,12 +187,8 @@ also rows in the subsystem table above.
 
 ## Legacy reference
 
-- [Gamebryo 2.3 Architecture](../legacy/gamebryo-2.3-architecture.md) — directory structure, class hierarchy, compatibility mapping
-- [Key Source Files](../legacy/key-files.md) — paths to critical headers by subsystem
-- [API Deep Dive](../legacy/api-deep-dive.md) — `NiObject`, `NiAVObject`, `NiStream`, `NiProperty`, `NiTransform`
 - [Papyrus API Reference](../legacy/papyrus-api-reference.md) — what the script runtime needs to mirror
 - [Creation Engine UI](../legacy/creation-engine-ui.md) — Scaleform menu architecture
-- [Havok Constraint Layouts](../legacy/havok-constraint-layouts.md) — bhk* binary structures
 
 ## Quick Reference
 

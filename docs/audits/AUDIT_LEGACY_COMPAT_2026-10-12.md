@@ -6,7 +6,7 @@
 
 Delta-scoped against the 2026-10-08 baseline. 345 commits are in range (`00f580e09..5d31fd637`).
 
-- **Legacy source.** The Gamebryo 2.3 drive (`/media/matias/Respaldo 2TB/...`) is **not mounted**. I used `/mnt/data/src/reference/gamebryo-v26` and `gamebryo-v32` (headers only) and the repo's `docs/legacy/`.
+- **Legacy source.** The Gamebryo 2.3 drive (`[local source path redacted]`) is **not mounted**. I used `/mnt/data/src/reference/gamebryo-v26` and `gamebryo-v32` (headers only) and the repo's `docs/legacy/`.
 - **External references** (fetched to scratch, read-only): xEdit `wbDefinitions{TES4,FO3,FNV,TES5,FO4}.pas` at dev-4.1.6.
 - **Raw-data census.** One Python walker over `Oblivion.esm` ARMO and CLOT `BMDT` sub-records (`/tmp/audit/legacy-compat/scripts/obl_bmdt.py`).
 - **Tests run** (1.96 toolchain, repo `target/`):

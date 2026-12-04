@@ -29,7 +29,7 @@ Each audit delta-scopes itself (`_audit-common.md` § Delta-first scoping), so a
 | `nif-all-games` | NIF parser vs every corpus | `nif --game` each of fnv fo3 skyrim oblivion fo4 starfield |
 | `runtime-regression` | telemetry vs baselines | `runtime --game all` |
 
-`comprehensive` covers every owner in `_audit-owners.md`: renderer · performance · ecs · concurrency · safety · nif · nifal · esm · parsers · physics · character · gameplay · ai · exterior · ui · audio · speedtree · scripting · papyrus · save · tooling · mods · legacy-compat · tech-debt · the six per-game audits · regression. If an owner row names an audit missing from this list, add it here — `_audit-validate.sh` fails on owners that have no skill, and reading the map is the coverage check.
+`comprehensive` covers every owner in `_audit-owners.md`: renderer · performance · ecs · concurrency · safety · nif · nifal · esm · parsers · physics · character · gameplay · ai · exterior · ui · audio · speedtree · scripting · papyrus · save · tooling · mods · tech-debt · the six per-game audits · regression. If an owner row names an audit missing from this list, add it here — `_audit-validate.sh` fails on owners that have no skill, and reading the map is the coverage check.
 
 ## Neighbors (added by `--area` / `--changed`)
 
@@ -72,7 +72,6 @@ Each is just `--area` over these paths (neighbors apply):
 | `scripting-deep` / `speedtree-deep` | `crates/{scripting,pex,papyrus}/` / `crates/spt/` |
 | `streaming-deep` | `byroredux/src/streaming/` `byroredux/src/npc_spawn/` `byroredux/src/cell_loader/` |
 | `exterior-deep` / `gameplay-deep` / `ai-deep` / `parsers-deep` / `tooling-deep` / `mods-deep` | the new owners' `Paths:` lines |
-| `legacy-deep` | `legacy-compat` alone |
 
 ## Execution
 
