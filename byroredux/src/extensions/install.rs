@@ -529,28 +529,12 @@ impl ExtensionHost {
         if !event.is_valid() {
             return Err(unavailable("published event is invalid".to_owned()));
         }
-        let next_count = self
-            .pending_custom_events
-            .len()
-            .checked_add(1)
-            .ok_or_else(|| unavailable("pending custom event count overflow".to_owned()))?;
-        if next_count > MAX_PENDING_CUSTOM_EVENTS {
-            return Err(unavailable(format!(
-                "pending custom event limit of {MAX_PENDING_CUSTOM_EVENTS} exceeded"
-            )));
-        }
-        let next_bytes = self
-            .pending_custom_events
-            .iter()
-            .try_fold(event.payload.len(), |total, pending| {
-                total.checked_add(pending.payload.len())
-            })
-            .ok_or_else(|| unavailable("pending custom event byte count overflow".to_owned()))?;
-        if next_bytes > MAX_PENDING_CUSTOM_EVENT_BYTES {
-            return Err(unavailable(format!(
-                "pending custom event payload limit of {MAX_PENDING_CUSTOM_EVENT_BYTES} bytes exceeded"
-            )));
-        }
+        check_custom_event_room(
+            &self.pending_custom_events,
+            principal,
+            std::slice::from_ref(&event),
+        )
+        .map_err(unavailable)?;
         self.pending_custom_events.push(event);
         Ok(())
     }

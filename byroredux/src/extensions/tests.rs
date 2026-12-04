@@ -697,6 +697,14 @@ fn script_function_grants() -> CapabilitySet {
     grants
 }
 
+/// A deferred command as a delivery would have queued it.
+fn queued<C>(command: C) -> Queued<C> {
+    Queued {
+        principal: PrincipalId::new("org.example.queued").unwrap(),
+        command,
+    }
+}
+
 fn install_storage_package(host: &mut ExtensionHost, id: &str) {
     let manifest = storage_manifest(id);
     let mut artifacts = ExtensionArtifacts::new();
@@ -1298,7 +1306,7 @@ fn invalid_legacy_registration_rejects_its_entire_callback_batch() {
 }
 
 #[test]
-fn custom_event_queue_overflow_rejects_the_entire_deferred_batch() {
+fn a_full_queue_drops_the_whole_batch_without_quarantine() {
     let mut host = host_with_package("org.example.atomic");
     let principal = PrincipalId::new("org.example.atomic").unwrap();
     let event = EventId::new("mod.org.example.atomic.event.ready").unwrap();
@@ -1342,10 +1350,81 @@ fn custom_event_queue_overflow_rejects_the_entire_deferred_batch() {
         .is_none());
     assert_eq!(stats.commands_applied, 0);
     assert_eq!(stats.faults, 1);
-    assert!(matches!(
+    // #7633 — a full queue is back-pressure, not a fault in the package.
+    assert_eq!(
         host.components[0].instance.status(),
-        InstanceStatus::Quarantined(_)
-    ));
+        &InstanceStatus::Active
+    );
+}
+
+/// #7633 — each package has its own queue limits, so one package filling a
+/// queue neither rejects nor quarantines another.
+#[test]
+fn one_packages_full_queues_leave_another_package_room() {
+    let mut host = host_with_package("org.example.noisy");
+    install_storage_package(&mut host, "org.example.quiet");
+    let noisy = PrincipalId::new("org.example.noisy").unwrap();
+    let quiet = PrincipalId::new("org.example.quiet").unwrap();
+    let flood = EventId::new("mod.org.example.noisy.event.ready").unwrap();
+    let event = EventId::new("mod.org.example.quiet.event.ready").unwrap();
+    let entity = EntityRef::new(1, 99).unwrap();
+    host.pending_custom_events = (0..MAX_PENDING_CUSTOM_EVENTS)
+        .map(|_| CustomEvent {
+            event: flood.clone(),
+            sender: noisy.clone(),
+            payload: Vec::new(),
+        })
+        .collect();
+    host.pending_package_evaluations = (0..MAX_PENDING_PACKAGE_EVALUATIONS)
+        .map(|_| Queued {
+            principal: noisy.clone(),
+            command: EvaluatePackageCommand::new(entity),
+        })
+        .collect();
+
+    let index = host
+        .components
+        .iter()
+        .position(|hosted| hosted.instance.principal().id() == &quiet)
+        .unwrap();
+    let mut stats = ExtensionDispatchStats::default();
+    apply_delivery_result(
+        &mut host.components[index],
+        Ok(vec![
+            HostCommand::PublishEvent(
+                byroredux_sdk::event::PublishEventCommand::new(event.clone(), Vec::new()).unwrap(),
+            ),
+            HostCommand::EvaluatePackage(EvaluatePackageCommand::new(entity)),
+        ]),
+        LifecyclePhase::Activate,
+        &quiet,
+        delivery_commit_context!(host, stats),
+    );
+    host.enqueue_published_event(
+        &quiet,
+        byroredux_sdk::event::PublishEventCommand::new(event, Vec::new()).unwrap(),
+        "SendModEvent",
+    )
+    .unwrap();
+
+    assert_eq!(stats.faults, 0);
+    assert_eq!(stats.commands_applied, 2);
+    assert_eq!(
+        host.pending_custom_events.len(),
+        MAX_PENDING_CUSTOM_EVENTS + 2
+    );
+    assert_eq!(
+        host.pending_package_evaluations.len(),
+        MAX_PENDING_PACKAGE_EVALUATIONS + 1
+    );
+    // The package that filled its own queue is the one refused.
+    assert!(host
+        .enqueue_published_event(
+            &noisy,
+            byroredux_sdk::event::PublishEventCommand::new(flood, Vec::new()).unwrap(),
+            "SendModEvent",
+        )
+        .is_err());
 }
 
 #[test]
@@ -3669,7 +3748,7 @@ fn actor_value_projection_and_deferred_apply_use_portable_avif_identity_atomical
     let mut host =
         ExtensionHost::new(SandboxConfig::default(), ComponentStoreLimits::default()).unwrap();
     let handle = host.bind_entity(actor, None).unwrap();
-    host.pending_actor_value_writes.push(
+    host.pending_actor_value_writes.push(queued(
         ActorValueCommand::new(
             handle,
             actor_value,
@@ -3677,7 +3756,7 @@ fn actor_value_projection_and_deferred_apply_use_portable_avif_identity_atomical
             5.0,
         )
         .unwrap(),
-    );
+    ));
     apply_pending_actor_value_writes(&world, &mut host);
     assert_eq!(
         world
@@ -3689,10 +3768,10 @@ fn actor_value_projection_and_deferred_apply_use_portable_avif_identity_atomical
         105.0
     );
 
-    host.pending_actor_value_writes.push(
+    host.pending_actor_value_writes.push(queued(
         ActorValueCommand::new(handle, actor_value, ActorValueOperation::SetBase, 200.0).unwrap(),
-    );
-    host.pending_actor_value_writes.push(
+    ));
+    host.pending_actor_value_writes.push(queued(
         ActorValueCommand::new(
             handle,
             FormRef::new([99; 16], 1),
@@ -3700,7 +3779,7 @@ fn actor_value_projection_and_deferred_apply_use_portable_avif_identity_atomical
             1.0,
         )
         .unwrap(),
-    );
+    ));
     apply_pending_actor_value_writes(&world, &mut host);
     assert_eq!(
         world
@@ -3770,9 +3849,9 @@ fn sdk_set_base_on_player_derived_pool_routes_into_the_override_layer() {
     let mut host =
         ExtensionHost::new(SandboxConfig::default(), ComponentStoreLimits::default()).unwrap();
     let handle = host.bind_entity(player, None).unwrap();
-    host.pending_actor_value_writes.push(
+    host.pending_actor_value_writes.push(queued(
         ActorValueCommand::new(handle, health_ref, ActorValueOperation::SetBase, 500.0).unwrap(),
-    );
+    ));
     apply_pending_actor_value_writes(&world, &mut host);
 
     // The SDK read the mutated state back through the same composition
@@ -3876,8 +3955,9 @@ fn deferred_actor_value_batch_that_zeroes_health_kills_the_actor() {
         (corpse, HEALTH, ActorValueOperation::Damage, 60.0),
     ] {
         let handle = host.bind_entity(entity, None).unwrap();
-        host.pending_actor_value_writes
-            .push(ActorValueCommand::new(handle, form(avif), operation, value).unwrap());
+        host.pending_actor_value_writes.push(queued(
+            ActorValueCommand::new(handle, form(avif), operation, value).unwrap(),
+        ));
     }
     apply_pending_actor_value_writes(&world, &mut host);
 
@@ -4148,7 +4228,7 @@ fn package_projection_unifies_ambient_and_scene_state_and_defers_reevaluation() 
         ExtensionHost::new(SandboxConfig::default(), ComponentStoreLimits::default()).unwrap();
     let handle = host.bind_entity(actor, None).unwrap();
     host.pending_package_evaluations
-        .push(EvaluatePackageCommand::new(handle));
+        .push(queued(EvaluatePackageCommand::new(handle)));
     apply_pending_world_commands(&world, &mut host);
     assert!(world.has::<byroredux_scripting::EvaluatePackageRequest>(actor));
 }
@@ -4195,7 +4275,7 @@ fn animation_projection_and_command_share_the_authored_idle_runtime() {
     let handle = host.bind_entity(actor, None).unwrap();
     let replacement = FormRef::new(PluginId::from_filename("Skyrim.esm").0.to_be_bytes(), 0x55);
     host.pending_animation_commands
-        .push(PlayIdleCommand::new(handle, replacement));
+        .push(queued(PlayIdleCommand::new(handle, replacement)));
     apply_pending_world_commands(&world, &mut host);
     let state = world
         .get::<byroredux_scripting::ActorCinematicState>(actor)
@@ -4234,17 +4314,19 @@ fn reputation_projection_and_writes_share_canonical_actor_state() {
     let mut host =
         ExtensionHost::new(SandboxConfig::default(), ComponentStoreLimits::default()).unwrap();
     let handle = host.bind_entity(actor, None).unwrap();
-    host.pending_reputation_writes
-        .push(ReputationCommand::new(handle, repu, ReputationOperation::AddInfamy, 3).unwrap());
+    host.pending_reputation_writes.push(queued(
+        ReputationCommand::new(handle, repu, ReputationOperation::AddInfamy, 3).unwrap(),
+    ));
     apply_pending_world_commands(&world, &mut host);
     let state = world.get::<FactionReputation>(actor).unwrap();
     assert_eq!(state.fame(0x44), 12);
     assert_eq!(state.infamy(0x44), 7);
     drop(state);
 
-    host.pending_reputation_writes
-        .push(ReputationCommand::new(handle, repu, ReputationOperation::AddFame, 9).unwrap());
-    host.pending_reputation_writes.push(
+    host.pending_reputation_writes.push(queued(
+        ReputationCommand::new(handle, repu, ReputationOperation::AddFame, 9).unwrap(),
+    ));
+    host.pending_reputation_writes.push(queued(
         ReputationCommand::new(
             handle,
             FormRef::new([99; 16], 1),
@@ -4252,7 +4334,7 @@ fn reputation_projection_and_writes_share_canonical_actor_state() {
             1,
         )
         .unwrap(),
-    );
+    ));
     apply_pending_world_commands(&world, &mut host);
     let state = world.get::<FactionReputation>(actor).unwrap();
     assert_eq!(state.fame(0x44), 12, "an unresolved REPU rejects the batch");
@@ -4273,7 +4355,7 @@ fn update_dispatch_flushes_world_commands_left_by_any_callback_phase() {
         ExtensionHost::new(SandboxConfig::default(), ComponentStoreLimits::default()).unwrap();
     let handle = host.bind_entity(actor, None).unwrap();
     host.pending_package_evaluations
-        .push(EvaluatePackageCommand::new(handle));
+        .push(queued(EvaluatePackageCommand::new(handle)));
     world.insert_resource(ExtensionHostSlot::from_host(host));
 
     extension_update_dispatch_system(&world, 0.016);
@@ -4525,12 +4607,12 @@ fn deferred_extension_setting_writes_commit_through_native_registry() {
             false,
         ))
         .unwrap();
-    host.lock().unwrap().pending_setting_writes.push(
+    host.lock().unwrap().pending_setting_writes.push(queued(
         byroredux_sdk::settings::SettingWriteCommand {
             key: "ext.org.example.settings.enabled".to_owned(),
             value: SdkSettingValue::Boolean(true),
         },
-    );
+    ));
     let mut world = World::new();
     world.insert_resource(settings);
     world.insert_resource(slot);

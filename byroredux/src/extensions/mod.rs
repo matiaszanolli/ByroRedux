@@ -180,7 +180,8 @@ pub(in crate::extensions) use capture::{
 pub(crate) use capture::{RawActivation, RawCellLoad, RawEquipmentChange, RawHit};
 pub(crate) use commands::animation_event;
 pub(in crate::extensions) use commands::{
-    apply_delivery_result, apply_pending_world_commands, drain_logs, enter_guest,
+    apply_delivery_result, apply_pending_world_commands, check_custom_event_room, drain_logs,
+    enter_guest, Queued,
 };
 pub(crate) use install::load_requested_extensions;
 pub(crate) use persist::{
@@ -210,6 +211,8 @@ pub(crate) use systems::ui_menu_snapshot;
 const EXTENSION_STATE_RESOURCE: &str = "ByroExtensionState";
 const MAX_PERSISTED_EXTENSION_ROWS: usize = 262_144;
 const MAX_PENDING_SESSION_EVENTS: usize = 64;
+// The deferred-command limits below are per package (#7633); `host.wit`
+// states them to guests.
 const MAX_PENDING_CUSTOM_EVENTS: usize = 256;
 const MAX_PENDING_CUSTOM_EVENT_BYTES: usize = 1024 * 1024;
 const MAX_PENDING_SETTING_WRITES: usize = 256;
@@ -451,11 +454,11 @@ pub(crate) struct ExtensionHost {
     legacy_mod_event_builders: BTreeMap<PrincipalId, LegacySkseModEventBuilders>,
     retained_legacy_containers: Vec<PersistedLegacyContainers>,
     pending_custom_events: Vec<CustomEvent>,
-    pending_setting_writes: Vec<byroredux_sdk::settings::SettingWriteCommand>,
-    pending_actor_value_writes: Vec<ActorValueCommand>,
-    pending_package_evaluations: Vec<EvaluatePackageCommand>,
-    pending_animation_commands: Vec<PlayIdleCommand>,
-    pending_reputation_writes: Vec<ReputationCommand>,
+    pending_setting_writes: Vec<Queued<byroredux_sdk::settings::SettingWriteCommand>>,
+    pending_actor_value_writes: Vec<Queued<ActorValueCommand>>,
+    pending_package_evaluations: Vec<Queued<EvaluatePackageCommand>>,
+    pending_animation_commands: Vec<Queued<PlayIdleCommand>>,
+    pending_reputation_writes: Vec<Queued<ReputationCommand>>,
     content_catalog: Arc<ContentCatalog>,
     faction_relationships: Arc<FactionRelationshipCatalog>,
     engine_settings: Arc<SettingsSnapshot>,

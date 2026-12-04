@@ -34,6 +34,13 @@ interface context {
 /// the exact index in the full manifest subscription list for declared
 /// channels. A runtime-only registration receives a host-assigned index
 /// after that list, valid for the lifetime of the registration.
+///
+/// Deferred commands wait in per-package queues until the engine drains them:
+/// up to 256 custom events carrying 1 MiB of payload, and up to 256 each of
+/// setting, actor-value, package-reevaluation, animation and reputation
+/// commands. A callback whose batch would overflow its own package's queue has
+/// the whole batch dropped (state and storage writes included) and reported;
+/// the component stays active.
 interface events {
     use state.{form-ref};
 

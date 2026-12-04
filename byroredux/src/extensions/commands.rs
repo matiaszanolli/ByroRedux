@@ -13,7 +13,7 @@ impl ExtensionHost {
         let commands = std::mem::take(&mut self.pending_actor_value_writes);
         commands
             .into_iter()
-            .map(|command| {
+            .map(|Queued { command, .. }| {
                 let entity = self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "actor-value command targeted stale entity {:?}",
@@ -34,7 +34,7 @@ impl ExtensionHost {
         let commands = std::mem::take(&mut self.pending_package_evaluations);
         commands
             .into_iter()
-            .map(|command| {
+            .map(|Queued { command, .. }| {
                 self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "package reevaluation targeted stale entity {:?}",
@@ -49,7 +49,7 @@ impl ExtensionHost {
         let commands = std::mem::take(&mut self.pending_animation_commands);
         commands
             .into_iter()
-            .map(|command| {
+            .map(|Queued { command, .. }| {
                 let entity = self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "animation command targeted stale entity {:?}",
@@ -68,7 +68,7 @@ impl ExtensionHost {
         let commands = std::mem::take(&mut self.pending_reputation_writes);
         commands
             .into_iter()
-            .map(|command| {
+            .map(|Queued { command, .. }| {
                 let entity = self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "reputation command targeted stale entity {:?}",
@@ -108,16 +108,82 @@ struct ResolvedReputationWrite {
     points: u16,
 }
 
+/// A deferred command and the package that queued it. Every queue limit is
+/// counted per package (#7633): a host-wide count let one package's traffic
+/// (or a legacy script's `SendModEvent`) reject another package's batch.
+#[derive(Clone, Debug)]
+pub(super) struct Queued<C> {
+    pub(super) principal: PrincipalId,
+    pub(super) command: C,
+}
+
+/// Whether `principal` may add `adding` more commands to `queue`.
+fn check_queue_room<C>(
+    queue: &[Queued<C>],
+    principal: &PrincipalId,
+    adding: usize,
+    limit: usize,
+    what: &str,
+) -> Result<(), String> {
+    let queued = queue
+        .iter()
+        .filter(|entry| &entry.principal == principal)
+        .count();
+    if queued.saturating_add(adding) > limit {
+        return Err(format!(
+            "pending {what} limit of {limit} per package exceeded"
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `sender` may add `adding` to the pending custom events, by both
+/// count and payload bytes.
+pub(super) fn check_custom_event_room(
+    queue: &[CustomEvent],
+    sender: &PrincipalId,
+    adding: &[CustomEvent],
+) -> Result<(), String> {
+    let (count, bytes) = queue
+        .iter()
+        .filter(|event| &event.sender == sender)
+        .chain(adding)
+        .fold((0usize, 0usize), |(count, bytes), event| {
+            (count + 1, bytes.saturating_add(event.payload.len()))
+        });
+    if count > MAX_PENDING_CUSTOM_EVENTS {
+        return Err(format!(
+            "pending custom event limit of {MAX_PENDING_CUSTOM_EVENTS} per package exceeded"
+        ));
+    }
+    if bytes > MAX_PENDING_CUSTOM_EVENT_BYTES {
+        return Err(format!(
+            "pending custom event payload limit of {MAX_PENDING_CUSTOM_EVENT_BYTES} bytes per package exceeded"
+        ));
+    }
+    Ok(())
+}
+
+/// Why a returned command batch did not commit.
+enum BatchRejection {
+    /// The package's own queue is full. The batch is dropped and reported, and
+    /// the component stays active: a later delivery can succeed.
+    QueueFull(String),
+    /// The batch itself is wrong. The component is quarantined.
+    Invalid(String),
+}
+
 pub(super) struct DeliveryCommitContext<'a> {
     pub(super) state: &'a mut ExtensionComponentStore,
     pub(super) principal_storage: &'a mut PrincipalStorageStore,
     pub(super) legacy_containers: &'a mut BTreeMap<PrincipalId, LegacyContainerRegistry>,
     pub(super) pending_custom_events: &'a mut Vec<CustomEvent>,
-    pub(super) pending_setting_writes: &'a mut Vec<byroredux_sdk::settings::SettingWriteCommand>,
-    pub(super) pending_actor_value_writes: &'a mut Vec<ActorValueCommand>,
-    pub(super) pending_package_evaluations: &'a mut Vec<EvaluatePackageCommand>,
-    pub(super) pending_animation_commands: &'a mut Vec<PlayIdleCommand>,
-    pub(super) pending_reputation_writes: &'a mut Vec<ReputationCommand>,
+    pub(super) pending_setting_writes:
+        &'a mut Vec<Queued<byroredux_sdk::settings::SettingWriteCommand>>,
+    pub(super) pending_actor_value_writes: &'a mut Vec<Queued<ActorValueCommand>>,
+    pub(super) pending_package_evaluations: &'a mut Vec<Queued<EvaluatePackageCommand>>,
+    pub(super) pending_animation_commands: &'a mut Vec<Queued<PlayIdleCommand>>,
+    pub(super) pending_reputation_writes: &'a mut Vec<Queued<ReputationCommand>>,
     pub(super) diagnostics: &'a mut Vec<ExtensionDiagnostic>,
     pub(super) stats: &'a mut ExtensionDispatchStats,
 }
@@ -277,98 +343,94 @@ pub(super) fn apply_delivery_result(
                 .ok_or_else(|| "custom event payload is invalid or exceeds its bound".to_owned())
         })
         .collect::<Result<Vec<_>, _>>();
-    let apply_result = staged_subscriptions.and(staged_events).and_then(|staged_events| {
-        let owned_setting_prefix = format!("ext.{principal}.");
-        if setting_writes
-            .iter()
-            .any(|command| !command.key.starts_with(&owned_setting_prefix))
-        {
-            return Err("setting write escaped its principal namespace".to_owned());
-        }
-        let next_setting_count = pending_setting_writes
-            .len()
-            .checked_add(setting_writes.len())
-            .ok_or_else(|| "pending setting write count overflow".to_owned())?;
-        if next_setting_count > MAX_PENDING_SETTING_WRITES {
-            return Err(format!(
-                "pending setting write limit of {MAX_PENDING_SETTING_WRITES} exceeded"
-            ));
-        }
-        let next_actor_value_count = pending_actor_value_writes
-            .len()
-            .checked_add(actor_value_writes.len())
-            .ok_or_else(|| "pending actor-value write count overflow".to_owned())?;
-        if next_actor_value_count > MAX_PENDING_ACTOR_VALUE_WRITES {
-            return Err(format!(
-                "pending actor-value write limit of {MAX_PENDING_ACTOR_VALUE_WRITES} exceeded"
-            ));
-        }
-        let next_package_evaluation_count = pending_package_evaluations
-            .len()
-            .checked_add(package_evaluations.len())
-            .ok_or_else(|| "pending package reevaluation count overflow".to_owned())?;
-        if next_package_evaluation_count > MAX_PENDING_PACKAGE_EVALUATIONS {
-            return Err(format!(
-                "pending package reevaluation limit of {MAX_PENDING_PACKAGE_EVALUATIONS} exceeded"
-            ));
-        }
-        let next_animation_command_count = pending_animation_commands
-            .len()
-            .checked_add(animation_commands.len())
-            .ok_or_else(|| "pending animation command count overflow".to_owned())?;
-        if next_animation_command_count > MAX_PENDING_ANIMATION_COMMANDS {
-            return Err(format!(
-                "pending animation command limit of {MAX_PENDING_ANIMATION_COMMANDS} exceeded"
-            ));
-        }
-        let next_reputation_write_count = pending_reputation_writes
-            .len()
-            .checked_add(reputation_writes.len())
-            .ok_or_else(|| "pending reputation write count overflow".to_owned())?;
-        if next_reputation_write_count > MAX_PENDING_REPUTATION_WRITES {
-            return Err(format!(
-                "pending reputation write limit of {MAX_PENDING_REPUTATION_WRITES} exceeded"
-            ));
-        }
-        let next_event_count = pending_custom_events
-            .len()
-            .checked_add(staged_events.len())
-            .ok_or_else(|| "pending custom event count overflow".to_owned())?;
-        if next_event_count > MAX_PENDING_CUSTOM_EVENTS {
-            return Err(format!(
-                "pending custom event limit of {MAX_PENDING_CUSTOM_EVENTS} exceeded"
-            ));
-        }
-        let next_payload_bytes = pending_custom_events
-            .iter()
-            .chain(&staged_events)
-            .try_fold(0usize, |total, event| total.checked_add(event.payload.len()))
-            .ok_or_else(|| "pending custom event byte count overflow".to_owned())?;
-        if next_payload_bytes > MAX_PENDING_CUSTOM_EVENT_BYTES {
-            return Err(format!(
-                "pending custom event payload limit of {MAX_PENDING_CUSTOM_EVENT_BYTES} bytes exceeded"
-            ));
-        }
-        staged_state
-            .apply_batch(principal, &component_commands)
-            .map_err(|error| error.to_string())
-        .and_then(|()| {
-            if storage_commands.is_empty() {
-                Ok(())
-            } else {
+    let validated = staged_subscriptions
+        .and(staged_events)
+        .and_then(|staged_events| {
+            let owned_setting_prefix = format!("ext.{principal}.");
+            if setting_writes
+                .iter()
+                .any(|command| !command.key.starts_with(&owned_setting_prefix))
+            {
+                return Err("setting write escaped its principal namespace".to_owned());
+            }
+            staged_state
+                .apply_batch(principal, &component_commands)
+                .map_err(|error| error.to_string())?;
+            if !storage_commands.is_empty() {
                 staged_storage
                     .apply_batch(principal, &storage_commands)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| error.to_string())?;
             }
-        })?;
-        Ok(staged_events)
-    });
+            Ok(staged_events)
+        });
+    // Validity first, room second: a batch that is wrong is a fault whether
+    // or not it would also have fitted.
+    let apply_result = validated
+        .map_err(BatchRejection::Invalid)
+        .and_then(|staged_events| {
+            check_queue_room(
+                pending_setting_writes,
+                principal,
+                setting_writes.len(),
+                MAX_PENDING_SETTING_WRITES,
+                "setting write",
+            )
+            .and_then(|()| {
+                check_queue_room(
+                    pending_actor_value_writes,
+                    principal,
+                    actor_value_writes.len(),
+                    MAX_PENDING_ACTOR_VALUE_WRITES,
+                    "actor-value write",
+                )
+            })
+            .and_then(|()| {
+                check_queue_room(
+                    pending_package_evaluations,
+                    principal,
+                    package_evaluations.len(),
+                    MAX_PENDING_PACKAGE_EVALUATIONS,
+                    "package reevaluation",
+                )
+            })
+            .and_then(|()| {
+                check_queue_room(
+                    pending_animation_commands,
+                    principal,
+                    animation_commands.len(),
+                    MAX_PENDING_ANIMATION_COMMANDS,
+                    "animation command",
+                )
+            })
+            .and_then(|()| {
+                check_queue_room(
+                    pending_reputation_writes,
+                    principal,
+                    reputation_writes.len(),
+                    MAX_PENDING_REPUTATION_WRITES,
+                    "reputation write",
+                )
+            })
+            .and_then(|()| {
+                check_custom_event_room(pending_custom_events, principal, &staged_events)
+            })
+            .map_err(BatchRejection::QueueFull)?;
+            Ok(staged_events)
+        });
     match apply_result {
-        Err(error) => {
-            let message = format!("deferred command batch rejected: {error}");
-            hosted
-                .instance
-                .reject_deferred_commands(phase, message.clone());
+        Err(rejection) => {
+            let message = match rejection {
+                BatchRejection::QueueFull(error) => {
+                    format!("deferred command batch dropped: {error}")
+                }
+                BatchRejection::Invalid(error) => {
+                    let message = format!("deferred command batch rejected: {error}");
+                    hosted
+                        .instance
+                        .reject_deferred_commands(phase, message.clone());
+                    message
+                }
+            };
             diagnostics.push(ExtensionDiagnostic::Fault {
                 extension: hosted.extension.clone(),
                 component: hosted.component.clone(),
@@ -385,14 +447,21 @@ pub(super) fn apply_delivery_result(
                 .instance
                 .apply_legacy_mod_event_subscription_commands(&legacy_event_subscriptions);
             pending_custom_events.extend(staged_events);
-            pending_setting_writes.extend(setting_writes);
-            pending_actor_value_writes.extend(actor_value_writes);
-            pending_package_evaluations.extend(package_evaluations);
-            pending_animation_commands.extend(animation_commands);
-            pending_reputation_writes.extend(reputation_writes);
+            enqueue(pending_setting_writes, principal, setting_writes);
+            enqueue(pending_actor_value_writes, principal, actor_value_writes);
+            enqueue(pending_package_evaluations, principal, package_evaluations);
+            enqueue(pending_animation_commands, principal, animation_commands);
+            enqueue(pending_reputation_writes, principal, reputation_writes);
             stats.commands_applied += command_count;
         }
     }
+}
+
+fn enqueue<C>(queue: &mut Vec<Queued<C>>, principal: &PrincipalId, commands: Vec<C>) {
+    queue.extend(commands.into_iter().map(|command| Queued {
+        principal: principal.clone(),
+        command,
+    }));
 }
 
 pub(crate) fn animation_event(

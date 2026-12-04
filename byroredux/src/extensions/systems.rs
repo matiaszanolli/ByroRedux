@@ -453,7 +453,7 @@ pub(crate) fn extension_setting_write_apply_system(world: &World, _dt: f32) {
     let mut staged = world
         .resource::<byroredux_core::settings::SettingsRegistry>()
         .clone();
-    for write in &writes {
+    for Queued { command: write, .. } in &writes {
         let value = match &write.value {
             SdkSettingValue::Boolean(value) => byroredux_core::settings::SettingValue::Bool(*value),
             SdkSettingValue::Number(value) => {
