@@ -361,6 +361,17 @@ pub enum ConditionFunction {
     /// not a form, so the load-order remap leaves it; `param_2` is a form for the queries that name one. Reads
     /// [`crate::vats_context::VatsActionContext`], 0 without one.
     GetVATSValue,
+    /// `GetVATSRightAreaFree → f32` (#7725): how far the camera can move out from the VATS target's right side
+    /// before something solid stops it. FO3 / FNV index **518**; Skyrim and later put other functions on 518-521,
+    /// so [`ConditionFunction::from_index_in`] leaves these `Unknown` there. Reads
+    /// [`crate::vats_context::VatsActionContext`], 0 without one. Camera paths only.
+    GetVATSRightAreaFree,
+    /// The left side's [`Self::GetVATSRightAreaFree`]. FO3 / FNV index **519**.
+    GetVATSLeftAreaFree,
+    /// The back's [`Self::GetVATSRightAreaFree`]. FO3 / FNV index **520**.
+    GetVATSBackAreaFree,
+    /// The front's [`Self::GetVATSRightAreaFree`]. FO3 / FNV index **521**.
+    GetVATSFrontAreaFree,
     /// `IsInList(form_list) → f32` (#6460): 1.0 when the Run-On actor's base is in `param_1`. FO3 /
     /// FNV index **372**; the ObScript getter's body.
     IsInList,
@@ -631,6 +642,10 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::IsWeaponSkillType, indices: &[109], name: "IsWeaponSkillType", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsInList, indices: &[372], name: "IsInList", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSValue, indices: &[408], name: "GetVATSValue", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSRightAreaFree, indices: &[518], name: "GetVATSRightAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSLeftAreaFree, indices: &[519], name: "GetVATSLeftAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSBackAreaFree, indices: &[520], name: "GetVATSBackAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSFrontAreaFree, indices: &[521], name: "GetVATSFrontAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetLocked, indices: &[5], name: "GetLocked", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetCurrentTime, indices: &[18], name: "GetCurrentTime", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetInSameCell, indices: &[32], name: "GetInSameCell", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
@@ -799,9 +814,15 @@ impl ConditionFunction {
     }
 
     /// [`Self::from_index`] for the loaded game: Oblivion's own meanings of
-    /// shared numbers ([`OBLIVION_DIALECT`]) win there; every other game, and
-    /// every other index, resolves as `from_index` does.
+    /// shared numbers ([`OBLIVION_DIALECT`]) win there, and FO3 / FNV's VATS
+    /// area checks are `Unknown` in every other game; otherwise resolves as
+    /// `from_index` does.
     pub fn from_index_in(game: Option<GameKind>, index: u32) -> Self {
+        // xEdit: 518-521 are the area checks on FO3 / FNV; TES5 and later have `GetVATSFrontAreaFree`,
+        // `GetLockIsBroken`, `IsPS3`, `IsWin32` there. No camera selection reads them for those games.
+        if (518..=521).contains(&index) && game.is_some_and(|game| game != GameKind::Fallout3NV) {
+            return Self::Unknown(index);
+        }
         if game == Some(GameKind::Oblivion)
             && let Some(&(_, function)) = OBLIVION_DIALECT.iter().find(|(dialect, _)| *dialect == index) {
                 return function;
@@ -817,7 +838,7 @@ impl ConditionFunction {
 
     /// Every known (non-[`Unknown`](Self::Unknown)) function — the catalog the
     /// debug console enumerates and resolves names against.
-    pub const CATALOG: [ConditionFunction; 109] = [
+    pub const CATALOG: [ConditionFunction; 113] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -890,6 +911,10 @@ impl ConditionFunction {
         Self::IsWeaponSkillType,
         Self::IsInList,
         Self::GetVATSValue,
+        Self::GetVATSRightAreaFree,
+        Self::GetVATSLeftAreaFree,
+        Self::GetVATSBackAreaFree,
+        Self::GetVATSFrontAreaFree,
         Self::GetLocked,
         Self::GetCurrentTime,
         Self::GetInSameCell,
@@ -1109,6 +1134,10 @@ mod tests {
         for function in ConditionFunction::CATALOG {
             match function {
                 ConditionFunction::GetVATSValue |
+                ConditionFunction::GetVATSRightAreaFree |
+                ConditionFunction::GetVATSLeftAreaFree |
+                ConditionFunction::GetVATSBackAreaFree |
+                ConditionFunction::GetVATSFrontAreaFree |
                 ConditionFunction::GetActorValue |
                 ConditionFunction::GetQuestRunning |
                 ConditionFunction::GetGlobalValue |
@@ -1278,6 +1307,14 @@ mod tests {
         // GetIsVoiceType's 427 (FO3/FNV, #5750).
         // The dialect functions have no index of their own.
         assert_eq!(seen.len(), ConditionFunction::CATALOG.len() + 2 - OBLIVION_DIALECT.len());
+
+        // #7725 - the VATS area checks are FO3 / FNV's numbers.
+        for index in 518..=521 {
+            assert_ne!(ConditionFunction::from_index_in(Some(GameKind::Fallout3NV), index), ConditionFunction::Unknown(index));
+            for other in [GameKind::Oblivion, GameKind::Skyrim, GameKind::Fallout4, GameKind::Starfield] {
+                assert_eq!(ConditionFunction::from_index_in(Some(other), index), ConditionFunction::Unknown(index));
+            }
+        }
 
         // The dialect resolves for Oblivion only, never shadows a catalogued
         // index, and every dialect function has a row.

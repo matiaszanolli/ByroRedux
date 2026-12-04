@@ -195,6 +195,14 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             // conditions read against it.
             .writes_resource::<byroredux_scripting::vats_context::VatsActionContext>()
             .reads::<GlobalTransform>()
+            // #7725 — the area checks: the target's centre bone, and the rays around it.
+            .reads::<crate::components::AnimationTarget>()
+            .reads_resource::<byroredux_core::string::StringPool>()
+            .writes_resource::<crate::components::SubtreeCache>()
+            .reads::<byroredux_core::ecs::components::Name>()
+            .reads::<byroredux_core::ecs::components::Children>()
+            .reads_resource::<byroredux_physics::PhysicsWorld>()
+            .reads::<byroredux_physics::RapierHandles>()
             .writes::<byroredux_scripting::HitEvent>()
             .writes::<byroredux_scripting::HitShots>()
             .writes::<byroredux_scripting::HitParts>(),

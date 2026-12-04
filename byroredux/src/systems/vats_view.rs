@@ -23,7 +23,7 @@ use crate::components::{
 /// The skeleton node a shot treats as an actor's centre. The GECK *CameraShot* page says "the center of the actor
 /// instead (Bip01)"; as posed here `Bip01`, the accumulation root, rests on the ground, so the centre is the hips:
 /// `Bip01 Pelvis`, which is at hip height on the human and the creature rigs alike.
-const CENTER_BONE: &str = "Bip01 Pelvis";
+pub(crate) const CENTER_BONE: &str = "Bip01 Pelvis";
 /// The node the attacker's camera hangs from when "Don't Follow Bone" is unset.
 const WEAPON_BONE: &str = "Weapon";
 
@@ -62,7 +62,7 @@ pub(crate) fn load_camera_model(world: &World, path: String, extract: impl FnOnc
 }
 
 /// An actor's `bone` in the world, else the actor's own position.
-fn actor_point(world: &World, actor: EntityId, bone: &str) -> Option<Vec3> {
+pub(crate) fn actor_point(world: &World, actor: EntityId, bone: &str) -> Option<Vec3> {
     let node = super::combat_anim::read_skeleton_root(world, actor).and_then(|root| {
         let name = world.try_resource::<StringPool>()?.get(bone)?;
         super::animation::subtree_cache(world, Some(root))?.map.get(&root)?.get(&name).copied()

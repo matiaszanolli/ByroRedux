@@ -103,6 +103,31 @@ critical-hit system (VATS-AP-005), no hit damages a limb's condition
 (VATS-LIMB-004) and none severs or explodes a part (VATS-NG-005). *Is Stranger*
 and *Is Paralyzing Palm* answer 0 as well.
 
+**Path selection (VATS-PLAY-004).** The first, deepest `CPTH` whose conditions
+hold plays (GECK *Camera Paths*). What the conditions read (#7725):
+
+- `GetVATS{Front,Left,Back,Right}AreaFree` (FO3 / FNV 518-521): how far the
+  camera can move out from that side of the target before something solid stops
+  it (Creation Kit wiki, *GetVATSFrontAreaFree* and its siblings; the FO3 / FNV
+  names are xEdit's). Later games put other functions on these numbers, which
+  stay unmodelled there.
+
+This engine's rules, where no source states one; a vanilla capture would settle
+each:
+
+- A level can author several sibling chains with no predecessor
+  (`FalloutNV.esm`'s top level has three, and three nested levels have two).
+  The chain with the lowest head form id is walked first.
+- A path's `GetDistance` with no reference (every FO3 / FNV one) is the distance
+  to the VATS target.
+- The area checks cast one level ray from the target's centre along each side of
+  the way it faces, to the first fixed geometry; actors and loose objects do not
+  count, and an open side reads 4096.
+
+Still unmodelled: `GetVATS{Front,Left,Back,Right}TargetVisible` (525-528), which
+no source consulted describes. It answers 0, so a path asking for at least some
+visibility is declined (every FO3 / FNV comparison is of that kind).
+
 **Authored camera (VATS-PLAY-003).** Each shot names a camera mesh, the actor
 its offset is taken from ("Camera Location"), the actor looked at ("Camera
 Target") and flags. A mesh is one node, animated or still, over a `NiCamera`;
@@ -147,7 +172,7 @@ Billboards keep facing the player's eye during a shot.
 | Scan and to-hit | BPTD, weapon AP override, equipped weapon skill, aim nodes, limb groups and three-ray cover | #6645 owns the vanilla-pinned chance chain, projected cover and melee. #6403 tracks the empty ground-truth fixture. |
 | Mode and queue | Target select, AP reservation, confirm and cancel, death/cell/load exits, save refusal during active VATS | #6645 owns the saved die sequence and script/scan integration. |
 | Limb routing | Per-shot `HitParts` metadata, per-part health damage, limb reporting, crippled movement/spread/melee and saved dismemberment record | #6646 owns limb-condition damage and healing parity, VATS and ordinary hit routing, and A4. |
-| Playback and camera | Confirm charges the AP and enters `Playback` (value 4); `vats_playback_system` lands the queue one attack per tick, rolling each at its landing, and returns to `None` after the last (VATS-PLAY-001/002). Each attack plays under the first, deepest `CPTH` whose conditions hold against its `GetVATSValue` context (function 408 on FO3/FNV: weapon, target, targeted part, action, distance, success, fatal; VATS-PLAY-004, VATS-PERK-002), and the world time scale follows the active shot's Global multiplier (VATS-PLAY-005). `VatsClock` carries the un-scaled frame time during every mode; playback and the shot timers read it (VATS-PLAY-006). Each attack plays the equipped weapon's attack animation, which sets its slot length (VATS-PLAY-010, above), and the player and the attacked target animate and move at the shot's Player and Target multipliers. The plugin reader decodes FO3/FNV/FO4 CAMS and CPTH. | Each shot's authored camera draws the view (VATS-PLAY-003, above). #6647 still owns the camera gaps listed above, landing at the clip's impact key, and the FO4 `GetVATSValue` (407, #6650). `fVATSPlaybackDelay` stays unread until PLAY-009 verifies its meaning. With no path resolving a shot the world stays frozen and the player's view is kept; the vanilla fallback (PLAY-007) is not yet captured. |
+| Playback and camera | Confirm charges the AP and enters `Playback` (value 4); `vats_playback_system` lands the queue one attack per tick, rolling each at its landing, and returns to `None` after the last (VATS-PLAY-001/002). Each attack plays under the first, deepest `CPTH` whose conditions hold against its `GetVATSValue` context (function 408 on FO3/FNV: weapon, target, targeted part, action, distance, success, fatal; the area checks and a reference-less `GetDistance`, above; VATS-PLAY-004, VATS-PERK-002), and the world time scale follows the active shot's Global multiplier (VATS-PLAY-005). `VatsClock` carries the un-scaled frame time during every mode; playback and the shot timers read it (VATS-PLAY-006). Each attack plays the equipped weapon's attack animation, which sets its slot length (VATS-PLAY-010, above), and the player and the attacked target animate and move at the shot's Player and Target multipliers. The plugin reader decodes FO3/FNV/FO4 CAMS and CPTH. | Each shot's authored camera draws the view (VATS-PLAY-003, above). `TargetVisible` stays open on #7725; #6647 still owns the camera gaps listed above, landing at the clip's impact key, and the FO4 `GetVATSValue` (407, #6650). `fVATSPlaybackDelay` stays unread until PLAY-009 verifies its meaning. With no path resolving a shot the world stays frozen and the player's view is kept; the vanilla fallback (PLAY-007) is not yet captured. |
 | Menu | FO3/FNV installed MenuXml feed, input delegation, screen-space part marker and A6 gate | #6648 owns the shared rendered and scripted body-part highlight. #6650 owns the FO4 Scaleform leg. |
 | Perks | Hook 8 composes scan hit chance. The queue adds Concentrated Fire for repeat shots on one limb group. Hooks 39 and 40 compose the player's AP regen rate and queued attack cost. | #6649 owns vanilla confirmation of grouped repeats and the incoming-limb hook. |
 | Fallout 4 | The plugin reader decodes the race's body-part link and the part's limb-condition AVIF. The ruleset describes the AP pool. | #6650 owns runtime limb seeding and lookup, selection scale, chance, regen, Scaleform, and playback parity. VATS-FO4-006 waits on the combat critical-hit system. |

@@ -5421,6 +5421,15 @@ mod audit_2026_08_13_regressions {
         assert!(w.line_of_sight_blocked(eye, player_eye, None));
         assert!(!w.line_of_sight_blocked(eye, player_eye, Some(player)));
         assert!(!w.line_of_sight_blocked(eye, eye, None));
+
+        // #7725 — the distance form: the wall's face is 296 units on; the bone before it does not count, and the
+        // player capsule 82 units on counts only when it is not excluded.
+        let to_wall = w.solid_ray_distance(eye, Vec3::X, 1000.0, Some(player));
+        assert!(to_wall.is_some_and(|distance| (distance - 296.0).abs() < 0.5), "{to_wall:?}");
+        let to_player = w.solid_ray_distance(eye, Vec3::X, 1000.0, None);
+        assert!(to_player.is_some_and(|distance| (distance - 82.0).abs() < 0.5), "{to_player:?}");
+        assert_eq!(w.solid_ray_distance(eye, Vec3::X, 100.0, Some(player)), None, "out of range");
+        assert_eq!(w.solid_ray_distance(eye, -Vec3::X, 1000.0, None), None);
     }
 
     /// #6656 AIP-UW-003 — only a movable (dynamic) body is a UseWeapon blocker: a wall, a fixed prop and a

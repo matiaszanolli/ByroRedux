@@ -71,6 +71,9 @@ pub struct ConditionContext<'a> {
     /// committed [`crate::location::LocationAliasBindings`] — the location
     /// twin of [`Self::pending_alias_bindings`].
     pub pending_location_bindings: Option<&'a HashMap<(QuestFormId, i32), u32>>,
+    /// The distance to the VATS target while a camera path is being selected (#7725): what a `GetDistance`
+    /// with no reference reads there. `None` everywhere else.
+    pub camera_target_distance: Option<f32>,
 }
 
 /// The Story Manager event's positional data slots (#5366 Phase 2) —
@@ -122,7 +125,14 @@ impl<'a> ConditionContext<'a> {
             event_data: None,
             location_subject: None,
             pending_location_bindings: None,
+            camera_target_distance: None,
         }
+    }
+
+    /// Select camera paths against a VATS target `distance` units away. See [`Self::camera_target_distance`].
+    pub fn with_camera_target_distance(mut self, distance: f32) -> Self {
+        self.camera_target_distance = Some(distance);
+        self
     }
 
     /// Run [`RunOn::Subject`] location functions on `location` itself (a

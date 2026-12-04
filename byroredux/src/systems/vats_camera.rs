@@ -13,7 +13,9 @@ use std::collections::HashMap;
 
 /// The siblings of one level in authored order: `previous` names the sibling before (xEdit `CPTH` `ANAM`
 /// "Previous Sibling"), so the chain starting at the sibling with no (or an absent) predecessor is the order.
-/// Anything the chain does not reach (a broken link) follows in form-id order rather than being lost.
+/// A level may author several such chains (`FalloutNV.esm`'s top level has three) and no source consulted says how
+/// they merge: engine rule, the chain with the lowest form id is walked first (#7725). Anything no chain reaches
+/// (a broken link) follows in form-id order rather than being lost.
 fn ordered(mut siblings: Vec<&CameraPathRecord>) -> Vec<&CameraPathRecord> {
     siblings.sort_by_key(|path| path.form_id);
     let in_level: Vec<u32> = siblings.iter().map(|path| path.form_id).collect();
@@ -26,6 +28,8 @@ fn ordered(mut siblings: Vec<&CameraPathRecord>) -> Vec<&CameraPathRecord> {
         .filter(|(_, path)| path.previous.is_none_or(|previous| !in_level.contains(&previous)))
         .map(|(index, _)| index)
         .collect();
+    // A stack: the lowest form id goes on top, among the heads and among the successors of one path.
+    frontier.reverse();
     while let Some(index) = frontier.pop() {
         if std::mem::replace(&mut taken[index], true) {
             continue;
@@ -36,6 +40,7 @@ fn ordered(mut siblings: Vec<&CameraPathRecord>) -> Vec<&CameraPathRecord> {
             siblings
                 .iter()
                 .enumerate()
+                .rev()
                 .filter(|(next, path)| !taken[*next] && path.previous == Some(siblings[index].form_id))
                 .map(|(next, _)| next),
         );
@@ -188,6 +193,30 @@ mod tests {
         assert_eq!(pick(&paths, &[0x20]), Some(0x20));
     }
 
+    /// #7725 - several chains in one level: the chain with the lowest head form id is walked to its end, then the
+    /// next one. The same rule holds below the top level, and among two paths naming one predecessor.
+    #[test]
+    fn several_chains_in_a_level_are_walked_lowest_head_first() {
+        let order = |list: Vec<CameraPathRecord>| {
+            let paths = tree(list);
+            ordered(paths.values().collect()).iter().map(|path| path.form_id).collect::<Vec<_>>()
+        };
+        // Chain 0x10 -> 0x50, and a one-path chain 0x20 with a higher head but a lower id than 0x50.
+        let two_chains = vec![path(0x20, None, None), path(0x50, None, Some(0x10)), path(0x10, None, None)];
+        assert_eq!(order(two_chains), [0x10, 0x50, 0x20]);
+        let fork = vec![path(0x1, None, None), path(0x3, None, Some(0x1)), path(0x2, None, Some(0x1))];
+        assert_eq!(order(fork), [0x1, 0x2, 0x3]);
+        // A later chain's catch-all does not hide the first chain, at the top or nested.
+        let paths = tree(vec![
+            path(0x10, None, None),
+            path(0x20, None, None),
+            path(0x11, Some(0x10), None),
+            path(0x12, Some(0x10), None),
+        ]);
+        assert_eq!(pick(&paths, &[0x10, 0x20, 0x11, 0x12]), Some(0x11));
+        assert_eq!(pick(&paths, &[0x20]), Some(0x20), "the second chain is still reached");
+    }
+
     /// A broken link or a cycle never loses a path or loops.
     #[test]
     fn a_broken_tree_still_resolves() {
@@ -280,5 +309,63 @@ mod tests {
         assert_eq!((shots[0].global_mult, shots[0].player_mult, shots[0].target_mult, shots[0].max_time), (0.1, 0.5, 2.0, 1.5));
         chosen.shots = vec![0x101, 0x999];
         assert!(resolve_shots(&index, &chosen).is_empty(), "no usable shot: the first-person fallback");
+    }
+
+    /// #7725 - against the shipped trees: a pistol hit that kills picks a path under an *Is Fatal* condition, and
+    /// the same hit on a target that lives does not. Open ground, 300 units away.
+    ///
+    ///   cargo test -p byroredux --bin byroredux a_fatal_hit_reaches -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs Fallout New Vegas and Fallout 3 game data on disk"]
+    fn a_fatal_hit_reaches_the_is_fatal_paths_in_the_shipped_trees() {
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        use byroredux_plugin::esm::test_paths;
+        use byroredux_scripting::vats_context::{query, VatsActionContext, VatsAreaFree};
+        use byroredux_scripting::{evaluate_condition_list, ConditionContext};
+
+        let asks_for_fatal = |condition: &Condition| {
+            condition.function_index == 408
+                && condition.param_1 == query::IS_FATAL
+                && matches!(
+                    (condition.comparator, &condition.comparand),
+                    (ComparisonOp::Eq | ComparisonOp::Ge, ConditionValue::Literal(value)) if *value == 1.0
+                )
+        };
+        for esm in [test_paths::fnv_data_dir().join("FalloutNV.esm"), test_paths::fo3_data_dir().join("Fallout3.esm")] {
+            let Ok(bytes) = std::fs::read(&esm) else {
+                test_paths::require_or_skip(&esm.display().to_string());
+                continue;
+            };
+            let index = byroredux_plugin::esm::records::parse_esm(&bytes).unwrap();
+            let mut picked_fatal = [false; 2];
+            for (slot, fatal) in [false, true].into_iter().enumerate() {
+                let mut world = byroredux_core::ecs::World::new();
+                world.insert_resource(byroredux_scripting::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+                world.insert_resource(VatsActionContext {
+                    weapon_anim_type: 3,
+                    action: 3,
+                    target_distance: 300.0,
+                    success: true,
+                    fatal,
+                    area_free: VatsAreaFree { front: 4096.0, left: 4096.0, back: 4096.0, right: 4096.0 },
+                    ..Default::default()
+                });
+                let player = world.spawn();
+                let context = ConditionContext::for_subject(player).with_camera_target_distance(300.0);
+                let passes = |path: &CameraPathRecord| {
+                    !path.malformed_conditions && evaluate_condition_list(&path.conditions, &world, &context)
+                };
+                let picked = select_path(&index.camera_paths, &passes);
+                // The picked path or one above it asks for a fatal hit.
+                let mut node = picked.and_then(|id| index.camera_paths.get(&id));
+                while let Some(path) = node {
+                    picked_fatal[slot] |= path.conditions.iter().any(asks_for_fatal);
+                    node = path.parent.and_then(|parent| index.camera_paths.get(&parent));
+                }
+                let name = picked.and_then(|id| index.camera_paths.get(&id)).map(|path| path.editor_id.as_str());
+                eprintln!("{}: fatal={fatal} picks {picked:08X?} {name:?}", esm.display());
+            }
+            assert_eq!(picked_fatal, [false, true], "{}", esm.display());
+        }
     }
 }

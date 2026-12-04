@@ -420,15 +420,28 @@ impl PhysicsWorld {
         if distance <= 0.0 || !distance.is_finite() {
             return false;
         }
-        let direction = delta / distance;
+        self.solid_ray_distance(from, delta / distance, distance, excluded_body).is_some()
+    }
+
+    /// The distance along the unit vector `direction` from `from` to the first solid world geometry within
+    /// `max_distance`, `None` when nothing is that close. What counts as solid, `excluded_body` and the
+    /// [`update_query_pipeline`](Self::update_query_pipeline) contract are
+    /// [`line_of_sight_blocked`](Self::line_of_sight_blocked)'s.
+    pub fn solid_ray_distance(
+        &self,
+        from: byroredux_core::math::Vec3,
+        direction: byroredux_core::math::Vec3,
+        max_distance: f32,
+        excluded_body: Option<rapier3d::prelude::RigidBodyHandle>,
+    ) -> Option<f32> {
         let ray = Ray::new(from, direction);
         let mut filter = solid_probe_filter();
         if let Some(body) = excluded_body {
             filter = filter.exclude_rigid_body(body);
         }
         self.queries(filter)
-            .cast_ray(&ray, distance, /* solid = */ true)
-            .is_some()
+            .cast_ray(&ray, max_distance, /* solid = */ true)
+            .map(|(_, distance)| distance)
     }
 
     /// Whether the first solid thing on the segment `from`→`to` is a **movable** (dynamic) body: a barrel,

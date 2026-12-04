@@ -1138,7 +1138,41 @@ fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit:
         targeted_part: (attack.limb_actor_value != u8::MAX).then_some(u32::from(attack.limb_actor_value)),
         action: vats_action_for_anim_type(weapon_anim_type),
         success: hit,
+        area_free: area_free(world, player, attack.entity),
         ..Default::default()
+    }
+}
+
+/// How far a free ray is followed before the side counts as open. Far beyond what any FO3 / FNV camera path asks
+/// for (250 units at most).
+const AREA_FREE_RANGE: f32 = 4096.0;
+
+/// The free room around the target for the camera-path area checks (#7725): the distance from its centre out
+/// through each side to the first solid world geometry, actors not counting. Engine choice: one level ray per side
+/// stands in for the camera's travel, which no source consulted describes. All 0 without a physics world.
+fn area_free(world: &World, player: EntityId, target: EntityId) -> byroredux_scripting::vats_context::VatsAreaFree {
+    use super::vats_view::{actor_point, CENTER_BONE};
+    let rotation = world.get::<GlobalTransform>(target).map(|transform| transform.rotation);
+    let (Some(origin), Some(rotation)) = (actor_point(world, target, CENTER_BONE), rotation) else {
+        return Default::default();
+    };
+    let level = |direction: Vec3| Vec3::new(direction.x, 0.0, direction.z).try_normalize();
+    let (Some(front), Some(right)) = (level(rotation * Vec3::NEG_Z), level(rotation * Vec3::X)) else {
+        return Default::default();
+    };
+    // The player capsule is a kinematic body the solid probe does not mask by itself.
+    let body = world.get::<byroredux_physics::RapierHandles>(player).map(|handles| handles.body);
+    let Some(physics) = world.try_resource::<byroredux_physics::PhysicsWorld>() else {
+        return Default::default();
+    };
+    let free = |direction: Vec3| {
+        physics.solid_ray_distance(origin, direction, AREA_FREE_RANGE, body).unwrap_or(AREA_FREE_RANGE)
+    };
+    byroredux_scripting::vats_context::VatsAreaFree {
+        front: free(front),
+        left: free(-right),
+        back: free(-front),
+        right: free(right),
     }
 }
 
@@ -1149,7 +1183,13 @@ fn select_attack_camera(world: &World, player: EntityId) -> VatsCamera {
     let Some(index) = world.try_resource::<LoadedCellIndex>().map(|index| index.0.clone()) else {
         return VatsCamera::default();
     };
-    let context = byroredux_scripting::ConditionContext::for_subject(player);
+    let target_distance = world
+        .try_resource::<byroredux_scripting::vats_context::VatsActionContext>()
+        .map(|action| action.target_distance);
+    let mut context = byroredux_scripting::ConditionContext::for_subject(player);
+    if let Some(distance) = target_distance {
+        context = context.with_camera_target_distance(distance);
+    }
     let passes = |path: &byroredux_plugin::esm::records::CameraPathRecord| {
         // A path whose conditions were cut short cannot be trusted to hold: decline it.
         !path.malformed_conditions && byroredux_scripting::evaluate_condition_list(&path.conditions, world, &context)
@@ -1203,8 +1243,9 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
             if let Some(player) = player {
                 // The context first (perks on the hit read it too), then the damage. The camera path is picked
                 // after the funnel, by `vats_camera_select_system`.
+                let next = action_context(world, player, &attack, hit);
                 if let Some(mut context) = world.try_resource_mut::<byroredux_scripting::vats_context::VatsActionContext>() {
-                    *context = action_context(world, player, &attack, hit);
+                    *context = next;
                 }
             }
             let struck = player.and_then(|player| apply_attack(world, player, &attack, hits));
@@ -1893,6 +1934,64 @@ mod scan_tests {
         drop(vats);
         let (_, _) = play_out(&mut world, npc, 0.0);
         assert_eq!(world.resource::<VatsState>().world_time_scale(), 1.0, "the world runs again after playback");
+    }
+
+    /// #7725 - the camera-path area checks read the room around the target: one ray out from each side of the way it
+    /// faces, to the first solid geometry. A path's `GetDistance` with no reference reads the distance to the target.
+    #[test]
+    fn camera_paths_read_the_room_around_the_target_and_the_distance_to_it() {
+        use byroredux_core::ecs::components::{CollisionShape, RigidBodyData};
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        let (mut world, npc) = scan_world();
+        install_camera_paths(&mut world);
+        world.insert_resource(byroredux_physics::PhysicsWorld::new());
+        world.register::<byroredux_physics::RapierHandles>();
+        // The target stands at (0, 0, -512) facing -Z: a wall ahead, one to its right, one behind, none left.
+        let target = Vec3::new(0.0, 0.0, -512.0);
+        for offset in [Vec3::new(0.0, 0.0, -100.0), Vec3::new(60.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 200.0)] {
+            let wall = world.spawn();
+            world.insert(wall, Transform::new(target + offset, Default::default(), 1.0));
+            world.insert(wall, GlobalTransform::new(target + offset, Default::default(), 1.0));
+            world.insert(wall, CollisionShape::Cuboid { half_extents: Vec3::splat(5.0) });
+            world.insert(wall, RigidBodyData::static_body());
+        }
+        byroredux_physics::physics_sync_system(&world, 0.0);
+        world.resource_mut::<byroredux_physics::PhysicsWorld>().update_query_pipeline();
+        let player = world.resource::<PlayerEntity>().0.unwrap();
+        world.insert(player, GlobalTransform { translation: Vec3::ZERO, rotation: Default::default(), scale: 1.0 });
+        vats_scan(&world);
+        let attack = torso(&world, npc);
+
+        let context = action_context(&world, player, &attack, true);
+        let free = context.area_free;
+        for (side, got, wanted) in [("front", free.front, 95.0), ("right", free.right, 55.0), ("back", free.back, 195.0)] {
+            assert!((got - wanted).abs() < 0.5, "{side}: {got}");
+        }
+        assert_eq!(free.left, AREA_FREE_RANGE);
+        world.insert_resource(context);
+
+        let test = |function_index, comparator, value| Condition {
+            function_index,
+            comparator,
+            comparand: ConditionValue::Literal(value),
+            ..Default::default()
+        };
+        let picked = |world: &mut World, conditions: Vec<Condition>| {
+            let mut loaded = world.resource_mut::<LoadedCellIndex>();
+            let index = std::sync::Arc::get_mut(&mut loaded.0).expect("the fixture's only handle");
+            index.camera_paths.get_mut(&0x601).unwrap().conditions = conditions;
+            index.camera_paths.get_mut(&0x602).unwrap().conditions = Vec::new();
+            drop(loaded);
+            select_attack_camera(world, player).path
+        };
+        // GetDistance (1): the target is 512 away.
+        assert_eq!(picked(&mut world, vec![test(1, ComparisonOp::Le, 600.0)]), Some(0x601));
+        assert_eq!(picked(&mut world, vec![test(1, ComparisonOp::Ge, 600.0)]), Some(0x602));
+        // GetVATS{Right 518, Left 519, Back 520, Front 521}AreaFree.
+        for (function, room) in [(518, 55.0), (519, AREA_FREE_RANGE), (520, 195.0), (521, 95.0)] {
+            assert_eq!(picked(&mut world, vec![test(function, ComparisonOp::Ge, room - 1.0)]), Some(0x601), "{function}");
+            assert_eq!(picked(&mut world, vec![test(function, ComparisonOp::Ge, room + 1.0)]), Some(0x602), "{function}");
+        }
     }
 
     /// VATS-PERK-002 - *Is Fatal* is the damage funnel's outcome: the same two attacks on one target take the

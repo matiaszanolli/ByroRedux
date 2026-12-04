@@ -181,6 +181,47 @@ fn get_vats_value_reads_the_playing_actions_context() {
     assert!(!is_modeled(&world, &vats(query::IS_SUCCESS, 0, 1.0)));
 }
 
+/// #7725 — a `GetDistance` with no reference reads the VATS target's distance only while camera paths are being
+/// selected; anywhere else, and with a reference named, it is unchanged.
+#[test]
+fn a_null_get_distance_reads_the_camera_target_only_in_camera_selection() {
+    let mut world = World::new();
+    let subject = world.spawn();
+    let within = cond(1, ComparisonOp::Le, 600.0, false);
+    let camera = ctx(subject).with_camera_target_distance(512.0);
+    assert!(evaluate_condition(&within, &world, &camera));
+    assert!(!evaluate_condition(&cond(1, ComparisonOp::Ge, 600.0, false), &world, &camera));
+    assert!(!evaluate_condition(&within, &world, &ctx(subject)), "outside selection: no reference, infinitely far");
+    let named = within.with_param_1(0x1234);
+    assert!(!evaluate_condition(&named, &world, &camera), "a named reference that is not loaded stays far");
+}
+
+/// #7725 — the FO3 / FNV area checks (518-521) read their side of the VATS context, 0 without one, and are not
+/// claimed where those numbers name other functions.
+#[test]
+fn vats_area_checks_read_their_side_of_the_context() {
+    use crate::vats_context::{VatsActionContext, VatsAreaFree};
+    use byroredux_plugin::esm::reader::GameKind::{Fallout3NV, Skyrim};
+
+    let mut world = World::new();
+    world.insert_resource(crate::ScriptGame(Fallout3NV));
+    let subject = world.spawn();
+    let room = |index: u32, value: f32| cond(index, ComparisonOp::Eq, value, false);
+    for index in 518..=521 {
+        assert!(evaluate_condition(&room(index, 0.0), &world, &ctx(subject)), "{index} outside playback");
+    }
+    world.insert_resource(VatsActionContext {
+        area_free: VatsAreaFree { right: 1.0, left: 2.0, back: 3.0, front: 4.0 },
+        ..Default::default()
+    });
+    for (index, value) in [(518, 1.0), (519, 2.0), (520, 3.0), (521, 4.0)] {
+        assert!(is_modeled(&world, &room(index, value)), "{index}");
+        assert!(evaluate_condition(&room(index, value), &world, &ctx(subject)), "{index}");
+    }
+    world.insert_resource(crate::ScriptGame(Skyrim));
+    assert!(!is_modeled(&world, &room(518, 1.0)));
+}
+
 /// #5990 — an index another game reuses for a different function must not run
 /// the catalog row's function there: it is unmodeled (so the fail-closed
 /// consumers decline it) and the fail-open evaluation passes it, exactly like

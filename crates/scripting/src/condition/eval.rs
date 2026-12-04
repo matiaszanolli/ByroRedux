@@ -56,7 +56,14 @@ fn evaluate_condition_with_skill_increases(
         // catalog row's — pass it, as every uncatalogued function does.
         return true;
     }
-    let function_result = if function.reads_context() {
+    // #7725 - a camera path's `GetDistance` names no reference (every FO3 / FNV one is authored null). Engine rule:
+    // it asks the distance to the VATS target; no source consulted says so.
+    let camera_distance = ctx
+        .camera_target_distance
+        .filter(|_| function == ConditionFunction::GetDistance && condition.param_1 == 0);
+    let function_result = if let Some(distance) = camera_distance {
+        distance
+    } else if function.reads_context() {
         let subject = match (condition.run_on, ctx.location_subject) {
             (RunOn::Subject, Some(location)) => LocationSubject::Location(location),
             _ => LocationSubject::Reference(entity),
@@ -583,6 +590,10 @@ pub fn evaluate_function(
         ConditionFunction::GetQuestRunning => global::get_quest_running(condition, world),
         ConditionFunction::GetGlobalValue => global::get_global_value(condition, world),
         ConditionFunction::GetRandomPercent => global::get_random_percent(world),
+        ConditionFunction::GetVATSRightAreaFree => crate::vats_context::area_free(world, |free| free.right),
+        ConditionFunction::GetVATSLeftAreaFree => crate::vats_context::area_free(world, |free| free.left),
+        ConditionFunction::GetVATSBackAreaFree => crate::vats_context::area_free(world, |free| free.back),
+        ConditionFunction::GetVATSFrontAreaFree => crate::vats_context::area_free(world, |free| free.front),
         ConditionFunction::GetVATSValue => crate::vats_context::get_vats_value(condition.param_1, condition.param_2, world),
         ConditionFunction::GetDistance => reference::get_distance(condition, entity, world),
         ConditionFunction::GetRelationshipRank => actor::get_relationship_rank(condition, entity, world),

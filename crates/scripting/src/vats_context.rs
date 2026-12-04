@@ -50,6 +50,23 @@ pub fn query_param_is_form_id(query: u32) -> bool {
     )
 }
 
+/// How far the camera can move from the target before something solid stops it, out from each of the target's
+/// sides, in game units (`GetVATS{Front,Left,Back,Right}AreaFree`, FO3 / FNV 518-521). Creation Kit wiki
+/// *GetVATSFrontAreaFree* and its siblings: "the distance that the VATS (kill) camera can move before being
+/// obstructed by an object (walls, terrain, etc), starting at the target and moving away from the target's front".
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct VatsAreaFree {
+    pub front: f32,
+    pub left: f32,
+    pub back: f32,
+    pub right: f32,
+}
+
+/// The free distance out from one of the target's sides; 0 without a [`VatsActionContext`].
+pub fn area_free(world: &World, side: impl Fn(&VatsAreaFree) -> f32) -> f32 {
+    world.try_resource::<VatsActionContext>().map_or(0.0, |ctx| side(&ctx.area_free))
+}
+
 /// The action VATS is playing, as `GetVATSValue` reads it. Written per attack by the VATS playback system.
 ///
 /// Only what the engine decides is carried: there is no critical-hit system yet (VATS-AP-005), so
@@ -75,6 +92,8 @@ pub struct VatsActionContext {
     pub explode: bool,
     pub dismember: bool,
     pub cripple: bool,
+    /// The free room around the target, for the camera-path area checks.
+    pub area_free: VatsAreaFree,
 }
 
 impl Resource for VatsActionContext {}
@@ -147,6 +166,7 @@ mod tests {
             explode: false,
             dismember: false,
             cripple: true,
+            area_free: VatsAreaFree::default(),
         });
         let ask = |q, p| get_vats_value(q, p, &world);
         assert_eq!(ask(query::WEAPON_IS, 0x434F), 1.0);
