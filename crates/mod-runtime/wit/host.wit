@@ -41,6 +41,13 @@ interface context {
 /// commands. A callback whose batch would overflow its own package's queue has
 /// the whole batch dropped (state and storage writes included) and reported;
 /// the component stays active.
+///
+/// Actor-value, package-reevaluation, animation and reputation commands are
+/// world writes, applied after the callback's state, storage, subscription and
+/// event commands have committed, and are best-effort. One callback's world
+/// commands apply together or not at all; a command that cannot be applied
+/// (an unloaded form, a stale entity) is reported against the component and
+/// the guest gets no result.
 interface events {
     use state.{form-ref};
 

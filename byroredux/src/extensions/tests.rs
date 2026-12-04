@@ -1,6 +1,6 @@
 use semver::{Version, VersionReq};
 
-use super::commands::apply_pending_actor_value_writes;
+use super::commands::DeliveryOrigin;
 use super::*;
 use byroredux_core::form_id::{LocalFormId, PluginId};
 use byroredux_core::math::{Quat, Vec3};
@@ -697,10 +697,19 @@ fn script_function_grants() -> CapabilitySet {
     grants
 }
 
-/// A deferred command as a delivery would have queued it.
+/// A deferred command as one shared callback would have queued it.
 fn queued<C>(command: C) -> Queued<C> {
+    queued_by("org.example.queued", 0, command)
+}
+
+fn queued_by<C>(package: &str, delivery: u64, command: C) -> Queued<C> {
     Queued {
-        principal: PrincipalId::new("org.example.queued").unwrap(),
+        origin: Arc::new(DeliveryOrigin {
+            delivery,
+            extension: ExtensionId::new(package).unwrap(),
+            component: ComponentId::new("runtime").unwrap(),
+            principal: PrincipalId::new(package).unwrap(),
+        }),
         command,
     }
 }
@@ -1376,10 +1385,7 @@ fn one_packages_full_queues_leave_another_package_room() {
         })
         .collect();
     host.pending_package_evaluations = (0..MAX_PENDING_PACKAGE_EVALUATIONS)
-        .map(|_| Queued {
-            principal: noisy.clone(),
-            command: EvaluatePackageCommand::new(entity),
-        })
+        .map(|_| queued_by("org.example.noisy", 0, EvaluatePackageCommand::new(entity)))
         .collect();
 
     let index = host
@@ -3757,7 +3763,7 @@ fn actor_value_projection_and_deferred_apply_use_portable_avif_identity_atomical
         )
         .unwrap(),
     ));
-    apply_pending_actor_value_writes(&world, &mut host);
+    apply_pending_world_commands(&world, &mut host);
     assert_eq!(
         world
             .query::<ActorValues>()
@@ -3780,7 +3786,7 @@ fn actor_value_projection_and_deferred_apply_use_portable_avif_identity_atomical
         )
         .unwrap(),
     ));
-    apply_pending_actor_value_writes(&world, &mut host);
+    apply_pending_world_commands(&world, &mut host);
     assert_eq!(
         world
             .query::<ActorValues>()
@@ -3852,7 +3858,7 @@ fn sdk_set_base_on_player_derived_pool_routes_into_the_override_layer() {
     host.pending_actor_value_writes.push(queued(
         ActorValueCommand::new(handle, health_ref, ActorValueOperation::SetBase, 500.0).unwrap(),
     ));
-    apply_pending_actor_value_writes(&world, &mut host);
+    apply_pending_world_commands(&world, &mut host);
 
     // The SDK read the mutated state back through the same composition
     // before commit; the live component must agree with it after the
@@ -3959,7 +3965,7 @@ fn deferred_actor_value_batch_that_zeroes_health_kills_the_actor() {
             ActorValueCommand::new(handle, form(avif), operation, value).unwrap(),
         ));
     }
-    apply_pending_actor_value_writes(&world, &mut host);
+    apply_pending_world_commands(&world, &mut host);
 
     assert!(world.has::<Dead>(damaged), "Damage past zero");
     assert!(world.has::<Dead>(rebased), "SetBase to zero");
@@ -4282,6 +4288,86 @@ fn animation_projection_and_command_share_the_authored_idle_runtime() {
         .unwrap();
     assert_eq!(state.requested_idle_form_id, Some(0x55));
     assert_eq!(state.idle_request_serial, 4);
+}
+
+/// #7634 — one callback's world commands are the atomic unit: a bad one takes
+/// its own callback's writes with it, across groups, and nobody else's, and the
+/// fault names its component.
+#[test]
+fn a_bad_world_command_fails_only_its_own_callback() {
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    let first = world.spawn();
+    let second = world.spawn();
+    let order = crate::cell_loader::load_order::LoadOrder::new(
+        vec!["Skyrim.esm".into()],
+        vec![byroredux_plugin::esm::reader::GlobalSlot::Regular(0)],
+    );
+    world.insert_resource(
+        crate::cell_loader::load_order::GlobalFormIdResolver::from_load_order(&order),
+    );
+    let mut host = host_with_package("org.example.broken");
+    install_storage_package(&mut host, "org.example.sound");
+    let first_handle = host.bind_entity(first, None).unwrap();
+    let second_handle = host.bind_entity(second, None).unwrap();
+    let idle = FormRef::new(PluginId::from_filename("Skyrim.esm").0.to_be_bytes(), 0x55);
+    let missing = FormRef::new([99; 16], 1);
+
+    let mut stats = ExtensionDispatchStats::default();
+    for (package, commands) in [
+        (
+            "org.example.broken",
+            vec![
+                HostCommand::EvaluatePackage(EvaluatePackageCommand::new(first_handle)),
+                HostCommand::PlayIdle(PlayIdleCommand::new(first_handle, missing)),
+            ],
+        ),
+        (
+            "org.example.sound",
+            vec![HostCommand::PlayIdle(PlayIdleCommand::new(
+                second_handle,
+                idle,
+            ))],
+        ),
+    ] {
+        let principal = PrincipalId::new(package).unwrap();
+        let index = host
+            .components
+            .iter()
+            .position(|hosted| hosted.instance.principal().id() == &principal)
+            .unwrap();
+        apply_delivery_result(
+            &mut host.components[index],
+            Ok(commands),
+            LifecyclePhase::Activate,
+            &principal,
+            delivery_commit_context!(host, stats),
+        );
+    }
+    assert_eq!(stats.faults, 0, "both batches pass the first stage");
+    let rejected = apply_pending_world_commands(&world, &mut host);
+
+    assert_eq!(rejected, vec![0]);
+    assert_eq!(
+        world
+            .get::<byroredux_scripting::ActorCinematicState>(second)
+            .unwrap()
+            .requested_idle_form_id,
+        Some(0x55)
+    );
+    assert!(!world.has::<byroredux_scripting::EvaluatePackageRequest>(first));
+    let faults: Vec<_> = host
+        .take_diagnostics()
+        .into_iter()
+        .filter_map(|diagnostic| match diagnostic {
+            ExtensionDiagnostic::Fault { extension, .. } => Some(extension),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        faults,
+        vec![ExtensionId::new("org.example.broken").unwrap()]
+    );
 }
 
 #[test]

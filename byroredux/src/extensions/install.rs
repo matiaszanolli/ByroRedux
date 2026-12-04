@@ -35,6 +35,7 @@ impl ExtensionHost {
             pending_package_evaluations: Vec::new(),
             pending_animation_commands: Vec::new(),
             pending_reputation_writes: Vec::new(),
+            next_delivery: 0,
             content_catalog: Arc::new(ContentCatalog::default()),
             faction_relationships: Arc::new(FactionRelationshipCatalog::default()),
             engine_settings: Arc::new(SettingsSnapshot::default()),

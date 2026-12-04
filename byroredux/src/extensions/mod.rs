@@ -120,7 +120,7 @@ use crate::components::AmbientPackageRuntime;
 
 /// Build a [`DeliveryCommitContext`] from a host and a stats sink (#3863).
 ///
-/// Fourteen dispatch sites used to spell out all eleven `&mut self.<field>`
+/// Fourteen dispatch sites used to spell out all twelve `&mut self.<field>`
 /// borrows by hand — about 154 lines of pure plumbing, and a twelfth pending-
 /// command queue (the file already has six, and the SDK surface is still
 /// growing) meant editing every one of them.
@@ -129,7 +129,7 @@ use crate::components::AmbientPackageRuntime;
 /// *field-disjoint*: `fn commit_context(&mut self, ..)` would take one `&mut
 /// self` covering the whole host, which conflicts with the `&mut
 /// HostedComponent` every call site already holds out of `self.components`.
-/// Expanding in place keeps the eleven borrows separate, exactly as the
+/// Expanding in place keeps the twelve borrows separate, exactly as the
 /// hand-written literal did. (The alternative — hoisting the nine owned
 /// `pending_*`/diagnostics fields into a `DeliveryState` sub-struct so a
 /// constructor can borrow just that — is the shape this should eventually
@@ -153,6 +153,7 @@ macro_rules! delivery_commit_context {
             pending_package_evaluations: &mut $host.pending_package_evaluations,
             pending_animation_commands: &mut $host.pending_animation_commands,
             pending_reputation_writes: &mut $host.pending_reputation_writes,
+            next_delivery: &mut $host.next_delivery,
             diagnostics: &mut $host.diagnostics,
             stats: &mut $stats,
         }
@@ -459,6 +460,8 @@ pub(crate) struct ExtensionHost {
     pending_package_evaluations: Vec<Queued<EvaluatePackageCommand>>,
     pending_animation_commands: Vec<Queued<PlayIdleCommand>>,
     pending_reputation_writes: Vec<Queued<ReputationCommand>>,
+    /// Id the next committed callback's queued commands will carry.
+    next_delivery: u64,
     content_catalog: Arc<ContentCatalog>,
     faction_relationships: Arc<FactionRelationshipCatalog>,
     engine_settings: Arc<SettingsSnapshot>,
@@ -551,7 +554,7 @@ mod delivery_plumbing_shape_tests {
     /// from `SOURCES` so the scan reads the list, not the whole host.
     const SOURCES_LIST: &str = include_str!("mod.rs");
 
-    /// The eleven-field commit context must be built in exactly one place.
+    /// The twelve-field commit context must be built in exactly one place.
     ///
     /// Before #3863 it was spelled out at fourteen call sites — about 154
     /// lines of borrow plumbing — so a twelfth pending-command queue meant

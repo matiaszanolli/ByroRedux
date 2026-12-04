@@ -147,8 +147,19 @@ impl ConsoleCommand for ExtensionConsoleCommand {
             let mut host = host
                 .lock()
                 .expect("ExtensionHost mutex poisoned by a host panic");
-            let result = host.invoke_console_command(&self.route, args);
-            apply_pending_world_commands(world, &mut host);
+            let own_delivery = host.next_delivery;
+            let mut result = host.invoke_console_command(&self.route, args);
+            // #7634 — world writes apply after the command returned, so its
+            // success is only known here.
+            if apply_pending_world_commands(world, &mut host)
+                .iter()
+                .any(|delivery| *delivery >= own_delivery)
+            {
+                result = ConsoleCommandResult {
+                    success: false,
+                    lines: vec!["deferred command batch was rejected".to_owned()],
+                };
+            }
             let diagnostics = host.take_diagnostics();
             (result, diagnostics)
         };

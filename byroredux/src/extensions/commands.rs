@@ -9,11 +9,39 @@
 use super::*;
 
 impl ExtensionHost {
-    fn take_resolved_actor_value_writes(&mut self) -> Result<Vec<ResolvedActorValueWrite>, String> {
-        let commands = std::mem::take(&mut self.pending_actor_value_writes);
+    /// Drain the world-command queues, grouped by callback in delivery order.
+    fn take_world_deliveries(&mut self) -> Vec<WorldDelivery> {
+        let mut deliveries = BTreeMap::new();
+        for entry in std::mem::take(&mut self.pending_actor_value_writes) {
+            world_delivery(&mut deliveries, entry.origin)
+                .actor_values
+                .push(entry.command);
+        }
+        for entry in std::mem::take(&mut self.pending_package_evaluations) {
+            world_delivery(&mut deliveries, entry.origin)
+                .packages
+                .push(entry.command);
+        }
+        for entry in std::mem::take(&mut self.pending_animation_commands) {
+            world_delivery(&mut deliveries, entry.origin)
+                .animations
+                .push(entry.command);
+        }
+        for entry in std::mem::take(&mut self.pending_reputation_writes) {
+            world_delivery(&mut deliveries, entry.origin)
+                .reputation
+                .push(entry.command);
+        }
+        deliveries.into_values().collect()
+    }
+
+    fn resolve_actor_value_writes(
+        &self,
+        commands: &[ActorValueCommand],
+    ) -> Result<Vec<ResolvedActorValueWrite>, String> {
         commands
-            .into_iter()
-            .map(|Queued { command, .. }| {
+            .iter()
+            .map(|command| {
                 let entity = self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "actor-value command targeted stale entity {:?}",
@@ -30,11 +58,13 @@ impl ExtensionHost {
             .collect()
     }
 
-    fn take_resolved_package_evaluations(&mut self) -> Result<Vec<EntityId>, String> {
-        let commands = std::mem::take(&mut self.pending_package_evaluations);
+    fn resolve_package_evaluations(
+        &self,
+        commands: &[EvaluatePackageCommand],
+    ) -> Result<Vec<EntityId>, String> {
         commands
-            .into_iter()
-            .map(|Queued { command, .. }| {
+            .iter()
+            .map(|command| {
                 self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "package reevaluation targeted stale entity {:?}",
@@ -45,11 +75,13 @@ impl ExtensionHost {
             .collect()
     }
 
-    fn take_resolved_animation_commands(&mut self) -> Result<Vec<ResolvedPlayIdle>, String> {
-        let commands = std::mem::take(&mut self.pending_animation_commands);
+    fn resolve_animation_commands(
+        &self,
+        commands: &[PlayIdleCommand],
+    ) -> Result<Vec<ResolvedPlayIdle>, String> {
         commands
-            .into_iter()
-            .map(|Queued { command, .. }| {
+            .iter()
+            .map(|command| {
                 let entity = self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "animation command targeted stale entity {:?}",
@@ -64,11 +96,13 @@ impl ExtensionHost {
             .collect()
     }
 
-    fn take_resolved_reputation_writes(&mut self) -> Result<Vec<ResolvedReputationWrite>, String> {
-        let commands = std::mem::take(&mut self.pending_reputation_writes);
+    fn resolve_reputation_writes(
+        &self,
+        commands: &[ReputationCommand],
+    ) -> Result<Vec<ResolvedReputationWrite>, String> {
         commands
-            .into_iter()
-            .map(|Queued { command, .. }| {
+            .iter()
+            .map(|command| {
                 let entity = self.handles.resolve(command.entity()).ok_or_else(|| {
                     format!(
                         "reputation command targeted stale entity {:?}",
@@ -84,6 +118,30 @@ impl ExtensionHost {
             })
             .collect()
     }
+}
+
+/// One callback's deferred world commands: the unit that applies or fails.
+struct WorldDelivery {
+    origin: Arc<DeliveryOrigin>,
+    actor_values: Vec<ActorValueCommand>,
+    packages: Vec<EvaluatePackageCommand>,
+    animations: Vec<PlayIdleCommand>,
+    reputation: Vec<ReputationCommand>,
+}
+
+fn world_delivery(
+    deliveries: &mut BTreeMap<u64, WorldDelivery>,
+    origin: Arc<DeliveryOrigin>,
+) -> &mut WorldDelivery {
+    deliveries
+        .entry(origin.delivery)
+        .or_insert_with(|| WorldDelivery {
+            origin,
+            actor_values: Vec::new(),
+            packages: Vec::new(),
+            animations: Vec::new(),
+            reputation: Vec::new(),
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -108,12 +166,22 @@ struct ResolvedReputationWrite {
     points: u16,
 }
 
-/// A deferred command and the package that queued it. Every queue limit is
+/// The callback that queued a deferred command. Its world commands apply or
+/// fail together, and a failure is reported against its component (#7634).
+#[derive(Debug)]
+pub(super) struct DeliveryOrigin {
+    pub(super) delivery: u64,
+    pub(super) extension: ExtensionId,
+    pub(super) component: ComponentId,
+    pub(super) principal: PrincipalId,
+}
+
+/// A deferred command and the callback that queued it. Every queue limit is
 /// counted per package (#7633): a host-wide count let one package's traffic
 /// (or a legacy script's `SendModEvent`) reject another package's batch.
 #[derive(Clone, Debug)]
 pub(super) struct Queued<C> {
-    pub(super) principal: PrincipalId,
+    pub(super) origin: Arc<DeliveryOrigin>,
     pub(super) command: C,
 }
 
@@ -127,7 +195,7 @@ fn check_queue_room<C>(
 ) -> Result<(), String> {
     let queued = queue
         .iter()
-        .filter(|entry| &entry.principal == principal)
+        .filter(|entry| &entry.origin.principal == principal)
         .count();
     if queued.saturating_add(adding) > limit {
         return Err(format!(
@@ -184,6 +252,7 @@ pub(super) struct DeliveryCommitContext<'a> {
     pub(super) pending_package_evaluations: &'a mut Vec<Queued<EvaluatePackageCommand>>,
     pub(super) pending_animation_commands: &'a mut Vec<Queued<PlayIdleCommand>>,
     pub(super) pending_reputation_writes: &'a mut Vec<Queued<ReputationCommand>>,
+    pub(super) next_delivery: &'a mut u64,
     pub(super) diagnostics: &'a mut Vec<ExtensionDiagnostic>,
     pub(super) stats: &'a mut ExtensionDispatchStats,
 }
@@ -256,6 +325,7 @@ pub(super) fn apply_delivery_result(
         pending_package_evaluations,
         pending_animation_commands,
         pending_reputation_writes,
+        next_delivery,
         diagnostics,
         stats,
     } = context;
@@ -447,19 +517,26 @@ pub(super) fn apply_delivery_result(
                 .instance
                 .apply_legacy_mod_event_subscription_commands(&legacy_event_subscriptions);
             pending_custom_events.extend(staged_events);
-            enqueue(pending_setting_writes, principal, setting_writes);
-            enqueue(pending_actor_value_writes, principal, actor_value_writes);
-            enqueue(pending_package_evaluations, principal, package_evaluations);
-            enqueue(pending_animation_commands, principal, animation_commands);
-            enqueue(pending_reputation_writes, principal, reputation_writes);
+            let origin = Arc::new(DeliveryOrigin {
+                delivery: *next_delivery,
+                extension: hosted.extension.clone(),
+                component: hosted.component.clone(),
+                principal: principal.clone(),
+            });
+            *next_delivery += 1;
+            enqueue(pending_setting_writes, &origin, setting_writes);
+            enqueue(pending_actor_value_writes, &origin, actor_value_writes);
+            enqueue(pending_package_evaluations, &origin, package_evaluations);
+            enqueue(pending_animation_commands, &origin, animation_commands);
+            enqueue(pending_reputation_writes, &origin, reputation_writes);
             stats.commands_applied += command_count;
         }
     }
 }
 
-fn enqueue<C>(queue: &mut Vec<Queued<C>>, principal: &PrincipalId, commands: Vec<C>) {
+fn enqueue<C>(queue: &mut Vec<Queued<C>>, origin: &Arc<DeliveryOrigin>, commands: Vec<C>) {
     queue.extend(commands.into_iter().map(|command| Queued {
-        principal: principal.clone(),
+        origin: Arc::clone(origin),
         command,
     }));
 }
@@ -476,123 +553,129 @@ pub(crate) fn animation_event(
     }
 }
 
-pub(super) fn apply_pending_actor_value_writes(world: &World, host: &mut ExtensionHost) {
-    let commands = match host.take_resolved_actor_value_writes() {
-        Ok(commands) => commands,
-        Err(error) => {
-            host.record_host_fault(format!("deferred actor-value batch rejected: {error}"));
-            return;
-        }
-    };
+fn stage_actor_values(
+    world: &World,
+    commands: &[ResolvedActorValueWrite],
+) -> Result<BTreeMap<EntityId, ActorValues>, String> {
     if commands.is_empty() {
-        return;
+        return Ok(BTreeMap::new());
     }
-    let apply = (|| -> Result<(), String> {
-        // #3819 — `ActorValues` before `GlobalFormIdResolver`, not the
-        // reverse. This was the one site acquiring the pair in
-        // `GlobalFormIdResolver → ActorValues` order while
-        // `capture_entity_projections` (above) acquires
-        // `ActorValues → GlobalFormIdResolver`, closing a cross-thread
-        // ABBA cycle the `BYRO_LOCK_ORDER_CHECK=1` graph correctly
-        // flagged. `resolver` is dropped immediately after the read loop
-        // below (it is unused past that point) so it also doesn't
-        // overlap the later `query_mut::<ActorValues>()` write pass.
-        // #5239/#5412 — `SetBase` on the player's `PlayerOnly` pools
-        // routes into the set_override layer (GECK SetActorValue: the
-        // player's base health is never modified); a plain base write
-        // there is reverted by `player_derived_stats_system` one frame
-        // later. Read BEFORE the
-        // `values` query, keeping the canonical `CharacterRuleset` →
-        // `ActorValues` order (#3441) the #3819 note below documents.
-        let player = crate::systems::PlayerEntity::get(world);
-        let ruleset = world.try_resource::<byroredux_core::character::CharacterRuleset>();
-        let values = world
-            .query::<ActorValues>()
-            .ok_or_else(|| "ActorValues storage is unavailable".to_owned())?;
-        let resolver = world
-            .try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
-            .ok_or_else(|| "active form resolver is unavailable".to_owned())?;
-        let mut staged = BTreeMap::<EntityId, ActorValues>::new();
-        for command in &commands {
-            let actor_value = resolver
-                .global_form_id(command.actor_value)
-                .ok_or_else(|| "portable actor-value identity is not loaded".to_owned())?;
-            let actor_values = if let Some(values) = staged.get_mut(&command.entity) {
-                values
-            } else {
-                let values = values
-                    .get(command.entity)
-                    .cloned()
-                    .ok_or_else(|| "actor-value target no longer carries ActorValues".to_owned())?;
-                staged.entry(command.entity).or_insert(values)
-            };
-            match command.operation {
-                ActorValueOperation::SetBase => {
-                    if player == Some(command.entity)
-                        && ruleset
-                            .as_ref()
-                            .is_some_and(|ruleset| ruleset.is_player_derived_pool(actor_value))
-                    {
-                        // #5412 — the override layer, not permanent_mod:
-                        // the magic runtime sums constant spells there, and
-                        // an overwrite discarded every active ability bonus
-                        // on the pool ("modifiers are left intact", FO4 CK
-                        // SetValue).
-                        actor_values.set_override(actor_value, command.value);
-                    } else {
-                        actor_values.set_base(actor_value, command.value);
-                    }
+    // #3819 — `ActorValues` before `GlobalFormIdResolver`, not the
+    // reverse. This was the one site acquiring the pair in
+    // `GlobalFormIdResolver → ActorValues` order while
+    // `capture_entity_projections` (above) acquires
+    // `ActorValues → GlobalFormIdResolver`, closing a cross-thread
+    // ABBA cycle the `BYRO_LOCK_ORDER_CHECK=1` graph correctly
+    // flagged. Both guards drop when this stage returns, so neither
+    // overlaps the `query_mut::<ActorValues>()` write in
+    // `commit_actor_values`.
+    // #5239/#5412 — `SetBase` on the player's `PlayerOnly` pools
+    // routes into the set_override layer (GECK SetActorValue: the
+    // player's base health is never modified); a plain base write
+    // there is reverted by `player_derived_stats_system` one frame
+    // later. Read BEFORE the
+    // `values` query, keeping the canonical `CharacterRuleset` →
+    // `ActorValues` order (#3441) the #3819 note below documents.
+    let player = crate::systems::PlayerEntity::get(world);
+    let ruleset = world.try_resource::<byroredux_core::character::CharacterRuleset>();
+    let values = world
+        .query::<ActorValues>()
+        .ok_or_else(|| "ActorValues storage is unavailable".to_owned())?;
+    let resolver = world
+        .try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
+        .ok_or_else(|| "active form resolver is unavailable".to_owned())?;
+    let mut staged = BTreeMap::<EntityId, ActorValues>::new();
+    for command in commands {
+        let actor_value = resolver
+            .global_form_id(command.actor_value)
+            .ok_or_else(|| "portable actor-value identity is not loaded".to_owned())?;
+        let actor_values = if let Some(values) = staged.get_mut(&command.entity) {
+            values
+        } else {
+            let values = values
+                .get(command.entity)
+                .cloned()
+                .ok_or_else(|| "actor-value target no longer carries ActorValues".to_owned())?;
+            staged.entry(command.entity).or_insert(values)
+        };
+        match command.operation {
+            ActorValueOperation::SetBase => {
+                if player == Some(command.entity)
+                    && ruleset
+                        .as_ref()
+                        .is_some_and(|ruleset| ruleset.is_player_derived_pool(actor_value))
+                {
+                    // #5412 — the override layer, not permanent_mod:
+                    // the magic runtime sums constant spells there, and
+                    // an overwrite discarded every active ability bonus
+                    // on the pool ("modifiers are left intact", FO4 CK
+                    // SetValue).
+                    actor_values.set_override(actor_value, command.value);
+                } else {
+                    actor_values.set_base(actor_value, command.value);
                 }
-                ActorValueOperation::ModifyPermanent => {
-                    actor_values.mod_permanent(actor_value, command.value)
-                }
-                ActorValueOperation::ModifyTemporary => {
-                    actor_values.mod_temporary(actor_value, command.value)
-                }
-                ActorValueOperation::Damage => {
-                    actor_values.apply_damage(actor_value, command.value)
-                }
-                ActorValueOperation::Restore => actor_values.restore(actor_value, command.value),
             }
-            let state = actor_values
-                .get(actor_value)
-                .expect("actor-value mutation creates the target entry");
-            if [
-                state.base,
-                state.permanent_mod,
-                state.temporary_mod,
-                state.damage,
-                state.current(),
-            ]
-            .into_iter()
-            .any(|value| !value.is_finite())
-                || actor_values.get_base(actor_value).is_some_and(|value|
-                    [value.base, value.set_override, value.stored, value.permanent_mod, value.temporary_mod, value.damage, value.current()]
-                        .into_iter().any(|part| !part.is_finite()))
-            {
-                return Err("actor-value command batch produced a non-finite value".to_owned());
+            ActorValueOperation::ModifyPermanent => {
+                actor_values.mod_permanent(actor_value, command.value)
             }
+            ActorValueOperation::ModifyTemporary => {
+                actor_values.mod_temporary(actor_value, command.value)
+            }
+            ActorValueOperation::Damage => actor_values.apply_damage(actor_value, command.value),
+            ActorValueOperation::Restore => actor_values.restore(actor_value, command.value),
         }
-        drop(values);
-        drop(resolver);
-        drop(ruleset);
-        let committed: Vec<EntityId> = staged.keys().copied().collect();
-        let mut live = world
-            .query_mut::<ActorValues>()
-            .ok_or_else(|| "ActorValues storage disappeared before commit".to_owned())?;
-        for (entity, values) in staged {
-            let target = live
-                .get_mut(entity)
-                .ok_or_else(|| "actor-value target disappeared before commit".to_owned())?;
-            *target = values;
+        let state = actor_values
+            .get(actor_value)
+            .expect("actor-value mutation creates the target entry");
+        if [
+            state.base,
+            state.permanent_mod,
+            state.temporary_mod,
+            state.damage,
+            state.current(),
+        ]
+        .into_iter()
+        .any(|value| !value.is_finite())
+            || actor_values.get_base(actor_value).is_some_and(|value| {
+                [
+                    value.base,
+                    value.set_override,
+                    value.stored,
+                    value.permanent_mod,
+                    value.temporary_mod,
+                    value.damage,
+                    value.current(),
+                ]
+                .into_iter()
+                .any(|part| !part.is_finite())
+            })
+        {
+            return Err("actor-value command batch produced a non-finite value".to_owned());
         }
-        drop(live);
-        commit_actor_value_deaths(world, &committed);
-        Ok(())
-    })();
-    if let Err(error) = apply {
-        host.record_host_fault(format!("deferred actor-value batch rejected: {error}"));
     }
+    Ok(staged)
+}
+
+fn commit_actor_values(
+    world: &World,
+    staged: BTreeMap<EntityId, ActorValues>,
+) -> Result<(), String> {
+    if staged.is_empty() {
+        return Ok(());
+    }
+    let committed: Vec<EntityId> = staged.keys().copied().collect();
+    let mut live = world
+        .query_mut::<ActorValues>()
+        .ok_or_else(|| "ActorValues storage disappeared before commit".to_owned())?;
+    for (entity, values) in staged {
+        let target = live
+            .get_mut(entity)
+            .ok_or_else(|| "actor-value target disappeared before commit".to_owned())?;
+        *target = values;
+    }
+    drop(live);
+    commit_actor_value_deaths(world, &committed);
+    Ok(())
 }
 
 /// #4702 — the SDK batch is a Health writer outside `combat_damage_system`,
@@ -639,140 +722,181 @@ pub(crate) fn commit_actor_value_deaths(world: &World, committed: &[EntityId]) {
     }
 }
 
-fn apply_pending_package_evaluations(world: &World, host: &mut ExtensionHost) {
-    let entities = match host.take_resolved_package_evaluations() {
-        Ok(entities) => entities,
-        Err(error) => {
-            host.record_host_fault(format!(
-                "deferred package reevaluation batch rejected: {error}"
-            ));
-            return;
-        }
-    };
-    if entities.is_empty() {
-        return;
+/// Fails when the request storage is missing, before anything commits.
+fn stage_package_evaluations(
+    world: &World,
+    entities: Vec<EntityId>,
+) -> Result<Vec<EntityId>, String> {
+    if !entities.is_empty()
+        && world
+            .query::<byroredux_scripting::EvaluatePackageRequest>()
+            .is_none()
+    {
+        return Err("EvaluatePackageRequest storage is unavailable".to_owned());
     }
-    let Some(mut requests) = world.query_mut::<byroredux_scripting::EvaluatePackageRequest>()
-    else {
-        host.record_host_fault(
-            "deferred package reevaluation batch rejected: EvaluatePackageRequest storage is unavailable"
-                .to_owned(),
-        );
-        return;
-    };
+    Ok(entities)
+}
+
+fn commit_package_evaluations(world: &World, entities: Vec<EntityId>) -> Result<(), String> {
+    if entities.is_empty() {
+        return Ok(());
+    }
+    let mut requests = world
+        .query_mut::<byroredux_scripting::EvaluatePackageRequest>()
+        .ok_or_else(|| "EvaluatePackageRequest storage disappeared before commit".to_owned())?;
     for entity in entities {
         requests.insert(entity, byroredux_scripting::EvaluatePackageRequest);
     }
+    Ok(())
 }
 
-fn apply_pending_animation_commands(world: &World, host: &mut ExtensionHost) {
-    let commands = match host.take_resolved_animation_commands() {
-        Ok(commands) => commands,
-        Err(error) => {
-            host.record_host_fault(format!("deferred animation batch rejected: {error}"));
-            return;
-        }
-    };
+fn stage_animations(
+    world: &World,
+    commands: &[ResolvedPlayIdle],
+) -> Result<Vec<(EntityId, u32)>, String> {
     if commands.is_empty() {
-        return;
+        return Ok(Vec::new());
     }
-    let apply = (|| -> Result<(), String> {
-        let resolver = world
-            .try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
-            .ok_or_else(|| "active form resolver is unavailable".to_owned())?;
-        let mut resolved = Vec::with_capacity(commands.len());
-        for command in commands {
+    if world
+        .query::<byroredux_scripting::ActorCinematicState>()
+        .is_none()
+    {
+        return Err("ActorCinematicState storage is unavailable".to_owned());
+    }
+    let resolver = world
+        .try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
+        .ok_or_else(|| "active form resolver is unavailable".to_owned())?;
+    commands
+        .iter()
+        .map(|command| {
             let idle = resolver
                 .global_form_id(command.idle)
                 .ok_or_else(|| "portable animation IDLE identity is not loaded".to_owned())?;
-            resolved.push((command.entity, idle));
-        }
-        drop(resolver);
-        let mut states = world
-            .query_mut::<byroredux_scripting::ActorCinematicState>()
-            .ok_or_else(|| "ActorCinematicState storage is unavailable".to_owned())?;
-        for (entity, idle) in resolved {
-            if let Some(state) = states.get_mut(entity) {
-                state.request_idle(idle);
-            } else {
-                let mut state = byroredux_scripting::ActorCinematicState::default();
-                state.request_idle(idle);
-                states.insert(entity, state);
-            }
-        }
-        Ok(())
-    })();
-    if let Err(error) = apply {
-        host.record_host_fault(format!("deferred animation batch rejected: {error}"));
-    }
+            Ok((command.entity, idle))
+        })
+        .collect()
 }
 
-fn apply_pending_reputation_writes(world: &World, host: &mut ExtensionHost) {
-    let commands = match host.take_resolved_reputation_writes() {
-        Ok(commands) => commands,
-        Err(error) => {
-            host.record_host_fault(format!("deferred reputation batch rejected: {error}"));
-            return;
+fn commit_animations(world: &World, resolved: Vec<(EntityId, u32)>) -> Result<(), String> {
+    if resolved.is_empty() {
+        return Ok(());
+    }
+    let mut states = world
+        .query_mut::<byroredux_scripting::ActorCinematicState>()
+        .ok_or_else(|| "ActorCinematicState storage disappeared before commit".to_owned())?;
+    for (entity, idle) in resolved {
+        if let Some(state) = states.get_mut(entity) {
+            state.request_idle(idle);
+        } else {
+            let mut state = byroredux_scripting::ActorCinematicState::default();
+            state.request_idle(idle);
+            states.insert(entity, state);
         }
-    };
+    }
+    Ok(())
+}
+
+fn stage_reputation(
+    world: &World,
+    commands: &[ResolvedReputationWrite],
+) -> Result<BTreeMap<EntityId, FactionReputation>, String> {
     if commands.is_empty() {
-        return;
+        return Ok(BTreeMap::new());
     }
-    let apply = (|| -> Result<(), String> {
-        // #3819 — `FactionReputation` before `GlobalFormIdResolver`, not
-        // the reverse. Same fix as `apply_pending_actor_value_writes`
-        // above: this was the one site acquiring the pair in
-        // `GlobalFormIdResolver → FactionReputation` order while
-        // `capture_entity_projections` acquires
-        // `FactionReputation → GlobalFormIdResolver`, closing a
-        // cross-thread ABBA cycle.
-        let live = world
-            .query::<FactionReputation>()
-            .ok_or_else(|| "FactionReputation storage is unavailable".to_owned())?;
-        let resolver = world
-            .try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
-            .ok_or_else(|| "active form resolver is unavailable".to_owned())?;
-        let mut staged = BTreeMap::<EntityId, FactionReputation>::new();
-        for command in commands {
-            let reputation = resolver
-                .global_form_id(command.reputation)
-                .ok_or_else(|| "portable REPU identity is not loaded".to_owned())?;
-            let state = if let Some(state) = staged.get_mut(&command.entity) {
-                state
-            } else {
-                let state = live
-                    .get(command.entity)
-                    .cloned()
-                    .ok_or_else(|| "reputation target no longer carries state".to_owned())?;
-                staged.entry(command.entity).or_insert(state)
-            };
-            match command.operation {
-                ReputationOperation::AddFame => state.add_fame(reputation, command.points),
-                ReputationOperation::AddInfamy => state.add_infamy(reputation, command.points),
-                ReputationOperation::Reset => state.reset(reputation),
-            }
+    // #3819 — `FactionReputation` before `GlobalFormIdResolver`, not
+    // the reverse. Same fix as `stage_actor_values`
+    // above: this was the one site acquiring the pair in
+    // `GlobalFormIdResolver → FactionReputation` order while
+    // `capture_entity_projections` acquires
+    // `FactionReputation → GlobalFormIdResolver`, closing a
+    // cross-thread ABBA cycle.
+    let live = world
+        .query::<FactionReputation>()
+        .ok_or_else(|| "FactionReputation storage is unavailable".to_owned())?;
+    let resolver = world
+        .try_resource::<crate::cell_loader::load_order::GlobalFormIdResolver>()
+        .ok_or_else(|| "active form resolver is unavailable".to_owned())?;
+    let mut staged = BTreeMap::<EntityId, FactionReputation>::new();
+    for command in commands {
+        let reputation = resolver
+            .global_form_id(command.reputation)
+            .ok_or_else(|| "portable REPU identity is not loaded".to_owned())?;
+        let state = if let Some(state) = staged.get_mut(&command.entity) {
+            state
+        } else {
+            let state = live
+                .get(command.entity)
+                .cloned()
+                .ok_or_else(|| "reputation target no longer carries state".to_owned())?;
+            staged.entry(command.entity).or_insert(state)
+        };
+        match command.operation {
+            ReputationOperation::AddFame => state.add_fame(reputation, command.points),
+            ReputationOperation::AddInfamy => state.add_infamy(reputation, command.points),
+            ReputationOperation::Reset => state.reset(reputation),
         }
-        drop(live);
-        drop(resolver);
-        let mut live = world
-            .query_mut::<FactionReputation>()
-            .ok_or_else(|| "FactionReputation storage disappeared before commit".to_owned())?;
-        for (entity, state) in staged {
-            let target = live
-                .get_mut(entity)
-                .ok_or_else(|| "reputation target disappeared before commit".to_owned())?;
-            *target = state;
-        }
-        Ok(())
-    })();
-    if let Err(error) = apply {
-        host.record_host_fault(format!("deferred reputation batch rejected: {error}"));
     }
+    Ok(staged)
 }
 
-pub(super) fn apply_pending_world_commands(world: &World, host: &mut ExtensionHost) {
-    apply_pending_actor_value_writes(world, host);
-    apply_pending_package_evaluations(world, host);
-    apply_pending_animation_commands(world, host);
-    apply_pending_reputation_writes(world, host);
+fn commit_reputation(
+    world: &World,
+    staged: BTreeMap<EntityId, FactionReputation>,
+) -> Result<(), String> {
+    if staged.is_empty() {
+        return Ok(());
+    }
+    let mut live = world
+        .query_mut::<FactionReputation>()
+        .ok_or_else(|| "FactionReputation storage disappeared before commit".to_owned())?;
+    for (entity, state) in staged {
+        let target = live
+            .get_mut(entity)
+            .ok_or_else(|| "reputation target disappeared before commit".to_owned())?;
+        *target = state;
+    }
+    Ok(())
+}
+
+/// Apply the queued world commands one callback at a time (#7634). All of a
+/// callback's commands are staged before any is committed, so it applies whole
+/// or not at all and cannot fail another's. Its guest state has already
+/// committed, so these writes are best-effort (`host.wit`). Returns the ids of
+/// the rejected deliveries.
+pub(super) fn apply_pending_world_commands(world: &World, host: &mut ExtensionHost) -> Vec<u64> {
+    let mut rejected = Vec::new();
+    for delivery in host.take_world_deliveries() {
+        let applied = (|| -> Result<(), (&'static str, String)> {
+            let values = host
+                .resolve_actor_value_writes(&delivery.actor_values)
+                .and_then(|writes| stage_actor_values(world, &writes))
+                .map_err(|error| ("actor-value", error))?;
+            let packages = host
+                .resolve_package_evaluations(&delivery.packages)
+                .and_then(|entities| stage_package_evaluations(world, entities))
+                .map_err(|error| ("package reevaluation", error))?;
+            let idles = host
+                .resolve_animation_commands(&delivery.animations)
+                .and_then(|commands| stage_animations(world, &commands))
+                .map_err(|error| ("animation", error))?;
+            let reputation = host
+                .resolve_reputation_writes(&delivery.reputation)
+                .and_then(|writes| stage_reputation(world, &writes))
+                .map_err(|error| ("reputation", error))?;
+            commit_actor_values(world, values).map_err(|error| ("actor-value", error))?;
+            commit_package_evaluations(world, packages)
+                .map_err(|error| ("package reevaluation", error))?;
+            commit_animations(world, idles).map_err(|error| ("animation", error))?;
+            commit_reputation(world, reputation).map_err(|error| ("reputation", error))
+        })();
+        if let Err((group, error)) = applied {
+            host.diagnostics.push(ExtensionDiagnostic::Fault {
+                extension: delivery.origin.extension.clone(),
+                component: delivery.origin.component.clone(),
+                message: format!("deferred {group} batch rejected: {error}"),
+            });
+            rejected.push(delivery.origin.delivery);
+        }
+    }
+    rejected
 }

@@ -149,14 +149,16 @@ equipment summaries by portable base form, faction memberships, and the latest
 bounded spatial snapshot of live authored references. Ranked actor perks are
 also projected read-only from the canonical live character component.
 REPU-backed fame and infamy are projected and mutated through their own
-capability-gated service; unresolved forms reject the complete deferred batch.
+capability-gated service. A callback's world commands apply together or not at
+all, after its state has committed; an unresolved form rejects that callback's.
 Ambient and scene package state is projected together, while capability-gated
 reevaluation is deferred to the existing selectors used by native scripting.
 Authored animation state is projected separately, and capability-gated IDLE
 requests resolve portable forms before entering the same playback path used by
 translated Papyrus `PlayIdle` calls.
 Actor-value mutations resolve transient entity handles and portable AVIF
-identities, then stage and validate the full batch before touching ECS state.
+identities, then stage and validate one callback's batch before touching ECS
+state.
 Inventory and perk mutation wait for their stable validation contracts. Schema
 migrators and the broader service surface are still planned work.
 
