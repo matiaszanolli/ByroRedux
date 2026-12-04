@@ -629,7 +629,9 @@ pub(crate) fn scripted_havok_impulse_system(world: &World, _dt: f32) {
 /// for this route; they are intentionally not render entities, so positions
 /// and edges come from [`PackageTargetRegistry`].
 pub(crate) fn cinematic_horse_route_system(world: &World, dt: f32) {
-    let Some(routes) = world.try_resource::<PackageTargetRegistry>() else {
+    // Cloned (its maps are `Arc`s) so no guard is held over the component locks below: travel and escort
+    // read this registry while holding `Transform`.
+    let Some(routes) = world.try_resource::<PackageTargetRegistry>().map(|registry| (*registry).clone()) else {
         return;
     };
     let pending: Vec<(

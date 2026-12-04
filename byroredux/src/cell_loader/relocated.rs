@@ -1004,9 +1004,11 @@ pub(crate) fn door_fade_system(world: &World, dt: f32) {
         let progress = if fade.total > 0.0 { fade.remaining / fade.total } else { 0.0 };
         let alpha = if fade.fading_out { progress } else { 1.0 - progress };
         let meshes = crate::npc_spawn::loot_appearance::mesh_entities_under(world, entity);
+        // Read before the AnimatedAlpha write: CrossSpaceHop comes earlier in the lock order.
+        let keep_alpha = fade.remaining > 0.0 || (fade.fading_out && world.has::<CrossSpaceHop>(entity));
         if let Some(mut alphas) = world.query_mut::<AnimatedAlpha>() {
             for &mesh in &meshes {
-                if fade.remaining > 0.0 || (fade.fading_out && world.has::<CrossSpaceHop>(entity)) {
+                if keep_alpha {
                     alphas.insert(mesh, AnimatedAlpha(alpha));
                 } else {
                     alphas.remove(mesh);

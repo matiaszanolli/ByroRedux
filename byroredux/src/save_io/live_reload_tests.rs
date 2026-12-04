@@ -202,9 +202,8 @@ fn player_pose_round_trips_flycam() {
     }
     apply_player_pose(&mut world, &pose);
 
-    let tq = world.query::<Transform>().unwrap();
     assert_eq!(
-        tq.get(cam).unwrap().translation,
+        world.get::<Transform>(cam).unwrap().translation,
         Vec3::new(10.0, 20.0, 30.0)
     );
     let i = world.resource::<InputState>();

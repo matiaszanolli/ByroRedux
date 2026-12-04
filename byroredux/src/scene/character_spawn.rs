@@ -433,8 +433,9 @@ pub(crate) fn plan_character_spawn(
         return CharacterSpawnPlan::new(body_pos, controller, ground_probe);
     }
     let door_spawn = {
-        let doors = world.query::<crate::components::DoorTeleport>();
+        // Lock order: Transform before DoorTeleport.
         let transforms = world.query::<Transform>();
+        let doors = world.query::<crate::components::DoorTeleport>();
         match (doors, transforms) {
             (Some(doors), Some(transforms)) => select_door_spawn_position(
                 doors

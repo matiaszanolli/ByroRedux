@@ -147,13 +147,15 @@ struct ActorSample {
 }
 
 fn visit_actor_samples(world: &World, mut visit: impl FnMut(EntityId, ActorSample)) {
-    let (Some(locals), Some(globals)) =
-        (world.query::<Transform>(), world.query::<GlobalTransform>())
-    else {
+    // Lock order: Ragdoll, Transform, Parent, GlobalTransform.
+    let ragdolls = world.query::<Ragdoll>();
+    let Some(locals) = world.query::<Transform>() else {
         return;
     };
     let parents = world.query::<Parent>();
-    let ragdolls = world.query::<Ragdoll>();
+    let Some(globals) = world.query::<GlobalTransform>() else {
+        return;
+    };
     let placements = world.query::<EditorPlacement>();
     // NPC and creature placement roots carry EditorPlacement. The player
     // capsule owns the player's visual subtree and is registered separately.
@@ -257,8 +259,9 @@ impl ActorHistory {
             }
         });
 
-        let children = world.query::<Children>();
+        // Lock order: Parent before Children.
         let parents = world.query::<Parent>();
+        let children = world.query::<Children>();
         let placements = world.query::<EditorPlacement>();
         let player = PlayerEntity::get(world);
         while let Some(entity) = self.pending.pop() {

@@ -576,8 +576,9 @@ fn capsule(world: &World) -> Option<(EntityId, CapsuleSample)> {
         return None;
     }
     let player = PlayerEntity::get(world)?;
-    let transform = world.get::<Transform>(player)?;
+    // Lock order: CharacterController before Transform, as `character_controller_system` takes them.
     let controller = world.get::<CharacterController>(player)?;
+    let transform = world.get::<Transform>(player)?;
     Some((
         player,
         CapsuleSample {
