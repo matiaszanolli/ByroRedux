@@ -99,18 +99,16 @@ pub trait DynStorage: Send + Sync + 'static {
     fn clear_erased(&mut self);
 
     /// Release memory this storage is holding purely because entity IDs are
-    /// monotonic (#2148).
+    /// monotonic (#2148, #7718).
     ///
-    /// `SparseSetStorage` indexes `sparse` by raw `EntityId`, and IDs are
-    /// never reclaimed (#372), so its length tracks the global high-water mark
-    /// rather than the live component count: a long exterior-streaming session
-    /// keeps a slot for every entity ever spawned. This truncates the trailing
-    /// run of empty slots and returns the capacity.
+    /// `SparseSetStorage` addresses its index by raw `EntityId`, and IDs are
+    /// never reclaimed (#372), so a long session leaves behind index pages
+    /// whose entities are all gone. This frees them.
     ///
     /// Default is a no-op — `PackedStorage` sizes everything by live count and
-    /// has nothing to release. Call at load boundaries, not per frame: the
-    /// scan is cheap but the `shrink_to_fit` reallocates.
-    fn shrink_sparse_tail(&mut self) {}
+    /// has nothing to release. Call at load boundaries, not per frame: freeing
+    /// a page that the next frame writes again just reallocates it.
+    fn release_unused_index(&mut self) {}
 
     /// Upcast to `&dyn Any` so `World` can downcast back to the concrete
     /// `T::Storage` for typed access.

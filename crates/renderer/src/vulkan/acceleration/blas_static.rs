@@ -111,6 +111,7 @@ impl AccelerationManager {
         let Some(entry) = slot.take() else {
             return;
         };
+        let entry = *entry;
         self.total_blas_bytes = self.total_blas_bytes.saturating_sub(entry.size_bytes);
         self.static_blas_bytes = self.static_blas_bytes.saturating_sub(entry.size_bytes);
         // The bytes leave `static_blas_bytes` now but stay resident until the
@@ -1163,7 +1164,7 @@ impl AccelerationManager {
             self.drop_blas(mesh_handle);
             self.total_blas_bytes += blas_size;
             self.static_blas_bytes += blas_size;
-            self.blas_entries[handle] = Some(BlasEntry {
+            self.blas_entries[handle] = Some(Box::new(BlasEntry {
                 accel,
                 buffer,
                 device_address,
@@ -1182,7 +1183,7 @@ impl AccelerationManager {
                 // #1145 — record for symmetry / telemetry. Static
                 // BLAS never refit so this field is read-only here.
                 built_flags: STATIC_BLAS_FLAGS,
-            });
+            }));
         }
         // BLAS map mutated (one bump for the whole batch — generation is
         // a "did anything change" flag, not a count). See #300.
@@ -1326,7 +1327,8 @@ impl AccelerationManager {
             ) {
                 break;
             }
-            if let Some(entry) = self.blas_entries[idx].take() {
+            if let Some(boxed) = self.blas_entries[idx].take() {
+                let entry = *boxed;
                 self.total_blas_bytes = self.total_blas_bytes.saturating_sub(entry.size_bytes);
                 self.static_blas_bytes = self.static_blas_bytes.saturating_sub(entry.size_bytes);
                 freed += entry.size_bytes;

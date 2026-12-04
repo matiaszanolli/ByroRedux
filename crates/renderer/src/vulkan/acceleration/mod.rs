@@ -104,6 +104,12 @@ pub struct ShadowMaskSnapshot {
     pub actor_diverted_fire_refraction: u32,
 }
 
+/// One entry of the static BLAS table, which is indexed by mesh handle.
+/// Boxed: handles are never reused, so a dropped mesh's entry stays for the
+/// session, and unboxed that was 1,672 bytes for each (#7718).
+pub(super) type BlasSlot = Option<Box<BlasEntry>>;
+const _: () = assert!(std::mem::size_of::<BlasSlot>() == std::mem::size_of::<usize>());
+
 /// Manages BLAS and TLAS for RT ray queries.
 ///
 /// TLAS state is double-buffered per frame-in-flight to avoid
@@ -114,7 +120,7 @@ pub struct ShadowMaskSnapshot {
 pub struct AccelerationManager {
     pub(super) accel_loader: ash::khr::acceleration_structure::Device,
     /// One BLAS per mesh in MeshRegistry (indexed by mesh handle).
-    pub(super) blas_entries: Vec<Option<BlasEntry>>,
+    pub(super) blas_entries: Vec<BlasSlot>,
     /// Explicit upcoming rigid TLAS membership, unaffected by build-clock
     /// advances during streaming/recovery. Replaced before each draw's recovery.
     static_working_set: static_working_set::StaticBlasWorkingSet,

@@ -776,7 +776,7 @@ pub(crate) fn release_entities(
 
 fn finish_unload_batch(world: &mut World, ctx: &mut VulkanContext) -> Duration {
     let started = Instant::now();
-    // #2148 / ECS-2507-02 — hand back sparse-index tails after every victim
+    // #2148 / ECS-2507-02 — hand back dead sparse-index pages after every victim
     // set in this logical boundary has been despawned. Running this after each
     // of the usual three exterior cells repeats the backwards scan and may
     // reallocate a storage that the next cell immediately mutates again.

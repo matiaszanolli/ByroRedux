@@ -192,7 +192,7 @@ Streaming off → on, release build, RTX 4070 Ti, measured 2026-11-04 (Starfield
 
 ### Memory residency
 
-Host RAM and process VRAM in MiB, release `9a2f2518c`, RTX 4070 Ti, 2026-12-03, in the reference configuration of the [PRD](docs/prd/memory-residency.md) §7.2: median of 3 runs (the exterior shows both of its valid runs; the third was paged out). Budgets follow Phase 1. [Record index by category](docs/engine/memory-budget.md#index-by-category). The 30-minute FNV soak **fails** its 1.5× bound with texture streaming off (2 051 MiB after warm-up → 3 089 MiB at cycle 60) and on (2 353 → 3 533 MiB at cycle 82), with no swap; texture slots hold at 772 with the #7724 fix ([session growth](docs/engine/memory-budget.md#session-growth)).
+Host RAM and process VRAM in MiB, release `9a2f2518c`, RTX 4070 Ti, 2026-12-03, in the reference configuration of the [PRD](docs/prd/memory-residency.md) §7.2: median of 3 runs (the exterior shows both of its valid runs; the third was paged out). Budgets follow Phase 1. [Record index by category](docs/engine/memory-budget.md#index-by-category). The 30-minute FNV soak holds flat with texture streaming off and on since the #7718 fix (2026-12-04): last ten cycles against cycles 11–20, 0.975 and 1.001 over 103 and 107 cycles, resident plus swapped ([session growth](docs/engine/memory-budget.md#session-growth)).
 
 | MiB | FNV Prospector | Skyrim SE BanneredMare | FO4 MedTek 01 | FNV WastelandNV 0,0 | Oblivion Oaken Halls | FO3 Megaton house |
 |---|---:|---:|---:|---:|---:|---:|

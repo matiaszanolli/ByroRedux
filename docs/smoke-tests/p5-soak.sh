@@ -18,9 +18,11 @@
 #      restore pose (≤2 units) and the F5-time poll (≤5 units).
 # The quickloads, not walks back, keep every cycle at the same standoff: a
 # frame-counted walk back drifted with the frame rate and NPC traffic.
-# Every cycle samples VmRSS; after a 3-cycle warmup, growth beyond 1.5× the
-# warmup-end RSS fails as unbounded memory growth. The full curve is
-# retained in the artifacts.
+# Every cycle samples VmRSS and VmSwap; after a 3-cycle warmup, growth of
+# their sum beyond 1.5× its warmup-end value fails as unbounded memory
+# growth. Swapped-out pages count: on a busy machine RSS alone fell while the
+# process grew, and the gate passed (#7718). The full curve is retained in the
+# artifacts.
 #
 # M39 A10 — before shutdown a `tex.residency` probe reads the session-peak
 # resident texture bytes (`resident … (peak N)`); with streaming on they must
@@ -90,8 +92,10 @@ wait_log() {
         sleep 0.25
     done
 }
-rss_kb() {
-    awk '/^VmRSS:/ { print $2 }' "/proc/$engine_pid/status" 2>/dev/null || echo 0
+# "<VmRSS kB> <VmSwap kB>" of the engine.
+memory_kb() {
+    awk '/^VmRSS:/ { rss = $2 } /^VmSwap:/ { swap = $2 } END { print rss + 0, swap + 0 }' \
+        "/proc/$engine_pid/status" 2>/dev/null || echo '0 0'
 }
 pose() {
     sed -nE 's/.*body=\(([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\).*/\1 \2 \3/p' "$1" | tail -1
@@ -199,13 +203,13 @@ echo "  smoke[p5-soak]: $SOAK_MINUTES-minute transition/save soak ($FIXTURE_LABE
 echo "═══════════════════════════════════════════════════════════════"
 launch
 wait_grounded "$LOG_DIR/pose0.status" || fail 'player did not settle grounded at startup'
-echo "cycle,time_s,rss_kb,quicksaves,texture_slots" >"$LOG_DIR/soak.csv"
+echo "cycle,time_s,rss_kb,quicksaves,texture_slots,swap_kb" >"$LOG_DIR/soak.csv"
 
 deadline_s=$(( SOAK_MINUTES * 60 ))
 SECONDS=0
 cycle=0
-warmup_rss=0
-max_rss=0
+warmup_mem=0
+max_mem=0
 quicksaves=0
 stderr_mark=0
 applied_count=0
@@ -283,12 +287,13 @@ while (( SECONDS < deadline_s )); do
     # replacement, pose back at the standoff.
     quickload_to_standoff "$cycle" exterior
 
-    # 6 — memory sample.
-    sample_rss="$(rss_kb)"
-    (( sample_rss > max_rss )) && max_rss=$sample_rss
+    # 6 — memory sample: resident plus swapped, the process's whole footprint.
+    read -r sample_rss sample_swap <<<"$(memory_kb)"
+    sample_mem=$(( sample_rss + sample_swap ))
+    (( sample_mem > max_mem )) && max_mem=$sample_mem
     if (( cycle == 3 )); then
-        warmup_rss=$sample_rss
-        echo "smoke[p5-soak]: warmup complete — RSS baseline ${warmup_rss} kB at cycle 3"
+        warmup_mem=$sample_mem
+        echo "smoke[p5-soak]: warmup complete — RSS+swap baseline ${warmup_mem} kB at cycle 3"
     fi
     # Bindless slots taken: one per distinct texture seen, so it levels off
     # once the route has been walked (#7724).
@@ -296,11 +301,11 @@ while (( SECONDS < deadline_s )); do
     # `stats` answers "... | Textures: <registry>/<in use> | ...".
     texture_slots="$(sed -nE 's|.*Textures: ([0-9]+)/.*|\1|p' "$LOG_DIR/c$cycle.stats" | head -1)"
     [[ -n "$texture_slots" ]] || fail "cycle $cycle: stats printed no texture registry count"
-    echo "$cycle,$SECONDS,$sample_rss,$quicksaves,$texture_slots" >>"$LOG_DIR/soak.csv"
-    echo "smoke[p5-soak]: cycle $cycle @ ${SECONDS}s — rss=$(( sample_rss / 1024 ))MiB quicksaves=$quicksaves transitions=$applied_count textures=$texture_slots"
+    echo "$cycle,$SECONDS,$sample_rss,$quicksaves,$texture_slots,$sample_swap" >>"$LOG_DIR/soak.csv"
+    echo "smoke[p5-soak]: cycle $cycle @ ${SECONDS}s — rss=$(( sample_rss / 1024 ))MiB swap=$(( sample_swap / 1024 ))MiB quicksaves=$quicksaves transitions=$applied_count textures=$texture_slots"
 
-    if (( warmup_rss > 0 )) && (( sample_rss > warmup_rss * 3 / 2 )); then
-        fail "unbounded memory growth: cycle $cycle RSS ${sample_rss} kB > 1.5× warmup ${warmup_rss} kB (curve in soak.csv)"
+    if (( warmup_mem > 0 )) && (( sample_mem > warmup_mem * 3 / 2 )); then
+        fail "unbounded memory growth: cycle $cycle RSS+swap ${sample_mem} kB > 1.5× warmup ${warmup_mem} kB (curve in soak.csv)"
     fi
 
     if grep -Fq 'panicked at' "$LOG_DIR/session.stderr"; then
@@ -327,7 +332,7 @@ if ! grep -Fq 'streaming: off' "$LOG_DIR/tex-residency.log"; then
     tex_summary="tex.residency: session-peak resident ${peak_mib} MiB within 1.03 x the ${budget_mib} MiB budget"
 fi
 echo "smoke[p5-soak]: $tex_summary"
-echo "smoke[p5-soak]: soak curve (cycle,time_s,rss_kb,quicksaves,texture_slots):"
+echo "smoke[p5-soak]: soak curve (cycle,time_s,rss_kb,quicksaves,texture_slots,swap_kb):"
 cat "$LOG_DIR/soak.csv"
-echo "smoke[p5-soak]: PASS -- ${SOAK_MINUTES} min, $cycle cycles, $quicksaves quicksaves, $applied_count door transitions, peak RSS $(( max_rss / 1024 ))MiB, no panic / stuck transition / control loss / unbounded growth"
+echo "smoke[p5-soak]: PASS -- ${SOAK_MINUTES} min, $cycle cycles, $quicksaves quicksaves, $applied_count door transitions, peak RSS+swap $(( max_mem / 1024 ))MiB, no panic / stuck transition / control loss / unbounded growth"
 echo "artifacts: $LOG_DIR"

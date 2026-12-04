@@ -290,26 +290,23 @@ impl World {
     }
 
     /// Release the sparse-index memory every `SparseSetStorage` is holding
-    /// only because entity IDs are monotonic (#2148).
+    /// only because entity IDs are monotonic (#2148, #7718).
     ///
-    /// `sparse` is indexed by raw `EntityId` and IDs are never reclaimed
-    /// (#372), so its length tracks the global high-water mark rather than the
-    /// live component count. After a cell unload despawns thousands of
-    /// entities, every one of their slots is still allocated in every sparse
-    /// storage they touched. This truncates each storage's trailing run of
-    /// empty slots.
+    /// The index is paged and addressed by raw `EntityId`, and IDs are never
+    /// reclaimed (#372). After a cell unload despawns thousands of entities,
+    /// the pages that covered only them are still allocated in every sparse
+    /// storage they touched. This frees them.
     ///
-    /// **Call at load boundaries, never per frame.** The backwards scan is
-    /// cheap but `shrink_to_fit` reallocates, and a mid-session shrink is
-    /// immediately undone by the next insert above the new length.
-    /// `PackedStorage` is unaffected (its arrays are already sized by live
-    /// count), so this is a no-op for those.
+    /// **Call at load boundaries, never per frame.** Freeing a page that the
+    /// next frame writes again just reallocates it. `PackedStorage` is
+    /// unaffected (its arrays are already sized by live count), so this is a
+    /// no-op for those.
     pub fn shrink_storages(&mut self) {
         for (type_id, lock) in self.storages.iter_mut() {
             let type_name = self.type_names.get(type_id).copied().unwrap_or("<unknown>");
             lock.get_mut()
                 .unwrap_or_else(|_| storage_lock_poisoned_erased(type_name))
-                .shrink_sparse_tail();
+                .release_unused_index();
         }
     }
 

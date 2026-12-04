@@ -8,27 +8,114 @@
 use super::storage::{Component, ComponentStorage, DynStorage, EntityId};
 use std::any::Any;
 
-/// Sentinel written into [`SparseSetStorage::sparse`] for "this entity has no
+/// Sentinel written into a [`SparsePages`] slot for "this entity has no
 /// component here".
 ///
 /// #2148 — the slot type is `u32`, not `Option<u32>`. `u32` has no niche, so
-/// `Option<u32>` costs 8 bytes per slot where a sentinel costs 4. That matters
-/// because `sparse` is indexed by raw `EntityId` and entity IDs are
-/// deliberately never reclaimed (#372), so every sparse storage that has ever
-/// seen an insert near the high-water mark keeps a slot for every ID below it
-/// — live or long dead. Halving the slot halves that floor across every
-/// `SparseSetStorage` component declaration (168 at last count — re-derive
-/// with `grep -rn 'type Storage = SparseSetStorage' --include='*.rs' .`
-/// rather than trusting this number, it moves with every component added).
+/// `Option<u32>` costs 8 bytes per slot where a sentinel costs 4.
 ///
 /// `u32::MAX` is safe as the empty marker: it encodes a *dense* index, and the
 /// dense arrays are bounded by the live component count, which cannot reach
 /// `u32::MAX` without exhausting `EntityId` first.
 const EMPTY: u32 = u32::MAX;
 
+const PAGE_BITS: u32 = 10;
+/// Entity ids covered by one page of the sparse index (4 KiB of slots).
+const PAGE_LEN: usize = 1 << PAGE_BITS;
+
+struct Page {
+    /// Slots in this page that are not [`EMPTY`].
+    live: u32,
+    slots: [u32; PAGE_LEN],
+}
+
+/// entity → dense index, split into pages allocated on first use.
+///
+/// #7718 — the index is addressed by raw `EntityId`, and ids are never reused
+/// (#372). As one flat array it kept 4 bytes for every id ever spawned in every
+/// sparse storage (168 component types at last count), which grew a long
+/// session by about 4 MiB per save-load cycle. A page whose entities are all
+/// gone is now given back at the next load boundary ([`Self::release_empty`]);
+/// what stays per dead range is one 8-byte page-table entry.
+#[derive(Default)]
+struct SparsePages {
+    pages: Vec<Option<Box<Page>>>,
+}
+
+impl SparsePages {
+    #[inline]
+    fn split(entity: EntityId) -> (usize, usize) {
+        let idx = entity as usize;
+        (idx >> PAGE_BITS, idx & (PAGE_LEN - 1))
+    }
+
+    /// The dense index stored for `entity`, if any.
+    #[inline]
+    fn get(&self, entity: EntityId) -> Option<u32> {
+        let (page, offset) = Self::split(entity);
+        let slot = self.pages.get(page)?.as_ref()?.slots[offset];
+        (slot != EMPTY).then_some(slot)
+    }
+
+    /// Store `dense` for `entity`, allocating its page if needed.
+    fn set(&mut self, entity: EntityId, dense: u32) {
+        let (page, offset) = Self::split(entity);
+        if page >= self.pages.len() {
+            self.pages.resize_with(page + 1, || None);
+        }
+        let page = self.pages[page].get_or_insert_with(|| {
+            Box::new(Page {
+                live: 0,
+                slots: [EMPTY; PAGE_LEN],
+            })
+        });
+        page.live += u32::from(page.slots[offset] == EMPTY);
+        page.slots[offset] = dense;
+    }
+
+    /// Clear `entity`'s slot, returning what it held. The page stays
+    /// allocated, so a component inserted and removed every frame costs no
+    /// allocation.
+    fn take(&mut self, entity: EntityId) -> Option<u32> {
+        let (page, offset) = Self::split(entity);
+        let page = self.pages.get_mut(page)?.as_mut()?;
+        let slot = std::mem::replace(&mut page.slots[offset], EMPTY);
+        if slot == EMPTY {
+            return None;
+        }
+        page.live -= 1;
+        Some(slot)
+    }
+
+    /// Free every page with no live slot, then the page table's empty tail.
+    fn release_empty(&mut self) {
+        for page in &mut self.pages {
+            if page.as_ref().is_some_and(|p| p.live == 0) {
+                *page = None;
+            }
+        }
+        let live_end = self
+            .pages
+            .iter()
+            .rposition(Option::is_some)
+            .map_or(0, |i| i + 1);
+        self.pages.truncate(live_end);
+        self.pages.shrink_to_fit();
+    }
+
+    fn clear(&mut self) {
+        self.pages = Vec::new();
+    }
+
+    #[cfg(test)]
+    fn allocated_pages(&self) -> usize {
+        self.pages.iter().flatten().count()
+    }
+}
+
 pub struct SparseSetStorage<T> {
-    /// entity → dense index. [`EMPTY`] means the entity has no component.
-    sparse: Vec<u32>,
+    /// entity → dense index.
+    sparse: SparsePages,
     /// dense index → entity (parallel to `data`).
     dense: Vec<EntityId>,
     /// dense index → component value (parallel to `dense`).
@@ -47,7 +134,7 @@ pub struct SparseSetStorage<T> {
 impl<T> Default for SparseSetStorage<T> {
     fn default() -> Self {
         Self {
-            sparse: Vec::new(),
+            sparse: SparsePages::default(),
             dense: Vec::new(),
             data: Vec::new(),
             structural_gen: 0,
@@ -73,41 +160,27 @@ impl<T: Component<Storage = Self>> ComponentStorage<T> for SparseSetStorage<T> {
         if T::TRACK_CHANGES {
             self.structural_gen = self.structural_gen.wrapping_add(1);
         }
-        let idx = entity as usize;
-
-        // Grow sparse array if needed.
-        if idx >= self.sparse.len() {
-            self.sparse.resize(idx + 1, EMPTY);
-        }
-
-        if self.sparse[idx] != EMPTY {
+        if let Some(slot) = self.sparse.get(entity) {
             // Entity already has this component — overwrite in place.
-            self.data[self.sparse[idx] as usize] = component;
+            self.data[slot as usize] = component;
         } else {
             // New entry: push to the end of the dense arrays.
             let dense_idx = self.dense.len() as u32;
-            self.sparse[idx] = dense_idx;
+            self.sparse.set(entity, dense_idx);
             self.dense.push(entity);
             self.data.push(component);
         }
     }
 
     fn remove(&mut self, entity: EntityId) -> Option<T> {
-        let idx = entity as usize;
-        let slot = *self.sparse.get(idx)?;
-        if slot == EMPTY {
-            return None;
-        }
-        let dense_idx = slot as usize;
+        // Clear the sparse slot for the removed entity.
+        let dense_idx = self.sparse.take(entity)? as usize;
 
         // Structural change — bump generation (only once we know the entity
-        // is actually present, matching the `?` early-returns above).
+        // is actually present, matching the `?` early-return above).
         if T::TRACK_CHANGES {
             self.structural_gen = self.structural_gen.wrapping_add(1);
         }
-
-        // Clear the sparse slot for the removed entity.
-        self.sparse[idx] = EMPTY;
 
         let last = self.dense.len() - 1;
 
@@ -118,7 +191,7 @@ impl<T: Component<Storage = Self>> ComponentStorage<T> for SparseSetStorage<T> {
         }
 
         // Swap-remove: move the last element into the gap.
-        let moved_entity = self.dense[last] as usize;
+        let moved_entity = self.dense[last];
         self.dense.swap(dense_idx, last);
         self.data.swap(dense_idx, last);
 
@@ -126,31 +199,23 @@ impl<T: Component<Storage = Self>> ComponentStorage<T> for SparseSetStorage<T> {
         let removed = self.data.pop();
 
         // Fix up the sparse pointer for the entity that was moved.
-        self.sparse[moved_entity] = dense_idx as u32;
+        self.sparse.set(moved_entity, dense_idx as u32);
 
         removed
     }
 
     fn get(&self, entity: EntityId) -> Option<&T> {
-        let slot = *self.sparse.get(entity as usize)?;
-        if slot == EMPTY {
-            return None;
-        }
+        let slot = self.sparse.get(entity)?;
         self.data.get(slot as usize)
     }
 
     fn get_mut(&mut self, entity: EntityId) -> Option<&mut T> {
-        let slot = *self.sparse.get(entity as usize)?;
-        if slot == EMPTY {
-            return None;
-        }
+        let slot = self.sparse.get(entity)?;
         self.data.get_mut(slot as usize)
     }
 
     fn contains(&self, entity: EntityId) -> bool {
-        self.sparse
-            .get(entity as usize)
-            .is_some_and(|&slot| slot != EMPTY)
+        self.sparse.get(entity).is_some()
     }
 
     fn len(&self) -> usize {
@@ -199,24 +264,13 @@ impl<T: Component<Storage = Self>> DynStorage for SparseSetStorage<T> {
         // whole entity population would otherwise hand back nothing. This is
         // the one place a full release is unambiguously right: the storage is
         // known empty and the next population starts from scratch.
-        self.sparse.shrink_to_fit();
         self.dense.shrink_to_fit();
         self.data.shrink_to_fit();
         self.structural_gen = self.structural_gen.wrapping_add(1);
     }
 
-    fn shrink_sparse_tail(&mut self) {
-        // Trailing EMPTY slots describe entities that are either dead or never
-        // had this component; nothing indexes past the last live slot, so the
-        // tail is pure overhead. A backwards scan is O(tail) and this only
-        // runs at load boundaries.
-        let live_end = self
-            .sparse
-            .iter()
-            .rposition(|&slot| slot != EMPTY)
-            .map_or(0, |i| i + 1);
-        self.sparse.truncate(live_end);
-        self.sparse.shrink_to_fit();
+    fn release_unused_index(&mut self) {
+        self.sparse.release_empty();
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -331,8 +385,7 @@ mod sparse_footprint_tests {
     }
 
     /// The whole point of the sentinel. `u32` has no niche, so `Option<u32>`
-    /// pays 8 bytes for 4 bytes of payload — doubling a floor that is already
-    /// proportional to every entity ever spawned.
+    /// pays 8 bytes for 4 bytes of payload.
     #[test]
     fn sparse_slot_is_four_bytes_not_eight() {
         assert_eq!(std::mem::size_of::<u32>(), 4);
@@ -357,83 +410,106 @@ mod sparse_footprint_tests {
         );
     }
 
-    /// Insert high, remove, shrink: the tail must actually come back.
+    /// #7718 — an insert far above zero allocates the one page it lands in,
+    /// not an index up to the id.
     #[test]
-    fn shrink_sparse_tail_truncates_trailing_empty_slots() {
+    fn a_high_entity_id_costs_one_page() {
+        let mut s = SparseSetStorage::<Tag>::default();
+        s.insert(5_000_000, Tag(1));
+        assert_eq!(s.sparse.allocated_pages(), 1);
+        assert_eq!(s.get(5_000_000).map(|t| t.0), Some(1));
+        assert!(s.get(0).is_none(), "an unallocated page holds nothing");
+        assert!(s.get(5_000_001).is_none());
+        assert!(s.get(u32::MAX - 1).is_none(), "past the page table");
+    }
+
+    /// Insert high, remove, release: the page and the table must come back.
+    #[test]
+    fn release_frees_pages_with_nothing_live() {
         let mut s = SparseSetStorage::<Tag>::default();
         s.insert(10_000, Tag(1));
-        assert_eq!(s.sparse.len(), 10_001, "insert grows to the entity index");
-
         s.remove(10_000);
         assert_eq!(
-            s.sparse.len(),
-            10_001,
-            "remove alone must not truncate — that is the leak this fixes",
+            s.sparse.allocated_pages(),
+            1,
+            "remove alone keeps the page, so per-frame churn never allocates",
         );
 
-        s.shrink_sparse_tail();
-        assert_eq!(s.sparse.len(), 0, "every slot was empty, so all of it goes");
+        s.release_unused_index();
+        assert_eq!(s.sparse.allocated_pages(), 0);
+        assert!(s.sparse.pages.is_empty());
     }
 
-    /// A shrink must never disturb a live entry, including one that is the
-    /// *only* live entry far below the high-water mark.
+    /// A release must never disturb a live entry, including one below, and
+    /// one above, a freed page.
     #[test]
-    fn shrink_preserves_live_entries_and_their_dense_indices() {
+    fn release_preserves_live_entries_and_their_dense_indices() {
         let mut s = SparseSetStorage::<Tag>::default();
         s.insert(5, Tag(50));
+        s.insert(5_000, Tag(51));
         s.insert(9_000, Tag(90));
-        s.remove(9_000);
+        s.remove(5_000);
 
-        s.shrink_sparse_tail();
+        s.release_unused_index();
 
-        assert_eq!(
-            s.sparse.len(),
-            6,
-            "truncate to one past the last live slot, not to zero",
-        );
-        assert!(s.contains(5));
+        assert_eq!(s.sparse.allocated_pages(), 2, "only the dead page goes");
         assert_eq!(s.get(5).map(|t| t.0), Some(50));
-        assert!(!s.contains(9_000), "the removed entity stays absent");
-        assert_eq!(s.len(), 1, "dense arrays are untouched by the shrink");
+        assert_eq!(s.get(9_000).map(|t| t.0), Some(90));
+        assert!(!s.contains(5_000), "the removed entity stays absent");
+        assert_eq!(s.len(), 2, "dense arrays are untouched by the release");
 
-        // And the storage must still be usable afterwards: an insert above
-        // the truncated length has to re-grow correctly.
-        s.insert(9_000, Tag(91));
-        assert_eq!(s.get(9_000).map(|t| t.0), Some(91));
-        assert_eq!(
-            s.get(5).map(|t| t.0),
-            Some(50),
-            "re-growth must not clobber"
-        );
+        // And a freed page must be usable again.
+        s.insert(5_000, Tag(52));
+        assert_eq!(s.get(5_000).map(|t| t.0), Some(52));
+        assert_eq!(s.get(5).map(|t| t.0), Some(50));
     }
 
-    /// The despawn-heavy cycle the issue describes: entities spawn at
-    /// ever-higher IDs, get despawned, and the sparse index must not keep
-    /// growing without bound once the shrink hook runs.
+    /// Swap-remove moves an entry from another page; its slot must follow.
     #[test]
-    fn load_unload_cycle_does_not_accumulate_sparse_slots() {
+    fn swap_remove_across_pages_repoints_the_moved_entry() {
         let mut s = SparseSetStorage::<Tag>::default();
-        let mut next: EntityId = 0;
+        s.insert(1, Tag(10));
+        s.insert(40_000, Tag(20));
+        s.remove(1);
+        s.release_unused_index();
+        assert_eq!(s.get(40_000).map(|t| t.0), Some(20));
+        s.insert(40_000, Tag(21));
+        assert_eq!(s.len(), 1, "an overwrite must not add a second entry");
+    }
+
+    /// The despawn-heavy cycle: entities spawn at ever-higher ids while a few
+    /// long-lived ones stay at the bottom, and the pages in between must not
+    /// pile up.
+    #[test]
+    fn load_unload_cycle_does_not_accumulate_pages() {
+        let mut s = SparseSetStorage::<Tag>::default();
+        s.insert(0, Tag(0));
+        let mut next: EntityId = 1;
 
         for _cycle in 0..8 {
             let base = next;
-            for i in 0..100 {
+            for i in 0..5_000 {
                 s.insert(base + i, Tag(i));
             }
-            next = base + 100;
-            for i in 0..100 {
+            next = base + 5_000;
+            // The newest few stay live, as the loaded cell's entities do.
+            for i in 0..4_990 {
                 s.remove(base + i);
             }
-            s.shrink_sparse_tail();
+            s.release_unused_index();
+            assert!(
+                s.sparse.allocated_pages() <= 3,
+                "{} pages after a cycle ending at id {next}",
+                s.sparse.allocated_pages(),
+            );
+            for i in 4_990..5_000 {
+                s.remove(base + i);
+            }
         }
 
-        assert_eq!(s.len(), 0, "every entity was despawned");
-        assert_eq!(
-            s.sparse.len(),
-            0,
-            "sparse must not track the high-water mark ({next}) once the \
-             population is empty and the shrink hook has run",
-        );
+        s.release_unused_index();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s.sparse.allocated_pages(), 1, "only the long-lived page");
     }
 
     /// `clear_erased` is the save-load path; it must return capacity, not just
@@ -441,19 +517,14 @@ mod sparse_footprint_tests {
     #[test]
     fn clear_erased_releases_capacity() {
         let mut s = SparseSetStorage::<Tag>::default();
-        for i in 0..1_000 {
+        for i in 0..5_000 {
             s.insert(i, Tag(i));
         }
-        assert!(s.sparse.capacity() >= 1_000);
+        assert!(s.sparse.allocated_pages() >= 5);
 
         s.clear_erased();
 
-        assert_eq!(s.sparse.len(), 0);
-        assert_eq!(
-            s.sparse.capacity(),
-            0,
-            "clear() alone keeps capacity — a save-load would hand back nothing",
-        );
+        assert_eq!(s.sparse.pages.capacity(), 0);
         assert_eq!(s.dense.capacity(), 0);
         assert_eq!(s.data.capacity(), 0);
     }
@@ -491,7 +562,7 @@ mod sparse_footprint_tests {
         assert_eq!(s.len(), 0);
         assert!(s.dense.is_empty());
         assert!(
-            s.sparse.is_empty(),
+            s.sparse.pages.is_empty(),
             "empty storage must stay untouched, not grow `sparse` to probe absent victims"
         );
     }

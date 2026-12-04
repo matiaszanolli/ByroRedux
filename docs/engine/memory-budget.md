@@ -73,8 +73,9 @@ returns to the owner.
 
 ## Session growth
 
-**Designed, not built** (MRS-GRW-001…004; instrumentation in Phase 1, fixes in
-Phase 2). Recorded runs: [PRD §3.3](../prd/memory-residency.md#33-session-growth-recorded-so-far).
+**The growth is fixed** (#7718, below). The instrumentation and gates of
+MRS-GRW-001, -003 and -004 are **designed, not built**. Runs from before the
+fix: [PRD §3.3](../prd/memory-residency.md#33-session-growth-recorded-so-far).
 
 **Measured 2026-12-03** (Phase 0, #7716): FNV `p5-soak.sh`, streaming off,
 release build with the engine code of `9a2f2518c`. It failed the 1.5× bound at
@@ -91,7 +92,7 @@ the RSS curve is its whole footprint.
 | Mean of the last ten cycles | 3 434 |
 
 The ratio of those two means is **1.41**, against Q8's 1.10. From cycle 30 on,
-RSS rose 15.7 MiB a cycle. The cause is **not identified**.
+RSS rose 15.7 MiB a cycle.
 
 The run also used up all 32 767 bindless texture slots, after the 59th of its
 158 quickloads (about cycle 30). At the 90 % warning, 169 slots were live and
@@ -121,12 +122,55 @@ The growth is there with every texture loading, so the exhausted slots were not
 its cause. The off arm's warm-up read was low (cycle 1 read 2 335), so it
 reached the bound sooner.
 
-**Instrumentation.** `p5-soak.sh` sends `mem` once per cycle and appends the
+### Cause (2026-12-04, #7718)
+
+A 91-cycle streaming-off run at `4b41d298a` under a byte-sampled live-heap probe
+(an `LD_PRELOAD` shim recording allocation call stacks). Between its dumps, all
+net growth in live heap was in three arrays that gain an entry for every new id
+and never give one back; everything else netted to −5 MiB.
+
+| Array | Per cycle | Size of a dead entry then |
+|---|---|---|
+| `MeshRegistry::meshes` | about 1 474 slots (134 384 at cycle 91, 380 live) | 3 248 B (`Option<GpuMesh>`) |
+| `AccelerationManager::blas_entries`, indexed by mesh handle | the same slots | 1 672 B (`Option<BlasEntry>`) |
+| `SparseSetStorage` index, addressed by entity id | about 11 000 ids | 4 B in each storage that reached them (89 over 1 MiB) |
+
+A `GpuBuffer` is large because it clones `ash::Device`, whose function-pointer
+tables are inline. The run reported a pass only because up to 737 MiB of it was
+swapped out and the gate read RSS alone; resident plus swapped went from 2 427
+to 3 375 MiB between minutes 8 and 29.
+
+**Fix.** Both slot tables box their entries, so a dead one is 8 bytes (handles
+are still never reused). The sparse index is paged (1 024 ids, 4 KiB), and a
+page with nothing live is freed at the load boundary. The soak now counts swap.
+
+### With the fix
+
+The same day, release build of `a9e8aa41a` plus the fix, no probe, 30 minutes
+each. Resident plus swapped, MiB; neither run used swap.
+
+| | Streaming off | Streaming on |
+|---|---:|---:|
+| Cycles | 103 | 107 |
+| Cycle 3 (warm-up) | 2 453 | 2 321 |
+| Cycle 30 | 2 433 | 2 322 |
+| Cycle 60 | 2 369 | 2 324 |
+| Last cycle | 2 370 | 2 324 |
+| Mean of cycles 11–20 | 2 431 | 2 323 |
+| Mean of the last ten cycles | 2 370 | 2 324 |
+| Ratio of the two means (Q8: 1.10) | **0.975** | **1.001** |
+
+Both arms meet Q8 (MRS-G-006). Slot and entity ids still climb (157 934 mesh
+slots and 1.18 M ids at the end of the streaming-on run); they now cost a few
+MiB, not gigabytes. An earlier streaming-on attempt was lost to an outside
+`SIGKILL` at cycle 11, with no engine error and no OOM-killer record.
+
+**Instrumentation** (designed). `p5-soak.sh` sends `mem` once per cycle and appends the
 line's fields to `soak.csv` as columns. The growth between the mean of cycles
 11–20 and the mean of the last ten cycles is then, column by column, owners plus
 allocator-held plus unattributed.
 
-**Gate.** Beside its 1.5× bound, the soak fails when the last ten cycles' mean
+**Gate** (designed). Beside its 1.5× bound, the soak fails when the last ten cycles' mean
 RSS exceeds 1.10 × the mean of cycles 11–20 (Q8). It needs at least 30 cycles to
 judge; a run of the default duration with fewer fails as unmeasured, and a
 shortened run prints the ratio without judging it. Both streaming arms run.
@@ -134,11 +178,13 @@ shortened run prints the ratio without judging it. Both streaming arms run.
 **What can grow.** These outlive a cell unload. Each needs a byte cap, or a
 stated reason it is bounded by content, in this table before Phase 2 closes
 (MRS-GRW-004). The state is HEAD on 2026-12-03; which of them actually grows in
-a soak is **not measured**.
+a soak is **not measured**, except as the probe run above shows: it saw no net
+growth in any of them.
 
 | Structure | Bound today |
 |---|---|
-| `SparseSetStorage::sparse` (`crates/core/src/ecs/sparse_set.rs`) | **None.** Indexed by raw `EntityId`, and ids are never reused (#372), so every sparse storage touched near the high-water mark holds 4 bytes per entity ever spawned. Packed storages do not |
+| `SparseSetStorage` index (`crates/core/src/ecs/sparse_set.rs`) | Paged by `EntityId` (#7718): 4 KiB a page with a live entry, freed at load boundaries once empty, plus 8 B of page table per 1 024 ids ever spawned, in each storage |
+| Mesh and static BLAS slot tables | 8 B per mesh handle ever issued, each (handles are never reused, #372; boxed since #7718) |
 | `AnimationClipRegistry` | No cap; released slots stay as stubs |
 | `StringPool` | Append-only |
 | `ActorGraphCache`, `ObjectGraphCache`, `DecompiledPexCache`, `ObjectSequenceStore` | No cap; keyed by content, so bounded by what the load order holds |
@@ -152,10 +198,6 @@ a soak is **not measured**.
 | Geometry host pools | High-water capacity kept (§ Mesh Registry); removed by MRS-GEO-001 |
 | Staging pools | 128 MiB each (§ Mesh Registry, § Texture Registry) |
 | Texture prefetch store | Owned by § Texture Prefetch Store |
-
-The first row is the one to size first: its cost is
-`4 bytes × entities spawned × sparse storages that reached the high-water mark`,
-and a soak spawns a cell's entities again on every reload.
 
 ---
 

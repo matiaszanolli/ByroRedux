@@ -87,7 +87,7 @@ mod blas_registration_releases_occupied_slot_tests {
         // guard would otherwise sail past a bare "find the first one".
         assert_eq!(
             BLAS_STATIC_RS
-                .matches("self.blas_entries[handle] = Some(BlasEntry {")
+                .matches("self.blas_entries[handle] = Some(Box::new(BlasEntry {")
                 .count(),
             1,
             "blas_static.rs gained a second static registration site — give it \
@@ -99,7 +99,7 @@ mod blas_registration_releases_occupied_slot_tests {
              occupied handle before overwriting it (#2481)",
         );
         let assign_pos = BLAS_STATIC_RS
-            .find("self.blas_entries[handle] = Some(BlasEntry {")
+            .find("self.blas_entries[handle] = Some(Box::new(BlasEntry {")
             .expect("build_blas_batched's registration assignment must still exist");
         assert!(
             guard_pos < assign_pos,

@@ -270,13 +270,20 @@ pub fn bounding_sphere(vertices: &[Vertex]) -> Option<[f32; 4]> {
     Some([centre.x, centre.y, centre.z, radius])
 }
 
+/// One entry of the slot table. Boxed because handles are never reused: a
+/// dropped mesh leaves its entry behind for the life of the registry, and
+/// unboxed that was a whole [`GpuMesh`] (3,248 bytes, mostly the `ash::Device`
+/// tables in its two buffers) for every mesh ever uploaded (#7718).
+type MeshSlot = Option<Box<GpuMesh>>;
+const _: () = assert!(std::mem::size_of::<MeshSlot>() == std::mem::size_of::<usize>());
+
 /// Registry mapping mesh handle IDs to GPU-side geometry.
 ///
 /// Handles are stable — dropping a mesh leaves a `None` in its slot
 /// rather than shifting subsequent handles. This keeps `GpuInstance`
 /// and cached handle lookups valid across cell transitions (#372).
 pub struct MeshRegistry {
-    meshes: Vec<Option<GpuMesh>>,
+    meshes: Vec<MeshSlot>,
     /// Accumulated vertex data for building the global geometry SSBO.
     /// Kept alive after `build_geometry_ssbo()` so late-loaded meshes
     /// can append and trigger a rebuild. See #258.
@@ -611,7 +618,7 @@ impl MeshRegistry {
             );
         }
         let id = self.meshes.len() as u32;
-        self.meshes.push(Some(GpuMesh {
+        self.meshes.push(Some(Box::new(GpuMesh {
             vertex_buffer: Some(vertex_buffer),
             index_buffer: Some(index_buffer),
             index_count,
@@ -623,7 +630,7 @@ impl MeshRegistry {
             rt_capable: rt_enabled,
             world_per_uv: None,
             local_bound: None,
-        }));
+        })));
         // Parallel-indexed refcount; lockstep with `meshes` push.
         self.mesh_ref_counts.push(1);
 
@@ -1042,7 +1049,7 @@ impl MeshRegistry {
         }
         let (v_offset, i_offset) = self.accumulate_global_geometry(vertices, &indices)?;
         let id = self.meshes.len() as u32;
-        self.meshes.push(Some(GpuMesh {
+        self.meshes.push(Some(Box::new(GpuMesh {
             vertex_buffer: None,
             index_buffer: None,
             index_count: indices.len() as u32,
@@ -1056,7 +1063,7 @@ impl MeshRegistry {
             rt_capable: false,
             world_per_uv: uv_texel_density(vertices, &indices),
             local_bound: bounding_sphere(vertices),
-        }));
+        })));
         // Parallel-indexed refcount; lockstep with `meshes` push (mirrors
         // `upload`).
         self.mesh_ref_counts.push(1);
@@ -1197,7 +1204,7 @@ impl MeshRegistry {
             uploads.iter().zip(&sanitized).zip(global_offsets)
         {
             let id = self.meshes.len() as u32;
-            self.meshes.push(Some(GpuMesh {
+            self.meshes.push(Some(Box::new(GpuMesh {
                 vertex_buffer: Some(buffers.next().expect("batched vertex buffer missing")),
                 index_buffer: Some(buffers.next().expect("batched index buffer missing")),
                 index_count: indices.len() as u32,
@@ -1209,7 +1216,7 @@ impl MeshRegistry {
                 rt_capable: upload.rt_enabled,
                 world_per_uv: uv_texel_density(upload.vertices, indices),
                 local_bound: bounding_sphere(upload.vertices),
-            }));
+            })));
             self.mesh_ref_counts.push(1);
             if let Some((model_path, sub_mesh_index)) = upload.cache_key {
                 self.mesh_cache
@@ -1381,7 +1388,7 @@ impl MeshRegistry {
     }
 
     pub fn get(&self, id: u32) -> Option<&GpuMesh> {
-        self.meshes.get(id as usize).and_then(|slot| slot.as_ref())
+        self.meshes.get(id as usize).and_then(Option::as_deref)
     }
 
     pub fn len(&self) -> usize {

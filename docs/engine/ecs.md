@@ -109,7 +109,7 @@ upcasts that let `World` downcast back to the concrete `T::Storage`.
 Source: `crates/core/src/ecs/sparse_set.rs`
 
 ```
-sparse: Vec<Option<u32>>   entity → dense index (None = absent)
+sparse: paged u32          entity → dense index (u32::MAX = absent), 1 024 ids a page
 dense:  Vec<EntityId>      dense index → entity
 data:   Vec<T>             dense index → component (parallel to dense)
 ```
@@ -118,6 +118,11 @@ data:   Vec<T>             dense index → component (parallel to dense)
 - **Remove:** O(1) — swap-remove: move last element into gap, fix sparse pointer
 - **Lookup:** O(1) — sparse[entity] → dense index → data[index]
 - **Iteration:** Dense, but not sorted by EntityId
+
+The index is paged because entity ids are never reused (#372): a page is
+allocated on first insert and given back, once nothing in it is live, by
+`World::shrink_storages` at load boundaries (#7718). A removal alone keeps the
+page, so a component added and removed every frame does not allocate.
 
 Best for: gameplay logic, AI states, status effects, inventory — anything
 that mutates frequently. The swap-remove trick ensures no gaps and no

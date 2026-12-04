@@ -847,9 +847,11 @@ pub struct GpuBuffer {
     is_coherent: bool,
     /// Stashed at construction so `Drop` can self-free if the
     /// canonical `destroy(device, allocator)` path is missed.
-    /// `ash::Device` is `Arc`-backed and `SharedAllocator` is already
-    /// `Arc<Mutex<…>>`, so cloning is cheap. Sibling fix to
-    /// `Texture` (#656) — same release-build leak otherwise.
+    /// `ash::Device` is **not** a shared handle: it holds the device
+    /// function-pointer tables inline (about 1.6 KB, most of this struct),
+    /// so a table that keeps dead entries must not keep a `GpuBuffer` inline
+    /// (#7718). Sibling fix to `Texture` (#656) — same release-build leak
+    /// otherwise.
     device: ash::Device,
     /// `Option` so `destroy()` can release the Arc clone immediately
     /// after freeing the underlying allocation. Pre-#927 this was a

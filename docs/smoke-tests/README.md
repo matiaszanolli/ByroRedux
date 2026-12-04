@@ -241,8 +241,9 @@ binding edges the window-event path resolves, joining the canonical deferred
   FNV route: its arrival stands past interaction reach from the door.
 - `p5-soak.sh` (port 19873, `BYROREDUX_SOAK_MINUTES`, default 30) — repeated
   per-cycle control walks, F5, door transition out, F9 session replacement
-  back in; fails on panic, stuck transition, lost player control, or RSS
-  growing past 1.5× the 3-cycle warmup baseline. The curve lands in
+  back in; fails on panic, stuck transition, lost player control, a full
+  texture registry, or RSS plus swap growing past 1.5× the 3-cycle warmup
+  baseline. The curve (RSS and swap per cycle) lands in
   `soak.csv` under the artifacts directory. Before shutdown a `tex.residency`
   probe (M39 A10) fails the run when, with texture streaming on, the
   session-peak resident texture bytes exceed 1.03 times the texture budget;
