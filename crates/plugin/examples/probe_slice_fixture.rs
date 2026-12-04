@@ -14,7 +14,7 @@
 //!   * a camera pose aimed at each door, computed as
 //!     `pos = door + normalize(interior_centroid - door) * reach`,
 //!     `forward = -normalize(interior_centroid - door)` — so the door sits
-//!     inside `interaction::INTERACTION_REACH_BU` along the camera ray
+//!     inside the engine's activation reach along the camera ray
 //!     rather than at a hand-tuned pose,
 //!
 //! The P2 melee half of a fixture (direct `NPC_` placements, derived Health,
@@ -28,12 +28,10 @@
 
 use byroredux_plugin::esm::cell::CellRef;
 
-/// Mirrors `byroredux::interaction::INTERACTION_REACH_BU`. The camera pose
-/// this probe emits must place the door strictly inside that reach or the
-/// gate's prompt assertion can never fire; kept at three quarters of it so
-/// the fixture has margin against the door's own collision radius.
-const INTERACTION_REACH_BU: f32 = 192.0;
-const CAMERA_STANDOFF_BU: f32 = INTERACTION_REACH_BU * 0.75;
+/// How far from the door the emitted camera pose stands. It must stay strictly inside the shortest activation
+/// reach the engine uses (`byroredux::interaction`: 150 BU, the stock `iActivatePickLength` of Oblivion, FO3 and
+/// New Vegas) or the gate's prompt assertion can never fire; the door's own collision radius adds margin.
+const CAMERA_STANDOFF_BU: f32 = 144.0;
 
 fn normalize(v: [f32; 3]) -> [f32; 3] {
     let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();

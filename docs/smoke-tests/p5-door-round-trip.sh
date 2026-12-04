@@ -20,7 +20,7 @@ smoke_load_fixture p5-door-round-trip "$@"
 smoke_require_fixture_fields P0_CELL
 smoke_require_data
 # The fixture states the route was measured. FNV's does not: its Prospector
-# arrival stands past INTERACTION_REACH_BU from the door, so the second door
+# arrival stands past the activation reach from the door, so the second door
 # cannot be targeted from the arrival pose.
 smoke_require_fixture_fields P5RT_ROUTE
 cd "$SMOKE_ROOT_DIR"

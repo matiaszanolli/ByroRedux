@@ -22,11 +22,30 @@ pub(crate) use crate::input_actions::{
 use byroredux_core::ecs::components::Locked;
 
 
-/// Maximum camera-forward activation reach in Bethesda units.
+/// The camera-forward activation reach, in Bethesda units, of the games with no established setting for it.
 ///
 /// 192 BU matches the familiar Creation-era default interaction reach and
 /// keeps the reticle from selecting objects through an entire room.
-pub(crate) const INTERACTION_REACH_BU: f32 = 192.0;
+const INTERACTION_REACH_BU: f32 = 192.0;
+/// `iActivatePickLength`'s stock value on Oblivion, Fallout 3 and New Vegas.
+const CLASSIC_PICK_LENGTH_BU: f32 = 150.0;
+
+/// How far along the camera ray the player can activate. Oblivion, Fallout 3 and New Vegas read the load order's
+/// `iActivatePickLength` ("The distance the player can activate, pick up and grab objects from", default 150: GECK
+/// wiki *IActivatePickLength*), so a mod's value applies (#7623). The Creation Kit wiki calls the setting unused in
+/// Skyrim; no setting is established for it or the later games.
+fn activation_reach(world: &World) -> f32 {
+    use byroredux_plugin::esm::reader::GameKind;
+    let classic = world
+        .try_resource::<byroredux_scripting::ScriptGame>()
+        .is_some_and(|game| matches!(game.0, GameKind::Oblivion | GameKind::Fallout3NV));
+    if !classic {
+        return INTERACTION_REACH_BU;
+    }
+    byroredux_scripting::obscript_state::game_setting(world, "iActivatePickLength")
+        .filter(|length| length.is_finite() && *length > 0.0)
+        .unwrap_or(CLASSIC_PICK_LENGTH_BU)
+}
 const FALLBACK_INTERACTION_RADIUS_BU: f32 = 24.0;
 const OCCLUSION_EPSILON_BU: f32 = 1.0;
 
@@ -175,6 +194,7 @@ fn select_interaction_target(world: &World) -> Option<InteractionTarget> {
     }));
     snapshot_interaction_candidates(world, &mut rows);
 
+    let reach = activation_reach(world);
     targets.extend(rows.iter()
         .filter(|row| !row.blocked)
         // Collider-backed corpses must be targeted at the body, not also at
@@ -183,7 +203,7 @@ fn select_interaction_target(world: &World) -> Option<InteractionTarget> {
         .filter_map(|row| {
             let bound = row.bound?;
             let distance = ray_sphere_distance(origin, direction, bound)?;
-            (distance <= INTERACTION_REACH_BU).then_some(InteractionTarget {
+            (distance <= reach).then_some(InteractionTarget {
                 entity: row.entity,
                 kind: row.kind,
                 distance,
@@ -344,9 +364,10 @@ fn ray_hit_actor(
             .get::<byroredux_physics::RapierHandles>(player)
             .map(|handles| handles.body)
     });
+    let reach = activation_reach(world);
     let hit = world
         .try_resource::<byroredux_physics::PhysicsWorld>()?
-        .cast_ray(origin, direction, INTERACTION_REACH_BU, excluded)?;
+        .cast_ray(origin, direction, reach, excluded)?;
     let collider = ray_hit_entity(world, &hit)?;
     let actor = world.get::<byroredux_physics::ActorColliderOwner>(collider).map(|owner| owner.0).or_else(|| {
         // M65 (#6912) — a body-part model's bone collider is owner-unmarked: its parent chain leads to the actor.
@@ -535,13 +556,14 @@ pub(crate) fn add_perk_choice_actors(world: &World, candidates: &mut FxHashMap<E
     let Some(player_at) = world.get::<GlobalTransform>(player).map(|t| t.translation) else {
         return;
     };
+    let reach = activation_reach(world);
     let near: Vec<EntityId> = crate::systems::faction_hostility::living_actors(world)
         .into_iter()
         .filter(|&actor| actor != player && !candidates.contains_key(&actor))
         .filter(|&actor| {
             world
                 .get::<GlobalTransform>(actor)
-                .is_some_and(|t| t.translation.distance(player_at) <= INTERACTION_REACH_BU * 2.0)
+                .is_some_and(|t| t.translation.distance(player_at) <= reach * 2.0)
         })
         .collect();
     for actor in near {
@@ -1107,6 +1129,33 @@ mod tests {
         world.insert_resource(InteractionState::default());
         world.insert_resource(InteractionTrace::default());
         world
+    }
+
+    /// #7623 — Oblivion, FO3 and New Vegas reach as far as the load order's `iActivatePickLength`, 150 when it
+    /// authors none; the other games keep the engine's reach.
+    #[test]
+    fn the_activation_reach_is_the_load_orders_pick_length() {
+        use byroredux_plugin::esm::reader::GameKind;
+        use byroredux_plugin::esm::records::{EsmIndex, GameSetting, SettingValue};
+        use byroredux_scripting::obscript_state::GameSettings;
+        let reach = |game: GameKind, authored: Option<i32>| {
+            let mut index = EsmIndex::default();
+            if let Some(value) = authored {
+                let setting = GameSetting { form_id: 0x100, editor_id: "iActivatePickLength".to_owned(), value: SettingValue::Int(value) };
+                index.game_settings.insert(0x100, setting);
+            }
+            let mut world = World::new();
+            world.insert_resource(byroredux_scripting::ScriptGame(game));
+            world.insert_resource(GameSettings::from_index(&index));
+            activation_reach(&world)
+        };
+        for classic in [GameKind::Oblivion, GameKind::Fallout3NV] {
+            assert_eq!(reach(classic, None), CLASSIC_PICK_LENGTH_BU);
+            assert_eq!(reach(classic, Some(300)), 300.0, "a mod's value applies");
+            assert_eq!(reach(classic, Some(0)), CLASSIC_PICK_LENGTH_BU);
+        }
+        assert_eq!(reach(GameKind::Skyrim, Some(300)), INTERACTION_REACH_BU);
+        assert_eq!(activation_reach(&World::new()), INTERACTION_REACH_BU);
     }
 
     /// Bed prompts cover ordinary beds and jail beds. A chair is a seat.
