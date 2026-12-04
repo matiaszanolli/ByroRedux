@@ -476,6 +476,21 @@ echo "playable-smoke-contracts: PASS -- m-light baselines read back only files t
 # #7631 — a gate stops only what it launched and never starts on a taken debug port.
 "$ROOT_DIR/scripts/check-smoke-engine-lifecycle.sh" || fail "the smoke-engine lifecycle contract failed"
 
+# #7716 — mem-residency resolves its data from the Steam root rather than a
+# fixture variable. Prebuilt-binary paths that do not exist keep it from building
+# here; with no data it must still skip, not fail.
+mem_binary="$MISSING_DATA/no-binary"
+set +e
+output="$(env BYROREDUX_GAMES_ROOT="$MISSING_DATA" BYRO_BIN="$mem_binary" BYRO_DBG_BIN="$mem_binary" \
+    BYROREDUX_MEM_OUT="$MISSING_DATA/mem-residency" "$ROOT_DIR/docs/smoke-tests/mem-residency.sh" 2>&1)"
+status=$?
+set -e
+[[ $status -eq 77 ]] \
+    || fail "mem-residency missing-data path exited $status instead of SKIP=77"
+grep -Fq "smoke[mem-residency]: SKIP -- " <<<"$output" \
+    || fail "mem-residency did not emit an explicit SKIP diagnostic"
+echo "playable-smoke-contracts: PASS -- mem-residency distinguishes SKIP from PASS"
+
 # #6461 — a gate script that is in neither the loops above nor this list has an unenforced
 # SKIP != PASS contract: the class recurred three times (#5427, #6057, #6461) because the loops
 # were hand-kept. A new docs/smoke-tests/*.sh must join a loop (it exits 77 on missing data) or,
