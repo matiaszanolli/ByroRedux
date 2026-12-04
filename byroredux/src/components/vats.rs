@@ -144,6 +144,16 @@ impl VatsPlayback {
         }
     }
 
+    /// The target of the attack being played and how fast it moves per second of [`VatsClock`]: the active shot's
+    /// Global times Target multiplier (VATS-PLAY-005). `None` before the first landing and with no shot, where the
+    /// target stays as frozen as the world.
+    pub(crate) fn target_clock(&self) -> Option<(EntityId, f32)> {
+        let target = self.attacks.get(self.next.checked_sub(1)?)?.entity;
+        let shot = self.camera.active_shot()?;
+        let rate = shot.global_mult * shot.target_mult;
+        Some((target, if rate.is_finite() { rate.max(0.0) } else { 0.0 }))
+    }
+
     /// The attack due to land at `dt` further seconds on the clock, or `None` while the current slot runs or the
     /// queue is spent. Advances the slot clock, which counts the player's animation time: `dt` at
     /// [`Self::player_rate`].
