@@ -471,7 +471,7 @@ exterior soak leaves 17 physics bodies unreclaimed (#6632).
 | 2 | — | Terrain is decoded when a cell or LOD block needs it | Decoded terrain for every cell | LOD or seam code reads different values → MRS-IDX-004, MRS-IDX-005 |
 | 3 | — | Optional reference data lives out of line | Inline `Option` and `Vec` fields | A converted accessor drops a value → MRS-IDX-005 |
 | 4 | — | The GPU holds the only geometry copy | The host pools | A rebuild on a full card has no source → MRS-GEO-003; a hash-only share aliases different meshes → MRS-GEO-004; the census loses its input → MRS-GEO-007 |
-| 5 | **Phase 0: verify** whether the original shares one shape between placements, settled by a source on how a placed object's collision is instanced or an observation of the original game. The Havok SDK offers sharing (Havok 2007-09-19 SDK, `Physics/Utilities/Collide/ShapeUtils/ShapeSharing/hkpShapeSharingUtil.h`: cloned shapes become instanced ones), which does not say what the games do | One shape per shape key | Per-placement copies | A shared shape mutated for one placement moves every sharer → shapes are immutable after build, MRS-COL-002, MRS-COL-005 |
+| 5 | **Phase 0: verify** whether the original shares one shape between placements, settled by a source on how a placed object's collision is instanced or an observation of the original game. The Havok SDK offers sharing (Havok 2007-09-19 SDK, `Physics/Utilities/Collide/ShapeUtils/ShapeSharing/hkpShapeSharingUtil.h`: cloned shapes become instanced ones), which does not say what the games do (#7726) | One shape per shape key | Per-placement copies | A shared shape mutated for one placement moves every sharer → shapes are immutable after build, MRS-COL-002, MRS-COL-005 |
 | 6 | — | Clips are built on first need | The load-order preload | An actor stands in the wrong pose for a moment → MRS-ANM-002 |
 | 7 | — | Dead roles are not uploaded | Uploads nothing samples | A later shader reads a role and samples the fallback → MRS-TEX-001 |
 | 8 | — | Freed memory is returned during play | Allocator retention | The return stalls a frame → MRS-ALC-002 |
@@ -577,7 +577,7 @@ item is **Decided**.
 
 **Open at HEAD (2026-12-04, `359e65b1c`).** The script, the baseline table and
 the four design sections are checked in, and every §10 item is **Decided**.
-§6 row 5 is a verify item again (revision 7) with no issue filed. #7716 is
+§6 row 5 is a verify item again (revision 7), filed as #7726. #7716 is
 open.
 
 **Phase 1 — Report, attribution and cheap returns.** MRS-TEL-001…006,
