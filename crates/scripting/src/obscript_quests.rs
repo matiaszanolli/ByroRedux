@@ -520,6 +520,10 @@ impl<'a> ObScriptHost for ObScriptCommandHost<'a> {
             0x1100 => crate::obscript_state::game_setting(self.world, text).map(ObScriptValue::Num),
             // `PlayMusic <music>`: the music type (MUSC) the editor ID names.
             0x11ff => world_music(self.world, text).map(ObScriptValue::Ref),
+            // xNVSE / OBSE `IsModLoaded "<plugin>"` and `GetModIndex "<plugin>"`: the answer itself.
+            0x14ae | 0x14af | 0x1651 | 0x165e => {
+                crate::obscript_more::load_order_answer(self.world, cmd, text).map(ObScriptValue::Num)
+            }
             // `EssentialDeathReload "message"` / `PlayBink "file"` / `StreamMusic "file"`: the string is the
             // command's own argument.
             0x114d | 0x1114 | 0x104e => {

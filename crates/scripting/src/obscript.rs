@@ -74,6 +74,56 @@ pub enum ObscriptDialect {
     Obse,
 }
 
+impl ObscriptDialect {
+    /// The extender dialect the game's compiled ObScript may call: OBSE on Oblivion, xNVSE on Fallout: New Vegas.
+    /// FO3 shares New Vegas's `GameKind` and has its own extender, so the rules profile tells them apart.
+    pub fn of_game(
+        game: byroredux_plugin::esm::reader::GameKind,
+        rules: byroredux_core::character::CharacterRulesProfile,
+    ) -> Option<Self> {
+        use byroredux_plugin::esm::reader::GameKind;
+        match game {
+            GameKind::Oblivion => Some(Self::Obse),
+            GameKind::Fallout3NV if rules == byroredux_core::character::CharacterRulesProfile::FALLOUT_NEW_VEGAS => Some(Self::Xnvse),
+            _ => None,
+        }
+    }
+}
+
+/// The loaded game's [`ObscriptDialect`], for the VM's extender commands: an opcode of one extender's table must
+/// not run in a game that extender does not target.
+#[derive(Clone, Copy, Debug)]
+pub struct ScriptExtender(pub Option<ObscriptDialect>);
+
+impl byroredux_core::ecs::Resource for ScriptExtender {}
+
+/// The extender calls this decoder knows, as `(dialect, opcode, command)`. xOBSE's opcodes follow its
+/// `CommandTable.cpp` registration order from 0x1400.
+const KNOWN_CALLS: &[(ObscriptDialect, u16, &str)] = &[
+    (ObscriptDialect::Xnvse, 0x1400, "GetNVSEVersion"),
+    (ObscriptDialect::Xnvse, 0x1401, "GetNVSERevision"),
+    (ObscriptDialect::Xnvse, 0x1402, "GetNVSEBeta"),
+    (ObscriptDialect::Xnvse, 0x14ae, "IsModLoaded"),
+    (ObscriptDialect::Xnvse, 0x14af, "GetModIndex"),
+    (ObscriptDialect::Xnvse, 0x14b0, "GetNumLoadedMods"),
+    (ObscriptDialect::Xnvse, 0x1586, "GetNthModName"),
+    (ObscriptDialect::Obse, 0x1438, "GetOBSEVersion"),
+    (ObscriptDialect::Obse, 0x1617, "GetCellMusicType"),
+    (ObscriptDialect::Obse, 0x19e5, "SetCellMusicType"),
+    (ObscriptDialect::Obse, 0x1651, "IsModLoaded"),
+    (ObscriptDialect::Obse, 0x165e, "GetModIndex"),
+    (ObscriptDialect::Obse, 0x16b7, "GetOBSERevision"),
+    (ObscriptDialect::Obse, 0x171a, "GetNthModName"),
+];
+
+/// The opcode `dialect` compiles `command` to, if this decoder knows it.
+pub(crate) fn known_call_opcode(dialect: ObscriptDialect, command: &str) -> Option<u16> {
+    KNOWN_CALLS
+        .iter()
+        .find(|(owner, _, name)| *owner == dialect && name.eq_ignore_ascii_case(command))
+        .map(|&(_, opcode, _)| opcode)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ObscriptCall {
     pub command: &'static str,
@@ -341,22 +391,8 @@ fn push_known_call(
     byte_offset: usize,
     payload: &[u8],
 ) {
-    let command = match (dialect, opcode) {
-        (ObscriptDialect::Xnvse, 0x1400) => "GetNVSEVersion",
-        (ObscriptDialect::Xnvse, 0x1401) => "GetNVSERevision",
-        (ObscriptDialect::Xnvse, 0x1402) => "GetNVSEBeta",
-        (ObscriptDialect::Xnvse, 0x14ae) => "IsModLoaded",
-        (ObscriptDialect::Xnvse, 0x14af) => "GetModIndex",
-        (ObscriptDialect::Xnvse, 0x14b0) => "GetNumLoadedMods",
-        (ObscriptDialect::Xnvse, 0x1586) => "GetNthModName",
-        (ObscriptDialect::Obse, 0x1438) => "GetOBSEVersion",
-        (ObscriptDialect::Obse, 0x1617) => "GetCellMusicType",
-        (ObscriptDialect::Obse, 0x19e5) => "SetCellMusicType",
-        (ObscriptDialect::Obse, 0x1651) => "IsModLoaded",
-        (ObscriptDialect::Obse, 0x165e) => "GetModIndex",
-        (ObscriptDialect::Obse, 0x16b7) => "GetOBSERevision",
-        (ObscriptDialect::Obse, 0x171a) => "GetNthModName",
-        _ => return,
+    let Some(&(_, _, command)) = KNOWN_CALLS.iter().find(|&&(owner, known, _)| (owner, known) == (dialect, opcode)) else {
+        return;
     };
     let arguments = decode_known_arguments(command, payload, byte_offset, decoded);
     decoded.calls.push(ObscriptCall {

@@ -411,6 +411,44 @@ fn trap_update_command(world: &World, _fallout: bool, _cmd: u16, args: &[ObScrip
     trap_update(world, args, ctx)
 }
 
+/// The xNVSE / OBSE load-order query `cmd` answered from the active load order (#7621). `None` when the loaded
+/// game's extender has no such opcode or no load order is installed.
+pub(crate) fn load_order_answer(world: &World, cmd: u16, plugin: &str) -> Option<f32> {
+    use crate::obscript::ObscriptDialect::{Obse, Xnvse};
+    use byroredux_sdk::compatibility::{
+        adapt_legacy_obscript_load_order, LegacyObscriptLoadOrderCall as Call, LegacyObscriptLoadOrderResult as Answer,
+    };
+    let dialect = world.try_resource::<crate::obscript::ScriptExtender>().and_then(|extender| extender.0)?;
+    let plugin = plugin.to_owned();
+    let call = match (dialect, cmd) {
+        (Xnvse, 0x14ae) | (Obse, 0x1651) => Call::IsModLoaded { plugin },
+        (Xnvse, 0x14af) | (Obse, 0x165e) => Call::GetModIndex { plugin },
+        (Xnvse, 0x14b0) => Call::GetNumLoadedMods,
+        _ => return None,
+    };
+    let catalog = world.try_resource::<crate::LegacyObscriptContentCatalog>()?.0.clone();
+    if catalog.len() == 0 {
+        return None;
+    }
+    match adapt_legacy_obscript_load_order(&catalog, call).ok()? {
+        Answer::Bool(value) => Some(f32::from(u8::from(value))),
+        Answer::Integer(value) => Some(value as f32),
+        Answer::String(_) => None,
+    }
+}
+
+// The string forms arrive already answered: `text_argument` leads the arguments with the value.
+fn mod_query_command(_world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _ctx: &Context) -> Action {
+    match args.first() {
+        Some(&ObScriptValue::Num(value)) => answer(value),
+        _ => Action::Declined,
+    }
+}
+
+fn loaded_mod_count_command(world: &World, _fallout: bool, cmd: u16, _args: &[ObScriptValue], _ctx: &Context) -> Action {
+    load_order_answer(world, cmd, "").map_or(Action::Declined, answer)
+}
+
 /// The commands this file runs (#6139).
 pub(crate) const EXTRAS_COMMANDS: &[Command] = &[
     Command { id: 0x125e, games: Games::Fallout, needs_caller: false, handler: challenge },
@@ -431,6 +469,13 @@ pub(crate) const EXTRAS_COMMANDS: &[Command] = &[
     // SetCellMusicType 0x19e5 (MUS-SCR-004).
     Command { id: 0x1617, games: Games::Oblivion, needs_caller: false, handler: get_cell_music_type },
     Command { id: 0x19e5, games: Games::Oblivion, needs_caller: false, handler: set_cell_music_type },
+    // The load-order queries (#7621): xNVSE's, then xOBSE's. `GetNthModName` returns text, which this VM's
+    // values cannot hold, so it has no row.
+    Command { id: 0x14ae, games: Games::Fallout, needs_caller: false, handler: mod_query_command },
+    Command { id: 0x14af, games: Games::Fallout, needs_caller: false, handler: mod_query_command },
+    Command { id: 0x14b0, games: Games::Fallout, needs_caller: false, handler: loaded_mod_count_command },
+    Command { id: 0x1651, games: Games::Oblivion, needs_caller: false, handler: mod_query_command },
+    Command { id: 0x165e, games: Games::Oblivion, needs_caller: false, handler: mod_query_command },
     Command { id: 0x1269, games: Games::Fallout, needs_caller: false, handler: swap_texture },
     Command { id: 0x114d, games: Games::Oblivion, needs_caller: false, handler: cmd_114d },
     Command { id: 0x1211, games: Games::Fallout, needs_caller: false, handler: cmd_1211 },

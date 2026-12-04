@@ -68,6 +68,7 @@ const FALLOUT: &[u16] = &[
     0x11ed, 0x1238, 0x1250, 0x1260, 0x10aa, 0x119c, 0x11ff, 0x124e, 0x1254, 0x1256, 0x1252, 0x125c, 0x125e, 0x1266,
     0x126c, 0x1211, 0x1263, 0x1269, 0x122f, 0x1152,
     0x1135, 0x120c, 0x126f, 0x11fb, 0x11b5, 0x1114, 0x11a7, 0x1201, 0x124b, 0x124d, 0x1163, 0x1186, 0x121f, 0x1221, 0x121e, 0x1218, 0x121a, 0x1245, 0x11ee, 0x10da, 0x10e7, 0x126d, 0x11cd, 0x11ce, 0x106b, 0x1187, 0x116d, 0x1120, 0x1133, 0x1148, 0x1184, 0x1214, 0x11f5, 0x11e5, 0x11df, 0x1228, 0x11fc, 0x11d8, 0x125b, 0x123b, 0x11e1, 0x1268, 0x120a, 0x1119, 0x111b, 0x1127, 0x11ea, 0x11be, 0x11bf, 0x11dd, 0x1227, 0x1170, 0x10bc, 0x10ae, 0x10af, 0x110c, 0x1122, 0x1082,
+    0x14ae, 0x14af, 0x14b0,
 ];
 
 /// Oblivion command ids this module runs.
@@ -78,6 +79,7 @@ const OBLIVION: &[u16] = &[
     0x111c, 0x1122, 0x1132, 0x1134, 0x1137, 0x1145, 0x1147, 0x114e, 0x1151, 0x1156, 0x1159, 0x115a, 0x115b, 0x115c,
     0x115d, 0x1161, 0x1162, 0x1164, 0x1165, 0x116b, 0x116c, 0x116d, 0x116e, 0x116f, 0x1170, 0x10aa, 0x112a, 0x112b, 0x1129, 0x10db, 0x114d, 0x105b, 0x1167, 0x110c,
     0x1030, 0x1057, 0x1062, 0x106b, 0x107b, 0x107c, 0x107d, 0x107e, 0x1083, 0x108d, 0x10a9, 0x10b0, 0x10b7, 0x10c8, 0x10d2, 0x10d3, 0x10d9, 0x10da, 0x10e0, 0x10ea, 0x10eb, 0x10f0, 0x10fc, 0x10fd, 0x1111, 0x1135, 0x1138, 0x114c, 0x1154, 0x1155, 0x1168, 0x1141, 0x106c, 0x10ab, 0x1114,
+    0x1651, 0x165e,
 ];
 
 
@@ -1239,3 +1241,71 @@ fn set_class_on_the_player_is_kept_in_the_saved_identity() {
     assert_eq!(class(&world, player), Some(0x33), "and the player's is untouched");
 }
 
+
+/// #7621 — the xNVSE and OBSE load-order queries compiled into a script are answered by the VM from the active
+/// load order, each only under its own extender.
+#[test]
+fn the_vm_runs_the_extenders_load_order_queries() {
+    use crate::obscript::{ObscriptDialect, ScriptExtender};
+    use crate::obscript_quests::ObScriptCommandHost;
+    use crate::obscript_vm::{ObScriptProgram, VmState};
+    use byroredux_plugin::esm::records::ScriptRecord;
+    use byroredux_sdk::content::{ContentCatalog, PluginInfo, PluginKind};
+
+    let framed = |opcode: u16, payload: &[u8]| {
+        let mut bytes = opcode.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(payload);
+        bytes
+    };
+    // `set <local> to <cmd> ["<plugin>"]` in a GameMode block, run once; the local's value and the declines.
+    let ask = |game: GameKind, dialect: Option<ObscriptDialect>, cmd: u16, plugin: Option<&str>| {
+        let mut arguments = Vec::new();
+        if let Some(plugin) = plugin {
+            arguments.extend_from_slice(&1u16.to_le_bytes());
+            arguments.extend_from_slice(&(plugin.len() as u16).to_le_bytes());
+            arguments.extend_from_slice(plugin.as_bytes());
+        }
+        let mut expression = vec![b' ', b'X'];
+        expression.extend_from_slice(&cmd.to_le_bytes());
+        expression.extend_from_slice(&(arguments.len() as u16).to_le_bytes());
+        expression.extend_from_slice(&arguments);
+        let mut assignment = vec![b's', 1, 0];
+        assignment.extend_from_slice(&(expression.len() as u16).to_le_bytes());
+        assignment.extend_from_slice(&expression);
+        let mut compiled = framed(crate::obscript::opcode::BEGIN, &[0; 6]);
+        compiled.extend(framed(crate::obscript::opcode::SET_TO, &assignment));
+        compiled.extend(framed(crate::obscript::opcode::END, &[]));
+        let script = ScriptRecord { compiled, ..Default::default() };
+
+        let mut world = World::new();
+        crate::register(&mut world);
+        world.insert_resource(crate::ScriptGame(game));
+        world.insert_resource(ScriptExtender(dialect));
+        let plugins = [("Base.esm", 1), ("Companion Pack.esp", 2)]
+            .map(|(name, source)| PluginInfo::new(name, [source; 16], PluginKind::Regular).unwrap());
+        crate::set_legacy_obscript_content_catalog(&world, std::sync::Arc::new(ContentCatalog::new(plugins.to_vec()).unwrap()));
+
+        let program = ObScriptProgram::new(&script);
+        let block = program.blocks().unwrap()[0];
+        let mut state = VmState::default();
+        state.locals.insert(1, -1.0);
+        let mut host = ObScriptCommandHost::new(&world, 0x14, None, 0.0, &script);
+        program.run_at(&block, &mut state, &mut host);
+        (state.locals[&1], host.declined.get())
+    };
+    let nv = |cmd, plugin| ask(GameKind::Fallout3NV, Some(ObscriptDialect::Xnvse), cmd, plugin);
+    let obse = |cmd, plugin| ask(GameKind::Oblivion, Some(ObscriptDialect::Obse), cmd, plugin);
+
+    assert_eq!(nv(0x14ae, Some("companion pack.ESP")), (1.0, 0));
+    assert_eq!(nv(0x14ae, Some("Missing.esp")), (0.0, 0));
+    assert_eq!(nv(0x14af, Some("Companion Pack.esp")), (1.0, 0));
+    assert_eq!(nv(0x14af, Some("Missing.esp")), (255.0, 0));
+    assert_eq!(nv(0x14b0, None), (2.0, 0));
+    assert_eq!(obse(0x1651, Some("Companion Pack.esp")), (1.0, 0));
+    assert_eq!(obse(0x165e, Some("Companion Pack.esp")), (1.0, 0));
+    // Fallout 3 shares the game kind and has no xNVSE; `GetNthModName` answers text, which the VM cannot hold.
+    assert!(ask(GameKind::Fallout3NV, None, 0x14ae, Some("Base.esm")).1 > 0);
+    assert!(ask(GameKind::Fallout3NV, None, 0x14b0, None).1 > 0);
+    assert!(nv(0x1586, None).1 > 0);
+}

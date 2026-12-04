@@ -203,13 +203,13 @@ impl RootScan {
 
     /// Fold one script's extender findings in, each call under the mechanism the engine's own measure files it as
     /// (#7600). `resolve` finds the call's extender catalog row: a catalogued call is S4.covered when the engine serves
-    /// it (`extender_catalog::served`: the Papyrus VM's checker accepts it, or an SDK adapter is `Native`) and
-    /// S4.uncovered when it does not, so a `Mapped` call that no VM runs is not covered. A script-library DLL's API
-    /// (PapyrusUtil, JContainers), which the catalog has no rows for, stays S5 with the SDK's disposition in its label,
-    /// because the engine has no per-call measure of what those VM classes serve; any other call with no row is judged
-    /// by the SDK alone, `Native` covered and anything else not. A base-game function
-    /// (`Game.GetPlayer`, and per game `Game.IsPluginInstalled` on Fallout 4) is no extender call and is only
-    /// counted. Malformed call metadata is unclassified: the scan could not say what the call is.
+    /// it (`extender_catalog::served`: the VM that runs the script serves it, or, for a Papyrus function, an SDK
+    /// adapter is `Native`) and S4.uncovered when it does not, so a `Mapped` call that no VM runs is not covered. A
+    /// script-library DLL's API (PapyrusUtil, JContainers), which the catalog has no rows for, stays S5 with the SDK's
+    /// disposition in its label, because the engine has no per-call measure of what those VM classes serve; any other
+    /// call with no row is judged by the SDK alone, `Native` covered and anything else not. A base-game function
+    /// (`Game.GetPlayer`, and per game `Game.IsPluginInstalled` on Fallout 4) is no extender call and is only counted.
+    /// Malformed call metadata is unclassified: the scan could not say what the call is.
     fn add_report(
         &mut self,
         game: &str,

@@ -211,8 +211,10 @@ pub trait ObScriptHost {
 /// actual editorID string of the idle as parameter"), `GetGS <setting>` and `ShowWarning "text"`.
 /// `GetPCMiscStat` / `ModPCMiscStat` are not among them: their quoted name compiles to a stat code
 /// (`01 00 0a 00` for `"Times Addicted"`) on every game, measured over every vanilla call by
-/// `obscript_tools avcodes`. Oblivion's `StreamMusic "<file>" | <keyword>` (0x104e) is one too.
-const STRING_FORM_COMMANDS: [u16; 7] = [0x1190, 0x1100, 0x11b9, 0x11ff, 0x114d, 0x1114, 0x104e];
+/// `obscript_tools avcodes`. Oblivion's `StreamMusic "<file>" | <keyword>` (0x104e) is one too, as are the
+/// extenders' `IsModLoaded` and `GetModIndex` (xNVSE 0x14ae / 0x14af, OBSE 0x1651 / 0x165e).
+const STRING_FORM_COMMANDS: [u16; 11] =
+    [0x1190, 0x1100, 0x11b9, 0x11ff, 0x114d, 0x1114, 0x104e, 0x14ae, 0x14af, 0x1651, 0x165e];
 
 /// Whether `cmd` is decoded in string form: its text's value ([`ObScriptHost::text_argument`]) leads
 /// its argument list, the ordinary arguments after it.

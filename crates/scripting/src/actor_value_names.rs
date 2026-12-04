@@ -311,6 +311,7 @@ pub fn install_actor_value_names(world: &mut World, index: &EsmIndex) -> usize {
     let count = names.0.len();
     world.insert_resource(names);
     world.insert_resource(ScriptGame(index.game));
+    world.insert_resource(crate::obscript::ScriptExtender(crate::obscript::ObscriptDialect::of_game(index.game, index.character_rules)));
     crate::globals::install_calendar_origin(world, index);
     world.init_resource::<crate::cell_kind::PlayerCellKind>();
     world.insert_resource(crate::idle_names::IdleNames::from_index(index));

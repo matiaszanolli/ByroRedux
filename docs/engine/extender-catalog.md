@@ -123,14 +123,16 @@ call set per family. The preflight reports those calls that are not covered.
 - An abbreviation that names no function exactly (`…/Magnitudes/Areas`) dates nothing. Its functions
   keep the first release, so a missed mention only makes a version earlier.
 
-**Coverage.** These are 2026-11-23 counts. *Served* means the VM checker accepts the declared call
-(*VM*), or the SDK catalog has a `Native` adapter (*SDK*).
+**Coverage.** These are 2026-11-23 counts, the ObScript rows re-measured 2026-12-03. *VM* means the VM
+that runs the script serves the function: the Papyrus checker accepts the declared call, or the ObScript VM
+has a row for the command's opcode. *SDK* means the SDK catalog has a `Native` adapter. A Papyrus function is
+*served* by either; an ObScript command only by the VM (#7621).
 
 | Family | Functions | Dated by a changelog or wiki | VM | SDK | Served |
 |---|---|---|---|---|---|
 | SKSE64 | 804 | 67 | 96 | 21 | 99 |
 | F4SE | 227 | 13 | 19 | 3 | 22 |
-| xNVSE | 565 | 50 | 0 | 4 | 4 |
+| xNVSE | 565 | 50 | 3 | 4 | 3 |
 | JIP LN | 733 | 0 | 0 | 0 | 0 |
 | JohnnyGuitar | 142 | 31 | 0 | 0 | 0 |
 | ShowOff | 122 | 69 | 0 | 0 | 0 |
@@ -138,7 +140,7 @@ call set per family. The preflight reports those calls that are not covered.
 | SUP | 182 | 0 | 0 | 0 | 0 |
 | kNVSE | 4 | 0 | 0 | 0 | 0 |
 | MCM (FNV) | 4 | 0 | 0 | 0 | 0 |
-| OBSE | 644 | 92 | 0 | 5 | 5 |
+| OBSE | 644 | 92 | 4 | 5 | 4 |
 
 **Caveats.**
 
@@ -156,8 +158,10 @@ call set per family. The preflight reports those calls that are not covered.
   kin are not counted, because SKSE's `Form` reads run on Skyrim only.
 - What the engine serves for MCM (`mcm-host.md`) is engine script, not extender natives, so it isn't
   counted here.
-- The ObScript families are served only through the SDK's `Native` aliases (the load-order queries),
-  because the ObScript VM runs no NVSE command and only two OBSE ones, which `served` does not count (#7621).
+- The ObScript VM runs `IsModLoaded` and `GetModIndex` (xNVSE and OBSE), xNVSE's `GetNumLoadedMods`, and
+  OBSE's `GetCellMusicType` and `SetCellMusicType` (#7621). `GetNthModName` answers text, which the VM's values
+  cannot hold. OBSE's `GetNumLoadedPlugins`, as the CS wiki names it, is not counted: xOBSE registers no command
+  by that name (its `GetNumLoadedMods` / `GetNumMods`), so its opcode is not established.
 
 ## 6. Slice 2: built (2026-11-23)
 

@@ -485,8 +485,13 @@ fn probe_sources(row: &CatalogRow) -> Vec<String> {
     sources
 }
 
-/// Whether the Papyrus VM's checker accepts a call of `row`'s declared signature, checked for its family's game.
+/// Whether the VM that runs `row`'s scripts serves it. A Papyrus function: the VM's checker accepts a call of its
+/// declared signature, checked for its family's game. An ObScript command: the ObScript VM has a row for the opcode
+/// the command compiles to (#7621).
 pub fn vm_serves(row: &CatalogRow) -> bool {
+    if row.script.is_none() {
+        return obscript_vm_serves(row);
+    }
     probe_sources(row).iter().any(|source| {
         let Ok((script, errors)) = byroredux_papyrus::parse_script(source) else { return false };
         if !errors.is_empty() {
@@ -497,6 +502,17 @@ pub fn vm_serves(row: &CatalogRow) -> bool {
             None => crate::fragment::vm::check_function_reason(Arc::new(script), "Probe", None).is_ok(),
         }
     })
+}
+
+fn obscript_vm_serves(row: &CatalogRow) -> bool {
+    use crate::obscript::ObscriptDialect;
+    use crate::obscript_cmd::Game;
+    let (dialect, game) = match row.family.as_str() {
+        "xnvse" => (ObscriptDialect::Xnvse, Game::Fallout),
+        "obse" => (ObscriptDialect::Obse, Game::Oblivion),
+        _ => return false,
+    };
+    crate::obscript::known_call_opcode(dialect, &row.function).is_some_and(|opcode| crate::obscript_cmd::find(opcode, game).is_some())
 }
 
 /// The game a Papyrus family's functions run on.
@@ -519,9 +535,11 @@ pub fn sdk_native(row: &CatalogRow) -> bool {
     matched.is_some_and(|m| m.disposition == CompatibilityDisposition::Native)
 }
 
-/// Whether the engine serves `row` by either path.
+/// Whether the engine serves `row`: a Papyrus function by its VM or an SDK adapter, an ObScript command by the VM
+/// alone. The SDK's load-order adapters answer ObScript only through that VM (and one narrow assignment form), so
+/// its `Native` classification does not by itself serve a command.
 pub fn served(row: &CatalogRow) -> bool {
-    sdk_native(row) || (row.script.is_some() && vm_serves(row))
+    vm_serves(row) || (row.script.is_some() && sdk_native(row))
 }
 
 /// One family's coverage: functions catalogued, those with a documented introducing version, and those served
@@ -542,13 +560,13 @@ pub fn coverage() -> Vec<(&'static str, Coverage)> {
         .map(|(family, _)| {
             let mut coverage = Coverage::default();
             for row in rows().iter().filter(|row| row.family == *family) {
-                let vm = row.script.is_some() && vm_serves(row);
+                let vm = vm_serves(row);
                 let sdk = sdk_native(row);
                 coverage.functions += 1;
                 coverage.dated += usize::from(row.introduced_source != "first-release");
                 coverage.vm += usize::from(vm);
                 coverage.sdk += usize::from(sdk);
-                coverage.served += usize::from(vm || sdk);
+                coverage.served += usize::from(served(row));
             }
             (*family, coverage)
         })
@@ -689,7 +707,7 @@ mod tests {
         let published: [(&str, Coverage); 11] = [
             ("skse64", Coverage { functions: 804, dated: 67, vm: 96, sdk: 21, served: 99 }),
             ("f4se", Coverage { functions: 227, dated: 13, vm: 19, sdk: 3, served: 22 }),
-            ("xnvse", Coverage { functions: 565, dated: 50, vm: 0, sdk: 4, served: 4 }),
+            ("xnvse", Coverage { functions: 565, dated: 50, vm: 3, sdk: 4, served: 3 }),
             ("jip_ln", Coverage { functions: 733, dated: 0, vm: 0, sdk: 0, served: 0 }),
             ("johnnyguitar", Coverage { functions: 142, dated: 31, vm: 0, sdk: 0, served: 0 }),
             ("showoff", Coverage { functions: 122, dated: 69, vm: 0, sdk: 0, served: 0 }),
@@ -697,7 +715,7 @@ mod tests {
             ("sup", Coverage { functions: 182, dated: 0, vm: 0, sdk: 0, served: 0 }),
             ("knvse", Coverage { functions: 4, dated: 0, vm: 0, sdk: 0, served: 0 }),
             ("mcm", Coverage { functions: 4, dated: 0, vm: 0, sdk: 0, served: 0 }),
-            ("obse", Coverage { functions: 644, dated: 92, vm: 0, sdk: 5, served: 5 }),
+            ("obse", Coverage { functions: 644, dated: 92, vm: 4, sdk: 5, served: 4 }),
         ];
         let measured = coverage();
         for ((family, numbers), (published_family, published_numbers)) in measured.iter().zip(published.iter()) {

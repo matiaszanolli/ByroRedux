@@ -371,18 +371,7 @@ pub(crate) fn obscript_dialect_for(
     game: byroredux_plugin::esm::reader::GameKind,
     profile: byroredux_core::character::CharacterRulesProfile,
 ) -> Option<byroredux_scripting::ObscriptDialect> {
-    match game {
-        byroredux_plugin::esm::reader::GameKind::Oblivion => {
-            Some(byroredux_scripting::ObscriptDialect::Obse)
-        }
-        byroredux_plugin::esm::reader::GameKind::Fallout3NV
-            if profile
-                == byroredux_core::character::CharacterRulesProfile::FALLOUT_NEW_VEGAS =>
-        {
-            Some(byroredux_scripting::ObscriptDialect::Xnvse)
-        }
-        _ => None,
-    }
+    byroredux_scripting::ObscriptDialect::of_game(game, profile)
 }
 
 /// FO3 / FNV / Oblivion path: resolve the base record's `SCRI` form id,

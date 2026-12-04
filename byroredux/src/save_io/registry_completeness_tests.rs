@@ -536,6 +536,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("AuthoredMapMarkers", "map markers' REFR FNAM visibility / travel flags; rebuilt from the load order by install_map_markers every boot"),
         ("ActorBaseTraits", "Authored sex and voice come from the load order. SKSE voice overrides change live NPC bases for the session"),
         ("ScriptGame", "the load order's game kind, set by install_actor_value_names every boot"),
+        ("ScriptExtender", "the load order's extender dialect, set by install_actor_value_names every boot"),
         ("ActorValueNames", "Papyrus actor-value names to AVIF FormIDs; rebuilt from the load order by install_actor_value_names every boot"),
         ("ExperienceRules", "Fallout kill-experience bands and health share; rebuilt from the load order's GMSTs by install_experience_rules every boot"),
         ("PlayerDamageDealt", "the player's damage on each actor still standing, for the kill-experience share; mid-fight session state"),

@@ -393,6 +393,9 @@ pub(crate) fn install_form_resolver(
 ) {
     world.insert_resource(resolver.identity().clone());
     world.insert_resource(byroredux_scripting::FactionCatalog(resolver.faction_relationships()));
+    // #7621 — published here as well as by the per-frame sync, so scripts that run while the first cell loads
+    // already see the load order.
+    byroredux_scripting::set_legacy_obscript_content_catalog(world, resolver.content_catalog());
     world.insert_resource(resolver);
     world.insert_resource(crate::profile_fingerprint::session_profile(&load_order));
     world.insert_resource(ActiveLoadOrder(load_order));
