@@ -4721,6 +4721,60 @@ fn deferred_extension_setting_writes_commit_through_native_registry() {
     );
 }
 
+/// #7635 — a refused setting write drops its own callback's writes and is
+/// reported against it; another package's write still lands.
+#[test]
+fn a_refused_setting_write_fails_only_its_own_callback() {
+    let slot = ExtensionHostSlot::initialize_default();
+    let host = slot.host().unwrap();
+    let mut settings = byroredux_core::settings::SettingsRegistry::default();
+    settings
+        .register(byroredux_core::settings::SettingEntry::toggle(
+            "ext.org.example.sound.enabled",
+            "org.example.sound",
+            "Enabled",
+            "test",
+            false,
+        ))
+        .unwrap();
+    let write = |key: &str| byroredux_sdk::settings::SettingWriteCommand {
+        key: key.to_owned(),
+        value: SdkSettingValue::Boolean(true),
+    };
+    host.lock().unwrap().pending_setting_writes = vec![
+        queued_by(
+            "org.example.broken",
+            0,
+            write("ext.org.example.broken.unregistered"),
+        ),
+        queued_by(
+            "org.example.sound",
+            1,
+            write("ext.org.example.sound.enabled"),
+        ),
+    ];
+    let mut world = World::new();
+    world.insert_resource(settings);
+    world.insert_resource(slot);
+
+    extension_setting_write_apply_system(&world, 0.0);
+
+    assert_eq!(
+        world
+            .resource::<byroredux_core::settings::SettingsRegistry>()
+            .get("ext.org.example.sound.enabled")
+            .unwrap()
+            .value,
+        byroredux_core::settings::SettingValue::Bool(true)
+    );
+    let host = host.lock().unwrap();
+    assert!(host.pending_setting_writes.is_empty());
+    assert_eq!(
+        host.engine_settings.get("ext.org.example.sound.enabled"),
+        Some(&SdkSettingValue::Boolean(true))
+    );
+}
+
 #[test]
 fn orderly_shutdown_stops_active_components() {
     let mut host = host_with_package("org.example.shutdown");

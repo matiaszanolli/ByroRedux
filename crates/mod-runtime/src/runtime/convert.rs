@@ -1410,6 +1410,7 @@ mod projection_tests {
     fn own_setting_writes_are_deferred_typed_and_capability_gated() {
         let mut state = content_host_state(false);
         state.grants.grant(SETTINGS_WRITE_OWN_CAPABILITY).unwrap();
+        state.grants.grant(SETTINGS_REGISTER_CAPABILITY).unwrap();
         state.accepting_commands = true;
         state.setting_declarations = vec![SettingDeclaration {
             id: byroredux_sdk::identity::SettingId::new("strength").unwrap(),
@@ -1446,11 +1447,23 @@ mod projection_tests {
         let mut denied = content_host_state(false);
         denied.accepting_commands = true;
         denied.setting_declarations = state.setting_declarations;
-        assert!(<HostState as context::Host>::queue_own_setting(
-            &mut denied,
-            0,
-            context::SettingValue::Number(1.0),
-        )
-        .is_err());
+        // Neither grant, then each one alone: the write needs both (#7635).
+        for grant in [
+            None,
+            Some(SETTINGS_WRITE_OWN_CAPABILITY),
+            Some(SETTINGS_REGISTER_CAPABILITY),
+        ] {
+            denied.grants = CapabilitySet::new();
+            if let Some(grant) = grant {
+                denied.grants.grant(grant).unwrap();
+            }
+            assert!(<HostState as context::Host>::queue_own_setting(
+                &mut denied,
+                0,
+                context::SettingValue::Number(1.0),
+            )
+            .is_err());
+        }
+        assert!(denied.pending_commands.is_empty());
     }
 }

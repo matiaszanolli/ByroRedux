@@ -444,6 +444,9 @@ pub(crate) fn extension_engine_settings_sync_system(world: &World, _dt: f32) {
 }
 
 /// Commit sandbox setting writes after every callback for this frame has run.
+/// Apply the queued setting writes one callback at a time (#7635): a write the
+/// registry refuses drops its own callback's writes, reported against that
+/// component, and nobody else's.
 pub(crate) fn extension_setting_write_apply_system(world: &World, _dt: f32) {
     let host = world
         .try_resource::<ExtensionHostSlot>()
@@ -460,11 +463,66 @@ pub(crate) fn extension_setting_write_apply_system(world: &World, _dt: f32) {
     if writes.is_empty() {
         return;
     }
+    let mut deliveries = BTreeMap::new();
+    for Queued { origin, command } in writes {
+        deliveries
+            .entry(origin.delivery)
+            .or_insert_with(|| (origin, Vec::new()))
+            .1
+            .push(command);
+    }
 
     let mut staged = world
         .resource::<byroredux_core::settings::SettingsRegistry>()
         .clone();
-    for Queued { command: write, .. } in &writes {
+    let mut snapshot = None;
+    let mut faults = Vec::new();
+    for (origin, writes) in deliveries.into_values() {
+        match apply_setting_writes(&staged, &writes) {
+            Ok((candidate, candidate_snapshot)) => {
+                staged = candidate;
+                snapshot = Some(candidate_snapshot);
+            }
+            Err(error) => faults.push(ExtensionDiagnostic::Fault {
+                extension: origin.extension.clone(),
+                component: origin.component.clone(),
+                message: format!("deferred setting batch rejected: {error}"),
+            }),
+        }
+    }
+    if snapshot.is_some() {
+        *world.resource_mut::<byroredux_core::settings::SettingsRegistry>() = staged;
+        if let Some(persistence) = world.try_resource::<crate::settings_io::SettingsPersistence>() {
+            let settings = world.resource::<byroredux_core::settings::SettingsRegistry>();
+            crate::settings_io::save(&settings, &persistence);
+        }
+    }
+    let diagnostics = {
+        let mut host = host
+            .lock()
+            .expect("ExtensionHost mutex poisoned by a host panic");
+        if let Some(snapshot) = snapshot {
+            host.set_engine_settings(snapshot);
+        }
+        host.diagnostics.extend(faults);
+        host.take_diagnostics()
+    };
+    emit_diagnostics(diagnostics);
+}
+
+/// The registry and snapshot that result from one callback's writes.
+fn apply_setting_writes(
+    registry: &byroredux_core::settings::SettingsRegistry,
+    writes: &[byroredux_sdk::settings::SettingWriteCommand],
+) -> Result<
+    (
+        byroredux_core::settings::SettingsRegistry,
+        Arc<SettingsSnapshot>,
+    ),
+    String,
+> {
+    let mut staged = registry.clone();
+    for write in writes {
         let value = match &write.value {
             SdkSettingValue::Boolean(value) => byroredux_core::settings::SettingValue::Bool(*value),
             SdkSettingValue::Number(value) => {
@@ -474,26 +532,12 @@ pub(crate) fn extension_setting_write_apply_system(world: &World, _dt: f32) {
                 byroredux_core::settings::SettingValue::Choice(value.clone())
             }
         };
-        if let Err(error) = staged.set(&write.key, value) {
-            log::error!("rejected validated extension setting batch: {error}");
-            return;
-        }
+        staged
+            .set(&write.key, value)
+            .map_err(|error| error.to_string())?;
     }
-    let snapshot = match settings_snapshot_from_registry(&staged) {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            log::error!("rejected extension setting snapshot: {error}");
-            return;
-        }
-    };
-    *world.resource_mut::<byroredux_core::settings::SettingsRegistry>() = staged;
-    if let Some(persistence) = world.try_resource::<crate::settings_io::SettingsPersistence>() {
-        let settings = world.resource::<byroredux_core::settings::SettingsRegistry>();
-        crate::settings_io::save(&settings, &persistence);
-    }
-    host.lock()
-        .expect("ExtensionHost mutex poisoned by a host panic")
-        .set_engine_settings(snapshot);
+    let snapshot = settings_snapshot_from_registry(&staged).map_err(|error| error.to_string())?;
+    Ok((staged, snapshot))
 }
 
 fn engine_settings_snapshot(world: &World) -> Option<Arc<SettingsSnapshot>> {

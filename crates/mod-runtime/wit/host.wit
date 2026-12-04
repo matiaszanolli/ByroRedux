@@ -25,6 +25,8 @@ interface context {
     sdk-version: func() -> string;
     service-version: func(service: string) -> option<string>;
     engine-setting: func(key: string) -> option<setting-value>;
+    /// Needs `byro.settings.write-own` and `byro.settings.register`: only a
+    /// registered declaration has an entry to write.
     queue-own-setting: func(declaration-index: u32, value: setting-value);
 }
 

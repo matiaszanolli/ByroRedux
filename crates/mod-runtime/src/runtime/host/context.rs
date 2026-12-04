@@ -48,11 +48,15 @@ impl context::Host for HostState {
         if !self.accepting_commands {
             wasmtime::bail!("setting writes are only accepted during an event callback");
         }
-        if !self.grants.contains(SETTINGS_WRITE_OWN_CAPABILITY) {
-            wasmtime::bail!(
-                "principal {} lacks capability {SETTINGS_WRITE_OWN_CAPABILITY}",
-                self.principal.id()
-            );
+        // #7635 — a package's declarations are registered only under the
+        // register grant, so without it there is no entry to write.
+        for capability in [SETTINGS_WRITE_OWN_CAPABILITY, SETTINGS_REGISTER_CAPABILITY] {
+            if !self.grants.contains(capability) {
+                wasmtime::bail!(
+                    "principal {} lacks capability {capability}",
+                    self.principal.id()
+                );
+            }
         }
         if self.pending_commands.len() >= self.max_commands_per_entry {
             self.command_budget_exhausted = true;
