@@ -1149,6 +1149,10 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
     let Some(clock_dt) = world.try_resource::<VatsClock>().map(|clock| clock.0) else {
         return;
     };
+    // VATS-PLAY-010 — the player's attack clip is loaded by the app loop; the next attack waits for it.
+    if crate::systems::vats_anim::pending_attack_clip(world).is_some() {
+        return;
+    }
     let step = {
         let Some(mut vats) = world.try_resource_mut::<VatsState>() else {
             return;
@@ -1175,17 +1179,23 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
             }
             let camera = player.map(|player| select_attack_camera(world, player));
             let struck = player.filter(|_| hit).and_then(|player| apply_attack(world, player, &attack));
+            // The attack's slot is as long as its animation (VATS-PLAY-010).
+            let slot_secs = player.map_or(0.0, |player| {
+                crate::systems::vats_anim::attack_slot_secs(world, player)
+            });
             if let Some(mut vats) = world.try_resource_mut::<VatsState>()
-                && let Some(playback) = vats.playback.as_mut() {
-                    playback.landed(0.0);
-                    if let Some(camera) = camera {
-                        playback.camera = camera;
-                    }
-                    if let Some(target) = struck
-                        && !playback.struck.contains(&target) {
-                            playback.struck.push(target);
-                        }
+                && let Some(playback) = vats.playback.as_mut()
+            {
+                playback.landed(slot_secs);
+                if let Some(camera) = camera {
+                    playback.camera = camera;
                 }
+                if let Some(target) = struck
+                    && !playback.struck.contains(&target)
+                {
+                    playback.struck.push(target);
+                }
+            }
         }
         PlaybackStep::Done => {
             if let Some(mut vats) = world.try_resource_mut::<VatsState>() {

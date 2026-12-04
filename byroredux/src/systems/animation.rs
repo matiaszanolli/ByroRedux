@@ -545,6 +545,17 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
         channel_names: channel_names_scratch,
         updates: updates_scratch,
     } = scratch;
+    // Entities that run on their own clock this frame (VATS playback); copied out so no lock is held below.
+    let time_overrides: Vec<(EntityId, f32)> = world
+        .try_resource::<crate::components::AnimationTimeOverrides>()
+        .map(|overrides| overrides.0.clone())
+        .unwrap_or_default();
+    let dt_for = |entity: EntityId| {
+        time_overrides
+            .iter()
+            .find(|(overridden, _)| *overridden == entity)
+            .map_or(dt, |&(_, own)| own)
+    };
     // Read the clip registry (immutable). Held for the rest of this
     // function — see the outermost-lock invariant on `animation_system_inner`'s
     // doc comment (#2400).
@@ -645,7 +656,7 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
             let Some(clip) = registry.get(clip_handle) else {
                 continue;
             };
-            advance_time(player, clip, dt);
+            advance_time(player, clip, dt_for(entity));
             playback_scratch.push(PlaybackState {
                 entity,
                 clip_handle,
@@ -846,7 +857,7 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
         {
             let mut sq = world.query_mut::<AnimationStack>().unwrap();
             let stack = sq.get_mut(entity).unwrap();
-            advance_stack(stack, &registry, dt);
+            advance_stack(stack, &registry, dt_for(entity));
         }
 
         // Ensure subtree cache is populated for this stack's root before we

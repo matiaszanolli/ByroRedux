@@ -16,11 +16,40 @@ use crate::esm::sub_reader::SubReader;
 /// FO3 / FNV `WEAP` `DNAM` offsets (xEdit `wbDefinitionsFNV.pas` WEAP): Min Spread (f32), Base VATS To-Hit
 /// (u8, percent), Override Action Points (f32) and Skill (i32 actor value). Read forward through one
 /// `SubReader`, a short record leaving the defaults.
+const WEAP_DNAM_ANIM_MULT: usize = 4;
+const WEAP_DNAM_FLAGS1: usize = 12;
 const WEAP_DNAM_MIN_SPREAD: usize = 16;
 const WEAP_DNAM_PROJECTILE: usize = 36;
 const WEAP_DNAM_VATS_TO_HIT: usize = 40;
+const WEAP_DNAM_ATTACK_ANIM: usize = 41;
+const WEAP_DNAM_FLAGS2: usize = 56;
+const WEAP_DNAM_ATTACK_MULT: usize = 60;
 const WEAP_DNAM_AP_COST: usize = 68;
+const WEAP_DNAM_SHOTS_PER_SEC: usize = 88;
 const WEAP_DNAM_SKILL: usize = 104;
+
+/// How a FO3 / FNV weapon attacks, from `WEAP` `DNAM` (xEdit `wbDefinitionsFNV.pas` / `wbDefinitionsFO3.pas`):
+/// the attack animation group and the inputs that time one attack.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponAttack {
+    /// "Attack Animation" (offset 41, `u8`): 26 AttackLeft, 32 AttackRight, 38 Attack3 … , 255 DEFAULT.
+    pub animation: u8,
+    /// Flags 1 bit `0x02` "Is Automatic".
+    pub automatic: bool,
+    /// Flags 2 bit `0x800` "Long Burst".
+    pub long_burst: bool,
+    /// "Animation Multiplier" (offset 4): the GECK's firing and holstering animation speed.
+    pub animation_mult: f32,
+    /// "Animation Attack Multiplier" (offset 60): the speed of the attack animation alone.
+    pub attack_mult: f32,
+    /// "Attack Shots/Sec" (offset 88): how many shots the weapon can fire per second.
+    pub shots_per_sec: f32,
+}
+
+impl WeaponAttack {
+    /// "DEFAULT" in xEdit's Attack Animation enum: the record names no group.
+    pub const DEFAULT_ANIMATION: u8 = 255;
+}
 
 mod consumable;
 pub use consumable::ConsumableEffect;
@@ -303,6 +332,9 @@ pub enum ItemKind {
         /// `Fallout3.esm`, zero `VATS`), and FO4 folds AP cost back into
         /// `DNAM`. See [`WeaponVats`].
         vats: Option<WeaponVats>,
+        /// FO3 / FNV attack animation, fire mode and timing from `DNAM`. `None` on games whose layout is not
+        /// decoded. See [`WeaponAttack`].
+        attack: Option<WeaponAttack>,
         /// M65 (SNK-DET-016) — FO3/FNV `VNAM` "Sound Level" (xEdit `wbSoundLevelEnum`:
         /// 0 Loud, 1 Normal, 2 Silent): how loud an attack with the weapon is to
         /// detectors. `None` on other games and where the record authors none.
@@ -378,6 +410,7 @@ impl ItemKind {
             oblivion_type: 0,
             reload_anim: 0,
             vats: None,
+            attack: None,
             sound_level: None,
             ignores_normal_resistance: false,
         }
@@ -466,6 +499,7 @@ pub fn parse_weap(
     let mut crit_damage = 0.0f32;
     let mut reload_anim = 0u8;
     let mut vats: Option<WeaponVats> = None;
+    let mut attack: Option<WeaponAttack> = None;
     let mut reach = 0.0f32;
     let mut speed = 0.0f32;
     let mut sound_level = None;
@@ -547,8 +581,11 @@ pub fn parse_weap(
             b"DNAM" if matches!(game, GameKind::Fallout3NV) => {
                 let mut r = SubReader::new(&sub.data);
                 anim_type = r.u8_or_default();
-                // Bytes 1-15: fields not yet decoded (flags, unknown
-                // counters, etc.).
+                // Offset 4 - Animation Multiplier; offset 12 - Flags 1. The other bytes up to 16 are not decoded.
+                r.skip_to_or_eof(WEAP_DNAM_ANIM_MULT);
+                let animation_mult = r.f32_or_default();
+                r.skip_to_or_eof(WEAP_DNAM_FLAGS1);
+                let flags1 = r.u8_or_default();
                 r.skip_to_or_eof(WEAP_DNAM_MIN_SPREAD);
                 // Offset 16 — Min Spread (f32). Pre-#1342 this was
                 // read as `ap_cost: u32`, a type mislabel confirmed by
@@ -576,6 +613,13 @@ pub fn parse_weap(
                 // records must parse, never fail).
                 r.skip_to_or_eof(WEAP_DNAM_VATS_TO_HIT);
                 vats_base_to_hit = f32::from(r.u8_or_default());
+                // Offset 41 - Attack Animation; a record that stops short names none.
+                r.skip_to_or_eof(WEAP_DNAM_ATTACK_ANIM);
+                let animation = r.u8().unwrap_or(WeaponAttack::DEFAULT_ANIMATION);
+                r.skip_to_or_eof(WEAP_DNAM_FLAGS2);
+                let flags2 = r.u32_or_default();
+                r.skip_to_or_eof(WEAP_DNAM_ATTACK_MULT);
+                let attack_mult = r.f32_or_default();
                 // Offset 104 — Skill (i32, xEdit `wbActorValueEnum`). Every vanilla
                 // record is long enough (FNV 136-204 bytes, FO3 120-136); a short
                 // one leaves `None`.
@@ -590,6 +634,16 @@ pub fn parse_weap(
                 // The `VATS` sub-record's AP is the melee special attack (#6450).
                 r.skip_to_or_eof(WEAP_DNAM_AP_COST);
                 ap_cost = r.f32_or_default();
+                r.skip_to_or_eof(WEAP_DNAM_SHOTS_PER_SEC);
+                let shots_per_sec = r.f32_or_default();
+                attack = Some(WeaponAttack {
+                    animation,
+                    automatic: flags1 & 0x02 != 0,
+                    long_burst: flags2 & 0x800 != 0,
+                    animation_mult,
+                    attack_mult,
+                    shots_per_sec,
+                });
                 r.skip_to_or_eof(WEAP_DNAM_SKILL);
                 skill_actor_value = r.i32().ok().and_then(|skill| u32::try_from(skill).ok());
             }
@@ -751,6 +805,7 @@ pub fn parse_weap(
             oblivion_type,
             reload_anim,
             vats,
+            attack,
             sound_level,
             ignores_normal_resistance,
         },
@@ -1721,9 +1776,27 @@ mod tests {
     fn weapon_stub_and_setters_pin_only_their_fields() {
         let stub = ItemKind::weapon_stub(22, 12);
         let ItemKind::Weapon {
-            ammo_form, damage, clip_size, anim_type, ap_cost, vats_base_to_hit, projectile_form, equip_type,
-            skill_actor_value, min_spread, spread, crit_mult, crit_damage, reach, speed, oblivion_type, reload_anim, vats,
-            sound_level, ignores_normal_resistance,
+            ammo_form,
+            damage,
+            clip_size,
+            anim_type,
+            ap_cost,
+            vats_base_to_hit,
+            projectile_form,
+            equip_type,
+            skill_actor_value,
+            min_spread,
+            spread,
+            crit_mult,
+            crit_damage,
+            reach,
+            speed,
+            oblivion_type,
+            reload_anim,
+            vats,
+            attack,
+            sound_level,
+            ignores_normal_resistance,
         } = stub.clone()
         else {
             panic!("weapon_stub builds a Weapon");
@@ -1734,6 +1807,7 @@ mod tests {
         assert_eq!(crit_mult, 1.0);
         assert_eq!(crit_damage, 0.0);
         assert!(vats.is_none());
+        assert!(attack.is_none());
         assert_eq!(skill_actor_value, None);
         assert_eq!(sound_level, None);
         assert!(!ignores_normal_resistance);
@@ -2139,6 +2213,43 @@ mod tests {
             }
             _ => panic!("expected Weapon kind"),
         }
+    }
+
+    /// VATS-PLAY-008 / -010 - the attack group, fire-mode flags and timing inputs `DNAM` carries. The values are
+    /// the vanilla Minigun's shape: AttackSpin, Automatic, Long Burst, 20 shots a second.
+    #[test]
+    fn fallout_dnam_decodes_the_attack_animation_and_fire_mode() {
+        let mut dnam = vec![0u8; 136];
+        dnam[0] = 8;
+        dnam[4..8].copy_from_slice(&1.25f32.to_le_bytes()); // animation multiplier
+        dnam[12] = 0x02; // Flags 1: Is Automatic
+        dnam[41] = 80; // AttackSpin
+        dnam[56..60].copy_from_slice(&0x800u32.to_le_bytes()); // Flags 2: Long Burst
+        dnam[60..64].copy_from_slice(&0.5f32.to_le_bytes()); // attack multiplier
+        dnam[88..92].copy_from_slice(&20.0f32.to_le_bytes()); // shots a second
+        let attack = |dnam: &[u8], game| {
+            let subs = vec![sub(b"EDID", b"WeapMinigun\0"), sub(b"DNAM", dnam)];
+            match parse_weap(0x1004, &subs, game, &None).kind {
+                ItemKind::Weapon { attack, .. } => attack,
+                _ => panic!("expected Weapon kind"),
+            }
+        };
+        let expected = WeaponAttack {
+            animation: 80,
+            automatic: true,
+            long_burst: true,
+            animation_mult: 1.25,
+            attack_mult: 0.5,
+            shots_per_sec: 20.0,
+        };
+        assert_eq!(attack(&dnam, GameKind::Fallout3NV), Some(expected));
+        // A record that stops before offset 41 names no group.
+        let short = attack(&dnam[..40], GameKind::Fallout3NV).expect("FO3 / FNV DNAM");
+        assert_eq!(
+            (short.animation, short.automatic, short.long_burst),
+            (WeaponAttack::DEFAULT_ANIMATION, true, false)
+        );
+        assert_eq!(attack(&dnam, GameKind::Skyrim), None);
     }
 
     /// #3324/#6350/#6450 — FNV authors the melee VATS special-attack block in

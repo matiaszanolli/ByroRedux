@@ -921,6 +921,7 @@ impl ApplicationHandler for App {
         // #6309 — the interior counterpart: a forced-weather change while
         // indoors, where `step_streaming` has no session to act on.
         self.step_interior_forced_weather();
+        self.step_vats_attack_clips();
 
         // #4180 — static-BLAS recovery, moved out of the render driver. Must
         // follow `step_streaming`: it shares that step's deadline, and a cell

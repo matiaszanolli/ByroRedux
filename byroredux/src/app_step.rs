@@ -1248,6 +1248,27 @@ impl App {
         true
     }
 
+    /// VATS-PLAY-010 — load the attack animation of the weapon the player holds in VATS, once per weapon
+    /// animation. The archive provider is the one kept for actor clips (built on first need).
+    pub(crate) fn step_vats_attack_clips(&mut self) {
+        let Some(key) = crate::systems::vats_anim::pending_attack_clip(&self.world) else {
+            return;
+        };
+        let provider = self
+            .world
+            .remove_resource::<crate::asset_provider::ActorClipProvider>()
+            .unwrap_or_else(|| {
+                let args: Vec<String> = crate::cli_args::effective_args();
+                crate::asset_provider::ActorClipProvider(
+                    crate::asset_provider::build_texture_provider(&args),
+                )
+            });
+        crate::systems::vats_anim::load_attack_clip(&mut self.world, key, |world, path| {
+            crate::npc_spawn::load_kf_clip_by_path(world, &provider.0, path)
+        });
+        self.world.insert_resource(provider);
+    }
+
     /// ObScript `ForceWeather` / `SetWeather` / `ReleaseWeatherOverride` issued while the player is
     /// in an interior (#6309). [`Self::step_streaming`] re-installs the sky for a forced-weather
     /// change in an exterior session and returns at once without one, so an interior needs its own

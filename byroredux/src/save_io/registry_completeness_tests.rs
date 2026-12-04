@@ -470,6 +470,9 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("VatsModel", "re-derived at load from the load order's GMSTs by build_vats_model; saving it would freeze a mod's tuning across load-order changes"),
         ("VatsState", "transient targeting-mode state (mode + scan + queue), keyed by the session's EntityIds; an in-process load ends it in discard_outgoing_session_requests (#6508) so the loaded world is never frozen on stale ids, a cold start never has one — the AP pool persists through ActorValues"),
         ("VatsClock", "per-frame unscaled-dt escape hatch stamped in app_events; meaningless across sessions"),
+        ("VatsAttackClips", "clip-registry handles looked up per weapon animation; re-resolved by step_vats_attack_clips on demand"),
+        ("VatsAttackTake", "the animation take a VATS playback is on; playback is never saved and the take system restores it the frame playback ends"),
+        ("AnimationTimeOverrides", "per-frame animation dt per entity, rewritten every frame by vats_attack_anim_system"),
         ("VatsActionContext", "per-attack GetVATSValue context, rewritten at every playback attack before anything reads it; meaningless outside playback"),
         // ── crates/core/src outside ecs/components/ (#3166) ───────
         ("StringPool", "serialized specially as Snapshot.strings so FixedString symbol order is restored before component columns"),

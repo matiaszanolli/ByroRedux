@@ -114,7 +114,7 @@ pub(crate) struct VatsPlayback {
     pub attacks: Vec<VatsTargetPart>,
     /// Index of the next attack to land; `attacks.len()` once every attack has landed.
     pub next: usize,
-    /// Seconds of [`VatsClock`] since the last attack landed.
+    /// Seconds of the player's animation time since the last attack landed.
     pub since_landing: f32,
     /// How long the slot that began with the last landing lasts before the next attack may land.
     pub slot_secs: f32,
@@ -129,12 +129,29 @@ impl VatsPlayback {
         Self { attacks, ..Self::default() }
     }
 
+    /// How fast the player moves per second of [`VatsClock`] (VATS-PLAY-005): the active shot's Global times
+    /// Player multiplier. With no shot (the first-person fallback) and for a shot that would stop the player,
+    /// the player's attack plays in real time, or the sequence could never finish.
+    pub(crate) fn player_rate(&self) -> f32 {
+        let rate = self
+            .camera
+            .active_shot()
+            .map_or(1.0, |shot| shot.global_mult * shot.player_mult);
+        if rate.is_finite() && rate > 0.0 {
+            rate
+        } else {
+            1.0
+        }
+    }
+
     /// The attack due to land at `dt` further seconds on the clock, or `None` while the current slot runs or the
-    /// queue is spent. Advances the slot clock.
+    /// queue is spent. Advances the slot clock, which counts the player's animation time: `dt` at
+    /// [`Self::player_rate`].
     pub(crate) fn advance(&mut self, dt: f32) -> PlaybackStep {
+        let rate = self.player_rate();
         self.camera.advance(dt);
         if self.next > 0 {
-            self.since_landing += dt.max(0.0);
+            self.since_landing += dt.max(0.0) * rate;
             if self.since_landing < self.slot_secs {
                 return PlaybackStep::Waiting;
             }
@@ -272,3 +289,40 @@ impl VatsState {
 pub(crate) struct VatsClock(pub f32);
 
 impl Resource for VatsClock {}
+
+/// One attack animation resolved for a weapon.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VatsAttackClip {
+    pub handle: u32,
+    /// The KF file's stem (`1hpattackright`), as `vats.status` reports it.
+    pub name: String,
+}
+
+/// The attack animations looked up so far, keyed by (weapon animation type, `DNAM` attack group). `None` is a
+/// lookup that found no clip, so it is not retried (VATS-PLAY-010).
+#[derive(Debug, Default)]
+pub(crate) struct VatsAttackClips(pub std::collections::HashMap<(u8, u8), Option<VatsAttackClip>>);
+
+impl Resource for VatsAttackClips {}
+
+/// The attack take the player's body is playing, and what to put back when playback ends.
+#[derive(Debug, Default)]
+pub(crate) struct VatsAttackTake(pub Option<ActiveAttackTake>);
+
+impl Resource for VatsAttackTake {}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ActiveAttackTake {
+    /// [`VatsPlayback::next`] of the attack the take was started for.
+    pub attack: usize,
+    pub handle: u32,
+    /// The player's animation state before the first take; `None` when it had no player.
+    pub snapshot: Option<super::WalkAnimSnapshot>,
+}
+
+/// Entities whose animation advances by their own `dt` this frame instead of the world's: VATS playback runs
+/// the player's attack while the world is slowed or stopped. Rewritten every frame.
+#[derive(Debug, Default)]
+pub(crate) struct AnimationTimeOverrides(pub Vec<(EntityId, f32)>);
+
+impl Resource for AnimationTimeOverrides {}

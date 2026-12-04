@@ -194,6 +194,25 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .writes::<byroredux_scripting::HitShots>()
             .writes::<byroredux_scripting::HitParts>(),
     );
+    // VATS-PLAY-010 — after playback lands an attack, the player's body takes its clip (and is given back when
+    // playback ends); Update's animation system then runs the player on `AnimationTimeOverrides`. Exclusive, so
+    // the declaration is for the `sys.accesses` report.
+    scheduler.add_exclusive_with_access(
+        Stage::Early,
+        crate::systems::vats_anim::vats_attack_anim_system,
+        Access::new()
+            .reads_resource::<crate::components::VatsState>()
+            .reads_resource::<crate::components::VatsClock>()
+            .reads_resource::<crate::systems::PlayerEntity>()
+            .reads_resource::<crate::cell_loader::LoadedCellIndex>()
+            .reads_resource::<crate::components::VatsAttackClips>()
+            .reads_resource::<byroredux_core::animation::AnimationClipRegistry>()
+            .writes_resource::<crate::components::VatsAttackTake>()
+            .writes_resource::<crate::components::AnimationTimeOverrides>()
+            .reads::<byroredux_core::ecs::components::EquippedWeapon>()
+            .reads::<crate::components::AnimationTarget>()
+            .writes::<byroredux_core::animation::AnimationPlayer>(),
+    );
     // M65 (SNK-STN-001) — the sneak stance toggles on the Sneak key's press edge, after this frame's
     // `ActionState` edges like VATS above. The controller reads the stance next frame. Exclusive, so
     // the declaration is for the `sys.accesses` report.

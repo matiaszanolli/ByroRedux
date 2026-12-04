@@ -36,6 +36,10 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     // app_events beside the cover clock).
     world.insert_resource(crate::components::VatsState::default());
     world.insert_resource(crate::components::VatsClock(0.0));
+    // VATS-PLAY-010 — the player's attack animations and the take playback is on.
+    world.insert_resource(crate::components::VatsAttackClips::default());
+    world.insert_resource(crate::components::VatsAttackTake::default());
+    world.insert_resource(crate::components::AnimationTimeOverrides::default());
     // VATS-PERK-002 — the action being played, for `GetVATSValue` (camera-path conditions).
     world.insert_resource(byroredux_scripting::vats_context::VatsActionContext::default());
     world.insert_resource(TotalTime(0.0));

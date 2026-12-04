@@ -28,7 +28,7 @@
 
 use byroredux_core::animation::AnimationPlayer;
 use byroredux_core::ecs::components::{Dead, GlobalTransform};
-use byroredux_core::ecs::{EntityId, World};
+use byroredux_core::ecs::{EntityId, QueryWrite, World};
 use byroredux_core::math::Vec3;
 
 use crate::components::{
@@ -267,41 +267,18 @@ fn combat_feedback_system_inner(world: &World, dt: f32, scratch: &mut FeedbackSc
     if let Some(mut pq) = world.query_mut::<AnimationPlayer>() {
         for decision in &scratch.decisions {
             match &decision.action {
-                TakeAction::Install { handle, .. } => match pq.get_mut(decision.actor) {
-                    Some(player) => {
-                        player.clip_handle = *handle;
-                        player.local_time = 0.0;
-                        player.prev_time = 0.0;
-                        player.speed = 1.0;
-                        player.playing = true;
-                    }
-                    None => {
-                        // No player yet: only insert when the actor has a
-                        // skeleton to animate. The component pass below
-                        // still records the take/latch, so a death on a
-                        // skeleton-less actor never retries every frame.
-                        if let Some(root) = decision.skeleton_root {
-                            pq.insert(
-                                decision.actor,
-                                AnimationPlayer::new(*handle).with_root(root),
-                            );
-                        }
-                    }
-                },
-                TakeAction::Restore => match decision.snapshot {
-                    Some(snapshot) => {
-                        if let Some(player) = pq.get_mut(decision.actor) {
-                            player.clip_handle = snapshot.clip_handle;
-                            player.local_time = snapshot.local_time;
-                            player.prev_time = snapshot.prev_time;
-                            player.speed = snapshot.speed;
-                            player.playing = snapshot.playing;
-                        }
-                    }
-                    None => {
-                        pq.remove(decision.actor);
-                    }
-                },
+                // A skeleton-less actor with no player gets none; the component pass below still records
+                // the take/latch, so such a death never retries every frame.
+                TakeAction::Install { handle, .. } => {
+                    install_take(
+                        &mut pq,
+                        decision.actor,
+                        *handle,
+                        1.0,
+                        decision.skeleton_root,
+                    );
+                }
+                TakeAction::Restore => restore_take(&mut pq, decision.actor, decision.snapshot),
                 TakeAction::Tick { .. } | TakeAction::LatchDeath | TakeAction::SeenAlive => {}
             }
         }
@@ -380,7 +357,53 @@ fn combat_feedback_system_inner(world: &World, dt: f32, scratch: &mut FeedbackSc
     scratch.sound_events = sound_events;
 }
 
-fn read_player_snapshot(world: &World, actor: EntityId) -> Option<WalkAnimSnapshot> {
+/// Start a one-shot take on `actor`: its player restarts on `handle` at `speed`, or one bound to
+/// `skeleton_root` is inserted when it has none (nothing happens without either). The VATS attack animation
+/// takes the player's body the same way (`systems::vats_anim`).
+pub(crate) fn install_take(
+    players: &mut QueryWrite<AnimationPlayer>,
+    actor: EntityId,
+    handle: u32,
+    speed: f32,
+    skeleton_root: Option<EntityId>,
+) {
+    if let Some(player) = players.get_mut(actor) {
+        player.clip_handle = handle;
+        player.local_time = 0.0;
+        player.prev_time = 0.0;
+        player.speed = speed;
+        player.playing = true;
+        player.reverse_direction = false;
+    } else if let Some(root) = skeleton_root {
+        let mut player = AnimationPlayer::new(handle).with_root(root);
+        player.speed = speed;
+        players.insert(actor, player);
+    }
+}
+
+/// End a take: write the captured pre-take player back, or remove the one the take inserted.
+pub(crate) fn restore_take(
+    players: &mut QueryWrite<AnimationPlayer>,
+    actor: EntityId,
+    snapshot: Option<WalkAnimSnapshot>,
+) {
+    match snapshot {
+        Some(snapshot) => {
+            if let Some(player) = players.get_mut(actor) {
+                player.clip_handle = snapshot.clip_handle;
+                player.local_time = snapshot.local_time;
+                player.prev_time = snapshot.prev_time;
+                player.speed = snapshot.speed;
+                player.playing = snapshot.playing;
+            }
+        }
+        None => {
+            players.remove(actor);
+        }
+    }
+}
+
+pub(crate) fn read_player_snapshot(world: &World, actor: EntityId) -> Option<WalkAnimSnapshot> {
     world.query::<AnimationPlayer>().and_then(|q| {
         q.get(actor).map(|p| WalkAnimSnapshot {
             clip_handle: p.clip_handle,
@@ -392,7 +415,7 @@ fn read_player_snapshot(world: &World, actor: EntityId) -> Option<WalkAnimSnapsh
     })
 }
 
-fn read_skeleton_root(world: &World, actor: EntityId) -> Option<EntityId> {
+pub(crate) fn read_skeleton_root(world: &World, actor: EntityId) -> Option<EntityId> {
     world
         .query::<AnimationTarget>()
         .and_then(|q| q.get(actor).map(|t| t.skeleton_root))

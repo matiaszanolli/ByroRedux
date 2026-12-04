@@ -3,8 +3,8 @@
 #
 # Drives the targeting loop on FNV or FO3 through the debug console:
 # equip the 10mm, enter VATS (world freezes), price the settler's limb
-# table, queue a torso shot, confirm (AP charged, hit rolled through
-# the combat funnel), leave.
+# table, queue a torso shot, confirm (AP charged, playback lands the
+# attack through the combat funnel), leave.
 #
 # ⚠ PLUMBING SCOPE — what a green run here does and does NOT mean:
 # this gate covers the DATA→MODEL→SCAN→QUEUE→EXECUTION plumbing, not
@@ -164,10 +164,14 @@ echo "smoke[vats-targeting]: Torso hit: boot ${BOOT_HIT}%, Guns 5 ${GREEN_HIT}%,
 debug_command "vats.queue Torso
 vats.confirm" "$LOG_DIR/03-confirm.out"
 grep -Fq "queued Torso" "$LOG_DIR/03-confirm.out" || fail "vats.queue Torso did not queue"
-grep -Fq "executed 1 queued attack(s)" "$LOG_DIR/03-confirm.out" || fail "vats.confirm did not execute"
+grep -Fq "playback started for 1 queued attack(s)" "$LOG_DIR/03-confirm.out" || fail "vats.confirm did not start playback"
 
-# 5 — Back to the running world.
-debug_command "vats.status" "$LOG_DIR/04-after.out"
+# 5 — Back to the running world once the attack has played (vats-playback.sh checks the playback itself).
+deadline=$((SECONDS + TIMEOUT))
+until debug_command "vats.status" "$LOG_DIR/04-after.out" && grep -Fq "mode=none" "$LOG_DIR/04-after.out"; do
+    (( SECONDS < deadline )) || break
+    sleep 0.5
+done
 grep -Fq "mode=none" "$LOG_DIR/04-after.out" || fail "mode did not return to none after confirm"
 grep -Fq "world_time_scale=1.00" "$LOG_DIR/04-after.out" || fail "world time scale did not restore"
 

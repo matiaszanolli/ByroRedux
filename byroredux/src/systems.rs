@@ -33,6 +33,7 @@ pub(crate) mod revive;
 pub(crate) mod combat_ai;
 pub(crate) mod stance;
 pub(crate) mod vats;
+pub(crate) mod vats_anim;
 pub(crate) mod vats_camera;
 mod debug;
 mod loading_model;
