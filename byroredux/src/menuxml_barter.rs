@@ -434,7 +434,7 @@ mod tests {
                 document.fallout_barter.as_ref().unwrap().action,
                 Some(Action::Accept(24))
             ));
-            assert!(document.render().chunks_exact(4).any(|pixel| pixel[3] > 0));
+            assert!(document.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
         }
     }
 }

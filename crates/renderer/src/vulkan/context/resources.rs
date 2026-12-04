@@ -1142,7 +1142,7 @@ mod tests {
         );
         // No other production site in the context commits or discards the staged copy.
         for (file, text) in [
-            ("post_passes.rs", post.as_ref()),
+            ("post_passes.rs", post),
             ("build_and_upload_instances.rs", crate::source_scan::production_text(include_str!("build_and_upload_instances.rs"))),
             ("draw.rs", crate::source_scan::production_text(include_str!("draw.rs"))),
             ("dispatch_skin_and_cluster.rs", crate::source_scan::production_text(include_str!("dispatch_skin_and_cluster.rs"))),

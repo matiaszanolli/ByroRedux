@@ -1569,13 +1569,13 @@ mod tests {
     fn fallout_package_event_idles_are_separate_and_remapped() {
         let remap = Some(crate::esm::reader::FormIdRemap::regular(2, vec![0]));
         let subs = [
-            sub(b"INAM", &0x44u32.to_le_bytes()),
-            sub(b"POBA", &[]),
-            sub(b"INAM", &0x0100_1111u32.to_le_bytes()),
-            sub(b"POEA", &[]),
-            sub(b"INAM", &0u32.to_le_bytes()),
-            sub(b"POCA", &[]),
-            sub(b"INAM", &0x2222u32.to_le_bytes()),
+            sub(b"INAM", 0x44u32.to_le_bytes()),
+            sub(b"POBA", []),
+            sub(b"INAM", 0x0100_1111u32.to_le_bytes()),
+            sub(b"POEA", []),
+            sub(b"INAM", 0u32.to_le_bytes()),
+            sub(b"POCA", []),
+            sub(b"INAM", 0x2222u32.to_le_bytes()),
         ];
         let package = parse_pack(1, &subs, &remap, GameKind::Fallout3NV);
         assert_eq!(package.event_idles, PackEventIdles {
@@ -2623,7 +2623,8 @@ mod tests {
     /// `procedure_type` off the one winning record).
     #[test]
     fn a_package_is_exactly_one_procedure_class() {
-        let classes: [(u32, fn(&PackRecord) -> bool); 7] = [
+        type ClassTest = fn(&PackRecord) -> bool;
+        let classes: [(u32, ClassTest); 7] = [
             (PROCEDURE_SANDBOX, PackRecord::is_sandbox),
             (PROCEDURE_WANDER, PackRecord::is_wander),
             (PROCEDURE_TRAVEL, PackRecord::is_travel),

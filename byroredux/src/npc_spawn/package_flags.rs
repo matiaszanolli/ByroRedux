@@ -284,6 +284,7 @@ pub(crate) fn explain_flags(world: &World, actor: EntityId, current: Option<u32>
 /// The first package, in priority order, whose (possibly extended) window is open, that is not blocked for
 /// the day and whose conditions pass — `active_package` with the three flags. `release_hold`: see
 /// [`kept_past_window`].
+#[allow(clippy::too_many_arguments)]
 pub(super) fn scan_with_flags<'a>(
     world: &World,
     actor: EntityId,

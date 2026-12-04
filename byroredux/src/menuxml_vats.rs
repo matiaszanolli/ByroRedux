@@ -667,7 +667,7 @@ mod tests {
             assert!(
                 matches!(doc.renderer.value("VatsPart0", "string"), Some(byroredux_menuxml::Scalar::Str(text)) if text == "65%    17 AP")
             );
-            assert!(doc.render().chunks_exact(4).any(|pixel| pixel[3] > 0));
+            assert!(doc.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
             menu.route(&mut doc.renderer, &key(UiNamedKey::ArrowRight));
             let (second, _) = menu.update(&world, &mut doc.renderer).unwrap();
             assert_eq!(second.target, Some(3));

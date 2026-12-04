@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn a_breakdown_keeps_every_output_and_quantity() {
         let subs = vec![
-            sub(b"EDID", b"RecipeBreakdown127mm\0".to_vec()),
+            sub(b"EDID", b"RecipeBreakdown127mm\0"),
             sub(b"DATA", words(&[39, 60, 0x1000, 0x1001])),
             sub(b"RCIL", words(&[0xAA])),
             sub(b"RCQY", words(&[1])),
@@ -159,8 +159,8 @@ mod tests {
     /// The raw `DATA` byte is kept as authored; it is not a menu flag.
     #[test]
     fn a_category_keeps_its_raw_data_byte() {
-        let reload = parse_rcct(1, &[sub(b"EDID", b"ReloadingBenchRecipes\0".to_vec()), sub(b"DATA", vec![0x3c])]);
+        let reload = parse_rcct(1, &[sub(b"EDID", b"ReloadingBenchRecipes\0"), sub(b"DATA", vec![0x3c])]);
         assert_eq!((reload.editor_id.as_str(), reload.data), ("ReloadingBenchRecipes", 0x3c));
-        assert_eq!(parse_rcct(2, &[sub(b"EDID", b"X\0".to_vec())]).data, 0, "absent reads as zero");
+        assert_eq!(parse_rcct(2, &[sub(b"EDID", b"X\0")]).data, 0, "absent reads as zero");
     }
 }

@@ -427,7 +427,7 @@ pub(crate) fn load_order_answer(world: &World, cmd: u16, plugin: &str) -> Option
         _ => return None,
     };
     let catalog = world.try_resource::<crate::LegacyObscriptContentCatalog>()?.0.clone();
-    if catalog.len() == 0 {
+    if catalog.is_empty() {
         return None;
     }
     match adapt_legacy_obscript_load_order(&catalog, call).ok()? {

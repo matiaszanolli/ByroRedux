@@ -445,8 +445,10 @@ mod tests {
         let header = b"Pf\n2 2\n-1.0\n";
         assert!(bytes.starts_with(header));
         let values: Vec<_> = bytes[header.len()..]
-            .chunks_exact(4)
-            .map(|v| f32::from_le_bytes(v.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|v| f32::from_le_bytes(*v))
             .collect();
         assert!(values[0].is_nan());
         assert!((values[2] - 10.0).abs() < 0.001);

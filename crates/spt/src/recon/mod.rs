@@ -103,21 +103,21 @@ fn extract_printable_runs(bytes: &[u8], min_len: usize, max_count: usize) -> Vec
         if (32..=126).contains(&b) {
             current.push(b);
         } else {
-            if current.len() >= min_len {
-                if let Ok(s) = std::str::from_utf8(&current) {
-                    out.push(s.to_string());
-                    if out.len() >= max_count {
-                        return out;
-                    }
+            if current.len() >= min_len
+                && let Ok(s) = std::str::from_utf8(&current)
+            {
+                out.push(s.to_string());
+                if out.len() >= max_count {
+                    return out;
                 }
             }
             current.clear();
         }
     }
-    if current.len() >= min_len {
-        if let Ok(s) = std::str::from_utf8(&current) {
-            out.push(s.to_string());
-        }
+    if current.len() >= min_len
+        && let Ok(s) = std::str::from_utf8(&current)
+    {
+        out.push(s.to_string());
     }
     out
 }
@@ -213,12 +213,12 @@ mod tests {
         assert_eq!(stats.size, 200);
         assert_eq!(stats.path, "trees/foo.spt");
         // Head: bytes 0..32 verbatim.
-        for i in 0..32 {
-            assert_eq!(stats.head[i], i as u8);
+        for (i, &byte) in stats.head[..32].iter().enumerate() {
+            assert_eq!(byte, i as u8);
         }
         // Tail: bytes 184..200 verbatim.
-        for i in 0..16 {
-            assert_eq!(stats.tail[i], (184 + i) as u8);
+        for (i, &byte) in stats.tail[..16].iter().enumerate() {
+            assert_eq!(byte, (184 + i) as u8);
         }
     }
 
@@ -229,9 +229,7 @@ mod tests {
         assert_eq!(stats.size, 3);
         assert_eq!(&stats.head[..3], b"abc");
         // Bytes past the file length stay zero — no panic on the bounds.
-        for i in 3..32 {
-            assert_eq!(stats.head[i], 0);
-        }
+        assert!(stats.head[3..32].iter().all(|&byte| byte == 0));
         // Tail covers the whole file when len < 16.
         assert_eq!(&stats.tail[..3], b"abc");
     }

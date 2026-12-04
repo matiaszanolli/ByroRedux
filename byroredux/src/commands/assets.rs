@@ -160,8 +160,7 @@ impl ConsoleCommand for SndFailedCommand {
 }
 
 #[cfg(test)]
-#[path = "../../../crates/xwma/tests/support/fixture.rs"]
-mod xwma_fixture;
+use crate::xwma_fixture;
 
 #[cfg(test)]
 mod snd_failed_tests {

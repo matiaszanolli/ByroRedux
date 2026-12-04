@@ -1686,7 +1686,7 @@ mod tests {
         let data = vec![0; 20];
         let mut effects = vec![sub(b"ENIT", data)];
         for form in [1u32, 2, 3] {
-            effects.push(sub(b"EFID", form.to_le_bytes().to_vec()));
+            effects.push(sub(b"EFID", form.to_le_bytes()));
         }
         let parse = |subs: &[SubRecord]| {
             parse_alch(0x0010_3B1E, subs, GameKind::Fallout3NV, &None).common.value
@@ -3000,9 +3000,9 @@ mod tests {
             ItemKind::Weapon { ignores_normal_resistance, .. } => ignores_normal_resistance,
             _ => panic!("expected Weapon kind"),
         };
-        assert!(!ignores(vec![sub(b"EDID", b"IronBow\0"), sub(b"DATA", &data(0))]), "a plain weapon");
-        assert!(ignores(vec![sub(b"EDID", b"SilverBow\0"), sub(b"DATA", &data(1))]), "the flag");
-        assert!(ignores(vec![sub(b"EDID", b"FireBow\0"), sub(b"ENAM", &0x1234u32.to_le_bytes()), sub(b"DATA", &data(0))]), "an enchantment");
+        assert!(!ignores(vec![sub(b"EDID", b"IronBow\0"), sub(b"DATA", data(0))]), "a plain weapon");
+        assert!(ignores(vec![sub(b"EDID", b"SilverBow\0"), sub(b"DATA", data(1))]), "the flag");
+        assert!(ignores(vec![sub(b"EDID", b"FireBow\0"), sub(b"ENAM", 0x1234u32.to_le_bytes()), sub(b"DATA", data(0))]), "an enchantment");
     }
 
     /// player-archery BOW-DRW-003 — a Skyrim bow's authored speed (WEAP `DNAM` offset 4, after the animation type and
@@ -3018,7 +3018,7 @@ mod tests {
             _ => panic!("expected Weapon kind"),
         }
         // A DNAM too short to carry the speed leaves it undecoded rather than panicking.
-        let subs = vec![sub(b"EDID", b"Stub\0"), sub(b"DNAM", &[3u8])];
+        let subs = vec![sub(b"EDID", b"Stub\0"), sub(b"DNAM", [3u8])];
         match parse_weap(0x1, &subs, GameKind::Skyrim, &None).kind {
             ItemKind::Weapon { anim_type, speed, .. } => assert_eq!((anim_type, speed), (3, 0.0)),
             _ => panic!("expected Weapon kind"),

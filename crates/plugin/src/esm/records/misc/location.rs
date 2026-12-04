@@ -388,7 +388,7 @@ mod tests {
             7,
             &[
                 edid("CityNewAtlantis"),
-                sub(b"FULL", b"New Atlantis\0".to_vec()),
+                sub(b"FULL", b"New Atlantis\0"),
                 sub(b"KSIZ", words(&[1])),
                 sub(b"KWDA", words(&[0x51])),
                 sub(b"PNAM", words(&[0x60])),

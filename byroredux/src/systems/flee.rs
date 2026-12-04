@@ -63,6 +63,7 @@ pub(crate) struct FleeState {
 
 impl FleeState {
     /// The actor this flight runs from, `None` for a flight to a marker.
+    #[cfg(test)]
     pub(crate) fn threat(&self) -> Option<EntityId> {
         match self.flight {
             Flight::From(threat) => Some(threat),

@@ -236,11 +236,11 @@ mod tests {
                 },
             };
             let initial_frame = document.render().to_vec();
-            assert!(initial_frame.chunks_exact(4).any(|pixel| pixel[3] != 0));
+            assert!(initial_frame.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
             assert!(route(&mut document, &key(UiNamedKey::ArrowDown)));
             let changed_pixels = initial_frame
-                .chunks_exact(4)
-                .zip(document.render().chunks_exact(4))
+                .as_chunks::<4>().0.iter()
+                .zip(document.render().as_chunks::<4>().0.iter())
                 .filter(|(before, after)| before != after)
                 .count();
             assert!(

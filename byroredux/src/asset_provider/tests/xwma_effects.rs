@@ -1,10 +1,8 @@
 use super::super::build_sound_archive_provider;
 use super::loose_override::{esm_args, write};
 use super::write_ba2;
+use crate::xwma_fixture;
 use byroredux_audio::load_sound_from_bytes;
-
-#[path = "../../../../crates/xwma/tests/support/fixture.rs"]
-mod xwma_fixture;
 
 #[test]
 fn loose_xwma_effect_uses_the_later_root_and_decodes() {

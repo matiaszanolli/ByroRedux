@@ -12,7 +12,7 @@ use byroredux_bsa::BsaArchive;
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let bsa = BsaArchive::open(&args.next().expect("usage: kf_root_probe <meshes.bsa> <path.kf> ...")).expect("open");
+    let bsa = BsaArchive::open(args.next().expect("usage: kf_root_probe <meshes.bsa> <path.kf> ...")).expect("open");
     for path in args {
         let Ok(bytes) = bsa.extract(&path) else {
             println!("{path}: MISSING");

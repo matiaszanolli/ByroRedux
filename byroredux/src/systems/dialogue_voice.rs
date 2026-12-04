@@ -79,8 +79,7 @@ use byroredux_plugin::esm::records::misc::dialogue::InfoRecord;
 use crate::asset_provider::audio::SoundArchiveProvider;
 
 #[cfg(test)]
-#[path = "../../../crates/xwma/tests/support/fixture.rs"]
-mod xwma_fixture;
+use crate::xwma_fixture;
 
 /// Quest-part length of a voice file name (#5395).
 const VOICE_QUEST_CHARS: usize = 10;

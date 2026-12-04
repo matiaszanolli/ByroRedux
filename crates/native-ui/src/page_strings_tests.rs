@@ -399,7 +399,6 @@ fn registered_mcm(dialog: Option<McmDialogView>, custom: Option<McmCustomContent
         dialog,
         custom,
         generation: 1,
-        ..Default::default()
     }
 }
 

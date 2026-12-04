@@ -133,6 +133,10 @@ mod ui_state;
 mod ui_translate;
 #[cfg(test)]
 mod workspace_hygiene_tests;
+// The xWMA stream builder the audio and xwma crates' tests use, loaded once for this crate's tests.
+#[cfg(test)]
+#[path = "../../crates/xwma/tests/support/fixture.rs"]
+mod xwma_fixture;
 mod zup_yup;
 
 use anyhow::Result;

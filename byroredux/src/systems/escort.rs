@@ -65,7 +65,7 @@ use super::travel::{
 };
 use crate::components::NavPath;
 use byroredux_core::ecs::components::{
-    EscortBehavior, EscortState, Escorted, GlobalTransform, Transform,
+    EscortBehavior, EscortState, Escorted, Transform,
 };
 use byroredux_core::ecs::{EntityId, World};
 use byroredux_core::math::{Quat, Vec3};
@@ -519,7 +519,7 @@ mod tests {
     use super::*;
     use crate::components::NavmeshTile;
     use crate::systems::navmesh_path::test_tiles::two_triangle_quad_scaled;
-    use byroredux_core::ecs::components::FormIdComponent;
+    use byroredux_core::ecs::components::{FormIdComponent, GlobalTransform};
     use byroredux_core::form_id::{FormIdPair, FormIdPool, LocalFormId, PluginId};
 
     fn spawn_entity_at(world: &mut World, form_id_raw: u32, pos: Vec3) -> EntityId {

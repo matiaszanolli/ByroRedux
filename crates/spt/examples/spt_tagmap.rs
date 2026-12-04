@@ -244,12 +244,12 @@ fn walk_one_file(bytes: &[u8], tags: &mut BTreeMap<u32, TagStats>, tail: &mut Ta
                 if i + 8 + len <= bytes.len() {
                     let payload = &bytes[i + 8..i + 8 + len];
                     let printable = payload.iter().filter(|&&b| (32..=126).contains(&b)).count();
-                    if printable as f32 / len.max(1) as f32 >= 0.75 {
-                        if let Ok(s) = std::str::from_utf8(payload) {
-                            stats.record_string(s);
-                            i += 8 + len;
-                            continue;
-                        }
+                    if printable as f32 / len.max(1) as f32 >= 0.75
+                        && let Ok(s) = std::str::from_utf8(payload)
+                    {
+                        stats.record_string(s);
+                        i += 8 + len;
+                        continue;
                     }
                 }
             }

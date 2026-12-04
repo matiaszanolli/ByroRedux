@@ -749,8 +749,10 @@ mod tests {
         let mut registry = SettingsRegistry::default();
         register_settings(&mut registry).unwrap();
         world.insert_resource(registry);
-        let mut index = byroredux_plugin::esm::records::EsmIndex::default();
-        index.character_rules = byroredux_core::character::CharacterRulesProfile::OBLIVION;
+        let mut index = byroredux_plugin::esm::records::EsmIndex {
+            character_rules: byroredux_core::character::CharacterRulesProfile::OBLIVION,
+            ..Default::default()
+        };
         install_bow_model(&mut world, &index);
         assert_eq!(world.resource::<BowModel>().default_trajectory, ArrowTrajectory::Ballistic);
         assert_eq!(trajectory(&world), (ArrowTrajectory::Ballistic, ArrowTrajectory::Straight));

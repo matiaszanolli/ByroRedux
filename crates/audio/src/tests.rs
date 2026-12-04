@@ -2118,7 +2118,7 @@ fn voice_cache_decodes_fuz_xwma_and_preserves_lip_bytes() {
     let voice = cache
         .get_or_load_dialogue(r"sound\voice\valid.fuz", || Some((bytes, None)))
         .expect("playable FUZE");
-    assert_eq!(voice.lip.as_deref(), Some(TEST_LIP.as_ref()));
+    assert_eq!(voice.lip.as_deref(), Some(TEST_LIP));
     let sound = voice.sound;
     assert_eq!(sound.sample_rate, 48_000);
     assert_eq!(sound.num_frames(), 6144);

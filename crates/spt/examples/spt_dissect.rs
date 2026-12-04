@@ -144,20 +144,18 @@ fn printable_runs_with_offsets(bytes: &[u8], min_len: usize) -> Vec<(usize, Stri
             if start.is_none() {
                 start = Some(i);
             }
-        } else if let Some(s) = start.take() {
-            if i - s >= min_len {
-                if let Ok(text) = std::str::from_utf8(&bytes[s..i]) {
-                    out.push((s, text.to_string()));
-                }
-            }
+        } else if let Some(s) = start.take()
+            && i - s >= min_len
+            && let Ok(text) = std::str::from_utf8(&bytes[s..i])
+        {
+            out.push((s, text.to_string()));
         }
     }
-    if let Some(s) = start {
-        if bytes.len() - s >= min_len {
-            if let Ok(text) = std::str::from_utf8(&bytes[s..]) {
-                out.push((s, text.to_string()));
-            }
-        }
+    if let Some(s) = start
+        && bytes.len() - s >= min_len
+        && let Ok(text) = std::str::from_utf8(&bytes[s..])
+    {
+        out.push((s, text.to_string()));
     }
     out
 }
@@ -176,14 +174,14 @@ fn length_prefixed_string_candidates(bytes: &[u8]) -> Vec<(usize, usize, String)
                 let payload = &bytes[i + 4..i + 4 + len];
                 let printable_count = payload.iter().filter(|&&b| (32..=126).contains(&b)).count();
                 let frac = printable_count as f32 / len as f32;
-                if frac >= 0.75 {
-                    if let Ok(s) = std::str::from_utf8(payload) {
-                        out.push((i, len, s.to_string()));
-                        // Advance past the candidate to avoid emitting
-                        // overlapping reports for the same string region.
-                        i += 4 + len;
-                        continue;
-                    }
+                if frac >= 0.75
+                    && let Ok(s) = std::str::from_utf8(payload)
+                {
+                    out.push((i, len, s.to_string()));
+                    // Advance past the candidate to avoid emitting
+                    // overlapping reports for the same string region.
+                    i += 4 + len;
+                    continue;
                 }
             }
         }

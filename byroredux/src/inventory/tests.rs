@@ -3705,8 +3705,7 @@ fn a_held_torch_takes_the_left_hand_and_lights_it() {
     hands.insert_weapon(DAGGER, HandWeapon { anim_type: 2, hands: SlotHands::Right });
     hands.insert_torch(TORCH);
     world.insert_resource(hands);
-    let mut index = EsmIndex::default();
-    index.game = GameKind::Skyrim;
+    let mut index = EsmIndex { game: GameKind::Skyrim, ..Default::default() };
     index.cells.statics.insert(
         TORCH,
         byroredux_plugin::esm::cell::StaticObject {

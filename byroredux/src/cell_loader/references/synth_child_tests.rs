@@ -203,15 +203,15 @@ fn skyrim_npc_hands_survive_cell_eviction() {
         .unwrap()
         .push(ItemStack::new(HELD_WEAPON, 2));
     {
-        let mut slots = world.get_mut::<EquipmentSlots>(old_actor).unwrap();
+        let slots = world.get_mut::<EquipmentSlots>(old_actor).unwrap();
         equip_to_hand(
-            &mut slots,
+            slots,
             HandEquip::Weapon { index: held_index, hands: SlotHands::Right },
             Hand::Left,
             &HandFacts { stack_count: 2, ..Default::default() },
         ).expect("equip the left weapon");
         equip_to_hand(
-            &mut slots,
+            slots,
             HandEquip::Spell { form: HELD_SPELL, hands: SlotHands::Right },
             Hand::Right,
             &HandFacts::default(),

@@ -672,7 +672,7 @@ mod tests {
             quantity.renderer.value("QM_AmountChosen", "string"),
             Some(byroredux_menuxml::Scalar::Str("2".into()))
         );
-        assert!(quantity.render().chunks_exact(4).any(|pixel| pixel[3] > 0));
+        assert!(quantity.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
     }
 
     #[test]

@@ -588,7 +588,7 @@ mod tests {
             ] {
                 assert_eq!(direct_input(&mut document, &key(logical)), Some(action));
             }
-            assert!(document.render().chunks_exact(4).any(|pixel| pixel[3] != 0));
+            assert!(document.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
         }
     }
 
@@ -643,7 +643,7 @@ mod tests {
             click(&mut sleep, "sleep_button_cancel"),
             Some(RestAction::Cancel)
         );
-        assert!(sleep.render().chunks_exact(4).any(|pixel| pixel[3] != 0));
+        assert!(sleep.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
 
         let mut level = MenuDocument::headless(
             LEVEL_UP_CODE,
@@ -693,6 +693,6 @@ mod tests {
             click(&mut level, "levelup_exit_button"),
             Some(RestAction::Confirm)
         );
-        assert!(level.render().chunks_exact(4).any(|pixel| pixel[3] != 0));
+        assert!(level.render().as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
     }
 }

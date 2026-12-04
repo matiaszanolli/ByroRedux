@@ -358,7 +358,7 @@ mod tests {
         let subs = vec![
             sub(b"EDID", b"IdleStandSmokingCigarette\0"),
             sub(b"MODL", b"actors\\character\\idleanims\\smoke.kf\0"),
-            sub(b"DATA", &[0x47, 0xff, 0xff, 0x03, 0x00, 0x00, 0x00, 0x00]),
+            sub(b"DATA", [0x47, 0xff, 0xff, 0x03, 0x00, 0x00, 0x00, 0x00]),
         ];
         let i = parse_idle(0x000A_FB31, &subs);
         assert_eq!(i.editor_id, "IdleStandSmokingCigarette");

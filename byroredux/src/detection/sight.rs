@@ -184,8 +184,7 @@ mod tests {
     use byroredux_plugin::esm::records::{GameSetting, SettingValue};
 
     fn index_authoring(rules: CharacterRulesProfile, settings: &[(&str, f32)]) -> EsmIndex {
-        let mut index = EsmIndex::default();
-        index.character_rules = rules;
+        let mut index = EsmIndex { character_rules: rules, ..Default::default() };
         for (at, (editor_id, value)) in settings.iter().enumerate() {
             index.insert_game_setting(GameSetting {
                 form_id: 0x100 + at as u32,

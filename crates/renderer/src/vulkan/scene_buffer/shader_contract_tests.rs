@@ -2153,12 +2153,11 @@ fn helper_lanes_trace_no_main_rays_and_no_derivative_follows() {
                 let head = &line[..line.find('(').unwrap()];
                 current_fn = head.split_whitespace().last().map(str::to_owned);
             }
-            if let Some(name) = &current_fn {
-                if derivative_ops.iter().any(|op| line.contains(op.as_str()))
-                    && !derivative_fns.contains(name)
-                {
-                    derivative_fns.push(name.clone());
-                }
+            if let Some(name) = &current_fn
+                && derivative_ops.iter().any(|op| line.contains(op.as_str()))
+                && !derivative_fns.contains(name)
+            {
+                derivative_fns.push(name.clone());
             }
         }
     }

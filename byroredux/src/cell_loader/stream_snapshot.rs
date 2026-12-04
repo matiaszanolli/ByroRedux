@@ -356,7 +356,7 @@ pub(crate) fn capture_actor_snapshots(world: &mut World, victims: &[EntityId]) {
         }
         if let Some(greets) = world.query::<crate::systems::forcegreet::ForceGreetDirective>() {
             for (victim, _, snapshot) in &mut rows {
-                snapshot.scripted_greet = greets.get(*victim).and_then(|d| crate::systems::forcegreet::SavedForceGreet::of(&d));
+                snapshot.scripted_greet = greets.get(*victim).and_then(crate::systems::forcegreet::SavedForceGreet::of);
             }
         }
         // `global_form_id` last, under the pool alone — victims and seated

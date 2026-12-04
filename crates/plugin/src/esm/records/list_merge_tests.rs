@@ -89,7 +89,7 @@ fn record(merge: &ListMerge) -> &ListMergeRecord {
 
 /// The resolution of `form` in the list whose entries are called `list`.
 fn resolution_in<'a>(merge: &'a ListMerge, list: &str, form: u32) -> &'a Resolution<EntryOp> {
-    &record(&merge).entries.iter().find(|((l, f), _)| *l == list && *f == form).unwrap().1
+    &record(merge).entries.iter().find(|((l, f), _)| *l == list && *f == form).unwrap().1
 }
 
 fn resolution(merge: &ListMerge, form: u32) -> &Resolution<EntryOp> {

@@ -698,7 +698,7 @@ mod tests {
             };
             menu.feed(&mut document.renderer);
             let initial = document.render().to_vec();
-            assert!(initial.chunks_exact(4).any(|pixel| pixel[3] != 0));
+            assert!(initial.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
             let skills_row = document.renderer.tile(&row(Page::Skills, 0)).unwrap();
             let arrow = document
                 .renderer

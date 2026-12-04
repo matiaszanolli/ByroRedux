@@ -110,16 +110,16 @@ fn main() -> anyhow::Result<()> {
         tally.placements += count;
     }
 
-    if let Ok(cell_name) = std::env::var("DOOR_CENSUS_CELL") {
-        if let Some(cell) = index.cells.cells.get(&cell_name.to_ascii_lowercase()) {
-            for reference in &cell.references {
-                if let Some(class) = class_of
-                    .get(&reference.base_form_id)
-                    .filter(|_| reference.teleport.is_none())
-                {
-                    let [x, y, z] = reference.position;
-                    println!("{cell_name}: ref {:08X} base {:08X} {class} at ({x:.0}, {z:.0}, {:.0}) lock={:?}", reference.form_id, reference.base_form_id, -y, reference.lock);
-                }
+    if let Ok(cell_name) = std::env::var("DOOR_CENSUS_CELL")
+        && let Some(cell) = index.cells.cells.get(&cell_name.to_ascii_lowercase())
+    {
+        for reference in &cell.references {
+            if let Some(class) = class_of
+                .get(&reference.base_form_id)
+                .filter(|_| reference.teleport.is_none())
+            {
+                let [x, y, z] = reference.position;
+                println!("{cell_name}: ref {:08X} base {:08X} {class} at ({x:.0}, {z:.0}, {:.0}) lock={:?}", reference.form_id, reference.base_form_id, -y, reference.lock);
             }
         }
     }

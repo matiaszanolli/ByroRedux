@@ -736,7 +736,7 @@ mod tests {
         let temp = heap.create(JcObject::Array(Vec::new()), 0.0);
         let in_db = heap.create(JcObject::IntMap(BTreeMap::new()), 0.0);
         heap.retain(kept, "mymod");
-        assert!(heap.set(kept, JcKey::Index(0), JcValue::None) == false, "no index 0 yet");
+        assert!(!heap.set(kept, JcKey::Index(0), JcValue::None), "no index 0 yet");
         if let Some(JcObject::Array(items)) = heap.object_mut(kept) {
             items.push(JcValue::Object(child));
         }
