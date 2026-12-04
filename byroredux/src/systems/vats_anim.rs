@@ -192,8 +192,12 @@ fn attack_speed(world: &World, player: EntityId) -> f32 {
     }
 }
 
-/// The seconds of player animation time the attack landing now lasts; `0` with no clip.
+/// The seconds of player animation time the attack landing now lasts: an automatic weapon's burst time
+/// (VATS-PLAY-008, its attack clip looping through it), else the clip's length, `0` with no clip.
 pub(crate) fn attack_slot_secs(world: &World, player: EntityId) -> f32 {
+    if let Some((_, seconds)) = crate::systems::vats::attack_burst(world, player) {
+        return seconds;
+    }
     attack_clip(world, player).map_or(0.0, |(_, _, seconds)| seconds)
 }
 

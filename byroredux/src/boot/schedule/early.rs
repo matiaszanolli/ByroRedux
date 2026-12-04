@@ -184,6 +184,10 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .writes_resource::<crate::components::VatsState>()
             .reads_resource::<crate::systems::PlayerEntity>()
             .reads_resource::<crate::cell_loader::LoadedCellIndex>()
+            // VATS-PLAY-008 / -010 — the burst settings and the attack clip that size an attack's slot.
+            .reads_resource::<byroredux_core::character::VatsModel>()
+            .reads_resource::<crate::components::VatsAttackClips>()
+            .reads_resource::<byroredux_core::animation::AnimationClipRegistry>()
             .reads::<byroredux_core::ecs::components::Dead>()
             .reads::<byroredux_core::ecs::components::EquippedWeapon>()
             // VATS-PLAY-004 / VATS-PERK-002 — the per-attack `GetVATSValue` context and the camera path's

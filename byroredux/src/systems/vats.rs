@@ -1012,18 +1012,39 @@ fn roll_attack(world: &World, attack: &VatsTargetPart) -> bool {
     roll < attack.hit_chance.clamp(0.0, 100.0)
 }
 
-/// Apply one rolled-hit playback attack: raise the funnel's events for the struck part. Returns the struck
+/// VATS-PLAY-008 — an automatic weapon's queued attack is a burst: the rounds it fires and the seconds it fires
+/// them for. `None` for any other weapon, which fires once.
+///
+/// The seconds are `fVATSShotBurstTime`, or `fVATSShotLongBurstTime` for a "Long Burst" weapon; the GECK *VATS
+/// Settings* page says they determine the number of shots. Taking that number as seconds times the weapon's
+/// "Attack Shots/Sec", rounded down and at least one, with each round rolled on its own, is this engine's rule
+/// (`docs/engine/vats.md`): no source states the rounding or the roll.
+pub(crate) fn attack_burst(world: &World, player: EntityId) -> Option<(u32, f32)> {
+    let base = world.get::<EquippedWeapon>(player)?.base_form_id;
+    let attack = match &world.try_resource::<LoadedCellIndex>()?.0.items.get(&base)?.kind {
+        ItemKind::Weapon { attack: Some(attack), .. } if attack.automatic => *attack,
+        _ => return None,
+    };
+    let model = world.try_resource::<VatsModel>()?;
+    let seconds = if attack.long_burst { model.shot_long_burst_time } else { model.shot_burst_time };
+    // The epsilon keeps a product that is whole on paper (1.75 s x 20) from rounding down a round.
+    let rounds = (seconds * attack.shots_per_sec + 1e-3).floor();
+    let rounds = if rounds.is_finite() && rounds >= 1.0 { rounds as u32 } else { 1 };
+    Some((rounds, seconds.max(0.0)))
+}
+
+/// Apply one playback attack's `hits` landed rounds: raise the funnel's events for the struck part. Returns the struck
 /// target. The damage is the player's resolved attack damage × the weapon's authored VATS damage multiplier × the
 /// struck part's BPTD damage multiplier (VATS-LIMB-003); routing a hit into the limb-condition actor values
 /// (VATS-LIMB-004) waits on its Phase 0 formula.
 ///
-/// `HitEvent` is one component per entity and the funnel reads it the frame it is raised, so each landing carries
-/// exactly one shot (`HitShots(1)`, one `PartStrike`): the funnel applies the target's per-shot defences (Damage
-/// Threshold) to it at its own part-adjusted damage.
-fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart) -> Option<EntityId> {
+/// `HitEvent` is one component per entity and the funnel reads it the frame it is raised, so a landing carries
+/// its rounds as one event with `HitShots` and one `PartStrike` each: the funnel applies the target's per-shot
+/// defences (Damage Threshold) to every round at its own part-adjusted damage.
+fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart, hits: u32) -> Option<EntityId> {
     let target = attack.entity;
     // A target the sequence already killed (or that left the world) takes no further shot.
-    if world.has::<Dead>(target) {
+    if hits == 0 || world.has::<Dead>(target) {
         return None;
     }
     let shot = (crate::combat::attack_damage_against(world, player, target) * equipped_weapon_vats_mult(world, player)).max(0.0);
@@ -1032,9 +1053,13 @@ fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart) -> Opt
         limb_actor_value: attack.limb_actor_value,
         damage: shot * attack.damage_mult.max(0.0),
     };
-    let damage = strike.damage;
-    // M65 (SNK-ATK-001, -003) — the target's sneak attack, resolved before the events guard is taken.
-    let (damage, sneak_attack) = crate::combat::sneak_strike(world, player, target, damage);
+    // M65 (SNK-ATK-001, -003) — the target's sneak attack, resolved before the events guard is taken. Only the
+    // first round can be one: it is what alerts the target. The strike carries the bonus too, because the funnel
+    // reads the strikes' damage over the event's.
+    let (first_damage, sneak_attack) = crate::combat::sneak_strike(world, player, target, strike.damage);
+    let mut strikes = vec![strike; hits as usize];
+    strikes[0].damage = first_damage;
+    let damage = strikes.iter().map(|strike| strike.damage).sum();
     let mut events = world.query_mut::<byroredux_scripting::HitEvent>()?;
     events.insert(
         target,
@@ -1056,10 +1081,10 @@ fn apply_attack(world: &World, player: EntityId, attack: &VatsTargetPart) -> Opt
     // Guards are taken one at a time: the shot detail lands after the events guard is released, still before
     // the funnel runs.
     if let Some(mut shot_counts) = world.query_mut::<byroredux_scripting::HitShots>() {
-        shot_counts.insert(target, byroredux_scripting::HitShots(1));
+        shot_counts.insert(target, byroredux_scripting::HitShots(hits));
     }
     if let Some(mut parts) = world.query_mut::<byroredux_scripting::HitParts>() {
-        parts.insert(target, byroredux_scripting::HitParts(vec![strike]));
+        parts.insert(target, byroredux_scripting::HitParts(strikes));
     }
     Some(target)
 }
@@ -1170,7 +1195,10 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
         PlaybackStep::Waiting => {}
         PlaybackStep::Land(attack) => {
             let player = PlayerEntity::get(world);
-            let hit = roll_attack(world, &attack);
+            // VATS-PLAY-008 — an automatic weapon's attack rolls each round of its burst.
+            let rounds = player.and_then(|player| attack_burst(world, player)).map_or(1, |(rounds, _)| rounds);
+            let hits = (0..rounds).filter(|_| roll_attack(world, &attack)).count() as u32;
+            let hit = hits > 0;
             if let Some(player) = player {
                 // The context first (the camera path's conditions read it), then the path, then the damage.
                 if let Some(mut context) = world.try_resource_mut::<byroredux_scripting::vats_context::VatsActionContext>() {
@@ -1178,7 +1206,7 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
                 }
             }
             let camera = player.map(|player| select_attack_camera(world, player));
-            let struck = player.filter(|_| hit).and_then(|player| apply_attack(world, player, &attack));
+            let struck = player.and_then(|player| apply_attack(world, player, &attack, hits));
             // The attack's slot is as long as its animation (VATS-PLAY-010).
             let slot_secs = player.map_or(0.0, |player| {
                 crate::systems::vats_anim::attack_slot_secs(world, player)
@@ -1511,6 +1539,65 @@ mod scan_tests {
     fn ap(world: &World) -> f32 {
         let player = world.resource::<PlayerEntity>().0.unwrap();
         world.get::<ActorValues>(player).unwrap().current(0x40AA)
+    }
+
+    /// Give the fixture's equipped weapon FO3 / FNV attack data.
+    fn set_attack_data(world: &mut World, automatic: bool, long_burst: bool, shots_per_sec: f32) {
+        let mut loaded = world.resource_mut::<crate::components::LoadedCellIndex>();
+        let index = std::sync::Arc::get_mut(&mut loaded.0).expect("the fixture's only handle");
+        let item = index.items.get_mut(&0x0434F).expect("the equipped weapon");
+        let ItemKind::Weapon { attack, .. } = &mut item.kind else {
+            panic!("a weapon");
+        };
+        *attack = Some(byroredux_plugin::esm::records::WeaponAttack {
+            animation: 32,
+            automatic,
+            long_burst,
+            animation_mult: 1.0,
+            attack_mult: 1.0,
+            shots_per_sec,
+        });
+    }
+
+    /// VATS-PLAY-008 - the rounds of a burst: burst time times shots a second, rounded down, at least one; the
+    /// long burst setting for a "Long Burst" weapon; a weapon that is not automatic has no burst.
+    #[test]
+    fn a_burst_fires_its_burst_time_of_rounds() {
+        let (mut world, _) = scan_world();
+        let player = PlayerEntity::get(&world).expect("player");
+        assert_eq!(attack_burst(&world, player), None, "no attack data");
+        set_attack_data(&mut world, false, true, 20.0);
+        assert_eq!(attack_burst(&world, player), None, "not automatic");
+        for (long, shots_per_sec, rounds, seconds) in
+            [(false, 9.0, 3, 0.43), (false, 12.0, 5, 0.43), (true, 20.0, 35, 1.75), (false, 1.0, 1, 0.43)]
+        {
+            set_attack_data(&mut world, true, long, shots_per_sec);
+            assert_eq!(attack_burst(&world, player), Some((rounds, seconds)), "{long} {shots_per_sec}");
+            assert_eq!(crate::systems::vats_anim::attack_slot_secs(&world, player), seconds);
+        }
+    }
+
+    /// VATS-PLAY-008 - an automatic weapon's queued attack lands its rounds together: one event, one shot and one
+    /// strike per round that hit, for one AP charge.
+    #[test]
+    fn an_automatic_attack_lands_a_burst() {
+        let (mut world, npc) = scan_world();
+        vats_scan(&world);
+        let mut torso = torso(&world, npc);
+        torso.hit_chance = 100.0;
+        set_attack_data(&mut world, true, false, 9.0);
+        seed_ap(&world, 40.0);
+        assert_eq!(vats_queue_part(&world, npc, torso.part_index), Ok(()));
+        world.resource_mut::<VatsState>().queue[0].hit_chance = 100.0;
+        assert!(vats_confirm(&world));
+        assert_eq!(player_ap(&world).map(|(_, ap)| ap), Some(23.0), "one 17 AP charge");
+        let (landings, _) = play_out(&mut world, npc, 0.1);
+        assert_eq!(landings.len(), 1);
+        let landing = &landings[0];
+        assert_eq!((landing.shots, landing.strikes.len()), (3, 3));
+        let total: f32 = landing.strikes.iter().map(|strike| strike.damage).sum();
+        assert!((landing.damage - total).abs() < 1e-4);
+        assert!((landing.damage - 3.0 * landing.strikes[0].damage).abs() < 1e-4);
     }
 
     fn torso(world: &World, npc: EntityId) -> VatsTargetPart {
