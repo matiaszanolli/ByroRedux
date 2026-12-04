@@ -51,7 +51,7 @@ pub(crate) use byroredux_core::ecs::make_transform_propagation_system;
 /// maps) for a cache that is already populated. Returning the guard the
 /// hit path already holds makes it one. The miss path still costs three
 /// — read, write, read — but that runs once per root, not per frame.
-fn subtree_cache(world: &World, root: Option<EntityId>) -> Option<ResourceRead<'_, SubtreeCache>> {
+pub(crate) fn subtree_cache(world: &World, root: Option<EntityId>) -> Option<ResourceRead<'_, SubtreeCache>> {
     let cache = world.try_resource::<SubtreeCache>()?;
     let Some(root) = root else {
         return Some(cache);

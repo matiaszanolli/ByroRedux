@@ -10,6 +10,7 @@
 
 use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::EntityId;
+use byroredux_core::math::{Quat, Vec3};
 
 /// The engine states `GetVATSMode` exposes to scripts (GECK wiki,
 /// function index 0 = none through 4 = playback). The numeric values
@@ -194,6 +195,32 @@ pub(crate) struct VatsShot {
     pub target_mult: f32,
     /// Seconds the shot plays before the next shot may take over (`0` = no limit).
     pub max_time: f32,
+    /// Where the shot's camera stands and what it looks at; `None` keeps the player's own view.
+    pub view: Option<VatsShotView>,
+}
+
+/// The two actors a shot can be placed on or aimed at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VatsShotActor {
+    Attacker,
+    Target,
+}
+
+/// The authored camera of one shot (`CAMS` location, target and flags).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VatsShotView {
+    /// The actor the camera mesh's offset is taken from ("Camera Location").
+    pub location: VatsShotActor,
+    /// The actor the camera is pointed at ("Camera Target").
+    pub aim: VatsShotActor,
+    /// "Position Follows": the camera stays with its location actor as it moves.
+    pub follow_location: bool,
+    /// "Rotation Follows Target": the camera keeps turning to its target.
+    pub follow_aim: bool,
+    /// The attacker's camera hangs from the weapon bone ("Don't Follow Bone" unset).
+    pub weapon_bone: bool,
+    /// "Target % Between Actors" as a fraction: how far the point looked at lies from the aim actor to the other.
+    pub aim_between: f32,
 }
 
 /// The camera path an attack plays under: the path the selector picked, its resolved shots, and the clock into the
@@ -291,6 +318,49 @@ impl VatsState {
         self.ap_reserved = 0.0;
     }
 }
+
+/// The camera meshes loaded so far, by archive path. `None` is a mesh that gave no camera path, so it is not
+/// retried.
+#[derive(Debug, Default)]
+pub(crate) struct VatsCameraModels(
+    pub std::collections::HashMap<String, Option<std::sync::Arc<byroredux_nif::anim::CameraPath>>>,
+);
+
+impl Resource for VatsCameraModels {}
+
+/// The pose and lens the renderer draws from during a staged VATS shot, in place of the player's own. The camera
+/// entity keeps the player's eye, so gameplay rays, audio and the camera rig are untouched.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VatsCameraPose {
+    pub position: Vec3,
+    pub rotation: Quat,
+    /// Vertical field of view, radians.
+    pub fov_y: f32,
+}
+
+/// What a staged shot holds from the frame it started.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VatsStagedShot {
+    /// ([`VatsPlayback::next`], [`VatsCamera::active`], the `CAMS` form): a change is a cut.
+    pub key: (usize, usize, u32),
+    /// The camera mesh's file stem, as `vats.status` reports it.
+    pub model: String,
+    /// Where the camera's offset is measured from, for a shot whose position does not follow.
+    pub anchor: Vec3,
+    /// The line of attack's heading: the offset's frame.
+    pub frame: Quat,
+    /// The aim held by a shot whose rotation does not follow.
+    pub rotation: Quat,
+}
+
+/// The VATS camera this frame (`systems::vats_view`). Both `None` is the player's own view.
+#[derive(Debug, Default)]
+pub(crate) struct VatsCameraRig {
+    pub pose: Option<VatsCameraPose>,
+    pub shot: Option<VatsStagedShot>,
+}
+
+impl Resource for VatsCameraRig {}
 
 /// #6350 — the wall-clock escape hatch while VATS freezes the world:
 /// carries the frame's UN-scaled dt so the overlay and camera keep

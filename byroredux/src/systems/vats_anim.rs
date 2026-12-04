@@ -490,6 +490,7 @@ mod tests {
             player_mult: 4.0,
             target_mult: 2.0,
             max_time: 0.0,
+            view: None,
         };
         world
             .resource_mut::<VatsState>()
@@ -546,6 +547,7 @@ mod tests {
                 player_mult,
                 target_mult: 1.0,
                 max_time: 0.0,
+                view: None,
             };
             let camera = VatsCamera {
                 path: Some(1),

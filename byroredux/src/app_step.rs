@@ -1248,25 +1248,41 @@ impl App {
         true
     }
 
-    /// VATS-PLAY-010 — load the attack animation of the weapon the player holds in VATS, once per weapon
-    /// animation. The archive provider is the one kept for actor clips (built on first need).
-    pub(crate) fn step_vats_attack_clips(&mut self) {
-        let Some(key) = crate::systems::vats_anim::pending_attack_clip(&self.world) else {
-            return;
-        };
-        let provider = self
-            .world
-            .remove_resource::<crate::asset_provider::ActorClipProvider>()
-            .unwrap_or_else(|| {
-                let args: Vec<String> = crate::cli_args::effective_args();
-                crate::asset_provider::ActorClipProvider(
-                    crate::asset_provider::build_texture_provider(&args),
-                )
-            });
-        crate::systems::vats_anim::load_attack_clip(&mut self.world, key, |world, path| {
-            crate::npc_spawn::load_kf_clip_by_path(world, &provider.0, path)
-        });
-        self.world.insert_resource(provider);
+    /// VATS playback's frame work, after the scheduler: load what the attack being played needs from the mesh
+    /// archives (its animation clip, VATS-PLAY-010; its shots' camera meshes, VATS-PLAY-003), then place the
+    /// shot's camera. The archive provider is the one kept for actor clips (built on first need, as
+    /// [`Self::step_actor_graphs`] does), and only built when something is actually waiting.
+    pub(crate) fn step_vats_playback(&mut self) {
+        let clip = crate::systems::vats_anim::pending_attack_clip(&self.world);
+        let camera = crate::systems::vats_view::pending_camera_model(&self.world);
+        if clip.is_some() || camera.is_some() {
+            let provider = self
+                .world
+                .remove_resource::<crate::asset_provider::ActorClipProvider>()
+                .unwrap_or_else(|| {
+                    let args: Vec<String> = crate::cli_args::effective_args();
+                    crate::asset_provider::ActorClipProvider(
+                        crate::asset_provider::build_texture_provider(&args),
+                    )
+                });
+            if let Some(key) = clip {
+                crate::systems::vats_anim::load_attack_clip(&mut self.world, key, |world, path| {
+                    crate::npc_spawn::load_kf_clip_by_path(world, &provider.0, path)
+                });
+            }
+            // Each lookup is remembered, a miss included, so this runs out.
+            while let Some(path) = crate::systems::vats_view::pending_camera_model(&self.world) {
+                crate::systems::vats_view::load_camera_model(&self.world, path, |path| {
+                    provider.0.extract_mesh(path)
+                });
+            }
+            self.world.insert_resource(provider);
+        }
+        if crate::systems::vats_view::update_vats_camera(&self.world)
+            && let Some(ctx) = self.renderer.as_mut()
+        {
+            ctx.signal_temporal_discontinuity(SVGF_TAA_STREAMING_RECOVERY_FRAMES);
+        }
     }
 
     /// ObScript `ForceWeather` / `SetWeather` / `ReleaseWeatherOverride` issued while the player is

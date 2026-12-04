@@ -7,7 +7,9 @@
 #     published world time scale (0.00 only under the first-person fallback);
 #   - the player's body naming the weapon's attack clip (`attack_anim=`,
 #     VATS-PLAY-010);
-#   - `mode=none` after the last attack, the world at 1.00 again.
+#   - an authored shot camera drawing the view (`view=<camera mesh> eye=(...)`,
+#     VATS-PLAY-003);
+#   - `mode=none` after the last attack, the world at 1.00 and `view=player`.
 # ActionPoints is read from the player's `ActorValues` (byro-dbg component
 # query): it drops once, by the reservation, and never again during playback.
 #
@@ -152,7 +154,9 @@ grep -Eq "attack_anim=1hpattack[a-z0-9_]+" "$LOG_DIR/05-playback.out" \
 SCALES=$(grep -oE "mode=playback world_time_scale=[0-9.]+" "$LOG_DIR/05-playback.out" | cut -d= -f3 | sort -u | tr '\n' ' ')
 PATHS=$(grep -oE "camera_path=[0-9A-F]+|camera_path=none" "$LOG_DIR/05-playback.out" | cut -d= -f2 | sort -u | tr '\n' ' ')
 ANIMS=$(grep -oE "attack_anim=[a-z0-9_]+" "$LOG_DIR/05-playback.out" | cut -d= -f2 | sort -u | tr '\n' ' ')
-echo "smoke[vats-playback]: world scales ${SCALES}| camera paths ${PATHS}| attack clips ${ANIMS}"
+VIEWS=$(grep -oE "view=[a-z0-9_-]+ eye=" "$LOG_DIR/05-playback.out" | cut -d= -f2 | awk '{print $1}' | sort -u | tr '\n' ' ')
+echo "smoke[vats-playback]: world scales ${SCALES}| camera paths ${PATHS}| attack clips ${ANIMS}| views ${VIEWS}"
+[ -n "$VIEWS" ] || fail "no shot camera was ever staged"
 # The published scale is the active shot's Global multiplier, and 0.00 only under the first-person fallback.
 if grep -Fq "camera_path=none" "$LOG_DIR/05-playback.out"; then
     grep -Eq "mode=playback world_time_scale=0\.00" "$LOG_DIR/05-playback.out" || fail "the first-person fallback did not freeze the world"
@@ -162,4 +166,7 @@ fi
 
 # 4 — The world resumes.
 grep -Fq "world_time_scale=1.00" "$LOG_DIR/05-poll.out" || fail "world time scale did not restore"
+# The shot is cleared by the app loop after the scheduler, which is where the console command runs: read again.
+debug_command "vats.status" "$LOG_DIR/06-after.out"
+grep -Fq "view=player" "$LOG_DIR/06-after.out" || fail "the player's view did not return"
 echo "smoke[vats-playback]: PASS -- $SHOTS attacks, ActionPoints spent $BEFORE -> $AFTER (reserved $RESERVED); logs in $LOG_DIR"

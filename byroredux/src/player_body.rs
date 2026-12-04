@@ -577,33 +577,38 @@ fn plugin_name_for_player(world: &World) -> String {
         .unwrap_or(path)
 }
 
-/// Switch the player camera view and restamp [`HiddenFirstPerson`] on the
-/// body's meshes. The only writer of both the resource and the marker.
-/// `&World`-only: both resources are pre-inserted at boot (the attach and
-/// the boot path never remove them), so the write goes through the
-/// interior-mutability resource guard like every `&World` command handler.
-pub(crate) fn set_player_view(world: &World, view: PlayerCameraView) {
+/// Stamp or clear [`HiddenFirstPerson`] on the body's meshes: the only writer of the marker after the attach.
+/// `false` when no body is attached. A VATS shot uses it to draw a first-person player's body from outside,
+/// without changing the view the player chose.
+pub(crate) fn set_player_body_hidden(world: &World, hidden: bool) -> bool {
     let Some(root) = world
         .try_resource::<PlayerBodyRootEntity>()
         .and_then(|attached| attached.0)
     else {
-        log::info!("player.view: no player body attached — view switch has nothing to show");
-        return;
+        return false;
     };
     let meshes = mesh_entities_under(world, root);
     if let Some(mut hidden_q) = world.query_mut::<HiddenFirstPerson>() {
-        match view {
-            PlayerCameraView::FirstPerson => {
-                for entity in meshes {
-                    hidden_q.insert(entity, HiddenFirstPerson);
-                }
-            }
-            PlayerCameraView::ThirdPerson => {
-                for entity in meshes {
-                    hidden_q.remove(entity);
-                }
+        for entity in meshes {
+            if hidden {
+                hidden_q.insert(entity, HiddenFirstPerson);
+            } else {
+                hidden_q.remove(entity);
             }
         }
+    }
+    true
+}
+
+/// Switch the player camera view and restamp [`HiddenFirstPerson`] on the
+/// body's meshes ([`set_player_body_hidden`]). The only writer of the resource.
+/// `&World`-only: both resources are pre-inserted at boot (the attach and
+/// the boot path never remove them), so the write goes through the
+/// interior-mutability resource guard like every `&World` command handler.
+pub(crate) fn set_player_view(world: &World, view: PlayerCameraView) {
+    if !set_player_body_hidden(world, view == PlayerCameraView::FirstPerson) {
+        log::info!("player.view: no player body attached — view switch has nothing to show");
+        return;
     }
     if let Some(mut current) = world.try_resource_mut::<PlayerCameraView>() {
         *current = view;

@@ -7,8 +7,8 @@
 //! them). The selector walks the siblings of a level in authored order, takes the first whose conditions hold and
 //! looks for a deeper match under it; a path none of whose children match is itself the answer.
 
-use crate::components::VatsShot;
-use byroredux_plugin::esm::records::{CameraPathRecord, EsmIndex};
+use crate::components::{VatsShot, VatsShotActor, VatsShotView};
+use byroredux_plugin::esm::records::{CameraPathRecord, CameraShotData, EsmIndex};
 use std::collections::HashMap;
 
 /// The siblings of one level in authored order: `previous` names the sibling before (xEdit `CPTH` `ANAM`
@@ -91,15 +91,48 @@ pub(crate) fn resolve_shots(index: &EsmIndex, path: &CameraPathRecord) -> Vec<Va
                 player_mult: data.player_time_mult,
                 target_mult: data.target_time_mult,
                 max_time: data.max_time,
+                view: shot_view(shot.model_path.is_some(), data),
             })
         })
         .collect()
 }
 
+// `CAMS` DATA location / target values and flag bits (xEdit FNV `wbCameraShot`; GECK *CameraShot*).
+const CAMS_ATTACKER: u32 = 0;
+const CAMS_TARGET: u32 = 2;
+const CAMS_FOLLOW_LOCATION: u32 = 0x01;
+const CAMS_FOLLOW_AIM: u32 = 0x02;
+const CAMS_DONT_FOLLOW_BONE: u32 = 0x04;
+const CAMS_FIRST_PERSON: u32 = 0x08;
+
+/// The camera a shot authors, or `None` to keep the player's own view: a "First Person Camera" shot ignores its
+/// mesh (GECK), a shot with no mesh has no offset, and one placed on or aimed at the projectile has nothing to
+/// stand on, since VATS playback fires none.
+fn shot_view(has_model: bool, data: &CameraShotData) -> Option<VatsShotView> {
+    if !has_model || data.flags & CAMS_FIRST_PERSON != 0 {
+        return None;
+    }
+    let actor = |value| match value {
+        CAMS_ATTACKER => Some(VatsShotActor::Attacker),
+        CAMS_TARGET => Some(VatsShotActor::Target),
+        _ => None,
+    };
+    let location = actor(data.location)?;
+    let percent = data.target_percent_between_actors.filter(|percent| percent.is_finite()).unwrap_or(0.0);
+    Some(VatsShotView {
+        location,
+        aim: actor(data.target)?,
+        follow_location: data.flags & CAMS_FOLLOW_LOCATION != 0,
+        follow_aim: data.flags & CAMS_FOLLOW_AIM != 0,
+        weapon_bone: location == VatsShotActor::Attacker && data.flags & CAMS_DONT_FOLLOW_BONE == 0,
+        aim_between: (percent / 100.0).clamp(0.0, 1.0),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use byroredux_plugin::esm::records::{CameraShotData, CameraShotRecord};
+    use byroredux_plugin::esm::records::CameraShotRecord;
 
     fn path(form_id: u32, parent: Option<u32>, previous: Option<u32>) -> CameraPathRecord {
         CameraPathRecord {
@@ -187,6 +220,40 @@ mod tests {
             target_spring: None,
             rotation_offset: None,
         }
+    }
+
+    /// A shot's camera comes from its location, target and flags; a shot with nothing to stand on keeps the
+    /// player's own view.
+    #[test]
+    fn a_shot_view_follows_the_authored_location_target_and_flags() {
+        let data = |location, target, flags, percent| CameraShotData {
+            location,
+            target,
+            flags,
+            target_percent_between_actors: percent,
+            ..shot_data(1.0, 1.0, 1.0, 0.0)
+        };
+        // `SimpleFrontHit02`: placed on the target, aimed at it, all three follow bits.
+        assert_eq!(
+            shot_view(true, &data(2, 2, 7, None)),
+            Some(VatsShotView {
+                location: VatsShotActor::Target,
+                aim: VatsShotActor::Target,
+                follow_location: true,
+                follow_aim: true,
+                weapon_bone: false,
+                aim_between: 0.0,
+            })
+        );
+        // The attacker's camera hangs from the weapon bone unless "Don't Follow Bone" is set.
+        let weapon = shot_view(true, &data(0, 2, 0x20, Some(50.0))).unwrap();
+        assert!(weapon.weapon_bone && !weapon.follow_location && !weapon.follow_aim);
+        assert_eq!(weapon.aim_between, 0.5);
+        assert!(!shot_view(true, &data(2, 0, 0, None)).unwrap().weapon_bone, "only the attacker's");
+        assert_eq!(shot_view(true, &data(0, 2, 0x08, None)), None, "first person");
+        assert_eq!(shot_view(false, &data(0, 2, 7, None)), None, "no mesh");
+        assert_eq!(shot_view(true, &data(1, 1, 7, None)), None, "on the projectile");
+        assert_eq!(shot_view(true, &data(0, 1, 7, None)), None, "aimed at the projectile");
     }
 
     /// VATS-PLAY-007 - a path none of whose shots carry data resolves no shot (the first-person fallback), and the

@@ -24,7 +24,7 @@ pub mod types;
 // re-derivable from `git show 07dc6b16` when an actor actually needs
 // sequence blending, alongside a real spawn-path consumer.
 pub use interpolation::{
-    sample_bool_channel, sample_color_channel, sample_float_channel, sample_rotation, sample_scale,
+    sample_bool_channel, sample_color_channel, sample_float_channel, sample_float_keys, sample_rotation, sample_scale,
     sample_texture_flip_index, sample_translation,
 };
 pub use named_sequences::NamedSequences;

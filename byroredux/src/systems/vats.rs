@@ -1900,6 +1900,7 @@ mod scan_tests {
             player_mult: 1.0,
             target_mult: 1.0,
             max_time,
+            view: None,
         };
         let mut camera = VatsCamera { path: Some(1), shots: vec![shot(1, 1.0), shot(2, 0.5), shot(3, 0.0)], active: 0, elapsed: 0.0 };
         camera.advance(0.9);

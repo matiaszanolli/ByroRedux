@@ -16,12 +16,14 @@
 //! - [`bspline`] — compressed B-spline evaluation (#155)
 //! - [`channel`] — Float / Color / Bool / texture-transform channels
 //! - [`keys`] — key conversion utilities + Euler ↔ quat math
+//! - [`camera_path`] — VATS camera meshes: the offset and lens of one camera shot
 //!
 //! Every type from [`types`] is `pub use`-d at this module's root so
 //! external callers (`crate::anim::AnimationClip` etc.) keep working
 //! unchanged.
 
 mod bspline;
+mod camera_path;
 mod channel;
 mod controlled_block;
 mod coord;
@@ -37,6 +39,7 @@ mod types;
 // that here so the test file can keep its concise import block.
 
 pub use bspline::BsplineSampling;
+pub use camera_path::{import_camera_path, CameraPath};
 pub use entry::{import_embedded_animations, import_kf};
 // #3231 — reused by `import::mesh::extract_mesh` / `extract_bs_tri_shape`
 // to find a shape's `NiGeomMorpherController` without duplicating the

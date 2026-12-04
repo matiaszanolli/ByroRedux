@@ -96,6 +96,15 @@ impl ConsoleCommand for VatsStatusCommand {
             vats.queue.len(),
             vats.ap_reserved
         );
+        let view = world
+            .try_resource::<crate::components::VatsCameraRig>()
+            .and_then(|rig| {
+                let (shot, pose) = (rig.shot.as_ref()?, rig.pose?);
+                let eye = pose.position;
+                Some(format!("{} eye=({:.0}, {:.0}, {:.0})", shot.model, eye.x, eye.y, eye.z))
+            })
+            .unwrap_or_else(|| "player".into());
+        out.push_str(&format!("\n  view={view}"));
         if let Some(playback) = &vats.playback {
             let (player_scale, target_scale) = vats.actor_time_scales();
             let camera = &playback.camera;

@@ -137,6 +137,8 @@ pub(super) fn assemble_camera(world: &World, presentation_position: Option<Vec3>
     let (view_proj, frustum, vp_mat) = if let Some(active) = world.try_resource::<ActiveCamera>() {
         let cam_entity = active.0;
         drop(active);
+        // VATS-PLAY-003 — a staged shot draws from its own pose and lens; the camera entity stays at the eye.
+        let shot = world.try_resource::<crate::components::VatsCameraRig>().and_then(|rig| rig.pose);
 
         let cam_q = world.query::<Camera>();
         let transform_q = world.query::<Transform>();
@@ -151,10 +153,11 @@ pub(super) fn assemble_camera(world: &World, presentation_position: Option<Vec3>
                 let t = tq.get(cam_entity);
                 match (cam, t) {
                     (Some(c), Some(t)) => {
-                        cam_pos = presentation_position.unwrap_or(t.translation);
+                        let c = shot.map_or(*c, |shot| Camera { fov_y: shot.fov_y, ..*c });
+                        cam_pos = shot.map_or(presentation_position.unwrap_or(t.translation), |shot| shot.position);
                         // Extract world-space basis from the Transform rotation.
                         // Camera local axes: X=right, Y=up, -Z=forward (look direction).
-                        let rot = t.rotation;
+                        let rot = shot.map_or(t.rotation, |shot| shot.rotation);
                         cam_right = rot * Vec3::X;
                         cam_up = rot * Vec3::Y;
                         cam_forward = rot * (-Vec3::Z);
@@ -166,6 +169,7 @@ pub(super) fn assemble_camera(world: &World, presentation_position: Option<Vec3>
                         focus_dist = c.focus_dist;
                         let render_pose = Transform {
                             translation: cam_pos,
+                            rotation: rot,
                             ..*t
                         };
                         proj_mat * Camera::view_matrix(&render_pose)
@@ -228,6 +232,30 @@ pub(crate) fn px_per_unit_at_unit_depth(height: u32, fov_y: f32) -> f32 {
 mod tests {
     use super::*;
     use byroredux_renderer::vulkan::scene_buffer::{RENDER_ORIGIN_SNAP, snap_render_origin};
+
+    /// VATS-PLAY-003 — a staged shot is what is drawn, and the camera entity is left at the eye.
+    #[test]
+    fn a_staged_vats_shot_draws_from_its_own_pose_and_lens() {
+        let mut world = World::new();
+        let entity = world.spawn();
+        world.insert(entity, Camera::default());
+        world.insert(entity, Transform::from_translation(Vec3::ZERO));
+        world.insert_resource(ActiveCamera(entity));
+        let pose = crate::components::VatsCameraPose {
+            position: Vec3::new(10.0, 20.0, 30.0),
+            rotation: byroredux_core::math::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            fov_y: 0.5,
+        };
+        world.insert_resource(crate::components::VatsCameraRig { pose: Some(pose), shot: None });
+        let view = assemble_camera(&world, Some(Vec3::splat(999.0)));
+        assert_eq!((view.cam_pos, view.camera_fov_y), (pose.position, 0.5));
+        assert!(view.cam_forward.abs_diff_eq(Vec3::NEG_X, 1.0e-5));
+        assert_eq!(world.get::<Transform>(entity).unwrap().translation, Vec3::ZERO);
+
+        world.resource_mut::<crate::components::VatsCameraRig>().pose = None;
+        let view = assemble_camera(&world, None);
+        assert_eq!((view.cam_pos, view.camera_fov_y), (Vec3::ZERO, Camera::default().fov_y));
+    }
 
     #[test]
     fn presentation_position_drives_culling_and_render_origin_without_writing_the_world() {
