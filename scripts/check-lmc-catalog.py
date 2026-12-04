@@ -34,6 +34,8 @@ checked against the catalog:
       mod's game
   C13 a `verified` mod carries an acceptance scenario and a licence note
       (PRD §7.3 rule 3, LMC-LEGAL-001)
+  C16 a `[mod.save]` table (rule 4) has only `setup` / `check` step lists, shaped as scenario steps, and an
+      optional `removal_launch` list of engine arguments
   C14 a scenario has the shape scripts/lmc-conformance.py runs: a `summary`,
       optional `launch` engine arguments and `bench_frames`, and at least one
       `step` with a byro-dbg `cmd`, the `expect` text, optional `wait_s` and
@@ -138,6 +140,50 @@ def validate_corpus(corpus: dict, cat: dict) -> list[str]:
                 errors.append(f"C13 {label}: a verified mod needs `licence`")
         if "scenario" in m:
             errors += [f"C14 {label}: {e}" for e in scenario_errors(m["scenario"])]
+        if "save" in m:
+            errors += [f"C16 {label}: {e}" for e in save_errors(m["save"])]
+    return errors
+
+
+def step_errors(steps: list, label: str = "step") -> list[str]:
+    """The errors of a list of byro-dbg steps (a scenario's, or a save rule's)."""
+    errors = []
+    previous_cmd = None
+    for i, st in enumerate(steps, 1):
+        if not isinstance(st, dict):
+            errors.append(f"{label} {i} must be a table")
+            previous_cmd = None
+            continue
+        for key in ("cmd", "expect"):
+            if not str(st.get(key, "")).strip():
+                errors.append(f"{label} {i} needs `{key}`")
+        if "wait_s" in st and not (isinstance(st["wait_s"], (int, float)) and st["wait_s"] >= 0):
+            errors.append(f"{label} {i} `wait_s` must be a non-negative number")
+        if "expect_advance" in st:
+            try:
+                if re.compile(st["expect_advance"]).groups != 1:
+                    errors.append(f"{label} {i} `expect_advance` must capture one number")
+            except (TypeError, re.error):
+                errors.append(f"{label} {i} `expect_advance` must be a regular expression")
+            if previous_cmd is None or previous_cmd != st.get("cmd"):
+                errors.append(f"{label} {i} `expect_advance` needs the same `cmd` in the preceding step")
+        previous_cmd = st.get("cmd")
+    return errors
+
+
+def save_errors(save) -> list[str]:
+    if not isinstance(save, dict):
+        return ["`save` must be a table ([mod.save])"]
+    errors = [f"unknown `[mod.save]` key `{key}`" for key in save if key not in ("setup", "check", "removal_launch")]
+    launch = save.get("removal_launch", [])
+    if not isinstance(launch, list) or not all(isinstance(x, str) for x in launch):
+        errors.append("save `removal_launch` must be a list of strings")
+    for key in ("setup", "check"):
+        if key in save:
+            if not isinstance(save[key], list) or not save[key]:
+                errors.append(f"save `{key}` needs at least one [[mod.save.{key}]]")
+            else:
+                errors += step_errors(save[key], f"save {key} step")
     return errors
 
 
@@ -156,27 +202,7 @@ def scenario_errors(sc) -> list[str]:
     if not isinstance(steps, list) or not steps:
         errors.append("scenario needs at least one [[mod.scenario.step]]")
         return errors
-    previous_cmd = None
-    for i, st in enumerate(steps, 1):
-        if not isinstance(st, dict):
-            errors.append(f"step {i} must be a table")
-            previous_cmd = None
-            continue
-        for key in ("cmd", "expect"):
-            if not str(st.get(key, "")).strip():
-                errors.append(f"step {i} needs `{key}`")
-        if "wait_s" in st and not (isinstance(st["wait_s"], (int, float)) and st["wait_s"] >= 0):
-            errors.append(f"step {i} `wait_s` must be a non-negative number")
-        if "expect_advance" in st:
-            try:
-                if re.compile(st["expect_advance"]).groups != 1:
-                    errors.append(f"step {i} `expect_advance` must capture one number")
-            except (TypeError, re.error):
-                errors.append(f"step {i} `expect_advance` must be a regular expression")
-            if previous_cmd is None or previous_cmd != st.get("cmd"):
-                errors.append(f"step {i} `expect_advance` needs the same `cmd` in the preceding step")
-        previous_cmd = st.get("cmd")
-    return errors
+    return errors + step_errors(steps)
 
 
 PATTERN_SEGMENT = re.compile(r"^(\*\*|[a-z0-9_ .*?+@'()\[\]-]+)$")
@@ -411,6 +437,9 @@ def self_test() -> int:
         if validate_corpus(load(root, CORPUS), load(root)):
             ok = False
             print("self-test FAIL: a well-formed scenario was rejected")
+        check_corpus("C16 save as a string", corpus + 'save = "x"\n', "C16")
+        check_corpus("C16 save step without expect", corpus + '[[mod.save.check]]\ncmd = "c"\n', "C16")
+        check_corpus("C16 unknown save key", corpus + '[mod.save]\nstate = []\n', "C16")
         check_corpus("C14 scenario as a string", corpus + 'scenario = "do it"\n', "C14")
         check_corpus("C14 scenario without steps", corpus + '[mod.scenario]\nsummary = "s"\n', "C14")
         check_corpus("C14 step without expect", corpus + scenario.replace('expect = "e"\n', ""), "C14")

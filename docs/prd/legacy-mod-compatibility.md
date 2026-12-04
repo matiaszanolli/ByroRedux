@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 71 records conformance rule 2 as partial (#7625).
+**Status**: ACTIVE (2026-12-04). Revision 72 makes conformance rule 4 measure the mod's state or say it did not (#7626).
+Revision 71 records conformance rule 2 as partial (#7625).
 Revision 70 corrects the catalog's S4.covered and S4.uncovered text (#7621, #7624).
 Revision 69 corrects the catalog's N2, T1 and N1.facilities: what is not built is D5, not D2 (#7611).
 Revision 68 corrects the catalog's S5 and U2: a script library or MCM with no engine service is D5 (#7610).
@@ -1294,13 +1295,17 @@ adds the user-facing contract:
   extender catalog scan (#7625). A root that clears these is recorded as
   partial, not passed: preflight does not measure the host methods or record
   constructs §7.3 rule 2 also names.
-  Rule 4 saves on the profile (where the scenario plays, else
-  the fixture's cell), loads that save in a fresh process on the same
-  profile and saves again, then loads it in a process without the mod's own
-  plugins and root and saves again. Every load must complete. Missing
-  masters and required corpus mods block the profile. Rates use all
-  listed corpus mods, including blocked and uninstalled entries. The
-  runner labels `--mod` selections as partial and counts each bare mechanism
+  Rule 4 runs three engines. The first runs the corpus entry's `[mod.save]`
+  `setup` steps (else its scenario's steps) at the scenario's launch place and
+  saves. The second loads that save on the same profile, runs the `[mod.save]`
+  `check` steps and saves again. The third loads it without the mod's own
+  plugins and root, at `removal_launch` (else the fixture's cell), and saves
+  again. Every load must complete and restore the player. The rule passes only
+  when the `check` steps passed and, for a mod with plugins, the load without
+  them reported what it removed; otherwise it is recorded as partial (#7626).
+  Missing masters and required corpus mods block the profile. Rates use all
+  listed corpus mods, including blocked and uninstalled entries. The runner
+  labels `--mod` selections as partial and counts each bare mechanism
   declaration toward every applicable catalog component (#7629).
 - **LMC-DX-004.** The published per-game compatibility matrix grows from the
   current `COMPATIBILITY.md` §15 rows into per-mechanism rows with the
@@ -1451,7 +1456,8 @@ Interesting NPCs SE 3.42 beta adds a measured Skyrim case. Arghus plays a
 6.6-second reply from a loose FUZE supplied by `3DNPC.esp` at the Bannered
 Mare. Its embedded LIP drives the baked head's phoneme weights. The run
 passed activation, preflight, the voiced scenario, and the save, reload and
-mod-removal check. Opening `AldiJournal` from the inventory shows its three
+mod-removal check, which at that time saved only boot state and compared nothing
+after a load (#7626). Opening `AldiJournal` from the inventory shows its three
 authored pages on the native Book Menu. The second page loads the mod's
 353×512 `Textures/interface/books/aldi.png` through the active profile (U6, D1).
 Preflight serves all 142 `ActorBase.SetVoiceType` call sites and reports
@@ -1810,3 +1816,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 69 | 2026-11-30 | #7611: N2 (engine-fix plugins), T1 (unofficial patches) and N1.facilities (the extenders' facilities) are D5, with targets D2, D2 and D1, not D2. The built-in fix catalog is proposed and none of it is built; no patch is skipped and nothing stands in for its dependents, so a patch loads like any plugin; and a facility is served function by function (S4.covered, S4.uncovered). Decision Q1 is the target, not the current behaviour. | — |
 | 70 | 2026-12-04 | #7621 and #7624: S4.covered says an ObScript command is served only by the ObScript VM, not by an SDK adapter. S4.uncovered no longer claims that each call produces an attributed diagnostic: the Papyrus VM logs the name of a script it declines or stops, and LMC-SCR-003's diagnostic naming the mod, script, function and line is not built (#6672). No disposition changes. | — |
 | 71 | 2026-12-04 | #7625 (LMC-DX-003): the conformance runner records a cleared preflight as partial, not passed. It fails a mod on unclassified items, coverage gaps and unsupported or unserved calls without a D5 disposition, but preflight does not measure the host methods or record constructs §7.3 rule 2 also names. The rule itself is unchanged. | — |
+| 72 | 2026-12-04 | #7626 (LMC-DX-003): conformance rule 4 runs setup steps before the first save (`[mod.save]`, else the scenario), requires each load to restore the player, runs `check` steps after the reload, and gives the load without the mod its own launch place. It passes only with state checks and, for a mod with plugins, a removal report; otherwise it is partial. The earlier Interesting NPCs SE and sky-campfire rule 4 passes saved only boot state. No corpus entry has `check` steps yet. | — |

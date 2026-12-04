@@ -39,12 +39,17 @@ Per mod, the §7.3 rules:
                each step's byro-dbg command must print its `expect` text. An
                `expect_advance` pattern captures a number that must increase
                from the immediately preceding step's run of the same command
-  4 save       save, reload, and the removal case (LMC-SAV-002): the engine
-               saves on the profile (at the scenario's launch place, else the
-               fixture's cell), a fresh process on the same profile loads that
-               save live and saves again, and a process without the mod's own
-               plugins and root loads it live and saves again. Each load must
-               complete (restore the player) without aborting
+  4 save       save, reload, and the removal case (LMC-SAV-002), in three engine
+               processes: the first runs the `[mod.save]` `setup` steps (else
+               the scenario's) at the scenario's launch place and saves; the
+               second loads that save on the same profile, runs the
+               `[mod.save]` `check` steps and saves again; the third loads it
+               without the mod's own plugins and root, at `removal_launch`
+               (else the fixture's cell), and saves again. Each load must
+               complete and restore the player. The rule passes only when the
+               `check` steps passed and, for a mod with plugins, the load
+               without them reported what it removed; otherwise it is partial
+               (#7626).
 
 A mod passes when every rule passes; it fails when a measured rule fails; it is
 incomplete when nothing failed but a rule is unmeasurable, unwritten or skipped.
@@ -478,6 +483,21 @@ def value_advanced(pattern: str, before: str, after: str) -> bool:
         return False
 
 
+def run_steps(session: EngineSession, steps: list[dict], work: Path, stem: str) -> str | None:
+    """Send each step's command and require its answer; why the first failed step failed, or None."""
+    previous_cmd, previous_text = None, ""
+    for i, step in enumerate(steps, 1):
+        time.sleep(float(step.get("wait_s", 0)))
+        text = session.run(step["cmd"], f"{stem}{i}.log")
+        if step["expect"] not in text:
+            return f"step {i} `{step['cmd']}`: expected '{step['expect']}' (see {work}/{stem}{i}.log)"
+        if (pattern := step.get("expect_advance")) is not None:
+            if previous_cmd != step["cmd"] or not value_advanced(pattern, previous_text, text):
+                return f"step {i} `{step['cmd']}`: expected '{pattern}' to advance (see {stem}{i-1}.log and {stem}{i}.log in {work})"
+        previous_cmd, previous_text = step["cmd"], text
+    return None
+
+
 def run_scenario(scenario: dict, engine: Path, dbg: Path, base_args: list[str], work: Path,
                  headless: bool, timeout: float) -> tuple[bool, str]:
     session = EngineSession(engine, dbg, base_args + list(scenario.get("launch") or []), work, "scenario",
@@ -486,16 +506,8 @@ def run_scenario(scenario: dict, engine: Path, dbg: Path, base_args: list[str], 
         error = session.start()
         if error:
             return False, error
-        previous_cmd, previous_text = None, ""
-        for i, step in enumerate(scenario["step"], 1):
-            time.sleep(float(step.get("wait_s", 0)))
-            text = session.run(step["cmd"], f"step{i}.log")
-            if step["expect"] not in text:
-                return False, f"step {i} `{step['cmd']}`: expected '{step['expect']}' (see {work}/step{i}.log)"
-            if (pattern := step.get("expect_advance")) is not None:
-                if previous_cmd != step["cmd"] or not value_advanced(pattern, previous_text, text):
-                    return False, f"step {i} `{step['cmd']}`: expected '{pattern}' to advance (see step{i-1}.log and step{i}.log in {work})"
-            previous_cmd, previous_text = step["cmd"], text
+        if why := run_steps(session, scenario["step"], work, "step"):
+            return False, why
         return True, f"{len(scenario['step'])} step(s) passed"
     except subprocess.TimeoutExpired:
         return False, "byro-dbg timed out"
@@ -506,6 +518,10 @@ def run_scenario(scenario: dict, engine: Path, dbg: Path, base_args: list[str], 
 # ── rule 4: save, reload, removal ───────────────────────────────────────────
 
 LOADED = "save load: load complete"
+# Logged only when the saved pose was applied; the completion line is logged either way.
+RESTORED = "save load: restored player pose"
+# A save whose location the removed plugin took: no saved pose applies there (LMC-SAV-002).
+RELOCATED = "is in no loaded plugin"
 ABORTED = "save load ABORTED"
 
 
@@ -519,6 +535,23 @@ def load_outcome(log: str, before: int) -> str | None:
     return "done" if log.count(LOADED) > before else None
 
 
+def save_rule_record(has_plugins: bool, checked: int, removed: list[str]) -> dict:
+    """Rule 4's record after every leg loaded and saved: a pass only for what was observed of the mod's state."""
+    unmeasured = []
+    if not checked:
+        unmeasured.append("no [[mod.save.check]] step compares state after the load")
+    if has_plugins and not removed:
+        unmeasured.append("the load without the mod reported nothing removed, so the save is not shown to hold its forms")
+    detail = "saved, reloaded and loaded without the mod"
+    if checked:
+        detail += f"; {checked} state check(s) passed after the load"
+    if removed:
+        detail += f"; removal report: {removed[0]}"
+    if unmeasured:
+        return {"status": "partial", "detail": f"{detail}; unmeasured: {' and '.join(unmeasured)}"}
+    return {"status": "pass", "detail": detail}
+
+
 def removal_report(log: str, own: list[str]) -> list[str]:
     """The load report's lines that name the mod's own plugins as not loaded."""
     names = {n.lower() for n in own}
@@ -527,51 +560,58 @@ def removal_report(log: str, own: list[str]) -> list[str]:
             and line.split("save load: ", 1)[1].split(" is not loaded", 1)[0].lower() in names]
 
 
-def run_save_rule(prof: Profile, base_esm: Path, launch: list[str], archive_args: list[str], engine: Path,
-                  dbg: Path, work: Path, headless: bool, timeout: float) -> tuple[bool, str]:
-    """§7.3 rule 4: save on the profile; reload in a fresh process on it; load in a
-    process without the mod (LMC-SAV-002). Every save accepted, every load
-    complete."""
+def run_save_rule(prof: Profile, base_esm: Path, launch: list[str], removal_launch: list[str], setup: list[dict],
+                  checks: list[dict], archive_args: list[str], engine: Path, dbg: Path, work: Path, headless: bool,
+                  timeout: float, bench_frames: int = 60) -> dict:
+    """§7.3 rule 4: put the mod's state in a save (`setup`); reload it in a fresh process on the profile and compare
+    (`checks`); load it in a process without the mod (LMC-SAV-002). Every save accepted, every load complete."""
+    def failed(detail: str) -> dict:
+        return {"status": "fail", "detail": detail}
+
     shutil.rmtree(work / "saves", ignore_errors=True)
-    legs = [("save-1", prof.engine_args(base_esm), None, 1),
-            ("save-2", prof.engine_args(base_esm), 1, 2),
-            ("save-3", prof.without_own().engine_args(base_esm), 1, 3)]
+    lean = prof.without_own()
+    legs = [("save-1", prof.engine_args(base_esm), launch, None, 1, setup),
+            ("save-2", prof.engine_args(base_esm), launch, 1, 2, checks),
+            ("save-3", lean.engine_args(base_esm), removal_launch, 1, 3, [])]
     removed: list[str] = []
-    for label, args, load, save in legs:
-        session = EngineSession(engine, dbg, args + archive_args + launch, work, label, headless, timeout)
+    for label, args, place, load, save, steps in legs:
+        session = EngineSession(engine, dbg, args + archive_args + place, work, label, headless, timeout, bench_frames)
         try:
             error = session.start()
             if error:
-                return False, f"{label}: {error}"
+                return failed(f"{label}: {error}")
             # A boot-time force-greet holds the dialogue page (the FNV fixture's saloon); end it if one opened.
             for _ in range(3):
                 if "dialogue.end: ended" in session.run("dialogue.end", f"{label}.dialogue"):
                     break
                 time.sleep(0.5)
             if load is not None:
-                before = session.log().count(LOADED)
+                before, restored = session.log().count(LOADED), session.log().count(RESTORED)
                 if f"queued load of slot {load}" not in session.run(f"load {load}", f"{label}.load"):
-                    return False, f"{label}: load {load} was not queued (see {work}/{label}.load)"
+                    return failed(f"{label}: load {load} was not queued (see {work}/{label}.load)")
                 deadline = time.monotonic() + timeout
                 while (outcome := load_outcome(session.log(), before)) is None:
                     if session.proc is not None and session.proc.poll() is not None:
-                        return False, f"{label}: the engine exited loading slot {load}"
+                        return failed(f"{label}: the engine exited loading slot {load}")
                     if time.monotonic() > deadline:
-                        return False, f"{label}: load {load} did not complete within {timeout:.0f} s"
+                        return failed(f"{label}: load {load} did not complete within {timeout:.0f} s")
                     time.sleep(0.5)
                 if outcome != "done":
-                    return False, f"{label}: load {load} {outcome}"
+                    return failed(f"{label}: load {load} {outcome}")
+                if session.log().count(RESTORED) <= restored and not (label == "save-3" and RELOCATED in session.log()):
+                    return failed(f"{label}: load {load} completed without restoring the player")
                 time.sleep(2)
                 if label == "save-3":
                     removed = removal_report(session.log(), prof.own)
+            if why := run_steps(session, steps, work, f"{label}.step"):
+                return failed(f"{label}: {why}")
             if f"saved slot {save}" not in session.run(f"save {save}", f"{label}.save"):
-                return False, f"{label}: save {save} was not accepted (see {work}/{label}.save)"
+                return failed(f"{label}: save {save} was not accepted (see {work}/{label}.save)")
         except subprocess.TimeoutExpired:
-            return False, f"{label}: byro-dbg timed out"
+            return failed(f"{label}: byro-dbg timed out")
         finally:
             session.stop()
-    tail = f"; removal report: {removed[0]}" if removed else "; the save held nothing of the mod's own plugins"
-    return True, "saved, reloaded and loaded without the mod" + tail
+    return save_rule_record(bool(prof.own), len(checks), removed)
 
 
 # ── aggregation ─────────────────────────────────────────────────────────────
@@ -782,13 +822,16 @@ def main() -> int:
                 elif not ok:
                     rules["save"] = {"status": "fail", "detail": "the profile did not activate"}
                 else:
-                    launch = list(scenario.get("launch") or []) if isinstance(scenario, dict) else []
-                    launch = launch or default_place
-                    if "--player" not in launch:
-                        launch = launch + ["--player"]
-                    vok, vwhy = run_save_rule(prof, base_esm, launch, archive_args, engine, dbg, mwork, a.headless,
-                                              a.timeout)
-                    rules["save"] = {"status": "pass" if vok else "fail", "detail": vwhy}
+                    spec = mod.get("save") or {}
+                    played = scenario if isinstance(scenario, dict) else {}
+                    # The removal load has its own place: the scenario's may be a cell the mod adds.
+                    launch, removal = (place if "--player" in place else place + ["--player"] for place in
+                                       (list(played.get("launch") or default_place),
+                                        list(spec.get("removal_launch") or default_place)))
+                    rules["save"] = run_save_rule(prof, base_esm, launch, removal,
+                                                  spec.get("setup") or played.get("step") or [], spec.get("check") or [],
+                                                  archive_args, engine, dbg, mwork, a.headless, a.timeout,
+                                                  int(played.get("bench_frames", 60)))
             rules = {k: rules[k] for k in RULES}
             results.append({"id": mod["id"], "game": game, "verdict": mod_verdict(rules), "rules": rules,
                             "profile_activated": ok, "observed_mechanisms": sorted(observed),
@@ -962,6 +1005,63 @@ def self_test() -> int:
     check("rule 4: the removal report lines of the mod's own plugins",
           removal_report(report, ["modb.esp"]) == ["ModB.esp is not loaded: 2 saved form(s) of it read as absent, "
                                                    "1 reference(s) of it left out"], removal_report(report, ["modb.esp"]))
+
+    removed_line = ["ModB.esp is not loaded: 2 saved form(s)"]
+    check("rule 4: checked state and a removal report pass", save_rule_record(True, 2, removed_line)["status"] == "pass")
+    unchecked = save_rule_record(True, 0, removed_line)
+    check("rule 4: no state check is partial", unchecked["status"] == "partial" and "mod.save.check" in unchecked["detail"])
+    unreported = save_rule_record(True, 2, [])
+    check("rule 4: no removal report is partial", unreported["status"] == "partial" and "removed" in unreported["detail"])
+    check("rule 4: a mod with no plugin has nothing to report removed", save_rule_record(False, 1, [])["status"] == "pass")
+
+    def drive(log_per_load: str, checks: list[dict], answer: str = "ok") -> tuple[dict, list[str]]:
+        """`run_save_rule` over a stand-in engine that logs `log_per_load` for a queued load."""
+        sent: list[str] = []
+
+        class Fake:
+            proc = None
+
+            def __init__(self, _engine, _dbg, _args, _work, label, *_rest):
+                self.label, self.text = label, ""
+
+            def start(self):
+                return None
+
+            def run(self, command, _log_name):
+                sent.append(f"{self.label}:{command}")
+                if command.startswith("load "):
+                    self.text += log_per_load if self.label != "save-3" else log_per_load + removed_log
+                    return f"queued load of slot {command[5:]}"
+                return f"saved slot {command[5:]}" if command.startswith("save ") else f"dialogue.end: ended {answer}"
+
+            def log(self):
+                return self.text
+
+            def stop(self):
+                return None
+
+        global EngineSession
+        real, EngineSession = EngineSession, Fake
+        sleep, time.sleep = time.sleep, lambda _seconds: None
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                record = run_save_rule(p, Path("Base.esm"), [], [], [{"cmd": "mod.set", "expect": "ok"}], checks, [],
+                                       Path("engine"), Path("dbg"), Path(tmp), False, 1.0)
+        finally:
+            EngineSession, time.sleep = real, sleep
+        return record, sent
+
+    removed_log = "".join(f"save load: {name} is not loaded: 1 saved form(s)\n" for name in p.own)
+    restored_log = "save load: restored player pose at (0, 0, 0)\nsave load: load complete: slot 1\n"
+    read = [{"cmd": "mod.get", "expect": "ok"}]
+    record, sent = drive(restored_log, read)
+    check("rule 4: state is set before the first save and read after the reload",
+          record["status"] == "pass" and sent.index("save-1:mod.set") < sent.index("save-1:save 1")
+          and sent.index("save-2:load 1") < sent.index("save-2:mod.get") and "save-3:mod.get" not in sent, (record, sent))
+    check("rule 4: a failed state check fails", drive(restored_log, read, "no")[0]["status"] == "fail")
+    record, _ = drive("save load: load complete: slot 1\n", read)
+    check("rule 4: a load that restores no player fails",
+          record["status"] == "fail" and "without restoring the player" in record["detail"], record)
 
     rules_pass = {k: {"status": "pass", "detail": ""} for k in RULES}
     rules_part = dict(rules_pass, save={"status": "n/a", "detail": ""})

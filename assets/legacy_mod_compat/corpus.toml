@@ -37,6 +37,15 @@
 #                   expect = "<text the output must contain>"
 #                   wait_s = 0        # optional pause before the step
 #                   expect_advance = 'at ([0-9.]+)s'  # compare with the preceding run of the same cmd
+# - `save`        optional, for §7.3 rule 4. `setup` steps put the mod's state
+#                 in the save (default: the scenario's), `check` steps compare it
+#                 after the load (without them the rule stays partial), and
+#                 `removal_launch` places the load without the mod (default:
+#                 the fixture's cell). Steps are shaped as scenario steps:
+#                   [[mod.save.setup]]
+#                   [[mod.save.check]]
+#                   [mod.save]
+#                   removal_launch = ["--cell", "<EditorID>"]
 # - `notes`       anything that affects whether the entry stays in the corpus
 #
 # Nexus refused automated page fetches when this list was written (2026-11-22),
