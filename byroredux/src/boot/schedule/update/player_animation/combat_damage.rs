@@ -13,6 +13,8 @@ pub(super) fn register_combat_damage_systems(scheduler: &mut Scheduler) {
 /// stays within its size pin; it is called at the exact point in the registration order the system always held.
 fn register_combat_damage_system(scheduler: &mut Scheduler) {
     register_damage_pass(scheduler);
+    // VATS-PLAY-004 — the landed attack's camera path is picked once the funnel has said whether it killed.
+    scheduler.add_exclusive(Stage::Update, crate::systems::vats::vats_camera_select_system);
     // PERK-HOOK-004 — a VATS sequence is settled once the funnel has resolved its hits (Player Kill AP Reward).
     scheduler.add_exclusive(Stage::Update, crate::systems::vats::vats_sequence_end_system);
     // #7678 — the struck actor answers the hit: it turns on its attacker, or a Cowardly one runs. After

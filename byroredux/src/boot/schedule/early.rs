@@ -31,6 +31,7 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .reads_resource::<crate::encumbrance::PlayerEncumbrance>()
             // CONC-6 — crippled legs slow the player (`limbs::locomotion_mult`).
             .reads_resource::<crate::limbs::LimbEffects>()
+            .reads_resource::<crate::components::ActorTimeOverrides>()
             // M65 (SNK-STN-005) — the sneak stance's speed.
             .reads_resource::<byroredux_core::character::SneakMovement>()
             .reads::<byroredux_core::ecs::components::Sneaking>()
@@ -199,7 +200,7 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .writes::<byroredux_scripting::HitParts>(),
     );
     // VATS-PLAY-010 — after playback lands an attack, the player's body takes its clip (and is given back when
-    // playback ends); Update's animation system then runs the player on `AnimationTimeOverrides`. Exclusive, so
+    // playback ends); Update's animation system and movers then run the player and the target on `ActorTimeOverrides`. Exclusive, so
     // the declaration is for the `sys.accesses` report.
     scheduler.add_exclusive_with_access(
         Stage::Early,
@@ -212,7 +213,7 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             .reads_resource::<crate::components::VatsAttackClips>()
             .reads_resource::<byroredux_core::animation::AnimationClipRegistry>()
             .writes_resource::<crate::components::VatsAttackTake>()
-            .writes_resource::<crate::components::AnimationTimeOverrides>()
+            .writes_resource::<crate::components::ActorTimeOverrides>()
             .reads::<byroredux_core::ecs::components::EquippedWeapon>()
             .reads::<crate::components::AnimationTarget>()
             .writes::<byroredux_core::animation::AnimationPlayer>(),

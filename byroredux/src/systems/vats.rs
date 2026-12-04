@@ -1106,9 +1106,10 @@ fn vats_action_for_anim_type(anim_type: u8) -> u32 {
     }
 }
 
-/// The context `GetVATSValue` reads for one playback attack (VATS-PERK-002). `fatal`, `cripple`, `explode` and
-/// `dismember` are outcomes of the damage funnel, which runs after this tick, and there is no critical-hit
-/// system yet: they stay false.
+/// The context `GetVATSValue` reads for one playback attack (VATS-PERK-002), as of its landing. `fatal` is the
+/// damage funnel's outcome, so [`vats_camera_select_system`] sets it once the funnel has run. `critical`, `cripple`,
+/// `explode` and `dismember` stay false because no hit does any of them: there is no critical-hit system, no hit
+/// damages a limb's condition (VATS-LIMB-004) and none severs or explodes a part (VATS-NG-005).
 fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit: bool) -> byroredux_scripting::vats_context::VatsActionContext {
     use byroredux_scripting::condition::ConditionFunction;
     let (weapon, weapon_anim_type) = world
@@ -1200,12 +1201,12 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
             let hits = (0..rounds).filter(|_| roll_attack(world, &attack)).count() as u32;
             let hit = hits > 0;
             if let Some(player) = player {
-                // The context first (the camera path's conditions read it), then the path, then the damage.
+                // The context first (perks on the hit read it too), then the damage. The camera path is picked
+                // after the funnel, by `vats_camera_select_system`.
                 if let Some(mut context) = world.try_resource_mut::<byroredux_scripting::vats_context::VatsActionContext>() {
                     *context = action_context(world, player, &attack, hit);
                 }
             }
-            let camera = player.map(|player| select_attack_camera(world, player));
             let struck = player.and_then(|player| apply_attack(world, player, &attack, hits));
             // The attack's slot is as long as its animation (VATS-PLAY-010).
             let slot_secs = player.map_or(0.0, |player| {
@@ -1215,9 +1216,7 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
                 && let Some(playback) = vats.playback.as_mut()
             {
                 playback.landed(slot_secs);
-                if let Some(camera) = camera {
-                    playback.camera = camera;
-                }
+                playback.pending_camera = Some(struck);
                 if let Some(target) = struck
                     && !playback.struck.contains(&target)
                 {
@@ -1233,6 +1232,28 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
                 vats.sequence_targets = struck;
             }
         }
+    }
+}
+
+/// Pick the camera of the attack that landed this frame (VATS-PLAY-004), after the damage funnel has resolved its
+/// hit, so that a path conditioned on *Is Fatal* reads what happened (VATS-PERK-002): the attack was fatal when it
+/// struck a target that is now dead. An essential actor sent into bleedout is not.
+pub(crate) fn vats_camera_select_system(world: &World, _dt: f32) {
+    let pending = world
+        .try_resource_mut::<VatsState>()
+        .and_then(|mut vats| vats.playback.as_mut()?.pending_camera.take());
+    let (Some(struck), Some(player)) = (pending, PlayerEntity::get(world)) else {
+        return;
+    };
+    let fatal = struck.is_some_and(|target| world.has::<Dead>(target));
+    if let Some(mut context) = world.try_resource_mut::<byroredux_scripting::vats_context::VatsActionContext>() {
+        context.fatal = fatal;
+    }
+    let camera = select_attack_camera(world, player);
+    if let Some(mut vats) = world.try_resource_mut::<VatsState>()
+        && let Some(playback) = vats.playback.as_mut()
+    {
+        playback.camera = camera;
     }
 }
 
@@ -1620,6 +1641,12 @@ mod scan_tests {
 
     /// Run playback to its end at `clock_dt` seconds of `VatsClock` per frame, taking each frame's landed hit on
     /// `npc` off the target the way the frame cleanup does. Returns the landings in order and the frames run.
+    /// One frame of playback: the landing, then the camera pick that follows the damage funnel.
+    fn land(world: &World) {
+        vats_playback_system(world, 0.0);
+        vats_camera_select_system(world, 0.0);
+    }
+
     fn play_out(world: &mut World, npc: EntityId, clock_dt: f32) -> (Vec<Landing>, usize) {
         let mut landings = Vec::new();
         let mut frames = 0;
@@ -1627,7 +1654,7 @@ mod scan_tests {
         while world.resource::<VatsState>().mode == VatsMode::Playback {
             frames += 1;
             assert!(frames < 10_000, "playback never ended");
-            vats_playback_system(world, 0.0);
+            land(world);
             if let Some(hit) = world.get::<byroredux_scripting::HitEvent>(npc).map(|hit| *hit) {
                 landings.push(Landing {
                     damage: hit.damage,
@@ -1844,7 +1871,7 @@ mod scan_tests {
         assert_eq!(world.resource::<VatsState>().world_time_scale(), 0.0, "no shot chosen yet: still frozen");
 
         world.insert_resource(VatsClock(0.0));
-        vats_playback_system(&world, 0.0);
+        land(&world);
         {
             let vats = world.resource::<VatsState>();
             let camera = &vats.playback.as_ref().unwrap().camera;
@@ -1858,7 +1885,7 @@ mod scan_tests {
         assert!((context.target_distance - 512.0).abs() < 1e-3, "{}", context.target_distance);
         world.remove::<byroredux_scripting::HitEvent>(npc);
 
-        vats_playback_system(&world, 0.0);
+        land(&world);
         let vats = world.resource::<VatsState>();
         assert_eq!(vats.playback.as_ref().unwrap().camera.path, Some(0x602), "a rolled miss takes the other path");
         assert_eq!(vats.world_time_scale(), 0.5);
@@ -1866,6 +1893,46 @@ mod scan_tests {
         drop(vats);
         let (_, _) = play_out(&mut world, npc, 0.0);
         assert_eq!(world.resource::<VatsState>().world_time_scale(), 1.0, "the world runs again after playback");
+    }
+
+    /// VATS-PERK-002 - *Is Fatal* is the damage funnel's outcome: the same two attacks on one target take the
+    /// non-fatal path while it lives and the fatal path when it dies.
+    #[test]
+    fn the_camera_path_is_picked_on_what_the_hit_did() {
+        use byroredux_scripting::vats_context::{query, VatsActionContext};
+        let (mut world, npc) = scan_world();
+        install_camera_paths(&mut world);
+        {
+            let mut loaded = world.resource_mut::<LoadedCellIndex>();
+            let index = std::sync::Arc::get_mut(&mut loaded.0).expect("the fixture's only handle");
+            for (path, wanted) in [(0x601, 1.0), (0x602, 0.0)] {
+                index.camera_paths.get_mut(&path).unwrap().conditions = vec![vats_condition(query::IS_FATAL, wanted)];
+            }
+        }
+        world.insert_resource(VatsActionContext::default());
+        vats_scan(&world);
+        let mut sure = torso(&world, npc);
+        sure.hit_chance = 100.0;
+        seed_ap(&world, 100.0);
+        {
+            let mut vats = world.resource_mut::<VatsState>();
+            vats.queue = vec![sure.clone(), sure.clone()];
+            vats.ap_reserved = 2.0 * sure.ap_cost;
+        }
+        assert!(vats_confirm(&world));
+        world.insert_resource(VatsClock(0.0));
+
+        // The first hit leaves the target alive.
+        land(&world);
+        assert_eq!(world.resource::<VatsState>().playback.as_ref().unwrap().camera.path, Some(0x602));
+        assert!(!world.resource::<VatsActionContext>().fatal);
+
+        // The second one's funnel kills it, between the landing and the pick.
+        vats_playback_system(&world, 0.0);
+        world.query_mut::<Dead>().unwrap().insert(npc, Dead);
+        vats_camera_select_system(&world, 0.0);
+        assert_eq!(world.resource::<VatsState>().playback.as_ref().unwrap().camera.path, Some(0x601));
+        assert!(world.resource::<VatsActionContext>().fatal);
     }
 
     /// VATS-PLAY-007 - with no camera path loaded (or none whose conditions hold) the attack plays under the
@@ -1881,7 +1948,7 @@ mod scan_tests {
         world.resource_mut::<VatsState>().ap_reserved = sure.ap_cost;
         assert!(vats_confirm(&world));
         world.insert_resource(VatsClock(0.0));
-        vats_playback_system(&world, 0.0);
+        land(&world);
         let vats = world.resource::<VatsState>();
         let camera = &vats.playback.as_ref().unwrap().camera;
         assert_eq!((camera.path, camera.shots.len()), (None, 0));

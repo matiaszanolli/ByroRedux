@@ -17,7 +17,7 @@ pub(super) fn register_animation_systems(scheduler: &mut Scheduler) {
         // frames touch a subset depending on which clips are
         // playing. See `byroredux/src/systems/animation.rs:305`.
         Access::new()
-            .reads_resource::<crate::components::AnimationTimeOverrides>()
+            .reads_resource::<crate::components::ActorTimeOverrides>()
             .reads_resource::<byroredux_core::animation::AnimationClipRegistry>()
             .writes_resource::<byroredux_core::animation::AnimationClipRegistry>()
             .reads_resource::<crate::components::SubtreeCache>()

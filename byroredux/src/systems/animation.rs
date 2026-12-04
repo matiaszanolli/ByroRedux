@@ -546,15 +546,15 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
         updates: updates_scratch,
     } = scratch;
     // Entities that run on their own clock this frame (VATS playback); copied out so no lock is held below.
-    let time_overrides: Vec<(EntityId, f32)> = world
-        .try_resource::<crate::components::AnimationTimeOverrides>()
+    let time_overrides: Vec<crate::components::ActorTime> = world
+        .try_resource::<crate::components::ActorTimeOverrides>()
         .map(|overrides| overrides.0.clone())
         .unwrap_or_default();
     let dt_for = |entity: EntityId| {
         time_overrides
             .iter()
-            .find(|(overridden, _)| *overridden == entity)
-            .map_or(dt, |&(_, own)| own)
+            .find(|time| time.entity == entity)
+            .map_or(dt, |time| time.animation_dt)
     };
     // Read the clip registry (immutable). Held for the rest of this
     // function — see the outermost-lock invariant on `animation_system_inner`'s

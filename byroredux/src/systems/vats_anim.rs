@@ -17,7 +17,7 @@ use byroredux_plugin::esm::records::{ItemKind, WeaponAttack};
 
 use crate::cell_loader::LoadedCellIndex;
 use crate::components::{
-    ActiveAttackTake, AnimationTimeOverrides, VatsAttackClip, VatsAttackClips, VatsAttackTake,
+    ActiveAttackTake, ActorTime, ActorTimeOverrides, VatsAttackClip, VatsAttackClips, VatsAttackTake,
     VatsClock, VatsMode, VatsState,
 };
 use crate::systems::PlayerEntity;
@@ -221,7 +221,8 @@ pub(crate) fn playing_attack(world: &World) -> Option<String> {
 /// player's and the attacked target's animation at the shot's own multipliers (VATS-PLAY-005). Runs after
 /// `vats_playback_system`.
 pub(crate) fn vats_attack_anim_system(world: &World, _dt: f32) {
-    // (index of the attack being played, the player's rate, the target and its rate), rates per clock second
+    // (index of the attack being played, the player's rate, the target and its rate), rates per clock second,
+    // then the shot's (player, target) rates relative to the world's
     let playing = world.try_resource::<VatsState>().and_then(|vats| {
         let playback = vats
             .playback
@@ -231,18 +232,19 @@ pub(crate) fn vats_attack_anim_system(world: &World, _dt: f32) {
             playback.next,
             playback.player_rate(),
             playback.target_clock(),
+            vats.actor_time_scales(),
         ))
     });
     let player = PlayerEntity::get(world);
     let clock_dt = world
         .try_resource::<VatsClock>()
         .map_or(0.0, |clock| clock.0);
-    if let Some(mut overrides) = world.try_resource_mut::<AnimationTimeOverrides>() {
+    if let Some(mut overrides) = world.try_resource_mut::<ActorTimeOverrides>() {
         overrides.0.clear();
-        if let (Some((_, rate, target)), Some(player)) = (playing, player) {
-            overrides.0.push((player, clock_dt * rate));
+        if let (Some((_, rate, target, (player_scale, target_scale))), Some(player)) = (playing, player) {
+            overrides.0.push(ActorTime { entity: player, animation_dt: clock_dt * rate, scale: player_scale });
             if let Some((target, rate)) = target.filter(|&(target, _)| target != player) {
-                overrides.0.push((target, clock_dt * rate));
+                overrides.0.push(ActorTime { entity: target, animation_dt: clock_dt * rate, scale: target_scale });
             }
         }
     }
@@ -361,7 +363,7 @@ mod tests {
         );
         world.insert_resource(clips);
         world.insert_resource(VatsAttackTake::default());
-        world.insert_resource(AnimationTimeOverrides::default());
+        world.insert_resource(ActorTimeOverrides::default());
         world.insert_resource(VatsClock(0.1));
         let mut vats = VatsState {
             mode: VatsMode::Playback,
@@ -409,8 +411,8 @@ mod tests {
         assert_eq!(playing_attack(&world).as_deref(), Some("h2hattackright_a"));
         // The world dt is 0 here: only the override moves the player.
         assert_eq!(
-            world.resource::<AnimationTimeOverrides>().0,
-            [(player, 0.1)]
+            world.resource::<ActorTimeOverrides>().0,
+            [ActorTime { entity: player, animation_dt: 0.1, scale: 1.0 }]
         );
 
         // The next attack restarts the clip, and the state restored later is still the pre-playback one.
@@ -433,7 +435,7 @@ mod tests {
         vats_attack_anim_system(&world, 0.0);
         assert_eq!(animation(&world), (idle, 1.25));
         assert!(world.resource::<VatsAttackTake>().0.is_none());
-        assert!(world.resource::<AnimationTimeOverrides>().0.is_empty());
+        assert!(world.resource::<ActorTimeOverrides>().0.is_empty());
         assert_eq!(playing_attack(&world), None);
     }
 
@@ -481,9 +483,10 @@ mod tests {
         }
         vats_attack_anim_system(&world, 0.0);
         assert_eq!(
-            world.resource::<AnimationTimeOverrides>().0,
-            [(player, 0.1)]
+            world.resource::<ActorTimeOverrides>().0,
+            [ActorTime { entity: player, animation_dt: 0.1, scale: 1.0 }]
         );
+        assert_eq!(crate::components::actor_time_scale(&world, target), 1.0);
         let shot = VatsShot {
             form_id: 1,
             global_mult: 0.25,
@@ -504,9 +507,16 @@ mod tests {
         };
         vats_attack_anim_system(&world, 0.0);
         assert_eq!(
-            world.resource::<AnimationTimeOverrides>().0,
-            [(player, 0.1), (target, 0.05)]
+            world.resource::<ActorTimeOverrides>().0,
+            [
+                ActorTime { entity: player, animation_dt: 0.1, scale: 4.0 },
+                ActorTime { entity: target, animation_dt: 0.05, scale: 2.0 },
+            ]
         );
+        // The movers and the walk cycle step the target at the shot's Target multiplier on top of the world's.
+        assert_eq!(crate::components::actor_time_scale(&world, target), 2.0);
+        assert_eq!(crate::limbs::locomotion_mult(&world, target), 2.0);
+        assert_eq!(crate::limbs::locomotion_mult(&world, player), 4.0);
     }
 
     /// With the world stopped (`dt` 0), the animation system still advances the player by its own clock, and

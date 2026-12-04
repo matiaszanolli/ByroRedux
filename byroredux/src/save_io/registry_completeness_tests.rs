@@ -474,7 +474,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("VatsCameraModels", "camera meshes parsed per archive path; re-read by step_vats_playback on demand"),
         ("VatsCameraRig", "the staged VATS shot, rewritten from VatsState every frame; saves are refused during VATS"),
         ("VatsAttackTake", "the animation take a VATS playback is on; playback is never saved and the take system restores it the frame playback ends"),
-        ("AnimationTimeOverrides", "per-frame animation dt per entity, rewritten every frame by vats_attack_anim_system"),
+        ("ActorTimeOverrides", "per-frame actor rates, rewritten every frame by vats_attack_anim_system"),
         ("VatsActionContext", "per-attack GetVATSValue context, rewritten at every playback attack before anything reads it; meaningless outside playback"),
         // ── crates/core/src outside ecs/components/ (#3166) ───────
         ("StringPool", "serialized specially as Snapshot.strings so FixedString symbol order is restored before component columns"),

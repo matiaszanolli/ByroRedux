@@ -263,7 +263,9 @@ fn npc_combat_ai_system_inner(world: &World, dt: f32, scratch: &mut CombatAiScra
                     new_rotation: face_target(actor_translation, target_translation),
                     state: Some(AiCombatState {
                         target: state.target,
-                        attack_cooldown_remaining: state.attack_cooldown_remaining - dt,
+                        // VATS-PLAY-005 — a target slowed by its shot also swings later.
+                        attack_cooldown_remaining: state.attack_cooldown_remaining
+                            - dt * crate::components::actor_time_scale(world, entity),
                     }),
                     strike: None,
                 });
@@ -442,6 +444,34 @@ mod tests {
         assert_eq!(scratch.decisions.len(), 1, "cleared, not appended to");
         let second_x = world.get::<Transform>(attacker).unwrap().translation.x;
         assert!(second_x > first_x, "the chase keeps advancing");
+    }
+
+    /// VATS-PLAY-005 — an actor on its own rate chases and cools down at that rate on top of the world's `dt`.
+    #[test]
+    fn a_slowed_actor_chases_and_cools_down_at_its_own_rate() {
+        use crate::components::{ActorTime, ActorTimeOverrides};
+        let run = |scale: Option<f32>, target_x: f32| {
+            let mut world = fixture();
+            let attacker = world.spawn();
+            let target = world.spawn();
+            world.insert(attacker, Transform::from_translation(Vec3::ZERO));
+            world.insert(target, Transform::from_translation(Vec3::new(target_x, 0.0, 0.0)));
+            world.insert(attacker, AiCombatState { target, attack_cooldown_remaining: 2.0 });
+            if let Some(scale) = scale {
+                world.insert_resource(ActorTimeOverrides(vec![ActorTime { entity: attacker, animation_dt: 0.0, scale }]));
+            }
+            npc_combat_ai_system(&world, 0.5);
+            let walked = world.get::<Transform>(attacker).unwrap().translation.x;
+            let cooldown = world.get::<AiCombatState>(attacker).unwrap().attack_cooldown_remaining;
+            (walked, cooldown)
+        };
+        // Out of reach: it chases.
+        let (full, _) = run(None, 1000.0);
+        let (half, _) = run(Some(0.5), 1000.0);
+        assert!(full > 0.0 && (half - full * 0.5).abs() < 1e-3, "{half} vs {full}");
+        // In reach: it waits out its cooldown.
+        assert_eq!(run(None, 1.0).1, 1.5);
+        assert_eq!(run(Some(0.5), 1.0).1, 1.75);
     }
 
     /// #5017 — an unconscious attacker neither moves nor strikes, and its

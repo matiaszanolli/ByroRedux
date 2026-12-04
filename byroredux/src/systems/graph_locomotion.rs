@@ -182,6 +182,8 @@ pub(crate) fn graph_locomotion_system(world: &World, dt: f32) {
             next.push((actor.entity, GraphLocomotion { last_pos: actor.position, speed: 0.0, moving: false, dwell: 0.0 }));
             continue;
         };
+        // VATS-PLAY-005 — an actor on its own rate moves and counts its dwell by that rate.
+        let dt = dt * crate::components::actor_time_scale(world, actor.entity);
         let moved = Vec3::new(actor.position.x - state.last_pos.x, 0.0, actor.position.z - state.last_pos.z);
         state.last_pos = actor.position;
         let raw = if dt > f32::MIN_POSITIVE && dt < 0.25 { moved.length() / dt } else { 0.0 };

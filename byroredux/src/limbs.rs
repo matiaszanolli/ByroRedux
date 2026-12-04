@@ -81,9 +81,15 @@ pub(crate) fn crippled_legs(world: &World, actor: EntityId) -> u32 {
     u32::from(crippled(&values, effects.left_leg)) + u32::from(crippled(&values, effects.right_leg))
 }
 
+/// What every mover multiplies `actor`'s stride by: its crippled legs (VATS-LIMB-006) and, during VATS playback,
+/// the active shot's rate for it on top of the world's (VATS-PLAY-005, [`crate::components::actor_time_scale`]).
+pub(crate) fn locomotion_mult(world: &World, actor: EntityId) -> f32 {
+    crippled_leg_mult(world, actor) * crate::components::actor_time_scale(world, actor)
+}
+
 /// The movement speed multiplier of `actor`'s crippled legs: `1.0` with none, no limb effects (a load order that
 /// seeds no body conditions) or no actor values.
-pub(crate) fn locomotion_mult(world: &World, actor: EntityId) -> f32 {
+fn crippled_leg_mult(world: &World, actor: EntityId) -> f32 {
     let Some(effects) = world.try_resource::<LimbEffects>().map(|effects| *effects) else {
         return 1.0;
     };

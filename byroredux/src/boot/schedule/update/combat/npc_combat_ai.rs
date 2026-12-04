@@ -32,6 +32,7 @@ fn register_npc_combat_ai(scheduler: &mut Scheduler) {
             .reads_resource::<byroredux_core::character::CharacterRuleset>()
             .reads_resource::<crate::components::LoadedCellIndex>()
             .reads_resource::<crate::limbs::LimbEffects>()
+            .reads_resource::<crate::components::ActorTimeOverrides>()
             .reads::<Transform>()
             .writes::<Transform>()
             .reads::<byroredux_core::ecs::components::Dead>()

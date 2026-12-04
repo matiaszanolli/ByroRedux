@@ -159,6 +159,8 @@ fn npc_walk_animation_system_inner(world: &World, dt: f32, scratch: &mut WalkAni
                     )
                 });
 
+            // VATS-PLAY-005 — an actor on its own rate moves and counts its dwells by that rate.
+            let dt = dt * crate::components::actor_time_scale(world, entity);
             // Motion classification. Guard the division: a first tick after
             // a long hitch must not read as teleport-speed walking.
             let moved = Vec3::new(

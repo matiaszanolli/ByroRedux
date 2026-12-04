@@ -877,6 +877,7 @@ mod system_access_declaration_tests {
     const WATER_SRC: &str = include_str!("../../../../crates/physics/src/water.rs");
     const COMBAT_SRC: &str = include_str!("../../combat.rs");
     const LIMBS_SRC: &str = include_str!("../../limbs.rs");
+    const VATS_COMPONENTS_SRC: &str = include_str!("../../components/vats.rs");
     const COMBAT_AI_SRC: &str = include_str!("../../systems/combat_ai.rs");
     const LOOT_SRC: &str = include_str!("../../inventory/loot.rs");
     const CRIME_SRC: &str = include_str!("../../crime.rs");
@@ -1083,6 +1084,8 @@ mod system_access_declaration_tests {
                 // CONC-6 — the crippled-leg speed multiplier (VATS-LIMB-006):
                 // `LimbEffects` and the player's `ActorValues`.
                 (LIMBS_SRC, "locomotion_mult"),
+                (LIMBS_SRC, "crippled_leg_mult"),
+                (VATS_COMPONENTS_SRC, "actor_time_scale"),
                 (LIMBS_SRC, "crippled_legs"),
                 // #7363 — the fall and jump paths (#7051 / #7056): `on_jump` / `on_fall` feed Acrobatics
                 // through scripting's `queue_skill_use` (`CharacterRuleset` read, `PendingSkillUse` write),
@@ -1277,6 +1280,8 @@ mod system_access_declaration_tests {
                 (COMBAT_SRC, "attack_cooldown_seconds"),
                 (LIMBS_SRC, "melee_arm_penalty"),
                 (LIMBS_SRC, "locomotion_mult"),
+                (LIMBS_SRC, "crippled_leg_mult"),
+                (VATS_COMPONENTS_SRC, "actor_time_scale"),
                 (PLAYER_CONTROL_SRC, "collect_unconscious"),
                 (OBSCRIPT_MORE_SRC, "ai_disabled_actors"),
                 (CONDITION_SRC, "resolve_entity_by_global_form_id"),

@@ -85,11 +85,23 @@ ammunition is spent in VATS. A capture of round counts in the original would
 settle the rounding.
 
 **Actor time scales (VATS-PLAY-005).** The world runs at the shot's Global
-multiplier. Through `AnimationTimeOverrides` the player animates at Global ×
-Player and the attacked target at Global × Target. A shot that would stop the
-player plays the attack in real time so the sequence ends. The multipliers
-reach animation only: an actor's movement through the world follows the Global
-scale.
+multiplier, and `ActorTimeOverrides` runs the player at Global × Player and the
+attacked target at Global × Target on top of it. Animation takes the actor's own
+`dt`; every package, chase and flee mover multiplies its stride by
+`limbs::locomotion_mult`, which carries the rate; the walk cycle, a behavior
+graph's speed and the combat attack cooldown count in the same actor time. A
+shot that would stop the player plays the attack in real time so the sequence
+ends. The player's movement input is locked throughout VATS. Two things stay on
+the world's rate: physics bodies, ragdolls included, and a scripted cart route.
+
+**Camera queries (VATS-PERK-002).** The camera path is picked after the damage
+funnel has resolved the landing's hit (`vats_camera_select_system`), so *Is
+Fatal* is true when the hit killed. An essential actor sent into bleedout is not
+fatal. *Is Critical*, the critical-effect queries, *Explode*, *Dismember* and
+*Cripple Part* answer 0 because the engine never does any of them: there is no
+critical-hit system (VATS-AP-005), no hit damages a limb's condition
+(VATS-LIMB-004) and none severs or explodes a part (VATS-NG-005). *Is Stranger*
+and *Is Paralyzing Palm* answer 0 as well.
 
 **Authored camera (VATS-PLAY-003).** Each shot names a camera mesh, the actor
 its offset is taken from ("Camera Location"), the actor looked at ("Camera
@@ -135,7 +147,7 @@ Billboards keep facing the player's eye during a shot.
 | Scan and to-hit | BPTD, weapon AP override, equipped weapon skill, aim nodes, limb groups and three-ray cover | #6645 owns the vanilla-pinned chance chain, projected cover and melee. #6403 tracks the empty ground-truth fixture. |
 | Mode and queue | Target select, AP reservation, confirm and cancel, death/cell/load exits, save refusal during active VATS | #6645 owns the saved die sequence and script/scan integration. |
 | Limb routing | Per-shot `HitParts` metadata, per-part health damage, limb reporting, crippled movement/spread/melee and saved dismemberment record | #6646 owns limb-condition damage and healing parity, VATS and ordinary hit routing, and A4. |
-| Playback and camera | Confirm charges the AP and enters `Playback` (value 4); `vats_playback_system` lands the queue one attack per tick, rolling each at its landing, and returns to `None` after the last (VATS-PLAY-001/002). Each attack plays under the first, deepest `CPTH` whose conditions hold against its `GetVATSValue` context (function 408 on FO3/FNV: weapon, target, targeted part, action, distance, success; VATS-PLAY-004, VATS-PERK-002), and the world time scale follows the active shot's Global multiplier (VATS-PLAY-005). `VatsClock` carries the un-scaled frame time during every mode; playback and the shot timers read it (VATS-PLAY-006). Each attack plays the equipped weapon's attack animation, which sets its slot length (VATS-PLAY-010, above), and the player and the attacked target animate at the shot's Player and Target multipliers. The plugin reader decodes FO3/FNV/FO4 CAMS and CPTH. | Each shot's authored camera draws the view (VATS-PLAY-003, above). #6647 still owns the camera gaps listed above, landing at the clip's impact key, the fatal, cripple, explode, dismember and critical queries (they need the damage funnel's outcome, which lands after the context is written), and the FO4 `GetVATSValue` (407, #6650). `fVATSPlaybackDelay` stays unread until PLAY-009 verifies its meaning. With no path resolving a shot the world stays frozen and the player's view is kept; the vanilla fallback (PLAY-007) is not yet captured. |
+| Playback and camera | Confirm charges the AP and enters `Playback` (value 4); `vats_playback_system` lands the queue one attack per tick, rolling each at its landing, and returns to `None` after the last (VATS-PLAY-001/002). Each attack plays under the first, deepest `CPTH` whose conditions hold against its `GetVATSValue` context (function 408 on FO3/FNV: weapon, target, targeted part, action, distance, success, fatal; VATS-PLAY-004, VATS-PERK-002), and the world time scale follows the active shot's Global multiplier (VATS-PLAY-005). `VatsClock` carries the un-scaled frame time during every mode; playback and the shot timers read it (VATS-PLAY-006). Each attack plays the equipped weapon's attack animation, which sets its slot length (VATS-PLAY-010, above), and the player and the attacked target animate and move at the shot's Player and Target multipliers. The plugin reader decodes FO3/FNV/FO4 CAMS and CPTH. | Each shot's authored camera draws the view (VATS-PLAY-003, above). #6647 still owns the camera gaps listed above, landing at the clip's impact key, and the FO4 `GetVATSValue` (407, #6650). `fVATSPlaybackDelay` stays unread until PLAY-009 verifies its meaning. With no path resolving a shot the world stays frozen and the player's view is kept; the vanilla fallback (PLAY-007) is not yet captured. |
 | Menu | FO3/FNV installed MenuXml feed, input delegation, screen-space part marker and A6 gate | #6648 owns the shared rendered and scripted body-part highlight. #6650 owns the FO4 Scaleform leg. |
 | Perks | Hook 8 composes scan hit chance. The queue adds Concentrated Fire for repeat shots on one limb group. Hooks 39 and 40 compose the player's AP regen rate and queued attack cost. | #6649 owns vanilla confirmation of grouped repeats and the incoming-limb hook. |
 | Fallout 4 | The plugin reader decodes the race's body-part link and the part's limb-condition AVIF. The ruleset describes the AP pool. | #6650 owns runtime limb seeding and lookup, selection scale, chance, regen, Scaleform, and playback parity. VATS-FO4-006 waits on the combat critical-hit system. |

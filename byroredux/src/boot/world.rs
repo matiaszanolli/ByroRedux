@@ -41,7 +41,7 @@ pub(crate) fn build_world(debug_mode: bool, args: &[String]) -> World {
     world.insert_resource(crate::components::VatsCameraModels::default());
     world.insert_resource(crate::components::VatsCameraRig::default());
     world.insert_resource(crate::components::VatsAttackTake::default());
-    world.insert_resource(crate::components::AnimationTimeOverrides::default());
+    world.insert_resource(crate::components::ActorTimeOverrides::default());
     // VATS-PERK-002 — the action being played, for `GetVATSValue` (camera-path conditions).
     world.insert_resource(byroredux_scripting::vats_context::VatsActionContext::default());
     world.insert_resource(TotalTime(0.0));

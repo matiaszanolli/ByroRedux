@@ -123,6 +123,9 @@ pub(crate) struct VatsPlayback {
     pub struck: Vec<EntityId>,
     /// The camera path the current attack plays under, and where it is in its shots (VATS-PLAY-004 / -005).
     pub camera: VatsCamera,
+    /// An attack landed this frame whose camera is still to be picked: the target it struck, if it struck one.
+    /// `vats_camera_select_system` takes it once the damage funnel has resolved the hit.
+    pub pending_camera: Option<Option<EntityId>>,
 }
 
 impl VatsPlayback {
@@ -400,9 +403,30 @@ pub(crate) struct ActiveAttackTake {
     pub snapshot: Option<super::WalkAnimSnapshot>,
 }
 
-/// Entities whose animation advances by their own `dt` this frame instead of the world's: VATS playback runs
-/// the player's attack while the world is slowed or stopped. Rewritten every frame.
-#[derive(Debug, Default)]
-pub(crate) struct AnimationTimeOverrides(pub Vec<(EntityId, f32)>);
+/// An actor running at its own rate this frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ActorTime {
+    pub entity: EntityId,
+    /// Seconds the actor's animation advances this frame, in place of the world's `dt`. Not zero just because the
+    /// world is stopped: the player's attack still plays.
+    pub animation_dt: f32,
+    /// The actor's rate relative to the world's `dt`, for what steps by that `dt`: movement, the walk-cycle
+    /// timers and the attack cooldown.
+    pub scale: f32,
+}
 
-impl Resource for AnimationTimeOverrides {}
+/// The actors running at their own rate this frame (VATS-PLAY-005): the player and the attacked target during
+/// playback. Rewritten every frame by `vats_attack_anim_system`.
+#[derive(Debug, Default)]
+pub(crate) struct ActorTimeOverrides(pub Vec<ActorTime>);
+
+impl Resource for ActorTimeOverrides {}
+
+/// `actor`'s rate relative to the world's `dt` this frame: 1.0 for every actor without an override. Holds no
+/// guard on return.
+pub(crate) fn actor_time_scale(world: &byroredux_core::ecs::World, actor: EntityId) -> f32 {
+    world
+        .try_resource::<ActorTimeOverrides>()
+        .and_then(|times| times.0.iter().find(|time| time.entity == actor).map(|time| time.scale))
+        .unwrap_or(1.0)
+}
