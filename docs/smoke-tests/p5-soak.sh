@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # P5 hardening gate 4 — the 30-minute soak with repeated transitions and
 # saves. Failures: panic/crash, stuck transition, unbounded memory growth,
-# or lost player control.
+# lost player control, or a full texture registry (every texture that needs a
+# new slot then draws the checkerboard, so later cycles measure a session
+# that has stopped loading textures — #7724).
 #
 # Cycle design (FNV reference fixture, ~20-40 s per cycle):
 #   1. F5 quicksave at the interior standoff (waits for the ring slot).
@@ -197,7 +199,7 @@ echo "  smoke[p5-soak]: $SOAK_MINUTES-minute transition/save soak ($FIXTURE_LABE
 echo "═══════════════════════════════════════════════════════════════"
 launch
 wait_grounded "$LOG_DIR/pose0.status" || fail 'player did not settle grounded at startup'
-echo "cycle,time_s,rss_kb,quicksaves" >"$LOG_DIR/soak.csv"
+echo "cycle,time_s,rss_kb,quicksaves,texture_slots" >"$LOG_DIR/soak.csv"
 
 deadline_s=$(( SOAK_MINUTES * 60 ))
 SECONDS=0
@@ -288,8 +290,14 @@ while (( SECONDS < deadline_s )); do
         warmup_rss=$sample_rss
         echo "smoke[p5-soak]: warmup complete — RSS baseline ${warmup_rss} kB at cycle 3"
     fi
-    echo "$cycle,$SECONDS,$sample_rss,$quicksaves" >>"$LOG_DIR/soak.csv"
-    echo "smoke[p5-soak]: cycle $cycle @ ${SECONDS}s — rss=$(( sample_rss / 1024 ))MiB quicksaves=$quicksaves transitions=$applied_count"
+    # Bindless slots taken: one per distinct texture seen, so it levels off
+    # once the route has been walked (#7724).
+    debug_command stats "$LOG_DIR/c$cycle.stats" || fail "cycle $cycle: stats probe rejected"
+    # `stats` answers "... | Textures: <registry>/<in use> | ...".
+    texture_slots="$(sed -nE 's|.*Textures: ([0-9]+)/.*|\1|p' "$LOG_DIR/c$cycle.stats" | head -1)"
+    [[ -n "$texture_slots" ]] || fail "cycle $cycle: stats printed no texture registry count"
+    echo "$cycle,$SECONDS,$sample_rss,$quicksaves,$texture_slots" >>"$LOG_DIR/soak.csv"
+    echo "smoke[p5-soak]: cycle $cycle @ ${SECONDS}s — rss=$(( sample_rss / 1024 ))MiB quicksaves=$quicksaves transitions=$applied_count textures=$texture_slots"
 
     if (( warmup_rss > 0 )) && (( sample_rss > warmup_rss * 3 / 2 )); then
         fail "unbounded memory growth: cycle $cycle RSS ${sample_rss} kB > 1.5× warmup ${warmup_rss} kB (curve in soak.csv)"
@@ -297,6 +305,9 @@ while (( SECONDS < deadline_s )); do
 
     if grep -Fq 'panicked at' "$LOG_DIR/session.stderr"; then
         fail "engine panicked during cycle $cycle (see session.stderr)"
+    fi
+    if grep -Fq 'TextureRegistry is full' "$LOG_DIR/session.stderr"; then
+        fail "cycle $cycle: the texture registry is full (#7724; see session.stderr)"
     fi
 done
 
@@ -316,7 +327,7 @@ if ! grep -Fq 'streaming: off' "$LOG_DIR/tex-residency.log"; then
     tex_summary="tex.residency: session-peak resident ${peak_mib} MiB within 1.03 x the ${budget_mib} MiB budget"
 fi
 echo "smoke[p5-soak]: $tex_summary"
-echo "smoke[p5-soak]: soak curve (cycle,time_s,rss_kb,quicksaves):"
+echo "smoke[p5-soak]: soak curve (cycle,time_s,rss_kb,quicksaves,texture_slots):"
 cat "$LOG_DIR/soak.csv"
 echo "smoke[p5-soak]: PASS -- ${SOAK_MINUTES} min, $cycle cycles, $quicksaves quicksaves, $applied_count door transitions, peak RSS $(( max_rss / 1024 ))MiB, no panic / stuck transition / control loss / unbounded growth"
 echo "artifacts: $LOG_DIR"

@@ -74,8 +74,10 @@ impl MenuDocument {
             .map_err(|error| format!("{document}: {error}"))?;
         let texture = {
             let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
+            // Keyed by the document: its canvas takes the same slot each time the
+            // menu reopens (the loading menu does on every load, #7724).
             ctx.texture_registry
-                .register_rgba(upload_ctx, w, h, &vec![0u8; (w * h * 4) as usize])
+                .register_rgba_keyed(upload_ctx, &document, w, h, &vec![0u8; (w * h * 4) as usize])
                 .map_err(|error| format!("{document}: texture registration failed: {error:#}"))?
         };
         Ok(Self::with(code, name, document, renderer, assets, texture, (w, h)))

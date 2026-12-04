@@ -10,6 +10,14 @@ use super::residency::{self, Residency};
 use crate::vulkan::texture::{DdsPayload, DdsRecording};
 use super::*;
 
+/// What [`TextureRegistry::claim_key_slot`] found for a key.
+enum KeySlot {
+    /// The key has holders; the caller's reference is already counted.
+    Held(TextureHandle),
+    /// The caller uploads into this slot.
+    Upload(TextureHandle),
+}
+
 /// One streamed texture as the budget pass sees it (`spend_budget`).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BudgetRow {
@@ -258,15 +266,11 @@ impl TextureRegistry {
         let normalized =
             texture_keyed_path_with_color_space(path, clamp_mode, TextureViewKind::D2, color_space);
 
-        if let Some(&handle) = self.path_map.get(&normalized) {
-            if let Some(entry) = self.textures.get_mut(handle as usize) {
-                entry.ref_count = entry.ref_count.saturating_add(1);
-            }
-            return Ok(handle);
-        }
-
-        // Reject before paying the upload cost if the bindless array is full.
-        self.check_slot_available()?;
+        // Rejects a new key on a full array before the upload cost is paid.
+        let handle = match self.claim_key_slot(&normalized)? {
+            KeySlot::Held(handle) => return Ok(handle),
+            KeySlot::Upload(handle) => handle,
+        };
 
         let device = ctx.device;
         let pixel_data = crate::vulkan::dds::upload_pixels(&meta, dds_bytes);
@@ -279,9 +283,8 @@ impl TextureRegistry {
         )
         .with_context(|| format!("Failed to load DDS texture '{}'", path))?;
 
-        let handle = self.textures.len() as TextureHandle;
         self.write_texture_to_all_sets(device, handle, &texture);
-        self.textures.push(TextureEntry {
+        self.install_key_slot(normalized, handle, TextureEntry {
             texture: Some(texture),
             pending_destroy: VecDeque::new(),
             ref_count: 1,
@@ -290,7 +293,6 @@ impl TextureRegistry {
             avg_rgb: None,
             residency: None,
         });
-        self.path_map.insert(normalized, handle);
         // #1542: for a to-be-expanded 16/24-bpp source the raw bytes aren't
         // RGBA8 yet, so `average_rgb` would misread them; skip. Numeric slots
         // likewise never feed the diffuse GI-albedo cache.
@@ -426,6 +428,43 @@ impl TextureRegistry {
         })
     }
 
+    /// The slot lookup both upload paths start from. A held key takes another
+    /// reference; a released one hands back its own slot to upload into again;
+    /// only a key never seen needs a free slot (#7724).
+    fn claim_key_slot(&mut self, key: &str) -> Result<KeySlot> {
+        if let Some(&handle) = self.path_map.get(key) {
+            let Some(entry) = self.textures.get_mut(handle as usize) else {
+                anyhow::bail!("texture key '{key}' names slot {handle}, which does not exist");
+            };
+            if entry.ref_count == 0 {
+                return Ok(KeySlot::Upload(handle));
+            }
+            entry.ref_count = entry.ref_count.saturating_add(1);
+            return Ok(KeySlot::Held(handle));
+        }
+        self.check_slot_available()?;
+        Ok(KeySlot::Upload(self.textures.len() as TextureHandle))
+    }
+
+    /// Put `entry` in the slot claimed for `key`: a new one
+    /// at the end of the array, or `key`'s released one. A released slot keeps
+    /// the images still ageing towards destruction.
+    pub(super) fn install_key_slot(&mut self, key: String, handle: TextureHandle, entry: TextureEntry) {
+        match self.textures.get_mut(handle as usize) {
+            Some(released) => {
+                let pending_destroy = std::mem::take(&mut released.pending_destroy);
+                *released = TextureEntry {
+                    pending_destroy,
+                    ..entry
+                };
+            }
+            None => {
+                self.textures.push(entry);
+                self.path_map.insert(key, handle);
+            }
+        }
+    }
+
     /// Pure-Rust queueing core — slot reservation, refcount bumping,
     /// path_map maintenance, and queue insertion. Split out of
     /// [`Self::enqueue_dds_with_clamp_and_color_space`] so the unit tests can
@@ -473,24 +512,18 @@ impl TextureRegistry {
 
         // Cache hit: same shape as `load_dds_with_clamp` — bump
         // refcount and return the existing handle without touching
-        // the queue.
-        if let Some(&handle) = self.path_map.get(&normalized) {
-            if let Some(entry) = self.textures.get_mut(handle as usize) {
-                entry.ref_count = entry.ref_count.saturating_add(1);
-            }
-            return Ok(EnqueueOutcome::Hit(handle));
-        }
-
-        // Reject before paying the queueing cost if the bindless
-        // array is full.
-        self.check_slot_available()?;
+        // the queue. A new key on a full array is rejected here,
+        // before the queueing cost is paid.
+        let handle = match self.claim_key_slot(&normalized)? {
+            KeySlot::Held(handle) => return Ok(EnqueueOutcome::Hit(handle)),
+            KeySlot::Upload(handle) => handle,
+        };
 
         // Reserve the bindless slot eagerly. `texture: None` until
         // the flush populates it; refcount = 1 mirrors the immediate
         // upload path so a single `drop_texture` symmetrically
         // releases.
-        let handle = self.textures.len() as TextureHandle;
-        self.textures.push(TextureEntry {
+        self.install_key_slot(normalized, handle, TextureEntry {
             texture: None,
             pending_destroy: VecDeque::new(),
             ref_count: 1,
@@ -508,7 +541,6 @@ impl TextureRegistry {
             avg_rgb: None,
             residency: None,
         });
-        self.path_map.insert(normalized, handle);
         self.pending_dds_uploads.push(PendingDdsUpload {
             handle,
             staged_bytes: crate::vulkan::dds::staged_bytes(&dds_bytes),
@@ -661,9 +693,13 @@ impl TextureRegistry {
 
     /// Drop a streamed texture's source on its last release, and with it the
     /// budget a read in flight holds. Both release paths come through here.
+    /// The read itself is marked stale: the same slot may be loaded again
+    /// before it lands, possibly from a replaced file (#7167, #7724).
     pub(super) fn forget_stream_source(&mut self, handle: TextureHandle) {
         self.stream_sources.remove(&handle);
-        self.reads_in_flight.remove(&handle);
+        if self.reads_in_flight.remove(&handle).is_some() {
+            self.stale_reads.insert(handle);
+        }
         if let Some(width) = self.stream_widths.get_mut(handle as usize) {
             *width = 0;
         }
@@ -1064,6 +1100,9 @@ impl TextureRegistry {
         dds_bytes: Vec<u8>,
     ) -> PromotionLanding {
         self.reads_in_flight.remove(&handle);
+        if self.stale_reads.remove(&handle) {
+            return PromotionLanding::NothingToDo;
+        }
         let Some(source) = self.stream_sources.get(&handle).cloned() else {
             return PromotionLanding::NothingToDo;
         };
@@ -1095,6 +1134,10 @@ impl TextureRegistry {
     /// instead of being re-read every frame it stays wanted.
     pub fn note_promotion_read_failed(&mut self, handle: TextureHandle) {
         self.reads_in_flight.remove(&handle);
+        // A stale read's failure says nothing about the texture there now.
+        if self.stale_reads.remove(&handle) {
+            return;
+        }
         if let Some(source) = self.stream_sources.get_mut(&handle) {
             source.retry_after_frame = self
                 .current_frame_id

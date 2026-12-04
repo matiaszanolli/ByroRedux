@@ -262,7 +262,8 @@ struct TextureEntry {
     /// [`TextureRegistry::drop_texture`]. Bindless indexing still works
     /// for dropped handles: they are redirected to the fallback
     /// checkerboard so a stale draw call degrades gracefully instead of
-    /// reading a freed `VkImageView`. See #372.
+    /// reading a freed `VkImageView`. See #372. Loading the slot's key
+    /// again fills it (#7724).
     texture: Option<Texture>,
     /// Ring of replaced / dropped textures awaiting deferred destruction.
     /// See issues #134, #372.
@@ -334,6 +335,9 @@ enum SlotRewrite {
 pub struct TextureRegistry {
     dynamic_rgba: dynamic_rgba::DynamicRgbaUploads,
     textures: Vec<TextureEntry>,
+    /// Cache key → the slot it owns. An entry outlives its holders, so the
+    /// key's next load reuses the slot (#7724); a lookup must also check
+    /// `ref_count` (`held_by_key`).
     path_map: HashMap<String, TextureHandle>,
     /// Magenta-checker handle — "this entity should have had a
     /// texture, but the file isn't in the archive / failed to load."
@@ -480,6 +484,9 @@ pub struct TextureRegistry {
     /// wanted pass treats it like a queued change: counted at the target and
     /// left alone.
     reads_in_flight: rustc_hash::FxHashMap<TextureHandle, u32>,
+    /// Handles whose read in flight was overtaken by their release; that
+    /// read is discarded when it lands, even if the slot is loaded again.
+    stale_reads: rustc_hash::FxHashSet<TextureHandle>,
     /// M39 Phase 1 — the `render.texture_streaming` switch (TXS-RES-008).
     /// On: a streamable 2D texture's first upload installs only its floor,
     /// and a promotion to the full chain is queued behind it (the forced
@@ -643,21 +650,18 @@ impl TextureRegistry {
             );
         }
         // #2030 / MEM-D3-01 — surface the slot high-water mark before the
-        // hard failure above hits, since a long streaming session (cell
-        // revisits re-registering already-seen textures as fresh slots,
-        // #372's handle-stability tradeoff) exhausts this ceiling in a
-        // slow-motion way that is otherwise invisible until it degrades
-        // every subsequent texture to the checkerboard fallback. `live` vs
-        // `dead` in the message is what distinguishes "genuinely many
-        // unique textures" from "the grow-only leak" at a glance.
+        // hard failure above hits, which degrades every texture not already
+        // registered to the checkerboard fallback. The array holds one slot
+        // per distinct key seen this session (#7724); `live` vs `released`
+        // says how many of them something is holding now.
         if !self.slot_capacity_warning_emitted
             && self.textures.len() as u64 * 10 >= self.max_textures as u64 * 9
         {
             self.slot_capacity_warning_emitted = true;
             log::warn!(
                 "TextureRegistry approaching capacity: {} of {} bindless slots used \
-                 ({} live, {} dead/retired — see docs/engine/memory-budget.md § Texture \
-                 Registry if `dead` dominates, #2030)",
+                 ({} live, {} released and kept for a reload — see \
+                 docs/engine/memory-budget.md § Texture Registry)",
                 self.textures.len(),
                 self.max_textures,
                 self.live_slot_count(),
@@ -771,6 +775,7 @@ impl TextureRegistry {
             stream_widths: Vec::new(),
             promotion_requests: Vec::new(),
             reads_in_flight: Default::default(),
+            stale_reads: Default::default(),
             streaming: false,
             peak_resident_bytes: 0,
             peak_above_floor_bytes: 0,
@@ -1028,7 +1033,53 @@ impl TextureRegistry {
         height: u32,
         pixels: &[u8],
     ) -> Result<TextureHandle> {
+        self.register_rgba_slot(ctx, None, width, height, pixels)
+    }
+
+    /// [`Self::register_rgba`] for a texture that is the same thing each time
+    /// it is registered, such as a menu document's canvas: once `key` has been
+    /// released, its next registration gets the slot back (#7724). While `key`
+    /// is held, the caller gets a slot of its own — these textures are written
+    /// to, so two holders never share one.
+    pub fn register_rgba_keyed(
+        &mut self,
+        ctx: GpuUploadCtx,
+        key: &str,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<TextureHandle> {
+        // "rgba:" keeps these apart from the `textures/…` keys of DDS loads.
+        self.register_rgba_slot(ctx, Some(format!("rgba:{key}")), width, height, pixels)
+    }
+
+    /// The slot an RGBA registration goes into, and the key to record on it:
+    /// `key`'s released slot, else a new one — recorded under `key` only when
+    /// no slot owns it yet.
+    fn claim_rgba_slot(&mut self, key: Option<String>) -> Result<(TextureHandle, Option<String>)> {
+        let owned = key.as_deref().and_then(|key| self.path_map.get(key)).copied();
+        let released = owned.filter(|&handle| {
+            self.textures
+                .get(handle as usize)
+                .is_some_and(|entry| entry.ref_count == 0)
+        });
+        if let Some(handle) = released {
+            return Ok((handle, key));
+        }
         self.check_slot_available()?;
+        let record = if owned.is_some() { None } else { key };
+        Ok((self.textures.len() as TextureHandle, record))
+    }
+
+    fn register_rgba_slot(
+        &mut self,
+        ctx: GpuUploadCtx,
+        key: Option<String>,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<TextureHandle> {
+        let (handle, key) = self.claim_rgba_slot(key)?;
 
         let texture = Texture::from_rgba(
             ctx,
@@ -1040,9 +1091,8 @@ impl TextureRegistry {
         )
         .context("Failed to create dynamic RGBA texture")?;
 
-        let handle = self.textures.len() as TextureHandle;
         self.write_texture_to_all_sets(ctx.device, handle, &texture);
-        self.textures.push(TextureEntry {
+        let entry = TextureEntry {
             texture: Some(texture),
             pending_destroy: VecDeque::new(),
             ref_count: 1,
@@ -1052,7 +1102,11 @@ impl TextureRegistry {
             has_alpha: false,
             avg_rgb: None,
             residency: None,
-        });
+        };
+        match key {
+            Some(key) => self.install_key_slot(key, handle, entry),
+            None => self.textures.push(entry),
+        }
 
         Ok(handle)
     }
@@ -1371,8 +1425,8 @@ impl TextureRegistry {
         let entry = self.textures.get(handle as usize)
             .ok_or_else(|| anyhow::anyhow!("update_rgba: unknown handle {handle}"))?;
         // #4879 — refuse rather than revive. An entry whose last reference
-        // was released has `texture: None` and no `path_map` key; swapping a
-        // fresh image into it would re-arm the bindless slot with nothing
+        // was released has `texture: None`; swapping a fresh image into it
+        // would re-arm the bindless slot with nothing
         // left to ever release it (the invariant below only frees through a
         // `ref_count` decrement, and `decrement_ref` refuses already-released
         // handles). Both callers log and skip on `Err`, so refusing is safe.
@@ -1468,22 +1522,17 @@ impl TextureRegistry {
     }
 
     /// Number of bindless slots still holding a live texture
-    /// (`ref_count > 0`). #2030 / MEM-D3-01 — the registry is grow-only
-    /// and never reuses a dropped slot's index (#372), so `len()` alone
-    /// can't distinguish "many unique textures" from "many cell-revisit
-    /// re-registrations of the same small texture set" — this pairs with
-    /// [`Self::dead_slot_count`] to make that distinction visible.
+    /// (`ref_count > 0`). Paired with [`Self::dead_slot_count`]: together
+    /// they are every key registered this session (#2030).
     pub fn live_slot_count(&self) -> usize {
         self.textures.iter().filter(|e| e.ref_count > 0).count()
     }
 
     /// Number of bindless slots whose texture was dropped
-    /// (`ref_count == 0`) but whose index is permanently retired (#372)
-    /// rather than reclaimed. On a session that repeatedly revisits the
-    /// same cells, this grows without bound even though GPU image memory
-    /// itself is correctly reclaimed via the deferred-destroy ring — see
-    /// [`Self::check_slot_available`] and `docs/engine/memory-budget.md`
-    /// § Texture Registry.
+    /// (`ref_count == 0`). A keyed slot waits for its own texture to be
+    /// loaded again (#7724); an unkeyed one (`register_rgba`) is retired
+    /// for good (#372). See `docs/engine/memory-budget.md` § Texture
+    /// Registry.
     pub fn dead_slot_count(&self) -> usize {
         self.textures.len() - self.live_slot_count()
     }

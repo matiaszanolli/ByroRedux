@@ -4,22 +4,23 @@
 //! drops — a command buffer still in flight may reference the bindless
 //! slot. Everything here feeds the `pending_destroy` queue that
 //! `tick_deferred_destroy` retires `MAX_FRAMES_IN_FLIGHT` frames later.
-//! Slots are never recycled: a reused index would silently corrupt any
-//! dangling `GpuInstance.texture_index` (#372).
+//! A released slot stays with its cache key: loading that texture again
+//! uploads into the same slot (#7724), and no other texture ever takes it,
+//! so a dangling `GpuInstance.texture_index` can name only the texture it
+//! meant or the fallback (#372).
 
 use super::*;
 
 impl TextureRegistry {
     /// Drop a texture. Its GPU resources move into the deferred-destroy
-    /// ring, the bindless descriptor slot is redirected to the fallback
+    /// ring and the bindless descriptor slot is redirected to the fallback
     /// checkerboard (so any stale draw call degrades gracefully instead
-    /// of sampling a freed `VkImageView`), and the path-cache entry is
-    /// purged so a re-upload of the same path produces a fresh handle.
+    /// of sampling a freed `VkImageView`).
     ///
-    /// Handles stay stable: the dropped slot retains its index in the
-    /// bindless array forever — reuse would produce silent material
-    /// corruption on any dangling `GpuInstance.texture_index` reference.
-    /// See #372. No-op on an unknown or already-dropped handle.
+    /// Handles stay stable: the path-cache entry stays too, so a later load
+    /// of the same key gets this slot back, and no other key is ever given
+    /// it. See #372 and #7724. No-op on an unknown or already-dropped
+    /// handle.
     pub fn drop_texture(&mut self, device: &ash::Device, handle: TextureHandle) {
         if !self.release_ref(handle) {
             return;
@@ -27,11 +28,11 @@ impl TextureRegistry {
         self.drop_released_texture(device, handle);
     }
 
-    /// Drop a holder-counted texture batch and purge dead path mappings once.
+    /// Drop a holder-counted texture batch.
     ///
     /// Duplicates are significant because every material holder contributes a
     /// refcount decrement. Descriptor fallback writes remain per freed handle;
-    /// only the O(path-cache) purge is coalesced.
+    /// the purge of the queued uploads is coalesced.
     pub fn drop_textures(&mut self, device: &ash::Device, handles: &[TextureHandle]) -> usize {
         let freed = self.release_refs_batch(handles);
         for &handle in &freed {
@@ -75,8 +76,8 @@ impl TextureRegistry {
             }
     }
 
-    /// Decrement the refcount for `handle` and purge the `path_map`
-    /// entry when the last holder releases. Returns `true` iff the
+    /// Decrement the refcount for `handle` and purge the work queued for it
+    /// when the last holder releases. Returns `true` iff the
     /// caller should proceed with a GPU-side drop (handle was live and
     /// this release took it to zero). The GPU-side work needs an
     /// `ash::Device`, so it's split out into [`drop_texture`](Self::drop_texture);
@@ -86,7 +87,6 @@ impl TextureRegistry {
         if !self.decrement_ref(handle) {
             return false;
         }
-        self.path_map.retain(|_, &mut h| h != handle);
         // #4879 — the released slot may still have an upload sitting in the
         // deferred queue (reserved unflushed, then cancelled). Purge it with
         // the reference, or the next flush installs a texture onto a
@@ -109,7 +109,6 @@ impl TextureRegistry {
         }
         if !freed.is_empty() {
             let freed_set = freed.iter().copied().collect::<HashSet<_>>();
-            self.path_map.retain(|_, h| !freed_set.contains(&*h));
             // Same #4879 purge as `release_ref`, once for the whole batch.
             self.pending_dds_uploads
                 .retain(|upload| !freed_set.contains(&upload.handle));

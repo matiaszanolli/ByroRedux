@@ -59,9 +59,15 @@ impl TextureRegistry {
     /// `CLAMP_S_CLAMP_T` (#3757).
     pub fn get_by_path_with_clamp(&self, path: &str, clamp_mode: u8) -> Option<TextureHandle> {
         let clamp_mode = clamp_mode.min(3);
-        self.path_map
-            .get(&texture_keyed_path(path, clamp_mode, TextureViewKind::D2))
-            .copied()
+        self.held_by_key(&texture_keyed_path(path, clamp_mode, TextureViewKind::D2))
+    }
+
+    /// The slot `key` owns, while something holds it. A released slot keeps
+    /// its key (#7724) but no image, so every lookup treats it as not loaded.
+    fn held_by_key(&self, key: &str) -> Option<TextureHandle> {
+        let &handle = self.path_map.get(key)?;
+        let entry = self.textures.get(handle as usize)?;
+        (entry.ref_count > 0).then_some(handle)
     }
 
     /// Whether any cached view of `path` exists — every clamp mode, 2D or
@@ -99,7 +105,7 @@ impl TextureRegistry {
                 ] {
                     key.truncate(view_len);
                     key.push_str(super::color_space_key_suffix(color_space));
-                    if self.path_map.contains_key(key.as_str()) {
+                    if self.held_by_key(&key).is_some() {
                         return true;
                     }
                 }
@@ -173,7 +179,7 @@ impl TextureRegistry {
         let clamp_mode = clamp_mode.min(3);
         let normalized =
             texture_keyed_path_with_color_space(path, clamp_mode, view_kind, color_space);
-        let &handle = self.path_map.get(&normalized)?;
+        let handle = self.held_by_key(&normalized)?;
         let entry = self.textures.get_mut(handle as usize)?;
         entry.ref_count = entry.ref_count.saturating_add(1);
         Some(handle)

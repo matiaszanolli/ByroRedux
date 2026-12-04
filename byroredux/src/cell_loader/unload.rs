@@ -273,10 +273,10 @@ impl UnloadPhaseTimings {
 /// Tear down a cell: despawn every entity owned by `cell_root` and
 /// release the mesh/BLAS/texture GPU resources they referenced.
 ///
-/// Handles are not reused — dropped mesh/texture slots remain as
-/// placeholders in the registries to guarantee that any dangling
-/// `GpuInstance.mesh_id` / `texture_index` can't reappear pointing at
-/// a new mesh or texture. Entity IDs likewise grow monotonically (see
+/// A dropped slot is never given to a different mesh or texture, so a
+/// dangling `GpuInstance.mesh_id` / `texture_index` can't reappear
+/// pointing at something else. A texture slot is filled again only by the
+/// same texture (#7724). Entity IDs grow monotonically (see
 /// `World::despawn` docs). See #372.
 ///
 /// Texture handles are refcounted (#524): each `resolve_texture` acquisition

@@ -95,13 +95,31 @@ RSS rose 15.7 MiB a cycle. The cause is **not identified**.
 
 The run also used up all 32 767 bindless texture slots, after the 59th of its
 158 quickloads (about cycle 30). At the 90 % warning, 169 slots were live and
-29 322 dead (#7724, § Texture Registry). From then on a texture that needs a new slot
+29 322 dead (#7724, since fixed; § Texture Registry). From then on a texture that needs a new slot
 fails to load and draws the checkerboard, so the later part of the curve does not
 include those textures, and the soak does not fail on it. The 2026-11-29
 streaming-on run ran out after the same 59th quickload, of 140.
 
 An earlier run the same day stopped at cycle 13 on a race in the harness, fixed
 in `p5-soak.sh`.
+
+**With the #7724 fix** (same day, release build of `bacecf764` plus the fix),
+texture slots read 772 in every cycle of both arms, and neither logged a full
+registry. Both still failed the 1.5× bound, and neither used swap:
+
+| MiB | Streaming off | Streaming on |
+|---|---:|---:|
+| Cycle 3 (warm-up) | 2 051 | 2 353 |
+| Cycle 10 | 2 183 | 2 355 |
+| Cycle 30 | 2 565 | 2 594 |
+| At the failure | 3 089 (cycle 60, 1 003 s) | 3 533 (cycle 82, 1 374 s) |
+| Mean of cycles 11–20 | 2 301 | 2 428 |
+| Mean of the last ten cycles | 3 013 | 3 433 |
+| Ratio of the two means (Q8: 1.10) | 1.31 | 1.41 |
+
+The growth is there with every texture loading, so the exhausted slots were not
+its cause. The off arm's warm-up read was low (cycle 1 read 2 335), so it
+reached the bound sooner.
 
 **Instrumentation.** `p5-soak.sh` sends `mem` once per cycle and appends the
 line's fields to `soak.csv` as columns. The growth between the mean of cycles
@@ -1059,7 +1077,7 @@ before selecting any re-admission hysteresis.
 
 | Item | Value |
 |---|---|
-| Bindless slot capacity (`max_textures`) | `min(device.maxPerStageDescriptorUpdateAfterBindSampledImages, 65 535) / 2` = **32,767** on a device reporting ≥ 65,535. `device.rs` computes the per-stage ceiling; `context/init.rs` halves it per binding so the 2D and cube arrays together stay inside the per-stage limit. Handles share one index space across both arrays, so this is the real slot budget the #2030 exhaustion below runs against |
+| Bindless slot capacity (`max_textures`) | `min(device.maxPerStageDescriptorUpdateAfterBindSampledImages, 65 535) / 2` = **32,767** on a device reporting ≥ 65,535. `device.rs` computes the per-stage ceiling; `context/init.rs` halves it per binding so the 2D and cube arrays together stay inside the per-stage limit. Handles share one index space across both arrays, so this is the real slot budget: the ceiling on distinct texture keys in a session (below) |
 | Descriptor pool | `max_textures × 2 × MAX_FRAMES_IN_FLIGHT` combined image sampler descriptors — each per-frame set carries **two** `max_textures`-sized bindings — plus one storage-buffer descriptor per set for the first-level table |
 | First-level table (M39) | one host-visible `u32[max_textures]` per frame slot (set 0 binding 2) = **128 KiB × 2** at 32,767 slots: the chain level each 2D slot's image starts at, read by `residentLod` (`texture-streaming.md` §3.2). Allocated whether or not streaming is on |
 | Staging pool cap | 128 MB (retained after upload flush, #239) |
@@ -1100,29 +1118,30 @@ caller (`asset_provider::resolve_texture`) falls back to the checkerboard
 handle — degrades gracefully, no crash/corruption. A budget overrun never
 does this: it demotes or declines a promotion instead.
 
-**Slots leak on cell revisit (#2030 / MEM-D3-01).** The registry is
-strictly grow-only: every registration takes a fresh `textures.len()`
-index, and `drop_texture` deliberately never reuses a dropped slot's
-index — handle stability is load-bearing (#372: reuse would produce
-silent material corruption on any dangling `GpuInstance.texture_index`
-reference). GPU image memory itself *is* reclaimed via the
-deferred-destroy ring — including for a queued upload whose last
-reference was released before its flush, which `flush_upload_batch` now
-skips instead of installing into a dead slot (#4879); what leaks is the
-finite slot-index space. So
-re-entering a previously-unloaded cell re-registers its textures as
-**new** slots instead of hitting the dedup cache, and a long session
-that revisits cells repeatedly can exhaust the ceiling even on vanilla
-content — this is a slow-motion, session-length concern independent of
-mod load-order size. `TextureRegistry::live_slot_count()` /
-`dead_slot_count()` split the two so `dead` dominating `live` is the
-signal this is happening; `check_slot_available` logs a one-time
-warning at 90% capacity including both counts. A real fix (generational
-free-list gated on a deferred-destroy fence proving no live
-`GpuInstance.texture_index` still references the slot) is tracked as
-#7724 — not yet implemented. The ceiling is reached in well under half an hour of
-repeated transitions: the FNV soak runs out at about cycle 30
-(§ Session growth).
+**A slot belongs to its texture (#7724).** A slot is taken the first time a
+cache key (path, clamp mode, 2D or cube, colour space) is registered, and stays
+with that key for the registry's life. When the last holder releases it, the
+image is destroyed through the deferred-destroy ring and the slot draws the
+fallback; loading the key again uploads into the same slot. No other key is ever
+given it, so a dangling `GpuInstance.texture_index` can name only the texture it
+meant or the fallback (#372). Lookups (`acquire_by_path`, `get_by_path`,
+`has_any_view_of_path`) treat a released slot as not loaded, and a streaming
+read overtaken by a release is discarded when it lands.
+
+Slots therefore count the distinct textures a session has seen, not its loads.
+Before #7724 every reload took a new slot, and the FNV soak ran out at about
+cycle 30 (§ Session growth). Two things still consume the array:
+
+- more than 32 767 distinct keys in one session;
+- `register_rgba` textures, which have no key (the HUD, Scaleform movie layers,
+  video, the Oblivion tree atlas): each registration takes a new slot. A MenuXml
+  document's canvas is keyed (`register_rgba_keyed`), because the loading menu
+  reopens on every load.
+
+`TextureRegistry::live_slot_count()` / `dead_slot_count()` split held slots from
+released ones, `stats` prints the total, `p5-soak.sh` records it per cycle and
+fails on a full registry, and `check_slot_available` logs a one-time warning at
+90 % capacity.
 
 ### Terrain per-layer height maps (#6195, #6314)
 

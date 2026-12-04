@@ -159,6 +159,7 @@ fn make_registry_for_overflow_test(max_textures: u32, occupied: usize) -> Textur
         stream_widths: Vec::new(),
         promotion_requests: Vec::new(),
         reads_in_flight: Default::default(),
+        stale_reads: Default::default(),
         streaming: false,
         peak_resident_bytes: 0,
         peak_above_floor_bytes: 0,
@@ -441,8 +442,8 @@ fn out_of_range_clamp_mode_falls_back_to_3() {
 #[test]
 fn release_ref_decrements_without_freeing_until_zero() {
     // Cell A + cell B both hold a ref. Cell A unloads: decrement to
-    // 1, texture entry stays live. Cell B unloads: decrement to 0,
-    // path_map purged so a subsequent load creates a fresh entry.
+    // 1, texture entry stays live. Cell B unloads: decrement to 0, the
+    // key stays on its slot but no longer resolves (#7724).
     let mut reg = make_registry_with_entry("chair.dds", 2);
     assert!(
         !reg.release_ref(1),
@@ -452,23 +453,24 @@ fn release_ref_decrements_without_freeing_until_zero() {
     // #610 — path_map keys now suffix the clamp_mode (`|3` =
     // WRAP_S_WRAP_T, the default REPEAT). Pre-#610 the key was
     // `"textures/chair.dds"` alone.
-    assert!(
-        reg.path_map.contains_key("textures/chair.dds|3"),
-        "cell B still holds a ref — path_map must survive"
+    assert_eq!(
+        reg.get_by_path("chair.dds"),
+        Some(1),
+        "cell B still holds a ref — the texture must still resolve"
     );
     assert!(
         reg.release_ref(1),
         "last release must authorise the GPU drop"
     );
     assert_eq!(reg.textures[1].ref_count, 0);
-    assert!(
-        !reg.path_map.contains_key("textures/chair.dds|3"),
-        "last release purges path_map"
-    );
+    assert_eq!(reg.get_by_path("chair.dds"), None, "released: not loaded");
+    assert_eq!(reg.acquire_by_path("chair.dds"), None);
+    assert_eq!(reg.textures[1].ref_count, 0, "a failed lookup takes no ref");
+    assert!(!reg.has_any_view_of_path("chair.dds"));
 }
 
 #[test]
-fn release_refs_batch_preserves_holder_counts_and_purges_only_freed_paths() {
+fn release_refs_batch_preserves_holder_counts_and_unloads_only_freed_paths() {
     let mut reg = make_registry_with_entry("chair.dds", 1);
     reg.textures.push(TextureEntry {
         texture: None,
@@ -496,9 +498,116 @@ fn release_refs_batch_preserves_holder_counts_and_purges_only_freed_paths() {
     assert_eq!(reg.textures[1].ref_count, 0);
     assert_eq!(reg.textures[2].ref_count, 0);
     assert_eq!(reg.textures[3].ref_count, 1);
-    assert!(!reg.path_map.contains_key("textures/chair.dds|3"));
-    assert!(!reg.path_map.contains_key("textures/table.dds|3"));
-    assert!(reg.path_map.contains_key("textures/lamp.dds|3"));
+    assert_eq!(reg.get_by_path("chair.dds"), None);
+    assert_eq!(reg.get_by_path("table.dds"), None);
+    assert_eq!(reg.get_by_path("lamp.dds"), Some(3));
+}
+
+// ── #7724 — a released slot is filled again by its own key, and only it ──
+
+#[test]
+fn released_key_is_uploaded_again_into_its_own_slot() {
+    let mut reg = make_registry_for_overflow_test(16, 0);
+    let first = reg.queue_or_hit("chair.dds", vec![0; 128], 3).unwrap();
+    assert!(matches!(first, EnqueueOutcome::Reserved(0)));
+    reg.textures[0].has_alpha = true;
+    reg.textures[0].avg_rgb = Some([1.0, 0.0, 0.0]);
+    assert!(reg.release_ref(0));
+    assert_eq!(reg.pending_dds_upload_count(), 0, "release purged the queued upload");
+
+    let again = reg.queue_or_hit("chair.dds", vec![0; 128], 3).unwrap();
+    assert!(
+        matches!(again, EnqueueOutcome::Reserved(0)),
+        "the same key takes its old slot and queues a real upload: {again:?}"
+    );
+    assert_eq!(reg.textures.len(), 1);
+    assert_eq!(reg.textures[0].ref_count, 1);
+    assert_eq!(reg.pending_dds_upload_count(), 1);
+    // Nothing of the earlier upload is carried over.
+    assert!(!reg.textures[0].has_alpha);
+    assert_eq!(reg.textures[0].avg_rgb, None);
+    assert!(reg.textures[0].residency.is_none());
+    assert_eq!(reg.get_by_path("chair.dds"), Some(0));
+}
+
+#[test]
+fn a_released_slot_is_never_given_to_another_key() {
+    let mut reg = make_registry_for_overflow_test(16, 0);
+    reg.queue_or_hit("chair.dds", vec![0; 128], 3).unwrap();
+    assert!(reg.release_ref(0));
+    for (path, clamp) in [("table.dds", 3), ("chair.dds", 0)] {
+        let outcome = reg.queue_or_hit(path, vec![0; 128], clamp).unwrap();
+        assert_ne!(outcome.handle(), 0, "{path} clamp {clamp} took chair's slot");
+    }
+    assert_eq!(reg.textures[0].ref_count, 0);
+}
+
+/// The soak's shape: the same cells loaded and unloaded over and over.
+#[test]
+fn repeated_load_and_unload_keeps_the_slot_count_bounded() {
+    let mut reg = make_registry_for_overflow_test(8, 0);
+    let cell = ["a.dds", "b.dds", "c.dds", "d.dds", "e.dds", "f.dds"];
+    for cycle in 0..100 {
+        let held: Vec<TextureHandle> = cell
+            .iter()
+            .map(|path| {
+                reg.queue_or_hit(path, vec![0; 128], 3)
+                    .unwrap_or_else(|e| panic!("cycle {cycle}, {path}: {e}"))
+                    .handle()
+            })
+            .collect();
+        assert_eq!(held, [0, 1, 2, 3, 4, 5], "cycle {cycle}");
+        assert_eq!(reg.release_refs_batch(&held).len(), cell.len());
+    }
+    assert_eq!(reg.textures.len(), cell.len());
+}
+
+/// A menu canvas reopens into its own slot; two open at once never share one.
+#[test]
+fn keyed_rgba_slots_are_reused_only_after_release() {
+    let mut reg = make_registry_for_overflow_test(16, 0);
+    let key = || Some("rgba:menus\\loading_menu.xml".to_string());
+    let held_entry = || TextureEntry {
+        texture: None,
+        pending_destroy: VecDeque::new(),
+        ref_count: 1,
+        view_kind: TextureViewKind::D2,
+        has_alpha: false,
+        avg_rgb: None,
+        residency: None,
+    };
+
+    let (first, record) = reg.claim_rgba_slot(key()).unwrap();
+    assert_eq!((first, record.as_deref()), (0, key().as_deref()));
+    reg.install_key_slot(record.unwrap(), first, held_entry());
+
+    // Still held: a second canvas gets its own slot and takes over nothing.
+    let (second, record) = reg.claim_rgba_slot(key()).unwrap();
+    assert_eq!((second, record), (1, None));
+    reg.textures.push(held_entry());
+
+    assert!(reg.release_ref(first));
+    let (again, record) = reg.claim_rgba_slot(key()).unwrap();
+    assert_eq!(again, first);
+    reg.install_key_slot(record.unwrap(), again, held_entry());
+    assert_eq!(reg.textures.len(), 2);
+    assert_eq!(reg.textures[0].ref_count, 1);
+
+    // No key: always a new slot.
+    assert_eq!(reg.claim_rgba_slot(None).unwrap(), (2, None));
+}
+
+/// A full array refuses a new key, not one that already owns a slot.
+#[test]
+fn a_full_array_still_reloads_its_own_keys() {
+    let mut reg = make_registry_for_overflow_test(1, 0);
+    reg.queue_or_hit("chair.dds", vec![0; 128], 3).unwrap();
+    assert!(reg.release_ref(0));
+    assert!(reg.queue_or_hit("table.dds", vec![0; 128], 3).is_err());
+    assert!(matches!(
+        reg.queue_or_hit("chair.dds", vec![0; 128], 3),
+        Ok(EnqueueOutcome::Reserved(0))
+    ));
 }
 
 // ── #4879 — cancelled streaming applies must not orphan queued uploads ──
@@ -1362,7 +1471,8 @@ fn has_any_view_of_path_finds_every_key_variant() {
     for clamp_mode in 0..=3u8 {
         for view_kind in [TextureViewKind::D2, TextureViewKind::Cube] {
             for color_space in [TextureColorSpace::Srgb, TextureColorSpace::Linear] {
-                let mut reg = make_registry_for_overflow_test(16, 0);
+                // Slot 1 is held; only a key with a holder counts.
+                let mut reg = make_registry_with_entry("seed.dds", 1);
                 reg.path_map.insert(
                     texture_keyed_path_with_color_space(
                         "shared.dds",
@@ -2056,6 +2166,39 @@ fn planned_bytes(reg: &TextureRegistry) -> u64 {
             source.bytes_from(first)
         })
         .sum()
+}
+
+/// #7724 — a read taken before a release is for the texture as it was then.
+/// It must not land on the slot once it is loaded again.
+#[test]
+fn a_read_overtaken_by_a_release_never_lands_on_the_reload() {
+    for lands in [true, false] {
+        let mut reg = make_registry_for_overflow_test(64, 0);
+        reg.textures.push(streamable_entry(7, 2));
+        reg.stream_sources.insert(0, stream_source("textures\\a.dds"));
+        reg.promotion_requests.push((0, 0));
+        assert_eq!(reg.take_promotion_requests(8).len(), 1);
+
+        assert!(reg.release_ref(0));
+        reg.textures[0] = streamable_entry(7, 2);
+        reg.stream_sources.insert(0, stream_source("textures\\a.dds"));
+
+        if lands {
+            assert_eq!(
+                reg.queue_promotion_bytes(0, 0, bc1_dds_from_level(0)),
+                PromotionLanding::NothingToDo
+            );
+            assert_eq!(reg.pending_promotion_count(), 0);
+        } else {
+            reg.note_promotion_read_failed(0);
+            assert_eq!(reg.stream_sources[&0].retry_after_frame, 0, "no backoff");
+        }
+        // Only that one read is discarded.
+        assert_eq!(
+            reg.queue_promotion_bytes(0, 0, bc1_dds_from_level(0)),
+            PromotionLanding::Queued
+        );
+    }
 }
 
 /// Room for one promotion to level 0 beside one floor, and not for two.
