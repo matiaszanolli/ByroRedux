@@ -1,6 +1,6 @@
 # AI Packages Completion — Product Requirements
 
-**Status**: ACTIVE (2026-11-24). Revision 17 folds in review round 5. See §12 for the revision history.
+**Status**: ACTIVE (2026-12-04). Revision 18 folds in review round 6. See §12 for the revision history.
 
 It covers the remainder of milestone M42: the
 procedures, package fields and per-game prerequisites that do not run yet.
@@ -56,8 +56,9 @@ ByroRedux runs that data through ECS systems. It does not reproduce the
 original AI process.
 
 Most of M42 has shipped, and Phases 1–5 shipped most of what this PRD
-first listed as open (the numbers live in the
-[ROADMAP M42 row](../../ROADMAP.md#tier-7--deep-gameplay-systems)). On FO3
+first listed as open (the
+[ROADMAP M42 row](../../ROADMAP.md#tier-7--deep-gameplay-systems) records what
+shipped, with its install counts). On FO3
 and FNV every authored procedure has a runtime; CastMagic has none, and
 FO3/FNV author no CastMagic package (§3.1). What is left is of three kinds:
 
@@ -180,7 +181,7 @@ for FO3/FNV only (`wbPackageTypeEnum`, `wbDefinitionsCommon.pas:8084-8103`).
 | 10 | FleeNotCombat | 11 | 8 | 15 | R / R | `flee_package_system` |
 | 11 | CastMagic | 5 | 0 | 0 | D / N | declines as `unsourced-semantics` (`PROCEDURE_CAST_MAGIC_UNSOURCED` in `npc_spawn/ai_package.rs`, reported by `pack.ambient`; #6656) |
 | 12 | Sandbox | n/a | 681 | 753 | — / P | `systems/sandbox.rs`: nearest free sit marker around the package location (`travel::package_home`, AIP-SEAT-008). Scored activity selection is not built (§6) |
-| 13 | Patrol | n/a | 180 | 505 | — / A | Wander's core. The route's linked references (`XLKR`) are decoded (`crates/plugin/src/esm/cell/walkers.rs`, FO3/FNV since #5223), but Patrol does not follow them; the `PROCEDURE_PATROL` doc's "decodes nowhere" is stale |
+| 13 | Patrol | n/a | 180 | 505 | — / A | Wander's core. The route's linked references (`XLKR`) are decoded (`crates/plugin/src/esm/cell/walkers.rs`, FO3/FNV since #5223), but Patrol does not follow them. The module doc of `crates/core/src/ecs/components/patrol.rs` still says this data is decoded nowhere, which is stale (checked 2026-12-04) |
 | 14 | Guard | n/a | 172 | 175 | — / R | `guard_system` |
 | 15 | Dialogue | n/a | 386 | 332 | — / P | force-greet bridge, installed only for modelled player-targeted Conversations (#5376) |
 | 16 | UseWeapon | n/a | 56 | 82 | — / P | `use_weapon_package_system`. Installs a specific weapon (`PTDT` type 1), or the actor's own weapon for types 12 and 22 (decision Q1), with fully modelled conditions; 21 and 23 decline as `unsourced-semantics` (`use_weapon_behavior`, `ai_package.rs`; #6656) |
@@ -229,7 +230,7 @@ The state at HEAD on 2026-11-22 (revision 16 re-checked every cell):
 | Skyrim LE / SE | tree | `1hm_walkforward.hkx` (`SkyrimWalkClip`, `components/ai_anim.rs`) | `chair_leftenter.hkx` on SE (`SKYRIM_SIT_ENTER_PATH`, `asset_provider/animation.rs`, AIP-SIT-002); LE not scanned | `NAVM` (`NVNM` decoded, `decode_nvnm`) | evaluated, Morndas on the launch master and Sundas on SE / AE (Q2, AIP-SCHED-004) |
 | FO4 | tree | behaviour graph `MTBehavior.hkx` (`graph_locomotion_system`, `asset_provider/actor_graph.rs`) | none, and the sit positions authored on `FURN` `SNAM` are not read (AIP-SEAT-007) | none: the `NVNM` body never reconciles and its bytes are retained (`decode_nvnm`, `crates/plugin/src/esm/records/misc/world/navigation.rs`) | evaluated from the authored start date (Q2) |
 | FO76 | tree | none | none | not measured | not evaluated (FO76 is out of scope, §7.1) |
-| Starfield | tree | none: `humanoid_walk_kf_path` → `None`, `populate_skyrim_walk_clip` is Skyrim only (`asset_provider/animation.rs`), and the graph path is gated by its data, not the game (`is_havok_graph`, `asset_provider/archetype_idle.rs`): all 43 Starfield `MT` entries name `.agx` tables, which nothing reads (AIP-WALK-001, Q7) | none, and `FURN` `SNAM` is not read (AIP-SEAT-007) | not measured: `parse_navm`'s coverage table (`world.rs`) lists no Starfield plugin | evaluated from the authored start date (Q2) |
+| Starfield | tree | none: `humanoid_walk_kf_path` → `None`, `populate_skyrim_walk_clip` is Skyrim only (`asset_provider/animation.rs`), and the graph path is gated by its data, not the game (`is_havok_graph`, `asset_provider/archetype_idle.rs`): all 43 Starfield `MT` entries name `.agx` tables, which nothing reads (AIP-WALK-001, Q7) | none, and `FURN` `SNAM` is not read (AIP-SEAT-007) | not measured: `parse_navm`'s coverage table (`world/navigation.rs`) lists no Starfield plugin | evaluated from the authored start date (Q2) |
 
 These hand-written tables are replaced by the census code (AIP-DX-003) and
 `pack.ambient` (AIP-DX-001) and regenerated at each phase exit.
@@ -256,8 +257,10 @@ These hand-written tables are replaced by the census code (AIP-DX-003) and
   in-scope game, an actor that a package moves plays a walk source from
   that game's own archives.
 - **AIP-G-005 — Schedules honour every authored constraint.** Each `PSDT`
-  field a game authors (hour, minute, duration, day of week, date, month)
-  is evaluated, or is declined as `unsourced-semantics` with a verify item.
+  field a game authors (hour, minute, duration, day of week, date) is
+  evaluated, or is declined as `unsourced-semantics` with a verify item.
+  The month is the one exception: it is decoded, and the ambient driver
+  does not evaluate it (AIP-SCHED-002, §6 row 15).
 - **AIP-G-006 — Explainable.** For any actor, a console command shows which
   package won, which procedure ran, and why each higher-priority package
   was skipped.
@@ -282,8 +285,12 @@ These hand-written tables are replaced by the census code (AIP-DX-003) and
   from the game's own archives. A game whose archives have no source for a
   pose keeps the posture it has today, and the gap is reported.
 - **AIP-NG-007.** Sandbox's scored multi-activity selection (eat, sleep,
-  idle markers and conversation, weighted by type), unless decision Q6
-  takes it in.
+  idle markers and conversation, weighted by type). Decision Q6 leaves it
+  to a follow-up revision.
+- **AIP-NG-008.** Closing the approximations of §6 rows 6, 11, 12 and 13:
+  Eat consuming food, UseItemAt's `PTDT` item and *Sit Down* flag (beyond
+  AIP-SEAT-006), the authored Ambush behaviours and Patrol's
+  linked-reference route. Each runs as its row describes.
 
 ---
 
@@ -345,11 +352,16 @@ Vanilla `PTDT` type-2 targets in Find packages (uncommitted census, §3):
   Find "Object Type" dropdown order, or `VFSFreesideThugPackage` (FNV's one
   type-28 Find) observed live.
 - **AIP-FIND-004.** A FO3/FNV Find package whose target is an item class
-  (2 Armor, 3 Books, 4 Clothing, 7 Ingredients, 9 Misc, 12 Weapons: Any,
-  16 Keys, 19 All: Combat Wearable, 20 All: Wearable) MUST pick up the
-  nearest matching placed item through `inventory::take_placed_item`, once
-  the item records can classify that class. Each class SHOULD be enabled
-  as soon as its classifier lands.
+  MUST pick up the nearest matching placed item through
+  `inventory::take_placed_item`. A class with no classifier SHOULD be
+  enabled as soon as one lands, and declines until then (AIP-FIND-005).
+  State at HEAD on 2026-12-04 (`PackObjectClass::from_object_type`,
+  `pack.rs`; `systems/find_package.rs`):
+
+  | Item object types | State |
+  |---|---|
+  | 2 Armor, 3 Books, 7 Ingredients, 9 Misc, 12 Weapons: Any, 16 Keys | enabled |
+  | 4 Clothing, 19 All: Combat Wearable, 20 All: Wearable | no classifier; declines `unsupported-object-type` |
 - **AIP-FIND-005.** A Find package with an object type unsupported after
   translation MUST produce a decline line with reason
   `unsupported-object-type` and the raw number. FO3/FNV examples include
@@ -409,9 +421,13 @@ That fit is evidence, not a source, so 21 and 23 stay a verify item
   *Target Location*). Shipped in #6656 (`use_weapon_package.rs`).
 - **AIP-UW-003.** With Hold Fire When Blocked set, an actor MUST NOT fire
   while a movable object blocks the line of fire to its target (GECK), as
-  tested by a physics ray query.
+  tested by a physics ray query. Shipped, at HEAD on 2026-12-04
+  (`systems/script_requests.rs`, `movable_object_blocks_fire`; test
+  `hold_fire_when_blocked_waits_for_a_movable_object_to_clear`).
 - **AIP-UW-004.** With Always Hit set, every shot MUST resolve as a hit on
-  the package target, whatever it strikes first.
+  the package target, whatever it strikes first. Shipped, at HEAD on
+  2026-12-04 (`systems/script_requests.rs`; test
+  `always_hit_lands_on_a_target_out_of_reach`).
 - **AIP-UW-005.** Between volleys, the wait MUST come from the `PKW3` pause
   range, not from the weapon's attack interval (as before #6656). Shipped in #6656
   (`systems/script_requests.rs`). The midpoint of the
@@ -425,8 +441,9 @@ That fit is evidence, not a source, so 21 and 23 stay a verify item
   is 25.0 for the whole clip, against 64.4–65.4 in the standing
   `1hpreloadg.kf` and `2hrreloadd.kf`: a crouch. The clips are named per
   weapon animation class; how the original engine picks among them is not
-  sourced (**Phase 0: verify** before the flag is consumed). The flag is
-  unconsumed until that lands.
+  sourced (**Phase 0: verify** before the flag is consumed, settled by an
+  editor source or by observing the original game with weapons of two
+  animation classes). The flag is unconsumed until that lands.
 - **AIP-UW-007.** A UseWeapon package with no `PTD2` MUST fire along the
   actor's facing direction ("fire weapon in the air in the direction they
   are facing", GECK). Shipped in #6656 (`systems/script_requests.rs`).
@@ -494,48 +511,27 @@ Skyrim+ `BSFurnitureMarker` / `BSFurnitureMarkerNode` positions carry an
 - **AIP-SEAT-002.** Legacy (Oblivion / FO3 / FNV) markers MUST resolve to a
   marker kind from the `furnituremarkerXX` they refer to, through a table
   checked in from a census. Today refs 1–10 resolve to Sleep and every
-  other ref to Sit (`imported_furniture_marker`, `crates/nif/src/import/mod.rs`).
-  The CS documents only "1 - 10 for beds, and 11 - 20 for chairs"
+  other ref to Sit (`imported_furniture_marker`,
+  `crates/nif/src/import/mod.rs`), so an actor can be seated at refs such as
+  19 and 22, which are authored by markers whose names read as wall and
+  standing-work positions (AIP-SEAT-003). The CS documents only "1 - 10 for
+  beds, and 11 - 20 for chairs"
   ([CS: GetFurnitureMarkerID](https://cs.uesp.net/wiki/GetFurnitureMarkerID));
   the GECK page for it is a stub that links back to the CS, and xEdit types
   the FNV `FURN` `MNAM` marker flags as a raw byte array
   (`wbDefinitionsFNV.pas:4769`), so no editor source names the refs above
-  14. What the archives authored, at HEAD on 2026-11-19
-  (`crates/nif/examples/furniture_marker_census.rs`, positions per
-  `position_ref_1`): Oblivion's 75 furniture NIFs use only 1–4 and 11–14;
-  FO3's 106 and FNV's 134 also use 15–23, plus 26 in FNV. The NIFs that
-  author the higher refs:
-
-  | Ref | Authored by (vanilla NIF names) |
-  |---:|---|
-  | 15 | FO3 `stool01`, `dinerstool01`; FNV `nv_blackjacktablegambler` (four positions) |
-  | 16 | `tlpodchair01` (the Tranquility Lounger pod chair), `mq04tranquilitypod01` |
-  | 17 | `floorsitmarker`; FO3 `benchsuburban02clean` |
-  | 18 | `restrainedsitmarker`; FO3 `benchsuburban02clean` |
-  | 19 | `wallmarker`, the Pitt `dlcpittweldingmark*`; FO3 `benchsuburban02clean` |
-  | 20 | `subcouchdirty01`, `childbarmarker` |
-  | 21, 23, 26 | only their own `markers\furnituremarkerNN.nif` (no vanilla furniture NIF uses them) |
-  | 22 | `useclosedwallterminalmarker`, `anvil01`, `warmupnearfire`, `floorworkmarker`, `cookingstove`, `nv_grindingwheel`, `blackboardmarker`, `nv_blackjacktabledealer` |
-
-  Three things follow from the data. Refs 19 and 22 are authored by
-  markers whose names read as wall and standing-work positions, not seats,
-  and v0 resolves every ref above 10 to Sit (`imported_furniture_marker`),
-  so a Sandbox actor can be seated at a terminal, an anvil or a stove
-  (AIP-SEAT-003). The suburban bench authors 17, 18 and 19 for three
-  positions of one piece, so a ref is not a seat *kind* on its own. And no
-  vanilla furniture uses 21, 23 or 26. **Phase 0: verify** what each ref
-  *means*: the names above are evidence, not a source. The table this
-  requirement checks in classifies from the data above only until an
-  editor source or an observation of the original game settles the
-  names.
+  14. **Phase 0: verify** what each ref *means*, settled by an editor source
+  or an observation of the original game; until then the table classifies
+  from the census data only. The census of vanilla refs is recorded in
+  [NPC Spawn → AI Packages §5](../engine/npc-spawn-ai-packages.md#marker-and-clip-evidence).
 - **AIP-SEAT-003.** Sandbox, Eat and UseItemAt MUST NOT seat an actor on a
   `Lean` or `Sleep` marker. Today this holds by kind (`is_sit_marker`
   accepts `Sit` only, `systems/sandbox.rs`); it is breached only through
   a misclassified marker (AIP-SEAT-001, AIP-SEAT-002).
-- **AIP-SEAT-004.** A Sleep package with no bed marker in range MUST behave
-  as decision Q3 sets. Shipped in #6656: the actor idles at its Sleep
-  location and the #5390 sit fallback is retired
-  (`systems/eat_sleep.rs`).
+- **AIP-SEAT-004.** A Sleep package with no bed marker in range MUST idle
+  the actor at its Sleep location and MUST NOT seat it on a sit marker
+  (decision Q3). Shipped in #6656 (`systems/eat_sleep.rs`, test
+  `a_sleeper_with_no_bed_idles_and_never_takes_a_chair`).
 - **AIP-SEAT-005.** A creature MUST NOT be posed with a clip authored for
   another skeleton. Today this holds: creatures never take furniture
   (#5495, test `a_creature_actor_never_takes_furniture`, gate
@@ -599,32 +595,17 @@ Skyrim+ `BSFurnitureMarker` / `BSFurnitureMarkerNode` positions carry an
   the `_male` clip.
 - **AIP-SIT-002.** Skyrim SE seating MUST produce a seated pose from the
   game's own animation data: a furniture-enter HKX clip, or the behaviour
-  graph's furniture state. Built in rev 11: `load_sit_clip` installs the
-  clip below through `asset_provider::load_skyrim_sit_clip` (a one-shot
-  with no accumulation root), a real-data test pins it, and an actor with
-  no `AnimationPlayer` (Skyrim's ambient actors gain one only when
-  something plays on them) is given one on its skeleton, which un-seating
-  removes (`SeatedAnimationRestore::inserted_player`); before this a
-  Skyrim sandboxer stood at its location. Seen live (rev 12):
-  `m42-skyrim-ambient.sh` seats the Bannered Mare's five Sandbox actors at
-  19:00 with the player parked. The live run found one more fault: the
-  seat system put the root at the marker, and a Skyrim marker sits 32-34
-  units above the furniture origin (the seat height), so the pelvis hung
-  that far over the cushion. The root now goes to the furniture's floor
-  for a Sit marker that carries a heading (`seat_world_transform`); the
-  evidence is the clip's own COM height of 39.00 over its root against
-  those 32-34, and how the original engine reads the height is
-  **Phase 0: verify** (nif.xml says only "Offset of furniture marker").
-  The clip is the one Skyrim ships (archive scan at HEAD on 2026-11-19, `Skyrim - Animations.bsa`,
-  `hkx` example `root_travel`):
-  `meshes\actors\character\animations\male\chair_leftenter.hkx`, with `female\`
-  twins and `chair_rightenter`, `chair_frontentervar1` and the child
-  `chair_enterchild*` clips. In the male left-enter clip `NPC COM` drops
-  from 69.08 to 39.00 over 1.77 s, and 39.00 is the seated height of the
-  loop `chair_idlebasevar2.hkx` (38.97), so the clip ends on the pose it
-  hands to. The clip path therefore serves; the behaviour graph's furniture
-  state is not needed. Skyrim LE was not scanned (not under the Steam
-  library).
+  graph's furniture state. Shipped (rev 11, seen live in rev 12 with
+  `m42-skyrim-ambient.sh`): the clip
+  `meshes\actors\character\animations\male\chair_leftenter.hkx`
+  (`asset_provider::load_skyrim_sit_clip`), which also reaches an actor with
+  no `AnimationPlayer` and is removed on un-seating. For a Sit marker that
+  carries a heading, the actor's root goes to the furniture's floor
+  (`seat_world_transform`). How the original engine reads the marker height
+  is **Phase 0: verify** (nif.xml says only "Offset of furniture marker"),
+  settled by observing an original Skyrim sitter against the marker or by an
+  editor source. Skyrim LE was not scanned. The clip evidence is recorded in
+  [NPC Spawn → AI Packages §5](../engine/npc-spawn-ai-packages.md#marker-and-clip-evidence).
 - **AIP-SIT-003.** FO4 and Starfield seating SHOULD drive the actor's
   behaviour graph into its furniture state, through the same path
   `graph_locomotion_system` uses for walking, rather than through a parked
@@ -653,8 +634,8 @@ Skyrim+ `PSDT` day-of-week byte uses the same enum as FO3/FNV, 0 Sunday …
 `wbDefinitionsCommon.pas:8007-8025`).
 
 - **AIP-SCHED-001.** On Skyrim, FO4 and Starfield, the `PSDT` day of week
-  MUST be tested against the game calendar once decision Q2 fixes the
-  weekday of a new game's first day. Shipped in #6658: `package_weekday`
+  MUST be tested against the game calendar, whose first weekday
+  AIP-SCHED-004 sets (decision Q2). Shipped in #6658: `package_weekday`
   reads the calendar's origin (`crates/scripting/src/globals.rs`).
 - **AIP-SCHED-002.** The `PSDT` month byte MUST be decoded into
   `PackSchedule` as one canonical value (a month 0–11, a season 12–15, or
@@ -771,40 +752,20 @@ script-package slot also reads Must Complete and Must Reach Location
   [NAVM Pathfinding §9](../engine/navmesh-pathfinding.md#9-rollout) item 5
   names it as a prerequisite and disclaims it. This PRD depends on it and
   does not build it; Phase 0 files it as an issue.
-- **AIP-WALK-003.** An Oblivion actor's walk legs MUST follow decision Q5:
-  walk round walls over the cell's `PGRD`. Shipped on 2026-11-18 and
-  2026-11-19 (`0580afe57`, then rev 8): `systems/pathgrid_path.rs` runs A\*
-  over one cell's grid, snapping start and goal to a point within 256
-  units. A walk starts straight and takes the grid once the controller has
-  held it for 1.5 s (`GridWalk`, carried on `NavPath.grid`), so Travel,
-  Follow, Escort, Guard, Wander, Patrol and the `cached_walk_step` movers
-  (Eat, Sleep, Find, force-greet, random conversation) all route over it.
-  Observable: the tests `a_traveler_blocked_by_a_wall_takes_the_pathgrid_and_arrives`
+- **AIP-WALK-003.** An Oblivion walking mover whose straight walk has been
+  held for 1.5 s MUST route over its cell's `PGRD` when both start and goal
+  snap onto that grid (decision Q5; the design, including what "held" means,
+  is [NAVM Pathfinding §11](../engine/navmesh-pathfinding.md#11-oblivion-pathgrids-pgrd)).
+  Shipped on 2026-11-18 and 2026-11-19 (`0580afe57`, then rev 8;
+  `systems/pathgrid_path.rs`). The `PGRI` inter-cell links are out of the
+  requirement, as decided. Observable: the tests
+  `a_traveler_blocked_by_a_wall_takes_the_pathgrid_and_arrives`
   (`travel.rs`), `a_guard_blocked_on_its_way_back_takes_the_pathgrid`,
   `a_follower_blocked_by_a_wall_takes_the_pathgrid`,
-  `a_wander_leg_blocked_by_a_wall_takes_the_pathgrid_before_it_re_picks` and
-  `a_cached_walk_step_blocked_by_a_wall_takes_the_pathgrid`, and
-  `a_traveler_with_a_clear_straight_walk_never_takes_the_pathgrid`. Not
-  covered by a system test: Escort, which shares Follow's and Guard's
-  pattern. Found live in rev 12 and fixed in rev 13: two faults in the
-  character-controller step (`step_toward_detailed`), not in the grid. In
-  `TempleMothCatacombs02` the priest's Find walks 3,200 units to a
-  container; the grid took over at 1.5 s with a 37-waypoint route, and the
-  actor still stood at the foot of a 47-degree ramp (limit 50) and gave the
-  target up. (1) The support correction asks the capsule to settle on its
-  contact band, which is a descent once the slope has lifted it, and into
-  the upslope the downward part cancelled the climb; a step with no
-  horizontal headway is now repeated without it
-  (`an_npc_walks_up_a_ramp_below_the_slope_limit`). (2) The ledge fallback
-  ray started 256 units over the feet, and under a low ceiling one airborne
-  tick set the actor down on the roof (595 to 916); it now starts at the
-  capsule's centre (`an_airborne_npc_is_not_set_down_on_the_roof_over_its_head`).
-  At rev 13 the priest walked 1,600 units in 30 s and stopped at a closed
-  door. At HEAD on 2026-11-24 (`f683f374f`), `door_activation_verdicts`
-  handles actor activation under the Door Runtime rules. Package-driven
-  passage still needs AIP-DOOR-002. Out of the requirement as decided: the `PGRI` inter-cell links,
-  whose mapping onto the `0xFFFF` edge sentinel the record's own doc calls
-  unresolved (`crates/plugin/src/esm/records/pathgrid.rs`).
+  `a_wander_leg_blocked_by_a_wall_takes_the_pathgrid_before_it_re_picks`,
+  `a_cached_walk_step_blocked_by_a_wall_takes_the_pathgrid` and
+  `a_traveler_with_a_clear_straight_walk_never_takes_the_pathgrid`. No
+  system test covers Escort, which shares Follow's and Guard's pattern.
 - **AIP-WALK-004.** The walk-source lookup MUST stay at the asset boundary
   (`anim_clips.rs`, `asset_provider/`). The walk-animation systems
   (`npc_walk_animation_system`, `graph_locomotion_system`) MUST NOT read the
@@ -835,7 +796,8 @@ AIP-DX-006 builds on that query rather than copying it.
   UseWeapon, procedure 11 and tree leaves log their decline reason
   (`ai_package.rs`; `ai_package/tree.rs`).
 - **AIP-DX-003.** The counts behind this PRD's tables MUST come from
-  checked-in code, not from scripts. At HEAD on 2026-11-18 two pieces exist:
+  checked-in code, not from scripts, and the census MUST print each authored
+  procedure's §3 class per master. At HEAD on 2026-11-18 two pieces exist:
   `crates/plugin/tests/package_schedule_census.rs` (the `PSDT` field counts
   of §5.6) and the `real_*_esm_package_install_counts` tests (AIP-DX-004).
   The legacy furniture-marker counts of AIP-SEAT-002 have one too
@@ -870,10 +832,14 @@ open under AIP-DOOR-002.
 
 - The [Door Runtime design's Phase 1 status](../engine/door-runtime.md#5-phase-1-status-7059)
   tracks delivery of the AIP-DOOR-001 dependency.
-- The character controller reports a blocked step but not what blocked it:
+- The character controller's result does not name what blocked a step:
   `CharacterMoveResult` carries `translation`, `grounded` and
-  `is_sliding_down_slope` (`crates/physics/src/world/queries.rs`), although
-  rapier's `move_shape` callback names every collider it hit. AIP-DOOR-002 is unblocked for sequence doors.
+  `is_sliding_down_slope`. The sweep's hits are observable:
+  `PhysicsWorld::move_character_observing` reports each hit's collider as a
+  `CharacterSweepHit` (`crates/physics/src/world/queries.rs`, since
+  `3f5223823`; at HEAD on 2026-12-04). Only the input replay trace consumes
+  it, and no locomotion system does. AIP-DOOR-002 is unblocked for sequence
+  doors.
 - Census (uncommitted; `Locked` is the reference's `XLOC`): in-cell doors
   are `DOOR` placements with no teleport, over each master's interior cells.
 
@@ -907,12 +873,13 @@ these sources: **Phase 0: verify** (AIP-DOOR-005).
   DRT-STATE-001, DRT-ACT-001 and DRT-ACT-003, and DRT-MOVE-001, DRT-MOVE-002
   and DRT-MOVE-004. The AI gate in §7.2 checks that a package actor can cross
   a door it activated through that contract.
-- **AIP-DOOR-002.** The character controller's blocked step MUST report the
-  collider that blocked it (`CharacterMoveResult`), and a walking mover
-  whose blocker is a closed, unlocked in-cell door within arm's reach
-  (decided by the door's size and distance, not by a navmesh flag) MUST
-  raise one `ActivateEvent` on it with the actor as activator and resume
-  the walk once the door is open, at most once per door per blocked leg.
+- **AIP-DOOR-002.** A walking mover MUST identify the collider that blocked
+  its step from the movement sweep's hits (`move_character_observing`).
+  When that collider is a closed, unlocked in-cell door within arm's reach
+  (decided by the door's size and distance, not by a navmesh flag), the
+  mover MUST raise one `ActivateEvent` on it with the actor as activator
+  and resume the walk once the door is open, at most once per door per
+  blocked leg.
   Observable: a test in `systems::locomotion` with a door across the
   route, plus the openable-door smoke case in §7.2.
 - **AIP-DOOR-003.** A mover MUST keep the give-up path (`cannot reach`)
@@ -959,15 +926,18 @@ kept for the format.
 | 3 | Legacy evaluation of a condition outside ByroRedux's catalog is **Phase 0: verify** when required for parity. Observe the specific function in an original-game fixture with both true and false inputs. | Lists with an uncatalogued function pass (fail-open), except for procedures that take control of the actor (#5376 rule) | — | An unevaluated condition can let a package win. AIP-DX-001 exposes the modelled status. |
 | 4 | Accompany paths to the target's destination ([GECK: Accompany Package](https://geck.uesp.net/wiki/Accompany_Package)) | Follow's trailing runtime | — | The looser formation is not reproduced. §3.1 class A |
 | 5 | Volley size and pause are random in [min, max] (GECK: Use Weapon Package) | The midpoint (AIP-UW-005) | — | Volleys are identical every time; tests and saves are deterministic |
-| 6 | Eat consumes food ([GECK: Eat Package](https://geck.uesp.net/wiki/Eat_Package)) | Walk and sit only | — | Food stocks never deplete. Not addressed in this PRD |
+| 6 | Eat consumes food ([GECK: Eat Package](https://geck.uesp.net/wiki/Eat_Package)) | Walk and sit only | — | Food stocks never deplete. AIP-NG-008 |
 | 7 | Sleep is in a bed ([GECK: Sleep Package](https://geck.uesp.net/wiki/Sleep_Package)) | The sit pose, parked at the bed's marker (the v0 approximation in the `systems/eat_sleep.rs` module doc). With no bed in range the actor idles at its Sleep location; the #5390 sit fallback is retired | — | Sleepers sit on their beds, and stand where no bed is in range. AIP-SEAT-004, decision Q3 |
 | 8 | A zero-length schedule window's behaviour is not documented | Never selected (#3352) | — | The FNV packages `PackSchedule::active_at` lists never run. AIP-SCHED-003 |
 | 9 | **Phase 0: verify** whether creatures use furniture. Two vanilla creature directories ship a chair-enter clip (AIP-SEAT-005), so the original data supports it for them | Never seated (#5495) | — | Those creatures stay standing where the original data would seat them. AIP-SEAT-005 |
 | 10 | A navmesh "tells an actor where it can walk" ([GECK: Bethsoft Tutorial Navmesh](https://geck.uesp.net/wiki/Bethsoft_Tutorial_Navmesh)) | Cross-tile joins by exact vertex match; the rest is straight-line ([NAVM Pathfinding §9](../engine/navmesh-pathfinding.md#9-rollout)) | — | Some walks hit walls across unjoined tiles. Owned by the navmesh design |
-| 11 | UseItemAt uses its `PTDT` item: furniture or an activator is sat in or used, an inventory item plays its animation, and *Sit Down* seats the actor in any chair in the radius ([GECK: Use Item At Package](https://geck.uesp.net/wiki/Use_Item_At_Package)) | Eat's walk-and-sit; the `PTDT` item and the *Sit Down* flag are not read | — | An actor sits where the original would use an activator or stand. AIP-SEAT-006 covers only the inventory-item idle; the rest is not addressed in this PRD |
-| 12 | The ambusher waits at its Wait Location, wanders within its radius, hides if *Hide while ambushing* is set, and detects better inside the ambush location ([GECK: Ambush Package](https://geck.uesp.net/wiki/Ambush_Package)). Oblivion's Ambush waits at its Location for the target to enter the radius, then activates it ([CS: Ambush Package](https://cs.uesp.net/wiki/Ambush_Package)) | Guard's hold at the wait location, with hostility gated to the `PLD2` zone. Oblivion authors no `PLD2`, so its ambushers fight by the ordinary hostility rules | — | Ambushers stand in the open, and Oblivion's never wait for their target. Not addressed in this PRD |
-| 13 | Patrol walks the route of linked references from its starting location ([GECK: Patrol Package](https://geck.uesp.net/wiki/Patrol_Package)) | Wander's random walk in the `PLDT` radius. The `XLKR` links are decoded but not followed | — | Patrols wander instead of walking their routes. Not addressed in this PRD |
+| 11 | UseItemAt uses its `PTDT` item: furniture or an activator is sat in or used, an inventory item plays its animation, and *Sit Down* seats the actor in any chair in the radius ([GECK: Use Item At Package](https://geck.uesp.net/wiki/Use_Item_At_Package)) | Eat's walk-and-sit; the `PTDT` item and the *Sit Down* flag are not read | — | An actor sits where the original would use an activator or stand. AIP-SEAT-006 covers only the inventory-item idle; the rest is AIP-NG-008 |
+| 12 | The ambusher waits at its Wait Location, wanders within its radius, hides if *Hide while ambushing* is set, and detects better inside the ambush location ([GECK: Ambush Package](https://geck.uesp.net/wiki/Ambush_Package)). Oblivion's Ambush waits at its Location for the target to enter the radius, then activates it ([CS: Ambush Package](https://cs.uesp.net/wiki/Ambush_Package)) | Guard's hold at the wait location, with hostility gated to the `PLD2` zone. Oblivion authors no `PLD2`, so its ambushers fight by the ordinary hostility rules | — | Ambushers stand in the open, and Oblivion's never wait for their target. AIP-NG-008 |
+| 13 | Patrol walks the route of linked references from its starting location ([GECK: Patrol Package](https://geck.uesp.net/wiki/Patrol_Package)) | Wander's random walk in the `PLDT` radius. The `XLKR` links are decoded but not followed | — | Patrols wander instead of walking their routes. AIP-NG-008 |
 | 14 | A weapon-class package names a class, not a weapon; which weapon of the class the actor draws is not documented (GECK: Use Weapon Package, "Choose a specific weapon or weapon type") | The equipped weapon if it is of the class, else the first inventory weapon of the class | — | An actor may draw a different weapon than the original. AIP-UW-008 |
+| 15 | `PSDT` authors a month or a season (xEdit `wbPackageScheduleMonthEnum`, `Core/wbDefinitionsCommon.pas`) | Decoded; the ambient driver passes no month to the schedule test (`npc_spawn/ai_package.rs`) | — | A package that authors one runs all year. No vanilla master does, so only mod content can. AIP-SCHED-002 |
+| 16 | A Continue if PC near package "will not terminate … so long as the PC is nearby" ([GECK: Packages](https://geck.uesp.net/wiki/Category:Packages)) | "Nearby" is the actor's cell | — | The package drops when the player steps just across a cell boundary, and holds for a player at the far end of a large cell. AIP-FLG-003 |
+| 17 | Whether an actor closes an in-cell door behind it is not documented in the sources of §5.11 | The mover will leave it open (passage not built yet) | — | Doors a package actor opens stay open. AIP-DOOR-005 |
 
 ---
 
@@ -984,7 +954,7 @@ FNV leads as the engine's reference title.
 | Oblivion | yes | Wave 3. Tier 3. Same flat shape, so the ambient driver already runs it. Its remainder is door passage (AIP-DOOR-002…006); sit-enter (AIP-SIT-001), the object-type enum (#6662) and `PGRD` pathing (AIP-WALK-003) shipped, and CastMagic is declined (AIP-CAST-004) |
 | Fallout 3 | yes | Wave 1. Shares FNV's procedures and runtime |
 | Fallout: New Vegas | yes | Wave 1. Reference title. Has the live gates `m42-package-procedures.sh` and `m42-eat-sleep.sh` |
-| Skyrim (LE / SE / AE) | yes | Wave 2. Tree shape (AIP-TREE), sit (AIP-SIT-002), weekday (AIP-SCHED-001). LE shares SE's records and is counted with it |
+| Skyrim (LE / SE / AE) | yes | Wave 2. Tree shape (AIP-TREE), sit (AIP-SIT-002), weekday (AIP-SCHED-001). LE is counted with SE. **Phase 0: verify** that LE and SE author the same `PACK` records, by running the AIP-DX-003 census on the LE `Skyrim.esm`; until then the counts are SE's |
 | Fallout 4 | yes | Wave 2. The same tree driver. Walking already works through the behaviour graph. Pathing waits on the `NVNM` decode (AIP-WALK-002) |
 | Fallout 76 | no | Tier 3, parse only: no cell loads with actors to run packages on ([game-compatibility.md](../engine/game-compatibility.md#per-game-support-detail)). Revisit when FO76 cells load |
 | Starfield | yes | Wave 3. Tier 2 walkable interior. Needs a walk source (AIP-WALK-001) and the tree driver |
@@ -1001,13 +971,13 @@ an acceptance pass.
 | Scenario | Driven by | Data | Passes when |
 |---|---|---|---|
 | Existing FNV gates | `docs/smoke-tests/m42-package-procedures.sh`, `docs/smoke-tests/m42-eat-sleep.sh` | FNV | Both still pass after every phase |
-| Find furniture / flora / actors | new `cargo test -p byroredux --bin byroredux` cases in `systems::find_package` (`a_furniture_find_seats_the_actor`, `a_flora_find_activates_it`, `an_actor_class_find_picks_the_nearest_actor`) | none (fixtures) | Each asserts `Seated`, an `ActivateEvent`, or the chosen target |
-| UseWeapon place and target location | new tests in `systems::use_weapon_package` (`the_volley_waits_for_the_place_to_stand`, `the_volley_waits_for_the_target_location`, `a_blocked_shot_holds_fire`) | none | No `UseWeaponPackageStarted` before arrival or entry, and no shot while blocked |
+| Find furniture / flora / actors | `cargo test -p byroredux --bin byroredux` cases in `systems::find_package` (`a_furniture_search_leaves_the_actor_seated_on_a_marker_of_the_nearest_piece`, `a_flora_search_activates_the_nearest_flora`, `an_actor_class_search_picks_the_nearest_actor_of_that_class`) | none (fixtures) | Each asserts `Seated`, an `ActivateEvent`, or the chosen target |
+| UseWeapon place, target location and blocked shot | tests in `systems::use_weapon_package` (`the_volley_waits_for_the_place_to_stand`, `the_volley_waits_for_the_target_location`) and `systems::script_requests` (`hold_fire_when_blocked_waits_for_a_movable_object_to_clear`) | none | No `UseWeaponPackageStarted` before arrival or entry, and no shot while blocked |
 | UseWeapon live | `m42-package-procedures.sh` gains a leg: a placed package with a `PLDT` (chosen in Phase 0 by the census) | FNV | `byro-dbg` `entities(UseWeaponPackageStarted)` lists the actor only after it is inside the location radius |
-| Lean marker | new test beside `resolves_kind_from_animation_type_at_the_boundary` (`attach.rs`), whose 3 → `Lean` assertion changes with it | none | `AnimationType` 4 resolves to `Lean`, 3 to the `Sit` default |
+| Lean marker | `resolves_kind_from_animation_type_at_the_boundary` (`attach.rs`) | none | `AnimationType` 4 resolves to `Lean`, 3 to the `Sit` default |
 | FO4 furniture positions | new test in `crates/plugin` (AIP-SEAT-007) on a `FURN` fixture transcribed from `Fallout4.esm` | none (fixture) | The decoded markers carry the fixture's offsets, Rotation Z and keywords |
 | Decline reporting | `--bench-hold` on FNV `ULKitchen`, then `byro-dbg` `pack.ambient` with no argument | FNV | Every actor prints a winner or a decline reason; none prints an empty result |
-| Census | `cargo test -p byroredux-plugin --test package_schedule_census -- --ignored` and the `real_*_esm_package_install_counts` tests (AIP-DX-003, -004) | Oblivion, FO3, FNV, Skyrim SE, FO4, Starfield masters | Every procedure with authored packages maps to a §3 class; no "unknown" row |
+| Census | `cargo test -p byroredux-plugin --test package_schedule_census -- --ignored` and `cargo test -p byroredux --bin byroredux package_install_counts -- --ignored --nocapture` (AIP-DX-003, -004) | Oblivion, FO3, FNV, Skyrim SE, FO4, Starfield masters | Every resolved referenced package is counted as installing or declining, every decline carries a `declines:` reason, and the schedule census finds a weekday origin wherever a package constrains the day. Once the AIP-DX-003 census tool lands, every procedure with authored packages also prints a §3 class, with no "unknown" row |
 | Skyrim tree | Run `real_skyrim_esm_ambient_packages_now_resolve_for_previously_blind_npcs` and the AIP-DX-004 Skyrim census with `--ignored --nocapture` | Skyrim SE | The existing NPC resolution test passes. The extended census identifies selected or declined leaves for each resolved package, accounts for unresolved references and emits no skip line. |
 | Skyrim sit live | `docs/smoke-tests/m42-skyrim-ambient.sh` (rev 12): `--bench-hold` into `WhiterunBanneredMare`, `time.set 19` | Skyrim SE | `entities(Seated)` is non-empty, the clip is installed and the patron's player is parked on its last frame. Passes |
 | Oblivion seating | `docs/smoke-tests/m42-oblivion-packages.sh`: Bravil castle dinner at 21:00 | Oblivion | An Eat actor is `Seated` on `chair_leftenter.kf` |
@@ -1015,14 +985,16 @@ an acceptance pass.
 | Oblivion Find through an openable door | Extend `m42-oblivion-packages.sh` with a `TempleMothCatacombs02` case. Use a locally authored test override that clears the lock on `00094D23` and leaves the door closed at boot. | Oblivion and local test override | The priest activates the door as the package mover, crosses it and emits a container `ActivateEvent` (AIP-DOOR-002) |
 | Oblivion Find at a locked door | Extend the same smoke script with the vanilla `TempleMothCatacombs02` case, loaded without the test override | Oblivion | The priest's Find selects a container and reaches the door. The door stays closed and the route reports `cannot reach` (AIP-DOOR-003) |
 | Starfield archive-backed walk | `--bench-hold` in Cydonia, query the package actor with `byro-dbg` as it moves (AIP-WALK-001, AIP-DX-005) | Local Starfield install and animation archives | The actor moves with a resolved Starfield archive animation source. Two playback samples show its animation time advancing. |
-| Schedules | new tests in `crates/plugin` / `npc_spawn::ai_package` (`a_skyrim_weekday_package_selects_on_its_day`, `psdt_month_gates_the_schedule`, `a_v122_month_zero_is_any`) | none | A day- or month-constrained package wins only on its day or month; a stored 0 on a version-122 record is "any" |
+| Schedules | `byroredux-plugin` tests `psdt_day_of_week_gates_the_schedule`, `psdt_month_gates_the_schedule`, `a_v122_month_zero_is_any` (`pack.rs`) and `skyrim_starts_on_morndas_on_the_launch_master_and_sundas_after` (`calendar.rs`) | none | A day-constrained schedule opens only on its day; `PackSchedule` refuses a month-constrained package outside the month it is given (the driver gives none, §6 row 15); a stored 0 on a version-122 record is "any" |
 
 ---
 
 ## 8. Metrics
 
-The numbers live in ROADMAP's [M42 row](../../ROADMAP.md#tier-7--deep-gameplay-systems)
-(one home). This section defines what is counted.
+ROADMAP's [M42 row](../../ROADMAP.md#tier-7--deep-gameplay-systems) is the one
+home for these numbers. At HEAD on 2026-12-04 it publishes install counts and
+decline notes; procedure coverage and seat rate are not published yet. This
+section defines what is counted.
 
 The AIP-DX-004 corpus is the set of distinct `PKID` FormIDs referenced by
 vanilla `NPC_` and `CREA` records in each measured master. Report unresolved
@@ -1038,6 +1010,14 @@ the measured install rate can be repeated.
 | Install rate | Distinct referenced FormIDs that install in the AIP-DX-004 test context ÷ all distinct referenced FormIDs in the corpus | per game |
 | Decline breakdown | Distinct declined FormIDs with each canonical reason ÷ all distinct referenced FormIDs in the corpus. Count a FormID once per reason. | per game, per reason |
 | Seat rate | Actors whose winning package is a seat procedure and who have a free marker in range that end up `Seated` ÷ all such actors, in the acceptance cells | per acceptance cell |
+
+The seat rate's acceptance cells are those whose live gates seat an actor:
+Skyrim `WhiterunBanneredMare` (`m42-skyrim-ambient.sh`), the Oblivion Bravil
+castle dinner (`m42-oblivion-packages.sh`) and FNV Vault 3's throne leg
+(`m42-package-procedures.sh`). No command computes the ratio at HEAD:
+`pack.ambient` lists winners and `byro-dbg` `entities(Seated)` lists seated
+actors, but neither reports whether a free marker was in range. The metric is
+published once a command reports that.
 
 ---
 
@@ -1059,9 +1039,10 @@ Exit: every verify item is closed or tracked by an issue. Every §10
 decision carries **Decided**. Every census table names its checked-in tool
 or is marked **Phase 0: confirm**. The package-passage design is linked.
 
-**Open at HEAD (2026-11-24, `f683f374f`).** The AIP-DX-003 census tool and
-the package-passage design are pending. The #6655 verify items still need
-their recorded evidence or a tracking issue.
+**Open at HEAD (2026-12-04, `885151a5f`).** The AIP-DX-003 census tool, the
+package-passage design and the FO4 `NVNM` decode issue are pending. The open
+verify items are tracked by #6655, whose acceptance criteria name the rows
+that predate revision 18 and cover later ones by their catch-all item.
 
 | Verify item | Requirement | What settles it |
 |---|---|---|
@@ -1070,9 +1051,14 @@ their recorded evidence or a tracking issue.
 | Actors: Any is 28 or 29 | AIP-FIND-003 | the GECK Find "Object Type" dropdown order, or `VFSFreesideThugPackage` observed live |
 | The 21 and 23 weapon-class labels, and whether Hand to Hand counts as melee | AIP-UW-009 | the GECK Use Weapon "Weapon type" dropdown, or one 21, one 23 and `FortLegionarySparringPackage` (22) observed live |
 | A crouched reload pose exists | AIP-UW-006 | closed 2026-11-19: `sneak<class>reload<letter>.kf` (AIP-UW-006) |
+| How the original picks a crouched reload clip per weapon class | AIP-UW-006 | an editor source, or the original game observed with weapons of two animation classes |
 | CastMagic target for a self-range spell or a non-reference location | AIP-CAST-001 | closed by withdrawal, rev 6 (§9, "Measured, found in Phase 4") |
-| Legacy marker refs above 20 | AIP-SEAT-002 | census done 2026-11-19 (the table in AIP-SEAT-002); what the refs *mean* stays open, no editor source names them |
+| Legacy marker refs above 14 | AIP-SEAT-002 | census done 2026-11-19 ([design §5](../engine/npc-spawn-ai-packages.md#marker-and-clip-evidence)); what the refs *mean* stays open, no editor source names them |
 | A creature furniture-enter clip exists | AIP-SEAT-005 | closed 2026-11-19: FO3 / FNV `hillfolk2and3` and `alien` directories |
+| Creatures use furniture in the original | §6 row 9 | an editor page, or a creature with one of those clips observed in the original game |
+| How the original reads a furniture marker's height | AIP-SIT-002 | an original Skyrim sitter observed against its marker, or an editor source |
+| In-cell door behaviour: locked door, owner / faction / key rules, closing behind, swing wait, locked door on a route | AIP-DOOR-005 | a CS / GECK / CK or UESP page, or an observation of the original game |
+| LE and SE author the same `PACK` records | §7.1 | the AIP-DX-003 census run on the LE `Skyrim.esm` |
 | The Oblivion sit-enter KF | AIP-SIT-001 | closed 2026-11-19: `chair_leftenter.kf`; wired in rev 10 |
 | Skyrim's chair-entry source (HKX clip or graph state) | AIP-SIT-002 | closed 2026-11-19: the `chair_leftenter.hkx` clip; wired in rev 11 |
 | What a zero-duration window does | AIP-SCHED-003 | one of the Travel packages `PackSchedule::active_at` names, observed live |
@@ -1114,11 +1100,11 @@ AIP-CAST-001 and -002 were withdrawn in rev 6. Exit: the §7.2 Oblivion
 seating, chair fixture and both door cases pass, and Oblivion's procedure
 coverage is published in M42.
 
-**Open at HEAD (2026-11-24, `f683f374f`, #6662).** Package-driven door
-passage still needs a blocker in `CharacterMoveResult` and the two-case
-gate in §7.2. The existing script reports only partial Find success on
-the vanilla route, and `STRICT_FIND=1` requires container activation on
-that same route.
+**Open at HEAD (2026-12-04, `885151a5f`, #6662).** Package-driven door
+passage still needs locomotion to read the blocking collider from the sweep
+hits (AIP-DOOR-002), and the two-case gate in §7.2. The existing script
+reports only partial Find success on the vanilla route, and `STRICT_FIND=1`
+requires container activation on that same route.
 
 **Measured, found in Phase 4 (2026-11-09, `Oblivion.esm`).** The five vanilla CastMagic packages do not carry a
 spell in `PTDT`. Three author a `PTDT` of type 0 (Specific Reference) naming an actor or marker
@@ -1297,6 +1283,7 @@ option.
 | Package state across tile eviction | [stream-boundary-state-continuity.md](../engine/stream-boundary-state-continuity.md) |
 | Conditions, caster runtime, ObScript package commands | [scripting.md](../engine/scripting.md) |
 | In-cell door activation and collision contract for package movers | [door-runtime.md](../engine/door-runtime.md) |
+| The door requirements AIP-DOOR-001 builds on (decision Q8) | [Door Runtime PRD](door-runtime.md) |
 | Per-game engine tiers | [game-compatibility.md](../engine/game-compatibility.md#per-game-support-detail) |
 | The live gates and how to run them | [docs/smoke-tests/README.md](../smoke-tests/README.md) |
 | Live milestone state and the published numbers | [ROADMAP.md](../../ROADMAP.md#tier-7--deep-gameplay-systems) |
@@ -1324,3 +1311,4 @@ option.
 | 15 | 2026-11-19 | Door Runtime PRD drafted (`door-runtime.md`, prefix `DRT`): AIP-DOOR-001 and -004 now cite it; decision Q8 links it | claude: revise |
 | 16 | 2026-11-22 | Review round 4 folded in: §5.11's door block restated against the Door Runtime design's Phase 1 status (AIP-DOOR-001 mostly delivered; the snap and the collision test are not, and AIP-DOOR-002 is unblocked for sequence doors); sit-enter on Oblivion and Skyrim SE recorded in §1, §3.1, §3.3 and §7.1; §3 re-checked at HEAD by symbol, and the `.rs` line numbers outside §12 replaced by files and symbols; §1 and §3.1's Find rows name the three FO3/FNV object types still without a class; AIP-FLG-002 gains the no-Done-state hold, the higher-priority yield and EvaluatePackage's release (GECK); new AIP-SEAT-008, the package location anchor (Near Editor Location, GECK Standard Location); §9 names what keeps Phases 0, 1, 3, 4 and 5 open; the status line trimmed and the Tracking line on one line, with the Door Runtime dependency | claude: revise |
 | 17 | 2026-11-24 | Review round 5 folded in: Oblivion target values and door gates, HEAD census and door claims, Skyrim weekday provenance, design ownership, tree classes and decline taxonomy, AIP-FIND-008, acceptance metrics, and phase exits | codex: revise |
+| 18 | 2026-12-04 | Review round 6 folded in: stale HEAD claims (Patrol doc, Lean test, sweep hits, navmesh table path, UW-003/-004 status), LE record claim as a verify item, §7.2 test names and census pass rule, month exception (AIP-G-005, §6 row 15), decision-deferred requirements stated outright, unpublished metrics and seat-rate cells, Phase 0 verify rows, §6 pointers (new AIP-NG-008, rows 15-17), document map; AIP-SEAT-002 and -SIT-002 evidence moved to NPC Spawn → AI Packages §5, AIP-WALK-003 history left to rows 12-13 | claude: revise |

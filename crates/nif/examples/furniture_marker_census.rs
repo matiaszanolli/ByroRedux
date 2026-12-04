@@ -1,7 +1,7 @@
 //! Census of the legacy (Oblivion / FO3 / FNV) `BSFurnitureMarker` position refs in one
 //! mesh archive: how many positions author each `position_ref_1` (the number of the
 //! `furnituremarkerXX.nif` a position refers to), and, for the numbers above 14, which
-//! NIFs author them. The source of the table in PRD `ai-packages-completion` AIP-SEAT-002.
+//! NIFs author them. The source of the table in `docs/engine/npc-spawn-ai-packages.md` §5.
 //!
 //! ```text
 //! cargo run --release -p byroredux-nif --example furniture_marker_census -- <meshes.bsa>

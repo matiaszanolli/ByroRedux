@@ -245,6 +245,47 @@ found only ~12% of vanilla FNV `NearReference`-type packages resolve to
 anything spawnable, so FormID-based center resolution isn't planned as
 a near-term follow-up.
 
+### Marker and clip evidence
+
+The data behind the [AI Packages Completion PRD](../prd/ai-packages-completion.md)'s
+AIP-SEAT-002 and AIP-SIT-002.
+
+**Legacy marker refs** (`crates/nif/examples/furniture_marker_census.rs`,
+positions per `position_ref_1`, 2026-11-19). Oblivion's 75 furniture NIFs use
+only 1–4 and 11–14; FO3's 106 and FNV's 134 also use 15–23, plus 26 in FNV.
+The NIFs that author the higher refs:
+
+| Ref | Authored by (vanilla NIF names) |
+|---:|---|
+| 15 | FO3 `stool01`, `dinerstool01`; FNV `nv_blackjacktablegambler` (four positions) |
+| 16 | `tlpodchair01` (the Tranquility Lounger pod chair), `mq04tranquilitypod01` |
+| 17 | `floorsitmarker`; FO3 `benchsuburban02clean` |
+| 18 | `restrainedsitmarker`; FO3 `benchsuburban02clean` |
+| 19 | `wallmarker`, the Pitt `dlcpittweldingmark*`; FO3 `benchsuburban02clean` |
+| 20 | `subcouchdirty01`, `childbarmarker` |
+| 21, 23, 26 | only their own `markers\furnituremarkerNN.nif` (no vanilla furniture NIF uses them) |
+| 22 | `useclosedwallterminalmarker`, `anvil01`, `warmupnearfire`, `floorworkmarker`, `cookingstove`, `nv_grindingwheel`, `blackboardmarker`, `nv_blackjacktabledealer` |
+
+Refs 19 and 22 are authored by markers whose names read as wall and
+standing-work positions, not seats, while every ref above 10 resolves to Sit,
+so a Sandbox actor can be seated at a terminal, an anvil or a stove. The
+suburban bench authors 17, 18 and 19 for three positions of one piece, so a
+ref is not a seat *kind* on its own. The names are evidence, not a source for
+what a ref means.
+
+**Skyrim sit-enter clip** (archive scan of `Skyrim - Animations.bsa`,
+2026-11-19, the `hkx` crate's `root_travel` example). SE ships
+`meshes\actors\character\animations\male\chair_leftenter.hkx`, with
+`female\` twins, `chair_rightenter`, `chair_frontentervar1` and the child
+`chair_enterchild*` clips. In the male left-enter clip `NPC COM` drops from
+69.08 to 39.00 over 1.77 s, and 39.00 is the seated height of the loop
+`chair_idlebasevar2.hkx` (38.97), so the clip ends on the pose it hands to and
+the behaviour graph's furniture state is not needed. A Skyrim sit marker sits
+32-34 units above the furniture origin (the seat height). Putting the root on
+the marker hung the pelvis that far over the cushion, so the root goes to the
+furniture's floor for a Sit marker that carries a heading
+(`seat_world_transform`).
+
 ## 6. Wander locomotion (M42.3)
 
 The first non-Sandbox procedure runtime, and the first NPC locomotion
