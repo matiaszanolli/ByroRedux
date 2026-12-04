@@ -496,8 +496,7 @@ BYROREDUX_STARFIELD_DATA  .../Starfield/Data
   and data model — the opcode table transcribed in Champollion's exact
   order and metadata-checked by test; its decompiler output idioms (the
   `== 1 as Bool` cast, the bare `Return` fragment terminator) guided the
-  fragment-lowering rules in `crates/scripting`, and the R5 fidelity tests
-  validate against Champollion-decompiled reference fixtures. LGPL-3,
+  fragment-lowering rules in `crates/scripting`. LGPL-3,
   Copyright (c) 2022 Nikita Lita.
 - [**The Fallout Wiki (Nukapedia)**](https://fallout.fandom.com) — the
   community's encyclopedia of Fallout game mechanics. ByroRedux's character

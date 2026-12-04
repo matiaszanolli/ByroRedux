@@ -26,7 +26,7 @@ report's conclusions.
 
 | Reference | Status |
 |---|---|
-| Gamebryo 2.3 source (`/media/matias/Respaldo 2TB/…/Gamebryo_2.3/`) | **UNMOUNTED** — `ls` returns "No such file or directory". Not consulted. Where a legacy-semantics question arose it was settled against the mounted alternatives below, and that substitution is stated at the finding. |
+| Gamebryo 2.3 source (`[local source path redacted]`) | **UNMOUNTED** — `ls` returns "No such file or directory". Not consulted. Where a legacy-semantics question arose it was settled against the mounted alternatives below, and that substitution is stated at the finding. |
 | `/mnt/data/src/reference/gamebryo-v32/Include/NiTexturingProperty.h` | **Consulted** — `ApplyMode` enum (`APPLY_REPLACE`/`APPLY_DECAL`/`APPLY_MODULATE`/`APPLY_DEPRECATED`/`APPLY_DEPRECATED2`, line 72-80). |
 | `/mnt/data/src/reference/nifxml/nif.xml` | **Consulted** — `ApplyMode` enum (line 374-381), `TexturingFlags` bitfield (line 1582-1587), `NiTexturingProperty.Flags since="20.1.0.2"` (line 5232). |
 | Vanilla mesh archives (Oblivion base + 7 DLC/SI, FO3, FNV, Skyrim SE Meshes0/1) | **Independently re-scanned this sweep** via two throwaway census probes (removed before finalisation; the tree is byte-identical to `969d81c8`). 55,949 NIFs / 642,589 `NiTransform` rotation matrices / 35,161 Oblivion `NiTexturingProperty` Apply Modes. Numbers below are measured, not inferred. |

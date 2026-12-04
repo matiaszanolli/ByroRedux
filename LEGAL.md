@@ -25,8 +25,9 @@ formats and tools ByroRedux works with.
   not cover it.
 - Screenshots in this repository show content from the games, to document what the engine
   renders. That content belongs to its rights holders.
-- [`docs/r5/source/`](docs/r5/source/) holds a few short scripts decompiled from game files,
-  kept as references for testing the script decompiler. They belong to their rights holders.
+- The test scripts in [`docs/r5/source/`](docs/r5/source/) were written for this project. One
+  keeps the name, property names and calls of a game script, so that the engine's recognizer
+  for it can be tested.
 - ByroRedux includes no executable code copied from any game and no decompiler output from a
   game executable. Some of its behaviour, default values and text strings were determined from
   game executables, by the project's own analysis or by community reverse engineering.

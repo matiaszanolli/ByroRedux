@@ -1,6 +1,6 @@
-//! Decompiler fidelity gate — decompile a real vanilla `.pex` and check it
-//! against the Champollion-decompiled `.psc` reference fixture (the R5
-//! corpus). This is the oracle the whole Phase-2 port is verified against.
+//! Decompiler fidelity gate — decompile a real vanilla `.pex` from the local
+//! game install and check the structure the R5 prototype relies on. No game
+//! script is kept in the repository.
 //!
 //! **Opt-in / `#[ignore]`d**: it needs the Skyrim SE script archive on
 //! disk, so it never runs in CI. Run locally with:
@@ -189,23 +189,5 @@ fn da10_main_door_decompiles_to_the_r5_reference_shape() {
     assert!(
         body_has_binary_op(body, BinaryOp::And),
         "the two stage checks collapse into a single && condition",
-    );
-
-    // Cross-check the reference parses to the same header (sanity on the
-    // fixture itself).
-    let psc = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/r5/source/DA10MainDoorScript.psc"
-    ))
-    .expect("R5 fixture readable");
-    let (reference, _errs) = byroredux_papyrus::parse_script(&psc).expect("fixture parses");
-    assert!(reference
-        .name
-        .node
-        .0
-        .eq_ignore_ascii_case("DA10MainDoorScript"));
-    assert!(
-        on_activate_body(&reference).is_some(),
-        "reference has OnActivate"
     );
 }

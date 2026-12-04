@@ -45,7 +45,7 @@ Read `.claude/commands/_audit-common.md` (layout, methodology, dedup, finding fo
 ## Phase 2: Launch Dimension Agents (parallel)
 
 ### Dimension 1: NIF, Inline-Shader Material & Collision — FO3 Authoring
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 Routing: block decode `/audit-nif`; single-boundary / no-fabrication / particle + collision translation `/audit-nifal`; Disney-BSDF gate (`MAT_FLAG_PBR_BSDF` must be 0, FO3 authors no BGSM) `/audit-renderer`; solver + phantoms `/audit-physics`.
 **Paths**: `crates/nif/src/blocks/shader/`, `crates/nif/src/blocks/particle.rs`, `crates/nif/src/shader_flags.rs`, `crates/nif/src/import/material/`, `crates/nif/src/import/collision/`, `crates/nif/src/import/walk/emitter.rs`, `byroredux/src/material_translate.rs`
 **First step**: the Phase 1 lane, plus `git log --since=<date> -- crates/nif/src/import crates/nif/src/blocks/shader`
@@ -99,7 +99,7 @@ Routing: reader discipline `/audit-parsers`. FO3's BSA is byte-identical in form
 **Output**: `/tmp/audit/fo3/dim_4.md`
 
 ### Dimension 5: Animation, NPC Spawn, Gameplay Data & the Scripting Gap
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 Routing: gameplay mechanism `/audit-gameplay`; NPC AI mechanism `/audit-ai`; MenuXml `/audit-ui`; scripting runtime `/audit-scripting`; clip registry `/audit-ecs`. The classic-era M41 guards (B-spline `FLT_MAX` pose fallback, clip-registry dedup, NPC hand meshes) and the spawn-time skin seam blend (tuned on Moriarty's Saloon) are listed in `/audit-fnv` Dim 4 — verify them on FO3 data here.
 **Paths**: `crates/nif/src/anim/`, `byroredux/src/systems/animation.rs`, `byroredux/src/systems/cinematic.rs`, `byroredux/src/ragdoll_pose.rs`, `byroredux/src/npc_spawn/`, `byroredux/src/npc_spawn/seam_blend.rs`, `byroredux/src/hud.rs`, `byroredux/src/menuxml_document.rs`, `byroredux/src/barter.rs`, `byroredux/src/level_up.rs`, `crates/menuxml/`, `crates/plugin/src/consumables.rs`, `docs/smoke-tests/fixtures/fo3.env`
 **First step**: `git log --since=<date> --format='%h %cs %s' -- crates/nif/src/anim byroredux/src/systems/animation.rs byroredux/src/systems/cinematic.rs byroredux/src/ragdoll_pose.rs byroredux/src/npc_spawn byroredux/src/hud.rs 'byroredux/src/menuxml_*' byroredux/src/barter* byroredux/src/level_up.rs crates/menuxml`

@@ -24,7 +24,7 @@ newly left undocumented.
 
 | Reference | Status |
 |---|---|
-| Gamebryo 2.3 source (`/media/matias/Respaldo 2TB/…/Gamebryo_2.3/`) | Not consulted this sweep — no finding below turned on runtime semantics only the 2.3 source could settle. |
+| Gamebryo 2.3 source (`[local source path redacted]`) | Not consulted this sweep — no finding below turned on runtime semantics only the 2.3 source could settle. |
 | `/mnt/data/src/reference/nifxml/nif.xml` | Not needed this sweep (no new NIF-field question arose). |
 | Vanilla masters (`Oblivion.esm`, `Fallout3.esm`, `FalloutNV.esm`, `Skyrim.esm`) | Referenced via the prior sweep's already-captured byte census and today's in-tree byte-verified doc comments (`crates/plugin/src/esm/records/actor/mod.rs:1206-1211`, "verified byte-for-byte against vanilla `Skyrim.esm` … 2026-08-12"); not independently re-scanned this sweep. |
 

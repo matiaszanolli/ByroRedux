@@ -518,9 +518,6 @@ If a new Bethesda title ships:
 
 - [`docs/legacy/nif.xml`](../legacy/nif.xml) — niftools' authoritative NIF
   format spec; every parser cross-references it
-- [Gamebryo 2.3 Architecture](../legacy/gamebryo-2.3-architecture.md)
-- [API Deep Dive](../legacy/api-deep-dive.md) — `NiObject` / `NiAVObject` /
-  `NiStream` class hierarchy
 
 ## Related docs
 

@@ -508,7 +508,7 @@ External — Obscript (pre-Papyrus):
 - [Oblivion Mod:Script Functions](https://en.uesp.net/wiki/Oblivion_Mod:Script_Functions) · [Differences from Previous Scripting](https://falloutck.uesp.net/wiki/Differences_from_Previous_Scripting) (ObScript → Papyrus)
 
 Internal:
-- [`docs/r5-evaluation.md`](../r5-evaluation.md) + [`docs/r5/source/`](../r5/source/) — R5 verdict + reference `.psc` fixtures
+- [`docs/r5-evaluation.md`](../r5-evaluation.md) + [`docs/r5/source/`](../r5/source/) — R5 verdict + hand-written `.psc` test scripts
 - [`docs/engine/m47-0-design.md`](m47-0-design.md) — event-hooks runtime (the attach chain M47.2 extends)
 - [`docs/engine/scripting.md`](scripting.md) — full scripting architecture + the 136-event ECS mapping
 - [`docs/engine/papyrus-parser.md`](papyrus-parser.md) — M30 parser + AST → ECS transpilation target

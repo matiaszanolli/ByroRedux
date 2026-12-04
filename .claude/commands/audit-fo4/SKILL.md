@@ -69,7 +69,7 @@ Everything below is **shipped** — audit as regression guard, never re-propose 
 **Output**: `/tmp/audit/fo4/dim_2.md`
 
 ### Dimension 3: NIF BSVER 130 Geometry, Shader Flags, Collision (FO4 slice)
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 **Paths**: `crates/nif/src/blocks/tri_shape/bs_tri_shape.rs`, `crates/nif/src/import/mesh/{bs_tri_shape,bs_geometry,skin}.rs`, `crates/nif/src/blocks/shader/lighting.rs`, `crates/nif/src/import/material/dedicated_shader.rs`, `crates/nif/src/import/collision/shape.rs`
 **First step**: `git log --since=<last report> --format='%h %cs %s' -- crates/nif/src/import/material crates/nif/src/blocks/shader`
 **Guards**: `fo4_shader_flag_tests.rs`, `alpha_flag_tests.rs` (`crates/nif/src/import/material/`); `bsver_shader_flag_band_tests`; `parse_rate_fo4_all_meshes` (Dim 5). Parser mechanics are `/audit-nif`; the canonical handoff (single `translate_material` boundary, resolve-once metalness/roughness, glass classified after `resolve_pbr`) is `/audit-nifal` — file there.

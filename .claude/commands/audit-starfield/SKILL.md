@@ -42,7 +42,7 @@ Status authority: `ROADMAP.md` compat row (100.00% over 120,543 NIFs as of 2026-
 **Output**: `/tmp/audit/starfield/dim_1.md`
 
 ### Dimension 2: BSGeometry Mesh Extraction (Starfield's actual mesh path)
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 **Paths**: `crates/nif/src/import/mesh/{bs_geometry,skeleton}.rs`, `crates/nif/src/blocks/bs_geometry.rs`, `crates/core/src/paths.rs` (`normalize_mesh_path`, `starts_with_root`, and `strip_data_root`, the one leading-separator / `Data\` strip the mesh, texture and material normalisers share, 9726ce791; moved from `byroredux/src/asset_provider/archive.rs`, which re-exports it, so the renderer's mesh cache keys through the same rule, #7145, 3ede92180)
 **First step**: `cargo test -p byroredux-nif bs_geometry` + `git log --since=<last report> -- crates/nif/src/import/mesh/bs_geometry.rs crates/nif/src/blocks/bs_geometry.rs`
 **Guards**: `bs_geometry_*_tests.rs` (sentinel slot, resolve log, hint mismatch, skin, tangent, bounding sphere #4394); `normalize_mesh_path_*` in `asset_provider/tests/material_path.rs` (they exercise the re-export; the rule has one home, `crates/core/src/paths.rs`, and the `geometries\` composer in `bs_geometry.rs` shares its `starts_with_root`).
@@ -85,7 +85,7 @@ Status authority: `ROADMAP.md` compat row (100.00% over 120,543 NIFs as of 2026-
 **Output**: `/tmp/audit/starfield/dim_4.md`
 
 ### Dimension 5: NIF Shader Blocks — BSVER 155+
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 **Paths**: `crates/nif/src/blocks/shader/{mod,lighting,effect}.rs`, `crates/nif/src/blocks/shader_tests/starfield.rs`, `crates/nif/src/shader_flags.rs`
 **First step**: `cargo test -p byroredux-nif --lib -- shader::tests::starfield` — the test module mounts via `#[path = "../shader_tests/mod.rs"] mod tests` inside `blocks::shader`, so a `shader_tests::starfield` filter matches zero tests (vacuous green, #5004)
 **Guards**: `starfield.rs` — `parse_bs_lighting_starfield_captures_trailing_tail`, the `..._tail_empty_without_size_or_drift` pair (LSP + effect), `every_tail_capturing_block_reports_it_and_parse_nif_records_it` (#2532). NIF mechanics are `/audit-nif`.

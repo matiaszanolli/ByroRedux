@@ -2,54 +2,19 @@
 //! the canonical "stage-gated activation that fires a cross-reference
 //! method call after a latent wait" pattern.
 //!
-//! Source: [`docs/r5/source/MG07LabyrinthianDoorScript.psc`](../../../../docs/r5/source/MG07LabyrinthianDoorScript.psc).
+//! Source: the script of that name shipped with Skyrim (not kept in this repository).
 //! Sibling demos: the parent module's `defaultRumbleOnActivate`
 //! (state machine + wait), [`super::quest_advance`] (SetStage), and
 //! [`super::dlc2_ttr4a`] (RegisterForUpdate).
 //!
-//! ## The source script in full (47 LOC raw, 23 of actual code)
+//! ## What the source script does
 //!
-//! ```papyrus
-//! ScriptName MG07LabyrinthianDoorSCRIPT Extends ObjectReference
-//!
-//! Bool beenOpened = False
-//!
-//! Quest Property MG07 Auto
-//! MiscObject Property MG07Keystone Auto
-//! Float Property delayAfterInsert = 1.0 Auto
-//! Message Property dunLabyrinthianDenialMSG Auto
-//! ObjectReference Property myDoor Auto
-//!
-//! Event onLoad()
-//!   If beenOpened == False
-//!     Self.blockActivation(True)
-//!   Else
-//!     Self.disable(False)
-//!   EndIf
-//!   Self.GotoState("waiting")
-//! EndEvent
-//!
-//! State inactive
-//! EndState
-//!
-//! State waiting
-//!   Event onActivate(ObjectReference actronaut)
-//!     If (actronaut == Game.getPlayer()) && MG07.getStageDone(10) && \
-//!        Game.getPlayer().getItemCount(MG07Keystone) >= 1
-//!       Self.GotoState("inactive")
-//!       Game.getPlayer().removeItem(MG07Keystone, ..., False, None)
-//!       Self.playAnimationAndWait("Insert", "Done")
-//!       beenOpened == False    ; (note: source typo — == not = — Papyrus
-//!                              ; compiles this as a discarded expression)
-//!       Utility.wait(delayAfterInsert)
-//!       Self.disable(False)
-//!       myDoor.activate(actronaut, False)
-//!     Else
-//!       dunLabyrinthianDenialMSG.show(...)
-//!     EndIf
-//!   EndEvent
-//! EndState
-//! ```
+//! The game script blocks activation on load until opened and enters `waiting`.
+//! There, activation by the player with the quest at stage 10 and the keystone in
+//! inventory goes `inactive`, removes the keystone, plays the insert animation,
+//! waits, disables the lock and activates the linked door; otherwise it shows a
+//! denial message. Its `beenOpened == False` line is a comparison, not an
+//! assignment, so the flag is never written.
 //!
 //! ## Why this fixture for R5
 //!

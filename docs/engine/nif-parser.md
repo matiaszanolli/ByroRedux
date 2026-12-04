@@ -40,7 +40,6 @@ crates/nif/src/
 ├── types.rs          NiPoint3, NiMatrix3, NiTransform, NiColor, BlockRef
 ├── rotation.rs       Degenerate rotation-matrix detection + SVD repair (#277, lifted here #1044)
 ├── shader_flags.rs   Named BSShaderFlags / SkyrimShaderPropertyFlags / Fallout4ShaderPropertyFlags constants
-├── kfm.rs            KFM (KeyFrame Metadata) state-machine file parser (binary, v1.2.0.0–2.2.0.0)
 ├── scene.rs          NifScene container with downcast helpers (get_as<T>) + validate_refs()
 ├── anim/             KF animation file import (ImportedClip, channels) — Session 35 split
 │                     into per-phase siblings (mod / coord / controlled_block / transform /
@@ -628,11 +627,6 @@ parse rate matrix.
   outside the repo at `/mnt/data/src/reference/nifly`; the authority for
   the `BSGeometry` wire layout (`src/Geometry.cpp`) and the early-Gamebryo
   `groupID` field (`include/BasicTypes.hpp`)
-- [`docs/legacy/api-deep-dive.md`](../legacy/api-deep-dive.md) — class
-  hierarchy of `NiObject`/`NiAVObject`/`NiStream` and how the legacy
-  serializer worked
-- [Gamebryo 2.3 Architecture](../legacy/gamebryo-2.3-architecture.md)
-  for the original engine context
 - [NIFAL — NIF Abstraction Layer](nifal.md) — the canonical translation
   tier the import layer feeds
 
@@ -854,8 +848,8 @@ ni_tri_shape), `blocks/collision/mod.rs` → `collision/` (9 production + test s
 `import/walk/mod.rs` → `walk/`, and *anim.rs* → `anim/`. The `Imported*` structs moved
 to `import/types/`, the SVD rotation repair to the top-level `rotation.rs` (#1044),
 and the lib.rs recovery tests to a sibling `tests.rs` (#1118 TD9-002). New
-top-level files: `shader_flags.rs` (named flag constants + typed variant view,
-#1277 Tasks 5/6), `kfm.rs` (KFM state-machine parser).
+top-level file: `shader_flags.rs` (named flag constants + typed variant view,
+#1277 Tasks 5/6).
 
 **Tech-debt & robustness.** `impl_ni_object!` macro + `read_array_of` combinator
 (#1043), named NIF version / BSVER literals (#1042), depth + cycle guards on the

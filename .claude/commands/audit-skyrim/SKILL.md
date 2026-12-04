@@ -32,7 +32,7 @@ Live numbers (parse rate, bench FPS/entities) come from a fresh harness run or R
 ## Dimensions (ordered by risk, highest first)
 
 ### Dimension 1: BSTriShape Packed Geometry + SSE Skinned Reconstruction
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 **Paths**: `crates/nif/src/blocks/tri_shape/bs_tri_shape.rs`, `crates/nif/src/import/mesh/{bs_tri_shape,sse_recon,skin,tangent}.rs`, `crates/nif/src/blocks/mod.rs` (dispatch)
 **First step**: `git log --since=<last report> --format='%h %cs %s' -- crates/nif/src/import/mesh crates/nif/src/blocks/tri_shape`
 **Guards**: `sse_skin_geometry_reconstruction_tests.rs`, `bs_tri_shape_partition_remap_tests.rs`, `tangent_convention_tests.rs`, `alpha_flag_tests.rs`; `bs_lod_tri_shape_skyrim_consumes_ni_tri_shape_body_plus_3u32_trailer` (`crates/nif/src/blocks/tri_shape_skin_vertex_tests.rs`, #838). Real-data (`#[ignore]`d — run explicitly): `sse_skin_index_space_tests.rs::packed_sse_indices_match_partition_palette_expansion_on_real_data`.

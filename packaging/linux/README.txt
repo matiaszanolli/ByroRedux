@@ -14,7 +14,8 @@ What is in this folder
   byro-dbg        Console client for a running engine (see below).
   assets/         Game profiles and graphics presets. REQUIRED, found beside
                   the binaries -- see "Running".
-  LICENSE, THIRD_PARTY_NOTICES.md, third_party/   Licences.
+  LICENSE, THIRD_PARTY_NOTICES.md, third_party/,
+  assets/fonts/noto-sans/OFL.txt                  Licences.
 
 What you need
 -------------

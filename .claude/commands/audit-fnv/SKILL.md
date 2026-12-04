@@ -78,7 +78,7 @@ Routing: GRUP walk, `SubReader` byte accounting, schema dispatch, FormID remap -
 **Output**: `/tmp/audit/fnv/dim_2.md`
 
 ### Dimension 3: NIF / NIFAL Slice — the Reference Realization
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 Routing: block decode -> `/audit-nif`; the single-boundary / no-fabrication / no-render-time-fallback rules and collision/particle translation -> `/audit-nifal`; the Disney-BSDF gate (`MAT_FLAG_PBR_BSDF` must be 0 — FNV authors no BGSM/BGEM) -> `/audit-renderer`.
 **Paths**: `crates/nif/src/blocks/`, `crates/nif/src/import/`, `byroredux/src/material_translate.rs`, `crates/nif/tests/parse_real_nifs.rs`, `crates/nif/tests/per_block_baselines.rs`
 **First step**: `cargo test -p byroredux-nif --release --test parse_real_nifs --test per_block_baselines --test block_coverage_baselines -- --ignored fallout_nv real_archive_torch` (real-data lane; plain `cargo test` never runs it).
@@ -92,7 +92,7 @@ Routing: block decode -> `/audit-nif`; the single-boundary / no-fabrication / no
 **Output**: `/tmp/audit/fnv/dim_3.md`
 
 ### Dimension 4: Animation, Skinning & PHYSAL Ragdoll (FNV reference slice)
-**Subagent**: `legacy-specialist`
+**Subagent**: `general-purpose`
 Routing: the solver end (collider translation, fixed-step, `build_ragdoll`, controller) -> `/audit-physics`; clip registry / lock shape -> `/audit-ecs`. This dimension owns the **source axis**: does FNV's authored bhk chain reach the canonical spec intact.
 **Paths**: `crates/nif/src/anim/`, `crates/nif/src/import/collision/`, `byroredux/src/ragdoll.rs`, `byroredux/src/anim_convert.rs`, `byroredux/src/systems/animation.rs`, `byroredux/src/npc_spawn/`, `byroredux/src/npc_spawn/seam_blend.rs`, `docs/engine/physal.md`, `docs/engine/animation.md`
 **First step**: `cargo test -p byroredux-nif --release --test ragdoll_import -- --ignored fnv_` and `docs/smoke-tests/m41-ragdoll.sh`.

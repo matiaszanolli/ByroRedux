@@ -46,3 +46,57 @@ MIT License:
 The transcription is behaviour-preserving (tables and coefficients verbatim;
 output convention adjusted to the linear-output/`B8G8R8A8_SRGB`-swapchain
 pairing documented in the shader header).
+
+## FFmpeg (WMA v2 decoder)
+
+The xWMA audio path links FFmpeg 9.1's `wmav2` decoder, and the parts of
+`libavcodec` and `libavutil` it needs, statically. Those libraries are licensed
+under the **GNU Lesser General Public License, version 2.1 or later**; FFmpeg
+contributors hold the copyright, as stated in the source headers.
+
+**The decoder is modified** to return one codec frame per call and to reset its
+state on flush.
+
+- Licence text: [`third_party/ffmpeg/COPYING.LGPLv2.1`](third_party/ffmpeg/COPYING.LGPLv2.1)
+- FFmpeg's licence notice: [`third_party/ffmpeg/LICENSE.md`](third_party/ffmpeg/LICENSE.md)
+- Source release, changes, build settings and how to relink:
+  [`third_party/ffmpeg/PATCHES.md`](third_party/ffmpeg/PATCHES.md)
+
+## Champollion (Papyrus `.pex` reader and decompiler)
+
+Parts of [`crates/pex`](crates/pex) are a Rust port of
+[Champollion](https://github.com/Orvid/Champollion): the `.pex` reader, data
+model and opcode table, the decompiler, and the event name list. Champollion is
+Copyright (c) 2022 Nikita Lita, (c) 2015 Orvid King and (c) 2013 Paul-Henry
+Perrin, and is licensed under the **GNU Lesser General Public License, version
+3**. The ported parts remain under that licence, not under ByroRedux's MIT
+licence. `crates/pex` is compiled into the engine binary.
+
+**The port is modified:** it is rewritten in Rust and builds ByroRedux's Papyrus
+syntax tree instead of writing `.psc` text.
+
+- LGPL 3: [`third_party/champollion/COPYING.LESSER`](third_party/champollion/COPYING.LESSER)
+- GPL 3, which the LGPL 3 builds on: [`third_party/champollion/COPYING`](third_party/champollion/COPYING)
+
+## Ruffle
+
+The Flash/Scaleform menus run on [Ruffle](https://github.com/ruffle-rs/ruffle),
+Copyright (c) 2018-2022 Ruffle LLC and Ruffle contributors, licensed under the
+MIT License or the Apache License 2.0, at your option. Three of its crates are
+vendored **with modifications**; see
+[`third_party/ruffle/PATCHES.md`](third_party/ruffle/PATCHES.md). The licence
+text is in [`third_party/ruffle/LICENSE.md`](third_party/ruffle/LICENSE.md).
+
+## Noto Sans
+
+The UI's fallback font, Noto Sans Regular and Bold, is embedded in the engine.
+Copyright 2022 The Noto Project Authors, licensed under the SIL Open Font
+License 1.1: [`assets/fonts/noto-sans/OFL.txt`](assets/fonts/noto-sans/OFL.txt).
+
+## nif.xml (repository only)
+
+[`docs/legacy/nif.xml`](docs/legacy/nif.xml) is niftools'
+[nifxml](https://github.com/niftools/nifxml) format description, an unmodified
+reference copy under the GNU General Public License 3.0:
+[`docs/legacy/nif.xml.LICENSE`](docs/legacy/nif.xml.LICENSE). It is not compiled
+into or shipped with the binaries.

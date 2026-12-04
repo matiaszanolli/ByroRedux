@@ -21,7 +21,7 @@ scans of vanilla masters rather than by reading the code's own comments.
 
 | Reference | Status |
 |---|---|
-| Gamebryo 2.3 source (`/media/matias/Respaldo 2TB/…/Gamebryo_2.3/`) | **NOT MOUNTED** — same as the 2026-08-16 sweep. Not used. |
+| Gamebryo 2.3 source (`[local source path redacted]`) | **NOT MOUNTED** — same as the 2026-08-16 sweep. Not used. |
 | `/mnt/data/src/reference/nifxml/nif.xml` | Available — used as the authoritative NIF spec (it takes precedence over the 2.3 source anyway). |
 | `/mnt/data/src/reference/gamebryo-v26`, `gamebryo-v32`, `havok-2007…`, `havok-2013`, `openmw`, `nifly` | Available; not load-bearing for any finding below. |
 | Vanilla masters: `Oblivion.esm`, `Fallout3.esm`, `FalloutNV.esm`, `Skyrim.esm`, `Fallout4.esm`, `SeventySix.esm`, `Starfield.esm` | **All seven available and all seven scanned.** This is the evidence base for LC-D6-01, LC-D6-02, LC-D6-03 and LC-D5-01. |

@@ -258,7 +258,7 @@ it). STALE refs are auto-eligible findings (trivial). Guards that already police
   `git log` / `gh issue`; **`docs/feature-matrix.md`** rows against the crate that implements them (`git log --grep M45`,
   …) — it is a status floor, so flag any row contradicting shipped code; HISTORY.md entries referencing reverted work;
   README.md / `CLAUDE.md` command examples whose flags or paths changed; per-game compat numbers in `docs/engine/game-compatibility.md`
-  vs ROADMAP.md's matrix (ROADMAP is the single home); `docs/legacy/` Gamebryo source paths that moved;
+  vs ROADMAP.md's matrix (ROADMAP is the single home);
   `crates/renderer/shaders/triangle.frag` comments quoting outdated struct sizes.
 - **`docs/engine/*.md` are the "authoritative" references audits are told to believe** (`_audit-common.md`): beyond the gate's
   path/symbol check, sample their numbers and lists against code — stage order and lock order (`ecs.md`), VRAM/pool figures

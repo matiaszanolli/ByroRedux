@@ -177,7 +177,6 @@ domain/type; a per-finding `Dimension`/domain always overrides it:
 | `AUDIT_PARSERS_*` | `import-pipeline` | `bug` | `game:*` where title-specific |
 | `AUDIT_TOOLING_*` | `tech-debt` | `bug` | — |
 | `AUDIT_FNV_*` / `AUDIT_FO3_*` / `AUDIT_FO4_*` / `AUDIT_SKYRIM_*` / `AUDIT_OBLIVION_*` / `AUDIT_STARFIELD_*` | (per finding) | `bug` | the matching `game:*` on **every** finding + `legacy-compat` |
-| `AUDIT_LEGACY_COMPAT_*` | `legacy-compat` | `bug` | `game:*` where title-specific |
 | `AUDIT_TECH_DEBT_*` | (per finding) | `bug` | `tech-debt` |
 | `AUDIT_INCREMENTAL_*` / `AUDIT_REGRESSION_*` | (per finding) | `bug` | — |
 

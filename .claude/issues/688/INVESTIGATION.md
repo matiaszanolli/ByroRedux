@@ -87,7 +87,7 @@ There's nothing to assert against.
 The audit's #3 step ("bisect against the Gamebryo 2.3 NiNode::LoadBinary
 source") is the right path — these versions predate the nif.xml
 spec coverage we trust today. Without the Gamebryo 2.3 source mounted
-(legacy reference at `/media/matias/Respaldo 2TB/...` is not currently
+(legacy reference at `[local source path redacted]` is not currently
 accessible), the exact byte layout cannot be derived.
 
 Candidate sources of truth:

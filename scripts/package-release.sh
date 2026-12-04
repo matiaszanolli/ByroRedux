@@ -19,7 +19,17 @@ set -euo pipefail
 BINARIES=(byroredux byro-launcher byro-detect byro-dbg)
 ASSET_FILES=(assets/debug_profiles.toml assets/graphics_presets.toml)
 DOC_FILES=(LICENSE THIRD_PARTY_NOTICES.md)
-VENDORED_LICENSES=(third_party/fidelityfx-sdk-v1.1.4/LICENSE.txt)
+# Licence texts of what the binaries link or embed (THIRD_PARTY_NOTICES.md).
+VENDORED_LICENSES=(
+    third_party/fidelityfx-sdk-v1.1.4/LICENSE.txt
+    third_party/ffmpeg/COPYING.LGPLv2.1
+    third_party/ffmpeg/LICENSE.md
+    third_party/ffmpeg/PATCHES.md
+    third_party/champollion/COPYING.LESSER
+    third_party/champollion/COPYING
+    third_party/ruffle/LICENSE.md
+    assets/fonts/noto-sans/OFL.txt
+)
 
 package() {
     local root="$1" tag="$2" out="$3" target_dir="$4"
@@ -71,7 +81,7 @@ self_test() {
     listing="$(tar -tzf "${tarball}")"
     for want in byro-launcher byroredux byro-detect byro-dbg assets/debug_profiles.toml \
                 assets/graphics_presets.toml LICENSE THIRD_PARTY_NOTICES.md README.txt \
-                third_party/fidelityfx-sdk-v1.1.4/LICENSE.txt; do
+                "${VENDORED_LICENSES[@]}"; do
         grep -q "/${want}\$" <<<"${listing}" || { echo "self-test: ${want} missing from the tarball" >&2; exit 1; }
     done
     ( cd "${out}" && sha256sum --check --quiet SHA256SUMS ) || { echo "self-test: SHA256SUMS does not verify" >&2; exit 1; }

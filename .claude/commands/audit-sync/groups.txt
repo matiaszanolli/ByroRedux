@@ -7,7 +7,7 @@ renderer: renderer
 performance: performance
 safety: safety concurrency
 tech-debt: tech-debt
-esm: esm legacy-compat regression
+esm: esm regression
 nif: nif nifal speedtree parsers
 ecs: ecs save
 scripting: scripting
