@@ -193,6 +193,15 @@ impl RootScan {
         }
     }
 
+    /// [`Self::classify`], or [`Self::classify_unloaded`] for an item of a disabled root (LMC-ID-011, #7622).
+    fn classify_in_root(&mut self, disabled: bool, classified: Classified<'_>, example: String, game: &str) {
+        if disabled {
+            self.classify_unloaded(classified, example, game);
+        } else {
+            self.classify(classified, example);
+        }
+    }
+
     fn classify(&mut self, classified: Classified<'_>, example: String) {
         match classified {
             Classified::Mechanism(mechanism) => self.mechanisms.entry(mechanism.id.clone()).or_default().add(example),
@@ -417,14 +426,15 @@ fn scan_root(
                 match std::fs::read(&path) {
                     Ok(bytes) => {
                         for key in ini_keys(&String::from_utf8_lossy(&bytes)) {
-                            scan.classify(catalog.classify_ini_key(game, &key), format!("{relative} [{key}]"));
+                            let classified = catalog.classify_ini_key(game, &key);
+                            scan.classify_in_root(root.disabled, classified, format!("{relative} [{key}]"), game);
                         }
                     }
                     Err(error) => scan.incomplete.add(format!("{relative}: cannot read plugin INI: {error}")),
                 }
             }
             _ => {
-                scan.classify(catalog.classify_path(game, &lower), relative.clone());
+                scan.classify_in_root(root.disabled, catalog.classify_path(game, &lower), relative.clone(), game);
                 if !root.disabled && is_loose_asset_path(&relative) {
                     let from = sources.entry(asset_key(&relative)).or_default();
                     if !from.contains(&(position, None)) {

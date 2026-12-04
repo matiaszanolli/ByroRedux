@@ -41,6 +41,39 @@ fn an_asset_conflict_names_the_source_that_wins() {
     );
 }
 
+/// #7622 — a disabled root leaves the session: none of its files is counted as working or wins a conflict. What the
+/// catalog would run when loaded is counted as not loaded.
+#[test]
+fn a_disabled_roots_files_are_not_loaded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut modded = root("mod", false);
+    modded.path = tmp.path().to_path_buf();
+    modded.plugins = vec!["MyMod.esp".into()];
+    for (path, bytes) in [("textures/clutter/apple.dds", &b""[..]), ("MyMod.ini", b"[General]\nsFoo=1\n")] {
+        let path = modded.path.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let scan = |disabled: bool| {
+        let mut this = modded.clone();
+        this.disabled = disabled;
+        let (mut scan, mut sources) = (RootScan::default(), BTreeMap::new());
+        scan_root(&this, 0, "fnv", ModCatalog::embedded(), &HashMap::new(), None, &mut scan, &mut sources);
+        (scan, sources.len())
+    };
+    let d1 = |scan: &RootScan| -> Vec<String> {
+        let catalog = ModCatalog::embedded();
+        scan.mechanisms.keys().filter(|id| catalog.get(id).is_some_and(|m| m.disposition_for("fnv") == "D1")).cloned().collect()
+    };
+
+    let (enabled, enabled_sources) = scan(false);
+    let (disabled, disabled_sources) = scan(true);
+    assert!(!d1(&enabled).is_empty() && enabled.not_loaded.is_empty(), "{:?}", enabled.mechanisms.keys());
+    assert_eq!((enabled_sources, disabled_sources), (1, 0));
+    assert!(d1(&disabled).is_empty(), "{:?}", disabled.mechanisms.keys());
+    assert_eq!(disabled.not_loaded.keys().cloned().collect::<Vec<_>>(), d1(&enabled));
+}
+
 /// A generated New Vegas mod root: every file is classified by the catalog, an unknown DLL and an unknown INI key are
 /// unclassified, documentation is set apart, and nothing is loaded.
 #[test]
