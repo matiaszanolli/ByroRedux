@@ -5,7 +5,8 @@
 //! returns the first, deepest path whose conditions are met"), each with "the series of camera shots used in the
 //! path" and the conditions under which it should play ([`GetVATSValue`](byroredux_scripting::vats_context) among
 //! them). The selector walks the siblings of a level in authored order, takes the first whose conditions hold and
-//! looks for a deeper match under it; a path none of whose children match is itself the answer.
+//! looks for a deeper match under it; a path none of whose children match is itself the answer, unless it has
+//! children and lists no shot (see [`select_path`]).
 
 use crate::components::{VatsShot, VatsShotActor, VatsShotView};
 use byroredux_plugin::esm::records::{CameraPathRecord, CameraShotData, EsmIndex};
@@ -49,7 +50,12 @@ fn ordered(mut siblings: Vec<&CameraPathRecord>) -> Vec<&CameraPathRecord> {
     out
 }
 
-/// The first, deepest path whose conditions `passes` accepts, or `None` when no top-level path does.
+/// The first, deepest path whose conditions `passes` accepts, or `None` when none does.
+///
+/// A path that has children and lists no shot only groups them: when none of them matches it is not the answer,
+/// and the walk goes on to its next sibling. Engine rule (#7725): GECK *Camera Paths* says nothing about a path
+/// without shots, and answering with one left a kill with no camera whenever its children were all declined.
+/// A path with no children and no shot is still an answer (the first-person fallback).
 pub(crate) fn select_path(
     paths: &HashMap<u32, CameraPathRecord>,
     passes: &dyn Fn(&CameraPathRecord) -> bool,
@@ -71,12 +77,13 @@ pub(crate) fn select_path(
             return None;
         }
         let below = children.get(&Some(node.form_id)).cloned().unwrap_or_default();
+        let group = node.shots.is_empty() && !below.is_empty();
         for child in ordered(below) {
             if let Some(found) = pick(child, children, passes, depth + 1) {
                 return Some(found);
             }
         }
-        Some(node.form_id)
+        (!group).then_some(node.form_id)
     }
     let top = children.get(&None).cloned().unwrap_or_default();
     ordered(top).into_iter().find_map(|root| pick(root, &children, passes, 0))
@@ -146,10 +153,15 @@ mod tests {
             parent,
             previous,
             zoom_or_flags: None,
-            shots: Vec::new(),
+            shots: vec![0x900],
             conditions: Vec::new(),
             malformed_conditions: false,
         }
+    }
+
+    /// A [`path`] that lists no shot.
+    fn bare(form_id: u32, parent: Option<u32>, previous: Option<u32>) -> CameraPathRecord {
+        CameraPathRecord { shots: Vec::new(), ..path(form_id, parent, previous) }
     }
 
     fn tree(list: Vec<CameraPathRecord>) -> HashMap<u32, CameraPathRecord> {
@@ -215,6 +227,26 @@ mod tests {
         ]);
         assert_eq!(pick(&paths, &[0x10, 0x20, 0x11, 0x12]), Some(0x11));
         assert_eq!(pick(&paths, &[0x20]), Some(0x20), "the second chain is still reached");
+    }
+
+    /// #7725 - a path with children and no shot of its own only groups them: with none matching, it is not the
+    /// answer and the walk goes on. One with no children and no shot still is (the first-person fallback).
+    #[test]
+    fn a_group_with_no_matching_child_is_passed_over() {
+        // Siblings 0x10 (a group over 0x11), 0x20, 0x30 (no shot, no children).
+        let paths = tree(vec![
+            bare(0x10, None, None),
+            path(0x11, Some(0x10), None),
+            path(0x20, None, Some(0x10)),
+            bare(0x30, None, Some(0x20)),
+        ]);
+        assert_eq!(pick(&paths, &[0x10, 0x11, 0x20]), Some(0x11), "a matching child is the answer");
+        assert_eq!(pick(&paths, &[0x10, 0x20]), Some(0x20), "the group is passed over");
+        assert_eq!(pick(&paths, &[0x10]), None);
+        assert_eq!(pick(&paths, &[0x10, 0x30]), Some(0x30), "a childless path is an answer without a shot");
+        // Below a path that has a shot, a failed group leaves that path as the answer.
+        let nested = tree(vec![path(0x40, None, None), bare(0x41, Some(0x40), None), path(0x42, Some(0x41), None)]);
+        assert_eq!(pick(&nested, &[0x40, 0x41]), Some(0x40));
     }
 
     /// A broken link or a cycle never loses a path or loops.
@@ -311,8 +343,9 @@ mod tests {
         assert!(resolve_shots(&index, &chosen).is_empty(), "no usable shot: the first-person fallback");
     }
 
-    /// #7725 - against the shipped trees: a pistol hit that kills picks a path under an *Is Fatal* condition, and
-    /// the same hit on a target that lives does not. Open ground, 300 units away.
+    /// #7725 - against the shipped trees: a pistol hit that kills can pick a path under an *Is Fatal* condition, one
+    /// that does not kill never does, and every pick has a shot to draw. The trees gate paths on `GetRandomPercent`,
+    /// so each case is rolled many times; open and cramped surroundings at three ranges.
     ///
     ///   cargo test -p byroredux --bin byroredux a_fatal_hit_reaches -- --ignored --nocapture
     #[test]
@@ -323,6 +356,7 @@ mod tests {
         use byroredux_scripting::vats_context::{query, VatsActionContext, VatsAreaFree};
         use byroredux_scripting::{evaluate_condition_list, ConditionContext};
 
+        const ROLLS: usize = 1000;
         let asks_for_fatal = |condition: &Condition| {
             condition.function_index == 408
                 && condition.param_1 == query::IS_FATAL
@@ -331,41 +365,55 @@ mod tests {
                     (ComparisonOp::Eq | ComparisonOp::Ge, ConditionValue::Literal(value)) if *value == 1.0
                 )
         };
+        let open = VatsAreaFree { front: 4096.0, left: 4096.0, back: 4096.0, right: 4096.0 };
+        // The Prospector Saloon's room around the patron of the live check.
+        let cramped = VatsAreaFree { front: 1076.0, left: 236.0, back: 309.0, right: 24.0 };
         for esm in [test_paths::fnv_data_dir().join("FalloutNV.esm"), test_paths::fo3_data_dir().join("Fallout3.esm")] {
             let Ok(bytes) = std::fs::read(&esm) else {
                 test_paths::require_or_skip(&esm.display().to_string());
                 continue;
             };
             let index = byroredux_plugin::esm::records::parse_esm(&bytes).unwrap();
-            let mut picked_fatal = [false; 2];
-            for (slot, fatal) in [false, true].into_iter().enumerate() {
-                let mut world = byroredux_core::ecs::World::new();
-                world.insert_resource(byroredux_scripting::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
-                world.insert_resource(VatsActionContext {
-                    weapon_anim_type: 3,
-                    action: 3,
-                    target_distance: 300.0,
-                    success: true,
-                    fatal,
-                    area_free: VatsAreaFree { front: 4096.0, left: 4096.0, back: 4096.0, right: 4096.0 },
-                    ..Default::default()
-                });
-                let player = world.spawn();
-                let context = ConditionContext::for_subject(player).with_camera_target_distance(300.0);
-                let passes = |path: &CameraPathRecord| {
-                    !path.malformed_conditions && evaluate_condition_list(&path.conditions, &world, &context)
-                };
-                let picked = select_path(&index.camera_paths, &passes);
-                // The picked path or one above it asks for a fatal hit.
-                let mut node = picked.and_then(|id| index.camera_paths.get(&id));
-                while let Some(path) = node {
-                    picked_fatal[slot] |= path.conditions.iter().any(asks_for_fatal);
-                    node = path.parent.and_then(|parent| index.camera_paths.get(&parent));
+            for (distance, area_free) in [142.0, 300.0, 800.0].into_iter().flat_map(|d| [(d, open), (d, cramped)]) {
+                for fatal in [false, true] {
+                    let mut world = byroredux_core::ecs::World::new();
+                    world.insert_resource(byroredux_scripting::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+                    world.insert_resource(byroredux_scripting::StoryManagerRng { state: 1 });
+                    world.insert_resource(VatsActionContext {
+                        weapon_anim_type: 3,
+                        action: 3,
+                        target_distance: distance,
+                        success: true,
+                        fatal,
+                        area_free,
+                        ..Default::default()
+                    });
+                    let player = world.spawn();
+                    let context = ConditionContext::for_subject(player).with_camera_target_distance(distance);
+                    let passes = |path: &CameraPathRecord| {
+                        !path.malformed_conditions && evaluate_condition_list(&path.conditions, &world, &context)
+                    };
+                    let (mut under_fatal, mut shotless) = (0, std::collections::BTreeSet::new());
+                    for _ in 0..ROLLS {
+                        let picked = select_path(&index.camera_paths, &passes).and_then(|id| index.camera_paths.get(&id));
+                        if picked.is_none_or(|path| resolve_shots(&index, path).is_empty()) {
+                            shotless.insert(picked.map(|path| path.editor_id.clone()));
+                        }
+                        // The picked path or one above it asks for a fatal hit.
+                        let mut node = picked;
+                        while let Some(path) = node {
+                            if path.conditions.iter().any(asks_for_fatal) {
+                                under_fatal += 1;
+                                break;
+                            }
+                            node = path.parent.and_then(|parent| index.camera_paths.get(&parent));
+                        }
+                    }
+                    let case = format!("{} distance={distance} right={} fatal={fatal}", esm.display(), area_free.right);
+                    assert!(shotless.is_empty(), "{case}: picks with no shot: {shotless:?}");
+                    assert_eq!(under_fatal > 0, fatal, "{case}: {under_fatal} of {ROLLS} under Is Fatal");
                 }
-                let name = picked.and_then(|id| index.camera_paths.get(&id)).map(|path| path.editor_id.as_str());
-                eprintln!("{}: fatal={fatal} picks {picked:08X?} {name:?}", esm.display());
             }
-            assert_eq!(picked_fatal, [false, true], "{}", esm.display());
         }
     }
 }

@@ -115,6 +115,11 @@ hold plays (GECK *Camera Paths*). What the conditions read (#7725):
 This engine's rules, where no source states one; a vanilla capture would settle
 each:
 
+- A path that has children and lists no shot only groups them. When none of
+  its children matches, it is passed over for its next sibling; a path with no
+  children and no shot is still picked, and keeps the player's view. Without
+  this, most kills had no camera, because the groups' children ask for
+  `TargetVisible`.
 - A level can author several sibling chains with no predecessor
   (`FalloutNV.esm`'s top level has three, and three nested levels have two).
   The chain with the lowest head form id is walked first.
@@ -126,7 +131,8 @@ each:
 
 Still unmodelled: `GetVATS{Front,Left,Back,Right}TargetVisible` (525-528), which
 no source consulted describes. It answers 0, so a path asking for at least some
-visibility is declined (every FO3 / FNV comparison is of that kind).
+visibility is declined (every FO3 / FNV comparison is of that kind), and so is
+a group whose every child asks for it.
 
 **Authored camera (VATS-PLAY-003).** Each shot names a camera mesh, the actor
 its offset is taken from ("Camera Location"), the actor looked at ("Camera
