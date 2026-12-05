@@ -193,8 +193,20 @@ impl<'a> FnCx<'a> {
         if tgt <= jp + 1 || tgt > hi || tgt > self.n {
             return None;
         }
-        let last = tgt - 1;
+        let last = self.region_end(jp, tgt) - 1;
         (self.impure[last] == self.impure[jp + 1] && self.defines(last, lc)).then_some(tgt)
+    }
+
+    /// End (exclusive) of the code a merge opened at `jp` computes before
+    /// its join point `tgt`: a closing `jmp +1` is the `if` bookkeeping the
+    /// compiler adds after the last write, not part of the value.
+    fn region_end(&self, jp: usize, tgt: usize) -> usize {
+        let last = tgt - 1;
+        if last > jp + 1 && self.ins[last].op == OpCode::Jmp && self.targets[last] == tgt {
+            last
+        } else {
+            tgt
+        }
     }
 
     /// Whether the `cast` at `ip` into a plain variable starts a value
@@ -205,7 +217,9 @@ impl<'a> FnCx<'a> {
         matches!(all[ip].op, OpCode::Cast | OpCode::Assign)
             && self.merge_target(ip + 1, self.n, lc).is_some_and(|tgt| {
                 // Other jumps into the join point make it an `if`, not a merge.
-                self.incoming[tgt] == 1 && matches!(all[tgt - 1].op, OpCode::Cast | OpCode::Assign)
+                let end = self.region_end(ip + 1, tgt);
+                self.incoming[tgt] == 1 + (tgt - end) as u32
+                    && matches!(all[end - 1].op, OpCode::Cast | OpCode::Assign)
             })
     }
 
@@ -238,10 +252,11 @@ impl<'a> FnCx<'a> {
         let left = self.take_pending(&lc).ok_or_else(|| self.rebuild_failed(ip))?;
         // The right-hand side is computed by the instructions up to `tgt`.
         let mut at = ip + 1;
-        while at < tgt {
+        let end = self.region_end(ip, tgt);
+        while at < end {
             self.tick()?;
             match all[at].op {
-                OpCode::JmpT | OpCode::JmpF => match self.short_circuit(at, tgt, out)? {
+                OpCode::JmpT | OpCode::JmpF => match self.short_circuit(at, end, out)? {
                     Some(next) => at = next,
                     None => return Err(self.flow_failed()),
                 },
