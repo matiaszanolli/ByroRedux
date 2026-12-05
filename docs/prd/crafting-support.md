@@ -1,8 +1,8 @@
 # Crafting Support — Product Requirements
 
-**Status**: ACTIVE (2026-11-30). Revision 10 files the tracking issues. Revision 9 records the owner's approval: Q1–Q4 decided as recommended and folded in. Revisions 2–8 folded in review rounds 1–7.
+**Status**: ACTIVE (2026-12-05). Revision 11 folds in review round 8 and records the owner's Q5 decision. Its new requirements (CRFT-DATA-010, CRFT-DATA-011, CRFT-GATE-006, CRFT-TXN-009 to CRFT-TXN-011) and reworded exits await the owner's approval.
 
-**Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Phase 0's verify items are listed in #7655.
+**Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Verify items are tracked in the [corpus verify register](../engine/crafting-corpus.md#7-verify-register).
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
@@ -12,15 +12,16 @@ data-only target. Building placement, automated production, dynamic alchemy
 and enchanting (Q3, CRFT-NG-002), and online progression are outside this
 contract.
 
-**Related**: This PRD states player and mod-author behavior. Phase 0 writes
-the missing crafting design and its conformance corpus.
+**Related**: This PRD states player and mod-author behavior. The
+[crafting design](../engine/crafting.md) owns the how, and the [crafting corpus](../engine/crafting-corpus.md)
+holds the evidence.
 
 | Mechanism | Owning design or contract |
 |---|---|
 | Record ingestion, identity, override precedence and provenance | [Plugin Loading](../engine/plugin-loading.md), [Legacy Mod Compatibility](legacy-mod-compatibility.md) |
-| Recipe translation, station lookup, material resolution and atomic commit | Crafting design, to be written in Phase 0 |
+| Recipe translation, station lookup, material resolution and atomic commit | [Crafting](../engine/crafting.md), [Crafting corpus](../engine/crafting-corpus.md) |
 | Skill and perk gates, experience and gameplay events | [CHARAL](../engine/charal.md), [Perk Entry Points](perk-entry-points.md), [Story Manager](../engine/story-manager.md) |
-| Item instances, equipped state and visual feedback | [Hand Equipment](../engine/hand-equipment.md). Phase 0 adds the crafting design's equipment-modification contract |
+| Item instances, equipped state and visual feedback | [Hand Equipment](../engine/hand-equipment.md), [Crafting §8](../engine/crafting.md#8-modify-operations-the-equipment-contract) |
 | Menu activation, snapshots and input ownership | [Game UI Integration](game-ui-integration.md) |
 | Persistent item changes, unlocks and research | [Save/Load Roundtrip](../engine/save-load-roundtrip.md), [Portable Save References](portable-save-references.md) |
 | Playable and data-only title tiers | [Game Compatibility](../engine/game-compatibility.md) |
@@ -32,7 +33,8 @@ Requirement IDs use the `CRFT-` prefix.
 
 This framing is the author's; the owner has not stated one. Each title that
 §7.1 puts in scope ships station crafting in its base game, with the sources
-cited there; Fallout 3's schematic workbench is a **Phase 0: verify** item.
+cited there; Fallout 3's schematic workbench is a script in its master
+([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)).
 Players should be able to use the stations and progression
 in their game data. Mod authors should be able to add a recipe, override
 one, or introduce a station through the game's supported authoring
@@ -55,7 +57,7 @@ validate and commit.
 | **Material source** | An inventory or storage authorized to supply the operation's ingredients. |
 | **Eligibility** | The result of evaluating authored visibility and execution gates in the current actor, station and target context. |
 | **Crafting transaction** | The inventory, item-instance or research changes committed together for one accepted request. |
-| **Disposition** | The catalog's answer for an authored operation: supported, unsupported, or invalid. A supported recipe may still be hidden or unavailable to the current player. |
+| **Recipe status** | The catalog's answer for an authored recipe: supported, unsupported, or invalid, the last two with a reason. Placement, data-only and service-side are reasons under unsupported. A supported recipe may still be hidden or unavailable to the current player. This is separate from the [disposition](legacy-mod-compatibility.md#3-the-disposition-model) preflight gives a mechanism such as a script entry point. |
 | **Preflight** | The headless profile check of [Legacy Mod Compatibility](legacy-mod-compatibility.md#511-tooling-and-explainability-lmc-dx) (LMC-DX-001): dispositions per mod and per mechanism, record winners and unsupported calls. This PRD adds a crafting section to its output. |
 | **Playable title** | A title in Tier 1 or Tier 2 of [Game Compatibility](../engine/game-compatibility.md), where a cell loads and the player acts. Crafting operations execute. |
 | **Data-only title** | A Tier 3 title of [Game Compatibility](../engine/game-compatibility.md): parser and archives complete, cell loader pending. Crafting records are decoded and reported by preflight, never executed. |
@@ -71,24 +73,15 @@ validate and commit.
 Unlocks are persistent eligibility inputs. The catalog derives recipes and
 station mappings from the active load order. The player sees authored
 visible recipes with localized names and actionable blocking reasons.
-Unsupported content and invalid references have diagnostic dispositions.
+Unsupported content and invalid references carry a recipe status and reason.
 The §7 acceptance corpus checks that a hidden recipe and an unavailable
 visible recipe remain distinct.
 
-The inventory below is the state at HEAD on 2026-11-30. Phase 0 replaces this
-inventory as an implementation baseline with a repeatable catalog and
-scenario report keyed by game and operation.
-
-| Surface | Today |
-|---|---|
-| Skyrim recipe creation | `parse_cobj` decodes Skyrim-shaped ingredients, result count and bench keyword. `CraftingBook::from_index` builds the book from `EsmIndex.recipes` and furniture keywords. It drops a recipe with no ingredients and treats a missing result count as one. [COBJ parser](../../crates/plugin/src/esm/records/misc/equipment.rs) · [Crafting runtime](../../byroredux/src/crafting.rs) |
-| Skyrim tempering and rewards | `improve_item` updates item quality in the item-instance pool. `craft` queues forge Smithing experience and raises `CRFT` on its creation path. The existing live gate exercises the tanning rack and Story Manager. [Crafting runtime](../../byroredux/src/crafting.rs) · [M43 smoke gate](../smoke-tests/m43-crafting.sh) |
-| Station kind and skill | The improving path and forge Smithing experience are selected by hard-coded keyword editor IDs (`IMPROVE_BENCH_KEYWORDS`, `SMITHING_FORGE_KEYWORDS`). The plugin crate does not decode the furniture `WBDT` workbench data. [Crafting runtime](../../byroredux/src/crafting.rs) |
-| Eligibility and commit | `conditions_met` permits a recipe if its condition list includes an unmodeled condition. `craft` checks individual ingredient rows, removes them, then attempts to add the output. `improve_item` removes ingredients before reselecting the target. [Crafting runtime](../../byroredux/src/crafting.rs) |
-| Catalog and menu cost | `recipes_at` iterates the full recipe list, reads the player's inventory for ingredient rows, and builds views. `snapshot` invokes it for the active crafting bench. `populate_scene_runtime` calls `install_crafting` on every interior cell load, so the book is rebuilt per cell. [Crafting runtime](../../byroredux/src/crafting.rs) · [Scene runtime](../../byroredux/src/scene/scene_runtime.rs) · [Cell loader](../../byroredux/src/cell_loader/load.rs) |
-| New Vegas | `RCPE` and `RCCT` dispatch store minimal records. The ObScript `ShowRecipeMenu` handler queues a coded menu request. The crafting book reads `EsmIndex.recipes` from `COBJ`. [Record dispatch](../../crates/plugin/src/esm/records/dispatch_misc_stub.rs) · [Menu request](../../crates/scripting/src/obscript_more/actions.rs) · [Crafting runtime](../../byroredux/src/crafting.rs) |
-| Fallout 4 and later formats | The current `COBJ` decoder reads Skyrim's `CNTO` and `NAM1` fields. The `OMOD` branch extracts the optional loose-item link for inventory classification. Component costs and the instance modification contract are proposed in §5. [COBJ parser](../../crates/plugin/src/esm/records/misc/equipment.rs) · [OMOD dispatch](../../crates/plugin/src/esm/records/dispatch_items.rs) |
-| Presentation and transient state | `present_crafting_menu` opens the native crafting page when the overlay is available. `CraftingBook` is rebuilt from records and documented as transient. [Frame presentation](../../byroredux/src/app_frame.rs) · [Crafting runtime](../../byroredux/src/crafting.rs) |
+The Phase 0 baseline is the [crafting corpus](../engine/crafting-corpus.md): its census, and the
+[routes and measurements](../engine/crafting-corpus.md#11-acceptance-routes-and-the-measurement-baseline) taken before
+implementation. Progress since is recorded in #7656 and the crafting row of
+the [active Roadmap](../../ROADMAP.md#active-roadmap). This PRD keeps no
+inventory of its own.
 
 ## 4. Goals and non-goals
 
@@ -109,7 +102,7 @@ scenario report keyed by game and operation.
 
 - **CRFT-NG-001.** World placement, workshop or outpost networks, ship
   building and factory automation have distinct placement and simulation
-  lifecycles. Their recipes receive explicit catalog dispositions.
+  lifecycles. Their recipes receive an explicit recipe status and reason.
 - **CRFT-NG-002.** Decided by Q3. Combinatorial alchemy, player-authored enchantments and
   spellmaking need their own effect-composition requirements. Data-authored
   food and consumable recipes are in scope.
@@ -133,7 +126,7 @@ scenario report keyed by game and operation.
   every output. [FNV xEdit recipe schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L8473-L8503)
 - **CRFT-DATA-003.** Each recognized authored recipe MUST carry its recipe
   identity and winning-plugin provenance in preflight output.
-- **CRFT-DATA-004.** Preflight MUST give a disposition and a reason for each
+- **CRFT-DATA-004.** Preflight MUST give a recipe status and a reason for each
   invalid or unsupported recipe it encounters, including unknown required
   fields, absent references, and recognized placement operations. The FNV
   corpus reports each Dead Money recipe whose category is NULL, which xEdit's
@@ -146,14 +139,18 @@ scenario report keyed by game and operation.
   registering their editor IDs in engine code.
 - **CRFT-DATA-007.** Fallout 3 translated recipe execution MUST have one
   mutation authority. The crafting transaction owns every inventory change
-  for a recognized script-derived action. Phase 0 records which script
-  patterns qualify and which keep their existing ObScript route.
+  for a recognized script-derived action. The qualifying pattern is
+  [crafting design §6](../engine/crafting.md#6-fallout-3-script-derived-operations); a script that does not
+  match keeps its ObScript route and preflight reports it.
 - **CRFT-DATA-008.** Preflight output MUST include a crafting section that
-  lists, per title, each supported authoring form and script entry point with
-  its disposition. The mod fixture checks that a tool can
-  distinguish supported plugin content from a mechanism that needs porting.
-  **Phase 0: verify** the author-facing behavior of the candidate script
-  hooks against the original game and the existing runtime host catalog.
+  lists, per title, each authoring form with its recipe status and each
+  script entry point with its
+  [disposition](legacy-mod-compatibility.md#3-the-disposition-model). The mod
+  fixture checks that a tool can distinguish supported plugin content from a
+  mechanism that needs porting. The entry points are in
+  [corpus §9](../engine/crafting-corpus.md#9-script-entry-points). **Phase 0: verify** the behavior of Fallout 4's
+  `OnPlayerUseWorkBench` and Starfield's script entry points against those
+  games' script references.
 - **CRFT-DATA-009.** A station's operation kind and credited skill MUST come
   from its authored workbench data: in Skyrim, the furniture `WBDT` Bench
   Type selects the crafting menu and Uses Skill names the skill. Fallout 4
@@ -164,6 +161,15 @@ scenario report keyed by game and operation.
   (CRFT-GATE-001). A fixture station with a new keyword and Bench Type
   Smithing Weapon improves the selected copy and credits its Uses Skill.
   [CK Furniture](https://ck.uesp.net/wiki/Furniture) · [Skyrim xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L5173-L5185) · [FO4 xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L6821-L6836) · [Starfield xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L12209-L12224) · [Starfield CK Furniture](https://starfield.creationkit.bethesda.net/Furniture) · [Starfield xEdit RSPJ](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L16962-L16989) · [FNV xEdit `FURN`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L4774-L4787)
+
+- **CRFT-DATA-010.** A recipe with no ingredient rows MUST translate and be
+  craftable at no cost. Two vanilla Skyrim improvements author none
+  ([corpus §3](../engine/crafting-corpus.md#3-skyrim-stations-skill-and-conditions)), and UESP lists the Blade of Woe's improvement material
+  as nothing. [UESP Grindstone](https://en.uesp.net/wiki/Skyrim:Grindstone)
+  At HEAD on 2026-12-05 `CraftingBook::from_index` drops such a recipe
+  ([crafting.rs](../../byroredux/src/crafting.rs)).
+- **CRFT-DATA-011.** Preflight's crafting section MUST report each §6.1
+  interim rule that applies to a title in the profile.
 
 ### 5.2 Activation and eligibility (`CRFT-GATE`)
 
@@ -180,15 +186,22 @@ scenario report keyed by game and operation.
   [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry)
 - **CRFT-GATE-003.** An unresolved required condition MUST block the
   operation when eligibility cannot be established. A supported true arm
-  can still satisfy the authored Boolean expression. Phase 0 measures
-  conditions and run-on contexts on shipping recipes before this replaces
-  Skyrim's permissive behavior.
+  can still satisfy the authored Boolean expression. Phase 0 measured which
+  shipping recipes this blocks ([corpus §3](../engine/crafting-corpus.md#3-skyrim-stations-skill-and-conditions),
+  [§5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)); §9 names the condition models each
+  phase needs.
 - **CRFT-GATE-004.** Commit MUST recheck authority against the current
   crafting session. Stale commands after station loss, cell transition,
   load, actor change or catalog replacement are rejected.
 - **CRFT-GATE-005.** Qualification for a targeted modification MUST be
   evaluated on the selected copy. The equipment fixture exercises two
   copies of the same base with different quality, condition or mods.
+
+- **CRFT-GATE-006.** A New Vegas recipe that names a category and a NONE
+  sub-category MUST be listed and MUST NOT be craftable.
+  [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) A mod fixture covers it. At HEAD on
+  2026-12-05 translation ignores the sub-category (`recipe_from_rcpe` in
+  [crafting.rs](../../byroredux/src/crafting.rs)).
 
 ### 5.3 Transaction and consequences (`CRFT-TXN`)
 
@@ -205,29 +218,48 @@ scenario report keyed by game and operation.
 - **CRFT-TXN-004.** Ingredient accounting MUST aggregate repeated demand
   and check quantity arithmetic before mutation. Test a zero requested
   quantity, count overflow, output overflow and repeated requirements with
-  insufficient stock. **Phase 0: verify** how each authoring format represents
-  a valid zero-cost recipe and a default result quantity.
+  insufficient stock. A recipe with no ingredient rows is valid
+  (CRFT-DATA-010). Fallout 4 and Starfield author the result count in every
+  recipe ([corpus §7](../engine/crafting-corpus.md#7-verify-register)), and no installed Skyrim recipe omits it
+  ([corpus §3](../engine/crafting-corpus.md#3-skyrim-stations-skill-and-conditions)).
 - **CRFT-TXN-005.** A supported component recipe MUST draw from the authorized
-  material sources in the verified precedence for its station. Acceptance
-  compares the cost and surplus ledger before and after a mixed loose
-  component and junk spend. **Phase 0: verify** precedence, exclusions,
-  attribution and surplus with a retail FO4 trace.
+  material sources in the documented precedence for its station. In Fallout 4
+  the workbench is consumed first, then the player's inventory.
+  [CK Constructible Object](https://falloutck.uesp.net/wiki/Constructible_Object)
+  Acceptance compares the cost and surplus ledger before and after a mixed
+  loose component and junk spend. **Phase 0: verify** exclusions, junk
+  breakdown, attribution and surplus with a retail FO4 trace (#7664).
 - **CRFT-TXN-006.** A supported modification MUST preserve the identity and
   unaffected state of the selected item. The fixture checks equipped stats,
   appearance where the attachment path supports it, other copies, and
-  authored loose-mod returns. **Phase 0: verify** the selected family and
-  its swap/removal behavior against retail data.
+  authored loose-mod returns. The link from a recipe to an item is in
+  [corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76). **Phase 0: verify** swap,
+  removal, which bench lists which class and the other copies' state with a
+  retail trace; the §6.1 interim rules stand in.
 - **CRFT-TXN-007.** The title's crafting event and progression reward MUST
   be emitted once per verified operation after successful commit. The
-  Phase 0 per-title reward table names each operation's event and reward
-  rule; a skill it credits is the station's (CRFT-DATA-009). The Skyrim gate
-  compares the event and XP counts before and after success, failed commit
-  and retry. **Phase 0: verify** per-title payloads and batch reward rules,
-  including FNV quantity handling, whether Fallout 4 crafting awards
-  experience, and Starfield perks.
+  [per-title reward table](../engine/crafting-corpus.md#6-per-title-reward-table) names each operation's event
+  and reward rule, marked sourced or interim (§6.1); a skill it credits is the
+  station's (CRFT-DATA-009). The Skyrim gate compares the event and XP counts
+  before and after success, failed commit and retry.
 - **CRFT-TXN-008.** Crafting mutations MUST honor the existing ECS lock order.
   Transaction acceptance exercises commit alongside inventory readers under
   lock tracking. [Architecture decisions](../../ROADMAP.md#architecture-decisions)
+
+- **CRFT-TXN-009.** An item a New Vegas recipe produces MUST NOT run its
+  `OnAdd` block. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) The translator records
+  this on the recipe (CRFT-DATA-005). The FNV mod fixture crafts a scripted
+  output and checks that the block did not run. At HEAD on 2026-12-05 outputs
+  are added through `add_item`, which runs it
+  ([inventory](../../byroredux/src/inventory/mod.rs)).
+- **CRFT-TXN-010.** A refused or rolled-back request MUST announce no item
+  transfer to scripts. Inject a failure after the output is added and check
+  that no item-added or item-removed handler runs. At HEAD on 2026-12-05 an
+  announced transfer is not recalled
+  ([transaction.rs](../../byroredux/src/crafting/transaction.rs)).
+- **CRFT-TXN-011.** A Note a New Vegas recipe produces MUST arrive as a note
+  the player holds, with no further step (§6). A mod fixture crafts one and
+  checks that `GetHasNote` answers true.
 
 ### 5.4 Menu and performance (`CRFT-UI`)
 
@@ -237,6 +269,10 @@ scenario report keyed by game and operation.
   allowed quantity range and submit it through the same transaction.
   Starfield's Industrial Workbench is a confirmed batch surface.
   [Bethesda Industrial Workbench guide](https://help.bethesda.net/app/answers/detail/a_id/61003/)
+  **Phase 0: verify** whether the New Vegas recipe menu offers a quantity; the
+  JIP crafting handler receives one.
+  [GECK SetOnCraftingEventHandler](https://geckwiki.com/index.php?title=SetOnCraftingEventHandler)
+  The retail menu or a documented source settles it.
 - **CRFT-UI-003.** Menu activation, cancel and confirm MUST use M48's input
   ownership. The station fixture checks return to gameplay after close or
   station loss. [Game UI Integration](game-ui-integration.md)
@@ -255,8 +291,9 @@ scenario report keyed by game and operation.
   [M43 smoke gate](../smoke-tests/m43-crafting.sh)
 - **CRFT-UI-008.** An unchanged active load order MUST reuse its recipe catalog
   across cell transitions. The load benchmark tracks catalog builds during
-  repeated entries to the same station. At HEAD on 2026-11-30 the catalog is
-  rebuilt on each interior cell load (§3).
+  repeated entries to the same station. At HEAD on 2026-12-05
+  `an_unchanged_load_order_reuses_the_catalog` in
+  [crafting.rs](../../byroredux/src/crafting.rs) covers it.
 
 ### 5.5 Persistent results (`CRFT-SAVE`)
 
@@ -276,10 +313,34 @@ scenario report keyed by game and operation.
 
 | Original or current behavior | Redux behavior | What it replaces | Risk and guard |
 |---|---|---|---|
-| Fallout 3 has no recipe record; the GECK adds the form type in New Vegas, so Fallout 3's workbench runs through authored scripts. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) **Phase 0: verify** the vanilla flow (scripted message menu versus recipe menu) against `SchematicsWorkbenchScript` in the GOTY `Fallout3.esm` and a retail trace. The community CRAFT framework supplies its own dialogue-driven crafting UI. [CRAFT author documentation](https://www.nexusmods.com/fallout3/mods/4447?tab=docs) | Verified script-derived operations can use the common crafting transaction. | The original item mutation path for an operation Redux has taken over. | Duplicate grants or bypassed mod scripts. Cover precedence and one execution authority in CRFT-DATA-001 and CRFT-DATA-007. |
+| Fallout 3 has no recipe record; the GECK adds the form type in New Vegas. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) Its vanilla workbench is a scripted message menu, read from the shipped `SchematicsWorkbenchScript` ([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)). The community CRAFT framework is listed as supplying its own crafting dialogue. [CRAFT author documentation](https://www.nexusmods.com/fallout3/mods/4447?tab=docs) **Phase 0: verify** its dialogue and script paths from its files (#7670). | Verified script-derived operations can use the common crafting transaction. | The original item mutation path for an operation Redux has taken over. | Duplicate grants or bypassed mod scripts. Cover precedence and one execution authority in CRFT-DATA-001 and CRFT-DATA-007. |
 | Fallout 4 `COBJ` represents several kinds of constructions. The record layout exposes components, a result and a bench keyword. [FO4 xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L10203-L10221) | Classify by verified operation and context. Expose a reason for deferred placement recipes. | Treating every constructible record as an inventory item. | Misclassifying a workshop object as bench output. CRFT-DATA-004 and the Phase 0 corpus. |
-| Redux currently permits mixed conditions with an unmodeled function. | Treat unresolved eligibility as a blocked craft and preserve authored Boolean evaluation where a result can be determined. | The current permissive branch in `conditions_met`. | A valid recipe may become unavailable until its condition is supported. CRFT-GATE-003 requires a baseline comparison and a diagnostic. |
+| At HEAD on 2026-12-05 Redux permits a condition list that holds an unmodeled function (`conditions_met` in [crafting.rs](../../byroredux/src/crafting.rs)). | Treat unresolved eligibility as a blocked craft and preserve authored Boolean evaluation where a result can be determined. | The current permissive branch in `conditions_met`. | A valid recipe may become unavailable until its condition is supported. CRFT-GATE-003 requires a baseline comparison and a diagnostic. |
 | Starfield has industrial crafting and research-supported unlocks. Its record schema represents crafting and research separately. [Bethesda guide](https://help.bethesda.net/app/answers/detail/a_id/61003/) · [Starfield xEdit research schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsSF1.pas#L16962-L16989) | Apply the same transaction guarantees to research contributions and item exchange. | Independent mutable state owned by a menu. | Partial progress or completion returned twice. CRFT-TXN-002, CRFT-TXN-003 and CRFT-SAVE-001. |
+
+| A New Vegas Note output arrives as a misc item that must be dropped and picked up to become a Note. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) | The output arrives as the Note it names. | The drop-and-pick-up step. | A mod that works around the original behavior sees a different item state. CRFT-TXN-011. |
+
+### 6.1 Interim rules (Q5)
+
+No documented source settles the behavior below. A wave MAY close on an interim
+rule listed here when preflight reports it (CRFT-DATA-011) and an open issue
+tracks the retail trace that would replace it. A pass condition that depends on
+that behavior checks the rule until the trace is recorded. Each rule risks
+differing from the original; the report and the open issue keep that visible.
+
+| Interim rule | Wave | Trace issue open on 2026-12-05 |
+|---|---|---|
+| Fallout 3 crafted condition above full health is stored as full health ([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)) | 2 | #7661 |
+| New Vegas crafting gives no experience or skill advance, and each commit raises `Items Crafted` once ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 1 | None |
+| Fallout 4 crafting gives no experience, and each operation raises the tracked stat named for it ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 3 | None |
+| A batch is one commit, one event and one reward ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | Each wave with batch crafting | None |
+| Starfield shows a recipe's authored cost; perks that scale cost or result are reported as not modeled ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 4 | None |
+| Fallout 4 bench-to-class, swap, removal and other copies ([crafting design §8](../engine/crafting.md#8-modify-operations-the-equipment-contract)) | 3 | None |
+| Starfield research contribution and equipment change follow [crafting design §9](../engine/crafting.md#9-research) and §8; no retail trace was recorded | 4 | None |
+
+Fallout 4 material exclusions, junk breakdown and surplus have no interim rule.
+Wave 3 stays open until #7664 records the trace or a rule is added to this
+table.
 
 ## 7. Per-game scope and acceptance
 
@@ -288,54 +349,57 @@ scenario report keyed by game and operation.
 | Game | In scope | Wave and boundary |
 |---|---|---|
 | Oblivion | No | Effect composition and spellmaking are outside the station-recipe milestone. Existing gameplay remains covered by its owning milestones. |
-| Fallout 3 | Yes | Wave 2. Schematic acquisition, authored workbench activation, ingredient spend and starting item condition. Fallout 3 has no recipe record; the GECK adds the form type in New Vegas. **Phase 0: verify** acquisition, upgrade and item condition against the retail bench and `SchematicsWorkbenchScript` in the local GOTY master. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) |
+| Fallout 3 | Yes | Wave 2. Schematic acquisition, authored workbench activation, ingredient spend and starting item condition. Fallout 3 has no recipe record; the GECK adds the form type in New Vegas. Acquisition, upgrade and item condition are read from the shipped scripts ([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)); condition above full health follows §6.1. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) |
 | Fallout: New Vegas | Yes | Wave 1. `RCPE` and `RCCT`, category activation through furniture or `ShowRecipeMenu`, the skill and level gate in `RCPE` `DATA` and condition gates, multi-output breakdown, vanilla and add-on recipes, including Dead Money's Vending Machine category. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) · [GECK ShowRecipeMenu](https://geckwiki.com/index.php?title=ShowRecipeMenu) · [FNV xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L8473-L8503) |
-| Skyrim LE / SE / AE | Yes | Wave 1 preserves SE creation, cooking, processing and tempering. **Phase 0: verify** whether LE and SE `COBJ` and `FURN` data differ; xEdit defines one TES5 layout for both, so without a difference LE runs the SE fixtures. AE gets an edition-specific corpus for installed official content. Runtime claims are made per tested edition under [Game Compatibility](../engine/game-compatibility.md). [Skyrim xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L8270-L8283) |
+| Skyrim LE / SE / AE | Yes | Wave 1 preserves SE creation, cooking, processing and tempering. LE and SE author the same recipe-relevant `COBJ` and `FURN` data ([corpus §3](../engine/crafting-corpus.md#3-skyrim-stations-skill-and-conditions)), so LE runs the SE fixtures. AE gets an edition-specific corpus for installed official content. Runtime claims are made per tested edition under [Game Compatibility](../engine/game-compatibility.md). [Skyrim xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L8270-L8283) |
 | Fallout 4 | Yes | Wave 3. Item stations, component sources, weapon and armor modification, and their perk gates. Settlement placement and automated manufacturing are outside this milestone. [FO4 xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L10203-L10221) |
 | Fallout 76 | Data only | Wave 4 corpus. Decode and report representative bench recipes and learned-plan requirements as a data-only title. [Bethesda crafting guide](https://help.bethesda.net/app/answers/detail/a_id/44404/) · [Game Compatibility](../engine/game-compatibility.md) |
-| Starfield | Yes | Wave 4. Industrial workbench, representative food or medicine station, research and supported equipment modifications, gated on a reachable authored station and the applicable runtime dependencies. [Bethesda Industrial Workbench guide](https://help.bethesda.net/app/answers/detail/a_id/61003/) · [Starfield Creation Kit](https://starfield.creationkit.bethesda.net/Constructible_Objects) |
+| Starfield | Yes | Wave 4. Industrial workbench, representative food or medicine station, research and supported equipment modifications, at the stations pinned in [corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), gated on the applicable runtime dependencies. [Bethesda Industrial Workbench guide](https://help.bethesda.net/app/answers/detail/a_id/61003/) · [Starfield Creation Kit](https://starfield.creationkit.bethesda.net/Constructible_Objects) |
 
 ### 7.2 Acceptance
 
 Use locally installed masters and official add-ons. Fixture plugins authored
 for the tests use original test IDs and data. Record a missing install as
 skipped. Every required scenario must run and pass to close a playable wave.
-Candidate editor IDs below were checked in the installed masters. Phase 0
-pins the placements, versions and expected deltas with observed retail
-behavior.
+The pinned versions are in [corpus §1](../engine/crafting-corpus.md#1-pinned-inputs), and
+the placements and routes in [corpus §11](../engine/crafting-corpus.md#11-acceptance-routes-and-the-measurement-baseline).
+Where a pass condition depends on retail behavior that is not traced, it checks
+the §6.1 interim rule (Q5).
 
-The shared-transaction row runs under the engine bin test target and the
-Fallout 76 row is a preflight corpus run. Every other row is driven by a
-per-title smoke script under `docs/smoke-tests/`, added in Phase 0, that
-holds the engine with `--bench-hold` and drives the CRFT-UI-007 diagnostic
-path through `byro-dbg`, as the M43 gate does. Today that path is
-`craft list` and `craft make`; the phases that add modification and research
-extend it. The FO3 row activates the authored bench through its script.
+The shared-transaction row runs under the engine bin test target, the mod-wins
+row under that target and a live gate, and the Fallout 76 row is a preflight
+corpus run. Every other row is driven by a per-title smoke script under
+`docs/smoke-tests/` that holds the engine with `--bench-hold` and drives the
+CRFT-UI-007 diagnostic path through `byro-dbg`, as the M43 gate does; a script
+skips until its phase arms it. At HEAD on 2026-12-05 that path is the `craft`
+console command ([gameplay.rs](../../byroredux/src/commands/gameplay.rs)); the
+phases that add modification and research extend it. The FO3 row activates the
+authored bench through its script.
 
 | Scenario | Required data and route | Pass condition |
 |---|---|---|
-| Shared transaction | Owned synthetic plugins and ECS fixtures, run under the engine bin test target | Duplicate demand, output failure, stale session, quantity overflow and competing confirmation leave no partial mutation. Successful exchange matches the full expected inventory delta. |
-| Vanilla Skyrim | `Skyrim.esm`, official plugins as applicable, Whiterun's rack from the existing gate, a forge, a cooking station and a tempering station | [M43 crafting smoke](../smoke-tests/m43-crafting.sh) passes. A perk-gated forge recipe, a cooked item and an improvement on a selected copy each match the fixture's costs, rewards and results. A craft at a smelter or a tanning rack credits no skill, as their `WBDT` authors none (CRFT-DATA-009). |
-| FNV stations | `FalloutNV.esm` with `RecipeGeckoSteak`, `RecipeWeaponRepairKit`, `Recipe127mm` and `RecipeBreakdown127mm`. `DeadMoney.esm` with `RecipeNVDLC01VendingWeaponRepairKit`. | The campfire, workbench and reloading bench expose their own categories. Skill and material refusal spend nothing. Breakdown produces all authored outputs. The DLC vending menu opens its own category and commits through the same path. |
-| FO3 schematics | `Fallout3.esm` GOTY, `SchematicsWorkbenchScript`, an authored bench, a Railway Rifle schematic and an independently authored schematic extension | Verify locked, learned and upgraded behavior against the retail trace. Reload preserves the learned state and the created item's condition. The mod addition or override executes once. |
-| FO4 components and gear | `Fallout4.esm`, `co_food_VegetableStarch`, a 10mm receiver recipe and a representative armor mod, plus controlled loose and junk components | The food recipe creates the authored count. A selected weapon and armor copy receive the allowed changes, component and surplus counts match the verified ledger, and results survive save and load. |
-| Starfield workbench and research | `Starfield.esm` with `co_mfg_Tier01_AdaptiveFrame` and candidate `Equipment_Research_Backpack_01`. Phase 0 pins a reachable bench and confirms the dependent equipment recipe. | Batch fabrication consumes the validated cost. A partial contribution survives save/load and completion unlocks the dependent recipe once. The selected equipment instance retains the supported modification. |
-| Fallout 76 corpus | `SeventySix.esm`, representative component, recipe and plan records pinned to a recorded version | Preflight identifies recognized fields, invalid references and data-only dispositions. |
+| Shared transaction | Owned synthetic plugins and ECS fixtures, run under the engine bin test target | Duplicate demand, output failure, stale session, quantity overflow and competing confirmation leave no partial mutation. Successful exchange matches the full expected inventory delta. A rolled-back request announces no item transfer (CRFT-TXN-010). |
+| Vanilla Skyrim | `Skyrim.esm`, official plugins as applicable, Whiterun's rack from the existing gate, a forge, a cooking station and a tempering station | [M43 crafting smoke](../smoke-tests/m43-crafting.sh) passes. A perk-gated forge recipe, a cooked item and an improvement on a selected copy each match the fixture's costs, rewards and results. A craft at a smelter or a tanning rack credits no skill, as their `WBDT` authors none (CRFT-DATA-009). The free Blade of Woe improvement is listed and commits (CRFT-DATA-010). |
+| FNV stations | `FalloutNV.esm` with `RecipeGeckoSteak`, `RecipeWeaponRepairKit`, `Recipe127mm` and `RecipeBreakdown127mm`. `DeadMoney.esm` with `RecipeNVDLC01VendingWeaponRepairKit`. An owned fixture plugin with a scripted output, a Note output and a NONE sub-category recipe. | The campfire, workbench and reloading bench expose their own categories. Skill and material refusal spend nothing. Breakdown produces all authored outputs. The DLC vending menu opens its own category and commits through the same path. The fixture recipes behave as CRFT-TXN-009, CRFT-TXN-011 and CRFT-GATE-006 require. |
+| FO3 schematics | `Fallout3.esm` GOTY, `SchematicsWorkbenchScript`, an authored bench, a Railway Rifle schematic and an independently authored schematic extension | Verify locked, learned and upgraded behavior against the shipped scripts' flow ([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)). Reload preserves the learned state and the created item's condition. The mod addition or override executes once. |
+| FO4 components and gear | `Fallout4.esm`, `co_food_VegetableStarch`, a 10mm receiver recipe and a representative armor mod, plus controlled loose and junk components | The food recipe creates the authored count. A selected weapon and armor copy receive the allowed changes, component and surplus counts match the ledger (a retail trace, or §6.1), and results survive save and load. |
+| Starfield workbench and research | `Starfield.esm` with `co_mfg_Tier01_AdaptiveFrame`, `Equipment_Research_Backpack_01` and its dependent modification recipe `co_mod_Backpack_Slot02_Medic`, at the benches pinned in [corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76). | Batch fabrication consumes the validated cost. A partial contribution survives save/load and completion unlocks the dependent recipe once. The selected equipment instance retains the supported modification. |
+| Fallout 76 corpus | `SeventySix.esm`, representative component, recipe and plan records pinned to a recorded version | Preflight identifies recognized fields and invalid references, and gives each record a recipe status with its data-only or service-side reason. |
 | Mod wins and saved identity | Two owned fixture plugins with an addition, whole-record override, deleted winner, custom station and equal-output distinct recipes. Use a light or medium plugin fixture where that title and the loader support it. | Catalog provenance matches the shared merge policy. Overrides and deletions reach the correct station, duplicate outputs preserve distinct operations, and reordering unrelated plugins preserves saved identity. |
 
 ## 8. Metrics
 
-Phase 0 opens a crafting row in the [active Roadmap](../../ROADMAP.md#active-roadmap),
-and the results below publish there. Keep per-test timings and the versioned
-inputs in the conformance results. Phase 0 names the reference machine and
-release build, collects the baseline, and records the measurement protocol.
-By Q4, the menu CPU ceiling and zero idle evaluations below gate Phase 1,
-and the ceiling is re-baselined on the Phase 0 reference machine before
-Phase 1 closes.
+The crafting row in the [active Roadmap](../../ROADMAP.md#active-roadmap)
+publishes the results below. Keep per-test timings and the versioned inputs in
+the conformance results. The reference machine, release build, baseline and
+measurement protocol are in [corpus §11](../engine/crafting-corpus.md#11-acceptance-routes-and-the-measurement-baseline).
+By Q4, the menu CPU ceiling and zero idle evaluations below gate Phase 1, and
+the ceiling is re-baselined on the Phase 0 reference machine before Phase 1
+closes.
 
 | Metric | Definition and proposed target | Granularity |
 |---|---|---|
-| Catalog accounting | Records with an explicit disposition / enumerated crafting records. Target 100% of the pinned corpus. Report supported share separately. | Game, edition, plugin and operation |
+| Catalog accounting | Records with an explicit recipe status / enumerated crafting records. Target 100% of the pinned corpus. Report supported share separately. | Game, edition, plugin and operation |
 | Behavioral conformance | Passing required scenarios / total required scenarios. Target 100% for a playable wave. Record skips separately. | Game, wave and scenario |
 | Atomicity | Refused, interrupted or replayed requests with an unexpected state change. Target zero. | Fault type and operation |
 | Station query complexity | Candidate evaluations with 100 relevant recipes and 10,000 total recipes compared with the same 100 in a sparse catalog. Target equal evaluated recipe counts. | Cold open and state-change refresh |
@@ -360,14 +424,18 @@ Exit: each playable row in §7 has a versioned fixture, reachable route,
 expected outcomes, and a measurable baseline or a named blocking issue; the
 crafting design is written and registered in the
 [engine index](../engine/index.md); the per-title reward table is checked in
-with it; the crafting row is open in ROADMAP.
+with it; the crafting row is open in ROADMAP. Closed 2026-12-01 (#7655). The
+retail traces named above were not recorded; §6.1 lists what stands in.
 
 **Phase 1 — Shared transaction, Skyrim regression and FNV (wave 1).** Reuse
 the existing crafting entry point and M48 menu path. Replace the full scan
 with indexed station queries, establish commit and refusal semantics, then
 translate New Vegas recipes and wire authored activation. Dependencies:
-M43 crafting/CRFT, M46 load order, M47.3 ObScript, M48 and the portable save
-contract where stored identities change. Exit: Skyrim and FNV §7 scenarios
+M43 crafting/CRFT, M46 load order, M47.3 ObScript, M48, the portable save
+contract where stored identities change, and a Skyrim model for
+`GetQuestCompleted`, without which CRFT-GATE-003 blocks the recipes that use it
+([corpus §3](../engine/crafting-corpus.md#3-skyrim-stations-skill-and-conditions)). Settle whether New Vegas offers a batch quantity
+(CRFT-UI-002). Exit: Skyrim and FNV §7 scenarios
 pass, including the mod override, failure-injection and station query
 fixtures. Publish the §8 latency and work measurements, and meet the menu
 budget Q4 sets.
@@ -382,17 +450,23 @@ and measured duplicate mutations are zero.
 **Phase 3 — Components and equipment (wave 3).** Add FO4 component costs,
 authorized material sources and verified instance modification. Dependencies:
 M46 plugin assets, M48 menu ownership, [Perk Entry Points](perk-entry-points.md),
-[Hand Equipment](../engine/hand-equipment.md), and [Portable Save References](portable-save-references.md).
-Exit: component spend and returns match the retail fixture, and both
+[Hand Equipment](../engine/hand-equipment.md), [Portable Save References](portable-save-references.md),
+and a condition model for `ModdedItemHasKeyword`, which gates modification
+recipes ([corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)).
+Exit: component spend and returns match the ledger, from a retail trace or a
+§6.1 rule, and both
 weapon and armor scenarios pass with a mod override and across save/reload.
 
 **Phase 4 — Starfield research and Fallout 76 data (wave 4).** Use the prior
 transaction and instance paths for Starfield stations and research. Record
 Fallout 76 plan requirements at its data-only tier. Dependencies:
-[Game Compatibility](../engine/game-compatibility.md), M45, M46 and M48.
+[Game Compatibility](../engine/game-compatibility.md), M45, M46, M48, models
+for `IsResearchComplete` and the other unmodeled recipe conditions
+([corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)), and Phase 3's item-based modification selector, which the
+pinned research-gated recipe needs.
 Exit: a loaded Starfield station executes the §7 batch, research and selected
-modification scenarios. The Fallout 76 corpus produces dispositions for
-every pinned record.
+modification scenarios. The Fallout 76 corpus gives every pinned record a
+recipe status.
 
 ## 10. Decisions required
 
@@ -424,14 +498,24 @@ every pinned record.
    its numbers without a threshold, and CRFT-G-004 waits for a later revision.
    **Decided** (2026-11-30): as recommended: the §8 menu CPU ceiling and zero idle evaluations gate Phase 1, with the ceiling re-baselined on the Phase 0 reference machine before Phase 1 closes (CRFT-G-004).
 
+5. **Q5 — May a playable wave close on an interim rule?** Recommended: yes,
+   when §6.1 lists the rule, preflight reports it (CRFT-DATA-011) and an open
+   issue tracks the retail trace; a pass condition that depends on the traced
+   behavior checks the rule until the trace replaces it. Alternative: no wave
+   closes until every trace it depends on is recorded, which holds each wave
+   that relies on an interim rule, including wave 1 through the New Vegas
+   reward rule.
+   **Decided** (2026-12-05): as recommended: a wave may close on a declared interim rule (§6.1).
+
 ## 11. Document map
 
 | Need | Go to |
 |---|---|
-| Recipe dialects, station routing, transaction and corpus | Phase 0 crafting design and appendix, registered in the [engine index](../engine/index.md) |
+| Recipe dialects, station routing and transaction | [Crafting](../engine/crafting.md) |
+| Census, reward table, verify register and baseline | [Crafting corpus](../engine/crafting-corpus.md) |
 | Record winners and mod conformance | [Plugin Loading](../engine/plugin-loading.md) · [Legacy Mod Compatibility](legacy-mod-compatibility.md) |
 | Eligibility, effect consumers and rewards | [CHARAL](../engine/charal.md) · [Perk Entry Points](perk-entry-points.md) · [Story Manager](../engine/story-manager.md) |
-| Item instances and equipped changes | [Hand Equipment](../engine/hand-equipment.md) and the Phase 0 crafting design |
+| Item instances and equipped changes | [Hand Equipment](../engine/hand-equipment.md) · [Crafting §8](../engine/crafting.md#8-modify-operations-the-equipment-contract) |
 | Menu surface and input contract | [Game UI Integration](game-ui-integration.md) |
 | Persistent state and identity | [Save/Load Roundtrip](../engine/save-load-roundtrip.md) · [Portable Save References](portable-save-references.md) |
 | Existing real-data craft and event gate | [M43 crafting smoke](../smoke-tests/m43-crafting.sh) |
@@ -451,3 +535,4 @@ every pinned record.
 | 8 | 2026-11-30 | Review round 7: no findings; ready for the owner's approval | claude: revise |
 | 9 | 2026-11-30 | Owner approval: Q1–Q4 decided as recommended and folded in (Scope line, CRFT-NG-002, §8 menu ceiling, Phase 0 CRAFT profiling, Phase 2 fixtures) | owner: approved |
 | 10 | 2026-11-30 | APPROVED → ACTIVE: tracking issues filed (#7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4)), each with acceptance criteria citing CRFT IDs | — |
+| 11 | 2026-12-05 | Review round 8 folded in: stale HEAD inventory replaced by the corpus; New Vegas `OnAdd`, sub-category and Note-output rules; zero-cost recipes; interim rules and Q5 (owner decided: a wave may close on a declared rule); condition-model dependencies; recipe status vs disposition; batch scope; refused-craft events; settled verify items and design links | claude: revise |
