@@ -760,3 +760,77 @@ control beside it, and why 2026-11-26 differed was not investigated.
   61-70), and the last cycle read 2 168 MiB, 1.60 times the cycle-6 reading.
 
 **Not run:** Starfield A7 and A8.
+
+---
+
+## 13. Original texture-quality keys (TXS-NG-006, #7418)
+
+Moved here from PRD §1 in its revision 14; the PRD keeps a two-sentence
+summary. Redux reads none of these keys (TXS-NG-006): the budget setting
+replaces them (TXS-BUD-005).
+
+The GECK wiki's INI list for Fallout: New Vegas, which covers used and unused
+properties, lists `iTexMipMapSkip` and `iTexMipMapMinimum` in `[Display]`,
+each with default 0 and neither with a description (*INI Settings*, local
+dump `geckwiki/(main)/INI Settings.wiki`). The Steam installation ships these
+`[Display]` values (read 2026-11-28; a shipped value does not show that the
+game reads it):
+
+| File in the game directory | `iTexMipMapSkip` | `iTexMipMapMinimum` |
+|---|---|---|
+| `Fallout_default.ini` | not present | 0 |
+| `low.ini` | 1 | 4 |
+| `medium.ini`, `high.ini`, `VeryHigh.ini` | 0 | 4 |
+
+Both are among the game's own `[Display]` settings in two script extender
+sources (JIP LN NVSE, `internal/settings_enum.h` at `b30c335e060d`;
+JohnnyGuitar NVSE,
+`JG/internal/Game/Bethesda/RendererSettingCollection.hpp` at
+`129a2d9c5792`), which say nothing about their effect.
+
+**`iTexMipMapSkip` is Fallout: New Vegas's texture-quality setting**, on
+third-party sources. The graphics settings tool of Fallout Mod Manager,
+which its New Vegas mode uses, reads and writes `[Display] iTexMipMapSkip`
+in `FalloutPrefs.ini` as its texture quality choice (`foesmm/fomm`,
+`flmm/Games/Fallout3/Tools/GraphicsSettings/GraphicsSettings.cs` at
+`bea948a01578`):
+
+| Fallout Mod Manager choice | `iTexMipMapSkip` |
+|---|---|
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
+
+The *Viva New Vegas* guide sets the key to 0 to force the highest texture
+quality (`ModdingLinked/Viva-New-Vegas`, `utilities.html` at
+`83f452f8c67b`). For the launcher's own Texture Quality option, which offers
+the same three choices, Koroush Ghazi's *Fallout: New Vegas Tweak Guide*
+says "As the setting is lowered, the resolution of the textures used falls,
+resulting in a loss of detail", with a screenshot comparison; it names no
+INI key (nvidia.com, `en-us/geforce/news/new-vegas-tweak-guide`, read
+2026-11-28). That the launcher's option writes this key is an inference
+from those sources. A STEP administrator states it for the Skyrim launcher,
+with the same three values (STEP forum topic 9349, 2015). Which control
+applies the four preset files is not established: `low.ini` holds 1, not the
+table's Low.
+
+Two things stay unverified, a declared gap rather than a **Phase 0: verify**
+item (#7418):
+
+- **What the number counts.** No first-party document and no capture shows
+  that a value of *n* leaves out the *n* largest mip levels, as the key's
+  name and Gamebryo's skip level suggest.
+- **`iTexMipMapMinimum`.** Whether Fallout: New Vegas reads it, what its
+  number measures and what it changes are all unknown. The only descriptions
+  found are about Skyrim, both in STEP forum topic 9349 (2015): a quoted
+  STEP wiki line, that it "sets the minimum mipmap for textures to be used",
+  and an administrator who doubted that reading, had not at first found when
+  the key made a difference, and then reported one observation without
+  images.
+
+Tried: the local GECK, CS, UESP and CK wiki dumps; the shipped INI files; a
+search of public source code, script extenders and mod tools included; web
+searches; the tweak guide; and the STEP thread (UESP's online *Oblivion.ini*
+page refused automated fetching, so its local dump was used). Not tried:
+captures of the original game with one value changed at a time, which would
+settle both points. The game executable was not examined.

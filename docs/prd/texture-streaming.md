@@ -1,40 +1,12 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). Revision 13 records what sources establish
-about Fallout: New Vegas's two mipmap INI keys (§1, #7418) and names them in
-TXS-NG-006, which keeps its meaning. Revision 12 updates the claims about HEAD
-after #7417, with no requirement changed: the engine now meets TXS-BUD-003,
-TXS-BUD-004 and TXS-BUD-008. It does not yet meet TXS-TEL-005, so TXS-PERF
-cannot be judged. Revision 11 records the owner's approval of
-revision 10's text (§12). Revision 10 adds the owner's choices on reads in
-flight, streaming CPU time and moving-camera frame time (TXS-BUD-008,
-TXS-PERF, TXS-TEL-005, A12, A13). Revision 9 records the owner's approval of
-revision 8's reworded requirements and of the Q4 amendment; the eviction
-code did not then meet TXS-BUD-003 or TXS-BUD-004. Revision 8 folds in
-review round 3: the claims about HEAD re-measured after the Phase 2–4 build,
-and the owner's answers on the budget limit, eviction order, soak rules, A8,
-A11, the Q4 reserve and where the metrics live.
-Revision 7 records the Phase 2–4 build and the
-gates open at that revision (§12). Revision 6 folds in the Phase 0
-results: both verify items are closed (TXS-UP-001's long run is clean,
-TXS-SRC-001's chunk census is in the design). Revision 5 filed the
-tracking issues; revision 4 recorded the owner's §10 decisions, every one
-the recommendation.
-Revision 3 folded in review round 2:
-every §3.3 row re-verified at a new HEAD, the Gamebryo skip-level and
-Oblivion texture-quality citations tightened to the sources that state
-them, the Q4/Q5 recommendations made consistent with each other, Q2 split
-into two independently answerable parts, retiring images counted, and the
-acceptance and phase-exit rows corrected to the scripts that exist.
-Revision 2 (2026-11-01) folded in review round 1 (the BC2 overrun premise
-corrected to #4512's fix, settings-registry and image-replacement HEAD
-claims, the Unreal citations quoted verbatim). Revision 1 was the first
-draft: the M39 promise (low mips first, high mips on demand, a texture VRAM
-budget with LRU eviction), the residency vocabulary, requirements by area,
-phases and the decisions it needs from the owner. Statements about how an original engine, a
-file format, a tool or an external specification behaves cite an external
-source; a claim that could not be verified is marked **Phase 0: verify**
-instead of being stated as fact.
+**Status**: ACTIVE (2026-12-04). Revision 14 folds in review round 4: the
+state of each requirement at HEAD is in one dated table (§5), and no
+requirement changed in meaning. The history of every revision is in §12.
+Statements about how an original engine, a file format, a tool or an
+external specification behaves cite an external source; a claim that could
+not be verified is marked **Phase 0: verify** instead of being stated as
+fact.
 
 **Tracking**: #6626 (parent). Phases: #6627 (0), #6628 (1), #6629 (2),
 #6630 (3), #6631 (4).
@@ -117,73 +89,14 @@ texture quality setting (iTexMipMapSkip in Oblivion.ini)", CS wiki,
 `cs-uesp-wiki/(main)/Oblivion XML Reference.wiki`), and its video
 presets set it from 2 (Very Low, Low) through 1 (Medium) to 0 (High, Ultra
 High) (UESP, *Oblivion Mod:Oblivion.ini*, § Video Settings Presets; local
-dump `uesp-wiki/Oblivion Mod/Oblivion.ini.wiki`). The GECK wiki's INI list
-for Fallout: New Vegas, which covers used and unused properties, lists
-`iTexMipMapSkip` and `iTexMipMapMinimum` in `[Display]`, each with default
-0 and neither with a description (*INI Settings*, local dump
-`geckwiki/(main)/INI Settings.wiki`). The Steam installation ships these
-`[Display]` values (read 2026-11-28; a shipped value does not show that the
-game reads it):
-
-| File in the game directory | `iTexMipMapSkip` | `iTexMipMapMinimum` |
-|---|---|---|
-| `Fallout_default.ini` | not present | 0 |
-| `low.ini` | 1 | 4 |
-| `medium.ini`, `high.ini`, `VeryHigh.ini` | 0 | 4 |
-
-Both are among the game's own `[Display]` settings in two script extender
-sources (JIP LN NVSE, `internal/settings_enum.h` at `b30c335e060d`;
-JohnnyGuitar NVSE,
-`JG/internal/Game/Bethesda/RendererSettingCollection.hpp` at
-`129a2d9c5792`), which say nothing about their effect.
-
-**`iTexMipMapSkip` is Fallout: New Vegas's texture-quality setting**, on
-third-party sources. The graphics settings tool of Fallout Mod Manager,
-which its New Vegas mode uses, reads and writes `[Display] iTexMipMapSkip`
-in `FalloutPrefs.ini` as its texture quality choice (`foesmm/fomm`,
-`flmm/Games/Fallout3/Tools/GraphicsSettings/GraphicsSettings.cs` at
-`bea948a01578`):
-
-| Fallout Mod Manager choice | `iTexMipMapSkip` |
-|---|---|
-| High | 0 |
-| Medium | 1 |
-| Low | 2 |
-
-The *Viva New Vegas* guide sets the key to 0 to force the highest texture
-quality (`ModdingLinked/Viva-New-Vegas`, `utilities.html` at
-`83f452f8c67b`). For the launcher's own Texture Quality option, which offers
-the same three choices, Koroush Ghazi's *Fallout: New Vegas Tweak Guide*
-says "As the setting is lowered, the resolution of the textures used falls,
-resulting in a loss of detail", with a screenshot comparison; it names no
-INI key (nvidia.com, `en-us/geforce/news/new-vegas-tweak-guide`, read
-2026-11-28). That the launcher's option writes this key is an inference
-from those sources. A STEP administrator states it for the Skyrim launcher,
-with the same three values (STEP forum topic 9349, 2015). Which control
-applies the four preset files is not established: `low.ini` holds 1, not the
-table's Low.
-
-Two things stay unverified, a declared gap rather than a **Phase 0: verify**
-item (#7418):
-
-- **What the number counts.** No first-party document and no capture shows
-  that a value of *n* leaves out the *n* largest mip levels, as the key's
-  name and Gamebryo's skip level suggest.
-- **`iTexMipMapMinimum`.** Whether Fallout: New Vegas reads it, what its
-  number measures and what it changes are all unknown. The only descriptions
-  found are about Skyrim, both in STEP forum topic 9349 (2015): a quoted
-  STEP wiki line, that it "sets the minimum mipmap for textures to be used",
-  and an administrator who doubted that reading, had not at first found when
-  the key made a difference, and then reported one observation without
-  images.
-
-Tried: the local GECK, CS, UESP and CK wiki dumps; the shipped INI files; a
-search of public source code, script extenders and mod tools included; web
-searches; the tweak guide; and the STEP thread (UESP's online *Oblivion.ini*
-page refused automated fetching, so its local dump was used). Not tried:
-captures of the original game with one value changed at a time, which would
-settle both points. The game executable was not examined. Redux replaces
-the global skip with a per-texture decision.
+dump `uesp-wiki/Oblivion Mod/Oblivion.ini.wiki`). Fallout: New Vegas ships
+`iTexMipMapSkip` and `iTexMipMapMinimum` in `[Display]`, and third-party
+sources (Fallout Mod Manager's graphics tool, the *Viva New Vegas* guide)
+treat `iTexMipMapSkip` as its texture-quality setting. What its number
+counts, and anything about `iTexMipMapMinimum`, are declared gaps (#7418);
+the sources, the shipped values and the gaps are in
+[design §13](../engine/texture-streaming.md#13-original-texture-quality-keys-txs-ng-006-7418).
+Redux replaces the global skip with a per-texture decision.
 
 **Corollary that shapes every requirement below: resolution is spent per
 texture, where it is seen, under one byte budget; the floor of every
@@ -262,25 +175,28 @@ which is in this file's history. It is hand-written and describes code, not
 a running session: `tex.residency` (TXS-TEL-001) is the source for
 residency states and byte counts, and the
 [Memory Budget](../engine/memory-budget.md) ledger remains the home of the
-constants. "Streaming" means `render.texture_streaming` is on.
+constants. "Streaming" means `render.texture_streaming` is on. Rows name
+files and symbols, not line numbers, which drift; every symbol below was
+re-checked to exist at HEAD on 2026-12-04 (`eaf96f599`), while the
+behaviour each row describes is as of the dates given.
 
 | # | Piece | Today |
 |---|---|---|
 | 1 | DDS parse | `parse_dds` (`crates/renderer/src/vulkan/dds.rs`) clamps the header mip count to the full chain and rejects edges above `MAX_TEXTURE_DIMENSION` |
-| 2 | Upload | `Texture::record_dds_upload` (`crates/renderer/src/vulkan/texture.rs:595`) takes a first level and creates an image of the levels from it to the end of the chain; `build_dds_copy_regions` (`texture.rs:866`) records their copy regions and returns the byte total of that same walk. A residency change builds a new image and copies the shared levels on the GPU |
-| 3 | Staging-size check | a short payload is a release error (`check_dds_payload`, #4511), and so are copy regions that address past the staging buffer (`check_regions_fit_staging`, `texture.rs:638`). The live +8 B overrun was traced by #4512 (closed 2026-09-20, `80813026a`) to pooled staging released at the driver-rounded `allocation.size()`, not to region pricing |
+| 2 | Upload | `Texture::record_dds_upload` (`crates/renderer/src/vulkan/texture.rs`) takes a first level and creates an image of the levels from it to the end of the chain; `build_dds_copy_regions` (same file) records their copy regions and returns the byte total of that same walk. A residency change builds a new image and copies the shared levels on the GPU |
+| 3 | Staging-size check | a short payload is a release error (`check_dds_payload`, #4511), and so are copy regions that address past the staging buffer (`check_regions_fit_staging`, `texture.rs`). The live +8 B overrun was traced by #4512 (closed 2026-09-20, `80813026a`) to pooled staging released at the driver-rounded `allocation.size()`, not to region pricing |
 | 4 | Batched flush | `TextureRegistry::enqueue_dds_with_clamp*` reserves the slot with a fallback descriptor and `flush_pending_uploads` drains the queue in sub-batches of at most `MAX_UPLOAD_BATCH_BYTES` (`crates/renderer/src/texture_registry/upload.rs`, `mod.rs`). Residency changes queue apart and `flush_pending_promotions` applies them under the per-frame caps in `texture_registry/budget.rs` |
 | 5 | Holders and release | `TextureEntry::ref_count`; the last `drop_texture` / `drop_textures` moves the image to the entry's `pending_destroy` ring, redirects the slot to the fallback, purges the path cache and cancels the handle's queued upload and residency changes (`texture_registry/release.rs`); cell unload calls `drop_textures` (`byroredux/src/cell_loader/unload.rs`) |
 | 6 | Slot space | grow-only: a dropped slot's index is never reused (`release.rs` module doc, #372). #2030 closed with the slot telemetry only (`live_slot_count` / `dead_slot_count`); the free-list is tracked as tech debt ([Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry)) |
-| 7 | Texture budget | with streaming, `derive_budget` (`texture_registry/budget.rs:92`) takes a fraction of the live `VK_EXT_memory_budget` DEVICE_LOCAL budget, or of the smallest DEVICE_LOCAL heap, less a measured non-texture reserve, or takes the `render.texture_budget_mib` override; `refresh_texture_budget` (`vulkan/context/telemetry.rs:57`) re-derives it. With streaming off no budget is derived. The allocator also warns once at 80% of the smallest DEVICE_LOCAL heap (`allocator::approaching_oom_line`); static BLAS has `MAX_BLAS_BUDGET_BYTES` (`acceleration/constants.rs`) |
-| 8 | Eviction | with streaming, `apply_wanted` (`texture_registry/upload.rs:675`) queues demotions after the hysteresis window and, through `spend_budget`, budget evictions and declines. At HEAD on 2026-11-26 (`612bb68a8`, #7417; the rest of this table is not re-measured) its order and its choice of victims follow TXS-BUD-003 and TXS-BUD-004. Static BLAS has `AccelerationManager::evict_unused_blas` (`acceleration/blas_static.rs`) |
+| 7 | Texture budget | with streaming, `derive_budget` (`texture_registry/budget.rs`) takes a fraction of the live `VK_EXT_memory_budget` DEVICE_LOCAL budget, or of the smallest DEVICE_LOCAL heap, less a measured non-texture reserve, or takes the `render.texture_budget_mib` override; `refresh_texture_budget` (`vulkan/context/telemetry.rs`) re-derives it. With streaming off no budget is derived. The allocator also warns once at 80% of the smallest DEVICE_LOCAL heap (`allocator::approaching_oom_line`); static BLAS has `MAX_BLAS_BUDGET_BYTES` (`acceleration/constants.rs`) |
+| 8 | Eviction | with streaming, `apply_wanted` (`texture_registry/upload.rs`) queues demotions after the hysteresis window and, through `spend_budget`, budget evictions and declines. At HEAD on 2026-11-26 (`612bb68a8`, #7417; the rest of this table is not re-measured) its order and its choice of victims follow TXS-BUD-003 and TXS-BUD-004. Static BLAS has `AccelerationManager::evict_unused_blas` (`acceleration/blas_static.rs`) |
 | 9 | Sampling clamp | the material samplers are shared per clamp mode with `min_lod(0.0)` / `max_lod(16.0)` (`material_sampler_info`, `texture_registry/mod.rs`), so there is no per-texture sampler clamp; each image view spans only its image's levels. Explicit full-chain levels pass through `residentLod` (`shaders/include/bindings.glsl`) with a per-slot first-level table (TXS-RES-009) |
-| 10 | BA2 DX10 chunks | `Ba2Archive::extract` assembles every chunk; `extract_dx10_mips` (`crates/bsa/src/ba2.rs:431`) reads only the chunks that reach a first level, and `dx10_layout` exposes each chunk's range |
+| 10 | BA2 DX10 chunks | `Ba2Archive::extract` assembles every chunk; `extract_dx10_mips` (`crates/bsa/src/ba2.rs`) reads only the chunks that reach a first level, and `dx10_layout` exposes each chunk's range |
 | 11 | BSA and loose | `Archive::extract` (`byroredux/src/asset_provider/archive.rs`) returns the whole file. `extract_texture_floor_or_warn` reads only the last chunk of a multi-chunk 2D BA2 record and everything else whole; `extract_texture_from_or_warn` reads a BA2 DX10 record from a level down and everything else whole |
 | 12 | CPU prefetch | `PrefetchStore` stages DDS bytes on the stream pool under `STAGED_BYTE_CAP` (`byroredux/src/asset_provider/texture_prefetch.rs`); with streaming it stages floor reads |
 | 13 | Per-texture derived data | `average_rgb` reads the smallest mip, and `average_rgb_levels` does so for a payload that starts at a later level (`dds.rs`); `has_alpha` comes from the format (`format_has_alpha`) |
 | 14 | Telemetry | `tex.loaded` / `tex.missing` count entities and paths, and `tex.residency` prints states, classes, bytes, the budget and one texture's state (`byroredux/src/commands/assets.rs`); the stats line's `textures=` is `TextureRegistry::len()`, dead slots included (`byroredux/src/app_events.rs`); `ownership_sample.rs` samples `texture_live_slots` and `texture_resident_bytes` |
-| 15 | Image replacement under a held handle | `TextureRegistry::update_rgba` (`texture_registry/mod.rs:1357`) replaces an RGBA handle's image when extent or format changes; with streaming, promotions and demotions replace a DDS image. Both retire the old image through `pending_destroy` |
+| 15 | Image replacement under a held handle | `TextureRegistry::update_rgba` (`texture_registry/mod.rs`) replaces an RGBA handle's image when extent or format changes; with streaming, promotions and demotions replace a DDS image. Both retire the old image through `pending_destroy` |
 
 ---
 
@@ -330,6 +246,54 @@ constants. "Streaming" means `render.texture_streaming` is on.
 ---
 
 ## 5. Requirements by area
+
+**State at HEAD on 2026-12-04 (`eaf96f599`).** *Met*: a named test or
+the named code shows it. *Built*: the code exists and a live gate in §7.2
+judges it; that gate's runs and results are in the design's
+[§12](../engine/texture-streaming.md#12-measured-results-2026-11-04), not
+here. *Not met* and *not judged* say why. The table is hand-written; the
+next review re-checks it.
+
+| ID | State | Proof or gate |
+|---|---|---|
+| TXS-UP-001 | half met | clean before streaming (Phase 0, #6627); the streaming-on half is A5, which the design does not record as run |
+| TXS-UP-002 | met | `staging_overrun_is_a_release_error` (`vulkan/texture.rs`) |
+| TXS-UP-003 | met | `copy_regions_for_mip_range_match_staging` (`vulkan/texture.rs`) |
+| TXS-UP-004 | met | promotions use the cell-load staging pool and sub-batch path ([Memory Budget](../engine/memory-budget.md#texture-registry) ledger, "Promotion upload cap") |
+| TXS-SRC-001 | met | `dx10_extract_mip_range_reads_only_tail_chunks` (`ba2.rs`) |
+| TXS-SRC-002 | built | `extract_texture_floor_or_warn` (`asset_provider/archive.rs`); A6 on the BSA games |
+| TXS-SRC-003 | met | `crates/renderer/Cargo.toml` has no `byroredux-bsa` dependency |
+| TXS-SRC-004 | met | `tex.residency` prints "floor reads: N tail-only, N whole-file" (`commands/assets.rs`, `StreamCounters::floors_from_whole_file`) |
+| TXS-SRC-005 | met | `texture_prefetch.rs` stages floor reads when streaming is on |
+| TXS-RES-001 | built | A6 |
+| TXS-RES-002 | met | `promotion_keeps_handle_and_slot_count` |
+| TXS-RES-003 | met | `slot_view_covers_only_resident_range` (`texture_registry/residency.rs`) |
+| TXS-RES-004 | built | retirement through `pending_destroy` (`texture_registry/release.rs`); `texture_pending_destroy_count` is on the `rt-integrity` line; A9 |
+| TXS-RES-005 | met | `tex.residency` prints each **whole** class (`commands/assets.rs`) |
+| TXS-RES-006 | met | `average_rgb_from_floor_matches_full_chain` (`vulkan/dds.rs`) |
+| TXS-RES-007 | met | `last_drop_cancels_queued_promotion` |
+| TXS-RES-008 | met | `render.texture_streaming` (`core::settings::builtin`), off by default |
+| TXS-RES-009 | met | `explicit_bindless_lods_are_view_relative_under_streaming`; the on-screen check A11 is open |
+| TXS-WANT-001 | built | `byroredux/src/texture_streamer.rs`; A7 |
+| TXS-WANT-002 | built | `WantedCase::TlasOnly` (`texture_streamer.rs`, `texture_registry/residency.rs`); A11 |
+| TXS-WANT-003 | built | A7 |
+| TXS-WANT-004 | met | `promotion_queue_orders_drawn_first` |
+| TXS-WANT-005 | built | A7 (zero churn at settle) |
+| TXS-BUD-001 | built | `refresh_texture_budget` (`vulkan/context/telemetry.rs`); A8 |
+| TXS-BUD-002 | built | the floors-over-budget warning is tested (`texture_registry_tests.rs`, `budget_floor_warned`); the 1.03 limit is A8 and A10 |
+| TXS-BUD-003 | met | `EvictionCursor` (`texture_registry/upload.rs`), #7417 |
+| TXS-BUD-004 | met | `FundingPool` (`texture_registry/upload.rs`), #7417 |
+| TXS-BUD-005 | met | `render.texture_budget_mib` (`core::settings::builtin`); the shipped presets set neither texture setting |
+| TXS-BUD-006 | met | `MAX_PROMOTION_UPLOAD_BYTES_PER_FRAME` (`texture_registry/budget.rs`) with its ledger test |
+| TXS-BUD-007 | built | a failed promotion allocation backs off (`StreamSource::retry_after_frame`) and is counted in `declines` (`texture_registry/mod.rs`); no test makes an allocation fail |
+| TXS-BUD-008 | met | `promotion_read_in_flight_counts_against_budget`, #7417 |
+| TXS-TEL-001 | met | `tex.residency` (`commands/assets.rs`) |
+| TXS-TEL-002 | met | the `tex-stream:` line (`texture_streamer.rs`) |
+| TXS-TEL-003 | built | `texture_resident_bytes` sampled (`ownership_sample.rs`) under the `Occupancy` policy; the growth check is A9 |
+| TXS-TEL-004 | met | [Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry) describes the pool, its budget and its eviction; the "no explicit texture-count eviction policy" paragraph is gone |
+| TXS-TEL-005 | not met | the `bench:` line prints `frame_p50_ms` / `frame_p95_ms` of CPU samples (`app_events/harness.rs`): no frame period, no p99, no streaming CPU time |
+| TXS-PERF-001 | not judged | needs TXS-TEL-005; A13 |
+| TXS-PERF-002 | not judged | needs TXS-TEL-005; A12 |
 
 ### 5.1 Upload path (`TXS-UP`)
 
@@ -385,7 +349,7 @@ constants. "Streaming" means `render.texture_streaming` is on.
   `crates/bsa` and `Archive` (`byroredux/src/asset_provider/archive.rs`).
   The renderer's upload API receives DDS metadata, a mip range and bytes,
   and `crates/renderer/Cargo.toml` MUST NOT gain a `byroredux-bsa`
-  dependency. Today: it has none.
+  dependency. At HEAD on 2026-12-04 it has none.
 - **TXS-SRC-004.** A DX10 record whose chunk layout does not allow a floor
   read (a single chunk, or a last chunk finer than the floor rule) MUST
   fall back to a whole-file read and be counted under its own
@@ -398,11 +362,12 @@ constants. "Streaming" means `render.texture_streaming` is on.
 
 - **TXS-RES-001.** On first use a streamable texture MUST reach the
   **floor** state in the batched flush that installs textures today
-  (`flush_pending_uploads`); no cell-load path MAY wait for its high mips.
+  (`flush_pending_uploads`); a cell-load path MUST NOT wait for its high
+  mips.
 - **TXS-RES-002.** Promotion and demotion MUST keep the texture's
   `TextureHandle`: `TextureRegistry::len()` MUST NOT change across either.
-  A Vulkan-free registry test (new, `promotion_keeps_handle_and_slot_count`)
-  checks it.
+  A Vulkan-free registry test (`promotion_keeps_handle_and_slot_count`,
+  `crates/renderer/src/texture_registry_tests.rs`) checks it.
 - **TXS-RES-003.** The image view written into a texture's bindless slot
   MUST address no level outside that texture's resident range, so no
   sampling path, raster or RT hit, can read a non-resident level. A
@@ -413,7 +378,7 @@ constants. "Streaming" means `render.texture_streaming` is on.
 - **TXS-RES-004.** A replaced image MUST retire through the entry's
   `pending_destroy` ring with the existing `MAX_FRAMES_IN_FLIGHT` aging
   ([Memory Budget § Deferred-Destroy Queue](../engine/memory-budget.md#deferred-destroy-queue));
-  no promotion or demotion path MAY call `device_wait_idle`.
+  a promotion or demotion path MUST NOT call `device_wait_idle`.
   `texture_pending_destroy_count` on the `rt-integrity` line MUST return to
   zero after settle.
 - **TXS-RES-005.** The classes in §3.2 marked **whole** MUST be uploaded
@@ -426,8 +391,9 @@ constants. "Streaming" means `render.texture_streaming` is on.
 - **TXS-RES-007.** When the last holder drops, every resident level MUST be
   released in that drop, whatever the residency state, and a promotion still
   queued or in flight for that handle MUST be cancelled, as #4879 does for a
-  queued first upload today (`release_ref`). A Vulkan-free registry test
-  (new, `last_drop_cancels_queued_promotion`) checks it.
+  queued first upload (`release_ref`). A Vulkan-free registry test
+  (`last_drop_cancels_queued_promotion`, `texture_registry_tests.rs`)
+  checks it.
 - **TXS-RES-008.** Disabling streaming with one switch (a setting, decision
   Q5) MUST restore the full-chain upload used before M39, so every A/B in
   §7.2 has a same-binary control.
@@ -456,8 +422,9 @@ constants. "Streaming" means `render.texture_streaming` is on.
   TLAS MUST be wanted at the floor.
 - **TXS-WANT-004.** The promotion queue MUST place every texture referenced
   by an instance in the raster draw list ahead of every texture referenced
-  only by TLAS instances or by neither. A queue unit test (new,
-  `promotion_queue_orders_drawn_first`) checks it. This follows the first
+  only by TLAS instances or by neither. A queue unit test
+  (`promotion_queue_orders_drawn_first`, `texture_registry_tests.rs`)
+  checks it. This follows the first
   load-priority criterion Unreal documents, "Load visible mips first" (Epic
   Games, *Texture Streaming Overview*).
 - **TXS-WANT-005.** A texture MUST NOT be demoted within a hysteresis window
@@ -517,7 +484,7 @@ constants. "Streaming" means `render.texture_streaming` is on.
   the existing `memory_budget_ledger_tests` shape.
 - **TXS-BUD-007.** A declined allocation for a promotion MUST leave the
   texture at its prior state and MUST NOT fall back to the missing-texture
-  checker. Today a failed first enqueue returns the fallback handle
+  checker. At HEAD on 2026-12-04 a failed first enqueue returns the fallback handle
   (`resolve_texture_view_with_clamp`, `byroredux/src/asset_provider/texture.rs`)
   and a failed flush leaves the slot on the fallback (#1922); those
   first-upload paths are unchanged.
@@ -535,13 +502,15 @@ constants. "Streaming" means `render.texture_streaming` is on.
 
 ### 5.6 Telemetry (`TXS-TEL`)
 
-- **TXS-TEL-001.** A new console command `tex.residency` MUST print the
+- **TXS-TEL-001.** The console command `tex.residency`
+  (`byroredux/src/commands/assets.rs`) MUST print the
   count and bytes per residency state (§3.1) and per class (§3.2), the
   current and session-peak resident bytes, the retiring-image bytes, the
   budget, the floor bytes, the deficit count and the decline count; with a
   path argument it MUST print that texture's state, resident range, wanted
   mip, the case that set it (TXS-WANT-002) and last-wanted frame.
-- **TXS-TEL-002.** A per-session bench line (new, `tex-stream:`) MUST carry
+- **TXS-TEL-002.** A per-session bench line (`tex-stream:`,
+  `byroredux/src/texture_streamer.rs`) MUST carry
   resident bytes (current and peak), promotions, demotions, evictions,
   declines, churn and the floor-ready time of the last cell load.
 - **TXS-TEL-003.** `ownership_sample.rs` MUST sample resident texture bytes,
@@ -561,8 +530,8 @@ constants. "Streaming" means `render.texture_streaming` is on.
   frames, and the mean and p99 streaming CPU time over them (zero with
   streaming off). Not met at HEAD on 2026-11-25: the `bench:` line carries
   `frame_p50_ms` and `frame_p95_ms` from per-frame CPU samples
-  (`byroredux/src/app_events.rs`), not the frame period, and no p99 or
-  streaming CPU time.
+  (`byroredux/src/app_events/harness.rs` at HEAD on 2026-12-04), not the
+  frame period, and no p99 or streaming CPU time.
 
 ### 5.7 Performance (`TXS-PERF`)
 
@@ -589,7 +558,7 @@ temporary timers that are not checked in.
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | One skip count of the largest mip levels applies to every texture as it loads (Gamebryo 3.2 reference, `NiRenderer::SetMipmapSkipLevel`; 2.6 headers, static `ms_uiSkipLevels`); Oblivion exposes it as the texture-quality setting `iTexMipMapSkip` (CS wiki, *Oblivion XML Reference*; presets in UESP *Oblivion.ini*) | Per-texture residency under one byte budget (TXS-BUD-001) | The `iTexMipMapSkip` "texture quality" tweak as a VRAM lever | A user who lowers texture quality in the original INI sees no effect → the budget setting is the lever (TXS-BUD-005, TXS-NG-006) |
+| 1 | One skip count of the largest mip levels applies to every texture as it loads (Gamebryo 3.2 reference, `NiRenderer::SetMipmapSkipLevel`; 2.6 headers, static `ms_uiSkipLevels`); Oblivion exposes it as the texture-quality setting `iTexMipMapSkip` (CS wiki, *Oblivion XML Reference*; presets in UESP *Oblivion.ini*), and third-party sources treat Fallout: New Vegas's key of the same name as its texture-quality setting (§1; [design §13](../engine/texture-streaming.md#13-original-texture-quality-keys-txs-ng-006-7418)) | Per-texture residency under one byte budget (TXS-BUD-001) | The `iTexMipMapSkip` "texture quality" tweak as a VRAM lever | A user who lowers texture quality in the original INI sees no effect → the budget setting is the lever (TXS-BUD-005, TXS-NG-006) |
 | 2 | A texture's levels are decided once, "when loading a texture to VRAM" (Gamebryo 3.2 reference, `NiRenderer::SetMipmapSkipLevel`) | High mips arrive after first use, and leave again under budget pressure | — | Visible pop-in on a fresh cell or a fast turn → floor first (TXS-RES-001), on-screen first (TXS-WANT-004), hysteresis (TXS-WANT-005), deficit metric (§8) |
 | 3 | An Oblivion menu texture exported with a mip count of 1 instead of 0 shows corrupted pixels below maximum texture quality (CS wiki, *Oblivion XML Reference*) | Single-mip files are **whole** and always full resolution | The header hex-edit workaround the CS wiki describes | Large single-mip files bypass streaming → counted against the budget and reported by class (TXS-RES-005, TXS-BUD-002) |
 | 4 | FO4 BA2 textures are split into mip chunks by Archive2 (CK wiki) | The last chunk is read first as the floor (TXS-SRC-001) | — | A mod archive built with `-maxChunkCount 1` or unusual chunk settings has no separate tail → whole-file fallback, counted (TXS-SRC-004) |
@@ -617,7 +586,7 @@ UESP citations give each BSA version's codec).
 | Skyrim (LE / SE / AE) | SE / AE yes; LE no | Wave 2 for SE (BSA v105, LZ4). LE is parse-only in the compatibility matrix, so there is no rendered scene to accept against |
 | Fallout 4 | yes | Wave 1. BA2 DX10 chunks (Archive2); MedTek, Dugout Inn and the Commonwealth grid-cross are existing bench and smoke scenes |
 | Fallout 76 | no | Parse-only, no cell loader ([Game Compatibility](../engine/game-compatibility.md#per-game-support-detail)). Its BA2 DX10 reads share FO4's code, so TXS-SRC-001 serves it with no extra work once cells render |
-| Starfield | yes | Wave 1. BA2 v2/v3 DX10 chunks; the reader at HEAD decodes each chunk independently, raw or with the archive's codec (zlib, or the v3 header's `compression_method`) (`ba2.rs` module doc, § Compression model), so a mip-range read follows the same per-chunk rule; the walkable Cydonia interior is the acceptance scene |
+| Starfield | yes | Wave 1. BA2 v2/v3 DX10 chunks. Each chunk is stored at its own offset and is either raw or compressed on its own with the archive's codec: zlib, or the method a v3 header names (0 zlib, 3 LZ4) (xEdit, `TES5Edit/TES5Edit` `Core/wbBSArchive.pas` at `610b60c35063`: the v3 header read and the per-chunk DX10 extraction loop). The reader at HEAD follows the same rule (`ba2.rs` module doc, § Compression model), so a mip-range read does too; the walkable Cydonia interior is the acceptance scene |
 
 ### 7.2 Acceptance
 
@@ -629,16 +598,16 @@ the TXS-RES-008 switch as its control. Release builds need
 
 | # | Scenario | Driven by | Data | Passes when |
 |---|---|---|---|---|
-| A1 | Mip-range regions and pricing | new `cargo test -p byroredux-renderer` tests `copy_regions_for_mip_range_match_staging` and `staging_overrun_is_a_release_error` | none (hand-built `DdsMetadata`) | regions cover exactly the range; overrun returns `Err` |
-| A2 | BA2 chunk-range extract | new `cargo test -p byroredux-bsa` test `dx10_extract_mip_range_reads_only_tail_chunks` | synthetic fixture | only the tail chunks are decompressed; bytes equal the tail of a full extract |
-| A3 | Handle stability | new Vulkan-free registry test `promotion_keeps_handle_and_slot_count` | none | TXS-RES-002 holds |
-| A4 | Chunk-layout census | new example `crates/bsa/examples/ba2_mip_chunk_census.rs` | vanilla FO4 and Starfield texture BA2s | every DX10 record classified (floor-readable / whole fallback) |
+| A1 | Mip-range regions and pricing | `cargo test -p byroredux-renderer` tests `copy_regions_for_mip_range_match_staging` and `staging_overrun_is_a_release_error` (`vulkan/texture.rs`) | none (hand-built `DdsMetadata`) | regions cover exactly the range; overrun returns `Err` |
+| A2 | BA2 chunk-range extract | `cargo test -p byroredux-bsa` test `dx10_extract_mip_range_reads_only_tail_chunks` (`ba2.rs`) | synthetic fixture | only the tail chunks are decompressed; bytes equal the tail of a full extract |
+| A3 | Handle stability | Vulkan-free registry test `promotion_keeps_handle_and_slot_count` (`texture_registry_tests.rs`) | none | TXS-RES-002 holds |
+| A4 | Chunk-layout census | example `crates/bsa/examples/ba2_mip_chunk_census.rs` | vanilla FO4 and Starfield texture BA2s | every DX10 record classified (floor-readable / whole fallback) |
 | A5 | Staging overrun stays closed | the long-run command Phase 0 records (TXS-UP-001), `BYRO_VALIDATION=1`, streaming off and on | the game and cell Phase 0 records | zero "exceeds VkBuffer total size" messages in both runs |
 | A6 | Floor first | `--bench-hold` on `--cell` FO4 `MedTekResearch01` and Starfield `citycydoniamainlevel`; Wave 2 adds FNV `GSProspectorSaloonInterior`, Skyrim `WhiterunBanneredMare`, Oblivion `AnvilHeinrichOakenHallsHouse` and FO3 `MegatonMoriartysSaloon`; then `byro-dbg` `tex.residency` | the six games named | floor-ready time ≤ control's full-chain flush time; zero **reserved** after the flush |
 | A7 | Settle | A6's FO4 and Starfield scenes, pinned camera, `tex.residency` after settle; Wave 2 adds its FNV and Skyrim scenes | FO4, Starfield, FNV, Skyrim SE | zero deficits; zero churn; `textures=` equals control |
 | A8 | Budget clamp | A6's scenes with the TXS-BUD-005 setting below the scene's streaming-on resident bytes and above its floors plus **whole** textures (`BYROREDUX_SETTINGS_PATH` isolated); where a scene leaves no such value, a denser cell replaces it and the design records the cell | the six games of A6 | resident within TXS-BUD-002's limit; `tex.missing` unique count equals control |
 | A9 | Streaming soak | `docs/smoke-tests/m-exteriors.sh fo4 soak` (existing script) | FO4 Commonwealth | the whole script passes, #6632's `physics_bodies` failure not excepted; resident texture bytes pass TXS-TEL-003's growth check; zero validation errors under `BYRO_VALIDATION=1` |
-| A10 | Long session | `docs/smoke-tests/p5-soak.sh fnv` (existing; FNV is the only game that declares the route) with its `tex.residency` probe before shutdown | FNV | passes as today, with the session-peak resident bytes within TXS-BUD-002's limit. At HEAD on 2026-11-26 the probe compares the session-peak resident bytes with 1.03 times the budget; A10 has not passed ([design §12.6](../engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26)) |
+| A10 | Long session | `docs/smoke-tests/p5-soak.sh fnv` (existing; FNV is the only game that declares the route) with its `tex.residency` probe before shutdown | FNV | passes as today, with the session-peak resident bytes within TXS-BUD-002's limit; the probe compares them with 1.03 times the budget. Runs and results: [design §12.6](../engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26) |
 | A11 | Reflection A/B | `--bench-mode renderer-static` captures at the most reflective FO4 pose found, streaming on and off, at least three runs of each; the design records the cell, camera pose and frame count before the judged runs | FO4 | the measure below |
 | A12 | Moving frame time | the moving route with streaming off and on (derived budget), three runs each, alternating; TXS-TEL-005's figures | FO4, FNV | TXS-PERF-002 holds |
 | A13 | Streaming CPU time | FO4's moving route with streaming on at the derived budget and at 340 MiB and 260 MiB (`BYROREDUX_SETTINGS_PATH` isolated), three runs each; TXS-TEL-005's figures | FO4 | TXS-PERF-001 holds |
@@ -695,9 +664,11 @@ list readable for TXS-WANT on its GPU paths
 ([GDR-IND-006](gpu-driven-rendering.md#54-gpu-written-draws-gdr-ind)); M39
 does not wait for it.
 
-**Phase 0 — Survey, census and design (no engine code).** Exit met
-2026-11-03 (#6627); the results are in the
-[design](../engine/texture-streaming.md#2-phase-0-measurements). The §10
+Each phase's state is its tracking issue's (the **Tracking** line); this
+section states the plan and the exits.
+
+**Phase 0 — Survey, census and design (no engine code).** The results are
+in the [design](../engine/texture-streaming.md#2-phase-0-measurements). The §10
 decisions are taken at approval ([PRD standard § 3](README.md#3-lifecycle));
 Phase 0 applies them. Write
 `docs/engine/texture-streaming.md` (state machine, wanted-mip rule, budget
@@ -896,3 +867,4 @@ published, and streaming is on by default for every in-scope game.
 | 11 | 2026-11-25 | Revision 10's text approved: TXS-BUD-008 and its place in Phase 3, TXS-TEL-005, TXS-PERF-001 and -002 with the reference machine and median-of-three rule, A12, A13, and the read-in-flight, moving-route, steady-frame, frame-period and streaming-CPU-time terms | owner: approved |
 | 12 | 2026-11-26 | Claims about HEAD updated after #7417 (`612bb68a8`): TXS-BUD-003, -004 and -008 met; §3.3 row 8; A10's probe changed, A10 not passed. No requirement changed | — |
 | 13 | 2026-11-28 | #7418: §1 records the shipped values of `iTexMipMapSkip` and `iTexMipMapMinimum`; `iTexMipMapSkip` is Fallout: New Vegas's texture-quality setting on third-party sources; what its number counts, and everything about `iTexMipMapMinimum`, are declared gaps, so §1 has no open **Phase 0: verify** item. TXS-NG-006 names the keys; no requirement changed in meaning | — |
+| 14 | 2026-12-04 | Review round 4 folded in: A10's status replaced by a link to design §12.6 (it passed once on 2026-11-29); §3.3 line numbers replaced by files and symbols, every symbol re-checked at `eaf96f599`; stale "new" markers removed; one dated table of each requirement's state at HEAD (§5), recording TXS-TEL-004 and TXS-BUD-006 as met; the Starfield BA2 v2/v3 chunk codec cited to xEdit's `wbBSArchive.pas`; MUST NOT in TXS-RES-001 and -004; Fallout: New Vegas's key in §6 row 1; phase state left to the tracking issues; the status line cut to the current revision; §1's Fallout: New Vegas INI research moved to design §13. No requirement changed in meaning | claude: revise |
