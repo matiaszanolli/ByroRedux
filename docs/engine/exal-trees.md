@@ -180,6 +180,36 @@ from a bound it can state. Phase 2 chooses and records the way. The pool already
 counts refusals (`scene_geometry_admission_rejections`), which is what a test
 reads.
 
+**As built (Phase 2, piece 5; the owner chose the reserve and a per-game bound,
+2026-12-05).** Generated variants upload in a fourth admission class,
+`GeometryAdmissionClass::Tree`, below props. `PoolReserve` gains a props' bound,
+and the tree ceiling is the cap less every higher tier's *unused* reserve, the
+props' included (#7433's rule), so a tree never takes room that props within
+their bound would need. The bound is per game (`prop_bound_per_cell` in
+`streaming_helpers.rs`): the prop tier's live use at the game's densest tree
+fixture (preview off) per loaded cell, times the load ring's cells.
+
+| Game kind | Props per cell (vertices / indices) | From |
+|---|---|---|
+| Oblivion | 1 203 / 3 429 | `tamriel` −8,6: 751 341 / 2 143 095 over 625 cells |
+| Fallout 3 and New Vegas (one kind) | 7 328 / 16 403 | New Vegas `wastelandnv` 2,7: 4 579 835 / 10 251 729; Fallout 3 `wasteland` −4,9 needs less (5 558 / 12 342) |
+| any other | the largest row | none of them has `.spt` trees |
+
+- Before a placement spawns, the variant's cost (its meshes not already
+  resident) is tested against the tree ceiling (`tree_upload_fits`); if it does
+  not fit, the placement draws its placeholder instead
+  (`placeholder_if_no_room`) and `tree_geometry_refusals` counts it. A tree
+  refusal latches only the tree tier, is not a scene refusal and so never asks
+  for a cell reload (#6106), and compaction reopens it.
+- The bound covers the load ring it was measured on, not the unload ring: at
+  New Vegas's radius 12 the unload ring's 729 cells would claim the whole pool.
+  While a crossing holds the extra row, props can exceed the bound by up to that
+  row's share.
+- Outside an exterior session (interiors, the loose route) the props' bound is
+  zero, so trees are admitted like props.
+- Not built: the resident-bytes cap (TREE-GEN-024) and the return to baseline
+  after a traversal (TREE-GEN-025).
+
 ## 5. Ray-tracing boundary
 
 Full trees are ordinary static instances: bark and leaf meshes each get a
@@ -467,7 +497,8 @@ placement draws the placeholder as before.
 | Fallback | the placeholder import (TREE-GEN-010); the reason is logged |
 | Collider | none (TREE-COL-003): the model is marked classic-dialect so no architecture stand-in is synthesized |
 | Sway | none; Phase 4 (#7462) |
-| Resident bytes cap, return to baseline, no refused upload | not built (TREE-GEN-024, -025, -032) |
+| No refused upload | the tree tier and the props' bound of §4.5 (TREE-GEN-032) |
+| Resident bytes cap, return to baseline | not built (TREE-GEN-024, -025) |
 
 The constants are in `readings.rs` (`Choices`), and the parameters read, with
 where each name came from, in `params.rs`, which the
@@ -750,8 +781,28 @@ a session script and is **not checked in**.
   each moved by 0.5 to 0.7 ms, 2.4 ms together. A 1.0 ms limit needs repeated
   runs and a stated statistic. A build elsewhere on the machine may have
   overlapped the end of the second run.
-- **Not measured:** generation time, added load time, and anything about
-  generated trees, which do not exist yet.
+- **Not measured:** generation time and added load time.
+
+### With generated trees, measured 2026-12-05
+
+The same three poses and settings, built from the piece-5 commits with the
+tree tier, preview on (`render.tree_geometry_preview`). Upload refusals and
+tree refusals were zero in every run, and no tree fell back for want of room.
+
+| | Oblivion | Fallout 3 | New Vegas |
+|---|---|---|---|
+| Pool vertices, preview off → on | 2 173 172 → 3 045 253 | 4 876 702 → 4 895 522 | 6 203 981 → 6 213 015 |
+| Pool indices, preview off → on | 8 889 303 → 12 303 909 | 15 186 468 → 15 254 304 | 18 699 576 → 18 733 332 |
+| TLAS instances, off → on | 91 670 → 105 833 | 104 127 → 115 065 | 59 592 → 66 032 |
+| Prop use against the props' bound (vertices) | 751 217 / 751 875 | 3 473 377 / 4 580 000 | 4 579 831 / 4 580 000 |
+| Variants that fell back to the placeholder | 11, each over the 20 000-triangle budget (shrubs and one yew seed) | 0 | 0 |
+
+- **What it looks like.** Trunks and branches draw with bark; the foliage is
+  sparse next to the placeholder billboards (Oblivion's redwoods read as bare
+  trees). That is the generator's leaf placement, not the engine route.
+- **The loose route** grows a definition from `--tree` with `--tree-icon`
+  (grey poplar: 6 811 bark vertices, 800 leaf-card vertices).
+- GPU time is not compared, for the clock reason above.
 
 ## 13. Phases
 
