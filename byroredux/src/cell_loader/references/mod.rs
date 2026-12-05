@@ -1268,7 +1268,8 @@ mod complete;
 mod synth_child;
 mod tree_geometry;
 pub(crate) use tree_geometry::{
-    grow_cell_variants, import_loose_spt, preview_snapshot, GrownTreeVariants, StagedVariant, TreePreview,
+    grow_cell_variants, import_loose_spt, preview_snapshot, GrowingTrees, GrownTreeVariants,
+    StagedVariant, TreePreview,
 };
 use complete::complete_reference_load;
 use synth_child::{

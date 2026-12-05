@@ -1,8 +1,8 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 20 records TXS-SRC-004 as met
-(#7728); no requirement changed in meaning. The history of every revision is
-in §12.
+**Status**: ACTIVE (2026-12-05). Revision 22 narrows what TXS-SRC-004's note
+counts as a DX10 record resolved; no requirement changed in meaning. The
+history of every revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
 not be verified is marked **Phase 0: verify** instead of being stated as
@@ -356,8 +356,10 @@ next review re-checks it.
   `tex.residency` line, not refused. At HEAD on 2026-12-05 `tex.residency`
   prints the fallback count beside the count of DX10 records resolved, apart
   from BSA and loose whole-file reads (#7728). A record resolved is a first
-  upload read from a DX10 record while streaming is on, whatever its class,
-  counted when it installs.
+  upload that the texture resolve path (`asset_provider/texture.rs`) queues
+  from a DX10 record while streaming is on, whatever its class, counted when
+  it installs. The sun sprite and loading-screen art, uploaded synchronously
+  and whole, are not counted.
 - **TXS-SRC-005.** `PrefetchStore` SHOULD stage floor reads for streamable
   textures instead of whole files once TXS-SRC-001 lands, under the same
   `STAGED_BYTE_CAP` ([Archives § Texture prefetch](../engine/archives.md#texture-prefetch)).
@@ -899,3 +901,5 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 18 | 2026-12-05 | Review round 6 folded in: TXS-SRC-004 recorded not met (the whole-file floor count mixes single-chunk BA2 records with BSA and loose reads, and nothing counts DX10 records resolved, so §8's fallback metric cannot be read), TXS-UP-001's state, the named proofs of TXS-BUD-002 and TXS-RES-009, TXS-TEL-005's bench-line fields and §5.7 re-dated, the §5 table re-checked at `d852f5651`; the counter split filed as #7728. No requirement changed in meaning | claude: revise |
 | 19 | 2026-12-05 | Revision 18's text approved: TXS-SRC-004 recorded not met with #7728 cited, TXS-UP-001's state, the named proofs of TXS-BUD-002 and TXS-RES-009, TXS-TEL-005 and §5.7 re-dated, and the §5 table re-checked at `d852f5651` | owner: approved |
 | 20 | 2026-12-05 | TXS-SRC-004 recorded met with #7728: its §5 table row and HEAD note, including what a DX10 record resolved counts | — |
+| 21 | 2026-12-05 | Revision 20's text approved: TXS-SRC-004 recorded met with #7728, its §5 table row and HEAD note, including what a DX10 record resolved counts | owner: approved |
+| 22 | 2026-12-05 | TXS-SRC-004's HEAD note narrowed: a DX10 record resolved is a first upload queued by the texture resolve path; the synchronous sun-sprite and loading-art uploads are not counted | — |

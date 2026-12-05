@@ -821,21 +821,13 @@ fn parse_refr_group_inner(
                     // overlays the 8 slot paths + MNAM onto the spawned
                     // mesh. See audit FO4-DIM6-02 / #584.
                     //
-                    // PROVENANCE CAVEAT (FO3-D3-001 / #1887): the
-                    // alt-TXST reading is from #584's captured FO4 data,
-                    // NOT confirmed against openmw — which tags REFR XATO
-                    // `// FONV` and *skips* it, decoding it for no game.
-                    // On FONV, XATO is the Activation-Prompt subrecord
-                    // (grouped with SCRV/SCVR/SLSD script-vars), a string,
-                    // not a FormID. FO3 REFRs never carry XATO. Because
-                    // this arm is not game-gated, an FNV REFR's XATO has its
-                    // first 4 bytes read as a spurious FormID → near-certain
-                    // `texture_sets` miss → inert empty overlay (no visual
-                    // effect, one wasted alloc). A behavioural game-gate to
-                    // FO4+ is deferred: `game` now reaches this walker
-                    // (#5017), but the FO4 overlay fixtures still need
-                    // re-validating. Same caveat applies to XTNM/XTXR below.
-                    b"XATO" => {
+                    // The reading is from #584's captured FO4 data. On
+                    // FONV, XATO is the Activation Prompt, a string
+                    // (xEdit `wbStringKC`; openmw tags it `// FONV` and
+                    // skips it), so it is not read there: a string's
+                    // first word is no FormID and the remap would
+                    // rewrite it (#1887, #7329).
+                    b"XATO" if game != GameKind::Fallout3NV => {
                         alt_texture_ref = r.u32().ok().map(|fid| reader.remap_form_id(fid));
                     }
                     // XTNM — landscape TXST override form ID. Same

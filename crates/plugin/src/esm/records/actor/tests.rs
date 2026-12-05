@@ -767,9 +767,9 @@ fn npc_pairs_fmri_with_fmrs_in_order() {
         .as_ref()
         .expect("face_morphs must be Some when FMRI/FMRS present");
     assert_eq!(face.morphs.len(), 2);
-    assert_eq!(face.morphs[0].form_id, 0xDEAD);
+    assert_eq!(face.morphs[0].index, 0xDEAD);
     assert_eq!(face.morphs[0].setting, s0);
-    assert_eq!(face.morphs[1].form_id, 0xBEEF);
+    assert_eq!(face.morphs[1].index, 0xBEEF);
     assert_eq!(face.morphs[1].setting, s1);
 }
 
@@ -974,6 +974,25 @@ fn npc_skyrim_wnam_skin_decodes_remapped() {
     assert_eq!(plain.worn_skin, None);
 }
 
+/// #7329 — two fields `parse_npc` once remapped that are not FormIDs. A
+/// pre-Skyrim CREA `WNAM` is the float "Foot Weight", and FO4 `FMRI` is a
+/// face-morph index whose top byte is past any master list.
+#[test]
+fn npc_non_formid_fields_are_not_remapped() {
+    let remap = Some(crate::esm::reader::FormIdRemap::regular(2, vec![0]));
+    for game in [GameKind::Oblivion, GameKind::Fallout3NV] {
+        let subs = vec![sub(b"WNAM", 3.0f32.to_le_bytes())];
+        assert_eq!(parse_npc(0x614, &subs, game, &remap).worn_skin, None, "{game:?}");
+    }
+
+    let subs = vec![
+        sub(b"FMRI", 0x36EF_34BEu32.to_le_bytes()),
+        sub(b"FMRS", fmrs_bytes([0.0; 9])),
+    ];
+    let face = parse_npc(0x615, &subs, GameKind::Fallout4, &remap).face_morphs.unwrap();
+    assert_eq!(face.morphs[0].index, 0x36EF_34BE);
+}
+
 /// Mismatched FMRI/FMRS counts truncate to the shorter array
 /// instead of panicking. Defensive against malformed mod records;
 /// vanilla Bethesda content always pairs them 1-to-1.
@@ -992,8 +1011,8 @@ fn npc_mismatched_fmri_fmrs_truncates_to_shorter() {
     let n = parse_npc(0x604, &subs, GameKind::Fallout4, &None);
     let face = n.face_morphs.as_ref().unwrap();
     assert_eq!(face.morphs.len(), 2);
-    assert_eq!(face.morphs[0].form_id, 0xA1);
-    assert_eq!(face.morphs[1].form_id, 0xA2);
+    assert_eq!(face.morphs[0].index, 0xA1);
+    assert_eq!(face.morphs[1].index, 0xA2);
 }
 
 /// FNV NPC `PNAM` carries a single eyebrow HDPT FormID, NOT an
@@ -1250,7 +1269,7 @@ fn npc_fo4_face_morph_form_ids_remap_to_global_space() {
         .expect("FMRI/HCLF/BCLF/PNAM populate face_morphs");
 
     assert_eq!(
-        face.morphs[0].form_id, master_ref,
+        face.morphs[0].index, master_ref,
         "FMRI must remap the same way as the pre-FO4 recipe fields"
     );
     assert_eq!(face.hair_color, Some(master_ref));

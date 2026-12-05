@@ -598,56 +598,27 @@ impl FormIdRemap {
     /// The object-id bits (bottom 24 for regular, bottom 12 for ESL) are
     /// preserved; the load-order portion is rewritten to the global slot
     /// of whichever plugin owns this form. See [`GlobalSlot::compose`].
+    ///
+    /// An index past the master list names the plugin itself, like one equal
+    /// to its length: xEdit's `TwbFile.FileFileIDtoLoadOrderFileID` falls
+    /// through to the file's own load-order id for any index that is not a
+    /// master. Passing such an id through unchanged made it another plugin's
+    /// form whenever its top byte was an occupied slot (#7329). Only a FormID
+    /// may be passed here: a float or string read through this has a top byte
+    /// past every master list and would be rewritten.
     pub fn remap(&self, raw: u32) -> u32 {
-        // FormID zero is the cross-record NULL sentinel, not a form owned by
-        // the plugin at local object index zero. This matters for ESLs: their
-        // self slot composes into 0xFE... and would otherwise turn an absent
-        // optional reference into a live-looking light-space FormID.
-        if raw == 0 {
-            return 0;
+        // Neither names a form. Zero is the cross-record NULL sentinel (for an
+        // ESL the self slot composes into 0xFE... and would otherwise turn an
+        // absent optional reference into a live-looking light-space FormID);
+        // all-ones is the authored "none" (xEdit `TwbFormID.IsNone`).
+        if raw == 0 || raw == u32::MAX {
+            return raw;
         }
         if self.scheme == FormIdScheme::Starfield {
             return self.remap_starfield(raw);
         }
         let mod_index = (raw >> 24) as usize;
-        let slot = if mod_index == self.master_slots.len() {
-            // Self-reference — top byte equals master count per the
-            // Bethesda ESM spec.
-            self.plugin_slot
-        } else if mod_index < self.master_slots.len() {
-            self.master_slots[mod_index]
-        } else if self.master_slots.is_empty() {
-            // Standalone / single-plugin load (no masters) with a top byte
-            // past index 0 — the known Bethesda authoring artifact: vanilla
-            // Oblivion.esm (and a few FO3/FNV masters) ship a handful of
-            // forms prefixed 0x01 despite having no master at that index.
-            // There is no plugin at that global slot, so the form cannot be
-            // remapped; pass it through unchanged and log at debug. (Prior
-            // code logged this at warn per-form — spam on every verbose
-            // Oblivion load — and its comment wrongly claimed single-plugin
-            // loads never reach here. #1308 / OBL-D6-NEW-04.)
-            //
-            // Clamping to self is deliberately NOT done: whether a 0x01
-            // local-id aliases a real 0x00 form in the file is unverified,
-            // and a wrong clamp would collide two distinct forms onto one
-            // global FormID in EsmIndex — strictly worse than the harmless
-            // (no rendering impact) dangling pass-through.
-            log::debug!(
-                "standalone FormID {raw:08x} (mod_index {mod_index}, no masters) \
-                 passed through — Bethesda index-{mod_index:02x} artifact"
-            );
-            return raw;
-        } else {
-            // Multi-plugin load with an out-of-range index — genuinely
-            // suspicious (malformed file or an in-memory injected form).
-            // Keep this at warn; it is rare and worth surfacing.
-            log::warn!(
-                "FormID {raw:08x} has mod_index {mod_index} but plugin has {} masters",
-                self.master_slots.len()
-            );
-            return raw;
-        };
-        slot.compose(raw)
+        self.master_slots.get(mod_index).copied().unwrap_or(self.plugin_slot).compose(raw)
     }
 
     /// Whether `raw`, a FormID as this plugin wrote it, names one of the plugin's own records with an object id its
@@ -666,33 +637,17 @@ impl FormIdRemap {
     /// [`FormIdScheme::Starfield`]: route `raw` by the space its top byte
     /// names, counting masters of that kind only (#6118).
     fn remap_starfield(&self, raw: u32) -> u32 {
-        // The ordinal of `raw` among the masters whose slot `is_kind` picks,
-        // resolved to that master's global slot - or this plugin's own when it
-        // is equal to the count.
-        let resolve = |ordinal: usize, is_kind: fn(&GlobalSlot) -> bool| -> Option<GlobalSlot> {
-            let mut of_kind = self.master_slots.iter().copied().filter(&is_kind);
-            let count = of_kind.clone().count();
-            if ordinal == count {
-                Some(self.plugin_slot)
-            } else {
-                of_kind.nth(ordinal)
-            }
+        // The master of the kind `is_kind` picks at `ordinal`, or this plugin
+        // itself for any ordinal that names none (#7329).
+        let resolve = |ordinal: usize, is_kind: fn(&GlobalSlot) -> bool| {
+            self.master_slots.iter().copied().filter(&is_kind).nth(ordinal).unwrap_or(self.plugin_slot)
         };
         let slot = match raw >> 24 {
             0xFE => resolve(((raw >> 12) & 0x0FFF) as usize, |slot| matches!(slot, GlobalSlot::Light(_))),
             0xFD => resolve(((raw >> 16) & 0x00FF) as usize, |slot| matches!(slot, GlobalSlot::Medium(_))),
             top => resolve(top as usize, |slot| matches!(slot, GlobalSlot::Regular(_))),
         };
-        match slot {
-            Some(slot) => slot.compose(raw),
-            None => {
-                log::warn!(
-                    "Starfield FormID {raw:08x} names a master this plugin does not list ({} masters) - passed through",
-                    self.master_slots.len()
-                );
-                raw
-            }
-        }
+        slot.compose(raw)
     }
 }
 
@@ -1641,24 +1596,28 @@ mod tests {
         assert_eq!(remap.remap(0), 0, "NULL must not become 0xFE00_7000");
     }
 
-    /// #1308 / OBL-D6-NEW-04 — vanilla `Oblivion.esm` loaded standalone
-    /// (no masters) ships a handful of forms prefixed `0x01`, a Bethesda
-    /// authoring artifact. The remap can't resolve them (no plugin at that
-    /// global slot), so it passes them through unchanged — NOT clamped to
-    /// self, which could collide distinct forms in `EsmIndex` — and logs at
-    /// debug rather than spamming warn per form. This pins the pass-through
-    /// contract so a future "clamp" refactor can't land silently.
+    /// #7329 — an index past the master list is the plugin's own form, as one
+    /// equal to its length is. `GunRunnersArsenal.esm` (one master) authors
+    /// `02000800`; passed through, it became HonestHearts' form of that id.
     #[test]
-    fn form_id_remap_standalone_out_of_range_passes_through() {
-        let remap = FormIdRemap::regular(0, Vec::new());
-        // mod_index 0x01 with no masters — the Oblivion artifact. Verbatim
-        // pass-through, not clamped to 0x00.
-        assert_eq!(remap.remap(0x0100_0ABC), 0x0100_0ABC);
-        // A higher out-of-range index behaves identically.
-        assert_eq!(remap.remap(0x0512_3456), 0x0512_3456);
-        // The in-range self-reference (mod_index 0 == master count) is
-        // unaffected by the out-of-range arm.
-        assert_eq!(remap.remap(0x0000_0001), 0x0000_0001);
+    fn form_id_past_the_master_list_is_the_plugins_own() {
+        let gra = FormIdRemap::regular(5, vec![0]);
+        assert_eq!(gra.remap(0x0200_0800), gra.remap(0x0100_0800));
+        assert_eq!(gra.remap(0x0200_0800), 0x0500_0800);
+        assert_eq!(gra.remap(0xFE12_3456), 0x0512_3456);
+
+        // A master-less file: vanilla `Oblivion.esm` prefixes a few of its own
+        // forms 0x01.
+        let base = FormIdRemap::regular(0, Vec::new());
+        assert_eq!(base.remap(0x0100_0ABC), 0x0000_0ABC);
+
+        // A light plugin's slot takes the form the same way.
+        let light = FormIdRemap { plugin_slot: GlobalSlot::Light(2), ..gra.clone() };
+        assert_eq!(light.remap(0x0200_0800), light.remap(0x0100_0800));
+
+        // The two non-forms stay as authored.
+        assert_eq!(gra.remap(0), 0);
+        assert_eq!(gra.remap(u32::MAX), u32::MAX);
     }
 
     /// Two-plugin load: Anchorage.esm depends on Fallout3.esm.
@@ -1887,9 +1846,9 @@ mod tests {
 
     /// #6118 - the scheme is Starfield's alone; Skyrim / FO4 plugins keep the
     /// positional `MAST` index, and a Starfield form naming a master the file
-    /// does not list is passed through, not sent to a wrong slot.
+    /// does not list is the plugin's own (#7329).
     #[test]
-    fn starfield_scheme_is_opt_in_and_unlisted_masters_pass_through() {
+    fn starfield_scheme_is_opt_in_and_unlisted_masters_are_self() {
         let masters = vec![GlobalSlot::Regular(0), GlobalSlot::Light(1)];
         let positional = FormIdRemap {
             plugin_slot: GlobalSlot::Regular(3),
@@ -1899,7 +1858,9 @@ mod tests {
         assert_eq!(positional.remap(0x0100_0ABC), 0xFE00_1ABC, "MAST[1] is the ESL, by position");
         let starfield_remap = starfield(GlobalSlot::Regular(3), masters);
         // Sub 5 names a fifth small master this file does not have.
-        assert_eq!(starfield_remap.remap(0xFE00_5123), 0xFE00_5123);
+        assert_eq!(starfield_remap.remap(0xFE00_5123), 0x0300_5123);
+        assert_eq!(starfield_remap.remap(0xFD05_0123), 0x0305_0123);
+        assert_eq!(starfield_remap.remap(0x0700_0ABC), 0x0300_0ABC);
         assert_eq!(starfield_remap.remap(0), 0);
     }
 

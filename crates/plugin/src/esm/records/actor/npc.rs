@@ -11,15 +11,15 @@ use super::{
 /// wire (I, S, I, S, …) and pair 1-to-1.
 ///
 /// `setting` is 9 floats laid out as `position[3]`, `rotation[3]`,
-/// `scale[3]` per the morph target identified by `form_id`. Verified
+/// `scale[3]` per the morph target identified by `index`. Verified
 /// against vanilla `Fallout4.esm` named-NPC records (Hancock, Piper,
 /// MQ101 player duplicates) — the audit's claim that FMRS is a single
 /// `f32` slider was stale; FMRS payloads are 36 bytes everywhere they
 /// appear. See #591 / FO4-DIM6-06.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NpcFaceMorph {
-    /// FMRI — morph-target FormID (HDPT or face-morph-data form).
-    pub form_id: u32,
+    /// FMRI — face-morph index. Not a FormID.
+    pub index: u32,
     /// FMRS — 9 floats: position[3], rotation[3], scale[3].
     pub setting: [f32; 9],
 }
@@ -600,7 +600,7 @@ pub fn parse_npc(
     // FMRI and FMRS are collected separately and zipped after the walk
     // since they appear alternating on the wire and we don't want to
     // assume a strict ordering inside the sub-record list.
-    let mut fmri_forms: Vec<u32> = Vec::new();
+    let mut fmri_indices: Vec<u32> = Vec::new();
     let mut fmrs_settings: Vec<[f32; 9]> = Vec::new();
     let mut face = NpcFaceMorphs::default();
     let mut recipe = NpcFaceGenRecipe::default();
@@ -625,7 +625,7 @@ pub fn parse_npc(
             parse_npc_runtime_facegen(&mut recipe, sub, remap);
         }
         if captures_fo4_face {
-            parse_npc_fo4_facemorph(&mut face, &mut fmri_forms, &mut fmrs_settings, sub, remap);
+            parse_npc_fo4_facemorph(&mut face, &mut fmri_indices, &mut fmrs_settings, sub, remap);
         }
         if captures_av_props {
             parse_npc_actor_values(&mut record, sub, game, remap);
@@ -640,11 +640,11 @@ pub fn parse_npc(
     // sub-records, but a malformed mod could ship one without the
     // other, and silently dropping the unpaired tail is preferable to
     // panicking the cell load.
-    let pair_count = fmri_forms.len().min(fmrs_settings.len());
-    if fmri_forms.len() != fmrs_settings.len() {
+    let pair_count = fmri_indices.len().min(fmrs_settings.len());
+    if fmri_indices.len() != fmrs_settings.len() {
         log::debug!(
             "NPC {form_id:08X}: FMRI/FMRS count mismatch ({} vs {}); pairing first {}",
-            fmri_forms.len(),
+            fmri_indices.len(),
             fmrs_settings.len(),
             pair_count,
         );
@@ -657,7 +657,7 @@ pub fn parse_npc(
     // GPU runtime lands.
     for i in 0..pair_count {
         face.morphs.push(NpcFaceMorph {
-            form_id: fmri_forms[i],
+            index: fmri_indices[i],
             setting: fmrs_settings[i],
         });
     }
@@ -892,11 +892,12 @@ fn parse_npc_core(
         }
         // WNAM — Skyrim+ per-NPC skin ARMO (#5359): the CK Traits-tab
         // "Skin" field, overriding the race's RACE.WNAM default as the
-        // intrinsic body layer. Pre-Skyrim games never emit NPC_ WNAM,
-        // so no game gate is needed (same posture as DOFT above). Load-
-        // order remapped like every cross-record FormID — the target
-        // lives in `EsmIndex.items`, keyed in global space.
-        b"WNAM" if sub.data.len() >= 4 => {
+        // intrinsic body layer. Load-order remapped like every cross-record
+        // FormID — the target lives in `EsmIndex.items`, keyed in global
+        // space. Skyrim+ only: this parser also reads CREA, whose WNAM on
+        // Oblivion / FO3 / FNV is the float "Foot Weight" (xEdit), which a
+        // remap would rewrite into a form id (#7329).
+        b"WNAM" if sub.data.len() >= 4 && !matches!(game, GameKind::Oblivion | GameKind::Fallout3NV) => {
             record.worn_skin = SubReader::new(&sub.data)
                 .u32()
                 .ok()
@@ -1133,15 +1134,16 @@ fn parse_npc_runtime_facegen(
 /// caller after the walk (they appear alternating on the wire).
 fn parse_npc_fo4_facemorph(
     face: &mut NpcFaceMorphs,
-    fmri_forms: &mut Vec<u32>,
+    fmri_indices: &mut Vec<u32>,
     fmrs_settings: &mut Vec<[f32; 9]>,
     sub: &SubRecord,
     remap: &Option<FormIdRemap>,
 ) {
     match &sub.sub_type {
+        // A face-morph index, not a FormID (xEdit `wbInteger(FMRI, …, itU32)`
+        // on FO4 / FO76 / Starfield), so it is never remapped (#7329).
         b"FMRI" if sub.data.len() >= 4 => {
-            let raw = SubReader::new(&sub.data).u32_or_default();
-            fmri_forms.push(remap_fid(raw, remap));
+            fmri_indices.push(SubReader::new(&sub.data).u32_or_default());
         }
         b"FMRS" if sub.data.len() >= 36 => {
             let s = SubReader::new(&sub.data)

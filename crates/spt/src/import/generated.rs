@@ -80,7 +80,13 @@ pub fn grow_variant(
     seed: Option<u32>,
     exists: &dyn Fn(&str) -> bool,
 ) -> Result<GrownVariant, String> {
-    let prepared = Prepared::new(definition, icon, leaf, exists)?;
+    grow_prepared(Prepared::new(definition, icon, leaf, exists)?, seed)
+}
+
+/// The growing half of [`grow_variant`], for a caller that read the
+/// definition on one thread and grows it on another: `prepared` already
+/// holds everything the archives were needed for.
+pub fn grow_prepared(prepared: Prepared, seed: Option<u32>) -> Result<GrownVariant, String> {
     let seed = seed.unwrap_or(prepared.read.main_seed);
     let result = prepared.grow(seed);
     let outcome = Outcome::of(&result);

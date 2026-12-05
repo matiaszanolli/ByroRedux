@@ -1009,6 +1009,15 @@ fn parse_refr_extracts_fo4_texture_override_subrecords() {
     assert_eq!(r.emissive_light_ref, Some(0x0040_9999));
 }
 
+/// #7329 — FO3 / FNV `XATO` is the Activation Prompt string, so its first
+/// word must not become a texture-set FormID.
+#[test]
+fn parse_refr_fnv_xato_is_a_prompt_not_a_texture_set() {
+    let record = build_refr_with_subs(0xBEEF, &[(b"XATO", b"Take\0")]);
+    let placed = parse_one_refr_for_game(&record, crate::esm::reader::GameKind::Fallout3NV);
+    assert_eq!(placed.alt_texture_ref, None);
+}
+
 /// Regression: #396 (OBL-D3-H2) — Oblivion ACRE (placed-creature
 /// reference) was missing from the placement-record matcher.
 /// FO3+ folded creature placements into ACHR; on Oblivion ACRE

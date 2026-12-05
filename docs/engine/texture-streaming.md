@@ -477,11 +477,13 @@ Both are registered in `core::settings::builtin` beside the existing
   upload installs. `floor reads: N tail-only, N whole-file (BSA, loose)` holds
   the floor installs outside the fallback. `BA2 DX10: N records resolved, N
   read whole for the floor` holds TXS-SRC-004's count: *resolved* is every
-  first upload read from a DX10 record while streaming is on, cubemaps and
-  textures with no level above the floor included; the second number is those
-  whose floor needed the whole file. The renderer sees no archive type
-  (TXS-SRC-003), so the host marks the queued upload
-  (`TextureRegistry::mark_queued_dx10_record`).
+  first upload that the texture resolve path
+  (`asset_provider/texture.rs`) queues from a DX10 record while streaming is
+  on, cubemaps and textures with no level above the floor included; the second
+  number is those whose floor needed the whole file. The sun sprite and
+  loading-screen art are uploaded synchronously and whole, read no floor and
+  are not counted. The renderer sees no archive type (TXS-SRC-003), so the
+  host marks the queued upload (`TextureRegistry::mark_queued_dx10_record`).
 - The `tex-stream:` bench line (`texture_streamer::tex_stream_bench_line`),
   printed with streaming off too so one binary yields both arms:
   `streaming resident_bytes peak_bytes floor_bytes promotions demotions

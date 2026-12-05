@@ -1446,10 +1446,8 @@ fn a_departed_reference_the_bake_does_not_hold_keeps_the_precombine() {
     assert_eq!(merged.cells["baked"].active_precombined_mesh_hashes(), &[0xB2]);
 }
 
-/// #7731 — a bake also absorbs placements that live in the worldspace persistent cell. The cell that
-/// loses one from its list is then not the cell whose bake still draws it.
-#[test]
-fn a_departed_persistent_reference_makes_the_absorbing_cells_precombine_stale() {
+/// A grid cell whose bake absorbed `0x500`, a placement the worldspace persistent cell lists.
+fn master_baking_a_persistent_placement() -> EsmCellIndex {
     let mut master = EsmCellIndex::default();
     let mut grid = cell_with_refs("Grid", vec![]);
     grid.is_interior = false;
@@ -1457,10 +1455,24 @@ fn a_departed_persistent_reference_makes_the_absorbing_cells_precombine_stale() 
     grid.precombined_mesh_hashes = vec![0xB1];
     grid.absorbed_ref_bakes = vec![(0x500, 0xB1)];
     master.exterior_cells.entry("world".into()).or_default().insert((1, 2), grid);
-    let mut persistent = cell_with_refs("", vec![placed(0x500, 0xAA)]);
-    persistent.form_id = 0x0001_0002;
-    persistent.is_interior = false;
-    master.worldspace_persistent_cells.insert("world".into(), persistent);
+    master
+        .worldspace_persistent_cells
+        .insert("world".into(), persistent_cell(vec![placed(0x500, 0xAA)]));
+    master
+}
+
+fn persistent_cell(refs: Vec<PlacedRef>) -> CellData {
+    let mut cell = cell_with_refs("", refs);
+    cell.form_id = 0x0001_0002;
+    cell.is_interior = false;
+    cell
+}
+
+/// #7731 — a bake also absorbs placements that live in the worldspace persistent cell. The cell that
+/// loses one from its list is then not the cell whose bake still draws it.
+#[test]
+fn a_departed_persistent_reference_makes_the_absorbing_cells_precombine_stale() {
+    let mut master = master_baking_a_persistent_placement();
 
     let mut patch = EsmCellIndex::default();
     let mut elsewhere = cell_with_refs("Elsewhere", vec![placed(0x500, 0xAA)]);
@@ -1470,4 +1482,38 @@ fn a_departed_persistent_reference_makes_the_absorbing_cells_precombine_stale() 
 
     assert!(master.worldspace_persistent_cells["world"].references.is_empty(), "the placement moved");
     assert!(master.exterior_cells["world"][&(1, 2)].precombine_stale);
+}
+
+/// LMC-REC-012 — an override of a persistent placement that stays in the persistent cell changes an
+/// object another cell's bake draws. Only a re-bake of that cell keeps its precombine.
+#[test]
+fn an_edited_persistent_reference_makes_the_absorbing_cells_precombine_stale() {
+    let edit = |form: u32| {
+        let mut patch = EsmCellIndex::default();
+        patch
+            .worldspace_persistent_cells
+            .insert("world".into(), persistent_cell(vec![placed(form, 0xCC)]));
+        patch
+    };
+
+    let mut master = master_baking_a_persistent_placement();
+    master.merge_from(edit(0x500));
+    assert!(master.exterior_cells["world"][&(1, 2)].precombine_stale);
+
+    // A placement the bake does not hold leaves it in use.
+    let mut master = master_baking_a_persistent_placement();
+    master.merge_from(edit(0x600));
+    assert!(!master.exterior_cells["world"][&(1, 2)].precombine_stale);
+
+    // The same plugin re-bakes the grid cell.
+    let mut master = master_baking_a_persistent_placement();
+    let mut patch = edit(0x500);
+    let mut rebaked = cell_with_refs("Grid", vec![]);
+    rebaked.is_interior = false;
+    rebaked.grid = Some((1, 2));
+    rebaked.precombined_mesh_hashes = vec![0xB2];
+    rebaked.absorbed_ref_bakes = vec![(0x500, 0xB2)];
+    patch.exterior_cells.entry("world".into()).or_default().insert((1, 2), rebaked);
+    master.merge_from(patch);
+    assert!(!master.exterior_cells["world"][&(1, 2)].precombine_stale);
 }

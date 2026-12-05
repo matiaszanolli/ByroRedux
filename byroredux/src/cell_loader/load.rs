@@ -548,6 +548,9 @@ pub(crate) struct InteriorCellApplyJob {
     /// cell's bake list (#6127).
     absorbed: Option<std::collections::HashSet<u32>>,
     references: Option<Box<ReferenceLoadJob>>,
+    /// TREE-GEN-014 — the cell's generated trees, until they are staged for
+    /// the reference pass.
+    growing_trees: Option<super::references::GrowingTrees>,
     phases: CellLoadPhaseTimings,
     /// M39 TXS-TEL-002 — the floor-ready clock, started after the record
     /// parse.
@@ -618,6 +621,10 @@ impl InteriorCellApplyJob {
         super::note_player_entered_cell(world, cell.form_id, &index);
         let prefix_first = world.next_entity_id();
 
+        // TREE-GEN-014 — started here so the trees grow beside the prefix.
+        let growing_trees =
+            super::references::GrowingTrees::start(world, &index, &cell.references, tex_provider);
+
         let phase_started = Instant::now();
         let (_pc_spawned, _pc_misses, baked_hashes) = super::precombined::spawn_precombined_meshes(
             cell,
@@ -676,6 +683,7 @@ impl InteriorCellApplyJob {
             baked_hashes,
             absorbed: None,
             references: None,
+            growing_trees,
             phases,
             textures_started,
             memory_started,
@@ -691,6 +699,12 @@ impl InteriorCellApplyJob {
         mat_provider: Option<&mut MaterialProvider>,
         budget: &mut FrameTimeBudget,
     ) -> InteriorCellApplyProgress {
+        if self.growing_trees.as_ref().is_some_and(|trees| trees.defers(budget)) {
+            return InteriorCellApplyProgress::Pending(self);
+        }
+        if let Some(trees) = self.growing_trees.take() {
+            trees.stage(world);
+        }
         let cell_key = self.cell_editor_id.to_ascii_lowercase();
         let cell = self
             .index

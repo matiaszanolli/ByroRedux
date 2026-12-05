@@ -16,9 +16,8 @@ Known unindexed record types are pinned per game. Any other live record must
 appear in the fold and every requested winner for an indexed type must be
 reported. A run with questions and no corresponding checks fails.
 
-A FormID whose mod index points past its plugin's master list cannot be resolved by a documented rule (#7329); the
-engine passes it through, which aliases another plugin's slot. Those forms are reported apart, as known, and do not
-fail the run. Informational: CELL-record fields an intermediate override changed that the winning override drops
+A FormID whose mod index points past its plugin's master list is the plugin's own form, as one equal to the list's
+length is (xEdit `TwbFile.FileFileIDtoLoadOrderFileID`, #7329). Informational: CELL-record fields an intermediate override changed that the winning override drops
 (the game's whole-record rule; the `merge` policy does not cover CELL).
 
 usage: lmc-fold-oracle.py --game fo3|fnv|sse|fo4 --plugins FILE --binary TEST_BINARY [--work DIR] [--examples N]
@@ -81,9 +80,8 @@ class Plugin:
 
 
 class Resolver:
-    """Plugin-local FormID -> (owner position, object id). An index past the master list is not resolvable (#7329):
-    it keys as ('X', raw id), which cannot collide with a resolved form, and later maps to the key the engine's
-    pass-through gives it."""
+    """Plugin-local FormID -> (owner position, object id). An index at or past the master list's length is the
+    plugin's own (#7329)."""
 
     def __init__(self, plugins):
         self.by_name = {p.name: p for p in plugins}
@@ -94,9 +92,9 @@ class Resolver:
         def key(local):
             if local == 0:
                 return None
+            if local == 0xFFFFFFFF:  # the authored "none": no plugin's form
+                return (-1, local)
             idx = local >> 24
-            if idx > len(masters):
-                return ('X', local)
             if idx < len(masters):
                 owner = by_name.get(masters[idx])
                 if owner is None:
@@ -190,7 +188,7 @@ def main():
     requested_winners = {}
     with open(expect, 'w') as f:
         for k, c in carriers.items():
-            if k[0] == 'X' or k[0] < 0:
+            if k[0] < 0:
                 continue
             if c[-1][2]:
                 f.write('D %d %x\n' % k)
@@ -209,25 +207,12 @@ def main():
         print('lmc-fold-oracle: the fold reordered the plugins (masters first?): %s' % names, file=sys.stderr)
         return 2
 
-    # An out-of-range index passes through the engine unchanged: its top byte names whichever plugin holds that
-    # regular slot.
-    regular = {int(s[1:]): n for n, s in enumerate(fold['slots']) if s.startswith('R')}
-    oor = lambda k: isinstance(k, tuple) and k[0] == 'X'
-    engine_key = lambda k: (regular.get(k[1] >> 24, -1), k[1] & 0xFFFFFF) if oor(k) else k
     name = lambda pos: names[pos] if 0 <= pos < len(names) else '?'
-    fmt = lambda k: 'unresolvable %08X' % k[1] if oor(k) else '%s:%06X' % (name(k[0]), k[1]) if k else 'none'
-
-    failures, known = defaultdict(list), defaultdict(list)
-    aliased = {engine_key(k) for k in carriers if oor(k)}
-    for k, chain in carriers.items():
-        if oor(k):
-            known['form with an unresolvable FormID, read as another plugin\'s'].append(
-                (k, [k, chain[-1][1].decode('latin-1'), 'aliased to', fmt(engine_key(k))]))
+    fmt = lambda k: '%s:%06X' % (name(k[0]), k[1]) if k else 'none'
+    failures = defaultdict(list)
 
     def finding(what, k, detail):
-        # A disagreement on a form an unresolvable id was aliased onto is that alias's consequence (#7329).
-        collided = k in aliased or any(isinstance(x, tuple) and x in aliased for x in detail)
-        (known if oor(k) or any(oor(x) for x in detail) or collided else failures)[what].append((k, detail))
+        failures[what].append((k, detail))
 
     # Placed references, per merged cell.
     engine_refs = defaultdict(list)
@@ -242,9 +227,8 @@ def main():
     seen = set()
     for k, chain in placed.items():
         win = chain[-1]
-        ek = engine_key(k)
-        seen.add(ek)
-        got = engine_refs.get(ek, [])
+        seen.add(k)
+        got = engine_refs.get(k, [])
         ref_stats['placed'] += 1
         ref_stats['overridden'] += len(chain) > 1
         ref_stats['moved between cells'] += len({c[1] for c in chain}) > 1
@@ -258,17 +242,15 @@ def main():
             continue
         if len(got) > 1:
             finding('reference placed in %d cells' % len(got), k, [k])
-        if all(g[0] != engine_key(win[1]) for g in got):
+        if all(g[0] != win[1] for g in got):
             finding('reference in the wrong cell', k, [k, win[1]])
         g = got[0]
-        if oor(win[4]):
-            known['reference whose base FormID is unresolvable'].append((k, [k, win[4], 'read as', fmt(engine_key(win[4]))]))
-        if win[4] is not None and tuple(g[1]) != engine_key(win[4]):
+        if win[4] is not None and tuple(g[1]) != win[4]:
             finding("reference with a loser's base form", k, [k, win[4]])
         elif win[5] is not None and any(abs(a - b) > 0.05 for a, b in zip(g[2], win[5])):
             finding("reference at a loser's position", k, [k])
     for ek in engine_refs:
-        if ek not in seen and ek not in aliased:
+        if ek not in seen:
             finding('reference no plugin places', ek, [ek])
 
     # Navmeshes.
@@ -278,15 +260,15 @@ def main():
         engine_navm[(p, o)] = None if cp == -2 else (cp, co)
     nav_stats = Counter()
     for k, chain in navm.items():
-        win, ek = chain[-1], engine_key(k)
+        win = chain[-1]
         nav_stats['navmeshes'] += 1
         if win[2]:
             nav_stats['deleted by the winner'] += 1
-            if ek in engine_navm:
+            if k in engine_navm:
                 finding('navmesh kept although its winner deletes it', k, [k])
-        elif ek not in engine_navm:
+        elif k not in engine_navm:
             finding('navmesh missing', k, [k])
-        elif engine_navm[ek] is not None and win[1] is not None and engine_navm[ek] != engine_key(win[1]):
+        elif engine_navm[k] is not None and win[1] is not None and engine_navm[k] != win[1]:
             finding('navmesh under the wrong cell', k, [k, win[1]])
 
     # Every form: present with its type when the winner carries it, absent when the winner deletes it.
@@ -298,34 +280,31 @@ def main():
     unwalked = Counter()
     form_stats = Counter()
     live_questions = form_checks = 0
-    expected_keys = set()
     for k, chain in carriers.items():
         _, tag, deleted = chain[-1]
         tag = tag.decode('latin-1')
-        ek = engine_key(k)
-        expected_keys.add(ek)
         form_stats['forms'] += 1
         form_stats['overridden'] += len(chain) > 1
         if deleted:
             form_stats['deleted by the winner'] += 1
-            if ek in engine_types:
+            if k in engine_types:
                 finding('form kept although its winner deletes it', k, [k, tag])
             continue
-        live_questions += not oor(k) and k[0] >= 0 and k not in aliased
-        if tag in skipped and ek not in engine_types:
+        live_questions += k[0] >= 0
+        if tag in skipped and k not in engine_types:
             unwalked[tag] += 1
             continue
-        if ek not in engine_types:
+        if k not in engine_types:
             finding('form missing from the fold', k, [k, tag])
             continue
-        form_checks += not oor(k) and k[0] >= 0 and k not in aliased
-        if engine_types[ek] != tag:
-            finding('form held as another record type', k, [k, tag, engine_types[ek]])
+        form_checks += k[0] >= 0
+        if engine_types[k] != tag:
+            finding('form held as another record type', k, [k, tag, engine_types[k]])
     form_stats['checked live forms'] = form_checks
     if live_questions and not form_checks:
         failures['no live forms checked'].append((None, [live_questions]))
     for ek, t in engine_types.items():
-        if ek not in expected_keys and ek[0] >= 0 and ek not in aliased:
+        if ek not in carriers and ek[0] >= 0:
             finding('form no plugin carries', ek, [ek, t])
 
     # The fold's provenance winner (LMC-REC-007).
@@ -347,11 +326,11 @@ def main():
         if k not in engine_winners:
             finding('provenance winner missing from the fold dump', k, [k, tag, name(last)])
             continue
-        winner_count += k not in aliased
+        winner_count += 1
         winner = engine_winners[k]
         if winner != last:
             finding('provenance names another winner', k, [k, name(winner), name(last)])
-    if not winner_count and (winner_questions := sum(k not in aliased for k in requested_winners)):
+    if not winner_count and (winner_questions := len(requested_winners)):
         failures['no provenance winners checked'].append((None, [winner_questions]))
 
     # Tombstones a record category still holds.
@@ -381,12 +360,11 @@ def main():
     if lost:
         print('  CELL fields an intermediate override changed and the winner drops (game rule, informational): %s'
               % ', '.join('%s %d' % kv for kv in lost.most_common()))
-    for title, table in (('known (out-of-range mod index, #7329)', known), ('FAIL', failures)):
-        for what, items in sorted(table.items(), key=lambda kv: -len(kv[1])):
-            print('  %s: %s: %d' % (title, what, len(items) if items[0][0] is not None else items[0][1][0]))
-            for k, detail in items[:args.examples]:
-                if k is not None:
-                    print('      %s  %s' % (fmt(k), ' '.join(fmt(d) if isinstance(d, tuple) else str(d) for d in detail[1:])))
+    for what, items in sorted(failures.items(), key=lambda kv: -len(kv[1])):
+        print('  FAIL: %s: %d' % (what, len(items) if items[0][0] is not None else items[0][1][0]))
+        for k, detail in items[:args.examples]:
+            if k is not None:
+                print('      %s  %s' % (fmt(k), ' '.join(fmt(d) if isinstance(d, tuple) else str(d) for d in detail[1:])))
     if failures:
         print('fold conformance: FAIL (%d kinds of disagreement)' % len(failures))
         return 1

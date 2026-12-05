@@ -142,12 +142,24 @@ in memory only.
   (`GrownVariant::import`). A variant a worker did not stage (the setting
   turned on mid-session, a placement inside a collection) is grown inline,
   which measures under a millisecond.
-- **Interiors and the loose route (not built):** they still generate on the
-  loading thread, inline. Moving them to a worker means a placement that waits
-  for its variant, which the interior load has no seam for. TREE-GEN-014 is
-  therefore met for exterior streaming only.
-- A placement whose variant is staged never blocks the frame; one that is not
-  grows inline on the cache miss.
+- **Interiors (built):** `InteriorCellApplyJob::begin` reads each definition
+  the cell asks for and resolves its textures on the main thread, where the
+  archive reader is (`Prepared`), then grows the variants on a thread of their
+  own (`GrowingTrees`, from the same job list as the exterior worker). The
+  load's atomic prefix runs meanwhile. A budgeted door transition leaves the
+  reference pass for a later frame until that thread finishes; a load with no
+  frame budget (startup, replay) waits for it inside the call. The results are
+  staged in `GrownTreeVariants`.
+- **Seen live (2026-12-05, preview on):** `CheydinhalCastleGreatHall` (7
+  variants), the door from it into `CheydinhalCastleCountyHall` (6),
+  `Tenpenny01` (1) and `Vault22e` (1). A temporary log showed every cache miss
+  taking a staged variant. The one variant of `Tenpenny01` and of `Vault22e` is
+  a bush over the triangle budget, so those two draw placeholders. No load-time
+  difference was measured.
+- **The loose route (not built):** `--tree` still generates inline at startup,
+  so TREE-GEN-014 is met for cell loads and not for the loose viewer.
+- A placement whose variant is staged never grows on the main thread; one that
+  is not grows inline on the cache miss.
 
 ### 4.5 Residency and shared limits
 
@@ -236,7 +248,23 @@ trees to PRD §8.1: 1 500 000 pool vertices and 256 MiB
   actually held were 34.7 MB (compaction). Every loaded tree holds geometry
   today; the full-tree distance (8 192 units by default, PRD §8.1) comes with
   the far tier.
-- Not shown: the return to baseline after a traversal (TREE-GEN-025).
+
+**Return to baseline, as measured (TREE-GEN-025).** 2026-12-05, radius 12,
+preview on, `grid-soak` (six round trips of two cells along +X), at the
+Fallout 3 and Oblivion fixtures above; New Vegas was not run. The tree census
+printed after every geometry rebuild shows the same mesh count, vertices,
+indices and bytes from the first line to the last: 4 meshes and 6 085 903
+bytes in 67 lines (Fallout 3), 260 meshes and 268 371 177 bytes in 26 lines
+(Oblivion). No panic or validation error. On Oblivion `tree_cap_refusals` rose
+from 86 to 161: it counts refusals, so a placement over the cap counts again
+each time it is spawned again.
+
+- What this shows: repeated stream-out and stream-in does not grow resident
+  tree memory.
+- What it does not: no census line shows the figures falling, so the path did
+  not release a shape and load it again. Release on the last drop is covered
+  only by the registry test
+  `a_tree_upload_past_the_cap_is_refused_without_closing_the_tier`.
 
 ## 5. Ray-tracing boundary
 
@@ -527,7 +555,7 @@ placement draws the placeholder as before.
 | Sway | none; Phase 4 (#7462) |
 | No refused upload | the tree tier and the props' bound of §4.5 (TREE-GEN-032) |
 | Resident bytes cap | §4.5 (TREE-GEN-024) |
-| Return to baseline | not yet shown (TREE-GEN-025) |
+| Return to baseline | §4.5, no growth over a soak (TREE-GEN-025) |
 
 The constants are in `readings.rs` (`Choices`), and the parameters read, with
 where each name came from, in `params.rs`, which the

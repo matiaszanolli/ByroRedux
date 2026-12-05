@@ -7,8 +7,8 @@
 # `scripts/lmc-fold-oracle.py`, which reads the same plugins raw and applies the game's rule: the last plugin carrying a
 # record decides it, a deleted winner removes it, a placed reference sits in the cell its winning copy is authored under.
 # A form, reference or navmesh the fold gets wrong, a provenance winner that is not the last carrier, or a tombstone any
-# record category still holds fails the gate. FormIDs whose mod index points past the master list are reported as known
-# (#7329) and do not fail it.
+# record category still holds fails the gate. A FormID whose mod index points past the master list is the plugin's own
+# form (#7329) and is checked like any other.
 # Each game's known unindexed types are pinned in the oracle (#7630). The gate fails when another type goes missing
 # or when the fold drops a requested provenance winner for an indexed type.
 #

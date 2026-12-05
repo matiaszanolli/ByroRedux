@@ -10,16 +10,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use byroredux_core::ecs::{Resource, World};
 use byroredux_core::string::StringPool;
 use byroredux_plugin::esm::records::TreeRecord;
 use byroredux_scripting::LoadOrderIdentity;
-use byroredux_spt::generate::{LeafShape, placement_seed};
+use byroredux_spt::generate::{LeafShape, Prepared, placement_seed};
 use byroredux_spt::GrownVariant;
 
 use super::import::spt_cached_import;
-use crate::cell_loader::nif_import_registry::CachedNifImport;
+use crate::cell_loader::nif_import_registry::{CachedNifImport, NifImportRegistry};
+use crate::cell_loader::FrameTimeBudget;
 
 pub(crate) use byroredux_debug_ui::TREE_GEOMETRY_PREVIEW_SETTING_ID;
 
@@ -82,7 +84,7 @@ pub(crate) fn preview_snapshot(world: &World) -> Option<Arc<TreePreview>> {
 /// imported under (TREE-GEN-021).
 pub(crate) type StagedVariant = (String, Result<GrownVariant, String>);
 
-/// The variants a streaming worker grew for the cell being applied, until its
+/// The variants a worker grew for the cell being applied, until its
 /// placements take them. One apply runs at a time, so a new payload replaces
 /// whatever the last cell left; an entry no placement takes is dropped with it.
 #[derive(Default)]
@@ -122,18 +124,25 @@ impl TreeArchives for crate::asset_provider::TextureProvider {
     }
 }
 
-/// Grow every variant `references` (one cell's placements) will ask for, on the
-/// worker thread (TREE-GEN-014): the same record, seed and cache key the cell
-/// loader derives, so its cache miss finds the result staged. A variant whose
-/// key is already cached is not grown again.
-pub(crate) fn grow_cell_variants(
+/// One variant ready to grow: its definition read and its textures resolved,
+/// so nothing is left to ask the archives.
+struct VariantJob {
+    key: String,
+    prepared: Result<Prepared, String>,
+    seed: Option<u32>,
+}
+
+/// The variants `references` (one cell's placements) will ask for: the same
+/// record, seed and cache key the cell loader derives, so its cache miss finds
+/// the result staged. A variant `is_cached` knows is not listed again.
+fn variant_jobs(
     preview: &TreePreview,
     index: &byroredux_plugin::esm::records::EsmIndex,
     references: &[byroredux_plugin::esm::cell::PlacedRef],
     archives: &dyn TreeArchives,
-    cached_keys: &HashSet<String>,
-) -> Vec<StagedVariant> {
-    let mut staged: HashMap<String, Result<GrownVariant, String>> = HashMap::new();
+    is_cached: &dyn Fn(&str) -> bool,
+) -> Vec<VariantJob> {
+    let mut jobs: HashMap<String, VariantJob> = HashMap::new();
     for placement in references {
         let Some(object) = index.cells.statics.get(&placement.base_form_id) else {
             continue;
@@ -152,7 +161,7 @@ pub(crate) fn grow_cell_variants(
             placement.base_form_id,
             geometry.seed,
         );
-        if cached_keys.contains(&key) || staged.contains_key(&key) {
+        if is_cached(&key) || jobs.contains_key(&key) {
             continue;
         }
         let path = super::import::resolve_spt_model_path(&object.model_path, |p| {
@@ -161,16 +170,92 @@ pub(crate) fn grow_cell_variants(
         let Some(definition) = archives.definition(&path) else {
             continue;
         };
-        let grown = byroredux_spt::grow_variant(
+        let prepared = Prepared::new(
             &definition,
             Some(record.leaf_texture.trim_start_matches(['\\', '/'])).filter(|i| !i.is_empty()),
             leaf_shape(record),
-            geometry.seed,
             &|texture| archives.has_texture(texture),
         );
-        staged.insert(key, grown);
+        let job = VariantJob { key: key.clone(), prepared, seed: geometry.seed };
+        jobs.insert(key, job);
     }
-    staged.into_iter().collect()
+    jobs.into_values().collect()
+}
+
+/// Grow each job's variant. Needs neither the world nor the archives.
+fn grow_jobs(jobs: Vec<VariantJob>) -> Vec<StagedVariant> {
+    jobs.into_iter()
+        .map(|job| {
+            let grown = job.prepared.and_then(|p| byroredux_spt::grow_prepared(p, job.seed));
+            (job.key, grown)
+        })
+        .collect()
+}
+
+/// Grow every variant a streamed cell asks for, on the streaming worker
+/// (TREE-GEN-014).
+pub(crate) fn grow_cell_variants(
+    preview: &TreePreview,
+    index: &byroredux_plugin::esm::records::EsmIndex,
+    references: &[byroredux_plugin::esm::cell::PlacedRef],
+    archives: &dyn TreeArchives,
+    cached_keys: &HashSet<String>,
+) -> Vec<StagedVariant> {
+    grow_jobs(variant_jobs(preview, index, references, archives, &|key| {
+        cached_keys.contains(key)
+    }))
+}
+
+/// An interior load's variants, growing on a thread of their own
+/// (TREE-GEN-014). The load's atomic prefix runs meanwhile; its reference pass
+/// starts once they are staged.
+pub(crate) struct GrowingTrees(JoinHandle<Vec<StagedVariant>>);
+
+impl GrowingTrees {
+    /// Read the definitions `references` need here, where the archives are,
+    /// and grow them on a new thread. `None` when there is nothing to grow:
+    /// the preview is off, or every variant is cached. A thread that cannot
+    /// start also gives `None`, and the placements grow inline.
+    pub(crate) fn start(
+        world: &World,
+        index: &byroredux_plugin::esm::records::EsmIndex,
+        references: &[byroredux_plugin::esm::cell::PlacedRef],
+        archives: &dyn TreeArchives,
+    ) -> Option<Self> {
+        let preview = preview_snapshot(world)?;
+        let jobs = {
+            let cache = world.try_resource::<NifImportRegistry>();
+            variant_jobs(&preview, index, references, archives, &|key| {
+                cache.as_ref().is_some_and(|cache| cache.get(key).is_some())
+            })
+        };
+        if jobs.is_empty() {
+            return None;
+        }
+        std::thread::Builder::new()
+            .name("spt-grow".into())
+            .spawn(move || grow_jobs(jobs))
+            .map_err(|error| log::warn!("SPT: no growth thread, growing inline: {error}"))
+            .ok()
+            .map(Self)
+    }
+
+    /// Whether the reference pass should wait for a later frame. A load with
+    /// no frame budget never defers: [`Self::stage`] waits instead.
+    pub(crate) fn defers(&self, budget: &FrameTimeBudget) -> bool {
+        budget.is_limited() && !self.0.is_finished()
+    }
+
+    /// Stage the variants for the reference pass, waiting for them if need be.
+    pub(crate) fn stage(self, world: &mut World) {
+        match self.0.join() {
+            Ok(staged) => {
+                log::info!("SPT: {} variant(s) grown off the main thread", staged.len());
+                world.insert_resource(GrownTreeVariants::new(staged));
+            }
+            Err(_) => log::warn!("SPT: the growth thread panicked, growing inline"),
+        }
+    }
 }
 
 /// The variant a worker staged for `key`, taken out of the stage.
@@ -660,6 +745,57 @@ mod tests {
             grow_cell_variants(&preview(&world), &index, &placements(), &archives, &HashSet::new())
                 .is_empty()
         );
+    }
+
+    /// An interior load's thread stages the keys the streaming worker would,
+    /// and there is no thread with nothing to grow: every variant cached, or
+    /// the preview off (TREE-GEN-014, -027).
+    #[test]
+    fn an_interior_loads_thread_stages_what_the_worker_would() {
+        let mut world = world(true);
+        world.insert_resource(NifImportRegistry::new());
+        let index = cell_index("trees\\synth.spt");
+        let refs = placements();
+        let archives = OneTree(byroredux_spt::synthetic_definition());
+        let keys: Vec<String> =
+            grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new())
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
+
+        GrowingTrees::start(&world, &index, &refs, &archives)
+            .expect("variants to grow")
+            .stage(&mut world);
+        assert_eq!(world.resource::<GrownTreeVariants>().0.len(), keys.len());
+        for key in &keys {
+            assert!(take_staged(&world, key).expect("staged under the loader's key").is_ok());
+        }
+
+        for key in &keys {
+            let _evicted = world.resource_mut::<NifImportRegistry>().insert(key.clone(), None);
+        }
+        assert!(GrowingTrees::start(&world, &index, &refs, &archives).is_none(), "all cached");
+        let off = self::world(false);
+        assert!(GrowingTrees::start(&off, &index, &refs, &archives).is_none(), "preview off");
+    }
+
+    /// A load with a frame budget leaves an unfinished thread for a later
+    /// frame; a load without one must finish in the call, so it never defers.
+    #[test]
+    fn only_a_budgeted_load_defers_for_an_unfinished_thread() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let trees = GrowingTrees(std::thread::spawn(move || {
+            let _ = held.recv();
+            Vec::new()
+        }));
+        let budgeted = FrameTimeBudget::until(std::time::Instant::now());
+        assert!(trees.defers(&budgeted));
+        assert!(!trees.defers(&FrameTimeBudget::unlimited()));
+        release.send(()).unwrap();
+        while !trees.0.is_finished() {
+            std::thread::yield_now();
+        }
+        assert!(!trees.defers(&budgeted), "finished: the reference pass starts");
     }
 
     /// The main thread takes a staged variant once, imports it as the cached
