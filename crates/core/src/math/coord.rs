@@ -248,6 +248,23 @@ pub fn euler_zup_to_quat_yup_mode(mode: u8, rx: f32, ry: f32, rz: f32) -> Quat {
     }
 }
 
+/// Convert a NIF / KF **XYZ-Euler rotation key** (`NiTransformData`, rotation type 4) to a glam
+/// Y-up rotation quaternion.
+///
+/// This is not the placement convention above. A key's three angles are counter-clockwise, composed
+/// `Rz(z) · Ry(y) · Rx(x)` in Z-up, so under the axis swap `Ry(z) · Rz(-y) · Rx(x)`.
+///
+/// The evidence is the game files (#7768): where a clip starts at rest, the first key converted this
+/// way is the node's own rest matrix. It matched thousands of channels across the Oblivion, Fallout:
+/// New Vegas, Skyrim SE and Fallout 4 mesh archives, multi-axis ones included, where the placement
+/// convention gives the exact inverse.
+#[inline]
+pub fn euler_key_zup_to_quat_yup(x: f32, y: f32, z: f32) -> Quat {
+    // The same product as diagnostic mode 2; named so a change to a placement mode is not silently a
+    // change to animation import.
+    euler_zup_to_quat_yup_mode(2, x, y, z)
+}
+
 /// Normalise a quaternion to unit length. Zero-length input is
 /// returned unchanged to avoid NaN propagation — the Shepperd matrix
 /// path never hits this case on a non-NaN matrix, and the array-form

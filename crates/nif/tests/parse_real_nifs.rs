@@ -1150,3 +1150,37 @@ fn skyrim_optional_archives_match_the_corpus_gate_tier() {
         );
     }
 }
+
+/// #7768 — an XYZ-Euler rotation key imports as the rotation the file authors. These banners' idle
+/// sequences start at the node rest pose, so each first key must be its node's own rotation; the
+/// inverted import gave every one of them the inverse. 01 turns about one axis, 03 about several.
+#[test]
+#[ignore = "needs Skyrim SE data"]
+fn xyz_euler_rotation_keys_start_at_their_node_rest_pose() {
+    use byroredux_core::math::Quat;
+
+    let Some(archive) = common::open_mesh_archive(common::Game::SkyrimSE) else {
+        return;
+    };
+    for model in ["genericbannerred01", "genericbannerred03"] {
+        let path = format!("meshes\\clutter\\banners\\{model}.nif");
+        let scene = byroredux_nif::parse_nif(&archive.extract(&path).expect("extract")).expect("parse");
+        let mut pool = byroredux_core::string::StringPool::new();
+        let nodes = byroredux_nif::import::import_nif_scene(&scene, &mut pool).nodes;
+        let mut checked = 0;
+        for clip in byroredux_nif::anim::import_kf(&scene) {
+            for (name, channel) in &clip.channels {
+                let Some(key) = channel.rotation_keys.first() else { continue };
+                let node = nodes
+                    .iter()
+                    .find(|node| node.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+                    .unwrap_or_else(|| panic!("{model}: no node '{name}'"));
+                let rest = Quat::from_array(node.rotation).normalize();
+                let key = key.value.normalize();
+                assert!(key.dot(rest).abs() > 0.999, "{model} {name}: key {key:?}, node {rest:?}");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 6, "{model}: only {checked} rotation channels");
+    }
+}

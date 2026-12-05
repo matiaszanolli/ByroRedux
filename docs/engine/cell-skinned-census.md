@@ -114,7 +114,7 @@ Three facts about the Skyrim reference banner, from the game files:
 
 - Its looping `SpecialIdle` waves the cloth by keying six bone nodes, so whatever draws the wave reads the
   node transforms. `Banner1_Root`, above them, is keyed by nothing and keeps its 23.6°.
-- Through the node pose the cloth hangs: 3–6° off vertical over the whole sequence. At the bind pose it
+- Through the node pose the cloth hangs: 4–6° off vertical over the whole sequence. At the bind pose it
   sticks out at more than 20°, with no wind to hold it there.
 - No placement compensates: 329 of the 348 in `Skyrim.esm` carry no pitch or roll.
 

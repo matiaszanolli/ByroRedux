@@ -226,16 +226,11 @@ pub fn convert_xyz_euler_keys(
             let y = sample_float_key_group(&xyz[1], time);
             let z = sample_float_key_group(&xyz[2], time);
 
-            // #2434 / COORD-1 — Gamebryo Euler angles are radians, Z-up,
-            // XYZ intrinsic order and clockwise-positive (`efd/Matrix3.h`:
-            // "positive angles are associated with clockwise rotations").
-            // They go through the one core conversion every Gamebryo Euler
-            // consumer uses (REFR placement, XCLL directional lighting); a
-            // private CCW-positive formula here would equal the non-shipping
-            // `--rotation-mode 3` diagnostic (`byroredux/src/zup_yup.rs`).
-            // `euler_zup_to_quat_yup` composes and axis-swaps in one step,
-            // so no separate `zup_to_yup_quat` call follows.
-            let q: Quat = byroredux_core::math::coord::euler_zup_to_quat_yup(x, y, z);
+            // #7768 — key angles are not placement angles: counter-clockwise,
+            // composed Z·Y·X (the core function holds the evidence). It
+            // composes and axis-swaps in one step, so no separate
+            // `zup_to_yup_quat` call follows.
+            let q: Quat = byroredux_core::math::coord::euler_key_zup_to_quat_yup(x, y, z);
             let yup = [q.x, q.y, q.z, q.w];
 
             // #1443 — a non-finite euler sample (NaN / ±inf) makes
