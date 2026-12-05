@@ -1,8 +1,8 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 14 folds in review round 4: the
-state of each requirement at HEAD is in one dated table (§5), and no
-requirement changed in meaning. The history of every revision is in §12.
+**Status**: ACTIVE (2026-12-04). Revision 15 records the owner's approval
+of revisions 12–14; no requirement changed in meaning. The history of every
+revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
 not be verified is marked **Phase 0: verify** instead of being stated as
@@ -868,3 +868,4 @@ published, and streaming is on by default for every in-scope game.
 | 12 | 2026-11-26 | Claims about HEAD updated after #7417 (`612bb68a8`): TXS-BUD-003, -004 and -008 met; §3.3 row 8; A10's probe changed, A10 not passed. No requirement changed | — |
 | 13 | 2026-11-28 | #7418: §1 records the shipped values of `iTexMipMapSkip` and `iTexMipMapMinimum`; `iTexMipMapSkip` is Fallout: New Vegas's texture-quality setting on third-party sources; what its number counts, and everything about `iTexMipMapMinimum`, are declared gaps, so §1 has no open **Phase 0: verify** item. TXS-NG-006 names the keys; no requirement changed in meaning | — |
 | 14 | 2026-12-04 | Review round 4 folded in: A10's status replaced by a link to design §12.6 (it passed once on 2026-11-29); §3.3 line numbers replaced by files and symbols, every symbol re-checked at `eaf96f599`; stale "new" markers removed; one dated table of each requirement's state at HEAD (§5), recording TXS-TEL-004 and TXS-BUD-006 as met; the Starfield BA2 v2/v3 chunk codec cited to xEdit's `wbBSArchive.pas`; MUST NOT in TXS-RES-001 and -004; Fallout: New Vegas's key in §6 row 1; phase state left to the tracking issues; the status line cut to the current revision; §1's Fallout: New Vegas INI research moved to design §13. No requirement changed in meaning | claude: revise |
+| 15 | 2026-12-04 | Revisions 12–14's text approved: the HEAD claims after #7417, §1's `iTexMipMapSkip` / `iTexMipMapMinimum` record and its move to design §13, TXS-NG-006's keys, the §5 state table, the xEdit codec citation, MUST NOT in TXS-RES-001 and -004, and phase state left to the tracking issues | owner: approved |
