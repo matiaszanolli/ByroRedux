@@ -51,5 +51,5 @@ pub use water::{
 };
 pub use world::{
     actor_move_interaction_groups, BodyMotion, CharacterMoveParams, CharacterMoveResult, NearbyCollider,
-    PhysicsRayHit, PhysicsWorld, ACTOR_BONE_GROUP, PHYSICS_DT,
+    PhysicsRayHit, PhysicsWorld, ShapeCensus, ACTOR_BONE_GROUP, PHYSICS_DT,
 };

@@ -13,9 +13,11 @@ use rustc_hash::FxHashSet;
 // #5311 (TD1-2026-10-05-01) — the query/KCC impl and the explosion
 // recovery/containment cluster live in child modules; `step` consumes
 // the recovery entry points directly.
+mod memory;
 mod queries;
 mod recovery;
 
+pub use memory::ShapeCensus;
 pub use queries::{CharacterMoveParams, CharacterMoveResult, CharacterSweepHit};
 use recovery::{body_state_is_finite, restore_invalid_dynamic_bodies, DynamicBodySnapshot};
 #[cfg(test)]

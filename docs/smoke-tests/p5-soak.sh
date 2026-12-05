@@ -203,7 +203,10 @@ echo "  smoke[p5-soak]: $SOAK_MINUTES-minute transition/save soak ($FIXTURE_LABE
 echo "═══════════════════════════════════════════════════════════════"
 launch
 wait_grounded "$LOG_DIR/pose0.status" || fail 'player did not settle grounded at startup'
-echo "cycle,time_s,rss_kb,quicksaves,texture_slots,swap_kb" >"$LOG_DIR/soak.csv"
+# The header is written by cycle 1, once the engine's `mem:` field names are
+# known (MRS-GRW-001): the fixed columns, then one per `mem:` field.
+SOAK_COLUMNS="cycle,time_s,rss_kb,quicksaves,texture_slots,swap_kb"
+first_mem_keys=""
 
 deadline_s=$(( SOAK_MINUTES * 60 ))
 SECONDS=0
@@ -301,7 +304,20 @@ while (( SECONDS < deadline_s )); do
     # `stats` answers "... | Textures: <registry>/<in use> | ...".
     texture_slots="$(sed -nE 's|.*Textures: ([0-9]+)/.*|\1|p' "$LOG_DIR/c$cycle.stats" | head -1)"
     [[ -n "$texture_slots" ]] || fail "cycle $cycle: stats printed no texture registry count"
-    echo "$cycle,$SECONDS,$sample_rss,$quicksaves,$texture_slots,$sample_swap" >>"$LOG_DIR/soak.csv"
+    # MRS-GRW-001 — the `mem:` line's fields as columns: MiB, `?` where the
+    # engine cannot read one; an owner's disposition suffix is dropped.
+    debug_command mem "$LOG_DIR/c$cycle.mem" || fail "cycle $cycle: mem probe rejected"
+    mem_line="$(grep -oE 'mem: .*' "$LOG_DIR/c$cycle.mem" | head -1)"
+    [[ -n "$mem_line" ]] || fail "cycle $cycle: mem printed no mem: line"
+    mem_keys="$(sed -E 's/^mem: //; s/=[^ ]*//g; s/ /,/g' <<<"$mem_line")"
+    mem_values="$(sed -E 's/^mem: //; s/[^ =]+=//g; s/:[a-z]+//g; s/ /,/g' <<<"$mem_line")"
+    if [[ -z "$first_mem_keys" ]]; then
+        first_mem_keys="$mem_keys"
+        echo "$SOAK_COLUMNS,$mem_keys" >"$LOG_DIR/soak.csv"
+    fi
+    [[ "$mem_keys" == "$first_mem_keys" ]] \
+        || fail "cycle $cycle: the mem: fields changed mid-run (see c$cycle.mem)"
+    echo "$cycle,$SECONDS,$sample_rss,$quicksaves,$texture_slots,$sample_swap,$mem_values" >>"$LOG_DIR/soak.csv"
     echo "smoke[p5-soak]: cycle $cycle @ ${SECONDS}s — rss=$(( sample_rss / 1024 ))MiB swap=$(( sample_swap / 1024 ))MiB quicksaves=$quicksaves transitions=$applied_count textures=$texture_slots"
 
     if (( warmup_mem > 0 )) && (( sample_mem > warmup_mem * 3 / 2 )); then
@@ -332,7 +348,7 @@ if ! grep -Fq 'streaming: off' "$LOG_DIR/tex-residency.log"; then
     tex_summary="tex.residency: session-peak resident ${peak_mib} MiB within 1.03 x the ${budget_mib} MiB budget"
 fi
 echo "smoke[p5-soak]: $tex_summary"
-echo "smoke[p5-soak]: soak curve (cycle,time_s,rss_kb,quicksaves,texture_slots,swap_kb):"
+echo "smoke[p5-soak]: soak curve ($SOAK_COLUMNS, then the mem: fields):"
 cat "$LOG_DIR/soak.csv"
 echo "smoke[p5-soak]: PASS -- ${SOAK_MINUTES} min, $cycle cycles, $quicksaves quicksaves, $applied_count door transitions, peak RSS+swap $(( max_mem / 1024 ))MiB, no panic / stuck transition / control loss / unbounded growth"
 echo "artifacts: $LOG_DIR"

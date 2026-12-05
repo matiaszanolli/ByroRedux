@@ -129,6 +129,14 @@ pub struct OwnershipSnapshot {
     /// what is wanted, the budget evicts), so it is held to the growth check
     /// like an occupancy figure, not to an exact return.
     pub texture_resident_bytes: u64,
+    /// Host bytes of the global geometry pools' CPU copy, by capacity (Memory
+    /// Residency PRD §3.1 row 8, MRS-TEL-001). Occupancy: the pools grow with
+    /// the resident set and shrink at compaction, so an out-and-back cycle
+    /// need not end on the baseline, but must not climb every cycle.
+    pub geometry_pool_bytes: u64,
+    /// Bytes of DDS uploads queued and not yet flushed (PRD §3.1 row 10).
+    /// Occupancy: zero between loads, bounded during one (MRS-UPL-001).
+    pub upload_queue_bytes: u64,
     /// Populated `BlasEntry` slots. The backing `Vec` is index-addressed by
     /// mesh handle so its *length* is monotonic; this counts `Some`.
     pub blas_entries: u64,
@@ -291,6 +299,16 @@ impl OwnershipSnapshot {
                 policy: Occupancy,
             },
             OwnerClass {
+                name: "geometry_pool_bytes",
+                value: self.geometry_pool_bytes,
+                policy: Occupancy,
+            },
+            OwnerClass {
+                name: "upload_queue_bytes",
+                value: self.upload_queue_bytes,
+                policy: Occupancy,
+            },
+            OwnerClass {
                 name: "blas_entries",
                 value: self.blas_entries,
                 policy: Exact,
@@ -426,6 +444,8 @@ impl OwnershipSnapshot {
         self.textures_registry = next();
         self.texture_live_slots = next();
         self.texture_resident_bytes = next();
+        self.geometry_pool_bytes = next();
+        self.upload_queue_bytes = next();
         self.blas_entries = next();
         self.tlas_instances = next();
         self.terrain_tiles = next();

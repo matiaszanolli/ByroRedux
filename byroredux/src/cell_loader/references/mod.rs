@@ -1094,22 +1094,7 @@ fn flush_pending_cell_textures_inner(ctx: &mut VulkanContext, force: bool) {
     if !should_flush_pending_cell_textures(pending_uploads, pending_bytes, force) {
         return;
     }
-    let started = std::time::Instant::now();
-    match ctx.texture_registry.flush_pending_uploads(
-        &ctx.device,
-        ctx.allocator
-            .as_ref()
-            .expect("VulkanContext.allocator initialised before cell load"),
-        &ctx.graphics_queue,
-        ctx.transfer_pool,
-        &ctx.transfer_fence,
-    ) {
-        Ok(n) => log::info!(
-            "  Cell texture upload batch: {n}/{pending_uploads} DDS textures uploaded in {:.2} ms",
-            started.elapsed().as_secs_f64() * 1000.0,
-        ),
-        Err(e) => log::warn!("Cell texture upload batch failed ({pending_uploads} pending): {e}"),
-    }
+    crate::asset_provider::flush_queued_texture_uploads(ctx, "Cell");
 }
 
 #[cfg(test)]

@@ -48,6 +48,66 @@ pub enum CollisionShape {
     },
 }
 
+impl CollisionShape {
+    /// Bytes this shape owns out of line, by capacity: the engine's own
+    /// geometry copy, which each placement clones today (Memory Residency
+    /// PRD §3.1 row 9, MRS-TEL-001/-004).
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        match self {
+            Self::ConvexHull { vertices } => vertices.capacity() * size_of::<Vec3>(),
+            Self::TriMesh { vertices, indices } => {
+                vertices.capacity() * size_of::<Vec3>() + indices.capacity() * size_of::<[u32; 3]>()
+            }
+            Self::Compound { children } => {
+                children.capacity() * size_of::<(Vec3, Quat, Box<CollisionShape>)>()
+                    + children
+                        .iter()
+                        .map(|(_, _, child)| size_of::<CollisionShape>() + child.heap_bytes())
+                        .sum::<usize>()
+            }
+            Self::Ball { .. } | Self::Cuboid { .. } | Self::Capsule { .. } | Self::Cylinder { .. } => 0,
+        }
+    }
+
+    /// A hash of the shape's geometry, bit for bit. With the placement's
+    /// scale it is the PRD's shape key: two colliders with equal keys could
+    /// share one physics shape (MRS-TEL-004 counts them, MRS-COL-001 shares
+    /// them). Walks every vertex, so it is for a census, not a frame.
+    pub fn content_hash(&self) -> u64 {
+        use std::hash::Hasher;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.hash_into(&mut hasher);
+        hasher.finish()
+    }
+
+    fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        let floats = |h: &mut _, values: &[f32]| values.iter().for_each(|v| v.to_bits().hash(h));
+        std::mem::discriminant(self).hash(h);
+        match self {
+            Self::Ball { radius } => floats(h, &[*radius]),
+            Self::Cuboid { half_extents } => floats(h, &half_extents.to_array()),
+            Self::Capsule { half_height, radius } | Self::Cylinder { half_height, radius } => {
+                floats(h, &[*half_height, *radius])
+            }
+            Self::ConvexHull { vertices } => vertices.iter().for_each(|v| floats(h, &v.to_array())),
+            Self::TriMesh { vertices, indices } => {
+                vertices.iter().for_each(|v| floats(h, &v.to_array()));
+                indices.hash(h);
+            }
+            Self::Compound { children } => {
+                children.len().hash(h);
+                for (translation, rotation, child) in children {
+                    floats(h, &translation.to_array());
+                    floats(h, &rotation.to_array());
+                    child.hash_into(h);
+                }
+            }
+        }
+    }
+}
+
 impl Component for CollisionShape {
     type Storage = SparseSetStorage<Self>;
     // Physics caches the absence of unregistered shapes using membership generations.

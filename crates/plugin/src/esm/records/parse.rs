@@ -128,6 +128,12 @@ pub struct ParseOptions {
     /// The game to read the plugin as: a profile's game, which decides every plugin's dialect (LMC-REC-009). `None`
     /// reads it as its own header's game, for a file parsed on its own.
     pub game: Option<GameKind>,
+    /// Keep each navmesh body no decoder reads ([`NavmRecord::packed_geometry`], Fallout 4) in the index. Off by
+    /// default: nothing in the engine reads them, and they are the bulk of an FO4 index's navmesh bytes
+    /// (Memory Residency PRD MRS-IDX-001). The `dump_navmesh` example asks for them.
+    ///
+    /// [`NavmRecord::packed_geometry`]: super::NavmRecord::packed_geometry
+    pub keep_navmesh_bodies: bool,
 }
 
 /// [`parse_esm_with_load_order`] with `options`.
@@ -157,6 +163,7 @@ pub fn parse_esm_with_options(data: &[u8], remap: Option<FormIdRemap>, options: 
     if options.collect_opaque {
         reader.enable_opaque_collection(game);
     }
+    reader.set_keep_navmesh_bodies(options.keep_navmesh_bodies);
     index.character_rules = character_rules_profile(game, file_header.hedr_version);
     let record_type_trace = reader.enable_record_type_trace();
     log::info!(

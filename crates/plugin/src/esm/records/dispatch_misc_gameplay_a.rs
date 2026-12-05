@@ -102,8 +102,9 @@ pub(super) fn dispatch_misc_gameplay_a_group(
         // imposter forms).
         b"NAVM" => {
             let remap = reader.get_form_id_remap();
+            let keep_body = reader.keeps_navmesh_bodies();
             extract_records(reader, end, b"NAVM", &mut |fid, subs| {
-                index.navmeshes.insert(fid, parse_navm(fid, subs, &remap));
+                index.navmeshes.insert(fid, parse_navm_for_index(fid, subs, &remap, keep_body));
             })?
         }
         b"REGN" => {

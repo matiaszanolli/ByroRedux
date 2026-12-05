@@ -9,9 +9,7 @@
 //!   cargo run -p byroredux-plugin --example dump_navmesh -- <file.esm>
 //!   cargo run -p byroredux-plugin --example dump_navmesh -- <file.esm> <FORMID_HEX>
 
-use byroredux_plugin::esm::reader::EsmReader;
-use byroredux_plugin::esm::records::misc::parse_navm;
-use byroredux_plugin::esm::records::NavmRecord;
+use byroredux_plugin::esm::records::{parse_esm_with_options, NavmRecord, ParseOptions};
 
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
@@ -24,13 +22,12 @@ fn main() -> anyhow::Result<()> {
         .transpose()?;
 
     let bytes = std::fs::read(&path)?;
-    let mut reader = EsmReader::new(&bytes);
-    let _ = reader.read_file_header()?;
-
-    let mut meshes = Vec::new();
-    reader.for_each_record(bytes.len(), Some(b"NAVM"), |header, subs| {
-        meshes.push(parse_navm(header.form_id, &subs, &None));
-    })?;
+    // The engine's own parse, asked to keep the bodies no decoder reads
+    // (MRS-IDX-001), so the sweep's `packed` column still counts them.
+    let options = ParseOptions { keep_navmesh_bodies: true, ..Default::default() };
+    let index = parse_esm_with_options(&bytes, None, options)?;
+    let mut meshes: Vec<NavmRecord> = index.navmeshes.into_values().collect();
+    meshes.sort_by_key(|m| m.form_id);
 
     match selector {
         Some(form_id) => dump_one(&meshes, form_id),

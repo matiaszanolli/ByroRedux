@@ -6,6 +6,7 @@
 
 pub mod cell;
 pub mod decode_probe;
+pub mod heap_bytes;
 pub mod opaque;
 pub mod raw_record;
 pub mod reader;

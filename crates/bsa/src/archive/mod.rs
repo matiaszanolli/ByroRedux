@@ -124,6 +124,13 @@ impl BsaArchive {
         self.files.len()
     }
 
+    /// Bytes the file table holds: entries by map capacity plus each key.
+    /// For the engine's memory report (Memory Residency PRD MRS-TEL-001).
+    pub fn heap_bytes(&self) -> usize {
+        self.files.capacity() * std::mem::size_of::<(String, FileEntry)>()
+            + self.files.keys().map(String::capacity).sum::<usize>()
+    }
+
     /// Number of folders the archive declares.
     pub fn folder_count(&self) -> usize {
         self.folder_count

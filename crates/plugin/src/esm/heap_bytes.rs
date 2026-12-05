@@ -1,0 +1,169 @@
+//! Heap bytes the parsed record index holds, for the engine's memory report
+//! (Memory Residency PRD MRS-TEL-001; `docs/engine/memory-budget.md`
+//! § Memory report).
+//!
+//! Sized by capacity, not length, because capacity is what the allocator
+//! handed out. An estimate: hash-map tables and allocator chunk headers are not
+//! counted, and a type's inline bytes are counted where its container holds
+//! them.
+
+use std::mem::size_of;
+
+use super::cell::{CellData, LandscapeData, PlacedRef};
+use super::records::EsmIndex;
+use super::records::script_instance::{PropertyValue, ScriptInstanceData};
+
+fn vec<T>(v: &Vec<T>) -> usize {
+    v.capacity() * size_of::<T>()
+}
+
+impl PropertyValue {
+    /// Bytes this value owns out of line.
+    pub fn heap_bytes(&self) -> usize {
+        match self {
+            Self::String(s) => s.capacity(),
+            Self::Array(values) => vec(values) + values.iter().map(Self::heap_bytes).sum::<usize>(),
+            Self::Struct(members) => {
+                vec(members)
+                    + members
+                        .iter()
+                        .map(|m| m.name.capacity() + m.value.heap_bytes())
+                        .sum::<usize>()
+            }
+            Self::Object { .. } | Self::Int32(_) | Self::Float(_) | Self::Bool(_) | Self::Unknown(_) => 0,
+        }
+    }
+}
+
+impl ScriptInstanceData {
+    /// Bytes this attachment owns out of line.
+    pub fn heap_bytes(&self) -> usize {
+        vec(&self.scripts)
+            + self
+                .scripts
+                .iter()
+                .map(|s| {
+                    s.name.capacity()
+                        + vec(&s.properties)
+                        + s.properties
+                            .iter()
+                            .map(|p| p.name.capacity() + p.value.heap_bytes())
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    }
+}
+
+impl PlacedRef {
+    /// Bytes this reference owns out of line, beside its inline
+    /// `size_of::<PlacedRef>()` in the cell's vector.
+    pub fn heap_bytes(&self) -> usize {
+        vec(&self.linked_refs)
+            + vec(&self.activate_parents)
+            + vec(&self.location_ref_types)
+            + vec(&self.rooms)
+            + vec(&self.portals)
+            + vec(&self.texture_slot_swaps)
+            + vec(&self.layered_material_swap_refs)
+            + vec(&self.ragdoll_pose)
+            + self.script_instance.as_ref().map_or(0, ScriptInstanceData::heap_bytes)
+    }
+}
+
+impl LandscapeData {
+    /// Bytes the decoded terrain owns out of line.
+    pub fn heap_bytes(&self) -> usize {
+        vec(&self.heights)
+            + self.normals.as_ref().map_or(0, vec)
+            + self.vertex_colors.as_ref().map_or(0, vec)
+            + self
+                .quadrants
+                .iter()
+                .map(|q| {
+                    vec(&q.layers)
+                        + q.layers
+                            .iter()
+                            .map(|l| l.alpha.as_ref().map_or(0, vec))
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    }
+}
+
+/// The record index's bytes in the owners the memory report names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IndexHeapBytes {
+    /// Undecoded navmesh bodies (PRD §3.1 row 2).
+    pub navmesh_bodies: usize,
+    /// Placed references: every cell vector's capacity plus what each
+    /// reference owns (row 3).
+    pub placed_refs: usize,
+    /// Decoded terrain (row 4).
+    pub terrain: usize,
+}
+
+impl EsmIndex {
+    /// Every cell the index holds: interior, exterior and worldspace
+    /// persistent.
+    pub fn all_cells(&self) -> impl Iterator<Item = &CellData> {
+        let cells = &self.cells;
+        cells
+            .cells
+            .values()
+            .chain(cells.exterior_cells.values().flat_map(|m| m.values()))
+            .chain(cells.worldspace_persistent_cells.values())
+    }
+
+    /// Size the owners of [`IndexHeapBytes`]. Walks every cell and reference,
+    /// so it is for a report, not a frame.
+    pub fn heap_bytes_by_owner(&self) -> IndexHeapBytes {
+        let mut bytes = IndexHeapBytes {
+            navmesh_bodies: self
+                .navmeshes
+                .values()
+                .map(|n| n.packed_geometry.as_ref().map_or(0, vec))
+                .sum(),
+            ..Default::default()
+        };
+        for cell in self.all_cells() {
+            bytes.placed_refs += vec(&cell.references)
+                + cell.references.iter().map(PlacedRef::heap_bytes).sum::<usize>();
+            bytes.terrain += cell.landscape.as_ref().map_or(0, LandscapeData::heap_bytes);
+        }
+        bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::esm::records::script_instance::{ScriptInstance, ScriptProperty};
+
+    #[test]
+    fn a_reference_counts_its_vectors_by_capacity_and_its_script_properties() {
+        let mut r = PlacedRef::at(1, 2, [0.0; 3], [0.0; 3]);
+        assert_eq!(r.heap_bytes(), 0, "a bare reference owns nothing out of line");
+        r.rooms = Vec::with_capacity(4);
+        r.rooms.push(7);
+        r.script_instance = Some(ScriptInstanceData {
+            version: 5,
+            object_format: 2,
+            scripts: vec![ScriptInstance {
+                name: String::from("abc"),
+                status: 0,
+                properties: vec![ScriptProperty {
+                    name: String::from("p"),
+                    status: 1,
+                    value: PropertyValue::Array(vec![PropertyValue::String(String::from("xy"))]),
+                }],
+            }],
+        });
+        let script = size_of::<ScriptInstance>()
+            + 3
+            + size_of::<ScriptProperty>()
+            + 1
+            + size_of::<PropertyValue>()
+            + 2;
+        assert_eq!(r.heap_bytes(), 4 * size_of::<u32>() + script);
+    }
+}

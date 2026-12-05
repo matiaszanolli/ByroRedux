@@ -351,7 +351,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**212**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**214**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -517,6 +517,7 @@ anim.archetype <e> [kw|none]   → ChangeAnimArchetype from the console (Fallout
 cond                        → evaluate a CTDA condition against live ECS state
 water.dump / water.contacts → inspect water surfaces and physics contacts
 phys.census / phys.stats    → inspect nearby bodies and Rapier telemetry
+phys.shapes                 → collision census: colliders (authored / synthesized), shape keys, shapes held, engine-copy and physics-shape MiB, trimesh build flags (MRS-TEL-004)
 mat.list / mat.dump / mat.set → inspect and live-edit material state
 ragdoll                     → inspect or control an actor ragdoll
 
@@ -550,6 +551,7 @@ r.shadowfilter [on|off]     → read or switch the direct-shadow spatial filter
 env.health                  → validate live lighting/sky environment state
 sky.dump                    → print the per-frame SkyParams the renderer receives (colours, sun, cloud layers)
 world.owners                → report owner-tagged world resources
+mem                         → the `mem:` line: RSS, peak, swap, VRAM, allocator-held bytes and each memory owner (MRS-TEL-006)
 
 # Game clock / day-night cycle
 time.show                   → day, clock, climate phase, rate, and live sun

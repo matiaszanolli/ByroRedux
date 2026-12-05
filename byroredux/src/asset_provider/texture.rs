@@ -898,6 +898,7 @@ fn resolve_texture_view_with_clamp(
                     tex_path,
                     clamp_mode,
                 );
+                bound_upload_queue(ctx);
                 return h;
             }
             Err(e) => {
@@ -1196,6 +1197,49 @@ pub(crate) fn apply_texture_swap(
             }
     }
     meshes.len()
+}
+
+/// Upload every queued DDS now: one batched submit and fence wait per
+/// sub-batch of at most `MAX_UPLOAD_BATCH_BYTES` (#4197). `label` names the
+/// caller in the log line. A no-op when nothing is queued. The one place the
+/// engine calls `flush_pending_uploads`, so its contract changes in one site.
+pub(crate) fn flush_queued_texture_uploads(ctx: &mut VulkanContext, label: &str) {
+    let pending = ctx.texture_registry.pending_dds_upload_count();
+    if pending == 0 {
+        return;
+    }
+    let Some(allocator) = ctx.allocator.clone() else {
+        log::warn!("{label} texture upload skipped: no allocator ({pending} pending)");
+        return;
+    };
+    let started = std::time::Instant::now();
+    match ctx.texture_registry.flush_pending_uploads(
+        &ctx.device,
+        &allocator,
+        &ctx.graphics_queue,
+        ctx.transfer_pool,
+        &ctx.transfer_fence,
+    ) {
+        Ok(n) => log::info!(
+            "  {label} texture upload batch: {n}/{pending} DDS textures uploaded in {:.2} ms",
+            started.elapsed().as_secs_f64() * 1000.0,
+        ),
+        Err(e) => log::warn!("{label} texture upload batch failed ({pending} pending): {e}"),
+    }
+}
+
+/// MRS-UPL-001/002 — call after a DDS is queued. Records the queue's high
+/// water, and uploads the queue once it reaches `MAX_UPLOAD_BATCH_BYTES`, so
+/// the bytes held for upload never exceed that bound plus the one texture just
+/// queued, on every load path, yielding or not. The cell loader's own
+/// yield-time batching (`should_flush_pending_cell_textures`) still applies
+/// below the bound.
+pub(crate) fn bound_upload_queue(ctx: &mut VulkanContext) {
+    let bytes = ctx.texture_registry.pending_dds_upload_bytes();
+    crate::memory_report::note_upload_queue_bytes(bytes);
+    if bytes >= byroredux_renderer::texture_registry::MAX_UPLOAD_BATCH_BYTES {
+        flush_queued_texture_uploads(ctx, "Bounded");
+    }
 }
 
 #[cfg(test)]

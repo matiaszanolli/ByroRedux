@@ -59,6 +59,15 @@ pub(crate) fn populate_scene_runtime(
     world: &mut byroredux_core::ecs::world::World,
     index: &byroredux_plugin::esm::records::EsmIndex,
 ) {
+    // MRS-TEL-001 owner row 7: every whole-index walker but a few per-cell
+    // ones runs below, so the tables they install are measured here.
+    crate::memory_report::measure_walker_tables(|| install_scene_runtime_tables(world, index));
+}
+
+fn install_scene_runtime_tables(
+    world: &mut byroredux_core::ecs::world::World,
+    index: &byroredux_plugin::esm::records::EsmIndex,
+) {
     // #3010 / #3161 — M47.2 keystone. Lives here, alongside its siblings,
     // rather than at each loader's call site: #3010 was a HIGH that survived
     // every prior audit precisely because the interior loader called it and

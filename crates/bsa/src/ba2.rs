@@ -421,6 +421,26 @@ impl Ba2Archive {
         self.files.len()
     }
 
+    /// Bytes the file table holds: entries by map capacity, each key and each
+    /// DX10 record's chunk list. For the engine's memory report (Memory
+    /// Residency PRD MRS-TEL-001).
+    pub fn heap_bytes(&self) -> usize {
+        self.files.capacity() * std::mem::size_of::<(String, Ba2Entry)>()
+            + self
+                .files
+                .iter()
+                .map(|(key, entry)| {
+                    key.capacity()
+                        + match entry {
+                            Ba2Entry::General { .. } => 0,
+                            Ba2Entry::Dx10 { chunks, .. } => {
+                                chunks.capacity() * std::mem::size_of::<Dx10Chunk>()
+                            }
+                        }
+                })
+                .sum::<usize>()
+    }
+
     /// M39 (TXS-SRC-001) — `path`'s DDS with only the chunks that hold
     /// levels `[first_mip, num_mips)`: the chunks before the first one whose
     /// range reaches `first_mip` are neither read nor inflated. The header

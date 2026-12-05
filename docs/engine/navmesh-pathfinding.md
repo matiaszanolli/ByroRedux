@@ -56,16 +56,18 @@ locomotion systems that already call `step_toward`
 
 **Explicitly out of scope**, and why:
 
-- **Fallout 4.** `NavmRecord::packed_geometry` retains the blob but nobody
-  has decoded FO4's body layout (0/7,894 reconcile under Skyrim's). A
+- **Fallout 4.** Nobody has decoded FO4's body layout (0/7,894 reconcile
+  under Skyrim's), and a default parse no longer keeps the undecoded blob
+  (`NavmRecord::packed_geometry` is kept only when
+  `ParseOptions::keep_navmesh_bodies` asks for it, MRS-IDX-001). A
   pathfinder over FO4 content degrades to today's straight-line locomotion
   until that decode lands — a separate, already-tracked gap, not this
   document's problem to solve.
 - **Doors and cover.** `parse_navm` decodes both forms' door and cover data
   into `NavmRecord` (#3300): the Gamebryo typed form's `NVDP`/`NVCA`/`NVGD`
   and the Skyrim-layout `NVNM` lists land in `door_triangles`,
-  `cover_triangles` and `grid_accel` (FO4's packed body is still the
-  retained blob above). Nothing outside the plugin crate reads them, so a
+  `cover_triangles` and `grid_accel` (FO4's packed body is undecoded,
+  above). Nothing outside the plugin crate reads them, so a
   navmesh triangle's door/cover semantics are decoded but unused: pathfinding
   and locomotion have no door or cover awareness. A path can cross a triangle flagged as a door
   boundary without knowing an actor should visibly interact with a door

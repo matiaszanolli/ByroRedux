@@ -1597,6 +1597,11 @@ pub(crate) fn assemble_exterior_streaming(
     // first `step_streaming` differs from it and is installed then (#6028).
     apply_worldspace_weather(world, ctx, &tex_provider, &wctx);
     let mut state = WorldStreamingState::new(wctx, tex_provider, mat_provider, radius);
+    // MRS-ALC-001 — `step_streaming_session` reports the initial radius, and
+    // returns free memory, once it has finished applying. The record index was
+    // parsed before this point, so the delta starts here, not at the parse.
+    state.memory_at_boundary = crate::memory_report::MemoryMark::now(ctx);
+    state.initial_load_open = true;
     // Size the geometry-pool reserve for the radius about to stream: the ground
     // (terrain, water, terrain LOD) must always fit, then actors, before props.
     ctx.mesh_registry

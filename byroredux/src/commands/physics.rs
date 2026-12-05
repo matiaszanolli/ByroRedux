@@ -374,3 +374,20 @@ mod tests {
         );
     }
 }
+
+/// `phys.shapes` — the collision census of MRS-TEL-004: colliders, authored
+/// and synthesized, distinct shape keys, the shapes the physics world holds,
+/// the bytes of the engine's geometry copies and of the physics shapes, and
+/// the trimesh build flags as built (MRS-COL-004).
+pub(crate) struct PhysShapesCommand;
+impl ConsoleCommand for PhysShapesCommand {
+    fn name(&self) -> &str {
+        "phys.shapes"
+    }
+    fn description(&self) -> &str {
+        "Collision census: colliders, shape keys, shapes held, engine and physics shape bytes, trimesh flags (MRS-TEL-004)"
+    }
+    fn execute(&self, world: &World, _args: &str) -> CommandOutput {
+        CommandOutput::line(crate::memory_report::collision::CollisionCensus::take(world).line())
+    }
+}

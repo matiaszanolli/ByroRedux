@@ -104,7 +104,7 @@ pub use particle::{
     EmitterShape, ParticleEmitter, ParticleForceField, ParticleSoA, MAX_PARTICLES_CEILING,
 };
 pub use patrol::{PatrolBehavior, PatrolState};
-pub use physics_source::PhysicsSourceForm;
+pub use physics_source::{PhysicsSourceForm, SynthesizedCollider};
 pub use precombine::PrecombinedMesh;
 pub use render_layer::{
     escalate_small_static_to_clutter, render_layer_with_decal_escalation, RenderLayer,

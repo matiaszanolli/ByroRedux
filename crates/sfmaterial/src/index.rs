@@ -367,6 +367,48 @@ pub fn material_key(path: &str) -> (u32, u32) {
 }
 
 impl MaterialIndex {
+    /// Host bytes the index holds, by capacity: each map's entries at their
+    /// size, plus the vectors and strings they own. An estimate: hash-map
+    /// control bytes are not counted. The Memory Residency PRD's §3.1 row 13,
+    /// for the engine's `mem:` line (MRS-TEL-001).
+    pub fn heap_bytes(&self) -> usize {
+        use std::collections::HashMap;
+        use std::mem::size_of;
+        fn map<K, V>(m: &HashMap<K, V>) -> usize {
+            m.capacity() * size_of::<(K, V)>()
+        }
+        fn vec<T>(v: &Vec<T>) -> usize {
+            v.capacity() * size_of::<T>()
+        }
+        map(&self.objects_by_key)
+            + vec(&self.rows)
+            + map(&self.parents)
+            + map(&self.child_refs)
+            + self.child_refs.values().map(vec).sum::<usize>()
+            + map(&self.textures)
+            + self
+                .textures
+                .values()
+                .map(|t| vec(t) + t.iter().map(|(_, path)| path.capacity()).sum::<usize>())
+                .sum::<usize>()
+            + map(&self.flat_colors)
+            + self.flat_colors.values().map(vec).sum::<usize>()
+            + map(&self.param_floats)
+            + self.param_floats.values().map(vec).sum::<usize>()
+            + map(&self.alpha)
+            + map(&self.opacity_source_layers)
+            + self.opacity_source_layers.values().map(String::capacity).sum::<usize>()
+            + map(&self.shader_routes)
+            + self.shader_routes.values().map(String::capacity).sum::<usize>()
+            + map(&self.effect)
+            + map(&self.effect_blend)
+            + self.effect_blend.values().flatten().map(String::capacity).sum::<usize>()
+            + map(&self.emissive)
+            + map(&self.translucency)
+    }
+}
+
+impl MaterialIndex {
     /// Build the index from one CDB payload in a single streaming pass.
     /// The `DBFileIndex` instance's big collection chunks are consumed
     /// element-by-element (never as whole `Value::List`s); every other

@@ -552,6 +552,8 @@ pub(crate) struct InteriorCellApplyJob {
     /// M39 TXS-TEL-002 — the floor-ready clock, started after the record
     /// parse.
     textures_started: Instant,
+    /// MRS-TEL-002 — RSS and VRAM before the parse, for the load's deltas.
+    memory_started: crate::memory_report::MemoryMark,
 }
 
 #[allow(clippy::large_enum_variant)] // The job is large and the result small, but one value exists per interior load and is moved, never stored in bulk; a Box would only add an allocation.
@@ -576,6 +578,7 @@ impl InteriorCellApplyJob {
             .map(String::as_str)
             .chain(std::iter::once(esm_path))
             .collect();
+        let memory_started = crate::memory_report::MemoryMark::now(ctx);
         let mut phases = CellLoadPhaseTimings::default();
         let phase_started = Instant::now();
         // #6123 — a door within the session's own plugin set finds its index
@@ -675,6 +678,7 @@ impl InteriorCellApplyJob {
             references: None,
             phases,
             textures_started,
+            memory_started,
         })
     }
 
@@ -766,6 +770,7 @@ impl InteriorCellApplyJob {
             cell_root,
             mut phases,
             textures_started,
+            memory_started,
             ..
         } = self;
         // #6102 — every reference has spawned: a reset owed to this cell is
@@ -845,6 +850,13 @@ impl InteriorCellApplyJob {
                 .dominant()
                 .map(|(name, share)| format!("{name} ({:.0}%)", share * 100.0))
                 .unwrap_or_else(|| "none".to_string()),
+        );
+        log::info!(
+            "Cell load memory: {}",
+            crate::memory_report::MemoryMark::now(ctx).delta_since(memory_started)
+        );
+        crate::memory_report::allocator::return_free_memory(
+            crate::memory_report::allocator::ReturnPoint::InteriorLoad,
         );
 
         InteriorCellApplyProgress::Complete(CellLoadResult {

@@ -347,6 +347,7 @@ fn spawn_packed_collision_proxy(
     world.insert(ghost, Transform::new(local_center, Quat::IDENTITY, 1.0));
     world.insert(ghost, GlobalTransform::new(world_center, world_rot, 1.0));
     world.insert(ghost, shape);
+    world.insert(ghost, byroredux_core::ecs::components::SynthesizedCollider);
     world.insert(
         ghost,
         RigidBodyData {
@@ -481,6 +482,7 @@ pub(crate) fn spawn_trimesh_collider_ghost(
     world.insert(ghost, GlobalTransform::new(pos, rot, scale));
     world.insert(ghost, shape);
     world.insert(ghost, body);
+    world.insert(ghost, byroredux_core::ecs::components::SynthesizedCollider);
     if let Some(form_id) = source_form {
         world.insert(
             ghost,

@@ -121,7 +121,7 @@ pub use story_manager::{
 };
 pub use water::{parse_watr, WaterParams, WatrRecord};
 pub use world::{
-    parse_acti, parse_cndf, parse_equp, parse_kywd, slot_hands, SlotHands, parse_aoru, parse_eczn, parse_imgs, parse_lgtm, parse_navi, parse_navm, parse_regn, parse_term,
+    parse_acti, parse_cndf, parse_equp, parse_kywd, slot_hands, SlotHands, parse_aoru, parse_eczn, parse_imgs, parse_lgtm, parse_navi, parse_navm, parse_navm_for_index, parse_regn, parse_term,
     select_active_region_sound, ActiRecord, AttractionRuleRecord, CndfRecord, EqupRecord, KywdRecord, EcznRecord, ImgsRecord, LgtmRecord, NaviRecord,
     NavmExternalConnection, NavmRecord, NavmTriangle, RegionArea, RegionDataEntry, RegionDataKind,
     RegionDataPayload, RegionSound, RegionWeather, RegnRecord, TermRecord,

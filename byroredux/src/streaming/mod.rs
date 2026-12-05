@@ -486,6 +486,15 @@ pub struct WorldStreamingState {
     /// Boundary-to-ready and apply-slice aggregates. Read by the benchmark
     /// summary; otherwise passive, bounded runtime diagnostics.
     pub telemetry: StreamingTelemetry,
+    /// MRS-TEL-002 — RSS and VRAM when the latest boundary was dispatched (or
+    /// the session was assembled), for the deltas logged when its full detail
+    /// settles.
+    pub(crate) memory_at_boundary: crate::memory_report::MemoryMark,
+    /// MRS-ALC-001 — the initial radius has not finished applying yet. The
+    /// bootstrap is not a boundary crossing, so the full-detail settle never
+    /// reports it; this flag does. A crossing before it finishes clears it,
+    /// and that crossing's settle reports both.
+    pub(crate) initial_load_open: bool,
     /// Worker thread handle. Held so the thread isn't detached. On
     /// graceful shutdown [`WorldStreamingState::shutdown`] drops
     /// `request_tx` (so the worker's recv loop exits) and joins this
@@ -620,6 +629,8 @@ impl WorldStreamingState {
             lod_water_dirty_since: None,
             lod_water_rebuilds: 0,
             telemetry: StreamingTelemetry::default(),
+            memory_at_boundary: Default::default(),
+            initial_load_open: false,
             worker: Some(worker),
             request_tx: Some(request_tx),
             cancel,

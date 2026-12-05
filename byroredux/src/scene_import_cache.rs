@@ -91,6 +91,11 @@ impl SceneImportCache {
         }
     }
 
+    /// Bytes the cached scenes hold (MRS-TEL-001, owner row 14).
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.core.heap_bytes(ImportedScene::heap_bytes)
+    }
+
     /// Drop every cached scene. The cache keys by lower-cased path alone, so a
     /// session that switches archive sets (a debug load across games) must not
     /// keep serving the previous set's NPC skeletons / bodies / heads (#6117).

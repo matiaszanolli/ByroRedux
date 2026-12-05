@@ -107,6 +107,12 @@ impl SparsePages {
         self.pages = Vec::new();
     }
 
+    /// The page table by capacity plus every allocated page.
+    fn heap_bytes(&self) -> usize {
+        self.pages.capacity() * std::mem::size_of::<Option<Box<Page>>>()
+            + self.pages.iter().flatten().count() * std::mem::size_of::<Page>()
+    }
+
     #[cfg(test)]
     fn allocated_pages(&self) -> usize {
         self.pages.iter().flatten().count()
@@ -267,6 +273,12 @@ impl<T: Component<Storage = Self>> DynStorage for SparseSetStorage<T> {
         self.dense.shrink_to_fit();
         self.data.shrink_to_fit();
         self.structural_gen = self.structural_gen.wrapping_add(1);
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.sparse.heap_bytes()
+            + self.dense.capacity() * std::mem::size_of::<EntityId>()
+            + self.data.capacity() * std::mem::size_of::<T>()
     }
 
     fn release_unused_index(&mut self) {

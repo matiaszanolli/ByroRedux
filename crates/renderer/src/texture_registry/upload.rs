@@ -861,22 +861,25 @@ impl TextureRegistry {
     /// the figure the budget derivation takes out of the process's device
     /// memory to find what is not a texture.
     pub fn texture_image_bytes(&self) -> u64 {
-        self.textures
-            .iter()
-            .map(|entry| {
-                entry
-                    .texture
-                    .iter()
-                    .map(|texture| texture.allocation_bytes())
-                    .chain(
-                        entry
-                            .pending_destroy
-                            .iter()
-                            .map(|(_, texture)| texture.allocation_bytes()),
-                    )
-                    .sum::<u64>()
-            })
-            .sum()
+        (0..self.textures.len() as u32).map(|handle| self.texture_bytes(handle)).sum()
+    }
+
+    /// Bytes of one handle's images, live and retiring; 0 for a handle the
+    /// registry does not hold.
+    pub fn texture_bytes(&self, handle: u32) -> u64 {
+        self.textures.get(handle as usize).map_or(0, |entry| {
+            entry
+                .texture
+                .iter()
+                .map(|texture| texture.allocation_bytes())
+                .chain(
+                    entry
+                        .pending_destroy
+                        .iter()
+                        .map(|(_, texture)| texture.allocation_bytes()),
+                )
+                .sum()
+        })
     }
 
     /// M39 TXS-BUD-002…004 — spend the texture budget on this frame's

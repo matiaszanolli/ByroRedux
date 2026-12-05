@@ -99,6 +99,8 @@ pub(crate) fn sample_gpu_owners(
     out.textures_registry = ctx.texture_registry.len() as u64;
     out.texture_live_slots = ctx.texture_registry.live_slot_count() as u64;
     out.texture_resident_bytes = ctx.texture_registry.texture_image_bytes();
+    out.geometry_pool_bytes = ctx.mesh_registry.host_geometry_pool_bytes();
+    out.upload_queue_bytes = ctx.texture_registry.pending_dds_upload_bytes();
     out.terrain_tiles = ctx.occupied_terrain_tile_count() as u64;
 
     if let Some(accel) = ctx.accel_manager.as_ref() {

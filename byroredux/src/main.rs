@@ -97,6 +97,7 @@ mod menuxml_level_up;
 mod menuxml_pause;
 mod name_lookup;
 mod npc_spawn;
+mod memory_report;
 mod ownership_sample;
 mod parsed_nif_cache;
 mod player_body;

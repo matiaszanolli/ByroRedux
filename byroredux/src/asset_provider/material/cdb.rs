@@ -481,6 +481,24 @@ pub(super) fn apply_cdb_pbr_fallback(material: &mut ImportedMaterial, path: &str
     MergeOutcome::PresenceOnly
 }
 
+/// Bytes of every built material index the process holds (Memory Residency
+/// PRD §3.1 row 13, the `mem:` line). An index two keys share counts once.
+pub(crate) fn resident_material_index_bytes() -> u64 {
+    let slots: Vec<CdbIndexSlot> = sf_cdb_index_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    slots
+        .iter()
+        .filter_map(|slot| slot.get().cloned().flatten())
+        .filter(|index| seen.insert(Arc::as_ptr(index) as usize))
+        .map(|index| index.heap_bytes() as u64)
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

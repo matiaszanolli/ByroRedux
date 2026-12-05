@@ -25,8 +25,9 @@ fn classes_cover_every_field() {
     // *and* `write_values()`.
     // The ground-cover occupancy classes, decoded-audio cache bytes and
     // the #5382 voice-LRU classes are each represented in the ownership
-    // gate, and so is the M39 resident-texture-bytes figure (TXS-TEL-003).
-    assert_eq!(OwnershipSnapshot::default().classes().len(), 30);
+    // gate, and so is the M39 resident-texture-bytes figure (TXS-TEL-003),
+    // and the Memory Residency geometry-pool and upload-queue bytes.
+    assert_eq!(OwnershipSnapshot::default().classes().len(), 32);
 }
 
 #[test]

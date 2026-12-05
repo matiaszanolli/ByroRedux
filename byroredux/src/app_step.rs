@@ -209,15 +209,31 @@ impl App {
                 .since(tex_extract_before),
         );
         state.telemetry.observe_pending(state.pending.len());
-        if state.pending.is_empty()
+        let full_detail_idle = state.pending.is_empty()
             && state.active_apply.is_none()
-            && state.persistent_apply.is_none()
+            && state.persistent_apply.is_none();
+        if full_detail_idle && std::mem::take(&mut state.initial_load_open) {
+            let (gx, gy) = state.last_player_grid.unwrap_or_default();
+            log::info!(
+                "Exterior initial radius applied around ({gx}, {gy}); memory: {}",
+                crate::memory_report::MemoryMark::now(ctx).delta_since(state.memory_at_boundary),
+            );
+            crate::memory_report::allocator::return_free_memory(
+                crate::memory_report::allocator::ReturnPoint::ExteriorInitialLoad,
+            );
+        }
+        if full_detail_idle
             && let Some((grid, elapsed)) = state.telemetry.settle_full_detail(Instant::now()) {
                 log::info!(
-                    "Exterior full detail settled around ({}, {}) in {:.2} ms",
+                    "Exterior full detail settled around ({}, {}) in {:.2} ms; memory: {}",
                     grid.0,
                     grid.1,
                     elapsed.as_secs_f64() * 1000.0,
+                    crate::memory_report::MemoryMark::now(ctx)
+                        .delta_since(state.memory_at_boundary),
+                );
+                crate::memory_report::allocator::return_free_memory(
+                    crate::memory_report::allocator::ReturnPoint::ExteriorSettled,
                 );
                 // The completed apply is the point at which the streamed
                 // cell's GPU allocations are resident. Sample here instead

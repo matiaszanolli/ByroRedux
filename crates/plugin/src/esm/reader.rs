@@ -446,6 +446,8 @@ pub struct EsmReader<'a> {
     /// The sub-records no parser decodes, gathered as records are read and skipped (LMC-REC-010); `None` unless
     /// [`Self::enable_opaque_collection`] asked for them.
     opaque: Option<OpaqueCollector>,
+    /// [`super::records::ParseOptions::keep_navmesh_bodies`].
+    keep_navmesh_bodies: bool,
     /// The game the file's header was detected as, once the record walk has read it
     /// ([`EsmReader::set_game`]). `None` before that, and for a reader no walk has stamped
     /// (tests, header-only probes).
@@ -863,6 +865,7 @@ impl<'a> EsmReader<'a> {
             form_id_remap: None,
             record_type_trace: None,
             opaque: None,
+            keep_navmesh_bodies: false,
             game: None,
         }
     }
@@ -877,6 +880,7 @@ impl<'a> EsmReader<'a> {
             form_id_remap: None,
             record_type_trace: None,
             opaque: None,
+            keep_navmesh_bodies: false,
             game: None,
         }
     }
@@ -900,6 +904,16 @@ impl<'a> EsmReader<'a> {
     /// kept whole. Costs a table lookup per sub-record, so only a plugin that is not the game's own master asks for it.
     pub fn enable_opaque_collection(&mut self, game: GameKind) {
         self.opaque = Some(OpaqueCollector::new(game));
+    }
+
+    /// Whether the index keeps undecoded navmesh bodies (MRS-IDX-001); see
+    /// [`super::records::ParseOptions::keep_navmesh_bodies`].
+    pub fn set_keep_navmesh_bodies(&mut self, keep: bool) {
+        self.keep_navmesh_bodies = keep;
+    }
+
+    pub fn keeps_navmesh_bodies(&self) -> bool {
+        self.keep_navmesh_bodies
     }
 
     /// The opaque sub-records gathered so far, by (remapped) form ID; empty when collection was never enabled.

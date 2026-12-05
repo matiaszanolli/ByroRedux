@@ -5,7 +5,7 @@
 use super::*;
 use crate::esm::reader::GameKind;
 use crate::esm::records::script_instance::ScriptInstanceData;
-use crate::esm::records::{NavmRecord, parse_navm};
+use crate::esm::records::{NavmRecord, parse_navm_for_index};
 use crate::esm::sub_reader::SubReader;
 
 /// Canonical XCLL sub-record sizes per game era. Pinned here so the
@@ -1074,7 +1074,12 @@ fn parse_refr_group_inner(
             // #3401 — the NAVM's cell / cross-tile-mesh / door references
             // are FormIDs into global space.
             let remap = reader.get_form_id_remap();
-            navmeshes.push(parse_navm(header.form_id, &subs, &remap));
+            navmeshes.push(parse_navm_for_index(
+                header.form_id,
+                &subs,
+                &remap,
+                reader.keeps_navmesh_bodies(),
+            ));
         } else {
             // Skip everything else. The placed-record family (PGRE / PHZD
             // / PMIS) used to land here — see #3542 and the arm above; the

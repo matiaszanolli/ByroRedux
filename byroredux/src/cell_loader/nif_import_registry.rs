@@ -651,6 +651,30 @@ impl NifImportRegistry {
         }
     }
 
+    /// Bytes the cached imports hold: mesh streams, collision shapes and
+    /// clips (MRS-TEL-001, owner row 14). An estimate: lights, emitters,
+    /// materials and the small per-model fields count only their inline size.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        fn vec<T>(v: &Vec<T>) -> usize {
+            v.capacity() * std::mem::size_of::<T>()
+        }
+        self.core.heap_bytes(|import| {
+            vec(&import.meshes)
+                + import.meshes.iter().map(|m| m.heap_bytes()).sum::<usize>()
+                + vec(&import.geometry_dedup)
+                + vec(&import.collisions)
+                + import.collisions.iter().map(|c| c.heap_bytes()).sum::<usize>()
+                + vec(&import.lights)
+                + vec(&import.particle_emitters)
+                + import.embedded_clip.as_ref().map_or(0, |c| c.heap_bytes())
+                + [&import.graph_sequences, &import.object_sequences]
+                    .into_iter()
+                    .map(|clips| vec(clips) + clips.iter().map(|c| c.heap_bytes()).sum::<usize>())
+                    .sum::<usize>()
+                + vec(&import.pre_merge_materials)
+        })
+    }
+
     /// Fully invalidate the cache: drop every cached scene, LRU touch
     /// tick, and memoised animation-clip handle, and reset the
     /// lifetime hit/miss/eviction telemetry to match (a fresh registry

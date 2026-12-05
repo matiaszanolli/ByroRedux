@@ -180,7 +180,10 @@ pub(crate) fn acquire_height_texture(ctx: &mut VulkanContext, cached: &CachedHei
         3,
         TextureColorSpace::Linear,
     ) {
-        Ok(handle) => handle,
+        Ok(handle) => {
+            crate::asset_provider::bound_upload_queue(ctx);
+            handle
+        }
         Err(e) => {
             log::warn!(target: "engine::terrain_height", "upload {}: {e}", cached.dds_path.display());
             0

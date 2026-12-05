@@ -189,6 +189,41 @@ pub struct BoolChannel {
     pub keys: Vec<AnimBoolKey>,
 }
 
+/// Bytes a channel's key vectors hold, by capacity. Shared by this crate's
+/// and the NIF crate's `AnimationClip::heap_bytes` (memory report,
+/// MRS-TEL-001).
+fn keys_bytes<T>(keys: &Vec<T>) -> usize {
+    keys.capacity() * std::mem::size_of::<T>()
+}
+
+impl TransformChannel {
+    /// Bytes the key vectors hold, by capacity.
+    pub fn heap_bytes(&self) -> usize {
+        keys_bytes(&self.translation_keys) + keys_bytes(&self.rotation_keys) + keys_bytes(&self.scale_keys)
+    }
+}
+
+impl FloatChannel {
+    /// Bytes the keys hold, by capacity.
+    pub fn heap_bytes(&self) -> usize {
+        keys_bytes(&self.keys)
+    }
+}
+
+impl ColorChannel {
+    /// Bytes the keys hold, by capacity.
+    pub fn heap_bytes(&self) -> usize {
+        keys_bytes(&self.keys)
+    }
+}
+
+impl BoolChannel {
+    /// Bytes the keys hold, by capacity.
+    pub fn heap_bytes(&self) -> usize {
+        keys_bytes(&self.keys)
+    }
+}
+
 /// Texture flipbook animation channel — `NiFlipController` semantics.
 ///
 /// The float-typed `keys` carry the cycle position (the controller's
@@ -293,6 +328,34 @@ pub struct AnimationClip {
     /// stays in the pose. Read through [`Self::root_yaw_delta`] into
     /// [`RootMotionYaw`](super::RootMotionYaw).
     pub root_yaw: Vec<(f32, f32)>,
+}
+
+impl AnimationClip {
+    /// Bytes this clip owns out of line, by capacity (see
+    /// [`super::AnimationClipRegistry::heap_bytes`]).
+    pub fn heap_bytes(&self) -> usize {
+        fn vec<T>(v: &Vec<T>) -> usize {
+            v.capacity() * std::mem::size_of::<T>()
+        }
+        self.name.capacity()
+            + self.channels.capacity()
+                * std::mem::size_of::<(FixedString, TransformChannel)>()
+            + self.channels.values().map(TransformChannel::heap_bytes).sum::<usize>()
+            + vec(&self.float_channels)
+            + self.float_channels.iter().map(|(_, c)| c.heap_bytes()).sum::<usize>()
+            + vec(&self.color_channels)
+            + self.color_channels.iter().map(|(_, c)| c.heap_bytes()).sum::<usize>()
+            + vec(&self.bool_channels)
+            + self.bool_channels.iter().map(|(_, c)| c.heap_bytes()).sum::<usize>()
+            + vec(&self.texture_flip_channels)
+            + self
+                .texture_flip_channels
+                .iter()
+                .map(|(_, c)| vec(&c.keys) + vec(&c.source_paths) + c.source_paths.iter().map(|p| p.len()).sum::<usize>())
+                .sum::<usize>()
+            + vec(&self.text_keys)
+            + vec(&self.root_yaw)
+    }
 }
 
 impl AnimationClip {

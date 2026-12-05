@@ -35,3 +35,15 @@ impl Component for PhysicsSourceForm {
     // loses its source REFR (#6312).
     const TRACK_CHANGES: bool = true;
 }
+
+/// Marks a collider the engine synthesized from render geometry (a static
+/// trimesh "ghost", `spawn_trimesh_collider_ghost`) rather than one the
+/// content authored as `bhk` collision. Read only by diagnostics: the
+/// collision census splits authored from fallback colliders by it (Memory
+/// Residency PRD MRS-TEL-004).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SynthesizedCollider;
+
+impl Component for SynthesizedCollider {
+    type Storage = SparseSetStorage<Self>;
+}

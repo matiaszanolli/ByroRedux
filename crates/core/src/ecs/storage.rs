@@ -110,6 +110,12 @@ pub trait DynStorage: Send + Sync + 'static {
     /// a page that the next frame writes again just reallocates it.
     fn release_unused_index(&mut self) {}
 
+    /// Bytes this storage allocates for itself: its arrays by capacity and,
+    /// for a sparse set, its index pages. What the components own out of line
+    /// is not counted. For the memory report (Memory Residency PRD
+    /// MRS-TEL-001), not a frame.
+    fn heap_bytes(&self) -> usize;
+
     /// Upcast to `&dyn Any` so `World` can downcast back to the concrete
     /// `T::Storage` for typed access.
     fn as_any(&self) -> &dyn Any;

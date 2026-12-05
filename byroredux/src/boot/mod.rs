@@ -232,12 +232,11 @@ pub(crate) fn log_upscaler_selection(
 /// Entry point body, extracted verbatim from the former `fn main()`
 /// (#1858 / TD1-003) so `main.rs` becomes a one-line dispatcher.
 pub(crate) fn run() -> Result<()> {
-    // Whole-run heap profiler (PERF-D2-NEW-03 / #1381). Held for the
-    // lifetime of `run`; on drop (process exit) `dhat` writes
-    // `dhat-heap.json` to the CWD. No-op unless built with
+    // Whole-run heap profiler (PERF-D2-NEW-03 / #1381). `dhat` writes
+    // `dhat-heap.json` to the CWD when the profile is taken: at `bench-hold`
+    // (MRS-TEL-005), or when `run` returns. No-op unless built with
     // `--features dhat-heap`.
-    #[cfg(feature = "dhat-heap")]
-    let _dhat_profiler = dhat::Profiler::new_heap();
+    let _heap_profile = crate::memory_report::heap_profile::start();
 
     // `--boot <path>` — the launcher handoff — expands first, so a request
     // may emit `--game <key>` and reuse the profile expander below rather

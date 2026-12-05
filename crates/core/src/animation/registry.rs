@@ -237,6 +237,16 @@ impl AnimationClipRegistry {
     pub fn stub_slot_count(&self) -> usize {
         self.stub_count
     }
+
+    /// Host bytes the registry's clips hold, by capacity: the slot vector and
+    /// each clip's channels and keys. The Memory Residency PRD's §3.1 row 11
+    /// for the `mem:` line (MRS-TEL-001). Hash-map tables are counted at their
+    /// entry size times capacity, not their exact layout; the path memo is
+    /// not counted. Walks every clip, so it is for a report, not a frame.
+    pub fn heap_bytes(&self) -> usize {
+        self.clips.capacity() * std::mem::size_of::<AnimationClip>()
+            + self.clips.iter().map(AnimationClip::heap_bytes).sum::<usize>()
+    }
 }
 
 impl Default for AnimationClipRegistry {

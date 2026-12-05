@@ -499,10 +499,8 @@ impl Archive {
     /// asks again, and re-walking a heavily modded tree each time would put
     /// a directory scan on the cell-transition path.
     pub(crate) fn open_loose(data_dir: &std::path::Path) -> Option<Self> {
-        static REGISTRY: OnceLock<Mutex<HashMap<std::path::PathBuf, Option<Archive>>>> =
-            OnceLock::new();
         let key = data_dir.canonicalize().unwrap_or_else(|_| data_dir.to_path_buf());
-        let registry = REGISTRY.get_or_init(|| Mutex::new(HashMap::new()));
+        let registry = loose_archives();
         if let Some(cached) = registry.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return cached.clone();
         }
@@ -638,7 +636,59 @@ fn shared_archives() -> &'static Mutex<HashMap<String, (ArchiveStamp, Archive)>>
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// [`Archive::open_loose`]'s per-directory registry; `None` is a directory
+/// that holds no loose assets.
+fn loose_archives() -> &'static Mutex<HashMap<std::path::PathBuf, Option<Archive>>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<std::path::PathBuf, Option<Archive>>>> =
+        OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Bytes the opened archives' file tables hold, for the memory report
+/// (MRS-TEL-001, owner row 14): every archive in the shared and loose
+/// registries, each once. An archive a provider still holds after the shared
+/// registry evicted it is not counted.
+pub(crate) fn resident_archive_table_bytes() -> u64 {
+    let mut seen = HashSet::new();
+    let mut bytes = 0usize;
+    let mut count = |archive: &Archive| {
+        if seen.insert(archive.identity()) {
+            bytes += archive.heap_bytes();
+        }
+    };
+    // Not a lookup, so no precedence: every opened table counts once.
+    for (_, opened) in shared_archives().lock().unwrap_or_else(|e| e.into_inner()).values() {
+        count(opened);
+    }
+    for opened in loose_archives().lock().unwrap_or_else(|e| e.into_inner()).values().flatten() {
+        count(opened);
+    }
+    bytes as u64
+}
+
 impl ArchiveInner {
+    /// Bytes this archive's file table holds (see
+    /// [`resident_archive_table_bytes`]).
+    fn heap_bytes(&self) -> usize {
+        let table = match &self.backend {
+            Backend::Bsa(archive) => archive.heap_bytes(),
+            Backend::Ba2(archive) => archive.heap_bytes(),
+            Backend::Loose(dir) => {
+                dir.files.capacity() * std::mem::size_of::<(String, std::path::PathBuf)>()
+                    + dir
+                        .files
+                        .iter()
+                        .map(|(key, path)| key.capacity() + path.as_os_str().len())
+                        .sum::<usize>()
+            }
+        };
+        let cdb = self.cdb_paths.get().map_or(0, |paths| {
+            paths.capacity() * std::mem::size_of::<String>()
+                + paths.iter().map(String::capacity).sum::<usize>()
+        });
+        table + cdb
+    }
+
     /// The file (or, for the loose tier, directory) this was opened from.
     pub(crate) fn path(&self) -> &str {
         &self.path

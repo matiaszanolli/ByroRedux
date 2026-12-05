@@ -1091,6 +1091,12 @@ impl ApplicationHandler for App {
                     // audit's coverage gap.
                     self.bench.summary_printed = true;
                     self.report_frame_sequence_capture();
+                    // MRS-TEL-005 — a `dhat-heap` build writes its profile
+                    // here, so it shows the loaded scene rather than the load
+                    // peak and the teardown.
+                    if crate::memory_report::heap_profile::write_now() {
+                        eprintln!("bench: dhat heap profile written");
+                    }
                     if !self.bench.hold {
                         event_loop.exit();
                     } else if let Some(endpoint) = self.debug_server_endpoint() {

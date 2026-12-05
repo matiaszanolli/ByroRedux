@@ -8,44 +8,54 @@ target is 6 GB. Constants are verified against source; byte math is shown.
 
 ## Memory report
 
-**Designed, not built** ([Memory Residency PRD](../prd/memory-residency.md)
-Phase 1, MRS-TEL-001…006, MRS-ALC-001/002).
+**Built** ([Memory Residency PRD](../prd/memory-residency.md) Phase 1, #7717):
+`byroredux/src/memory_report/`.
 
-**Line.** One `mem:` line, printed after `bench:` at `bench-hold` and on demand
-by a `mem` console command, from one formatter:
+**Line.** One `mem:` line, printed after the `bench:` summary of every
+`--bench-frames` run and on demand by the `mem` console command, from one
+formatter (`MemoryReport::line`). In order:
 
 ```text
-mem: rss_mib=… peak_rss_mib=… vram_mib=… alloc_free_mib=… unattributed_mib=…
-     unattributed_share=… peak_upload_queue_mib=… <owner>_mib=…:<disposition> …
+mem: rss_mib peak_rss_mib swap_mib vram_mib alloc_free_mib alloc_in_use_mib
+     unattributed_mib unattributed_share last_return_ms last_return_drop_mib
+     live_heap_mib peak_upload_queue_mib owner_coverage <owner>_mib=…:<disposition> …
 ```
 
-(one line in the output). `<disposition>` is `needed`, `deferrable` or
-`dupdead`, the three of the PRD's §3. The owners are the rows of its §3.1.
+(one line in the output, each field `key=value`). A value nobody measured prints
+`?`. `<disposition>` is `needed`, `deferrable` or `dupdead`, the three of the
+PRD's §3. The owners are the rows of its §3.1, in row order: `navmesh_bodies`,
+`placed_refs`, `terrain_records`, `other_records`, `plugin_bytes`,
+`walker_tables`, `geometry_pools`, `collision`, `upload_queue`, `idle_clips`,
+`dead_texture_roles`, `material_index`, `other`. `p5-soak.sh` writes the same
+keys, without the disposition, as `soak.csv` columns (MRS-GRW-001).
 
-**Collection** extends the existing ownership sample
-(`byroredux/src/ownership_sample.rs`, `OwnershipSnapshot`) with byte fields,
-keeping its split: an ECS-and-resource half that needs no device and a GPU half.
-The walks are proportional to the index and the world, so they run only for the
-line and the command, never on the per-frame telemetry cadence. Phase 6 adds the
-held placed references (loaded-cell, persistent, other) and the locator's own
-bytes to the line (MRS-G-007).
+**Collection** walks the index and the world, so it runs only for the line and
+the command, never on the per-frame telemetry cadence. With no renderer (a
+console command before the device exists), the GPU-side readings come from the
+last `OwnershipTelemetry` snapshot, which gained `geometry_pool_bytes` and
+`upload_queue_bytes`. Phase 6 adds the held placed references (loaded-cell,
+persistent, other) and the locator's own bytes to the line (MRS-G-007).
 
 | Owner (§3.1 row) | How it is sized |
 |---|---|
-| Allocator-held (1) | glibc `mallinfo2().fordblks`, which sums every arena (`__libc_mallinfo2`, glibc 2.44). It counts free chunk space whether or not its pages were already released, so after a trim it overstates resident bytes; the line therefore also reports the RSS drop of the last trim. Absent on other platforms |
-| Raw navmesh bodies (2), placed references (3), terrain (4) | `heap_bytes()` on the record types: capacities, not lengths |
-| Other records (5) | The record index total less rows 2–4, where the total is the allocator's in-use bytes (`uordblks + hblkhd`) read before and after the parse in `SharedParseCache`. Anything another thread allocates during the parse is counted here |
-| Plugin bytes (6) | The largest plugin held during the parse; 0 afterwards |
-| Walker tables (7), clips (11), material index (13) | `heap_bytes()` on the table, `AnimationClipRegistry` and component database |
-| Host geometry pools (8) | Pool capacity × element size |
-| Collision (9) | Vertex and index capacities of component copies and of parry shapes, plus the shapes' node arrays |
-| Upload queue (10) | A running counter and its high water (MRS-UPL-002) |
-| Dead texture roles (12) | **VRAM**, not RAM: bytes of textures resolved only for a dead role. Printed, and left out of the host sum |
-| Other (14) | NIF import cache, ECS storage capacities, sound caches' `bytes_estimate()`, UI, archive tables |
+| Allocator-held (1) | glibc `mallinfo2().fordblks`, which sums every arena (`__libc_mallinfo2`, glibc 2.44). It counts free chunk space whether or not its pages were already released, so after a trim it overstates resident bytes; the line therefore also reports the RSS drop of the last trim. `alloc_in_use_mib` is `uordblks + hblkhd`. Absent on other platforms |
+| Raw navmesh bodies (2), placed references (3), terrain (4) | `EsmIndex::heap_bytes_by_owner()` (`crates/plugin/src/esm/heap_bytes.rs`): capacities, not lengths. Row 2 reads 0 since MRS-IDX-001 (below) |
+| Other records (5) | The record index total less rows 2–4, where the total is the allocator's in-use bytes read before and after the parse and exterior processing in `SharedParseCache`. Anything another thread allocates during the parse is counted here |
+| Plugin bytes (6) | 0: the plugin's bytes are dropped once the parse returns, and the line is never printed during one |
+| Walker tables (7) | The allocator's in-use delta across `populate_scene_runtime`, which runs every whole-index walker but the per-cell ones (corpse forms, travel data, pack-ins). Summed over every build: a rebuild replaces the tables it installs, so the sum stays the current size. An estimate, like row 5 (`memory_report::measure_walker_tables`) |
+| Host geometry pools (8) | `MeshRegistry::host_geometry_pool_bytes()`: pending vertex and index capacity × element size |
+| Collision (9) | `CollisionCensus` (`memory_report/collision.rs`): `CollisionShape::heap_bytes()` of the component copies plus `PhysicsWorld::shape_census()`, the parry shapes' vertices, indices, BVH nodes, pseudo-normals and topology, each shared shape once. A convex hull's edge and adjacency tables are not reachable and not counted. `phys.shapes` prints the census |
+| Upload queue (10) | `TextureRegistry::pending_dds_upload_bytes()` now; `peak_upload_queue_mib` is its high water since start (MRS-UPL-002) |
+| Clips (11), material index (13) | `AnimationClipRegistry::heap_bytes()`; `MaterialIndex::heap_bytes()` of each resident Starfield component database, each `Arc` once |
+| Dead texture roles (12) | **VRAM**, not RAM, and left out of the host sum: `TextureRegistry::texture_bytes` of every texture whose every binding is a dead role (`memory_report/dead_textures.rs`): `lighting` and `wrinkle` always (#2712), `flow` off mesh water, `greyscale_lut` without the palette flags. Starfield's parked emissive map is not counted yet. Needs the device, so the console `mem` prints `?` |
+| Other (14) | `OtherParts` (`memory_report/other.rs`): ECS storage arrays by capacity (`World::storage_heap_bytes`), the NIF import and scene import caches (`heap_bytes()` on the imported types), the sound and voice caches' `bytes_estimate()`, and the opened archives' file tables. `mem` and the bench print the parts as a `mem.other:` line. UI allocations (Ruffle, egui) are not reachable and stay unattributed |
 
-`unattributed = rss − Σ host owners`. It includes driver mappings, code and
+`unattributed = rss − (Σ host owners + alloc_free)`, signed, and
+`unattributed_share` is it over RSS. It includes driver mappings, code and
 stacks, so MRS-TEL-003's 15 % applies to the owners against *live heap* in a
-`dhat-heap` build, where live heap is known.
+`dhat-heap` build, where live heap is known (`live_heap_mib`, `?` in other
+builds). `owner_coverage` is Σ host owners over live heap, printed only with a
+live heap.
 
 **VRAM.** The engine already reads `VK_EXT_memory_budget`
 (`query_live_memory_budget`, `crates/renderer/src/vulkan/allocator.rs`);
@@ -54,16 +64,26 @@ NVML reports it, which `docs/smoke-tests/mem-residency.sh` reads from outside.
 Phase 1 records both on every acceptance scene; if they differ by more than the
 run-to-run range, the definition goes back to the owner as a PRD revision.
 
-**Per cell load** (MRS-TEL-002): RSS and `vram_mib` read at the start and end of
-the load, logged beside `Cell load phases`.
+**Per cell load** (MRS-TEL-002): `MemoryMark` reads RSS and `vram_mib` at the
+start and end of the load. An interior load logs `Cell load memory: rss_mib=…
+rss_delta_mib=… vram_mib=… vram_delta_mib=…` after `Cell load phases`. An
+exterior session logs the same fields when its initial radius has applied
+(`Exterior initial radius applied around (x, y); memory: …`, measured from
+the session's assembly, after the parse) and when each boundary's full
+detail settles.
 
 **Heap profile** (MRS-TEL-005): the `dhat-heap` build keeps its `dhat::Profiler`
-in a static that is dropped where `bench-hold:` is printed.
+in a static. The bench summary writes it, before `bench-hold:`, and
+`bench: dhat heap profile written` says so; a run that never reaches the
+summary writes it at exit.
 
 **Allocator return** (MRS-ALC-001/002). `malloc_trim(0)` runs after an interior
 load, after the exterior initial load and after each settled streaming batch, on
-a worker thread, with its duration logged; it is skipped under `dhat-heap` and
-off glibc. It does stall other threads: glibc 2.44's `__malloc_trim` takes each
+an `alloc-return` worker thread, one at a time; a request while one is running
+is dropped. It logs `Allocator return (<point>): <ms> ms, released=…,
+rss_drop_mib=…`, and the `mem:` line repeats the last one. It is skipped under
+`dhat-heap`, off glibc, and with `BYROREDUX_ALLOC_RETURN=0` (the A11 control).
+It does stall other threads: glibc 2.44's `__malloc_trim` takes each
 arena's lock in turn and calls `madvise` while holding it, and `malloc` waits on
 the calling thread's own arena rather than moving to another. A worker thread
 therefore narrows the stall to the time the frame thread's arena is being
@@ -71,12 +91,43 @@ trimmed, it does not remove it. A11 judges it; if streaming frame times leave
 the control's range, trims move to loading covers only and the PRD's MRS-ALC-001
 returns to the owner.
 
+**Phase 1 readings (2026-12-04, `mem-residency.sh`, one run per scene, release
+build with rows 2–14 sized, process swap 0 on every scene).** The share is
+`unattributed_share` over RSS; it has no `dhat-heap` live heap behind it yet, so
+it is not MRS-TEL-003's coverage figure.
+
+| Scene | RSS MiB | Peak MiB | Unattributed share | alloc free MiB | Last return | Upload peak MiB | `vram_mib` (heapUsage) | NVML MiB |
+|---|---:|---:|---:|---:|---|---:|---:|---:|
+| FNV interior | 1623.5 | 1623.5 | 0.448 | 126.2 | 9.01 ms / 107.5 MiB | 69.8 | 913.8 | 989 |
+| Skyrim interior | 2004.5 | 2004.5 | 0.382 | 107.2 | 4.33 ms / 37.9 MiB | 132.3 | 1334.8 | 1410 |
+| FO4 interior | 2918.3 | 2920.3 | 0.318 | 102.9 | 3.93 ms / 47.8 MiB | 128.6 | 1804.6 | 1886 |
+| FNV exterior | 4184.9 | 4342.2 | 0.128 | 589.7 | 10.28 ms / 91.3 MiB | 128.2 | 2974.0 | 3083 |
+| Oblivion | 2415.9 | 2415.9 | 0.335 | 118.5 | 6.24 ms / 73.0 MiB | 13.3 | 768.6 | 844 |
+| FO3 | 1760.8 | 1760.8 | 0.412 | 93.1 | 3.45 ms / 35.8 MiB | 19.5 | 781.2 | 856 |
+
+- **VRAM definition.** NVML reads 75.2, 75.2, 81.4, 109.0, 75.4 and 74.8 MiB
+  above `heapUsage`, in the table's order. An earlier run of the same six scenes
+  on a build without rows 7, 12 and 14 gave the same two VRAM columns to the MiB,
+  so the gap is systematic, not run-to-run noise. Its cause is not
+  investigated. Under the rule above the choice between the two definitions
+  returns to the owner as a PRD revision.
+- **Unattributed.** Five of six scenes leave 0.32–0.45 of RSS unattributed
+  after every row is sized. Only the FNV exterior is below it, at 0.128, because
+  its geometry pools (954.2 MiB) and collision (918.6 MiB) are large owners.
+  Which part is driver mappings, code and stacks, and which is an unsized heap
+  owner, needs the `dhat-heap` profiles (MRS-TEL-003), which this table does
+  not replace.
+- **Return.** Every scene's allocator return completed in 3.5–10.3 ms and
+  dropped 36–108 MiB. Whether the stall shows in streaming frame times is A11's
+  question, not answered here.
+
 ---
 
 ## Session growth
 
-**The growth is fixed** (#7718, below). The instrumentation and gates of
-MRS-GRW-001, -003 and -004 are **designed, not built**. Runs from before the
+**The growth is fixed** (#7718, below). `p5-soak.sh` records the `mem:` fields
+of every cycle in `soak.csv` (MRS-GRW-001, Phase 1); the split of MRS-GRW-002
+and the gates of MRS-GRW-003 and -004 are **not built yet**. Runs from before the
 fix are also in [Texture Streaming § Soaks](texture-streaming.md#123-soaks-a9-a10) and
 [§ Reads in flight](texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
@@ -372,6 +423,16 @@ cargo run --release -p byroredux-plugin --example esm_dim8_bench -- <master.esm>
 "Persistent" is `PlacedRef::is_persistent`, wherever the cell is. The emptied
 per-cell vectors are dead bytes: the parse `drain`s each cell's navmeshes into
 the index's map, which leaves their capacity allocated.
+
+**Raw navmesh bodies are dropped** since Phase 1 (MRS-IDX-001, #7717): a
+default parse discards `NavmRecord::packed_geometry` once the record is parsed,
+on both the cell-walker and top-level paths (`parse_navm_for_index`), so the
+Fallout 4 row above reads 0. `ParseOptions::keep_navmesh_bodies` keeps them;
+the `dump_navmesh` example sets it.
+
+The `mem:` line's record rows agree with this table. On the FNV scenes of
+2026-12-04, `terrain_records_mib` read 354.4 and `placed_refs_mib` 147.9,
+against 354 and 64 + 75 + 7 + 1 = 147 above.
 
 **Parse peak.** On all five masters the parse's RSS peak exceeds RSS after it by
 0.99–1.00 × the file size, the plugin's bytes held whole (MRS-IDX-008 asks for

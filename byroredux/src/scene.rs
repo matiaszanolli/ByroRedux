@@ -186,40 +186,10 @@ pub(crate) fn yaw_pitch_from_forward(forward: Vec3) -> (f32, f32) {
 
 /// Drain the queued DDS uploads left by a loose-NIF / mesh / tree load
 /// (#2383), or by the player-body spawn job that runs after the cell load's
-/// own batch.
-///
-/// Mirrors `flush_pending_cell_textures_inner`'s body rather than calling it:
-/// that one lives on the cell-loader path and carries a `force` / threshold
-/// policy for mid-load batching across an edge crossing. A loose load has
-/// exactly one batch and no streaming budget to respect, so the policy would
-/// be noise — what is shared is the six-argument `flush_pending_uploads`
-/// contract, and if that changes both sites fail to compile together.
-///
-/// Silent no-op when nothing is queued, so the archive-backed and
-/// already-cached cases cost one integer read.
+/// own batch. A loose load has exactly one batch and no streaming budget, so
+/// it takes no batching policy, unlike the cell loader's.
 pub(crate) fn flush_pending_loose_textures(ctx: &mut VulkanContext) {
-    let pending = ctx.texture_registry.pending_dds_upload_count();
-    if pending == 0 {
-        return;
-    }
-    let Some(allocator) = ctx.allocator.clone() else {
-        log::warn!("Loose texture upload skipped: no allocator ({pending} pending)");
-        return;
-    };
-    let started = std::time::Instant::now();
-    match ctx.texture_registry.flush_pending_uploads(
-        &ctx.device,
-        &allocator,
-        &ctx.graphics_queue,
-        ctx.transfer_pool,
-        &ctx.transfer_fence,
-    ) {
-        Ok(n) => log::info!(
-            "  Loose texture upload batch: {n}/{pending} DDS textures uploaded in {:.2} ms",
-            started.elapsed().as_secs_f64() * 1000.0,
-        ),
-        Err(e) => log::warn!("Loose texture upload batch failed ({pending} pending): {e}"),
-    }
+    crate::asset_provider::flush_queued_texture_uploads(ctx, "Loose");
 }
 
 mod scene_runtime;

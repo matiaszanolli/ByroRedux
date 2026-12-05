@@ -1408,6 +1408,14 @@ impl MeshRegistry {
         self.meshes.iter().filter(|slot| slot.is_some()).count()
     }
 
+    /// Host bytes of the global geometry pools' CPU copy (`pending_vertices`,
+    /// `pending_indices`), by capacity: the Memory Residency PRD's §3.1
+    /// row 8, for the `mem:` line (MRS-TEL-001).
+    pub fn host_geometry_pool_bytes(&self) -> u64 {
+        (self.pending_vertices.capacity() * std::mem::size_of::<Vertex>()
+            + self.pending_indices.capacity() * std::mem::size_of::<u32>()) as u64
+    }
+
     pub fn is_empty(&self) -> bool {
         self.meshes.is_empty()
     }

@@ -113,6 +113,9 @@ pub struct NavmRecord {
     /// reason). Kept verbatim so a later decoder has the bytes without a
     /// re-parse, and so a consumer can tell "packed form, not yet decoded"
     /// from "empty". `None` once the body decoded into the typed fields above.
+    /// The record index keeps it only when the parse asks
+    /// (`ParseOptions::keep_navmesh_bodies`, MRS-IDX-001); [`parse_navm`] on
+    /// its own always fills it.
     pub packed_geometry: Option<Vec<u8>>,
     /// Triangles that sit in a door's threshold, with the door reference that
     /// governs them — `NVDP` on the Gamebryo typed form (stride 8), the
@@ -337,6 +340,23 @@ pub struct NavmExternalConnection {
 /// (header flag `0x20`) carrying no sub-records at all, so there is nothing
 /// to decode. Fallout 4 keeps every blob but still locates every tile,
 /// because its divergence begins after the shared header.
+/// [`parse_navm`] as the record index takes it: an undecoded body is dropped
+/// as soon as the record is parsed unless `keep_body` (the parse's
+/// `ParseOptions::keep_navmesh_bodies`, MRS-IDX-001). Both index paths, the
+/// cell walker's children and the top-level group, go through here.
+pub fn parse_navm_for_index(
+    form_id: u32,
+    subs: &[SubRecord],
+    remap: &Option<FormIdRemap>,
+    keep_body: bool,
+) -> NavmRecord {
+    let mut navmesh = parse_navm(form_id, subs, remap);
+    if !keep_body {
+        navmesh.packed_geometry = None;
+    }
+    navmesh
+}
+
 pub fn parse_navm(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> NavmRecord {
     let mut out = NavmRecord {
         form_id,

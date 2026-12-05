@@ -313,6 +313,11 @@ impl<T: Component<Storage = Self>> DynStorage for PackedStorage<T> {
         self.dirty.shrink_to_fit();
     }
 
+    fn heap_bytes(&self) -> usize {
+        (self.entities.capacity() + self.dirty.capacity()) * std::mem::size_of::<EntityId>()
+            + self.data.capacity() * std::mem::size_of::<T>()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

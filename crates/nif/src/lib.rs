@@ -22,6 +22,7 @@ pub mod anim;
 pub mod blocks;
 pub mod corpus;
 pub mod header;
+pub mod heap_bytes;
 pub mod import;
 pub mod rotation;
 pub mod scene;

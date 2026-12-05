@@ -310,6 +310,17 @@ impl World {
         }
     }
 
+    /// Σ [`DynStorage::heap_bytes`] over every component storage, for the
+    /// memory report (MRS-TEL-001). A storage locked for writing is skipped
+    /// rather than waited on, so the caller may hold a query. Walks every
+    /// storage, so it is for a report, not a frame.
+    pub fn storage_heap_bytes(&self) -> usize {
+        self.storages
+            .values()
+            .filter_map(|lock| lock.try_read().ok().map(|storage| storage.heap_bytes()))
+            .sum()
+    }
+
     /// Overwrite the entity-id high-water mark.
     ///
     /// The save/load path calls this with the snapshot's saved

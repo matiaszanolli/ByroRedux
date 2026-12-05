@@ -1857,6 +1857,34 @@ mod tests {
         .expect("parse partial form fixture")
     }
 
+    /// MRS-IDX-001 — a navmesh body no decoder reads (here a header that does
+    /// not reconcile) is not kept by a default parse, through either NAVM
+    /// path, and is kept when the parse asks.
+    #[test]
+    fn undecoded_navmesh_bodies_are_kept_only_on_request() {
+        let navm = |id| form_record(b"NAVM", id, 0, &[(b"NVNM", &[1, 2, 3, 4])]);
+        let cell = form_record(b"CELL", 0x100, 0, &[(b"EDID", b"Room\0")]);
+        let children = form_group(6, 0x100u32.to_le_bytes(), &[form_group(9, 0x100u32.to_le_bytes(), &[navm(0x200)])]);
+        let groups = [
+            form_group(0, *b"CELL", &[form_group(2, [0; 4], &[form_group(3, [0; 4], &[cell, children])])]),
+            form_group(0, *b"NAVM", &[navm(0x201)]),
+        ];
+        let hedr = [1.0f32.to_le_bytes(), [0; 4], [0; 4]].concat();
+        let mut bytes = form_record(b"TES4", 0, 0, &[(b"HEDR", &hedr)]);
+        groups.iter().for_each(|g| bytes.extend_from_slice(g));
+        let parse = |keep_navmesh_bodies| {
+            let options = super::super::ParseOptions { game: Some(GameKind::Fallout4), keep_navmesh_bodies, ..Default::default() };
+            super::super::parse_esm_with_options(&bytes, None, options).expect("parse")
+        };
+        for (keep, label) in [(false, "default"), (true, "asked")] {
+            let index = parse(keep);
+            for id in [0x200, 0x201] {
+                let navmesh = index.navmeshes.get(&id).unwrap_or_else(|| panic!("{label}: navmesh {id:X} parsed"));
+                assert_eq!(navmesh.packed_geometry.is_some(), keep, "{label}: navmesh {id:X}");
+            }
+        }
+    }
+
     fn cell_ref(id: u32) -> Vec<u8> {
         form_record(
             b"REFR",

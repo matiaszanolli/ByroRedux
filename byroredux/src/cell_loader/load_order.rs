@@ -908,6 +908,10 @@ struct SharedParse {
     files: Vec<PluginFingerprint>,
     index: Arc<esm::records::EsmIndex>,
     load_order: Arc<LoadOrder>,
+    /// The allocator's in-use bytes after the parse less before it: the
+    /// index's total for the memory report (MRS-TEL-001). Includes anything
+    /// another thread allocated meanwhile. `None` off glibc.
+    index_bytes: Option<u64>,
 }
 
 /// A one-slot memo of the last full load-order parse (#6123).
@@ -948,19 +952,36 @@ impl SharedParseCache {
                     return Ok((Arc::clone(&shared.index), Arc::clone(&shared.load_order)));
                 }
         }
-        let (mut index, load_order) = parse(plugin_paths)?;
-        apply_exterior_processing(&mut index);
-        let (index, load_order) = (Arc::new(index), Arc::new(load_order));
+        let (parsed, index_bytes) = crate::memory_report::allocator::retained_by(|| {
+            let (mut index, load_order) = parse(plugin_paths)?;
+            apply_exterior_processing(&mut index);
+            anyhow::Ok((Arc::new(index), Arc::new(load_order)))
+        });
+        let (index, load_order) = parsed?;
+        let index_bytes = index_bytes.map(|bytes| bytes.max(0) as u64);
         *self.slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SharedParse {
             files,
             index: Arc::clone(&index),
             load_order: Arc::clone(&load_order),
+            index_bytes,
         });
         Ok((index, load_order))
+    }
+
+    /// The resident index and its total bytes, if a load order was parsed.
+    fn resident(&self) -> Option<(Arc<esm::records::EsmIndex>, Option<u64>)> {
+        let slot = self.slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        slot.as_ref().map(|shared| (Arc::clone(&shared.index), shared.index_bytes))
     }
 }
 
 static SHARED_PARSE: SharedParseCache = SharedParseCache::new();
+
+/// The session's resident record index and its total bytes, for the memory
+/// report (MRS-TEL-001). `None` before any load order is parsed.
+pub(crate) fn resident_record_index() -> Option<(Arc<esm::records::EsmIndex>, Option<u64>)> {
+    SHARED_PARSE.resident()
+}
 
 /// [`parse_record_indexes_in_load_order`] through the session's memo: the
 /// per-door-transition entry point (#6123). The index is ready for both an
@@ -1141,7 +1162,7 @@ where
                         );
                     }
                 }
-                let options = esm::records::ParseOptions { collect_opaque: idx > 0, game: Some(game) };
+                let options = esm::records::ParseOptions { collect_opaque: idx > 0, game: Some(game), ..Default::default() };
                 let plugin_records = esm::records::parse_esm_with_options(&bytes, Some(remap), options);
                 log::info!(
                     "Walked plugin {}/{} '{}' in {:.2} s",

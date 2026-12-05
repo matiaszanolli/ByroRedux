@@ -64,6 +64,21 @@ impl<T> ParsedNifCache<T> {
         }
     }
 
+    /// Bytes the cache holds: its keys, plus `entry_bytes` of each parsed
+    /// entry and that entry's own size. The map's table is not counted. For
+    /// the memory report (MRS-TEL-001), not a frame.
+    pub(crate) fn heap_bytes(&self, entry_bytes: impl Fn(&T) -> usize) -> usize {
+        self.cache
+            .iter()
+            .map(|(key, entry)| {
+                key.capacity()
+                    + entry
+                        .as_deref()
+                        .map_or(0, |value| std::mem::size_of::<T>() + entry_bytes(value))
+            })
+            .sum()
+    }
+
     /// Read-only probe. Does NOT bump hit/miss counters — call
     /// [`Self::record_hit`] / [`Self::record_miss`] separately when
     /// the call site wants per-lookup tracking. Sites that batch

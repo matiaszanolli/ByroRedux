@@ -25,7 +25,7 @@ mod provider;
 
 pub(crate) use cdb::{
     cdb_scan_candidates, discover_starfield_cdbs, is_materialsbeta_cdb_path,
-    unresolved_material_warning,
+    resident_material_index_bytes, unresolved_material_warning,
 };
 // Test-only re-exports, at the width these symbols had before the split
 // (`pub(super)` — visible to `asset_provider` and its test siblings, not the
