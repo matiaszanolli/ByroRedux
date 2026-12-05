@@ -1,6 +1,6 @@
 //! `.pex` corpus smoke test — parse every compiled script in one or more
 //! real game archives and report coverage, to shake out format edge cases
-//! before the Phase 2 decompiler is built on top of the reader.
+//! in the reader and the decompiler.
 //!
 //! Handles both BSA (Skyrim) and BA2 (FO4 / FO76 / Starfield) by file
 //! extension. For each `.pex` it runs [`byroredux_pex::parse`] and tallies
@@ -76,10 +76,10 @@ struct Stats {
 
 /// The exact number of top-level [`byroredux_papyrus::ast::ScriptItem`]s
 /// `decompile_script` produces for `object`, derived from its own
-/// documented rule (`decompile/lower.rs::decompile_script`): one item per
-/// struct definition (FO4+ — Skyrim objects carry none, and the reader
-/// models that with an always-empty `struct_infos`), one item per
-/// non-synthetic (`::`-prefixed are dropped) variable, one per property,
+/// rule (`decompile/script.rs::lower`): one item per struct definition
+/// (FO4+ — Skyrim objects carry none, and the reader models that with an
+/// always-empty `struct_infos`), one item per variable that does not back an
+/// auto property (the property item carries it), one per property,
 /// one per function in the auto/default state, and one per NAMED state
 /// (bundling that whole state's functions into a single `State` item,
 /// however many functions it holds). A `Script.body.len()` that disagrees
@@ -90,7 +90,13 @@ fn expected_top_level_item_count(object: &byroredux_pex::Object) -> usize {
     let non_synthetic_vars = object
         .variables
         .iter()
-        .filter(|v| !v.name.starts_with("::"))
+        .filter(|v| {
+            !object.properties.iter().any(|p| {
+                p.auto_var_name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&v.name))
+            })
+        })
         .count();
     let mut items = non_synthetic_vars + object.properties.len() + object.struct_infos.len();
     for state in &object.states {

@@ -2,15 +2,14 @@
 //! vanilla-runtime script format shipped in Skyrim / SSE / FO4 / FO76 /
 //! Starfield BSAs and BA2s.
 //!
-//! This is **Phase 1 of M47.2**: decode a `.pex` into a structured
-//! [`Pex`] model — header, string table, debug info, and objects (script
-//! classes) with their properties, states, and functions down to the
-//! per-function bytecode [`Instruction`] stream. 
+//! [`parse`] decodes a `.pex` into a structured [`Pex`] model — header,
+//! string table, debug info, and objects (script classes) with their
+//! properties, states, and functions down to the per-function bytecode
+//! [`Instruction`] stream. [`decompile::decompile_script`] rebuilds the main
+//! object as a `byroredux_papyrus::ast::Script`; nothing here emits `.psc`
+//! text.
 //!
-//! What it does **not** do: reconstruct control flow / expressions from the
-//! bytecode (that is the Phase 2 decompiler, which consumes
-//! [`Function::instructions`]), nor emit `.psc` text (ByroRedux lowers the
-//! decompiled tree to `byroredux_papyrus::ast::Script` instead).
+//! The crate was rewritten clean-room; see `docs/clean-room-pex.md`.
 //!
 //! ```no_run
 //! let bytes = std::fs::read("DefaultRumbleOnActivate.pex").unwrap();

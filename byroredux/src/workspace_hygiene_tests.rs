@@ -1796,8 +1796,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // M48 Phase 0 (#6643) re-measure: +1 — `pex_find_call.rs`, which lists every call site of a
         // function across an archive's scripts (the race-menu caller census, race-menu-caller-wait.tsv).
         // Rust 1.100 clippy re-measure: +1 — a `type Extract` alias in `pex_find_call.rs` (`type_complexity`).
-        // Clean-room pex rewrite: +1 — `pex_golden.rs`, the golden-output comparison tool.
-        ("pex", 6, 1492),
+        // Clean-room pex rewrite: +1 — `pex_golden.rs`, the golden-output comparison tool; +6 LOC —
+        // `pex_corpus_smoke.rs` counts variables the way `script::lower` lowers them.
+        ("pex", 6, 1498),
         // #6350 re-measure: +3 corpus probes (probe_bptd — the BPTD spike,
         // probe_weap_dnam — DNAM VATS-slot alignment, probe_gmst_vats — the
         // fVATS/fActionPoints defaults dump). All three carry wiki-pinned

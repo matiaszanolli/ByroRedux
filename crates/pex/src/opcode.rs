@@ -1,6 +1,5 @@
-//! Papyrus bytecode opcodes. INTERFACE ONLY: the variants, their order and
-//! their discriminants are the on-disk byte values and are fixed; the methods
-//! are to be implemented (without `unsafe`).
+//! Papyrus bytecode opcodes. A variant's discriminant is its on-disk byte
+//! value, so the variant order is fixed.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

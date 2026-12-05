@@ -1,5 +1,6 @@
-//! The decoded `.pex` data model. INTERFACE ONLY: the types, field order and
-//! derives are fixed (other crates and the golden outputs depend on them).
+//! The decoded `.pex` data model. The types, field order and derives are
+//! public API: other crates use them, and `examples/pex_golden.rs` compares
+//! their `{:#?}` output.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptType {
