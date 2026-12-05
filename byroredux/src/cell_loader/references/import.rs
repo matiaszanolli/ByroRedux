@@ -595,6 +595,7 @@ pub(super) fn spt_cached_import(
         generated_tree,
         behavior_graph_file: None,
         graph_nodes: None,
+        cell_skin: None,
         phantom_bounds: None,
         // SpeedTree `.spt` has no NiAVObject root, so no NiAVObject.flags to
         // propagate. #1235 / LC-D1-NEW-01.

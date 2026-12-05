@@ -726,6 +726,11 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
             |name: &FixedString| -> bool { clip.accum_root_name.as_ref() == Some(name) };
         let accum_entity = clip.accum_root_name.as_ref().and_then(&resolve_entity);
         let settled_root = settled_accum_root(world, accum_entity);
+        // A placed model's root still holds the transform an actor's setup moves to its
+        // `NonAccum` child, unless this clip writes the child itself (#7741).
+        let keeps_root_pose = accum_entity
+            .and_then(|root| world.get::<crate::ragdoll_pose::PosedAccumRoot>(root).map(|posed| posed.0))
+            .is_some_and(|child| clip.channels.get(&child).is_none_or(|c| c.translation_keys.is_empty()));
         {
             let mut transform_query = world.query_mut::<Transform>().unwrap();
             let mut root_motion = Vec3::ZERO;
@@ -769,7 +774,8 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
             // accum-root translation in that case. Matches the Gamebryo
             // accum/non-accum model (cf. OpenMW `ResetAccumRootCallback`).
             // The rotation is reset only on a settled root (`settled_accum_root`);
-            // elsewhere the node keeps the turn it holds.
+            // elsewhere the node keeps the turn it holds, and a placed model's
+            // root keeps its translation too (`keeps_root_pose`).
             //
             // #2924 / PERF-D1-02 — this runs inside the channel batch's
             // still-live `transform_query`, not after it. It used to
@@ -783,7 +789,7 @@ fn animation_system_inner(world: &World, dt: f32, scratch: &mut AnimScratch) {
             // now runs after the guard drops, so `RootMotionDelta` is still
             // taken with nothing else held — no new lock edge either way.
             if let Some(t) = accum_entity.and_then(|root| transform_query.get_mut(root)) {
-                if !accum_root_animated {
+                if !accum_root_animated && !keeps_root_pose {
                     t.translation = Vec3::ZERO;
                 }
                 if !accum_root_turned && settled_root.is_some() {

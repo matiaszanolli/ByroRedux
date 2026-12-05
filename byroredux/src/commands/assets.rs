@@ -1285,6 +1285,7 @@ impl ConsoleCommand for SkinCoverageCommand {
             "  slots_failed           = {}  (suppressed until LRU eviction)",
             cov.slots_failed,
         ));
+        lines.extend(crate::cell_loader::skinned_placement::coverage_lines(world));
         lines.push(format!(
             "  bind_inverse_upload_failures = {}  (#4049 — cumulative, no reset; \
              the #3569 requeue retries every frame until it succeeds, so the log \

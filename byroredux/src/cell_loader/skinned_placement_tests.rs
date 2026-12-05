@@ -1,0 +1,329 @@
+use std::sync::Arc;
+
+use byroredux_core::animation::{
+    AnimationClip, AnimationClipRegistry, AnimationPlayer, CycleType, KeyType, TransformChannel, TranslationKey,
+};
+use byroredux_core::ecs::components::collision::{CollisionShape, RigidBodyData};
+use byroredux_core::ecs::components::MotionType;
+use byroredux_core::ecs::{GlobalTransform, SkinnedMesh, Transform, World};
+use byroredux_core::math::{Mat4, Quat, Vec3};
+use byroredux_core::string::StringPool;
+use byroredux_nif::import::{ImportedBone, ImportedSkin};
+
+use super::*;
+
+/// `PropRoot -> Arm -> Bone`, and `Lamp` beside them that nothing needs.
+fn tree() -> GraphNodes {
+    GraphNodes::for_test(
+        vec![
+            ("PropRoot", None, Vec3::ZERO, Quat::IDENTITY),
+            ("Arm", Some(0), Vec3::new(1.0, 2.0, 3.0), Quat::from_rotation_z(0.4)),
+            ("Bone", Some(1), Vec3::new(0.0, 5.0, 0.0), Quat::from_rotation_x(-0.7)),
+            ("Lamp", Some(0), Vec3::new(9.0, 0.0, 0.0), Quat::IDENTITY),
+        ],
+        Vec::new(),
+    )
+}
+
+/// The mesh's rigid transform in the model's frame.
+fn rigid() -> Mat4 {
+    Mat4::from_scale_rotation_translation(Vec3::ONE, Quat::from_rotation_y(0.3), Vec3::new(4.0, 0.0, -1.0))
+}
+
+fn bone_pose() -> Mat4 {
+    Mat4::from_rotation_translation(Quat::from_rotation_z(0.4), Vec3::new(1.0, 2.0, 3.0))
+        * Mat4::from_rotation_translation(Quat::from_rotation_x(-0.7), Vec3::new(0.0, 5.0, 0.0))
+}
+
+fn skinned_mesh(bone_names: &[&str], skeleton_root: Option<&str>) -> ImportedMesh {
+    let positions = vec![[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]];
+    let count = positions.len();
+    let mut mesh = ImportedMesh::from_geometry(positions, Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![0, 1, 2]);
+    // The bind pose that makes the node rest pose draw the mesh where its rigid transform does.
+    let bind_inverse = (bone_pose().inverse() * rigid()).to_cols_array_2d();
+    mesh.skin = Some(ImportedSkin {
+        bones: bone_names
+            .iter()
+            .map(|name| ImportedBone { name: Arc::from(*name), bind_inverse, bounding_sphere: [0.0; 4] })
+            .collect(),
+        skeleton_root: skeleton_root.map(Arc::from),
+        vertex_bone_indices: vec![[0; 4]; count],
+        vertex_bone_weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
+        global_skin_transform: Mat4::IDENTITY.to_cols_array_2d(),
+        body_part_flags: Vec::new(),
+        triangle_body_parts: Vec::new(),
+    });
+    mesh
+}
+
+#[test]
+fn a_bound_placement_draws_at_rest_where_the_rigid_spawn_does() {
+    let meshes = [skinned_mesh(&["bone"], Some("PropRoot"))];
+    let (graph, skin) = decide(&meshes, &[], Ok(Arc::new(tree())), false);
+    assert_eq!(skin, CellSkin::Bound);
+    let graph = graph.expect("a bound model keeps its tree");
+    assert_eq!(graph.bone_hosts, vec![0, 2], "the bone (case aside) and the skeleton root");
+
+    let mut world = World::new();
+    world.insert_resource(StringPool::new());
+    let root = world.spawn();
+    let (ref_pos, ref_rot, ref_scale) = (Vec3::new(100.0, -40.0, 7.0), Quat::from_rotation_y(1.1), 2.0);
+    let before = world.next_entity_id();
+    let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, ref_pos, ref_rot, ref_scale);
+    // CSS-NODE-001: the bone and its ancestor below the root, and nothing else.
+    assert_eq!(world.next_entity_id() - before, 2);
+
+    // CSS-NODE-004: each node stands at its NiNode pose under the placement.
+    let placement = Mat4::from_scale_rotation_translation(Vec3::splat(ref_scale), ref_rot, ref_pos);
+    let bone = spawned.node_entity(2).expect("the bone is an entity");
+    let global = *world.get::<GlobalTransform>(bone).expect("seeded");
+    assert!(global.to_matrix().abs_diff_eq(placement * bone_pose(), 1.0e-4));
+
+    let map = spawned.by_name(&graph, root);
+    assert_eq!(map.get("PropRoot"), Some(&root), "the root node is the placement root");
+    let entity = world.spawn();
+    assert!(crate::scene::attach_nif_skin_binding(&mut world, entity, &meshes[0], None, &map));
+    let binding = world.get::<SkinnedMesh>(entity).expect("CSS-BIND-002");
+    assert_eq!(binding.bones, vec![Some(bone)]);
+    assert_eq!(binding.skeleton_root, Some(root));
+
+    // CSS-REST-001: palette * vertex equals the rigid spawn's world position.
+    let mut palette = Vec::new();
+    binding.compute_palette_into(&mut palette, |e| world.get::<GlobalTransform>(e).map(|g| g.to_matrix()));
+    for position in &meshes[0].positions {
+        let position = Vec3::from_array(*position);
+        let skinned = palette[0].transform_point3(position);
+        let flat = (placement * rigid()).transform_point3(position);
+        assert!(skinned.distance(flat) < 1.0e-3, "{skinned} vs {flat}");
+    }
+}
+
+#[test]
+fn a_model_that_cannot_fully_bind_stays_rigid_with_its_reason() {
+    let tree_of = || Ok(Arc::new(tree()));
+    let rigid_with = |meshes: &[ImportedMesh], tree: Result<Arc<GraphNodes>, Decline>| {
+        let (graph, skin) = decide(meshes, &[], tree, false);
+        assert!(graph.is_none(), "a sequence-only fallback keeps the flat spawn");
+        match skin {
+            CellSkin::Fallback(fallback) => fallback.reason(),
+            CellSkin::Bound => panic!("bound"),
+        }
+    };
+    // One good mesh does not save the placement (Q3).
+    let one_bad = [skinned_mesh(&["Bone"], None), skinned_mesh(&["Bone", "Missing"], None)];
+    assert_eq!(rigid_with(&one_bad, tree_of()), "unresolved-bone Missing");
+    let bad_root = [skinned_mesh(&["Bone"], Some("NoSuchRoot"))];
+    assert_eq!(rigid_with(&bad_root, tree_of()), "unresolved-bone NoSuchRoot");
+    let fine = [skinned_mesh(&["Bone"], None)];
+    assert_eq!(rigid_with(&fine, Err(Decline::RootTransform)), "node-tree-declined root-transform");
+    let names = vec!["Bone"; MAX_BONES_PER_MESH + 1];
+    let over = [skinned_mesh(&names, None)];
+    assert_eq!(rigid_with(&over, tree_of()), format!("bones-over-ceiling {}", MAX_BONES_PER_MESH + 1));
+
+    // A graph-driven model that falls back renders as it did before: with its tree, without bones.
+    let (graph, skin) = decide(&one_bad, &[], tree_of(), true);
+    assert!(matches!(skin, CellSkin::Fallback(_)));
+    assert!(graph.expect("the graph's own tree").bone_hosts.is_empty());
+}
+
+#[test]
+fn a_skin_depends_on_its_bones_and_their_ancestors_below_the_root() {
+    let node = |name: &str, parent_node: Option<usize>| ImportedNode {
+        name: Some(name.into()),
+        translation: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale: 1.0,
+        parent_node,
+        collision: None,
+        billboard_mode: None,
+        tree_bones: None,
+        range_kind: None,
+        flags: 0,
+        bs_value_node: None,
+        bs_ordered_node: None,
+        lod_group: None,
+    };
+    let nodes = [node("PropRoot", None), node("Arm", Some(0)), node("Bone", Some(1)), node("Lamp", Some(0))];
+    let driven = driven_node_names(&[skinned_mesh(&["BONE"], None)], &nodes);
+    assert_eq!(driven, ["bone", "arm"].map(str::to_owned).into_iter().collect());
+}
+
+fn collision(motion_type: MotionType) -> ImportedCollision {
+    ImportedCollision {
+        translation: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale: 1.0,
+        shape: CollisionShape::Ball { radius: 1.0 },
+        body: RigidBodyData { motion_type, ..RigidBodyData::static_body() },
+    }
+}
+
+/// CSS-BIND-004: nothing drives an undriven or a physics-driven model's bones, so it gets no skin
+/// decision, hence no node tree, no uploaded weights and no `SkinnedMesh`.
+#[test]
+fn an_undriven_or_physics_driven_model_is_left_to_the_rigid_spawn() {
+    let scene = byroredux_nif::scene::NifScene::default();
+    let meshes = [skinned_mesh(&["Bone"], None)];
+    for collisions in [Vec::new(), vec![collision(MotionType::Dynamic)]] {
+        let (graph, skin) = node_tree_for(&scene, &meshes, &collisions, &[], false);
+        assert!(graph.is_none() && skin.is_none(), "{} bodies", collisions.len());
+    }
+    // The control: a sequence aimed at the bone puts the same model in scope.
+    let channel = byroredux_nif::anim::TransformChannel {
+        translation_keys: Vec::new(),
+        translation_type: KeyType::Linear,
+        rotation_keys: Vec::new(),
+        rotation_type: KeyType::Linear,
+        scale_keys: Vec::new(),
+        scale_type: KeyType::Linear,
+        priority: 0,
+    };
+    let sequence = byroredux_nif::anim::AnimationClip {
+        name: "Idle".into(),
+        duration: 1.0,
+        cycle_type: byroredux_nif::anim::CycleType::Loop,
+        frequency: 1.0,
+        phase: 0.0,
+        weight: 1.0,
+        accum_root_name: None,
+        channels: std::iter::once((Arc::from("bone"), channel)).collect(),
+        float_channels: Vec::new(),
+        color_channels: Vec::new(),
+        bool_channels: Vec::new(),
+        texture_flip_channels: Vec::new(),
+        text_keys: Vec::new(),
+    };
+    assert!(node_tree_for(&scene, &meshes, &[], &[sequence], false).1.is_some());
+}
+
+#[test]
+fn a_sequence_only_tree_leaves_dynamic_bodies_detached() {
+    let collisions = [collision(MotionType::Static), collision(MotionType::Dynamic)];
+    let with_bodies = || {
+        let mut graph = tree();
+        graph.collision_nodes = vec![Some(1), Some(2)];
+        Ok(Arc::new(graph))
+    };
+    let meshes = [skinned_mesh(&["Bone"], None)];
+    let (sequence_only, _) = decide(&meshes, &collisions, with_bodies(), false);
+    assert_eq!(sequence_only.unwrap().collision_nodes, vec![Some(1), None]);
+    let (graph_driven, _) = decide(&meshes, &collisions, with_bodies(), true);
+    assert_eq!(graph_driven.unwrap().collision_nodes, vec![Some(1), Some(2)], "unchanged for a graph");
+}
+
+#[test]
+fn placements_are_counted_by_what_their_skin_got() {
+    let mut world = World::new();
+    let place = |world: &mut World, skin: Option<CellSkin>| {
+        let root = world.spawn();
+        note_placement(world, root, Some("a.nif"), skin.as_ref());
+    };
+    place(&mut world, None);
+    place(&mut world, Some(CellSkin::Bound));
+    place(&mut world, Some(CellSkin::Bound));
+    place(&mut world, Some(CellSkin::Fallback(Fallback::UnresolvedBone("X".into()))));
+    place(&mut world, Some(CellSkin::Fallback(Fallback::NodeTreeDeclined(Decline::NoRoot))));
+    let [bound, rigid] = coverage_lines(&world);
+    assert!(bound.contains("cell_bound_placements  = 2 "), "{bound}");
+    assert!(rigid.contains("= 2  (unresolved-bone 1, node-tree-declined 1, bones-over-ceiling 0)"), "{rigid}");
+}
+
+/// CSS-FALL-002: once per model and reason, until the registry is cleared for another load order.
+#[test]
+fn a_rigid_fallback_is_reported_once_per_model_and_reason() {
+    let mut registry = NifImportRegistry::default();
+    assert!(registry.note_skin_fallback("a.nif", "unresolved-bone X"));
+    assert!(!registry.note_skin_fallback("a.nif", "unresolved-bone X"));
+    assert!(registry.note_skin_fallback("a.nif", "unresolved-bone Y"));
+    assert!(registry.note_skin_fallback("b.nif", "unresolved-bone X"));
+    let _ = registry.clear();
+    assert!(registry.note_skin_fallback("a.nif", "unresolved-bone X"));
+}
+
+/// A placed accumulation rig (the FNV flags): nothing moved the root's transform to `NonAccum`,
+/// so playback must not zero it unless the clip writes `NonAccum` itself.
+#[test]
+fn a_placed_accumulation_root_keeps_its_pose_under_a_clip_that_leaves_its_child_alone() {
+    let offset = Vec3::new(-170.0, 4.0, -63.0);
+    for (keyed_bone, expected) in [("TTail1", offset), ("Bip01 Root NonAccum", Vec3::ZERO)] {
+        let mut graph = GraphNodes::for_test(
+            vec![
+                ("Scene Root", None, Vec3::ZERO, Quat::IDENTITY),
+                ("Bip01 Root", Some(0), offset, Quat::IDENTITY),
+                ("Bip01 Root NonAccum", Some(1), Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY),
+                ("TTail1", Some(2), Vec3::new(0.0, 70.0, 0.0), Quat::IDENTITY),
+            ],
+            Vec::new(),
+        );
+        graph.bone_hosts = vec![3];
+        let mut world = World::new();
+        byroredux_scripting::register(&mut world);
+        world.insert_resource(StringPool::new());
+        world.insert_resource(crate::components::NameIndex::new());
+        world.insert_resource(crate::components::SubtreeCache::new());
+        world.insert_resource(AnimationClipRegistry::new());
+        let placement = world.spawn();
+        world.insert(placement, Transform::IDENTITY);
+        let spawned = graph_nodes::spawn_nodes(&mut world, &graph, placement, Vec3::ZERO, Quat::IDENTITY, 1.0);
+
+        let (accum, keyed) = {
+            let mut pool = world.resource_mut::<StringPool>();
+            (pool.intern("Bip01 Root"), pool.intern(keyed_bone))
+        };
+        let key = TranslationKey {
+            time: 0.0,
+            value: Vec3::new(0.0, 1.0, 0.0),
+            forward: Vec3::ZERO,
+            backward: Vec3::ZERO,
+            tbc: None,
+        };
+        let channel = TransformChannel {
+            translation_keys: vec![key],
+            translation_type: KeyType::Linear,
+            rotation_keys: Vec::new(),
+            rotation_type: KeyType::Linear,
+            scale_keys: Vec::new(),
+            scale_type: KeyType::Linear,
+            priority: 0,
+        };
+        let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip {
+            name: "Idle".into(),
+            duration: 1.0,
+            cycle_type: CycleType::Loop,
+            frequency: 1.0,
+            phase: 0.0,
+            weight: 1.0,
+            accum_root_name: Some(accum),
+            channels: std::iter::once((keyed, channel)).collect(),
+            float_channels: Vec::new(),
+            color_channels: Vec::new(),
+            bool_channels: Vec::new(),
+            texture_flip_channels: Vec::new(),
+            text_keys: Vec::new(),
+            root_yaw: Vec::new(),
+        });
+        let player = world.spawn();
+        world.insert(player, AnimationPlayer::new(handle).with_root(placement));
+
+        crate::systems::animation_system(&world, 0.5);
+
+        let root = spawned.node_entity(1).expect("the accumulation root is spawned");
+        assert_eq!(world.get::<Transform>(root).unwrap().translation, expected, "clip keys {keyed_bone}");
+    }
+}
+
+#[test]
+fn only_the_skinned_vertex_builder_writes_bone_weights() {
+    let mut mesh = skinned_mesh(&["Bone"], None);
+    // A skin upload shorter than the positions binds the tail to bone 0 at full weight (#2467).
+    mesh.skin.as_mut().unwrap().vertex_bone_weights.truncate(2);
+    mesh.skin.as_mut().unwrap().vertex_bone_indices = vec![[3, 0, 0, 0]; 2];
+    let weight_sums = |vertices: Vec<byroredux_renderer::Vertex>| {
+        vertices.iter().map(|v| v.bone_weights.iter().sum::<f32>() > 0.0).collect::<Vec<_>>()
+    };
+    assert_eq!(weight_sums(crate::cell_loader::imported_mesh_to_skinned_vertices(&mesh)), vec![true; 3]);
+    assert_eq!(
+        weight_sums(crate::cell_loader::lod_support::imported_mesh_to_vertices(&mesh)),
+        vec![false; 3]
+    );
+}

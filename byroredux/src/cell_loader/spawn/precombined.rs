@@ -146,6 +146,7 @@ impl PrecombinedPlacement {
                     &mut specs,
                     &mut synthesized,
                     None,
+                    None,
                 ) {
                     self.count += 1;
                 }

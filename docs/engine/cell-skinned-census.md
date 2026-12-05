@@ -58,6 +58,21 @@ rigid placement turned 23.6° about Z, which is the rotation `Banner1_Root` carr
 applies to the mesh. On `clutter\flags\nv_ncr_flag.nif` the bones differ from each other: the authored node
 pose is mid-wave. Under Q6 these models change at rest when bound.
 
+### 2.1 Phase 1 binding sweep
+
+The same run puts every in-scope model through the spawn's own decision (`skinned_placement`), spawns
+its node tree into a scratch world and binds every skin through `attach_nif_skin_binding` (PRD §7.2
+item 8). "Rest checked" counts the bound models whose §2 rest-vs-bind is below 1e-3 BU; each of them
+draws within 1e-3 BU of its rigid spawn off the spawned node entities (CSS-REST-001).
+
+| Game | In scope | Bound | Rest checked | Rigid fallbacks |
+|---|---|---|---|---|
+| Oblivion | 7 | 6 | 1 | `clawstandcontainer.nif` node-tree-declined root-transform |
+| Fallout 3 | 24 | 24 | 11 | none |
+| Fallout New Vegas | 11 | 11 | 4 | none |
+| Skyrim SE | 132 | 132 | 51 | none |
+| Fallout 4 | 224 | 223 | 136 | `animatronicnukaspacewoman.nif` unresolved-bone `Belly_skin` |
+
 ## 3. Reference models (CSS-CEN-005)
 
 | Game | Class | Model | Cell | Plays from spawn |
@@ -94,7 +109,7 @@ pose is mid-wave. Under Q6 these models change at rest when bound.
 
 ## 6. Sites the feature touches
 
-Moved from PRD §3, at HEAD on 2026-12-05.
+Moved from PRD §3, at HEAD on 2026-12-05 **before Phase 1**; what Phase 1 changed is in §2.1.
 
 | # | Site | Role | Today |
 |---|---|---|---|

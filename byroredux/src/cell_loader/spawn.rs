@@ -917,6 +917,12 @@ pub(super) fn spawn_placed_instances(
             super::graph_nodes::spawn_nodes(world, graph, placement_root, ref_pos, ref_rot, ref_scale),
         )
     });
+    // #7741 — a driven skinned model's meshes bind against those node entities.
+    let bone_map = graph_nodes
+        .as_ref()
+        .filter(|_| cached.cell_skin == Some(super::skinned_placement::CellSkin::Bound))
+        .map(|(graph, spawned)| spawned.by_name(graph, placement_root));
+    super::skinned_placement::note_placement(world, placement_root, mesh_cache_key, cached.cell_skin.as_ref());
     // The colliders that are their animated nodes' own bodies ride the nodes.
     if let Some((graph, spawned)) = &graph_nodes {
         spawn_node_collisions(world, graph, spawned, collisions, byroredux_core::ecs::components::Transform::new(ref_pos, ref_rot, ref_scale), placement_fid, base_layer);
@@ -938,6 +944,7 @@ pub(super) fn spawn_placed_instances(
             &mut blas_specs,
             &mut synthesized_collision_proxy,
             node_parent,
+            bone_map.as_ref(),
         ) {
             count += 1;
         }

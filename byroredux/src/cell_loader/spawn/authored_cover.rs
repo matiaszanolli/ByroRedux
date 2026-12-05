@@ -115,6 +115,15 @@ fn spawn_template(
     let Some(cached) = cached else {
         return 0;
     };
+    // #7741 — a template is never bound, and the placements of a model that binds upload weighted
+    // vertices under the same cache key. Such a model cannot be a template.
+    if cached.cell_skin == Some(crate::cell_loader::skinned_placement::CellSkin::Bound) {
+        log::warn!(
+            target: "engine::groundcover",
+            "authored ground cover: model '{model_path}' has a driven skin, which a cover template cannot bind"
+        );
+        return 0;
+    }
 
     let root = world.spawn();
     world.insert(root, Transform::IDENTITY);
@@ -169,6 +178,7 @@ fn spawn_template(
             prepared,
             &mut blas_specs,
             &mut proxy,
+            None,
             None,
         );
     }

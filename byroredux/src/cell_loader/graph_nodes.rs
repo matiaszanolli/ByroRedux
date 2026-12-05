@@ -11,11 +11,15 @@
 //! import gives it relative to that node. The meshes' `GlobalTransform` are
 //! unchanged (the world pose is the same), so a prop at rest renders exactly as
 //! before; only the animation can now find, and move, the bone entities.
+//!
+//! A skinned model whose bones something drives keeps the tree too (#7741, [`super::skinned_placement`]):
+//! its bones and skeleton roots are spawned beside the mesh and collision hosts, and
+//! [`SpawnedNodes::by_name`] is the map its skins bind against.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use byroredux_core::ecs::{EntityId, GlobalTransform, Name, Parent, Transform, World};
+use byroredux_core::ecs::{EntityId, GlobalTransform, Name, Parent, Transform, World, WorldBound};
 use byroredux_core::math::{Quat, Vec3};
 use byroredux_core::string::StringPool;
 use byroredux_nif::import::ImportedMesh;
@@ -40,7 +44,7 @@ pub(super) struct MeshNodeLocal {
     pub(super) scale: f32,
 }
 
-/// The node tree of a behavior-graph NIF.
+/// The node tree of a behavior-graph or driven skinned NIF.
 #[derive(Debug, Clone)]
 pub(super) struct GraphNodes {
     pub(super) nodes: Vec<GraphNode>,
@@ -51,6 +55,25 @@ pub(super) struct GraphNodes {
     /// Per flat mesh (same order as `CachedNifImport::meshes`): its node, when
     /// it hangs under one below the root.
     pub(super) meshes: Vec<Option<MeshNodeLocal>>,
+    /// The bones and skeleton roots of a model the cell path binds; empty otherwise.
+    pub(super) bone_hosts: Vec<usize>,
+}
+
+impl GraphNodes {
+    /// The first node called `name`: exactly, else ignoring case, the order the skin binding resolves in.
+    pub(super) fn node_index(&self, name: &str) -> Option<usize> {
+        let position = |matches: &dyn Fn(&str) -> bool| self.nodes.iter().position(|node| node.name.as_deref().is_some_and(matches));
+        position(&|n| n == name).or_else(|| position(&|n| n.eq_ignore_ascii_case(name)))
+    }
+
+    /// Leave every dynamic body of `collisions` on the flat detached spawn.
+    pub(super) fn release_dynamic_bodies(&mut self, collisions: &[byroredux_nif::import::ImportedCollision]) {
+        for (node, collision) in self.collision_nodes.iter_mut().zip(collisions) {
+            if collision.body.motion_type == byroredux_core::ecs::components::MotionType::Dynamic {
+                *node = None;
+            }
+        }
+    }
 }
 
 fn is_identity(translation: [f32; 3], rotation: [f32; 4], scale: f32) -> bool {
@@ -140,7 +163,7 @@ pub(super) fn try_build(
         })
         .collect();
     let collision_nodes = pair_collisions(&nodes, &imported.nodes, collisions);
-    Ok(Arc::new(GraphNodes { nodes, collision_nodes, meshes }))
+    Ok(Arc::new(GraphNodes { nodes, collision_nodes, meshes, bone_hosts: Vec::new() }))
 }
 
 /// The pose of node `index` in the NIF's frame (its transforms composed down from
@@ -204,6 +227,7 @@ impl GraphNodes {
                 .collect(),
             collision_nodes,
             meshes: Vec::new(),
+            bone_hosts: Vec::new(),
         }
     }
 }
@@ -219,6 +243,19 @@ impl SpawnedNodes {
         self.entities.get(&index).copied()
     }
 
+    /// Each node name's entity, the first node of a name winning (as the loose-NIF path maps
+    /// them). The root node is `placement_root` itself.
+    pub(super) fn by_name(&self, graph: &GraphNodes, placement_root: EntityId) -> HashMap<Arc<str>, EntityId> {
+        let mut map = HashMap::new();
+        for (index, node) in graph.nodes.iter().enumerate() {
+            let entity = if node.parent.is_none() { Some(placement_root) } else { self.node_entity(index) };
+            if let (Some(name), Some(entity)) = (&node.name, entity) {
+                map.entry(name.clone()).or_insert(entity);
+            }
+        }
+        map
+    }
+
     /// The entity and local transform mesh `index` hangs from, if it has a node.
     pub(super) fn mesh_parent(&self, graph: &GraphNodes, index: usize) -> Option<(EntityId, MeshNodeLocal)> {
         let local = (*graph.meshes.get(index)?)?;
@@ -226,7 +263,7 @@ impl SpawnedNodes {
     }
 }
 
-/// Create the node entities every mesh of `graph` hangs from (and their
+/// Create the node entities every mesh, collision and bone of `graph` hangs from (and their
 /// ancestors) under `placement_root`, which stands at `ref_*` in the world.
 pub(super) fn spawn_nodes(
     world: &mut World,
@@ -237,7 +274,13 @@ pub(super) fn spawn_nodes(
     ref_scale: f32,
 ) -> SpawnedNodes {
     let mut needed = vec![false; graph.nodes.len()];
-    let hosts = graph.meshes.iter().flatten().map(|local| local.node).chain(graph.collision_nodes.iter().flatten().copied());
+    let hosts = graph
+        .meshes
+        .iter()
+        .flatten()
+        .map(|local| local.node)
+        .chain(graph.collision_nodes.iter().flatten().copied())
+        .chain(graph.bone_hosts.iter().copied());
     for host in hosts {
         let mut node = Some(host);
         while let Some(index) = node {
@@ -284,11 +327,21 @@ pub(super) fn spawn_nodes(
         let entity = world.spawn();
         world.insert(entity, Transform::new(node.translation, node.rotation, node.scale));
         world.insert(entity, GlobalTransform::new(pos, rot, scale));
+        // Bounds propagation folds a subtree only through entities that have a row: without one the
+        // meshes under a node drop out of the placement root's bound.
+        world.insert(entity, WorldBound::ZERO);
         world.insert(entity, Parent(parent_entity));
         crate::helpers::add_child(world, parent_entity, entity);
         if let Some(name) = &node.name {
             let symbol = world.resource_mut::<StringPool>().intern(name);
             world.insert(entity, Name(symbol));
+            // An accumulation rig: `<name>` with a `<name> NonAccum` child.
+            let accum_root = node.parent.and_then(|parent| graph.nodes[parent].name.as_deref());
+            if parent_entity != placement_root
+                && accum_root.is_some_and(|root| name.eq_ignore_ascii_case(&format!("{root} nonaccum")))
+            {
+                world.insert(parent_entity, crate::ragdoll_pose::PosedAccumRoot(symbol));
+            }
         }
         entities.insert(index, entity);
         worlds.insert(index, (pos, rot, scale));
@@ -331,6 +384,7 @@ mod tests {
             ],
             collision_nodes: Vec::new(),
             meshes: vec![None, local(1, Vec3::ZERO), local(2, Vec3::new(0.0, 0.0, 3.0))],
+            bone_hosts: Vec::new(),
         }
     }
 

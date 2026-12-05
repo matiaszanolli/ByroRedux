@@ -1586,6 +1586,9 @@ skeleton bones are NiNodes (`Lever01`). A NIF with a behavior graph keeps its no
 spawned under the placement root with the bone names, and each mesh hangs from its node at the
 transform the hierarchical import gives it (the meshes' world poses are unchanged, so a prop at rest
 renders as before). A NIF whose hierarchical and flat imports do not line up keeps the flat spawn.
+A skinned model that a sequence or controller drives keeps the tree too, with node entities for its
+bones and skeleton roots, and its meshes bind against them (#7741,
+`byroredux/src/cell_loader/skinned_placement.rs`; [Cell-Placed Skinned Statics PRD](../prd/cell-skinned-statics.md)).
 
 **Saves.** The running graph is not saved: a loaded prop starts in the machine's start state, which
 is the game's own behaviour too — the props' `OnLoad` scripts replay `PlayAnimation` from their

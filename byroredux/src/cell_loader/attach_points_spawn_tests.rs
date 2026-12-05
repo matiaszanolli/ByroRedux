@@ -36,6 +36,7 @@ fn cached_with_attach(
         generated_tree: false,
         behavior_graph_file: None,
         graph_nodes: None,
+        cell_skin: None,
         phantom_bounds: None,
         root_flags: 0,
         attach_light_offset: None,

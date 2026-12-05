@@ -323,7 +323,11 @@ does the same in three places:
   includes the `NonAccum` channel's constant rotation.
 
 Sequences built into a placed model are not covered by setup or by the root
-drop: there the root's rotation is the node's pose.
+drop: there the root's rotation is the node's pose. So is its translation. A
+cell placement that keeps its node tree marks such a root (`PosedAccumRoot`),
+and playback zeroes it only under a clip that keys the `NonAccum` child's
+translation (#7741). The FNV flags' `Idle` keys neither node, and zeroing the
+root there moved the flag 182 units off its pole.
 
 ### Partial Fallout KF idles (#7456)
 

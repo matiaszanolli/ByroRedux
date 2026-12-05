@@ -34,7 +34,7 @@ use crate::components::MaterialTextureSource;
 use crate::helpers::add_child;
 
 /// Spawned node entities keyed by NIF node name.
-type NodeByName = std::collections::HashMap<std::sync::Arc<str>, EntityId>;
+pub(crate) type NodeByName = std::collections::HashMap<std::sync::Arc<str>, EntityId>;
 
 /// Apply a per-NPC FaceGen tint texture only to the FaceGen head shape.
 ///
@@ -1103,87 +1103,9 @@ fn spawn_nif_mesh(
     }
 
     let num_verts = mesh.positions.len();
-    // Skinned vertices use the per-vertex bone indices + weights that
-    // #151 / #177 extracted from NiSkinData / BSTriShape. Rigid
-    // vertices pass zero weights and the shader's rigid-path routes
-    // them through `pc.model` instead of the bone palette.
-    let skin_vertex_data = mesh
-        .skin
-        .as_ref()
-        .filter(|s| !s.vertex_bone_indices.is_empty() && !s.vertex_bone_weights.is_empty());
-    let vertices: Vec<Vertex> = (0..num_verts)
-        .map(|i| {
-            let position = mesh.positions[i];
-            // Preserve the complete imported colour. Vertex alpha is
-            // load-bearing for hair tips and additive effect-volume
-            // boundary fades.
-            let color = if i < mesh.colors.len() {
-                mesh.colors[i]
-            } else {
-                [1.0, 1.0, 1.0, 1.0]
-            };
-            let normal = if i < mesh.normals.len() {
-                mesh.normals[i]
-            } else {
-                [0.0, 1.0, 0.0]
-            };
-            let uv = if i < mesh.uvs.len() {
-                mesh.uvs[i]
-            } else {
-                [0.0, 0.0]
-            };
-            // #783 / M-NORMALS — pull the per-vertex tangent (xyz +
-            // bitangent sign) from the imported mesh when authored.
-            // Empty `mesh.tangents` falls through to the zero-vec
-            // default, which the fragment shader's perturbNormal
-            // detects and routes to its screen-space derivative
-            // fallback path. This preserves rendering correctness
-            // for both Bethesda-with-tangents and synthetic-without
-            // content paths.
-            let tangent = if i < mesh.tangents.len() {
-                mesh.tangents[i]
-            } else {
-                [0.0, 0.0, 0.0, 0.0]
-            };
-            if let Some(skin) = skin_vertex_data {
-                // Guard against parallel-vector truncation — if the
-                // sparse skin upload filled fewer vertices than the
-                // mesh has positions, bind the remainder to bone 0
-                // rather than panicking on index.
-                //
-                // #2467 SIBLING — the tail used to fall back to
-                // `Vertex::new_rgba`, i.e. all-zero weights. That is the
-                // rigid marker, but the mesh is *skinned*: it goes
-                // through `skin_vertices.comp` and its output feeds a
-                // BLAS instanced into the TLAS with IDENTITY because it
-                // holds absolute world-space vertices. A zero-weight
-                // vertex there lands at raw NIF-local coordinates and
-                // stretches the entity's BLAS AABB to the world origin.
-                // Bone 0 at full weight is the same fallback the
-                // importer applies (`bind_unweighted_to_bone_zero`), so
-                // the truncated tail stays inside the actor.
-                let (idx, w) =
-                    if i < skin.vertex_bone_indices.len() && i < skin.vertex_bone_weights.len() {
-                        (skin.vertex_bone_indices[i], skin.vertex_bone_weights[i])
-                    } else {
-                        ([0u16; 4], [1.0f32, 0.0, 0.0, 0.0])
-                    };
-                let mut v = Vertex::new_skinned_rgba(
-                    position,
-                    color,
-                    normal,
-                    uv,
-                    [idx[0] as u32, idx[1] as u32, idx[2] as u32, idx[3] as u32],
-                    w,
-                );
-                v.tangent = tangent;
-                return v;
-            }
-            let mut v = Vertex::new_rgba(position, color, normal, uv);
-            v.tangent = tangent;
-            v
-        })
-        .collect();
+    // Skinned vertices carry the per-vertex bone indices + weights (#151 / #177); rigid ones
+    // pass zero weights and the shader routes them through the model matrix.
+    let vertices: Vec<Vertex> = crate::cell_loader::imported_mesh_to_skinned_vertices(mesh);
 
     let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
     // Effect surfaces remain ray-visible for reflection/refraction and GI.
@@ -1435,7 +1357,7 @@ fn spawn_nif_mesh(
     // `bone_offset != 0` (`build_and_upload_instances`, `skin_vertices.comp`
     // dispatch), which nothing else produces. Pre-#4399 the only creation
     // site was the cell loader's raw `mesh.skin.is_some()` gate — a path
-    // that never builds a `SkinnedMesh` (#7536) — so the two conditions
+    // that then built no `SkinnedMesh` — so the two conditions
     // never met on any entity and the whole #3231 feature was inert.
     if skin_attached {
         crate::cell_loader::spawn::mesh_instance::try_spawn_morph_slot(ctx, entity, mesh, mesh_handle);
@@ -1726,7 +1648,8 @@ fn spawn_nif_particle_emitters(
 }
 
 /// Bind a spawned mesh entity to its skeleton, if the NIF authored one
-/// (#3858, extracted from `spawn_nif_mesh`).
+/// (#3858, extracted from `spawn_nif_mesh`). The cell loader binds a driven
+/// placement through it too (#7741), with that placement's node map.
 ///
 /// Each bone name resolves to the entity Phase 1 spawned for that node —
 /// preferring an `external_skeleton` entry when the caller supplied one (an
@@ -1739,7 +1662,7 @@ fn spawn_nif_particle_emitters(
 /// skipped. #4399: the caller uses this as the canonical gate for GPU
 /// morph-slot creation, whose read side (`bone_offset != 0`) only a
 /// `SkinnedMesh` can satisfy.
-fn attach_nif_skin_binding(
+pub(crate) fn attach_nif_skin_binding(
     world: &mut World,
     entity: EntityId,
     mesh: &byroredux_nif::import::ImportedMesh,

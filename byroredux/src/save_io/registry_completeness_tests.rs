@@ -770,6 +770,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         // longer allowlisted here.
         ("KeystoneInventory", "forward-latent — its only mutator only fires for MG07LabyrinthianDoor entities, which have no live production spawn site"),
         ("MG07LabyrinthianDoor", "forward-latent — no live production spawn site exists outside tests, despite its systems being scheduler-wired"),
+        ("CellSkinStatus", "#7741 — what a placed model's skin got (bound or rigid, by reason), stamped by the cell loader at every spawn for skin.coverage; re-derived"),
         ("BehaviorGraphRef", "M47.2 — the behavior-graph project a placed NIF names, stamped by the cell loader at every spawn; authored data, re-derived"),
         ("ObjectAnimationGraph", "M47.2 — a placed prop's running behavior-graph state machine, re-attached in its start state at every spawn; the props' own OnLoad scripts replay PlayAnimation from their saved script state (the game's design: its graphs reset on load too)"),
         ("ObjectGraphCache", "M47.2 — decoded behavior graphs and their registered clips, rebuilt from the archives; process-lifetime cache"),
@@ -1058,6 +1059,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("RagdollActive", "marker for live ragdoll simulation, same physics-rebuild posture as PhysicsWorld above — not snapshot-restored"),
         ("RetiredBodyRows", "the bone collision rows a live ragdoll parked for get-up (#6326); a load respawns the actor with fresh rows from its NIF and re-activates the corpse, which parks them again — same posture as RigidBodyData"),
         ("AccumRootBind", "the bind turn an actor skeleton's accumulation root handed its `NonAccum` bone (#7444); re-derived from the skeleton NIF on every spawn"),
+        ("PosedAccumRoot", "marks a placed model's accumulation root whose translation is part of its pose (#7741); re-inserted by every node-tree spawn from NIF data"),
         ("SettledAccumRoot", "marks an actor skeleton's accumulation root as resting at identity (#7444); re-inserted by every skeleton spawn"),
         ("AuthoredRagdollPose", "an authored corpse's XRGD pose parked between spawn and death reconciliation (#5015); derived from plugin data on every spawn and consumed by the reconciliation — never carried across a save"),
         ("RagdollTemplate", "per-actor ragdoll blueprint resolved at spawn against the loaded skeleton, rederived identically every load — same posture as PhysicsWorld"),

@@ -308,10 +308,13 @@ pub(crate) struct CachedNifImport {
     /// stamped on the placement root as a `BehaviorGraphRef` for the animation
     /// graph loader. `None` for NIFs without one and for generated imports.
     pub(super) behavior_graph_file: Option<std::sync::Arc<str>>,
-    /// The node tree of a behavior-graph NIF, so the spawn can keep the
-    /// NiNodes the graph's clips animate (see `graph_nodes`). `None` for every
+    /// The node tree of a behavior-graph or bound skinned NIF, so the spawn can
+    /// keep the NiNodes their clips animate (see `graph_nodes`). `None` for every
     /// other NIF.
     pub(super) graph_nodes: Option<std::sync::Arc<super::graph_nodes::GraphNodes>>,
+    /// What the spawn does with a driven skinned model: bind it, or keep it rigid
+    /// and say why (#7741, see `skinned_placement`). `None` for every other NIF.
+    pub(super) cell_skin: Option<super::skinned_placement::CellSkin>,
     /// `(min, max)` of the scene's `bhkSimpleShapePhantom` in NIF-root Y-up
     /// space — Skyrim's authored water volume for placed water meshes, read
     /// at spawn by `attach_mesh_water`. `None` for NIFs without one and for
@@ -407,6 +410,7 @@ pub(super) struct SceneSatellites {
     pub(super) furniture: Option<byroredux_core::ecs::components::Furniture>,
     pub(super) behavior_graph_file: Option<Arc<str>>,
     pub(super) graph_nodes: Option<Arc<super::graph_nodes::GraphNodes>>,
+    pub(super) cell_skin: Option<super::skinned_placement::CellSkin>,
     pub(super) graph_sequences: Vec<byroredux_nif::anim::AnimationClip>,
     /// Every `NiControllerSequence` of the NIF, by name — what an ObScript `PlayGroup` chooses
     /// among (M47.3). Empty for a mesh with none.
@@ -425,15 +429,15 @@ pub(super) fn scene_satellites(
     // M47.2 — an animated prop keeps its NiNode tree (see `graph_nodes`).
     let behavior_graph_file: Option<Arc<str>> =
         byroredux_nif::import::extract_behavior_graph_file(scene).map(Into::into);
-    let graph_nodes = behavior_graph_file.as_ref().and_then(|_| {
-        super::graph_nodes::build(
-            scene,
-            meshes,
-            collisions,
-            &mut byroredux_core::string::StringPool::new(),
-        )
-    });
     let object_sequences = byroredux_nif::anim::import_kf(scene);
+    // #7741 — a skinned model something drives keeps the tree too, to bind against.
+    let (graph_nodes, cell_skin) = super::skinned_placement::node_tree_for(
+        scene,
+        meshes,
+        collisions,
+        &object_sequences,
+        behavior_graph_file.is_some(),
+    );
     let graph_sequences = if behavior_graph_file.is_some() { object_sequences.clone() } else { Vec::new() };
     // M41.5 Phase B — lift `BSFurnitureMarker` sit/sleep/lean positions
     // to the `Furniture` ECS component. `None` for the dominant
@@ -454,6 +458,7 @@ pub(super) fn scene_satellites(
         furniture,
         behavior_graph_file,
         graph_nodes,
+        cell_skin,
         graph_sequences,
         object_sequences,
         phantom_bounds: byroredux_nif::import::collision::extract_phantom_bounds(scene),
@@ -500,6 +505,7 @@ impl CachedNifImport {
             generated_tree: false,
             behavior_graph_file: satellites.behavior_graph_file,
             graph_nodes: satellites.graph_nodes,
+            cell_skin: satellites.cell_skin,
             phantom_bounds: satellites.phantom_bounds,
             root_flags,
             attach_light_offset: satellites.attach_light_offset,
@@ -629,6 +635,9 @@ pub(crate) struct NifImportRegistry {
     /// A shared (non-precombine) model has been LRU-evicted: the cap is below
     /// the streaming ring's working set (#6114). Latch for the one warning.
     pub(super) warned_shared_eviction: bool,
+    /// The `(model, reason)` pairs already reported for a rigid skinned
+    /// placement (CSS-FALL-002). Survives eviction; dropped by `clear()`.
+    pub(super) skin_fallbacks_reported: std::collections::HashSet<(String, String)>,
     /// A streaming batch is in flight (#6114): eviction waits for it, up to
     /// [`DEFERRED_EVICTION_HEADROOM`] x the cap. The worker's `cached_keys`
     /// snapshot and dispatch-batch memo skip a model on the premise it is
@@ -680,6 +689,7 @@ impl NifImportRegistry {
             evictions: 0,
             clip_handles: HashMap::new(),
             warned_shared_eviction: false,
+            skin_fallbacks_reported: Default::default(),
             eviction_deferred: false,
         }
     }
@@ -736,7 +746,13 @@ impl NifImportRegistry {
         self.access_tick.clear();
         self.next_tick = 0;
         self.evictions = 0;
+        self.skin_fallbacks_reported.clear();
         self.clip_handles.drain().map(|(_, handle)| handle).collect()
+    }
+
+    /// Record that `model` stays rigid for `reason`; true the first time.
+    pub(super) fn note_skin_fallback(&mut self, model: &str, reason: &str) -> bool {
+        self.skin_fallbacks_reported.insert((model.to_owned(), reason.to_owned()))
     }
 
     /// Look up a previously-registered embedded-clip handle for `key`.

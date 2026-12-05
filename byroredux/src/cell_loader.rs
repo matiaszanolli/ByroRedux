@@ -77,6 +77,7 @@ mod placement_lod;
 pub(crate) mod precombined;
 pub(crate) mod references;
 mod refr;
+pub(crate) mod skinned_placement;
 pub(crate) mod spawn;
 pub(crate) mod reference_state;
 pub(crate) mod relocated;
@@ -185,8 +186,8 @@ pub(crate) use lod_coverage::{
     object_cell_unauthored, ChurnTracker, QUAD_EDGE_CELLS,
 };
 pub(crate) use lod_support::{
-    actor_tier_edge, lod_should_rearm_after_starvation, resolve_lod_grid_origin, ActorTierEdge,
-    LodReconcileInput, LodWorkBudget,
+    actor_tier_edge, imported_mesh_to_skinned_vertices, lod_should_rearm_after_starvation,
+    resolve_lod_grid_origin, ActorTierEdge, LodReconcileInput, LodWorkBudget,
 };
 pub(crate) use object_lod::{
     object_lod_archive_path, object_lod_scheme, stream_object_lod_blocks, unload_object_lod_block,

@@ -34,6 +34,7 @@ pub(crate) fn dummy_cached() -> Arc<CachedNifImport> {
         generated_tree: false,
         behavior_graph_file: None,
         graph_nodes: None,
+        cell_skin: None,
         phantom_bounds: None,
         root_flags: 0,
         attach_light_offset: None,
@@ -115,6 +116,7 @@ fn registry_with_cap(max_entries: usize) -> NifImportRegistry {
         evictions: 0,
         clip_handles: HashMap::new(),
         warned_shared_eviction: false,
+        skin_fallbacks_reported: Default::default(),
         eviction_deferred: false,
     }
 }

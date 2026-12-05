@@ -601,12 +601,45 @@ where
 /// call — the `Vertex` values this builds are identical either way, which
 /// is why the one builder serves all three.
 pub(crate) fn imported_mesh_to_vertices(mesh: &ImportedMesh) -> Vec<Vertex> {
+    vertices_with_skin(mesh, None)
+}
+
+/// [`imported_mesh_to_vertices`] with the skin's per-vertex bone indices and weights, for a mesh
+/// that is drawn through a `SkinnedMesh` (loose NIF, NPC and bound cell placements). A mesh with no
+/// per-vertex skin data gets the rigid vertices. Never use it for a mesh without that component: a
+/// weighted vertex then draws through the identity palette slot.
+pub(crate) fn imported_mesh_to_skinned_vertices(mesh: &ImportedMesh) -> Vec<Vertex> {
+    let skin = mesh
+        .skin
+        .as_ref()
+        .filter(|s| !s.vertex_bone_indices.is_empty() && !s.vertex_bone_weights.is_empty());
+    vertices_with_skin(mesh, skin)
+}
+
+fn vertices_with_skin(mesh: &ImportedMesh, skin: Option<&byroredux_nif::import::ImportedSkin>) -> Vec<Vertex> {
     (0..mesh.positions.len())
         .map(|i| {
+            let position = mesh.positions[i];
+            // The complete imported colour: vertex alpha is load-bearing for hair tips and
+            // additive effect-volume boundary fades.
             let color = mesh.colors.get(i).copied().unwrap_or([1.0, 1.0, 1.0, 1.0]);
             let normal = mesh.normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]);
             let uv = mesh.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
-            let mut v = Vertex::new_rgba(mesh.positions[i], color, normal, uv);
+            let mut v = match skin {
+                None => Vertex::new_rgba(position, color, normal, uv),
+                Some(skin) => {
+                    // #2467 — a skin upload shorter than `positions` binds the tail to bone 0 at full
+                    // weight (the importer's `bind_unweighted_to_bone_zero`). All-zero weights are the
+                    // rigid marker, and a rigid vertex in a skinned mesh lands at raw NIF-local
+                    // coordinates in the skinned BLAS.
+                    let (idx, weights) = match (skin.vertex_bone_indices.get(i), skin.vertex_bone_weights.get(i)) {
+                        (Some(&idx), Some(&weights)) => (idx, weights),
+                        _ => ([0u16; 4], [1.0f32, 0.0, 0.0, 0.0]),
+                    };
+                    Vertex::new_skinned_rgba(position, color, normal, uv, idx.map(u32::from), weights)
+                }
+            };
+            // #783 — an absent tangent stays zero, which `perturbNormal` reads as "derive it".
             if let Some(t) = mesh.tangents.get(i) {
                 v.tangent = *t;
             }

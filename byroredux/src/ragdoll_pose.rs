@@ -212,6 +212,7 @@ use byroredux_core::ecs::{
 };
 use byroredux_core::math::coord::euler_zup_to_quat_yup_mode;
 use byroredux_core::math::{Quat, Vec3};
+use byroredux_core::string::FixedString;
 use byroredux_plugin::esm::cell::RagdollPoseBone;
 
 /// The humanoid ragdoll's bodies in the order the `XRGD` entries list them
@@ -608,6 +609,17 @@ impl Component for AccumRootBind {
 pub(crate) struct SettledAccumRoot;
 
 impl Component for SettledAccumRoot {
+    type Storage = SparseSetStorage<Self>;
+}
+
+/// On a placed model's accumulation root that has a `NonAccum` child, holding that child's name.
+/// An actor's skeleton has the root's transform moved to the child at setup; a cell placement's
+/// node tree does not, so the root's translation is still part of the model's pose. Playback may
+/// zero an unkeyed one only under a clip that keys the child's translation (#7741).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PosedAccumRoot(pub(crate) FixedString);
+
+impl Component for PosedAccumRoot {
     type Storage = SparseSetStorage<Self>;
 }
 

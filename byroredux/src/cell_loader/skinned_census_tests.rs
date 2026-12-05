@@ -6,14 +6,17 @@
 //! `cargo test --release -p byroredux --bin byroredux cell_loader::skinned_census_tests -- --ignored --nocapture`
 
 use super::graph_nodes;
+use super::nif_import_registry::scene_satellites;
+use super::skinned_placement::{clip_drives, driven_node_names, node_named, CellSkin};
 use super::references::{placement_replaces_model_root, prepare_placed_model_scene};
 use super::refr::{expand_pkin_placements, expand_scol_placements_if, scol_cm_path};
 use crate::asset_provider::TextureProvider;
 use byroredux_core::animation::NamedSequences;
 use byroredux_core::ecs::components::skinned_mesh::MAX_BONES_PER_MESH;
+use byroredux_core::ecs::{GlobalTransform, SkinnedMesh, World};
 use byroredux_core::math::{Mat4, Quat, Vec3};
 use byroredux_core::string::StringPool;
-use byroredux_nif::import::{ImportedMesh, ImportedNode};
+use byroredux_nif::import::{ImportedCollision, ImportedMesh, ImportedNode};
 use byroredux_plugin::esm::{cell::CellData, test_paths};
 use byroredux_plugin::record::RecordType;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -43,6 +46,63 @@ struct Row {
     spawn_play: &'static str,
     /// `None` when a bone has no node, so the rest pose cannot be computed.
     rest_vs_bind: Option<f32>,
+    /// What the cell spawn does with the model; `None` for a class it does not bind.
+    sweep: Option<Sweep>,
+}
+
+/// One in-scope model through the spawn's own decision, nodes and binding (CSS-G-002).
+enum Sweep {
+    /// Bound, with the largest distance between a vertex skinned off the spawned node entities and
+    /// the same vertex placed rigidly (CSS-REST-001).
+    Bound(f32),
+    Fallback(String),
+}
+
+/// Spawn the node tree the cache entry would carry into a scratch world and bind every skin, as
+/// `spawn_placed_instances` does, minus the GPU.
+fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisions: &[ImportedCollision]) -> Option<Sweep> {
+    let satellites = scene_satellites(scene, flat, collisions);
+    match satellites.cell_skin? {
+        CellSkin::Fallback(fallback) => Some(Sweep::Fallback(fallback.reason())),
+        CellSkin::Bound => {
+            let graph = satellites.graph_nodes.expect("a bound model keeps its tree");
+            let mut world = World::new();
+            world.insert_resource(StringPool::new());
+            let root = world.spawn();
+            let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, Vec3::ZERO, Quat::IDENTITY, 1.0);
+            world.insert(root, GlobalTransform::IDENTITY);
+            let map = spawned.by_name(&graph, root);
+            let mut worst = 0.0_f32;
+            for mesh in flat {
+                let Some(skin) = &mesh.skin else { continue };
+                let entity = world.spawn();
+                assert!(crate::scene::attach_nif_skin_binding(&mut world, entity, mesh, None, &map));
+                let binding = world.get::<SkinnedMesh>(entity).expect("attached");
+                assert!(binding.bones.iter().all(Option::is_some), "a bound model leaves no bone unresolved");
+                let mut palette = Vec::new();
+                binding.compute_palette_into(&mut palette, |e| world.get::<GlobalTransform>(e).map(|g| g.to_matrix()));
+                let rigid = Mat4::from_scale_rotation_translation(
+                    Vec3::splat(mesh.scale),
+                    Quat::from_array(mesh.rotation),
+                    Vec3::from_array(mesh.translation),
+                );
+                for ((position, indices), weights) in
+                    mesh.positions.iter().zip(&skin.vertex_bone_indices).zip(&skin.vertex_bone_weights)
+                {
+                    let position = Vec3::from_array(*position);
+                    let (mut skinned, mut total) = (Vec3::ZERO, 0.0_f32);
+                    for (&bone, &weight) in indices.iter().zip(weights).filter(|(_, weight)| **weight > 0.0) {
+                        skinned += palette[bone as usize].transform_point3(position) * weight;
+                        total += weight;
+                    }
+                    if total > 0.0 {
+                        worst = worst.max((skinned / total).distance(rigid.transform_point3(position)));
+                    }
+                }
+            }
+            Some(Sweep::Bound(worst))
+        }
+    }
 }
 
 impl Row {
@@ -129,10 +189,6 @@ fn node_world(nodes: &[ImportedNode], index: usize) -> Mat4 {
     node.parent_node.map_or(local, |parent| node_world(nodes, parent) * local)
 }
 
-fn node_named(nodes: &[ImportedNode], name: &str) -> Option<usize> {
-    nodes.iter().position(|node| node.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)))
-}
-
 /// The largest distance between a vertex skinned through the node rest pose and the same vertex
 /// placed rigidly. `None` when a weighted bone has no node.
 fn rest_vs_bind(meshes: &[ImportedMesh], nodes: &[ImportedNode]) -> Option<f32> {
@@ -185,28 +241,14 @@ fn examine(data: &[u8], model: &str, meshes: &TextureProvider, replace_root: boo
     }
     let nodes = byroredux_nif::import::import_nif_scene(&scene, &mut pool).nodes;
 
-    // The bones, their skeleton roots, and every ancestor below the model root.
-    let mut driven_nodes: HashSet<String> = HashSet::new();
-    let mut bone_nodes: Vec<usize> = Vec::new();
-    for skin in flat.iter().filter_map(|mesh| mesh.skin.as_ref()) {
-        for name in skin.bones.iter().map(|bone| &bone.name) {
-            driven_nodes.insert(name.to_ascii_lowercase());
-            let mut node = node_named(&nodes, name);
-            bone_nodes.extend(node);
-            while let Some(index) = node.filter(|&index| nodes[index].parent_node.is_some()) {
-                if let Some(name) = &nodes[index].name {
-                    driven_nodes.insert(name.to_ascii_lowercase());
-                }
-                node = nodes[index].parent_node;
-            }
-        }
-    }
-    if let Some(root) = nodes.iter().find(|node| node.parent_node.is_none()).and_then(|node| node.name.as_ref()) {
-        driven_nodes.remove(&root.to_ascii_lowercase());
-    }
-    let drives = |clip: &byroredux_nif::anim::AnimationClip| {
-        clip.channels.keys().any(|target| driven_nodes.contains(&target.to_ascii_lowercase()))
-    };
+    // The spawn's own rule for what drives a skin (`skinned_placement`).
+    let driven_nodes = driven_node_names(&flat, &nodes);
+    let bone_nodes: Vec<usize> = flat
+        .iter()
+        .filter_map(|mesh| mesh.skin.as_ref())
+        .flat_map(|skin| skin.bones.iter().filter_map(|bone| node_named(&nodes, &bone.name)))
+        .collect();
+    let drives = |clip: &byroredux_nif::anim::AnimationClip| clip_drives(clip, &driven_nodes);
 
     let sequences = byroredux_nif::anim::import_kf(&scene);
     let embedded = byroredux_nif::anim::import_embedded_animations(&scene);
@@ -253,6 +295,7 @@ fn examine(data: &[u8], model: &str, meshes: &TextureProvider, replace_root: boo
         node_tree,
         spawn_play,
         rest_vs_bind: rest_vs_bind(&flat, &nodes),
+        sweep: sweep(&scene, &flat, &collisions),
     }))
 }
 
@@ -333,6 +376,32 @@ fn census(game: &str, data: PathBuf, plugins: &[&str]) {
             row.placed.cell,
         );
     }
+    // CSS-G-002 / PRD §7.2 item 8 — every in-scope model is bound or falls back with a reason, and
+    // no other model is touched. §8's bound fraction and fallbacks by reason come from these lines.
+    let (mut bound, mut at_rest_checked) = (0usize, 0usize);
+    let mut fallbacks: BTreeMap<String, usize> = BTreeMap::new();
+    for row in &rows {
+        let in_scope = matches!(row.class(), "graph" | "sequence");
+        assert_eq!(row.sweep.is_some(), in_scope, "{}: class {} against the spawn's decision", row.model, row.class());
+        match &row.sweep {
+            Some(Sweep::Bound(deviation)) => {
+                bound += 1;
+                // CSS-REST-001 — a model whose census rest matches its bind draws where it did.
+                if row.rest_vs_bind.is_some_and(|census| census < 1.0e-3) {
+                    at_rest_checked += 1;
+                    assert!(*deviation < 1.0e-3, "{}: bound rest pose is {deviation} BU from the rigid spawn", row.model);
+                }
+            }
+            Some(Sweep::Fallback(reason)) => {
+                println!("FALLBACK|{game}|{}|{reason}", row.model);
+                let kind = reason.split(' ').next().unwrap_or(reason).to_owned();
+                *fallbacks.entry(kind).or_default() += 1;
+            }
+            None => {}
+        }
+    }
+    let in_scope = rows.iter().filter(|row| row.sweep.is_some()).count();
+    println!("SWEEP|{game}|in-scope {in_scope}|bound {bound}|rest-checked {at_rest_checked}|fallbacks {fallbacks:?}");
     // CSS-CEN-005 — per in-scope class, the most-placed model, preferring one that plays from spawn
     // (CSS-ANIM-001), then one the node tree accepts, then one with no physics body besides.
     for class in ["sequence", "graph"] {

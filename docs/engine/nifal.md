@@ -205,51 +205,32 @@ Every REFR cache-fill path must route through it — the sync path
 and `precombined.rs`. Deliberate exemptions: ground-cover templates (not
 placements), LOD, and `_physics.nif`, which must keep its authored root.
 
-### Skinning — **half-stale (re-verified 2026-09-10): loose-NIF path only, plus a Starfield bone-name sub-slice**
+### Skinning — **both load paths bind (2026-12-05), plus a Starfield bone-name sub-slice**
 
 `ImportedSkin` emits **global** bone indices (#613 — partition-local remap done at
 extraction) and carries the global skin transform (M41 Phase 1b.x). Palette skinning
-is game-agnostic downstream — but only for the entities that actually get a
-`SkinnedMesh` component, and that is the loose-NIF path exclusively (the gap
-below, tracked at #7536).
+is game-agnostic downstream, for the entities that get a `SkinnedMesh` component.
 
-`ImportedMesh.skin` is populated identically by the shared mesh extractors on
-BOTH load paths, but only `scene/nif_loader.rs` (the sole `SkinnedMesh::
-new_with_global` call site) translates it into the canonical component —
-resolving each bone name against a per-placement `node_by_name` map the
-loose-NIF loader builds while spawning the full NiNode hierarchy as entities.
-The cell loader (`cell_loader/spawn.rs`) has no equivalent per-placement node
-map at all — it flattens each NIF to a mesh list (see the "Nodes" entry above
-for the same structural split re: `billboard_mode`/#2206). It reads
-`mesh.skin` several times, and not only as the boolean negative filter for
-the architecture-trimesh collider fallbacks (`spawn.rs:175` proxy-AABB rigid
-filter, `mesh_instance.rs:1349` per-submesh trimesh gate): the proxy walk
-also consumes it **positively** (`spawn.rs:197`) — skinned submeshes
-contribute their bind-pose bounding spheres to the placement proxy instead of
-being skipped. (A second positive consumer the 2026-09-14 audit counted —
-cell-path `MorphSlot` creation — is gone since #4399: slots are created only
-on the loose-NIF / NPC path where the `SkinnedMesh` actually exists, because
-the cell path's raw `mesh.skin.is_some()` gate staged GPU buffers no draw
-read.) What the cell loader still never does is build a palette: any
-cell-placed REFR with skinned geometry (Skyrim/FO4 wind-animated cloth
-banners, chains, hanging/moveable statics using `NiSkinInstance`) spawns with
-skin data parsed and per-vertex weights uploaded, but no `SkinnedMesh`
-binding — it renders frozen in bind pose. NPC actors are unaffected; they
-always route through the loose-NIF path.
+One function translates `ImportedMesh.skin` into it, `attach_nif_skin_binding`
+(`scene/nif_loader.rs`), resolving each bone name against a per-placement name map:
 
-Not fixed inline: building `SkinnedMesh` correctly on the cell-loader path
-needs bone nodes to exist as entities in the first place, which requires the
-cell loader to grow a per-placement node-entity map it does not have today —
-a materially larger, riskier change than collapsing an existing translation
-onto a shared boundary (contrast #2439's `translate_light`, three producers
-converging on data already flowing through each site). Recorded here per
-#2440 (NIFAL-D2-02)'s own suggested resolution rather than attempted as a rushed
-structural change to the cell loader's spawn architecture. #2440 was closed on
-this record alone; the open work is #7536.
+- the loose-NIF / NPC loader spawns the whole NiNode hierarchy and binds every skin;
+- the cell loader (#7741) binds only a model something drives (a behavior graph, or a
+  sequence or controller aimed at a bone or its ancestor) whose every mesh resolves
+  fully, against the node tree `cell_loader/graph_nodes.rs` spawns for it. The decision
+  is made once at parse (`byroredux/src/cell_loader/skinned_placement.rs`), because bone weights are
+  uploaded only for a model that will bind: a weighted vertex without a `SkinnedMesh`
+  draws through the identity palette slot.
+
+Every other cell placement stays flat and rigid: undriven and physics-driven models
+(Havok bodies on bones, `BSClothExtraData`) by design, and a driven model that cannot
+fully bind with a reported reason. Which vanilla content falls where is the
+[cell-skinned census](cell-skinned-census.md); the promise is the
+[Cell-Placed Skinned Statics PRD](../prd/cell-skinned-statics.md) (#7536).
 
 **Starfield external-skeleton sub-slice (#3549).** A second, independent
 skinning concern lives in `crates/nif/src/import/mesh/skeleton.rs`
-(`resolve_external_bone_names`) and is *not* part of the #7536 cell-loader gap
+(`resolve_external_bone_names`) and is *not* part of the #7536 cell-placement work
 above. Starfield authors `BSSkin::Instance` bone refs as NULL at scale, so the
 bone *names* the palette needs are simply absent from the mesh file: census
 over 68,459 vanilla NIFs found 5,896 `BSSkin::Instance` blocks carrying 107,717
