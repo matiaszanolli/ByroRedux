@@ -23,6 +23,7 @@ mod core;
 mod furniture;
 mod material_texture;
 mod particle;
+mod shaderless_shapes;
 mod transform;
 mod units;
 

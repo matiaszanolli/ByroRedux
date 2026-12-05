@@ -17,6 +17,7 @@ use byroredux_nif::{
     blocks::{
         base::{NiAVObjectData, NiObjectNETData},
         node::NiNode,
+        properties::NiTexturingProperty,
         tri_shape::{NiTriShape, NiTriShapeData},
         NiObject,
     },
@@ -88,9 +89,14 @@ fn marker_scene(include_real_geometry: bool) -> NifScene {
             collision_ref: BlockRef::NULL,
         }
     }
-    fn shape(name: &str, data_ref: u32) -> NiTriShape {
+    // Both shapes carry the texturing property, so that marker culling is the
+    // only thing that can drop one: a Fallout shape with no shader or
+    // texturing property is not imported at all (#7743).
+    fn shape(name: &str, data_ref: u32, property: u32) -> NiTriShape {
+        let mut av = av(name);
+        av.properties = vec![BlockRef(property)];
         NiTriShape {
-            av: av(name),
+            av,
             data_ref: BlockRef(data_ref),
             skin_instance_ref: BlockRef::NULL,
             shader_property_ref: BlockRef::NULL,
@@ -141,15 +147,37 @@ fn marker_scene(include_real_geometry: bool) -> NifScene {
         children,
         effects: Vec::new(),
     };
+    // The property is the last block, after however many shapes there are.
+    let property = if include_real_geometry { 5 } else { 3 };
     let mut blocks: Vec<Box<dyn NiObject>> = vec![
         Box::new(root),
-        Box::new(shape("EditorMarker", 2)),
+        Box::new(shape("EditorMarker", 2, property)),
         Box::new(data()),
     ];
     if include_real_geometry {
-        blocks.push(Box::new(shape("StoolGeometry", 4)));
+        blocks.push(Box::new(shape("StoolGeometry", 4, property)));
         blocks.push(Box::new(data()));
     }
+    blocks.push(Box::new(NiTexturingProperty {
+        net: NiObjectNETData {
+            name: None,
+            extra_data_refs: Vec::new(),
+            controller_ref: BlockRef::NULL,
+        },
+        flags: 0,
+        apply_mode: 2,
+        texture_count: 0,
+        base_texture: None,
+        dark_texture: None,
+        detail_texture: None,
+        gloss_texture: None,
+        glow_texture: None,
+        bump_texture: None,
+        normal_texture: None,
+        parallax_texture: None,
+        parallax_offset: 0.0,
+        decal_textures: Vec::new(),
+    }));
     NifScene {
         blocks,
         root_index: Some(0),

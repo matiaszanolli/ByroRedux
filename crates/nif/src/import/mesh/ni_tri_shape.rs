@@ -36,6 +36,38 @@ pub struct GeomData<'a> {
     pub bound_radius: f32,
 }
 
+/// #7743 — whether a Fallout 3 / New Vegas shape has nothing to be shaded
+/// with: no shader property and no `NiTexturingProperty`, on itself or
+/// inherited from a node above it. Such a shape is not imported.
+///
+/// These are helper solids left in shipped models: the bone boxes under the
+/// Strip's flag, trap `Trigger` boxes, particle emitter volumes. Drawn, they
+/// are untextured white solids. NifSkope hides the same set (`Mesh::isHidden`,
+/// `tools/nifskope/src/gl/glmesh.cpp`). The 2026-12-05 census of the FNV and
+/// FO3 mesh archives found 2,192 such shapes, every one at BSVER 34 and
+/// without a UV set, so none could carry a texture. Some sit in terrain LOD
+/// files, which the engine does not import (that terrain is built from
+/// heightmaps).
+///
+/// Gated to BSVER 34 because that is what was measured; no documented rule
+/// settles it for other games. A property that did not parse (`NiUnknown`)
+/// counts as a possible shader, so a parser gap cannot remove geometry.
+fn has_nothing_to_shade_with(
+    scene: &NifScene,
+    shape: &NiTriShape,
+    inherited_props: &[BlockRef],
+) -> bool {
+    scene.bsver == crate::version::bsver::FO3_FNV
+        && !inherited_props
+            .iter()
+            .chain(&shape.av.properties)
+            .filter_map(|property| scene.blocks.get(property.index()?))
+            .any(|property| {
+                let kind = property.block_type_name();
+                kind.contains("Shader") || kind == "NiTexturingProperty" || kind == "NiUnknown"
+            })
+}
+
 /// Extract an ImportedMesh from an NiTriShape and its referenced data block.
 pub fn extract_mesh(
     scene: &NifScene,
@@ -44,6 +76,9 @@ pub fn extract_mesh(
     inherited_props: &[BlockRef],
     pool: &mut StringPool,
 ) -> Option<ImportedMesh> {
+    if has_nothing_to_shade_with(scene, shape, inherited_props) {
+        return None;
+    }
     let data_idx = shape.data_ref.index()?;
 
     // Try NiTriShapeData first, then NiTriStripsData. Tangents path
