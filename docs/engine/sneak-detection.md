@@ -68,7 +68,7 @@ those defaults one for one.
 - **Camera (SNK-STN-007).** None of the three readable executables has a
   camera-height setting for the stance (§13.3, V4). The first-person rig and idle
   clips supply authored offsets for five games (§13.4). ByroRedux still uses
-  standing height, pending runtime calibration and transition behavior.
+  standing height; lowering it from those offsets is #7769.
 - **Locomotion clips (SNK-STN-008).** FO3 and FNV:
   `meshes\characters\_male\sneakmt{idle,forward,backward,left,right,fastforward,fastbackward,fastleft,fastright,turnleft,turnright}.kf`,
   with the `sneakmtjump*` set and per-weapon `sneak1h*` / `sneak2h*` sets.
@@ -623,7 +623,8 @@ slot. That is a menuxml font decode fault, separate from the indicator (#6994).
 `Sneaking` is saved (a `FORMAT_MAJOR` bump to 130, SNK-SAVE-001), and so is
 `ActorControlState.not_shown_on_stealth_meter` (SNK-DET-014, the bump to 131).
 `Awareness`, `PlayerDetection` and the resolved `StealthIndicator` are not saved; the first tick after a load re-derives them
-(SNK-SAVE-002, Q4). Whether the original keeps detection state is V23 (#6935).
+(SNK-SAVE-002, Q4). Whether the original keeps detection state was never observed
+(§13.4, V23).
 
 ## 13. Phase 0 results
 
@@ -810,7 +811,9 @@ and it fails on a name with neither.
 
 The Phase 0 verify-item metric (PRD §8) was 12 of 23 closed. The Phase 5 report
 recorded 17 of 23. V9 (Oblivion's cone) stays on #6936 and V17 stays on #6937.
-Section 13.4 records the evidence and observations unavailable for #6935.
+Section 13.4 records the evidence and observations unavailable for #6935, which
+closed on that record on 2026-12-05. V1, V3, V4, V20 and V23 were not checked in a
+running original.
 
 ### 13.4 Original-game evidence (#6935)
 

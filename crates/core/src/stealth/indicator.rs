@@ -38,8 +38,9 @@
 //! Fallout 4, Skyrim and Starfield have the same four string settings
 //! (`Fallout4.exe` and `SkyrimSE.exe` carry them, the masters author them;
 //! Starfield's executable and master carry none), and their tables are
-//! provisional copies of Fallout 3's until V20 (#6935). Oblivion has no label:
-//! its eye lights while anyone knows the player is there (UESP
+//! provisional copies of Fallout 3's: which level, alert state and hostility
+//! show which label was never observed (design §13.4, V20). Oblivion has no
+//! label: its eye lights while anyone knows the player is there (UESP
 //! *Oblivion:Sneak*).
 
 use super::{AlertState, DetectionLevel};
@@ -100,7 +101,7 @@ pub const FALLOUT3_TABLE: &[IndicatorRow] = &[
 
 /// Oblivion's eye, lit ([`IndicatorState::Detected`]) while a detector knows
 /// the player is there: it sees the player or is fighting it (UESP
-/// *Oblivion:Sneak*; V20 on #6935).
+/// *Oblivion:Sneak*; never observed in a running game, V20).
 pub const OBLIVION_TABLE: &[IndicatorRow] = &[
     IndicatorRow::new(Some(L::Seen), None, None, S::Detected),
     IndicatorRow::new(None, Some(A::Combat), None, S::Detected),

@@ -56,10 +56,10 @@ pub fn is_sneaking(world: &World, actor: EntityId) -> bool {
 /// afterwards.
 ///
 /// Entering is refused while sneaking is disabled (SNK-STN-004). Leaving is
-/// never refused: whether disabling sneaking stands an already sneaking player
-/// up is V1 (#6935), and until it is answered disabling leaves the player
-/// where they are, the smaller change. Without component storage the call is a
-/// no-op that reports the current state.
+/// never refused: whether the originals stand an already sneaking player up
+/// when sneaking is disabled was never observed (design §13.4, V1), so
+/// disabling leaves the player where they are, the smaller change. Without
+/// component storage the call is a no-op that reports the current state.
 pub fn set_sneaking(world: &World, actor: EntityId, sneak: bool) -> Result<bool, SneakRefusal> {
     if sneak == is_sneaking(world, actor) {
         return Ok(sneak);

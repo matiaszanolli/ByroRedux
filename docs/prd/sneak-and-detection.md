@@ -1,6 +1,6 @@
 # Sneak and Detection — Product Requirements
 
-**Status**: SHIPPED (2026-12-01). Revision 14 records the original-game evidence and observations unavailable for #6935. Revision 13 records the 2026-11-19 phase exits and the shipped requirements (§12).
+**Status**: SHIPPED (2026-12-05). Revision 15 closes #6935 on the recorded evidence and moves the lower camera to #7769. Revision 14 records the original-game evidence and observations unavailable for #6935. Revision 13 records the 2026-11-19 phase exits and the shipped requirements (§12).
 Revision 5 filed the tracking issues. Revision 2
 folded in review round 1, revision 3 recorded the §10 decisions, and the owner
 approved it (§12).
@@ -17,7 +17,7 @@ community-derived, not official, and are cited as such. A claim that could not
 be verified is marked **Phase 0: verify** instead of being stated as fact, and
 every such item is a row of the Phase 0 verify table (§9).
 
-**Tracking**: #6908 (parent). Phases: #6909 (0), #6910 (1), #6911 (2), #6912 (3), #6913 (4), #6914 (5), #6915 (6). Open verify follow-ups: #6935, #6936, #6937.
+**Tracking**: #6908 (parent). Phases: #6909 (0), #6910 (1), #6911 (2), #6912 (3), #6913 (4), #6914 (5), #6915 (6). Open verify follow-ups: #6936, #6937. #6935 closed 2026-12-05 (revision 15).
 
 **Scope**: The player's sneak stance and how the actors around the player
 become aware of them, in Oblivion, Fallout 3, Fallout: New Vegas and Skyrim:
@@ -261,6 +261,7 @@ is a branch on the game in the tick, a consumer or the HUD.
   First-person assets yield authored camera offsets for five games. Runtime
   eye heights and Starfield's offset were unobservable in the V4 run.
   [Camera pose measurements](../engine/sneak-detection.md#134-original-game-evidence-6935).
+  Building it is #7769.
 - **SNK-STN-008.** The player's locomotion in the stance SHOULD play the game's
   own sneak animations. **Phase 0: verify** the clip names (FO3 / FNV / Oblivion
   KF) and the behaviour-graph variable (Skyrim) from the archives.
@@ -780,3 +781,4 @@ games are recorded out with the reason.
 | 12 | 2026-11-18 | Starfield's row built from `Starfield.exe` (#7046): its settings are per-setting initializers (`scripts/exe-setting-defaults.py` reads them), its pair `0x140d7e2a0` is Fallout 4's model in metres with an ambient-sound term, a sprint tier and a visual range 1.5× the sound range, and its stealth points are Fallout 4's code over Starfield's defaults. A2 transcription and A3 census (101 settings, 52 authored by `Starfield.esm`) pass; formula coverage 6 / 6 sourced rows. The ambient sound class, the sky factor and the combat falloff set stay neutral (design §4.2) | — |
 | 13 | 2026-11-19 | → SHIPPED. Exits re-checked at HEAD `aea8db907`: scenario 1 (stance), 2 (formula, one test per ruleset row), 4 (the one-producer scan `the_detection_module_is_the_only_caller_of_the_line_test_and_the_range`), 6 (unseen theft), 8 (sneak attacks, every game) and 9 (the indicator per game) pass as `cargo test` (73 tests across the core, scripting and binary crates); scenario 3's census over six real masters passes; scenarios 5 and 7 pass live on FNV (`m65-stealth-detection.sh`: Lost behind cover, Seen in sight, indicator `[DETECTED]`; `m65-robotics-expert.sh`: Robotics Expert deactivates the robot under Chameleon). The verify table's V10, V11, V12, V15 and V18 rows are brought to the design's §13.3 (17 of 23 closed). Carried open as filed issues, which Phase 0's exit allows: #6935 (in-game checks V1, V3, V4, V23 and the Oblivion, Skyrim, Fallout 4 and Starfield indicator tables), #6936 (whether Oblivion has a view cone, V9) and #6937 (V17: the Cannibal family and Mister Sandman stay unoffered, SNK-PERK-002). The lower first-person camera (SNK-STN-007, a SHOULD) waits on #6935. Metrics stay in the ROADMAP M65 row | — |
 | 14 | 2026-12-01 | #6935 records the authored fast-sneak gait in both Fallout titles, five first-person camera pose measurements, the original HUD sources, and the runtime observations unavailable in the isolated launch tests. [Design §13.4](../engine/sneak-detection.md#134-original-game-evidence-6935). | — |
+| 15 | 2026-12-05 | #6935 closed on the record in [design §13.4](../engine/sneak-detection.md#134-original-game-evidence-6935): V1, V3, V4, V20 and V23 are answered from sources and assets or recorded unobservable, and none was checked in a running original. The lower first-person camera (SNK-STN-007) moves to #7769 | — |

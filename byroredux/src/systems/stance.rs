@@ -154,9 +154,10 @@ pub(crate) fn install_sneak_movement(world: &mut World, index: &EsmIndex) {
 
 /// The stance's factor on the controller's speed: 1 when standing; the walk or
 /// run multiplier when sneaking, by whether Sprint is held. On every row Sprint
-/// works in the stance and moves at the running speed (SNK-STN-006, on FO3 /
-/// FNV provisional until V3, #6935); the detection value reads the same
-/// Sprint state as running (Phase 2).
+/// works in the stance and moves at the running speed (SNK-STN-006; on FO3 /
+/// FNV both originals document running while crouched, but Always Run was
+/// never compared in a running game, design §13.4 V3); the detection value
+/// reads the same Sprint state as running (Phase 2).
 pub(crate) fn stance_speed_mult(sneaking: bool, running: bool, movement: Option<&SneakMovement>) -> f32 {
     if !sneaking {
         return 1.0;
