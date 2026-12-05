@@ -199,6 +199,35 @@ pub(crate) fn report_load_order(
     Ok((index, order))
 }
 
+/// The record types of the `wanted` forms in top-level groups no parser routes, which the merged index's
+/// `record_types` does not cover. `paths` are the plugin files in load order, parallel to `order`.
+pub(crate) fn unrouted_record_types(
+    order: &LoadOrder,
+    paths: &[String],
+    wanted: &std::collections::HashSet<u32>,
+) -> anyhow::Result<std::collections::HashMap<u32, [u8; 4]>> {
+    use byroredux_plugin::esm::raw_record::find_record_types;
+    let mut found = std::collections::HashMap::new();
+    for (position, path) in paths.iter().enumerate() {
+        let remap = plugin_remap(order, paths, position)?.0;
+        let unrouted = |label| !byroredux_plugin::esm::records::DISPATCH_HANDLED_FOURCCS.contains(&label);
+        find_record_types(std::path::Path::new(path), Some(remap), unrouted, wanted, &mut found)?;
+    }
+    Ok(found)
+}
+
+/// The remap that gives the plugin at `position` the merged index's FormIDs, and the header it was built from.
+fn plugin_remap(
+    order: &LoadOrder,
+    paths: &[String],
+    position: usize,
+) -> anyhow::Result<(byroredux_plugin::esm::reader::FormIdRemap, byroredux_plugin::esm::reader::FileHeader)> {
+    let path = &paths[position];
+    let (header, game) = byroredux_plugin::activation::read_plugin_header(std::path::Path::new(path))?;
+    let remap = crate::cell_loader::load_order::build_remap_for_plugin(path, &header, game, order.slots()[position], order, order.slots())?;
+    Ok((remap, header))
+}
+
 /// The plugin whose record for `form_id` the merge kept: its merge owner, else the last plugin to write it, else
 /// the owner of its ID space.
 pub(crate) fn winning_plugin(order: &LoadOrder, form_id: u32) -> String {
@@ -516,11 +545,8 @@ fn field_lines(order: &LoadOrder, paths: &[String], form_id: u32, record_type: O
     }
     // Each carrier's raw record and its master list (for the byte-comparison caveat), or why it could not be read.
     let read = |position: usize| -> Result<(byroredux_plugin::esm::raw_record::RawRecord, Vec<String>), String> {
-        let path = &paths[position];
-        let (header, game) = byroredux_plugin::activation::read_plugin_header(std::path::Path::new(path)).map_err(|e| format!("{e:#}"))?;
-        let remap = crate::cell_loader::load_order::build_remap_for_plugin(path, &header, game, order.slots()[position], order, order.slots())
-            .map_err(|e| format!("{e:#}"))?;
-        let record = find_raw_record(std::path::Path::new(path), Some(remap), record_type, form_id)
+        let (remap, header) = plugin_remap(order, paths, position).map_err(|e| format!("{e:#}"))?;
+        let record = find_raw_record(std::path::Path::new(&paths[position]), Some(remap), record_type, form_id)
             .map_err(|e| format!("{e:#}"))?
             .ok_or_else(|| format!("no {} record of it in the file", type_label(Some(record_type))))?;
         let masters: Vec<String> = header.master_files.iter().map(|master| byroredux_core::form_id::plugin_key(master)).collect();

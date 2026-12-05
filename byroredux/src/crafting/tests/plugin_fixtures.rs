@@ -252,6 +252,44 @@ fn preflight_attributes_each_recipe_to_the_winning_plugin() {
     assert_eq!(at(BOOTS_RECIPE), None, "deleted");
 }
 
+/// A recipe whose output is in a top-level group no parser routes (Starfield's `GBFM`) names a record the plugin
+/// defines, so preflight does not call it absent; one that names nothing stays invalid (CRFT-DATA-004).
+#[test]
+fn preflight_finds_an_output_in_a_group_no_parser_routes() {
+    use crate::crafting::report::{index_unrouted_references, recipe_entries, RecipeStatus};
+    const BASE_FORM: u32 = 0xD00;
+    const MAKES_IT: u32 = 0x910;
+    const MAKES_NOTHING: u32 = 0x911;
+    let dir = tempfile::tempdir().unwrap();
+    let path = plugin(
+        dir.path(),
+        SKYRIM,
+        "Base.esm",
+        0,
+        &[],
+        &[
+            (b"MISC", vec![misc(HIDE, "Hide")]),
+            (b"GBFM", vec![build_record(b"GBFM", BASE_FORM, &[(b"EDID", cstr("BaseForm"))])]),
+            (
+                b"COBJ",
+                vec![
+                    cobj(MAKES_IT, "MakesIt", (BASE_FORM, 1), RACK_KW, &[(HIDE, 1)]),
+                    cobj(MAKES_NOTHING, "MakesNothing", (0xD01, 1), RACK_KW, &[(HIDE, 1)]),
+                ],
+            ),
+        ],
+    );
+    let paths = [path.to_str().unwrap().to_owned()];
+    let (mut index, order) = parse_record_indexes_in_load_order(&[&paths[0]]).unwrap();
+    assert!(!index.record_types.contains_key(&BASE_FORM), "the premise: the merge does not index this group");
+    index_unrouted_references(&mut index, &order, &paths).unwrap();
+    let entries = recipe_entries(&index, |_| String::new());
+    let status = |form| entries.iter().find(|entry| entry.form_id == form).map(|entry| entry.status.clone());
+    let absent = |status: Option<RecipeStatus>| matches!(status, Some(RecipeStatus::Invalid(reason)) if reason.contains("not in the load order"));
+    assert!(!absent(status(MAKES_IT)), "{:?}", status(MAKES_IT));
+    assert!(absent(status(MAKES_NOTHING)), "{:?}", status(MAKES_NOTHING));
+}
+
 // The New Vegas fixture.
 const CAMP: u32 = 0x900;
 const SUB: u32 = 0x901;

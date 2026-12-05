@@ -289,7 +289,7 @@ fn walk(dir: &Path, skip: impl Fn(&Path) -> bool, incomplete: &mut Tally) -> Vec
 type Sources = Vec<(usize, Option<(String, usize)>)>;
 
 pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()> {
-    let (index, order) = crate::commands::plugins::report_load_order(plugin_paths, &[])?;
+    let (mut index, order) = crate::commands::plugins::report_load_order(plugin_paths, &[])?;
     let report = crate::plugin_activation::activation_report()
         .context("--preflight needs a plugin profile: --game <key>, --esm <plugin> or --boot <request>")?;
     let base = PathBuf::from(report.order.first().context("--preflight: the profile has no plugin")?);
@@ -338,6 +338,7 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
     let game_dir = scan_game_dir(&report.roots, game, catalog);
     let conflicts = conflict_lines(&sources, &report.roots);
 
+    crate::crafting::report::index_unrouted_references(&mut index, &order, plugin_paths)?;
     let recipes = crate::crafting::report::recipe_entries(&index, |form_id| {
         crate::commands::plugins::winning_plugin(&order, form_id)
     });

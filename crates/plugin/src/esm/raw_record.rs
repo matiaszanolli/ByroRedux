@@ -10,12 +10,13 @@
 //! plugin's own master list), so two plugins with different master lists can store the same form in different bytes;
 //! [`diff_fields`] reports such a field as different, and the caller says so when the master lists differ.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use super::reader::{EsmReader, EsmVariant, FormIdRemap, SubRecord, FLAG_COMPRESSED};
+use super::reader::{EsmReader, EsmVariant, FormIdRemap, SubRecord, FLAG_COMPRESSED, FLAG_DELETED};
 
 /// A record as its plugin stores it, decompressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,13 +41,70 @@ pub fn top_groups_of(record_type: [u8; 4]) -> Vec<[u8; 4]> {
 /// load-order-global id the merged index uses (`None` reads the plugin's own ids). `Ok(None)` when the plugin does not
 /// carry it.
 pub fn find_raw_record(path: &Path, remap: Option<FormIdRemap>, record_type: [u8; 4], form_id: u32) -> Result<Option<RawRecord>> {
+    let groups = top_groups_of(record_type);
+    let mut found = None;
+    visit_top_groups(path, remap, |label| groups.contains(&label), |reader, end| {
+        found = find_in(reader, end, record_type, form_id, 0)?;
+        Ok(found.is_some())
+    })?;
+    Ok(found)
+}
+
+/// The record types of the `wanted` forms the plugin at `path` defines in its top-level groups `read` accepts, folded
+/// into `found` as the merge folds `EsmIndex::record_types`: call it per plugin in load order, and a deleted override
+/// removes the form again. For a reference into a group no parser routes, which the merged index cannot answer for.
+/// Only record headers are decoded.
+pub fn find_record_types(
+    path: &Path,
+    remap: Option<FormIdRemap>,
+    read: impl Fn([u8; 4]) -> bool,
+    wanted: &HashSet<u32>,
+    found: &mut HashMap<u32, [u8; 4]>,
+) -> Result<()> {
+    visit_top_groups(path, remap, read, |reader, end| {
+        note_types(reader, end, wanted, found, 0)?;
+        Ok(false)
+    })
+}
+
+fn note_types(reader: &mut EsmReader, end: usize, wanted: &HashSet<u32>, found: &mut HashMap<u32, [u8; 4]>, depth: u32) -> Result<()> {
+    while reader.position() < end && reader.remaining() > 0 {
+        if reader.is_group() {
+            let group = reader.read_group_header()?;
+            let Some(group_end) = reader.bounded_group_content_end(&group, depth, end, "find_record_types") else {
+                continue;
+            };
+            note_types(reader, group_end, wanted, found, depth + 1)?;
+            reader.seek_to(group_end);
+            continue;
+        }
+        let header = reader.read_record_header()?;
+        if wanted.contains(&header.form_id) {
+            if header.flags & FLAG_DELETED != 0 {
+                found.remove(&header.form_id);
+            } else {
+                found.insert(header.form_id, header.record_type);
+            }
+        }
+        reader.skip_record(&header);
+    }
+    Ok(())
+}
+
+/// Load each top-level group of the plugin at `path` whose label `read` accepts and hand a reader over it to `visit`,
+/// seeking past the rest, until `visit` answers `true`.
+fn visit_top_groups(
+    path: &Path,
+    remap: Option<FormIdRemap>,
+    read: impl Fn([u8; 4]) -> bool,
+    mut visit: impl FnMut(&mut EsmReader, usize) -> Result<bool>,
+) -> Result<()> {
     let mut file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let length = file.metadata().map(|meta| meta.len()).unwrap_or(0);
     let mut head = [0u8; 24];
     file.read_exact(&mut head).with_context(|| format!("read {}", path.display()))?;
     let variant = EsmVariant::detect(&head);
     let header_size = variant.record_header_size() as u64;
-    let groups = top_groups_of(record_type);
     // Skip the TES4 record, then visit the top-level groups in turn.
     let mut offset = header_size + u64::from(u32::from_le_bytes(head[4..8].try_into().expect("four bytes")));
     let mut group_header = vec![0u8; variant.group_header_size()];
@@ -57,7 +115,7 @@ pub fn find_raw_record(path: &Path, remap: Option<FormIdRemap>, record_type: [u8
         let total = u64::from(u32::from_le_bytes(group_header[4..8].try_into().expect("four bytes")));
         anyhow::ensure!(total >= group_header.len() as u64, "{}: GRUP at {offset} is shorter than its header", path.display());
         let label: [u8; 4] = group_header[8..12].try_into().expect("four bytes");
-        if groups.contains(&label) {
+        if read(label) {
             let mut group = vec![0u8; (total.min(length - offset)) as usize];
             file.seek(SeekFrom::Start(offset))?;
             file.read_exact(&mut group)?;
@@ -65,13 +123,13 @@ pub fn find_raw_record(path: &Path, remap: Option<FormIdRemap>, record_type: [u8
             if let Some(remap) = remap.clone() {
                 reader.set_form_id_remap(remap);
             }
-            if let Some(found) = find_in(&mut reader, group.len(), record_type, form_id, 0)? {
-                return Ok(Some(found));
+            if visit(&mut reader, group.len())? {
+                break;
             }
         }
         offset += total;
     }
-    Ok(None)
+    Ok(())
 }
 
 fn find_in(reader: &mut EsmReader, end: usize, record_type: [u8; 4], form_id: u32, depth: u32) -> Result<Option<RawRecord>> {
@@ -311,6 +369,13 @@ mod tests {
         assert_eq!(found.subrecords, vec![(*b"EDID", b"Gun\0".to_vec()), (*b"DATA", vec![5, 6])]);
         assert_eq!(find_raw_record(&path, None, *b"WEAP", 0x0000_0A02).unwrap(), None, "the MISC with that id is not a WEAP");
         assert_eq!(find_raw_record(&path, None, *b"ARMO", 0x0000_0B02).unwrap(), None);
+        // The type finder reads only the groups asked for, and answers only for the forms asked about.
+        let mut types = HashMap::new();
+        let wanted = HashSet::from([0x0000_0A02, 0x0000_0B02, 0x0000_0C03]);
+        find_record_types(&path, None, |label| &label == b"MISC", &wanted, &mut types).unwrap();
+        assert_eq!(types, HashMap::from([(0x0000_0A02, *b"MISC")]));
+        find_record_types(&path, None, |_| true, &wanted, &mut types).unwrap();
+        assert_eq!(types, HashMap::from([(0x0000_0A02, *b"MISC"), (0x0000_0B02, *b"WEAP")]));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

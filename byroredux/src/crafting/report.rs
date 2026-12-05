@@ -1,11 +1,12 @@
 //! Preflight's crafting section (crafting-support PRD CRFT-DATA-003, -004, -008, -011): every authored recipe
-//! with its identity, winning plugin, recipe status and reason; the ways a script reaches crafting with their
-//! disposition (`docs/engine/crafting-corpus.md` §9); and the §6.1 interim rules that apply to the title. Reads
-//! records only; no script runs.
+//! with its identity, winning plugin, recipe status and reason; the authoring form a title writes as a script; the
+//! ways a script reaches crafting with their disposition (`docs/engine/crafting-corpus.md` §9); and the §6.1 interim
+//! rules that apply to the title. Reads records only; no script runs.
 
 use super::*;
+use crate::cell_loader::load_order::LoadOrder;
 use byroredux_plugin::esm::records::condition::ConditionList;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// What the engine does with one authored recipe.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +45,26 @@ pub(crate) struct RecipeEntry {
     /// The plugin whose record won.
     pub(crate) plugin: String,
     pub(crate) status: RecipeStatus,
+}
+
+/// A form a title authors recipes in that is no record, with why the engine does not take it into the catalog.
+pub(crate) struct ScriptForm {
+    pub(crate) form: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) reason: &'static str,
+}
+
+/// The script authoring forms of a title (CRFT-DATA-008). Each is unsupported until a translator takes it.
+pub(crate) fn script_forms(game: &str) -> &'static [ScriptForm] {
+    const FO3: &[ScriptForm] = &[ScriptForm {
+        form: "SCPT",
+        name: "scripted workbench",
+        reason: "script recipes are not translated into the catalog yet (Phase 2, #7657); the script still runs in the VM",
+    }];
+    match game {
+        "fo3" => FO3,
+        _ => &[],
+    }
 }
 
 /// A way a script reaches crafting, with its disposition (legacy-mod-compatibility §3).
@@ -132,6 +153,25 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
 /// Records a recipe's result places in the world rather than putting in an inventory (CRFT-NG-001).
 const PLACEABLE: &[&[u8; 4]] = &[b"STAT", b"SCOL", b"MSTT", b"FURN", b"ACTI", b"CONT", b"DOOR", b"TERM", b"FLOR", b"FLST", b"PKIN"];
 
+/// Adds to `record_types` the forms [`recipe_entries`] looks up that the merge does not index. A record in a
+/// top-level group no parser routes (Starfield's `GBFM`, `AACT`) is defined all the same, so its type is read from
+/// the plugin files; without it a recipe naming one reads as naming nothing. Call it before [`recipe_entries`].
+/// `paths` are the plugin files in load order, parallel to `order`.
+pub(crate) fn index_unrouted_references(index: &mut EsmIndex, order: &LoadOrder, paths: &[String]) -> anyhow::Result<()> {
+    let cobj = index.recipes.values().flat_map(|cobj| {
+        std::iter::once(cobj.created_form).chain(cobj.components.iter().map(|&(form, _)| form))
+    });
+    let rcpe = index.recipe_records.values().flat_map(|rcpe| {
+        std::iter::once(rcpe.category).chain(rcpe.ingredients.iter().chain(&rcpe.outputs).map(|&(form, _)| form))
+    });
+    let unknown: HashSet<u32> =
+        cobj.chain(rcpe).filter(|&form| form != 0 && !index.record_types.contains_key(&form)).collect();
+    if !unknown.is_empty() {
+        index.record_types.extend(crate::commands::plugins::unrouted_record_types(order, paths, &unknown)?);
+    }
+    Ok(())
+}
+
 /// Every authored recipe of the load order, in FormID order. `plugin` names the plugin whose record won.
 pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -> Vec<RecipeEntry> {
     let book = CraftingBook::from_index(index);
@@ -162,7 +202,7 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
     let mut entries = BTreeMap::new();
     // Skyrim, Fallout 4 and Starfield author `COBJ`; Fallout 3 / New Vegas recipes are `RCPE`.
     if index.game != GameKind::Fallout3NV && index.game != GameKind::Oblivion {
-        let stations: std::collections::HashSet<u32> = book.bench_keywords.values().flatten().copied().collect();
+        let stations: HashSet<u32> = book.bench_keywords.values().flatten().copied().collect();
         for cobj in index.recipes.values() {
             let output_type = index.record_types.get(&cobj.created_form);
             let status = if cobj.created_form == 0 {
@@ -225,9 +265,9 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
 /// not supported, the entry points and the interim rules.
 pub(crate) fn report_lines(game: &str, entries: &[RecipeEntry]) -> Vec<String> {
     let mut lines = vec!["crafting:".to_owned()];
+    lines.extend(script_forms(game).iter().map(|form| format!("  {} ({}) unsupported: {}", form.form, form.name, form.reason)));
     if entries.is_empty() {
         lines.push(match game {
-            "fo3" => "  no recipe records: the vanilla workbench is a script (Phase 2)".to_owned(),
             "oblivion" => "  no station recipes: effect composition is outside crafting's scope".to_owned(),
             _ => "  no recipe records".to_owned(),
         });
@@ -276,7 +316,11 @@ pub(crate) fn report_json(game: &str, entries: &[RecipeEntry]) -> serde_json::Va
         .collect();
     let rules: Vec<serde_json::Value> =
         interim_rules(game).iter().map(|rule| serde_json::json!({"issue": rule.issue, "rule": rule.rule})).collect();
-    serde_json::json!({"recipes": recipes, "entry_points": points, "interim_rules": rules})
+    let scripts: Vec<serde_json::Value> = script_forms(game)
+        .iter()
+        .map(|form| serde_json::json!({"form": form.form, "name": form.name, "status": "unsupported", "reason": form.reason}))
+        .collect();
+    serde_json::json!({"recipes": recipes, "script_forms": scripts, "entry_points": points, "interim_rules": rules})
 }
 
 #[cfg(test)]
@@ -355,6 +399,17 @@ mod tests {
         fallout4.recipes.insert(1, cobj(1, ITEM));
         let entries = recipe_entries(&fallout4, |_| String::new());
         assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("later phase")));
+    }
+
+    /// Fallout 3 authors its workbench as a script, so the section lists that form with a status (CRFT-DATA-008).
+    #[test]
+    fn fallout_3_lists_its_script_authored_form() {
+        let lines = report_lines("fo3", &[]).join("\n");
+        assert!(lines.contains("SCPT (scripted workbench) unsupported"), "{lines}");
+        let json = report_json("fo3", &[]);
+        assert_eq!(json["script_forms"][0]["form"], "SCPT");
+        assert_eq!(json["script_forms"][0]["status"], "unsupported");
+        assert_eq!(report_json("fnv", &[])["script_forms"], serde_json::json!([]));
     }
 
     /// Every wave's title lists the §6.1 rules that apply to it (CRFT-DATA-011).
