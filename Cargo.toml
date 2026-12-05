@@ -57,7 +57,7 @@ license = "MIT"
 
 # Lint policy shared by the crates that contain no `unsafe` code. A crate opts in with
 # `[lints] workspace = true`; a crate that needs `unsafe` (renderer, core, nif, plugin,
-# bink2, fsr3-sys, cxx-bridge, pex, byroredux, byro-launcher) deliberately does NOT inherit
+# bink2, fsr3-sys, cxx-bridge, byroredux, byro-launcher) deliberately does NOT inherit
 # this table and carries its own policy (the renderer's `undocumented_unsafe_blocks` deny
 # lives in its lib.rs). Cargo does not allow overriding an inherited table, so a crate that
 # gains its first `unsafe` block has to drop `workspace = true`, which is the point: the

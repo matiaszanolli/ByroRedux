@@ -88,7 +88,7 @@ impl Archive {
 //          script-objects (Game/Utility/Debug/Math/…) whose API identity
 //          is semantically load-bearing.
 //   ERASE: literal values (→ `#`), ref identities — locals, params,
-//          properties (→ `$`), and Champollion's decompiler temporaries
+//          properties (→ `$`), and the compiler's temporaries
 //          (also bare idents → `$`). Casts are unwrapped (the recognizers
 //          already see through them).
 

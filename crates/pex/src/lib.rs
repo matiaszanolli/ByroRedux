@@ -5,9 +5,7 @@
 //! This is **Phase 1 of M47.2**: decode a `.pex` into a structured
 //! [`Pex`] model — header, string table, debug info, and objects (script
 //! classes) with their properties, states, and functions down to the
-//! per-function bytecode [`Instruction`] stream. It is a structural port
-//! of the `Pex/` half of [Champollion](https://github.com/Orvid/Champollion),
-//! the reference `.pex` → `.psc` decompiler.
+//! per-function bytecode [`Instruction`] stream. 
 //!
 //! What it does **not** do: reconstruct control flow / expressions from the
 //! bytecode (that is the Phase 2 decompiler, which consumes
@@ -27,7 +25,6 @@ mod call_sites;
 pub mod decompile;
 mod model;
 mod opcode;
-mod reader;
 
 pub use call_sites::*;
 pub use model::*;
@@ -93,7 +90,7 @@ pub(crate) fn string_byte_budget(base: usize) -> usize {
 ///
 /// Endianness (and thus game dialect) is auto-detected from the magic.
 pub fn parse(bytes: &[u8]) -> Result<Pex, PexError> {
-    reader::Reader::new(bytes).read_binary()
+    todo!()
 }
 
 #[cfg(test)]
