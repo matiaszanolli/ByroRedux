@@ -457,6 +457,8 @@ mod fragment_activation_order_tests {
             (ACTIVATION, CLEANUP),
             ("extension_cell_load_dispatch_system", CLEANUP),
             ("extension_equipment_dispatch_system", CLEANUP),
+            // #7653 — an item script's equipment change is appended while it runs.
+            ("obscript_item_system", "extension_equipment_dispatch_system"),
             ("extension_input_dispatch_system", CLEANUP),
             ("extension_session_dispatch_system", CLEANUP),
             ("extension_hit_dispatch_system", CLEANUP),
