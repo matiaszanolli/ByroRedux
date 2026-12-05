@@ -485,8 +485,9 @@ bool rayHitHasCoverage(
         return false;
     }
     // Pure blend geometry uses alpha as binary coverage for ray traversal.
-    // Physical dielectric transmission is reserved for MATERIAL_KIND_GLASS;
-    // furniture/paintings with noisy authored alpha remain solid blockers.
+    // Physical dielectric transmission is reserved for MATERIAL_KIND_GLASS.
+    // The raster path blends by the same alpha fractionally (#7767); rays
+    // have no partial coverage yet, so any covered texel blocks.
     if ((inst.flags & INSTANCE_FLAG_ALPHA_BLEND) != 0u
         && mat.materialKind != MATERIAL_KIND_GLASS) {
         return alpha >= (1.0 / 255.0);

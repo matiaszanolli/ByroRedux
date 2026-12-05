@@ -5223,21 +5223,12 @@ void main() {
         indirectLight = ambient * ambientAO + indirect;
     }
 
-    // Glass compositing: Fresnel controls the output alpha.
+    // A blended surface blends by its authored alpha: the coverage chain's
+    // value (colour-texture or opacity-map alpha × material alpha × vertex
+    // alpha). Only glass replaces it. #7767 — replacing it with material alpha
+    // drew stains, webs, brows and face scars as solid sheets.
     float finalAlpha = texColor.a;
-    // Most legacy lit alpha-blend geometry uses texture alpha as binary
-    // coverage, not optical transmission (round tables, paintings, trim).
-    // Preserve materialAlpha for animated whole-object fades, but do not let
-    // noisy diffuse alpha make solid furniture see-through. Glass, decals and
-    // HairTint retain their dedicated blend semantics.
-    // SMM-OPA-003 — a bound opacity map is authored opacity, not the noisy
-    // colour-texture alpha this rule guards against: the material blends by it.
-    bool coverageOnlyBlend = isAlphaBlend && !isGlass
-        && renderLayer != RENDER_LAYER_DECAL && mat.materialKind != MATERIAL_KIND_HAIR_TINT
-        && mat.opacityMapIndex == 0u;
-    if (coverageOnlyBlend) {
-        finalAlpha = clamp(mat.materialAlpha, 0.0, 1.0);
-    }
+    // Glass compositing: Fresnel controls the output alpha.
     if (isGlass) {
         // This is the non-IOR fallback. Coverage should be the dielectric
         // Fresnel term, not an arbitrary 12–70% opacity ramp. The old floor

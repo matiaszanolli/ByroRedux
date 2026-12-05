@@ -9023,25 +9023,32 @@ fn every_pbr_reader_takes_the_maps() {
     }
 }
 
-/// SMM-OPA-003 — a blended material with an opacity source blends by it. The
-/// lit path otherwise takes a blended surface's alpha from the material alone,
-/// to keep noisy colour-texture alpha from showing through solid furniture; a
-/// bound opacity map is excluded from that rule, so the final alpha stays the
-/// coverage chain's (opacity × material alpha × vertex alpha).
+/// #7767 / SMM-OPA-003 — a lit blended surface blends by the coverage chain's
+/// value (texture or opacity-map alpha × material alpha × vertex alpha). Glass
+/// is the one kind that replaces it. A rule that took the material's alpha
+/// alone drew stains, webs, brows and face scars as solid sheets.
 #[test]
-fn a_blended_material_with_an_opacity_map_blends_by_it() {
+fn a_lit_blend_takes_its_alpha_from_the_coverage_chain() {
     let sources = all_shader_code();
     let frag = sources
         .iter()
         .find(|(name, _)| name == "triangle.frag")
         .map(|(_, code)| code.as_str())
         .expect("triangle.frag");
-    let start = frag.find("bool coverageOnlyBlend =").expect("the binary-coverage rule");
-    let rule = &frag[start..start + frag[start..].find(';').expect("statement end")];
-    assert!(
-        rule.contains("&& mat.opacityMapIndex == 0u"),
-        "the binary-coverage rule must leave an opacity-mapped blend alone: {rule}"
+    let initial = "float finalAlpha = texColor.a;";
+    let start = frag.find(initial).expect("final alpha") + initial.len();
+    let end = start
+        + frag[start..]
+            .find("float auxiliaryAlpha")
+            .expect("the colour output");
+    let composite = &frag[start..end];
+    assert_eq!(
+        composite.matches("finalAlpha =").count(),
+        1,
+        "only glass may replace the final alpha"
     );
-    let initial = frag.find("float finalAlpha = texColor.a;").expect("final alpha");
-    assert!(initial < start, "the final alpha starts as the coverage chain's value");
+    assert!(composite.contains("finalAlpha = clamp(glassFresnel"));
+    for operator in ["finalAlpha *=", "finalAlpha +=", "finalAlpha -="] {
+        assert!(!composite.contains(operator), "{operator} rescales coverage");
+    }
 }

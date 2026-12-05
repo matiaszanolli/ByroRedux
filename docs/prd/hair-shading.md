@@ -1,6 +1,7 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: PROPOSED (2026-11-01). Revision 2, same day, folds in
+**Status**: PROPOSED (2026-12-05). Revision 3 corrects the raster blend
+description after #7767. Revision 2 (2026-11-01) folded in
 review round 1 (HEAD corrections to the raster blend rule, ray flags, FSR
 mask and Skyrim/FO4 hair spawn path; the missing FO4 `F4SF1` `Hair` bit;
 corrected record-signal citations; split multi-observable requirements;
@@ -145,12 +146,12 @@ a requirement in §5 changes, or deliberately keeps.
 |---|---|---|---|
 | P1 | Direct specular | Isotropic GGX. The anisotropic GGX lobe (`distributionGGXAniso` in `include/pbr.glsl`, branch in `include/lighting.glsl`) runs only when `mat.anisotropic > 0`, which no translated content sets (`material_translate.rs`, #3613); reachable by `mat.set` only. | HAIR-BSDF |
 | P2 | Strand frame | `Vertex` carries a tangent; legacy meshes take it from the `NiBinaryExtraData` "Tangent space" blob or synthesise it from UVs (`crates/nif/src/import/mesh/tangent.rs`, nifly `CalcTangentSpace`). Which UV axis follows the strand on a hair card is not known. | HAIR-TAN |
-| P3 | Raster coverage | `alphaComparePass` discard for alpha-tested materials (`triangle.frag`). For alpha-blended fragments the blend output depends on the kind: `coverageOnlyBlend` (`triangle.frag`, the `finalAlpha` block before the glass branch) replaces texture alpha with `materialAlpha` for every blended non-glass, non-decal material except kind 6. Skyrim and FO4 HairTint therefore blend by texture alpha, while FO3, FNV and Oblivion hair (no kind 6) blend at material alpha, so their texture alpha acts only through the test. | HAIR-TMP-001 |
+| P3 | Raster coverage | `alphaComparePass` discard for alpha-tested materials (`triangle.frag`). An alpha-blended fragment outputs the coverage value (texture or opacity-map alpha × material alpha × vertex alpha) for every material except glass, so blended hair on every game blends by its texture alpha (#7767; before it, only kind 6 did, and the rest blended at material alpha). | HAIR-TMP-001 |
 | P4 | Shadow rays | Every BLAS is built `GeometryFlagsKHR::OPAQUE` (`blas_static.rs`, `blas_skinned.rs`) and every shadow-transport ray query uses `gl_RayFlagsOpaqueEXT` (`include/shadow_transport.glsl`; the one `gl_RayFlagsNoOpaqueEXT` query in the tree is the volumetric window-glass portal test in `volumetrics_inject.comp`). Alpha is handled by re-tracing past uncovered hits up to `MAX_ALPHA_SKIP_LAYERS` (8) layers in `traceShadowTransmittanceDetailed` (`include/shadow_transport.glsl`); the opaque walk then ends and the segment proceeds as unoccluded by opaque geometry. | HAIR-SHD-003 |
 | P5 | Shadow coverage | `rayHitHasCoverage` (`include/ray_hit.glsl`) is binary: an alpha-tested texel blocks or not; an alpha-blended, non-glass texel blocks fully at alpha ≥ 1/255. A hair fringe at alpha 0.3 is a full blocker. | HAIR-SHD-001 |
 | P6 | Shadow bucket | Blended actor draws keep `VISIBILITY_LAYER_DYNAMIC_ACTOR` (`shadow_mask_for_instance`, `crates/renderer/src/vulkan/acceleration/predicates.rs`), so hair stays a shadow caster. | HAIR-SHD-005 keeps it |
 | P7 | Transmission lobe visibility | The transmission-lobe shadow ray skips the receiver's own instance (#5249, `MAX_TRANSMISSION_SELF_SKIPS`, `shadow_transport.glsl`). | HAIR-SHD-006 |
-| P8 | Upscaler masks | Alpha-blended fragments write `min(finalAlpha, 0.9)` to the FSR reactive mask (`outFsrReactive` at the end of `triangle.frag`), where `finalAlpha` is the P3 blend output: texture-alpha coverage for kind 6, `materialAlpha` for other blended hair. Fragments of the opaque pipeline (alpha-tested cutouts) write 0. TAA rejects history on mesh-ID mismatch ([§ TAA](../engine/renderer.md#taa-m375)). | HAIR-TMP-002, HAIR-TMP-003 |
+| P8 | Upscaler masks | Alpha-blended fragments write `min(finalAlpha, 0.9)` to the FSR reactive mask (`outFsrReactive` at the end of `triangle.frag`), where `finalAlpha` is the P3 blend output, the coverage value. Fragments of the opaque pipeline (alpha-tested cutouts) write 0. TAA rejects history on mesh-ID mismatch ([§ TAA](../engine/renderer.md#taa-m375)). | HAIR-TMP-002, HAIR-TMP-003 |
 
 ### 3.3 Classification outcomes
 
@@ -382,12 +383,10 @@ beside, the subsurface class of
 ### 5.5 Raster coverage and temporal stability (`HAIR-TMP`)
 
 - **HAIR-TMP-001.** Hair-class raster fragments MUST keep their authored
-  alpha test, and the `coverageOnlyBlend` exception that kind 6 has today
-  (P3) MUST be keyed on the hair class instead of on kind 6, so every
-  hair-class blended fragment outputs texture-alpha coverage. Today FO3,
-  FNV and Oblivion hair blend at material alpha. **Phase 0: verify** with
+  alpha test, and every hair-class blended fragment MUST output
+  texture-alpha coverage, as P3 does today. **Phase 0: verify** with
   `dump_alpha` which vanilla hair meshes are alpha-blended rather than
-  only alpha-tested, which bounds how many meshes this changes (§6 row 7).
+  only alpha-tested, which bounds how many meshes this covers (§6 row 7).
   Any further change to raster transparency for hair is Q4.
 - **HAIR-TMP-002.** Hair-class alpha-blended fragments MUST write
   `min(coverage, 0.9)` to the FSR reactive mask, as kind 6 does today
@@ -437,7 +436,7 @@ beside, the subsurface class of
 | 4 | How the original engines treat hair alpha in their shadow passes is not documented in any source in the reference set; Redux does not depend on it. | Stochastic RT coverage (HAIR-SHD-001). | — | Per-frame noise in hair shadows. HAIR-SHD-002 feeds it to the existing accumulators; HAIR-TMP-003 measures the result. |
 | 5 | Redux today: an alpha-blended hair fringe is a full shadow blocker (P5). | Fringe blocks by its coverage. | — | Lighter shadows under hair and hats than the current build shows. Expected; reviewed in the HAIR-OBS-005 captures. |
 | 6 | Redux today: transmission-lobe shadow rays ignore the receiver's own instance (P7, #5249). | Hair TT is attenuated by its own cards (HAIR-SHD-006). | — | Changing a shared transport function can regress foliage and skin transmission. The change is gated to the hair class and the existing transmission tests MUST stay green. |
-| 7 | Redux today: FO3, FNV and Oblivion blended hair blends at material alpha; Skyrim/FO4 HairTint blends at texture alpha (P3). | All hair-class blends use texture-alpha coverage (HAIR-TMP-001). | The kind-6 special case in `coverageOnlyBlend`. | Fringes of legacy hair become translucent and can show sorting artefacts inside one hair mesh. The A6 captures show it; Q4 owns any further raster change. |
+| 7 | Redux today: hair-class blends on every game use texture-alpha coverage (P3, #7767). | Kept (HAIR-TMP-001). | — | Fringes of legacy hair are translucent and can show sorting artefacts inside one hair mesh. The A6 captures show it; Q4 owns any further raster change. |
 
 ---
 
@@ -674,3 +673,4 @@ every in-scope game, and A5/A6 retained for each.
 |---|---|---|---|
 | 1 | 2026-11-01 | First draft | — |
 | 2 | 2026-11-01 | Review round 1 folded in: HEAD fixes (P3 blend rule, P4 ray flags, P8 FSR mask, Skyrim/FO4 hair spawn path); FO4 `F4SF1` Hair bit (S11, HAIR-CLS-009); record-signal citations (UESP HDPT/HAIR, GECK Hair); HairTint disassembly sourcing; split HAIR-TAN-005, HAIR-SHD-008, HAIR-OBS-006; HAIR-TMP-001/-002 rewritten; M56 class alignment (HAIR-CLS-010); Q2 reframed as the flag-budget call; sibling and archive links; coordinator cross-PRD sync (sibling links and citations) | claude: revise |
+| 3 | 2026-12-05 | HEAD correction after #7767: lit blends output coverage alpha for every material but glass (P3, P8, HAIR-TMP-001, §6 row 7) | — |
