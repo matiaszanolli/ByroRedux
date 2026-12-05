@@ -1025,22 +1025,11 @@ impl EsmCellIndex {
                             && (!authored_ids.contains(&r.form_id)
                                 || authored_in.contains(&(r.form_id, cell_id))))
                 });
-            }
-            // LMC-REC-012 (#7731) — a bake goes on drawing what it absorbed after this plugin
-            // deletes, moves or edits it. A bake also absorbs placements listed in another cell (the
-            // worldspace persistent cell), so the cell that changes one need not be the cell that
-            // baked it: the bake's own list decides. Marked on the base copy, so a re-bake by
-            // `other` clears it in `precombine_stale_after`.
-            for cell in self
-                .cells
-                .values_mut()
-                .chain(self.worldspace_persistent_cells.values_mut())
-                .chain(
-                    self.exterior_cells
-                        .values_mut()
-                        .flat_map(|g| g.values_mut()),
-                )
-            {
+                // LMC-REC-012 (#7731) — a bake goes on drawing what it absorbed after this
+                // plugin deletes, moves or edits it. A bake also absorbs placements listed in
+                // another cell (the worldspace persistent cell), so the cell that changes one
+                // need not be the cell that baked it: the bake's own list decides. Marked on the
+                // base copy, so a re-bake by `other` clears it in `precombine_stale_after`.
                 cell.precombine_stale = cell.precombine_stale
                     || cell.absorbed_ref_bakes.iter().any(|(form, _)| {
                         tombstones.contains(form) || authored_ids.contains(form)

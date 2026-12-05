@@ -652,8 +652,8 @@ First step: `git log --since=<last report> --format='%h %cs %s' -- crates/plugin
 - Stale precombines (LMC-REC-012; fixed in `248b43b2f`, #7615): `merge_cell_override` sets
   `CellData::precombine_stale` when an override that copies the `XCRI` lists forward changes or deletes an absorbed
   reference (a re-bake ends staleness; a later copy cannot). `merge_from` also marks every cell whose bake absorbed a
-  placement the plugin deletes or moves to another cell, override or not (#7731 `e2e9b5f8d`,
-  `a_departed_persistent_reference_makes_the_absorbing_cells_precombine_stale`). Loaders read the bake only through
+  placement the plugin deletes, moves or edits from any cell (#7731 `e2e9b5f8d`, widened in `a1342ae19`,
+  `an_edited_persistent_reference_makes_the_absorbing_cells_precombine_stale`). Loaders read the bake only through
   `active_precombined_mesh_hashes` / `active_absorbed_ref_bakes` — a spawn or pre-parse site reading the raw fields to
   draw is the regression. Pinned in `cell/tests/merge.rs`
   (`an_override_of_an_absorbed_reference_makes_the_precombine_stale`, `a_rebake_ends_the_staleness`,
