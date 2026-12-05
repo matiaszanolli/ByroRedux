@@ -1,6 +1,6 @@
 # Crafting Support — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 15 records the §6.1 trace issues. Revision 14 recorded the owner's approval of revision 13's §6.1 interim rule for crafting stations whose Uses Skill is not Smithing. Revision 12 recorded the owner's approval of revision 11.
+**Status**: ACTIVE (2026-12-05). Revision 16 records the owner's approval of the reworded Fallout 4 reward rule in §6.1. Revision 15 recorded the §6.1 trace issues. Revision 14 recorded the owner's approval of revision 13's §6.1 interim rule for crafting stations whose Uses Skill is not Smithing. Revision 12 recorded the owner's approval of revision 11.
 
 **Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Verify items are tracked in the [corpus verify register](../engine/crafting-corpus.md#7-verify-register).
 
@@ -333,7 +333,7 @@ differing from the original; the report and the open issue keep that visible.
 | Fallout 3 crafted condition above full health is stored as full health ([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)) | 2 | #7661 |
 | Skyrim crafting at a station whose Uses Skill is not Smithing (Dragonborn's staff enchanter uses Enchanting) credits no experience ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 1 | #7766 |
 | New Vegas crafting gives no experience or skill advance, and each commit raises `Items Crafted` once ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 1 | #7760 |
-| Fallout 4 crafting gives no experience, and each operation raises the tracked stat named for it ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 3 | #7761 |
+| Fallout 4 crafting awards no experience until the amount is sourced (the original does award it), and each operation raises the tracked stat named for it ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 3 | #7761 |
 | A batch is one commit, one event and one reward ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | Each wave with batch crafting | #7762 |
 | Starfield shows a recipe's authored cost; perks that scale cost or result are reported as not modeled ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 4 | #7763 |
 | Fallout 4 bench-to-class, swap, removal and other copies ([crafting design §8](../engine/crafting.md#8-modify-operations-the-equipment-contract)) | 3 | #7764 |
@@ -541,3 +541,4 @@ recipe status.
 | 13 | 2026-12-05 | §6.1 interim rule for a Skyrim crafting station whose Uses Skill is not Smithing (the staff enchanter) | claude: revise |
 | 14 | 2026-12-05 | Owner approval of revision 13: the §6.1 interim rule for a Skyrim crafting station whose Uses Skill is not Smithing | owner: approved |
 | 15 | 2026-12-05 | §6.1 trace issues filed and recorded: #7760 to #7766 | — |
+| 16 | 2026-12-05 | §6.1 Fallout 4 reward rule reworded: shipped data shows the original awards crafting experience (#7761); the engine still awards none until the amount is sourced | owner: approved |

@@ -111,7 +111,7 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
     const FO3: &[InterimRule] = &[rule(7661, "a crafted condition above full health is stored as full health")];
     const SKYRIM: &[InterimRule] = &[rule(7766, "crafting at a station whose Uses Skill is not Smithing credits no experience")];
     const FO4: &[InterimRule] = &[
-        rule(7761, "crafting gives no experience; each operation raises the tracked stat named for it"),
+        rule(7761, "crafting awards no experience until the amount is sourced (the original does award it); each operation raises the tracked stat named for it"),
         rule(7764, "bench-to-class, swap, removal and other copies follow the crafting design's equipment contract"),
     ];
     const STARFIELD: &[InterimRule] = &[
