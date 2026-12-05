@@ -918,6 +918,8 @@ mod tests {
         index.workbenches.insert(base, WorkbenchData { bench_type, uses_skill });
     }
 
+    /// Phase 1 transaction acceptance across titles.
+    mod acceptance;
     /// Mod-wins fixtures built from real plugin files.
     mod plugin_fixtures;
 
