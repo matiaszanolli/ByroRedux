@@ -56,6 +56,9 @@ pub(super) struct FnCx<'a> {
     pub impure: Vec<u32>,
     pub syms: HashMap<String, Sym>,
     pub void_return: bool,
+    /// Non-temporary variables currently acting as the merge variable of a
+    /// `&&` / `||` (the compiler may write the result straight into them).
+    pub forced: std::collections::HashSet<String>,
     slots: Vec<Option<Slot>>,
     live: HashMap<String, usize>,
     budget: usize,
@@ -133,6 +136,7 @@ impl<'a> FnCx<'a> {
             impure: vec![0; n + 1],
             syms,
             void_return: super::types::is_void(&f.return_type_name),
+            forced: std::collections::HashSet::new(),
             slots: Vec::new(),
             live: HashMap::new(),
             budget: n.saturating_mul(BUDGET_PER_INSTRUCTION).saturating_add(4096),
@@ -237,7 +241,7 @@ impl<'a> FnCx<'a> {
     }
 
     pub fn is_temp(&self, lc: &str) -> bool {
-        self.syms.get(lc).is_some_and(|s| s.temp)
+        self.syms.get(lc).is_some_and(|s| s.temp) || self.forced.contains(lc)
     }
 
     // ── pending temporaries ─────────────────────────────────────
@@ -254,6 +258,20 @@ impl<'a> FnCx<'a> {
     pub fn set_pending(&mut self, lc: String, ex: Ex) {
         self.slots.push(Some(Slot { name: lc.clone(), ex }));
         self.live.insert(lc, self.slots.len() - 1);
+    }
+
+    /// A temporary is being overwritten: if its value was never read, emit
+    /// it, and everything defined before it, as expression statements.
+    pub fn flush_through(&mut self, lc: &str, out: &mut Stmts) {
+        let Some(&idx) = self.live.get(lc) else {
+            return;
+        };
+        for slot in self.slots[..=idx].iter_mut() {
+            if let Some(s) = slot.take() {
+                self.live.remove(&s.name);
+                out.push(sp(Stmt::ExprStmt(s.ex.e)));
+            }
+        }
     }
 
     /// Emit every temporary nobody consumed as an expression statement.

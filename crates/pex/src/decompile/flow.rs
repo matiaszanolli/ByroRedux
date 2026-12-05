@@ -1,7 +1,7 @@
 //! Structured control flow: `if` / `else` / `while` recovered from the
 //! compiler's jump patterns, and the `&&` / `||` value merges.
 
-use byroredux_papyrus::ast::{BinaryOp, Expr, Stmt};
+use byroredux_papyrus::ast::{AssignOp, BinaryOp, Expr, Identifier, Stmt};
 
 use super::function::{sp, Ex, FnCx, Res, Stmts, NONE_IP};
 use crate::{OpCode, Value};
@@ -169,6 +169,41 @@ impl<'a> FnCx<'a> {
             || i.var_args.iter().any(is)
     }
 
+    /// The jump target of `jmpt v L` / `jmpf v L` at `jp` when it opens a
+    /// value merge for `lc`: forward, and the code up to `L` is a pure
+    /// recomputation of `lc` that ends by writing it (`last` is the index
+    /// of that final write, which may itself be an assignment).
+    fn merge_target(&self, jp: usize, hi: usize, lc: &str) -> Option<usize> {
+        let all = self.ins;
+        let j = all.get(jp)?;
+        if !matches!(j.op, OpCode::JmpT | OpCode::JmpF) {
+            return None;
+        }
+        let Some(Value::Identifier(c)) = j.args.first() else {
+            return None;
+        };
+        if !c.eq_ignore_ascii_case(lc) {
+            return None;
+        }
+        let tgt = self.targets[jp];
+        if tgt <= jp + 1 || tgt > hi || tgt > self.n {
+            return None;
+        }
+        let last = tgt - 1;
+        (self.impure[last] == self.impure[jp + 1] && self.defines(last, lc)).then_some(tgt)
+    }
+
+    /// Whether the `cast` at `ip` into a plain variable starts a value
+    /// merge (`v = v || f()` is compiled as `cast v v; jmpt v L; ...;
+    /// cast v t`).
+    pub(super) fn merge_ahead(&self, ip: usize, lc: &str) -> bool {
+        let all = self.ins;
+        all[ip].op == OpCode::Cast
+            && self.merge_target(ip + 1, self.n, lc).is_some_and(|tgt| {
+                all[tgt - 1].op == OpCode::Cast
+            })
+    }
+
     /// `jmpf t L` / `jmpt t L` where the code up to `L` only recomputes `t`
     /// is the compiler's `&&` / `||`: fold it into one pending expression
     /// and return the index to continue from.
@@ -182,14 +217,11 @@ impl<'a> FnCx<'a> {
         if !self.is_temp(&lc) || !self.has_pending(&lc) {
             return Ok(None);
         }
-        let tgt = self.targets[ip];
-        if tgt <= ip + 1 || tgt > hi || tgt >= self.n {
+        let Some(tgt) = self.merge_target(ip, hi, &lc) else {
             return Ok(None);
-        }
-        if self.impure[tgt] != self.impure[ip + 1]
-            || !self.defines(tgt - 1, &lc)
-            || !self.uses(tgt, &lc)
-        {
+        };
+        let plain = self.forced.contains(&lc);
+        if !plain && (tgt >= self.n || !self.uses(tgt, &lc)) {
             return Ok(None);
         }
         self.enter("short-circuit")?;
@@ -216,9 +248,18 @@ impl<'a> FnCx<'a> {
             BinaryOp::Or
         };
         let merged = self.binary_exprs(ip, op, left, right)?;
-        self.set_pending(lc, merged);
+        if plain {
+            self.forced.remove(&lc);
+            self.flush(out);
+            out.push(sp(Stmt::Assign {
+                target: sp(Expr::Ident(Identifier::new(name.clone()))),
+                op: AssignOp::Eq,
+                value: merged.e,
+            }));
+        } else {
+            self.set_pending(lc, merged);
+        }
         self.leave();
-        let _: Option<Expr> = None;
         Ok(Some(tgt))
     }
 }

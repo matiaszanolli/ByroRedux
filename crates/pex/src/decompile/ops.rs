@@ -103,6 +103,14 @@ impl<'a> FnCx<'a> {
         ins.var_args.iter().map(|v| self.operand(ip, v)).collect()
     }
 
+    /// `Guard.<name>(guards...)`, the form the language gives guard operations.
+    fn guard_call(&mut self, ip: usize, name: &str, ins: &'a Instruction) -> Res<Ex> {
+        let object = self.node(ip, Expr::Ident(Identifier::new("Guard")), 1)?;
+        let callee = self.member(ip, object, name)?;
+        let args = self.varargs(ip, ins)?;
+        self.call(ip, callee, args)
+    }
+
     fn binary(&mut self, ip: usize, op: BinaryOp) -> Res<Ex> {
         let (a, b) = (self.arg(ip, 1)?, self.arg(ip, 2)?);
         let left = self.operand(ip, a)?;
@@ -162,17 +170,14 @@ impl<'a> FnCx<'a> {
     /// becomes an assignment (or a bare expression for a discarded result).
     fn define(&mut self, ip: usize, dest: &str, ex: Ex, out: &mut Stmts) {
         let lc = dest.to_ascii_lowercase();
-        if self.is_temp(&lc) && lc != "::nonevar" {
-            if let Some(old) = self.take_pending(&lc) {
-                out.push(sp(Stmt::ExprStmt(old.e)));
-            }
+        if !self.is_temp(&lc) && self.merge_ahead(ip, &lc) {
+            self.forced.insert(lc.clone());
+        }
+        if self.is_temp(&lc) {
+            self.flush_through(&lc, out);
             self.set_pending(lc, ex);
-        } else if lc == "::nonevar" {
-            self.flush(out);
-            out.push(sp(Stmt::ExprStmt(ex.e)));
         } else {
             self.flush(out);
-            let _ = ip;
             out.push(sp(Stmt::Assign {
                 target: sp(Expr::Ident(Identifier::new(dest))),
                 op: AssignOp::Eq,
@@ -204,7 +209,17 @@ impl<'a> FnCx<'a> {
         let ins = &all[ip];
         use OpCode::*;
         match ins.op {
-            Nop | LockGuards | UnlockGuards | TryLockGuards => {}
+            Nop => {}
+            LockGuards | UnlockGuards => {
+                let name = if ins.op == LockGuards { "lock" } else { "unlock" };
+                let ex = self.guard_call(ip, name, ins)?;
+                self.statement(out, Stmt::ExprStmt(ex.e));
+            }
+            TryLockGuards => {
+                let dest = self.ident_arg(ip, 0)?;
+                let ex = self.guard_call(ip, "trylock", ins)?;
+                self.define(ip, dest, ex, out);
+            }
             IAdd | FAdd => {
                 let ex = self.binary(ip, BinaryOp::Add)?;
                 self.define(ip, self.ident_arg(ip, 0)?, ex, out);
