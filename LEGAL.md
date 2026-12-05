@@ -37,7 +37,9 @@ formats and tools ByroRedux works with.
 
 ByroRedux as a whole is **not** a clean-room implementation. The clean-room claim covers only
 the Bink 2 video and Bink Audio decoders (`crates/bink2`, `crates/binkaudio`), under the
-rules, and with the disclosures, in [docs/clean-room-decoders.md](docs/clean-room-decoders.md).
+rules, and with the disclosures, in [docs/clean-room-decoders.md](docs/clean-room-decoders.md),
+and the compiled Papyrus reader and decompiler (`crates/pex`), under the rules, and with the
+disclosures, in [docs/clean-room-pex.md](docs/clean-room-pex.md).
 
 ## Third-party material
 

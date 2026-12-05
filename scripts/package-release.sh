@@ -25,8 +25,6 @@ VENDORED_LICENSES=(
     third_party/ffmpeg/COPYING.LGPLv2.1
     third_party/ffmpeg/LICENSE.md
     third_party/ffmpeg/PATCHES.md
-    third_party/champollion/COPYING.LESSER
-    third_party/champollion/COPYING
     third_party/ruffle/LICENSE.md
     assets/fonts/noto-sans/OFL.txt
 )

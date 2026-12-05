@@ -62,22 +62,6 @@ state on flush.
 - Source release, changes, build settings and how to relink:
   [`third_party/ffmpeg/PATCHES.md`](third_party/ffmpeg/PATCHES.md)
 
-## Champollion (Papyrus `.pex` reader and decompiler)
-
-Parts of [`crates/pex`](crates/pex) are a Rust port of
-[Champollion](https://github.com/Orvid/Champollion): the `.pex` reader, data
-model and opcode table, the decompiler, and the event name list. Champollion is
-Copyright (c) 2022 Nikita Lita, (c) 2015 Orvid King and (c) 2013 Paul-Henry
-Perrin, and is licensed under the **GNU Lesser General Public License, version
-3**. The ported parts remain under that licence, not under ByroRedux's MIT
-licence. `crates/pex` is compiled into the engine binary.
-
-**The port is modified:** it is rewritten in Rust and builds ByroRedux's Papyrus
-syntax tree instead of writing `.psc` text.
-
-- LGPL 3: [`third_party/champollion/COPYING.LESSER`](third_party/champollion/COPYING.LESSER)
-- GPL 3, which the LGPL 3 builds on: [`third_party/champollion/COPYING`](third_party/champollion/COPYING)
-
 ## Ruffle
 
 The Flash/Scaleform menus run on [Ruffle](https://github.com/ruffle-rs/ruffle),

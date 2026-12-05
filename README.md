@@ -491,13 +491,13 @@ BYROREDUX_STARFIELD_DATA  .../Starfield/Data
   implementation, quirks included (e.g. `StringTable.Get` reading *at* the
   offset). zlib License; reference only — no code is copied.
 - [**Champollion**](https://github.com/Orvid/Champollion) — Nikita Lita's
-  Papyrus `.pex` decompiler. ByroRedux's PEX bytecode reader
-  ([`crates/pex`](crates/pex)) is a structural port of Champollion's reader
-  and data model — the opcode table transcribed in Champollion's exact
-  order and metadata-checked by test; its decompiler output idioms (the
-  `== 1 as Bool` cast, the bare `Return` fragment terminator) guided the
-  fragment-lowering rules in `crates/scripting`. LGPL-3,
-  Copyright (c) 2022 Nikita Lita.
+  Papyrus `.pex` decompiler (LGPL-3). ByroRedux's first `.pex` reader and
+  decompiler was a port of it. [`crates/pex`](crates/pex) has since been
+  rewritten without reference to Champollion's code, and contains none of
+  it; the new code reproduces the first version's output, which is how its
+  idioms (the `== 1 as Bool` cast, the bare `Return` fragment terminator)
+  still shape the fragment-lowering rules in `crates/scripting`. How the
+  rewrite was done: [docs/clean-room-pex.md](docs/clean-room-pex.md).
 - [**The Fallout Wiki (Nukapedia)**](https://fallout.fandom.com) — the
   community's encyclopedia of Fallout game mechanics. ByroRedux's character
   and combat layers are built against its documented per-game values: the
