@@ -271,6 +271,8 @@ mod sky_params_cleanup_tests;
 #[cfg(test)]
 mod terrain_splat_tests;
 #[cfg(test)]
+mod skinned_census_tests;
+#[cfg(test)]
 mod unload_greyscale_lut_tests;
 #[cfg(test)]
 mod unload_skin_cleanup_tests;

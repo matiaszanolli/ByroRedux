@@ -60,6 +60,27 @@ fn is_identity(translation: [f32; 3], rotation: [f32; 4], scale: f32) -> bool {
         && (scale - 1.0).abs() < 1.0e-4
 }
 
+/// Why a model keeps the flat spawn instead of a node tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Decline {
+    /// The hierarchical import does not line up with the flat one mesh for mesh.
+    MeshMismatch,
+    /// No node of the hierarchical import is a root.
+    NoRoot,
+    /// The root node carries a transform the flat import folds in differently.
+    RootTransform,
+}
+
+impl Decline {
+    pub(super) fn reason(self) -> &'static str {
+        match self {
+            Self::MeshMismatch => "mesh-mismatch",
+            Self::NoRoot => "no-root",
+            Self::RootTransform => "root-transform",
+        }
+    }
+}
+
 /// Record the node tree of `scene`, whose flat import is `flat`. `None` when the
 /// hierarchical import does not line up with the flat one mesh for mesh (the
 /// props this serves are simple, and a mismatch keeps the flat spawn), or the
@@ -70,22 +91,29 @@ pub(super) fn build(
     collisions: &[byroredux_nif::import::ImportedCollision],
     pool: &mut StringPool,
 ) -> Option<Arc<GraphNodes>> {
+    try_build(scene, flat, collisions, pool)
+        .inspect_err(|decline| log::debug!("graph nodes: {} — keeping the flat spawn", decline.reason()))
+        .ok()
+}
+
+/// [`build`], saying why it declines (the cell-skinned census reports it, CSS-FALL-002).
+pub(super) fn try_build(
+    scene: &NifScene,
+    flat: &[ImportedMesh],
+    collisions: &[byroredux_nif::import::ImportedCollision],
+    pool: &mut StringPool,
+) -> Result<Arc<GraphNodes>, Decline> {
     let imported = byroredux_nif::import::import_nif_scene(scene, pool);
     if imported.meshes.len() != flat.len()
         || imported.meshes.iter().zip(flat).any(|(hierarchical, flat)| hierarchical.name != flat.name)
     {
-        log::debug!(
-            "graph nodes: hierarchical import has {} meshes against {} flat — keeping the flat spawn",
-            imported.meshes.len(),
-            flat.len()
-        );
-        return None;
+        log::debug!("graph nodes: hierarchical import has {} meshes against {} flat", imported.meshes.len(), flat.len());
+        return Err(Decline::MeshMismatch);
     }
-    let root = imported.nodes.iter().position(|node| node.parent_node.is_none())?;
+    let root = imported.nodes.iter().position(|node| node.parent_node.is_none()).ok_or(Decline::NoRoot)?;
     let root_node = &imported.nodes[root];
     if !is_identity(root_node.translation, root_node.rotation, root_node.scale) {
-        log::debug!("graph nodes: the root node carries a transform — keeping the flat spawn");
-        return None;
+        return Err(Decline::RootTransform);
     }
     let nodes: Vec<GraphNode> = imported
         .nodes
@@ -112,7 +140,7 @@ pub(super) fn build(
         })
         .collect();
     let collision_nodes = pair_collisions(&nodes, &imported.nodes, collisions);
-    Some(Arc::new(GraphNodes { nodes, collision_nodes, meshes }))
+    Ok(Arc::new(GraphNodes { nodes, collision_nodes, meshes }))
 }
 
 /// The pose of node `index` in the NIF's frame (its transforms composed down from

@@ -1,6 +1,7 @@
 # Cell-Placed Skinned Statics — Product Requirements
 
-**Status**: APPROVED (2026-12-05). Revision 3 records the owner's approval:
+**Status**: APPROVED (2026-12-05). Revision 4 folds in the Phase 0 census:
+Q5 is met and Starfield drops out of scope. Revision 3 records the owner's approval:
 Q1–Q6 decided as recommended. Revision 2 folds in review round 1 on the
 first draft, which was written from #7536 at the owner's request for a PRD
 before implementation. Statements about how an original engine or format behaves
@@ -31,7 +32,7 @@ writes the missing design.
 | Skin slots, bone palette, morph slots | [Vulkan Renderer § GPU skinning](../engine/renderer.md#gpu-skinning) |
 | Skin telemetry | [Debug CLI § skin.coverage](../engine/debug-cli.md#skincoverage--skinned-blas-refit-coverage-m293-closure) |
 | Havok bodies and constraints (excluded driver) | [PHYSAL](../engine/physal.md) |
-| The census and the site inventory | `docs/engine/cell-skinned-census.md`, written by Phase 0 |
+| The census and the site inventory | [Cell-placed skinned content — census](../engine/cell-skinned-census.md) |
 
 Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119
 meanings, as in the related designs. Requirement IDs use the `CSS-` prefix.
@@ -79,8 +80,8 @@ give a skin slot to a mesh whose bones nothing moves.
 | **Bone driver** | What moves a skinned mesh's bones in the engine |
 | **Driver class** | One of §3's four classes: sequence-driven, graph-driven, physics-driven, undriven |
 | **In-scope class** | A driver class Q1 gives a binding to |
-| **Binding** | A `SkinnedMesh` on a mesh entity, built from its `ImportedSkin` by the shared translation (§3 row 2) |
-| **Node tree** | The NiNode hierarchy of one placement kept as entities under its placement root (`graph_nodes`, §3 row 4) |
+| **Binding** | A `SkinnedMesh` on a mesh entity, built from its `ImportedSkin` by the shared translation (census §6 row 2) |
+| **Node tree** | The NiNode hierarchy of one placement kept as entities under its placement root (`graph_nodes`, census §6 row 4) |
 | **Rigid fallback** | Today's flat spawn, kept for a skinned placement that is out of scope or cannot be fully bound (Q3) |
 | **Census** | The Phase 0 table of every skinned model the vanilla masters place, with the columns in §9 |
 | **Skin slot**, **bone palette** | As in [Vulkan Renderer § GPU skinning](../engine/renderer.md#gpu-skinning) |
@@ -101,33 +102,23 @@ bones in the engine:
 | **Undriven** | Nothing: the skin is authored, no driver is | Stays rigid: binding would cost a skin slot and render the same pose | Rigid |
 
 Which class each vanilla model falls in, per game, and how many placements
-each class has, is **Phase 0: verify** (the census, §9). Whether the source
-engine animates any of these classes, and how, is also **Phase 0: verify**,
-against the CK / GECK documentation of the content it names. Which solver
-the source engine runs on `BSClothExtraData`, whose payload nif.xml leaves an
-opaque byte array, and whether Skyrim's cloth-like content carries any
-physics block at all, are **Phase 0: verify** as well.
+each class has, is measured in the
+[census](../engine/cell-skinned-census.md#1-result) (Phase 0). How the source
+engine moves each class's bones is answered there where a source says
+([§5](../engine/cell-skinned-census.md#5-how-the-source-engine-moves-the-bones));
+the solver the source engine runs on `BSClothExtraData`, whose payload nif.xml
+leaves an opaque byte array, and how Havok bodies drive a skinned mesh's bones
+stay open items. nif.xml lists `BSClothExtraData` for FO4 and FO76, but the
+census finds it in Starfield too.
 
 A bound mesh at rest draws each vertex through its bones' node pose times
 their bind inverses. That equals the rigid spawn only where the model's node
 rest pose matches the skin's bind pose; the census measures the deviation per
 model, and Q6 decides which output is right where they differ.
 
-The sites the feature touches, at HEAD on 2026-12-01. This table is updated by
-each revision of this PRD until `docs/engine/cell-skinned-census.md` (Phase 0)
-takes it over:
-
-| # | Site | Role | Today |
-|---|---|---|---|
-| 1 | `ImportedMesh.skin` | The skin as imported | Filled by the shared mesh extractors on both load paths ([NIFAL § Skinning](../engine/nifal.md)) |
-| 2 | `attach_nif_skin_binding` | `ImportedSkin` → `SkinnedMesh`: bone names resolved against a name → entity map, bind inverses, skeleton root | The only production construction of a `SkinnedMesh` (`byroredux/src/scene/nif_loader.rs:1724-1799`; the other `new_with_global` calls are tests). Private to the loose-NIF loader |
-| 3 | Cell spawn shape | One entity per mesh under the placement root, node transforms folded in | `byroredux/src/cell_loader/graph_nodes.rs:1-13`; node entities only through `graph_nodes::spawn_nodes` (row 4) |
-| 4 | `graph_nodes::build` / `spawn_nodes` | Keeps the NiNode tree for a placement | Built only for behavior-graph NIFs; declines when the hierarchical and flat imports do not match mesh for mesh, or when the root node carries a transform (`graph_nodes.rs:73-89`); spawns mesh and collision hosts only (row 2 of the class table) |
-| 5 | Placement players | Play `embedded_clip` and `object_sequences` | One player per clip source, scoped to the placement root (`spawn.rs:1064-1074`, `nif_import_registry.rs:236-250`) |
-| 6 | `try_spawn_morph_slot` | GPU morph-target slot | Called only where a `SkinnedMesh` is attached, which the cell path never does (`byroredux/src/cell_loader/spawn/mesh_instance.rs:1210-1224`, `:1478`) |
-| 7 | Placement proxy bounds | Bounds of the placement | Skinned submeshes contribute their bind-pose spheres (`byroredux/src/cell_loader/spawn.rs:256`) |
-| 8 | Cross-path geometry sharing | Shares immutable vertex data between placements | Skinned meshes are excluded (`mesh_instance.rs:830-831`) |
-| 9 | Unload | Releases skin and morph slots | The cell unload already releases both for any entity holding one (`byroredux/src/cell_loader/unload.rs:583-593`) |
+The sites the feature touches are listed in
+[census §6](../engine/cell-skinned-census.md#6-sites-the-feature-touches), which
+took the table over from this document at Phase 0.
 
 A placement that falls back keeps today's flat rigid spawn: an `ImportedMesh`
 whose bones cannot all be given entities, or whose driver is not one the
@@ -190,13 +181,13 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
 - **CSS-BIND-001.** The `ImportedSkin` → `SkinnedMesh` translation MUST be one
   function, called by the loose-NIF path and the cell path with a name →
   entity map. Today it is private to `scene/nif_loader.rs`
-  (`attach_nif_skin_binding`, §3 row 2).
+  (`attach_nif_skin_binding`, census §6 row 2).
 - **CSS-BIND-002.** The cell path MUST attach a `SkinnedMesh` to every mesh
   with an `ImportedMesh.skin` in a placement of an in-scope class that is
   fully bound (CSS-FALL-001). Today it attaches none.
 - **CSS-BIND-003.** The cell path MUST create the GPU morph slot
   (`try_spawn_morph_slot`) for each mesh it binds, and for no other mesh.
-  Today it creates none (§3 row 6).
+  Today it creates none (census §6 row 6).
 - **CSS-BIND-004.** A placement of a class outside Q1's set MUST receive no
   `SkinnedMesh` and no skin slot.
 - **CSS-BIND-005.** A bound mesh MUST NOT enter cross-path geometry sharing
@@ -208,10 +199,10 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
 - **CSS-NODE-001.** A placement of an in-scope class MUST spawn a node entity,
   named as its NiNode, for every bone in its skins' bone lists and for each
   skin's skeleton root, with their ancestors, under the placement root.
-  Today `spawn_nodes` spawns mesh and collision hosts only (§3 row 4).
+  Today `spawn_nodes` spawns mesh and collision hosts only (census §6 row 4).
 - **CSS-NODE-002.** A sequence-driven placement MUST get its node tree whether
   or not its model names a behavior graph. Today only behavior-graph models
-  get one (§3 row 4).
+  get one (census §6 row 4).
 - **CSS-NODE-003.** Every node entity MUST be stamped with the placement's
   cell root, so the cell unload releases it with the placement.
 - **CSS-NODE-004.** At spawn, each node entity's `GlobalTransform` MUST equal
@@ -226,7 +217,7 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
   MUST equal the rigid spawn's world positions within 1e-3 BU. A model above
   that deviation draws what Q6 decides.
 - **CSS-REST-002.** A bound placement's proxy bounds MUST be the same as its
-  rigid spawn's (§3 row 7).
+  rigid spawn's (census §6 row 7).
 
 ### 5.5 Animation (`CSS-ANIM`)
 
@@ -282,7 +273,7 @@ since `ImportedSkin` is already game-agnostic at the NIFAL boundary.
 | Skyrim (LE / SE / AE) | yes | As Oblivion; the content NIFAL names is Skyrim's and Fallout 4's (**Phase 0: verify**) |
 | Fallout 4 | yes | As Skyrim; `BSSkin::Instance` is imported |
 | Fallout 76 | n/a | No cell loads ([ROADMAP compatibility matrix](../../ROADMAP.md#compatibility-matrix): "out of M48: no cell loads") |
-| Starfield | yes | In if the census finds in-scope placements; a placement whose bone names are absent takes the rigid fallback (CSS-NG-005) |
+| Starfield | no | The [census](../engine/cell-skinned-census.md#1-result) finds no sequence- or graph-driven placement (Q5) |
 
 ### 7.2 Acceptance
 
@@ -349,7 +340,7 @@ re-written. For each game it walks every cell's placed references, including
 the children of `SCOL` / `PKIN` placements, resolves each base record's model,
 and parses the models that carry a skin instance (`NiSkinInstance`,
 `BSDismemberSkinInstance`, `BSSkin::Instance`). Actor bases (`NPC_`, `CREA`)
-are out: they spawn through the NPC path, which already binds (§3 row 2). Each
+are out: they spawn through the NPC path, which already binds (census §6 row 2). Each
 skinned model gets one row:
 
 | Column | Value |
@@ -359,7 +350,7 @@ skinned model gets one row:
 | Placements | Placed references across the game's masters, `SCOL` / `PKIN` children counted once per parent placement |
 | Driver class | §3's class, by the first rule that matches, in order: **Graph-driven** when the root names a behavior graph (`extract_behavior_graph_file`, the M47.2 trigger); **Sequence-driven** when an `NiControllerSequence` or a transform controller targets a node that is a bone of the skin or an ancestor of one, below the model root; **Physics-driven** when the model carries `BSClothExtraData` (FO4 / FO76 only, per nif.xml) or a Havok body or constraint on a bone node; **Undriven** otherwise. A model matching more than one rule lists every match |
 | Bound bones | The largest bone count among its skin instances, against `MAX_BONES_PER_MESH` |
-| Node tree | Whether `graph_nodes::build` accepts the model (the mesh-for-mesh match and the root-transform check, §3 row 4), and the reason when it declines |
+| Node tree | Whether `graph_nodes::build` accepts the model (the mesh-for-mesh match and the root-transform check, census §6 row 4), and the reason when it declines |
 | Plays from spawn | For a sequence-driven model: whether a driving sequence plays from spawn (a looping `Idle` / `SpecialIdle`) or only on `PlayGroup` |
 | Rest vs bind | The largest distance, in BU, between a vertex skinned through the node rest pose and the same vertex placed rigidly |
 
@@ -399,7 +390,7 @@ graph-driven reference placement, and the added skin slots are published per
    moves once they have entities, so the binding is what makes them deform.
    Physics-driven and undriven models keep the flat rigid spawn (§3).
    Alternative: sequence-driven only, leaving graph-driven props rigid. Smaller
-   first step, but the graph-driven path already spawns nodes (§3 row 4), so
+   first step, but the graph-driven path already spawns nodes (census §6 row 4), so
    most of its cost is paid. Alternative: bind every skinned placement,
    undriven included. One rule and no classifier, but every undriven placement
    takes a skin slot from the shared pool
@@ -412,7 +403,7 @@ graph-driven reference placement, and the added skin slots are published per
    skeleton root beside the mesh and collision hosts. Both drivers then share
    one node-tree path in the cell loader, and the owner's rule of improving
    existing code over duplicating it holds. Consequence: a model that
-   `graph_nodes::build` declines (§3 row 4) stays rigid unless that check is
+   `graph_nodes::build` declines (census §6 row 4) stays rigid unless that check is
    widened; the census counts how many. Alternative: spawn skinned placements
    through the loose-NIF loader (`scene/nif_loader.rs`), which already builds
    every node. No new node code, but cell content then has two spawners that
@@ -471,7 +462,7 @@ graph-driven reference placement, and the added skin slots are published per
 | How a player finds its targets | [Animation](../engine/animation.md#player-and-state) |
 | Skin slots, palette, morph slots | [Vulkan Renderer](../engine/renderer.md#gpu-skinning) |
 | The palette layout and its capacity | [Bone-Palette Packing — PRD](bone-palette-packing.md) |
-| The census and the site inventory | `docs/engine/cell-skinned-census.md` (Phase 0) |
+| The census and the site inventory | [Cell-placed skinned census](../engine/cell-skinned-census.md) |
 | Live milestone state and published metrics | [ROADMAP.md](../../ROADMAP.md) |
 
 ---
@@ -483,3 +474,4 @@ graph-driven reference placement, and the added skin slots are published per
 | 1 | 2026-12-01 | First draft, from #7536 | — |
 | 2 | 2026-12-01 | Review round 1 folded in: BSClothExtraData cited to nif.xml (FO4/FO76 cloth, solver verify), §6 row 3 claim dropped, rest-vs-bind deviation (census column, CSS-REST-001 condition, Q6), ancestor controllers in the driver rule, plays-from-spawn column, CSS-G-002 measurability, acceptance coverage for ANIM-003/NODE-002/-003/BIND-003/-005, NODE-004 rotation unit, FALL-002 per-model logging, §8 baseline and ROADMAP row, milestone dependencies, census file named | claude: revise |
 | 3 | 2026-12-05 | PROPOSED → APPROVED: Q1–Q6 decided as recommended; Phase 0's text no longer waits on those answers | owner: approved |
+| 4 | 2026-12-05 | Phase 0 census folded in: §3's class counts and site table move to the census, Starfield out of scope (Q5), BSClothExtraData found in Starfield | — |

@@ -1,0 +1,413 @@
+//! The census of cell-placed skinned content (`docs/prd/cell-skinned-statics.md`, CSS-CEN-001…005):
+//! every model with a skin instance that a game's masters place through a cell, with the eight
+//! columns of that PRD's §9 Phase 0. Results are checked in as `docs/engine/cell-skinned-census.md`.
+//! Ignored: needs each game's install.
+//!
+//! `cargo test --release -p byroredux --bin byroredux cell_loader::skinned_census_tests -- --ignored --nocapture`
+
+use super::graph_nodes;
+use super::references::{placement_replaces_model_root, prepare_placed_model_scene};
+use super::refr::{expand_pkin_placements, expand_scol_placements_if, scol_cm_path};
+use crate::asset_provider::TextureProvider;
+use byroredux_core::animation::NamedSequences;
+use byroredux_core::ecs::components::skinned_mesh::MAX_BONES_PER_MESH;
+use byroredux_core::math::{Mat4, Quat, Vec3};
+use byroredux_core::string::StringPool;
+use byroredux_nif::import::{ImportedMesh, ImportedNode};
+use byroredux_plugin::esm::{cell::CellData, test_paths};
+use byroredux_plugin::record::RecordType;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
+
+const SKIN_BLOCKS: [&[u8]; 3] = [b"NiSkinInstance", b"BSDismemberSkinInstance", b"BSSkin::Instance"];
+
+/// One placed model, before it is known to be skinned.
+#[derive(Default)]
+struct Placed {
+    base_types: BTreeSet<String>,
+    placements: usize,
+    /// The first cell that places it, for the reference-cell pick (CSS-CEN-005).
+    cell: String,
+}
+
+/// One census row: a skinned model.
+struct Row {
+    model: String,
+    placed: Placed,
+    /// Every §9 rule the model matches, in rule order. Empty = undriven.
+    drivers: Vec<&'static str>,
+    /// What the physics rule matched: `cloth` (`BSClothExtraData`), `body` (a Havok body on a bone node).
+    physics: Vec<&'static str>,
+    bones: usize,
+    node_tree: &'static str,
+    spawn_play: &'static str,
+    /// `None` when a bone has no node, so the rest pose cannot be computed.
+    rest_vs_bind: Option<f32>,
+}
+
+impl Row {
+    fn class(&self) -> &'static str {
+        self.drivers.first().copied().unwrap_or("undriven")
+    }
+}
+
+/// Walk every cell of the load order and count each model it places, through the same PKIN / SCOL
+/// expansion the cell spawn uses. A reference listed by two cells counts once.
+fn placed_models(
+    index: &byroredux_plugin::esm::records::EsmIndex,
+    load_order: &super::load_order::LoadOrder,
+    meshes: &TextureProvider,
+) -> BTreeMap<String, Placed> {
+    let cells = &index.cells;
+    let mut all: Vec<(String, &CellData)> = cells.cells.iter().map(|(key, cell)| (key.clone(), cell)).collect();
+    for (world, grid) in &cells.exterior_cells {
+        all.extend(grid.iter().map(|((x, y), cell)| (format!("{world} {x},{y}"), cell)));
+    }
+    all.extend(cells.worldspace_persistent_cells.iter().map(|(world, cell)| (format!("{world} (persistent)"), cell)));
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut cm_missing: HashMap<u32, bool> = HashMap::new();
+    let mut seen_refs: HashSet<u32> = HashSet::new();
+    let mut models: BTreeMap<String, Placed> = BTreeMap::new();
+    for (cell_name, cell) in all {
+        for placed in &cell.references {
+            if placed.form_id != 0 && !seen_refs.insert(placed.form_id) {
+                continue;
+            }
+            let base = placed.base_form_id;
+            if cells.scols.contains_key(&base) {
+                cm_missing
+                    .entry(base)
+                    .or_insert_with(|| scol_cm_path(base, cells, load_order, &|path| meshes.has_mesh(path)).is_none());
+            }
+            let children = expand_pkin_placements(base, Vec3::ZERO, Quat::IDENTITY, 1.0, cells).unwrap_or_else(|| {
+                expand_scol_placements_if(base, Vec3::ZERO, Quat::IDENTITY, 1.0, cells, &|scol| {
+                    cm_missing.get(&scol).copied().unwrap_or_else(|| {
+                        scol_cm_path(scol, cells, load_order, &|path| meshes.has_mesh(path)).is_none()
+                    })
+                })
+            });
+            for (child, ..) in children {
+                let Some(base) = cells.statics.get(&child) else { continue };
+                // Actors spawn through the NPC path, which already binds (§9).
+                if base.record_type == RecordType(*b"NPC_") || base.record_type == RecordType(*b"CREA") {
+                    continue;
+                }
+                let path = if cells.scols.contains_key(&child) {
+                    scol_cm_path(child, cells, load_order, &|path| meshes.has_mesh(path)).unwrap_or_default()
+                } else {
+                    base.model_path.clone()
+                };
+                let key = path.to_ascii_lowercase().replace('/', "\\");
+                if !key.ends_with(".nif") {
+                    continue;
+                }
+                let key = key.strip_prefix("meshes\\").map(str::to_owned).unwrap_or(key);
+                let entry = models.entry(key).or_default();
+                entry.base_types.insert(String::from_utf8_lossy(&base.record_type.0).into_owned());
+                if entry.placements == 0 {
+                    entry.cell = cell_name.clone();
+                }
+                entry.placements += 1;
+            }
+        }
+    }
+    models
+}
+
+fn has_skin_block(data: &[u8]) -> bool {
+    SKIN_BLOCKS.iter().any(|name| data.windows(name.len()).any(|window| window == *name))
+}
+
+fn node_world(nodes: &[ImportedNode], index: usize) -> Mat4 {
+    let node = &nodes[index];
+    let local = Mat4::from_scale_rotation_translation(
+        Vec3::splat(node.scale),
+        Quat::from_array(node.rotation),
+        Vec3::from_array(node.translation),
+    );
+    node.parent_node.map_or(local, |parent| node_world(nodes, parent) * local)
+}
+
+fn node_named(nodes: &[ImportedNode], name: &str) -> Option<usize> {
+    nodes.iter().position(|node| node.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+}
+
+/// The largest distance between a vertex skinned through the node rest pose and the same vertex
+/// placed rigidly. `None` when a weighted bone has no node.
+fn rest_vs_bind(meshes: &[ImportedMesh], nodes: &[ImportedNode]) -> Option<f32> {
+    let mut worst = 0.0_f32;
+    for mesh in meshes {
+        let Some(skin) = &mesh.skin else { continue };
+        let palette: Vec<Option<Mat4>> = skin
+            .bones
+            .iter()
+            .map(|bone| {
+                node_named(nodes, &bone.name)
+                    .map(|node| node_world(nodes, node) * Mat4::from_cols_array_2d(&bone.bind_inverse))
+            })
+            .collect();
+        let rigid = Mat4::from_scale_rotation_translation(
+            Vec3::splat(mesh.scale),
+            Quat::from_array(mesh.rotation),
+            Vec3::from_array(mesh.translation),
+        );
+        for ((position, indices), weights) in
+            mesh.positions.iter().zip(&skin.vertex_bone_indices).zip(&skin.vertex_bone_weights)
+        {
+            let position = Vec3::from_array(*position);
+            let (mut skinned, mut total) = (Vec3::ZERO, 0.0_f32);
+            for (&bone, &weight) in indices.iter().zip(weights) {
+                if weight <= 0.0 {
+                    continue;
+                }
+                let matrix = (*palette.get(bone as usize)?)?;
+                skinned += matrix.transform_point3(position) * weight;
+                total += weight;
+            }
+            if total > 0.0 {
+                worst = worst.max((skinned / total).distance(rigid.transform_point3(position)));
+            }
+        }
+    }
+    Some(worst)
+}
+
+/// The census row of one model's bytes, or `None` when nothing in it is skinned.
+fn examine(data: &[u8], model: &str, meshes: &TextureProvider, replace_root: bool) -> Result<Option<Row>, String> {
+    let mut scene = byroredux_nif::parse_nif(data).map_err(|e| e.to_string())?;
+    prepare_placed_model_scene(&mut scene, replace_root, model);
+    let mut pool = StringPool::new();
+    let (flat, collisions) =
+        byroredux_nif::import::import_nif_with_collision_and_resolver(&scene, &mut pool, Some(meshes));
+    if flat.iter().all(|mesh| mesh.skin.is_none()) {
+        return Ok(None);
+    }
+    let nodes = byroredux_nif::import::import_nif_scene(&scene, &mut pool).nodes;
+
+    // The bones, their skeleton roots, and every ancestor below the model root.
+    let mut driven_nodes: HashSet<String> = HashSet::new();
+    let mut bone_nodes: Vec<usize> = Vec::new();
+    for skin in flat.iter().filter_map(|mesh| mesh.skin.as_ref()) {
+        for name in skin.bones.iter().map(|bone| &bone.name) {
+            driven_nodes.insert(name.to_ascii_lowercase());
+            let mut node = node_named(&nodes, name);
+            bone_nodes.extend(node);
+            while let Some(index) = node.filter(|&index| nodes[index].parent_node.is_some()) {
+                if let Some(name) = &nodes[index].name {
+                    driven_nodes.insert(name.to_ascii_lowercase());
+                }
+                node = nodes[index].parent_node;
+            }
+        }
+    }
+    if let Some(root) = nodes.iter().find(|node| node.parent_node.is_none()).and_then(|node| node.name.as_ref()) {
+        driven_nodes.remove(&root.to_ascii_lowercase());
+    }
+    let drives = |clip: &byroredux_nif::anim::AnimationClip| {
+        clip.channels.keys().any(|target| driven_nodes.contains(&target.to_ascii_lowercase()))
+    };
+
+    let sequences = byroredux_nif::anim::import_kf(&scene);
+    let embedded = byroredux_nif::anim::import_embedded_animations(&scene);
+    let mut drivers = Vec::new();
+    if byroredux_nif::import::extract_behavior_graph_file(&scene).is_some() {
+        drivers.push("graph");
+    }
+    let embedded_drives = embedded.as_ref().is_some_and(&drives);
+    if embedded_drives || sequences.iter().any(&drives) {
+        drivers.push("sequence");
+    }
+    let mut physics = Vec::new();
+    if scene.blocks.iter().any(|block| block.block_type_name() == "BSClothExtraData") {
+        physics.push("cloth");
+    }
+    if bone_nodes.iter().any(|&node| nodes[node].collision.is_some()) {
+        physics.push("body");
+    }
+    if !physics.is_empty() {
+        drivers.push("physics");
+    }
+
+    // The cell spawn's own rule: standalone controllers always play; of the sequences, only the idle.
+    let names = NamedSequences(sequences.iter().enumerate().map(|(i, c)| (c.name.as_str().into(), i as u32)).collect());
+    let spawned = names.spawn_handle(|handle| matches!(sequences[handle as usize].cycle_type, byroredux_nif::anim::CycleType::Loop));
+    let spawn_play = if !drivers.contains(&"sequence") {
+        "-"
+    } else if embedded_drives || spawned.is_some_and(|handle| drives(&sequences[handle as usize])) {
+        "spawn"
+    } else {
+        "play-group"
+    };
+
+    let node_tree = match graph_nodes::try_build(&scene, &flat, &collisions, &mut StringPool::new()) {
+        Ok(_) => "accepted",
+        Err(decline) => decline.reason(),
+    };
+    Ok(Some(Row {
+        model: model.to_owned(),
+        placed: Placed::default(),
+        drivers,
+        physics,
+        bones: flat.iter().filter_map(|mesh| mesh.skin.as_ref()).map(|skin| skin.bones.len()).max().unwrap_or(0),
+        node_tree,
+        spawn_play,
+        rest_vs_bind: rest_vs_bind(&flat, &nodes),
+    }))
+}
+
+/// Run one game's census and print its rows and totals. `plugins` is the load order, base master
+/// first; a DLC that is not installed is left out and named.
+fn census(game: &str, data: PathBuf, plugins: &[&str]) {
+    if !data.join(plugins[0]).is_file() {
+        test_paths::require_or_skip(game);
+        return;
+    }
+    let (present, missing): (Vec<&str>, Vec<&str>) = plugins.iter().partition(|p| data.join(p).is_file());
+    let paths: Vec<String> = present.iter().map(|p| data.join(p).to_string_lossy().into_owned()).collect();
+    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let (index, load_order) = super::parse_record_indexes_in_load_order(&refs).expect("parse the load order");
+
+    let mut archives: Vec<String> = std::fs::read_dir(&data)
+        .expect("read the data directory")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bsa") || e.eq_ignore_ascii_case("ba2")))
+        .map(|path| path.to_string_lossy().into_owned())
+        .filter(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+            !["texture", "voice", "sound", "wwise", "shader"].iter().any(|skip| name.contains(skip))
+        })
+        .collect();
+    archives.sort();
+    let args: Vec<String> = archives.iter().flat_map(|a| ["--bsa".to_owned(), a.clone()]).collect();
+    let meshes = crate::asset_provider::build_texture_provider(&args);
+
+    let replace_root = placement_replaces_model_root(index.game);
+    let models = placed_models(&index, &load_order, &meshes);
+    let total_models = models.len();
+    let (mut absent, mut unparsed) = (0usize, Vec::new());
+    let mut rows: Vec<Row> = Vec::new();
+    for (model, placed) in models {
+        let Some(bytes) = meshes.extract_mesh(&model) else {
+            absent += 1;
+            continue;
+        };
+        if !has_skin_block(&bytes) {
+            continue;
+        }
+        match examine(&bytes, &model, &meshes, replace_root) {
+            Ok(Some(row)) => rows.push(Row { placed, ..row }),
+            Ok(None) => {}
+            Err(error) => unparsed.push(format!("{model}: {error}")),
+        }
+    }
+
+    println!("== {game}: plugins {present:?}, not installed {missing:?}");
+    println!("== {game}: {total_models} placed models, {absent} in no archive, {} unparsed, {} skinned", unparsed.len(), rows.len());
+    for line in &unparsed {
+        println!("UNPARSED|{game}|{line}");
+    }
+    for class in ["graph", "sequence", "physics", "undriven"] {
+        let of_class: Vec<&Row> = rows.iter().filter(|row| row.class() == class).collect();
+        let placements: usize = of_class.iter().map(|row| row.placed.placements).sum();
+        println!("TOTAL|{game}|{class}|{}|{placements}", of_class.len());
+    }
+    for kind in ["cloth", "body"] {
+        let of_kind: Vec<&Row> = rows.iter().filter(|row| row.class() == "physics" && row.physics.contains(&kind)).collect();
+        let placements: usize = of_kind.iter().map(|row| row.placed.placements).sum();
+        println!("PHYSICS|{game}|{kind}|{}|{placements}", of_kind.len());
+    }
+    for row in &rows {
+        println!(
+            "ROW|{game}|{}|{}|{}|{}|{}|{}{}|{}|{}|{}|{}",
+            row.model,
+            row.placed.base_types.iter().cloned().collect::<Vec<_>>().join(","),
+            row.placed.placements,
+            if row.drivers.is_empty() { "undriven".to_owned() } else { row.drivers.join("+") },
+            row.physics.join("+"),
+            row.bones,
+            if row.bones > MAX_BONES_PER_MESH { " over" } else { "" },
+            row.node_tree,
+            row.spawn_play,
+            row.rest_vs_bind.map_or("unresolved-bone".to_owned(), |d| format!("{d:.4}")),
+            row.placed.cell,
+        );
+    }
+    // CSS-CEN-005 — per in-scope class, the most-placed model, preferring one that plays from spawn
+    // (CSS-ANIM-001), then one the node tree accepts, then one with no physics body besides.
+    for class in ["sequence", "graph"] {
+        let reference = rows.iter().filter(|row| row.class() == class).max_by_key(|row| {
+            (row.spawn_play == "spawn", row.node_tree == "accepted", row.physics.is_empty(), row.placed.placements)
+        });
+        match reference {
+            Some(row) => println!("REFERENCE|{game}|{class}|{}|{}|{}", row.model, row.placed.cell, row.spawn_play),
+            None => println!("REFERENCE|{game}|{class}|none||"),
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs the Oblivion install"]
+fn oblivion_census() {
+    census(
+        "Oblivion",
+        test_paths::oblivion_data_dir(),
+        &[
+            "Oblivion.esm", "DLCShiveringIsles.esp", "Knights.esp", "DLCBattlehornCastle.esp", "DLCFrostcrag.esp",
+            "DLCHorseArmor.esp", "DLCMehrunesRazor.esp", "DLCOrrery.esp", "DLCSpellTomes.esp", "DLCThievesDen.esp",
+            "DLCVileLair.esp",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs the Fallout 3 install"]
+fn fallout_3_census() {
+    census(
+        "Fallout 3",
+        test_paths::fo3_data_dir(),
+        &["Fallout3.esm", "Anchorage.esm", "ThePitt.esm", "BrokenSteel.esm", "PointLookout.esm", "Zeta.esm"],
+    );
+}
+
+#[test]
+#[ignore = "needs the Fallout: New Vegas install"]
+fn fallout_new_vegas_census() {
+    census(
+        "Fallout New Vegas",
+        test_paths::fnv_data_dir(),
+        &[
+            "FalloutNV.esm", "DeadMoney.esm", "HonestHearts.esm", "OldWorldBlues.esm", "LonesomeRoad.esm",
+            "GunRunnersArsenal.esm", "CaravanPack.esm", "ClassicPack.esm", "MercenaryPack.esm", "TribalPack.esm",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs the Skyrim SE install"]
+fn skyrim_se_census() {
+    census(
+        "Skyrim SE",
+        test_paths::skyrim_se_data_dir(),
+        &["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"],
+    );
+}
+
+#[test]
+#[ignore = "needs the Fallout 4 install"]
+fn fallout_4_census() {
+    census(
+        "Fallout 4",
+        test_paths::fo4_data_dir(),
+        &[
+            "Fallout4.esm", "DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm", "DLCworkshop02.esm",
+            "DLCworkshop03.esm", "DLCNukaWorld.esm",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs the Starfield install"]
+fn starfield_census() {
+    census("Starfield", test_paths::starfield_data_dir(), &["Starfield.esm"]);
+}

@@ -619,6 +619,7 @@ performance finding. The measured knob table is in
 
 ### Correctness and content
 
+- [ ] **Cell-placed skinned meshes render rigid** (#7536, [PRD](docs/prd/cell-skinned-statics.md)). In-scope placements, models / placements: Oblivion 7 / 243, FO3 24 / 334, FNV 11 / 56, Skyrim SE 132 / 4 807, FO4 224 / 16 847, Starfield 0 ([census](docs/engine/cell-skinned-census.md)). Phase 1 next.
 - [ ] **Fire lighting: visual check done 2026-10-31, derived reach still unbounded.**
   `2325c1de`'s transported-field surface light (default since) was A/B'd on Skyrim
   hearths with `BYRO_FIRE_VOLUMES=0` against an ON-vs-ON control: no blow-out
