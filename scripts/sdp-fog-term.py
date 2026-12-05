@@ -65,7 +65,7 @@ def constants(ctab):
     count, info = struct.unpack_from('<2I', body, 12)
     out = []
     for i in range(count):
-        name_off, _regset, reg, regcount = struct.unpack_from('<IHHH', body, info + i * 20)
+        name_off, reg, regcount = struct.unpack_from('<I2xHH', body, info + i * 20)
         end = body.index(b'\0', name_off)
         out.append((body[name_off:end].decode('latin1'), reg, regcount))
     return out
