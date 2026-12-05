@@ -25,7 +25,7 @@
 //!   / `IPDS` / `REPU`
 //! - [`imagespace`] — animated `IMAD` lens and color-grade curves
 //! - [`equipment`] — `ARMA` / `BPTD` / `COBJ` / `SLGM` /
-//!   `MinimalEsmRecord`
+//!   `MinimalEsmRecord`, and the `FURN` `WBDT` workbench data
 //!
 //! Per-game bit layouts vary on the LGTM + DATA / HDPT / EYES / HAIR
 //! records past Skyrim; the stubs parse the FO3/FNV byte layout and
@@ -69,8 +69,8 @@ pub use effects::{
     AvifRecord, EfshFill, EfshRecord, ExplRecord, ImodRecord, IpctRecord, IpdsRecord, ProjRecord, RepuRecord,
 };
 pub use equipment::{
-    parse_arma, parse_bptd, parse_cobj, parse_minimal_esm_record, parse_slgm, ArmaRecord,
-    BptdPart, BptdRecord, CobjRecord, MinimalEsmRecord, SlgmRecord, DEFAULT_BODY_PART_DATA,
+    parse_arma, parse_bptd, parse_cobj, parse_minimal_esm_record, parse_slgm, parse_workbench, ArmaRecord,
+    BptdPart, BptdRecord, CobjRecord, MinimalEsmRecord, SlgmRecord, WorkbenchData, DEFAULT_BODY_PART_DATA,
     PLAYER_BODY_PART_DATA,
 };
 pub use imagespace::{parse_imad, ImadColorKey, ImadRecord, ImadScalarKey};

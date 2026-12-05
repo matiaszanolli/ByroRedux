@@ -104,7 +104,7 @@ pub use misc::{
     parse_dial, parse_dlbr, parse_cndf, parse_equp, parse_kywd, slot_hands, SlotHands, parse_aoru, parse_eczn, parse_efsh, parse_ench, parse_expl, parse_eyes, parse_hair, parse_hdpt,
     parse_idle, parse_imad, parse_imgs, parse_imod, parse_info, parse_ipct, parse_ipds, parse_lctn, parse_lgtm, parse_rela,
     parse_mesg, parse_mgef, parse_mgef_for_game, parse_minimal_esm_record, parse_navi, parse_navm, parse_navm_for_index,
-    parse_pack, parse_pack_versioned, parse_perk, parse_proj, parse_qust, parse_rads, parse_rcct, parse_rcpe, parse_regn, parse_repu, parse_scen, parse_slgm,
+    parse_pack, parse_pack_versioned, parse_perk, parse_proj, parse_qust, parse_rads, parse_rcct, parse_rcpe, parse_workbench, WorkbenchData, parse_regn, parse_repu, parse_scen, parse_slgm,
     DEFAULT_BODY_PART_DATA, PLAYER_BODY_PART_DATA,
     parse_sm_node, parse_spel, parse_term, parse_watr, select_active_region_sound, ActiRecord, AliasFillType,
     AliasFlags, AliasInjectedData, AliasLinkedAlias, ArmaRecord, AvifRecord, BptdPart, BptdRecord,

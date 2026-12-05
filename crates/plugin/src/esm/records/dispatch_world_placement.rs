@@ -35,11 +35,16 @@ pub(super) fn dispatch_world_placement_group(
             })?
         }
         // FURN — the same placement entry, plus the `KWDA` keywords a crafting bench is recognised
-        // by (a `COBJ`'s `BNAM` names one of them).
+        // by (a `COBJ`'s `BNAM` names one of them) and Skyrim's `WBDT`, which says what the bench
+        // does. Every Skyrim base gets an entry, so an override that drops `WBDT` replaces it.
         b"FURN" => {
             let remap = reader.get_form_id_remap();
+            let skyrim = index.game == GameKind::Skyrim;
             extract_records_with_modl(reader, end, b"FURN", statics, &mut |fid, subs| {
                 index.placed_object_keywords.insert(fid, kwda_keywords(subs, &remap));
+                if skyrim {
+                    index.workbenches.insert(fid, parse_workbench(subs));
+                }
             })?
         }
         // TREE — dual-target: typed `EsmIndex.trees` entry AND

@@ -54,11 +54,14 @@ and an operation kind.
 | A menu request carrying a category (New Vegas `ShowRecipeMenu`) | Exchange | The recipe's own skill gate | The named category |
 
 New Vegas furniture authors no `WBDT` ([corpus §5](crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)),
-so the category is the only link there (CRFT-GATE-001). This replaces today's
-hard-coded keyword editor IDs (`IMPROVE_BENCH_KEYWORDS`,
-`SMITHING_FORGE_KEYWORDS`): the station's `WBDT` decides improve versus create
-and which skill is credited (CRFT-DATA-006, CRFT-DATA-009). Phase 1 decodes
-Skyrim `WBDT` in `crates/plugin`; Phases 3 and 4 add their dialect's.
+so the category is the only link there (CRFT-GATE-001). In Skyrim the
+station's `WBDT` decides improve versus create and which skill is credited
+(CRFT-DATA-006, CRFT-DATA-009); no keyword editor ID is read. A Bench Type that
+opens no recipe menu (none, enchanting, alchemy) makes the furniture no bench.
+Skill XP is banked only where a source gives the amount, which is Smithing
+([corpus §6](crafting-corpus.md#6-crafting-events-and-progression-rewards)).
+Phase 1 decodes Skyrim `WBDT` in `crates/plugin`; Phases 3 and 4 add their
+dialect's.
 
 ## 3. Identity and load order
 

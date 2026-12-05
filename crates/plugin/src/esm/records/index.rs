@@ -640,6 +640,9 @@ pub struct EsmIndex {
     /// ([`Self::furniture_keywords`]). Every such base has an entry, empty when it authors no keyword, so an
     /// override that drops a base's keywords replaces them in the load-order fold.
     pub placed_object_keywords: HashMap<u32, Vec<u32>>,
+    /// M43 — Skyrim `FURN` `WBDT` by base form: the crafting menu the furniture opens and the skill it uses
+    /// (CRFT-DATA-009). Every Skyrim furniture has an entry; the other games decode none.
+    pub workbenches: HashMap<u32, super::misc::WorkbenchData>,
     /// M43 — Fallout 4 `AORU` attraction rules: a keyword's `DATA` names one, and an object and an actor
     /// that share that keyword react to each other inside its radius (CK *AttractionRule*).
     pub attraction_rules: HashMap<u32, super::misc::AttractionRuleRecord>,
@@ -1133,6 +1136,7 @@ impl EsmIndex {
             map_category!("impact_data_sets", impact_data_sets),
             map_category!("recipes", recipes),
             map_category!("placed_object_keywords", placed_object_keywords),
+            map_category!("workbenches", workbenches),
             map_category!("attraction_rules", attraction_rules),
             // #810 / FNV-D2-NEW-03 — long-tail minimal stubs.
             map_category!("media_locations", media_locations),

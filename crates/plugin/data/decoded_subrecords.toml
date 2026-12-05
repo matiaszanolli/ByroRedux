@@ -229,7 +229,7 @@
 "FLST" = ["EDID", "LNAM"]
 "FSTP" = []
 "FSTS" = []
-"FURN" = ["DEST", "DSTD", "EDID", "KWDA", "MODL", "VMAD"]
+"FURN" = ["DEST", "DSTD", "EDID", "KWDA", "MODL", "VMAD", "WBDT"]
 "GLOB" = ["EDID", "FLTV", "FNAM"]
 "GMST" = ["DATA", "EDID"]
 "GRAS" = ["DATA", "EDID", "MODL", "OBND"]

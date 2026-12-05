@@ -1,5 +1,6 @@
 //! Equipment / crafting / generic-record records.
 
+use super::super::actor_value_derive::SKYRIM_SKILLS;
 use super::super::common::{read_lstring_or_zstring, read_zstring, CommonNamedFields};
 use super::super::condition::{push_ctda, ConditionList};
 use crate::esm::reader::{FormIdRemap, GameKind, SubRecord};
@@ -344,6 +345,49 @@ pub(crate) fn parse_bptd_for_game(
     out
 }
 
+/// Skyrim `FURN` `WBDT` — what a piece of furniture is as a workbench (CRFT-DATA-009). xEdit
+/// `wbDefinitionsTES5.pas`: a `u8` Bench Type, then an `s8` Uses Skill holding an actor-value index
+/// (-1 none). Fallout 4 and Starfield author other layouts and are not read by this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WorkbenchData {
+    /// Which crafting menu the furniture opens: [`Self::NO_BENCH`], [`Self::CREATE_OBJECT`],
+    /// [`Self::SMITHING_WEAPON`], [`Self::SMITHING_ARMOR`], or the enchanting (3, 4) and alchemy (5, 6)
+    /// menus.
+    pub bench_type: u8,
+    /// The skill the bench uses, as an actor-value index; -1 for none.
+    pub uses_skill: i8,
+}
+
+/// The actor-value index of the first of [`SKYRIM_SKILLS`].
+const FIRST_SKILL_ACTOR_VALUE: usize = 6;
+
+impl WorkbenchData {
+    pub const NO_BENCH: u8 = 0;
+    pub const CREATE_OBJECT: u8 = 1;
+    pub const SMITHING_WEAPON: u8 = 2;
+    pub const SMITHING_ARMOR: u8 = 7;
+
+    /// The editor id of the skill the bench uses, if it names one of the 18.
+    pub fn skill_name(self) -> Option<&'static str> {
+        let at = usize::try_from(self.uses_skill).ok()?.checked_sub(FIRST_SKILL_ACTOR_VALUE)?;
+        SKYRIM_SKILLS.get(at).copied()
+    }
+}
+
+/// Furniture with no `WBDT` is no workbench and uses no skill.
+impl Default for WorkbenchData {
+    fn default() -> Self {
+        Self { bench_type: Self::NO_BENCH, uses_skill: -1 }
+    }
+}
+
+/// A Skyrim `FURN`'s workbench data, the default when it authors none.
+pub fn parse_workbench(subs: &[SubRecord]) -> WorkbenchData {
+    subs.iter()
+        .find(|sub| &sub.sub_type == b"WBDT" && sub.data.len() >= 2)
+        .map_or_else(WorkbenchData::default, |sub| WorkbenchData { bench_type: sub.data[0], uses_skill: sub.data[1] as i8 })
+}
+
 // ── #809 / FNV-D2-NEW-02 — supporting record stubs ─────────────────
 //
 // Seven records that gate FNV NPC AI / crafting / impact-effect /
@@ -568,6 +612,22 @@ mod tests {
         assert_eq!((cobj.created_form, cobj.workbench_form, cobj.created_count), (0x12EB7, 0x88105, 2));
         let cobj = parse_cobj(0x2, &subs[..6], &None);
         assert_eq!(cobj.created_count, 1, "no NAM1 yields one");
+    }
+
+    /// `WBDT` is a bench type and a signed actor-value index; the index names one of the 18 skills.
+    #[test]
+    fn parse_workbench_reads_the_bench_type_and_the_skill() {
+        let forge = parse_workbench(&[sub(b"WBDT", [WorkbenchData::CREATE_OBJECT, 10])]);
+        assert_eq!((forge.bench_type, forge.skill_name()), (WorkbenchData::CREATE_OBJECT, Some("Smithing")));
+        let enchanter = parse_workbench(&[sub(b"WBDT", [WorkbenchData::CREATE_OBJECT, 23])]);
+        assert_eq!(enchanter.skill_name(), Some("Enchanting"));
+        let smelter = parse_workbench(&[sub(b"WBDT", [WorkbenchData::CREATE_OBJECT, 0xFF])]);
+        assert_eq!((smelter.uses_skill, smelter.skill_name()), (-1, None));
+        for outside in [5u8, 24] {
+            assert_eq!(parse_workbench(&[sub(b"WBDT", [1, outside])]).skill_name(), None);
+        }
+        assert_eq!(parse_workbench(&[sub(b"EDID", b"Chair\0")]), WorkbenchData::default(), "no WBDT, no bench");
+        assert_eq!(parse_workbench(&[sub(b"WBDT", [1u8])]), WorkbenchData::default(), "a truncated WBDT is not read");
     }
 
     #[test]

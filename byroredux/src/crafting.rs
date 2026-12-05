@@ -16,12 +16,14 @@
 //! Crafting at a forge raises Smithing: UESP *Skyrim:Smithing* gives the XP of
 //! smithing an item as `3 × item value^0.65 + 25` ([`smithing_xp`]), in the
 //! skill's usage units, so it banks through the same `AdvanceSkill` path a script
-//! uses (`PendingSkillAdvances`). The same page names the benches that give none:
-//! a smelter and a tanning rack ("does not give skill increases"); only the
-//! forges (`CraftingSmithingForge`, `CraftingSmithingSkyforge`) are credited here.
+//! uses (`PendingSkillAdvances`). Which benches give it is authored: a Skyrim
+//! furniture's `WBDT` names the skill it uses (CRFT-DATA-009), so a forge is
+//! credited and a smelter or tanning rack is not. A bench that uses another
+//! skill (Dragonborn's staff enchanter) is credited nothing: no source gives
+//! the amount (`docs/engine/crafting-corpus.md` §6).
 //!
-//! **Improving** (tempering) is the other half of the Smithing bench: the recipes at a grindstone or an armor
-//! workbench (`CraftingSmithingSharpeningWheel`, `CraftingSmithingArmorTable`) name the item they improve and
+//! **Improving** (tempering) is the other half of the Smithing bench: the recipes at a bench whose `WBDT` Bench
+//! Type is Smithing Weapon or Smithing Armor (the grindstone, the armor workbench) name the item they improve and
 //! the material it costs, and *improve a held copy* instead of making one ([`improve_item`], with the quality
 //! table and XP in [`crate::smithing`]). The perks act through the recipe's own conditions (Arcane Blacksmith
 //! lets an enchanted item be improved) and through the `Mod Tempering Health` entry point (the material perks,
@@ -37,12 +39,12 @@ pub(crate) use transaction::{craft, CraftingSession};
 
 use crate::inventory::InventoryCatalog;
 use crate::systems::PlayerEntity;
-use byroredux_core::ecs::components::Inventory;
+use byroredux_core::ecs::components::{Inventory, ItemInstanceId};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 use byroredux_core::ecs::Resource;
 use byroredux_plugin::esm::records::condition::ConditionList;
-use byroredux_plugin::esm::records::EsmIndex;
+use byroredux_plugin::esm::records::{EsmIndex, WorkbenchData};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -124,23 +126,39 @@ pub(crate) struct CraftingBook {
     bench_keywords: Arc<HashMap<u32, Vec<u32>>>,
     /// Furniture bases that carry a keyword some recipe is crafted at.
     bench_bases: Arc<std::collections::HashSet<u32>>,
-    /// The bench keywords whose crafts raise Smithing ([`SMITHING_FORGE_KEYWORDS`]).
-    forge_keywords: Arc<std::collections::HashSet<u32>>,
-    /// The bench keywords at which a recipe *improves* a held item instead of making one
-    /// ([`IMPROVE_BENCH_KEYWORDS`]).
-    improve_keywords: Arc<std::collections::HashSet<u32>>,
+    /// What each furniture bench does, from its authored workbench data. A base with none (the games that
+    /// author or decode no `WBDT`) is [`Workbench::PLAIN`].
+    workbenches: Arc<HashMap<u32, Workbench>>,
     /// Item bases that carry an object effect (`EITM`): the enchanted-item gate of the improving recipes.
     enchanted_items: Arc<std::collections::HashSet<u32>>,
 }
 
-/// The editor ids of the bench keywords at which recipes improve (temper) an item: the grindstone and the armor
-/// workbench (UESP *Skyrim:Smithing*, "Improving items at workbenches or grindstones").
-const IMPROVE_BENCH_KEYWORDS: [&str; 2] = ["CraftingSmithingSharpeningWheel", "CraftingSmithingArmorTable"];
+/// What a station does with a recipe, and the skill its crafts use (CRFT-DATA-009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Workbench {
+    /// A recipe here improves a held copy of its item instead of making one.
+    pub(crate) improves: bool,
+    pub(crate) skill: Option<&'static str>,
+}
 
-/// The editor ids of the bench keywords at which crafting gives Smithing XP.
-const SMITHING_FORGE_KEYWORDS: [&str; 2] = ["CraftingSmithingForge", "CraftingSmithingSkyforge"];
+impl Workbench {
+    /// A station with no workbench data: it makes things and uses no skill.
+    const PLAIN: Self = Self { improves: false, skill: None };
 
-/// The skill a forge craft raises.
+    /// The recipe menu a Skyrim furniture opens, or `None` when its Bench Type opens none (no bench at all,
+    /// or the enchanting and alchemy menus, which list no `COBJ`).
+    fn from_data(data: WorkbenchData) -> Option<Self> {
+        let improves = match data.bench_type {
+            WorkbenchData::CREATE_OBJECT => false,
+            WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR => true,
+            _ => return None,
+        };
+        Some(Self { improves, skill: data.skill_name() })
+    }
+}
+
+/// The skill smithing raises, and whose level sets how far an item can be improved. It is the one skill a craft
+/// is credited in: no source gives the amount for another.
 const SMITHING_SKILL: &str = "Smithing";
 
 /// UESP *Skyrim:Smithing*, "Crafting Items": the skill XP of smithing one item is
@@ -240,18 +258,21 @@ impl CraftingBook {
             by_keyword.entry(recipe.station).or_default().push(at as u32);
         }
         let crafted_at: std::collections::HashSet<u32> = recipes.iter().map(|recipe| recipe.station).collect();
-        let bench_keywords: HashMap<u32, Vec<u32>> =
-            index.furniture_keywords().map(|(base, keywords)| (base, keywords.clone())).collect();
+        // A furniture whose workbench data opens no recipe menu is not a bench, whatever keywords it carries.
+        let bench_keywords: HashMap<u32, Vec<u32>> = index
+            .furniture_keywords()
+            .filter(|(base, _)| index.workbenches.get(base).is_none_or(|&data| Workbench::from_data(data).is_some()))
+            .map(|(base, keywords)| (base, keywords.clone()))
+            .collect();
+        let workbenches = index
+            .workbenches
+            .iter()
+            .filter_map(|(&base, &data)| Some((base, Workbench::from_data(data)?)))
+            .collect();
         let bench_bases = bench_keywords
             .iter()
             .filter(|(_, keywords)| keywords.iter().any(|keyword| crafted_at.contains(keyword)))
             .map(|(base, _)| *base)
-            .collect();
-        let forge_keywords = index
-            .keywords
-            .values()
-            .filter(|keyword| SMITHING_FORGE_KEYWORDS.contains(&keyword.editor_id.as_str()))
-            .map(|keyword| keyword.form_id)
             .collect();
         Self {
             recipes: Arc::new(recipes),
@@ -261,15 +282,7 @@ impl CraftingBook {
             category_names: Arc::new(category_names(index)),
             bench_keywords: Arc::new(bench_keywords),
             bench_bases: Arc::new(bench_bases),
-            forge_keywords: Arc::new(forge_keywords),
-            improve_keywords: Arc::new(
-                index
-                    .keywords
-                    .values()
-                    .filter(|keyword| IMPROVE_BENCH_KEYWORDS.contains(&keyword.editor_id.as_str()))
-                    .map(|keyword| keyword.form_id)
-                    .collect(),
-            ),
+            workbenches: Arc::new(workbenches),
             enchanted_items: Arc::new(
                 index.items.values().filter(|item| item.common.enchantment != 0).map(|item| item.form_id).collect(),
             ),
@@ -292,6 +305,14 @@ impl CraftingBook {
                 })
                 .unwrap_or_default(),
         }
+    }
+
+    /// What `station` does: a category menu makes things; a furniture does what its workbench data says.
+    fn workbench(&self, world: &World, station: Station) -> Workbench {
+        if station.category.is_some() {
+            return Workbench::PLAIN;
+        }
+        base_of(world, station.bench).and_then(|base| self.workbenches.get(&base).copied()).unwrap_or(Workbench::PLAIN)
     }
 
     /// Whether `category` is a recipe menu some recipe is listed under.
@@ -356,10 +377,8 @@ fn source_digest(index: &EsmIndex) -> u64 {
     for (base, keywords) in index.furniture_keywords() {
         total = total.wrapping_add(one((base, keywords)));
     }
-    for keyword in index.keywords.values() {
-        if SMITHING_FORGE_KEYWORDS.contains(&keyword.editor_id.as_str()) || IMPROVE_BENCH_KEYWORDS.contains(&keyword.editor_id.as_str()) {
-            total = total.wrapping_add(one((keyword.form_id, &keyword.editor_id)));
-        }
+    for (base, data) in &index.workbenches {
+        total = total.wrapping_add(one((base, data)));
     }
     for item in index.items.values().filter(|item| item.common.enchantment != 0) {
         total = total.wrapping_add(one(item.form_id));
@@ -447,6 +466,9 @@ fn conditions_met(world: &World, player: EntityId, conditions: &ConditionList) -
 pub(crate) struct ImprovePlan {
     /// The inventory row holding the item.
     pub(crate) stack: usize,
+    /// That row's own state. With the row it names the selected copy, so a confirmation refuses another one
+    /// that moved into the row (CRFT-GATE-005).
+    pub(crate) instance: Option<ItemInstanceId>,
     pub(crate) from: u8,
     pub(crate) to: u8,
 }
@@ -474,10 +496,10 @@ fn improve_plan(world: &World, player: EntityId, item: u32, enchanted: bool) -> 
         .filter(|(_, stack)| stack.base_form_id == item && stack.count > 0)
         .collect();
     held.into_iter()
-        .map(|(stack, row)| (stack, crate::smithing::stack_quality(world, &row)))
-        .filter(|&(_, from)| from < target)
-        .min_by_key(|&(_, from)| from)
-        .map(|(stack, from)| ImprovePlan { stack, from, to: target })
+        .map(|(stack, row)| (stack, row.instance, crate::smithing::stack_quality(world, &row)))
+        .filter(|&(_, _, from)| from < target)
+        .min_by_key(|&(_, _, from)| from)
+        .map(|(stack, instance, from)| ImprovePlan { stack, instance, from, to: target })
 }
 
 /// The recipes the bench offers the player, in form-id order, with what the player holds of each
@@ -499,6 +521,7 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
     if keywords.is_empty() {
         return Vec::new();
     }
+    let improving = book.workbench(world, station).improves;
     let held = |item: u32| world.get::<Inventory>(player).map_or(0, |inventory| inventory.count_of(item));
     // The station query reads only the recipes at the keywords this bench carries (CRFT-UI-004), in form-id order.
     let mut candidates: Vec<u32> = keywords.iter().filter_map(|keyword| book.by_keyword.get(keyword)).flatten().copied().collect();
@@ -510,7 +533,7 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
         .map(|at| &book.recipes[at as usize])
         // An improving recipe is offered only for an item the player holds, and is gated with that item's
         // enchantment in context (`EPTemperingItemIsEnchanted`).
-        .filter(|recipe| !book.improve_keywords.contains(&recipe.station) || held(recipe.output) > 0)
+        .filter(|recipe| !improving || held(recipe.output) > 0)
         .filter(|recipe| {
             let enchanted = book.enchanted_items.contains(&recipe.output);
             byroredux_scripting::tempering::with_item_enchanted(world, enchanted, || conditions_met(world, player, &recipe.conditions))
@@ -522,7 +545,7 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
                 .map(|&(item, need)| (item_name(world, item), need, held(item)))
                 .collect();
             let have_materials = ingredients.iter().all(|(_, need, have)| have >= need) && skill_met(world, player, recipe.gate).is_ok();
-            if book.improve_keywords.contains(&recipe.station) {
+            if improving {
                 let enchanted = book.enchanted_items.contains(&recipe.output);
                 let plan = improve_plan(world, player, recipe.output, enchanted);
                 let name = item_name(world, recipe.output);
@@ -786,6 +809,16 @@ mod tests {
     const IRON_DAGGER: u32 = 0x12EB7;
     const RECIPE: u32 = 0x2000;
 
+    const SKILL_SMITHING: i8 = 10;
+    const SKILL_NONE: i8 = -1;
+
+    /// A furniture base carrying `keyword`, with the workbench data a Skyrim `WBDT` authors.
+    fn furniture(index: &mut EsmIndex, base: u32, keyword: u32, bench_type: u8, uses_skill: i8) {
+        index.placed_object_keywords.insert(base, vec![keyword]);
+        index.record_types.insert(base, *b"FURN");
+        index.workbenches.insert(base, WorkbenchData { bench_type, uses_skill });
+    }
+
     fn world_with_bench() -> (World, EntityId, EntityId, EntityId) {
         let mut world = World::new();
         byroredux_scripting::register(&mut world);
@@ -803,13 +836,8 @@ mod tests {
                 ..Default::default()
             },
         );
-        for (bench, keyword) in [(FORGE, FORGE_KW), (COOKPOT, COOK_KW)] {
-            index.placed_object_keywords.insert(bench, vec![keyword]);
-            index.record_types.insert(bench, *b"FURN");
-        }
-        for (form_id, editor_id) in [(FORGE_KW, "CraftingSmithingForge"), (COOK_KW, "CraftingCookpot")] {
-            index.keywords.insert(form_id, byroredux_plugin::esm::records::KywdRecord { form_id, editor_id: editor_id.into(), attraction_rule: 0 });
-        }
+        furniture(&mut index, FORGE, FORGE_KW, WorkbenchData::CREATE_OBJECT, SKILL_SMITHING);
+        furniture(&mut index, COOKPOT, COOK_KW, WorkbenchData::CREATE_OBJECT, SKILL_NONE);
         crate::crafting::install_crafting(&mut world, &index);
         world.insert_resource(crate::notifications::PlayerNotifications::default());
         let player = world.spawn();
@@ -935,6 +963,35 @@ mod tests {
         assert!((queued[0].1 - smithing_xp(1)).abs() < 1e-4, "the catalog's value for the dagger is 1");
     }
 
+    /// The station's workbench data, not its keyword, names the credited skill: the forge keyword on a bench
+    /// that uses no skill, or one whose XP amount is unsourced (Enchanting), credits nothing; a Bench Type that
+    /// opens no recipe menu is no bench (CRFT-DATA-009).
+    #[test]
+    fn the_workbench_data_decides_the_credit_and_whether_it_is_a_bench() {
+        let with_data = |bench_type: u8, uses_skill: i8| {
+            let (mut world, player, forge, _) = world_with_bench();
+            let mut index = EsmIndex::default();
+            index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: FORGE_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, ..Default::default() });
+            furniture(&mut index, FORGE, FORGE_KW, bench_type, uses_skill);
+            install_crafting(&mut world, &index);
+            world.insert_resource(byroredux_scripting::PendingSkillAdvances::default());
+            give(&mut world, player, IRON_INGOT, 1);
+            (world, forge)
+        };
+        for uses_skill in [SKILL_NONE, 23] {
+            let (world, forge) = with_data(WorkbenchData::CREATE_OBJECT, uses_skill);
+            craft(&world, RECIPE, forge).unwrap();
+            assert!(world.resource::<byroredux_scripting::PendingSkillAdvances>().0.is_empty(), "skill {uses_skill}");
+        }
+        // No bench at all, and the enchanting menu.
+        for bench_type in [WorkbenchData::NO_BENCH, 3] {
+            let (world, forge) = with_data(bench_type, SKILL_SMITHING);
+            assert!(!world.resource::<CraftingBook>().is_bench_base(FORGE), "bench type {bench_type}");
+            assert!(recipes_at(&world, forge).is_empty());
+            assert!(craft(&world, RECIPE, forge).is_err());
+        }
+    }
+
     // ── Improving items (Skyrim tempering) ──────────────────────────────────
 
     const WHEEL_KW: u32 = 0x88106;
@@ -975,9 +1032,8 @@ mod tests {
                 ..Default::default()
             },
         );
-        index.placed_object_keywords.insert(WHEEL, vec![WHEEL_KW]);
-        index.record_types.insert(WHEEL, *b"FURN");
-        index.keywords.insert(WHEEL_KW, byroredux_plugin::esm::records::KywdRecord { form_id: WHEEL_KW, editor_id: "CraftingSmithingSharpeningWheel".into(), attraction_rule: 0 });
+        // The keyword has no record and no vanilla name: the bench data alone says this station improves.
+        furniture(&mut index, WHEEL, WHEEL_KW, WorkbenchData::SMITHING_WEAPON, SKILL_SMITHING);
         if enchanted {
             let mut item = byroredux_plugin::esm::records::ItemRecord { form_id: STEEL_SWORD, common: Default::default(), kind: byroredux_plugin::esm::records::ItemKind::weapon_stub(10, 0) };
             item.common.enchantment = 0xAAA;
@@ -1074,6 +1130,44 @@ mod tests {
         world.insert(player, perks);
         assert_eq!(recipes_at(&world, wheel).len(), 1, "with the perk the enchanted sword is listed");
         assert!(craft(&world, TEMPER, wheel).is_ok());
+    }
+
+    /// Two copies of one base: only the one that qualifies is improved, and a different copy moving into its
+    /// row before the confirmation is a changed plan, not a silent substitution (CRFT-GATE-005).
+    #[test]
+    fn a_modification_is_judged_and_confirmed_on_the_selected_copy() {
+        use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+        let copy = |world: &World, quality: u8, condition| {
+            world.resource_mut::<ItemInstancePool>().allocate(ItemInstance { quality, condition })
+        };
+        let set_rows = |world: &World, player: EntityId, rows: [byroredux_core::ecs::components::ItemInstanceId; 2]| {
+            let mut inventories = world.query_mut::<Inventory>().unwrap();
+            let items = &mut inventories.get_mut(player).unwrap().items;
+            items.retain(|row| row.base_form_id != STEEL_SWORD);
+            for id in rows {
+                items.push(ItemStack { base_form_id: STEEL_SWORD, count: 1, instance: Some(id) });
+            }
+        };
+        // 45 Smithing reaches Superior (2): the copy already there does not qualify, the plain one does.
+        let (world, player, wheel) = tempering_world(45.0, false);
+        let (done, plain) = (copy(&world, 2, None), copy(&world, 0, None));
+        set_rows(&world, player, [done, plain]);
+        craft(&world, TEMPER, wheel).unwrap();
+        let quality = |id| world.resource::<ItemInstancePool>().get(id).unwrap().quality;
+        assert_eq!((quality(done), quality(plain)), (2, 2));
+        assert!(craft(&world, TEMPER, wheel).is_err(), "neither copy qualifies now");
+
+        // Two equally plain copies trade rows between preview and confirmation.
+        let (world, player, wheel) = tempering_world(45.0, false);
+        let (first, second) = (copy(&world, 0, None), copy(&world, 0, None));
+        set_rows(&world, player, [first, second]);
+        let (previewed, ticket) = preview(&world, TEMPER, wheel).unwrap();
+        assert_eq!(previewed.improve.unwrap().instance, Some(first));
+        set_rows(&world, player, [second, first]);
+        let Confirmation::Changed(current, _) = confirm(&world, ticket).unwrap() else { panic!("another copy was improved") };
+        assert_eq!(current.improve.unwrap().instance, Some(second));
+        assert_eq!(world.resource::<ItemInstancePool>().get(first).unwrap().quality, 0, "nothing was changed");
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(STEEL_INGOT), 3, "nothing was spent");
     }
 
     // ── The transaction (CRFT-TXN-001..004, CRFT-GATE-004) ──────────────────
@@ -1305,13 +1399,8 @@ mod tests {
         assert_eq!(builds(&world), 1);
         let mut index = EsmIndex::default();
         index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: FORGE_KW, components: vec![(IRON_INGOT, 1), (LEATHER, 1)], created_count: 1, ..Default::default() });
-        for (bench, keyword) in [(FORGE, FORGE_KW), (COOKPOT, COOK_KW)] {
-            index.placed_object_keywords.insert(bench, vec![keyword]);
-            index.record_types.insert(bench, *b"FURN");
-        }
-        for (form_id, editor_id) in [(FORGE_KW, "CraftingSmithingForge"), (COOK_KW, "CraftingCookpot")] {
-            index.keywords.insert(form_id, byroredux_plugin::esm::records::KywdRecord { form_id, editor_id: editor_id.into(), attraction_rule: 0 });
-        }
+        furniture(&mut index, FORGE, FORGE_KW, WorkbenchData::CREATE_OBJECT, SKILL_SMITHING);
+        furniture(&mut index, COOKPOT, COOK_KW, WorkbenchData::CREATE_OBJECT, SKILL_NONE);
         for _ in 0..3 {
             install_crafting(&mut world, &index);
         }

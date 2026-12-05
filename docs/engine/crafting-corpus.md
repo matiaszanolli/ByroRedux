@@ -362,6 +362,13 @@ cell states the interim rule the design builds until a retail trace replaces it
 | Starfield | none authored. A perk's **Craft** activity is evaluated with the player, the created item and the workbench (xEdit's `PERK` activity tracker; the shipped evaluators name those arguments) | No XP per craft. Progression is perk activities: 21 **Craft** activities on 7 perks (4 count unique items only; repetitions 5 to 50), and 9 `Build Workshop Item` activities (xEdit also defines a `Research Completed` type, which no shipped perk uses). The same tracked-stat names as Fallout 4 exist in xEdit's Starfield definitions | Sourced from xEdit and the shipped `Starfield.esm` (`scripts/crafting-census.py starfield-perks`). **Unsourced:** whether a batch counts once or N times toward an activity |
 | Fallout 76 | not executed (data-only title) | none | n/a |
 
+**Declared gap: a station using another skill.** Dragonborn's
+`DLC2StaffEnchanter` is a Create object bench whose `WBDT` Uses Skill is
+Enchanting. UESP *Skyrim:Staff Enchanter* says using it raises Enchanting, by an
+amount that involves a hidden perk (`DLC2StaffEnchantingMult`), and gives no
+formula. The engine banks XP only where the amount is sourced, so a craft there
+credits nothing.
+
 **Batches.** No source states whether a batch of N rewards N times, once, or by
 another rule. Skyrim has no batch; the New Vegas handler receives one quantity
 per craft event; Starfield's Craft activity counts "repetitions" without saying

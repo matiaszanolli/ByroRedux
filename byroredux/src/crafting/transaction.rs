@@ -43,8 +43,8 @@ pub(crate) struct Plan {
     pub(crate) label: String,
     /// The held copy an improvement raises.
     pub(crate) improve: Option<ImprovePlan>,
-    /// Whether the craft raises Smithing (a forge).
-    pub(crate) forge: bool,
+    /// The skill the station uses (CRFT-DATA-009).
+    pub(crate) skill: Option<&'static str>,
     /// The misc stat a committed craft raises.
     pub(crate) stat: Option<&'static str>,
 }
@@ -135,15 +135,15 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         return Err("you cannot craft now".to_owned());
     }
     let player = PlayerEntity::get(world).ok_or("no player")?;
-    let (recipe, selectors, forge, improving, enchanted) = {
+    let (recipe, selectors, workbench, enchanted) = {
         let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
         let recipe = book.recipe(recipe_form).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
         let selectors = book.selectors(world, station);
-        let forge = book.forge_keywords.contains(&recipe.station);
-        let improving = book.improve_keywords.contains(&recipe.station);
+        let workbench = book.workbench(world, station);
         let enchanted = book.enchanted_items.contains(&recipe.output);
-        (recipe, selectors, forge, improving, enchanted)
+        (recipe, selectors, workbench, enchanted)
     };
+    let Workbench { improves: improving, skill } = workbench;
     if !selectors.contains(&recipe.station) {
         return Err("this bench does not make that".to_owned());
     }
@@ -189,7 +189,7 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         (None, gain.into_iter().collect())
     };
     let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
-    Ok(Plan { recipe: recipe_form, station, player, spend, outputs, item: recipe.output, label, improve, forge, stat: recipe.stat })
+    Ok(Plan { recipe: recipe_form, station, player, spend, outputs, item: recipe.output, label, improve, skill, stat: recipe.stat })
 }
 
 /// Plan `recipe_form` at `station`, store it as the session's pending preview and return it with its ticket.
@@ -368,6 +368,17 @@ fn stage_improvement(world: &World, plan: &Plan, target: ImprovePlan, fail: bool
     }
 }
 
+/// Bank `xp` in the station's skill. Only smithing amounts are sourced ([`SMITHING_SKILL`]), so a station
+/// that uses another skill, or none, credits nothing.
+fn credit(world: &World, plan: &Plan, xp: f32) {
+    if plan.skill == Some(SMITHING_SKILL)
+        && xp > 0.0
+        && let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingSkillAdvances>()
+    {
+        pending.0.push((SMITHING_SKILL.to_owned(), xp));
+    }
+}
+
 /// The apply: stage the fallible half, check the stock again, take the materials, then publish the
 /// effects (the equipped weapon, the reward, the event, the line).
 fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
@@ -417,22 +428,13 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
             weapon.damage += crate::smithing::weapon_bonus(target.to) - crate::smithing::weapon_bonus(target.from);
         }
         let base_value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.item));
-        let xp = crate::smithing::improvement_xp(base_value, target.from, target.to);
-        if xp > 0.0
-            && let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingSkillAdvances>()
-        {
-            pending.0.push((SMITHING_SKILL.to_owned(), xp));
-        }
+        credit(world, plan, crate::smithing::improvement_xp(base_value, target.from, target.to));
         let line = format!("Improved {name} to {}", crate::smithing::quality_name(target.to));
         crate::notifications::push(world, line.clone());
         return Ok(line);
     }
-    if plan.forge {
-        let value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.item));
-        if let Some(mut pending) = world.try_resource_mut::<byroredux_scripting::PendingSkillAdvances>() {
-            pending.0.push((SMITHING_SKILL.to_owned(), smithing_xp(value)));
-        }
-    }
+    let value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.item));
+    credit(world, plan, smithing_xp(value));
     if let Some(stat) = plan.stat {
         byroredux_scripting::obscript_more::mod_misc_stat(world, stat, 1);
     }

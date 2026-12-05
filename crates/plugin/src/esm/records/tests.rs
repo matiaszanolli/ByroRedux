@@ -2025,7 +2025,8 @@ fn categories_table_row_count_pinned() {
     // Dropped 118 → 117 in #6670 (furniture_keywords — the furniture entries of placed_object_keywords, read through
     //   `EsmIndex::furniture_keywords`, so the list merge tracks one copy).
     // Bumped from 117 → 118 for the Hand Equipment PRD (#7398: equip_slots for EQUP dispatch).
-    assert_eq!(EsmIndex::categories().len(), 118);
+    // Bumped 118 → 119 in #7656 (workbenches — Skyrim FURN `WBDT`, what a crafting bench does).
+    assert_eq!(EsmIndex::categories().len(), 119);
 }
 
 /// Regression test for #989 — `.STRINGS` companion file resolves lstring
@@ -2991,6 +2992,8 @@ const EXEMPT_NO_U32_READS: &[(&str, &str)] = &[
     // M47.2 — the PACK twin of the INFO decoder: flags and strings only.
     ("script_instance.rs", "parse_package_fragments"),
     ("misc/equipment.rs", "parse_bptd"),
+    // CRFT-DATA-009 — the Skyrim `FURN` `WBDT`: a bench-type byte and a signed actor-value index, no FormID.
+    ("misc/equipment.rs", "parse_workbench"),
     // CRFT-DATA-002 — the FNV `RCCT` recipe category: EditorID, `FULL` and a flag byte, no FormID.
     ("misc/recipe.rs", "parse_rcct"),
     // TRNS carries no FormIDs at all — EDID + a pos/rot/scale/zoom float
