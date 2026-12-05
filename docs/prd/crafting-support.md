@@ -1,6 +1,6 @@
 # Crafting Support — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 11 folds in review round 8 and records the owner's Q5 decision. Its new requirements (CRFT-DATA-010, CRFT-DATA-011, CRFT-GATE-006, CRFT-TXN-009 to CRFT-TXN-011) and reworded exits await the owner's approval.
+**Status**: ACTIVE (2026-12-05). Revision 12 records the owner's approval of revision 11's new requirements and reworded exits. Revision 11 folded in review round 8 and recorded Q5.
 
 **Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Verify items are tracked in the [corpus verify register](../engine/crafting-corpus.md#7-verify-register).
 
@@ -536,3 +536,4 @@ recipe status.
 | 9 | 2026-11-30 | Owner approval: Q1–Q4 decided as recommended and folded in (Scope line, CRFT-NG-002, §8 menu ceiling, Phase 0 CRAFT profiling, Phase 2 fixtures) | owner: approved |
 | 10 | 2026-11-30 | APPROVED → ACTIVE: tracking issues filed (#7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4)), each with acceptance criteria citing CRFT IDs | — |
 | 11 | 2026-12-05 | Review round 8 folded in: stale HEAD inventory replaced by the corpus; New Vegas `OnAdd`, sub-category and Note-output rules; zero-cost recipes; interim rules and Q5 (owner decided: a wave may close on a declared rule); condition-model dependencies; recipe status vs disposition; batch scope; refused-craft events; settled verify items and design links | claude: revise |
+| 12 | 2026-12-05 | Owner approval of revision 11: CRFT-DATA-010, CRFT-DATA-011, CRFT-GATE-006 and CRFT-TXN-009 to CRFT-TXN-011, and the reworded exits and phase dependencies | owner: approved |
