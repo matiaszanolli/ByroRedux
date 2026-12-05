@@ -65,6 +65,59 @@ fn pack_billboards_declines_nothing_and_oversized_grids() {
     assert!(pack_billboards(&fits).is_some());
 }
 
+fn spt_tree(stem: &str) -> byroredux_plugin::esm::records::TreeRecord {
+    byroredux_plugin::esm::records::TreeRecord {
+        model_path: format!("trees\\{stem}.spt"),
+        billboard_size: Some((10.0, 20.0)),
+        ..Default::default()
+    }
+}
+
+/// #7584 -- the gatherer keeps one tile per billboard, never the decoded full-size image, and a path shared by
+/// several TREE records is loaded once.
+#[test]
+fn gathered_billboards_are_tile_sized_and_a_shared_path_loads_once() {
+    let trees: HashMap<u32, _> =
+        [(1, spt_tree("oak")), (2, spt_tree("oak")), (3, spt_tree("pine"))].into_iter().collect();
+    let mut loads = Vec::new();
+    let out = collect_billboards(&trees, |path| {
+        loads.push(path.to_owned());
+        Some(resample_to_tile(&solid(2048, 1024, [9, 8, 7, 6])))
+    });
+    assert_eq!(loads, ["textures\\trees\\billboards\\oak.dds", "textures\\trees\\billboards\\pine.dds"]);
+    assert_eq!(out.iter().map(|b| b.form_id).collect::<Vec<_>>(), [1, 2, 3]);
+    for b in &out {
+        assert_eq!((b.image.width, b.image.height), (ATLAS_TILE, ATLAS_TILE));
+    }
+    assert_eq!(out[0].image.pixel(5, 5), [9, 8, 7, 6]);
+}
+
+/// #7584 -- an undecodable path is skipped once, and the walk stops at the atlas capacity in FormID order, so
+/// the atlas that packs is the first `ATLAS_MAX_SPECIES` species, not no atlas.
+#[test]
+fn gathering_stops_at_the_atlas_capacity_and_packs() {
+    let mut trees: HashMap<u32, _> =
+        (1..=ATLAS_MAX_SPECIES as u32 + 5).map(|id| (id, spt_tree(&format!("t{id}")))).collect();
+    trees.insert(0x9000, spt_tree("broken"));
+    let out = collect_billboards(&trees, |path| {
+        (!path.ends_with("broken.dds")).then(|| solid(ATLAS_TILE, ATLAS_TILE, [1, 1, 1, 255]))
+    });
+    assert_eq!(out.len(), ATLAS_MAX_SPECIES);
+    assert_eq!(out.last().unwrap().form_id, ATLAS_MAX_SPECIES as u32);
+    assert!(pack_billboards(&out).is_some());
+}
+
+/// A tile-sized image resamples to itself, which is what lets the gatherer resample at decode time and the
+/// packer again without changing a texel.
+#[test]
+fn resampling_a_tile_is_the_identity() {
+    let mut image = Rgba8::new(ATLAS_TILE, ATLAS_TILE);
+    for (i, b) in image.pixels.iter_mut().enumerate() {
+        *b = (i * 7 % 251) as u8;
+    }
+    assert_eq!(resample_to_tile(&image).pixels, image.pixels);
+}
+
 /// DLOD-TREE-001 -- only the TREE groups of an Oblivion `.lod` become cards, and each placement keeps its
 /// position, yaw and scale.
 #[test]

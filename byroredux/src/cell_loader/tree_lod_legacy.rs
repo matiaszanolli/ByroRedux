@@ -86,6 +86,9 @@ const ATLAS_TILE: u32 = 128;
 /// The largest atlas side the packer will build.
 const ATLAS_MAX_SIDE: u32 = 4096;
 
+/// How many species the largest atlas holds: its tiles per side, squared.
+const ATLAS_MAX_SPECIES: usize = ((ATLAS_MAX_SIDE / ATLAS_TILE) * (ATLAS_MAX_SIDE / ATLAS_TILE)) as usize;
+
 /// The two legacy tree containers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LegacyTreeFamily {
@@ -125,7 +128,7 @@ pub(crate) fn billboard_texture_path(model_path: &str) -> Option<String> {
         .then(|| format!("textures\\trees\\billboards\\{}.dds", stem.to_ascii_lowercase()))
 }
 
-/// One decoded billboard going into the atlas.
+/// One billboard going into the atlas, already at tile size when it comes from [`gather_billboards`].
 pub(crate) struct BillboardSource {
     /// The TREE base FormID; it becomes the species index.
     pub(crate) form_id: u32,
@@ -141,6 +144,21 @@ pub(crate) struct PackedBillboards {
     pub(crate) height: u32,
     pub(crate) pixels: Vec<u8>,
     pub(crate) species: Vec<TreeLodSpecies>,
+}
+
+/// Resample `image` to one [`ATLAS_TILE`]-sized tile (nearest, texel-centre). A tile-sized image maps to
+/// itself, so resampling at decode time and again at packing is exact.
+fn resample_to_tile(image: &Rgba8) -> Rgba8 {
+    let mut tile = Rgba8::new(ATLAS_TILE, ATLAS_TILE);
+    for ty in 0..ATLAS_TILE {
+        let sy = (((ty as f32 + 0.5) / ATLAS_TILE as f32) * image.height as f32) as i64;
+        for tx in 0..ATLAS_TILE {
+            let sx = (((tx as f32 + 0.5) / ATLAS_TILE as f32) * image.width as f32) as i64;
+            let at = ((ty * ATLAS_TILE + tx) as usize) * 4;
+            tile.pixels[at..at + 4].copy_from_slice(&image.pixel(sx, sy));
+        }
+    }
+    tile
 }
 
 /// Pack `sources` into a grid of [`ATLAS_TILE`]-sized tiles, row-major in source order. Each billboard is
@@ -162,14 +180,12 @@ pub(crate) fn pack_billboards(sources: &[BillboardSource]) -> Option<PackedBillb
     for (i, source) in sources.iter().enumerate() {
         let (col, row) = (i as u32 % cols, i as u32 / cols);
         let (x0, y0) = (col * ATLAS_TILE, row * ATLAS_TILE);
-        let image = &source.image;
+        let tile = resample_to_tile(&source.image);
+        let row_bytes = ATLAS_TILE as usize * 4;
         for ty in 0..ATLAS_TILE {
-            let sy = (((ty as f32 + 0.5) / ATLAS_TILE as f32) * image.height as f32) as i64;
-            for tx in 0..ATLAS_TILE {
-                let sx = (((tx as f32 + 0.5) / ATLAS_TILE as f32) * image.width as f32) as i64;
-                let at = (((y0 + ty) as usize) * width as usize + (x0 + tx) as usize) * 4;
-                pixels[at..at + 4].copy_from_slice(&image.pixel(sx, sy));
-            }
+            let at = (((y0 + ty) as usize) * width as usize + x0 as usize) * 4;
+            let from = ty as usize * row_bytes;
+            pixels[at..at + row_bytes].copy_from_slice(&tile.pixels[from..from + row_bytes]);
         }
         species.push(TreeLodSpecies {
             index: source.form_id,
@@ -192,8 +208,27 @@ fn gather_billboards(
     trees: &HashMap<u32, byroredux_plugin::esm::records::TreeRecord>,
     tex_provider: &TextureProvider,
 ) -> Vec<BillboardSource> {
+    collect_billboards(trees, |path| {
+        let bytes = tex_provider.extract(path)?;
+        let Some(image) = Rgba8::decode_dds(&bytes) else {
+            log::debug!("Tree-LOD billboard '{path}' is not a decodable DDS");
+            return None;
+        };
+        // Only the tile stays: the full-size decode (up to 8192 x 8192, 256 MiB) is dropped here, so the
+        // peak is one image, not the sum of every billboard (#7584).
+        Some(resample_to_tile(&image))
+    })
+}
+
+/// [`gather_billboards`] over a loader that returns a path's tile. A path shared by several TREE records
+/// loads once, and the walk stops at the largest atlas's capacity ([`ATLAS_MAX_SPECIES`]), by FormID.
+fn collect_billboards(
+    trees: &HashMap<u32, byroredux_plugin::esm::records::TreeRecord>,
+    mut load_tile: impl FnMut(&str) -> Option<Rgba8>,
+) -> Vec<BillboardSource> {
     let mut forms: Vec<u32> = trees.keys().copied().collect();
     forms.sort_unstable();
+    let mut tiles: HashMap<String, Option<Rgba8>> = HashMap::new();
     let mut out = Vec::new();
     for form_id in forms {
         let tree = &trees[&form_id];
@@ -202,11 +237,15 @@ fn gather_billboards(
             continue;
         }
         let Some(path) = billboard_texture_path(&tree.model_path) else { continue };
-        let Some(bytes) = tex_provider.extract(&path) else { continue };
-        let Some(image) = Rgba8::decode_dds(&bytes) else {
-            log::debug!("Tree-LOD billboard '{path}' is not a decodable DDS");
+        let Some(image) = tiles.entry(path).or_insert_with_key(|path| load_tile(path)).clone() else {
             continue;
         };
+        if out.len() == ATLAS_MAX_SPECIES {
+            log::warn!(
+                "Tree-LOD billboard atlas is full at {ATLAS_MAX_SPECIES} species; later TREE records keep no distant card"
+            );
+            break;
+        }
         out.push(BillboardSource { form_id, width, height, image });
     }
     out
