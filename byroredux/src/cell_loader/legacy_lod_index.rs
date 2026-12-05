@@ -36,8 +36,9 @@ pub(crate) fn dlodsettings_path(lod_worldspace_key: &str) -> String {
 
 /// A FO3/FNV `lodsettings\<ws>.dlodsettings` descriptor (V8): 24 bytes, `u32 4`, `u32` top level, `u32`
 /// 4 x top level, `i16` SW cell x, y, `i16` NE cell x, y, `u32` 4 or 8 (the lowest level). Only the south-west
-/// cell is consumed: it is the quad lattice's origin where every authored quad sits on it
-/// ([`Self::tiles`], DLOD-BAND-004). The rest is decoded and carried, with no consumer: the top and lowest levels
+/// cell is read, and only as a cross-check ([`Self::tiles`], DLOD-BAND-004; #7583): where every authored quad
+/// sits on it, each level already has one residue class and the selection picks that class without it. The rest
+/// is decoded and carried, with no consumer: the top and lowest levels
 /// are the highest and lowest authored levels for 46 and 50 of 53 vanilla descriptors, and the NE cell is the
 /// worldspace's cell extent, not the LOD's (V8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,13 +192,13 @@ impl LegacyLodQuadIndex {
             .unwrap_or_default()
     }
 
-    /// The lattice origin the worldspace's descriptor gives, when every authored quad of both families sits on
-    /// it ([`DlodSettings::tiles`], DLOD-BAND-004): the descriptor's SW cell. `None` when the worldspace has no
-    /// descriptor, no quads, or leftover quads off the lattice, so selection keeps the residue-majority prune.
-    pub(crate) fn lattice_origin(&self, worldspace_key: &str, descriptor: &DlodSettings) -> Option<(i32, i32)> {
+    /// Whether every authored quad of both families sits on the worldspace descriptor's lattice
+    /// ([`DlodSettings::tiles`], DLOD-BAND-004). A cross-check only (#7583): the selection never reads it. False
+    /// for a worldspace with no quads, or with leftover quads off the lattice (seven FO3 worldspaces).
+    pub(crate) fn descriptor_tiles(&self, worldspace_key: &str, descriptor: &DlodSettings) -> bool {
         let mut all = self.objects_for(worldspace_key);
         all.extend(self.terrain_for(worldspace_key));
-        descriptor.tiles(&all).then_some(descriptor.sw)
+        descriptor.tiles(&all)
     }
 
     /// Authored terrain colour quads for `worldspace_key`, empty when none.

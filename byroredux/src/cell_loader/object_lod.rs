@@ -271,7 +271,6 @@ pub(crate) fn stream_object_lod_blocks(
             selection.world_bounds,
             &lod_source_cell_exists(wctx),
             -1,
-            input.legacy_lattice_origin,
         )
     } else {
         lod_bands::select_lod_quads(

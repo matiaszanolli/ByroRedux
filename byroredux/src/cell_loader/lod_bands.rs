@@ -519,14 +519,13 @@ pub(crate) fn select_lod_quads(
 /// decide, for determinism. Which lattice the shipped game itself loads
 /// is still open (exal.md).
 ///
-/// DLOD-BAND-004 — `lattice_origin` is the worldspace descriptor's SW cell when every authored quad tiles on it
-/// (`DlodSettings::tiles`): each level then keeps the residue class that origin names, read from the data the
-/// game authored rather than counted. `None` (no descriptor, or leftover quads off the lattice — seven FO3
-/// worldspaces) keeps the majority prune and the coverage tie-break above.
+/// DLOD-BAND-004 — the worldspace's `.dlodsettings` SW cell is deliberately not an input (#7583). It is a
+/// lattice origin only where every authored quad already sits on it, and then each level has a single residue
+/// class here, which is the class that origin names; where the quads do not tile it is not usable. So it could
+/// never change this choice, and it stays a cross-check (`LegacyLodQuadIndex::descriptor_tiles`).
 fn prune_same_level_overlaps(
     authored: &[(i32, i32, i32)],
     cell_exists: &dyn Fn(i32, i32) -> bool,
-    lattice_origin: Option<(i32, i32)>,
 ) -> Vec<(i32, i32, i32)> {
     let mut levels: Vec<i32> = authored.iter().map(|&(l, _, _)| l).collect();
     levels.sort_unstable();
@@ -561,17 +560,12 @@ fn prune_same_level_overlaps(
                 })
                 .sum()
         };
-        let descriptor_class = lattice_origin
-            .map(|(ox, oy)| (ox.rem_euclid(level), oy.rem_euclid(level)))
-            .filter(|class| classes.contains_key(class));
-        let winner = descriptor_class.unwrap_or_else(|| {
-            classes
-                .iter()
-                .filter(|&(_, &count)| count == top)
-                .map(|(&residue, _)| residue)
-                .max_by_key(|&residue| (coverage(residue), std::cmp::Reverse(residue)))
-                .expect("a non-empty level has at least one top-count class")
-        });
+        let winner = classes
+            .iter()
+            .filter(|&(_, &count)| count == top)
+            .map(|(&residue, _)| residue)
+            .max_by_key(|&residue| (coverage(residue), std::cmp::Reverse(residue)))
+            .expect("a non-empty level has at least one top-count class");
         out.extend(
             authored
                 .iter()
@@ -584,7 +578,7 @@ fn prune_same_level_overlaps(
     out
 }
 
-/// Test helper: [`select_authored_lod_quads_refining`] with no refinement and no lattice origin.
+/// Test helper: [`select_authored_lod_quads_refining`] with no refinement.
 #[cfg(test)]
 pub(crate) fn select_authored_lod_quads(
     authored: &[(i32, i32, i32)],
@@ -593,7 +587,7 @@ pub(crate) fn select_authored_lod_quads(
     world_bounds: Option<((i32, i32), (i32, i32))>,
     cell_exists: &dyn Fn(i32, i32) -> bool,
 ) -> Vec<(i32, i32, i32)> {
-    select_authored_lod_quads_refining(authored, ladder, player, world_bounds, cell_exists, -1, None)
+    select_authored_lod_quads_refining(authored, ladder, player, world_bounds, cell_exists, -1)
 }
 
 /// Select the authored quads the band ring touches.
@@ -617,8 +611,7 @@ pub(crate) fn select_authored_lod_quads(
 /// Every quad above the finest level whose nearest cell is within `refine_within` is skipped
 /// (#6094; `-1` skips none) — the authored counterpart of [`LodBandSelection::refine_within`]. A
 /// skipped quad is not a hole: the finer authored quads beneath it stay selected, and the terrain
-/// ring's level-4 synth completion tiles any ground none of them cover. `lattice_origin` is the
-/// descriptor origin [`prune_same_level_overlaps`] keeps the residue class of (DLOD-BAND-004).
+/// ring's level-4 synth completion tiles any ground none of them cover.
 pub(crate) fn select_authored_lod_quads_refining(
     authored: &[(i32, i32, i32)],
     ladder: &LodBandLadder,
@@ -626,9 +619,8 @@ pub(crate) fn select_authored_lod_quads_refining(
     world_bounds: Option<((i32, i32), (i32, i32))>,
     cell_exists: &dyn Fn(i32, i32) -> bool,
     refine_within: i32,
-    lattice_origin: Option<(i32, i32)>,
 ) -> Vec<(i32, i32, i32)> {
-    let authored = prune_same_level_overlaps(authored, cell_exists, lattice_origin);
+    let authored = prune_same_level_overlaps(authored, cell_exists);
     let levels: Vec<i32> = {
         let mut ls: Vec<i32> = authored.iter().map(|&(l, _, _)| l).collect();
         ls.sort_unstable();

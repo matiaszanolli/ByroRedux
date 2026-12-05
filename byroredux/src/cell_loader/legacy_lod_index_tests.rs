@@ -243,24 +243,31 @@ fn a_descriptor_tiles_only_when_every_quad_is_on_its_lattice() {
     let mut index = LegacyLodQuadIndex::default();
     index.objects.entry("ws".into()).or_default().insert((8, -40, -24));
     index.terrain.entry("ws".into()).or_default().insert((4, -36, -20));
-    assert_eq!(index.lattice_origin("ws", &d), Some((-40, -24)));
+    assert!(index.descriptor_tiles("ws", &d));
     index.terrain.entry("ws".into()).or_default().insert((8, -37, -24));
-    assert_eq!(index.lattice_origin("ws", &d), None, "one off-lattice terrain quad takes the prune back");
-    assert_eq!(index.lattice_origin("other", &d), None);
+    assert!(!index.descriptor_tiles("ws", &d), "one off-lattice terrain quad breaks the tiling");
+    assert!(!index.descriptor_tiles("other", &d));
 }
 
-/// DLOD-BAND-004 -- with a tiling descriptor each level keeps the residue class its origin names; without one
-/// (or off the lattice) the majority prune decides as before.
+/// DLOD-BAND-004 / #7583 -- the descriptor is not an input to the selection, because where it tiles every
+/// authored quad each level already has a single residue class, and that class is the one its origin names.
 #[test]
-fn the_descriptor_origin_picks_the_lattice_class_the_majority_would_not() {
-    use super::lod_bands::select_authored_lod_quads_refining;
+fn a_tiling_descriptor_names_the_class_the_quads_already_have() {
+    let d = DlodSettings { top_level: 32, sw: (0, 0), ne: (0, 0), lowest_level: 4 };
     let ladder = LodBandLadder::for_terrain_game(byroredux_plugin::esm::reader::GameKind::Fallout3NV).unwrap();
-    // Two overlapping level-8 classes: (0,0) with one quad, (4,0) with two. The majority is (4,0).
-    let quads = vec![(8, 0, 0), (8, 4, 16), (8, 12, 16)];
-    let no_descriptor = select_authored_lod_quads_refining(&quads, &ladder, (0, 0), None, &|_, _| false, -1, None);
-    assert!(no_descriptor.iter().all(|&(_, x, _)| x.rem_euclid(8) == 4), "the majority class wins: {no_descriptor:?}");
-    let with_origin = select_authored_lod_quads_refining(&quads, &ladder, (0, 0), None, &|_, _| false, -1, Some((0, 0)));
-    assert_eq!(with_origin, vec![(8, 0, 0)], "the descriptor's lattice names class (0,0)");
+    // Every quad on the (0, 0) lattice, two same-level quads sharing a footprint's worth of ground.
+    let quads = vec![(8, 0, 0), (8, 8, 16), (8, 16, 16), (4, 4, 4)];
+    assert!(d.tiles(&quads));
+    let selected = select_authored_lod_quads(&quads, &ladder, (0, 0), None, &|_, _| false);
+    assert!(
+        selected.iter().filter(|&&(level, _, _)| level == 8).all(|&(_, x, y)| x.rem_euclid(8) == 0 && y.rem_euclid(8) == 0),
+        "the single class is the descriptor's: {selected:?}"
+    );
+    // Off the lattice the descriptor says nothing and the majority prune decides, as it always did.
+    let off = vec![(8, 0, 0), (8, 4, 16), (8, 12, 16)];
+    assert!(!d.tiles(&off));
+    let selected = select_authored_lod_quads(&off, &ladder, (0, 0), None, &|_, _| false);
+    assert!(selected.iter().all(|&(_, x, _)| x.rem_euclid(8) == 4), "the majority class wins: {selected:?}");
 }
 
 /// A7 / DLOD-BAND-004 -- over every vanilla FO3 and FNV descriptor, base game and DLC (53), the SW cell tiles

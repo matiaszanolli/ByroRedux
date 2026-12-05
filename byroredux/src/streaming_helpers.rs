@@ -195,15 +195,18 @@ pub(crate) fn reconcile_lod_rings(
                 tex_provider.extract_mesh_exact(&path).and_then(|bytes| cell_loader::parse_dlodsettings(&bytes))
             })
             .flatten();
+        // DLOD-BAND-004 (#7583) — a cross-check, logged once: where every authored quad tiles on the descriptor's
+        // SW cell the selection already has one residue class per level, so the descriptor is never an input.
+        if let (Some(descriptor), Some(index)) = (descriptor, state.legacy_lod_quads.as_ref()) {
+            let key = wctx.lod_worldspace_key().to_ascii_lowercase();
+            log::debug!(
+                "DLOD-BAND-004: {key} descriptor SW cell {:?} {} every authored quad (cross-check only)",
+                descriptor.sw,
+                if index.descriptor_tiles(&key, &descriptor) { "tiles" } else { "does not tile" },
+            );
+        }
         state.legacy_lod_descriptor = Some(descriptor);
     }
-    // DLOD-BAND-004 — the descriptor's SW cell is the lattice origin only where every authored quad tiles on it.
-    let legacy_lattice_origin = state.legacy_lod_descriptor.flatten().and_then(|descriptor| {
-        state
-            .legacy_lod_quads
-            .as_ref()
-            .and_then(|index| index.lattice_origin(&wctx.lod_worldspace_key().to_ascii_lowercase(), &descriptor))
-    });
     let resident_full_cells: HashSet<_> = state.loaded.keys().copied().collect();
     let input = LodReconcileInput {
         tex_provider: tex_provider.as_ref(),
@@ -211,7 +214,6 @@ pub(crate) fn reconcile_lod_rings(
         player_grid,
         lod_grid_origin,
         legacy_lod_quads: state.legacy_lod_quads.as_ref(),
-        legacy_lattice_origin,
         resident_full_cells: &resident_full_cells,
         full_detail_radius: state.radius_unload,
     };

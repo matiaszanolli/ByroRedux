@@ -1,6 +1,6 @@
 # Distant LOD Completion — Product Requirements
 
-**Status**: SHIPPED (2026-11-29). Revision 14 records the owner's acceptance of the cost by which Oblivion's tree ring misses DLOD-PERF-003 (#7432). Revision 13 records the owner's approval to hole FO3/FNV level-4 `blocks\` quads per cell (DLOD-OBJ-005, superseding Q8 for F5) and to alpha-test them (new DLOD-OBJ-008), and the fixes for #7433 and #7434 (§3.2). Revision 12 corrects revision 11's account of the default-radius Fallout 3 run and files #7433 and #7434. Revision 11 records the #7431 fix: FO3's `.dtl` trees are retired per cell and the gate counts Oblivion's and FO3's tree moat (§3.2). Revision 10 records the owner's decision Q8: a family whose files carry no per-cell partition is Gapped by data. Revision 9 folds in review round 3. Revision 8 moved the PRD to SHIPPED on 2026-11-19; it is retained as history. Revision 7 records the Phase 4 terrain-LOD calibration (DLOD-TERR-001, -002). Revision 6 records the Phase 0 census results (§9.1). Revision 5 files the tracking issues. Revision 4 recorded the owner's §10 decisions, every one the recommendation. Revision 3 folded in review round 2:
+**Status**: SHIPPED (2026-12-04). Revision 15 rewrites DLOD-BAND-004: the descriptor's SW cell is a cross-check, not an input to the selection (#7583). Revision 14 records the owner's acceptance of the cost by which Oblivion's tree ring misses DLOD-PERF-003 (#7432). Revision 13 records the owner's approval to hole FO3/FNV level-4 `blocks\` quads per cell (DLOD-OBJ-005, superseding Q8 for F5) and to alpha-test them (new DLOD-OBJ-008), and the fixes for #7433 and #7434 (§3.2). Revision 12 corrects revision 11's account of the default-radius Fallout 3 run and files #7433 and #7434. Revision 11 records the #7431 fix: FO3's `.dtl` trees are retired per cell and the gate counts Oblivion's and FO3's tree moat (§3.2). Revision 10 records the owner's decision Q8: a family whose files carry no per-cell partition is Gapped by data. Revision 9 folds in review round 3. Revision 8 moved the PRD to SHIPPED on 2026-11-19; it is retained as history. Revision 7 records the Phase 4 terrain-LOD calibration (DLOD-TERR-001, -002). Revision 6 records the Phase 0 census results (§9.1). Revision 5 files the tracking issues. Revision 4 recorded the owner's §10 decisions, every one the recommendation. Revision 3 folded in review round 2:
 every HEAD claim re-checked on 2026-11-03, Skyrim's tree-LOD shape and the
 Distant LOD Multiplier sub-record sourced, the far-field-shadow non-goal
 aligned with the Reference Lighting PRD's decided Q4, descriptors given
@@ -538,10 +538,12 @@ five profiles; FNV's object moat there went from 52 to 0.
 - **DLOD-BAND-004.** V8 shows the descriptor's SW cell is the quad lattice
   origin for 46 of the 53 vanilla descriptors and not for seven FO3
   worldspaces (§9.1), so it is not a universal replacement. Legacy quad
-  selection MUST use the SW cell as the lattice origin where every authored
-  quad tiles on it, and MUST keep the residue-majority prune (#5387) and the
-  coverage tie-break (#5520) for a descriptor that does not (or has none).
-  The test `dlodsettings_origin_tiles_every_authored_quad` MUST assert that
+  selection MUST keep the residue-majority prune (#5387) and the coverage
+  tie-break (#5520) and MUST NOT take the SW cell as an input (revision 15,
+  #7583): where every authored quad tiles on it, each level already has a
+  single residue class, which is the class the SW cell names, so passing it
+  could never change a selection. The descriptor stays a cross-check, logged
+  once per streaming state (`LegacyLodQuadIndex::descriptor_tiles`). The test `dlodsettings_origin_tiles_every_authored_quad` MUST assert that
   split over every vanilla FO3 and FNV descriptor (24 base-game, 53 with
   DLC): all 25 FNV descriptors and 21 FO3 ones tile, the seven named in §9.1
   do not.
@@ -1014,3 +1016,4 @@ marked otherwise:
 | 12 | 2026-11-27 | Corrects revision 11: #6638 holds no recorded PASS for the default-radius FO3 run, only the acceptance criterion. Follow-ups filed: #7433 (that failure) and #7434 (`object_resident` counts placeholders) | — |
 | 13 | 2026-11-27 | Owner approved changing DLOD-OBJ-005 after being shown the FNV defects: FO3/FNV level-4 `blocks\` quads are holed per cell by triangle centroid (Q8 superseded for F5; F5 Drawn; A3 changed) and alpha tested (new DLOD-OBJ-008). §3.2 records the measurements and the #7433 and #7434 fixes | owner: approved |
 | 14 | 2026-11-29 | #7432: DLOD-PERF-003 re-measured with the ray tier pinned (33 interleaved runs, 3 left out for overlapping other work) and its cost on Oblivion accepted: +1.04 ms `main_render` (+3.48 ms in the slow mode, #7537), from the tree cards' fragment shading. The requirement text is unchanged; §6's note is updated. Frame time not measured | owner: approved |
+| 15 | 2026-12-04 | #7583: DLOD-BAND-004 rewritten. Its first form had the descriptor's SW cell choose the lattice where every authored quad tiles on it, but there each level already has one residue class and the prune picks it, so the input never changed a selection (the code and its test passed an origin production cannot produce; FNV and FO3 boundary counts were unchanged when it landed). The origin parameter, `legacy_lattice_origin` and `LegacyLodQuadIndex::lattice_origin` are removed; `descriptor_tiles` and A7 keep the 46-of-53 split as a cross-check. No behaviour change | owner: approved |
