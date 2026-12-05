@@ -181,7 +181,7 @@ pub use load::CellLoadResult;
 pub(crate) use load_order::parse_record_indexes_in_load_order;
 pub(crate) use lod_bands::{object_ring_cells, tree_load_cells};
 pub(crate) use lod_coverage::{
-    count_moat_cells, find_overlaps, find_terrain_full_detail_overlaps,
+    count_moat_cells, find_overlaps, find_terrain_full_detail_overlaps, object_cell_unauthored,
     ChurnTracker, QUAD_EDGE_CELLS,
 };
 pub(crate) use lod_support::{
@@ -189,8 +189,8 @@ pub(crate) use lod_support::{
     LodReconcileInput, LodWorkBudget,
 };
 pub(crate) use object_lod::{
-    object_lod_scheme, stream_object_lod_blocks, unload_object_lod_block, ObjectLodBlock,
-    ObjectLodScheme,
+    object_lod_archive_path, object_lod_scheme, stream_object_lod_blocks, unload_object_lod_block,
+    ObjectLodBlock, ObjectLodScheme,
 };
 pub(crate) use partial::finish_partial_import;
 pub(crate) use tree_lod::{stream_tree_lod_blocks, TreeLodRing};

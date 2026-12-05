@@ -35,6 +35,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::lod_bands::LOD_LEVELS;
+use super::lod_support::quad_origin;
+
 /// Inclusive cell-space rectangle `(min_x, min_y, max_x, max_y)` a quad (or
 /// a single full-detail cell, `level == 1`) occupies. Matches the `(qx, qy)`
 /// = southwest-corner, `level` = side-length-in-cells convention
@@ -150,8 +153,9 @@ pub(crate) fn quad_cell_bit(qx: i32, qy: i32, wx: f32, wy: f32) -> Option<u16> {
 /// `player`), and is covered by no resident quad of the family. It is the gap whole-quad exclusion leaves at
 /// the resident boundary, which the overlap counters cannot see.
 ///
-/// `unauthored(x, y)` marks cells the family has no content for (a confirmed missing quad): those are not a
-/// defect of the join, so they are not counted. `covered` holds the family's resident quads as
+/// `unauthored(x, y)` marks cells the family has no content for (no authored quad at any level covers them):
+/// those are not a defect of the join, so they are not counted. It is called last, only for cells that are
+/// otherwise moat, and may memoize (hence `FnMut`). `covered` holds the family's resident quads as
 /// `(level, x, y)` south-west-corner rects.
 pub(crate) fn count_moat_cells(
     resident: &HashSet<(i32, i32)>,
@@ -159,7 +163,7 @@ pub(crate) fn count_moat_cells(
     player: (i32, i32),
     ring_cells: i32,
     edge: i32,
-    unauthored: impl Fn(i32, i32) -> bool,
+    mut unauthored: impl FnMut(i32, i32) -> bool,
 ) -> u32 {
     let mut candidates: HashSet<(i32, i32)> = HashSet::new();
     for &(rx, ry) in resident {
@@ -184,6 +188,24 @@ pub(crate) fn count_moat_cells(
                 && !unauthored(cx, cy)
         })
         .count() as u32
+}
+
+/// #7582 — whether an object-LOD family has no authored quad at any ladder level over cell `(cx, cy)`.
+///
+/// A quad missing at one level says only that this level has no file: a coarser or finer quad over the same
+/// cell can still hold its content, and the descent draws those. So a cell is unauthored only when the quad
+/// covering it is unavailable at every level of [`LOD_LEVELS`]. `available(level, qx, qy)` answers for one
+/// quad, keyed on the south-west corner aligned to `grid_origin` like the descent's own keys.
+pub(crate) fn object_cell_unauthored(
+    cx: i32,
+    cy: i32,
+    grid_origin: (i32, i32),
+    mut available: impl FnMut(i32, i32, i32) -> bool,
+) -> bool {
+    !LOD_LEVELS.iter().any(|&level| {
+        let (qx, qy) = quad_origin(cx, cy, level, grid_origin);
+        available(level, qx, qy)
+    })
 }
 
 /// Tracks quad keys that left residency and later came back — real thrash
@@ -382,6 +404,35 @@ mod tests {
 
         assert_eq!(terrain.churned(), 1);
         assert_eq!(object.churned(), 0);
+    }
+
+    /// #7582 — a quad missing at one level says nothing about the cell: a quad at any other level can hold it.
+    #[test]
+    fn a_cell_is_unauthored_only_when_every_level_lacks_a_quad() {
+        // A level-4 quad exists, its level-8/16/32 ancestors do not (FO4 Commonwealth's shape).
+        let only_finest = |level: i32, qx: i32, qy: i32| (level, qx, qy) == (4, 4, 8);
+        assert!(!object_cell_unauthored(5, 9, (0, 0), only_finest), "the level-4 quad holds the cell");
+        // The same cell with the finest quad missing and a level-16 ancestor present (the other direction).
+        let only_coarse = |level: i32, qx: i32, qy: i32| (level, qx, qy) == (16, 0, 0);
+        assert!(!object_cell_unauthored(5, 9, (0, 0), only_coarse), "the level-16 quad holds the cell");
+        // Nothing at any level: unauthored.
+        assert!(object_cell_unauthored(5, 9, (0, 0), |_, _, _| false));
+        // A different cell's quads do not authorise it.
+        assert!(object_cell_unauthored(5, 9, (0, 0), |level, qx, qy| level == 4 && (qx, qy) != (4, 8)));
+    }
+
+    /// The quads are keyed on the worldspace's own lattice, so a shifted origin shifts every key.
+    #[test]
+    fn unauthored_cells_are_looked_up_on_the_worldspace_lattice() {
+        let origin = (1, 2);
+        let mut asked = Vec::new();
+        let unauthored = object_cell_unauthored(6, 7, origin, |level, qx, qy| {
+            asked.push((level, qx, qy));
+            false
+        });
+        assert!(unauthored);
+        // 6 - 1 = 5 -> quad 4 at x = 5, 8 -> 1 at x = 1; 7 - 2 = 5 -> y 6, 2.
+        assert_eq!(asked, [(4, 5, 6), (8, 1, 2), (16, 1, 2), (32, 1, 2)]);
     }
 
     #[test]

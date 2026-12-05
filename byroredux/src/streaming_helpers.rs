@@ -441,26 +441,42 @@ fn update_lod_coverage(
     }
 
     // DLOD-GATE-005 — the moat each ring leaves at the resident boundary. Only the finest-quad edge (4 cells)
-    // reaches beyond a resident cell, so that is the candidate band. An object quad known to be unauthored
-    // (`lod_object_available == false`) and a cell outside every authored `.btt` quad are not moat.
+    // reaches beyond a resident cell, so that is the candidate band. A cell with no authored object quad at any
+    // ladder level (#7582: one level missing says nothing, another can hold the cell) and a cell outside every
+    // authored `.btt` quad are not moat.
     let resident_full: std::collections::HashSet<(i32, i32)> = full_cells.iter().copied().collect();
     let game = state.wctx.record_index.game;
     const FINEST_QUAD_EDGE: i32 = cell_loader::QUAD_EDGE_CELLS;
-    let object_moat_cells = match cell_loader::object_ring_cells(game) {
-        Some(ring) => {
-            let missing: Vec<(i32, i32, i32)> = state
-                .lod_object_available
-                .iter()
-                .filter(|(_, available)| !**available)
-                .map(|(&key, _)| key)
-                .collect();
+    let object_moat_cells = match (cell_loader::object_ring_cells(game), cell_loader::object_lod_scheme(game)) {
+        (Some(ring), Some(scheme)) => {
+            let grid_origin = state.lod_grid_origin.unwrap_or_default();
+            let tex_provider = state.tex_provider.clone();
+            let wctx = state.wctx.clone();
+            let available_cache = &mut state.lod_object_available;
+            let legacy_blocks = matches!(scheme, cell_loader::ObjectLodScheme::FalloutLegacyBlocks);
             cell_loader::count_moat_cells(
                 &resident_full,
                 &object_resolved_keys,
                 player_grid,
                 ring,
                 FINEST_QUAD_EDGE,
-                |cx, cy| missing.iter().any(|&(level, qx, qy)| cx >= qx && cx < qx + level && cy >= qy && cy < qy + level),
+                |cx, cy| {
+                    // FO3/FNV select from the archive's authored index, whose quads sit on lattices no single
+                    // origin reproduces; a lattice probe would call every cell unauthored.
+                    !legacy_blocks
+                        && cell_loader::object_cell_unauthored(cx, cy, grid_origin, |level, qx, qy| {
+                            // The descent's own memo (same path, same answer), so a probe is paid once.
+                            *available_cache.entry((level, qx, qy)).or_insert_with(|| {
+                                tex_provider.has_mesh(&cell_loader::object_lod_archive_path(
+                                    scheme,
+                                    wctx.lod_worldspace_key(),
+                                    level,
+                                    qx,
+                                    qy,
+                                ))
+                            })
+                        })
+                },
             )
         }
         _ => 0,
@@ -2005,8 +2021,15 @@ mod tests {
     /// in the object ring: `(key, drew)`, an undrawn quad being the ring's "nothing here"
     /// sentinel. Returns what `update_lod_coverage` samples from it.
     fn object_ring_coverage(quads: &[((i32, i32, i32), bool)]) -> (u32, u32, u32, u32) {
+        object_ring_coverage_for(byroredux_plugin::esm::reader::GameKind::Fallout3NV, quads)
+    }
+
+    fn object_ring_coverage_for(
+        game: byroredux_plugin::esm::reader::GameKind,
+        quads: &[((i32, i32, i32), bool)],
+    ) -> (u32, u32, u32, u32) {
         let record_index = byroredux_plugin::esm::records::EsmIndex {
-            game: byroredux_plugin::esm::reader::GameKind::Fallout3NV,
+            game,
             ..Default::default()
         };
         let wctx = cell_loader::ExteriorWorldContext {
@@ -2080,5 +2103,15 @@ mod tests {
         let empty_ring = object_ring_coverage(&[]).3;
         assert_eq!(moat(false), moat(true));
         assert!(moat(false) < empty_ring, "{} vs {empty_ring}", moat(false));
+    }
+
+    /// #7582 — on a `.bto` game the moat's "unauthored" test asks the archives about every ladder level, and
+    /// memoizes the answers in the descent's own cache. With no archive holding any quad, no cell has content,
+    /// so none is moat; the FO3/FNV legacy index keeps counting them (the control above).
+    #[test]
+    fn a_bto_cell_with_no_quad_at_any_level_is_not_moat() {
+        use byroredux_plugin::esm::reader::GameKind;
+        assert_eq!(object_ring_coverage_for(GameKind::Fallout4, &[]).3, 0);
+        assert!(object_ring_coverage_for(GameKind::Fallout3NV, &[]).3 > 0);
     }
 }
