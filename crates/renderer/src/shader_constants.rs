@@ -1010,7 +1010,7 @@ mod tests {
     /// that a new constant is "one edit plus one table line" (#5097).
     ///
     /// Exclusions are the catalog constants (their *contents* are emitted
-    /// entry by entry: `DBG_BITS`/`RENDER_DEBUG_MODES` as `Define` rows,
+    /// entry by entry: `DBG_BITS` as `Define` rows,
     /// `DBG_VIZ_RAW_OUTPUT_ANY`/`_ALL` through
     /// [`HeaderLine::DbgVizRequiresRawOutput`], `FOG_VOLUME_PROFILES` as
     /// individual defines) and three Rust-side-only scalars that no shader
@@ -1025,7 +1025,6 @@ mod tests {
             "DBG_VIZ_RAW_OUTPUT_ANY",
             "DBG_VIZ_RAW_OUTPUT_ALL",
             "FOG_VOLUME_PROFILES",
-            "RENDER_DEBUG_MODES",
             // Rust-side-only scalars (no GLSL consumer today).
             "COMBUSTION_AEROSOL_LINGER_SECONDS",
             "GROUNDCOVER_MODEL_MAX_INSTANCES",
