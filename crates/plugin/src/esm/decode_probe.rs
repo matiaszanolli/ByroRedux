@@ -19,12 +19,9 @@ use anyhow::{ensure, Context, Result};
 
 use super::opaque::encode_tag;
 use super::raw_record::top_groups_of;
-use super::reader::{EsmReader, EsmVariant, FLAG_COMPRESSED};
+use super::reader::{EsmReader, EsmVariant, FLAG_COMPRESSED, FLAG_DELETED};
 use super::records::parse_esm_with_load_order;
 use super::structural_digest::structural_digest;
-
-/// The record flag of a deleted record: such a record's body is a stub, so it says nothing about what a parser reads.
-const FLAG_DELETED: u32 = 0x20;
 
 /// Per record type, the sub-record tags its parsers decode.
 pub type Decoded = BTreeMap<[u8; 4], BTreeSet<[u8; 4]>>;

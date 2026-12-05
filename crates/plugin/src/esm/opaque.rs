@@ -218,6 +218,7 @@ impl OpaqueStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::esm::reader::FLAG_DELETED;
     use crate::esm::records::test_support::sub;
 
     /// The embedded table parses and holds every game it was derived for.
@@ -324,7 +325,7 @@ mod tests {
         let mut expected: BTreeMap<u32, BTreeMap<[u8; 4], usize>> = BTreeMap::new();
         let table = decoded_table();
         for_each_record(&bytes, layout, |at, head| {
-            if head.flags & 0x20 != 0 {
+            if head.flags & FLAG_DELETED != 0 {
                 return;
             }
             let Ok(subs) = sub_records(&bytes[at..at + layout.record + head.data_size], layout) else {
