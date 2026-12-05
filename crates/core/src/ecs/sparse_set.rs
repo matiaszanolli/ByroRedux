@@ -242,6 +242,10 @@ impl<T: Component<Storage = Self>> DynStorage for SparseSetStorage<T> {
         <Self as ComponentStorage<T>>::remove(self, entity);
     }
 
+    fn contains_erased(&self, entity: EntityId) -> bool {
+        <Self as ComponentStorage<T>>::contains(self, entity)
+    }
+
     fn remove_entities_erased(&mut self, entities: &[EntityId]) {
         debug_assert!(entities.windows(2).all(|pair| pair[0] < pair[1]));
         // #2397 — the one optimization this override exists to add over the

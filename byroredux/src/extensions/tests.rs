@@ -8,7 +8,9 @@ use byroredux_plugin::esm::records::{ScriptLocalVar, ScriptRecord};
 use byroredux_sdk::compatibility::{
     PAPYRUS_STORAGE_UTIL_FORM_FILTER_BY_TYPES_ROUTE, PAPYRUS_STORAGE_UTIL_FORM_FILTER_BY_TYPE_ROUTE,
 };
-use byroredux_sdk::component::{ComponentFieldDeclaration, ExtensionValue, ExtensionValueType};
+use byroredux_sdk::component::{
+    ComponentFieldDeclaration, ExtensionCommand, ExtensionValue, ExtensionValueType,
+};
 use byroredux_sdk::identity::{
     CapabilityId, ComponentFieldId, ComponentSchemaId, EventId, ScriptFunctionId,
     ScriptParameterId, ServiceId, StorageKey,
@@ -5036,6 +5038,8 @@ fn transient_entity_rows_abort_instead_of_producing_a_lossy_save() {
     let host = slot.host().unwrap();
     let mut world = World::new();
     let entity = world.spawn();
+    // Live but form-less: an entity with no component at all counts as gone (#7770).
+    world.insert(entity, Transform::IDENTITY);
     world.insert_resource(slot);
     host.lock().unwrap().dispatch_activations([RawActivation {
         subject: entity,
@@ -5045,6 +5049,71 @@ fn transient_entity_rows_abort_instead_of_producing_a_lossy_save() {
     }]);
     let error = capture_extension_state(&world, &mut empty_snapshot()).unwrap_err();
     assert!(error.to_string().contains("refusing a lossy save"));
+}
+
+/// #7770 — the refusal protects a live entity's rows. Once that entity is gone there is nothing left to save, so the
+/// next save drops the rows and goes through.
+#[test]
+fn a_despawned_form_less_entity_stops_refusing_saves() {
+    let slot = ExtensionHostSlot::from_host(host_with_package("org.example.vanished"));
+    let host = slot.host().unwrap();
+    let mut world = World::new();
+    let entity = world.spawn();
+    world.insert(entity, Transform::IDENTITY);
+    world.insert_resource(slot);
+    host.lock().unwrap().dispatch_activations([RawActivation {
+        subject: entity,
+        subject_form: None,
+        activator: None,
+        activator_form: None,
+    }]);
+    let handle = host.lock().unwrap().handles.by_entity[&entity];
+    assert!(capture_extension_state(&world, &mut empty_snapshot()).is_err(), "still live: refused");
+
+    world.despawn(entity);
+    assert_eq!(capture_extension_state(&world, &mut empty_snapshot()).unwrap(), 0);
+    let mut host = host.lock().unwrap();
+    assert!(host.handles.by_entity.is_empty() && host.handles.forms.is_empty());
+    assert_eq!(host.state.row_count(), 0);
+
+    // A package that kept the released handle can still write through it; that row goes the same way.
+    let (principal, schema) = (
+        PrincipalId::new("org.example.vanished").unwrap(),
+        ComponentSchemaId::new("example.activation-count").unwrap(),
+    );
+    host.state
+        .apply_batch(
+            &principal,
+            &[ExtensionCommand::IncrementI64 {
+                entity: handle,
+                schema,
+                field: ComponentFieldId::new("count").unwrap(),
+                delta: 1,
+            }],
+        )
+        .unwrap();
+    assert_eq!(host.drop_vanished_rows(|_| true), 1);
+    assert_eq!(host.state.row_count(), 0);
+}
+
+/// #7770 — a handle minted without a form (a script-function argument) learns the entity's form while it is here, so
+/// its rows are retained under it after a cell unload rather than dropped as form-less.
+#[test]
+fn a_handle_minted_without_a_form_keeps_its_rows_under_the_entitys_form() {
+    let slot = ExtensionHostSlot::from_host(host_with_package("org.example.late-form"));
+    let host = slot.host().unwrap();
+    let (mut world, entity) = world_with_form_and_host(slot, form_pair_for_test());
+    host.lock().unwrap().dispatch_activations([RawActivation {
+        subject: entity,
+        subject_form: None,
+        activator: None,
+        activator_form: None,
+    }]);
+    assert_eq!(capture_extension_state(&world, &mut empty_snapshot()).unwrap(), 1);
+
+    world.despawn(entity);
+    assert_eq!(capture_extension_state(&world, &mut empty_snapshot()).unwrap(), 1, "retained, not dropped");
+    assert_eq!(host.lock().unwrap().retained_rows[0].entity, form_ref(form_pair_for_test()));
 }
 
 #[test]
@@ -5062,6 +5131,8 @@ fn lossy_extension_snapshot_rejection_does_not_consume_quicksave_slot() {
     ));
     world.insert_resource(SessionEventQueue::default());
     let entity = world.spawn();
+    // Live but form-less: an entity with no component at all counts as gone (#7770).
+    world.insert(entity, Transform::IDENTITY);
     world.insert_resource(slot);
     host.lock().unwrap().dispatch_activations([RawActivation {
         subject: entity,

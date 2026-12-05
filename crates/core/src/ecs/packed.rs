@@ -253,6 +253,10 @@ impl<T: Component<Storage = Self>> DynStorage for PackedStorage<T> {
         <Self as ComponentStorage<T>>::remove(self, entity);
     }
 
+    fn contains_erased(&self, entity: EntityId) -> bool {
+        <Self as ComponentStorage<T>>::contains(self, entity)
+    }
+
     fn remove_entities_erased(&mut self, victims: &[EntityId]) {
         debug_assert!(victims.windows(2).all(|pair| pair[0] < pair[1]));
         if victims.is_empty() || self.entities.is_empty() {

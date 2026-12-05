@@ -136,6 +136,14 @@ impl ExtensionHost {
     /// despawns the reference and never calls the host, so this runs before each delivery that binds forms and before
     /// each save. The form's next entity rebinds them in [`Self::bind_entity`]. Returns the rows moved.
     pub(super) fn retain_departed_rows(&mut self, current_form: impl Fn(EntityId) -> Option<FormRef>) -> usize {
+        // A handle a script function minted records no form; learn it while the entity is still here.
+        for (&handle, &entity) in &self.handles.by_handle {
+            if let std::collections::btree_map::Entry::Vacant(unknown) = self.handles.forms.entry(handle) {
+                if let Some(form) = current_form(entity) {
+                    unknown.insert(form);
+                }
+            }
+        }
         let departed: Vec<(EntityRef, FormRef)> = self
             .handles
             .forms
@@ -163,6 +171,32 @@ impl ExtensionHost {
             self.handles.release(handle);
         }
         moved
+    }
+
+    /// #7770 — drop the rows nothing can ever name again: those of a form-less entity that has left the world (it has
+    /// no identity to return under) and those written through a handle already released. Left in place, each refuses
+    /// every later save. A live form-less entity keeps its rows, and the refusal. Runs after
+    /// [`Self::retain_departed_rows`], so a departed handle that has a form is already gone. Returns the rows dropped.
+    pub(super) fn drop_vanished_rows(&mut self, is_live: impl Fn(EntityId) -> bool) -> usize {
+        let mut vanished: BTreeSet<EntityRef> = self
+            .state
+            .rows()
+            .map(|(_, _, handle, _)| handle)
+            .filter(|handle| !self.handles.by_handle.contains_key(handle))
+            .collect();
+        vanished.extend(
+            self.handles
+                .by_handle
+                .iter()
+                .filter(|&(handle, &entity)| !self.handles.forms.contains_key(handle) && !is_live(entity))
+                .map(|(&handle, _)| handle),
+        );
+        let mut dropped = 0;
+        for handle in vanished {
+            dropped += self.state.take_entity_rows(handle).len();
+            self.handles.release(handle);
+        }
+        dropped
     }
 
     pub(super) fn capture_saved_state(
@@ -369,8 +403,9 @@ fn decode_saved_state(
 
 /// Add engine-owned extension state to the checksummed ByroRedux snapshot.
 ///
-/// This refuses a lossy save when a guest attached state to an entity that
+/// This refuses a lossy save when a guest attached state to a live entity that
 /// lacks stable authored identity; transient SDK handles are never serialized.
+/// Once such an entity is gone its rows are dropped with a warning (#7770).
 pub(crate) fn capture_extension_state(
     world: &World,
     snapshot: &mut byroredux_save::Snapshot,
@@ -389,6 +424,11 @@ pub(crate) fn capture_extension_state(
         let mut host = host.lock().expect("ExtensionHost mutex poisoned by a host panic");
         // #7593 — a reference whose cell unloaded keeps its rows under its form instead of blocking the save.
         host.retain_departed_rows(|entity| forms.get(&entity).copied());
+        // `has_any_component` never blocks on a storage, so it is safe under the host lock.
+        let dropped = host.drop_vanished_rows(|entity| world.has_any_component(entity));
+        if dropped != 0 {
+            log::warn!("dropped {dropped} extension state row(s) whose entity is gone and had no form to return under");
+        }
         host.capture_saved_state(&forms)?
     };
     let row_count = saved.rows.len();

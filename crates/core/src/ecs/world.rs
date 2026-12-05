@@ -410,6 +410,21 @@ impl World {
         self.query::<T>().is_some_and(|q| q.contains(entity))
     }
 
+    /// Whether `entity` holds a component in any storage. A despawned entity
+    /// holds none, and neither does one that was spawned and never given any:
+    /// the world cannot tell the two apart.
+    ///
+    /// A storage locked for writing counts as holding it rather than being
+    /// waited on, so the caller may hold a query and a `false` is never a
+    /// guess. Walks every storage, so it is for a save or a report, not a
+    /// frame.
+    pub fn has_any_component(&self, entity: EntityId) -> bool {
+        self.storages.values().any(|lock| {
+            lock.try_read()
+                .map_or(true, |storage| storage.contains_erased(entity))
+        })
+    }
+
     /// Returns the number of entities that have component `T`.
     ///
     /// # Panics

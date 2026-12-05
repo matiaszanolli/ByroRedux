@@ -79,6 +79,11 @@ pub trait DynStorage: Send + Sync + 'static {
     /// No-op if the entity has no component here.
     fn remove_entity_erased(&mut self, entity: EntityId);
 
+    /// Whether this storage holds a component for `entity`, without naming
+    /// the component type. Backs
+    /// [`World::has_any_component`](super::world::World::has_any_component).
+    fn contains_erased(&self, entity: EntityId) -> bool;
+
     /// Remove a sorted, deduplicated batch of entities from this storage.
     ///
     /// The default preserves the single-remove behavior. Storage backends may
