@@ -1,29 +1,7 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-11-29). The owner approved revision 38, which folds in review round 3
-(revision 39); revision 40 records the tracking repairs, revision 41 the `env.health` lines and the
-90 m shaft gate, and revision 42 the owner's Q13 decision with the reworded VLM-INT-007, approved at
-revision 43. Revision 44 records the owner's Q14 decision on content shaft contrast, approved at
-revision 45. Revision 46 records the owner naming the five VLM-SH-012 poses and deciding the content
-pass bar (Q15), approved at revision 47. Revision 48 records the five poses in the content
-script and its first run, and revision 49 the haze-floor-off run. Revision 50 records the owner accepting
-the haze floor's noon change at those poses (VLM-SH-011 met). Revision 51 links the issue for the
-Oblivion re-measure (#7429). Revision 52 records the owner's decision on Skyrim
-region-weather precedence (#7425, Q16). Revision 53 records the official DLC
-climate-override census (#7426), the live region-weather crossings (A3),
-the exterior shaft lab recheck (A7) and the Starfield height-fog acceptance
-test (A12). Revision 54 records the two direct-only A9 controls (Q17).
-Revision 55 publishes the clean-build A9 matrix. Revision 56 records the
-passing A10 recheck on the same binary. Revision 57 records the Nellis
-aperture geometry and live beam converter fixture ratios. Revision 58
-records the Nellis noon-ray A/B and the Concord Museum window sweep.
-Revision 59 localizes the boarded window for Concord's tenth shaft.
-Revision 60 records the corresponding balcony panes and their exterior
-backing. Revision 61 maps the six Cambridge shafts to their interior
-glass assemblies and records the exterior projection test.
-Revision 62 records University Point's boarded windows and the
-source of its passing A9 response.
-The revision history is §12. This document covers
+**Status**: ACTIVE (2026-12-05). The owner approved revision 63, which folds in review round 4 with
+the owner's Q18 and Q19 decisions (revision 64). The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
 combustion solver and the interior godray vertical slice shipped. Statements about
 how an original engine, a record format, a paper or another engine behaves cite
@@ -139,7 +117,7 @@ interior aperture dust floor (VLM-INT-008).
 | **Shaft** | A visible difference in in-scattered radiance between lit and occluded parts of the medium along the view, produced by the froxel sun or local-light term and RT visibility. |
 | **Shaft contrast** | On content: the share of the froxel in-scatter that the exterior sun shadow removes from a pose's sample region, 1 − (mean with the froxel sun shadow on) ÷ (mean with it off, `BYRO_FROXEL_SUN_OCCLUSION=0`), over the same pixels of two `render.debug volumetric_radiance` captures at one pose, each pixel made linear as −ln(1 − v) of its channel mean. The sample region is a rectangle fixed for the pose before measuring and is not re-selected from the captures being measured. A pose passes the **content contrast rule** when its low-sun value is at least 0.05 and more than twice the repeat noise, \|value − repeat value\|, the repeat being a second run of the same on / off pair (§10 Q15); the lab's solid-variant ceiling has no content counterpart. `exterior-shafts-content.sh` computes both (VLM-SH-012; §10 Q14, Q15). |
 | **Lab shaft contrast** | What `exterior-shafts.sh` computes: (lit − shadow) / (lit + shadow) over the wall body (rows 335–519, columns 375–904 at the default 55 m; the same part of the wall, projected into the 90 m camera, is rows 404–516, columns 479–800) of an 8-bit grayscale `render.debug volumetric_term` capture, which shows `max(1 − exp(−radiance), opacity)` and is not linear radiance. Lit columns are the gaps and shadow columns the slats, found from a finished frame of the open lab. |
-| **Sky aperture** | A proved source plane, `FogProfile::SkyAperture` ([handoff](../engine/interior-godrays-status.md#what-is-implemented)). |
+| **Sky aperture** | A marked source plane, `FogProfile::SkyAperture` ([handoff](../engine/interior-godrays-status.md#what-is-implemented)). The froxel sun is accepted through it when the path from the froxel to 24 BU before the plane is clear (`FOG_APERTURE_RIM_PLANE_TOLERANCE_BU`); opaque geometry beyond that point is bypassed (`volumetrics_inject.comp`; §6 row 14, §10 Q18). Acceptance does not prove that the geometry behind the plane is open. |
 | **Portal sun** | The outdoor sun an interior's medium sees through an opening ([SKYAL interior lane](../engine/skyal.md#the-interior-outdoor-sky-lane-4927-2026-10-01)). |
 | **Combustion field** | The transported fire / smoke state; owned by the fire plan, named here only to scope it out. |
 
@@ -157,7 +135,7 @@ reader finds who answers for a mechanism, and how the ROADMAP row reports it.
 | **Owned elsewhere** | Promised by another document with its own tracking; listed so it is not lost. | the owning document's tracking issue |
 | **Non-goal** | Deliberately out (§4.2). | not listed |
 
-The inventory below states what holds at HEAD on 2026-11-26. Each row names the
+The inventory below states what holds at HEAD on 2026-12-05, re-checked by symbol and test name. Each row names the
 requirement that owns it and the symbol or test that proves it (R4); line numbers
 are not cited because they drift. It stays hand-written until the ROADMAP M55 row
 links the measurement table and the per-area acceptance results, and is then frozen.
@@ -304,7 +282,8 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
 - **VLM-REG-006.** A forced weather set with the override lock
   (`ForcedWeather { locked: true }`, set by ObScript `ForceWeather <w> 1` and
   `weather.force <w> lock`) MUST outrank the region and climate choices until
-  released, as the GECK `ForceWeather` page states ("If
+  released, as the GECK `ForceWeather` page states
+  (`geck-uesp-wiki/(main)/ForceWeather.wiki`: "If
   OverrideWeatherFlag is 1, the weather will not change again until
   ReleaseWeatherOverride is called"). `forced_or` (`scene/world_setup.rs`) outranks the climate default. Test: `forced_weather_outranks_region_weather`.
 - **VLM-REG-007.** Crossing from one exterior cell into another whose
@@ -392,20 +371,16 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   that one pushes the curve toward the near value, and a value above 1
   pushes the curve toward the far value" (sic). *Shipped in Phase 1:* authored
   fog reaches `FogMedium::from_legacy_ramp_with_power` through
-  `from_authored_fog`. **Phase 0, settled 2026-11-07 by disassembly** (`scripts/sdp-fog-term.py` over
-  Fallout: New Vegas's `Data/Shaders/shaderpackage010.sdp`): 121 of its 198 fog-reading shaders are `vs_2_0`
-  vertex shaders with one identical sequence, in which `FogParam` is read as `c14.xyz` and the result is
-  written to the vertex colour's alpha: `d = length(clip.xyz)`; `t = clamp((FogParam.x - d) * (1 / FogParam.y), 0, 1)`;
-  `fog = exp(log(1 - t) * FogParam.z)`, that is `fog = (1 - t)^power`, with the fog colour passed through
-  unchanged. Read with `x` as the far distance, `y` as far minus near and `z` as the power (the component
-  assignment is the uploader's, inferred from the arithmetic, not read from the shader. **Phase 0: verify**
-  (#7428) the three roles with original-engine captures that vary one value at a time: Pow tests the power's
-  role, and the other two need captures that vary the far and the near distance), `fog = saturate((d - near) / (far - near))^power`:
-  a power of 1 is linear, below 1 raises the fog sooner (toward the near value), above 1 later (toward the far
-  value), which is the GECK page's direction. The distance `d` the shader uses is the length of the three clip-space
-  coordinates before the perspective divide, not a view-space distance. The engine uses view-space distance, an
-  engine choice (§6 row 10, VLM-HF-008). The pixel-shader fog (34 `ps_2_x` shaders with `pow`)
-  is not read here.
+  `from_authored_fog`. The GECK page documents a power curve between the near and far values and its
+  direction, not its exact form or the distance it is measured along. The engine fits
+  `fog = saturate((d - near) / (far - near))^power` over view-space distance `d`: a power of 1 is linear,
+  below 1 raises the fog sooner and above 1 later, the GECK page's direction. The exact form and the
+  distance metric are **engine choices** recorded under VLM-HF-008 (§10 Q19; [EXAL §3.3](../engine/exal.md#33-engine-choice-fog-distance-metric-vlm-hf-001)
+  records the metric). Revision 18's source for the form, a disassembly of a shipped shader package, is no
+  longer this requirement's source (§10 Q19). **Phase 0: verify** (#7428) whether the original matches the
+  fit, with original-engine captures that vary the power, the far and the near distance one at a time.
+  **Open:** `env.health` names the distance metric (`fog_distance=view-space`) but not the curve form, and
+  no written record covers the form yet (VLM-HF-008).
 - **VLM-HF-002.** *Shipped in Phase 1 (`FogMedium::from_legacy_ramp_with_power`, `unit_fog_power_keeps_the_linear_fit`; the power-1 fit is bit-identical).* A power of 1 MUST reproduce today's fitted extinction exactly, so that every Oblivion record (its `WTHR` `FNAM` is day / night
   near and far only,
   [wbDefinitionsTES4.pas L4726-L4731](https://github.com/TES5Edit/TES5Edit/blob/9058a79437367c2cb1b757a9021ab443d743012d/Core/wbDefinitionsTES4.pas#L4726-L4731))
@@ -463,7 +438,7 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   Lighting" references and the `VOLI` records they name MUST be decoded
   (xEdit:
   [WTHR HNAM L13145-L13150, VOLI L13164-L13178](https://github.com/TES5Edit/TES5Edit/blob/9058a79437367c2cb1b757a9021ab443d743012d/Core/wbDefinitionsTES5.pas#L13145-L13178),
-  both under `IsSSE`). *Shipped in Phase 1: `parse_voli`, `WeatherRecord::volumetric_lighting`, `EsmIndex::volumetric_lighting`.* Test: `parse_wthr_sse_hnam_and_voli`. **Starfield:** `Starfield.esm` also has 42 `VOLI` records (and `ShatteredSpace.esm` 2), but they are 1,832-byte `BETH` reflection blobs (`REFL`, `BGSVolumetricLighting`: `VLFog_Weather_Clear`, `VLFogHeightUniqueRedmile`, …), not Skyrim's thirteen floats; Phase 1 walks and does not store them, and they need the reflection decoder (the one `WTHS` uses). **Census, 2026-11-07:** the records are in `Update.esm` (36 `VOLI`, 69 weathers with a 16-byte `HNAM`), `Dawnguard.esm` (1 and 15) and `Dragonborn.esm` (5 and 9), not in `Skyrim.esm`, so the decode must run over the merged load order (Dawnguard names 9 distinct `VOLI`, 1 in its own file). Of the nine float fields, six are the same in all 42 records (Custom Color - Contribution 0, Density - Contribution 0.3, Size 10, Wind Speed 15, Falling Speed 0.3, Range Factor 40); only `Intensity` (1.0 to 4.0) and the two phase fields (0.70 to 0.85) vary. Whether any decoded field reaches
+  both under `IsSSE`). *Shipped in Phase 1: `parse_voli`, `WeatherRecord::volumetric_lighting`, `EsmIndex::volumetric_lighting`.* Test: `parse_wthr_sse_hnam_and_voli`. **Starfield:** `Starfield.esm` also has 42 `VOLI` records (and `ShatteredSpace.esm` 2), but they are 1,832-byte `BETH` reflection blobs (`REFL`, `BGSVolumetricLighting`: `VLFog_Weather_Clear`, `VLFogHeightUniqueRedmile`, …), not Skyrim's thirteen floats; Phase 1 walks and does not store them, and they need the reflection decoder (the one `WTHS` uses). The Skyrim SE records live in the add-on masters, not in `Skyrim.esm`, so the decode runs over the merged load order; the per-master counts and the field ranges are in the fog design's [corpus findings](../engine/procedural-volumetric-fog.md#corpus-findings) (census 2026-11-07). Whether any decoded field reaches
   `FogMedium` is §10 Q8; until then each is listed under VLM-HF-009.
 - **VLM-HF-011.** FO4's `GDRY` god-ray records and the four links to them —
   `WTHR` `WGDR` per time of day, `CELL` `XGDR`, `LGTM` `WGDR`, `LIGH` `WGDR`
@@ -477,7 +452,7 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   The Fallout CK documents the light-side use: "Volumetric Light: Whether
   this light should cast Volumetric rays (GodRays)" and "If 'Volumetric
   Light' is checked here you HAVE TO choose the God Ray profile"
-  (`falloutck-uesp-wiki/(main)/Light.wiki`). **Census, 2026-11-07** (`Fallout4.esm`): 61 `GDRY` with a 60-byte `DATA` in every record; 63 weathers carry a 32-byte `WGDR` (8 time-of-day slots, 40 weathers non-null, 54 distinct `GDRY`), 7 cells an `XGDR`, 20 lights a `WGDR`, no lighting template one; every reference resolves. `Intensity` runs 0 to 50 (mean 3.5). *Shipped in Phase 1: `parse_gdry`, `EsmIndex::god_rays`, `WeatherRecord::god_rays`, `CellData::god_rays_form`, `LgtmRecord::god_rays_form`, `LightData::god_rays_form` and `near_clip`; the parsed index agrees with the raw census (61 `GDRY`, 63 weathers, 7 cells, 20 lights).* Tests: `parse_fo4_gdry_and_links`, `parse_cell_xgdr_god_rays`, `parse_ligh_wgdr_and_near_clip`. Consumption follows §10 Q8.
+  (`falloutck-uesp-wiki/(main)/Light.wiki`). **Census, 2026-11-07** (`Fallout4.esm`): 61 `GDRY` with a 60-byte `DATA` in every record; 63 weathers carry a 32-byte `WGDR` (8 time-of-day slots, 40 weathers non-null, 54 distinct `GDRY`), 7 cells an `XGDR`, 20 lights a `WGDR`, no lighting template one; every reference resolves. `Intensity` runs 0 to 50 (mean 3.5). *Shipped in Phase 1: `parse_gdry`, `EsmIndex::god_rays`, `WeatherRecord::god_rays`, `CellData::god_rays_form`, `LgtmRecord::god_rays_form`, `LightData::god_rays_form` and `LightData::god_rays_near_clip`; the parsed index agrees with the raw census (61 `GDRY`, 63 weathers, 7 cells, 20 lights).* Tests: `parse_fo4_gdry_and_links`, `parse_cell_xgdr_god_rays`, `parse_ligh_wgdr_and_near_clip`. Consumption follows §10 Q8.
 
 ### 5.3 Exterior light shafts (`VLM-SH`)
 
@@ -570,10 +545,17 @@ The RT visibility replaces cascades (VLM-NG-006).
   shipped floor ([record](../engine/procedural-volumetric-fog.md#content-shaft-contrast-from-the-checked-in-script-vlm-sh-006--012-2026-11-27)) and
   with it off ([record](../engine/procedural-volumetric-fog.md#haze-floor-off-at-the-content-views-vlm-sh-011-2026-11-27)) are
   published (#6773), and the default meets the content contrast rule at all five. The owner accepted the noon change
-  measured at these poses. In the finished frame's mean, floor off to default, it is +0.13 % on Oblivion; −0.01 % on
-  FNV, where one floor-off run differs from all three floor-on runs and the cause is not established; none on FO3 or
-  FO4; and −0.60 % on Skyrim, whose finished-frame change is within what its floor-on runs differ by. All five poses
-  also meet the content contrast rule with the floor off, so a pass does not show that the floor is working. This
+  measured at these poses, in the finished frame's mean, floor off to default:
+
+  | Fixture | Noon change | Note |
+  |---|---:|---|
+  | Oblivion | +0.13 % | — |
+  | FNV | −0.01 % | One floor-off run differs from all three floor-on runs; cause not established |
+  | FO3 | 0 | — |
+  | FO4 | 0 | — |
+  | Skyrim | −0.60 % | Within what its floor-on runs differ by |
+
+  All five poses also meet the content contrast rule with the floor off, so a pass does not show that the floor is working. This
   PRD does not define the pixels outside any shaft. At noon the record's figures hold at every cut-off it tried; the
   low-sun figures depend on the cut-off, are published at three, and have no bar.
 
@@ -586,31 +568,26 @@ The RT visibility replaces cascades (VLM-NG-006).
   geometry evidence that it borders outdoors, and its converter, as the
   handoff's open item 1 asks
   ([open work](../engine/interior-godrays-status.md#open-work-and-next-experiments)).
-  **Partial, 2026-11-29.** The [Nellis inventory](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29)
-  records the converter and shell intersections for all 96 marked planes
-  in the three hangars. Each has 15 oblique paths through the modeled
-  interior shell and zero through that shell toward the sampled noon
-  direction. The [Nellis noon-ray A/B](../audits/M55_LIGHTING_GATES_2026-11-15.md#nellis-noon-ray-provenance-2026-11-29)
-  traced the passing lighting response to the marked-aperture exception
-  over covering roof geometry. The [Concord Museum inventory](../engine/interior-shaft-openings.md#concord-museum-window-shaft-geometry-2026-11-29)
-  records all ten placed shaft boxes. Nine have clear rays intersecting
-  the modeled pane, and the tenth is at a boarded window whose slits
-  were measured from the room. The [Commonwealth facade comparison](../engine/interior-shaft-openings.md#commonwealth-facade-correspondence-2026-11-29)
-  identifies the exterior counterparts of the balcony panes and records
-  their opaque backing. A rigid match across Concord's two cells and
-  the boarded window's exterior correspondence remain open.
-  The [Cambridge inventory](../engine/interior-shaft-openings.md#cambridge-police-station-shaft-and-facade-geometry-2026-11-29)
-  traces all six shafts to three interior panes. The three linked
-  doors give different translations and none locates an exterior
-  counterpart. The [University Point inventory](../engine/interior-shaft-openings.md#university-point-shaft-geometry-and-noon-response-2026-11-29)
-  maps all four shafts to boarded windows with solid backing. The
-  noon readback at the passing pose attributes the direct sun term
-  to clear Show Sky rays that do not cross those panes. Exterior
-  correspondence and inventories for the other A9 entries remain open.
+  It is met when every A9 `shaft` cell has a checked-in row naming, per
+  volume, the exterior counterpart found, or "none found" with the probe
+  that looked. A "none found" row meets this requirement and does not stop
+  the cell's A9 pass counting (§10 Q18). **Partial, 2026-11-29** (records in
+  [interior shaft openings](../engine/interior-shaft-openings.md) and the
+  [Nellis noon-ray A/B](../audits/M55_LIGHTING_GATES_2026-11-15.md#nellis-noon-ray-provenance-2026-11-29)):
+
+  | Cell(s) | Volumes inventoried | Exterior counterpart | Visibility path of the A9 pass |
+  |---|---|---|---|
+  | `NellisHangar1`, `NellisHangar1b`, `NellisHangar2` | 96 of 96 marked planes ([record](../engine/interior-shaft-openings.md#nellis-hangar-aperture-geometry-2026-11-29)) | None: 0 clear paths through the shell toward noon | Marked-plane exception (Hangar 1 measured) |
+  | `ConcordMuseum01` | 10 of 10 shaft boxes ([record](../engine/interior-shaft-openings.md#concord-museum-window-shaft-geometry-2026-11-29)) | Balcony panes found, with opaque backing ([record](../engine/interior-shaft-openings.md#commonwealth-facade-correspondence-2026-11-29)); boarded window open | Not recorded |
+  | `CambridgePD01` | 6 of 6 shafts, 3 panes ([record](../engine/interior-shaft-openings.md#cambridge-police-station-shaft-and-facade-geometry-2026-11-29)) | None found by the door projections | Not recorded |
+  | `UniversityPoint01` | 4 of 4 shafts, boarded and solid-backed ([record](../engine/interior-shaft-openings.md#university-point-shaft-geometry-and-noon-response-2026-11-29)) | None found by the door projections | Show Sky rays that miss the panes |
+  | `DBTechHighSchool01`, `zInstituteRotunda`, `TrinityTower01` | Not started | — | Not recorded |
 - **VLM-INT-002.** Each listed `shaft` cell MUST pass the day / night
   procedure below through `--bench-hold` + `byro-dbg`, as
   `interior-shafts-content.sh` runs it. A cell with no fog volume or sky
-  aperture fails.
+  aperture fails. A pass counts whichever visibility path supplies its
+  pixels, including the marked-plane exception (§2 *Sky aperture*) and Show
+  Sky rays that miss the authored opening (§10 Q18, §6 row 14).
 
   | Step | Rule |
   |---|---|
@@ -642,7 +619,7 @@ The RT visibility replaces cascades (VLM-NG-006).
   The full base and DLC live ratios remain open (§8).
 
 - **VLM-INT-007.** In an interior closed to the sky (its cell does not set Show Sky), where the sun's ray
-  has been proven to pass through an authored aperture (a marked `SkyAperture` plane or a `LightShaft` cone),
+  is accepted through an authored aperture (a marked `SkyAperture` plane, §2, or a `LightShaft` cone),
   the sun term MUST scatter off an engine-supplied shaft dust (`INTERIOR_SHAFT_DUST_PER_METER`, an engine
   choice recorded under VLM-HF-008, the interior counterpart of VLM-SH-010). It MUST ride the sun term only,
   so the dark room, the local lights and the night gain nothing from it. It MUST NOT apply to glass or
@@ -700,10 +677,11 @@ opaque geometry as a post process, 32 × 32 over the screen by default
 | 7 | Fog power shapes the authored ramp (GECK *Weather*: "Fog effects are calculated as a curve") | The power enters the one fit (VLM-HF-001) | — | Clear-weather exteriors about 4.6x thicker on FNV and Skyrim than before Phase 1 (rev 20), above the haze floor → VLM-HF-002, VLM-SH-011, #6776 |
 | 8 | The CK / GECK / CS region pages do not state which non-override region wins | An engine merge rule (VLM-REG-002) | — | Different weather in overlapping regions if the original differs → §10 Q9, #6772 |
 | 9 | — (engine-supplied; no original counterpart is cited) | The sun term scatters off an engine-supplied interior shaft dust (VLM-INT-007) | — | A shaft where the original drew none; Show Sky interiors get none of this dust, so their shafts rest on the medium they already have → VLM-INT-007, VLM-INT-002, VLM-HF-008, §10 Q13 |
-| 10 | The FNV vertex shader measures fog distance as the length of the clip-space xyz before the divide (VLM-HF-001) | The fog power is fitted against view-space distance ([EXAL §3.3](../engine/exal.md#33-engine-choice-fog-distance-metric-vlm-hf-001)) | — | Fog onset can differ from the authored look; the difference is unmeasured → VLM-HF-001, VLM-HF-008 |
+| 10 | The GECK *Weather* page documents the fog power's direction, not the curve's exact form or its distance metric (VLM-HF-001) | An engine-chosen power curve fitted against view-space distance ([EXAL §3.3](../engine/exal.md#33-engine-choice-fog-distance-metric-vlm-hf-001), §10 Q19) | — | Fog onset can differ from the authored look; the difference is unmeasured → VLM-HF-001, VLM-HF-008, #7428 |
 | 11 | — (engine-supplied; no original counterpart is cited) | Qualifying interiors get a minimum medium extinction | — | Haze in a room the content authored clear, at night too → VLM-INT-008, VLM-HF-008 |
 | 12 | — (engine limit; no original counterpart is cited) | The froxel sun takes one cloud-shadow value from the camera column | — | Beyond one 125 m texel, shafts can disagree with the cloud shadow on the ground; unmeasured → VLM-SH-004 |
 | 13 | — (verification limit) | A failing `shaft` cell is searched at more poses than a `sealed` control | — | A control can pass because a leaking pose was never sampled → VLM-INT-002, -003 |
+| 14 | A painted beam card draws the shaft; the roof or wall behind it is authored solid (the placed beam meshes, [beam census](../engine/interior-shaft-openings.md)) | A marked plane admits the froxel sun and bypasses opaque geometry beyond it (§2 *Sky aperture*); a Show Sky interior also admits open-sky rays that miss the authored opening | The beam card | Sunlight through geometry the content authored solid, counted as an A9 pass (Nellis Hangar 1, University Point) → VLM-INT-001, VLM-INT-002, VLM-INT-007, §10 Q18 |
 
 The *Becomes redundant* column names only what this PRD can cite. Which community mods a deviation makes redundant (fog-distance, godray-texture and screen-space godray mods) is a **Phase 0: verify** item against LOOT and Nexus listings (#7427), not a claim.
 
@@ -753,7 +731,7 @@ adds them.
 | A8 | Exterior shafts on content | `docs/smoke-tests/exterior-shafts-content.sh` at each VLM-SH-012 pose: `volumetric_radiance` and finished frames at noon and a low-sun hour, run again with `BYRO_FROXEL_SUN_OCCLUSION=0` | the `m-exteriors.sh` fixture cells for Oblivion, FO3, FNV, Skyrim, FO4 | per-pass ms recorded (VLM-SH-008); low-sun contrast recorded on the VLM-SH-012 poses (VLM-SH-006), each passing the content contrast rule (§2) |
 | A9 | Interior day / night | `--bench-hold` + `byro-dbg` per VLM-INT-002, `docs/smoke-tests/interior-shafts-content.sh` | the [sun-path census list](../engine/interior-shaft-openings.md#sun-path-census-vlm-int-001-measured-2026-11-09-6727) contains nine shaft cells, 12 sealed controls, and one reported gap. Oblivion's `TestCave01` and `WarehouseCaveGeneric` are direct-only (§10 Q17) | each listed shaft passes VLM-INT-002 and each control passes VLM-INT-003 on the routes designated in VLM-INT-004. Record the whole list on one commit from a clean tree. `BYRO_BENCH_HOLD_FREEZE_SIM=1` MAY be used only for a direct-route sealed control whose live failure is traced to moving geometry, with a live-sun positive control under the same setting. Record that result as frozen. [Passed on 090381767 with the frozen NCR direct check and live Trinity door repeat](../audits/M55_LIGHTING_GATES_2026-11-15.md#a9-clean-build-interior-matrix-2026-11-29) |
 | A10 | Interior lab regression | `docs/smoke-tests/interior-godrays.sh` | matched open-roof and sealed-roof lab scenes | the opening produces a localized shaft and exposes the outdoor sky. [Passed on clean build 090381767](../audits/M55_LIGHTING_GATES_2026-11-15.md#a10-interior-lab-recheck-2026-11-29) |
-| A11 | Distant-ridge fade | Pinned-camera captures at increasing ridge distance; no script yet | FNV and Skyrim far-ridge fixtures under distant LOD, not yet named | VLM-AP-001: the ridge-to-sky linear luminance difference falls monotonically with distance, on the same tracked terrain point. Open |
+| A11 | Distant-ridge fade | Pinned-camera captures at increasing ridge distance; no script yet | No fixture exists. The FNV and Skyrim far-ridge fixtures are unscouted; the [distant-LOD completion PRD](distant-lod-completion.md) they depend on shipped 2026-12-04, and #6728 (Phase 4) carries naming them | VLM-AP-001: the ridge-to-sky linear luminance difference falls monotonically with distance, on the same tracked terrain point. Open |
 | A12 | Starfield interior height fog | `cargo test -p byroredux --bin byroredux from_starfield_xcll_preserves_authored_fog_scale_height` | a synthetic Starfield interior `CELL` with a 108-byte `XCLL` and distinct near and far height ranges | the authored near height range of 42 m reaches `FogMedium::scale_height_meters` (VLM-HF-005). Passed 2026-11-29 |
 
 A scenario passes when every row it names passes on the same commit and the
@@ -844,7 +822,7 @@ checked in, and §10 carries **Decided** on every item.
 
 *Status, 2026-11-07 (#6724).* Closed: VLM-REG-008 (revised to the polygon
 test), -012 and -013 (moot on Oblivion / FO3 / FNV), VLM-HF-001 (curve form
-read from shipped bytecode), VLM-SH-006's extinction question (the haze floor,
+read from shipped bytecode; relabelled an engine choice at revision 63, §10 Q19), VLM-SH-006's extinction question (the haze floor,
 Q7) and VLM-SH-009 (the alpha-aware trace). Filed: VLM-REG-002 and the
 replace-versus-add question (#6772), VLM-HF-003 (#6771), VLM-SH-006's contrast
 across a named occluder (#6773), converter coverage beyond FO3 / FNV (#6774),
@@ -861,9 +839,22 @@ cloud-shadow sampling Q3 decides and any haze floor Q7 decides. Exit: A7
 passes; A8's contrast (on the VLM-SH-012 poses) and inject / integrate milliseconds are published against the Phase 0 baseline on the same machine; the owner has reviewed
 the VLM-SH-007 sequences.
 
+*Status, 2026-12-05 (#6726 open).* VLM-SH-001 to -012 are met or shipped, A7 passed on 2026-11-29 and the
+owner accepted the VLM-SH-007 sequence. The exit is not closed: exterior shaft contrast and shaft range are
+not yet in the ROADMAP M55 row (§8); the only inject / integrate record is the
+[2026-11-07 table](../engine/procedural-volumetric-fog.md#exterior-fixtures-inject-and-integrate-separately-vlm-sh-008-2026-11-07),
+with no later same-machine re-take recorded against it; and the Oblivion re-measure (#7429) is owed when
+real tree geometry replaces the placeholder billboard.
+
 **Phase 3 — Interior coverage.** VLM-INT-001 to -008. Exit: A9's interior
-pass count is published per game with every listed cell passing, and A10
-still passes.
+pass count is published per game with every listed cell passing, A10
+still passes, and VLM-INT-001 and VLM-INT-006 are met.
+
+*Status, 2026-12-05 (#6727 open).* The A9 pass count is published per game in the ROADMAP M55 row, with every
+scored row passing on clean build `090381767`, and A10 passed on the same binary (2026-11-29). Under §10 Q18
+those passes count, including Nellis Hangar 1 and University Point. Open: VLM-INT-001 (three FO4 cells not
+inventoried, and the open counterparts in its table) and VLM-INT-006 (full base and DLC live ratios). Skyrim's
+`AbandonedShackInterior` remains the reported gap outside the list.
 
 **Phase 4 — Aerial perspective.** VLM-AP-001 to -003, in the form Q4
 decides. Exit: A6 and the VLM-AP-001 ridge sweep pass on the FNV and Skyrim
@@ -1056,6 +1047,24 @@ as VLM-NG-006 instead of being reopened.
     `TestCave01` links to `TestCave02` with no route from outdoors, and
     `WarehouseCaveGeneric` has no authored cross-cell teleport door.
     [Authored route census](../engine/interior-shaft-openings.md#direct-only-a9-controls)
+18. **Q18 — Does an A9 pass count when the marked-plane exception or Show Sky rays that miss the opening supply it?**
+    Recommended: report such a pass separately and do not count it toward VLM-G-004. Nellis Hangar 1's response
+    is 0 % with the exception off, and University Point's sun-lit rays do not cross its panes (VLM-INT-001 table),
+    so neither shows sunlight through an authored opening. The consequence is a lower A9 pass count.
+    Alternative A: count every pass whatever its path, recording the path where the inventory has measured it
+    and the risk as §6 row 14. Alternative B: remove the exception from the shader and re-run A9, which Nellis
+    would likely fail.
+    **Decided** (2026-12-05): Alternative A, not the recommendation. A pass counts whichever visibility path
+    supplies it (VLM-INT-002); VLM-INT-001 records the path where measured, and §6 row 14 records the risk.
+19. **Q19 — What is VLM-HF-001's source for the fog curve's exact form?**
+    Recommended: cite the GECK *Weather* page for what it documents (a power curve between near and far, and
+    its direction) and record the exact form and distance metric as engine choices under VLM-HF-008. Revision
+    18 settled the form by disassembling a shipped shader package, before the owner's 2026-11-20 ruling against
+    decoding original binaries to settle rules. No code changes. Alternative A: keep the disassembly as the
+    source, as a stated exception to that ruling. Alternative B: mark the form **Phase 0: verify** and settle it
+    by original-engine captures (widening #7428).
+    **Decided** (2026-12-05): the recommendation. VLM-HF-001 and §6 row 10 are relabelled; #7428 stays as the
+    capture check of whether the original matches.
 
 ---
 
@@ -1151,3 +1160,5 @@ as VLM-NG-006 instead of being reopened.
 | 60 | 2026-11-29 | Identified the exterior counterparts of Concord's two balcony panes and measured opaque backing on the live Commonwealth facade. Rigid alignment and the boarded window's exterior correspondence remain open | — |
 | 61 | 2026-11-29 | Traced six Cambridge shafts to three interior panes, with clear paths from 160 BU back along each shaft. The door-based projections found no corresponding exterior pane | — |
 | 62 | 2026-11-29 | Traced the four University Point shafts to boarded windows with opaque backing. The noon readback and a sun-off A/B identified the Show Sky contribution at the passing pose. The twelve door-based projections found no exterior match | — |
+| 63 | 2026-12-05 | Review round 4 (13 findings) folded in. Corrected: §2 *Sky aperture* and VLM-INT-007 (the marked plane is accepted, not proven, and bypasses geometry beyond it), VLM-HF-011's `LightData::god_rays_near_clip`, §3's check date. Owner decisions: Q18 (an A9 pass counts whatever its visibility path, the alternative to the recommendation; VLM-INT-002 and new §6 row 14 follow) and Q19 (VLM-HF-001's curve form is an engine choice beside the GECK's documented direction; §6 row 10 follows). New: VLM-INT-001's pass rule and status table, Phase 2 and Phase 3 status paragraphs, VLM-INT-001 and -006 added to Phase 3's exit. A11 states that no fixture exists. The status line, VLM-INT-001's narrative and VLM-HF-010's census numbers now link to their records, VLM-SH-011's noon changes are a table, and VLM-REG-006 cites its GECK page. The reworded text awaits the owner's approval | claude: revise |
+| 64 | 2026-12-05 | Owner approved revision 63: the review round 4 corrections, Q18, Q19, and the reworded §2, §6 rows 10 and 14, VLM-HF-001, VLM-INT-001, -002 and -007, A11 and the §9 Phase 2 and 3 status and Phase 3 exit | owner: approved |
