@@ -1,7 +1,8 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 15 records the owner's approval
-of revisions 12–14; no requirement changed in meaning. The history of every
+**Status**: ACTIVE (2026-12-04). Revision 16 folds in review round 5 and
+records the owner's answer to the new decision Q6 (BA2 DX10 sources default
+on at Phase 2's exit); no requirement changed in meaning. The history of every
 revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
@@ -177,7 +178,7 @@ residency states and byte counts, and the
 [Memory Budget](../engine/memory-budget.md) ledger remains the home of the
 constants. "Streaming" means `render.texture_streaming` is on. Rows name
 files and symbols, not line numbers, which drift; every symbol below was
-re-checked to exist at HEAD on 2026-12-04 (`eaf96f599`), while the
+re-checked to exist at HEAD on 2026-12-04 (`4695315f2`), while the
 behaviour each row describes is as of the dates given.
 
 | # | Piece | Today |
@@ -185,7 +186,7 @@ behaviour each row describes is as of the dates given.
 | 1 | DDS parse | `parse_dds` (`crates/renderer/src/vulkan/dds.rs`) clamps the header mip count to the full chain and rejects edges above `MAX_TEXTURE_DIMENSION` |
 | 2 | Upload | `Texture::record_dds_upload` (`crates/renderer/src/vulkan/texture.rs`) takes a first level and creates an image of the levels from it to the end of the chain; `build_dds_copy_regions` (same file) records their copy regions and returns the byte total of that same walk. A residency change builds a new image and copies the shared levels on the GPU |
 | 3 | Staging-size check | a short payload is a release error (`check_dds_payload`, #4511), and so are copy regions that address past the staging buffer (`check_regions_fit_staging`, `texture.rs`). The live +8 B overrun was traced by #4512 (closed 2026-09-20, `80813026a`) to pooled staging released at the driver-rounded `allocation.size()`, not to region pricing |
-| 4 | Batched flush | `TextureRegistry::enqueue_dds_with_clamp*` reserves the slot with a fallback descriptor and `flush_pending_uploads` drains the queue in sub-batches of at most `MAX_UPLOAD_BATCH_BYTES` (`crates/renderer/src/texture_registry/upload.rs`, `mod.rs`). Residency changes queue apart and `flush_pending_promotions` applies them under the per-frame caps in `texture_registry/budget.rs` |
+| 4 | Batched flush | `TextureRegistry::enqueue_dds_with_clamp*` reserves the slot with a fallback descriptor and `flush_pending_uploads` drains the queue in sub-batches of at most `MAX_UPLOAD_BATCH_BYTES` (`crates/renderer/src/texture_registry/upload.rs`, `mod.rs`). During a load the queue is also bounded: each successful enqueue calls `bound_upload_queue`, which flushes through `flush_queued_texture_uploads` once queued bytes reach `MAX_UPLOAD_BATCH_BYTES` (`byroredux/src/asset_provider/texture.rs`; [Memory Residency PRD](memory-residency.md), MRS-UPL-001). Residency changes queue apart and `flush_pending_promotions` applies them under the per-frame caps in `texture_registry/budget.rs` |
 | 5 | Holders and release | `TextureEntry::ref_count`; the last `drop_texture` / `drop_textures` moves the image to the entry's `pending_destroy` ring, redirects the slot to the fallback, purges the path cache and cancels the handle's queued upload and residency changes (`texture_registry/release.rs`); cell unload calls `drop_textures` (`byroredux/src/cell_loader/unload.rs`) |
 | 6 | Slot space | grow-only: a dropped slot's index is never reused (`release.rs` module doc, #372). #2030 closed with the slot telemetry only (`live_slot_count` / `dead_slot_count`); the free-list is tracked as tech debt ([Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry)) |
 | 7 | Texture budget | with streaming, `derive_budget` (`texture_registry/budget.rs`) takes a fraction of the live `VK_EXT_memory_budget` DEVICE_LOCAL budget, or of the smallest DEVICE_LOCAL heap, less a measured non-texture reserve, or takes the `render.texture_budget_mib` override; `refresh_texture_budget` (`vulkan/context/telemetry.rs`) re-derives it. With streaming off no budget is derived. The allocator also warns once at 80% of the smallest DEVICE_LOCAL heap (`allocator::approaching_oom_line`); static BLAS has `MAX_BLAS_BUDGET_BYTES` (`acceleration/constants.rs`) |
@@ -195,7 +196,7 @@ behaviour each row describes is as of the dates given.
 | 11 | BSA and loose | `Archive::extract` (`byroredux/src/asset_provider/archive.rs`) returns the whole file. `extract_texture_floor_or_warn` reads only the last chunk of a multi-chunk 2D BA2 record and everything else whole; `extract_texture_from_or_warn` reads a BA2 DX10 record from a level down and everything else whole |
 | 12 | CPU prefetch | `PrefetchStore` stages DDS bytes on the stream pool under `STAGED_BYTE_CAP` (`byroredux/src/asset_provider/texture_prefetch.rs`); with streaming it stages floor reads |
 | 13 | Per-texture derived data | `average_rgb` reads the smallest mip, and `average_rgb_levels` does so for a payload that starts at a later level (`dds.rs`); `has_alpha` comes from the format (`format_has_alpha`) |
-| 14 | Telemetry | `tex.loaded` / `tex.missing` count entities and paths, and `tex.residency` prints states, classes, bytes, the budget and one texture's state (`byroredux/src/commands/assets.rs`); the stats line's `textures=` is `TextureRegistry::len()`, dead slots included (`byroredux/src/app_events.rs`); `ownership_sample.rs` samples `texture_live_slots` and `texture_resident_bytes` |
+| 14 | Telemetry | `tex.loaded` / `tex.missing` count entities and paths, and `tex.residency` prints states, classes, bytes, the budget and one texture's state (`byroredux/src/commands/assets.rs`); the `bench:` line's `textures=` (`byroredux/src/app_events/harness.rs`) is `TextureRegistry::len()`, dead slots included, sampled into `DebugStats::texture_count` (`byroredux/src/app_events/telemetry.rs`); `ownership_sample.rs` samples `texture_live_slots` and `texture_resident_bytes` |
 | 15 | Image replacement under a held handle | `TextureRegistry::update_rgba` (`texture_registry/mod.rs`) replaces an RGBA handle's image when extent or format changes; with streaming, promotions and demotions replace a DDS image. Both retire the old image through `pending_destroy` |
 
 ---
@@ -604,7 +605,7 @@ the TXS-RES-008 switch as its control. Release builds need
 | A4 | Chunk-layout census | example `crates/bsa/examples/ba2_mip_chunk_census.rs` | vanilla FO4 and Starfield texture BA2s | every DX10 record classified (floor-readable / whole fallback) |
 | A5 | Staging overrun stays closed | the long-run command Phase 0 records (TXS-UP-001), `BYRO_VALIDATION=1`, streaming off and on | the game and cell Phase 0 records | zero "exceeds VkBuffer total size" messages in both runs |
 | A6 | Floor first | `--bench-hold` on `--cell` FO4 `MedTekResearch01` and Starfield `citycydoniamainlevel`; Wave 2 adds FNV `GSProspectorSaloonInterior`, Skyrim `WhiterunBanneredMare`, Oblivion `AnvilHeinrichOakenHallsHouse` and FO3 `MegatonMoriartysSaloon`; then `byro-dbg` `tex.residency` | the six games named | floor-ready time ≤ control's full-chain flush time; zero **reserved** after the flush |
-| A7 | Settle | A6's FO4 and Starfield scenes, pinned camera, `tex.residency` after settle; Wave 2 adds its FNV and Skyrim scenes | FO4, Starfield, FNV, Skyrim SE | zero deficits; zero churn; `textures=` equals control |
+| A7 | Settle | A6's FO4 and Starfield scenes, pinned camera, `tex.residency` after settle; Wave 2 adds its FNV and Skyrim scenes | FO4, Starfield, FNV, Skyrim SE | zero deficits; zero churn; the `bench:` line's `textures=` equals control |
 | A8 | Budget clamp | A6's scenes with the TXS-BUD-005 setting below the scene's streaming-on resident bytes and above its floors plus **whole** textures (`BYROREDUX_SETTINGS_PATH` isolated); where a scene leaves no such value, a denser cell replaces it and the design records the cell | the six games of A6 | resident within TXS-BUD-002's limit; `tex.missing` unique count equals control |
 | A9 | Streaming soak | `docs/smoke-tests/m-exteriors.sh fo4 soak` (existing script) | FO4 Commonwealth | the whole script passes, #6632's `physics_bodies` failure not excepted; resident texture bytes pass TXS-TEL-003's growth check; zero validation errors under `BYRO_VALIDATION=1` |
 | A10 | Long session | `docs/smoke-tests/p5-soak.sh fnv` (existing; FNV is the only game that declares the route) with its `tex.residency` probe before shutdown | FNV | passes as today, with the session-peak resident bytes within TXS-BUD-002's limit; the probe compares them with 1.03 times the budget. Runs and results: [design §12.6](../engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26) |
@@ -662,7 +663,8 @@ the residency events it builds on. M82 depends on M39 and is not absorbed
 [GPU-Driven Rendering PRD](gpu-driven-rendering.md) keeps the raster draw
 list readable for TXS-WANT on its GPU paths
 ([GDR-IND-006](gpu-driven-rendering.md#54-gpu-written-draws-gdr-ind)); M39
-does not wait for it.
+does not wait for it. The [Memory Residency PRD](memory-residency.md)'s
+Phase 7 waits on Starfield streaming (Phase 2 here).
 
 Each phase's state is its tracking issue's (the **Tracking** line); this
 section states the plan and the exits.
@@ -696,7 +698,7 @@ TXS-SRC-003, TXS-SRC-004, TXS-SRC-005, TXS-RES-001, TXS-RES-009,
 TXS-WANT-001…005,
 TXS-TEL-002. Exit: A2 passes, A6 and A7 pass on FO4 and Starfield, A11
 passes on FO4, and the floor-ready and settle rows are published in
-ROADMAP.
+ROADMAP. With the exit met, streaming defaults on for BA2 DX10 sources (Q6).
 
 **Phase 3 — Budget and eviction.** TXS-BUD-001…008, TXS-TEL-003, TXS-TEL-004.
 Exit: A8 passes at two budget settings on FO4 and Starfield, A9 passes, and
@@ -706,7 +708,7 @@ the budget-adherence row is published.
 Skyrim SE, per the Q2 (b) decision, with TXS-TEL-005, TXS-PERF-001 and
 TXS-PERF-002. Exit: A6–A8 pass on FNV and Skyrim SE, A6 and A8 pass on
 Oblivion and FO3, A10 passes on FNV, A12 and A13 pass and their figures are
-published, and streaming is on by default for every in-scope game.
+published, and streaming is on by default for BSA and loose sources (Q6).
 
 ---
 
@@ -825,6 +827,25 @@ published, and streaming is on by default for every in-scope game.
    **Decided** (2026-11-03): the recommendation — two registered settings,
    the budget override (default: Q4's derivation) and the streaming switch,
    with the shipped presets leaving both at their defaults.
+6. **Q6 — When streaming defaults on for BA2 DX10 sources.** The
+   [Memory Residency PRD](memory-residency.md) hands this question over
+   (MRS-NG-001) from the superseded Starfield draft
+   ([Starfield Memory](starfield-memory.md), its Q4). Recommended: on by
+   default for textures read from BA2 DX10 records once Phase 2's exit
+   passes (A6 and A7 on FO4 and Starfield, A11 on FO4), leaving BSA and
+   loose textures to Phase 4. The default follows the kind of source, never
+   the game, so it stays in the archive layer's terms (TXS-SRC-003). Its
+   cost: the one switch of TXS-RES-008 and Q5 gains a default that depends on
+   the source, Phase 4's exit becomes "on by default for BSA and loose
+   sources", and BA2 games run streaming before the BSA wave has proved the
+   budget on every game. It lets the Memory Residency PRD's Starfield phase
+   proceed without waiting for Phase 4. Alternative: keep Phase 4 as
+   written, one flip for every source. One default for every game, at the
+   cost that FO4, Starfield and the Memory Residency PRD's Phase 7 wait for
+   the BSA wave.
+   **Decided** (2026-12-04): the recommendation — streaming defaults on for
+   BA2 DX10 sources once Phase 2's exit passes; BSA and loose sources follow
+   at Phase 4's exit.
 
 ---
 
@@ -846,6 +867,7 @@ published, and streaming is on by default for every in-scope game.
 | Bundle reads after M82, and the Q2 (b) inflate it removes | [Asset Preprocessing PRD](asset-preprocessing.md) |
 | Raster draw list on GPU-driven paths (TXS-WANT) | [GPU-Driven Rendering PRD](gpu-driven-rendering.md) |
 | Architecture invariants | [CLAUDE.md](../../CLAUDE.md#architecture-invariants) |
+| Host-memory owners, the upload-queue bound, and what waits on Starfield streaming | [Memory Residency PRD](memory-residency.md) |
 | Live milestone state, Known Issues and published metrics | [ROADMAP.md](../../ROADMAP.md) |
 
 ---
@@ -869,3 +891,4 @@ published, and streaming is on by default for every in-scope game.
 | 13 | 2026-11-28 | #7418: §1 records the shipped values of `iTexMipMapSkip` and `iTexMipMapMinimum`; `iTexMipMapSkip` is Fallout: New Vegas's texture-quality setting on third-party sources; what its number counts, and everything about `iTexMipMapMinimum`, are declared gaps, so §1 has no open **Phase 0: verify** item. TXS-NG-006 names the keys; no requirement changed in meaning | — |
 | 14 | 2026-12-04 | Review round 4 folded in: A10's status replaced by a link to design §12.6 (it passed once on 2026-11-29); §3.3 line numbers replaced by files and symbols, every symbol re-checked at `eaf96f599`; stale "new" markers removed; one dated table of each requirement's state at HEAD (§5), recording TXS-TEL-004 and TXS-BUD-006 as met; the Starfield BA2 v2/v3 chunk codec cited to xEdit's `wbBSArchive.pas`; MUST NOT in TXS-RES-001 and -004; Fallout: New Vegas's key in §6 row 1; phase state left to the tracking issues; the status line cut to the current revision; §1's Fallout: New Vegas INI research moved to design §13. No requirement changed in meaning | claude: revise |
 | 15 | 2026-12-04 | Revisions 12–14's text approved: the HEAD claims after #7417, §1's `iTexMipMapSkip` / `iTexMipMapMinimum` record and its move to design §13, TXS-NG-006's keys, the §5 state table, the xEdit codec citation, MUST NOT in TXS-RES-001 and -004, and phase state left to the tracking issues | owner: approved |
+| 16 | 2026-12-04 | Review round 5 folded in: §3.3 row 14 and A7 name the `bench:` line's `textures=` (`app_events/harness.rs`, sampled in `app_events/telemetry.rs`); §3.3 re-checked at `4695315f2`; Q6 added for the BA2 DX10 default-on question handed over by the Memory Residency PRD (MRS-NG-001) and decided by the owner the same day (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's), with both phase exits amended; §3.3 row 4 records the MRS-UPL-001 upload-queue bound; §9 and §11 link the Memory Residency PRD. No requirement changed in meaning | claude: revise |
