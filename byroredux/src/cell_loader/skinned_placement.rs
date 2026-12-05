@@ -10,13 +10,14 @@
 //! The binding itself is the loose-NIF path's `attach_nif_skin_binding`, fed the name map of the
 //! placement's node tree ([`super::graph_nodes`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use byroredux_core::animation::{AnimationClipRegistry, AnimationPlayer, AnimationStack};
 use byroredux_core::ecs::components::skinned_mesh::MAX_BONES_PER_MESH;
 use byroredux_core::ecs::storage::Component;
-use byroredux_core::ecs::{EntityId, SparseSetStorage, World};
-use byroredux_core::string::StringPool;
+use byroredux_core::ecs::{EntityId, HierarchyTraversalGuard, Parent, SparseSetStorage, World};
+use byroredux_core::string::{FixedString, StringPool};
 use byroredux_nif::anim::AnimationClip;
 use byroredux_nif::import::{ImportedCollision, ImportedMesh, ImportedNode};
 use byroredux_nif::scene::NifScene;
@@ -200,25 +201,112 @@ pub(super) fn note_placement(world: &mut World, placement_root: EntityId, model:
     world.insert(placement_root, status);
 }
 
-/// The `skin.coverage` lines for the resident cell placements (CSS-FALL-003).
-pub(crate) fn coverage_lines(world: &World) -> [String; 2] {
+/// The transform channels playing on `bound` placements: how many there are, and the name of each
+/// one that no entity of its placement answers to (CSS-ANIM-001). A target is looked up in the same
+/// subtree name map `animation_system` scopes a player to, so one listed here is one it skips.
+fn channel_targets(world: &World, bound: &HashSet<EntityId>) -> (usize, Vec<String>) {
+    // (placement root, clip) of every player and stack layer on a bound placement. One guard at a time.
+    let mut playing: Vec<(EntityId, u32)> = Vec::new();
+    if let Some(players) = world.query::<AnimationPlayer>() {
+        for (_, player) in players.iter() {
+            if let Some(root) = player.root_entity.filter(|root| bound.contains(root)) {
+                playing.push((root, player.clip_handle));
+            }
+        }
+    }
+    if let Some(stacks) = world.query::<AnimationStack>() {
+        for (_, stack) in stacks.iter() {
+            if let Some(root) = stack.root_entity.filter(|root| bound.contains(root)) {
+                playing.extend(stack.layers.iter().map(|layer| (root, layer.clip_handle)));
+            }
+        }
+    }
+    let channels: Vec<(EntityId, Vec<FixedString>)> = {
+        let Some(registry) = world.try_resource::<AnimationClipRegistry>() else {
+            return (0, Vec::new());
+        };
+        playing
+            .into_iter()
+            .filter_map(|(root, handle)| Some((root, registry.get(handle)?.channels.keys().copied().collect())))
+            .collect()
+    };
+    let mut names_of = HashMap::new();
+    let (mut total, mut unresolved) = (0usize, Vec::new());
+    for (root, channels) in channels {
+        let names = names_of.entry(root).or_insert_with(|| crate::anim_convert::build_subtree_name_map(world, root));
+        total += channels.len();
+        unresolved.extend(channels.into_iter().filter(|name| !names.contains_key(name)));
+    }
+    let Some(pool) = world.try_resource::<StringPool>() else {
+        return (total, Vec::new());
+    };
+    let mut unresolved: Vec<String> =
+        unresolved.into_iter().map(|name| pool.resolve(name).unwrap_or("?").to_owned()).collect();
+    unresolved.sort_unstable();
+    (total, unresolved)
+}
+
+/// The bound placement `entity` stands in, itself or an ancestor.
+fn bound_placement_of(world: &World, entity: EntityId) -> Option<EntityId> {
+    let mut guard = HierarchyTraversalGuard::new(world.next_entity_id() as usize, 0);
+    let mut at = entity;
+    loop {
+        if world.get::<CellSkinStatus>(at).is_some_and(|status| *status == CellSkinStatus::Bound) {
+            return Some(at);
+        }
+        at = world.get::<Parent>(at)?.0;
+        if !guard.step() {
+            return None;
+        }
+    }
+}
+
+/// The `skin.dump` line naming what plays on the placement that holds `bone`, one of a skinned
+/// mesh's bones. `None` outside a cell-bound placement.
+pub(crate) fn placement_line(world: &World, bone: EntityId) -> Option<String> {
+    let root = bound_placement_of(world, bone)?;
+    let (channels, lost) = channel_targets(world, &HashSet::from([root]));
+    Some(format!(
+        "  cell placement: entity {root}, {channels} transform channels playing, unresolved {}{}{}",
+        lost.len(),
+        if lost.is_empty() { "" } else { ": " },
+        lost.join(", "),
+    ))
+}
+
+/// The `skin.coverage` lines for the resident cell placements (CSS-FALL-003, CSS-ANIM-001).
+pub(crate) fn coverage_lines(world: &World) -> [String; 3] {
     let [mut bound, mut unresolved, mut declined, mut over] = [0u32; 4];
+    let mut roots = HashSet::new();
     if let Some(statuses) = world.query::<CellSkinStatus>() {
-        for (_, status) in statuses.iter() {
+        for (root, status) in statuses.iter() {
             match status {
-                CellSkinStatus::Bound => bound += 1,
+                CellSkinStatus::Bound => {
+                    bound += 1;
+                    roots.insert(root);
+                }
                 CellSkinStatus::UnresolvedBone => unresolved += 1,
                 CellSkinStatus::NodeTreeDeclined => declined += 1,
                 CellSkinStatus::BonesOverCeiling => over += 1,
             }
         }
     }
+    let (channels, lost) = channel_targets(world, &roots);
+    let mut named = lost.clone();
+    named.dedup();
+    named.truncate(8);
     [
         format!("  cell_bound_placements  = {bound}  (resident skinned placements with a SkinnedMesh)"),
         format!(
             "  cell_rigid_fallbacks   = {}  (unresolved-bone {unresolved}, node-tree-declined {declined}, \
              bones-over-ceiling {over})",
             unresolved + declined + over,
+        ),
+        format!(
+            "  cell_channel_targets   = {channels}  (transform channels on bound placements; unresolved {}{}{})",
+            lost.len(),
+            if named.is_empty() { "" } else { ": " },
+            named.join(", "),
         ),
     ]
 }

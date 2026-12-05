@@ -11,13 +11,13 @@ use super::skinned_placement::{clip_drives, driven_node_names, node_named, CellS
 use super::references::{placement_replaces_model_root, prepare_placed_model_scene};
 use super::refr::{expand_pkin_placements, expand_scol_placements_if, scol_cm_path};
 use crate::asset_provider::TextureProvider;
-use byroredux_core::animation::NamedSequences;
+use byroredux_core::animation::{AnimationClipRegistry, CycleType, NamedSequences};
 use byroredux_core::ecs::components::skinned_mesh::MAX_BONES_PER_MESH;
-use byroredux_core::ecs::{GlobalTransform, SkinnedMesh, World};
+use byroredux_core::ecs::{GlobalTransform, SkinnedMesh, Transform, World};
 use byroredux_core::math::{Mat4, Quat, Vec3};
 use byroredux_core::string::StringPool;
 use byroredux_nif::import::{ImportedCollision, ImportedMesh, ImportedNode};
-use byroredux_plugin::esm::{cell::CellData, test_paths};
+use byroredux_plugin::esm::{cell::CellData, reader::GameKind, test_paths};
 use byroredux_plugin::record::RecordType;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -53,8 +53,9 @@ struct Row {
 /// One in-scope model through the spawn's own decision, nodes and binding (CSS-G-002).
 enum Sweep {
     /// Bound, with the largest distance between a vertex skinned off the spawned node entities and
-    /// the same vertex placed rigidly (CSS-REST-001).
-    Bound(f32),
+    /// the same vertex placed rigidly (CSS-REST-001), and the model's channels whose target has no
+    /// entity. None of those is a bone or a bone's ancestor (CSS-ANIM-001).
+    Bound(f32, usize),
     Fallback(String),
 }
 
@@ -127,6 +128,20 @@ fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisio
             let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, Vec3::ZERO, Quat::IDENTITY, 1.0);
             world.insert(root, GlobalTransform::IDENTITY);
             let map = spawned.by_name(&graph, root);
+            // CSS-ANIM-001 — every channel aimed at something a skin depends on finds its entity.
+            let nodes = byroredux_nif::import::import_nif_scene(scene, &mut StringPool::new()).nodes;
+            let driven = driven_node_names(flat, &nodes);
+            let spawned_names: HashSet<String> = map.keys().map(|name| name.to_ascii_lowercase()).collect();
+            let mut unspawned_targets = BTreeSet::new();
+            let clips = byroredux_nif::anim::import_kf(scene);
+            for clip in clips.iter().chain(byroredux_nif::anim::import_embedded_animations(scene).iter()) {
+                for target in clip.channels.keys().map(|name| name.to_ascii_lowercase()) {
+                    if !spawned_names.contains(&target) {
+                        assert!(!driven.contains(&target), "bone channel '{target}' has no entity");
+                        unspawned_targets.insert(target);
+                    }
+                }
+            }
             let mut worst = 0.0_f32;
             for mesh in flat {
                 if mesh.skin.is_none() {
@@ -142,7 +157,7 @@ fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisio
                 let palette: Vec<Option<Mat4>> = palette.into_iter().map(Some).collect();
                 worst = worst.max(worst_from_rigid(mesh, &palette).expect("every bone has a matrix"));
             }
-            Some(Sweep::Bound(worst))
+            Some(Sweep::Bound(worst, unspawned_targets.len()))
         }
     }
 }
@@ -395,13 +410,17 @@ fn census(game: &str, data: PathBuf, plugins: &[&str]) {
     // CSS-G-002 / PRD §7.2 item 8 — every in-scope model is bound or falls back with a reason, and
     // no other model is touched. §8's bound fraction and fallbacks by reason come from these lines.
     let (mut bound, mut at_rest_checked) = (0usize, 0usize);
+    // Bound models with a channel that reaches no entity, and how many such targets they have.
+    let (mut with_unspawned, mut unspawned) = (0usize, 0usize);
     let mut fallbacks: BTreeMap<String, usize> = BTreeMap::new();
     for row in &rows {
         let in_scope = matches!(row.class(), "graph" | "sequence");
         assert_eq!(row.sweep.is_some(), in_scope, "{}: class {} against the spawn's decision", row.model, row.class());
         match &row.sweep {
-            Some(Sweep::Bound(deviation)) => {
+            Some(Sweep::Bound(deviation, targets)) => {
                 bound += 1;
+                with_unspawned += usize::from(*targets > 0);
+                unspawned += targets;
                 // CSS-REST-001 — a model whose census rest matches its bind draws where it did.
                 if row.rest_vs_bind.is_some_and(|census| census < 1.0e-3) {
                     at_rest_checked += 1;
@@ -418,6 +437,7 @@ fn census(game: &str, data: PathBuf, plugins: &[&str]) {
     }
     let in_scope = rows.iter().filter(|row| row.sweep.is_some()).count();
     println!("SWEEP|{game}|in-scope {in_scope}|bound {bound}|rest-checked {at_rest_checked}|fallbacks {fallbacks:?}");
+    println!("CHANNELS|{game}|bone channels unresolved 0|other targets unresolved {unspawned} on {with_unspawned} models");
     // CSS-CEN-005 — per in-scope class, the most-placed model, preferring one that plays from spawn
     // (CSS-ANIM-001), then one the node tree accepts, then one with no physics body besides.
     for class in ["sequence", "graph"] {
@@ -574,4 +594,144 @@ fn skyrim_se_red_banner_hangs_only_through_its_node_pose() {
     }
     println!("{upright} of {placed} placements carry no pitch or roll");
     assert!(placed > 300 && upright * 10 > placed * 9, "{upright} of {placed}");
+}
+
+/// CSS-ANIM-001 / -002 on a game's sequence reference (census §3): the spawn's nodes, binding, clip
+/// choice and players on the real file, run by the engine's animation system from time zero. A live
+/// frame pair cannot replace it, because a one-shot sequence is over before a held frame is queried.
+fn sequence_reference_moves(game: GameKind, data: PathBuf, archives: &[&str], model: &str) {
+    if !data.join(archives[0]).is_file() {
+        test_paths::require_or_skip(model);
+        return;
+    }
+    let args: Vec<String> = archives.iter().flat_map(|a| ["--bsa".to_owned(), data.join(a).to_string_lossy().into_owned()]).collect();
+    let meshes = crate::asset_provider::build_texture_provider(&args);
+    let mut scene = byroredux_nif::parse_nif(&meshes.extract_mesh(model).expect(model)).expect("parse");
+    prepare_placed_model_scene(&mut scene, placement_replaces_model_root(game), model);
+
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    world.insert_resource(StringPool::new());
+    world.insert_resource(crate::components::NameIndex::new());
+    world.insert_resource(crate::components::SubtreeCache::new());
+    world.insert_resource(AnimationClipRegistry::new());
+    let (flat, collisions) = byroredux_nif::import::import_nif_with_collision_and_resolver(
+        &scene,
+        &mut world.resource_mut::<StringPool>(),
+        Some(&meshes),
+    );
+    let satellites = scene_satellites(&scene, &flat, &collisions);
+    assert!(matches!(satellites.cell_skin, Some(CellSkin::Bound)), "the reference binds");
+    let graph = satellites.graph_nodes.expect("a bound model keeps its tree");
+    let root = world.spawn();
+    world.insert(root, Transform::IDENTITY);
+    world.insert(root, GlobalTransform::IDENTITY);
+    let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, Vec3::ZERO, Quat::IDENTITY, 1.0);
+    super::skinned_placement::note_placement(&mut world, root, Some(model), Some(&CellSkin::Bound));
+    let map = spawned.by_name(&graph, root);
+    let mut bindings = Vec::new();
+    for mesh in flat.iter().filter(|mesh| mesh.skin.is_some()) {
+        let entity = world.spawn();
+        assert!(crate::scene::attach_nif_skin_binding(&mut world, entity, mesh, None, &map));
+        // Cloned: released before `GlobalTransform` is taken (lock order).
+        bindings.push((mesh, (*world.get::<SkinnedMesh>(entity).expect("attached")).clone()));
+    }
+
+    // The spawn's choice: the standalone controllers, and the idle sequence.
+    let embedded = byroredux_nif::anim::import_embedded_animations(&scene).map(|clip| {
+        let clip = crate::anim_convert::convert_nif_clip(&clip, &mut world.resource_mut::<StringPool>());
+        world.resource_mut::<AnimationClipRegistry>().add(clip)
+    });
+    let idle = super::object_sequences::named_sequences_for(&mut world, model, &satellites.object_sequences)
+        .and_then(|sequences| {
+            let registry = world.resource::<AnimationClipRegistry>();
+            sequences.spawn_handle(|handle| registry.get(handle).is_some_and(|clip| clip.cycle_type == CycleType::Loop))
+        });
+    let playing: Vec<u32> = embedded.into_iter().chain(idle).collect();
+    assert!(!playing.is_empty(), "plays from spawn");
+    for &handle in &playing {
+        let (cycle, duration) = {
+            let registry = world.resource::<AnimationClipRegistry>();
+            let clip = registry.get(handle).expect("registered");
+            (clip.cycle_type, clip.duration)
+        };
+        println!("CLIP|{model}|{cycle:?}|{duration:.3} s");
+        super::spawn::spawn_placement_player(&mut world, root, handle);
+    }
+
+    let mut propagate = byroredux_core::ecs::systems::make_transform_propagation_system();
+    let mut pose = |world: &World, dt: f32| -> Vec<Vec3> {
+        crate::systems::animation_system(world, dt);
+        propagate(world, dt);
+        let mut points = Vec::new();
+        for (mesh, binding) in &bindings {
+            let mut palette = Vec::new();
+            binding.compute_palette_into(&mut palette, |e| world.get::<GlobalTransform>(e).map(|g| g.to_matrix()));
+            let palette: Vec<Option<Mat4>> = palette.into_iter().map(Some).collect();
+            points.extend(skinned_positions(mesh, &palette).expect("every bone has a matrix").into_iter().flatten());
+        }
+        points
+    };
+    let first = pose(&world, 0.0);
+    let moved = (0..120).fold(0.0_f32, |moved, _| {
+        pose(&world, 1.0 / 30.0).iter().zip(&first).map(|(now, then)| now.distance(*then)).fold(moved, f32::max)
+    });
+    let line = super::skinned_placement::placement_line(&world, map.values().next().copied().expect("a node"));
+    println!("MOVE|{model}|largest vertex displacement {moved:.2}|{}", line.unwrap_or_default().trim());
+    assert!(moved > 0.1, "{model}: no skinned vertex moved ({moved})");
+}
+
+#[test]
+#[ignore = "needs the Oblivion install"]
+fn oblivion_sequence_reference_moves() {
+    sequence_reference_moves(
+        GameKind::Oblivion,
+        test_paths::oblivion_data_dir(),
+        &["Oblivion - Meshes.bsa"],
+        "architecture\\arena\\arenaspectatorm01.nif",
+    );
+}
+
+#[test]
+#[ignore = "needs the Fallout 3 install"]
+fn fallout_3_sequence_reference_moves() {
+    sequence_reference_moves(
+        GameKind::Fallout3NV,
+        test_paths::fo3_data_dir(),
+        &["Zeta - Main.bsa"],
+        "dlc05\\dungeons\\mz\\misc\\dlc05mztelepad01.nif",
+    );
+}
+
+#[test]
+#[ignore = "needs the Fallout: New Vegas install"]
+fn fallout_new_vegas_sequence_reference_moves() {
+    sequence_reference_moves(
+        GameKind::Fallout3NV,
+        test_paths::fnv_data_dir(),
+        &["Fallout - Meshes.bsa"],
+        "clutter\\flags\\nv_ncr_flag_s.nif",
+    );
+}
+
+#[test]
+#[ignore = "needs the Skyrim SE install"]
+fn skyrim_se_sequence_reference_moves() {
+    sequence_reference_moves(
+        GameKind::Skyrim,
+        test_paths::skyrim_se_data_dir(),
+        &["Skyrim - Meshes0.bsa", "Skyrim - Meshes1.bsa"],
+        "clutter\\banners\\genericbannerred01.nif",
+    );
+}
+
+#[test]
+#[ignore = "needs the Fallout 4 install"]
+fn fallout_4_sequence_reference_moves() {
+    sequence_reference_moves(
+        GameKind::Fallout4,
+        test_paths::fo4_data_dir(),
+        &["Fallout4 - Meshes.ba2"],
+        "setdressing\\dufflebag\\dufflebag.nif",
+    );
 }

@@ -225,7 +225,7 @@ fn placements_are_counted_by_what_their_skin_got() {
     place(&mut world, Some(CellSkin::Bound));
     place(&mut world, Some(CellSkin::Fallback(Fallback::UnresolvedBone("X".into()))));
     place(&mut world, Some(CellSkin::Fallback(Fallback::NodeTreeDeclined(Decline::NoRoot))));
-    let [bound, rigid] = coverage_lines(&world);
+    let [bound, rigid, _] = coverage_lines(&world);
     assert!(bound.contains("cell_bound_placements  = 2 "), "{bound}");
     assert!(rigid.contains("= 2  (unresolved-bone 1, node-tree-declined 1, bones-over-ceiling 0)"), "{rigid}");
 }
@@ -312,6 +312,85 @@ fn a_placed_accumulation_root_keeps_its_pose_under_a_clip_that_leaves_its_child_
         let root = spawned.node_entity(1).expect("the accumulation root is spawned");
         assert_eq!(world.get::<Transform>(root).unwrap().translation, expected, "clip keys {keyed_bone}");
     }
+}
+
+/// CSS-ANIM-001 / -002: the placement's player finds the bone entity the spawn made, the skinned
+/// vertices move with it, and a channel that finds nothing is counted by name.
+#[test]
+fn a_placement_player_moves_the_skinned_vertices_and_counts_what_it_cannot_find() {
+    let meshes = [skinned_mesh(&["Bone"], None)];
+    let (graph, _) = decide(&meshes, &[], Ok(Arc::new(tree())), false);
+    let graph = graph.expect("bound");
+
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    world.insert_resource(StringPool::new());
+    world.insert_resource(crate::components::NameIndex::new());
+    world.insert_resource(crate::components::SubtreeCache::new());
+    world.insert_resource(AnimationClipRegistry::new());
+    let root = world.spawn();
+    world.insert(root, Transform::IDENTITY);
+    world.insert(root, GlobalTransform::IDENTITY);
+    let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, Vec3::ZERO, Quat::IDENTITY, 1.0);
+    note_placement(&mut world, root, Some("a.nif"), Some(&CellSkin::Bound));
+    let mesh = world.spawn();
+    assert!(crate::scene::attach_nif_skin_binding(&mut world, mesh, &meshes[0], None, &spawned.by_name(&graph, root)));
+    let binding = (*world.get::<SkinnedMesh>(mesh).expect("bound")).clone();
+    let vertex = |world: &World| {
+        let mut palette = Vec::new();
+        binding.compute_palette_into(&mut palette, |e| world.get::<GlobalTransform>(e).map(|g| g.to_matrix()));
+        palette[0].transform_point3(Vec3::from_array(meshes[0].positions[0]))
+    };
+    let at_rest = vertex(&world);
+
+    let slide = |time: f32, x: f32| TranslationKey {
+        time,
+        value: Vec3::new(x, 5.0, 0.0),
+        forward: Vec3::ZERO,
+        backward: Vec3::ZERO,
+        tbc: None,
+    };
+    let channel = || TransformChannel {
+        translation_keys: vec![slide(0.0, 0.0), slide(1.0, 10.0)],
+        translation_type: KeyType::Linear,
+        rotation_keys: Vec::new(),
+        rotation_type: KeyType::Linear,
+        scale_keys: Vec::new(),
+        scale_type: KeyType::Linear,
+        priority: 0,
+    };
+    let (bone, gone) = {
+        let mut pool = world.resource_mut::<StringPool>();
+        (pool.intern("Bone"), pool.intern("Gone"))
+    };
+    let handle = world.resource_mut::<AnimationClipRegistry>().add(AnimationClip {
+        name: "Idle".into(),
+        duration: 1.0,
+        cycle_type: CycleType::Loop,
+        frequency: 1.0,
+        phase: 0.0,
+        weight: 1.0,
+        accum_root_name: None,
+        channels: [(bone, channel()), (gone, channel())].into_iter().collect(),
+        float_channels: Vec::new(),
+        color_channels: Vec::new(),
+        bool_channels: Vec::new(),
+        texture_flip_channels: Vec::new(),
+        text_keys: Vec::new(),
+        root_yaw: Vec::new(),
+    });
+    super::super::spawn::spawn_placement_player(&mut world, root, handle);
+
+    crate::systems::animation_system(&world, 0.5);
+    byroredux_core::ecs::systems::make_transform_propagation_system()(&world, 0.5);
+    assert!(vertex(&world).distance(at_rest) > 1.0, "{} stayed at {at_rest}", vertex(&world));
+
+    let [_, _, targets] = coverage_lines(&world);
+    assert!(targets.contains("= 2  ") && targets.contains("unresolved 1: gone)"), "{targets}");
+    // The same count for the one placement, found from a bone below its root.
+    let line = placement_line(&world, spawned.node_entity(2).expect("the bone")).expect("in a bound placement");
+    assert!(line.contains("2 transform channels playing, unresolved 1: gone"), "{line}");
+    assert!(placement_line(&world, mesh).is_none(), "an entity outside the placement");
 }
 
 #[test]

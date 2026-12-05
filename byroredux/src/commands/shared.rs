@@ -140,6 +140,12 @@ pub(crate) fn format_skin_dump(world: &World, entity: u32, skin: &SkinnedMesh) -
     } else {
         lines.push("  global_skin_transform: identity".to_string());
     }
+    // CSS-ANIM-001 — what a cell placement's players reach, per placement.
+    if let Some(line) = skin.bones.iter().flatten().find_map(|&bone| {
+        crate::cell_loader::skinned_placement::placement_line(world, bone)
+    }) {
+        lines.push(line);
+    }
     lines.push(String::new());
     lines.push(format!(
         "  {:>4} {:>10} {:<24} {:<11} {:<11} {:<11}",

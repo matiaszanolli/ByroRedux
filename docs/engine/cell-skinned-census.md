@@ -74,6 +74,34 @@ draws within 1e-3 BU of its rigid spawn off the spawned node entities (CSS-REST-
 | Skyrim SE | 132 | 132 | 51 | none |
 | Fallout 4 | 224 | 223 | 136 | `animatronicnukaspacewoman.nif` unresolved-bone `Belly_skin` |
 
+### 2.2 Phase 2 channel and motion results (#7742)
+
+**Channels (CSS-ANIM-001).** Over all 396 bound models, no channel of any clip in the model targets a
+bone, or a bone's ancestor, without an entity. Channels do target other nodes the node tree does not
+spawn, because no skin depends on them (on the Oblivion spectators the finger and toe nodes; particle
+emitter nodes elsewhere). Those have no entity and do not play:
+
+| Game | Oblivion | Fallout 3 | Fallout NV | Skyrim SE | Fallout 4 | Starfield |
+|---|---|---|---|---|---|---|
+| Non-bone targets without an entity | 70 | 23 | 0 | 310 | 1 230 | 0 |
+| Models that have one | 3 | 3 | 0 | 15 | 33 | 0 |
+
+`skin.coverage` counts the same for the resident placements (`cell_channel_targets`), and `skin.dump`
+for one placement.
+
+**Motion (CSS-ANIM-002).** The `*_sequence_reference_moves` real-data tests run each §3 sequence
+reference through the spawn's binding and clip choice and the engine's animation system. A skinned
+vertex moves on all five. `docs/smoke-tests/cell-skinned-statics.sh` checks the same live from the
+bone palette. Two things a live check has to allow for:
+
+- The Fallout 4 duffel bag plays one 1.07 s clamped clip that ends on its rest pose, so it is over
+  before a held frame can be queried. The gate rewinds that placement's own player and slows it.
+- In `dlc05bridge`, some telepad placements hold the last frame of their one-shot `Left` / `Right`
+  sequence (1.63 s) instead of the looping `SpecialIdle` they start with. The others keep looping.
+
+**Graph references (CSS-ANIM-003).** Both rest in their start state. `Trigger01` moves the Skyrim SE
+tentacle trap, and `furnitureIdleFlavor1Slave` moves the Fallout 4 armour workbench.
+
 ## 3. Reference models (CSS-CEN-005)
 
 | Game | Class | Model | Cell | Plays from spawn |
