@@ -69,7 +69,7 @@ impl ExtensionHost {
                     .into());
                 }
             }
-            if !active.contains(&row.principal) {
+            if !self.rebinds(&active, row) {
                 continue;
             }
             let object = u64::try_from(index)
@@ -99,7 +99,7 @@ impl ExtensionHost {
                 .into());
             }
             self.principal_storage.validate_record_bounds(record)?;
-            if active.contains(&record.principal) {
+            if self.restores_storage(&active, record) {
                 active_storage.push(record.clone());
             }
         }
@@ -255,9 +255,7 @@ impl ExtensionHost {
         let mut rebound = Vec::new();
         let mut retained = Vec::new();
         for row in &saved.rows {
-            if !active.contains(&row.principal)
-                || self.state.schema(&row.principal, &row.schema).is_none()
-            {
+            if !self.rebinds(&active, row) {
                 retained.push(row.clone());
                 continue;
             }
@@ -278,12 +276,7 @@ impl ExtensionHost {
         let mut active_storage = Vec::new();
         let mut retained_storage = Vec::new();
         for record in &saved.principal_storage {
-            if active.contains(&record.principal)
-                && self
-                    .principal_storage
-                    .schema_version(&record.principal)
-                    .is_some()
-            {
+            if self.restores_storage(&active, record) {
                 active_storage.push(record.clone());
             } else {
                 retained_storage.push(record.clone());
@@ -326,6 +319,20 @@ impl ExtensionHost {
         self.legacy_mod_event_builders = active_mod_event_builders;
         self.discard_outgoing_session_queues();
         Ok(generation)
+    }
+
+    /// Whether a saved row is rebound into the live store: its principal is installed and still declares its schema.
+    /// Any other row is retained, written back unchanged by the next save (a package that was removed, or updated to
+    /// drop that schema, as the design's "missing packages remain opaque" says). A schema that is still declared with
+    /// another version is not retained: `replace_rows` refuses it. Preflight and restore ask this one question, so a
+    /// load cannot pass the first and fail the second (#7652).
+    fn rebinds(&self, active: &BTreeSet<PrincipalId>, row: &PersistedComponentRow) -> bool {
+        active.contains(&row.principal) && self.state.schema(&row.principal, &row.schema).is_some()
+    }
+
+    /// The storage counterpart of [`Self::rebinds`]: the principal is installed and still declares a storage schema.
+    fn restores_storage(&self, active: &BTreeSet<PrincipalId>, record: &PersistedPrincipalStorage) -> bool {
+        active.contains(&record.principal) && self.principal_storage.schema_version(&record.principal).is_some()
     }
 
     /// A restore replaces the world every queued entry was published against, and it is the one point a session's

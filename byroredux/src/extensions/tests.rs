@@ -4975,6 +4975,41 @@ fn schema_mismatch_is_rejected_before_world_replacement() {
     assert!(error.to_string().contains("saved state requires 1"));
 }
 
+/// #7652 — a package update that drops a component schema loads an older save, as uninstalling the package does: the
+/// rows of the schema it no longer declares stay opaque and are written back unchanged. A schema it still declares at
+/// another version is refused (`schema_mismatch_is_rejected_before_world_replacement`).
+#[test]
+fn a_package_update_that_drops_a_schema_keeps_its_rows_from_an_older_save() {
+    let source_slot = ExtensionHostSlot::from_host(host_with_package("org.example.schema"));
+    let source_host = source_slot.host().unwrap();
+    let (source, entity) = world_with_form_and_host(source_slot, form_pair_for_test());
+    source_host.lock().unwrap().dispatch_activations([RawActivation {
+        subject: entity,
+        subject_form: Some(form_ref(form_pair_for_test())),
+        activator: None,
+        activator_form: None,
+    }]);
+    let mut snapshot = empty_snapshot();
+    assert_eq!(capture_extension_state(&source, &mut snapshot).unwrap(), 1);
+
+    let mut updated = manifest("org.example.schema");
+    updated.component_schemas.clear();
+    let target_slot = ExtensionHostSlot::from_host(host_with_manifest(updated));
+    let target_host = target_slot.host().unwrap();
+    let (target, _) = world_with_form_and_host(target_slot, form_pair_for_test());
+    preflight_extension_state(&target, &snapshot).expect("the load is not refused");
+    restore_extension_state(&target, &snapshot).unwrap();
+    assert_eq!(target_host.lock().unwrap().retained_rows.len(), 1, "the row is kept, not bound or dropped");
+
+    let mut resaved = empty_snapshot();
+    capture_extension_state(&target, &mut resaved).unwrap();
+    assert_eq!(
+        resaved.resources[EXTENSION_STATE_RESOURCE]["rows"],
+        snapshot.resources[EXTENSION_STATE_RESOURCE]["rows"],
+        "written back unchanged"
+    );
+}
+
 #[test]
 fn unsupported_extension_state_format_fails_preflight() {
     let slot = ExtensionHostSlot::initialize_default();
