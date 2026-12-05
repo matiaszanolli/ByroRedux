@@ -1381,3 +1381,93 @@ fn merge_from_flags_the_stale_precombine_in_every_cell_kind() {
     assert!(master.exterior_cells["world"][&(1, 2)].precombine_stale);
     assert!(master.worldspace_persistent_cells["world"].precombine_stale);
 }
+
+/// #7731 — a placement moved to, or deleted from under, another cell leaves the old bake drawing it,
+/// whether the plugin leaves the baked cell alone or overrides it with the copied `XCRI`.
+#[test]
+fn an_absorbed_reference_that_leaves_its_cell_makes_the_precombine_stale() {
+    let elsewhere = |refs: Vec<PlacedRef>, deleted: Vec<u32>| {
+        let mut cell = cell_with_refs("Elsewhere", refs);
+        cell.form_id = 0x0100_0900;
+        cell.deleted_refs = deleted;
+        cell
+    };
+    for (what, moved, deleted) in [("a move", Some(0x200), vec![]), ("a deletion", None, vec![0x201])] {
+        for override_baked_cell in [false, true] {
+            let mut master = EsmCellIndex::default();
+            master.cells.insert("baked".into(), baked_cell());
+            let mut patch = EsmCellIndex::default();
+            let refs = moved.map(|form| placed(form, 0xAA)).into_iter().collect();
+            patch.cells.insert("elsewhere".into(), elsewhere(refs, deleted.clone()));
+            if override_baked_cell {
+                patch.cells.insert("baked".into(), override_copying_the_bake(vec![], vec![]));
+            }
+            master.merge_from(patch);
+            assert!(
+                master.cells["baked"].precombine_stale,
+                "{what}, baked cell overridden: {override_baked_cell}"
+            );
+        }
+    }
+}
+
+/// #7731 — only an absorbed placement counts, and a plugin that re-bakes the cell it took one from
+/// ends the staleness in the same fold.
+#[test]
+fn a_departed_reference_the_bake_does_not_hold_keeps_the_precombine() {
+    let elsewhere = |form: u32| {
+        let mut cell = cell_with_refs("Elsewhere", vec![placed(form, 0xAA)]);
+        cell.form_id = 0x0100_0900;
+        cell
+    };
+    let master = || {
+        let mut master = EsmCellIndex::default();
+        master.cells.insert("baked".into(), baked_cell());
+        master
+    };
+
+    // The door moves away: it was never baked.
+    let mut door = EsmCellIndex::default();
+    door.cells.insert("elsewhere".into(), elsewhere(0x300));
+    let mut merged = master();
+    merged.merge_from(door);
+    assert!(!merged.cells["baked"].precombine_stale);
+
+    // An absorbed placement moves away and the same plugin re-bakes the cell it left.
+    let mut rebake = EsmCellIndex::default();
+    rebake.cells.insert("elsewhere".into(), elsewhere(0x200));
+    let mut rebaked = cell_with_refs("Baked", vec![]);
+    rebaked.precombined_mesh_hashes = vec![0xB2];
+    rebaked.absorbed_ref_bakes = vec![(0x201, 0xB2)];
+    rebake.cells.insert("baked".into(), rebaked);
+    let mut merged = master();
+    merged.merge_from(rebake);
+    assert!(!merged.cells["baked"].precombine_stale);
+    assert_eq!(merged.cells["baked"].active_precombined_mesh_hashes(), &[0xB2]);
+}
+
+/// #7731 — a bake also absorbs placements that live in the worldspace persistent cell. The cell that
+/// loses one from its list is then not the cell whose bake still draws it.
+#[test]
+fn a_departed_persistent_reference_makes_the_absorbing_cells_precombine_stale() {
+    let mut master = EsmCellIndex::default();
+    let mut grid = cell_with_refs("Grid", vec![]);
+    grid.is_interior = false;
+    grid.grid = Some((1, 2));
+    grid.precombined_mesh_hashes = vec![0xB1];
+    grid.absorbed_ref_bakes = vec![(0x500, 0xB1)];
+    master.exterior_cells.entry("world".into()).or_default().insert((1, 2), grid);
+    let mut persistent = cell_with_refs("", vec![placed(0x500, 0xAA)]);
+    persistent.form_id = 0x0001_0002;
+    persistent.is_interior = false;
+    master.worldspace_persistent_cells.insert("world".into(), persistent);
+
+    let mut patch = EsmCellIndex::default();
+    let mut elsewhere = cell_with_refs("Elsewhere", vec![placed(0x500, 0xAA)]);
+    elsewhere.form_id = 0x0100_0900;
+    patch.cells.insert("elsewhere".into(), elsewhere);
+    master.merge_from(patch);
+
+    assert!(master.worldspace_persistent_cells["world"].references.is_empty(), "the placement moved");
+    assert!(master.exterior_cells["world"][&(1, 2)].precombine_stale);
+}

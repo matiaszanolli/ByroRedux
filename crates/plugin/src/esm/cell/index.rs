@@ -319,6 +319,9 @@ fn merge_placed_references(base: &[PlacedRef], over: &mut Vec<PlacedRef>, delete
 /// copied-forward list with a moved absorbed reference counts as stale even when the move is
 /// invisible.
 ///
+/// A placement an override moves to another cell, or deletes from under one, leaves its old cell
+/// with no override record to look at; [`EsmCellIndex::merge_from`] marks that case (#7731).
+///
 /// Must run before [`merge_cell_references`] drains `over.references`.
 fn precombine_stale_after(base: &CellData, over: &CellData) -> bool {
     if base.precombined_mesh_hashes != over.precombined_mesh_hashes
@@ -1005,6 +1008,8 @@ impl EsmCellIndex {
             }
         }
         if !tombstones.is_empty() || !authored_ids.is_empty() {
+            // Every placement this plugin deletes, or takes out of the cell that listed it.
+            let mut departed = tombstones.clone();
             for cell in self
                 .cells
                 .values_mut()
@@ -1017,11 +1022,35 @@ impl EsmCellIndex {
             {
                 let cell_id = cell.form_id;
                 cell.references.retain(|r| {
-                    r.form_id == 0
+                    let keep = r.form_id == 0
                         || (!tombstones.contains(&r.form_id)
                             && (!authored_ids.contains(&r.form_id)
-                                || authored_in.contains(&(r.form_id, cell_id))))
+                                || authored_in.contains(&(r.form_id, cell_id))));
+                    if !keep {
+                        departed.insert(r.form_id);
+                    }
+                    keep
                 });
+            }
+            // LMC-REC-012 (#7731) — a departed placement is still in the bake that absorbed it,
+            // whether or not `other` overrides that cell. The bake's own list decides, not the cell
+            // the placement was removed from: a bake also absorbs placements that live in the
+            // worldspace persistent cell. Marked on the base copy, so a re-bake by `other` clears
+            // it in `precombine_stale_after`.
+            if !departed.is_empty() {
+                for cell in self
+                    .cells
+                    .values_mut()
+                    .chain(self.worldspace_persistent_cells.values_mut())
+                    .chain(
+                        self.exterior_cells
+                            .values_mut()
+                            .flat_map(|g| g.values_mut()),
+                    )
+                {
+                    cell.precombine_stale = cell.precombine_stale
+                        || cell.absorbed_ref_bakes.iter().any(|(form, _)| departed.contains(form));
+                }
             }
         }
 

@@ -216,7 +216,8 @@ pub struct CellData {
     pub deleted_refs: Vec<u32>,
     /// A later plugin changed or deleted a placement the cell's precombine absorbed, and did not
     /// re-bake (LMC-REC-012, #7615). The bake still shows the old placement, so the cell must render
-    /// from its placed references. Set only by `merge_cell_override`; read it through
+    /// from its placed references. Set only by the plugin fold (`merge_cell_override`, and
+    /// `EsmCellIndex::merge_from` for a placement that left the cell); read it through
     /// [`Self::active_precombined_mesh_hashes`] and [`Self::active_absorbed_ref_bakes`] so no
     /// consumer can draw a stale bake. The raw `precombined_mesh_hashes` / `absorbed_ref_bakes`
     /// stay as the winning CELL record carried them: a plugin that re-bakes replaces them, and a
