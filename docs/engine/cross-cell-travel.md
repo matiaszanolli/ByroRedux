@@ -218,16 +218,20 @@ covered by the same rule.
 
 `cargo run --release -p byroredux-plugin --example inspect -- cross-space-census <game> <ESM>`
 (the census is an `inspect` subcommand, not the separate example #6851 named:
-#5856 folds one-off probes into `inspect`). Shipped masters, 2026-11-13:
+#5856 folds one-off probes into `inspect`). Shipped masters, 2026-11-13. An
+actor's packages are its `PKID` list with the `DPLT` default list beneath it,
+as spawn installs them (#7734, 2026-12-05): that raised only *actors with
+packages* for Skyrim, Fallout 4 and Starfield, because no shipped default list
+adds a pair.
 
 | game | actors with packages | pairs (ref destination) | destination not placed | cross-space | persistent actor | 1 hop | 2 hops | 3+ hops | unreachable |
 |---|---|---|---|---|---|---|---|---|---|
 | fnv | 5987 | 3775 | 116 (116 player) | 1008 | 986 | 546 | 290 | 77 | 95 |
 | fo3 | 5265 | 2813 | 17 (17 player) | 1199 | 1191 | 737 | 219 | 213 | 30 |
 | oblivion | 3361 | 5247 | 9 (9 player) | 2880 | 2876 | 1530 | 835 | 473 | 42 |
-| skyrim | 4717 | 1622 | 57 (57 player) | 849 | 509 | 553 | 200 | 94 | 2 |
-| fo4 | 1420 | 426 | 9 (9 player) | 102 | 24 | 62 | 32 | 8 | 0 |
-| starfield | 2979 | 427 | 0 (0 player) | 70 | 7 | 33 | 9 | 1 | 27 |
+| skyrim | 10327 | 1622 | 57 (57 player) | 849 | 509 | 553 | 200 | 94 | 2 |
+| fo4 | 6752 | 426 | 9 (9 player) | 102 | 24 | 62 | 32 | 8 | 0 |
+| starfield | 7650 | 427 | 0 (0 player) | 70 | 7 | 33 | 9 | 1 | 27 |
 
 Multi-hop share (2+ hops ÷ cross-space): FNV 36%, FO3 36%, Oblivion 45%,
 Skyrim 35%, FO4 39%, Starfield 14%. Non-persistent actors are **Unroutable**

@@ -379,7 +379,7 @@ fn game_kind(name: &str) -> anyhow::Result<byroredux_plugin::esm::reader::GameKi
 
 /// `cross-space-census <game> <ESM> [<actor REFR hex> <PACK hex>]` — the cross-cell actor travel
 /// Phase 0 census (#6851, `docs/prd/cross-cell-actor-travel.md` §8). For every placed actor (a
-/// reference whose base is an `NPC_` / `CREA`) it walks the template-resolved `PKID` list and keeps
+/// reference whose base is an `NPC_` / `CREA`) it walks the template-resolved package candidates (`PKID`, then `DPLT`) and keeps
 /// each package whose location names a reference ([`PackRecord::location_reference`]): one (actor,
 /// package) pair. A pair is **cross-space** when the destination's space is not the actor's home
 /// space; its hop count is the fewest load doors between the two in the engine's own routing graph
@@ -387,9 +387,9 @@ fn game_kind(name: &str) -> anyhow::Result<byroredux_plugin::esm::reader::GameKi
 /// the routes the engine takes. Prints the Markdown table row, ten cross-space pairs spread over the
 /// form-sorted list (`SHOW_ALL=1`: all), and the pinned pair when one is given.
 fn cross_space_census(args: &[String]) -> anyhow::Result<()> {
-    use byroredux_plugin::equip::resolve_inherited_ai_packages;
+    use byroredux_plugin::equip::ResolvedNpc;
     use byroredux_plugin::esm::cell::{SpaceGraph, SpaceKey};
-    use byroredux_plugin::esm::records::{effective_actor_level, PackRecord};
+    use byroredux_plugin::esm::records::PackRecord;
     use std::collections::HashSet;
     let (Some(game), Some(esm)) = (args.first(), args.get(1)) else {
         anyhow::bail!("usage: cross-space-census <game> <ESM> [<actor REFR hex> <PACK hex>]");
@@ -429,7 +429,8 @@ fn cross_space_census(args: &[String]) -> anyhow::Result<()> {
         let Some(npc) = index.npcs.get(&r.base_form_id).or_else(|| index.creatures.get(&r.base_form_id)) else {
             continue;
         };
-        let packages = &resolve_inherited_ai_packages(npc, effective_actor_level(npc), &index).ai_packages;
+        // The packages spawn installs from, `DPLT` default list included (#7734).
+        let packages = &ResolvedNpc::resolve(npc, &index).package_candidates(&index);
         actors_with_packages += usize::from(!packages.is_empty());
         let Some(home) = cells.space_of_refr(r.form_id) else { continue };
         let mut counted = HashSet::new();

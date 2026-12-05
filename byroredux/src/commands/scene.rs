@@ -964,6 +964,22 @@ fn actor_where_census(world: &World, index: &byroredux_plugin::esm::records::Esm
     CommandOutput::lines(lines)
 }
 
+/// Where `xct.sweep` sends a placed actor: the first reference outside `home`
+/// that one of its packages names. The packages are the ones spawn installs
+/// from, the `DPLT` default list beneath the `PKID` stack included (#7734).
+fn cross_space_target(
+    index: &byroredux_plugin::esm::records::EsmIndex,
+    npc: &byroredux_plugin::esm::records::NpcRecord,
+    home: &byroredux_plugin::esm::cell::SpaceKey,
+) -> Option<u32> {
+    byroredux_plugin::equip::ResolvedNpc::resolve(npc, index)
+        .package_candidates(index)
+        .iter()
+        .filter_map(|package| index.packages.get(package))
+        .filter_map(|package| package.location_reference())
+        .find(|target| index.cells.space_of_refr(*target).is_some_and(|there| there != *home))
+}
+
 /// PRD scenario 4 (#6854) — `xct.sweep [limit]`: start, offscreen, the first
 /// cross-space package of every placed actor that has one (the §8 census
 /// population, at most `limit` actors), from where the actor stands, at the
@@ -980,8 +996,6 @@ impl ConsoleCommand for XctSweepCommand {
         "Send every unloaded actor with a cross-space package on its way, offscreen (usage: xct.sweep [limit])"
     }
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
-        use byroredux_plugin::equip::resolve_inherited_ai_packages;
-        use byroredux_plugin::esm::records::effective_actor_level;
         use crate::cell_loader::relocated;
         let limit = args.trim().parse::<usize>().unwrap_or(usize::MAX);
         let Some(index) = world
@@ -1012,13 +1026,7 @@ impl ConsoleCommand for XctSweepCommand {
                 continue;
             };
             let Some(home) = cells.space_of_refr(placed.form_id) else { continue };
-            let packages = &resolve_inherited_ai_packages(npc, effective_actor_level(npc), &index).ai_packages;
-            let Some(target) = packages
-                .iter()
-                .filter_map(|package| index.packages.get(package))
-                .filter_map(|package| package.location_reference())
-                .find(|target| cells.space_of_refr(*target).is_some_and(|there| there != home))
-            else {
+            let Some(target) = cross_space_target(&index, npc, &home) else {
                 continue;
             };
             if relocated::has_live_entity(world, placed.form_id) {
@@ -1758,6 +1766,56 @@ fn pbr_source_line(
         Some(PbrSource::Map | PbrSource::Absent) | None => {
             format!("  {property}: absent (scalar {scalar:.4})")
         }
+    }
+}
+
+#[cfg(test)]
+mod xct_sweep_tests {
+    use super::cross_space_target;
+    use byroredux_plugin::esm::cell::{CellData, PlacedRef, SpaceKey};
+    use byroredux_plugin::esm::records::{
+        EsmIndex, FlstRecord, NpcRecord, PackLocation, PackLocationTarget, PackRecord,
+    };
+
+    /// #7734 — an actor whose only package comes from its `DPLT` default list
+    /// is swept like one that lists it in `PKID`.
+    #[test]
+    fn a_default_list_package_gives_the_sweep_its_target() {
+        const TARGET: u32 = 0x40;
+        const PACK: u32 = 0x50;
+        const LIST: u32 = 0x60;
+        let mut index = EsmIndex::default();
+        index.cells.cells.insert(
+            "away".into(),
+            CellData {
+                editor_id: "Away".into(),
+                references: vec![PlacedRef::at(TARGET, 0x32, [0.0; 3], [0.0; 3])],
+                ..Default::default()
+            },
+        );
+        index.packages.insert(
+            PACK,
+            PackRecord {
+                form_id: PACK,
+                location: Some(PackLocation {
+                    location_type: 0,
+                    target: PackLocationTarget::NearReference(TARGET),
+                    radius: 0,
+                }),
+                ..Default::default()
+            },
+        );
+        index.form_lists.insert(
+            LIST,
+            FlstRecord { form_id: LIST, entries: vec![PACK], ..Default::default() },
+        );
+        let npc = NpcRecord { form_id: 0x70, default_package_list: Some(LIST), ..Default::default() };
+
+        let home = SpaceKey::Interior("home".into());
+        assert_eq!(cross_space_target(&index, &npc, &home), Some(TARGET));
+        // A destination in the actor's own space is not a crossing.
+        let there = SpaceKey::Interior("away".into());
+        assert_eq!(cross_space_target(&index, &npc, &there), None);
     }
 }
 
