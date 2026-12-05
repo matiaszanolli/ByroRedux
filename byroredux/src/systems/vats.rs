@@ -1219,6 +1219,7 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
     if crate::systems::vats_anim::pending_attack_clip(world).is_some() {
         return;
     }
+    skip_attacks_on_downed_targets(world);
     let step = {
         let Some(mut vats) = world.try_resource_mut::<VatsState>() else {
             return;
@@ -1274,6 +1275,49 @@ pub(crate) fn vats_playback_system(world: &World, _dt: f32) {
             }
         }
     }
+}
+
+/// Whether a queued attack's target can no longer be shot: it died earlier in the sequence, or left the world
+/// (an actor that is loaded always carries its vitals).
+fn target_is_downed(world: &World, target: EntityId) -> bool {
+    world.has::<Dead>(target) || world.get::<ActorVitals>(target).is_none()
+}
+
+/// #7727 - an attack still queued on a target that is already dead is dropped when its turn comes: it rolls no
+/// hit, plays no animation or camera and takes no playback time, and its AP is given back. Attacks on targets
+/// that are still up play on. Engine rule, chosen by the project owner: no source consulted says what the
+/// original game does (`docs/engine/vats.md`).
+fn skip_attacks_on_downed_targets(world: &World) {
+    let mut refund = 0.0f32;
+    let mut skipped = 0u32;
+    loop {
+        let next = world
+            .try_resource::<VatsState>()
+            .filter(|vats| vats.mode == VatsMode::Playback)
+            .and_then(|vats| vats.playback.as_ref()?.attacks.get(vats.playback.as_ref()?.next).cloned());
+        let Some(attack) = next else { break };
+        if !target_is_downed(world, attack.entity) {
+            break;
+        }
+        refund += attack.ap_cost.max(0.0);
+        skipped += 1;
+        if let Some(mut vats) = world.try_resource_mut::<VatsState>()
+            && let Some(playback) = vats.playback.as_mut()
+        {
+            // The slot of the attack before it is untouched: the next living attack still waits it out.
+            playback.next += 1;
+        }
+    }
+    if skipped == 0 {
+        return;
+    }
+    if let (Some(player), Some((ap_avif, _))) = (PlayerEntity::get(world), player_ap(world))
+        && let Some(mut avs_q) = world.query_mut::<ActorValues>()
+        && let Some(avs) = avs_q.get_mut(player)
+    {
+        avs.restore(ap_avif, refund);
+    }
+    log::info!("VATS: {skipped} queued attack(s) on a downed target dropped, {refund} action points refunded");
 }
 
 /// Pick the camera of the attack that landed this frame (VATS-PLAY-004), after the damage funnel has resolved its
@@ -1992,6 +2036,63 @@ mod scan_tests {
             assert_eq!(picked(&mut world, vec![test(function, ComparisonOp::Ge, room - 1.0)]), Some(0x601), "{function}");
             assert_eq!(picked(&mut world, vec![test(function, ComparisonOp::Ge, room + 1.0)]), Some(0x602), "{function}");
         }
+    }
+
+    /// #7727 - shots still queued on a target that died are dropped, with their AP given back, and the sequence goes on
+    /// with the targets still up: no roll, no landing, no camera, no extra playback time for the dropped ones.
+    #[test]
+    fn attacks_queued_on_a_dead_target_are_dropped_and_refunded() {
+        use byroredux_scripting::vats_context::VatsActionContext;
+        let (mut world, npc) = scan_world();
+        install_camera_paths(&mut world);
+        world.insert_resource(VatsActionContext::default());
+        // A second target, standing next to the first.
+        let other = world.spawn();
+        world.insert(other, GlobalTransform { translation: Vec3::new(40.0, 0.0, -512.0), rotation: Default::default(), scale: 1.0 });
+        world.insert(other, ActorVitals { health: 0 });
+        vats_scan(&world);
+        let mut sure = torso(&world, npc);
+        sure.hit_chance = 100.0;
+        let mut elsewhere = sure.clone();
+        elsewhere.entity = other;
+        seed_ap(&world, 100.0);
+        {
+            let mut vats = world.resource_mut::<VatsState>();
+            // Two on the first target, one on the second, then one more on the first.
+            vats.queue = vec![sure.clone(), sure.clone(), elsewhere.clone(), sure.clone()];
+            vats.ap_reserved = 4.0 * sure.ap_cost;
+        }
+        assert!(vats_confirm(&world));
+        let charged = ap(&world);
+        world.insert_resource(VatsClock(0.0));
+
+        land(&world);
+        assert_eq!(world.resource::<VatsState>().playback.as_ref().unwrap().next, 1);
+        // The first target dies to that landing.
+        world.remove::<byroredux_scripting::HitEvent>(npc);
+        world.query_mut::<Dead>().unwrap().insert(npc, Dead);
+
+        // Its second and fourth attacks are dropped; the one on the living target lands.
+        let rolls = world.resource::<VatsState>().roll_state;
+        land(&world);
+        {
+            let vats = world.resource::<VatsState>();
+            let playback = vats.playback.as_ref().unwrap();
+            assert_eq!(playback.next, 3, "the dropped attack was passed over and the next one landed");
+            assert_ne!(vats.roll_state, rolls, "one roll: the living target's attack");
+        }
+        assert!(world.get::<byroredux_scripting::HitEvent>(npc).is_none(), "the corpse is not struck");
+        assert!(world.get::<byroredux_scripting::HitEvent>(other).is_some());
+        assert!((ap(&world) - (charged + sure.ap_cost)).abs() < 1e-3, "one dropped attack so far: {}", ap(&world));
+        world.remove::<byroredux_scripting::HitEvent>(other);
+        world.remove::<byroredux_scripting::HitShots>(other);
+        world.remove::<byroredux_scripting::HitParts>(other);
+
+        // The last attack is also on the corpse: it is dropped and the sequence ends.
+        let (landings, _) = play_out(&mut world, npc, 0.0);
+        assert!(landings.is_empty());
+        assert_eq!(world.resource::<VatsState>().mode, VatsMode::None);
+        assert!((ap(&world) - (charged + 2.0 * sure.ap_cost)).abs() < 1e-3, "both dropped attacks refunded: {}", ap(&world));
     }
 
     /// VATS-PERK-002 - *Is Fatal* is the damage funnel's outcome: the same two attacks on one target take the

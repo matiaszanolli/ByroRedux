@@ -123,6 +123,11 @@ each:
 - A level can author several sibling chains with no predecessor
   (`FalloutNV.esm`'s top level has three, and three nested levels have two).
   The chain with the lowest head form id is walked first.
+- An attack still queued on a target that is already dead is dropped when its
+  turn comes (#7727): it rolls no hit and plays no animation or camera, it takes
+  no playback time and its AP is given back. Attacks on targets still up play
+  on, and the sequence ends after the last one. A target that has left the world
+  counts as dead. No source consulted says what the original game does.
 - A path's `GetDistance` with no reference (every FO3 / FNV one) is the distance
   to the VATS target.
 - The area checks cast one level ray from the target's centre along each side of

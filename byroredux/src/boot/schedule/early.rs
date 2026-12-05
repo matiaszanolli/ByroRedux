@@ -195,6 +195,9 @@ pub(super) fn register_early_systems(scheduler: &mut Scheduler) {
             // conditions read against it.
             .writes_resource::<byroredux_scripting::vats_context::VatsActionContext>()
             .reads::<GlobalTransform>()
+            // #7727 — a downed target's queued attacks are dropped and their AP given back.
+            .reads::<byroredux_core::ecs::components::ActorVitals>()
+            .writes::<byroredux_core::ecs::components::ActorValues>()
             // #7725 — the area checks: the target's centre bone, and the rays around it.
             .reads::<crate::components::AnimationTarget>()
             .reads_resource::<byroredux_core::string::StringPool>()
