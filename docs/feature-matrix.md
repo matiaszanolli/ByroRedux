@@ -360,7 +360,7 @@ The engine stands in for what extender patches did, and does not load the patche
 | Headless preflight | ✓ | `--preflight` (and `--preflight-json`) classifies a mod's files, plugin-named INI keys and extender calls against the mechanism catalog |
 | Load-order rules | ✓ | Melee reach and the skill-rank curve read the load order's GMSTs (#7335) |
 | Saves across a changed load order | ✓ | A save records its profile; saved FormIDs are (plugin, object) identities; a live load reloads the session's own plugins and reports removed, added and reordered mods; a save made in a removed plugin's cell loads (Oblivion's safe cell, else the session's location) |
-| Fold conformance | ✓ | `scripts/lmc-conformance.py` and `lmc-fold-conformance.sh` measure the fold against a raw-record oracle |
+| Fold conformance | ✓ | `docs/smoke-tests/lmc-fold-conformance.sh` diffs the production fold against `scripts/lmc-fold-oracle.py`, which reads the plugins raw; record types the parser does not walk are listed, not checked |
 | MCM host | ◐ | `McmHost` feeds the native Mod Configuration page for SkyUI config scripts, MCM Helper and Fallout 4 MCM. See the Scripting row for coverage. |
 | Script-extender layer against real mods | ◐ | See the Scripting row and the gap below |
 
