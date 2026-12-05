@@ -205,8 +205,8 @@ script and asserting identical `Recognized` output (byte-for-byte component
 equality — the pattern `quest_advance` tests already use).
 
 Format references are well-documented (see References); **no opcode
-semantics are guessed** — they come from the UESP PEX spec + the Champollion
-reference decompiler.
+semantics are guessed** — they come from the UESP PEX spec and the game files
+([clean-room-pex.md](../clean-room-pex.md)).
 
 ### C. Obscript via `SCTX` — NEW (heavy lift #2, pre-Papyrus games)
 
@@ -363,7 +363,7 @@ recognizer family. `SCDA` disassembly deferred (filed).
 **Phase 1**
 - [x] `.pex` container + tables decode to a partial `Script` (`crates/pex`)
 - [x] a real compiled vanilla script attaches via name+property classification (`pex_recognize_e2e`, DA10)
-- [x] decode rejects malformed `.pex` (bad magic / version / truncation) cleanly (`crates/pex/src/reader.rs` tests)
+- [x] decode rejects malformed `.pex` (bad magic / version / truncation) cleanly (`crates/pex/src/reader_tests.rs`)
 
 **Phase 2**
 - [x] Papyrus-Assembly opcodes decode; jump graph lifts to If/ElseIf/While (26,640 / 26,641 corpus scripts)
@@ -499,7 +499,6 @@ Always confirm milestone state against [ROADMAP.md](../../ROADMAP.md).
 External — Papyrus language + compiled format (**no opcode/format guessing**):
 - [PEX File Format](https://en.uesp.net/wiki/Skyrim_Mod:Compiled_Script_File_Format) (UESP — `.pex` container + table layout)
 - [Papyrus Assembly](https://en.uesp.net/wiki/Skyrim_Mod:Papyrus_Assembly) (UESP — `.pas` opcode reference)
-- [Champollion](https://github.com/Orvid/Champollion) (reference `.pex` → `.psc` decompiler impl)
 - [Papyrus Category](https://falloutck.uesp.net/wiki/Category:Papyrus) · [Events Reference](https://falloutck.uesp.net/wiki/Events_Reference) · [Function Reference](https://falloutck.uesp.net/wiki/Function_Reference)
 - [Script File Structure](https://falloutck.uesp.net/wiki/Script_File_Structure) (`.psc` grammar)
 

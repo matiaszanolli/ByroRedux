@@ -333,7 +333,7 @@ fn lowers_bound_local_then_set_stage() {
 }
 
 /// The shape the `.pex` decompiler emits for a locals-table fragment:
-/// a bare declaration, then the Champollion autocast as an assignment.
+/// a bare declaration, then the decompiler's autocast as an assignment.
 /// Both locals are declared, so the fragment lowers (#5638 only refuses
 /// assignment to a name nothing declared).
 #[test]
@@ -1418,7 +1418,7 @@ fn lower_first_info_fragment(src: &str) -> Option<Vec<Effect>> {
     )
 }
 
-/// M47.2 — an INFO fragment's `akSpeakerRef`, and the Champollion
+/// M47.2 — an INFO fragment's `akSpeakerRef`, and the decompiler's
 /// `akSpeaker = akSpeakerRef as Actor` local, are the line's speaker.
 #[test]
 fn info_fragments_lower_the_speaker() {
@@ -3944,7 +3944,7 @@ fn lowers_get_stage_done_conditional() {
     );
 }
 
-/// #5631: `Return` is Champollion's terminator only as the body's final
+/// #5631: `Return` is the decompiler's terminator only as the body's final
 /// statement. An early one is control flow — lowering it as nothing
 /// applied the rest of the body unconditionally.
 #[test]

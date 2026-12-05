@@ -501,7 +501,7 @@ pub(super) fn lower_statements(
                     effects.push(set);
                 }
             }
-            // `Return` with no value is Champollion's fragment terminator —
+            // `Return` with no value is the decompiler's fragment terminator —
             // and only as the body's final statement. Anywhere else (an
             // early `Return` inside an `If`, or before more statements) it
             // is control flow: lowering it as nothing would run the rest

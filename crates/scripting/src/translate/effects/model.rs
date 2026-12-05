@@ -972,7 +972,7 @@ pub enum ActorRef {
     Object(ObjectRef),
     /// M47.2 — the speaker of the dialogue line whose `TIF` fragment this is
     /// (`akSpeakerRef`, and the `akSpeaker = akSpeakerRef as Actor` local
-    /// Champollion emits). Only INFO fragments lower it, and never alongside
+    /// the decompiler emits). Only INFO fragments lower it, and never alongside
     /// a latent tail, so it is always resolved from the live dialogue call.
     Speaker,
 }

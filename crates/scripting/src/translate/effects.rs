@@ -27,7 +27,7 @@
 //!
 //! ## Local binding
 //!
-//! Champollion emits `Quest k = GetOwningQuest()` / `Quest k = MyQuestProp`
+//! The decompiler emits `Quest k = GetOwningQuest()` / `Quest k = MyQuestProp`
 //! then `k.SetStage(..)`. [`lower_fragment`] tracks those binding
 //! assignments in a small local environment so a later effect on `k`
 //! resolves to the right [`QuestRef`]. A binding to anything it can't

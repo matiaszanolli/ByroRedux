@@ -65,7 +65,7 @@ Bars are eyeballed weight, not a computed metric — read the rows, not the bars
 | `[x]` | `.kf` / `.kfm` animation containers | Gamebryo 1.2.0.0 → 2.2.0.0 | 8 controller types, TBC + Hermite + B-spline decompression |
 | `[x]` | `.bgsm` / `.bgem` materials | FO4 | Dedicated `byroredux-bgsm` crate |
 | `[x]` | Starfield `materialsbeta.cdb` | Starfield | `byroredux-sfmaterial` crate |
-| `[x]` | `.pex` compiled Papyrus | Skyrim+ | Champollion port; 26 640/26 641 of corpus, zero panics |
+| `[x]` | `.pex` compiled Papyrus | Skyrim+ | Own reader; all 52 128 scripts of the test corpus (Skyrim SE/LE, FO4 with DLC and mods, FO76, Starfield) parse, zero panics |
 | `[~]` | `.psc` Papyrus source | Skyrim+ | Lexer + Pratt parser + full AST; no compiler back-end |
 | `[~]` | FO4 `.csg` precombined geometry | FO4 | Format cracked from first principles; `_precomb.nif` collision + `.uvd` occlusion still open |
 | `[~]` | `.spt` SpeedTree | Oblivion/FO3/FNV/Skyrim | TLV walker + placeholder billboard fallback; no real tree geometry |
@@ -230,7 +230,7 @@ Bars are eyeballed weight, not a computed metric — read the rows, not the bars
 |:-:|---------|-------------------|-------|
 | `[x]` | **ECS-native scripting model** | Papyrus stack VM 🔺 | No VM, no fibres, no suspendable frames — validated by the R5 prototype |
 | `[x]` | Papyrus `.psc` parser | — | Lexer + Pratt + full AST |
-| `[x]` | `.pex` decompiler | — | Champollion port, 99.996 % of shipping corpus |
+| `[x]` | `.pex` decompiler | — | All 52 128 scripts of the test corpus decompile ([clean-room rewrite](clean-room-pex.md)) |
 | `[x]` | Event-hook dispatcher | Papyrus events | Marker components: `OnActivate`, `OnHit`, `OnTriggerEnter`, `OnCellLoad`, … |
 | `[x]` | **CTDA condition evaluator** | ~300 condition functions | OR-precedence quirk reproduced exactly (`A AND (B OR C) AND D`) |
 | `[x]` | Script timers | `Utility.Wait` / `RegisterForSingleUpdate` / FO4 `StartTimer` | `Utility.Wait` rides the fragment continuation queue; updates and timers ride the saved `ScriptUpdates` registry (the `ScriptTimer` component pair is dormant, #5608) |
