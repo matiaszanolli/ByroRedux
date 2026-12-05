@@ -120,7 +120,7 @@ mod command_queue_tests;
 #[cfg(test)]
 mod consumable_tests;
 #[cfg(test)]
-mod live_reload_tests;
+pub(crate) mod live_reload_tests;
 #[cfg(test)]
 mod registry_completeness_tests;
 #[cfg(test)]

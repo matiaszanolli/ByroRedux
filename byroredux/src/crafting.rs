@@ -924,15 +924,20 @@ mod tests {
     /// A world holding `index`'s catalog and an empty-handed player.
     fn crafting_world(index: &EsmIndex) -> (World, EntityId) {
         let mut world = World::new();
-        byroredux_scripting::register(&mut world);
-        world.register::<Inventory>();
-        world.register::<byroredux_scripting::SceneAliasCandidate>();
-        crate::crafting::install_crafting(&mut world, index);
-        world.insert_resource(crate::notifications::PlayerNotifications::default());
+        install_crafting_stores(&mut world, index);
         let player = world.spawn();
         world.insert(player, Inventory::new());
         world.insert_resource(PlayerEntity(Some(player)));
         (world, player)
+    }
+
+    /// The scripting stores and `index`'s catalog, as a content load leaves them.
+    fn install_crafting_stores(world: &mut World, index: &EsmIndex) {
+        byroredux_scripting::register(world);
+        world.register::<Inventory>();
+        world.register::<byroredux_scripting::SceneAliasCandidate>();
+        crate::crafting::install_crafting(world, index);
+        world.insert_resource(crate::notifications::PlayerNotifications::default());
     }
 
     /// A placed reference of `base`.

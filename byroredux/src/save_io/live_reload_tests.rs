@@ -24,14 +24,64 @@ fn live_load_drain_stays_within_its_size_budget() {
     assert!(lines <= 200, "execute_pending_save_loads has {lines} code lines (limit 200, #7490)");
 }
 
+/// A session over real plugin files with the stores the save and load commands use: what boot installs for this
+/// purpose, from `paths` in load order, saving under `dir`.
+pub(crate) fn plugin_session(paths: &[&str], dir: &std::path::Path) -> (World, byroredux_plugin::esm::records::EsmIndex) {
+    use crate::cell_loader::load_order::{GlobalFormIdResolver, install_form_resolver, parse_record_indexes_in_load_order};
+    let (index, order) = parse_record_indexes_in_load_order(paths).unwrap();
+    let mut world = World::new();
+    world.insert_resource(FormIdPool::new());
+    world.insert_resource(StringPool::new());
+    world.insert_resource(build_save_registry());
+    world.insert_resource(SaveState::new(dir.to_path_buf(), 4));
+    world.insert_resource(PendingSaveLoadSlot::default());
+    world.insert_resource(crate::extensions::SessionEventQueue::default());
+    world.insert_resource(crate::cell_loader::CurrentCellContext {
+        cell_editor_id: "FixtureCell".into(),
+        esm_path: paths.last().unwrap().to_string(),
+        masters: paths[..paths.len() - 1].iter().map(|path| (*path).to_owned()).collect(),
+    });
+    let resolver = GlobalFormIdResolver::from_load_order_with_records(&order, &index.record_types);
+    install_form_resolver(&mut world, resolver, std::sync::Arc::new(order));
+    crate::inventory::install_catalog(&mut world, &index);
+    byroredux_scripting::install_actor_value_names(&mut world, &index);
+    (world, index)
+}
+
+/// The player body a save names and a load finds again.
+pub(crate) fn spawn_saved_player(world: &mut World) -> byroredux_core::ecs::EntityId {
+    use byroredux_core::ecs::components::FormIdComponent;
+    use byroredux_core::form_id::PLAYER_FORM_ID_PAIR;
+    let player = world.spawn();
+    let id = world.resource_mut::<FormIdPool>().intern(PLAYER_FORM_ID_PAIR);
+    world.insert(player, FormIdComponent(id));
+    world.insert_resource(crate::systems::PlayerEntity(Some(player)));
+    player
+}
+
+/// `load 0` as far as it goes without a cell to reload: the command reads the slot, then the drain's request
+/// discard, resource restore and delta overlay run against `live`'s population and load order.
+pub(crate) fn load_slot_zero(
+    live: &mut World,
+) -> std::collections::HashMap<byroredux_core::ecs::EntityId, byroredux_core::ecs::EntityId> {
+    let loaded = LoadCommand.execute(live, "0");
+    assert!(!command_output_is_failure(&loaded), "{:?}", loaded.lines);
+    let snapshot = live.resource_mut::<PendingSaveLoadSlot>().snapshot.take().unwrap();
+    discard_outgoing_session_requests(live);
+    let registry = build_save_registry();
+    let translator = session_translator(live);
+    translated(translator.clone(), || byroredux_save::restore_resources(live, &registry, &snapshot)).0.unwrap();
+    let remap = byroredux_save::build_form_id_remap(live, &registry, &snapshot);
+    translated(translator, || byroredux_save::apply_deltas(live, &registry, &snapshot, &remap, MUTABLE_DELTA_COLUMNS))
+        .0
+        .unwrap();
+    remap
+}
+
 #[test]
 fn skyrim_held_weapon_and_spell_survive_a_changed_plugin_slot() {
-    use crate::cell_loader::load_order::{
-        GlobalFormIdResolver, build_record, build_tes4_with_masters, install_form_resolver,
-        parse_record_indexes_in_load_order, wrap_group,
-    };
-    use byroredux_core::ecs::components::{EquipmentSlots, FormIdComponent, Inventory, ItemStack};
-    use byroredux_core::form_id::PLAYER_FORM_ID_PAIR;
+    use crate::cell_loader::load_order::{build_record, build_tes4_with_masters, wrap_group};
+    use byroredux_core::ecs::components::{EquipmentSlots, Inventory, ItemStack};
     use byroredux_plugin::esm::records::SlotHands;
     use byroredux_scripting::hands::{equip_to_hand, hand_item, Hand, HandEquip, HandFacts, HandItem};
 
@@ -64,39 +114,12 @@ fn skyrim_held_weapon_and_spell_survive_a_changed_plugin_slot() {
     hands.extend(wrap_group(b"WEAP", &sword));
     std::fs::write(&files[2], hands).unwrap();
 
-    let session = |paths: &[&str]| {
-        let (index, order) = parse_record_indexes_in_load_order(paths).unwrap();
-        let mut world = World::new();
-        world.insert_resource(FormIdPool::new());
-        world.insert_resource(StringPool::new());
-        world.insert_resource(build_save_registry());
-        world.insert_resource(SaveState::new(dir.path().to_path_buf(), 4));
-        world.insert_resource(PendingSaveLoadSlot::default());
-        world.insert_resource(crate::extensions::SessionEventQueue::default());
-        world.insert_resource(crate::cell_loader::CurrentCellContext {
-            cell_editor_id: "HandFixtureCell".into(),
-            esm_path: paths.last().unwrap().to_string(),
-            masters: paths[..paths.len() - 1].iter().map(|path| (*path).to_owned()).collect(),
-        });
-        let resolver =
-            GlobalFormIdResolver::from_load_order_with_records(&order, &index.record_types);
-        install_form_resolver(&mut world, resolver, std::sync::Arc::new(order));
-        crate::inventory::install_catalog(&mut world, &index);
-        byroredux_scripting::install_actor_value_names(&mut world, &index);
-        (world, index)
-    };
-    let spawn_player = |world: &mut World| {
-        let player = world.spawn();
-        let id = world.resource_mut::<FormIdPool>().intern(PLAYER_FORM_ID_PAIR);
-        world.insert(player, FormIdComponent(id));
-        world.insert_resource(crate::systems::PlayerEntity(Some(player)));
-        player
-    };
+    let session = |paths: &[&str]| plugin_session(paths, dir.path());
 
     let paths = files.each_ref().map(|path| path.to_str().unwrap());
     let (mut source, original) = session(&[paths[0], paths[2]]);
     assert_eq!(original.spells[&OLD_SPELL].editor_id, "SavedSpell");
-    let saved_player = spawn_player(&mut source);
+    let saved_player = spawn_saved_player(&mut source);
     let mut inventory = Inventory::new();
     inventory.push(ItemStack::new(JUNK, 1));
     let held_index = inventory.push(ItemStack::new(OLD_SWORD, 2));
@@ -124,29 +147,12 @@ fn skyrim_held_weapon_and_spell_survive_a_changed_plugin_slot() {
     assert_eq!(reordered.spells[&OLD_SPELL].editor_id, "DifferentSpell");
     assert_eq!(reordered.spells[&NEW_SPELL].editor_id, "SavedSpell");
     live.spawn();
-    let live_player = spawn_player(&mut live);
+    let live_player = spawn_saved_player(&mut live);
     live.insert(live_player, Inventory::new());
     live.insert(live_player, EquipmentSlots::new());
-    let loaded = LoadCommand.execute(&live, "0");
-    assert!(!command_output_is_failure(&loaded), "{:?}", loaded.lines);
-    let snapshot = live
-        .resource_mut::<PendingSaveLoadSlot>()
-        .snapshot
-        .take()
-        .unwrap();
-
-    // Drive the live overlay against the reloaded population and plugin identity.
-    let registry = build_save_registry();
-    let translator = session_translator(&live);
-    translated(translator.clone(), || {
-        byroredux_save::restore_resources(&mut live, &registry, &snapshot)
-    }).0.unwrap();
-    let remap = byroredux_save::build_form_id_remap(&live, &registry, &snapshot);
+    let remap = load_slot_zero(&mut live);
     assert_ne!(saved_player, live_player);
     assert_eq!(remap.get(&saved_player), Some(&live_player));
-    translated(translator, || {
-        byroredux_save::apply_deltas(&mut live, &registry, &snapshot, &remap, MUTABLE_DELTA_COLUMNS)
-    }).0.unwrap();
 
     assert_eq!(
         hand_item(&live, live_player, Hand::Left),
