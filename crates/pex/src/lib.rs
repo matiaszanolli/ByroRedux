@@ -25,6 +25,11 @@ mod call_sites;
 pub mod decompile;
 mod model;
 mod opcode;
+mod reader;
+#[cfg(test)]
+mod reader_tests;
+#[cfg(test)]
+mod test_support;
 
 pub use call_sites::*;
 pub use model::*;
@@ -90,88 +95,14 @@ pub(crate) fn string_byte_budget(base: usize) -> usize {
 ///
 /// Endianness (and thus game dialect) is auto-detected from the magic.
 pub fn parse(bytes: &[u8]) -> Result<Pex, PexError> {
-    todo!()
+    reader::read(bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A tiny hand-built `.pex` writer, just enough to exercise the reader
-    /// end-to-end. Mirrors the on-disk layout field-for-field so the
-    /// round-trip pins the reader's read order. `big_endian` selects the
-    /// Skyrim dialect (BE magic + BE multi-byte fields); the magic itself is
-    /// always written little-endian regardless (the reader's `u32_opt(true)`
-    /// decodes it that way before endianness is known — see `read_header`).
-    struct PexWriter {
-        buf: Vec<u8>,
-        strings: Vec<String>,
-        big_endian: bool,
-    }
-
-    impl PexWriter {
-        fn new() -> Self {
-            Self {
-                buf: Vec::new(),
-                strings: Vec::new(),
-                big_endian: false,
-            }
-        }
-        fn new_be() -> Self {
-            Self {
-                buf: Vec::new(),
-                strings: Vec::new(),
-                big_endian: true,
-            }
-        }
-        fn u8(&mut self, v: u8) {
-            self.buf.push(v);
-        }
-        fn u16(&mut self, v: u16) {
-            let b = if self.big_endian {
-                v.to_be_bytes()
-            } else {
-                v.to_le_bytes()
-            };
-            self.buf.extend_from_slice(&b);
-        }
-        fn u32(&mut self, v: u32) {
-            let b = if self.big_endian {
-                v.to_be_bytes()
-            } else {
-                v.to_le_bytes()
-            };
-            self.buf.extend_from_slice(&b);
-        }
-        fn i64(&mut self, v: i64) {
-            let b = if self.big_endian {
-                v.to_be_bytes()
-            } else {
-                v.to_le_bytes()
-            };
-            self.buf.extend_from_slice(&b);
-        }
-        /// Magic is always little-endian on disk regardless of dialect.
-        fn magic(&mut self, v: u32) {
-            self.buf.extend_from_slice(&v.to_le_bytes());
-        }
-        fn string(&mut self, s: &str) {
-            self.u16(s.len() as u16);
-            self.buf.extend_from_slice(s.as_bytes());
-        }
-        /// Intern a string and return its table index.
-        fn intern(&mut self, s: &str) -> u16 {
-            if let Some(i) = self.strings.iter().position(|x| x == s) {
-                return i as u16;
-            }
-            self.strings.push(s.to_string());
-            (self.strings.len() - 1) as u16
-        }
-        fn sidx(&mut self, s: &str) {
-            let i = self.intern(s);
-            self.u16(i);
-        }
-    }
+    use crate::test_support::PexWriter;
 
     /// Build a one-object FO4 `.pex`: a script `Foo extends ObjectReference`
     /// with one auto property and one event holding a couple of

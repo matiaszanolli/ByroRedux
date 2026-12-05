@@ -1,6 +1,5 @@
 //! The decoded `.pex` data model. INTERFACE ONLY: the types, field order and
-//! derives are fixed (other crates and the golden outputs depend on them);
-//! method bodies and constant values are to be implemented.
+//! derives are fixed (other crates and the golden outputs depend on them).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptType {
@@ -12,7 +11,7 @@ pub enum ScriptType {
 
 impl ScriptType {
     pub fn is_skyrim(self) -> bool {
-        todo!()
+        self == ScriptType::Skyrim
     }
 }
 #[derive(Debug, Clone, Default)]
@@ -38,11 +37,14 @@ pub enum Value {
 
 impl Value {
     pub fn as_identifier(&self) -> Option<&str> {
-        todo!()
+        match self {
+            Value::Identifier(name) => Some(name),
+            _ => None,
+        }
     }
 
     pub fn is_none(&self) -> bool {
-        todo!()
+        matches!(self, Value::None)
     }
 }
 #[derive(Debug, Clone)]
@@ -69,17 +71,19 @@ pub struct Function {
 }
 
 impl Function {
+    /// Bit 0 of `flags`.
     pub fn is_global(&self) -> bool {
-        todo!()
+        self.flags & 0x01 != 0
     }
+    /// Bit 1 of `flags`.
     pub fn is_native(&self) -> bool {
-        todo!()
+        self.flags & 0x02 != 0
     }
 }
 pub mod property_flag {
-    pub const READ: u8 = 0; // to be set from the format
-    pub const WRITE: u8 = 0; // to be set from the format
-    pub const AUTOVAR: u8 = 0; // to be set from the format
+    pub const READ: u8 = 0x01;
+    pub const WRITE: u8 = 0x02;
+    pub const AUTOVAR: u8 = 0x04;
 }
 #[derive(Debug, Clone, Default)]
 pub struct Property {
@@ -95,13 +99,13 @@ pub struct Property {
 
 impl Property {
     pub fn is_readable(&self) -> bool {
-        todo!()
+        self.flags & property_flag::READ != 0
     }
     pub fn is_writable(&self) -> bool {
-        todo!()
+        self.flags & property_flag::WRITE != 0
     }
     pub fn has_auto_var(&self) -> bool {
-        todo!()
+        self.flags & property_flag::AUTOVAR != 0
     }
 }
 #[derive(Debug, Clone, Default)]
@@ -185,7 +189,8 @@ pub struct Pex {
 }
 
 impl Pex {
+    /// The first object in the file (the script itself).
     pub fn main_object(&self) -> Option<&Object> {
-        todo!()
+        self.objects.first()
     }
 }
