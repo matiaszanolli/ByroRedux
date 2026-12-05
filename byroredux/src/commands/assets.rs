@@ -5,6 +5,8 @@
 
 use super::shared::*;
 use crate::components::{MaterialTextureDebugInfo, MaterialTextureHandles, MaterialTextureSource};
+use crate::memory_report::dead_textures::{role_is_sampled, RoleGates};
+use std::collections::HashSet;
 
 pub(crate) struct TexMissingCommand;
 impl ConsoleCommand for TexMissingCommand {
@@ -13,11 +15,17 @@ impl ConsoleCommand for TexMissingCommand {
     }
     fn description(&self) -> &str {
         "List entities with a fallback texture in ANY material slot (base_color, \
-         normal, specular, environment, glow, ...) and their expected paths \
-         (use `tex.missing entities` to sample entity IDs per bucket)"
+         normal, specular, environment, glow, ...) and their expected paths; \
+         ones in roles the shader does not sample for their material are listed \
+         apart and not counted (use `tex.missing entities` to sample entity IDs \
+         per bucket)"
     }
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
         let want_entities = args.trim().eq_ignore_ascii_case("entities");
+        // Taken and released before the queries below, which stay held together.
+        let water: HashSet<EntityId> = world
+            .query::<byroredux_core::ecs::components::WaterPlane>()
+            .map_or_else(HashSet::new, |q| q.iter().map(|(entity, _)| entity).collect());
         let tex_q = world.query::<TextureHandle>();
         let mat_q = world.query::<Material>();
         let (Some(tex_q), Some(mat_q)) = (tex_q, mat_q) else {
@@ -25,10 +33,15 @@ impl ConsoleCommand for TexMissingCommand {
         };
 
         // Bucket aggregator: "path [slot=role]" → (count, first-N entity IDs).
+        // `unsampled` holds the unresolved textures of roles the shader never
+        // samples for that entity's material (`memory_report::dead_textures`):
+        // listed, but kept out of the missing count, since nothing would draw
+        // them had they loaded.
         let mut missing: HashMap<String, (u32, Vec<EntityId>)> = HashMap::new();
+        let mut unsampled: HashMap<String, (u32, Vec<EntityId>)> = HashMap::new();
         const ENTITY_SAMPLE_LIMIT: usize = 5;
-        let mut bucket = |key: String, entity: EntityId| {
-            let slot = missing.entry(key).or_insert((0, Vec::new()));
+        let bucket = |into: &mut HashMap<String, (u32, Vec<EntityId>)>, key: String, entity: EntityId| {
+            let slot = into.entry(key).or_insert((0, Vec::new()));
             slot.0 += 1;
             if slot.1.len() < ENTITY_SAMPLE_LIMIT {
                 slot.1.push(entity);
@@ -53,7 +66,7 @@ impl ConsoleCommand for TexMissingCommand {
             let display_path = path
                 .map(byroredux_renderer::texture_registry::normalize_path)
                 .unwrap_or_else(|| "<no path, no material>".to_string());
-            bucket(format!("{display_path}  [slot=base_color]"), entity);
+            bucket(&mut missing, format!("{display_path}  [slot=base_color]"), entity);
         }
 
         // #3349 — the loop above sees only `TextureHandle`, the single
@@ -75,6 +88,7 @@ impl ConsoleCommand for TexMissingCommand {
                 let Some(debug) = debug_q.get(entity) else {
                     continue;
                 };
+                let gates = RoleGates::of(mat_q.get(entity), water.contains(&entity));
                 for ((role, handle), (_, source)) in
                     handles.textures.roles().zip(debug.sources.roles())
                 {
@@ -95,7 +109,13 @@ impl ConsoleCommand for TexMissingCommand {
                     let display_path = path
                         .map(byroredux_renderer::texture_registry::normalize_path)
                         .unwrap_or_else(|| "<authored, path not retained>".to_string());
+                    let into = if role_is_sampled(role, gates) {
+                        &mut missing
+                    } else {
+                        &mut unsampled
+                    };
                     bucket(
+                        into,
                         format!("{display_path}  [slot={role}, src={}]", source.label()),
                         entity,
                     );
@@ -103,32 +123,48 @@ impl ConsoleCommand for TexMissingCommand {
             }
         }
 
-        if missing.is_empty() {
-            return CommandOutput::line(
-                "No missing textures — all entities have resolved textures",
-            );
-        }
-
-        let mut sorted: Vec<_> = missing.into_iter().collect();
-        sorted.sort_by_key(|e| std::cmp::Reverse(e.1 .0));
-
-        let mut lines = vec![format!("{} unique missing textures:", sorted.len())];
-        for (path, (count, samples)) in sorted.iter().take(50) {
-            if want_entities {
-                let sample_str = samples
-                    .iter()
-                    .map(|e| e.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                lines.push(format!("  {:4}x  {}  [ids: {}]", count, path, sample_str));
-            } else {
-                lines.push(format!("  {:4}x  {}", count, path));
-            }
-        }
-        if sorted.len() > 50 {
-            lines.push(format!("  ... and {} more", sorted.len() - 50));
+        // The headline keeps its two forms (`No missing textures` / `N unique
+        // missing textures:`): the smoke gates read the count from it.
+        let mut lines = if missing.is_empty() {
+            vec!["No missing textures — all entities have resolved textures".to_string()]
+        } else {
+            let mut lines = vec![format!("{} unique missing textures:", missing.len())];
+            push_texture_buckets(&mut lines, missing, want_entities);
+            lines
+        };
+        if !unsampled.is_empty() {
+            lines.push(format!(
+                "{} more unresolved, in roles the shader does not sample for their material (not counted):",
+                unsampled.len()
+            ));
+            push_texture_buckets(&mut lines, unsampled, want_entities);
         }
         CommandOutput::lines(lines)
+    }
+}
+
+/// The `tex.missing` listing of `buckets`, most-hit first, capped at 50.
+fn push_texture_buckets(
+    lines: &mut Vec<String>,
+    buckets: HashMap<String, (u32, Vec<EntityId>)>,
+    want_entities: bool,
+) {
+    let mut sorted: Vec<_> = buckets.into_iter().collect();
+    sorted.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then_with(|| a.0.cmp(&b.0)));
+    for (path, (count, samples)) in sorted.iter().take(50) {
+        if want_entities {
+            let sample_str = samples
+                .iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(format!("  {:4}x  {}  [ids: {}]", count, path, sample_str));
+        } else {
+            lines.push(format!("  {:4}x  {}", count, path));
+        }
+    }
+    if sorted.len() > 50 {
+        lines.push(format!("  ... and {} more", sorted.len() - 50));
     }
 }
 
@@ -1610,6 +1646,72 @@ mod tex_missing_tests {
             out.contains("textures/floor.dds") && out.contains("slot=base_color"),
             "base-color fallback must still be reported; got:\n{out}"
         );
+    }
+
+    /// One entity whose base colour resolved and whose environment cube
+    /// `env_path` did not, with the material's `env_map_scale` and
+    /// `greyscale_lut` (palette flags clear) also unresolved.
+    fn spawn_with_unresolved_cube(world: &mut World, env_path: &str, env_map_scale: f32) {
+        let e = world.spawn();
+        world.insert(e, TextureHandle(5));
+        world.insert(e, Material { env_map_scale, ..Material::default() });
+        world.insert(e, handles(MaterialTextureSet::<u32> { base_color: 5, ..Default::default() }));
+        world.insert(
+            e,
+            MaterialTextureDebugInfo {
+                paths: MaterialTextureSet::<Option<String>> {
+                    environment: Some(env_path.to_string()),
+                    greyscale_lut: Some("textures/shared/cubemaps/lut.dds".to_string()),
+                    ..Default::default()
+                },
+                sources: MaterialTextureSet::<MaterialTextureSource> {
+                    base_color: MaterialTextureSource::NifTextureSet,
+                    environment: MaterialTextureSource::NifTextureSet,
+                    greyscale_lut: MaterialTextureSource::NifTextureSet,
+                    ..Default::default()
+                },
+                clamp_mode: 0,
+                opacity_held: None,
+                pbr_sources: [None; 2],
+            },
+        );
+    }
+
+    /// FO4's `residentialtrim01.bgsm` names a cube under `textures\cubemaps\`
+    /// that no archive holds, with `environment_mapping` off. The shader
+    /// weights that cube to zero, so it is listed apart and not counted: the
+    /// smoke gates read the count, and it should only hold textures that draw.
+    #[test]
+    fn unresolved_textures_in_unsampled_roles_are_listed_apart_and_not_counted() {
+        let mut world = World::new();
+        spawn_with_unresolved_cube(&mut world, "textures/cubemaps/off_e.dds", 0.0);
+        spawn_with_unresolved_cube(&mut world, "textures/cubemaps/on_e.dds", 0.5);
+
+        let out = TexMissingCommand.execute(&world, "").lines;
+        let split = out
+            .iter()
+            .position(|line| line.contains("roles the shader does not sample"))
+            .unwrap_or_else(|| panic!("no unsampled section; got:\n{}", out.join("\n")));
+        let (counted, apart) = (out[..split].join("\n"), out[split..].join("\n"));
+        assert!(counted.starts_with("1 unique missing textures:"), "got:\n{counted}");
+        assert!(counted.contains("on_e.dds  [slot=environment"), "got:\n{counted}");
+        // Both greyscale lookups (no palette flag) and the zero-scale cube.
+        assert!(apart.starts_with("2 more unresolved"), "got:\n{apart}");
+        assert!(apart.contains("off_e.dds  [slot=environment"), "got:\n{apart}");
+        assert!(apart.contains("lut.dds  [slot=greyscale_lut"), "got:\n{apart}");
+        assert!(!apart.contains("on_e.dds"), "got:\n{apart}");
+    }
+
+    /// With only unsampled roles unresolved, the headline still reads "No
+    /// missing textures" — the form the smoke gates take as a count of 0.
+    #[test]
+    fn only_unsampled_roles_unresolved_still_reads_no_missing_textures() {
+        let mut world = World::new();
+        spawn_with_unresolved_cube(&mut world, "textures/cubemaps/off_e.dds", 0.0);
+
+        let out = TexMissingCommand.execute(&world, "").lines;
+        assert!(out[0].starts_with("No missing textures"), "got:\n{}", out.join("\n"));
+        assert!(out[1].starts_with("2 more unresolved"), "got:\n{}", out.join("\n"));
     }
 
     /// #3558 (RT-12) — two entities authoring the same texture under

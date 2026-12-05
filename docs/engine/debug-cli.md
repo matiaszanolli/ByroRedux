@@ -400,7 +400,10 @@ cam.tp <entity_id>          → teleport camera to over-the-shoulder framing of
                               No-arg form uses the picked ref (prid)
 
 # Asset diagnostics
-tex.missing                 → entities with fallback texture + expected paths
+tex.missing                 → entities with fallback texture + expected paths; unresolved
+                              textures in roles the shader does not sample for their
+                              material (memory_report/dead_textures.rs) are listed
+                              apart and left out of the count
 snd.failed                  → static sound decode failures this session, with paths and reasons
 tex.loaded                  → unique loaded textures + fallback count
 tex.dump <bsa> <tex> [out]  → extract one texture from an on-disk archive,
