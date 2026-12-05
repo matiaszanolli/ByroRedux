@@ -3,8 +3,8 @@
 #
 #   7. BrumaJGhastasHouse (Public) and SageGlenHollow (Dungeon) report Location from public\ and
 #      dungeon\; `StreamMusic Random` (0x104e) reports the Script layer playing one of the three
-#      folders (a rolled category, #6903), and a streamed file that does not exist reports Missing
-#      and `StreamMusic Battle` is ignored, both leaving it playing.
+#      folders (a rolled category, #6903). A streamed file that does not exist restarts that
+#      track (#7332) and `StreamMusic Battle` is ignored, both leaving the stream in place.
 #      Death plays the Special\death.mp3 sting. OBSE GetCellMusicType (0x1617) answers the cell's
 #      category and SetCellMusicType (0x19e5) changes it, re-resolving Location (MUS-SCR-004).
 #
@@ -114,7 +114,7 @@ pass "StreamMusic Random: $streamed"
 ask 'obscript.cmd none 104e t:"Data\Music\Special\nope.mp3"' >/dev/null
 sleep 1
 [[ "$(layer Script)" == *"Random (StreamMusic)"* ]] || fail "a missing StreamMusic file replaced the playing track ($(layer Script))"
-pass "a missing StreamMusic file leaves the streamed track playing"
+pass "a missing StreamMusic file starts no stream: the playing one restarts (#7332)"
 ask "obscript.cmd none 104e t:Battle" >/dev/null
 sleep 1
 [[ "$(layer Script)" == *"Random (StreamMusic)"* ]] || fail "StreamMusic Battle replaced the streamed track ($(layer Script))"

@@ -371,13 +371,11 @@ pub(crate) fn music_system(world: &World, dt: f32) {
             music.set(Layer::Script, Some(directive), &mut out);
         }
         if let Some(text) = streams.last() {
-            let roll = music.roll(4);
+            let roll = music.roll(3);
             match catalog.stream_music(text, roll) {
-                // `StreamMusic Battle`: Oblivion.exe's battle music follows combat (#6903).
+                // `StreamMusic Battle` needs a mod (CS *StreamMusic*).
                 None => log::info!("music: StreamMusic {text}: battle music follows combat; ignored"),
-                // A missing file leaves the playing track alone (PRD §6 row 5, MUS-SRC-012).
-                Some(directive) if directive.outcome() == directive::Outcome::Missing => music.note(Layer::Script, &directive),
-                Some(directive) => music.set(Layer::Script, Some(directive), &mut out),
+                Some(directive) => music.stream(directive, &mut out),
             }
         }
         music.apply_music_type_requests(music_types.into_iter().map(|request| match request {

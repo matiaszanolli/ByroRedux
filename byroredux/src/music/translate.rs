@@ -477,13 +477,9 @@ impl Catalog {
         }
     }
 
-    /// Fallout 3 / New Vegas `PlayMusic <music type>` (MUS-SCR-005, MUS-CMB-004). `Fallout3.exe`
-    /// plays it on the one music stream the cell's music uses (`0x79f860` → `0x8e10b0` →
-    /// `0x8e2680`), so it replaces that music at once; combat then replaces it with the battle music
-    /// (the update `0x8e2fe0` fades to Battle over any track but a death / success sting or another
-    /// battle, `0x8e35ea`), a request while Battle plays is dropped (`0x8e2680` refuses it), and the
-    /// cell's music follows combat. So Battle ends the directive (#6946). New Vegas keeps the shared
-    /// music code; its executable is encrypted.
+    /// Fallout 3 / New Vegas `PlayMusic <music type>` (MUS-SCR-005, MUS-CMB-004). The type plays
+    /// in place of the cell's music, as the vanilla scripts expect (`MQ05Script`, `VCG00`), and
+    /// Battle ends it (#6946). The Battle rule is an engine choice (#7332).
     pub(crate) fn play_music(&self, index: &EsmIndex, form: u32) -> Directive {
         Directive { ends_on_battle: !self.authored_music_types(), ..self.music_type(index, form, "PlayMusic") }
     }
@@ -520,10 +516,10 @@ impl Catalog {
             Place::Interior { .. } => None,
         };
         if self.game == GameKind::Oblivion {
-            // Oblivion.exe's `TESObjectCELL::GetMusicType` (`0x4cad00`, #6903): the cell's
-            // `ExtraCellMusicType` (XCMT, or an OBSE SetCellMusicType override, MUS-SCR-004), then
-            // for an exterior the region sound data at the player (RDMD), then the worldspace's SNAM.
-            // Each is read as a value, so a Default one falls through to the next (MUS-SRC-008).
+            // Engine choice (#7332; the fields are documented, their precedence is not): the cell's
+            // category (XCMT, or an OBSE SetCellMusicType override, MUS-SCR-004), then for an
+            // exterior the region sound data at the player (RDMD), then the worldspace's SNAM.
+            // A Default one falls through to the next (MUS-SRC-008).
             let set = |v: u32| (v != 0).then_some(v);
             let region_category = || {
                 let entry = select_active_region_sound(&cell?.regions, &index.regions)?;
@@ -538,7 +534,7 @@ impl Catalog {
                 .or_else(|| worldspace.and(region_category()).map(|v| (v, "region RDMD")))
                 .or_else(|| worldspace.and_then(|w| w.music_category).and_then(set).map(|v| (v, "worldspace SNAM")))
                 .unwrap_or((0, "no category"));
-            // A cell change starts another category's music at once (`0x6ab160` stops the old track).
+            // Engine choice: a cell change starts another category's music at once.
             return Directive { category: Some(value), change_fade_secs: Some(0.0), ..self.category(value, via) };
         }
         if self.authored_music_types() {
@@ -548,13 +544,19 @@ impl Catalog {
                 None => self.directive(Source::keyword("no music source", "none"), Content::Silent),
             };
         }
-        // Fallout 3 / New Vegas: cell XCMO → worldspace ZNAM (an exterior's) → DOBJ Default Music
-        // (#6900). Fallout3.exe's `TESObjectCELL::GetMusicType` (0x745460) reads the cell's
-        // `ExtraCellMusicType`, else an exterior's worldspace music; a null result plays
-        // `GetDefaultObject(DefaultMusic)` (0x8e10b0). No region is consulted: the region loader
-        // keeps `RDMO` but no music path reads it, and drops `RDMD` (as the cell loader drops `XCMT`).
+        // Fallout 3 / New Vegas: cell XCMO → an exterior's region RDMO → worldspace ZNAM (an
+        // exterior's) → DOBJ Default Music. A region's Music Type applies inside it (GECK wiki
+        // *Regions*, #7332); the order between the sources is the engine's.
         if let Some(form) = cell.and_then(|c| c.music_type_form) {
             return self.music_type(index, form, "cell XCMO");
+        }
+        // New Vegas's `RDSB` shares the decoded field and names a media set (its Battle set), so
+        // only a music type counts. `RDMD` and an `XCMT` are not read.
+        if let Some(form) = worldspace
+            .and_then(|_| Self::region_music(index, cell))
+            .filter(|form| index.music_types.contains_key(form))
+        {
+            return self.music_type(index, form, "region RDMO");
         }
         if let Some(form) = worldspace.and_then(|w| w.default_music) {
             return self.music_type(index, form, "worldspace ZNAM");
@@ -563,6 +565,13 @@ impl Catalog {
             Some(form) => self.music_type(index, form, "DOBJ Default Music"),
             None => self.directive(Source::keyword("no music source", "none"), Content::Silent),
         }
+    }
+
+    /// The music form of the sound region the player is in.
+    fn region_music(index: &EsmIndex, cell: Option<&CellData>) -> Option<u32> {
+        let entry = select_active_region_sound(&cell?.regions, &index.regions)?;
+        let RegionDataPayload::Sound { music, .. } = &entry.payload else { return None };
+        *music
     }
 
     fn authored_location_type(
@@ -575,12 +584,7 @@ impl Catalog {
         cell.and_then(|cell| cell.music_type_form).map(|form| (form, "cell XCMO"))
             .or_else(|| cell?.location_form.and_then(location_music).map(|form| (form, "cell location NAM1")))
             .or_else(|| worldspace?.location_form.and_then(location_music).map(|form| (form, "worldspace location NAM1")))
-            .or_else(|| {
-                worldspace?;
-                let entry = select_active_region_sound(&cell?.regions, &index.regions)?;
-                let RegionDataPayload::Sound { music: Some(form), .. } = entry.payload else { return None };
-                Some((form, "region RDMO"))
-            })
+            .or_else(|| worldspace.and_then(|_| Self::region_music(index, cell)).map(|form| (form, "region RDMO")))
             .or_else(|| worldspace?.default_music.map(|form| (form, "worldspace ZNAM")))
             .or_else(|| index.default_music?.default.map(|form| (form, "DOBJ Default Music")))
     }
@@ -631,14 +635,16 @@ impl Catalog {
         Directive { recovery_secs: Some(self.recovery_secs), ..directive }
     }
 
-    /// Oblivion `StreamMusic` (MUS-SCR-003), as Oblivion.exe runs it (`0x509610`, #6903):
-    /// - a keyword makes its category the music's: `Explore`, `Public`, `Dungeon`, or `Random` (a
-    ///   roll of four: Explore, Public, Dungeon, Explore), playing on from its folder after a track;
-    /// - a quoted path relative to the game folder plays once, at once, as Default music, then the
-    ///   Default music plays on;
-    /// - `Battle` is `None`: battle music follows combat, which drops it at once.
+    /// Oblivion `StreamMusic` (MUS-SCR-003; CS *StreamMusic*):
+    /// - a keyword makes its category the music's: `Explore`, `Public`, `Dungeon`, or `Random`
+    ///   (one of the three, equally likely), playing on from its folder after a track;
+    /// - a quoted path relative to the game folder plays once, at once; when it ends the music
+    ///   is chosen again for the place. It counts as Default music (an engine choice);
+    /// - `Battle` is `None`: the keyword needs a mod (EMC2).
     ///
-    /// Either outlives a cell change into its own category (`category`) and ends when Battle plays.
+    /// A stream outlives a cell change into its own category (`category`) and ends when Battle
+    /// plays (both engine choices, #7332). When it may play at all is
+    /// [`MusicController::stream`](super::controller::MusicController::stream)'s.
     pub(crate) fn stream_music(&self, text: &str, roll: u64) -> Option<Directive> {
         let text = text.trim().trim_matches('"').trim();
         let source = Source::keyword(text, "StreamMusic");
@@ -653,7 +659,7 @@ impl Catalog {
             "public" => keyword(source, 1, "public"),
             "dungeon" => keyword(source, 2, "dungeon"),
             "random" => {
-                let (category, name) = [(0, "explore"), (1, "public"), (2, "dungeon"), (3, "explore")][(roll % 4) as usize];
+                let (category, name) = [(0, "explore"), (1, "public"), (2, "dungeon")][(roll % 3) as usize];
                 let mut directive = keyword(source, category, name);
                 directive.notes.push(format!("rolled {name}"));
                 directive
@@ -667,12 +673,10 @@ impl Catalog {
                     Some(rest) => self.files.resolve(&path[path.len() - rest.len()..]),
                     None => Content::Unresolved(format!("{text} is outside Data\\Music")),
                 };
-                let then = keyword(Source::keyword("Default", "StreamMusic"), 0, "explore");
                 Directive {
                     category: Some(0),
                     change_fade_secs: Some(0.0),
                     ends_on_battle: true,
-                    then: Some(Box::new(then)),
                     ..self.directive(source, content)
                 }
             }
@@ -680,13 +684,11 @@ impl Catalog {
         Some(directive)
     }
 
-    /// A sting's directive (MUS-STG-001, -002; #6901). Oblivion.exe plays its two files on the
-    /// music graph (`0x600b7d` on the player's death, `0x5ad005` on a level-up), in the music's
-    /// place. Fallout3.exe plays sounds: `MUSDeath` when the player dies, once it has stopped the
-    /// music (`0x7e5d7d`), and `MUSSuccess` when the level-up menu opens (`LevelUpMenu::Update`,
-    /// `0x93cdd0`), over the music. It never reads the Death, Success or Level Up Music objects
-    /// (no `GetDefaultObject` call names slot 11, 12 or 13); New Vegas carries the same records
-    /// and names.
+    /// A sting's directive (MUS-STG-001, -002; #6901). Oblivion: the two `Special\` files, in the
+    /// music's place (UESP *Oblivion: Music*: "played when the player levels up and dies").
+    /// Fallout 3 / New Vegas: the `MUSDeath` and `MUSSuccess` sounds, the second over the music,
+    /// and not the Death, Success or Level Up Music objects. Which of these stops the music, and
+    /// the Fallout choice of sounds, are engine choices (#7332).
     pub(crate) fn sting(&self, index: &EsmIndex, sting: Sting) -> Option<Directive> {
         // No sting where the music is not translated: it would also silence the music (#6931).
         // `sting()` scanned every `SOUN` for `MUSDeath` on Skyrim+ to find none.
@@ -694,7 +696,7 @@ impl Catalog {
             return None;
         }
         if self.game == GameKind::Oblivion {
-            // `Oblivion.exe` names both: `.\Data\Music\Special\death.mp3`, `success.mp3`.
+            // The two files the install ships under `Data\Music\Special`.
             let (label, file) = match sting {
                 Sting::Death => ("death", "special\\death.mp3"),
                 Sting::LevelUp => ("success", "special\\success.mp3"),
@@ -807,7 +809,7 @@ mod tests {
     }
 
     /// #6901 — battle from the Battle Music object; the stings from the `MUSDeath` / `MUSSuccess`
-    /// sounds Fallout3.exe plays, not the Death Music object the fixture also sets.
+    /// sounds, not the Death Music object the fixture also sets.
     #[test]
     fn battle_comes_from_the_battle_music_object_and_the_stings_from_their_sounds() {
         use byroredux_plugin::esm::records::SounRecord;
@@ -983,7 +985,7 @@ mod tests {
         assert_eq!(catalog.marker_location(&index, &marker, found, 0).unwrap().source.label, "musSetEnemy", "a found faction actor's relation wins");
     }
 
-    /// #6946 — `PlayMusic` is a music type that Battle ends (Fallout3.exe `0x8e35ea`, MUS-CMB-004).
+    /// #6946 — `PlayMusic` is a music type that Battle ends (engine choice, MUS-CMB-004).
     #[test]
     fn play_music_is_a_music_type_battle_ends() {
         let (mut index, catalog) = new_vegas();
@@ -1074,23 +1076,31 @@ mod tests {
         assert_ne!(location.source.via, "region RDSB", "an RDSB battle set is no Location source");
     }
 
-    /// #6900 — Fallout3.exe reads no region for location music: a region `RDMO` naming a music type
-    /// loses to the Default Music object, and an interior never takes a worldspace's music.
+    /// #7332 — a region's music type applies inside it (GECK wiki *Regions*), ahead of the
+    /// worldspace's; an interior reads no region, and New Vegas's `RDSB` media set in the same
+    /// field is not a music type.
     #[test]
-    fn a_region_music_type_is_no_location_source_on_fallout_3_and_new_vegas() {
+    fn a_region_music_type_applies_inside_the_region_on_fallout_3_and_new_vegas() {
         use byroredux_plugin::esm::records::{RegionDataEntry, RegionDataKind, RegnRecord};
         let (mut index, _) = fallout3();
-        let payload = RegionDataPayload::Sound { music: Some(2), music_type: Some(1), incidental: None, sounds: Vec::new() };
-        let entry = RegionDataEntry { kind: RegionDataKind::Sound, flags: 0, priority: 50, payload };
-        index.regions.insert(0x80, RegnRecord { entries: vec![entry], ..Default::default() });
-        index.cells.exterior_cells.get_mut("wasteland").unwrap().get_mut(&(0, 0)).unwrap().regions = vec![0x80];
+        let region = |music| {
+            let payload = RegionDataPayload::Sound { music: Some(music), music_type: Some(1), incidental: None, sounds: Vec::new() };
+            let entry = RegionDataEntry { kind: RegionDataKind::Sound, flags: 0, priority: 50, payload };
+            RegnRecord { entries: vec![entry], ..Default::default() }
+        };
+        index.regions.insert(0x80, region(1));
+        index.regions.insert(0x81, region(0x9999));
+        let grids = index.cells.exterior_cells.get_mut("wasteland").unwrap();
+        grids.get_mut(&(0, 0)).unwrap().regions = vec![0x80];
+        grids.insert((1, 0), CellData { regions: vec![0x81], ..Default::default() });
         index.cells.cells.insert("vault19a".into(), CellData { regions: vec![0x80], ..Default::default() });
         index.cells.worldspaces.get_mut("wasteland").unwrap().default_music = Some(2);
         let catalog = Catalog::new(&index, MusicFiles::new(["music\\explore\\a.mp3".to_string()]), None);
-        let exterior = catalog.location(&index, &Place::Exterior { worldspace: "wasteland".into(), grid: (0, 0) });
-        assert_eq!((exterior.source.label.as_str(), exterior.source.via), ("DefaultPublic", "worldspace ZNAM"));
+        let exterior = |grid| catalog.location(&index, &Place::Exterior { worldspace: "wasteland".into(), grid });
+        assert_eq!(exterior((0, 0)).source.via, "region RDMO");
+        assert_eq!(exterior((1, 0)).source.via, "worldspace ZNAM", "a form that is no music type");
         let interior = catalog.location(&index, &Place::Interior { cell: "vault19a".into() });
-        assert_eq!((interior.source.label.as_str(), interior.source.via), ("DefaultExplore", "DOBJ Default Music"));
+        assert_eq!(interior.source.via, "DOBJ Default Music");
     }
 
     fn oblivion() -> (EsmIndex, Catalog) {
@@ -1123,8 +1133,8 @@ mod tests {
         (index, catalog)
     }
 
-    /// #6903 — Oblivion.exe's `GetMusicType` (`0x4cad00`): the cell, then an exterior's region,
-    /// then its worldspace; a Default value at any step falls through to the next.
+    /// #6903 — the cell, then an exterior's region, then its worldspace; a Default value at any
+    /// step falls through to the next (engine choice, #7332).
     #[test]
     fn oblivion_categories_pick_their_folders_cell_then_region_then_worldspace() {
         let (mut index, _) = oblivion();
@@ -1163,7 +1173,7 @@ mod tests {
         assert_eq!(Catalog::cell_category(&index, &place, &overrides), 2);
     }
 
-    /// #6903 — `StreamMusic` as Oblivion.exe's `0x509610` runs it.
+    /// #6903 / #7332 — what each `StreamMusic` form translates to.
     #[test]
     fn oblivion_battle_stings_and_stream_music() {
         let (index, catalog) = oblivion();
@@ -1173,20 +1183,18 @@ mod tests {
         let dungeon = stream("Dungeon", 0);
         assert_eq!((dungeon.category, dungeon.persists, dungeon.ends_on_battle), (Some(2), true, true), "MUS-CMB-004");
         assert_eq!(dungeon.content, Content::Playlist(vec!["music\\dungeon\\dungeon_01.mp3".into()]));
-        let rolled: Vec<_> = (0..4).map(|roll| (stream("Random", roll).category, stream("Random", roll).content)).collect();
+        let rolled: Vec<_> = (0..3).map(|roll| (stream("Random", roll).category, stream("Random", roll).content)).collect();
         let folder = |file: &str| Content::Playlist(vec![file.to_string()]);
         assert_eq!(rolled, [
             (Some(0), folder("music\\explore\\atmosphere_01.mp3")),
             (Some(1), folder("music\\public\\town_01.mp3")),
             (Some(2), folder("music\\dungeon\\dungeon_01.mp3")),
-            (Some(3), folder("music\\explore\\atmosphere_01.mp3")),
         ]);
         assert_eq!(stream("Random", 1).source.label, "Random");
         assert_eq!(catalog.stream_music("battle", 0), None, "battle music follows combat");
         let file = stream("\"data\\music\\special\\success.mp3\"", 0);
         assert_eq!(file.content, Content::Playlist(vec!["music\\special\\success.mp3".into()]));
         assert_eq!((file.category, file.change_fade_secs, file.persists), (Some(0), Some(0.0), false), "a file plays once, at once, as Default");
-        assert_eq!(file.then.as_ref().map(|then| (then.category, then.persists)), Some((Some(0), true)), "then the Default music");
         assert_eq!(stream("\"Data\\Music\\Special\\nope.mp3\"", 0).outcome(), crate::music::directive::Outcome::Missing);
         assert_eq!(stream("\"C:\\WINDOWS\\Media\\tada.wav\"", 0).outcome(), crate::music::directive::Outcome::Unresolved);
     }

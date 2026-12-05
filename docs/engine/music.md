@@ -34,8 +34,8 @@ A **directive** is what translation produces and the controller plays:
   - **Missing**: a path the install lacks;
 - its **loop** flag, **level** (linear), **fade** time, and where they differ the fade
   for **replacing** another directive (Oblivion's cell change is instant) and Oblivion's
-  **category**; for the Script layer, whether **Battle ends it** (MUS-CMB-004), whether it
-  **plays on** past a track, and what **follows** it (Oblivion `StreamMusic`, §4).
+  **category**; for the Script layer, whether **Battle ends it** (MUS-CMB-004) and whether it
+  **plays on** past a track (§4).
 
 The controller holds at most one directive per layer (PRD §3.1):
 
@@ -78,7 +78,7 @@ also follows the audio-marker area the player stands in (§6).
 
 | Game | Order (first authored wins) | Default |
 |---|---|---|
-| Fallout 3, New Vegas | cell `XCMO` → worldspace `ZNAM` (an exterior's) → `DOBJ` Default Music (MUS-SRC-001, -002; #6900) | — |
+| Fallout 3, New Vegas | cell `XCMO` → an exterior's winning region's `RDMO` music type → worldspace `ZNAM` (an exterior's) → `DOBJ` Default Music (MUS-SRC-001, -002; #6900, #7332) | — |
 | Oblivion | cell `XCMT` (or an OBSE override) → an exterior's winning region's `RDMD` → worldspace `SNAM`, a Default value falling through (MUS-SRC-008, #6903); the category picks `Data\Music\Public`, `Dungeon` or, for Default, `Explore` (MUS-SRC-009, Q6) | Default |
 | Skyrim, Fallout 4 | cell `XCMO` → cell or worldspace Location `NAM1` → exterior region `RDMO` → worldspace `ZNAM` → `DOBJ` Default Music | Skyrim's `DFMS` where authored. Fallout 4's Commonwealth authors a worldspace default. |
 | Fallout 76, Starfield | **Unresolved** | — |
@@ -107,33 +107,30 @@ On Oblivion the winning region is the one the engine's region selection already 
 (`select_active_region_sound`: override flag, then priority). A music type with no file
 is **Silent** (MUS-SRC-004).
 
-The Oblivion order is `Oblivion.exe`'s (#6903). `TESObjectCELL::GetMusicType` (`0x4cad00`)
-returns the cell's `ExtraCellMusicType` (extra `0xb`, which `XCMT` and OBSE's
-`SetCellMusicType` set); if that is 0 and the cell is an exterior, the music type of the
-sound region data (type 7) at the player's position; if that is 0, the worldspace's
-(`SNAM`, `TESWorldSpace+0x94`). Each step reads a value, so a Default one falls through,
-and an interior reads no region. The folder switch (`0x6a8e80`) maps 0 and 3 to
-`Explore\`, 1 to `Public\`, 2 to `Dungeon\` and 4 to `Battle\`. On a cell change
-(`0x66eaf0` → `0x6ab160`) the music keeps playing if the new type is the playing one;
-otherwise the old track stops and one of the new type's starts **at once**, with no fade:
-an Oblivion Location directive replaces another instantly.
+Rules marked **engine choice** have no documented source; the owner kept them under the
+2026-11-20 rule against deciding behaviour from the game executables (#7332).
 
-The Fallout 3 / New Vegas order is `Fallout3.exe`'s (#6900): `TESObjectCELL::GetMusicType`
-(`0x745460`) returns the cell's `ExtraCellMusicType` (`XCMO`), else, for an exterior cell,
-its worldspace's music (`ZNAM`, `TESWorldSpace+0x9c`, not inherited from a parent
-worldspace); the cell-change handler (`0x8bfbf1`) plays that, and a null music type plays
-`GetDefaultObject(DefaultMusic)` (`0x8e10b0`). No music path reads a region: the region
-loader keeps `RDMO` but nothing plays it (no vanilla region authors one), and it reads
-`RDMD` into a local and drops it, as the cell loader drops `XCMT`, so Fallout 3's 17 legacy
-`XCMT` cells and 2 `RDMD` regions have no effect. New Vegas's code is SteamStub-encrypted;
-it keeps the shared `BGSMusicType.cpp` and the same music strings, and authors no
-`RDMO`, `RDMD` or `XCMT`, so the same order is taken.
+**Oblivion.** The sources are documented: a cell's music type (`XCMT`: UESP *CELL*, 1
+Public, 2 Dungeon; CS wiki *Cells*, "Default music type for this cell";
+`GetCellMusicType`, 0 Default) and the category folders (UESP *Oblivion: Music*: Explore
+in the countryside, Public in cities and buildings, Dungeon, Battle). The order between
+cell, region and worldspace, a Default value falling through to the next, and an interior
+reading no region are **engine choices** (#6903). So is the cell change: the music keeps
+playing if the new type is the playing one, and otherwise the old track stops and one of
+the new type's starts at once, with no fade.
 
-A music type whose folder is absent has an empty file list; its `GetFileName` falls back to
-the bare `FNAM` folder path, the stream open fails, and the music routine (`0x8e2680`) has
-already stopped the old track: silence. That is **Missing** here, which also stops the
-old track. So a New Vegas `DefaultDungeon` cell outside any audio marker (`Vault19a`) is
-silent, as in the original: New Vegas ships none of the `Default*` folders.
+**Fallout 3, New Vegas.** A cell and a worldspace each name a music type (GECK wiki *World
+Spaces*: "Set the music type for this worldspace"; deprecated in New Vegas for audio
+markers), and a region's Music Type plays "when the player is within the confines of the
+currently selected region" (GECK wiki *Regions*). `RDMO` counts only when its form is a
+music type: New Vegas's `RDSB` media sets share the field. No vanilla Fallout 3 region
+authors `RDMO`. The order cell → region → worldspace → Default Music is an **engine
+choice**, as are a worldspace not inheriting its parent's music and leaving the legacy
+`XCMT` and `RDMD` fields unread (17 cells and 2 regions in Fallout 3).
+
+A music type whose folder is absent is **Missing**, which stops the old track: silence
+(**engine choice**). So a New Vegas `DefaultDungeon` cell outside any audio marker
+(`Vault19a`) is silent: New Vegas ships none of the `Default*` folders.
 
 A music type's level: Fallout 3 authors no `ANAM`. New Vegas's sign marks looping
 ("dB (positive = Loop)"); its magnitude is played as an attenuation, `-|ANAM|` dB, for
@@ -149,22 +146,26 @@ either sign (MUS-SEL-003). The GECK's Music Type dialog has the two fields this 
   music until the layer ends (New Vegas's `VVault11ExterminationChairSCRIPT` does exactly
   that).
 - **`StreamMusic "<file>" | Public | Explore | Dungeon | Random | Battle`** (Oblivion,
-  opcode `0x104e`, a string-form command; `Oblivion.exe` runs it at `0x509610`, #6903):
-  - a keyword makes its category the music's (`0x6acd10`, the 1.7 s transition of §7):
-    `Random` rolls one of four (Explore, Public, Dungeon, Explore, so Explore is twice as
-    likely). The music plays on from that folder after a track, as the update replays the
-    current type;
-  - a quoted path relative to the game folder plays at once (`0x6ab160`) as Default
-    music, so when it ends the Default music (`Explore\`) plays on;
-  - `Battle` is ignored: the update ends battle music whenever the player is not in
-    combat (`0x6ad9fc`), and in combat it is already playing.
+  opcode `0x104e`, a string-form command). The source is the CS wiki's *StreamMusic*
+  page, which warns that the function is undocumented by Bethesda and partly broken:
+  - a keyword plays a random track of its folder. `Random` picks Public, Explore or
+    Dungeon, each equally likely. The music plays on from that folder after a track
+    (**engine choice**);
+  - a quoted path, "relative to the Oblivion-folder", plays once, at once. "At the end of
+    the file, a new random music will be chosen according to the current location", so
+    the place's music then starts a track of its own. The stream counts as Default
+    music (**engine choice**);
+  - `Battle` is ignored: the page gives the keyword only under a mod ("requires: EMC2");
+  - the playing song restarts, and no stream starts, when the file does not exist
+    ("causes the game to restart the song that is currently playing"), in combat ("will
+    also not override combat music, the combat-music that is currently playing will be
+    restarted"), and in a cell of Default music type ("only restarts the current
+    track"). The page's workaround holds: `Random` works there, and a file or keyword
+    does once a stream is playing.
 
   A stream outlives a cell change into its own category (a path's is Default) and ends at
-  any other: the cell change compares types, not cells. Battle ends it: combat switches
-  the music to Battle (`0x6136b0` → `0x6acd10`), and when combat ends the place's music
-  returns, not the stream's; a path streamed in combat is dropped ("StreamMusic will also
-  not override combat music", CS *StreamMusic*). A missing file is **Missing** and the
-  playing track keeps playing (PRD §6 row 5).
+  any other, since the cell change compares types, not cells. Battle ends it, and when
+  combat ends the place's music returns, not the stream's. Both are **engine choices**.
 - **OBSE `GetCellMusicType` / `SetCellMusicType`** (Oblivion, opcodes `0x1617` / `0x19e5`
   by xOBSE's command-table order; MUS-SCR-004) read the player's cell's own category and
   give a cell another one. The override wins over the cell's `XCMT` in the translate step
@@ -196,25 +197,11 @@ The one exception is New Vegas's audio-marker music: "Will not stop the currentl
 music of a music marker. NV Only." (the GECK wiki's later *PlayMusic* page, #6902), so a
 marker's Location stems play on beside the scripted track.
 
-`Fallout3.exe` runs it the same way (#6946), which settles the GECK 1.1 page's "Will non
-stop the currently playing music of the cell" as a stop. The music manager plays one
-DirectShow stream for every kind of music:
-- `PlayMusic` (`0x79f860`) calls the play-music-type entry (`0x8e10b0`), a no-op while
-  the same type already plays, which opens the type's file through the music routine
-  (`0x8e2680`): the playing stream is torn down (`0x8e2530`) and the scripted file
-  started at once. The cell's music plays on that stream, so it stops.
-- The music update (`0x8e2fe0`) fades to the battle music (mode 5, the `BattleMusic`
-  default object) whenever the combat check (`0x81b750`, re-evaluated every
-  `fCombatMusicUpdateTime` s) holds and the stream plays anything but a death or success
-  sting or battle music already (`0x8e35ea`). A scripted track is not exempt.
-- While the battle music plays, the music routine refuses a `PlayMusic` (mode 5 rejects
-  modes 0 and 3), and after combat the cell's music plays, not the scripted track.
-- The cell-change handlers (`0x6e2d06`, `0x8bfc37`) play the new cell's type on the same
-  stream, which ends a scripted track.
-
-So Battle ends a `PlayMusic` directive (MUS-CMB-004), as it ends an Oblivion stream, and
-a cell change ends the layer. New Vegas is taken to follow: it keeps the shared music
-code, and its executable is encrypted.
+The GECK 1.1 *PlayMusic* page says the opposite of the cell's music ("Will non stop the
+currently playing music of the cell"). Replacing it is an **engine choice** (#6946, #7332),
+and so are the rules around it: Battle ends a `PlayMusic` directive (MUS-CMB-004), a
+request made while Battle plays is dropped, the place's music follows combat, and a cell
+change ends the layer. Fallout 3 and New Vegas share them.
 
 ## 5. Battle and stings
 
@@ -227,9 +214,8 @@ code, and its executable is encrypted.
   track advancing at a reduced gain. The winner's `PNAM` attenuation and `WNAM` fade apply when
   ducking begins and the same fade restores gain when it ends. Kira treats gain at or below −60 dB
   as silence while the playhead continues. When combat ends, the layer holds for the recovery
-  time (§7), then Location returns to its normal gain or resumes. Oblivion has none: it counts the actors whose combat
-  targets include the player (`0x6136b0` / `0x6136e0`) and switches back when the count
-  reaches 0.
+  time (§7), then Location returns to its normal gain or resumes. Oblivion has none: it switches
+  back when no actor has the player as a combat target (**engine choice**).
 - **Authored combat finales (XWMA-MUSC-008).** When combat ends with a finale available on
   the current track, Battle waits for the next `MUST.FNAM` cue on the active playback
   timeline. Cues inside a loop recur on each pass. ByroRedux uses a 250 ms crossfade
@@ -238,22 +224,20 @@ code, and its executable is encrypted.
   Renewed combat cancels a pending finale or fades out an active one.
   [Creation Kit Music Track](https://skyrimck.uesp.net/wiki/Music_Track).
 - **Stings (MUS-STG, #6901).** Oblivion plays `Special\death.mp3` on the player's death
-  (`0x600b7d`) and `Special\success.mp3` on a level-up (`0x5ad005`, the "Success" track
-  UESP lists), both on its one music graph (`0x6ab160`), which stops the track that was
-  playing. Fallout 3 and New Vegas play sounds, not music types: `MUSDeath`
-  (`fx\mus\mus_death.wav`) when the player dies, after stopping the music (`0x7e5d7d`,
-  `0x8e52b0`), and `MUSSuccess` (`fx\mus\mus_success.wav`) when the level-up menu opens
-  (`LevelUpMenu::Update`, `0x93cdd0`), over the music. `Fallout3.exe` never reads the
-  Death, Success or Level Up Music objects: no `GetDefaultObject` call names slot 11, 12 or
-  13 (MUS-STG-003). A sting plays once. The level-up sound leaves the music playing;
-  every other sting ends the Script layer and stops Battle and Location, which stay
-  silent (`music.status`: "paused under a sting's silence") until the place changes,
-  combat starts or a script plays, and then start a fresh track (MUS-STG-004): Oblivion's
-  update replays the sting's type, a no-op, until one of those changes the type. Both drivers are the ones the console
-  reaches (MUS-RPT-004): `levelup xp <n>` awards levels through the same loop that
-  pushes the level-up event, and `obscript.cmd 0x14 108b` (`KillActor` on the player)
-  inserts `Dead`, which the controller watches on the player. Oblivion's level-up sting
-  is translated but has no driver yet: Oblivion levels by major-skill increases, which the
+  and `Special\success.mp3` on a level-up (UESP *Oblivion: Music*: the two are "played
+  when the player levels up and dies"), both in the music's place. Fallout 3 and New Vegas
+  play sounds, not music types: `MUSDeath` (`fx\mus\mus_death.wav`) when the player dies,
+  in the music's place, and `MUSSuccess` (`fx\mus\mus_success.wav`) on a level-up, over the
+  music. They read no Death, Success or Level Up Music object (MUS-STG-003). A sting plays
+  once. The level-up sound leaves the music playing; every other sting ends the Script
+  layer and stops Battle and Location, which stay silent (`music.status`: "paused under a
+  sting's silence") until the place changes, combat starts or a script plays, and then
+  start a fresh track (MUS-STG-004). The Fallout sounds, which stings replace the music
+  and how the music comes back are **engine choices** (#7332). Both drivers are the ones
+  the console reaches (MUS-RPT-004): `levelup xp <n>` awards levels through the same loop
+  that pushes the level-up event, and `obscript.cmd 0x14 108b` (`KillActor` on the player)
+  inserts `Dead`, which the controller watches on the player. Oblivion's level-up sting is
+  translated but has no driver yet: Oblivion levels by major-skill increases, which the
   engine does not model (`levelup xp` awards no level under classic-TES rules).
 
 ## 6. New Vegas media sets
@@ -389,7 +373,7 @@ game's master and official DLC (PRD §7.2 scenario 1, §8), 2026-11-14:
 | Game | Sources | Source coverage | Playable coverage |
 |---|---|---|---|
 | Fallout 3 | 591 cells, 16 worldspaces, 2 default objects (Default, Battle; #6901), 31 music types | 100 % | cells 99.8 % (one `.wav` the install lacks), music types 93.3 % |
-| New Vegas | 375 cells, 3 worldspaces, 14 region battle sets, 2 default objects, 520 audio-marker areas | 100 % | markers and battle sets 100 % (6 marker areas silent until a faction actor is found: Faction Not Found is None); cells, worldspaces and default objects 0 %: the `Default*` folders are not shipped, and the original is silent there too (§3) |
+| New Vegas | 375 cells, 3 worldspaces, 14 region battle sets, 2 default objects, 520 audio-marker areas | 100 % | markers and battle sets 100 % (6 marker areas silent until a faction actor is found: Faction Not Found is None); cells, worldspaces and default objects 0 %: the `Default*` folders are not shipped, so they are silent (§3) |
 | Oblivion | 1919 cells, 39 worldspaces, 128 regions | 100 % | 100 % |
 
 `docs/smoke-tests/music-fo3.sh` drives scenarios 2 to 5, `music-fnv.sh` scenario 6 (at
@@ -431,14 +415,14 @@ registry's not-saved list with its reason.
 | MUS-SEL-003 positive `ANAM` | GECK wiki *Music Type* | closed (#6902): the sign is the Loop flag, the magnitude the attenuation |
 | MUS-SEL-004, MUS-CMB-002 (Fallout 3 / New Vegas) | executable defaults, `FalloutNV.esm` GMSTs | closed (§7) |
 | MUS-SEL-004, MUS-CMB-002 (Oblivion) | `Oblivion.exe` (the music manager's transition and update, the combat-target count) | closed (#6903): 0.85 s out then in, a cell change at once; no recovery (§7) |
-| MUS-SRC-002 precedence, Fallout 3 `RDMD`, New Vegas silence (§3.4) | `Fallout3.exe` (`TESObjectCELL::GetMusicType`, the region and cell loaders, the music routine) | closed (#6900): cell → exterior's worldspace → Default Music, no region; `RDMD` / `XCMT` dropped; an absent folder is silence (§3) |
-| MUS-SCR-005, MUS-CMB-004 (`PlayMusic`) | vanilla scripts (`MQ05Script`, `MQ11Script`, `VVault11ExterminationChairSCRIPT`, `VCG00`); `Fallout3.exe` (`PlayMusic`, the music routine and update, the cell-change handlers) | closed (#6899, #6946): replaces the cell's music; Battle ends it; a cell change ends it (§4) |
+| MUS-SRC-002 precedence, Fallout 3 `RDMD`, New Vegas silence (§3.4) | GECK wiki *World Spaces*, *Regions*; the order is an engine choice | closed (#6900, #7332): cell → exterior's region `RDMO` → worldspace → Default Music; `RDMD` / `XCMT` unread; an absent folder is silence (§3) |
+| MUS-SCR-005, MUS-CMB-004 (`PlayMusic`) | vanilla scripts (`MQ05Script`, `MQ11Script`, `VVault11ExterminationChairSCRIPT`, `VCG00`), GECK wiki *PlayMusic*; Battle and cell-change rules are engine choices | closed (#6899, #6946, #7332): replaces the cell's music; Battle ends it; a cell change ends it (§4) |
 | MUS-SEL-004 (New Vegas) a Location / Dungeon set's `ENAM` crossfade overlap | none found: `FalloutNV.exe` is encrypted, JohnnyGuitar NVSE's `MediaSet` names the field only | deviation (PRD §6 row 6, #6946): `FNAM` fades every change; `ENAM` unread |
-| MUS-STG-003, MUS-STG-004 | `Fallout3.exe` (`GetDefaultObject` callers, the death handler, `LevelUpMenu`), `Oblivion.exe` (the sting calls, the update) | closed (#6901): Fallout 3 / New Vegas stings are sounds, the level-up one over the music; the music objects are unread; other stings stop the music until the place, combat or a script changes it (§5) |
+| MUS-STG-003, MUS-STG-004 | UESP *Oblivion: Music* (the two files and their events); the rest are engine choices | closed (#6901, #7332): Fallout 3 / New Vegas stings are sounds, the level-up one over the music; the music objects are unread; other stings stop the music until the place, combat or a script changes it (§5) |
 | MUS-CMB-003 (New Vegas) intro / outro | xEdit labels, Nexus wiki (2014) | closed: Intro on entering combat, Outro on leaving it |
 | MUS-CMB-001 (New Vegas) Dungeon sets | GECK wiki *Media Set* | closed (#6902): Explore while exploring, Battle (with Intro / Outro) in combat; Suspense needs an alert state |
 | `NAM1` looping and Faction Not Found; Suspense | JohnnyGuitar NVSE's `MediaLocationController`, OpenMW ESM4 | closed (#6906): decoded; the relation applies while a faction actor is found, else Faction Not Found; Suspense under tension; actors found inside the area until detection exists |
 | MUS-CMB-001 (New Vegas) battle precedence; overlap; when a set advances; Location / Retrigger Delay | none found | #6906 |
 | Q3: how the relation picks a list | Nexus wiki *Fallout New Vegas Music* (2014): by the conditional faction's relation to the player | closed (#6904); `NAM1`'s forced list undecoded |
-| MUS-SRC-008, MUS-SCR-003 (Oblivion) | `Oblivion.exe` (`GetMusicType`, the cell-change hook, `StreamMusic`) | closed (#6903): cell → region → worldspace, Default falling through; a stream outlives a cell change into its own category (§3, §4) |
+| MUS-SRC-008, MUS-SCR-003 (Oblivion) | UESP *CELL*, CS wiki *StreamMusic*; the source order and a stream's cell-change rule are engine choices | closed (#6903, #7332): cell → region → worldspace, Default falling through; a stream outlives a cell change into its own category (§3, §4) |
 | MUS-SCR-004 (OBSE opcodes) | xOBSE `CommandTable.cpp` order, checked against five known OBSE opcodes | closed: `0x1617`, `0x19e5` |

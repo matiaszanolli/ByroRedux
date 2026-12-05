@@ -146,9 +146,6 @@ pub(crate) struct Directive {
     /// Script layer: chooses another track when one ends rather than handing back to Location (an
     /// Oblivion `StreamMusic` keyword, #6903).
     pub(crate) persists: bool,
-    /// Script layer: what plays once this directive's track ends (an Oblivion streamed file hands
-    /// over to the Default music, #6903).
-    pub(crate) then: Option<Box<Directive>>,
     /// Battle layer: how long it holds after combat ends (MUS-CMB-002).
     pub(crate) recovery_secs: Option<f32>,
     /// Battle layer: played once on entering and on leaving combat (MUS-CMB-003).
@@ -174,7 +171,6 @@ impl Directive {
             over_music: false,
             ends_on_battle: false,
             persists: false,
-            then: None,
             recovery_secs: None,
             intro: None,
             outro: None,

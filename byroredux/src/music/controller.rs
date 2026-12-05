@@ -441,6 +441,12 @@ impl Default for MusicController {
 
 impl byroredux_core::ecs::Resource for MusicController {}
 
+/// Whether a playlist track repeats by itself: a looping directive, or a place's or battle's
+/// only track.
+fn loops(directive: &Directive, tracks: usize, layer: Layer) -> bool {
+    directive.looping || tracks == 1 && !matches!(layer, Layer::Sting | Layer::Script)
+}
+
 impl MusicController {
     pub(crate) fn seeded(seed: u64) -> Self {
         let mut layers: [LayerState; 4] = Default::default();
@@ -459,9 +465,56 @@ impl MusicController {
         self.state(layer).directive.as_deref()
     }
 
-    /// Report a directive that is not played (a missing `StreamMusic` file): once per session.
-    pub(crate) fn note(&mut self, layer: Layer, directive: &Directive) {
-        self.report(layer, directive);
+    /// Oblivion `StreamMusic` (CS *StreamMusic*, MUS-SCR-003). It restarts the playing song
+    /// instead of starting a stream: in combat ("will also not override combat music, the
+    /// combat-music that is currently playing will be restarted"), for a file that does not
+    /// exist, and in a Default-type place, where only `Random` works until a stream is playing
+    /// (the page's own workaround).
+    pub(crate) fn stream(&mut self, directive: Directive, out: &mut dyn MusicOutput) {
+        let default_place = self.state(Layer::Location).directive.as_ref().is_some_and(|d| d.category == Some(0));
+        let refused = if self.state(Layer::Battle).directive.is_some() {
+            Some("combat music is playing")
+        } else if directive.outcome() == Outcome::Missing {
+            self.report(Layer::Script, &directive);
+            Some("the file does not exist")
+        } else if default_place
+            && self.state(Layer::Script).outcome() != Some(Outcome::Playing)
+            && !directive.source.label.eq_ignore_ascii_case("random")
+        {
+            Some("the place's music type is Default")
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            log::info!("music: {}: {why}; the playing track restarts", directive.source);
+            self.restart_playing(out);
+            return;
+        }
+        // The stream takes the game's one song: the place chooses afresh once it is over.
+        if directive.outcome() == Outcome::Playing {
+            let fade = directive.change_fade_secs.unwrap_or(directive.fade_secs);
+            self.layers[Layer::Location as usize].stop_all(out, fade);
+        }
+        self.set(Layer::Script, Some(directive), out);
+    }
+
+    /// Start the audible playlist track again from the beginning.
+    fn restart_playing(&mut self, out: &mut dyn MusicOutput) {
+        for layer in [Layer::Battle, Layer::Script, Layer::Location] {
+            let state = &mut self.layers[layer as usize];
+            if state.suspended.is_some() {
+                continue;
+            }
+            let (Some(d), Some(track)) = (state.directive.as_deref(), state.track.as_mut()) else { continue };
+            let Content::Playlist(tracks) = &d.content else { continue };
+            out.stop(track.voice, 0.0);
+            if out.play(track.voice, &track.key, d.level, 0.0, loops(d, tracks.len(), layer)) {
+                track.clock = 0.0;
+            } else {
+                state.track = None;
+            }
+            return;
+        }
     }
 
     /// Log an Unresolved source or a Missing path once per session (MUS-RPT-002).
@@ -598,8 +651,9 @@ impl MusicController {
         self.select_music_type(out);
     }
 
-    /// Oblivion's place change (#6903): `0x6ab160` keeps the music whose type is the new place's
-    /// and replaces any other, so a stream outlives a change into its own category only.
+    /// Oblivion's place change (engine choice, #7332): the music whose type is the new place's
+    /// keeps playing and any other is replaced, so a stream outlives a change into its own
+    /// category only.
     pub(crate) fn place_category(&mut self, category: u32, out: &mut dyn MusicOutput) {
         if self.state(Layer::Script).directive.as_ref().and_then(|d| d.category).is_some_and(|own| own != category) {
             self.set(Layer::Script, None, out);
@@ -612,10 +666,8 @@ impl MusicController {
     }
 
     /// Play a sting (MUS-STG-004, #6901): over the music (Fallout 3 / New Vegas's level-up), or in
-    /// its place. Fallout3.exe stops the music on the player's death (`0x8e52b0`); Oblivion.exe
-    /// plays both stings on its one music graph, stopping the track (`0x6ab160`), and nothing
-    /// comes back until the place changes, combat starts or a script plays: the place's music then
-    /// starts afresh.
+    /// its place. Nothing comes back until the place changes, combat starts or a script plays: the
+    /// place's music then starts afresh (engine choice, #7332).
     pub(crate) fn sting(&mut self, directive: Directive, out: &mut dyn MusicOutput) {
         if !directive.over_music {
             self.set(Layer::Script, None, out);
@@ -636,7 +688,7 @@ impl MusicController {
         self.step_battle(inputs, battle, out);
 
         // Battle replaces an Oblivion stream: arriving in combat, or combat starting under it, ends
-        // it, and Location follows combat (Oblivion.exe `0x6acd10`, MUS-CMB-004, #6903).
+        // it, and Location follows combat (engine choice, MUS-CMB-004, #7332).
         if self.state(Layer::Battle).outcome() == Some(Outcome::Playing)
             && self.state(Layer::Script).directive.as_ref().is_some_and(|d| d.ends_on_battle)
         {
@@ -739,8 +791,8 @@ impl MusicController {
                 // A battle set's outro plays as Battle hands back (MUS-CMB-003).
                 let outro = self.state(Layer::Battle).directive.as_ref().and_then(|d| d.outro.clone().map(|key| (key, d.level)));
                 self.set(Layer::Battle, None, out);
-                // Not after a death sting, under a movie, or under a scripted track: the original
-                // stops all music there (#6928).
+                // Not after a death sting, under a movie, or under a scripted track: all music stops
+                // there (#6928).
                 if let Some((key, level)) = outro.filter(|_| !matches!(self.mix_for(Layer::Battle, inputs), Mix::Paused(_))) {
                     let voice = Layer::Battle.voice(ONE_SHOT_SLOT);
                     if out.play(voice, &key, level, 0.0, false) {
@@ -897,9 +949,9 @@ impl MusicController {
                 let ended = state.track.as_ref().is_some_and(|p| live && !d.looping && !out.active(p.voice));
                 if ended {
                     state.track = None;
-                    // A legacy sting or script can hand back to Location or to a follow-up directive.
+                    // A legacy sting or script hands back to Location.
                     if matches!(layer, Layer::Sting | Layer::Script) && !d.persists {
-                        state.directive = d.then.as_deref().cloned().map(Arc::new);
+                        state.directive = None;
                         return;
                     }
                 }
@@ -907,7 +959,7 @@ impl MusicController {
                     let voice = layer.voice(0);
                     let fade = state.start_fade.take().unwrap_or(d.fade_secs);
                     let index = state.shuffle.next(tracks.len());
-                    let looping = d.looping || tracks.len() == 1 && !matches!(layer, Layer::Sting | Layer::Script);
+                    let looping = loops(&d, tracks.len(), layer);
                     // AUD-3: skip a file that cannot play and try the rest of this playlist.
                     let played = (0..tracks.len())
                         .map(|offset| &tracks[(index + offset) % tracks.len()])
@@ -1586,8 +1638,8 @@ pub(crate) mod tests {
         assert_eq!(music.track(Layer::Location, &out).unwrap().1, 2.0, "the held seconds did not count");
     }
 
-    /// #6903 — Oblivion.exe's `0x6acd10`: combat replaces a stream, which does not come back.
-    /// #6946 — Fallout3.exe drops a `PlayMusic` while Battle plays, the same flag. A Script
+    /// #6903 — combat replaces a stream, which does not come back.
+    /// #6946 — a `PlayMusic` while Battle plays is dropped, the same flag. A Script
     /// directive Battle does not end (no game's translation makes one now) replaces Battle instead.
     #[test]
     fn battle_ends_a_stream_or_a_play_music_track_and_an_unflagged_one_replaces_battle() {
@@ -1613,7 +1665,7 @@ pub(crate) mod tests {
         assert!(music.status(&out)[3].contains("paused under Script"), "{:?}", music.status(&out));
     }
 
-    /// #6903 — Oblivion.exe's cell change (`0x6ab160`): another category's music starts at once; a
+    /// #6903 — an Oblivion cell change: another category's music starts at once; a
     /// stream outlives the change into its own category and ends otherwise, not on the cell leave.
     #[test]
     fn an_oblivion_place_change_switches_at_once_and_a_stream_outlives_its_own_category() {
@@ -1639,28 +1691,72 @@ pub(crate) mod tests {
         assert!(music.directive(Layer::Script).is_none(), "and ends in a Public one");
     }
 
-    /// #6903 — after its track, a `StreamMusic` keyword plays another of its folder (Oblivion.exe's
-    /// update replays the current type), and a streamed file hands over to the Default music.
+    /// #6903 — after its track, a `StreamMusic` keyword plays another of its folder; #7332 — a
+    /// streamed file hands back to the place, which chooses its track afresh.
     #[test]
-    fn an_oblivion_stream_keyword_plays_on_and_a_streamed_file_hands_over_to_default() {
+    fn an_oblivion_stream_keyword_plays_on_and_a_streamed_file_hands_back_to_the_place() {
         let mut out = FakeOutput { live: true, ..Default::default() };
         let mut music = MusicController::seeded(1);
-        let keyword = Directive { persists: true, ..playlist("Dungeon", &["music\\dungeon\\a.mp3", "music\\dungeon\\b.mp3"]) };
-        music.set(Layer::Script, Some(keyword), &mut out);
+        let place = Directive { category: Some(1), ..playlist("Public", &["music\\public\\p.mp3"]) };
+        music.set(Layer::Location, Some(place), &mut out);
+        music.step(frame(1.0), no_battle, &mut out);
+        let keyword = Directive { persists: true, category: Some(2), ..playlist("Dungeon", &["music\\dungeon\\a.mp3", "music\\dungeon\\b.mp3"]) };
+        music.stream(keyword, &mut out);
         music.step(frame(0.1), no_battle, &mut out);
         let first = out.voices[&8].0.clone();
         out.voices.remove(&8);
         music.step(frame(0.1), no_battle, &mut out);
         assert_ne!(out.voices[&8].0, first, "the next track of the keyword's folder");
-        let default = Directive { persists: true, category: Some(0), ..playlist("Default", &["music\\explore\\x.mp3"]) };
-        let file = Directive { then: Some(Box::new(default)), category: Some(0), ..playlist("file", &["music\\special\\s.mp3"]) };
-        music.set(Layer::Script, Some(file), &mut out);
+        let file = Directive { category: Some(0), ..playlist("file", &["music\\special\\s.mp3"]) };
+        music.stream(file, &mut out);
         music.step(frame(0.1), no_battle, &mut out);
+        out.faded.clear();
         out.voices.remove(&8);
         music.step(frame(0.1), no_battle, &mut out);
         music.step(frame(0.1), no_battle, &mut out);
-        assert_eq!(music.directive(Layer::Script).map(|d| d.source.label.as_str()), Some("Default"));
-        assert_eq!(out.voices[&8].0, "music\\explore\\x.mp3");
+        assert!(music.directive(Layer::Script).is_none());
+        assert!(out.faded.contains(&"play 24 1".to_string()), "the place starts a track, not a resume: {:?}", out.faded);
+        assert_eq!(music.track(Layer::Location, &out).unwrap().0, "music\\public\\p.mp3");
+    }
+
+    /// #7332 — CS *StreamMusic*: a missing file, combat, and a Default-type place each restart the
+    /// playing track; in a Default place `Random` works, and a file then does too.
+    #[test]
+    fn a_refused_stream_restarts_the_playing_track() {
+        let mut out = FakeOutput::default();
+        let mut music = MusicController::seeded(1);
+        let place = |category| Directive { category: Some(category), ..playlist("place", &["music\\explore\\x.mp3"]) };
+        let file = || Directive { category: Some(0), ..playlist("data\\music\\s.mp3", &["music\\s.mp3"]) };
+        let restarted = |music: &mut MusicController, out: &mut FakeOutput, directive: Directive| {
+            music.step(frame(2.0), no_battle, out);
+            out.faded.clear();
+            music.stream(directive, out);
+            assert!(music.directive(Layer::Script).is_none(), "no stream starts");
+            assert_eq!(out.faded, ["stop 24 0", "play 24 0"]);
+            assert_eq!(music.track(Layer::Location, out).unwrap().1, 0.0, "from the beginning");
+        };
+        music.set(Layer::Location, Some(place(1)), &mut out);
+        let missing = Directive { content: Content::Missing("nope.mp3".into()), ..file() };
+        restarted(&mut music, &mut out, missing);
+        music.set(Layer::Location, Some(place(0)), &mut out);
+        restarted(&mut music, &mut out, file());
+
+        let random = Directive { persists: true, category: Some(0), ..playlist("Random", &["music\\explore\\r.mp3"]) };
+        music.stream(random, &mut out);
+        assert!(music.directive(Layer::Script).is_some(), "Random works in a Default place");
+        music.step(frame(0.1), no_battle, &mut out);
+        music.stream(file(), &mut out);
+        assert_eq!(music.directive(Layer::Script).map(|d| d.source.label.as_str()), Some("data\\music\\s.mp3"));
+
+        music.set(Layer::Script, None, &mut out);
+        let battle = playlist("Battle", &["music\\battle\\b.mp3"]);
+        let fight = Inputs { dt: 2.0, in_combat: true, ..Default::default() };
+        music.step(fight, || battle.clone(), &mut out);
+        music.step(fight, || battle.clone(), &mut out);
+        out.faded.clear();
+        music.stream(file(), &mut out);
+        assert!(music.directive(Layer::Script).is_none());
+        assert_eq!(out.faded, ["stop 16 0", "play 16 0"], "the combat music restarts");
     }
 
     /// #6902 — a New Vegas music marker's music plays on beside a scripted track (GECK wiki
