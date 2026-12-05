@@ -208,6 +208,17 @@ pub(crate) fn object_cell_unauthored(
     })
 }
 
+/// #7582 for FO3/FNV — whether no authored quad covers cell `(cx, cy)`: [`object_cell_unauthored`] for a family
+/// that enumerates its quads from the archives' name tables (`(level, x, y)` south-west corners at any level)
+/// instead of probing a lattice. Those quads sit on lattices no single origin reproduces (#5222), so the
+/// authored set itself is the answer.
+pub(crate) fn cell_outside_authored_quads(cx: i32, cy: i32, authored: &[(i32, i32, i32)]) -> bool {
+    let cell = quad_rect(cx, cy, 1);
+    !authored
+        .iter()
+        .any(|&(level, qx, qy)| rects_overlap(quad_rect(qx, qy, level), cell))
+}
+
 /// Tracks quad keys that left residency and later came back — real thrash
 /// across a traversal, as opposed to `streaming::StreamingTelemetry`'s
 /// `superseded_*` counters, which only catch one in-flight load being
@@ -433,6 +444,19 @@ mod tests {
         assert!(unauthored);
         // 6 - 1 = 5 -> quad 4 at x = 5, 8 -> 1 at x = 1; 7 - 2 = 5 -> y 6, 2.
         assert_eq!(asked, [(4, 5, 6), (8, 1, 2), (16, 1, 2), (32, 1, 2)]);
+    }
+
+    /// FO3/FNV — any authored quad over the cell, at any level and on any lattice, authors it.
+    #[test]
+    fn an_authored_quad_at_any_level_or_offset_authors_its_cells() {
+        // A level-8 quad off the (0,0) lattice (FO3's shape, #5222) covers x -3..=4, y 1..=8.
+        let authored = [(8, -3, 1), (4, 20, 20)];
+        assert!(!cell_outside_authored_quads(-3, 1, &authored), "south-west corner");
+        assert!(!cell_outside_authored_quads(4, 8, &authored), "north-east corner");
+        assert!(!cell_outside_authored_quads(23, 23, &authored), "inside the level-4 quad");
+        assert!(cell_outside_authored_quads(5, 8, &authored), "one cell east of the level-8 quad");
+        assert!(cell_outside_authored_quads(-3, 0, &authored), "one cell south of it");
+        assert!(cell_outside_authored_quads(0, 0, &[]), "a worldspace with no quads authors nothing");
     }
 
     #[test]

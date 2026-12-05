@@ -116,16 +116,18 @@ lod_absent_families() {
 # Skyrim and FO4 bake their level-4 object LOD one segment per cell (V6) and Skyrim its trees one file per
 # 4x4 quad with per-tree positions, so a quad that straddles the resident boundary draws its non-resident
 # cells and the moat reads 0. FO3 and FNV `blocks\` quads are holed per cell by triangle position
-# (DLOD-OBJ-005), but their count is reported, not failed: it includes cells with no authored `blocks\` file
-# (the counter does not learn those for this family), and FO3's level-8 quads are still dropped whole.
-# Oblivion's rings are per cell, and its count is reported too.
+# (DLOD-OBJ-005), and since #7582's FO3/FNV follow-up the count skips cells under no authored `blocks\` quad
+# (read from the archive index), so their object moat is failed too: FNV's west edge, (-18,0) at radius 3,
+# read 43 such cells before and 0 after. The FO3 boundary fixture (MegatonWorld) authors no object LOD, so
+# FO3's check only bites on a profile that does. FO3's `.dtl` tree count and Oblivion's per-cell rings are
+# reported, not failed.
 #
 # Args:  <profile label>
 # Prints the families whose moat must read 0 on this profile (empty when it is only reported).
 lod_moat_gated_families() {
     case "$1" in
-        skyrim) echo "object tree" ;;
-        fo4)    echo "object" ;;
+        skyrim)         echo "object tree" ;;
+        fo4 | fo3 | fnv) echo "object" ;;
     esac
 }
 
@@ -163,8 +165,9 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check_moat "object tree" skyrim 1 1
     check_moat "" fo4 0 0
     check_moat "object" fo4 5 0
-    check_moat "" fnv 52 0
-    check_moat "" fo3 15 0
+    check_moat "object" fnv 52 0
+    check_moat "object" fo3 15 0
+    check_moat "" fo3 0 7
     check_moat "" oblivion 4 3
     check_gated() {
         local want="$1" got
@@ -178,8 +181,8 @@ if [[ "${1:-}" == "--self-test" ]]; then
     }
     check_gated "object tree" skyrim
     check_gated "object" fo4
-    check_gated "" fnv
-    check_gated "" fo3
+    check_gated "object" fnv
+    check_gated "object" fo3
     check_gated "" oblivion
     check_families() {
         local want="$1"
