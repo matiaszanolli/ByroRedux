@@ -151,6 +151,31 @@ impl AccelerationManager {
         })
     }
 
+    /// The device's uncompacted size for a static BLAS over `vertex_count`
+    /// vertices and `triangle_count` triangles, as the build would query it.
+    /// A size query reads no geometry, so the addresses are left null.
+    pub fn static_blas_size(&self, vertex_count: u32, triangle_count: u32) -> vk::DeviceSize {
+        let vertex_stride = std::mem::size_of::<Vertex>() as vk::DeviceSize;
+        let geometry = triangle_geometry(0, 0, vertex_stride, vertex_count);
+        let build_info = vk::AccelerationStructureBuildGeometryInfoKHR::default()
+            .ty(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL)
+            .flags(STATIC_BLAS_FLAGS)
+            .mode(vk::BuildAccelerationStructureModeKHR::BUILD)
+            .geometries(std::slice::from_ref(&geometry));
+        let mut sizes = vk::AccelerationStructureBuildSizesInfoKHR::default();
+        // SAFETY: query-only call on a live loader; `build_info` holds its
+        // geometry by value and `sizes` is a live out-param.
+        unsafe {
+            self.accel_loader.get_acceleration_structure_build_sizes(
+                vk::AccelerationStructureBuildTypeKHR::DEVICE,
+                &build_info,
+                &[triangle_count],
+                &mut sizes,
+            );
+        }
+        sizes.acceleration_structure_size
+    }
+
     /// Protect the currently eligible rigid draw set from LRU eviction.
     ///
     /// The pre-TLAS recovery pass calls this before it builds any missing

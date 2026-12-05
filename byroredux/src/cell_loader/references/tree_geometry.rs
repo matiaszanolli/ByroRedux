@@ -311,26 +311,30 @@ pub(super) fn import_spt_placement(
         }))
 }
 
-/// The vertices and indices `cached` would add to the geometry pool: its
-/// meshes not already resident under `key`.
+/// The vertices, indices and meshes `cached` would add to the geometry pool:
+/// its meshes not already resident under `key`.
 fn upload_cost(
     registry: &byroredux_renderer::MeshRegistry,
     cached: &CachedNifImport,
     key: &str,
-) -> (usize, usize) {
+) -> (usize, usize, usize) {
     cached
         .meshes
         .iter()
         .enumerate()
         .filter(|(index, _)| !registry.is_cached(key, *index as u32))
-        .fold((0, 0), |(v, i), (_, mesh)| (v + mesh.positions.len(), i + mesh.indices.len()))
+        .fold((0, 0, 0), |(v, i, m), (_, mesh)| {
+            (v + mesh.positions.len(), i + mesh.indices.len(), m + 1)
+        })
 }
 
 /// TREE-GEN-032 — a generated variant the pool has no room for is drawn as
 /// its placeholder, so no tree upload is ever refused for want of room: the
 /// variant's cost is checked against the tree tier before the spawn, and the
-/// placeholder (cached under its own key) takes its place. Counted with the
-/// tree refusals. Anything else, or a variant that fits, passes unchanged.
+/// placeholder (cached under its own key) takes its place. A variant that
+/// would carry the resident trees past their cap (TREE-GEN-024) is drawn the
+/// same way. Each is counted by its reason. Anything else, or a variant that
+/// fits, passes unchanged.
 #[allow(clippy::too_many_arguments)] // The placement's lookup context: each argument is the caller's own.
 pub(super) fn placeholder_if_no_room(
     world: &World,
@@ -347,14 +351,19 @@ pub(super) fn placeholder_if_no_room(
     if !cached.generated_tree {
         return (key, cached);
     }
-    let (vertices, indices) = upload_cost(registry, &cached, &key);
-    if vertices == 0 || registry.tree_upload_fits(vertices, indices) {
+    let (vertices, indices, meshes) = upload_cost(registry, &cached, &key);
+    let fit = registry.tree_upload_fit(vertices, indices, meshes);
+    if vertices == 0 || fit == byroredux_renderer::TreeFit::Fits {
         return (key, cached);
     }
-    registry.note_tree_left_without_geometry();
+    registry.note_tree_left_without_geometry(fit);
     log::debug!(
         "SPT '{model_path}' draws the placeholder: {vertices} vertices / {indices} indices \
-         do not fit the tree tier (TREE-GEN-032)"
+         {} (TREE-GEN-032, 024)",
+        match fit {
+            byroredux_renderer::TreeFit::OverCap => "would pass the resident tree cap",
+            _ => "do not fit the tree tier",
+        }
     );
     let placeholder_key =
         super::super::nif_import_registry::spt_cache_key(record_model_path, tree_form_id);
@@ -738,6 +747,16 @@ mod tests {
         });
         assert_eq!(run(&mut full, variant.clone()), placeholder_key);
         assert_eq!(full.tree_geometry_refusals(), 1);
+
+        // A resident-tree cap already spent (TREE-GEN-024) draws the
+        // placeholder too, counted apart from the pool's refusals.
+        let mut capped = byroredux_renderer::MeshRegistry::new();
+        capped.set_blas_charge(byroredux_renderer::BlasCharge {
+            fixed: byroredux_renderer::TREE_RESIDENT_BYTE_CAP,
+            per_triangle: 0.0,
+        });
+        assert_eq!(run(&mut capped, variant.clone()), placeholder_key);
+        assert_eq!((capped.tree_cap_refusals(), capped.tree_geometry_refusals()), (1, 0));
         assert_eq!(
             run(&mut full, placeholder.clone()),
             variant_key,

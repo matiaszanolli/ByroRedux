@@ -196,7 +196,7 @@ fixture (preview off) per loaded cell, times the load ring's cells.
 | any other | the largest row | none of them has `.spt` trees |
 
 - Before a placement spawns, the variant's cost (its meshes not already
-  resident) is tested against the tree ceiling (`tree_upload_fits`); if it does
+  resident) is tested against the tree ceiling (`tree_upload_fit`); if it does
   not fit, the placement draws its placeholder instead
   (`placeholder_if_no_room`) and `tree_geometry_refusals` counts it. A tree
   refusal latches only the tree tier, is not a scene refusal and so never asks
@@ -207,8 +207,36 @@ fixture (preview off) per loaded cell, times the load ring's cells.
   row's share.
 - Outside an exterior session (interiors, the loose route) the props' bound is
   zero, so trees are admitted like props.
-- Not built: the resident-bytes cap (TREE-GEN-024) and the return to baseline
-  after a traversal (TREE-GEN-025).
+
+**The cap, as built (TREE-GEN-024).** The same test also holds the resident
+trees to PRD §8.1: 1 500 000 pool vertices and 256 MiB
+(`TREE_RESIDENT_VERTEX_CAP`, `TREE_RESIDENT_BYTE_CAP` in `pool_limits.rs`).
+
+- Counted bytes: each tree mesh's pool span; the same bytes again for its own
+  vertex and index buffers, which every tree upload keeps as BLAS build input;
+  and a charge for its BLAS (`BlasCharge`), because the build comes after the
+  upload. The charge is fitted from the device's own static-BLAS size query
+  (`tree_blas_charge`), which gives the uncompacted size.
+- A variant over the cap draws its placeholder and counts in
+  `tree_cap_refusals`, apart from the TREE-GEN-032 refusals. The uploader
+  refuses it too. Neither latches the tier: a smaller variant may still fit,
+  and a drop makes room.
+- With `BYROREDUX_GEOMETRY_CENSUS=1`, `geometry-census-trees` prints the
+  resident vertices and bytes, the cap refusals, and the tree BLAS bytes
+  actually held (`tree_blas_bytes`) beside the charge (`tree_blas_charge`).
+- Not counted: the shared pools' dead spans awaiting compaction, and the old
+  buffers and BLAS in their two-frame deferred destroy.
+- There is no far tier yet (TREE-LOD-001), so "stay on the far tier" is the
+  placeholder.
+- Measured 2026-12-05, radius 12, preview on: no pool refusal at any fixture.
+  New Vegas holds 2 tree meshes (3.0 MB counted) and Fallout 3 4 (6.1 MB).
+  Oblivion reaches the **byte** cap: 260 tree meshes, 805 989 vertices,
+  268 371 177 bytes, and 86 placements drawn as placeholders by the cap. Of
+  those bytes 192.8 MB are geometry and 75.6 MB the BLAS charge; the BLAS
+  actually held were 34.7 MB (compaction). Every loaded tree holds geometry
+  today; the full-tree distance (8 192 units by default, PRD §8.1) comes with
+  the far tier.
+- Not shown: the return to baseline after a traversal (TREE-GEN-025).
 
 ## 5. Ray-tracing boundary
 
@@ -498,7 +526,8 @@ placement draws the placeholder as before.
 | Collider | none (TREE-COL-003): the model is marked classic-dialect so no architecture stand-in is synthesized |
 | Sway | none; Phase 4 (#7462) |
 | No refused upload | the tree tier and the props' bound of §4.5 (TREE-GEN-032) |
-| Resident bytes cap, return to baseline | not built (TREE-GEN-024, -025) |
+| Resident bytes cap | §4.5 (TREE-GEN-024) |
+| Return to baseline | not yet shown (TREE-GEN-025) |
 
 The constants are in `readings.rs` (`Choices`), and the parameters read, with
 where each name came from, in `params.rs`, which the

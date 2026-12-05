@@ -434,7 +434,7 @@ impl VulkanContext {
             .collect();
 let allocator = self.allocator.as_ref().expect("allocator missing");
 
-        match accel.build_blas_batched(
+        let built = match accel.build_blas_batched(
             &self.device,
             allocator,
             &self.graphics_queue,
@@ -447,7 +447,15 @@ let allocator = self.allocator.as_ref().expect("allocator missing");
                 log::warn!("Batched BLAS build failed: {e}");
                 0
             }
+        };
+        // TREE-GEN-024 — the census sets the tree BLAS bytes actually held
+        // beside their charge. A full slot scan, so only when it is asked for.
+        if std::env::var("BYROREDUX_GEOMETRY_CENSUS").as_deref() == Ok("1") {
+            let trees = self.mesh_registry.tree_mesh_handles();
+            let bytes = accel.required_static_blas_bytes(&trees);
+            self.mesh_registry.note_tree_blas_bytes(bytes);
         }
+        built
     }
 
     /// Restore every missing rigid BLAS needed by this frame before TLAS build.

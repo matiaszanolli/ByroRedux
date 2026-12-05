@@ -12,7 +12,8 @@
 //! largest-first with member labels so a run names the assets responsible.
 
 use super::{
-    GeometryAdmissionClass, MeshRegistry, MeshUploadSource, index_slice_bytes, vertex_slice_bytes,
+    GeometryAdmissionClass, MeshRegistry, MeshUploadSource, TREE_RESIDENT_BYTE_CAP,
+    TREE_RESIDENT_VERTEX_CAP, index_slice_bytes, vertex_slice_bytes,
 };
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -233,6 +234,46 @@ impl MeshRegistry {
         groups
     }
 
+    /// TREE-GEN-032 — the props' use against their stated bound, and the
+    /// ceiling generated trees meet. TREE-GEN-024 / 025 — the resident trees
+    /// against their cap: `tree_bytes` charges each BLAS before it is built,
+    /// `tree_blas_bytes` is what the acceleration manager held for them at the
+    /// last static-BLAS batch (a drop since is not subtracted), beside the
+    /// charge's BLAS part. Printed on its own after a chunked geometry
+    /// rebuild too, so a traversal ends with the resident state on record.
+    pub(super) fn log_tree_census_if_requested(&self) {
+        if std::env::var("BYROREDUX_GEOMETRY_CENSUS").as_deref() != Ok("1") {
+            return;
+        }
+        let limits = self.pool_limits;
+        let (tree_ceiling, tree_ceiling_indices) =
+            limits.for_class(GeometryAdmissionClass::Tree, self.tier_use);
+        log::warn!(
+            "geometry-census-trees: prop_vertices={} prop_indices={} \
+             prop_reserve_vertices={} prop_reserve_indices={} \
+             tree_ceiling_vertices={tree_ceiling} \
+             tree_ceiling_indices={tree_ceiling_indices} tree_refusals={} \
+             tree_meshes={} tree_vertices={} tree_indices={} tree_bytes={} \
+             tree_blas_charge={} tree_blas_bytes={} tree_vertex_cap={} \
+             tree_byte_cap={} tree_cap_refusals={}",
+            self.tier_use.prop_vertices,
+            self.tier_use.prop_indices,
+            limits.reserve.prop_vertices,
+            limits.reserve.prop_indices,
+            self.tree_geometry_refusals,
+            self.tier_use.tree_meshes,
+            self.tier_use.tree_vertices,
+            self.tier_use.tree_indices,
+            self.tier_use.tree_resident_bytes(self.blas_charge),
+            self.blas_charge
+                .charge(self.tier_use.tree_meshes, self.tier_use.tree_indices / 3),
+            self.tree_blas_bytes,
+            TREE_RESIDENT_VERTEX_CAP,
+            TREE_RESIDENT_BYTE_CAP,
+            self.tree_cap_refusals,
+        );
+    }
+
     pub(super) fn log_geometry_residency_if_requested(&self) {
         if std::env::var("BYROREDUX_GEOMETRY_CENSUS").as_deref() != Ok("1") {
             return;
@@ -280,21 +321,7 @@ impl MeshRegistry {
                     limits.reserve.actor_vertices,
                     limits.reserve.actor_indices,
                 );
-                // TREE-GEN-032 — the props' use against their stated bound, and
-                // the ceiling generated trees meet.
-                let (tree_ceiling, tree_ceiling_indices) =
-                    limits.for_class(GeometryAdmissionClass::Tree, self.tier_use);
-                log::warn!(
-                    "geometry-census-trees: prop_vertices={} prop_indices={} \
-                     prop_reserve_vertices={} prop_reserve_indices={} \
-                     tree_ceiling_vertices={tree_ceiling} \
-                     tree_ceiling_indices={tree_ceiling_indices} tree_refusals={}",
-                    self.tier_use.prop_vertices,
-                    self.tier_use.prop_indices,
-                    limits.reserve.prop_vertices,
-                    limits.reserve.prop_indices,
-                    self.tree_geometry_refusals,
-                );
+                self.log_tree_census_if_requested();
                 for category in &c.categories {
                     log::warn!(
                         "geometry-census-category: source={} skinned={} morphs={} dedicated={} \

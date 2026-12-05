@@ -329,6 +329,16 @@ pub struct MeshRegistry {
     /// `scene_geometry_admission_rejections`: a refused tree draws its
     /// placeholder, so it is not a refusal the cell must be reloaded for.
     tree_geometry_refusals: u64,
+    /// Tree placements drawn as their placeholder because the resident trees
+    /// would pass the TREE-GEN-024 cap; apart from `tree_geometry_refusals`,
+    /// which TREE-GEN-032 requires to stay at zero.
+    tree_cap_refusals: u64,
+    /// What a tree BLAS is charged against the cap before it is built; set by
+    /// the context from the device ([`Self::set_blas_charge`]).
+    blas_charge: BlasCharge,
+    /// The resident tree BLAS bytes the acceleration manager last reported,
+    /// for the census to set beside the charge ([`Self::note_tree_blas_bytes`]).
+    tree_blas_bytes: u64,
     /// Class the next uploads are admitted as; see [`Self::with_admission_class`].
     admission_class: GeometryAdmissionClass,
     /// Live use of the reserved tiers; sets how much of each reserve lower
@@ -487,6 +497,9 @@ impl MeshRegistry {
             actor_admission_closed: false,
             tree_admission_closed: false,
             tree_geometry_refusals: 0,
+            tree_cap_refusals: 0,
+            blas_charge: BlasCharge::default(),
+            tree_blas_bytes: 0,
             admission_class: GeometryAdmissionClass::Essential,
             tier_use: TierUse::default(),
             pool_limits: PoolLimits::DEFAULT,
@@ -718,6 +731,18 @@ impl MeshRegistry {
             GeometryAdmissionClass::Tree => this.tree_admission_closed = true,
         };
 
+        // TREE-GEN-024 — no tree upload may carry the resident trees past
+        // their cap. Not latched: a smaller variant may still fit.
+        if class == GeometryAdmissionClass::Tree
+            && self.tree_fit_against_cap(vertices.len(), indices.len(), 1) == TreeFit::OverCap
+        {
+            self.tree_cap_refusals += 1;
+            bail!(
+                "{} tree vertices would pass the resident tree cap (TREE-GEN-024)",
+                vertices.len()
+            );
+        }
+
         // Record offsets before appending.
         let v_offset = self.pending_vertices.len() as u32;
         let i_offset = self.pending_indices.len() as u32;
@@ -948,29 +973,97 @@ impl MeshRegistry {
         }
     }
 
-    /// Whether `vertices` / `indices` more of generated tree geometry would be
-    /// admitted now, without uploading anything: the placement draws its
-    /// placeholder instead when they would not (TREE-GEN-032).
-    pub fn tree_upload_fits(&self, vertices: usize, indices: usize) -> bool {
+    /// Whether `meshes` more generated tree meshes, `vertices` / `indices` in
+    /// all, would be admitted now, without uploading anything: the placement
+    /// draws its placeholder instead when they would not. The pool's room
+    /// (TREE-GEN-032) is tested first, then the resident-tree cap
+    /// (TREE-GEN-024).
+    pub fn tree_upload_fit(&self, vertices: usize, indices: usize, meshes: usize) -> TreeFit {
         if !self.geometry_admission_open(GeometryAdmissionClass::Tree) {
-            return false;
+            return TreeFit::NoRoom;
         }
         let (vertex_hard, index_hard) =
             self.pool_limits.for_class(GeometryAdmissionClass::Tree, self.tier_use);
         let live_vertices = self.pending_vertices.len().saturating_sub(self.dead_vertices);
         let live_indices = self.pending_indices.len().saturating_sub(self.dead_indices);
-        live_vertices + vertices <= vertex_hard && live_indices + indices <= index_hard
+        if live_vertices + vertices > vertex_hard || live_indices + indices > index_hard {
+            return TreeFit::NoRoom;
+        }
+        self.tree_fit_against_cap(vertices, indices, meshes)
     }
 
-    /// Tree uploads the pool turned away (TREE-GEN-032). Monotonic.
+    /// The TREE-GEN-024 half of [`Self::tree_upload_fit`].
+    fn tree_fit_against_cap(&self, vertices: usize, indices: usize, meshes: usize) -> TreeFit {
+        let mut after = self.tier_use;
+        after.tree_vertices += vertices;
+        after.tree_indices += indices;
+        after.tree_meshes += meshes;
+        if after.tree_vertices > TREE_RESIDENT_VERTEX_CAP
+            || after.tree_resident_bytes(self.blas_charge) > TREE_RESIDENT_BYTE_CAP
+        {
+            TreeFit::OverCap
+        } else {
+            TreeFit::Fits
+        }
+    }
+
+    /// Tree uploads the pool turned away for want of room (TREE-GEN-032).
+    /// Monotonic.
     pub fn tree_geometry_refusals(&self) -> u64 {
         self.tree_geometry_refusals
     }
 
-    /// Note a tree placement drawn as its placeholder because its geometry
-    /// would not fit ([`Self::tree_upload_fits`]); counted with the refusals.
-    pub fn note_tree_left_without_geometry(&mut self) {
-        self.tree_geometry_refusals += 1;
+    /// Tree placements left without geometry by the resident-tree cap
+    /// (TREE-GEN-024). Monotonic.
+    pub fn tree_cap_refusals(&self) -> u64 {
+        self.tree_cap_refusals
+    }
+
+    /// Note a tree placement drawn as its placeholder because
+    /// [`Self::tree_upload_fit`] answered `fit`; counted by its reason.
+    pub fn note_tree_left_without_geometry(&mut self, fit: TreeFit) {
+        match fit {
+            TreeFit::Fits => {}
+            TreeFit::NoRoom => self.tree_geometry_refusals += 1,
+            TreeFit::OverCap => self.tree_cap_refusals += 1,
+        }
+    }
+
+    /// Resident generated-tree bytes as the TREE-GEN-024 cap counts them,
+    /// their BLAS by the charge.
+    pub fn tree_resident_bytes(&self) -> u64 {
+        self.tier_use.tree_resident_bytes(self.blas_charge)
+    }
+
+    /// Resident generated-tree pool vertices (TREE-GEN-024).
+    pub fn tree_resident_vertices(&self) -> usize {
+        self.tier_use.tree_vertices
+    }
+
+    /// Set what a tree BLAS is charged before it is built (the context does
+    /// this from the device, see [`BlasCharge`]).
+    pub fn set_blas_charge(&mut self, charge: BlasCharge) {
+        self.blas_charge = charge;
+    }
+
+    /// Handles of the live generated-tree meshes. A full slot scan, for the
+    /// census only.
+    pub fn tree_mesh_handles(&self) -> Vec<u32> {
+        self.meshes
+            .iter()
+            .enumerate()
+            .filter_map(|(handle, slot)| {
+                slot.as_ref()
+                    .filter(|mesh| mesh.admission_class == GeometryAdmissionClass::Tree)
+                    .map(|_| handle as u32)
+            })
+            .collect()
+    }
+
+    /// Record the tree BLAS bytes actually resident, for the census to print
+    /// beside the charge.
+    pub fn note_tree_blas_bytes(&mut self, bytes: u64) {
+        self.tree_blas_bytes = bytes;
     }
 
     /// Whether [`GeometryAdmissionClass::Actor`] uploads may still be decoded
@@ -2088,7 +2181,8 @@ mod refcount_tests {
             prop_indices: 1200,
         });
         assert_eq!(room_for(&reg, Tree), 400);
-        assert!(reg.tree_upload_fits(399, 0) && !reg.tree_upload_fits(402, 0));
+        assert_eq!(reg.tree_upload_fit(399, 0, 1), TreeFit::Fits);
+        assert_eq!(reg.tree_upload_fit(402, 0, 1), TreeFit::NoRoom);
 
         // Props inside their bound cost trees nothing.
         upload_as(&mut reg, Prop, 120).unwrap();
@@ -2110,6 +2204,40 @@ mod refcount_tests {
         reg.drop_meshes(&[tree]);
         reg.compact_pending_geometry();
         assert!(reg.geometry_admission_open(Tree), "compaction reopens the tree tier");
+    }
+
+    /// TREE-GEN-024 — the resident trees stay within 1 500 000 vertices and
+    /// 256 MiB, their pool spans and own buffers counted twice over and each
+    /// BLAS by its charge; the byte half can bind first.
+    #[test]
+    fn the_resident_tree_cap_counts_vertices_buffers_and_blas() {
+        let mut reg = MeshRegistry::new();
+        assert_eq!(reg.tree_upload_fit(1_000_000, 0, 1), TreeFit::Fits);
+        assert_eq!(reg.tree_upload_fit(TREE_RESIDENT_VERTEX_CAP + 1, 0, 1), TreeFit::OverCap);
+        // 2 × (1.2 M × 104 + 2.0 M × 4) = 265.6 MB is within 256 MiB; with
+        // 2.5 M indices, 269.6 MB is not, below the vertex cap.
+        assert_eq!(reg.tree_upload_fit(1_200_000, 2_000_000, 1), TreeFit::Fits);
+        assert_eq!(reg.tree_upload_fit(1_200_000, 2_500_000, 1), TreeFit::OverCap);
+        reg.set_blas_charge(BlasCharge { fixed: 10 << 20, per_triangle: 0.0 });
+        assert_eq!(reg.tree_upload_fit(1_200_000, 2_000_000, 1), TreeFit::OverCap);
+    }
+
+    /// An upload past the cap is refused, counted apart from the pool's
+    /// refusals, and latches nothing: a drop makes room again.
+    #[test]
+    fn a_tree_upload_past_the_cap_is_refused_without_closing_the_tier() {
+        use GeometryAdmissionClass::Tree;
+        let mut reg = small_pool_registry(1000, 4000);
+        reg.set_blas_charge(BlasCharge { fixed: TREE_RESIDENT_BYTE_CAP / 2 + 1, per_triangle: 0.0 });
+        let first = upload_as(&mut reg, Tree, 10).expect("one BLAS charge fits");
+        assert!(reg.tree_resident_bytes() > TREE_RESIDENT_BYTE_CAP / 2);
+        assert_eq!(reg.tree_upload_fit(10, 30, 1), TreeFit::OverCap);
+        assert!(upload_as(&mut reg, Tree, 10).is_err(), "two do not");
+        assert_eq!((reg.tree_cap_refusals(), reg.tree_geometry_refusals()), (1, 0));
+        assert!(reg.geometry_admission_open(Tree), "the cap latches nothing");
+        reg.drop_meshes(&[first]);
+        assert_eq!(reg.tree_resident_bytes(), 0, "a drop releases the tree's bytes");
+        upload_as(&mut reg, Tree, 10).expect("room again after the drop");
     }
 
     /// The props' bound takes at most what the ground and actors leave.

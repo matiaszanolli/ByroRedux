@@ -208,6 +208,25 @@ pub(super) fn create_terrain_patch(
     }
 }
 
+/// TREE-GEN-024 — the charge for a generated tree's BLAS before it is built:
+/// the device's static-BLAS size for one triangle as the fixed part, and the
+/// steepest growth per triangle over sizes up to the PRD's full-variant budget
+/// (20 000 triangles over 16 000 vertices, scaled down in the same proportion)
+/// as the rest. The census sets the BLAS bytes actually held beside it.
+pub(super) fn tree_blas_charge(accel: &AccelerationManager) -> crate::mesh::BlasCharge {
+    const TRIANGLES: [u32; 5] = [16, 256, 2_048, 8_192, 20_000];
+    let size = |triangles: u32| {
+        let vertices = (triangles / 5 * 4).max(3);
+        accel.static_blas_size(vertices, triangles)
+    };
+    let fixed = size(1);
+    let per_triangle = TRIANGLES
+        .iter()
+        .map(|&n| size(n).saturating_sub(fixed) as f64 / f64::from(n))
+        .fold(0.0, f64::max);
+    crate::mesh::BlasCharge { fixed, per_triangle }
+}
+
 /// Reserve the terrain patch meshes in the empty registry, so they take its
 /// first handles (#7152: the opaque sort groups by mesh handle, so every patch
 /// draws before any base terrain cell and early-Z rejects the base under it),

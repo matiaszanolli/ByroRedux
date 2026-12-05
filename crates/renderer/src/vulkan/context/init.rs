@@ -692,6 +692,11 @@ impl VulkanContext {
         // #7152 / #7221 — the TSD-4 patch meshes take the first handles and
         // their own refit BLAS.
         reserve_terrain_patch_meshes(terrain_patch.as_mut(), &mut mesh_registry, accel_manager.as_mut());
+        // TREE-GEN-024 — what a generated tree's BLAS is charged against the
+        // resident-tree cap before it is built, fitted from this device.
+        if let Some(accel) = accel_manager.as_ref() {
+            mesh_registry.set_blas_charge(tree_blas_charge(accel));
+        }
 
         let GBufferStage { gbuffer, raw_indirect_views, motion_views_seed, mesh_id_views_seed, normal_views_for_svgf, albedo_views, reactive_views, transparency_views } = create_gbuffer(&device, &gpu_allocator, &graphics_queue, transfer_pool, render_extent)?;
         let n_frames = MAX_FRAMES_IN_FLIGHT;

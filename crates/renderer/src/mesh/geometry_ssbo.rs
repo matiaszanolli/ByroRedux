@@ -765,6 +765,7 @@ impl MeshRegistry {
             self.geometry_generation = self.geometry_generation.wrapping_add(1);
             self.ssbo_vertex_count = job.target_vertex_count;
             self.ssbo_index_count = job.target_index_count;
+            self.log_tree_census_if_requested();
 
             log::info!(
                 "Global geometry SSBO rebuild complete: {} vertices ({:.1} KB), {} indices \

@@ -88,9 +88,10 @@ pub struct PoolReserve {
     pub prop_indices: usize,
 }
 
-/// Live geometry of the three tiers that have a reserve. Dropped spans leave
-/// it at the drop, as they leave the admission count (#6106). Trees have no
-/// reserve, so they are not counted.
+/// Live geometry of the tiers. Dropped spans leave it at the drop, as they
+/// leave the admission count (#6106). The three reserved tiers' use sets how
+/// much of each reserve lower tiers are held off; the trees' use is what the
+/// TREE-GEN-024 cap is tested against (trees hold no reserve).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TierUse {
     pub(crate) ground_vertices: usize,
@@ -99,6 +100,11 @@ pub(crate) struct TierUse {
     pub(crate) actor_indices: usize,
     pub(crate) prop_vertices: usize,
     pub(crate) prop_indices: usize,
+    pub(crate) tree_vertices: usize,
+    pub(crate) tree_indices: usize,
+    /// Tree meshes, one per upload: each carries its own BLAS, whose fixed
+    /// part [`BlasCharge`] charges per mesh.
+    pub(crate) tree_meshes: usize,
 }
 
 impl TierUse {
@@ -110,10 +116,8 @@ impl TierUse {
             GeometryAdmissionClass::Actor => {
                 Some((&mut self.actor_vertices, &mut self.actor_indices))
             }
-            GeometryAdmissionClass::Prop => {
-                Some((&mut self.prop_vertices, &mut self.prop_indices))
-            }
-            GeometryAdmissionClass::Tree => None,
+            GeometryAdmissionClass::Prop => Some((&mut self.prop_vertices, &mut self.prop_indices)),
+            GeometryAdmissionClass::Tree => Some((&mut self.tree_vertices, &mut self.tree_indices)),
         }
     }
 
@@ -121,6 +125,9 @@ impl TierUse {
         if let Some((v, i)) = self.slot(class) {
             *v += vertices;
             *i += indices;
+        }
+        if class == GeometryAdmissionClass::Tree {
+            self.tree_meshes += 1;
         }
     }
 
@@ -134,7 +141,60 @@ impl TierUse {
             *v = v.saturating_sub(vertices);
             *i = i.saturating_sub(indices);
         }
+        if class == GeometryAdmissionClass::Tree {
+            self.tree_meshes = self.tree_meshes.saturating_sub(1);
+        }
     }
+
+    /// Resident bytes of the generated trees as TREE-GEN-024 counts them:
+    /// each tree mesh's span in the shared pools, its own vertex and index
+    /// buffers (every tree upload has them: they are its BLAS build input,
+    /// so the pool bytes are held twice), and its BLAS as `blas` charges it.
+    pub(crate) fn tree_resident_bytes(&self, blas: BlasCharge) -> u64 {
+        let geometry =
+            self.tree_vertices as u64 * VERTEX_BYTES + self.tree_indices as u64 * INDEX_BYTES;
+        2 * geometry + blas.charge(self.tree_meshes, self.tree_indices / 3)
+    }
+}
+
+const VERTEX_BYTES: u64 = std::mem::size_of::<crate::vertex::Vertex>() as u64;
+const INDEX_BYTES: u64 = std::mem::size_of::<u32>() as u64;
+
+/// TREE-GEN-024's cap on resident generated-tree geometry, from the PRD's
+/// §8.1 budgets (`docs/prd/speedtree-geometry.md`): at most 1 500 000 pool
+/// vertices, and at most 256 MiB of vertex, index and acceleration-structure
+/// bytes. A ceiling, not room set aside (TREE-GEN-032): the tree tier's
+/// pool ceiling applies as well.
+pub const TREE_RESIDENT_VERTEX_CAP: usize = 1_500_000;
+pub const TREE_RESIDENT_BYTE_CAP: u64 = 256 * 1024 * 1024;
+
+/// What a tree mesh's BLAS is charged against the TREE-GEN-024 cap before it
+/// is built: the device's own `accelerationStructureSize` for a static BLAS,
+/// fitted as `fixed + per_triangle × triangles` through two device queries
+/// (one triangle, and the PRD's full-variant budget). The queried size is
+/// the uncompacted one, which compaction only shrinks. Zero on a device
+/// without ray queries: no tree BLAS is ever built there.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BlasCharge {
+    pub fixed: u64,
+    pub per_triangle: f64,
+}
+
+impl BlasCharge {
+    /// The charge for `meshes` BLAS over `triangles` in all.
+    pub(crate) fn charge(self, meshes: usize, triangles: usize) -> u64 {
+        self.fixed * meshes as u64 + (self.per_triangle * triangles as f64).ceil() as u64
+    }
+}
+
+/// Whether a generated tree's geometry is admitted (TREE-GEN-024, 032).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeFit {
+    Fits,
+    /// The pool has no room: the tree tier's ceiling, or its latch.
+    NoRoom,
+    /// The resident trees would pass the TREE-GEN-024 cap.
+    OverCap,
 }
 
 /// The pool ceilings a registry enforces. A field (defaulting to the
