@@ -431,8 +431,12 @@ impl ConsoleCommand for TexResidencyCommand {
                 t.promotions, t.demotions, t.churn, t.hysteresis_frames,
             ),
             format!(
-                "floor reads: {} tail-only, {} whole-file (single-chunk BA2 records, BSA, loose)",
+                "floor reads: {} tail-only, {} whole-file (BSA, loose)",
                 t.floors_from_tail, t.floors_from_whole_file,
+            ),
+            format!(
+                "BA2 DX10: {} records resolved, {} read whole for the floor",
+                t.dx10_records_resolved, t.floors_dx10_whole_file,
             ),
             format!(
                 "last cell load: textures ready in {:.2} ms ({} loads timed)",

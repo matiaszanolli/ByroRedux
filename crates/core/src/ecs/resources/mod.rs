@@ -715,11 +715,14 @@ pub struct TextureResidencyTelemetry {
     /// to `per_handle` (`0` where `per_handle` is `None`).
     pub frame: u64,
     pub last_wanted_frames: Vec<u64>,
-    /// Streamed floors installed from a tail-only read, and from a
-    /// whole-file read: single-chunk BA2 records, BSA and loose files
-    /// (TXS-SRC-004).
+    /// Streamed floors installed from a tail-only read, and from a whole
+    /// BSA or loose file.
     pub floors_from_tail: u64,
     pub floors_from_whole_file: u64,
+    /// TXS-SRC-004 — textures read from BA2 DX10 records while streaming,
+    /// of every class, and those whose floor needed a whole-file read.
+    pub dx10_records_resolved: u64,
+    pub floors_dx10_whole_file: u64,
     /// TXS-BUD-001 — the texture pool budget in bytes (`0` until the
     /// renderer derived one), where it came from, and the terms of the
     /// derivation: the capacity the fraction applies to and the reserve left

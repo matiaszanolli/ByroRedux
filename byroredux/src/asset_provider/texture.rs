@@ -201,6 +201,15 @@ impl TextureProvider {
         self.texture_archives.winner(normalized)
     }
 
+    /// TXS-SRC-004 — whether the archive a streamed read of `path` comes from
+    /// ([`Self::streaming_source`]) holds it as a BA2 DX10 record, for the
+    /// registry's count of DX10 records resolved.
+    pub(crate) fn streams_from_dx10_record(&self, path: &str) -> bool {
+        let normalized = normalize_texture_path(path);
+        self.streaming_source(normalized.as_ref())
+            .is_some_and(|archive| archive.has_dx10_record(normalized.as_ref()))
+    }
+
     /// M39 — [`Self::extract`] for a texture registry upload: with
     /// `floors`, the floor read the archive allows
     /// ([`Archive::extract_texture_floor_or_warn`]), from
@@ -862,7 +871,8 @@ fn resolve_texture_view_with_clamp(
     }
     // M39 — with streaming on, a 2D texture's first read is its floor
     // (docs/engine/texture-streaming.md §4).
-    let floors = !cubemap && tex_provider.streams_floors(ctx.texture_registry.streaming());
+    let streaming = tex_provider.streams_floors(ctx.texture_registry.streaming());
+    let floors = !cubemap && streaming;
     if let Some(dds_bytes) = tex_provider.extract_for_resolve(tex_path, floors) {
         // #881 / CELL-PERF-03 — enqueue rather than upload
         // synchronously. The bindless slot is reserved eagerly with
@@ -892,6 +902,10 @@ fn resolve_texture_view_with_clamp(
         };
         match queued {
             Ok(h) => {
+                // TXS-SRC-004 — cubemaps count as resolved records too.
+                if streaming && tex_provider.streams_from_dx10_record(tex_path) {
+                    ctx.texture_registry.mark_queued_dx10_record(h);
+                }
                 log::debug!(
                     "Queued DDS {}texture: '{}' (clamp_mode {}, handle {h})",
                     if cubemap { "cube " } else { "" },

@@ -416,6 +416,17 @@ impl TextureRegistry {
         Ok(outcome.handle())
     }
 
+    /// TXS-SRC-004 — the host read `handle`'s queued first upload from a BA2
+    /// DX10 record; it is counted when it installs. No-op when nothing is
+    /// queued for the handle.
+    pub fn mark_queued_dx10_record(&mut self, handle: TextureHandle) {
+        for upload in &mut self.pending_dds_uploads {
+            if upload.handle == handle {
+                upload.dx10_record = true;
+            }
+        }
+    }
+
     /// Where a freshly reserved slot of `view_kind` is pointed until its
     /// upload flushes: the binding of its own dimension and the fallback slot
     /// that donates the view. `None` when no fallback of that dimension is
@@ -551,6 +562,7 @@ impl TextureRegistry {
             path: path.to_string(),
             change: None,
             generation,
+            dx10_record: false,
         });
         Ok(EnqueueOutcome::Reserved(handle))
     }
@@ -612,6 +624,7 @@ impl TextureRegistry {
             path,
             change: Some(change),
             generation: self.source_generation(),
+            dx10_record: false,
         });
         Some(change)
     }
@@ -1153,13 +1166,27 @@ impl TextureRegistry {
         self.pending_promotions.len()
     }
 
-    /// M39 TXS-SRC-004 — count one floor install by what the archive layer
-    /// handed over: only the tail, or the whole file.
-    pub(crate) fn note_floor_install(&mut self, from_whole_file: bool) {
-        if from_whole_file {
-            self.stream_counters.floors_from_whole_file += 1;
-        } else {
-            self.stream_counters.floors_from_tail += 1;
+    /// [`Self::note_first_install`] for each first upload of a submitted batch.
+    fn note_first_installs(&mut self, staged: &[StagedUpload]) {
+        for first in staged.iter().filter(|s| s.change.is_none()) {
+            let floor_whole = first.floor.as_ref().map(|&(_, whole, ..)| whole);
+            self.note_first_install(first.dx10_record, floor_whole);
+        }
+    }
+
+    /// M39 TXS-SRC-004 — count one installed first upload. `floor_whole_file`
+    /// is `None` for a texture installed whole by class, which has no floor
+    /// read, and otherwise whether the floor's bytes were the whole file. A
+    /// BA2 DX10 record read whole for its floor is counted apart from a BSA
+    /// or loose file.
+    pub(crate) fn note_first_install(&mut self, dx10_record: bool, floor_whole_file: Option<bool>) {
+        let counters = &mut self.stream_counters;
+        counters.dx10_records_resolved += u64::from(dx10_record);
+        match floor_whole_file {
+            Some(false) => counters.floors_from_tail += 1,
+            Some(true) if dx10_record => counters.floors_dx10_whole_file += 1,
+            Some(true) => counters.floors_from_whole_file += 1,
+            None => {}
         }
     }
 
@@ -1241,6 +1268,8 @@ impl TextureRegistry {
             churn: self.stream_counters.churn,
             floors_from_tail: self.stream_counters.floors_from_tail,
             floors_from_whole_file: self.stream_counters.floors_from_whole_file,
+            dx10_records_resolved: self.stream_counters.dx10_records_resolved,
+            floors_dx10_whole_file: self.stream_counters.floors_dx10_whole_file,
             budget_bytes: self.texture_budget.map_or(0, |b| b.bytes),
             budget_source: self.texture_budget.map_or("none", |b| b.source.label()),
             budget_capacity_bytes: self.texture_budget.map_or(0, |b| b.capacity_bytes),
@@ -1684,6 +1713,7 @@ impl TextureRegistry {
                     staging,
                     change: Some(change),
                     floor: None,
+                    dx10_record: false,
                 }),
                 Err(e) => {
                     // TXS-BUD-007 — the texture keeps the image
@@ -1794,6 +1824,7 @@ impl TextureRegistry {
             staging: Some(staging),
             change: None,
             floor,
+            dx10_record: upload.dx10_record,
         });
     }
 
@@ -1819,9 +1850,10 @@ impl TextureRegistry {
         &mut self,
         device: &ash::Device,
         staged: Vec<StagedUpload>,
-    ) -> Vec<(TextureHandle, bool, usize, usize)> {
+    ) -> Vec<(TextureHandle, usize, usize)> {
         // Install textures + write real descriptors. Replaces the
         // fallback redirect installed at enqueue time.
+        self.note_first_installs(&staged);
         let current_frame_id = self.current_frame_id;
         let mut floor_sources = Vec::new();
         let mut landed_changes = Vec::new();
@@ -1832,6 +1864,7 @@ impl TextureRegistry {
                 staging,
                 change,
                 floor,
+                dx10_record: _,
             } = s;
 
             // #6738 — land a residency change on the tracked residency
@@ -1876,9 +1909,9 @@ impl TextureRegistry {
                         }
                     } else {
                         entry.texture = Some(texture);
-                        if let Some((residency, whole, source, header_len)) = floor {
+                        if let Some((residency, _, source, header_len)) = floor {
                             entry.residency = Some(residency);
-                            floor_sources.push((handle, whole, source, header_len));
+                            floor_sources.push((handle, source, header_len));
                         }
                     }
                 } else {
@@ -1909,14 +1942,13 @@ impl TextureRegistry {
     pub(super) fn record_floor_sources(
         &mut self,
         pending: &[PendingDdsUpload],
-        floor_sources: Vec<(TextureHandle, bool, usize, usize)>,
+        floor_sources: Vec<(TextureHandle, usize, usize)>,
     ) {
         let current_frame_id = self.current_frame_id;
         // M39 — every floor records its source; from then on the wanted-mip
         // pass (`apply_wanted`) decides its promotions, read back by the
         // host. No high-mip bytes are kept (decision Q2 (b)).
-        for (handle, whole, source, header_len) in floor_sources {
-            self.note_floor_install(whole);
+        for (handle, source, header_len) in floor_sources {
             let upload = &pending[source];
             let header = upload.dds_bytes[..header_len.min(upload.dds_bytes.len())].to_vec();
             let parsed = crate::vulkan::dds::parse_dds(&header).ok();
@@ -1961,6 +1993,8 @@ struct StagedUpload {
     /// its source bytes hold the whole chain, the index of that
     /// source in `pending`, and its header length.
     floor: Option<(Residency, bool, usize, usize)>,
+    /// TXS-SRC-004 — [`PendingDdsUpload::dx10_record`] of a first upload.
+    dx10_record: bool,
 }
 
 /// What recording one sub-batch produces, for [`TextureRegistry::flush_upload_batch`].

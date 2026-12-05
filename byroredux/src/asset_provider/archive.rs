@@ -723,6 +723,11 @@ impl ArchiveInner {
         self.or_warn(path, self.extract(path))
     }
 
+    /// TXS-SRC-004 — whether this archive holds `path` as a BA2 DX10 record.
+    pub(crate) fn has_dx10_record(&self, path: &str) -> bool {
+        matches!(&self.backend, Backend::Ba2(archive) if archive.dx10_layout(path).is_some())
+    }
+
     /// M39 — a texture's floor read (docs/engine/texture-streaming.md §4): a
     /// multi-chunk 2D BA2 DX10 record reads only its last chunk, under the
     /// full-chain header (the registry infers the payload's first level

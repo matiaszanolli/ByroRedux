@@ -123,6 +123,10 @@ struct PendingDdsUpload {
     /// M39 — `Some` for a promotion or demotion of a live streamable
     /// texture (queued on `pending_promotions`); `None` for a first upload.
     change: Option<residency::ResidencyChange>,
+    /// The host's word that these bytes were read from a BA2 DX10 record
+    /// ([`TextureRegistry::mark_queued_dx10_record`], TXS-SRC-004). The
+    /// registry sees no archive type of its own (TXS-SRC-003).
+    dx10_record: bool,
 }
 
 /// M39 — where a streamed texture's levels come from: the archive key it
@@ -187,10 +191,15 @@ pub(crate) struct StreamCounters {
     pub(crate) demotions: u64,
     pub(crate) churn: u64,
     /// Floor installs whose payload began at the floor (the archive layer
-    /// read only the tail) against those whose payload was the whole file
-    /// (TXS-SRC-004: single-chunk BA2 records, and every BSA or loose file).
+    /// read only the tail) against those whose payload was a whole BSA or
+    /// loose file.
     pub(crate) floors_from_tail: u64,
     pub(crate) floors_from_whole_file: u64,
+    /// TXS-SRC-004 — first uploads read from a BA2 DX10 record, whatever
+    /// their class (cubemaps and textures with no level above the floor
+    /// included), and those among them whose floor needed a whole-file read.
+    pub(crate) dx10_records_resolved: u64,
+    pub(crate) floors_dx10_whole_file: u64,
     /// TXS-BUD-003 — demotions the budget ordered (one per texture per
     /// pass, however many levels it dropped).
     pub(crate) evictions: u64,

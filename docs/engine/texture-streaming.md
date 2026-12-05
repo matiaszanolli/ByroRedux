@@ -188,7 +188,7 @@ multi-chunk records, so the floor edge is 256 px:
 | Source | Floor |
 |---|---|
 | BA2 DX10, more than one chunk | the last chunk: `floor_first` is its `start_mip`, whatever edge that gives (256 px for most, 512 px for 2–11 %) |
-| BA2 DX10, one chunk, chain above 256 px | whole-file read (TXS-SRC-004), floor = the levels at or below 256 px of it; counted on its own `tex.residency` line as TXS-SRC-004 requires, which HEAD does not yet do (2026-12-05: the whole-file count also holds BSA and loose reads; #7728) |
+| BA2 DX10, one chunk, chain above 256 px | whole-file read (TXS-SRC-004), floor = the levels at or below 256 px of it; counted on its own `tex.residency` line (TXS-SRC-004, §9) |
 | BSA or loose | the levels whose larger edge is at most 256 px |
 | Chain entirely at or below 256 px, single-mip, cubemap | **whole** (PRD §3.2) |
 
@@ -473,6 +473,15 @@ Both are registered in `core::settings::builtin` beside the existing
   deficits, declines, fallback reads, `DEMOTE_AFTER_FRAMES` and the per-frame
   cap. `tex.residency <path>` prints the entry's state, resident range,
   wanted mip with its case, `last_wanted_frame` and `last_promoted_frame`.
+- The fallback reads are two lines of session totals, counted when a first
+  upload installs. `floor reads: N tail-only, N whole-file (BSA, loose)` holds
+  the floor installs outside the fallback. `BA2 DX10: N records resolved, N
+  read whole for the floor` holds TXS-SRC-004's count: *resolved* is every
+  first upload read from a DX10 record while streaming is on, cubemaps and
+  textures with no level above the floor included; the second number is those
+  whose floor needed the whole file. The renderer sees no archive type
+  (TXS-SRC-003), so the host marks the queued upload
+  (`TextureRegistry::mark_queued_dx10_record`).
 - The `tex-stream:` bench line (`texture_streamer::tex_stream_bench_line`),
   printed with streaming off too so one binary yields both arms:
   `streaming resident_bytes peak_bytes floor_bytes promotions demotions

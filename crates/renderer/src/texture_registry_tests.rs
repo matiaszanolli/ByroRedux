@@ -1701,6 +1701,7 @@ fn promotion_flush_takes_in_order_within_the_byte_bound() {
         path: String::new(),
         change: None,
         generation: 0,
+        dx10_record: false,
     };
     let pending: Vec<PendingDdsUpload> = [300u64, 300, 500, 10].into_iter().map(queued).collect();
     assert_eq!(upload::promotion_take_count(&pending, 600, 64), 2);
@@ -1832,6 +1833,7 @@ fn cell_load_ready_records_only_when_nothing_is_queued() {
         path: String::new(),
         change: None,
         generation: 0,
+        dx10_record: false,
     });
     assert_eq!(reg.record_cell_load_ready(started), None, "an upload is still queued");
     assert_eq!(reg.cell_loads_timed, 0);
@@ -1859,18 +1861,34 @@ fn promotions_idle_ignores_queued_demotions() {
     assert!(!reg.promotions_idle());
 }
 
-/// M39 TXS-SRC-004 — a floor installed from a whole-file read (a
-/// single-chunk BA2 record, a BSA or loose file) is counted apart from one
-/// the archive layer served from its tail, and the telemetry carries both.
+/// M39 TXS-SRC-004 — a BA2 DX10 record read whole for its floor is counted
+/// apart from a whole BSA or loose file, and every DX10 first upload counts
+/// as resolved, a whole-by-class one (no floor) included.
 #[test]
-fn whole_file_floor_installs_are_counted_apart_from_tail_reads() {
+fn dx10_whole_file_fallbacks_are_counted_apart_from_bsa_and_loose_reads() {
     let mut reg = make_registry_for_overflow_test(64, 0);
-    reg.note_floor_install(false);
-    reg.note_floor_install(true);
-    reg.note_floor_install(true);
+    reg.note_first_install(true, Some(false)); // DX10 tail read
+    reg.note_first_install(true, Some(true)); // DX10 single chunk
+    reg.note_first_install(true, None); // DX10 cubemap or tiny texture
+    reg.note_first_install(false, Some(true)); // BSA
+    reg.note_first_install(false, Some(true)); // loose
+    reg.note_first_install(false, None); // whole BSA texture
     let mut t = byroredux_core::ecs::TextureResidencyTelemetry::default();
     reg.fill_residency_telemetry(&mut t);
     assert_eq!((t.floors_from_tail, t.floors_from_whole_file), (1, 2));
+    assert_eq!((t.dx10_records_resolved, t.floors_dx10_whole_file), (3, 1));
+}
+
+/// M39 TXS-SRC-004 — the host's DX10 mark lands on that handle's queued
+/// first upload only.
+#[test]
+fn the_dx10_mark_lands_on_the_marked_handles_queued_upload() {
+    let mut reg = make_registry_for_overflow_test(64, 0);
+    let a = reg.queue_or_hit("textures/a.dds", Vec::new(), 0).unwrap().handle();
+    reg.queue_or_hit("textures/b.dds", Vec::new(), 0).unwrap();
+    reg.mark_queued_dx10_record(a);
+    let marks: Vec<bool> = reg.pending_dds_uploads.iter().map(|u| u.dx10_record).collect();
+    assert_eq!(marks, [true, false]);
 }
 
 // ── M39 Phase 3: the texture pool budget (TXS-BUD) ───────────────────────
@@ -2454,7 +2472,7 @@ fn a_floor_promotes_only_under_the_generation_it_was_read_from() {
         let queued = std::mem::take(&mut reg.pending_dds_uploads);
         assert_eq!(queued[0].generation, provider_generation);
         reg.textures[handle as usize] = streamable_entry(7, 2);
-        reg.record_floor_sources(&queued, vec![(handle, false, 0, 128)]);
+        reg.record_floor_sources(&queued, vec![(handle, 0, 128)]);
     };
     let requested = |reg: &mut TextureRegistry, frame| {
         reg.current_frame_id = frame;

@@ -1,8 +1,8 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 19 records the owner's approval
-of revision 18; no requirement changed in meaning. The history of every
-revision is in §12.
+**Status**: ACTIVE (2026-12-05). Revision 20 records TXS-SRC-004 as met
+(#7728); no requirement changed in meaning. The history of every revision is
+in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
 not be verified is marked **Phase 0: verify** instead of being stated as
@@ -263,7 +263,7 @@ next review re-checks it.
 | TXS-SRC-001 | met | `dx10_extract_mip_range_reads_only_tail_chunks` (`ba2.rs`) |
 | TXS-SRC-002 | built | `extract_texture_floor_or_warn` (`asset_provider/archive.rs`); A6 on the BSA games |
 | TXS-SRC-003 | met | `crates/renderer/Cargo.toml` has no `byroredux-bsa` dependency |
-| TXS-SRC-004 | not met | the whole-file floor count mixes single-chunk BA2 records with BSA and loose reads (`note_floor_install`, `texture_registry/upload.rs`; printed by `commands/assets.rs`), and nothing counts DX10 records resolved; #7728 |
+| TXS-SRC-004 | met | `dx10_whole_file_fallbacks_are_counted_apart_from_bsa_and_loose_reads` (`texture_registry_tests.rs`); `tex.residency`'s `BA2 DX10:` line (`commands/assets.rs`); #7728 |
 | TXS-SRC-005 | met | `texture_prefetch.rs` stages floor reads when streaming is on |
 | TXS-RES-001 | built | A6 |
 | TXS-RES-002 | met | `promotion_keeps_handle_and_slot_count` |
@@ -353,12 +353,11 @@ next review re-checks it.
 - **TXS-SRC-004.** A DX10 record whose chunk layout does not allow a floor
   read (a single chunk, or a last chunk finer than the floor rule) MUST
   fall back to a whole-file read and be counted under its own
-  `tex.residency` line, not refused. Not met at HEAD on 2026-12-05: the
-  fallback is taken, but `note_floor_install` (`texture_registry/upload.rs`)
-  keeps one whole-file count for single-chunk BA2 records, BSA and loose
-  files alike, printed as `floor reads: N tail-only, N whole-file`
-  (`commands/assets.rs`), and no count of DX10 records resolved exists, so
-  §8's fallback whole-file metric cannot be read; #7728.
+  `tex.residency` line, not refused. At HEAD on 2026-12-05 `tex.residency`
+  prints the fallback count beside the count of DX10 records resolved, apart
+  from BSA and loose whole-file reads (#7728). A record resolved is a first
+  upload read from a DX10 record while streaming is on, whatever its class,
+  counted when it installs.
 - **TXS-SRC-005.** `PrefetchStore` SHOULD stage floor reads for streamable
   textures instead of whole files once TXS-SRC-001 lands, under the same
   `STAGED_BYTE_CAP` ([Archives § Texture prefetch](../engine/archives.md#texture-prefetch)).
@@ -899,3 +898,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 17 | 2026-12-04 | Revision 16's text approved: §3.3 rows 4 and 14 and A7, the §3.3 re-check at `4695315f2`, Q6 with its decision (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's) and both amended phase exits, the Memory Residency PRD links in §9 and §11 | owner: approved |
 | 18 | 2026-12-05 | Review round 6 folded in: TXS-SRC-004 recorded not met (the whole-file floor count mixes single-chunk BA2 records with BSA and loose reads, and nothing counts DX10 records resolved, so §8's fallback metric cannot be read), TXS-UP-001's state, the named proofs of TXS-BUD-002 and TXS-RES-009, TXS-TEL-005's bench-line fields and §5.7 re-dated, the §5 table re-checked at `d852f5651`; the counter split filed as #7728. No requirement changed in meaning | claude: revise |
 | 19 | 2026-12-05 | Revision 18's text approved: TXS-SRC-004 recorded not met with #7728 cited, TXS-UP-001's state, the named proofs of TXS-BUD-002 and TXS-RES-009, TXS-TEL-005 and §5.7 re-dated, and the §5 table re-checked at `d852f5651` | owner: approved |
+| 20 | 2026-12-05 | TXS-SRC-004 recorded met with #7728: its §5 table row and HEAD note, including what a DX10 record resolved counts | — |
