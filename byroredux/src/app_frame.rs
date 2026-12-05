@@ -358,7 +358,7 @@ impl App {
         self.step_loading_document();
         self.step_menus();
         let document_items_open = self.ui.menu_documents.iter().any(|document| {
-            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some() || document.fallout_vats.is_some()
+            document.oblivion_items.is_some() || document.fallout_inventory.is_some() || document.fallout_container.is_some() || document.fallout_barter.is_some() || document.fallout_recipe.is_some() || document.fallout_vats.is_some()
         });
         let items_menu_open = document_items_open || self.ui.skyrim_items.is_some() || self.ui.fo4_container.is_some();
         let level_up_open = self.ui.menu_documents.iter().any(|document| document.fallout_level_up.is_some());
@@ -1107,6 +1107,7 @@ impl App {
         self.step_fallout_inventory();
         self.step_fallout_container();
         self.step_fallout_barter();
+        self.step_fallout_recipes();
         self.step_fallout_pause();
         crate::systems::npc_dialogue::finish_service_dialogue_line(&self.world);
         self.present_barter_menu();
@@ -1162,7 +1163,7 @@ impl App {
         }
     }
 
-    /// M43 — a bench the player activated: the crafting page replaces any open page (ending an open
+    /// M43 — a bench the player activated: the crafting surface replaces any open page (ending an open
     /// conversation, as the Inventory key does).
     fn present_crafting_menu(&mut self) {
         // CRFT-UI-003 — a station that is gone or disabled closes its page and returns input to gameplay.
@@ -1180,6 +1181,10 @@ impl App {
         self.leave_open_dialogue();
         match crate::crafting::begin_crafting(&self.world, station) {
             Ok(()) => {
+                // Q1 — New Vegas's own recipe document (S2); the native page is the fallback.
+                if self.open_fallout_recipes() {
+                    return;
+                }
                 if let Some(ui) = self.debug_ui.as_mut() {
                     ui.open_crafting_menu();
                     self.release_world_input_for_ui();

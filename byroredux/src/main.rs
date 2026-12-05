@@ -86,6 +86,7 @@ mod menuxml_container;
 mod menuxml_inventory;
 mod menuxml_oblivion_items;
 mod menuxml_quantity;
+mod menuxml_recipe;
 mod menuxml_document;
 mod menuxml_rest;
 mod oblivion_dialogue_ui;
@@ -1413,6 +1414,8 @@ impl App {
                     quantity.route(&mut document.renderer, &event)
                 } else if let Some(barter) = document.fallout_barter.as_mut() {
                     barter.route(&mut document.renderer, &event)
+                } else if let Some(recipes) = document.fallout_recipe.as_mut() {
+                    recipes.route(&mut document.renderer, &event)
                 } else {
                     crate::menu_xml_input::route(&mut document.renderer, &event)
                 };

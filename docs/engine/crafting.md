@@ -221,7 +221,9 @@ of the inventory (CRFT-TXN-011). A committed New Vegas craft
 raises the `Items Crafted` misc stat by one, the interim rule of
 [corpus §6](crafting-corpus.md#6-per-title-reward-table). The page opens from the bench's own
 script: `ShowRecipeMenu <category>` queues a recipe-menu request that carries the
-script owner, and the engine opens the crafting page at that reference with that
+script owner, and the engine opens the crafting surface (New Vegas's
+`recipe_menu.xml`, [UI System](ui.md#new-vegas-recipes); the native page as its
+fallback) at that reference with that
 category, so a bench a script gates (the tutorial campfire) behaves as authored.
 For the diagnostic path an activator whose script names a recipe menu is a
 station too, so `craft list` and `craft make` find it (`craft at <reference> …`

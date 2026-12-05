@@ -30,6 +30,7 @@ pub(crate) struct MenuDocument {
     pub(crate) fallout_container: Option<crate::menuxml_container::ContainerInput>,
     pub(crate) item_quantity: Option<crate::menuxml_quantity::QuantityInput>,
     pub(crate) fallout_barter: Option<crate::menuxml_barter::BarterInput>,
+    pub(crate) fallout_recipe: Option<crate::menuxml_recipe::RecipeInput>,
     pub(crate) fallout_level_up: Option<crate::menuxml_level_up::LevelUpMenu>,
     pub(crate) fallout_vats: Option<crate::menuxml_vats::VatsMenu>,
     pub(crate) loading_spinner: Option<crate::menuxml_loading::Spinner>,
@@ -66,7 +67,7 @@ impl MenuDocument {
             crate::menuxml_inventory::INVENTORY_CODE => crate::menuxml_inventory::CANVAS,
             crate::menuxml_container::CONTAINER_CODE => crate::menuxml_container::CANVAS,
             crate::menuxml_quantity::QUANTITY_CODE => crate::menuxml_container::CANVAS,
-            crate::menuxml_barter::BARTER_CODE => crate::menuxml_container::CANVAS,
+            crate::menuxml_barter::BARTER_CODE | crate::menuxml_recipe::RECIPE_CODE => crate::menuxml_container::CANVAS,
             crate::menuxml_vats::CODE => crate::menuxml_vats::CANVAS,
             _ => ctx.swapchain_extent(),
         };
@@ -84,7 +85,7 @@ impl MenuDocument {
     }
 
     fn with(code: u32, name: String, document: String, renderer: MenuRenderer, assets: HudAssets, texture: u32, (width, height): (u32, u32)) -> Self {
-        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, fallout_barter: None, fallout_level_up: None, fallout_vats: None, loading_spinner: None, assets, texture, width, height, upload_buffer: Framebuffer { width, height, pixels: Vec::new() }, dirty: true }
+        Self { code, name, document, renderer, signature: None, oblivion_dialogue: None, oblivion_items: None, fallout_inventory: None, fallout_container: None, item_quantity: None, fallout_barter: None, fallout_recipe: None, fallout_level_up: None, fallout_vats: None, loading_spinner: None, assets, texture, width, height, upload_buffer: Framebuffer { width, height, pixels: Vec::new() }, dirty: true }
     }
 
     /// A document with no GPU texture, for the corpus tests.

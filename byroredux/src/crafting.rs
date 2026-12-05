@@ -645,6 +645,20 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
         .collect()
 }
 
+/// A recipe's skill requirement as a menu words it (`Survival 25`); `None` when it has none.
+pub(crate) fn skill_requirement(world: &World, recipe: u32) -> Option<String> {
+    // The book is released before the actor-value lookup takes its own locks.
+    let (gate, names) = {
+        let book = world.try_resource::<CraftingBook>()?;
+        (book.recipe(recipe)?.gate?, std::sync::Arc::clone(&book.skill_names))
+    };
+    let name = byroredux_scripting::obscript_actor_values::actor_value_form(world, gate.code as f32).and_then(|form| names.get(&form));
+    Some(match name {
+        Some(name) => format!("{name} {}", gate.level),
+        None => format!("skill {} {}", gate.code, gate.level),
+    })
+}
+
 /// The station whose page is open, if any. `NOT_SAVED_BY_DESIGN`: a menu session.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ActiveCrafting(pub(crate) Option<Station>);

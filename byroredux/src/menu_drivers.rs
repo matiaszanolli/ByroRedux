@@ -5,6 +5,7 @@
 //! |---|---|---|
 //! | Dialogue | `scaleform_dialogue` (`main.rs`) | `menuxml_dialogue` |
 //! | Script message box | `scaleform_messagebox` | `menuxml_message` |
+//! | Recipes (New Vegas) | — | `menuxml_recipe` |
 //!
 //! Each opens only when the registry's game targets that surface for the menu and it loads; the
 //! native page stays the fallback (S3). A MenuXml document is a [`MenuDocument`] in
@@ -350,7 +351,7 @@ pub(crate) fn surface_coverage(registry: &MenuRegistry, barter: bool, fallout4: 
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
                     | crate::menuxml_quantity::QUANTITY_CODE | crate::menuxml_barter::BARTER_CODE
                     | crate::menuxml_loading::CODE | crate::menuxml_pause::DOCUMENT_CODE
-                    | crate::menuxml_level_up::CODE | crate::menuxml_vats::CODE))
+                    | crate::menuxml_level_up::CODE | crate::menuxml_vats::CODE | crate::menuxml_recipe::RECIPE_CODE))
                 || (registry.game() == MenuGame::Oblivion && matches!(code,
                     crate::menuxml_inventory::INVENTORY_CODE | crate::menuxml_container::CONTAINER_CODE
                     | crate::menuxml_quantity::QUANTITY_CODE)) => coverage.document += 1,
@@ -374,8 +375,8 @@ mod tests {
         assert_eq!(skyrim, SurfaceCoverage { movie: 26, movie_fed: 9, document: 0, native: 2, absent: 18 });
         assert_eq!(skyrim.covered(), (28, 46));
         let new_vegas = surface_coverage(&MenuRegistry::new(MenuGame::Fallout3NV), true, false);
-        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 12, native: 5, absent: 32 });
-        assert_eq!(new_vegas.covered(), (17, 49));
+        assert_eq!(new_vegas, SurfaceCoverage { movie: 0, movie_fed: 0, document: 13, native: 5, absent: 31 });
+        assert_eq!(new_vegas.covered(), (18, 49));
         // Oblivion also serves inventory, container and stack quantity on their documents.
         let oblivion = surface_coverage(&MenuRegistry::new(MenuGame::Oblivion), false, false);
         assert_eq!(oblivion, SurfaceCoverage { movie: 0, movie_fed: 0, document: 8, native: 1, absent: 45 });

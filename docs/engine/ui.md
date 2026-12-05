@@ -1161,7 +1161,7 @@ menus the engine can put up on the game's movie (S1; how many it feeds), documen
 native page (S3) or none (S4) — `menu_drivers::surface_coverage`, pinned for wave 1 by
 `wave_one_menu_surface_coverage_is_the_published_one` and published in ROADMAP's compatibility
 matrix. Skyrim SE covers 28 of 46 (26 movies, 9 fed, and 2 native pages including the Book Menu).
-New Vegas covers 17 of 49 (12 documents and 5 native pages).
+New Vegas covers 18 of 49 (13 documents and 5 native pages).
 Oblivion covers 9 of 54 (8 documents and 1 fallback page).
 The unfed S1 / S2 menus are tracked on #7042.
 
@@ -1224,6 +1224,19 @@ The installed-data `container_document_routes_loot` tests exercise the original
 documents for both games. In the live Prospector Saloon check, take three Sunset
 Sarsaparillas, cancel a deposit, then deposit one and use one from Items. Quickload
 restores one bottle in the player inventory and four in the same crate.
+
+#### New Vegas recipes
+
+Opening a New Vegas recipe station puts the crafting session on
+`menus\recipe_menu.xml` (`menuxml_recipe`, `RecipeMenu` 1077), with the native crafting
+page as the fallback. The list holds the station's recipes; the right side shows the
+station's name, the selected recipe's skill requirement, why it is blocked, its
+materials as held against needed, and its result. Up and Down or a click select.
+Accept previews the craft and Accept again confirms it; Exit leaves the preview first.
+Right and Left scroll a recipe with more lines than rows. The snapshot, preview and
+confirmation are the native page's own (`crafting::snapshot`, `apply_action`). The
+sub-category filter arrows, the item icon and the item statistics panel are not
+served.
 
 #### Fallout 3 and New Vegas barter
 

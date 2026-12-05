@@ -64,6 +64,7 @@ crafting_cmd "script.activate 0x00171B9B" "$LOG_DIR/activate.log" || crafting_fa
 sleep 3
 crafting_cmd "ui.menus" "$LOG_DIR/menus.log" || crafting_fail "ui.menus unavailable"
 crafting_expect "$LOG_DIR/menus.log" "RecipeMenu code=1077" "activating the workbench did not open the recipe page"
+crafting_expect "$LOG_DIR/menus.log" 'surface=menuxml menus\\recipe_menu.xml' "the recipe page fell back from the installed menu document"
 crafting_expect "$LOG_DIR/session.stderr" "ShowRecipeMenu 0013B2C1 opens the crafting page" "the workbench's script did not ask for its category"
 
 # 2. The reloading bench: make a round, then break it down into all four outputs.
@@ -137,6 +138,7 @@ crafting_cmd "script.activate 0x010139E6" "$LOG_DIR/activate-vending.log" || cra
 sleep 3
 crafting_cmd "ui.menus" "$LOG_DIR/menus-vending.log" || crafting_fail "ui.menus unavailable"
 crafting_expect "$LOG_DIR/menus-vending.log" "RecipeMenu code=1077" "activating the vending machine did not open the recipe page"
+crafting_expect "$LOG_DIR/menus-vending.log" 'surface=menuxml menus\\recipe_menu.xml' "the vending machine page fell back from the installed menu document"
 crafting_expect "$LOG_DIR/session.stderr" "ShowRecipeMenu 010103A0 opens the crafting page" "the machine's script did not ask for its category"
 
 echo "smoke[$GATE]: Goodsprings artifacts: $goodsprings_logs"
