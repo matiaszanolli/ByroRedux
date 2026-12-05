@@ -292,6 +292,11 @@ pub struct QuestScriptFragment {
     pub script_name: String,
     /// The fragment function to invoke (`Fragment_N`).
     pub fragment_name: String,
+    /// The index of the stage log entry (`QSDT` item, in record order) the
+    /// fragment is bound to. xEdit names this field "Log Entry"
+    /// (`wbVMADFragmentedQUST`); a stage with several conditional entries binds
+    /// one fragment per entry, and the entry's conditions gate it (#7714).
+    pub log_entry: i32,
 }
 
 /// Decode the trailing *fragment* section of a QUST `VMAD` payload into
@@ -316,7 +321,7 @@ pub struct QuestScriptFragment {
 /// fragmentCount × {
 ///   u16     stage            (the quest stage this fragment runs on)
 ///   i16     unk0             (0 on every vanilla sample)
-///   i32     stageIndex/logentry (0 on every vanilla sample)
+///   i32     logEntry         (xEdit "Log Entry": the stage's QSDT item this binds to)
 ///   u8      flags            (1 on every vanilla sample)
 ///   wstring scriptName       (== fileName)
 ///   wstring fragmentName     (Fragment_N)
@@ -360,7 +365,7 @@ pub fn parse_quest_fragments(vmad: &[u8]) -> Vec<QuestScriptFragment> {
     let mut out = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let Ok(stage) = c.u16() else { break };
-        let (Ok(_unk0), Ok(_unk1), Ok(_flags)) = (c.i16(), c.i32(), c.u8()) else {
+        let (Ok(_unk0), Ok(log_entry), Ok(_flags)) = (c.i16(), c.i32(), c.u8()) else {
             break;
         };
         let Ok(script_name) = c.wstring() else {
@@ -373,6 +378,7 @@ pub fn parse_quest_fragments(vmad: &[u8]) -> Vec<QuestScriptFragment> {
             stage,
             script_name,
             fragment_name,
+            log_entry,
         });
     }
     out
@@ -516,12 +522,12 @@ fn quest_tail(vmad: &[u8]) -> QuestTail {
     }
     let mut fragments = Vec::with_capacity(usize::from(fragment_count));
     for _ in 0..fragment_count {
-        let (Ok(stage), Ok(_), Ok(_), Ok(_), Ok(script_name), Ok(fragment_name)) =
+        let (Ok(stage), Ok(_), Ok(log_entry), Ok(_), Ok(script_name), Ok(fragment_name)) =
             (c.u16(), c.i16(), c.i32(), c.u8(), c.wstring(), c.wstring())
         else {
             return QuestTail { fragment_script, fragments, ..QuestTail::default() };
         };
-        fragments.push(QuestScriptFragment { stage, script_name, fragment_name });
+        fragments.push(QuestScriptFragment { stage, script_name, fragment_name, log_entry });
     }
     let Ok(alias_count) = c.u16() else {
         return QuestTail { fragment_script, fragments, ..QuestTail::default() };
@@ -1359,6 +1365,43 @@ mod tests {
         assert_eq!(frags[0].stage, 0);
         assert_eq!(frags[0].script_name, "QF_DA08FriendKill_0010FAEE");
         assert_eq!(frags[0].fragment_name, "Fragment_2");
+    }
+
+    /// #7714 — the `i32` after the stage is the stage log entry the fragment binds to (xEdit "Log
+    /// Entry"; MQ101 stage 0 binds `Fragment_27` / `Fragment_156` to entries 3 and 4).
+    #[test]
+    fn keeps_the_log_entry_each_fragment_binds_to() {
+        let name = "QF_MQ101_0003372B";
+        let mut section = vec![2u8];
+        section.extend_from_slice(&3u16.to_le_bytes());
+        section.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        section.extend_from_slice(name.as_bytes());
+        for (stage, entry, frag) in [(0u16, 3i32, "Fragment_27"), (0, 4, "Fragment_156"), (75, 0, "Fragment_13")] {
+            section.extend_from_slice(&stage.to_le_bytes());
+            section.extend_from_slice(&0i16.to_le_bytes());
+            section.extend_from_slice(&entry.to_le_bytes());
+            section.push(1u8);
+            section.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            section.extend_from_slice(name.as_bytes());
+            section.extend_from_slice(&(frag.len() as u16).to_le_bytes());
+            section.extend_from_slice(frag.as_bytes());
+        }
+        section.extend_from_slice(&0u16.to_le_bytes()); // aliasCount
+        let mut vmad = empty_scripts_prefix();
+        vmad.extend_from_slice(&section);
+
+        let bound: Vec<_> = parse_quest_fragments(&vmad)
+            .into_iter()
+            .map(|f| (f.stage, f.log_entry, f.fragment_name))
+            .collect();
+        assert_eq!(
+            bound,
+            [
+                (0, 3, "Fragment_27".to_owned()),
+                (0, 4, "Fragment_156".to_owned()),
+                (75, 0, "Fragment_13".to_owned()),
+            ]
+        );
     }
 
     #[test]

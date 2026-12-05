@@ -315,6 +315,31 @@ pub fn apply_spoken_info_fragment(
     apply_fragment_guard_free_as(world, effects, context, vmad, speaker)
 }
 
+/// The effects of a stage's fragments whose log-entry gate passes, in VMAD order. A binding with no
+/// entry, or one the quest definitions do not carry (so its conditions cannot be read), runs.
+fn gated_stage_effects(world: &World, quest: QuestFormId, stage: u16, chain: &[StageFragment]) -> Vec<Effect> {
+    let definitions = world.try_resource::<crate::QuestDefinitionRegistry>();
+    let player = crate::papyrus_demo::PapyrusPlayerEntity::get(world);
+    let mut effects = Vec::new();
+    for fragment in chain {
+        let entry = fragment.log_entry.and_then(|index| {
+            definitions.as_ref()?.stage_log_entries(quest, stage).get(index as usize)
+        });
+        if let Some(entry) = entry
+            && !crate::quest_stages::stage_log_entry_passes(world, quest, entry, player)
+        {
+            log::debug!(
+                "quest {:08X} stage {stage}: log entry {} fragment held back by its conditions",
+                quest.0,
+                fragment.log_entry.unwrap_or_default()
+            );
+            continue;
+        }
+        effects.extend(fragment.effects.iter().cloned());
+    }
+    effects
+}
+
 /// Consume [`QuestStageAdvanced`] markers and run the matching
 /// `(quest, stage)` fragments, cascading any `SetStage`s they perform
 /// (bounded by [`MAX_CASCADE`]). Runs after `quest_advance_system` (which
@@ -423,16 +448,21 @@ pub fn quest_fragment_dispatch_system(world: &World) {
             break;
         }
         stage_sets.push((quest, stage));
-        let Some(effects) = frags.get(quest, stage) else {
+        let Some(chain) = frags.get(quest, stage) else {
             continue;
         };
+        // #7714 — a fragment bound to a stage log entry runs only when that entry's conditions hold.
+        let effects = gated_stage_effects(world, quest, stage, chain);
+        if effects.is_empty() {
+            continue;
+        }
         log::debug!(
             "quest {:08X} stage {stage}: running its fragment ({} effect(s){})",
             quest.0,
             effects.len(),
             if is_cascade { ", cascaded" } else { "" }
         );
-        let direct = apply_fragment_guard_free(world, effects, quest, frags.vmad(quest));
+        let direct = apply_fragment_guard_free(world, &effects, quest, frags.vmad(quest));
         let advances = poll_fragment_generated_advances(world, direct);
         for adv in advances {
             // Only cascade genuine transitions (skip a no-op re-set of

@@ -532,13 +532,22 @@ impl ReferenceScriptState {
     }
 }
 
+/// One `Fragment_N` bound to a quest stage: its lowered effects and, when the VMAD binds it to a
+/// stage log entry, that entry's index. The entry's conditions gate the fragment (#7714).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StageFragment {
+    /// The `QSDT` item the binding names; `None` runs the fragment whenever the stage is set.
+    pub log_entry: Option<u32>,
+    pub effects: Vec<Effect>,
+}
+
 /// Lowered quest-stage fragments, keyed by `(quest, stage)`. Populated at
 /// cell load by [`populate_quest_fragments_from_pex`] from the QUST `VMAD`
 /// fragment bindings the decoder recovers; consumed by
 /// [`quest_fragment_dispatch_system`].
 #[derive(Debug, Clone, Default)]
 pub struct QuestStageFragments {
-    map: Arc<HashMap<(QuestFormId, u16), Vec<Effect>>>,
+    map: Arc<HashMap<(QuestFormId, u16), Vec<StageFragment>>>,
     /// M47.2 — the scripts the Papyrus VM runs (`Effect::Interpret`
     /// fragments and the quest scripts they call), by lowercased name.
     vm_scripts: Arc<HashMap<String, Arc<byroredux_papyrus::ast::Script>>>,
@@ -580,13 +589,18 @@ impl QuestStageFragments {
         Arc::clone(&self.vm_scripts)
     }
 
-    /// Register a stage's lowered fragment effects.
+    /// Register a stage's lowered fragment effects, run whenever the stage is set.
     pub fn insert(&mut self, quest: QuestFormId, stage: u16, effects: Vec<Effect>) {
-        Arc::make_mut(&mut self.map).insert((quest, stage), effects);
+        self.insert_chain(quest, stage, vec![StageFragment { log_entry: None, effects }]);
     }
 
-    /// The lowered effects for a `(quest, stage)`, if any.
-    pub fn get(&self, quest: QuestFormId, stage: u16) -> Option<&[Effect]> {
+    /// Register a stage's fragments in VMAD order, replacing any installed chain.
+    pub fn insert_chain(&mut self, quest: QuestFormId, stage: u16, chain: Vec<StageFragment>) {
+        Arc::make_mut(&mut self.map).insert((quest, stage), chain);
+    }
+
+    /// The lowered fragments for a `(quest, stage)`, if any.
+    pub fn get(&self, quest: QuestFormId, stage: u16) -> Option<&[StageFragment]> {
         self.map.get(&(quest, stage)).map(Vec::as_slice)
     }
 
@@ -995,8 +1009,10 @@ pub fn fragment_idle_forms(world: &World) -> HashSet<u32> {
     }
     let mut out = HashSet::new();
     if let Some(quests) = world.try_resource::<QuestStageFragments>() {
-        for ((quest, _stage), effects) in quests.map.iter() {
-            collect(effects, quests.vmad.get(quest), &mut out);
+        for ((quest, _stage), chain) in quests.map.iter() {
+            for fragment in chain {
+                collect(&fragment.effects, quests.vmad.get(quest), &mut out);
+            }
         }
     }
     if let Some(scenes) = world.try_resource::<SceneFragments>() {

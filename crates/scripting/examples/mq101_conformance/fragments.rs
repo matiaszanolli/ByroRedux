@@ -171,9 +171,13 @@ pub(super) fn check_stage_zero_runtime_chain(
         script,
         &bindings,
     );
-    let runtime_stage_zero = runtime_fragments
+    // The stage's fragments flattened in VMAD order, as the dispatcher runs them with every gate open.
+    let runtime_stage_zero: Vec<Effect> = runtime_fragments
         .get(QuestFormId(MQ101_FORM_ID), 0)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|fragment| fragment.effects.iter().cloned())
+        .collect();
     let runtime_handoff_ok = runtime_stage_zero.windows(2).any(|pair| {
         matches!(
             pair,

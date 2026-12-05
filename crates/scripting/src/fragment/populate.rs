@@ -173,6 +173,26 @@ fn function_item<'a>(
     None
 }
 
+/// One QUST `VMAD` fragment binding: the stage, the `Fragment_N` function, and the stage log
+/// entry the binding names, when the caller trusts that index (#7714).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FragmentBinding<'a> {
+    pub stage: u16,
+    pub function: &'a str,
+    /// The `QSDT` item whose conditions gate the fragment; `None` runs it with the stage.
+    pub log_entry: Option<u32>,
+}
+
+impl<'a> From<(u16, &'a str)> for FragmentBinding<'a> {
+    fn from((stage, function): (u16, &'a str)) -> Self {
+        Self { stage, function, log_entry: None }
+    }
+}
+
+fn ungated<'a>(bindings: &[(u16, &'a str)]) -> Vec<FragmentBinding<'a>> {
+    bindings.iter().copied().map(FragmentBinding::from).collect()
+}
+
 /// Populate [`QuestStageFragments`] for one quest from its compiled quest
 /// script (`.pex`). Each `(stage, fragment_name)` binding comes from the
 /// QUST `VMAD` fragment section
@@ -209,7 +229,7 @@ pub fn populate_quest_fragments_from_pex_detailed(
     pex_bytes: &[u8],
     bindings: &[(u16, &str)],
 ) -> FragmentPexTranslation {
-    populate_quest_fragments_from_pex_detailed_internal(frags, quest, pex_bytes, bindings, None)
+    populate_quest_fragments_from_pex_detailed_internal(frags, quest, pex_bytes, &ungated(bindings), None)
 }
 
 /// Provider catalog paired with the legacy script package that supplied a
@@ -317,7 +337,7 @@ pub fn populate_owned_quest_fragments_from_pex_detailed_with_providers(
     frags: &mut QuestStageFragments,
     quest: QuestFormId,
     pex_bytes: &[u8],
-    bindings: &[(u16, &str)],
+    bindings: &[FragmentBinding<'_>],
     providers: OwnedFragmentProviders<'_>,
 ) -> FragmentPexTranslation {
     populate_quest_fragments_from_pex_detailed_internal(
@@ -333,7 +353,7 @@ pub(crate) fn populate_quest_fragments_from_pex_detailed_internal(
     frags: &mut QuestStageFragments,
     quest: QuestFormId,
     pex_bytes: &[u8],
-    bindings: &[(u16, &str)],
+    bindings: &[FragmentBinding<'_>],
     providers: Option<FragmentProviderScope<'_>>,
 ) -> FragmentPexTranslation {
     let fingerprint = crate::translate::pex_fingerprint(pex_bytes);
@@ -394,7 +414,7 @@ pub fn populate_quest_fragments_from_script(
     script: &Script,
     bindings: &[(u16, &str)],
 ) -> usize {
-    populate_quest_fragments_from_script_internal(frags, quest, script, bindings, None)
+    populate_quest_fragments_from_script_internal(frags, quest, script, &ungated(bindings), None)
 }
 
 /// Provider-aware AST lowering attributed to one legacy script package.
@@ -409,7 +429,7 @@ pub fn populate_owned_quest_fragments_from_script_with_providers(
         frags,
         quest,
         script,
-        bindings,
+        &ungated(bindings),
         Some(FragmentProviderScope::from(providers)),
     )
 }
@@ -418,18 +438,18 @@ fn populate_quest_fragments_from_script_internal(
     frags: &mut QuestStageFragments,
     quest: QuestFormId,
     script: &Script,
-    bindings: &[(u16, &str)],
+    bindings: &[FragmentBinding<'_>],
     providers: Option<FragmentProviderScope<'_>>,
 ) -> usize {
     let mut inserted = 0;
     // A QUST stage may carry several log entries, each with its own
-    // Fragment_N binding (MQ101 stage 0 has five). They all run when that
-    // stage is set, in VMAD order. Build one ordered effect chain per stage
-    // and replace the installed chain once, rather than letting the last
-    // binding silently overwrite its siblings. Replacing once also keeps
-    // repeated cell-load population idempotent.
+    // Fragment_N binding (MQ101 stage 0 has five). They are kept in VMAD order,
+    // each with its log entry, because the entry's conditions decide whether it
+    // runs (#7714). Build one ordered chain per stage and replace the installed
+    // chain once, rather than letting the last binding silently overwrite its
+    // siblings. Replacing once also keeps repeated cell-load population idempotent.
     let mut stage_order = Vec::new();
-    let mut effects_by_stage: HashMap<u16, Vec<Effect>> = HashMap::new();
+    let mut chains_by_stage: HashMap<u16, Vec<StageFragment>> = HashMap::new();
     // #2538 / SCR-D5-NEW10-01 — computed once per script, not per
     // fragment; every fragment in the same script shares the same
     // property declarations.
@@ -439,7 +459,7 @@ fn populate_quest_fragments_from_script_internal(
     // primitives' script-defined check.
     let argless_functions = argless_function_names(script);
     let actor_properties = per_instance_actor_property_names(script);
-    for (stage, fragment_name) in bindings {
+    for &FragmentBinding { stage, function: fragment_name, log_entry } in bindings {
         let Some(body) = function_body(script, fragment_name) else {
             log::debug!(
                 "populate_quest_fragments: fn '{fragment_name}' absent in quest {:08X} .pex",
@@ -477,16 +497,16 @@ fn populate_quest_fragments_from_script_internal(
         );
         if let Some(effects) = lowered
             && !effects.is_empty() {
-                if !effects_by_stage.contains_key(stage) {
-                    stage_order.push(*stage);
+                if !chains_by_stage.contains_key(&stage) {
+                    stage_order.push(stage);
                 }
-                effects_by_stage.entry(*stage).or_default().extend(effects);
+                chains_by_stage.entry(stage).or_default().push(StageFragment { log_entry, effects });
                 inserted += 1;
             }
     }
     for stage in stage_order {
-        if let Some(effects) = effects_by_stage.remove(&stage) {
-            frags.insert(quest, stage, effects);
+        if let Some(chain) = chains_by_stage.remove(&stage) {
+            frags.insert_chain(quest, stage, chain);
         }
     }
     inserted

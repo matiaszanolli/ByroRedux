@@ -180,7 +180,7 @@ pub use fragment::{
     populate_quest_fragments_from_pex_detailed,
     quest_fragment_dispatch_system,
     scene_fragment_dispatch_system, DeferredFragmentEffects, DialogueInfoFragments,
-    FragmentExecutionQueue, FragmentPexTranslation, LockOverride, OwnedFragmentProviders,
+    FragmentBinding, FragmentExecutionQueue, FragmentPexTranslation, StageFragment, LockOverride, OwnedFragmentProviders,
     PendingFragmentActivations, PlayerMoveRequest, QuestStageFragments, ReferenceActivationBlocks,
     ReferenceEnableState, default_activation_blocked, install_authored_disabled_references,
     reference_enabled, reference_enabled_from, reference_enabled_with_parent,

@@ -76,10 +76,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         match frags.get(QuestFormId(quest_id), stage) {
-            Some(effects) => {
+            Some(chain) => {
                 println!("stage {stage} ({}):", name);
-                for effect in effects {
-                    println!("    {effect:?}");
+                for fragment in chain {
+                    for effect in &fragment.effects {
+                        println!("    {effect:?}");
+                    }
                 }
             }
             None => println!("stage {stage} ({}): NOT LOWERED", name),

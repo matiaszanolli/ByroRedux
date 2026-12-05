@@ -764,13 +764,20 @@ pub(crate) fn populate_quest_fragments(
         }
         // All of a quest's fragments share one QF_ script, but group by
         // script name defensively (and resolve each `.pex` once).
-        let mut by_script: std::collections::HashMap<&str, Vec<(u16, &str)>> =
+        // The log-entry index is read as the stage's QSDT item only for Skyrim's version-2 fragment
+        // section, where it was checked against MQ101; Fallout 4 and Starfield bindings run ungated.
+        let log_entries_bound = quest.script_instance.as_ref().is_some_and(|vmad| vmad.version < 6);
+        let mut by_script: std::collections::HashMap<&str, Vec<byroredux_scripting::FragmentBinding<'_>>> =
             std::collections::HashMap::new();
         for f in &quest.fragments {
             by_script
                 .entry(f.script_name.as_str())
                 .or_default()
-                .push((f.stage, f.fragment_name.as_str()));
+                .push(byroredux_scripting::FragmentBinding {
+                    stage: f.stage,
+                    function: f.fragment_name.as_str(),
+                    log_entry: u32::try_from(f.log_entry).ok().filter(|_| log_entries_bound),
+                });
         }
         for (script_name, bindings) in by_script {
             // Scope the provider borrow: extract owned `.pex` bytes, then

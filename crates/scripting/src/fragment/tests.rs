@@ -1561,7 +1561,7 @@ fn populate_from_script_appends_duplicate_stage_bindings_idempotently() {
             "repopulation lowers both bindings again"
         );
         assert_eq!(
-            frags.get(Q, 0).map(<[Effect]>::len),
+            frags.get(Q, 0).map(|chain| chain.iter().map(|f| f.effects.len()).sum::<usize>()),
             Some(2),
             "duplicate stage bindings append in VMAD order without duplicating on reload"
         );
@@ -7034,4 +7034,119 @@ fn play_bink_queues_the_movie_and_freezes_the_fragment_until_it_ends() {
     fragment_continuation_system(&world, 0.0);
     assert!(world.resource::<crate::PlayerControlState>().hud_cart_mode);
     assert!(world.resource::<FragmentExecutionQueue>().is_empty());
+}
+
+/// #7714 — MQ101 stage 0 binds five fragments, one per `QSDT` log entry; entry `n` carries
+/// `GetGlobalValue(MQQuickstart) == n`, so at the default global only entry 0 runs. A stage-75-style
+/// binding to an entry with no conditions always runs.
+mod log_entry_gate {
+    use super::*;
+    use crate::quest_stages::install_start_game_quests;
+    use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue, RunOn};
+    use byroredux_plugin::esm::records::{QuestStage, QuestStageLogEntry, QustRecord};
+
+    const QUICKSTART: u32 = 0x0004_679E;
+
+    fn entry_when_quickstart_is(value: f32) -> QuestStageLogEntry {
+        QuestStageLogEntry {
+            conditions: vec![Condition {
+                function_index: 74,
+                comparator: ComparisonOp::Eq,
+                comparand: ConditionValue::Literal(value),
+                run_on: RunOn::Subject,
+                param_1: QUICKSTART,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn objective_fragment(log_entry: Option<u32>, objective: i32) -> StageFragment {
+        StageFragment {
+            log_entry,
+            effects: vec![Effect::SetObjectiveDisplayed {
+                quest: QuestRef::SelfRef,
+                objective,
+                displayed: true,
+            }],
+        }
+    }
+
+    /// Stage 0: five conditional entries, one bound fragment each (objective = 10 + entry).
+    /// Stage 75: one entry with no conditions.
+    fn world_with_quickstart(value: f32) -> World {
+        let mut world = fixture();
+        install_start_game_quests(
+            &mut world,
+            [QustRecord {
+                form_id: Q.0,
+                stages: vec![
+                    QuestStage {
+                        index: 0,
+                        log_entries: (0..5).map(|n| entry_when_quickstart_is(n as f32)).collect(),
+                        ..Default::default()
+                    },
+                    QuestStage {
+                        index: 75,
+                        log_entries: vec![QuestStageLogEntry::default()],
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+        );
+        let mut globals = crate::Globals::default();
+        globals.0.insert(QUICKSTART, value);
+        world.insert_resource(globals);
+        {
+            let mut frags = world.resource_mut::<QuestStageFragments>();
+            frags.insert_chain(Q, 0, (0..5).map(|n| objective_fragment(Some(n), 10 + n as i32)).collect());
+            frags.insert_chain(Q, 75, vec![objective_fragment(Some(0), 99)]);
+        }
+        world
+    }
+
+    fn displayed(world: &World) -> Vec<i32> {
+        let objectives = world.resource::<QuestObjectiveState>();
+        (0..=99i32).filter(|objective| objectives.get(Q, *objective).displayed).collect()
+    }
+
+    fn set_stage(world: &World, stage: u16) {
+        world.resource_mut::<QuestStageState>().set_stage(Q, stage);
+        emit_advance(world, Q, stage);
+        quest_fragment_dispatch_system(world);
+    }
+
+    #[test]
+    fn the_default_global_runs_only_entry_zero() {
+        let world = world_with_quickstart(0.0);
+        set_stage(&world, 0);
+        assert_eq!(displayed(&world), [10]);
+    }
+
+    #[test]
+    fn each_other_global_value_runs_only_its_matching_entry() {
+        for entry in [3i32, 4] {
+            let world = world_with_quickstart(entry as f32);
+            set_stage(&world, 0);
+            assert_eq!(displayed(&world), [10 + entry], "global {entry}");
+        }
+    }
+
+    #[test]
+    fn an_entry_without_conditions_still_runs() {
+        let world = world_with_quickstart(0.0);
+        set_stage(&world, 75);
+        assert_eq!(displayed(&world), [99]);
+    }
+
+    #[test]
+    fn a_binding_the_definitions_cannot_read_runs() {
+        let world = fixture();
+        world
+            .resource_mut::<QuestStageFragments>()
+            .insert_chain(Q, 0, vec![objective_fragment(Some(7), 20), objective_fragment(None, 21)]);
+        set_stage(&world, 0);
+        assert_eq!(displayed(&world), [20, 21]);
+    }
 }

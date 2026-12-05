@@ -1361,6 +1361,26 @@ pub fn quest_startup_system(world: &World, _dt: f32) {
     push_quest_stage_advances(world, player, advances);
 }
 
+/// Whether a stage log entry's conditions hold for `quest`, evaluated against the player. An entry
+/// with no conditions always passes; one with conditions fails when there is no player to read them
+/// as, or when a term cannot be read (the fail-closed rule of [`crate::condition::evaluate_modeled`]).
+/// The one gate for the terminal flags, the successor quest and the bound stage fragments (#7714).
+pub(crate) fn stage_log_entry_passes(
+    world: &World,
+    quest: QuestFormId,
+    entry: &QuestStageLogEntry,
+    player: Option<EntityId>,
+) -> bool {
+    entry.conditions.is_empty()
+        || player.is_some_and(|subject| {
+            crate::condition::evaluate_modeled(
+                &entry.conditions,
+                world,
+                &crate::condition::ConditionContext::for_subject(subject).with_quest(quest),
+            )
+        })
+}
+
 /// Apply terminal QUST stage-log semantics after stage fragments have run.
 /// Every passing `QSDT` entry may complete/fail its owning quest and `NAM0`
 /// starts the authored successor quest at that quest's Start Up Stage.
@@ -1406,16 +1426,7 @@ pub fn quest_terminal_stage_system(world: &World, _dt: f32) {
     let mut seen_next_quests = HashSet::new();
     for (event, logs) in pending {
         for log_entry in logs {
-            let passes = log_entry.conditions.is_empty()
-                || player.is_some_and(|subject| {
-                    crate::condition::evaluate_modeled(
-                        &log_entry.conditions,
-                        world,
-                        &crate::condition::ConditionContext::for_subject(subject)
-                            .with_quest(event.quest),
-                    )
-                });
-            if !passes {
+            if !stage_log_entry_passes(world, event.quest, &log_entry, player) {
                 continue;
             }
             if log_entry.flags & QUEST_LOG_FLAG_FAIL_QUEST != 0 {

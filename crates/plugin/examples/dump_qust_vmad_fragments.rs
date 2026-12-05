@@ -99,8 +99,8 @@ fn main() -> anyhow::Result<()> {
             println!("    -- decoded bindings --");
             for b in parse_quest_fragments(vmad) {
                 println!(
-                    "      stage {:>3} -> {}::{}",
-                    b.stage, b.script_name, b.fragment_name
+                    "      stage {:>3} entry {:>2} -> {}::{}",
+                    b.stage, b.log_entry, b.script_name, b.fragment_name
                 );
             }
         }
