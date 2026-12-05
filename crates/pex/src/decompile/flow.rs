@@ -1,0 +1,224 @@
+//! Structured control flow: `if` / `else` / `while` recovered from the
+//! compiler's jump patterns, and the `&&` / `||` value merges.
+
+use byroredux_papyrus::ast::{BinaryOp, Expr, Stmt};
+
+use super::function::{sp, Ex, FnCx, Res, Stmts, NONE_IP};
+use crate::{OpCode, Value};
+
+impl<'a> FnCx<'a> {
+    /// Statements for the instructions in `lo..hi`.
+    pub(super) fn block(&mut self, lo: usize, hi: usize) -> Res<Stmts> {
+        self.enter("control-flow")?;
+        let mut out = Stmts::new();
+        let mut ip = lo;
+        while ip < hi {
+            self.tick()?;
+            let back = self.back_edge[ip];
+            if back != NONE_IP && back < hi {
+                ip = self.while_loop(ip, hi, &mut out)?;
+                continue;
+            }
+            let all = self.ins;
+            match all[ip].op {
+                OpCode::Jmp => {
+                    if self.targets[ip] != ip + 1 {
+                        return Err(self.flow_failed());
+                    }
+                    ip += 1;
+                }
+                OpCode::JmpT | OpCode::JmpF => {
+                    if let Some(next) = self.short_circuit(ip, hi, &mut out)? {
+                        ip = next;
+                    } else {
+                        ip = self.if_stmt(ip, hi, &mut out)?;
+                    }
+                }
+                OpCode::Return => {
+                    self.return_stmt(ip, &mut out)?;
+                    ip += 1;
+                }
+                _ => {
+                    self.exec(ip, &mut out)?;
+                    ip += 1;
+                }
+            }
+        }
+        self.flush(&mut out);
+        self.leave();
+        Ok(out)
+    }
+
+    fn return_stmt(&mut self, ip: usize, out: &mut Stmts) -> Res<()> {
+        let all = self.ins;
+        let v = all[ip].args.first().ok_or_else(|| self.rebuild_failed(ip))?;
+        let ex = self.operand(ip, v)?;
+        self.flush(out);
+        let value = if matches!(v, Value::None) && self.void_return {
+            None
+        } else {
+            Some(ex.e)
+        };
+        out.push(sp(Stmt::Return(value)));
+        Ok(())
+    }
+
+    /// The condition a conditional jump tests, consumed from the pending
+    /// temporaries. A jump taken on `true` skips the guarded code when the
+    /// condition holds, so the guard is its negation.
+    fn jump_condition(&mut self, ip: usize) -> Res<Ex> {
+        let all = self.ins;
+        let ins = &all[ip];
+        let v = ins.args.first().ok_or_else(|| self.rebuild_failed(ip))?;
+        let ex = self.operand(ip, v)?;
+        if ins.op == OpCode::JmpT {
+            self.not_expr(ip, ex)
+        } else {
+            Ok(ex)
+        }
+    }
+
+    fn if_stmt(&mut self, j: usize, hi: usize, out: &mut Stmts) -> Res<usize> {
+        let cond = self.jump_condition(j)?;
+        self.flush(out);
+        let tgt = self.targets[j];
+        if tgt <= j || tgt > hi {
+            return Err(self.flow_failed());
+        }
+        let all = self.ins;
+        let last = tgt - 1;
+        let (then_hi, end) = if last > j
+            && all[last].op == OpCode::Jmp
+            && self.targets[last] >= tgt
+            && self.targets[last] <= hi
+        {
+            (last, self.targets[last])
+        } else {
+            (tgt, tgt)
+        };
+        let body = self.block(j + 1, then_hi)?;
+        let else_body = if end > tgt {
+            Some(self.block(tgt, end)?)
+        } else {
+            None
+        };
+        out.push(sp(Stmt::If {
+            condition: cond.e,
+            body,
+            elseif_clauses: Vec::new(),
+            else_body,
+        }));
+        Ok(end)
+    }
+
+    fn while_loop(&mut self, h: usize, hi: usize, out: &mut Stmts) -> Res<usize> {
+        let k = self.back_edge[h];
+        let _ = hi;
+        self.flush(out);
+        let mut ip = h;
+        let j = loop {
+            self.tick()?;
+            if ip >= k {
+                return Err(self.flow_failed());
+            }
+            let all = self.ins;
+            match all[ip].op {
+                OpCode::JmpT | OpCode::JmpF => match self.short_circuit(ip, k, out)? {
+                    Some(next) => ip = next,
+                    None => break ip,
+                },
+                OpCode::Jmp | OpCode::Return => return Err(self.flow_failed()),
+                _ => {
+                    self.exec(ip, out)?;
+                    ip += 1;
+                }
+            }
+        };
+        if self.targets[j] != k + 1 {
+            return Err(self.flow_failed());
+        }
+        let cond = self.jump_condition(j)?;
+        self.flush(out);
+        let body = self.block(j + 1, k)?;
+        out.push(sp(Stmt::While {
+            condition: cond.e,
+            body,
+        }));
+        Ok(k + 1)
+    }
+
+    /// Whether instruction `ip` writes temporary `lc`.
+    fn defines(&self, ip: usize, lc: &str) -> bool {
+        let all = self.ins;
+        let i = &all[ip];
+        super::function::dest_index(i.op)
+            .and_then(|d| i.args.get(d))
+            .is_some_and(|v| matches!(v, Value::Identifier(n) if n.eq_ignore_ascii_case(lc)))
+    }
+
+    /// Whether instruction `ip` reads temporary `lc`.
+    fn uses(&self, ip: usize, lc: &str) -> bool {
+        let all = self.ins;
+        let i = &all[ip];
+        let is = |v: &Value| matches!(v, Value::Identifier(n) if n.eq_ignore_ascii_case(lc));
+        let skip = super::function::dest_index(i.op);
+        i.args
+            .iter()
+            .enumerate()
+            .any(|(k, v)| Some(k) != skip && is(v))
+            || i.var_args.iter().any(is)
+    }
+
+    /// `jmpf t L` / `jmpt t L` where the code up to `L` only recomputes `t`
+    /// is the compiler's `&&` / `||`: fold it into one pending expression
+    /// and return the index to continue from.
+    fn short_circuit(&mut self, ip: usize, hi: usize, out: &mut Stmts) -> Res<Option<usize>> {
+        let all = self.ins;
+        let ins = &all[ip];
+        let Some(Value::Identifier(name)) = ins.args.first() else {
+            return Ok(None);
+        };
+        let lc = name.to_ascii_lowercase();
+        if !self.is_temp(&lc) || !self.has_pending(&lc) {
+            return Ok(None);
+        }
+        let tgt = self.targets[ip];
+        if tgt <= ip + 1 || tgt > hi || tgt >= self.n {
+            return Ok(None);
+        }
+        if self.impure[tgt] != self.impure[ip + 1]
+            || !self.defines(tgt - 1, &lc)
+            || !self.uses(tgt, &lc)
+        {
+            return Ok(None);
+        }
+        self.enter("short-circuit")?;
+        let left = self.take_pending(&lc).ok_or_else(|| self.rebuild_failed(ip))?;
+        // The right-hand side is computed by the instructions up to `tgt`.
+        let mut at = ip + 1;
+        while at < tgt {
+            self.tick()?;
+            match all[at].op {
+                OpCode::JmpT | OpCode::JmpF => match self.short_circuit(at, tgt, out)? {
+                    Some(next) => at = next,
+                    None => return Err(self.flow_failed()),
+                },
+                _ => {
+                    self.exec(at, out)?;
+                    at += 1;
+                }
+            }
+        }
+        let right = self.take_pending(&lc).ok_or_else(|| self.rebuild_failed(ip))?;
+        let op = if ins.op == OpCode::JmpF {
+            BinaryOp::And
+        } else {
+            BinaryOp::Or
+        };
+        let merged = self.binary_exprs(ip, op, left, right)?;
+        self.set_pending(lc, merged);
+        self.leave();
+        let _: Option<Expr> = None;
+        Ok(Some(tgt))
+    }
+}

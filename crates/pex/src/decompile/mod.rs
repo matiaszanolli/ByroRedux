@@ -1,6 +1,17 @@
 //! Decompiler: `.pex` bytecode → `byroredux_papyrus::ast::Script`.
-//! INTERFACE ONLY: `decompile_script` and `DecompileError` are public API
-//! (other crates match on the error variants); the rest is to be implemented.
+//!
+//! Per function: the instructions are indexed (jump targets, loop headers),
+//! then recovered in one recursive pass over instruction ranges. Straight-line
+//! instructions build expression trees out of the compiler's temporaries
+//! (`ops`), the compiler's jump patterns become `if` / `else` / `while` and
+//! `&&` / `||` (`flow`), and `script` lowers the object around them.
+
+mod events;
+mod flow;
+mod function;
+mod ops;
+mod script;
+mod types;
 
 use byroredux_papyrus::ast::Script;
 use thiserror::Error;
@@ -9,7 +20,8 @@ use crate::Pex;
 
 /// Decompile the main object of a parsed `.pex` into a Papyrus script AST.
 pub fn decompile_script(pex: &Pex) -> Result<Script, DecompileError> {
-    todo!()
+    let object = pex.main_object().ok_or(DecompileError::EmptyPex)?;
+    script::lower(pex, object)
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]

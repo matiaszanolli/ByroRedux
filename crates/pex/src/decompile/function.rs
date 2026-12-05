@@ -1,0 +1,291 @@
+//! Per-function decompilation state: the symbol table, the jump tables and
+//! the store of not-yet-consumed temporaries. The instruction handlers live
+//! in `ops.rs` and the control-flow recovery in `flow.rs`.
+
+use std::collections::HashMap;
+
+use byroredux_papyrus::ast::{Expr, Identifier, Stmt, Variable};
+use byroredux_papyrus::span::{Span, Spanned};
+
+use super::types::parse_type;
+use super::DecompileError;
+use crate::{Function, Instruction, Object, OpCode, Value};
+
+/// Deepest expression tree the decompiler will build.
+pub(super) const MAX_EXPR_DEPTH: usize = 256;
+/// Deepest statement nesting (`if` / `while` / condition regions).
+pub(super) const MAX_BLOCK_DEPTH: usize = 128;
+/// Work units (one per instruction visit) allowed per instruction of input.
+const BUDGET_PER_INSTRUCTION: usize = 64;
+pub(super) const NONE_IP: usize = usize::MAX;
+
+pub(super) type Res<T> = Result<T, DecompileError>;
+pub(super) type Stmts = Vec<Spanned<Stmt>>;
+
+pub(super) fn sp<T>(node: T) -> Spanned<T> {
+    Spanned::new(node, Span::new(0, 0))
+}
+
+/// An expression under construction and its nesting depth.
+pub(super) struct Ex {
+    pub e: Spanned<Expr>,
+    pub d: usize,
+}
+
+pub(super) struct Sym {
+    pub raw: String,
+    pub ty: String,
+    pub temp: bool,
+}
+
+pub(super) struct Slot {
+    pub name: String,
+    pub ex: Ex,
+}
+
+pub(super) struct FnCx<'a> {
+    pub fname: &'a str,
+    pub ins: &'a [Instruction],
+    pub n: usize,
+    /// Absolute target of each jump instruction (`NONE_IP` elsewhere).
+    pub targets: Vec<usize>,
+    /// For a loop header, the index of the (last) jump back to it.
+    pub back_edge: Vec<usize>,
+    /// `impure[i]` counts the instructions before `i` that cannot belong to
+    /// a pure expression region.
+    pub impure: Vec<u32>,
+    pub syms: HashMap<String, Sym>,
+    pub void_return: bool,
+    slots: Vec<Option<Slot>>,
+    live: HashMap<String, usize>,
+    budget: usize,
+    depth: usize,
+}
+
+fn is_temp_name(name: &str) -> bool {
+    name.starts_with("::") && !name.to_ascii_lowercase().starts_with("::mangled_")
+}
+
+/// Index of the operand an instruction writes its result to, if any.
+pub(super) fn dest_index(op: OpCode) -> Option<usize> {
+    use OpCode::*;
+    match op {
+        IAdd | FAdd | ISub | FSub | IMul | FMul | IDiv | FDiv | IMod | Not | INeg | FNeg
+        | Assign | Cast | CmpEq | CmpLt | CmpLte | CmpGt | CmpGte | StrCat | ArrayCreate
+        | ArrayLength | ArrayGetElement | Is | StructCreate | StructGet => Some(0),
+        CallMethod | CallStatic | PropGet => Some(2),
+        CallParent => Some(1),
+        ArrayFindElement | ArrayRFindElement | ArrayFindStruct | ArrayRFindStruct
+        | ArrayGetAllMatchingStructs => Some(1),
+        _ => None,
+    }
+}
+
+impl<'a> FnCx<'a> {
+    pub fn new(object: &'a Object, f: &'a Function) -> Res<Self> {
+        let n = f.instructions.len();
+        let mut syms: HashMap<String, Sym> = HashMap::new();
+        for v in &object.variables {
+            syms.insert(
+                v.name.to_ascii_lowercase(),
+                Sym {
+                    raw: v.type_name.clone(),
+                    ty: v.type_name.to_ascii_lowercase(),
+                    temp: false,
+                },
+            );
+        }
+        for p in &f.params {
+            syms.insert(
+                p.name.to_ascii_lowercase(),
+                Sym {
+                    raw: p.type_name.clone(),
+                    ty: p.type_name.to_ascii_lowercase(),
+                    temp: false,
+                },
+            );
+        }
+        for l in &f.locals {
+            syms.insert(
+                l.name.to_ascii_lowercase(),
+                Sym {
+                    raw: l.type_name.clone(),
+                    ty: l.type_name.to_ascii_lowercase(),
+                    temp: is_temp_name(&l.name),
+                },
+            );
+        }
+        syms.insert(
+            "self".to_string(),
+            Sym {
+                raw: object.name.clone(),
+                ty: object.name.to_ascii_lowercase(),
+                temp: false,
+            },
+        );
+
+        let mut cx = FnCx {
+            fname: &f.name,
+            ins: &f.instructions,
+            n,
+            targets: vec![NONE_IP; n],
+            back_edge: vec![NONE_IP; n],
+            impure: vec![0; n + 1],
+            syms,
+            void_return: super::types::is_void(&f.return_type_name),
+            slots: Vec::new(),
+            live: HashMap::new(),
+            budget: n.saturating_mul(BUDGET_PER_INSTRUCTION).saturating_add(4096),
+            depth: 0,
+        };
+        cx.index_jumps()?;
+        cx.index_purity();
+        Ok(cx)
+    }
+
+    /// Validate every jump and fill `targets` / `back_edge`.
+    fn index_jumps(&mut self) -> Res<()> {
+        let ins = self.ins;
+        for (ip, i) in ins.iter().enumerate() {
+            let off_at = match i.op {
+                OpCode::Jmp => 0,
+                OpCode::JmpT | OpCode::JmpF => 1,
+                _ => continue,
+            };
+            if off_at == 1 {
+                match i.args.first() {
+                    Some(Value::Identifier(_)) | Some(Value::Bool(_)) => {}
+                    _ => return Err(DecompileError::BadJumpCondition { ip }),
+                }
+            }
+            let Some(Value::Integer(off)) = i.args.get(off_at) else {
+                return Err(DecompileError::BadJumpOffset { ip });
+            };
+            let target = ip as i64 + i64::from(*off);
+            if target < 0 || target > self.n as i64 {
+                return Err(DecompileError::JumpOutOfRange {
+                    ip,
+                    target,
+                    max: self.n,
+                });
+            }
+            let target = target as usize;
+            self.targets[ip] = target;
+            if i.op == OpCode::Jmp && target <= ip {
+                let slot = &mut self.back_edge[target];
+                if *slot == NONE_IP || *slot < ip {
+                    *slot = ip;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn index_purity(&mut self) {
+        let ins = self.ins;
+        for (ip, i) in ins.iter().enumerate() {
+            let pure = match i.op {
+                OpCode::JmpT | OpCode::JmpF => true,
+                OpCode::Jmp | OpCode::Return => false,
+                op => match dest_index(op).and_then(|d| i.args.get(d)) {
+                    Some(Value::Identifier(name)) => {
+                        let lc = name.to_ascii_lowercase();
+                        lc != "::nonevar" && self.syms.get(&lc).is_some_and(|s| s.temp)
+                    }
+                    _ => op == OpCode::Nop,
+                },
+            };
+            self.impure[ip + 1] = self.impure[ip] + u32::from(!pure);
+        }
+    }
+
+    pub fn tick(&mut self) -> Res<()> {
+        if self.budget == 0 {
+            return Err(self.flow_failed());
+        }
+        self.budget -= 1;
+        Ok(())
+    }
+
+    pub fn flow_failed(&self) -> DecompileError {
+        DecompileError::ControlFlowFailed {
+            function: self.fname.to_string(),
+        }
+    }
+
+    pub fn rebuild_failed(&self, ip: usize) -> DecompileError {
+        DecompileError::ExpressionRebuildFailed {
+            function: self.fname.to_string(),
+            ip,
+        }
+    }
+
+    pub fn enter(&mut self, pass: &'static str) -> Res<()> {
+        if self.depth >= MAX_BLOCK_DEPTH {
+            return Err(DecompileError::RecursionLimit {
+                pass,
+                function: self.fname.to_string(),
+                limit: MAX_BLOCK_DEPTH,
+            });
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    pub fn leave(&mut self) {
+        self.depth -= 1;
+    }
+
+    pub fn is_temp(&self, lc: &str) -> bool {
+        self.syms.get(lc).is_some_and(|s| s.temp)
+    }
+
+    // ── pending temporaries ─────────────────────────────────────
+
+    pub fn has_pending(&self, lc: &str) -> bool {
+        self.live.contains_key(lc)
+    }
+
+    pub fn take_pending(&mut self, lc: &str) -> Option<Ex> {
+        let idx = self.live.remove(lc)?;
+        self.slots[idx].take().map(|s| s.ex)
+    }
+
+    pub fn set_pending(&mut self, lc: String, ex: Ex) {
+        self.slots.push(Some(Slot { name: lc.clone(), ex }));
+        self.live.insert(lc, self.slots.len() - 1);
+    }
+
+    /// Emit every temporary nobody consumed as an expression statement.
+    pub fn flush(&mut self, out: &mut Stmts) {
+        if self.live.is_empty() {
+            self.slots.clear();
+            return;
+        }
+        for s in self.slots.drain(..).flatten() {
+            out.push(sp(Stmt::ExprStmt(s.ex.e)));
+            let _ = s.name;
+        }
+        self.live.clear();
+    }
+
+    // ── declarations ────────────────────────────────────────────
+
+    /// `VarDecl`s for the user locals, in declaration order.
+    pub fn var_decls(f: &Function) -> Vec<Spanned<Stmt>> {
+        f.locals
+            .iter()
+            .filter(|l| !is_temp_name(&l.name))
+            .map(|l| {
+                sp(Stmt::VarDecl(Variable {
+                    ty: sp(parse_type(&l.type_name)),
+                    name: sp(Identifier::new(l.name.clone())),
+                    initial_value: None,
+                    is_conditional: false,
+                    is_const: false,
+                    is_hidden: false,
+                }))
+            })
+            .collect()
+    }
+}
