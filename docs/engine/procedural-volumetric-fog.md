@@ -830,12 +830,15 @@ fixture's, which now resolves to Black Mountain through the region table; the tw
   and the three workshop masters). VOLI therefore cannot calibrate Fallout 4
   defaults from this corpus. The reusable probe lives at
   `crates/plugin/examples/dump_voli_subs.rs`.
-- The authored fog power's curve form is read from shipped bytecode (2026-11-07, `scripts/sdp-fog-term.py` over
-  FNV's `Shaders/shaderpackage010.sdp`): 121 `vs_2_0` shaders share one fog sequence, `fog = (1 - clamp((FogParam.x - d)
-  / FogParam.y, 0, 1)) ^ FogParam.z` (`add rcp mul max min add log mul exp`), the fog colour passing through unchanged.
-  With `x` = far, `y` = far - near and `z` = power that is `saturate((d - near) / (far - near)) ^ power`. `d` is the
-  length of the clip-space xyz before the divide. The component roles are inferred from the arithmetic; the shader
-  does not name them.
+- *Historical record, not a source.* The fog curve's form and distance metric are engine choices (PRD §10 Q19,
+  2026-12-05), recorded in [EXAL §3.3](exal.md#33-engine-choice-fog-curve-and-distance-metric-vlm-hf-001) from the
+  GECK *Weather* page; the owner ruled out decoding original binaries to settle rules. Before that ruling, on
+  2026-11-07, `scripts/sdp-fog-term.py` read FNV's `Shaders/shaderpackage010.sdp` and found 121 `vs_2_0` shaders
+  sharing one fog sequence, `fog = (1 - clamp((FogParam.x - d) / FogParam.y, 0, 1)) ^ FogParam.z`
+  (`add rcp mul max min add log mul exp`), with `d` the length of the clip-space xyz before the divide. Read with
+  `x` = far, `y` = far - near and `z` = power, an inference from the arithmetic, that is the engine's chosen form;
+  the engine's metric (view-space distance) differs. Whether the original matches is open until the captures of
+  #7428.
 - God-ray and height-fog census, 2026-11-07
   (`crates/plugin/examples/fog_godray_census.rs`, which extends the VOLI-only
   probe's survey):

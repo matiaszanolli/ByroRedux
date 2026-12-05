@@ -7,6 +7,10 @@ Fallout: New Vegas ships loose `Data/Shaders/shaderpackage*.sdp` files holding D
 names a `Fog*` constant, histograms the opcodes they use, and disassembles one small vertex shader so the
 fog arithmetic can be read directly.
 
+Historical (2026-11-07): this reading is no longer the source of the curve. PRD §10 Q19 (2026-12-05) made
+the form and the distance metric engine choices, recorded in docs/engine/exal.md §3.3 from the GECK page,
+after the owner ruled out decoding original binaries to settle rules.
+
 Usage: scripts/sdp-fog-term.py <shaderpackageNNN.sdp> [max-instructions-to-print-for-the-sample, default 30]
 
 Read-only; untrusted input (run with `python3 -I`). Only the opcodes the fog term needs are named.
