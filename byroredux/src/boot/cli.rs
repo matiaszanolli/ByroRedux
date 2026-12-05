@@ -89,22 +89,44 @@ mod boot_request_seam_tests {
     //! The `--boot` seam, tested as *equivalence* rather than against literal
     //! flag vectors.
     //!
-    //! Both expanders read the real profile registry and resolve paths against
-    //! the machine's games root, so a literal expectation would encode one
-    //! developer's disk layout. Comparing a request-driven expansion against
-    //! the equivalent hand-typed command line cancels the environment out and
-    //! asserts the property that actually matters: **a boot request reaches the
-    //! same engine state as the documented CLI.**
+    //! The profiles are the shipped `assets/debug_profiles.toml` resolved
+    //! against a scratch games root: the engine's own lookup does not find that
+    //! file from the directory `cargo test` runs in, and the developer's
+    //! per-user file and games root must not decide the result (#7771).
+    //! Comparing a request-driven expansion against the equivalent hand-typed
+    //! command line asserts the property that actually matters: **a boot
+    //! request reaches the same engine state as the documented CLI.**
 
-    use super::{expand_boot_request, expand_game_profile_args};
+    use std::path::Path;
+
+    use super::{expand_boot_request, expand_game_profile_args_from};
     use byroredux_boot_request::{Action, BootRequest};
+    use byroredux_game_detect::profiles::{load_with_user_path, LaunchDefaults};
 
     fn argv(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
     }
 
+    /// `--game` expansion over the shipped profiles, installed under `games_root`.
+    fn expand_profile(args: Vec<String>, games_root: &Path) -> Vec<String> {
+        let defaults = LaunchDefaults {
+            games_root: Some(games_root.to_string_lossy().into_owned()),
+            ..LaunchDefaults::default()
+        };
+        let shipped = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/debug_profiles.toml"));
+        expand_game_profile_args_from(args, &defaults, || load_with_user_path(Some(shipped)))
+    }
+
+    /// The equivalence below means nothing unless the profile really expanded.
+    fn assert_profile_expanded(args: &[String], games_root: &Path, master: &str) {
+        let master = games_root.join(master).to_string_lossy().into_owned();
+        assert!(args.windows(2).any(|pair| pair[0] == "--esm" && pair[1] == master), "{args:?}");
+        assert!(args.iter().any(|arg| arg == "--bsa"), "{args:?}");
+        assert!(!args.iter().any(|arg| arg == "--game"), "{args:?}");
+    }
+
     /// Expand a request written to a scratch file, exactly as `run()` does.
-    fn expand_via_file(request: &BootRequest, extra: &[&str]) -> Vec<String> {
+    fn expand_via_file(request: &BootRequest, extra: &[&str], games_root: &Path) -> Vec<String> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("boot.toml");
         request.save(&path).unwrap();
@@ -112,7 +134,7 @@ mod boot_request_seam_tests {
         let mut args = argv(&["byroredux", "--boot"]);
         args.push(path.to_string_lossy().into_owned());
         args.extend(argv(extra));
-        expand_game_profile_args(expand_boot_request(args).unwrap())
+        expand_profile(expand_boot_request(args).unwrap(), games_root)
     }
 
     /// The P1 gate: `--boot` with a profile request lands on the same argv as
@@ -122,14 +144,13 @@ mod boot_request_seam_tests {
         let request = BootRequest::for_profile("skyrim_se").with_action(Action::Cell {
             edid: "WhiterunBanneredMare".into(),
         });
-        let typed = expand_game_profile_args(argv(&[
-            "byroredux",
-            "--game",
-            "skyrim_se",
-            "--cell",
-            "WhiterunBanneredMare",
-        ]));
-        assert_eq!(expand_via_file(&request, &[]), typed);
+        let root = tempfile::tempdir().unwrap();
+        let typed = expand_profile(
+            argv(&["byroredux", "--game", "skyrim_se", "--cell", "WhiterunBanneredMare"]),
+            root.path(),
+        );
+        assert_profile_expanded(&typed, root.path(), "Skyrim Special Edition/Data/Skyrim.esm");
+        assert_eq!(expand_via_file(&request, &[], root.path()), typed);
     }
 
     /// Same property for an exterior grid, which exercises the multi-flag
@@ -142,18 +163,13 @@ mod boot_request_seam_tests {
             y: 0,
             radius: Some(3),
         });
-        let typed = expand_game_profile_args(argv(&[
-            "byroredux",
-            "--game",
-            "fnv",
-            "--wrld",
-            "WastelandNV",
-            "--grid",
-            "0,0",
-            "--radius",
-            "3",
-        ]));
-        assert_eq!(expand_via_file(&request, &[]), typed);
+        let root = tempfile::tempdir().unwrap();
+        let typed = expand_profile(
+            argv(&["byroredux", "--game", "fnv", "--wrld", "WastelandNV", "--grid", "0,0", "--radius", "3"]),
+            root.path(),
+        );
+        assert_profile_expanded(&typed, root.path(), "Fallout New Vegas/Data/FalloutNV.esm");
+        assert_eq!(expand_via_file(&request, &[], root.path()), typed);
     }
 
     /// `--boot` itself must not survive into the expanded argv — every
@@ -162,7 +178,8 @@ mod boot_request_seam_tests {
     /// mesh-path handling.
     #[test]
     fn the_boot_flag_and_its_value_are_stripped() {
-        let expanded = expand_via_file(&BootRequest::for_profile("fnv"), &[]);
+        let root = tempfile::tempdir().unwrap();
+        let expanded = expand_via_file(&BootRequest::for_profile("fnv"), &[], root.path());
         assert!(!expanded.iter().any(|arg| arg == "--boot"));
         assert!(!expanded.iter().any(|arg| arg.ends_with("boot.toml")));
     }
@@ -174,7 +191,8 @@ mod boot_request_seam_tests {
         let request = BootRequest::for_profile("skyrim_se").with_action(Action::Cell {
             edid: "WhiterunBanneredMare".into(),
         });
-        let expanded = expand_via_file(&request, &["--cell", "BleakFallsBarrow01"]);
+        let root = tempfile::tempdir().unwrap();
+        let expanded = expand_via_file(&request, &["--cell", "BleakFallsBarrow01"], root.path());
         assert!(expanded
             .windows(2)
             .any(|pair| pair == ["--cell", "BleakFallsBarrow01"]));
@@ -317,14 +335,25 @@ fn add_profile_content(
     merge_generated_args(args, generated)
 }
 
-pub(super) fn expand_game_profile_args(mut args: Vec<String>) -> Vec<String> {
+pub(super) fn expand_game_profile_args(args: Vec<String>) -> Vec<String> {
+    // The profile registry is the same loader the App uses at world init; safe to call before logging is initialised
+    // (uses eprintln internally on failure). It is read only once a game key is chosen.
+    expand_game_profile_args_from(args, &crate::game_profiles::load_launch_defaults(), crate::game_profiles::load_default)
+}
+
+/// [`expand_game_profile_args`] with the launch defaults and the profile registry handed in, so a test can expand the
+/// shipped profiles against a scratch games root rather than whatever the machine running it has (#7771).
+fn expand_game_profile_args_from(
+    mut args: Vec<String>,
+    defaults: &byroredux_game_detect::profiles::LaunchDefaults,
+    load_registry: impl FnOnce() -> byroredux_core::ecs::GameProfileRegistry,
+) -> Vec<String> {
     let new_game = args.iter().any(|arg| arg == "--new-game");
     // Launch defaults from the `[defaults]` table (profiles.toml,
     // shipped + per-user override). Let an explicit `--game` win; fall
     // back to `[defaults].game` ONLY when no other content-loading flag
     // is present, so `--mesh foo.nif`, `--cmd`, an explicit `--esm`, or
     // a master-only run aren't hijacked into loading the default cell.
-    let defaults = crate::game_profiles::load_launch_defaults();
     let has_other_load_flags = [
         "--esm",
         "--mesh",
@@ -360,10 +389,7 @@ pub(super) fn expand_game_profile_args(mut args: Vec<String>) -> Vec<String> {
     // `--new-game` stays: the scene setup reads it to tell the opening's
     // location from a launch that names one (`ExplicitStartPin`).
 
-    // Load profile registry from disk. Same loader the App uses
-    // at world init; safe to call before logging is initialised
-    // (uses eprintln internally on failure).
-    let registry = crate::game_profiles::load_default();
+    let registry = load_registry();
     let entry = match registry.get(&game_key) {
         Some(e) => e.clone(),
         None => {
