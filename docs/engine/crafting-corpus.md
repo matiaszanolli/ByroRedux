@@ -559,3 +559,37 @@ to the inventory rebuilds the snapshot once (CRFT-UI-005), and three cell
 loads over one load order build the catalog once (CRFT-UI-008). Not yet
 measured: the dependency-change case with a perk or quest edit on a live
 session, FNV and the other titles, and load cost against a no-catalog run.
+
+**Measured at the end of Phase 1 (2026-12-05, commit `2daee241f`).** `craft bench
+2000`, three runs each, release build on the reference machine. Another build was
+running (1-minute load average 8 to 27), so these are not the machine's best.
+Each case goes through the page's cache: *cold* is the first query of a session,
+*one change* the first after one ingredient count moves, *idle* a query with
+nothing changed. p50 and p95 give the range over the three runs, in µs.
+
+| Station (candidates / listed / catalog) | Case | p50 | p95 | max |
+|---|---|---|---|---|
+| Skyrim forge `001048BA`, `WarehouseCrafting` (158 / 40 / 594) | cold | 121–122 | 128–137 | 239 |
+| | one change | 132–133 | 137–147 | 224 |
+| | idle | 12 | 12 | 30 |
+| New Vegas reloading bench `00171B9A` (37 / 31 / 105) | cold | 61–62 | 68–70 | 131 |
+| | one change | 72–73 | 81–96 | 198 |
+| | idle | 10–11 | 13–14 | 34 |
+
+The 2 000 idle queries made no eligibility evaluation. The worst p95 is under 4%
+of the 4 ms ceiling. The cold query costs more than after slice 1 (121 µs
+against 91 µs at the same forge): the listing now judges each recipe's blocking
+reason and records what the cache must watch.
+
+Load cost, taken with a temporary release test around catalog construction
+(21 builds), which stands in for a run with the catalog skipped:
+
+| Master set | Recipes | Parse | First install | Rebuild, median | Unchanged reinstall (a cell load) | Resident memory added |
+|---|---|---|---|---|---|---|
+| Skyrim, five masters | 1 378 | 2.3 s | 2.6 ms | 1.6 ms | 1.1 ms | about 1 MB |
+| New Vegas and five add-ons | 285 | 1.7 s | 1.1 ms | 0.74 ms | 0.35 ms | about 1 MB |
+
+Neither raised the process's peak resident memory, which the parse sets.
+
+For CRFT-GATE-003, preflight over the five Skyrim masters reports no recipe as
+unsupported: every condition function they use is modeled.
