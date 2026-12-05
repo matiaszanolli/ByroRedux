@@ -637,6 +637,8 @@ fn load_scene_content(
                 cy,
                 radius,
                 wrld_name.as_deref(),
+                // A first boot has no `Globals` table yet: the authored GLOB values stand in.
+                None,
             ) {
                 Ok(wctx) => {
                     let foreground_readiness = wctx.foreground_readiness((cx, cy), 5);

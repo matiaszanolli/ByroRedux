@@ -219,6 +219,20 @@ pub(super) fn select_worldspace_key<T>(
 }
 
 
+/// What a region weather row's global reads as: the scripting `Globals` table once the session has
+/// one (a script may have changed the value), else the authored GLOB record. With a table, a form
+/// it lacks reads as absent, the same as the per-cell re-resolve has always read it (#7573).
+pub(crate) fn weather_global_value(
+    live: Option<&byroredux_scripting::Globals>,
+    authored: &std::collections::HashMap<u32, byroredux_plugin::esm::records::GlobalRecord>,
+    form: u32,
+) -> Option<f32> {
+    match live {
+        Some(globals) => globals.0.get(&form).copied(),
+        None => authored.get(&form).map(|g| g.value.as_f32()),
+    }
+}
+
 /// Build the once-per-session context for exterior streaming.
 ///
 /// Parses every plugin in load order, picks the worldspace using the
@@ -231,6 +245,11 @@ pub(super) fn select_worldspace_key<T>(
 /// initial player grid coords plus an estimate of the eventual stream
 /// radius (e.g. 3) so the worldspace lookup picks the worldspace that
 /// actually contains the player.
+///
+/// `globals` is the scripting `Globals` table when the session already has one (a door walk, a
+/// save load): a region's weather row reads its global from it, as the per-cell re-resolve does
+/// (`apply_cell_weather`). `None` on a first boot, which has no table yet, falls back to the
+/// authored GLOB values (#7573).
 pub fn build_exterior_world_context(
     masters: &[String],
     esm_path: &str,
@@ -238,6 +257,7 @@ pub fn build_exterior_world_context(
     center_y: i32,
     radius: i32,
     wrld_override: Option<&str>,
+    globals: Option<&byroredux_scripting::Globals>,
 ) -> anyhow::Result<ExteriorWorldContext> {
     // Parse all plugins in load order with FormID remap. Empty
     // `masters` reduces to single-plugin behaviour (the remap's
@@ -330,10 +350,10 @@ pub fn build_exterior_world_context(
     // `resolve_default_weather`; VLM-REG — the regions over the streaming centre's cell choose the
     // weather before the climate default does (`resolve_cell_weather`, the same call the per-cell
     // re-resolve makes), so a session that starts inside a region's polygon boots with that
-    // region's weather instead of fading to it on the first frame. The authored GLOB values stand
-    // in for the runtime ones: the scripting `Globals` table is not seeded yet at this point.
+    // region's weather instead of fading to it on the first frame. A row's global reads from the
+    // live `Globals` table when the session has one, else from the authored GLOB (#7573).
     let worldspace_form = index.worldspaces.get(&worldspace_key).map_or(0, |w| w.form_id);
-    let authored_global = |form: u32| record_index.globals.get(&form).map(|g| g.value.as_f32());
+    let live_global = |form: u32| weather_global_value(globals, &record_index.globals, form);
     let cell_weather = crate::env_translate::resolve_cell_weather(
         &crate::env_translate::CellWeatherInputs {
             regions: &record_index.regions,
@@ -344,7 +364,7 @@ pub fn build_exterior_world_context(
         },
         None,
         (center_x, center_y),
-        &authored_global,
+        &live_global,
     );
     let default_weather = cell_weather.weather.map(|wthr| {
         log::info!(

@@ -1512,6 +1512,7 @@ impl App {
             grid.1,
             radius,
             Some(&worldspace),
+            self.world.try_resource::<byroredux_scripting::Globals>().as_deref(),
         )?;
         let replay = mode == crate::scene::ExteriorBootstrapMode::FullRadius;
         if replay {

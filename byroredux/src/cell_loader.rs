@@ -157,7 +157,7 @@ pub(crate) use refr::expand_scol_placements;
 pub(crate) use exterior::{
     begin_worldspace_persistent_cell, ensure_persistent_actor_stubs,
     persistent_root_survives_crossing, ExteriorCellApplyJob, ExteriorCellApplyProgress,
-    PersistentCellApplyJob, PersistentCellApplyProgress, PersistentCellWindow,
+    weather_global_value, PersistentCellApplyJob, PersistentCellApplyProgress, PersistentCellWindow,
 };
 pub use exterior::{build_exterior_world_context, load_one_exterior_cell, ExteriorWorldContext};
 // The exterior loader's production text across its files, for source-pin tests elsewhere.

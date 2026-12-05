@@ -782,9 +782,8 @@ pub(crate) fn apply_show_sky_interior_climate(
     // (Skyrim 214 of 214, FO4 79 of 79). Pre-Skyrim `XCCM` is a climate and takes the path below.
     let region_pick = cell.sky_region.filter(|_| show_sky).and_then(|region| {
         let globals = world.try_resource::<byroredux_scripting::Globals>();
-        let global_value = |form: u32| match &globals {
-            Some(globals) => globals.0.get(&form).copied(),
-            None => index.globals.get(&form).map(|g| g.value.as_f32()),
+        let global_value = |form: u32| {
+            cell_loader::weather_global_value(globals.as_deref(), &index.globals, form)
         };
         crate::env_translate::resolve_interior_region_weather(
             &crate::env_translate::InteriorSkyInputs {
@@ -900,9 +899,8 @@ pub(crate) fn apply_cell_weather(
         .and_then(|cells| cells.get(&player_grid));
     let resolved = {
         let globals = world.try_resource::<byroredux_scripting::Globals>();
-        let global_value = |form: u32| match &globals {
-            Some(globals) => globals.0.get(&form).copied(),
-            None => index.globals.get(&form).map(|g| g.value.as_f32()),
+        let global_value = |form: u32| {
+            cell_loader::weather_global_value(globals.as_deref(), &index.globals, form)
         };
         crate::env_translate::resolve_cell_weather(
             &crate::env_translate::CellWeatherInputs {
@@ -1670,6 +1668,7 @@ pub(crate) fn begin_exterior_streaming(
         grid.1,
         radius,
         wrld_override,
+        world.try_resource::<byroredux_scripting::Globals>().as_deref(),
     )?;
     let worldspace_key = wctx.worldspace_key.clone();
     let (state, cam_center) = assemble_exterior_streaming(

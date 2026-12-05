@@ -38,6 +38,7 @@ pub(crate) use persistent::{
     PersistentCellWindow,
 };
 pub use worldspace::{build_exterior_world_context, load_one_exterior_cell};
+pub(crate) use worldspace::weather_global_value;
 
 use persistent::*;
 use worldspace::*;
@@ -76,6 +77,8 @@ mod persistent_root_survives_crossing_tests;
 mod persistent_tile_tests;
 #[cfg(test)]
 mod resolve_persistent_cell_tests;
+#[cfg(test)]
+mod weather_global_tests;
 #[cfg(test)]
 mod worldspace_selection_tests;
 

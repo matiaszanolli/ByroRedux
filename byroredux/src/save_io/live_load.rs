@@ -300,6 +300,7 @@ fn reload_exterior_session(
         ext_ctx.grid.1,
         ext_ctx.radius_load,
         Some(&ext_ctx.worldspace_key),
+        world.try_resource::<byroredux_scripting::Globals>().as_deref(),
     ) {
         Ok(wctx) => wctx,
         Err(e) => {
