@@ -1,6 +1,6 @@
 # Crafting Support — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 12 records the owner's approval of revision 11's new requirements and reworded exits. Revision 11 folded in review round 8 and recorded Q5.
+**Status**: ACTIVE (2026-12-05). Revision 14 records the owner's approval of revision 13's §6.1 interim rule for crafting stations whose Uses Skill is not Smithing. Revision 12 recorded the owner's approval of revision 11.
 
 **Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Verify items are tracked in the [corpus verify register](../engine/crafting-corpus.md#7-verify-register).
 
@@ -331,6 +331,7 @@ differing from the original; the report and the open issue keep that visible.
 | Interim rule | Wave | Trace issue open on 2026-12-05 |
 |---|---|---|
 | Fallout 3 crafted condition above full health is stored as full health ([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)) | 2 | #7661 |
+| Skyrim crafting at a station whose Uses Skill is not Smithing (Dragonborn's staff enchanter uses Enchanting) credits no experience ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 1 | None |
 | New Vegas crafting gives no experience or skill advance, and each commit raises `Items Crafted` once ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 1 | None |
 | Fallout 4 crafting gives no experience, and each operation raises the tracked stat named for it ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 3 | None |
 | A batch is one commit, one event and one reward ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | Each wave with batch crafting | None |
@@ -537,3 +538,5 @@ recipe status.
 | 10 | 2026-11-30 | APPROVED → ACTIVE: tracking issues filed (#7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4)), each with acceptance criteria citing CRFT IDs | — |
 | 11 | 2026-12-05 | Review round 8 folded in: stale HEAD inventory replaced by the corpus; New Vegas `OnAdd`, sub-category and Note-output rules; zero-cost recipes; interim rules and Q5 (owner decided: a wave may close on a declared rule); condition-model dependencies; recipe status vs disposition; batch scope; refused-craft events; settled verify items and design links | claude: revise |
 | 12 | 2026-12-05 | Owner approval of revision 11: CRFT-DATA-010, CRFT-DATA-011, CRFT-GATE-006 and CRFT-TXN-009 to CRFT-TXN-011, and the reworded exits and phase dependencies | owner: approved |
+| 13 | 2026-12-05 | §6.1 interim rule for a Skyrim crafting station whose Uses Skill is not Smithing (the staff enchanter) | claude: revise |
+| 14 | 2026-12-05 | Owner approval of revision 13: the §6.1 interim rule for a Skyrim crafting station whose Uses Skill is not Smithing | owner: approved |
