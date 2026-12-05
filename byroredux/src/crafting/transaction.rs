@@ -24,6 +24,7 @@
 use super::*;
 use byroredux_core::ecs::components::{InventoryIndex, ItemInstanceId, ItemStack};
 use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+use byroredux_plugin::esm::records::condition::ConditionStringId;
 use byroredux_scripting::obscript_state::PipBoyNotes;
 use byroredux_scripting::{announce_removal, emit_item_transfers, note_acquisitions, remove_items_unannounced, ItemTransfer, Removal};
 use std::collections::BTreeMap;
@@ -86,7 +87,17 @@ pub(crate) struct CraftingSession {
     /// Recipe eligibility evaluations since the world began (CRFT-UI-004, CRFT-UI-005).
     pub(crate) evaluations: AtomicU64,
     /// The page snapshot and the state it was built from (CRFT-UI-005).
-    cache: Option<(Fingerprint, byroredux_native_ui::CraftingSnapshot)>,
+    cache: Option<Cached>,
+    /// The preview the page is showing: its ticket and what it draws.
+    shown: Option<(Ticket, byroredux_native_ui::CraftingPreviewView)>,
+}
+
+#[derive(Debug)]
+struct Cached {
+    fingerprint: Fingerprint,
+    /// What the station's conditions name beyond the state every fingerprint hashes.
+    referenced: Referenced,
+    snapshot: byroredux_native_ui::CraftingSnapshot,
 }
 
 impl Resource for CraftingSession {}
@@ -113,6 +124,7 @@ pub(super) fn bump_generation(world: &World) {
         session.generation += 1;
         session.pending = None;
         session.cache = None;
+        session.shown = None;
     });
 }
 
@@ -144,14 +156,14 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         return Err("you cannot craft now".to_owned());
     }
     let player = PlayerEntity::get(world).ok_or("no player")?;
-    let (recipe, selectors, workbench, enchanted, notes) = {
+    let (recipe, selectors, workbench, enchanted, notes, skill_names) = {
         let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
         let recipe = book.recipe(recipe_form).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
         let selectors = book.selectors(world, station);
         let workbench = book.workbench(world, station);
         let enchanted = book.enchanted_items.contains(&recipe.output);
         let notes: Vec<u32> = recipe.outputs().map(|(item, _)| item).filter(|item| book.notes.contains(item)).collect();
-        (recipe, selectors, workbench, enchanted, notes)
+        (recipe, selectors, workbench, enchanted, notes, book.skill_names.clone())
     };
     let Workbench { improves: improving, skill } = workbench;
     if !selectors.contains(&recipe.station) {
@@ -168,49 +180,7 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         }
         Offer::Unknown(reason) => return Err(reason),
     }
-    if let Some(reason) = recipe.unusable {
-        return Err(reason.to_owned());
-    }
-    if !notes.is_empty() && world.try_resource::<PipBoyNotes>().is_none() {
-        return Err("no note list".to_owned());
-    }
-    skill_met(world, player, recipe.gate)?;
-    // Repeated rows of one item are one demand; a zero or an overflowing quantity is a malformed recipe.
-    let mut demand: BTreeMap<u32, u32> = BTreeMap::new();
-    for &(item, need) in &recipe.ingredients {
-        if need == 0 {
-            return Err(format!("the recipe asks for none of {}", item_name(world, item)));
-        }
-        let total = demand.entry(item).or_insert(0);
-        *total = total.checked_add(need).ok_or("the recipe's quantities are too large")?;
-    }
-    let spend: Vec<(u32, u32)> = demand.into_iter().collect();
-    if let Some(&(item, need)) = spend.iter().find(|&&(item, need)| held(world, player, item) < need) {
-        return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(world, player, item)));
-    }
-    let (improve, outputs) = if improving {
-        if world.try_resource::<ItemInstancePool>().is_none() {
-            return Err("no item instance pool".to_owned());
-        }
-        (Some(improve_plan(world, player, recipe.output, enchanted).ok_or("nothing to improve at your Smithing level")?), Vec::new())
-    } else {
-        // Every output joins the player's count: each must be a real quantity and must fit.
-        let mut gain: BTreeMap<u32, u32> = BTreeMap::new();
-        for (item, count) in recipe.outputs() {
-            if notes.contains(&item) {
-                continue;
-            }
-            if count == 0 {
-                return Err(format!("the recipe yields none of {}", item_name(world, item)));
-            }
-            let total = gain.entry(item).or_insert(0);
-            *total = total.checked_add(count).ok_or("you cannot carry that many")?;
-        }
-        if gain.iter().any(|(&item, &count)| held(world, player, item).checked_add(count).is_none()) {
-            return Err("you cannot carry that many".to_owned());
-        }
-        (None, gain.into_iter().collect())
-    };
+    let Effects { spend, outputs, improve } = executable(world, player, &recipe, improving, enchanted, &notes, &skill_names)?;
     let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
     Ok(Plan {
         recipe: recipe_form,
@@ -226,6 +196,72 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         skill,
         stat: recipe.stat,
     })
+}
+
+/// What an executable recipe would move.
+pub(super) struct Effects {
+    /// The demand aggregated per item, ascending by form.
+    spend: Vec<(u32, u32)>,
+    /// The yield aggregated per item, ascending by form; empty for an improvement.
+    outputs: Vec<(u32, u32)>,
+    pub(super) improve: Option<ImprovePlan>,
+}
+
+/// Whether a visible, readable recipe can run for `player` now, and what it would move (CRFT-TXN-004). `Err` is
+/// the blocking reason: the transaction refuses with it and the menu shows it (CRFT-UI-001, CRFT-UI-007).
+/// `notes` holds the recipe's outputs that are notes (a superset is fine).
+pub(super) fn executable(
+    world: &World,
+    player: EntityId,
+    recipe: &Recipe,
+    improving: bool,
+    enchanted: bool,
+    notes: &[u32],
+    skill_names: &HashMap<u32, String>,
+) -> Result<Effects, String> {
+    if let Some(reason) = recipe.unusable {
+        return Err(reason.to_owned());
+    }
+    if recipe.outputs().any(|(item, _)| notes.contains(&item)) && world.try_resource::<PipBoyNotes>().is_none() {
+        return Err("no note list".to_owned());
+    }
+    skill_met(world, player, recipe.gate, skill_names)?;
+    // Repeated rows of one item are one demand; a zero or an overflowing quantity is a malformed recipe.
+    let mut demand: BTreeMap<u32, u32> = BTreeMap::new();
+    for &(item, need) in &recipe.ingredients {
+        if need == 0 {
+            return Err(format!("the recipe asks for none of {}", item_name(world, item)));
+        }
+        let total = demand.entry(item).or_insert(0);
+        *total = total.checked_add(need).ok_or("the recipe's quantities are too large")?;
+    }
+    let spend: Vec<(u32, u32)> = demand.into_iter().collect();
+    if let Some(&(item, need)) = spend.iter().find(|&&(item, need)| held(world, player, item) < need) {
+        return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(world, player, item)));
+    }
+    if improving {
+        if world.try_resource::<ItemInstancePool>().is_none() {
+            return Err("no item instance pool".to_owned());
+        }
+        let improve = improve_plan(world, player, recipe.output, enchanted).ok_or("nothing to improve at your Smithing level")?;
+        return Ok(Effects { spend, outputs: Vec::new(), improve: Some(improve) });
+    }
+    // Every output joins the player's count: each must be a real quantity and must fit.
+    let mut gain: BTreeMap<u32, u32> = BTreeMap::new();
+    for (item, count) in recipe.outputs() {
+        if notes.contains(&item) {
+            continue;
+        }
+        if count == 0 {
+            return Err(format!("the recipe yields none of {}", item_name(world, item)));
+        }
+        let total = gain.entry(item).or_insert(0);
+        *total = total.checked_add(count).ok_or("you cannot carry that many")?;
+    }
+    if gain.iter().any(|(&item, &count)| held(world, player, item).checked_add(count).is_none()) {
+        return Err("you cannot carry that many".to_owned());
+    }
+    Ok(Effects { spend, outputs: gain.into_iter().collect(), improve: None })
 }
 
 /// Plan `recipe_form` at `station`, store it as the session's pending preview and return it with its ticket.
@@ -520,21 +556,51 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
 struct Fingerprint {
     generation: u64,
     station: Station,
+    /// The bench still stands and is enabled.
+    usable: bool,
     player: EntityId,
-    /// A digest of the player's inventory, actor values, perks, quest state and globals.
+    /// [`digest`] of the player and quest state.
     state: u64,
 }
 
-fn digest(world: &World, player: EntityId) -> u64 {
+/// The single values the station's recipe conditions name in tables too busy to hash whole: quest script
+/// variables and kill counts. Collected from the recipes' authored `CTDA` rows when the snapshot is built.
+#[derive(Debug, Default, Clone)]
+pub(super) struct Referenced {
+    quest_locals: Vec<(u32, u16)>,
+    quest_variables: Vec<(u32, ConditionStringId)>,
+    deaths: Vec<u32>,
+}
+
+impl Referenced {
+    /// Add what `conditions` name. The indices are the CTDA function numbers of `GetQuestVariable` (79),
+    /// `GetDeadCount` (84) and `GetVMQuestVariable` (629); a game that numbers something else there only
+    /// adds a value that is hashed for nothing.
+    pub(super) fn add(&mut self, conditions: &ConditionList) {
+        for condition in conditions.iter() {
+            match (condition.function_index, condition.param_2_text) {
+                (79, _) => self.quest_locals.push((condition.param_1, condition.param_2 as u16)),
+                (84, _) => self.deaths.push(condition.param_1),
+                (629, Some(variable)) => self.quest_variables.push((condition.param_1, variable)),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn digest(world: &World, player: EntityId, referenced: &Referenced) -> u64 {
     fn one(parts: impl Hash) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         parts.hash(&mut hasher);
         hasher.finish()
     }
     let mut total = 0u64;
-    if let Some(inventory) = world.get::<Inventory>(player) {
-        total = total.wrapping_add(one(inventory.items.iter().map(|row| (row.base_form_id, row.count, row.instance.map(|id| id.0.get()))).collect::<Vec<_>>()));
-    }
+    // The rows are copied out so the `Inventory` guard is gone before the instance pool is read (#6561).
+    let rows: Vec<ItemStack> = world.get::<Inventory>(player).map_or_else(Vec::new, |inventory| inventory.items.clone());
+    total = total.wrapping_add(one(rows
+        .iter()
+        .map(|row| (row.base_form_id, row.count, row.instance.map(|id| id.0.get()), crate::smithing::stack_quality(world, row)))
+        .collect::<Vec<_>>()));
     if let Some(values) = world.get::<byroredux_core::ecs::components::ActorValues>(player) {
         // Order-independent: the map iterates in no fixed order.
         for (id, value) in values.iter() {
@@ -544,35 +610,167 @@ fn digest(world: &World, player: EntityId) -> u64 {
     if let Some(perks) = world.get::<byroredux_core::character::components::Perks>(player) {
         total = total.wrapping_add(one(perks.entries.iter().map(|perk| (perk.perk_form_id, perk.rank)).collect::<Vec<_>>()));
     }
+    if let Some(spells) = world.get::<byroredux_scripting::magic::SpellList>(player) {
+        total = total.wrapping_add(one((1u8, &spells.0)));
+    }
+    if let Some(equipment) = world.get::<byroredux_core::ecs::components::EquipmentSlots>(player) {
+        total = total.wrapping_add(one((
+            2u8,
+            &equipment.occupants[..],
+            equipment.weapon,
+            equipment.left_hand,
+            equipment.left_spell,
+            equipment.right_spell,
+        )));
+    }
     if let Some(quests) = world.try_resource::<byroredux_scripting::quest_stages::QuestStageState>() {
-        total = total.wrapping_add(one(quests.revision()));
+        total = total.wrapping_add(one((3u8, quests.revision())));
+    }
+    if let Some(objectives) = world.try_resource::<byroredux_scripting::quest_stages::QuestObjectiveState>() {
+        total = total.wrapping_add(one((4u8, objectives.revision())));
     }
     if let Some(globals) = world.try_resource::<byroredux_scripting::Globals>() {
         for (id, value) in globals.0.iter() {
             total = total.wrapping_add(one((id, value.to_bits())));
         }
     }
+    if let Some(notes) = world.try_resource::<PipBoyNotes>() {
+        total = total.wrapping_add(one((5u8, notes.notes())));
+    }
+    if let Some(locals) = world.try_resource::<byroredux_scripting::obscript_quests::ObScriptQuestLocals>() {
+        for &(quest, slot) in &referenced.quest_locals {
+            total = total.wrapping_add(one((6u8, quest, slot, locals.get(quest, slot).to_bits())));
+        }
+    }
+    for &(quest, variable) in &referenced.quest_variables {
+        let value = byroredux_scripting::quest_variables::quest_variable(world, byroredux_scripting::quest_stages::QuestFormId(quest), variable);
+        total = total.wrapping_add(one((7u8, quest, variable, value.map(f32::to_bits))));
+    }
+    if let Some(kills) = world.try_resource::<byroredux_scripting::obscript_state::KillRecords>() {
+        for &base in &referenced.deaths {
+            total = total.wrapping_add(one((8u8, base, kills.dead_count(base))));
+        }
+    }
     total
 }
 
-/// The page's snapshot for `bench`, rebuilt only when what its recipes read has changed.
+fn fingerprint(world: &World, station: Station, player: EntityId, referenced: &Referenced) -> Fingerprint {
+    let generation = world.try_resource::<CraftingSession>().map_or(0, |session| session.generation);
+    let usable = bench_in_use(world, station.bench).is_ok();
+    Fingerprint { generation, station, usable, player, state: digest(world, player, referenced) }
+}
+
+/// The page's snapshot for the station, rebuilt only when what its recipes read has changed, and whether this
+/// call rebuilt it.
 pub(super) fn cached_snapshot(
     world: &World,
     station: Station,
-    build: impl FnOnce() -> byroredux_native_ui::CraftingSnapshot,
-) -> byroredux_native_ui::CraftingSnapshot {
+    build: impl FnOnce() -> (byroredux_native_ui::CraftingSnapshot, Referenced),
+) -> (byroredux_native_ui::CraftingSnapshot, bool) {
     let Some(player) = PlayerEntity::get(world) else {
-        return build();
+        return (build().0, true);
     };
-    let generation = world.try_resource::<CraftingSession>().map_or(0, |session| session.generation);
-    let now = Fingerprint { generation, station, player, state: digest(world, player) };
-    if let Some(session) = world.try_resource::<CraftingSession>()
-        && let Some((fingerprint, snapshot)) = &session.cache
-        && *fingerprint == now
-    {
-        return snapshot.clone();
+    // The session is released before the state is read: the digest takes the world's other locks.
+    let referenced = world.try_resource::<CraftingSession>().and_then(|session| session.cache.as_ref().map(|cached| cached.referenced.clone()));
+    if let Some(referenced) = referenced {
+        let now = fingerprint(world, station, player, &referenced);
+        if let Some(session) = world.try_resource::<CraftingSession>()
+            && let Some(cached) = &session.cache
+            && cached.fingerprint == now
+        {
+            return (cached.snapshot.clone(), false);
+        }
     }
-    let snapshot = build();
-    with_session(world, |session| session.cache = Some((now, snapshot.clone())));
-    snapshot
+    let (snapshot, referenced) = build();
+    let now = fingerprint(world, station, player, &referenced);
+    with_session(world, |session| session.cache = Some(Cached { fingerprint: now, referenced, snapshot: snapshot.clone() }));
+    (snapshot, true)
+}
+
+/// What the page draws of `plan`: the materials against what is held, and what arrives (CRFT-UI-001).
+fn preview_view(world: &World, plan: &Plan, token: u64) -> byroredux_native_ui::CraftingPreviewView {
+    let consume = plan.spend.iter().map(|&(item, need)| (item_name(world, item), need, held(world, plan.player, item))).collect();
+    let receive = match plan.improve {
+        Some(improve) => vec![improvement_label(&item_name(world, plan.item), improve)],
+        None => plan
+            .outputs
+            .iter()
+            .map(|&(item, count)| counted(&item_name(world, item), count))
+            .chain(plan.notes.iter().map(|&note| item_name(world, note)))
+            .collect(),
+    };
+    byroredux_native_ui::CraftingPreviewView { token, name: plan.label.clone(), consume, receive }
+}
+
+fn show(world: &World, plan: &Plan, ticket: Ticket) {
+    let view = preview_view(world, plan, ticket.nonce);
+    with_session(world, |session| session.shown = Some((ticket, view)));
+}
+
+/// Open a preview on the page: plan the recipe and wait for the player's confirmation.
+pub(super) fn open_preview(world: &World, recipe_form: u32, station: Station) -> Result<String, String> {
+    let (plan, ticket) = preview(world, recipe_form, station)?;
+    show(world, &plan, ticket);
+    Ok(plan.label)
+}
+
+/// Close the page's preview; its ticket is spent.
+pub(super) fn cancel_preview(world: &World) {
+    with_session(world, |session| {
+        session.shown = None;
+        session.pending = None;
+    });
+}
+
+/// Confirm the preview the player is looking at. `token` names it, so a click on a preview that has since been
+/// replaced spends nothing (CRFT-TXN-001, CRFT-TXN-003).
+pub(super) fn confirm_shown(world: &World, token: u64) -> Result<String, String> {
+    let ticket = with_session(world, |session| {
+        let ticket = session.shown.as_ref().map(|(ticket, _)| *ticket).filter(|ticket| ticket.nonce == token)?;
+        session.shown = None;
+        Some(ticket)
+    })
+    .flatten()
+    .ok_or("that confirmation was already used or replaced")?;
+    match confirm(world, ticket)? {
+        Confirmation::Done(line) => Ok(line),
+        Confirmation::Changed(plan, ticket) => {
+            show(world, &plan, ticket);
+            Err("the crafting changed; check it again".to_owned())
+        }
+    }
+}
+
+/// After a state change: a preview the change affects is withdrawn, and replaced when the recipe can still run
+/// (CRFT-UI-006).
+pub(super) fn refresh_preview(world: &World) {
+    let Some((ticket, previewed)) = world.try_resource::<CraftingSession>().and_then(|session| {
+        let (ticket, _) = session.shown.as_ref()?;
+        session.pending.as_ref().filter(|(nonce, _)| *nonce == ticket.nonce).map(|(_, plan)| (*ticket, plan.clone()))
+    }) else {
+        return;
+    };
+    let current = bench_in_use(world, previewed.station.bench).and_then(|()| plan(world, previewed.recipe, previewed.station));
+    match current {
+        // The same effect: the ticket stands, and the held counts are redrawn.
+        Ok(current) if current == previewed => show(world, &current, ticket),
+        Ok(current) => {
+            if let Ok(ticket) = issue(world, &current) {
+                show(world, &current, ticket);
+            }
+        }
+        Err(_) => cancel_preview(world),
+    }
+}
+
+/// The preview to draw: only while its ticket is still the one the session waits for.
+pub(super) fn shown_preview(world: &World) -> Option<byroredux_native_ui::CraftingPreviewView> {
+    let session = world.try_resource::<CraftingSession>()?;
+    let (ticket, view) = session.shown.as_ref()?;
+    (session.pending.as_ref().map(|(nonce, _)| *nonce) == Some(ticket.nonce)).then(|| view.clone())
+}
+
+/// Why the open page's station can no longer be used, if it cannot (CRFT-UI-003).
+pub(super) fn station_lost(world: &World, station: Station) -> Option<String> {
+    bench_in_use(world, station.bench).err()
 }

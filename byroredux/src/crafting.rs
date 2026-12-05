@@ -142,6 +142,8 @@ pub(crate) struct CraftingBook {
     enchanted_items: Arc<std::collections::HashSet<u32>>,
     /// `NOTE` bases: a recipe that makes one gives the player the note, not an inventory item (CRFT-TXN-011).
     notes: Arc<std::collections::HashSet<u32>>,
+    /// Actor value (AVIF) → its authored name, for a skill requirement's blocking reason.
+    skill_names: Arc<HashMap<u32, String>>,
 }
 
 /// What a station does with a recipe, and the skill its crafts use (CRFT-DATA-009).
@@ -304,6 +306,9 @@ impl CraftingBook {
             enchanted_items: Arc::new(
                 index.items.values().filter(|item| item.common.enchantment != 0).map(|item| item.form_id).collect(),
             ),
+            skill_names: Arc::new(
+                index.actor_values.values().filter(|value| !value.full_name.is_empty()).map(|value| (value.form_id, value.full_name.clone())).collect(),
+            ),
             notes: Arc::new(
                 index.items.values().filter(|item| matches!(item.kind, ItemKind::Note { .. })).map(|item| item.form_id).collect(),
             ),
@@ -402,6 +407,9 @@ fn source_digest(index: &EsmIndex) -> u64 {
     for (base, data) in &index.workbenches {
         total = total.wrapping_add(one((base, data)));
     }
+    for value in index.actor_values.values() {
+        total = total.wrapping_add(one((value.form_id, &value.full_name)));
+    }
     for item in index.items.values() {
         let note = matches!(item.kind, ItemKind::Note { .. });
         if note || item.common.enchantment != 0 {
@@ -449,8 +457,27 @@ pub(crate) struct RecipeView {
     /// `(ingredient name, needed, held)`.
     pub(crate) ingredients: Vec<(String, u32, u32)>,
     pub(crate) craftable: bool,
-    /// Why a recipe whose eligibility cannot be established is blocked.
+    /// Why the recipe cannot be crafted now.
     pub(crate) blocked: Option<String>,
+    /// What it yields, where the name and count do not already say it.
+    pub(crate) results: Vec<String>,
+}
+
+fn counted(name: &str, count: u32) -> String {
+    if count > 1 {
+        format!("{name} \u{d7}{count}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// `Improve Steel Sword: unimproved -> Fine`.
+fn improvement_label(name: &str, plan: ImprovePlan) -> String {
+    let from = match crate::smithing::quality_name(plan.from) {
+        "" => "unimproved",
+        from => from,
+    };
+    format!("Improve {name}: {from} -> {}", crate::smithing::quality_name(plan.to))
 }
 
 fn item_name(world: &World, form_id: u32) -> String {
@@ -463,7 +490,7 @@ fn item_name(world: &World, form_id: u32) -> String {
 /// Whether the player's skill meets a recipe's requirement: `Err` names what is short. The skill code is an
 /// ObScript actor-value code the loaded game resolves to an AVIF; a code that resolves to none cannot be read,
 /// and the craft is blocked rather than let through.
-fn skill_met(world: &World, player: EntityId, gate: Option<SkillGate>) -> Result<(), String> {
+fn skill_met(world: &World, player: EntityId, gate: Option<SkillGate>, names: &HashMap<u32, String>) -> Result<(), String> {
     let Some(gate) = gate else { return Ok(()) };
     let form = byroredux_scripting::obscript_actor_values::actor_value_form(world, gate.code as f32)
         .ok_or_else(|| format!("skill {} cannot be read in this load order", gate.code))?;
@@ -471,7 +498,10 @@ fn skill_met(world: &World, player: EntityId, gate: Option<SkillGate>) -> Result
     if have >= gate.level as f32 {
         Ok(())
     } else {
-        Err(format!("you need skill {} of {} ({} now)", gate.code, gate.level, have as i32))
+        Err(match names.get(&form) {
+            Some(name) => format!("you need {name} {} ({} now)", gate.level, have as i32),
+            None => format!("you need skill {} of {} ({} now)", gate.code, gate.level, have as i32),
+        })
     }
 }
 
@@ -579,46 +609,37 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
                 Offer::Open => Some((recipe, None)),
             }
         })
-        .map(|(recipe, blocked)| {
-            let blocked = blocked.or_else(|| recipe.unusable.map(str::to_owned));
+        .map(|(recipe, unknown)| {
             let ingredients: Vec<(String, u32, u32)> = recipe
                 .ingredients
                 .iter()
                 .map(|&(item, need)| (item_name(world, item), need, held(item)))
                 .collect();
-            let have_materials = ingredients.iter().all(|(_, need, have)| have >= need) && skill_met(world, player, recipe.gate).is_ok();
-            if improving {
-                let enchanted = book.enchanted_items.contains(&recipe.output);
-                let plan = improve_plan(world, player, recipe.output, enchanted);
+            let enchanted = book.enchanted_items.contains(&recipe.output);
+            let notes: Vec<u32> = recipe.outputs().map(|(item, _)| item).filter(|item| book.notes.contains(item)).collect();
+            // The transaction's own check, so the menu shows what a confirmation would answer.
+            let blocked = unknown.or_else(|| transaction::executable(world, player, recipe, improving, enchanted, &notes, &book.skill_names).err());
+            let (name, output_count, results) = if improving {
                 let name = item_name(world, recipe.output);
-                let label = match plan {
-                    Some(plan) => format!(
-                        "Improve {name}: {} -> {}",
-                        match crate::smithing::quality_name(plan.from) {
-                            "" => "unimproved",
-                            from => from,
-                        },
-                        crate::smithing::quality_name(plan.to),
-                    ),
+                let label = match improve_plan(world, player, recipe.output, enchanted) {
+                    Some(plan) => improvement_label(&name, plan),
                     None => format!("{name} (no better quality at your Smithing level)"),
                 };
-                return RecipeView {
-                    form_id: recipe.form_id,
-                    name: label,
-                    output_count: 1,
-                    craftable: blocked.is_none() && plan.is_some() && have_materials,
-                    ingredients,
-                    blocked,
+                (label, 1, Vec::new())
+            } else {
+                // A recipe with its own name, or several outputs, lists what it yields.
+                let results = if recipe.name.is_some() || !recipe.extra_outputs.is_empty() {
+                    recipe.outputs().map(|(item, count)| counted(&item_name(world, item), count)).collect()
+                } else {
+                    Vec::new()
                 };
-            }
-            RecipeView {
-                form_id: recipe.form_id,
-                name: recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output)),
-                output_count: if recipe.extra_outputs.is_empty() { recipe.output_count } else { 1 },
-                craftable: blocked.is_none() && have_materials,
-                ingredients,
-                blocked,
-            }
+                (
+                    recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output)),
+                    if recipe.extra_outputs.is_empty() { recipe.output_count } else { 1 },
+                    results,
+                )
+            };
+            RecipeView { form_id: recipe.form_id, name, output_count, craftable: blocked.is_none(), ingredients, blocked, results }
         })
         .collect()
 }
@@ -687,7 +708,32 @@ pub(crate) fn end_crafting(world: &World) {
 pub(crate) fn snapshot(world: &World) -> Option<byroredux_native_ui::CraftingSnapshot> {
     let station = world.try_resource::<ActiveCrafting>()?.0?;
     // Rebuilt only when what its recipes read has changed: an idle frame evaluates nothing (CRFT-UI-005).
-    Some(transaction::cached_snapshot(world, station, || build_snapshot(world, station)))
+    let (mut snapshot, rebuilt) =
+        transaction::cached_snapshot(world, station, || (build_snapshot(world, station), referenced_by(world, station)));
+    if rebuilt {
+        transaction::refresh_preview(world);
+    }
+    snapshot.preview = transaction::shown_preview(world);
+    Some(snapshot)
+}
+
+/// Why the open page's station can no longer be used: the page closes and gameplay input returns (CRFT-UI-003).
+pub(crate) fn lost_station(world: &World) -> Option<String> {
+    let station = world.try_resource::<ActiveCrafting>()?.0?;
+    transaction::station_lost(world, station)
+}
+
+/// What the station's recipe conditions name, for the snapshot's invalidation (CRFT-UI-006).
+fn referenced_by(world: &World, station: Station) -> transaction::Referenced {
+    let mut referenced = transaction::Referenced::default();
+    if let Some(book) = world.try_resource::<CraftingBook>() {
+        for selector in book.selectors(world, station) {
+            for &at in book.by_keyword.get(&selector).into_iter().flatten() {
+                referenced.add(&book.recipes[at as usize].conditions);
+            }
+        }
+    }
+    referenced
 }
 
 /// The page's snapshot for `bench`, built from scratch: the station query and the snapshot, nothing cached.
@@ -715,9 +761,11 @@ fn build_snapshot(world: &World, station: Station) -> byroredux_native_ui::Craft
             count: recipe.output_count,
             ingredients: recipe.ingredients,
             craftable: recipe.craftable,
+            blocked: recipe.blocked,
+            results: recipe.results,
         })
         .collect();
-    byroredux_native_ui::CraftingSnapshot { bench_name, recipes }
+    byroredux_native_ui::CraftingSnapshot { bench_name, recipes, preview: None }
 }
 
 /// What `craft bench` reports: the menu's CPU time and the work behind it (PRD §8; corpus §11).
@@ -785,16 +833,22 @@ fn bench_display_name(editor_id: &str) -> String {
     out
 }
 
-/// Apply the page's action at the open bench.
+/// Apply the page's action at the open bench: a recipe's preview, then its confirmation (CRFT-TXN-001).
 pub(crate) fn apply_action(world: &World, action: byroredux_native_ui::CraftingAction) -> Result<String, String> {
-    let byroredux_native_ui::CraftingAction::Craft { recipe } = action;
+    use byroredux_native_ui::CraftingAction;
     let station = world
         .try_resource::<ActiveCrafting>()
         .and_then(|active| active.0)
         .ok_or("no bench is open")?;
-    craft(world, recipe, station)
+    match action {
+        CraftingAction::Preview { recipe } => transaction::open_preview(world, recipe, station),
+        CraftingAction::Confirm { token } => transaction::confirm_shown(world, token),
+        CraftingAction::Cancel => {
+            transaction::cancel_preview(world);
+            Ok(String::new())
+        }
+    }
 }
-
 
 /// A placed bench in the loaded cells: a reference whose base carries a crafting keyword.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -938,20 +992,100 @@ mod tests {
         assert_eq!(bench_display_name("Skyforge"), "Skyforge");
     }
 
-    /// The page's own action crafts at the open bench and refuses with none open.
-    #[test]
-    fn the_pages_craft_action_works_at_the_open_bench_only() {
+    use byroredux_native_ui::CraftingAction;
+
+    /// The page open at the forge, with one dagger's materials plus `spare` extra ingots.
+    fn open_page(spare: u32) -> (World, EntityId, EntityId) {
         let (mut world, player, forge, _cookpot) = world_with_bench();
         world.insert_resource(ActiveCrafting::default());
-        give(&mut world, player, IRON_INGOT, 1);
-        give(&mut world, player, LEATHER, 1);
-        let action = byroredux_native_ui::CraftingAction::Craft { recipe: RECIPE };
-        assert!(apply_action(&world, action).is_err(), "no bench open");
+        give(&mut world, player, IRON_INGOT, 1 + spare);
+        give(&mut world, player, LEATHER, 1 + spare);
         begin_crafting(&world, Station::at(forge)).unwrap();
-        assert!(apply_action(&world, action).is_ok());
-        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 1);
+        (world, player, forge)
+    }
+
+    fn token(world: &World) -> u64 {
+        snapshot(world).unwrap().preview.expect("a preview is shown").token
+    }
+
+    fn daggers(world: &World, player: EntityId) -> u32 {
+        world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER)
+    }
+
+    /// The page previews at the open bench and crafts only on that preview's confirmation (CRFT-TXN-001,
+    /// CRFT-TXN-003); cancelling spends the preview; with no bench open every action is refused.
+    #[test]
+    fn the_page_previews_then_crafts_on_confirmation_only() {
+        let (mut closed, _, _, _) = world_with_bench();
+        closed.insert_resource(ActiveCrafting::default());
+        assert!(apply_action(&closed, CraftingAction::Preview { recipe: RECIPE }).is_err(), "no bench open");
+
+        let (world, player, _forge) = open_page(1);
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        let preview = snapshot(&world).unwrap().preview.unwrap();
+        assert_eq!(preview.consume.iter().map(|(_, need, have)| (*need, *have)).collect::<Vec<_>>(), vec![(1, 2), (1, 2)]);
+        assert_eq!(preview.receive.len(), 1);
+        assert_eq!(daggers(&world, player), 0, "a preview spends nothing");
+
+        apply_action(&world, CraftingAction::Cancel).unwrap();
+        assert!(snapshot(&world).unwrap().preview.is_none());
+        assert!(apply_action(&world, CraftingAction::Confirm { token: preview.token }).is_err(), "cancelled");
+
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        let fresh = token(&world);
+        assert!(apply_action(&world, CraftingAction::Confirm { token: preview.token }).is_err(), "a stale click");
+        apply_action(&world, CraftingAction::Confirm { token: fresh }).unwrap();
+        assert_eq!(daggers(&world, player), 1);
+        assert!(apply_action(&world, CraftingAction::Confirm { token: fresh }).is_err(), "no second submission");
+        assert_eq!(daggers(&world, player), 1);
+        assert!(snapshot(&world).unwrap().preview.is_none());
         end_crafting(&world);
         assert!(snapshot(&world).is_none());
+    }
+
+    /// A change the preview depends on is drawn at once: counts that leave the effect as it was are redrawn, and
+    /// a recipe that can no longer run loses its preview and says why in the list (CRFT-UI-001, CRFT-UI-006).
+    #[test]
+    fn an_inventory_change_redraws_or_withdraws_the_preview() {
+        let (mut world, player, _forge) = open_page(0);
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        let first = token(&world);
+        give(&mut world, player, IRON_INGOT, 1);
+        let redrawn = snapshot(&world).unwrap().preview.unwrap();
+        assert_eq!(redrawn.token, first);
+        assert_eq!(redrawn.consume.iter().map(|(_, need, have)| (*need, *have)).collect::<Vec<_>>(), vec![(1, 2), (1, 1)]);
+
+        world.get_mut::<Inventory>(player).unwrap().items.clear();
+        let page = snapshot(&world).unwrap();
+        assert!(page.preview.is_none());
+        assert!(page.recipes[0].blocked.as_deref().is_some_and(|reason| reason.starts_with("not enough")));
+        assert!(apply_action(&world, CraftingAction::Confirm { token: first }).is_err());
+    }
+
+    /// The reason the list shows is the one the transaction refuses with (CRFT-UI-001, CRFT-UI-007).
+    #[test]
+    fn the_listed_blocking_reason_is_the_transactions_refusal() {
+        let (mut world, player, forge, _cookpot) = world_with_bench();
+        give(&mut world, player, IRON_INGOT, 1);
+        let listed = &recipes_at(&world, forge)[0];
+        assert!(!listed.craftable);
+        assert_eq!(listed.blocked.as_deref(), Some(craft(&world, RECIPE, forge).unwrap_err().as_str()));
+    }
+
+    /// A disabled bench is lost: the open page has a reason to close (CRFT-UI-003), and the next snapshot is
+    /// rebuilt and shows no preview (CRFT-UI-006).
+    #[test]
+    fn a_lost_station_is_reported_and_drops_the_preview() {
+        let (mut world, _player, _forge) = open_page(0);
+        apply_action(&world, CraftingAction::Preview { recipe: RECIPE }).unwrap();
+        let shown = token(&world);
+        assert_eq!(lost_station(&world), None);
+        let mut authored = byroredux_scripting::AuthoredDisabledReferences::default();
+        authored.initially_disabled.insert(0x9000 + FORGE);
+        world.insert_resource(authored);
+        assert_eq!(lost_station(&world).as_deref(), Some("the bench is disabled"));
+        assert!(snapshot(&world).unwrap().preview.is_none());
+        assert!(apply_action(&world, CraftingAction::Confirm { token: shown }).is_err());
     }
 
     /// Only a bench that carries the recipe's keyword offers it, a recipe shows what is held, and a
@@ -1489,6 +1623,47 @@ mod tests {
         assert_eq!(evaluations(&world), built + 20, "an inventory change rebuilds the snapshot once");
         assert!(changed.recipes.iter().all(|recipe| recipe.craftable));
         assert_ne!(changed, first);
+    }
+
+    /// Each kind of eligibility dependency rebuilds the open page on its own: actor values, perks, spells and a
+    /// quest variable a recipe condition names (CRFT-UI-006).
+    #[test]
+    fn each_eligibility_dependency_rebuilds_the_page() {
+        use byroredux_core::character::components::{PerkRank, Perks};
+        use byroredux_core::ecs::components::ActorValues;
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionStringId, ConditionValue};
+        use byroredux_scripting::quest_stages::QuestFormId;
+        use byroredux_scripting::quest_variables::QuestScriptVariables;
+        const QUEST: u32 = 0x7777;
+        let (mut world, player, forge, _cookpot) = world_with_bench();
+        let variable = ConditionStringId::from_text("::Ready_var");
+        let mut index = EsmIndex::default();
+        let conditions = vec![Condition { function_index: 629, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(1.0), param_1: QUEST, param_2_text: Some(variable), ..Default::default() }];
+        index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: FORGE_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, conditions, ..Default::default() });
+        furniture(&mut index, FORGE, FORGE_KW, WorkbenchData::CREATE_OBJECT, SKILL_SMITHING);
+        install_crafting(&mut world, &index);
+        give(&mut world, player, IRON_INGOT, 1);
+        world.insert_resource(QuestScriptVariables::default());
+        world.insert_resource(ActiveCrafting(Some(Station::at(forge))));
+        assert!(snapshot(&world).unwrap().recipes.is_empty(), "the variable is not set");
+
+        let rebuilt = |world: &World, what: &str| {
+            let before = evaluations(world);
+            let page = snapshot(world).unwrap();
+            assert_eq!(evaluations(world), before + 1, "{what} rebuilds the page");
+            snapshot(world).unwrap();
+            assert_eq!(evaluations(world), before + 1, "once, after {what}");
+            page
+        };
+        world.resource_mut::<QuestScriptVariables>().set(QuestFormId(QUEST), variable, 1.0);
+        assert_eq!(rebuilt(&world, "a quest variable").recipes.len(), 1);
+        world.insert(player, ActorValues::default());
+        world.get_mut::<ActorValues>(player).unwrap().set_base(0x44, 5.0);
+        rebuilt(&world, "an actor value");
+        world.insert(player, Perks { entries: vec![PerkRank { perk_form_id: 0x99, rank: 1 }] });
+        rebuilt(&world, "a perk");
+        world.insert(player, byroredux_scripting::magic::SpellList(vec![0x88]));
+        rebuilt(&world, "a spell");
     }
 
     /// An unchanged load order keeps its catalog across cell loads; a changed one rebuilds (CRFT-UI-008).

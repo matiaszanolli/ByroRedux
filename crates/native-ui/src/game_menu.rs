@@ -172,9 +172,9 @@ fn draw_book(ui: &mut egui::Ui, labels: &UiLabels, book: Option<&BookView>, outp
         });
 }
 
-/// The crafting page: the bench's recipes, each with the ingredients held against needed; a recipe
-/// the player can afford has a Craft button. Closing is the shared resume path, which ends the
-/// session.
+/// The crafting page: the bench's recipes, each with the materials held against needed and the reason it is
+/// blocked. Choosing one shows what it consumes and gives, to confirm or cancel. Closing is the shared resume
+/// path, which ends the session.
 fn draw_crafting_page(
     ui: &mut egui::Ui,
     labels: &UiLabels,
@@ -193,16 +193,34 @@ fn draw_crafting_page(
     };
     ui.heading(crafting.bench_name.clone());
     ui.add_space(8.0);
+    if let Some(preview) = &crafting.preview {
+        draw_crafting_preview(ui, labels, preview, outputs);
+    } else {
+        draw_crafting_recipes(ui, labels, &crafting.recipes, outputs);
+    }
+    ui.add_space(12.0);
+    if wide_button(ui, labels.text("Close")).clicked() {
+        outputs.resume_game = true;
+        state.visible = false;
+    }
+}
+
+/// `Iron Ingot 2/5`: held against needed.
+fn material_line((name, need, have): &(String, u32, u32)) -> String {
+    format!("{name} {have}/{need}")
+}
+
+fn draw_crafting_recipes(ui: &mut egui::Ui, labels: &UiLabels, recipes: &[CraftingRecipeView], outputs: &mut PageOutputs) {
     egui::ScrollArea::vertical()
         .id_salt("native_crafting_recipes")
         .max_height(470.0)
         .show(ui, |ui| {
             ui.set_min_width(840.0);
-            if crafting.recipes.is_empty() {
+            if recipes.is_empty() {
                 ui.label("No recipes.");
             }
-            for recipe in &crafting.recipes {
-                ui.horizontal(|ui| {
+            for recipe in recipes {
+                ui.horizontal_wrapped(|ui| {
                     let title = if recipe.count > 1 {
                         format!("{} ×{}", recipe.name, recipe.count)
                     } else {
@@ -214,26 +232,42 @@ fn draw_crafting_page(
                         Color32::from_gray(120)
                     };
                     ui.label(RichText::new(title).strong().color(colour));
-                    let needs: Vec<String> = recipe
-                        .ingredients
-                        .iter()
-                        .map(|(name, need, have)| format!("{name} {have}/{need}"))
-                        .collect();
+                    let needs: Vec<String> = recipe.ingredients.iter().map(material_line).collect();
                     ui.label(RichText::new(needs.join(", ")).color(Color32::from_gray(150)));
+                    if !recipe.results.is_empty() {
+                        ui.label(RichText::new(format!("-> {}", recipe.results.join(", "))).color(Color32::from_gray(150)));
+                    }
                     if ui
                         .add_enabled(recipe.craftable, egui::Button::new(labels.text("Craft")))
                         .clicked()
                     {
-                        outputs.crafting_actions.push(CraftingAction::Craft { recipe: recipe.form_id });
+                        outputs.crafting_actions.push(CraftingAction::Preview { recipe: recipe.form_id });
                     }
                 });
+                if let Some(reason) = &recipe.blocked {
+                    ui.label(RichText::new(reason).small().color(Color32::from_rgb(190, 140, 120)));
+                }
             }
         });
-    ui.add_space(12.0);
-    if wide_button(ui, labels.text("Close")).clicked() {
-        outputs.resume_game = true;
-        state.visible = false;
+}
+
+fn draw_crafting_preview(ui: &mut egui::Ui, labels: &UiLabels, preview: &CraftingPreviewView, outputs: &mut PageOutputs) {
+    ui.label(RichText::new(&preview.name).strong());
+    for material in &preview.consume {
+        ui.label(material_line(material));
     }
+    for line in &preview.receive {
+        ui.label(format!("-> {line}"));
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if ui.button(labels.text("Craft")).clicked() {
+            outputs.crafting_actions.push(CraftingAction::Confirm { token: preview.token });
+        }
+        if ui.button(labels.text("Cancel")).clicked() {
+            outputs.crafting_actions.push(CraftingAction::Cancel);
+        }
+    });
 }
 
 /// The barter page: the merchant's goods (buy) beside the player's goods the

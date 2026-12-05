@@ -250,11 +250,7 @@ impl ConsoleCommand for CraftCommand {
                         recipe.form_id,
                         recipe.name,
                         if recipe.output_count > 1 { format!(" x{}", recipe.output_count) } else { String::new() },
-                        match &recipe.blocked {
-                            Some(_) => "blocked",
-                            None if recipe.craftable => "can craft",
-                            None => "missing ingredients",
-                        },
+                        if recipe.craftable { "can craft" } else { "blocked" },
                         recipe.blocked.as_ref().map_or_else(String::new, |reason| format!(" {reason}")),
                     ));
                 }

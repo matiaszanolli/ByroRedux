@@ -339,6 +339,10 @@ impl DebugUiState {
         self.game_menu.page = GameMenuPage::Crafting;
     }
 
+    pub fn crafting_menu_visible(&self) -> bool {
+        self.game_menu.visible && self.game_menu.page == GameMenuPage::Crafting
+    }
+
     /// Open the native menu on the character-creation page.
     pub fn open_chargen_menu(&mut self) {
         self.game_menu.visible = true;

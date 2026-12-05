@@ -286,12 +286,38 @@ fn crafting_page_draws_only_game_and_listed_words() {
                 count: 2,
                 ingredients: vec![("Iron Ingot".into(), 2, 1)],
                 craftable: false,
+                blocked: Some("not enough Iron Ingot".into()),
+                results: vec!["Iron Blade".into()],
             }],
+            preview: None,
         }),
         ..Default::default()
     };
-    assert_page(&["crafting"], &snapshot, &menu(GameMenuPage::Crafting), &["Forge", "Iron Sword", "Iron Ingot"]);
-    let empty = PageSnapshot { crafting: Some(CraftingSnapshot { bench_name: "Forge".into(), recipes: Vec::new() }), ..Default::default() };
+    assert_page(
+        &["crafting"],
+        &snapshot,
+        &menu(GameMenuPage::Crafting),
+        &["Forge", "Iron Sword", "Iron Ingot", "Iron Blade", "not enough Iron Ingot"],
+    );
+    // The preview replaces the list: what is consumed and what arrives.
+    let preview = PageSnapshot {
+        crafting: Some(CraftingSnapshot {
+            bench_name: "Forge".into(),
+            recipes: Vec::new(),
+            preview: Some(CraftingPreviewView {
+                token: 7,
+                name: "Iron Sword".into(),
+                consume: vec![("Iron Ingot".into(), 2, 3)],
+                receive: vec!["Iron Blade".into()],
+            }),
+        }),
+        ..Default::default()
+    };
+    assert_page(&["crafting"], &preview, &menu(GameMenuPage::Crafting), &["Forge", "Iron Sword", "Iron Ingot", "Iron Blade"]);
+    let empty = PageSnapshot {
+        crafting: Some(CraftingSnapshot { bench_name: "Forge".into(), ..Default::default() }),
+        ..Default::default()
+    };
     assert_page(&["crafting"], &empty, &menu(GameMenuPage::Crafting), &["Forge"]);
     assert_page(&["crafting"], &PageSnapshot::default(), &menu(GameMenuPage::Crafting), &[]);
 }

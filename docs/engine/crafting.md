@@ -189,8 +189,20 @@ rolled-back request reaches no script (CRFT-TXN-010). The
 implementation is `byroredux/src/crafting/transaction.rs`: `plan`, `preview`
 and `confirm`, with the session's generation bumped when the page opens or
 closes, a save loads or the catalog is replaced. The page's snapshot is cached
-against a digest of the inventory, actor values, perks, quest revision and
-globals, so an idle frame evaluates nothing (CRFT-UI-005).
+against a digest of the state its recipes read (inventory and item quality,
+actor values, perks, spells, equipment, notes, quest stages and objectives,
+globals, the quest variables and kill counts their conditions name, and
+whether the bench still stands), so an idle frame evaluates nothing
+(CRFT-UI-005).
+
+**The page.** A recipe's button opens a preview of what it consumes and gives;
+confirming it spends the preview's ticket, cancelling drops it. A rebuild
+redraws a preview whose effect is unchanged, replaces it (with a new ticket)
+when the effect moved, and withdraws it when the recipe can no longer run
+(CRFT-UI-006). The blocking reason a row shows comes from the same check the
+transaction refuses with (`executable`), as does `craft list` (CRFT-UI-001,
+CRFT-UI-007). A bench that disappears or is disabled closes its page and
+returns input to gameplay (CRFT-UI-003).
 
 **Stations and New Vegas.** A craft happens at a `Station`: a placed bench and,
 for a station that opens a category (a New Vegas bench's

@@ -1165,6 +1165,15 @@ impl App {
     /// M43 — a bench the player activated: the crafting page replaces any open page (ending an open
     /// conversation, as the Inventory key does).
     fn present_crafting_menu(&mut self) {
+        // CRFT-UI-003 — a station that is gone or disabled closes its page and returns input to gameplay.
+        if let Some(reason) = crate::crafting::lost_station(&self.world) {
+            if self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::crafting_menu_visible) {
+                self.resume_from_game_menu();
+            } else {
+                crate::crafting::end_crafting(&self.world);
+            }
+            crate::notifications::push(&self.world, reason);
+        }
         let Some(station) = crate::crafting::take_crafting_request(&self.world) else {
             return;
         };

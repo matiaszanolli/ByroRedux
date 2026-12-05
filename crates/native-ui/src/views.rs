@@ -116,8 +116,24 @@ pub struct CraftingRecipeView {
     pub count: u32,
     /// `(ingredient name, needed, held)`.
     pub ingredients: Vec<(String, u32, u32)>,
-    /// The player holds every ingredient.
+    /// The recipe can be crafted now.
     pub craftable: bool,
+    /// Why it cannot.
+    pub blocked: Option<String>,
+    /// What it yields, where the name and count do not already say it.
+    pub results: Vec<String>,
+}
+
+/// A recipe awaiting confirmation: what it would consume and give.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CraftingPreviewView {
+    /// Names this preview; a confirmation carries it back.
+    pub token: u64,
+    pub name: String,
+    /// `(material name, needed, held)`.
+    pub consume: Vec<(String, u32, u32)>,
+    /// What arrives.
+    pub receive: Vec<String>,
 }
 
 /// The crafting page: the bench's name and its recipes.
@@ -125,12 +141,19 @@ pub struct CraftingRecipeView {
 pub struct CraftingSnapshot {
     pub bench_name: String,
     pub recipes: Vec<CraftingRecipeView>,
+    /// Shown in place of the list until confirmed or cancelled.
+    pub preview: Option<CraftingPreviewView>,
 }
 
-/// The crafting page's mutation: craft one recipe at the open bench.
+/// The crafting page's mutations at the open bench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CraftingAction {
-    Craft { recipe: u32 },
+    /// Show what a recipe would consume and give.
+    Preview { recipe: u32 },
+    /// Craft the preview named by `token`.
+    Confirm { token: u64 },
+    /// Leave the preview.
+    Cancel,
 }
 
 /// Native prompt assembled from the active binding and the selected interaction's verb. The

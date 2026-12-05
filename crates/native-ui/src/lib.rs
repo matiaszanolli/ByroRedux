@@ -27,7 +27,7 @@ pub use hud::{draw_hud, draw_loading_tip, draw_player_message};
 pub use setting_control::draw_setting_control;
 pub use views::{
     BarterAction, BarterItemView, BarterSnapshot, BookBlock, BookView, ChargenChoice, ChargenOption, ChargenScreenView, ChargenSnapshot,
-    CraftingAction, CraftingRecipeView, McmAction, McmCellKind, McmCellView, McmCustomContent, McmDialogView, McmModView,
+    CraftingAction, CraftingPreviewView, CraftingRecipeView, McmAction, McmCellKind, McmCellView, McmCustomContent, McmDialogView, McmModView,
     McmSnapshot, MCM_FLAG_DISABLED, MCM_FLAG_HIDDEN, MCM_FLAG_WITH_UNMAP, CraftingSnapshot, DialogueTopicEntryView, DialogueTopicSnapshot,
     DialogueUiAction, InteractionPrompt, InventoryAction, InventoryItemView, InventorySnapshot, MessageBoxView,
     ObjectiveView, PageOutputs, PageSnapshot, RestAction, RestAttribute, RestView, StealthIndicatorLook, StealthIndicatorView, VitalBarView,
