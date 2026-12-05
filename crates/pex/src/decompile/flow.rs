@@ -273,7 +273,16 @@ impl<'a> FnCx<'a> {
             BinaryOp::Or
         };
         let merged = self.binary_exprs(ip, op, left, right)?;
-        if plain {
+        // `a || b && f()` builds one value in a variable across several
+        // jumps: keep it pending while another merge on it follows.
+        let chained = plain
+            && tgt < hi
+            && matches!(all[tgt].op, OpCode::JmpT | OpCode::JmpF)
+            && matches!(all[tgt].args.first(), Some(Value::Identifier(c)) if c.eq_ignore_ascii_case(&lc))
+            && self.merge_target(tgt, hi, &lc).is_some();
+        if chained {
+            self.set_pending(lc, merged);
+        } else if plain {
             self.forced.remove(&lc);
             self.flush(out);
             out.push(sp(Stmt::Assign {
