@@ -1,7 +1,7 @@
 # VATS and Action Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 9 folds in review round 4; no
-requirement changed in meaning. The history of every
+**Status**: ACTIVE (2026-12-04). Revision 10 records the owner's approval
+of revision 9; no requirement changed in meaning. The history of every
 revision is in §12.
 Statements about how the original engines
 behave cite external sources (the GECK and Fallout 4 CK wiki dumps under
@@ -841,3 +841,4 @@ Each needs the project owner. The recommendation is the first option.
 | 7 | 2026-12-04 | Review round 3 folded in: HEAD re-measured at `f558cd6d9` into one dated §5 table (Phases 2–4 work: playback, CAMS/CPTH, mode exits, limb effects, dismemberment record, GetVATSValue 408, limb groups, the FO3/FNV menu, FO4 `RACE.GNAM`), every "Today" sentence removed from the requirements and §3.1; line references replaced by symbols; §6 rows 9–13 for burst rounding, no ammunition in VATS, the dead-target drop with its AP refund (#7727), the camera-selection rules (#7725) and the no-shot view; Starfield cited to Bethesda Support; `docs/engine/vats.md` linked in Related and §11; Phase 3 exit names its tests; VATS-PLAY-004 and -008 observables; phase state left to the tracking issues; the status line cut to the current revision. No requirement changed in meaning | claude: revise |
 | 8 | 2026-12-04 | Revision 7's text approved: the dated §5 state table at `f558cd6d9`, §6 rows 9–13 (burst rounding, no ammunition in VATS, the dead-target drop with its AP refund, the camera-selection rules, the no-shot view), the Starfield citation, the design links, the Phase 3 exit's tests and the VATS-PLAY-004 / -008 observables | owner: approved |
 | 9 | 2026-12-04 | Review round 4 folded in: §6 row 6 re-measured (each attack lands on its own; an automatic attack's rounds fold, with Damage Threshold and the part multiplier per round); VATS-PLAY-006 half met, with its observables (the `VatsClock` playback test, the menu under scenario 6); VATS-SCR-001 proof "no production reader"; §8 metric home worded as future and the ROADMAP #6350 row noted stale; scenarios 5 and 6 name the existing scripts; §3.2 retitled Runtime status; VATS-TOHIT-003's 10mm value cited to the master file and xEdit, re-read 2026-12-04 | claude: revise |
+| 10 | 2026-12-04 | Revision 9's text approved: §6 row 6 re-measured (per-round folding), VATS-PLAY-006 half met with its observables, VATS-SCR-001 proof, the §8 metric home worded as future, scenarios 5 and 6 naming the existing scripts, §3.2 retitled, VATS-TOHIT-003's 10mm value cited to the master file | owner: approved |
