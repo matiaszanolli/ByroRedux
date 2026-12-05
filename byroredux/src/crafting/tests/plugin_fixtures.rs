@@ -216,6 +216,28 @@ fn a_mod_station_works_and_a_deleted_one_is_gone() {
     assert!(world.resource::<CraftingBook>().workbench(&world, Station::at(station)).improves);
 }
 
+/// Activating the mod's own furniture asks for its page, which lists its own recipe; the deleted station offers
+/// no activation (CRFT-GATE-001).
+#[test]
+fn activating_a_mods_station_opens_its_own_list() {
+    use crate::interaction::{InteractionKind, InteractionTarget};
+    let order = load(true);
+    let (mut world, player) = crafting_world(&order.index);
+    let old = place(&mut world, OLD_BENCH);
+    let station = place(&mut world, order.own | OWN_STATION);
+    give(&mut world, player, order.own | OWN_BLADE, 1);
+    let offered = crate::interaction::collect_candidates(&world);
+    assert_eq!(offered.get(&old), None);
+    assert_eq!(offered.get(&station), Some(&InteractionKind::Craft));
+
+    world.insert_resource(CraftingRequest::default());
+    let target = InteractionTarget { entity: station, kind: InteractionKind::Craft, distance: 0.0 };
+    crate::interaction::activate_target(&world, target, false);
+    let requested = take_crafting_request(&world).expect("the page was requested");
+    let listed: Vec<u32> = recipes_in(&world, requested).iter().map(|view| view.form_id).collect();
+    assert_eq!(listed, vec![order.own | OWN_IMPROVE]);
+}
+
 /// Preflight names each recipe's winning plugin, and a deleted recipe is no recipe (CRFT-DATA-003).
 #[test]
 fn preflight_attributes_each_recipe_to_the_winning_plugin() {

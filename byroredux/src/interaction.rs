@@ -534,7 +534,7 @@ pub(crate) fn camera_ray(world: &World) -> Option<(Vec3, Vec3)> {
 /// (`select_interaction_target`) hands back into the resource after
 /// using this frame's map (`scratch.candidates = candidates;`, further
 /// down this file) is what's taken out here next frame.
-fn collect_candidates(world: &World) -> FxHashMap<EntityId, InteractionKind> {
+pub(crate) fn collect_candidates(world: &World) -> FxHashMap<EntityId, InteractionKind> {
     let mut candidates = match world.try_resource_mut::<InteractionCandidateScratch>() {
         Some(mut scratch) => std::mem::take(&mut scratch.candidates),
         None => FxHashMap::default(),
