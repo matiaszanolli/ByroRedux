@@ -421,6 +421,27 @@ for name in fog-grid-seam exterior-shafts-content; do
     echo "playable-smoke-contracts: PASS -- $name distinguishes SKIP from PASS"
 done
 
+# #7646 — lmc-fold-conformance names each game and official plugin it leaves out, and a game whose order holds only
+# its base master has nothing to compare: it is skipped, so one installed base master cannot end in a PASS.
+mkdir -p "$MISSING_DATA/fold/Data"
+python3 -I -c "import struct, sys; open(sys.argv[1], 'wb').write(b'TES4' + struct.pack('<IIII', 0, 0, 0, 0) + bytes(4))" \
+    "$MISSING_DATA/fold/Data/FalloutNV.esm"
+set +e
+output="$(env "${DATA_NEUTRALISE[@]}" BYROREDUX_FO3_DATA="$MISSING_DATA/fold/none" BYROREDUX_FNV_DATA="$MISSING_DATA/fold/Data" \
+    BYROREDUX_SKYRIMSE_DATA="$MISSING_DATA/fold/none" BYROREDUX_FO4_DATA="$MISSING_DATA/fold/none" \
+    BYRO_FOLD_PROFILES= "$ROOT_DIR/docs/smoke-tests/lmc-fold-conformance.sh" 2>&1)"
+status=$?
+set -e
+[[ $status -eq 77 ]] \
+    || fail "lmc-fold-conformance over a lone base master exited $status instead of SKIP=77"
+for expected in "fo3: SKIP -- base master Fallout3.esm not found" \
+    "fnv: DeadMoney.esm is not installed and is left out of the order" \
+    "fnv: SKIP -- only FalloutNV.esm is installed"; do
+    grep -Fq "smoke[lmc-fold-conformance]: $expected" <<<"$output" \
+        || fail "lmc-fold-conformance did not report: $expected"
+done
+echo "playable-smoke-contracts: PASS -- lmc-fold-conformance names what it skips and never passes on a lone base master"
+
 # #7571 — a harness must not take the engine's exit status as proof of a new frame. Run fog-grid-seam
 # against a stand-in engine that exits 0 without writing one, over an output directory holding an earlier
 # run's frames: it must fail, both with no new frame at all and with only the `far` frame missing.

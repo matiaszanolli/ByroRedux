@@ -13,7 +13,9 @@
 # or when the fold drops a requested provenance winner for an indexed type.
 #
 # Games: FO3 (BYROREDUX_FO3_DATA), FNV (BYROREDUX_FNV_DATA), Skyrim SE (BYROREDUX_SKYRIMSE_DATA), FO4
-# (BYROREDUX_FO4_DATA); a game whose base master is absent is skipped. BYRO_FOLD_PROFILES adds load orders of your own,
+# (BYROREDUX_FO4_DATA); a game whose base master is absent is skipped, and so is one whose order holds a single plugin (a
+# base master alone has no override to compare). Each skip, and each official DLC or Creation Club plugin left out of an
+# order, is printed, and the final line counts the load orders that ran (#7646). BYRO_FOLD_PROFILES adds load orders of your own,
 # comma-separated `<game>:<file with one plugin path per line>` (fo3, fnv, sse or fo4), e.g. a mod profile from
 # `byroredux --import-load-order`. The engine's test binary is built with cargo (CARGO_TARGET_DIR is honoured) unless
 # BYRO_TEST_BIN names one. Exit 0 every load order conforms, 1 one does not, 77 nothing to run.
@@ -26,13 +28,16 @@ command -v python3 >/dev/null || { echo "smoke[$GATE]: SKIP -- missing python3";
 
 WORK="$(mktemp -d "/tmp/byro-$GATE.XXXXXX")"
 # One `<game> <list file>` line per load order to check.
-python3 -I - "$WORK" "${BYRO_FOLD_PROFILES:-}" \
+GATE="$GATE" python3 -I - "$WORK" "${BYRO_FOLD_PROFILES:-}" \
     "fo3=${BYROREDUX_FO3_DATA:-$STEAM/Fallout 3 goty/Data}" \
     "fnv=${BYROREDUX_FNV_DATA:-$STEAM/Fallout New Vegas/Data}" \
     "sse=${BYROREDUX_SKYRIMSE_DATA:-$STEAM/Skyrim Special Edition/Data}" \
     "fo4=${BYROREDUX_FO4_DATA:-$STEAM/Fallout 4/Data}" > "$WORK/orders.txt" <<'EOF'
 import os, struct, sys
 work, profiles, dirs = sys.argv[1], sys.argv[2], dict(a.split('=', 1) for a in sys.argv[3:])
+# stdout is the order list the shell reads, so every note goes to stderr.
+def say(message):
+    print(f"smoke[{os.environ['GATE']}]: {message}", file=sys.stderr)
 OFFICIAL = {
     'fo3': (['Fallout3.esm', 'Anchorage.esm', 'ThePitt.esm', 'BrokenSteel.esm', 'PointLookout.esm', 'Zeta.esm'], None),
     'fnv': (['FalloutNV.esm', 'DeadMoney.esm', 'HonestHearts.esm', 'OldWorldBlues.esm', 'LonesomeRoad.esm',
@@ -75,11 +80,25 @@ for game, (base, ccc) in OFFICIAL.items():
     data = dirs[game]
     present = {n.lower(): os.path.join(data, n) for n in os.listdir(data)} if os.path.isdir(data) else {}
     if base[0].lower() not in present:
+        say(f"{game}: SKIP -- base master {base[0]} not found in {data}")
         continue
     names = [n for n in base if n.lower() in present]
+    for n in base:
+        if n.lower() not in present:
+            say(f"{game}: {n} is not installed and is left out of the order")
     ccc_path = os.path.join(os.path.dirname(data.rstrip('/')), ccc) if ccc else None
     if ccc_path and os.path.isfile(ccc_path):
-        names += [l.strip() for l in open(ccc_path, encoding='cp1252') if l.strip() and l.strip().lower() in present]
+        for l in open(ccc_path, encoding='cp1252'):
+            l = l.strip()
+            if not l:
+                continue
+            if l.lower() in present:
+                names.append(l)
+            else:
+                say(f"{game}: Creation Club plugin {l} is listed in {ccc} but not installed, left out of the order")
+    if len(names) < 2:
+        say(f"{game}: SKIP -- only {names[0]} is installed, so the order has no override to compare")
+        continue
     list_file = os.path.join(work, game + '.txt')
     with open(list_file, 'w') as f:
         f.write('\n'.join(hoisted([present[n.lower()] for n in names])) + '\n')
@@ -110,7 +129,9 @@ fi
 
 echo "smoke[$GATE]: test binary $BIN, dumps in $WORK"
 failed=0
+ran=0
 while read -r game list; do
+    ran=$((ran + 1))
     if python3 -I "$ROOT/scripts/lmc-fold-oracle.py" --game "$game" --plugins "$list" --binary "$BIN" --work "$WORK/$game.$(basename "$list" .txt)"; then
         :
     else
@@ -121,4 +142,4 @@ if (( failed )); then
     echo "smoke[$GATE]: FAIL"
     exit 1
 fi
-echo "smoke[$GATE]: PASS"
+echo "smoke[$GATE]: PASS ($ran load order(s): $(cut -d' ' -f1 "$WORK/orders.txt" | paste -sd, -))"
