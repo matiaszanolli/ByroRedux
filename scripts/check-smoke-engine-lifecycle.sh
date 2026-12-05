@@ -95,6 +95,15 @@ for path in files:
 
 if checked < 80:
     problems.append(f"only {checked} harnesses recognised; the scan no longer sees them")
+# #7587 -- the exterior matrix, the ground-cover reference captures, and the water and day-night gates judge
+# an image or a population, so a persisted `render.*` setting on the developer's machine must not reach them.
+# Each launches its engine with its own `BYROREDUX_SETTINGS_PATH` (the other harnesses that still read the
+# persisted file are not on this list).
+for rel in ("docs/smoke-tests/m-exteriors.sh", "docs/smoke-tests/w1-water-traversal.sh",
+            "docs/smoke-tests/w2-dynamic-water.sh", "docs/smoke-tests/m34-day-night.sh",
+            "scripts/renderer-eval-groundcover.sh"):
+    if "BYROREDUX_SETTINGS_PATH" not in code(root / rel):
+        problems.append(f"{rel}: launches an engine without its own BYROREDUX_SETTINGS_PATH (reads the persisted settings)")
 # The engine lines the harnesses depend on.
 for source, needle in (("byroredux/src/app_events.rs", "bench-hold: engine held open"),
                        ("byroredux/src/main.rs", "bench-hold-unavailable: "),

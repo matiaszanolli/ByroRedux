@@ -133,7 +133,12 @@ capture() {
     # one's (#7571).
     rm -f "${png}"
     printf 'cloud_seed=%s\n' "${BYRO_CLOUD_SEED}" >"${log}"
+    # #7587 — a fresh settings file per case: a persisted `render.upscaler` (or any other `render.*` value)
+    # would otherwise replace the no-flag defaults this reference was captured under (#4947).
+    local settings_file="${output_root}/${case_name}.settings.toml"
+    rm -f "${settings_file}"
     BYRO_HOUR=7 \
+    BYROREDUX_SETTINGS_PATH="${settings_file}" \
     RUST_LOG="${BYROREDUX_GROUNDCOVER_EVAL_LOG:-warn}" \
         "${runner_args[@]}" "${engine}" \
         "$@" \

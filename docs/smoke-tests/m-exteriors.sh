@@ -31,7 +31,10 @@
 #             and a live reflection-term floor (#4543).
 #
 # Usage:
-#   docs/smoke-tests/m-exteriors.sh [fnv|fo3|oblivion|skyrim|fo4|all] [static|boundary|soak|cycle|water]
+#   docs/smoke-tests/m-exteriors.sh [fnv|fo3|fo3-wasteland|oblivion|skyrim|fo4|all] [static|boundary|soak|cycle|water]
+#
+# `fo3-wasteland` is a boundary-only profile: FO3's Wasteland from (0,0), the first fixture where FO3 draws
+# object and tree LOD (the `fo3` fixture, MegatonWorld, authors neither). `all boundary` runs it too.
 #
 # Every profile has a frozen `water` fixture (FNV/Skyrim since W0; FO3,
 # Oblivion and FO4 since W2).
@@ -101,6 +104,7 @@ mode_flies() {
 # matrix (the `lod_family_census` test pins the counts):
 #   oblivion  terrain + placement + tree (no `.bto`; the TREE `.lod` groups draw since #6638)
 #   fo3       terrain                    (MegatonWorld authors no `.dtl`; its object blocks are not pinned)
+#   fo3-wasteland terrain + object + tree (`blocks\` quads and `.dtl` trees)
 #   fnv       terrain + object           (no separate tree family)
 #   skyrim    terrain + object + tree
 #   fo4       terrain + object           (trees are baked into the `.bto`)
@@ -115,6 +119,9 @@ lod_absent_families() {
         oblivion) (( terrain > 0 )) || absent+=" terrain"; (( placement > 0 )) || absent+=" placement"
                   (( tree > 0 )) || absent+=" tree" ;;
         fo3)      (( terrain > 0 )) || absent+=" terrain" ;;
+        fo3-wasteland)
+                  (( terrain > 0 )) || absent+=" terrain"; (( object > 0 )) || absent+=" object"
+                  (( tree > 0 )) || absent+=" tree" ;;
         fnv)      (( terrain > 0 )) || absent+=" terrain"; (( object > 0 )) || absent+=" object" ;;
         skyrim)   (( terrain > 0 )) || absent+=" terrain"; (( object > 0 )) || absent+=" object"
                   (( tree > 0 )) || absent+=" tree" ;;
@@ -142,7 +149,7 @@ lod_absent_families() {
 lod_moat_gated_families() {
     case "$1" in
         skyrim)          echo "object tree" ;;
-        fo3)             echo "object tree" ;;
+        fo3 | fo3-wasteland) echo "object tree" ;;
         fo4 | fnv)       echo "object" ;;
         oblivion)        echo "tree" ;;
     esac
@@ -185,6 +192,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check_moat "object" fnv 52 0
     check_moat "object" fo3 15 0
     check_moat "tree" fo3 0 7
+    check_moat "object tree" fo3-wasteland 2 3
     check_moat "" fnv 0 7
     check_moat "tree" oblivion 4 3
     check_moat "" oblivion 4 0
@@ -202,6 +210,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check_gated "object" fo4
     check_gated "object" fnv
     check_gated "object tree" fo3
+    check_gated "object tree" fo3-wasteland
     check_gated "tree" oblivion
     check_families() {
         local want="$1"
@@ -222,6 +231,8 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check_families "object" fnv 8 0 0 0
     check_families "" fo3 8 0 0 0
     check_families "terrain" fo3 0 0 0 0
+    check_families "" fo3-wasteland 8 5 0 3
+    check_families "object tree" fo3-wasteland 8 0 0 0
     check_families "" oblivion 6 0 3 5
     check_families "placement" oblivion 6 0 0 5
     check_families "tree" oblivion 6 0 3 0
@@ -329,7 +340,7 @@ case "$MODE" in
     # single one-way pass; the clock also pauses on every boundary.
     soak)     BENCH_FRAMES="${BYROREDUX_SOAK_FRAMES:-1800}" ;;
     *)
-        echo "Usage: $0 [fnv|fo3|oblivion|skyrim|fo4|all] [static|boundary|soak|cycle|water]"
+        echo "Usage: $0 [fnv|fo3|fo3-wasteland|oblivion|skyrim|fo4|all] [static|boundary|soak|cycle|water]"
         exit 2
         ;;
 esac
@@ -580,9 +591,15 @@ run_profile () {
 
     smoke_require_free_port "$PORT"
     echo "exterior-smoke[$label]: launching $worldspace $grid (artifacts: $profile_dir)"
+    # #7587 — never read the developer's persisted settings: a stored `render.*` value would change this
+    # profile's image, population and cycle-pixel gates (and `BYROREDUX_EXTERIOR_UPSCALER=default` means the
+    # engine's own default only with an empty file). A fresh, absent file per run.
+    local settings_file="$profile_dir/settings.toml"
+    rm -f "$settings_file"
     (
         cd "$data_dir"
         env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
+            BYROREDUX_SETTINGS_PATH="$settings_file" \
             RUST_LOG="${BYROREDUX_EXTERIOR_RUST_LOG:-info}" \
             "$ENGINE_BIN" "$@" "${bench_args[@]}"
     ) > "$stdout_log" 2> "$stderr_log" &
@@ -1420,6 +1437,21 @@ fo3_run () {
         --bsa "$meshes" --textures-bsa "$textures"
 }
 
+# FO3's Wasteland, boundary mode only. The `fo3` fixture (MegatonWorld) authors no object LOD and no `.dtl`,
+# so its LOD checks have nothing to measure; from Wasteland (0,0), the PRD's A5 pose, the grid-cross traversal
+# runs with `blocks\` object quads and `.dtl` trees resident, and the moat gate (DLOD-GATE-005) bites on both.
+# `--radius 1` keeps the 10-cell `.dtl` reach outside the full-detail radius (DLOD-BAND-007).
+fo3_wasteland_run () {
+    local esm="$FO3_DATA/Fallout3.esm"
+    local meshes="$FO3_DATA/Fallout - Meshes.bsa"
+    local textures="$FO3_DATA/Fallout - Textures.bsa"
+    profile_ready fo3-wasteland "$esm" "$meshes" "$textures" || return 0
+    local grid="0,0"
+    run_profile fo3-wasteland "$FO3_DATA" Wasteland "$grid" 2000 700 12 \
+        --esm "$esm" --grid "$grid" --radius 1 --wrld Wasteland \
+        --bsa "$meshes" --textures-bsa "$textures"
+}
+
 oblivion_run () {
     local esm="$OBLIVION_DATA/Oblivion.esm"
     local meshes="$OBLIVION_DATA/Oblivion - Meshes.bsa"
@@ -1514,6 +1546,13 @@ run_selected () {
 case "$GAME" in
     fnv)       run_selected fnv_run ;;
     fo3)       run_selected fo3_run ;;
+    fo3-wasteland)
+        if [[ "$MODE" != boundary ]]; then
+            echo "exterior-smoke[fo3-wasteland]: the fo3-wasteland profile runs in boundary mode only (got: $MODE)"
+            exit 2
+        fi
+        run_selected fo3_wasteland_run
+        ;;
     oblivion)  run_selected oblivion_run ;;
     skyrim)    run_selected skyrim_run ;;
     fo4)       run_selected fo4_run ;;
@@ -1534,12 +1573,15 @@ case "$GAME" in
     all)
         run_selected fnv_run
         run_selected fo3_run
+        if [[ "$MODE" == boundary ]]; then
+            run_selected fo3_wasteland_run
+        fi
         run_selected oblivion_run
         run_selected skyrim_run
         run_selected fo4_run
         ;;
     *)
-        echo "Usage: $0 [fnv|fo3|oblivion|skyrim|fo4|all] [static|boundary|soak|cycle|water]"
+        echo "Usage: $0 [fnv|fo3|fo3-wasteland|oblivion|skyrim|fo4|all] [static|boundary|soak|cycle|water]"
         echo "       fo76/starfield are named policy skips until exterior support lands (#4507)"
         exit 2
         ;;

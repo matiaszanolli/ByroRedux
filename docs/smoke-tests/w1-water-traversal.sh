@@ -254,7 +254,10 @@ echo "================================================================"
 
 smoke_require_free_port "$PORT"
 cd "$ROOT_DIR"
+# #7587 — a fresh settings file, never the developer's persisted one.
+rm -f "$LOG_DIR/settings.toml"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
+    BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
     RUST_LOG="error,byroredux::systems::water=info,byroredux::app_step=info,byroredux::streaming=info" \
     "$ENGINE_BIN" \
     "${SMOKE_ENGINE_ARGS[@]}" \

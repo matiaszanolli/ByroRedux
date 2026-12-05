@@ -52,6 +52,10 @@ debug_log="$LOG_DIR/debug.log"
 # without it the held engine binds no port and byro-dbg can never attach.
 export BYRO_DEBUG_SERVER=1
 
+# #7587 — a fresh settings file, never the developer's persisted one.
+export BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml"
+rm -f "$BYROREDUX_SETTINGS_PATH"
+
 smoke_require_free_port "$PORT"
 cargo run --release --quiet -- \
     --esm "$SKYRIM_DATA/Skyrim.esm" \

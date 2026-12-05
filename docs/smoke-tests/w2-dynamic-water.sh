@@ -185,7 +185,10 @@ echo "  smoke[w2-dynamic-water]: $FIXTURE_LABEL -- $W2_HEADLINE"
 echo "================================================================"
 
 smoke_require_free_port "$PORT"
+# #7587 — a fresh settings file, never the developer's persisted one.
+rm -f "$LOG_DIR/settings.toml"
 env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
+    BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
     RUST_LOG="error" \
     "$ENGINE_BIN" \
     "${SMOKE_ENGINE_ARGS[@]}" \
