@@ -719,8 +719,10 @@ pub struct TextureResidencyTelemetry {
     /// BSA or loose file.
     pub floors_from_tail: u64,
     pub floors_from_whole_file: u64,
-    /// TXS-SRC-004 — textures read from BA2 DX10 records while streaming,
-    /// of every class, and those whose floor needed a whole-file read.
+    /// TXS-SRC-004 — first uploads that the texture resolve path queued from a
+    /// BA2 DX10 record while streaming, of every class, and those whose floor
+    /// needed a whole-file read. The sun sprite and loading-screen art are not
+    /// counted.
     pub dx10_records_resolved: u64,
     pub floors_dx10_whole_file: u64,
     /// TXS-BUD-001 — the texture pool budget in bytes (`0` until the

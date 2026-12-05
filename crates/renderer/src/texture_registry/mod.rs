@@ -195,9 +195,11 @@ pub(crate) struct StreamCounters {
     /// loose file.
     pub(crate) floors_from_tail: u64,
     pub(crate) floors_from_whole_file: u64,
-    /// TXS-SRC-004 — first uploads read from a BA2 DX10 record, whatever
-    /// their class (cubemaps and textures with no level above the floor
-    /// included), and those among them whose floor needed a whole-file read.
+    /// TXS-SRC-004 — first uploads that the texture resolve path queued from a
+    /// BA2 DX10 record while streaming, whatever their class (cubemaps and
+    /// textures with no level above the floor included), and those among them
+    /// whose floor needed a whole-file read. The sun sprite and loading-screen
+    /// art upload synchronously and are not counted.
     pub(crate) dx10_records_resolved: u64,
     pub(crate) floors_dx10_whole_file: u64,
     /// TXS-BUD-003 — demotions the budget ordered (one per texture per
