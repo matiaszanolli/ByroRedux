@@ -56,8 +56,16 @@ pub mod version;
 #[cfg(feature = "recon")]
 pub mod recon;
 
+/// The bytes of a small synthetic `.spt` the generator grows into a tree with
+/// a trunk, two branch levels and leaf cards, from no game data. For tests
+/// (feature `test-support`).
+#[cfg(feature = "test-support")]
+pub fn synthetic_definition() -> Vec<u8> {
+    generate::tests::Synth::tree().bytes()
+}
+
 pub use curve::{Curve, CurvePoint, parse_curve};
-pub use import::{SptImportParams, import_generated, import_spt_scene};
+pub use import::{GeneratedVariant, SptImportParams, import_generated, import_spt_scene, import_variant};
 pub use level::{Component, Generation, Level};
 pub use parser::{Item, StopReason, Walk, WalkStop, parse_spt, walk};
 pub use scene::{SptScene, SptValue, TagEntry};

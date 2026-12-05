@@ -49,7 +49,7 @@
 
 mod generated;
 
-pub use generated::import_generated;
+pub use generated::{GeneratedVariant, import_generated, import_variant};
 
 use std::sync::Arc;
 

@@ -14,12 +14,58 @@ use byroredux_nif::import::{
 };
 
 use super::placeholder_root_node;
-use crate::generate::{Tree, TreeTextures};
+use crate::generate::{LeafShape, Outcome, Prepared, Tree, TreeTextures};
 
 /// Foliage is matte and non-metallic, like the placeholder's.
 const LEAF_ROUGHNESS: f32 = 0.85;
 /// Bark is rougher still.
 const BARK_ROUGHNESS: f32 = 0.95;
+
+/// One variant grown from a definition's bytes, as a scene.
+#[derive(Debug, Clone)]
+pub struct GeneratedVariant {
+    pub scene: ImportedScene,
+    /// The seed it grew from.
+    pub seed: u32,
+    /// Generated, or Partial with the reasons in [`Self::reasons`]; a Fallback
+    /// is an `Err` of [`import_variant`].
+    pub outcome: Outcome,
+    pub reasons: Vec<String>,
+}
+
+/// Read `definition` (the bytes of an `.spt`), resolve its textures against
+/// the archives (`exists` answers for a path under `textures\`), grow the
+/// variant of `seed` (the definition's own main seed when `None`) and import
+/// it. `icon` and `leaf` are the `TREE` record's `ICON` and `CNAM` values.
+///
+/// The error says why there is no geometry: the caller draws the placeholder
+/// instead (TREE-GEN-010). A hostile definition ends here and never panics
+/// (TREE-GEN-012).
+pub fn import_variant(
+    definition: &[u8],
+    icon: Option<&str>,
+    leaf: Option<LeafShape>,
+    seed: Option<u32>,
+    exists: &dyn Fn(&str) -> bool,
+    pool: &mut StringPool,
+) -> Result<GeneratedVariant, String> {
+    let prepared = Prepared::new(definition, icon, leaf, exists)?;
+    let seed = seed.unwrap_or(prepared.read.main_seed);
+    let result = prepared.grow(seed);
+    let outcome = Outcome::of(&result);
+    let reasons = prepared.reasons(&result);
+    let tree = result.map_err(|fallback| format!("seed {seed:#x}: {fallback}"))?;
+    let scene = import_generated(&tree, &prepared.textures, pool);
+    if scene.meshes.is_empty() {
+        return Err(format!("seed {seed:#x}: the variant has no geometry"));
+    }
+    Ok(GeneratedVariant {
+        scene,
+        seed,
+        outcome,
+        reasons,
+    })
+}
 
 /// Build the scene of `tree`, textured with what `textures` found. A part
 /// whose texture did not resolve is drawn without one, which the renderer
@@ -251,6 +297,35 @@ mod tests {
             lowest.abs() < 1.0,
             "the foot is at the ground, got {lowest}"
         );
+    }
+
+    #[test]
+    fn a_definition_grows_into_a_scene_and_a_broken_one_says_why_not() {
+        let definition = Synth::tree().bytes();
+        let mut pool = StringPool::new();
+        let exists = |path: &str| path.starts_with("trees\\leaves\\");
+        let grow = |seed, pool: &mut StringPool| {
+            import_variant(&definition, Some("Leaves.dds"), None, seed, &exists, pool)
+        };
+        let one = grow(Some(5), &mut pool).expect("grows");
+        assert_eq!(one.seed, 5);
+        assert_eq!(one.scene.meshes.len(), 2, "bark and leaf cards");
+        // Only the leaf folder resolves, so the bark texture is missing.
+        assert_eq!(one.outcome, Outcome::Partial);
+        assert!(!one.reasons.is_empty());
+        // The same seed, the same bytes; another seed, another tree.
+        let again = grow(Some(5), &mut pool).unwrap();
+        assert_eq!(one.scene.meshes[0].positions, again.scene.meshes[0].positions);
+        assert_ne!(
+            one.scene.meshes[0].positions,
+            grow(Some(6), &mut pool).unwrap().scene.meshes[0].positions
+        );
+        // No seed: the definition's own.
+        assert_eq!(grow(None, &mut pool).unwrap().seed, 1234);
+
+        let error = import_variant(b"not an spt", None, None, Some(1), &|_| true, &mut pool)
+            .expect_err("does not read");
+        assert!(!error.is_empty());
     }
 
     #[test]

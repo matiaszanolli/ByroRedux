@@ -116,11 +116,70 @@ pub fn variant_seeds(record_seeds: &[u32], main_seed: Option<u32>) -> Vec<Option
     }
 }
 
+/// Which of a record's seeds a placement grows from (TREE-GEN-015, a
+/// **choice**): a fixed hash of the placement's stable identity, its owning
+/// plugin and plugin-local object ID, modulo the seed count. The same
+/// placement gets the same seed in every process, load order and run, and
+/// placements spread over the seeds. `None` for a record with no seed: the
+/// caller falls back to the definition's main seed ([`variant_seeds`]).
+pub fn placement_seed(record_seeds: &[u32], plugin: u128, local: u32) -> Option<u32> {
+    let seeds = variant_seeds(record_seeds, None);
+    let seeds: Vec<u32> = seeds.into_iter().flatten().collect();
+    if seeds.is_empty() {
+        return None;
+    }
+    // SplitMix64's finaliser over the identity: no std hasher, whose output
+    // is not promised to stay the same.
+    let plugin = (plugin >> 64) as u64 ^ plugin as u64;
+    let mut z = (plugin.rotate_left(32) ^ u64::from(local)).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    seeds.get((z % seeds.len() as u64) as usize).copied()
+}
+
 /// A missing texture, with every path tried (TREE-GEN-017).
 fn unresolved(reason: String, resolution: &Resolution) -> String {
     if resolution.tried.is_empty() {
         format!("{reason}: no path is named")
     } else {
         format!("{reason}: tried `{}`", resolution.tried.join("`, `"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_placement_keeps_its_seed_and_placements_spread_over_the_seeds() {
+        let seeds = [11, 22, 33, 44];
+        let pick = |local| placement_seed(&seeds, 0, local).expect("a seed");
+        // The same identity, the same seed.
+        assert_eq!(pick(0x1234), pick(0x1234));
+        // Every seed is reached, and each by a fair share of 400 placements.
+        let mut counts = [0usize; 4];
+        for local in 0..400u32 {
+            let seed = pick(0x10_0000 + local);
+            counts[seeds.iter().position(|&s| s == seed).expect("one of ours")] += 1;
+        }
+        assert!(counts.iter().all(|&n| (60..=140).contains(&n)), "{counts:?}");
+        // The plugin is part of the identity.
+        assert!((0..32u32).any(|local| placement_seed(&seeds, 1, local) != placement_seed(&seeds, 2, local)));
+    }
+
+    #[test]
+    fn the_pick_does_not_move_between_builds() {
+        // Pinned: a changed hash would regrow every tree of an existing save.
+        assert_eq!(placement_seed(&[11, 22, 33, 44], 0x00, 0x00_1234), Some(11));
+        assert_eq!(placement_seed(&[11, 22, 33, 44], 0x03, 0x00_9ABC), Some(33));
+    }
+
+    #[test]
+    fn repeated_seeds_count_once_and_a_record_with_none_picks_nothing() {
+        assert_eq!(placement_seed(&[7, 7, 7], 0, 5), Some(7));
+        assert_eq!(placement_seed(&[], 0, 5), None);
+        assert_eq!(variant_seeds(&[], Some(9)), [Some(9)]);
+        assert_eq!(variant_seeds(&[3, 4, 3], Some(9)), [Some(3), Some(4)]);
     }
 }

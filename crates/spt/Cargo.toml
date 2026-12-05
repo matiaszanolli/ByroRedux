@@ -41,6 +41,9 @@ image = { workspace = true }
 # the recon example or the future format-discovery integration tests.
 default = []
 recon = []
+# A synthetic definition the generator can grow (`synthetic_definition`), for
+# the engine's tests that run the generated route with no game data.
+test-support = []
 
 [[example]]
 name = "spt_recon"

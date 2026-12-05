@@ -1,5 +1,8 @@
 //! Generator tests on synthetic definitions (TREE-VER-004): no game data.
 
+// With `test-support` and no `cfg(test)` only the definition builder is used.
+#![cfg_attr(not(test), allow(dead_code, unused_imports))]
+
 use super::params::Quad;
 use super::*;
 use crate::level::{LEVEL_CLOSE, LEVEL_OPEN};

@@ -22,14 +22,14 @@ mod random;
 pub mod readings;
 mod skeleton;
 // The comparison tool's tests grow their trees with the same synthetic
-// definitions.
-#[cfg(test)]
+// definitions, and the engine's through `test-support`.
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod tests;
 
 pub use bark::{BarkMesh, LevelRange};
 pub use leaves::{Card, LeafMesh};
 pub use outcome::{Missing, Outcome, Part, TextureNames, TextureSources, TreeTextures};
-pub use prepared::{Prepared, variant_seeds};
+pub use prepared::{Prepared, placement_seed, variant_seeds};
 pub use params::{
     Definition, DefinitionRead, Evidence, NameSource, NameState, PARAMS, ParamInfo, ParamRead,
 };
