@@ -188,7 +188,7 @@ multi-chunk records, so the floor edge is 256 px:
 | Source | Floor |
 |---|---|
 | BA2 DX10, more than one chunk | the last chunk: `floor_first` is its `start_mip`, whatever edge that gives (256 px for most, 512 px for 2–11 %) |
-| BA2 DX10, one chunk, chain above 256 px | whole-file read (TXS-SRC-004), floor = the levels at or below 256 px of it; counted on its own `tex.residency` line |
+| BA2 DX10, one chunk, chain above 256 px | whole-file read (TXS-SRC-004), floor = the levels at or below 256 px of it; counted on its own `tex.residency` line as TXS-SRC-004 requires, which HEAD does not yet do (2026-12-05: the whole-file count also holds BSA and loose reads; #7728) |
 | BSA or loose | the levels whose larger edge is at most 256 px |
 | Chain entirely at or below 256 px, single-mip, cubemap | **whole** (PRD §3.2) |
 

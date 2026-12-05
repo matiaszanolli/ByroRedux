@@ -1,7 +1,7 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 17 records the owner's approval
-of revision 16; no requirement changed in meaning. The history of every
+**Status**: ACTIVE (2026-12-05). Revision 18 folds in review round 6:
+TXS-SRC-004 is recorded not met; no requirement changed in meaning. The history of every
 revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
@@ -247,7 +247,7 @@ behaviour each row describes is as of the dates given.
 
 ## 5. Requirements by area
 
-**State at HEAD on 2026-12-04 (`eaf96f599`).** *Met*: a named test or
+**State at HEAD on 2026-12-05 (`d852f5651`).** *Met*: a named test or
 the named code shows it. *Built*: the code exists and a live gate in §7.2
 judges it; that gate's runs and results are in the design's
 [§12](../engine/texture-streaming.md#12-measured-results-2026-11-04), not
@@ -256,14 +256,14 @@ next review re-checks it.
 
 | ID | State | Proof or gate |
 |---|---|---|
-| TXS-UP-001 | half met | clean before streaming (Phase 0, #6627); the streaming-on half is A5, which the design does not record as run |
+| TXS-UP-001 | not met | clean with streaming off (Phase 0, #6627); the streaming-on half is A5, which the design does not record as run |
 | TXS-UP-002 | met | `staging_overrun_is_a_release_error` (`vulkan/texture.rs`) |
 | TXS-UP-003 | met | `copy_regions_for_mip_range_match_staging` (`vulkan/texture.rs`) |
 | TXS-UP-004 | met | promotions use the cell-load staging pool and sub-batch path ([Memory Budget](../engine/memory-budget.md#texture-registry) ledger, "Promotion upload cap") |
 | TXS-SRC-001 | met | `dx10_extract_mip_range_reads_only_tail_chunks` (`ba2.rs`) |
 | TXS-SRC-002 | built | `extract_texture_floor_or_warn` (`asset_provider/archive.rs`); A6 on the BSA games |
 | TXS-SRC-003 | met | `crates/renderer/Cargo.toml` has no `byroredux-bsa` dependency |
-| TXS-SRC-004 | met | `tex.residency` prints "floor reads: N tail-only, N whole-file" (`commands/assets.rs`, `StreamCounters::floors_from_whole_file`) |
+| TXS-SRC-004 | not met | the whole-file floor count mixes single-chunk BA2 records with BSA and loose reads (`note_floor_install`, `texture_registry/upload.rs`; printed by `commands/assets.rs`), and nothing counts DX10 records resolved; #7728 |
 | TXS-SRC-005 | met | `texture_prefetch.rs` stages floor reads when streaming is on |
 | TXS-RES-001 | built | A6 |
 | TXS-RES-002 | met | `promotion_keeps_handle_and_slot_count` |
@@ -273,14 +273,14 @@ next review re-checks it.
 | TXS-RES-006 | met | `average_rgb_from_floor_matches_full_chain` (`vulkan/dds.rs`) |
 | TXS-RES-007 | met | `last_drop_cancels_queued_promotion` |
 | TXS-RES-008 | met | `render.texture_streaming` (`core::settings::builtin`), off by default |
-| TXS-RES-009 | met | `explicit_bindless_lods_are_view_relative_under_streaming`; the on-screen check A11 is open |
+| TXS-RES-009 | met | `explicit_bindless_lods_are_view_relative_under_streaming` (`vulkan/scene_buffer/shader_contract_tests.rs`); the on-screen check A11 is open |
 | TXS-WANT-001 | built | `byroredux/src/texture_streamer.rs`; A7 |
 | TXS-WANT-002 | built | `WantedCase::TlasOnly` (`texture_streamer.rs`, `texture_registry/residency.rs`); A11 |
 | TXS-WANT-003 | built | A7 |
 | TXS-WANT-004 | met | `promotion_queue_orders_drawn_first` |
 | TXS-WANT-005 | built | A7 (zero churn at settle) |
 | TXS-BUD-001 | built | `refresh_texture_budget` (`vulkan/context/telemetry.rs`); A8 |
-| TXS-BUD-002 | built | the floors-over-budget warning is tested (`texture_registry_tests.rs`, `budget_floor_warned`); the 1.03 limit is A8 and A10 |
+| TXS-BUD-002 | built | the floors-over-budget warning is tested (`a_budget_below_the_wanted_set_demotes_to_the_floors_and_no_further`, `texture_registry_tests.rs`); the 1.03 limit is A8 and A10 |
 | TXS-BUD-003 | met | `EvictionCursor` (`texture_registry/upload.rs`), #7417 |
 | TXS-BUD-004 | met | `FundingPool` (`texture_registry/upload.rs`), #7417 |
 | TXS-BUD-005 | met | `render.texture_budget_mib` (`core::settings::builtin`); the shipped presets set neither texture setting |
@@ -353,7 +353,12 @@ next review re-checks it.
 - **TXS-SRC-004.** A DX10 record whose chunk layout does not allow a floor
   read (a single chunk, or a last chunk finer than the floor rule) MUST
   fall back to a whole-file read and be counted under its own
-  `tex.residency` line, not refused.
+  `tex.residency` line, not refused. Not met at HEAD on 2026-12-05: the
+  fallback is taken, but `note_floor_install` (`texture_registry/upload.rs`)
+  keeps one whole-file count for single-chunk BA2 records, BSA and loose
+  files alike, printed as `floor reads: N tail-only, N whole-file`
+  (`commands/assets.rs`), and no count of DX10 records resolved exists, so
+  §8's fallback whole-file metric cannot be read; #7728.
 - **TXS-SRC-005.** `PrefetchStore` SHOULD stage floor reads for streamable
   textures instead of whole files once TXS-SRC-001 lands, under the same
   `STAGED_BYTE_CAP` ([Archives § Texture prefetch](../engine/archives.md#texture-prefetch)).
@@ -528,16 +533,16 @@ next review re-checks it.
 - **TXS-TEL-005.** A `--bench-frames` run MUST report, with streaming on or
   off, its steady-frame count, the p50 and p99 frame period over those
   frames, and the mean and p99 streaming CPU time over them (zero with
-  streaming off). Not met at HEAD on 2026-11-25: the `bench:` line carries
-  `frame_p50_ms` and `frame_p95_ms` from per-frame CPU samples
-  (`byroredux/src/app_events/harness.rs` at HEAD on 2026-12-04), not the
-  frame period, and no p99 or streaming CPU time.
+  streaming off). Not met at HEAD on 2026-12-05: the `bench:` line carries
+  `frame_p50_ms`, `frame_p95_ms` and `frame_max_ms` of per-frame CPU
+  samples (`byroredux/src/app_events/harness.rs`), not the frame period,
+  and no p99 or streaming CPU time.
 
 ### 5.7 Performance (`TXS-PERF`)
 
 Both requirements are judged on the reference machine, an RTX 4070 Ti with a
 Ryzen 9 7950X, as the median of three runs, and every run of a judged set is
-recorded with it. Neither can be judged at HEAD on 2026-11-25
+recorded with it. Neither can be judged at HEAD on 2026-12-05
 (TXS-TEL-005). The measurements the owner chose the limits from used
 temporary timers that are not checked in.
 
@@ -892,3 +897,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 15 | 2026-12-04 | Revisions 12–14's text approved: the HEAD claims after #7417, §1's `iTexMipMapSkip` / `iTexMipMapMinimum` record and its move to design §13, TXS-NG-006's keys, the §5 state table, the xEdit codec citation, MUST NOT in TXS-RES-001 and -004, and phase state left to the tracking issues | owner: approved |
 | 16 | 2026-12-04 | Review round 5 folded in: §3.3 row 14 and A7 name the `bench:` line's `textures=` (`app_events/harness.rs`, sampled in `app_events/telemetry.rs`); §3.3 re-checked at `4695315f2`; Q6 added for the BA2 DX10 default-on question handed over by the Memory Residency PRD (MRS-NG-001) and decided by the owner the same day (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's), with both phase exits amended; §3.3 row 4 records the MRS-UPL-001 upload-queue bound; §9 and §11 link the Memory Residency PRD. No requirement changed in meaning | claude: revise |
 | 17 | 2026-12-04 | Revision 16's text approved: §3.3 rows 4 and 14 and A7, the §3.3 re-check at `4695315f2`, Q6 with its decision (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's) and both amended phase exits, the Memory Residency PRD links in §9 and §11 | owner: approved |
+| 18 | 2026-12-05 | Review round 6 folded in: TXS-SRC-004 recorded not met (the whole-file floor count mixes single-chunk BA2 records with BSA and loose reads, and nothing counts DX10 records resolved, so §8's fallback metric cannot be read), TXS-UP-001's state, the named proofs of TXS-BUD-002 and TXS-RES-009, TXS-TEL-005's bench-line fields and §5.7 re-dated, the §5 table re-checked at `d852f5651`; the counter split filed as #7728. No requirement changed in meaning | claude: revise |
