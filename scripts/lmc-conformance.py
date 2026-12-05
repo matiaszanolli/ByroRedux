@@ -1237,6 +1237,39 @@ def self_test() -> int:
         plain = run_steps(Replies(None), [{"cmd": "find", "expect": "Arghus3DNPC"}], Path(tmp), "step")
     check("an error reply that quotes the expected text fails the step", quoted is not None and "Error:" in quoted, quoted)
     check("the same text without an error reply passes", plain is None, plain)
+    def play(start_error, host: bool, answer: str, error: str | None = None, steps=None) -> tuple[str, str]:
+        """`run_scenario` over a stand-in engine session (#7648)."""
+        class Fake:
+            host_problem = host
+
+            def __init__(self, *_args):
+                self.last_error = None
+
+            def start(self):
+                return start_error
+
+            def run(self, _command, _log_name):
+                self.last_error = error
+                return answer
+
+            def stop(self):
+                return None
+
+        global EngineSession
+        real, EngineSession = EngineSession, Fake
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                scenario = {"summary": "s", "step": steps or [{"cmd": "mod.get", "expect": "ok"}]}
+                return run_scenario(scenario, Path("engine"), Path("dbg"), [], Path(tmp), False, 1.0)
+        finally:
+            EngineSession = real
+
+    check("rule 3: an answer holding the expected text passes", play(None, False, "state ok")[0] == "pass")
+    check("rule 3: an answer without it fails", play(None, False, "state no")[0] == "fail")
+    check("rule 3: an error reply fails even when it quotes the text", play(None, False, "ok", "Error: ok")[0] == "fail")
+    check("rule 3: an engine that did not start fails", play("engine exited 101", False, "")[0] == "fail")
+    check("rule 3: a host that cannot run the engine is skipped, not failed",
+          play("--headless needs xvfb-run", True, "")[0] == "skipped")
     check("no Vulkan device is a host problem", host_problem_in("ERROR byroredux: No Vulkan-capable GPU found\n"))
     check("another engine failure is not", not host_problem_in("thread 'main' panicked at cell_loader"))
     check("all-blocked results measured nothing", nothing_measured([{"verdict": "blocked"}, {"verdict": "blocked"}]))
