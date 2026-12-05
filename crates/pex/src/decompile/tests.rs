@@ -1397,3 +1397,23 @@ fn a_state_item_kind_is_preserved() {
     assert!(matches!(&s.body[0].node, StateItem::Event(_)));
     assert!(matches!(&s.body[1].node, StateItem::Function(_)));
 }
+
+#[test]
+fn r8_an_undeclared_void_result_is_a_discarded_temporary() {
+    // Some compilers leave `::nonevar` out of the locals table.
+    let f = func(
+        "OnLoad",
+        vec![
+            call(
+                OpCode::CallStatic,
+                vec![id("WeatherNative"), id("WeatherAt"), id("::nonevar")],
+                vec![int(4), V::Str("clear".into())],
+            ),
+            ins(OpCode::Return, vec![V::None]),
+        ],
+    );
+    let script = ok(&Spec::with(vec![f]));
+    let stmts = stmts_of(&script);
+    assert!(matches!(stmts[0], Stmt::ExprStmt(_)), "{stmts:?}");
+    assert!(matches!(stmts[1], Stmt::Return(None)));
+}

@@ -207,7 +207,7 @@ impl<'a> FnCx<'a> {
                 op => match dest_index(op).and_then(|d| i.args.get(d)) {
                     Some(Value::Identifier(name)) => {
                         let lc = name.to_ascii_lowercase();
-                        lc != "::nonevar" && self.syms.get(&lc).is_some_and(|s| s.temp)
+                        lc != "::nonevar" && self.temp_named(&lc)
                     }
                     _ => op == OpCode::Nop,
                 },
@@ -225,7 +225,7 @@ impl<'a> FnCx<'a> {
                     continue;
                 }
                 let lc = name.to_ascii_lowercase();
-                if !self.syms.get(&lc).is_some_and(|s| s.temp) {
+                if !self.temp_named(&lc) {
                     continue;
                 }
                 let list = self.mentions.entry(lc).or_default();
@@ -280,8 +280,18 @@ impl<'a> FnCx<'a> {
         self.depth -= 1;
     }
 
+    /// Whether `lc` (lower case) names a compiler temporary: a declared
+    /// local with a temporary's name, or an undeclared `::temp<N>` /
+    /// `::nonevar` (other undeclared `::` names are inherited variables).
+    fn temp_named(&self, lc: &str) -> bool {
+        match self.syms.get(lc) {
+            Some(s) => s.temp,
+            None => lc == "::nonevar" || lc.starts_with("::temp"),
+        }
+    }
+
     pub fn is_temp(&self, lc: &str) -> bool {
-        self.syms.get(lc).is_some_and(|s| s.temp) || self.forced.contains(lc)
+        self.temp_named(lc) || self.forced.contains(lc)
     }
 
     // ── pending temporaries ─────────────────────────────────────
