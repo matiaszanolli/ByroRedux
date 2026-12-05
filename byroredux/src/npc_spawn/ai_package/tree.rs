@@ -396,9 +396,16 @@ mod tests {
         let seat = |allow| PackDataInput { index: 42, value_type: "Bool".into(), value: PackDataValue::Bool(allow) };
         let (mut package, mut template) = tree(vec![leaf("Sandbox", &[0, 255, 255, 255, 255, 42], vec![])], vec![]);
         template.data_inputs.push(seat(false));
+        // #7736 — `pack.ambient` says so, not `installs`.
+        byroredux_scripting::install_package_records(&mut world, [template.clone(), package.clone()]);
+        let answer = |package: &PackRecord, world: &World| {
+            install_result(world, package, &world.resource::<PackageRegistry>(), 0xAA, None)
+        };
+        assert_eq!(answer(&package, &world), "declines: tree leaves: Sandbox no-runtime (sitting not allowed)");
         decide(&package, &template, None, &world).unwrap().insert_at_spawn(&mut world, actor);
         assert!(!world.has::<SandboxBehavior>(actor));
         package.data_inputs.push(seat(true));
+        assert_eq!(answer(&package, &world), "installs");
         decide(&package, &template, None, &world).unwrap().insert_at_spawn(&mut world, actor);
         assert!(world.has::<SandboxBehavior>(actor));
     }

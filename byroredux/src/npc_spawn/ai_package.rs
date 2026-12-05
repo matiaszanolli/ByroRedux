@@ -650,6 +650,19 @@ impl AmbientBehavior {
         }
     }
 
+    /// Why [`Self::install`] would add nothing for this behavior, or `None` when
+    /// it adds a component. A Sandbox that forbids sitting is the one case: the
+    /// seat step is the only Sandbox activity with a runtime (AIP-NG-007), so it
+    /// reports as a decline, not an install (#7736).
+    fn installs_nothing(&self) -> Option<&'static str> {
+        match self {
+            Self::Sandbox { allow_sitting: false, .. } => {
+                Some("tree leaves: Sandbox no-runtime (sitting not allowed)")
+            }
+            _ => None,
+        }
+    }
+
     /// Install this behavior's component(s) on `actor` through `sink`. The one
     /// variant match: a new procedure edits this arm and the remover list below
     /// (#6361).
@@ -1087,7 +1100,10 @@ fn install_result(world: &World, package: &PackRecord, registry: &PackageRegistr
                 .and_then(|form_id| registry.package(form_id))
                 .unwrap_or(package);
             match AmbientBehavior::from_package(package, template, actor_form_id, actor, world) {
-                Some(_) => "installs".into(),
+                Some(behavior) => match behavior.installs_nothing() {
+                    Some(reason) => format!("declines: {reason}"),
+                    None => "installs".into(),
+                },
                 // AIP-TREE-007: a Skyrim+ tree names the leaves it walked and why none installed.
                 None if !template.procedures.is_empty() => {
                     match tree::tree_decision(package, template, actor_form_id, actor, world) {
@@ -1638,7 +1654,8 @@ pub(crate) fn ambient_ai_package_system(world: &World, dt: f32) {
         // #7233 — a Skyrim+ package whose template carries a procedure tree.
         let tree = template.is_some_and(|template| !template.procedures.is_empty());
         // AIP-DX-002: the winner that installs nothing says why, once per (re)selection.
-        if let Some(package) = active.filter(|package| behavior.is_none() && !package.is_find()) {
+        let installs_nothing = behavior.is_none_or(|behavior| behavior.installs_nothing().is_some());
+        if let Some(package) = active.filter(|package| installs_nothing && !package.is_find()) {
             log::debug!(
                 "package decline: {:08X} {} procedure {} ({}): {}",
                 package.form_id,
