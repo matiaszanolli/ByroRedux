@@ -43,7 +43,7 @@ use byroredux_spt::recon::fit::{self, Subject};
 use byroredux_spt::recon::games::{GAMES, steam_root};
 use byroredux_spt::recon::raster::{Render, Texture};
 use byroredux_spt::recon::variants::{
-    Listing, PHASE_2, Prepared, Record, SpeciesSet, approved_split, seeds_of,
+    Listing, PHASE_2, Record, SpeciesSet, approved_split, prepare, seeds_of,
 };
 use image::{Rgba, RgbaImage, imageops};
 use std::collections::BTreeMap;
@@ -279,7 +279,7 @@ fn compare_model(
     let (mut variants, mut rows) = (Vec::new(), Vec::new());
     for record in &source.models[model] {
         let frame = Frame::of(record.bounds_height, record.billboard_height);
-        let prepared = Prepared::new(record, &definition, &exists);
+        let prepared = prepare(record, &definition, &exists);
         for seed in seeds_of(record, prepared.as_ref().ok().map(|p| &p.read)) {
             let mut report = VariantReport {
                 editor_id: record.editor_id.clone(),
@@ -374,7 +374,7 @@ fn rank_model(
         let frame = Frame::of(record.bounds_height, record.billboard_height)
             .ok_or("its record gives no height to frame it by")?;
         let exists = |path: &str| source.exists(path);
-        let prepared = Prepared::new(record, &source.definition(model), &exists)?;
+        let prepared = prepare(record, &source.definition(model), &exists)?;
         let trees = SCORING_SEEDS
             .map(|seed| {
                 prepared
@@ -425,7 +425,7 @@ fn readings(sources: &[Source], references: &References, split: &BTreeMap<&str, 
         let record = &source.models[model][0];
         let frame = Frame::of(record.bounds_height, record.billboard_height);
         let exists = |path: &str| source.exists(path);
-        let prepared = Prepared::new(record, &source.definition(model), &exists);
+        let prepared = prepare(record, &source.definition(model), &exists);
         let (Some(frame), Ok(prepared)) = (frame, prepared) else {
             skipped += 1;
             continue;

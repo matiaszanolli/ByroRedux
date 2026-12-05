@@ -1,7 +1,6 @@
 //! The tree generator: geometry from a definition (TREE PRD Phase 2, design
 //! `docs/engine/exal-trees.md` §8). It grows the trunk and branches, sweeps
-//! their bark mesh and places leaf cards. Fronds are not built (Phase 3), and
-//! nothing in the engine calls it yet.
+//! their bark mesh and places leaf cards. Fronds are not built (Phase 3).
 //!
 //! The input is a [`TreeInputs`], which carries no name, path, form ID or
 //! content hash, so the generator cannot treat one model differently from
@@ -18,6 +17,7 @@ mod bark;
 mod leaves;
 mod outcome;
 pub mod params;
+mod prepared;
 mod random;
 pub mod readings;
 mod skeleton;
@@ -29,6 +29,7 @@ pub(crate) mod tests;
 pub use bark::{BarkMesh, LevelRange};
 pub use leaves::{Card, LeafMesh};
 pub use outcome::{Missing, Outcome, Part, TextureNames, TextureSources, TreeTextures};
+pub use prepared::{Prepared, variant_seeds};
 pub use params::{
     Definition, DefinitionRead, Evidence, NameSource, NameState, PARAMS, ParamInfo, ParamRead,
 };

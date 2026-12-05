@@ -132,7 +132,7 @@ fn the_fit_recovers_the_scale_a_reference_was_drawn_at() {
         billboard_height: Some(900.0),
     };
     let definition = Synth::tree().bytes();
-    let prepared = Prepared::new(&record, &definition, &|_| true).expect("reads");
+    let prepared = crate::recon::variants::prepare(&record, &definition, &|_| true).expect("reads");
     let wood = Texture::new(1, 1, &[90, 70, 40, 255]).unwrap();
     let textures = Textures {
         bark: Some(&wood),

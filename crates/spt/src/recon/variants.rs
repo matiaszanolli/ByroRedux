@@ -8,12 +8,8 @@
 //! change the generator moves its group to the tuning set (TREE-VER-013), so
 //! the report names held-out variants only when asked to.
 
-use crate::generate::{
-    Choices, Definition, DefinitionRead, Fallback, LeafShape, Limits, Missing, Outcome, Part, Tree,
-    TreeInputs, TreeTextures, generate,
-};
-use crate::parser::parse_spt;
-use crate::textures::Resolution;
+pub use crate::generate::Prepared;
+use crate::generate::{DefinitionRead, LeafShape, Outcome, Part, variant_seeds};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The approved split (PRD revision 10). Not to be edited.
@@ -125,107 +121,19 @@ pub struct Row {
     pub left_out: Vec<(Part, Vec<String>)>,
 }
 
-/// The record's seeds, distinct and in authored order; without any, the
-/// definition's main seed (**reading**, #7461).
+/// The record's seeds (see [`variant_seeds`]); `None` for one with no seed
+/// whose definition could not be read.
 pub fn seeds_of(record: &Record, read: Option<&DefinitionRead>) -> Vec<Option<u32>> {
-    let mut seen = BTreeSet::new();
-    let seeds: Vec<Option<u32>> = record
-        .seeds
-        .iter()
-        .filter(|&&s| seen.insert(s))
-        .map(|&s| Some(s))
-        .collect();
-    if seeds.is_empty() {
-        vec![read.map(|r| r.main_seed)]
-    } else {
-        seeds
-    }
+    variant_seeds(&record.seeds, read.map(|r| r.main_seed))
 }
 
-/// A missing texture, with every path tried (TREE-GEN-017).
-fn unresolved(reason: String, resolution: &Resolution) -> String {
-    if resolution.tried.is_empty() {
-        format!("{reason}: no path is named")
-    } else {
-        format!("{reason}: tried `{}`", resolution.tried.join("`, `"))
-    }
-}
-
-/// One record's definition, read, with its textures resolved: what each of
-/// its variants is grown from.
-#[derive(Debug, Clone)]
-pub struct Prepared {
-    pub read: DefinitionRead,
-    pub textures: TreeTextures,
-    leaf: LeafShape,
-}
-
-impl Prepared {
-    /// The error is why no variant of the record can be built. `exists`
-    /// answers for a texture path under `textures\`.
-    pub fn new(
-        record: &Record,
-        definition: &[u8],
-        exists: &dyn Fn(&str) -> bool,
-    ) -> Result<Self, String> {
-        let scene = parse_spt(definition).map_err(|error| error.to_string())?;
-        let read = Definition::read(&scene, Limits::FULL.levels)
-            .map_err(|fallback| fallback.to_string())?;
-        let textures = read.textures.resolve(Some(&record.icon), exists);
-        Ok(Self {
-            read,
-            textures,
-            leaf: record.leaf.unwrap_or_default(),
-        })
-    }
-
-    /// One full variant, with the generator's default choices.
-    pub fn grow(&self, seed: u32) -> Result<Tree, Fallback> {
-        self.grow_with(seed, &Choices::default())
-    }
-
-    /// One full variant, read as `choices` say.
-    pub fn grow_with(&self, seed: u32, choices: &Choices) -> Result<Tree, Fallback> {
-        generate(
-            &TreeInputs {
-                definition: &self.read.definition,
-                seed,
-                leaf: self.leaf,
-                textures: self.textures.sources(),
-            },
-            choices,
-            &Limits::FULL,
-        )
-    }
-
-    /// Why `result` is not Generated, empty when it is.
-    pub fn reasons(&self, result: &Result<Tree, Fallback>) -> Vec<String> {
-        match result {
-            Err(fallback) => vec![fallback.to_string()],
-            Ok(tree) => tree
-                .missing
-                .iter()
-                .map(|missing| match missing {
-                    Missing::BarkTexture => unresolved(missing.to_string(), &self.textures.bark),
-                    _ => missing.to_string(),
-                })
-                .collect(),
-        }
-    }
-
-    /// Each part `tree` was built without, with the texture paths tried.
-    fn left_out(&self, tree: &Tree) -> Vec<(Part, Vec<String>)> {
-        tree.omitted
-            .iter()
-            .map(|&part| {
-                let resolution = match part {
-                    Part::Foliage => &self.textures.foliage,
-                    Part::Fronds => &self.textures.fronds,
-                };
-                (part, resolution.tried.clone())
-            })
-            .collect()
-    }
+/// Read one record's definition against the archives (see [`Prepared::new`]).
+pub fn prepare(
+    record: &Record,
+    definition: &[u8],
+    exists: &dyn Fn(&str) -> bool,
+) -> Result<Prepared, String> {
+    Prepared::new(definition, Some(&record.icon), record.leaf, exists)
 }
 
 /// The variants of one record, given its definition's bytes. `exists`
@@ -247,7 +155,7 @@ pub fn variants(
         reasons,
         left_out,
     };
-    let prepared = Prepared::new(record, definition, exists);
+    let prepared = prepare(record, definition, exists);
     let seeds = seeds_of(record, prepared.as_ref().ok().map(|p| &p.read));
     let prepared = match prepared {
         Ok(prepared) => prepared,

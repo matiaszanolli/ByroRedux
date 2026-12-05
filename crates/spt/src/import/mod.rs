@@ -42,8 +42,14 @@
 //! container: no vanilla file holds a tree mesh
 //! (`crates/spt/docs/format-notes.md`, 2026-09-07, #3808). The reader walks
 //! the whole definition, and [`crate::generate`] grows a trunk, branches and
-//! leaf cards from it (TREE PRD, `docs/engine/exal-trees.md` §8). The engine
-//! route to it is not built, so the placeholder is still what draws.
+//! leaf cards from it (TREE PRD, `docs/engine/exal-trees.md` §8);
+//! [`import_generated`] turns a variant into the same scene type. The
+//! placeholder is what a Fallback variant, and every variant while the engine's
+//! tree geometry preview is off, still draws.
+
+mod generated;
+
+pub use generated::import_generated;
 
 use std::sync::Arc;
 

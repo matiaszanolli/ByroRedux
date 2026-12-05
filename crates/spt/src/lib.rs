@@ -36,9 +36,9 @@
 //! The reader walks a whole `.spt` ([`parse_spt`] → [`SptScene`]): curves
 //! parse into control points and settings group into levels
 //! ([`SptScene::levels`]). The generator ([`generate`], TREE PRD Phase 2) grows
-//! a trunk, branches and leaf cards from it; nothing in the engine calls it yet.
-//! The import
-//! ([`import_spt_scene`]) still draws the placeholder, a yaw-billboard quad.
+//! a trunk, branches and leaf cards from it, and [`import_generated`] turns a
+//! variant into an `ImportedScene`. The placeholder import
+//! ([`import_spt_scene`]) draws a yaw-billboard quad.
 //! The `recon` feature holds the corpus tools behind `docs/`.
 
 pub mod curve;
@@ -57,7 +57,7 @@ pub mod version;
 pub mod recon;
 
 pub use curve::{Curve, CurvePoint, parse_curve};
-pub use import::{SptImportParams, import_spt_scene};
+pub use import::{SptImportParams, import_generated, import_spt_scene};
 pub use level::{Component, Generation, Level};
 pub use parser::{Item, StopReason, Walk, WalkStop, parse_spt, walk};
 pub use scene::{SptScene, SptValue, TagEntry};
