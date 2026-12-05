@@ -54,9 +54,10 @@ In-scope models only.
 
 The rest-vs-bind column is large for much of the flag and banner content, and it is real file data, not a
 measurement error. On `clutter\banners\genericbannerred01.nif` every bone gives the same matrix: the mesh's
-rigid placement turned 23.6° about Z, which is the rotation `Banner1_Root` carries and the flat spawn never
-applies to the mesh. On `clutter\flags\nv_ncr_flag.nif` the bones differ from each other: the authored node
-pose is mid-wave. Under Q6 these models change at rest when bound.
+rigid placement turned 23.6° about the engine's Z, a horizontal axis, so the cloth tilts in its vertical
+plane. That is the rotation `Banner1_Root` carries and the flat spawn never applies to the mesh. On
+`clutter\flags\nv_ncr_flag.nif` the bones differ from each other: the authored node pose is mid-wave. Under
+Q6 these models change at rest when bound.
 
 ### 2.1 Phase 1 binding sweep
 
@@ -105,7 +106,24 @@ draws within 1e-3 BU of its rigid spawn off the spawned node entities (CSS-REST-
 | Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): how bodies and constraints drive a skinned mesh's bones is not documented there; an original-game capture of a hanging reference would settle it |
 | Physics-driven, `BSClothExtraData` | **Open** (#7738): the solver is undocumented and the payload opaque; no source available here |
 | Undriven skin (§6 row 1) | **Open** (#7739): whether the source engine skins it at all; draws the bind pose either way |
-| Rest differs from bind (§6 row 4) | **Open** (#7740): what the source engine draws at rest; an original-game screenshot of the Skyrim reference banner with its animation stopped would settle it |
+| Rest differs from bind (§6 row 4) | The node pose (#7740), inferred from the files, not observed in the original game: see below |
+
+### 5.1 Rest pose against bind pose (#7740)
+
+Three facts about the Skyrim reference banner, from the game files:
+
+- Its looping `SpecialIdle` waves the cloth by keying six bone nodes, so whatever draws the wave reads the
+  node transforms. `Banner1_Root`, above them, is keyed by nothing and keeps its 23.6°.
+- Through the node pose the cloth hangs: 3–6° off vertical over the whole sequence. At the bind pose it
+  sticks out at more than 20°, with no wind to hold it there.
+- No placement compensates: 329 of the 348 in `Skyrim.esm` carry no pitch or roll.
+
+The inference is that the source engine draws the node pose, which is what Q6 chose. The pin is
+`skyrim_se_red_banner_hangs_only_through_its_node_pose` in the harness above.
+
+For a model whose sequence waits for `PlayGroup` (or a graph event), the same answer is an extrapolation:
+it assumes a skinned mesh is drawn from its node transforms before anything has animated them too. No
+original-game capture of such a model has been taken.
 
 ## 6. Sites the feature touches
 

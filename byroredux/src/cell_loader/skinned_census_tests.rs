@@ -58,6 +58,61 @@ enum Sweep {
     Fallback(String),
 }
 
+/// The mesh's vertices placed rigidly, as the flat spawn draws them.
+fn rigid_positions(mesh: &ImportedMesh) -> impl Iterator<Item = Vec3> + '_ {
+    let rigid = Mat4::from_scale_rotation_translation(
+        Vec3::splat(mesh.scale),
+        Quat::from_array(mesh.rotation),
+        Vec3::from_array(mesh.translation),
+    );
+    mesh.positions.iter().map(move |position| rigid.transform_point3(Vec3::from_array(*position)))
+}
+
+/// Each vertex skinned through `palette`, in vertex order; `None` for an unweighted one. The outer
+/// `None` means a weighted bone has no matrix.
+fn skinned_positions(mesh: &ImportedMesh, palette: &[Option<Mat4>]) -> Option<Vec<Option<Vec3>>> {
+    let skin = mesh.skin.as_ref()?;
+    mesh.positions
+        .iter()
+        .zip(&skin.vertex_bone_indices)
+        .zip(&skin.vertex_bone_weights)
+        .map(|((position, indices), weights)| {
+            let position = Vec3::from_array(*position);
+            let (mut skinned, mut total) = (Vec3::ZERO, 0.0_f32);
+            for (&bone, &weight) in indices.iter().zip(weights).filter(|(_, weight)| **weight > 0.0) {
+                let matrix = (*palette.get(bone as usize)?)?;
+                skinned += matrix.transform_point3(position) * weight;
+                total += weight;
+            }
+            Some((total > 0.0).then(|| skinned / total))
+        })
+        .collect()
+}
+
+/// The largest distance between a vertex skinned through `palette` and the same vertex placed rigidly.
+fn worst_from_rigid(mesh: &ImportedMesh, palette: &[Option<Mat4>]) -> Option<f32> {
+    let skinned = skinned_positions(mesh, palette)?;
+    Some(
+        skinned
+            .into_iter()
+            .zip(rigid_positions(mesh))
+            .filter_map(|(skinned, rigid)| Some(skinned?.distance(rigid)))
+            .fold(0.0, f32::max),
+    )
+}
+
+/// The mesh's bone palette off the nodes' own pose.
+fn node_palette(mesh: &ImportedMesh, nodes: &[ImportedNode]) -> Vec<Option<Mat4>> {
+    mesh.skin
+        .iter()
+        .flat_map(|skin| &skin.bones)
+        .map(|bone| {
+            node_named(nodes, &bone.name)
+                .map(|node| node_world(nodes, node) * Mat4::from_cols_array_2d(&bone.bind_inverse))
+        })
+        .collect()
+}
+
 /// Spawn the node tree the cache entry would carry into a scratch world and bind every skin, as
 /// `spawn_placed_instances` does, minus the GPU.
 fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisions: &[ImportedCollision]) -> Option<Sweep> {
@@ -74,7 +129,9 @@ fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisio
             let map = spawned.by_name(&graph, root);
             let mut worst = 0.0_f32;
             for mesh in flat {
-                let Some(skin) = &mesh.skin else { continue };
+                if mesh.skin.is_none() {
+                    continue;
+                }
                 let entity = world.spawn();
                 assert!(crate::scene::attach_nif_skin_binding(&mut world, entity, mesh, None, &map));
                 // Cloned: released before `GlobalTransform` is taken (lock order).
@@ -82,24 +139,8 @@ fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisio
                 assert!(binding.bones.iter().all(Option::is_some), "a bound model leaves no bone unresolved");
                 let mut palette = Vec::new();
                 binding.compute_palette_into(&mut palette, |e| world.get::<GlobalTransform>(e).map(|g| g.to_matrix()));
-                let rigid = Mat4::from_scale_rotation_translation(
-                    Vec3::splat(mesh.scale),
-                    Quat::from_array(mesh.rotation),
-                    Vec3::from_array(mesh.translation),
-                );
-                for ((position, indices), weights) in
-                    mesh.positions.iter().zip(&skin.vertex_bone_indices).zip(&skin.vertex_bone_weights)
-                {
-                    let position = Vec3::from_array(*position);
-                    let (mut skinned, mut total) = (Vec3::ZERO, 0.0_f32);
-                    for (&bone, &weight) in indices.iter().zip(weights).filter(|(_, weight)| **weight > 0.0) {
-                        skinned += palette[bone as usize].transform_point3(position) * weight;
-                        total += weight;
-                    }
-                    if total > 0.0 {
-                        worst = worst.max((skinned / total).distance(rigid.transform_point3(position)));
-                    }
-                }
+                let palette: Vec<Option<Mat4>> = palette.into_iter().map(Some).collect();
+                worst = worst.max(worst_from_rigid(mesh, &palette).expect("every bone has a matrix"));
             }
             Some(Sweep::Bound(worst))
         }
@@ -112,6 +153,17 @@ impl Row {
     }
 }
 
+/// Every cell of the load order: interiors, exteriors and the persistent cells, with a label.
+fn all_cells(cells: &byroredux_plugin::esm::cell::EsmCellIndex) -> Vec<(String, &CellData)> {
+    let mut all: Vec<(String, &CellData)> = cells.cells.iter().map(|(key, cell)| (key.clone(), cell)).collect();
+    for (world, grid) in &cells.exterior_cells {
+        all.extend(grid.iter().map(|((x, y), cell)| (format!("{world} {x},{y}"), cell)));
+    }
+    all.extend(cells.worldspace_persistent_cells.iter().map(|(world, cell)| (format!("{world} (persistent)"), cell)));
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all
+}
+
 /// Walk every cell of the load order and count each model it places, through the same PKIN / SCOL
 /// expansion the cell spawn uses. A reference listed by two cells counts once.
 fn placed_models(
@@ -120,17 +172,10 @@ fn placed_models(
     meshes: &TextureProvider,
 ) -> BTreeMap<String, Placed> {
     let cells = &index.cells;
-    let mut all: Vec<(String, &CellData)> = cells.cells.iter().map(|(key, cell)| (key.clone(), cell)).collect();
-    for (world, grid) in &cells.exterior_cells {
-        all.extend(grid.iter().map(|((x, y), cell)| (format!("{world} {x},{y}"), cell)));
-    }
-    all.extend(cells.worldspace_persistent_cells.iter().map(|(world, cell)| (format!("{world} (persistent)"), cell)));
-    all.sort_by(|a, b| a.0.cmp(&b.0));
-
     let mut cm_missing: HashMap<u32, bool> = HashMap::new();
     let mut seen_refs: HashSet<u32> = HashSet::new();
     let mut models: BTreeMap<String, Placed> = BTreeMap::new();
-    for (cell_name, cell) in all {
+    for (cell_name, cell) in all_cells(cells) {
         for placed in &cell.references {
             if placed.form_id != 0 && !seen_refs.insert(placed.form_id) {
                 continue;
@@ -194,38 +239,8 @@ fn node_world(nodes: &[ImportedNode], index: usize) -> Mat4 {
 /// placed rigidly. `None` when a weighted bone has no node.
 fn rest_vs_bind(meshes: &[ImportedMesh], nodes: &[ImportedNode]) -> Option<f32> {
     let mut worst = 0.0_f32;
-    for mesh in meshes {
-        let Some(skin) = &mesh.skin else { continue };
-        let palette: Vec<Option<Mat4>> = skin
-            .bones
-            .iter()
-            .map(|bone| {
-                node_named(nodes, &bone.name)
-                    .map(|node| node_world(nodes, node) * Mat4::from_cols_array_2d(&bone.bind_inverse))
-            })
-            .collect();
-        let rigid = Mat4::from_scale_rotation_translation(
-            Vec3::splat(mesh.scale),
-            Quat::from_array(mesh.rotation),
-            Vec3::from_array(mesh.translation),
-        );
-        for ((position, indices), weights) in
-            mesh.positions.iter().zip(&skin.vertex_bone_indices).zip(&skin.vertex_bone_weights)
-        {
-            let position = Vec3::from_array(*position);
-            let (mut skinned, mut total) = (Vec3::ZERO, 0.0_f32);
-            for (&bone, &weight) in indices.iter().zip(weights) {
-                if weight <= 0.0 {
-                    continue;
-                }
-                let matrix = (*palette.get(bone as usize)?)?;
-                skinned += matrix.transform_point3(position) * weight;
-                total += weight;
-            }
-            if total > 0.0 {
-                worst = worst.max((skinned / total).distance(rigid.transform_point3(position)));
-            }
-        }
+    for mesh in meshes.iter().filter(|mesh| mesh.skin.is_some()) {
+        worst = worst.max(worst_from_rigid(mesh, &node_palette(mesh, nodes))?);
     }
     Some(worst)
 }
@@ -480,4 +495,83 @@ fn fallout_4_census() {
 #[ignore = "needs the Starfield install"]
 fn starfield_census() {
     census("Starfield", test_paths::starfield_data_dir(), &["Starfield.esm"]);
+}
+
+/// #7740 — what the source engine draws at rest where the node pose differs from the bind pose, on
+/// the Skyrim reference banner. The game waves it by moving its bone nodes, so it draws through the
+/// node pose, and `Banner1_Root`'s turn is in it because no channel keys that node. That pose hangs;
+/// the bind pose sticks out with no wind, and the placements carry no tilt that would undo it.
+#[test]
+#[ignore = "needs the Skyrim SE install"]
+fn skyrim_se_red_banner_hangs_only_through_its_node_pose() {
+    const MODEL: &str = "clutter\\banners\\genericbannerred01.nif";
+    let data = test_paths::skyrim_se_data_dir();
+    let plugin = data.join("Skyrim.esm");
+    if !plugin.is_file() {
+        test_paths::require_or_skip("Skyrim SE");
+        return;
+    }
+    let args: Vec<String> = ["Skyrim - Meshes0.bsa", "Skyrim - Meshes1.bsa"]
+        .iter()
+        .flat_map(|name| ["--bsa".to_owned(), data.join(name).to_string_lossy().into_owned()])
+        .collect();
+    let meshes = crate::asset_provider::build_texture_provider(&args);
+    let mut scene = byroredux_nif::parse_nif(&meshes.extract_mesh(MODEL).expect("the banner")).expect("parse");
+    prepare_placed_model_scene(&mut scene, true, MODEL);
+    let mut pool = StringPool::new();
+    let (flat, _) = byroredux_nif::import::import_nif_with_collision_and_resolver(&scene, &mut pool, Some(&meshes));
+    let clip = byroredux_nif::anim::import_kf(&scene).pop().expect("the idle sequence");
+    assert_eq!(&*clip.name, "SpecialIdle");
+    assert!(!clip.channels.contains_key("Banner1_Root"), "the turned root is never keyed");
+    let mesh = flat.iter().find(|mesh| mesh.skin.is_some()).expect("a skinned cloth");
+
+    // Degrees off straight down of the line from the placement origin to the cloth's lowest sixth.
+    let off_vertical = |points: &[Vec3]| {
+        let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p.y), high.max(p.y)));
+        let tail: Vec<Vec3> = points.iter().copied().filter(|p| p.y <= low + (high - low) / 6.0).collect();
+        let centre = tail.iter().copied().sum::<Vec3>() / tail.len() as f32;
+        centre.x.hypot(centre.z).atan2(-centre.y).to_degrees()
+    };
+    let rigid: Vec<Vec3> = rigid_positions(mesh).collect();
+    assert!(off_vertical(&rigid) > 20.0, "bind pose: {}", off_vertical(&rigid));
+
+    // The rest pose, then the sequence at 30 Hz, each channel at its nearest key.
+    let frames = (clip.duration * 30.0) as usize;
+    for frame in std::iter::once(None).chain((0..=frames).map(|frame| Some(frame as f32 / 30.0))) {
+        let mut nodes = byroredux_nif::import::import_nif_scene(&scene, &mut pool).nodes;
+        if let Some(time) = frame {
+            for node in &mut nodes {
+                let Some(channel) = node.name.as_ref().and_then(|name| clip.channels.get(name)) else { continue };
+                let near = |a: f32, b: f32| (a - time).abs().total_cmp(&(b - time).abs());
+                if let Some(key) = channel.translation_keys.iter().min_by(|a, b| near(a.time, b.time)) {
+                    node.translation = key.value.to_array();
+                }
+                if let Some(key) = channel.rotation_keys.iter().min_by(|a, b| near(a.time, b.time)) {
+                    node.rotation = key.value.to_array();
+                }
+            }
+        }
+        let skinned = skinned_positions(mesh, &node_palette(mesh, &nodes)).expect("every bone has a node");
+        let skinned: Vec<Vec3> = skinned.into_iter().flatten().collect();
+        assert!(off_vertical(&skinned) < 10.0, "frame {frame:?}: {}", off_vertical(&skinned));
+    }
+
+    // A level designer would have had to tilt the placements by that turn to hang the bind pose.
+    // `Skyrim.esm` alone: it holds most of the census's placements.
+    let (index, _) = super::parse_record_indexes_in_load_order(&[plugin.to_str().expect("utf-8")]).expect("parse");
+    let (mut placed, mut upright) = (0usize, 0usize);
+    let mut seen = HashSet::new();
+    for (_, cell) in all_cells(&index.cells) {
+        for reference in &cell.references {
+            let Some(base) = index.cells.statics.get(&reference.base_form_id) else { continue };
+            if !base.model_path.to_ascii_lowercase().ends_with("genericbannerred01.nif") || !seen.insert(reference.form_id) {
+                continue;
+            }
+            placed += 1;
+            let level = |radians: f32| (radians.sin().abs() < 0.01) && radians.cos() > 0.0;
+            upright += usize::from(level(reference.rotation[0]) && level(reference.rotation[1]));
+        }
+    }
+    println!("{upright} of {placed} placements carry no pitch or roll");
+    assert!(placed > 300 && upright * 10 > placed * 9, "{upright} of {placed}");
 }
