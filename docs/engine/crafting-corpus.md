@@ -448,7 +448,7 @@ no extender binary, LMC-NG-001; a mod that calls it is reported against the
 
 | Title | Entry point | Author-facing behavior and source | Hosted? | Proposed disposition |
 |---|---|---|---|---|
-| FNV | `ShowRecipeMenu <category>` (alias `Craft`) | Opens the recipe menu from an actor or activator ([GECK](https://geckwiki.com/index.php?title=ShowRecipeMenu)) | **Partly.** `obscript_more/actions.rs:217-224` queues the request (menu code 1077); `systems/script_requests.rs:403` only logs it, so no recipe page opens | Unsupported until Phase 1 wires the category (CRFT-GATE-001) |
+| FNV | `ShowRecipeMenu <category>` (alias `Craft`) | Opens the recipe menu from an actor or activator ([GECK](https://geckwiki.com/index.php?title=ShowRecipeMenu)) | **Hosted.** The request opens the category page at the script's owner (`obscript_more/actions.rs`, `systems/script_requests.rs`) | Supported (CRFT-GATE-001) |
 | FNV | Lutana recipe functions (22, e.g. `GetFormRecipes`, `AddRecipeInputForm`, `SetRecipeRequiredSkillLevel`) | Read and edit `RCPE` data at runtime ([GECK wiki](https://geckwiki.com/index.php?title=GetFormRecipes), origin `LU`) | No; no row in the extender catalog | Extender |
 | FNV | JIP `GetRecipeMenuCategory`, `GetRecipeMenuSelection` | Read the open recipe menu's category and highlighted recipe ([GECK wiki](https://geckwiki.com/index.php?title=GetRecipeMenuCategory), origin `JIP`) | No; no row in the extender catalog | Extender |
 | FO3 | Workbench `OnActivate` / `GameMode` script: `ShowMessage`, `GetButtonPressed`, `GetHasNote`, `GetItemCount`, `RemoveItem`, `AddItemHealthPercent`, `ModPCMiscStat`, `PlaySound`, `AddAchievement` ([corpus §4](#4-fallout-3-the-workbench-is-a-script)) | The vanilla workbench; every command is GECK1 ([GECK](https://geckwiki.com/index.php?title=AddItemHealthPercent)) | **Hosted.** `ShowMessage`: `obscript_effects/presentation.rs:175`; `GetButtonPressed`: `messages.rs`; notes: `obscript_state.rs`; `RemoveItem` / `AddItem`: `fragment/effects/inventory.rs`; `AddItemHealthPercent`: `obscript_more/actions.rs:166` (argument ×100, a fraction as the GECK says); `ModPCMiscStat`: `challenges.rs`; `PlaySound`: `obscript_actions.rs`; `AddAchievement`: `registration.rs` | Supported through the VM; the transaction takes it over in Phase 2 (CRFT-DATA-007) |
@@ -462,7 +462,10 @@ no extender binary, LMC-NG-001; a mod that calls it is reported against the
 Notes. The recipe, bench and stat commands a mod script uses are the ObScript
 VM's (M47.3); this table lists only the ones that reach crafting. A function
 that no row in the extender catalog covers is reported "extender" until the
-catalog gains the row (LMC-SCR-004); that is a Phase 1 choice, not made here.
+catalog gains the row (LMC-SCR-004). Phase 1 added no rows: preflight's
+crafting section (`byroredux/src/crafting/report.rs`) lists these entry points
+with their disposition (D1 works, D4 needs a port, D5 unsupported) for the
+profile's title, whether or not a mod calls them.
 
 ## 10. Reproduce
 

@@ -129,6 +129,7 @@ fn unrelated_plugin(dir: &Path) -> PathBuf {
 struct Order {
     _dir: tempfile::TempDir,
     index: EsmIndex,
+    order: crate::cell_loader::load_order::LoadOrder,
     /// The mod's light slot, as a FormID prefix.
     own: u32,
 }
@@ -145,8 +146,8 @@ fn load(mod_first: bool) -> Order {
         paths.swap(1, 2);
     }
     let paths: Vec<&str> = paths.iter().map(|path| path.to_str().unwrap()).collect();
-    let (index, _) = parse_record_indexes_in_load_order(&paths).unwrap();
-    Order { _dir: dir, index, own: 0xFE00_0000 }
+    let (index, order) = parse_record_indexes_in_load_order(&paths).unwrap();
+    Order { _dir: dir, index, order, own: 0xFE00_0000 }
 }
 
 /// The rack's list as `(recipe, output count, needed of each ingredient)`.
@@ -196,6 +197,20 @@ fn a_mod_station_works_and_a_deleted_one_is_gone() {
     let recipes: Vec<u32> = recipes_at(&world, station).iter().map(|recipe| recipe.form_id).collect();
     assert_eq!(recipes, vec![order.own | OWN_IMPROVE]);
     assert!(world.resource::<CraftingBook>().workbench(&world, Station::at(station)).improves);
+}
+
+/// Preflight names each recipe's winning plugin, and a deleted recipe is no recipe (CRFT-DATA-003).
+#[test]
+fn preflight_attributes_each_recipe_to_the_winning_plugin() {
+    use crate::crafting::report::recipe_entries;
+    let order = load(true);
+    let entries = recipe_entries(&order.index, |form| crate::commands::plugins::winning_plugin(&order.order, form));
+    let winners: Vec<(u32, String)> = entries.iter().map(|entry| (entry.form_id, entry.plugin.to_ascii_lowercase())).collect();
+    let at = |form: u32| winners.iter().find(|row| row.0 == form).map(|row| row.1.as_str());
+    assert_eq!(at(STRIPS_RECIPE), Some("byrocraftingfixture.esp"), "{winners:?}");
+    assert_eq!(at(order.own | ADDED), Some("byrocraftingfixture.esp"));
+    assert_eq!(at(OLD_RECIPE), Some("base.esm"));
+    assert_eq!(at(BOOTS_RECIPE), None, "deleted");
 }
 
 /// Writes the live gate's mod over the installed `Skyrim.esm` into `BYRO_CRAFT_FIXTURE_DIR`: leather strips

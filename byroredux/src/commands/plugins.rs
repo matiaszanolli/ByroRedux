@@ -168,6 +168,14 @@ impl ConsoleCommand for PluginConflictsCommand {
 /// `--plugin-report [formid] [fields]`: the two commands' answers for the session's plugin set, printed without a
 /// window or a World (the boot activation has already rewritten the `--master` list), then the process exits.
 pub(crate) fn run_report(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()> {
+    report_load_order(plugin_paths, args).map(|_| ())
+}
+
+/// [`run_report`], handing back the load order it read, so `--preflight` reports from the same parse.
+pub(crate) fn report_load_order(
+    plugin_paths: &[String],
+    args: &[String],
+) -> anyhow::Result<(byroredux_plugin::esm::records::EsmIndex, LoadOrder)> {
     let refs: Vec<&str> = plugin_paths.iter().map(String::as_str).collect();
     let (index, order) = crate::cell_loader::parse_record_indexes_in_load_order(&refs)?;
     if let Some(report) = crate::plugin_activation::activation_report() {
@@ -188,7 +196,17 @@ pub(crate) fn run_report(plugin_paths: &[String], args: &[String]) -> anyhow::Re
         }
     };
     lines.iter().for_each(|line| println!("{line}"));
-    Ok(())
+    Ok((index, order))
+}
+
+/// The plugin whose record for `form_id` the merge kept: its merge owner, else the last plugin to write it, else
+/// the owner of its ID space.
+pub(crate) fn winning_plugin(order: &LoadOrder, form_id: u32) -> String {
+    ownership_record(order, form_id)
+        .map(|record| plugin_name(order, record.owner() as usize).to_owned())
+        .or_else(|| order.record_winner(form_id).map(str::to_owned))
+        .or_else(|| slot_owner(order, form_id).map(|position| plugin_name(order, position).to_owned()))
+        .unwrap_or_else(|| "?".to_owned())
 }
 
 fn type_label(record_type: Option<[u8; 4]>) -> String {

@@ -36,6 +36,7 @@
 //! Not modelled: the crafting animation, and Fallout 4's component-based `COBJ` (`FVPA`), a different recipe
 //! format that reads as no ingredients and so offers nothing.
 
+pub(crate) mod report;
 mod transaction;
 
 pub(crate) use transaction::{craft, CraftingSession};

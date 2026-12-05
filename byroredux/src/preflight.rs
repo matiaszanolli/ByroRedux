@@ -14,7 +14,8 @@
 //! mounted archives, and every ObScript SCPT record of its active plugins, are scanned for extender calls
 //! (LMC-SCR-005). Then the files beside the game's executable the catalog
 //! names (extender loaders, renderer injectors), every asset path two sources ship with the one that wins
-//! (LMC-AST-010), and a coverage summary per disposition. A file, INI key or script call the catalog has no entry for
+//! (LMC-AST-010), the profile's crafting recipes with their status ([`crate::crafting::report`]), and a coverage
+//! summary per disposition. A file, INI key or script call the catalog has no entry for
 //! is *unclassified*: §7.3 rule 2 fails on it until the catalog says what it is. A Papyrus static call counts as one
 //! when no adapter, catalog row, own script or script of the game or profile explains its provider (#7601), and the
 //! scan says what it cannot see (another plugin's ObScript commands, expression syntax with no command name). Nothing
@@ -288,7 +289,7 @@ fn walk(dir: &Path, skip: impl Fn(&Path) -> bool, incomplete: &mut Tally) -> Vec
 type Sources = Vec<(usize, Option<(String, usize)>)>;
 
 pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()> {
-    crate::commands::plugins::run_report(plugin_paths, &[])?;
+    let (index, order) = crate::commands::plugins::report_load_order(plugin_paths, &[])?;
     let report = crate::plugin_activation::activation_report()
         .context("--preflight needs a plugin profile: --game <key>, --esm <plugin> or --boot <request>")?;
     let base = PathBuf::from(report.order.first().context("--preflight: the profile has no plugin")?);
@@ -337,10 +338,19 @@ pub(crate) fn run(plugin_paths: &[String], args: &[String]) -> anyhow::Result<()
     let game_dir = scan_game_dir(&report.roots, game, catalog);
     let conflicts = conflict_lines(&sources, &report.roots);
 
+    let recipes = crate::crafting::report::recipe_entries(&index, |form_id| {
+        crate::commands::plugins::winning_plugin(&order, form_id)
+    });
     let lines = report_lines(game, catalog, &scans, &game_dir, &conflicts);
-    lines.iter().for_each(|line| println!("{line}"));
+    // The crafting section stands before the closing verdict, which stays the last line.
+    let (verdict, body) = lines.split_last().context("--preflight: an empty report")?;
+    body.iter()
+        .chain(&crate::crafting::report::report_lines(game, &recipes))
+        .chain(std::iter::once(verdict))
+        .for_each(|line| println!("{line}"));
     if let Some(path) = parse_string_arg(args, JSON_FLAG) {
-        let json = report_json(game, catalog, &scans, &game_dir, &conflicts);
+        let mut json = report_json(game, catalog, &scans, &game_dir, &conflicts);
+        json["crafting"] = crate::crafting::report::report_json(game, &recipes);
         std::fs::write(&path, serde_json::to_string_pretty(&json)?).with_context(|| format!("{JSON_FLAG} {path}"))?;
         println!("preflight: wrote {path}");
     }
