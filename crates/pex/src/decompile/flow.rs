@@ -213,13 +213,10 @@ impl<'a> FnCx<'a> {
     /// merge. `v = a || f()` is compiled as `cast v a; jmpt v L; ...;
     /// cast v t`: the result is built in `v` itself.
     pub(super) fn merge_ahead(&self, ip: usize, lc: &str) -> bool {
-        let all = self.ins;
-        matches!(all[ip].op, OpCode::Cast | OpCode::Assign)
-            && self.merge_target(ip + 1, self.n, lc).is_some_and(|tgt| {
+        self.merge_target(ip + 1, self.n, lc).is_some_and(|tgt| {
                 // Other jumps into the join point make it an `if`, not a merge.
                 let end = self.region_end(ip + 1, tgt);
                 self.incoming[tgt] == 1 + (tgt - end) as u32
-                    && matches!(all[end - 1].op, OpCode::Cast | OpCode::Assign)
             })
     }
 
