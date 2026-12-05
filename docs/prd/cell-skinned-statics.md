@@ -1,12 +1,16 @@
 # Cell-Placed Skinned Statics — Product Requirements
 
-**Status**: APPROVED (2026-12-05). Revision 4 folds in the Phase 0 census:
+**Status**: ACTIVE (2026-12-05). Revision 5 files the open verify items and the phase
+issues. Revision 4 folds in the Phase 0 census:
 Q5 is met and Starfield drops out of scope. Revision 3 records the owner's approval:
 Q1–Q6 decided as recommended. Revision 2 folds in review round 1 on the
 first draft, which was written from #7536 at the owner's request for a PRD
 before implementation. Statements about how an original engine or format behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
+
+**Tracking**: #7536 (parent). Phases: #7741 (1), #7742 (2). Phase 0 ran under
+#7536; its open verify items are #7737–#7740.
 
 **Scope**: cell-placed references whose model carries skinned geometry. The
 promise is that such a placement deforms when the engine moves its bones,
@@ -47,10 +51,11 @@ file. The engine reads that skin on every load path, but only the loose-NIF
 and NPC path turns it into a `SkinnedMesh`. The cell loader spawns the mesh
 rigid, so whatever moves its bones in the source content is lost and the mesh
 holds its bind pose (#7536; history in #2440). Which vanilla content this is,
-and what moves its bones in each game, has never been counted: the content
-named in [NIFAL § Skinning](../engine/nifal.md) (Skyrim and Fallout 4 banners,
-chains, hanging statics) is the repository's own claim. It is **Phase 0:
-verify** by the census (§3, Q-list in §10).
+and what moves its bones in each game, had not been counted when this was
+written: the content named in [NIFAL § Skinning](../engine/nifal.md) (Skyrim and
+Fallout 4 banners, chains, hanging statics) was the repository's own claim.
+Phase 0's census counts it
+([findings](../engine/cell-skinned-census.md#4-findings-against-the-prds-premises)).
 
 The owner chose on 2026-12-01 to write this PRD before any implementation
 work, because the fix changes the shape of the cell spawn (§3) and its
@@ -249,10 +254,10 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
 
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
-| 1 | **Phase 0: verify** whether the source engine skins an undriven placement at all | Rigid (CSS-BIND-004, Q1) | — | None at rest: an undriven skin draws its bind pose either way (CSS-REST-001) |
-| 2 | **Phase 0: verify** how the source engine moves the bones of a model carrying `BSClothExtraData` (FO4 / FO76 cloth data per nif.xml) or Havok bodies on bone nodes | Rigid (CSS-NG-001, Q4) | — | Cloth hangs still. Counted by the census, so the gap is visible (CSS-CEN-004) |
+| 1 | **Phase 0: verify** whether the source engine skins an undriven placement at all (#7739) | Rigid (CSS-BIND-004, Q1) | — | None at rest: an undriven skin draws its bind pose either way (CSS-REST-001) |
+| 2 | **Phase 0: verify** how the source engine moves the bones of a model carrying `BSClothExtraData` (FO4 / FO76 cloth data per nif.xml) or Havok bodies on bone nodes (#7738, #7737) | Rigid (CSS-NG-001, Q4) | — | Cloth hangs still. Counted by the census, so the gap is visible (CSS-CEN-004) |
 | 3 | — | The whole placement falls back when any bone fails to resolve (CSS-FALL-001, Q3) | — | A placement with one bad bone stays rigid; reported (CSS-FALL-002) |
-| 4 | **Phase 0: verify** what the source engine draws at rest for a model whose node rest pose differs from its bind pose | Q6's answer (CSS-REST-001) | — | Where the two differ, binding changes the pose at rest; the census counts those models before Q6 is answered |
+| 4 | **Phase 0: verify** what the source engine draws at rest for a model whose node rest pose differs from its bind pose (#7740) | Q6's answer (CSS-REST-001) | — | Where the two differ, binding changes the pose at rest; the census counts those models before Q6 is answered |
 | 5 | — | Bound placements take skin slots from the shared pool | — | Dense cells could spill skinned actors into bind pose; the pool and its spill counter are BPP's ([Bone-Palette Packing](bone-palette-packing.md)); §8 measures the slots this feature adds |
 
 ---
@@ -270,7 +275,7 @@ since `ImportedSkin` is already game-agnostic at the NIFAL boundary.
 | Oblivion | yes | Cells load; `NiSkinInstance` is imported. In if the census finds in-scope placements |
 | Fallout 3 | yes | As Oblivion |
 | Fallout: New Vegas | yes | As Oblivion |
-| Skyrim (LE / SE / AE) | yes | As Oblivion; the content NIFAL names is Skyrim's and Fallout 4's (**Phase 0: verify**) |
+| Skyrim (LE / SE / AE) | yes | As Oblivion; the census finds in-scope placements in Skyrim SE and Fallout 4 |
 | Fallout 4 | yes | As Skyrim; `BSSkin::Instance` is imported |
 | Fallout 76 | n/a | No cell loads ([ROADMAP compatibility matrix](../../ROADMAP.md#compatibility-matrix): "out of M48: no cell loads") |
 | Starfield | no | The [census](../engine/cell-skinned-census.md#1-result) finds no sequence- or graph-driven placement (Q5) |
@@ -475,3 +480,4 @@ graph-driven reference placement, and the added skin slots are published per
 | 2 | 2026-12-01 | Review round 1 folded in: BSClothExtraData cited to nif.xml (FO4/FO76 cloth, solver verify), §6 row 3 claim dropped, rest-vs-bind deviation (census column, CSS-REST-001 condition, Q6), ancestor controllers in the driver rule, plays-from-spawn column, CSS-G-002 measurability, acceptance coverage for ANIM-003/NODE-002/-003/BIND-003/-005, NODE-004 rotation unit, FALL-002 per-model logging, §8 baseline and ROADMAP row, milestone dependencies, census file named | claude: revise |
 | 3 | 2026-12-05 | PROPOSED → APPROVED: Q1–Q6 decided as recommended; Phase 0's text no longer waits on those answers | owner: approved |
 | 4 | 2026-12-05 | Phase 0 census folded in: §3's class counts and site table move to the census, Starfield out of scope (Q5), BSClothExtraData found in Starfield | — |
+| 5 | 2026-12-05 | APPROVED → ACTIVE: phase issues and the four open verify items filed; §1 and §7.1 premises answered by the census | — |

@@ -87,10 +87,10 @@ pose is mid-wave. Under Q6 these models change at rest when bound.
 |---|---|
 | Sequence-driven | NIF sequences are played by name on the reference: `PlayGroup` (TES4 CS / GECK wiki, *PlayGroup*) and `PlayGamebryoAnimation`, "a legacy nif file based animation" (CK wiki, *PlayGamebryoAnimation - ObjectReference*). Some movable statics play one continuous animation (GECK wiki, *Movable Static*) |
 | Graph-driven | `PlayAnimation` sends a named event to the object's animation graph (CK wiki, *PlayAnimation - ObjectReference*) |
-| Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open:** how bodies and constraints drive a skinned mesh's bones is not documented there; an original-game capture of a hanging reference would settle it |
-| Physics-driven, `BSClothExtraData` | **Open:** the solver is undocumented and the payload opaque; no source available here |
-| Undriven skin (§6 row 1) | **Open:** whether the source engine skins it at all; draws the bind pose either way |
-| Rest differs from bind (§6 row 4) | **Open:** what the source engine draws at rest; an original-game screenshot of the Skyrim reference banner with its animation stopped would settle it |
+| Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): how bodies and constraints drive a skinned mesh's bones is not documented there; an original-game capture of a hanging reference would settle it |
+| Physics-driven, `BSClothExtraData` | **Open** (#7738): the solver is undocumented and the payload opaque; no source available here |
+| Undriven skin (§6 row 1) | **Open** (#7739): whether the source engine skins it at all; draws the bind pose either way |
+| Rest differs from bind (§6 row 4) | **Open** (#7740): what the source engine draws at rest; an original-game screenshot of the Skyrim reference banner with its animation stopped would settle it |
 
 ## 6. Sites the feature touches
 
