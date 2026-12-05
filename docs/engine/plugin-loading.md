@@ -189,8 +189,8 @@ What the engine does today with a legacy plugin set (`--master …` `--esm`), th
 
 Not built yet in Phase 1: the mod profile beyond argv (discovery and the import that writes roots, LMC-ID-006; manifest
 identities for roots), the official/user boundary
-(LMC-REC-008), partial forms overlaid on the record they override and then the `merge` policy for locations and quests
-(LMC-REC-003), lifting the regular-plugin ceiling (LMC-ID-004: a global FormID's top byte is its plugin's slot, so
+(LMC-REC-008), the `merge` policy for locations and quests (LMC-REC-003; their partial forms are already overlaid,
+above), lifting the regular-plugin ceiling (LMC-ID-004: a global FormID's top byte is its plugin's slot, so
 regular slots end at `0xFB`) and the virtual legacy index that follows from it (LMC-ID-005).
 
 ## Overview
