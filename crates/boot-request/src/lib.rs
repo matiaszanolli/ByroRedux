@@ -39,7 +39,12 @@ pub use args::Expansion;
 pub const CONTRACT_VERSION: u32 = 1;
 
 /// Default location of the request file, relative to the user's config dir.
+/// It holds the user's imported mod profile, so the launcher only reads it.
 pub const DEFAULT_FILE_NAME: &str = "boot.toml";
+
+/// The request the launcher writes for one Play click, beside
+/// [`DEFAULT_FILE_NAME`] and apart from it (#7746).
+pub const LAUNCHER_FILE_NAME: &str = "launcher-boot.toml";
 
 /// Everything the launcher decided, in one file.
 ///
@@ -265,6 +270,22 @@ impl BootRequest {
     /// re-resolved through the profile registry. See [`GameSpec`].
     pub fn is_self_contained(&self) -> bool {
         !self.game.data_dir.trim().is_empty()
+    }
+
+    /// What this request names when it is not the install given, `None` when it
+    /// is, or when it cannot be told apart: a self-contained request is
+    /// compared by its Data directory, a profile request by `game_key` (with no
+    /// key, a profile request is taken to match). A mod profile may only be
+    /// combined with a request or session for its own install (#7597).
+    pub fn other_install(&self, game_key: Option<&str>, data_dir: &Path) -> Option<String> {
+        if self.is_self_contained() {
+            let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            let theirs = Path::new(self.game.data_dir.trim());
+            return (canonical(theirs) != canonical(data_dir)).then(|| format!("the install at {}", theirs.display()));
+        }
+        let key = game_key?.trim();
+        let theirs = self.game.profile.trim();
+        (!theirs.eq_ignore_ascii_case(key)).then(|| format!("profile '{theirs}'"))
     }
 
     /// Settings-registry path, if the request names one.

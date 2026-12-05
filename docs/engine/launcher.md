@@ -153,7 +153,7 @@ New crate `crates/boot-request/`, depended on by both `byro-launcher` and
 `byroredux`, so the two cannot drift. Serde-derived, TOML on disk.
 
 ```toml
-# boot.toml — written by the launcher, read via `--boot <path>`.
+# The request shape, read via `--boot <path>`.
 # Every path is absolute: nothing in the engine expands `~`.
 version = 1
 
@@ -185,6 +185,11 @@ roots = ["/mo2/mods/YUP", "/mo2/mods/WMX"]           # mod roots, lowest priorit
 imported_from = "/mo2/profiles/Default"              # display only
 ```
 
+Two files beside `profiles.toml` hold a request (#7746). `boot.toml` is the
+player's: `--import-load-order --write` puts `[mods]` there. The launcher only
+reads it, and writes each Play click to `launcher-boot.toml`, which takes
+`boot.toml`'s `[mods]` and `[settings]` when both name the same install.
+
 ### 2.3 Engine side
 
 One new flag, `--boot <path>`, handled in
@@ -211,7 +216,7 @@ Explicit argv always wins over `--boot`, so a developer can override one field
 of a launcher-written request without editing TOML:
 
 ```
-cargo run -- --boot ~/.byroredux/boot.toml --cell WhiterunBanneredMare
+cargo run -- --boot ~/.byroredux/launcher-boot.toml --cell WhiterunBanneredMare
 ```
 
 This mirrors the precedence `expand_game_profile_args` already implements

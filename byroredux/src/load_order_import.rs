@@ -16,7 +16,8 @@
 //! one that can load last. The command prints the active plugins in load order with
 //! the root each comes from, the mod roots lowest priority first, and one note per entry it could not resolve.
 //! `--write <path>` stores the profile in the launcher's boot request (its `[mods]` table; the rest of an existing
-//! request is kept), which `--boot <path>` expands into `--master` / `--esm` / `--mod-root` like any profile.
+//! request is kept), which `--boot <path>` expands into `--master` / `--esm` / `--mod-root` like any profile. The
+//! launcher reads `boot.toml` for that game's `[mods]` and writes its own `launcher-boot.toml` (#7746).
 
 use std::path::{Path, PathBuf};
 
@@ -107,7 +108,7 @@ fn write_request(
     let mut request = if path.exists() {
         let existing = BootRequest::load(path)
             .with_context(|| format!("{WRITE_FLAG} {}: read the existing request", path.display()))?;
-        if let Some(other) = other_install(&existing, game_key, data_dir) {
+        if let Some(other) = existing.other_install(game_key, data_dir) {
             anyhow::bail!(
                 "{WRITE_FLAG} {}: the existing boot request is for {other}, not the game this import ran for; writing \
                  would keep its [game] and [action] beside this profile. Write to another path, or delete the file",
@@ -123,20 +124,6 @@ fn write_request(
     request.mods = mods_spec(imported, sources);
     request.save(path).with_context(|| format!("{WRITE_FLAG} {}", path.display()))?;
     Ok(())
-}
-
-/// What `request` names when it is not the install this import ran for, `None` when it is, or when it cannot be told
-/// apart: a self-contained request is compared by its Data directory, a profile request by its `--game` key (an import
-/// run without `--game` has none, and then a profile request is kept).
-fn other_install(request: &BootRequest, game_key: Option<&str>, data_dir: &Path) -> Option<String> {
-    if request.is_self_contained() {
-        let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let theirs = Path::new(request.game.data_dir.trim());
-        return (canonical(theirs) != canonical(data_dir)).then(|| format!("the install at {}", theirs.display()));
-    }
-    let key = game_key?.trim();
-    let theirs = request.game.profile.trim();
-    (!theirs.eq_ignore_ascii_case(key)).then(|| format!("profile '{theirs}'"))
 }
 
 fn mods_spec(imported: &ImportedProfile, sources: &[String]) -> ModsSpec {

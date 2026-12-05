@@ -74,17 +74,24 @@ impl LauncherApp {
             return;
         };
         self.state.revalidate(index);
-        let Some(request) = self.state.boot_request(index, action) else {
-            self.state.selected = Some(index);
-            self.screen = Screen::Details;
-            self.status = "Check the game files before launching.".to_owned();
-            return;
+        let request = match self.state.boot_request(index, action) {
+            Ok(Some(request)) => request,
+            Ok(None) => {
+                self.state.selected = Some(index);
+                self.screen = Screen::Details;
+                self.status = "Check the game files before launching.".to_owned();
+                return;
+            }
+            Err(error) => {
+                self.status = error;
+                return;
+            }
         };
         if let Err(error) = self.state.remember(index) {
             self.status = error;
             return;
         }
-        let path = self.boot_request_path();
+        let path = self.state.config_path(byroredux_boot_request::LAUNCHER_FILE_NAME);
         if let Err(error) = request.save(&path) {
             self.status = format!("Could not write {}: {error}", path.display());
             return;
@@ -97,14 +104,6 @@ impl LauncherApp {
             }
             Err(error) => self.status = format!("Could not start the engine: {error}"),
         }
-    }
-
-    fn boot_request_path(&self) -> PathBuf {
-        self.state
-            .profiles_path
-            .parent()
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .join(byroredux_boot_request::DEFAULT_FILE_NAME)
     }
 
     /// Drain the running engine's status once per frame.

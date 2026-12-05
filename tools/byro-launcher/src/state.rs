@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use byroredux_boot_request::{Action, BootRequest};
+use byroredux_boot_request::{Action, BootRequest, BootRequestError, DEFAULT_FILE_NAME};
 use byroredux_core::ecs::{GameProfileEntry, GameProfileRegistry};
 use byroredux_game_detect as detect;
 use byroredux_game_detect::validate::{Severity, ValidationReport};
@@ -181,15 +181,36 @@ impl LauncherState {
         }
     }
 
-    /// Compose the request for a Play click.
+    /// A launcher file's path: beside the profiles file.
+    pub fn config_path(&self, name: &str) -> PathBuf {
+        self.profiles_path.parent().unwrap_or_else(|| Path::new(".")).join(name)
+    }
+
+    /// Compose the request for a Play click, `None` when the entry cannot launch.
     ///
     /// The engine's profile expander reads the remembered path from `[roots]`
-    /// and resolves the ESM and archives.
-    pub fn boot_request(&self, index: usize, action: Action) -> Option<BootRequest> {
-        let entry = self.entries.get(index)?;
-        entry
-            .is_launchable()
-            .then(|| BootRequest::for_profile(entry.candidate.profile.clone()).with_action(action))
+    /// and resolves the ESM and archives. When `boot.toml` names this install,
+    /// its imported `[mods]` and `[settings]` go with the request (#7746). That
+    /// file is only read, so another game's Play leaves it as it was. One that
+    /// exists and cannot be read is an error: launching without it would drop
+    /// the player's mods unannounced.
+    pub fn boot_request(&self, index: usize, action: Action) -> Result<Option<BootRequest>, String> {
+        let Some(entry) = self.entries.get(index).filter(|entry| entry.is_launchable()) else {
+            return Ok(None);
+        };
+        let mut request = BootRequest::for_profile(entry.candidate.profile.clone()).with_action(action);
+        let stored_path = self.config_path(DEFAULT_FILE_NAME);
+        match BootRequest::load(&stored_path) {
+            Ok(stored) => {
+                if stored.other_install(Some(&entry.candidate.profile), &entry.candidate.data_dir).is_none() {
+                    request.mods = stored.mods;
+                    request.settings = stored.settings;
+                }
+            }
+            Err(BootRequestError::Read { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Could not read {}: {error}", stored_path.display())),
+        }
+        Ok(Some(request))
     }
 
     /// Persist the selected path so the engine resolves the same install.
@@ -273,6 +294,7 @@ fn data_folders(folder: &Path) -> [PathBuf; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use byroredux_boot_request::LAUNCHER_FILE_NAME;
 
     fn registry() -> GameProfileRegistry {
         GameProfileRegistry::new(BTreeMap::from([
@@ -384,7 +406,7 @@ mod tests {
         let action = Action::Cell {
             edid: "GSDocMitchellHouse".into(),
         };
-        let request = state.boot_request(index, action.clone()).unwrap();
+        let request = state.boot_request(index, action.clone()).unwrap().unwrap();
         assert!(
             !request.is_self_contained(),
             "must defer to the profile expander"
@@ -394,7 +416,41 @@ mod tests {
 
         std::fs::remove_file(&esm).unwrap();
         state.revalidate(index);
-        assert!(state.boot_request(index, action).is_none());
+        assert!(state.boot_request(index, action).unwrap().is_none());
+    }
+
+    /// #7746 — Play carries the imported profile of its own install and never
+    /// writes the file that holds it.
+    #[test]
+    fn a_play_click_carries_the_imported_profile_and_leaves_its_file_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        write_esm(&dir.path().join("FalloutNV.esm"));
+        let mut state = test_state(dir.path().join("profiles.toml"));
+        let index = state.add_manual(dir.path()).unwrap();
+        let stored_path = state.config_path(DEFAULT_FILE_NAME);
+        assert_ne!(state.config_path(LAUNCHER_FILE_NAME), stored_path);
+
+        let mut stored = BootRequest::for_profile("fnv");
+        stored.mods.load_order = vec!["FalloutNV.esm".into(), "WMX.esp".into()];
+        stored.mods.roots = vec!["/mo2/mods/WMX".into()];
+        stored.settings.path = "/home/u/settings.toml".into();
+        stored.save(&stored_path).unwrap();
+        let before = std::fs::read(&stored_path).unwrap();
+        let request = state.boot_request(index, Action::NewGame).unwrap().unwrap();
+        assert_eq!(request.mods, stored.mods);
+        assert_eq!(request.settings, stored.settings);
+        assert_eq!(request.action, Some(Action::NewGame));
+        assert_eq!(std::fs::read(&stored_path).unwrap(), before);
+
+        // Another game's profile does not go with this one.
+        stored.game.profile = "skyrim_se".into();
+        stored.save(&stored_path).unwrap();
+        let request = state.boot_request(index, Action::NewGame).unwrap().unwrap();
+        assert!(request.mods.is_empty() && request.settings.is_empty());
+
+        std::fs::write(&stored_path, "not a request [").unwrap();
+        let error = state.boot_request(index, Action::NewGame).unwrap_err();
+        assert!(error.contains("boot.toml"), "{error}");
     }
 
     /// Browsing to a folder must not create a second card for a game already
