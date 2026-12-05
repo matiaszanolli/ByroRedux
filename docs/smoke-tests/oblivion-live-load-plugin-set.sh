@@ -5,7 +5,7 @@
 # archives); exits 77 without them. Artifacts remain in the printed folder.
 #
 # The engine's actor-value records take the lowest slot no record occupies, so the plugin set moves them:
-# Oblivion.esm alone -> Regular(2); with Knights.esp and DLCThievesDen.esp -> Regular(3). A live load keeps the
+# Oblivion.esm alone -> Regular(1); with Knights.esp and DLCThievesDen.esp -> Regular(3). A live load keeps the
 # running session's plugins (LMC Phase 7 slice 3, #6676) and reads the save's FormIDs as stable identities, the
 # engine's records as the engine's own, so loading across the two sets moves the saved values onto the session's
 # slot. What it checks, from the console:
@@ -139,13 +139,13 @@ state b1 'B edited' 45 80 100 155
 saved 1
 stop_engine
 
-# 2. Boot under A (engine slot 2), save its own state (slot 3), then live-load the B save across the move.
+# 2. Boot under A (engine slot 1), save its own state (slot 3), then live-load the B save across the move.
 launch a1 A
-[[ "$(slot_of "$LOG_DIR/a1.log")" == 2 ]] || fail 'set A should place the engine records at Regular(2)'
+[[ "$(slot_of "$LOG_DIR/a1.log")" == 1 ]] || fail 'set A should place the engine records at Regular(1)'
 state a1 'A baseline' 40 80 100 150
 saved 3
 live_load a1 1
-[[ "$(slot_of "$LOG_DIR/a1.log")" == 2 ]] || fail 'the live load moved the engine records off the session slot Regular(2)'
+[[ "$(slot_of "$LOG_DIR/a1.log")" == 1 ]] || fail 'the live load moved the engine records off the session slot Regular(1)'
 grep -Fq 'load order changed since the actor-value resources were built; rebuilding them' "$LOG_DIR/a1.log" \
     && fail 'the live load changed the load order, which keeps the session plugins (#6676)'
 state a1 'A<-B loaded' 45 80 100 155
@@ -193,7 +193,7 @@ grep -Fq "the save's cell 'NDPrioryoftheNineHouse' is in no loaded plugin; the p
     || fail 'the save made in the removed plugin'"'"'s cell did not place the player in the safe cell (LMC-SAV-002)'
 grep -Fq "save load: load complete: slot 5, cell 'ICTalosPlazaTheTiberSeptimHotel'" "$LOG_DIR/a3.log" \
     || fail 'the load did not complete in the Tiber Septim Hotel'
-[[ "$(slot_of "$LOG_DIR/a3.log")" == 2 ]] || fail 'the safe-cell load moved the engine records off Regular(2)'
+[[ "$(slot_of "$LOG_DIR/a3.log")" == 1 ]] || fail 'the safe-cell load moved the engine records off Regular(1)'
 state a3 'A<-priory loaded' "${priory[@]}"
 potion 'A<-priory loaded'
-printf 'smoke[oblivion-live-load-plugin-set]: PASS -- A(2)<->B(3) saves load into the session slot both directions; artifacts: %s\n' "$LOG_DIR"
+printf 'smoke[oblivion-live-load-plugin-set]: PASS -- A(1)<->B(3) saves load into the session slot both directions; artifacts: %s\n' "$LOG_DIR"

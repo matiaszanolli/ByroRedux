@@ -808,11 +808,11 @@ load order on restore.
 
 The master census also finds ten Oblivion.esm `REFR` records with raw slot
 `0x01` even though the master has no such dependency; none of their local
-IDs matches a slot-0 record. The parser preserves these unowned IDs rather
-than inventing an owner (`FormIdRemap::remap`, #1308). The engine slot must
-therefore avoid both real-plugin slots and any slot already occupied by a
-preserved record; otherwise the engine identity would silently claim those
-references. On this master the first genuinely unused slot is `0x02`.
+IDs matches a slot-0 record. Since #7329 the parser reads them as the file's
+own records, the rule xEdit applies (`FormIdRemap::remap`), so they occupy no
+slot of their own and the engine takes the first one after the real plugins:
+`0x01` for the master alone. The allocator still skips any slot a record
+occupies, as a guard.
 
 The Phase 0 save audit cross-checked the registry, registered subsystem
 columns and AVIF-bearing types. These references require portable encoding,

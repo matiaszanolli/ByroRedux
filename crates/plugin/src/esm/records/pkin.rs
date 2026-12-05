@@ -108,8 +108,16 @@ pub fn parse_pkin(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
         Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     };
 
+    // Starfield's `BFCB … BFCE` base-form components reuse record tags: a
+    // component's `CNAM` can be a string, which is no content form and must
+    // not reach the remap (#7329; vanilla `SFBGS050.esm` authors some).
+    let mut in_component = false;
+
     for sub in subs {
         match sub.sub_type.as_slice() {
+            b"BFCB" => in_component = true,
+            b"BFCE" => in_component = false,
+            _ if in_component => {}
             // #3400 — `contents` is looked up in `index.packins` /
             // `index.statics`, both keyed by the REMAPPED id. Left raw,
             // `expand_packin_placements_with_depth` returned `None` for
@@ -183,6 +191,20 @@ mod tests {
             rec.filter.is_empty(),
             "absent FLTR sub-record yields an empty filter Vec",
         );
+    }
+
+    /// #7329 — a base-form component's `CNAM` string is not a content form,
+    /// and the record's own `CNAM` after the block still is.
+    #[test]
+    fn parse_pkin_skips_component_block_sub_records() {
+        let subs = vec![
+            sub(b"BFCB", b"BGSBlueprint_Component\0"),
+            sub(b"CNAM", b"starstations\\gen\0"),
+            sub(b"BFCE", b""),
+            cnam(0x0010_1234),
+        ];
+        let rec = parse_pkin(0x0055_0004, &subs, &None);
+        assert_eq!(rec.contents, vec![0x0010_1234]);
     }
 
     /// Multi-CNAM defensive path — a mod-authored PKIN that ships

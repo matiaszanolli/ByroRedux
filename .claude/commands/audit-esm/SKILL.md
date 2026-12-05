@@ -264,14 +264,15 @@ FormID-param function needs its row.
   `a_light_plugins_records_past_its_object_space_are_counted`).
 - `FormIdRemap::remap` arms (`FormIdScheme::Positional`, every game but Starfield): raw `0` → `0`
   (null sentinel, must not become a live ESL id);
-  self-reference (`mod_index == master_slots.len()`); in-range master; standalone with no
-  masters (pass through, `debug` — the vanilla Oblivion `0x01` artifact, #1308; must NOT be
-  "fixed" into a clamp — two forms would collide in `EsmIndex`); out-of-range with masters
-  (pass through, `warn`). Plugins in a Starfield profile get `FormIdScheme::Starfield` (chosen
+  all-ones "none" kept as authored; in-range master; any index at or past the master count =
+  the plugin itself (xEdit `FileFileIDtoLoadOrderFileID`, #7329 — passing it through made it
+  another plugin's form). So a non-FormID field routed through `remap` is a bug: it is
+  rewritten (the CREA `WNAM` float, `FMRI` index and FO3/FNV `XATO` string once were).
+  Plugins in a Starfield profile get `FormIdScheme::Starfield` (chosen
   from the profile's game in `load_order.rs`; `0a2955d33`, #6118): `0xFE` + 12-bit ordinal
   among the file's **small** masters, `0xFD` + 8-bit ordinal among its **medium** masters, any
   other top byte an ordinal among its **regular** masters only, ordinal == that kind's count
-  = self, an unlisted master passed through with a `warn` (`remap_starfield`; positional
+  = self, and so is any ordinal past it (`remap_starfield`; positional
   decode had two small masters claiming 61k shared ids). Pinned by the `starfield_*` tests in
   `reader.rs`; a fixture or new caller building `FormIdRemap` for Starfield with the default
   scheme is the regression.
@@ -461,7 +462,7 @@ closure, like `dialogues` and `game_settings` — or a reasoned exclusion: `reco
   game's official load order (plus `BYRO_FOLD_PROFILES`) and diffs it against `scripts/lmc-fold-oracle.py`, a raw read applying the last-carrier rule:
   presence and record type per form, tombstones in every category, placed references, navmeshes and the provenance winner. The record types the parser
   leaves unindexed are pinned per game (`UNINDEXED` in the oracle; any other missing type or requested winner fails, as does a run that checks nothing;
-  `23c5f03a7`, #7630; CI runs its `--self-test`); FormIDs whose mod index points past the master list are reported as known (#7329). A fold change with no run of it is unmeasured.
+  `23c5f03a7`, #7630; CI runs its `--self-test`); a FormID whose mod index points past the master list is checked as the plugin's own (#7329). A fold change with no run of it is unmeasured.
 - `EsmIndex::merge_from`: last-write-wins matches Bethesda override semantics (levelled lists excepted under `merge`, above); `game` is
   only adopted when `other.total() > 0` (a failed-parse `EsmIndex::default()` must not
   relabel the load order as FO3/FNV, #3403); `character_rules` is first-non-`NONE` wins.
