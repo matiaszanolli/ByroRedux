@@ -324,7 +324,28 @@ impl ExtensionHost {
         self.legacy_containers = active_legacy_containers;
         self.retained_legacy_containers = retained_legacy_containers;
         self.legacy_mod_event_builders = active_mod_event_builders;
+        self.discard_outgoing_session_queues();
         Ok(generation)
+    }
+
+    /// A restore replaces the world every queued entry was published against, and it is the one point a session's
+    /// transient registrations end (#7651). Undelivered custom events and queued world writes would otherwise reach
+    /// the loaded session (`VmModEventInbox` is reset for the same reason), and a guest's runtime legacy
+    /// subscriptions would outlive a same-session load although a cold load starts from the manifest's set: the
+    /// guest refreshes them on `LoadComplete`, as `host.wit` says.
+    fn discard_outgoing_session_queues(&mut self) {
+        self.pending_custom_events.clear();
+        self.pending_setting_writes.clear();
+        self.pending_actor_value_writes.clear();
+        self.pending_package_evaluations.clear();
+        self.pending_animation_commands.clear();
+        self.pending_reputation_writes.clear();
+        for hosted in &mut self.components {
+            hosted.custom_subscriptions = hosted.manifest_custom_subscriptions.clone();
+            hosted.instance.apply_legacy_mod_event_subscription_commands(&[
+                byroredux_sdk::event::LegacyModEventSubscriptionCommand::UnsubscribeAll,
+            ]);
+        }
     }
 }
 

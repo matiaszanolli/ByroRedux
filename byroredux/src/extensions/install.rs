@@ -247,6 +247,7 @@ impl ExtensionHost {
                 receives_session,
                 session_phases: session_phases.clone(),
                 custom_subscriptions: custom_subscriptions.clone(),
+                manifest_custom_subscriptions: custom_subscriptions.clone(),
                 receives_hit,
                 recurring_update,
                 instance,

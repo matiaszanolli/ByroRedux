@@ -1176,6 +1176,47 @@ fn shared_skse_mod_events_route_across_principals() {
     );
 }
 
+/// #7651 — a restore replaces the world the queued events were published in: they are not delivered into the loaded
+/// session, and a guest's runtime subscriptions end (`host.wit`: registrations "must be refreshed after load").
+#[test]
+fn a_restore_discards_undelivered_custom_events_and_runtime_subscriptions() {
+    let subscriber = PrincipalId::new("org.example.reload-subscriber").unwrap();
+    let channel =
+        byroredux_sdk::event::legacy_skse_mod_event_id("SKICP_configManagerReady").unwrap();
+    let mut host = host_with_storage_package(subscriber.as_str());
+    let saved = host.capture_saved_state(&BTreeMap::new()).unwrap();
+
+    let subscribe =
+        HostCommand::LegacyModEventSubscription(LegacyModEventSubscriptionCommand::Subscribe {
+            event: channel.clone(),
+            callback: "OnConfigManagerReady".to_owned(),
+        });
+    let mut stats = ExtensionDispatchStats::default();
+    let hosted = &mut host.components[0];
+    apply_delivery_result(
+        hosted,
+        Ok(vec![subscribe]),
+        LifecyclePhase::Activate,
+        &subscriber,
+        delivery_commit_context!(host, stats),
+    );
+    assert!(host.components[0].custom_subscriptions.contains(&channel));
+    host.pending_custom_events.push(CustomEvent {
+        event: channel.clone(),
+        sender: subscriber.clone(),
+        payload: byroredux_sdk::event::LegacySkseModEventPayload::new(String::new(), 0.0, None)
+            .encode()
+            .unwrap(),
+    });
+
+    host.restore_saved_state(&saved, &BTreeMap::new()).unwrap();
+
+    assert!(host.pending_custom_events.is_empty(), "the outgoing session's event survived the load");
+    assert!(!host.components[0].custom_subscriptions.contains(&channel));
+    assert_eq!(host.components[0].instance.legacy_mod_event_callback(&channel), None);
+    assert_eq!(host.dispatch_custom_events().deliveries, 0);
+}
+
 #[test]
 fn legacy_mod_event_runtime_registration_controls_live_routing() {
     let subscriber = PrincipalId::new("org.example.dynamic-subscriber").unwrap();

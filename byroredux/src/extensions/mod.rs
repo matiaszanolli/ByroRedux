@@ -388,6 +388,8 @@ struct HostedComponent {
     receives_session: bool,
     session_phases: BTreeSet<SessionPhase>,
     custom_subscriptions: BTreeSet<byroredux_sdk::identity::EventId>,
+    /// What the manifest declares; runtime registrations are added to `custom_subscriptions` and a load drops them (#7651).
+    manifest_custom_subscriptions: BTreeSet<byroredux_sdk::identity::EventId>,
     receives_hit: bool,
     recurring_update: Option<RecurringCadence>,
     instance: ModInstance,

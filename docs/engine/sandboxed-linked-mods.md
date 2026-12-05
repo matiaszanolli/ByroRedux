@@ -196,7 +196,9 @@ world in [`host.wit`](../../crates/mod-runtime/wit/host.wit):
   semantic action edges after rebinding, never raw device codes;
 - new-game, save-complete, and load-complete events use validated phase filters;
   save/load events are queued only after the transaction succeeds and disclose
-  a numeric slot rather than a filesystem path;
+  a numeric slot rather than a filesystem path; a restore drops the outgoing session's
+  undelivered custom events and queued world writes and resets each guest's runtime
+  mod-event subscriptions to its manifest's set, so a guest refreshes them on load-complete (#7651);
 - bounded own-component commands queued during callbacks and returned only
   after successful guest completion;
 - principal-isolated dynamic rows with atomic batch application;
