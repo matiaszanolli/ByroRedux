@@ -1,5 +1,5 @@
 //! The geometry pool's ceilings and admission policy: the vertex / index caps, the
-//! three admission tiers (`GeometryAdmissionClass`) and the reserves between them
+//! four admission tiers (`GeometryAdmissionClass`) and the reserves between them
 //! (`PoolReserve`, `PoolLimits`), the pure growth check (`check_pool_growth`) and the
 //! rebuild-vs-idle decision (`geometry_rebuild_needs_idle`). Split out of `mesh.rs`
 //! (#6520); `MeshRegistry` applies this policy, it does not define it.
@@ -63,23 +63,33 @@ pub enum GeometryAdmissionClass {
     /// Placed statics, object / tree / placement LOD: the cap less the
     /// ground's and the actors' reserves.
     Prop,
+    /// Generated `.spt` tree geometry (TREE-GEN-032): the cap less every
+    /// higher tier's unused reserve, the props' included, so a tree never
+    /// takes room a prop within its bound would need. A refused tree latches
+    /// only this tier and is not a scene refusal: its placement draws the
+    /// placeholder instead.
+    Tree,
 }
 
 /// Pool space guaranteed to the higher tiers, in vertices and indices.
 /// `ground_*` is what terrain, water and terrain LOD can count on whatever
 /// actors and props hold; `actor_*` is the same guarantee for actors against
-/// props. A tier's own live geometry fills its reserve ([`TierUse`]): lower
-/// tiers are held off only the part still unused (#7433).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// props; `prop_*` is the props' guarantee against generated trees, the bound
+/// the host states for the props of the radius it streams (TREE-GEN-032).
+/// A tier's own live geometry fills its reserve ([`TierUse`]): lower tiers
+/// are held off only the part still unused (#7433).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PoolReserve {
     pub ground_vertices: usize,
     pub ground_indices: usize,
     pub actor_vertices: usize,
     pub actor_indices: usize,
+    pub prop_vertices: usize,
+    pub prop_indices: usize,
 }
 
-/// Live geometry of the two tiers that have a reserve. Dropped spans leave it
-/// at the drop, as they leave the admission count (#6106). Props have no
+/// Live geometry of the three tiers that have a reserve. Dropped spans leave
+/// it at the drop, as they leave the admission count (#6106). Trees have no
 /// reserve, so they are not counted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TierUse {
@@ -87,6 +97,8 @@ pub(crate) struct TierUse {
     pub(crate) ground_indices: usize,
     pub(crate) actor_vertices: usize,
     pub(crate) actor_indices: usize,
+    pub(crate) prop_vertices: usize,
+    pub(crate) prop_indices: usize,
 }
 
 impl TierUse {
@@ -98,7 +110,10 @@ impl TierUse {
             GeometryAdmissionClass::Actor => {
                 Some((&mut self.actor_vertices, &mut self.actor_indices))
             }
-            GeometryAdmissionClass::Prop => None,
+            GeometryAdmissionClass::Prop => {
+                Some((&mut self.prop_vertices, &mut self.prop_indices))
+            }
+            GeometryAdmissionClass::Tree => None,
         }
     }
 
@@ -140,6 +155,10 @@ impl PoolLimits {
             ground_indices: index_hard / 100 * DEFAULT_GROUND_RESERVE_PERCENT,
             actor_vertices: vertex_hard / 100 * DEFAULT_ACTOR_RESERVE_PERCENT,
             actor_indices: index_hard / 100 * DEFAULT_ACTOR_RESERVE_PERCENT,
+            // No stated bound outside an exterior session: trees there (an
+            // interior, the loose route) are admitted like props.
+            prop_vertices: 0,
+            prop_indices: 0,
         }
     }
 
@@ -178,6 +197,8 @@ impl PoolLimits {
         let ground_i = unused(self.reserve.ground_indices, used.ground_indices);
         let actor = unused(self.reserve.actor_vertices, used.actor_vertices);
         let actor_i = unused(self.reserve.actor_indices, used.actor_indices);
+        let prop = unused(self.reserve.prop_vertices, used.prop_vertices);
+        let prop_i = unused(self.reserve.prop_indices, used.prop_indices);
         match class {
             GeometryAdmissionClass::Essential => (self.vertex_hard, self.index_hard),
             GeometryAdmissionClass::Actor => (
@@ -187,6 +208,10 @@ impl PoolLimits {
             GeometryAdmissionClass::Prop => (
                 self.vertex_hard.saturating_sub(ground + actor),
                 self.index_hard.saturating_sub(ground_i + actor_i),
+            ),
+            GeometryAdmissionClass::Tree => (
+                self.vertex_hard.saturating_sub(ground + actor + prop),
+                self.index_hard.saturating_sub(ground_i + actor_i + prop_i),
             ),
         }
     }

@@ -738,6 +738,16 @@ fn note_cell_upload_provenance(
     );
 }
 
+/// The pool tier a cell model uploads in: a generated `.spt` variant in the
+/// tree tier, below props (TREE-GEN-032), everything else as a prop.
+fn admission_class(cached: &CachedNifImport) -> byroredux_renderer::GeometryAdmissionClass {
+    if cached.generated_tree {
+        byroredux_renderer::GeometryAdmissionClass::Tree
+    } else {
+        byroredux_renderer::GeometryAdmissionClass::Prop
+    }
+}
+
 /// Resolve cache hits up front, then upload every fresh submesh through one
 /// packed transfer submission. Entity creation remains in the original
 /// submesh order after this preparation step, preserving hierarchy and stable
@@ -865,11 +875,11 @@ pub(super) fn prepare_mesh_upload_range(
                 content_aliases.push((sub_mesh_index, fresh[representative].sub_mesh_index));
                 continue;
             }
-            if ctx.mesh_registry.prop_geometry_admission_open() {
+            if ctx.mesh_registry.geometry_admission_open(admission_class(cached)) {
                 bucket.push(fresh.len());
             }
         }
-        if !ctx.mesh_registry.admit_uncached_prop_upload() {
+        if !ctx.mesh_registry.admit_uncached_upload(admission_class(cached)) {
             // Exact-content and path hits remain usable without growing the
             // pool. Count skipped uploads toward the cell's refusal retry.
             continue;
@@ -904,7 +914,7 @@ pub(super) fn prepare_mesh_upload_range(
         .collect::<Vec<_>>();
     let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
     let transfer_fence = std::sync::Arc::clone(&ctx.transfer_fence);
-    match ctx.mesh_registry.with_admission_class(byroredux_renderer::GeometryAdmissionClass::Prop, |registry| {
+    match ctx.mesh_registry.with_admission_class(admission_class(cached), |registry| {
         registry.upload_scene_meshes_batched(upload_ctx, &uploads, transfer_fence.as_ref())
     }) {
         Ok(handles) => {
@@ -930,7 +940,7 @@ pub(super) fn prepare_mesh_upload_range(
             }
         }
         Err(batch_error) => {
-            if !ctx.mesh_registry.prop_geometry_admission_open() {
+            if !ctx.mesh_registry.geometry_admission_open(admission_class(cached)) {
                 log::warn!(
                     "Scene geometry admission limit reached while uploading {} submeshes: \
                      {batch_error:#}; skipping remaining uncached geometry for this cell",
@@ -950,7 +960,7 @@ pub(super) fn prepare_mesh_upload_range(
             for fresh_mesh in &fresh {
                 let mesh = cached.geometry_source(fresh_mesh.sub_mesh_index);
                 let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
-                let upload_result = ctx.mesh_registry.with_admission_class(byroredux_renderer::GeometryAdmissionClass::Prop, |registry| {
+                let upload_result = ctx.mesh_registry.with_admission_class(admission_class(cached), |registry| {
                     match pc.mesh_cache_key {
                         Some(key) => registry.register_scene_mesh_keyed(
                             upload_ctx,

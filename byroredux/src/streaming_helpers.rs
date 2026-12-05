@@ -727,9 +727,19 @@ const ACTOR_INDICES: usize = 2_600_000;
 /// FO4's default radius 12 (625 cells = ~680 k terrain vertices against a 350 k
 /// reserve): 178 terrain cells, the water planes and the whole LOD terrain ring
 /// were refused, which drew as a void.
-pub(crate) fn exterior_pool_reserve(radius_unload: i32) -> byroredux_renderer::PoolReserve {
+pub(crate) fn exterior_pool_reserve(
+    radius_unload: i32,
+    game: byroredux_plugin::esm::reader::GameKind,
+) -> byroredux_renderer::PoolReserve {
     let side = 2 * radius_unload.max(0) as usize + 1;
     let cells = side * side;
+    // The props' bound covers the load ring it was measured on; the unload
+    // ring's extra row is resident only through a crossing (`radius_unload`
+    // is `radius_load + 1`), and sizing over it would claim the whole pool at
+    // New Vegas's radius 12, where props alone hold 4.58 M of 7 M vertices.
+    let load_side = 2 * (radius_unload - 1).max(0) as usize + 1;
+    let load_cells = load_side * load_side;
+    let (prop_vertices_per_cell, prop_indices_per_cell) = prop_bound_per_cell(game);
     use byroredux_renderer::vulkan::terrain_patch::{
         TERRAIN_PATCH_POOL_INDICES, TERRAIN_PATCH_POOL_VERTICES,
     };
@@ -742,6 +752,30 @@ pub(crate) fn exterior_pool_reserve(radius_unload: i32) -> byroredux_renderer::P
             + TERRAIN_PATCH_POOL_INDICES,
         actor_vertices: ACTOR_VERTICES,
         actor_indices: ACTOR_INDICES,
+        prop_vertices: load_cells * prop_vertices_per_cell,
+        prop_indices: load_cells * prop_indices_per_cell,
+    }
+}
+
+/// The props' bound per exterior cell, in vertices and indices: the room
+/// generated `.spt` trees must leave them (TREE-GEN-032, the owner's per-game
+/// choice of 2026-12-05). Each row is the game's densest tree fixture at
+/// radius 12 with the preview off (`docs/engine/exal-trees.md` §4.5): the
+/// prop tier's live use (placed models plus object and tree LOD, which share
+/// the tier) divided by the 625 cells loaded, rounded up. Measured 2026-12-05
+/// (`geometry-census-trees`): Oblivion `tamriel` −8,6 751 341 vertices /
+/// 2 143 095 indices; New Vegas `wastelandnv` 2,7 4 579 835 / 10 251 729;
+/// Fallout 3 `wasteland` −4,9 3 473 385 / 7 713 249. Fallout 3 and New Vegas
+/// share one game kind, so their row is the larger of the two, New Vegas's. A
+/// game with no row of its own takes the largest.
+fn prop_bound_per_cell(game: byroredux_plugin::esm::reader::GameKind) -> (usize, usize) {
+    use byroredux_plugin::esm::reader::GameKind;
+    const OBLIVION: (usize, usize) = (1_203, 3_429);
+    const FALLOUT_3_NV: (usize, usize) = (7_328, 16_403);
+    match game {
+        GameKind::Oblivion => OBLIVION,
+        GameKind::Fallout3NV => FALLOUT_3_NV,
+        _ => (OBLIVION.0.max(FALLOUT_3_NV.0), OBLIVION.1.max(FALLOUT_3_NV.1)),
     }
 }
 
@@ -1504,6 +1538,8 @@ pub(crate) fn defer_geometry_rebuild(
 
 #[cfg(test)]
 mod tests {
+    use byroredux_plugin::esm::reader::GameKind;
+
     /// #6054 — a ring with nothing left to try is "settled" only if nothing it
     /// asked for was refused at the geometry pool's capacity limit.
     #[test]
@@ -1984,8 +2020,8 @@ mod tests {
     /// room is a fixed allowance.
     #[test]
     fn the_exterior_pool_reserve_scales_with_the_radius() {
-        let r4 = exterior_pool_reserve(5); // radius 4, unload ring 5
-        let r12 = exterior_pool_reserve(13); // default radius 12
+        let r4 = exterior_pool_reserve(5, GameKind::Fallout3NV); // radius 4, unload ring 5
+        let r12 = exterior_pool_reserve(13, GameKind::Fallout3NV); // default radius 12
         // 127 536: the terrain-patch pool, ground like the rest (#7433).
         assert_eq!(r4.ground_vertices, 121 * 1425 + 300_000 + 127_536);
         assert_eq!(r12.ground_vertices, 729 * 1425 + 300_000 + 127_536);
@@ -1996,13 +2032,37 @@ mod tests {
         assert!(r12.ground_vertices > 7_000_000 / 100 * 5);
     }
 
+    /// TREE-GEN-032 — at each tree game's densest fixture (radius 12, measured
+    /// 2026-12-05) the props' bound leaves the generated trees the room they
+    /// were measured to need with the preview on, so none falls back to its
+    /// placeholder for want of room. `ceiling` is the tree tier's ceiling with
+    /// no props' bound and `live` the pool's live vertices, both from that
+    /// run's `geometry-census-trees` / `geometry-census` lines.
+    #[test]
+    fn the_props_bound_leaves_each_tree_fixture_its_trees() {
+        let cases = [
+            // (game, prop use, ceiling, live, tree vertices with the preview on)
+            (GameKind::Oblivion, 751_341, 6_355_470, 2_173_172, 872_081),
+            (GameKind::Fallout3NV, 4_579_835, 6_557_785, 6_203_981, 9_034),
+            (GameKind::Fallout3NV, 3_473_385, 6_336_956, 4_876_702, 18_820),
+        ];
+        for (game, prop_use, ceiling, live, trees) in cases {
+            let mut reg = byroredux_renderer::MeshRegistry::new();
+            reg.set_pool_reserve(exterior_pool_reserve(13, game));
+            let bound = reg.pool_reserve().prop_vertices;
+            assert!(bound >= prop_use, "{game:?}: the bound covers the props measured");
+            let room = ceiling - (bound - prop_use) - live;
+            assert!(room >= trees, "{game:?}: {room} vertices of room for {trees} of trees");
+        }
+    }
+
     /// Sized for the radius the pool must still leave props the room they
     /// measurably need at radius 4 (5.77 M vertices: 3.10 M placed props +
     /// 2.67 M object LOD), or the distant-object fix of the 7 M caps regresses.
     #[test]
     fn radius_4_still_leaves_props_what_they_were_measured_to_need() {
         let mut reg = byroredux_renderer::MeshRegistry::new();
-        reg.set_pool_reserve(exterior_pool_reserve(5));
+        reg.set_pool_reserve(exterior_pool_reserve(5, GameKind::Fallout3NV));
         let reserve = reg.pool_reserve();
         let prop_ceiling_vertices =
             byroredux_renderer::mesh::VERTEX_POOL_HARD_CAP - reserve.ground_vertices - reserve.actor_vertices;

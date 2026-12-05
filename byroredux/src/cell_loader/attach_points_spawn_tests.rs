@@ -33,6 +33,7 @@ fn cached_with_attach(
         placement_root_billboard: None,
         speedtree_wind: None,
         bsx_flags: 0,
+        generated_tree: false,
         behavior_graph_file: None,
         graph_nodes: None,
         phantom_bounds: None,

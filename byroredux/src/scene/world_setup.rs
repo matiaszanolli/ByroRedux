@@ -1615,7 +1615,10 @@ pub(crate) fn assemble_exterior_streaming(
     // Size the geometry-pool reserve for the radius about to stream: the ground
     // (terrain, water, terrain LOD) must always fit, then actors, before props.
     ctx.mesh_registry
-        .set_pool_reserve(crate::streaming_helpers::exterior_pool_reserve(state.radius_unload));
+        .set_pool_reserve(crate::streaming_helpers::exterior_pool_reserve(
+            state.radius_unload,
+            state.wctx.record_index.game,
+        ));
     if let Some(root) = preserved_persistent_root {
         state.persistent_root = Some(root);
         log::info!(

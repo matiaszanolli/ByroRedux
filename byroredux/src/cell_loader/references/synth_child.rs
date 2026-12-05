@@ -426,6 +426,55 @@ fn finish_light_synth_child(
     accum.entity_count += 1;
 }
 
+/// Import a model whose cache key missed. `spt` is `Some` for a `.spt`
+/// definition, with the generated variant it asks for and its cache key: the
+/// variant a worker staged, one grown here, or the placeholder
+/// (`import_spt_placement`). A model the archives do not hold is counted.
+#[allow(clippy::too_many_arguments)] // The miss path's own context, split out of `spawn_synth_child` for its size pin.
+fn import_uncached_model(
+    world: &World,
+    accum: &mut RefLoadAccum,
+    tex_provider: &TextureProvider,
+    mat_provider: Option<&mut MaterialProvider>,
+    record_index: &esm::records::EsmIndex,
+    child_form_id: u32,
+    model_path: &str,
+    spt: Option<(Option<super::tree_geometry::TreeGeometry>, &str)>,
+) -> Option<Arc<CachedNifImport>> {
+    if let Some((tree_geometry, cache_key)) = spt {
+        return match super::tree_geometry::import_spt_placement(
+            world,
+            tex_provider,
+            record_index.trees.get(&child_form_id),
+            model_path,
+            tree_geometry,
+            cache_key,
+        ) {
+            Ok(cached) => cached,
+            Err(super::tree_geometry::SptNotFound) => {
+                note_model_not_found(accum, "SPT", model_path);
+                None
+            }
+        };
+    }
+    let Some(d) = tex_provider.extract_mesh(model_path) else {
+        note_model_not_found(accum, "NIF", model_path);
+        return None;
+    };
+    let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
+    parse_and_import_nif(
+        &d,
+        model_path,
+        mat_provider,
+        &mut pool,
+        Some(tex_provider),
+        // #4636 — dead-path probe; `tex_provider` is the same resolver this
+        // branch hands the importer.
+        &|p| tex_provider.has_texture(p),
+        placement_replaces_model_root(record_index.game),
+    )
+}
+
 /// Count a model the archives do not hold, naming the first few for the cell's
 /// end-of-load summary.
 fn note_model_not_found(accum: &mut RefLoadAccum, kind: &str, model_path: &str) {
@@ -767,46 +816,16 @@ pub(super) fn spawn_synth_child(
                 // `.spt` route needs its own archive-path resolution (#3735).
                 // `.spt` uses the exact key `resolve_spt_model_path` picked;
                 // `extract_mesh`'s `meshes\` rooting would undo it (#3735).
-                // `.spt`: the generated variant a worker staged, one grown
-                // here, or the placeholder (`import_spt_placement`).
-                let parsed = if is_spt {
-                    match super::tree_geometry::import_spt_placement(
-                        world,
-                        tex_provider,
-                        record_index.trees.get(&child_form_id),
-                        &model_path,
-                        tree_geometry,
-                        &cache_key,
-                    ) {
-                        Ok(cached) => cached,
-                        Err(super::tree_geometry::SptNotFound) => {
-                            note_model_not_found(accum, "SPT", &model_path);
-                            None
-                        }
-                    }
-                } else {
-                    match tex_provider.extract_mesh(&model_path) {
-                        Some(d) => {
-                            let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
-                            parse_and_import_nif(
-                                &d,
-                                &model_path,
-                                mat_provider.as_deref_mut(),
-                                &mut pool,
-                                Some(tex_provider),
-                                // #4636 — dead-path probe; `tex_provider`
-                                // is the same resolver this branch hands
-                                // the importer.
-                                &|p| tex_provider.has_texture(p),
-                                placement_replaces_model_root(record_index.game),
-                            )
-                        }
-                        None => {
-                            note_model_not_found(accum, "NIF", &model_path);
-                            None
-                        }
-                    }
-                };
+                let parsed = import_uncached_model(
+                    world,
+                    accum,
+                    tex_provider,
+                    mat_provider.as_deref_mut(),
+                    record_index,
+                    child_form_id,
+                    &model_path,
+                    is_spt.then_some((tree_geometry, cache_key.as_str())),
+                );
                 accum.this_call_misses += 1;
                 // #544 — register the embedded animation clip
                 // exactly once per parsed NIF, before stashing
@@ -847,6 +866,20 @@ pub(super) fn spawn_synth_child(
         }
         return;
     };
+
+    // TREE-GEN-032 — a generated variant with no room draws its placeholder.
+    let (cache_key, cached) = super::tree_geometry::placeholder_if_no_room(
+        world,
+        &mut ctx.mesh_registry,
+        accum,
+        tex_provider,
+        record_index.trees.get(&child_form_id),
+        &stat.model_path,
+        &model_path,
+        child_form_id,
+        cache_key,
+        cached,
+    );
 
     // #544 — embedded animation-clip handle for this REFR's
     // model. Three-tier lookup mirrors the cache:

@@ -301,6 +301,9 @@ pub(crate) struct CachedNifImport {
     /// placement root without re-reading the scene. See #1214 /
     /// D1-NEW-03. `0` when the NIF authors no BSXFlags.
     pub(super) bsx_flags: u32,
+    /// A generated `.spt` variant (TREE Phase 2): its meshes upload in the
+    /// pool's tree tier, below props (TREE-GEN-032).
+    pub(crate) generated_tree: bool,
     /// The behavior-graph project the NIF names (`BSBehaviorGraphExtraData`),
     /// stamped on the placement root as a `BehaviorGraphRef` for the animation
     /// graph loader. `None` for NIFs without one and for generated imports.
@@ -494,6 +497,7 @@ impl CachedNifImport {
             placement_root_billboard: None,
             speedtree_wind: None,
             bsx_flags,
+            generated_tree: false,
             behavior_graph_file: satellites.behavior_graph_file,
             graph_nodes: satellites.graph_nodes,
             phantom_bounds: satellites.phantom_bounds,

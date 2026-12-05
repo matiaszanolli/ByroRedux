@@ -551,6 +551,7 @@ pub(super) fn parse_and_import_spt(
         // The placeholder's alpha test keeps it from getting a stand-in
         // collider (`render_geometry_can_collide`).
         Default::default(),
+        false,
     ))
 }
 
@@ -565,6 +566,7 @@ pub(super) fn spt_cached_import(
     imported: byroredux_nif::import::ImportedScene,
     wind: Option<(f32, f32)>,
     collision_authoring: byroredux_nif::import::collision::CollisionAuthoringSummary,
+    generated_tree: bool,
 ) -> Arc<CachedNifImport> {
     // The placeholder mesh carries the billboard mode on the renderable
     // entity; the placement root remains a plain transform anchor (#3076).
@@ -590,6 +592,7 @@ pub(super) fn spt_cached_import(
         // SpeedTree `.spt` files carry no BSXFlags — they're a
         // separate format outside the NIF block hierarchy. #1214.
         bsx_flags: 0,
+        generated_tree,
         behavior_graph_file: None,
         graph_nodes: None,
         phantom_bounds: None,

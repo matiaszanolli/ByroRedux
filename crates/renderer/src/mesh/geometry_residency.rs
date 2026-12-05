@@ -280,6 +280,21 @@ impl MeshRegistry {
                     limits.reserve.actor_vertices,
                     limits.reserve.actor_indices,
                 );
+                // TREE-GEN-032 — the props' use against their stated bound, and
+                // the ceiling generated trees meet.
+                let (tree_ceiling, tree_ceiling_indices) =
+                    limits.for_class(GeometryAdmissionClass::Tree, self.tier_use);
+                log::warn!(
+                    "geometry-census-trees: prop_vertices={} prop_indices={} \
+                     prop_reserve_vertices={} prop_reserve_indices={} \
+                     tree_ceiling_vertices={tree_ceiling} \
+                     tree_ceiling_indices={tree_ceiling_indices} tree_refusals={}",
+                    self.tier_use.prop_vertices,
+                    self.tier_use.prop_indices,
+                    limits.reserve.prop_vertices,
+                    limits.reserve.prop_indices,
+                    self.tree_geometry_refusals,
+                );
                 for category in &c.categories {
                     log::warn!(
                         "geometry-census-category: source={} skinned={} morphs={} dedicated={} \

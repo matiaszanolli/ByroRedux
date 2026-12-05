@@ -248,6 +248,8 @@ fn cached_variant(variant: byroredux_spt::GeneratedVariant, label: &str) -> Arc<
             classic_dialect: true,
             ..Default::default()
         },
+        // Uploads in the pool's tree tier (TREE-GEN-032).
+        true,
     )
 }
 
@@ -307,6 +309,77 @@ pub(super) fn import_spt_placement(
                 Some(tex_provider),
             )
         }))
+}
+
+/// The vertices and indices `cached` would add to the geometry pool: its
+/// meshes not already resident under `key`.
+fn upload_cost(
+    registry: &byroredux_renderer::MeshRegistry,
+    cached: &CachedNifImport,
+    key: &str,
+) -> (usize, usize) {
+    cached
+        .meshes
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !registry.is_cached(key, *index as u32))
+        .fold((0, 0), |(v, i), (_, mesh)| (v + mesh.positions.len(), i + mesh.indices.len()))
+}
+
+/// TREE-GEN-032 — a generated variant the pool has no room for is drawn as
+/// its placeholder, so no tree upload is ever refused for want of room: the
+/// variant's cost is checked against the tree tier before the spawn, and the
+/// placeholder (cached under its own key) takes its place. Counted with the
+/// tree refusals. Anything else, or a variant that fits, passes unchanged.
+#[allow(clippy::too_many_arguments)] // The placement's lookup context: each argument is the caller's own.
+pub(super) fn placeholder_if_no_room(
+    world: &World,
+    registry: &mut byroredux_renderer::MeshRegistry,
+    accum: &mut super::RefLoadAccum,
+    tex_provider: &crate::asset_provider::TextureProvider,
+    tree_record: Option<&TreeRecord>,
+    record_model_path: &str,
+    model_path: &str,
+    tree_form_id: u32,
+    key: String,
+    cached: Arc<CachedNifImport>,
+) -> (String, Arc<CachedNifImport>) {
+    if !cached.generated_tree {
+        return (key, cached);
+    }
+    let (vertices, indices) = upload_cost(registry, &cached, &key);
+    if vertices == 0 || registry.tree_upload_fits(vertices, indices) {
+        return (key, cached);
+    }
+    registry.note_tree_left_without_geometry();
+    log::debug!(
+        "SPT '{model_path}' draws the placeholder: {vertices} vertices / {indices} indices \
+         do not fit the tree tier (TREE-GEN-032)"
+    );
+    let placeholder_key =
+        super::super::nif_import_registry::spt_cache_key(record_model_path, tree_form_id);
+    let placeholder = if let Some(entry) = accum.pending_new.get(&placeholder_key).cloned() {
+        entry
+    } else if let Some(entry) =
+        world.resource::<super::super::nif_import_registry::NifImportRegistry>().get(&placeholder_key).cloned()
+    {
+        accum.pending_hits.insert(placeholder_key.clone());
+        entry
+    } else {
+        let imported = tex_provider.extract_mesh_exact(model_path).and_then(|data| {
+            let mut pool = world.resource_mut::<StringPool>();
+            super::import::parse_and_import_spt(&data, model_path, tree_record, &mut pool, Some(tex_provider))
+        });
+        accum.this_call_misses += 1;
+        accum.pending_new.insert(placeholder_key.clone(), imported.clone());
+        imported
+    };
+    match placeholder {
+        Some(placeholder) => (placeholder_key, placeholder),
+        // No placeholder either: the variant goes to the upload, which the
+        // tree tier refuses.
+        None => (key, cached),
+    }
 }
 
 /// The loose `--tree` route's variant: the definition grown from its own main
@@ -604,5 +677,71 @@ mod tests {
 
         let bad = take_staged(&world, "bad").expect("staged");
         assert!(import_staged_spt(bad, "trees\\synth.spt", &mut pool).is_none());
+    }
+    /// TREE-GEN-032 — a variant the tree tier has no room for draws its
+    /// placeholder under the placeholder's key, and is counted; one that fits,
+    /// or any other model, passes unchanged.
+    #[test]
+    fn a_variant_with_no_room_draws_its_placeholder() {
+        let definition = byroredux_spt::synthetic_definition();
+        let mut pool = StringPool::new();
+        let variant = import_generated_spt(
+            &definition,
+            "trees\\synth.spt",
+            &record(&[5]),
+            TreeGeometry { seed: Some(5) },
+            &mut pool,
+            &|_| true,
+        )
+        .unwrap();
+        assert!(variant.generated_tree);
+        let placeholder =
+            super::super::import::parse_and_import_spt(&definition, "trees\\synth.spt", None, &mut pool, None)
+                .unwrap();
+        assert!(!placeholder.generated_tree);
+
+        let mut world = World::new();
+        world.insert_resource(super::super::super::nif_import_registry::NifImportRegistry::new());
+        world.insert_resource(StringPool::new());
+        let provider = crate::asset_provider::TextureProvider::new();
+        let placeholder_key =
+            super::super::super::nif_import_registry::spt_cache_key("trees\\synth.spt", 0x17fc);
+        let variant_key = "trees\\synth.spt|variant".to_owned();
+        let run = |registry: &mut byroredux_renderer::MeshRegistry, cached: Arc<CachedNifImport>| {
+            let mut accum = super::super::RefLoadAccum::new();
+            accum.pending_new.insert(placeholder_key.clone(), Some(placeholder.clone()));
+            placeholder_if_no_room(
+                &world,
+                registry,
+                &mut accum,
+                &provider,
+                None,
+                "trees\\synth.spt",
+                "trees\\synth.spt",
+                0x17fc,
+                variant_key.clone(),
+                cached,
+            )
+            .0
+        };
+
+        let mut roomy = byroredux_renderer::MeshRegistry::new();
+        assert_eq!(run(&mut roomy, variant.clone()), variant_key, "it fits");
+        assert_eq!(roomy.tree_geometry_refusals(), 0);
+
+        // A props' bound as large as the pool leaves trees no room at all.
+        let mut full = byroredux_renderer::MeshRegistry::new();
+        full.set_pool_reserve(byroredux_renderer::PoolReserve {
+            prop_vertices: usize::MAX / 4,
+            prop_indices: usize::MAX / 4,
+            ..full.pool_reserve()
+        });
+        assert_eq!(run(&mut full, variant.clone()), placeholder_key);
+        assert_eq!(full.tree_geometry_refusals(), 1);
+        assert_eq!(
+            run(&mut full, placeholder.clone()),
+            variant_key,
+            "a model that is not a generated variant passes unchanged"
+        );
     }
 }

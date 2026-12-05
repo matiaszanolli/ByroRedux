@@ -268,6 +268,7 @@ impl MeshRegistry {
         self.scene_geometry_admission_closed = false;
         self.prop_admission_closed = false;
         self.actor_admission_closed = false;
+        self.tree_admission_closed = false;
         // Pools are hole-free again until the next scene-mesh drop.
         self.geometry_has_holes = false;
         self.dead_vertices = 0;

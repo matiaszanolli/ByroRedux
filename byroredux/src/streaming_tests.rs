@@ -1032,7 +1032,7 @@ fn full_detail_prop_uploads_count_latch_skips_after_cache_lookups() {
     let positions = [
         "acquire_cached(",
         "acquire_matching_scene_mesh_with_fingerprint(",
-        "if !ctx.mesh_registry.admit_uncached_prop_upload()",
+        "if !ctx.mesh_registry.admit_uncached_upload(admission_class(cached))",
         "fresh.push(",
     ]
     .map(|call| prepare.find(call).unwrap_or_else(|| panic!("missing placement upload call: {call}")));

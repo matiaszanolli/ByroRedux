@@ -323,6 +323,12 @@ pub struct MeshRegistry {
     /// The actor tier's latch: same contract as `prop_admission_closed`, for
     /// uploads admitted as [`GeometryAdmissionClass::Actor`].
     actor_admission_closed: bool,
+    /// The tree tier's latch: same contract, for [`GeometryAdmissionClass::Tree`].
+    tree_admission_closed: bool,
+    /// Tree uploads refused for want of room (TREE-GEN-032). Kept apart from
+    /// `scene_geometry_admission_rejections`: a refused tree draws its
+    /// placeholder, so it is not a refusal the cell must be reloaded for.
+    tree_geometry_refusals: u64,
     /// Class the next uploads are admitted as; see [`Self::with_admission_class`].
     admission_class: GeometryAdmissionClass,
     /// Live use of the reserved tiers; sets how much of each reserve lower
@@ -479,6 +485,8 @@ impl MeshRegistry {
             scene_geometry_admission_closed: false,
             prop_admission_closed: false,
             actor_admission_closed: false,
+            tree_admission_closed: false,
+            tree_geometry_refusals: 0,
             admission_class: GeometryAdmissionClass::Essential,
             tier_use: TierUse::default(),
             pool_limits: PoolLimits::DEFAULT,
@@ -694,11 +702,8 @@ impl MeshRegistry {
         indices: &[u32],
     ) -> Result<(u32, u32)> {
         let class = self.admission_class;
-        if self.scene_geometry_admission_closed
-            || (class == GeometryAdmissionClass::Prop && self.prop_admission_closed)
-            || (class == GeometryAdmissionClass::Actor && self.actor_admission_closed)
-        {
-            self.scene_geometry_admission_rejections += 1;
+        if !self.geometry_admission_open(class) {
+            self.count_refusal(class);
             bail!(
                 "scene geometry admission is closed after reaching the resident pool limit"
             );
@@ -710,6 +715,7 @@ impl MeshRegistry {
             GeometryAdmissionClass::Essential => this.scene_geometry_admission_closed = true,
             GeometryAdmissionClass::Actor => this.actor_admission_closed = true,
             GeometryAdmissionClass::Prop => this.prop_admission_closed = true,
+            GeometryAdmissionClass::Tree => this.tree_admission_closed = true,
         };
 
         // Record offsets before appending.
@@ -723,7 +729,7 @@ impl MeshRegistry {
             || self.pending_indices.len() + indices.len() > index_ceiling
         {
             latch_refusal(self);
-            self.scene_geometry_admission_rejections += 1;
+            self.count_refusal(class);
             bail!(
                 "geometry pools hold {} dead vertices / {} dead indices awaiting compaction; \
                  appending {} / {} would pass the pool ceiling ({vertex_ceiling} / {index_ceiling})",
@@ -754,7 +760,7 @@ impl MeshRegistry {
             Ok(warn) => warn,
             Err(error) => {
                 latch_refusal(self);
-                self.scene_geometry_admission_rejections += 1;
+                self.count_refusal(class);
                 return Err(error);
             }
         };
@@ -768,7 +774,7 @@ impl MeshRegistry {
             Ok(warn) => warn,
             Err(error) => {
                 latch_refusal(self);
-                self.scene_geometry_admission_rejections += 1;
+                self.count_refusal(class);
                 return Err(error);
             }
         };
@@ -909,11 +915,62 @@ impl MeshRegistry {
     /// Gate a fresh prop upload after cache lookups. Record a refusal when
     /// the latch stops the caller before it reaches the uploader (#7539).
     pub fn admit_uncached_prop_upload(&mut self) -> bool {
-        if self.prop_geometry_admission_open() {
+        self.admit_uncached_upload(GeometryAdmissionClass::Prop)
+    }
+
+    /// [`Self::admit_uncached_prop_upload`] for any class.
+    pub fn admit_uncached_upload(&mut self, class: GeometryAdmissionClass) -> bool {
+        if self.geometry_admission_open(class) {
             return true;
         }
-        self.scene_geometry_admission_rejections += 1;
+        self.count_refusal(class);
         false
+    }
+
+    /// Whether `class` uploads may still be decoded and uploaded: the global
+    /// latch and the class's own.
+    pub fn geometry_admission_open(&self, class: GeometryAdmissionClass) -> bool {
+        !self.scene_geometry_admission_closed
+            && match class {
+                GeometryAdmissionClass::Essential => true,
+                GeometryAdmissionClass::Actor => !self.actor_admission_closed,
+                GeometryAdmissionClass::Prop => !self.prop_admission_closed,
+                GeometryAdmissionClass::Tree => !self.tree_admission_closed,
+            }
+    }
+
+    /// Count a refused upload: a tree's apart from the scene's (see
+    /// [`Self::tree_geometry_refusals`]).
+    fn count_refusal(&mut self, class: GeometryAdmissionClass) {
+        match class {
+            GeometryAdmissionClass::Tree => self.tree_geometry_refusals += 1,
+            _ => self.scene_geometry_admission_rejections += 1,
+        }
+    }
+
+    /// Whether `vertices` / `indices` more of generated tree geometry would be
+    /// admitted now, without uploading anything: the placement draws its
+    /// placeholder instead when they would not (TREE-GEN-032).
+    pub fn tree_upload_fits(&self, vertices: usize, indices: usize) -> bool {
+        if !self.geometry_admission_open(GeometryAdmissionClass::Tree) {
+            return false;
+        }
+        let (vertex_hard, index_hard) =
+            self.pool_limits.for_class(GeometryAdmissionClass::Tree, self.tier_use);
+        let live_vertices = self.pending_vertices.len().saturating_sub(self.dead_vertices);
+        let live_indices = self.pending_indices.len().saturating_sub(self.dead_indices);
+        live_vertices + vertices <= vertex_hard && live_indices + indices <= index_hard
+    }
+
+    /// Tree uploads the pool turned away (TREE-GEN-032). Monotonic.
+    pub fn tree_geometry_refusals(&self) -> u64 {
+        self.tree_geometry_refusals
+    }
+
+    /// Note a tree placement drawn as its placeholder because its geometry
+    /// would not fit ([`Self::tree_upload_fits`]); counted with the refusals.
+    pub fn note_tree_left_without_geometry(&mut self) {
+        self.tree_geometry_refusals += 1;
     }
 
     /// Whether [`GeometryAdmissionClass::Actor`] uploads may still be decoded
@@ -937,11 +994,16 @@ impl MeshRegistry {
         };
         let (gv, av) = clamp(reserve.ground_vertices, reserve.actor_vertices, half_v);
         let (gi, ai) = clamp(reserve.ground_indices, reserve.actor_indices, half_i);
+        // The props' bound can take whatever the higher tiers leave.
+        let pv = reserve.prop_vertices.min(limits.vertex_hard - gv - av);
+        let pi = reserve.prop_indices.min(limits.index_hard - gi - ai);
         limits.reserve = PoolReserve {
             ground_vertices: gv,
             ground_indices: gi,
             actor_vertices: av,
             actor_indices: ai,
+            prop_vertices: pv,
+            prop_indices: pi,
         };
     }
 
@@ -1079,6 +1141,15 @@ impl MeshRegistry {
     /// holder released it). Mirror of
     /// [`crate::texture_registry::TextureRegistry::acquire_by_path`]
     /// (#524). See #879 / CELL-PERF-01.
+    /// Whether [`Self::acquire_cached`] would hit, without taking a reference.
+    pub fn is_cached(&self, model_path: &str, sub_mesh_index: u32) -> bool {
+        let key = mesh_cache_key(model_path, sub_mesh_index);
+        self.mesh_cache
+            .get(&key)
+            .and_then(|&handle| self.mesh_ref_counts.get(handle as usize))
+            .is_some_and(|&rc| rc > 0)
+    }
+
     pub fn acquire_cached(&mut self, model_path: &str, sub_mesh_index: u32) -> Option<u32> {
         let key = mesh_cache_key(model_path, sub_mesh_index);
         let &handle = self.mesh_cache.get(&key)?;
@@ -1941,6 +2012,7 @@ mod refcount_tests {
             ground_indices: 800,
             actor_vertices: 100,
             actor_indices: 400,
+            ..Default::default()
         });
         let limits = reg.pool_limits;
         assert_eq!(limits.for_class(Actor, TierUse::default()), (800, 3200));
@@ -1952,6 +2024,7 @@ mod refcount_tests {
             ground_indices: 20_000,
             actor_vertices: 5000,
             actor_indices: 20_000,
+            ..Default::default()
         });
         let r = reg.pool_reserve();
         assert_eq!((r.ground_vertices, r.actor_vertices), (500, 0));
@@ -1966,6 +2039,7 @@ mod refcount_tests {
             ground_indices: 800,
             actor_vertices: 100,
             actor_indices: 400,
+            ..Default::default()
         });
         reg
     }
@@ -1995,6 +2069,64 @@ mod refcount_tests {
         // Both guarantees hold with the props at their ceiling.
         upload_as(&mut reg, Actor, 39).expect("the actors' unused reserve is theirs");
         upload_as(&mut reg, Essential, 51).expect("the ground's unused reserve is its own");
+    }
+
+    /// TREE-GEN-032 — generated trees stop short of the props' unused bound, so
+    /// props within it are never refused for a tree's sake; a refused tree
+    /// latches only its own tier, is not a scene refusal, and compaction
+    /// reopens it.
+    #[test]
+    fn trees_never_take_the_room_the_props_bound_holds() {
+        use GeometryAdmissionClass::{Essential, Prop, Tree};
+        let mut reg = small_pool_registry(1000, 4000);
+        reg.set_pool_reserve(PoolReserve {
+            ground_vertices: 200,
+            ground_indices: 800,
+            actor_vertices: 100,
+            actor_indices: 400,
+            prop_vertices: 300,
+            prop_indices: 1200,
+        });
+        assert_eq!(room_for(&reg, Tree), 400);
+        assert!(reg.tree_upload_fits(399, 0) && !reg.tree_upload_fits(402, 0));
+
+        // Props inside their bound cost trees nothing.
+        upload_as(&mut reg, Prop, 120).unwrap();
+        assert_eq!(room_for(&reg, Tree), 400);
+
+        let tree = upload_as(&mut reg, Tree, 399).unwrap();
+        let scene_refusals = reg.scene_geometry_admission_rejections();
+        assert!(upload_as(&mut reg, Tree, 30).is_err(), "past the tree ceiling");
+        assert_eq!(reg.tree_geometry_refusals(), 1);
+        assert_eq!(reg.scene_geometry_admission_rejections(), scene_refusals);
+        assert!(!reg.geometry_admission_open(Tree));
+        assert!(reg.geometry_admission_open(Prop), "a tree refusal latches trees only");
+
+        // The props' whole bound is still theirs, and the ground's reserve too.
+        upload_as(&mut reg, Prop, 177).expect("the props' unused bound is theirs");
+        upload_as(&mut reg, Essential, 198).expect("the ground's unused reserve is its own");
+        assert_eq!(reg.scene_geometry_admission_rejections(), scene_refusals);
+
+        reg.drop_meshes(&[tree]);
+        reg.compact_pending_geometry();
+        assert!(reg.geometry_admission_open(Tree), "compaction reopens the tree tier");
+    }
+
+    /// The props' bound takes at most what the ground and actors leave.
+    #[test]
+    fn the_props_bound_is_clamped_to_the_room_the_higher_tiers_leave() {
+        let mut reg = small_pool_registry(1000, 4000);
+        reg.set_pool_reserve(PoolReserve {
+            ground_vertices: 200,
+            ground_indices: 800,
+            actor_vertices: 100,
+            actor_indices: 400,
+            prop_vertices: 5000,
+            prop_indices: 20_000,
+        });
+        let r = reg.pool_reserve();
+        assert_eq!((r.prop_vertices, r.prop_indices), (700, 2800));
+        assert_eq!(room_for(&reg, GeometryAdmissionClass::Tree), 0);
     }
 
     /// #7433 — a tier past its reserve takes the rest from the shared room,
