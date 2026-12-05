@@ -210,8 +210,9 @@ First step: `cargo test -p byroredux-pex -- decompile::`; with game data: the `p
   `decompile_script` once shared the wrong auto-state rule and agreed on 983 mis-assembled scripts) — re-check it
   against `script::lower` (which variables are dropped, how states count). Fidelity evidence is the golden
   compare (`pex_golden`: `same` for every script, `parse` and `decompile_script`) plus the `.psc`-vs-`.pex` gate
-  owned by `/audit-scripting` Dim 1 (`recognizes_da10_and_reproduces_hand_builder` +
-  `da10_pex_reproduces_hand_builder_byte_for_byte`); `r5_fidelity.rs`
+  owned by `/audit-scripting` Dim 1 (`recognizes_the_stage_gate_and_matches_the_hand_builder_shape`, `.psc` side over
+  the hand-written `docs/r5/source/ExampleStageGate.psc`, + `da10_pex_reproduces_hand_builder_byte_for_byte`,
+  `#[ignore]`d); `r5_fidelity.rs`
   (`da10_main_door_decompiles_to_the_r5_reference_shape`, `#[ignore]`, needs Skyrim SE data) is the opt-in shape pin.
 **Output**: `/tmp/audit/papyrus/dim_3.md`
 

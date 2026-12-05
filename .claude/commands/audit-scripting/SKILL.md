@@ -29,7 +29,7 @@ Dim 2's lock rules cover both.
 
 ## Scope
 
-`crates/scripting/src/` (~146k LOC incl. tests; re-measure with `find crates/scripting/src -name '*.rs' | xargs wc -l`): `translate/` (`mod`, `source`, `archetype`, `compose`, `effects`, `tables`,
+`crates/scripting/src/` (~147k LOC incl. tests; re-measure with `find crates/scripting/src -name '*.rs' | xargs wc -l`): `translate/` (`mod`, `source`, `archetype`, `compose`, `effects`, `tables`,
 `recognizers/{quest_stage_gate,rumble,two_state_activator}`); `fragment.rs` + `fragment/{effects,populate,
 state,systems}.rs` with the per-family appliers in `fragment/effects/{resolve,deferred,inventory,placement,scene,lock,
 player_control,vehicle_cinematic,ai_combat,quest_scoped,evaluate,guards,quest_vars,actor_values,actor_lists,
@@ -41,7 +41,7 @@ tail every Papyrus-call system shares, #5797 `e27c93a97`), `fragment/{reference,
 event delivery), `fragment/{updates,distance,events,hits,anim_events,menu_events}.rs` (registration families; `menu_events.rs` is FO4's `RegisterForMenuOpenCloseEvent` / `OnMenuOpenCloseEvent`, GUI-EVT-001/002, drained from the menu registry by `menu_open_close_event_system`; the extender families
 `fragment/{input_events,mod_events,external_events}.rs` are Dim 7's),
 `fragment/{package,perk,terminal}.rs` (PACK/PERK/TERM fragments); `quest_stages.rs`, `globals.rs`, `vm_state.rs`,
-`events.rs`, `cleanup.rs`, `timer.rs`, `recurring_update.rs`, `condition/`, `trigger.rs`, `player_control.rs`,
+`events.rs`, `cleanup.rs`, `timer.rs`, `recurring_update.rs`, `condition/`, `vats_context.rs` (the unsaved per-attack context VATS camera-path conditions read, Dim 3; the VATS runtime that writes it is `byroredux/src/systems/vats.rs`, `/audit-gameplay`), `trigger.rs`, `player_control.rs`,
 `equipment.rs`, `hands.rs` (Hand Equipment: what each of a Skyrim actor's hands holds, in `EquipmentSlots`; `equip_to_hand` is the one writer for the menu, console and script equips, and a dual-held stack taken below two keeps the right hand only, `EquipmentSlots::settle_hands_for_count`, #7405 `41ede0c35`; the rules are `/audit-gameplay`'s), `registry.rs`; the extender-library and MCM family (Dim 7): `mcm.rs` + `mcm/` (with the engine's own `.psc` scripts), `json_util.rs`, `jcontainers.rs`, `extender_catalog.rs`, `form_facts.rs`, `script_sources.rs`; `scene.rs` + `scene/{playback,quest_alias}.rs`, `package.rs`, `dialogue.rs`
 (incl. `DialogueSurfaceState`, `DialogueQuestConditions`), `cinematic.rs`, `combat.rs`
 (`FactionRelations`, `AiCombatState`), `magic.rs` (`SpellCatalog`/`SpellList`/`RaceSpells`, #4415; `CanonicalSpell::cast` is the Oblivion-only `SpellCastData` — every authored effect with its range, cost inputs and the Manual Spell Cost header), `player_cast.rs` (the player's cast: `ReadiedSpell` saved after `SpellList`, the gate `CastRefusal`, `settle` spending Magicka/Fatigue, `land_target`; Self/Touch/Target by `EffectRange`, Touch along the activation ray `SpellCastModel::touch_pick_length` = `iActivatePickLength`, #7082 `c343c141f`, an effect with an area reported ignored — the rules are `byroredux_core::character::SpellCastModel`'s; frontend `byroredux/src/player_cast.rs` + `commands/spell.rs`; started effects go through `magic_effects::{start_spell_effects,raise_cast_event}`, and the console `magic.cast`, ObScript `Cast` and a perk's activate choice still call `cast_spell` ungated, PSC-CST-007; #7079-#7081 `9feaee8c5`/`78178a558`/`e287dc77f`, pinned by `tests/player_cast_real_data.rs`), `story_manager.rs` (#5366 SM dispatch: `SmTree`, `StoryEvent`, `story_manager_dispatch_system`), `load_order.rs`
@@ -57,18 +57,18 @@ in its module doc; each is a `FORMAT_MAJOR` question for `/audit-save`): `quest_
 + `obscript_effects/` (`mod.rs` the effect table + shared helpers; `getters`/`inventory`/`combat`/`actor_state`/`world_state`/`presentation`, #6355 `aa29774ec`) + `obscript_more/` with its sibling runtimes `magic_effects.rs`
 (caster runtime), `magic_shaders.rs`, `script_packages.rs`, `challenges.rs` (Dim 6); `registration.rs` (the crate's
 `register`, #5806 — per-subsystem `install(world)` calls since #6706 `70e58334f`, plus three direct MCM `init_resource` calls; pinned by
-`register_installs_the_same_resource_set`, 162 resources); `papyrus_provider/`,
+`register_installs_the_same_resource_set`, 161 resources); `papyrus_provider/`,
 `compatibility.rs`; `papyrus_demo/` (reference scripts/test fixtures; `ScriptRegistry` is the pre-Skyrim
 `SCRI`→`SCPT` extension point — boot no longer seeds it). Engine side: `byroredux/src/cell_loader/references/
 {attach,synth_child}.rs`, `cell_loader/{spawn,exterior,unload,created,graph_nodes,enabled,relocated}.rs` + `cell_loader/exterior/{persistent,apply_job}.rs` (#6271 split of the exterior hub; `created.rs` places/spawns
 Created Object "At" references; `graph_nodes.rs` keeps the NiNode tree of graph-animated props; `enabled.rs` realizes a scripted `Enable()`'s withheld content into the same root — objects (#5065), disabled actors (#7465) and primitive triggers; `relocated.rs` is cross-cell actor travel, XCT, #6852-#6854), `asset_provider/script.rs`
 (`attach_vm_reference_script`, `check_running_quest_alias_scripts`, `check_quest_own_scripts`, `install_extender_probes`, `ProviderScriptLibrary`, `DecompiledPexCache`,
-`ensure_obscript_tables`; `build_script_provider` layers each loose `scripts\` root ahead of every script archive, highest-priority root first, its directory name as the principal, so a mod's loose `.pex` overrides a vanilla script, LMC-AST-005 `9726ce791`), `scene/scene_runtime.rs` (`populate_scene_runtime` — the ObScript quest/object/item installs, ambient
+`ensure_obscript_tables`; `build_script_provider` layers each loose `scripts\` root ahead of every script archive, highest-priority root first, its directory name as the principal, so a mod's loose `.pex` overrides a vanilla script, LMC-AST-005 `9726ce791`; a game profile's Creation Club script archives sit ahead of the listed script archives, #7591 `44b9aa0ac`), `scene/scene_runtime.rs` (`populate_scene_runtime` — the ObScript quest/object/item installs, ambient
 packages and the quest-fragment walk — and `materialize_scene_actor_alias_stubs`; both left `asset_provider/script.rs` in #6716 `6413d542b`; the new-game chargen quest comes from the game's INI, else `chargen_quest_default(game, rules)` — Fallout 3's profile gets `CG00` 0x1F388, New Vegas `VCG00`, #7359 `422c97842`),
 `asset_provider/{object_graph,actor_graph}.rs`, the MCM / extender host seams `byroredux/src/{mcm_files,mcm_hotkeys}.rs` and `commands/mcm.rs` (`mcm_page.rs`, the page itself, is shared with `/audit-ui`),
 `systems/{cinematic,npc_dialogue,forcegreet,story_events,scripted_sound,trap_hits,projectiles,archetype_idle}.rs`
 (consumers of the VM's request markers), the M43 Story Manager producers `systems/{random_conversation,attraction,mines,dead_body,iron_sights}.rs` (registered in `boot/schedule/update/quest_scene/story_manager.rs`) and `commands/story_actions.rs` (their console doors) and the M47.3 ObScript request consumers
-`systems/{script_requests,script_queries,revive,knockdown,flee,magic_shader,head_look}.rs` (`script_ui_request_system` logs `PendingMenus` except the chargen screens, which `chargen.rs` takes; `PlayBink` and `PlayMusic` left it — below), the app's movie player `byroredux/src/video.rs` (drains `PendingVideos`; `commands/video.rs` its console) and the music controller `byroredux/src/music/` (drains `PendingMusic`/`PendingStreamMusic`, reads `CellMusicTypes`), `commands/quest.rs` (`sm.event`, `dialogue.forcegreet`), `boot/schedule/` (one `register_*` file per subsystem under `update/<domain>/`, `late/` and `post_update/`, #6703/#6704 `22e0f71fc`/`49aa54e36`; a cross-subsystem order the old file position stood for is a named `run_after`/`run_before` constraint beside the later system, #6702 `065aac9c4`; `Access::with` lets a subsystem export its own declarations, #6701 `c22a9d410`), plus `crates/plugin/src/esm/records/{index,
+`systems/{script_requests,script_queries,revive,knockdown,flee,magic_shader,head_look}.rs` (`script_ui_request_system` logs `PendingMenus` except the chargen screens, which `chargen.rs` takes, and a bench's recipe menu, which `crafting.rs` takes; `PlayBink` and `PlayMusic` left it — below), the app's movie player `byroredux/src/video.rs` (drains `PendingVideos`; `commands/video.rs` its console) and the music controller `byroredux/src/music/` (drains `PendingMusic`/`PendingStreamMusic`, reads `CellMusicTypes`), `commands/quest.rs` (`sm.event`, `dialogue.forcegreet`), `boot/schedule/` (one `register_*` file per subsystem under `update/<domain>/`, `late/` and `post_update/`, #6703/#6704 `22e0f71fc`/`49aa54e36`; a cross-subsystem order the old file position stood for is a named `run_after`/`run_before` constraint beside the later system, #6702 `065aac9c4`; `Access::with` lets a subsystem export its own declarations, #6701 `c22a9d410`), plus `crates/plugin/src/esm/records/{index,
 script_instance}.rs` (VMAD retention; decode is `/audit-esm`).
 
 Ground truth: `docs/engine/scripting.md` (the M47.2 sections — "The Papyrus VM", "The frame budget", "Reference
@@ -82,15 +82,18 @@ since shipped; still real gaps — world-query search across unloaded data, cond
 injected packages/spells/keywords/names/voice-type/combat overlays — don't re-file as discoveries), crate docstrings
 (`translate/mod.rs`, `fragment.rs`, `fragment/vm/`, `fragment/budget.rs`, `cleanup.rs` marker house rules).
 
-**Known-open — cite, don't re-file** (re-verified 2026-11-30 with `gh issue view`; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
+**Known-open — cite, don't re-file** (re-verified 2026-12-05 with `gh issue view`; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
 its native, `Actor.HasMagicEffectWithKeyword`, is `54d314395`, `has_magic_effect_with_keyword_reads_only_applied_effects`; #6657 — M24.2 Phase 3, condition subjects and the FO3/FNV/Skyrim hooks — is open too, and still collects `Refs #6657` getter commits): #5764 (interpreter deferral ~0.8 µs a delivery; a value-called function or an
 array/struct-holding frame cannot suspend — the budget-split residual; its idle-walk half shipped as `11685934d`,
 Dim 2),
-Closed since the 2026-11-14 sync: #6854 (XCT Phase 3 — offscreen arrival, multi-hop, followers, census; `4b71155ca`/`52e514b62`, Dim 4), #6899 (`PlayMusic` replaces the
+Closed since the 2026-11-30 sync: #7714 (bound stage fragments gate on their log entry, `c1253300e`, Dim 2),
+#7621 (ObScript load-order queries, `801fa653d`, Dims 6/7), #7624 (VM declines logged, `d806620bf`, Dim 4), #7589 (jail
+confiscation, `e37234f40`, Dim 2), #7558 (`6b7b68a44`, Dim 6) and #4137 (retitled to the `DPLT` default package list,
+`6805b264b`, `/audit-ai`; its Use Script half is Dim 4). Closed since the 2026-11-14 sync: #6854 (XCT Phase 3 — offscreen arrival, multi-hop, followers, census; `4b71155ca`/`52e514b62`, Dim 4), #6899 (`PlayMusic` replaces the
 cell's music instead of mixing over it, `d8654678f`, Dim 6) and #6905 (ObScript `~` is unary minus, `ce438eb1a`, `a_tilde_negates_its_operand`, Dim 6); the Oblivion/skill-use arcs #7049-#7052 and #7053-#7056 (player spellcasting Phases 0-3 #7078-#7081, the block guard, the bow, fall damage) and the Message.Show / player-MoveTo
 work are folded into Scope and Dims 4/6 below. Closed since the 2026-11-06 sync: #5802 (closed 2026-11-07; hub-file growth — every subsystem migrated to its own
 `install` + `register_saved` + `register_*_systems` file, `bde3478db`/`e619dbbaf`, `93bcda9bc`, and the Part-of commits #6701-#6707
-`c22a9d410`..`5c983ecd0`: `register_late_systems` is a flat list of one call per subsystem (14 at HEAD), the Update domains and `register_post_update_systems` are flat
+`c22a9d410`..`5c983ecd0`: `register_late_systems` is a flat list of one call per subsystem (13 at HEAD), the Update domains and `register_post_update_systems` are flat
 call lists into one file per subsystem, `Scheduler::run_before`/`run_after` replace file position as the order carrier). Closed since the
 2026-10-31 sync: #5586 (the `mq101_conformance` example's oversized `run` — fixed
 `d7c47d741` (`run` 44 lines, one `check_*` per stage), then #6360 `01f48c929` split the file into
@@ -274,7 +277,8 @@ they cannot see:
   `resolve_entity_by_global_form_id` (#4694; every other id answers from `FormIdPool::entity_with_local`, a
   generation-keyed index rebuilt only when `FormIdComponent` membership moves, first duplicate wins as the old scan did,
   #6338 `ab3a604bf`) and its inverse `entity_global_form_id` returns 0x14 for the player
-  (#5979 `a6e66a08c`, which deleted the per-writer copies) — a local 0x14 special-case elsewhere is drift. A VMAD
+  (#5979 `a6e66a08c`, which deleted the per-writer copies) — a local 0x14 special-case elsewhere is drift, and the
+  number is spelled `PLAYER_REFERENCE` (the plugin actor module, re-exported by the scripting crate; #7527 `881482a13`). A VMAD
   `None` object property resolves to absent, never form 0 (`ScriptInstance::object_form_id`, #5971 `34cc809ae`). `Disable`/`Enable` classify the receiver through the same
   alias-aware `receiver_object` as their siblings (an alias-bound marker must not decline alone).
 - **Placeholders are coverage with a hole**: `Effect::is_placeholder` (`ShowAppearanceMenu`, `RequestSave`,
@@ -288,7 +292,7 @@ they cannot see:
   per-script one. `two_state_activator` resolves `isOpen` at spawn: the placement's VMAD value wins, else a state a door's `attach_door` already seeded from Open by Default is kept, else the `.psc` default (#7306 `d8cb945fd`, `a_seeded_open_state_survives_unless_the_placement_authors_is_open`). `quest_stage_gate` declines when the condition quest and the `SetStage` target disagree, and arms only the
   handler in effect in the script's **boot state** (the `Auto State`'s handler, else script scope; handlers
   only in non-auto states are ignored — #5639 `e1b7e31e7`, `advance_handler_must_be_in_the_boot_state`).
-  `rumble` extracts literal property values only. Fidelity gate: `recognizes_da10_and_reproduces_hand_builder`
+  `rumble` extracts literal property values only. Fidelity gate: `recognizes_the_stage_gate_and_matches_the_hand_builder_shape`
   (`.psc` side) **and** `da10_pex_reproduces_hand_builder_byte_for_byte` (`.pex` side, `#[ignore]`d, Skyrim SE
   data) — the `.psc` half alone never touches the decompiler; run both.
 - **Provider catalog is consulted after the canonical table** (`classify_effect_with_providers`: primitives
@@ -378,8 +382,14 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
   `insert` drops same-frame producers, #3277). A consumer that reads both must dedup the mirror as a multiset
   (as `quest_fragment_dispatch_system` does — otherwise a double advance) and must not claim (`poll`) the
   journal while it has nothing to consume (#3012); a new consumer picks a subscriber constant, not a private cursor.
-- **Populate**: `populate_quest_fragments_from_pex` merges all of a stage's `Fragment_N` effect chains in VMAD
-  order and *replaces* the installed chain (re-population must not duplicate); `QuestStageFragments::vmad`
+- **Populate**: `populate_quest_fragments_from_pex` keeps one `StageFragment` (effects + the QUST VMAD's log-entry
+  index) per `Fragment_N` binding, in VMAD order, and *replaces* the stage's installed chain (re-population must not
+  duplicate). `quest_fragment_dispatch_system` runs a fragment only when its stage log entry's conditions pass
+  (`gated_stage_effects` → `quest_stages::stage_log_entry_passes`, the same fail-closed `evaluate_modeled` gate the
+  terminal-stage system uses; #7714 `c1253300e`, `each_other_global_value_runs_only_its_matching_entry`); a binding
+  with no entry, or one the quest definitions do not carry, runs. The index is trusted only for VMAD versions below 6
+  (`populate_quest_fragments` in `asset_provider/script.rs`) — FO4 / Starfield bindings run ungated, a documented
+  gap. A dispatch path that concatenates a chain without the gate is the regression. `QuestStageFragments::vmad`
   is registered so `Property`-targeted effects resolve — a decline with a populated VMAD is a regression.
   `SceneFragments` is one binding per `(scene, event)`.
 - **Lock & enable ledgers** (`ReferenceLockState`, `ReferenceEnableState`, FormID-keyed, saved): a scripted
@@ -419,7 +429,9 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
   (`fragment/effects/deferred.rs`; dozens of per-family queues, flushed in a fixed order by `apply_at_depth` once the quest guards drop, most through
   the shared `drain_into_resource` helper, #6707): `Faction.SendPlayerToJail` → `jail_sends` and `Game.TeachWord`/`UnlockWord`
   (`Effect::ObtainWord`) → `word_gains` (`jail::send_player_to_jail` raises `ARRT`/`JAIL` and declines with no `CrimeModel`, #6569
-  `dcc3dc681`, and deposits into the evidence chest before taking a stack, #6573 `81332fc38`; `words_of_power::obtain_word` raises
+  `dcc3dc681`, and deposits into the evidence chest before taking a stack, #6573 `81332fc38` — `PayFine` / `GoToJail` confiscation
+  follows the same take-only-what-the-chest-accepted rule, with no delivery queue left, #7589 `e37234f40`, and keeps each
+  row's item state, #7561 `12831ea37`; `words_of_power::obtain_word` raises
   `NVPE`; a fake jail moves nobody), `SetRelationshipRank` and the VM friend-rank native → `relationship_events` (`CHRR`, #6572
   `076de275e`) — none may take a second resource lock under the pair; a new native that calls a `raise_*_story_event` inline is the
   recurrence.
@@ -523,7 +535,10 @@ Pattern-B marker still present. The binary crate's request consumers (`HavokImpu
 `obscript_objects.rs::the_reset_marker_is_taken_even_when_nothing_has_a_script` (it drains ahead of `collect_due`'s
 no-instances early returns, #6267 `cf7380e27`) — a new Pattern-B row needs its consumer run in one of those, not a text row. `request_drain_tests.rs::every_pattern_b_table_row_has_a_drain_test` (#7264 `c504ac64f`) requires every `cleanup.rs` table row to yield a marker named by a `drains("<Name>", ..)` case in one crate or the other and a `survives(..)` case in `cleanup.rs` (#7304 `24e49c6c5`); each helper asserts its label is the raised type's name and the scan skips comment lines, so a mislabelled or commented-out case no longer counts (#7273 `a97d2123c`).
 Also `cleanup_removes_all_event_types`;
-`boot/schedule/mod.rs::{transient_cleanup_is_the_last_late_exclusive, activation_flush_is_scheduled_before_every_activate_event_consumer, extension_event_adapters_run_before_transient_cleanup}`.
+`boot/schedule/mod.rs::{transient_cleanup_is_the_last_late_exclusive, activation_flush_is_scheduled_before_every_activate_event_consumer, extension_event_adapters_run_before_transient_cleanup, dialogue_equipment_events_reach_consumers_before_cleanup}`
+(the last since #7481 `0b08b706b`: a spoken fragment equips during Late, so dialogue registers in `late/script_hosts.rs`
+ahead of every `EquipmentEventBatch` reader; `extension_equipment_dispatch_system` runs after `obscript_item_system`,
+which appends to the batch while it runs, #7653 `3690bdb73`).
 - **Marker lifetime — two sanctioned patterns** (module doc of `cleanup.rs` is authoritative): **A** = listed in
   `event_cleanup_system` for markers with no single owner (last system in `Stage::Late`); **B** = drained
   *unconditionally at the head* of the one owning consumer (no early return before the drain, or the marker
@@ -561,7 +576,7 @@ calling `take_requests` is the recurrence).
   reads `is_running` alone — a stopped/completed/failed quest is not running, #5636 `aac92c6ca`; the plugin-side
   `param1_is_form_id` load-order remap mirrors the catalog by index, with rows for 56/71/74 and an exhaustive
   mirror test, #5637 `722c06a76`; M47.2 grew `CATALOG` to 48, #5778 `71e488a26` to 52, #5750/#6251/the crime
-getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +9 to 97, #6545 `d3db6fd58` +4 to 101 and #6657's `IsWeaponSkillType` (109, FO3/FNV) to 102 and `GetPermanentActorValue` (495, FO3/FNV, #6654 `3ae93950b`) to 103 and `GetSleeping`/`GetUnconscious`/`GetIsCreatureType` (PERK-HOOK-007, `b73899734`) to 106 and Skyrim-only `IsTorchOut` (102, `d3460fa73`) to 107, and `GetOffersServicesNow` (255, true when the `ActivePackages` row's `PackageRegistry` record has package flag bit 0, `955e9676e`, `get_offers_services_now_reads_the_active_package`) to 108 (the array length is the live count; #6251 `f57c75616` added 35 `GetDisabled`, 47 `GetItemCount`
+getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +9 to 97, #6545 `d3db6fd58` +4 to 101 and #6657's `IsWeaponSkillType` (109, FO3/FNV) to 102 and `GetPermanentActorValue` (495, FO3/FNV, #6654 `3ae93950b`) to 103 and `GetSleeping`/`GetUnconscious`/`GetIsCreatureType` (PERK-HOOK-007, `b73899734`) to 106 and Skyrim-only `IsTorchOut` (102, `d3460fa73`) to 107, and `GetOffersServicesNow` (255, true when the `ActivePackages` row's `PackageRegistry` record has package flag bit 0, `955e9676e`, `get_offers_services_now_reads_the_active_package`) to 108 and FO3/FNV's VATS camera-path family — `GetVATSValue` 408 (`84b551a75`), the area checks 518-521 (`359e65b1c`) and the visibility checks 525-528 (`d46924740`), all read from `vats_context.rs`'s `VatsActionContext` and answering 0 outside playback; 518-528 resolve to `Unknown` in other games through `from_index_in` — to 117 (the array length is the live count; #6251 `f57c75616` added 35 `GetDisabled`, 47 `GetItemCount`
 (a form list sums its members), 64 `GetIsCreature`, 84 `GetDeadCount`, 131 `GetPCIsSex`, 289 `IsInCombat`, FNV's
 420/421 `GetObjectiveCompleted`/`Displayed`, 431 `GetHealthPercentage`, 546 `GetQuestCompleted`; #5750 `20d01cd6c`
 426/427 `GetIsVoiceType` and 700 `IsCommandedActor`; the crime commits the `GetCrimeGold`/`GetCrime`/`IsGuard`/
@@ -583,10 +598,10 @@ getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +
   display/selection default only: a consumer that *acts* on a pass must decline on any `Unknown` term first
   (Story Manager nodes, #5380; the ambient force-greet install's `package_conditions_fully_modeled`, #5376;
   dialogue INFOs, #5752; scene/phase starts, quest-log entries, objective targets, base-form trigger advances and
-  consumable branches through `evaluate_modeled`, #5993 `9b6dcf872`;
+  consumable branches through `evaluate_modeled`, #5993 `9b6dcf872`; bound stage fragments, #7714, Dim 2;
   every such check goes through the one game-aware `condition::is_modeled` — fn 79 `GetQuestVariable` reads
   `ObScriptQuestLocals` on Oblivion/FO3/FNV and stays unmodeled on FO4/Starfield where 79 is another function,
-  `f67d82b3c`; catalogued indices another game reuses or cannot answer — 102 (Skyrim alone models hands), 109, 125, 131, 403, 426/427, 431, 438 (FO4/FO76/Starfield `HasKey`), 449, 459, 495, 533, 550, 555, 630, 659 (FO4 `HasVMScript`, #6570 `57a49a4d4`) — are unmodeled there (`FOREIGN_INDICES`, per-game rows), #5990 `9f418b4fa`; the VM-bridged getters (`vm_getter_command`: the ten of #6460 plus #6558's nine, #6545's four and the three activate-perk getters, 26 in all) are modeled only where `obscript_cmd::getter_answers_conditions` finds the VM's row — FO3/FNV, and Oblivion for the four `OBLIVION_CONDITION_GETTERS` (5/18/32/50, #6554 `6dec5c4a9`); an untranslatable `GetActorValue` index is unmodeled), and
+  `f67d82b3c`; catalogued indices another game reuses or cannot answer — 102 (Skyrim alone models hands), 109, 125, 131, 403, 426/427, 431, 438 (FO4/FO76/Starfield `HasKey`), 449, 459, 408, 495, 533, 550, 555, 630, 659 (FO4 `HasVMScript`, #6570 `57a49a4d4`) — are unmodeled there (`FOREIGN_INDICES`, per-game rows), #5990 `9f418b4fa`; the VM-bridged getters (`vm_getter_command`: the ten of #6460 plus #6558's nine, #6545's four and the three activate-perk getters, 26 in all) are modeled only where `obscript_cmd::getter_answers_conditions` finds the VM's row — FO3/FNV, and Oblivion for the four `OBLIVION_CONDITION_GETTERS` (5/18/32/50, #6554 `6dec5c4a9`); an untranslatable `GetActorValue` index is unmodeled), and
   a new intrusive consumer that trusts the fail-open pass is the finding; `RunOn`
   resolution declines (condition fails) on an unresolvable target rather than defaulting to the subject; a
   wrong sentinel flips a condition. `crates/plugin/src/consumables.rs` borrows fn-586 semantics by profile
@@ -627,12 +642,14 @@ Untrusted-Input: Yes — `.pex` bytes come from possibly-modded archives.
 - **Silent-miss everywhere**: no `--scripts-bsa`, VMAD absent, `.pex` missing (`extract_pex` → `None`), decode/
   decompile failure, recognizer miss — every branch is `continue`/`return`, never `unwrap`/`expect`.
   `--scripts-bsa` is repeatable, **first-listed-archive-hit wins** (the inverse of mod-manager priority:
-  list overrides first); `pex_archive_path` normalizes to `scripts\<lowercase>.pex` (a wrong prefix/separator =
-  every `.pex` misses, zero attach, no error).
+  list overrides first; a copy that fails to extract falls through to the next source, and `source_of` agrees); `pex_archive_path` normalizes to `scripts\<lowercase>.pex` (a wrong prefix/separator =
+  every `.pex` misses, zero attach, no error). A script the VM declines at attach is not silent: `report_vm_decline`
+  logs it once per name at info (#7624 `d806620bf`, `a_script_the_vm_declines_is_reported`).
 - **Script sources**: `base_record_script_instance` (VMAD on ACTI/CONT/NPC/CREA, item family, statics family
   incl. STAT/MSTT/FURN/DOOR/LIGH/…, TERM; pins per family) and legacy `base_record_script` (SCRI incl. the
   statics family). `dedup_vmad_scripts` merges up to three VMADs in priority order: the REFR's, the base's and, on
-  Skyrim only, the "Use Script" (0x0200) template chain's (`use_script_template_instance`, `e24a6cc28`, Refs #4137:
+  Skyrim only, the "Use Script" (0x0200) template chain's (`use_script_template_instance`, `e24a6cc28`, Refs #4137,
+  since closed on its `DPLT` half:
   the actor keeps its own scripts and adds the template's; FO3/FNV/FO4 are unmeasured and keep their own). Names
   differing only by case collapse to one attach; a reference that lists a script with fewer properties than the base
   copy (else the template copy) keeps its own values and inherits the rest —
@@ -764,7 +781,10 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   `RunOn::QuestAlias`, and `SceneShowCommand` all resolve through (one entry point — a debug view must not use
   a different path); an unfilled alias returns `None`, never fabricates an entity;
   `apply_alias_injections`/`QuestAliasInjectionState` (permanent inventory-grant ledger, saved) must not
-  double-grant after load. **Refresh pre-filters must be exact supersets**: `refresh_scene_actor_bindings`
+  double-grant after load. A save load seats alias package overlays before the ambient re-seat through
+  `seat_alias_package_overlays`, a packages-only refresh (no faction memberships or inventory grants) that must leave
+  the bindings dirty so the first Update redoes the full refresh (#7694 `0cd2257ce`,
+  `seating_a_load_stamps_only_the_alias_package_overlays`). **Refresh pre-filters must be exact supersets**: `refresh_scene_actor_bindings`
   visits per-fill `CandidateIndex` buckets and skips/filters condition-only fills via `subject_requirement`
   (`ConditionFunction::reads_run_on_entity` and `is_deterministic` must stay exhaustive — a stochastic
   function like `GetRandomPercent` is never folded into a once-for-everyone value, #5645; `run_on_identity`
@@ -841,7 +861,11 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   greeter holds instead of stripping the first's line (#5642 `c0c9c9d1b`,
   `two_same_frame_force_greeters_open_one_conversation`).
   Walk steps write `Transform` (not `GlobalTransform`) and `PhysicsWorld` is held for the step alone (#5373/#5371
-  `f0c683ef1`). Every opened conversation raises an `AHEL` story event; `raise_hello_story_event` resolves the
+  `f0c683ef1`), through the shared `navmesh_path::apply_walk_step` (#7701 `a153f615d`,
+  `cached_single_actor_movers_share_apply_walk_step`). A directive no package owns (script, crime alarm, guard rush) is
+  a saved column and rides the stream snapshot; a package-owned one is re-stamped by the reinstalled package (#7695
+  `3e785e0d6`, `an_unowned_force_greet_directive_survives_save_load_round_trip`). The unsaved `Greeted` marker stops a
+  package that already greeted from greeting again after a stream respawn (#7693 `4847eb7b5`). Every opened conversation raises an `AHEL` story event; `raise_hello_story_event` resolves the
   location *before* taking the `StoryEvent` guard and the open sites scope their `LoadedCellIndex` read to a clone
   (#5372 `1c15a2270` — the `LoadedCellIndex → StoryEvent → LoadedCellIndex` cycle). The `npc_dialogue_selection`
   Access row declares the cross-file voice and AHEL hops, and the declaration scan
@@ -971,6 +995,8 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
   (drop before quest resources); the router's conditioned advances are evaluated in a pre-pass *before* the
   `QuestStageState` guard (the evaluator re-reads it for the GetStage family; source-pinned, #6008 `22ba1f5fe`). Cinematic systems take `Transform` before `ActorCinematicState`/
   `HorseTetherState` (#4546, `docs/engine/ecs.md` canonical chain; `BYRO_LOCK_ORDER_CHECK=1` is the gate).
+  `cinematic_horse_route_system` clones `PackageTargetRegistry` rather than hold it over component locks (travel and
+  escort read it under `Transform`, `d6e2f30e5`).
 - **Cinematic retention** (`cinematic_retained_entities` computed once per unload batch;
   `strip_retained_cell_root(world, victims, retained)` per cell, scoped to `retained ∩ victims`): walk is
   transitive over `Children` (`active_tether_retains_horse_cart_rider_and_hierarchy`); stripping never
@@ -1053,7 +1079,9 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   `IsPlayerActionActive` index but the tracked jump into `Action::Declined`, pinned by
   `untracked_state_declines_instead_of_answering_a_constant`; `obscript_more` answers only from a named page, engine state or the ledger); the
   remaining unmodelled tail and each command's blocker are tabled in `docs/engine/scripting.md` (M47.3 phase 3) —
-  not new findings. Dialect tables (xNVSE vs xOBSE opcode
+  not new findings. The VM runs the extender load-order queries `IsModLoaded` / `GetModIndex` (xNVSE and OBSE) and
+  xNVSE's `GetNumLoadedMods`, each only under the loaded game's own `ScriptExtender` dialect (#7621 `801fa653d`,
+  `the_vm_runs_the_extenders_load_order_queries`). Dialect tables (xNVSE vs xOBSE opcode
   numbering, `ObscriptDialect`) stay separate because the same number names unrelated commands.
 - **Message / MessageBox** (`5182f7817`): `decode_message` parses the `[u16 length]` text, the set/if-format variable
   list and the button strings out of the statement's own argument region (untrusted: every length is checked against
@@ -1091,7 +1119,7 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   `.github/workflows/real-data-gates.yml` (#5088 `1377d3463`).
 - **Result scripts** (`obscript_results.rs`, `6db47b0e4`): the compiled streams a FO3/FNV/Oblivion `QUST` stage item and
   a dialogue `INFO` carry inline (`QuestStageLogEntry::result_script`, `result_script_begin`/`_end`).
-  `obscript_stage_result_system` (exclusive `Update`, run **twice**: first as `obscript_stage_results_before_quest_ticks` (#7558), before `obscript_quest_tick_system`, so a
+  `obscript_stage_result_system` (exclusive `Update`, run **twice**: first as `obscript_stage_results_before_quest_ticks` (#7558 `6b7b68a44`), before `obscript_quest_tick_system`, so a
   stage set after last frame's pass applies its result before GameMode reads it, and after the tick and MenuMode
   systems; `f7da2b3d6`, `stage_results_run_before_and_after_the_quest_ticks`) polls the quest journal as
   its own subscriber, shared by both registrations so each result runs once (`OBSCRIPT_STAGE_QUEST_EVENT_SUBSCRIBER`, Dim 2), and runs every stage item whose conditions pass
@@ -1106,7 +1134,8 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   cell's music (#6899 `d8654678f`), and a folder-form `MUSC` `FNAM` (the #6438 "nothing plays" fence) now expands to the playable files directly in the folder
   (`music/directive.rs`; an empty folder or a missing file leaves the playing track alone, MUS-SRC-012) — `systems/script_requests.rs`
   holds no music or video consumer (it keeps `UseWeapon`, inventory reset, sleep, actor alpha, reload and menu reporting; the case-insensitive name lookup is `name_lookup.rs`'s `get_case_insensitive`). `PlayBink` (`PendingVideos`, string-form command) goes to the app's
-  movie player (`video.rs`) and logs nothing to `ScriptRequestLog`; character-creation `PendingMenus` open `chargen.rs`'s page.
+  movie player (`video.rs`) and logs nothing to `ScriptRequestLog`; character-creation `PendingMenus` open `chargen.rs`'s page and a bench script's `ShowRecipeMenu` opens the crafting
+  page (`crafting::request_category`, `a83e1eb58`).
   Skyrim's Papyrus `MusicType.Add` / `Remove` (no longer a no-op, `fdd2c34a6`) queue onto `PendingMusicTypes`
   (`music_requests.rs`) only for a form `MusicTracks` knows; `MusicController::apply_music_type_requests` keeps one
   request per form, the lowest priority number takes `Layer::Script`, a finished or missing playlist retires its request,
@@ -1182,9 +1211,12 @@ registry by design).
   engine state or decoded records. A component the engine does not read, or state it does not track, stops the run
   with that reason rather than answering the empty value (`form_facts.rs`; the voice slot and `GetSpellCount` /
   `GetNthSpell` are declared gaps). `extender_catalog.rs` loads `docs/data/extenders/*.tsv` (generated by
-  `scripts/extender-catalog.py`); coverage is measured — the VM checker accepts the declared signature, or the SDK
-  classifies it `Native` — and pinned by `coverage_counts_are_the_published_ones`. SKSE / F4SE version probes answer
-  per mod from the calls its own scripts make (`probe_answer`, installed by `install_extender_probes` for Skyrim and
+  `scripts/extender-catalog.py`); coverage is measured by `extender_catalog::served` and pinned by
+  `coverage_counts_are_the_published_ones`: the row's own VM serves it (Papyrus: the checker accepts the declared
+  signature; ObScript: the VM has a row for the compiled opcode), or, for a Papyrus row only, the SDK classifies it
+  `Native` — an SDK adapter alone does not serve an ObScript command (#7621 `801fa653d`). SKSE / F4SE version probes answer
+  per mod from the calls its own scripts make — a mod being its root's loose tier plus mounted archives, winning copies
+  only, the same grouping preflight uses (`61c9fdfdf`) — (`probe_answer`, installed by `install_extender_probes` for Skyrim and
   Fallout 4 load orders only), so a native the check accepts but every run then stops on overstates the answer. The
   checker judges by name and receiver kind (a documented over-count). SKSE `ActorBase.SetVoiceType` (Skyrim only; an NPC
   base and a known voice type or None, else the run stops) writes a session override into `ActorBaseTraits` that dialogue

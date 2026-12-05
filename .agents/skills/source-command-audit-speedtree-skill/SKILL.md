@@ -1,6 +1,6 @@
 ---
 name: source-command-audit-speedtree-skill
-description: Audit ByroRedux SpeedTree (.spt) for Oblivion, Fallout 3, and Fallout New Vegas. Covers the parameter reader, TREE-to-billboard and wind wiring, procedural trunk, branch, and leaf generation, and the reference-billboard comparison harness. Use for SpeedTree, .spt, tree billboard, or procedural tree generation audits.
+description: Audit ByroRedux SpeedTree (.spt) for Oblivion, Fallout 3, and Fallout New Vegas. Covers the parameter reader, TREE-to-billboard and wind wiring, procedural trunk, branch, and leaf generation and its preview-gated engine route, and the reference-billboard comparison harness. Use for SpeedTree, .spt, tree billboard, or procedural tree generation audits.
 ---
 
 # SpeedTree Subsystem Audit

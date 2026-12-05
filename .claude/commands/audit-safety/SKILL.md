@@ -19,19 +19,19 @@ a dimension whose Paths have no commits since the last `AUDIT_SAFETY_*` report.
 ## Scale of the surface (re-measure; do not trust these figures)
 
 Census recipe: `grep -rwo unsafe <crate>/src | wc -l` for tokens, `grep -rnE 'unsafe[[:space:]]*\{' <crate>/src`
-for blocks — **read the hits**: word counts also match prose and source-scan strings (`byroredux` reports 7 tokens and
-only 4 real blocks). Re-measured 2026-11-30 at 560a2df83 (since 7bc1211a3 the renderer is net +1 block / +2 `unsafe fn`, the two new ones being `create_blas_storage` in `vulkan/acceleration/predicates.rs`, #7496 4471e8522, and `CompositePipeline::dispatch_local_fire`, #6838 94574cd4a; no new impl, and no other crate gained `unsafe`). At 7bc1211a3 on 2026-11-28 (since 901d899e7 the renderer gained no `unsafe` code, only +1 token in a source-scan string in `scene_buffer/destroy_coverage_tests.rs`; the one new unsafe surface is the new crate `crates/xwma`, Tail below). Earlier, at 901d899e7 on 2026-11-23: 1039 tokens (the 71 commits since d3b8acb4a added no `unsafe` code: the +3 tokens are the `split_once("unsafe fn …")` source-scan string literals of the #7360 / #7364 tests, 1039 / 727 / 123 / 48 at HEAD; the 143 commits before that, since bf977bfb3, added exactly one `unsafe impl` and no block: `NoUninit for GpuSkyAperturePlane` in `vulkan/scene_buffer/gpu_types.rs`, RLT-IBL 84104564e, +1 token, 1036 / 727 / 123 / 48 at d3b8acb4a; at bf977bfb3 on 2026-11-22 the 52 commits since 91e91aeac added one file with `unsafe`, `vulkan/acceleration/blas_terrain_patch.rs`, #7221 ff339f658: +12 tokens / +9 blocks / +3 `unsafe fn` / no new impl, 1023 / 718 / 120 / 47 at 91e91aeac; the 142 commits before that, since 2d857fff2, added exactly one pass with `unsafe`, `vulkan/terrain_patch.rs`, #7152 84f04205f: +9 tokens / +7 blocks / +1 `unsafe fn` / +1 `NoUninit` impl, 1014 / 711 / 119 / 46 at that baseline on 2026-11-20, unchanged from 2026-11-19 at a7d4b49bb; earlier 935 / 686 / 117 / 45 at 8ff82d514 on 2026-11-14; 933 / 684 / 117 / 45 at 88c239b35 on 2026-11-09; 936 / 688 / 116 / 45 at 66c85af80 on 2026-11-06; 900 / 669 / 102 / 44 at 8985a2e99 on 2026-10-31; 948 / 717 / 102 / 44 at eae8fd740 on 2026-10-27; 943 tokens / 716 blocks / 100 `unsafe fn` / 38 impls at 1be33af66 on 2026-10-21; 922 / 704 at f4ae42a6f on 2026-10-15; #5593 (c6d36b4e7) removed eleven; #5273 removed five earlier):
+for blocks — **read the hits**: word counts also match prose and source-scan strings (`byroredux` reports 10 tokens and
+only 6 real blocks). Re-measured 2026-12-05 at 73e54c199: since 560a2df83 the renderer gained no block and lost one `unsafe fn` (the unused composite `dispatch` wrapper, #7556 d74d4df7a), `byroredux` gained the glibc allocator FFI (0def84e78, Dim 1) and `crates/pex` lost its only `unsafe` (13831994c). Before that, at 560a2df83 on 2026-11-30 (since 7bc1211a3 the renderer is net +1 block / +2 `unsafe fn`, the two new ones being `create_blas_storage` in `vulkan/acceleration/predicates.rs`, #7496 4471e8522, and `CompositePipeline::dispatch_local_fire`, #6838 94574cd4a; no new impl, and no other crate gained `unsafe`). At 7bc1211a3 on 2026-11-28 (since 901d899e7 the renderer gained no `unsafe` code, only +1 token in a source-scan string in `scene_buffer/destroy_coverage_tests.rs`; the one new unsafe surface is the new crate `crates/xwma`, Tail below). Earlier, at 901d899e7 on 2026-11-23: 1039 tokens (the 71 commits since d3b8acb4a added no `unsafe` code: the +3 tokens are the `split_once("unsafe fn …")` source-scan string literals of the #7360 / #7364 tests, 1039 / 727 / 123 / 48 at HEAD; the 143 commits before that, since bf977bfb3, added exactly one `unsafe impl` and no block: `NoUninit for GpuSkyAperturePlane` in `vulkan/scene_buffer/gpu_types.rs`, RLT-IBL 84104564e, +1 token, 1036 / 727 / 123 / 48 at d3b8acb4a; at bf977bfb3 on 2026-11-22 the 52 commits since 91e91aeac added one file with `unsafe`, `vulkan/acceleration/blas_terrain_patch.rs`, #7221 ff339f658: +12 tokens / +9 blocks / +3 `unsafe fn` / no new impl, 1023 / 718 / 120 / 47 at 91e91aeac; the 142 commits before that, since 2d857fff2, added exactly one pass with `unsafe`, `vulkan/terrain_patch.rs`, #7152 84f04205f: +9 tokens / +7 blocks / +1 `unsafe fn` / +1 `NoUninit` impl, 1014 / 711 / 119 / 46 at that baseline on 2026-11-20, unchanged from 2026-11-19 at a7d4b49bb; earlier 935 / 686 / 117 / 45 at 8ff82d514 on 2026-11-14; 933 / 684 / 117 / 45 at 88c239b35 on 2026-11-09; 936 / 688 / 116 / 45 at 66c85af80 on 2026-11-06; 900 / 669 / 102 / 44 at 8985a2e99 on 2026-10-31; 948 / 717 / 102 / 44 at eae8fd740 on 2026-10-27; 943 tokens / 716 blocks / 100 `unsafe fn` / 38 impls at 1be33af66 on 2026-10-21; 922 / 704 at f4ae42a6f on 2026-10-15; #5593 (c6d36b4e7) removed eleven; #5273 removed five earlier):
 
-- `crates/renderer/src`: **1043** word tokens — 728 `unsafe {`
-  blocks, 125 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~229: prose and source-scan
+- `crates/renderer/src`: **1042** word tokens — 728 `unsafe {`
+  blocks, 124 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~228: prose and source-scan
   strings; the newest are `create_blas_storage` and `dispatch_local_fire` above, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 48 `unsafe impl` (every one a `NoUninit`, the
   `buffer.rs` primitive macro and `[T; N]` blanket included; newest: `GpuSkyAperturePlane` in `scene_buffer/gpu_types.rs`, `TerrainPatchPush` in `terrain_patch.rs`, `FarSunProjection` in `composite.rs`; earlier: `NoUninit for ScatterPush` / `BladePush` / `BenchPush`, #6033 02b828fff, then #6270
   dedf6c0d6 added `Push` (shadow filter), `AtrousPush`, `WaterPush`, `PresentationPushConstants` and both skin push structs
   and routed those casts plus the geometry / morph-weight / bind-inverse bulk views through `byte_view`, dropping their
-  hand-rolled `from_raw_parts` blocks), ~855 `SAFETY` mentions. Growth since 10-15 is new
+  hand-rolled `from_raw_parts` blocks), ~854 `SAFETY` mentions. Growth since 10-15 is new
   passes — `vulkan/shadow_filter.rs` (10 blocks + `unsafe fn destroy`) and the SKYAL cloud-shadow bake
   `vulkan/sky_cube/cloud_shadow.rs` (7 now, + `unsafe fn record` / `destroy`, c231f5b5f); since 10-31 the world-space combustion local
-  grid `vulkan/volumetrics/local_grid.rs` (13 blocks now, #6533 / d3e3acc7b) and the M-LIGHT scene-linear capture
+  grid `vulkan/volumetrics/local_grid.rs` (12 blocks now, #6533 / d3e3acc7b) and the M-LIGHT scene-linear capture
   `vulkan/context/linear_capture.rs` (2 now, 75b4024df); since 11-20 the TSD-4.1 terrain displacement pass `vulkan/terrain_patch.rs` (6 blocks + `unsafe fn record` + `unsafe impl NoUninit for TerrainPatchPush`: pipeline / layout / descriptor-set creation, the record body, and the hand-written `destroy`; +1 block in `context/dispatch_skin_and_cluster.rs` for its recording); since 11-22 the TSD-4.2 patch-BLAS set `vulkan/acceleration/blas_terrain_patch.rs` (7 blocks + 3 `unsafe fn`: the AS size query / create / address reads, the forwarding call, the scratch-address read, the one batched build, and teardown; +2 blocks in `dispatch_skin_and_cluster.rs` for the buffer-address reads and the record call), +5 in `context/helpers.rs`, while `screenshot.rs` / `depth_capture.rs`
   lost four each to a shared readback helper — plus `descriptors::clamp_sampler`
   (`unsafe fn`, #5809 31f4919d5, which first spliced it between `memory_barrier`'s doc and item, leaving the wrong fn
@@ -44,14 +44,15 @@ only 4 real blocks). Re-measured 2026-11-30 at 560a2df83 (since 7bc1211a3 the re
   (pinned by `device_names_read_through_bounded_accessors`); `vulkan/groundcover.rs` split into
   `vulkan/groundcover/{construct,frame}.rs` (16 + 6 today). Since 11-14 the +25 blocks / +79 tokens are mostly the edition-2024 migration (153f611a7, 607e2e9a1): *unsafe_op_in_unsafe_fn* is warn-by-default in edition 2024 and CI runs clippy with `-D warnings`, so an `unsafe fn` body now wraps its operations in an `unsafe {}` block with a `// SAFETY: this is the whole body of the `unsafe fn`…` comment (`sync.rs` 3 → 7, `geometry_pass.rs` 2 → 7, `skin_compute.rs` 10 → 15, `sky_cube.rs` 6 → 10, `water.rs` 13 → 16), plus `unsafe fn dispatch_far_sun` / `descriptors::destroy_pass_object_sets`; the pass-teardown consolidation (#6371) took blocks back out (`volumetrics/init.rs` 17 → 12, `groundcover_models.rs` 14 → 10, `teardown.rs` 5 → 2). Apart from `terrain_patch.rs` and `blas_terrain_patch.rs` above, no new file with blocks. #6358 (0288f468d) turned `vulkan/gpu_timers.rs`'s 50 per-pass `cmd_<pass>_start/_end` methods into
   `cmd_start` / `cmd_end` over `TimerPass` table rows, taking it from 66 blocks (the old densest file) to 18 — the −48 block drop is that
-  consolidation, not removed unsafe surface. Densest files: `vulkan/acceleration/blas_static.rs` (28), `vulkan/context/resize.rs` (28),
-  `vulkan/groundcover_bench.rs` (26), `vulkan/composite.rs` (26), `vulkan/presentation.rs` / `context/helpers.rs` (21 each), `vulkan/svgf.rs` / `vulkan/bloom.rs` (20 each), `vulkan/texture.rs` (19; svgf fell 22 → 19 when #6371 b7fe116f1 routed its teardown through `descriptors::destroy_pass_objects`). Compare against the previous
+  consolidation, not removed unsafe surface. Densest files: `vulkan/acceleration/blas_static.rs` (29), `vulkan/context/resize.rs` (28),
+  `vulkan/groundcover_bench.rs` (26), `vulkan/composite.rs` (25), `vulkan/presentation.rs` / `context/helpers.rs` (21 each), `vulkan/svgf.rs` / `vulkan/bloom.rs` (20 each), `vulkan/texture.rs` (19; svgf fell 22 → 19 when #6371 b7fe116f1 routed its teardown through `descriptors::destroy_pass_objects`). Compare against the previous
   report, not this text.
 - Tail: `crates/fsr3-sys` 10 blocks in `src` (one is the test-only `byro_fsr3_abi_layout` probe; Dim 1) plus 20 in the
   `examples/vulkan_context_smoke.rs` harness, `crates/nif` 1
   POD-read site + 4 `unsafe impl AnyBitPattern` (Dim 2), `crates/core` 4 in `ecs/query.rs` (`/audit-ecs` Dim 3)
-  + 1 in `string/mod.rs` (`from_utf8_unchecked` after an ASCII-only fold) + 1 test-only, `crates/pex` 1
-  transmute (Dim 2), `byroredux` 4 — `cell_loader/unload.rs` 1, the NVML GPU-name probe's
+  + 1 in `string/mod.rs` (`from_utf8_unchecked` after an ASCII-only fold) + 1 test-only, `byroredux` 6 —
+  `memory_report/allocator.rs` 2 blocks plus one `unsafe extern "C"` block (glibc `mallinfo2` / `malloc_trim`, Dim 1),
+  `cell_loader/unload.rs` 1, the NVML GPU-name probe's
   `get_physical_device_properties` in `app_events.rs` (both commented since b7bc84722/#5120, which also replaced the
   `CStr::from_ptr` block with `device_name_as_c_str`), and two `std::env::set_var` calls in `boot/cli.rs` / `boot/mod.rs` (`unsafe` since edition 2024; each
   commented as main-thread, pre-thread argv handling — any `set_var` / `remove_var` reachable after a thread starts is the finding), `tools/byro-launcher/src/preflight.rs` 2 blocks (one is `describe`'s whole-body wrapper) + 1 `unsafe fn` (Vulkan loader probe; its two name reads
@@ -63,22 +64,22 @@ only 4 real blocks). Re-measured 2026-11-30 at 560a2df83 (since 7bc1211a3 the re
   `is_x86_feature_detected!("avx2")` dispatch; Dim 2). `crates/bink2` is outside the renderer's `deny` lint, so
   comment presence is a by-hand check (all 15 carry a `// SAFETY:` since 1de2673b7 added one to the `idct_px` store block).
 - No `unsafe` at all (the remaining hits are prose): `crates/{audio,bgsm,binkaudio,boot-request,bsa,debug-protocol,
-  debug-server,debug-ui,facegen,game-detect,hkx,menuxml,mod-runtime,native-ui,papyrus,physics,platform,save,scripting,
+  debug-server,debug-ui,facegen,game-detect,hkx,menuxml,mod-runtime,native-ui,papyrus,pex,physics,platform,save,scripting,
   sdk,settings-io,sfmaterial,spt,terrain-height,ui,video}` (`binkaudio` and `video` are new since 11-09, `native-ui` since 11-17 (f12ac1b82); `video` decodes Bink 1
   through the safe pure-Rust `mercs2_bink` dependency) (`terrain-height` is new, 5017a64c2) and `tools/{byro-dbg,byro-detect,texture-upscale}`.
   **The absence is now compiler-enforced** (153f611a7): the workspace root declares `[workspace.lints.rust] unsafe_code = "forbid"` and every
-  unsafe-free crate in the list above opts in with `[lints] workspace = true` (`crates/sdk` dropped its own crate attribute for it); the eleven
-  crates that carry `unsafe` — `renderer`, `core`, `nif`, `plugin`, `bink2`, `fsr3-sys`, `cxx-bridge`, `pex`, `xwma`, `byroredux`, `byro-launcher` — do not
+  unsafe-free crate in the list above opts in with `[lints] workspace = true` (`crates/sdk` dropped its own crate attribute for it); the ten
+  crates that carry `unsafe` — `renderer`, `core`, `nif`, `plugin`, `bink2`, `fsr3-sys`, `cxx-bridge`, `xwma`, `byroredux`, `byro-launcher` — do not
   inherit it (Cargo cannot override an inherited table, so a crate's first `unsafe` forces a visible manifest edit; all but `xwma` carry
   `unsafe_code = "allow"`, and `xwma`'s own `[lints.rust]` table sets only *unsafe_op_in_unsafe_fn* to deny). Audit that a new crate opts in, and that none drops `workspace = true` without an `unsafe` census row.
 
 ## Dimensions
 
 ### 1. FFI Lifetime Safety (live crossings first) — CRITICAL class
-Paths: `crates/fsr3-sys/`, `crates/xwma/`, `third_party/ffmpeg/`, `crates/renderer/src/vulkan/frame_upscaler.rs`, `crates/ui/src/`, `tools/byro-launcher/src/preflight.rs`, `crates/cxx-bridge/`
+Paths: `crates/fsr3-sys/`, `crates/xwma/`, `third_party/ffmpeg/`, `third_party/ruffle/`, `crates/renderer/src/vulkan/frame_upscaler.rs`, `crates/ui/src/`, `tools/byro-launcher/src/preflight.rs`, `crates/cxx-bridge/`, `byroredux/src/memory_report/allocator.rs`
 First step: `grep -nE 'unsafe|# Safety|extern "C' crates/fsr3-sys/src/lib.rs crates/xwma/src/codec.rs`
 
-- **`crates/fsr3-sys` is one of two real FFI crossings** (`crates/xwma` is the other, next bullet) and sits on the default render path:
+- **`crates/fsr3-sys` is one of two vendored-native FFI crossings** (`crates/xwma` is the other, next bullet) and sits on the default render path:
   `extern "C"` functions over `*mut RawContext` / `*const RawCreateDesc` (native shim under
   `crates/fsr3-sys/native/`, vendored FidelityFX C++ — trusted, not audited by Rust rules);
   `Context::create` and `Context::dispatch` are `pub unsafe fn` with `# Safety` docs (device / physical
@@ -111,12 +112,17 @@ First step: `grep -nE 'unsafe|# Safety|extern "C' crates/fsr3-sys/src/lib.rs cra
   every path and no handle escapes `probe`. Device / extension names are read through ash's bounded accessors
   (#5717, d3225bb2f); `device_names_read_through_bounded_accessors` (`vulkan/device.rs`) scans the preflight and
   `vulkan/instance.rs` alongside `device.rs` — a new `CStr::from_ptr` on a fixed `[c_char; N]` is the regression.
+- **glibc allocator calls (`byroredux/src/memory_report/allocator.rs`, 0def84e78)**: a hand-declared `unsafe extern "C"`
+  for `mallinfo2` / `malloc_trim` and a `#[repr(C)] Mallinfo2` mirror (ten `size_t` fields, in `<malloc.h>` order), all
+  compiled only for Linux + glibc. A drifted field, order or width is a wrong-sized by-value return; a call or
+  declaration outside that `cfg` does not link elsewhere. The trim itself is opt-in (`BYROREDUX_ALLOC_RETURN=1`,
+  b1641f516); `mallinfo2` runs for every `mem:` line.
 - **cxx bridge scope guard**: `crates/cxx-bridge/src/lib.rs` exposes one fn, `native_hello() -> String`. No
   raw pointers, borrowed slices or shared ownership cross it today, so there is no lifetime surface yet; the scope guard is that no `*const`, `&[u8]`, `Box<…>` or Rust-reference-taking `unsafe extern "C++"`
   fn appears (then it becomes a live CRITICAL surface).
 
 ### 2. Memory Corruption / UB
-Paths: `crates/core/src/ecs/query.rs`, `crates/nif/src/{stream,header}.rs`, `crates/pex/src/opcode.rs`, `crates/bink2/src/simd.rs`, `crates/renderer/src/vulkan/{buffer,scene_buffer/gpu_types,material}.rs`, `Cargo.toml`
+Paths: `crates/core/src/ecs/query.rs`, `crates/nif/src/{stream,header}.rs`, `crates/bink2/src/simd.rs`, `crates/renderer/src/vulkan/{buffer,scene_buffer/gpu_types,material}.rs`, `Cargo.toml`
 First step: `grep -rnE 'transmute|from_raw_parts|set_len|from_utf8_unchecked|unsafe impl' crates byroredux tools --include='*.rs' | grep -v test`
 
 - **ECS cached-pointer contract** (#35/#1367): audit lives in `/audit-ecs` Dim 3 (four derefs, Miri job); report a
@@ -139,10 +145,8 @@ First step: `grep -rnE 'transmute|from_raw_parts|set_len|from_utf8_unchecked|uns
   fresh capacity, then `set_len`; a big-endian compile-error gate protects the LE layout. A regression is any
   path that hands spare `Vec` capacity to a `Read` impl again. A new `unsafe impl AnyBitPattern` needs a padding-free,
   every-bit-pattern-valid proof.
-- **pex opcode decode** (`OpCode::from_u8`): a real `transmute::<u8, OpCode>`, sound only while `OpCode` is
-  `#[repr(u8)]` with contiguous discriminants `0..MAX_OPCODE` AND `byte >= MAX_OPCODE` is rejected first. The
-  last-discriminant half is a compile-time `const _: () = assert!(…)` (#4475); contiguity and the runtime bound
-  are not — a gap in the table or a dropped bound is UB.
+- **pex opcode decode** is no longer an unsafe surface: `OpCode::from_u8` is a safe table lookup and the crate inherits
+  the workspace `forbid` (13831994c). Decoder correctness is `/audit-papyrus`.
 - **Bink 2 SIMD kernels** (`crates/bink2/src/simd.rs`, 15 blocks): each kernel is a safe `#[target_feature(enable = "avx2")]`
   fn in `mod x86`, reached only through the `dispatch!` macro, whose single `unsafe` call is guarded by
   `avx2()` (`is_x86_feature_detected!` AND the `set_simd` switch) — a kernel called outside `dispatch!`, or a new one with
@@ -239,7 +243,10 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
 - **GPU allocation inventory** (BLAS/TLAS + scratch, terrain-patch per-FIF host readbacks and the per-mesh patch BLAS + shared scratch, G-buffer, SVGF/TAA history, caustic accumulators, skin
   slots, MaterialBuffer, volumetric/bloom pyramids, ground-cover and sky-bake buffers): each tracked and freed;
   budgets are `docs/engine/memory-budget.md` — do not re-derive.
-- **CPU unbounded growth**: `Vec` / `HashMap` keyed by cell or path that never shrinks. `MaterialTable` is
+- **CPU unbounded growth**: `Vec` / `HashMap` keyed by cell or path that never shrinks. Per-id tables are guarded:
+  mesh and static-BLAS slots are boxed and sparse-storage index pages are freed at the load boundary (a3dd81d12), and a
+  released texture keeps its bindless slot for the same cache key, so reloads do not consume new ones and no other key
+  gets it (#7724, 35b314812 — a read overtaken by the release must stay discarded). `MaterialTable` is
   cleared at the top of every frame (`material_table.clear()`, `byroredux/src/render/mod.rs`) and cannot grow;
   `AnimationClipRegistry` stub growth is documented in `/audit-ecs` Dim 7.
 
@@ -315,9 +322,11 @@ First step: `cargo test -p byroredux-renderer gpu_material gpu_instance gpu_came
   returns id `0` with a one-shot warn; `upload_materials` `debug_assert`s and clamps with `.min(MAX_MATERIALS)` —
   keep both in lockstep.
 - **Partial UBO uploads must cover every byte the shader reads** (#6836, 41fbddee1): composite's `upload_params` writes only
-  `composite_upload_ranges(aperture_count)` — the aperture-array prefix plus the always-written trailing `view_proj` — and
+  `composite_upload_ranges(aperture_count)` — the aperture-array prefix plus the always-written tail from `view_proj` to
+  the end of the struct (`precipitation_motion` since #7566, ef47c5c20) — and
   `the_composite_upload_reaches_every_byte_the_shader_reads` applies those ranges to a sentinel-filled struct for every
-  count. A field appended after the aperture array without extending the ranges is stale GPU data, not a layout-size failure.
+  count. A field inserted between the aperture array and `view_proj` falls in neither range: stale GPU data, not a
+  layout-size failure.
 - `GpuInstance.material_id` indexes the SSBO with NO GPU bounds check — the CPU must guarantee in-range (CRITICAL).
 - `ui.vert` MaterialBuffer read offsets stay in lockstep with `bindings.glsl`'s `GpuMaterial` / `gpu_instance.glsl`'s `GpuInstance`
   (`triangle.frag` `#include`s it; #785 was a stale-hunk regression). Standing lockstep rule: `GpuInstance` in
@@ -356,6 +365,11 @@ First step: `cargo test -p byroredux-renderer shader_constants && cargo test -p 
   (`new` and `recreate_descriptor_sets`). The table is pushed into `partial` before use and drained in teardown. Guards:
   `first_level_table_matches_every_set0_bindless_consumer`, `bindless_flags_and_pool_sizes_cover_every_binding`
   (`texture_registry_bindless_tests.rs`).
+- **Global-pool offsets read on the GPU (#7562, ce468e9e6)**: a streamed mesh's offset lies past the end of the bound
+  global vertex / index buffers until the deferred rebuild. Every reader of a pool offset gates on
+  `MeshRegistry::is_geometry_resident` (terrain-patch dispatch and its patch BLAS, ground-cover cells, model tier,
+  sampling bench); `every_global_pool_offset_reader_here_gates_on_residency` (`vulkan/terrain_patch.rs`) scans three of
+  those sites, so a new offset reader needs its own gate.
 - Starfield content is walkable (Cydonia): do not dismiss spawn/animation safety with "no SF content exercises this".
 
 ### 8. Sandboxed Mod Runtime — Trust Boundary (`crates/mod-runtime`)
@@ -363,7 +377,7 @@ Paths: `crates/mod-runtime/src/`, `crates/sdk/src/{identity,service}.rs`, `byror
 First step: `cargo tree -p byroredux-mod-runtime | grep -i wasi` (must print nothing) and `grep -c 'require_' crates/mod-runtime/src/runtime/capabilities.rs`
 
 `crates/mod-runtime` (wasmtime component-model host, no `unsafe`) is wired into the engine: `byroredux/src/extensions/`
-(~10.8k LOC, `unsafe`-free) is reached from `main.rs` (`load_requested_extensions`, `queue_session_event`) and
+(~11.5k LOC with tests, `unsafe`-free) is reached from `main.rs` (`load_requested_extensions`, `queue_session_event`) and
 `app_events.rs` (`shutdown_extension_host`, `extension_ui_menu_sync`). Audit it as a live path.
 
 - **Absence, not promise**: the crate doc says no WASI is linked; `wasmtime` (declared `49.0.2` since 15a6b1d2d, locked 49.0.4 by 9bc11da11) is declared with
@@ -392,6 +406,10 @@ First step: `cargo tree -p byroredux-mod-runtime | grep -i wasi` (must print not
   `max_log_message_bytes + 1024`; the log-cap-only sizing trapped a legitimate mod, pinned by
   `the_store_carries_the_derived_hostcall_budget_not_wasmtimes_default`. Fuel also charges `memory.fill` / `copy` /
   `init` per byte since wasmtime 48, pinned by `memory_fill_is_charged_per_byte_and_quarantines` (9046b5ac5).
+- **Deferred queues**: the custom-event and world-write limits are counted per package, and a batch that would overflow
+  its own queue is dropped whole while the component stays active (an invalid batch still quarantines; #7633, c09ab0695,
+  `one_packages_full_queues_leave_another_package_room`). A setting write needs both the register and the write-own
+  grants (#7635, 2873dbf84). A host-wide cap, where one package's traffic quarantines another, is the regression.
 - **Lifecycle**: a fault in one `LifecyclePhase` cannot leave the instance usable; `shutdown` is idempotent; a
   trapping guest is quarantined, not retried in a loop.
 - **Untrusted bytes at compile time**: `SandboxRuntime::compile` takes arbitrary bytes bounded by

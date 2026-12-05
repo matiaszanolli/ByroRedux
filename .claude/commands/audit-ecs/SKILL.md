@@ -65,6 +65,13 @@ The directions those cycles settled are now one table, `docs/engine/ecs.md` § L
 The same 2026-11-28 batch also closed a same-thread re-acquire that panicked in release too (`hit_event_system` held `EquippedWeapon` across `OnHit` delivery, #7467 `2b6b5daf7`: copy what a script handler needs before delivering to it), a `StringPool` → `Name` → `Children` walk inverted against the
 `Children` → `Name` → pool order (#7470 `624bcbb92`), and overlapping guards in the diagnostic commands and the loading-stage walk (#7474 `33d70b125`, #7475 `978fc7dee`).
 
+The lane's latest red batches: `d6e2f30e5` (13 failing tests; none could deadlock live) — presentation sampling takes
+`Ragdoll`, `Transform`, `Parent`, `GlobalTransform` in that order, `Parent` before `Children`, the replay capsule sample
+`CharacterController` before `Transform`, character spawn `Transform` before `DoorTeleport`, the door fade reads
+`CrossSpaceHop` before its `AnimatedAlpha` write, and `cinematic_horse_route_system` clones `PackageTargetRegistry`
+rather than hold it over component locks — and `7fdf24a16` (a crafting bench measurement holding `CraftingSession`
+while taking `CraftingBook`).
+
 A wrong lock order is HIGH. This dimension owns the *machinery*; system-level cycles, canonical-order
 adherence and CI detector coverage are `/audit-concurrency` Dim 3 and Dim 5.
 
@@ -113,7 +120,14 @@ First step: `grep -rn 'type Storage = PackedStorage' crates byroredux --include=
   renderer/physics/animation. Everything sparse (actors, markers, events) is `SparseSetStorage`.
 - **SparseSetStorage**: swap-remove repoints the sparse slot of the entity moved into the gap;
   removing the last element takes the no-swap path; re-insert overwrites in place (`swap_remove`,
-  `remove_last`, `overwrite`).
+  `remove_last`, `overwrite`). The sparse index is `SparsePages` (`sparse_set.rs`, #7718 `a3dd81d12`): a
+  `u32` slot with an `EMPTY` sentinel, 1 024 ids a page, allocated on first insert. `remove` keeps the page
+  (per-frame churn must not allocate); besides `clear_erased`, only `release_unused_index` (via
+  `World::shrink_storages`, at load boundaries) frees pages, and it frees by the page's `live` count, so a slot
+  write that does not maintain the count drops a live entry at the next release (`swap_remove_across_pages_repoints_the_moved_entry`,
+  `release_preserves_live_entries_and_their_dense_indices`, `load_unload_cycle_does_not_accumulate_pages`).
+  `DynStorage::heap_bytes` (memory report, `World::storage_heap_bytes`) skips a write-locked storage
+  instead of waiting.
 - **PackedStorage**: `binary_search` keeps the sorted-by-entity invariant on insert/remove;
   `insert_bulk` is append + one sort and the result stays sorted AND deduplicated (#467);
   `World::insert_batch` still fires the per-item `entity < next_entity` `debug_assert`.
@@ -207,7 +221,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   site inserting a *configured* value, such as `TerrainHeightService`, is legitimately different).
   `World::resource_count()` (#6706 `70e58334f`) exists so `register_installs_the_same_resource_set` can pin the
   scripting crate's `register` to the exact resource count it produced before it became a flat list of per-subsystem `install`
-  calls (138 then, 162 at 2026-11-30 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
+  calls (138 then, 161 at 2026-12-05 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
 - **Read accessors, one spelling each**: the bin reads the player entity only through `PlayerEntity::get(world)`
   (`byroredux/src/systems/character.rs`, #6362 `67722b6e4` — it replaced 66 hand-spelled reads, and
   `no_source_hand_spells_the_player_entity_read` keeps it so). It is deliberately NOT synchronised with the scripting
@@ -225,23 +239,29 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   component in `crates/scripting` / `crates/physics` is registered or excused with a reason by
   `every_saved_scripting_and_physics_component_is_registered_or_excused`, #7183 `27d9d768e`).
 - `SkinSlotPool` (`resources/skin_slot_pool.rs`): every collection is `FxHashMap`/`FxHashSet`
-  (`_audit-common.md` hot-path hashing rule); `pose_dirty` and `drain_pending` are the renderer
-  hand-off. Overflow/retry semantics are `/audit-safety` Dim 7.
+  (`_audit-common.md` hot-path hashing rule); `pose_dirty`, `drain_pending` and the per-slot
+  `slot_bound_bones` table (#7675 `79d729d78`) are the renderer hand-off. Overflow/retry semantics are `/audit-safety` Dim 7.
 - `OwnershipTracker` / `ReclaimPolicy` (`resources/ownership.rs`): the EX-08 soak-gate accounting.
   Check each owner class's policy is honest — `Monotonic` only for identity watermarks (entity ids,
   mesh/texture slot-vector lengths), `Exact` for anything that must return to baseline after unload,
   `Bounded` for documented caches, `Occupancy` only for series that legitimately move with the camera (the two ground-cover
-  classes, and `texture_resident_bytes` — M39 streaming promotes and evicts with what is wanted; a strictly increasing
-  series must also rise past `OCCUPANCY_GROWTH_TOLERANCE_PERMILLE` of its first sample, #6058 `adaa7a263`). A leaking class reclassified `Bounded`/`Monotonic`/`Occupancy` to turn the gate
+  classes, `texture_resident_bytes` — M39 streaming promotes and evicts with what is wanted; a strictly increasing
+  series must also rise past `OCCUPANCY_GROWTH_TOLERANCE_PERMILLE` of its first sample, #6058 `adaa7a263`;
+  `geometry_pool_bytes` and `upload_queue_bytes`, `0def84e78`, are Occupancy too). A leaking class reclassified `Bounded`/`Monotonic`/`Occupancy` to turn the gate
   green is the finding.
 - `MenuRegistry` (`resources/menu_registry/`, M48 #6653 `3ef0a2cb2`) is the one list of open menus that menu mode, pause and the input owner read; surfaces report into it and the app republishes it every frame, so it is presentation state, `NOT_SAVED_BY_DESIGN`. `NativeMenu` gained `SleepWait` and `LevelUp` (`250a5ba67`, the Oblivion bed and level-up menus) and `Book` (`aba7148b2`); a variant missing from `NativeMenu::from_page`'s list cannot be named by an `S3:<page>` target (`Loading` and `Hud` are not in it). `MenuSurface::Absent` carries no fallback kind: the registry holds one only for a recorded `ui.open` (#7521 `b7c546717`).
-- `DeltaTime` is stamped once per frame by the main loop (`byroredux/src/app_events.rs`); a system that
-  writes it or `TotalTime` is a finding.
+- `DeltaTime` is stamped by the main loop only: once per frame (`byroredux/src/app_events.rs`), or, under the
+  opt-in fixed simulation (`byroredux/src/fixed_simulation.rs`, `BYROREDUX_FIXED_SIMULATION=1` or
+  `--replay-manifest`), `STEP_SECONDS` per tick. A system that writes it or `TotalTime` is a finding.
 
 ### 5. System & Scheduler Wiring, Declared Access
 
-Paths: `crates/core/src/ecs/{scheduler,access,system}.rs`, `byroredux/src/boot/schedule/` (78 files), `byroredux/src/boot/registries.rs`, `byroredux/src/scheduler_access_tests.rs`
+Paths: `crates/core/src/ecs/{scheduler,access,system}.rs`, `byroredux/src/boot/schedule/` (78 files), `byroredux/src/boot/registries.rs`, `byroredux/src/scheduler_access_tests.rs`, `byroredux/src/fixed_simulation.rs`
 First step: `cargo test -p byroredux -- system_access_declaration_tests scheduler_access` then `rg -n '^\s*scheduler\.add_to\(' byroredux/src/boot/schedule/` (must be empty)
+
+Under the fixed simulation (`run_gameplay_scheduler`, `1164ffd16`) one rendered frame runs the whole schedule 0 to
+`MAX_CATCH_UP_STEPS` (5) times at 60 Hz, stopping if a menu or VATS opens mid-batch (a zero-`dt` frame still runs it
+once) — check any per-frame assumption (input edges, once-per-frame counters, one-frame markers) against that.
 
 Stages: `Early → Update → PostUpdate → Physics → Late` (`Stage`, discriminants 0..=4, ordered by
 `BTreeMap`); "exclusive" is a *phase inside every stage* (`StageData.exclusive`, serial after that
@@ -279,7 +299,7 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   callees to depth 3, plus the explicit cross-file hops in `PARALLEL_SYSTEMS`) and fails if an acquired
   type is missing from its `Access`; `the_parallel_system_table_covers_every_parallel_registration`
   fails when an `add_to_with_access` lands outside the table; some declared exclusives have a
-  `<system>_declares_everything_it_acquires` test: 20 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` and `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`) against 58 `add_exclusive_with_access` registrations at 2026-11-30, so most exclusive rows have no scan; recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The scan's source blobs must reach every file of a split module: `FRAGMENT_EFFECTS_SRC` had omitted 8 of the 19 files under `fragment/effects/`, and `fragment_effects_src_covers_every_effect_file` / `condition_src_covers_every_condition_file` now walk the two directories (#7478; #7479 / #7480 added the combat rows' missing cross-file hops and the extension custom-event row, which had declared only `ExtensionHostSlot`; all `1223ccccb`). A new hand-listed `include_str!` blob over another directory has no such walk. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
+  `<system>_declares_everything_it_acquires` test: 20 of them (plus `npc_dialogue_selection_declares_everything_the_spoken_fragment_path_acquires` and `extension_custom_event_dispatch_declares_its_snapshot_queues_and_commands`) against 59 `add_exclusive_with_access` registrations at 2026-12-05, so most exclusive rows have no scan; recount with `rg -c 'fn \w+_declares_everything_it_acquires' byroredux/src/boot/schedule/mod.rs` (two of the matches are the shared helper and the parallel-system scan) and `rg -c 'add_exclusive_with_access\(' byroredux/src/boot/schedule`, and never copy either number. The scan's source blobs must reach every file of a split module: `FRAGMENT_EFFECTS_SRC` had omitted 8 of the 19 files under `fragment/effects/`, and `fragment_effects_src_covers_every_effect_file` / `condition_src_covers_every_condition_file` now walk the two directories (#7478; #7479 / #7480 added the combat rows' missing cross-file hops and the extension custom-event row, which had declared only `ExtensionHostSlot`; all `1223ccccb`). A new hand-listed `include_str!` blob over another directory has no such walk. The rows that gained scans, each after its declaration had drifted: #7318 `40b2cda36` added the
   cross-file hops of `interaction_system` (`supports_rest` / `player_in_jail`) and `combat_damage_system` (the kill branch: `raise_kill_story_event`, `note_death`,
   `mod_misc_stat`, challenges); #7319 `623fccb8c` six exclusives — `detection_tick_system`, `sneak_stance_system`, `player_cast_system`,
   `player_bow_system`, `player_seat_system`, `combat_input_system` — whose rows had under-declared what their cross-file callees take, so the
@@ -339,21 +359,30 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   analyzer — see `/audit-concurrency` Dim 4 for the pinned cases and the by-hand rule. The same blind spot
   covers same-stage order against a one-frame marker: `HitEvent` producers (melee, NPC strike, force-greet,
   `Weapon.Fire` projectile flight, the VM's `ProcessTrapHit` flush inside the reference/alias script systems)
-  must register before all four consumers — `combat_damage_system`, `hit_event_system`,
-  `reference_script_hit_system` (#5991) and the ObScript `obscript_hit_system` (split out of
-  `obscript_object_system`, #6293 `6208348f7`) — or `event_cleanup_system`
+  must register before the consumers — `combat_damage_system`, `hit_event_system`,
+  `reference_script_hit_system` (#5991), the ObScript `obscript_hit_system` (split out of
+  `obscript_object_system`, #6293 `6208348f7`) and `provocation_system` (#7678, which must also follow
+  `combat_damage_system`: `provocation_follows_the_damage_pass_and_precedes_the_hit_cleanup`) — or `event_cleanup_system`
   drains the hit unseen — dart-trap and projectile damage never landed until `ee6468fd1`, now pinned by
-  `hit_event_consumers_run_after_every_producer` (`mine_system`, #6580/#6540, is a producer). VATS hits are not scheduled-system producers: `vats_confirm` runs only from the `vats.confirm` console command in the debug server's Late drain, after `event_cleanup_system`, so they reach the next frame's consumers — pinned by `console_raised_hits_are_queued_after_the_frame_cleanup` (#7320; #6813 had named `vats_mode_system`, which raises no hit). `vats_mode_system` is the single `VatsState` writer and runs in the Early exclusive phase, so
+  `hit_event_consumers_run_after_every_producer` (`mine_system`, #6580/#6540, is a producer). VATS hits come from
+  `vats_playback_system` (Early exclusive, registered after `vats_mode_system`; the two are the `VatsState` writers
+  since #6647 — `vats_confirm`, from the VATS menu or `vats.confirm`, only starts playback), so they reach the same
+  frame's consumers. That order is registration position only: no `schedule_order` guard names
+  `vats_playback_system`, and the comments in `hit_event_consumers_run_after_every_producer` and
+  `console_raised_hits_are_queued_after_the_frame_cleanup` (#7320) still say `vats.confirm` raises the hit.
   `player_controller_system`'s VATS movement gate reads the previous frame's mode — an intended one-frame lag, pinned by
   `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers` (#6812 `f6a991435`). Since #6684 `2a02c5446` the
-  ten schedule-order guards (the eight plus `door_motion_runs_before_the_activator_that_drains_its_batch`, #7321, and `console_raised_hits_are_queued_after_the_frame_cleanup`, #7320, which is `debug-server`-gated and extends the built schedule with the debug drain through `BuiltSchedule::of`) read the **built** schedule (`build_scheduler()` + `access_report()` through the
+  schedule-order guards (`boot/schedule/mod.rs`) read the **built** schedule (`build_scheduler()` + `access_report()` through the
   `schedule_order` helper, exact system names, panic on a missing name; two parallel systems in one stage count as
   unordered) rather than where registration text sits in `SOURCES`; the kill-switch and timing pins stay text scans because
-  they cover environment-gated branches, and the movers need `BYRO_NO_AI_LOCOMOTION` unset. A new producer outside that
-  list needs a name in the test. One Late order is unpinned: `npc_dialogue_selection_system` registers before
-  `equipment_appearance_system` (`boot/schedule/late.rs`, `da95c875d`/`3890897e3`) because a spoken line's result-script
-  `EquipItem` raises equip events the reconcile must see before the end-of-Late `event_cleanup_system` drains them — no
-  `schedule_order` guard names the pair, so a registration reshuffle there is silent.
+  they cover environment-gated branches, and the movers need `BYRO_NO_AI_LOCOMOTION` unset
+  (`walk_animation_registers_after_every_mover`, which gained `make_sandbox_seat_system`, #7703). A new producer outside that
+  list needs a name in the test. Equipment events: spoken fragments can `EquipItem` during Late, so dialogue registers
+  with the script hosts (`register_script_hosts_and_dialogue`, #7481 `0b08b706b`, pinned by
+  `dialogue_equipment_events_reach_consumers_before_cleanup`), and `extension_equipment_dispatch_system` has explicit
+  `run_after` edges behind `obscript_item_system` and ahead of `event_cleanup_system` (#7653 `3690bdb73`).
+  `papyrus_provider_system` and `equipment_appearance_system` still read the batch before the item system runs, so
+  entries an item script appends are not theirs this frame.
 
 ### 6. Hot-Path Performance Invariants (regression guards)
 
@@ -500,7 +529,8 @@ blending, root-motion split and text-key dispatch, driven by an ECS system.
   starts `Idle` only when its clip loops (the legacy object-load rule; a clamped `Idle` is refused and `SpecialIdle` still starts whatever its cycle).
 - **Time advance**: `advance_time` (`player.rs`) / `advance_stack` (`stack.rs`) handle `dt == 0`,
   negative/NaN `dt` and a zero-length clip without divide-by-zero or an endless loop; `CycleType` is
-  applied per clip.
+  applied per clip. Both the player and stack paths take a per-entity `dt` from `ActorTimeOverrides` (VATS playback,
+  rewritten every frame, unsaved); the table is copied out so no guard is held across the channel locks.
 - **Blend weights**: `AnimationLayer::effective_weight`, `play`, `cleanup_finished`, with the live ramp
   written by `advance_stack` (`weight = blend_in_target * progress` every tick, #3701). Blend timers
   tick ahead of the `playing` gate so a paused blend-out layer still retires (#3702,
@@ -539,7 +569,7 @@ blending, root-motion split and text-key dispatch, driven by an ECS system.
   body-part / Special Idle Fallout `PlayIdle` requests over the actor's still-advancing base clip, which supplies the
   unkeyed bones and returns at its playhead (`docs/engine/animation.md`); `7cf4e0079` gates the walk clips and graph
   locomotion on active cinematic pose ownership, so a finished `PlayIdle`'s request history no longer parks a moving
-  actor. #7457 / #7458 were open at 2026-11-30 (check state).
+  actor. #7457 / #7458 were open at 2026-12-05 (check state).
 - **Clip sinks**: the loose-NIF, KF and cell-REFR spawn sites attach a clip's non-transform channels and read
   its start phase through `anim_convert::attach_clip_sinks` / `clip_start_phase` (#5590 `d58e7dbad`, pinned by
   a source-scan test) — a hand-rolled fourth copy is the drift.

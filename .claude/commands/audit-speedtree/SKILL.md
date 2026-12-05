@@ -1,17 +1,18 @@
 ---
-description: "Audit the SpeedTree (.spt) TLV walker (crates/spt), the placeholder-billboard import, the TREE→billboard/wind wiring, and the not-yet-wired tree generator and reference-billboard comparison for Oblivion / FO3 / FNV"
+description: "Audit the SpeedTree (.spt) TLV walker (crates/spt), the placeholder-billboard import, the TREE→billboard/wind wiring, the tree generator and its preview-gated engine route, and the reference-billboard comparison for Oblivion / FO3 / FNV"
 argument-hint: "--focus <dimensions> --depth shallow|deep"
 ---
 
 # SpeedTree Subsystem Audit
 
-Audit `crates/spt` (~11.1k LOC in `src/`, ~4.9k of it the feature-gated `recon` harness and ~3.3k
+Audit `crates/spt` (~11.6k LOC in `src/`, ~4.8k of it the feature-gated `recon` harness and ~3.5k
 `generate/`, both counts with their tests; `.spt` is pre-Skyrim only — Skyrim+ trees are NIFs rooted
-at `BSTreeNode`, `/audit-nif`). On the engine path it does two things: (1) walks the `.spt` parameter
-stream as tag-length-value data, and (2) emits a **placeholder billboard** `ImportedScene` so TREE
-cells render *something* instead of failing or going treeless. It also holds a tree **generator** no
-engine route calls and the offline tool that compares its output with the reference billboards (both
-under Settled facts; no numbered dimension covers them).
+at `BSTreeNode`, `/audit-nif`). On the default engine path it does two things: (1) walks the `.spt`
+parameter stream as tag-length-value data, and (2) emits a **placeholder billboard** `ImportedScene`
+so TREE cells render *something* instead of failing or going treeless. It also holds a tree
+**generator**, which the engine calls only with the `render.tree_geometry_preview` setting on (off by
+default; Dim 3), and the offline tool that compares its output with the reference billboards (both
+under Settled facts; no numbered dimension covers the generator or the tool themselves).
 
 **Settled facts** (verify against code, then treat as premises):
 - `.spt` is a procedural tree *definition* (parameters, BezierSpline curves, texture names) —
@@ -24,14 +25,18 @@ under Settled facts; no numbered dimension covers them).
   what it read and records a `WalkStop` (tag, offset, reason) in `SptScene::stop` (TREE-DEC-010).
   Curves parse in `curve.rs`; settings group into levels in `level.rs` (`SptScene::levels`), the
   generation values 6010–6012 coming from the block before each level.
-- `parse_tree` decodes SNAM as SpeedTree seeds and CNAM as `TreeData` (TREE-DEC-006/-009), and
-  nothing consumes either yet: `SpeedTreeWind` uses the neutral `(1, 0)` pair because no CNAM
-  field is a response or stiffness (#3190).
+- `parse_tree` decodes SNAM as SpeedTree seeds and CNAM as `TreeData` (TREE-DEC-006/-009). Only the
+  generator route consumes them (`placement_seed` over the seeds; `leaf_shape` takes CNAM's leaf
+  curvature and angles). `SpeedTreeWind` uses the neutral `(1, 0)` pair because no CNAM field is a
+  response or stiffness (#3190).
 - **Generator** (TREE Phase 2, #7448; `crates/spt/src/generate/`): `generate` grows a trunk,
   branches and leaf cards from a `Definition`, a seed, the record's `LeafShape` and which textures
   resolved (`TextureSources`; paths come from `crate::textures`, which the engine's ICON lookup
-  also uses); fronds are not built and no engine route calls it. A part with no texture source is
-  left out and named, which is not Partial (TREE-GEN-031).
+  also uses); fronds are not built. A part with no texture source is left out and named, which is
+  not Partial (TREE-GEN-031). The engine and the recon tool build a variant through the one
+  `generate::Prepared` / `variant_seeds` pair (`generate/prepared.rs`); `import/generated.rs`
+  (`grow_variant` on any thread, `GrownVariant::import` with the string pool, `import_variant` for
+  both) turns it into at most two meshes, bark and leaf cards (c73493582, c8dc1d5ac, e933e8039).
   Hold it to: it reads the file only through the `Param` table in `params.rs`, whose Consumed
   entries a census check must back (TREE-DEC-002/-012); `TreeInputs` carries no name, path, ID or
   hash (TREE-GEN-023) and no reference-billboard value (TREE-GEN-022); randomness is keyed by branch
@@ -57,13 +62,15 @@ under Settled facts; no numbered dimension covers them).
   checked in. A failing check or a poor rank is the report's result, not a defect in the tool.
   Guards: `recon/compare/tests.rs` and `recon/raster.rs`'s tests (CI's recon lane).
 
-**Not here**: distant tree/object LOD (`/audit-exterior`) and drawing near trees as geometry in the
-engine, which is not shipped. It is the promise of `docs/prd/speedtree-geometry.md` (ACTIVE since
-2026-11-28: ByroRedux builds its own generator; tracking #7445, phases #7446-#7451). Phase 0
-(#7446) and Phase 1 decoding (#7447) are closed; Phase 2 (#7448: generator and comparison tool) is
-partly built — check the phase issues for current state. The owning design is
-`docs/engine/exal-trees.md` (rewritten in Phase 0, still marked PROPOSED). Do not file the billboard
-itself, or the generator having no engine caller, as a gap.
+**Not here**: distant tree/object LOD (`/audit-exterior`). Drawing near trees as geometry is the
+promise of `docs/prd/speedtree-geometry.md` (ACTIVE since 2026-11-28: ByroRedux builds its own
+generator; tracking #7445, phases #7446-#7451). Phase 0 (#7446) and Phase 1 decoding (#7447) are
+closed; Phase 2 (#7448) has the generator, the comparison tool and the preview-gated engine route —
+check the phase issues for current state. The owning design is `docs/engine/exal-trees.md`
+(rewritten in Phase 0, still marked PROPOSED); §4.4, §4.5 and the §8.6 "as built in the engine" table
+record what the route does and does not do (interiors and the loose route generate inline; no sway,
+no collider, no detail levels; resident cap and return to baseline, TREE-GEN-024/-025, are tracked
+there). Do not file the default billboard, or an item recorded there as not built, as a gap.
 
 **Architecture**: Single-pass — small enough to run all dimensions inline.
 
@@ -72,28 +79,37 @@ Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.m
 ## Scope
 
 **Crate**: `crates/spt/src/` — `parser.rs`, `tag.rs`, `curve.rs`, `level.rs`, `version.rs`,
-`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `generate/`, `import/mod.rs`, feature-gated `recon/{mod,census,compare,coverage,fit,games,raster,silhouette,split,variants}.rs` (analysis only,
+`stream.rs`, `scene.rs`, `names.rs`, `textures.rs`, `generate/`, `import/{mod,generated}.rs`, feature-gated `recon/{mod,census,compare,coverage,fit,games,raster,silhouette,split,variants}.rs` (analysis only,
 no runtime caller). The reports `crates/spt/docs/{tag-census,coverage}.md` are generated by
 `examples/spt_census.rs`, `{billboard-census,species-split,foliage-census}.md` by
 `examples/spt_billboard_census.rs`, `comparison.md` and `readings.md` by
 `examples/spt_compare.rs` (all three examples read the games through `examples/common/corpus.rs`), and
 `crates/spt/docs/tree-record-census.md` by `crates/plugin/examples/dump_tree_stats.rs` (do not
 hand-edit them). Public surface in `lib.rs` (`parse_spt`,
-`walk`, `import_spt_scene`, `SptImportParams`, `SptScene`, `parse_curve`, `Level`,
-`detect_variant`, `dispatch_tag`).
+`walk`, `import_spt_scene`, `SptImportParams`, `grow_variant`, `import_variant`, `import_generated`,
+`GrownVariant`, `GeneratedVariant`, `SptScene`, `parse_curve`, `Level`, `detect_variant`,
+`dispatch_tag`; `synthetic_definition` under the `test-support` feature).
 
 **Wiring cross-cuts**:
-- `byroredux/src/cell_loader/references/synth_child.rs` (`.spt` dispatch) →
-  `references/import.rs` (`read_spt`, shared with the loose route; `parse_and_import_spt`,
-  `resolve_spt_model_path`,
+- `byroredux/src/cell_loader/references/synth_child.rs` (`.spt` dispatch, `import_uncached_model`) →
+  `references/tree_geometry.rs` (`import_spt_placement`: staged variant, inline variant, else
+  placeholder; `placeholder_if_no_room`) → `references/import.rs` (`read_spt`, shared with the loose
+  route; `parse_and_import_spt`, `spt_cached_import`, `resolve_spt_model_path`,
   `resolve_tree_icon_path`); `cell_loader/nif_import_registry.rs` (`spt_cache_key`,
-  `CachedNifImport.speedtree_wind`); `cell_loader/spawn/mesh_instance.rs` (supplies `cached.speedtree_wind`
+  `spt_geometry_cache_key`, `CachedNifImport.speedtree_wind` / `generated_tree`);
+  `cell_loader/spawn/mesh_instance.rs` (supplies `cached.speedtree_wind`
   and routes through `translate_material`) into the shared `scene/mesh_entity.rs::attach_mesh_components` (attaches `Billboard`
   from `mesh.billboard_mode` and `SpeedTreeWind`, ee2862cda #6690);
   `byroredux/src/streaming/pre_parse.rs` (skips `.spt` in prefetch via `is_spt_model_path`, a byte-level
-  suffix test — a `&str` byte-index slice there panicked on a trailing U+FFFD, fixed in c83e4837a, #5137).
+  suffix test — a `&str` byte-index slice there panicked on a trailing U+FFFD, fixed in c83e4837a, #5137;
+  with the preview on, `grow_cell_variants` grows the cell's variants on the worker, 900b7b313).
+- Generated-geometry plumbing: `byroredux/src/streaming_helpers.rs` (stages `GrownTreeVariants`;
+  `prop_bound_per_cell`), `crates/renderer/src/mesh.rs` + `mesh/pool_limits.rs`
+  (`GeometryAdmissionClass::Tree`, below props), `crates/core/src/settings/builtin.rs`
+  (`TREE_GEOMETRY_PREVIEW_SETTING_ID`).
 - `byroredux/src/scene/nif_loader.rs` — the `--tree` loose route: a **parallel** path calling
-  `import_spt_scene` with `SptImportParams::default()` (no TREE metadata).
+  `import_spt_scene` with `SptImportParams::default()` (no TREE metadata), or, with the preview on,
+  `import_loose_spt` (the definition's main seed; `--tree-icon` names the foliage).
 - `crates/plugin/src/esm/records/tree.rs` (`parse_tree` → `TreeRecord`: OBND/ICON/MODB/SNAM/CNAM/
   BNAM/PFIG; `has_speedtree_binary`); `byroredux/src/systems/billboard.rs` (rotation + shared-wind
   bend); `crates/core/src/ecs/components/billboard.rs` (`SpeedTreeWind`).
@@ -207,7 +223,7 @@ First step: `cargo test -p byroredux-spt placeholder`
 **Output**: `/tmp/audit/speedtree/dim_2.md`
 
 ### Dimension 3: TREE → Billboard Wiring (highest report yield)
-Paths: `byroredux/src/cell_loader/references/{synth_child,import}.rs`, `byroredux/src/cell_loader/{nif_import_registry,spawn/mesh_instance}.rs`, `byroredux/src/scene/mesh_entity.rs`, `byroredux/src/systems/billboard.rs`, `crates/plugin/src/esm/records/tree.rs`
+Paths: `byroredux/src/cell_loader/references/{synth_child,import,tree_geometry}.rs`, `byroredux/src/cell_loader/{nif_import_registry,spawn/mesh_instance}.rs`, `byroredux/src/streaming/pre_parse.rs`, `byroredux/src/scene/mesh_entity.rs`, `byroredux/src/systems/billboard.rs`, `crates/plugin/src/esm/records/tree.rs`
 First step: `cargo test -p byroredux parse_and_import_spt` and, with data, `cargo test -p byroredux vanilla_tree -- --ignored`
 **Guards**: `references/import_tests.rs` — `vanilla_tree_models_all_resolve` and
 `vanilla_tree_icons_all_resolve` (env-gated corpus gates), the pure-closure resolver tests
@@ -231,15 +247,17 @@ the attach, 811499b65, #5360; exits 0 on SKIP without data — run and reported 
   verbatim, then `textures\trees\leaves\` (93/93 measured), then `…\billboards\`; a miss warns
   naming the ICON. Same scoping rule — never in the shared `normalize_texture_path`.
 - **Cache key** is per-(model path, TREE record) via `spt_cache_key` (records sharing one `.spt`
-  carry different ICON/OBND/BNAM); NIF keying unchanged.
-- `parse_and_import_spt` returns the same `CachedNifImport` shape as any model with synthetic
-  defaults the spawn path must not mis-read as NIF-rooted (`bsx_flags = 0`, `root_flags = 0`,
+  carry different ICON/OBND/BNAM); a generated variant adds the seed
+  (`spt_geometry_cache_key`, TREE-GEN-021). NIF keying unchanged.
+- `parse_and_import_spt` and the generated route share `spt_cached_import`, which returns the same
+  `CachedNifImport` shape as any model with synthetic defaults the spawn path must not mis-read as NIF-rooted (`bsx_flags = 0`, `root_flags = 0`,
   `attach_light_offset = None`).
 - **Billboard attach is at mesh level**: `import_spt_scene` sets
   `mesh.billboard_mode = Some(BILLBOARD_MODE_BS_ROTATE_ABOUT_UP)` and the functional insert is
   `scene/mesh_entity.rs::attach_mesh_components`'s `if let Some(raw) = mesh.billboard_mode` (shared by both spawn paths since ee2862cda, #6690) (without it the quad spawns
-  static). `placement_root_billboard` is a dead seam for SpeedTree (no producer sets it;
-  `spawn.rs` consumer is unreachable) — target findings at the mesh-level insert.
+  static). `placement_root_billboard` is a dead seam for SpeedTree (`spt_cached_import` reads it from
+  the root node, which neither the placeholder nor the generated scene marks; the `spawn.rs` consumer
+  is unreachable) — target findings at the mesh-level insert.
 - **Wind**: placeholders carry `SpeedTreeWind::new(1.0, 0.0)` (neutral; cached as
   `CachedNifImport.speedtree_wind`, attached in `attach_mesh_components` — fed by `mesh_instance.rs` and the `nif_loader.rs` mesh route — and by the node-level
   `NiBillboardNode` insert in `nif_loader.rs`). `apply_speedtree_wind` in `billboard.rs` bends the canopy from the shared
@@ -255,8 +273,25 @@ the attach, 811499b65, #5360; exits 0 on SKIP without data — run and reported 
   MODB→`bound_radius`, BNAM→`billboard_size`). SNAM→`seeds` only when MODL is a `.spt` (in
   Skyrim it is the harvest sound), and CNAM→`tree_data` only at exactly 32 bytes (Skyrim's is
   12 floats); `shadow_radius` is a signed integer kept as authored, filler included. Flag
-  mis-parses, not the unconsumed SNAM/CNAM; `tree-record-census.md` must not change on its own.
+  mis-parses, not SNAM/CNAM going unused on the placeholder route; `tree-record-census.md` must not
+  change on its own.
 - Cell unload despawns the placeholders; no leaked BLAS entries for the quad.
+- **Generated route** (f7e819506, 900b7b313, e2bc837d8; `tree_geometry.rs`): with the setting off
+  every placement is the placeholder (TREE-GEN-027). With it on, the seed comes from the placement's
+  plugin and local object ID, never the load-order FormID (TREE-GEN-015; no `LoadOrderIdentity`, no
+  variant); a Fallback keeps the placeholder and is not regrown (TREE-GEN-010). The streaming worker
+  must derive the same record, seed and cache key as the cell loader, or the staged variant is
+  silently regrown inline (SCOL children are, by design). The cached model is marked classic-dialect
+  with no collisions, so no stand-in collider is synthesized (TREE-COL-003), and carries no
+  `SpeedTreeWind` or `billboard_mode`. It uploads in the pool's tree tier; one that does not fit draws
+  its placeholder under the placeholder key and is counted, never a refused scene upload
+  (TREE-GEN-032). Guards: `tree_geometry.rs` tests (`the_setting_is_off_by_default_and_gates_the_whole_route`,
+  `a_generated_import_is_two_meshes_with_no_collider_and_no_sway`,
+  `the_worker_stages_each_placements_variant_under_the_loaders_key`,
+  `a_staged_variant_is_taken_once_and_a_fallback_keeps_the_placeholder`,
+  `a_variant_with_no_room_draws_its_placeholder`),
+  `trees_never_take_the_room_the_props_bound_holds` (`crates/renderer/src/mesh.rs`),
+  `the_pick_does_not_move_between_builds` (`generate/prepared.rs`).
 **Output**: `/tmp/audit/speedtree/dim_3.md`
 
 ### Dimension 4: Per-Game Variants & Route Divergence
@@ -307,6 +342,9 @@ findings belong to `/audit-nifal`, not here.
   `emissive_source: EmissiveSource::None`; two-sided alpha-test cutout (`alpha_test`, threshold
   0.5, func 6 GREATEREQUAL, `has_alpha: false`) survives translation with the silhouette
   preserved. SpeedTree never resolves a BGSM/BGEM.
+- Generated meshes (`import/generated.rs`) cross the same boundary: bark opaque, single-sided,
+  metalness 0 / roughness 0.95; leaf cards alpha-tested (0.5, func 6), two-sided, roughness 0.85.
+  Guard: `a_variant_is_an_opaque_bark_mesh_and_alpha_tested_leaf_cards`.
 **Output**: `/tmp/audit/speedtree/dim_6.md`
 
 ## Phase 3: Output

@@ -198,7 +198,8 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/rende
   `VulkanContext::record_terrain_patches` (`context/dispatch_skin_and_cluster.rs`; `draw.rs` calls it right after
   `upload_terrain_tiles_if_dirty` and BEFORE `dispatch_skin_and_cluster`, the module docs and SAFETY comment name that order since #7244, a75402b05),
   re-displaces each resident slot IN PLACE in reserved ranges of the one global vertex buffer (not per-FIF) with
-  `terrain_patch.comp`. Its barrier pair is the compute half of the contract: before = TRANSFER write (readback zero-fill, geometry upload, tile copy) +
+  `terrain_patch.comp`; a base mesh the bound global buffers do not hold yet gets no dispatch, patch BLAS or draw
+  (`is_geometry_resident`, #7562, ce468e9e6). Its barrier pair is the compute half of the contract: before = TRANSFER write (readback zero-fill, geometry upload, tile copy) +
   the previous frame's VERTEX_INPUT / VERTEX / FRAGMENT / COMPUTE reads of the patch ranges → COMPUTE (no AS_BUILD source stage: the previous
   frame's patch-BLAS build read of the vertices is ordered only transitively, see rider 16); after = SHADER_WRITE →
   VERTEX_ATTRIBUTE_READ | SHADER_READ | HOST_READ at VERTEX_INPUT / VERTEX / FRAGMENT / COMPUTE / ACCELERATION_STRUCTURE_BUILD / HOST (AS-build geometry
@@ -234,7 +235,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/rende
 **Output**: `/tmp/audit/concurrency/dim_2.md`
 
 ### Dimension 3: ECS Lock Ordering & Deadlock (system level)
-Paths: `crates/core/src/ecs/{world,lock_tracker}.rs`, `byroredux/src/systems/`, `byroredux/src/extensions/`, `.github/workflows/ci.yml`
+Paths: `crates/core/src/ecs/{world,lock_tracker}.rs`, `byroredux/src/systems/`, `byroredux/src/extensions/`, `byroredux/src/memory_report/`, `.github/workflows/ci.yml`
 First step: `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux` and the same with `-p byroredux-scripting` — the binary's graph is where every recent cycle lived (#4982–#4984, #5025, #5371, #5372, #5535, #5954, #6101, #6208, #6209, #6561, #6618, #7063, #7093, the two pre-baseline questions of the 2026-11-22 ECS audit (fad27f4fe, f3c78ac2f, below), the door pair of 4288659fa, and the untracked `live_body` / `live_forms` pool-before-component cycle that kept the lane red from 98aa53db9 to 4c1d54cc0; core alone stays green) — then CI's `lock-order-check` form, `cargo test --workspace --no-fail-fast --exclude byroredux-ui`. A nonzero failure count is a hard regression; the lane was red for exactly that from the XCT door-fade test (98aa53db9, 2026-11-14) until 4c1d54cc0, so a red `lock-order-check` is a real inversion, not CI noise. Measured 2026-11-23 at 901d899e7 with `BYRO_LOCK_ORDER_CHECK=1`: `-p byroredux-scripting --lib` is green (1492 passed, 11 ignored) and `-p byroredux --bin byroredux` is green (4136 passed, 132 ignored), so the lane is clean on both. The last red states were the `ActorValues` → `ActorValueNames` → `ActorValues` cycle in `obscript_effects::tests::actor_value_commands_translate_the_code_and_set_mod_damage_and_restore` (#7063, fixed in 4cad5d974: `reset_health` in `obscript_actor_values.rs` drops the `ActorValueNames` guard before `clear_actor_value_damage`) and the `Door` → `TwoStateActivator` → `Door` cycle that failed eight door tests (`systems::door::tests::*` plus `interaction::tests::door_prompts_and_motion_share_the_lock_order`): the `door.state` command (`commands/door.rs`, 180080de7) held a `world.get::<Door>` guard across `world.get::<TwoStateActivator>`, the reverse of the sorted `query_2_mut::<TwoStateActivator, Door>` in `door_motion_system`. Regression guard: fixed in 04d1e99ae (#7093, the command now reads the activator, lock and form ID first and `Door` last), pinned by `door_state_and_door_motion_share_the_lock_order` (`commands/door.rs`, fails alone under the detector against the old order). The scripting lane was red again after that measurement: `worn_form` held `EquipmentSlots` while taking `Inventory`, a pair `query_2_mut_mut` locks in `TypeId` order, which moves with the unified feature set, so only the `-p byroredux-scripting` lane failed (#7468, fixed in 5f5dbc586) — a green workspace lane does not clear the per-crate ones
 Machinery — TypeId-sorted pairs, tracker-scope arming, `lock_tracker` internals (check-before-insert,
 `GRAPH` poison recovery, recursive-read warning) and poison resolution — is `/audit-ecs` Dim 1; do not
@@ -304,6 +305,16 @@ re-audit it here. This dimension owns how *systems* use it.
   4ec9346b2), the collider / door / camera / travel console diagnostics (#7474, 33d70b125 — console commands share the
   per-frame graph) and `collect_stage_mesh_handles` holding `MeshHandle` across its subtree walk (#7475, 978fc7dee). A new
   test for such a pair records the production order by hand first, so it fails alone under the detector.
+  A 2026-12 batch (d6e2f30e5, 13 failing tests; none could deadlock live) fixed six more: `Ragdoll` / `Parent` taken late in
+  presentation sampling, the replay capsule's `Transform` before `CharacterController`, the cinematic route holding
+  `PackageTargetRegistry` over component locks, the door fade reading `CrossSpaceHop` under the `AnimatedAlpha` write,
+  character spawn's `DoorTeleport` before `Transform`, and a test holding `Transform` while reading `InputState`.
+- **Report walkers hold one lock at a time.** The `mem:` line, `mem` and `phys.shapes` walk many storages and resources
+  (`byroredux/src/memory_report/`): each set is collected and its guard dropped before the next acquisition
+  (`dead_role_texture_bytes` held `MaterialTextureHandles` while taking `Material`, panicking the tracker in the
+  `vulkan-validation` bench summary; dbe518a9e). No test pins this, and the dead-texture walk needs a renderer, so a new
+  owner walk is checked by reading. `World::storage_heap_bytes` uses an untracked `try_read` that skips a write-locked
+  storage rather than waiting.
 - **`FormIdPool`'s entity index is a leaf mutex (#6338, ab3a604bf).** `FormIdPool::entity_with_local` rebuilds a lazily
   cached `local → entity` map under an interior `Mutex` keyed on `FormIdComponent`'s structural generation + pool length;
   `resolve_entity_by_global_form_id` (`crates/scripting/src/condition/eval.rs`) calls it per actor per frame with the
@@ -336,7 +347,9 @@ re-audit it here. This dimension owns how *systems* use it.
   eight `dispatch_*` families share one `ExtensionHost::deliver` body (grant + status gate, guest entry, log drain,
   commit), so audit that body once and the per-family select closures for what they capture; on the system side the
   same eight share `with_extension_host` (`extensions/systems.rs`, #5810 78cfa46df: acquire → lock → dispatch → apply
-  commands → drop → emit, with the SKSE mod-event queueing collected under the lock and queued only after it drops). A host `Mutex`
+  commands → drop → emit, with the SKSE mod-event queueing collected under the lock and queued only after it drops). The
+  deferred world writes apply there, one callback at a time (`apply_pending_world_commands`, #7634, 5459e1f58): ECS
+  guards are taken under the host `Mutex`, after guest entry has returned. A host `Mutex`
   guard or ECS guard held across guest entry — or a host function that re-acquires ECS storage the
   caller already holds — is a deadlock/reentrancy finding. Trust-boundary questions are `/audit-safety` Dim 8.
 **Output**: `/tmp/audit/concurrency/dim_3.md`
@@ -403,9 +416,12 @@ The access model and the mechanical declaration guard (`system_access_declaratio
   `event_cleanup_system` drains in Late, so `combat_damage_system` / `hit_event_system` registered ahead of the
   projectile-flight and VM `ProcessTrapHit` producers dropped every dart-trap hit; a registration-order bug the
   access analyzer cannot see; the ObScript `obscript_hit_system` consumer joined the same test as a split-out system, #6293
-  6208348f7; #6813 listed `vats_mode_system` as a producer, but `vats_confirm` runs only from the `vats.confirm` console
-  command in the debug server's Late drain after `event_cleanup_system`, pinned by
-  `console_raised_hits_are_queued_after_the_frame_cleanup`, #7320), `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers`
+  6208348f7. VATS hits are raised by the Early exclusive `vats_playback_system` after `vats_mode_system` (`vats_confirm`
+  only charges AP and starts playback, from the menu or the console); neither producer list in these tests names it, so only
+  its stage orders it, and the comments there and on `console_raised_hits_are_queued_after_the_frame_cleanup` (#7320) still
+  say `vats_confirm` raises the hits), `provocation_follows_the_damage_pass_and_precedes_the_hit_cleanup` (#7678, 36f96b474),
+  `dialogue_equipment_events_reach_consumers_before_cleanup` (#7481, 0b08b706b), `no_system_name_is_registered_twice`
+  (#7558, 6b7b68a44), `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers`
   (`VatsState`: the Early parallel `player_controller_system` movement gate and the app loop's `dt` scaling read the PREVIOUS
   frame's mode, so the world freeze trails the enter/exit edge by one frame by design; the writer is an Early exclusive that must
   stay after the `ActionState` edges and before `combat_input_system` / `interaction_system`, #6812), and the spoken-INFO path in Stage::Late must not claim the fragment journal cursor
@@ -504,7 +520,8 @@ First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include=
   shutdown short-circuits it. The worker runs each cell under `catch_unwind`
   (`pre_parse_cell_panic_safe`), and each NIF's parse (`parse_one_nif`) and archive extraction (`extract_guarded`,
   #6119 3c57697c8) under its own, so one panicking file reads as a negative entry instead of discarding the whole
-  cell's payload.
+  cell's payload. With the tree-geometry preview on, the worker also grows the cell's `.spt` variants
+  (`grow_cell_variants`, 900b7b313) under the per-cell guard only, so a panic there does discard the cell.
 - **Worker ↔ main flow.** Parsed payloads move to the main thread over a channel; no shared `&mut World`.
   The worker parses on its own rayon pool (`build_stream_parse_pool`, sized so it does not starve the
   scheduler's global pool) and uses `Arc<TextureProvider>`; BSA/BA2/CSG extraction is lock-free positional
@@ -527,7 +544,7 @@ First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include=
   under `catch_unwind` (#6810, de596fafe; `a_panicking_read_is_reported_unreadable_not_fatal`): rayon aborts the process on an
   unhandled spawned-job panic, so a panicking read lands as an unreadable entry and still sends its `FinishedRead` (else `step`
   would keep the handle in `in_flight` forever, and since 78c95f40c the registry's `reads_in_flight` entry would hold its
-  texture-budget bytes until the host reports the read back or the texture is released) — a new pool spawn that bypasses `spawn_read` is the regression. A read that returns nothing or `Unusable` bytes backs the texture off for `READ_FAILURE_RETRY_FRAMES` (600) through `note_promotion_read_failed` instead of re-reading every frame (#7129, 590aded9e). The streamer's `TextureProvider` is rebuilt, on the main thread in `app_frame.rs`, when `asset_provider::archive_replacements()` has moved since it was built (`refresh_provider`, one atomic load per frame; #7144 99eee822c, the test drives explicit generations since #7164); in-flight reads land from the OLD file on the textures they were read for, so the registry stamps every queued upload with that counter (`set_source_generation_counter`) and only promotes a floor whose generation is the one the streamer reads from now (`set_promotable_generation`, #7169 522793dbb; `a_floor_promotes_only_under_the_generation_it_was_read_from`) — a promotion mixing mips from two files is the finding.
+  texture-budget bytes until the host reports the read back or the texture is released) — a new pool spawn that bypasses `spawn_read` is the regression. A read that returns nothing or `Unusable` bytes backs the texture off for `READ_FAILURE_RETRY_FRAMES` (600) through `note_promotion_read_failed` instead of re-reading every frame (#7129, 590aded9e). The streamer's `TextureProvider` is rebuilt, on the main thread in `app_frame.rs`, when `asset_provider::archive_replacements()` has moved since it was built (`refresh_provider`, one atomic load per frame; #7144 99eee822c, the test drives explicit generations since #7164); in-flight reads land from the OLD file on the textures they were read for. Each `TextureProvider` records the archive generation it opened (`None` if that moved during the open, and such a provider streams no floors), a floor is stamped with its supplying provider's generation (`enqueue_dds_from_generation`; `set_source_generation_counter` is only the default for bytes with no provider), and the registry promotes a floor only under the generation of the streamer's own provider (`set_promotable_generation`, #7169 522793dbb, #7380 5486818cf; `a_floor_promotes_only_under_the_generation_it_was_read_from`) — a promotion mixing mips from two files is the finding.
   Streamed NIFs' textures are prefetched on the stream pool (`prefetch_textures`, `PrefetchStore`): a panicking
   read must still complete its slot, and a withdrawn key must not be waited on. Terrain-layer height maps (#6195)
   generate on their own 2-thread rayon pool (`TerrainHeightService`, `terrain_height.rs`) over a cloned

@@ -48,13 +48,13 @@ constraint CInfo decode is a NIF seam); the KF accumulation-root and stored-pose
 3. `cargo test -p byroredux-nif` (default lane); record the pass count.
 4. **Corpus gates are opt-in** (`#[ignore]`, need installed data): `parse_real_nifs`,
    `per_block_baselines`, `block_coverage_baselines`, `oblivion_stream_drift_corpus`,
-   `constraint_drift_corpus`, `normal_synthesis_corpus`, `np_ragdoll_corpus` under `crates/nif/tests/`. Only
+   `constraint_drift_corpus`, `normal_synthesis_corpus`, `np_ragdoll_corpus`, `vats_camera_meshes` under `crates/nif/tests/`. Only
    the first three are wired per title in `.github/workflows/real-data-gates.yml`
    (`BYROREDUX_REQUIRE_GAME_DATA=1`, so an absent corpus is a failed job); named
    `normal_synthesis_corpus` / `translation_completeness` / `parse_real_nifs` pins run in its
    `closed-high-pins` job (`.github/real-data-pins.txt`, lane `nif-corpus`), and
-   `oblivion_stream_drift_corpus`, `constraint_drift_corpus` and `np_ragdoll_corpus` are in no
-   lane — hand-run them. Locally: one title at a time,
+   `oblivion_stream_drift_corpus`, `constraint_drift_corpus`, `np_ragdoll_corpus` and
+   `vats_camera_meshes` are in no lane — hand-run them. Locally: one title at a time,
    `BYROREDUX_<GAME>_DATA=<Data dir> cargo test -p byroredux-nif --test per_block_baselines <game> -- --ignored --nocapture`.
    The workflow parses since d98769436 (#4619, closed), but no `byroredux-game-data`
    self-hosted runner is registered, so the lane is **manual-only** (*workflow_dispatch*; the
@@ -180,7 +180,10 @@ First step: `cargo run -p byroredux-nif --release --example nif_stats -- <archiv
   two `.nif ∪ .kf` files are exempt by name, and b04452e54 moved the last hand-rolled filter,
   `furniture_marker_census`, onto it); the gates walk **every** mesh-bearing archive
   (`open_all_mesh_archives` all-or-nothing, `open_optional_mesh_archives` present-only — a
-  present-but-unopenable archive panics and an all-absent corpus fails, #5232;
+  present-but-unopenable archive panics and an all-absent corpus fails, #5232; with
+  `BYROREDUX_REQUIRE_GAME_DATA` set, a *required* archive missing from a resolved data directory
+  also fails, through `open_required_archive` (e32af185e, #7553;
+  `a_missing_required_archive_fails_the_strict_lane`);
   `run_all_meshes_gate` with a *per-archive* `limit`); `parse_real_nifs` asserts a per-archive
   clean-rate floor (`min_clean`, 0.995) plus recoverable 100% — truncation counts as
   recoverable, so the floor is what catches silent clean-rate collapse. New coverage
@@ -195,7 +198,8 @@ First step: `cargo run -p byroredux-nif --release --example nif_stats -- <archiv
   `open_present_archive` (`tests/common/mod.rs`) owns the present-but-unopenable panic for
   `open_mesh_archive`, `open_all_mesh_archives` and the Oblivion drift corpus, which now resolves
   its directory through `game_data_dir` (5f414d681, #5439; `open_optional_mesh_archives` alone
-  still logs and continues, by design). `nif_stats`' directory mode routes through
+  logs and continues on a present-but-unopenable archive, by design and only outside Oblivion's
+  static DLC set). `nif_stats`' directory mode routes through
   `corpus::is_nif_entry` and the #5259 scan also rejects `eq_ignore_ascii_case("nif")` and
   `== / != "nif"` compares (ffa85a0b4, #5440; pinned by
   `the_corpus_scan_knows_both_hand_rolled_spellings`). Regression guards, not open gaps.
@@ -436,7 +440,7 @@ exactly for a `VF_TANGENTS | VF_NORMALS` descriptor and not otherwise, both pack
   import-side expansion: a span whose summed Euler travel exceeds a quarter turn gains
   intermediate samples (so SLERP keeps a full turn), at most 64 segments per authored span and
   4096 added keys per channel (`EULER_MAX_ADDED_KEYS_PER_CHANNEL`), charged to the same per-pass
-  `BsplineSampling` budget as B-spline resampling (#7555; a spent budget keeps the authored keys and
+  `BsplineSampling` budget as B-spline resampling (a6086cae7, #7555; a spent budget keeps the authored keys and
   logs once). Dropping either bound is the regression
   (`euler_densification_is_capped_per_channel_and_per_import`,
   `an_unwrapped_euler_turn_is_densified_below_a_half_turn_per_step`).
