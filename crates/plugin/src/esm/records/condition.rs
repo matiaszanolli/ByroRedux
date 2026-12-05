@@ -584,7 +584,8 @@ pub fn param1_is_form_id(function_index: u32) -> bool {
         | 84  // GetDeadCount — actor base FormID (every game)
         | 420 // GetObjectiveCompleted — quest FormID (param_2 = objective index), FNV
         | 421 // GetObjectiveDisplayed — quest FormID (param_2 = objective index), FNV
-        | 546 // GetQuestCompleted — quest FormID, FO3/FNV
+        | 543 | 546 // GetQuestCompleted — quest FormID (543 Skyrim and later, 546 FO3/FNV)
+        | 264 // HasSpell — spell FormID (Skyrim and later)
         | 382 // GetHasNote — NOTE FormID, FO3/FNV (#6460)
         | 372 // IsInList — FLST FormID, FO3/FNV (#6460)
         | 32  // GetInSameCell — reference FormID, FO3/FNV (#6460)

@@ -30,6 +30,9 @@
 //! which unlock the qualities sooner). The perk-improved yields therefore live here, on the improving action —
 //! not on the forge craft, which they never touched.
 //!
+//! A recipe whose conditions the player fails is not listed. One whose eligibility cannot be established, on a
+//! condition the engine does not model, is listed blocked and names the condition (CRFT-GATE-003).
+//!
 //! Not modelled: the crafting animation, and Fallout 4's component-based `COBJ` (`FVPA`), a different recipe
 //! format that reads as no ingredients and so offers nothing.
 
@@ -43,6 +46,7 @@ use byroredux_core::ecs::components::{Inventory, ItemInstanceId};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 use byroredux_core::ecs::Resource;
+use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::condition::ConditionList;
 use byroredux_plugin::esm::records::{EsmIndex, WorkbenchData};
 use std::collections::HashMap;
@@ -234,8 +238,11 @@ impl CraftingBook {
         let mut recipes: Vec<Recipe> = index
             .recipes
             .values()
-            // A recipe with no ingredients, output or bench is a stub of another game's format.
-            .filter(|cobj| cobj.created_form != 0 && cobj.workbench_form != 0 && !cobj.components.is_empty())
+            // A recipe with no output or bench names nothing to make. No ingredient rows is a free recipe in
+            // Skyrim (two vanilla improvements); on the games whose components this does not read (Fallout
+            // 4's `FVPA`) it is an unread cost, so the recipe is left out.
+            .filter(|cobj| cobj.created_form != 0 && cobj.workbench_form != 0)
+            .filter(|cobj| !cobj.components.is_empty() || index.game == GameKind::Skyrim)
             .map(|cobj| Recipe {
                 form_id: cobj.form_id,
                 output: cobj.created_form,
@@ -424,6 +431,8 @@ pub(crate) struct RecipeView {
     /// `(ingredient name, needed, held)`.
     pub(crate) ingredients: Vec<(String, u32, u32)>,
     pub(crate) craftable: bool,
+    /// Why a recipe whose eligibility cannot be established is blocked.
+    pub(crate) blocked: Option<String>,
 }
 
 fn item_name(world: &World, form_id: u32) -> String {
@@ -448,17 +457,27 @@ fn skill_met(world: &World, player: EntityId, gate: Option<SkillGate>) -> Result
     }
 }
 
-/// Whether the player meets a recipe's conditions. A list with a function the evaluator does not
-/// model passes (the ambient-package rule: an undecidable gate is not a refusal).
-fn conditions_met(world: &World, player: EntityId, conditions: &ConditionList) -> bool {
-    if conditions.is_empty() {
-        return true;
+/// What a recipe's conditions say for the player (CRFT-GATE-002, CRFT-GATE-003).
+#[derive(Debug, Clone, PartialEq)]
+enum Offer {
+    /// The player fails them: the recipe is not listed.
+    Hidden,
+    /// Eligibility cannot be established: listed and blocked, with the condition that cannot be read.
+    Unknown(String),
+    Open,
+}
+
+/// A condition the evaluator cannot read blocks the recipe unless a readable arm of its OR block already
+/// satisfies it, or a readable block already refutes the list.
+fn offer(world: &World, player: EntityId, conditions: &ConditionList) -> Offer {
+    use byroredux_scripting::condition::{function_label, judge, ConditionContext, Verdict};
+    match judge(conditions, world, &ConditionContext::for_subject(player)) {
+        Verdict::Met => Offer::Open,
+        Verdict::Refuted => Offer::Hidden,
+        Verdict::Undecided(at) => {
+            Offer::Unknown(format!("{} is not modeled, so this cannot be allowed", function_label(world, &conditions[at])))
+        }
     }
-    let context = byroredux_scripting::condition::ConditionContext::for_subject(player);
-    if !conditions.iter().all(|condition| byroredux_scripting::condition::is_modeled(world, condition)) {
-        return true;
-    }
-    byroredux_scripting::condition::evaluate(conditions, world, &context)
 }
 
 /// What improving one held item would do.
@@ -534,11 +553,15 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
         // An improving recipe is offered only for an item the player holds, and is gated with that item's
         // enchantment in context (`EPTemperingItemIsEnchanted`).
         .filter(|recipe| !improving || held(recipe.output) > 0)
-        .filter(|recipe| {
+        .filter_map(|recipe| {
             let enchanted = book.enchanted_items.contains(&recipe.output);
-            byroredux_scripting::tempering::with_item_enchanted(world, enchanted, || conditions_met(world, player, &recipe.conditions))
+            match byroredux_scripting::tempering::with_item_enchanted(world, enchanted, || offer(world, player, &recipe.conditions)) {
+                Offer::Hidden => None,
+                Offer::Unknown(reason) => Some((recipe, Some(reason))),
+                Offer::Open => Some((recipe, None)),
+            }
         })
-        .map(|recipe| {
+        .map(|(recipe, blocked)| {
             let ingredients: Vec<(String, u32, u32)> = recipe
                 .ingredients
                 .iter()
@@ -564,16 +587,18 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
                     form_id: recipe.form_id,
                     name: label,
                     output_count: 1,
-                    craftable: plan.is_some() && have_materials,
+                    craftable: blocked.is_none() && plan.is_some() && have_materials,
                     ingredients,
+                    blocked,
                 };
             }
             RecipeView {
                 form_id: recipe.form_id,
                 name: recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output)),
                 output_count: if recipe.extra_outputs.is_empty() { recipe.output_count } else { 1 },
-                craftable: have_materials,
+                craftable: blocked.is_none() && have_materials,
                 ingredients,
+                blocked,
             }
         })
         .collect()
@@ -990,6 +1015,62 @@ mod tests {
             assert!(recipes_at(&world, forge).is_empty());
             assert!(craft(&world, RECIPE, forge).is_err());
         }
+    }
+
+    /// A recipe with `conditions` over an empty ingredient list, at the forge of a `game` load order.
+    fn free_recipe(game: GameKind, conditions: ConditionList) -> (World, EntityId, EntityId) {
+        let (mut world, player, forge, _) = world_with_bench();
+        let mut index = EsmIndex { game, ..Default::default() };
+        index.recipes.insert(RECIPE, CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: FORGE_KW, created_count: 1, conditions, ..Default::default() });
+        furniture(&mut index, FORGE, FORGE_KW, WorkbenchData::CREATE_OBJECT, SKILL_SMITHING);
+        install_crafting(&mut world, &index);
+        (world, player, forge)
+    }
+
+    /// A Skyrim recipe with no ingredient rows costs nothing; the same shape from a game whose component
+    /// format is not read is no recipe at all.
+    #[test]
+    fn a_skyrim_recipe_with_no_ingredients_is_free_and_an_unread_cost_is_not() {
+        let (world, player, forge) = free_recipe(GameKind::Skyrim, Vec::new());
+        assert!(recipes_at(&world, forge)[0].craftable);
+        craft(&world, RECIPE, forge).unwrap();
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 1);
+        let (world, _, forge) = free_recipe(GameKind::Fallout4, Vec::new());
+        assert!(recipes_at(&world, forge).is_empty());
+    }
+
+    /// A condition the engine does not model blocks the recipe and is named, unless a readable arm of its OR
+    /// block already allows it; a readable condition that fails hides the recipe whatever else is unread
+    /// (CRFT-GATE-003).
+    #[test]
+    fn an_unmodeled_condition_blocks_unless_a_readable_arm_decides() {
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        const UNREAD: u32 = 9999;
+        // `GetItemCount(LEATHER) == n`: readable, true for 0 while the player holds none.
+        let held = |n: f32, or_next| Condition { function_index: 47, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(n), param_1: LEATHER, or_next, ..Default::default() };
+        let unread = |or_next| Condition { function_index: UNREAD, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(1.0), or_next, ..Default::default() };
+
+        let (world, player, forge) = free_recipe(GameKind::Skyrim, vec![unread(false)]);
+        let listed = &recipes_at(&world, forge)[0];
+        assert!(!listed.craftable);
+        let reason = listed.blocked.as_ref().expect("blocked, not hidden");
+        assert!(reason.contains("condition function 9999"), "{reason}");
+        assert_eq!(craft(&world, RECIPE, forge).unwrap_err(), *reason);
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 0);
+
+        // A true readable arm decides the OR block either side of the unread one.
+        for conditions in [vec![unread(true), held(0.0, false)], vec![held(0.0, true), unread(false)]] {
+            let (world, _, forge) = free_recipe(GameKind::Skyrim, conditions);
+            assert!(recipes_at(&world, forge)[0].craftable);
+            craft(&world, RECIPE, forge).unwrap();
+        }
+        // A false readable arm leaves the block turning on the unread one.
+        let (world, _, forge) = free_recipe(GameKind::Skyrim, vec![held(5.0, true), unread(false)]);
+        assert!(recipes_at(&world, forge)[0].blocked.is_some());
+        // A false readable block refutes the list: hidden.
+        let (world, _, forge) = free_recipe(GameKind::Skyrim, vec![unread(false), held(5.0, false)]);
+        assert!(recipes_at(&world, forge).is_empty());
+        assert!(craft(&world, RECIPE, forge).is_err());
     }
 
     // ── Improving items (Skyrim tempering) ──────────────────────────────────

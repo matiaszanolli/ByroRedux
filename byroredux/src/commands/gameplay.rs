@@ -246,11 +246,16 @@ impl ConsoleCommand for CraftCommand {
                 )];
                 for recipe in recipes.iter().take(60) {
                     lines.push(format!(
-                        "{:08X} {}{} [{}]",
+                        "{:08X} {}{} [{}]{}",
                         recipe.form_id,
                         recipe.name,
                         if recipe.output_count > 1 { format!(" x{}", recipe.output_count) } else { String::new() },
-                        if recipe.craftable { "can craft" } else { "missing ingredients" },
+                        match &recipe.blocked {
+                            Some(_) => "blocked",
+                            None if recipe.craftable => "can craft",
+                            None => "missing ingredients",
+                        },
+                        recipe.blocked.as_ref().map_or_else(String::new, |reason| format!(" {reason}")),
                     ));
                 }
                 CommandOutput::lines(lines)

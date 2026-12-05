@@ -335,9 +335,13 @@ pub enum ConditionFunction {
     GetHealthPercentage,
     /// `GetQuestCompleted(quest) → f32` (#6251): the quest has completed —
     /// GECK: "does not require the quest to be running". Reads no Run-On.
-    /// FO3 / FNV index **546** (Skyrim / FO4 moved it to 543, not catalogued
-    /// here).
+    /// FO3 / FNV index **546**, Skyrim and later **543** (each `wbDefinitions*.pas`).
     GetQuestCompleted,
+    /// `HasSpell(spell) → f32`: 1.0 when the Run-On actor's [`crate::SpellList`] holds `param_1`
+    /// (CK *HasSpell - Actor*: whether the actor knows it, not whether it is acting on them). Skyrim
+    /// and later index **264**; the earlier games author 264 as `GetBarterGold`
+    /// ([`FOREIGN_INDICES`]).
+    HasSpell,
     /// `IsChild → f32` (#6460): 1.0 when the Run-On actor's race carries the RACE Child flag.
     /// Index **365** on FO3 / FNV (Oblivion authors 365 as `GetPlayerInSEWorld`, see
     /// [`OBLIVION_DIALECT`]). Answered by the ObScript getter of the same index, so the dialogue
@@ -645,7 +649,8 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::GetObjectiveCompleted, indices: &[420], name: "GetObjectiveCompleted", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetObjectiveDisplayed, indices: &[421], name: "GetObjectiveDisplayed", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetHealthPercentage, indices: &[431], name: "GetHealthPercentage", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
-    Row { func: ConditionFunction::GetQuestCompleted, indices: &[546], name: "GetQuestCompleted", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetQuestCompleted, indices: &[543, 546], name: "GetQuestCompleted", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::HasSpell, indices: &[264], name: "HasSpell", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     // #6460 — the FO3 / FNV getters the ObScript VM already answers (command id `0x1000 +` the
     // index), bridged to the VM's own bodies in the evaluator (`vm_getter_command`). 365 is the
     // game-variant pair: IsChild here, `GetPlayerInSEWorld` in `OBLIVION_DIALECT`. 50, 5, 18 and 32
@@ -763,6 +768,8 @@ const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
 /// FO76 or Starfield definition has been read, so nothing claims the index is
 /// foreign there.
 const FOREIGN_INDICES: &[(u32, &[GameKind])] = &[
+    // `HasSpell` is Skyrim's and later; Oblivion, FO3 and FNV author 264 as `GetBarterGold`.
+    (264, &[GameKind::Oblivion, GameKind::Fallout3NV]),
     // `IsWeaponSkillType` reads the skill only the FO3 / FNV weapon decode carries. On Oblivion 109 is
     // `GetWeaponSkillType`, a different function with no argument.
     (109, &[GameKind::Oblivion, GameKind::Skyrim, GameKind::Fallout4, GameKind::Fallout76, GameKind::Starfield]),
@@ -861,7 +868,7 @@ impl ConditionFunction {
 
     /// Every known (non-[`Unknown`](Self::Unknown)) function — the catalog the
     /// debug console enumerates and resolves names against.
-    pub const CATALOG: [ConditionFunction; 117] = [
+    pub const CATALOG: [ConditionFunction; 118] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -928,6 +935,7 @@ impl ConditionFunction {
         Self::GetObjectiveDisplayed,
         Self::GetHealthPercentage,
         Self::GetQuestCompleted,
+        Self::HasSpell,
         Self::IsChild,
         Self::GetTalkedToPC,
         Self::GetHasNote,
@@ -1235,6 +1243,7 @@ mod tests {
                 ConditionFunction::GetObjectiveDisplayed |
                 ConditionFunction::GetHealthPercentage |
                 ConditionFunction::GetQuestCompleted |
+                ConditionFunction::HasSpell |
                 ConditionFunction::IsChild |
                 ConditionFunction::GetTalkedToPC |
                 ConditionFunction::GetHasNote |
@@ -1334,10 +1343,10 @@ mod tests {
                 );
             }
         }
-        // CATALOG plus the two game-variant twins: HasPerk's 448 (Skyrim) and
-        // GetIsVoiceType's 427 (FO3/FNV, #5750).
+        // CATALOG plus the three game-variant twins: HasPerk's 448 (Skyrim),
+        // GetIsVoiceType's 427 (FO3/FNV, #5750) and GetQuestCompleted's 543 (Skyrim).
         // The dialect functions have no index of their own.
-        assert_eq!(seen.len(), ConditionFunction::CATALOG.len() + 2 - OBLIVION_DIALECT.len());
+        assert_eq!(seen.len(), ConditionFunction::CATALOG.len() + 3 - OBLIVION_DIALECT.len());
 
         // #7725 - the VATS area and visibility checks are FO3 / FNV's numbers.
         for index in VATS_SIDE_INDICES {

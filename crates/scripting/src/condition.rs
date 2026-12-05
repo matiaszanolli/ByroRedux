@@ -22,7 +22,7 @@
 //! ## Function catalog status
 //!
 //! Bethesda ships ~300 condition functions across the four-game
-//! lineage. This catalog ships **117 functions** at their canonical CTDA
+//! lineage. This catalog ships **118 functions** at their canonical CTDA
 //! function indices, verified against TES5Edit `wbDefinitions*.pas`
 //! (the same value `parse_ctda` reads from CTDA bytes 8–11; FO3 == FNV
 //! for every shared function):
@@ -94,7 +94,8 @@
 //! | 420   | GetObjectiveCompleted  | `QuestObjectiveState` (FNV) |
 //! | 421   | GetObjectiveDisplayed  | `QuestObjectiveState` (FNV) |
 //! | 431   | GetHealthPercentage    | `ActorValues` Health (FO3/FNV) |
-//! | 546   | GetQuestCompleted      | `QuestStageState` (FO3/FNV) |
+//! | 543, 546 | GetQuestCompleted   | `QuestStageState` (Skyrim and later, FO3/FNV) |
+//! | 264   | HasSpell               | `SpellList` (Skyrim and later) |
 //! | 365   | IsChild                | the ObScript getter (FO3/FNV; Oblivion's 365 is below) |
 //! | 50    | GetTalkedToPC          | the ObScript getter (Oblivion, FO3/FNV) |
 //! | 382   | GetHasNote             | the ObScript getter (FO3/FNV) |
@@ -174,7 +175,7 @@ pub(crate) use catalog::authored_actor_value_is_enum_code;
 pub use context::{ConditionContext, EventDataSlots};
 pub use eval::{
     actor_value_view, entity_global_form_id, evaluate, evaluate_condition, evaluate_function,
-    evaluate_modeled, evaluate_unless_refuted, first_failing_condition,
+    evaluate_modeled, evaluate_unless_refuted, first_failing_condition, function_label, judge, Verdict,
     evaluate_script_getter, is_modeled, resolve_entity_by_global_form_id,
     uses_obscript_quest_variables, ActorValueView,
 };

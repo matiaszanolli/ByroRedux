@@ -148,11 +148,15 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         return Err("this bench does not make that".to_owned());
     }
     count_evaluations(world, 1);
-    let allowed = byroredux_scripting::tempering::with_item_enchanted(world, improving && enchanted, || {
-        conditions_met(world, player, &recipe.conditions)
+    let offered = byroredux_scripting::tempering::with_item_enchanted(world, improving && enchanted, || {
+        offer(world, player, &recipe.conditions)
     });
-    if !allowed {
-        return Err(if improving { "you cannot improve that yet" } else { "you cannot craft that yet" }.to_owned());
+    match offered {
+        Offer::Open => {}
+        Offer::Hidden => {
+            return Err(if improving { "you cannot improve that yet" } else { "you cannot craft that yet" }.to_owned());
+        }
+        Offer::Unknown(reason) => return Err(reason),
     }
     skill_met(world, player, recipe.gate)?;
     // Repeated rows of one item are one demand; a zero or an overflowing quantity is a malformed recipe.

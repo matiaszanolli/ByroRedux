@@ -81,15 +81,17 @@ cook pot credits no skill. The engine selects both by keyword editor ID today
 **Conditions.** 526 of 601 recipes carry conditions, from six functions
 (xEdit TES5 names): `HasPerk` 503 uses, `EPTemperingItemIsEnchanted` 384,
 `GetItemCount` 15, `GetStageDone` 12, `GetGlobalValue` 9, `GetQuestCompleted`
-8. `GetQuestCompleted` (index 543) is the only one the engine's condition
-catalog lacks, and it gates exactly eight recipes: the Dark Brotherhood armor
-tempering set (`TemperArmorDB…` Shrouded and plain, four pieces each).
-`conditions_met` returns true as soon as one condition of a recipe is
-unmodeled, so these eight pass whatever the quest state. This is the measured
-baseline for CRFT-GATE-003.
+8. The measured baseline for CRFT-GATE-003, on 2026-11-30: `GetQuestCompleted`
+(index 543) was the only one the engine's condition catalog lacked, gating the
+eight Dark Brotherhood armor tempering recipes (`TemperArmorDB…` Shrouded and
+plain, four pieces each), which the engine then let through whatever the quest
+state. That count covered `Skyrim.esm` only: `Dragonborn.esm` has 43 staff
+recipes gated by `HasSpell` (index 264), also uncatalogued then. Both are
+catalogued as of 2026-12-05, so no recipe of the five installed Skyrim masters
+has an unmodeled condition.
 
 **Shapes the translation has to handle.** `from_index` drops a recipe with no
-`CNTO` or no `CNAM`:
+`CNAM`; one with no `CNTO` is a free recipe:
 
 | Shape | Count | Recipes |
 |---|---|---|
@@ -297,7 +299,7 @@ in its `FOREIGN_INDICES` for the game, which is the static part of
 | 80 | `GetLevel` | 481 / 481 | yes |
 | 74 | `GetGlobalValue` | 192 / 191 | yes |
 | 507 | `GetPerkRank` | 19 / 19 | **no** |
-| 543 | `GetQuestCompleted` | 14 / 14 | **no** |
+| 543 | `GetQuestCompleted` | 14 / 14 | yes |
 | 59, 448, 72, 14 | `GetStageDone`, `HasPerk`, `GetIsID`, `GetValue` (index 14, the catalog's `GetActorValue`) | 12, 10, 4, 1 | yes |
 | 824 | `IsInSpaceship` | 5 / 5 | **no** |
 | 858 | `BodyHasKeyword` | 2 / 2 | **no** |
@@ -305,8 +307,8 @@ in its `FOREIGN_INDICES` for the game, which is the static part of
 Recipes with at least one unmodeled condition, the most CRFT-GATE-003 would
 block until the function is modeled: Fallout 4 **207 of 2 161** (204 are
 `ModdedItemHasKeyword`, the modification gate Phase 3 needs); Starfield
-**1 025 of 3 009** (987 are `IsResearchComplete`, so research-gated recipes need
-it before Phase 4). Skyrim has eight ([§3](#3-skyrim-stations-skill-and-conditions)).
+**1 011 of 3 009** (987 are `IsResearchComplete`, so research-gated recipes need
+it before Phase 4). Skyrim has none ([§3](#3-skyrim-stations-skill-and-conditions)).
 The bound is an upper bound: a modeled arm can still decide an authored
 expression. "Modeled" means catalogued and not foreign; none of these
 functions is a script-VM getter, and the one dynamic case is index 14, which
@@ -406,8 +408,8 @@ Each PRD verify item is settled above or filed as a follow-up under #7655.
 | FO3 condition above 1.0 (a `…Note20` copy; the mines and grenades) | Unsourced; interim rule | No documented source; clamp to 100% until a retail trace replaces it ([§4](#4-fallout-3-the-workbench-is-a-script), [#7661](https://github.com/matiaszanolli/ByroRedux/issues/7661)) |
 | Skyrim LE vs SE `COBJ` / `FURN` (§7.1) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): identical in every recipe-relevant field |
 | Zero-cost recipe and default result quantity per format (CRFT-TXN-004) | Settled for the zero-cost recipe; the no-output recipes filed | Skyrim: no `CNTO` is a valid zero-cost recipe (the two Blade of Woe improvements; UESP lists the material as "Nothing"), so a translator must not drop a recipe for an empty ingredient list. New Vegas: none exist. Fallout 4 and Starfield author the count (`INTV`, `NNAM`) in every recipe, and xEdit's Fallout 4 `INTV` default is 1. Whether the retail menu lists the seven recipes with no created object: [#7662](https://github.com/matiaszanolli/ByroRedux/issues/7662) |
-| Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight |
-| FO4 / Starfield condition coverage in the engine catalog | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): Fallout 4 207 recipes and Starfield 1 025 have an unmodeled condition ([#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663)) |
+| Skyrim recipes the permissive branch lets through (CRFT-GATE-003) | Settled | [§3](#3-skyrim-stations-skill-and-conditions): eight in `Skyrim.esm` and 43 in `Dragonborn.esm`, all modeled since |
+| FO4 / Starfield condition coverage in the engine catalog | Settled | [§5](#5-fallout-4-starfield-and-fallout-76): Fallout 4 207 recipes and Starfield 1 011 have an unmodeled condition ([#7663](https://github.com/matiaszanolli/ByroRedux/issues/7663)) |
 | FO4 material sources (CRFT-TXN-005) | Precedence settled; rest filed | Workbench first, then the player (CK, [§5](#5-fallout-4-starfield-and-fallout-76)). Exclusions, junk breakdown and surplus: [#7664](https://github.com/matiaszanolli/ByroRedux/issues/7664). Unconfirmed leads to test in the retail trace, from the community [Fallout Wiki](https://fallout.fandom.com/wiki/Workshop_(Fallout_4)) and forum posts (not an accepted source): junk is salvaged automatically for a build; a settlement workbench shares its junk with settlements joined by a supply line, but only as component totals, not as items shown elsewhere; a non-settlement station does not share between stations; unused components are returned to the workshop (or the player's inventory outside a settlement) |
 | FO4 modification station link, swap and removal (CRFT-TXN-006) | Link settled; swap, removal and the bench-to-class rule filed | The link is the five conditions in [§5](#5-fallout-4-starfield-and-fallout-76), from the CK and xEdit and checked on the 10mm pistol and the leather torso. A retail trace is still owed for swap, removal, which bench lists which class, and the other copies' state ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)) |
 | Per-title reward payloads and batch rules (CRFT-TXN-007) | Settled where a source exists; the rest unsourced with an interim rule | [§6](#6-per-title-reward-table); a retail trace would replace the interim rules ([#7666](https://github.com/matiaszanolli/ByroRedux/issues/7666)) |

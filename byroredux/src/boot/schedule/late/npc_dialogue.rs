@@ -174,6 +174,8 @@ pub(super) fn register_npc_dialogue_systems(scheduler: &mut Scheduler) {
             .reads_resource::<byroredux_scripting::obscript_state::KillRecords>()
             .reads_resource::<byroredux_scripting::FormLists>()
             .reads_resource::<byroredux_scripting::FormListAdditions>()
+            // Skyrim's `HasSpell` (CTDA 264) reads the speaker's spell list.
+            .reads::<byroredux_scripting::magic::SpellList>()
             // M47.2 — a spoken line's SetEssential / SetProtected, and the
             // IsEssential / IsBleedingOut guards.
             .reads::<byroredux_scripting::ActorProtection>()

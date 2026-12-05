@@ -716,6 +716,9 @@ pub fn evaluate_function(
         ConditionFunction::IsWeaponSkillType => {
             truth(actor::weapon_skill_of(world, entity) == Some(condition.param_1))
         }
+        ConditionFunction::HasSpell => truth(
+            world.get::<crate::SpellList>(entity).is_some_and(|list| list.0.contains(&condition.param_1)),
+        ),
         // #6251 — the state the ObScript getters of the same index read.
         ConditionFunction::GetDisabled => truth(
             entity_global_form_id(world, entity)
@@ -851,17 +854,59 @@ pub fn evaluate_modeled(conditions: &ConditionList, world: &World, ctx: &Conditi
     conditions.iter().all(|condition| is_modeled(world, condition)) && evaluate(conditions, world, ctx)
 }
 
+/// The function `condition` calls, for a diagnostic: its catalogued name where the loaded game's index is
+/// that function, else the bare index.
+pub fn function_label(world: &World, condition: &Condition) -> String {
+    let function = function_of(world, condition.function_index);
+    if index_is_foreign_in_loaded_game(world, condition.function_index) || matches!(function, ConditionFunction::Unknown(_)) {
+        format!("condition function {}", condition.function_index)
+    } else {
+        format!("condition {}", function.name())
+    }
+}
+
+/// What the readable terms of a list establish about it, whatever the unreadable ones
+/// ([`is_modeled`]) would answer. The list has no negation, so these are exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Every OR block has a readable member that is true.
+    Met,
+    /// Some block is readable throughout and has no true member.
+    Refuted,
+    /// Neither: the list turns on the unreadable condition at this index, the first one that does.
+    Undecided(usize),
+}
+
+/// Judge `conditions` three ways, for a consumer that must tell "no" from "cannot know" (a crafting
+/// recipe is hidden by the first and listed as blocked, naming the term, by the second).
+pub fn judge(conditions: &ConditionList, world: &World, ctx: &ConditionContext) -> Verdict {
+    let mut undecided = None;
+    for block in or_blocks(conditions) {
+        let mut unreadable = None;
+        let met = block.clone().any(|at| {
+            let condition = &conditions[at];
+            if is_modeled(world, condition) {
+                return evaluate_condition(condition, world, ctx);
+            }
+            unreadable.get_or_insert(at);
+            false
+        });
+        if !met {
+            match unreadable {
+                Some(at) => {
+                    undecided.get_or_insert(at);
+                }
+                None => return Verdict::Refuted,
+            }
+        }
+    }
+    undecided.map_or(Verdict::Met, Verdict::Undecided)
+}
+
 /// Whether `conditions` could pass, for a consumer that stays open on a term the evaluator cannot
-/// honestly read ([`is_modeled`]). Every unreadable term counts as satisfied; the readable ones are
-/// evaluated as in [`evaluate`]. An OR block passes when any member is unreadable or true, and the
-/// blocks are AND-combined, so the answer is `false` only when a readable term refutes the list
-/// whatever the unreadable ones are. (The list has no negation, so this is the exact upper bound.)
+/// honestly read ([`is_modeled`]): `false` only when a readable term refutes the list ([`judge`]).
 pub fn evaluate_unless_refuted(conditions: &ConditionList, world: &World, ctx: &ConditionContext) -> bool {
-    or_blocks(conditions).all(|block| {
-        conditions[block]
-            .iter()
-            .any(|condition| !is_modeled(world, condition) || evaluate_condition(condition, world, ctx))
-    })
+    judge(conditions, world, ctx) != Verdict::Refuted
 }
 
 /// The OR blocks of `conditions`, in order, as index ranges — the units

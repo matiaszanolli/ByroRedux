@@ -114,9 +114,10 @@ CRFT-UI-001).
   falls on.
 - **Unresolved conditions.** A condition with no model blocks the recipe,
   unless a modeled arm already decides the authored Boolean expression
-  (CRFT-GATE-003). The measured effect is eight Skyrim recipes
-  ([corpus §3](crafting-corpus.md#3-skyrim-stations-skill-and-conditions)); the
-  diagnostic names the condition so a blocked recipe is explainable.
+  (CRFT-GATE-003): `condition::judge` answers met, refuted (hidden) or
+  undecided (listed, blocked, and the condition named). No installed Skyrim
+  recipe is undecided
+  ([corpus §3](crafting-corpus.md#3-skyrim-stations-skill-and-conditions)).
 - **Dependencies.** An evaluation reads inventory, actor values, perks, quest
   variables and the station. The menu records which it read so a change to
   one invalidates the preview and nothing else (CRFT-UI-006). Idle frames
@@ -164,8 +165,7 @@ One transaction serves exchange, modify and research (CRFT-G-003).
    count is checked arithmetic, so a zero quantity, an overflow or a short
    stock is a refusal before anything moves (CRFT-TXN-004). A recipe with no
    ingredient rows is valid, not a refusal: two vanilla Skyrim improvements
-   author none ([corpus §3](crafting-corpus.md#3-skyrim-stations-skill-and-conditions)),
-   and today's `from_index` drops them.
+   author none ([corpus §3](crafting-corpus.md#3-skyrim-stations-skill-and-conditions)).
 2. **Preview.** The plan is what the menu shows. It carries the session
    generation and the inventory it read.
 3. **Commit.** Revalidate the session, re-run the plan against current state,

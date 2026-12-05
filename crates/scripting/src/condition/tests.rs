@@ -1783,12 +1783,12 @@ fn param1_form_id_table_matches_the_condition_catalog() {
             function.name()
         );
     }
-    // Every catalog entry, plus the two second indices: HasPerk's 448 and
-    // GetIsVoiceType's 427 (#5750), less the Oblivion-dialect functions that
+    // Every catalog entry, plus the three second indices: HasPerk's 449,
+    // GetIsVoiceType's 427 (#5750) and GetQuestCompleted's 543, less the Oblivion-dialect functions that
     // answer to no index of their own.
     assert_eq!(
         covered,
-        ConditionFunction::CATALOG.len() + 2 - ConditionFunction::oblivion_dialect().len()
+        ConditionFunction::CATALOG.len() + 3 - ConditionFunction::oblivion_dialect().len()
     );
 }
 
@@ -2406,6 +2406,36 @@ fn getter_world() -> (World, EntityId) {
 
 fn cond_params(function_index: u32, param_1: u32, param_2: u32, comparand: f32) -> Condition {
     Condition { param_1, param_2, ..cond(function_index, ComparisonOp::Eq, comparand, false) }
+}
+
+/// Skyrim authors `GetQuestCompleted` as 543 and `HasSpell` as 264: both read engine state there, and 264
+/// stays unmodeled where it is `GetBarterGold`.
+#[test]
+fn skyrim_quest_completion_and_known_spells_are_modeled() {
+    use crate::quest_stages::{QuestFormId, QuestStageState};
+    use byroredux_plugin::esm::reader::GameKind::{Fallout3NV, Oblivion, Skyrim};
+    const QUEST: u32 = 0x0001_0A00;
+    const SPELL: u32 = 0x0001_0B00;
+    let mut world = World::new();
+    crate::register(&mut world);
+    world.insert_resource(crate::ScriptGame(Skyrim));
+    world.insert_resource(QuestStageState::default());
+    let actor = world.spawn();
+    world.insert(actor, crate::SpellList(vec![SPELL]));
+    let completed = cond_params(543, QUEST, 0, 1.0);
+    assert!(is_modeled(&world, &completed));
+    assert!(!evaluate_condition(&completed, &world, &ctx(actor)));
+    world.resource_mut::<QuestStageState>().start_quest(QuestFormId(QUEST), None);
+    world.resource_mut::<QuestStageState>().complete(QuestFormId(QUEST));
+    assert!(evaluate_condition(&completed, &world, &ctx(actor)));
+
+    assert!(is_modeled(&world, &cond_params(264, SPELL, 0, 1.0)));
+    assert!(evaluate_condition(&cond_params(264, SPELL, 0, 1.0), &world, &ctx(actor)));
+    assert!(evaluate_condition(&cond_params(264, SPELL + 1, 0, 0.0), &world, &ctx(actor)));
+    for game in [Oblivion, Fallout3NV] {
+        world.insert_resource(crate::ScriptGame(game));
+        assert!(!is_modeled(&world, &cond_params(264, SPELL, 0, 1.0)), "{game:?}");
+    }
 }
 
 /// #6251 — the getters the ObScript VM answered are catalogued, so the
