@@ -203,8 +203,9 @@ process (Skyrim's run was also 126 MiB into swap).
 ## Session growth
 
 **The growth is fixed** (#7718, below). `p5-soak.sh` records the `mem:` fields
-of every cycle in `soak.csv` (MRS-GRW-001, Phase 1); the split of MRS-GRW-002
-and the gates of MRS-GRW-003 and -004 are **not built yet**. Runs from before the
+of every cycle in `soak.csv` (MRS-GRW-001, Phase 1), and the split of MRS-GRW-002
+is published for the streaming-off arm (§ Split, below); the gates of MRS-GRW-003
+and -004 are **not built yet**. Runs from before the
 fix are also in [Texture Streaming § Soaks](texture-streaming.md#123-soaks-a9-a10) and
 [§ Reads in flight](texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
@@ -296,10 +297,37 @@ slots and 1.18 M ids at the end of the streaming-on run); they now cost a few
 MiB, not gigabytes. An earlier streaming-on attempt was lost to an outside
 `SIGKILL` at cycle 11, with no engine error and no OOM-killer record.
 
-**Instrumentation** (designed). `p5-soak.sh` sends `mem` once per cycle and appends the
-line's fields to `soak.csv` as columns. The growth between the mean of cycles
-11–20 and the mean of the last ten cycles is then, column by column, owners plus
-allocator-held plus unattributed.
+### Split (MRS-GRW-002, 2026-12-05)
+
+`p5-soak.sh` sends `mem` once per cycle and appends the line's fields to
+`soak.csv` as columns. RSS is the sum of the owners, the allocator's free bytes
+and the unattributed rest (`memory_report::MemoryReport::unattributed`), so the
+growth splits column by column.
+
+FNV, streaming off, release build of `59e1490fa`, 30 minutes: 108 cycles, no
+swap, texture slots 772 throughout, **PASS** with a ratio of **0.953**.
+
+| MiB | Cycles 11–20 | Last ten (99–108) | Change |
+|---|---:|---:|---:|
+| RSS | 2 416.7 | 2 304.1 | **−112.6** |
+| Owners | 1 257.6 | 1 279.8 | +22.2 |
+| … walker tables (row 7) | 19.6 | 40.7 | +21.1 |
+| … other (row 14; ECS storage +1.0) | 57.5 | 58.6 | +1.1 |
+| … every other owner | | | 0.0 |
+| Allocator free | 804.6 | 799.1 | −5.5 |
+| Unattributed | 354.5 | 225.2 | −129.2 |
+| Process VRAM (device, not in RSS) | 1 463.0 | 1 493.8 | +30.8 |
+
+- **RSS fell in one step.** It held at about 2 416 MiB to cycle 37 and at about
+  2 303 MiB from cycle 43 on; the 113 MiB left the unattributed share. The line
+  has no anonymous / file-backed split of RSS, so what was released is **not
+  known**.
+- **Walker tables is the one owner that climbs**, linearly, 0.24 MiB a cycle.
+  Row 7 is an estimate: the allocator's in-use delta across each rebuild,
+  summed, which also counts what other threads allocate meanwhile. Over the
+  same cycles the allocator's whole in-use count rose 7.2 MiB, so most of the
+  21 MiB is likely the estimate drifting, not tables growing (not verified).
+- The streaming-on arm has not been split.
 
 **Gate** (designed). Beside its 1.5× bound, the soak fails when the last ten cycles' mean
 RSS plus swap exceeds 1.10 × that of cycles 11–20 (Q8). It needs at least 30 cycles to

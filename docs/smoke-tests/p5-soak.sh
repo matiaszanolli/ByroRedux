@@ -307,7 +307,11 @@ while (( SECONDS < deadline_s )); do
     # MRS-GRW-001 — the `mem:` line's fields as columns: MiB, `?` where the
     # engine cannot read one; an owner's disposition suffix is dropped.
     debug_command mem "$LOG_DIR/c$cycle.mem" || fail "cycle $cycle: mem probe rejected"
-    mem_line="$(grep -oE 'mem: .*' "$LOG_DIR/c$cycle.mem" | head -1)"
+    # byro-dbg prints the reply as one quoted string, its continuation lines
+    # (`mem.other: …`) joined with an escaped `\n`: drop the closing quote and
+    # each continuation header so every field is one column.
+    mem_line="$(grep -oE 'mem: .*' "$LOG_DIR/c$cycle.mem" | head -1 \
+        | sed -E 's/\\n[a-z.]+: */ /g; s/"$//')"
     [[ -n "$mem_line" ]] || fail "cycle $cycle: mem printed no mem: line"
     mem_keys="$(sed -E 's/^mem: //; s/=[^ ]*//g; s/ /,/g' <<<"$mem_line")"
     mem_values="$(sed -E 's/^mem: //; s/[^ =]+=//g; s/:[a-z]+//g; s/ /,/g' <<<"$mem_line")"
