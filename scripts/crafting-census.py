@@ -7,7 +7,7 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fo3|fo4|fo4-omod|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fnv-stats|fo3|fo4|fo4-omod|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
@@ -16,6 +16,7 @@ tables is the regression check.
 """
 import hashlib
 import os
+import re
 import struct
 import sys
 import zlib
@@ -207,6 +208,32 @@ def fnv():
         print(f"{m}: RCPE {len(rc)}, RCCT {sum(1 for r in recs if r[0] == b'RCCT')}; {dict(stats)}")
         print(f"  category (FormID without an EDID here is a master's RCCT): {dict(cats)}")
         print(f"  condition functions: {dict(funcs)}")
+
+
+def fnv_stats():
+    """What advances the Items Crafted misc stat (index 32): the challenges keyed to it, and any shipped
+    script that modifies it (corpus §6, #7760). CHAL DATA type 11 is xEdit's Miscellaneous Stat."""
+    modify = re.compile(r'(?im)^[^;\r\n]*ModPCMiscStat\W+(Items ?Crafted|32)\b')
+    sources, writers = 0, []
+    for m in FNV_MASTERS:
+        p = f"{FNV}/{m}"
+        if not os.path.exists(p):
+            continue
+        for t, fid, body in load(p, [b"CHAL", b"SCPT", b"INFO", b"QUST", b"TERM", b"PACK", b"MESG"]):
+            s = subs(body or b"")
+            fields = dict(s)
+            for tag, data in s:
+                if tag == b"SCTX":
+                    sources += 1
+                    if modify.search(data.decode("latin1")):
+                        writers.append(f"{m} {t.decode()} {fid:08X}")
+            if t == b"CHAL" and len(fields.get(b"DATA", b"")) >= 24:
+                kind, threshold = struct.unpack_from("<II", fields[b"DATA"])
+                if kind == 11 and struct.unpack_from("<H", fields[b"DATA"], 16)[0] == 32:
+                    text = fields.get(b"DESC", b"").rstrip(b"\0").decode("latin1")
+                    edid = fields[b"EDID"].rstrip(b"\0").decode("latin1")
+                    print(f"{m}: {edid} {fid:08X} threshold {threshold}: {text}")
+    print(f"script sources scanned: {sources}; calls to ModPCMiscStat on Items Crafted: {writers or 'none'}")
 
 
 def fo3():
@@ -587,7 +614,7 @@ def hashes():
                   f"{h.hexdigest()[:16]}  {os.path.getsize(p):>11d}  {'Skyrim LE' if p.startswith(LE) else 'Skyrim SE'}/Skyrim.esm")
 
 
-JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod,
+JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fnv-stats": fnv_stats, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod,
         "starfield": starfield, "starfield-perks": starfield_perks, "fo76": fo76, "hash": hashes,
         "fnv-pins": fnv_pins, "fo3-pins": fo3_pins, "fo4-pins": fo4_pins, "starfield-pins": starfield_pins}
 
