@@ -86,16 +86,11 @@ pub fn emit_item_transfers(
     if transfers.is_empty() {
         return;
     }
-    let acquired: Vec<(u32, u32)> =
-        if crate::papyrus_demo::PapyrusPlayerEntity::get(world) == Some(wearer) {
-            transfers
-                .iter()
-                .filter(|transfer| transfer.added && transfer.count > 0)
-                .map(|transfer| (transfer.item_form_id, transfer.count))
-                .collect()
-        } else {
-            Vec::new()
-        };
+    let acquired: Vec<(u32, u32)> = transfers
+        .iter()
+        .filter(|transfer| transfer.added)
+        .map(|transfer| (transfer.item_form_id, transfer.count))
+        .collect();
     if let Some(mut events) = world.query_mut::<ItemEventBatch>() {
         if let Some(batch) = events.get_mut(wearer) {
             batch.0.extend(transfers);
@@ -105,7 +100,17 @@ pub fn emit_item_transfers(
     }
     // After the batch guard drops: a completed challenge starts its reward
     // script.
-    for (item, count) in acquired {
+    note_acquisitions(world, wearer, acquired);
+}
+
+/// Count `acquired` `(item, count)` toward the player's *Acquire Item* challenges, and nothing else. The
+/// half of [`emit_item_transfers`] an addition that must not run `OnAdd` still owes (a New Vegas recipe's
+/// output, CRFT-TXN-009). Call with no batch guard held: a completed challenge starts its reward script.
+pub fn note_acquisitions(world: &World, wearer: byroredux_core::ecs::EntityId, acquired: impl IntoIterator<Item = (u32, u32)>) {
+    if crate::papyrus_demo::PapyrusPlayerEntity::get(world) != Some(wearer) {
+        return;
+    }
+    for (item, count) in acquired.into_iter().filter(|&(_, count)| count > 0) {
         crate::challenges::note(
             world,
             crate::challenges::ChallengeEvent::ItemAcquired { item, count },

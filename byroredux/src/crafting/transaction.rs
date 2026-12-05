@@ -18,11 +18,14 @@
 //! one step that can (the output, or the improved copy) goes first, the stock is checked again, and only
 //! then are the materials taken, which the check guarantees. A failure before the materials leave
 //! restores the player's inventory and the pool from a snapshot taken at the start (CRFT-TXN-002). The
-//! item-transfer events the primitives announce are not recalled; the inventory is.
+//! primitives are the unannounced halves: item events go out only once the craft has committed, so a
+//! rolled-back one reaches no script (CRFT-TXN-010).
 
 use super::*;
 use byroredux_core::ecs::components::{InventoryIndex, ItemInstanceId, ItemStack};
 use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
+use byroredux_scripting::obscript_state::PipBoyNotes;
+use byroredux_scripting::{announce_removal, emit_item_transfers, note_acquisitions, remove_items_unannounced, ItemTransfer, Removal};
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,8 +38,12 @@ pub(crate) struct Plan {
     pub(crate) player: EntityId,
     /// The materials spent: demand aggregated per item, ascending by form.
     pub(crate) spend: Vec<(u32, u32)>,
-    /// What the craft yields, aggregated per item and ascending by form; an improvement yields none.
+    /// The items the craft yields, aggregated per item and ascending by form; an improvement yields none.
     pub(crate) outputs: Vec<(u32, u32)>,
+    /// The notes the craft gives the player, who holds a note or does not (CRFT-TXN-011).
+    pub(crate) notes: Vec<u32>,
+    /// Whether the items' `OnAdd` blocks run when they arrive (CRFT-TXN-009).
+    pub(crate) runs_on_add: bool,
     /// The item the recipe is named for: an improvement's target, otherwise the first output.
     pub(crate) item: u32,
     /// The recipe's name as the player is told it.
@@ -91,6 +98,8 @@ pub(crate) struct Hooks<'a> {
     pub(crate) fail_output: bool,
     /// Runs after the commit's re-plan and before the apply: something else changes the world.
     pub(crate) after_plan: Option<&'a dyn Fn(&World)>,
+    /// Runs after the output is in the inventory and before the materials are checked again.
+    pub(crate) after_output: Option<&'a dyn Fn(&World)>,
 }
 
 /// Run `change` on the session, creating it first if the world has none.
@@ -135,13 +144,14 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         return Err("you cannot craft now".to_owned());
     }
     let player = PlayerEntity::get(world).ok_or("no player")?;
-    let (recipe, selectors, workbench, enchanted) = {
+    let (recipe, selectors, workbench, enchanted, notes) = {
         let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
         let recipe = book.recipe(recipe_form).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
         let selectors = book.selectors(world, station);
         let workbench = book.workbench(world, station);
         let enchanted = book.enchanted_items.contains(&recipe.output);
-        (recipe, selectors, workbench, enchanted)
+        let notes: Vec<u32> = recipe.outputs().map(|(item, _)| item).filter(|item| book.notes.contains(item)).collect();
+        (recipe, selectors, workbench, enchanted, notes)
     };
     let Workbench { improves: improving, skill } = workbench;
     if !selectors.contains(&recipe.station) {
@@ -157,6 +167,12 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
             return Err(if improving { "you cannot improve that yet" } else { "you cannot craft that yet" }.to_owned());
         }
         Offer::Unknown(reason) => return Err(reason),
+    }
+    if let Some(reason) = recipe.unusable {
+        return Err(reason.to_owned());
+    }
+    if !notes.is_empty() && world.try_resource::<PipBoyNotes>().is_none() {
+        return Err("no note list".to_owned());
     }
     skill_met(world, player, recipe.gate)?;
     // Repeated rows of one item are one demand; a zero or an overflowing quantity is a malformed recipe.
@@ -181,6 +197,9 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         // Every output joins the player's count: each must be a real quantity and must fit.
         let mut gain: BTreeMap<u32, u32> = BTreeMap::new();
         for (item, count) in recipe.outputs() {
+            if notes.contains(&item) {
+                continue;
+            }
             if count == 0 {
                 return Err(format!("the recipe yields none of {}", item_name(world, item)));
             }
@@ -193,7 +212,20 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         (None, gain.into_iter().collect())
     };
     let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
-    Ok(Plan { recipe: recipe_form, station, player, spend, outputs, item: recipe.output, label, improve, skill, stat: recipe.stat })
+    Ok(Plan {
+        recipe: recipe_form,
+        station,
+        player,
+        spend,
+        outputs,
+        notes: if improving { Vec::new() } else { notes },
+        runs_on_add: recipe.runs_on_add,
+        item: recipe.output,
+        label,
+        improve,
+        skill,
+        stat: recipe.stat,
+    })
 }
 
 /// Plan `recipe_form` at `station`, store it as the session's pending preview and return it with its ticket.
@@ -296,18 +328,35 @@ fn stock_covers(world: &World, plan: &Plan) -> Result<(), String> {
     }
 }
 
-/// Take the plan's materials; the stock was just verified, so a shortfall is a bug and is reported.
-fn spend_materials(world: &World, plan: &Plan) -> Result<(), String> {
+/// Take the plan's materials; the stock was just verified, so a shortfall is a bug and is reported. The
+/// removals come back unannounced: the caller publishes them once the craft has committed.
+fn spend_materials(world: &World, plan: &Plan) -> Result<Vec<Removal>, String> {
+    let mut removals = Vec::with_capacity(plan.spend.len());
     for &(item, need) in &plan.spend {
-        let taken: u32 = byroredux_scripting::fragment::remove_items(world, plan.player, item, need, None)
-            .iter()
-            .map(|(count, _)| *count)
-            .sum();
-        if taken != need {
-            return Err(format!("only {taken} of {need} {} could be taken", item_name(world, item)));
+        let removal = remove_items_unannounced(world, plan.player, item, need, None);
+        if removal.count() != need {
+            return Err(format!("only {} of {need} {} could be taken", removal.count(), item_name(world, item)));
         }
+        removals.push(removal);
     }
-    Ok(())
+    Ok(removals)
+}
+
+/// Tell scripts and challenges what the committed craft moved (CRFT-TXN-010): the outputs arriving, then the
+/// materials leaving. A New Vegas output counts as acquired without running its `OnAdd` (CRFT-TXN-009).
+fn publish_transfers(world: &World, plan: &Plan, removals: Vec<Removal>) {
+    if plan.runs_on_add {
+        emit_item_transfers(
+            world,
+            plan.player,
+            plan.outputs.iter().map(|&(item_form_id, count)| ItemTransfer { item_form_id, count, added: true, stolen: false }),
+        );
+    } else {
+        note_acquisitions(world, plan.player, plan.outputs.iter().copied());
+    }
+    for removal in removals {
+        announce_removal(world, removal);
+    }
 }
 
 /// What the improved copy's staging left for after the materials are gone.
@@ -394,7 +443,8 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
         Some(target) => stage_improvement(world, plan, target, hooks.fail_output)?,
         None => {
             // Every output joins the inventory, or none does.
-            let added = !hooks.fail_output && plan.outputs.iter().all(|&(item, count)| crate::inventory::add_item(world, item, count).is_some());
+            let added = !hooks.fail_output
+                && plan.outputs.iter().all(|&(item, count)| crate::inventory::add_item_unannounced(world, player, item, count).is_some());
             if !added {
                 restore(world, player, snapshot, PoolUndo::None);
                 return Err("the crafted item could not be added".to_owned());
@@ -402,17 +452,30 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
             Staged { pool: PoolUndo::None, in_place: false, split_left: None }
         }
     };
-    // 2. Whatever the staging announced may have moved the stock: look again before spending.
+    if let Some(change) = hooks.after_output {
+        change(world);
+    }
+    // 2. Look again before spending: the stock must still cover the demand.
     if let Err(reason) = stock_covers(world, plan) {
         restore(world, player, snapshot, staged.pool);
         return Err(reason);
     }
     // 3. The materials. The check above makes a shortfall a bug; the inventory is restored if it happens.
-    if let Err(reason) = spend_materials(world, plan) {
-        restore(world, player, snapshot, staged.pool);
-        return Err(reason);
-    }
+    // Nothing has been announced yet, so a rolled-back craft reaches no script (CRFT-TXN-010).
+    let removals = match spend_materials(world, plan) {
+        Ok(removals) => removals,
+        Err(reason) => {
+            restore(world, player, snapshot, staged.pool);
+            return Err(reason);
+        }
+    };
     // 4. Published together: nothing below can fail.
+    if let Some(mut notes) = world.try_resource_mut::<PipBoyNotes>() {
+        for &note in &plan.notes {
+            notes.add(note);
+        }
+    }
+    publish_transfers(world, plan, removals);
     let name = item_name(world, plan.item);
     if let Some(target) = plan.improve {
         if let Some(left) = staged.split_left {

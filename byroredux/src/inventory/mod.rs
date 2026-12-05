@@ -108,16 +108,8 @@ pub(crate) fn add_item(
     form_id: u32,
     count: u32,
 ) -> Option<InventoryIndex> {
-    // #7344 — a count of 0 adds no row and announces no transfer (both callers already refuse or clamp it).
-    if count == 0 {
-        return None;
-    }
     let player = PlayerEntity::get(world)?;
-    let index = {
-        let mut inventories = world.query_mut::<Inventory>()?;
-        let inventory = inventories.get_mut(player)?;
-        add_stack(inventory, form_id, count)
-    };
+    let index = add_item_unannounced(world, player, form_id, count)?;
     // The loot-transfer path this mirrors announces what it moves; an item added from the
     // console reaches scripts the same way (an item's `OnAdd` block runs).
     byroredux_scripting::emit_item_transfers(
@@ -126,6 +118,18 @@ pub(crate) fn add_item(
         [byroredux_scripting::ItemTransfer { item_form_id: form_id, count, added: true, stolen: false }],
     );
     Some(index)
+}
+
+/// [`add_item`]'s append without its announcement, for a caller that announces once its whole change has
+/// committed (a craft, which can still roll back).
+pub(crate) fn add_item_unannounced(world: &World, player: byroredux_core::ecs::EntityId, form_id: u32, count: u32) -> Option<InventoryIndex> {
+    // #7344 — a count of 0 adds no row and announces no transfer (the callers already refuse or clamp it).
+    if count == 0 {
+        return None;
+    }
+    let mut inventories = world.query_mut::<Inventory>()?;
+    let inventory = inventories.get_mut(player)?;
+    Some(add_stack(inventory, form_id, count))
 }
 
 /// Queue one [`InventoryAction::ToggleEquip`] for the player's first row carrying `form_id` (`inv.equip`), to be

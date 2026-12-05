@@ -178,13 +178,14 @@ One transaction serves exchange, modify and research (CRFT-G-003).
 
 Failure leaves state unchanged: an output that cannot be added, or a target
 that moved after the preview, aborts before the first removal (CRFT-TXN-002).
-The existing primitives (`fragment::remove_items`, `inventory::add_item`, the
-item-instance pool) change the world as they run and are reused as they are,
-so the apply orders them by what can fail. The fallible step goes first (the
-output, or the improved copy), the stock is checked again, and only then are
-the materials taken, which the check guarantees. A failure before the
-materials leave restores the player's inventory and the pool from a snapshot;
-the item-transfer events the primitives announced are not recalled. The
+The apply reuses the inventory primitives' unannounced halves
+(`remove_items_unannounced`, `inventory::add_item_unannounced`, the
+item-instance pool) and orders them by what can fail. The fallible step goes
+first (the output, or the improved copy), the stock is checked again, and only
+then are the materials taken, which the check guarantees. A failure before the
+materials leave restores the player's inventory and the pool from a snapshot.
+Item events are published only after the last change, so a refused or
+rolled-back request reaches no script (CRFT-TXN-010). The
 implementation is `byroredux/src/crafting/transaction.rs`: `plan`, `preview`
 and `confirm`, with the session's generation bumped when the page opens or
 closes, a save loads or the catalog is replaced. The page's snapshot is cached
@@ -200,7 +201,11 @@ index and one plan serve both. The `RCPE` translation keeps every output row
 level as a gate. Visibility and craftability stay distinct (CRFT-GATE-002): a
 condition the player fails hides the recipe, and a skill, level or material
 shortfall lists it and blocks the craft, spending nothing. A recipe with a NULL
-category is in no menu and is not translated. A committed New Vegas craft
+category is in no menu and is not translated; one with a category and a NULL
+sub-category is listed and blocked (CRFT-GATE-006). What a New Vegas recipe
+makes arrives without its `OnAdd` block running, though it still counts as
+acquired (CRFT-TXN-009), and a `NOTE` it makes joins the player's notes instead
+of the inventory (CRFT-TXN-011). A committed New Vegas craft
 raises the `Items Crafted` misc stat by one, the interim rule of
 [corpus §6](crafting-corpus.md#6-per-title-reward-table). The page opens from the bench's own
 script: `ShowRecipeMenu <category>` queues a recipe-menu request that carries the

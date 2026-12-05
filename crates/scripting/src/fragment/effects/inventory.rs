@@ -71,9 +71,63 @@ pub fn remove_items(
     count: u32,
     destination: Option<EntityId>,
 ) -> Vec<(u32, Option<ItemInstance>)> {
+    announce_removal(world, remove_items_unannounced(world, source, item_form_id, count, destination))
+}
+
+/// What [`remove_items_unannounced`] moved, and the events still owed for it.
+#[derive(Debug, Default)]
+pub struct Removal {
+    source: EntityId,
+    destination: Option<EntityId>,
+    item_form_id: u32,
+    removed: u32,
+    unequipped: Vec<crate::EquipmentChange>,
+    states: Vec<(u32, Option<ItemInstance>)>,
+}
+
+impl Removal {
+    /// How many copies left the source.
+    pub fn count(&self) -> u32 {
+        self.removed
+    }
+}
+
+/// The events of a [`Removal`]: the source loses the items, what was equipped is unequipped, the
+/// destination gains them. Returns what left the source, as [`remove_items`] does.
+pub fn announce_removal(world: &World, removal: Removal) -> Vec<(u32, Option<ItemInstance>)> {
+    let Removal { source, destination, item_form_id, removed, unequipped, states } = removal;
+    if removed == 0 {
+        return states;
+    }
+    let transfer = |added| crate::ItemTransfer {
+        item_form_id,
+        count: removed,
+        added,
+        stolen: false,
+    };
+    crate::emit_item_transfers(world, source, [transfer(false)]);
+    if !unequipped.is_empty() {
+        crate::emit_equipment_changes(world, source, unequipped);
+    }
+    if let Some(destination) = destination {
+        crate::emit_item_transfers(world, destination, [transfer(true)]);
+    }
+    states
+}
+
+/// [`remove_items`] without its events, for a caller whose larger change can still fail: it announces
+/// with [`announce_removal`] once that change has committed, so a rolled-back one tells scripts nothing
+/// (CRFT-TXN-010).
+pub fn remove_items_unannounced(
+    world: &World,
+    source: EntityId,
+    item_form_id: u32,
+    count: u32,
+    destination: Option<EntityId>,
+) -> Removal {
     use byroredux_core::ecs::components::InventoryIndex;
     if count == 0 || destination == Some(source) {
-        return Vec::new();
+        return Removal::default();
     }
     let mut removed = 0u32;
     let mut emptied: Vec<InventoryIndex> = Vec::new();
@@ -86,7 +140,7 @@ pub fn remove_items(
     let mut shared: Vec<usize> = Vec::new();
     {
         let Some(mut inventories) = world.query_mut::<Inventory>() else {
-            return Vec::new();
+            return Removal::default();
         };
         if let Some(destination) = destination {
             // Validate the destination before taking anything: a missing
@@ -97,7 +151,7 @@ pub fn remove_items(
         }
         let Some(inventory) = inventories.get_mut(source) else {
             log::debug!("fragment RemoveItem skipped: container has no Inventory");
-            return Vec::new();
+            return Removal::default();
         };
         for (index, take) in removal_plan(inventory, item_form_id, count) {
             let stack = &mut inventory.items[index];
@@ -129,7 +183,7 @@ pub fn remove_items(
         }
     }
     if removed == 0 {
-        return Vec::new();
+        return Removal::default();
     }
     let states: Vec<(u32, Option<ItemInstance>)> = {
         let mut pool = taken
@@ -206,20 +260,7 @@ pub fn remove_items(
                 weapons.remove(source);
             }
     }
-    let transfer = |added| crate::ItemTransfer {
-        item_form_id,
-        count: removed,
-        added,
-        stolen: false,
-    };
-    crate::emit_item_transfers(world, source, [transfer(false)]);
-    if !unequipped.is_empty() {
-        crate::emit_equipment_changes(world, source, unequipped);
-    }
-    if let Some(destination) = destination {
-        crate::emit_item_transfers(world, destination, [transfer(true)]);
-    }
-    states
+    Removal { source, destination, item_form_id, removed, unequipped, states }
 }
 
 /// `AddItem` / `EquipItem` — the `Inventory` + `EquipmentSlots` arms.

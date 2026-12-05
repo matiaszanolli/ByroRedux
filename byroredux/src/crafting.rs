@@ -48,7 +48,7 @@ use byroredux_core::ecs::world::World;
 use byroredux_core::ecs::Resource;
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::condition::ConditionList;
-use byroredux_plugin::esm::records::{EsmIndex, WorkbenchData};
+use byroredux_plugin::esm::records::{EsmIndex, ItemKind, WorkbenchData};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -80,6 +80,11 @@ pub(crate) struct Recipe {
     pub(crate) name: Option<String>,
     /// The misc stat a committed craft raises: New Vegas's `Items Crafted` (corpus §6, interim rule).
     pub(crate) stat: Option<&'static str>,
+    /// Why the recipe can never be crafted as authored: it is listed and blocked (CRFT-GATE-006).
+    pub(crate) unusable: Option<&'static str>,
+    /// Whether what it makes runs its `OnAdd` block. A New Vegas recipe's output does not (GECK *Recipe
+    /// Entry*, CRFT-TXN-009).
+    pub(crate) runs_on_add: bool,
 }
 
 impl Recipe {
@@ -135,6 +140,8 @@ pub(crate) struct CraftingBook {
     workbenches: Arc<HashMap<u32, Workbench>>,
     /// Item bases that carry an object effect (`EITM`): the enchanted-item gate of the improving recipes.
     enchanted_items: Arc<std::collections::HashSet<u32>>,
+    /// `NOTE` bases: a recipe that makes one gives the player the note, not an inventory item (CRFT-TXN-011).
+    notes: Arc<std::collections::HashSet<u32>>,
 }
 
 /// What a station does with a recipe, and the skill its crafts use (CRFT-DATA-009).
@@ -189,6 +196,8 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         gate: u32::try_from(rcpe.skill).ok().filter(|_| rcpe.level > 0).map(|code| SkillGate { code, level: rcpe.level }),
         name: Some(rcpe.full_name.clone()).filter(|name| !name.is_empty()),
         stat: Some("Items Crafted"),
+        unusable: (rcpe.sub_category == 0).then_some("the recipe has no sub-category, so it cannot be crafted"),
+        runs_on_add: false,
     })
 }
 
@@ -254,6 +263,8 @@ impl CraftingBook {
                 gate: None,
                 name: None,
                 stat: None,
+                unusable: None,
+                runs_on_add: true,
             })
             .collect();
         // New Vegas: every `RCPE` with a category and an output, whose category a bench script opens
@@ -292,6 +303,9 @@ impl CraftingBook {
             workbenches: Arc::new(workbenches),
             enchanted_items: Arc::new(
                 index.items.values().filter(|item| item.common.enchantment != 0).map(|item| item.form_id).collect(),
+            ),
+            notes: Arc::new(
+                index.items.values().filter(|item| matches!(item.kind, ItemKind::Note { .. })).map(|item| item.form_id).collect(),
             ),
         }
     }
@@ -369,6 +383,7 @@ fn source_digest(index: &EsmIndex) -> u64 {
             rcpe.category,
             rcpe.skill,
             rcpe.level,
+            rcpe.sub_category,
             &rcpe.ingredients,
             &rcpe.outputs,
             &rcpe.full_name,
@@ -387,8 +402,11 @@ fn source_digest(index: &EsmIndex) -> u64 {
     for (base, data) in &index.workbenches {
         total = total.wrapping_add(one((base, data)));
     }
-    for item in index.items.values().filter(|item| item.common.enchantment != 0) {
-        total = total.wrapping_add(one(item.form_id));
+    for item in index.items.values() {
+        let note = matches!(item.kind, ItemKind::Note { .. });
+        if note || item.common.enchantment != 0 {
+            total = total.wrapping_add(one((item.form_id, note, item.common.enchantment != 0)));
+        }
     }
     total
 }
@@ -562,6 +580,7 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
             }
         })
         .map(|(recipe, blocked)| {
+            let blocked = blocked.or_else(|| recipe.unusable.map(str::to_owned));
             let ingredients: Vec<(String, u32, u32)> = recipe
                 .ingredients
                 .iter()
@@ -1504,6 +1523,8 @@ mod tests {
 
     const CAT_RELOAD: u32 = 0x7001;
     const CAT_CAMP: u32 = 0x7002;
+    /// Vanilla recipes with a category all name a sub-category too.
+    const SUB_CATEGORY: u32 = 0x7003;
     const BENCH_REF: u32 = 0x9200;
     const REPAIR_CODE: i32 = 39;
     const AV_REPAIR: u32 = 0x4B7;
@@ -1537,6 +1558,7 @@ mod tests {
             skill,
             level,
             category,
+            sub_category: SUB_CATEGORY,
             ingredients,
             outputs,
             ..Default::default()
@@ -1614,12 +1636,98 @@ mod tests {
 
         // A visibility condition the player fails hides the recipe altogether.
         let mut index = EsmIndex::default();
-        let mut recipe = byroredux_plugin::esm::records::RcpeRecord { form_id: STEAK, editor_id: "RecipeGeckoSteak".into(), category: CAT_CAMP, skill: -1, outputs: vec![(GECKO_STEAK, 1)], ..Default::default() };
+        let mut recipe = byroredux_plugin::esm::records::RcpeRecord { form_id: STEAK, editor_id: "RecipeGeckoSteak".into(), category: CAT_CAMP, sub_category: SUB_CATEGORY, skill: -1, outputs: vec![(GECKO_STEAK, 1)], ..Default::default() };
         // `GetGlobalValue` (74) of a global the load order does not set reads 0, so `== 1` fails.
         recipe.conditions = vec![Condition { function_index: 74, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(1.0), param_1: 0x5555, ..Default::default() }];
         index.recipe_records.insert(STEAK, recipe);
         install_crafting(&mut world, &index);
         assert!(recipes_in(&world, Station::in_category(bench, CAT_CAMP)).is_empty(), "hidden, not merely blocked");
+    }
+
+    /// The `(item, count, added)` transfers announced to scripts so far.
+    fn announced(world: &World, player: EntityId) -> Vec<(u32, u32, bool)> {
+        world
+            .get::<byroredux_scripting::ItemEventBatch>(player)
+            .map(|batch| batch.0.iter().map(|t| (t.item_form_id, t.count, t.added)).collect())
+            .unwrap_or_default()
+    }
+
+    /// The reloading category with one recipe of `outputs` from one piece of meat, under `sub_category`.
+    fn fnv_recipe(sub_category: u32, outputs: Vec<(u32, u32)>, note: Option<u32>) -> (World, EntityId, EntityId) {
+        use byroredux_plugin::esm::records::{ItemRecord, RcpeRecord};
+        let (mut world, player, bench) = fnv_world(70.0);
+        let mut index = EsmIndex::default();
+        index.recipe_records.insert(
+            STEAK,
+            RcpeRecord { form_id: STEAK, editor_id: "RecipeTest".into(), category: CAT_CAMP, sub_category, skill: -1, ingredients: vec![(MEAT, 1)], outputs, ..Default::default() },
+        );
+        if let Some(form_id) = note {
+            index.items.insert(form_id, ItemRecord { form_id, common: Default::default(), kind: ItemKind::Note { note_type: 1, topic_form: 0 } });
+        }
+        install_crafting(&mut world, &index);
+        give(&mut world, player, MEAT, 1);
+        (world, player, bench)
+    }
+
+    /// A New Vegas craft announces the materials leaving and no arrival, so the output's `OnAdd` does not run
+    /// (CRFT-TXN-009); a Skyrim one announces both.
+    #[test]
+    fn a_new_vegas_output_arrives_without_its_on_add_event() {
+        let (world, player, bench) = fnv_recipe(SUB_CATEGORY, vec![(GECKO_STEAK, 2)], None);
+        craft(&world, STEAK, Station::in_category(bench, CAT_CAMP)).unwrap();
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(GECKO_STEAK), 2);
+        assert_eq!(announced(&world, player), vec![(MEAT, 1, false)]);
+
+        let (world, player, forge) = stocked(1);
+        craft(&world, RECIPE, forge).unwrap();
+        assert_eq!(announced(&world, player), vec![(IRON_DAGGER, 1, true), (IRON_INGOT, 1, false), (LEATHER, 1, false)]);
+    }
+
+    /// A craft that rolls back after the output was added announces nothing at all (CRFT-TXN-010).
+    #[test]
+    fn a_rolled_back_craft_announces_no_item_event() {
+        let (world, player, forge) = stocked(1);
+        let consume = |world: &World| {
+            world.query_mut::<Inventory>().unwrap().get_mut(player).unwrap().items.retain(|row| row.base_form_id != LEATHER);
+        };
+        let before = rows(&world, player);
+        let (_, ticket) = preview(&world, RECIPE, forge).unwrap();
+        let hooks = Hooks { after_output: Some(&consume), ..Default::default() };
+        assert!(confirm_with(&world, ticket, &hooks).unwrap_err().contains("changed while crafting"));
+        assert_eq!(rows(&world, player), before, "the output is taken back");
+        assert!(announced(&world, player).is_empty());
+        assert!(crate::notifications::drain(&world).is_empty());
+    }
+
+    /// A recipe that names a category and no sub-category is listed and cannot be crafted (CRFT-GATE-006).
+    #[test]
+    fn a_recipe_with_no_sub_category_is_listed_and_blocked() {
+        let (world, player, bench) = fnv_recipe(0, vec![(GECKO_STEAK, 1)], None);
+        let station = Station::in_category(bench, CAT_CAMP);
+        let listed = &recipes_in(&world, station)[0];
+        assert!(!listed.craftable);
+        assert!(listed.blocked.as_deref().is_some_and(|reason| reason.contains("sub-category")));
+        assert!(craft(&world, STEAK, station).unwrap_err().contains("sub-category"));
+        assert_eq!(world.get::<Inventory>(player).unwrap().count_of(MEAT), 1);
+    }
+
+    /// A Note a recipe makes is a note the player holds, which `GetHasNote` answers, and no inventory item
+    /// (CRFT-TXN-011).
+    #[test]
+    fn a_crafted_note_is_held_as_a_note() {
+        use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
+        const NOTE: u32 = 0x8801;
+        let (world, player, bench) = fnv_recipe(SUB_CATEGORY, vec![(NOTE, 1)], Some(NOTE));
+        let has_note = Condition { function_index: 382, comparator: ComparisonOp::Eq, comparand: ConditionValue::Literal(1.0), param_1: NOTE, ..Default::default() };
+        let answers = || {
+            let context = byroredux_scripting::condition::ConditionContext::for_subject(player);
+            byroredux_scripting::condition::evaluate(&vec![has_note], &world, &context)
+        };
+        assert!(!answers());
+        craft(&world, STEAK, Station::in_category(bench, CAT_CAMP)).unwrap();
+        assert!(answers(), "GetHasNote");
+        let inventory = world.get::<Inventory>(player).unwrap();
+        assert_eq!((inventory.count_of(NOTE), inventory.count_of(MEAT)), (0, 0));
     }
 
     // ── Activation: ShowRecipeMenu and the category benches (CRFT-GATE-001) ─
@@ -1644,6 +1752,7 @@ mod tests {
                     full_name: recipe.name.clone().unwrap(),
                     skill: -1,
                     category: recipe.station,
+                    sub_category: SUB_CATEGORY,
                     ingredients: recipe.ingredients.clone(),
                     outputs: recipe.outputs().collect(),
                     ..Default::default()
