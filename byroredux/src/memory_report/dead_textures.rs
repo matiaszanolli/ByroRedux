@@ -36,27 +36,38 @@ fn role_is_live(role: &str, mesh_water: bool, palette: bool) -> bool {
 /// Bytes of the textures every binding of which is a dead role. A texture
 /// that any live role, or a plain `TextureHandle`, also binds is not counted.
 /// Walks every material, so it is for a report, not a frame.
+///
+/// Holds one component lock at a time: frame systems take `Material` before
+/// `MaterialTextureHandles`, and holding them in any fixed order here risks
+/// closing a lock-order cycle with some system (the tracker panicked on the
+/// reverse order).
 pub(crate) fn dead_role_texture_bytes(world: &World, ctx: &VulkanContext) -> u64 {
-    let Some(handles) = world.query::<MaterialTextureHandles>() else {
-        return 0;
-    };
-    let materials = world.query::<Material>();
-    let water = world.query::<WaterPlane>();
+    let palette: HashSet<_> = world.query::<Material>().map_or_else(HashSet::new, |q| {
+        q.iter()
+            .filter(|(_, m)| m.effect_shader_flags & (EFFECT_PALETTE_COLOR | EFFECT_PALETTE_ALPHA) != 0)
+            .map(|(entity, _)| entity)
+            .collect()
+    });
+    let water: HashSet<_> = world
+        .query::<WaterPlane>()
+        .map_or_else(HashSet::new, |q| q.iter().map(|(entity, _)| entity).collect());
     let mut live = HashSet::new();
     let mut dead = HashSet::new();
-    for (entity, set) in handles.iter() {
-        let mesh_water = water.as_ref().is_some_and(|q| q.contains(entity));
-        let palette = materials.as_ref().and_then(|q| q.get(entity)).is_some_and(|m| {
-            m.effect_shader_flags & (EFFECT_PALETTE_COLOR | EFFECT_PALETTE_ALPHA) != 0
-        });
-        for (role, &handle) in set.textures.roles() {
-            if handle == 0 {
-                continue;
-            }
-            if role_is_live(role, mesh_water, palette) {
-                live.insert(handle);
-            } else {
-                dead.insert(handle);
+    {
+        let Some(handles) = world.query::<MaterialTextureHandles>() else {
+            return 0;
+        };
+        for (entity, set) in handles.iter() {
+            let (mesh_water, palette) = (water.contains(&entity), palette.contains(&entity));
+            for (role, &handle) in set.textures.roles() {
+                if handle == 0 {
+                    continue;
+                }
+                if role_is_live(role, mesh_water, palette) {
+                    live.insert(handle);
+                } else {
+                    dead.insert(handle);
+                }
             }
         }
     }

@@ -340,23 +340,6 @@ pub struct NavmExternalConnection {
 /// (header flag `0x20`) carrying no sub-records at all, so there is nothing
 /// to decode. Fallout 4 keeps every blob but still locates every tile,
 /// because its divergence begins after the shared header.
-/// [`parse_navm`] as the record index takes it: an undecoded body is dropped
-/// as soon as the record is parsed unless `keep_body` (the parse's
-/// `ParseOptions::keep_navmesh_bodies`, MRS-IDX-001). Both index paths, the
-/// cell walker's children and the top-level group, go through here.
-pub fn parse_navm_for_index(
-    form_id: u32,
-    subs: &[SubRecord],
-    remap: &Option<FormIdRemap>,
-    keep_body: bool,
-) -> NavmRecord {
-    let mut navmesh = parse_navm(form_id, subs, remap);
-    if !keep_body {
-        navmesh.packed_geometry = None;
-    }
-    navmesh
-}
-
 pub fn parse_navm(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> NavmRecord {
     let mut out = NavmRecord {
         form_id,
@@ -469,6 +452,23 @@ pub fn parse_navm(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
         door.door_form_id = remap_fid(door.door_form_id, remap);
     }
     out
+}
+
+/// [`parse_navm`] as the record index takes it: an undecoded body is dropped
+/// as soon as the record is parsed unless `keep_body` (the parse's
+/// `ParseOptions::keep_navmesh_bodies`, MRS-IDX-001). Both index paths, the
+/// cell walker's children and the top-level group, go through here.
+pub fn parse_navm_for_index(
+    form_id: u32,
+    subs: &[SubRecord],
+    remap: &Option<FormIdRemap>,
+    keep_body: bool,
+) -> NavmRecord {
+    let mut navmesh = parse_navm(form_id, subs, remap);
+    if !keep_body {
+        navmesh.packed_geometry = None;
+    }
+    navmesh
 }
 
 /// Largest `divisor` this decoder will honour before declaring the stream

@@ -20,22 +20,27 @@ pub(crate) struct CollisionCensus {
 }
 
 impl CollisionCensus {
+    /// Holds one component lock at a time, so the report cannot close a
+    /// lock-order cycle with a frame system.
     pub(crate) fn take(world: &World) -> Self {
         let mut census = Self::default();
-        let mut keys = std::collections::HashSet::new();
-        if let Some(shapes) = world.query::<CollisionShape>() {
-            let transforms = world.query::<GlobalTransform>();
-            let synthesized = world.query::<SynthesizedCollider>();
-            for (entity, shape) in shapes.iter() {
-                census.component_rows += 1;
-                census.component_bytes += shape.heap_bytes();
-                if synthesized.as_ref().is_some_and(|q| q.get(entity).is_some()) {
-                    census.synthesized += 1;
-                }
-                let scale = transforms.as_ref().and_then(|q| q.get(entity)).map_or(1.0, |t| t.scale);
-                keys.insert((shape.content_hash(), scale.to_bits()));
-            }
+        let shapes: Vec<_> = world.query::<CollisionShape>().map_or_else(Vec::new, |q| {
+            q.iter().map(|(entity, shape)| (entity, shape.content_hash(), shape.heap_bytes())).collect()
+        });
+        census.component_rows = shapes.len();
+        census.component_bytes = shapes.iter().map(|&(_, _, bytes)| bytes).sum();
+        if let Some(synthesized) = world.query::<SynthesizedCollider>() {
+            census.synthesized = shapes.iter().filter(|&&(entity, ..)| synthesized.get(entity).is_some()).count();
         }
+        let transforms = world.query::<GlobalTransform>();
+        let keys: std::collections::HashSet<_> = shapes
+            .iter()
+            .map(|&(entity, hash, _)| {
+                let scale = transforms.as_ref().and_then(|q| q.get(entity)).map_or(1.0, |t| t.scale);
+                (hash, scale.to_bits())
+            })
+            .collect();
+        drop(transforms);
         census.shape_keys = keys.len();
         census.physics = world
             .try_resource::<byroredux_physics::PhysicsWorld>()
