@@ -158,13 +158,14 @@ FSR Quality nets +12% to +43%, Performance +38% to +59%; `native-aa` loses 2% to
 - *Ray tier.* The adaptive ray budget settles per run and the harness does not pin it. FSR Quality ran at the same tier on both builds on all five scenes (Cornell 2, Prospector 2, Whiterun 3, MedTek 0, Dugout 2). The TAA column did not: Prospector settled at tier 0 on HEAD (3 of 3 runs) against 0 / 1 / 1 on the control, and Whiterun at 0 / 1 / 0 against 1 / 1 / 1, so those two TAA deltas are partly tier. Whiterun HEAD TAA `gpu_main` is bimodal (12.3, 12.7, 6.3 ms) with wall time steady: use frame ms. Prospector TAA `gpu_main` is likewise 5.0–5.6 on HEAD and 4.7 / 10.7 / 10.8 on the control, which is why the frame-ms column is the one quoted.
 - No scene mounts `--scripts-bsa`, so this record cannot see the Papyrus interpreter (first Known Issue).
 
-
 ### Lighting fidelity (M-LIGHT, [PRD](docs/prd/reference-lighting.md))
 
-Terms: **L1 penumbra S3** and **L2 contact S3** (Phase 3 exit, A2–A5 and A14, rev 41), **L3 sky IBL S3** (Phase 4 exit, A6 and A17, rev 50), **L4 GI S2**: Phase 2 exit tier-3 deficit 1.00 / 0.93 / 1.00
-(floor / back wall / ceiling; 0.42 / 0.42 / 0.33 with the RT-LOD gate off, entry 0.82 / 0.82 / 0.79; floors ≤ 2e-3), A8 passes. Phase 1b
-baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier histogram past a
-240-frame warm-up); frame time is the 3-run median with the tier pinned there:
+| Term | State | Worst gated reading ≤ limit (floor), from the exit runs; not re-run since |
+|---|---|---|
+| L1 penumbra | **S2**: no A2 or thin-rod budget | A2 width error 0.025 % local, 0.42 % sun (no limit; floors ≤ 6e-4); thin rod 8.7e-3 mean / 2.3e-2 p95 (no limit); A4 lit-band mean 9.2e-4 ≤ 1e-3, p95 1.6e-3 ≤ 2.06e-3; A3 0.0129 ≤ 0.02 (6e-5); A14 0.0095 ≤ 0.05 (0.048) ([A2/A4](docs/audits/MLIGHT_phase3_A2A4A5_2026-11-18.tsv), [A3/A14](docs/audits/MLIGHT_A3_exit_2026-11-18.tsv)) |
+| L2 contact | **S3** | A5 plank 2.15e-3 ≤ 2.16e-3 mean (1.6e-4), 1.00e-2 ≤ 1.13e-2 p95 (1.3e-3); every other caster within its limit ([A5](docs/audits/MLIGHT_phase3_A2A4A5_2026-11-18.tsv)) |
+| L3 sky IBL | **S3** | A6 probe energy error 0.033 ≤ 0.1 (2.5e-5), p95 0.34 ≤ 0.45 (1.4e-3); contact band 0.155 ≤ 0.200 (3.5e-4); A17 2.3e-3 ≤ 5.0e-3 (2.8e-5) ([A6/A17](docs/audits/MLIGHT_phase4_exit_gates_A6A17_2026-11-22.tsv)) |
+| L4 GI | **S2** | Phase 2 exit tier-3 deficit 1.00 / 0.93 / 1.00 (floor / back wall / ceiling; 0.42 / 0.42 / 0.33 with the RT-LOD gate off, entry 0.82 / 0.82 / 0.79; floors ≤ 2e-3); A8 passes |
 
 | Scene | Settled tier TAA / FSR Q (oscillation) | Pinned-tier ms TAA / FSR Q |
 |---|---|---:|
@@ -174,8 +175,7 @@ baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier histogram pas
 | MedTek Research 01 | 0 / 0 (0 / 0) | 27.73 / 16.36 |
 | FO4 Dugout Inn | 0 / 1 (0 / 0.01) | 15.51 / 12.40 |
 
-The baseline is 1854 commits old at the Session 123 close (Session 108's Phase 2 exit A13
-last checked cost against it); re-run `scripts/m-light-baselines.sh` before citing it.
+Phase 1b baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier histogram past a 240-frame warm-up); frame time is the 3-run median with the tier pinned there. The baseline is 1854 commits old at the Session 123 close (Session 108's Phase 2 exit A13 last checked cost against it); re-run `scripts/m-light-baselines.sh` before citing it.
 
 ### Texture streaming (M39)
 
