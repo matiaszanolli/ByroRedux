@@ -70,7 +70,7 @@ fn scripts(source: &Path) -> Vec<(String, Vec<u8>)> {
             }
         }
     }
-    out.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+    out.sort_by_cached_key(|a| a.0.to_ascii_lowercase());
     out
 }
 
