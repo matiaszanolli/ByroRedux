@@ -1178,12 +1178,14 @@ fn shared_skse_mod_events_route_across_principals() {
 
 /// #7651 — a restore replaces the world the queued events were published in: they are not delivered into the loaded
 /// session, and a guest's runtime subscriptions end (`host.wit`: registrations "must be refreshed after load").
+/// #7744 — a compatibility channel its manifest declares is not a runtime subscription, and is still delivered.
 #[test]
 fn a_restore_discards_undelivered_custom_events_and_runtime_subscriptions() {
     let subscriber = PrincipalId::new("org.example.reload-subscriber").unwrap();
     let channel =
         byroredux_sdk::event::legacy_skse_mod_event_id("SKICP_configManagerReady").unwrap();
-    let mut host = host_with_storage_package(subscriber.as_str());
+    let declared = byroredux_sdk::event::legacy_skse_mod_event_id("Declared").unwrap();
+    let mut host = host_with_custom_event_package(subscriber.as_str(), declared.as_str());
     let saved = host.capture_saved_state(&BTreeMap::new()).unwrap();
 
     let subscribe =
@@ -1201,13 +1203,14 @@ fn a_restore_discards_undelivered_custom_events_and_runtime_subscriptions() {
         delivery_commit_context!(host, stats),
     );
     assert!(host.components[0].custom_subscriptions.contains(&channel));
-    host.pending_custom_events.push(CustomEvent {
-        event: channel.clone(),
+    let published = |event: &EventId| CustomEvent {
+        event: event.clone(),
         sender: subscriber.clone(),
         payload: byroredux_sdk::event::LegacySkseModEventPayload::new(String::new(), 0.0, None)
             .encode()
             .unwrap(),
-    });
+    };
+    host.pending_custom_events.push(published(&channel));
 
     host.restore_saved_state(&saved, &BTreeMap::new()).unwrap();
 
@@ -1215,6 +1218,10 @@ fn a_restore_discards_undelivered_custom_events_and_runtime_subscriptions() {
     assert!(!host.components[0].custom_subscriptions.contains(&channel));
     assert_eq!(host.components[0].instance.legacy_mod_event_callback(&channel), None);
     assert_eq!(host.dispatch_custom_events().deliveries, 0);
+
+    host.pending_custom_events.push(published(&declared));
+    let stats = host.dispatch_custom_events();
+    assert_eq!((stats.deliveries, stats.faults), (1, 0), "the declared channel survives the load");
 }
 
 #[test]

@@ -3052,6 +3052,21 @@ fn custom_event_indices_keep_their_manifest_positions_through_legacy_registratio
         ));
     }
     assert_index(&mut instance, &native, 2);
+
+    // #7744 — a reset restores the declared channel and drops the runtime one.
+    instance.apply_legacy_mod_event_subscription_commands(&[
+        LegacyModEventSubscriptionCommand::subscribe("Dynamic", "OnDynamic".to_owned()).unwrap(),
+        LegacyModEventSubscriptionCommand::subscribe("Declared", "OnDeclared".to_owned()).unwrap(),
+        LegacyModEventSubscriptionCommand::unsubscribe("Declared").unwrap(),
+    ]);
+    instance.reset_custom_subscriptions();
+    assert_index(&mut instance, &legacy, 1);
+    assert_index(&mut instance, &native, 2);
+    assert!(matches!(
+        instance.on_custom_event(event(&dynamic)),
+        Err(SandboxError::EventNotSubscribed(_))
+    ));
+    assert_eq!(instance.legacy_mod_event_callback(&dynamic), None);
 }
 
 #[test]

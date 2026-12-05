@@ -349,9 +349,7 @@ impl ExtensionHost {
         self.pending_reputation_writes.clear();
         for hosted in &mut self.components {
             hosted.custom_subscriptions = hosted.manifest_custom_subscriptions.clone();
-            hosted.instance.apply_legacy_mod_event_subscription_commands(&[
-                byroredux_sdk::event::LegacyModEventSubscriptionCommand::UnsubscribeAll,
-            ]);
+            hosted.instance.reset_custom_subscriptions();
         }
     }
 }

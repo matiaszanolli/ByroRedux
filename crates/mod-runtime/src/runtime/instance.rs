@@ -384,6 +384,22 @@ impl ModInstance {
         }
     }
 
+    /// Put custom-event registrations back to what instantiation built: every
+    /// manifest subscription active, runtime subscriptions and callbacks
+    /// dropped. A host calls this when it replaces the world (#7744). Unlike a
+    /// guest's `UnsubscribeAll`, it keeps the declared compatibility channels.
+    pub fn reset_custom_subscriptions(&mut self) {
+        let data = self.store.data_mut();
+        data.custom_subscriptions
+            .retain(|slot| !matches!(slot, CustomSubscription::Runtime(_)));
+        for slot in &mut data.custom_subscriptions {
+            if let CustomSubscription::Manifest { active, .. } = slot {
+                *active = true;
+            }
+        }
+        data.legacy_mod_event_callbacks.clear();
+    }
+
     /// Return the Papyrus callback registered for one compatibility channel.
     pub fn legacy_mod_event_callback(&self, event: &EventId) -> Option<&str> {
         self.store
