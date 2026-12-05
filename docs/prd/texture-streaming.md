@@ -1,8 +1,7 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 16 folds in review round 5 and
-records the owner's answer to the new decision Q6 (BA2 DX10 sources default
-on at Phase 2's exit); no requirement changed in meaning. The history of every
+**Status**: ACTIVE (2026-12-04). Revision 17 records the owner's approval
+of revision 16; no requirement changed in meaning. The history of every
 revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
@@ -892,3 +891,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 14 | 2026-12-04 | Review round 4 folded in: A10's status replaced by a link to design §12.6 (it passed once on 2026-11-29); §3.3 line numbers replaced by files and symbols, every symbol re-checked at `eaf96f599`; stale "new" markers removed; one dated table of each requirement's state at HEAD (§5), recording TXS-TEL-004 and TXS-BUD-006 as met; the Starfield BA2 v2/v3 chunk codec cited to xEdit's `wbBSArchive.pas`; MUST NOT in TXS-RES-001 and -004; Fallout: New Vegas's key in §6 row 1; phase state left to the tracking issues; the status line cut to the current revision; §1's Fallout: New Vegas INI research moved to design §13. No requirement changed in meaning | claude: revise |
 | 15 | 2026-12-04 | Revisions 12–14's text approved: the HEAD claims after #7417, §1's `iTexMipMapSkip` / `iTexMipMapMinimum` record and its move to design §13, TXS-NG-006's keys, the §5 state table, the xEdit codec citation, MUST NOT in TXS-RES-001 and -004, and phase state left to the tracking issues | owner: approved |
 | 16 | 2026-12-04 | Review round 5 folded in: §3.3 row 14 and A7 name the `bench:` line's `textures=` (`app_events/harness.rs`, sampled in `app_events/telemetry.rs`); §3.3 re-checked at `4695315f2`; Q6 added for the BA2 DX10 default-on question handed over by the Memory Residency PRD (MRS-NG-001) and decided by the owner the same day (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's), with both phase exits amended; §3.3 row 4 records the MRS-UPL-001 upload-queue bound; §9 and §11 link the Memory Residency PRD. No requirement changed in meaning | claude: revise |
+| 17 | 2026-12-04 | Revision 16's text approved: §3.3 rows 4 and 14 and A7, the §3.3 re-check at `4695315f2`, Q6 with its decision (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's) and both amended phase exits, the Memory Residency PRD links in §9 and §11 | owner: approved |
