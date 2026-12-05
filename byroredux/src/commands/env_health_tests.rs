@@ -614,16 +614,19 @@ fn weather_source_line_names_the_deciding_record() {
         weather_source_line(&climate, Some(&index)),
         "env: weather.source=climate weather=MojaveStorm (000000A1) climate=MojaveClimate (000000C1)"
     );
-    // A forced weather names itself, not the weather the cell would have had.
-    let forced = InstalledOutdoorEnvironment {
-        forced_weather: Some(0xF0),
-        source: WeatherSource { class: WeatherSourceClass::Forced, climate: Some(0xC1), ..Default::default() },
-        ..climate
-    };
+    // A forced weather names itself, not the weather the cell would have had. The record keeps the
+    // chain's own source, so the force is told from `forced_weather` (#7572).
+    let forced = InstalledOutdoorEnvironment { forced_weather: Some(0xF0), ..region };
     assert_eq!(
         weather_source_line(&forced, Some(&index)),
         "env: weather.source=forced weather=ForcedClear (000000F0) climate=MojaveClimate (000000C1)"
     );
+    // Releasing the force restores the record chain's source: nothing of the force is left behind.
+    let released = InstalledOutdoorEnvironment { forced_weather: None, ..forced };
+    assert_eq!(weather_source_line(&released, Some(&index)), weather_source_line(&region, Some(&index)));
+    // A forced form this load order never supplied replaced nothing, so the chain's record stands.
+    let unresolved = InstalledOutdoorEnvironment { forced_weather: Some(0xDEAD), ..region };
+    assert_eq!(weather_source_line(&unresolved, Some(&index)), weather_source_line(&region, Some(&index)));
     assert_eq!(
         weather_source_line(&InstalledOutdoorEnvironment::default(), None),
         "env: weather.source=none weather=none"

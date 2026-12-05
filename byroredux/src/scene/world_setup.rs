@@ -311,21 +311,14 @@ fn install_environment(
     image_spaces: &crate::env_translate::ImageSpaceSources<'_>,
 ) {
     let weather = forced_or(world, weathers, default_weather);
-    // A forced weather that resolved replaced whatever the record chain chose (VLM-REG-006).
-    let forced_in_effect = forced_weather_form(world).is_some_and(|form| weathers.contains_key(&form));
+    // The record chain's own source is kept as given, a force or not: a re-apply hands it back in
+    // (`apply_forced_weather_in_interior`), so a `Forced` stored here would outlive the release.
+    // `weather_source_line` names a forced weather from `forced_weather` (VLM-REG-006, #7572).
     world.insert_resource(InstalledOutdoorEnvironment {
         climate: climate.map(|c| c.form_id),
         default_weather: default_weather.map(|w| w.form_id),
         forced_weather: forced_weather_form(world),
-        source: if forced_in_effect {
-            crate::env_translate::WeatherSource {
-                class: crate::env_translate::WeatherSourceClass::Forced,
-                climate: climate.map(|c| c.form_id),
-                ..Default::default()
-            }
-        } else {
-            source
-        },
+        source,
     });
     apply_environment_with_sources(world, ctx, tex_provider, climate, weather, image_spaces);
 }
@@ -950,10 +943,9 @@ pub(crate) fn apply_cell_weather(
     if next.climate == applied.climate && next.weather == applied.weather {
         // The same weather by a different record: only the diagnostic changes.
         if next.source != applied.source {
-            if let Some(mut installed) = world.try_resource_mut::<InstalledOutdoorEnvironment>()
-                && installed.forced_weather.is_none() {
-                    installed.source = next.source;
-                }
+            if let Some(mut installed) = world.try_resource_mut::<InstalledOutdoorEnvironment>() {
+                installed.source = next.source;
+            }
             applied.source = next.source;
         }
         return false;
@@ -2463,6 +2455,18 @@ mod tests {
             .filter(|&at| !production[..at].ends_with("fn "))
             .collect();
         assert!(outside.is_empty(), "apply_environment_with_sources is called outside install_environment");
+    }
+
+    /// #7572 — the funnel records the record chain's own source and an interior's re-apply passes it
+    /// back in, so a `Forced` stored there would outlive the release of the force (`env.health`
+    /// printing `weather.source=forced weather=none`). `Forced` is told at print time instead.
+    #[test]
+    fn the_install_funnel_never_records_the_forced_class() {
+        let production = byroredux_core::source_scan::production_text(include_str!("world_setup.rs"));
+        assert!(
+            !production.contains("WeatherSourceClass::Forced"),
+            "a Forced source in the installed record survives its release"
+        );
     }
 
     #[test]

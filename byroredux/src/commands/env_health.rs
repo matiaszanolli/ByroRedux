@@ -506,7 +506,21 @@ pub(super) fn weather_source_line(
     index: Option<&byroredux_plugin::esm::records::EsmIndex>,
 ) -> String {
     use crate::env_translate::WeatherSourceClass as Class;
-    let source = installed.source;
+    // A forced weather that resolved replaced whatever the record chain chose (VLM-REG-006); the
+    // record keeps the chain's own source so releasing the force restores it (#7572). Without an
+    // index nothing says it failed to resolve, so the force stands.
+    let forced = installed
+        .forced_weather
+        .filter(|form| index.is_none_or(|i| i.weathers.contains_key(form)));
+    let source = if forced.is_some() {
+        crate::env_translate::WeatherSource {
+            class: Class::Forced,
+            climate: installed.climate,
+            ..Default::default()
+        }
+    } else {
+        installed.source
+    };
     let edid_of = |form: u32, lookup: &dyn Fn(&byroredux_plugin::esm::records::EsmIndex, u32) -> Option<String>| {
         match index.and_then(|i| lookup(i, form)) {
             Some(edid) if !edid.is_empty() => format!("{edid} ({form:08X})"),
@@ -514,7 +528,7 @@ pub(super) fn weather_source_line(
         }
     };
     let weather_form = match source.class {
-        Class::Forced => installed.forced_weather,
+        Class::Forced => forced,
         _ => installed.default_weather,
     };
     let weather = weather_form

@@ -202,9 +202,10 @@ pub(crate) struct InstalledOutdoorEnvironment {
     pub(crate) climate: Option<u32>,
     pub(crate) default_weather: Option<u32>,
     pub(crate) forced_weather: Option<u32>,
-    /// Which authored record chose the weather in effect (VLM-REG-011): printed by `env.health`,
-    /// read by nothing else. A forced weather shows as the `Forced` class; the record that would
-    /// otherwise have chosen is `default_weather`'s.
+    /// Which authored record chose the weather the record chain picked (VLM-REG-011): printed by
+    /// `env.health`, read by nothing else, and handed back to the install funnel by an interior's
+    /// re-apply, so it is never the `Forced` class. `env.health` names a forced weather from
+    /// `forced_weather` instead (#7572).
     pub(crate) source: crate::env_translate::WeatherSource,
 }
 impl Resource for InstalledOutdoorEnvironment {}
