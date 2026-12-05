@@ -63,15 +63,16 @@ fn geometry_for(
     })
 }
 
-/// What a streaming worker needs of the main thread to grow a cell's trees
-/// ahead of its apply: present only while the preview setting is on.
+/// What growing a cell's trees ahead of its apply needs of the world: present
+/// only while the preview setting is on.
 #[derive(Debug)]
 pub(crate) struct TreePreview {
     identity: LoadOrderIdentity,
 }
 
-/// The snapshot a worker request carries: `None` with the preview off, or with
-/// no load order to take a placement's identity from.
+/// The snapshot a streaming request carries and an interior load grows from:
+/// `None` with the preview off, or with no load order to take a placement's
+/// identity from.
 pub(crate) fn preview_snapshot(world: &World) -> Option<Arc<TreePreview>> {
     if !crate::setting_bool(world, TREE_GEOMETRY_PREVIEW_SETTING_ID, false) {
         return None;
@@ -359,7 +360,7 @@ fn cached_variant(variant: byroredux_spt::GeneratedVariant, label: &str) -> Arc<
 pub(super) struct SptNotFound;
 
 /// The cached model of one `.spt` placement whose key is not cached yet: the
-/// variant a streaming worker staged (TREE-GEN-014), else one grown here, else
+/// variant a worker thread staged (TREE-GEN-014), else one grown here, else
 /// the placeholder billboard (a variant that ends as a Fallback, TREE-GEN-010,
 /// or no preview). `Ok(None)` is a definition that does not parse, cached
 /// negatively like any other model.

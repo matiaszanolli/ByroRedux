@@ -1037,7 +1037,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("NavmeshTile", "NAVM geometry residency plumbing (EX-16 item 2 / #2372), rederived identically from the plugin's parsed NavmRecord every cell/tile load — same posture as DoorTeleport/Locked"),
         ("PathGridTile", "Oblivion PGRD walk-graph residency plumbing, the NavmeshTile counterpart (Oblivion authors no NAVM); a clone of the plugin's parsed PathGridRecord, spawned in the cell's stamped window and rederived identically every cell/tile load — same posture as NavmeshTile"),
         ("NifImportRegistry", "process-lifetime parsed-NIF LRU cache, keyed by model path — re-populated on demand, never save-relevant"),
-        ("GrownTreeVariants", "the .spt variants a streaming worker grew for the cell being applied, replaced by the next payload and taken by its placements — regrown from the definition and seed on demand, never save-relevant"),
+        ("GrownTreeVariants", "the .spt variants a worker thread grew for the cell being applied, replaced by the next cell's and taken by its placements — regrown from the definition and seed on demand, never save-relevant"),
         ("NoSorter", "marker for NiAlphaProperty.flags bit 13 (\"No Sorter\", #3797), rederived identically from NIF material data every load — same posture as TwoSided"),
         ("NormalMapHandle", "bindless GPU texture handle for the water normal-map path, rebuilt by the texture-upload path every load"),
         ("Owned", "theft ownership (owner form id + faction-rank/global gates) rederived from authored ESM ownership at spawn/load — same rederived posture as Locked"),
