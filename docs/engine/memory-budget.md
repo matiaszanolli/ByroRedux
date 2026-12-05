@@ -40,7 +40,7 @@ persistent, other) and the locator's own bytes to the line (MRS-G-007).
 |---|---|
 | Allocator-held (1) | glibc `mallinfo2().fordblks`, which sums every arena (`__libc_mallinfo2`, glibc 2.44). It counts free chunk space whether or not its pages were already released, so after a trim it overstates resident bytes; the line therefore also reports the RSS drop of the last trim. `alloc_in_use_mib` is `uordblks + hblkhd`. Absent on other platforms |
 | Raw navmesh bodies (2), placed references (3), terrain (4) | `EsmIndex::heap_bytes_by_owner()` (`crates/plugin/src/esm/heap_bytes.rs`): capacities, not lengths. Row 2 reads 0 since MRS-IDX-001 (below) |
-| Other records (5) | The record index total less rows 2–4, where the total is the allocator's in-use bytes read before and after the parse and exterior processing in `SharedParseCache`. Anything another thread allocates during the parse is counted here |
+| Other records (5) | The record index total less rows 2–4, where the total is the allocator's in-use bytes read before and after the parse and exterior processing in `SharedParseCache`. Anything another thread allocates during the parse is counted here. A `dhat-heap` build differences the profiler's live heap instead (`allocator::retained_by`): the profiler's bookkeeping goes through `malloc` too, and the in-use delta read about twice the retained bytes there |
 | Plugin bytes (6) | 0: the plugin's bytes are dropped once the parse returns, and the line is never printed during one |
 | Walker tables (7) | The allocator's in-use delta across `populate_scene_runtime`, which runs every whole-index walker but the per-cell ones (corpse forms, travel data, pack-ins). Summed over every build: a rebuild replaces the tables it installs, so the sum stays the current size. An estimate, like row 5 (`memory_report::measure_walker_tables`) |
 | Host geometry pools (8) | `MeshRegistry::host_geometry_pool_bytes()`: pending vertex and index capacity × element size |
@@ -120,6 +120,42 @@ it is not MRS-TEL-003's coverage figure.
 - **Return.** Every scene's allocator return completed in 3.5–10.3 ms and
   dropped 36–108 MiB. Whether the stall shows in streaming frame times is A11's
   question, not answered here.
+
+**Owner coverage (2026-12-04, MRS-TEL-003).** The same six scenes run with a
+`dhat-heap` build (`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, its own
+target directory, one run each) through `mem-residency.sh`. The harness keeps
+each scene's profile as `<scene>.<run>.dhat-heap.json`. The FNV exterior uses
+radius 4 (`BYROREDUX_MEM_ARGS="--radius 4"`), because the default radius does
+not finish loading under the profiler. `scripts/dhat-live-heap.py` charges each
+live site to the innermost frame in this repository's sources, and attributes
+all but 0.2–1.2 MiB per scene that way. Σ owners is `owner_coverage` × live
+heap; RSS is not compared here, because the profiler slows and enlarges the
+process (Skyrim's run was also 126 MiB into swap).
+
+| Scene | Live heap MiB | Σ owners MiB | `owner_coverage` | Not covered MiB |
+|---|---:|---:|---:|---:|
+| FNV interior | 829.1 | 757.8 | 0.914 | 71 |
+| Skyrim interior | 1201.6 | 1103.1 | 0.918 | 99 |
+| FO4 interior | 2027.2 | 1850.8 | 0.913 | 176 |
+| FNV exterior, radius 4 | 1572.9 | 1453.4 | 0.924 | 120 |
+| Oblivion | 1549.4 | 1462.6 | 0.944 | 87 |
+| FO3 | 983.1 | 928.0 | 0.944 | 55 |
+
+- **TEL-003 is met:** the owners come within 15 % of live heap on every scene.
+- **What is not covered** has not been matched to sites. In FO4, the largest
+  remainder, the profile's candidates are BA2 file maps (`ba2.rs`, about 62
+  MiB live against 33.8 MiB of `archive_tables_mib` for every archive, and
+  `heap_bytes` sizes a `HashMap` by `capacity()`, without bucket rounding and
+  control bytes), the precombine mesh clones (`precombine.rs`, 45 MiB), the
+  synthesized static trimeshes (`spawn.rs`, 33 MiB), the SDK content catalog
+  (23 MiB) and Papyrus decompilation (`pex`, about 56 MiB). Some of these may
+  already be inside a row.
+- **Most of the unattributed share of RSS is not Rust heap.** glibc's in-use
+  bytes in the normal build exceed the dhat build's live heap by 450, 455, 540,
+  521 and 432 MiB on the five interiors. dhat sees only Rust's allocations, so
+  that is `malloc` from C and C++ code in the process; which library has not
+  been measured. The rest of the RSS gap is outside the heap (code, mappings,
+  stacks). The `LD_PRELOAD` sampler used for #7718 can attribute it.
 
 ---
 

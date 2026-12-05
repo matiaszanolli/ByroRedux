@@ -60,12 +60,18 @@ pub(crate) fn stats() -> Option<AllocatorStats> {
 /// after it less before, signed (negative when it freed more than it kept).
 /// `None` off glibc. Every thread's allocations in the meantime count too, so
 /// it is an estimate.
+///
+/// A `dhat-heap` build differences the profiler's live heap instead: the
+/// profiler's own per-allocation bookkeeping goes through `malloc` as well, and
+/// the in-use delta measured about twice the retained bytes there.
 pub(crate) fn retained_by<R>(work: impl FnOnce() -> R) -> (R, Option<i64>) {
+    let live_before = super::heap_profile::live_heap_bytes();
     let before = stats();
     let result = work();
-    let retained = before
-        .zip(stats())
-        .map(|(before, after)| after.in_use as i64 - before.in_use as i64);
+    let retained = match (live_before, super::heap_profile::live_heap_bytes()) {
+        (Some(before), Some(after)) => Some(after as i64 - before as i64),
+        _ => before.zip(stats()).map(|(before, after)| after.in_use as i64 - before.in_use as i64),
+    };
     (result, retained)
 }
 

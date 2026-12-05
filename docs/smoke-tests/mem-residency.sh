@@ -17,6 +17,13 @@
 #   BYRO_DEBUG_PORT       default 19881
 #   BYROREDUX_GAMES_ROOT  the Steam `common` directory (the engine reads it too)
 #   BYROREDUX_SMOKE_TIMEOUT  seconds to reach bench-hold (default 900)
+#   BYROREDUX_MEM_ARGS    extra engine arguments after the scene's, e.g.
+#                         "--radius 4" for a `dhat-heap` exterior (recorded in
+#                         results.tsv's header)
+#
+# A `dhat-heap` binary (MRS-TEL-003/-005) writes `dhat-heap.json` to the working
+# directory at bench-hold; it is moved to <scene>.<run>.dhat-heap.json in the
+# artifact directory, so scenes do not overwrite one another.
 #
 # Exit: 0 every requested scene measured; 1 a scene failed; 77 nothing could run
 # (no xvfb-run, no nvidia-smi, or no data for any requested scene).
@@ -43,6 +50,7 @@ mkdir -p "$OUT"
 # pinned so the adaptive budget cannot differ between runs.
 REFERENCE_ARGS=(--upscaler fsr3 --window-size 1280x720 --rt-test-ray-quality-tier 3
     --bench-frames 300 --bench-hold)
+read -r -a EXTRA_ARGS <<<"${BYROREDUX_MEM_ARGS:-}"
 
 ALL_SCENES=(fnv-interior skyrim-interior fo4-interior fnv-exterior oblivion fo3)
 
@@ -108,13 +116,16 @@ trap 'exit 143' TERM
 status_kib() { # <pid> <field>
     awk -v field="$2:" '$1 == field { print $2 }' "/proc/$1/status" 2>/dev/null || true
 }
+# Both read their input to the end: a reader that stops early SIGPIPEs the
+# writer, which pipefail and set -e turn into the script's exit (141).
 process_vram_mib() { # <pid>
     nvidia-smi -q -d PIDS | awk -v pid="$1" '
         /Process ID/ { found = ($NF == pid) }
-        found && /Used GPU Memory/ { print $(NF - 1); exit }'
+        found && !done && /Used GPU Memory/ { print $(NF - 1); done = 1 }'
 }
 bench_field() { # <log> <key>
-    grep -m1 '^bench:' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1
+    grep -m1 '^bench:' "$1" | tr ' ' '\n' | awk -v key="$2=" '!done && index($0, key) == 1 {
+        print substr($0, length(key) + 1); done = 1 }'
 }
 
 RESULTS="$OUT/results.tsv"
@@ -122,6 +133,7 @@ RESULTS="$OUT/results.tsv"
     # The checkout, which is not the build a BYRO_BIN run measures.
     echo "# checkout=$(git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no | wc -l)"
     echo "# binary=$BIN"
+    echo "# extra_args=${EXTRA_ARGS[*]}"
     echo "# host_mem_available_mib=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)" \
         "host_swap_used_mib=$(awk '/^SwapTotal:/ { t = $2 } /^SwapFree:/ { f = $2 } END { print int((t - f) / 1024) }' /proc/meminfo)"
     printf 'scene\trun\tpeak_rss_mib\tload_rss_mib\tswap_mib\tvram_mib\tload_s\tentities\ttextures\tcamera_pos\tcamera_forward\n'
@@ -144,7 +156,7 @@ for scene in "${SCENES[@]}"; do
             BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
             BYROREDUX_SETTINGS_PATH="$OUT/$scene.$run.settings.toml" \
             BYROREDUX_SAVE_DIR="$OUT/$scene.$run.saves" \
-            xvfb-run -a "$BIN" "${SCENE_ARGS[@]}" "${REFERENCE_ARGS[@]}" >"$log" 2>&1 &
+            xvfb-run -a "$BIN" "${SCENE_ARGS[@]}" "${REFERENCE_ARGS[@]}" "${EXTRA_ARGS[@]}" >"$log" 2>&1 &
         engine_wrapper=$!
 
         pid=""
@@ -180,6 +192,9 @@ for scene in "${SCENES[@]}"; do
         printf 'tex.missing\n.quit\n' | BYRO_DEBUG_PORT="$PORT" timeout 60 "$DBG" \
             >"$OUT/$scene.$run.tex-missing.log" 2>&1 || true
         stop_engine
+        if grep -q '^bench: dhat heap profile written' "$log"; then
+            mv "$ROOT_DIR/dhat-heap.json" "$OUT/$scene.$run.dhat-heap.json"
+        fi
 
         printf '%s\t%d\t%d\t%d\t%d\t%s\t%d\t%s\t%s\t%s\t%s\n' "$scene" "$run" \
             "$((peak_rss / 1024))" "$((load_rss / 1024))" "$((swap_peak / 1024))" "${vram:-?}" "$load_s" \
