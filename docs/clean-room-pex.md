@@ -26,7 +26,7 @@ Do **not** read, search, fetch or decompile:
   Bethesda's compiler and the like);
 - the removed implementation: earlier versions of `crates/pex` in git history
   (`git log -p`, `git show <old commit>`, `git diff` against commits before
-  `93e12ef25`, `git blame`), other worktrees or checkouts of this repository
+  `13831994c`, `git blame`), other worktrees or checkouts of this repository
   (`/mnt/data/src/gamebyro-redux`, `/mnt/data/src/byro-pex-oracle`, …), and
   build artefacts made from them;
 - write-ups that describe the old code's internals: `docs/engine/m47-2-design.md`,
@@ -186,7 +186,7 @@ TC=$(rustup which --toolchain 1.100.0 cargo); export PATH="$(dirname "$TC"):$PAT
 | Date | Step |
 |---|---|
 | 2026-12-04 | Specifier recorded the golden outputs of the ported build (`fe63145ad`) for 52 128 scripts from Skyrim SE and LE, Fallout 4 with its DLC and installed mods, Starfield and Fallout 76: all parse and decompile. |
-| 2026-12-04 | `93e12ef25`: the ported reader, opcode table and decompiler removed; interface stubs and `pex_golden` committed. |
-| 2026-12-04 | `459a6cf18`: implementer 1 (fresh context) wrote the reader, opcode table and model methods from the UESP page, the game files and the golden outputs. Specifier's check: `parse` matches on all 52 128 scripts; no `unsafe`; none of implementer 1's 41 tool calls named a source behind the wall. |
-| 2026-12-04 | `75ccc1b35`…`18a736d9a`: implementer 2 (fresh context) wrote the decompiler (`decompile/{function,flow,ops,script,events,types}.rs`) and the R1, R3–R10 tests from this brief, the `papyrus` crate, the CK wiki event lists, the game files and the golden outputs. It reported opening nothing behind the wall. `34560c34e`: it raised the pex example-count ceiling in `byroredux/src/workspace_hygiene_tests.rs` for `pex_golden.rs`. |
+| 2026-12-04 | `13831994c`: the ported reader, opcode table and decompiler removed; interface stubs and `pex_golden` committed. |
+| 2026-12-04 | `a882306c0`: implementer 1 (fresh context) wrote the reader, opcode table and model methods from the UESP page, the game files and the golden outputs. Specifier's check: `parse` matches on all 52 128 scripts; no `unsafe`; none of implementer 1's 41 tool calls named a source behind the wall. |
+| 2026-12-04 | `105bee9c8`…`982d74dc0`: implementer 2 (fresh context) wrote the decompiler (`decompile/{function,flow,ops,script,events,types}.rs`) and the R1, R3–R10 tests from this brief, the `papyrus` crate, the CK wiki event lists, the game files and the golden outputs. It reported opening nothing behind the wall. `92a304d72`: it raised the pex example-count ceiling in `byroredux/src/workspace_hygiene_tests.rs` for `pex_golden.rs`. |
 | 2026-12-04 | Specifier's check of phase 2: `pex_golden compare` reports `same` for all 52 128 scripts (parse and decompile); every command in *Acceptance* 2 passes, with no warnings once the specifier's own `pex_golden.rs` took clippy's `sort_by_cached_key`; the public `DecompileError` is unchanged from the stub; none of implementer 2's 228 tool calls named a source behind the wall. |
