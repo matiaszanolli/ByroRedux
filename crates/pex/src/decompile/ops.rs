@@ -430,7 +430,7 @@ impl<'a> FnCx<'a> {
                 let dest = self.ident_arg(ip, 1)?;
                 let ex = self.array_method(
                     ip,
-                    "getallmatchingstructs",
+                    "GetMatchingStructs",
                     self.arg(ip, 0)?,
                     &[2, 3, 4, 5],
                 )?;
