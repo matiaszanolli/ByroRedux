@@ -610,13 +610,14 @@ impl ConsoleCommand for EnvHealthCommand {
         }
 
         // VLM-HF-008 — the choices the engine makes where the content authored none, so a capture
-        // can name them: the fog power curve is fitted against view-space distance (the shipped
-        // vertex shader measures the clip-space xyz length), and overlapping non-override region
-        // weather tables merge and the highest chance wins (VLM-REG-002, pending #6772), and a
-        // cell's own XCCM climate outranks its regions' tables (VLM-REG-013, pending #7426).
+        // can name them (EXAL §3.3, PRD §10 Q19): the authored fog power shapes the linear ramp as
+        // `saturate((d - near) / (far - near)) ^ power`, a form the GECK page does not state, over
+        // view-space distance; overlapping non-override region weather tables merge and the highest
+        // chance wins (VLM-REG-002, pending #6772); and a cell's own XCCM climate outranks its
+        // regions' tables (VLM-REG-013, pending #7426).
         lines.push(
-            "env: engine_choices fog_distance=view-space region_non_override=merged-highest-chance \
-             weather_order=cell-climate-over-regions"
+            "env: engine_choices fog_curve=ramp-pow fog_distance=view-space \
+             region_non_override=merged-highest-chance weather_order=cell-climate-over-regions"
                 .to_string(),
         );
 

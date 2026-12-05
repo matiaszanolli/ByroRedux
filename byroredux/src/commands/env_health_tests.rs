@@ -644,6 +644,14 @@ fn engine_choices_name_the_cell_climate_over_region_order() {
     assert!(out.contains("weather_order=cell-climate-over-regions"), "{out}");
 }
 
+/// VLM-HF-001 / VLM-HF-008 — the fog curve's form and its distance metric are engine choices (PRD
+/// §10 Q19, EXAL §3.3), so the report names both.
+#[test]
+fn engine_choices_name_the_fog_curve_and_its_distance() {
+    let out = health_lines(&World::new());
+    assert!(out.contains("fog_curve=ramp-pow fog_distance=view-space"), "{out}");
+}
+
 /// VLM-INT-008 — the aperture floor line carries the frame builder's own decision, in GPU units.
 #[test]
 fn aperture_dust_floor_line_reports_the_recorded_decision() {

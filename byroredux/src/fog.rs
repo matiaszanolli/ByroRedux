@@ -205,15 +205,16 @@ impl FogMedium {
 
     /// [`Self::from_legacy_ramp`] with the authored fog power curve (VLM-HF-001).
     ///
-    /// The fog factor the shipped shaders compute is `saturate((d - near) / (far - near)) ^ power`
-    /// (Fallout: New Vegas's `shaderpackage010.sdp`, read with `scripts/sdp-fog-term.py`; PRD
-    /// VLM-HF-001), so the target transmittance becomes `1 - max_opacity * u^power` with
+    /// The GECK *Weather* page documents the power's direction (1 is linear, below 1 pushes the
+    /// curve toward the near value, above 1 toward the far value) but not the curve's form. The
+    /// engine's choice is the fog factor `saturate((d - near) / (far - near)) ^ power` (PRD
+    /// VLM-HF-001, §10 Q19), so the target transmittance becomes `1 - max_opacity * u^power` with
     /// `u = (d - near) / (far - near)`. A power of 1 (or `None`) is the linear ramp exactly, so
     /// every Oblivion record and every power-1 record fits as before (VLM-HF-002).
     ///
-    /// `d` is the view-space distance here. The shipped vertex shader measures the length of the
-    /// three clip-space coordinates before the perspective divide instead; reproducing that is not
-    /// attempted, and the choice is recorded under VLM-HF-008 (`env.health` prints it).
+    /// `d` is the view-space distance here, also an engine choice. Both are recorded under
+    /// VLM-HF-008 (EXAL §3.3, `docs/engine/exal.md`), and `env.health` prints them as
+    /// `fog_curve=ramp-pow fog_distance=view-space`.
     pub(crate) fn from_legacy_ramp_with_power(
         near_world: f32,
         far_world: f32,

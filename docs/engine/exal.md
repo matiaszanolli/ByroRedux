@@ -458,16 +458,24 @@ RUST_LOG=byroredux::cell_loader::load_order=warn \
   cargo test -p byroredux --bin byroredux exterior_cell_climate_dlc_census -- --ignored --nocapture
 ```
 
-### 3.3 Engine choice: fog distance metric (VLM-HF-001)
+### 3.3 Engine choice: fog curve and distance metric (VLM-HF-001)
 
-The authored fog power is fitted against **view-space distance**
+The authored fog power shapes the linear ramp as
+**`saturate((d - near) / (far - near)) ^ power`**, with `d` the **view-space distance**
 (`FogMedium::from_legacy_ramp_with_power`, `byroredux/src/fog.rs`).
 
-* **Original:** the fog sequence read from FNV's shipped vertex shaders measures the length of the three
-  clip-space coordinates before the perspective divide
-  ([corpus findings](procedural-volumetric-fog.md#corpus-findings)). Reproducing that is not attempted.
-* **Scope:** every authored ramp that reaches `FogMedium`, in every game.
-* **Observability:** `env.health` prints `fog_distance=view-space`.
+* **Original:** the GECK *Weather* page documents the power's direction: "A value of 1 is linear, less
+  that one pushes the curve toward the near value, and a value above 1 pushes the curve toward the far
+  value" (sic; `geck-uesp-wiki/(main)/Weather.wiki`). It states neither the curve's exact form nor the
+  distance the fog is measured along. The form and the metric above are therefore engine choices, decided
+  in the [Volumetric Lighting PRD](../prd/volumetric-lighting.md) §10 Q19 (2026-12-05). The disassembly
+  of a shipped shader package that first suggested the form is not their source.
+* **Scope:** every authored ramp that reaches `FogMedium`, in every game. A power of 1, and every
+  Oblivion record (no power field), is the linear ramp exactly (VLM-HF-002).
+* **Open:** whether the original engine matches, settled by original-engine captures that vary the power,
+  the far and the near distance one at a time (#7428).
+* **Observability:** `env.health` prints `fog_curve=ramp-pow fog_distance=view-space` on its
+  `engine_choices` line.
 
 ---
 

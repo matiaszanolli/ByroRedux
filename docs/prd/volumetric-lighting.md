@@ -1,7 +1,8 @@
 # Volumetric Lighting — Product Requirements
 
 **Status**: ACTIVE (2026-12-05). The owner approved revision 63, which folds in review round 4 with
-the owner's Q18 and Q19 decisions (revision 64). The revision history is §12. This document covers
+the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
+and record that follow from Q19. The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
 combustion solver and the interior godray vertical slice shipped. Statements about
 how an original engine, a record format, a paper or another engine behaves cite
@@ -375,12 +376,12 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   direction, not its exact form or the distance it is measured along. The engine fits
   `fog = saturate((d - near) / (far - near))^power` over view-space distance `d`: a power of 1 is linear,
   below 1 raises the fog sooner and above 1 later, the GECK page's direction. The exact form and the
-  distance metric are **engine choices** recorded under VLM-HF-008 (§10 Q19; [EXAL §3.3](../engine/exal.md#33-engine-choice-fog-distance-metric-vlm-hf-001)
-  records the metric). Revision 18's source for the form, a disassembly of a shipped shader package, is no
-  longer this requirement's source (§10 Q19). **Phase 0: verify** (#7428) whether the original matches the
-  fit, with original-engine captures that vary the power, the far and the near distance one at a time.
-  **Open:** `env.health` names the distance metric (`fog_distance=view-space`) but not the curve form, and
-  no written record covers the form yet (VLM-HF-008).
+  distance metric are **engine choices** recorded under VLM-HF-008 (§10 Q19; [EXAL §3.3](../engine/exal.md#33-engine-choice-fog-curve-and-distance-metric-vlm-hf-001)
+  records both, and `env.health` prints `fog_curve=ramp-pow fog_distance=view-space`, test
+  `engine_choices_name_the_fog_curve_and_its_distance`). Revision 18's source for the form, a disassembly of a
+  shipped shader package, is no longer this requirement's source (§10 Q19). **Phase 0: verify** (#7428)
+  whether the original matches the fit, with original-engine captures that vary the power, the far and the
+  near distance one at a time.
 - **VLM-HF-002.** *Shipped in Phase 1 (`FogMedium::from_legacy_ramp_with_power`, `unit_fog_power_keeps_the_linear_fit`; the power-1 fit is bit-identical).* A power of 1 MUST reproduce today's fitted extinction exactly, so that every Oblivion record (its `WTHR` `FNAM` is day / night
   near and far only,
   [wbDefinitionsTES4.pas L4726-L4731](https://github.com/TES5Edit/TES5Edit/blob/9058a79437367c2cb1b757a9021ab443d743012d/Core/wbDefinitionsTES4.pas#L4726-L4731))
@@ -422,12 +423,12 @@ engine. Still open, an in-game observation (filed as #6772), see VLM-REG-002.
   [EXAL §3.1](../engine/exal.md#31-engine-choice-base-fog-strength-ext-d1-2026-09-29-02)
   and printed by `env.health`. `BASE_FOG_STRENGTH` is one such choice and is
   not reopened here; it MUST scale the new fields' extinction identically. At
-  HEAD on 2026-11-26 `env.health` prints `fog_distance=view-space`,
-  `region_non_override=merged-highest-chance`,
+  HEAD on 2026-12-05 `env.health` prints `fog_curve=ramp-pow`,
+  `fog_distance=view-space`, `region_non_override=merged-highest-chance`,
   `weather_order=cell-climate-over-regions` (VLM-REG-013), `haze_floor`,
   `aperture_dust_floor`, `shaft_dust` and the scaled extinction on its fog
   line. Written records: EXAL §3.1 (base fog), §3.2 (region rules)
-  and §3.3 (fog distance).
+  and §3.3 (fog curve and distance).
 - **VLM-HF-009.** A decoded fog or god-ray field that Phase 0 rules out of
   the medium MUST be listed with its reason in the design's
   [corpus findings](../engine/procedural-volumetric-fog.md#corpus-findings). The
@@ -677,7 +678,7 @@ opaque geometry as a post process, 32 × 32 over the screen by default
 | 7 | Fog power shapes the authored ramp (GECK *Weather*: "Fog effects are calculated as a curve") | The power enters the one fit (VLM-HF-001) | — | Clear-weather exteriors about 4.6x thicker on FNV and Skyrim than before Phase 1 (rev 20), above the haze floor → VLM-HF-002, VLM-SH-011, #6776 |
 | 8 | The CK / GECK / CS region pages do not state which non-override region wins | An engine merge rule (VLM-REG-002) | — | Different weather in overlapping regions if the original differs → §10 Q9, #6772 |
 | 9 | — (engine-supplied; no original counterpart is cited) | The sun term scatters off an engine-supplied interior shaft dust (VLM-INT-007) | — | A shaft where the original drew none; Show Sky interiors get none of this dust, so their shafts rest on the medium they already have → VLM-INT-007, VLM-INT-002, VLM-HF-008, §10 Q13 |
-| 10 | The GECK *Weather* page documents the fog power's direction, not the curve's exact form or its distance metric (VLM-HF-001) | An engine-chosen power curve fitted against view-space distance ([EXAL §3.3](../engine/exal.md#33-engine-choice-fog-distance-metric-vlm-hf-001), §10 Q19) | — | Fog onset can differ from the authored look; the difference is unmeasured → VLM-HF-001, VLM-HF-008, #7428 |
+| 10 | The GECK *Weather* page documents the fog power's direction, not the curve's exact form or its distance metric (VLM-HF-001) | An engine-chosen power curve fitted against view-space distance ([EXAL §3.3](../engine/exal.md#33-engine-choice-fog-curve-and-distance-metric-vlm-hf-001), §10 Q19) | — | Fog onset can differ from the authored look; the difference is unmeasured → VLM-HF-001, VLM-HF-008, #7428 |
 | 11 | — (engine-supplied; no original counterpart is cited) | Qualifying interiors get a minimum medium extinction | — | Haze in a room the content authored clear, at night too → VLM-INT-008, VLM-HF-008 |
 | 12 | — (engine limit; no original counterpart is cited) | The froxel sun takes one cloud-shadow value from the camera column | — | Beyond one 125 m texel, shafts can disagree with the cloud shadow on the ground; unmeasured → VLM-SH-004 |
 | 13 | — (verification limit) | A failing `shaft` cell is searched at more poses than a `sealed` control | — | A control can pass because a leaking pose was never sampled → VLM-INT-002, -003 |
@@ -1162,3 +1163,4 @@ as VLM-NG-006 instead of being reopened.
 | 62 | 2026-11-29 | Traced the four University Point shafts to boarded windows with opaque backing. The noon readback and a sun-off A/B identified the Show Sky contribution at the passing pose. The twelve door-based projections found no exterior match | — |
 | 63 | 2026-12-05 | Review round 4 (13 findings) folded in. Corrected: §2 *Sky aperture* and VLM-INT-007 (the marked plane is accepted, not proven, and bypasses geometry beyond it), VLM-HF-011's `LightData::god_rays_near_clip`, §3's check date. Owner decisions: Q18 (an A9 pass counts whatever its visibility path, the alternative to the recommendation; VLM-INT-002 and new §6 row 14 follow) and Q19 (VLM-HF-001's curve form is an engine choice beside the GECK's documented direction; §6 row 10 follows). New: VLM-INT-001's pass rule and status table, Phase 2 and Phase 3 status paragraphs, VLM-INT-001 and -006 added to Phase 3's exit. A11 states that no fixture exists. The status line, VLM-INT-001's narrative and VLM-HF-010's census numbers now link to their records, VLM-SH-011's noon changes are a table, and VLM-REG-006 cites its GECK page. The reworded text awaits the owner's approval | claude: revise |
 | 64 | 2026-12-05 | Owner approved revision 63: the review round 4 corrections, Q18, Q19, and the reworded §2, §6 rows 10 and 14, VLM-HF-001, VLM-INT-001, -002 and -007, A11 and the §9 Phase 2 and 3 status and Phase 3 exit | owner: approved |
+| 65 | 2026-12-05 | Closed VLM-HF-001's open note, which follows from Q19: `env.health` prints `fog_curve=ramp-pow` beside `fog_distance=view-space` (test `engine_choices_name_the_fog_curve_and_its_distance`), and EXAL §3.3 now records the curve form and the distance metric from the GECK page, not from the disassembly. VLM-HF-008's key list follows. No requirement or promise changed | — |
