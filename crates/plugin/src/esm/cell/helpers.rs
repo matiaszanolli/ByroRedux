@@ -369,6 +369,7 @@ impl CellSubrecordFields {
             navmeshes: Vec::new(),
             pathgrids: Vec::new(),
             deleted_refs: Vec::new(),
+            precombine_stale: false,
         }
     }
 }

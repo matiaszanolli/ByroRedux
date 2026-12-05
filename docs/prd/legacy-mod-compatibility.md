@@ -1,6 +1,7 @@
 # Legacy Mod Compatibility — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 73 marks every D1 the corpus has not measured as unmeasured (#7632).
+**Status**: ACTIVE (2026-12-05). Revision 74 makes a cell whose precombine a plugin made stale render from its placed references, and records T4.necessity as D2 (#7615).
+Revision 73 marks every D1 the corpus has not measured as unmeasured (#7632).
 Revision 72 makes conformance rule 4 measure the mod's state or say it did not (#7626).
 Revision 71 records conformance rule 2 as partial (#7625).
 Revision 70 corrects the catalog's S4.covered and S4.uncovered text (#7621, #7624).
@@ -299,8 +300,8 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
 | T2.necessity | Generated patch plugins: the need for them where record merging covers it | Bashed Patch, Smashed Patch, Synthesis output | D2 | — | all | The per-form merge policy covers levelled lists, form lists, outfits, containers, the lists of actors and races, and the keywords of items, activators, flora, furniture and containers. Location and quest lists still use the legacy last-wins policy. (§5.2 LMC-REC-003; [`crates/plugin/src/esm/records/list_merge.rs`](../../crates/plugin/src/esm/records/list_merge.rs)) | 6 |
 | T3.plugin | Merged plugins, ESL-flagged plugins, 'cleaned' masters: the plugin | load-order management | D1 | none | all | Loads as any plugin, up to the slot ceilings: 252 regular plugins (0xFC is the alias-script owner range), 4,096 light and 256 medium; the next one stops the fold with an error. The design's lifting of the ceiling (LMC-ID-004) is not built. (§5.1 LMC-ID-004; byroredux/src/cell_loader/load_order.rs) | 2 |
 | T3.necessity | Merged plugins, ESL-flagged plugins, 'cleaned' masters: the need for them | load-order management | D5 → D2 | — | all | Not built: the load fails past 252 regular, 4,096 light or 256 medium plugins, so a large list still needs merging or ESL flagging as before; LMC-ID-004 (#6670) is open. (§5.1 LMC-ID-004) | 2 |
-| T4.data | FO4 precombine / previs repair packs: the data | PRP | D1 | none | FO4 | Loads as data; the engine falls back to REFRs when precombines are absent (M49). (§5.2 LMC-REC-012) | 1 |
-| T4.necessity | FO4 precombine / previs repair packs: the need for them | PRP | D5 → D2 | — | FO4 | Cells fall back to placed references when a bake is absent. Reference overrides can still leave a winning CELL's bake active, so repair packs may still be needed. (§5.2 LMC-REC-012; #7615) | 2 |
+| T4.data | FO4 precombine / previs repair packs: the data | PRP | D1 | none | FO4 | Loads as data; the engine falls back to REFRs when precombines are absent (M49) or stale (LMC-REC-012). (§5.2 LMC-REC-012) | 2 |
+| T4.necessity | FO4 precombine / previs repair packs: the need for them | PRP | D2 | — | FO4 | Cells fall back to placed references when a bake is absent, and when a later plugin changes or deletes a placement the bake absorbed without re-baking: the fold marks the cell's precombine stale and no loader draws it. A repair pack's regenerated bake still loads as data; the engine does not need it. (§5.2 LMC-REC-012; #7615) | 3 |
 | T5 | Game INI edits for removed limits (uGridsToLoad, heap, bInvalidateOlderFiles, Papyrus) | performance guides | D2 | — | all | The limits do not exist in this engine; the INI is not read. (§5.7 LMC-SET-001) | 1 |
 | T6 | Game INI edits for graphics | ENB guides, Ultra.ini tweaks | D3 | — | all | The engine settings registry owns graphics. (§5.7 LMC-SET-001) | 1 |
 | T7.registered | Game INI edits for gameplay-visible values the settings registry has | FOV, difficulty, fXP... | D5 → D1 | — | all | The honoured-INI table and import from mod INIs into the settings registry are pending (LMC-SET-001). (§5.7 LMC-SET-001; #7616) | 2 |
@@ -759,8 +760,15 @@ Games: Obl = oblivion, FO3 = fo3, FNV = fnv, Sky = skyrim, FO4 = fo4, SF = starf
   MUST render that cell from its placed references and MUST NOT depend on
   previs or occlusion data for correctness. Precombined geometry is a
   load-time optimisation the engine may use when intact, never an input a
-  mod has to regenerate. Currently cells fall back to placed references
-  when a bake is absent. Reference override detection is pending (#7615).
+  mod has to regenerate. Cells fall back to placed references when a bake is
+  absent. The fold marks a cell's precombine stale when a later plugin
+  changes or deletes a placement the bake absorbed (an `XCRI` reference)
+  and does not re-bake, and every loader then draws that cell's placed
+  references; a plugin that re-bakes or drops `XCRI` replaces the old bake
+  instead (#7615). A change to a placement the bake does not absorb leaves
+  the bake in use. The check reads reference identities, not geometry, so it
+  is conservative: a moved absorbed reference marks the bake stale even when
+  the move is too small to see.
 
 ### 5.3 Assets (`LMC-AST`)
 
@@ -1403,7 +1411,7 @@ how a clean rebuild breaks mods that assumed it.
 | 6 | Save bloat, orphaned scripts, "never uninstall mid-save" | Snapshot saves, orphan policy (LMC-SAV-002) | ReSaver / FallrimTools | None (no legacy saves) |
 | 7 | Physics and timers bound to frame rate | Fixed-step physics | High FPS Physics Fix, display-tweak physics halves | A behaviour fix in the catalog, tested (FIX-008) |
 | 8 | `uGridsToLoad` and cell-buffer hacks | Streaming radius is a setting | uGrids guides, "stable uGrids" plugins | None |
-| 9 | Precombine / previs fragility (FO4) | Placed references when a bake is absent; REFR-first on override is the goal (LMC-REC-012) | PRP, "disable previs" once override detection is built | A reference override can leave a stale bake active (#7615) |
+| 9 | Precombine / previs fragility (FO4) | Placed references when a bake is absent or a plugin made it stale (LMC-REC-012) | PRP, "disable previs" | A cell whose bake a plugin made stale draws every placed reference, so it loses the bake's draw-call saving (#7615) |
 | 10 | 32-bit address space | 64-bit Rust | 4GB patch, heap replacers, allocators | None |
 | 11 | Archive invalidation | Loose wins (#6200) | Invalidation tools and dummy archives | None |
 | 12 | Windows-only case-insensitive paths | Case-folded keys (LMC-ID-009) | Case-fixing scripts under Proton | None |
@@ -1825,3 +1833,4 @@ the verdict vocabulary of the [PRD standard](README.md#8-manual-review):
 | 71 | 2026-12-04 | #7625 (LMC-DX-003): the conformance runner records a cleared preflight as partial, not passed. It fails a mod on unclassified items, coverage gaps and unsupported or unserved calls without a D5 disposition, but preflight does not measure the host methods or record constructs §7.3 rule 2 also names. The rule itself is unchanged. | — |
 | 72 | 2026-12-04 | #7626 (LMC-DX-003): conformance rule 4 runs setup steps before the first save (`[mod.save]`, else the scenario), requires each load to restore the player, runs `check` steps after the reload, and gives the load without the mod its own launch place. It passes only with state checks and, for a mod with plugins, a removal report; otherwise it is partial. The earlier Interesting NPCs SE and sky-campfire rule 4 passes saved only boot state. No corpus entry has `check` steps yet. | — |
 | 73 | 2026-12-04 | #7632 (LMC-CLS-003, §3, §7.3): a D1 is the current disposition but is reported unmeasured until the catalog records the game in `measured`, which needs every corpus mod exercising it to pass (catalog_version 8, C17; preflight text and JSON). §7.3 no longer says a mechanism is D1 only when every corpus mod passes. No row is measured: the Interesting NPCs SE run predates the rule 2 and rule 4 changes of revisions 71 and 72. T12, which #7632 also named, is already D5. No disposition changes. | — |
+| 74 | 2026-12-05 | #7615 (LMC-REC-012, T4.necessity, §1 row 9): the fold marks a cell's precombine stale when an override changes or deletes a reference its `XCRI` absorbed and does not re-bake; the loaders then draw the placed references. A re-bake or a dropped `XCRI` ends staleness. T4.necessity moves from D5 with target D2 to D2 (catalog row version 3). On Fallout4.esm plus its seven DLC masters, 527 cells override a baked cell: 72 re-bake, 452 copy the bake and leave it valid, 3 are stale (FormIDs 0000DEF8, 0000DF18, 0000DF5E). | — |

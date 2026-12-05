@@ -836,7 +836,7 @@ pub(crate) fn pre_parse_cell(
     // M49 — the cell's FO4 precombine `_oc.nif`s, keyed exactly as
     // `PrecombinedSpawnJob` looks them up (the path is already canonical).
     let load_order_paths: Vec<&str> = wctx.plugin_paths.iter().map(String::as_str).collect();
-    let precombine_keys = if cell.precombined_mesh_hashes.is_empty() {
+    let precombine_keys = if cell.active_precombined_mesh_hashes().is_empty() {
         Vec::new()
     } else {
         crate::cell_loader::precombined::precombine_oc_nif_paths(
@@ -851,8 +851,8 @@ pub(crate) fn pre_parse_cell(
     // their models are never spawned; parsing them here (95% of an FO4
     // exterior's STAT/SCOL placements) is pure worker and drain cost.
     let absorbed_refs = bake_absorbed_refs(
-        &cell.absorbed_ref_bakes,
-        &cell.precombined_mesh_hashes,
+        cell.active_absorbed_ref_bakes(),
+        cell.active_precombined_mesh_hashes(),
         &precombine_keys,
         |key| tex_provider.has_mesh(key),
     );
@@ -993,7 +993,7 @@ pub(crate) fn pre_parse_cell(
     // inline extract + parse on the main thread, the cost this worker exists to remove.
     let mut parallel_parse_threads = parallel_parse_threads;
     if !deferred_absorbed.is_empty() {
-        let drawn = drawn_absorbed_refs(&cell.absorbed_ref_bakes, &cell.precombined_mesh_hashes, &bake_keys, |key| {
+        let drawn = drawn_absorbed_refs(cell.active_absorbed_ref_bakes(), cell.active_precombined_mesh_hashes(), &bake_keys, |key| {
             if !tex_provider.has_mesh(key) {
                 BakeVerdict::Absent
             } else if unparsed_bakes.contains(key) {
@@ -1277,7 +1277,7 @@ mod absorbed_ref_tests {
         let loop_body = source.split_once("for refr in &cell.references").expect("the preflight loop").1;
         assert!(
             loop_body.contains("deferred_absorbed.push(")
-                && source.contains("drawn_absorbed_refs(&cell.absorbed_ref_bakes"),
+                && source.contains("drawn_absorbed_refs(cell.active_absorbed_ref_bakes()"),
             "an absorbed ref is deferred to the post-bake pass, not dropped outright (#6342)"
         );
         assert!(

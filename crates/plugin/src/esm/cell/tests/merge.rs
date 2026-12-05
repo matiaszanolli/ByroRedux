@@ -1248,3 +1248,136 @@ fn a_later_cell_sharing_an_editor_id_does_not_replace_the_earlier_cell() {
     assert_eq!(refs(&robot.cells["testtony"]), vec![0x10, 0x11]);
     assert_eq!(robot.cells["testtony"].form_id, 0x0100_2623);
 }
+
+/// A baked interior: `0x200` and `0x201` are absorbed into bake `0xB1`; `0x300` (a door) is not.
+fn baked_cell() -> CellData {
+    let mut cell = cell_with_refs(
+        "Baked",
+        vec![placed(0x200, 0xAA), placed(0x201, 0xAA), placed(0x300, 0xBB)],
+    );
+    cell.precombined_mesh_hashes = vec![0xB1];
+    cell.absorbed_ref_bakes = vec![(0x200, 0xB1), (0x201, 0xB1)];
+    cell
+}
+
+/// An override that copies the base's `XCRI` forward, as xEdit does for any plugin that touches the cell.
+fn override_copying_the_bake(refs: Vec<PlacedRef>, deleted: Vec<u32>) -> CellData {
+    let base = baked_cell();
+    let mut over = cell_with_refs("Baked", refs);
+    over.precombined_mesh_hashes = base.precombined_mesh_hashes;
+    over.absorbed_ref_bakes = base.absorbed_ref_bakes;
+    over.deleted_refs = deleted;
+    over
+}
+
+fn fold_stale(base: &CellData, mut over: CellData) -> (bool, CellData) {
+    merge_cell_override(base, &mut over);
+    (over.precombine_stale, over)
+}
+
+/// LMC-REC-012 (#7615): a plugin that moves a placement the bake absorbed, without re-baking, leaves the bake
+/// showing the old position. The cell renders from its placed references.
+#[test]
+fn an_override_of_an_absorbed_reference_makes_the_precombine_stale() {
+    let base = baked_cell();
+    let (stale, cell) = fold_stale(&base, override_copying_the_bake(vec![placed(0x200, 0xCC)], vec![]));
+    assert!(stale);
+    assert!(
+        cell.active_precombined_mesh_hashes().is_empty() && cell.active_absorbed_ref_bakes().is_empty(),
+        "no consumer sees the stale bake"
+    );
+    assert_eq!(cell.precombined_mesh_hashes, vec![0xB1], "the record's own list is kept for the next fold");
+    assert_eq!(
+        cell.references.iter().find(|r| r.form_id == 0x200).map(|r| r.base_form_id),
+        Some(0xCC),
+        "the override is what the placed-reference pass draws"
+    );
+}
+
+#[test]
+fn a_deleted_absorbed_reference_makes_the_precombine_stale() {
+    let base = baked_cell();
+    let (stale, _) = fold_stale(&base, override_copying_the_bake(vec![], vec![0x201]));
+    assert!(stale);
+}
+
+/// Only a placement the bake absorbed matters: a door, a new reference or a deleted non-absorbed one leaves the
+/// bake valid, so a mod that touches only those keeps the performance of the baked cell.
+#[test]
+fn an_override_of_an_unabsorbed_reference_keeps_the_precombine() {
+    let base = baked_cell();
+    let (stale, cell) = fold_stale(
+        &base,
+        override_copying_the_bake(vec![placed(0x300, 0xDD), placed(0x400, 0xEE)], vec![0x999]),
+    );
+    assert!(!stale);
+    assert_eq!(cell.active_precombined_mesh_hashes(), &[0xB1]);
+    assert_eq!(cell.active_absorbed_ref_bakes().len(), 2);
+}
+
+/// A DLC that moves an absorbed reference and re-bakes (Fallout4.esm's ~460 re-baked cells) is not stale: its bake
+/// is the new truth. The same holds when it drops `XCRI` altogether.
+#[test]
+fn a_rebake_ends_the_staleness() {
+    let base = baked_cell();
+    let mut rebaked = override_copying_the_bake(vec![placed(0x200, 0xCC)], vec![]);
+    rebaked.precombined_mesh_hashes = vec![0xB2];
+    rebaked.absorbed_ref_bakes = vec![(0x200, 0xB2), (0x201, 0xB2)];
+    let (stale, cell) = fold_stale(&base, rebaked);
+    assert!(!stale);
+    assert_eq!(cell.active_precombined_mesh_hashes(), &[0xB2]);
+
+    let mut dropped = cell_with_refs("Baked", vec![placed(0x200, 0xCC)]);
+    dropped.deleted_refs = vec![0x201];
+    let (stale, cell) = fold_stale(&base, dropped);
+    assert!(!stale && cell.precombined_mesh_hashes.is_empty());
+
+    // Staleness inherited from an earlier plugin ends at a later re-bake.
+    let mut stale_base = baked_cell();
+    stale_base.precombine_stale = true;
+    let mut later = cell_with_refs("Baked", vec![]);
+    later.precombined_mesh_hashes = vec![0xB3];
+    later.absorbed_ref_bakes = vec![(0x200, 0xB3)];
+    assert!(!fold_stale(&stale_base, later).0);
+}
+
+/// A later plugin that touches nothing the bake absorbed cannot un-stale the cell: the old bake is still there.
+#[test]
+fn staleness_survives_a_later_plugin_that_copies_the_bake() {
+    let base = baked_cell();
+    let (stale, middle) = fold_stale(&base, override_copying_the_bake(vec![placed(0x200, 0xCC)], vec![]));
+    assert!(stale);
+    let (stale, _) = fold_stale(&middle, override_copying_the_bake(vec![], vec![]));
+    assert!(stale, "a copy of the old XCRI is not a re-bake");
+}
+
+/// The three `merge_from` paths all reach the check: interior, exterior and a worldspace's persistent cell.
+#[test]
+fn merge_from_flags_the_stale_precombine_in_every_cell_kind() {
+    let mut master = EsmCellIndex::default();
+    master.cells.insert("baked".into(), baked_cell());
+    let exterior = || {
+        let mut cell = baked_cell();
+        cell.is_interior = false;
+        cell.grid = Some((1, 2));
+        cell
+    };
+    master.exterior_cells.entry("world".into()).or_default().insert((1, 2), exterior());
+    master.worldspace_persistent_cells.insert("world".into(), exterior());
+
+    let mut child = EsmCellIndex::default();
+    child.cells.insert("baked".into(), override_copying_the_bake(vec![placed(0x200, 0xCC)], vec![]));
+    let ext_over = || {
+        let mut cell = override_copying_the_bake(vec![placed(0x200, 0xCC)], vec![]);
+        cell.is_interior = false;
+        cell.grid = Some((1, 2));
+        cell
+    };
+    child.exterior_cells.entry("world".into()).or_default().insert((1, 2), ext_over());
+    child.worldspace_persistent_cells.insert("world".into(), ext_over());
+
+    master.merge_from(child);
+    assert!(master.cells["baked"].precombine_stale);
+    assert!(master.exterior_cells["world"][&(1, 2)].precombine_stale);
+    assert!(master.worldspace_persistent_cells["world"].precombine_stale);
+}

@@ -111,7 +111,7 @@ fn tooling_dispositions_reflect_which_paths_the_engine_serves() {
         }
     }
     assert_eq!(catalog.get("T4.data").unwrap().disposition_for("fo4"), "D1");
-    assert_eq!(catalog.get("T4.necessity").unwrap().disposition_for("fo4"), "D5");
+    assert_eq!(catalog.get("T4.necessity").unwrap().disposition_for("fo4"), "D2");
     for (path, expected, disposition) in [
         ("SKSE/Plugins/DynDOLOD_Data/World.txt", "A10.occlusion-dll", "D2"),
         ("meshes/terrain/tamriel/tamriel.4.0.0.bto", "A10.assets", "D1"),

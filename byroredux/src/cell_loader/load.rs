@@ -699,7 +699,7 @@ impl InteriorCellApplyJob {
             .get(&cell_key)
             .expect("interior cell existed when its apply job began");
         let absorbed = self.absorbed.get_or_insert_with(|| {
-            super::precombined::effective_absorbed_refs(&cell.absorbed_ref_bakes, &self.baked_hashes)
+            super::precombined::effective_absorbed_refs(cell.active_absorbed_ref_bakes(), &self.baked_hashes)
         });
         let first_entity = world.next_entity_id();
         let phase_started = Instant::now();

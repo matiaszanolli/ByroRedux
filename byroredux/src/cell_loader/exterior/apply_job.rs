@@ -348,7 +348,7 @@ impl ExteriorCellApplyJob {
         if self.own_refs_center.is_none() {
             let absorbed = &*self.absorbed.get_or_insert_with(|| {
                 super::super::precombined::effective_absorbed_refs(
-                    &cell.absorbed_ref_bakes,
+                    cell.active_absorbed_ref_bakes(),
                     self.baked_hashes
                         .as_deref()
                         .expect("precombined apply completed before reference loading"),

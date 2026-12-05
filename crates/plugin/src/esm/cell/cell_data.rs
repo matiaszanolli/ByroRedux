@@ -214,4 +214,34 @@ pub struct CellData {
     /// plugin's own additions/changes in. Empty for a cell no plugin in
     /// the load order ever deletes from (the common case).
     pub deleted_refs: Vec<u32>,
+    /// A later plugin changed or deleted a placement the cell's precombine absorbed, and did not
+    /// re-bake (LMC-REC-012, #7615). The bake still shows the old placement, so the cell must render
+    /// from its placed references. Set only by `merge_cell_override`; read it through
+    /// [`Self::active_precombined_mesh_hashes`] and [`Self::active_absorbed_ref_bakes`] so no
+    /// consumer can draw a stale bake. The raw `precombined_mesh_hashes` / `absorbed_ref_bakes`
+    /// stay as the winning CELL record carried them: a plugin that re-bakes replaces them, and a
+    /// plugin that copies them forward must not read as a re-bake.
+    pub precombine_stale: bool,
+}
+
+impl CellData {
+    /// The combined-mesh hashes a loader may draw: the winning CELL's `XCRI` list, or nothing when
+    /// [`Self::precombine_stale`] says an override invalidated it.
+    pub fn active_precombined_mesh_hashes(&self) -> &[u32] {
+        if self.precombine_stale {
+            &[]
+        } else {
+            &self.precombined_mesh_hashes
+        }
+    }
+
+    /// The `(REFR, bake hash)` pairs the cell's bakes absorb, or nothing when
+    /// [`Self::precombine_stale`] is set. Pairs with [`Self::active_precombined_mesh_hashes`].
+    pub fn active_absorbed_ref_bakes(&self) -> &[(u32, u32)] {
+        if self.precombine_stale {
+            &[]
+        } else {
+            &self.absorbed_ref_bakes
+        }
+    }
 }

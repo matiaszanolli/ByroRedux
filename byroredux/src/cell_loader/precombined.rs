@@ -211,7 +211,14 @@ impl PrecombinedSpawnJob {
         load_order: &super::load_order::LoadOrder,
         load_order_paths: &[&str],
     ) -> Option<Self> {
-        if cell.precombined_mesh_hashes.is_empty() {
+        if cell.precombine_stale && !cell.precombined_mesh_hashes.is_empty() {
+            log::info!(
+                "cell {:08X}: a later plugin changed a placement its precombine absorbed; \
+                 rendering from placed references (LMC-REC-012)",
+                cell.form_id
+            );
+        }
+        if cell.active_precombined_mesh_hashes().is_empty() {
             return None;
         }
         let (owning_path, owning_subdir) =
@@ -1005,7 +1012,7 @@ pub(crate) fn precombine_oc_nif_paths(
 ) -> Vec<String> {
     let (_, owning_subdir) =
         resolve_precombine_owner(cell.form_id, load_order, load_order_paths, plugin_path);
-    cell.precombined_mesh_hashes
+    cell.active_precombined_mesh_hashes()
         .iter()
         .map(|&hash| precombine_oc_nif_path(cell.form_id, hash, owning_subdir.as_deref()))
         .collect()

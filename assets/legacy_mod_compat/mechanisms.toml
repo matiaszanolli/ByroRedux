@@ -761,21 +761,20 @@ name = "FO4 precombine / previs repair packs: the data"
 examples = "PRP"
 disposition = "D1"
 games = ["fo4"]
-reason = "Loads as data; the engine falls back to REFRs when precombines are absent (M49)."
+reason = "Loads as data; the engine falls back to REFRs when precombines are absent (M49) or stale (LMC-REC-012)."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-012"]
-version = 1
+version = 2
 
 [[mechanism]]
 id = "T4.necessity"
 group = "tooling"
 name = "FO4 precombine / previs repair packs: the need for them"
 examples = "PRP"
-disposition = "D5"
-target = "D2"
+disposition = "D2"
 games = ["fo4"]
-reason = "Cells fall back to placed references when a bake is absent. Reference overrides can still leave a winning CELL's bake active, so repair packs may still be needed."
+reason = "Cells fall back to placed references when a bake is absent, and when a later plugin changes or deletes a placement the bake absorbed without re-baking: the fold marks the cell's precombine stale and no loader draws it. A repair pack's regenerated bake still loads as data; the engine does not need it."
 citations = ["docs/prd/legacy-mod-compatibility.md §5.2 LMC-REC-012", "#7615"]
-version = 2
+version = 3
 
 [[mechanism]]
 id = "T5"

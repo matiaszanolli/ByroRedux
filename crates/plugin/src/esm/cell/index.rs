@@ -308,6 +308,35 @@ fn merge_placed_references(base: &[PlacedRef], over: &mut Vec<PlacedRef>, delete
     *over = merged;
 }
 
+/// Whether `over`, folded onto `base`, leaves the cell's precombine stale (LMC-REC-012, #7615).
+///
+/// The winning CELL record carries the `XCRI` list, so a plugin that re-bakes (a different hash or
+/// absorbed-ref list, or none) replaces the old bake and ends staleness. A plugin that copies the
+/// list forward keeps the old bake, and then stale means that it changed or deleted a placement the bake
+/// absorbed: the bake draws the old position and the placed reference draws the new one. A
+/// placement the bake does not absorb (a door, an actor, a new reference) leaves it valid. The
+/// check is conservative where the data cannot tell: it never reads the geometry, so a
+/// copied-forward list with a moved absorbed reference counts as stale even when the move is
+/// invisible.
+///
+/// Must run before [`merge_cell_references`] drains `over.references`.
+fn precombine_stale_after(base: &CellData, over: &CellData) -> bool {
+    if base.precombined_mesh_hashes != over.precombined_mesh_hashes
+        || base.absorbed_ref_bakes != over.absorbed_ref_bakes
+    {
+        return false;
+    }
+    if base.precombine_stale {
+        return true;
+    }
+    if over.absorbed_ref_bakes.is_empty() {
+        return false;
+    }
+    let absorbed: HashSet<u32> = over.absorbed_ref_bakes.iter().map(|(form, _)| *form).collect();
+    over.references.iter().any(|r| absorbed.contains(&r.form_id))
+        || over.deleted_refs.iter().any(|form| absorbed.contains(form))
+}
+
 fn merge_cell_references(base: &CellData, over: &mut CellData) {
     merge_placed_references(&base.references, &mut over.references, &over.deleted_refs);
 }
@@ -459,6 +488,8 @@ pub(super) fn merge_cell_override(base: &CellData, over: &mut CellData) {
         // Transient to the one plugin that produced it; consumed by
         // `merge_placed_references` below.
         deleted_refs: _,
+        // Computed from both sides below, never copied.
+        precombine_stale: _,
         // Child records: separate records with their own override chain.
         references: _,
         landscape: base_landscape,
@@ -468,6 +499,8 @@ pub(super) fn merge_cell_override(base: &CellData, over: &mut CellData) {
     if is_synthetic_interior_cell_id(over.form_id, &over.editor_id) && !base_editor_id.is_empty() {
         over.editor_id.clone_from(base_editor_id);
     }
+    // Before the reference fold: it needs this plugin's own placements, not the merged list.
+    over.precombine_stale = precombine_stale_after(base, over);
     merge_cell_references(base, over);
     if over.landscape.is_none() {
         over.landscape.clone_from(base_landscape);
