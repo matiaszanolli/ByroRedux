@@ -35,6 +35,13 @@ pub(super) fn register_script_hosts_and_dialogue(scheduler: &mut Scheduler) {
     // Late cleanup drains it (#7481).
     super::npc_dialogue::register_npc_dialogue_systems(scheduler);
 
+    // M47.3 — the scripts of items in inventories hear the frame's item and equipment batches
+    // (OnAdd / OnDrop / OnEquip / OnUnequip). A block can move or unequip items itself (`RemoveMe`,
+    // `player.UnequipItem`), so this runs after the dialogue fragments, the last other emitters, and
+    // ahead of every reader of those batches: the Papyrus provider below, the appearance reconcile
+    // and the extension adapter (#7732).
+    scheduler.add_exclusive(Stage::Late, byroredux_scripting::obscript_objects::obscript_item_system);
+
     // Manifest-published `Provider.Function(...)` calls use the same live host
     // as ObScript, but their static Papyrus/PEX program is snapshotted before
     // guest entry so no ECS guard crosses the sandbox boundary.

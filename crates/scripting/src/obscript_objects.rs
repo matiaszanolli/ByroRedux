@@ -591,6 +591,30 @@ fn run_item_blocks(world: &World, item: u32, holder: u32, block_types: &[u16], d
     }
 }
 
+/// A block can move or equip items itself, raising item events in the frame that is running it.
+/// Those are heard in further rounds, no more than this many in all, so that blocks which keep
+/// raising events cannot hold the frame.
+const ITEM_EVENT_ROUNDS: usize = 4;
+
+/// The entries each wearer's `C` batch has gained since `heard` last counted it.
+fn unheard<C: Component, T: Clone>(
+    world: &World,
+    heard: &mut FxHashMap<EntityId, usize>,
+    entries: fn(&C) -> &[T],
+) -> Vec<(EntityId, Vec<T>)> {
+    let Some(batches) = world.query::<C>() else { return Vec::new() };
+    batches
+        .iter()
+        .filter_map(|(wearer, batch)| {
+            let all = entries(batch);
+            let seen = heard.entry(wearer).or_default();
+            let new = all.get(*seen..).filter(|new| !new.is_empty())?.to_vec();
+            *seen = all.len();
+            Some((wearer, new))
+        })
+        .collect()
+}
+
 /// `OnAdd`, `OnDrop`, `OnEquip` and `OnUnequip` of an item's script, from the item and
 /// equipment batches the frame's wearers carry.
 ///
@@ -600,32 +624,43 @@ fn run_item_blocks(world: &World, item: u32, holder: u32, block_types: &[u16], d
 /// unequipped by the specified actor"; a parameter names the container or actor, and none
 /// means any. The batches are the engine's own transfer and equipment events, so a looted,
 /// picked-up, scripted or equipped item reaches its script the frame it happens. Run in
-/// `Late`, ahead of `event_cleanup_system`, so the batches of the whole frame are there.
+/// `Late`, after the systems that emit those events and ahead of the ones that read the
+/// batches, so that what a block itself moves or unequips reaches them too (#7732).
 pub fn obscript_item_system(world: &World, dt: f32) {
     if world.try_resource::<ObScriptItemScripts>().is_none() {
         return;
     }
-    let transfers: Vec<(EntityId, Vec<crate::ItemTransfer>)> = world
-        .query::<ItemEventBatch>()
-        .map(|batches| batches.iter().map(|(wearer, batch)| (wearer, batch.0.clone())).collect())
-        .unwrap_or_default();
-    for (wearer, batch) in transfers {
-        let Some(holder) = form_of(world, wearer) else { continue };
-        for transfer in batch {
-            let block = if transfer.added { BLOCK_ON_ADD } else { BLOCK_ON_DROP };
-            run_item_blocks(world, transfer.item_form_id, holder, &[block], dt);
+    let mut heard_transfers = FxHashMap::default();
+    let mut heard_changes = FxHashMap::default();
+    for _ in 0..ITEM_EVENT_ROUNDS {
+        let transfers = unheard::<ItemEventBatch, _>(world, &mut heard_transfers, |batch| &batch.0);
+        let no_transfers = transfers.is_empty();
+        for (wearer, batch) in transfers {
+            let Some(holder) = form_of(world, wearer) else { continue };
+            for transfer in batch {
+                let block = if transfer.added { BLOCK_ON_ADD } else { BLOCK_ON_DROP };
+                run_item_blocks(world, transfer.item_form_id, holder, &[block], dt);
+            }
+        }
+        let changes = unheard::<EquipmentEventBatch, _>(world, &mut heard_changes, |batch| &batch.0);
+        if no_transfers && changes.is_empty() {
+            return;
+        }
+        for (wearer, batch) in changes {
+            let Some(holder) = form_of(world, wearer) else { continue };
+            for change in batch {
+                let block = if change.equipped { BLOCK_ON_EQUIP } else { BLOCK_ON_UNEQUIP };
+                run_item_blocks(world, change.item_form_id, holder, &[block], dt);
+            }
         }
     }
-    let changes: Vec<(EntityId, Vec<crate::EquipmentChange>)> = world
-        .query::<EquipmentEventBatch>()
-        .map(|batches| batches.iter().map(|(wearer, batch)| (wearer, batch.0.clone())).collect())
-        .unwrap_or_default();
-    for (wearer, batch) in changes {
-        let Some(holder) = form_of(world, wearer) else { continue };
-        for change in batch {
-            let block = if change.equipped { BLOCK_ON_EQUIP } else { BLOCK_ON_UNEQUIP };
-            run_item_blocks(world, change.item_form_id, holder, &[block], dt);
-        }
+    let transfers = unheard::<ItemEventBatch, _>(world, &mut heard_transfers, |batch| &batch.0);
+    let changes = unheard::<EquipmentEventBatch, _>(world, &mut heard_changes, |batch| &batch.0);
+    if !transfers.is_empty() || !changes.is_empty() {
+        log::warn!(
+            "ObScript item scripts still raise item events after {ITEM_EVENT_ROUNDS} rounds; \
+             this frame's remaining ones do not run their blocks"
+        );
     }
 }
 
@@ -1705,6 +1740,28 @@ mod tests {
         let created = world.resource::<crate::CreatedReferences>();
         let dropped = created.iter().find(|reference| reference.base == ITEM).expect("DropMe placed a reference");
         assert_eq!(dropped.instance, Some(worn));
+    }
+
+    /// #7732 — the item events a block raises are heard the same frame: here `OnAdd`'s `RemoveMe`
+    /// reaches `OnDrop`.
+    #[test]
+    fn a_blocks_own_item_event_runs_the_item_blocks_too() {
+        let (mut world, holder) = item_world(&[(BLOCK_ON_ADD, statement(0x10a5, &[0, 0])), (BLOCK_ON_DROP, statement(0x1022, &[0, 0]))]);
+        world.insert(holder, ItemEventBatch(vec![crate::ItemTransfer { item_form_id: ITEM, count: 1, added: true, stolen: false }]));
+        obscript_item_system(&world, 0.016);
+        assert_eq!(stack(&world, holder), 2, "RemoveMe took one");
+        assert_eq!(declined_of(&world, ITEM, 0x1022), 1, "and its removal ran OnDrop, once");
+    }
+
+    /// An `OnDrop` that removes another of itself raises an event every round: the rounds stop.
+    #[test]
+    fn item_blocks_that_keep_raising_events_stop() {
+        use byroredux_core::ecs::components::Inventory;
+        let (mut world, holder) = item_world(&[(BLOCK_ON_DROP, statement(0x10a5, &[0, 0]))]);
+        world.get_mut::<Inventory>(holder).unwrap().items[0].count = 20;
+        world.insert(holder, ItemEventBatch(vec![crate::ItemTransfer { item_form_id: ITEM, count: 1, added: false, stolen: false }]));
+        obscript_item_system(&world, 0.016);
+        assert_eq!(stack(&world, holder), 20 - ITEM_EVENT_ROUNDS as u32, "one removal a round");
     }
 
     /// `OnDrop` runs for a removal, `OnEquip` / `OnUnequip` for the equipment batch; a transfer in

@@ -787,7 +787,7 @@ mod sources_ordering_tests {
         ("schedule/late/equipment_appearance.rs", "crate::npc_spawn::loot_appearance::equipment_appearance_system,"),
         ("schedule/late/npc_dialogue.rs", "make_npc_dialogue_selection_system(),"),
         ("schedule/late/extension_dispatch.rs", "extension_setting_write_apply_system"),
-        ("schedule/late/script_cleanup.rs", "byroredux_scripting::obscript_objects::obscript_item_system"),
+        ("schedule/late/script_cleanup.rs", "byroredux_scripting::event_cleanup_system"),
         ("registries.rs", "known_conflict_count()"),
         ("cli.rs", "fn expand_game_profile_args"),
     ];

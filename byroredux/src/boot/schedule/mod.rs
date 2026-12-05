@@ -494,6 +494,23 @@ mod fragment_activation_order_tests {
         }
     }
 
+    /// #7732 — an item script appends to the item and equipment batches while it runs, so every
+    /// reader of them runs after the item system, which itself follows the other Late emitter.
+    #[test]
+    fn item_script_equipment_events_reach_every_reader() {
+        let schedule = BuiltSchedule::new();
+        let items = schedule.position("obscript_item_system");
+        assert!(schedule.position("make_npc_dialogue_selection_system").runs_before(items));
+        for reader in [
+            "papyrus_provider_system",
+            "equipment_appearance_system",
+            "extension_equipment_dispatch_system",
+            "event_cleanup_system",
+        ] {
+            assert!(items.runs_before(schedule.position(reader)), "`{reader}` must read after the item scripts");
+        }
+    }
+
     /// #3952 — the scene→quest→continuation chain is load-bearing and was
     /// unpinned: `activation_flush_is_scheduled_before_every_activate_event_consumer`
     /// above covers only the flush/`quest_advance` half.
