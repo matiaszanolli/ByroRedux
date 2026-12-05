@@ -1232,13 +1232,10 @@ fn decode_mgef_archetype(
     let form_ref = |raw: u32| (raw != 0).then(|| ActorValueRef::Form(remap_fid(raw, remap)));
     match game {
         GameKind::Oblivion if data.len() >= 12 => {
-            const USE_SKILL: u32 = 1 << 19;
-            const USE_ATTRIBUTE: u32 = 1 << 20;
-            const USE_ACTOR_VALUE: u32 = 1 << 24;
-            if out.effect_flags & (USE_SKILL | USE_ATTRIBUTE | USE_ACTOR_VALUE) != 0 {
+            if out.effect_flags & (OBLIVION_MGEF_USE_SKILL | OBLIVION_MGEF_USE_ATTRIBUTE | OBLIVION_MGEF_USE_ACTOR_VALUE) != 0 {
                 out.archetype = Some(MagicArchetype::ValueModifier);
-                if out.effect_flags & USE_ACTOR_VALUE != 0 {
-                    out.primary_actor_value = index_ref(read(8));
+                if out.effect_flags & OBLIVION_MGEF_USE_ACTOR_VALUE != 0 {
+                    out.primary_actor_value = index_ref(read(d::ASSOCIATED_ITEM));
                 }
             }
         }
@@ -1274,6 +1271,13 @@ fn decode_mgef_archetype(
         _ => {}
     }
 }
+
+/// Oblivion `MGEF` flag bits that make an effect a value modifier: Use Skill, Use Attribute, Use Actor Value. The
+/// first two mean the target actor value comes from the effect item (EFIT) instead of the MGEF, which is how
+/// `EsmIndex::effect_actor_value` reads them: one name per bit, so the two readers cannot drift.
+pub(crate) const OBLIVION_MGEF_USE_SKILL: u32 = 1 << 19;
+pub(crate) const OBLIVION_MGEF_USE_ATTRIBUTE: u32 = 1 << 20;
+pub(crate) const OBLIVION_MGEF_USE_ACTOR_VALUE: u32 = 1 << 24;
 
 /// Oblivion `MGEF` flags under which DATA @8 names a form: Summon Weapon, Summon Armor, Summon Creature.
 const OBLIVION_MGEF_ASSOC_ITEM_IS_FORM: u32 = 0b111 << 16;

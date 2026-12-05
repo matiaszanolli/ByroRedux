@@ -46,7 +46,7 @@ mod music;
 pub(crate) use music::parse_named_default_music;
 mod relationship;
 mod magic;
-pub(crate) use magic::oblivion_effect_chain;
+pub(crate) use magic::{oblivion_effect_chain, OBLIVION_MGEF_USE_ATTRIBUTE, OBLIVION_MGEF_USE_SKILL};
 pub mod pack;
 mod quest;
 mod recipe;

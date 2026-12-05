@@ -1279,8 +1279,8 @@ impl EsmIndex {
     /// The value selected by an effect item, in the source game's vocabulary.
     /// TES4 skill/attribute targets live on EFIT; other effects use MGEF.
     pub fn effect_actor_value(&self, effect: &MgefRecord, item: &super::MagicEffectItem) -> Option<super::ActorValueRef> {
-        const TES4_ITEM_ACTOR_VALUE: u32 = (1 << 19) | (1 << 20);
-        if self.game == GameKind::Oblivion && effect.effect_flags & TES4_ITEM_ACTOR_VALUE != 0 {
+        use super::misc::{OBLIVION_MGEF_USE_ATTRIBUTE, OBLIVION_MGEF_USE_SKILL};
+        if self.game == GameKind::Oblivion && effect.effect_flags & (OBLIVION_MGEF_USE_SKILL | OBLIVION_MGEF_USE_ATTRIBUTE) != 0 {
             item.actor_value
         } else {
             effect.primary_actor_value
