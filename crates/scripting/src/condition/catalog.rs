@@ -372,6 +372,20 @@ pub enum ConditionFunction {
     GetVATSBackAreaFree,
     /// The front's [`Self::GetVATSRightAreaFree`]. FO3 / FNV index **521**.
     GetVATSFrontAreaFree,
+    /// `GetVATSRightTargetVisible → f32` (#7725): how far out from the VATS target's right side a camera still
+    /// sees it. FO3 / FNV index **525**; Skyrim and later put other functions on 525-528, so
+    /// [`ConditionFunction::from_index_in`] leaves these `Unknown` there. No source describes it: the reading is
+    /// an engine rule (`docs/engine/vats.md`). Reads [`crate::vats_context::VatsActionContext`], 0 without one.
+    /// Camera paths only.
+    GetVATSRightTargetVisible,
+    /// The left side's [`Self::GetVATSRightTargetVisible`]. FO3 / FNV index **526**.
+    GetVATSLeftTargetVisible,
+    /// The back's [`Self::GetVATSRightTargetVisible`]. FO3 / FNV index **527**.
+    GetVATSBackTargetVisible,
+    /// The front's [`Self::GetVATSRightTargetVisible`]. FO3 / FNV index **528**. Its reference is not remapped:
+    /// Skyrim and later put `IsInCriticalStage` on 528, whose `param_1` is a stage, and the remap is by raw index.
+    /// No side check reads its reference.
+    GetVATSFrontTargetVisible,
     /// `IsInList(form_list) → f32` (#6460): 1.0 when the Run-On actor's base is in `param_1`. FO3 /
     /// FNV index **372**; the ObScript getter's body.
     IsInList,
@@ -646,6 +660,10 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::GetVATSLeftAreaFree, indices: &[519], name: "GetVATSLeftAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSBackAreaFree, indices: &[520], name: "GetVATSBackAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetVATSFrontAreaFree, indices: &[521], name: "GetVATSFrontAreaFree", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSRightTargetVisible, indices: &[525], name: "GetVATSRightTargetVisible", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSLeftTargetVisible, indices: &[526], name: "GetVATSLeftTargetVisible", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSBackTargetVisible, indices: &[527], name: "GetVATSBackTargetVisible", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::GetVATSFrontTargetVisible, indices: &[528], name: "GetVATSFrontTargetVisible", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetLocked, indices: &[5], name: "GetLocked", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetCurrentTime, indices: &[18], name: "GetCurrentTime", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetInSameCell, indices: &[32], name: "GetInSameCell", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
@@ -704,6 +722,10 @@ const ROWS: &[Row] = &[
 /// `IsInDialogueWithPlayer`, 329 `IsFleeing`), so [`ROWS`] cannot hold them:
 /// [`ConditionFunction::from_index_in`] consults this table first when the
 /// loaded game is Oblivion.
+/// FO3 / FNV's VATS area checks (518-521) and visibility checks (525-528), which later games reuse for other
+/// functions (xEdit `wbDefinitionsTES5.pas`, `wbDefinitionsFO4.pas`).
+const VATS_SIDE_INDICES: [u32; 8] = [518, 519, 520, 521, 525, 526, 527, 528];
+
 const OBLIVION_DIALECT: &[(u32, ConditionFunction)] = &[
     (116, ConditionFunction::GetCrimeGold),
     (127, ConditionFunction::CanPayCrimeGold),
@@ -818,9 +840,10 @@ impl ConditionFunction {
     /// area checks are `Unknown` in every other game; otherwise resolves as
     /// `from_index` does.
     pub fn from_index_in(game: Option<GameKind>, index: u32) -> Self {
-        // xEdit: 518-521 are the area checks on FO3 / FNV; TES5 and later have `GetVATSFrontAreaFree`,
-        // `GetLockIsBroken`, `IsPS3`, `IsWin32` there. No camera selection reads them for those games.
-        if (518..=521).contains(&index) && game.is_some_and(|game| game != GameKind::Fallout3NV) {
+        // xEdit: 518-521 and 525-528 are the area and visibility checks on FO3 / FNV; TES5 and later have
+        // `GetVATSFrontAreaFree`, `GetLockIsBroken`, `IsPS3`, `IsWin32` on 518-521 and `GetVATSFrontTargetVisible`
+        // and `IsInCriticalStage` on 525 and 528. No camera selection reads them for those games.
+        if VATS_SIDE_INDICES.contains(&index) && game.is_some_and(|game| game != GameKind::Fallout3NV) {
             return Self::Unknown(index);
         }
         if game == Some(GameKind::Oblivion)
@@ -838,7 +861,7 @@ impl ConditionFunction {
 
     /// Every known (non-[`Unknown`](Self::Unknown)) function — the catalog the
     /// debug console enumerates and resolves names against.
-    pub const CATALOG: [ConditionFunction; 113] = [
+    pub const CATALOG: [ConditionFunction; 117] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -915,6 +938,10 @@ impl ConditionFunction {
         Self::GetVATSLeftAreaFree,
         Self::GetVATSBackAreaFree,
         Self::GetVATSFrontAreaFree,
+        Self::GetVATSRightTargetVisible,
+        Self::GetVATSLeftTargetVisible,
+        Self::GetVATSBackTargetVisible,
+        Self::GetVATSFrontTargetVisible,
         Self::GetLocked,
         Self::GetCurrentTime,
         Self::GetInSameCell,
@@ -1138,6 +1165,10 @@ mod tests {
                 ConditionFunction::GetVATSLeftAreaFree |
                 ConditionFunction::GetVATSBackAreaFree |
                 ConditionFunction::GetVATSFrontAreaFree |
+                ConditionFunction::GetVATSRightTargetVisible |
+                ConditionFunction::GetVATSLeftTargetVisible |
+                ConditionFunction::GetVATSBackTargetVisible |
+                ConditionFunction::GetVATSFrontTargetVisible |
                 ConditionFunction::GetActorValue |
                 ConditionFunction::GetQuestRunning |
                 ConditionFunction::GetGlobalValue |
@@ -1308,8 +1339,8 @@ mod tests {
         // The dialect functions have no index of their own.
         assert_eq!(seen.len(), ConditionFunction::CATALOG.len() + 2 - OBLIVION_DIALECT.len());
 
-        // #7725 - the VATS area checks are FO3 / FNV's numbers.
-        for index in 518..=521 {
+        // #7725 - the VATS area and visibility checks are FO3 / FNV's numbers.
+        for index in VATS_SIDE_INDICES {
             assert_ne!(ConditionFunction::from_index_in(Some(GameKind::Fallout3NV), index), ConditionFunction::Unknown(index));
             for other in [GameKind::Oblivion, GameKind::Skyrim, GameKind::Fallout4, GameKind::Starfield] {
                 assert_eq!(ConditionFunction::from_index_in(Some(other), index), ConditionFunction::Unknown(index));

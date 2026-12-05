@@ -196,30 +196,32 @@ fn a_null_get_distance_reads_the_camera_target_only_in_camera_selection() {
     assert!(!evaluate_condition(&named, &world, &camera), "a named reference that is not loaded stays far");
 }
 
-/// #7725 — the FO3 / FNV area checks (518-521) read their side of the VATS context, 0 without one, and are not
-/// claimed where those numbers name other functions.
+/// #7725 — the FO3 / FNV area checks (518-521) and visibility checks (525-528) read their side of the VATS
+/// context, 0 without one, and are not claimed where those numbers name other functions.
 #[test]
 fn vats_area_checks_read_their_side_of_the_context() {
-    use crate::vats_context::{VatsActionContext, VatsAreaFree};
+    use crate::vats_context::{VatsActionContext, VatsSides};
     use byroredux_plugin::esm::reader::GameKind::{Fallout3NV, Skyrim};
 
     let mut world = World::new();
     world.insert_resource(crate::ScriptGame(Fallout3NV));
     let subject = world.spawn();
     let room = |index: u32, value: f32| cond(index, ComparisonOp::Eq, value, false);
-    for index in 518..=521 {
+    for index in (518..=521).chain(525..=528) {
         assert!(evaluate_condition(&room(index, 0.0), &world, &ctx(subject)), "{index} outside playback");
     }
     world.insert_resource(VatsActionContext {
-        area_free: VatsAreaFree { right: 1.0, left: 2.0, back: 3.0, front: 4.0 },
+        area_free: VatsSides { right: 1.0, left: 2.0, back: 3.0, front: 4.0 },
+        target_visible: VatsSides { right: 5.0, left: 6.0, back: 7.0, front: 8.0 },
         ..Default::default()
     });
-    for (index, value) in [(518, 1.0), (519, 2.0), (520, 3.0), (521, 4.0)] {
+    for (index, value) in [(518, 1.0), (519, 2.0), (520, 3.0), (521, 4.0), (525, 5.0), (526, 6.0), (527, 7.0), (528, 8.0)] {
         assert!(is_modeled(&world, &room(index, value)), "{index}");
         assert!(evaluate_condition(&room(index, value), &world, &ctx(subject)), "{index}");
     }
     world.insert_resource(crate::ScriptGame(Skyrim));
     assert!(!is_modeled(&world, &room(518, 1.0)));
+    assert!(!is_modeled(&world, &room(525, 5.0)));
 }
 
 /// #5990 — an index another game reuses for a different function must not run

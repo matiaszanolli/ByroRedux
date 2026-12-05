@@ -244,7 +244,7 @@ pub(crate) fn movable_object_blocks_fire(world: &World, shooter: EntityId, targe
 /// ragdolled actor is many dynamic bodies, none of them on the actor entity, so a lookup of the actor's
 /// own handle alone let a knocked-down target block its own shot (#7013). The owner column is read and
 /// dropped before the per-collider handle lookups, so no two component guards are held together.
-fn actor_owned_bodies(world: &World, actors: &[EntityId]) -> Vec<byroredux_physics::RigidBodyHandle> {
+pub(crate) fn actor_owned_bodies(world: &World, actors: &[EntityId]) -> Vec<byroredux_physics::RigidBodyHandle> {
     let mut colliders: Vec<EntityId> = actors.to_vec();
     if let Some(owners) = world.query::<byroredux_physics::ActorColliderOwner>() {
         colliders.extend(owners.iter().filter(|(_, owner)| actors.contains(&owner.0)).map(|(collider, _)| collider));

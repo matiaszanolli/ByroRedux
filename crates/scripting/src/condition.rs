@@ -22,7 +22,7 @@
 //! ## Function catalog status
 //!
 //! Bethesda ships ~300 condition functions across the four-game
-//! lineage. This catalog ships **113 functions** at their canonical CTDA
+//! lineage. This catalog ships **117 functions** at their canonical CTDA
 //! function indices, verified against TES5Edit `wbDefinitions*.pas`
 //! (the same value `parse_ctda` reads from CTDA bytes 8–11; FO3 == FNV
 //! for every shared function):
@@ -105,6 +105,10 @@
 //! | 519   | GetVATSLeftAreaFree    | the VATS target's free room (FO3/FNV, camera paths), 0 outside playback |
 //! | 520   | GetVATSBackAreaFree    | the VATS target's free room (FO3/FNV, camera paths), 0 outside playback |
 //! | 521   | GetVATSFrontAreaFree   | the VATS target's free room (FO3/FNV, camera paths), 0 outside playback |
+//! | 525   | GetVATSRightTargetVisible | how far the VATS target stays in view (FO3/FNV, camera paths), 0 outside playback |
+//! | 526   | GetVATSLeftTargetVisible | how far the VATS target stays in view (FO3/FNV, camera paths), 0 outside playback |
+//! | 527   | GetVATSBackTargetVisible | how far the VATS target stays in view (FO3/FNV, camera paths), 0 outside playback |
+//! | 528   | GetVATSFrontTargetVisible | how far the VATS target stays in view (FO3/FNV, camera paths), 0 outside playback |
 //! | 5     | GetLocked              | the ObScript getter (Oblivion, FO3/FNV) |
 //! | 18    | GetCurrentTime         | the ObScript getter (Oblivion, FO3/FNV) |
 //! | 32    | GetInSameCell          | the ObScript getter (Oblivion, FO3/FNV) |

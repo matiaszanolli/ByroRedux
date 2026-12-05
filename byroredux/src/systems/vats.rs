@@ -380,6 +380,7 @@ use byroredux_core::ecs::components::{
 use byroredux_core::math::Vec3;
 use byroredux_plugin::esm::records::{BptdPart, DEFAULT_BODY_PART_DATA, ItemKind};
 use byroredux_physics::RigidBodyHandle;
+use byroredux_scripting::vats_context::VatsSides;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -1130,6 +1131,7 @@ fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit:
         (Some(from), Some(to)) => from.distance(to),
         _ => 0.0,
     };
+    let (area_free, target_visible) = room_around(world, player, attack.entity);
     byroredux_scripting::vats_context::VatsActionContext {
         weapon,
         weapon_anim_type,
@@ -1138,19 +1140,26 @@ fn action_context(world: &World, player: EntityId, attack: &VatsTargetPart, hit:
         targeted_part: (attack.limb_actor_value != u8::MAX).then_some(u32::from(attack.limb_actor_value)),
         action: vats_action_for_anim_type(weapon_anim_type),
         success: hit,
-        area_free: area_free(world, player, attack.entity),
+        area_free,
+        target_visible,
         ..Default::default()
     }
 }
 
-/// How far a free ray is followed before the side counts as open. Far beyond what any FO3 / FNV camera path asks
-/// for (250 units at most).
+/// How far a side ray is followed before the side counts as open. Far beyond what any FO3 / FNV camera path asks
+/// for (250 units of free room, 320 of visibility, at most).
 const AREA_FREE_RANGE: f32 = 4096.0;
 
-/// The free room around the target for the camera-path area checks (#7725): the distance from its centre out
-/// through each side to the first solid world geometry, actors not counting. Engine choice: one level ray per side
-/// stands in for the camera's travel, which no source consulted describes. All 0 without a physics world.
-fn area_free(world: &World, player: EntityId, target: EntityId) -> byroredux_scripting::vats_context::VatsAreaFree {
+/// The room around the target for the camera-path side checks (#7725), one level ray from its centre out
+/// through each side of the way it faces. Engine choices: no source consulted describes how the original measures
+/// either reading. All 0 without a physics world.
+///
+/// - `area_free` (518-521): the distance to the first solid world geometry, actors and loose objects not counting;
+///   the ray stands in for the camera's travel.
+/// - `target_visible` (525-528): the distance to the first thing of any kind, actors and loose objects included,
+///   the target's and the player's own bodies excepted. A camera that far out on that side has a clear line to
+///   the target's centre, since that line is the same ray.
+fn room_around(world: &World, player: EntityId, target: EntityId) -> (VatsSides, VatsSides) {
     use super::vats_view::{actor_point, CENTER_BONE};
     let rotation = world.get::<GlobalTransform>(target).map(|transform| transform.rotation);
     let (Some(origin), Some(rotation)) = (actor_point(world, target, CENTER_BONE), rotation) else {
@@ -1162,18 +1171,20 @@ fn area_free(world: &World, player: EntityId, target: EntityId) -> byroredux_scr
     };
     // The player capsule is a kinematic body the solid probe does not mask by itself.
     let body = world.get::<byroredux_physics::RapierHandles>(player).map(|handles| handles.body);
+    let own_bodies = super::faction_hostility::actor_owned_bodies(world, &[player, target]);
     let Some(physics) = world.try_resource::<byroredux_physics::PhysicsWorld>() else {
         return Default::default();
     };
-    let free = |direction: Vec3| {
-        physics.solid_ray_distance(origin, direction, AREA_FREE_RANGE, body).unwrap_or(AREA_FREE_RANGE)
+    let sides = |reading: &dyn Fn(Vec3) -> Option<f32>| {
+        let read = |direction| reading(direction).unwrap_or(AREA_FREE_RANGE);
+        VatsSides { front: read(front), left: read(-right), back: read(-front), right: read(right) }
     };
-    byroredux_scripting::vats_context::VatsAreaFree {
-        front: free(front),
-        left: free(-right),
-        back: free(-front),
-        right: free(right),
-    }
+    let area_free = sides(&|direction| physics.solid_ray_distance(origin, direction, AREA_FREE_RANGE, body));
+    let not_own = |hit: byroredux_physics::RigidBodyHandle| !own_bodies.contains(&hit);
+    let target_visible = sides(&|direction| {
+        physics.cast_ray_corridor_where(origin, direction, AREA_FREE_RANGE, 0.0, &not_own).map(|hit| hit.distance)
+    });
+    (area_free, target_visible)
 }
 
 /// The camera an attack plays under (VATS-PLAY-004): the first, deepest `CPTH` whose conditions hold against the
@@ -1981,10 +1992,11 @@ mod scan_tests {
     }
 
     /// #7725 - the camera-path area checks read the room around the target: one ray out from each side of the way it
-    /// faces, to the first solid geometry. A path's `GetDistance` with no reference reads the distance to the target.
+    /// faces, to the first solid geometry. The visibility checks read the same rays, stopped by a loose object too.
+    /// A path's `GetDistance` with no reference reads the distance to the target.
     #[test]
     fn camera_paths_read_the_room_around_the_target_and_the_distance_to_it() {
-        use byroredux_core::ecs::components::{CollisionShape, RigidBodyData};
+        use byroredux_core::ecs::components::{CollisionShape, MotionType, RigidBodyData};
         use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
         let (mut world, npc) = scan_world();
         install_camera_paths(&mut world);
@@ -1992,12 +2004,19 @@ mod scan_tests {
         world.register::<byroredux_physics::RapierHandles>();
         // The target stands at (0, 0, -512) facing -Z: a wall ahead, one to its right, one behind, none left.
         let target = Vec3::new(0.0, 0.0, -512.0);
-        for offset in [Vec3::new(0.0, 0.0, -100.0), Vec3::new(60.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 200.0)] {
+        // A loose crate stands 80 to its left: it hides the target but does not stop the camera.
+        let crate_body = RigidBodyData { motion_type: MotionType::Dynamic, mass: 10.0, ..RigidBodyData::static_body() };
+        for (offset, body) in [
+            (Vec3::new(0.0, 0.0, -100.0), RigidBodyData::static_body()),
+            (Vec3::new(60.0, 0.0, 0.0), RigidBodyData::static_body()),
+            (Vec3::new(0.0, 0.0, 200.0), RigidBodyData::static_body()),
+            (Vec3::new(-80.0, 0.0, 0.0), crate_body),
+        ] {
             let wall = world.spawn();
             world.insert(wall, Transform::new(target + offset, Default::default(), 1.0));
             world.insert(wall, GlobalTransform::new(target + offset, Default::default(), 1.0));
             world.insert(wall, CollisionShape::Cuboid { half_extents: Vec3::splat(5.0) });
-            world.insert(wall, RigidBodyData::static_body());
+            world.insert(wall, body);
         }
         byroredux_physics::physics_sync_system(&world, 0.0);
         world.resource_mut::<byroredux_physics::PhysicsWorld>().update_query_pipeline();
@@ -2012,6 +2031,12 @@ mod scan_tests {
             assert!((got - wanted).abs() < 0.5, "{side}: {got}");
         }
         assert_eq!(free.left, AREA_FREE_RANGE);
+        let visible = context.target_visible;
+        for (side, got, wanted) in
+            [("front", visible.front, 95.0), ("right", visible.right, 55.0), ("back", visible.back, 195.0), ("left", visible.left, 75.0)]
+        {
+            assert!((got - wanted).abs() < 0.5, "visible {side}: {got}");
+        }
         world.insert_resource(context);
 
         let test = |function_index, comparator, value| Condition {
@@ -2032,7 +2057,10 @@ mod scan_tests {
         assert_eq!(picked(&mut world, vec![test(1, ComparisonOp::Le, 600.0)]), Some(0x601));
         assert_eq!(picked(&mut world, vec![test(1, ComparisonOp::Ge, 600.0)]), Some(0x602));
         // GetVATS{Right 518, Left 519, Back 520, Front 521}AreaFree.
-        for (function, room) in [(518, 55.0), (519, AREA_FREE_RANGE), (520, 195.0), (521, 95.0)] {
+        // GetVATS{Right 525, Left 526, Back 527, Front 528}TargetVisible.
+        for (function, room) in
+            [(518, 55.0), (519, AREA_FREE_RANGE), (520, 195.0), (521, 95.0), (525, 55.0), (526, 75.0), (527, 195.0), (528, 95.0)]
+        {
             assert_eq!(picked(&mut world, vec![test(function, ComparisonOp::Ge, room - 1.0)]), Some(0x601), "{function}");
             assert_eq!(picked(&mut world, vec![test(function, ComparisonOp::Ge, room + 1.0)]), Some(0x602), "{function}");
         }

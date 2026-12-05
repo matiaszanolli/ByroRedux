@@ -592,6 +592,8 @@ pub fn param1_is_form_id(function_index: u32) -> bool {
         | 161 // GetIsCurrentPackage — PACK FormID, every game (#6558)
         | 214 // HasMagicEffect — MGEF FormID, every game (#6558)
         | 518..=521 // GetVATS{Right,Left,Back,Front}AreaFree — a reference FormID, FO3/FNV (#7725)
+        | 525..=527 // GetVATS{Right,Left,Back}TargetVisible — a reference FormID, FO3/FNV (#7725); 528 is left out:
+                    // Skyrim / FO4 put IsInCriticalStage there, whose param_1 is a stage, not a form
         | 409 // IsKiller — actor FormID, FO3/FNV; Skyrim/FO4's IsKillerObject — FLST FormID (#6558)
         | 136 // GetIsReference — reference FormID, every game (#6545)
         | 278 // IsOwner — faction / NPC FormID, every game (#6545)

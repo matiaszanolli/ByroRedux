@@ -353,7 +353,7 @@ mod tests {
     fn a_fatal_hit_reaches_the_is_fatal_paths_in_the_shipped_trees() {
         use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
         use byroredux_plugin::esm::test_paths;
-        use byroredux_scripting::vats_context::{query, VatsActionContext, VatsAreaFree};
+        use byroredux_scripting::vats_context::{query, VatsActionContext, VatsSides};
         use byroredux_scripting::{evaluate_condition_list, ConditionContext};
 
         const ROLLS: usize = 1000;
@@ -365,9 +365,9 @@ mod tests {
                     (ComparisonOp::Eq | ComparisonOp::Ge, ConditionValue::Literal(value)) if *value == 1.0
                 )
         };
-        let open = VatsAreaFree { front: 4096.0, left: 4096.0, back: 4096.0, right: 4096.0 };
+        let open = VatsSides { front: 4096.0, left: 4096.0, back: 4096.0, right: 4096.0 };
         // The Prospector Saloon's room around the patron of the live check.
-        let cramped = VatsAreaFree { front: 1076.0, left: 236.0, back: 309.0, right: 24.0 };
+        let cramped = VatsSides { front: 1076.0, left: 236.0, back: 309.0, right: 24.0 };
         for esm in [test_paths::fnv_data_dir().join("FalloutNV.esm"), test_paths::fo3_data_dir().join("Fallout3.esm")] {
             let Ok(bytes) = std::fs::read(&esm) else {
                 test_paths::require_or_skip(&esm.display().to_string());
@@ -386,6 +386,8 @@ mod tests {
                         success: true,
                         fatal,
                         area_free,
+                        // Nothing but fixed geometry around the target: it is in view as far as the room goes.
+                        target_visible: area_free,
                         ..Default::default()
                     });
                     let player = world.spawn();
