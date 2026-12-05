@@ -32,7 +32,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 fail() {
-    echo "smoke[cell-skinned]: FAIL -- $*" >&2
+    echo "smoke[cell-skinned-statics]: FAIL -- $*" >&2
     echo "artifacts: $LOG_DIR" >&2
     exit 1
 }
@@ -40,9 +40,11 @@ fail() {
 if ss -ltn "sport = :$PORT" | grep -q LISTEN; then
     fail "port $PORT already occupied; refusing to attach to another session"
 fi
-if [[ ! -x "$BIN" || ! -x "$DBG" ]]; then
+# Called from boot, so a runner without game data skips instead of building.
+ensure_binaries() {
+    [[ -x "$BIN" && -x "$DBG" ]] && return 0
     cargo build --release --offline --quiet -p byroredux -p byro-dbg || fail "release build failed"
-fi
+}
 
 debug_command() {
     timeout "$TIMEOUT" env BYRO_DEBUG_PORT="$PORT" "$DBG" >"$2" 2>&1 <<EOF
@@ -55,6 +57,7 @@ EOF
 boot() {
     local name="$1"
     shift
+    ensure_binaries
     env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
         BYROREDUX_SETTINGS_PATH="$LOG_DIR/$name.settings.toml" \
         RUST_LOG="${RUST_LOG:-warn}" \
@@ -90,14 +93,14 @@ check() {
     (( bound > 0 )) || fail "$name: no bound cell placement"
     [[ "$fallbacks" == 0 ]] || fail "$name: $fallbacks rigid fallbacks, the census predicts none"
     grep -q 'coverage: full' "$log" || fail "$name: not every skin refit ($(grep -i coverage "$log" | tail -1))"
-    grep -E 'slots_active|cell_bound|cell_rigid|coverage:' "$log" | sed "s/^/smoke[cell-skinned] $name:/"
+    grep -E 'slots_active|cell_bound|cell_rigid|coverage:' "$log" | sed "s/^/smoke[cell-skinned-statics] $name:/"
     debug_command "screenshot cell-skin-$name.png" "$LOG_DIR/$name.shot" || true
 }
 
 ran=0
 selected="${1:-all}"
 wanted() { [[ "$selected" == all || "$selected" == "$1" ]]; }
-have() { local f; for f in "$@"; do [[ -f "$f" ]] || { echo "smoke[cell-skinned]: SKIP -- missing $f"; return 1; }; done; }
+have() { local f; for f in "$@"; do [[ -f "$f" ]] || { echo "smoke[cell-skinned-statics]: SKIP -- missing $f"; return 1; }; done; }
 
 STEAM="${BYRO_STEAM_COMMON:-/mnt/data/SteamLibrary/steamapps/common}"
 FNV="${BYROREDUX_FNV_DATA:-$STEAM/Fallout New Vegas/Data}"
@@ -121,11 +124,11 @@ if wanted fnv && have "$FNV/FalloutNV.esm"; then
     coverage fnv "$LOG_DIR/fnv.after"
     after="$(bound_count "$LOG_DIR/fnv.after")"
     slots_after="$(slots_active "$LOG_DIR/fnv.after")"
-    echo "smoke[cell-skinned] fnv: after streaming out, bound $before -> $after, slots $slots_before -> $slots_after"
+    echo "smoke[cell-skinned-statics] fnv: after streaming out, bound $before -> $after, slots $slots_before -> $slots_after"
     (( after < before )) || fail "fnv: bound placements did not fall after the cell streamed out"
     debug_command "inspect($node)" "$LOG_DIR/fnv.node" || fail "fnv: inspect failed"
     grep -q 'no registered components' "$LOG_DIR/fnv.node" || fail "fnv: node entity $node outlived its cell"
-    echo "smoke[cell-skinned] fnv: node entity $node despawned with its cell"
+    echo "smoke[cell-skinned-statics] fnv: node entity $node despawned with its cell"
     stop_engine
     ran=$((ran + 1))
 fi
@@ -154,5 +157,5 @@ if wanted fo3 && have "$FO3/Fallout3.esm" "$FO3/Zeta.esm"; then
     ran=$((ran + 1))
 fi
 
-(( ran > 0 )) || { echo "smoke[cell-skinned]: SKIP -- no game data"; exit 77; }
-echo "smoke[cell-skinned]: PASS ($ran games); artifacts: $LOG_DIR"
+(( ran > 0 )) || { echo "smoke[cell-skinned-statics]: SKIP -- no game data"; exit 77; }
+echo "smoke[cell-skinned-statics]: PASS ($ran games); artifacts: $LOG_DIR"

@@ -77,7 +77,8 @@ fn sweep(scene: &byroredux_nif::scene::NifScene, flat: &[ImportedMesh], collisio
                 let Some(skin) = &mesh.skin else { continue };
                 let entity = world.spawn();
                 assert!(crate::scene::attach_nif_skin_binding(&mut world, entity, mesh, None, &map));
-                let binding = world.get::<SkinnedMesh>(entity).expect("attached");
+                // Cloned: released before `GlobalTransform` is taken (lock order).
+                let binding = (*world.get::<SkinnedMesh>(entity).expect("attached")).clone();
                 assert!(binding.bones.iter().all(Option::is_some), "a bound model leaves no bone unresolved");
                 let mut palette = Vec::new();
                 binding.compute_palette_into(&mut palette, |e| world.get::<GlobalTransform>(e).map(|g| g.to_matrix()));

@@ -83,7 +83,9 @@ fn a_bound_placement_draws_at_rest_where_the_rigid_spawn_does() {
     assert_eq!(map.get("PropRoot"), Some(&root), "the root node is the placement root");
     let entity = world.spawn();
     assert!(crate::scene::attach_nif_skin_binding(&mut world, entity, &meshes[0], None, &map));
-    let binding = world.get::<SkinnedMesh>(entity).expect("CSS-BIND-002");
+    // Cloned so the read lock is released before `GlobalTransform` is taken: the palette
+    // build acquires the two in the other order.
+    let binding = (*world.get::<SkinnedMesh>(entity).expect("CSS-BIND-002")).clone();
     assert_eq!(binding.bones, vec![Some(bone)]);
     assert_eq!(binding.skeleton_root, Some(root));
 

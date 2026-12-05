@@ -496,7 +496,7 @@ glTF anchors below are the [glTF 2.0 specification](https://registry.khronos.org
   skinned, one static and one animated bundle.
 - **AEX-RT-008.** Re-import MUST convert skin joints back to bone names and
   resolve them the way the engine resolves NIF bones, by name against the
-  placement's node map ([NIFAL § Skinning](../engine/nifal.md#skinning--half-stale-re-verified-2026-09-10-loose-nif-path-only-plus-a-starfield-bone-name-sub-slice)).
+  placement's node map ([NIFAL § Skinning](../engine/nifal.md#skinning--both-load-paths-bind-2026-12-05-plus-a-starfield-bone-name-sub-slice)).
 
 ### 5.10 Plugin binding (`AEX-PLG`)
 
