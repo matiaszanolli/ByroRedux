@@ -18,7 +18,9 @@
 use std::collections::BTreeMap;
 
 use byroredux_bsa::{Ba2Archive, BsaArchive};
-use byroredux_pex::{decompile::decompile_script, parse, OpCode, ScriptType, MAX_OPCODE};
+use byroredux_pex::{
+    decompile::decompile_script, parse, CallScope, CallTarget, OpCode, ScriptType, MAX_OPCODE,
+};
 
 /// Minimal archive abstraction over the two container formats — both
 /// expose `list_files` + `extract`.
@@ -59,6 +61,10 @@ struct Stats {
     failures: Vec<(String, String)>,
     max_instr_fn: (String, usize),
     objects_with_no_object: usize,
+    // The call-site scan must reach the end of every vanilla script: a stop at
+    // its copy budget means the budget is too small for real content.
+    max_call_copy: (String, usize),
+    call_scan_stopped: usize,
     // Decompiler pass (parse → CFG → lift → reconstruct → lower to AST).
     decompiled_ok: usize,
     decompiled_err: usize,
@@ -119,6 +125,34 @@ fn type_name(t: ScriptType) -> &'static str {
         ScriptType::Fallout4 => "Fallout4",
         ScriptType::Fallout76 => "Fallout76",
         ScriptType::Starfield => "Starfield",
+    }
+}
+
+/// Run the call-site scan and measure the string bytes its records hold.
+fn tally_call_sites(pex: &byroredux_pex::Pex, name: &str, stats: &mut Stats) {
+    let scan = pex.call_sites();
+    if scan.diagnostics.iter().any(|d| d.message.contains("copy budget")) {
+        stats.call_scan_stopped += 1;
+        eprintln!("!! {name}: call-site scan stopped at its copy budget");
+    }
+    let copied: usize = scan
+        .calls
+        .iter()
+        .map(|call| {
+            let scope = match &call.scope {
+                CallScope::StateFunction { state, function } => state.len() + function.len(),
+                CallScope::PropertyGetter { property } | CallScope::PropertySetter { property } => property.len(),
+            };
+            let target = match &call.target {
+                CallTarget::StaticType(t) | CallTarget::ParentType(t) => t.len(),
+                CallTarget::Receiver(r) => r.as_ref().map_or(0, String::len),
+            };
+            let receiver_type = call.receiver_type.as_ref().map_or(0, String::len);
+            call.source_file.len() + call.object.len() + scope + target + call.function.len() + receiver_type
+        })
+        .sum();
+    if copied > stats.max_call_copy.1 {
+        stats.max_call_copy = (name.to_owned(), copied);
     }
 }
 
@@ -184,6 +218,7 @@ fn main() {
                 Ok(pex) => {
                     stats.ok += 1;
                     tally(&pex, &f, &mut stats);
+                    tally_call_sites(&pex, &f, &mut stats);
                     // Decompile too — catch panics so one bad script can't
                     // abort the whole corpus sweep.
                     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -249,6 +284,10 @@ fn main() {
         "largest function: {} ({} instructions)",
         stats.max_instr_fn.0, stats.max_instr_fn.1
     );
+    println!(
+        "call-site scan: {} stopped at the copy budget; most copied {} bytes ({})",
+        stats.call_scan_stopped, stats.max_call_copy.1, stats.max_call_copy.0
+    );
     if stats.objects_with_no_object > 0 {
         println!("files with zero objects: {}", stats.objects_with_no_object);
     }
@@ -302,11 +341,11 @@ fn main() {
         }
     }
 
-    // Non-zero exit on any parse failure, decompile error, decompile panic or
-    // shape mismatch so this is usable as a gate for the "100% decompile,
+    // Non-zero exit on any parse failure, decompile error, decompile panic,
+    // shape mismatch or call-site scan stopped at its budget so this is usable as a gate for the "100% decompile,
     // zero shape mismatches" claim (#5883) — not just for the parse rate.
     let regressions = stats.decompiled_err + stats.decompiled_panic + stats.decompiled_shape_mismatch;
-    if stats.failed > 0 || regressions > 0 {
+    if stats.failed > 0 || regressions > 0 || stats.call_scan_stopped > 0 {
         if regressions > 0 {
             eprintln!(
                 "FAIL: {} decompile error(s), {} panic(s), {} shape mismatch(es)",

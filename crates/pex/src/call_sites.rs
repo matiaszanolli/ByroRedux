@@ -76,6 +76,15 @@ impl Pex {
             exhausted: false,
         };
         for object in &self.objects {
+            let owner = ScannedObject {
+                object,
+                variables: type_index(
+                    object
+                        .variables
+                        .iter()
+                        .map(|variable| (variable.name.as_str(), variable.type_name.as_str())),
+                ),
+            };
             for property in &object.properties {
                 if let Some(function) = &property.read_function {
                     let scope = CallScope::PropertyGetter {
@@ -83,7 +92,7 @@ impl Pex {
                     };
                     scan_function(
                         self,
-                        object,
+                        &owner,
                         function,
                         scope,
                         &debug_lines,
@@ -97,7 +106,7 @@ impl Pex {
                     };
                     scan_function(
                         self,
-                        object,
+                        &owner,
                         function,
                         scope,
                         &debug_lines,
@@ -114,7 +123,7 @@ impl Pex {
                     };
                     scan_function(
                         self,
-                        object,
+                        &owner,
                         function,
                         scope,
                         &debug_lines,
@@ -137,7 +146,9 @@ impl Pex {
 /// 65 535-byte `source_file_name` and 20 000 calls asked for 3.8 GB here from
 /// a 366 KB file. Every record is charged against one budget sized from the
 /// file's own string table; the scan stops at the first record that would
-/// exceed it and reports that it did.
+/// exceed it and reports that it did. Each copied string is charged, the
+/// receiver's declared type included (#7729): the declaration names it, not
+/// the call, so nothing else in the record grows with it.
 struct ScanBudget {
     remaining: usize,
     exhausted: bool,
@@ -174,36 +185,50 @@ fn target_bytes(target: &CallTarget) -> usize {
     }
 }
 
-/// The declared type of a call's receiver (see [`CallSite::receiver_type`]).
-fn receiver_type(object: &crate::Object, function: &Function, target: &CallTarget) -> Option<String> {
+/// One object under scan, with its variables indexed.
+struct ScannedObject<'a> {
+    object: &'a crate::Object,
+    variables: TypeIndex<'a>,
+}
+
+/// Declared types by lower-cased variable name. Built once per object and once
+/// per function, so that no call searches the declarations: both counts are
+/// attacker-controlled, the shape of #3938.
+type TypeIndex<'a> = HashMap<String, &'a str>;
+
+/// `or_insert`: the first declaration of a name wins.
+fn type_index<'a>(declared: impl Iterator<Item = (&'a str, &'a str)>) -> TypeIndex<'a> {
+    let mut index = HashMap::new();
+    for (name, type_name) in declared {
+        index.entry(name.to_ascii_lowercase()).or_insert(type_name);
+    }
+    index
+}
+
+/// The declared type of a call's receiver (see [`CallSite::receiver_type`]), borrowed so that the caller can charge
+/// it before copying it. `locals` holds the function's parameters and locals, which shadow the object's variables.
+fn receiver_type<'a>(
+    owner: &ScannedObject<'a>,
+    locals: &TypeIndex<'a>,
+    target: &'a CallTarget,
+) -> Option<&'a str> {
     match target {
-        CallTarget::StaticType(provider) => Some(provider.clone()),
-        CallTarget::ParentType(parent) => Some(parent.clone()),
+        CallTarget::StaticType(provider) => Some(provider),
+        CallTarget::ParentType(parent) => Some(parent),
         CallTarget::Receiver(None) => None,
         CallTarget::Receiver(Some(variable)) => {
             if variable.eq_ignore_ascii_case("self") {
-                return Some(object.name.clone());
+                return Some(&owner.object.name);
             }
-            function
-                .params
-                .iter()
-                .chain(&function.locals)
-                .find(|declared| declared.name.eq_ignore_ascii_case(variable))
-                .map(|declared| declared.type_name.clone())
-                .or_else(|| {
-                    object
-                        .variables
-                        .iter()
-                        .find(|declared| declared.name.eq_ignore_ascii_case(variable))
-                        .map(|declared| declared.type_name.clone())
-                })
+            let name = variable.to_ascii_lowercase();
+            locals.get(&name).or_else(|| owner.variables.get(&name)).copied()
         }
     }
 }
 
 fn scan_function(
     pex: &Pex,
-    object: &crate::Object,
+    owner: &ScannedObject<'_>,
     function: &Function,
     scope: CallScope,
     debug_lines: &DebugLineIndex<'_>,
@@ -213,7 +238,15 @@ fn scan_function(
     if budget.exhausted {
         return;
     }
+    let object = owner.object;
     let line_numbers = lookup_debug_lines(debug_lines, &object.name, &scope);
+    let locals = type_index(
+        function
+            .params
+            .iter()
+            .chain(&function.locals)
+            .map(|variable| (variable.name.as_str(), variable.type_name.as_str())),
+    );
     for (instruction_index, instruction) in function.instructions.iter().enumerate() {
         if !matches!(
             instruction.op,
@@ -223,11 +256,17 @@ fn scan_function(
         }
         let source_line = line_numbers.and_then(|lines| lines.get(instruction_index).copied());
         let decoded = decode_call(instruction, &object.parent_class_name);
+        let declared_type = match &decoded {
+            Ok((target, _)) => receiver_type(owner, &locals, target),
+            Err(_) => None,
+        };
         let record_bytes = pex.header.source_file_name.len()
             + object.name.len()
             + scope_bytes(&scope)
             + match &decoded {
-                Ok((target, called_function)) => target_bytes(target) + called_function.len(),
+                Ok((target, called_function)) => {
+                    target_bytes(target) + called_function.len() + declared_type.map_or(0, str::len)
+                }
                 Err(message) => message.len(),
             };
         if !budget.charge(record_bytes) {
@@ -243,6 +282,7 @@ fn scan_function(
             });
             return;
         }
+        let receiver_type = declared_type.map(str::to_owned);
         match decoded {
             Ok((target, called_function)) => scan.calls.push(CallSite {
                 source_file: pex.header.source_file_name.clone(),
@@ -250,7 +290,7 @@ fn scan_function(
                 scope: scope.clone(),
                 instruction_index,
                 source_line,
-                receiver_type: receiver_type(object, function, &target),
+                receiver_type,
                 target,
                 function: called_function.to_owned(),
                 argument_count: instruction.var_args.len(),
@@ -521,6 +561,64 @@ mod tests {
         assert!(scan.diagnostics[0].message.contains("copy budget"));
     }
 
+    /// Regression for #7729. The receiver's declared type is copied into every
+    /// record but the declaration names it, not the call, so it was the one
+    /// string the budget never saw: here the charged strings came to a few
+    /// bytes a call while each copy of the type was 65 535.
+    #[test]
+    fn receiver_type_copies_are_bounded_by_the_string_budget() {
+        const CALLS: usize = 400;
+        let long = || "T".repeat(65_535);
+        // A local's type and an object variable's: the two places a method
+        // call's receiver is declared.
+        for (locals, variables) in [
+            (vec![TypedName { name: "v".to_owned(), type_name: long() }], Vec::new()),
+            (Vec::new(), vec![Variable { name: "v".to_owned(), type_name: long(), ..Default::default() }]),
+        ] {
+            let pex = Pex {
+                script_type: ScriptType::Skyrim,
+                header: Header::default(),
+                string_table: Vec::new(),
+                debug_info: DebugInfo::default(),
+                user_flags: Vec::new(),
+                objects: vec![Object {
+                    name: "H".to_owned(),
+                    variables,
+                    states: vec![State {
+                        functions: vec![Function {
+                            name: "F".to_owned(),
+                            locals,
+                            instructions: (0..CALLS)
+                                .map(|_| call(OpCode::CallMethod, &["G", "v", "::nonevar"], 0))
+                                .collect(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+            };
+
+            let scan = pex.call_sites();
+            let copied: usize = scan
+                .calls
+                .iter()
+                .filter_map(|site| site.receiver_type.as_ref().map(String::len))
+                .sum();
+            assert!(
+                (1..CALLS).contains(&scan.calls.len()),
+                "kept {} of {CALLS} calls",
+                scan.calls.len()
+            );
+            assert!(
+                copied <= crate::string_byte_budget(0),
+                "copied {copied} receiver-type bytes, past the budget"
+            );
+            assert_eq!(scan.diagnostics.len(), 1, "the truncation must be reported");
+            assert!(scan.diagnostics[0].message.contains("copy budget"));
+        }
+    }
+
     #[test]
     fn scans_static_method_parent_and_property_calls_with_lines() {
         let getter = Function {
@@ -636,7 +734,11 @@ mod tests {
             objects: vec![Object {
                 name: "TypedQuest".to_owned(),
                 parent_class_name: "Quest".to_owned(),
-                variables: vec![Variable { name: "::Target_var".to_owned(), type_name: "Actor".to_owned(), ..Default::default() }],
+                variables: vec![
+                    Variable { name: "::Target_var".to_owned(), type_name: "Actor".to_owned(), ..Default::default() },
+                    // Shadowed by the parameter of the same name, whatever its case.
+                    Variable { name: "AKACTOR".to_owned(), type_name: "Weapon".to_owned(), ..Default::default() },
+                ],
                 states: vec![State { functions: vec![event], ..Default::default() }],
                 ..Default::default()
             }],
