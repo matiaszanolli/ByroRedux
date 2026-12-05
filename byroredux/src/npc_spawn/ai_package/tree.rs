@@ -29,8 +29,6 @@ use byroredux_plugin::esm::records::misc::pack::ForceGreetLine;
 use byroredux_plugin::esm::records::{PackDataTargetKind, PackProcedure};
 use byroredux_scripting::package::procedure_inputs;
 
-/// The player reference, as a package target names it.
-const PLAYER_REFERENCE: u32 = 0x0000_0014;
 
 /// Why a leaf installs nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,7 +260,7 @@ fn leaf_behavior(
         // the player).
         "ForceGreet" => {
             let addresses_player = target_input(&inputs).is_none_or(|target| {
-                matches!(target.target, PackDataTargetKind::SpecificReference(PLAYER_REFERENCE))
+                matches!(target.target, PackDataTargetKind::SpecificReference(byroredux_scripting::PLAYER_REFERENCE))
             });
             if !addresses_player
                 || !package_conditions_fully_modeled(&package.conditions, world)

@@ -80,7 +80,7 @@ fn package_conditions_fully_modeled(
 fn dialogue_installs_ambient(package: &PackRecord, world: &World) -> bool {
     let targets_player = match package.target.map(|target| target.target) {
         None => true,
-        Some(PackTargetKind::SpecificReference(0x0000_0014)) => true,
+        Some(PackTargetKind::SpecificReference(byroredux_scripting::PLAYER_REFERENCE)) => true,
         Some(_) => false,
     };
 
@@ -639,7 +639,7 @@ impl AmbientBehavior {
                     package_conditions_fully_modeled(&package.conditions, world),
                     matches!(
                         package.target.map(|target| target.target),
-                        None | Some(PackTargetKind::SpecificReference(0x0000_0014))
+                        None | Some(PackTargetKind::SpecificReference(byroredux_scripting::PLAYER_REFERENCE))
                     ),
                     package.dialogue_type,
                 );

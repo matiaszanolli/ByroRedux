@@ -436,7 +436,7 @@ fn cmd_1116(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], ct
                 .or_else(|| world.get::<crate::ownership::ExplicitOwner>(object).map(|owner| owner.0));
             match (owner, form_arg(args, 0)) {
                 (Some(owner), Some(asked)) => flag(owner == asked),
-                (Some(owner), None) => flag(owner == 0x14 || owner == crate::relationships::PLAYER_BASE),
+                (Some(owner), None) => flag(owner == crate::PLAYER_REFERENCE || owner == crate::relationships::PLAYER_BASE),
                 (None, _) => flag(false),
             }
         }

@@ -204,13 +204,13 @@ pub(super) fn reference_identity(
     let player = crate::papyrus_demo::PapyrusPlayerEntity::get(world);
     let identity = |entity: EntityId| {
         if Some(entity) == player {
-            Some(0x14)
+            Some(crate::PLAYER_REFERENCE)
         } else {
             entity_global_form_id(world, entity)
         }
     };
     match via {
-        ActorRef::Player => Some(0x14),
+        ActorRef::Player => Some(crate::PLAYER_REFERENCE),
         ActorRef::Speaker => deferred.speaker.and_then(identity),
         ActorRef::Object(object) => resolve_property_form_id(vmad, object.property_name())
             .or_else(|| {

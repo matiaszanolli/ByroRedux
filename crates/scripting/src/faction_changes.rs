@@ -19,8 +19,7 @@ use byroredux_core::ecs::resource::Resource;
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 
-/// The player's reference FormID (`PlayerRef`), the ledger key for the player.
-pub const PLAYER_REFERENCE: u32 = 0x14;
+pub use byroredux_plugin::esm::records::actor::PLAYER_REFERENCE;
 
 /// One scripted membership call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

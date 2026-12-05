@@ -77,6 +77,10 @@ pub const OBLIVION_AIDT_LEN: usize = 12;
 /// and the skill-use class table all read it from here).
 pub const PLAYER_NPC_FORM_ID: u32 = 0x0000_0007;
 
+/// The placed player reference (`PlayerRef`, `0x14`): what a script alias, a package target or an effect's actor
+/// names for the player, and the ledger key for the player. The reference, not the base `NPC_` record above.
+pub const PLAYER_REFERENCE: u32 = 0x0000_0014;
+
 /// Resolve the base `NPC_` record for the player, never the placed player reference (`0x00000014`). Every currently
 /// supported master preserves the lineage-wide `Player` base at FormID 7; keeping the exhaustive game table here
 /// makes a future variant divergence an explicit compiler-visible edit.

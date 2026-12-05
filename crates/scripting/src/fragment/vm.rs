@@ -85,7 +85,7 @@ use crate::translate::effects::{
 };
 
 /// The player's reference, `PlayerRef`.
-const PLAYER_REF: u32 = 0x14;
+const PLAYER_REF: u32 = crate::PLAYER_REFERENCE;
 /// Fallout 4's `Caps001` (`Game.GetCaps`), form `0x0F` of `Fallout4.esm`.
 const FO4_CAPS: u32 = 0x0F;
 /// Skyrim's `Gold001` (`Actor.GetGoldAmount`), form `0x0F` of `Skyrim.esm`.

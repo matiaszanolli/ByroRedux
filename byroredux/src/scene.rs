@@ -1228,7 +1228,7 @@ fn spawn_player_body(
         world.insert(
             body,
             byroredux_scripting::SceneAliasCandidate {
-                reference_form_id: 0x0000_0014,
+                reference_form_id: byroredux_scripting::PLAYER_REFERENCE,
                 base_form_id: crate::inventory::PLAYER_NPC_FORM_ID,
                 linked_refs: Vec::new(),
                 location_ref_types: Vec::new(),

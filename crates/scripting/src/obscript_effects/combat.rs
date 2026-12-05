@@ -126,7 +126,7 @@ pub(super) fn send_assault_alarm(world: &World, _fallout: bool, cmd: u16, args: 
         };
         let Some(victim_form) = crate::obscript_state::reference_form(world, victim) else { return Action::Declined };
         let victim_ref = bind.actor(victim_form);
-        let player = bind.actor(0x14);
+        let player = bind.actor(crate::PLAYER_REFERENCE);
         vec![Effect::StartCombat { actor: victim_ref, target: player }]
     };
     finish_effects(world, cmd, context, caller, &bind, effects)

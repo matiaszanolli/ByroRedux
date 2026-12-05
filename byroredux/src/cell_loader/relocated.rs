@@ -35,7 +35,7 @@ use byroredux_scripting::{
 use crate::components::DoorTeleport;
 
 /// PlayerRef: the leader FormID a companion's Follow package names.
-const PLAYER_REF: u32 = 0x14;
+const PLAYER_REF: u32 = byroredux_scripting::PLAYER_REFERENCE;
 
 /// The actors the reference loader is spawning at their ledger placement right
 /// now: the home-cell skip ([`skipped_at_home`]) lets these through. Present
