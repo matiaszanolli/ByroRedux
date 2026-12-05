@@ -112,6 +112,13 @@ pub const TEXTURE_STREAMING_SETTING_ID: &str = "render.texture_streaming";
 /// card is emulated on a larger one and how benches pin it. The shipped
 /// presets leave it at the default (decision Q5).
 pub const TEXTURE_BUDGET_MIB_SETTING_ID: &str = "render.texture_budget_mib";
+/// TREE Phase 2 piece 5 — draw `.spt` trees as generated geometry (trunk,
+/// branches and leaf cards) instead of the billboard placeholder
+/// (docs/prd/speedtree-geometry.md TREE-GEN-027). Off by default: the Phase 2
+/// preview is for review, and a Partial variant draws the placeholder with it
+/// off. Read when a cell's trees are spawned, so a change applies to the next
+/// load.
+pub const TREE_GEOMETRY_PREVIEW_SETTING_ID: &str = "render.tree_geometry_preview";
 
 /// Register settings owned by the overlay itself. The binary calls this while
 /// assembling the universal [`SettingsRegistry`]; renderer, audio, input, and
@@ -331,5 +338,15 @@ pub fn register_builtin_settings(registry: &mut SettingsRegistry) -> Result<(), 
         32768.0,
         64.0,
         " MiB",
+    ))?;
+    registry.register(SettingEntry::toggle(
+        TREE_GEOMETRY_PREVIEW_SETTING_ID,
+        "Rendering",
+        "Generated tree geometry (preview)",
+        "Draw Oblivion, Fallout 3 and New Vegas SpeedTree trees as generated \
+         trunks, branches and leaf cards instead of the flat billboard. A \
+         work in progress: trees that cannot be generated keep the billboard. \
+         Applies to the next cell load.",
+        false,
     ))
 }

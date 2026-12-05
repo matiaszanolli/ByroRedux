@@ -1266,6 +1266,8 @@ fn prune_seat_reservations(world: &byroredux_core::ecs::World) {
 // Completion tail + synthetic-child spawn path (#2409 / TD1-006).
 mod complete;
 mod synth_child;
+mod tree_geometry;
+pub(crate) use tree_geometry::import_loose_spt;
 use complete::complete_reference_load;
 use synth_child::{
     attach_identity_reference_script, attach_quest_reference_script,

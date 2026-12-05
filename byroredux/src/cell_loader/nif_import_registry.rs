@@ -130,9 +130,38 @@ pub(crate) fn spt_cache_key(model_path: &str, tree_form_id: u32) -> String {
     )
 }
 
+/// [`spt_cache_key`] for a generated variant (TREE-GEN-021): the key of the
+/// placeholder plus the seed it was grown from, so a record's variants never
+/// share an entry, and none shares one with the placeholder. `None` is the
+/// definition's own main seed, for a record that authors none.
+pub(crate) fn spt_geometry_cache_key(model_path: &str, tree_form_id: u32, seed: Option<u32>) -> String {
+    let base = spt_cache_key(model_path, tree_form_id);
+    match seed {
+        Some(seed) => format!("{base}|seed={seed:08x}"),
+        None => format!("{base}|seed=main"),
+    }
+}
+
 #[cfg(test)]
 mod spt_cache_key_tests {
-    use super::spt_cache_key;
+    use super::{spt_cache_key, spt_geometry_cache_key};
+
+    /// TREE-GEN-021: a variant's key names its seed and is not the placeholder's.
+    #[test]
+    fn a_generated_variant_has_a_key_per_seed_and_none_of_the_placeholders() {
+        let placeholder = spt_cache_key("\\WhiteOak01.spt", 0x17fc);
+        let a = spt_geometry_cache_key("\\WhiteOak01.spt", 0x17fc, Some(0xA1));
+        let b = spt_geometry_cache_key("\\WhiteOak01.spt", 0x17fc, Some(0xB2));
+        let main = spt_geometry_cache_key("\\WhiteOak01.spt", 0x17fc, None);
+        let keys = [&placeholder, &a, &b, &main];
+        for (i, one) in keys.iter().enumerate() {
+            for other in &keys[i + 1..] {
+                assert_ne!(one, other);
+            }
+        }
+        // The same variant converges on one key.
+        assert_eq!(a, spt_geometry_cache_key("\\whiteoak01.spt", 0x17fc, Some(0xA1)));
+    }
 
     /// #3750's regression case: two TREE records sharing one `.spt`
     /// MODL value must land in distinct cache entries.

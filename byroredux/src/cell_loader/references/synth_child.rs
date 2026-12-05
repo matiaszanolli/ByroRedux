@@ -701,7 +701,18 @@ pub(super) fn spawn_synth_child(
     // shares one `.spt` onto whichever record was imported first. Suffix
     // the key with the TREE form id for the `.spt` branch only — NIFs keep
     // sharing one entry per unique path, `.spt` gets one per (path, record).
-    let cache_key = if is_spt {
+    //
+    // TREE Phase 2 piece 5 — with the generated-geometry preview on, a `.spt`
+    // placement grows one of its record's seeds, and the key carries the seed
+    // so each variant has its own entry and its own mesh handles (TREE-GEN-021).
+    let tree_geometry = if is_spt {
+        super::tree_geometry::requested(world, record_index.trees.get(&child_form_id), placed_ref.form_id)
+    } else {
+        None
+    };
+    let cache_key = if let Some(geometry) = tree_geometry {
+        super::super::nif_import_registry::spt_geometry_cache_key(&stat.model_path, child_form_id, geometry.seed)
+    } else if is_spt {
         super::super::nif_import_registry::spt_cache_key(&stat.model_path, child_form_id)
     } else {
         canonical_model_path_key(&model_src)
@@ -756,15 +767,30 @@ pub(super) fn spawn_synth_child(
                         let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
                         if is_spt {
                             let tree_record = record_index.trees.get(&child_form_id);
-                            // #3528 — the provider resolves TREE.ICON's
-                            // bare filename against the real archive layout.
-                            parse_and_import_spt(
-                                &d,
-                                &model_path,
-                                tree_record,
-                                &mut pool,
-                                Some(tex_provider),
-                            )
+                            // A variant that does not generate keeps the placeholder.
+                            tree_geometry
+                                .zip(tree_record)
+                                .and_then(|(geometry, record)| {
+                                    super::tree_geometry::import_generated_spt(
+                                        &d,
+                                        &model_path,
+                                        record,
+                                        geometry,
+                                        &mut pool,
+                                        &|path| tex_provider.has_texture(path),
+                                    )
+                                })
+                                // #3528 — the provider resolves TREE.ICON's
+                                // bare filename against the real archive layout.
+                                .or_else(|| {
+                                    parse_and_import_spt(
+                                        &d,
+                                        &model_path,
+                                        tree_record,
+                                        &mut pool,
+                                        Some(tex_provider),
+                                    )
+                                })
                         } else {
                             parse_and_import_nif(
                                 &d,

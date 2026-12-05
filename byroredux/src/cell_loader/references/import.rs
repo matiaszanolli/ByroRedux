@@ -545,7 +545,27 @@ pub(super) fn parse_and_import_spt(
     };
 
     let imported = byroredux_spt::import_spt_scene(&scene, &params, pool);
+    Some(spt_cached_import(
+        imported,
+        wind,
+        // The placeholder's alpha test keeps it from getting a stand-in
+        // collider (`render_geometry_can_collide`).
+        Default::default(),
+    ))
+}
 
+/// The [`CachedNifImport`] of an imported `.spt` scene, the placeholder or a
+/// generated variant: no collisions, lights, particles or animation clips.
+/// `.spt` has no `NiAVObject` root, no BSXFlags and no sibling material
+/// sidecar, so those stay empty.
+///
+/// A tree-trunk collider comes with generated branch geometry's own phase
+/// (TREE-COL-003, `exal-trees.md` §3's re-scoping note), never from here.
+pub(super) fn spt_cached_import(
+    imported: byroredux_nif::import::ImportedScene,
+    wind: Option<(f32, f32)>,
+    collision_authoring: byroredux_nif::import::collision::CollisionAuthoringSummary,
+) -> Arc<CachedNifImport> {
     // The placeholder mesh carries the billboard mode on the renderable
     // entity; the placement root remains a plain transform anchor (#3076).
     let placement_root_billboard = imported
@@ -554,16 +574,12 @@ pub(super) fn parse_and_import_spt(
         .and_then(|n| n.billboard_mode)
         .map(BillboardMode::from_nif);
 
-    Some(Arc::new(CachedNifImport {
+    Arc::new(CachedNifImport {
         meshes: imported.meshes,
         beam_volumes: Default::default(),
         geometry_dedup: Vec::new(),
-        // No collisions / lights / particles / animation clips on
-        // the placeholder. A tree-trunk collider would come with real
-        // branch geometry, which `.spt` does not carry (#3808) — see
-        // `exal-trees.md` §3's re-scoping note.
         collisions: Vec::new(),
-        collision_authoring: Default::default(),
+        collision_authoring,
         lights: Vec::new(),
         particle_emitters: Vec::new(),
         embedded_clip: None,
@@ -577,20 +593,17 @@ pub(super) fn parse_and_import_spt(
         behavior_graph_file: None,
         graph_nodes: None,
         phantom_bounds: None,
-        // SpeedTree `.spt` placeholders have no NiAVObject root, so no
-        // NiAVObject.flags to propagate. #1235 / LC-D1-NEW-01.
+        // SpeedTree `.spt` has no NiAVObject root, so no NiAVObject.flags to
+        // propagate. #1235 / LC-D1-NEW-01.
         root_flags: 0,
-        // SpeedTree placeholders have no `AttachLight` node — they're
-        // pure billboard quads.
+        // No `AttachLight` node, no BSConnectPoint blocks (#1594), no
+        // furniture markers (M41.5 Phase B).
         attach_light_offset: None,
         projectile_offset: None,
-        // SpeedTree `.spt` is a separate format with no BSConnectPoint
-        // blocks. #1594.
         attach_points: None,
         child_attach_connections: None,
-        // SpeedTree placeholders carry no furniture markers. M41.5 Phase B.
         furniture: None,
-        // No external material sidecar is merged into a `.spt` placeholder.
+        // No external material sidecar is merged into a `.spt` import.
         pre_merge_materials: Vec::new(),
-    }))
+    })
 }

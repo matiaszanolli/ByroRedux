@@ -295,6 +295,24 @@ pub(super) fn parse_import_and_merge(
         .map(|ext| ext.eq_ignore_ascii_case("spt"))
         .unwrap_or(false);
     if is_spt {
+        // TREE Phase 2: with the preview setting on, a loose definition is
+        // grown into real geometry. `--tree-icon <name>` names the foliage
+        // sheet a loose file has no `TREE` record to supply.
+        let icon = crate::cli_args::parse_string_arg(&crate::cli_args::effective_args(), "--tree-icon");
+        let generated = {
+            let mut pool = world.resource_mut::<StringPool>();
+            crate::cell_loader::references::import_loose_spt(
+                world,
+                data,
+                label,
+                icon.as_deref(),
+                &mut pool,
+                &|path| tex_provider.has_texture(path),
+            )
+        };
+        if generated.is_some() {
+            return generated;
+        }
         let scene = crate::cell_loader::references::read_spt(data, label);
         let mut pool = world.resource_mut::<StringPool>();
         // Direct-visualiser path has no TREE record context — the
