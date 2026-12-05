@@ -20,8 +20,12 @@
 #   The workbench list does not offer the reloading or campfire recipes (each bench has its own category).
 #   1b. Activation: `script.activate` on the workbench runs its own script, which calls
 #      `player.ShowRecipeMenu WorkbenchRecipes`, and the RecipeMenu (code 1077) page opens, taking input.
-# Armed by Phase 1 slice 2b (#7656). Not routed here: the Dead Money vending machine
-# (`RecipeNVDLC01VendingWeaponRepairKit`), which needs the Sierra Madre load order, and a mod's own bench.
+#   4. Dead Money (a second boot with `DeadMoney.esm`): the vending machine in `NVDLC01Lobby` (ref 010139E6)
+#      opens its own category `NVDLC01VendingMachineRecipes` (010103A0). `RecipeNVDLC01VendingWeaponRepairKit`
+#      (010103A4) is hidden until the player holds its code note (01011B30, `GetHasNote`), refuses 19 Sierra Madre
+#      chips and turns 20 (01011236) into 1 NVRepairKit; its script opens the page (second activation: the first only
+#      shows the machine's message).
+# Armed by Phase 1 slice 2b (#7656). A mod's own bench is `crafting-mods.sh`'s.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
@@ -29,7 +33,8 @@ source docs/smoke-tests/lib/crafting.sh
 CRAFT_PHASE_LANDED=1
 crafting_init crafting-fnv 19902
 DATA="${BYROREDUX_FNV_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout New Vegas/Data}"
-crafting_require_data "$DATA" "FalloutNV.esm" "Fallout - Meshes.bsa" "Fallout - Textures.bsa"
+crafting_require_data "$DATA" "FalloutNV.esm" "Fallout - Meshes.bsa" "Fallout - Textures.bsa" \
+    "DeadMoney.esm" "DeadMoney - Main.bsa"
 crafting_require_phase "Phase 1 (#7656)"
 
 REPAIR=4B7 SURVIVAL=4BC
@@ -81,5 +86,60 @@ crafting_cmd "inv.add 0x0011B9AE 1" "$LOG_DIR/add-meat.log"
 crafting_cmd "setav $PLAYER 0x$SURVIVAL 25" "$LOG_DIR/survival.log"
 crafting_make_expect 001613CD "the gecko steak" 0011B9AE:-1 000E2F65:1
 
+# 4. Dead Money's vending machine: its own category through the same door and the same transaction.
+if grep -Fq 'panicked' "$LOG_DIR/session.stderr"; then
+    crafting_fail "the engine panicked at Goodsprings: $(grep -F 'panicked' "$LOG_DIR/session.stderr" | head -1)"
+fi
+goodsprings_logs="$LOG_DIR"
+crafting_stop
+CRAFT_RUST_LOG="warn,byroredux::systems::script_requests=info" crafting_boot --game fnv \
+    --master "$DATA/FalloutNV.esm" --esm "$DATA/DeadMoney.esm" --bsa "$DATA/DeadMoney - Main.bsa" --cell NVDLC01Lobby
+crafting_player
+crafting_goto_bench 010139E6
+CHIP=01011236
+crafting_cmd "inv.add 0x$CHIP 19" "$LOG_DIR/add-chips.log" || crafting_fail "inv.add unavailable"
+crafting_cmd "craft at $CRAFT_AT list" "$LOG_DIR/vending-locked.log" || crafting_fail "craft unavailable"
+if grep -Eq '^010103A4 ' "$LOG_DIR/vending-locked.log"; then
+    crafting_fail "the repair kit is offered without its code"
+fi
+crafting_cmd "obscript.cmd none 117c r:01011B30" "$LOG_DIR/note.log" || crafting_fail "obscript.cmd unavailable"
+crafting_cmd "craft at $CRAFT_AT list" "$LOG_DIR/vending.log" || crafting_fail "craft unavailable"
+crafting_expect "$LOG_DIR/vending.log" "010103A4 " "the vending machine does not list its repair kit with the code held"
+if grep -Eq '^(00140A67|0017BA3E|001613CD) ' "$LOG_DIR/vending.log"; then
+    crafting_fail "the vending machine lists another station's category"
+fi
+crafting_refuse_expect 010103A4 "a repair kit for 19 chips" "$CHIP" 00140A68
+crafting_cmd "inv.add 0x$CHIP 1" "$LOG_DIR/add-chip.log" || crafting_fail "inv.add unavailable"
+crafting_make_expect 010103A4 "the vending repair kit" "$CHIP":-20 00140A68:1
+# Entering the Sierra Madre owes the player level-ups, and each of those menus pauses scripts: close them
+# until the menu list holds none.
+dismiss_level_ups() {
+    local attempt
+    for attempt in {1..20}; do
+        crafting_cmd "ui.menus" "$LOG_DIR/menus-level.log" || crafting_fail "ui.menus unavailable"
+        grep -Fq "LevelUpMenu" "$LOG_DIR/menus-level.log" || return 0
+        crafting_cmd "ui.close LevelUpMenu cancel" "$LOG_DIR/close-level.log" || crafting_fail "ui.close unavailable"
+        sleep 2
+    done
+    crafting_fail "a level-up menu is still open after 20 closes"
+}
+dismiss_level_ups
+crafting_cmd "script.activate 0x010139E6" "$LOG_DIR/activate-first.log" || crafting_fail "script.activate unavailable"
+sleep 3
+# The first machine used says what it is first (`NVDLC01VendingMachineMsg`) and the script waits for its button
+# with `GetButtonPressed`. The engine does not hand a `ShowMessage` record's button to ObScript, so that first use
+# goes no further; the next activation takes the script's other branch, straight to the menu.
+crafting_cmd "ui.answer 0" "$LOG_DIR/answer-vending.log" || crafting_fail "ui.answer unavailable"
+crafting_expect "$LOG_DIR/answer-vending.log" "ui.answer: answered" "the vending machine's first-use message did not appear"
+sleep 2
+dismiss_level_ups
+crafting_cmd "script.activate 0x010139E6" "$LOG_DIR/activate-vending.log" || crafting_fail "script.activate unavailable"
+sleep 3
+crafting_cmd "ui.menus" "$LOG_DIR/menus-vending.log" || crafting_fail "ui.menus unavailable"
+crafting_expect "$LOG_DIR/menus-vending.log" "RecipeMenu code=1077" "activating the vending machine did not open the recipe page"
+crafting_expect "$LOG_DIR/session.stderr" "ShowRecipeMenu 010103A0 opens the crafting page" "the machine's script did not ask for its category"
+
+echo "smoke[$GATE]: Goodsprings artifacts: $goodsprings_logs"
 crafting_pass "the workbench, reloading bench and campfire each listed their own category, refused without" \
-    "skill or materials at no cost, exchanged the exact authored ledger (breakdown outputs included), and the workbench's own script opened its page."
+    "skill or materials at no cost, exchanged the exact authored ledger (breakdown outputs included), the workbench's own script opened its page," \
+    "and Dead Money's vending machine did the same for its own category behind its code note."
