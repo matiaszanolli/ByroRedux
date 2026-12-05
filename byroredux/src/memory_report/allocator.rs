@@ -90,20 +90,24 @@ pub(crate) fn trim() -> Option<bool> {
     }
 }
 
-/// Why a return was asked for; printed in its log line.
+/// Why a return was asked for; printed in its log line. Both are loads the
+/// player does not play through: a loading cover or the boot load hides them.
+/// A11 (2026-12-05) measured returns after the streamed initial radius and
+/// after each settled streaming batch raising the soak's worst frame by about
+/// 9 ms, so play-time streaming does not return.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReturnPoint {
     InteriorLoad,
-    ExteriorInitialLoad,
-    ExteriorSettled,
+    /// The blocking part of an exterior load: the arrival cell, or the whole
+    /// radius for benches and replays.
+    ExteriorArrival,
 }
 
 impl ReturnPoint {
     fn label(self) -> &'static str {
         match self {
             Self::InteriorLoad => "interior load",
-            Self::ExteriorInitialLoad => "exterior initial load",
-            Self::ExteriorSettled => "exterior full detail settled",
+            Self::ExteriorArrival => "exterior arrival",
         }
     }
 }
@@ -116,61 +120,71 @@ pub(crate) struct ReturnRecord {
     pub(crate) rss_drop: i64,
 }
 
-static RETURN_IN_FLIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LAST_RETURN: std::sync::Mutex<Option<ReturnRecord>> = std::sync::Mutex::new(None);
 
-/// `BYROREDUX_ALLOC_RETURN=0` turns the return off, for the A11 control.
+/// The return is off unless `BYROREDUX_ALLOC_RETURN=1`. Every variant measured
+/// on 2026-12-05 raised the FNV soak's worst frame by 7-12 ms, while the RSS
+/// still saved at the end of a run was about 60 MiB (`memory-budget.md`).
 fn returns_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        std::env::var("BYROREDUX_ALLOC_RETURN").map_or(true, |v| v.trim() != "0")
-    })
+    *ENABLED.get_or_init(|| parse_enabled(std::env::var("BYROREDUX_ALLOC_RETURN").ok().as_deref()))
 }
 
-/// MRS-ALC-001 — ask the allocator to return free memory, on a worker thread,
-/// after a completed load. Logs the call's duration and the RSS it released
-/// (MRS-ALC-002). Skipped off glibc, under `dhat-heap` (whose profile would
-/// count the worker), with `BYROREDUX_ALLOC_RETURN=0`, and while an earlier
-/// return is still running.
+fn parse_enabled(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+/// MRS-ALC-001 — ask the allocator to return free memory after a load behind a
+/// cover (see [`ReturnPoint`]). Logs the call's duration and the RSS it
+/// released (MRS-ALC-002). Runs only with `BYROREDUX_ALLOC_RETURN=1`, and never
+/// off glibc or under `dhat-heap` (heap profiles are taken without it).
 ///
-/// The worker narrows the stall but does not remove it: glibc's `malloc_trim`
-/// holds each arena's lock while it releases that arena's pages, and an
-/// allocation on the frame thread waits for its own arena.
+/// Runs on the calling thread, so the load absorbs it before the next frame.
+/// glibc's `malloc_trim` holds each arena's lock while it releases that arena's
+/// pages, and an allocation on the frame thread waits for its own arena; a
+/// worker thread (the first build) let the 10-12 ms trim overlap the first
+/// frames after the cover. Neither placement kept the worst frame in the
+/// control's range, and the crossings that follow fault roughly half the
+/// released pages back in within 30 s.
 pub(crate) fn return_free_memory(point: ReturnPoint) {
-    use std::sync::atomic::Ordering;
     if cfg!(feature = "dhat-heap")
         || !cfg!(all(target_os = "linux", target_env = "gnu"))
         || !returns_enabled()
-        || RETURN_IN_FLIGHT.swap(true, Ordering::AcqRel)
     {
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("alloc-return".into())
-        .spawn(move || {
-            let before = super::ProcessMemory::read().map(|p| p.rss);
-            let started = std::time::Instant::now();
-            let released = trim().unwrap_or(false);
-            let elapsed = started.elapsed();
-            let after = super::ProcessMemory::read().map(|p| p.rss);
-            let rss_drop = before.zip(after).map_or(0, |(b, a)| b as i64 - a as i64);
-            let record = ReturnRecord { duration_us: elapsed.as_micros() as u64, rss_drop };
-            *LAST_RETURN.lock().unwrap_or_else(|e| e.into_inner()) = Some(record);
-            log::info!(
-                "Allocator return ({}): {:.2} ms, released={released}, rss_drop_mib={:.1}",
-                point.label(),
-                elapsed.as_secs_f64() * 1000.0,
-                rss_drop as f64 / (1024.0 * 1024.0),
-            );
-            RETURN_IN_FLIGHT.store(false, Ordering::Release);
-        });
-    if let Err(error) = spawned {
-        log::warn!("Allocator return ({}): worker did not start: {error}", point.label());
-        RETURN_IN_FLIGHT.store(false, std::sync::atomic::Ordering::Release);
-    }
+    let before = super::ProcessMemory::read().map(|p| p.rss);
+    let started = std::time::Instant::now();
+    let released = trim().unwrap_or(false);
+    let elapsed = started.elapsed();
+    let after = super::ProcessMemory::read().map(|p| p.rss);
+    let rss_drop = before.zip(after).map_or(0, |(b, a)| b as i64 - a as i64);
+    let record = ReturnRecord { duration_us: elapsed.as_micros() as u64, rss_drop };
+    *LAST_RETURN.lock().unwrap_or_else(|e| e.into_inner()) = Some(record);
+    log::info!(
+        "Allocator return ({}): {:.2} ms, released={released}, rss_drop_mib={:.1}",
+        point.label(),
+        elapsed.as_secs_f64() * 1000.0,
+        rss_drop as f64 / (1024.0 * 1024.0),
+    );
 }
 
 /// The last finished return, if any.
 pub(crate) fn last_return() -> Option<ReturnRecord> {
     *LAST_RETURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_enabled;
+
+    #[test]
+    fn return_is_off_unless_asked_for() {
+        assert!(!parse_enabled(None));
+        assert!(!parse_enabled(Some("0")));
+        assert!(!parse_enabled(Some("")));
+        assert!(!parse_enabled(Some("yes")));
+        assert!(parse_enabled(Some("1")));
+        assert!(parse_enabled(Some(" 1\n")));
+    }
 }

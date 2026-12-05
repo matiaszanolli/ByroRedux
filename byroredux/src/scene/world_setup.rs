@@ -1518,6 +1518,12 @@ pub(crate) fn stream_initial_radius(
         }
     }
 
+    // MRS-ALC-001 — the last point every exterior load reaches under its cover
+    // (or before the first boot frame); the radius that streams in afterwards
+    // returns nothing.
+    crate::memory_report::allocator::return_free_memory(
+        crate::memory_report::allocator::ReturnPoint::ExteriorArrival,
+    );
     center
 }
 
@@ -1597,8 +1603,8 @@ pub(crate) fn assemble_exterior_streaming(
     // first `step_streaming` differs from it and is installed then (#6028).
     apply_worldspace_weather(world, ctx, &tex_provider, &wctx);
     let mut state = WorldStreamingState::new(wctx, tex_provider, mat_provider, radius);
-    // MRS-ALC-001 — `step_streaming_session` reports the initial radius, and
-    // returns free memory, once it has finished applying. The record index was
+    // `step_streaming_session` reports the initial radius once it has finished
+    // applying. The record index was
     // parsed before this point, so the delta starts here, not at the parse.
     state.memory_at_boundary = crate::memory_report::MemoryMark::now(ctx);
     state.initial_load_open = true;

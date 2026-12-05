@@ -218,9 +218,6 @@ impl App {
                 "Exterior initial radius applied around ({gx}, {gy}); memory: {}",
                 crate::memory_report::MemoryMark::now(ctx).delta_since(state.memory_at_boundary),
             );
-            crate::memory_report::allocator::return_free_memory(
-                crate::memory_report::allocator::ReturnPoint::ExteriorInitialLoad,
-            );
         }
         if full_detail_idle
             && let Some((grid, elapsed)) = state.telemetry.settle_full_detail(Instant::now()) {
@@ -231,9 +228,6 @@ impl App {
                     elapsed.as_secs_f64() * 1000.0,
                     crate::memory_report::MemoryMark::now(ctx)
                         .delta_since(state.memory_at_boundary),
-                );
-                crate::memory_report::allocator::return_free_memory(
-                    crate::memory_report::allocator::ReturnPoint::ExteriorSettled,
                 );
                 // The completed apply is the point at which the streamed
                 // cell's GPU allocations are resident. Sample here instead

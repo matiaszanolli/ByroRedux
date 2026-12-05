@@ -77,19 +77,60 @@ in a static. The bench summary writes it, before `bench-hold:`, and
 `bench: dhat heap profile written` says so; a run that never reaches the
 summary writes it at exit.
 
-**Allocator return** (MRS-ALC-001/002). `malloc_trim(0)` runs after an interior
-load, after the exterior initial load and after each settled streaming batch, on
-an `alloc-return` worker thread, one at a time; a request while one is running
-is dropped. It logs `Allocator return (<point>): <ms> ms, released=…,
-rss_drop_mib=…`, and the `mem:` line repeats the last one. It is skipped under
-`dhat-heap`, off glibc, and with `BYROREDUX_ALLOC_RETURN=0` (the A11 control).
-It does stall other threads: glibc 2.44's `__malloc_trim` takes each
-arena's lock in turn and calls `madvise` while holding it, and `malloc` waits on
-the calling thread's own arena rather than moving to another. A worker thread
-therefore narrows the stall to the time the frame thread's arena is being
-trimmed, it does not remove it. A11 judges it; if streaming frame times leave
-the control's range, trims move to loading covers only and the PRD's MRS-ALC-001
-returns to the owner.
+**Allocator return** (MRS-ALC-001/002). Off by default since 2026-12-05;
+`BYROREDUX_ALLOC_RETURN=1` turns it on. Every variant measured below raised the
+FNV soak's worst frame by 7–12 ms, for about 60 MiB of RSS still saved at the
+end of a run. MRS-ALC-001 says the engine MUST return memory, so the default is
+the owner's call pending a PRD revision.
+
+When on, `malloc_trim(0)` runs only after loads the player does not play
+through: an interior load (`interior load`) and the blocking part of an exterior
+load (`exterior arrival`: the arrival cell, or the whole radius for benches and
+replays), both behind the loading cover or before the first boot frame. It logs
+`Allocator return (<point>): <ms> ms, released=…, rss_drop_mib=…`, and the
+`mem:` line repeats the last one (`?` when none has run). It never runs under
+`dhat-heap` or off glibc. It runs on the loading thread, which waits for it, so
+the load absorbs it before the next frame. A worker thread would not hide it:
+glibc 2.44's `__malloc_trim` takes each arena's lock in turn and calls `madvise`
+while holding it, and `malloc` waits on the calling thread's own arena rather
+than moving to another, so frames drawn while the trim runs stall on it.
+
+**A11 (2026-12-05): failed.** The first build
+also trimmed after the streamed initial radius and after each settled streaming
+batch. `m-exteriors.sh fnv soak`, eight clean runs per arm (no other engine
+running, the rest of the machine under three cores on average), release build
+at `0f670092a`:
+
+| Arm | p50 frame ms (mean) | p95 frame ms (mean) | Worst frame ms (range) | Worst frame ms (mean) |
+|---|---:|---:|---|---:|
+| Control (return off) | 36.20 | 50.84 | 118.8–130.8 | 123.2 |
+| Return on | 36.33 | 50.84 | 128.7–134.6 | 131.9 |
+
+The worst frame rose by about 9 ms (Mann-Whitney U = 2 of 64, p ≈ 0.0006),
+which is the length of the longest trim (7.5–10.3 ms, the one after the
+initial radius); p50 and p95 did not move. The return released 349–443 MiB per
+run over 25 calls, 24 of them during play, so most of that saving is given up
+here. MRS-ALC-001, which asks for a return after each settled streaming batch,
+goes back to the owner.
+
+A first fallback kept only the arrival trim but still ran it on a worker thread.
+Five clean runs per arm on one binary (`248b43b2f` plus the change): control
+worst frame 118.6–127.3 ms (mean 121.6), return 125.0–130.0 ms (mean 128.2;
+U = 1 of 25, p ≈ 0.016), the single 10.3–12.0 ms trim overlapping the first
+frames after the load. Run on the loading thread instead (five runs per arm,
+`20779bb1f` plus the change), the same trim did no better: control 123.1–128.4 ms
+(mean 125.3), return 127.2–154.7 ms (mean 137.1; U = 2 of 25, p ≈ 0.03).
+
+Three more runs per arm on that binary sampled the engine's page faults each
+second. Every run takes about 600k minor faults, nearly all in the first 30 s,
+then stays flat. Two of the three return runs took 4k–17k more than the
+controls (15–65 MiB), all inside those 30 s, so about half of the ~120 MiB the
+trim releases is faulted back in by the first crossings. End-of-run RSS splits
+into two groups (about 1.79 and 2.15 GiB) on both arms; within the lower group
+the return saved about 57 MiB. The third return run took fewer faults (469k)
+and had the worst frame of all (178 ms), unexplained. The harness keeps no
+per-frame times, so the worst frame is not tied to the faults directly. That
+is why the return is now off by default.
 
 **Phase 1 readings (2026-12-04, `mem-residency.sh`, one run per scene, release
 build with rows 2–14 sized, process swap 0 on every scene).** The share is
@@ -118,8 +159,8 @@ it is not MRS-TEL-003's coverage figure.
   owner, needs the `dhat-heap` profiles (MRS-TEL-003), which this table does
   not replace.
 - **Return.** Every scene's allocator return completed in 3.5–10.3 ms and
-  dropped 36–108 MiB. Whether the stall shows in streaming frame times is A11's
-  question, not answered here.
+  dropped 36–108 MiB. The FNV exterior figure is the trim after the streamed
+  initial radius, which A11 later removed (above).
 
 **Owner coverage (2026-12-04, MRS-TEL-003).** The same six scenes run with a
 `dhat-heap` build (`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, its own
