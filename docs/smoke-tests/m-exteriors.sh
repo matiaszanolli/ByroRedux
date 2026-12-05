@@ -121,14 +121,17 @@ lod_absent_families() {
 # read 43 such cells before and 0 after. The FO3 boundary fixture (MegatonWorld) authors no object LOD, so
 # FO3's check only bites on a profile that does. Oblivion's tree ring is one unit per `.lod` cell, and a cell
 # with no file resolves to a sentinel that covers it, so a nonzero tree moat is a real gap and is failed too
-# (the boundary run reads 0 with 209 units resident). FO3's `.dtl` tree count is reported, not failed.
+# (the boundary run reads 0 with 209 units resident). FO3's `.dtl` ring retires trees per cell (DLOD-TREE-008)
+# and skips cells outside every authored `.dtl` file, so its tree moat is failed too; MegatonWorld authors no
+# `.dtl`, so like FO3's object check it only bites on a profile that does.
 #
 # Args:  <profile label>
 # Prints the families whose moat must read 0 on this profile (empty when it is only reported).
 lod_moat_gated_families() {
     case "$1" in
         skyrim)          echo "object tree" ;;
-        fo4 | fo3 | fnv) echo "object" ;;
+        fo3)             echo "object tree" ;;
+        fo4 | fnv)       echo "object" ;;
         oblivion)        echo "tree" ;;
     esac
 }
@@ -169,7 +172,8 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check_moat "object" fo4 5 0
     check_moat "object" fnv 52 0
     check_moat "object" fo3 15 0
-    check_moat "" fo3 0 7
+    check_moat "tree" fo3 0 7
+    check_moat "" fnv 0 7
     check_moat "tree" oblivion 4 3
     check_moat "" oblivion 4 0
     check_gated() {
@@ -185,7 +189,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check_gated "object tree" skyrim
     check_gated "object" fo4
     check_gated "object" fnv
-    check_gated "object" fo3
+    check_gated "object tree" fo3
     check_gated "tree" oblivion
     check_families() {
         local want="$1"
