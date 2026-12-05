@@ -160,6 +160,9 @@ in memory only.
   so TREE-GEN-014 is met for cell loads and not for the loose viewer.
 - A placement whose variant is staged never grows on the main thread; one that
   is not grows inline on the cache miss.
+- On either worker, a variant whose generation panics is staged as a failure
+  and draws the placeholder; the others still grow (#7756). The inline and
+  loose routes have no such guard.
 
 ### 4.5 Residency and shared limits
 

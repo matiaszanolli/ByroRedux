@@ -184,10 +184,25 @@ fn variant_jobs(
 
 /// Grow each job's variant. Needs neither the world nor the archives.
 fn grow_jobs(jobs: Vec<VariantJob>) -> Vec<StagedVariant> {
+    grow_jobs_with(jobs, byroredux_spt::grow_prepared)
+}
+
+/// [`grow_jobs`] with the generator as an argument. Each variant grows under its
+/// own panic guard: a panic is staged as that key's failure, so its placements
+/// keep the placeholder (TREE-GEN-010) instead of growing the same definition
+/// and seed again on the main thread, and the other variants are unaffected
+/// (#7756).
+fn grow_jobs_with(
+    jobs: Vec<VariantJob>,
+    grow: impl Fn(Prepared, Option<u32>) -> Result<GrownVariant, String>,
+) -> Vec<StagedVariant> {
     jobs.into_iter()
-        .map(|job| {
-            let grown = job.prepared.and_then(|p| byroredux_spt::grow_prepared(p, job.seed));
-            (job.key, grown)
+        .map(|VariantJob { key, prepared, seed }| {
+            let grown = prepared.and_then(|prepared| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| grow(prepared, seed)))
+                    .unwrap_or_else(|_| Err(format!("the generator panicked on seed {seed:?}")))
+            });
+            (key, grown)
         })
         .collect()
 }
@@ -253,6 +268,8 @@ impl GrowingTrees {
                 log::info!("SPT: {} variant(s) grown off the main thread", staged.len());
                 world.insert_resource(GrownTreeVariants::new(staged));
             }
+            // Each variant has its own guard in `grow_jobs`, so this is a
+            // panic outside the generator.
             Err(_) => log::warn!("SPT: the growth thread panicked, growing inline"),
         }
     }
@@ -796,6 +813,25 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(!trees.defers(&budgeted), "finished: the reference pass starts");
+    }
+
+    /// #7756 — a variant whose generation panics is staged as its failure, so
+    /// no placement grows it again, and the rest of the batch still grows.
+    #[test]
+    fn a_panicking_variant_is_staged_as_failed_and_the_rest_still_grow() {
+        let definition = byroredux_spt::synthetic_definition();
+        let job = |key: &str, seed| VariantJob {
+            key: key.to_owned(),
+            prepared: Prepared::new(&definition, Some("Leaves.dds"), None, &|_| true),
+            seed: Some(seed),
+        };
+        let staged = grow_jobs_with(vec![job("a", 1), job("b", 2), job("c", 3)], |p, seed| {
+            assert_ne!(seed, Some(2), "injected generator panic");
+            byroredux_spt::grow_prepared(p, seed)
+        });
+        let grown: Vec<(&str, bool)> =
+            staged.iter().map(|(key, grown)| (key.as_str(), grown.is_ok())).collect();
+        assert_eq!(grown, [("a", true), ("b", false), ("c", true)]);
     }
 
     /// The main thread takes a staged variant once, imports it as the cached
