@@ -59,7 +59,7 @@ station's `WBDT` decides improve versus create and which skill is credited
 (CRFT-DATA-006, CRFT-DATA-009); no keyword editor ID is read. A Bench Type that
 opens no recipe menu (none, enchanting, alchemy) makes the furniture no bench.
 Skill XP is banked only where a source gives the amount, which is Smithing
-([corpus §6](crafting-corpus.md#6-crafting-events-and-progression-rewards)).
+([corpus §6](crafting-corpus.md#6-per-title-reward-table)).
 Phase 1 decodes Skyrim `WBDT` in `crates/plugin`; Phases 3 and 4 add their
 dialect's.
 
