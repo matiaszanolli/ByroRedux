@@ -63,12 +63,15 @@ Usage:
     lmc-conformance.py --self-test
 
 Exit status: 0 measured (failures included, unless --gate), 1 a failed mod
-under --gate (incomplete ones do not fail it), 77 nothing to run (no corpus directory, no installed mod, no game data
-or no engine), 2 usage errors. Standard library only; Python 3.11+.
+under --gate (incomplete ones do not fail it), 77 nothing to run (no corpus directory, no installed mod, no game data,
+no engine, or every selected mod blocked), 2 usage errors. Standard library only; Python 3.11+.
 """
 from __future__ import annotations
 
 import argparse
+import datetime
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -98,6 +101,15 @@ PLUGIN_EXTENSIONS = (".esm", ".esp", ".esl")
 FIXTURE_OF = {"fnv": "fnv", "skyrim": "skyrim_se"}
 RULES = ("activate", "preflight", "scenario", "save")
 SKIP = 77
+
+
+def scenario_problems(scenario) -> list[str]:
+    """What is wrong with a corpus scenario's shape, by the corpus gate's own rules (C14), so a draft given with
+    `--corpus` cannot pass rule 3 with no step or a step that expects nothing (#7647)."""
+    spec = importlib.util.spec_from_file_location("check_lmc_catalog", ROOT / "scripts/check-lmc-catalog.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.scenario_errors(scenario)
 
 
 # ── plugin headers ──────────────────────────────────────────────────────────
@@ -409,6 +421,26 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+# What the engine prints when the machine has no usable Vulkan device (`crates/renderer/src/vulkan`): a host
+# problem, not a verdict on the mod.
+NO_GPU = ("Failed to load Vulkan loader", "No Vulkan-capable GPU found", "No suitable GPU found")
+
+
+def host_problem_in(engine_stderr: str) -> bool:
+    return any(message in engine_stderr for message in NO_GPU)
+
+
+def reply_error(returncode: int, stderr: str) -> str | None:
+    """Why a byro-dbg run's answer cannot be trusted: it exited non-zero, or the engine replied with an error
+    (byro-dbg prints those to stderr as `Error: ...` and still exits 0)."""
+    if returncode != 0:
+        return f"byro-dbg exited {returncode}"
+    for line in stderr.splitlines():
+        if line.startswith(("Error:", "Send error:", "Receive error:", "Failed to connect")):
+            return line.strip()
+    return None
+
+
 class EngineSession:
     """One engine process held open with `--bench-hold` and driven through
     byro-dbg: rule 3's scenario and rule 4's save legs. Its command line and
@@ -431,10 +463,15 @@ class EngineSession:
         self.cmd = self.prefix + [str(engine)] + args + ["--bench-frames", str(bench_frames), "--bench-hold"]
         self.stderr_path = work / f"{label}.stderr"
         self.proc: subprocess.Popen | None = None
+        # Set by `start()` when the host, not the engine or the mod, is why it could not run (#7647).
+        self.host_problem = False
+        # Set by `run()` when byro-dbg failed or the engine answered with an error (#7647).
+        self.last_error: str | None = None
 
     def start(self) -> str | None:
         """Launch and wait for `bench-hold:`; an error message, or None."""
         if self.prefix and not shutil.which("xvfb-run"):
+            self.host_problem = True
             return "--headless needs xvfb-run"
         (self.work / f"{self.label}.cmd").write_text(" ".join(self.cmd) + "\n")
         with open(self.work / f"{self.label}.stdout", "wb") as out, open(self.stderr_path, "wb") as err:
@@ -442,6 +479,7 @@ class EngineSession:
         deadline = time.monotonic() + self.timeout
         while b"bench-hold:" not in self.stderr_path.read_bytes():
             if self.proc.poll() is not None:
+                self.host_problem = host_problem_in(self.stderr_path.read_text(errors="replace"))
                 return f"engine exited {self.proc.returncode} before bench-hold (see {self.stderr_path})"
             if time.monotonic() > deadline:
                 return f"no bench-hold within {self.timeout:.0f} s (see {self.stderr_path})"
@@ -454,6 +492,7 @@ class EngineSession:
                              env=dict(os.environ, BYRO_DEBUG_PORT=str(self.port)), timeout=60)
         text = (res.stdout + res.stderr).replace("\\n", "\n")
         (self.work / log_name).write_text(text)
+        self.last_error = reply_error(res.returncode, res.stderr)
         return text
 
     def log(self) -> str:
@@ -489,6 +528,8 @@ def run_steps(session: EngineSession, steps: list[dict], work: Path, stem: str) 
     for i, step in enumerate(steps, 1):
         time.sleep(float(step.get("wait_s", 0)))
         text = session.run(step["cmd"], f"{stem}{i}.log")
+        if error := getattr(session, "last_error", None):
+            return f"step {i} `{step['cmd']}`: {error} (see {work}/{stem}{i}.log)"
         if step["expect"] not in text:
             return f"step {i} `{step['cmd']}`: expected '{step['expect']}' (see {work}/{stem}{i}.log)"
         if (pattern := step.get("expect_advance")) is not None:
@@ -499,18 +540,21 @@ def run_steps(session: EngineSession, steps: list[dict], work: Path, stem: str) 
 
 
 def run_scenario(scenario: dict, engine: Path, dbg: Path, base_args: list[str], work: Path,
-                 headless: bool, timeout: float) -> tuple[bool, str]:
+                 headless: bool, timeout: float) -> tuple[str, str]:
+    """Rule 3: (`pass`, `fail` or `skipped`, why); `skipped` when the host cannot run an engine window (#7647)."""
+    if problems := scenario_problems(scenario):
+        return "fail", "invalid scenario: " + "; ".join(problems)
     session = EngineSession(engine, dbg, base_args + list(scenario.get("launch") or []), work, "scenario",
                             headless, timeout, int(scenario.get("bench_frames", 60)))
     try:
         error = session.start()
         if error:
-            return False, error
+            return ("skipped" if session.host_problem else "fail"), error
         if why := run_steps(session, scenario["step"], work, "step"):
-            return False, why
-        return True, f"{len(scenario['step'])} step(s) passed"
+            return "fail", why
+        return "pass", f"{len(scenario['step'])} step(s) passed"
     except subprocess.TimeoutExpired:
-        return False, "byro-dbg timed out"
+        return "fail", "byro-dbg timed out"
     finally:
         session.stop()
 
@@ -579,6 +623,8 @@ def run_save_rule(prof: Profile, base_esm: Path, launch: list[str], removal_laun
         try:
             error = session.start()
             if error:
+                if session.host_problem:
+                    return {"status": "skipped", "detail": f"{label}: {error}"}
                 return failed(f"{label}: {error}")
             # A boot-time force-greet holds the dialogue page (the FNV fixture's saloon); end it if one opened.
             for _ in range(3):
@@ -699,14 +745,48 @@ def fixture(game: str) -> tuple[Path, list[str], list[str]]:
     return data / esm, args, place
 
 
+def newest_executable(candidates: list[Path]) -> Path | None:
+    """The most recently built of the executable `candidates` (a stale release build must not shadow a newer
+    debug one, #7647)."""
+    built = [p for p in candidates if p.is_file() and os.access(p, os.X_OK)]
+    return max(built, key=lambda p: p.stat().st_mtime, default=None)
+
+
 def find_binary(name: str, explicit: str | None) -> Path | None:
     if explicit:
         return Path(explicit) if Path(explicit).is_file() else None
-    for d in ("release", "debug"):
-        p = ROOT / "target" / d / name
-        if p.is_file() and os.access(p, os.X_OK):
-            return p
-    return None
+    return newest_executable([ROOT / "target" / d / name for d in ("release", "debug")])
+
+
+def nothing_measured(results: list[dict]) -> bool:
+    """True when no selected mod got past activation's `blocked`: the run measured nothing (#7647)."""
+    return all(r["verdict"] == "blocked" for r in results)
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def provenance(engine: Path, corpus: Path, corpus_dir: Path, argv: list[str]) -> dict:
+    """What a published number came from: the engine binary and its build time, the repository state, the corpus and
+    catalog files, and the command line (#7647)."""
+    def git(*args: str) -> str | None:
+        try:
+            done = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    built = datetime.datetime.fromtimestamp(engine.stat().st_mtime, datetime.timezone.utc)
+    return {
+        "engine": str(engine),
+        "engine_built_utc": built.isoformat(timespec="seconds"),
+        "repo_head": git("rev-parse", "HEAD"),
+        "repo_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+        "corpus": str(corpus), "corpus_sha256": sha256_of(corpus), "corpus_dir": str(corpus_dir),
+        "catalog_sha256": sha256_of(CATALOG),
+        "argv": argv,
+    }
 
 
 def main() -> int:
@@ -781,13 +861,16 @@ def main() -> int:
                 preflight_json.unlink(missing_ok=True)
                 run = [str(engine)] + args + ["--preflight", "--preflight-json", str(preflight_json)]
                 (mwork / "activate.cmd").write_text(" ".join(run) + "\n")
-                res = subprocess.run(run, capture_output=True, text=True, timeout=1800)
-                report = res.stdout + res.stderr
+                try:
+                    res = subprocess.run(run, capture_output=True, text=True, timeout=1800)
+                    report, status = res.stdout + res.stderr, res.returncode
+                except subprocess.TimeoutExpired:
+                    report, status = "Error: --preflight did not finish within 1800 s", -1
                 (mwork / "activate.log").write_text(report)
                 own_root = installed[mod["id"]].name.lower()
-                ok, why = judge_activation(report, res.returncode, prof.own, own_root)
+                ok, why = judge_activation(report, status, prof.own, own_root)
                 root = None
-                if res.returncode != 0:
+                if status != 0:
                     pok, pwhy = False, "the preflight process did not complete"
                 else:
                     try:
@@ -811,9 +894,9 @@ def main() -> int:
                 elif not ok:
                     rules["scenario"] = {"status": "fail", "detail": "the profile did not activate"}
                 else:
-                    sok, swhy = run_scenario(scenario, engine, dbg, args + archive_args, mwork, a.headless,
-                                             a.timeout)
-                    rules["scenario"] = {"status": "pass" if sok else "fail", "detail": swhy}
+                    sstatus, swhy = run_scenario(scenario, engine, dbg, args + archive_args, mwork, a.headless,
+                                                 a.timeout)
+                    rules["scenario"] = {"status": sstatus, "detail": swhy}
                 # Rule 4 saves where the scenario plays, else at the fixture's cell; it needs a window like rule 3.
                 if a.no_scenarios:
                     rules["save"] = {"status": "skipped", "detail": "--no-scenarios"}
@@ -845,9 +928,13 @@ def main() -> int:
     summary = summarise(results, [m for m in corpus if m["game"] in selected_games], catalog)
     partial_selection = bool(a.mod)
     (work / "results.json").write_text(json.dumps(
-        {"mods": results, "games": summary, "partial_selection": partial_selection}, indent=2) + "\n")
+        {"mods": results, "games": summary, "partial_selection": partial_selection,
+         "provenance": provenance(engine, a.corpus, corpus_dir, sys.argv[1:])}, indent=2) + "\n")
     print_summary(results, summary, partial_selection)
     print(f"lmc-conformance: results in {work / 'results.json'}")
+    if nothing_measured(results):
+        print("lmc-conformance: SKIP -- every selected mod is blocked, so nothing was measured")
+        return SKIP
     failed = any(r["verdict"] == "fail" for r in results)
     return 1 if (a.gate and failed) else 0
 
@@ -1123,6 +1210,51 @@ def self_test() -> int:
     complete = activation_rule(True, "loaded", mod, catalog, observed | {"A2"})
     check("observing all declarations does not prove disposition behavior",
           mod_verdict(dict(rules_pass, activate=complete)) == "incomplete", complete)
+    # #7647 — the runner's harness gaps.
+    good_step = {"cmd": "mod.get", "expect": "ok"}
+    check("a scenario with no step is invalid", bool(scenario_problems({"summary": "s", "step": []})))
+    check("a scenario step without `expect` is invalid", bool(scenario_problems({"summary": "s", "step": [{"cmd": "c"}]})))
+    check("a well-formed scenario is valid", scenario_problems({"summary": "s", "step": [good_step]}) == [])
+    with tempfile.TemporaryDirectory() as tmp:
+        status, why = run_scenario({"summary": "s", "step": []}, Path("engine"), Path("dbg"), [], Path(tmp), False, 1.0)
+    check("run_scenario fails a draft with no step before it launches anything",
+          status == "fail" and "invalid scenario" in why, (status, why))
+    check("a non-zero byro-dbg exit is an error", reply_error(1, "") == "byro-dbg exited 1")
+    check("an engine error reply is an error", reply_error(0, "Connected.\nError: no entity named 'X'\n") == "Error: no entity named 'X'")
+    check("a clean reply is not an error", reply_error(0, "Connecting to ByroRedux at 127.0.0.1:1...\nConnected.\n") is None)
+
+    class Replies:
+        """A session whose answer quotes the expected text inside an error reply."""
+        def __init__(self, error):
+            self.last_error = error
+
+        def run(self, _command, _log_name):
+            return "Error: no entity named 'Arghus3DNPC'"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        quoted = run_steps(Replies("Error: no entity named 'Arghus3DNPC'"), [{"cmd": "find", "expect": "Arghus3DNPC"}],
+                           Path(tmp), "step")
+        plain = run_steps(Replies(None), [{"cmd": "find", "expect": "Arghus3DNPC"}], Path(tmp), "step")
+    check("an error reply that quotes the expected text fails the step", quoted is not None and "Error:" in quoted, quoted)
+    check("the same text without an error reply passes", plain is None, plain)
+    check("no Vulkan device is a host problem", host_problem_in("ERROR byroredux: No Vulkan-capable GPU found\n"))
+    check("another engine failure is not", not host_problem_in("thread 'main' panicked at cell_loader"))
+    check("all-blocked results measured nothing", nothing_measured([{"verdict": "blocked"}, {"verdict": "blocked"}]))
+    check("one measured mod is a measurement", not nothing_measured([{"verdict": "blocked"}, {"verdict": "incomplete"}]))
+    with tempfile.TemporaryDirectory() as tmp:
+        older, newer = Path(tmp) / "release", Path(tmp) / "debug"
+        for binary, stamp in ((older, 1_000_000), (newer, 2_000_000)):
+            binary.write_bytes(b"")
+            binary.chmod(0o755)
+            os.utime(binary, (stamp, stamp))
+        check("the newer build wins over the preferred one", newest_executable([older, newer]) == newer)
+        check("no executable is none", newest_executable([Path(tmp) / "absent"]) is None)
+        corpus_copy = Path(tmp) / "corpus.toml"
+        corpus_copy.write_text("[[mod]]\n")
+        stamped = provenance(newer, corpus_copy, Path(tmp), ["--gate"])
+    check("results carry the engine, corpus, catalog and flags",
+          stamped["engine"] == str(newer) and stamped["corpus_sha256"] == hashlib.sha256(b"[[mod]]\n").hexdigest()
+          and stamped["argv"] == ["--gate"] and len(stamped["catalog_sha256"]) == 64 and "repo_head" in stamped, stamped)
     print("lmc-conformance self-test:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
