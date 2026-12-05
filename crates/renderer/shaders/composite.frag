@@ -11,6 +11,7 @@
 #include "include/blue_noise.glsl"
 // The analytic sky dome — shared with the sky-cubemap bake so both run one
 // implementation. Also declares the set-1 bindless array the sky samples.
+#include "include/interior_sky.glsl"
 #include "include/sky.glsl"
 
 // Scene-composition pass: combines the main render-pass outputs into one
@@ -1059,12 +1060,12 @@ void main() {
     // depth and lost its direct + indirect lighting in this pass.
     float depth = texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r;
     bool has_surface = depthIsSurface(depth);
-    bool authored_sky = params.depth_params.x < 0.5 && params.sky_lower.w > 1.5
+    bool authored_sky = params.depth_params.x < 0.5 && interiorSkyIsBounded(params.sky_lower.w)
         && skyThroughAuthoredWindow(fragUV, depth, has_surface);
     bool is_sky = authored_sky || (!has_surface
         && (params.depth_params.x > 0.5
-            || (params.sky_lower.w > 0.5 && params.sky_lower.w < 1.5)
-            || (params.sky_lower.w > 1.5 && boundedInteriorOpening(ivec2(gl_FragCoord.xy)))));
+            || interiorSkyIsShowSky(params.sky_lower.w)
+            || (interiorSkyIsBounded(params.sky_lower.w) && boundedInteriorOpening(ivec2(gl_FragCoord.xy)))));
 
     // REN-D8-02 / REN-D16-02 — bloom and the volumetric/height-fog term
     // used to be folded into `combined` only inside the (former) geometry

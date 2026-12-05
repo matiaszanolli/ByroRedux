@@ -29,7 +29,7 @@ pub(super) fn gi_sky_aperture_planes(
     render_origin: byroredux_core::math::Vec3,
 ) -> Vec<super::super::scene_buffer::GpuSkyAperturePlane> {
     use byroredux_core::math::Vec3;
-    if interior_sky_mode(sky_params) < 1.5 {
+    if interior_sky_mode(sky_params) < crate::shader_constants::INTERIOR_SKY_BOUNDED as f32 {
         return Vec::new();
     }
     let camera = Vec3::from_array(camera_pos);
@@ -66,15 +66,16 @@ pub(super) fn gi_sky_aperture_planes(
 /// path that leaves the cell reads the same sky the composite paints
 /// (M-LIGHT RLT-IBL-006). One function so the two cannot disagree.
 pub(super) fn interior_sky_mode(sky_params: &super::types::SkyParams) -> f32 {
-    if sky_params.is_exterior {
-        0.0
+    use crate::shader_constants::{INTERIOR_SKY_BOUNDED, INTERIOR_SKY_NONE, INTERIOR_SKY_SHOW_SKY};
+    (if sky_params.is_exterior {
+        INTERIOR_SKY_NONE
     } else if sky_params.interior_show_sky {
-        1.0
+        INTERIOR_SKY_SHOW_SKY
     } else if sky_params.portal_outdoor_sky.is_some() {
-        2.0
+        INTERIOR_SKY_BOUNDED
     } else {
-        0.0
-    }
+        INTERIOR_SKY_NONE
+    }) as f32
 }
 
 
@@ -267,22 +268,49 @@ mod gi_sky_aperture_tests {
         SkyParams { is_exterior: true, ..SkyParams::default() }
     }
 
+    /// TD7-2026-11-28-03: the GLSL decodes the mode only through `include/interior_sky.glsl`, whose thresholds are
+    /// midpoints of the `INTERIOR_SKY_*` constants. A consumer comparing the lane to a bare number would classify a
+    /// room by its own copy of the numbering.
+    #[test]
+    fn shaders_decode_the_interior_sky_mode_only_through_the_named_predicates() {
+        for (name, source) in [
+            ("composite.frag", include_str!("../../../shaders/composite.frag")),
+            ("lighting.glsl", include_str!("../../../shaders/include/lighting.glsl")),
+            ("sky.glsl", include_str!("../../../shaders/include/sky.glsl")),
+        ] {
+            for line in source.lines().map(|line| line.split("//").next().unwrap_or("")) {
+                for lane in ["sky_lower.w", "interiorSky.x"] {
+                    for (at, _) in line.match_indices(lane) {
+                        let after = line[at + lane.len()..].trim_start();
+                        let compared = after.starts_with('<') || after.starts_with('>') || after.starts_with("==");
+                        assert!(!compared, "{name}: `{lane}` is compared to a bare number; use the interiorSky* predicates");
+                    }
+                }
+            }
+        }
+        let predicates = include_str!("../../../shaders/include/interior_sky.glsl");
+        for constant in ["INTERIOR_SKY_SHOW_SKY", "INTERIOR_SKY_BOUNDED"] {
+            assert!(predicates.contains(constant), "interior_sky.glsl no longer reads {constant}");
+        }
+    }
+
     /// RLT-IBL-006: the camera and the composite read one sky mode.
     #[test]
     fn interior_sky_mode_matches_the_composite_lanes() {
-        assert_eq!(interior_sky_mode(&outdoor()), 0.0);
+        use crate::shader_constants::{INTERIOR_SKY_BOUNDED, INTERIOR_SKY_NONE, INTERIOR_SKY_SHOW_SKY};
+        assert_eq!(interior_sky_mode(&outdoor()), INTERIOR_SKY_NONE as f32);
         // No outdoor palette at all: only a harness with no `SkyParamsRes` builds this
         // (`build_sky_params` gives every loaded interior one, #7391).
         let no_outdoor_palette = SkyParams { is_exterior: false, ..SkyParams::default() };
-        assert_eq!(interior_sky_mode(&no_outdoor_palette), 0.0);
+        assert_eq!(interior_sky_mode(&no_outdoor_palette), INTERIOR_SKY_NONE as f32);
         let show_sky = SkyParams { is_exterior: false, interior_show_sky: true, ..SkyParams::default() };
-        assert_eq!(interior_sky_mode(&show_sky), 1.0);
+        assert_eq!(interior_sky_mode(&show_sky), INTERIOR_SKY_SHOW_SKY as f32);
         let bounded = SkyParams {
             is_exterior: false,
             portal_outdoor_sky: Some(outdoor().into()),
             ..SkyParams::default()
         };
-        assert_eq!(interior_sky_mode(&bounded), 2.0);
+        assert_eq!(interior_sky_mode(&bounded), INTERIOR_SKY_BOUNDED as f32);
         // A sealed room is the same mode with no openings: it reads mode 2 and uploads no planes,
         // so a GI escape falls through to the authored ambient exactly as mode 0 would (#7391).
         assert!(gi_sky_aperture_planes(&bounded, &[], [0.0; 3], Vec3::ZERO).is_empty());

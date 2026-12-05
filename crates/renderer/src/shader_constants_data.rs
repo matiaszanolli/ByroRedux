@@ -2409,6 +2409,16 @@ pub const RENDER_DEBUG_MATERIAL_METALNESS: u32 = 25;
 pub const RENDER_DEBUG_MODE_MAX: u32 = RENDER_DEBUG_MATERIAL_METALNESS;
 pub const RENDER_DEBUG_LEGACY_FLAGS: u32 = u32::MAX;
 
+// The interior sky mode (TD7-2026-11-28-03), packed as a float into the composite's `sky_lower.w` and the camera's
+// `interiorSky.x`. Host: `interior_sky_mode`; shaders: the predicates in `include/interior_sky.glsl`, which compare
+// against midpoints between these values. 0 none (an exterior, or no outdoor palette).
+pub const INTERIOR_SKY_NONE: u32 = 0;
+// Show Sky: the whole cell is open to the sky.
+pub const INTERIOR_SKY_SHOW_SKY: u32 = 1;
+// An interior with an outdoor palette, whose sky shows only through marked openings (a sealed room is this mode with
+// none).
+pub const INTERIOR_SKY_BOUNDED: u32 = 2;
+
 // Debug-viz bit flags packed into `jitter.z` by the renderer
 // (`parse_render_debug_flags_env` + `GpuCamera` upload). Runtime-set
 // via `BYROREDUX_RENDER_DEBUG=<bitmask>` env var or console for
@@ -3558,6 +3568,9 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint RENDER_DEBUG_MATERIAL_ROUGHNESS),
     shader_define!(Uint RENDER_DEBUG_MATERIAL_METALNESS),
     shader_define!(Uint RENDER_DEBUG_MODE_MAX),
+    shader_define!(Uint INTERIOR_SKY_NONE),
+    shader_define!(Uint INTERIOR_SKY_SHOW_SKY),
+    shader_define!(Uint INTERIOR_SKY_BOUNDED),
     shader_define!(Uint RENDER_DEBUG_LEGACY_FLAGS),
     HeaderLine::Blank,
     HeaderLine::Comment("Debug-viz bit flags (set via console for renderer bisects)."),

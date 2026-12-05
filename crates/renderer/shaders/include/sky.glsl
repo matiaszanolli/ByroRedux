@@ -64,6 +64,7 @@ struct SkyDome {
 // function in it takes one; its own guard makes a consumer's second
 // `#include` a no-op.
 #include "include/clouds.glsl"
+#include "include/interior_sky.glsl"
 
 float weather_hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -97,7 +98,7 @@ vec3 weather_sky_details(SkyDome dome, vec3 sky, vec3 dir, float elevation) {
     // (`sky_lower.w == 1`) and bounded apertures (`== 2`). Gating on
     // `depth_params.x` alone left those skies starless and moonless while the
     // same room's window-portal cube (packed `depth_params.x = 1`) had both.
-    if (dome.depth_params.x <= 0.5 && dome.sky_lower.w <= 0.5) {
+    if (dome.depth_params.x <= 0.5 && !interiorSkyShowsSky(dome.sky_lower.w)) {
         return sky;
     }
     // sun_dir.y is positive while the sun is above the horizon and is the

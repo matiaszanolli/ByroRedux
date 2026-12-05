@@ -6,6 +6,7 @@
 // and in earlier includes. Do not compile on its own.
 
 #include "include/groundcover_light.glsl"
+#include "include/interior_sky.glsl"
 
 // ── EXAL ground cover §12.5, the terrain receiver (#4057) ───────────
 //
@@ -642,8 +643,8 @@ vec3 pathEnvironmentRadiance(vec3 origin, vec3 direction) {
     // the cell (Show Sky), or leaves it through a marked opening (bounded
     // apertures), sees the portal sky the cube is baked from, not the authored
     // ambient. The cube carries that portal palette in such interiors.
-    if (exteriorSkyTint.w > 0.5 && interiorSky.x > 0.5
-        && (interiorSky.x < 1.5 || pathCrossesSkyAperture(origin - renderOrigin.xyz, rayDir))) {
+    if (exteriorSkyTint.w > 0.5 && interiorSkyShowsSky(interiorSky.x)
+        && (!interiorSkyIsBounded(interiorSky.x) || pathCrossesSkyAperture(origin - renderOrigin.xyz, rayDir))) {
         return exteriorSkyRadianceOr(rayDir, exteriorSkyTint.rgb);
     }
     if (dalcFlags.x > 0.5) {

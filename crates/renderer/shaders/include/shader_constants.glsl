@@ -666,6 +666,9 @@
 #define RENDER_DEBUG_MATERIAL_ROUGHNESS 24u
 #define RENDER_DEBUG_MATERIAL_METALNESS 25u
 #define RENDER_DEBUG_MODE_MAX 25u
+#define INTERIOR_SKY_NONE 0u
+#define INTERIOR_SKY_SHOW_SKY 1u
+#define INTERIOR_SKY_BOUNDED 2u
 #define RENDER_DEBUG_LEGACY_FLAGS 4294967295u
 
 // Debug-viz bit flags (set via console for renderer bisects).

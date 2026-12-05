@@ -219,7 +219,7 @@ mod tests {
             .expect("weather_sky_details still computes its night factor")
             .0;
         assert!(
-            gate.contains("if (dome.depth_params.x <= 0.5 && dome.sky_lower.w <= 0.5) {"),
+            gate.contains("if (dome.depth_params.x <= 0.5 && !interiorSkyShowsSky(dome.sky_lower.w)) {"),
             "weather_sky_details must return early only when neither the exterior \
              flag nor an interior outdoor-sky mode is set (#4908)",
         );
