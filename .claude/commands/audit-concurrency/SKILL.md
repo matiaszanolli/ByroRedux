@@ -417,9 +417,9 @@ The access model and the mechanical declaration guard (`system_access_declaratio
   projectile-flight and VM `ProcessTrapHit` producers dropped every dart-trap hit; a registration-order bug the
   access analyzer cannot see; the ObScript `obscript_hit_system` consumer joined the same test as a split-out system, #6293
   6208348f7. VATS hits are raised by the Early exclusive `vats_playback_system` after `vats_mode_system` (`vats_confirm`
-  only charges AP and starts playback, from the menu or the console); neither producer list in these tests names it, so only
-  its stage orders it, and the comments there and on `console_raised_hits_are_queued_after_the_frame_cleanup` (#7320) still
-  say `vats_confirm` raises the hits), `provocation_follows_the_damage_pass_and_precedes_the_hit_cleanup` (#7678, 36f96b474),
+  only charges AP and starts playback, from the menu or the console); both producer lists in these tests name
+  it since #7735, c7b8eb627; the debug-drain guard is `console_raised_activations_are_queued_after_the_frame_cleanup`
+  (#7320), about the `ActivateEvent` `script.activate` inserts), `provocation_follows_the_damage_pass_and_precedes_the_hit_cleanup` (#7678, 36f96b474),
   `dialogue_equipment_events_reach_consumers_before_cleanup` (#7481, 0b08b706b), `no_system_name_is_registered_twice`
   (#7558, 6b7b68a44), `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers`
   (`VatsState`: the Early parallel `player_controller_system` movement gate and the app loop's `dt` scaling read the PREVIOUS

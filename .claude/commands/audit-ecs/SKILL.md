@@ -367,9 +367,10 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   `hit_event_consumers_run_after_every_producer` (`mine_system`, #6580/#6540, is a producer). VATS hits come from
   `vats_playback_system` (Early exclusive, registered after `vats_mode_system`; the two are the `VatsState` writers
   since #6647 — `vats_confirm`, from the VATS menu or `vats.confirm`, only starts playback), so they reach the same
-  frame's consumers. That order is registration position only: no `schedule_order` guard names
-  `vats_playback_system`, and the comments in `hit_event_consumers_run_after_every_producer` and
-  `console_raised_hits_are_queued_after_the_frame_cleanup` (#7320) still say `vats.confirm` raises the hit.
+  frame's consumers. `hit_event_consumers_run_after_every_producer` and
+  `provocation_follows_the_damage_pass_and_precedes_the_hit_cleanup` name `vats_playback_system` as a producer
+  (#7735, c7b8eb627). The debug-drain guard is `console_raised_activations_are_queued_after_the_frame_cleanup`
+  (#7320): the drain no longer raises hits, only the `ActivateEvent` from `script.activate`.
   `player_controller_system`'s VATS movement gate reads the previous frame's mode — an intended one-frame lag, pinned by
   `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers` (#6812 `f6a991435`). Since #6684 `2a02c5446` the
   schedule-order guards (`boot/schedule/mod.rs`) read the **built** schedule (`build_scheduler()` + `access_report()` through the
