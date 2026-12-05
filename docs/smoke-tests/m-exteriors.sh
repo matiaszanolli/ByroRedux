@@ -81,6 +81,18 @@ fo3_known_megaton_seams() {
         && "$4" == "0,-8/0,-7;0,-7/0,-6;0,-7/1,-7;0,-6/1,-6;1,-7/1,-6" ]]
 }
 
+# ── #7585: which modes launch the engine with `--fly` ──
+#
+# A `--fly` run resolves to the FlyCam profile and never runs the spawn ground probe, so its `spawn-probe:` line
+# is legitimately absent; every other mode loads an ESM exterior and must log it. The launch flags and the
+# probe gate both read this, so they cannot disagree.
+#
+# Args:  <mode>
+# Returns 0 when the mode passes `--fly`.
+mode_flies() {
+    [[ "$1" == boundary || "$1" == soak || "$1" == water ]]
+}
+
 # ── DLOD-GATE-006: a family the profile's worldspace authors must be resident ──
 #
 # #6637 — `lod-coverage:` used to fail on overlaps, churn and `held_back`, but not on an absent
@@ -267,6 +279,23 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check3 reject fo3 0 0 none
     # Another profile.
     check3 reject fnv 5 160 "$megaton_pairs"
+    check_flies() {
+        local want="$1" mode="$2" got=no
+        if mode_flies "$mode"; then got=yes; fi
+        if [[ "$got" != "$want" ]]; then
+            echo "  self-test FAIL: mode_flies($mode) = $got, want $want"
+            fails=1
+        else
+            echo "  ok: mode_flies($mode) = $got"
+        fi
+    }
+    echo "smoke[m-exteriors]: --self-test — which modes may lack a spawn-probe line (#7585)"
+    check_flies yes boundary
+    check_flies yes soak
+    check_flies yes water
+    # static and cycle load an ESM without --fly, so they must log the probe.
+    check_flies no static
+    check_flies no cycle
     if (( fails != 0 )); then
         echo "smoke[m-exteriors]: --self-test FAILED"
         exit 1
@@ -534,13 +563,14 @@ run_profile () {
         bench_args+=(--upscaler "$EXTERIOR_UPSCALER")
     fi
     if [[ "$MODE" == boundary ]]; then
-        bench_args+=(--bench-mode renderer-stepped --bench-camera grid-cross --fly)
+        bench_args+=(--bench-mode renderer-stepped --bench-camera grid-cross)
     elif [[ "$MODE" == soak ]]; then
-        bench_args+=(--bench-mode renderer-stepped --bench-camera grid-soak --fly)
-    elif [[ "$MODE" == water ]]; then
-        bench_args+=(--bench-mode system-live --fly)
+        bench_args+=(--bench-mode renderer-stepped --bench-camera grid-soak)
     else
         bench_args+=(--bench-mode system-live)
+    fi
+    if mode_flies "$MODE"; then
+        bench_args+=(--fly)
     fi
     mkdir -p "$profile_dir"
 
@@ -1061,7 +1091,11 @@ EOF
         local coverage_line
         coverage_line="$(grep -oE 'lod-coverage: [^"]*' "$debug_log" | head -1 || true)"
         if [[ -z "$coverage_line" ]]; then
-            echo "exterior-smoke[$label]: WARN - lod.coverage reported nothing (pre-#2371 binary, or an interior-only profile)"
+            # #7585 — every profile is an exterior and this script builds the engine it runs, so an absent
+            # line is a dropped debug session or a renamed telemetry line, never an old binary. The nested
+            # absent-family and moat rules below only run on a line, so skipping it must not read as a pass.
+            echo "exterior-smoke[$label]: HARD FAIL - lod.coverage reported nothing (dropped debug session or a renamed lod-coverage line)"
+            hard_fail=1
         else
             local cov_sampled cov_overlaps cov_full_overlaps cov_vwd_overlaps cov_terrain_churn cov_object_churn cov_held_back
             local cov_tree_churn cov_terrain_res cov_object_res cov_tree_res cov_placement_res cov_object_moat cov_tree_moat
@@ -1088,7 +1122,8 @@ EOF
             cov_object_moat="$(grep -oE 'object_moat_cells=[0-9]+' <<< "$coverage_line" | cut -d= -f2 || true)"
             cov_tree_moat="$(grep -oE 'tree_moat_cells=[0-9]+' <<< "$coverage_line" | cut -d= -f2 || true)"
             if [[ "$cov_sampled" != "1" ]]; then
-                echo "exterior-smoke[$label]: WARN - lod.coverage never sampled (no LOD reconcile ran this traversal)"
+                echo "exterior-smoke[$label]: HARD FAIL - lod.coverage never sampled (no LOD reconcile ran this traversal): $coverage_line"
+                hard_fail=1
             elif [[ ! "$cov_overlaps" =~ ^[0-9]+$ || ! "$cov_full_overlaps" =~ ^[0-9]+$ \
                     || ! "$cov_vwd_overlaps" =~ ^[0-9]+$ \
                     || ! "$cov_terrain_churn" =~ ^[0-9]+$ || ! "$cov_object_churn" =~ ^[0-9]+$ \
@@ -1139,7 +1174,8 @@ EOF
         local seam_line
         seam_line="$(grep -oE 'terrain-seams: [^"]*' "$debug_log" | head -1 || true)"
         if [[ -z "$seam_line" ]]; then
-            echo "exterior-smoke[$label]: WARN - terrain.seams reported nothing (pre-#2371-item-7 binary, or an interior-only profile)"
+            echo "exterior-smoke[$label]: HARD FAIL - terrain.seams reported nothing (dropped debug session or a renamed terrain-seams line)"
+            hard_fail=1
         else
             local seam_sampled seam_checked seam_dirty seam_height_mismatch seam_normal_mismatch seam_first_pair seam_pair_list
             seam_sampled="$(grep -oE 'sampled=[01]' <<< "$seam_line" | cut -d= -f2 || true)"
@@ -1150,7 +1186,8 @@ EOF
             seam_first_pair="$(grep -oE 'first_dirty_pair=[^ ]+' <<< "$seam_line" | cut -d= -f2 || true)"
             seam_pair_list="$(grep -oE 'dirty_pair_list=[^ ]+' <<< "$seam_line" | cut -d= -f2 || true)"
             if [[ "$seam_sampled" != "1" ]]; then
-                echo "exterior-smoke[$label]: WARN - terrain.seams never sampled (no adjacent resident-cell pair with LAND on both sides this traversal)"
+                echo "exterior-smoke[$label]: HARD FAIL - terrain.seams never sampled (no adjacent resident-cell pair with LAND on both sides this traversal): $seam_line"
+                hard_fail=1
             elif [[ ! "$seam_checked" =~ ^[0-9]+$ || ! "$seam_dirty" =~ ^[0-9]+$ \
                     || ! "$seam_height_mismatch" =~ ^[0-9]+$ || ! "$seam_normal_mismatch" =~ ^[0-9]+$ ]]; then
                 echo "exterior-smoke[$label]: HARD FAIL - incomplete terrain.seams line: $seam_line"
@@ -1189,9 +1226,18 @@ EOF
     probe_line="$(grep -oE 'spawn-probe: result=[a-z-]+ colliders=[0-9]+[^"]*' "$stderr_log" \
         | head -1 || true)"
     if [[ -z "$probe_line" ]]; then
-        # Absent is not automatically a failure: --fly profiles never probe.
-        echo "exterior-smoke[$label]: INFO - no spawn ground probe (FlyCam profile)"
-        probe_result="n/a"
+        if mode_flies "$MODE"; then
+            # --fly profiles never probe.
+            echo "exterior-smoke[$label]: INFO - no spawn ground probe (FlyCam profile)"
+            probe_result="n/a"
+        else
+            # #7585 — static and cycle pass no --fly and load an ESM, so `plan_character_spawn` ran and logged
+            # the line (`scene.rs`); its absence would otherwise switch the EX-04 ground gate off. A
+            # `BYROREDUX_EXTERIOR_RUST_LOG` below info also hides it.
+            echo "exterior-smoke[$label]: HARD FAIL - no spawn-probe line on a non-fly run (renamed message, or BYROREDUX_EXTERIOR_RUST_LOG below info)"
+            probe_result="absent"
+            hard_fail=1
+        fi
     else
         probe_result="$(grep -oE 'result=[a-z-]+' <<< "$probe_line" | cut -d= -f2)"
         local probe_colliders
@@ -1212,7 +1258,8 @@ EOF
     health_total="$(sed 's/\\n/\n/g' "$debug_log" \
         | grep -oE 'since startup: *rgb=[0-9]+ alpha=[0-9]+' | head -1 || true)"
     if [[ -z "$health_total" ]]; then
-        echo "exterior-smoke[$label]: WARN - r.health reported nothing (pre-#2736 binary?)"
+        echo "exterior-smoke[$label]: HARD FAIL - r.health reported nothing (#7585: a truncated debug session must not pass the image-health gate)"
+        hard_fail=1
     else
         local hrgb halpha
         hrgb="$(grep -oE 'rgb=[0-9]+' <<< "$health_total" | cut -d= -f2)"
@@ -1241,8 +1288,9 @@ EOF
         | sed -e 's/^byro> "//' -e 's/"$//' \
         | grep '^env:' > "$env_report" || true
     if [[ ! -s "$env_report" ]]; then
-        echo "exterior-smoke[$label]: WARN - env.health reported nothing (pre-#2368 binary?)"
+        echo "exterior-smoke[$label]: HARD FAIL - env.health reported nothing (#7585: a truncated debug session must not pass the environment gate)"
         env_result=absent
+        hard_fail=1
     elif ! grep -Fq 'lighting=present sky=present' "$env_report"; then
         echo "exterior-smoke[$label]: HARD FAIL - environment resources missing after load:"
         sed 's/^/    /' "$env_report"
@@ -1300,6 +1348,11 @@ EOF
         fi
     fi
 
+    # #7585 — `tex.missing` is issued in every mode; no reply leaves the #4508 gate below with nothing to read.
+    if [[ "$missing_textures" == "unknown" ]]; then
+        echo "exterior-smoke[$label]: HARD FAIL - tex.missing reported nothing (the #4508 missing-texture gate could not run)"
+        hard_fail=1
+    fi
     if [[ "$missing_textures" != "unknown" && "$missing_textures" != "0" ]]; then
         echo "exterior-smoke[$label]: WARN - $missing_textures unique missing textures"
     fi
