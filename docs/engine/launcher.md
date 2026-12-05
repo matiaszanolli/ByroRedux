@@ -212,8 +212,11 @@ describe.
 
 ### 2.4 Precedence
 
-Explicit argv always wins over `--boot`, so a developer can override one field
-of a launcher-written request without editing TOML:
+Explicit argv always wins over `--boot` and `--game`, so a developer can
+override one field of a launcher-written request without editing TOML. Most
+flags are read at their first occurrence, so generated ones follow the typed
+ones. Mesh, texture, sound and material archives and `--mod-root` give a later
+entry priority, so generated ones go ahead of the typed ones (#7747):
 
 ```
 cargo run -- --boot ~/.byroredux/launcher-boot.toml --cell WhiterunBanneredMare

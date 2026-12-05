@@ -4,17 +4,55 @@
 //! one-way: the launcher never parses argv, and nothing downstream of the
 //! expansion seam learns that a launcher exists.
 //!
-//! **Precedence.** Generated flags are *appended after* the user's own argv, so
-//! the engine's established first-occurrence-wins rule leaves an explicit
-//! command-line flag in control of its request-file counterpart. Where
-//! appending would be actively confusing rather than merely inert — a second
+//! **Precedence.** What the user typed wins. Most flags are read at their first
+//! occurrence, so generated ones are appended after the user's argv; the
+//! [`LATER_WINS_FLAGS`] lists give a later entry priority, so generated ones
+//! go ahead of the typed ones ([`merge_generated_args`], #7747). Where adding
+//! a flag would be actively confusing rather than merely inert — a second
 //! `--cell` when the user already named one — the generated flag is suppressed
 //! and a note explains why. This mirrors what `expand_game_profile_args`
 //! already does with its own `has_location` check.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::{Action, BootRequest};
+
+/// Repeatable flags whose later value outranks an earlier one: the mesh,
+/// texture, sound and material archive pools, and mod roots (lowest priority
+/// first). `--scripts-bsa` is not one: its first-listed archive wins.
+const LATER_WINS_FLAGS: [&str; 5] = ["--bsa", "--textures-bsa", "--sounds-bsa", "--materials-ba2", "--mod-root"];
+
+/// `typed` with `generated` flags added so that the typed ones keep priority
+/// (#7747). A generated [`LATER_WINS_FLAGS`] pair goes ahead of the first typed
+/// use of that flag; everything else is appended. Generated flags keep their
+/// order among themselves. Both argv expanders add through this.
+pub fn merge_generated_args(typed: Vec<String>, generated: Vec<String>) -> Vec<String> {
+    let mut ahead = BTreeMap::<usize, Vec<String>>::new();
+    let mut appended = Vec::new();
+    let mut generated = generated.into_iter();
+    while let Some(arg) = generated.next() {
+        let first_typed = LATER_WINS_FLAGS
+            .contains(&arg.as_str())
+            .then(|| typed.iter().position(|typed| *typed == arg))
+            .flatten();
+        match first_typed {
+            Some(at) => {
+                let slot = ahead.entry(at).or_default();
+                slot.push(arg);
+                slot.extend(generated.next());
+            }
+            None => appended.push(arg),
+        }
+    }
+    let mut out = Vec::new();
+    for (index, arg) in typed.into_iter().enumerate() {
+        out.extend(ahead.remove(&index).unwrap_or_default());
+        out.push(arg);
+    }
+    out.extend(appended);
+    out
+}
 
 /// The generated flags plus human-readable notes about anything suppressed or
 /// unresolvable. Callers print the notes; nothing here logs on its own, so the
@@ -43,7 +81,8 @@ impl BootRequest {
     /// actually typed.
     ///
     /// `existing` is read only to decide what to suppress; it is never
-    /// modified or reordered. The returned args are meant to be appended to it.
+    /// modified or reordered. Add the returned args to it with
+    /// [`merge_generated_args`].
     pub fn to_args(&self, existing: &[String]) -> Expansion {
         let mut out = Expansion::default();
         self.push_content_source(existing, &mut out);
@@ -525,5 +564,34 @@ mod tests {
         let text = request.to_toml_string().unwrap();
         assert!(text.contains("[mods]"), "{text}");
         assert_eq!(BootRequest::from_toml_str(&text).unwrap(), request);
+    }
+
+    /// #7747 — one assertion per pool: a typed archive or root must come after
+    /// the generated ones where later wins, and before them where first wins.
+    #[test]
+    fn typed_archives_and_roots_keep_priority_over_generated_ones() {
+        for flag in LATER_WINS_FLAGS {
+            let merged = merge_generated_args(
+                argv(&["byroredux", flag, "mine", "--cell", "X", flag, "mine2"]),
+                argv(&["--esm", "B.esm", flag, "low", flag, "high"]),
+            );
+            assert_eq!(
+                merged,
+                argv(&["byroredux", flag, "low", flag, "high", flag, "mine", "--cell", "X", flag, "mine2", "--esm", "B.esm"]),
+                "{flag}"
+            );
+        }
+        let merged = merge_generated_args(
+            argv(&["byroredux", "--scripts-bsa", "mine"]),
+            argv(&["--scripts-bsa", "vanilla"]),
+        );
+        assert_eq!(merged, argv(&["byroredux", "--scripts-bsa", "mine", "--scripts-bsa", "vanilla"]));
+    }
+
+    #[test]
+    fn with_nothing_typed_the_generated_args_are_appended_unchanged() {
+        let generated = argv(&["--esm", "B.esm", "--bsa", "a", "--textures-bsa", "b", "--new-game"]);
+        let merged = merge_generated_args(argv(&["byroredux"]), generated.clone());
+        assert_eq!(merged[1..], generated[..]);
     }
 }

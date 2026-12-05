@@ -7,7 +7,7 @@
 //! makes the equivalence tests at the bottom of this file possible.
 
 use anyhow::{Context, Result};
-use byroredux_boot_request::BootRequest;
+use byroredux_boot_request::{merge_generated_args, BootRequest};
 
 use crate::cli_args::parse_string_arg;
 use crate::settings_io;
@@ -15,12 +15,12 @@ use crate::settings_io;
 /// Phase 20 — `--game <key>` CLI expansion. Looks up the named
 /// profile in `assets/debug_profiles.toml` (+ per-user override at
 /// `~/.byroredux/profiles.toml`), resolves `<games-root>/<subdir>`,
-/// and appends synthetic archive args to the input list. With
+/// and adds synthetic archive args to the input list. With
 /// `--new-game`, it also expands the profile's authored intro
 /// worldspace/grid/radius. The user's own flags
-/// stay at the FRONT — first-occurrence-wins for unique args means
-/// a user `--esm Custom.esm` beats the profile default; additive
-/// args (`--bsa`) take both. No-op when `--game` is absent.
+/// keep priority: a user `--esm Custom.esm` beats the profile default, and
+/// a user archive beats the profile's for a file both ship
+/// ([`merge_generated_args`]). No-op when `--game` is absent.
 ///
 /// `--games-root <path>` and `BYROREDUX_GAMES_ROOT` env var
 /// override the default `/mnt/data/SteamLibrary/steamapps/common`.
@@ -38,9 +38,9 @@ use crate::settings_io;
 /// the profile expander then sees `--esm` and leaves it alone. Nothing
 /// downstream of these two functions learns that a launcher exists.
 ///
-/// Generated flags are appended after the user's own argv, so an explicit
-/// command-line flag keeps first-occurrence precedence over its counterpart in
-/// the request file. See `docs/engine/launcher.md` §2.
+/// Generated flags are added so an explicit command-line flag keeps priority
+/// over its counterpart in the request file ([`merge_generated_args`]). See
+/// `docs/engine/launcher.md` §2.
 ///
 /// A request that cannot be read, parsed, or version-matched is a hard error
 /// rather than a warning: the launcher wrote it, so a bad one means the two
@@ -53,7 +53,7 @@ pub(super) fn expand_boot_request(args: Vec<String>) -> Result<Vec<String>> {
     let request = BootRequest::load(&path)
         .with_context(|| format!("--boot {path}: could not load the launcher boot request"))?;
 
-    let mut args = strip_flag_and_value(args, "--boot");
+    let args = strip_flag_and_value(args, "--boot");
 
     // The settings registry is read from this path before `VulkanContext` is
     // created, so pointing at it here is what lets a launcher steer renderer
@@ -81,8 +81,7 @@ pub(super) fn expand_boot_request(args: Vec<String>) -> Result<Vec<String>> {
         "--boot {path}: expanded to {} argument(s)",
         expansion.args.len()
     );
-    args.extend(expansion.args);
-    Ok(args)
+    Ok(merge_generated_args(args, expansion.args))
 }
 
 #[cfg(test)]
@@ -304,6 +303,20 @@ pub(crate) fn profile_archive_args(
     args
 }
 
+/// `args` with the profile's `--esm` and archives added below what was typed: a
+/// user's `--esm` wins on first occurrence, and their archives keep priority
+/// through [`merge_generated_args`] (#7747).
+fn add_profile_content(
+    args: Vec<String>,
+    entry: &byroredux_core::ecs::GameProfileEntry,
+    data_dir: &std::path::Path,
+    game_key: &str,
+) -> Vec<String> {
+    let mut generated = vec!["--esm".to_owned(), data_dir.join(&entry.esm).to_string_lossy().into_owned()];
+    generated.extend(profile_archive_args(entry, data_dir, game_key));
+    merge_generated_args(args, generated)
+}
+
 pub(super) fn expand_game_profile_args(mut args: Vec<String>) -> Vec<String> {
     let new_game = args.iter().any(|arg| arg == "--new-game");
     // Launch defaults from the `[defaults]` table (profiles.toml,
@@ -390,17 +403,13 @@ pub(super) fn expand_game_profile_args(mut args: Vec<String>) -> Vec<String> {
     // profile key; the archives on disk decide which list set applies.
     let entry = entry.for_data_dir(&data_dir);
 
-    // Append profile-derived args. User's earlier --esm wins on
-    // first-occurrence-wins; additive --bsa flags compose.
     eprintln!(
         "--game {} expanding from {} (data dir: {})",
         game_key,
         entry.name,
         data_dir.display(),
     );
-    args.push("--esm".to_string());
-    args.push(data_dir.join(&entry.esm).to_string_lossy().into_owned());
-    args.extend(profile_archive_args(&entry, &data_dir, &game_key));
+    args = add_profile_content(args, &entry, &data_dir, &game_key);
 
     if new_game {
         let has_location = ["--cell", "--grid", "--wrld"]
@@ -577,6 +586,34 @@ mod optional_archive_tier_tests {
         let mut args = vanilla();
         push_optional_archive_args(&mut args, dir.path(), &["cc.bsa".to_owned()], "test", Some(GameKind::Fallout3NV));
         assert_eq!(args.iter().filter(|arg| *arg == "--scripts-bsa").count(), 1, "{args:?}");
+    }
+}
+
+#[cfg(test)]
+mod profile_precedence_tests {
+    use super::add_profile_content;
+    use std::path::Path;
+
+    /// #7747 — the shipped profile's archives go below the typed ones in every
+    /// pool. Order only, so no game needs to be installed. The profile file is
+    /// named outright: the test's directory holds none.
+    #[test]
+    fn a_typed_archive_outranks_the_profile_archives() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/debug_profiles.toml");
+        let registry = byroredux_game_detect::profiles::load_with_user_path(Some(&shipped));
+        let entry = registry.get("fnv").expect("the shipped profiles describe fnv");
+        let pools = ["--bsa", "--textures-bsa", "--sounds-bsa"];
+        let mut args = vec!["byroredux".to_owned()];
+        for flag in pools {
+            args.extend([flag.to_owned(), format!("mine{flag}.bsa")]);
+        }
+        let expanded = add_profile_content(args, entry, Path::new("/no/install"), "fnv");
+        for flag in pools {
+            let listed: Vec<&String> =
+                expanded.windows(2).filter(|pair| pair[0] == flag).map(|pair| &pair[1]).collect();
+            assert!(listed.len() > 1, "the profile lists {flag} archives: {expanded:?}");
+            assert_eq!(**listed.last().unwrap(), format!("mine{flag}.bsa"), "{expanded:?}");
+        }
     }
 }
 

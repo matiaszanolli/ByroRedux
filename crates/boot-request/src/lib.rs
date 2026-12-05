@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 mod args;
 
-pub use args::Expansion;
+pub use args::{merge_generated_args, Expansion};
 
 /// Contract version written into every request and checked strictly on read.
 ///
