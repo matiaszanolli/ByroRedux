@@ -1,9 +1,8 @@
 # VATS and Action Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 7 folds in review round 3: the
-state of each requirement at HEAD is in one dated table (§5), and §6
-records the engine's own rules where no source states the original's. No
-requirement changed in meaning. The history of every revision is in §12.
+**Status**: ACTIVE (2026-12-04). Revision 8 records the owner's approval
+of revision 7; no requirement changed in meaning. The history of every
+revision is in §12.
 Statements about how the original engines
 behave cite external sources (the GECK and Fallout 4 CK wiki dumps under
 `/mnt/data/src/reference/`, the Fallout wiki, the games' own master files
@@ -832,3 +831,4 @@ Each needs the project owner. The recommendation is the first option.
 | 5 | 2026-11-03 | → ACTIVE: parent #6350 and phase issues #6644–#6650 filed; the Phase 0 verify items are acceptance criteria of #6644 | — |
 | 6 | 2026-11-05 | §3 row 6: the to-hit skill term reads the player's skill for the weapon's `DNAM` @104 code. It had read `ETYP`, an equip-type enum on FO3/FNV, so every weapon priced at the neutral 50 | claude: revise |
 | 7 | 2026-12-04 | Review round 3 folded in: HEAD re-measured at `f558cd6d9` into one dated §5 table (Phases 2–4 work: playback, CAMS/CPTH, mode exits, limb effects, dismemberment record, GetVATSValue 408, limb groups, the FO3/FNV menu, FO4 `RACE.GNAM`), every "Today" sentence removed from the requirements and §3.1; line references replaced by symbols; §6 rows 9–13 for burst rounding, no ammunition in VATS, the dead-target drop with its AP refund (#7727), the camera-selection rules (#7725) and the no-shot view; Starfield cited to Bethesda Support; `docs/engine/vats.md` linked in Related and §11; Phase 3 exit names its tests; VATS-PLAY-004 and -008 observables; phase state left to the tracking issues; the status line cut to the current revision. No requirement changed in meaning | claude: revise |
+| 8 | 2026-12-04 | Revision 7's text approved: the dated §5 state table at `f558cd6d9`, §6 rows 9–13 (burst rounding, no ammunition in VATS, the dead-target drop with its AP refund, the camera-selection rules, the no-shot view), the Starfield citation, the design links, the Phase 3 exit's tests and the VATS-PLAY-004 / -008 observables | owner: approved |
