@@ -260,17 +260,20 @@ impl ConsoleCommand for CraftCommand {
             Some("bench") => {
                 let samples = parts.next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1000);
                 match crate::crafting::measure(world, crate::crafting::Station::at(bench), samples) {
-                    Some(m) => CommandOutput::lines(vec![
-                        format!(
-                            "craft bench: {} recipe(s) listed from a catalog of {}, {} evaluation(s) per query, {} catalog build(s)",
-                            m.recipes, m.catalog_recipes, m.evaluations_per_query, m.catalog_builds
-                        ),
-                        format!(
-                            "craft bench: {} samples, p50 {:.1} us, p95 {:.1} us, max {:.1} us",
-                            m.samples, m.p50_us, m.p95_us, m.max_us
-                        ),
-                    ]),
-                    None => CommandOutput::error("craft: no crafting session state to measure"),
+                    Some(m) => {
+                        let mut lines = vec![format!(
+                            "craft bench: {} recipe(s) listed from a catalog of {}, {} evaluation(s) per query, {} on {} idle queries, {} catalog build(s)",
+                            m.recipes, m.catalog_recipes, m.evaluations_per_query, m.idle_evaluations, m.samples, m.catalog_builds
+                        )];
+                        lines.extend([("cold", m.cold), ("one change", m.change), ("idle", m.idle)].map(|(case, time)| {
+                            format!(
+                                "craft bench: {case}: {} samples, p50 {:.1} us, p95 {:.1} us, max {:.1} us",
+                                m.samples, time.p50_us, time.p95_us, time.max_us
+                            )
+                        }));
+                        CommandOutput::lines(lines)
+                    }
+                    None => CommandOutput::error("craft: nothing to measure: no session state, or no listed recipe takes an ingredient"),
                 }
             }
             // The activation's own door: the app opens the crafting page next frame.

@@ -769,51 +769,103 @@ fn build_snapshot(world: &World, station: Station) -> byroredux_native_ui::Craft
     byroredux_native_ui::CraftingSnapshot { bench_name, recipes, preview: None }
 }
 
+/// Wall times of one case, in microseconds, from the sorted samples.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Timing {
+    pub(crate) p50_us: f64,
+    pub(crate) p95_us: f64,
+    pub(crate) max_us: f64,
+}
+
+impl Timing {
+    fn of(mut micros: Vec<f64>) -> Option<Self> {
+        micros.sort_by(f64::total_cmp);
+        let at = |fraction: f64| micros.get(((micros.len().checked_sub(1)? as f64) * fraction).round() as usize).copied();
+        Some(Self { p50_us: at(0.5)?, p95_us: at(0.95)?, max_us: at(1.0)? })
+    }
+}
+
 /// What `craft bench` reports: the menu's CPU time and the work behind it (PRD §8; corpus §11).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Measurement {
     pub(crate) recipes: usize,
     pub(crate) samples: usize,
-    /// Microseconds, from the sorted samples.
-    pub(crate) p50_us: f64,
-    pub(crate) p95_us: f64,
-    pub(crate) max_us: f64,
-    /// Recipe eligibility evaluations one query makes.
+    /// The first query of a session.
+    pub(crate) cold: Timing,
+    /// The first query after one ingredient count changed.
+    pub(crate) change: Timing,
+    /// A query with nothing changed.
+    pub(crate) idle: Timing,
+    /// Recipe eligibility evaluations one cold query makes.
     pub(crate) evaluations_per_query: u64,
+    /// Evaluations over all the idle queries together.
+    pub(crate) idle_evaluations: u64,
     pub(crate) catalog_builds: u64,
     pub(crate) catalog_recipes: usize,
 }
 
-/// Time `samples` cold builds of the station query plus snapshot at `bench`, after a warm-up. Nothing is cached:
-/// each sample is the work a first frame after a state change does.
+/// Time the page's query (the station query and the snapshot build, through the cache) at `station`, `samples`
+/// times in each of the three cases, after a warm-up. The change case gives the player one more of a listed
+/// ingredient and puts the inventory back as it was. Outstanding tickets expire. `None` without a player, a session or a listed
+/// recipe that takes an ingredient.
 pub(crate) fn measure(world: &World, station: Station, samples: usize) -> Option<Measurement> {
     let samples = samples.clamp(1, 20_000);
-    let before = world.try_resource::<CraftingSession>()?.evaluations.load(std::sync::atomic::Ordering::Relaxed);
-    let recipes = build_snapshot(world, station).recipes.len();
-    let evaluations_per_query = world.try_resource::<CraftingSession>()?.evaluations.load(std::sync::atomic::Ordering::Relaxed) - before;
+    let player = PlayerEntity::get(world)?;
+    let evaluations = || world.try_resource::<CraftingSession>().map(|session| session.evaluations.load(std::sync::atomic::Ordering::Relaxed));
+    let query = || transaction::cached_snapshot(world, station, || (build_snapshot(world, station), referenced_by(world, station)));
+    let timed = || {
+        let start = std::time::Instant::now();
+        std::hint::black_box(query());
+        start.elapsed().as_secs_f64() * 1e6
+    };
+    let cold = || {
+        transaction::bump_generation(world);
+        timed()
+    };
+
+    let before = evaluations()?;
+    transaction::bump_generation(world);
+    let listed = query().0.recipes;
+    let evaluations_per_query = evaluations()? - before;
     for _ in 0..samples.min(100) {
-        std::hint::black_box(build_snapshot(world, station));
+        cold();
     }
-    let mut micros: Vec<f64> = (0..samples)
-        .map(|_| {
-            let start = std::time::Instant::now();
-            std::hint::black_box(build_snapshot(world, station));
-            start.elapsed().as_secs_f64() * 1e6
-        })
-        .collect();
-    micros.sort_by(f64::total_cmp);
-    let at = |fraction: f64| micros[(((micros.len() - 1) as f64) * fraction).round() as usize];
-    // The book is read and released before the session is taken: the recipe query holds the book while it counts
-    // evaluations on the session, so holding the session first closes a lock-order cycle.
-    let catalog_recipes = world.try_resource::<CraftingBook>().map_or(0, |book| book.len());
+    let cold = Timing::of((0..samples).map(|_| cold()).collect())?;
+
+    // The book is read and released before the inventory is touched or the session taken: the recipe query holds
+    // the book while it counts evaluations on the session, so holding the session first closes a lock-order cycle.
+    let (ingredient, catalog_recipes) = {
+        let book = world.try_resource::<CraftingBook>()?;
+        let ingredient = listed.iter().find_map(|view| {
+            book.recipes.iter().find(|recipe| recipe.form_id == view.form_id)?.ingredients.first().map(|&(item, _)| item)
+        });
+        (ingredient?, book.len())
+    };
+    query();
+    let mut changed = Vec::with_capacity(samples);
+    let held = world.get::<Inventory>(player)?.clone();
+    for _ in 0..samples {
+        crate::inventory::add_item_unannounced(world, player, ingredient, 1)?;
+        changed.push(timed());
+        *world.query_mut::<Inventory>()?.get_mut(player)? = held.clone();
+        query();
+    }
+    let change = Timing::of(changed)?;
+
+    let before_idle = evaluations()?;
+    let idle = Timing::of((0..samples).map(|_| timed()).collect())?;
+    let idle_evaluations = evaluations()? - before_idle;
+    transaction::bump_generation(world);
+
     let catalog_builds = world.try_resource::<CraftingSession>()?.catalog_builds;
     Some(Measurement {
-        recipes,
+        recipes: listed.len(),
         samples,
-        p50_us: at(0.5),
-        p95_us: at(0.95),
-        max_us: *micros.last()?,
+        cold,
+        change,
+        idle,
         evaluations_per_query,
+        idle_evaluations,
         catalog_builds,
         catalog_recipes,
     })
@@ -1706,13 +1758,19 @@ mod tests {
         assert_eq!(builds(&world), 2, "a changed record rebuilds it");
     }
 
-    /// `craft bench` times the cold query and reports the work behind it.
+    /// `craft bench` times the three cases and reports the work behind them; it evaluates nothing while nothing
+    /// changes and leaves the inventory as it found it (PRD §8).
     #[test]
     fn the_bench_measurement_reports_work_and_times() {
-        let (world, _, forge) = catalog(30, 500);
+        let (world, player, forge) = catalog(30, 500);
+        let held = rows(&world, player);
         let m = measure(&world, Station::at(forge), 50).unwrap();
         assert_eq!((m.recipes, m.evaluations_per_query, m.catalog_recipes, m.samples), (30, 30, 530, 50));
-        assert!(m.p50_us <= m.p95_us && m.p95_us <= m.max_us && m.max_us > 0.0);
+        assert_eq!(m.idle_evaluations, 0);
+        for time in [m.cold, m.change, m.idle] {
+            assert!(time.p50_us <= time.p95_us && time.p95_us <= time.max_us && time.max_us > 0.0, "{time:?}");
+        }
+        assert_eq!(rows(&world, player), held);
     }
 
     // ── New Vegas recipes (CRFT-DATA-002, CRFT-GATE-001/002) ───────────────
