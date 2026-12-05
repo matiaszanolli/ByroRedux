@@ -1344,10 +1344,13 @@ Before #7724 every reload took a new slot, and the FNV soak ran out at about
 cycle 30 (§ Session growth). Two things still consume the array:
 
 - more than 32 767 distinct keys in one session;
-- `register_rgba` textures, which have no key (the HUD, Scaleform movie layers,
-  video, the Oblivion tree atlas): each registration takes a new slot. A MenuXml
-  document's canvas is keyed (`register_rgba_keyed`), because the loading menu
-  reopens on every load.
+- `register_rgba` textures, which have no key (the two HUDs, the `--menu` /
+  `--swf` overlay, the video overlay, the ground-cover detail atlas): each
+  registration takes a new slot, and each of these registers once and then keeps
+  or updates its handle. A texture that is released and registered again is
+  keyed (`register_rgba_keyed`): a MenuXml document's canvas (the loading menu
+  reopens on every load), a movie menu's canvas, and the Oblivion tree-LOD
+  billboard atlas (#7730).
 
 `TextureRegistry::live_slot_count()` / `dead_slot_count()` split held slots from
 released ones, `stats` prints the total, `p5-soak.sh` records it per cycle and

@@ -2563,9 +2563,12 @@ actor's combat state against the mark its last transition left), `OnPackageStart
 producer.
 
 **Items in inventories.** An item's script runs for an item that has no reference. `ObScriptItemScripts` finds the
-script by the item's base form, and `obscript_item_system` (in `Late`, ahead of the event cleanup) runs `OnAdd`,
-`OnDrop`, `OnEquip` and `OnUnequip` from the item and equipment batches the frame's wearers carry, a block
-written for a container or actor (`Begin OnAdd player`) only for it. The host knows the item and its holder:
+script by the item's base form, and `obscript_item_system` (in `Late`, after the dialogue systems and ahead of the
+other readers of the batches) runs `OnAdd`, `OnDrop`, `OnEquip` and `OnUnequip` from the item and equipment batches
+the frame's wearers carry, a block written for a container or actor (`Begin OnAdd player`) only for it. What a block
+itself moves or unequips raises further events, which run their blocks the same frame, up to four rounds in all, and
+reach the Papyrus provider, the appearance reconcile and the extension adapter (#7732). The host knows the item and
+its holder:
 `GetContainer` answers the holder, `RemoveMe` takes the item out of it and **ends the block** (a new
 `ObScriptHost::ends_script` hook, as `Return` does — "the lines of script following it will NOT be executed"), and a
 command with no caller has nothing to act on. Locals do not outlive a run, and an item's `GameMode` block does not

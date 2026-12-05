@@ -438,10 +438,12 @@ rebuilds — with:
 There is no bespoke *update_ui_texture* entry point; the UI texture is an
 ordinary entry in the renderer's `TextureRegistry`:
 
-- When a movie layer loads (`--swf` / `--menu` in `byroredux/src/scene.rs`,
-  `--hud`, `ui.open`) a transparent-black RGBA buffer is registered with
-  `texture_registry.register_rgba(...)` and the handle is stored on the layer
-  (`UiLayer::set_texture`); `ui.close` drops it.
+- When a movie layer loads, a transparent-black RGBA buffer is registered and
+  the handle is stored on the layer (`UiLayer::set_texture`). The launch layers
+  (`--swf` / `--menu` in `byroredux/src/scene.rs`, `--hud`) register once with
+  `texture_registry.register_rgba(...)`. A movie menu opened at run time
+  (`open_movie_menu`) registers with `register_rgba_keyed` under its menu name,
+  so every open takes the same bindless slot (#7730); `ui.close` drops it.
 - Each frame, when a layer's `render()` returns a fresh buffer, the main
   loop calls `texture_registry.update_rgba(handle, w, h, pixels)`, and the
   frame composites every visible layer's handle in stack order.

@@ -379,10 +379,12 @@ examples (#6962 `365f6fa3e`: `perk_entry_composition_access` / `perk_fragment_re
   (`walk_animation_registers_after_every_mover`, which gained `make_sandbox_seat_system`, #7703). A new producer outside that
   list needs a name in the test. Equipment events: spoken fragments can `EquipItem` during Late, so dialogue registers
   with the script hosts (`register_script_hosts_and_dialogue`, #7481 `0b08b706b`, pinned by
-  `dialogue_equipment_events_reach_consumers_before_cleanup`), and `extension_equipment_dispatch_system` has explicit
-  `run_after` edges behind `obscript_item_system` and ahead of `event_cleanup_system` (#7653 `3690bdb73`).
-  `papyrus_provider_system` and `equipment_appearance_system` still read the batch before the item system runs, so
-  entries an item script appends are not theirs this frame.
+  `dialogue_equipment_events_reach_consumers_before_cleanup`). `obscript_item_system` registers right after it, ahead
+  of `papyrus_provider_system`, `equipment_appearance_system` and the extension adapter, because item scripts append
+  to the item and equipment batches while it runs (#7732 `4bd5c124d`, `item_script_equipment_events_reach_every_reader`);
+  it takes further rounds over what its own blocks add, capped at `ITEM_EVENT_ROUNDS`.
+  `extension_equipment_dispatch_system` keeps explicit `run_after` edges behind it and ahead of `event_cleanup_system`
+  (#7653 `3690bdb73`). A new reader of either batch registered before the item system misses what item scripts append.
 
 ### 6. Hot-Path Performance Invariants (regression guards)
 

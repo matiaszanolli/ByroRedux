@@ -84,16 +84,14 @@ First step: `cargo test -p byroredux-pex`  (then re-read any guard named below t
   `a_vararg_count_must_be_a_non_negative_integer`, `counts_that_the_file_cannot_back_are_errors`.
   **String copies are charged against `string_byte_budget` = `max(64 × file size, 16 MiB)`** (R2,
   `PexError::StringBudgetExceeded`): `Reader::resolve` is the one owned-copy site in `reader.rs`, and
-  `call_sites.rs` charges a `ScanBudget` (#4317 — a ~330 KB wire-valid file once exhausted 8 GB and aborted).
-  Any new owned copy of a table string (a new model field, a new scan) must go through one of the two; guards
-  `string_copies_past_the_budget_are_refused` (`lib.rs`), `string_copies_through_operands_are_budgeted` +
-  `string_copies_under_the_budget_are_allowed` (`reader_tests.rs`), `call_site_copies_are_bounded_by_the_string_budget`
-  (it sums only `source_file` bytes of static calls, so it does not see the other copies). **Check
-  `CallSite::receiver_type`** (`calls_carry_the_receivers_declared_type`): `record_bytes` in `call_sites.rs`
-  does not charge it — a method call copies the receiver's declared type name, which can be far longer than the
-  charged receiver name — and `receiver_type()` finds it by a linear scan of params + locals + object variables
-  per call (the O(calls × declarations) shape R4 forbids for debug lines; `call_sites_does_not_rescan_the_debug_table_per_function`).
-  If both still hold and no issue tracks them, report them.
+  `call_sites.rs` charges a `ScanBudget` (#4317 — a ~330 KB wire-valid file once exhausted 8 GB and aborted) for
+  every string a record copies, the receiver's declared type included (#7729 `8d1d38beb`). Any new owned copy of a
+  table string (a new model field, a new `CallSite` field, a new scan) must go through one of the two, charged before
+  the copy; guards `string_copies_past_the_budget_are_refused` (`lib.rs`), `string_copies_through_operands_are_budgeted`
+  + `string_copies_under_the_budget_are_allowed` (`reader_tests.rs`), `call_site_copies_are_bounded_by_the_string_budget`
+  and `receiver_type_copies_are_bounded_by_the_string_budget`. Receiver types come from per-object and per-function
+  indexes (`type_index`), not a search per call (`calls_carry_the_receivers_declared_type`); `pex_corpus_smoke` fails
+  if a vanilla script's scan stops at its budget.
 - **Opcode table, no `unsafe`**: `OpCode::from_u8` is a safe `match` over `ALL` (`MAX_OPCODE == 51`; the enum is
   `#[repr(u8)]`, variant order = on-disk byte). Pins: `from_u8_round_trips_every_valid_byte_and_rejects_the_rest`,
   `names_are_unique`. **`arg_count` / `has_varargs` drive operand consumption**: a wrong row desyncs the whole

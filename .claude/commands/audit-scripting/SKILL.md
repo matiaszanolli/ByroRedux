@@ -537,8 +537,9 @@ no-instances early returns, #6267 `cf7380e27`) — a new Pattern-B row needs its
 Also `cleanup_removes_all_event_types`;
 `boot/schedule/mod.rs::{transient_cleanup_is_the_last_late_exclusive, activation_flush_is_scheduled_before_every_activate_event_consumer, extension_event_adapters_run_before_transient_cleanup, dialogue_equipment_events_reach_consumers_before_cleanup}`
 (the last since #7481 `0b08b706b`: a spoken fragment equips during Late, so dialogue registers in `late/script_hosts.rs`
-ahead of every `EquipmentEventBatch` reader; `extension_equipment_dispatch_system` runs after `obscript_item_system`,
-which appends to the batch while it runs, #7653 `3690bdb73`).
+ahead of every `EquipmentEventBatch` reader; `obscript_item_system` follows it there, ahead of the other readers,
+because it appends to the batches while it runs — #7732 `4bd5c124d`, `item_script_equipment_events_reach_every_reader`;
+the extension adapter's `run_after` edge is #7653 `3690bdb73`).
 - **Marker lifetime — two sanctioned patterns** (module doc of `cleanup.rs` is authoritative): **A** = listed in
   `event_cleanup_system` for markers with no single owner (last system in `Stage::Late`); **B** = drained
   *unconditionally at the head* of the one owning consumer (no early return before the drain, or the marker
