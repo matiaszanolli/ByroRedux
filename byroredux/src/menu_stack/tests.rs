@@ -247,3 +247,18 @@ fn menu_mode_blocks_and_pause_follow_the_registry() {
     frame(&world);
     assert_eq!(runs(&world), (2.0, 2.0));
 }
+
+/// #7730 — a movie's canvas is registered under a key, after the canvas a reloaded layer carried
+/// over is released: an unkeyed slot is retired for good once released, and a key that is still held
+/// yields a second slot. Tests have no GPU, so the order is pinned in the source; the registry's own
+/// reuse rule is `keyed_rgba_slots_are_reused_only_after_release`.
+#[test]
+fn a_movie_canvas_takes_its_released_slot_back() {
+    let src = include_str!("../menu_stack.rs");
+    let body = src.split("pub(crate) fn open_movie_menu(").nth(1).expect("open_movie_menu");
+    let body = body.split("pub(crate) fn drop_movie_layer(").next().unwrap();
+    let release = body.find("drop_texture(&ctx.device, old)").expect("a carried-over canvas is released");
+    let register = body.find("register_rgba_keyed(").expect("the canvas is keyed");
+    assert!(release < register, "released before the keyed registration, or the key is still held");
+    assert!(!body.contains(".register_rgba("), "no unkeyed canvas registration");
+}

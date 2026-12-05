@@ -414,3 +414,14 @@ fn legacy_tree_ranges_are_the_documented_ini_readings() {
     assert_eq!(legacy_tree_family(GameKind::Oblivion), Some(LegacyTreeFamily::OblivionLod));
     assert_eq!(legacy_tree_family(GameKind::Fallout3NV), Some(LegacyTreeFamily::FalloutDtl));
 }
+
+/// #7730 — the billboard atlas is released at every streaming teardown and built again by the next
+/// ring, so it is registered under a key: an unkeyed slot would be retired each time.
+#[test]
+fn the_billboard_atlas_is_registered_under_a_key() {
+    let src = include_str!("tree_lod_legacy.rs");
+    let body = src.split("fn build_atlas(").nth(1).expect("build_atlas");
+    let body = body.split("\n}\n").next().unwrap();
+    assert!(body.contains("register_rgba_keyed("), "the atlas is keyed");
+    assert!(!body.contains(".register_rgba("), "no unkeyed atlas registration");
+}

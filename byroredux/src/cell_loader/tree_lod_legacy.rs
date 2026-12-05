@@ -544,14 +544,18 @@ impl LegacyTreeRing {
 fn build_atlas(
     ctx: &mut VulkanContext,
     tex_provider: &TextureProvider,
+    worldspace: &str,
     trees: &HashMap<u32, byroredux_plugin::esm::records::TreeRecord>,
 ) -> Option<LegacyAtlas> {
     let sources = gather_billboards(trees, tex_provider);
     let packed = pack_billboards(&sources)?;
     let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
+    // Keyed by the worldspace: every streaming teardown releases the atlas and the next ring
+    // builds it again, into the same bindless slot (#7730).
+    let key = format!("tree-lod-atlas:{}", worldspace.to_ascii_lowercase());
     match ctx
         .texture_registry
-        .register_rgba(upload_ctx, packed.width, packed.height, &packed.pixels)
+        .register_rgba_keyed(upload_ctx, &key, packed.width, packed.height, &packed.pixels)
     {
         Ok(handle) => {
             log::info!(
@@ -589,7 +593,8 @@ pub(crate) fn stream_legacy_tree_lod_blocks(
     // Oblivion's cards need the billboard atlas; Fallout 3 draws authored meshes and needs none.
     let (atlas_handle, species) = if family == LegacyTreeFamily::OblivionLod {
         if ring.atlas.is_none() {
-            ring.atlas = Some(build_atlas(ctx, tex_provider, &wctx.record_index.trees));
+            let worldspace = wctx.lod_worldspace_key();
+            ring.atlas = Some(build_atlas(ctx, tex_provider, worldspace, &wctx.record_index.trees));
         }
         let Some(Some(atlas)) = ring.atlas.as_ref() else {
             return true;

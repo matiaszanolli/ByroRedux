@@ -409,18 +409,22 @@ impl App {
             .load_swf_from_resource_provider(std::sync::Arc::new(archive), path, path, None)
             .map_err(|e| format!("ui.open: {name}: {path} failed to load: {e:#}"))?;
         let menu = UiManager::installed_menu_name(path);
+        let layer = manager.layer_mut(&menu).expect("menu loaded above");
+        // A menu reloaded while open keeps its canvas (`UiManager` replaces it in place). Release
+        // that first: the keyed registration below only takes back a released slot.
+        if let Some(old) = layer.texture() {
+            ctx.texture_registry.drop_texture(&ctx.device, old);
+            layer.set_texture(None);
+        }
+        // Keyed by the menu: its canvas takes the same bindless slot at every open (#7730). An
+        // unkeyed slot is retired for good once released.
         let handle = {
             let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
-            ctx.texture_registry.register_rgba(upload_ctx, w, h, &vec![0u8; (w * h * 4) as usize])
+            let key = format!("movie:{menu}");
+            ctx.texture_registry.register_rgba_keyed(upload_ctx, &key, w, h, &vec![0u8; (w * h * 4) as usize])
         };
-        let layer = manager.layer_mut(&menu).expect("menu loaded above");
         match handle {
-            Ok(handle) => {
-                if let Some(old) = layer.texture().filter(|old| *old != handle) {
-                    ctx.texture_registry.drop_texture(&ctx.device, old);
-                }
-                layer.set_texture(Some(handle));
-            }
+            Ok(handle) => layer.set_texture(Some(handle)),
             Err(e) => log::error!("ui.open: {name}: UI texture registration failed: {e:#}"),
         }
         Ok(format!("ui.open: {name} opened as movie {path} profile={:?}", layer.profile()))
