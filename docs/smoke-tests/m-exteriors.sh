@@ -120,14 +120,25 @@ lod_absent_families() {
 # (the counter does not learn those for this family), and FO3's level-8 quads are still dropped whole.
 # Oblivion's rings are per cell, and its count is reported too.
 #
-# Args:  <profile label> <object_moat_cells> <tree_moat_cells>
-# Prints the families whose moat is nonzero on a profile that must have none (empty when none).
-lod_moat_violations() {
-    local label="$1" object="$2" tree="$3" bad=""
-    case "$label" in
-        skyrim) (( object == 0 )) || bad+=" object"; (( tree == 0 )) || bad+=" tree" ;;
-        fo4)    (( object == 0 )) || bad+=" object" ;;
+# Args:  <profile label>
+# Prints the families whose moat must read 0 on this profile (empty when it is only reported).
+lod_moat_gated_families() {
+    case "$1" in
+        skyrim) echo "object tree" ;;
+        fo4)    echo "object" ;;
     esac
+}
+
+# Args:  <profile label> <object_moat_cells> <tree_moat_cells>
+# Prints the gated families whose moat is nonzero (empty when none).
+lod_moat_violations() {
+    local label="$1" object="$2" tree="$3" bad="" family
+    for family in $(lod_moat_gated_families "$label"); do
+        case "$family" in
+            object) (( object == 0 )) || bad+=" object" ;;
+            tree)   (( tree == 0 )) || bad+=" tree" ;;
+        esac
+    done
     echo "${bad# }"
 }
 
@@ -154,6 +165,22 @@ if [[ "${1:-}" == "--self-test" ]]; then
     check_moat "object" fo4 5 0
     check_moat "" fnv 52 0
     check_moat "" fo3 15 0
+    check_moat "" oblivion 4 3
+    check_gated() {
+        local want="$1" got
+        got="$(lod_moat_gated_families "$2")"
+        if [[ "$got" != "$want" ]]; then
+            echo "  self-test FAIL: lod_moat_gated_families($2) = '$got', want '$want'"
+            fails=1
+        else
+            echo "  ok: lod_moat_gated_families($2) = '$got'"
+        fi
+    }
+    check_gated "object tree" skyrim
+    check_gated "object" fo4
+    check_gated "" fnv
+    check_gated "" fo3
+    check_gated "" oblivion
     check_families() {
         local want="$1"
         shift
@@ -1078,13 +1105,16 @@ EOF
                     echo "exterior-smoke[$label]: PASS lod coverage: $coverage_line"
                 fi
                 # DLOD-GATE-005 — failing where a per-cell lever exists (Skyrim, FO4), reported elsewhere.
-                local moat_bad
+                local moat_bad moat_gated
                 moat_bad="$(lod_moat_violations "$label" "$cov_object_moat" "$cov_tree_moat")"
+                moat_gated="$(lod_moat_gated_families "$label")"
                 if [[ -n "$moat_bad" ]]; then
                     echo "exterior-smoke[$label]: HARD FAIL - resident-boundary LOD moat ($moat_bad): object_moat_cells=$cov_object_moat tree_moat_cells=$cov_tree_moat"
                     hard_fail=1
+                elif [[ -n "$moat_gated" ]]; then
+                    echo "exterior-smoke[$label]: PASS LOD moat (gated: $moat_gated): object_moat_cells=$cov_object_moat tree_moat_cells=$cov_tree_moat"
                 else
-                    echo "exterior-smoke[$label]: INFO LOD moat: object_moat_cells=$cov_object_moat tree_moat_cells=$cov_tree_moat"
+                    echo "exterior-smoke[$label]: INFO LOD moat (reported, not gated): object_moat_cells=$cov_object_moat tree_moat_cells=$cov_tree_moat"
                 fi
             fi
         fi
