@@ -166,3 +166,4 @@ TC=$(rustup which --toolchain 1.100.0 cargo); export PATH="$(dirname "$TC"):$PAT
 |---|---|
 | 2026-12-04 | Specifier recorded the golden outputs of the ported build (`fe63145ad`) for 52 128 scripts from Skyrim SE and LE, Fallout 4 with its DLC and installed mods, Starfield and Fallout 76: all parse and decompile. |
 | 2026-12-04 | `93e12ef25`: the ported reader, opcode table and decompiler removed; interface stubs and `pex_golden` committed. |
+| 2026-12-04 | `459a6cf18`: implementer 1 (fresh context) wrote the reader, opcode table and model methods from the UESP page, the game files and the golden outputs. Specifier's check: `parse` matches on all 52 128 scripts; no `unsafe`. |
