@@ -1798,7 +1798,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Rust 1.100 clippy re-measure: +1 — a `type Extract` alias in `pex_find_call.rs` (`type_complexity`).
         // Clean-room pex rewrite: +1 — `pex_golden.rs`, the golden-output comparison tool; +6 LOC —
         // `pex_corpus_smoke.rs` counts variables the way `script::lower` lowers them.
-        ("pex", 6, 1498),
+        // #7729 re-measure: +39 LOC — `pex_corpus_smoke.rs` runs the call-site scan over each script and
+        // fails if one stops at its copy budget; no new target.
+        ("pex", 6, 1537),
         // #6350 re-measure: +3 corpus probes (probe_bptd — the BPTD spike,
         // probe_weap_dnam — DNAM VATS-slot alignment, probe_gmst_vats — the
         // fVATS/fActionPoints defaults dump). All three carry wiki-pinned
