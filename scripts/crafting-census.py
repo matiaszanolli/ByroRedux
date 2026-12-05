@@ -7,7 +7,7 @@ engine's translation has to handle (no ingredients, no output, default count,
 NULL category), station bench data, condition functions, and the Skyrim LE vs SE
 difference. It never writes, never imports game data, and needs only the stdlib.
 
-    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fnv-stats|fo3|fo4|fo4-omod|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
+    python3 scripts/crafting-census.py [skyrim|le-vs-se|fnv|fnv-stats|fo3|fo4|fo4-omod|fo4-xp|fnv-pins|fo3-pins|fo4-pins|starfield|starfield-perks|starfield-pins|fo76|hash|all]
 
 Data roots come from the environment, defaulting to this machine's Steam library:
     BYRO_STEAM (…/steamapps/common), SKYRIM_LE_DATA (the Wine install's Data dir).
@@ -332,6 +332,48 @@ def fo4():
     _constructible(f"{FO4}/Fallout4.esm", "Fallout4.esm", b"INTV", "Fallout4")
 
 
+def ba2_file(path, name):
+    """One file out of a BA2 general archive, by its lower-case archive path."""
+    with open(path, "rb") as f:
+        magic, version, kind, count, names_at = struct.unpack("<4sI4sIQ", f.read(24))
+        assert magic == b"BTDX" and kind == b"GNRL", path
+        f.read({2: 8, 3: 12}.get(version, 0))
+        records = [struct.unpack("<I4sIIQIII", f.read(36)) for _ in range(count)]
+        f.seek(names_at)
+        for record in records:
+            entry = f.read(struct.unpack("<H", f.read(2))[0]).decode("latin1").lower()
+            if entry == name:
+                offset, packed, unpacked = record[4:7]
+                f.seek(offset)
+                return zlib.decompress(f.read(packed)) if packed else f.read(unpacked)
+    sys.exit(f"{name} is not in {path}")
+
+
+def fo4_xp():
+    """That Fallout 4 awards experience for crafting (corpus §6, #7761): the settings the master authors
+    and the shipped help text that names crafting among the ways to gain it."""
+    settings = re.compile(r"f(WorkbenchExperience|CookingExp|WorkshopExperience|RobotExp)(Base|Mult|Max)$")
+    for m in ("Fallout4.esm", "DLCRobot.esm"):
+        p = f"{FO4}/{m}"
+        if not os.path.exists(p):
+            continue
+        for _t, _fid, body in load(p, [b"GMST"]):
+            fields = dict(subs(body or b""))
+            edid = fields.get(b"EDID", b"").rstrip(b"\0").decode("latin1")
+            if settings.match(edid):
+                print(f"{m}: {edid} = {struct.unpack('<f', fields[b'DATA'])[0]:g}")
+    # A .dlstrings table: count and size, (id, offset) pairs, then length-prefixed strings.
+    data = ba2_file(f"{FO4}/Fallout4 - Interface.ba2", "strings\\fallout4_en.dlstrings")
+    count = u32(data)
+    for i in range(count):
+        string_id, offset = struct.unpack_from("<II", data, 8 + 8 * i)
+        at = 8 + 8 * count + offset
+        text = data[at + 4:at + 4 + u32(data[at:])].rstrip(b"\0").decode("utf-8", "replace")
+        if "XP can be gained" in text:
+            print(f"Fallout4 - Interface.ba2 fallout4_en.dlstrings {string_id:08X}:")
+            print("\n".join(f"  {line}" for line in text.splitlines() if line.strip()))
+
+
 def starfield():
     recs, _names = _constructible(f"{SF}/Starfield.esm", "Starfield.esm", b"NNAM", "Starfield")
     research = Counter()
@@ -614,7 +656,7 @@ def hashes():
                   f"{h.hexdigest()[:16]}  {os.path.getsize(p):>11d}  {'Skyrim LE' if p.startswith(LE) else 'Skyrim SE'}/Skyrim.esm")
 
 
-JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fnv-stats": fnv_stats, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod,
+JOBS = {"skyrim": skyrim, "le-vs-se": le_vs_se, "fnv": fnv, "fnv-stats": fnv_stats, "fo3": fo3, "fo4": fo4, "fo4-omod": fo4_omod, "fo4-xp": fo4_xp,
         "starfield": starfield, "starfield-perks": starfield_perks, "fo76": fo76, "hash": hashes,
         "fnv-pins": fnv_pins, "fo3-pins": fo3_pins, "fo4-pins": fo4_pins, "starfield-pins": starfield_pins}
 
