@@ -134,7 +134,7 @@ done
 # m48-oblivion-loot (8f625c39c) and m48-skyrim-loot (c94298a83) join them.
 # The installed VATS menu gate vats-menu (84ad689ac) joins them; with no argument it checks its FNV data.
 # #6647 — the VATS playback gate (vats-playback) joins them.
-# #7655 — the per-title crafting gates (crafting-fnv/fo3/fo4/starfield) check their data before the
+# #7655 — the per-title crafting gates (crafting-fnv/fo3/fo4/starfield/mods) check their data before the
 # phase-armed SKIP, so a dataless runner reports missing data, not an unlanded phase.
 # #7741 — the cell-placed skinned mesh gate (cell-skinned-statics) joins them.
 for name in dt1-dialogue-layers m42-eat-sleep sm1-story-manager dt2-skyrim-forcegreet m47-3-obscript fo4-ragdoll m41-ragdoll \
@@ -148,7 +148,7 @@ for name in dt1-dialogue-layers m42-eat-sleep sm1-story-manager dt2-skyrim-force
     m42-oblivion-packages m42-skyrim-ambient oblivion-level-up oblivion-spellcasting oblivion-archery skyrim-archery oblivion-block oblivion-fall oblivion-armor oblivion-ghost lmc-activation lmc-fold-conformance lmc-profile-change-save \
     skyrim-block skyrim-oil-pool xwma-effects xwma-music m-light-portal-sky fnv-ghost-town-gunfight \
     m48-fo4-loot m48-oblivion-loot m48-skyrim-loot vats-menu vats-playback mot-locomotion \
-    crafting-fnv crafting-fo3 crafting-fo4 crafting-starfield cell-skinned-statics; do
+    crafting-fnv crafting-fo3 crafting-fo4 crafting-starfield crafting-mods cell-skinned-statics; do
     smoke="$ROOT_DIR/docs/smoke-tests/$name.sh"
     set +e
     output="$(env "${DATA_NEUTRALISE[@]}" "$smoke" 2>&1)"

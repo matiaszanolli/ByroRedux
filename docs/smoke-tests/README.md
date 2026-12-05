@@ -128,6 +128,7 @@ docs/smoke-tests/m43-attraction-reaction.sh       # FO4: a created matching NPC 
 docs/smoke-tests/m43-hello.sh                      # Skyrim SE: staged movers among Whiterun's real conversation participants raise AHEL (M43)
 docs/smoke-tests/m43-node-window.sh                # FO4: a node's HNAM reset window blocks a re-fire for 48 h and lets it through after (M43)
 docs/smoke-tests/m43-tempering.sh                 # Skyrim SE: a held Steel Sword is improved in place at the grindstone (M43)
+docs/smoke-tests/crafting-mods.sh                 # Skyrim SE: a light fixture mod's recipe override, deletion and addition reach Whiterun's tanning rack (crafting Phase 1, #7656)
 docs/smoke-tests/crafting-fnv.sh                  # FNV: Goodsprings workbench, reloading bench and tutorial campfire: own categories, free refusals, exact ledgers, and the workbench's own script opens its page (crafting Phase 1, #7656)
 docs/smoke-tests/crafting-fo3.sh                  # FO3: Moira's schematic workbench: note acquisition and upgrade, the Railway Rifle branch once (crafting Phase 2, #7657; SKIP until armed)
 docs/smoke-tests/crafting-fo4.sh                  # FO4: Railroad HQ stove, weapons and armor workbenches: authored count, 10mm receiver, leather lining (crafting Phase 3, #7658; SKIP until armed)

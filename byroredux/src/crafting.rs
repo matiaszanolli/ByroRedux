@@ -917,11 +917,39 @@ mod tests {
         index.workbenches.insert(base, WorkbenchData { bench_type, uses_skill });
     }
 
-    fn world_with_bench() -> (World, EntityId, EntityId, EntityId) {
+    /// Mod-wins fixtures built from real plugin files.
+    mod plugin_fixtures;
+
+    /// A world holding `index`'s catalog and an empty-handed player.
+    fn crafting_world(index: &EsmIndex) -> (World, EntityId) {
         let mut world = World::new();
         byroredux_scripting::register(&mut world);
         world.register::<Inventory>();
         world.register::<byroredux_scripting::SceneAliasCandidate>();
+        crate::crafting::install_crafting(&mut world, index);
+        world.insert_resource(crate::notifications::PlayerNotifications::default());
+        let player = world.spawn();
+        world.insert(player, Inventory::new());
+        world.insert_resource(PlayerEntity(Some(player)));
+        (world, player)
+    }
+
+    /// A placed reference of `base`.
+    fn place(world: &mut World, base: u32) -> EntityId {
+        let bench = world.spawn();
+        world.insert(
+            bench,
+            byroredux_scripting::SceneAliasCandidate {
+                reference_form_id: 0x9000 + base,
+                base_form_id: base,
+                linked_refs: Vec::new(),
+                location_ref_types: Vec::new(),
+            },
+        );
+        bench
+    }
+
+    fn world_with_bench() -> (World, EntityId, EntityId, EntityId) {
         let mut index = EsmIndex::default();
         index.recipes.insert(
             RECIPE,
@@ -936,24 +964,7 @@ mod tests {
         );
         furniture(&mut index, FORGE, FORGE_KW, WorkbenchData::CREATE_OBJECT, SKILL_SMITHING);
         furniture(&mut index, COOKPOT, COOK_KW, WorkbenchData::CREATE_OBJECT, SKILL_NONE);
-        crate::crafting::install_crafting(&mut world, &index);
-        world.insert_resource(crate::notifications::PlayerNotifications::default());
-        let player = world.spawn();
-        world.insert(player, Inventory::new());
-        world.insert_resource(PlayerEntity(Some(player)));
-        let place = |world: &mut World, base: u32| {
-            let bench = world.spawn();
-            world.insert(
-                bench,
-                byroredux_scripting::SceneAliasCandidate {
-                    reference_form_id: 0x9000 + base,
-                    base_form_id: base,
-                    linked_refs: Vec::new(),
-                    location_ref_types: Vec::new(),
-                },
-            );
-            bench
-        };
+        let (mut world, player) = crafting_world(&index);
         let forge = place(&mut world, FORGE);
         let cookpot = place(&mut world, COOKPOT);
         (world, player, forge, cookpot)
