@@ -1,6 +1,6 @@
 use semver::{Version, VersionReq};
 
-use super::commands::DeliveryOrigin;
+use super::commands::{check_saved_row_room, DeliveryOrigin};
 use super::*;
 use byroredux_core::form_id::{LocalFormId, PluginId};
 use byroredux_core::math::{Quat, Vec3};
@@ -5339,6 +5339,44 @@ fn a_departed_references_rows_are_saved_under_its_form_and_rebind_when_it_return
     assert_eq!(host.state().row(&owner, &schema, handle).and_then(|row| row.get("count")), Some(&ExtensionValue::I64(2)));
     assert_eq!(host.state().rows().count(), 1, "one row, not a second one beside an orphan");
     assert!(host.retained_rows.is_empty());
+}
+
+/// #7745 — a departed reference's retained rows still count toward the package's row budget: the write that would take
+/// the live and retained rows past it is refused at once, instead of every later save failing.
+#[test]
+fn retained_rows_count_toward_the_write_time_row_budget() {
+    let limits = ComponentStoreLimits { max_rows_per_principal: 1, ..ComponentStoreLimits::default() };
+    let mut host = ExtensionHost::new(SandboxConfig::default(), limits).unwrap();
+    let artifacts = ExtensionArtifacts::from([(ComponentId::new("runtime").unwrap(), wat::parse_str(COMPONENT).unwrap())]);
+    host.install_package(&manifest("org.example.budget"), &artifacts, grants()).unwrap();
+    let slot = ExtensionHostSlot::from_host(host);
+    let host = slot.host().unwrap();
+    let (mut world, entity) = world_with_form_and_host(slot, form_pair_for_test());
+    let activation = |subject, form| RawActivation { subject, subject_form: Some(form), activator: None, activator_form: None };
+    host.lock().unwrap().dispatch_activations([activation(entity, form_ref(form_pair_for_test()))]);
+    world.despawn(entity);
+
+    let other_pair = FormIdPair { local: LocalFormId(0x654321), ..form_pair_for_test() };
+    let other = world.spawn();
+    let id = world.resource_mut::<FormIdPool>().intern(other_pair);
+    world.insert(other, FormIdComponent(id));
+    // The delivery system retains departed rows before it binds.
+    let forms = crate::extensions::capture::forms_by_entity(&world);
+    assert_eq!(host.lock().unwrap().retain_departed_rows(|entity| forms.get(&entity).copied()), 1);
+    assert_eq!(host.lock().unwrap().state().row_count(), 0, "the live budget alone would admit another row");
+    let report = host.lock().unwrap().dispatch_activations([activation(other, form_ref(other_pair))]);
+
+    assert_eq!(report.faults, 1, "the second row has no room beside the retained one");
+    assert_eq!(host.lock().unwrap().state().row_count(), 0);
+    assert_eq!(capture_extension_state(&world, &mut empty_snapshot()).unwrap(), 1, "and the save still succeeds");
+}
+
+#[test]
+fn only_a_batch_that_adds_a_row_past_the_saved_row_cap_is_refused() {
+    let cap = MAX_PERSISTED_EXTENSION_ROWS;
+    assert!(check_saved_row_room(10, 11, cap - 11).is_ok());
+    assert!(check_saved_row_room(10, 11, cap - 10).is_err());
+    assert!(check_saved_row_room(10, 10, cap).is_ok(), "rewriting a row takes no new room");
 }
 
 /// #7593 — delivery retains a departed reference's rows before it binds, so a reference that unloads and returns

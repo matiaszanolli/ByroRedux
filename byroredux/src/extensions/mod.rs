@@ -145,6 +145,7 @@ macro_rules! delivery_commit_context {
         // as well as here, and must not depend on each one's imports.
         crate::extensions::commands::DeliveryCommitContext {
             state: &mut $host.state,
+            retained_rows: &$host.retained_rows,
             principal_storage: &mut $host.principal_storage,
             legacy_containers: &mut $host.legacy_containers,
             pending_custom_events: &mut $host.pending_custom_events,

@@ -232,10 +232,23 @@ pub(super) fn check_custom_event_room(
     Ok(())
 }
 
+/// #7745 — a save holds the live rows and the retained rows together, under one cap over every package. A batch that
+/// adds a row past it would be accepted and then fail every later save, so it is refused here. A batch that adds no row
+/// is never refused.
+pub(super) fn check_saved_row_room(live_before: usize, live_after: usize, retained: usize) -> Result<(), String> {
+    if live_after > live_before && live_after.saturating_add(retained) > MAX_PERSISTED_EXTENSION_ROWS {
+        return Err(format!(
+            "saved extension-row limit of {MAX_PERSISTED_EXTENSION_ROWS} over all packages exceeded"
+        ));
+    }
+    Ok(())
+}
+
 /// Why a returned command batch did not commit.
 enum BatchRejection {
-    /// The package's own queue is full. The batch is dropped and reported, and
-    /// the component stays active: a later delivery can succeed.
+    /// No room: the package's own queue is full, or the saved rows of every
+    /// package together are at their cap. The batch is dropped and reported,
+    /// and the component stays active: a later delivery can succeed.
     QueueFull(String),
     /// The batch itself is wrong. The component is quarantined.
     Invalid(String),
@@ -243,6 +256,8 @@ enum BatchRejection {
 
 pub(super) struct DeliveryCommitContext<'a> {
     pub(super) state: &'a mut ExtensionComponentStore,
+    /// Rows the next save holds beside `state`'s, so both budgets count them (#7745).
+    pub(super) retained_rows: &'a [PersistedComponentRow],
     pub(super) principal_storage: &'a mut PrincipalStorageStore,
     pub(super) legacy_containers: &'a mut BTreeMap<PrincipalId, LegacyContainerRegistry>,
     pub(super) pending_custom_events: &'a mut Vec<CustomEvent>,
@@ -317,6 +332,7 @@ pub(super) fn apply_delivery_result(
 ) {
     let DeliveryCommitContext {
         state,
+        retained_rows,
         principal_storage,
         legacy_containers,
         pending_custom_events,
@@ -423,8 +439,9 @@ pub(super) fn apply_delivery_result(
             {
                 return Err("setting write escaped its principal namespace".to_owned());
             }
+            let retained = retained_rows.iter().filter(|row| row.principal == *principal).count();
             staged_state
-                .apply_batch(principal, &component_commands)
+                .apply_batch_beside(principal, &component_commands, retained)
                 .map_err(|error| error.to_string())?;
             if !storage_commands.is_empty() {
                 staged_storage
@@ -438,13 +455,16 @@ pub(super) fn apply_delivery_result(
     let apply_result = validated
         .map_err(BatchRejection::Invalid)
         .and_then(|staged_events| {
-            check_queue_room(
-                pending_setting_writes,
-                principal,
-                setting_writes.len(),
-                MAX_PENDING_SETTING_WRITES,
-                "setting write",
-            )
+            check_saved_row_room(state.row_count(), staged_state.row_count(), retained_rows.len())
+            .and_then(|()| {
+                check_queue_room(
+                    pending_setting_writes,
+                    principal,
+                    setting_writes.len(),
+                    MAX_PENDING_SETTING_WRITES,
+                    "setting write",
+                )
+            })
             .and_then(|()| {
                 check_queue_room(
                     pending_actor_value_writes,

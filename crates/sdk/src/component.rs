@@ -543,11 +543,29 @@ impl ExtensionComponentStore {
             .or_insert_with(|| self.rows.get(&row_key).cloned().unwrap_or_default()))
     }
 
+    /// How many rows are materialized, over every principal.
+    pub fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+
     /// Apply one callback's commands atomically under its authenticated owner.
     pub fn apply_batch(
         &mut self,
         principal: &PrincipalId,
         commands: &[ExtensionCommand],
+    ) -> Result<(), ComponentStoreError> {
+        self.apply_batch_beside(principal, commands, 0)
+    }
+
+    /// [`Self::apply_batch`] for a host that also holds `held_rows` of this
+    /// principal's rows outside the store, such as rows retained for an
+    /// unloaded form. They count toward the same row budget, so the live and
+    /// held rows together stay within it when they are saved or rebound.
+    pub fn apply_batch_beside(
+        &mut self,
+        principal: &PrincipalId,
+        commands: &[ExtensionCommand],
+        held_rows: usize,
     ) -> Result<(), ComponentStoreError> {
         if commands.len() > self.limits.max_commands_per_batch {
             return Err(ComponentStoreError::CommandBudgetExceeded {
@@ -561,7 +579,8 @@ impl ExtensionComponentStore {
             .rows
             .keys()
             .filter(|(owner, _, _)| owner == principal)
-            .count();
+            .count()
+            + held_rows;
         let mut new_rows = BTreeSet::new();
 
         for command in commands {
@@ -773,6 +792,28 @@ mod tests {
             .apply_batch(&owner, &[increment(replacement, 1)])
             .unwrap();
         assert!(store.row(&owner, &schema().id, replacement).is_some());
+    }
+
+    #[test]
+    fn rows_held_outside_the_store_count_toward_the_row_budget() {
+        let mut store = ExtensionComponentStore::new(ComponentStoreLimits {
+            max_rows_per_principal: 2,
+            ..ComponentStoreLimits::default()
+        })
+        .unwrap();
+        let owner = principal("org.example.held");
+        store.register_schema(&owner, schema()).unwrap();
+        let first = EntityRef::new(1, 1).unwrap();
+        let second = EntityRef::new(1, 2).unwrap();
+
+        store.apply_batch_beside(&owner, &[increment(first, 1)], 1).unwrap();
+        assert!(matches!(
+            store.apply_batch_beside(&owner, &[increment(second, 1)], 1),
+            Err(ComponentStoreError::RowBudgetExceeded { .. })
+        ));
+        // A row that already exists takes no new room.
+        store.apply_batch_beside(&owner, &[increment(first, 1)], 2).unwrap();
+        assert_eq!(store.row_count(), 1);
     }
 
     #[test]
