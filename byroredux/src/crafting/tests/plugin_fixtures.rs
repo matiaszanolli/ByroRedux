@@ -1,9 +1,10 @@
 //! Mod-wins fixtures (crafting-support PRD §7.2 "Mod wins and saved identity"): plugin files with original
 //! rows, read through the load order's own parse and merge. The same writer emits the live gate's mod over
-//! `Skyrim.esm` (`docs/smoke-tests/crafting-mods.sh`), so the two cannot drift apart.
+//! `Skyrim.esm` (`docs/smoke-tests/crafting-mods.sh`), so the two cannot drift apart. The New Vegas fixture
+//! (a scripted output, a note and a recipe with no sub-category) is written the same way.
 
 use super::*;
-use crate::cell_loader::load_order::{build_record, build_tes4_with_masters, parse_record_indexes_in_load_order, wrap_group};
+use crate::cell_loader::load_order::{build_record, build_tes4_for_game, parse_record_indexes_in_load_order, wrap_group};
 use std::path::{Path, PathBuf};
 
 /// TES4 record flag: a light plugin.
@@ -36,6 +37,10 @@ fn furn(form: u32, edid: &str, keyword: u32, bench_type: u8, uses_skill: i8) -> 
     )
 }
 
+fn misc(form: u32, edid: &str) -> Vec<u8> {
+    build_record(b"MISC", form, &[(b"EDID", cstr(edid))])
+}
+
 /// The record `form` of type `typ`, deleted.
 fn deleted(typ: &[u8; 4], form: u32) -> Vec<u8> {
     let mut record = build_record(typ, form, &[]);
@@ -43,9 +48,13 @@ fn deleted(typ: &[u8; 4], form: u32) -> Vec<u8> {
     record
 }
 
-/// Write `name` under `dir`: its header, then one top group per record type.
-fn plugin(dir: &Path, name: &str, flags: u32, masters: &[&str], groups: &[(&[u8; 4], Vec<Vec<u8>>)]) -> PathBuf {
-    let mut bytes = build_tes4_with_masters(flags, masters);
+/// `HEDR` versions: what makes a fixture plugin a Skyrim or a New Vegas one.
+const SKYRIM: f32 = 1.7;
+const NEW_VEGAS: f32 = 1.34;
+
+/// Write the `game` plugin `name` under `dir`: its header, then one top group per record type.
+fn plugin(dir: &Path, game: f32, name: &str, flags: u32, masters: &[&str], groups: &[(&[u8; 4], Vec<Vec<u8>>)]) -> PathBuf {
+    let mut bytes = build_tes4_for_game(game, flags, masters);
     for (typ, records) in groups {
         bytes.extend(wrap_group(typ, &records.concat()));
     }
@@ -86,7 +95,8 @@ fn mod_plugin(dir: &Path, master: &str, targets: &Targets) -> PathBuf {
     recipes.sort_by_key(|record| record[12..16].to_vec());
     let mut furniture = vec![furn(own(OWN_STATION), "ModStation", own(OWN_KEYWORD), WorkbenchData::SMITHING_WEAPON, 10)];
     furniture.extend(targets.removed_station.map(|station| deleted(b"FURN", station)));
-    plugin(dir, "ByroCraftingFixture.esp", LIGHT, &[master], &[(b"FURN", furniture), (b"COBJ", recipes)])
+    let items = vec![misc(own(OWN_BLADE), "ModBlade")];
+    plugin(dir, SKYRIM, "ByroCraftingFixture.esp", LIGHT, &[master], &[(b"MISC", items), (b"FURN", furniture), (b"COBJ", recipes)])
 }
 
 // The synthetic master.
@@ -100,14 +110,19 @@ const OLD_RECIPE: u32 = 0x902;
 const STRIPS: u32 = 0xA00;
 const BOOTS: u32 = 0xA01;
 const HIDE: u32 = 0xB00;
+const SMITHING: u32 = 0xC00;
 
 fn master_plugin(dir: &Path) -> PathBuf {
+    let smithing = build_record(b"AVIF", SMITHING, &[(b"EDID", cstr("AVSmithing"))]);
     plugin(
         dir,
+        SKYRIM,
         "Base.esm",
         0,
         &[],
         &[
+            (b"AVIF", vec![smithing]),
+            (b"MISC", vec![misc(STRIPS, "Strips"), misc(BOOTS, "Boots"), misc(HIDE, "Hide")]),
             (b"FURN", vec![furn(RACK, "Rack", RACK_KW, WorkbenchData::CREATE_OBJECT, -1), furn(OLD_BENCH, "OldBench", OLD_KW, WorkbenchData::CREATE_OBJECT, -1)]),
             (
                 b"COBJ",
@@ -123,7 +138,7 @@ fn master_plugin(dir: &Path) -> PathBuf {
 
 /// A full plugin that adds a recipe at a bench nobody places.
 fn unrelated_plugin(dir: &Path) -> PathBuf {
-    plugin(dir, "Unrelated.esp", 0, &["Base.esm"], &[(b"COBJ", vec![cobj(0x0100_0900, "Elsewhere", (BOOTS, 1), 0x7FF, &[(HIDE, 1)])])])
+    plugin(dir, SKYRIM, "Unrelated.esp", 0, &["Base.esm"], &[(b"COBJ", vec![cobj(0x0100_0900, "Elsewhere", (BOOTS, 1), 0x7FF, &[(HIDE, 1)])])])
 }
 
 struct Order {
@@ -211,6 +226,134 @@ fn preflight_attributes_each_recipe_to_the_winning_plugin() {
     assert_eq!(at(order.own | ADDED), Some("byrocraftingfixture.esp"));
     assert_eq!(at(OLD_RECIPE), Some("base.esm"));
     assert_eq!(at(BOOTS_RECIPE), None, "deleted");
+}
+
+// The New Vegas fixture.
+const CAMP: u32 = 0x900;
+const SUB: u32 = 0x901;
+const MEAT: u32 = 0x902;
+/// The mod's records (it has one master, so its own are written at master index 1).
+const NV_SCRIPT: u32 = 0x0100_0800;
+const NV_GADGET: u32 = 0x0100_0801;
+const NV_NOTE: u32 = 0x0100_0802;
+const NV_GADGET_RECIPE: u32 = 0x0100_0810;
+const NV_NOTE_RECIPE: u32 = 0x0100_0811;
+const NV_UNGROUPED_RECIPE: u32 = 0x0100_0812;
+/// `Disable`: an item's script has no reference to act on, so the engine counts it as declined, which shows
+/// that the block ran.
+const PROBE: u16 = 0x1022;
+
+fn nv_master(dir: &Path) -> PathBuf {
+    let category = |form: u32, edid: &str, flags: u8| build_record(b"RCCT", form, &[(b"EDID", cstr(edid)), (b"DATA", vec![flags])]);
+    plugin(
+        dir,
+        NEW_VEGAS,
+        "FalloutNV.esm",
+        0,
+        &[],
+        &[(b"MISC", vec![misc(MEAT, "Meat")]), (b"RCCT", vec![category(CAMP, "CampfireRecipes", 0), category(SUB, "FoodRecipes", 1)])],
+    )
+}
+
+/// A compiled object script whose only block is `Begin OnAdd` running [`PROBE`].
+fn on_add_script(form: u32) -> Vec<u8> {
+    let statement = |op: u16, payload: &[u8]| [&op.to_le_bytes()[..], &(payload.len() as u16).to_le_bytes(), payload].concat();
+    let begin = [&byroredux_scripting::obscript_vm::BLOCK_ON_ADD.to_le_bytes()[..], &[0; 4]].concat();
+    let compiled = [statement(0x1d, &[]), statement(0x10, &begin), statement(PROBE, &[0, 0]), statement(0x11, &[])].concat();
+    // `SCHR`: pad, reference count, compiled size, variable count, then the object type and flags.
+    let header = words(&[0, 0, compiled.len() as u32, 0, 0]);
+    build_record(b"SCPT", form, &[(b"EDID", cstr("GadgetScript")), (b"SCHR", header), (b"SCDA", compiled)])
+}
+
+/// One New Vegas recipe from one piece of meat at the campfire, grouped under `sub_category`.
+fn rcpe(form: u32, name: &str, sub_category: u32, output: u32) -> Vec<u8> {
+    build_record(
+        b"RCPE",
+        form,
+        &[
+            (b"EDID", cstr(name)),
+            (b"FULL", cstr(name)),
+            (b"DATA", words(&[u32::MAX, 0, CAMP, sub_category])),
+            (b"RCIL", words(&[MEAT])),
+            (b"RCQY", words(&[1])),
+            (b"RCOD", words(&[output])),
+            (b"RCQY", words(&[1])),
+        ],
+    )
+}
+
+fn nv_mod(dir: &Path) -> PathBuf {
+    let gadget = build_record(b"MISC", NV_GADGET, &[(b"EDID", cstr("Gadget")), (b"SCRI", words(&[NV_SCRIPT]))]);
+    let note = build_record(b"NOTE", NV_NOTE, &[(b"EDID", cstr("Schematic")), (b"DATA", vec![1])]);
+    let recipes = vec![
+        rcpe(NV_GADGET_RECIPE, "MakeGadget", SUB, NV_GADGET),
+        rcpe(NV_NOTE_RECIPE, "WriteSchematic", SUB, NV_NOTE),
+        rcpe(NV_UNGROUPED_RECIPE, "Ungrouped", 0, NV_GADGET),
+    ];
+    plugin(
+        dir,
+        NEW_VEGAS,
+        "ByroNvFixture.esp",
+        0,
+        &["FalloutNV.esm"],
+        &[(b"SCPT", vec![on_add_script(NV_SCRIPT)]), (b"MISC", vec![gadget]), (b"NOTE", vec![note]), (b"RCPE", recipes)],
+    )
+}
+
+fn nv_world() -> (World, EntityId, EntityId) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = [nv_master(dir.path()), nv_mod(dir.path())];
+    let (index, _) = parse_record_indexes_in_load_order(&paths.each_ref().map(|path| path.to_str().unwrap())).unwrap();
+    let (mut world, player) = crafting_world(&index);
+    world.insert_resource(byroredux_scripting::ScriptGame(index.game));
+    world.insert_resource(byroredux_scripting::obscript_quests::ObScriptQuestTimers::default());
+    world.register::<byroredux_scripting::ItemEventBatch>();
+    let id = {
+        let mut pool = byroredux_core::form_id::FormIdPool::new();
+        let id = pool.intern(byroredux_core::form_id::PLAYER_FORM_ID_PAIR);
+        world.insert_resource(pool);
+        id
+    };
+    world.insert(player, byroredux_core::ecs::components::FormIdComponent(id));
+    byroredux_scripting::obscript_objects::install_object_scripts(&mut world, &index.scripts);
+    assert_eq!(byroredux_scripting::obscript_objects::install_item_scripts(&mut world, &index), 1);
+    let bench = place(&mut world, 0x9201);
+    give(&mut world, player, MEAT, 4);
+    (world, player, bench)
+}
+
+/// How often the gadget's `OnAdd` block has run.
+fn on_add_runs(world: &World) -> u32 {
+    byroredux_scripting::obscript_objects::obscript_item_system(world, 0.016);
+    let timers = world.resource::<byroredux_scripting::obscript_quests::ObScriptQuestTimers>();
+    timers.unknown_commands.get(&NV_GADGET).and_then(|commands| commands.get(&PROBE)).copied().unwrap_or(0)
+}
+
+/// The New Vegas mod fixture: a crafted scripted item arrives and its `OnAdd` block does not run, though it
+/// does when the same item is handed over (CRFT-TXN-009); a crafted note is held as a note (CRFT-TXN-011); a
+/// recipe with no sub-category is listed and cannot be crafted (CRFT-GATE-006).
+#[test]
+fn the_new_vegas_mod_fixture_crafts_without_on_add_and_holds_its_note() {
+    let (world, player, bench) = nv_world();
+    let station = Station::in_category(bench, CAMP);
+    craft(&world, NV_GADGET_RECIPE, station).unwrap();
+    assert_eq!(world.get::<Inventory>(player).unwrap().count_of(NV_GADGET), 1);
+    assert_eq!(on_add_runs(&world), 0, "a recipe's output runs no OnAdd");
+
+    craft(&world, NV_NOTE_RECIPE, station).unwrap();
+    assert!(world.resource::<byroredux_scripting::obscript_state::PipBoyNotes>().notes().contains(&NV_NOTE));
+    assert_eq!(world.get::<Inventory>(player).unwrap().count_of(NV_NOTE), 0);
+
+    let listed = recipes_in(&world, station);
+    let ungrouped = listed.iter().find(|view| view.form_id == NV_UNGROUPED_RECIPE).expect("listed");
+    assert!(!ungrouped.craftable);
+    assert!(ungrouped.blocked.as_deref().is_some_and(|reason| reason.contains("sub-category")));
+    assert!(craft(&world, NV_UNGROUPED_RECIPE, station).is_err());
+    assert_eq!(world.get::<Inventory>(player).unwrap().count_of(MEAT), 2, "two crafts, nothing for the refusal");
+
+    // The control: the block is live, so the silence above is the craft's doing.
+    crate::inventory::add_item(&world, NV_GADGET, 1).unwrap();
+    assert_eq!(on_add_runs(&world), 1);
 }
 
 /// Writes the live gate's mod over the installed `Skyrim.esm` into `BYRO_CRAFT_FIXTURE_DIR`: leather strips

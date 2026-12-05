@@ -1403,7 +1403,7 @@ pub(crate) fn strings_language() -> String {
 }
 
 #[cfg(test)]
-pub(crate) use tests::{build_record, build_tes4_with_masters, wrap_group};
+pub(crate) use tests::{build_record, build_tes4_for_game, build_tes4_with_masters, wrap_group};
 
 #[cfg(test)]
 mod tests {
@@ -2042,10 +2042,15 @@ mod tests {
     /// no companion `DATA` size placeholder, so this is the minimum wire
     /// form `read_file_header` needs.
     pub(crate) fn build_tes4_with_masters(flags: u32, masters: &[&str]) -> Vec<u8> {
+        build_tes4_for_game(1.7, flags, masters) // Skyrim
+    }
+
+    /// [`build_tes4_with_masters`] for the game a `HEDR` version names (1.34 is New Vegas).
+    pub(crate) fn build_tes4_for_game(hedr_version: f32, flags: u32, masters: &[&str]) -> Vec<u8> {
         let mut hedr = Vec::new();
         hedr.extend_from_slice(b"HEDR");
         hedr.extend_from_slice(&12u16.to_le_bytes());
-        hedr.extend_from_slice(&1.7f32.to_le_bytes()); // Skyrim
+        hedr.extend_from_slice(&hedr_version.to_le_bytes());
         hedr.extend_from_slice(&0u32.to_le_bytes());
         hedr.extend_from_slice(&0u32.to_le_bytes());
         let mut sub_data = hedr;
