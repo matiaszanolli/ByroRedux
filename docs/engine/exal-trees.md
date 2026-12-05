@@ -130,15 +130,24 @@ on synthetic definitions and mods.
 TREE-GEN-014 needs generation off the main thread; the PRD (Q5) keeps results
 in memory only.
 
-- **Exterior:** the `SkipSpt` seam in `pre_parse_cell` already has the record
-  index. It needs a record-and-seed task and a payload that is not a
-  `PartialNifImport`, and must not poison the negative cache (the reason for
-  the skip, #3735).
-- **Interiors and the loose route** parse synchronously today. They need to
-  submit to the same worker pool and spawn when the result arrives; this is
-  new.
-- A placement whose variant is not ready draws nothing new; it waits, as a NIF
-  placement waits for its parse. It never blocks the frame.
+- **Exterior (built):** `pre_parse_cell` grows the cell's variants after the
+  model pass (`grow_cell_variants`): the same record, seed and cache key the
+  cell loader derives, a variant already cached skipped. They cross in
+  `LoadCellPayload::grown_trees` as `GrownVariant`s, plain data with no string
+  pool, which is why they are not a `PartialNifImport`. The `SkipSpt` seam is
+  unchanged, so a definition never reaches the NIF parser or the negative cache
+  (#3735). The apply stages them in `GrownTreeVariants` (one apply at a time, so
+  each payload replaces the last), and the cell loader's cache miss takes its
+  key from the stage and interns the materials on the main thread
+  (`GrownVariant::import`). A variant a worker did not stage (the setting
+  turned on mid-session, a placement inside a collection) is grown inline,
+  which measures under a millisecond.
+- **Interiors and the loose route (not built):** they still generate on the
+  loading thread, inline. Moving them to a worker means a placement that waits
+  for its variant, which the interior load has no seam for. TREE-GEN-014 is
+  therefore met for exterior streaming only.
+- A placement whose variant is staged never blocks the frame; one that is not
+  grows inline on the cache miss.
 
 ### 4.5 Residency and shared limits
 
@@ -416,8 +425,8 @@ Fallback naming the tag (TREE-DEC-010).
 ### 8.6 The generator as built (Phase 2, `byroredux-spt` `generate`)
 
 Steps 1 to 5 exist, with the library boundary of §4.1, the texture rules of
-§4.2 and the outcomes. Fronds, the detail level, the engine route and §4.3 to
-§4.5 do not, and nothing in the engine calls the generator. These are the points
+§4.2 and the outcomes. Fronds, the detail level and §4.5 do not; the engine route
+of §4.3 and §4.4 exists behind the preview setting (**as built**, below). These are the points
 §8.2–§8.4 left open; each is a **reading** or a **choice**. Only the gravity
 angle and the world scale were fitted to reference billboards (§8.7):
 
@@ -445,6 +454,20 @@ angle and the world scale were fitted to reference billboards (§8.7):
 | No `CNAM` | curvature 2.5 and angles 5° to 85°, xEdit's TES4 defaults (**choice**) |
 | What calls for a part | foliage: a leaf count above zero; fronds: tag 13007 (both leads). Without a texture source the part is left out and named (TREE-GEN-031) |
 | Frond maps | looked for under `trees\leaves\` then `trees\branches\` (**choice**: no source says where they are) |
+
+**As built in the engine (TREE Phase 2, piece 5).** `render.tree_geometry_preview`
+(off by default, TREE-GEN-027) turns the route on; with it off every `.spt`
+placement draws the placeholder as before.
+
+| Point | As built |
+|---|---|
+| Seed per placement | `placement_seed`: SplitMix64's finaliser over the plugin identity and the plugin-local ID, modulo the record's distinct seeds (**choice**: no source assigns them) |
+| Cache key | `spt_geometry_cache_key`: the placeholder's key plus `\|seed=<hex>` (`main` when the record authors none) |
+| Foliage texture | the `TREE` record's `ICON`; the loose route takes `--tree-icon <name>` because a loose file has no record |
+| Fallback | the placeholder import (TREE-GEN-010); the reason is logged |
+| Collider | none (TREE-COL-003): the model is marked classic-dialect so no architecture stand-in is synthesized |
+| Sway | none; Phase 4 (#7462) |
+| Resident bytes cap, return to baseline, no refused upload | not built (TREE-GEN-024, -025, -032) |
 
 The constants are in `readings.rs` (`Choices`), and the parameters read, with
 where each name came from, in `params.rs`, which the

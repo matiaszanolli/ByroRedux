@@ -33,6 +33,7 @@ The thin parser helpers (`parse_string_arg`, `parse_vec3_arg`,
 | `--bsa path.bsa --mesh meshes\foo.nif` | Single NIF extracted from a BSA |
 | `--bsa meshes.bsa --mesh meshes\foo.nif --textures-bsa textures.bsa` | + textures |
 | `--bsa meshes.bsa --tree trees\joshua01.spt --textures-bsa textures.bsa` | SpeedTree `.spt` placeholder billboard |
+| `--bsa meshes.bsa --tree trees\joshua01.spt --tree-icon JoshuaLeaf.dds --textures-bsa textures.bsa` | The same, grown into real geometry when `render.tree_geometry_preview` is on (settings.toml); the foliage sheet is named by `--tree-icon`, as a loose file has no TREE record |
 | `--esm FalloutNV.esm --cell CellID --bsa "Fallout - Meshes.bsa" --textures-bsa "Fallout - Textures.bsa"` | Interior cell from an ESM (vanilla FNV archive names — `--bsa` opens the literal path, there is no bare `Meshes.bsa`; `Fallout - Textures2.bsa` auto-loads as a `<stem>N.bsa` sibling, no third `--textures-bsa` needed) |
 | `--master Skyrim.esm --esm Dawnguard.esm --cell ... --bsa ...` | DLC interior (repeatable `--master`) |
 | `--esm FalloutNV.esm --grid 0,0 --radius 3 --bsa ...` | Exterior grid (radius clamped 1..=12, default 12) |
