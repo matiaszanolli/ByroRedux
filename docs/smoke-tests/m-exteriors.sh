@@ -96,6 +96,26 @@ mode_flies() {
     [[ "$1" == boundary || "$1" == soak || "$1" == water ]]
 }
 
+# ── #7588: the weather the cycle mode forces, per profile ──
+#
+# The cycle's sun-response gate needs a weather the sun reads through. Region weather (VLM-REG) gives Skyrim's
+# cycle cell its authored region weather, `SkyrimOvercastSnow` (region 0004D7FD), whose overcast sky
+# legitimately barely responds to the clock (noon - night 0.007 of the 0.02 floor), so that profile forces
+# Skyrim.esm's `SkyrimClear` (0x0000081A). Every other profile keeps its own weather (`none`).
+#
+# This was a global assigned in `skyrim_run`, so `all cycle` sent Skyrim's FormID to the FO4 session (a
+# FormID that names nothing, or something else, in Fallout4.esm), and a value in the caller's environment
+# reached every profile. A function of the profile cannot leak.
+#
+# Args:  <profile label>
+# Prints the `weather.force` argument: a FormID, or `none`.
+cycle_force_weather() {
+    case "$1" in
+        skyrim) echo "0x0000081A" ;;
+        *)      echo "none" ;;
+    esac
+}
+
 # ── DLOD-GATE-006: a family the profile's worldspace authors must be resident ──
 #
 # #6637 — `lod-coverage:` used to fail on overlaps, churn and `held_back`, but not on an absent
@@ -300,6 +320,25 @@ if [[ "${1:-}" == "--self-test" ]]; then
             echo "  ok: mode_flies($mode) = $got"
         fi
     }
+    check_weather() {
+        local want="$1" label="$2" got
+        got="$(cycle_force_weather "$label")"
+        if [[ "$got" != "$want" ]]; then
+            echo "  self-test FAIL: cycle_force_weather($label) = $got, want $want"
+            fails=1
+        else
+            echo "  ok: cycle_force_weather($label) = $got"
+        fi
+    }
+    echo "smoke[m-exteriors]: --self-test — the forced cycle weather is per profile (#7588)"
+    check_weather 0x0000081A skyrim
+    # `all cycle` runs FO4 after Skyrim: it must not inherit Skyrim's FormID, nor a caller's environment.
+    CYCLE_FORCE_WEATHER=0x0000081A
+    check_weather none fo4
+    check_weather none fnv
+    check_weather none fo3
+    check_weather none oblivion
+    unset CYCLE_FORCE_WEATHER
     echo "smoke[m-exteriors]: --self-test — which modes may lack a spawn-probe line (#7585)"
     check_flies yes boundary
     check_flies yes soak
@@ -665,8 +704,10 @@ run_profile () {
         # so a capture taken right after `time.set` raced the adaptation: Oblivion's second noon read
         # 0.55 against the first noon's 0.34 in one run and 0.34 against 0.34 in the next, and the
         # "noise floor" the gate derives from that pair failed the profile. One session per phase.
+        local cycle_weather
+        cycle_weather="$(cycle_force_weather "$label")"
         env BYRO_DEBUG_PORT="$PORT" "$DEBUG_BIN" > "$debug_log" 2>&1 <<EOF || true
-weather.force ${CYCLE_FORCE_WEATHER:-none} lock
+weather.force $cycle_weather lock
 time.pause
 input.look 0 40
 time.set 06:00
@@ -1482,11 +1523,7 @@ skyrim_run () {
     local grid="2,-4"
     local cycle_pose=()
     if [[ "$MODE" == cycle ]]; then
-        # The cycle's sun-response gate needs a weather the sun reads through. Region weather
-        # (VLM-REG) now gives this cell its authored region weather, `SkyrimOvercastSnow` (region
-        # 0004D7FD), whose overcast sky legitimately barely responds to the clock (noon - night
-        # 0.007 of the 0.02 floor), so the phase forces Skyrim.esm's `SkyrimClear` (0x0000081A).
-        CYCLE_FORCE_WEATHER=0x0000081A
+        # The phase forces Skyrim.esm's `SkyrimClear` (`cycle_force_weather`).
         # BleakfallsBarrowPath: the established WATAL water-adjacent streaming
         # fixture. Static/population baselines retain their historical grid.
         grid="2,-10"
