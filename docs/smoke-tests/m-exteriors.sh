@@ -157,12 +157,12 @@ lod_absent_families() {
 # cells and the moat reads 0. FO3 and FNV `blocks\` quads are holed per cell by triangle position
 # (DLOD-OBJ-005), and since #7582's FO3/FNV follow-up the count skips cells under no authored `blocks\` quad
 # (read from the archive index), so their object moat is failed too: FNV's west edge, (-18,0) at radius 3,
-# read 43 such cells before and 0 after. The FO3 boundary fixture (MegatonWorld) authors no object LOD, so
-# FO3's check only bites on a profile that does. Oblivion's tree ring is one unit per `.lod` cell, and a cell
+# read 43 such cells before and 0 after. The `fo3` fixture (MegatonWorld) authors no object LOD, so FO3's check
+# is measured by the `fo3-wasteland` profile (248 object quads resident). Oblivion's tree ring is one unit per `.lod` cell, and a cell
 # with no file resolves to a sentinel that covers it, so a nonzero tree moat is a real gap and is failed too
 # (the boundary run reads 0 with 209 units resident). FO3's `.dtl` ring retires trees per cell (DLOD-TREE-008)
 # and skips cells outside every authored `.dtl` file, so its tree moat is failed too; MegatonWorld authors no
-# `.dtl`, so like FO3's object check it only bites on a profile that does.
+# `.dtl`, so like FO3's object check it is measured on `fo3-wasteland` (12 tree units resident).
 #
 # Args:  <profile label>
 # Prints the families whose moat must read 0 on this profile (empty when it is only reported).
@@ -1482,6 +1482,10 @@ fo3_run () {
 # so its LOD checks have nothing to measure; from Wasteland (0,0), the PRD's A5 pose, the grid-cross traversal
 # runs with `blocks\` object quads and `.dtl` trees resident, and the moat gate (DLOD-GATE-005) bites on both.
 # `--radius 1` keeps the 10-cell `.dtl` reach outside the full-detail radius (DLOD-BAND-007).
+# The traversal flies at its start height, and the spawn height at (0,0) (y 10988) is ~80 units over the ground:
+# the land rises eastward and by (3,0) the camera sat inside the hill, a white frame the image gate failed. The
+# pose is pinned 3500 units higher, facing east (the traversal's direction) 15 degrees down; the LOD checks key
+# on the player's cell, which the height does not change.
 fo3_wasteland_run () {
     local esm="$FO3_DATA/Fallout3.esm"
     local meshes="$FO3_DATA/Fallout - Meshes.bsa"
@@ -1490,6 +1494,7 @@ fo3_wasteland_run () {
     local grid="0,0"
     run_profile fo3-wasteland "$FO3_DATA" Wasteland "$grid" 2000 700 12 \
         --esm "$esm" --grid "$grid" --radius 1 --wrld Wasteland \
+        --camera-pos 2048,14500,-1848 --camera-forward 0.966,-0.259,0 \
         --bsa "$meshes" --textures-bsa "$textures"
 }
 
