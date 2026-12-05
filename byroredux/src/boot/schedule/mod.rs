@@ -307,9 +307,9 @@ mod fragment_activation_order_tests {
                 "make_npc_combat_ai_system",
                 // #6580 — a mine blast hits every actor in its radius (M43 placed mines)
                 "mine_system",
-                // A VATS shot's `HitEvent` is not raised by `vats_mode_system` (#6813 named it on a false
-                // premise): `vats_confirm` runs only from the `vats.confirm` console command, in the debug
-                // drain — see `console_raised_hits_are_queued_after_the_frame_cleanup` (#7320).
+                // #7735 — each attack of a confirmed VATS queue lands here. Neither `vats_mode_system` nor
+                // `vats_confirm` raises a hit.
+                "vats_playback_system",
             ] {
                 assert!(
                     schedule
@@ -340,6 +340,7 @@ mod fragment_activation_order_tests {
             "combat_input_system",
             "make_npc_combat_ai_system",
             "mine_system",
+            "vats_playback_system",
         ] {
             assert!(
                 schedule.position(producer).runs_before(provocation),
@@ -352,15 +353,14 @@ mod fragment_activation_order_tests {
         );
     }
 
-    /// #7320 — a VATS shot's `HitEvent`s come from `vats_confirm`, which only the `vats.confirm` console
-    /// command reaches. Console commands run in the debug server's drain, which
-    /// `byroredux_debug_server::start` appends to Late after the whole schedule, so it runs after
-    /// `event_cleanup_system`: the hits it raises survive that frame's cleanup and reach the next frame's
-    /// Update consumers. A drain ordered before the cleanup would have them removed unseen. Built with the
-    /// real registration on an ephemeral loopback port, not a text scan.
+    /// #7320, #7735 — a console command raises its one-frame markers in the debug server's drain, which
+    /// `byroredux_debug_server::start` appends to Late after the whole schedule. It therefore runs after
+    /// `event_cleanup_system`: the `ActivateEvent` `script.activate` inserts survives that frame's cleanup and
+    /// reaches the next frame's consumers. A drain ordered before the cleanup would have it removed unseen.
+    /// Built with the real registration on an ephemeral loopback port, not a text scan.
     #[cfg(feature = "debug-server")]
     #[test]
-    fn console_raised_hits_are_queued_after_the_frame_cleanup() {
+    fn console_raised_activations_are_queued_after_the_frame_cleanup() {
         let mut scheduler = super::build_scheduler();
         let _server = byroredux_debug_server::start(&mut scheduler, 0)
             .expect("the debug server binds an ephemeral loopback port");
@@ -370,14 +370,25 @@ mod fragment_activation_order_tests {
         assert!(drain.is_exclusive_in(Stage::Late), "the drain must stay a Late exclusive");
         assert!(
             cleanup.runs_before(drain),
-            "the debug drain (where `vats.confirm` raises VATS hits) must run after `event_cleanup_system`, \
-             or those hits are removed before any consumer sees them"
+            "the debug drain (where `script.activate` inserts its `ActivateEvent`) must run after \
+             `event_cleanup_system`, or the marker is removed before any consumer sees it"
         );
-        for consumer in ["combat_damage_system", "hit_event_system", "reference_script_hit_system", "obscript_hit_system"] {
+        for consumer in [
+            "container_loot_system",
+            "rumble_on_activate_dispatch",
+            "quest_advance_dispatch",
+            "two_state_activator_system",
+            "mg07_on_activate_dispatch",
+            "reference_script_event_system",
+            "door_motion_system",
+            "player_seat_system",
+            "bed_use_system",
+            "jail_bed_system",
+        ] {
             assert!(
                 schedule.position(consumer).runs_before(drain),
-                "`{consumer}` reads the console-raised hit on the next frame, so it must not follow the drain \
-                 into Late"
+                "`{consumer}` reads the console-raised activation on the next frame, so it must not follow \
+                 the drain into Late"
             );
         }
     }
