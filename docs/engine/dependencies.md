@@ -169,7 +169,7 @@ section.
 | byroredux-debug-server | byroredux-core, byroredux-debug-protocol, byroredux-papyrus, byroredux-scripting | — | — |
 | byroredux-debug-ui | byroredux-core, byroredux-native-ui, byroredux-sdk | — | — |
 | byroredux-native-ui | byroredux-core | — | — |
-| byroredux | byro-texture-upscale, byroredux-audio, byroredux-bgsm, byroredux-boot-request, byroredux-bsa, byroredux-core, byroredux-cxx-bridge, byroredux-debug-server (optional), byroredux-debug-ui, byroredux-facegen, byroredux-game-detect, byroredux-hkx, byroredux-menuxml, byroredux-mod-runtime, byroredux-native-ui, byroredux-nif, byroredux-pex, byroredux-physics, byroredux-platform, byroredux-plugin, byroredux-renderer, byroredux-save, byroredux-scripting, byroredux-sdk, byroredux-settings-io, byroredux-sfmaterial, byroredux-spt, byroredux-terrain-height, byroredux-ui, byroredux-video | — | byroredux-papyrus, byroredux-sfmaterial |
+| byroredux | byro-texture-upscale, byroredux-audio, byroredux-bgsm, byroredux-boot-request, byroredux-bsa, byroredux-core, byroredux-cxx-bridge, byroredux-debug-server (optional), byroredux-debug-ui, byroredux-facegen, byroredux-game-detect, byroredux-hkx, byroredux-menuxml, byroredux-mod-runtime, byroredux-native-ui, byroredux-nif, byroredux-pex, byroredux-physics, byroredux-platform, byroredux-plugin, byroredux-renderer, byroredux-save, byroredux-scripting, byroredux-sdk, byroredux-settings-io, byroredux-sfmaterial, byroredux-spt, byroredux-terrain-height, byroredux-ui, byroredux-video | — | byroredux-papyrus, byroredux-sfmaterial, byroredux-spt |
 | byro-dbg | byroredux-debug-protocol | — | — |
 | byro-launcher | byroredux-boot-request, byroredux-core, byroredux-game-detect, byroredux-settings-io | — | — |
 | byro-detect | byroredux-game-detect | — | — |

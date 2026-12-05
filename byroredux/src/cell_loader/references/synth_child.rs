@@ -426,6 +426,16 @@ fn finish_light_synth_child(
     accum.entity_count += 1;
 }
 
+/// Count a model the archives do not hold, naming the first few for the cell's
+/// end-of-load summary.
+fn note_model_not_found(accum: &mut RefLoadAccum, kind: &str, model_path: &str) {
+    log::debug!("{kind} not found in BSA: '{model_path}'");
+    accum.nif_not_found += 1;
+    if accum.nif_not_found_sample.len() < 5 {
+        accum.nif_not_found_sample.push(model_path.to_owned());
+    }
+}
+
 /// Dispatch one synthetic child placement (SCOL/PKIN-expanded or the lone
 /// default) by record kind — NPC actor, invisible trigger volume, light-only
 /// LIGH, marker/FX skip, or the main static-mesh spawn — accumulating its
@@ -757,41 +767,27 @@ pub(super) fn spawn_synth_child(
                 // `.spt` route needs its own archive-path resolution (#3735).
                 // `.spt` uses the exact key `resolve_spt_model_path` picked;
                 // `extract_mesh`'s `meshes\` rooting would undo it (#3735).
-                let extracted = if is_spt {
-                    tex_provider.extract_mesh_exact(&model_path)
+                // `.spt`: the generated variant a worker staged, one grown
+                // here, or the placeholder (`import_spt_placement`).
+                let parsed = if is_spt {
+                    match super::tree_geometry::import_spt_placement(
+                        world,
+                        tex_provider,
+                        record_index.trees.get(&child_form_id),
+                        &model_path,
+                        tree_geometry,
+                        &cache_key,
+                    ) {
+                        Ok(cached) => cached,
+                        Err(super::tree_geometry::SptNotFound) => {
+                            note_model_not_found(accum, "SPT", &model_path);
+                            None
+                        }
+                    }
                 } else {
-                    tex_provider.extract_mesh(&model_path)
-                };
-                let parsed = match extracted {
-                    Some(d) => {
-                        let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
-                        if is_spt {
-                            let tree_record = record_index.trees.get(&child_form_id);
-                            // A variant that does not generate keeps the placeholder.
-                            tree_geometry
-                                .zip(tree_record)
-                                .and_then(|(geometry, record)| {
-                                    super::tree_geometry::import_generated_spt(
-                                        &d,
-                                        &model_path,
-                                        record,
-                                        geometry,
-                                        &mut pool,
-                                        &|path| tex_provider.has_texture(path),
-                                    )
-                                })
-                                // #3528 — the provider resolves TREE.ICON's
-                                // bare filename against the real archive layout.
-                                .or_else(|| {
-                                    parse_and_import_spt(
-                                        &d,
-                                        &model_path,
-                                        tree_record,
-                                        &mut pool,
-                                        Some(tex_provider),
-                                    )
-                                })
-                        } else {
+                    match tex_provider.extract_mesh(&model_path) {
+                        Some(d) => {
+                            let mut pool = world.resource_mut::<byroredux_core::string::StringPool>();
                             parse_and_import_nif(
                                 &d,
                                 &model_path,
@@ -805,18 +801,10 @@ pub(super) fn spawn_synth_child(
                                 placement_replaces_model_root(record_index.game),
                             )
                         }
-                    }
-                    None => {
-                        log::debug!(
-                            "{} not found in BSA: '{}'",
-                            if is_spt { "SPT" } else { "NIF" },
-                            model_path,
-                        );
-                        accum.nif_not_found += 1;
-                        if accum.nif_not_found_sample.len() < 5 {
-                            accum.nif_not_found_sample.push(model_path.clone());
+                        None => {
+                            note_model_not_found(accum, "NIF", &model_path);
+                            None
                         }
-                        None
                     }
                 };
                 accum.this_call_misses += 1;

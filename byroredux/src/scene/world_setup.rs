@@ -1458,7 +1458,11 @@ pub(crate) fn stream_initial_radius(
     let cached_keys = world
         .resource::<crate::cell_loader::NifImportRegistry>()
         .snapshot_keys();
-    state.queue_loads(deltas.to_load, cached_keys);
+    state.queue_loads(
+        deltas.to_load,
+        cached_keys,
+        crate::cell_loader::references::preview_snapshot(world),
+    );
 
     // Block for the selected foreground contract. Loads normally arrive
     // closest-first because the delta list is ordered and the worker is FIFO,

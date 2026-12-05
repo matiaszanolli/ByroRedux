@@ -156,6 +156,7 @@ pub(super) fn cell_pre_parse_worker(
             wctx,
             tex_provider,
             cached_keys,
+            tree_preview,
         } = req;
         let worker_started = Instant::now();
         let mut payload = pre_parse_cell_panic_safe(gx, gy, generation, || {
@@ -169,6 +170,7 @@ pub(super) fn cell_pre_parse_worker(
                 &mut batch_keys,
                 &stream_pool,
                 &mut csg_handles,
+                tree_preview.as_deref(),
             )
         });
         payload.timings.queue_wait = worker_started.saturating_duration_since(queued_at);
@@ -252,6 +254,7 @@ where
             generation,
             timings: StreamingWorkerTimings::default(),
             parsed: HashMap::new(),
+            grown_trees: Vec::new(),
         }
     })
 }
@@ -793,6 +796,7 @@ pub(crate) fn pre_parse_cell(
     batch_keys: &mut HashSet<String>,
     stream_pool: &rayon::ThreadPool,
     csg_handles: &mut crate::cell_loader::precombined::CsgHandleCache,
+    tree_preview: Option<&crate::cell_loader::references::TreePreview>,
 ) -> LoadCellPayload {
     let mut parsed: HashMap<String, Option<PartialNifImport>> = HashMap::new();
     let cells_map = match wctx
@@ -809,6 +813,7 @@ pub(crate) fn pre_parse_cell(
                 generation,
                 timings: StreamingWorkerTimings::default(),
                 parsed,
+                grown_trees: Vec::new(),
             }
         }
     };
@@ -819,6 +824,7 @@ pub(crate) fn pre_parse_cell(
             generation,
             timings: StreamingWorkerTimings::default(),
             parsed,
+            grown_trees: Vec::new(),
         };
     };
 
@@ -1041,6 +1047,21 @@ pub(crate) fn pre_parse_cell(
         }
     }
 
+    // TREE-GEN-014 — the cell's `.spt` variants grow here, on the worker, and
+    // cross as plain data; the `SkipSpt` seam above still keeps a definition
+    // from the NIF parser and from the negative cache (#3735).
+    let grown_trees = tree_preview
+        .map(|preview| {
+            crate::cell_loader::references::grow_cell_variants(
+                preview,
+                &wctx.record_index,
+                &cell.references,
+                tex_provider,
+                cached_keys,
+            )
+        })
+        .unwrap_or_default();
+
     LoadCellPayload {
         gx,
         gy,
@@ -1051,6 +1072,7 @@ pub(crate) fn pre_parse_cell(
             ..StreamingWorkerTimings::default()
         },
         parsed,
+        grown_trees,
     }
 }
 

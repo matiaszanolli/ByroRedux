@@ -54,7 +54,7 @@ pub(crate) use import::{placement_replaces_model_root, prepare_placed_model_scen
 // gate the re-export so it isn't an unused import in the non-test build.
 #[cfg(test)]
 pub(crate) use attach::{attach_points_component, child_attach_connections_component};
-use import::{parse_and_import_nif, parse_and_import_spt};
+use import::parse_and_import_nif;
 
 pub(super) struct RefLoadResult {
     pub(super) entity_count: usize,
@@ -1267,7 +1267,9 @@ fn prune_seat_reservations(world: &byroredux_core::ecs::World) {
 mod complete;
 mod synth_child;
 mod tree_geometry;
-pub(crate) use tree_geometry::import_loose_spt;
+pub(crate) use tree_geometry::{
+    grow_cell_variants, import_loose_spt, preview_snapshot, GrownTreeVariants, StagedVariant, TreePreview,
+};
 use complete::complete_reference_load;
 use synth_child::{
     attach_identity_reference_script, attach_quest_reference_script,

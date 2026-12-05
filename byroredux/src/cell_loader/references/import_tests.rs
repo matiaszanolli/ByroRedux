@@ -7,6 +7,7 @@ use super::*;
 // Test-only symbols not referenced by production code in this module
 // (they'd warn as unused at file scope). #1877 split.
 use byroredux_core::string::StringPool;
+use super::import::parse_and_import_spt;
 
 /// #1495 / REN2-10 — the RT absolute-space precision ceiling guard.
 /// Empty cells must not trip (bounds left at ±INF); vanilla-scale

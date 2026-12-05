@@ -166,6 +166,10 @@ pub struct LoadCellRequest {
     /// between snapshot and worker dispatch); that's harmless — at
     /// worst the worker over-extracts, never under-skips.
     pub cached_keys: Arc<std::collections::HashSet<String>>,
+    /// Present while the tree-geometry preview is on: the worker then grows
+    /// the cell's `.spt` variants itself (TREE-GEN-014) and returns them in
+    /// [`LoadCellPayload::grown_trees`].
+    pub tree_preview: Option<Arc<crate::cell_loader::references::TreePreview>>,
 }
 
 /// Worker output — pre-parsed scenes for every NIF the cell references.
@@ -183,6 +187,11 @@ pub struct LoadCellPayload {
     /// negative result and a future placement of the same model
     /// doesn't re-attempt the parse.
     pub parsed: HashMap<String, Option<PartialNifImport>>,
+    /// `.spt` variants the worker grew for this cell, keyed by the cache key
+    /// the cell loader imports them under. Not a `PartialNifImport`: a
+    /// variant carries no string pool, and a failed one is not a negative
+    /// cache entry (the placeholder import stays reachable, #3735).
+    pub grown_trees: Vec<crate::cell_loader::references::StagedVariant>,
 }
 
 /// Main-thread continuation for one worker payload.
@@ -807,6 +816,7 @@ impl WorldStreamingState {
         &mut self,
         coords: impl IntoIterator<Item = (i32, i32)>,
         cached_keys: Arc<HashSet<String>>,
+        tree_preview: Option<Arc<crate::cell_loader::references::TreePreview>>,
     ) -> usize {
         let mut queued = 0usize;
         for (gx, gy) in coords {
@@ -826,6 +836,7 @@ impl WorldStreamingState {
                 wctx: self.wctx.clone(),
                 tex_provider: self.tex_provider.clone(),
                 cached_keys: cached_keys.clone(),
+                tree_preview: tree_preview.clone(),
             };
             if self.send_request(req).is_err() {
                 log::error!("Streaming worker channel closed; cell ({gx},{gy}) cannot be loaded");

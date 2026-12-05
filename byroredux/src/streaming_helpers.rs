@@ -1199,7 +1199,7 @@ pub(crate) fn advance_streaming_apply(
         }
 
         if state.active_apply.is_none() {
-            let payload = loop {
+            let mut payload = loop {
                 let Ok(payload) = state.payload_rx.try_recv() else {
                     return budget.completed_units() > 0;
                 };
@@ -1227,6 +1227,11 @@ pub(crate) fn advance_streaming_apply(
                     }
                 }
             };
+            // TREE-GEN-014 — the worker's variants wait here for the cell's
+            // placements; one apply runs at a time, so this replaces the last.
+            world.insert_resource(cell_loader::references::GrownTreeVariants::new(std::mem::take(
+                &mut payload.grown_trees,
+            )));
             state.active_apply = Some(streaming::StreamingCellApplyJob::from_payload(payload));
         }
 
@@ -1372,7 +1377,7 @@ pub fn consume_streaming_payload(
     world: &mut byroredux_core::ecs::World,
     ctx: &mut byroredux_renderer::VulkanContext,
     state: &mut streaming::WorldStreamingState,
-    payload: streaming::LoadCellPayload,
+    mut payload: streaming::LoadCellPayload,
 ) -> StreamingPayloadOutcome {
     let coord = (payload.gx, payload.gy);
     // Stale-load gate via the testable `classify_payload` helper.
@@ -1402,6 +1407,10 @@ pub fn consume_streaming_payload(
         }
     }
 
+    // TREE-GEN-014 — the worker's `.spt` variants, for the cell's placements.
+    world.insert_resource(cell_loader::references::GrownTreeVariants::new(std::mem::take(
+        &mut payload.grown_trees,
+    )));
     // Finish-import every pre-parsed entry into the cache. Subsequent
     // load_one_exterior_cell calls now hit cache for every NIF.
     let wctx = state.wctx.clone();

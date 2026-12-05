@@ -82,7 +82,11 @@ pub(super) fn service_pool_admission(
             let cached_keys = world
                 .resource::<cell_loader::NifImportRegistry>()
                 .snapshot_keys();
-            let queued = state.queue_loads(coords.iter().copied(), cached_keys);
+            let queued = state.queue_loads(
+                coords.iter().copied(),
+                cached_keys,
+                cell_loader::references::preview_snapshot(world),
+            );
             state.telemetry.record_queued_cells(queued);
             log::info!("Reloading {queued} cell(s) the geometry pool refused: {coords:?} (#6106)");
         }
@@ -222,7 +226,11 @@ pub(super) fn dispatch_boundary_crossing(
     let cached_keys = world
         .resource::<cell_loader::NifImportRegistry>()
         .snapshot_keys();
-    let queued = state.queue_loads(deltas.to_load, cached_keys);
+    let queued = state.queue_loads(
+        deltas.to_load,
+        cached_keys,
+        cell_loader::references::preview_snapshot(world),
+    );
     state.telemetry.record_queued_cells(queued);
     state.telemetry.observe_pending(state.pending.len());
     state

@@ -538,6 +538,7 @@ fn worker_panic_safe_passes_through_normal_payload() {
         generation: 5,
         timings: Default::default(),
         parsed: parsed_in,
+        grown_trees: Vec::new(),
     });
     assert_eq!(payload.gx, 1);
     assert_eq!(payload.gy, 2);
