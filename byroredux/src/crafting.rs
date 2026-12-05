@@ -922,6 +922,8 @@ mod tests {
     mod acceptance;
     /// Mod-wins fixtures built from real plugin files.
     mod plugin_fixtures;
+    /// The Vanilla Skyrim row over the installed masters.
+    mod vanilla;
 
     /// A world holding `index`'s catalog and an empty-handed player.
     fn crafting_world(index: &EsmIndex) -> (World, EntityId) {
