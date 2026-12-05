@@ -54,18 +54,14 @@ impl<'a> FnCx<'a> {
         self.node(ip, e, 1)
     }
 
-    /// Static type (lower case) of an operand, when it is known.
+    /// Declared type name of a named operand (literals have none).
     fn type_of(&self, v: &Value) -> Option<String> {
         match v {
             Value::Identifier(name) => self
                 .syms
                 .get(&name.to_ascii_lowercase())
-                .map(|s| s.ty.clone()),
-            Value::Integer(_) => Some("int".into()),
-            Value::Float(_) => Some("float".into()),
-            Value::Bool(_) => Some("bool".into()),
-            Value::Str(_) => Some("string".into()),
-            Value::None => None,
+                .map(|s| s.raw.clone()),
+            _ => None,
         }
     }
 
@@ -274,14 +270,16 @@ impl<'a> FnCx<'a> {
                 let dest_ty = self
                     .syms
                     .get(&dest.to_ascii_lowercase())
-                    .map(|s| s.ty.clone());
+                    .map(|s| s.raw.clone());
                 let src_ty = self.type_of(src);
                 let inner = self.operand(ip, src)?;
                 let same = matches!((&dest_ty, &src_ty), (Some(a), Some(b)) if a == b);
-                let ex = if matches!(src, Value::None) || same {
+                let from_none = matches!(src, Value::None)
+                    || src_ty.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("none"));
+                let ex = if from_none || same {
                     inner
                 } else {
-                    let raw = self.raw_type(dest).ok_or_else(|| self.rebuild_failed(ip))?;
+                    let raw = self.raw_type(dest);
                     let d = inner.d + 1;
                     self.node(
                         ip,
@@ -360,7 +358,7 @@ impl<'a> FnCx<'a> {
             }
             ArrayCreate => {
                 let dest = self.ident_arg(ip, 0)?;
-                let raw = self.raw_type(dest).ok_or_else(|| self.rebuild_failed(ip))?;
+                let raw = self.raw_type(dest);
                 let size = self.operand(ip, self.arg(ip, 1)?)?;
                 let d = size.d + 1;
                 let ex = self.node(
@@ -460,7 +458,7 @@ impl<'a> FnCx<'a> {
             }
             StructCreate => {
                 let dest = self.ident_arg(ip, 0)?;
-                let raw = self.raw_type(dest).ok_or_else(|| self.rebuild_failed(ip))?;
+                let raw = self.raw_type(dest);
                 let ex = self.node(
                     ip,
                     Expr::NewStruct {
@@ -497,9 +495,10 @@ impl<'a> FnCx<'a> {
     }
 
     /// The declared type name of a local, parameter or variable, as written.
-    fn raw_type(&self, name: &str) -> Option<String> {
+    fn raw_type(&self, name: &str) -> String {
         self.syms
             .get(&name.to_ascii_lowercase())
             .map(|s| s.raw.clone())
+            .unwrap_or_default()
     }
 }

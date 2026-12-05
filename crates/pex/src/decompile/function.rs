@@ -33,8 +33,8 @@ pub(super) struct Ex {
 }
 
 pub(super) struct Sym {
+    /// Declared type name, as written.
     pub raw: String,
-    pub ty: String,
     pub temp: bool,
 }
 
@@ -51,6 +51,10 @@ pub(super) struct FnCx<'a> {
     pub targets: Vec<usize>,
     /// For a loop header, the index of the (last) jump back to it.
     pub back_edge: Vec<usize>,
+    /// How many jumps target each instruction index (`0..=n`).
+    pub incoming: Vec<u32>,
+    /// For each temporary, the instructions that mention it, ascending.
+    pub mentions: HashMap<String, Vec<u32>>,
     /// `impure[i]` counts the instructions before `i` that cannot belong to
     /// a pure expression region.
     pub impure: Vec<u32>,
@@ -93,7 +97,6 @@ impl<'a> FnCx<'a> {
                 v.name.to_ascii_lowercase(),
                 Sym {
                     raw: v.type_name.clone(),
-                    ty: v.type_name.to_ascii_lowercase(),
                     temp: false,
                 },
             );
@@ -103,7 +106,6 @@ impl<'a> FnCx<'a> {
                 p.name.to_ascii_lowercase(),
                 Sym {
                     raw: p.type_name.clone(),
-                    ty: p.type_name.to_ascii_lowercase(),
                     temp: false,
                 },
             );
@@ -113,7 +115,6 @@ impl<'a> FnCx<'a> {
                 l.name.to_ascii_lowercase(),
                 Sym {
                     raw: l.type_name.clone(),
-                    ty: l.type_name.to_ascii_lowercase(),
                     temp: is_temp_name(&l.name),
                 },
             );
@@ -122,7 +123,6 @@ impl<'a> FnCx<'a> {
             "self".to_string(),
             Sym {
                 raw: object.name.clone(),
-                ty: object.name.to_ascii_lowercase(),
                 temp: false,
             },
         );
@@ -134,6 +134,8 @@ impl<'a> FnCx<'a> {
             targets: vec![NONE_IP; n],
             back_edge: vec![NONE_IP; n],
             impure: vec![0; n + 1],
+            mentions: HashMap::new(),
+            incoming: vec![0; n + 1],
             syms,
             void_return: super::types::is_void(&f.return_type_name),
             forced: std::collections::HashSet::new(),
@@ -144,6 +146,7 @@ impl<'a> FnCx<'a> {
         };
         cx.index_jumps()?;
         cx.index_purity();
+        cx.index_mentions();
         Ok(cx)
     }
 
@@ -158,7 +161,7 @@ impl<'a> FnCx<'a> {
             };
             if off_at == 1 {
                 match i.args.first() {
-                    Some(Value::Identifier(_)) | Some(Value::Bool(_)) => {}
+                    Some(Value::Identifier(_)) | Some(Value::Bool(_)) | Some(Value::Integer(_)) => {}
                     _ => return Err(DecompileError::BadJumpCondition { ip }),
                 }
             }
@@ -175,6 +178,7 @@ impl<'a> FnCx<'a> {
             }
             let target = target as usize;
             self.targets[ip] = target;
+            self.incoming[target] += 1;
             if i.op == OpCode::Jmp && target <= ip {
                 let slot = &mut self.back_edge[target];
                 if *slot == NONE_IP || *slot < ip {
@@ -201,6 +205,33 @@ impl<'a> FnCx<'a> {
             };
             self.impure[ip + 1] = self.impure[ip] + u32::from(!pure);
         }
+    }
+
+    fn index_mentions(&mut self) {
+        let ins = self.ins;
+        for (ip, i) in ins.iter().enumerate() {
+            for v in i.args.iter().chain(&i.var_args) {
+                let Value::Identifier(name) = v else { continue };
+                if !name.starts_with("::") {
+                    continue;
+                }
+                let lc = name.to_ascii_lowercase();
+                if !self.syms.get(&lc).is_some_and(|s| s.temp) {
+                    continue;
+                }
+                let list = self.mentions.entry(lc).or_default();
+                if list.last() != Some(&(ip as u32)) {
+                    list.push(ip as u32);
+                }
+            }
+        }
+    }
+
+    /// The first instruction at or after `from` that mentions temporary `lc`.
+    pub fn next_mention(&self, lc: &str, from: usize) -> Option<usize> {
+        let list = self.mentions.get(lc)?;
+        let at = list.partition_point(|&p| (p as usize) < from);
+        list.get(at).map(|&p| p as usize)
     }
 
     pub fn tick(&mut self) -> Res<()> {

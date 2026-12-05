@@ -70,7 +70,11 @@ impl<'a> FnCx<'a> {
         let all = self.ins;
         let ins = &all[ip];
         let v = ins.args.first().ok_or_else(|| self.rebuild_failed(ip))?;
-        let ex = self.operand(ip, v)?;
+        let ex = match v {
+            // A numeric condition is carried through as a name, as written.
+            Value::Integer(i) => self.node(ip, Expr::Ident(Identifier::new(i.to_string())), 1)?,
+            _ => self.operand(ip, v)?,
+        };
         if ins.op == OpCode::JmpT {
             self.not_expr(ip, ex)
         } else {
@@ -194,13 +198,14 @@ impl<'a> FnCx<'a> {
     }
 
     /// Whether the `cast` at `ip` into a plain variable starts a value
-    /// merge (`v = v || f()` is compiled as `cast v v; jmpt v L; ...;
-    /// cast v t`).
+    /// merge. `v = a || f()` is compiled as `cast v a; jmpt v L; ...;
+    /// cast v t`: the result is built in `v` itself.
     pub(super) fn merge_ahead(&self, ip: usize, lc: &str) -> bool {
         let all = self.ins;
-        all[ip].op == OpCode::Cast
+        matches!(all[ip].op, OpCode::Cast | OpCode::Assign)
             && self.merge_target(ip + 1, self.n, lc).is_some_and(|tgt| {
-                all[tgt - 1].op == OpCode::Cast
+                // Other jumps into the join point make it an `if`, not a merge.
+                self.incoming[tgt] == 1 && matches!(all[tgt - 1].op, OpCode::Cast | OpCode::Assign)
             })
     }
 
@@ -221,8 +226,13 @@ impl<'a> FnCx<'a> {
             return Ok(None);
         };
         let plain = self.forced.contains(&lc);
-        if !plain && (tgt >= self.n || !self.uses(tgt, &lc)) {
-            return Ok(None);
+        // A temporary that is merged is read afterwards; one that is simply
+        // reused by the guarded code is written first.
+        if !plain {
+            match self.next_mention(&lc, tgt) {
+                Some(next) if self.uses(next, &lc) => {}
+                _ => return Ok(None),
+            }
         }
         self.enter("short-circuit")?;
         let left = self.take_pending(&lc).ok_or_else(|| self.rebuild_failed(ip))?;
