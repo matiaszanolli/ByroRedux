@@ -242,6 +242,9 @@ impl<'a> FnCx<'a> {
         if !plain {
             match self.next_mention(&lc, tgt) {
                 Some(next) if self.uses(next, &lc) => {}
+                // The merged value may go unused (`a || b();` as a statement):
+                // the closing copy marks it, plain reuse ends in a call.
+                _ if all[self.region_end(ip, tgt) - 1].op == OpCode::Cast => {}
                 _ => return Ok(None),
             }
         }
