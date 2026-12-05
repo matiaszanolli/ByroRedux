@@ -1,5 +1,5 @@
 ---
-description: "Deep audit of the Papyrus compiler frontends — .pex reader + 5-phase decompiler (Champollion port, crates/pex) and the .psc lexer/Pratt parser (crates/papyrus): untrusted-input bounds, decompiler soundness, depth caps"
+description: "Deep audit of the Papyrus compiler frontends — .pex reader + clean-room decompiler (crates/pex; requirements R1–R10 in docs/clean-room-pex.md) and the .psc lexer/Pratt parser (crates/papyrus): untrusted-input bounds, decompiler soundness, depth caps"
 argument-hint: "--focus <dimensions> --depth shallow|deep"
 ---
 
@@ -8,10 +8,10 @@ argument-hint: "--focus <dimensions> --depth shallow|deep"
 Read `.claude/commands/_audit-common.md` and `.claude/commands/_audit-severity.md` for shared protocol.
 
 Audit the two frontends that turn Papyrus bytes into the shared `byroredux_papyrus::ast::Script`:
-untrusted `.pex` bytecode → decode (`crates/pex`) → 5-phase decompiler, and `.psc` source → lexer + Pratt
+untrusted `.pex` bytecode → decode (`crates/pex`) → decompiler, and `.psc` source → lexer + Pratt
 parser (`crates/papyrus`). Both feed the recognizer chain in `/audit-scripting` (which owns
 `translate_pex`'s clean-`None` contract and the panic net); this skill owns everything up to the AST.
-**Highest bug-density area of the scripting domain** (untrusted input + five tree-rewriting passes).
+**Highest bug-density area of the scripting domain** (untrusted input + a tree-recovering decompiler).
 Findings here are *silent wrong-AST* (a recognizer then matches it → wrong ECS behavior on vanilla
 content) or *process aborts* (OOM / stack overflow — `catch_unwind` cannot recover either, so a panic net
 is no substitute for a bound).
@@ -20,31 +20,39 @@ is no substitute for a bound).
 
 ## Scope
 
-- `crates/pex/src/`: `reader.rs`, `opcode.rs`, `model.rs`, `lib.rs` (`parse`, `PexError`,
-  `string_byte_budget`), `call_sites.rs` (`Pex::call_sites`, the extender-call scan — run by
+- `crates/pex/src/`: `reader.rs` (+ `reader_tests.rs`, `test_support.rs`), `opcode.rs`, `model.rs`, `lib.rs`
+  (`parse`, `PexError`, `string_byte_budget`), `call_sites.rs` (`Pex::call_sites`, the extender-call scan — run by
   `analyze_pex_compatibility` on the `translate_pex` attach and fragment-populate paths as well as by
-  `--preflight`'s `pex_catalog_calls`; consumer semantics are `/audit-scripting` Dim 7's), `decompile/{mod,cfg,lift,boolean,control_flow,lower,node,event_names}.rs`.
+  `--preflight`'s `pex_catalog_calls`; consumer semantics are `/audit-scripting` Dim 7's),
+  `decompile/{mod,function,flow,ops,script,events,types}.rs` (+ `tests.rs`), and `crates/pex/tests/r5_fidelity.rs`.
 - `crates/papyrus/src/`: `token.rs`, `lexer.rs`, `ast.rs`, `span.rs`, `error.rs`, `lib.rs`,
   `parser/{mod,expr,stmt,script}.rs`.
-- Instruments: `crates/pex/examples/pex_corpus_smoke.rs` (decompiles every `.pex` in real archives; the
-  source of the decompile-rate claim), `pex_dump_fn.rs` (raw-bytecode disassembly of one failing function), `pex_list_fns.rs` (a `.pex`'s typed function signatures, e.g. `Quest.pex` `OnStory*` — read-only convenience, not a gate),
+- Instruments: `crates/pex/examples/pex_golden.rs` (records / compares the `{:#?}` of `parse` and
+  `decompile_script` for every `.pex` in a set of archives — the behavioural ground truth),
+  `pex_corpus_smoke.rs` (decompiles every `.pex` in real archives; the source of the decompile-rate claim),
+  `pex_dump_fn.rs` (raw-bytecode disassembly of one failing function), `pex_list_fns.rs` (a `.pex`'s typed function signatures, e.g. `Quest.pex` `OnStory*` — read-only convenience, not a gate),
   `pex_find_call.rs` (every call site of one function name across an archive's `.pex`, via `call_sites` — "who calls `ShowRaceMenu`?", read-only, not a gate),
   `pex_corpus_shapes.rs` + `docs/r5/corpus-shape-survey.txt`,
   `crates/bsa/examples/r5_extract_pex_ba2.rs` (corpus extractor).
-- Ground truth: crate docstrings (`crates/pex/src/lib.rs`, `decompile/mod.rs`), `docs/engine/{papyrus-parser,
-  m47-2-design}.md` ("no opcode semantics guessed"). Reference decompiler: Champollion (`OPCODES`,
-  `PscCoder::writeStates`); UESP Papyrus Assembly spec for operand order.
+- Ground truth: `docs/clean-room-pex.md` — the clean-room brief: requirements **R1–R10**, each pinned by a
+  test, and the acceptance gate (`pex_golden compare` reports `same` for all 52 128 corpus scripts, for both
+  `parse` and `decompile_script`; the recorded outputs are the behavioural spec). Also the crate docstrings
+  (`crates/pex/src/lib.rs`, `decompile/mod.rs`), `docs/engine/{papyrus-parser,m47-2-design}.md` ("no opcode
+  semantics guessed"), and the UESP *Compiled Script File Format* page for operand order. The decompiler is
+  clean-room: audit it against the brief, the golden outputs and the Papyrus language, never against another
+  decompiler's source.
 - Not here: hkx (`/audit-parsers`), ESM VMAD decode (`/audit-esm`), recognizers/runtime (`/audit-scripting`).
 
 ## Parameters / Extra Fields / Severity
 
-`--focus` default all 4 · `--depth shallow` (bounds + depth-cap contracts) | `deep` (trace each pass's tree
-rewrite). Finding fields: **Dimension**: PEX Reader | Decompiler CFG & Lift | Decompiler Boolean/Control-Flow/
-Lower | Papyrus Lexer & Parser · **Untrusted-Input**: Yes | No (Yes for any path consuming raw `.pex`/`.psc`).
+`--focus` default all 4 · `--depth shallow` (bounds + depth-cap contracts) | `deep` (trace the recovery of each
+jump/temporary shape). Finding fields: **Dimension**: PEX Reader | Decompiler Index & Expressions | Decompiler
+Control Flow & Script Lowering | Papyrus Lexer & Parser · **Untrusted-Input**: Yes | No (Yes for any path consuming raw `.pex`/`.psc`).
 Escalations over `_audit-severity.md`: panic / OOB / unbounded alloc or recursion reachable from untrusted
-bytes → **HIGH** (CRITICAL if memory-unsafe — the `transmute` in `opcode.rs`); decompiler emits a *wrong* AST
-that a recognizer accepts, or copy-propagation / boolean-collapse folds into the wrong consumer → **HIGH**
-(silent, all-game blast radius); doc rot → LOW.
+bytes → **HIGH** (the crate inherits the workspace's `unsafe_code = "forbid"`, so any new `unsafe` or lint
+override in `crates/pex` is itself a finding); decompiler emits a *wrong* AST that a recognizer accepts, or a
+pending temporary folds into the wrong consumer, or a merge becomes a fabricated `&&`/`||` → **HIGH** (silent,
+all-game blast radius); doc rot → LOW.
 
 ## Phase 1: Setup
 
@@ -53,159 +61,158 @@ read the newest `docs/audits/AUDIT_PAPYRUS_*.md` (older findings are in `docs/au
 8-dimension numbering) and `docs/engine/m47-2-design.md` §"Frontends in detail"/"Risks & mitigations" to
 separate designed declines from defects. Run `cargo test -p byroredux-pex -p byroredux-papyrus`.
 Delta-first: `git log --since=<last report> --format='%h %cs %s' -- crates/pex crates/papyrus` — these crates
-are quiet between some passes (and busy in others — M47.2 churned `lower.rs` and the parser's script items);
-if there are none, re-verify the guards below rather than re-reading source.
+are quiet between some passes (and busy in others: the decompiler was rewritten clean-room, see
+`docs/clean-room-pex.md`, and M47.2 churned the parser's script items); if there are none, re-verify the guards
+below rather than re-reading source.
 
 ## Phase 2: Dimensions
 
 ### Dimension 1: `.pex` Reader & Opcode Decode (untrusted input — every finding is Untrusted-Input: Yes)
-Paths: `crates/pex/src/{reader,opcode,model,lib,call_sites}.rs`
+Paths: `crates/pex/src/{reader,reader_tests,opcode,model,lib,call_sites}.rs`
 First step: `cargo test -p byroredux-pex`  (then re-read any guard named below that did not run)
-- **`take(n)` is the single bounds gate** (`checked_add` + `<= len` → `UnexpectedEof`). No read path may
-  index `self.data[..]` or `try_into().unwrap()` a short slice. Guard: `every_prefix_of_every_wire_valid_
-  sample_is_rejected` (exhaustive-prefix over five builders: Skyrim LE/BE, extender-dependent BE, Starfield
-  guards, and #4474's `build_sample_full_coverage` — FO4 debug-info skips, getter/setter bodies, non-empty
-  `struct_infos`, `Value::Float`). A new reader branch no sample reaches is the gap to look for.
-- **Allocation is bounded by something other than a wire count**: var-arg count `n` (up to `i32::MAX`) must
-  not feed `Vec::with_capacity` (grow by `push`; `hostile_vararg_count_errors_instead_of_ooming`); other
-  `with_capacity(count)` sites are `u16`-capped; `u32` flags/sizes are never capacities. **String copies are
-  charged against `string_byte_budget` = `max(64 × file size, 16 MiB)`** in both `reader.rs` and
-  `call_sites.rs` (`ScanBudget`; #4317 — a ~330 KB wire-valid file once exhausted 8 GB and aborted). Any new
-  owned copy of a table string (a new model field, a new scan) must be charged; guards
-  `string_copies_past_the_budget_are_refused`, `call_site_copies_are_bounded_by_the_string_budget` (it sums
-  only `source_file` bytes of static calls, so it does not see the other copies). **Check
-  `CallSite::receiver_type`** (`48ad80799`, `calls_carry_the_receivers_declared_type`): as of 560a2df83
-  `record_bytes` does not charge it — a method call copies the receiver's declared type name, which can be far
-  longer than the charged receiver name — and `receiver_type()` finds it by a linear scan of params + locals +
-  object variables per call (the O(calls × declarations) shape #3938 removed for debug lines). If both still
-  hold and no issue tracks them, report them.
-- **`OpCode::from_u8` `transmute`** (`unsafe`, memory-safety-critical): `MAX_OPCODE == 51` equals last
-  discriminant + 1, enum `#[repr(u8)]` with contiguous `0..=50`, guard is `>=`; a compile-time
-  `const _: () = assert!(OpCode::TryLockGuards as u8 == MAX_OPCODE - 1)` backs it (#4475). Pins:
-  `discriminants_match_on_disk_order`, `from_u8_round_trips_and_rejects_oob`,
-  `metadata_matches_champollion{,_full_table}` (verify they cover every discriminant, not spot values).
-- **`arg_count` table** drives operand consumption: a wrong row desyncs the whole stream silently. Spot-check
-  var-arg opcodes (`callmethod`/`callparent`/`callstatic`/guard ops) and high-arity rows
-  (`array_findstruct` 5, `array_getallmatchingstructs` 6) against Champollion/UESP.
-- `string_index` → `.get(idx)` / `BadStringIndex` (never `self.strings[idx]`); `value()` accepts tags 0..=5,
-  `Integer` sign-reinterprets; endianness from magic (`0xFA57C0DE` LE / `0xDEC057FA` BE) with the provisional
-  LE in `new()` never leaking into a multibyte read; Skyrim-vs-FO4+ field gating (`is_skyrim()`: `const_flag`,
-  `struct_infos`, property-group/struct-order tables; Starfield-only `guards`) reads in FileReader order and
-  the consume-and-discard skips match the writer's byte counts.
-- `read_binary` is all-or-`Err` (no partial `Pex`); `call_sites` stops with a diagnostic when its budget is
-  exhausted rather than truncating silently.
+- **`take(n)` is the single bounds gate** (`n > remaining()` → `UnexpectedEof`); every fixed-width read goes
+  through `array`/`take`. No read path may index `self.data[..]` outside it or `try_into().unwrap()` a short
+  slice. Guards: `every_prefix_of_every_wire_valid_sample_is_rejected` (`lib.rs`; exhaustive-prefix over five
+  builders: Skyrim LE/BE, extender-dependent BE, Starfield guards, and `build_sample_full_coverage` — FO4
+  debug-info skips, getter/setter bodies, non-empty `struct_infos`, `Value::Float`),
+  `every_prefix_of_the_every_opcode_file_is_rejected` + `corrupting_any_byte_never_panics` (`reader_tests.rs`;
+  one instruction per opcode, LE and BE), `bad_magic_and_short_headers_are_rejected`. A new reader branch no
+  sample reaches is the gap to look for.
+- **Allocation is bounded by something other than a wire count**: `Reader::list(count)` caps capacity at
+  `count.min(remaining())`, the var-arg count must be a non-negative `Integer` (`BadVarArgCount`) and feeds only
+  `list`, and `with_capacity(fixed)` is the opcode's `arg_count`. Guards `a_huge_vararg_count_is_an_error_not_an_allocation`,
+  `a_vararg_count_must_be_a_non_negative_integer`, `counts_that_the_file_cannot_back_are_errors`.
+  **String copies are charged against `string_byte_budget` = `max(64 × file size, 16 MiB)`** (R2,
+  `PexError::StringBudgetExceeded`): `Reader::resolve` is the one owned-copy site in `reader.rs`, and
+  `call_sites.rs` charges a `ScanBudget` (#4317 — a ~330 KB wire-valid file once exhausted 8 GB and aborted).
+  Any new owned copy of a table string (a new model field, a new scan) must go through one of the two; guards
+  `string_copies_past_the_budget_are_refused` (`lib.rs`), `string_copies_through_operands_are_budgeted` +
+  `string_copies_under_the_budget_are_allowed` (`reader_tests.rs`), `call_site_copies_are_bounded_by_the_string_budget`
+  (it sums only `source_file` bytes of static calls, so it does not see the other copies). **Check
+  `CallSite::receiver_type`** (`calls_carry_the_receivers_declared_type`): `record_bytes` in `call_sites.rs`
+  does not charge it — a method call copies the receiver's declared type name, which can be far longer than the
+  charged receiver name — and `receiver_type()` finds it by a linear scan of params + locals + object variables
+  per call (the O(calls × declarations) shape R4 forbids for debug lines; `call_sites_does_not_rescan_the_debug_table_per_function`).
+  If both still hold and no issue tracks them, report them.
+- **Opcode table, no `unsafe`**: `OpCode::from_u8` is a safe `match` over `ALL` (`MAX_OPCODE == 51`; the enum is
+  `#[repr(u8)]`, variant order = on-disk byte). Pins: `from_u8_round_trips_every_valid_byte_and_rejects_the_rest`,
+  `names_are_unique`. **`arg_count` / `has_varargs` drive operand consumption**: a wrong row desyncs the whole
+  stream silently, and `every_opcode_reads_exactly_its_operands` builds its file from the same table, so it only
+  catches reader/table disagreement — the table itself is pinned by the golden compare. Spot-check var-arg
+  opcodes (`callmethod`/`callparent`/`callstatic`/guard ops) and high-arity rows (`array_findstruct` 5,
+  `array_getallmatchingstructs` 6) against UESP.
+- `Reader::resolve` → `BadStringIndex` (never `self.strings[idx]`); `value()` accepts tags 0..=5
+  (`BadValueType` otherwise), `Integer` sign-reinterprets; endianness from magic (`0xFA57C0DE` LE /
+  `0xDEC057FA` BE, always read as a little-endian word first), BE ⇒ `ScriptType::Skyrim`, LE dialect from
+  `game_id` (`the_dialect_comes_from_the_magic_and_the_game_id`); Skyrim-vs-FO4+ field gating (`is_skyrim()`:
+  `const_flag`, `struct_infos`, property-group/struct-order tables; Starfield-only `guards`) reads in
+  FileReader order and the consume-and-discard skips match the writer's byte counts.
+- `parse` is all-or-`Err` (`reader::read` returns no partial `Pex`); `call_sites` stops with a diagnostic
+  when its budget is exhausted rather than truncating silently.
 **Output**: `/tmp/audit/papyrus/dim_1.md`
 
-### Dimension 2: Decompiler — CFG & Opcode→Node Lift (copy-propagation is the AST-correctness core)
-Paths: `crates/pex/src/decompile/{cfg,lift,node}.rs`
-First step: `cargo test -p byroredux-pex -- decompile::cfg decompile::lift`
-- **Jump targets**: `checked_target` accepts `0 <= ip+offset <= count` (inclusive — `count` is the exit
-  anchor); non-integer offset → `BadJumpOffset`, OOB → `JumpOutOfRange`, non-{ident,bool,int} condition →
-  `BadJumpCondition`. `CodeBlock::split(at)` is never called with `at == 0` (underflow). `lift_function` skips the
-  synthetic exit anchor (`begin >= count`) and zips `begin..` with the slice `instructions[begin..=end]` (3c9949ec9, a
-  clippy 1.100 rewrite of an indexed loop): it panics on a bad block bound exactly as the old index did, so the
-  guarantee is still that CFG blocks only come from the checked jump targets above — a block bound that escapes them is the finding.
-- **`jmpf`/`jmpt` polarity**: `jmpf` jumps when FALSE (true-edge = fall-through); a flip inverts every `If`
-  (`forward_jmpf_builds_an_if_diamond`, `forward_jmpf_with_unconditional_backedge_builds_a_loop`, and
-  `backward_jmpt_builds_a_loop_edge` — a true `JmpT` pin since #4476; it was a misnamed `JmpF` test before).
-- **`rebuild_expression`**: a temp-producing node folds into the *single immediately-next live* consumer
-  (`count_constant_id`: 0 → advance, 1 → inline, >1 → `ExpressionRebuildFailed`); folding into a non-adjacent
-  consumer reorders side effects. It runs over a linked live-index chain, not restart-at-0/`Vec::remove`
-  (O(n²), #2024 — `rebuild_expression_is_linear_up_to_the_wire_format_ceiling`). `is_final` vs `is_temp_var`
-  asymmetry (`::temp` prefix, `_var` suffix) is a deliberate Champollion port — unifying them is a regression.
-  `replace_constant_id`'s `debug_assert!(slot.is_none())` is debug-only: a release >1-match would silently
-  drop the producer.
-- **Depth is memoized on `Node`** (`Node::depth`, `recompute_depth`) and checked at every fold against
-  `MAX_EXPR_DEPTH` (= the papyrus parser constant), so repeated re-folds by the boolean/control-flow passes
-  cannot reset the ledger (the SIGABRT class); guards `a_temp_chain_past_the_depth_cap_is_declined_not_aborted`
-  / `..._inside_the_depth_cap_still_folds`. Any new in-place tree mutation must call `recompute_depth`.
-- `create_node`: `Cast` downgrades to `Copy` only when source is `None`, same-typed identifiers, or
-  `::nonevar` (case-insensitive) — a wrong downgrade turns a narrowing cast into an identity copy. Operand
-  order for `CallMethod`/`CallStatic`/`CallParent` (result/object/method indices) is what recognizers key
-  on (`SetStage`, `GetStageDone`); cross-check UESP. `id_of` on a literal → `ExpectedIdentifier`, never
-  `unwrap()` outside a checked branch. Bodyless/native functions decompile to an empty body.
+### Dimension 2: Decompiler — Per-Function Index & Expression Recovery (pending temporaries are the AST-correctness core)
+Paths: `crates/pex/src/decompile/{function,ops,types}.rs`
+First step: `cargo test -p byroredux-pex -- decompile::tests`
+- **Index (`FnCx::new`)**: `index_jumps` validates every jump — target `0 <= ip+offset <= n` (inclusive: `n` is the
+  exit anchor) else `JumpOutOfRange`; non-integer offset → `BadJumpOffset`; condition not {identifier, bool,
+  int} → `BadJumpCondition`; an operand of the wrong kind → `ExpectedIdentifier` (`ident_arg`, never `unwrap()`).
+  Guards (R5) `r5_jump_out_of_range_is_an_error`, `r5_conditional_jump_out_of_range_is_an_error`,
+  `r5_jump_offset_must_be_an_integer`, `r5_jump_condition_must_be_a_value`, `r5_destination_operands_must_be_identifiers`.
+  The same pass fills `targets`, `incoming`, `back_edge` (last backward `jmp` to an ip = loop header), the `impure`
+  prefix sums and the per-temporary `mentions` lists (`next_mention` binary-searches them) — **no
+  per-instruction rescan of the instruction list, symbol table, locals or user-flag table** (R4); a new lookup
+  that walks any of them per instruction is the regression.
+- **Pending temporaries** (`slots`/`live`, `set_pending`/`take_pending`): a temp-producing instruction is held, the
+  FIRST read consumes it (`operand`), unread ones are flushed in definition order as `ExprStmt` (`flush`;
+  `flush_through` when a temporary is overwritten), and a non-temp destination flushes first and becomes an
+  `Assign` (`define`). Folding into a non-adjacent consumer would reorder side effects — check every new
+  consumer goes through `operand`, never reads `slots` directly. Case-insensitive throughout (R6,
+  `r6_identifiers_match_case_insensitively_in_temporaries`).
+- **Temp predicate**: `is_temp_name` = `::` prefix and not `::mangled_` (case-insensitive); an *undeclared*
+  `::temp<N>` / `::nonevar` also counts (`temp_named`), any other undeclared `::` name is an inherited variable.
+  One predicate serves the index and `var_decls` (which prepends one bare `VarDecl` per non-temp local): a second
+  copy drifting is the regression. R8 guards `r8_mangled_locals_are_kept_and_temporaries_are_not`,
+  `r8_an_undeclared_void_result_is_a_discarded_temporary`, `r8_assignments_to_script_variables_and_properties_are_kept`.
+- **Depth is carried on the value** (`Ex::d`) and checked at construction: `FnCx::node` returns
+  `ExpressionTooDeep` past `MAX_EXPR_DEPTH` (256) and every composite passes its children's depth + 1. An `Expr`
+  built without `node()` bypasses the cap (R3 — a 65 535-instruction temp chain is well-formed). Guards
+  `r3_a_temp_chain_of_max_length_is_an_error_not_a_stack_overflow`, `r3_long_call_chains_are_an_error_not_a_stack_overflow`,
+  `r3_shorter_chains_decompile_and_drop_on_a_small_stack` (all on a 2 MiB-stack thread; the drop of the result
+  must not recurse either).
+- **`ops.rs` operand semantics**: `dest_index` names the result operand per opcode (`CallMethod`/`CallStatic`/`PropGet`
+  2, `CallParent` 1, …) — a wrong index silently mis-assigns; operand order for the call opcodes is what
+  recognizers key on (`SetStage`, `GetStageDone`); cross-check UESP. `Cast` is dropped only when source and
+  destination type strings are identical identifiers or the source is `none` (a wrong drop turns a narrowing cast
+  into an identity copy; literals keep their cast). `Is` lowers to `Expr::Is` (R10,
+  `r10_opcode_is_lowers_to_expr_is`), `StructCreate` to `Expr::NewStruct`. Array methods lower to the lowercase
+  names, an unknown destination type to `Object("")`, and an integer jump condition to `Ident("1")` — all
+  fixed by the golden outputs, so a finding needs a consumer that keys on one. Bodyless/native functions decompile
+  to an empty body (`function_parts` skips `FnCx` when there are no instructions).
 **Output**: `/tmp/audit/papyrus/dim_2.md`
 
-### Dimension 3: Decompiler — Boolean, Control-Flow, Lower & the Corpus Instruments
-Paths: `crates/pex/src/decompile/{boolean,control_flow,lower,event_names,mod}.rs`, `crates/pex/examples/pex_corpus_smoke.rs`
-First step: `cargo test -p byroredux-pex -- decompile::`; with game data: `cargo run --release -p byroredux-pex --example pex_corpus_smoke -- <Skyrim - Misc.bsa> <Fallout4 - Misc.ba2>`
-- **Pass order is load-bearing**: `lower::decompile_body` runs cfg → lift → `rebuild_boolean_operators` →
-  `reconstruct` → `lower_body`; the boolean pass precedes control-flow so `&&`/`||` chains collapse first.
-- **`control_flow.rs`**: shape classification (While: `last.next == current`; If: `last.next == exit`; If/Else;
-  jmpt inversion negates + swaps edges). A conditional-predecessor `last` (`||` shape the boolean pass should
-  have collapsed) **fails closed** (`ControlFlowFailed`, #1732; `conditional_predecessor_fails_closed`) —
-  a fix that resumes past the block drops statements. The module doc now says "declined with an error, not
-  advanced past" (#4115 `18ce09bff`); wording that drifts back is doc rot.
-- **Bookkept Champollion departures** — `boolean.rs`'s two (plus a third, newer guard below). `lower.rs`'s `is` → object-typed
-  `Cast` departure (#4477) is closed: opcode 36 lowers to `Expr::Is` (#5443 `24f199587`, `an_is_opcode_lowers_to_an_is_expression`).
-  For the **`boolean.rs`** two — adjudicate benign-or-bug, evidence = corpus rate +
-  fidelity gate, not speculation: (1) no debug-line guard (a same-named temp on a fall-through edge could be
-  falsely collapsed into a fabricated `&&`/`||`); (2) termination guard (only re-process on a real merge —
-  infinite loop hangs the decompiler). A declined collapse resumes `rebuild` at the operand range's END, not
-  its first block (#5877 `32352592f` — every nested body was re-walked once per enclosing level, O(2^depth):
-  a 656-byte `.pex` took 6.6 s; `deeply_nested_ifs_are_walked_once_not_exponentially`). `&&` true edge falls through, `||` false edge; operand must recompute
-  the same condition variable; prec `&&`=7/`||`=8; `take_operand` leaves no dangling `None`.
-  **Private-edge guard** (`944d0299e`): a fold deletes the operand block (and a non-exit rejoin), so it
-  declines unless `incoming(operand) == 1` and, for an interior rejoin, `incoming(rejoin) == 2` — a shared
-  `return` epilogue that an early-exit `jmp` also targets left a dangling edge and failed `reconstruct` (the
-  last two corpus decompile failures: FO4 `StimBoxScript`, FO76 `Debug.TraceLog`; corpus now 100% on all four
-  games). The in-edge counts are built once and kept exact by `link`/`unlink` at `collapse`'s three CFG
-  mutations (#5879 `32352592f` — a per-fold whole-CFG scan was O(B²); `in_edge_counts_survive_and_or_and_epilogue_folds`
-  compares them to a recount). Pins `or_whose_rejoin_is_a_shared_epilogue_is_left_uncollapsed`, `and_whose_rejoin_is_a_shared_epilogue_is_left_uncollapsed`. A new
-  fold that deletes a block, or a new CFG mutation that skips `link`/`unlink`, is the regression.
-- **Recursion**: `MAX_REBUILD_DEPTH = 1024` in `control_flow.rs` (`boolean.rs` derives it — not restated);
-  both rebuilds return `RecursionLimit` (`rebuild_rejects_excessive_recursion_depth` exists in *both* files).
-  It and `MAX_EXPR_DEPTH` (256) compose additively (~1,280); since #4113 (`783771851`) a `const` assert in
-  `decompile/mod.rs` holds their sum under `MAX_NODE_TREE_DEPTH` (2048, ~5x under the measured
-  2 MB-worker abort), so raising either cap alone fails to compile. Raising `MAX_NODE_TREE_DEPTH`
-  itself needs a fresh stack measurement.
-- **`lower.rs` totality**: `lower_expr`/`lower_stmt` never panic on any `NodeKind`; intentional lossy lowerings
-  matter only if a recognizer keys on the lost info: statement-shaped node as sub-expression → `NoneLit`
-  (should be unreachable), `lower_binary_op` default arm →
-  `Eq` (a real unknown op silently becomes `==`). `StructCreate` is no longer lossy: it lowers to
-  `Expr::NewStruct` (FO4 `new S`, the shape the `.psc` parser now emits too).
-  **Locals**: `lower_local_decls` prepends one bare `VarDecl` per non-temp local ahead of the body
-  (`0c6fe4d34` — without it every Champollion fragment prologue read as an assignment to an undeclared name and
-  the #5638 fragment guard declined it; `user_locals_are_declared_ahead_of_the_body_and_temporaries_are_not`).
-  "Temp" is Champollion `isTempVar` (`::temp` + a suffix, not ending `_var`, or `::nonevar`) — `lower.rs` now
-  calls `node.rs`'s `is_temp_var` (#6262 `475004d25`; the private case-insensitive copy it replaced left a local the
-  lift keeps as real, `::TEMP1` or a bare `::temp`, undeclared; a second predicate reappearing is the regression;
-  `user_locals_are_declared_ahead_of_the_body_and_temporaries_are_not`) — and is
-  NOT every `::` name: the compiler's `::mangled_<name>_<n>` user locals must be declared (#5880 `32352592f`,
-  ~280 vanilla functions declined under the old `::` filter).
-- **Script assembly**: FO4+ `struct_infos` lower to `ScriptItem::Struct` items first (members keep their stored
-  defaults; `pex_corpus_smoke`'s expected-item-count adds `struct_infos.len()`); synthetic `::` variables
-  dropped; variable and auto-property defaults lower to `initial_value` via `default_literal` (the backing
-  variable's stored default); the object's `conditional`/`hidden`/`default` user
-  flags (bit indices named by the file's own user-flag table, resolved ONCE per `Pex` by
-  `UserFlagMasks::from_pex` — #5683 `d8b1d333c`, the old per-variable *has_user_flag* rescan was O(F×V), ~18 s on
-  an 852 KB hostile file, `a_hostile_user_flag_table_decompiles_in_linear_time`; `flag_index < 32` guards the
-  shift on untrusted bytes) lower into the same `ScriptFlags` the `.psc` header parses, a
-  variable's `conditional` into `is_conditional` (#5398 `ce90b481c`, `object_user_flags_lower_into_script_flags`;
-  struct members through the same table, `struct_member_user_flags_lower_into_variable_flags`)
-  and a property's `const`/`mandatory`/`hidden`/`conditional` into `PropertyFlags` (#5685 `f7afb0e07`,
-  `property_user_flags_lower_into_property_flags`) — from the property's user bits OR its auto backing
-  variable's, plus the backing variable's `const_flag` → `CONST` (#5882 `958c26c4e`: vanilla tables never name
-  `const` and `Auto Const`/`Auto Conditional` bits live on the backing variable, Champollion `writeProperty`;
-  ~22.5k FO4 / 24.5k Starfield `Auto Const` once lowered bare). The backing variable is found via one
-  per-object map, not a per-property scan (the hostile linear-time test covers 65,535 auto properties, #5878);
-  **script scope = the empty-named state's functions**;
-  every named state → a `State` item; exactly one (the first case-insensitive `is_auto_state` match against
-  `auto_state_name`) is `is_auto` (#4473, `case_colliding_state_names_mark_exactly_one_auto`) — keying scope on the auto match inverted 983 vanilla scripts (#4319;
-  `named_auto_state_stays_an_auto_state_and_the_empty_state_is_script_scope`). Event iff (`on`-prefixed AND
-  `is_event_name`) OR `::remote_`-prefixed; `EVENT_NAMES` is a sorted lowercase union binary-searched
-  (`list_is_sorted_for_binary_search`); a missing engine event demotes a handler to a function. The list is a
-  documented **superset** of Champollion's frozen `EventNames.hpp`: 12 real engine events it omits
-  (`OnAttach`, `OnStoryClearLocation`, ten Starfield) are hand-added in sorted position from a base-class
-  corpus census (#4471 `0611cd116`; `the_census_engine_events_classify_as_events`, which also keeps vanilla
-  typos like `oncelldetatch` out) — an addition needs the same census evidence, not a guess.
-- **The decompile-rate claim measures robustness, not fidelity.** `pex_corpus_smoke` counts `Err` and
-  panics as failures, tallies after `decompile_script`, and exits non-zero on any decompile `Err`, panic or shape
-  mismatch, not only parse failures (#5883 `958c26c4e`) — verify that gate still holds. Its shape check must not share an
-  implementation rule with the code under test — the #3017 check and `decompile_script` shared the wrong
-  auto-state rule and both agreed on 983 mis-assembled scripts. Fidelity evidence is the `.psc`-vs-`.pex`
-  gate (owned by `/audit-scripting` Dim 1: `recognizes_da10_and_reproduces_hand_builder` +
-  `da10_pex_reproduces_hand_builder_byte_for_byte`), not the corpus rate.
+### Dimension 3: Decompiler — Control Flow, Merges, Script Lowering & the Corpus Instruments
+Paths: `crates/pex/src/decompile/{flow,script,events,mod}.rs`, `crates/pex/examples/{pex_golden,pex_corpus_smoke}.rs`, `crates/pex/tests/r5_fidelity.rs`
+First step: `cargo test -p byroredux-pex -- decompile::`; with game data: the `pex_golden compare` run in `docs/clean-room-pex.md` §Acceptance (needs the recorded golden dir), then
+`cargo run --release -p byroredux-pex --example pex_corpus_smoke -- <Skyrim - Misc.bsa> <Fallout4 - Misc.ba2>`
+- **Structuring is one recursive pass**: `FnCx::block(lo, hi)` walks an instruction range — a loop header
+  (`back_edge[ip] < hi`) becomes `While` (`while_loop`); `jmpt`/`jmpf` try `short_circuit` first, else `if_stmt`
+  (an `if` body ends in a forward `jmp` whose target is the end of the `else`; `jmp +1` = no `else`;
+  `elseif_clauses` is always empty — the golden has none); `Return` is a statement; any other `jmp`, or a shape
+  that fits none of these, **fails closed** (`ControlFlowFailed`) — a fix that resumes past the block drops
+  statements. R7 guards `r7_a_while_whose_body_writes_the_condition_variable_stays_a_loop`,
+  `r7_a_counting_loop_keeps_its_one_statement_body`, `r7_a_conditional_block_keeps_all_its_statements`.
+- **`&&` / `||` merges** (`short_circuit`, `merge_target`, `region_end`, `merge_ahead`): `jmpf`/`jmpt v L` over a
+  pure region (`impure` prefix sums) whose last instruction writes `v`. A temporary's merged value stays pending;
+  a plain variable (`v = a || f()`) is marked `forced` (temp-like) when `merge_ahead` holds and the merge ends in
+  one `Assign`; a closing `jmp +1` after the last write is not part of the value, and any other jump into the
+  join point makes it an `if` (`incoming` count). These are heuristics tuned to the corpus: adjudicate a
+  suspected mis-fold by evidence — a corpus script whose golden output differs, or a hand-built shape the
+  compiler really emits — not speculation. A fold that fabricates `&&`/`||` where an `if` was authored, or
+  drops a jump target another instruction needs, is the HIGH class.
+- **Caps — R1/R3/R4 compose**: `MAX_EXPR_DEPTH = 256` (expressions, `function.rs`), `MAX_BLOCK_DEPTH = 128`
+  (statement/condition nesting; `FnCx::enter`/`leave` in `block` and `short_circuit` → `RecursionLimit`) and a
+  work budget of `BUDGET_PER_INSTRUCTION = 64` units per instruction + 4096 (`FnCx::tick` at every loop in
+  `block`/`while_loop`/`short_circuit` → `ControlFlowFailed`) bound recursion depth and total work, so the
+  decompile is near-linear and far below a 2 MiB worker stack. Every new recursive or looping entry must call
+  `enter`/`tick`. Guards `r3_deeply_nested_blocks_are_an_error_not_a_stack_overflow`,
+  `r3_deeply_nested_loops_are_an_error_not_a_stack_overflow`, `r4_nesting_inside_the_limit_is_not_exponential`,
+  `r4_large_functions_cost_near_linear_time` (seven 65 535-instruction shapes). The caps are plain constants
+  with no cross-crate assertion: check they stay ≤ the parser's `MAX_EXPR_DEPTH`/`MAX_STMT_DEPTH` (both 256),
+  which `/audit-scripting`'s `MAX_CONDITIONAL_DEPTH` aliases. Raising any needs a fresh stack measurement.
+  R1 end-to-end: `r1_a_file_with_no_object_is_an_error` (`EmptyPex`), `r1_random_bytecode_never_panics_or_hangs`,
+  `r1_corrupting_any_byte_never_panics`.
+- **Script lowering (`script::lower`)**: FO4+ `struct_infos` lower to `ScriptItem::Struct` items first (members keep
+  their stored defaults); variables lower to `initial_value` via `literal` and a variable that backs an auto
+  property is skipped (it is the property's); the object's, variables', struct members' and properties' user
+  flags come from the file's own user-flag table (`FlagTable`, built ONCE per `Pex`, names matched
+  case-insensitively, `get_mut` guarding the untrusted `flag_index`, `kinds` bounded by 32 bits) into the same
+  `ScriptFlags`/`PropertyFlags` the `.psc` header parses — a property takes its own user bits OR its auto
+  backing variable's, plus the backing variable's `const_flag` → `CONST`. R9 guards
+  `r9_script_flags_come_from_the_file_flag_table`, `r9_flag_names_match_case_insensitively`, `r9_variable_flags_map`,
+  `r9_property_flags_map`, `r9_read_only_and_const_auto_properties`, `r9_function_flags_global_and_native`;
+  accessors `full_property_accessors_are_lowered` (getter/setter are named `Get`/`Set`).
+- **States and events**: **script scope = the empty-named state's functions** (emitted as top-level items, never a
+  `State`); every named state → a `State` item; exactly one (the first case-insensitive match of
+  `auto_state_name`, `auto_taken`) is `is_auto` — keying scope on the auto match would invert vanilla scripts.
+  R6 guards `r6_the_auto_state_is_found_case_insensitively`, `r6_states_that_differ_only_in_case_are_not_both_auto`,
+  `r6_no_auto_state_name_means_no_auto_state`, `r6_the_empty_state_is_script_scope_and_never_a_state_item`,
+  `a_state_item_kind_is_preserved`. A function is an event iff `is_event` (the sorted lowercase `EVENTS` table in
+  `events.rs`, binary-searched, case-insensitive) or its name starts with `::remote_` (stripped to the compiler's
+  `Sender_Event` spelling); any other function, even one named `On…`, stays a function — a missing engine event
+  silently demotes a handler. Guards `engine_events_become_events_and_the_rest_functions`,
+  `the_table_is_sorted_and_unique`, `lookup_ignores_case`. An addition needs corpus evidence (the file header
+  cites the CK wiki pages and the events the corpus declares), not a guess.
+- **The decompile-rate claim measures robustness, not fidelity.** `pex_corpus_smoke` counts `Err` and panics as
+  failures, tallies after `decompile_script`, and exits non-zero on any parse failure, decompile `Err`, panic
+  or shape mismatch (#5883) — verify that gate still holds. Its `expected_top_level_item_count` is a hand
+  re-derivation of `script::lower`'s item rule and must not share an implementation with it (the #3017 check and
+  `decompile_script` once shared the wrong auto-state rule and agreed on 983 mis-assembled scripts) — re-check it
+  against `script::lower` (which variables are dropped, how states count). Fidelity evidence is the golden
+  compare (`pex_golden`: `same` for every script, `parse` and `decompile_script`) plus the `.psc`-vs-`.pex` gate
+  owned by `/audit-scripting` Dim 1 (`recognizes_da10_and_reproduces_hand_builder` +
+  `da10_pex_reproduces_hand_builder_byte_for_byte`); `r5_fidelity.rs`
+  (`da10_main_door_decompiles_to_the_r5_reference_shape`, `#[ignore]`, needs Skyrim SE data) is the opt-in shape pin.
 **Output**: `/tmp/audit/papyrus/dim_3.md`
 
 ### Dimension 4: `.psc` Lexer & Pratt Parser (untrusted: `.psc` files and console/debug text)
@@ -213,7 +220,7 @@ Paths: `crates/papyrus/src/{token,lexer,ast,error,lib}.rs`, `crates/papyrus/src/
 First step: `cargo test -p byroredux-papyrus -- depth chain the_two_parser_depth_caps_stay_equal`
 - **Depth caps** (stack overflow *and* AST `Drop` recursion): `MAX_EXPR_DEPTH = 256` (`expr.rs`) and
   `MAX_STMT_DEPTH = 256` (`stmt.rs`), both `pub`, equality pinned by `the_two_parser_depth_caps_stay_equal`;
-  downstream `MAX_CONDITIONAL_DEPTH` and `lift.rs`'s cap alias them. The Pratt loop **charges `expr_depth`
+  downstream `MAX_CONDITIONAL_DEPTH` (`/audit-scripting`) aliases `MAX_STMT_DEPTH`, and the decompiler's own `MAX_EXPR_DEPTH`/`MAX_BLOCK_DEPTH` (Dim 3) must stay within them. The Pratt loop **charges `expr_depth`
   for each node a postfix/binary chain wraps** (#4320 — the cap once counted only recursive calls, so
   `a.a.a…` of ~0.4 MB overflowed on Drop) and restores on **every** exit including error paths
   (`long_postfix_and_binary_chains_hit_the_depth_cap`, `realistic_chains_still_parse_and_release_their_depth`,
@@ -294,10 +301,11 @@ First step: `cargo test -p byroredux-papyrus -- depth chain the_two_parser_depth
 Combine `/tmp/audit/papyrus/dim_*.md` into `docs/audits/AUDIT_PAPYRUS_<TODAY>.md`: **Executive Summary**
 (findings by severity; **untrusted-input robustness verdict** — can a hostile `.pex`/`.psc` panic, OOB, OOM,
 or stack-overflow the cell loader / console — must be NO; **decompile-rate verdict** — re-measured, and what
-it does and does not prove) · **Decompiler Soundness Matrix** (reader / cfg / lift+copy-prop / boolean /
-control-flow / lower / `.psc` parser × bounds-safe, terminates, total, fidelity-tested; the three Champollion
-departures adjudicated) · **Findings** (severity order, deduplicated). Cross-audit: recognizer/runtime →
-`/audit-scripting`; `.pex` bytes reaching the extender preflight → `/audit-scripting` Dim 7.
+it does and does not prove) · **Decompiler Soundness Matrix** (reader / index+expressions (`function`,`ops`) /
+control-flow+merges (`flow`) / script lowering (`script`,`events`) / `.psc` parser × bounds-safe, terminates,
+total, fidelity-tested; R1–R10 each marked pinned-and-passing or not, and the `pex_golden compare` result —
+or "not re-run" when no game data) · **Findings** (severity order, deduplicated). Cross-audit:
+recognizer/runtime → `/audit-scripting`; `.pex` bytes reaching the extender preflight → `/audit-scripting` Dim 7.
 
 ## Phase 4: Cleanup
 

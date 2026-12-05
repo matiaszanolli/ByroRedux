@@ -1,6 +1,6 @@
 ---
 name: source-command-audit-papyrus-skill
-description: Deep audit of the Papyrus frontends — the .pex reader and 5-phase decompiler (crates/pex, Champollion port) and the .psc lexer and Pratt parser (crates/papyrus) — for untrusted-input bounds, decompiler soundness, and depth caps. Use when the user requests a Papyrus, .pex, or .psc frontend audit.
+description: Deep audit of the Papyrus frontends — the .pex reader and clean-room decompiler (crates/pex, requirements R1–R10 in docs/clean-room-pex.md) and the .psc lexer and Pratt parser (crates/papyrus) — for untrusted-input bounds, decompiler soundness, and depth caps. Use when the user requests a Papyrus, .pex, or .psc frontend audit.
 ---
 
 # Papyrus Frontend Audit
