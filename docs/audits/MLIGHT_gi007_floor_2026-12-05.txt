@@ -1,0 +1,55 @@
+RLT-GI-007: the Prospector Saloon floor bounce, measured 2026-12-05
+(docs/prd/reference-lighting.md, revision 55).
+
+commit  a5970739e (release build)
+gpu     NVIDIA GeForce RTX 4070 Ti, driver 580.196.07
+mask    docs/audits/MLIGHT_gi007_floor_mask.png
+        1280x720, 1-bit, white = floor, 172803 pixels
+        sha256 edfadc2554ab41b422d25eef753775ffec7499c97030f74c1f4819a1bbc71d25
+        Drawn once from the same pose: up-facing normals
+        (DBG_VIZ_NORMALS), image rows 480 and below, non-black in the final
+        frame, with the sideboard and the stool seat cut out by hand. It is
+        valid for this pose and resolution only.
+
+Capture (pose and flags of scripts/renderer-eval-fnv.sh, default settings):
+
+  byroredux --esm FalloutNV.esm --cell GSProspectorSaloonInterior
+    --bsa "Fallout - Meshes.bsa" --textures-bsa "Fallout - Textures.bsa"
+    --textures-bsa "Fallout - Textures2.bsa"
+    --fly --camera-pos 300,3560,750 --camera-forward -0.587,-0.059,-0.807
+    --rotation-mode 1 --upscaler taa
+    --bench-frames 64 --bench-mode renderer-static
+    --rt-test-ray-quality-tier 3 --rt-test-seed-offset 0
+    --linear-capture out.exr --linear-capture-frames 64
+
+  bounce   BYROREDUX_RENDER_DEBUG=0x200000     (DBG_VIZ_GI_BOUNCE)
+  control  BYROREDUX_RENDER_DEBUG=0x10200000   (plus DBG_DISABLE_GI_RAYS)
+  gate off bounce, plus --rt-test-lod-scale 0.000001
+
+A floor pixel passes when bounce minus control exceeds 0.001 linear
+Rec.709 luminance. The control must use the same seed offset: pixels with
+no GI ray then match it exactly. A different seed's haze noise reads as
+signal.
+
+Floor mask readings
+
+  capture                mean     median   p5       p95      pixels passing
+  bounce (as shipped)    0.00237  0.00117  0.00045  0.00907  14.4 %
+  bounce, gate off       0.04214  0.03947  0.01201  0.08305  99.7 %
+  control                0.00118  0.00097  0.00040  0.00270  -
+
+  Median of bounce minus control: 0.000 as shipped, 0.038 with the gate off.
+  RT-LOD on the floor (DBG_VIZ_RT_LOD): median 2.33; 76.0 % of pixels at
+  2 or above (no GI ray), 22.4 % between 1.25 and 2 (fading), 1.6 % below
+  1.25.
+
+Why the earlier A10 readings do not measure this. They covered the lower
+third of the frame (rows 480-719), which includes furniture, and read the
+debug view without a control, so composite's volumetric haze counted as
+bounce. Same rows today:
+
+  capture                mean     median   p95      zero pixels
+  bounce (as shipped)    0.01908  0.00179  0.08644  0 %
+  control                0.00103  0.00092  0.00236  0 %
+
+Every pixel is non-zero with no GI ray at all.

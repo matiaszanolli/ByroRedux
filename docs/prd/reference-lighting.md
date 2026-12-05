@@ -1,6 +1,6 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 54. The change history is in
+**Status**: ACTIVE (2026-12-05). Revision 56. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue.
 
@@ -1003,15 +1003,21 @@ reach.
 - **RLT-GI-006.** The bias of `GI_SAMPLE_LUMINANCE_CLAMP` MUST appear in
   the RLT-GI-002 report as the deficit with the clamp at its shipped value
   and with it disabled.
-- **RLT-GI-007.** The FNV real-content probe (`scripts/renderer-eval-fnv.sh`,
-  `DBG_VIZ_GI_BOUNCE`) SHOULD show a non-black isolated bounce across the
-  Prospector Saloon floor at tier 3. Last measured by the 2026-07-19 probe,
-  not re-run at HEAD: the isolated bounce was "nearly black apart from
-  sparse high-energy samples"
-  ([trade-offs, real-content finding](../engine/shadow-pipeline-tradeoffs.md#real-content-finding-volumetric-coordinates-are-gamebryo-units));
-  Phase 1b re-captures it before any Phase 2 change. No minimum floor
-  coverage or luminance is set for "non-black", so A10 reports the capture and
-  this requirement is not claimed met until the owner sets one (rev 53).
+- **RLT-GI-007.** The FNV real-content probe SHOULD show an isolated
+  bounce across the Prospector Saloon floor at tier 3: at the
+  `scripts/renderer-eval-fnv.sh` pose, at least 99 % of the pixels in the
+  [floor mask](../audits/MLIGHT_gi007_floor_mask.png) SHOULD exceed a
+  capture with GI rays disabled by more than 0.001 linear luminance. Both
+  captures are 64-frame linear averages of the `DBG_VIZ_GI_BOUNCE` view at
+  the same seed offset; composite adds volumetric haze to the view, so the
+  uncontrolled capture does not measure the bounce. Not met on 2026-12-05
+  ([readings and commands](../audits/MLIGHT_gi007_floor_2026-12-05.txt)):
+  14.4 % pass as shipped, where the RT-LOD gate gives 76 % of the floor no
+  GI ray, and 99.7 % pass with the gate off. The 2026-07-19 probe that
+  prompted this requirement is in
+  [trade-offs, real-content finding](../engine/shadow-pipeline-tradeoffs.md#real-content-finding-volumetric-coordinates-are-gamebryo-units);
+  the A10 readings of Phases 1b and 2 have no control and cover furniture
+  besides floor.
 - **RLT-GI-008.** The hash-grid radiance cache Q5 adopts as the bounded
   path's terminator, specified and built by the
   [Radiance Cache and GI Coverage PRD](radiance-cache-gi-coverage.md)
@@ -1304,7 +1310,7 @@ scenarios need the user's own installed data; nothing is checked in.
 | A7 | GI deficit | report (gate once Q5's mechanism lands, RLT-GI-003) | `scripts/m-light-gates.sh --gates A7` on the Lambertian `--cornell-reference lambert-box` rung: tiers 0–3 pinned, plus the clamp off (`--rt-test-no-gi-clamp`) and the RT-LOD gate off at tier 3; deficit, mean and 95th-percentile relative error per region with both sides' floors in the RLT-REF-004 manifest. The bounded path's tier floor is pinned by `bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three` and its ceiling by `bounded_path_preserves_the_accepted_segment_and_diffuse_budgets` (both `cargo test -p byroredux-renderer`); the box-rung coverage of RLT-GI-012 is the RCG PRD's RCG-VAL-001 (`--gates RCG-COV`) | none + reference | RLT-GI-001, RLT-GI-002, RLT-GI-003, RLT-GI-006, RLT-GI-010, RLT-GI-011, RLT-GI-012 |
 | A8 | Traced share free of SSAO | gate | `scripts/m-light-gates.sh --gates A8`: the `traced_share` view with and without `DBG_DISABLE_AO` (`0x800`) on the box rung | none | RLT-GI-004, RLT-GI-009 |
 | A9 | Material translation and anchor luminance | report | `--material-dump <tsv>` on a bench run (`scripts/m-light-baselines.sh` runs it for the Wave 1 scenes) and `scripts/check-render-anchor.sh` on linear captures, HEAD vs the pre-IBL anchor | FNV, Skyrim SE, FO4; Wave 2 titles with an install from Phase 5 | RLT-IBL-008, RLT-IBL-009 |
-| A10 | Real-content bounce | report | `scripts/renderer-eval-fnv.sh` (`DBG_VIZ_GI_BOUNCE` view) | FNV | RLT-GI-007 |
+| A10 | Real-content bounce | report | the `scripts/renderer-eval-fnv.sh` pose, `DBG_VIZ_GI_BOUNCE` view against its no-GI-ray control ([commands](../audits/MLIGHT_gi007_floor_2026-12-05.txt)): the share of floor-mask pixels above the control | FNV | RLT-GI-007 |
 | A11 | Content non-regression against declared changes | gate | engine `--bench-frames 300 --bench-hold` (release with `BYRO_DEBUG_SERVER=1`) at the pinned bench pose, linear `final` capture compared with the anchor captured at step 4 of the current phase's entry (§9), under the phase's change declaration (`scripts/m-light/content.py compare --anchors <dir> --capture <exr> --scene <name> --declarations <tsv>`), plus the entry-time check against the previous phase's exit capture (RLT-CNT-001); the filtered-direct `r.shadowfilter off` / `on` pair and one exterior terrain-contact capture published as reports | each Wave 1–2 title's benchmark scene with an install, one exterior | RLT-CNT-001…003, RLT-SHD-009 on content, RLT-CON-009 (report), RLT-PERF-001 bracket |
 | A12 | Portal-sky escape | report | `docs/smoke-tests/m-light-portal-sky.sh` (a Show Sky interior held open, the exposure pinned, `indirect_only` and `traced_share` at noon, midnight and noon again, control and build) | FO4 `DBTechHighSchool01` (rev 48: FNV has no Show Sky interior; Skyrim SE `AbandonedShackInterior` and FNV `NellisHangar1` measured and cannot discriminate) | RLT-IBL-006 |
 | A13 | Cost and settled tier | gate | `scripts/m-light-baselines.sh` (settled tier, pinned-tier frame time) and the `bench:` brackets (RLT-PERF-001), per ROADMAP methodology | Wave 1 benchmark scenes' games | RLT-PERF-003…006 |
@@ -1809,3 +1815,5 @@ Each needs the project owner. The recommendation is the first option.
 | 52 | 2026-12-01 | Review round 8 folded in: A17's command named as it exists at HEAD (`--gates A17`, not a test that was never written); RLT-GI-001 marked met by its Phase 1b floor pin `bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three`, named beside the ceiling test in A7; §3.1's Lighting fidelity table described as hand-maintained, not generated; RLT-PERF-006 measured as the sum of the phases' own GPU brackets with the tier pinned (rev 41's rule), the Phase 1b frame time only the 12 % denominator; rev 51 relabelled review round 7 (rev 39 is round 6); RLT-SHD-012's stale line reference dropped | claude: revise |
 | 53 | 2026-12-05 | Review round 9 folded in. Owner decisions (2026-12-05): L1 is reported S2, not S3, until A2 and A4's thin rod have budgets (correcting rev 51); RLT-GI-005 is re-measured at Phase 5 entry and shipped or re-decided before its exit; Wave 2 titles get A9 and A11, not A13. Corrections: exterior sun radius in §6 row 4; the tier condition on RLT-IBL-004 and §6 row 12; #7148 closed; the A13 sky-probe-ray note added by `8a01d2c02` (#7370) recorded here; the uncited renderer claim in §1; RLT-IBL-007 states zero frames; RLT-GI-007 marked unclaimed for want of a floor; Met notes on RLT-REF-013, RLT-SHD-003, -007, -009, RLT-GI-004 and -009; scenario commands for A9, A11 and A13; exit readings in RLT-IBL-001, -002, -006 and -011 replaced by links to their evidence, with L1–L3 readings published in ROADMAP | claude: revise |
 | 54 | 2026-12-05 | Owner approved revision 53: the review round 9 corrections and the three decisions of 2026-12-05. The RLT-GI-005 re-measurement is filed as #7759 and the Phase 5 issue (#6599) matches §9. RLT-GI-007's minimum is still unset, so it stays unclaimed | owner: approved |
+| 55 | 2026-12-05 | RLT-GI-007 given its minimum: at least 99 % of floor-mask pixels more than 0.001 linear luminance above a same-seed capture with GI rays disabled (not met: 14.4 % as shipped, 99.7 % with the RT-LOD gate off); floor mask and readings checked in; A10 names the control. Corrections: the requirement's "not re-run at HEAD" was stale (A10 was re-published in rev 12 and rev 16), and those readings' "every pixel non-zero" is composite haze | claude: revise |
+| 56 | 2026-12-05 | Owner approved revision 55: RLT-GI-007's minimum and its two corrections. The requirement is not met at approval, so it stays unclaimed | owner: approved |
