@@ -10,7 +10,7 @@ use byroredux_papyrus::ast::{
 use byroredux_papyrus::span::Spanned;
 
 use super::events::is_event;
-use super::function::{sp, FnCx, Res};
+use super::function::{FnCx, Res, sp};
 use super::types::{is_void, parse_type};
 use crate::{Function, Object, Pex, Property as PexProperty, Value};
 

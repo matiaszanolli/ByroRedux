@@ -1,13 +1,11 @@
 //! Instruction handlers: turn one straight-line instruction into a pending
 //! temporary or a statement.
 
-use byroredux_papyrus::ast::{
-    AssignOp, BinaryOp, CallArg, Expr, Identifier, Stmt, UnaryOp,
-};
+use byroredux_papyrus::ast::{AssignOp, BinaryOp, CallArg, Expr, Identifier, Stmt, UnaryOp};
 
-use super::function::{sp, Ex, FnCx, Res, Stmts, MAX_EXPR_DEPTH};
-use super::types::parse_type;
 use super::DecompileError;
+use super::function::{Ex, FnCx, MAX_EXPR_DEPTH, Res, Stmts, sp};
+use super::types::parse_type;
 use crate::{Instruction, OpCode, Value};
 
 impl<'a> FnCx<'a> {
@@ -38,10 +36,10 @@ impl<'a> FnCx<'a> {
     pub(super) fn operand(&mut self, ip: usize, v: &Value) -> Res<Ex> {
         let e = match v {
             Value::Identifier(name) => {
-                if name.starts_with("::") {
-                    if let Some(ex) = self.take_pending(&name.to_ascii_lowercase()) {
-                        return Ok(ex);
-                    }
+                if name.starts_with("::")
+                    && let Some(ex) = self.take_pending(&name.to_ascii_lowercase())
+                {
+                    return Ok(ex);
                 }
                 Expr::Ident(Identifier::new(name.clone()))
             }
@@ -207,7 +205,11 @@ impl<'a> FnCx<'a> {
         match ins.op {
             Nop => {}
             LockGuards | UnlockGuards => {
-                let name = if ins.op == LockGuards { "lock" } else { "unlock" };
+                let name = if ins.op == LockGuards {
+                    "lock"
+                } else {
+                    "unlock"
+                };
                 let ex = self.guard_call(ip, name, ins)?;
                 self.statement(out, Stmt::ExprStmt(ex.e));
             }
@@ -275,7 +277,9 @@ impl<'a> FnCx<'a> {
                 let inner = self.operand(ip, src)?;
                 let same = matches!((&dest_ty, &src_ty), (Some(a), Some(b)) if a == b);
                 let from_none = matches!(src, Value::None)
-                    || src_ty.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("none"));
+                    || src_ty
+                        .as_deref()
+                        .is_some_and(|t| t.eq_ignore_ascii_case("none"));
                 let ex = if from_none || same {
                     inner
                 } else {
@@ -416,24 +420,28 @@ impl<'a> FnCx<'a> {
             }
             ArrayFindElement | ArrayRFindElement => {
                 let dest = self.ident_arg(ip, 1)?;
-                let name = if ins.op == ArrayFindElement { "find" } else { "rfind" };
+                let name = if ins.op == ArrayFindElement {
+                    "find"
+                } else {
+                    "rfind"
+                };
                 let ex = self.array_method(ip, name, self.arg(ip, 0)?, &[2, 3])?;
                 self.define(ip, dest, ex, out);
             }
             ArrayFindStruct | ArrayRFindStruct => {
                 let dest = self.ident_arg(ip, 1)?;
-                let name = if ins.op == ArrayFindStruct { "findstruct" } else { "rfindstruct" };
+                let name = if ins.op == ArrayFindStruct {
+                    "findstruct"
+                } else {
+                    "rfindstruct"
+                };
                 let ex = self.array_method(ip, name, self.arg(ip, 0)?, &[2, 3, 4])?;
                 self.define(ip, dest, ex, out);
             }
             ArrayGetAllMatchingStructs => {
                 let dest = self.ident_arg(ip, 1)?;
-                let ex = self.array_method(
-                    ip,
-                    "GetMatchingStructs",
-                    self.arg(ip, 0)?,
-                    &[2, 3, 4, 5],
-                )?;
+                let ex =
+                    self.array_method(ip, "GetMatchingStructs", self.arg(ip, 0)?, &[2, 3, 4, 5])?;
                 self.define(ip, dest, ex, out);
             }
             ArrayAdd => {

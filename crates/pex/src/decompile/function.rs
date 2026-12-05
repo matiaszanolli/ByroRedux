@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use byroredux_papyrus::ast::{Expr, Identifier, Stmt, Variable};
 use byroredux_papyrus::span::{Span, Spanned};
 
-use super::types::parse_type;
 use super::DecompileError;
+use super::types::parse_type;
 use crate::{Function, Instruction, Object, OpCode, Value};
 
 /// Deepest expression tree the decompiler will build.
@@ -64,6 +64,8 @@ pub(super) struct FnCx<'a> {
     /// `&&` / `||` (the compiler may write the result straight into them).
     pub forced: std::collections::HashSet<String>,
     slots: Vec<Option<Slot>>,
+    /// Every slot before this index is empty (keeps `flush_through` linear).
+    low: usize,
     live: HashMap<String, usize>,
     budget: usize,
     depth: usize,
@@ -82,7 +84,10 @@ pub(super) fn dest_index(op: OpCode) -> Option<usize> {
         | ArrayLength | ArrayGetElement | Is | StructCreate | StructGet => Some(0),
         CallMethod | CallStatic | PropGet => Some(2),
         CallParent => Some(1),
-        ArrayFindElement | ArrayRFindElement | ArrayFindStruct | ArrayRFindStruct
+        ArrayFindElement
+        | ArrayRFindElement
+        | ArrayFindStruct
+        | ArrayRFindStruct
         | ArrayGetAllMatchingStructs => Some(1),
         _ => None,
     }
@@ -140,8 +145,11 @@ impl<'a> FnCx<'a> {
             void_return: super::types::is_void(&f.return_type_name),
             forced: std::collections::HashSet::new(),
             slots: Vec::new(),
+            low: 0,
             live: HashMap::new(),
-            budget: n.saturating_mul(BUDGET_PER_INSTRUCTION).saturating_add(4096),
+            budget: n
+                .saturating_mul(BUDGET_PER_INSTRUCTION)
+                .saturating_add(4096),
             depth: 0,
         };
         cx.index_jumps()?;
@@ -161,7 +169,8 @@ impl<'a> FnCx<'a> {
             };
             if off_at == 1 {
                 match i.args.first() {
-                    Some(Value::Identifier(_)) | Some(Value::Bool(_)) | Some(Value::Integer(_)) => {}
+                    Some(Value::Identifier(_)) | Some(Value::Bool(_)) | Some(Value::Integer(_)) => {
+                    }
                     _ => return Err(DecompileError::BadJumpCondition { ip }),
                 }
             }
@@ -287,7 +296,10 @@ impl<'a> FnCx<'a> {
     }
 
     pub fn set_pending(&mut self, lc: String, ex: Ex) {
-        self.slots.push(Some(Slot { name: lc.clone(), ex }));
+        self.slots.push(Some(Slot {
+            name: lc.clone(),
+            ex,
+        }));
         self.live.insert(lc, self.slots.len() - 1);
     }
 
@@ -297,16 +309,18 @@ impl<'a> FnCx<'a> {
         let Some(&idx) = self.live.get(lc) else {
             return;
         };
-        for slot in self.slots[..=idx].iter_mut() {
+        for slot in self.slots[self.low..=idx].iter_mut() {
             if let Some(s) = slot.take() {
                 self.live.remove(&s.name);
                 out.push(sp(Stmt::ExprStmt(s.ex.e)));
             }
         }
+        self.low = idx + 1;
     }
 
     /// Emit every temporary nobody consumed as an expression statement.
     pub fn flush(&mut self, out: &mut Stmts) {
+        self.low = 0;
         if self.live.is_empty() {
             self.slots.clear();
             return;

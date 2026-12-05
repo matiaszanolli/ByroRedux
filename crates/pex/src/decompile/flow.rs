@@ -3,7 +3,7 @@
 
 use byroredux_papyrus::ast::{AssignOp, BinaryOp, Expr, Identifier, Stmt};
 
-use super::function::{sp, Ex, FnCx, Res, Stmts, NONE_IP};
+use super::function::{Ex, FnCx, NONE_IP, Res, Stmts, sp};
 use crate::{OpCode, Value};
 
 impl<'a> FnCx<'a> {
@@ -51,7 +51,10 @@ impl<'a> FnCx<'a> {
 
     fn return_stmt(&mut self, ip: usize, out: &mut Stmts) -> Res<()> {
         let all = self.ins;
-        let v = all[ip].args.first().ok_or_else(|| self.rebuild_failed(ip))?;
+        let v = all[ip]
+            .args
+            .first()
+            .ok_or_else(|| self.rebuild_failed(ip))?;
         let ex = self.operand(ip, v)?;
         self.flush(out);
         let value = if matches!(v, Value::None) && self.void_return {
@@ -214,10 +217,10 @@ impl<'a> FnCx<'a> {
     /// cast v t`: the result is built in `v` itself.
     pub(super) fn merge_ahead(&self, ip: usize, lc: &str) -> bool {
         self.merge_target(ip + 1, self.n, lc).is_some_and(|tgt| {
-                // Other jumps into the join point make it an `if`, not a merge.
-                let end = self.region_end(ip + 1, tgt);
-                self.incoming[tgt] == 1 + (tgt - end) as u32
-            })
+            // Other jumps into the join point make it an `if`, not a merge.
+            let end = self.region_end(ip + 1, tgt);
+            self.incoming[tgt] == 1 + (tgt - end) as u32
+        })
     }
 
     /// `jmpf t L` / `jmpt t L` where the code up to `L` only recomputes `t`
@@ -249,7 +252,9 @@ impl<'a> FnCx<'a> {
             }
         }
         self.enter("short-circuit")?;
-        let left = self.take_pending(&lc).ok_or_else(|| self.rebuild_failed(ip))?;
+        let left = self
+            .take_pending(&lc)
+            .ok_or_else(|| self.rebuild_failed(ip))?;
         // The right-hand side is computed by the instructions up to `tgt`.
         let mut at = ip + 1;
         let end = self.region_end(ip, tgt);
@@ -266,7 +271,9 @@ impl<'a> FnCx<'a> {
                 }
             }
         }
-        let right = self.take_pending(&lc).ok_or_else(|| self.rebuild_failed(ip))?;
+        let right = self
+            .take_pending(&lc)
+            .ok_or_else(|| self.rebuild_failed(ip))?;
         let op = if ins.op == OpCode::JmpF {
             BinaryOp::And
         } else {

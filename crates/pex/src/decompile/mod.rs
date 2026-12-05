@@ -13,6 +13,9 @@ mod ops;
 mod script;
 mod types;
 
+#[cfg(test)]
+mod tests;
+
 use byroredux_papyrus::ast::Script;
 use thiserror::Error;
 

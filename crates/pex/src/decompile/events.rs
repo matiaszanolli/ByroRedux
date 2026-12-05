@@ -294,7 +294,9 @@ const EVENTS: &[&str] = &[
 
 /// Whether `name` (case-insensitive) is an engine event.
 pub(super) fn is_event(name: &str) -> bool {
-    EVENTS.binary_search(&name.to_ascii_lowercase().as_str()).is_ok()
+    EVENTS
+        .binary_search(&name.to_ascii_lowercase().as_str())
+        .is_ok()
 }
 
 #[cfg(test)]
