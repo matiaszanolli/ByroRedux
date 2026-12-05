@@ -1,7 +1,7 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 18 folds in review round 6:
-TXS-SRC-004 is recorded not met; no requirement changed in meaning. The history of every
+**Status**: ACTIVE (2026-12-05). Revision 19 records the owner's approval
+of revision 18; no requirement changed in meaning. The history of every
 revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
@@ -898,3 +898,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 16 | 2026-12-04 | Review round 5 folded in: §3.3 row 14 and A7 name the `bench:` line's `textures=` (`app_events/harness.rs`, sampled in `app_events/telemetry.rs`); §3.3 re-checked at `4695315f2`; Q6 added for the BA2 DX10 default-on question handed over by the Memory Residency PRD (MRS-NG-001) and decided by the owner the same day (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's), with both phase exits amended; §3.3 row 4 records the MRS-UPL-001 upload-queue bound; §9 and §11 link the Memory Residency PRD. No requirement changed in meaning | claude: revise |
 | 17 | 2026-12-04 | Revision 16's text approved: §3.3 rows 4 and 14 and A7, the §3.3 re-check at `4695315f2`, Q6 with its decision (BA2 DX10 sources default on at Phase 2's exit, BSA and loose at Phase 4's) and both amended phase exits, the Memory Residency PRD links in §9 and §11 | owner: approved |
 | 18 | 2026-12-05 | Review round 6 folded in: TXS-SRC-004 recorded not met (the whole-file floor count mixes single-chunk BA2 records with BSA and loose reads, and nothing counts DX10 records resolved, so §8's fallback metric cannot be read), TXS-UP-001's state, the named proofs of TXS-BUD-002 and TXS-RES-009, TXS-TEL-005's bench-line fields and §5.7 re-dated, the §5 table re-checked at `d852f5651`; the counter split filed as #7728. No requirement changed in meaning | claude: revise |
+| 19 | 2026-12-05 | Revision 18's text approved: TXS-SRC-004 recorded not met with #7728 cited, TXS-UP-001's state, the named proofs of TXS-BUD-002 and TXS-RES-009, TXS-TEL-005 and §5.7 re-dated, and the §5 table re-checked at `d852f5651` | owner: approved |
