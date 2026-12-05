@@ -1,6 +1,7 @@
 # Cell-Placed Skinned Statics — Product Requirements
 
-**Status**: PROPOSED (2026-12-01). Revision 2 folds in review round 1 on the
+**Status**: APPROVED (2026-12-05). Revision 3 records the owner's approval:
+Q1–Q6 decided as recommended. Revision 2 folds in review round 1 on the
 first draft, which was written from #7536 at the owner's request for a PRD
 before implementation. Statements about how an original engine or format behaves
 cite external sources; a claim that could not be verified is marked
@@ -364,14 +365,14 @@ skinned model gets one row:
 
 The table is checked in as `docs/engine/cell-skinned-census.md` with per-game
 totals of models and placements per class, and that file takes over §3's site
-table. From it the owner answers Q1–Q6 and the census applies Q5. Phase 0 also closes the **Phase 0: verify** items of §1 and §3:
+table. The census applies Q5 and reports what Q6's answer changes at rest. Phase 0 also closes the **Phase 0: verify** items of §1 and §3:
 which content is affected (the census), and, for the sequence-driven and
 physics-driven models it finds, how the source engine moves those bones, each
 answered from the CK / GECK / Creation Kit documentation (local dumps under
 `/mnt/data/src/reference/`) or filed as an open item with what would settle
 it. Exit: the census covers every installed game, missing ones listed as not
 measured; every row has all eight columns; each verify item is closed with a
-citation or filed; Q1–Q6 carry **Decided**.
+citation or filed.
 
 **Phase 1 — Shared binding and node tree.** CSS-BIND-001…005,
 CSS-NODE-001…004, CSS-REST-001…002, CSS-FALL-001…003, on synthetic imports
@@ -403,6 +404,8 @@ graph-driven reference placement, and the added skin slots are published per
    undriven included. One rule and no classifier, but every undriven placement
    takes a skin slot from the shared pool
    ([Bone-Palette Packing](bone-palette-packing.md)) and renders the same pose.
+   **Decided** (2026-12-05): as recommended: sequence-driven and graph-driven
+   models get a binding.
 2. **Q2 — Where do the bone entities come from?** Recommended: extend the
    M47.2 node tree (`graph_nodes`). Build it for every model in an in-scope
    class, not only for behavior-graph models, and spawn the skin's bones and
@@ -415,6 +418,7 @@ graph-driven reference placement, and the added skin slots are published per
    every node. No new node code, but cell content then has two spawners that
    differ in REFR overlays, render layers, collision and unload stamping, and
    every later cell-spawn fix has to land twice.
+   **Decided** (2026-12-05): as recommended: extend the `graph_nodes` node tree.
 3. **Q3 — What happens to a placement that cannot be fully bound?**
    Recommended: the whole placement keeps the flat rigid spawn and is reported
    by model and reason (an unresolved bone, a declined node tree, more bones
@@ -423,6 +427,8 @@ graph-driven reference placement, and the added skin slots are published per
    placements deform, but a vertex weighted to an empty bone is skinned by the
    identity matrix and stretches toward the model origin (the comment at
    `byroredux/src/scene/nif_loader.rs:1802-1813` describes the artefact).
+   **Decided** (2026-12-05): as recommended: the whole placement falls back rigid
+   and is reported by model and reason.
 4. **Q4 — Is the physics-driven class in a later phase of this PRD?**
    Recommended: no. It stays counted and rigid here. No source-engine cloth
    solver can run (proprietary middleware is parsed, never linked), and
@@ -432,6 +438,8 @@ graph-driven reference placement, and the added skin slots are published per
    bone nodes from their Havok bodies through that articulation. Covers more
    content, but makes this PRD span the physics crate and its acceptance
    depend on simulation, not on a pose.
+   **Decided** (2026-12-05): as recommended: no later phase here; physics-driven
+   models stay counted and rigid.
 5. **Q5 — When does the census stop the work?** Recommended: go to Phase 1 if
    the in-scope classes (Q1) have at least one placement in any installed
    game's masters; otherwise withdraw this PRD with the census kept and #7536
@@ -440,6 +448,8 @@ graph-driven reference placement, and the added skin slots are published per
    leaves those props rigid. Alternative: commit to Phase 1 now. Saves the
    gate, but spends the cell-spawn change on content nobody has counted, the
    gap §1 names.
+   **Decided** (2026-12-05): as recommended: Phase 1 follows if any installed game's
+   masters place at least one in-scope model; otherwise the PRD is withdrawn.
 6. **Q6 — Which output is right at rest where the node rest pose differs
    from the bind pose?** Recommended: the skinned output, since binding is
    what the model authors, pending the §6 row 4 verify of what the source
@@ -447,6 +457,7 @@ graph-driven reference placement, and the added skin slots are published per
    change is known before Phase 1. Alternative: keep such models on the
    rigid fallback, reported as `rest-differs-from-bind`. Nothing changes at
    rest, but those models never deform even where a driver moves them.
+   **Decided** (2026-12-05): as recommended: the skinned output.
 
 ---
 
@@ -471,3 +482,4 @@ graph-driven reference placement, and the added skin slots are published per
 |---|---|---|---|
 | 1 | 2026-12-01 | First draft, from #7536 | — |
 | 2 | 2026-12-01 | Review round 1 folded in: BSClothExtraData cited to nif.xml (FO4/FO76 cloth, solver verify), §6 row 3 claim dropped, rest-vs-bind deviation (census column, CSS-REST-001 condition, Q6), ancestor controllers in the driver rule, plays-from-spawn column, CSS-G-002 measurability, acceptance coverage for ANIM-003/NODE-002/-003/BIND-003/-005, NODE-004 rotation unit, FALL-002 per-model logging, §8 baseline and ROADMAP row, milestone dependencies, census file named | claude: revise |
+| 3 | 2026-12-05 | PROPOSED → APPROVED: Q1–Q6 decided as recommended; Phase 0's text no longer waits on those answers | owner: approved |
