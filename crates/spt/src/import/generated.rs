@@ -33,14 +33,70 @@ pub struct GeneratedVariant {
     pub reasons: Vec<String>,
 }
 
+/// A variant grown but not yet imported: plain data, so a worker thread can
+/// grow it and the main thread import it against the world's string pool
+/// (TREE-GEN-014). See [`grow_variant`].
+#[derive(Debug, Clone)]
+pub struct GrownVariant {
+    tree: Tree,
+    textures: TreeTextures,
+    /// The seed it grew from.
+    pub seed: u32,
+    /// Generated or Partial.
+    pub outcome: Outcome,
+    /// Why it is Partial, empty when it is Generated.
+    pub reasons: Vec<String>,
+}
+
+impl GrownVariant {
+    /// The variant as a scene, its materials interned into `pool`.
+    pub fn import(self, pool: &mut StringPool) -> Result<GeneratedVariant, String> {
+        let scene = import_generated(&self.tree, &self.textures, pool);
+        if scene.meshes.is_empty() {
+            return Err(format!("seed {:#x}: the variant has no geometry", self.seed));
+        }
+        Ok(GeneratedVariant {
+            scene,
+            seed: self.seed,
+            outcome: self.outcome,
+            reasons: self.reasons,
+        })
+    }
+}
+
 /// Read `definition` (the bytes of an `.spt`), resolve its textures against
-/// the archives (`exists` answers for a path under `textures\`), grow the
-/// variant of `seed` (the definition's own main seed when `None`) and import
-/// it. `icon` and `leaf` are the `TREE` record's `ICON` and `CNAM` values.
+/// the archives (`exists` answers for a path under `textures\`) and grow the
+/// variant of `seed` (the definition's own main seed when `None`). `icon` and
+/// `leaf` are the `TREE` record's `ICON` and `CNAM` values. Needs no string
+/// pool, so it runs on a worker; [`GrownVariant::import`] finishes it.
 ///
 /// The error says why there is no geometry: the caller draws the placeholder
 /// instead (TREE-GEN-010). A hostile definition ends here and never panics
 /// (TREE-GEN-012).
+pub fn grow_variant(
+    definition: &[u8],
+    icon: Option<&str>,
+    leaf: Option<LeafShape>,
+    seed: Option<u32>,
+    exists: &dyn Fn(&str) -> bool,
+) -> Result<GrownVariant, String> {
+    let prepared = Prepared::new(definition, icon, leaf, exists)?;
+    let seed = seed.unwrap_or(prepared.read.main_seed);
+    let result = prepared.grow(seed);
+    let outcome = Outcome::of(&result);
+    let reasons = prepared.reasons(&result);
+    let tree = result.map_err(|fallback| format!("seed {seed:#x}: {fallback}"))?;
+    Ok(GrownVariant {
+        tree,
+        textures: prepared.textures,
+        seed,
+        outcome,
+        reasons,
+    })
+}
+
+/// [`grow_variant`] and [`GrownVariant::import`] in one call, for a caller
+/// with the string pool at hand (the loose route, a cache miss).
 pub fn import_variant(
     definition: &[u8],
     icon: Option<&str>,
@@ -49,22 +105,7 @@ pub fn import_variant(
     exists: &dyn Fn(&str) -> bool,
     pool: &mut StringPool,
 ) -> Result<GeneratedVariant, String> {
-    let prepared = Prepared::new(definition, icon, leaf, exists)?;
-    let seed = seed.unwrap_or(prepared.read.main_seed);
-    let result = prepared.grow(seed);
-    let outcome = Outcome::of(&result);
-    let reasons = prepared.reasons(&result);
-    let tree = result.map_err(|fallback| format!("seed {seed:#x}: {fallback}"))?;
-    let scene = import_generated(&tree, &prepared.textures, pool);
-    if scene.meshes.is_empty() {
-        return Err(format!("seed {seed:#x}: the variant has no geometry"));
-    }
-    Ok(GeneratedVariant {
-        scene,
-        seed,
-        outcome,
-        reasons,
-    })
+    grow_variant(definition, icon, leaf, seed, exists)?.import(pool)
 }
 
 /// Build the scene of `tree`, textured with what `textures` found. A part
@@ -336,5 +377,33 @@ mod tests {
         let mut pool = StringPool::new();
         let scene = import_generated(&tree, &TreeTextures::default(), &mut pool);
         assert!(scene.meshes.is_empty() && scene.bs_bound.is_none());
+    }
+    /// The worker half carries no string pool, so it can cross a thread, and
+    /// finishing it later gives the scene one call would have (TREE-GEN-014).
+    #[test]
+    fn a_grown_variant_crosses_threads_and_imports_like_the_one_call_route() {
+        fn assert_send<T: Send>() {}
+        assert_send::<GrownVariant>();
+
+        let definition = Synth::tree().bytes();
+        let exists = |_: &str| true;
+        let grown = std::thread::scope(|scope| {
+            scope
+                .spawn(|| grow_variant(&definition, Some("Leaves.dds"), None, Some(9), &exists))
+                .join()
+                .unwrap()
+        })
+        .expect("a synthetic definition grows");
+        assert_eq!(grown.seed, 9);
+
+        let late = grown.import(&mut StringPool::new()).unwrap();
+        let direct =
+            import_variant(&definition, Some("Leaves.dds"), None, Some(9), &exists, &mut StringPool::new())
+                .unwrap();
+        assert_eq!(late.scene.meshes.len(), direct.scene.meshes.len());
+        for (a, b) in late.scene.meshes.iter().zip(&direct.scene.meshes) {
+            assert_eq!(a.positions, b.positions);
+            assert_eq!(a.indices, b.indices);
+        }
     }
 }

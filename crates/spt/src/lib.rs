@@ -65,7 +65,10 @@ pub fn synthetic_definition() -> Vec<u8> {
 }
 
 pub use curve::{Curve, CurvePoint, parse_curve};
-pub use import::{GeneratedVariant, SptImportParams, import_generated, import_spt_scene, import_variant};
+pub use import::{
+    GeneratedVariant, GrownVariant, SptImportParams, grow_variant, import_generated, import_spt_scene,
+    import_variant,
+};
 pub use level::{Component, Generation, Level};
 pub use parser::{Item, StopReason, Walk, WalkStop, parse_spt, walk};
 pub use scene::{SptScene, SptValue, TagEntry};
