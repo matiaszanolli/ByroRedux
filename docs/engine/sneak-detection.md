@@ -168,14 +168,17 @@ visual = max(0, sees · att · (1 + moving·fSneakLightMoveMult + running·fSnea
            · ((100 − blindness) div 100) · size)             # integer division
            · [stealth boy: fSneakStealthBoyMult, and sees = 0]
 skill  = (att · P · mod − sneaking·targetSneak) · fSneakSkillMult
-value  = fSneakBaseValue + sound + visual + skill            # 0 < value < 1 returns 1
+value  = fSneakBaseValue + sound + visual + skill            # not rounded: the engine keeps the fraction
 ```
 
 `size` is 1 below `fDetectionLargeActorThreshold`, otherwise 1 + (size − 1) ·
 `fDetectionLargeActorSizeMult`. The blindness factor uses integer division, so any
 blindness of 1 or more zeroes sight. The engine reproduces the shape and keeps the
 integer division as authored. `sees` is the detector's line of sight *and* the view
-cone (`0x7e6430`, `0x7e4f90`, `fDetectionViewCone` × π/180).
+cone (`0x7e6430`, `0x7e4f90`, `fDetectionViewCone` × π/180). The Phase 0 decode
+recorded that a value between 0 and 1 becomes 1; `stealth::fallout` does not do this
+and keeps the fraction. At the vanilla thresholds (Seen above `fSneakSeenMin` 0, alert
+above `fSneakNoticedMin` −20, unaware at 0 or below) the two give the same results.
 
 **New Vegas** is the FO3 shape plus the level terms and the armor penalty in the target skill the Fallout
 wiki gives (CHARAL FNV ruleset *Sneak Detection*; `stealth.rs`). Fallout 3 has neither: the GECK wiki's

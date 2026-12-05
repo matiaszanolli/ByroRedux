@@ -205,7 +205,7 @@ fn spell_cast_data(index: &EsmIndex, spell: &byroredux_plugin::esm::records::Spe
         .map(|item| {
             let range = EffectRange::from_raw(item.range?)?;
             let mgef = index.resolve_magic_effect(item.effect_form_id);
-            // A script effect's `SCIT` school wins over its MGEF's (the executable's `0x412f20`).
+            // A script effect's `SCIT` school wins over its MGEF's (CS wiki *Effect Item*; xOBSE `GetSchool`).
             let school = item.script_school.or(mgef.map(|mgef| mgef.magic_school as u32));
             if range == EffectRange::Target && target_speed.is_none() {
                 target_speed = Some(mgef.map_or(0.0, |mgef| mgef.projectile_speed));

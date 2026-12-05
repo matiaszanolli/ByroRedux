@@ -789,7 +789,8 @@ pub struct MagicEffectItem {
     /// on every other game, whose delivery is not decoded here.
     pub range: Option<u32>,
     /// Oblivion's `SCIT` "Magic school" (0 Alteration to 5 Restoration, 6 None): a script effect's own
-    /// school, which wins over its MGEF's (the executable's `0x412f20`, #7078). `None` without `SCIT`.
+    /// school, which wins over its MGEF's (CS wiki *Effect Item*; xOBSE `SpellItem::GetSchool`, #7078). `None`
+    /// without `SCIT`.
     pub script_school: Option<u32>,
     /// The effect's own conditions (`CTDA` / `CIS1` / `CIS2` after its `EFIT`): the effect works only
     /// while they hold. New Vegas's `PlayerConcussed` gates its Perception -4 on

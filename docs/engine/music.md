@@ -185,7 +185,9 @@ either sign (MUS-SEL-003). The GECK's Music Type dialog has the two fields this 
 
 A scripted track **replaces** the music (#6899): the vanilla scripts are written for it.
 Fallout 3's `MQ05Script` and `MQ11Script` call `playMusic defaultBattle` "every frame to
-ensure it remains queued", then "cut the music" with `playMusic defaultExplore`. New
+ensure it remains queued". `MQ05Script` then "cut[s] the music" with `playMusic
+defaultExplore`; `MQ11Script` only stops calling it, to "let current battle track finish
+naturally". New
 Vegas's `VVault11ExterminationChairSCRIPT` drops a commented-out `PlayMusic
 MUSVault10106` for `PlayMusic 1NoMusic` before enabling the sound reference that carries
 the slideshow music. `VCG00` silences the game start the same way. While the Script

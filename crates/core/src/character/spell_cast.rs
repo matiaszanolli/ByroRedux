@@ -29,8 +29,10 @@ pub const MGEF_NO_DURATION: u32 = 0x80;
 pub const MGEF_NO_MAGNITUDE: u32 = 0x100;
 /// `MGEF` flag bit 9 (`0x200`): no area, so the cost reads 0 for the area.
 pub const MGEF_NO_AREA: u32 = 0x200;
-/// `MGEF` flag bit 22, unnamed in xEdit: the executable leaves such effects out of the cost sum and of the
-/// primary-school choice. **Executable-derived** (`0x4151c0`, `0x4152c0`, #7078): no documented source names this flag.
+/// `MGEF` flag bit 22, unnamed in xEdit: such effects are left out of the cost sum and of the primary-school
+/// choice. OBME names it *Disabled* ("Effect is ignored in aggregate qualities of magic items (magicka, strongest
+/// item)", `Documentation/Objects/EffectSetting.txt`; `kMgefFlagShift_Disabled = 0x16` in `EffectSetting.h`), a
+/// community reverse-engineering source; the engine first read it from the executable (#7078).
 pub const MGEF_COST_SKIPPED: u32 = 1 << 22;
 
 /// An effect's range: where it lands (`EFIT` `Type`, xEdit `wbEffectTypeEnum`).
