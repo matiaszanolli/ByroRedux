@@ -282,7 +282,7 @@ Each cue names the tip end of the derived axis; a cue is scored on the cards who
   rule: derive where the cues agree, else default. Q11 does not say whether the 90 % applies to the derived
   cards or to the whole sample, and the answer decides the verdict. That wording is the owner's.
   Decided in PRD revision 9 (draft): the 90 % counts the whole sample, so root end is `default` on every game
-  but Oblivion on this data, and a held-out second set of 20 hair cards per game is scored before Phase 3.
+  but Oblivion on this data. No second labelling set: the owner judged the first one enough.
 - Layer depth and strand variation were not prototyped here; vertex colour as a carrier is below.
 
 ### Vertex colour (A10, 2026-12-06)

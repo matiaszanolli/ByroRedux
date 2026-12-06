@@ -3,8 +3,7 @@
 **Status**: ACTIVE (2026-12-06). Revision 9 is a draft awaiting the owner's
 approval: it closes the Starfield and FaceGen verify items from Phase 0,
 adds HAIR-CLS-014 and -015 and Q12 (Starfield joins Wave 3 with its authored
-values), and records the owner's reading of Q11's root-end bar and a held-out
-set. Revision 8 amends Q11 after the labelling
+values), and records the owner's reading of Q11's root-end bar. Revision 8 amends Q11 after the labelling
 (direction bar 25°, the sample is the first 20 hair cards) with the owner's
 approval. Revision 7 rewords classification from the
 Phase 0 census (HAIR-CLS-002, -005, -006, -007, -009, new -011 to -013, S12,
@@ -783,9 +782,9 @@ both Wave 1 games.
 -002, -006 to -012 and -014, HAIR-OBS-002 (BSDF half), HAIR-OBS-003. Exit:
 A3 passes; A4 passes except its distance case; A11's determinism, cache and
 default tests pass; A6 lobe-off differences are non-zero on Skyrim SE and
-FNV; A10 meets Q11's bar for direction and for root end on the first and the
-held-out set, or the input that misses is recorded as default (on the first
-set, root end already is, on every game but Oblivion); A8's delta is published and within budget.
+FNV; A10 meets Q11's bar for direction and for root end, or the input that
+misses is recorded as default (root end already is, on every game but
+Oblivion); A8's delta is published and within budget.
 
 **Phase 4 — Remaining inputs, colour and distance (Wave 1).** HAIR-DER-003
 to -005 and -013, HAIR-BSDF-010 and -012 to -014, HAIR-LOD-001 to -003,
@@ -948,15 +947,13 @@ and A10 published for each.
     passes, on a UV convention FO4 does not share, and the root end ships as
     `default` for the other four games. The cards where all three cues agree
     are right on 100 / 100 / 100 / 80 / 82 % but are 7 / 7 / 14 / 10 / 11 of
-    20; that reading was offered and not chosen. In addition, before Phase 3
-    ships a derived input, it is scored once on a second set of 20 hair cards
-    per game, the next 20 hair cards of the dealing, which the rules were not
-    written against, labelled by the owner as the first set was; the same
-    bars apply to it. Reason: the first set is also what the rules were
-    written against, so a pass on it shows a rule is plausible, not that it
-    generalises. Consequence: the held-out set needs a second labelling pass,
-    and an input that passes the first set and misses the second ships as
-    `default`.
+    20; that reading was offered and not chosen. No second
+    labelling set is required (owner, same day: over a hundred cards are
+    labelled, and the strands do not need tagging one by one). Consequence:
+    the first set is both what the rules were written against and what they
+    are scored on, so a pass shows a rule is plausible on that sample, not
+    that it generalises; the confidence rule (derive where the cues agree,
+    else `default`) is what guards the rest.
 
 12. **Q12 — Does Starfield join M57, and how far?** Phase 0 found a signal
     (S10), so the condition in §7.1 is met; whether to act on it is a scope
@@ -1035,4 +1032,4 @@ and A10 published for each.
 | 6 | 2026-12-05 | Active: tracking #7773, phases #7774–#7779; Phase 0's verify items filed in #7774 | — |
 | 7 | 2026-12-05 | From the Phase 0 census: the material file overrules FO4 shader signals (new HAIR-CLS-011); Oblivion's `Hair` material name (S12, new HAIR-CLS-012); HAIR-CLS-011 joins Phase 1; record source narrowed to FO4 and extended to FaceGen by exact editor ID (HAIR-CLS-005, -006, new -013; S7, S8, Q3); HAIR-CLS-002, -007, -009 reworded; S1, S5, S9, S11 verify items closed; §6 rows 10–12 | owner: approved |
 | 8 | 2026-12-06 | Q11 amended after the labelling, at the owner's direction: direction bar 25° (was 15°; the owner's own strokes spread 11–21°), and the sample is the first 20 cards that are hair, the dealing reaching rank 100 | owner: approved |
-| 9 | 2026-12-06 | From the rest of Phase 0: Starfield's signal found (S10, new HAIR-CLS-014, Q12, §7.1); HAIR-CLS-013 measured per NPC and its verify closed; Q11 root-end bar read as the whole sample, with a held-out second set; Q12 decided: Starfield joins Wave 3 with its authored values (HAIR-CLS-015) | — |
+| 9 | 2026-12-06 | From the rest of Phase 0: Starfield's signal found (S10, new HAIR-CLS-014, Q12, §7.1); HAIR-CLS-013 measured per NPC and its verify closed; Q11 root-end bar read as the whole sample, with no second labelling set (owner: enough labelled); Q12 decided: Starfield joins Wave 3 with its authored values (HAIR-CLS-015) | — |
