@@ -339,7 +339,7 @@ Equipment's slots are Skyrim's (Fallout 4's are creature limbs and grenades), so
 held Fallout 4 weapon is not drawn in a hand. CRFT-TXN-006 checks appearance "where
 the attachment path supports it", and none does, so the Phase 3 scenarios check the
 installed modifications, the item's identity and its other copies, not a mesh. A
-weapon assembled from its modifications is its own feature, with its own PRD.
+weapon assembled from its modifications is its own feature, with its own PRD ([#7791](https://github.com/matiaszanolli/ByroRedux/issues/7791)).
 
 ## 9. Research
 
