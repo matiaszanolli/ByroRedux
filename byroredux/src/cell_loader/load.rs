@@ -600,6 +600,9 @@ impl InteriorCellApplyJob {
         // M47.3 — the references below attach their ObScript object scripts as they
         // spawn, so the tables must exist first (`populate_scene_runtime` is too late).
         crate::asset_provider::ensure_obscript_tables(world, &index);
+        // The references below also read which game is loaded as they spawn (the Fallout 3 / New
+        // Vegas specular-mask maps, RLT-IBL-012); `populate_scene_runtime` installs it too late.
+        world.insert_resource(byroredux_scripting::ScriptGame(index.game));
         // XESP parent chains can point outside this cell. Install the whole
         // load order's authored states before any REFR is expanded; the
         // general scene runtime is populated only after the reference pass.
