@@ -146,11 +146,8 @@ A **card** is the PRD glossary's authored strip or shell: one connected piece
 of a classed shape. Textures cannot be the unit, because Oblivion's classed
 hair uses only seven. The rule that picks the sample is in the tool's header
 and its constants; it takes no input from a person or a derivation. Its output
-is checked in under `docs/data/hair-cards/`, 20 sample and 280 reserve cards
-per game (the first 100 rows are the earlier dealing, unchanged), as asset paths and UV rectangles with no texture data.
-The reserve covers the first sample's replacements and the held-out set (rev 9, Q11): the next 20 hair cards of
-each game after the first sample, labelled with `serve --set held_out`, each label carrying `"set": "held_out"`.
-A card already labelled in the first sample under another game is skipped.
+is checked in under `docs/data/hair-cards/`, 20 sample and 80 reserve cards
+per game (the first 40 rows are the earlier dealing, unchanged), as asset paths and UV rectangles with no texture data.
 
 | Game | Classed shapes | Distinct cards | Textures | Textures in the sample |
 |---|---|---|---|---|
