@@ -1,6 +1,10 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 8 amends Q11 after the labelling
+**Status**: ACTIVE (2026-12-06). Revision 9 is a draft awaiting the owner's
+approval: it closes the Starfield and FaceGen verify items from Phase 0,
+adds HAIR-CLS-014 and -015 and Q12 (Starfield joins Wave 3 with its authored
+values), and records the owner's reading of Q11's root-end bar and a held-out
+set. Revision 8 amends Q11 after the labelling
 (direction bar 25°, the sample is the first 20 hair cards) with the owner's
 approval. Revision 7 rewords classification from the
 Phase 0 census (HAIR-CLS-002, -005, -006, -007, -009, new -011 to -013, S12,
@@ -161,7 +165,7 @@ Counts come from the Phase 0 census
 | S7 | Skyrim, FO4 | `HDPT` `PNAM` part type: 3 Hair, 4 Facial Hair, 6 Eyebrows (UESP `Skyrim Mod:Mod File Format/HDPT`; the SKSE function page CK wiki `GetType - HeadPart` gives the same values as Hair, Beard, Brows). FO4: the FO4 CK wiki `HeadPart` says only "a facial feature such as hair, a beard, or a scar"; **Phase 0: verify** FO4's `PNAM` numbering against xEdit's `wbDefinitionsFO4.pas`. | record (FO4 only, rev 7) | Census: on Skyrim every hair-part model without S1 is Argonian horns or brows, so the record is not used there; on FO4 24 of 91 hair and 39 of 42 facial-hair models carry no shader or material signal. Decoded as `HdptRecord::part_type` (`crates/plugin/src/esm/records/misc/character.rs`, #5408). Used only to assemble the head on the pre-baked arm's FaceGen-miss fallback (`prebaked.rs`, `HEAD_PART_TYPE_FACE`); on the common path the hair arrives inside the per-NPC FaceGen head mesh, where no record is attached to the hair shape. Not used for material classification. |
 | S8 | Oblivion, FO3, FNV | The `HAIR` record's model (`MODL`): UESP `Oblivion Mod:Mod File Format/HAIR` (`MelModel()`); GECK wiki `Hair` ("Art file: Filename of 3D model (.NIF) used for hair") | not a signal (rev 7) | Census: the records also name Argonian horns and fins, a blindfold and headbands, and their flags do not separate them; on FO3 / FNV all 61 models already carry S6. Parsed as `HairRecord`; the runtime arm resolves the FaceGen recipe's hair form through `index.hair` and loads its `model_path` in `RuntimePhase::Hair` (`runtime.rs`). Not used for material classification. |
 | S9 | Oblivion | `HairShaderProperty`, a base-only `BSShaderProperty` subclass (nif.xml, `versions="#BETHESDA#"`) | shader | Parsed as `BSShaderPropertyBaseOnly`; only `env_map_scale` is read (`apply_base_only_shader_property`, `crates/nif/src/import/material/legacy_properties.rs`). Census: no `HairShaderProperty` block in any vanilla mesh of any censused game. |
-| S10 | Starfield | **Phase 0: verify** — no hair signal is known in the `.mat` / CDB material data the engine reads. | — | No hair classification. |
+| S10 | Starfield | `BSMaterial::HairSettingsComponent`, a class the game's own component database declares, with 26 fields (`Enabled`, `Roughness`, the transmission scales, the edge-mask and dither ranges, `Tangent`, `TangentBend`, the backscatter terms …). The class and field names are read from `materialsbeta.cdb` (format: gibbed `Gibbed.Starfield` `ComponentDatabaseFile.cs`); what the fields do in the game's shader is not documented anywhere this PRD cites. | material (rev 9) | Census ([engine design § Starfield](../engine/hair-shading.md#starfield-hair-signal-s10-2026-12-06)): 11 hair and beard materials carry it and none of 19,797 other mesh-named materials, so it has no false positive among what the meshes name. `Enabled` is authored on 2 of its 15 instances. Not read by the engine; no hair classification today. |
 | S11 | Fallout 4 | `Fallout4ShaderPropertyFlags1` bit 18 `Hair` (nif.xml `F4SF1`) | shader | Constant defined (`fo4_slsf1::HAIR`, `crates/nif/src/shader_flags.rs`); no reader. Census: set on hair, including 1,030 FaceGen shapes without S1; overruled by HAIR-CLS-011 where a material file says otherwise. |
 | S12 | Oblivion | `NiMaterialProperty` named `Hair`, which selects the game's hair shader (CS wiki, *Working With Nifs 301: Properties Breakdown*, § MaterialProperty; local dump `cs-uesp-wiki`) | shader | Not captured: `apply_material_property` (`crates/nif/src/import/material/legacy_properties.rs`) reads the property's values, not its name. Census: 52 shapes in 51 models, 45 of the 57 `HAIR` models among them; on no Argonian horn model. |
 | — | all | A texture path containing `hair` | not a signal (keyword) | `classify_pbr_keyword` (`crates/core/src/ecs/components/material.rs`) returns roughness 0.6, metalness 0 for it. This sets PBR scalars only and is not a hair signal under this PRD (HAIR-CLS-006). |
@@ -372,9 +376,36 @@ older cards; Q7 does not depend on it.
 - **HAIR-CLS-013.** On a Fallout 4 pre-baked head, a shape whose name equals
   the editor ID of one of that NPC's head parts that HAIR-CLS-005 covers,
   and that carries no shader or material signal, MUST translate to the hair
-  class with source `record`. The census matched every hair- or beard-named
-  FaceGen shape this way against all head parts of the masters; **Phase 0:
-  verify** the match against each NPC's own part list.
+  class with source `record`. The part list is the NPC's own `PNAM` head parts
+  and the parts they list in `HNAM`, resolved across the load order. Phase 0
+  measured it: 1,290 of the 1,291 hair- or beard-named FaceGen shapes that
+  carry no shader or material signal name a part of their own NPC, and the
+  one left has no NPC the parse could find
+  ([engine design § FaceGen](../engine/hair-shading.md#facegen-link-per-npc-hair-cls-013-2026-12-06)).
+  An NPC whose record has no part list of its own gets no class from this
+  rule.
+- **HAIR-CLS-014.** On Starfield, a material whose database entry carries
+  `BSMaterial::HairSettingsComponent` (S10), found through the `Parent` and
+  layer links the material index already follows, MUST translate to the hair
+  class with source `material`, except where the component authors `Enabled`
+  as false. Where the component
+  does not author `Enabled`, the class is set; **Phase 5: verify** that a
+  hair material without `Enabled` renders as hair in the game's own data
+  (the census found `Enabled` authored on 2 of 15 instances, and on 19 of
+  19,768 translucency components that are live without it).
+- **HAIR-CLS-015.** For a Starfield material classed by HAIR-CLS-014, the
+  component's authored values MUST be carried through the translate step onto
+  the canonical `Material`, and MUST feed the fibre model where the design
+  names a counterpart: `Roughness` is the Starfield roughness carrier of
+  HAIR-BSDF-004, and the transmission scales, the edge-mask and dither ranges,
+  `MaxDepthOffset` and `Tangent` / `TangentBend` are candidates for
+  HAIR-BSDF, HAIR-EDGE and HAIR-TAN inputs. A field absent from the component
+  takes the engine's own default for the class, not a Starfield-only constant
+  in the GLSL (HAIR-CLS-008). **Phase 5: verify** what each field does in the
+  game's shader before it is mapped: no source this PRD cites documents them,
+  and a mapping that cannot be tied to a source MUST be a stated engine
+  choice. The per-field mapping is written into the design before Phase 5
+  starts.
 
 ### 5.2 Prepared inputs (`HAIR-DER`)
 
@@ -654,7 +685,7 @@ differ.
 | Skyrim (LE / SE / AE) | yes | Wave 1 for SE (S1 is the most explicit hair signal of any title); LE and AE share the data and join in Wave 2 with no new rule. |
 | Fallout 4 | yes | Wave 2. Needs the BGSM `bHair` sink (S5) and the S1/S5 agreement check. |
 | Fallout 76 | no | No cell loader and no NPC spawn ([Game Compatibility](../engine/game-compatibility.md#per-game-support-detail)); the S2 normalisation already exists, so FO76 joins when its actors render. |
-| Starfield | conditional | Wave 3, only if Phase 0 finds a hair signal in the material data the engine reads (S10). Otherwise out, with the census as the reason. |
+| Starfield | yes (Q12) | Wave 3. The signal is S10 (HAIR-CLS-014) and its authored values feed the fibre model (HAIR-CLS-015). Starfield actors must render before A2 and A6 can run there ([Game Compatibility](../engine/game-compatibility.md#per-game-support-detail)). |
 
 ### 7.2 Acceptance
 
@@ -726,8 +757,9 @@ Oblivion's signal (HAIR-CLS-005), creature fur signals (HAIR-CLS-007), the
 authored roughness carrier (HAIR-BSDF-004), the strand axis and FO4 flow
 maps (HAIR-TAN-002, §3.4), hair layer depth (HAIR-SHD-004), TAA rejection on
 hair (HAIR-TMP-003), FO4's `F4SF1` `Hair` bit (S11) and `HDPT` numbering
-(S7), the FO3 / FNV HairTint disassembly (§6 row 2), and Starfield (S10). Revision 7 adds the FaceGen link against each NPC's
-part list (HAIR-CLS-013) and the cuirass shapes of §6 row 12.
+(S7), the FO3 / FNV HairTint disassembly (§6 row 2), and Starfield (S10; closed in
+revision 9: found). Revision 7 adds the FaceGen link against each NPC's
+part list (HAIR-CLS-013, closed in revision 9: it holds) and the cuirass shapes of §6 row 12.
 Capture the A6 and A7 baselines and the A8 control; set the cost budgets,
 tolerances, core threshold rule and distance threshold. Write
 `docs/engine/hair-shading.md` and register it. Exit: the census table with
@@ -751,8 +783,9 @@ both Wave 1 games.
 -002, -006 to -012 and -014, HAIR-OBS-002 (BSDF half), HAIR-OBS-003. Exit:
 A3 passes; A4 passes except its distance case; A11's determinism, cache and
 default tests pass; A6 lobe-off differences are non-zero on Skyrim SE and
-FNV; A10 meets Q11's bar for direction and root end, or direction is
-recorded as default; A8's delta is published and within budget.
+FNV; A10 meets Q11's bar for direction and for root end on the first and the
+held-out set, or the input that misses is recorded as default (on the first
+set, root end already is, on every game but Oblivion); A8's delta is published and within budget.
 
 **Phase 4 — Remaining inputs, colour and distance (Wave 1).** HAIR-DER-003
 to -005 and -013, HAIR-BSDF-010 and -012 to -014, HAIR-LOD-001 to -003,
@@ -763,7 +796,7 @@ are published.
 **Phase 5 — Waves 2 and 3, beards, brows and fur.** HAIR-CLS-003 and -009
 (FO4), HAIR-CLS-005 and -013 (record source, FO4, per Q3), HAIR-CLS-012
 (Oblivion), FO3 and Skyrim LE / AE through
-the Wave 1 rules, Oblivion, Starfield if Phase 0 found a signal, beards and
+the Wave 1 rules, Oblivion, Starfield (HAIR-CLS-014, -015), beards and
 brows per Q3, creature fur per Q5 (HAIR-CLS-007). Exit: A2 at 100 % coverage
 and 0 false classification for every in-scope game, with A5 and A6 retained
 and A10 published for each.
@@ -904,6 +937,44 @@ and A10 published for each.
     reaches rank 100 (`hair_input_census` `RESERVE`, a prefix of the earlier
     dealing). The 80 % and 90 % shares and the `default` fallback are
     unchanged.
+    **Decided** (2026-12-06, revision 9, owner, after the A10 prototype): the
+    root-end bar counts the whole sample, as it was written: the root is at
+    the right end on at least 90 % of the 20 cards, and a card on which no
+    root end is derived counts as a miss. The prototype
+    ([engine design § Derivation prototype](../engine/hair-shading.md#derivation-prototype-a10-2026-12-06))
+    found no single cue at 90 %; the three-cue majority is right on 14 / 14 /
+    19 / 15 / 12 of the 18 / 18 / 20 / 20 / 17 cards with a labelled root
+    (FNV, FO3, Oblivion, Skyrim SE, FO4), so on this sample only Oblivion
+    passes, on a UV convention FO4 does not share, and the root end ships as
+    `default` for the other four games. The cards where all three cues agree
+    are right on 100 / 100 / 100 / 80 / 82 % but are 7 / 7 / 14 / 10 / 11 of
+    20; that reading was offered and not chosen. In addition, before Phase 3
+    ships a derived input, it is scored once on a second set of 20 hair cards
+    per game, the next 20 hair cards of the dealing, which the rules were not
+    written against, labelled by the owner as the first set was; the same
+    bars apply to it. Reason: the first set is also what the rules were
+    written against, so a pass on it shows a rule is plausible, not that it
+    generalises. Consequence: the held-out set needs a second labelling pass,
+    and an input that passes the first set and misses the second ships as
+    `default`.
+
+12. **Q12 — Does Starfield join M57, and how far?** Phase 0 found a signal
+    (S10), so the condition in §7.1 is met; whether to act on it is a scope
+    question. Recommended: yes, Wave 3, classification only (HAIR-CLS-014).
+    Consequence: Starfield hair takes the class where the game's materials
+    say so, and renders with the shared fibre model and derived inputs; the
+    authored parameters stay unread. Alternative A: also read the authored
+    values (`Roughness`, the transmission scales, the edge mask, `Tangent`)
+    as Starfield's inputs to HAIR-BSDF-004, HAIR-EDGE and HAIR-TAN.
+    Consequence: the first game whose hair data is richer than the
+    derivation, at the price of a per-field canonical mapping and a second
+    reader; it needs its own requirements and the semantics of the fields
+    confirmed first. Alternative B: out for now. Consequence: Starfield hair
+    keeps the surface lobe until Starfield actors render well enough to judge
+    it. **Decided** (2026-12-06, revision 9): Alternative A (owner). Wave 3,
+    with the authored values read (HAIR-CLS-015); the per-field mapping and
+    the confirmation of what each field does come before Phase 5, as
+    HAIR-CLS-015 says.
 
 ---
 
@@ -964,3 +1035,4 @@ and A10 published for each.
 | 6 | 2026-12-05 | Active: tracking #7773, phases #7774–#7779; Phase 0's verify items filed in #7774 | — |
 | 7 | 2026-12-05 | From the Phase 0 census: the material file overrules FO4 shader signals (new HAIR-CLS-011); Oblivion's `Hair` material name (S12, new HAIR-CLS-012); HAIR-CLS-011 joins Phase 1; record source narrowed to FO4 and extended to FaceGen by exact editor ID (HAIR-CLS-005, -006, new -013; S7, S8, Q3); HAIR-CLS-002, -007, -009 reworded; S1, S5, S9, S11 verify items closed; §6 rows 10–12 | owner: approved |
 | 8 | 2026-12-06 | Q11 amended after the labelling, at the owner's direction: direction bar 25° (was 15°; the owner's own strokes spread 11–21°), and the sample is the first 20 cards that are hair, the dealing reaching rank 100 | owner: approved |
+| 9 | 2026-12-06 | From the rest of Phase 0: Starfield's signal found (S10, new HAIR-CLS-014, Q12, §7.1); HAIR-CLS-013 measured per NPC and its verify closed; Q11 root-end bar read as the whole sample, with a held-out second set; Q12 decided: Starfield joins Wave 3 with its authored values (HAIR-CLS-015) | — |
