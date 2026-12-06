@@ -339,6 +339,16 @@ enum SlotRewrite {
     Fallback { binding: u32, source: TextureHandle },
 }
 
+/// [`Texture::from_rgba`] or [`Texture::from_rgba_linear`].
+type RgbaUpload = fn(
+    GpuUploadCtx,
+    u32,
+    u32,
+    &[u8],
+    vk::Sampler,
+    Option<&mut StagingPool>,
+) -> Result<Texture>;
+
 /// Bindless texture registry.
 ///
 /// All textures are stored in a `sampler2D textures[max_textures]` descriptor
@@ -1044,7 +1054,20 @@ impl TextureRegistry {
         height: u32,
         pixels: &[u8],
     ) -> Result<TextureHandle> {
-        self.register_rgba_slot(ctx, None, width, height, pixels)
+        self.register_rgba_slot(ctx, None, width, height, pixels, Texture::from_rgba)
+    }
+
+    /// [`Self::register_rgba`] for numeric data such as a normal map
+    /// ([`Texture::from_rgba_linear`]). Not for textures that are written
+    /// to afterwards.
+    pub fn register_rgba_linear(
+        &mut self,
+        ctx: GpuUploadCtx,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<TextureHandle> {
+        self.register_rgba_slot(ctx, None, width, height, pixels, Texture::from_rgba_linear)
     }
 
     /// [`Self::register_rgba`] for a texture that is the same thing each time
@@ -1061,7 +1084,8 @@ impl TextureRegistry {
         pixels: &[u8],
     ) -> Result<TextureHandle> {
         // "rgba:" keeps these apart from the `textures/…` keys of DDS loads.
-        self.register_rgba_slot(ctx, Some(format!("rgba:{key}")), width, height, pixels)
+        let key = Some(format!("rgba:{key}"));
+        self.register_rgba_slot(ctx, key, width, height, pixels, Texture::from_rgba)
     }
 
     /// The slot an RGBA registration goes into, and the key to record on it:
@@ -1089,10 +1113,11 @@ impl TextureRegistry {
         width: u32,
         height: u32,
         pixels: &[u8],
+        upload: RgbaUpload,
     ) -> Result<TextureHandle> {
         let (handle, key) = self.claim_rgba_slot(key)?;
 
-        let texture = Texture::from_rgba(
+        let texture = upload(
             ctx,
             width,
             height,

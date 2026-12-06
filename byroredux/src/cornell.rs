@@ -1215,7 +1215,7 @@ mod tests {
     /// same silent no-op the missing `mat.set ior` case left uncaught.
     #[test]
     fn wavy_normal_map_pixels_vary_and_stay_opaque() {
-        let pixels = wavy_normal_map_pixels(16);
+        let pixels = wavy_normal_map_pixels(16, 0.6);
         assert_eq!(pixels.len(), 16 * 16 * 4);
 
         let first_rgb = [pixels[0], pixels[1], pixels[2]];

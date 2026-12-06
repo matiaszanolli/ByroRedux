@@ -193,7 +193,7 @@ sides use the same frame and decode:
 |---|---|---|
 | Tangent | The authored vertex tangent, Gram-Schmidt against N. Reference rungs author it as T = ∂P/∂u of each face (`set_uv_tangents`, `cornell/builders.rs`). | `normalize(∂p/∂u − n(n · ∂p/∂u))`, from the PLY's UVs |
 | Bitangent and green channel | `w · cross(N, T)` with w = +1, so +green points along cross(N, ∂P/∂u) | `cross(n, s)`: the same vector |
-| Texel decode | Bilinear on the texels, which are sRGB-decoded first because `register_rgba` uploads `R8G8B8A8_SRGB`; then xy = 2·rg − 1 and z = √(1 − x² − y²), ignoring the stored blue | n = 2·rgb − 1 of a float texture |
+| Texel decode | Bilinear on the texels as stored (`register_rgba_linear` uploads `R8G8B8A8_UNORM`, the role game normal maps take); then xy = 2·rg − 1 and z = √(1 − x² − y²), ignoring the stored blue | n = 2·rgb − 1 of a float texture |
 
 The exporter does not ask Mitsuba to repeat the engine's decode. It bakes
 that decode into the texture: an `R32G32B32` EXR 16× finer than the
@@ -226,15 +226,19 @@ and every flipped or swapped variant fitted worse on both sides. The
 exporter turns both corrections off, and Mitsuba's `eval` then equals
 ρ/π · max(0, N′ · L) exactly. One difference remains: a nested `diffuse`
 returns 0 where the view direction is behind N′, and the engine does
-not. The validation plane's camera keeps N′ · V ≥ −0.01, so the
-difference does not show there.
+not. No point of the validation plane turns its normal past the camera
+(`no_normal_on_the_validation_plane_turns_past_its_camera`,
+`cornell/reference.rs`), so the difference does not show there.
 
-The sRGB decode in the table is the Cornell harness's, not game content's.
-`register_rgba` is the only RGBA upload, so these linearly encoded maps
-decode as sRGB, which skews the wavy pattern toward −x / −y and lays many
-normals nearly flat. Game normal maps take the DDS linear role and upload
-as `UNORM` (`vulkan/dds.rs`). The reference bakes the harness's decode, so
-the comparison stays like for like.
+The map's peak x and y are 0.5 (`REFERENCE_NORMAL_AMPLITUDE`), on the
+validation plane and on the contact floor (RLT-CON-007). Until
+2026-12-05 they were 0.6 and the harness uploaded the map as sRGB, with
+the reference baking the same decode. That skew clamped 24 % of the map
+to z = 0, where the bake interpolates worst, and the engine's decoded
+normals differed from the exact sRGB curve by up to 0.43/255 in linear
+value. The validation plane's third light azimuth failed on the two
+together (#7671). A linear upload at 0.6 failed too: it turned some
+normals past the camera.
 
 **Alpha cut-out (RLT-CON-008, RLT-EXP-002).** The shadow ray's coverage
 test (`rayHitHasCoverage`, `include/ray_hit.glsl`) reads base-texture alpha

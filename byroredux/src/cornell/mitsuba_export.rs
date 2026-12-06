@@ -60,7 +60,8 @@ pub(crate) struct CornellMeshSource {
 
 /// CPU copy of one RGBA8 texture a Cornell rung registered (RLT-EXP-002).
 /// `srgb`: the GPU format decodes the colour channels from sRGB before
-/// filtering (`register_rgba` uploads `R8G8B8A8_SRGB`); alpha is linear.
+/// filtering (`register_rgba` uploads `R8G8B8A8_SRGB`, a normal map's
+/// `register_rgba_linear` does not); alpha is linear.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CornellTextureSource {
     pub width: u32,
@@ -616,7 +617,7 @@ const TEXTURE_BAKE_SCALE: u32 = 16;
 /// The engine's sample of one channel: `R8G8B8A8` texels (colour decoded
 /// from sRGB first when the format is sRGB, as the GPU does before
 /// filtering), bilinear, repeat addressing, texel centres at +0.5, mip 0.
-fn sample_engine(tex: &CornellTextureSource, u: f32, v: f32, channel: usize) -> f32 {
+pub(super) fn sample_engine(tex: &CornellTextureSource, u: f32, v: f32, channel: usize) -> f32 {
     let texel = |x: i64, y: i64| {
         let x = x.rem_euclid(i64::from(tex.width)) as usize;
         let y = y.rem_euclid(i64::from(tex.height)) as usize;

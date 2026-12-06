@@ -114,6 +114,34 @@ impl Texture {
         sampler: vk::Sampler,
         staging_pool: Option<&mut StagingPool>,
     ) -> Result<Self> {
+        let format = vk::Format::R8G8B8A8_SRGB;
+        Self::from_rgba_as(ctx, format, width, height, pixels, sampler, staging_pool)
+    }
+
+    /// [`Self::from_rgba`] for numeric data such as a normal map: the texels
+    /// are sampled as stored (`R8G8B8A8_UNORM`), the role DDS normal maps
+    /// take, with no sRGB decode.
+    pub fn from_rgba_linear(
+        ctx: GpuUploadCtx,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        sampler: vk::Sampler,
+        staging_pool: Option<&mut StagingPool>,
+    ) -> Result<Self> {
+        let format = vk::Format::R8G8B8A8_UNORM;
+        Self::from_rgba_as(ctx, format, width, height, pixels, sampler, staging_pool)
+    }
+
+    fn from_rgba_as(
+        ctx: GpuUploadCtx,
+        format: vk::Format,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        sampler: vk::Sampler,
+        staging_pool: Option<&mut StagingPool>,
+    ) -> Result<Self> {
         // from_rgba sizes the image at (width, height) itself, so the
         // creation-extent arm passes by construction; the payload arm is
         // the real check here.
@@ -131,7 +159,7 @@ impl Texture {
             width,
             height,
             mip_count: 1,
-            format: vk::Format::R8G8B8A8_SRGB,
+            format,
             block_size: 4, // bytes per pixel — uncompressed RGBA
             compressed: false,
             array_layers: 1,

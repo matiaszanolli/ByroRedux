@@ -142,25 +142,34 @@ pub(super) fn fire_refraction(distortion_strength: f32) -> Material {
 /// disagreement between the two.
 pub(super) fn synthesize_wavy_normal_map(ctx: &mut VulkanContext) -> u32 {
     const SIZE: u32 = 16;
-    let pixels = wavy_normal_map_pixels(SIZE);
+    let pixels = wavy_normal_map_pixels(SIZE, FIRE_PROBE_NORMAL_AMPLITUDE);
     let upload_ctx = byroredux_renderer::upload_ctx!(ctx);
     ctx.texture_registry
         .register_rgba(upload_ctx, SIZE, SIZE, &pixels)
         .expect("Cornell normal-map synth upload failed")
 }
 
+/// The fire-refraction probe's distortion pattern: peak tangent-space x and y.
+const FIRE_PROBE_NORMAL_AMPLITUDE: f32 = 0.6;
+
+/// The peak tangent-space x and y of RLT-CON-007's normal map, on the contact
+/// floor and on RLT-REF-014's validation plane. Low enough that no normal on
+/// the plane turns past its camera: Mitsuba's nested `diffuse` returns 0 there
+/// and the engine does not (`path-tracing.md` §2.2).
+pub(super) const REFERENCE_NORMAL_AMPLITUDE: f32 = 0.5;
+
 /// Pixel data for [`synthesize_wavy_normal_map`], split out so the pattern
 /// itself is testable without a Vulkan device. RGBA8, tangent-space
 /// encoding (`channel = component * 0.5 + 0.5`), a sine wave over both
 /// axes so no two rows/columns share the same normal.
-pub(super) fn wavy_normal_map_pixels(size: u32) -> Vec<u8> {
+pub(super) fn wavy_normal_map_pixels(size: u32, amplitude: f32) -> Vec<u8> {
     let mut pixels = Vec::with_capacity((size * size * 4) as usize);
     for y in 0..size {
         for x in 0..size {
             let u = x as f32 / size as f32;
             let v = y as f32 / size as f32;
-            let nx = (u * std::f32::consts::TAU * 3.0).sin() * 0.6;
-            let ny = (v * std::f32::consts::TAU * 3.0).sin() * 0.6;
+            let nx = (u * std::f32::consts::TAU * 3.0).sin() * amplitude;
+            let ny = (v * std::f32::consts::TAU * 3.0).sin() * amplitude;
             let nz = (1.0 - nx * nx - ny * ny).max(0.0).sqrt();
             pixels.push(((nx * 0.5 + 0.5) * 255.0) as u8);
             pixels.push(((ny * 0.5 + 0.5) * 255.0) as u8);
@@ -542,8 +551,8 @@ impl<'a> MeshBuilder<'a> {
         self.ctx.build_blas_batched(&self.pending);
     }
 
-    /// Register an RGBA8 texture (`register_rgba`, an sRGB format) and keep
-    /// its texels for the Mitsuba exporter (`CornellTextureSources`,
+    /// Register an RGBA8 colour texture (`register_rgba`, an sRGB format) and
+    /// keep its texels for the Mitsuba exporter (`CornellTextureSources`,
     /// RLT-EXP-002).
     pub(super) fn register_texture(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> u32 {
         let upload_ctx = byroredux_renderer::upload_ctx!(self.ctx);
@@ -552,14 +561,25 @@ impl<'a> MeshBuilder<'a> {
             .texture_registry
             .register_rgba(upload_ctx, width, height, &rgba)
             .expect("Cornell texture upload failed");
+        self.record_texture(handle, width, height, rgba, true)
+    }
+
+    /// [`Self::register_texture`] for a normal map, uploaded linear as game
+    /// normal maps are (`register_rgba_linear`).
+    pub(super) fn register_normal_map(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> u32 {
+        let upload_ctx = byroredux_renderer::upload_ctx!(self.ctx);
+        let handle = self
+            .ctx
+            .texture_registry
+            .register_rgba_linear(upload_ctx, width, height, &rgba)
+            .expect("Cornell normal-map upload failed");
+        self.record_texture(handle, width, height, rgba, false)
+    }
+
+    fn record_texture(&mut self, handle: u32, width: u32, height: u32, rgba: Vec<u8>, srgb: bool) -> u32 {
         self.textures.insert(
             handle,
-            super::mitsuba_export::CornellTextureSource {
-                width,
-                height,
-                rgba,
-                srgb: true,
-            },
+            super::mitsuba_export::CornellTextureSource { width, height, rgba, srgb },
         );
         handle
     }

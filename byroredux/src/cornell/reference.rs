@@ -510,7 +510,7 @@ fn setup_contact_rung(
     let floor_entity = spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
         lambert([0.8; 3]), "con_floor");
     if normal_mapped {
-        let normal_map = builder.register_texture(16, 16, super::builders::wavy_normal_map_pixels(16));
+        let normal_map = builder.register_normal_map(16, 16, rung_normal_map_pixels());
         insert_normal_map(world, floor_entity, normal_map);
     }
 
@@ -706,6 +706,11 @@ fn spawn_skinned_proxy(world: &mut World, builder: &mut MeshBuilder, neutral: Te
 }
 
 /// Bind `normal_map` as `entity`'s tangent-space normal map (RLT-EXP-002).
+/// RLT-CON-007's normal map, 16 texels square.
+fn rung_normal_map_pixels() -> Vec<u8> {
+    super::builders::wavy_normal_map_pixels(16, super::builders::REFERENCE_NORMAL_AMPLITUDE)
+}
+
 fn insert_normal_map(world: &mut World, entity: byroredux_core::ecs::EntityId, normal_map: u32) {
     world.insert(
         entity,
@@ -1040,6 +1045,11 @@ fn setup_far_sun_rung(
     }
 }
 
+/// RLT-REF-014's normal-mapped plane: half its side and the camera over it, in
+/// metres.
+const NORMAL_PLANE_HALF_M: f32 = 0.3;
+const NORMAL_PLANE_CAMERA_M: Vec3 = Vec3::new(0.0, 1.2, 1.1);
+
 fn setup_normal_plane_rung(
     world: &mut World,
     builder: &mut MeshBuilder,
@@ -1049,10 +1059,11 @@ fn setup_normal_plane_rung(
     let floor = builder.box_mesh([2.0 * M, BOX_WALL_T, 2.0 * M]);
     spawn_object(world, floor, neutral, Vec3::new(0.0, -BOX_WALL_T, 0.0), Quat::IDENTITY,
         lambert([0.0; 3]), "nm_floor_black");
-    let plane = builder.box_mesh_with_uv_tangents([0.3 * M, 0.005 * M, 0.3 * M]);
+    let half = NORMAL_PLANE_HALF_M * M;
+    let plane = builder.box_mesh_with_uv_tangents([half, 0.005 * M, half]);
     let entity = spawn_object(world, plane, neutral, Vec3::new(0.0, 0.01 * M, 0.0), Quat::IDENTITY,
         lambert([0.8; 3]), "nm_plane");
-    let normal_map = builder.register_texture(16, 16, super::builders::wavy_normal_map_pixels(16));
+    let normal_map = builder.register_normal_map(16, 16, rung_normal_map_pixels());
     insert_normal_map(world, entity, normal_map);
     // 50° elevation, 1.5 m away, at azimuth 0°, 120° or 240°.
     let azimuth = view as f32 * std::f32::consts::TAU / 3.0;
@@ -1063,7 +1074,7 @@ fn setup_normal_plane_rung(
         elevation.cos() * azimuth.sin(),
     );
     spawn_reference_emitter(world, dir * distance * M, 2.0, "nm_emitter");
-    (Vec3::new(0.0, 1.2 * M, 1.1 * M), Vec3::ZERO)
+    (NORMAL_PLANE_CAMERA_M * M, Vec3::ZERO)
 }
 
 fn setup_materials_specular_rung(
@@ -1196,6 +1207,33 @@ pub(crate) fn setup_reference_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RLT-REF-014's recorded difference: Mitsuba's nested `diffuse` is 0 where
+    /// the view is behind the perturbed normal and the engine is not, so no
+    /// point of the validation plane may be such a place.
+    #[test]
+    fn no_normal_on_the_validation_plane_turns_past_its_camera() {
+        use super::super::mitsuba_export::{sample_engine, CornellTextureSource};
+        let tex = CornellTextureSource { width: 16, height: 16, rgba: rung_normal_map_pixels(), srgb: false };
+        const GRID: u32 = 256;
+        // The slab sits 1 cm up and is 1 cm thick.
+        const TOP_M: f32 = 0.015;
+        let mut lowest = f32::MAX;
+        for j in 0..=GRID {
+            for i in 0..=GRID {
+                let (u, v) = (i as f32 / GRID as f32, j as f32 / GRID as f32);
+                let x = sample_engine(&tex, u, v, 0) * 2.0 - 1.0;
+                let y = sample_engine(&tex, u, v, 1) * 2.0 - 1.0;
+                let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+                // The top face: u runs along +X, v along -Z, the normal is +Y.
+                let normal = Vec3::new(x, z, -y).normalize();
+                let side = 2.0 * NORMAL_PLANE_HALF_M;
+                let point = Vec3::new(u * side - NORMAL_PLANE_HALF_M, TOP_M, NORMAL_PLANE_HALF_M - v * side);
+                lowest = lowest.min(normal.dot((NORMAL_PLANE_CAMERA_M - point).normalize()));
+            }
+        }
+        assert!(lowest > 0.0, "a normal faces away from the camera: N.V = {lowest}");
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
