@@ -33,7 +33,13 @@ fn junk(index: &mut EsmIndex, form: u32, components: &[(u32, u32)]) {
 
 /// A stove whose one recipe costs `steel` steel and `rubber` rubber (components, paid in their scrap items).
 fn kitchen(steel: u32, rubber: u32) -> (World, EntityId, Station) {
+    bench_of(steel, rubber, "WorkbenchCooking")
+}
+
+/// [`kitchen`] with the bench keyword named `keyword`.
+fn bench_of(steel: u32, rubber: u32, keyword: &str) -> (World, EntityId, Station) {
     let mut index = EsmIndex { game: GameKind::Fallout4, ..Default::default() };
+    index.keywords.insert(COOK_KW, byroredux_plugin::esm::records::KywdRecord { form_id: COOK_KW, editor_id: keyword.into(), attraction_rule: 0 });
     index.recipes.insert(
         RECIPE,
         CobjRecord {
@@ -170,4 +176,18 @@ fn the_catalog_lists_junk_by_what_it_yields() {
     assert_eq!(book.junk.get(&WRENCH), Some(&vec![(STEEL_SCRAP, 3), (RUBBER_SCRAP, 1)]));
     assert_eq!(book.junk.get(&CLOCK), Some(&vec![(STEEL_SCRAP, 1)]));
     assert!(!book.junk.contains_key(&TOY));
+}
+
+/// The tracked stat follows the bench keyword's name (corpus §6, #7761): the cooking stove raises `Food Cooked`, the
+/// chemistry lab `Chems Crafted`, and any other bench none.
+#[test]
+fn an_item_exchange_raises_the_stat_its_bench_keyword_names() {
+    for (keyword, cooked, chems) in [("WorkbenchCooking", 1, 0), ("WorkbenchChemlab", 0, 1), ("GeneralWorkBench", 0, 0)] {
+        let (mut world, player, station) = bench_of(1, 0, keyword);
+        give(&mut world, player, STEEL_SCRAP, 1);
+        make(&world, station).unwrap();
+        let stat = |name| byroredux_scripting::obscript_more::misc_stat(&world, name);
+        assert_eq!((stat("Food Cooked"), stat("Chems Crafted")), (cooked, chems), "{keyword}");
+        assert_eq!(stat("Items Crafted"), 0, "{keyword}: the New Vegas stat is not raised");
+    }
 }

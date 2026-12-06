@@ -238,6 +238,21 @@ fn is_not_an_exchange_result(record_type: &[u8; 4]) -> bool {
     record_type == b"OMOD" || PLACEABLE.contains(&record_type)
 }
 
+/// The tracked stat a Fallout 4 item exchange raises, by the bench keyword its recipe names: the chemistry lab's
+/// `WorkbenchChemlab` is `Chems Crafted`, the cooking stove's `WorkbenchCooking` is `Food Cooked`. The two benches
+/// are the same bench type and a recipe's output does not tell them apart (14 of the 35 items the lab makes carry the
+/// `Food Item` flag), so the keyword's name is the discriminator (corpus §6, #7761). Any other bench raises none.
+fn item_stat(index: &EsmIndex, bench_keyword: u32) -> Option<&'static str> {
+    if index.game != GameKind::Fallout4 {
+        return None;
+    }
+    match index.keywords.get(&bench_keyword)?.editor_id.as_str() {
+        "WorkbenchChemlab" => Some("Chems Crafted"),
+        "WorkbenchCooking" => Some("Food Cooked"),
+        _ => None,
+    }
+}
+
 /// Whether `form` is an object modification a Fallout 4 recipe can make: Fallout 4's `OMOD`s are the modifications
 /// (Starfield and Fallout 76 author another recipe dialect, a later phase).
 fn is_modification(index: &EsmIndex, form: u32) -> bool {
@@ -375,7 +390,7 @@ impl CraftingBook {
                 conditions: cobj.conditions.clone(),
                 gate: None,
                 name: None,
-                stat: None,
+                stat: item_stat(index, cobj.workbench_form),
                 unusable: None,
                 runs_on_add: true,
                 schematic: None,
