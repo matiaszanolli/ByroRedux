@@ -1756,7 +1756,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Door Runtime Phase 0 (#7058) re-measure: +1 file / +141 LOC — `door_motion_census.rs`, the in-cell door motion
         // census of PRD door-runtime DRT-REC-003; it needs the plugin, bsa and nif crates together, which only the binary has.
         // Door Runtime Phase 1 (#7059) re-measure: +14 LOC for the locked-door rows in the existing census.
-        ("byroredux", 5, 854),
+        // Hair shading Phase 0 (#7774) re-measure: +1 file / +427 LOC — `hair_signal_census.rs`, the
+        // census PRD hair-shading names as acceptance A2; it needs the nif, bsa, bgsm and plugin
+        // crates together, which only the binary has.
+        ("byroredux", 6, 1281),
         // #6818 — near_mirror_gloss_census measures the archive bindings behind the BGSM fallback.
         ("bgsm", 1, 118),
         // #5912 — +1: `fuz_census.rs`, the grounding probe for the .fuz
