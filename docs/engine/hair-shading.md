@@ -8,8 +8,8 @@ game that are hair (Q11, amended 2026-12-06), and all five games are labelled,
 64 of the 100-rank dealing. The derivation prototype, the vertex-colour check,
 Starfield's signal (S10) and the FaceGen link (HAIR-CLS-013) are measured below.
 The A6, A7 and A8 baselines and the budgets, tolerances, core-threshold rule and
-distance threshold are set below. The edge method, the shadow rule, the fibre model
-and the derived inputs are not designed.
+distance threshold are set below, and the shadow walk's depth in hair is measured (HAIR-SHD-004). The edge
+method, the shadow rule, the fibre model and the derived inputs are not designed.
 
 ## Signal census (2026-12-05)
 
@@ -566,4 +566,63 @@ env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-base
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py pan <game>
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py cost <game> [--control <old binary>]
 python3 scripts/hair-baseline.py report <game>      # the tolerance and pan tables above
+```
+
+## Shadow-walk depth in hair (HAIR-SHD-004, 2026-12-06)
+
+The question the PRD left as **Phase 0: verify**: do shadow rays through hair come near `MAX_ALPHA_SKIP_LAYERS` (8),
+so that the shared budget needs a hair-specific value? The walk in `traceShadowTransmittanceDetailed` spends one
+layer on every alpha-sensitive hit, whether the texel is covered or a cutout hole, so the number to compare with 8 is
+all of those hits on the way to the light.
+
+**Method.** `scripts/hair-layer-depth.py`, with a throwaway probe in the `shadow_visibility` debug view
+(`docs/data/hair-baseline/hair-layer-depth-probe.patch`; applied to a scratch worktree, not committed to the shader).
+Each fragment of a painted hair material casts two rays, with no layer cap (40 steps):
+
+- **Light ray**: toward the light ReSTIR selected for that pixel that frame, to the light or 5 m, whichever is nearer.
+  It records the covered hair hits and every alpha-sensitive hit.
+- **Hemisphere ray**: one cosine-weighted ray of 0.25 m about the surface normal, turned toward the camera, which
+  needs no light and shows how deep the hair itself is.
+
+The same poses and frozen world as the baselines above, 48 captures per view (the ray and the selected light change
+every frame), each pixel read back and decoded; pixels whose decoded counts are not whole numbers are dropped. The
+hair set here is every pixel of a painted hair material, so it is larger than the baselines' diff mask (which drops
+faint fringe): New Vegas 6,771, 25,866 and 24,145 pixels; Skyrim SE 21,469, 46,621 and 32,985. Where ReSTIR
+selects no light the light ray is not cast: under 0.2 % of samples in New Vegas and the Skyrim front view, 22 % in
+the Skyrim back view and 29 % in its profile view; those samples are in the hemisphere column only.
+
+| Game, view | Light-ray samples | Share of light rays that hit hair | Walk length: mean / p99 / max | Rays at 8 or more | Covered hair cards: p99 / max |
+|---|---|---|---|---|---|
+| FNV front | 325,008 | 4.8 % | 0.08 / 2 / 7 | 0 | 2 / 7 |
+| FNV profile | 1,241,472 | 13.4 % | 0.25 / 3 / 9 | 48 | 3 / 7 |
+| FNV back | 1,158,864 | 17.1 % | 0.27 / 2 / 7 | 0 | 2 / 6 |
+| Skyrim SE front | 1,029,285 | 6.3 % | 0.16 / 2 / 5 | 0 | 2 / 5 |
+| Skyrim SE profile | 1,592,498 | 31.2 % | 0.51 / 4 / 7 | 0 | 3 / 7 |
+| Skyrim SE back | 1,230,823 | 17.9 % | 0.31 / 3 / 8 | 48 | 3 / 7 |
+
+The hemisphere ray is shallower still: its p99 is at most 1 and its largest value 4.
+
+**Reading.**
+
+- On Wave 1 the shared budget of 8 is enough. Across 6.6 million light-ray samples the walk reached 8 on 96, and
+  those 96 are one pixel in each of two views, reaching 8 in all 48 captures: the FNV profile and the Skyrim back
+  view. Over the rays that hit hair that is 0.03 % and 0.02 % in those two views and zero in the other four. The
+  walk exhaustion metric (§8) therefore starts at about zero; its value is that it will move if a later change
+  deepens the walk.
+- The deepest stack of covered cards seen is 7, one short of the budget. HAIR-SHD-003 asks for the product
+  `Π(1 − αᵢ)` up to the budget, and the data does not show a head of hair thicker than that in these two scenes.
+- No hair-specific value is needed for FNV or Skyrim SE. The choice HAIR-SHD-004 asks of the design (the
+  transmittance accumulated so far when the walk is exhausted) stays a design decision with a rare trigger.
+
+**Limits.** One actor and one cell per game, three camera yaws, and the lights that cell has. A back-lit head in a
+sunlit exterior, long styles (Wave 2 and 3 games), and hair under a hat or hood are not measured. The probe's hair
+test is the painted emissive, so a hit on an unpainted alpha card (a beard, a hat) counts as a layer but not as a
+covered hair card. The probe walks every instance, where production masks the walk to the opaque layers
+(`VISIBILITY_MASK_ALL_OPAQUE`), so an instance outside that mask would add a layer in the probe and not in production;
+that can only make these numbers higher.
+
+```bash
+git apply docs/data/hair-baseline/hair-layer-depth-probe.patch      # in a scratch worktree; rebuild both triangle SPIR-V files
+env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-layer-depth.py capture <fnv|skyrim_se> --binary <probe engine>
+python3 scripts/hair-layer-depth.py report fnv skyrim_se            # reads docs/data/hair-baseline/<game>/layer-depth.json
 ```

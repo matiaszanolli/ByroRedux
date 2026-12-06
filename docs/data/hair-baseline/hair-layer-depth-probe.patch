@@ -1,0 +1,71 @@
+diff --git a/crates/renderer/shaders/triangle.frag b/crates/renderer/shaders/triangle.frag
+index def8e3c4a..bec72eaf8 100644
+--- a/crates/renderer/shaders/triangle.frag
++++ b/crates/renderer/shaders/triangle.frag
+@@ -5318,6 +5318,66 @@ void main() {
+     }
+ 
+     if (viewShadowVisibility) {
++        // PHASE0-INSTRUMENT (HAIR-SHD-004, throwaway, never committed): count hair cards crossed.
++        bool p0Hair = max(max(mat.emissiveR, mat.emissiveG), mat.emissiveB) * max(mat.emissiveMult, 1.0) > 1.0;
++        vec3 p0Out = vec3(0.0);
++        if (p0Hair) {
++            vec3 p0N = normalize(fragNormalEffective);
++            vec3 p0V = normalize(cameraPos.xyz - fragWorldPos);
++            if (dot(p0N, p0V) < 0.0) p0N = -p0N;
++            float p0F = cameraPos.w;
++            vec2 p0u = vec2(interleavedGradientNoise(gl_FragCoord.xy, p0F + 11.0),
++                            interleavedGradientNoise(gl_FragCoord.xy + vec2(31.7, 17.3), p0F + 97.0));
++            float p0r = sqrt(p0u.x); float p0phi = 6.2831853 * p0u.y;
++            vec3 p0T, p0B; buildOrthoBasis(p0N, p0T, p0B);
++            vec3 p0Dh = normalize(p0T * (p0r * cos(p0phi)) + p0B * (p0r * sin(p0phi)) + p0N * sqrt(max(1.0 - p0u.x, 0.0)));
++            vec3 p0Ld = p0Dh; float p0Lmax = 0.0;
++            if (selectedLightDebug < lightCount) {
++                vec3 lp = lights[selectedLightDebug].position_radius.xyz;
++                float lt = lights[selectedLightDebug].color_type.w;
++                p0Ld = (lt < 1.5) ? normalize(lp - fragWorldPos) : normalize(lights[selectedLightDebug].direction_angle.xyz);
++                p0Lmax = (lt < 1.5) ? length(lp - fragWorldPos) : 5.0;
++            }
++            for (int pass = 0; pass < 2; ++pass) {
++                vec3 d = pass == 0 ? p0Dh : p0Ld;
++                float maxD = pass == 0 ? 0.25 : min(p0Lmax, 5.0);
++                if (pass == 1 && p0Lmax <= 0.0) break;
++                vec3 o = offsetRayOriginForDirection(fragWorldPos, geometricNormal, d);
++                float rem = maxD; int cnt = 0; int steps = 0;
++                for (int k = 0; k < 40; ++k) {
++                    rayQueryEXT rq;
++                    rayQueryInitializeEXT(rq, topLevelAS, gl_RayFlagsOpaqueEXT, 0xFFu, o, 0.0, d, rem);
++                    while (rayQueryProceedEXT(rq)) {}
++                    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) break;
++                    int hi = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
++                    int hp = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
++                    vec2 hb = rayQueryGetIntersectionBarycentricsEXT(rq, true);
++                    float ht = rayQueryGetIntersectionTEXT(rq, true);
++                    GpuInstance hInst = instances[hi];
++                    GpuMaterial hMat = materials[hInst.materialId];
++                    bool hHair = max(max(hMat.emissiveR, hMat.emissiveG), hMat.emissiveB) * max(hMat.emissiveMult, 1.0) > 1.0;
++                    bool alphaS = hMat.alphaThreshold > 0.0 || (hInst.flags & INSTANCE_FLAG_ALPHA_BLEND) != 0u;
++                    if (!alphaS) break;
++                    steps++;
++                    if (hHair) {
++                        vec2 huv = resolveRayHitUV(uint(hi), uint(hp), hb, d, hMat);
++                        vec4 hbase;
++                        if (rayHitHasCoverage(uint(hi), uint(hp), hb, hInst, hMat, huv, hbase)) cnt++;
++                    }
++                    vec3 hpnt = o + d * ht;
++                    vec3 nxt = offsetRayOrigin(hpnt, d);
++                    rem -= length(nxt - o); o = nxt;
++                    if (rem <= 0.0) break;
++                }
++                if (pass == 0) p0Out.b = float(16 + min(steps, 31)) * 4.0 / 255.0;
++                else { p0Out.r = float(min(cnt, 31)) * 8.0 / 255.0; p0Out.g = float(min(steps, 31)) * 8.0 / 255.0; }
++            }
++            if (p0Lmax <= 0.0) p0Out.r = 1.0;
++        }
++        outColor = vec4(p0Out, 1.0);
++        outRawIndirect = vec4(0.0);
++        outAlbedo = vec4(1.0);
++    } else if (false) {
+         // Raw selected-sample visibility. Keep "no candidate/no ray" magenta
+         // so it cannot alias an opaque hit (black). Glass transmittance is
+         // collapsed to Rec.709 luminance for a one-channel transport answer.
