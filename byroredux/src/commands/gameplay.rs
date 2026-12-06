@@ -452,16 +452,45 @@ impl ConsoleCommand for MagicEffectsCommand {
 /// `inventory.status` — expose the live player loadout used by combat.
 pub(crate) struct InventoryStatusCommand;
 
+/// One line per held row of `form_id`: its count, and its condition when the copy carries one.
+fn held_copy_lines(world: &World, player: EntityId, form_id: u32) -> Vec<String> {
+    use byroredux_core::ecs::resources::ItemInstancePool;
+    let rows: Vec<_> = world.get::<Inventory>(player).map_or_else(Vec::new, |inventory| {
+        inventory
+            .items
+            .iter()
+            .filter(|stack| stack.base_form_id == form_id && stack.count > 0)
+            .map(|stack| (stack.count, stack.instance))
+            .collect()
+    });
+    let pool = world.try_resource::<ItemInstancePool>();
+    rows.into_iter()
+        .map(|(count, instance)| {
+            let condition = instance
+                .and_then(|instance| pool.as_ref()?.get(instance)?.condition)
+                .map_or_else(|| "none".to_owned(), |condition| format!("{condition:.3}"));
+            format!("  copy form={form_id:08X} count={count} condition={condition}")
+        })
+        .collect()
+}
+
 impl ConsoleCommand for InventoryStatusCommand {
     fn name(&self) -> &str {
         "inventory.status"
     }
 
     fn description(&self) -> &str {
-        "Show the player's inventory, occupied equipment slots, and combat weapon"
+        "Show the player's inventory, equipment slots and combat weapon; with a form id, each held copy of it"
     }
 
-    fn execute(&self, world: &World, _args: &str) -> CommandOutput {
+    fn execute(&self, world: &World, args: &str) -> CommandOutput {
+        let held = match args.trim() {
+            "" => None,
+            text => match parse_console_form_id(text) {
+                Some(form_id) => Some(form_id),
+                None => return CommandOutput::error("usage: inventory.status [form_id_hex]"),
+            },
+        };
         let Some(player) = crate::systems::PlayerEntity::get(world)
         else {
             return CommandOutput::lines(vec![
@@ -497,6 +526,9 @@ impl ConsoleCommand for InventoryStatusCommand {
         lines.push(format!(
             "  player={player} stack_rows={stack_rows} item_count={item_count} occupied_slots={occupied_slots}"
         ));
+        if let Some(form_id) = held {
+            lines.extend(held_copy_lines(world, player, form_id));
+        }
         match weapon {
             Some(weapon) => lines.push(format!(
                 "  equipped_weapon=0x{:08X} inventory_index={} damage={damage:.1} source=weapon reach_bu={reach:.1} cooldown_s={cooldown:.2}",

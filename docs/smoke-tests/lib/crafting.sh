@@ -82,6 +82,7 @@ crafting_boot() {
     cargo build --release --offline --quiet -p byroredux -p byro-dbg || crafting_fail "release build failed"
     env BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \
         BYROREDUX_SETTINGS_PATH="$LOG_DIR/settings.toml" \
+        BYROREDUX_SAVE_DIR="$LOG_DIR/saves" \
         RUST_LOG="${CRAFT_RUST_LOG:-warn}" \
         "${SMOKE_HEADLESS[@]}" target/release/byroredux "$@" \
         --player --bench-frames 30 --bench-hold \

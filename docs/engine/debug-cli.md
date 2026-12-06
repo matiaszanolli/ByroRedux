@@ -475,6 +475,7 @@ player.motion.trace pose [<idle|right|left|forward|backward> <frames>] → captu
 player.view [first|third]   → show or switch the player camera view (V key)
 player.body                 → report the assembled player body (root, meshes, view, equipment parts)
 inventory.status            → report the player's live inventory/equipment state
+inventory.status <form_id>  → also each held row of that form, with its count and condition
 craft benches              → list every loaded crafting bench (reference, base, position, `disabled` when its enable state rules it out, #6539) and the player position; answers even when no bench is usable (#7035)
 lock.status                 → locked references with their level and how the player could bypass each (pick / hack / none), M43
 lock.open <entity>          → open a locked reference the way activating it does (key, pick or hack); raises LOCK / HACK
