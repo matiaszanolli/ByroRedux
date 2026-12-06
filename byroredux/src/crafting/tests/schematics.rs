@@ -99,7 +99,7 @@ fn stock(world: &World, player: EntityId) -> [u32; 3] {
 }
 
 /// The player presses the workbench box's `button`, and the script's `GameMode` runs.
-fn press(world: &World, button: i32) {
+pub(super) fn press(world: &World, button: i32) {
     byroredux_scripting::messages::record_button(world, button as usize);
     byroredux_scripting::obscript_objects::obscript_object_system(world, 0.016);
 }

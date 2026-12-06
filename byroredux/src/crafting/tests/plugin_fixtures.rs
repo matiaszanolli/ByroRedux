@@ -8,6 +8,7 @@ use crate::cell_loader::load_order::{build_record, build_tes4_for_game, parse_re
 use std::path::{Path, PathBuf};
 
 mod saved;
+mod schematic_mod;
 
 /// TES4 record flag: a light plugin.
 const LIGHT: u32 = 0x200;

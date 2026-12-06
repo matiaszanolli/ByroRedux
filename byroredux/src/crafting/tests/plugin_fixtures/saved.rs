@@ -9,7 +9,7 @@ use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_scripting::obscript_state::PipBoyNotes;
 
 /// A session over `paths` as a boot leaves it for crafting, saving under `dir`, with an empty-handed player.
-fn session(paths: &[&Path], dir: &Path) -> (World, EsmIndex, EntityId) {
+pub(super) fn session(paths: &[&Path], dir: &Path) -> (World, EsmIndex, EntityId) {
     let paths: Vec<&str> = paths.iter().map(|path| path.to_str().unwrap()).collect();
     let (mut world, index) = plugin_session(&paths, dir);
     install_crafting_stores(&mut world, &index);
@@ -27,7 +27,7 @@ fn session(paths: &[&Path], dir: &Path) -> (World, EsmIndex, EntityId) {
     (world, index, player)
 }
 
-fn save(world: &World) {
+pub(super) fn save(world: &World) {
     use byroredux_core::console::ConsoleCommand;
     let saved = crate::save_io::SaveCommand.execute(world, "0");
     assert!(!crate::save_io::command_output_is_failure(&saved), "{:?}", saved.lines);
