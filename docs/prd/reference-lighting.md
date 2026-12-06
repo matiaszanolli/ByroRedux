@@ -1,6 +1,6 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 63. The change history is in
+**Status**: ACTIVE (2026-12-06). Revision 64. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -2016,3 +2016,4 @@ Each needs the project owner. The recommendation is the first option.
 | 61 | 2026-12-06 | V14 closed (#7784): the [census](../audits/MLIGHT_v14_mask_census_2026-12-06.tsv) for FNV, FO3, Oblivion and Skyrim SE, from `env_mask_census` extended with `--textures` (a normal map's alpha decoded at mip 0, bucketed by mean). Scope paragraph of §7.1 states why Oblivion and Skyrim SE stay out. No requirement changes; the 1,532 high-mean shapes in `other` are a Phase 4b entry check | claude: revise |
 | 62 | 2026-12-06 | V15 closed (#7785) from the registry, streaming and unload code: a derived map holds as an ordinary texture and shares through the DDS queue, with the engine's missing alpha decoder and the streaming-floor source named as Phase 4b work. Finding: two derived maps at the source's edge cost 2× the source's bytes, so RLT-IBL-015's cap needs the owner's choice before the change declaration. No requirement changes yet | claude: revise |
 | 63 | 2026-12-06 | Owner decision (2026-12-06): derived specular-mask maps are BC4, built with the engine's own encoder (Q12, decided). V15 corrected: the engine has a CPU alpha decoder (`menuxml::tex`), and a BSA floor reads whole, so FO3 and FNV see mip 0. RLT-IBL-015 now names the format, the encoder, the key, the byte equality and a 0.01 error bound, each with its test. Not yet approved as a revision. No code, shader, threshold or frozen floor changes | claude: revise |
+| 64 | 2026-12-06 | Owner approved revision 63: Q12 (derived specular-mask maps are BC4, built with the engine's own encoder), the corrected V15 row and RLT-IBL-015's format, key, byte-equality and error-bound requirements | owner: approved |
