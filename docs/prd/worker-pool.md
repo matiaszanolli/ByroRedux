@@ -1,6 +1,8 @@
 # Engine Worker Pool — Product Requirements
 
-**Status**: APPROVED (2026-12-06). Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
+**Status**: ACTIVE (2026-12-06). Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
+
+**Tracking**: #7789 (parent). Phases: #7790 (0); Phases 1 to 4 are filed as each predecessor closes. Verify items: the Phase 0 oversubscription figure is in #7790.
 
 **Scope**: One engine-owned pool for the background CPU work the engine does for itself (parsing, decoding, deriving, growing, indexing), with a priority class on every job, a thread and byte allocation per class, a single place where finished work is applied on the thread that owns the target state, and telemetry that shows what ran and what waited. Outside it: the ECS scheduler's own parallelism, GPU queues, and the threads that own a device or a socket (§4.2).
 
@@ -264,3 +266,4 @@ Definitions and granularity only; the published numbers will live in a new Worke
 | 2 | 2026-12-06 | Q1 to Q7 decided as recommended by the owner; the worker cap (at most half the available parallelism) is written into WKP-POOL-002 and -004 and the class set is marked decided in §3. Not approved | — |
 | 3 | 2026-12-06 | Review round 1 folded in: row 7 at HEAD (the worker is committed, `85dfbb11b`), WKP-DEL-003 citation, rows 4 and 8 and the panic and cancel claims settled at HEAD, one class per job (PRIO-001, -003), Phase 0 and Phase 4 rewritten with dependencies, the scenario 8 noise rule, scenarios 9 to 13, WKP-DEL-006 split from DEL-001, the worker-pool design and the ROADMAP block named, vocabulary (cell-stream worker, apply budget). Not approved | claude: revise |
 | 4 | 2026-12-06 | Status APPROVED: the owner approved revision 3 unchanged; no content change | owner: approved |
+| 5 | 2026-12-06 | Status ACTIVE: tracking issue #7789 and Phase 0 issue #7790 filed; no requirement changed | — |
