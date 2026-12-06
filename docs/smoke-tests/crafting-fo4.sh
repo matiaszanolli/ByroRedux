@@ -15,9 +15,10 @@
 #      `co_mod_armor_Leather_Lining_Torso_Lighter` (00194436, no perk) spends 4 cork, 3 adhesive,
 #      3 rubber, 4 fiberglass.
 #   Components are given as their loose scrap items (CMPO "Scrap Item": c_Steel_scrap 000731A4 and kin).
-#   4. Save and load: both installed modifications (`inv.mods`) survive the reload unchanged.
-# The ledger steps (#7664: workbench-first sources, junk breakdown and surplus) join this gate when the owner
-# supplies the trace or approves the interim rule; the gate stays unarmed until Phase 3 lands.
+#   4. Ledger (interim rule §6.1, #7664): a second 10mm takes the same receiver one steel short; a Tin Can is
+#      broken down for it and the surplus steel returns loose.
+#   5. Save and load: the installed modifications (`inv.mods`) survive the reload unchanged.
+# The gate stays unarmed until Phase 3 lands.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
@@ -61,7 +62,15 @@ CRAFT_DONE=Installed crafting_make_expect 00194436 "the leather lining" 000AEC60
 crafting_cmd "inv.mods" "$LOG_DIR/mods-armor.log" || crafting_fail "inv.mods unavailable"
 crafting_expect "$LOG_DIR/mods-armor.log" "0007B9C6 x1 mods" "the leather chest piece does not carry the installed lining"
 
-# 4. A save and a load keep each copy's installed modification.
+# 4. The ledger (CRFT-TXN-005, interim rule §6.1): a second plain 10mm takes the same receiver with one steel
+# short; a Tin Can (two steel when broken down, 0001F90A) covers it, and the steel it gives beyond the need
+# returns loose: five steel are paid, one comes back (net -4), the can is gone.
+crafting_goto_bench 001AB76D
+give 00004822 1; give 0001F90A 1
+give 000731A4 5; give 00069081 4; give 001BF732 3; give 001BF72E 3; give 0006907E 4
+CRAFT_DONE=Installed crafting_make_expect 0014FC8F "the second 10mm's receiver" 000731A4:-4 0001F90A:-1 00069081:-4 001BF732:-3 001BF72E:-3 0006907E:-4
+
+# 5. A save and a load keep each copy's installed modification.
 crafting_cmd "inv.mods" "$LOG_DIR/mods-before.log" || crafting_fail "inv.mods unavailable"
 crafting_cmd "save 1" "$LOG_DIR/save.log" || crafting_fail "save unavailable"
 crafting_expect "$LOG_DIR/save.log" "saved slot 1" "the save failed"
@@ -77,4 +86,5 @@ diff <(grep "mods \[" "$LOG_DIR/mods-before.log") <(grep "mods \[" "$LOG_DIR/mod
     || crafting_fail "the installed modifications changed across the save and load"
 
 crafting_pass "the stove made its authored count, the selected 10mm and leather chest piece took their" \
-    "modifications for the exact component cost, and a save and load kept them."
+    "modifications for the exact component cost, a junk shortfall was broken down with its surplus" \
+    "returned, and a save and load kept them."

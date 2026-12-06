@@ -21,6 +21,7 @@
 //! primitives are the unannounced halves: item events go out only once the craft has committed, so a
 //! rolled-back one reaches no script (CRFT-TXN-010).
 
+use super::sourcing::{self, JunkTable};
 use super::*;
 use byroredux_core::ecs::components::{InventoryIndex, ItemInstanceId, ItemStack};
 use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
@@ -46,6 +47,10 @@ pub(crate) struct Plan {
     pub(crate) player: EntityId,
     /// The materials spent: demand aggregated per item, ascending by form.
     pub(crate) spend: Vec<(u32, u32)>,
+    /// The junk items broken down to meet a component shortfall (whole items, ascending by form), and the
+    /// components they return loose (CRFT-TXN-005, §6.1).
+    pub(crate) breakdown: Vec<(u32, u32)>,
+    pub(crate) returns: Vec<(u32, u32)>,
     /// The items the craft yields, aggregated per item and ascending by form; an improvement yields none.
     pub(crate) outputs: Vec<(u32, u32)>,
     /// The notes the craft gives the player, who holds a note or does not (CRFT-TXN-011).
@@ -175,7 +180,7 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         return Err("you cannot craft now".to_owned());
     }
     let player = PlayerEntity::get(world).ok_or("no player")?;
-    let (recipe, selectors, workbench, enchanted, notes, skill_names, copies) = {
+    let (recipe, selectors, workbench, enchanted, notes, skill_names, junk, copies) = {
         let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
         let recipe = book.branch(recipe_form, branch).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
         let selectors = book.selectors(world, station);
@@ -183,10 +188,10 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         let enchanted = book.enchanted_items.contains(&recipe.output);
         let notes: Vec<u32> = recipe.outputs().map(|(item, _)| item).filter(|item| book.notes.contains(item)).collect();
         let copies = book.is_modification(&recipe).then(|| copies_for(world, &book, player, &recipe, workbench, target));
-        (recipe, selectors, workbench, enchanted, notes, book.skill_names.clone(), copies)
+        (recipe, selectors, workbench, enchanted, notes, book.skill_names.clone(), book.junk.clone(), copies)
     };
     if let Some(copies) = copies {
-        return plan_modification(world, player, &recipe, station, workbench, copies?);
+        return plan_modification(world, player, &recipe, station, workbench, copies?, &junk);
     }
     let Workbench { improves: improving, skill, .. } = workbench;
     if !selectors.contains(&recipe.station) {
@@ -204,7 +209,9 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         }
         Offer::Unknown(reason) => return Err(reason),
     }
-    let Effects { spend, outputs, improve, health } = executable(world, player, &recipe, improving, enchanted, &notes, &skill_names)?;
+    let lookups = Lookups { notes: &notes, skill_names: &skill_names, junk: &junk };
+    let Effects { sourced: Sourced { spend, breakdown, returns }, outputs, improve, health } =
+        executable(world, player, &recipe, improving, enchanted, &lookups)?;
     let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
     Ok(Plan {
         recipe: recipe_form,
@@ -213,6 +220,8 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, t
         station,
         player,
         spend,
+        breakdown,
+        returns,
         outputs,
         notes: if improving { Vec::new() } else { notes },
         runs_on_add: recipe.runs_on_add,
@@ -275,14 +284,12 @@ pub(super) fn plan_modification(
     station: Station,
     workbench: Workbench,
     (candidate, unknown): (modify::Candidate, Option<String>),
+    junk: &JunkTable,
 ) -> Result<Plan, String> {
     if let Some(reason) = unknown {
         return Err(reason);
     }
-    let spend = demand(world, recipe)?;
-    if let Some(&(item, need)) = spend.iter().find(|&&(item, need)| held(world, player, item) < need) {
-        return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(world, player, item)));
-    }
+    let Sourced { spend, breakdown, returns } = sourcing::source(world, player, &demand(world, recipe)?, junk)?;
     if world.try_resource::<ItemInstancePool>().is_none() {
         return Err("no item instance pool".to_owned());
     }
@@ -297,6 +304,8 @@ pub(super) fn plan_modification(
         station,
         player,
         spend,
+        breakdown,
+        returns,
         outputs,
         notes: Vec::new(),
         runs_on_add: true,
@@ -330,26 +339,35 @@ fn demand(world: &World, recipe: &Recipe) -> Result<Vec<(u32, u32)>, String> {
 
 /// What an executable recipe would move.
 pub(super) struct Effects {
-    /// The demand aggregated per item, ascending by form.
-    spend: Vec<(u32, u32)>,
+    /// The materials: loose spend, the junk broken down for a shortfall, and what it returns.
+    sourced: Sourced,
     /// The yield aggregated per item, ascending by form; empty for an improvement.
     outputs: Vec<(u32, u32)>,
     pub(super) improve: Option<ImprovePlan>,
     health: Option<f32>,
 }
 
+/// What a recipe's check reads besides the world: the note outputs (a superset is fine), the skill names for a
+/// blocking reason, and the junk a shortfall can be met from.
+pub(super) struct Lookups<'a> {
+    pub(super) notes: &'a [u32],
+    pub(super) skill_names: &'a HashMap<u32, String>,
+    pub(super) junk: &'a JunkTable,
+}
+
+pub(super) use sourcing::Sourced;
+
 /// Whether a visible, readable recipe can run for `player` now, and what it would move (CRFT-TXN-004). `Err` is
 /// the blocking reason: the transaction refuses with it and the menu shows it (CRFT-UI-001, CRFT-UI-007).
-/// `notes` holds the recipe's outputs that are notes (a superset is fine).
 pub(super) fn executable(
     world: &World,
     player: EntityId,
     recipe: &Recipe,
     improving: bool,
     enchanted: bool,
-    notes: &[u32],
-    skill_names: &HashMap<u32, String>,
+    lookups: &Lookups,
 ) -> Result<Effects, String> {
+    let Lookups { notes, skill_names, junk } = *lookups;
     if let Some(reason) = recipe.unusable {
         return Err(reason.to_owned());
     }
@@ -358,16 +376,13 @@ pub(super) fn executable(
     }
     skill_met(world, player, recipe.gate, skill_names)?;
     let health = super::schematics::health(world, player, recipe)?;
-    let spend = demand(world, recipe)?;
-    if let Some(&(item, need)) = spend.iter().find(|&&(item, need)| held(world, player, item) < need) {
-        return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(world, player, item)));
-    }
+    let sourced = sourcing::source(world, player, &demand(world, recipe)?, junk)?;
     if improving {
         if world.try_resource::<ItemInstancePool>().is_none() {
             return Err("no item instance pool".to_owned());
         }
         let improve = improve_plan(world, player, recipe.output, enchanted).ok_or("nothing to improve at your Smithing level")?;
-        return Ok(Effects { spend, outputs: Vec::new(), improve: Some(improve), health });
+        return Ok(Effects { sourced, outputs: Vec::new(), improve: Some(improve), health });
     }
     // Every output joins the player's count: each must be a real quantity and must fit.
     let mut gain: BTreeMap<u32, u32> = BTreeMap::new();
@@ -384,7 +399,7 @@ pub(super) fn executable(
     if gain.iter().any(|(&item, &count)| held(world, player, item).checked_add(count).is_none()) {
         return Err("you cannot carry that many".to_owned());
     }
-    Ok(Effects { spend, outputs: gain.into_iter().collect(), improve: None, health })
+    Ok(Effects { sourced, outputs: gain.into_iter().collect(), improve: None, health })
 }
 
 /// Plan `recipe_form` at `station`, store it as the session's pending preview and return it with its ticket.
@@ -505,7 +520,7 @@ fn restore(world: &World, player: EntityId, snapshot: Inventory, pool: PoolUndo)
 
 /// Verify the stock still covers the plan's demand.
 fn stock_covers(world: &World, plan: &Plan) -> Result<(), String> {
-    match plan.spend.iter().find(|&&(item, need)| held(world, plan.player, item) < need) {
+    match plan.spend.iter().chain(&plan.breakdown).find(|&&(item, need)| held(world, plan.player, item) < need) {
         Some(&(item, _)) => Err(format!("the {} changed while crafting", item_name(world, item))),
         None => Ok(()),
     }
@@ -514,8 +529,8 @@ fn stock_covers(world: &World, plan: &Plan) -> Result<(), String> {
 /// Take the plan's materials; the stock was just verified, so a shortfall is a bug and is reported. The
 /// removals come back unannounced: the caller publishes them once the craft has committed.
 fn spend_materials(world: &World, plan: &Plan) -> Result<Vec<Removal>, String> {
-    let mut removals = Vec::with_capacity(plan.spend.len());
-    for &(item, need) in &plan.spend {
+    let mut removals = Vec::with_capacity(plan.spend.len() + plan.breakdown.len());
+    for &(item, need) in plan.spend.iter().chain(&plan.breakdown) {
         let removal = remove_items_unannounced(world, plan.player, item, need, None);
         if removal.count() != need {
             return Err(format!("only {} of {need} {} could be taken", removal.count(), item_name(world, item)));
@@ -532,7 +547,7 @@ fn publish_transfers(world: &World, plan: &Plan, removals: Vec<Removal>) {
         emit_item_transfers(
             world,
             plan.player,
-            plan.outputs.iter().map(|&(item_form_id, count)| ItemTransfer { item_form_id, count, added: true, stolen: false }),
+            plan.outputs.iter().chain(&plan.returns).map(|&(item_form_id, count)| ItemTransfer { item_form_id, count, added: true, stolen: false }),
         );
     } else {
         note_acquisitions(world, plan.player, plan.outputs.iter().copied());
@@ -738,6 +753,11 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
             Staged { pool: PoolUndo::None, in_place: false, split_left: None }
         }
     };
+    // The components a broken-down junk item gives back join the inventory with the output, or neither does.
+    if !plan.returns.iter().all(|&(item, count)| crate::inventory::add_item_unannounced(world, player, item, count).is_some()) {
+        restore(world, player, snapshot, staged.pool);
+        return Err("the returned components could not be added".to_owned());
+    }
     if let Some(change) = hooks.after_output {
         change(world);
     }
@@ -967,12 +987,18 @@ pub(super) fn cached_snapshot(
 
 /// What the page draws of `plan`: the materials against what is held, and what arrives (CRFT-UI-001).
 fn preview_view(world: &World, plan: &Plan, token: u64) -> byroredux_native_ui::CraftingPreviewView {
-    let consume = plan.spend.iter().map(|&(item, need)| (item_name(world, item), need, held(world, plan.player, item))).collect();
+    let consume = plan
+        .spend
+        .iter()
+        .chain(&plan.breakdown)
+        .map(|&(item, need)| (item_name(world, item), need, held(world, plan.player, item)))
+        .collect();
     let receive = match plan.improve {
         Some(improve) => vec![improvement_label(&item_name(world, plan.item), improve)],
         None => plan
             .outputs
             .iter()
+            .chain(&plan.returns)
             .map(|&(item, count)| counted(&item_name(world, item), count))
             .chain(plan.notes.iter().map(|&note| item_name(world, note)))
             .collect(),

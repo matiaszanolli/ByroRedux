@@ -42,6 +42,7 @@
 pub(crate) mod modify;
 pub(crate) mod report;
 mod schematics;
+pub(crate) mod sourcing;
 mod transaction;
 
 #[cfg(test)]
@@ -167,6 +168,8 @@ pub(crate) struct CraftingBook {
     modifications: Arc<HashMap<u32, Vec<u32>>>,
     /// Fallout 4: the weapons and armor a modification can be installed on, by base form.
     moddable: Arc<HashMap<u32, Moddable>>,
+    /// Fallout 4: the junk items a component shortfall can be met from, and what each yields (CRFT-TXN-005).
+    junk: Arc<sourcing::JunkTable>,
 }
 
 /// What a modification recipe's link to an item reads from the item's base record (corpus §5).
@@ -239,6 +242,29 @@ fn is_not_an_exchange_result(record_type: &[u8; 4]) -> bool {
 /// (Starfield and Fallout 76 author another recipe dialect, a later phase).
 fn is_modification(index: &EsmIndex, form: u32) -> bool {
     index.game == GameKind::Fallout4 && index.object_mods.contains_key(&form)
+}
+
+/// The junk a component shortfall can be met from: each Fallout 4 `MISC` that authors component rows, with what
+/// breaking it down yields as loose items (each component's scrap item). An item with a component that has no
+/// scrap item cannot be broken down whole, so it is left out (§6.1).
+fn junk_table(index: &EsmIndex) -> sourcing::JunkTable {
+    if index.game != GameKind::Fallout4 {
+        return HashMap::new();
+    }
+    index
+        .items
+        .values()
+        .filter(|item| matches!(item.kind, ItemKind::Junk) && !item.common.components.is_empty())
+        .filter_map(|item| {
+            let mut yields: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+            for &(component, count) in &item.common.components {
+                let scrap = index.component_scrap_items.get(&component).copied().filter(|&scrap| scrap != 0)?;
+                let total = yields.entry(scrap).or_insert(0);
+                *total = total.checked_add(count)?;
+            }
+            Some((item.form_id, yields.into_iter().collect()))
+        })
+        .collect()
 }
 
 /// The weapons and armor a modification can be installed on: those that author attach points (`APPR`).
@@ -412,6 +438,7 @@ impl CraftingBook {
             object_mods: Arc::new(if modifications.is_empty() { HashMap::new() } else { index.object_mods.clone() }),
             moddable: Arc::new(if modifications.is_empty() { HashMap::new() } else { moddable_items(index) }),
             modifications: Arc::new(modifications),
+            junk: Arc::new(junk_table(index)),
         }
     }
 
@@ -529,6 +556,9 @@ fn source_digest(index: &EsmIndex) -> u64 {
     }
     for item in index.items.values().filter(|item| !item.common.attach_parent_slots.is_empty()) {
         total = total.wrapping_add(one((item.form_id, &item.common.keywords, &item.common.attach_parent_slots)));
+    }
+    for (item, yields) in junk_table(index) {
+        total = total.wrapping_add(one(("junk", item, yields)));
     }
     for value in index.actor_values.values() {
         total = total.wrapping_add(one((value.form_id, &value.full_name)));
@@ -766,7 +796,8 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
             let enchanted = book.enchanted_items.contains(&recipe.output);
             let notes: Vec<u32> = recipe.outputs().map(|(item, _)| item).filter(|item| book.notes.contains(item)).collect();
             // The transaction's own check, so the menu shows what a confirmation would answer.
-            let blocked = unknown.or_else(|| transaction::executable(world, player, recipe, improving, enchanted, &notes, &book.skill_names).err());
+            let lookups = transaction::Lookups { notes: &notes, skill_names: &book.skill_names, junk: &book.junk };
+            let blocked = unknown.or_else(|| transaction::executable(world, player, recipe, improving, enchanted, &lookups).err());
             let (name, output_count, results) = if improving {
                 let name = item_name(world, recipe.output);
                 let label = match improve_plan(world, player, recipe.output, enchanted) {
@@ -822,7 +853,7 @@ fn modification_views(world: &World, book: &CraftingBook, player: EntityId, stat
             // The first copy that takes it is the default target; no copy that does, or none the conditions let
             // the player see, is no row.
             let copy = transaction::copies_for(world, book, player, recipe, workbench, None).ok()?;
-            let blocked = transaction::plan_modification(world, player, recipe, station, workbench, copy.clone()).err();
+            let blocked = transaction::plan_modification(world, player, recipe, station, workbench, copy.clone(), &book.junk).err();
             let base = world.get::<Inventory>(player).and_then(|inventory| inventory.items.get(copy.0.plan.stack).map(|row| row.base_form_id))?;
             let ingredients = recipe.ingredients.iter().map(|&(item, need)| (item_name(world, item), need, held(item))).collect();
             Some(RecipeView {
@@ -1182,6 +1213,8 @@ mod tests {
 
     /// Phase 1 transaction acceptance across titles.
     mod acceptance;
+    /// The Fallout 4 cost and surplus ledger.
+    mod ledger;
     /// Fallout 4 modification: the selected copy, swaps, splits and gates.
     mod modification;
     /// Mod-wins fixtures built from real plugin files.

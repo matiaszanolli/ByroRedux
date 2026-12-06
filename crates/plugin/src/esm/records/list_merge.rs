@@ -378,6 +378,7 @@ const _: fn(&ItemRecord) = |item| {
                 script_instance: _,
                 keywords: _,
                 attach_parent_slots: _,
+                components: _,
                 enchantment: _,
             },
         kind: _,
@@ -389,7 +390,7 @@ list_record!(@impl ItemRecord, lists [common.keywords: "keyword", common.attach_
             common.weight: "weight", common.quest_item: "quest item", common.non_playable: "non-playable",
             common.fallout_equip_type: "equip type",
             common.has_script: "has script", common.script_instance: "script properties",
-            common.enchantment: "enchantment", kind: "type data" by ItemKind::same_authored],
+            common.enchantment: "enchantment", common.components: "components", kind: "type data" by ItemKind::same_authored],
     maps [Item => items]);
 
 /// What an override did to one form's entries, against its base.

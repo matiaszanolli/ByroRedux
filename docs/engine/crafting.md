@@ -250,11 +250,16 @@ station too, so `craft list` and `craft make` find it (`craft at <reference> …
 names one when several are in reach). A menu is a category some recipe names as
 its category; the `RCCT` `DATA` byte does not say so.
 
-**Material sources** are an ordered list the translator attaches to a
-station: the actor's inventory for every title; Fallout 4 adds the settlement
-workshop and junk-component breakdown. The order and exclusions are a
-**Phase 0: verify** item ([corpus §7](crafting-corpus.md#7-verify-register));
-Phase 3 implements the verified order (CRFT-TXN-005).
+**Material sources** are the actor's inventory for every title. Fallout 4 adds the settlement workshop and junk
+breakdown; the engine keeps no workshop stock, so for now only the inventory is drawn (the CK says the workbench
+is consumed first, then the player: [Constructible Object](https://falloutck.uesp.net/wiki/Constructible_Object)).
+Loose components are spent first. A shortfall of one component is met by breaking down whole junk items that
+author it (`CVPA` rows, each component paid as its scrap item) in the order the inventory stores them, as the
+CK's `RemoveComponents` does; every component of a broken item beyond the need returns loose to the inventory
+(`crafting/sourcing.rs`). That order, the surplus destination and the exclusions (nothing but junk is broken;
+supply-line stock is not drawn) are the §6.1 interim rule, approved in PRD revision 18, until a retail trace
+(#7664) replaces it. The plan names the loose spend, the junk broken and the components returned, so a confirm
+that finds any of them changed re-previews.
 
 ## 8. Modify operations: the equipment contract
 

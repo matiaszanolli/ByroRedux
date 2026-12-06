@@ -126,6 +126,7 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
     const FO4: &[InterimRule] = &[
         rule(7761, "crafting awards no experience until the amount is sourced (the original does award it); each operation raises the tracked stat named for it"),
         rule(7764, "bench-to-class, swap, removal and other copies follow the crafting design's equipment contract"),
+        rule(7664, "a component shortfall is met by breaking down whole junk items in inventory order, and the surplus returns loose to the inventory; no workshop stock is drawn"),
     ];
     const STARFIELD: &[InterimRule] = &[
         rule(7763, "a recipe shows its authored cost; perks that scale cost or result are not modeled"),
@@ -491,7 +492,7 @@ mod tests {
         assert_eq!(issues("skyrim"), vec![7766]);
         assert_eq!(issues("fnv"), vec![7760, 7762]);
         assert_eq!(issues("fo3"), vec![7661]);
-        assert_eq!(issues("fo4"), vec![7761, 7764]);
+        assert_eq!(issues("fo4"), vec![7761, 7764, 7664]);
         assert_eq!(issues("starfield"), vec![7763, 7765, 7762]);
         assert!(issues("oblivion").is_empty());
     }

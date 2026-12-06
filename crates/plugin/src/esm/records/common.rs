@@ -477,6 +477,9 @@ pub struct CommonItemFields {
     /// can fill on this item. A modification is offered only for a slot listed here (crafting-support PRD
     /// CRFT-GATE-005, corpus §5). Empty on every other record.
     pub attach_parent_slots: Vec<u32>,
+    /// `CVPA` component rows (Fallout 4 / 76 `MISC`): `(component FormID, count)` — what breaking the item down
+    /// yields (crafting-support PRD §6.1, CRFT-TXN-005). Empty on every other record.
+    pub components: Vec<(u32, u32)>,
     /// `EITM` — the item's object effect (an `ENCH`), `0` when it carries none. An item with one is
     /// *enchanted*, which tempering (improving) is gated on (`EPTemperingItemIsEnchanted`).
     pub enchantment: u32,
@@ -511,6 +514,16 @@ impl CommonItemFields {
                 .iter()
                 .filter(|sub| &sub.sub_type == b"APPR")
                 .flat_map(|sub| form_id_array(&sub.data, remap))
+                .collect(),
+            components: subs
+                .iter()
+                .filter(|sub| &sub.sub_type == b"CVPA")
+                .flat_map(|sub| {
+                    sub.data.as_chunks::<8>().0.iter().map(|row| {
+                        let word = |at: usize| u32::from_le_bytes(row[at..at + 4].try_into().unwrap());
+                        (remap_fid(word(0), remap), word(4))
+                    })
+                })
                 .collect(),
             enchantment: subs
                 .iter()
@@ -673,6 +686,21 @@ mod tests {
         assert_eq!(c.attach_parent_slots, vec![0x0200_0010, 0x0200_0011]);
         assert_eq!(c.keywords, vec![0x0200_0020]);
         assert!(CommonItemFields::from_subs_with_remap(&[], &remap).attach_parent_slots.is_empty());
+    }
+
+    /// A Fallout 4 junk item lists its components in `CVPA` as `(component, count)` rows, load-order remapped; a
+    /// ragged tail is not read as a row.
+    #[test]
+    fn item_cvpa_reads_the_component_rows() {
+        let mut cvpa = Vec::new();
+        for word in [0x0100_0010u32, 3, 0x0100_0011, 1] {
+            cvpa.extend_from_slice(&word.to_le_bytes());
+        }
+        cvpa.extend_from_slice(&[7, 7, 7]);
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        let c = CommonItemFields::from_subs_with_remap(&[sub(b"CVPA", cvpa)], &remap);
+        assert_eq!(c.components, vec![(0x0200_0010, 3), (0x0200_0011, 1)]);
+        assert!(CommonItemFields::from_subs_with_remap(&[], &remap).components.is_empty());
     }
 
     /// Regression: #369 — VMAD presence on item records flips
