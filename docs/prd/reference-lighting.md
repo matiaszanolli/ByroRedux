@@ -1,6 +1,6 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 67. The change history is in
+**Status**: ACTIVE (2026-12-06). Revision 68. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -2029,3 +2029,4 @@ Each needs the project owner. The recommendation is the first option.
 | 65 | 2026-12-06 | Phase 4b entry, the `other` check (the owner asked for the path listing): the high-mean masks in `other` are wet gore pieces on FNV (1,526 of 1,532) and FO3 (787 of 794), so no cloth, leather or skin sits in the top bucket; `env_mask_census` gains `--list-high <category>`. No requirement changes | claude: revise |
 | 66 | 2026-12-06 | Phase 4b entry, the controls and the anchor (the owner chose the in-frame set plus a strict control): A20 now names its control regions, the porch and saloon wood, the Goodsprings door, GSEasyPete's skin and clothing at the bike pose, and the plaster ceiling of `CraftsmanHomesInterior01` as a second pose, and records the anchor captures at `7f7d97e67` for both poses. The strict control I had proposed as wood is plaster; the wood beside it has no mask. No requirement changes | claude: revise |
 | 67 | 2026-12-06 | #7781 and #7782 fixed in `b952444d1`: the shadow filter drops differences inside the half-float storage resolution (`SHADOW_FILTER_RATIO_DEADBAND`; the GPU's float-to-half conversion rounds toward zero, which darkened every lit pixel by about 6e-4), and the A5 contact rungs export a 0.15 px Gaussian film filter in place of the one-pixel box. Unapproved wording: the film paragraph added to RLT-CON-001 (RLT-SHD-001's box clause is unchanged and covers A2). A4 `penumbra` `lit_band` p95 re-frozen (baseline 0.000898 -> 0.000673, floor 1.48e-6 -> 7.33e-6; its old baseline held the darkening), unapproved. The block band's worst pixel is 0.055, one pixel over #7782's 0.05, so that issue stays open ([record](../audits/MLIGHT_filter_storage_noise_2026-12-06.md)) | claude: revise |
+| 68 | 2026-12-06 | Owner approved revision 67: the near-point film paragraph in RLT-CON-001 (0.15 px Gaussian on the A5 contact rungs) and the A4 `penumbra` `lit_band` p95 re-freeze (baseline 0.000673, floor 7.33e-6). The approval does not accept the block band's 0.055 worst pixel as a recorded difference; #7782 stays open on its 0.05 criterion | owner: approved |

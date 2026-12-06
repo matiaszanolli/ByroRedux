@@ -1,7 +1,7 @@
 # Shadow-filter storage noise and the A5 contact film (#7781, #7782)
 
-Dated 2026-12-06, reference-lighting PRD revision 67. Neither the A4 re-freeze
-nor the film wording is owner-approved yet.
+Dated 2026-12-06, reference-lighting PRD revision 67. The owner approved the A4 re-freeze
+and the film wording in revision 68.
 
 ## #7781: the filtered direct view read below the reference on lit floor
 

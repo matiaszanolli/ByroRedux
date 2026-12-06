@@ -80,7 +80,7 @@ L1	A14	penumbra-moving	from_frame_80	excess_over_hold_max	3	+0.0792	0.0482	0.05	
 # linear at amplitude 0.5; the old one blacked out about half of the block, plank, panel and proxy bands, which
 # the gate dropped, and every shadowed pixel of the block band. Done rows take the new readings as their
 # baselines; the plank keeps its budget (docs/audits/MLIGHT_a5_refreeze_2026-12-05.md).
-# Revised 2026-12-06 (rev 67, unapproved, #7781): A4 penumbra lit_band p95 re-frozen. The shadow filter's half-float
+# Revised 2026-12-06 (rev 67, owner approved in rev 68, #7781): A4 penumbra lit_band p95 re-frozen. The shadow filter's half-float
 # dead band removed an 8e-4 darkening of lit pixels, which the old baseline (0.000898) held; the value is now 0.000673
 # and its seed floor 7.33e-06 (docs/audits/MLIGHT_filter_storage_noise_2026-12-06.md).
 L3	A6	dielectric-r0.02	sky_probe	energy_error	3	1	0.000296	0.1	0.100296	2x frozen floor	split-sum approximation error: about 10 % of the energy is one 8-bit step at mid-grey; p95 holds the lobe's shape
