@@ -1,0 +1,15 @@
+# Phase 4b spike attribution (#7787): which normal maps move which tiles of the A20 bike pose. The spike derives roughness (0.85 -> 0.45) and metalness (0 -> 0.30) from a legacy_no_signal material's normal alpha when it varies; SPIKE_ONLY=<substring> restricts it to normal maps whose path contains the substring. Tiles beyond the A11 tolerance (two-capture floor + 0.01) against the 7f7d97e67 anchor, seed 0. The control row is the unmodified anchor binary captured again: the capture is deterministic.
+scene	spike_filter	tiles_beyond_tolerance	of_tiles
+a20-bike	(control, no spike)	1	920
+a20-bike	all masked maps	177	920
+a20-bike	motorcycle01	130	920
+a20-bike	vehicles (the bikes, mobilehome02nv, mobilehome01nv, truck07, car03, autochassis01)	160	920
+a20-bike	mobilehome	30	920
+a20-bike	dungeons (offdoorsm01 the door, pipetruss01 the posts)	15	920
+a20-bike	clutter	7	920
+a20-bike	wastelandextdoors	2	920
+a20-bike	westside	1	920
+a20-bike	noso	1	920
+a20-bike	goodsprings	1	920
+a20-interior	all masked maps	182	920
+prospector	all masked maps	179	545
