@@ -2,7 +2,7 @@
 
 **Status**: ACTIVE (2026-12-06). Revision 6 corrects two "Today" claims the Phase 0 census found and links the design and the census. Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
 
-**Tracking**: #7789 (parent). Phases: #7790 (0); Phases 1 to 4 are filed as each predecessor closes. Verify items: the Phase 0 oversubscription figure is in #7790.
+**Tracking**: #7789 (parent). Phases: #7790 (0), #7792 (1); Phases 2 to 4 are filed as each predecessor closes. Verify items: the Phase 0 oversubscription figure is in #7790.
 
 **Scope**: One engine-owned pool for the background CPU work the engine does for itself (parsing, decoding, deriving, growing, indexing), with a priority class on every job, a thread and byte allocation per class, a single place where finished work is applied on the thread that owns the target state, and telemetry that shows what ran and what waited. Outside it: the ECS scheduler's own parallelism, GPU queues, and the threads that own a device or a socket (§4.2).
 
