@@ -229,6 +229,23 @@ pub(crate) fn log_upscaler_selection(
     }
 }
 
+/// Install the process logger. `--debug` forces debug level unless `RUST_LOG` already says otherwise.
+fn init_logging(debug_mode: bool) {
+    if debug_mode {
+        // SAFETY: called first thing in `boot::run`, on the main thread, before the logger is
+        // installed and before this process starts any other thread, so nothing can read the
+        // environment concurrently with this write.
+        unsafe {
+            std::env::set_var(
+                "RUST_LOG",
+                std::env::var("RUST_LOG").unwrap_or("debug".into()),
+            )
+        };
+    }
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    init_tracing();
+}
+
 /// Entry point body, extracted verbatim from the former `fn main()`
 /// (#1858 / TD1-003) so `main.rs` becomes a one-line dispatcher.
 pub(crate) fn run() -> Result<()> {
@@ -237,6 +254,12 @@ pub(crate) fn run() -> Result<()> {
     // (MRS-TEL-005), or when `run` returns. No-op unless built with
     // `--features dhat-heap`.
     let _heap_profile = crate::memory_report::heap_profile::start();
+
+    // Logging comes up before any argv is read (#7752). Argument diagnostics are `log::warn!`
+    // (`--flag=value` ignored, an unparsable `--camera-pos`, an inactive `--bench-camera`), and a
+    // record raised with no logger installed is discarded, so `--bench-frames=300` used to open an
+    // interactive run without a word. `--debug` is read from the raw argv: nothing expands into it.
+    init_logging(std::env::args().any(|a| a == "--debug"));
 
     // `--boot <path>` — the launcher handoff — expands first, so a request
     // may emit `--game <key>` and reuse the profile expander below rather
@@ -436,21 +459,7 @@ pub(crate) fn run() -> Result<()> {
         log::info!("--rotation-mode {} active", mode);
     }
 
-    // Set up logging. --debug forces debug level.
-    if debug_mode {
-        // SAFETY: still on the main thread in `boot::run`'s argv handling, before the
-        // logger is installed and before this process starts any other thread, so
-        // nothing can read the environment concurrently with this write.
-        unsafe {
-            std::env::set_var(
-                "RUST_LOG",
-                std::env::var("RUST_LOG").unwrap_or("debug".into()),
-            )
-        };
-    }
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    init_tracing();
-    // The plugin profile was activated before the logger existed; report it now.
+    // The plugin profile was activated before the argv was final; report it now.
     crate::plugin_activation::log_report();
 
     if let Some(selection) = bench_selection {

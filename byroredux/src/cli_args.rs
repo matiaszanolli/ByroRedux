@@ -420,6 +420,26 @@ mod tests {
         assert_eq!(equals_form_diagnostic(&argv, "--grid"), None);
     }
 
+    /// #7752 — the warnings above are `log::warn!`, and a record raised before a logger is installed is
+    /// discarded, so the logger has to be up before the first argv reader runs. The test above checks the
+    /// message; this one checks that anything is listening. Source-shaped, because `run` needs a window.
+    #[test]
+    fn the_logger_is_installed_before_the_first_argument_is_read() {
+        let run = include_str!("boot/mod.rs");
+        let body = &run[run.find("pub(crate) fn run()").expect("run")..];
+        let logger = body.find("init_logging(std::env::args()").expect("run installs the logger");
+        for first_reader in [
+            "expand_boot_request(",
+            "expand_game_profile_args(",
+            "activate_plugin_args(",
+            "parse_string_arg(&args,",
+            "parse_vec3_arg(&args,",
+        ] {
+            let at = body.find(first_reader).unwrap_or_else(|| panic!("run no longer calls {first_reader}"));
+            assert!(logger < at, "`{first_reader}` runs before the logger exists, so its warnings are dropped");
+        }
+    }
+
     /// #5598 — the repeatable reader keeps every occurrence in argv order,
     /// skips a value that is itself a flag, and reports the `=` spelling.
     #[test]
