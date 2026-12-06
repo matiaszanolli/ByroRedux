@@ -7,8 +7,9 @@ game that are hair (Q11, amended 2026-12-06), and all five games are labelled,
 20 cards each; Oblivion's and Fallout 4's twentieth hair card is at rank 67 and
 64 of the 100-rank dealing. The derivation prototype, the vertex-colour check,
 Starfield's signal (S10) and the FaceGen link (HAIR-CLS-013) are measured below.
-The edge method, the shadow rule, the fibre model and the derived inputs are not
-designed.
+The A6, A7 and A8 baselines and the budgets, tolerances, core-threshold rule and
+distance threshold are set below. The edge method, the shadow rule, the fibre model
+and the derived inputs are not designed.
 
 ## Signal census (2026-12-05)
 
@@ -438,3 +439,131 @@ derived hair data stays within **32 MiB**, which is 12 materials at the cap and 
 at 0.5 MiB. Preparation runs off the main thread (HAIR-DER-010) and its time is reported (HAIR-DER-014); the
 time budget is set when Phase 3 can measure it, because no derivation runs in the engine yet. The sizes are
 measured, the caps are an engine choice.
+
+## Baselines and budgets (A6, A7, A8; 2026-12-06)
+
+Everything here is measured by `scripts/hair-baseline.py` on one machine (release build, `xvfb-run`, the
+rendering device of the owner's workstation), at HEAD `0b98612a3` before any hair code. The data is retained
+under `docs/data/hair-baseline/<game>/`; the debug-view captures are reproducible and not kept. Wave 1 is
+Fallout: New Vegas and Skyrim SE ([PRD §7](../prd/hair-shading.md)).
+
+**Poses.** One named actor per game in a bench-of-record scene, the camera orbiting the head at three yaws
+(front, profile, back), fixed in `POSES` in the script: New Vegas, the Prospector Saloon interior (`GSProspectorSaloonInterior`
+of `scripts/lighting-game-matrix.py`); Skyrim SE, the Bannered Mare (`WhiterunBanneredMare`). The world is frozen
+(`BYROREDUX_FIXED_DT=0`: an idle animation moves the hair and would be counted as instability), the HUD is off, and the
+engine settles 1000 frames after load before the first capture.
+
+**Which pixels are hair.** The hair class does not exist before the feature, so the pixels are found by painting:
+the actor's hair materials (`mat.set`: colour, diffuse and emissive colour green `0 1 0`, emissive 4) are captured
+against a plain capture of the same frame, and a pixel is hair when it differs by more than 0.4. The post-feature run
+MUST use the same method so the two pixel sets are comparable, even though the class then exists
+(HAIR-TMP-003 asks for selection by class; the class mask and the paint mask are checked against each other
+when the class lands). Hiding the hair was rejected: it changes shadows and GI, so the difference covers far more than the hair.
+
+### A6: close-up pairs
+
+Retained: `<game>/{front,profile,back}-final.png` (1280 × 720) and `hair-materials.txt` (`mat.dump` of every hair
+material of the actor). The script also writes `direct_only`, `shadow_visibility` and `material_role` views of each pose
+under `--output`; the lobe-off differences of HAIR-G-002 are taken from the same poses after the feature. The PRD's A6
+row names `lighting-game-matrix.py`; the close-ups need an actor-relative camera that script does not have, so they
+come from `hair-baseline.py captures <game>`, which reuses its scene loader and shares
+`scripts/byro_debug.py` with it. (This change also fixes `lighting-game-matrix.py`, whose captures had been broken by the
+screenshot-path rule of #5142 and by the missing `BYRO_DEBUG_SERVER`.)
+
+Hair pixels per view: New Vegas 4,500 (front), 19,000 (profile), 19,700 (back); Skyrim SE 19,400, 43,700, 31,200.
+
+### A7: temporal stability (HAIR-TMP-003)
+
+64 screenshots per view, still camera, `--upscaler taa` and `--upscaler fsr3 --fsr-quality quality`, two runs each.
+The metric is the mean over hair pixels of the per-pixel standard deviation of luminance (`hair_std_mean`, 0 to 1).
+The scene outside the hair is measured the same way and is 6 to 16 times quieter on New Vegas and 1 to 5 times on
+Skyrim SE, so the instability the requirement guards against is the hair's own.
+
+**The tolerance rule.** The limit is the baseline mean plus `max(2 × run spread, 10 % of the mean)`. The spread is the
+difference between the two runs of a cell; the floor stops a lucky pair of runs from setting a limit tighter than
+the measurement can hold. The 2 and 10 % are engine choices; the spreads are measured.
+
+| Game | View | TAA baseline | TAA limit | FSR baseline | FSR limit |
+|---|---|---|---|---|---|
+| New Vegas | front | 0.01681 | 0.01849 | 0.02126 | 0.02339 |
+| New Vegas | profile | 0.01956 | 0.02269 | 0.02660 | 0.03372 |
+| New Vegas | back | 0.04165 | 0.04699 | 0.02650 | 0.03813 |
+| Skyrim SE | front | 0.00578 | 0.00788 | 0.00980 | 0.01078 |
+| Skyrim SE | profile | 0.00183 | 0.00202 | 0.00380 | 0.00417 |
+| Skyrim SE | back | 0.00278 | 0.00306 | 0.00574 | 0.00631 |
+
+Two cells need a note. The Skyrim SE back view has an NPC walking behind the hair, which the frozen world does not
+stop, so its baseline carries scene motion that is not hair; it is kept in the table but does not gate. The New Vegas
+back view under TAA is high (0.042); in that view the hair sits against the saloon's bright windows, the likeliest source (not isolated).
+
+**TAA mesh-ID rejection (Phase 0: verify).** Not measured here. This run takes the hair's temporal behaviour as it
+is and sets what the feature must not worsen; how often rejection fires on hair edges needs a debug view of the history
+mask, listed as open in the PRD's Phase 0.
+
+### HAIR-TMP-004: pan
+
+Camera turned 5° from the still pose; the mean absolute luminance difference on hair pixels against a still
+capture of the same view is taken 1, 2, 4, 8 and 16 `stats` requests later (each is roughly one frame, not an exact count).
+`floor` is the difference between two still captures of the same view, the noise of the metric.
+
+| Game | Upscaler, view | floor | +1 | +2 | +4 | +8 | +16 |
+|---|---|---|---|---|---|---|---|
+| New Vegas | TAA front | 0.0143 | 0.0146 | 0.0144 | 0.0104 | 0.0149 | 0.0088 |
+| New Vegas | TAA profile | 0.0168 | 0.0196 | 0.0202 | 0.0179 | 0.0211 | 0.0157 |
+| New Vegas | TAA back | 0.0461 | 0.0535 | 0.0491 | 0.0596 | 0.0446 | 0.0281 |
+| New Vegas | FSR front | 0.0239 | 0.0187 | 0.0254 | 0.0265 | 0.0235 | 0.0219 |
+| New Vegas | FSR profile | 0.0262 | 0.0227 | 0.0255 | 0.0286 | 0.0281 | 0.0258 |
+| New Vegas | FSR back | 0.0181 | 0.0171 | 0.0177 | 0.0210 | 0.0195 | 0.0179 |
+| Skyrim SE | TAA front | 0.0068 | 0.0126 | 0.0085 | 0.0084 | 0.0098 | 0.0059 |
+| Skyrim SE | TAA profile | 0.0022 | 0.0060 | 0.0039 | 0.0041 | 0.0027 | 0.0022 |
+| Skyrim SE | TAA back | 0.0036 | 0.0069 | 0.0053 | 0.0043 | 0.0046 | 0.0063 |
+| Skyrim SE | FSR front | 0.0103 | 0.0134 | 0.0160 | 0.0119 | 0.0148 | 0.0157 |
+| Skyrim SE | FSR profile | 0.0046 | 0.0104 | 0.0075 | 0.0066 | 0.0069 | 0.0058 |
+| Skyrim SE | FSR back | 0.0077 | 0.0121 | 0.0101 | 0.0086 | 0.0085 | 0.0066 |
+
+Read plainly: today the pan difference is at the metric's floor in every New Vegas cell (its floor is high because
+the hair is noisy), and on Skyrim SE it is up to twice the floor one frame after the pan and back within noise
+of it by the sixteenth in most cells. The baseline therefore shows no trail the feature could be graded against; what it sets is
+the figure the feature must not exceed.
+
+**The tolerance rule.** Each `+N` value after the feature MUST NOT exceed its baseline by more than
+`max(25 %, 0.003)` (the larger of a quarter of the baseline value and 0.003 absolute). 0.003 is the
+size of the run-to-run scatter in the smallest cells (Skyrim SE profile, TAA). Both numbers are engine choices.
+
+### A8: cost (HAIR-G-005)
+
+`--bench-frames 300` at the pinned pose, ray quality tier pinned to 2 (`--rt-test-ray-quality-tier 2`; unpinned the
+adaptive tier changes the work under test), three runs, one binary. The cost metric is `gpu_main_render` of the
+`bench:` line. Wall-clock frame time is not used: under `xvfb` the frame is bound by presentation, not by the GPU.
+The values are milliseconds per frame; FSR rows are Quality at 853 × 480 render size, TAA rows 1280 × 720.
+
+| Game | View | Upscaler | `gpu_main_render` | Run spread | Budget |
+|---|---|---|---|---|---|
+| New Vegas | front | TAA | 33.26 | 0.14 | 1.66 |
+| New Vegas | profile | TAA | 19.35 | 0.39 | 1.00 |
+| New Vegas | back | TAA | 26.47 | 0.43 | 1.32 |
+| New Vegas | profile | FSR | 10.46 | 1.07 | 1.00 |
+| Skyrim SE | front | TAA | 20.34 | 0.45 | 1.02 |
+| Skyrim SE | profile | TAA | 20.39 | 0.49 | 1.02 |
+| Skyrim SE | back | TAA | 21.18 | 1.04 | 1.06 |
+| Skyrim SE | profile | FSR | 8.34 | 0.52 | 1.00 |
+
+**The budget rule.** The feature's cost is the difference between the mean `gpu_main_render` of the post-feature
+binary and of the pre-feature control, runs alternated on the same machine in one session
+(`hair-baseline.py cost <game> --control <binary>`). It MUST stay under `max(1.0 ms, 5 % of the control mean)` per
+cell: the table's last column. The spread of three runs reaches 1.0 ms in two cells (New Vegas FSR profile, Skyrim SE
+back), so a difference under about a millisecond cannot be told from noise, and a smaller budget could not
+be checked; this is why the floor is 1.0 ms and not lower. Both numbers are engine choices.
+
+Crowd cost (A14) needs a many-actor scene; it is named by Phase 0 and is not measured here.
+
+### Reproduce
+
+```bash
+cargo build --release -p byroredux
+env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py captures <fnv|skyrim_se>
+env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py temporal <game>
+env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py pan <game>
+env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py cost <game> [--control <old binary>]
+python3 scripts/hair-baseline.py report <game>      # the tolerance and pan tables above
+```

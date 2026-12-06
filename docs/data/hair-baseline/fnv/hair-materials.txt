@@ -1,0 +1,83 @@
+Material 274 (nohat):
+  kind=0 flags=0x00000000 lobe=legacy
+  flag gates: pbr=false translucency=false model_space_normals=false thin_glass=false
+  PBR: metalness=0.0000 roughness=0.6000 ior=1.5000 glossiness=10.0000
+  alpha=1.0000 test=false threshold=0.0000 func=6 env_scale=0.0000
+  depth: z_test=true z_write=true z_function=3 two_sided=false
+  material_path=<none>
+  sampler clamp_mode=3 normal_has_alpha=true pom_scale=0.0400 pom_passes=4.0
+  opacity: absent (base-colour alpha)
+  roughness: absent (scalar 0.6000)
+  metalness: absent (scalar 0.0000)
+  textures (role | handle | set binding | color | view | state | source | path):
+    base_color                  33  set=0 binding=0  sRGB   2D   present     nif-texture-set  textures\characters\hair\hairbun.dds
+    normal                      34  set=0 binding=0  linear 2D   present     nif-texture-set  textures\characters\hair\hairbun_n.dds
+    emissive                    35  set=0 binding=0  sRGB   2D   present     nif-texture-set  textures\characters\hair\hairbun_hl.dds
+    detail                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    smooth_spec                  0  set=0 binding=0  linear 2D   absent      absent           <none>
+    dark                         0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    height                       0  set=0 binding=0  linear 2D   absent      absent           <none>
+    environment                  0  set=0 binding=1  sRGB   cube absent      absent           <none>
+    environment_mask             0  set=0 binding=0  linear 2D   absent      absent           <none>
+    tint                         0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    inner_layer                  0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    specular                     0  set=0 binding=0  linear 2D   absent      absent           <none>
+    lighting_mask                0  set=0 binding=0  linear 2D   absent      absent           <none>
+    back_lighting                0  set=0 binding=0  linear 2D   absent      absent           <none>
+    lighting                     0  set=0 binding=0  linear 2D   absent      absent           <none>
+    flow                         0  set=0 binding=0  linear 2D   absent      absent           <none>
+    wrinkle                      0  set=0 binding=0  linear 2D   absent      absent           <none>
+    greyscale_lut                0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    reflectance                  0  set=0 binding=0  linear 2D   absent      absent           <none>
+    emittance_gradient           0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    glass_roughness_scratch      0  set=0 binding=0  linear 2D   absent      absent           <none>
+    glass_dirt_overlay           0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    opacity                      0  set=0 binding=0  file   2D   absent      absent           <none>
+    roughness                    0  set=0 binding=0  file   2D   absent      absent           <none>
+    metalness                    0  set=0 binding=0  file   2D   absent      absent           <none>
+    decal0                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    decal1                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    decal2                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    decal3                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+
+Material 275 (hat):
+  kind=0 flags=0x00000000 lobe=legacy
+  flag gates: pbr=false translucency=false model_space_normals=false thin_glass=false
+  PBR: metalness=0.0000 roughness=0.6000 ior=1.5000 glossiness=10.0000
+  alpha=1.0000 test=false threshold=0.0000 func=6 env_scale=0.0000
+  depth: z_test=true z_write=true z_function=3 two_sided=false
+  material_path=<none>
+  sampler clamp_mode=3 normal_has_alpha=true pom_scale=0.0400 pom_passes=4.0
+  opacity: absent (base-colour alpha)
+  roughness: absent (scalar 0.6000)
+  metalness: absent (scalar 0.0000)
+  textures (role | handle | set binding | color | view | state | source | path):
+    base_color                  33  set=0 binding=0  sRGB   2D   present     nif-texture-set  textures\characters\hair\hairbun.dds
+    normal                      34  set=0 binding=0  linear 2D   present     nif-texture-set  textures\characters\hair\hairbun_n.dds
+    emissive                    35  set=0 binding=0  sRGB   2D   present     nif-texture-set  textures\characters\hair\hairbun_hl.dds
+    detail                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    smooth_spec                  0  set=0 binding=0  linear 2D   absent      absent           <none>
+    dark                         0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    height                       0  set=0 binding=0  linear 2D   absent      absent           <none>
+    environment                  0  set=0 binding=1  sRGB   cube absent      absent           <none>
+    environment_mask             0  set=0 binding=0  linear 2D   absent      absent           <none>
+    tint                         0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    inner_layer                  0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    specular                     0  set=0 binding=0  linear 2D   absent      absent           <none>
+    lighting_mask                0  set=0 binding=0  linear 2D   absent      absent           <none>
+    back_lighting                0  set=0 binding=0  linear 2D   absent      absent           <none>
+    lighting                     0  set=0 binding=0  linear 2D   absent      absent           <none>
+    flow                         0  set=0 binding=0  linear 2D   absent      absent           <none>
+    wrinkle                      0  set=0 binding=0  linear 2D   absent      absent           <none>
+    greyscale_lut                0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    reflectance                  0  set=0 binding=0  linear 2D   absent      absent           <none>
+    emittance_gradient           0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    glass_roughness_scratch      0  set=0 binding=0  linear 2D   absent      absent           <none>
+    glass_dirt_overlay           0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    opacity                      0  set=0 binding=0  file   2D   absent      absent           <none>
+    roughness                    0  set=0 binding=0  file   2D   absent      absent           <none>
+    metalness                    0  set=0 binding=0  file   2D   absent      absent           <none>
+    decal0                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    decal1                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    decal2                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
+    decal3                       0  set=0 binding=0  sRGB   2D   absent      absent           <none>
