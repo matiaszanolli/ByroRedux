@@ -1,6 +1,7 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: APPROVED (2026-12-05). Revision 5 records the owner's approval
+**Status**: ACTIVE (2026-12-05). Revision 6 files the tracking issues and
+starts the work. Revision 5 records the owner's approval
 and decides Q1–Q3, Q5, Q6, Q10 and Q11 as recommended. Revision 4 re-planned
 M57 as one hair pipeline for every game (classify, prepare, render): derived
 hair inputs (§5.2), a solid core with a soft fringe (§5.6) and distance
@@ -28,6 +29,9 @@ hair look, keyword guessing, changing a character's authored hair colour,
 skin and eyes (M56), anisotropic specular on non-hair surfaces (M59), and
 Fallout 76 (§7.1). Ray-traced hair shadows are an RT-path promise; the core
 and fringe apply with or without ray tracing.
+
+**Tracking**: #7773 (parent). Phases: #7774 (0), #7775 (1), #7776 (2),
+#7777 (3), #7778 (4), #7779 (5). Phase 0's verify items are listed in #7774.
 
 **Related**: this document states the *promise*; the designs below own the
 *how*. The fibre BSDF itself has no design yet: Phase 0 writes
@@ -920,3 +924,4 @@ and A10 published for each.
 | 3 | 2026-12-05 | HEAD correction after #7767: lit blends output coverage alpha for every material but glass (P3, P8, HAIR-TMP-001, §6 row 7) | — |
 | 4 | 2026-12-05 | Re-planned as one pipeline (classify, prepare, render) with Cyberpunk 2077 card hair as reference (§1, §3.4, §3.5): new HAIR-DER, HAIR-EDGE and HAIR-LOD areas, HAIR-BSDF-010..014, HAIR-SHD-009/-010, HAIR-EDGE-007 for fades, HAIR-TMP-004, HAIR-OBS-007/-008, goals G-006..008, NG-009..011; withdrawn HAIR-SHD-001/-002, HAIR-TMP-001, HAIR-NG-007; HAIR-BSDF-007 SHOULD → MUST; HAIR-TAN-001/-004, HAIR-SHD-003/-007, HAIR-TMP-002 reworded; HEAD rows re-checked, P9–P11 added; phases re-cut; Q4, Q7–Q9 decided by the owner, Q10–Q11 opened | — |
 | 5 | 2026-12-05 | Approved; Q1–Q3, Q5, Q6, Q10 and Q11 decided as recommended | owner: approved |
+| 6 | 2026-12-05 | Active: tracking #7773, phases #7774–#7779; Phase 0's verify items filed in #7774 | — |
