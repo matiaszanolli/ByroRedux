@@ -1798,7 +1798,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Natural movement Phase 1 (#7437) re-measure: +75 LOC for independent plant-window
         // export and its fixture tests within the existing locomotion census target.
         // #6816 — env_mask_census compares the reflection threshold crossings by material kind.
-        ("nif", 43, 5304),
+        // #7784 (reference-lighting V14) re-measure: +298 LOC — env_mask_census counts the
+        // `legacy_no_signal` shapes by what their normal map's alpha carries (`--textures`); no new target.
+        ("nif", 43, 5602),
         // M43 — +1: `pex_list_fns.rs`, which prints a script's typed function signatures; it read the
         // FO4 `OnStory*` event payloads out of `Quest.pex` (docs/engine/story-manager.md §6.4).
         // M48 Phase 0 (#6643) re-measure: +1 — `pex_find_call.rs`, which lists every call site of a

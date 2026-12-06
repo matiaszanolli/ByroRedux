@@ -1,8 +1,8 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 60. The change history is in
+**Status**: ACTIVE (2026-12-06). Revision 61. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
-closed or filed as an issue (V14–V16 filed in rev 60).
+closed or filed as an issue (V15 and V16 filed in rev 60; V14 closed in rev 61).
 
 **Tracking**: #6595 (parent). Phases: #6596 (0), #6601 (1a), #6598 (1b), #6602 (2), #6603 (3), #6604 (4), #7787 (4b), #6599 (5).
 Phase 3 children: #6721
@@ -1034,7 +1034,8 @@ reach.
   map. In a 3 × 3-cell FNV ring around the saloon 1,595 of 2,057 material
   instances (78 %, the dump's `instances` column) are in this route at that
   pair ([dump](../audits/MLIGHT_legacy_mask_2026-12-06.tsv)); how many of
-  them carry a mask is V14.
+  them carry a mask is
+  V14, closed in rev 61: 73 % of the FNV route's shapes do.
 - **RLT-IBL-013.** The derivation MUST be linear in the mask value, MUST
   return the `legacy_no_signal` pair (roughness 0.85, metalness 0) for a mask
   of 0, so a texel the artist left unmasked is unchanged, and MUST return
@@ -1401,8 +1402,11 @@ titles get A9 and A11 (owner, 2026-12-05).
 
 RLT-IBL-012 is in scope for Fallout 3 and Fallout: New Vegas first (the
 owner's request, 2026-12-06; the first measurement is FNV). Oblivion and
-Skyrim SE reach route `legacy_no_signal` through the same translate step and
-are added through a revision row once V14 reports their mask population;
+Skyrim SE reach route `legacy_no_signal` through the same translate step.
+V14 (rev 61) keeps them out: Oblivion's route has no normal map to read
+(99.7 % of its shapes), and Skyrim SE has 5,736 shapes whose normal alpha is
+flat 255, which RLT-IBL-012 would read as a full mask over the whole surface,
+so it needs its own rule before it is added through a revision row;
 Fallout 4 and Starfield author their material values (`bgsm`) and are not
 touched (RLT-IBL-014).
 
@@ -1540,7 +1544,7 @@ checked in.
 | V11 | Whether `specular_strength` 0 removes every specular contribution (RLT-GI-010) | Closed in rev 8: no — the GI walk keeps a GGX lobe and (1 − F) weights; a Lambertian switch is needed (RLT-GI-010) |
 | V12 | The BGSM smoothness-to-roughness conversion (RLT-IBL-008 F3) | Not verifiable from the cited source; filed in rev 8 as #6606 (Phase 4) |
 | V13 | Whether the reference renderer's rough conductor and dielectric BSDFs model multiple scattering (RLT-REF-008) | Closed in rev 8: none does; engine runs `DBG_DISABLE_MULTISCATTER` (RLT-REF-008) |
-| V14 | Per title, how many `legacy_no_signal` materials carry a specular mask, the mask's histogram, and the split by texture path into clothing, skin, hair, weapons, architecture and vehicles (RLT-IBL-012, RLT-IBL-014) | Filed in rev 60 as #7784; the census extends `crates/nif/examples/env_mask_census.rs` |
+| V14 | Per title, how many `legacy_no_signal` materials carry a specular mask, the mask's histogram, and the split by texture path into clothing, skin, hair, weapons, architecture and vehicles (RLT-IBL-012, RLT-IBL-014) | Closed in rev 61 (#7784, [census](../audits/MLIGHT_v14_mask_census_2026-12-06.tsv)): FNV 31,464 of 42,316 classified shapes are in `legacy_no_signal`, 23,012 of them (73 %) with a varying normal alpha, 965 flat below 255 (a constant mask, no change) and none flat at 255; FO3 22,440 of 29,030, 16,195 (72 %) varying, none flat at 255; 3,844 FNV and 3,768 FO3 shapes have a normal with no alpha channel and are untouched. Of the varying FNV masks 1,798 (8 %) have a mean of 0.65 or more (1,532 of them in the `other` path category, not yet looked at by path) and 12,848 have a mean below 0.15. The `clothing` category is 1,136 shapes, 974 of them below 0.15; `weapons` 1,057 and `vehicles` 766. The `skin` and `hair` categories are empty on FO3 and FNV, since a keyword arm resolves them first. Oblivion: 17,814 of 17,869 shapes have no normal map, so the route has no mask there. Skyrim SE: 52,516 shapes, 27,792 varying and 5,736 flat at 255, which would read as mask 1 over the whole surface |
 | V15 | Whether the texture registry can hold a texture derived at run time from another texture's decoded alpha under M39 streaming and the memory-residency caps (RLT-IBL-015) | Filed in rev 60 as #7785 |
 | V16 | How the original Fallout 3 and Fallout: New Vegas shaders use the normal-map alpha (§6 row 13) | Filed in rev 60 as #7786; no cited source read yet, so §6 row 13 states only what the NIF authors |
 
@@ -1619,7 +1623,7 @@ authored-cubemap materials out of the traced sky occlusion, and `4adcb79b4`
 made helper lanes skip that ray (no pixel changes).
 
 **Phase 4b — Legacy specular-mask materials (rev 58; Q11 decided).**
-Entry: V14, V15 and V16 closed or filed; A20's anchor captured (RLT-CNT-001,
+Entry: V14 closed (rev 61); V15 and V16 closed or filed; A20's anchor captured (RLT-CNT-001,
 step 4 of the phase entry); the phase's change declaration committed before
 the code (RLT-CNT-002), with the three bikes as the declared change and the
 control regions as declared unchanged within the floor. Then RLT-IBL-013's
@@ -1978,3 +1982,4 @@ Each needs the project owner. The recommendation is the first option.
 | 58 | 2026-12-06 | Owner request (2026-12-06): rusty and worn metal on FO3 and FNV content is drawn as a matte dielectric, the first example the FNV motorbikes outside the Goodsprings Saloon (route `legacy_no_signal`, roughness 0.85, metalness 0; 1,595 of 2,057 material instances in a 3 × 3 ring read that pair; [dump](../audits/MLIGHT_legacy_mask_2026-12-06.tsv)). Adds RLT-IBL-012…015 (a legacy specular mask sets roughness and metalness per texel at the translation boundary, through the SMM map slots; the derivation's bounds; every other route unchanged; one shared derived map per source), the route `legacy_mask_map` and the term *specular mask* (§2), §6 row 13, §7.1's scope paragraph, A20, Phase 4b, V14–V16 and Q11, which the owner decided the same day: the recommendation (the 0.30 dielectric cap). Not yet approved as a revision. No code, shader, threshold or frozen floor changes | claude: revise |
 | 59 | 2026-12-06 | Owner approved revision 58: RLT-IBL-012…015, the route `legacy_mask_map`, §6 row 13, A20, Phase 4b and Q11's decision (the 0.30 dielectric cap). V14–V16 and the Phase 4b issues are not filed yet | owner: approved |
 | 60 | 2026-12-06 | Phase 4b issues filed: #7787 (the phase), #7784 (V14 census), #7785 (V15 registry), #7786 (V16 original shader use); the Tracking line names #7787. No requirement changes | — |
+| 61 | 2026-12-06 | V14 closed (#7784): the [census](../audits/MLIGHT_v14_mask_census_2026-12-06.tsv) for FNV, FO3, Oblivion and Skyrim SE, from `env_mask_census` extended with `--textures` (a normal map's alpha decoded at mip 0, bucketed by mean). Scope paragraph of §7.1 states why Oblivion and Skyrim SE stay out. No requirement changes; the 1,532 high-mean shapes in `other` are a Phase 4b entry check | claude: revise |
