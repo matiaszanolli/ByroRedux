@@ -22,14 +22,12 @@
 //! handle per role and nothing is generated per frame (RLT-IBL-015).
 //!
 //! The derivation (decode the alpha, filter the chain, encode two BC4 files) is the costly
-//! part, 57 ms for one large map, so it runs on a worker and never on the thread that records
-//! frames (rev 71). A material whose pair is not derived yet is spawned with the route's neutral
+//! part, 57 ms for one large map, so it runs as a job of the engine's worker pool (kind
+//! `legacy_mask`) and never on the thread that records frames (rev 71). A material whose pair is not derived yet is spawned with the route's neutral
 //! scalars and a [`PendingLegacyMask`]; [`poll_legacy_mask`] binds the pair when the worker
 //! reports it, and a gate that captures an image waits for [`pending_derivations`] to reach zero.
 
 use std::collections::HashSet;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Mutex;
 
 use byroredux_core::ecs::components::material::{Material, PbrMaterial};
 use byroredux_core::ecs::{Component, EntityId, Resource, SparseSetStorage, World};
@@ -37,6 +35,8 @@ use byroredux_menuxml::tex::Rgba8;
 use byroredux_nif::import::MaterialTextureSet;
 use byroredux_renderer::{TextureColorSpace, VulkanContext};
 use byroredux_terrain_height::{bc4, HeightField};
+
+use crate::worker_pool::{Finished as PoolFinished, JobCtx, JobSpec, Outcome, WorkerPool, LEGACY_MASK};
 
 use crate::asset_provider::{normalize_texture_path, TextureProvider};
 use crate::components::{MaterialTextureDebugInfo, MaterialTextureHandles, MaterialTextureSource};
@@ -127,9 +127,16 @@ pub(crate) fn derived_keys(normal: &str) -> [String; 2] {
     ["roughness", "metalness"].map(|role| format!("derived:legacy_mask:v{DERIVATION_VERSION}:{role}:{normal}"))
 }
 
-/// Derivation threads. Two keep a first-visit burst of maps clear of the cell-stream pool and the
-/// frame's parallel stages; a material whose pair is not ready yet draws with the neutral scalars.
-const WORKER_THREADS: usize = 2;
+/// Bytes one derivation holds while it runs, per texel of its source plus the source's own size.
+/// Measured at 11.1 on a 2048x2048 BC3 source (peak RSS growth 49 MiB, outputs included); 14 leaves
+/// a quarter of headroom. `footprint_bytes_per_texel_matches_the_measured_peak` re-measures it.
+const FOOTPRINT_BYTES_PER_TEXEL: u64 = 14;
+
+/// The pool's footprint for deriving `normal_dds` (WKP-RES-003): the file plus what its decode needs.
+fn footprint(normal_dds: &[u8]) -> u64 {
+    let dim = |at| u64::from(byroredux_core::bytes::le_u32_at(normal_dds, at).unwrap_or(0));
+    normal_dds.len() as u64 + FOOTPRINT_BYTES_PER_TEXEL * dim(12) * dim(16)
+}
 
 /// One finished derivation: the derived-map key it ran for and what it found. `maps` is `None`
 /// when the alpha is flat or undecodable, so the materials waiting on it can be released.
@@ -138,58 +145,42 @@ pub(crate) struct Finished {
     pub(crate) maps: Option<DerivedMaps>,
 }
 
-/// The pool the derivations run on, the sources running now, and the sources found to carry no
-/// mask (decoded once, not once per mesh that names them).
+/// The sources found to carry no mask (decoded once, not once per mesh that names them). The
+/// derivations themselves run on the [`WorkerPool`] as kind `legacy_mask`.
+#[derive(Default)]
 pub(crate) struct LegacyMaskWorker {
-    pool: rayon::ThreadPool,
-    tx: Sender<Finished>,
-    rx: Mutex<Receiver<Finished>>,
-    in_flight: HashSet<String>,
     no_mask: HashSet<String>,
 }
 impl Resource for LegacyMaskWorker {}
 
-impl Default for LegacyMaskWorker {
-    fn default() -> Self {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(WORKER_THREADS)
-            .thread_name(|i| format!("byro-legacy-mask-{i}"))
-            .build()
-            .expect("legacy-mask pool");
-        let (tx, rx) = mpsc::channel();
-        Self { pool, tx, rx: Mutex::new(rx), in_flight: HashSet::new(), no_mask: HashSet::new() }
-    }
+/// Derive `normal_dds`'s pair under `key` on the pool, unless that source is already held. A panic in
+/// `derive_maps` fails the job, which reads as "no mask": the surface keeps the neutral pair.
+fn submit_derivation(pool: &WorkerPool, key: String, normal_dds: Vec<u8>) {
+    let spec = JobSpec::new(footprint(&normal_dds)).keyed(key);
+    let queued = pool.submit(LEGACY_MASK, spec, move |_: &JobCtx| derive_maps(&normal_dds));
+    // The kind is declared in `KINDS`; a refusal is a build that dropped it.
+    debug_assert!(queued.is_ok(), "the legacy_mask kind is declared");
 }
 
-impl LegacyMaskWorker {
-    /// Derive `normal_dds`'s pair under `key` on the pool, unless that source is already running.
-    /// The body runs under `catch_unwind`: the pool has no panic handler and rayon aborts the
-    /// process on an unhandled job panic (#6233's class), so a panic reports "no mask" and the
-    /// surface keeps the neutral pair.
-    pub(crate) fn submit(&mut self, key: String, normal_dds: Vec<u8>) {
-        if !self.in_flight.insert(key.clone()) {
-            return;
-        }
-        let tx = self.tx.clone();
-        self.pool.spawn(move || {
-            let maps = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| derive_maps(&normal_dds)))
-                .unwrap_or(None);
-            // The receiver outlives the pool's jobs; a closed one means the session is over.
-            let _ = tx.send(Finished { key, maps });
+/// Every derivation the pool finished since the last call; each source is reported once. A source
+/// that carries no mask (or whose job panicked) is remembered so no mesh decodes it again.
+fn drain_finished(world: &mut World) -> Vec<Finished> {
+    let mut done = Vec::new();
+    if let Some(pool) = world.try_resource::<WorkerPool>() {
+        pool.apply(LEGACY_MASK, |f: PoolFinished<Option<DerivedMaps>>| {
+            let maps = match f.outcome {
+                Outcome::Done(maps) => maps,
+                Outcome::Failed => None,
+            };
+            if let Some(key) = f.key {
+                done.push(Finished { key, maps });
+            }
         });
     }
-
-    /// Every result reported since the last call; each source is reported once.
-    pub(crate) fn drain(&mut self) -> Vec<Finished> {
-        let done: Vec<Finished> = self.rx.lock().unwrap_or_else(|e| e.into_inner()).try_iter().collect();
-        for finished in &done {
-            self.in_flight.remove(&finished.key);
-            if finished.maps.is_none() {
-                self.no_mask.insert(finished.key.clone());
-            }
-        }
-        done
+    if let Some(mut worker) = world.try_resource_mut::<LegacyMaskWorker>() {
+        worker.no_mask.extend(done.iter().filter(|f| f.maps.is_none()).map(|f| f.key.clone()));
     }
+    done
 }
 
 /// Marks a spawned material whose derived pair the worker has not delivered yet: the keys of the
@@ -207,7 +198,7 @@ impl Component for PendingLegacyMask {
 /// How many sources the worker is still deriving. A gate that captures an image waits for zero,
 /// so the image does not depend on how fast the worker ran (RLT-IBL-015).
 pub(crate) fn pending_derivations(world: &World) -> usize {
-    world.try_resource::<LegacyMaskWorker>().map_or(0, |worker| worker.in_flight.len())
+    world.try_resource::<WorkerPool>().map_or(0, |pool| pool.pending(LEGACY_MASK))
 }
 
 /// Both derived maps from the registry, if it holds both (a refcount bump each). A half-held pair
@@ -261,16 +252,18 @@ pub(crate) fn bind_legacy_mask_maps(
         return None;
     }
     world.init_resource::<LegacyMaskWorker>();
-    let mut worker = world.resource_mut::<LegacyMaskWorker>();
-    if worker.no_mask.contains(&keys[0]) {
+    if world.resource::<LegacyMaskWorker>().no_mask.contains(&keys[0]) {
         return None;
     }
-    if !worker.in_flight.contains(&keys[0]) {
+    // A world without the pool (a test, a loose viewer that skipped boot) derives nothing.
+    let pool = world.try_resource::<WorkerPool>()?;
+    if !pool.holds(LEGACY_MASK, &keys[0]) {
         let Some(bytes) = tex_provider.extract(normal) else {
-            worker.no_mask.insert(keys[0].clone());
+            drop(pool);
+            world.resource_mut::<LegacyMaskWorker>().no_mask.insert(keys[0].clone());
             return None;
         };
-        worker.submit(keys[0].clone(), bytes);
+        submit_derivation(&pool, keys[0].clone(), bytes);
     }
     Some(PendingLegacyMask { keys, clamp })
 }
@@ -278,11 +271,8 @@ pub(crate) fn bind_legacy_mask_maps(
 /// Per frame: bind every finished pair into the live materials still waiting on it, and release
 /// the ones whose source carries no mask. Cheap when nothing finished (one lock, one empty swap).
 pub(crate) fn poll_legacy_mask(world: &mut World, ctx: &mut VulkanContext) {
-    // Take the finished list and release the worker before touching any component storage.
-    let finished = match world.try_resource_mut::<LegacyMaskWorker>() {
-        Some(mut worker) => worker.drain(),
-        None => return,
-    };
+    // Take the finished list and release the pool before touching any component storage.
+    let finished = drain_finished(world);
     let mut bound = 0usize;
     for Finished { key, maps } in finished {
         let waiting = waiting_entities(world, &key);
@@ -509,13 +499,20 @@ mod tests {
         assert!(a.iter().all(|key| key.starts_with("derived:")));
     }
 
-    /// Wait for the worker to report `count` results (a derivation is milliseconds; ten seconds is a hang).
-    fn drain_until(worker: &mut LegacyMaskWorker, count: usize) -> Vec<Finished> {
+    /// A world with the engine's pool, as boot builds it.
+    fn world_with_pool() -> World {
+        let mut world = World::new();
+        world.init_resource::<WorkerPool>();
+        world
+    }
+
+    /// Wait for the pool to report `count` results (a derivation is milliseconds; ten seconds is a hang).
+    fn drain_until(world: &mut World, count: usize) -> Vec<Finished> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut done = Vec::new();
         while done.len() < count {
-            assert!(std::time::Instant::now() < deadline, "the worker never reported");
-            done.extend(worker.drain());
+            assert!(std::time::Instant::now() < deadline, "the pool never reported");
+            done.extend(drain_finished(world));
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         done
@@ -524,15 +521,19 @@ mod tests {
     /// Rev 71: the derivation runs on the pool and reports once, the source named twice is one job,
     /// and a flat alpha reports "no mask" so its waiting materials can be released.
     #[test]
-    fn the_worker_derives_off_the_calling_thread_and_reports_each_source_once() {
-        let mut worker = LegacyMaskWorker::default();
+    fn the_pool_derives_off_the_calling_thread_and_reports_each_source_once() {
+        let mut world = world_with_pool();
+        world.init_resource::<LegacyMaskWorker>();
         let mask = bc3_with_alpha(16, 16, &ramp(16, 16), 5);
         let flat = bc3_with_alpha(16, 16, &[0.5; 256], 5);
-        worker.submit("a".into(), mask.clone());
-        worker.submit("a".into(), mask.clone()); // already running: not a second job
-        worker.submit("flat".into(), flat);
-        assert_eq!(worker.in_flight.len(), 2);
-        let mut done = drain_until(&mut worker, 2);
+        {
+            let pool = world.resource::<WorkerPool>();
+            submit_derivation(&pool, "a".into(), mask.clone());
+            submit_derivation(&pool, "a".into(), mask.clone()); // already held: not a second job
+            submit_derivation(&pool, "flat".into(), flat);
+            assert_eq!(pool.pending(LEGACY_MASK), 2);
+        }
+        let mut done = drain_until(&mut world, 2);
         done.sort_by(|x, y| x.key.cmp(&y.key));
         assert_eq!(done.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["a", "flat"]);
         let maps = done[0].maps.as_ref().expect("a ramp is a mask");
@@ -540,19 +541,85 @@ mod tests {
         assert_eq!(maps.roughness, direct.roughness, "the pool derives exactly what the calling thread would");
         assert_eq!(maps.metalness, direct.metalness);
         assert!(done[1].maps.is_none(), "a flat alpha is not a mask");
-        assert!(worker.in_flight.is_empty());
-        assert!(worker.drain().is_empty(), "a result is reported once");
+        assert_eq!(pending_derivations(&world), 0);
+        assert!(drain_finished(&mut world).is_empty(), "a result is reported once");
+        assert!(world.resource::<LegacyMaskWorker>().no_mask.contains("flat"), "a flat alpha is remembered");
+        assert!(!world.resource::<LegacyMaskWorker>().no_mask.contains("a"));
+    }
+
+    /// WKP-DEL-004: a derivation that panics fails its job only; the surface keeps the neutral pair.
+    #[test]
+    fn a_source_that_cannot_be_derived_reads_as_no_mask_and_the_pool_survives() {
+        let mut world = world_with_pool();
+        world.init_resource::<LegacyMaskWorker>();
+        {
+            let pool = world.resource::<WorkerPool>();
+            let panics = pool.submit(LEGACY_MASK, JobSpec::new(0).keyed("bad"), |_: &JobCtx| -> Option<DerivedMaps> {
+                panic!("a corrupt source")
+            });
+            assert!(panics.is_ok());
+            submit_derivation(&pool, "good".into(), bc3_with_alpha(16, 16, &ramp(16, 16), 5));
+        }
+        let mut done = drain_until(&mut world, 2);
+        done.sort_by(|x, y| x.key.cmp(&y.key));
+        assert!(done[0].maps.is_none(), "the failed job reads as no mask");
+        assert!(done[1].maps.is_some(), "the pool kept deriving");
+        assert!(world.resource::<LegacyMaskWorker>().no_mask.contains("bad"));
+    }
+
+    /// Peak resident growth while one derivation runs, from `VmHWM`, per texel of its source. The
+    /// footprint constant must cover it (WKP-RES-003) without being wasteful. Run alone, in a process
+    /// of its own: `cargo test -p byroredux --bin byroredux -- --ignored --exact
+    /// legacy_mask::tests::footprint_bytes_per_texel_matches_the_measured_peak --nocapture`.
+    #[test]
+    #[ignore = "reads the process's peak RSS: run alone"]
+    fn footprint_bytes_per_texel_matches_the_measured_peak() {
+        fn status_bytes(field: &str) -> u64 {
+            let status = std::fs::read_to_string("/proc/self/status").expect("/proc/self/status");
+            let kb = status.lines().find_map(|l| l.strip_prefix(field)).expect("a status field");
+            kb.trim().trim_end_matches("kB").trim().parse::<u64>().expect("kB") * 1024
+        }
+        let (w, h) = (2048usize, 2048usize);
+        let source = bc3_with_alpha(w, h, &ramp(w, h), 12);
+        let texels = (w * h) as u64;
+        // Writing 5 to clear_refs resets the peak to the current size, so building the source above
+        // (a float ramp, freed again) does not hide the derivation's own peak.
+        std::fs::write("/proc/self/clear_refs", "5").expect("reset VmHWM");
+        let before = status_bytes("VmRSS:");
+        let maps = derive_maps(&source).expect("a ramp is a mask");
+        let growth = status_bytes("VmHWM:").saturating_sub(before);
+        let per_texel = growth.saturating_sub(source.len() as u64) as f64 / texels as f64;
+        eprintln!(
+            "derivation of {w}x{h}: peak growth {} MiB, {per_texel:.1} bytes per texel beyond the {} byte source, outputs {}+{} bytes, constant {}",
+            growth >> 20,
+            source.len(),
+            maps.roughness.len(),
+            maps.metalness.len(),
+            FOOTPRINT_BYTES_PER_TEXEL
+        );
+        assert!(footprint(&source) >= growth, "the footprint under-counts the measured peak");
+        assert!(per_texel * 2.0 >= FOOTPRINT_BYTES_PER_TEXEL as f64, "the constant is more than twice the measured peak");
     }
 
     /// Rev 71: a gate that captures an image reads zero only when nothing is in flight.
     #[test]
-    fn pending_derivations_counts_the_sources_still_running() {
+    fn pending_derivations_counts_the_sources_still_held() {
         let mut world = World::new();
-        assert_eq!(pending_derivations(&world), 0, "no worker, nothing pending");
-        world.init_resource::<LegacyMaskWorker>();
-        world.resource_mut::<LegacyMaskWorker>().in_flight.insert("a".into());
+        assert_eq!(pending_derivations(&world), 0, "no pool, nothing pending");
+        world.init_resource::<WorkerPool>();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        {
+            let pool = world.resource::<WorkerPool>();
+            let spec = JobSpec::new(0).keyed("a");
+            pool.submit(LEGACY_MASK, spec, move |_: &JobCtx| {
+                let _ = rx.recv();
+                None::<DerivedMaps>
+            })
+            .unwrap();
+        }
         assert_eq!(pending_derivations(&world), 1);
-        world.resource_mut::<LegacyMaskWorker>().in_flight.clear();
+        tx.send(()).unwrap();
+        drain_until(&mut world, 1);
         assert_eq!(pending_derivations(&world), 0);
     }
 

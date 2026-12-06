@@ -1,9 +1,10 @@
 # Engine Worker Pool — design
 
-**Status**: DRAFT (2026-12-06). Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
+**Status**: DRAFT (2026-12-06); Phase 1 built (2026-12-06). Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
 (#7790). It owns the *how* of WKP-POOL, WKP-PRIO, WKP-RES, WKP-DEL and WKP-OBS; the PRD owns the promise.
-The sites it replaces are in the [census](worker-pool-census.md). Nothing here is built: every "today"
-names its site at HEAD on 2026-12-06.
+The sites it replaces are in the [census](worker-pool-census.md). Phase 1 (#7792) built the pool and its
+first kind; §14 lists where the build differs from this text. Every "today" names its site at HEAD on
+2026-12-06, before that phase.
 
 ## 1. Why a scheduler of our own
 
@@ -180,3 +181,23 @@ The budgets restate none of these numbers.
 | 2 | One-worker machines have no reserve (§2) | Phase 1 reports `W` and the rule; no gate depends on it |
 | 3 | Footprints, kind caps and class budgets are proposals | Phase 1, from the heap probe and the noise floor |
 | 4 | Whether `wait` running a job inline can hold a lock the job also wants | Phase 1 unit test: `wait` is called with no ECS lock held |
+
+## 14. Phase 1 as built (`byroredux/src/worker_pool/`)
+
+Built: the pool, the three classes, the reserved worker, kind and class caps, class byte budgets,
+promote, cancel, keyed submit, the apply contract with a budget and a `wanted` check, the panic guard,
+`workers.status` and the bench tokens. The first kind is `legacy_mask`. Where it differs from the text
+above:
+
+| Design text | As built |
+|---|---|
+| `submit_keyed(kind, key, ..)` | `submit(kind, JobSpec::new(bytes).keyed(key), job)`; `holds(kind, key)` answers the question the caller asks before it pays to build the input |
+| `pool.apply::<K>(budget, ..)` | `pool.apply::<R>(kind, ..)`; the budget is the kind's `apply_budget` |
+| An index from `JobId` to its queue place | A scan of the three short queues; the queues hold tens of jobs |
+| `still_wanted` set at submit | `JobSpec::wanted(..)`, asked on the owning thread when the result arrives. The mask kind sets none: a result with no waiting material binds nothing, as before |
+| `JobId::wait()`, the `inline` counter | Not built: no Phase 1 consumer blocks. Phase 3 adds it with its first blocking consumer, and §13 point 4's test moves with it |
+| Footprint rule per kind | `JobSpec::new(bytes)` at submit. The mask's is the file plus 14 bytes per source texel, measured at 11.1 (49 MiB peak growth on a 2048 x 2048 source) by `footprint_bytes_per_texel_matches_the_measured_peak` |
+| Class caps and byte budgets | Constants in `worker_pool/mod.rs` (`engine_class_caps`, `ENGINE_CLASS_BUDGETS`: 256, 512 and 256 MiB). Only the Visible row is exercised; Phases 2 and 3 measure the others. Phase 4 makes them settings |
+| `W` | `half_parallelism()`, which `build_stream_parse_pool` now calls too, so the rule is written once |
+| Wait warning | A constant (1 s) until Phase 4's setting; no wait has been measured over 26 ms |
+

@@ -126,6 +126,7 @@ mod streaming_helpers;
 mod studio_host;
 mod systems;
 mod legacy_mask;
+mod worker_pool;
 mod static_height;
 mod terrain_height;
 mod terrain_patches;

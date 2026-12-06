@@ -138,6 +138,10 @@ impl App {
                 )
             })
             .unwrap_or_else(|| ("none".into(), "0x0".into(), "0x0".into()));
+        let worker_tokens = self
+            .world
+            .try_resource::<crate::worker_pool::WorkerPool>()
+            .map_or_else(|| "workers=0 wait_max_ms=0.00".to_owned(), |pool| pool.bench_tokens());
         let rt_integrity_line = self
             .world
             .try_resource::<RtIntegrityStats>()
@@ -162,7 +166,7 @@ impl App {
              upscaler={} render_extent={} output_extent={} \
              rt_tier_hist={}/{}/{}/{} rt_tier_warmup={} \
              skin_bones_live={}/{} skin_bones_dirty={}/{} \
-             skin_spill_budget={} skin_spill_no_span={} skin_copy_bytes={}",
+             skin_spill_budget={} skin_spill_no_span={} skin_copy_bytes={} {}",
             bench_mode,
             bench_mode.gate_label(),
             bench_mode.dt_label(),
@@ -273,6 +277,9 @@ impl App {
             stats.skin_pool_overflow_budget,
             stats.skin_pool_overflow_no_span,
             stats.skin_bone_world_copy_bytes,
+            // WKP-OBS-002 — appended (#3629 rule): the worker count and the
+            // largest wait of any job, so an A/B run shows queueing.
+            worker_tokens,
         );
         if let Some(line) = rt_integrity_line {
             println!("{line}");

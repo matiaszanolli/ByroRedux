@@ -95,12 +95,8 @@ pub fn join_with_timeout(
 /// `ThreadPoolBuilder::new().num_threads(N/2).build_global()` at boot,
 /// at the cost of halving the scheduler's own parallelism.
 pub(super) fn build_stream_parse_pool() -> rayon::ThreadPool {
-    let total = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    let worker_threads = (total / 2).max(1);
     rayon::ThreadPoolBuilder::new()
-        .num_threads(worker_threads)
+        .num_threads(crate::worker_pool::half_parallelism())
         .thread_name(|i| format!("byro-stream-parse-{i}"))
         .build()
         .expect("failed to build dedicated cell-stream rayon pool")

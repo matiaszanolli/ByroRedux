@@ -1,0 +1,637 @@
+//! The engine's worker pool (PRD `worker-pool`, design `docs/engine/worker-pool.md`).
+//!
+//! One scheduler over `std::thread` workers: three classes (Visible, Streaming, Background), a
+//! reserved worker for Visible, a cap per kind and per class, a byte budget per class, and results
+//! handed back to the owning thread at the kind's apply site. Rayon's global pool stays the
+//! scheduler's (WKP-POOL-004): the workers here are their own threads.
+//!
+//! A job is `FnOnce(&JobCtx) -> R + Send + 'static` plus its input moved in, so it cannot borrow the
+//! world (WKP-DEL-006). Its result is parked until [`WorkerPool::apply`] runs on the thread that owns
+//! the target state.
+
+mod report;
+#[cfg(test)]
+mod tests;
+
+use byroredux_core::ecs::Resource;
+use std::any::Any;
+use std::collections::{HashMap, VecDeque};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// The closed set of classes (PRD §3). The discriminant is the queue index and the scan order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Class {
+    /// On screen now: the frame shows the wrong thing until it lands.
+    Visible = 0,
+    /// Soon: something that will be on screen shortly.
+    Streaming = 1,
+    /// Whenever there is room.
+    Background = 2,
+}
+
+impl Class {
+    pub(crate) const ALL: [Class; 3] = [Class::Visible, Class::Streaming, Class::Background];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Class::Visible => "visible",
+            Class::Streaming => "streaming",
+            Class::Background => "background",
+        }
+    }
+}
+
+/// A job kind, declared once (WKP-POOL-003). A job of a kind the pool was not built with is refused.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct KindSpec {
+    pub(crate) name: &'static str,
+    /// The class a job of this kind starts at (WKP-PRIO-001).
+    pub(crate) class: Class,
+    /// The most jobs of this kind running at once (WKP-RES-002).
+    pub(crate) cap: usize,
+    /// The most finished jobs of this kind [`WorkerPool::apply`] hands over per call (WKP-DEL-002).
+    pub(crate) apply_budget: usize,
+}
+
+/// The kind of the legacy specular-mask derivation (PRD §3 row 7).
+pub(crate) const LEGACY_MASK: &str = "legacy_mask";
+
+/// Every kind the engine's pool is built with. A migration phase adds its rows here.
+pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
+    name: LEGACY_MASK,
+    class: Class::Visible,
+    // The thread count the service has today: the migration changes ordering and reporting, not
+    // concurrency (design §3).
+    cap: 2,
+    // No cap on a frame's applies: that is today's behaviour. Phase 2 and 3 set one from measured
+    // apply cost.
+    apply_budget: usize::MAX,
+}];
+
+/// The rule behind the worker count (WKP-POOL-002), reported verbatim by `workers.status`.
+pub(crate) const WORKER_RULE: &str = "half the available parallelism, at least one";
+
+/// The workers a machine of `parallelism` hardware threads gets (Q5).
+pub(crate) fn worker_count(parallelism: usize) -> usize {
+    (parallelism / 2).max(1)
+}
+
+/// [`worker_count`] for this machine. The cell-stream pool sizes itself with the same rule.
+pub(crate) fn half_parallelism() -> usize {
+    worker_count(std::thread::available_parallelism().map_or(4, |n| n.get()))
+}
+
+/// Class concurrency caps and byte budgets at the engine's default. Proposals (design §3): only the
+/// mask kind exists, so the Streaming and Background rows are unexercised until Phases 2 and 3 measure
+/// them. Phase 4 turns each into a setting (WKP-RES-005).
+fn engine_class_caps(workers: usize) -> [usize; 3] {
+    [workers, workers, (workers / 2).max(1)]
+}
+
+/// Host bytes a class's running jobs may hold. They sit under the per-game RSS budgets of
+/// [Memory Residency](../../../docs/prd/memory-residency.md) (design §11); one job larger than its
+/// class's budget still runs, alone.
+const ENGINE_CLASS_BUDGETS: [u64; 3] = [256 << 20, 512 << 20, 256 << 20];
+
+/// A job waiting longer than this logs once per kind (WKP-OBS-003). A Phase 4 setting.
+const WAIT_WARN: Duration = Duration::from_secs(1);
+
+/// Waits kept per kind for the p50 (design §9).
+const WAIT_RING: usize = 256;
+
+/// What the pool is built from. The engine's is [`PoolConfig::engine`]; a test builds its own.
+#[derive(Debug, Clone)]
+pub(crate) struct PoolConfig {
+    pub(crate) workers: usize,
+    pub(crate) class_caps: [usize; 3],
+    pub(crate) class_budgets: [u64; 3],
+    pub(crate) kinds: Vec<KindSpec>,
+}
+
+impl PoolConfig {
+    pub(crate) fn engine() -> Self {
+        let workers = half_parallelism();
+        Self {
+            workers,
+            class_caps: engine_class_caps(workers),
+            class_budgets: ENGINE_CLASS_BUDGETS,
+            kinds: KINDS.to_vec(),
+        }
+    }
+}
+
+/// Why a submit was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SubmitError {
+    /// The kind is not one the pool was built with (WKP-POOL-003).
+    UndeclaredKind(String),
+}
+
+/// The handle of a submitted job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct JobId(u64);
+
+/// What a running job sees: whether it has been cancelled and may stop early (design §5).
+#[allow(dead_code)] // the mask kind's job is too short to stop early; Phase 3's parse reads it
+pub(crate) struct JobCtx {
+    cancelled: Arc<AtomicBool>,
+}
+
+#[allow(dead_code)] // see the struct
+impl JobCtx {
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+}
+
+/// How a job is submitted: its footprint, an optional key that coalesces duplicates, and an optional
+/// check that its result is still wanted when it arrives.
+pub(crate) struct JobSpec {
+    footprint: u64,
+    key: Option<String>,
+    wanted: Option<Box<dyn Fn() -> bool + Send>>,
+}
+
+impl JobSpec {
+    /// A job that holds `footprint` bytes while it runs (WKP-RES-003).
+    pub(crate) fn new(footprint: u64) -> Self {
+        Self { footprint, key: None, wanted: None }
+    }
+
+    /// Coalesce with a job of the same kind and key that has not been applied yet: the submit
+    /// returns that job instead of queueing a second (design §5).
+    pub(crate) fn keyed(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// Asked on the owning thread when the result arrives; `false` drops it unapplied (WKP-DEL-005).
+    #[allow(dead_code)] // the mask kind binds nothing for an unmatched result; Phase 3's cell payload is the first caller
+    pub(crate) fn wanted(mut self, wanted: impl Fn() -> bool + Send + 'static) -> Self {
+        self.wanted = Some(Box::new(wanted));
+        self
+    }
+}
+
+/// How a job ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Outcome<R> {
+    Done(R),
+    /// The job panicked. The worker took its next job (WKP-DEL-004).
+    Failed,
+}
+
+/// One finished job, as [`WorkerPool::apply`] hands it over.
+#[derive(Debug)]
+pub(crate) struct Finished<R> {
+    #[allow(dead_code)] // a consumer that tracks jobs by handle (Phase 2) reads it
+    pub(crate) id: JobId,
+    pub(crate) key: Option<String>,
+    pub(crate) outcome: Outcome<R>,
+}
+
+type Work = Box<dyn FnOnce(&JobCtx) -> Box<dyn Any + Send> + Send>;
+
+struct Queued {
+    id: u64,
+    kind: usize,
+    footprint: u64,
+    submitted: Instant,
+    cancelled: Arc<AtomicBool>,
+    work: Work,
+}
+
+/// A result parked for its apply site.
+struct Parked {
+    id: u64,
+    result: Option<Box<dyn Any + Send>>,
+    wanted: Option<Box<dyn Fn() -> bool + Send>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Queued,
+    Running,
+    Parked,
+}
+
+/// Everything the pool knows about a job until its result is applied, dropped or cancelled.
+struct Rec {
+    kind: usize,
+    class: Class,
+    phase: Phase,
+    key: Option<String>,
+    cancelled: Arc<AtomicBool>,
+    wanted: Option<Box<dyn Fn() -> bool + Send>>,
+}
+
+#[derive(Default)]
+pub(crate) struct KindStats {
+    pub(crate) submitted: u64,
+    pub(crate) finished: u64,
+    pub(crate) failed: u64,
+    pub(crate) cancelled: u64,
+    pub(crate) dropped: u64,
+    pub(crate) applied: u64,
+    pub(crate) wait_max: Duration,
+    pub(crate) run_max: Duration,
+    pub(crate) waits: VecDeque<Duration>,
+    pub(crate) warned: bool,
+}
+
+struct KindState {
+    spec: KindSpec,
+    running: usize,
+    /// Jobs not yet applied, dropped or cancelled, in any phase: what a capture gate waits on.
+    pending: usize,
+    parked: VecDeque<Parked>,
+    started: Vec<(u64, Instant)>,
+    stats: KindStats,
+}
+
+struct State {
+    next_id: u64,
+    queues: [VecDeque<Queued>; 3],
+    running: [usize; 3],
+    held: [u64; 3],
+    held_max: [u64; 3],
+    kinds: Vec<KindState>,
+    jobs: HashMap<u64, Rec>,
+    keys: HashMap<(usize, String), u64>,
+    shutdown: bool,
+}
+
+struct Shared {
+    cfg: PoolConfig,
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // A panic in a job is caught before it reaches here; a poisoned lock is still consistent.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// The worker pool: an ECS resource, never saved (WKP-POOL-005).
+pub(crate) struct WorkerPool {
+    shared: Arc<Shared>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Resource for WorkerPool {}
+
+impl Default for WorkerPool {
+    fn default() -> Self {
+        Self::new(PoolConfig::engine())
+    }
+}
+
+impl WorkerPool {
+    pub(crate) fn new(cfg: PoolConfig) -> Self {
+        let workers = cfg.workers.max(1);
+        let kinds = cfg
+            .kinds
+            .iter()
+            .map(|spec| KindState {
+                spec: *spec,
+                running: 0,
+                pending: 0,
+                parked: VecDeque::new(),
+                started: Vec::new(),
+                stats: KindStats::default(),
+            })
+            .collect();
+        let state = State {
+            next_id: 0,
+            queues: Default::default(),
+            running: [0; 3],
+            held: [0; 3],
+            held_max: [0; 3],
+            kinds,
+            jobs: HashMap::new(),
+            keys: HashMap::new(),
+            shutdown: false,
+        };
+        let shared = Arc::new(Shared { cfg: PoolConfig { workers, ..cfg }, state: Mutex::new(state), wake: Condvar::new() });
+        let threads = (0..workers)
+            .map(|index| {
+                let shared = Arc::clone(&shared);
+                std::thread::Builder::new()
+                    .name(format!("byro-worker-{index}"))
+                    .spawn(move || worker_loop(&shared, index))
+                    .expect("worker pool thread")
+            })
+            .collect();
+        Self { shared, threads }
+    }
+
+    /// The worker count (WKP-POOL-002).
+    pub(crate) fn workers(&self) -> usize {
+        self.shared.cfg.workers
+    }
+
+    /// Queue `work` as a job of `kind`, which runs on a worker and whose result an
+    /// [`apply`](Self::apply) hands over. A keyed submit that finds its key held returns that job.
+    pub(crate) fn submit<R, F>(&self, kind: &str, spec: JobSpec, work: F) -> Result<JobId, SubmitError>
+    where
+        R: Send + 'static,
+        F: FnOnce(&JobCtx) -> R + Send + 'static,
+    {
+        let mut st = self.shared.lock();
+        let Some(kind_index) = st.kinds.iter().position(|k| k.spec.name == kind) else {
+            return Err(SubmitError::UndeclaredKind(kind.to_owned()));
+        };
+        if let Some(key) = &spec.key
+            && let Some(&held) = st.keys.get(&(kind_index, key.clone()))
+        {
+            return Ok(JobId(held));
+        }
+        let id = st.next_id;
+        st.next_id += 1;
+        let class = st.kinds[kind_index].spec.class;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if let Some(key) = &spec.key {
+            st.keys.insert((kind_index, key.clone()), id);
+        }
+        st.jobs.insert(
+            id,
+            Rec {
+                kind: kind_index,
+                class,
+                phase: Phase::Queued,
+                key: spec.key,
+                cancelled: Arc::clone(&cancelled),
+                wanted: spec.wanted,
+            },
+        );
+        st.kinds[kind_index].pending += 1;
+        st.kinds[kind_index].stats.submitted += 1;
+        st.queues[class as usize].push_back(Queued {
+            id,
+            kind: kind_index,
+            footprint: spec.footprint,
+            submitted: Instant::now(),
+            cancelled,
+            work: Box::new(move |ctx| Box::new(work(ctx))),
+        });
+        drop(st);
+        self.shared.wake.notify_all();
+        Ok(JobId(id))
+    }
+
+    /// Whether a job of `kind` under `key` has been submitted and not yet applied, dropped or cancelled.
+    pub(crate) fn holds(&self, kind: &str, key: &str) -> bool {
+        let st = self.shared.lock();
+        st.kinds
+            .iter()
+            .position(|k| k.spec.name == kind)
+            .is_some_and(|index| st.keys.contains_key(&(index, key.to_owned())))
+    }
+
+    /// Jobs of `kind` not yet applied, dropped or cancelled. A gate that needs a settled state
+    /// waits for zero (WKP-DEL-003).
+    pub(crate) fn pending(&self, kind: &str) -> usize {
+        self.shared.lock().kinds.iter().find(|k| k.spec.name == kind).map_or(0, |k| k.pending)
+    }
+
+    /// Jobs of every kind not yet applied, dropped or cancelled.
+    #[allow(dead_code)] // the gates ask per kind today; Phase 2's second kind is the first caller
+    pub(crate) fn pending_any(&self) -> usize {
+        self.shared.lock().kinds.iter().map(|k| k.pending).sum()
+    }
+
+    /// Raise a job that has not started to `class`. A lower class is refused, and a job that has
+    /// started cannot move (WKP-PRIO-003). It keeps its age within the new class.
+    #[allow(dead_code)] // Phase 2's texture promotion is the first caller; the pool's tests cover it
+    pub(crate) fn promote(&self, id: JobId, class: Class) -> bool {
+        let mut st = self.shared.lock();
+        let Some(rec) = st.jobs.get(&id.0) else { return false };
+        if rec.phase != Phase::Queued || class >= rec.class {
+            return false;
+        }
+        let from = rec.class as usize;
+        let Some(pos) = st.queues[from].iter().position(|q| q.id == id.0) else { return false };
+        let job = st.queues[from].remove(pos).expect("position just found");
+        let to = &mut st.queues[class as usize];
+        let at = to.iter().position(|q| q.id > job.id).unwrap_or(to.len());
+        to.insert(at, job);
+        st.jobs.get_mut(&id.0).expect("rec exists").class = class;
+        drop(st);
+        self.shared.wake.notify_all();
+        true
+    }
+
+    /// Cancel a job (WKP-PRIO-004). One that has not started never runs; a running one has its
+    /// [`JobCtx::cancelled`] set and its result is dropped; a parked one is removed unapplied.
+    /// `false` when the job is unknown or already applied.
+    #[allow(dead_code)] // Phase 3's cell cancel is the first caller; the pool's tests cover it
+    pub(crate) fn cancel(&self, id: JobId) -> bool {
+        let mut st = self.shared.lock();
+        let Some(rec) = st.jobs.get(&id.0) else { return false };
+        match rec.phase {
+            Phase::Running => {
+                rec.cancelled.store(true, Ordering::Relaxed);
+                true
+            }
+            Phase::Queued => {
+                let class = rec.class as usize;
+                st.queues[class].retain(|q| q.id != id.0);
+                st.forget(id.0, Forget::Cancelled);
+                true
+            }
+            Phase::Parked => {
+                let kind = rec.kind;
+                st.kinds[kind].parked.retain(|p| p.id != id.0);
+                st.forget(id.0, Forget::Cancelled);
+                true
+            }
+        }
+    }
+
+    /// Hand the owning thread up to the kind's apply budget of finished jobs, oldest first. A job
+    /// whose [`JobSpec::wanted`] now says no is dropped without calling `apply`. Returns how many
+    /// were applied. Runs `apply` on the calling thread with no pool lock held (WKP-DEL-001).
+    pub(crate) fn apply<R: Send + 'static>(&self, kind: &str, mut apply: impl FnMut(Finished<R>)) -> usize {
+        let budget = {
+            let st = self.shared.lock();
+            let Some(k) = st.kinds.iter().find(|k| k.spec.name == kind) else { return 0 };
+            k.spec.apply_budget
+        };
+        let mut applied = 0;
+        while applied < budget {
+            let Some((id, key, outcome, wanted)) = self.take_parked::<R>(kind) else { break };
+            if wanted.is_some_and(|wanted| !wanted()) {
+                self.shared.lock().forget(id, Forget::Dropped);
+                continue;
+            }
+            // Released before the call, so the apply site may submit the same key again.
+            self.shared.lock().forget(id, Forget::Applied);
+            apply(Finished { id: JobId(id), key, outcome });
+            applied += 1;
+        }
+        applied
+    }
+
+    fn take_parked<R: Send + 'static>(&self, kind: &str) -> Option<ParkedTake<R>> {
+        let mut st = self.shared.lock();
+        let index = st.kinds.iter().position(|k| k.spec.name == kind)?;
+        let parked = st.kinds[index].parked.pop_front()?;
+        let key = st.jobs.get(&parked.id).and_then(|r| r.key.clone());
+        let outcome = match parked.result.map(|r| r.downcast::<R>()) {
+            Some(Ok(value)) => Outcome::Done(*value),
+            Some(Err(_)) => {
+                log::error!(target: "engine::workers", "a `{kind}` result was not the type its apply site asked for");
+                st.kinds[index].stats.failed += 1;
+                Outcome::Failed
+            }
+            None => Outcome::Failed,
+        };
+        let wanted = parked.wanted;
+        Some((parked.id, key, outcome, wanted))
+    }
+}
+
+type ParkedTake<R> = (u64, Option<String>, Outcome<R>, Option<Box<dyn Fn() -> bool + Send>>);
+
+impl Drop for WorkerPool {
+    fn drop(&mut self) {
+        self.shared.lock().shutdown = true;
+        self.shared.wake.notify_all();
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// How a job leaves the table.
+#[derive(Clone, Copy)]
+enum Forget {
+    Applied,
+    Dropped,
+    Cancelled,
+}
+
+impl State {
+    /// Remove a job's record, release its key and count how it ended.
+    fn forget(&mut self, id: u64, how: Forget) {
+        let Some(rec) = self.jobs.remove(&id) else { return };
+        if let Some(key) = rec.key {
+            self.keys.remove(&(rec.kind, key));
+        }
+        let kind = &mut self.kinds[rec.kind];
+        kind.pending = kind.pending.saturating_sub(1);
+        match how {
+            Forget::Applied => kind.stats.applied += 1,
+            Forget::Dropped => kind.stats.dropped += 1,
+            Forget::Cancelled => kind.stats.cancelled += 1,
+        }
+    }
+
+    /// The first queued job `worker` may start now: the highest class that has one passing the kind
+    /// cap, the class cap and the class byte budget (design §3). `reserved` workers take Visible only.
+    fn pick(&mut self, cfg: &PoolConfig, reserved: bool) -> Option<Queued> {
+        for class in Class::ALL {
+            let c = class as usize;
+            if reserved && class != Class::Visible {
+                break;
+            }
+            if self.running[c] >= cfg.class_caps[c] {
+                continue;
+            }
+            let at = self.queues[c].iter().position(|q| {
+                self.kinds[q.kind].running < self.kinds[q.kind].spec.cap
+                    && (self.held[c] == 0 || self.held[c].saturating_add(q.footprint) <= cfg.class_budgets[c])
+            });
+            if let Some(at) = at {
+                return self.queues[c].remove(at);
+            }
+        }
+        None
+    }
+}
+
+fn worker_loop(shared: &Shared, index: usize) {
+    // With two or more workers, worker 0 only takes Visible jobs, so a Visible job never waits for
+    // every worker to finish a lower-class one (WKP-RES-001). One worker has no reserve.
+    let reserved = index == 0 && shared.cfg.workers >= 2;
+    loop {
+        let (job, class, spec_name) = {
+            let mut st = shared.lock();
+            loop {
+                if st.shutdown {
+                    return;
+                }
+                if let Some(job) = st.pick(&shared.cfg, reserved) {
+                    let class = st.jobs.get(&job.id).map_or(Class::Background, |r| r.class);
+                    let c = class as usize;
+                    st.running[c] += 1;
+                    st.held[c] += job.footprint;
+                    st.held_max[c] = st.held_max[c].max(st.held[c]);
+                    let wait = job.submitted.elapsed();
+                    let kind = &mut st.kinds[job.kind];
+                    kind.running += 1;
+                    kind.started.push((job.id, Instant::now()));
+                    kind.stats.wait_max = kind.stats.wait_max.max(wait);
+                    if kind.stats.waits.len() == WAIT_RING {
+                        kind.stats.waits.pop_front();
+                    }
+                    kind.stats.waits.push_back(wait);
+                    let name = kind.spec.name;
+                    if wait > WAIT_WARN && !kind.stats.warned {
+                        kind.stats.warned = true;
+                        log::warn!(target: "engine::workers", "first `{name}` job to wait over {WAIT_WARN:?}: {wait:?}");
+                    }
+                    if let Some(rec) = st.jobs.get_mut(&job.id) {
+                        rec.phase = Phase::Running;
+                    }
+                    break (job, class, name);
+                }
+                st = shared.wake.wait(st).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let ctx = JobCtx { cancelled: Arc::clone(&job.cancelled) };
+        let began = Instant::now();
+        let work = job.work;
+        let result = catch_unwind(AssertUnwindSafe(|| work(&ctx)));
+        let ran = began.elapsed();
+        let mut st = shared.lock();
+        let c = class as usize;
+        st.running[c] -= 1;
+        st.held[c] = st.held[c].saturating_sub(job.footprint);
+        {
+            let kind = &mut st.kinds[job.kind];
+            kind.running -= 1;
+            kind.started.retain(|(id, _)| *id != job.id);
+            kind.stats.run_max = kind.stats.run_max.max(ran);
+        }
+        if job.cancelled.load(Ordering::Relaxed) {
+            st.forget(job.id, Forget::Cancelled);
+        } else {
+            let kind = &mut st.kinds[job.kind];
+            let result = match result {
+                Ok(value) => {
+                    kind.stats.finished += 1;
+                    Some(value)
+                }
+                Err(_) => {
+                    kind.stats.failed += 1;
+                    log::warn!(target: "engine::workers", "a `{spec_name}` job panicked; its worker took the next job");
+                    None
+                }
+            };
+            let wanted = st.jobs.get_mut(&job.id).and_then(|rec| {
+                rec.phase = Phase::Parked;
+                rec.wanted.take()
+            });
+            st.kinds[job.kind].parked.push_back(Parked { id: job.id, result, wanted });
+        }
+        drop(st);
+        // A freed worker, kind slot and byte budget can let a held-back job start.
+        shared.wake.notify_all();
+    }
+}
