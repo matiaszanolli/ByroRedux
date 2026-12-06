@@ -11,6 +11,7 @@
 #      into the authored count (1) of VegetableStarch (000657FE), and raises `Food Cooked` once.
 #   2. Weapons workbench, a held 10mm pistol (00004822): `co_mod_10mm_Receiver_MoreDamage1` (0014FC8F, no
 #      perk) is offered for the selected copy and spends 6 steel, 4 screws, 3 oil, 3 adhesive, 4 gears.
+#      The 10mm is equipped first: the receiver raises its equipped damage by a quarter.
 #      Both modifications raise `Weapons Improved` and `Armor Improved` once each (corpus §6, #7761).
 #   3. Armor workbench, a held leather chest piece (Armor_Leather_Torso 0007B9C6):
 #      `co_mod_armor_Leather_Lining_Torso_Lighter` (00194436, no perk) spends 4 cork, 3 adhesive,
@@ -18,7 +19,7 @@
 #   Components are given as their loose scrap items (CMPO "Scrap Item": c_Steel_scrap 000731A4 and kin).
 #   4. Ledger (interim rule §6.1, #7664): a second 10mm takes the same receiver one steel short; a Tin Can is
 #      broken down for it and the surplus steel returns loose.
-#   5. Save and load: the installed modifications (`inv.mods`) survive the reload unchanged.
+#   5. Save and load: the installed modifications (`inv.mods`) and the equipped damage survive unchanged.
 # Armed: Phase 3 landed (#7658).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -49,11 +50,25 @@ crafting_expect "$LOG_DIR/stat-food.log" "Food Cooked = 1" "the stove craft did 
 crafting_goto_bench 001AB76D
 give 00004822 1
 give 000731A4 6; give 00069081 4; give 001BF732 3; give 001BF72E 3; give 0006907E 4
+# The 10mm is in hand before the receiver goes on, so its equipped damage is read before and after
+# (CRFT-TXN-006): the receiver authors one Attack Damage MUL+ADD row of 0.25 (corpus §6, #7788).
+crafting_cmd "inv.equip 0x00004822" "$LOG_DIR/equip.log" || crafting_fail "inv.equip unavailable"
+sleep 2
+equipped_damage() {
+    crafting_cmd "inventory.status" "$1" || crafting_fail "inventory.status unavailable"
+    sed -n 's/.*equipped_weapon=0x00004822 .* damage=\([0-9.]*\) .*/\1/p' "$1" | head -1
+}
+DAMAGE_BEFORE="$(equipped_damage "$LOG_DIR/damage-before.log")"
+[ -n "$DAMAGE_BEFORE" ] || crafting_fail "the 10mm is not the equipped weapon"
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/weapons.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/weapons.log" "0014FC8F " "the weapons workbench does not offer the 10mm receiver"
 CRAFT_DONE=Installed crafting_make_expect 0014FC8F "the 10mm receiver" 000731A4:-6 00069081:-4 001BF732:-3 001BF72E:-3 0006907E:-4 00004822:0
 crafting_cmd "inv.mods" "$LOG_DIR/mods-weapon.log" || crafting_fail "inv.mods unavailable"
 crafting_expect "$LOG_DIR/mods-weapon.log" "00004822 x1 mods" "the 10mm does not carry the installed receiver"
+DAMAGE_AFTER="$(equipped_damage "$LOG_DIR/damage-after.log")"
+awk -v before="$DAMAGE_BEFORE" -v after="$DAMAGE_AFTER" 'BEGIN { d = after - before * 1.25; exit !(after > before && d < 0.1 && d > -0.1) }' \
+    || crafting_fail "the equipped 10mm's damage went from $DAMAGE_BEFORE to ${DAMAGE_AFTER:-nothing}, not up a quarter"
+echo "crafting-fo4: equipped 10mm damage $DAMAGE_BEFORE -> $DAMAGE_AFTER"
 crafting_cmd "misc.stat Weapons_Improved" "$LOG_DIR/stat-weapons.log" || crafting_fail "misc.stat unavailable"
 crafting_expect "$LOG_DIR/stat-weapons.log" "Weapons Improved = 1" "the receiver did not raise Weapons Improved once"
 
@@ -91,6 +106,9 @@ crafting_expect "$LOG_DIR/mods-after.log" "00004822 x1 mods" "the load lost the 
 crafting_expect "$LOG_DIR/mods-after.log" "0007B9C6 x1 mods" "the load lost the leather chest piece's lining"
 diff <(grep "mods \[" "$LOG_DIR/mods-before.log") <(grep "mods \[" "$LOG_DIR/mods-after.log") > /dev/null \
     || crafting_fail "the installed modifications changed across the save and load"
+DAMAGE_LOADED="$(equipped_damage "$LOG_DIR/damage-loaded.log")"
+[ "$DAMAGE_LOADED" = "$DAMAGE_AFTER" ] \
+    || crafting_fail "the equipped 10mm's damage is ${DAMAGE_LOADED:-missing} after the load, $DAMAGE_AFTER before it"
 
 crafting_pass "the stove made its authored count, the selected 10mm and leather chest piece took their" \
     "modifications for the exact component cost, a junk shortfall was broken down with its surplus" \
