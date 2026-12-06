@@ -1,6 +1,6 @@
 # Crafting Support — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 16 records the owner's approval of the reworded Fallout 4 reward rule in §6.1. Revision 15 recorded the §6.1 trace issues. Revision 14 recorded the owner's approval of revision 13's §6.1 interim rule for crafting stations whose Uses Skill is not Smithing. Revision 12 recorded the owner's approval of revision 11.
+**Status**: ACTIVE (2026-12-06). Revision 18 records the owner's approval of revision 17's §6.1 interim rule for Fallout 4 material sources, junk breakdown and surplus. Revision 16 records the owner's approval of the reworded Fallout 4 reward rule in §6.1. Revision 15 recorded the §6.1 trace issues. Revision 14 recorded the owner's approval of revision 13's §6.1 interim rule for crafting stations whose Uses Skill is not Smithing. Revision 12 recorded the owner's approval of revision 11.
 
 **Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Verify items are tracked in the [corpus verify register](../engine/crafting-corpus.md#7-verify-register).
 
@@ -336,12 +336,12 @@ differing from the original; the report and the open issue keep that visible.
 | Fallout 4 crafting awards no experience until the amount is sourced (the original does award it), and each operation raises the tracked stat named for it ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 3 | #7761 |
 | A batch is one commit, one event and one reward ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | Each wave with batch crafting | #7762 |
 | Starfield shows a recipe's authored cost; perks that scale cost or result are reported as not modeled ([corpus §6](../engine/crafting-corpus.md#6-per-title-reward-table)) | 4 | #7763 |
+| Fallout 4 component recipes (rev 17, approved rev 18; [corpus §7](../engine/crafting-corpus.md#7-verify-register)): the workbench's stock is spent before the player's inventory ([CK Constructible Object](https://falloutck.uesp.net/wiki/Constructible_Object)), and the engine keeps no workshop stock, so the player's inventory is the only source; loose components are spent first; a shortfall of one component is met by breaking down whole junk items that author it (`CVPA` rows) in stored order, as the CK's Papyrus `RemoveComponents` does ([CK page](https://falloutck.uesp.net/wiki/RemoveComponents_-_ObjectReference)); every component of a broken item beyond the need is returned as loose components to the inventory the item came from; equipped items and items that are not junk are never broken down; stock at settlements joined by a supply line is not drawn | 3 | #7664 |
 | Fallout 4 bench-to-class, swap, removal and other copies ([crafting design §8](../engine/crafting.md#8-modify-operations-the-equipment-contract)) | 3 | #7764 |
 | Starfield research contribution and equipment change follow [crafting design §9](../engine/crafting.md#9-research) and §8; no retail trace was recorded | 4 | #7765 |
 
-Fallout 4 material exclusions, junk breakdown and surplus have no interim rule.
-Wave 3 stays open until #7664 records the trace or a rule is added to this
-table.
+Fallout 4 material exclusions, junk breakdown and surplus have the interim rule
+in the row above until #7664 records the trace.
 
 ## 7. Per-game scope and acceptance
 
@@ -542,3 +542,5 @@ recipe status.
 | 14 | 2026-12-05 | Owner approval of revision 13: the §6.1 interim rule for a Skyrim crafting station whose Uses Skill is not Smithing | owner: approved |
 | 15 | 2026-12-05 | §6.1 trace issues filed and recorded: #7760 to #7766 | — |
 | 16 | 2026-12-05 | §6.1 Fallout 4 reward rule reworded: shipped data shows the original awards crafting experience (#7761); the engine still awards none until the amount is sourced | owner: approved |
+| 17 | 2026-12-06 | §6.1 interim rule proposed for Fallout 4 material sources, junk breakdown and surplus (#7664); CRFT-TXN-005 unchanged | claude: revise |
+| 18 | 2026-12-06 | Owner approval of revision 17: the §6.1 interim rule for Fallout 4 material sources, junk breakdown and surplus | owner: approved |
