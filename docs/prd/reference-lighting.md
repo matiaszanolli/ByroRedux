@@ -1,10 +1,10 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 59. The change history is in
+**Status**: ACTIVE (2026-12-06). Revision 60. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
-closed or filed as an issue except V14–V16 (rev 58).
+closed or filed as an issue (V14–V16 filed in rev 60).
 
-**Tracking**: #6595 (parent). Phases: #6596 (0), #6601 (1a), #6598 (1b), #6602 (2), #6603 (3), #6604 (4), #6599 (5).
+**Tracking**: #6595 (parent). Phases: #6596 (0), #6601 (1a), #6598 (1b), #6602 (2), #6603 (3), #6604 (4), #7787 (4b), #6599 (5).
 Phase 3 children: #6721
 (RLT-SHD-012, closed in rev 40), #7091 (the light-animation seed, an
 RLT-OPS-004 regression, fixed in rev 41). Phase 3 closed in rev 41. Phase 4 children: #7151 (RLT-IBL-008 F3, fixed in rev 48), #7148 (exterior reference rungs carrying a medium, closed 2026-12-01). Phase 4 closed in rev 50. M51 tools built here: #6600
@@ -1540,9 +1540,9 @@ checked in.
 | V11 | Whether `specular_strength` 0 removes every specular contribution (RLT-GI-010) | Closed in rev 8: no — the GI walk keeps a GGX lobe and (1 − F) weights; a Lambertian switch is needed (RLT-GI-010) |
 | V12 | The BGSM smoothness-to-roughness conversion (RLT-IBL-008 F3) | Not verifiable from the cited source; filed in rev 8 as #6606 (Phase 4) |
 | V13 | Whether the reference renderer's rough conductor and dielectric BSDFs model multiple scattering (RLT-REF-008) | Closed in rev 8: none does; engine runs `DBG_DISABLE_MULTISCATTER` (RLT-REF-008) |
-| V14 | Per title, how many `legacy_no_signal` materials carry a specular mask, the mask's histogram, and the split by texture path into clothing, skin, hair, weapons, architecture and vehicles (RLT-IBL-012, RLT-IBL-014) | Open (rev 58); the census extends `crates/nif/examples/env_mask_census.rs`, filed on approval |
-| V15 | Whether the texture registry can hold a texture derived at run time from another texture's decoded alpha under M39 streaming and the memory-residency caps (RLT-IBL-015) | Open (rev 58); filed on approval |
-| V16 | How the original Fallout 3 and Fallout: New Vegas shaders use the normal-map alpha (§6 row 13) | Open (rev 58); no cited source read yet, so §6 row 13 states only what the NIF authors |
+| V14 | Per title, how many `legacy_no_signal` materials carry a specular mask, the mask's histogram, and the split by texture path into clothing, skin, hair, weapons, architecture and vehicles (RLT-IBL-012, RLT-IBL-014) | Filed in rev 60 as #7784; the census extends `crates/nif/examples/env_mask_census.rs` |
+| V15 | Whether the texture registry can hold a texture derived at run time from another texture's decoded alpha under M39 streaming and the memory-residency caps (RLT-IBL-015) | Filed in rev 60 as #7785 |
+| V16 | How the original Fallout 3 and Fallout: New Vegas shaders use the normal-map alpha (§6 row 13) | Filed in rev 60 as #7786; no cited source read yet, so §6 row 13 states only what the NIF authors |
 
 **Phase 1a — Apparatus for L4 and the global checks, proven.** Depends
 on M51's exporter and EXR-writer issues and on the acceptance of
@@ -1977,3 +1977,4 @@ Each needs the project owner. The recommendation is the first option.
 | 57 | 2026-12-05 | Review round 10 folded in: the gates the `m-light` workflow runs (RLT-OPS-001 list widened to A14-A19, marked not met); §3.4's engine side since Phases 2 and 4; A7's box-rung command; RLT-IBL-009, RLT-SHD-005 / -006 and RLT-REF-016 publication state; M51's acceptance of RLT-EXP; missing Met notes; "every §8 metric" scoped to image metrics, with the other metrics' homes; RLT-PERF-005 wording; readings moved to links. #7671: the contact floor and validation plane normal map is linear at amplitude 0.5 (RLT-REF-014, RLT-CON-007); with the owner's go-ahead all ten A5 rows are re-frozen on it and an A5 band losing more than 1 % of its pixels now fails (§2; the 1 % limit is the implementation's choice). The owner approved the re-freeze and the guard, not yet the other changes in this row ([record](../audits/MLIGHT_a5_refreeze_2026-12-05.md)) | claude: revise |
 | 58 | 2026-12-06 | Owner request (2026-12-06): rusty and worn metal on FO3 and FNV content is drawn as a matte dielectric, the first example the FNV motorbikes outside the Goodsprings Saloon (route `legacy_no_signal`, roughness 0.85, metalness 0; 1,595 of 2,057 material instances in a 3 × 3 ring read that pair; [dump](../audits/MLIGHT_legacy_mask_2026-12-06.tsv)). Adds RLT-IBL-012…015 (a legacy specular mask sets roughness and metalness per texel at the translation boundary, through the SMM map slots; the derivation's bounds; every other route unchanged; one shared derived map per source), the route `legacy_mask_map` and the term *specular mask* (§2), §6 row 13, §7.1's scope paragraph, A20, Phase 4b, V14–V16 and Q11, which the owner decided the same day: the recommendation (the 0.30 dielectric cap). Not yet approved as a revision. No code, shader, threshold or frozen floor changes | claude: revise |
 | 59 | 2026-12-06 | Owner approved revision 58: RLT-IBL-012…015, the route `legacy_mask_map`, §6 row 13, A20, Phase 4b and Q11's decision (the 0.30 dielectric cap). V14–V16 and the Phase 4b issues are not filed yet | owner: approved |
+| 60 | 2026-12-06 | Phase 4b issues filed: #7787 (the phase), #7784 (V14 census), #7785 (V15 registry), #7786 (V16 original shader use); the Tracking line names #7787. No requirement changes | — |
