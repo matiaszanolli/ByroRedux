@@ -9,14 +9,12 @@ Images require review; a nonempty TLAS alone does not prove correct lighting.
 import argparse
 import json
 import math
-import os
 from pathlib import Path
 import re
-import socket
-import struct
-import subprocess
-import time
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from byro_debug import Engine  # noqa: E402
 
 SCENES = {
     "oblivion": "ICMarketDistrictTheGildedCarafe",
@@ -28,77 +26,18 @@ SCENES = {
 }
 
 
-def receive_exact(connection, size):
-    data = bytearray()
-    while len(data) < size:
-        chunk = connection.recv(size - len(data))
-        if not chunk:
-            raise RuntimeError("engine closed the debug connection")
-        data.extend(chunk)
-    return data
-
-
 def capture_scene(repo, out, game, cell, timeout, actor_count, actor_yaw, actor_rise,
                   actor_distance):
     out.mkdir(parents=True, exist_ok=True)
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        port = reservation.getsockname()[1]
-    env = dict(os.environ, BYRO_DEBUG_PORT=str(port), BYRO_VALIDATION="1",
-               BYROREDUX_FIXED_DT="0",
-               RUST_LOG="warn,byroredux::app_events=info")
-    env.pop("WAYLAND_DISPLAY", None)
-    env.pop("XDG_SESSION_TYPE", None)
-    command = [str(repo / "target/release/byroredux"), "--game", game,
-               "--cell", cell, "--fly", "--upscaler", "taa"]
-    transcript = []
-    connection = None
-    with (out / "engine.log").open("w") as log:
-        process = subprocess.Popen(command, cwd=repo, env=env, stdout=log, stderr=log)
+    command = ["--game", game, "--cell", cell, "--fly", "--upscaler", "taa"]
+    env = dict(BYRO_VALIDATION="1", BYROREDUX_FIXED_DT="0")
+    with Engine(repo, command, out / "engine.log", timeout, env) as engine:
+        request, settle = engine.request, engine.settle
         try:
-            deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
-                if process.poll() is not None:
-                    raise RuntimeError(f"engine exited during loading: {process.returncode}")
-                try:
-                    connection = socket.create_connection(("127.0.0.1", port), timeout=1)
-                    connection.settimeout(timeout)
-                    break
-                except OSError:
-                    time.sleep(0.25)
-            if connection is None:
-                raise TimeoutError("engine debug server did not become ready")
-
-            def request(cmd, **fields):
-                payload = dict(cmd=cmd, **fields)
-                encoded = json.dumps(payload).encode()
-                response_deadline = time.monotonic() + timeout
-                while True:
-                    connection.sendall(struct.pack(">I", len(encoded)) + encoded)
-                    length = struct.unpack(">I", receive_exact(connection, 4))[0]
-                    if length > 64 * 1024 * 1024:
-                        raise RuntimeError(f"oversized debug response: {length}")
-                    response = json.loads(receive_exact(connection, length))
-                    transcript.append({"request": payload, "response": response})
-                    if response.get("kind") != "error":
-                        return response
-                    message = response.get("message", response)
-                    # Cold pipeline compilation can exceed the server's five
-                    # second command timeout. All commands here are read-only
-                    # or idempotent; screenshots are cancelled by the server.
-                    if (message == "timeout waiting for engine response"
-                            and time.monotonic() < response_deadline):
-                        continue
-                    raise RuntimeError(message)
-
-            def settle(frames=30):
-                for _ in range(frames):
-                    request("stats")
-
             def view(name, filename):
                 request("eval", expr=f"render.debug {name}")
                 settle()
-                request("screenshot", path=str(out / filename))
+                engine.screenshot(out / filename)
 
             def frame_actor(actor):
                 response = request("eval", expr=f"cam.tp {actor['id']}")["data"]
@@ -133,7 +72,7 @@ def capture_scene(repo, out, game, cell, timeout, actor_count, actor_yaw, actor_
                       "geometry_admission_limited": admission_limited,
                       "actor_view": {"yaw": actor_yaw, "rise": actor_rise,
                                      "distance": actor_distance},
-                      "command": command}
+                      "command": engine.command}
             (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
             print(f"{game}: loaded, {len(actors)} actors; capturing images", flush=True)
             view("direct_only", "scene-direct.png")
@@ -157,16 +96,7 @@ def capture_scene(repo, out, game, cell, timeout, actor_count, actor_yaw, actor_
             (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
             return result
         finally:
-            (out / "protocol.json").write_text(json.dumps(transcript, indent=2) + "\n")
-            if connection is not None:
-                connection.close()
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=20)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+            engine.save_transcript(out / "protocol.json")
 
 
 def main():
