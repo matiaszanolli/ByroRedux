@@ -71,11 +71,14 @@ let yaw = 0, pitch = 0;
 
 const unlabelable = id => labels[id]?.status === "unlabelable";
 
-// Per game: the first `sample` ranks that can be labelled.
+// A card labelled for the other set (a label with no `set` belongs to the first sample).
+const otherSet = id => labels[id]?.status === "labelled" && (labels[id].set ?? "first") !== data.set;
+
+// Per game: the first `sample` ranks that can be labelled, for this set.
 function wanted(game) {
   return data.cards.filter(c => game in c.games)
     .sort((a, b) => a.games[game] - b.games[game])
-    .filter(c => !unlabelable(c.id))
+    .filter(c => !unlabelable(c.id) && !otherSet(c.id))
     .slice(0, data.sample);
 }
 
@@ -85,7 +88,7 @@ function queue() {
 }
 
 function progress() {
-  let html = "<b>Hair card labelling</b>";
+  let html = `<b>Hair card labelling${data.set === "held_out" ? ", held-out set" : ""}</b>`;
   for (const [game, name] of Object.entries(GAME_NAMES)) {
     const list = wanted(game);
     const done = list.filter(c => labels[c.id]?.status === "labelled").length;

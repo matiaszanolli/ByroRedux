@@ -8,6 +8,11 @@
 2. python3 scripts/hair-card-label.py prepare
 3. python3 scripts/hair-card-label.py serve      # then open the printed address
 
+The held-out set (PRD hair-shading Q11, rev 9) is the next SAMPLE hair cards per game after
+the first sample, in rank order, skipping cards already labelled in the first sample under
+another game. Export with the census's full reserve, `prepare`, then
+`serve --set held_out`: its labels carry `"set": "held_out"`; the first sample's carry none.
+
 Everything under target/tmp/hair-label/ is game data and stays out of the repository.
 The labels, coordinates and angles keyed by asset path, are written to
 docs/data/hair-cards/labels.json as they are saved. Needs Pillow and numpy.
@@ -30,6 +35,7 @@ LABELS = ROOT / "docs" / "data" / "hair-cards" / "labels.json"
 PAGE = Path(__file__).with_suffix(".html")
 GAMES = ["fnv", "fo3", "oblivion", "skyrim_se", "fo4"]
 SAMPLE = 20  # Must match `hair_input_census`.
+FIRST = "first"
 MIN_STROKES = 3
 # Mean difference (0-255) up to which two games' textures are the same picture.
 SAME_PICTURE = 2.0
@@ -236,7 +242,8 @@ def serve(args):
             if path == "/":
                 return self.reply(200, "text/html; charset=utf-8", PAGE.read_bytes())
             if path == "/cards.json":
-                return self.reply(200, "application/json", listing.read_bytes())
+                data = json.dumps({**json.loads(listing.read_bytes()), "set": args.set})
+                return self.reply(200, "application/json", data.encode())
             if path == "/labels":
                 data = json.dumps(labels["cards"]).encode()
                 return self.reply(200, "application/json", data)
@@ -267,7 +274,10 @@ def serve(args):
                     raise ValueError("bad length")
                 body = json.load(io.BytesIO(self.rfile.read(length)))
                 card = cards[body["id"]]
-                labels["cards"][card["id"]] = checked(card, body)
+                labels["cards"][card["id"]] = {
+                    **checked(card, body),
+                    **({} if args.set == FIRST else {"set": args.set}),
+                }
             except (ValueError, KeyError, TypeError, AttributeError) as error:
                 return self.reply(400, "text/plain", str(error).encode())
             save_labels(labels_path, labels)
@@ -288,6 +298,7 @@ def main():
     server = commands.add_parser("serve", help="serve the labelling page on this machine")
     server.add_argument("--port", type=int, default=8765)
     server.add_argument("--labels", default=str(LABELS))
+    server.add_argument("--set", default=FIRST, choices=[FIRST, "held_out"])
     args = parser.parse_args()
     {"prepare": prepare, "serve": serve}[args.command](args)
 

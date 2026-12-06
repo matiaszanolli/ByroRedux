@@ -19,8 +19,8 @@
 //!    round.
 //! 4. Ranks 1 to [`SAMPLE`] are the sample. A card that is not hair, or that nobody can label,
 //!    is replaced by the next rank, up to [`SAMPLE`] + [`RESERVE`]; the labelled sample is the
-//!    first [`SAMPLE`] ranks that are hair (PRD §10 Q11 as decided 2026-12-06). Raising
-//!    [`RESERVE`] only appends ranks: the dealing is a prefix of itself.
+//!    first [`SAMPLE`] ranks that are hair (PRD §10 Q11 as decided 2026-12-06); the held-out set
+//!    is the next [`SAMPLE`] after it. Raising [`RESERVE`] only appends: a prefix of itself.
 //!
 //! ```text
 //! cargo run --release -p byroredux --example hair_input_census -- \
@@ -45,7 +45,7 @@ use std::rc::Rc;
 const MIN_TRIANGLES: usize = 2;
 const MIN_UV_AREA: f32 = 0.002;
 const SAMPLE: usize = 20;
-const RESERVE: usize = 80;
+const RESERVE: usize = 280;
 const FIRST_FO4_BSVER: u32 = 130;
 const FIRST_FO76_BSVER: u32 = 152;
 
