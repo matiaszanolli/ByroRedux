@@ -1,0 +1,66 @@
+diff --git a/crates/renderer/shaders/taa.comp b/crates/renderer/shaders/taa.comp
+index 621357b5f..ebba48a23 100644
+--- a/crates/renderer/shaders/taa.comp
++++ b/crates/renderer/shaders/taa.comp
+@@ -131,6 +131,9 @@ void main() {
+     // `every_output_store_forwards_the_coverage_lane` exists to catch
+     // exactly that edit. See #676 / DEN-6 for the original fix.
+     vec4 curr    = texelFetch(uCurrHdr, pix, 0);
++    // PHASE0-INSTRUMENT (HAIR-TMP-003, throwaway, never committed): gamma > 5 selects the probe.
++    bool p0Probe = params.params.z > 5.0;
++    bool p0Hair = curr.g - 0.5 * (curr.r + curr.b) > 0.2;  // the painted-green mask, calibrated against the baseline's diff mask
+     vec3 currRgb = curr.rgb;
+     float currA  = curr.a;
+ 
+@@ -216,11 +219,14 @@ void main() {
+     bool surfaceFound = disocclusionFromSky
+         || (stableMeshIdsMatch(currMid, prevMid)
+             && (currIsSky || dot(currNormal, prevNormal) >= 0.85));
++    bool p0Centre = surfaceFound;
++    bool p0MeshAny = stableMeshIdsMatch(currMid, prevMid);
+     for (int dy = -1; dy <= 1 && !surfaceFound; dy++) {
+         for (int dx = -1; dx <= 1; dx++) {
+             if (dx == 0 && dy == 0) continue;
+             ivec2 p = clamp(prevPix + ivec2(dx, dy), ivec2(0), dim - 1);
+             if (!stableMeshIdsMatch(currMid, texelFetch(uPrevMeshId, p, 0).r)) continue;
++            p0MeshAny = true;
+             if (!currIsSky
+                 && dot(currNormal, octDecode(texelFetch(uPrevNormal, p, 0).rg)) < 0.85) continue;
+             surfaceFound = true;
+@@ -244,6 +250,16 @@ void main() {
+     // animation, particles, or draw-order changes safe to accumulate.
+     if (offscreen || background || disocclusion || alphaBlend
+         || reactive >= 1.0) {
++        if (p0Probe) {
++            int code = 0;
++            if (p0Hair) {
++                if (alphaBlend) code = 4;
++                else if (disocclusion) code = !meshIdHasStableHistory(prevMid) ? 6 : (p0MeshAny ? 7 : 3);
++                else code = 5;
++            }
++            imageStore(uOutput, pix, vec4(float(code & 1), float((code >> 1) & 1), float((code >> 2) & 1), currA));
++            return;
++        }
+         imageStore(uOutput, pix, vec4(currRgb, currA));
+         return;
+     }
+@@ -289,7 +305,7 @@ void main() {
+     // would give.
+     // params.params.z = the variance-clip width γ (TAA_VARIANCE_GAMMA = 1.5
+     // shipped; M-LIGHT RLT-SHD-006's `--rt-test-taa-gamma` re-validates it).
+-    float gamma = disocclusionFromSky ? 0.0 : params.params.z;
++    float gamma = disocclusionFromSky ? 0.0 : (p0Probe ? 1.5 : params.params.z);
+     vec3 yMin = mean - gamma * sigma;
+     vec3 yMax = mean + gamma * sigma;
+ 
+@@ -336,5 +352,10 @@ void main() {
+     vec3 outRgb = (currRgb * wCurr * alpha + clampedHist * wHist * (1.0 - alpha))
+                 / max(wCurr * alpha + wHist * (1.0 - alpha), 1e-6);
+ 
++    if (p0Probe) {
++        int code = p0Hair ? (p0Centre ? 1 : 2) : 0;
++        imageStore(uOutput, pix, vec4(float(code & 1), float((code >> 1) & 1), float((code >> 2) & 1), currA));
++        return;
++    }
+     imageStore(uOutput, pix, vec4(max(outRgb, vec3(0.0)), currA));
+ }

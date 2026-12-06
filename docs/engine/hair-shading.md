@@ -8,7 +8,7 @@ game that are hair (Q11, amended 2026-12-06), and all five games are labelled,
 64 of the 100-rank dealing. The derivation prototype, the vertex-colour check,
 Starfield's signal (S10) and the FaceGen link (HAIR-CLS-013) are measured below.
 The A6, A7 and A8 baselines and the budgets, tolerances, core-threshold rule and
-distance threshold are set below, and the shadow walk's depth in hair is measured (HAIR-SHD-004). The edge
+distance threshold are set below, and the shadow walk's depth in hair (HAIR-SHD-004) and TAA's history decision on hair (HAIR-TMP-003) are measured. The edge
 method, the shadow rule, the fibre model and the derived inputs are not designed.
 
 ## Signal census (2026-12-05)
@@ -496,9 +496,8 @@ Two cells need a note. The Skyrim SE back view has an NPC walking behind the hai
 stop, so its baseline carries scene motion that is not hair; it is kept in the table but does not gate. The New Vegas
 back view under TAA is high (0.042); in that view the hair sits against the saloon's bright windows, the likeliest source (not isolated).
 
-**TAA mesh-ID rejection (Phase 0: verify).** Not measured here. This run takes the hair's temporal behaviour as it
-is and sets what the feature must not worsen; how often rejection fires on hair edges needs a debug view of the history
-mask, listed as open in the PRD's Phase 0.
+**TAA mesh-ID rejection.** Measured below, in "TAA history on hair (HAIR-TMP-003)": the mesh-ID test does not fire on
+hair; the blend opt-out does, on every hair pixel in New Vegas.
 
 ### HAIR-TMP-004: pan
 
@@ -625,4 +624,63 @@ that can only make these numbers higher.
 git apply docs/data/hair-baseline/hair-layer-depth-probe.patch      # in a scratch worktree; rebuild both triangle SPIR-V files
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-layer-depth.py capture <fnv|skyrim_se> --binary <probe engine>
 python3 scripts/hair-layer-depth.py report fnv skyrim_se            # reads docs/data/hair-baseline/<game>/layer-depth.json
+```
+
+## TAA history on hair (HAIR-TMP-003, 2026-12-06)
+
+The question the PRD left as **Phase 0: verify**: how often does TAA's mesh-ID rejection fire on hair edges, which
+bounds what HAIR-TMP-003 can achieve? `taa.comp` discards a pixel's history for four reasons: the reprojected pixel is
+off-screen or sky; no pixel in the 3x3 around it carries the same stable mesh ID with a normal within 0.85; the current
+fragment is alpha-blended (mesh-ID bit 31, the "no history" bit, P11); or the reactive mask is 1. The measurement
+separates them.
+
+**Method.** `scripts/hair-taa-rejection.py`, with a throwaway probe in `taa.comp`
+(`docs/data/hair-baseline/hair-taa-rejection-probe.patch`, applied in a scratch worktree, not committed to the shader),
+started with `--rt-test-taa-gamma 7` as the probe's switch. For every hair pixel it writes the shader's own decision as
+a colour code instead of the colour, 48 consecutive frames per view, still camera with TAA jitter on, the same poses
+and frozen world as above. Hair pixels are those painted green, picked in the TAA input by green excess
+(`g - (r + b) / 2 > 0.2`); that rule gives, per frame, 4,006 / 18,666 / 17,883 pixels (front, profile, back) in New Vegas
+against the baselines' diff mask of 4,500 / 19,000 / 19,700, and 19,395 / 43,104 / 30,957 in Skyrim SE against 19,400 /
+43,700 / 31,200. Pixels the unpainted run already shows (interface, 40 to 348 pixels) are dropped.
+"Edge" is a hair pixel with a 4-neighbour that is not hair that frame.
+
+| Game, view | Hair px / frame | History used | Rejected: blended now | Rejected: mesh ID, blended before, or normal | Reactive, off-screen, sky |
+|---|---|---|---|---|---|
+| FNV front | 4,006 | 0.00 % | 100.00 % | 0.000 % | 0 |
+| FNV profile | 18,666 | 0.08 % | 99.91 % | 0.006 % | 0 |
+| FNV back | 17,883 | 0.00 % | 100.00 % | 0.000 % | 0 |
+| Skyrim SE front | 19,395 | 73.1 % | 26.8 % | 0.09 % | 0 |
+| Skyrim SE profile | 43,104 | 81.9 % | 18.1 % | 0.02 % | 0 |
+| Skyrim SE back | 30,957 | 72.7 % | 27.3 % | 0.03 % | 0 |
+
+On the edge pixels alone the mesh-ID, blended-before and normal rejections reach at most 0.7 % (Skyrim SE front, 0.46 %
+of it the normal test) and are under 0.15 % in every other view; the blended share on edges is 25 to 40 % in Skyrim SE
+and 99 to 100 % in New Vegas.
+
+**Reading.**
+
+- The mesh-ID test is not what stops TAA on hair. It rejects between 0 and 0.1 % of hair pixel-frames, and on edges at
+  most 0.7 %. The caveat in HAIR-TMP-003 ("bounds what this requirement can achieve") does not apply to it.
+- The blend opt-out is. **Every hair pixel in New Vegas is blended on every frame, so TAA never touches New Vegas
+  hair today**; its baseline temporal variance (0.017 to 0.020, A7) is the jittered main pass with no resolve. In
+  Skyrim SE 73 to 82 % of hair pixels use history and 18 to 27 % are blended; the `hairline` shape's material is
+  authored without an alpha test while the `hair` shape has one at 0.302 (materials dump), which fits that split but was
+  not separated by shape here. This agrees with the baselines: Skyrim SE's hair variance (0.0018 to 0.0053) is a tenth
+  of New Vegas's.
+- So the requirement can achieve a good deal in New Vegas: a solid core drawn in the opaque pipeline (HAIR-EDGE-001)
+  gets history, and the baseline is not a floor. The part that stays out of TAA is the fringe (P11, HAIR-EDGE-005), and
+  the A7 limit as set (baseline plus the larger of two run spreads or 10 %) will pass a New Vegas run that improves
+  on it. The Skyrim SE limit protects a baseline that already has TAA on most of its hair, so the core must not
+  lose it: a core that took the blend path would lose TAA on those pixels and move toward New Vegas's variance.
+- The rejection by *previous* blended pixels (code 6), the cost of P11 to the surfaces a fringe covers, is 0.00 to 0.14 %
+  here. It is the part HAIR-EDGE-005 changes, so re-read it after the feature.
+
+**Limits.** The hair set comes from a colour rule, not the class, which does not exist yet; the post-feature run reads
+the class and checks it against this rule. Parked camera only: a pan raises the mesh-ID and normal rejections, which
+HAIR-TMP-004 covers through its own table. One actor per game.
+
+```bash
+git apply docs/data/hair-baseline/hair-taa-rejection-probe.patch    # in a scratch worktree; rebuild taa.comp.spv
+env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-taa-rejection.py capture <fnv|skyrim_se> --binary <probe engine>
+python3 scripts/hair-taa-rejection.py report fnv skyrim_se          # reads docs/data/hair-baseline/<game>/taa-rejection.json
 ```
