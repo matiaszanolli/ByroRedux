@@ -66,6 +66,7 @@ struct Card {
 struct Geometry {
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
+    colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
 }
 
@@ -231,6 +232,7 @@ fn export(dir: &Path, textures: &[Archive], ranked: &[Card]) -> anyhow::Result<(
             "dds": found.map(|_| dds),
             "positions": card.geometry.positions,
             "uvs": card.geometry.uvs,
+            "colors": card.geometry.colors,
             "indices": card.geometry.indices,
             "triangles": card.triangles,
         }));
@@ -365,6 +367,7 @@ fn main() -> anyhow::Result<()> {
                 let geometry = Rc::new(Geometry {
                     positions: mesh.positions.clone(),
                     uvs: mesh.uvs.clone(),
+                    colors: mesh.colors.clone(),
                     indices: mesh.indices.clone(),
                 });
                 for (island, piece) in islands(mesh).into_iter().enumerate() {

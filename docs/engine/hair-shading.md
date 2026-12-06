@@ -279,4 +279,21 @@ Each cue names the tip end of the derived axis; a cue is scored on the cards who
   pass rests on a UV convention FO4 does not follow. The rule that fits the data is HAIR-DER-006's confidence
   rule: derive where the cues agree, else default. Q11 does not say whether the 90 % applies to the derived
   cards or to the whole sample, and the answer decides the verdict. That wording is the owner's.
-- Layer depth and strand variation were not prototyped here.
+- Layer depth and strand variation were not prototyped here; vertex colour as a carrier is below.
+
+### Vertex colour (A10, 2026-12-06)
+
+`scripts/hair-vertex-colour-cues.py` scores each vertex-colour channel on the same 20-card samples. The census
+export now carries the colours (`colors` in `export.json`), and `hair-card-label.py prepare` passes them to the
+per-card geometry; the card set and identities are unchanged.
+
+- **Root to tip: no carrier.** On no game does any channel trend along the labelled strand direction
+  (|r| >= 0.5) on more than one card of 20. Red varies on 13 of 20 FNV cards, 13 FO3 and 5 Oblivion, but never
+  with distance along the strand, so the red channel is not a root-to-tip ramp. Skyrim SE and FO4 carry alpha
+  on 3 and 2 cards, with one downward trend each. HAIR-DER-006 gets nothing from vertex colour here.
+- **Layer depth: nothing to score, nothing found.** The labels hold no depth truth, so this is only a
+  correlation with a geometric proxy (the vertex's horizontal distance from its shape's centroid). Median r is
+  within +/-0.2 for every game and channel except Oblivion's green (-0.42, 9 shapes). That is not evidence of
+  a depth channel; the PRD default (outermost) stands for HAIR-SHD-004 until a depth reference exists.
+- **What stays open.** What FNV / FO3 red encodes is still unknown (it varies, but not along a strand), and the
+  proxy ignores the head mesh, which the importer export does not carry.

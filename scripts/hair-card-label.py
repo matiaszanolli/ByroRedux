@@ -130,6 +130,7 @@ def prepare(_args):
                     {
                         "positions": card["positions"],
                         "uvs": uvs,
+                        "colors": card.get("colors", []),
                         "indices": indices,
                         "triangles": card["triangles"],
                     }
