@@ -401,7 +401,16 @@ fn clear_current_interior_identity(world: &mut byroredux_core::ecs::World) {
 /// Reposition the [`ActiveCamera`] at a destination spawn point.
 /// Pure World mutation — used by both Interior→Interior and
 /// Interior→Exterior / Exterior→Interior paths.
+///
+/// The look direction goes into `InputState` too: the fly and character
+/// cameras rebuild their rotation from its yaw and pitch every frame, so a
+/// rotation written only to the `Transform` lasts one frame, and the player
+/// keeps the heading they used the door with. An authored arrival passes
+/// [`super::heading_only`].
 pub fn reposition_camera(world: &mut byroredux_core::ecs::World, dest_pos: Vec3, dest_rot: Quat) {
+    if let Some(mut input) = world.try_resource_mut::<crate::components::InputState>() {
+        (input.yaw, input.pitch) = crate::scene::yaw_pitch_from_forward(dest_rot * -Vec3::Z);
+    }
     if let Some(active) = world.try_resource::<byroredux_core::ecs::ActiveCamera>() {
         let cam_entity = active.0;
         drop(active);
@@ -559,7 +568,7 @@ pub(crate) fn finish_interior_cell_load(
         result.image_space,
     );
     world.insert_resource(result.region_ambient);
-    reposition_camera(world, dest_pos, dest_rot);
+    reposition_camera(world, dest_pos, super::heading_only(dest_rot));
     // #6717 — stays a call into `systems`: it is player-physics runtime (capsule probe, body and
     // camera placement) that shares `scene::probe_walkable_floor_near` with the cold-start ladder,
     // so the door-arrival ladder cannot drift from the boot ladder.
@@ -592,6 +601,35 @@ pub fn log_transition_header(transition: &PendingCellTransition) -> String {
 mod tests {
     use super::*;
     use byroredux_core::ecs::World;
+
+    /// A door walk must leave the player looking where the arrival pose
+    /// points, not where they looked to use the door.
+    #[test]
+    fn repositioning_the_camera_turns_the_look_input_with_it() {
+        use crate::components::InputState;
+        use crate::systems::camera_look_rotation;
+
+        let mut world = World::new();
+        world.insert_resource(InputState { yaw: -2.0, pitch: 0.4, ..Default::default() });
+
+        reposition_camera(&mut world, Vec3::ZERO, camera_look_rotation(1.2, -0.3));
+
+        let input = world.resource::<InputState>();
+        assert!((input.yaw - 1.2).abs() < 1e-5, "yaw {}", input.yaw);
+        assert!((input.pitch + 0.3).abs() < 1e-5, "pitch {}", input.pitch);
+    }
+
+    /// An authored pose gives the heading only, the same rule a direct load
+    /// applies through `SpawnPose::forward`.
+    #[test]
+    fn heading_only_keeps_the_compass_heading_and_drops_the_tilt() {
+        // Bethesda heading 90° (east, +X) with 20° of authored X tilt.
+        let authored = rotation_zup_to_yup_quat([20f32.to_radians(), 0.0, 90f32.to_radians()]);
+
+        let forward = super::super::heading_only(authored) * -Vec3::Z;
+
+        assert!(forward.abs_diff_eq(Vec3::X, 1e-5), "{forward:?}");
+    }
 
     #[test]
     fn clearing_interior_identity_removes_saved_cell_context() {

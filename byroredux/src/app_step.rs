@@ -940,7 +940,7 @@ impl App {
                         .map(|transform| (transform.translation, transform.rotation))
                 });
         if let Some((position, rotation)) = resident {
-            cell_loader::reposition_camera(&mut self.world, position, rotation);
+            cell_loader::reposition_camera(&mut self.world, position, cell_loader::heading_only(rotation));
             crate::systems::ground_character_body_at(&self.world, position);
             if let Some(ctx) = self.renderer.as_mut() {
                 ctx.signal_temporal_discontinuity(SVGF_TAA_STREAMING_RECOVERY_FRAMES);
@@ -1585,7 +1585,7 @@ impl App {
 
         let dest_pos = crate::zup_yup::position_zup_to_yup(pending.destination_position_zup);
         let dest_rot = crate::zup_yup::rotation_zup_to_yup_quat(pending.destination_rotation_zup);
-        cell_loader::reposition_camera(&mut self.world, dest_pos, dest_rot);
+        cell_loader::reposition_camera(&mut self.world, dest_pos, cell_loader::heading_only(dest_rot));
         // #1874 / #2869 — move and ground the body at the authored arrival pose.
         let placed = crate::systems::ground_character_body_at(&self.world, dest_pos);
         anyhow::ensure!(

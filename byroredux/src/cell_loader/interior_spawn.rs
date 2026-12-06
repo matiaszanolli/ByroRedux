@@ -64,18 +64,9 @@ impl SpawnPose {
         }
     }
 
-    /// Horizontal view direction. The player takes only the heading from a
-    /// marker; any authored tilt is dropped rather than starting the camera
-    /// pitched. Camera-forward is local `-Z`, the Y-up image of Bethesda's
-    /// local `+Y` facing axis.
+    /// Horizontal view direction ([`heading_forward`]).
     pub fn forward(&self) -> Vec3 {
-        let forward = self.rotation * -Vec3::Z;
-        let flat = Vec3::new(forward.x, 0.0, forward.z);
-        if flat.length_squared() > 1e-8 {
-            flat.normalize()
-        } else {
-            -Vec3::Z
-        }
+        heading_forward(self.rotation)
     }
 
     pub fn label(&self) -> &'static str {
@@ -84,6 +75,26 @@ impl SpawnPose {
             SpawnPoseSource::DoorArrival => "door arrival (partner XTEL)",
         }
     }
+}
+
+/// The horizontal view direction of an authored rotation. The player takes
+/// only the heading from a pose; any authored tilt is dropped rather than
+/// starting the camera pitched. Camera-forward is local `-Z`, the Y-up image
+/// of Bethesda's local `+Y` facing axis.
+fn heading_forward(rotation: Quat) -> Vec3 {
+    let forward = rotation * -Vec3::Z;
+    let flat = Vec3::new(forward.x, 0.0, forward.z);
+    if flat.length_squared() > 1e-8 {
+        flat.normalize()
+    } else {
+        -Vec3::Z
+    }
+}
+
+/// [`heading_forward`] as the camera rotation an arriving player takes.
+pub(crate) fn heading_only(rotation: Quat) -> Quat {
+    let (yaw, _) = crate::scene::yaw_pitch_from_forward(heading_forward(rotation));
+    crate::systems::camera_look_rotation(yaw, 0.0)
 }
 
 /// Resolve the spawn point for a direct interior load: the authored pose when

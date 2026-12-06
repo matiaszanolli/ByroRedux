@@ -94,6 +94,7 @@ mod water;
 mod work_budget;
 
 pub(crate) use index::LoadedCellIndex;
+pub(crate) use interior_spawn::heading_only;
 pub use interior_spawn::SpawnPose;
 pub use transition::{
     destination_cell_label, log_transition_header, queue_door_transition,
