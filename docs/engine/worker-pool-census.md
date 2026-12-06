@@ -1,9 +1,9 @@
 # Engine background work — census
 
-**Status**: PARTIAL (2026-12-06). Phase 0 of the [Engine Worker Pool PRD](../prd/worker-pool.md)
-(WKP-G-001, #7790): the site table and the findings from reading each site are done; the two
-measurements (§4, §5) are filled in when their runs finish. Everything below is at HEAD on 2026-12-06
-unless a cell says it is measured.
+**Status**: COMPLETE (2026-12-06). Phase 0 of the [Engine Worker Pool PRD](../prd/worker-pool.md)
+(WKP-G-001, #7790): the site table, the findings from reading each site, and the two measurements
+(§6 oversubscription, §7 `frame_max_ms` noise floor). Everything below is at HEAD on 2026-12-06 unless
+a cell says it is measured.
 
 Regenerate the site search with:
 
@@ -88,10 +88,73 @@ code already bounds and what it does not.
 
 ## 6. Oversubscription measured
 
-Pending: the sampler is `wkp_sample.sh` (scratchpad), which reads `/proc/<pid>/task/*/stat` every
-50 ms during an FNV exterior grid load, cold and warm cache. Filled in below when the runs finish.
+**Phase 0: verify** (PRD §9), done. Method: `scripts/worker-pool-sample.sh` starts the engine headless
+and reads `/proc/<pid>/task/*/stat` every 50 ms (a sample takes about 60 ms in practice: 2,419 samples
+over 151 s cold, 2,410 over 150 s warm); `scripts/worker-pool-threads.py` classifies the threads in
+state R. Conditions: build `byroredux-phase4b-worker` (the `85dfbb11b` tree), Fallout: New Vegas,
+`--grid -17,0 --radius 6 --wrld WastelandNV`, ray tier 0, TAA, 120 frames, the 32-thread development
+machine (`available_parallelism` 32, so the stream pool is 16 and the rule's `W` would be 16), every
+service awake. Cold removes the cache directory first; warm reuses it. The run starts only when no
+other `byroredux` process is live; other load on the machine was not controlled.
+
+| Runnable threads at one sample | Cold | Warm |
+|---|---|---|
+| Largest, all threads | 27 | 17 |
+| Largest, named background pools | **4** (`byro-legacy-mask` 2, `byro-terrain-height` 2) | **5** (those 4 and `byro-cell-stream` 1) |
+| Largest, rayon global pool (unnamed threads, the frame's parallel stages) | 27, one sample | 17, one sample |
+| Largest `byro-stream-parse` | 2 | 0 |
+| Samples with two or more runnable | 181 of 2,419 | 163 of 2,410 |
+| Mean runnable | 1.09 | 1.08 |
+
+Reading:
+
+1. **The figure the row 1 doc comment describes did not occur here.** The comment's `N + N/2`
+   workers on `N` hardware threads would be 16 stream-parse threads runnable at once; the most seen was
+   2. The initial `--grid` load is one blocking step (`frame_max_ms` 57.7 s cold, 59.6 s warm), and a
+   process that is runnable on one thread for most of a minute is not oversubscribed; it is serial.
+   The mean of 1.09 says the same for the whole run.
+2. **The one large count is on unnamed threads**, not a named background service: 27 (cold) and 17
+   (warm) runnable at a single sample, 72.0 s and 67.3 s into the run. The threads keep the binary's
+   name, which is what the rayon global pool's workers do (it takes its threads from the frame's
+   parallel stages, WKP-NG-001); a driver thread would look the same, and this run does not tell them
+   apart. It stays out of the pool either way.
+3. **The largest background figure is 5 of 32 hardware threads.** Oversubscription by background pools
+   was not measured under a streaming workload: a bench that holds the camera still never streams. The
+   pre-existing claim stays a claim for the steady state (a moving camera crossing grid boundaries);
+   Phase 3 re-measures with a camera path that streams, using the same two scripts, and that figure is
+   the one Phase 4 publishes (PRD §9).
+4. **Sampling limit.** One snapshot every 60 ms misses bursts shorter than that; a figure here is a
+   lower bound on the true peak.
 
 ## 7. `frame_max_ms` noise floor
 
-Pending: ten runs of one build on the Goodsprings bike pose, tier pinned, one machine, one at a time.
-Filled in below when the runs finish.
+Scenario 8 (PRD §7.2), done. Ten runs of one build (`byroredux-phase4b-worker`, `85dfbb11b`) on the
+Goodsprings bike pose (`--grid -17,0 --radius 1`, camera -67920,8480,-2800, hour 14), ray tier pinned,
+300 frames each, one at a time through `ab.sh`, on the 32-thread development machine. Each run started
+when no other `byroredux` was live; other load was not controlled.
+
+| Run | p50 ms | p95 ms | `frame_max_ms` |
+|---|---|---|---|
+| 1 | 50.90 | 54.63 | 206.83 |
+| 2 | 39.54 | 45.00 | 203.47 |
+| 3 | 51.01 | 54.50 | 211.55 |
+| 4 | 49.43 | 54.09 | 227.86 |
+| 5 | 38.51 | 41.02 | 182.37 |
+| 6 | 38.06 | 41.29 | 187.38 |
+| 7 | 38.04 | 41.42 | 228.83 |
+| 8 | 37.67 | 41.13 | 217.88 |
+| 9 | 38.17 | 40.56 | 236.69 |
+| 10 | 37.97 | 40.20 | 196.12 |
+
+- **Runs per build: 10.** Median `frame_max_ms` 209.2; range 182.4 to 236.7, a **spread of 54.3 ms**
+  (26 % of the median; standard deviation 18.2 ms).
+- **The gate figure for Phases 2 and 3** is therefore: a migrated build passes scenario 8 when its
+  median over 10 interleaved runs is within 54.3 ms of the unmodified build's median taken in the same
+  session. A migration that moves the worst frame by less than that is not measurable here.
+- **The p50 is bimodal**: runs 1, 3 and 4 sat at about 50 ms against about 38 ms for seven others
+  (run 2 between). The worst frame did not follow it (run 3's 211.6 is the median; run 9, at the
+  lower p50, is the highest). Whatever slowed those three runs (another process, a GPU clock state) was
+  not identified; they are kept, because a gate run will meet the same conditions. A gate run
+  records its own p50 and discards nothing without naming why.
+- **Cross-check against the 2026-12-06 Phase 4b A/B:** that A/B saw 164 to 396 ms for the same build
+  while other sessions' engines ran. This table, whose runs were each gated to start with no other engine live, is the narrower floor.
