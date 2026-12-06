@@ -25,7 +25,7 @@ New to the codebase? Read in this order:
 
 | Tool | Minimum | Notes |
 |---|---|---|
-| **Rust** | rustc ≥ 1.96 (2024 edition; pinned by rust-toolchain.toml) | `rustup toolchain install stable` |
+| **Rust** | rustc ≥ 1.97 (2024 edition; pinned by rust-toolchain.toml) | `rustup toolchain install stable` |
 | **Vulkan driver** | 1.3 with `VK_KHR_ray_query` | Any RTX 20xx+ / RX 6000+ / Intel Arc GPU works |
 | **C++17 compiler** | GCC 10+ / Clang 14+ | For the `cxx` bridge (`crates/cxx-bridge`) |
 | **Linux** | — | Primary target. Windows/macOS untested. |
@@ -143,21 +143,21 @@ BYRO_LOCK_ORDER_CHECK=1 cargo test --workspace
 No Vulkan device or game files required. `cargo test` is the daily
 development loop.
 
-### Toolchain note — the `byroredux` binary crate needs rustc ≥ 1.96 (#4466)
+### Toolchain note — the `byroredux` binary crate needs rustc ≥ 1.97 (#4466)
 
-The engine binary depends on wasmtime 49 and cranelift 0.136 (via
-`mod-runtime`), whose MSRV is 1.96 (1.94 before the 2026-10 wasmtime 47 → 49
-bump); the repo pins 1.100.0 via `rust-toolchain.toml` (bumped from 1.96.0 on
+The engine binary depends on wasmtime 51 and cranelift 0.138 (via
+`mod-runtime`), whose MSRV is 1.97 (1.96 under wasmtime 49, 1.94 before the
+2026-10 wasmtime 47 → 49 bump); the repo pins 1.100.0 via `rust-toolchain.toml` (bumped from 1.96.0 on
 2026-11-14). With the rustup shims first on PATH, bare `cargo` picks up the
 pin. If the default `cargo`/`rustc` on PATH is older (e.g. a
 distro 1.93.1), every `cargo` invocation that resolves the full workspace —
 including `cargo check` and `cargo test -p byroredux-core`'s workspace
 walk — fails at dependency resolution with a wall of
-`requires rustc 1.96.0` errors, and the binary crate silently
+`requires rustc 1.97.0` errors, and the binary crate silently
 gets **no compile or test feedback at all** (this is how a broken
 `byroredux/src` shipped to `main` unnoticed on 2026-09-19; #4466).
 
-If a rustup toolchain ≥ 1.96 is installed, invoke its cargo directly —
+If a rustup toolchain ≥ 1.97 is installed, invoke its cargo directly —
 `cargo +<toolchain>` does **not** work when a distro `cargo` shadows the
 rustup shims (the `+toolchain` directive is rejected and the distro binary
 runs anyway):

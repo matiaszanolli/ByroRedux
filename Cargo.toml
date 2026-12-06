@@ -49,10 +49,10 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-# The MSRV floor (wasmtime 49 sets it; see rust-toolchain.toml and AGENTS.md #4466). The
+# The MSRV floor (wasmtime 51 sets it; see rust-toolchain.toml and AGENTS.md #4466). The
 # pin in rust-toolchain.toml is what CI builds with; this is what the code promises to
 # compile on. Every member inherits it via `rust-version.workspace = true`.
-rust-version = "1.96"
+rust-version = "1.97"
 license = "MIT"
 
 # Lint policy shared by the crates that contain no `unsafe` code. A crate opts in with
@@ -144,7 +144,7 @@ thiserror = "2"
 
 # Sandboxed executable mods. Keep the feature surface deliberately narrow:
 # component execution with Cranelift, but no ambient WASI host implementation.
-wasmtime = { version = "49.0.2", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
+wasmtime = { version = "51.0.1", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
 wat = "1"
 
 # String interning
