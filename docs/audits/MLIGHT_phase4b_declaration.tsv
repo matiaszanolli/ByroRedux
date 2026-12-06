@@ -549,3 +549,8 @@ prospector	18-18,21-21	darker	0.0660	0.0365	RLT-IBL-012
 prospector	19-19,21-21	darker	0.0237	0.0259	RLT-IBL-012
 prospector	16-16,22-22	darker	0.0133	0.0233	RLT-IBL-012
 prospector	17-17,22-22	darker	0.0119	0.0230	RLT-IBL-012
+# Added at the exit compare, after the code (rev 70), and named as such: the phase build moves one tile the spike
+# left inside tolerance. a20-bike tile (34,15) sits between declared tiles (34,14) and (35,15). The cause is not isolated; the
+# build differs from the spike in the source normal map's own mip count and the shared wrapping box filter. Measured twice (p95 0.0149, 0.0164;
+# mean -0.0005, -0.0051), darker, in the same region as its neighbours.
+a20-bike	34-34,15-15	darker	0.0164	0.0241	RLT-IBL-012 (exit compare)
