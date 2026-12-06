@@ -7,6 +7,7 @@ use super::*;
 use crate::cell_loader::load_order::{build_record, build_tes4_for_game, parse_record_indexes_in_load_order, wrap_group};
 use std::path::{Path, PathBuf};
 
+mod fo4;
 mod saved;
 mod schematic_mod;
 

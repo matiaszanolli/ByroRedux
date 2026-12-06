@@ -8,9 +8,10 @@
 #
 # Expected outcomes (the recipes' COBJ data; the modification link is corpus §5):
 #   1. Stove: `co_food_VegetableStarch` (000657FD) turns 3 Tato, 3 Corn, 3 Mutfruit and 1 WaterPurified
-#      into the authored count (1) of VegetableStarch (000657FE).
+#      into the authored count (1) of VegetableStarch (000657FE), and raises `Food Cooked` once.
 #   2. Weapons workbench, a held 10mm pistol (00004822): `co_mod_10mm_Receiver_MoreDamage1` (0014FC8F, no
 #      perk) is offered for the selected copy and spends 6 steel, 4 screws, 3 oil, 3 adhesive, 4 gears.
+#      Both modifications raise `Weapons Improved` and `Armor Improved` once each (corpus §6, #7761).
 #   3. Armor workbench, a held leather chest piece (Armor_Leather_Torso 0007B9C6):
 #      `co_mod_armor_Leather_Lining_Torso_Lighter` (00194436, no perk) spends 4 cork, 3 adhesive,
 #      3 rubber, 4 fiberglass.
@@ -18,12 +19,12 @@
 #   4. Ledger (interim rule §6.1, #7664): a second 10mm takes the same receiver one steel short; a Tin Can is
 #      broken down for it and the surplus steel returns loose.
 #   5. Save and load: the installed modifications (`inv.mods`) survive the reload unchanged.
-# The gate stays unarmed until Phase 3 lands.
+# Armed: Phase 3 landed (#7658).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
 
-CRAFT_PHASE_LANDED=0
+CRAFT_PHASE_LANDED=1
 crafting_init crafting-fo4 19904
 DATA="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Data}"
 crafting_require_data "$DATA" "Fallout4.esm" "Fallout4 - Meshes.ba2" "Fallout4 - Textures1.ba2"
@@ -41,6 +42,8 @@ give 0009DCC4 3; give 000330F8 3; give 00033102 3; give 000366C0 1
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/stove.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/stove.log" "000657FD " "the stove does not list co_food_VegetableStarch"
 crafting_make_expect 000657FD "the vegetable starch" 0009DCC4:-3 000330F8:-3 00033102:-3 000366C0:-1 000657FE:1
+crafting_cmd "misc.stat Food_Cooked" "$LOG_DIR/stat-food.log" || crafting_fail "misc.stat unavailable"
+crafting_expect "$LOG_DIR/stat-food.log" "Food Cooked = 1" "the stove craft did not raise Food Cooked once"
 
 # 2. The weapons workbench: a receiver on the held 10mm.
 crafting_goto_bench 001AB76D
@@ -51,6 +54,8 @@ crafting_expect "$LOG_DIR/weapons.log" "0014FC8F " "the weapons workbench does n
 CRAFT_DONE=Installed crafting_make_expect 0014FC8F "the 10mm receiver" 000731A4:-6 00069081:-4 001BF732:-3 001BF72E:-3 0006907E:-4 00004822:0
 crafting_cmd "inv.mods" "$LOG_DIR/mods-weapon.log" || crafting_fail "inv.mods unavailable"
 crafting_expect "$LOG_DIR/mods-weapon.log" "00004822 x1 mods" "the 10mm does not carry the installed receiver"
+crafting_cmd "misc.stat Weapons_Improved" "$LOG_DIR/stat-weapons.log" || crafting_fail "misc.stat unavailable"
+crafting_expect "$LOG_DIR/stat-weapons.log" "Weapons Improved = 1" "the receiver did not raise Weapons Improved once"
 
 # 3. The armor workbench: a lining on the held leather chest piece.
 crafting_goto_bench 001A0BE0
@@ -61,6 +66,8 @@ crafting_expect "$LOG_DIR/armor.log" "00194436 " "the armor workbench does not o
 CRAFT_DONE=Installed crafting_make_expect 00194436 "the leather lining" 000AEC60:-4 001BF72E:-3 00106D98:-3 000AEC61:-4 0007B9C6:0
 crafting_cmd "inv.mods" "$LOG_DIR/mods-armor.log" || crafting_fail "inv.mods unavailable"
 crafting_expect "$LOG_DIR/mods-armor.log" "0007B9C6 x1 mods" "the leather chest piece does not carry the installed lining"
+crafting_cmd "misc.stat Armor_Improved" "$LOG_DIR/stat-armor.log" || crafting_fail "misc.stat unavailable"
+crafting_expect "$LOG_DIR/stat-armor.log" "Armor Improved = 1" "the lining did not raise Armor Improved once"
 
 # 4. The ledger (CRFT-TXN-005, interim rule §6.1): a second plain 10mm takes the same receiver with one steel
 # short; a Tin Can (two steel when broken down, 0001F90A) covers it, and the steel it gives beyond the need

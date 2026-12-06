@@ -324,14 +324,22 @@ MUL+ADD property is unsourced: [corpus §7](crafting-corpus.md#7-verify-register
 base record starts with (`OBTE` templates), so a stock mod is not known to be
 replaced and returns nothing, and a power-armor or robot bench. The
 operation's stat is `Weapons Improved` or `Armor Improved`, raised once per
-commit; no experience is awarded (corpus §6, #7761). The item exchange at a
-cooking stove or chemistry lab raises no stat yet: both are bench type Alchemy,
-the output's `Food Item` flag does not tell them apart (14 of the 35 items the
-chemistry lab makes carry it), and the two benches differ only by the editor id of
-their keyword.
+commit; no experience is awarded (corpus §6, #7761). An item exchange raises the
+stat its bench keyword names: `Chems Crafted` at the chemistry lab
+(`WorkbenchChemlab`), `Food Cooked` at the cooking stove (`WorkbenchCooking`), and
+none at any other bench. Both are bench type Alchemy and the output's `Food Item`
+flag does not tell them apart (14 of the 35 items the chemistry lab makes carry
+it), so the keyword's editor id is the discriminator.
 
-The visual attachment is Hand Equipment's, and [Hand Equipment](hand-equipment.md)
-owns what the equipped item looks like.
+A modified item looks like its base item. The visual attachment is not built, and it
+is not Hand Equipment's to build either: the `BSConnectPoint` parents and children a
+weapon NIF exposes are imported and stamped on a placement root and nothing reads them
+([ECS components](ecs.md)), the `OMOD` parser reads no model (`MODL`), and Hand
+Equipment's slots are Skyrim's (Fallout 4's are creature limbs and grenades), so a
+held Fallout 4 weapon is not drawn in a hand. CRFT-TXN-006 checks appearance "where
+the attachment path supports it", and none does, so the Phase 3 scenarios check the
+installed modifications, the item's identity and its other copies, not a mesh. A
+weapon assembled from its modifications is its own feature, with its own PRD ([#7791](https://github.com/matiaszanolli/ByroRedux/issues/7791)).
 
 ## 9. Research
 
