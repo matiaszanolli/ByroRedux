@@ -260,6 +260,11 @@ pub(crate) struct RungMeasurements {
     /// its disc, which the gate runner writes as `sky_env.exr` beside the
     /// scene from the [`ReferenceRung::SkyEnvironment`] captures.
     pub analytic_sky: bool,
+    /// The reference film samples the pixel centre (a near-point filter)
+    /// instead of averaging the pixel's area. The engine is point-sampled
+    /// under `--rt-test-no-jitter`, so a contact edge sharper than a pixel
+    /// reads differently from an area average (#7782).
+    pub point_film: bool,
 }
 impl byroredux_core::ecs::Resource for RungMeasurements {}
 
@@ -564,6 +569,9 @@ fn setup_contact_rung(
         bands,
         casters: caster_names,
         min_unshadowed: 0.05,
+        // A5 compares per pixel at a contact edge the engine samples at the
+        // pixel centre (#7782).
+        point_film: true,
         ..Default::default()
     });
     // ~2 m from the casters: a 3 cm band is ~13 px at 720p.

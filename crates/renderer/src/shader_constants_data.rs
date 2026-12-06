@@ -168,6 +168,14 @@ pub const RESTIR_MAX_MOVED_SURFACES: u32 = 64;
 pub const SHADOW_FILTER_NORMAL_POWER: f32 = 32.0;
 pub const SHADOW_FILTER_DEPTH_SLOPE_SCALE: f32 = 2.0;
 pub const SHADOW_FILTER_RATIO_SIGMA: f32 = 0.25;
+// The ratio images are f16, and the GPU's float-to-half conversion rounds toward
+// zero (#7781): near 1.0 a half-float step is 2^-11 below and 2^-10 above, so a
+// pixel the filter leaves alone stores up to one step under its f32 raw ratio,
+// and the composite's own half-float write then turns a correction of a few
+// 1e-5 into a whole step of the shaded value (about 6e-4 of a lit pixel's
+// luminance). A difference of at most this many ratio units is storage noise,
+// not a filter result; the correction soft-thresholds by it (2^-10).
+pub const SHADOW_FILTER_RATIO_DEADBAND: f32 = 0.0009765625;
 // The correction fades with the centre pixel's history length: full strength
 // up to this many frames (the moving tail's cap), then 1/length, so a ratio
 // the EMA has already converged (a parked 1024-frame tail) is not blurred.
@@ -2951,6 +2959,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float SHADOW_FILTER_NORMAL_POWER),
     shader_define!(Float SHADOW_FILTER_DEPTH_SLOPE_SCALE),
     shader_define!(Float SHADOW_FILTER_RATIO_SIGMA),
+    shader_define!(Float SHADOW_FILTER_RATIO_DEADBAND),
     shader_define!(Float SHADOW_FILTER_CONFIDENT_HISTORY),
     shader_define!(Float SHADOW_FILTER_DEPTH_REL_TOL),
     shader_define!(Float SHADOW_FILTER_RADIUS_MIN),

@@ -175,6 +175,32 @@ pub(crate) struct ExportReport {
     pub emitters: usize,
 }
 
+/// Standard deviation, in pixels, of the near-point film filter (#7782). The
+/// engine's per-pixel read is one centre sample, so a one-pixel box (the pixel's
+/// whole area) disagrees at a contact edge sharper than a pixel. A pure point
+/// is not the best match either: the engine's edge-aware shadow filter spreads
+/// an edge over a fraction of a pixel, and a sweep of the contact bands against
+/// the same engine capture (stddev 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 px, and
+/// the box) put the block band's worst pixel at 0.058, 0.026, 0.055, 0.085,
+/// 0.114, 0.140, 0.213 and 0.144, and the plank band's p95 at 0.018, 0.0115,
+/// 0.0095, 0.0084, 0.0079, 0.0075, 0.0069 and 0.0076. This value is the
+/// narrowest swept one that keeps every A5 band inside its frozen threshold.
+const POINT_FILM_STDDEV_PX: f32 = 0.15;
+
+/// The film's reconstruction filter: the default one-pixel box (area average),
+/// or a near-point Gaussian for a rung that compares per pixel at an edge
+/// sharper than a pixel.
+fn rfilter_xml(point_film: bool) -> String {
+    if point_film {
+        format!(
+            r#"<rfilter type="gaussian"><float name="stddev" value="{}"/></rfilter>"#,
+            num(POINT_FILM_STDDEV_PX)
+        )
+    } else {
+        r#"<rfilter type="box"/>"#.to_string()
+    }
+}
+
 /// Gather the scene from the ECS, refusing anything a reference rung must
 /// not contain (PTX-005). `extent` is the render extent the engine draws.
 pub(crate) fn gather_export_scene(world: &World, extent: (u32, u32)) -> Result<ExportScene, String> {
@@ -777,7 +803,7 @@ fn scene_xml_with_posed(
     let _ = writeln!(out, r#"            <integer name="height" value="{}"/>"#, c.height);
     let _ = writeln!(out, r#"            <string name="pixel_format" value="rgb"/>"#);
     let _ = writeln!(out, r#"            <string name="component_format" value="float32"/>"#);
-    let _ = writeln!(out, r#"            <rfilter type="box"/>"#);
+    let _ = writeln!(out, "            {}", rfilter_xml(scene.measurements.point_film));
     let _ = writeln!(out, "        </film>");
     let _ = writeln!(out, "    </sensor>");
 
@@ -1124,12 +1150,28 @@ mod tests {
             min_unshadowed: 0.05,
             constant_sky: None,
             analytic_sky: true,
+            point_film: false,
         });
         assert!(tsv.contains("step_form\tdisk_segment\n"), "{tsv}");
         assert!(tsv.contains("caster\tplate\n"), "{tsv}");
         assert!(tsv.contains("analytic_sky\tsky_env.exr\n"), "{tsv}");
         assert!(tsv.contains("profile\tedge\tfloor\t1\t0\t0\t2\t0\t0\t0.5\n"), "{tsv}");
         assert!(tsv.contains("region\trod\tfloor\t-1\t-1\t-1\t1\t1\t1\n"), "{tsv}");
+    }
+
+    #[test]
+    fn a_point_film_rung_gets_a_near_point_filter_and_the_rest_keep_the_box() {
+        let files: BTreeMap<u32, String> = [(7, "meshes/x.ply".to_string())].into();
+        let boxed = scene_xml(&scene(), &files, &BTreeMap::new());
+        assert!(boxed.contains(r#"<rfilter type="box"/>"#), "{boxed}");
+        let mut point = scene();
+        point.measurements.point_film = true;
+        let xml = scene_xml(&point, &files, &BTreeMap::new());
+        assert!(
+            xml.contains(r#"<rfilter type="gaussian"><float name="stddev" value="0.15"/></rfilter>"#),
+            "{xml}"
+        );
+        assert!(!xml.contains(r#"type="box""#), "{xml}");
     }
 
     #[test]

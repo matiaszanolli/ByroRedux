@@ -173,7 +173,11 @@ void storeResult(ivec2 p, vec3 filtered, vec3 raw, uint idx, float strength, flo
         float radiusCode = radius > 0.0
             ? 1.0 + (radius - SHADOW_FILTER_RADIUS_MIN) / (pc.reachMax - SHADOW_FILTER_RADIUS_MIN)
             : 0.0;
-        imageStore(outDelta, p, vec4(U * strength * (filtered - raw), radiusCode));
+        // #7781: a change inside the ratio images' half-float resolution is
+        // storage noise (see SHADOW_FILTER_RATIO_DEADBAND); write none of it.
+        vec3 change = filtered - raw;
+        change = sign(change) * max(abs(change) - SHADOW_FILTER_RATIO_DEADBAND, 0.0);
+        imageStore(outDelta, p, vec4(U * strength * change, radiusCode));
     } else if ((pc.flags & 2u) != 0u) {
         imageStore(ratioA, p, vec4(filtered, radius));
     } else {

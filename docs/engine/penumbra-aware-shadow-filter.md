@@ -37,7 +37,12 @@ stops are the geometric normal, view-ray distance against the local slope,
 the ratio difference, and the mesh-ID ownership test (#6249). A confidence
 factor `SHADOW_FILTER_CONFIDENT_HISTORY / histLen` fades the correction on
 converged pixels. The last iteration writes U · (filtered − raw), which
-`composite.frag` adds to direct light. Two consequences:
+`composite.frag` adds to direct light, after taking `SHADOW_FILTER_RATIO_DEADBAND`
+(2^-10) off the size of the difference: the ratio images are half floats whose
+float-to-half conversion rounds toward zero, so a pixel the filter leaves alone
+stores up to one step under its raw ratio, and without the dead band the
+composite's own half-float write turns that into a 6e-4 darkening of every lit
+pixel (#7781). Two consequences:
 
 - a wide penumbra (large source, tall blocker) is filtered over a fraction
   of its width, so its noise survives when the ratio EMA runs at its
