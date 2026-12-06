@@ -303,7 +303,7 @@ in its `FOREIGN_INDICES` for the game, which is the static part of
 | Fallout 4 index | Function | Uses | Modeled |
 |---|---|---|---|
 | 448 | `HasPerk` | 1 204 / 1 009 | yes |
-| 749 | `ModdedItemHasKeyword` | 204 / 204 | **no** |
+| 749 | `ModdedItemHasKeyword` | 204 / 204 | yes (Phase 3: it reads the keywords of the copy being modded) |
 | 74 | `GetGlobalValue` | 44 / 44 | yes |
 | 562 | `LocationHasKeyword` | 42 / 41 | yes |
 | 59 | `GetStageDone` | 37 / 33 | yes |
@@ -323,8 +323,8 @@ in its `FOREIGN_INDICES` for the game, which is the static part of
 | 858 | `BodyHasKeyword` | 2 / 2 | **no** |
 
 Recipes with at least one unmodeled condition, the most CRFT-GATE-003 would
-block until the function is modeled: Fallout 4 **207 of 2 161** (204 are
-`ModdedItemHasKeyword`, the modification gate Phase 3 needs); Starfield
+block until the function is modeled: Fallout 4 **3 of 2 161** (the 204 that
+are `ModdedItemHasKeyword`, the modification gate, were unmodeled until Phase 3; 3 are `GetWorkshopObjectCount`); Starfield
 **1 011 of 3 009** (987 are `IsResearchComplete`, so research-gated recipes need
 it before Phase 4). Skyrim has none ([§3](#3-skyrim-stations-skill-and-conditions)).
 The bound is an upper bound: a modeled arm can still decide an authored

@@ -39,21 +39,24 @@
 //! Not modelled: the crafting animation, and Fallout 4's component-based `COBJ` (`FVPA`), a different recipe
 //! format that reads as no ingredients and so offers nothing.
 
+pub(crate) mod modify;
 pub(crate) mod report;
 mod schematics;
 mod transaction;
 
-pub(crate) use transaction::{craft, CraftingSession};
+#[cfg(test)]
+pub(crate) use transaction::craft;
+pub(crate) use transaction::{craft_for_copy, CraftingSession};
 
 use crate::inventory::InventoryCatalog;
 use crate::systems::PlayerEntity;
-use byroredux_core::ecs::components::{Inventory, ItemInstanceId};
+use byroredux_core::ecs::components::{Inventory, ItemInstanceId, ItemStack};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::world::World;
 use byroredux_core::ecs::Resource;
 use byroredux_plugin::esm::reader::GameKind;
 use byroredux_plugin::esm::records::condition::ConditionList;
-use byroredux_plugin::esm::records::{EsmIndex, ItemKind, WorkbenchData};
+use byroredux_plugin::esm::records::{EsmIndex, ItemKind, ObjectModRecord, WorkbenchData};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -157,6 +160,24 @@ pub(crate) struct CraftingBook {
     notes: Arc<std::collections::HashSet<u32>>,
     /// Actor value (AVIF) → its authored name, for a skill requirement's blocking reason.
     skill_names: Arc<HashMap<u32, String>>,
+    /// Fallout 4: every object modification (`OMOD`), by form. A recipe that makes one is a modification recipe.
+    object_mods: Arc<HashMap<u32, ObjectModRecord>>,
+    /// Fallout 4: attach point → the modification recipes (indices into `recipes`) for that slot. A modification
+    /// recipe has no bench keyword, so the station query never reaches it; the selected item does (design §8).
+    modifications: Arc<HashMap<u32, Vec<u32>>>,
+    /// Fallout 4: the weapons and armor a modification can be installed on, by base form.
+    moddable: Arc<HashMap<u32, Moddable>>,
+}
+
+/// What a modification recipe's link to an item reads from the item's base record (corpus §5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Moddable {
+    /// The record type: `WEAP` or `ARMO`.
+    pub(crate) class: [u8; 4],
+    /// `KWDA`: the mod-association keywords.
+    pub(crate) keywords: Vec<u32>,
+    /// `APPR`: the attach points the item has.
+    pub(crate) slots: Vec<u32>,
 }
 
 /// What a station does with a recipe, and the skill its crafts use (CRFT-DATA-009).
@@ -165,26 +186,33 @@ pub(crate) struct Workbench {
     /// A recipe here improves a held copy of its item instead of making one.
     pub(crate) improves: bool,
     pub(crate) skill: Option<&'static str>,
+    /// Fallout 4: the record type of the held items this bench installs modifications on (`WEAP` at a weapons
+    /// bench, `ARMO` at an armor bench), instead of listing item recipes. The interim bench-to-class rule
+    /// (design §8, #7665).
+    pub(crate) modifies: Option<[u8; 4]>,
 }
 
 impl Workbench {
     /// A station with no workbench data: it makes things and uses no skill.
-    const PLAIN: Self = Self { improves: false, skill: None };
+    const PLAIN: Self = Self { improves: false, skill: None, modifies: None };
 
     /// The recipe menu a furniture opens, or `None` when its Bench Type opens none of the menus this title lists
     /// `COBJ` in. Skyrim lists them at the create-object and the two smithing benches (the enchanting and alchemy
     /// menus list none). Fallout 4 lists items at the create-object and alchemy benches (its chemistry and cooking
-    /// stations are the alchemy type, [`WorkbenchData::ALCHEMY`]); its weapon, armor, power-armor and robot benches
-    /// modify a held item and list no item recipe (crafting design §8).
+    /// stations are the alchemy type, [`WorkbenchData::ALCHEMY`]); its weapons and armor benches install
+    /// modifications on a held weapon or armor and list no item recipe (crafting design §8). The power-armor and
+    /// robot benches are not modelled: no source names which attach points belong to them.
     fn from_data(data: WorkbenchData, game: GameKind) -> Option<Self> {
-        let improves = match (game, data.bench_type) {
-            (GameKind::Fallout4, WorkbenchData::CREATE_OBJECT | WorkbenchData::ALCHEMY) => false,
+        let (improves, modifies) = match (game, data.bench_type) {
+            (GameKind::Fallout4, WorkbenchData::CREATE_OBJECT | WorkbenchData::ALCHEMY) => (false, None),
+            (GameKind::Fallout4, WorkbenchData::SMITHING_WEAPON) => (false, Some(*b"WEAP")),
+            (GameKind::Fallout4, WorkbenchData::SMITHING_ARMOR) => (false, Some(*b"ARMO")),
             (GameKind::Fallout4, _) => return None,
-            (_, WorkbenchData::CREATE_OBJECT) => false,
-            (_, WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => true,
+            (_, WorkbenchData::CREATE_OBJECT) => (false, None),
+            (_, WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => (true, None),
             _ => return None,
         };
-        Some(Self { improves, skill: data.skill_name() })
+        Some(Self { improves, skill: data.skill_name(), modifies })
     }
 }
 
@@ -205,6 +233,25 @@ const PLACEABLE: &[&[u8; 4]] = &[b"STAT", b"SCOL", b"MSTT", b"FURN", b"ACTI", b"
 /// object modification (`OMOD`), which the modify operation owns.
 fn is_not_an_exchange_result(record_type: &[u8; 4]) -> bool {
     record_type == b"OMOD" || PLACEABLE.contains(&record_type)
+}
+
+/// Whether `form` is an object modification a Fallout 4 recipe can make: Fallout 4's `OMOD`s are the modifications
+/// (Starfield and Fallout 76 author another recipe dialect, a later phase).
+fn is_modification(index: &EsmIndex, form: u32) -> bool {
+    index.game == GameKind::Fallout4 && index.object_mods.contains_key(&form)
+}
+
+/// The weapons and armor a modification can be installed on: those that author attach points (`APPR`).
+fn moddable_items(index: &EsmIndex) -> HashMap<u32, Moddable> {
+    index
+        .items
+        .values()
+        .filter(|item| !item.common.attach_parent_slots.is_empty())
+        .filter_map(|item| {
+            let class = index.record_types.get(&item.form_id).copied().filter(|class| matches!(class, b"WEAP" | b"ARMO"))?;
+            Some((item.form_id, Moddable { class, keywords: item.common.keywords.clone(), slots: item.common.attach_parent_slots.clone() }))
+        })
+        .collect()
 }
 
 /// The recipe a New Vegas `RCPE` translates to, or `None` when it is in no menu or makes nothing.
@@ -281,12 +328,17 @@ impl CraftingBook {
             // components and yield in the fields `parse_cobj` reads, so no ingredient rows is a free recipe
             // (two vanilla Skyrim improvements; CRFT-DATA-010). Starfield and Fallout 76 author another
             // dialect (`NNAM`, `DNAM`): a later phase, so their recipes are left out, not read as free.
-            .filter(|cobj| cobj.created_form != 0 && cobj.workbench_form != 0)
+            // A Fallout 4 modification recipe names no bench (`BNAM` is absent on all 1 481): the selected item
+            // reaches it (design §8).
+            .filter(|cobj| cobj.created_form != 0 && (cobj.workbench_form != 0 || is_modification(index, cobj.created_form)))
             .filter(|_| !matches!(index.game, GameKind::Starfield | GameKind::Fallout76))
             .filter(|cobj| !cobj.components.is_empty() || matches!(index.game, GameKind::Skyrim | GameKind::Fallout4))
-            // A recipe whose result is placed in the world or is an object modification is not an item
-            // exchange (CRFT-NG-001); the modification has its own selector (design §8).
-            .filter(|cobj| !index.record_types.get(&cobj.created_form).is_some_and(is_not_an_exchange_result))
+            // A recipe whose result is placed in the world is not an item exchange (CRFT-NG-001), nor is one
+            // that makes an object modification: that has its own selector, and is kept for it.
+            .filter(|cobj| {
+                is_modification(index, cobj.created_form)
+                    || !index.record_types.get(&cobj.created_form).is_some_and(is_not_an_exchange_result)
+            })
             .map(|cobj| Recipe {
                 form_id: cobj.form_id,
                 output: cobj.created_form,
@@ -311,8 +363,12 @@ impl CraftingBook {
         recipes.extend(workbench_scripts.recognized().map(|(script, schematic)| schematics::recipe(script, schematic)));
         recipes.sort_by_key(|recipe| (recipe.form_id, recipe.branch()));
         let mut by_keyword: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut modifications: HashMap<u32, Vec<u32>> = HashMap::new();
         for (at, recipe) in recipes.iter().enumerate() {
-            by_keyword.entry(recipe.station).or_default().push(at as u32);
+            match index.object_mods.get(&recipe.output).filter(|_| is_modification(index, recipe.output)) {
+                Some(omod) => modifications.entry(omod.attach_point).or_default().push(at as u32),
+                None => by_keyword.entry(recipe.station).or_default().push(at as u32),
+            }
         }
         let crafted_at: std::collections::HashSet<u32> = recipes.iter().map(|recipe| recipe.station).collect();
         // A furniture whose workbench data opens no recipe menu is not a bench, whatever keywords it carries.
@@ -321,14 +377,18 @@ impl CraftingBook {
             .filter(|(base, _)| index.workbenches.get(base).is_none_or(|&data| Workbench::from_data(data, index.game).is_some()))
             .map(|(base, keywords)| (base, keywords.clone()))
             .collect();
-        let workbenches = index
+        let workbenches: HashMap<u32, Workbench> = index
             .workbenches
             .iter()
             .filter_map(|(&base, &data)| Some((base, Workbench::from_data(data, index.game)?)))
             .collect();
         let bench_bases = bench_keywords
             .iter()
-            .filter(|(_, keywords)| keywords.iter().any(|keyword| crafted_at.contains(keyword)))
+            .filter(|(base, keywords)| {
+                keywords.iter().any(|keyword| crafted_at.contains(keyword))
+                    // A modification bench lists what the held items take, not what its keywords craft.
+                    || workbenches.get(base).is_some_and(|bench| bench.modifies.is_some() && !modifications.is_empty())
+            })
             .map(|(base, _)| *base)
             .collect();
         Self {
@@ -349,11 +409,19 @@ impl CraftingBook {
             notes: Arc::new(
                 index.items.values().filter(|item| matches!(item.kind, ItemKind::Note { .. })).map(|item| item.form_id).collect(),
             ),
+            object_mods: Arc::new(if modifications.is_empty() { HashMap::new() } else { index.object_mods.clone() }),
+            moddable: Arc::new(if modifications.is_empty() { HashMap::new() } else { moddable_items(index) }),
+            modifications: Arc::new(modifications),
         }
     }
 
     pub(crate) fn len(&self) -> usize {
         self.recipes.len()
+    }
+
+    /// Whether `recipe` makes an object modification, which is installed on a selected copy rather than made.
+    fn is_modification(&self, recipe: &Recipe) -> bool {
+        self.object_mods.contains_key(&recipe.output)
     }
 
     /// The selectors a station resolves to: its category, or the keywords its bench's base carries.
@@ -456,6 +524,12 @@ fn source_digest(index: &EsmIndex) -> u64 {
     for (base, data) in &index.workbenches {
         total = total.wrapping_add(one((base, data)));
     }
+    for (form, omod) in &index.object_mods {
+        total = total.wrapping_add(one((form, format!("{omod:?}"))));
+    }
+    for item in index.items.values().filter(|item| !item.common.attach_parent_slots.is_empty()) {
+        total = total.wrapping_add(one((item.form_id, &item.common.keywords, &item.common.attach_parent_slots)));
+    }
     for value in index.actor_values.values() {
         total = total.wrapping_add(one((value.form_id, &value.full_name)));
     }
@@ -541,6 +615,17 @@ fn item_name(world: &World, form_id: u32) -> String {
         .try_resource::<InventoryCatalog>()
         .and_then(|catalog| catalog.item_name(form_id).map(str::to_owned))
         .unwrap_or_else(|| format!("Item {form_id:08X}"))
+}
+
+/// A modification's name for a menu row or a line: its `FULL`, else its editor id.
+fn modification_name(world: &World, omod: u32) -> String {
+    world
+        .try_resource::<CraftingBook>()
+        .and_then(|book| {
+            book.object_mods.get(&omod).map(|record| if record.full_name.is_empty() { record.editor_id.clone() } else { record.full_name.clone() })
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| format!("Modification {omod:08X}"))
 }
 
 /// Whether the player's skill meets a recipe's requirement: `Err` names what is short. The skill code is an
@@ -640,11 +725,15 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
     let Some(book) = world.try_resource::<CraftingBook>() else {
         return Vec::new();
     };
+    let workbench = book.workbench(world, station);
+    if workbench.modifies.is_some() {
+        return modification_views(world, &book, player, station, workbench);
+    }
     let keywords = book.selectors(world, station);
     if keywords.is_empty() {
         return Vec::new();
     }
-    let improving = book.workbench(world, station).improves;
+    let improving = workbench.improves;
     let held = |item: u32| world.get::<Inventory>(player).map_or(0, |inventory| inventory.count_of(item));
     // The station query reads only the recipes at the keywords this bench carries (CRFT-UI-004), in form-id order.
     let mut candidates: Vec<u32> = keywords.iter().filter_map(|keyword| book.by_keyword.get(keyword)).flatten().copied().collect();
@@ -699,6 +788,53 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
                 )
             };
             RecipeView { form_id: recipe.form_id, branch: recipe.branch(), name, output_count, craftable: blocked.is_none(), ingredients, blocked, results }
+        })
+        .collect()
+}
+
+/// The modifications a weapons or armor bench offers for the copies the player holds (design §8): the recipes at
+/// the attach points the held items of the bench's class have, each for the first copy that takes it. A recipe the
+/// conditions hide for every copy is not listed; one the materials or an unreadable condition block is listed
+/// blocked. The transaction's own planning decides, so the menu shows what a confirmation would answer.
+fn modification_views(world: &World, book: &CraftingBook, player: EntityId, station: Station, workbench: Workbench) -> Vec<RecipeView> {
+    let Some(class) = workbench.modifies else { return Vec::new() };
+    // The attach points of the held copies of the bench's class, with what their installed modifications open.
+    // The rows are copied out so the `Inventory` guard is gone before the pool is read (#6561).
+    let rows: Vec<ItemStack> = world.get::<Inventory>(player).map(|inventory| inventory.items.clone()).unwrap_or_default();
+    let slots: std::collections::BTreeSet<u32> = rows
+        .iter()
+        .filter(|row| row.count > 0)
+        .filter_map(|row| book.moddable.get(&row.base_form_id).filter(|item| item.class == class).map(|item| (row, item)))
+        .flat_map(|(row, item)| {
+            let opened = modify::installed(world, row).into_iter().filter_map(|form| book.object_mods.get(&form)).flat_map(|omod| omod.attach_parent_slots.clone());
+            item.slots.iter().copied().chain(opened).collect::<Vec<_>>()
+        })
+        .collect();
+    let mut candidates: Vec<u32> = slots.iter().filter_map(|slot| book.modifications.get(slot)).flatten().copied().collect();
+    candidates.sort_unstable();
+    candidates.dedup();
+    transaction::count_evaluations(world, candidates.len() as u64);
+    let held = |item: u32| world.get::<Inventory>(player).map_or(0, |inventory| inventory.count_of(item));
+    candidates
+        .into_iter()
+        .map(|at| &book.recipes[at as usize])
+        .filter_map(|recipe| {
+            // The first copy that takes it is the default target; no copy that does, or none the conditions let
+            // the player see, is no row.
+            let copy = transaction::copies_for(world, book, player, recipe, workbench, None).ok()?;
+            let blocked = transaction::plan_modification(world, player, recipe, station, workbench, copy.clone()).err();
+            let base = world.get::<Inventory>(player).and_then(|inventory| inventory.items.get(copy.0.plan.stack).map(|row| row.base_form_id))?;
+            let ingredients = recipe.ingredients.iter().map(|&(item, need)| (item_name(world, item), need, held(item))).collect();
+            Some(RecipeView {
+                form_id: recipe.form_id,
+                branch: 0,
+                name: format!("{} on {}", modification_name(world, recipe.output), item_name(world, base)),
+                output_count: 1,
+                craftable: blocked.is_none(),
+                ingredients,
+                blocked,
+                results: Vec::new(),
+            })
         })
         .collect()
 }
@@ -1046,6 +1182,8 @@ mod tests {
 
     /// Phase 1 transaction acceptance across titles.
     mod acceptance;
+    /// Fallout 4 modification: the selected copy, swaps, splits and gates.
+    mod modification;
     /// Mod-wins fixtures built from real plugin files.
     mod plugin_fixtures;
     /// Fallout 3's scripted schematic workbench (CRFT-DATA-007).
@@ -1347,10 +1485,16 @@ mod tests {
             assert_eq!(listed, vec![RECIPE], "bench type {bench_type}: the item recipe, not the placement");
             assert_eq!(world.resource::<CraftingBook>().workbench(&world, bench.into()).skill, None);
         }
-        for bench_type in [WorkbenchData::NO_BENCH, WorkbenchData::SMITHING_WEAPON, WorkbenchData::SMITHING_ARMOR, WorkbenchData::POWER_ARMOR, WorkbenchData::ROBOT_MOD] {
+        for bench_type in [WorkbenchData::NO_BENCH, WorkbenchData::POWER_ARMOR, WorkbenchData::ROBOT_MOD] {
             let (world, bench) = item_bench(bench_type);
             assert!(recipes_at(&world, bench).is_empty(), "bench type {bench_type}");
             assert!(!world.resource::<CraftingBook>().is_bench_base(COOKPOT), "bench type {bench_type}");
+        }
+        // The weapons and armor benches list no item recipe: they install modifications on a held item.
+        for (bench_type, class) in [(WorkbenchData::SMITHING_WEAPON, *b"WEAP"), (WorkbenchData::SMITHING_ARMOR, *b"ARMO")] {
+            let (world, bench) = item_bench(bench_type);
+            assert!(recipes_at(&world, bench).is_empty(), "bench type {bench_type}: the item recipe is not listed");
+            assert_eq!(world.resource::<CraftingBook>().workbench(&world, bench.into()).modifies, Some(class));
         }
     }
 
@@ -1560,7 +1704,7 @@ mod tests {
     fn a_modification_is_judged_and_confirmed_on_the_selected_copy() {
         use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
         let copy = |world: &World, quality: u8, condition| {
-            world.resource_mut::<ItemInstancePool>().allocate(ItemInstance { quality, condition })
+            world.resource_mut::<ItemInstancePool>().allocate(ItemInstance { quality, condition, ..Default::default() })
         };
         let set_rows = |world: &World, player: EntityId, rows: [byroredux_core::ecs::components::ItemInstanceId; 2]| {
             let mut inventories = world.query_mut::<Inventory>().unwrap();

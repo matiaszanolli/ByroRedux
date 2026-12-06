@@ -3228,7 +3228,7 @@ fn a_dropped_item_keeps_its_instance_through_pickup() {
         masters: Vec::new(),
     });
     world.resource_mut::<InventoryCatalog>().containers.clear();
-    let state = ItemInstance { quality: 3, condition: Some(0.4) };
+    let state = ItemInstance { quality: 3, condition: Some(0.4), ..Default::default() };
     let mut pool = ItemInstancePool::new();
     let instance = pool.allocate(state.clone());
     world.insert_resource(pool);
@@ -3305,7 +3305,7 @@ fn an_improved_weapons_instance_adds_its_quality_bonus_to_the_equipped_damage() 
     world.register::<EquippedWeapon>();
     let player = world.spawn();
     let mut pool = ItemInstancePool::new();
-    let improved = pool.allocate(ItemInstance { quality: 3, condition: None }); // Exquisite: +5 damage
+    let improved = pool.allocate(ItemInstance { quality: 3, ..Default::default() }); // Exquisite: +5 damage
     world.insert_resource(pool);
     let mut inventory = Inventory::new();
     inventory.push(ItemStack::new(SWORD, 1));
@@ -3350,7 +3350,7 @@ fn the_inventory_snapshot_shows_an_improved_weapons_quality_and_value() {
     world.register::<EquipmentSlots>();
     let player = world.spawn();
     let mut pool = ItemInstancePool::new();
-    let improved = pool.allocate(ItemInstance { quality: 2, condition: None }); // Superior: +3 damage, value x1.333
+    let improved = pool.allocate(ItemInstance { quality: 2, ..Default::default() }); // Superior: +3 damage, value x1.333
     world.insert_resource(pool);
     let mut inventory = Inventory::new();
     inventory.push(ItemStack::new(SWORD, 1));

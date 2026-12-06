@@ -90,3 +90,30 @@ fn a_form_no_plugin_owns_is_written_as_its_number() {
     assert_eq!((json["item"].clone(), json["equipped"].clone()), (serde_json::json!(0), serde_json::json!(0xFF00_0001u32)));
     assert_eq!(report.translated, 0);
 }
+
+/// A copy's installed modifications are saved by durable identity (crafting-support PRD CRFT-SAVE-001,
+/// CRFT-SAVE-002): the same modification resolves after the plugins around it are reordered, and one whose plugin
+/// is gone is dropped, while the rest of the copy's state is kept.
+#[cfg(feature = "inspect")]
+#[test]
+fn an_installed_modification_survives_a_reordered_load_order() {
+    use crate::ecs::resources::{ItemInstance, ItemInstancePool};
+    let (fallout4, mod_a, mod_b) =
+        (PluginId::from_filename("Fallout4.esm"), PluginId::from_filename("ModA.esp"), PluginId::from_filename("ModB.esp"));
+    let mut pool = ItemInstancePool::new();
+    let id = pool.allocate(ItemInstance { quality: 2, condition: Some(0.5), mods: vec![0x0000_4822, 0x0100_0801, 0x0200_0802] });
+    let (json, _) = with_translator(Rc::new(Order(vec![fallout4, mod_a, mod_b])), || serde_json::to_value(&pool).unwrap());
+
+    // The two mods swap places: each modification follows its plugin.
+    let (reordered, _) =
+        with_translator(Rc::new(Order(vec![fallout4, mod_b, mod_a])), || serde_json::from_value::<ItemInstancePool>(json.clone()).unwrap());
+    let instance = reordered.get(id).unwrap();
+    assert_eq!(instance.mods, vec![0x0000_4822, 0x0200_0801, 0x0100_0802]);
+    assert_eq!((instance.quality, instance.condition), (2, Some(0.5)));
+
+    // ModA is removed: its modification is dropped and the others stay.
+    let (without, report) =
+        with_translator(Rc::new(Order(vec![fallout4, mod_b])), || serde_json::from_value::<ItemInstancePool>(json).unwrap());
+    assert_eq!(without.get(id).unwrap().mods, vec![0x0000_4822, 0x0100_0802]);
+    assert_eq!(report.absent, BTreeMap::from([(mod_a, 1)]));
+}

@@ -149,7 +149,7 @@ crafting_make_expect() {
         before["${pair%%:*}"]="$(crafting_count "${pair%%:*}")"
     done
     crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }make $recipe" "$LOG_DIR/make-$recipe.log" || crafting_fail "craft unavailable"
-    crafting_expect "$LOG_DIR/make-$recipe.log" "Crafted" "$label was refused"
+    crafting_expect "$LOG_DIR/make-$recipe.log" "${CRAFT_DONE:-Crafted}" "$label was refused"
     for pair in "$@"; do
         form="${pair%%:*}"
         delta="${pair#*:}"

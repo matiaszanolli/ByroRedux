@@ -1852,6 +1852,12 @@ pub struct ItemInstance {
     /// Authored Fallout equipment condition. Older snapshots and ordinary stacks use full condition.
     #[cfg_attr(feature = "inspect", serde(skip_serializing_if = "Option::is_none"))]
     pub condition: Option<f32>,
+    /// The Fallout 4 object modifications installed on this copy: the `OMOD` forms, one per attach point, in the
+    /// order they were installed. They are saved by durable identity, so a reordered load order resolves the
+    /// same modifications (crafting-support PRD CRFT-SAVE-001, CRFT-SAVE-002); one whose plugin is gone is
+    /// dropped. Required on the wire: a snapshot from before it has no record of what a copy had installed.
+    #[cfg_attr(feature = "inspect", serde(with = "crate::stable_form_id::vec"))]
+    pub mods: Vec<u32>,
 }
 
 /// Sparse arena for [`ItemInstance`]s with a free-list for slot reuse.

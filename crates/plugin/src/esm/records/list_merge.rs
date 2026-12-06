@@ -377,12 +377,13 @@ const _: fn(&ItemRecord) = |item| {
                 has_script: _,
                 script_instance: _,
                 keywords: _,
+                attach_parent_slots: _,
                 enchantment: _,
             },
         kind: _,
     } = item;
 };
-list_record!(@impl ItemRecord, lists [common.keywords: "keyword"],
+list_record!(@impl ItemRecord, lists [common.keywords: "keyword", common.attach_parent_slots: "attach point"],
     fields [common.editor_id: "editor ID", common.full_name: "name", common.model_path: "model",
             common.icon_path: "icon", common.script_form_id: "script", common.value: "value",
             common.weight: "weight", common.quest_item: "quest item", common.non_playable: "non-playable",

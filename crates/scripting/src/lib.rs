@@ -80,6 +80,7 @@ pub mod name_table;
 pub mod scanning;
 pub mod oblivion_skill_use;
 pub mod skills;
+pub mod modded_item;
 pub mod tempering;
 pub mod words_of_power;
 pub mod speechcraft;

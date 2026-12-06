@@ -1254,18 +1254,95 @@ pub fn parse_misc(
     }
 }
 
-/// Extract the carried MISC record referenced by a Fallout 4 / 76 OMOD.
+/// A Fallout 4 / 76 object modification (`OMOD`): what it attaches to, which items it fits, and the loose item the
+/// player holds it as. The properties it changes are not read here: the selector and the transaction need only
+/// identity (crafting-support PRD CRFT-GATE-005, CRFT-TXN-006).
 ///
-/// OMOD is the modification definition; `LNAM` is its optional "Loose Mod"
-/// base object. Inventory stacks contain that loose object, so callers keep a
-/// reverse classification map and promote the corresponding MISC item to
-/// [`ItemKind::Mod`] after the complete plugin has been walked.
-pub fn parse_omod_loose_item(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> u32 {
-    subs.iter()
-        .find(|sub| &sub.sub_type == b"LNAM" && sub.data.len() >= 4)
-        .map(|sub| SubReader::new(&sub.data).u32_or_default())
-        .map(|raw| remap.as_ref().map_or(raw, |mapping| mapping.remap(raw)))
-        .unwrap_or(0)
+/// Layout: xEdit `wbDefinitionsFO4.pas`, `wbRecord(OMOD …)`. `DATA` is `{include count u32, property count u32, 2
+/// bool, form type sig, max rank u8, tier u8, attach point form, …}`; `MNAM` is the Target Mod Association
+/// keywords an item must all carry; `LNAM` is the optional Loose Mod.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ObjectModRecord {
+    /// `EDID` / `FULL`, for a menu row and a diagnostic.
+    pub editor_id: String,
+    pub full_name: String,
+    /// `DATA` Form Type: the record signature of the item it fits (`ARMO`, `WEAP`, `NPC_`; `NONE` for a
+    /// modification no item takes). All zero when the record carries no `DATA`.
+    pub form_type: [u8; 4],
+    /// `DATA` Attach Point: the keyword naming the slot this mod fills. It is the category a workbench shows.
+    pub attach_point: u32,
+    /// `DATA` Attach Parent Slots: the attach points an item that has this mod installed gains, so a mod can open
+    /// slots of its own (the CK: a mod's Attach Parent Slots are the attach points that are part of the mod).
+    pub attach_parent_slots: Vec<u32>,
+    /// The `Keywords` property rows with function ADD: keywords an item with this mod installed carries.
+    pub added_keywords: Vec<u32>,
+    /// The `Keywords` property rows with function REM.
+    pub removed_keywords: Vec<u32>,
+    /// `MNAM`: every keyword the item must carry. Empty matches any item.
+    pub target_keywords: Vec<u32>,
+    /// `LNAM`: the loose item the player holds the mod as, 0 when it has none (such a mod is built each time).
+    /// A zero from an override deliberately clears it.
+    pub loose_item: u32,
+}
+
+/// `DATA` leading bytes an [`ObjectModRecord`] reads: through the attach point.
+const OMOD_DATA_HEAD_LEN: usize = 20;
+/// A `DATA` include row (`Mod` form, minimum level, optional, don't-use-all) and property row, in bytes.
+const OMOD_INCLUDE_LEN: usize = 7;
+const OMOD_PROPERTY_LEN: usize = 24;
+/// The `Property` ids of a `Keywords` row: `wbArmorPropertyEnum` 3, `wbWeaponPropertyEnum` 31. A property row's
+/// function type 1 removes the form and 2 adds it (`wbOMODDataFunctionTypeDecider`, FormID values).
+const OMOD_ARMOR_KEYWORDS: u16 = 3;
+const OMOD_WEAPON_KEYWORDS: u16 = 31;
+
+/// The parts of an `OMOD` `DATA` that follow the attach point: its attach parent slots and the keyword edits of its
+/// property rows. A body whose arrays do not add up to its length yields neither, so a misread never invents a keyword.
+fn omod_data_tail(data: &[u8], remap: &Option<FormIdRemap>, out: &mut ObjectModRecord) {
+    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (Some(includes), Some(properties)) = (word(0), word(4)) else { return };
+    let Some(slot_count) = word(OMOD_DATA_HEAD_LEN) else { return };
+    let items_at = OMOD_DATA_HEAD_LEN + 4 + 4 * slot_count as usize;
+    let Some(item_count) = word(items_at) else { return };
+    let rows_at = items_at + 4 + 8 * item_count as usize + OMOD_INCLUDE_LEN * includes as usize;
+    if rows_at + OMOD_PROPERTY_LEN * properties as usize != data.len() {
+        return;
+    }
+    out.attach_parent_slots = super::common::form_id_array(&data[OMOD_DATA_HEAD_LEN + 4..items_at], remap);
+    for row in data[rows_at..].as_chunks::<OMOD_PROPERTY_LEN>().0 {
+        let (value_type, function) = (row[0], row[4]);
+        let property = u16::from_le_bytes([row[8], row[9]]);
+        if value_type != 4 || !matches!(property, OMOD_ARMOR_KEYWORDS | OMOD_WEAPON_KEYWORDS) {
+            continue;
+        }
+        let keyword = remap_fid(u32::from_le_bytes([row[12], row[13], row[14], row[15]]), remap);
+        match function {
+            1 => out.removed_keywords.push(keyword),
+            2 => out.added_keywords.push(keyword),
+            _ => {}
+        }
+    }
+}
+
+/// Decode a Fallout 4 / 76 `OMOD`. The linked loose MISC is promoted to [`ItemKind::Mod`] after the complete plugin
+/// has been walked, because inventory stacks hold that loose object, never the `OMOD` itself.
+pub fn parse_omod(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> ObjectModRecord {
+    let named = super::common::CommonNamedFields::from_subs_with_remap(subs, remap);
+    let mut out = ObjectModRecord { editor_id: named.editor_id, full_name: named.full_name, ..Default::default() };
+    for sub in subs {
+        match &sub.sub_type {
+            b"DATA" if sub.data.len() >= OMOD_DATA_HEAD_LEN => {
+                out.form_type = [sub.data[10], sub.data[11], sub.data[12], sub.data[13]];
+                out.attach_point = remap_fid(SubReader::new(&sub.data[16..]).u32_or_default(), remap);
+                omod_data_tail(&sub.data, remap, &mut out);
+            }
+            b"MNAM" => out.target_keywords = super::common::form_id_array(&sub.data, remap),
+            b"LNAM" if sub.data.len() >= 4 => {
+                out.loose_item = remap_fid(SubReader::new(&sub.data).u32_or_default(), remap);
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The loose item a Fallout 4 / 76 `CMPO` (a crafting component) is held as: its `MNAM` "Scrap Item" (xEdit
@@ -2481,8 +2558,72 @@ mod tests {
         let subs = vec![sub(b"LNAM", 0x0100_1234u32.to_le_bytes())];
         let remap = Some(FormIdRemap::regular(2, vec![0]));
 
-        assert_eq!(parse_omod_loose_item(&subs, &remap), 0x0200_1234);
-        assert_eq!(parse_omod_loose_item(&[], &remap), 0);
+        assert_eq!(parse_omod(&subs, &remap).loose_item, 0x0200_1234);
+        assert_eq!(parse_omod(&[], &remap).loose_item, 0);
+    }
+
+    /// An `OMOD` names the item class it fits, the slot it fills and the keywords an item must carry (xEdit
+    /// `wbRecord(OMOD)`); the form IDs follow the load order like every other reference.
+    #[test]
+    fn omod_data_names_the_item_class_the_attach_point_and_the_association_keywords() {
+        let mut data = vec![0u8; 24];
+        data[10..14].copy_from_slice(b"WEAP");
+        data[16..20].copy_from_slice(&0x0100_0AAAu32.to_le_bytes());
+        let mut keywords = Vec::new();
+        keywords.extend_from_slice(&0x0100_0001u32.to_le_bytes());
+        keywords.extend_from_slice(&0x0100_0002u32.to_le_bytes());
+        let subs = vec![
+            sub(b"EDID", b"mod_Test\0"),
+            sub(b"DATA", data),
+            sub(b"MNAM", keywords),
+            sub(b"LNAM", 0x0100_0BBBu32.to_le_bytes()),
+        ];
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        let omod = parse_omod(&subs, &remap);
+        assert_eq!(omod.editor_id, "mod_Test");
+        assert_eq!(&omod.form_type, b"WEAP");
+        assert_eq!(omod.attach_point, 0x0200_0AAA);
+        assert_eq!(omod.target_keywords, vec![0x0200_0001, 0x0200_0002]);
+        assert_eq!(omod.loose_item, 0x0200_0BBB);
+        let bare = parse_omod(&[sub(b"EDID", b"mod_Bare\0")], &remap);
+        assert_eq!((bare.form_type, bare.attach_point, bare.loose_item), ([0; 4], 0, 0));
+        assert!(bare.target_keywords.is_empty());
+    }
+
+    /// The attach parent slots a mod opens and the keywords it adds or removes follow the fixed head, in the order
+    /// xEdit gives (`wbRecord(OMOD)`): slots, items, includes, then 24-byte property rows.
+    #[test]
+    fn omod_data_reads_the_slots_it_opens_and_the_keywords_it_adds_and_removes() {
+        let mut data = vec![0u8; 20];
+        data[0..4].copy_from_slice(&1u32.to_le_bytes()); // one include
+        data[4..8].copy_from_slice(&3u32.to_le_bytes()); // three properties
+        data[10..14].copy_from_slice(b"ARMO");
+        data[16..20].copy_from_slice(&0x0100_0AAAu32.to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes()); // one parent slot
+        data.extend_from_slice(&0x0100_0C01u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes()); // no items
+        data.extend_from_slice(&[0u8; 7]); // the include
+        let row = |value_type: u8, function: u8, property: u16, value: u32| {
+            let mut row = vec![0u8; 24];
+            row[0] = value_type;
+            row[4] = function;
+            row[8..10].copy_from_slice(&property.to_le_bytes());
+            row[12..16].copy_from_slice(&value.to_le_bytes());
+            row
+        };
+        data.extend(row(4, 2, 3, 0x0100_0D01)); // armor Keywords ADD
+        data.extend(row(4, 1, 31, 0x0100_0D02)); // weapon Keywords REM
+        data.extend(row(1, 0, 3, 0x3f80_0000)); // a float property: not a keyword edit
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        let omod = parse_omod(&[sub(b"DATA", data.clone())], &remap);
+        assert_eq!(omod.attach_parent_slots, vec![0x0200_0C01]);
+        assert_eq!(omod.added_keywords, vec![0x0200_0D01]);
+        assert_eq!(omod.removed_keywords, vec![0x0200_0D02]);
+        // A body whose arrays do not add up to its length is misread, so it invents nothing.
+        data.push(0);
+        let ragged = parse_omod(&[sub(b"DATA", data)], &remap);
+        assert!(ragged.attach_parent_slots.is_empty() && ragged.added_keywords.is_empty());
+        assert_eq!(ragged.attach_point, 0x0200_0AAA, "the fixed head is still read");
     }
 
     #[test]

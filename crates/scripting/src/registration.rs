@@ -67,6 +67,7 @@ pub fn register(world: &mut World) {
     oblivion_skill_use::install(world);
     words_of_power::install(world);
     tempering::install(world);
+    modded_item::install(world);
     perk_entry_points::install_weapon_subject(world);
     // M47.2 — scripted SetLinkedRef links, ChangeAnimArchetype assignments and
     // Starfield SetScanned / AddToMapScanned flags: each subsystem installs its
@@ -186,7 +187,7 @@ mod tests {
     fn register_installs_the_same_resource_set() {
         let mut world = World::new();
         register(&mut world);
-        assert_eq!(world.resource_count(), 161, "the resource set `register` installs changed");
+        assert_eq!(world.resource_count(), 162, "the resource set `register` installs changed");
 
         macro_rules! present {
             ($($ty:path),+ $(,)?) => {$(

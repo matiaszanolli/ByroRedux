@@ -473,6 +473,10 @@ pub struct CommonItemFields {
     /// `KWDA` keyword FormIDs (Skyrim+), what a vendor's buy/sell list
     /// matches. Empty on the games without keywords.
     pub keywords: Vec<u32>,
+    /// `APPR` attach parent slots (Fallout 4 / 76 `WEAP`/`ARMO`): the keyword attach points an object modification
+    /// can fill on this item. A modification is offered only for a slot listed here (crafting-support PRD
+    /// CRFT-GATE-005, corpus §5). Empty on every other record.
+    pub attach_parent_slots: Vec<u32>,
     /// `EITM` — the item's object effect (an `ENCH`), `0` when it carries none. An item with one is
     /// *enchanted*, which tempering (improving) is gated on (`EPTemperingItemIsEnchanted`).
     pub enchantment: u32,
@@ -503,6 +507,11 @@ impl CommonItemFields {
             has_script: named.has_script,
             script_instance: named.script_instance,
             keywords: named.keywords,
+            attach_parent_slots: subs
+                .iter()
+                .filter(|sub| &sub.sub_type == b"APPR")
+                .flat_map(|sub| form_id_array(&sub.data, remap))
+                .collect(),
             enchantment: subs
                 .iter()
                 .find(|sub| &sub.sub_type == b"EITM" && sub.data.len() >= 4)
@@ -528,6 +537,12 @@ pub fn kwda_keywords(subs: &[crate::esm::reader::SubRecord], remap: &Option<Form
 /// earlier "padded vanilla body" tolerance had no source (#7107).
 fn kwda_words(data: &[u8]) -> Vec<u32> {
     crate::esm::sub_reader::SubReader::new(data).u32_array().unwrap_or_default()
+}
+
+/// A sub-record that is an array of FormIDs (`KWDA`, an `OMOD`'s `MNAM`, a `WEAP`/`ARMO`'s `APPR`), load-order
+/// remapped. The same whole-word rule as [`kwda_keywords`]: a ragged body yields none.
+pub fn form_id_array(data: &[u8], remap: &Option<FormIdRemap>) -> Vec<u32> {
+    kwda_words(data).into_iter().map(|id| remap_fid(id, remap)).collect()
 }
 
 #[cfg(test)]
@@ -643,6 +658,21 @@ mod tests {
         let c = CommonItemFields::from_subs_with_remap(&[sub(b"EDID", b"PlainSword\0")], &None);
         assert!(!c.has_script);
         assert!(c.script_instance.is_none());
+    }
+
+    /// A Fallout 4 weapon or armor lists the attach points a modification can fill in `APPR`, next to its `KWDA`
+    /// keywords; both follow the load order.
+    #[test]
+    fn item_appr_reads_the_attach_parent_slots() {
+        let mut appr = Vec::new();
+        appr.extend_from_slice(&0x0100_0010u32.to_le_bytes());
+        appr.extend_from_slice(&0x0100_0011u32.to_le_bytes());
+        let subs = vec![sub(b"APPR", appr), sub(b"KWDA", 0x0100_0020u32.to_le_bytes())];
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        let c = CommonItemFields::from_subs_with_remap(&subs, &remap);
+        assert_eq!(c.attach_parent_slots, vec![0x0200_0010, 0x0200_0011]);
+        assert_eq!(c.keywords, vec![0x0200_0020]);
+        assert!(CommonItemFields::from_subs_with_remap(&[], &remap).attach_parent_slots.is_empty());
     }
 
     /// Regression: #369 — VMAD presence on item records flips
