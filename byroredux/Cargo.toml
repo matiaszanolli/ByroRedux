@@ -82,6 +82,8 @@ thiserror = { workspace = true }
 byroredux-papyrus = { workspace = true }
 # The synthetic tree definition the generated-geometry route's tests grow.
 byroredux-spt = { workspace = true, features = ["test-support"] }
+# The synthetic schematic workbench script the Fallout 3 crafting tests run (#7657).
+byroredux-scripting = { workspace = true, features = ["save", "test-support"] }
 # The synthetic-CDB fixtures the Starfield merge-arm tests build on (#6951).
 byroredux-sfmaterial = { workspace = true, features = ["test-support"] }
 # Used by the golden-frame regression tests in `tests/golden_frames.rs`

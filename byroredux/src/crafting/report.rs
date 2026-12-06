@@ -1,5 +1,5 @@
 //! Preflight's crafting section (crafting-support PRD CRFT-DATA-003, -004, -008, -011): every authored recipe
-//! with its identity, winning plugin, recipe status and reason; the authoring form a title writes as a script; the
+//! (a Fallout 3 workbench-script branch among them) with its identity, winning plugin, recipe status and reason; the
 //! ways a script reaches crafting with their disposition (`docs/engine/crafting-corpus.md` §9); and the §6.1 interim
 //! rules that apply to the title. Reads records only; no script runs.
 
@@ -39,31 +39,23 @@ impl RecipeStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecipeEntry {
     pub(crate) form_id: u32,
+    /// A workbench script's button; 0 for a record.
+    pub(crate) branch: i32,
     pub(crate) editor_id: String,
-    /// The authoring record: `COBJ` or `RCPE`.
+    /// The authoring record: `COBJ`, `RCPE`, or `SCPT` for a workbench-script branch.
     pub(crate) form: &'static str,
     /// The plugin whose record won.
     pub(crate) plugin: String,
     pub(crate) status: RecipeStatus,
 }
 
-/// A form a title authors recipes in that is no record, with why the engine does not take it into the catalog.
-pub(crate) struct ScriptForm {
-    pub(crate) form: &'static str,
-    pub(crate) name: &'static str,
-    pub(crate) reason: &'static str,
-}
-
-/// The script authoring forms of a title (CRFT-DATA-008). Each is unsupported until a translator takes it.
-pub(crate) fn script_forms(game: &str) -> &'static [ScriptForm] {
-    const FO3: &[ScriptForm] = &[ScriptForm {
-        form: "SCPT",
-        name: "scripted workbench",
-        reason: "script recipes are not translated into the catalog yet (Phase 2, #7657); the script still runs in the VM",
-    }];
-    match game {
-        "fo3" => FO3,
-        _ => &[],
+impl RecipeEntry {
+    /// The recipe's identity as `craft list` prints it.
+    fn id(&self) -> String {
+        match self.branch {
+            0 => format!("{:08X}", self.form_id),
+            branch => format!("{:08X}:{branch}", self.form_id),
+        }
     }
 }
 
@@ -88,7 +80,7 @@ pub(crate) fn entry_points(game: &str) -> &'static [EntryPoint] {
         entry("ModPCSkill", "D5", "not shown to work on Fallout 3 or New Vegas"),
     ];
     const FO3: &[EntryPoint] = &[
-        entry("workbench OnActivate / GameMode script commands", "D1", "run by the VM; the transaction takes them over in Phase 2"),
+        entry("workbench OnActivate / GameMode script commands", "D1", "run by the VM; the crafting transaction makes a recognized branch's exchange"),
         entry("RewardXP", "D1", "hosted by the VM"),
         entry("ModPCSkill", "D5", "not shown to work on Fallout 3 or New Vegas"),
     ];
@@ -226,7 +218,7 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
             } else {
                 RecipeStatus::Supported
             };
-            entries.insert(cobj.form_id, ("COBJ", cobj.editor_id.clone(), status));
+            entries.insert((cobj.form_id, 0), ("COBJ", cobj.editor_id.clone(), status));
         }
     }
     for rcpe in index.recipe_records.values() {
@@ -245,18 +237,31 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
         } else {
             RecipeStatus::Supported
         };
-        entries.insert(rcpe.form_id, ("RCPE", rcpe.editor_id.clone(), status));
+        entries.insert((rcpe.form_id, 0), ("RCPE", rcpe.editor_id.clone(), status));
+    }
+    // Fallout 3's workbench scripts, a row per branch (CRFT-DATA-008). A declined branch keeps its ObScript route.
+    for (script, branches) in super::schematics::workbenches(index).scripts {
+        let editor_id = index.scripts.get(&script).map(|record| record.editor_id.clone()).unwrap_or_default();
+        for (button, branch) in branches {
+            let status = match branch {
+                Err(reason) => RecipeStatus::Unsupported(format!("{reason}; the script runs it")),
+                Ok(schematic) => items(&schematic.ingredients, "the ingredient")
+                    .or_else(|| items(&[(schematic.output, 1)], "the output"))
+                    .unwrap_or(RecipeStatus::Supported),
+            };
+            entries.insert((script, button), ("SCPT", editor_id.clone(), status));
+        }
     }
     entries
         .into_iter()
-        .map(|(form_id, (form, editor_id, status))| {
+        .map(|((form_id, branch), (form, editor_id, status))| {
             // Nothing is called supported that the translator did not take.
-            let status = if status == RecipeStatus::Supported && book.recipe(form_id).is_none() {
+            let status = if status == RecipeStatus::Supported && book.branch(form_id, branch).is_none() {
                 RecipeStatus::Unsupported("the engine does not translate it".to_owned())
             } else {
                 status
             };
-            RecipeEntry { form_id, editor_id, form, plugin: plugin(form_id), status }
+            RecipeEntry { form_id, branch, editor_id, form, plugin: plugin(form_id), status }
         })
         .collect()
 }
@@ -265,7 +270,6 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
 /// not supported, the entry points and the interim rules.
 pub(crate) fn report_lines(game: &str, entries: &[RecipeEntry]) -> Vec<String> {
     let mut lines = vec!["crafting:".to_owned()];
-    lines.extend(script_forms(game).iter().map(|form| format!("  {} ({}) unsupported: {}", form.form, form.name, form.reason)));
     if entries.is_empty() {
         lines.push(match game {
             "oblivion" => "  no station recipes: effect composition is outside crafting's scope".to_owned(),
@@ -279,9 +283,9 @@ pub(crate) fn report_lines(game: &str, entries: &[RecipeEntry]) -> Vec<String> {
     lines.extend(counts.iter().map(|((form, status), count)| format!("  {form} {status}: {count}")));
     lines.extend(entries.iter().filter(|entry| entry.status != RecipeStatus::Supported).map(|entry| {
         format!(
-            "  {} {:08X} {} ({}): {}: {}",
+            "  {} {} {} ({}): {}: {}",
             entry.form,
-            entry.form_id,
+            entry.id(),
             entry.editor_id,
             entry.plugin,
             entry.status.label(),
@@ -305,7 +309,7 @@ pub(crate) fn report_json(game: &str, entries: &[RecipeEntry]) -> serde_json::Va
         .iter()
         .map(|entry| {
             serde_json::json!({
-                "form_id": format!("{:08X}", entry.form_id), "editor_id": entry.editor_id, "form": entry.form,
+                "form_id": format!("{:08X}", entry.form_id), "branch": entry.branch, "editor_id": entry.editor_id, "form": entry.form,
                 "plugin": entry.plugin, "status": entry.status.label(), "reason": entry.status.reason(),
             })
         })
@@ -316,11 +320,7 @@ pub(crate) fn report_json(game: &str, entries: &[RecipeEntry]) -> serde_json::Va
         .collect();
     let rules: Vec<serde_json::Value> =
         interim_rules(game).iter().map(|rule| serde_json::json!({"issue": rule.issue, "rule": rule.rule})).collect();
-    let scripts: Vec<serde_json::Value> = script_forms(game)
-        .iter()
-        .map(|form| serde_json::json!({"form": form.form, "name": form.name, "status": "unsupported", "reason": form.reason}))
-        .collect();
-    serde_json::json!({"recipes": recipes, "script_forms": scripts, "entry_points": points, "interim_rules": rules})
+    serde_json::json!({"recipes": recipes, "entry_points": points, "interim_rules": rules})
 }
 
 #[cfg(test)]
@@ -399,17 +399,6 @@ mod tests {
         fallout4.recipes.insert(1, cobj(1, ITEM));
         let entries = recipe_entries(&fallout4, |_| String::new());
         assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("later phase")));
-    }
-
-    /// Fallout 3 authors its workbench as a script, so the section lists that form with a status (CRFT-DATA-008).
-    #[test]
-    fn fallout_3_lists_its_script_authored_form() {
-        let lines = report_lines("fo3", &[]).join("\n");
-        assert!(lines.contains("SCPT (scripted workbench) unsupported"), "{lines}");
-        let json = report_json("fo3", &[]);
-        assert_eq!(json["script_forms"][0]["form"], "SCPT");
-        assert_eq!(json["script_forms"][0]["status"], "unsupported");
-        assert_eq!(report_json("fnv", &[])["script_forms"], serde_json::json!([]));
     }
 
     /// Every wave's title lists the §6.1 rules that apply to it (CRFT-DATA-011).

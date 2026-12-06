@@ -33,6 +33,10 @@ fn fallout3_workbench_has_seven_recognized_branches() {
         .into_iter()
         .map(|(button, branch)| {
             let schematic = branch.unwrap_or_else(|reason| panic!("button {button} declined: {reason}"));
+            // Four removals, and the add (one, or three tiers of one).
+            let adds = if matches!(schematic.result, SchematicResult::CountByNote(_)) { 3 } else { 1 };
+            assert_eq!(schematic.mutations.len(), 4 + adds, "button {button}");
+            assert!(schematic.mutations.iter().all(|&at| at > schematic.commit), "button {button}");
             let cost: Vec<String> = schematic.ingredients.iter().map(|&(item, count)| format!("{} {count}", name(item))).collect();
             let result = match &schematic.result {
                 SchematicResult::CountByNote(counts) => {

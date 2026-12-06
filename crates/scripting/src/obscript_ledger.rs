@@ -222,6 +222,15 @@ impl ObScriptLedger {
     }
 }
 
+/// Record the condition `holder`'s `item` arrived in, as `AddItemHealthPercent` writes it: a
+/// fraction, stored as a percent and clamped to full. The command and the crafting transaction
+/// share it.
+pub fn record_item_health(world: &World, holder: u32, item: u32, fraction: f32) {
+    if let Some(mut ledger) = world.try_resource_mut::<ObScriptLedger>() {
+        ledger.set_weapon_condition(holder, item, fraction * 100.0);
+    }
+}
+
 /// This subsystem's resource.
 pub fn install(world: &mut World) {
     world.init_resource::<ObScriptLedger>();

@@ -144,6 +144,19 @@ transaction then owns the removal and the addition, and the script's own
 `RemoveItem` and `AddItem` for that branch are not run, so the inventory
 changes once.
 
+The reader is `crates/scripting/src/obscript_schematics.rs`; it records where
+each commit arm starts and which statements move items. A branch's identity is
+its script and button, printed `0001B01E:5`. When the VM enters a commit arm at
+a placed workbench, the transaction plans and applies the exchange in one step
+(`obscript_schematics/takeover.rs`, `byroredux/src/crafting/schematics.rs`),
+and the VM skips the arm's `RemoveItem` and `AddItemHealthPercent` statements.
+A refusal ends the script there, so it reports no success. The script's menu is
+the only way to make a schematic: the crafting page does not show one and
+`craft make` refuses it, since only the script raises the stat and the
+achievement. `craft list` shows the unlocked ones. The condition is stored on
+the copy and where `GetWeaponHealthPerc` reads it, which keeps one value per
+holder and base item, as `AddItemHealthPercent` already does.
+
 A script that does not match keeps its existing ObScript route and appears in
 preflight as unsupported (CRFT-DATA-008). Schematic acquisition (the item
 script's `OnAdd`, which swaps note tiers) is not crafting; it stays in the VM

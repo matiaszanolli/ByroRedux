@@ -205,6 +205,18 @@ pub trait ObScriptHost {
     fn ends_script(&mut self) -> bool {
         false
     }
+
+    /// A conditional arm whose body starts at `offset` is about to run. `false` ends the script
+    /// there, as a `Return` would.
+    fn enters_arm(&mut self, _offset: usize) -> bool {
+        true
+    }
+
+    /// Whether the command statement at `offset` is not to run because the host already performed
+    /// it (the crafting transaction's takeover, #7657).
+    fn skips_statement(&mut self, _offset: usize) -> bool {
+        false
+    }
 }
 
 /// Commands whose one argument is a string, not a form index or a number: `PlayIdle` (GECK: "takes the
@@ -556,6 +568,7 @@ impl<'a> Vm<'a> {
 
     /// Run (`run`) or step over one statement. Returns the next offset.
     fn run_or_skip_statement(&mut self, op: u16, offset: usize, run: bool) -> Option<usize> {
+        let run = run && !self.host.skips_statement(offset);
         if op == opcode::REFERENCE_FUNCTION {
             let caller_ref = byroredux_core::bytes::le_u16_at(self.bytes, offset + 2)?;
             let frame = crate::obscript::statement_frame(self.bytes, offset).ok()?;
@@ -670,6 +683,9 @@ impl<'a> Vm<'a> {
     /// recurse; reaching a sibling `0x17`/`0x18` header means the body is
     /// complete — skip the remaining arms.
     fn run_arm_body(&mut self, mut offset: usize, depth: usize) -> Option<usize> {
+        if !self.host.enters_arm(offset) {
+            self.returned = true;
+        }
         loop {
             if self.returned {
                 // Return inside an arm exits the whole block — skip the

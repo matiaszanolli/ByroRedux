@@ -33,10 +33,14 @@
 //! A recipe whose conditions the player fails is not listed. One whose eligibility cannot be established, on a
 //! condition the engine does not model, is listed blocked and names the condition (CRFT-GATE-003).
 //!
+//! **Fallout 3** has no recipe record: its workbench is a script, read into the same catalog and run
+//! through the same transaction ([`schematics`]).
+//!
 //! Not modelled: the crafting animation, and Fallout 4's component-based `COBJ` (`FVPA`), a different recipe
 //! format that reads as no ingredients and so offers nothing.
 
 pub(crate) mod report;
+mod schematics;
 mod transaction;
 
 pub(crate) use transaction::{craft, CraftingSession};
@@ -86,9 +90,17 @@ pub(crate) struct Recipe {
     /// Whether what it makes runs its `OnAdd` block. A New Vegas recipe's output does not (GECK *Recipe
     /// Entry*, CRFT-TXN-009).
     pub(crate) runs_on_add: bool,
+    /// Fallout 3: the workbench-script branch this was read from. `form_id` and `station` are then the
+    /// script, and the branch's button tells its recipes apart.
+    pub(crate) schematic: Option<Arc<byroredux_scripting::obscript_schematics::Schematic>>,
 }
 
 impl Recipe {
+    /// What tells recipes of one `form_id` apart: a script branch's button, 0 for a record.
+    pub(crate) fn branch(&self) -> i32 {
+        self.schematic.as_ref().map_or(0, |schematic| schematic.button)
+    }
+
     /// Every item the recipe yields, in authored order.
     pub(crate) fn outputs(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         std::iter::once((self.output, self.output_count)).chain(self.extra_outputs.iter().copied())
@@ -201,6 +213,7 @@ fn recipe_from_rcpe(rcpe: &byroredux_plugin::esm::records::RcpeRecord) -> Option
         stat: Some("Items Crafted"),
         unusable: (rcpe.sub_category == 0).then_some("the recipe has no sub-category, so it cannot be crafted"),
         runs_on_add: false,
+        schematic: None,
     })
 }
 
@@ -268,12 +281,16 @@ impl CraftingBook {
                 stat: None,
                 unusable: None,
                 runs_on_add: true,
+                schematic: None,
             })
             .collect();
         // New Vegas: every `RCPE` with a category and an output, whose category a bench script opens
         // (`ShowRecipeMenu`). A NULL category is in no menu (GECK *Recipe Entry*) and is left out.
         recipes.extend(index.recipe_records.values().filter_map(recipe_from_rcpe));
-        recipes.sort_by_key(|recipe| recipe.form_id);
+        // Fallout 3: each recognized branch of a schematic workbench's script (CRFT-DATA-007).
+        let workbench_scripts = schematics::workbenches(index);
+        recipes.extend(workbench_scripts.recognized().map(|(script, schematic)| schematics::recipe(script, schematic)));
+        recipes.sort_by_key(|recipe| (recipe.form_id, recipe.branch()));
         let mut by_keyword: HashMap<u32, Vec<u32>> = HashMap::new();
         for (at, recipe) in recipes.iter().enumerate() {
             by_keyword.entry(recipe.station).or_default().push(at as u32);
@@ -299,7 +316,7 @@ impl CraftingBook {
             recipes: Arc::new(recipes),
             by_keyword: Arc::new(by_keyword),
             source: source_digest(index),
-            bench_categories: Arc::new(category_benches(index)),
+            bench_categories: Arc::new(category_benches(index).into_iter().chain(workbench_scripts.benches).collect()),
             category_names: Arc::new(category_names(index)),
             bench_keywords: Arc::new(bench_keywords),
             bench_bases: Arc::new(bench_bases),
@@ -352,9 +369,14 @@ impl CraftingBook {
         self.bench_bases.contains(&base) || self.bench_categories.contains_key(&base)
     }
 
-    /// The recipe with this form id (the recipes are sorted by it).
+    /// The authored recipe record with this form id. A script branch is no record: see [`Self::branch`].
     fn recipe(&self, form_id: u32) -> Option<&Recipe> {
-        self.recipes.binary_search_by_key(&form_id, |recipe| recipe.form_id).ok().map(|at| &self.recipes[at])
+        self.branch(form_id, 0)
+    }
+
+    /// The recipe `(form id, branch)` (the recipes are sorted by it).
+    fn branch(&self, form_id: u32, branch: i32) -> Option<&Recipe> {
+        self.recipes.binary_search_by_key(&(form_id, branch), |recipe| (recipe.form_id, recipe.branch())).ok().map(|at| &self.recipes[at])
     }
 
     /// Whether a furniture base carries a keyword some recipe is crafted at.
@@ -402,6 +424,13 @@ fn source_digest(index: &EsmIndex) -> u64 {
     for category in index.recipe_categories.values() {
         total = total.wrapping_add(one((category.form_id, &category.full_name, &category.editor_id)));
     }
+    let workbench_scripts = schematics::workbenches(index);
+    for &(base, script) in &workbench_scripts.benches {
+        total = total.wrapping_add(one(("schematic bench", base, script)));
+    }
+    for (script, schematic) in workbench_scripts.recognized() {
+        total = total.wrapping_add(one((script, format!("{schematic:?}"))));
+    }
     for (base, keywords) in index.furniture_keywords() {
         total = total.wrapping_add(one((base, keywords)));
     }
@@ -438,6 +467,11 @@ pub(crate) fn install_crafting(world: &mut World, index: &EsmIndex) -> usize {
             count
         }
     };
+    // The VM hands a recognized branch's item exchange to the transaction (CRFT-DATA-007).
+    let takeover = world.try_resource::<CraftingBook>().map(|book| schematics::takeover(&book));
+    if let Some(takeover) = takeover {
+        world.insert_resource(takeover);
+    }
     transaction::bump_generation(world);
     count
 }
@@ -453,6 +487,8 @@ fn base_of(world: &World, entity: EntityId) -> Option<u32> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RecipeView {
     pub(crate) form_id: u32,
+    /// See [`Recipe::branch`]: non-zero for a schematic, which only the workbench's own menu makes.
+    pub(crate) branch: i32,
     pub(crate) name: String,
     pub(crate) output_count: u32,
     /// `(ingredient name, needed, held)`.
@@ -602,6 +638,8 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
         // An improving recipe is offered only for an item the player holds, and is gated with that item's
         // enchantment in context (`EPTemperingItemIsEnchanted`).
         .filter(|recipe| !improving || held(recipe.output) > 0)
+        // A schematic whose note the player does not hold is locked; a held tier sets what it makes.
+        .filter_map(|recipe| schematics::unlocked(world, recipe))
         .filter_map(|recipe| {
             let enchanted = book.enchanted_items.contains(&recipe.output);
             match byroredux_scripting::tempering::with_item_enchanted(world, enchanted, || offer(world, player, &recipe.conditions)) {
@@ -611,6 +649,7 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
             }
         })
         .map(|(recipe, unknown)| {
+            let recipe = recipe.as_ref();
             let ingredients: Vec<(String, u32, u32)> = recipe
                 .ingredients
                 .iter()
@@ -640,7 +679,7 @@ pub(crate) fn recipes_in(world: &World, station: Station) -> Vec<RecipeView> {
                     results,
                 )
             };
-            RecipeView { form_id: recipe.form_id, name, output_count, craftable: blocked.is_none(), ingredients, blocked, results }
+            RecipeView { form_id: recipe.form_id, branch: recipe.branch(), name, output_count, craftable: blocked.is_none(), ingredients, blocked, results }
         })
         .collect()
 }
@@ -770,6 +809,8 @@ fn build_snapshot(world: &World, station: Station) -> byroredux_native_ui::Craft
         .unwrap_or_else(|| "Workbench".to_owned());
     let recipes = recipes_in(world, station)
         .into_iter()
+        // A schematic is made through the workbench's own menu, which also pays what it earns.
+        .filter(|recipe| recipe.branch == 0)
         .map(|recipe| byroredux_native_ui::CraftingRecipeView {
             form_id: recipe.form_id,
             name: recipe.name,
@@ -988,6 +1029,8 @@ mod tests {
     mod acceptance;
     /// Mod-wins fixtures built from real plugin files.
     mod plugin_fixtures;
+    /// Fallout 3's scripted schematic workbench (CRFT-DATA-007).
+    mod schematics;
     /// The Vanilla Skyrim row over the installed masters.
     mod vanilla;
 

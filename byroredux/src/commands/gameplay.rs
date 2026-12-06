@@ -245,8 +245,10 @@ impl ConsoleCommand for CraftCommand {
                     at.z
                 )];
                 for recipe in recipes.iter().take(60) {
+                    // A schematic is named by its script and button.
+                    let branch = if recipe.branch != 0 { format!(":{}", recipe.branch) } else { String::new() };
                     lines.push(format!(
-                        "{:08X} {}{} [{}]{}",
+                        "{:08X}{branch} {}{} [{}]{}",
                         recipe.form_id,
                         recipe.name,
                         if recipe.output_count > 1 { format!(" x{}", recipe.output_count) } else { String::new() },
@@ -282,7 +284,11 @@ impl ConsoleCommand for CraftCommand {
                 CommandOutput::line(format!("requested the crafting page at bench entity {bench}"))
             }
             Some("make") => {
-                let Some(recipe) = parts.next().and_then(parse_console_form_id) else {
+                let named = parts.next();
+                if named.is_some_and(|name| name.contains(':')) {
+                    return CommandOutput::error("craft: a schematic is made through the workbench's own menu (activate it)");
+                }
+                let Some(recipe) = named.and_then(parse_console_form_id) else {
                     return CommandOutput::error("usage: craft make <recipe_form_hex>");
                 };
                 match crate::crafting::craft(world, recipe, bench) {
