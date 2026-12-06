@@ -1,6 +1,6 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 56. The change history is in
+**Status**: ACTIVE (2026-12-05). Revision 57. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue.
 
@@ -50,7 +50,7 @@ table, or Phase 0 writes the missing design.
 | XCLL / DALC ambient, interior directional key | [Cell Lighting](../engine/lighting-from-cells.md) |
 | Ground-cover ray-tracing boundary | [EXAL Ground Cover](../engine/exal-groundcover.md#5-ray-tracing-boundary) |
 | SVGF, G-buffer, pass order | [Vulkan Renderer](../engine/renderer.md) |
-| External reference renderer (M51 §10 Q5), the Cornell exporter (PTR-VAL-004), the EXR writer (PTR-OUT-001), the PT-mode use of the hash-grid radiance cache (PTR-RT-002) | [Path Tracing Reference Mode PRD](path-tracing-reference-mode.md) alone. What this PRD needs the exporter to do beyond PTR-VAL-004 is filed as change requests against M51 (§5.9, `RLT-EXP`), unowned until M51's revision log accepts them; the rung subsection is [§2 of path-tracing.md](../engine/path-tracing.md#2-reference-lighting-rung-subsection), written early with its exporter section (rev 10); M51's Phase 0 writes the rest of that design |
+| External reference renderer (M51 §10 Q5), the Cornell exporter (PTR-VAL-004), the EXR writer (PTR-OUT-001), the PT-mode use of the hash-grid radiance cache (PTR-RT-002) | [Path Tracing Reference Mode PRD](path-tracing-reference-mode.md) alone. What this PRD needs the exporter to do beyond PTR-VAL-004 is filed as change requests against M51 (§5.9, `RLT-EXP`), accepted in M51 revision 4; the rung subsection is [§2 of path-tracing.md](../engine/path-tracing.md#2-reference-lighting-rung-subsection), written early with its exporter section (rev 10); M51's Phase 0 writes the rest of that design |
 | The realtime hash-grid radiance cache, and traced GI on every surface in view at any distance (rev 38; RLT-GI-008 and RLT-GI-012 point here) | [Radiance Cache and GI Coverage PRD](radiance-cache-gi-coverage.md) |
 | Component-decomposition contract, calibration, rung content policy | This PRD, §3.4 and RLT-REF-008…014 |
 | Penumbra-aware shadow filtering | [Penumbra-Aware Shadow Filter](../engine/penumbra-aware-shadow-filter.md) (RLT-SHD-003; written in Phase 0, rev 10) |
@@ -121,7 +121,7 @@ gate is listed in §3 as shipped-unmeasured, never as done.
 | **Bias budget** | The error a term may carry above its frozen floor, decided per term by the owner (Q6). Raster mode is biased by design (bounded path, luminance clamp, W clamp, SSAO, SVGF), so the budget is a product decision, not a measurement. |
 | **Threshold** | A term's frozen floor plus its bias budget. A gate passes when its metric is within the threshold and its re-measured floor is within the drift margin. |
 | **Self-consistency gate** | A gate that compares the engine with itself (two engine captures, an engine A/B, an isolated GPU unit test) rather than with the converged reference. Alone it earns state S1+, never S2. |
-| **Visibility** | Per pixel of a direct view, direct radiance ÷ unshadowed direct radiance, in [0, 1]. Engine side: the filtered direct view (RLT-SHD-009) divided by the same view captured with `DBG_DISABLE_DIRECT_SHADOWS` (`0x8000000`, `crates/renderer/src/shader_constants_data.rs`). Reference side: the direct recipe divided by the direct recipe with the rung's casters removed. Pixels whose unshadowed direct is below the rung's stated minimum are excluded and counted in the manifest. |
+| **Visibility** | Per pixel of a direct view, direct radiance ÷ unshadowed direct radiance, in [0, 1]. Engine side: the filtered direct view (RLT-SHD-009) divided by the same view captured with `DBG_DISABLE_DIRECT_SHADOWS` (`0x8000000`, `crates/renderer/src/shader_constants_data.rs`). Reference side: the direct recipe divided by the direct recipe with the rung's casters removed. Pixels whose unshadowed direct is below the rung's stated minimum are excluded and counted in the manifest. An A5 band that loses more than 1 % of its pixels this way, on either side, fails the gate. |
 | **Visibility error** | Per pixel, \|*V*<sub>raster</sub> − *V*<sub>ref</sub>\| over a region, reported as its mean and its 95th percentile. The metric for every direct-view region that is partly or fully shadowed (filter bands, contact bands), where a ratio to the reference luminance is undefined. |
 | **Temporal error** | The relative RMSE, over a region, between an engine linear capture and the engine's parked, converged capture at the same pose and the same blocker position, normalised by the region's mean parked luminance. The gated quantity is the **excess**: the moving run's temporal error minus that of a control *held* at the same pose from frame 0 (`--bench-camera-hold-at`) and sampled at the same frame age, worst across the paired sampling seeds. The view is per gate: A3 reads `direct_only` (owner decision 2026-11-16, RLT-SHD-002); A14 and the γ comparison read `final`. A self-consistency metric: the held control has the same accumulator age and the same bias, so the excess isolates what motion adds — ghosting, lag and boiling (revs 30, 32–35). |
 | **Shadow ratio** | The per-pixel ratio Σrad·V ÷ Σrad the direct term is shaded by (Heitz et al. 2018), stored in the ReSTIR reservoir as `accum` ([trade-offs §3](../engine/shadow-pipeline-tradeoffs.md#3-restir-di-replaced-the-transient-m--8-estimator)). |
@@ -219,7 +219,7 @@ external renderer produces total radiance unless told otherwise, and the
 engine's debug views each mix several terms, so this table fixes, per
 view, what the engine side contains, what a reference rung removes so that
 the view holds one quantity, and the reference recipe that produces the
-same quantity. The "Engine side" column is read at HEAD on 2026-11-01 from
+same quantity. The "Engine side" column is read at HEAD on 2026-12-05 from
 `triangle.frag` (`directLight` and `indirectLight` assembly, the
 `viewDirectOnly` / `viewIndirectOnly` branches) and `composite.frag` (the
 `rawDebug` early return). Renderer-specific parameter names for each recipe
@@ -227,10 +227,10 @@ live in the rung subsection of the exporter design (Related table).
 
 | View | Engine side | Rung conditions that leave one quantity | Reference recipe |
 |---|---|---|---|
-| `direct_only` | `Lo`: each light's diffuse and specular × raw shadow ratio; environment specular (RT reflection ray, or sky probe on a miss) for materials T9 admits; eye environment; the glass rim term; plus emissive. Not the shadow filter's correction (T3). Not multiplied by anything downstream | RLT-REF-009 (no emissive, glass or eye materials); interior rungs use only dielectrics without an authored cube, so T9 adds nothing | Paths with exactly one scattering vertex, lit by the rung's emitters only, no environment |
+| `direct_only` | `Lo`: each light's diffuse and specular × raw shadow ratio; environment specular (below roughness 0.6, an RT reflection ray for metals and authored environments, with the sky probe on an exterior miss; on exteriors, the prefiltered sky probe for every other material except eyes, glass and the Lambertian reference); eye environment; the glass rim term; plus emissive. Not the shadow filter's correction (T3). Not multiplied by anything downstream | RLT-REF-009 (no emissive, glass or eye materials); interior rungs use only dielectrics without an authored cube, so no environment term is added | Paths with exactly one scattering vertex, lit by the rung's emitters only, no environment |
 | Filtered direct (new, RLT-SHD-009) | `direct_only` plus the shadow filter's correction | As `direct_only` | As `direct_only` |
 | Visibility (§2) | Filtered direct ÷ filtered direct with `DBG_DISABLE_DIRECT_SHADOWS` | As `direct_only` | Direct recipe ÷ direct recipe with the rung's casters removed |
-| `indirect_only` | The single-frame, pre-SVGF `indirectLight`, **not** multiplied by the local albedo: exteriors (SH9 sky × (1 − traced weight) + traced) × AO; DALC cells (cube + traced) × AO; other cells ambient × max(AO, 0.3) + traced × AO. Not diffuse-only at HEAD: the GI walk shades hits with a dielectric GGX lobe and samples it on ≥ 5 % of bounces (V11), so L4 rungs switch it off (RLT-GI-010) | Authored ambient zero and no DALC (RLT-REF-009); every material of an L4 rung purely Lambertian — `specular_strength` 0 (`GpuMaterial` offset 28, `crates/renderer/src/vulkan/material.rs`) and metalness 0 on the engine side (RLT-GI-010); averaged over the linear capture's frame count; multiplied by the exporter's albedo for the region's object (every L4 region is one flat-albedo object) | Reference total − reference direct, both at the same sample count, with every L4 material mapped to the renderer's plain diffuse BSDF, so the reference's indirect carries no specular scattering either |
+| `indirect_only` | The single-frame, pre-SVGF `indirectLight`, **not** multiplied by the local albedo: exteriors SH9 sky × (1 − traced weight) × AO + traced; DALC cells cube × AO + traced; other cells ambient × max(AO, 0.3) + traced. Not diffuse-only at HEAD: the GI walk shades hits with a dielectric GGX lobe and samples it on ≥ 5 % of bounces (V11), so L4 rungs switch it off (RLT-GI-010) | Authored ambient zero and no DALC (RLT-REF-009); every material of an L4 rung purely Lambertian — `specular_strength` 0 (`GpuMaterial` offset 28, `crates/renderer/src/vulkan/material.rs`) and metalness 0 on the engine side (RLT-GI-010); averaged over the linear capture's frame count; multiplied by the exporter's albedo for the region's object (every L4 region is one flat-albedo object) | Reference total − reference direct, both at the same sample count, with every L4 material mapped to the renderer's plain diffuse BSDF, so the reference's indirect carries no specular scattering either |
 | Traced share (new, RLT-GI-009) | The traced share as it enters `indirectLight`, including whatever multiplies it | As `indirect_only` | As `indirect_only` on interior rungs, where traced share and indirect coincide |
 | Sky specular | `direct_only` on the sky-only rung: environment specular alone | The probe alone, with no floor, wall or other probe on either side (RLT-REF-021); the directional light zeroed and the sky dome unchanged (RLT-REF-019); diffuse albedo zero | Environment-only render of that one probe with the specular part of the mapped BSDF (RLT-REF-008), against the RLT-REF-012 environment |
 | Sky diffuse | `indirect_only` × albedo on the sky-only rung | As sky specular, with one Lambertian probe alone | Environment-only render of that one Lambertian probe |
@@ -328,6 +328,8 @@ say what has closed since (rev 53).
   owns the tool. At HEAD on 2026-11-01 no exporter exists; the scene is
   authored only in `cornell.rs` and `cornell/builders.rs`, and
   PTR-VAL-004's text names only "the parity scene".
+  Met: `byroredux/src/cornell/mitsuba_export.rs` (checked at HEAD on
+  2026-12-05).
 - **RLT-REF-002.** Every emitter in a reference rung MUST use an
   attenuation law the external renderer implements, and the engine side of
   the rung MUST use the same law. At HEAD on 2026-11-01 every Cornell
@@ -356,6 +358,8 @@ say what has closed since (rev 53).
   the sun of finite angular radius (RLT-EXP-004) is chosen at Phase 3's
   entry between a pinned build carrying that commit and an environment
   map with the disc painted in, and the manifest records which.
+  Met: the reference rungs spawn `Emitter::inverse_square_point` emitters
+  (`spawn_reference_emitter`; checked at HEAD on 2026-12-05).
 - **RLT-REF-003.** Reference images MUST NOT be checked in when the
   reference renderer's licence forbids it; the exporter and a pinned
   renderer version MUST regenerate them locally. V2 closed in rev 8:
@@ -366,19 +370,21 @@ say what has closed since (rev 53).
   local, because they regenerate from the exporter in seconds.
 - **RLT-REF-004.** A metric manifest (`manifest.tsv` from
   `scripts/renderer-eval.sh`, extended) MUST record, per case, each §8
-  metric with its frozen floor, its re-measured floor and its threshold,
+  image metric with its frozen floor, its re-measured floor and its threshold,
   the git revision, the ray quality tier, the GPU and driver identity,
   *k*<sub>exp</sub> and the calibration ratio per emitter kind, the
   reference-cache key (RLT-REF-015), and the sampling seeds of both sides. At HEAD on 2026-11-01 the manifest
   records PNG hashes and the `bench:` summary only
   ([renderer-evaluation](../engine/renderer-evaluation.md#quick-start)).
+  Met for the gate runner's `manifest.tsv` (`scripts/m-light/gates.py`;
+  checked at HEAD on 2026-12-05).
 - **RLT-REF-005.** Once M51 ships its progressive reference, its converged
   capture of each RLT reference rung SHOULD agree with the external
   reference within the two references' combined floor (§2); a
   disagreement MUST be filed against M51 or the exporter, not absorbed into
   a threshold. M51's own parity check on its parity scene is PTR-VAL-002;
   this ID covers the RLT rungs only.
-- **RLT-REF-006.** Every §8 metric MUST have a noise floor measured per
+- **RLT-REF-006.** Every §8 image metric MUST have a noise floor measured per
   rung on both sides — two engine captures with different sampling seeds
   (RLT-REF-013) and two differently-seeded reference renders — combined
   per §2. Each gate's combined floor MUST be measured and frozen into the
@@ -402,7 +408,9 @@ say what has closed since (rev 53).
   NOT change without a revision row in §12. At HEAD on 2026-11-01 the noise-floor practice exists for
   SKYAL captures ([SKYAL §4](../engine/skyal.md#4-harness)) and no lighting
   threshold exists.
-- **RLT-REF-007.** Every §8 metric MUST be computed on linear captures
+  Since then the frozen floors and thresholds live in
+  `docs/audits/MLIGHT_thresholds.tsv` (checked at HEAD on 2026-12-05).
+- **RLT-REF-007.** Every §8 image metric MUST be computed on linear captures
   (§2), never on the presented PNG, and the capture's frame count MUST be
   recorded. The EXR file MUST be written by M51's EXR writer
   (PTR-OUT-001). At HEAD on 2026-11-01 the Cornell oracle and
@@ -410,6 +418,9 @@ say what has closed since (rev 53).
   tone-mapped swapchain (`cornell_parked_penumbra_converges_at_one_shadow_ray`
   measures "8-bit luma"), and the `image` crate is built with `png` only,
   as M51 records under PTR-OUT-001.
+  Met for the gate runner, which computes its metrics on EXR captures and
+  records the frame count (checked at HEAD on 2026-12-05); the render-anchor
+  script is RLT-IBL-009's.
 - **RLT-REF-008.** Every material in a reference rung MUST map to a named
   BSDF of the external renderer through one mapping table, kept in the
   rung subsection of the exporter design, that states for each engine
@@ -450,6 +461,8 @@ say what has closed since (rev 53).
   `--cornell` spawns `ceiling_light_panel` and `emissive_cube` and sets a
   flat ambient of 0.03 (`install_cornell_lighting`, `byroredux/src/cornell.rs`),
   and `--cornell-sun` keeps `emissive_cube`.
+  Met: the reference rungs carry no ambient, directional, fog or emissive
+  (`setup_reference_scene`; checked at HEAD on 2026-12-05).
 - **RLT-REF-010.** *k*<sub>exp</sub> (§2) MUST be derived on paper for
   each emitter kind — point, sun, environment — from the backbone's unit
   chain and the exporter's unit conversion, and written into the rung
@@ -483,6 +496,8 @@ say what has closed since (rev 53).
     the full sky with its glow is L3 bias, measured by A6, not a unit
     error; a unit bug is filed only when the ratio is off on the smooth
     sky.
+  Met: the `cal-point`, `cal-sun` and `cal-sky` rungs, gated by A15 (checked
+  at HEAD on 2026-12-05).
 
   Each kind's rung is built in the phase that first uses the kind (§9).
   A ratio other than 1 beyond the floor MUST be filed as a bug against the
@@ -530,11 +545,16 @@ say what has closed since (rev 53).
   and so are the baked cube, its mips and the SH9; it must be an exterior
   sky, since interiors get no sky probe, and no CLI flag or console
   command sets those inputs today.
+  The normal-mapped plane failed at its third light azimuth (#7671) until
+  2026-12-05. The fault was the harness's: the rung's normal map was
+  uploaded as sRGB at amplitude 0.6. With a linear upload at 0.5 every A15
+  row passes ([record](../audits/MLIGHT_a5_refreeze_2026-12-05.md)).
 - **RLT-REF-015.** Reference images MUST be cached locally, keyed by a
   hash of the exporter's output for the rung, the reference renderer's
   version and the sample count, and MUST be re-rendered only when that key
   changes; an engine shader change MUST NOT invalidate the cache. At HEAD
   on 2026-11-01 nothing renders a reference, so no cache exists.
+  Met: the gate runner's `ReferenceStore` (checked at HEAD on 2026-12-05).
 - **RLT-REF-016.** Phase 1a MUST publish the wall-clock time of one full
   run of the reference gates on the RT development machine, cold (every
   reference rendered) and warm (every reference cached), and the gate
@@ -542,6 +562,11 @@ say what has closed since (rev 53).
   engine's parked, converged capture at every sampled pose of the temporal
   gates (RLT-SHD-002, RLT-SHD-010), which no cache removes, and every phase
   that adds gates MUST re-publish it.
+  At HEAD on 2026-12-05 the only publication is Phase 1a's
+  ([cold](../audits/MLIGHT_phase1a_exit_262a964b9_cold.tsv),
+  [warm](../audits/MLIGHT_phase1a_exit_262a964b9_warm.tsv),
+  [metadata](../audits/MLIGHT_phase1a_exit_262a964b9_metadata.txt)). Phases
+  3 and 4 added gates and published no full run: **owed**.
 - **RLT-REF-017.** A bench mode whose animation clock advances by a fixed
   step and produces the same skinned pose at the same frame index on every
   run MUST exist for the skinned proxy (RLT-CON-003), and the exporter
@@ -567,6 +592,7 @@ say what has closed since (rev 53).
   `DBG_DISABLE_ATROUS` (`0x4000`) skips the à-trous passes only, and
   `DBG_DISABLE_TEMPORAL` (`0x40000`) is ReSTIR's temporal reuse, not
   SVGF's (`crates/renderer/src/shader_constants_data.rs`).
+  Met: `DBG_DISABLE_SVGF` (checked at HEAD on 2026-12-05).
 - **RLT-REF-019.** The sky-only rung MUST zero the directional light
   without changing the sky dome. At HEAD on 2026-11-01 the dome's sun
   intensity (`dome.sun_dir.w`) scales the sun glow and the disc in
@@ -582,6 +608,8 @@ say what has closed since (rev 53).
   the weather system and also drives the clouds' sun lighting. The switch
   drops the directional light after `compute_directional_upload` in
   `collect_lights`, leaving the dome untouched.
+  Met: the sky-only rungs' `ReferenceSkyOnly` (checked at HEAD on
+  2026-12-05).
 - **RLT-REF-020.** A capture mode MUST produce a linear `final` with no
   temporal reconstruction and no sub-pixel jitter, for the closure rung
   (RLT-REF-011). At HEAD on 2026-11-01 `--upscaler` accepts only `taa`
@@ -590,6 +618,7 @@ say what has closed since (rev 53).
   debug views (`taa_jitter_gate`,
   `crates/renderer/src/vulkan/context/assemble_camera_and_lights.rs`), so
   this mode is new code.
+  Met: `--rt-test-no-jitter` (checked at HEAD on 2026-12-05).
 - **RLT-REF-021.** The sky IBL energy rungs (A6) and the environment
   calibration rung MUST contain only the probe under test, on both
   sides: no floor, box wall or second probe, so the engine's reflection
@@ -598,6 +627,7 @@ say what has closed since (rev 53).
   the energy sweep. At HEAD on 2026-11-01 `--cornell-sun` removes only the
   ceiling and keeps the floor and walls (`byroredux/src/cornell.rs`), so
   the probe-only variant is new rung content.
+  Met: the `sky-probe` rung (checked at HEAD on 2026-12-05).
 
 ### 5.2 Soft shadows and penumbrae (`RLT-SHD`)
 
@@ -684,11 +714,15 @@ say what has closed since (rev 53).
   light Cornell variant, and published. At HEAD on 2026-11-01 the
   measurement is owed
   ([trade-offs §1](../engine/shadow-pipeline-tradeoffs.md#1-reservoir_w_clamp--640)).
+  At HEAD on 2026-12-05 no result is published, although the command exists
+  (`--gates SHD-005`): **owed**.
 - **RLT-SHD-006.** The TAA variance clamp γ MUST be re-validated with the
   shadow filter on, by the same pan on the `final` view at γ = 1.5 and γ =
   1.0 (`SHD-006`), independent of A3's direct-light view.
   At HEAD on 2026-11-01 the A/B is owed and predates the shadow filter
   ([trade-offs §2](../engine/shadow-pipeline-tradeoffs.md#2-taa-variance-clamp-γ--15)).
+  At HEAD on 2026-12-05 no result is published, although the command exists
+  (`--gates SHD-006`): **owed**.
 - **RLT-SHD-007.** The sun's angular radius MUST be the value Q3 decides,
   set once in the EXAL translate step (`env_translate/sky_weather.rs`), and
   the reference scene MUST use the same value. At HEAD on 2026-11-01 it is
@@ -711,6 +745,8 @@ say what has closed since (rev 53).
   during-motion and post-stop thresholds; the path ends in a hold, so the
   post-stop frames exist. At HEAD on 2026-11-01
   `--bench-camera` moves only the camera (`byroredux/src/boot/mod.rs`).
+  Met: the `penumbra-moving` rung, gated by A14 (checked at HEAD on
+  2026-12-05).
 - **RLT-SHD-011.** A moving-light variant of RLT-SHD-010 SHOULD be added,
   since ReSTIR's temporal reuse is stressed hardest when the light moves.
 - **RLT-SHD-012.** The visibility a light's traced shadow rays report MUST be
@@ -749,6 +785,8 @@ say what has closed since (rev 53).
   across each caster's contact band MUST be within the L2 threshold, at
   tiers 1–3, a deliberate exception to Q7's tier-3 rule. At HEAD on 2026-11-01 no rung measures a
   contact band (T5).
+  Since then the `contact` rung measures the bands under A5 (checked at HEAD
+  on 2026-12-05).
 - **RLT-CON-002.** The same rung MUST pass with the shadow filter on: the
   filter's normal and distance edge stops MUST NOT lift occlusion in the
   contact band above the threshold. This is measured on the filtered
@@ -762,6 +800,8 @@ say what has closed since (rev 53).
   actor casts a shadow, not where it meets the floor, and
   `renderer-static` freezes simulation
   ([determinism contract](../engine/renderer-evaluation.md#determinism-contract)).
+  Since then A5 measures the skinned proxy mid-animation (checked at HEAD on
+  2026-12-05).
 - **RLT-CON-004.** If Q4 takes Alternative A, a screen-space shadow term
   in the manner of Bend Studio's screen-space shadows MUST apply only
   where no traced shadow exists for that pixel and light (beyond
@@ -780,6 +820,11 @@ say what has closed since (rev 53).
   near the crease shows as a contact error. The Cornell builders already
   synthesize a normal map (`synthesize_wavy_normal_map`,
   `byroredux/src/cornell/builders.rs`).
+  Since then the rungs' map is `wavy_normal_map_pixels` at
+  `REFERENCE_NORMAL_AMPLITUDE`, uploaded linear (checked at HEAD on
+  2026-12-05). The earlier map turned patches of this floor black, which
+  hid about half of four contact bands from A5; its rows were re-frozen
+  ([record](../audits/MLIGHT_a5_refreeze_2026-12-05.md)).
 - **RLT-CON-008.** The contact rung MUST include an alpha-tested caster.
   V5 closed in rev 8: no builder sets `alpha_test` today, but a `Material`
   with `alpha_test` set, a non-zero `alpha_threshold` and a cut-out
@@ -843,19 +888,20 @@ reach.
   traced ray already sees its occluder). Measured in rev 49 on the new
   `contact-sky` rung (the contact rung's static casters on a
   specular-only conductor floor at roughness 0.74 under the probe-only
-  sky): with SSAO as its input the contact bands read 1.42 (block), 1.75
-  (cube) and 1.15 (plank) of the reference against 1.05 on open floor,
+  sky): with SSAO as its input the contact bands read outside the budget
+  ([record](../audits/MLIGHT_phase4_contact_sky_ssao_2026-11-21.tsv)),
   since SSAO's screen radius cannot see a caster that hides a large part
   of the sky. Met in rev 49 by the traced alternative (owner, 2026-11-22):
   on an exterior, one ray per pixel drawn from the visible-normal GGX lobe
   removes its own direction's sky radiance, weighted G1(L) ⁄ (A + B), from
-  the probe share; the bands read 0.845 / 0.990 / 0.902 and the open floor
-  1.023, within the owner's contact budget of 0.20. The residual is
+  the probe share; the bands and the open floor read within the owner's
+  contact budget of 0.20
+  ([record](../audits/MLIGHT_phase4_exit_gates_A6A17_2026-11-22.tsv)). The residual is
   recorded in §6 (row 12). The traced term applies to the sky probe's
   share; a material that reads an authored cubemap has none and is not
   traced (#7269). Since #7370 (2026-12-02) the ray runs at ray quality tier 1
-  and above. Tier 0 uses the SSAO form, which the readings above (1.42 block,
-  1.75 cube) put outside the budget; S3 is judged at tier 3 (Q7).
+  and above. Tier 0 uses the SSAO form, whose readings above are outside the
+  budget; S3 is judged at tier 3 (Q7).
 - **RLT-IBL-005.** (withdrawn, rev 3) A mean-luminance cap would block the
   correct fix: dielectric sky specular raises mean luminance by design.
   Replaced by RLT-IBL-008 and RLT-IBL-009.
@@ -931,6 +977,9 @@ reach.
   HEAD against the pre-IBL anchor, MUST be published by
   `scripts/check-render-anchor.sh` (extended in Phase 1 to read linear
   captures) as a report, not a gate.
+  **Not met** at HEAD on 2026-12-05: the script runs
+  `byroredux/tests/renderer_anchor.rs`, which loads 8-bit PNGs, and no
+  mean-luminance report is published.
 - **RLT-IBL-010.** The sun's radiance MUST reach a surface once. On an
   unoccluded plane under `--cornell-sun`, the linear `final` capture MUST
   be within the L3 threshold of the reference built per RLT-REF-012 (sun
@@ -1112,8 +1161,8 @@ reach.
 - **RLT-PERF-005.** Each phase exit MUST publish every benchmark scene's
   settled tier and tier oscillation (§2) on the reference GPU, beside the
   term results, so a reader can see which tier the reference-quality claim
-  describes for that scene, and no scene's settled tier MUST fall below
-  its Phase 1b value. This is checked separately from RLT-PERF-004.
+  describes for that scene, and a scene's settled tier MUST NOT fall
+  below its Phase 1b value. This is checked separately from RLT-PERF-004.
 - **RLT-PERF-006.** The GPU time all phases add together MUST stay within
   the whole-milestone cap Q8 decides, on every game benchmark scene. The
   quantity is the sum of the GPU brackets every phase added (RLT-PERF-001),
@@ -1125,7 +1174,7 @@ reach.
 
 ### 5.7 Gate operation (`RLT-OPS`)
 
-- **RLT-OPS-001.** The Cornell gates (A2–A8, A14–A17) MUST be runnable as an
+- **RLT-OPS-001.** The Cornell gates (A2–A8, A14–A19) MUST be runnable as an
   `m-light` option of `.github/workflows/rt-correctness.yml`, and MUST be
   run, with the resulting manifest checked into `docs/audits/`, at every
   phase exit and before every release that changes a file under
@@ -1134,6 +1183,8 @@ reach.
   manual-only and no runner carries its `byroredux-rt` label (the
   workflow's header comment), so the run happens on the RT development
   machine.
+  **Not met** at HEAD on 2026-12-05: the `m-light` job passes no `--gates`,
+  so it runs the default set, A15 and A16; the others are run by hand.
 - **RLT-OPS-002.** Thresholds MUST be fixed on the reference GPU. On any
   other GPU the gates MUST run report-only; a difference beyond the
   combined floor between GPUs MUST be filed as an issue, not absorbed into
@@ -1184,6 +1235,8 @@ design, so content is gated against declared changes.
   revision row, before that title's anchor is captured; until then A11 has
   no Wave 2 case. At HEAD on 2026-11-01 `scripts/check-render-anchor.sh`
   compares 8-bit PNGs and A11 has no pass condition.
+  Since then `scripts/m-light/content.py compare` gives A11 its pass
+  condition (checked at HEAD on 2026-12-05).
 - **RLT-CNT-002.** Every phase MUST check in a change declaration in a
   commit that precedes the first commit of the code it covers. Each entry
   MUST name one bounded region of one scene's anchor image as a set of
@@ -1203,8 +1256,9 @@ design, so content is gated against declared changes.
 
 The exporter is M51's (PTR-VAL-004), and that requirement names only the
 parity scene. Each item below is a change request against M51's scope.
-Each stays **unowned** until M51's revision log (its §12) records it as
-accepted. An unowned request blocks only the phase that first consumes
+M51 accepted RLT-EXP-001…006 in its revision 4 (2026-11-02, its §12). A
+request added later stays **unowned** until M51's revision log records it
+as accepted. An unowned request blocks only the phase that first consumes
 it, named at the end of each item; that phase's entry (§9) cannot
 complete while it is unowned, and no other phase waits for it.
 
@@ -1244,12 +1298,12 @@ complete while it is unowned, and no other phase waits for it.
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
 | 1 | Oblivion draws shadows from shadow maps with a capped actor-shadow count and a filter level (`iShadowMapResolution`, `iActorShadowCountInt` / `Ext`, `iShadowFilter`; UESP [Oblivion:Oblivion.ini](https://en.uesp.net/wiki/Oblivion_Mod:Oblivion.ini)). Other titles (V8, partly closed in rev 8 — no UESP, GECK or CK INI reference page covers them): FO3 and FNV ship the same set (`iShadowMapResolution` 256–1024, `iActorShadowCountInt` / `Ext` 2–6, `iShadowFilter` 0–2 across their presets; Nukapedia [*Fallout.ini (Gamebryo)*](https://fallout.fandom.com/wiki/Fallout.ini_(Gamebryo))); Skyrim SE's presets carry `iShadowMapResolution`, `iNumFocusShadow` and `fShadowDistance`, FO4's `iShadowMapResolution`, `uiShadowFilter`, `iDirShadowSplits`, `iMaxFocusShadows` and `fShadowDistance` — names from the shipped preset INIs only; what focus shadows and splits do is unverified | Every light ray-traced against the full TLAS, no caster cap (RLT-NG-002) | Shadow-resolution and shadow-count INI tweaks and the mods that ship them | Cost grows with lights; bounded by the adaptive budget → RLT-PERF-002, RLT-PERF-004 |
-| 2 | Skyrim interior lighting templates author six directional-ambient colours and one cell-wide directional light "used to simulate bounced light"; the flat ambient colour only seeds the six values and "has no impact on the actual lighting" (CK wiki [Lighting Template](https://ck.uesp.net/wiki/Lighting_Template), local dump `ck-uesp-wiki/(main)/Lighting Template.wiki`) | Authored ambient is added to traced bounce light; RLT-GI-005's cross-fade is deferred to Phase 5 (Q2) | None | Interiors darker or brighter than authored → RLT-GI-005, RLT-IBL-009 |
+| 2 | Skyrim interior lighting templates author six directional-ambient colours and one cell-wide directional light "used to simulate bounced light"; the flat ambient colour only seeds the six values and "has no impact on the actual lighting" (CK wiki [Lighting Template](https://ck.uesp.net/wiki/Lighting_Template), local dump `ck-uesp-wiki/(main)/Lighting Template.wiki`) | Authored ambient is added to traced bounce light; RLT-GI-005's cross-fade is deferred to Phase 5 (Q2) | None | Interiors darker or brighter than authored → RLT-GI-005, RLT-IBL-009 (not yet published) |
 | 3 | ROADMAP's wording: a sky probe "captured once at cell load" | Re-baked every frame on exteriors | — | None: the probe follows time of day and weather; its cost is the `sky_cube` bracket ([SKYAL reflection filtering](../engine/skyal.md#reflection-filtering-2026-09-14)) → RLT-IBL-007 |
 | 4 | — (physical) Sun radius ≈ 0.0047 rad | 0.004652 rad for the exterior sun since rev 19; 0.020 rad for interior directional keys (Q3) | — | Penumbrae wider than the reference unless both use one value → RLT-SHD-007 |
 | 5 | — | Dielectric sky specular (RLT-IBL-001) | — | The historical "chrome" look on legacy materials with wrong translated roughness or metalness → RLT-IBL-008 |
 | 6 | — | Traced GI no longer double-occluded by SSAO (RLT-GI-004) | — | Cavities read brighter than today's look → RLT-GI-003 holds them to the reference |
-| 7 | — | Sun disc removed from the lighting the sky probe feeds (RLT-IBL-010) | — | Exterior surfaces facing the sun lose the doubled energy and read darker than today → RLT-IBL-009 reports it per scene. Interior window glass reads the same probe, so a pane looking at the sun no longer shows the disc through it (the visible sky outdoors keeps it) |
+| 7 | — | Sun disc removed from the lighting the sky probe feeds (RLT-IBL-010) | — | Exterior surfaces facing the sun lose the doubled energy and read darker than today → RLT-IBL-009 reports it per scene (not yet published). Interior window glass reads the same probe, so a pane looking at the sun no longer shows the disc through it (the visible sky outdoors keeps it) |
 | 8 | — | Bounce light at GI hits in the primary lobe's Lambert convention, a factor of π above the pre-Phase-2 walk (RLT-GI-011) | — | Bounce-lit areas on every title read brighter than before Phase 2 → RLT-GI-003 holds the result to the reference; A11 under the Phase 2 declaration |
 | 9 | — | Shadow-ray visibility cosine-weighted over the emitter disk on every light (RLT-SHD-012) | — | Small local brightening or darkening in partly occluded pixels on every title (rev 31) → A11 under a change declaration committed before the code (RLT-CNT-002), A13 |
 | 10 | — | On-screen sun shadow beyond the traced fade from a screen-space term (RLT-CON-004, Q4) | — | Off-screen casters cast nothing there, and receivers past `SHADOW_FADE_START` darken where they were unshadowed → the CON-004 gate's off-screen control (A19), A11, A13 |
@@ -1307,7 +1361,7 @@ scenarios need the user's own installed data; nothing is checked in.
 | A4 | Filter bands and thin rod | gate (visibility error, thin rod pending a budget) | `scripts/m-light-gates.sh --gates A4` | none + reference | RLT-SHD-003, RLT-SHD-004, RLT-SHD-009 |
 | A5 | Contact bands | gate (visibility error) | `scripts/m-light-gates.sh --gates A5` (block, cube, plank, normal-mapped floor, alpha-tested caster, skinned proxy mid-animation in the RLT-REF-017 mode). The flat-floor plank is report-only (`--cornell-reference contact-flat`, RLT-SHD-012). | none + reference | RLT-CON-001…003, RLT-CON-006…008, RLT-SHD-012, RLT-REF-017 |
 | A6 | Sky IBL energy | gate | `scripts/m-light-gates.sh --gates A6` (probe-only sky rung, L5 sweep, specular-only and Lambertian probes; the `contact-sky` rung's contact bands and open-floor control, RLT-IBL-004, rev 49). The time-of-day step is the renderer test `the_sky_probe_bakes_every_frame_from_that_frames_composite_parameters` (owner, rev 49): the probe re-bakes every frame before the geometry pass from that frame's composite sky, so the lag is zero frames by construction | none + reference | RLT-IBL-001…004, RLT-IBL-007, RLT-REF-021 |
-| A7 | GI deficit | report (gate once Q5's mechanism lands, RLT-GI-003) | `scripts/m-light-gates.sh --gates A7` on the Lambertian `--cornell-reference lambert-box` rung: tiers 0–3 pinned, plus the clamp off (`--rt-test-no-gi-clamp`) and the RT-LOD gate off at tier 3; deficit, mean and 95th-percentile relative error per region with both sides' floors in the RLT-REF-004 manifest. The bounded path's tier floor is pinned by `bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three` and its ceiling by `bounded_path_preserves_the_accepted_segment_and_diffuse_budgets` (both `cargo test -p byroredux-renderer`); the box-rung coverage of RLT-GI-012 is the RCG PRD's RCG-VAL-001 (`--gates RCG-COV`) | none + reference | RLT-GI-001, RLT-GI-002, RLT-GI-003, RLT-GI-006, RLT-GI-010, RLT-GI-011, RLT-GI-012 |
+| A7 | GI deficit | report (gate once Q5's mechanism lands, RLT-GI-003) | `scripts/m-light-gates.sh --gates A7` on the Lambertian `--cornell-reference lambert-box` rung: tiers 0–3 pinned, plus the clamp off (`--rt-test-no-gi-clamp`) and the RT-LOD gate off at tier 3; deficit, mean and 95th-percentile relative error per region with both sides' floors in the RLT-REF-004 manifest. The bounded path's tier floor is pinned by `bounded_path_lights_two_diffuse_vertices_at_tiers_two_and_three` and its ceiling by `bounded_path_preserves_the_accepted_segment_and_diffuse_budgets` (both `cargo test -p byroredux-renderer`); the box-rung coverage of RLT-GI-012 is the RCG PRD's RCG-VAL-001, which has no runner command at HEAD on 2026-12-05 (`--gates RCG-COV` measures RCG-VAL-002 on game content) | none + reference | RLT-GI-001, RLT-GI-002, RLT-GI-003, RLT-GI-006, RLT-GI-010, RLT-GI-011, RLT-GI-012 |
 | A8 | Traced share free of SSAO | gate | `scripts/m-light-gates.sh --gates A8`: the `traced_share` view with and without `DBG_DISABLE_AO` (`0x800`) on the box rung | none | RLT-GI-004, RLT-GI-009 |
 | A9 | Material translation and anchor luminance | report | `--material-dump <tsv>` on a bench run (`scripts/m-light-baselines.sh` runs it for the Wave 1 scenes) and `scripts/check-render-anchor.sh` on linear captures, HEAD vs the pre-IBL anchor | FNV, Skyrim SE, FO4; Wave 2 titles with an install from Phase 5 | RLT-IBL-008, RLT-IBL-009 |
 | A10 | Real-content bounce | report | the `scripts/renderer-eval-fnv.sh` pose, `DBG_VIZ_GI_BOUNCE` view against its no-GI-ray control ([commands](../audits/MLIGHT_gi007_floor_2026-12-05.txt)): the share of floor-mask pixels above the control | FNV | RLT-GI-007 |
@@ -1322,13 +1376,8 @@ scenarios need the user's own installed data; nothing is checked in.
 | A19 | Far-field sun visibility | gate (engine self-consistency) | `scripts/m-light-gates.sh --gates CON-004 --profile release` on the `far-sun` rung: a near caster darkens through the traced shadow, a far caster darkens through the screen-space term without brightening any pixel by more than 2<sup>−10</sup>, an off-screen caster and `DBG_DISABLE_DIRECT_SHADOWS` change nothing; the pass's GPU bracket reported | none | RLT-CON-004, RLT-PERF-001 |
 
 **A13 exterior sky-probe ray (#7370).** The ray runs at quality tier 1 and
-above. Tier 0 uses SSAO. Three interleaved release runs per build on an RTX
-4070 Ti used tier 0, 960 × 540 TAA and 120 benchmark frames. The builds differed
-only in the ray condition. With the ray off, median GPU main-pass time fell
-from 4.27 to 3.82 ms in FNV Goodsprings (`-18,0`) and from 3.64 to 3.23 ms in
-Skyrim SE Whiterun (`2,-4`). Median frame wall time fell from 10.00 to 9.47 ms
-in Goodsprings and rose from 8.84 to 9.78 ms in Whiterun. The tier was fixed
-throughout the comparison.
+above. Tier 0 uses SSAO. The cost comparison that settled it is recorded in
+[the A13 sky-probe ray record](../audits/MLIGHT_a13_sky_probe_ray_2026-12-02.md).
 
 ### 7.3 Where the gates run
 
@@ -1342,12 +1391,15 @@ throughout the comparison.
 
 ## 8. Metrics
 
-The numbers live in ROADMAP's
+The per-term readings and settled tiers live in ROADMAP's
 [Lighting fidelity](../../ROADMAP.md#lighting-fidelity-m-light-prd) section,
 added at the Phase 1b exit; frame-time costs
-stay in the bench table itself. Every gate metric is published with its
+stay in the bench table itself. The other metrics (calibration check, clamp
+bias, SVGF energy change, content change, pass cost and gate run time) live
+in the checked-in records under `docs/audits/` (RLT-OPS-001). Every gate metric is published with its
 noise floor and threshold (RLT-REF-004). This section defines what is
-counted.
+counted. Every metric below except noise floor, settled tier, pass cost
+and gate run time is an **image metric**: it is computed from a capture.
 
 | Metric | Definition | Granularity |
 |---|---|---|
@@ -1817,3 +1869,4 @@ Each needs the project owner. The recommendation is the first option.
 | 54 | 2026-12-05 | Owner approved revision 53: the review round 9 corrections and the three decisions of 2026-12-05. The RLT-GI-005 re-measurement is filed as #7759 and the Phase 5 issue (#6599) matches §9. RLT-GI-007's minimum is still unset, so it stays unclaimed | owner: approved |
 | 55 | 2026-12-05 | RLT-GI-007 given its minimum: at least 99 % of floor-mask pixels more than 0.001 linear luminance above a same-seed capture with GI rays disabled (not met: 14.4 % as shipped, 99.7 % with the RT-LOD gate off); floor mask and readings checked in; A10 names the control. Corrections: the requirement's "not re-run at HEAD" was stale (A10 was re-published in rev 12 and rev 16), and those readings' "every pixel non-zero" is composite haze | claude: revise |
 | 56 | 2026-12-05 | Owner approved revision 55: RLT-GI-007's minimum and its two corrections. The requirement is not met at approval, so it stays unclaimed | owner: approved |
+| 57 | 2026-12-05 | Review round 10 folded in: the gates the `m-light` workflow runs (RLT-OPS-001 list widened to A14-A19, marked not met); §3.4's engine side since Phases 2 and 4; A7's box-rung command; RLT-IBL-009, RLT-SHD-005 / -006 and RLT-REF-016 publication state; M51's acceptance of RLT-EXP; missing Met notes; "every §8 metric" scoped to image metrics, with the other metrics' homes; RLT-PERF-005 wording; readings moved to links. #7671: the contact floor and validation plane normal map is linear at amplitude 0.5 (RLT-REF-014, RLT-CON-007); with the owner's go-ahead all ten A5 rows are re-frozen on it and an A5 band losing more than 1 % of its pixels now fails (§2; the 1 % limit is the implementation's choice). The owner approved the re-freeze and the guard, not yet the other changes in this row ([record](../audits/MLIGHT_a5_refreeze_2026-12-05.md)) | claude: revise |

@@ -163,7 +163,7 @@ FSR Quality nets +12% to +43%, Performance +38% to +59%; `native-aa` loses 2% to
 | Term | State | Worst gated reading ≤ limit (floor), from the exit runs; not re-run since |
 |---|---|---|
 | L1 penumbra | **S2**: no A2 or thin-rod budget | A2 width error 0.025 % local, 0.42 % sun (no limit; floors ≤ 6e-4); thin rod 8.7e-3 mean / 2.3e-2 p95 (no limit); A4 lit-band mean 9.2e-4 ≤ 1e-3, p95 1.6e-3 ≤ 2.06e-3; A3 0.0129 ≤ 0.02 (6e-5); A14 0.0095 ≤ 0.05 (0.048) ([A2/A4](docs/audits/MLIGHT_phase3_A2A4A5_2026-11-18.tsv), [A3/A14](docs/audits/MLIGHT_A3_exit_2026-11-18.tsv)) |
-| L2 contact | **S3** | A5 plank 2.15e-3 ≤ 2.16e-3 mean (1.6e-4), 1.00e-2 ≤ 1.13e-2 p95 (1.3e-3); every other caster within its limit ([A5](docs/audits/MLIGHT_phase3_A2A4A5_2026-11-18.tsv)) |
+| L2 contact | **S3** | A5 plank 1.53e-3 ≤ 2.04e-3 mean (3.9e-5), 7.5e-3 ≤ 1.01e-2 p95 (1.1e-4); every other caster within its limit. Re-run and re-frozen 2026-12-05 ([record](docs/audits/MLIGHT_a5_refreeze_2026-12-05.md), [A5](docs/audits/MLIGHT_a5_refreeze_2026-12-05_confirm.tsv)) |
 | L3 sky IBL | **S3** | A6 probe energy error 0.033 ≤ 0.1 (2.5e-5), p95 0.34 ≤ 0.45 (1.4e-3); contact band 0.155 ≤ 0.200 (3.5e-4); A17 2.3e-3 ≤ 5.0e-3 (2.8e-5) ([A6/A17](docs/audits/MLIGHT_phase4_exit_gates_A6A17_2026-11-22.tsv)) |
 | L4 GI | **S2** | Phase 2 exit tier-3 deficit 1.00 / 0.93 / 1.00 (floor / back wall / ceiling; 0.42 / 0.42 / 0.33 with the RT-LOD gate off, entry 0.82 / 0.82 / 0.79; floors ≤ 2e-3); A8 passes |
 
