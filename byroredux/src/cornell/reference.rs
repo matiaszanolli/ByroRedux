@@ -705,12 +705,12 @@ fn spawn_skinned_proxy(world: &mut World, builder: &mut MeshBuilder, neutral: Te
     world.insert(bone, AnimationPlayer::new(handle).with_root(bone));
 }
 
-/// Bind `normal_map` as `entity`'s tangent-space normal map (RLT-EXP-002).
 /// RLT-CON-007's normal map, 16 texels square.
 fn rung_normal_map_pixels() -> Vec<u8> {
     super::builders::wavy_normal_map_pixels(16, super::builders::REFERENCE_NORMAL_AMPLITUDE)
 }
 
+/// Bind `normal_map` as `entity`'s tangent-space normal map (RLT-EXP-002).
 fn insert_normal_map(world: &mut World, entity: byroredux_core::ecs::EntityId, normal_map: u32) {
     world.insert(
         entity,
