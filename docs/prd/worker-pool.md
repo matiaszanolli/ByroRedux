@@ -1,6 +1,6 @@
 # Engine Worker Pool — Product Requirements
 
-**Status**: PROPOSED (2026-12-06). Revision 1: the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
+**Status**: PROPOSED (2026-12-06). Revision 2: the owner answered Q1 to Q7 as recommended (2026-12-06) and the answers are folded in; the PRD is not approved. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
 
 **Scope**: One engine-owned pool for the background CPU work the engine does for itself (parsing, decoding, deriving, growing, indexing), with a priority class on every job, a thread and byte allocation per class, a single place where finished work is applied on the thread that owns the target state, and telemetry that shows what ran and what waited. Outside it: the ECS scheduler's own parallelism, GPU queues, and the threads that own a device or a socket (§4.2).
 
@@ -56,7 +56,7 @@ A job has one class, one kind and one apply point. The classes are the vocabular
 | **Streaming** | The world ahead of the camera (a cell, a terrain patch, a tree) | `streaming` |
 | **Background** | Nobody yet (a prefetch, an index, a cache fill) | `background` |
 
-The class names and their count are the recommendation of Q2, not a decision.
+The classes and their count are decided (Q2).
 
 The inventory below is the state at HEAD on 2026-12-06. It lists every place the engine builds its own background threads and was found by searching the production sources for `ThreadPoolBuilder`, `thread::Builder` and `thread::spawn`; Phase 0 replaces it with a checked census.
 
@@ -102,9 +102,9 @@ Three private rayon pools exist at HEAD (rows 1 to 3; row 7's uncommitted worker
 ### 5.1 One pool (`WKP-POOL`)
 
 - **WKP-POOL-001.** The engine MUST own one worker pool as a resource, and every job of the §3 inventory (rows 1 to 7) MUST be submitted to it. Today rows 1 to 3 build their own rayon pools and rows 5 and 6 spawn their own threads.
-- **WKP-POOL-002.** The pool's worker count MUST be computed from the machine's available parallelism and a stated rule, and the count and the rule MUST be reported. Today the counts are the constants 2 (rows 2 and 3) and half the available parallelism (row 1).
+- **WKP-POOL-002.** The pool's worker count MUST be at most half the machine's available parallelism and at least one (Q5), and the count and that rule MUST be reported. Today the counts are the constants 2 (rows 2 and 3) and half the available parallelism (row 1).
 - **WKP-POOL-003.** A job kind MUST be declared once, with its name, class, concurrency cap and footprint, and a job of an undeclared kind MUST be refused. Today no kind is declared.
-- **WKP-POOL-004.** The pool MUST NOT take a worker from rayon's global pool, so a burst of background work cannot starve the scheduler's stages (the isolation `build_stream_parse_pool` documents, #3089).
+- **WKP-POOL-004.** The pool MUST NOT take a worker from rayon's global pool, which keeps the rest of the cores (Q5), so a burst of background work cannot starve the scheduler's stages (the isolation `build_stream_parse_pool` documents, #3089).
 - **WKP-POOL-005.** The pool MUST NOT be saved. Its resource MUST carry an entry in the save registry's completeness list that says why, as the existing transient services do.
 
 ### 5.2 Priorities (`WKP-PRIO`)
@@ -215,12 +215,19 @@ Definitions and granularity only; the published numbers live in [ROADMAP.md](../
 ## 10. Decisions required
 
 1. **Q1 — What does the pool take in?** Recommended: every background CPU job the engine builds for itself (§3 rows 1 to 7), migrated in the phases above, because a pool that only some services use arbitrates nothing. Alternative: only new jobs use the pool and the existing services move when someone touches them; cheaper now, and the private pools keep oversubscribing in the meantime.
+   **Decided** (2026-12-06): as recommended.
 2. **Q2 — How are priorities expressed?** Recommended: a closed set of three classes (§3), first in first out inside a class, with promotion of a queued job, because it is testable and every service can say which class it is. Alternative: a numeric priority per job, which fits anything and lets every submitter invent its own scale; or a deadline per job, which fits the visible texture but needs every service to estimate a time.
+   **Decided** (2026-12-06): as recommended.
 3. **Q3 — How are threads divided between classes?** Recommended: a concurrency cap per class and one worker reserved for Visible, because it is deterministic and scenario 2 can pin it. Alternative: weighted fair share, which gives lower classes steady progress under load and is harder to test; or no caps, where a burst of one class can take every worker.
+   **Decided** (2026-12-06): as recommended.
 4. **Q4 — How are host-RAM bytes accounted?** Recommended: each kind declares a footprint and each class has a byte budget under the Memory Residency ceilings (WKP-RES-004). Alternative: the pool counts threads only and each service keeps its own byte limit, as today, so no number is shared and a combined burst is unbounded.
+   **Decided** (2026-12-06): as recommended.
 5. **Q5 — Does the scheduler's global pool share the thread budget?** Recommended: no; the worker pool takes at most half the available parallelism, as the stream pool does today, and the scheduler keeps the rest, because a partition would halve the scheduler's own parallelism (row 1's doc comment). Alternative: partition the machine at boot (`build_global` with a smaller count), which makes the split real and halves the scheduler's workers; or run the scheduler's stages on the same pool, which merges two kinds of work and is a change to the ECS.
+   **Decided** (2026-12-06): as recommended.
 6. **Q6 — What happens to the dedicated threads?** Recommended: the cell-stream coordinator becomes a job kind (it is a queue consumer), and the movie decoder and debug listener stay dedicated and are reported, because they own a device or a socket and block on it. Alternative: every thread moves to the pool, which removes the exceptions and puts blocking reads on workers meant for compute.
+   **Decided** (2026-12-06): as recommended.
 7. **Q7 — Where does the pool live?** Recommended: in `byroredux`, beside its first consumers, until a crate outside it needs one (every consumer in §3 rows 1 to 7 is in the binary), because a new crate is a T2 trigger of its own. Alternative: a module in `byroredux-core`, usable by `plugin`, `bsa` and `video` from the start, at the cost of a public contract before there is a second consumer.
+   **Decided** (2026-12-06): as recommended.
 
 ---
 
@@ -244,3 +251,4 @@ Definitions and granularity only; the published numbers live in [ROADMAP.md](../
 | Rev | Date | Change | Review |
 |---|---|---|---|
 | 1 | 2026-12-06 | First draft, from the owner's instruction to design the pool the Phase 4b derivation moves to | — |
+| 2 | 2026-12-06 | Q1 to Q7 decided as recommended by the owner; the worker cap (at most half the available parallelism) is written into WKP-POOL-002 and -004 and the class set is marked decided in §3. Not approved | — |
