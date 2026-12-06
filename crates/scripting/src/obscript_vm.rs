@@ -265,6 +265,13 @@ pub struct BlockInfo {
     body: usize,
 }
 
+impl BlockInfo {
+    /// Where the block's first body statement is, for a reader of the stream that runs nothing.
+    pub(crate) fn body_offset(&self) -> usize {
+        self.body
+    }
+}
+
 /// Mutable per-script state that outlives one block execution.
 #[derive(Default)]
 pub struct VmState {

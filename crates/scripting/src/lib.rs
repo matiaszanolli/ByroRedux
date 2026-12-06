@@ -107,6 +107,7 @@ pub mod serde_pairs;
 pub mod obscript_state;
 pub use obscript_state::{PlayingScriptedIdle, SightQuery, SwimQuery};
 pub mod obscript_runtime;
+pub mod obscript_schematics;
 pub mod obscript_vm;
 pub mod package;
 pub mod script_packages;

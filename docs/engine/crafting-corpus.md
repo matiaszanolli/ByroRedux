@@ -120,6 +120,12 @@ runs the SE fixtures; the Wine LE install is only needed for a runtime claim.
 | Acquisition | Each item script's `OnAdd player`: a first copy adds the base note; a second copy removes it and adds `…Note10` (bonus 1); a third, `…Note20` (bonus 1.25); the item is removed |
 | Condition | `weaponCondition = player.getav Repair / 100`, times the weapon's bonus, clamped at 100; the Bottlecap Mine and Nuka Cocktail (the script's "mines and grenades") are always 100% and the tier sets how many (1, 2 or 3) are made |
 
+The per-weapon bonus (`countDartGunBonus` and its siblings) and the made
+counters are globals, not script locals. `obscript_schematics::recognize` reads
+each branch's gate, cost and output from the compiled script, and
+`crates/scripting/tests/schematics_real_data.rs` checks all seven against
+`Fallout3.esm`. Nothing uses it at run time yet.
+
 Which step the engine needs from the crafting transaction is in the
 [design](crafting.md#6-fallout-3-script-derived-operations). The script text is
 the authority for the flow. `AddItemHealthPercent` takes a fraction
