@@ -58,6 +58,8 @@ pub(crate) struct Plan {
     pub(crate) label: String,
     /// The held copy an improvement raises.
     pub(crate) improve: Option<ImprovePlan>,
+    /// The held copy a modification is installed on (Fallout 4, design §8).
+    pub(crate) modify: Option<modify::ModifyPlan>,
     /// The skill the station uses (CRFT-DATA-009).
     pub(crate) skill: Option<&'static str>,
     /// The misc stat a committed craft raises.
@@ -77,7 +79,7 @@ pub(crate) enum Confirmation {
     /// The previewed plan committed; the line to show the player.
     Done(String),
     /// The state moved since the preview: nothing was spent, and this is the plan to show instead.
-    Changed(Plan, Ticket),
+    Changed(Box<Plan>, Ticket),
 }
 
 /// A crafting session's transaction state and counters. `NOT_SAVED_BY_DESIGN`: a menu session; the load
@@ -158,25 +160,35 @@ fn bench_in_use(world: &World, bench: EntityId) -> Result<(), String> {
 /// Build the plan for `recipe_form` at `station` (CRFT-TXN-004). Reads only. The checks run in the order the
 /// player meets them: the station, visibility (conditions), then what only blocks (skill, materials, room).
 pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<Plan, String> {
-    plan_branch(world, recipe_form, 0, station.into())
+    plan_branch(world, recipe_form, 0, station.into(), None)
 }
 
-/// [`plan`] for the recipe `(form id, branch)`.
-fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station) -> Result<Plan, String> {
+/// [`plan`] for a modification recipe on the held copy in inventory row `target` (CRFT-GATE-005): the recipe is
+/// judged and planned for that copy, whatever the other copies hold. `None` takes the first copy that qualifies.
+pub(crate) fn plan_for_copy(world: &World, recipe_form: u32, station: impl Into<Station>, target: Option<usize>) -> Result<Plan, String> {
+    plan_branch(world, recipe_form, 0, station.into(), target)
+}
+
+/// [`plan`] for the recipe `(form id, branch)`; `target` is the selected copy of a modification.
+fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station, target: Option<usize>) -> Result<Plan, String> {
     if !crate::systems::player_can_act(world) {
         return Err("you cannot craft now".to_owned());
     }
     let player = PlayerEntity::get(world).ok_or("no player")?;
-    let (recipe, selectors, workbench, enchanted, notes, skill_names) = {
+    let (recipe, selectors, workbench, enchanted, notes, skill_names, copies) = {
         let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
         let recipe = book.branch(recipe_form, branch).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
         let selectors = book.selectors(world, station);
         let workbench = book.workbench(world, station);
         let enchanted = book.enchanted_items.contains(&recipe.output);
         let notes: Vec<u32> = recipe.outputs().map(|(item, _)| item).filter(|item| book.notes.contains(item)).collect();
-        (recipe, selectors, workbench, enchanted, notes, book.skill_names.clone())
+        let copies = book.is_modification(&recipe).then(|| copies_for(world, &book, player, &recipe, workbench, target));
+        (recipe, selectors, workbench, enchanted, notes, book.skill_names.clone(), copies)
     };
-    let Workbench { improves: improving, skill } = workbench;
+    if let Some(copies) = copies {
+        return plan_modification(world, player, &recipe, station, workbench, copies?);
+    }
+    let Workbench { improves: improving, skill, .. } = workbench;
     if !selectors.contains(&recipe.station) {
         return Err("this bench does not make that".to_owned());
     }
@@ -207,9 +219,113 @@ fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station) -
         item: recipe.output,
         label,
         improve,
+        modify: None,
         skill,
         stat: recipe.stat,
     })
+}
+
+/// The copy a modification recipe is planned for at this bench: the selected one, or the first that qualifies.
+/// Visibility is judged with the copy as the modded item (CRFT-GATE-002, CRFT-GATE-005): a copy the conditions
+/// hide is not a candidate, and one they cannot decide blocks with the condition named.
+pub(super) fn copies_for(
+    world: &World,
+    book: &CraftingBook,
+    player: EntityId,
+    recipe: &Recipe,
+    workbench: Workbench,
+    target: Option<usize>,
+) -> Result<(modify::Candidate, Option<String>), String> {
+    let record = book.object_mods.get(&recipe.output).ok_or("not a modification")?;
+    if workbench.modifies != Some(record.form_type) {
+        return Err("this bench does not install that".to_owned());
+    }
+    count_evaluations(world, 1);
+    let mut refusal = "you hold nothing that takes that".to_owned();
+    let rows: Vec<(usize, ItemStack)> = match world.get::<Inventory>(player) {
+        Some(inventory) => inventory.items.iter().copied().enumerate().filter(|(at, row)| row.count > 0 && target.is_none_or(|t| t == *at)).collect(),
+        None => Vec::new(),
+    };
+    for (at, row) in rows {
+        let candidate = match modify::candidate(world, book, recipe.output, at, &row) {
+            Ok(candidate) => candidate,
+            Err(reason) => {
+                // Only a selected copy explains itself: a scan over every row names none of them.
+                if target.is_some() {
+                    refusal = reason;
+                }
+                continue;
+            }
+        };
+        match byroredux_scripting::modded_item::with_modded_item(world, &candidate.keywords, || offer(world, player, &recipe.conditions)) {
+            Offer::Open => return Ok((candidate, None)),
+            Offer::Unknown(reason) => return Ok((candidate, Some(reason))),
+            Offer::Hidden => refusal = "you cannot install that yet".to_owned(),
+        }
+    }
+    Err(refusal)
+}
+
+/// The plan of a modification on the chosen copy: the materials, the swap's returned loose item and the stat the
+/// commit raises. An undecidable condition refuses with its reason (CRFT-GATE-003).
+pub(super) fn plan_modification(
+    world: &World,
+    player: EntityId,
+    recipe: &Recipe,
+    station: Station,
+    workbench: Workbench,
+    (candidate, unknown): (modify::Candidate, Option<String>),
+) -> Result<Plan, String> {
+    if let Some(reason) = unknown {
+        return Err(reason);
+    }
+    let spend = demand(world, recipe)?;
+    if let Some(&(item, need)) = spend.iter().find(|&&(item, need)| held(world, player, item) < need) {
+        return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(world, player, item)));
+    }
+    if world.try_resource::<ItemInstancePool>().is_none() {
+        return Err("no item instance pool".to_owned());
+    }
+    let copy = candidate.plan;
+    let base = world.get::<Inventory>(player).and_then(|inventory| inventory.items.get(copy.stack).map(|row| row.base_form_id)).ok_or("the item is gone")?;
+    let outputs = if copy.returns != 0 { vec![(copy.returns, 1)] } else { Vec::new() };
+    let label = format!("{} on {}", modification_name(world, recipe.output), item_name(world, base));
+    Ok(Plan {
+        recipe: recipe.form_id,
+        branch: 0,
+        health: None,
+        station,
+        player,
+        spend,
+        outputs,
+        notes: Vec::new(),
+        runs_on_add: true,
+        item: base,
+        label,
+        improve: None,
+        modify: Some(copy),
+        skill: workbench.skill,
+        // The stat the original tracks for the operation (corpus §6, interim rule #7761).
+        stat: match workbench.modifies {
+            Some(class) if &class == b"WEAP" => Some("Weapons Improved"),
+            Some(_) => Some("Armor Improved"),
+            None => None,
+        },
+    })
+}
+
+/// The materials a recipe asks for: repeated rows of one item are one demand, ascending by form; a zero or an
+/// overflowing quantity is a malformed recipe.
+fn demand(world: &World, recipe: &Recipe) -> Result<Vec<(u32, u32)>, String> {
+    let mut demand: BTreeMap<u32, u32> = BTreeMap::new();
+    for &(item, need) in &recipe.ingredients {
+        if need == 0 {
+            return Err(format!("the recipe asks for none of {}", item_name(world, item)));
+        }
+        let total = demand.entry(item).or_insert(0);
+        *total = total.checked_add(need).ok_or("the recipe's quantities are too large")?;
+    }
+    Ok(demand.into_iter().collect())
 }
 
 /// What an executable recipe would move.
@@ -242,16 +358,7 @@ pub(super) fn executable(
     }
     skill_met(world, player, recipe.gate, skill_names)?;
     let health = super::schematics::health(world, player, recipe)?;
-    // Repeated rows of one item are one demand; a zero or an overflowing quantity is a malformed recipe.
-    let mut demand: BTreeMap<u32, u32> = BTreeMap::new();
-    for &(item, need) in &recipe.ingredients {
-        if need == 0 {
-            return Err(format!("the recipe asks for none of {}", item_name(world, item)));
-        }
-        let total = demand.entry(item).or_insert(0);
-        *total = total.checked_add(need).ok_or("the recipe's quantities are too large")?;
-    }
-    let spend: Vec<(u32, u32)> = demand.into_iter().collect();
+    let spend = demand(world, recipe)?;
     if let Some(&(item, need)) = spend.iter().find(|&&(item, need)| held(world, player, item) < need) {
         return Err(format!("not enough {} ({} of {need})", item_name(world, item), held(world, player, item)));
     }
@@ -321,10 +428,10 @@ pub(crate) fn confirm_with(world: &World, ticket: Ticket, hooks: &Hooks) -> Resu
         return Err("the crafting actor changed".to_owned());
     }
     bench_in_use(world, previewed.station.bench)?;
-    let current = plan(world, previewed.recipe, previewed.station)?;
+    let current = plan_for_copy(world, previewed.recipe, previewed.station, previewed.modify.map(|copy| copy.stack))?;
     if current != previewed {
         let ticket = issue(world, &current)?;
-        return Ok(Confirmation::Changed(current, ticket));
+        return Ok(Confirmation::Changed(Box::new(current), ticket));
     }
     if let Some(change) = hooks.after_plan {
         change(world);
@@ -334,8 +441,15 @@ pub(crate) fn confirm_with(world: &World, ticket: Ticket, hooks: &Hooks) -> Resu
 
 /// The diagnostic and page door: preview and confirm in one step. The plan cannot change between the two
 /// calls, so a `Changed` here is the world moving under the call and reads as a refusal.
+#[cfg(test)]
 pub(crate) fn craft(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<String, String> {
-    let (_, ticket) = preview(world, recipe_form, station)?;
+    craft_for_copy(world, recipe_form, station, None)
+}
+
+/// [`craft`] for a modification on the held copy in inventory row `target` (`None`: the first that qualifies).
+pub(crate) fn craft_for_copy(world: &World, recipe_form: u32, station: impl Into<Station>, target: Option<usize>) -> Result<String, String> {
+    let plan = plan_for_copy(world, recipe_form, station, target)?;
+    let ticket = issue(world, &plan)?;
     match confirm(world, ticket)? {
         Confirmation::Done(line) => Ok(line),
         Confirmation::Changed(..) => Err("the crafting changed; try again".to_owned()),
@@ -347,7 +461,7 @@ pub(crate) fn craft(world: &World, recipe_form: u32, station: impl Into<Station>
 /// against the bench as it stands (CRFT-GATE-004). `station` names the script as its category.
 pub(super) fn craft_branch(world: &World, station: Station, button: i32) -> Result<String, String> {
     let script = station.category.ok_or("the workbench names no script")?;
-    let plan = plan_branch(world, script, button, station)?;
+    let plan = plan_branch(world, script, button, station, None)?;
     bench_in_use(world, station.bench)?;
     apply(world, &plan, &Hooks::default())
 }
@@ -359,6 +473,8 @@ enum PoolUndo {
     Allocated(ItemInstanceId),
     /// An instance whose quality the apply raised.
     Quality(ItemInstanceId, u8),
+    /// An instance whose installed modifications the apply changed, and what it held before.
+    Mods(ItemInstanceId, Vec<u32>),
 }
 
 fn restore(world: &World, player: EntityId, snapshot: Inventory, pool: PoolUndo) {
@@ -376,6 +492,11 @@ fn restore(world: &World, player: EntityId, snapshot: Inventory, pool: PoolUndo)
             PoolUndo::Quality(id, quality) => {
                 if let Some(instance) = pool_resource.get_mut(id) {
                     instance.quality = quality;
+                }
+            }
+            PoolUndo::Mods(id, mods) => {
+                if let Some(instance) = pool_resource.get_mut(id) {
+                    instance.mods = mods;
                 }
             }
         }
@@ -466,19 +587,84 @@ fn stage_improvement(world: &World, plan: &Plan, target: ImprovePlan, fail: bool
         }
         // One plain copy: give its row an instance.
         (true, None) => {
-            let id = pooled(&|pool| Some(pool.allocate(ItemInstance { quality: target.to, condition: None })))?;
+            let id = pooled(&|pool| Some(pool.allocate(ItemInstance { quality: target.to, ..Default::default() })))?;
             let mut inventories = world.query_mut::<Inventory>().ok_or("no inventory")?;
             inventories.get_mut(player).ok_or("no inventory")?.items[target.stack].instance = Some(id);
             Ok(Staged { pool: PoolUndo::Allocated(id), in_place, split_left: None })
         }
         // One copy out of a stack: split it off as its own improved row.
         (false, _) => {
-            let id = pooled(&|pool| Some(pool.allocate(ItemInstance { quality: target.to, condition: None })))?;
+            let id = pooled(&|pool| Some(pool.allocate(ItemInstance { quality: target.to, ..Default::default() })))?;
             let mut inventories = world.query_mut::<Inventory>().ok_or("no inventory")?;
             let inventory = inventories.get_mut(player).ok_or("no inventory")?;
             inventory.items[target.stack].count -= 1;
             inventory.push(ItemStack { base_form_id: item, count: 1, instance: Some(id) });
             Ok(Staged { pool: PoolUndo::Allocated(id), in_place, split_left: Some(inventory.items[target.stack].count) })
+        }
+    }
+}
+
+/// The installed modifications after `omod` is installed: the one it replaces in its attach point leaves, the new one
+/// takes the end of the list.
+fn mods_after(current: &[u32], copy: modify::ModifyPlan) -> Vec<u32> {
+    let mut mods: Vec<u32> = current.iter().copied().filter(|&form| Some(form) != copy.replaces).collect();
+    mods.push(copy.omod);
+    mods
+}
+
+/// Install the modification on the chosen copy: in place, or split off its own row so no other copy changes
+/// (CRFT-TXN-006). The split copy keeps every other piece of the source's state. The only fallible half.
+fn stage_modification(world: &World, plan: &Plan, copy: modify::ModifyPlan, fail: bool) -> Result<Staged, String> {
+    let player = plan.player;
+    if fail {
+        return Err("the modified item could not be created".to_owned());
+    }
+    let row = {
+        let inventory = world.get::<Inventory>(player).ok_or("no inventory")?;
+        *inventory.items.get(copy.stack).ok_or("the item is gone")?
+    };
+    if row.base_form_id != plan.item || row.count == 0 || row.instance != copy.instance {
+        return Err("the item changed while modifying".to_owned());
+    }
+    let pooled = |change: &dyn Fn(&mut ItemInstancePool) -> Option<ItemInstanceId>| -> Result<ItemInstanceId, String> {
+        world
+            .try_resource_mut::<ItemInstancePool>()
+            .and_then(|mut pool| change(&mut pool))
+            .ok_or_else(|| "no item instance pool".to_owned())
+    };
+    let source = row.instance.and_then(|id| world.try_resource::<ItemInstancePool>().and_then(|pool| pool.get(id).cloned()));
+    let with_mod = |state: Option<ItemInstance>| {
+        let mut state = state.unwrap_or_default();
+        state.mods = mods_after(&state.mods, copy);
+        state
+    };
+    match (row.count == 1, row.instance) {
+        // One copy that already has an instance: change its modifications in place.
+        (true, Some(id)) => {
+            let before = source.as_ref().map(|state| state.mods.clone()).unwrap_or_default();
+            pooled(&|pool| {
+                pool.get_mut(id).map(|instance| {
+                    instance.mods = mods_after(&instance.mods, copy);
+                    id
+                })
+            })?;
+            Ok(Staged { pool: PoolUndo::Mods(id, before), in_place: true, split_left: None })
+        }
+        // One plain copy: give its row an instance.
+        (true, None) => {
+            let id = pooled(&|pool| Some(pool.allocate(with_mod(None))))?;
+            let mut inventories = world.query_mut::<Inventory>().ok_or("no inventory")?;
+            inventories.get_mut(player).ok_or("no inventory")?.items[copy.stack].instance = Some(id);
+            Ok(Staged { pool: PoolUndo::Allocated(id), in_place: true, split_left: None })
+        }
+        // One copy out of a stack: split it off as its own modified row.
+        (false, _) => {
+            let id = pooled(&|pool| Some(pool.allocate(with_mod(source.clone()))))?;
+            let mut inventories = world.query_mut::<Inventory>().ok_or("no inventory")?;
+            let inventory = inventories.get_mut(player).ok_or("no inventory")?;
+            inventory.items[copy.stack].count -= 1;
+            inventory.push(ItemStack { base_form_id: plan.item, count: 1, instance: Some(id) });
+            Ok(Staged { pool: PoolUndo::Allocated(id), in_place: false, split_left: Some(inventory.items[copy.stack].count) })
         }
     }
 }
@@ -518,10 +704,20 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
     let snapshot = world.get::<Inventory>(player).ok_or("no inventory")?.clone();
     stock_covers(world, plan)?;
     // 1. The fallible half.
-    let staged = match plan.improve {
-        Some(target) => stage_improvement(world, plan, target, hooks.fail_output)?,
+    let staged = match (plan.improve, plan.modify) {
+        (Some(target), _) => stage_improvement(world, plan, target, hooks.fail_output)?,
+        (None, Some(copy)) => {
+            let staged = stage_modification(world, plan, copy, hooks.fail_output)?;
+            // A swap returns the replaced modification's loose item: with the install, or neither.
+            let returned = plan.outputs.iter().all(|&(item, count)| crate::inventory::add_item_unannounced(world, player, item, count).is_some());
+            if !returned {
+                restore(world, player, snapshot, staged.pool);
+                return Err("the replaced modification could not be returned".to_owned());
+            }
+            staged
+        }
         // A schematic's one output below full health.
-        None if plan.health.is_some_and(|health| health < 1.0) => {
+        (None, None) if plan.health.is_some_and(|health| health < 1.0) => {
             let added = match plan.outputs.as_slice() {
                 &[(item, 1)] if !hooks.fail_output => plan.health.and_then(|health| add_worn(world, player, item, health)),
                 _ => None,
@@ -531,7 +727,7 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
             };
             Staged { pool: PoolUndo::Allocated(id), in_place: false, split_left: None }
         }
-        None => {
+        (None, None) => {
             // Every output joins the inventory, or none does.
             let added = !hooks.fail_output
                 && plan.outputs.iter().all(|&(item, count)| crate::inventory::add_item_unannounced(world, player, item, count).is_some());
@@ -598,6 +794,23 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
         let base_value = world.try_resource::<InventoryCatalog>().map_or(0, |catalog| catalog.item_value(plan.item));
         credit(world, plan, crate::smithing::improvement_xp(base_value, target.from, target.to));
         let line = format!("Improved {name} to {}", crate::smithing::quality_name(target.to));
+        crate::notifications::push(world, line.clone());
+        return Ok(line);
+    }
+    if let Some(copy) = plan.modify {
+        if let Some(left) = staged.split_left {
+            // #7405 — the split copy leaves the stack: a stack held in both hands that is down to one keeps one hand.
+            if let Some(mut equipment) = world.query_mut::<byroredux_core::ecs::components::EquipmentSlots>()
+                && let Some(slots) = equipment.get_mut(player)
+            {
+                slots.settle_hands_for_count(InventoryIndex(copy.stack as u32), left);
+            }
+        }
+        // The stat the original tracks for the operation; no XP until the amount is sourced (corpus §6, #7761).
+        if let Some(stat) = plan.stat {
+            byroredux_scripting::obscript_more::mod_misc_stat(world, stat, 1);
+        }
+        let line = format!("Installed {}", plan.label);
         crate::notifications::push(world, line.clone());
         return Ok(line);
     }

@@ -288,17 +288,43 @@ keyword.
 Unsettled, with the interim rule Phase 3 builds until a retail trace replaces
 it ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)):
 
-- **Bench to class.** A weapons bench lists weapons, an armor bench lists armor
-  that is not power armor, and a power-armor bench lists armor at a
-  power-armor attach point. The data supports a clean partition; no source
-  names the rule.
+- **Bench to class.** A weapons bench lists weapons and an armor bench lists
+  armor. The power-armor and robot benches are not built: telling power armor
+  from armor needs either a keyword's editor id or a field no source names, and
+  the engine reads no bench from an editor id. The data supports a clean
+  partition by attach point; no source names the rule.
 - **Swap.** The replaced modification is returned as its loose item when the
   record authors one, and is lost when it does not.
 - **Removal without a replacement.** Not offered until the trace shows the
   game offers it.
 - **Other copies.** Only the selected copy changes; a stack is split first.
 
-The visual attachment is Phase 3's, and [Hand Equipment](hand-equipment.md)
+**What Phase 3 builds** (`crafting/modify.rs`, `Workbench::modifies`). A weapons
+or armor bench lists the modification recipes of the attach points the held items
+of its class have, each for the first copy that takes it. A recipe makes the
+`OMOD`; the engine installs it on a copy instead of adding it to the inventory.
+`ItemInstance.mods` holds the installed `OMOD`s by durable identity (a save-format
+change, v157), so a reordered load order resolves the same modifications and a
+removed plugin's are dropped. The attach points a copy has are the item's `APPR`
+and those the installed mods open (their `DATA` Attach Parent Slots); the keywords
+it carries are its `KWDA` plus the `Keywords` properties its installed mods add
+and minus those they remove (3 009 add rows and 42 remove rows in the shipped
+master). `ModdedItemHasKeyword` (CTDA 749) reads that set for the copy being
+judged, and every other condition is judged as for any recipe, so a perk or a size
+keyword hides the recipe before and after it changes. A confirmation re-plans on
+the row it previewed and refuses a different copy that moved into it.
+
+Not modelled: what a modification does to the item's stats, the modifications a
+base record starts with (`OBTE` templates), so a stock mod is not known to be
+replaced and returns nothing, and a power-armor or robot bench. The
+operation's stat is `Weapons Improved` or `Armor Improved`, raised once per
+commit; no experience is awarded (corpus §6, #7761). The item exchange at a
+cooking stove or chemistry lab raises no stat yet: both are bench type Alchemy,
+the output's `Food Item` flag does not tell them apart (14 of the 35 items the
+chemistry lab makes carry it), and the two benches differ only by the editor id of
+their keyword.
+
+The visual attachment is Hand Equipment's, and [Hand Equipment](hand-equipment.md)
 owns what the equipped item looks like.
 
 ## 9. Research

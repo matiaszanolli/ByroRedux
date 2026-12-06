@@ -572,6 +572,7 @@ pub fn param1_is_form_id(function_index: u32) -> bool {
         | 630 // GetVMScriptVariable — object-reference FormID (CIS2 = variable)
         | 359 // GetInCurrentLoc — LCTN FormID (Skyrim/FO4)
         | 562 // LocationHasKeyword — KYWD FormID (Skyrim/FO4)
+        | 749 // ModdedItemHasKeyword — KYWD FormID (Skyrim/FO4/FO76/Starfield)
         | 565 // GetIsEditorLocation — LCTN FormID (Skyrim/FO4)
         | 563 // LocationHasRefType — LCRT FormID (Skyrim/FO4)
         | 250 // GetLocationCleared — LCTN FormID (Skyrim/FO4)

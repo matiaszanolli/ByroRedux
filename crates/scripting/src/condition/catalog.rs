@@ -135,6 +135,10 @@ pub enum ConditionFunction {
     /// object effect. Read by the tempering recipes' gate (`item is not enchanted OR HasPerk
     /// ArcaneBlacksmith`) from [`crate::tempering::TemperingItem`], which the improve action sets.
     EpTemperingItemIsEnchanted,
+    /// CTDA 749 `ModdedItemHasKeyword(keyword)` (xEdit, Skyrim / Fallout 4 / Fallout 76 / Starfield): 1.0 while the
+    /// item a modification is being judged for carries the keyword, read from [`crate::modded_item::ModdedItem`],
+    /// which the modify action sets (crafting-support PRD CRFT-GATE-005).
+    ModdedItemHasKeyword,
     /// `GetReputation(reputation_form_id, axis) → f32`. The Run-On actor's
     /// raw Fame/Infamy with `param_1` (a FNV `REPU` FormID) from its
     /// `FactionReputation` component; `param_2` selects the axis
@@ -582,6 +586,7 @@ const ROWS: &[Row] = &[
     Row { func: ConditionFunction::HasPerk, indices: &[448, 449], name: "HasPerk", first_param_form_id: true, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsHardcore, indices: &[586], name: "IsHardcore", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::EpTemperingItemIsEnchanted, indices: &[659], name: "EPTemperingItemIsEnchanted", first_param_form_id: false, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
+    Row { func: ConditionFunction::ModdedItemHasKeyword, indices: &[749], name: "ModdedItemHasKeyword", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::GetXPForNextLevel, indices: &[533], name: "GetXPForNextLevel", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::IsSceneActionComplete, indices: &[550], name: "IsSceneActionComplete", first_param_form_id: true, reads_run_on_entity: false, deterministic: true, reads_context: false, identity_test: false },
     Row { func: ConditionFunction::HasLoaded3D, indices: &[555], name: "HasLoaded3D", first_param_form_id: false, reads_run_on_entity: true, deterministic: true, reads_context: false, identity_test: false },
@@ -868,7 +873,7 @@ impl ConditionFunction {
 
     /// Every known (non-[`Unknown`](Self::Unknown)) function — the catalog the
     /// debug console enumerates and resolves names against.
-    pub const CATALOG: [ConditionFunction; 118] = [
+    pub const CATALOG: [ConditionFunction; 119] = [
         Self::GetDistance,
         Self::GetQuestVariable,
         Self::GetActorValue,
@@ -887,6 +892,7 @@ impl ConditionFunction {
         Self::HasPerk,
         Self::IsHardcore,
         Self::EpTemperingItemIsEnchanted,
+        Self::ModdedItemHasKeyword,
         Self::GetXPForNextLevel,
         Self::IsSceneActionComplete,
         Self::HasLoaded3D,
@@ -1201,6 +1207,7 @@ mod tests {
                 ConditionFunction::HasPerk |
                 ConditionFunction::IsHardcore |
                 ConditionFunction::EpTemperingItemIsEnchanted |
+                ConditionFunction::ModdedItemHasKeyword |
                 ConditionFunction::GetReputation |
                 ConditionFunction::GetReputationThreshold |
                 ConditionFunction::GetVMScriptVariable |

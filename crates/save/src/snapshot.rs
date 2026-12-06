@@ -733,7 +733,10 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 /// v155 -> v156 (#7695): a new component column, `ForceGreetDirective` (the greeting a script's
 /// `StartConversation`, the crime alarm or the guard rush sent an actor to open), so a save taken while the
 /// greeter walks up keeps it; a v155 save has no such column and the schema no longer matches.
-pub const FORMAT_MAJOR: u16 = 156;
+///
+/// v156 -> v157 (crafting-support PRD, #7658, CRFT-SAVE-001/002): `ItemInstance` gained `mods`, the Fallout 4
+/// object modifications installed on a copy (stable FormIDs, a required field); a v156 row has no record of them.
+pub const FORMAT_MAJOR: u16 = 157;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

@@ -325,16 +325,17 @@ pub struct EsmIndex {
     pub opaque_subrecords: HashMap<u32, crate::esm::opaque::OpaqueRecord>,
     pub cells: EsmCellIndex,
     pub items: HashMap<u32, ItemRecord>,
-    /// Fallout 4 / 76 OMOD FormID → optional loose MISC item (`LNAM`).
+    /// Fallout 4 / 76 OMOD FormID → the modification: its item class, attach point, association keywords and
+    /// optional loose MISC item (`LNAM`).
     /// Kept separate from `items`: the OMOD is a modification definition,
     /// while the referenced MISC is the object carried in the Mods category.
-    /// A zero value records an override that deliberately clears LNAM.
+    /// A zero `loose_item` records an override that deliberately clears LNAM.
     ///
     /// Keyed by the OMOD's own FormID with one entry per parsed record, so it
     /// is a record category like any other and is counted by
     /// [`EsmIndex::categories`] under the label `OMOD` (#2990). Nothing else
     /// counts OMOD — `dispatch_items.rs` inserts here and nowhere else.
-    pub object_mod_loose_items: HashMap<u32, u32>,
+    pub object_mods: HashMap<u32, super::ObjectModRecord>,
     /// Fallout 4 / 76 `CMPO` FormID → the loose item the component is held as (`MNAM` Scrap Item), 0 when the record
     /// names none. A recipe's `FVPA` component rows resolve through it (crafting-support PRD CRFT-TXN-005).
     pub component_scrap_items: HashMap<u32, u32>,
@@ -919,7 +920,7 @@ impl EsmIndex {
                 item.kind = item.kind.authored().into_owned();
             }
         }
-        for &loose_item in self.object_mod_loose_items.values() {
+        for loose_item in self.object_mods.values().map(|omod| omod.loose_item) {
             if loose_item == 0 {
                 continue;
             }
@@ -1126,7 +1127,7 @@ impl EsmIndex {
             // every other row here; it is counted and merged by this table's
             // own closure, like every other map (2,409 OMODs on Fallout4.esm;
             // same rule as #1773's `trees` and #2907).
-            map_category!("OMOD", object_mod_loose_items),
+            map_category!("OMOD", object_mods),
             map_category!("CMPO", component_scrap_items),
             map_category!("armor_addons", armor_addons),
             map_category!("outfits", outfits),
@@ -2379,7 +2380,7 @@ mod tests {
                 kind: ItemKind::Junk,
             },
         );
-        base.object_mod_loose_items.insert(OMOD, JUNK_ITEM);
+        base.object_mods.insert(OMOD, crate::esm::records::ObjectModRecord { loose_item: JUNK_ITEM, ..Default::default() });
 
         let mut merged = EsmIndex::default();
         merged.merge_from(base);
@@ -2397,7 +2398,7 @@ mod tests {
             game: GameKind::Fallout4,
             ..Default::default()
         };
-        over_ride.object_mod_loose_items.insert(OMOD, 0);
+        over_ride.object_mods.insert(OMOD, crate::esm::records::ObjectModRecord::default());
 
         merged.merge_from(over_ride);
 
@@ -2531,7 +2532,7 @@ mod tests {
     fn object_mods_are_counted_in_total_and_breakdown() {
         let mut idx = EsmIndex::default();
         let before = idx.total();
-        idx.object_mod_loose_items.insert(0x0010_0001, 0x0010_0002);
+        idx.object_mods.insert(0x0010_0001, crate::esm::records::ObjectModRecord { loose_item: 0x0010_0002, ..Default::default() });
         assert_eq!(
             idx.total(),
             before + 1,
@@ -2546,7 +2547,7 @@ mod tests {
         // hand-written line that can drift from it (#2907's failure mode).
         let mut base = EsmIndex::default();
         base.merge_from(idx);
-        assert_eq!(base.object_mod_loose_items.len(), 1);
+        assert_eq!(base.object_mods.len(), 1);
         assert_eq!(base.total(), 1);
     }
 

@@ -188,6 +188,27 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
         })
     };
 
+    // Fallout 4: a recipe that makes an `OMOD` is a modification (design §8). It is supported when a held weapon or
+    // armor can take it: the item class is one a bench modifies, some item of that class has its attach point, the
+    // materials resolve, and its conditions can be read. Whether a copy takes it is decided per copy at the bench.
+    let modification = |cobj: &byroredux_plugin::esm::records::CobjRecord| -> RecipeStatus {
+        let Some(record) = index.object_mods.get(&cobj.created_form) else {
+            return RecipeStatus::Invalid(format!("the modification {:08X} has no record data", cobj.created_form));
+        };
+        if !matches!(&record.form_type, b"WEAP" | b"ARMO") {
+            RecipeStatus::Unsupported("modifies a creature or no item class, which no bench installs".to_owned())
+        } else if !book.moddable.values().any(|item| item.class == record.form_type && item.slots.contains(&record.attach_point)) {
+            RecipeStatus::Invalid(format!("no {} has attach point {:08X}", String::from_utf8_lossy(&record.form_type), record.attach_point))
+        } else if let Some(status) = items(&cobj.components, "the ingredient") {
+            status
+        } else if let Some(&(component, _)) = cobj.components.iter().find(|(form, _)| index.component_scrap_items.get(form) == Some(&0)) {
+            RecipeStatus::Invalid(format!("the component {component:08X} names no scrap item to pay with"))
+        } else if let Some(reason) = unmodeled(&cobj.conditions) {
+            RecipeStatus::Unsupported(reason)
+        } else {
+            RecipeStatus::Supported
+        }
+    };
     let mut entries = BTreeMap::new();
     // Skyrim, Fallout 4 and Starfield author `COBJ`; Fallout 3 / New Vegas recipes are `RCPE`.
     if index.game != GameKind::Fallout3NV && index.game != GameKind::Oblivion {
@@ -199,7 +220,11 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
             } else if output_type.is_none() {
                 missing("the created object", cobj.created_form)
             } else if output_type.is_some_and(|typ| typ == b"OMOD") {
-                RecipeStatus::Unsupported("an object modification (a later phase)".to_owned())
+                if index.game != GameKind::Fallout4 {
+                    RecipeStatus::Unsupported("an object modification (a later phase)".to_owned())
+                } else {
+                    modification(cobj)
+                }
             } else if output_type.is_some_and(|typ| PLACEABLE.contains(&typ)) {
                 RecipeStatus::Unsupported("places an object, which crafting does not do (CRFT-NG-001)".to_owned())
             } else if !matches!(index.game, GameKind::Skyrim | GameKind::Fallout4) {
@@ -410,7 +435,19 @@ mod tests {
         const COMPONENT: u32 = 0x6A00;
         const STOVE_KW: u32 = 0x77A0;
         let mut fallout4 = index(GameKind::Fallout4);
-        fallout4.record_types.extend([(COMPONENT, *b"CMPO"), (0x70, *b"OMOD")]);
+        fallout4.record_types.extend([(COMPONENT, *b"CMPO"), (0x70, *b"OMOD"), (0x71, *b"OMOD"), (0x72, *b"OMOD"), (0x73, *b"WEAP")]);
+        // A weapon with one attach point; a modification for it, one for a creature, and one for a slot no weapon has.
+        fallout4.items.insert(
+            0x73,
+            byroredux_plugin::esm::records::ItemRecord {
+                form_id: 0x73,
+                common: byroredux_plugin::esm::records::common::CommonItemFields { attach_parent_slots: vec![0x900], ..Default::default() },
+                kind: byroredux_plugin::esm::records::ItemKind::weapon_stub(1, 0),
+            },
+        );
+        for (omod, form_type, attach_point) in [(0x70, *b"WEAP", 0x900), (0x71, *b"NPC_", 0x900), (0x72, *b"WEAP", 0x901)] {
+            fallout4.object_mods.insert(omod, byroredux_plugin::esm::records::ObjectModRecord { form_type, attach_point, ..Default::default() });
+        }
         fallout4.placed_object_keywords.insert(BENCH, vec![FORGE_KW]);
         fallout4.workbenches.insert(BENCH, WorkbenchData { bench_type: WorkbenchData::ALCHEMY, uses_skill: -1 });
         fallout4.component_scrap_items.insert(COMPONENT, ITEM);
@@ -429,6 +466,8 @@ mod tests {
             cobj(4, ITEM, FORGE_KW, vec![(0x80, 1)]),
             cobj(5, ITEM, STOVE_KW, Vec::new()),
             cobj(6, ITEM, FORGE_KW, Vec::new()),
+            cobj(7, 0x71, 0, vec![(COMPONENT, 2)]),
+            cobj(8, 0x72, 0, vec![(COMPONENT, 2)]),
         ] {
             fallout4.recipes.insert(recipe.form_id, recipe);
         }
@@ -437,7 +476,9 @@ mod tests {
         let entries = recipe_entries(&fallout4, |_| String::new());
         assert_eq!(status(&entries, 1), &RecipeStatus::Supported);
         assert!(matches!(status(&entries, 2), RecipeStatus::Unsupported(reason) if reason.contains("CRFT-NG-001")));
-        assert!(matches!(status(&entries, 3), RecipeStatus::Unsupported(reason) if reason.contains("object modification")));
+        assert_eq!(status(&entries, 3), &RecipeStatus::Supported, "a held weapon can take it: no bench keyword is needed");
+        assert!(matches!(status(&entries, 7), RecipeStatus::Unsupported(reason) if reason.contains("creature")));
+        assert!(matches!(status(&entries, 8), RecipeStatus::Invalid(reason) if reason.contains("attach point")));
         assert!(matches!(status(&entries, 4), RecipeStatus::Invalid(reason) if reason.contains("scrap item")));
         assert!(matches!(status(&entries, 5), RecipeStatus::Invalid(reason) if reason.contains("no bench carries")));
         assert_eq!(status(&entries, 6), &RecipeStatus::Supported, "no component rows is a free recipe");

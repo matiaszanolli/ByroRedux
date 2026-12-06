@@ -365,7 +365,9 @@ const FIRST_SKILL_ACTOR_VALUE: usize = 6;
 impl WorkbenchData {
     pub const NO_BENCH: u8 = 0;
     pub const CREATE_OBJECT: u8 = 1;
+    /// Skyrim's Smithing Weapon bench, and Fallout 4's Weapons bench (the same enumeration value).
     pub const SMITHING_WEAPON: u8 = 2;
+    /// Skyrim's Smithing Armor bench, and Fallout 4's Armor bench.
     pub const SMITHING_ARMOR: u8 = 7;
     /// Alchemy: a Skyrim alchemy lab, and the bench type of Fallout 4's chemistry and cooking stations.
     pub const ALCHEMY: u8 = 5;

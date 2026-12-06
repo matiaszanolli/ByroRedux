@@ -77,6 +77,48 @@ impl ConsoleCommand for InvAddCommand {
     }
 }
 
+/// `inv.mods` — every row of the player's inventory that carries installed object modifications (Fallout 4), with
+/// the row number `craft make <recipe> row <n>` takes and the `OMOD` forms installed, so a gate can read what a
+/// modification changed and what a save and reload kept (crafting-support PRD CRFT-SAVE-001).
+pub(crate) struct InvModsCommand;
+
+impl ConsoleCommand for InvModsCommand {
+    fn name(&self) -> &str {
+        "inv.mods"
+    }
+
+    fn description(&self) -> &str {
+        "List the player's rows with installed object modifications (usage: inv.mods)"
+    }
+
+    fn execute(&self, world: &World, _args: &str) -> CommandOutput {
+        let Some(player) = crate::systems::PlayerEntity::get(world) else {
+            return CommandOutput::error("inv.mods: no player");
+        };
+        // Copied out so the `Inventory` guard is gone before the instance pool is read (#6561).
+        let Some(rows) = world.get::<byroredux_core::ecs::components::Inventory>(player).map(|inventory| inventory.items.clone()) else {
+            return CommandOutput::error("inv.mods: no player inventory");
+        };
+        let lines: Vec<String> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.count > 0)
+            .filter_map(|(at, row)| {
+                let mods = crate::crafting::modify::installed(world, row);
+                (!mods.is_empty()).then(|| {
+                    let forms: Vec<String> = mods.iter().map(|form| format!("{form:08X}")).collect();
+                    format!("row {at}: {:08X} x{} mods [{}]", row.base_form_id, row.count, forms.join(" "))
+                })
+            })
+            .collect();
+        if lines.is_empty() {
+            CommandOutput::line("inv.mods: no modified items")
+        } else {
+            CommandOutput::lines(lines)
+        }
+    }
+}
+
 /// `inv.equip <form_id>` — toggle the equipment state of the player's row
 /// carrying `form_id`. Queues the native menu's own
 /// [`byroredux_native_ui::InventoryAction::ToggleEquip`], drained through
@@ -186,7 +228,7 @@ impl ConsoleCommand for CraftCommand {
     }
 
     fn description(&self) -> &str {
-        "Craft at the nearest workbench: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> | bench [samples]; craft benches"
+        "Craft at the nearest workbench: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> [row <inventory_row>] | bench [samples]; craft benches"
     }
 
     fn execute(&self, world: &World, args: &str) -> CommandOutput {
@@ -289,14 +331,23 @@ impl ConsoleCommand for CraftCommand {
                     return CommandOutput::error("craft: a schematic is made through the workbench's own menu (activate it)");
                 }
                 let Some(recipe) = named.and_then(parse_console_form_id) else {
-                    return CommandOutput::error("usage: craft make <recipe_form_hex>");
+                    return CommandOutput::error("usage: craft make <recipe_form_hex> [row <inventory_row>]");
                 };
-                match crate::crafting::craft(world, recipe, bench) {
+                // A modification is installed on the selected copy, the held row the player picked.
+                let row = match (parts.next(), parts.next()) {
+                    (None, _) => None,
+                    (Some("row"), Some(row)) => match row.parse::<usize>() {
+                        Ok(row) => Some(row),
+                        Err(_) => return CommandOutput::error("craft: the row is an inventory row number"),
+                    },
+                    _ => return CommandOutput::error("usage: craft make <recipe_form_hex> [row <inventory_row>]"),
+                };
+                match crate::crafting::craft_for_copy(world, recipe, bench, row) {
                     Ok(line) => CommandOutput::line(line),
                     Err(reason) => CommandOutput::error(format!("craft: {reason}")),
                 }
             }
-            _ => CommandOutput::error("usage: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> | bench [samples]; craft benches"),
+            _ => CommandOutput::error("usage: craft [at <bench_reference_hex>] list | open | make <recipe_form_hex> [row <inventory_row>] | bench [samples]; craft benches"),
         }
     }
 }

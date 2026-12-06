@@ -3640,7 +3640,7 @@ fn parse_rate_fo4_esm() {
         index.weathers.len(),
         index.climates.len(),
         index.trees.len(),
-        index.object_mod_loose_items.len(),
+        index.object_mods.len(),
         junk_items,
         loose_mod_items,
     );
@@ -3654,10 +3654,18 @@ fn parse_rate_fo4_esm() {
         index.game,
     );
     assert!(
-        index.object_mod_loose_items.len() >= 2_300,
+        index.object_mods.len() >= 2_300,
         "OMOD loose-item relations={} (expected >= 2300; vanilla yields 2409)",
-        index.object_mod_loose_items.len(),
+        index.object_mods.len(),
     );
+    // The weapons (`02`) and armor (`07`) workbenches carry their Bench Type in `WBDT` (crafting §8).
+    for (base, bench_type) in [(0x0017_E787u32, 2u8), (0x0012_EA9B, 7)] {
+        assert_eq!(
+            index.workbenches.get(&base).map(|bench| bench.bench_type),
+            Some(bench_type),
+            "FO4 workbench {base:08X} Bench Type"
+        );
+    }
     assert!(
         junk_items >= 600,
         "FO4 Junk={} (expected >= 600; vanilla yields 620 component-bearing MISC records)",

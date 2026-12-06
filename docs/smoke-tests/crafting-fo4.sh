@@ -15,8 +15,9 @@
 #      `co_mod_armor_Leather_Lining_Torso_Lighter` (00194436, no perk) spends 4 cork, 3 adhesive,
 #      3 rubber, 4 fiberglass.
 #   Components are given as their loose scrap items (CMPO "Scrap Item": c_Steel_scrap 000731A4 and kin).
-# Phase 3 adds the steps the verified ledger needs (#7664: workbench-first sources, junk breakdown and
-# surplus; #7665: swap and removal) and the save/reload of the modified copies; they join this gate then.
+#   4. Save and load: both installed modifications (`inv.mods`) survive the reload unchanged.
+# The ledger steps (#7664: workbench-first sources, junk breakdown and surplus) join this gate when the owner
+# supplies the trace or approves the interim rule; the gate stays unarmed until Phase 3 lands.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
@@ -27,7 +28,8 @@ DATA="${BYROREDUX_FO4_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 4/Da
 crafting_require_data "$DATA" "Fallout4.esm" "Fallout4 - Meshes.ba2" "Fallout4 - Textures1.ba2"
 crafting_require_phase "Phase 3 (#7658)"
 
-crafting_boot --game fo4 --cell RailroadHQ01
+# `info` for the live-load module: its completion line is what the reload waits on.
+CRAFT_RUST_LOG="warn,byroredux::save_io::live_load=info" crafting_boot --game fo4 --cell RailroadHQ01
 crafting_player
 
 give() { crafting_cmd "inv.add 0x$1 $2" "$LOG_DIR/add-$1.log" || crafting_fail "inv.add unavailable"; }
@@ -45,7 +47,9 @@ give 00004822 1
 give 000731A4 6; give 00069081 4; give 001BF732 3; give 001BF72E 3; give 0006907E 4
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/weapons.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/weapons.log" "0014FC8F " "the weapons workbench does not offer the 10mm receiver"
-crafting_make_expect 0014FC8F "the 10mm receiver" 000731A4:-6 00069081:-4 001BF732:-3 001BF72E:-3 0006907E:-4 00004822:0
+CRAFT_DONE=Installed crafting_make_expect 0014FC8F "the 10mm receiver" 000731A4:-6 00069081:-4 001BF732:-3 001BF72E:-3 0006907E:-4 00004822:0
+crafting_cmd "inv.mods" "$LOG_DIR/mods-weapon.log" || crafting_fail "inv.mods unavailable"
+crafting_expect "$LOG_DIR/mods-weapon.log" "00004822 x1 mods" "the 10mm does not carry the installed receiver"
 
 # 3. The armor workbench: a lining on the held leather chest piece.
 crafting_goto_bench 001A0BE0
@@ -53,7 +57,24 @@ give 0007B9C6 1
 give 000AEC60 4; give 001BF72E 3; give 00106D98 3; give 000AEC61 4
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/armor.log" "00194436 " "the armor workbench does not offer the leather lining"
-crafting_make_expect 00194436 "the leather lining" 000AEC60:-4 001BF72E:-3 00106D98:-3 000AEC61:-4 0007B9C6:0
+CRAFT_DONE=Installed crafting_make_expect 00194436 "the leather lining" 000AEC60:-4 001BF72E:-3 00106D98:-3 000AEC61:-4 0007B9C6:0
+crafting_cmd "inv.mods" "$LOG_DIR/mods-armor.log" || crafting_fail "inv.mods unavailable"
+crafting_expect "$LOG_DIR/mods-armor.log" "0007B9C6 x1 mods" "the leather chest piece does not carry the installed lining"
 
-crafting_pass "the stove made its authored count, and the selected 10mm and leather chest piece took their" \
-    "modifications for the exact component cost."
+# 4. A save and a load keep each copy's installed modification.
+crafting_cmd "inv.mods" "$LOG_DIR/mods-before.log" || crafting_fail "inv.mods unavailable"
+crafting_cmd "save 1" "$LOG_DIR/save.log" || crafting_fail "save unavailable"
+crafting_expect "$LOG_DIR/save.log" "saved slot 1" "the save failed"
+crafting_cmd "load 1" "$LOG_DIR/load.log" || crafting_fail "load unavailable"
+crafting_expect "$LOG_DIR/load.log" "queued load of slot 1" "the load was refused"
+crafting_wait_log "$LOG_DIR/session.stderr" 'save load: load complete'
+sleep "${CRAFT_SETTLE_SECONDS:-10}"
+crafting_player
+crafting_cmd "inv.mods" "$LOG_DIR/mods-after.log" || crafting_fail "inv.mods unavailable"
+crafting_expect "$LOG_DIR/mods-after.log" "00004822 x1 mods" "the load lost the 10mm's receiver"
+crafting_expect "$LOG_DIR/mods-after.log" "0007B9C6 x1 mods" "the load lost the leather chest piece's lining"
+diff <(grep "mods \[" "$LOG_DIR/mods-before.log") <(grep "mods \[" "$LOG_DIR/mods-after.log") > /dev/null \
+    || crafting_fail "the installed modifications changed across the save and load"
+
+crafting_pass "the stove made its authored count, the selected 10mm and leather chest piece took their" \
+    "modifications for the exact component cost, and a save and load kept them."

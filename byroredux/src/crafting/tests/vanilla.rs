@@ -122,7 +122,7 @@ fn vanilla_skyrim_crafting_matches_its_records() {
     // Two copies of one sword, one already Fine: the plain one is improved, to what 45 Smithing reaches.
     let (grindstone, _) = game.bench_for(SHARPEN_STEEL_SWORD);
     *game.world.get_mut::<Inventory>(game.player).unwrap() = Inventory::new();
-    let fine = game.world.resource_mut::<ItemInstancePool>().allocate(byroredux_core::ecs::resources::ItemInstance { quality: 1, condition: None });
+    let fine = game.world.resource_mut::<ItemInstancePool>().allocate(byroredux_core::ecs::resources::ItemInstance { quality: 1, ..Default::default() });
     game.world.get_mut::<Inventory>(game.player).unwrap().push(ItemStack { base_form_id: STEEL_SWORD_ITEM, count: 1, instance: Some(fine) });
     give(&mut game.world, game.player, STEEL_SWORD_ITEM, 1);
     give(&mut game.world, game.player, STEEL_INGOT_ITEM, 1);
