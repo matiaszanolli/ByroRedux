@@ -1,9 +1,10 @@
 # Hair shading
 
 The design for [PRD hair-shading](../prd/hair-shading.md) (M57, tracking
-#7773). Phase 0 (#7774) is under way: **only the signal census is written**.
-The classification rules, the edge method, the shadow rule, the fibre model
-and the derived inputs are not designed yet.
+#7773). Phase 0 (#7774) is under way: **the signal census, the input census
+and the labelled sample's card list are written**. No card is labelled yet,
+no derivation has been run, and the edge method, the shadow rule, the fibre
+model and the derived inputs are not designed.
 
 ## Signal census (2026-12-05)
 
@@ -113,7 +114,7 @@ The rules drawn from these are in the PRD (revision 7, approved 2026-12-05).
 | HAIR-CLS-007 (creature fur) | Only Oblivion: S12 on zombie hair and the land dreugh's tail fin |
 | HAIR-CLS-010 (overlap) | No classed shape also carries a skin or eye signal |
 | S10 (Starfield) | Open: material data not read |
-| S7 (FO4 `PNAM` numbering) | Open: needs the xEdit definitions. The data agrees with Skyrim's: type 3 models sit in `hair` folders, type 4 in `beards`, and there is no type 5 or 6 |
+| S7 (FO4 `PNAM` numbering) | Closed: xEdit's `wbDefinitionsFO4.pas` (TES5Edit `dev-4.1.6`, `wbRecord(HDPT`) numbers 3 Hair, 4 Facial Hair, 6 Eyebrows, as Skyrim does |
 | HAIR-CLS-013 | Open: match against each NPC's own part list |
 
 ### Limits of the method
@@ -128,3 +129,54 @@ The rules drawn from these are in the PRD (revision 7, approved 2026-12-05).
   was not checked on screen.
 - Textures and head-part names are printed for reading rows by hand and for
   testing the identity link. Neither sets a class.
+
+## Input census and labelled sample (2026-12-05)
+
+Reproduce with `byroredux/examples/hair_input_census.rs`, same arguments as
+the signal census. Its population is the shapes classed by PRD §5.1 as of
+revision 7, outside pre-baked heads.
+
+### Cards and the sample
+
+A **card** is the PRD glossary's authored strip or shell: one connected piece
+of a classed shape. Textures cannot be the unit, because Oblivion's classed
+hair uses only seven. The rule that picks the sample is in the tool's header
+and its constants; it takes no input from a person or a derivation. Its output
+is checked in under `docs/data/hair-cards/`, 20 sample and 20 reserve cards
+per game, as asset paths and UV rectangles with no texture data.
+
+| Game | Classed shapes | Distinct cards | Textures | Textures in the sample |
+|---|---|---|---|---|
+| Fallout: New Vegas | 155 | 513 | 27 | 20 |
+| Fallout 3 | 154 | 511 | 28 | 20 |
+| Oblivion | 52 | 486 | 7 | 7 |
+| Skyrim SE | 444 | 1,526 | 25 | 20 |
+| Fallout 4 | 506 | 7,077 | 18 | 18 |
+
+- 18 of the 20 sample cards are the same in New Vegas and Fallout 3, so the
+  100 sample rows are 82 distinct cards.
+- Four Fallout 4 sample cards and one Skyrim card have a UV rectangle that
+  tiles past the texture. Whether they can be labelled is not yet known; the
+  reserve ranks replace any that cannot.
+- Skyrim LE shares Skyrim's sample. Starfield has no classed shape.
+- Rows are taken from the archives given (base game and official DLC).
+
+### Authored values on classed shapes
+
+| Item (PRD verify) | Finding |
+|---|---|
+| Flow maps (§3.4, HAIR-TAN-002) | No vanilla Fallout 4 hair material can name one: all 481 read are BGSM version 2, and `flow_texture` exists only above version 2. 25 classed shapes had no readable material file |
+| Roughness, FNV / FO3 (HAIR-BSDF-004) | Imported glossiness takes three values: 10, 30, 38 |
+| Roughness, Oblivion | 10 on 49 of 52 shapes |
+| Roughness, Skyrim SE | 16 glossiness values from 7 to 150; the commonest are 10, 150, 8 and 70 |
+| Roughness, FO4 | BGSM smoothness is 1.0 on all 481; specular multiplier takes five values (0.05 to 1.0). The smooth-spec maps were not read |
+| Vertex colour, FNV / FO3 | Red alone varies on 119 shapes in each; green, the tint mask of #6130, varies on 18 (FNV) and 16 (FO3) |
+| Vertex colour, Oblivion | Red alone on 20, green varies on 20 of 52 |
+| Vertex colour, Skyrim SE | None on 180, alpha only on 178, colour on 85 |
+| Vertex colour, FO4 | Alpha only on 277, none on 211, colour on 18 |
+
+What the varying red channel encodes is not established. Whether strands run
+along U or V, and which end is the root, will be read from the labels.
+Glossiness values are what the importer carries; no judgement that they
+describe hair has been made.
+
