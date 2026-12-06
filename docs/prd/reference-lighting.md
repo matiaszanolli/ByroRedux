@@ -1,6 +1,6 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 66. The change history is in
+**Status**: ACTIVE (2026-12-06). Revision 67. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
 closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
@@ -789,6 +789,15 @@ say what has closed since (rev 53).
   contact band (T5).
   Since then the `contact` rung measures the bands under A5 (checked at HEAD
   on 2026-12-05).
+  The reference MUST be rendered through a near-point film filter, not the
+  one-pixel box of RLT-SHD-001: the engine reads one sample at the pixel
+  centre, and a contact edge is sharper than a pixel, so an area average
+  disagrees with it at the edge (the block band's worst pixel read 0.144
+  under the box). The width is fitted, 0.15 px, the narrowest of a sweep that
+  keeps every A5 band inside its threshold
+  ([record](../audits/MLIGHT_filter_storage_noise_2026-12-06.md)). At HEAD
+  on 2026-12-06 the contact rungs export it and the block band's worst pixel
+  reads 0.055.
 - **RLT-CON-002.** The same rung MUST pass with the shadow filter on: the
   filter's normal and distance edge stops MUST NOT lift occlusion in the
   contact band above the threshold. This is measured on the filtered
@@ -2019,3 +2028,4 @@ Each needs the project owner. The recommendation is the first option.
 | 64 | 2026-12-06 | Owner approved revision 63: Q12 (derived specular-mask maps are BC4, built with the engine's own encoder), the corrected V15 row and RLT-IBL-015's format, key, byte-equality and error-bound requirements | owner: approved |
 | 65 | 2026-12-06 | Phase 4b entry, the `other` check (the owner asked for the path listing): the high-mean masks in `other` are wet gore pieces on FNV (1,526 of 1,532) and FO3 (787 of 794), so no cloth, leather or skin sits in the top bucket; `env_mask_census` gains `--list-high <category>`. No requirement changes | claude: revise |
 | 66 | 2026-12-06 | Phase 4b entry, the controls and the anchor (the owner chose the in-frame set plus a strict control): A20 now names its control regions, the porch and saloon wood, the Goodsprings door, GSEasyPete's skin and clothing at the bike pose, and the plaster ceiling of `CraftsmanHomesInterior01` as a second pose, and records the anchor captures at `7f7d97e67` for both poses. The strict control I had proposed as wood is plaster; the wood beside it has no mask. No requirement changes | claude: revise |
+| 67 | 2026-12-06 | #7781 and #7782 fixed in `b952444d1`: the shadow filter drops differences inside the half-float storage resolution (`SHADOW_FILTER_RATIO_DEADBAND`; the GPU's float-to-half conversion rounds toward zero, which darkened every lit pixel by about 6e-4), and the A5 contact rungs export a 0.15 px Gaussian film filter in place of the one-pixel box. Unapproved wording: the film paragraph added to RLT-CON-001 (RLT-SHD-001's box clause is unchanged and covers A2). A4 `penumbra` `lit_band` p95 re-frozen (baseline 0.000898 -> 0.000673, floor 1.48e-6 -> 7.33e-6; its old baseline held the darkening), unapproved. The block band's worst pixel is 0.055, one pixel over #7782's 0.05, so that issue stays open ([record](../audits/MLIGHT_filter_storage_noise_2026-12-06.md)) | claude: revise |
