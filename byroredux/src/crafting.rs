@@ -171,12 +171,17 @@ impl Workbench {
     /// A station with no workbench data: it makes things and uses no skill.
     const PLAIN: Self = Self { improves: false, skill: None };
 
-    /// The recipe menu a Skyrim furniture opens, or `None` when its Bench Type opens none (no bench at all,
-    /// or the enchanting and alchemy menus, which list no `COBJ`).
-    fn from_data(data: WorkbenchData) -> Option<Self> {
-        let improves = match data.bench_type {
-            WorkbenchData::CREATE_OBJECT => false,
-            WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR => true,
+    /// The recipe menu a furniture opens, or `None` when its Bench Type opens none of the menus this title lists
+    /// `COBJ` in. Skyrim lists them at the create-object and the two smithing benches (the enchanting and alchemy
+    /// menus list none). Fallout 4 lists items at the create-object and alchemy benches (its chemistry and cooking
+    /// stations are the alchemy type, [`WorkbenchData::ALCHEMY`]); its weapon, armor, power-armor and robot benches
+    /// modify a held item and list no item recipe (crafting design §8).
+    fn from_data(data: WorkbenchData, game: GameKind) -> Option<Self> {
+        let improves = match (game, data.bench_type) {
+            (GameKind::Fallout4, WorkbenchData::CREATE_OBJECT | WorkbenchData::ALCHEMY) => false,
+            (GameKind::Fallout4, _) => return None,
+            (_, WorkbenchData::CREATE_OBJECT) => false,
+            (_, WorkbenchData::SMITHING_WEAPON | WorkbenchData::SMITHING_ARMOR) => true,
             _ => return None,
         };
         Some(Self { improves, skill: data.skill_name() })
@@ -191,6 +196,15 @@ const SMITHING_SKILL: &str = "Smithing";
 /// `3 × item value^0.65 + 25`.
 pub(crate) fn smithing_xp(item_value: u32) -> f32 {
     3.0 * (item_value as f32).powf(0.65) + 25.0
+}
+
+/// Records a recipe's result places in the world rather than putting in an inventory (CRFT-NG-001).
+const PLACEABLE: &[&[u8; 4]] = &[b"STAT", b"SCOL", b"MSTT", b"FURN", b"ACTI", b"CONT", b"DOOR", b"TERM", b"FLOR", b"FLST", b"PKIN"];
+
+/// Whether a recipe that makes this record type is not an item exchange: it places an object, or it makes an
+/// object modification (`OMOD`), which the modify operation owns.
+fn is_not_an_exchange_result(record_type: &[u8; 4]) -> bool {
+    record_type == b"OMOD" || PLACEABLE.contains(&record_type)
 }
 
 /// The recipe a New Vegas `RCPE` translates to, or `None` when it is in no menu or makes nothing.
@@ -263,17 +277,22 @@ impl CraftingBook {
         let mut recipes: Vec<Recipe> = index
             .recipes
             .values()
-            // A recipe with no output or bench names nothing to make. No ingredient rows is a free recipe in
-            // Skyrim (two vanilla improvements); on the games whose components this does not read (Fallout
-            // 4's `FVPA`) it is an unread cost, so the recipe is left out.
+            // A recipe with no output or bench names nothing to make. Skyrim and Fallout 4 author their
+            // components and yield in the fields `parse_cobj` reads, so no ingredient rows is a free recipe
+            // (two vanilla Skyrim improvements; CRFT-DATA-010). Starfield and Fallout 76 author another
+            // dialect (`NNAM`, `DNAM`): a later phase, so their recipes are left out, not read as free.
             .filter(|cobj| cobj.created_form != 0 && cobj.workbench_form != 0)
-            .filter(|cobj| !cobj.components.is_empty() || index.game == GameKind::Skyrim)
+            .filter(|_| !matches!(index.game, GameKind::Starfield | GameKind::Fallout76))
+            .filter(|cobj| !cobj.components.is_empty() || matches!(index.game, GameKind::Skyrim | GameKind::Fallout4))
+            // A recipe whose result is placed in the world or is an object modification is not an item
+            // exchange (CRFT-NG-001); the modification has its own selector (design §8).
+            .filter(|cobj| !index.record_types.get(&cobj.created_form).is_some_and(is_not_an_exchange_result))
             .map(|cobj| Recipe {
                 form_id: cobj.form_id,
                 output: cobj.created_form,
                 output_count: cobj.created_count.max(1),
                 extra_outputs: Vec::new(),
-                ingredients: cobj.components.clone(),
+                ingredients: cobj.components.iter().map(|&(form, count)| (index.component_scrap_items.get(&form).copied().unwrap_or(form), count)).collect(),
                 station: cobj.workbench_form,
                 conditions: cobj.conditions.clone(),
                 gate: None,
@@ -299,13 +318,13 @@ impl CraftingBook {
         // A furniture whose workbench data opens no recipe menu is not a bench, whatever keywords it carries.
         let bench_keywords: HashMap<u32, Vec<u32>> = index
             .furniture_keywords()
-            .filter(|(base, _)| index.workbenches.get(base).is_none_or(|&data| Workbench::from_data(data).is_some()))
+            .filter(|(base, _)| index.workbenches.get(base).is_none_or(|&data| Workbench::from_data(data, index.game).is_some()))
             .map(|(base, keywords)| (base, keywords.clone()))
             .collect();
         let workbenches = index
             .workbenches
             .iter()
-            .filter_map(|(&base, &data)| Some((base, Workbench::from_data(data)?)))
+            .filter_map(|(&base, &data)| Some((base, Workbench::from_data(data, index.game)?)))
             .collect();
         let bench_bases = bench_keywords
             .iter()
@@ -1300,6 +1319,41 @@ mod tests {
         }
     }
 
+    /// Fallout 4's Bench Type decides the menu and names no skill: the create-object and alchemy (chemistry and
+    /// cooking) stations list item recipes; the weapon, armor, power-armor and robot stations and a plain
+    /// furniture list none (CRFT-DATA-009). A workshop placement recipe at the same keyword is never bench output
+    /// (CRFT-NG-001).
+    #[test]
+    fn a_fallout_4_bench_type_decides_what_it_lists() {
+        let item_bench = |bench_type: u8| {
+            let mut index = EsmIndex { game: GameKind::Fallout4, ..Default::default() };
+            index.recipes.insert(
+                RECIPE,
+                CobjRecord { form_id: RECIPE, created_form: IRON_DAGGER, workbench_form: COOK_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, ..Default::default() },
+            );
+            index.recipes.insert(
+                RECIPE + 1,
+                CobjRecord { form_id: RECIPE + 1, created_form: 0x5000, workbench_form: COOK_KW, components: vec![(IRON_INGOT, 1)], created_count: 1, ..Default::default() },
+            );
+            index.record_types.extend([(IRON_DAGGER, *b"ALCH"), (0x5000, *b"FURN")]);
+            furniture(&mut index, COOKPOT, COOK_KW, bench_type, SKILL_NONE);
+            let (mut world, _player) = crafting_world(&index);
+            let bench = place(&mut world, COOKPOT);
+            (world, bench)
+        };
+        for bench_type in [WorkbenchData::CREATE_OBJECT, WorkbenchData::ALCHEMY] {
+            let (world, bench) = item_bench(bench_type);
+            let listed: Vec<u32> = recipes_at(&world, bench).iter().map(|view| view.form_id).collect();
+            assert_eq!(listed, vec![RECIPE], "bench type {bench_type}: the item recipe, not the placement");
+            assert_eq!(world.resource::<CraftingBook>().workbench(&world, bench.into()).skill, None);
+        }
+        for bench_type in [WorkbenchData::NO_BENCH, WorkbenchData::SMITHING_WEAPON, WorkbenchData::SMITHING_ARMOR, WorkbenchData::POWER_ARMOR, WorkbenchData::ROBOT_MOD] {
+            let (world, bench) = item_bench(bench_type);
+            assert!(recipes_at(&world, bench).is_empty(), "bench type {bench_type}");
+            assert!(!world.resource::<CraftingBook>().is_bench_base(COOKPOT), "bench type {bench_type}");
+        }
+    }
+
     /// A recipe with `conditions` over an empty ingredient list, at the forge of a `game` load order.
     fn free_recipe(game: GameKind, conditions: ConditionList) -> (World, EntityId, EntityId) {
         let (mut world, player, forge, _) = world_with_bench();
@@ -1310,15 +1364,19 @@ mod tests {
         (world, player, forge)
     }
 
-    /// A Skyrim recipe with no ingredient rows costs nothing; the same shape from a game whose component
-    /// format is not read is no recipe at all.
+    /// A Skyrim or Fallout 4 recipe with no ingredient rows costs nothing; the same shape from a game whose
+    /// component format is not read is no recipe at all.
     #[test]
     fn a_skyrim_recipe_with_no_ingredients_is_free_and_an_unread_cost_is_not() {
         let (world, player, forge) = free_recipe(GameKind::Skyrim, Vec::new());
         assert!(recipes_at(&world, forge)[0].craftable);
         craft(&world, RECIPE, forge).unwrap();
         assert_eq!(world.get::<Inventory>(player).unwrap().count_of(IRON_DAGGER), 1);
+        // Fallout 4 reads its components (`FVPA`), so no rows there is a free recipe too (CRFT-DATA-010).
         let (world, _, forge) = free_recipe(GameKind::Fallout4, Vec::new());
+        assert!(recipes_at(&world, forge)[0].craftable);
+        // Starfield's yield and components are another dialect and a later phase: its recipes are left out.
+        let (world, _, forge) = free_recipe(GameKind::Starfield, Vec::new());
         assert!(recipes_at(&world, forge).is_empty());
     }
 

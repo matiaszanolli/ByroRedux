@@ -335,6 +335,9 @@ pub struct EsmIndex {
     /// [`EsmIndex::categories`] under the label `OMOD` (#2990). Nothing else
     /// counts OMOD — `dispatch_items.rs` inserts here and nowhere else.
     pub object_mod_loose_items: HashMap<u32, u32>,
+    /// Fallout 4 / 76 `CMPO` FormID → the loose item the component is held as (`MNAM` Scrap Item), 0 when the record
+    /// names none. A recipe's `FVPA` component rows resolve through it (crafting-support PRD CRFT-TXN-005).
+    pub component_scrap_items: HashMap<u32, u32>,
     pub containers: HashMap<u32, ContainerRecord>,
     pub leveled_items: HashMap<u32, LeveledList>,
     pub leveled_npcs: HashMap<u32, LeveledList>,
@@ -1124,6 +1127,7 @@ impl EsmIndex {
             // own closure, like every other map (2,409 OMODs on Fallout4.esm;
             // same rule as #1773's `trees` and #2907).
             map_category!("OMOD", object_mod_loose_items),
+            map_category!("CMPO", component_scrap_items),
             map_category!("armor_addons", armor_addons),
             map_category!("outfits", outfits),
             map_category!("body_parts", body_parts),

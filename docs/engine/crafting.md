@@ -60,8 +60,15 @@ station's `WBDT` decides improve versus create and which skill is credited
 opens no recipe menu (none, enchanting, alchemy) makes the furniture no bench.
 Skill XP is banked only where a source gives the amount, which is Smithing
 ([corpus §6](crafting-corpus.md#6-per-title-reward-table)).
-Phase 1 decodes Skyrim `WBDT` in `crates/plugin`; Phases 3 and 4 add their
-dialect's.
+Phase 1 decodes Skyrim `WBDT` in `crates/plugin`; Phase 3 reads Fallout 4's
+(the Bench Type alone, one byte, no skill) and Phase 4 adds Starfield's. A
+Fallout 4 Create Object or Alchemy bench (the cooking stove and chemistry lab
+are Alchemy) lists item recipes by its keywords; its Weapons, Armor, Power
+Armor and Robot Mod benches list no item recipe, because they modify a held
+item ([§8](#8-modify-operations-the-equipment-contract)). A `COBJ` whose result
+is placed in the world or is an `OMOD` is never an item exchange
+(CRFT-NG-001); a `FVPA` component row resolves to the component's scrap item
+(`CMPO` `MNAM`), the loose item the player holds.
 
 ## 3. Identity and load order
 

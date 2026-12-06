@@ -447,10 +447,11 @@ def fo4_omod():
     for t, f, b in recs:
         if t == b"FURN":
             d = dict(subs(b))
-            if b"WBDT" in d and d[b"WBDT"][0] in (1, 2, 7, 8):
+            if b"WBDT" in d and d[b"WBDT"][0] in (1, 2, 5, 7, 8):
                 benches.setdefault(d[b"WBDT"][0], []).append(nm(f))
     print("  FURN Bench Type 1 Create / 2 Weapons / 7 Armor:",
-          {k: v for k, v in benches.items() if k != 8}, "; 8 Power Armor:", len(benches.get(8, [])))
+          {k: v for k, v in benches.items() if k not in (5, 8)}, "; 5 Alchemy:", len(benches.get(5, [])),
+          "; 8 Power Armor:", len(benches.get(8, [])))
 
 
 SF_CRAFT_ENTRY_POINTS = {
@@ -557,9 +558,17 @@ def fo3_pins():
 
 
 def fo4_pins():
-    """crafting-fo4.sh: the cooking stove, weapons workbench and armor workbench in the Railroad HQ."""
-    _bench_pins(f"{FO4}/Fallout4.esm", {"WorkbenchCookingStove", "workbenchWeaponsB", "WorkbenchArmorA"},
-                ["RailroadHQ01"])
+    """crafting-fo4.sh: the cooking stove, weapons workbench and armor workbench in the Railroad HQ, and the
+    Bench Type (`FURN` `WBDT`, one byte in Fallout4.esm; xEdit: 5 Alchemy covers chemistry and cooking) of each."""
+    pinned = {"WorkbenchCookingStove", "workbenchWeaponsB", "WorkbenchArmorA"}
+    _bench_pins(f"{FO4}/Fallout4.esm", pinned, ["RailroadHQ01"])
+    recs = load(f"{FO4}/Fallout4.esm", [b"FURN"])
+    names = edids(recs)
+    kinds = {0: "None", 1: "Create Object", 2: "Weapons", 5: "Alchemy", 7: "Armor", 8: "Power Armor", 9: "Robot Mod"}
+    for _t, f, body in recs:
+        wbdt = dict(subs(body)).get(b"WBDT")
+        if names.get(f) in pinned and wbdt:
+            print(f"  {names[f]} {f:08X}: WBDT {wbdt.hex()} = {kinds.get(wbdt[0], wbdt[0])} ({len(wbdt)} byte)")
 
 
 SF_PIN_BENCHES = ("WorkbenchResearch", "WorkbenchResearchStation", "WorkbenchIndustrial", "WorkbenchArmor",
