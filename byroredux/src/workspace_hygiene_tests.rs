@@ -1766,7 +1766,7 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // `examples/hair_census/mod.rs`, which this count (targets only) does not include.
         // Hair shading Phase 0 (#7774) re-measure: +82 LOC, no new target — `--export`, which feeds
         // the labelling page (`scripts/hair-card-label.py`) from the census's own card selection.
-        ("byroredux", 7, 1524),
+        ("byroredux", 7, 1526),
         // #6818 — near_mirror_gloss_census measures the archive bindings behind the BGSM fallback.
         ("bgsm", 1, 118),
         // #5912 — +1: `fuz_census.rs`, the grounding probe for the .fuz

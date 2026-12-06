@@ -2,9 +2,11 @@
 
 The design for [PRD hair-shading](../prd/hair-shading.md) (M57, tracking
 #7773). Phase 0 (#7774) is under way: **the signal census, the input census
-and the labelled sample's card list are written**. No card is labelled yet,
-no derivation has been run, and the edge method, the shadow rule, the fibre
-model and the derived inputs are not designed.
+and the labelled sample are written**. The sample is the first 20 cards per
+game that are hair (Q11, amended 2026-12-06), and all five games are labelled,
+20 cards each; Oblivion's and Fallout 4's twentieth hair card is at rank 67 and
+64 of the 100-rank dealing. No derivation has been run, and the edge method,
+the shadow rule, the fibre model and the derived inputs are not designed.
 
 ## Signal census (2026-12-05)
 
@@ -142,8 +144,8 @@ A **card** is the PRD glossary's authored strip or shell: one connected piece
 of a classed shape. Textures cannot be the unit, because Oblivion's classed
 hair uses only seven. The rule that picks the sample is in the tool's header
 and its constants; it takes no input from a person or a derivation. Its output
-is checked in under `docs/data/hair-cards/`, 20 sample and 20 reserve cards
-per game, as asset paths and UV rectangles with no texture data.
+is checked in under `docs/data/hair-cards/`, 20 sample and 80 reserve cards
+per game (the first 40 rows are the earlier dealing, unchanged), as asset paths and UV rectangles with no texture data.
 
 | Game | Classed shapes | Distinct cards | Textures | Textures in the sample |
 |---|---|---|---|---|
@@ -175,8 +177,44 @@ per game, as asset paths and UV rectangles with no texture data.
 | Vertex colour, Skyrim SE | None on 180, alpha only on 178, colour on 85 |
 | Vertex colour, FO4 | Alpha only on 277, none on 211, colour on 18 |
 
-What the varying red channel encodes is not established. Whether strands run
-along U or V, and which end is the root, will be read from the labels.
+What the varying red channel encodes is not established.
+
+Read from the labels (20 hair cards per game, each with at least three
+strokes; strands run along V on 11 of 20 FNV, 10 of 20 FO3, 12 of 20 Skyrim SE,
+18 of 20 Oblivion and 15 of 20 FO4 cards, along U on the rest; the root sits
+behind the strokes' start on 14 of 18 FNV, 14 of 18 FO3, 20 of 20 Skyrim SE, 19
+of 20 Oblivion and 16 of 17 FO4 cards that name one, at a median v of 0.4 on
+FNV/FO3, 0.3 on Skyrim SE, 0.2 on FO4 and 0 on Oblivion). FNV, FO3 and Skyrim
+therefore have no single axis default. Within one card the owner's own strokes
+disagree by a median of 7.5° (FO4) to 21° (FO3) from the card mean; the 15° bar
+Q11 first set sat inside that, so the bar is 25° as amended.
 Glossiness values are what the importer carries; no judgement that they
 describe hair has been made.
+
+### Labelling the sample
+
+`scripts/hair-card-label.py` serves a page on this machine for the owner to
+label the sample; its header gives the export, `prepare` and `serve` steps.
+The page shows only the texture, the card's triangles and the hair shape, so
+nothing a derivation produces can steer a label. Card pictures are game data
+and stay under `target/`; the labels are written to
+`docs/data/hair-cards/labels.json`.
+
+- A label is at least three strokes along strands, root toward tip, and a
+  root point. The root may be left unknown, and the strokes' sense then means
+  nothing. Angles are in texture pixels from +u toward +v.
+- A card that cannot be labelled, and a card marked not hair, is replaced by
+  the next reserve rank: the sample is the first 20 cards of the dealing that
+  are hair. Marks and their reasons are kept in `labels.json`.
+- New Vegas and Fallout 3 ship the same paintings compressed separately, so a
+  card is shared when the texture path and the strip's UVs match and the
+  pictures differ by at most 2 of 255 on average. That leaves 82 cards.
+- 13 of the 162 distinct ranked cards name a texture that is in none of the
+  base and DLC archives read (`textures\grey.dds` on Oblivion's Orc styles,
+  two Skyrim hair textures, one Fallout 4 hairline texture). They count as
+  unlabelable.
+
+A hair record can carry its own texture (`HairRecord::icon_path`), which the
+NPC spawn does not read today; it takes the record's model and tint. Whether
+these placeholders are what that texture replaces has not been checked.
 

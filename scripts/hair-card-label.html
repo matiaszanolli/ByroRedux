@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Hair card labelling</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #1b1d20; color: #e6e6e6; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 16px; background: #25282c; }
+  header b { font-size: 15px; }
+  .game.done { color: #7fd38a; }
+  main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; align-items: flex-start; }
+  #stage { position: relative; }
+  #card { display: block; cursor: crosshair; touch-action: none;
+          background: repeating-conic-gradient(#6a6a6a 0 25%, #808080 0 50%) 0 0 / 20px 20px; }
+  aside { width: 380px; }
+  #shape { display: block; background: #111; cursor: grab; touch-action: none; }
+  button { font: inherit; padding: 5px 10px; margin: 0 4px 6px 0; background: #33373d; color: inherit;
+           border: 1px solid #555b63; border-radius: 4px; cursor: pointer; }
+  button.primary { background: #2f6f4a; border-color: #4a9e6c; }
+  button.on { background: #4b5668; }
+  kbd { border: 1px solid #666; border-radius: 3px; padding: 0 4px; font-size: 12px; }
+  .meta { color: #a8adb5; font-size: 12px; word-break: break-all; }
+  #message { min-height: 1.5em; color: #ffcf6b; }
+  ol { padding-left: 18px; }
+</style>
+<header id="progress"></header>
+<main>
+  <div id="stage"><canvas id="card"></canvas></div>
+  <aside>
+    <ol>
+      <li><b>Drag</b> along a strand, from the root end toward the tip. Draw at least 3, in different places.</li>
+      <li><b>Click</b> once at the root end, where the strands start.</li>
+      <li>Save. Nothing to follow? Use <i>Can't label</i>; a reserve card takes its place.</li>
+    </ol>
+    <div id="message"></div>
+    <div>
+      <button id="save" class="primary">Save and next <kbd>Enter</kbd></button>
+      <button id="undo">Undo arrow <kbd>Z</kbd></button>
+      <button id="clear">Clear <kbd>C</kbd></button>
+    </div>
+    <label><input type="checkbox" id="noroot"> I can't tell which end is the root</label>
+    <p>Can't label:
+      <button data-reason="no strands to follow">no strands</button>
+      <button data-reason="strands too small or repeated">too small or repeated</button>
+      <button data-reason="not hair">not hair</button>
+    </p>
+    <div>
+      <button id="prev">Previous <kbd>←</kbd></button>
+      <button id="next">Skip <kbd>→</kbd></button>
+      <button id="view">View <kbd>V</kbd></button>
+      <button id="lines" class="on">Outlines <kbd>O</kbd></button>
+      <label>Brightness <input type="range" id="bright" min="0.5" max="4" step="0.1" value="1"></label>
+    </div>
+    <p class="meta" id="meta"></p>
+    <canvas id="shape" width="380" height="380"></canvas>
+    <div class="meta">The hair shape; the card is orange. Drag to turn it. Point at the card to see
+      that spot here (red dot).</div>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const card = $("card"), shape = $("shape");
+const VIEWS = ["rgba", "rgb", "alpha"];
+const VIEW_NAMES = { rgba: "colour with coverage", rgb: "colour only", alpha: "coverage only" };
+const GAME_NAMES = { fnv: "New Vegas", fo3: "Fallout 3", oblivion: "Oblivion",
+                     skyrim_se: "Skyrim", fo4: "Fallout 4" };
+let data, labels, current = null, geo = null, images = {};
+let strokes = [], root = null, drag = null, hover = null, mode = 0, outlines = true;
+let yaw = 0, pitch = 0;
+
+const unlabelable = id => labels[id]?.status === "unlabelable";
+
+// Per game: the first `sample` ranks that can be labelled.
+function wanted(game) {
+  return data.cards.filter(c => game in c.games)
+    .sort((a, b) => a.games[game] - b.games[game])
+    .filter(c => !unlabelable(c.id))
+    .slice(0, data.sample);
+}
+
+function queue() {
+  const ids = new Set(Object.keys(GAME_NAMES).flatMap(g => wanted(g).map(c => c.id)));
+  return data.cards.filter(c => ids.has(c.id) || c.id === current?.id);
+}
+
+function progress() {
+  let html = "<b>Hair card labelling</b>";
+  for (const [game, name] of Object.entries(GAME_NAMES)) {
+    const list = wanted(game);
+    const done = list.filter(c => labels[c.id]?.status === "labelled").length;
+    const dropped = data.cards.filter(c => game in c.games && unlabelable(c.id)).length;
+    html += `<span class="game ${done === list.length ? "done" : ""}">${name} ${done}/${list.length}` +
+            (dropped ? ` (${dropped} dropped)` : "") + "</span>";
+  }
+  const list = queue();
+  const left = list.filter(c => !labels[c.id]).length;
+  html += `<span>Card ${list.indexOf(current) + 1} of ${list.length}, ${left} to go</span>`;
+  $("progress").innerHTML = html;
+}
+
+async function show(next) {
+  current = next;
+  const label = labels[next.id];
+  strokes = label?.strokes?.map(s => ({ from: s.from, to: s.to })) ?? [];
+  root = label?.root ?? null;
+  $("noroot").checked = label?.status === "labelled" && !label.root;
+  drag = hover = null;
+  images = {};
+  geo = await (await fetch(`/geo/${next.id}.json`)).json();
+  if (next.texture_size) {
+    await Promise.all(VIEWS.map(async kind => {
+      const image = new Image();
+      image.src = `/img/${next.id}-${kind}.png`;
+      await image.decode();
+      images[kind] = image;
+    }));
+  }
+  const games = Object.entries(next.games).map(([g, r]) => `${GAME_NAMES[g]} #${r}`).join(", ");
+  $("meta").textContent = `${games} · ${next.texture} · ${next.model} · ${next.shape}`;
+  $("message").textContent = !next.texture_size ? "This card's texture is not in the game archives."
+    : label ? `Saved as ${label.status}${label.reason ? ": " + label.reason : ""}.` : "";
+  yaw = pitch = 0;
+  $("bright").value = next.gain;
+  fit();
+  progress();
+}
+
+function fit() {
+  const [u0, v0, u1, v1] = current.view;
+  const [tw, th] = current.texture_size ?? [1, 1];
+  const aspect = ((u1 - u0) * tw) / ((v1 - v0) * th);
+  const maxW = Math.max(320, window.innerWidth - 440), maxH = Math.max(320, window.innerHeight - 90);
+  let w = maxW, h = w / aspect;
+  if (h > maxH) { h = maxH; w = h * aspect; }
+  // A very thin strip still needs room to drag in.
+  card.width = Math.max(w, 160);
+  card.height = Math.max(h, 160);
+  draw();
+}
+
+const toPx = ([u, v]) => {
+  const [u0, v0, u1, v1] = current.view;
+  return [(u - u0) / (u1 - u0) * card.width, (v - v0) / (v1 - v0) * card.height];
+};
+const toUv = (x, y) => {
+  const [u0, v0, u1, v1] = current.view;
+  return [u0 + x / card.width * (u1 - u0), v0 + y / card.height * (v1 - v0)];
+};
+const cornersOf = t => [0, 1, 2].map(k => geo.indices[3 * t + k]);
+
+function trianglePath(ctx, t) {
+  ctx.beginPath();
+  cornersOf(t).forEach((i, k) => ctx[k ? "lineTo" : "moveTo"](...toPx(geo.uvs[i])));
+  ctx.closePath();
+}
+
+function arrow(ctx, from, to, colour) {
+  const [x0, y0] = toPx(from), [x1, y1] = toPx(to);
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  for (const [width, style] of [[5, "#000"], [2.5, colour]]) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = style;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    for (const side of [-1, 1]) {
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 - 12 * Math.cos(a + side * 0.45), y1 - 12 * Math.sin(a + side * 0.45));
+    }
+    ctx.stroke();
+  }
+}
+
+function draw() {
+  const ctx = card.getContext("2d");
+  ctx.clearRect(0, 0, card.width, card.height);
+  const image = images[VIEWS[mode]];
+  if (image) {
+    ctx.filter = `brightness(${$("bright").value})`;
+    ctx.drawImage(image, 0, 0, card.width, card.height);
+    ctx.filter = "none";
+  }
+  // Dim what is not part of this card.
+  const shade = new OffscreenCanvas(card.width, card.height);
+  const s = shade.getContext("2d");
+  s.fillStyle = "rgba(0,0,0,0.72)";
+  s.fillRect(0, 0, card.width, card.height);
+  s.globalCompositeOperation = "destination-out";
+  s.fillStyle = s.strokeStyle = "#000";
+  s.lineWidth = 1.5;
+  for (const t of geo.triangles) { trianglePath(s, t); s.fill(); s.stroke(); }
+  ctx.drawImage(shade, 0, 0);
+  if (outlines) {
+    ctx.strokeStyle = "rgba(90,200,255,0.45)";
+    ctx.lineWidth = 1;
+    for (const t of geo.triangles) { trianglePath(ctx, t); ctx.stroke(); }
+  }
+  for (const stroke of strokes) arrow(ctx, stroke.from, stroke.to, "#ffd84d");
+  if (drag?.to) arrow(ctx, drag.from, drag.to, "#fff");
+  if (root) {
+    const [x, y] = toPx(root);
+    ctx.fillStyle = "#ff4d6d";
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, 7);
+    ctx.fill();
+    ctx.stroke();
+  }
+  drawShape();
+}
+
+// The 3D position under a UV point of this card, or null.
+function onShape(uv) {
+  for (const t of geo.triangles) {
+    const [a, b, c] = cornersOf(t);
+    const [ax, ay] = geo.uvs[a], [bx, by] = geo.uvs[b], [cx, cy] = geo.uvs[c];
+    const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (!d) continue;
+    const p = ((by - cy) * (uv[0] - cx) + (cx - bx) * (uv[1] - cy)) / d;
+    const q = ((cy - ay) * (uv[0] - cx) + (ax - cx) * (uv[1] - cy)) / d;
+    const r = 1 - p - q;
+    if (p >= -1e-4 && q >= -1e-4 && r >= -1e-4)
+      return [0, 1, 2].map(k => p * geo.positions[a][k] + q * geo.positions[b][k] + r * geo.positions[c][k]);
+  }
+  return null;
+}
+
+function drawShape() {
+  const ctx = shape.getContext("2d");
+  ctx.clearRect(0, 0, shape.width, shape.height);
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of geo.positions) for (let k = 0; k < 3; k++) {
+    lo[k] = Math.min(lo[k], p[k]);
+    hi[k] = Math.max(hi[k], p[k]);
+  }
+  const mid = lo.map((v, k) => (v + hi[k]) / 2);
+  const scale = 0.9 * shape.width / (Math.hypot(...hi.map((v, k) => v - lo[k])) || 1);
+  const project = p => {
+    const [x, y, z] = p.map((v, k) => v - mid[k]);
+    const rx = x * Math.cos(yaw) + z * Math.sin(yaw), rz = z * Math.cos(yaw) - x * Math.sin(yaw);
+    const ry = y * Math.cos(pitch) - rz * Math.sin(pitch);
+    return [shape.width / 2 + rx * scale, shape.height / 2 - ry * scale];
+  };
+  const path = t => {
+    ctx.beginPath();
+    cornersOf(t).forEach((i, k) => ctx[k ? "lineTo" : "moveTo"](...project(geo.positions[i])));
+    ctx.closePath();
+  };
+  ctx.strokeStyle = "rgba(180,180,180,0.18)";
+  ctx.lineWidth = 1;
+  for (let t = 0; t < geo.indices.length / 3; t++) { path(t); ctx.stroke(); }
+  ctx.fillStyle = "rgba(255,150,40,0.45)";
+  ctx.strokeStyle = "rgba(255,190,110,0.8)";
+  for (const t of geo.triangles) { path(t); ctx.fill(); ctx.stroke(); }
+  for (const [uv, colour, radius] of [[root, "#ff4d6d", 6], [hover, "#ff2020", 4]]) {
+    const at = uv && onShape(uv);
+    if (!at) continue;
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    ctx.arc(...project(at), radius, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.stroke();
+  }
+}
+
+const at = e => {
+  const box = card.getBoundingClientRect();
+  return toUv(e.clientX - box.left, e.clientY - box.top);
+};
+card.addEventListener("pointerdown", e => {
+  if (!current.texture_size) return;
+  card.setPointerCapture(e.pointerId);
+  drag = { from: at(e), x: e.clientX, y: e.clientY };
+});
+card.addEventListener("pointermove", e => {
+  hover = at(e);
+  if (drag) drag.to = at(e);
+  draw();
+});
+card.addEventListener("pointerup", e => {
+  if (!drag) return;
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) {
+    root = drag.from;
+    $("noroot").checked = false;
+  } else {
+    strokes.push({ from: drag.from, to: at(e) });
+  }
+  drag = null;
+  $("message").textContent = `${strokes.length} arrow(s)${root ? ", root set" : ""}`;
+  draw();
+});
+card.addEventListener("pointerleave", () => { hover = null; draw(); });
+
+let turning = null;
+shape.addEventListener("pointerdown", e => { shape.setPointerCapture(e.pointerId); turning = [e.clientX, e.clientY]; });
+shape.addEventListener("pointermove", e => {
+  if (!turning) return;
+  yaw += (e.clientX - turning[0]) * 0.012;
+  pitch += (e.clientY - turning[1]) * 0.012;
+  turning = [e.clientX, e.clientY];
+  drawShape();
+});
+shape.addEventListener("pointerup", () => { turning = null; });
+
+function step(by) {
+  const list = queue();
+  const i = list.indexOf(current);
+  show(list[(i + by + list.length) % list.length]);
+}
+
+function advance() {
+  const list = queue();
+  const i = list.indexOf(current);
+  const todo = [...list.slice(i + 1), ...list.slice(0, i)].find(c => !labels[c.id]);
+  if (todo) return show(todo);
+  progress();
+  $("message").textContent = "Every card in the sample has an answer. Thank you.";
+}
+
+async function submit(body) {
+  const sent = current;
+  const reply = await fetch("/label", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: sent.id, ...body }),
+  });
+  if (!reply.ok) {
+    $("message").textContent = "Not saved: " + await reply.text();
+    return;
+  }
+  labels[sent.id] = await reply.json();
+  advance();
+}
+
+function save() {
+  if (strokes.length < 3) return void ($("message").textContent = "Draw at least 3 arrows.");
+  if (!root && !$("noroot").checked)
+    return void ($("message").textContent = "Click the root end, or tick that you can't tell.");
+  // Arrow ends dragged past the picture are held at its edge.
+  const [u0, v0, u1, v1] = current.view;
+  const held = ([u, v]) => [Math.min(u1, Math.max(u0, u)), Math.min(v1, Math.max(v0, v))];
+  submit({ status: "labelled", root: root && held(root),
+           strokes: strokes.map(s => ({ from: held(s.from), to: held(s.to) })) });
+}
+
+const actions = {
+  save,
+  undo: () => { strokes.pop(); draw(); },
+  clear: () => { strokes = []; root = null; draw(); },
+  prev: () => step(-1),
+  next: () => step(1),
+  view: () => { mode = (mode + 1) % VIEWS.length; $("message").textContent = "View: " + VIEW_NAMES[VIEWS[mode]]; draw(); },
+  lines: () => { outlines = !outlines; $("lines").classList.toggle("on", outlines); draw(); },
+};
+for (const [id, action] of Object.entries(actions)) $(id).addEventListener("click", e => { e.target.closest("button").blur(); action(); });
+for (const button of document.querySelectorAll("[data-reason]"))
+  button.addEventListener("click", () => { button.blur(); submit({ status: "unlabelable", reason: button.dataset.reason }); });
+$("noroot").addEventListener("change", e => { if (e.target.checked) root = null; e.target.blur(); draw(); });
+$("bright").addEventListener("input", draw);
+window.addEventListener("resize", fit);
+window.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const keys = { Enter: "save", z: "undo", c: "clear", ArrowLeft: "prev", ArrowRight: "next", v: "view", o: "lines" };
+  const name = keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!name) return;
+  e.preventDefault();
+  actions[name]();
+});
+
+(async () => {
+  data = await (await fetch("/cards.json")).json();
+  labels = await (await fetch("/labels")).json();
+  const list = queue();
+  await show(list.find(c => !labels[c.id]) ?? list[0]);
+})();
+</script>
+</html>

@@ -17,15 +17,20 @@
 //! 3. Textures are ordered by the FNV-1a hash of their path, cards within a texture by the hash
 //!    of their mesh, shape and UV rectangle; ranks are then dealt one card per texture per
 //!    round.
-//! 4. Ranks 1 to [`SAMPLE`] are the sample. A card nobody can label is replaced by the next
-//!    rank, up to [`SAMPLE`] + [`RESERVE`].
+//! 4. Ranks 1 to [`SAMPLE`] are the sample. A card that is not hair, or that nobody can label,
+//!    is replaced by the next rank, up to [`SAMPLE`] + [`RESERVE`]; the labelled sample is the
+//!    first [`SAMPLE`] ranks that are hair (PRD §10 Q11 as decided 2026-12-06). Raising
+//!    [`RESERVE`] only appends ranks: the dealing is a prefix of itself.
 //!
 //! ```text
 //! cargo run --release -p byroredux --example hair_input_census -- \
-//!     [--esm <Master.esm>]... [--materials <archive>]... <meshes.bsa|.ba2>...
+//!     [--esm <Master.esm>]... [--materials <archive>]... \
+//!     [--export <dir> --textures <archive>...] <meshes.bsa|.ba2>...
 //! ```
 //!
-//! Sample and reserve rows go to stdout as TSV; counts and values go to stderr.
+//! Sample and reserve rows go to stdout as TSV; counts and values go to stderr. `--export`
+//! also writes the ranked cards' geometry and base textures to `<dir>`, for
+//! `scripts/hair-card-label.py`. That output is game data: it stays out of the repository.
 
 mod hair_census;
 
@@ -35,11 +40,12 @@ use byroredux_nif::import::{ImportedMesh, import_nif};
 use hair_census::{Archive, Materials, Records, Shape, read_records, rooted, shapes};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::rc::Rc;
 
 const MIN_TRIANGLES: usize = 2;
 const MIN_UV_AREA: f32 = 0.002;
 const SAMPLE: usize = 20;
-const RESERVE: usize = 20;
+const RESERVE: usize = 80;
 const FIRST_FO4_BSVER: u32 = 130;
 const FIRST_FO76_BSVER: u32 = 152;
 
@@ -49,9 +55,24 @@ struct Card {
     model: String,
     shape: String,
     island: usize,
-    triangles: usize,
+    /// The island's triangles, numbered within `geometry`.
+    triangles: Vec<u32>,
     /// `u0, v0, u1, v1` as authored; outside `0..1` where the card tiles.
     rect: [f32; 4],
+    geometry: Rc<Geometry>,
+}
+
+/// One shape, shared by its cards.
+struct Geometry {
+    positions: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+}
+
+struct Island {
+    triangles: Vec<u32>,
+    rect: [f32; 4],
+    area: f32,
 }
 
 impl Card {
@@ -76,8 +97,8 @@ fn root(parent: &mut [usize], mut at: usize) -> usize {
     at
 }
 
-/// The connected pieces of a mesh: `(triangle count, UV rectangle, UV area)`.
-fn islands(mesh: &ImportedMesh) -> Vec<(usize, [f32; 4], f32)> {
+/// The connected pieces of a mesh.
+fn islands(mesh: &ImportedMesh) -> Vec<Island> {
     if mesh.uvs.len() != mesh.positions.len() {
         return Vec::new();
     }
@@ -96,15 +117,17 @@ fn islands(mesh: &ImportedMesh) -> Vec<(usize, [f32; 4], f32)> {
         })
         .collect();
     let mut parent: Vec<usize> = (0..welded.len()).collect();
-    let triangles: Vec<[usize; 3]> = mesh
+    // With each triangle's number in the index buffer.
+    let triangles: Vec<(u32, [usize; 3])> = mesh
         .indices
         .as_chunks::<3>()
         .0
         .iter()
-        .filter(|t| t.iter().all(|i| (*i as usize) < vertex.len()))
-        .map(|t| [t[0] as usize, t[1] as usize, t[2] as usize])
+        .enumerate()
+        .filter(|(_, t)| t.iter().all(|i| (*i as usize) < vertex.len()))
+        .map(|(n, t)| (n as u32, t.map(|i| i as usize)))
         .collect();
-    for t in &triangles {
+    for (_, t) in &triangles {
         for other in [t[1], t[2]] {
             let a = root(&mut parent, vertex[t[0]]);
             let b = root(&mut parent, vertex[other]);
@@ -112,23 +135,27 @@ fn islands(mesh: &ImportedMesh) -> Vec<(usize, [f32; 4], f32)> {
         }
     }
     let mut found: BTreeMap<usize, usize> = BTreeMap::new();
-    let mut out: Vec<(usize, [f32; 4], f32)> = Vec::new();
-    for t in &triangles {
+    let mut out: Vec<Island> = Vec::new();
+    for (number, t) in &triangles {
         let key = root(&mut parent, vertex[t[0]]);
         let at = *found.entry(key).or_insert_with(|| {
-            out.push((0, [f32::MAX, f32::MAX, f32::MIN, f32::MIN], 0.0));
+            out.push(Island {
+                triangles: Vec::new(),
+                rect: [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+                area: 0.0,
+            });
             out.len() - 1
         });
         let [a, b, c] = t.map(|i| mesh.uvs[i]);
         let island = &mut out[at];
-        island.0 += 1;
+        island.triangles.push(*number);
         for uv in [a, b, c] {
-            island.1[0] = island.1[0].min(uv[0]);
-            island.1[1] = island.1[1].min(uv[1]);
-            island.1[2] = island.1[2].max(uv[0]);
-            island.1[3] = island.1[3].max(uv[1]);
+            island.rect[0] = island.rect[0].min(uv[0]);
+            island.rect[1] = island.rect[1].min(uv[1]);
+            island.rect[2] = island.rect[2].max(uv[0]);
+            island.rect[3] = island.rect[3].max(uv[1]);
         }
-        island.2 += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() * 0.5;
+        island.area += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() * 0.5;
     }
     out
 }
@@ -183,10 +210,41 @@ fn tally(
     *values.entry(key).or_default().entry(v).or_default() += 1;
 }
 
+/// The ranked cards' geometry and base textures, for the labelling page.
+fn export(dir: &Path, textures: &[Archive], ranked: &[Card]) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut cards = Vec::new();
+    for (at, card) in ranked.iter().enumerate() {
+        let dds = format!("{:016x}.dds", fnv1a(&card.texture));
+        let found = textures.iter().find_map(|a| a.extract(&card.texture));
+        match &found {
+            Some(bytes) => std::fs::write(dir.join(&dds), bytes)?,
+            None => eprintln!("# export: no texture {}", card.texture),
+        }
+        cards.push(serde_json::json!({
+            "rank": at + 1,
+            "texture": card.texture,
+            "model": card.model,
+            "shape": card.shape,
+            "island": card.island,
+            "rect": card.rect,
+            "dds": found.map(|_| dds),
+            "positions": card.geometry.positions,
+            "uvs": card.geometry.uvs,
+            "indices": card.geometry.indices,
+            "triangles": card.triangles,
+        }));
+    }
+    std::fs::write(dir.join("export.json"), serde_json::to_vec(&cards)?)?;
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let mut masters = Vec::new();
     let mut material_archives = Vec::new();
     let mut meshes = Vec::new();
+    let mut texture_archives = Vec::new();
+    let mut export_dir = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -194,6 +252,10 @@ fn main() -> anyhow::Result<()> {
             "--materials" => material_archives.push(Archive::open(
                 &args.next().expect("--materials needs a path"),
             )?),
+            "--textures" => texture_archives.push(Archive::open(
+                &args.next().expect("--textures needs a path"),
+            )?),
+            "--export" => export_dir = Some(args.next().expect("--export needs a directory")),
             _ => meshes.push(arg),
         }
     }
@@ -300,13 +362,24 @@ fn main() -> anyhow::Result<()> {
                     continue;
                 };
                 let texture = rooted(texture.trim_end_matches('\0'), "textures");
-                for (island, (triangles, rect, area)) in islands(mesh).into_iter().enumerate() {
-                    if triangles < MIN_TRIANGLES || area < MIN_UV_AREA {
+                let geometry = Rc::new(Geometry {
+                    positions: mesh.positions.clone(),
+                    uvs: mesh.uvs.clone(),
+                    indices: mesh.indices.clone(),
+                });
+                for (island, piece) in islands(mesh).into_iter().enumerate() {
+                    let Island {
+                        triangles,
+                        rect,
+                        area,
+                    } = piece;
+                    if triangles.len() < MIN_TRIANGLES || area < MIN_UV_AREA {
                         too_small += 1;
                         continue;
                     }
                     let quantised = rect.map(|v| (v * 128.0).round() as i64);
                     let order = fnv1a(&format!("{model}|{name}|{quantised:?}"));
+                    let key = (texture.clone(), quantised, triangles.len());
                     let card = Card {
                         texture: texture.clone(),
                         archive: archive_name.clone(),
@@ -315,8 +388,8 @@ fn main() -> anyhow::Result<()> {
                         island,
                         triangles,
                         rect,
+                        geometry: Rc::clone(&geometry),
                     };
-                    let key = (texture.clone(), quantised, triangles);
                     let earlier = cards
                         .get(&key)
                         .is_some_and(|(kept, other)| (*kept, other.tie()) <= (order, card.tie()));
@@ -343,24 +416,35 @@ fn main() -> anyhow::Result<()> {
         queue.sort_by(|a, b| (b.0, b.1.tie()).cmp(&(a.0, a.1.tie())));
     }
 
-    println!("rank\trole\ttexture\tarchive\tmodel\tshape\tisland\ttriangles\tu0\tv0\tu1\tv1");
-    let mut rank = 0;
-    while rank < SAMPLE + RESERVE && queues.iter().any(|q| !q.is_empty()) {
+    let mut ranked: Vec<Card> = Vec::new();
+    while ranked.len() < SAMPLE + RESERVE && queues.iter().any(|q| !q.is_empty()) {
         for queue in &mut queues {
-            if rank == SAMPLE + RESERVE {
+            if ranked.len() == SAMPLE + RESERVE {
                 break;
             }
-            let Some((_, card)) = queue.pop() else {
-                continue;
-            };
-            rank += 1;
-            let role = if rank <= SAMPLE { "sample" } else { "reserve" };
-            let [u0, v0, u1, v1] = card.rect;
-            println!(
-                "{rank}\t{role}\t{}\t{}\t{}\t{}\t{}\t{}\t{u0:.4}\t{v0:.4}\t{u1:.4}\t{v1:.4}",
-                card.texture, card.archive, card.model, card.shape, card.island, card.triangles,
-            );
+            if let Some((_, card)) = queue.pop() {
+                ranked.push(card);
+            }
         }
+    }
+
+    println!("rank\trole\ttexture\tarchive\tmodel\tshape\tisland\ttriangles\tu0\tv0\tu1\tv1");
+    for (at, card) in ranked.iter().enumerate() {
+        let role = if at < SAMPLE { "sample" } else { "reserve" };
+        let [u0, v0, u1, v1] = card.rect;
+        println!(
+            "{}\t{role}\t{}\t{}\t{}\t{}\t{}\t{}\t{u0:.4}\t{v0:.4}\t{u1:.4}\t{v1:.4}",
+            at + 1,
+            card.texture,
+            card.archive,
+            card.model,
+            card.shape,
+            card.island,
+            card.triangles.len(),
+        );
+    }
+    if let Some(dir) = export_dir {
+        export(Path::new(&dir), &texture_archives, &ranked)?;
     }
 
     eprintln!(

@@ -1,6 +1,8 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 7 rewords classification from the
+**Status**: ACTIVE (2026-12-06). Revision 8 amends Q11 after the labelling
+(direction bar 25°, the sample is the first 20 hair cards) and awaits the
+owner's approval. Revision 7 rewords classification from the
 Phase 0 census (HAIR-CLS-002, -005, -006, -007, -009, new -011 to -013, S12,
 Q3) with the owner's approval. Revision 6 files the tracking issues and
 starts the work. Revision 5 records the owner's approval and decides Q1–Q3,
@@ -893,6 +895,16 @@ and A10 published for each.
     are withdrawn in the next revision. Consequence: the bar is fixed before
     the results are seen. Alternative: set the bar after Phase 0's first
     measurements. Consequence: a bar that can be fitted to what was achieved. **Decided** (2026-12-05): the recommendation (owner).
+    **Amended** (2026-12-06, owner, after the labelling; awaits approval as
+    revision 8): the direction bar is a median angular error of at most 25°,
+    not 15°, because the owner's own strokes on one card differ by 11–21°
+    (`docs/engine/hair-shading.md`), so a 15° bar sat inside the labelling
+    noise. The sample is the first 20 cards, in the dealing's rank order, that
+    are hair: a card marked not hair, or that has no texture or no strands to
+    follow, leaves the sample and the next rank takes its place, so the dealing
+    reaches rank 100 (`hair_input_census` `RESERVE`, a prefix of the earlier
+    dealing). The 80 % and 90 % shares and the `default` fallback are
+    unchanged.
 
 ---
 
@@ -952,3 +964,4 @@ and A10 published for each.
 | 5 | 2026-12-05 | Approved; Q1–Q3, Q5, Q6, Q10 and Q11 decided as recommended | owner: approved |
 | 6 | 2026-12-05 | Active: tracking #7773, phases #7774–#7779; Phase 0's verify items filed in #7774 | — |
 | 7 | 2026-12-05 | From the Phase 0 census: the material file overrules FO4 shader signals (new HAIR-CLS-011); Oblivion's `Hair` material name (S12, new HAIR-CLS-012); HAIR-CLS-011 joins Phase 1; record source narrowed to FO4 and extended to FaceGen by exact editor ID (HAIR-CLS-005, -006, new -013; S7, S8, Q3); HAIR-CLS-002, -007, -009 reworded; S1, S5, S9, S11 verify items closed; §6 rows 10–12 | owner: approved |
+| 8 | 2026-12-06 | Q11 amended after the labelling, at the owner's direction: direction bar 25° (was 15°; the owner's own strokes spread 11–21°), and the sample is the first 20 cards that are hair, the dealing reaching rank 100 | — |
