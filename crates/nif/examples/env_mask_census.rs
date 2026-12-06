@@ -11,6 +11,9 @@
 //! buckets each decoded alpha's mean. Counts are per imported shape and per
 //! mip 0, like the rest of this census. `--alpha-of <file.dds>` prints one
 //! texture's alpha statistics, the cross-check for the decoder.
+//! `--list-high <category>` also lists, for that path category, the base
+//! textures of the shapes whose mask mean is 0.65 or more (the V14 follow-up
+//! on `other`).
 //!
 //! cargo run --release -p byroredux-nif --example env_mask_census -- \
 //!     --textures "Fallout - Textures.bsa" --textures "Fallout - Textures2.bsa" \
@@ -214,7 +217,13 @@ struct MaskCensus {
     rows: BTreeMap<(&'static str, &'static str), MaskRow>,
     no_signal: usize,
     parallax_alpha: usize,
+    /// `--list-high`: the category to list, and its high-mean base textures.
+    list_category: Option<String>,
+    high: HashMap<String, usize>,
 }
+
+/// A mask mean at or above this is the top bucket of [`MEAN_BUCKETS`].
+const HIGH_MEAN: f32 = MEAN_BUCKETS[3];
 
 impl MaskCensus {
     fn alpha(&mut self, path: &str) -> Option<Option<Alpha>> {
@@ -227,7 +236,13 @@ impl MaskCensus {
         Some(alpha)
     }
 
-    fn record(&mut self, category: &'static str, normal: Option<&str>, parallax_alpha: bool) {
+    fn record(
+        &mut self,
+        category: &'static str,
+        base: &str,
+        normal: Option<&str>,
+        parallax_alpha: bool,
+    ) {
         self.no_signal += 1;
         if parallax_alpha {
             // The normal's alpha is the parallax height, not a specular mask
@@ -247,6 +262,11 @@ impl MaskCensus {
                 _ => ("alpha_varying", Some(mean)),
             },
         };
+        if mean.is_some_and(|mean| mean >= HIGH_MEAN)
+            && self.list_category.as_deref() == Some(category)
+        {
+            *self.high.entry(base.to_ascii_lowercase()).or_default() += 1;
+        }
         let row = self.rows.entry((category, state)).or_default();
         row.shapes += 1;
         if let Some(mean) = mean {
@@ -296,6 +316,7 @@ fn scan(
             {
                 masks.record(
                     path_category(inputs.texture_path.unwrap_or("")),
+                    inputs.texture_path.unwrap_or(""),
                     mat.textures.normal.and_then(|key| pool.resolve(key)),
                     mat.parallax_height_in_alpha,
                 );
@@ -321,9 +342,11 @@ fn scan(
 fn main() {
     let mut args = std::env::args().skip(1);
     let (mut paths, mut texture_paths) = (Vec::new(), Vec::new());
+    let mut list_category = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--textures" => texture_paths.push(args.next().expect("--textures <BSA>")),
+            "--list-high" => list_category = Some(args.next().expect("--list-high <category>")),
             "--alpha-of" => {
                 let file = args.next().expect("--alpha-of <file.dds>");
                 match dds_alpha(&std::fs::read(&file).expect("read DDS")) {
@@ -352,6 +375,8 @@ fn main() {
         rows: BTreeMap::new(),
         no_signal: 0,
         parallax_alpha: 0,
+        list_category,
+        high: HashMap::new(),
     });
     let mut counts = BTreeMap::new();
     for path in &paths {
@@ -402,6 +427,14 @@ fn main() {
                 "{category}\t{state}\t{}\t{}\t{}\t{}\t{}\t{}",
                 row.shapes, b[0], b[1], b[2], b[3], b[4]
             );
+        }
+        if let Some(category) = &masks.list_category {
+            let mut high: Vec<_> = masks.high.iter().collect();
+            high.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            println!("# high-mean (>= {HIGH_MEAN}) base textures in '{category}': shapes\tbase texture");
+            for (path, shapes) in high {
+                println!("high\t{shapes}\t{path}");
+            }
         }
     }
 }

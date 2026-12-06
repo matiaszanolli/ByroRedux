@@ -1,0 +1,36 @@
+# V14 follow-up (#7787 Phase 4b entry): legacy_no_signal shapes in category 'other' whose normal-map alpha mean is >= 0.65, by base texture. Columns: title, shapes, base texture.
+# Command: env_mask_census --list-high other --textures <textures BSAs> <meshes BSAs> (FNV: Fallout - Textures, Textures2, Update; FO3: Fallout - Textures)
+fnv	1415	textures\gore\meatcapgore01.dds
+fnv	26	textures\gore\meatcapgore01grey.dds
+fnv	24	textures\gore\goretorsobits01.dds
+fnv	14	textures\gore\gorelegparts.dds
+fnv	11	textures\gore\gorearmparts.dds
+fnv	9	textures\gore\goreheadbits.dds
+fnv	6	textures\gore\greengoreheadbits.dds
+fnv	5	textures\gore\greengorearmparts.dds
+fnv	4	textures\gore\greengoretorsobits01.dds
+fnv	4	textures\gore\meatcapgore01grey2.dds
+fnv	3	textures\gore\fxbasegore.dds
+fnv	3	textures\gore\goreintestine.dds
+fnv	3	textures\traps\detonator.dds
+fnv	2	textures\gore\greengorelegparts.dds
+fnv	1	textures\terminals\powerbutton01.dds
+fnv	1	textures\terminals\terminalscreen01.dds
+fnv	1	textures\terminals\xbox\powerbutton01.dds
+fo3	688	textures\gore\meatcapgore01.dds
+fo3	33	textures\gore\goretorsobits01.dds
+fo3	18	textures\gore\gorearmparts.dds
+fo3	17	textures\gore\gorelegparts.dds
+fo3	6	textures\gore\goreheadbits.dds
+fo3	6	textures\gore\greengoreheadbits.dds
+fo3	4	textures\gore\greengoretorsobits01.dds
+fo3	4	textures\gore\meatcapgore01grey2.dds
+fo3	3	textures\gore\fxbasegore.dds
+fo3	3	textures\gore\goreintestine.dds
+fo3	3	textures\gore\greengorearmparts.dds
+fo3	3	textures\traps\detonator.dds
+fo3	2	textures\gore\greengorelegparts.dds
+fo3	1	textures\temp\stairsconcretebroken.dds
+fo3	1	textures\terminals\powerbutton01.dds
+fo3	1	textures\terminals\terminalscreen01.dds
+fo3	1	textures\terminals\xbox\powerbutton01.dds
