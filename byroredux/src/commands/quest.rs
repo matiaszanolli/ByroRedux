@@ -1616,6 +1616,29 @@ impl ConsoleCommand for MiscStatCommand {
     }
 }
 
+/// `achievement.has <id>` — whether a script awarded achievement `id` (`AddAchievement`).
+pub(crate) struct AchievementHasCommand;
+
+impl ConsoleCommand for AchievementHasCommand {
+    fn name(&self) -> &str {
+        "achievement.has"
+    }
+
+    fn description(&self) -> &str {
+        "Whether a script awarded an achievement: achievement.has <id>"
+    }
+
+    fn execute(&self, world: &World, args: &str) -> CommandOutput {
+        let Ok(id) = args.trim().parse::<i32>() else {
+            return CommandOutput::error("usage: achievement.has <id>");
+        };
+        let awarded = world
+            .try_resource::<byroredux_scripting::Achievements>()
+            .is_some_and(|achievements| achievements.has(id));
+        CommandOutput::line(format!("achievement {id} = {}", u8::from(awarded)))
+    }
+}
+
 /// `challenge.status [form]` — the New Vegas challenges the engine tracks: enabled, progress and
 /// completions of one (by CHAL form id) or of every one that has progress or has completed.
 pub(crate) struct ChallengeStatusCommand;
