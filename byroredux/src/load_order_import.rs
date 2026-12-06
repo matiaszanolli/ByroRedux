@@ -64,7 +64,7 @@ pub(crate) fn run(args: &[String]) -> anyhow::Result<()> {
         // `--game` was consumed by the profile expander; read it from the command line as typed.
         let typed: Vec<String> = std::env::args().collect();
         let key = parse_string_arg(&typed, "--game");
-        write_request(Path::new(&path), &imported, &given, key.as_deref(), &data_dir)?;
+        write_request(Path::new(&path), &imported, &given, &profile_name(&sources), key.as_deref(), &data_dir)?;
         println!("load-order import: wrote [mods] to {path}; launch with --boot {path}");
     }
     Ok(())
@@ -97,11 +97,12 @@ fn report_lines(imported: &ImportedProfile) -> Vec<String> {
 /// request names the game by the `--game` key the command line gave. An existing request for another game or install
 /// is refused (#7597): its `[game]` and `[action]` would carry over, and the profile written beside them would pair
 /// this game's plugins with the other game's session, which boot then refuses. `game_key` is that `--game` key and
-/// `data_dir` the Data directory the import ran for.
+/// `data_dir` the Data directory the import ran for; `name` is [`profile_name`].
 fn write_request(
     path: &Path,
     imported: &ImportedProfile,
     sources: &[String],
+    name: &str,
     game_key: Option<&str>,
     data_dir: &Path,
 ) -> anyhow::Result<()> {
@@ -121,24 +122,33 @@ fn write_request(
             .with_context(|| format!("{WRITE_FLAG} needs --game <key> to name the game of a new boot request"))?;
         BootRequest::for_profile(key)
     };
-    request.mods = mods_spec(imported, sources);
+    request.mods = mods_spec(imported, sources, name);
     request.save(path).with_context(|| format!("{WRITE_FLAG} {}", path.display()))?;
     Ok(())
 }
 
-fn mods_spec(imported: &ImportedProfile, sources: &[String]) -> ModsSpec {
+/// The profile's name (LMC-SET-004): the folder of the MO2 profile among the sources, taken from the path
+/// [`ImportSource::detect`] resolved (absolute, `.` and `..` gone) and not from the string as typed (#7753).
+/// Typed, a Vortex deployment given as its `Data` directory was named `Data`, an MO2 profile given as `.` had no
+/// name at all, and the profile's MCM and JsonUtil data, keyed by this name, moved with the spelling. A load
+/// order with no MO2 profile has no folder to name it, and takes the default profile.
+fn profile_name(sources: &[ImportSource]) -> String {
+    sources
+        .iter()
+        .find_map(|source| match source {
+            ImportSource::Mo2Profile(dir) => dir.file_name(),
+            _ => None,
+        })
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn mods_spec(imported: &ImportedProfile, sources: &[String], name: &str) -> ModsSpec {
     ModsSpec {
         load_order: imported.plugins.iter().map(|plugin| plugin.name.clone()).collect(),
         roots: imported.roots.iter().map(|root| root.path.to_string_lossy().into_owned()).collect(),
         imported_from: sources.join("; "),
-        // An MO2 profile is a directory; its folder name names the profile (LMC-SET-004).
-        name: sources
-            .iter()
-            .map(std::path::Path::new)
-            .find(|source| source.is_dir())
-            .and_then(|dir| dir.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        name: name.to_owned(),
     }
 }
 
@@ -175,13 +185,46 @@ mod tests {
         let existing = BootRequest::for_profile("fnv")
             .with_action(byroredux_boot_request::Action::Cell { edid: "GSProspectorSaloonInterior".into() });
         existing.save(&path).unwrap();
-        write_request(&path, &imported(), &["/mo2/profiles/Default".to_owned()], Some("fnv"), Path::new("/fnv/Data"))
+        write_request(&path, &imported(), &["/mo2/profiles/Default".to_owned()], "Default", Some("fnv"), Path::new("/fnv/Data"))
             .unwrap();
         let written = BootRequest::load(&path).unwrap();
         assert_eq!(written.action, existing.action);
         assert_eq!(written.mods.load_order, vec!["FalloutNV.esm", "WMX.esp"]);
         assert_eq!(written.mods.roots, vec!["/mo2/mods/WMX"]);
         assert_eq!(written.mods.imported_from, "/mo2/profiles/Default");
+        assert_eq!(written.mods.name, "Default");
+    }
+
+    /// #7753 — the profile is named by the MO2 profile folder `detect` resolved, however the path was typed; a
+    /// Vortex deployment, alone or beside the game's plugins.txt, names nothing.
+    #[test]
+    fn the_profile_is_named_by_the_resolved_mo2_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let profile = tmp.path().join("profiles/Survival");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("modlist.txt"), "").unwrap();
+        let vortex = tmp.path().join("Data");
+        std::fs::create_dir_all(&vortex).unwrap();
+        std::fs::write(vortex.join("vortex.deployment.json"), "{}").unwrap();
+        let plugins = tmp.path().join("plugins.txt");
+        std::fs::write(&plugins, "").unwrap();
+
+        let detect = |path: &Path| ImportSource::detect(path).unwrap();
+        // Typed with a trailing `..`, as the profile folder, or as its modlist.txt: one name.
+        let spellings = [
+            profile.clone(),
+            profile.join("../Survival"),
+            profile.join("modlist.txt"),
+        ];
+        for spelling in &spellings {
+            assert_eq!(profile_name(&[detect(spelling)]), "Survival", "{}", spelling.display());
+        }
+        // Not the first source's spelling: the MO2 profile still names it.
+        assert_eq!(profile_name(&[detect(&plugins), detect(&profile)]), "Survival");
+        // A Vortex deployment given as its `Data` directory is not called `Data`.
+        assert_eq!(profile_name(&[detect(&vortex)]), "");
+        assert_eq!(profile_name(&[detect(&vortex), detect(&plugins)]), "");
+        assert_eq!(profile_name(&[]), "");
     }
 
     /// #7597 — an existing request for another game or install is refused and left as it was, so the other game's
@@ -195,18 +238,18 @@ mod tests {
         skyrim.save(&path).unwrap();
         let before = std::fs::read(&path).unwrap();
         let sources = ["/mo2/profiles/Default".to_owned()];
-        let error = write_request(&path, &imported(), &sources, Some("fnv"), Path::new("/fnv/Data")).unwrap_err();
+        let error = write_request(&path, &imported(), &sources, "Default", Some("fnv"), Path::new("/fnv/Data")).unwrap_err();
         assert!(error.to_string().contains("profile 'skyrim_se'"), "{error:#}");
         assert_eq!(std::fs::read(&path).unwrap(), before, "a refused write leaves the file alone");
-        write_request(&path, &imported(), &sources, Some("SKYRIM_SE"), Path::new("/skyrim/Data")).unwrap();
+        write_request(&path, &imported(), &sources, "Default", Some("SKYRIM_SE"), Path::new("/skyrim/Data")).unwrap();
         assert_eq!(BootRequest::load(&path).unwrap().action, skyrim.action);
 
         // A self-contained request names its install by Data directory.
         let mut contained = BootRequest::for_profile("fnv");
         contained.game.data_dir = tmp.path().join("Other/Data").to_string_lossy().into_owned();
         contained.save(&path).unwrap();
-        let error = write_request(&path, &imported(), &sources, Some("fnv"), &tmp.path().join("Mine/Data")).unwrap_err();
+        let error = write_request(&path, &imported(), &sources, "Default", Some("fnv"), &tmp.path().join("Mine/Data")).unwrap_err();
         assert!(error.to_string().contains("the install at"), "{error:#}");
-        write_request(&path, &imported(), &sources, Some("fnv"), &tmp.path().join("Other/Data")).unwrap();
+        write_request(&path, &imported(), &sources, "Default", Some("fnv"), &tmp.path().join("Other/Data")).unwrap();
     }
 }
