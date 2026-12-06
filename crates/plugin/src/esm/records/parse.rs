@@ -49,7 +49,7 @@ use std::collections::{HashMap, HashSet};
 pub const DISPATCH_HANDLED_FOURCCS: &[[u8; 4]] = &[
     *b"ACTI", *b"ADDN", *b"ALCH", *b"ALOC", *b"AMEF", *b"AMMO", *b"ANIO", *b"AOPF", *b"AORU", *b"APPA",
     *b"ARMA", *b"ARMO", *b"ASPC", *b"AVIF", *b"BNDS", *b"BOOK", *b"BPTD", *b"BSGN", *b"CAMS",
-    *b"CCRD", *b"CDCK", *b"CELL", *b"CHAL", *b"CHIP", *b"CLAS", *b"CLMT", *b"CLOT", *b"CMNY", *b"CNDF",
+    *b"CCRD", *b"CDCK", *b"CELL", *b"CHAL", *b"CHIP", *b"CLAS", *b"CLMT", *b"CLOT", *b"CMNY", *b"CMPO", *b"CNDF",
     *b"COBJ", *b"CONT", *b"CPTH", *b"CREA", *b"CSNO", *b"CSTY", *b"DEBR", *b"DEHY", *b"DIAL",
     *b"DLBR", *b"DOBJ", *b"DOOR", *b"ECZN", *b"EFSH", *b"ENCH", *b"EQUP", *b"EXPL", *b"EYES", *b"FACT", *b"FLOR",
     *b"FLST", *b"FURN", *b"GDRY", *b"GLOB", *b"GMST", *b"GRAS", *b"HAIR", *b"HDPT", *b"HUNG", *b"IDLE",
@@ -417,7 +417,7 @@ pub fn parse_esm_with_options(data: &[u8], remap: Option<FormIdRemap>, options: 
                 )?;
             }
             b"WEAP" | b"ARMO" | b"AMMO" | b"MISC" | b"KEYM" | b"ALCH" | b"INGR" | b"BOOK"
-            | b"SCRL" | b"NOTE" | b"OMOD" | b"LIGH" | b"APPA" => {
+            | b"SCRL" | b"NOTE" | b"OMOD" | b"CMPO" | b"LIGH" | b"APPA" => {
                 dispatch_items::dispatch_item_group(
                     &label,
                     &mut reader,

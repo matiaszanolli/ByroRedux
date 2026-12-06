@@ -1268,6 +1268,15 @@ pub fn parse_omod_loose_item(subs: &[SubRecord], remap: &Option<FormIdRemap>) ->
         .unwrap_or(0)
 }
 
+/// The loose item a Fallout 4 / 76 `CMPO` (a crafting component) is held as: its `MNAM` "Scrap Item" (xEdit
+/// `wbDefinitionsFO4.pas`, `RegisterRecordDef(CMPO …)`). A recipe's `FVPA` row names the component, and the stock
+/// that pays for it is this item (crafting-support PRD CRFT-TXN-005). 0 when the record names none.
+pub fn parse_cmpo_scrap_item(subs: &[SubRecord], remap: &Option<FormIdRemap>) -> u32 {
+    subs.iter()
+        .find(|sub| &sub.sub_type == b"MNAM" && sub.data.len() >= 4)
+        .map_or(0, |sub| remap_fid(SubReader::new(&sub.data).u32_or_default(), remap))
+}
+
 pub fn parse_keym(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> ItemRecord {
     let mut common = CommonItemFields::from_subs_with_remap(subs, remap);
     for sub in subs {
@@ -2474,6 +2483,15 @@ mod tests {
 
         assert_eq!(parse_omod_loose_item(&subs, &remap), 0x0200_1234);
         assert_eq!(parse_omod_loose_item(&[], &remap), 0);
+    }
+
+    #[test]
+    fn cmpo_mnam_names_the_scrap_item_a_component_is_held_as() {
+        let subs = vec![sub(b"EDID", b"c_Steel\0"), sub(b"MNAM", 0x0100_31A4u32.to_le_bytes())];
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        assert_eq!(parse_cmpo_scrap_item(&subs, &remap), 0x0200_31A4);
+        assert_eq!(parse_cmpo_scrap_item(&[sub(b"EDID", b"c_Steel\0")], &remap), 0, "no MNAM, no scrap item");
+        assert_eq!(parse_cmpo_scrap_item(&[sub(b"MNAM", [0u8; 4])], &remap), 0, "a NULL stays NULL");
     }
 
     // ── Fallout 4 item-schema regression guards (#2992–#2996) ──────────

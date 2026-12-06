@@ -26,6 +26,13 @@ pub(super) fn dispatch_item_group(
         });
     }
 
+    if label == b"CMPO" {
+        // A component is held as its scrap item; the recipe translator reads this map.
+        return extract_records(reader, end, b"CMPO", &mut |fid, subs| {
+            index.component_scrap_items.insert(fid, parse_cmpo_scrap_item(subs, &remap));
+        });
+    }
+
     // Fallout's GECK Quest Item checkbox is bit 10 of the base-record header.
     const QUEST_ITEM: u32 = 1 << 10;
     extract_records_with_modl_and_flags(reader, end, label, statics, &mut |fid, flags, subs| {

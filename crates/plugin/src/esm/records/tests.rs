@@ -2026,7 +2026,9 @@ fn categories_table_row_count_pinned() {
     //   `EsmIndex::furniture_keywords`, so the list merge tracks one copy).
     // Bumped from 117 → 118 for the Hand Equipment PRD (#7398: equip_slots for EQUP dispatch).
     // Bumped 118 → 119 in #7656 (workbenches — Skyrim FURN `WBDT`, what a crafting bench does).
-    assert_eq!(EsmIndex::categories().len(), 119);
+    // Bumped 119 → 120 in #7658 (component_scrap_items — Fallout 4 / 76 CMPO, the loose item a recipe's component
+    //   row is paid with).
+    assert_eq!(EsmIndex::categories().len(), 120);
 }
 
 /// Regression test for #989 — `.STRINGS` companion file resolves lstring

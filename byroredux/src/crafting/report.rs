@@ -142,9 +142,6 @@ pub(crate) fn interim_rules(game: &str) -> &'static [InterimRule] {
     }
 }
 
-/// Records a recipe's result places in the world rather than putting in an inventory (CRFT-NG-001).
-const PLACEABLE: &[&[u8; 4]] = &[b"STAT", b"SCOL", b"MSTT", b"FURN", b"ACTI", b"CONT", b"DOOR", b"TERM", b"FLOR", b"FLST", b"PKIN"];
-
 /// Adds to `record_types` the forms [`recipe_entries`] looks up that the merge does not index. A record in a
 /// top-level group no parser routes (Starfield's `GBFM`, `AACT`) is defined all the same, so its type is read from
 /// the plugin files; without it a recipe naming one reads as naming nothing. Call it before [`recipe_entries`].
@@ -205,12 +202,16 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
                 RecipeStatus::Unsupported("an object modification (a later phase)".to_owned())
             } else if output_type.is_some_and(|typ| PLACEABLE.contains(&typ)) {
                 RecipeStatus::Unsupported("places an object, which crafting does not do (CRFT-NG-001)".to_owned())
-            } else if index.game != GameKind::Skyrim {
+            } else if !matches!(index.game, GameKind::Skyrim | GameKind::Fallout4) {
                 RecipeStatus::Unsupported("this title's recipes are a later phase".to_owned())
             } else if cobj.workbench_form == 0 {
                 RecipeStatus::Invalid("names no bench keyword".to_owned())
             } else if let Some(status) = items(&cobj.components, "the ingredient") {
                 status
+            } else if let Some(&(component, _)) =
+                cobj.components.iter().find(|(form, _)| index.component_scrap_items.get(form) == Some(&0))
+            {
+                RecipeStatus::Invalid(format!("the component {component:08X} names no scrap item to pay with"))
             } else if !stations.contains(&cobj.workbench_form) {
                 RecipeStatus::Invalid(format!("no bench carries keyword {:08X}", cobj.workbench_form))
             } else if let Some(reason) = unmodeled(&cobj.conditions) {
@@ -395,10 +396,51 @@ mod tests {
         assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("CRFT-NG-001")));
         assert!(matches!(status(&entries, 2), RecipeStatus::Invalid(reason) if reason.contains("no bench")));
 
-        let mut fallout4 = index(GameKind::Fallout4);
-        fallout4.recipes.insert(1, cobj(1, ITEM));
-        let entries = recipe_entries(&fallout4, |_| String::new());
+        let mut starfield = index(GameKind::Starfield);
+        starfield.recipes.insert(1, cobj(1, ITEM));
+        let entries = recipe_entries(&starfield, |_| String::new());
         assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("later phase")));
+    }
+
+    /// Fallout 4: an item recipe at a stove is supported; a workshop placement and a modification are each
+    /// unsupported with their reason; a component with no scrap item, and a bench no furniture opens, are
+    /// invalid (CRFT-DATA-004, CRFT-NG-001, CRFT-DATA-009).
+    #[test]
+    fn fallout_4_recipes_carry_a_status_and_reason() {
+        const COMPONENT: u32 = 0x6A00;
+        const STOVE_KW: u32 = 0x77A0;
+        let mut fallout4 = index(GameKind::Fallout4);
+        fallout4.record_types.extend([(COMPONENT, *b"CMPO"), (0x70, *b"OMOD")]);
+        fallout4.placed_object_keywords.insert(BENCH, vec![FORGE_KW]);
+        fallout4.workbenches.insert(BENCH, WorkbenchData { bench_type: WorkbenchData::ALCHEMY, uses_skill: -1 });
+        fallout4.component_scrap_items.insert(COMPONENT, ITEM);
+        let cobj = |form_id, created_form, workbench_form, components: Vec<(u32, u32)>| CobjRecord {
+            form_id,
+            created_form,
+            workbench_form,
+            components,
+            created_count: 1,
+            ..Default::default()
+        };
+        for recipe in [
+            cobj(1, ITEM, FORGE_KW, vec![(COMPONENT, 2), (ITEM, 1)]),
+            cobj(2, STATIC, FORGE_KW, vec![(COMPONENT, 2)]),
+            cobj(3, 0x70, 0, vec![(COMPONENT, 2)]),
+            cobj(4, ITEM, FORGE_KW, vec![(0x80, 1)]),
+            cobj(5, ITEM, STOVE_KW, Vec::new()),
+            cobj(6, ITEM, FORGE_KW, Vec::new()),
+        ] {
+            fallout4.recipes.insert(recipe.form_id, recipe);
+        }
+        fallout4.record_types.insert(0x80, *b"CMPO");
+        fallout4.component_scrap_items.insert(0x80, 0);
+        let entries = recipe_entries(&fallout4, |_| String::new());
+        assert_eq!(status(&entries, 1), &RecipeStatus::Supported);
+        assert!(matches!(status(&entries, 2), RecipeStatus::Unsupported(reason) if reason.contains("CRFT-NG-001")));
+        assert!(matches!(status(&entries, 3), RecipeStatus::Unsupported(reason) if reason.contains("object modification")));
+        assert!(matches!(status(&entries, 4), RecipeStatus::Invalid(reason) if reason.contains("scrap item")));
+        assert!(matches!(status(&entries, 5), RecipeStatus::Invalid(reason) if reason.contains("no bench carries")));
+        assert_eq!(status(&entries, 6), &RecipeStatus::Supported, "no component rows is a free recipe");
     }
 
     /// Every wave's title lists the §6.1 rules that apply to it (CRFT-DATA-011).

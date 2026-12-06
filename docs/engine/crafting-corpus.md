@@ -167,6 +167,15 @@ the same page says required items are "consumed from the workbench first, then
 the player inventory". Starfield's modification recipes do carry one
 (`WorkbenchWeaponKeyword`, `WorkbenchArmorKeyword`).
 
+**Fallout 4 bench types** (`FURN` `WBDT`, `scripts/crafting-census.py fo4-pins`, `fo4-omod`). The Fallout 4 `WBDT` is
+the Bench Type alone: the shipped data carries one byte, and xEdit's definition adds one unused byte that is optional
+([FO4 xEdit `WBDT`](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L6821-L6836)),
+so no skill is authored. Its enumeration is Skyrim's with two more: 1 Create Object, 2 Weapons, 5 Alchemy ("used for
+Chemistry and Cooking"), 7 Armor, 8 Power Armor, 9 Robot Mod. The pinned item benches are the cooking stove
+(`WorkbenchCookingStove`, `05`) and the chemistry lab; the pinned modification benches are `workbenchWeaponsB` (`02`)
+and `WorkbenchArmorA` (`07`). Of the 598 furniture with a `WBDT`, 526 are type 0 (None): the engine reads a bench
+from its type, never from a keyword's editor id.
+
 **Fallout 4 modification recipes: the link to an item** ([#7665](https://github.com/matiaszanolli/ByroRedux/issues/7665)).
 A recipe that creates an `OMOD` is listed for a selected item when all of
 these hold. Sources: the CK pages

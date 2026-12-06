@@ -345,16 +345,17 @@ pub(crate) fn parse_bptd_for_game(
     out
 }
 
-/// Skyrim `FURN` `WBDT` — what a piece of furniture is as a workbench (CRFT-DATA-009). xEdit
+/// `FURN` `WBDT` — what a piece of furniture is as a workbench (CRFT-DATA-009). xEdit
 /// `wbDefinitionsTES5.pas`: a `u8` Bench Type, then an `s8` Uses Skill holding an actor-value index
-/// (-1 none). Fallout 4 and Starfield author other layouts and are not read by this.
+/// (-1 none). Fallout 4's `wbDefinitionsFO4.pas` authors the Bench Type and one unused byte, and the shipped data
+/// carries the Bench Type alone, so a one-byte `WBDT` reads with no skill. Starfield's layout is not read by this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WorkbenchData {
     /// Which crafting menu the furniture opens: [`Self::NO_BENCH`], [`Self::CREATE_OBJECT`],
     /// [`Self::SMITHING_WEAPON`], [`Self::SMITHING_ARMOR`], or the enchanting (3, 4) and alchemy (5, 6)
     /// menus.
     pub bench_type: u8,
-    /// The skill the bench uses, as an actor-value index; -1 for none.
+    /// The skill the bench uses, as an actor-value index; -1 for none (Fallout 4 authors none).
     pub uses_skill: i8,
 }
 
@@ -366,6 +367,11 @@ impl WorkbenchData {
     pub const CREATE_OBJECT: u8 = 1;
     pub const SMITHING_WEAPON: u8 = 2;
     pub const SMITHING_ARMOR: u8 = 7;
+    /// Alchemy: a Skyrim alchemy lab, and the bench type of Fallout 4's chemistry and cooking stations.
+    pub const ALCHEMY: u8 = 5;
+    /// Fallout 4's Power Armor and Robot Mod stations.
+    pub const POWER_ARMOR: u8 = 8;
+    pub const ROBOT_MOD: u8 = 9;
 
     /// The editor id of the skill the bench uses, if it names one of the 18.
     pub fn skill_name(self) -> Option<&'static str> {
@@ -383,9 +389,9 @@ impl Default for WorkbenchData {
 
 /// A Skyrim `FURN`'s workbench data, the default when it authors none.
 pub fn parse_workbench(subs: &[SubRecord]) -> WorkbenchData {
-    subs.iter()
-        .find(|sub| &sub.sub_type == b"WBDT" && sub.data.len() >= 2)
-        .map_or_else(WorkbenchData::default, |sub| WorkbenchData { bench_type: sub.data[0], uses_skill: sub.data[1] as i8 })
+    subs.iter().find(|sub| &sub.sub_type == b"WBDT" && !sub.data.is_empty()).map_or_else(WorkbenchData::default, |sub| {
+        WorkbenchData { bench_type: sub.data[0], uses_skill: sub.data.get(1).map_or(-1, |&skill| skill as i8) }
+    })
 }
 
 // ── #809 / FNV-D2-NEW-02 — supporting record stubs ─────────────────
@@ -409,17 +415,19 @@ pub struct CobjRecord {
     /// `BNAM` — workbench filter form ID (which workbench category
     /// the recipe shows up under).
     pub workbench_form: u32,
-    /// Skyrim `CNTO` — the ingredients: `(item form, count)` in authored order. Empty on the games
-    /// whose `COBJ` carries components another way (Fallout 4's `FVPA`).
+    /// The ingredients: `(form, count)` in authored order. Skyrim's `CNTO` names items; Fallout 4's `FVPA` names
+    /// items or `CMPO` components, which the translator resolves to their scrap items (xEdit `wbDefinitionsFO4.pas`,
+    /// `RegisterRecordDef(COBJ …)`).
     pub components: Vec<(u32, u32)>,
-    /// Skyrim `NAM1` — how many of the created item one craft yields (1 when absent).
+    /// How many of the created item one craft yields (1 when absent): Skyrim's `NAM1`, Fallout 4's `INTV`.
     pub created_count: u32,
     /// Skyrim `CTDA` — the conditions the player must meet to craft it (perk gates such as
     /// `HasPerk`). Empty = always craftable at its bench.
     pub conditions: ConditionList,
 }
 
-/// COBJ `NAM1` "Created Object Count" is a u16 (xEdit `wbDefinitionsTES5.pas`).
+/// COBJ `NAM1` "Created Object Count" is a u16 (xEdit `wbDefinitionsTES5.pas`); Fallout 4's `INTV` opens with the
+/// same u16, then a u16 Priority (`wbDefinitionsFO4.pas`).
 const COBJ_NAM1_LEN: usize = 2;
 
 pub fn parse_cobj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>) -> CobjRecord {
@@ -454,8 +462,19 @@ pub fn parse_cobj(form_id: u32, subs: &[SubRecord], remap: &Option<FormIdRemap>)
                     out.components.push((item, count));
                 }
             }
+            // Fallout 4 `FVPA`: an array of `{component form, count u32}`; a row with a short tail is not read.
+            b"FVPA" => {
+                for row in sub.data.as_chunks::<{ InventoryEntry::WIRE_SIZE }>().0 {
+                    let mut r = SubReader::new(row);
+                    let component = remap_fid(r.u32_or_default(), remap);
+                    let count = r.u32_or_default();
+                    if component != 0 {
+                        out.components.push((component, count));
+                    }
+                }
+            }
             b"CTDA" | b"CIS1" | b"CIS2" => push_ctda(sub, remap, &mut out.conditions),
-            b"NAM1" if sub.data.len() >= COBJ_NAM1_LEN => {
+            b"NAM1" | b"INTV" if sub.data.len() >= COBJ_NAM1_LEN => {
                 out.created_count = u32::from(SubReader::new(&sub.data).u16_or_default()).max(1);
             }
             _ => {}
@@ -614,6 +633,30 @@ mod tests {
         assert_eq!(cobj.created_count, 1, "no NAM1 yields one");
     }
 
+    /// Fallout 4 `COBJ` (`co_food_VegetableStarch`'s shape): components in one `FVPA` array of `{form, count}` rows,
+    /// the yield in `INTV`'s first u16, and the same `CNAM` / `BNAM`. A trailing partial row is not read.
+    #[test]
+    fn parse_cobj_reads_the_fallout_4_component_array_and_yield() {
+        let rows = |rows: &[(u32, u32)]| rows.iter().flat_map(|&(item, count)| [item.to_le_bytes(), count.to_le_bytes()]).flatten().collect::<Vec<u8>>();
+        let mut fvpa = rows(&[(0x9DCC4, 3), (0x330F8, 3), (0x366C0, 1)]);
+        fvpa.extend_from_slice(&[1, 2, 3]);
+        let subs = vec![
+            sub(b"EDID", b"co_food_VegetableStarch\0"),
+            sub(b"FVPA", fvpa),
+            sub(b"CNAM", 0x657FEu32.to_le_bytes()),
+            sub(b"BNAM", 0x102152u32.to_le_bytes()),
+            sub(b"INTV", [2u8, 0, 7, 0]),
+        ];
+        let cobj = parse_cobj(0x1, &subs, &None);
+        assert_eq!(cobj.components, vec![(0x9DCC4, 3), (0x330F8, 3), (0x366C0, 1)]);
+        assert_eq!((cobj.created_form, cobj.workbench_form, cobj.created_count), (0x657FE, 0x102152, 2));
+        assert_eq!(parse_cobj(0x2, &subs[..4], &None).created_count, 1, "no INTV yields one");
+        // The same decoder as Skyrim's: a NULL component is dropped and a remap applies to every row.
+        let remap = Some(FormIdRemap::regular(2, vec![0]));
+        let cobj = parse_cobj(0x3, &[sub(b"FVPA", rows(&[(0x0100_0001, 4), (0, 9)]))], &remap);
+        assert_eq!(cobj.components, vec![(0x0200_0001, 4)]);
+    }
+
     /// `WBDT` is a bench type and a signed actor-value index; the index names one of the 18 skills.
     #[test]
     fn parse_workbench_reads_the_bench_type_and_the_skill() {
@@ -627,7 +670,10 @@ mod tests {
             assert_eq!(parse_workbench(&[sub(b"WBDT", [1, outside])]).skill_name(), None);
         }
         assert_eq!(parse_workbench(&[sub(b"EDID", b"Chair\0")]), WorkbenchData::default(), "no WBDT, no bench");
-        assert_eq!(parse_workbench(&[sub(b"WBDT", [1u8])]), WorkbenchData::default(), "a truncated WBDT is not read");
+        assert_eq!(parse_workbench(&[sub(b"WBDT", Vec::<u8>::new())]), WorkbenchData::default(), "an empty WBDT is not read");
+        // Fallout 4 authors the Bench Type alone: the cooking stove's `05` is Alchemy, and no skill is named.
+        let stove = parse_workbench(&[sub(b"WBDT", [WorkbenchData::ALCHEMY])]);
+        assert_eq!((stove.bench_type, stove.uses_skill, stove.skill_name()), (WorkbenchData::ALCHEMY, -1, None));
     }
 
     #[test]

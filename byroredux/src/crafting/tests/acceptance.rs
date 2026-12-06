@@ -66,6 +66,57 @@ fn skyrim_and_new_vegas_exchanges_trace_the_same_operations() {
     assert_eq!(new_vegas, skyrim);
 }
 
+/// `CMPO` component forms of the Fallout 4 fixture, each held as a loose scrap item.
+const C_STEEL: u32 = 0x6A00;
+const C_RUBBER: u32 = 0x6A01;
+
+/// A Fallout 4 cooking stove (`WBDT` Alchemy, no skill) whose one `COBJ` exchanges what the Skyrim forge fixture's
+/// does, with a component row (`CMPO` → its scrap item) and an item row (as `co_food_VegetableStarch` has),
+/// and `yield_count` as its `INTV` yield.
+fn fo4_exchange(yield_count: u32) -> (World, EntityId, Station) {
+    let mut index = EsmIndex { game: GameKind::Fallout4, ..Default::default() };
+    index.recipes.insert(
+        RECIPE,
+        CobjRecord {
+            form_id: RECIPE,
+            created_form: IRON_DAGGER,
+            workbench_form: COOK_KW,
+            components: vec![(C_STEEL, 1), (LEATHER, 1)],
+            created_count: yield_count,
+            ..Default::default()
+        },
+    );
+    index.component_scrap_items.extend([(C_STEEL, IRON_INGOT), (C_RUBBER, LEATHER)]);
+    index.record_types.insert(IRON_DAGGER, *b"ALCH");
+    furniture(&mut index, COOKPOT, COOK_KW, WorkbenchData::ALCHEMY, SKILL_NONE);
+    let (mut world, player) = crafting_world(&index);
+    let stove = place(&mut world, COOKPOT);
+    give(&mut world, player, IRON_INGOT, 2);
+    give(&mut world, player, LEATHER, 2);
+    (world, player, Station::at(stove))
+}
+
+/// A Fallout 4 `COBJ` takes the same handlers as the Skyrim and New Vegas exchanges: preview and commit pass the
+/// same stages holding the same items at each, the component paid in its scrap item (CRFT-DATA-005,
+/// CRFT-TXN-005).
+#[test]
+fn a_fallout_4_exchange_traces_the_same_operations() {
+    let (world, player, forge) = stocked(2);
+    let skyrim = trace(&world, player, Station::at(forge));
+    let (world, player, station) = fo4_exchange(1);
+    assert_eq!(trace(&world, player, station), skyrim);
+}
+
+/// The authored count is what a craft creates, and a component row spends its scrap item and nothing else.
+#[test]
+fn a_fallout_4_craft_creates_the_authored_count() {
+    let (world, player, station) = fo4_exchange(3);
+    let (planned, ticket) = preview(&world, RECIPE, station).unwrap();
+    assert_eq!(planned.outputs, vec![(IRON_DAGGER, 3)]);
+    assert!(matches!(confirm(&world, ticket).unwrap(), Confirmation::Done(_)));
+    assert_eq!(totals(&world, player), [1, 1, 3]);
+}
+
 /// `(Smithing XP awards queued, CRFT story events raised, New Vegas's Items Crafted)`.
 fn rewards(world: &World, player: EntityId) -> (usize, usize, i32) {
     let experience = world.try_resource::<PendingSkillAdvances>().map_or(0, |pending| pending.0.len());
