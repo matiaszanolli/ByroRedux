@@ -1,8 +1,8 @@
 # Reference-Quality Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 62. The change history is in
+**Status**: ACTIVE (2026-12-06). Revision 63. The change history is in
 §12. Every decision in §10 is decided and every Phase 0 verify item is
-closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62).
+closed or filed as an issue (V16 filed in rev 60; V14 closed in rev 61; V15 closed in rev 62, its byte-cap gap decided in rev 63 as Q12).
 
 **Tracking**: #6595 (parent). Phases: #6596 (0), #6601 (1a), #6598 (1b), #6602 (2), #6603 (3), #6604 (4), #7787 (4b), #6599 (5).
 Phase 3 children: #6721
@@ -1059,9 +1059,19 @@ reach.
   map and derivation version, shared by every material that references the
   source, registered as an ordinary texture in the registry, and cost no
   per-frame GPU work. On the A20 ring the derived maps' resident bytes MUST
-  NOT exceed the size of the normal maps they derive from (Q11), and A13 MUST stay within its ceilings. Pinned by a
+  NOT exceed the size of the normal maps they derive from (Q11), and A13 MUST stay within its ceilings. Each derived map MUST be a BC4 texture
+  of the source's dimensions and mip count, built with the engine's own BC4
+  encoder (`terrain-height`'s `bc4`, which `byroredux` already depends on) and
+  queued through the registry's DDS path under a key of its own, never
+  as a streaming floor (Q12). A BC4 block is 8 bytes against a BC3 block's 16,
+  so the pair equals the source's bytes at every level and the cap holds by
+  construction. The derivation MUST reproduce its two values within 0.01 of
+  the exact result on the A20 bike mask (V15's emulation of the encoder's
+  rule measured 0.0076 at most and 0.0018 RMS; the Rust encoder is
+  re-measured by the test). Pinned by a
   test that two materials sharing a normal map receive the same two derived
-  texture handles.
+  texture handles, by a test of the byte equality on a 4 × 4, a 64 × 64 and a
+  non-square chain, and by the round-trip error test.
 
 ### 5.5 Multi-bounce diffuse GI (`RLT-GI`)
 
@@ -1545,7 +1555,7 @@ checked in.
 | V12 | The BGSM smoothness-to-roughness conversion (RLT-IBL-008 F3) | Not verifiable from the cited source; filed in rev 8 as #6606 (Phase 4) |
 | V13 | Whether the reference renderer's rough conductor and dielectric BSDFs model multiple scattering (RLT-REF-008) | Closed in rev 8: none does; engine runs `DBG_DISABLE_MULTISCATTER` (RLT-REF-008) |
 | V14 | Per title, how many `legacy_no_signal` materials carry a specular mask, the mask's histogram, and the split by texture path into clothing, skin, hair, weapons, architecture and vehicles (RLT-IBL-012, RLT-IBL-014) | Closed in rev 61 (#7784, [census](../audits/MLIGHT_v14_mask_census_2026-12-06.tsv)): FNV 31,464 of 42,316 classified shapes are in `legacy_no_signal`, 23,012 of them (73 %) with a varying normal alpha, 965 flat below 255 (a constant mask, no change) and none flat at 255; FO3 22,440 of 29,030, 16,195 (72 %) varying, none flat at 255; 3,844 FNV and 3,768 FO3 shapes have a normal with no alpha channel and are untouched. Of the varying FNV masks 1,798 (8 %) have a mean of 0.65 or more (1,532 of them in the `other` path category, not yet looked at by path) and 12,848 have a mean below 0.15. The `clothing` category is 1,136 shapes, 974 of them below 0.15; `weapons` 1,057 and `vehicles` 766. The `skin` and `hair` categories are empty on FO3 and FNV, since a keyword arm resolves them first. Oblivion: 17,814 of 17,869 shapes have no normal map, so the route has no mask there. Skyrim SE: 52,516 shapes, 27,792 varying and 5,736 flat at 255, which would read as mask 1 over the whole surface |
-| V15 | Whether the texture registry can hold a texture derived at run time from another texture's decoded alpha under M39 streaming and the memory-residency caps (RLT-IBL-015) | Closed in rev 62 (#7785): yes as an ordinary texture, with three gaps. **Holds:** a slot is keyed by string (`path_map`), reference-counted and released by `drop_textures`; the cell unload sweep (`collect_victim_gpu_handles`) already drops every role of `MaterialTextureHandles`, `roughness` and `metalness` included, so derived handles placed in those roles go with the cell. A whole texture's bytes are in `texture_image_bytes` and in the budget's whole-texture sum, and are never evicted. **Shares:** only through the DDS queue. `register_rgba_keyed` gives every holder a slot of its own while its key is held (it serves textures that are written to), so RLT-IBL-015's one-handle-per-source cannot ride on it; `enqueue_dds_from_generation` under a derived key returns the held handle with the count raised (`claim_key_slot`), batches the upload with the cell's flush (`register_rgba` uploads synchronously, #881), and `parse_dds` already reads a DX10 `R8_UNORM` header, so the derived map can be built as an in-memory DDS. Queued with `UNSTABLE_SOURCE_GENERATION` it is never installed as a streaming floor (`upload.rs`), so no promotion looks for it in an archive. **Gaps:** (1) the engine has no alpha decoder: `format_has_alpha` reads the header, and only the census example decodes BC2, BC3 and BGRA32 at mip 0, so Phase 4b moves that decoder into the renderer's `dds` module for the example and the derivation to share. (2) Under streaming the resolve path hands the registry the normal map's floor (`extract_for_resolve(path, floors)`, level edge at most 256 px), not the file, and a later promotion does not refresh a derived map; derive from the floor or from the whole file, one rule for both. (3) **RLT-IBL-015's byte cap is not met by two maps at the source's edge.** `applyMaterialPbrMaps` replaces the scalar with the map's red channel, so roughness and metalness need a map each. Two `R8_UNORM` maps with mips cost 2 bytes per texel against BC3's 1: 2.0× the source at any edge (174,763 B against 87,381 B at the 256 px floor); the existing `register_rgba_linear` path is RGBA8 with one mip, 8 bytes per texel, 6× the source. Half the edge is 0.5× (43,691 B at the 256 px floor); BC4 maps would equal the source but the engine has no BC4 encoder; one map plus a scale in the shader would equal it too but is a shader change (Phase 4b is declared "no shader changes"). Which of these, or a restated cap, is the owner's choice; it is recorded as a decision before the change declaration |
+| V15 | Whether the texture registry can hold a texture derived at run time from another texture's decoded alpha under M39 streaming and the memory-residency caps (RLT-IBL-015) | Closed in rev 62 (#7785): yes as an ordinary texture, with three gaps. **Holds:** a slot is keyed by string (`path_map`), reference-counted and released by `drop_textures`; the cell unload sweep (`collect_victim_gpu_handles`) already drops every role of `MaterialTextureHandles`, `roughness` and `metalness` included, so derived handles placed in those roles go with the cell. A whole texture's bytes are in `texture_image_bytes` and in the budget's whole-texture sum, and are never evicted. **Shares:** only through the DDS queue. `register_rgba_keyed` gives every holder a slot of its own while its key is held (it serves textures that are written to), so RLT-IBL-015's one-handle-per-source cannot ride on it; `enqueue_dds_from_generation` under a derived key returns the held handle with the count raised (`claim_key_slot`), batches the upload with the cell's flush (`register_rgba` uploads synchronously, #881), and `parse_dds` already reads a DX10 `R8_UNORM` header, so the derived map can be built as an in-memory DDS. Queued with `UNSTABLE_SOURCE_GENERATION` it is never installed as a streaming floor (`upload.rs`), so no promotion looks for it in an archive. **Gaps:** (1) *Corrected in rev 63:* the engine does have a CPU alpha decoder, `menuxml::tex::Rgba8::decode_dds` (DXT1, DXT3, DXT5, BC4, BC5, 8-bit and 32-bit uncompressed, mip 0), which `byroredux` already depends on; the renderer's `format_has_alpha` is only a header test. The census example's own decoder can be retired in its favour. (2) Under streaming the resolve path hands the registry the normal map's floor (`extract_for_resolve(path, floors)`), but only a multi-chunk BA2 DX10 record is read as a tail: a BSA, which Fallout 3 and Fallout: New Vegas use, reads whole (`extract_texture_floor_or_warn`), so the derivation sees mip 0 there. A later promotion does not refresh a derived map, which is moot for a whole file. (3) **RLT-IBL-015's byte cap is not met by two maps at the source's edge.** `applyMaterialPbrMaps` replaces the scalar with the map's red channel, so roughness and metalness need a map each. Two `R8_UNORM` maps with mips cost 2 bytes per texel against BC3's 1: 2.0× the source at any edge (174,763 B against 87,381 B at the 256 px floor); the existing `register_rgba_linear` path is RGBA8 with one mip, 8 bytes per texel, 6× the source. Half the edge is 0.5× (43,691 B at the 256 px floor); BC4 maps would equal the source but the engine has no BC4 encoder; one map plus a scale in the shader would equal it too but is a shader change (Phase 4b is declared "no shader changes"). The owner chose BC4 on 2026-12-06 (Q12) |
 | V16 | How the original Fallout 3 and Fallout: New Vegas shaders use the normal-map alpha (§6 row 13) | Filed in rev 60 as #7786; no cited source read yet, so §6 row 13 states only what the NIF authors |
 
 **Phase 1a — Apparatus for L4 and the global checks, proven.** Depends
@@ -1623,7 +1633,7 @@ authored-cubemap materials out of the traced sky occlusion, and `4adcb79b4`
 made helper lanes skip that ray (no pixel changes).
 
 **Phase 4b — Legacy specular-mask materials (rev 58; Q11 decided).**
-Entry: V14 closed (rev 61); V15 closed (rev 62) and V16 filed; the owner's choice on RLT-IBL-015's byte cap (V15, gap 3) recorded as a decision; A20's anchor captured (RLT-CNT-001,
+Entry: V14 closed (rev 61); V15 closed (rev 62) and V16 filed; the byte cap decided (Q12, rev 63); A20's anchor captured (RLT-CNT-001,
 step 4 of the phase entry); the phase's change declaration committed before
 the code (RLT-CNT-002), with the three bikes as the declared change and the
 control regions as declared unchanged within the floor. Then RLT-IBL-013's
@@ -1886,6 +1896,27 @@ Each needs the project owner. The recommendation is the first option.
     sets roughness (0.85 → 0.45) and metalness (0 → 0.30) per texel for
     route `legacy_no_signal`, Fallout 3 and Fallout: New Vegas first; the
     constants are frozen after A20's captures.
+12. **Q12 — The format of a derived specular-mask map (RLT-IBL-015).**
+    Found in V15 (rev 62): roughness and metalness each need a map, and two
+    `R8_UNORM` maps cost twice a BC3 normal map's bytes. Recommended:
+    BC4 maps, built with the engine's own encoder (`terrain-height`'s `bc4`,
+    workspace MIT, no new dependency); the pair equals the source's bytes, and
+    no shader changes. Consequence: a block holds eight levels between its own
+    minimum and maximum, so a derived value is within a few thousandths of
+    exact on the bike mask (0.0076 at most, emulated); a harder surface needs
+    the encoder to refine its endpoints, which is Phase 4b work if A20 shows
+    banding. Alternative B: half the edge in `R8_UNORM`; consequence: half
+    the bytes, a coarser mask, no encoder, and the mask's detail is
+    lost on a texture whose authored size was chosen for it. Alternative C: one map and a scale
+    in the shader; consequence: the same bytes as the recommendation, and a
+    shader change in a phase declared without one. Alternative D: restate the
+    cap against the maps' actual need; consequence: two maps at twice the
+    source, a real cost on a route that is 78 % of the sampled ring's
+    instances.
+    **Decided** (2026-12-06): BC4 maps. The owner's words: "BC4 maps: exactly
+    1.0×. Let's either find a license-compatible or build our own if worth
+    it." Found: the engine's own encoder and decoder (V15), so neither is
+    needed.
 
 ---
 
@@ -1984,3 +2015,4 @@ Each needs the project owner. The recommendation is the first option.
 | 60 | 2026-12-06 | Phase 4b issues filed: #7787 (the phase), #7784 (V14 census), #7785 (V15 registry), #7786 (V16 original shader use); the Tracking line names #7787. No requirement changes | — |
 | 61 | 2026-12-06 | V14 closed (#7784): the [census](../audits/MLIGHT_v14_mask_census_2026-12-06.tsv) for FNV, FO3, Oblivion and Skyrim SE, from `env_mask_census` extended with `--textures` (a normal map's alpha decoded at mip 0, bucketed by mean). Scope paragraph of §7.1 states why Oblivion and Skyrim SE stay out. No requirement changes; the 1,532 high-mean shapes in `other` are a Phase 4b entry check | claude: revise |
 | 62 | 2026-12-06 | V15 closed (#7785) from the registry, streaming and unload code: a derived map holds as an ordinary texture and shares through the DDS queue, with the engine's missing alpha decoder and the streaming-floor source named as Phase 4b work. Finding: two derived maps at the source's edge cost 2× the source's bytes, so RLT-IBL-015's cap needs the owner's choice before the change declaration. No requirement changes yet | claude: revise |
+| 63 | 2026-12-06 | Owner decision (2026-12-06): derived specular-mask maps are BC4, built with the engine's own encoder (Q12, decided). V15 corrected: the engine has a CPU alpha decoder (`menuxml::tex`), and a BSA floor reads whole, so FO3 and FNV see mip 0. RLT-IBL-015 now names the format, the encoder, the key, the byte equality and a 0.01 error bound, each with its test. Not yet approved as a revision. No code, shader, threshold or frozen floor changes | claude: revise |
