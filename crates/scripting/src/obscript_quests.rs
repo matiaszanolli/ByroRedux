@@ -469,6 +469,8 @@ pub struct ObScriptCommandHost<'a> {
     pub item: Option<ItemScriptContext>,
     /// Set by a command that ends the script (`RemoveMe`), read once by the VM.
     ends: std::cell::Cell<bool>,
+    /// The statements the crafting transaction performed in place of this run (#7657).
+    taken: Option<Arc<[usize]>>,
 }
 
 /// What an item's script knows about where it is (see [`ObScriptCommandHost::item`]).
@@ -494,7 +496,7 @@ impl<'a> ObScriptCommandHost<'a> {
     }
 
     pub fn new(world: &'a World, owner: u32, reference: Option<byroredux_core::ecs::storage::EntityId>, elapsed: f32, script: &'a ScriptRecord) -> Self {
-        Self { world, owner, reference, elapsed, script, action_ref: None, declined: std::cell::Cell::new(0), item: None, ends: std::cell::Cell::new(false) }
+        Self { world, owner, reference, elapsed, script, action_ref: None, declined: std::cell::Cell::new(0), item: None, ends: std::cell::Cell::new(false), taken: None }
     }
 }
 
@@ -510,6 +512,31 @@ impl<'a> ObScriptHost for ObScriptCommandHost<'a> {
 
     fn ends_script(&mut self) -> bool {
         self.ends.replace(false)
+    }
+
+    // A recognized schematic branch at a workbench reference: the crafting transaction makes the
+    // exchange as the commit arm is entered, and the arm's own item statements are skipped.
+    fn enters_arm(&mut self, offset: usize) -> bool {
+        use crate::obscript_schematics::takeover::{take_over, Takeover};
+        let Some(bench) = self.reference else { return true };
+        match take_over(self.world, bench, self.script.form_id, offset) {
+            Takeover::Untouched => true,
+            Takeover::Made { button, mutations } => {
+                self.taken = Some(mutations);
+                if let Some(mut log) = self.world.try_resource_mut::<ObScriptEffectLog>() {
+                    log.push(format!("{:08X}", self.owner), format!("schematic branch {button}: made by the crafting transaction"));
+                }
+                true
+            }
+            Takeover::Refused { button, reason } => {
+                log::info!("schematic branch {button} of script {:08X} refused: {reason}", self.script.form_id);
+                false
+            }
+        }
+    }
+
+    fn skips_statement(&mut self, offset: usize) -> bool {
+        self.taken.as_ref().is_some_and(|taken| taken.contains(&offset))
     }
 
     fn text_argument(&mut self, cmd: u16, text: &str, _rest: &[ObScriptValue]) -> Option<ObScriptValue> {

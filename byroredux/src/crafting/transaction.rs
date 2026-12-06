@@ -31,10 +31,17 @@ use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The player's reference FormID, which the script ledger keys by.
+const PLAYER_REFERENCE: u32 = 0x14;
+
 /// What one craft would do, built without touching the world.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Plan {
     pub(crate) recipe: u32,
+    /// See [`Recipe::branch`]: non-zero for a Fallout 3 schematic.
+    pub(crate) branch: i32,
+    /// The condition the outputs arrive in, as a fraction, where the recipe computes one.
+    pub(crate) health: Option<f32>,
     pub(crate) station: Station,
     pub(crate) player: EntityId,
     /// The materials spent: demand aggregated per item, ascending by form.
@@ -151,14 +158,18 @@ fn bench_in_use(world: &World, bench: EntityId) -> Result<(), String> {
 /// Build the plan for `recipe_form` at `station` (CRFT-TXN-004). Reads only. The checks run in the order the
 /// player meets them: the station, visibility (conditions), then what only blocks (skill, materials, room).
 pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>) -> Result<Plan, String> {
-    let station = station.into();
+    plan_branch(world, recipe_form, 0, station.into())
+}
+
+/// [`plan`] for the recipe `(form id, branch)`.
+fn plan_branch(world: &World, recipe_form: u32, branch: i32, station: Station) -> Result<Plan, String> {
     if !crate::systems::player_can_act(world) {
         return Err("you cannot craft now".to_owned());
     }
     let player = PlayerEntity::get(world).ok_or("no player")?;
     let (recipe, selectors, workbench, enchanted, notes, skill_names) = {
         let book = world.try_resource::<CraftingBook>().ok_or("no recipes are loaded")?;
-        let recipe = book.recipe(recipe_form).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
+        let recipe = book.branch(recipe_form, branch).cloned().ok_or_else(|| format!("no recipe {recipe_form:08X}"))?;
         let selectors = book.selectors(world, station);
         let workbench = book.workbench(world, station);
         let enchanted = book.enchanted_items.contains(&recipe.output);
@@ -170,6 +181,7 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         return Err("this bench does not make that".to_owned());
     }
     count_evaluations(world, 1);
+    let recipe = super::schematics::unlocked(world, &recipe).ok_or("you do not have the schematic")?.into_owned();
     let offered = byroredux_scripting::tempering::with_item_enchanted(world, improving && enchanted, || {
         offer(world, player, &recipe.conditions)
     });
@@ -180,10 +192,12 @@ pub(crate) fn plan(world: &World, recipe_form: u32, station: impl Into<Station>)
         }
         Offer::Unknown(reason) => return Err(reason),
     }
-    let Effects { spend, outputs, improve } = executable(world, player, &recipe, improving, enchanted, &notes, &skill_names)?;
+    let Effects { spend, outputs, improve, health } = executable(world, player, &recipe, improving, enchanted, &notes, &skill_names)?;
     let label = recipe.name.clone().unwrap_or_else(|| item_name(world, recipe.output));
     Ok(Plan {
         recipe: recipe_form,
+        branch,
+        health,
         station,
         player,
         spend,
@@ -205,6 +219,7 @@ pub(super) struct Effects {
     /// The yield aggregated per item, ascending by form; empty for an improvement.
     outputs: Vec<(u32, u32)>,
     pub(super) improve: Option<ImprovePlan>,
+    health: Option<f32>,
 }
 
 /// Whether a visible, readable recipe can run for `player` now, and what it would move (CRFT-TXN-004). `Err` is
@@ -226,6 +241,7 @@ pub(super) fn executable(
         return Err("no note list".to_owned());
     }
     skill_met(world, player, recipe.gate, skill_names)?;
+    let health = super::schematics::health(world, player, recipe)?;
     // Repeated rows of one item are one demand; a zero or an overflowing quantity is a malformed recipe.
     let mut demand: BTreeMap<u32, u32> = BTreeMap::new();
     for &(item, need) in &recipe.ingredients {
@@ -244,7 +260,7 @@ pub(super) fn executable(
             return Err("no item instance pool".to_owned());
         }
         let improve = improve_plan(world, player, recipe.output, enchanted).ok_or("nothing to improve at your Smithing level")?;
-        return Ok(Effects { spend, outputs: Vec::new(), improve: Some(improve) });
+        return Ok(Effects { spend, outputs: Vec::new(), improve: Some(improve), health });
     }
     // Every output joins the player's count: each must be a real quantity and must fit.
     let mut gain: BTreeMap<u32, u32> = BTreeMap::new();
@@ -261,7 +277,7 @@ pub(super) fn executable(
     if gain.iter().any(|(&item, &count)| held(world, player, item).checked_add(count).is_none()) {
         return Err("you cannot carry that many".to_owned());
     }
-    Ok(Effects { spend, outputs: gain.into_iter().collect(), improve: None })
+    Ok(Effects { spend, outputs: gain.into_iter().collect(), improve: None, health })
 }
 
 /// Plan `recipe_form` at `station`, store it as the session's pending preview and return it with its ticket.
@@ -324,6 +340,16 @@ pub(crate) fn craft(world: &World, recipe_form: u32, station: impl Into<Station>
         Confirmation::Done(line) => Ok(line),
         Confirmation::Changed(..) => Err("the crafting changed; try again".to_owned()),
     }
+}
+
+/// The script door (CRFT-DATA-007): the workbench script entered `button`'s commit. The script reads
+/// its button once, so there is no ticket to replay; the plan is built and applied in one step,
+/// against the bench as it stands (CRFT-GATE-004). `station` names the script as its category.
+pub(super) fn craft_branch(world: &World, station: Station, button: i32) -> Result<String, String> {
+    let script = station.category.ok_or("the workbench names no script")?;
+    let plan = plan_branch(world, script, button, station)?;
+    bench_in_use(world, station.bench)?;
+    apply(world, &plan, &Hooks::default())
 }
 
 /// What a failed apply must put back besides the inventory.
@@ -468,6 +494,23 @@ fn credit(world: &World, plan: &Plan, xp: f32) {
     }
 }
 
+/// An output below full health: its own row carrying that condition. Returns the instance, which a
+/// rollback releases.
+fn add_worn(world: &World, player: EntityId, item: u32, health: f32) -> Option<ItemInstanceId> {
+    let mut stack = ItemStack { base_form_id: item, count: 1, instance: None };
+    crate::inventory::apply_fallout_condition(world, &mut stack, health);
+    let id = stack.instance?;
+    let added = world
+        .query_mut::<Inventory>()
+        .and_then(|mut inventories| inventories.get_mut(player).map(|inventory| inventory.push(stack)));
+    if added.is_none()
+        && let Some(mut pool) = world.try_resource_mut::<ItemInstancePool>()
+    {
+        pool.release(id);
+    }
+    added.map(|_| id)
+}
+
 /// The apply: stage the fallible half, check the stock again, take the materials, then publish the
 /// effects (the equipped weapon, the reward, the event, the line).
 fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
@@ -477,6 +520,17 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
     // 1. The fallible half.
     let staged = match plan.improve {
         Some(target) => stage_improvement(world, plan, target, hooks.fail_output)?,
+        // A schematic's one output below full health.
+        None if plan.health.is_some_and(|health| health < 1.0) => {
+            let added = match plan.outputs.as_slice() {
+                &[(item, 1)] if !hooks.fail_output => plan.health.and_then(|health| add_worn(world, player, item, health)),
+                _ => None,
+            };
+            let Some(id) = added else {
+                return Err("the crafted item could not be added".to_owned());
+            };
+            Staged { pool: PoolUndo::Allocated(id), in_place: false, split_left: None }
+        }
         None => {
             // Every output joins the inventory, or none does.
             let added = !hooks.fail_output
@@ -512,6 +566,17 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
         }
     }
     publish_transfers(world, plan, removals);
+    if let Some(health) = plan.health {
+        // What `AddItemHealthPercent` records, and `GetWeaponHealthPerc` reads.
+        for &(item, _) in &plan.outputs {
+            byroredux_scripting::obscript_ledger::record_item_health(world, PLAYER_REFERENCE, item, health);
+        }
+    }
+    // A schematic's script reports the craft itself and pays what it earns (corpus §6: no event is
+    // authored, and the stat and achievement are the script's).
+    if plan.branch != 0 {
+        return Ok(format!("Crafted {}", plan.label));
+    }
     let name = item_name(world, plan.item);
     if let Some(target) = plan.improve {
         if let Some(left) = staged.split_left {

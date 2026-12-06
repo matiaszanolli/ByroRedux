@@ -4,12 +4,17 @@
 //! Fallout 3 has no recipe record: `SchematicsWorkbenchScript`'s `GameMode` block reads
 //! `GetButtonPressed` and holds one branch per weapon. This reads each branch's **mutation** (what it
 //! gates on, what it removes, what it adds) so the crafting transaction can own it
-//! (CRFT-DATA-007). It runs nothing; the VM stays the authority for the rest of the script.
+//! (CRFT-DATA-007). The reader runs nothing; the VM stays the authority for the rest of the
+//! script, and [`takeover`] is where it hands the mutation over.
 //!
 //! **Decline on anything unmodeled.** A branch is recognized only when every statement of it is one
 //! this module accounts for. A declined branch keeps its ObScript route.
 
 use byroredux_plugin::esm::records::{ScriptRecord, ScriptRef};
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixture;
+pub mod takeover;
 
 use crate::obscript::{opcode, statement_frame};
 use crate::obscript_vm::{ObScriptProgram, BLOCK_GAME_MODE};
@@ -39,6 +44,10 @@ pub struct Schematic {
     pub ingredients: Vec<(u32, u32)>,
     pub output: u32,
     pub result: SchematicResult,
+    /// Where the commit arm's body starts in the compiled stream.
+    pub commit: usize,
+    /// The statements that remove or add items: the ones the transaction performs instead.
+    pub mutations: Vec<usize>,
 }
 
 /// How many are made, and in what condition.
@@ -68,7 +77,7 @@ pub fn recognize(script: &ScriptRecord) -> Option<Vec<Branch>> {
     if !matches!(value, Expr::Call { cmd: GET_BUTTON_PRESSED, .. }) {
         return None;
     }
-    let [Arm { condition: Some(pressed), body: pressed_body }] = &outer[..] else {
+    let [Arm { condition: Some(pressed), body: pressed_body, .. }] = &outer[..] else {
         return None;
     };
     if *pressed != op(">", Expr::Var(*button), Expr::Num(0.0)) {
@@ -101,7 +110,7 @@ fn branch(button: i32, body: &[Node], condition: Variable) -> Result<Schematic, 
     let [Node::If(gate)] = body else {
         return Err("the branch is not one note gate");
     };
-    let [Arm { condition: Some(locked), body: refusal }, Arm { condition: None, body: unlocked }] = &gate[..] else {
+    let [Arm { condition: Some(locked), body: refusal, .. }, Arm { condition: None, body: unlocked, .. }] = &gate[..] else {
         return Err("the note gate is not if / else");
     };
     let notes = conjuncts(locked)
@@ -118,7 +127,7 @@ fn branch(button: i32, body: &[Node], condition: Variable) -> Result<Schematic, 
     let [Node::If(stock)] = &unlocked[..] else {
         return Err("the unlocked arm is not one component check");
     };
-    let [Arm { condition: Some(enough), body: commit }, Arm { condition: None, body: short }] = &stock[..] else {
+    let [Arm { condition: Some(enough), body: commit, at: commit_at }, Arm { condition: None, body: short, .. }] = &stock[..] else {
         return Err("the component check is not if / else");
     };
     let required = conjuncts(enough)
@@ -131,16 +140,21 @@ fn branch(button: i32, body: &[Node], condition: Variable) -> Result<Schematic, 
     }
 
     let mut removed = Vec::new();
+    let mut mutations = Vec::new();
     let mut output = None;
     // `set condition to condition * bonus`, seen before the add that reads it.
     let mut bonus = None;
     for node in commit {
         match node {
-            Node::Call { caller: Some(PLAYER), cmd: REMOVE_ITEM, args } => match args[..] {
-                [Arg::Form(item), Arg::Num(count), ..] => removed.push((item, count as u32)),
+            Node::Call { caller: Some(PLAYER), cmd: REMOVE_ITEM, args, at } => match args[..] {
+                [Arg::Form(item), Arg::Num(count), ..] => {
+                    removed.push((item, count as u32));
+                    mutations.push(*at);
+                }
                 _ => return Err("a removal without a literal item and count"),
             },
-            Node::Call { caller: Some(PLAYER), cmd: ADD_ITEM_HEALTH_PERCENT, args } => {
+            Node::Call { caller: Some(PLAYER), cmd: ADD_ITEM_HEALTH_PERCENT, args, at } => {
+                mutations.push(*at);
                 let [Arg::Form(item), Arg::Num(count), Arg::Var(variable)] = args[..] else {
                     return Err("an add that is not one item at the computed condition");
                 };
@@ -160,6 +174,10 @@ fn branch(button: i32, body: &[Node], condition: Variable) -> Result<Schematic, 
             Node::If(arms) if is_clamp(arms, condition) => {}
             Node::If(arms) if adds_by_note(arms).is_some() => {
                 let (item, counts) = adds_by_note(arms).ok_or("an unmodeled add chain")?;
+                mutations.extend(arms.iter().flat_map(|arm| &arm.body).filter_map(|node| match node {
+                    Node::Call { at, .. } => Some(*at),
+                    _ => None,
+                }));
                 if counts.iter().any(|(note, _)| !notes.contains(note)) {
                     return Err("the add chain names a note the gate does not");
                 }
@@ -182,7 +200,7 @@ fn branch(button: i32, body: &[Node], condition: Variable) -> Result<Schematic, 
     if required != spent || spent.is_empty() {
         return Err("the removals do not match the component check");
     }
-    Ok(Schematic { button, notes, ingredients: removed, output, result })
+    Ok(Schematic { button, notes, ingredients: removed, output, result, commit: *commit_at, mutations })
 }
 
 fn has_note(expr: &Expr) -> Option<u32> {
@@ -214,7 +232,7 @@ fn requirement(expr: &Expr) -> Option<(u32, u32)> {
 }
 
 fn is_clamp(arms: &[Arm], condition: Variable) -> bool {
-    let [Arm { condition: Some(test), body }] = arms else {
+    let [Arm { condition: Some(test), body, .. }] = arms else {
         return false;
     };
     *test == op(">", Expr::Var(condition), Expr::Num(100.0))
@@ -228,7 +246,7 @@ fn adds_by_note(arms: &[Arm]) -> Option<(u32, Vec<(u32, u32)>)> {
         .iter()
         .map(|arm| {
             let note = has_note(arm.condition.as_ref()?)?;
-            let [Node::Call { caller: Some(PLAYER), cmd: ADD_ITEM_HEALTH_PERCENT, args }] = &arm.body[..] else {
+            let [Node::Call { caller: Some(PLAYER), cmd: ADD_ITEM_HEALTH_PERCENT, args, .. }] = &arm.body[..] else {
                 return None;
             };
             let [Arg::Form(added), Arg::Num(count), Arg::Num(percent)] = args[..] else {
@@ -299,7 +317,8 @@ fn op(name: &'static str, left: Expr, right: Expr) -> Expr {
 #[derive(Debug)]
 enum Node {
     Set { variable: Variable, value: Expr },
-    Call { caller: Option<u32>, cmd: u16, args: Vec<Arg> },
+    /// `at` is the statement's offset, the caller escape included.
+    Call { caller: Option<u32>, cmd: u16, args: Vec<Arg>, at: usize },
     If(Vec<Arm>),
 }
 
@@ -308,6 +327,18 @@ struct Arm {
     /// `None` for `else`.
     condition: Option<Expr>,
     body: Vec<Node>,
+    /// Where the body starts.
+    at: usize,
+}
+
+/// An `if` still being read.
+struct OpenIf {
+    /// The statement list it was found in.
+    outer: Vec<Node>,
+    arms: Vec<Arm>,
+    /// The current arm's condition and body offset.
+    condition: Option<Expr>,
+    at: usize,
 }
 
 /// The compiled stream as a tree. Every method answers `None` on a shape it does not read.
@@ -330,8 +361,7 @@ impl Reader<'_> {
 
     /// The statements from `offset` to the block's `End`.
     fn body(&self, mut offset: usize) -> Option<Vec<Node>> {
-        // The open `if`s, innermost last, each over the statement list it was found in.
-        let mut open: Vec<(Vec<Node>, Vec<Arm>, Option<Expr>)> = Vec::new();
+        let mut open: Vec<OpenIf> = Vec::new();
         let mut nodes = Vec::new();
         let bytes = &self.script.compiled;
         loop {
@@ -343,17 +373,18 @@ impl Reader<'_> {
                 opcode::END => return open.is_empty().then_some(nodes),
                 opcode::IF => {
                     let condition = self.condition(payload)?;
-                    open.push((std::mem::take(&mut nodes), Vec::new(), Some(condition)));
+                    open.push(OpenIf { outer: std::mem::take(&mut nodes), arms: Vec::new(), condition: Some(condition), at: frame.next });
                 }
                 opcode::ELSE_IF | opcode::ELSE => {
                     let next = if frame.opcode == opcode::ELSE { None } else { Some(self.condition(payload)?) };
-                    let (_, arms, condition) = open.last_mut()?;
-                    arms.push(Arm { condition: condition.take(), body: std::mem::take(&mut nodes) });
-                    *condition = next;
+                    let current = open.last_mut()?;
+                    current.arms.push(Arm { condition: current.condition.take(), body: std::mem::take(&mut nodes), at: current.at });
+                    current.condition = next;
+                    current.at = frame.next;
                 }
                 opcode::END_IF => {
-                    let (outer, mut arms, condition) = open.pop()?;
-                    arms.push(Arm { condition, body: std::mem::replace(&mut nodes, outer) });
+                    let OpenIf { outer, mut arms, condition, at } = open.pop()?;
+                    arms.push(Arm { condition, body: std::mem::replace(&mut nodes, outer), at });
                     nodes.push(Node::If(arms));
                 }
                 opcode::SET_TO => {
@@ -376,7 +407,7 @@ impl Reader<'_> {
                         REMOVE_ITEM | ADD_ITEM_HEALTH_PERCENT => self.args(payload)?,
                         _ => Vec::new(),
                     };
-                    nodes.push(Node::Call { caller, cmd, args });
+                    nodes.push(Node::Call { caller, cmd, args, at: offset });
                 }
             }
             offset = frame.next;

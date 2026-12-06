@@ -10,6 +10,9 @@ rust-version.workspace = true
 # the binary turns it on. #5802 — and lets a subsystem register its own saved
 # columns (`register_saved`) instead of the binary's registry hub spelling them.
 save = ["serde", "byroredux-core/save", "dep:byroredux-save", "byroredux-plugin/save"]
+# #7657 — the synthetic schematic workbench script the binary's crafting tests
+# share with this crate's. Dev-dependency use only.
+test-support = []
 
 [dependencies]
 byroredux-core = { workspace = true }

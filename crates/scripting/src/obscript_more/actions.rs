@@ -3,7 +3,7 @@
 
 use byroredux_core::ecs::World;
 
-use super::{answer, caller, done, flag, ledger, ledger_mut, no_reader, player, store, MenuRequest, PendingMenus, PushActorRequest};
+use super::{answer, caller, done, flag, ledger, no_reader, player, store, MenuRequest, PendingMenus, PushActorRequest};
 use crate::obscript_actions::{Action, Context};
 use crate::obscript_cmd::{Command, Games};
 use crate::obscript_effects::{form_arg, live, num};
@@ -182,7 +182,7 @@ fn cmd_11bc(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], ct
     match (caller(world, ctx), form_arg(args, 0)) {
         (Some((holder, entity)), Some(item)) => {
             crate::fragment::add_items(world, entity, item, num(args, 1).max(1.0) as u32);
-            ledger_mut(world, |l| l.set_weapon_condition(holder, item, num(args, 2) * 100.0));
+            crate::obscript_ledger::record_item_health(world, holder, item, num(args, 2));
             done(format!("AddItemHealthPercent {item:08X}"))
         }
         _ => Action::Declined,
