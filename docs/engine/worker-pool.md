@@ -147,8 +147,20 @@ does there today.
 
 ## 11. Memory ceilings (WKP-RES-004)
 
-Pending (Phase 0 deliverable 5): the ceilings in [Memory Budget](memory-budget.md) that the class
-budgets sit under, named with their section anchors. The budgets restate none of their numbers.
+[Memory Budget](memory-budget.md) holds no single host-RAM ceiling. What bounds host memory is a
+per-game peak-RSS and RSS-after-load budget, which [Memory Residency — PRD](../prd/memory-residency.md)
+sets (MRS-G-001, scenario A1 for the interiors; the published numbers are in ROADMAP's Memory residency
+table), and a ledger of per-subsystem caps that its MRS-GRW-004 requires. The class byte budgets sit under
+the first and add to the second:
+
+| Ceiling | Where | What the pool does with it |
+|---|---|---|
+| Per-game peak RSS and RSS after load | MRS-G-001; ROADMAP, Memory residency | The sum of the class budgets MUST leave the rest of the process its share: Phase 1 sets each budget so that peak held bytes plus the measured RSS after load stay under the game's figure |
+| Texture prefetch store, `STAGED_BYTE_CAP` 256 MiB | [Memory Budget § Texture Prefetch Store](memory-budget.md#texture-prefetch-store-cpu-side) | Stays the store's cap on ready bytes. Memory Budget records that it does not count a read in flight, which can exceed it by up to one texture per stream thread; the pool's Background byte budget counts exactly those in-flight bytes, which closes that gap |
+| Starfield CDB build, about 105 MB per source | [Memory Budget § Starfield Component Database](memory-budget.md#starfield-component-database-cpu-side); `cdb.rs` | The kind's footprint, with a kind cap of 1 (the build gate today) |
+| Mesh registry host pools, ESM index, NIF import cache | [Memory Budget](memory-budget.md) sections of those names | Not pool jobs: they are what jobs of kinds `nif_parse` and the cell payload fill. Their caps stay theirs |
+
+The budgets restate none of these numbers.
 
 ## 12. Migration notes by row
 
