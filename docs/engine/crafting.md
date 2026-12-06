@@ -319,7 +319,8 @@ judged, and every other condition is judged as for any recipe, so a perk or a si
 keyword hides the recipe before and after it changes. A confirmation re-plans on
 the row it previewed and refuses a different copy that moved into it.
 
-Not modelled: what a modification does to the item's stats, the modifications a
+Not modelled: what a modification does to the item's stats (the combine rule of a
+MUL+ADD property is unsourced: [corpus §7](crafting-corpus.md#7-verify-register)), the modifications a
 base record starts with (`OBTE` templates), so a stock mod is not known to be
 replaced and returns nothing, and a power-armor or robot bench. The
 operation's stat is `Weapons Improved` or `Armor Improved`, raised once per
