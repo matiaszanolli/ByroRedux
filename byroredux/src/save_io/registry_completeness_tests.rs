@@ -520,7 +520,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("TerrainSeamStats", "terrain diagnostic telemetry recomputed from resident tiles"),
         ("TerrainPatchState", "TSD-4.1 terrain patch slots reassigned from the camera every frame, plus the session-only on/off and amplitude/range of `terrain.patches` (#7152)"),
         ("SyntheticHeights", "per-session seam verdicts for the opt-in synthetic static height prototype (#6817), keyed by normal-map path; the generated maps persist in the on-disk height cache and a load re-derives each verdict on first use"),
-        ("LegacyMaskVerdicts", "per-session verdicts (RLT-IBL-012, #7787) of whether a Fallout 3 / New Vegas normal map carries a specular mask, keyed by derived-map key; the derived maps live in the texture registry and a load re-derives each verdict on first use"),
+        ("LegacyMaskWorker", "the session's running derivations of specular-mask maps (RLT-IBL-012, rev 71): a channel, the keys in flight and the sources found to carry no mask; a load re-derives what its materials still want on first use"),
         ("TerrainHeightService", "session cache + worker pool for generated terrain height maps (#6195); the maps themselves persist in the on-disk cache, keyed by source-texture bytes"),
         ("SelectedRef", "debug-console selection using session-local entity identity"),
         ("StreamStateSnapshots", "actor state parked between an ordinary stream-tile eviction and that same tile's reload within one worldspace session (#3299) — not cleared by drain_streaming_state (its own unload batch re-captures every resident actor, and those rows carry persistent-root actors across a worldspace crossing, #7710); a row is consumed by the restore that claims it and a save load removes the store. A save reloads cells from authored data and the real registry saves resident actors' own components, so persisting this scratch would be a second, staler source of truth for state the save system already owns"),
@@ -702,6 +702,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         // Material: FIXED — registered (#2378 / SAVE-D1-13), no longer
         // allowlisted here.
         ("MaterialTextureDebugInfo", "cold-path material provenance used only by mat.dump; deterministically rebuilt from NIF/TXST translation at mesh spawn"),
+        ("PendingLegacyMask", "transient marker (RLT-IBL-012, rev 71) on a spawned material whose derived specular-mask pair the worker has not delivered; the entities that carry it are rebuilt by the load's own spawns, which attach a fresh one where a pair is still wanted"),
         ("MeshHandle", "GPU MeshRegistry index, explicitly named in this file's own exclusion doc, rebuilt from the mesh path every reload"),
         ("ParticleEmitter", "per-particle simulation state (positions/velocities/ages) is purely cosmetic VFX with no gameplay/script hooks; re-seeds from static rate/shape config within under a second of reload"),
         ("PatrolBehavior", "active-package-derived config rebuilt at spawn and replaced by ambient_ai_package_system; mutable companion PatrolState is registered"),
@@ -1359,7 +1360,7 @@ fn every_component_or_resource_impl_is_saved_or_explicitly_allowlisted() {
         ("FallTracker", "place_character_body, which the load's pose restore calls, resets it (#7227)"),
         ("PackageDayBlocks", "live_load::reload_with_fresh_day_blocks clears it before the cell reload, so the reload's spawns keep theirs (#7252)"),
         ("SyntheticHeights", "a content-addressed cache keyed by normal-map path: a kept verdict is the one re-deriving would give"),
-        ("LegacyMaskVerdicts", "a content-addressed cache keyed by normal-map path: a kept verdict is the one re-deriving would give"),
+        ("LegacyMaskWorker", "a result the load outlived finds no waiting material and binds nothing; the keys in flight are the session's, not the world's"),
         ("MoviePlaying", "the app rewrites it every frame; the phrase means the load itself plays no movie"),
         ("VideoStatus", "the movie player's telemetry; the phrase means the load itself plays no movie"),
         ("ConversationHold", "an NPC component: the load's cell reload respawns both actors without it"),

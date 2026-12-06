@@ -199,8 +199,9 @@ pub(crate) fn spawn_mesh_entity(
         &mut texture_sources,
     );
     // RLT-IBL-012: a Fallout 3 / New Vegas material with no signal of its own but a specular mask
-    // in its normal map's alpha gets a roughness and a metalness map derived from that mask.
-    crate::legacy_mask::bind_legacy_mask_maps(
+    // in its normal map's alpha gets a roughness and a metalness map derived from that mask, on a
+    // worker pool; `pending_mask` is the wait to register once the entity exists.
+    let pending_mask = crate::legacy_mask::bind_legacy_mask_maps(
         world,
         ctx,
         tex_provider,
@@ -212,6 +213,10 @@ pub(crate) fn spawn_mesh_entity(
 
     let entity = world.spawn();
     world.insert(entity, MeshHandle(mesh_handle));
+    if let Some(pending) = pending_mask {
+        // The worker is still deriving this source's pair; `poll_legacy_mask` binds it.
+        world.insert(entity, pending);
+    }
     attach_mesh_components(
         world,
         entity,

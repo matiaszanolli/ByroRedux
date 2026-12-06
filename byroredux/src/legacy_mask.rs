@@ -20,18 +20,26 @@
 //! (a BC4 block is 8 bytes against BC3's 16). It is queued through the registry's DDS path
 //! under a key of its own, so every material that names the same normal map shares one
 //! handle per role and nothing is generated per frame (RLT-IBL-015).
+//!
+//! The derivation (decode the alpha, filter the chain, encode two BC4 files) is the costly
+//! part, 57 ms for one large map, so it runs on a worker and never on the thread that records
+//! frames (rev 71). A material whose pair is not derived yet is spawned with the route's neutral
+//! scalars and a [`PendingLegacyMask`]; [`poll_legacy_mask`] binds the pair when the worker
+//! reports it, and a gate that captures an image waits for [`pending_derivations`] to reach zero.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Mutex;
 
 use byroredux_core::ecs::components::material::{Material, PbrMaterial};
-use byroredux_core::ecs::{Resource, World};
+use byroredux_core::ecs::{Component, EntityId, Resource, SparseSetStorage, World};
 use byroredux_menuxml::tex::Rgba8;
 use byroredux_nif::import::MaterialTextureSet;
 use byroredux_renderer::{TextureColorSpace, VulkanContext};
 use byroredux_terrain_height::{bc4, HeightField};
 
 use crate::asset_provider::{normalize_texture_path, TextureProvider};
-use crate::components::{MaterialTextureHandles, MaterialTextureSource};
+use crate::components::{MaterialTextureDebugInfo, MaterialTextureHandles, MaterialTextureSource};
 
 /// Bumps when the constants or the filtering change, so a later build never shares a map an
 /// earlier one derived (RLT-IBL-015's "derivation version").
@@ -119,22 +127,113 @@ pub(crate) fn derived_keys(normal: &str) -> [String; 2] {
     ["roughness", "metalness"].map(|role| format!("derived:legacy_mask:v{DERIVATION_VERSION}:{role}:{normal}"))
 }
 
-/// Per normal map, this session: whether it carries a mask. A texture whose alpha is flat or
-/// undecodable is decoded once, not once per mesh that names it.
-#[derive(Default)]
-pub(crate) struct LegacyMaskVerdicts {
-    masked: HashMap<String, bool>,
-    derived: usize,
-}
-impl Resource for LegacyMaskVerdicts {}
+/// Derivation threads. Two keep a first-visit burst of maps clear of the cell-stream pool and the
+/// frame's parallel stages; a material whose pair is not ready yet draws with the neutral scalars.
+const WORKER_THREADS: usize = 2;
 
-/// Spawn hook: bind the derived roughness and metalness maps for a Fallout 3 / New Vegas
-/// material in route `legacy_no_signal` whose normal map carries a mask (RLT-IBL-012).
+/// One finished derivation: the derived-map key it ran for and what it found. `maps` is `None`
+/// when the alpha is flat or undecodable, so the materials waiting on it can be released.
+pub(crate) struct Finished {
+    pub(crate) key: String,
+    pub(crate) maps: Option<DerivedMaps>,
+}
+
+/// The pool the derivations run on, the sources running now, and the sources found to carry no
+/// mask (decoded once, not once per mesh that names them).
+pub(crate) struct LegacyMaskWorker {
+    pool: rayon::ThreadPool,
+    tx: Sender<Finished>,
+    rx: Mutex<Receiver<Finished>>,
+    in_flight: HashSet<String>,
+    no_mask: HashSet<String>,
+}
+impl Resource for LegacyMaskWorker {}
+
+impl Default for LegacyMaskWorker {
+    fn default() -> Self {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(WORKER_THREADS)
+            .thread_name(|i| format!("byro-legacy-mask-{i}"))
+            .build()
+            .expect("legacy-mask pool");
+        let (tx, rx) = mpsc::channel();
+        Self { pool, tx, rx: Mutex::new(rx), in_flight: HashSet::new(), no_mask: HashSet::new() }
+    }
+}
+
+impl LegacyMaskWorker {
+    /// Derive `normal_dds`'s pair under `key` on the pool, unless that source is already running.
+    /// The body runs under `catch_unwind`: the pool has no panic handler and rayon aborts the
+    /// process on an unhandled job panic (#6233's class), so a panic reports "no mask" and the
+    /// surface keeps the neutral pair.
+    pub(crate) fn submit(&mut self, key: String, normal_dds: Vec<u8>) {
+        if !self.in_flight.insert(key.clone()) {
+            return;
+        }
+        let tx = self.tx.clone();
+        self.pool.spawn(move || {
+            let maps = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| derive_maps(&normal_dds)))
+                .unwrap_or(None);
+            // The receiver outlives the pool's jobs; a closed one means the session is over.
+            let _ = tx.send(Finished { key, maps });
+        });
+    }
+
+    /// Every result reported since the last call; each source is reported once.
+    pub(crate) fn drain(&mut self) -> Vec<Finished> {
+        let done: Vec<Finished> = self.rx.lock().unwrap_or_else(|e| e.into_inner()).try_iter().collect();
+        for finished in &done {
+            self.in_flight.remove(&finished.key);
+            if finished.maps.is_none() {
+                self.no_mask.insert(finished.key.clone());
+            }
+        }
+        done
+    }
+}
+
+/// Marks a spawned material whose derived pair the worker has not delivered yet: the keys of the
+/// pair (the first names the source) and the clamp mode its material samples with. The late bind
+/// removes it.
+#[derive(Debug, Clone)]
+pub(crate) struct PendingLegacyMask {
+    keys: [String; 2],
+    clamp: u8,
+}
+impl Component for PendingLegacyMask {
+    type Storage = SparseSetStorage<Self>;
+}
+
+/// How many sources the worker is still deriving. A gate that captures an image waits for zero,
+/// so the image does not depend on how fast the worker ran (RLT-IBL-015).
+pub(crate) fn pending_derivations(world: &World) -> usize {
+    world.try_resource::<LegacyMaskWorker>().map_or(0, |worker| worker.in_flight.len())
+}
+
+/// Both derived maps from the registry, if it holds both (a refcount bump each). A half-held pair
+/// is a map the registry dropped between the two lookups: the stray reference is given back.
+fn acquire_pair(ctx: &mut VulkanContext, keys: &[String; 2], clamp: u8) -> Option<(u32, u32)> {
+    let held = keys.each_ref().map(|key| {
+        ctx.texture_registry.acquire_by_path_with_clamp_and_color_space(key, clamp, TextureColorSpace::Linear)
+    });
+    if let [Some(roughness), Some(metalness)] = held {
+        return Some((roughness, metalness));
+    }
+    for handle in held.into_iter().flatten() {
+        ctx.texture_registry.drop_texture(&ctx.device, handle);
+    }
+    None
+}
+
+/// Spawn hook, before the entity exists: for a Fallout 3 / New Vegas material in route
+/// `legacy_no_signal` whose normal map carries a mask (RLT-IBL-012), bind the derived roughness
+/// and metalness maps now if the registry already holds them, otherwise queue the derivation on
+/// the worker and return the wait the caller attaches to the entity ([`poll_legacy_mask`] binds
+/// the pair when it lands).
 ///
 /// A no-op for every other material, which is how RLT-IBL-014 holds: only a material the
-/// translate step left with no signal of its own, no authored map in either role, and a
-/// normal map with an alpha channel is read. Oblivion, Skyrim and the BGSM titles are out
-/// of scope (V14).
+/// translate step left with no signal of its own, no authored map in either role, and a normal
+/// map with an alpha channel is read. Oblivion, Skyrim and the BGSM titles are out of scope (V14).
 pub(crate) fn bind_legacy_mask_maps(
     world: &mut World,
     ctx: &mut VulkanContext,
@@ -143,7 +242,7 @@ pub(crate) fn bind_legacy_mask_maps(
     textures: &MaterialTextureSet<Option<String>>,
     handles: &mut MaterialTextureHandles,
     sources: &mut MaterialTextureSet<MaterialTextureSource>,
-) {
+) -> Option<PendingLegacyMask> {
     if !byroredux_scripting::ScriptGame::is_fallout3_nv(world)
         || handles.textures.roughness != 0
         || handles.textures.metalness != 0
@@ -152,63 +251,102 @@ pub(crate) fn bind_legacy_mask_maps(
         || !handles.normal_has_alpha
         || crate::material_dump::material_route(material) != "legacy_no_signal"
     {
-        return;
+        return None;
     }
-    let Some(normal) = textures.normal.as_deref() else {
-        return;
-    };
+    let normal = textures.normal.as_deref()?;
     let keys = derived_keys(normal);
     let clamp = material.texture_clamp_mode;
-    let linear = TextureColorSpace::Linear;
+    if let Some((roughness, metalness)) = acquire_pair(ctx, &keys, clamp) {
+        bind_handles(handles, sources, roughness, metalness);
+        return None;
+    }
+    world.init_resource::<LegacyMaskWorker>();
+    let mut worker = world.resource_mut::<LegacyMaskWorker>();
+    if worker.no_mask.contains(&keys[0]) {
+        return None;
+    }
+    if !worker.in_flight.contains(&keys[0]) {
+        let Some(bytes) = tex_provider.extract(normal) else {
+            worker.no_mask.insert(keys[0].clone());
+            return None;
+        };
+        worker.submit(keys[0].clone(), bytes);
+    }
+    Some(PendingLegacyMask { keys, clamp })
+}
 
-    // A map already held by another material: share it (refcount bump).
-    let held = keys
-        .each_ref()
-        .map(|key| ctx.texture_registry.acquire_by_path_with_clamp_and_color_space(key, clamp, linear));
-    if let [Some(roughness), Some(metalness)] = held {
-        bind(handles, sources, roughness, metalness);
-        return;
-    }
-    // Both are queued together, so a half-held pair is only a map the registry dropped between
-    // the two acquires; give the stray reference back before deriving afresh.
-    for handle in held.into_iter().flatten() {
-        ctx.texture_registry.drop_texture(&ctx.device, handle);
-    }
-
-    world.init_resource::<LegacyMaskVerdicts>();
-    if world.resource::<LegacyMaskVerdicts>().masked.get(&keys[0]) == Some(&false) {
-        return;
-    }
-    let started = std::time::Instant::now();
-    let derived = tex_provider
-        .extract(normal)
-        .and_then(|bytes| derive_maps(&bytes));
-    let mut verdicts = world.resource_mut::<LegacyMaskVerdicts>();
-    verdicts.masked.insert(keys[0].clone(), derived.is_some());
-    let Some(maps) = derived else {
-        return;
+/// Per frame: bind every finished pair into the live materials still waiting on it, and release
+/// the ones whose source carries no mask. Cheap when nothing finished (one lock, one empty swap).
+pub(crate) fn poll_legacy_mask(world: &mut World, ctx: &mut VulkanContext) {
+    // Take the finished list and release the worker before touching any component storage.
+    let finished = match world.try_resource_mut::<LegacyMaskWorker>() {
+        Some(mut worker) => worker.drain(),
+        None => return,
     };
-    verdicts.derived += 1;
-    log::debug!(
-        target: "engine::legacy_mask",
-        "{normal}: derived roughness and metalness maps ({} ms)",
-        started.elapsed().as_millis()
-    );
-    drop(verdicts);
-    let mut queue = |key: &str, dds: Vec<u8>| -> u32 {
-        ctx.texture_registry
-            .enqueue_dds_with_clamp_and_color_space(&ctx.device, key, dds, clamp, linear)
-            .unwrap_or(0)
-    };
-    let roughness = queue(&keys[0], maps.roughness);
-    let metalness = queue(&keys[1], maps.metalness);
-    crate::asset_provider::bound_upload_queue(ctx);
-    if roughness != 0 && metalness != 0 {
-        bind(handles, sources, roughness, metalness);
+    let mut bound = 0usize;
+    for Finished { key, maps } in finished {
+        let waiting = waiting_entities(world, &key);
+        let derived = maps.is_some();
+        let mut maps = maps;
+        for entity in waiting {
+            let Some(pending) = world.get::<PendingLegacyMask>(entity).map(|p| (*p).clone()) else {
+                continue;
+            };
+            if derived {
+                let pair = acquire_pair(ctx, &pending.keys, pending.clamp).or_else(|| {
+                    // The first waiter queues the pair; every later one finds it held.
+                    let maps = maps.take()?;
+                    let linear = TextureColorSpace::Linear;
+                    let mut queue = |key: &str, dds: Vec<u8>| {
+                        ctx.texture_registry
+                            .enqueue_dds_with_clamp_and_color_space(&ctx.device, key, dds, pending.clamp, linear)
+                            .ok()
+                    };
+                    match (queue(&pending.keys[0], maps.roughness), queue(&pending.keys[1], maps.metalness)) {
+                        (Some(roughness), Some(metalness)) => Some((roughness, metalness)),
+                        _ => None,
+                    }
+                });
+                if let Some((roughness, metalness)) = pair {
+                    bind_entity(world, entity, roughness, metalness);
+                    bound += 1;
+                }
+            }
+            world.remove::<PendingLegacyMask>(entity);
+        }
+    }
+    if bound > 0 {
+        crate::scene::flush_pending_loose_textures(ctx);
+        log::debug!(target: "engine::legacy_mask", "bound derived specular-mask maps on {bound} materials");
     }
 }
 
-fn bind(
+/// The entities waiting on the derivation of the source whose first key is `key`.
+fn waiting_entities(world: &World, key: &str) -> Vec<EntityId> {
+    world
+        .query::<PendingLegacyMask>()
+        .map(|pending| pending.iter().filter(|(_, p)| p.keys[0] == key).map(|(entity, _)| entity).collect())
+        .unwrap_or_default()
+}
+
+/// Put the derived pair in `entity`'s roughness and metalness roles and record its provenance, so
+/// the dump reads the material as `legacy_mask_map`. One storage guard at a time.
+fn bind_entity(world: &mut World, entity: EntityId, roughness: u32, metalness: u32) {
+    if let Some(mut handles) = world.query_mut::<MaterialTextureHandles>()
+        && let Some(h) = handles.get_mut(entity)
+    {
+        h.textures.roughness = roughness;
+        h.textures.metalness = metalness;
+    }
+    if let Some(mut infos) = world.query_mut::<MaterialTextureDebugInfo>()
+        && let Some(info) = infos.get_mut(entity)
+    {
+        info.sources.roughness = MaterialTextureSource::DerivedSpecularMask;
+        info.sources.metalness = MaterialTextureSource::DerivedSpecularMask;
+    }
+}
+
+fn bind_handles(
     handles: &mut MaterialTextureHandles,
     sources: &mut MaterialTextureSet<MaterialTextureSource>,
     roughness: u32,
@@ -369,6 +507,116 @@ mod tests {
         assert!(a[0].contains(&format!(":v{DERIVATION_VERSION}:")));
         // Never a path an archive could hold, so no streaming promotion looks for it.
         assert!(a.iter().all(|key| key.starts_with("derived:")));
+    }
+
+    /// Wait for the worker to report `count` results (a derivation is milliseconds; ten seconds is a hang).
+    fn drain_until(worker: &mut LegacyMaskWorker, count: usize) -> Vec<Finished> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut done = Vec::new();
+        while done.len() < count {
+            assert!(std::time::Instant::now() < deadline, "the worker never reported");
+            done.extend(worker.drain());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        done
+    }
+
+    /// Rev 71: the derivation runs on the pool and reports once, the source named twice is one job,
+    /// and a flat alpha reports "no mask" so its waiting materials can be released.
+    #[test]
+    fn the_worker_derives_off_the_calling_thread_and_reports_each_source_once() {
+        let mut worker = LegacyMaskWorker::default();
+        let mask = bc3_with_alpha(16, 16, &ramp(16, 16), 5);
+        let flat = bc3_with_alpha(16, 16, &[0.5; 256], 5);
+        worker.submit("a".into(), mask.clone());
+        worker.submit("a".into(), mask.clone()); // already running: not a second job
+        worker.submit("flat".into(), flat);
+        assert_eq!(worker.in_flight.len(), 2);
+        let mut done = drain_until(&mut worker, 2);
+        done.sort_by(|x, y| x.key.cmp(&y.key));
+        assert_eq!(done.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["a", "flat"]);
+        let maps = done[0].maps.as_ref().expect("a ramp is a mask");
+        let direct = derive_maps(&mask).unwrap();
+        assert_eq!(maps.roughness, direct.roughness, "the pool derives exactly what the calling thread would");
+        assert_eq!(maps.metalness, direct.metalness);
+        assert!(done[1].maps.is_none(), "a flat alpha is not a mask");
+        assert!(worker.in_flight.is_empty());
+        assert!(worker.drain().is_empty(), "a result is reported once");
+    }
+
+    /// Rev 71: a gate that captures an image reads zero only when nothing is in flight.
+    #[test]
+    fn pending_derivations_counts_the_sources_still_running() {
+        let mut world = World::new();
+        assert_eq!(pending_derivations(&world), 0, "no worker, nothing pending");
+        world.init_resource::<LegacyMaskWorker>();
+        world.resource_mut::<LegacyMaskWorker>().in_flight.insert("a".into());
+        assert_eq!(pending_derivations(&world), 1);
+        world.resource_mut::<LegacyMaskWorker>().in_flight.clear();
+        assert_eq!(pending_derivations(&world), 0);
+    }
+
+    /// Rev 71: the late bind finds the materials waiting for one source and no others, and puts the
+    /// pair in the roles and the provenance the dump reads as `legacy_mask_map`.
+    #[test]
+    fn a_waiting_material_is_found_by_its_source_and_bound_late() {
+        use byroredux_nif::import::MaterialTextureSet;
+        let mut world = World::new();
+        let waiting = |normal: &str| PendingLegacyMask { keys: derived_keys(normal), clamp: 3 };
+        let spawn = |world: &mut World, pending: Option<PendingLegacyMask>| {
+            let entity = world.spawn();
+            world.insert(
+                entity,
+                MaterialTextureHandles {
+                    textures: MaterialTextureSet::default(),
+                    normal_has_alpha: true,
+                    tint_has_alpha: false,
+                    parallax_height_scale: 0.04,
+                    parallax_max_passes: 4.0,
+                },
+            );
+            world.insert(
+                entity,
+                MaterialTextureDebugInfo {
+                    paths: MaterialTextureSet::default(),
+                    sources: MaterialTextureSet::default(),
+                    clamp_mode: 0,
+                    opacity_held: None,
+                    pbr_sources: [None, None],
+                },
+            );
+            if let Some(pending) = pending {
+                world.insert(entity, pending);
+            }
+            entity
+        };
+        let bike = spawn(&mut world, Some(waiting(r"textures\vehicles\motorcycle01_n.dds")));
+        let same = spawn(&mut world, Some(waiting("textures/Vehicles/Motorcycle01_n.dds")));
+        let other = spawn(&mut world, Some(waiting(r"textures\vehicles\motorcycle02_n.dds")));
+        let none = spawn(&mut world, None);
+
+        let key = &derived_keys(r"textures\vehicles\motorcycle01_n.dds")[0];
+        let mut found = waiting_entities(&world, key);
+        found.sort();
+        assert_eq!(found, vec![bike, same], "two spellings of one source wait on one derivation");
+
+        for entity in found {
+            bind_entity(&mut world, entity, 41, 42);
+            world.remove::<PendingLegacyMask>(entity);
+        }
+        let handles = |world: &World, e| {
+            let h = world.get::<MaterialTextureHandles>(e).unwrap();
+            (h.textures.roughness, h.textures.metalness)
+        };
+        assert_eq!(handles(&world, bike), (41, 42));
+        assert_eq!(handles(&world, same), (41, 42));
+        assert_eq!(handles(&world, other), (0, 0), "a different source is not bound");
+        assert_eq!(handles(&world, none), (0, 0));
+        let info = world.get::<MaterialTextureDebugInfo>(bike).unwrap();
+        assert_eq!(info.sources.roughness, MaterialTextureSource::DerivedSpecularMask);
+        assert_eq!(info.sources.metalness, MaterialTextureSource::DerivedSpecularMask);
+        assert!(world.get::<PendingLegacyMask>(bike).is_none(), "a bound material is no longer waiting");
+        assert!(world.get::<PendingLegacyMask>(other).is_some());
     }
 
     /// RLT-IBL-015's error bound on the real A20 bike mask: within 0.01 of the exact derivation

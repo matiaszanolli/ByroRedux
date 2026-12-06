@@ -921,6 +921,8 @@ impl ApplicationHandler for App {
         // #6309 — the interior counterpart: a forced-weather change while
         // indoors, where `step_streaming` has no session to act on.
         self.step_interior_forced_weather();
+        // RLT-IBL-012: bind the specular-mask pairs the worker has finished.
+        self.step_legacy_mask();
         self.step_vats_playback();
 
         // #4180 — static-BLAS recovery, moved out of the render driver. Must
@@ -1668,7 +1670,7 @@ mod screenshot_timing_tests {
             .split("screenshot: timed out")
             .next()
             .unwrap();
-        assert_eq!(screenshot.matches("return true; // keep").count(), 2);
+        assert_eq!(screenshot.matches("return true; // keep").count(), 3);
         assert!(
             !screenshot.contains("return;"),
             "a bare return would leave about_to_wait without publishing its timings"

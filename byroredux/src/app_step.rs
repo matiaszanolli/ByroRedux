@@ -1295,6 +1295,13 @@ impl App {
         }
     }
 
+    /// Bind the derived specular-mask pairs the worker has finished (RLT-IBL-012, rev 71).
+    pub(crate) fn step_legacy_mask(&mut self) {
+        if let Some(ctx) = self.renderer.as_mut() {
+            crate::legacy_mask::poll_legacy_mask(&mut self.world, ctx);
+        }
+    }
+
     /// ObScript `ForceWeather` / `SetWeather` / `ReleaseWeatherOverride` issued while the player is
     /// in an interior (#6309). [`Self::step_streaming`] re-installs the sky for a forced-weather
     /// change in an exterior session and returns at once without one, so an interior needs its own

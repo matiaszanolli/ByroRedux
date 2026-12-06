@@ -205,6 +205,12 @@ impl LinearCaptureCli {
         requested
     }
 
+    /// Whether the capture has been requested (or is over), so a gate that holds the first request
+    /// knows it is too late to hold.
+    pub(crate) fn started(&self) -> bool {
+        self.deadline.is_some() || self.finished
+    }
+
     /// One `about_to_wait` tick after the bench target is reached: issue the
     /// request, then poll the renderer for its outcome.
     pub(crate) fn advance(

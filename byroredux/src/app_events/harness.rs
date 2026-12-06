@@ -369,6 +369,15 @@ impl App {
         // encodes the PNG. We re-enter this branch up to
         // SCREENSHOT_DEADLINE_FRAMES times before giving
         // up.
+        //
+        // A capture waits for the derived specular-mask pairs the worker is still building
+        // (RLT-IBL-015, rev 71), so the image does not depend on how fast it ran.
+        if self.capture.screenshot_path.is_some()
+            && !self.capture.screenshot_requested
+            && crate::legacy_mask::pending_derivations(&self.world) > 0
+        {
+            return true; // keep running frames
+        }
         if let Some(path) = self.capture.screenshot_path.clone() {
             if !self.capture.screenshot_requested
                 && let Some(bridge) = self
@@ -458,7 +467,13 @@ impl App {
             return;
         }
         // M-LIGHT A9 (RLT-IBL-008) — the material-class dump shares this
-        // first-rendered-frame hook.
+        // first-rendered-frame hook. It waits for the derived specular-mask pairs, so a
+        // material the worker is still deriving for is not reported as `legacy_no_signal`.
+        if self.capture.material_dump_path.is_some()
+            && crate::legacy_mask::pending_derivations(&self.world) > 0
+        {
+            return;
+        }
         if let Some(path) = self.capture.material_dump_path.take() {
             match crate::material_dump::write_material_dump(&self.world, &path) {
                 Ok(rows) => println!("material-dump: wrote {} ({rows} rows)", path.display()),
@@ -506,6 +521,10 @@ impl App {
         else {
             return false;
         };
+        // Held while a derived specular-mask pair is still being built (RLT-IBL-015, rev 71).
+        if !capture.started() && crate::legacy_mask::pending_derivations(&self.world) > 0 {
+            return true;
+        }
         capture.advance(ctx) == crate::linear_capture::LinearCaptureStep::Pending
     }
 
