@@ -8,7 +8,7 @@ game that are hair (Q11, amended 2026-12-06), and all five games are labelled,
 64 of the 100-rank dealing. The derivation prototype, the vertex-colour check,
 Starfield's signal (S10) and the FaceGen link (HAIR-CLS-013) are measured below.
 The A6, A7 and A8 baselines and the budgets, tolerances, core-threshold rule and
-distance threshold are set below, and the shadow walk's depth in hair (HAIR-SHD-004) and TAA's history decision on hair (HAIR-TMP-003) are measured. The edge
+distance threshold are set below, and the shadow walk's depth in hair (HAIR-SHD-004) and TAA's history decision on hair (HAIR-TMP-003) are measured, as is a first strand-variation derivation (HAIR-DER-004). The edge
 method, the shadow rule, the fibre model and the derived inputs are not designed.
 
 ## Signal census (2026-12-05)
@@ -284,7 +284,7 @@ Each cue names the tip end of the derived axis; a cue is scored on the cards who
   cards or to the whole sample, and the answer decides the verdict. That wording is the owner's.
   Decided in PRD revision 9 (draft): the 90 % counts the whole sample, so root end is `default` on every game
   but Oblivion on this data. No second labelling set: the owner judged the first one enough.
-- Layer depth and strand variation were not prototyped here; vertex colour as a carrier is below.
+- Strand variation is prototyped below, under "Strand variation"; layer depth is not, and vertex colour as its carrier is below.
 
 ### Vertex colour (A10, 2026-12-06)
 
@@ -302,6 +302,60 @@ per-card geometry; the card set and identities are unchanged.
   a depth channel; the PRD default (outermost) stands for HAIR-SHD-004 until a depth reference exists.
 - **What stays open.** What FNV / FO3 red encodes is still unknown (it varies, but not along a strand), and the
   proxy ignores the head mesh, which the importer export does not carry.
+
+## Strand variation (HAIR-DER-004, 2026-12-06)
+
+**Candidate** (`scripts/hair-strand-variation-prototype.py`, offline). The value at a texel is the card picture's
+luminance times coverage, averaged **along** the strand and not across it: a Gaussian line average along the
+per-texel direction field of the derivation prototype above (window 10 % of the picture), then stretched to 0..1
+between the card's 2nd and 98th percentiles. Averaging along the strand should leave the value steady along it and
+keep neighbouring strands apart.
+
+**Score.** The labels give the strand's direction at a place, not the path of one strand (a hand-drawn straight
+stroke leaves a strand a pixel or two wide), so "constant along a strand" is scored as anisotropy at the strokes:
+how far the value moves a short step along the stroke, divided by how far it moves the same step across it. Below 1
+means steadier along than across; lower is better. 20 cards per game, the Q11 sample. Controls: the unsmoothed
+picture; the same smoothing along each stroke's labelled direction (the best a direction field could do); and the
+same smoothing turned a right angle (which should be worse than doing nothing).
+
+Step of 1 % of the picture's longer side, smoothing length (Gaussian sigma) 10 % of it:
+
+| Game | Unsmoothed picture | **Derived direction** | Labelled direction | Turned a right angle | Strokes steadier along than across (derived) |
+|---|---|---|---|---|---|
+| FNV | 0.73 | **0.49** | 0.33 | 1.33 | 78 % |
+| FO3 | 0.67 | **0.47** | 0.31 | 1.25 | 80 % |
+| Oblivion | 0.84 | **0.67** | 0.42 | 1.04 | 68 % |
+| Skyrim SE | 0.68 | **0.48** | 0.30 | 1.16 | 90 % |
+| FO4 | 0.51 | **0.30** | 0.19 | 0.88 | 88 % |
+
+At a step of 4 % the derived ratio is 0.64, 0.62, 0.75, 0.71 and 0.42, and the value moves 0.08 to 0.14 of its range
+along the strand, against 0.03 to 0.06 at 1 %. Smoothing lengths of 5 % and 10 % give nearly the same ratios at 1 %;
+20 % is worse there and about equal at 4 %. 10 % is the choice, made after seeing all three.
+
+**Reading.**
+
+- The derivation does what it is meant to on four games: it is clearly steadier along strands than across them,
+  better than the picture itself, and the right-angle control goes the other way. It is weakest on Oblivion, which is
+  also the game whose direction derivation misses Q11.
+- The direction is the limit. With the labelled direction the ratios fall by a further third, so a better direction
+  field is worth more than a better smoother.
+- "Constant along a strand" holds locally, not end to end: the value drifts as the step grows, because a straight
+  line average leaves a curving strand. Following the field along its curve is the obvious next refinement; it is not
+  tried here.
+- **The tolerance HAIR-DER-004 asks for is not set here.** Any bar read off this table would be fitted to it. Whether this
+  value is good enough to move the highlight (HAIR-BSDF-010) is a judgement on a render, which Phase 4 can make with
+  the debug view of HAIR-OBS-007; the design records the tolerance then.
+- No confidence rule (HAIR-DER-006) is established for it: a contrast threshold of 0.10 on the raw spread keeps 17 to
+  20 of 20 cards, and nothing here shows that the cards it drops are the bad ones. Until a rule exists the input stays
+  `default` (zero).
+- **The derived-data budget does not cover it.** HAIR-DER-014 above allows one two-channel map, which holds the
+  direction only. Strand variation (and root-to-tip where derived) needs the map to be four channels, which doubles
+  its bytes (4 MiB at the 1024² cap, 5.3 MiB with mips) against the 32 MiB a scene is allowed. That is within budget
+  for 20 materials at 512², and not for 12 at the cap. Revisit the budget when Phase 4 designs the map.
+
+**Limits.** No ground truth for strand identity: nothing shows that two neighbouring values belong to two different
+strands, only that the value changes more across than along. The value is a smoothed brightness, so it also carries
+any painted shading that runs along the strands. The sample is the one the rule was written against.
 
 ## Starfield hair signal (S10, 2026-12-06)
 
@@ -432,6 +486,8 @@ widths are measured. What the cheaper path drops belongs to the fibre-model desi
 The base textures of the labelled sample are 512 × 512 on 23 of 24 New Vegas textures, 24 of 25 on Fallout 3 and 4
 of 5 on Oblivion; Skyrim SE has 9 at 512², 4 at 2048², 1 at 1024² and 2 at 256 × 128; Fallout 4 has 5 at 1024² and
 2 at 2048². A derived direction map is two bytes per texel (RG8).
+
+This covers the direction only; see "Strand variation" for what a further input costs.
 
 **The budget.** At most one derived map per hair material, no larger than 1024 × 1024 (a direction field is smooth,
 so a 2048² texture is derived at half size): 2 MiB, or 2.7 MiB with mips, in memory and in the cache. A scene's
