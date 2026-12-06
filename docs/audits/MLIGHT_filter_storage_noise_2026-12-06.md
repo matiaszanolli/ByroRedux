@@ -54,7 +54,7 @@ the cube band's worst pixel is 0.028 (box 0.082) and the proxy's 0.031 (box
 0.078); the panel band keeps 3 or more pixels above 0.05 at every width from 0.15 px up and at the box.
 
 #7782's criterion was a worst pixel of at most 0.05. The block band is one pixel
-over (0.055), so the issue is not closed by this change.
+over (0.055) at 0.15 px; the finer sweep below moves the width to 0.14 px.
 
 ## Runs
 
@@ -86,3 +86,35 @@ A5 tier 3, filtered direct, before (box film, no dead band, 14a118d5c) and after
 | proxy mean / p95 | 0.00066 / 0.000975 | 0.000185 / 0.000438 |
 
 "Before" is the frozen baseline column of the thresholds table.
+
+## A finer film width: 0.14 px
+
+0.10 px passes the block criterion and fails the plank p95 limit; 0.15 px does
+the reverse. A sweep of 0.10 to 0.15 px in steps of 0.01 against one engine
+capture (filtered direct, tier 3, seed 0; reference seed 0, 16384 samples; the
+0.10 and 0.15 rows reproduce the table above) reads:
+
+| Film | Block worst px | Plank p95 (limit 0.0101) | Flat-floor plank p95 | Panel px > 0.05 |
+|---|---|---|---|---|
+| 0.10 px | 0.026 | 0.0115 | 0.0115 | 4 |
+| 0.11 px | 0.031 | 0.0109 | 0.0108 | 4 |
+| 0.12 px | 0.037 | 0.0104 | 0.0103 | 3 |
+| 0.13 px | 0.043 | 0.00999 | 0.00994 | 3 |
+| **0.14 px** | **0.049** | **0.00970** | 0.00967 | 3 |
+| 0.15 px | 0.055 | 0.00949 | 0.00946 | 3 |
+
+The cube and proxy bands stay below 0.05 at every width (worst 0.029 and
+0.041). The panel band's worst pixel is 0.066 at every width from 0.11 px up;
+it is not part of #7782's criterion. 0.13 px also passes both, but its plank
+p95 sits 1 % under its limit, so 0.14 px is the width: the widest that keeps the
+block band under 0.05. A band's worst pixel is a single-pixel statistic, so the
+0.049 carries seed-to-seed noise (per-pixel engine differences peak at 0.022);
+the gated rows carry the limit.
+
+`POINT_FILM_STDDEV_PX` is 0.14. The A5 gate on that build passes every judged
+row ([manifest](MLIGHT_filter_storage_noise_2026-12-06_film_0.14.tsv), A5 and V9
+rows; tier 3, 64 engine frames, seeds 0 and 1, release build, working tree
+on top of `44021853ce12`): block mean / p95 0.000190 / 0.000497, cube
+0.000156 / 0.000464, plank 0.00153 / 0.00970 (limit 0.0101), panel
+0.000283 / 0.000521, proxy 0.000185 / 0.000440, every band's excluded pixels 0.
+The A5 rows were not re-frozen: each passes its existing limit.

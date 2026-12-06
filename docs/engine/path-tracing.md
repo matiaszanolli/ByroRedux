@@ -60,7 +60,7 @@ environment and never linked by the engine.
 | `Camera::fov_y` (radians, vertical) | `perspective`, `fov_axis="y"`, `fov` in degrees |
 | Camera `GlobalTransform` (looks down −Z, +Y up, right-handed) | `to_world` = `look_at(origin, origin + forward, up)` |
 | Render extent (`frame_extents.render`) | `hdrfilm` `width` / `height`, `pixel_format="rgb"`, `component_format="float32"` |
-| One sample per pixel centre per frame, no reconstruction filter (debug views force a raw, unjittered blit) | `rfilter type="box"` (one-pixel box); the A5 contact rungs use a 0.15 px Gaussian instead, because their bands compare per pixel across an edge sharper than a pixel (#7782) |
+| One sample per pixel centre per frame, no reconstruction filter (debug views force a raw, unjittered blit) | `rfilter type="box"` (one-pixel box); the A5 contact rungs use a 0.14 px Gaussian instead, because their bands compare per pixel across an edge sharper than a pixel (#7782) |
 
 The handedness of the image is checked, not assumed: the first exporter
 test renders the classic box (red wall on −X) and asserts the red wall

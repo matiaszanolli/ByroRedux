@@ -183,9 +183,13 @@ pub(crate) struct ExportReport {
 /// the same engine capture (stddev 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 px, and
 /// the box) put the block band's worst pixel at 0.058, 0.026, 0.055, 0.085,
 /// 0.114, 0.140, 0.213 and 0.144, and the plank band's p95 at 0.018, 0.0115,
-/// 0.0095, 0.0084, 0.0079, 0.0075, 0.0069 and 0.0076. This value is the
-/// narrowest swept one that keeps every A5 band inside its frozen threshold.
-const POINT_FILM_STDDEV_PX: f32 = 0.15;
+/// 0.0095, 0.0084, 0.0079, 0.0075, 0.0069 and 0.0076. A finer sweep between
+/// 0.10 and 0.15 px (0.11 to 0.14) put the block's worst pixel at 0.031, 0.037,
+/// 0.043 and 0.049 and the plank's p95 at 0.0109, 0.0104, 0.00999 and 0.0097.
+/// This value is the widest swept one that keeps the block band's worst pixel
+/// within #7782's 0.05 and the plank's p95 within its frozen 0.0101 with a
+/// margin (0.13 passes both by 1 % on the plank).
+const POINT_FILM_STDDEV_PX: f32 = 0.14;
 
 /// The film's reconstruction filter: the default one-pixel box (area average),
 /// or a near-point Gaussian for a rung that compares per pixel at an edge
@@ -1168,7 +1172,7 @@ mod tests {
         point.measurements.point_film = true;
         let xml = scene_xml(&point, &files, &BTreeMap::new());
         assert!(
-            xml.contains(r#"<rfilter type="gaussian"><float name="stddev" value="0.15"/></rfilter>"#),
+            xml.contains(r#"<rfilter type="gaussian"><float name="stddev" value="0.14"/></rfilter>"#),
             "{xml}"
         );
         assert!(!xml.contains(r#"type="box""#), "{xml}");
