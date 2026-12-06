@@ -138,10 +138,10 @@ impl ExtensionHost {
     pub(super) fn retain_departed_rows(&mut self, current_form: impl Fn(EntityId) -> Option<FormRef>) -> usize {
         // A handle a script function minted records no form; learn it while the entity is still here.
         for (&handle, &entity) in &self.handles.by_handle {
-            if let std::collections::btree_map::Entry::Vacant(unknown) = self.handles.forms.entry(handle) {
-                if let Some(form) = current_form(entity) {
-                    unknown.insert(form);
-                }
+            if let std::collections::btree_map::Entry::Vacant(unknown) = self.handles.forms.entry(handle)
+                && let Some(form) = current_form(entity)
+            {
+                unknown.insert(form);
             }
         }
         let departed: Vec<(EntityRef, FormRef)> = self
