@@ -130,7 +130,7 @@ docs/smoke-tests/m43-node-window.sh                # FO4: a node's HNAM reset wi
 docs/smoke-tests/m43-tempering.sh                 # Skyrim SE: a held Steel Sword is improved in place at the grindstone (M43)
 docs/smoke-tests/crafting-mods.sh                 # Skyrim SE: a light fixture mod's recipe override, deletion and addition reach Whiterun's tanning rack (crafting Phase 1, #7656)
 docs/smoke-tests/crafting-fnv.sh                  # FNV: Goodsprings workbench, reloading bench and tutorial campfire: own categories, free refusals, exact ledgers, the workbench's own script opens its page, and Dead Money's vending machine does the same behind its code note (crafting Phase 1, #7656)
-docs/smoke-tests/crafting-fo3.sh                  # FO3: Moira's schematic workbench: note acquisition and upgrade, the Railway Rifle branch once (crafting Phase 2, #7657; SKIP until armed)
+docs/smoke-tests/crafting-fo3.sh                  # FO3: Moira's schematic workbench: note acquisition and tiers, all seven schematic branches with exact ledgers, conditions, the stat and achievement 40, and a save and load (crafting Phase 2, #7657)
 docs/smoke-tests/crafting-fo4.sh                  # FO4: Railroad HQ stove, weapons and armor workbenches: authored count, 10mm receiver, leather lining (crafting Phase 3, #7658; SKIP until armed)
 docs/smoke-tests/crafting-starfield.sh            # Starfield: POI064RedDevilHq01 industrial batch cost, research-locked backpack mod (crafting Phase 4, #7659; SKIP until armed)
 docs/smoke-tests/skyrim-oil-pool.sh              # Skyrim SE: walk the same Bleak Falls oil-pool trigger with a torch or sword, verify stock settings and the equipment check with live Papyrus property overrides (Hand Equipment §7.2)

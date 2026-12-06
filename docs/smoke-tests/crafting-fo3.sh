@@ -31,7 +31,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source docs/smoke-tests/lib/crafting.sh
 
-CRAFT_PHASE_LANDED=0
+CRAFT_PHASE_LANDED=1
 crafting_init crafting-fo3 19903
 DATA="${BYROREDUX_FO3_DATA:-/mnt/data/SteamLibrary/steamapps/common/Fallout 3 goty/Data}"
 crafting_require_data "$DATA" "Fallout3.esm" "Fallout - Meshes.bsa" "Fallout - Textures.bsa"
