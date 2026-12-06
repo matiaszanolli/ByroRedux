@@ -1,6 +1,6 @@
 # Engine Worker Pool — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
+**Status**: ACTIVE (2026-12-06). Revision 6 corrects two "Today" claims the Phase 0 census found and links the design and the census. Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
 
 **Tracking**: #7789 (parent). Phases: #7790 (0); Phases 1 to 4 are filed as each predecessor closes. Verify items: the Phase 0 oversubscription figure is in #7790.
 
@@ -17,7 +17,7 @@
 | Host RAM ceilings the byte budgets sit under | [Memory Residency — PRD](memory-residency.md), [Memory Budget](../engine/memory-budget.md) |
 | The scheduler's stage parallelism | [ECS](../engine/ecs.md) |
 | Legacy specular-mask derivation, the first client | [Reference Lighting — PRD](reference-lighting.md) |
-| The pool's queue, admission, byte accounting, the apply point's place in the frame and `workers.status` | `docs/engine/worker-pool.md`, which Phase 0 writes (no design owns them yet) |
+| The pool's queue, admission, byte accounting, the apply point's place in the frame and `workers.status` | [Engine Worker Pool design](../engine/worker-pool.md) |
 
 Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119 meanings, as in the related designs. Requirement IDs use the `WKP-` prefix.
 
@@ -71,7 +71,7 @@ The inventory below is the state at HEAD on 2026-12-06. It lists every place the
 | 2 | Texture promotion | A rayon pool `texture-stream-{i}` of 2 | Streaming, raised to Visible (WKP-PRIO-003) | `TextureStreamer::new` (`byroredux/src/texture_streamer.rs`) |
 | 3 | Terrain height maps | A rayon pool `byro-terrain-height-{i}` of 2 (`WORKER_THREADS`) | Streaming | `TerrainHeightService::new` (`byroredux/src/terrain_height.rs`) |
 | 4 | Texture prefetch reads | None of its own: the reads run on row 1's pool | Background | `prefetch_textures` queues them with `pool.spawn` (`byroredux/src/asset_provider/texture_prefetch.rs`, called from `byroredux/src/streaming_helpers.rs`); `PrefetchStore` stages the bytes under `STAGED_BYTE_CAP`, and a resolve withdraws a read that is still queued |
-| 5 | Tree growth | A thread `spt-grow` per batch | Streaming | `GrowingTrees` (`byroredux/src/cell_loader/references/tree_geometry.rs`) |
+| 5 | Tree growth | A thread `spt-grow` per interior load; a streamed cell grows on row 1's worker (`grow_cell_variants`) | Streaming | `GrowingTrees` (`byroredux/src/cell_loader/references/tree_geometry.rs`) |
 | 6 | Starfield CDB index | A thread `sf-cdb-index` per source | Background | `prefetch_cdb_material_index` (`byroredux/src/asset_provider/material/cdb.rs`) |
 | 7 | Legacy specular-mask derivation | A rayon pool `byro-legacy-mask-{i}` of 2 (`WORKER_THREADS`) | Visible | `LegacyMaskWorker` (`byroredux/src/legacy_mask.rs`, commit `85dfbb11b`): it submits a job per source, applies the result on the next step, and the screenshot, linear-capture and material-dump gates wait while one is pending |
 | 8 | Scheduler stages and render-data collection | The rayon global pool | None: out of scope (WKP-NG-001) | `par_iter_mut` in `crates/core/src/ecs/scheduler.rs`, `rayon::join` in `byroredux/src/render/mod.rs` and `into_par_iter` in `crates/physics/src/sync.rs` |
@@ -116,7 +116,7 @@ Four private rayon pools exist at HEAD (rows 1, 2, 3 and 7), two kinds spawn the
 
 - **WKP-PRIO-001.** Every job MUST carry exactly one class of the closed set in §3 at any moment, and MUST start at the class its kind declares.
 - **WKP-PRIO-002.** When a worker is free, the pool MUST start the oldest queued job of the highest class that has one, and MUST NOT start a job of a lower class while a higher class has a queued job it is allowed to start (§5.3).
-- **WKP-PRIO-003.** The class of a job that has not started MUST be raisable to a higher class and MUST NOT be lowerable, so a promotion (a texture that has come into view) moves the queued job instead of queueing a second. Today `TextureStreamer` orders promotion requests by priority inside its own pool and has no other way to reorder.
+- **WKP-PRIO-003.** The class of a job that has not started MUST be raisable to a higher class and MUST NOT be lowerable, so a promotion (a texture that has come into view) moves the queued job instead of queueing a second. Today the texture registry hands `TextureStreamer` its promotion requests in priority order (`take_promotion_requests`), the streamer starts at most `MAX_READS_IN_FLIGHT` of them on a first-in-first-out pool, and nothing reorders a read once it is queued there.
 - **WKP-PRIO-004.** A job that has not started MUST be cancellable, and a cancelled job MUST report as cancelled and never apply. Today only the cell-stream worker takes a cancel flag (`cancel` in `byroredux/src/streaming/pre_parse.rs`), and the texture prefetch withdraws a read that is still queued; the terrain, texture-promotion, tree-growth and CDB services have no cancel in their modules (searched at HEAD on 2026-12-06).
 - **WKP-PRIO-005.** A running job MUST NOT be preempted (WKP-NG-006); the pool MUST report how long the longest running job of each kind has run, so a kind that blocks a worker is visible.
 
@@ -246,7 +246,8 @@ Definitions and granularity only; the published numbers will live in a new Worke
 
 | Need | Go to |
 |---|---|
-| How the pool queues, admits, accounts and applies | `docs/engine/worker-pool.md`, written in Phase 0 |
+| How the pool queues, admits, accounts and applies | [Engine Worker Pool design](../engine/worker-pool.md) |
+| Every site that builds a pool or a thread, and the measurements | [Engine background work — census](../engine/worker-pool-census.md) |
 | How a cell is parsed off thread and applied | [Exterior Grid Streaming](../engine/exterior-grid-streaming.md) |
 | Texture promotion order and the VRAM budget | [Texture Streaming design](../engine/texture-streaming.md) |
 | Terrain height jobs and their cache | [EXAL — Terrain height maps](../engine/exal-terrain-height.md) |
@@ -267,3 +268,4 @@ Definitions and granularity only; the published numbers will live in a new Worke
 | 3 | 2026-12-06 | Review round 1 folded in: row 7 at HEAD (the worker is committed, `85dfbb11b`), WKP-DEL-003 citation, rows 4 and 8 and the panic and cancel claims settled at HEAD, one class per job (PRIO-001, -003), Phase 0 and Phase 4 rewritten with dependencies, the scenario 8 noise rule, scenarios 9 to 13, WKP-DEL-006 split from DEL-001, the worker-pool design and the ROADMAP block named, vocabulary (cell-stream worker, apply budget). Not approved | claude: revise |
 | 4 | 2026-12-06 | Status APPROVED: the owner approved revision 3 unchanged; no content change | owner: approved |
 | 5 | 2026-12-06 | Status ACTIVE: tracking issue #7789 and Phase 0 issue #7790 filed; no requirement changed | — |
+| 6 | 2026-12-06 | Phase 0 findings folded in: WKP-PRIO-003's "Today" (the registry orders promotions, the pool is first in first out), row 5 (interior thread, streamed cells grow on the cell-stream worker); the design and census documents linked from Related and §11. No requirement changed | — |

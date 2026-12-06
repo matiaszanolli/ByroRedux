@@ -1,0 +1,170 @@
+# Engine Worker Pool — design
+
+**Status**: DRAFT (2026-12-06). Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
+(#7790). It owns the *how* of WKP-POOL, WKP-PRIO, WKP-RES, WKP-DEL and WKP-OBS; the PRD owns the promise.
+The sites it replaces are in the [census](worker-pool-census.md). Nothing here is built: every "today"
+names its site at HEAD on 2026-12-06.
+
+## 1. Why a scheduler of our own
+
+Rayon is the pool every service builds today, and it cannot carry the PRD: `spawn` takes no class,
+a pool cannot reserve a worker for one kind of job, and nothing counts bytes. The pool is therefore a
+small scheduler over `std::thread` workers (named `byro-worker-{i}`), with one lock and one condition
+variable; its queue is short (tens of jobs) and its jobs run for milliseconds to seconds, so the lock is
+not a hot path. Rayon's global pool stays the scheduler's (WKP-POOL-004, WKP-NG-001).
+
+| Part | What it is |
+|---|---|
+| `WorkerPool` | An ECS resource in `byroredux` (Q7). Owns the workers, the queues and the counters |
+| `JobKind` | Declared once in a static table: name, default class, kind cap, footprint rule, apply budget, apply site, and whether its consumer may block on it |
+| `Job` | `FnOnce(&JobCtx) -> R + Send + 'static` plus its input by value. No `&World`, no borrow of engine state: the bound is what WKP-DEL-006 checks |
+| `JobId` | The handle returned by `submit`: `cancel`, `promote`, `wait` |
+| `Finished<R>` | A result parked in the kind's finished queue until its apply site takes it |
+
+## 2. Threads and the reserve (WKP-POOL-002, WKP-RES-001)
+
+`W = max(1, available_parallelism / 2)`. When `W >= 2` worker 0 only takes Visible jobs and idles
+otherwise; the others take any class. When `W = 1` there is no reserve (a single worker cannot be
+both); priority order alone applies, and scenario 2 of the PRD is a test for `W >= 2`. The pool reports
+`W` and the rule (WKP-POOL-002).
+
+## 3. Admission (WKP-PRIO-002, WKP-RES-002, WKP-RES-003)
+
+Three queues, one per class, each in submit order, plus an index from `JobId` to its place so promote
+and cancel do not scan. When a worker is free it takes the first job, scanning Visible, then Streaming,
+then Background (worker 0: Visible only), that passes all three tests:
+
+| Test | Passes when |
+|---|---|
+| Kind cap | `running(kind) < kind.cap` |
+| Class cap | `running(class) < class.cap` |
+| Bytes | `held(class) + footprint <= class.budget`, or `held(class) = 0` |
+
+A job that fails a test stays where it is, keeping its place, and the scan goes on: a lower class
+starts only when every queued job of the higher classes is blocked by one of these tests, which is the
+exception WKP-PRIO-002 allows. The `held = 0` clause lets a job larger than its class budget run alone,
+so a big input cannot wait forever; it is reported (WKP-OBS-001).
+
+Defaults are proposals that Phase 1 turns into settings (WKP-RES-005) and checks against the bench:
+
+| Setting | Proposed default |
+|---|---|
+| Visible class cap | `W` |
+| Streaming class cap | `W` |
+| Background class cap | `max(1, W / 2)` |
+| Kind cap | The thread count the service has today (`texture promotion` 2, `terrain height` 2, `mask` 2, `cdb index` 1), so a migration changes ordering and reporting, not concurrency |
+| Class byte budgets | Derived from the ceilings named in §9 |
+
+## 4. Footprints (WKP-POOL-003, WKP-RES-003)
+
+A kind gives a footprint rule: a constant, or a function of the input, evaluated at submit. The rule is
+already half-built: `ParseInputBudget` (`streaming/pre_parse.rs`) admits one NIF parse by its
+`declared_bytes` under a task count and a byte count, with a condition variable; the pool takes that over
+and the budget struct goes. Phase 1 declares a footprint for every kind from a measurement (a heap probe
+over one job), because the code bounds only rows 2, 4 and 6 ([census](worker-pool-census.md) §4).
+
+## 5. Cancel, promote, coalesce (WKP-PRIO-003, WKP-PRIO-004)
+
+- `submit_keyed(kind, key, ..)` returns the job already queued under that key, raised to the new class,
+  instead of queueing a second. The texture prefetch's reserve/withdraw (`PrefetchStore`) and the
+  promotion registry's per-handle dedup (`in_flight`) become uses of it.
+- `promote(id, class)` moves a job that has not started to a higher class and keeps its age within the
+  new class. A lower class is refused.
+- `cancel(id)` removes a queued job and counts it cancelled. A running job gets its flag set
+  (`JobCtx::cancelled()`); it may stop early, and either way its result is dropped at the apply site.
+  The cell-stream cancel flag (`pre_parse.rs`) is this flag for kind `nif_parse`.
+
+## 6. Applying results (WKP-DEL-001 to -006)
+
+There is no new frame step. Each kind declares the call site that applies it, and that site calls
+`pool.apply::<K>(budget, |result| ..)` on the owning thread. The sites today, and the orderings tests pin,
+stay where they are:
+
+| Kind | Apply site at HEAD | Ordering that stays |
+|---|---|---|
+| Cell payload (rows 1, 5b) | `step_streaming` → `app_step.rs::step_streaming_session`, post-scheduler phase of `app_events.rs` | After the scheduler, before `step_legacy_mask` |
+| Specular-mask pair (row 7) | `step_legacy_mask` → `legacy_mask::poll_legacy_mask`, same phase | After `step_streaming` |
+| Texture promotion read (row 2) | `TextureStreamer::step`, `app_frame.rs` | Before `ctx.flush_texture_streaming` (asserted by the `app_frame.rs` order test) |
+| Terrain height (row 3) | `apply_ready_heights`, `app_frame.rs` | Unchanged |
+
+`apply` takes at most the kind's apply budget of finished results per call (WKP-DEL-002) and, before
+each, asks the job's `still_wanted` closure (set at submit; for example "this cell is still loaded"). A
+result that is no longer wanted is dropped and counted (WKP-DEL-005). A panic inside a job is caught on
+the worker, reported as a failed result and counted; the worker takes its next job (WKP-DEL-004).
+
+A capture gate asks `pool.pending(kind)` or `pool.pending_any()` and waits for zero, which replaces the
+private pending check in `legacy_mask.rs` (WKP-DEL-003).
+
+## 7. Consumers that block (census §5, finding 2)
+
+Interior tree growth (row 5), the CDB index (row 6) and a prefetched texture resolve (row 4) wait for a
+result instead of polling for it. The pool gives them one rule so a blocked consumer never sits behind a
+lower class:
+
+`JobId::wait()` raises the job to Visible and then does one of two things: if the job has not started,
+it runs on the waiting thread (counted as `inline`); if it is running, the caller blocks on its
+condition. The result is returned to the caller, not parked in a finished queue. The waiting thread is
+never a pool worker, so the wait cannot occupy a worker the job needs.
+
+## 8. The cell-stream worker (Q6)
+
+The thread `byro-cell-stream` takes a cell request, then fans its NIFs out as per-model tasks and joins
+them (`parse_nif_pipeline`, `in_place_scope_fifo`). It is deliberately off the pool: waiting inside a
+pool worker for its own children would deadlock a one-worker pool, which is why the scope is "in place".
+A pool job cannot wait on child jobs the same way.
+
+So the migration splits the loop in two, and this refines the PRD's Q6 wording ("becomes a job kind"):
+
+| Part | Becomes |
+|---|---|
+| Per-model parse (`pre_parse_one`) | Kind `nif_parse`, class Streaming, footprint `declared_bytes`, `W` workers |
+| The loop that takes a cell request and submits and joins its parses | A coordinator lane: one thread the pool owns, counted and reported like a worker, not counted in `W`. It calls `wait` (§7) on its children |
+
+The coordinator lane keeps what Q6 asked for (the pool schedules it and reports it) and the property
+the in-place scope has today. The owner approved Q6 in its short form; this is recorded in the Phase 3
+issue so the owner can confirm the split.
+
+## 9. Reporting (WKP-OBS-001 to -003)
+
+`workers.status` prints one line per class and one per kind:
+
+| Field | Source |
+|---|---|
+| queued, running, finished, cancelled, failed, dropped, inline | Counters bumped under the pool's lock |
+| wait p50, wait max | Per kind, the last 256 waits in a ring, submit → start |
+| run max | Per kind, longest run so far, with the running job's age while it runs (WKP-PRIO-005) |
+| bytes held, bytes held max | Per class |
+| workers, rule | `W` and "half the available parallelism, at least one" |
+
+The bench line gains `workers=<W> wait_max_ms=<n>`. The first wait over the `workers.wait_warn_ms`
+setting logs once per kind (WKP-OBS-003).
+
+## 10. Not saved (WKP-POOL-005)
+
+`WorkerPool` is a transient resource: it holds threads and closures. It gets an entry in the save
+registry's completeness list (`save_io/registry_completeness_tests.rs`) saying so, as `PendingLegacyMask`
+does there today.
+
+## 11. Memory ceilings (WKP-RES-004)
+
+Pending (Phase 0 deliverable 5): the ceilings in [Memory Budget](memory-budget.md) that the class
+budgets sit under, named with their section anchors. The budgets restate none of their numbers.
+
+## 12. Migration notes by row
+
+| Row | Change | Risk the phase's A/B watches |
+|---|---|---|
+| 7 | `LegacyMaskWorker`'s pool goes; `submit` becomes `submit_keyed`; `poll_legacy_mask` becomes an `apply` call | Capture equality (scenario 7) |
+| 2 | The streamer keeps the registry's priority queue and starts at most the Visible-class cap of reads | Promotion latency; the in-flight bound `MAX_READS_IN_FLIGHT` becomes the kind cap |
+| 3 | `TerrainHeightService`'s pool goes; `drain` becomes `apply` | First-visit height latency |
+| 1, 4, 5b | `nif_parse` kind and the coordinator lane (§8); prefetch reads become Background jobs, keyed | Exterior load time; staged bytes |
+| 5, 6 | Blocking kinds (§7) | Interior load time; first Starfield material lookup |
+
+## 13. Open points for the phases
+
+| # | Point | Where it is settled |
+|---|---|---|
+| 1 | The coordinator-lane split of Q6 (§8) | Phase 3 issue; owner confirms |
+| 2 | One-worker machines have no reserve (§2) | Phase 1 reports `W` and the rule; no gate depends on it |
+| 3 | Footprints, kind caps and class budgets are proposals | Phase 1, from the heap probe and the noise floor |
+| 4 | Whether `wait` running a job inline can hold a lock the job also wants | Phase 1 unit test: `wait` is called with no ECS lock held |
