@@ -684,6 +684,24 @@ fn stage_modification(world: &World, plan: &Plan, copy: modify::ModifyPlan, fail
     }
 }
 
+/// Recompute the equipped weapon's damage when it is the copy in inventory row `stack`, which just took a
+/// modification in place: its record's damage with the installed modifications and its improvement quality, as
+/// equipping it would give. Reads each store in turn and holds none across the next.
+fn refresh_equipped_damage(world: &World, player: EntityId, stack: usize) {
+    let equipped = world.get::<byroredux_core::ecs::components::EquippedWeapon>(player).map(|weapon| (weapon.inventory_index, weapon.base_form_id));
+    let Some((index, form)) = equipped.filter(|&(index, _)| index == InventoryIndex(stack as u32)) else { return };
+    let row = world.get::<Inventory>(player).and_then(|inventory| inventory.items.get(stack).copied());
+    let base = world.try_resource::<InventoryCatalog>().and_then(|catalog| catalog.weapon_damage(form));
+    let (Some(row), Some(base)) = (row, base) else { return };
+    let damage = modify::weapon_damage(world, &row, base) + crate::smithing::weapon_bonus(crate::smithing::stack_quality(world, &row));
+    if let Some(mut equipped) = world.query_mut::<byroredux_core::ecs::components::EquippedWeapon>()
+        && let Some(weapon) = equipped.get_mut(player)
+        && weapon.inventory_index == index
+    {
+        weapon.damage = damage;
+    }
+}
+
 /// Bank `xp` in the station's skill. Only smithing amounts are sourced ([`SMITHING_SKILL`]), so a station
 /// that uses another skill, or none, credits nothing.
 fn credit(world: &World, plan: &Plan, xp: f32) {
@@ -825,6 +843,10 @@ fn apply(world: &World, plan: &Plan, hooks: &Hooks) -> Result<String, String> {
             {
                 slots.settle_hands_for_count(InventoryIndex(copy.stack as u32), left);
             }
+        }
+        // The equipped weapon follows its row when that very row took the modification in place.
+        if staged.in_place {
+            refresh_equipped_damage(world, player, copy.stack);
         }
         // The stat the original tracks for the operation; no XP until the amount is sourced (corpus §6, #7761).
         if let Some(stat) = plan.stat {

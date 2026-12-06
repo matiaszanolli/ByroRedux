@@ -12,14 +12,15 @@
 //! swap and returns the replaced mod's loose item when the record authors one; a mod is never removed without a
 //! replacement; only the selected copy changes, and a stack is split first.
 //!
-//! Not modelled: the properties an `OMOD` changes on the item's stats (the equipped weapon's damage, an armor's
-//! rating) and the template modifications a base record starts with (`OBTE`); a stock modification is therefore
-//! not known to be replaced. The attachment of a mod's model is [Hand Equipment](../../../docs/engine/hand-equipment.md)'s.
+//! Modelled stat effect: a weapon's `Attack Damage` ([`weapon_damage`], corpus §6, #7788). Not modelled: any
+//! other property an `OMOD` changes (an armor's rating, weight, the rest of a weapon's) and the template
+//! modifications a base record starts with (`OBTE`); a stock modification is therefore not known to be replaced. The attachment of a mod's model is [Hand Equipment](../../../docs/engine/hand-equipment.md)'s.
 
 use super::{CraftingBook, Moddable};
 use byroredux_core::ecs::components::{ItemInstanceId, ItemStack};
 use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::world::World;
+use byroredux_plugin::esm::records::AttackDamageEdit;
 
 /// What installing one modification on one held copy would do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,34 @@ pub(crate) struct Candidate {
 pub(crate) fn installed(world: &World, row: &ItemStack) -> Vec<u32> {
     let Some(id) = row.instance else { return Vec::new() };
     world.try_resource::<ItemInstancePool>().and_then(|pool| pool.get(id).map(|instance| instance.mods.clone())).unwrap_or_default()
+}
+
+/// A weapon copy's damage with its installed modifications: `base * (1 + the sum of their Attack Damage Value 1)`.
+///
+/// The CK defines Mul+Add as "multiplies the value against the base value and then adds to the base value"; the
+/// several modifications on one item summing is a community-level rule (corpus §6, #7788).
+/// A modification whose `Attack Damage` row is not a float MUL+ADD with Value 2 = 0 has no sourced rule, so the
+/// whole item keeps its authored damage. A weapon's stock modifications (`OBTE`) are not read: of the 113 shipped
+/// weapons with a template, one stock modification carries a damage row.
+pub(crate) fn weapon_damage(world: &World, row: &ItemStack, base: f32) -> f32 {
+    let mods = installed(world, row);
+    if mods.is_empty() {
+        return base;
+    }
+    let Some(book) = world.try_resource::<CraftingBook>() else { return base };
+    weapon_damage_with(base, mods.iter().filter_map(|form| book.object_mods.get(form).map(|omod| omod.attack_damage)))
+}
+
+fn weapon_damage_with(base: f32, edits: impl Iterator<Item = AttackDamageEdit>) -> f32 {
+    let mut grown = 0.0;
+    for edit in edits {
+        match edit {
+            AttackDamageEdit::None => {}
+            AttackDamageEdit::Multiply(fraction) => grown += fraction,
+            AttackDamageEdit::Unmodeled => return base,
+        }
+    }
+    (base * (1.0 + grown)).max(0.0)
 }
 
 /// The keywords a copy carries: its base record's, plus those its installed modifications add, minus those they

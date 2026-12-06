@@ -731,7 +731,7 @@ pub(crate) fn reset_player_factions_to_record(
     }
 }
 
-pub(super) fn reconcile_equipped_weapon(
+pub(crate) fn reconcile_equipped_weapon(
     world: &mut World,
     player: byroredux_core::ecs::EntityId,
     inventory_index: Option<InventoryIndex>,
@@ -744,6 +744,7 @@ pub(super) fn reconcile_equipped_weapon(
         let form_id = stack.base_form_id;
         // M43 — an improved weapon (Skyrim tempering) hits harder by its quality's rating bonus.
         let quality_bonus = crate::smithing::weapon_bonus(crate::smithing::stack_quality(world, &stack));
+        // A Fallout 4 copy's installed modifications change its damage (corpus §6, #7788); no `ItemInstance` lock is held here.
         let (damage, reach, speed) =
             world
                 .try_resource::<InventoryCatalog>()
@@ -754,7 +755,7 @@ pub(super) fn reconcile_equipped_weapon(
         Some(EquippedWeapon {
             inventory_index,
             base_form_id: form_id,
-            damage: damage + quality_bonus,
+            damage: crate::crafting::modify::weapon_damage(world, &stack, damage) + quality_bonus,
             reach,
             speed,
         })

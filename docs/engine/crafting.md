@@ -319,10 +319,21 @@ judged, and every other condition is judged as for any recipe, so a perk or a si
 keyword hides the recipe before and after it changes. A confirmation re-plans on
 the row it previewed and refuses a different copy that moved into it.
 
-Not modelled: what a modification does to the item's stats (the combine rule of a
-MUL+ADD property is unsourced: [corpus §7](crafting-corpus.md#7-verify-register)), the modifications a
+One stat effect is modelled: a weapon's Attack Damage. The installed modifications'
+float MUL+ADD rows on property 28 (Value 2 = 0) are summed, and the damage is
+`base * (1 + sum)`, applied when the copy is equipped and refreshed when a
+modification is installed on the copy in hand. The sum is the rule the Fallout
+wiki's own tables follow, a community source, not the Creation Kit, xEdit or an
+extender ([corpus §6](crafting-corpus.md), #7788). A modification with any
+other Attack Damage row (ADD, SET, a nonzero Value 2) makes the whole item
+decline to its base damage, never a partial number.
+
+Not modelled: every other property a modification changes (weight, AP cost,
+armor rating and the rest; the combine rule for ADD beside MUL+ADD, SET and
+integer rounding are unsourced: [corpus §7](crafting-corpus.md#7-verify-register)), the modifications a
 base record starts with (`OBTE` templates), so a stock mod is not known to be
-replaced and returns nothing, and a power-armor or robot bench. The
+replaced and returns nothing and its damage row is not read, and a power-armor or
+robot bench. The
 operation's stat is `Weapons Improved` or `Armor Improved`, raised once per
 commit; no experience is awarded (corpus §6, #7761). An item exchange raises the
 stat its bench keyword names: `Chems Crafted` at the chemistry lab
