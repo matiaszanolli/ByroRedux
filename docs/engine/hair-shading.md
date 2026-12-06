@@ -5,8 +5,10 @@ The design for [PRD hair-shading](../prd/hair-shading.md) (M57, tracking
 and the labelled sample are written**. The sample is the first 20 cards per
 game that are hair (Q11, amended 2026-12-06), and all five games are labelled,
 20 cards each; Oblivion's and Fallout 4's twentieth hair card is at rank 67 and
-64 of the 100-rank dealing. No derivation has been run, and the edge method,
-the shadow rule, the fibre model and the derived inputs are not designed.
+64 of the 100-rank dealing. The derivation prototype, the vertex-colour check,
+Starfield's signal (S10) and the FaceGen link (HAIR-CLS-013) are measured below.
+The edge method, the shadow rule, the fibre model and the derived inputs are not
+designed.
 
 ## Signal census (2026-12-05)
 
@@ -115,9 +117,9 @@ The rules drawn from these are in the PRD (revision 7, approved 2026-12-05).
 | S9 (Oblivion) | No `HairShaderProperty` block in any censused mesh of any game. Oblivion's signal is S12 |
 | HAIR-CLS-007 (creature fur) | Only Oblivion: S12 on zombie hair and the land dreugh's tail fin |
 | HAIR-CLS-010 (overlap) | No classed shape also carries a skin or eye signal |
-| S10 (Starfield) | Open: material data not read |
+| S10 (Starfield) | **Found**: `BSMaterial::HairSettingsComponent` on 11 hair and beard materials; see [Starfield](#starfield-hair-signal-s10-2026-12-06) |
 | S7 (FO4 `PNAM` numbering) | Closed: xEdit's `wbDefinitionsFO4.pas` (TES5Edit `dev-4.1.6`, `wbRecord(HDPT`) numbers 3 Hair, 4 Facial Hair, 6 Eyebrows, as Skyrim does |
-| HAIR-CLS-013 | Open: match against each NPC's own part list |
+| HAIR-CLS-013 | Holds: 1,290 of the 1,291 signal-less hair shapes name a part of their own NPC; see [FaceGen](#facegen-link-per-npc-hair-cls-013-2026-12-06) |
 
 ### Limits of the method
 
@@ -297,3 +299,62 @@ per-card geometry; the card set and identities are unchanged.
   a depth channel; the PRD default (outermost) stands for HAIR-SHD-004 until a depth reference exists.
 - **What stays open.** What FNV / FO3 red encodes is still unknown (it varies, but not along a strand), and the
   proxy ignores the head mesh, which the importer export does not carry.
+
+## Starfield hair signal (S10, 2026-12-06)
+
+The component database the engine already reads (`materials\materialsbeta.cdb`, 97 classes) declares a class
+named for hair: `BSMaterial::HairSettingsComponent`, with 26 fields. Its instances were counted by a capture added to the material index (kept as a patch, not applied) and a probe over every material path named by the meshes of
+`Starfield - Meshes01/02/Patch`, `FaceMeshes`, `LODMeshes` and `LODMeshesPatch` (19,809 of 19,864 distinct `.mat`
+paths resolved; the capture and probe are `docs/data/hair-cards/starfield-hair-probe.patch`, the rows are
+`starfield-hair.tsv`). The capture follows `Parent` and layer links as the index does.
+
+- **Fields.** `Enabled`, `IsSpikyHair`, `SpecScale`, `SpecularTransmissionScale`, `DirectTransmissionScale`,
+  `DiffuseTransmissionScale`, `Roughness`, `ContactShadowSoftening`, `BackscatterStrength`, `BackscatterWrap`,
+  `VariationStrength`, `IndirectSpecularScale`, `IndirectSpecularTransmissionScale`, `IndirectSpecRoughness`,
+  `EdgeMaskContrast`, `EdgeMaskMin`, `EdgeMaskDistanceMin`, `EdgeMaskDistanceMax`, `MaxDepthOffset`,
+  `DitherScale`, `DitherDistanceMin`, `DitherDistanceMax`, `Tangent`, `TangentBend`,
+  `DepthOffsetMaskVertexColorChannel`, `AOVertexColorChannel`. Several of them name what HAIR-BSDF, HAIR-EDGE and
+  HAIR-TAN have to decide: an authored roughness, a transmission split, an edge mask with a distance range, a
+  depth-offset mask and a dither.
+- **Who carries it.** 12 mesh-named materials: both beard materials under `Faces\Beards` and 10 of the 11 under
+  `Actors\Human\Hair` (`long_straight_hair_shared` appears in two letter cases, so 11 distinct materials). The
+  one hair material without it is `Bobble_Shared`. No eyebrow, eyelash, face, eye or teeth material carries it, nor
+  any of the other 19,797 resolved materials: no false positive among what the meshes name. The creature material
+  `OctopedeA_RockCrab_Hair` has none. The class has 15 instances in all; 3 are not reached from any mesh-named
+  material and were not traced.
+- **Authored values are sparse.** Only fields that differ from a default are stored. Across the 15 instances
+  `Roughness` is authored on 8 (0.25 to 0.5125 on the 12 reached), `MaxDepthOffset` on 7 (0.01), `EdgeMaskMin`
+  on 7 (0.5 or 1), `DitherScale` on 7 (1); `Tangent`, `BackscatterStrength`, `BackscatterWrap`, `VariationStrength`
+  and the dither and edge distances are authored once each.
+- **`Enabled` is almost never authored** (2 of 15: one true, one false), as on every other settings component
+  (alpha 0 of 45,940, translucency 19 of 19,768, effect 0 of 2,412). The 12 reached instances author none.
+  Where the component is plainly live without it, the component's presence is what carries the meaning, and the
+  default of the class is not stored in the file. That reading is an inference; whether an unauthored `Enabled`
+  means on is **not verified**. The count is `starfield-hair-enabled-count.rs`.
+
+What this does to the PRD: S10's "no hair signal is known" is wrong for Starfield, and Starfield's "conditional,
+only if Phase 0 finds a hair signal" condition is met. Whether Starfield joins a wave is the owner's call; the
+component is the first hair signal that is both a shader-class marker and an authored parameter set. Neither is
+changed here; the PRD row and wave table are for a revision.
+
+## FaceGen link per NPC (HAIR-CLS-013, 2026-12-06)
+
+`hair_signal_census` now reads each Fallout 4 head's NPC (the file name is the NPC's FormID, the folder its
+plugin) and tests whether a hair- or beard-named shape's name is the editor id of a part in that NPC's own list:
+its `PNAM` head parts and, recursively, the extra parts they list in `HNAM`. The masters are parsed with a
+FormID remap, so a DLC NPC's list can name a part of `Fallout4.esm`. Result on the 4,086 hair- or beard-named
+FaceGen shapes in 1,375 heads:
+
+| Shapes | Own NPC's list | Not in the NPC's list | No part list on the NPC | NPC not found |
+|---|---|---|---|---|
+| Carry S1, S5 or S11 (2,795) | 2,463 | 38 | 292 | 2 |
+| Carry none (1,291) | **1,290** | 0 | 0 | **1** |
+
+- The rule of HAIR-CLS-013 holds for 1,290 of the 1,291 shapes that need it. The one left is `Beard02` in
+  `fallout4.esm\0024a0ad.nif`, whose NPC the parse did not find.
+- A first run parsing each master alone put 912 of the 1,291 in the list and 351 in "no list": a DLC NPC's parts
+  live in `Fallout4.esm` and need the remap. A census of this link must resolve FormIDs across the load order.
+- The 292 shapes on NPCs with no part list of their own all carry a signal, so they classify by it. Whether such an
+  NPC takes its parts from a template was not checked.
+- The 38 shapes with a signal whose name is not in the NPC's list are not decided by this rule.
+

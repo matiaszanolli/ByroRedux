@@ -13,6 +13,7 @@ use byroredux_nif::blocks::shader::{
 use byroredux_nif::scene::NifScene;
 use byroredux_nif::shader_flags::{fo3nv_f1, fo4_slsf1, fo4_slsf2, skyrim_slsf2};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use byroredux_plugin::esm::reader::{EsmReader, FormIdRemap, GlobalSlot};
 use std::path::Path;
 
 /// `SkyrimShaderPropertyFlags1` bit 18, `Hair_Soft_Lighting` (nif.xml). The engine defines no
@@ -258,6 +259,9 @@ pub struct Records {
     pub parts: HashMap<String, String>,
     /// Models of the parts a hair or beard part lists in `HNAM`.
     pub extra_models: BTreeSet<String>,
+    /// Each NPC's own head parts, by `(plugin file name, FormID & 0xFFFFFF)`: the editor ids of its
+    /// `PNAM` parts and of the parts they list in `HNAM`, lower-cased (HAIR-CLS-013).
+    pub npc_parts: HashMap<(String, u32), BTreeSet<String>>,
 }
 
 pub fn read_records(masters: &[String]) -> anyhow::Result<Records> {
@@ -314,5 +318,57 @@ pub fn read_records(masters: &[String]) -> anyhow::Result<Records> {
         models,
         parts,
         extra_models,
+        npc_parts: read_npc_parts(masters)?,
     })
+}
+
+/// Every NPC's own head parts across the whole load order (HAIR-CLS-013). The masters are parsed again
+/// with a FormID remap, so a DLC NPC's `PNAM` can name a part of Fallout4.esm.
+fn read_npc_parts(masters: &[String]) -> anyhow::Result<HashMap<(String, u32), BTreeSet<String>>> {
+    let file = |m: &String| {
+        Path::new(m)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let order: Vec<String> = masters.iter().map(file).collect();
+    let mut indexes = Vec::new();
+    for (at, master) in masters.iter().enumerate() {
+        let data = std::fs::read(master)?;
+        let header = EsmReader::new(&data).read_file_header()?;
+        let slot = |at: usize| GlobalSlot::Regular(at.min(0xFF) as u8);
+        let remap = FormIdRemap {
+            plugin_slot: slot(at),
+            master_slots: header
+                .master_files
+                .iter()
+                .map(|m| slot(order.iter().position(|o| o.eq_ignore_ascii_case(m)).unwrap_or(0xFF)))
+                .collect(),
+            scheme: Default::default(),
+        };
+        let index = byroredux_plugin::esm::records::parse_esm_with_load_order(&data, Some(remap))
+            .map_err(|e| anyhow::anyhow!(e))?;
+        indexes.push((order[at].clone(), index));
+    }
+    let parts: HashMap<u32, (&str, &[u32])> = indexes
+        .iter()
+        .flat_map(|(_, i)| i.head_parts.iter())
+        .map(|(id, p)| (*id, (p.editor_id.as_str(), p.extra_parts.as_slice())))
+        .collect();
+    let mut out = HashMap::new();
+    for (plugin, index) in &indexes {
+        for npc in index.npcs.values() {
+            let mut names = BTreeSet::new();
+            let mut queue = npc.face_morphs.as_ref().map_or_else(Vec::new, |f| f.head_parts.clone());
+            while let Some(id) = queue.pop() {
+                if let Some((editor_id, extras)) = parts.get(&id)
+                    && names.insert(editor_id.to_ascii_lowercase())
+                {
+                    queue.extend(*extras);
+                }
+            }
+            out.insert((plugin.clone(), npc.form_id & 0x00FF_FFFF), names);
+        }
+    }
+    Ok(out)
 }

@@ -1,0 +1,80 @@
+diff --git a/crates/sfmaterial/examples/zz_hair_probe.rs b/crates/sfmaterial/examples/zz_hair_probe.rs
+new file mode 100644
+index 000000000..bb2898017
+--- /dev/null
++++ b/crates/sfmaterial/examples/zz_hair_probe.rs
+@@ -0,0 +1,35 @@
++use byroredux_bsa::Ba2Archive;
++use byroredux_sfmaterial::MaterialIndex;
++use std::collections::BTreeMap;
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let a: Vec<String> = std::env::args().skip(1).collect();
++    let cdb = Ba2Archive::open(&a[0])?.extract("materials\\materialsbeta.cdb")?;
++    let idx = MaterialIndex::build(&cdb)?;
++    let paths = std::fs::read_to_string(&a[1])?;
++    let (mut total, mut found, mut with, mut enabled) = (0, 0, 0, 0);
++    let mut by_name: BTreeMap<String, (usize, usize)> = BTreeMap::new();
++    let mut rows = Vec::new();
++    for p in paths.lines().filter(|l| l.to_lowercase().ends_with(".mat")) {
++        total += 1;
++        let Some(h) = idx.zz_hair(p) else { continue };
++        found += 1;
++        let named = { let l = p.to_lowercase(); l.contains("hair")||l.contains("beard")||l.contains("fur")||l.contains("brow")||l.contains("lash")||l.contains("mustache")||l.contains("stubble") };
++        let e = by_name.entry(if named {"named".into()} else {"other".into()}).or_default();
++        e.0 += 1;
++        if let Some(h) = h {
++            with += 1; e.1 += 1;
++            if h.iter().any(|(k, v)| k == "Enabled" && v == "true") { enabled += 1; }
++            rows.push((p.to_string(), named, h));
++        }
++    }
++    println!("materials {total}, in CDB {found}, with HairSettings {with} (Enabled {enabled})");
++    println!("by name: {by_name:?}  (count in CDB, count with component)");
++    for (p, named, h) in &rows { println!("ROW\t{}\t{}\t{}", named, p, h.iter().map(|(k,v)| format!("{k}={v}")).collect::<Vec<_>>().join(";")); }
++    for p in paths.lines().filter(|l| l.to_lowercase().ends_with(".mat")) {
++        let l = p.to_lowercase();
++        if ["\\hair\\","\\beards\\","eyebrow","eyelash","\\faces\\"].iter().any(|k| l.contains(k)) {
++            println!("DIR\t{}\t{}", match idx.zz_hair(p) { None => "not-in-cdb", Some(None) => "no", Some(Some(_)) => "YES" }, p);
++        }
++    }
++    Ok(())
++}
+diff --git a/crates/sfmaterial/src/index.rs b/crates/sfmaterial/src/index.rs
+index 5e75c42fa..4bc8278ed 100644
+--- a/crates/sfmaterial/src/index.rs
++++ b/crates/sfmaterial/src/index.rs
+@@ -300,6 +300,7 @@ pub struct MaterialIndex {
+     /// (Enabled, Settings.EmissiveTint rgb, Settings.LuminousEmittance).
+     emissive: EmissiveCaptureMap,
+     translucency: std::collections::HashMap<u32, (Option<bool>, Option<f32>)>,
++    zz_hair: std::collections::HashMap<u32, Vec<(String, String)>>,
+     /// #7174 — `Objects` rows whose `PersistentID` key an earlier row already took (the later
+     /// row wins). Zero on the base CDB (500,403 rows, 500,403 keys, measured 2026-11-21).
+     key_collisions: usize,
+@@ -592,6 +593,13 @@ impl MaterialIndex {
+     /// first layer wins a slot. Blender / UV-stream / LOD refs are
+     /// blend-graph controls, not texture sources, and are not walked
+     /// (their mask textures are an unmodeled feature - deliberate).
++    pub fn zz_hair(&self, path: &str) -> Option<Option<Vec<(String, String)>>> {
++        let root = *self.objects_by_key.get(&material_key(path))?;
++        let mut nodes: Vec<u32> = self.ancestry(root).collect();
++        for (_, m) in self.layer_materials(root) { nodes.extend(self.ancestry(m)); }
++        Some(nodes.iter().find_map(|n| self.zz_hair.get(n).cloned()))
++    }
++
+     pub fn lookup(&self, path: &str) -> Option<CdbMaterial> {
+         let key = material_key(path);
+         let root = *self.objects_by_key.get(&key)?;
+@@ -959,6 +967,12 @@ impl MaterialIndex {
+             // as `…Component` — so the capture never fired and `use_sss`
+             // / `transmissive_scale` were always `None`. `Enabled` is not
+             // kept: the fields stay parked downstream (#5196).
++            "BSMaterial::HairSettingsComponent" => {
++                let v = o.fields.iter().map(|(k, v)| (k.clone(), match v {
++                    Value::Bool(b) => b.to_string(), Value::Float(f) => format!("{f}"),
++                    Value::String(s) => s.clone(), other => format!("{other:?}") })).collect();
++                self.zz_hair.entry(row.object).or_insert(v);
++            }
+             "BSMaterial::TranslucencySettingsComponent" => {
+                 let mut sss = None;
+                 let mut scale = None;

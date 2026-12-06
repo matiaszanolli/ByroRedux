@@ -14,6 +14,7 @@
 //! | `hair_name` / `facegen` | The denominator match; whether the model is a pre-baked head |
 //! | `material` / `material_read` | The material file the shader names, and whether it parsed |
 //! | `part_by_name` | `PNAM` of the head part whose editor id equals the shape name (`0of3` = a `HNAM` extra of a hair part), to test whether that link exists |
+//! | `own_part` | FaceGen heads only (HAIR-CLS-013): `own` = the shape name is an editor id in the NPC's own part list (`PNAM` parts and their `HNAM` extras), `other` = it names a part but not one of this NPC's, `none` = it names no part, `no_npc` / `no_list` = the head's NPC or its part list was not found |
 //! | `texture` | Base-colour path of the imported shape, for reading rows by hand. Never a signal |
 //! | `test` / `blend` | `NiAlphaProperty` bits as authored, before the importer's own rules |
 //! | `zwrite` / `vcol` | From the imported shape of the same name: depth write, and vertex colour (`white`, `rgb`, `alpha`) |
@@ -30,7 +31,7 @@ mod hair_census;
 use byroredux_core::string::StringPool;
 use byroredux_nif::corpus::is_nif_entry;
 use byroredux_nif::import::{ImportedMesh, import_nif};
-use hair_census::{Archive, Materials, read_records, rooted, shapes};
+use hair_census::{Archive, Materials, Records, read_records, rooted, shapes};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -54,6 +55,27 @@ fn vertex_colour(mesh: &ImportedMesh) -> &'static str {
         "rgb"
     } else {
         "white"
+    }
+}
+
+/// HAIR-CLS-013: whether a FaceGen head's shape names one of its own NPC's head parts.
+fn own_part(records: &Records, model: &str, stem: &str, part: &str) -> &'static str {
+    if !model.contains("facegen") {
+        return "-";
+    }
+    // `...\facegeom\<plugin>\<8 hex digits>.nif`
+    let mut tail = model.rsplit('\\');
+    let id = tail
+        .next()
+        .and_then(|f| u32::from_str_radix(f.trim_end_matches(".nif"), 16).ok());
+    let plugin = tail.next().unwrap_or_default();
+    let Some(id) = id else { return "no_npc" };
+    match records.npc_parts.get(&(plugin.to_string(), id & 0x00FF_FFFF)) {
+        None => "no_npc",
+        Some(names) if names.is_empty() => "no_list",
+        Some(names) if names.contains(stem) => "own",
+        Some(_) if part != "-" => "other",
+        Some(_) => "none",
     }
 }
 
@@ -83,7 +105,7 @@ fn main() -> anyhow::Result<()> {
     let (mut parsed, mut unreadable, mut hair_blocks) = (0usize, 0usize, 0usize);
 
     println!(
-        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tzwrite\tvcol\tmaterial\tmaterial_read\tpart_by_name\ttexture"
+        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tzwrite\tvcol\tmaterial\tmaterial_read\tpart_by_name\town_part\ttexture"
     );
     for path in &meshes {
         let archive = Archive::open(path)?;
@@ -153,12 +175,13 @@ fn main() -> anyhow::Result<()> {
                 // Imported names carry a `:n` suffix on some games.
                 let stem = name.split(':').next().unwrap_or("").to_ascii_lowercase();
                 let part = records.parts.get(&stem).map_or("-", String::as_str);
+                let own_part = own_part(&records, &model, &stem, part);
                 let texture = mesh
                     .and_then(|m| m.material.textures.base_color)
                     .and_then(|key| pool.resolve(key))
                     .unwrap_or("-");
                 println!(
-                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}\t{part}\t{texture}",
+                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}\t{part}\t{own_part}\t{texture}",
                     u8::from(shape.sss),
                     u8::from(hair_name),
                     u8::from(facegen),
