@@ -7,7 +7,7 @@ use crate::crafting::transaction::{confirm, confirm_with, plan_for_copy, preview
 use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
 use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
 use byroredux_plugin::esm::records::common::CommonItemFields;
-use byroredux_plugin::esm::records::{ItemRecord, ObjectModRecord};
+use byroredux_plugin::esm::records::{AttackDamageEdit, ItemRecord, ObjectModRecord};
 
 const WEAPONS_BENCH: u32 = 0x1AB;
 const ARMOR_BENCH: u32 = 0x1AC;
@@ -37,6 +37,8 @@ const MOD_SIZE: u32 = 0x206;
 const MOD_PAINT: u32 = 0x207;
 const LOOSE_DAMAGE: u32 = 0x210;
 const LOOSE_RAPID: u32 = 0x211;
+/// The pistol's authored damage in the fixture's catalog.
+const PISTOL_DAMAGE: f32 = 20.0;
 
 /// The recipe record that makes `omod`.
 const fn recipe_of(omod: u32) -> u32 {
@@ -84,11 +86,11 @@ fn gear() -> (World, EntityId, Station, Station) {
         );
     }
     let mods: [(u32, ObjectModRecord, ConditionList); 8] = [
-        (MOD_DAMAGE, omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_DAMAGE), vec![]),
-        (MOD_RAPID, omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_RAPID), vec![]),
+        (MOD_DAMAGE, ObjectModRecord { attack_damage: AttackDamageEdit::Multiply(0.5), ..omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_DAMAGE) }, vec![]),
+        (MOD_RAPID, ObjectModRecord { attack_damage: AttackDamageEdit::Unmodeled, ..omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_RAPID) }, vec![]),
         (MOD_RIFLE, omod(b"WEAP", AP_RECEIVER, &[MA_RIFLE], 0), vec![]),
         (MOD_LINING, omod(b"ARMO", AP_LINING, &[], 0), vec![]),
-        (MOD_STOCK, omod(b"WEAP", AP_MATERIAL, &[], 0), vec![]),
+        (MOD_STOCK, ObjectModRecord { attack_damage: AttackDamageEdit::Multiply(0.25), ..omod(b"WEAP", AP_MATERIAL, &[], 0) }, vec![]),
         (MOD_PERKED, omod(b"WEAP", AP_MATERIAL, &[], 0), has_perk()),
         (MOD_SIZE, ObjectModRecord { added_keywords: vec![KW_SIZE_A], ..omod(b"ARMO", AP_SIZE, &[], 0) }, vec![]),
         (MOD_PAINT, omod(b"ARMO", AP_PAINT, &[], 0), size_a_item()),
@@ -112,7 +114,9 @@ fn gear() -> (World, EntityId, Station, Station) {
     let (mut world, player) = crafting_world(&index);
     world.insert_resource(ItemInstancePool::new());
     world.register::<byroredux_core::character::Perks>();
-    world.insert_resource(crate::inventory::InventoryCatalog::with_pickup_bases(&[PISTOL, LEATHER_CHEST, LOOSE_DAMAGE, LOOSE_RAPID, STEEL_SCRAP]));
+    world.insert_resource(
+        crate::inventory::InventoryCatalog::with_pickup_bases(&[PISTOL, LEATHER_CHEST, LOOSE_DAMAGE, LOOSE_RAPID, STEEL_SCRAP]).with_weapon_damage(PISTOL, PISTOL_DAMAGE),
+    );
     let weapons = Station::at(place(&mut world, WEAPONS_BENCH));
     let armor = Station::at(place(&mut world, ARMOR_BENCH));
     give(&mut world, player, STEEL_SCRAP, 20);
@@ -300,4 +304,32 @@ fn a_bench_installs_only_its_class() {
     assert!(crate::crafting::craft_for_copy(&world, recipe_of(MOD_DAMAGE), armor, None).is_err(), "weapon mod at an armor bench");
     assert_eq!(world.get::<Inventory>(player).unwrap().count_of(STEEL_SCRAP), 20, "nothing was spent");
     let _ = &mut world;
+}
+
+/// A weapon modification's `Attack Damage` rows change the damage of the copy that carries it, and only that copy:
+/// `base * (1 + the sum of the installed modifications' Value 1)` (corpus §6, #7788). Equipping reads it, and so does
+/// installing on the copy already held in hand; a modification whose row has no sourced rule leaves the item as authored.
+#[test]
+fn a_weapon_modifications_damage_row_changes_the_equipped_copys_damage_and_only_that_copy() {
+    use byroredux_core::ecs::components::{EquippedWeapon, InventoryIndex};
+    let (mut world, player, weapons, _) = gear();
+    world.insert_resource(byroredux_scripting::PendingSkillAdvances::default());
+    // The fixture's receiver mod is +50% damage, the stock +25%, the rapid receiver has a row with no sourced rule.
+    let plain = copy_row(&world, player, None);
+    let both = copy_row(&world, player, Some(install(&world, &[MOD_DAMAGE, MOD_STOCK])));
+    let declined = copy_row(&world, player, Some(install(&world, &[MOD_DAMAGE, MOD_RAPID])));
+    let equipped = |world: &mut World, row: usize| {
+        crate::inventory::reconcile_equipped_weapon(world, player, Some(InventoryIndex(row as u32)));
+        world.get::<EquippedWeapon>(player).unwrap().damage
+    };
+    assert_eq!(equipped(&mut world, plain), 20.0, "no modifications: the authored damage");
+    assert_eq!(equipped(&mut world, both), 20.0 * (1.0 + 0.5 + 0.25), "the multipliers sum, they do not compound");
+    assert_eq!(equipped(&mut world, declined), 20.0, "a row with no sourced rule leaves the item as authored");
+    // Installing on the copy held in hand follows it; another copy of the base is untouched.
+    let held = copy_row(&world, player, None);
+    crate::inventory::reconcile_equipped_weapon(&mut world, player, Some(InventoryIndex(held as u32)));
+    crate::crafting::craft_for_copy(&world, recipe_of(MOD_DAMAGE), weapons, Some(held)).unwrap();
+    assert_eq!(world.get::<EquippedWeapon>(player).unwrap().damage, 30.0, "the equipped copy took +50%");
+    assert_eq!(mods_in(&world, player, plain), Vec::<u32>::new());
+    assert_eq!(equipped(&mut world, plain), 20.0, "the copy that was not selected is unchanged");
 }

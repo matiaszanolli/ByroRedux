@@ -94,6 +94,15 @@ impl InventoryCatalog {
         Self { entries, player_base_form_id: 0x14, ..Self::default() }
     }
 
+    /// This catalog with `base` known as a weapon of `damage` (a test fixture).
+    #[cfg(test)]
+    pub(crate) fn with_weapon_damage(mut self, base: u32, damage: f32) -> Self {
+        if let Some(entry) = self.entries.get_mut(&base) {
+            entry.weapon_damage = Some(damage);
+        }
+        self
+    }
+
     /// One item's catalogued display name, if it has one.
     pub(crate) fn item_name(&self, base_form_id: u32) -> Option<&str> {
         self.entries.get(&base_form_id).map(|definition| definition.name.as_str())
@@ -109,6 +118,11 @@ impl InventoryCatalog {
     /// One `base_form_id` item's gold value; 0 for an item outside the catalog.
     pub(crate) fn item_value(&self, base_form_id: u32) -> u32 {
         self.entries.get(&base_form_id).map_or(0, |definition| definition.value)
+    }
+
+    /// One weapon's authored damage, `None` for an item that is not a weapon or is outside the catalog.
+    pub(crate) fn weapon_damage(&self, base_form_id: u32) -> Option<f32> {
+        self.entries.get(&base_form_id)?.weapon_damage
     }
 
     /// The total weight `inventory` carries (M47.2 encumbrance, the
