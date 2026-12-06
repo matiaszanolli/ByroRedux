@@ -1,0 +1,26 @@
+# A20 control candidates (#7787 Phase 4b entry): FNV legacy_no_signal shapes by base texture and normal map, whole-archive counts (not the ring), with the normal alpha's mean.
+# Command: env_mask_census --list-mean <word>... --textures <FNV textures BSAs> <FNV meshes BSAs>. Columns: shapes, mean, base, normal.
+2	0.038	textures\architecture\novac\novac_dino_mouth.dds	textures\architecture\novac\novac_dino_mouth_n.dds
+1	0.999	textures\architecture\urban\dumpster01.dds	textures\architecture\urban\dumpster01_n.dds
+12	0.356	textures\architecture\westside\craftsmanhome.dds	textures\architecture\westside\craftsmanhome_n.dds
+6	0.189	textures\architecture\westside\craftsmanroofing.dds	textures\architecture\westside\craftsmanroofing_n.dds
+5	0.263	textures\architecture\westside\craftsmansiding.dds	textures\architecture\westside\craftsmansiding_n.dds
+77	0.634	textures\architecture\westside\nvcraftsmanintceiling.dds	textures\architecture\westside\nvcraftsmanintceiling_n.dds
+2	0.079	textures\armor\headgear\cowboyhat02.dds	textures\armor\headgear\cowboyhat02_n.dds
+2	0.081	textures\armor\headgear\cowboyhat03.dds	textures\armor\headgear\cowboyhat03_n.dds
+3	0.065	textures\armor\headgear\cowboyhat\cowboy_hat_04_d.dds	textures\armor\headgear\cowboyhat\cowboy_hat_04_n.dds
+2	0.046	textures\armor\headgear\cowboyhat\cowboy_hat_05_d.dds	textures\armor\headgear\cowboyhat\cowboy_hat_05_n.dds
+3	0.066	textures\armor\republicans\bandana.dds	textures\armor\republicans\bandana_n.dds
+5	0.274	textures\clutter\dumpster\dumpster.dds	textures\clutter\dumpster\dumpster_n.dds
+14	0.213	textures\clutter\fence\nv_fencepicket01.dds	textures\clutter\fence\nv_fencepicket01_n.dds
+29	0.144	textures\clutter\fence\nv_fencepicket02.dds	textures\clutter\fence\nv_fencepicket02_n.dds
+13	0.042	textures\clutter\fence\nvgoodspringsfence.dds	textures\clutter\fence\nvgoodspringsfence_n.dds
+2	0.348	textures\clutter\mailbox\mailboxclean01.dds	textures\clutter\mailbox\mailboxclean01_n.dds
+4	0.150	textures\clutter\mailbox\mailboxold02.dds	textures\clutter\mailbox\mailboxold02_n.dds
+55	0.103	textures\clutter\pbfence\pbfence.dds	textures\clutter\pbfence\pbfence_n.dds
+3	0.078	textures\creatures\protectron\cowboyhat_d.dds	textures\creatures\protectron\cowboyhat_n.dds
+4	0.150	textures\traps\trapmailboxbomb01.dds	textures\clutter\mailbox\mailboxold02_n.dds
+1	0.105	textures\vehicles\mobilehome01nv.dds	textures\vehicles\mobilehome01nv_n.dds
+27	0.126	textures\vehicles\mobilehome02nv.dds	textures\vehicles\mobilehome02nv_n.dds
+1	0.097	textures\vehicles\motorcycle01.dds	textures\vehicles\motorcycle01_n.dds
+7	0.097	textures\vehicles\motorcycle01hulk.dds	textures\vehicles\motorcycle01_n.dds

@@ -13,7 +13,8 @@
 //! texture's alpha statistics, the cross-check for the decoder.
 //! `--list-high <category>` also lists, for that path category, the base
 //! textures of the shapes whose mask mean is 0.65 or more (the V14 follow-up
-//! on `other`).
+//! on `other`). `--list-mean <path word>` (repeatable) prints each matching
+//! base texture's normal map and mask mean, to name A20's control regions.
 //!
 //! cargo run --release -p byroredux-nif --example env_mask_census -- \
 //!     --textures "Fallout - Textures.bsa" --textures "Fallout - Textures2.bsa" \
@@ -220,6 +221,9 @@ struct MaskCensus {
     /// `--list-high`: the category to list, and its high-mean base textures.
     list_category: Option<String>,
     high: HashMap<String, usize>,
+    /// `--list-mean`: path words, and each matching (base, normal) pair's shapes and mean.
+    watch: Vec<String>,
+    watched: BTreeMap<(String, String), (usize, f32)>,
 }
 
 /// A mask mean at or above this is the top bucket of [`MEAN_BUCKETS`].
@@ -262,6 +266,12 @@ impl MaskCensus {
                 _ => ("alpha_varying", Some(mean)),
             },
         };
+        if let (Some(mean), Some(normal)) = (mean, normal) {
+            let base = base.to_ascii_lowercase();
+            if self.watch.iter().any(|word| base.contains(word.as_str())) {
+                self.watched.entry((base, normal.to_string())).or_insert((0, mean)).0 += 1;
+            }
+        }
         if mean.is_some_and(|mean| mean >= HIGH_MEAN)
             && self.list_category.as_deref() == Some(category)
         {
@@ -342,10 +352,11 @@ fn scan(
 fn main() {
     let mut args = std::env::args().skip(1);
     let (mut paths, mut texture_paths) = (Vec::new(), Vec::new());
-    let mut list_category = None;
+    let (mut list_category, mut watch) = (None, Vec::new());
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--textures" => texture_paths.push(args.next().expect("--textures <BSA>")),
+            "--list-mean" => watch.push(args.next().expect("--list-mean <path word>").to_ascii_lowercase()),
             "--list-high" => list_category = Some(args.next().expect("--list-high <category>")),
             "--alpha-of" => {
                 let file = args.next().expect("--alpha-of <file.dds>");
@@ -377,6 +388,8 @@ fn main() {
         parallax_alpha: 0,
         list_category,
         high: HashMap::new(),
+        watch,
+        watched: BTreeMap::new(),
     });
     let mut counts = BTreeMap::new();
     for path in &paths {
@@ -427,6 +440,9 @@ fn main() {
                 "{category}\t{state}\t{}\t{}\t{}\t{}\t{}\t{}",
                 row.shapes, b[0], b[1], b[2], b[3], b[4]
             );
+        }
+        for ((base, normal), (shapes, mean)) in &masks.watched {
+            println!("mean\t{shapes}\t{mean:.3}\t{base}\t{normal}");
         }
         if let Some(category) = &masks.list_category {
             let mut high: Vec<_> = masks.high.iter().collect();
