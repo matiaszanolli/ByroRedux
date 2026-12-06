@@ -218,3 +218,65 @@ A hair record can carry its own texture (`HairRecord::icon_path`), which the
 NPC spawn does not read today; it takes the record's model and tint. Whether
 these placeholders are what that texture replaces has not been checked.
 
+
+## Derivation prototype (A10, 2026-12-06)
+
+`scripts/hair-derive-prototype.py` scores candidate derivations against the labelled sample with the bars of
+PRD Q11 (revision 8): direction passes when a card's median axis error over its strokes is at most 25° and at
+least 80 % of a game's 20 cards pass; the root end must be right on at least 90 %. It is offline Python, takes no
+game as input (HAIR-DER-012), and reads the card pictures and geometry the labelling `prepare` step cut. The
+Rust preparation code (`hair_derive`) is Phase 3.
+
+**These numbers are measured on the cards the rules were written against.** The window sizes and the cue
+combinations were declared before they were run and every one is reported, but the sample is the only data there
+is, so they show that a rule is plausible, not that it generalises. The labels are also the owner's strokes on
+the strands they could see, so the direction scores say how well the tensor agrees where a strand is visible.
+
+### Strand direction
+
+A structure tensor of the luminance (weighted by coverage), inside the card's own UV footprint with the
+silhouette edge eroded, gives an axis. Two readings of it:
+
+| Game | One axis per card (luminance) | Per-texel field, window 5 % / 10 % / 20 % of the picture, read at each stroke |
+|---|---|---|
+| FNV | 16 of 20, median 12.6° | 20 / 20 / 19 of 20 |
+| FO3 | 14 of 20, median 13.3° | 20 / 20 / 17 of 20 |
+| Oblivion | 13 of 20, median 14.0° | 15 / 15 / 15 of 20 |
+| Skyrim SE | 15 of 20, median 15.7° | 20 / 20 / 19 of 20 |
+| FO4 | 19 of 20, median 3.5° | 20 / 20 / 20 of 20 |
+
+- One axis per card misses on cards whose own strokes fan out by 30° or more (curls, waves), which no single
+  axis can match. HAIR-DER-002 stores direction per texel, so the per-texel field is the reading that matches
+  the requirement. Coverage (alpha) alone is worse than luminance on every game, and both together add nothing.
+- By Q11's bar the per-texel direction passes on FNV, FO3, Skyrim SE and FO4 at windows of 5 % and 10 %, and
+  misses on Oblivion (75 %). All five Oblivion misses are the one painting `short.dds`, with coherence 0.21 to
+  0.35 and errors of 31° to 49°: the tensor is confident of an orientation the labeller did not follow. The
+  cause is not established.
+
+### Root end
+
+Each cue names the tip end of the derived axis; a cue is scored on the cards whose root is labelled.
+
+| Game | Coverage thins toward the tip | Darker end is the root | Tip toward +v | Tip hangs lower (Y-up height) |
+|---|---|---|---|---|
+| FNV | 10 / 18 | 7 / 18 | 14 / 18 | 15 / 18 |
+| FO3 | 11 / 18 | 7 / 18 | 15 / 18 | 13 / 18 |
+| Oblivion | 18 / 20 | 13 / 20 | 19 / 20 | 16 / 20 |
+| Skyrim SE | 13 / 20 | 10 / 20 | 14 / 20 | 14 / 20 |
+| FO4 | 11 / 17 | 13 / 17 | 10 / 17 | 15 / 17 |
+
+- No single cue reaches 90 % on any game but Oblivion's UV convention (95 %), which FO4 does not share (59 %).
+- Majority of taper, height and UV: FNV 14 of 18, FO3 14 of 18, Oblivion 19 of 20, Skyrim SE 15 of 20, FO4 12 of
+  17. Only Oblivion meets 90 %.
+- Using the root end only where the three agree is right on 7 of 7 (FNV), 7 of 7 (FO3), 14 of 14 (Oblivion), 8
+  of 10 (Skyrim SE) and 9 of 11 (FO4), but on only 7, 7, 14, 10 and 11 cards; the rest would keep the default.
+
+### What this says about Q11
+
+- Direction: derivable from the picture per texel on four of five games. Oblivion misses the bar as the
+  question is written and would ship as `default`.
+- Root end: as written ("right on at least 90 % of the sample") no game but Oblivion passes, and Oblivion's
+  pass rests on a UV convention FO4 does not follow. The rule that fits the data is HAIR-DER-006's confidence
+  rule: derive where the cues agree, else default. Q11 does not say whether the 90 % applies to the derived
+  cards or to the whole sample, and the answer decides the verdict. That wording is the owner's.
+- Layer depth and strand variation were not prototyped here.
