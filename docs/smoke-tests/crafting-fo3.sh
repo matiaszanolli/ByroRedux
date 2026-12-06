@@ -22,6 +22,10 @@
 #   7. Each craft raises `Weapons Created` by one and gives no experience (CRFT-TXN-007).
 #   8. A save and load restore the inventory, each rifle's condition, the stat and the learned note, and the
 #      workbench still makes the weapon once (CRFT-SAVE-001).
+#   9. The other six branches, each from its schematic item: the same four-component exchange, once, and the
+#      stat; the repaired weapons arrive at 0.1125 (Repair 15 x the 0.75 base bonus), the Bottlecap Mine and the
+#      Nuka Cocktail at full condition in the tier's count (1, 2, 3). The Fallout 3 achievement (40) is awarded by
+#      the seventh branch's first weapon and not before (CRFT-TXN-007).
 # The independently authored schematic extension (Q2) is an engine test: crafting/tests/plugin_fixtures/schematic_mod.rs.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -39,11 +43,11 @@ CRAFT_RUST_LOG="warn,byroredux::save_io::live_load=info" crafting_boot --game fo
 crafting_player
 crafting_goto_bench 000BB001
 
-# One press of the workbench's menu button for the Railway Rifle, then every box it leaves is closed.
-press_railway() {
+# One press of the workbench's menu button, then every box it leaves is closed.
+press_button() {
     crafting_cmd "script.activate 0x000BB001" "$LOG_DIR/activate-$1.log" || crafting_fail "script.activate unavailable"
     sleep 2
-    crafting_cmd "ui.answer 5" "$LOG_DIR/answer-$1.log" || crafting_fail "ui.answer unavailable"
+    crafting_cmd "ui.answer $2" "$LOG_DIR/answer-$1.log" || crafting_fail "ui.answer unavailable"
     crafting_expect "$LOG_DIR/answer-$1.log" "ui.answer: answered" "the workbench's menu did not appear"
     sleep 2
     local box
@@ -54,6 +58,8 @@ press_railway() {
     done
 }
 
+press_railway() { press_button "$1" 5; }
+
 counts() {
     local form
     for form in "${INPUTS[@]}" 00004348; do
@@ -61,9 +67,9 @@ counts() {
     done
 }
 
-# The condition of each held Railway Rifle copy, in inventory order.
+# The condition of each held copy of a form (the Railway Rifle by default), in inventory order.
 conditions() {
-    crafting_cmd "inventory.status 0x00004348" "$LOG_DIR/copies.log" || crafting_fail "inventory.status unavailable"
+    crafting_cmd "inventory.status 0x${1:-00004348}" "$LOG_DIR/copies.log" || crafting_fail "inventory.status unavailable"
     { grep -oE 'condition=[0-9.a-z]+' "$LOG_DIR/copies.log" || true; } | cut -d= -f2 | tr '\n' ' '
 }
 
@@ -161,5 +167,83 @@ crafting_expect "$LOG_DIR/list-loaded.log" "0001B01E:5" "the learned Railway Rif
 press_railway after-load
 expect_state "the craft after the load" "0 0 0 0 4" 4 "0.113 0.150 0.188 0.188"
 
-crafting_pass "three schematics taught the note's tiers, each menu press spent its four components once and" \
-    "made one rifle at that tier's condition with one stat step, and a save and load kept all of it."
+# 9. The other six branches. A schematic item teaches its note, the branch is listed, and a press with
+# exactly one set of components makes the output once.
+achievement() {
+    crafting_cmd "achievement.has 40" "$LOG_DIR/achievement.log" || crafting_fail "achievement.has unavailable"
+    grep -oE '= [01]' "$LOG_DIR/achievement.log" | head -1 | tr -dc '01'
+}
+
+learn() { # name button item note
+    crafting_cmd "inv.add 0x$3 1" "$LOG_DIR/add-$1-item.log" || crafting_fail "inv.add unavailable"
+    sleep 2
+    has_note "$4" "the $1 schematic did not teach its note"
+    crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/list-$1.log" || crafting_fail "craft unavailable"
+    crafting_expect "$LOG_DIR/list-$1.log" "0001B01E:$2" "the learned $1 is not listed"
+}
+
+craft() { # name button output added conditions tag form:count...
+    local name="$1" button="$2" output="$3" added="$4" want="$5" tag="$6" pair form cost got
+    shift 6
+    local -A had=()
+    for pair in "$@"; do
+        crafting_cmd "inv.add 0x${pair%%:*} ${pair#*:}" "$LOG_DIR/add-$tag-${pair%%:*}.log" || crafting_fail "inv.add unavailable"
+        had["${pair%%:*}"]="$(crafting_count "${pair%%:*}")"
+    done
+    local made stat
+    made="$(crafting_count "$output")"
+    stat="$(rewards)"
+    press_button "$tag" "$button"
+    for pair in "$@"; do
+        form="${pair%%:*}"
+        cost="${pair#*:}"
+        got="$(crafting_count "$form")"
+        [[ "$got" -eq $((had[$form] - cost)) ]] || crafting_fail "$name ($tag): $form ${had[$form]} -> $got, expected $cost spent"
+    done
+    got="$(crafting_count "$output")"
+    [[ "$got" -eq $((made + added)) ]] || crafting_fail "$name ($tag): $output $made -> $got, expected $added more"
+    got="$(rewards)"
+    [[ "$got" == "$((${stat%% *} + 1)) xp=0" ]] || crafting_fail "$name ($tag): stat and experience '$stat' -> '$got', expected one step and no experience"
+    got="$(conditions "$output")"
+    [[ "$got" == "$want " ]] || crafting_fail "$name ($tag): conditions are '$got', expected '$want'"
+}
+
+[[ "$(achievement)" == 0 ]] || crafting_fail "the achievement is awarded before any other weapon is made"
+learn dart 2 000BAFFA 00033BC7
+craft dart 2 0000432A 1 "0.113" dart 0002210E:1 0002210F:1 00022110:1 00022111:1
+learn deathclaw 3 000BAFFC 00033BC8
+craft deathclaw 3 0000432B 1 "0.113" deathclaw 0002210A:1 0002210B:1 0002210C:1 0002210D:1
+learn rockit 6 000BAFFF 00033BCB
+craft rockit 6 0000434B 1 "0.113" rockit 000220FF:1 00022100:1 00022101:1 00022102:1
+learn shishkebab 7 000BB000 00033BCC
+craft shishkebab 7 0000434E 1 "0.113" shishkebab 000220FB:1 000220FC:1 00025E03:1 000220FE:1
+
+# The Bottlecap Mine and the Nuka Cocktail are always at full condition (a stack with no copy data is full),
+# and the note's tier is the count.
+learn mine 1 000BAFFB 00033BCE
+craft mine 1 0000433A 1 "none" mine1 00022107:1 00022108:1 00022109:1 0000000F:10
+crafting_cmd "inv.add 0x000BAFFB 1" "$LOG_DIR/add-mine-item-2.log" || crafting_fail "inv.add unavailable"
+sleep 2
+has_note 000C33AE "a second mine schematic did not upgrade its note"
+craft mine 1 0000433A 2 "none" mine2 00022107:1 00022108:1 00022109:1 0000000F:10
+crafting_cmd "inv.add 0x000BAFFB 1" "$LOG_DIR/add-mine-item-3.log" || crafting_fail "inv.add unavailable"
+sleep 2
+has_note 000C33AF "a third mine schematic did not upgrade its note"
+craft mine 1 0000433A 3 "none" mine3 00022107:1 00022108:1 00022109:1 0000000F:10
+[[ "$(achievement)" == 0 ]] || crafting_fail "the achievement is awarded with the Nuka Cocktail not yet made"
+
+learn nuka 4 000BAFFD 00033BC9
+craft nuka 4 00004342 1 "none" nuka1 000284F9:1 00022104:1 00022105:1 00022106:1
+[[ "$(achievement)" == 1 ]] || crafting_fail "the seventh weapon did not award achievement 40"
+crafting_cmd "inv.add 0x000BAFFD 1" "$LOG_DIR/add-nuka-item-2.log" || crafting_fail "inv.add unavailable"
+sleep 2
+has_note 000C33B4 "a second Nuka schematic did not upgrade its note"
+craft nuka 4 00004342 2 "none" nuka2 000284F9:1 00022104:1 00022105:1 00022106:1
+crafting_cmd "inv.add 0x000BAFFD 1" "$LOG_DIR/add-nuka-item-3.log" || crafting_fail "inv.add unavailable"
+sleep 2
+has_note 000C33B5 "a third Nuka schematic did not upgrade its note"
+craft nuka 4 00004342 3 "none" nuka3 000284F9:1 00022104:1 00022105:1 00022106:1
+[[ "$(rewards)" == "14 xp=0" ]] || crafting_fail "fourteen presses should make 14 stat steps: $(rewards)"
+
+crafting_pass "the Railway Rifle's three tiers, a save and a load, then the other six schematics, each spent its" \
+    "four components once for its weapon at the right condition and count, one stat step a press, achievement 40 with the seventh."

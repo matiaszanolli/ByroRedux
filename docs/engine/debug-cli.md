@@ -351,7 +351,7 @@ commands were unreachable from `byro-dbg` because `tex.missing` parsed as
 
 The console commands are registered in `byroredux/src/commands/mod.rs`
 (`build_command_registry()`) plus the save/load implementations in
-`byroredux/src/save_io.rs`. Current registered commands (**214**) grouped by
+`byroredux/src/save_io.rs`. Current registered commands (**215**) grouped by
 purpose:
 
 **FormID arguments are hex**, bare or `0x`-prefixed: `quest.show 18B4B`, `quest.show
@@ -625,6 +625,7 @@ jail.serve                  → serve the jail sentence GoToJail started (the sa
 obscript.objects [limit]    → ObScript object scripts attached to placed references: blocks, run counts, declines (M47.3)
 script.requests             → the menus and videos ObScript commands asked for (no UI shows them yet)
 misc.stat <name> [delta]    → read or change a misc stat (`_` for spaces in the name)
+achievement.has <id>        → 1 when a script awarded that achievement (`AddAchievement`), else 0
 challenge.status [CHAL id]  → New Vegas challenge progress (hex CHAL form id optional)
 
 # Legacy HUD + focused diagnostics
