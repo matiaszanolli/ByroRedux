@@ -16,7 +16,7 @@
 //! | `part_by_name` | `PNAM` of the head part whose editor id equals the shape name (`0of3` = a `HNAM` extra of a hair part), to test whether that link exists |
 //! | `own_part` | FaceGen heads only (HAIR-CLS-013): `own` = the shape name is an editor id in the NPC's own part list (`PNAM` parts and their `HNAM` extras), `other` = it names a part but not one of this NPC's, `none` = it names no part, `no_npc` / `no_list` = the head's NPC or its part list was not found |
 //! | `texture` | Base-colour path of the imported shape, for reading rows by hand. Never a signal |
-//! | `test` / `blend` | `NiAlphaProperty` bits as authored, before the importer's own rules |
+//! | `test` / `blend` / `ref` | `NiAlphaProperty` bits as authored, before the importer's own rules, and the test's reference value (`-` with no test; a `.bgsm` alpha is not read) |
 //! | `zwrite` / `vcol` | From the imported shape of the same name: depth write, and vertex colour (`white`, `rgb`, `alpha`) |
 //!
 //! ```text
@@ -105,7 +105,7 @@ fn main() -> anyhow::Result<()> {
     let (mut parsed, mut unreadable, mut hair_blocks) = (0usize, 0usize, 0usize);
 
     println!(
-        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tzwrite\tvcol\tmaterial\tmaterial_read\tpart_by_name\town_part\ttexture"
+        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tref\tzwrite\tvcol\tmaterial\tmaterial_read\tpart_by_name\town_part\ttexture"
     );
     for path in &meshes {
         let archive = Archive::open(path)?;
@@ -181,12 +181,13 @@ fn main() -> anyhow::Result<()> {
                     .and_then(|key| pool.resolve(key))
                     .unwrap_or("-");
                 println!(
-                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}\t{part}\t{own_part}\t{texture}",
+                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}\t{part}\t{own_part}\t{texture}",
                     u8::from(shape.sss),
                     u8::from(hair_name),
                     u8::from(facegen),
                     u8::from(shape.test),
                     u8::from(shape.blend),
+                    shape.threshold.map_or("-".into(), |t| t.to_string()),
                     u8::from(material_read),
                 );
                 *counts

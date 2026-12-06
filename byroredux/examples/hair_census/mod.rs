@@ -72,6 +72,8 @@ pub struct Shape {
     pub sss: bool,
     pub test: bool,
     pub blend: bool,
+    /// The alpha-test reference (0-255) of the `NiAlphaProperty` that enables the test.
+    pub threshold: Option<u8>,
     /// The `.bgsm` / `.bgem` the shader names, and whether the census could read it.
     pub material: Option<(String, bool)>,
 }
@@ -141,6 +143,9 @@ fn read_property(block: &dyn NiObject, bsver: u32, materials: &mut Materials, sh
     if let Some(alpha) = block.as_any().downcast_ref::<NiAlphaProperty>() {
         shape.blend |= alpha.flags & 0x0001 != 0;
         shape.test |= alpha.flags & 0x0200 != 0;
+        if alpha.flags & 0x0200 != 0 {
+            shape.threshold = Some(alpha.threshold);
+        }
         return;
     }
     if block.block_type_name() == "HairShaderProperty" {

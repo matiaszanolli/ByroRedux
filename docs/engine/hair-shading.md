@@ -360,3 +360,81 @@ FaceGen shapes in 1,375 heads:
   NPC takes its parts from a template was not checked.
 - The 38 shapes with a signal whose name is not in the NPC's list are not decided by this rule.
 
+
+## Core threshold (HAIR-EDGE-003, 2026-12-06)
+
+The rule has to cover every authored alpha state of §"Alpha state as authored". The census now also reads the test's
+reference value (`hair_signal_census`, column `ref`; a `.bgsm` alpha is not read, so Fallout 4's numbers are the
+`NiAlphaProperty` ones). Classed shapes, distinct per mesh and shape:
+
+| Game | Shapes | Test off | Test on, reference 0 | Test on, reference above 0 | References above 0 |
+|---|---|---|---|---|---|
+| Fallout: New Vegas | 159 | 107 | 52 | 0 | none |
+| Fallout 3 | 158 | 105 | 53 | 0 | none |
+| Oblivion | 52 | 3 | 49 | 0 | none |
+| Skyrim SE | 10,817 | 6,917 | 500 | 3,400 | 130 (999), 77 (792), 100 (635), 90 (300), 52 (296), 128 (109), 75 (81), 37 (80), and 7 values on 108 shapes (17 to 146) |
+| Fallout 4 | 3,335 | 1,524 | 101 | 1,710 | 90 (1,458), 30 (240), 165 (11), 128 (1) |
+
+A reference of 0 passes every fragment, so a test with reference 0 is a test that was never set. Skyrim SE and
+Fallout 4 are the only games that author a reference (5,110 shapes, median 90 of 255; 100 on Skyrim SE, 90 on
+Fallout 4).
+
+**The rule.** The core threshold of a hair draw is the authored test reference when the alpha test is on and the
+reference is above 0, and the engine constant `T0 = 90 / 255 = 0.353` otherwise. `mat.dump` prints the value and
+`authored` or `engine constant`. `T0` is the median of the authored references, so a shape with none gets what the
+shapes of the same games that have one get.
+
+How much `T0` matters, from the base-colour alpha of the labelled sample's own textures (share of the texels with
+any coverage that have alpha at or above the threshold, median over textures):
+
+| Game | Textures | Partial-alpha texels | at 0.1 | at 0.353 | at 0.5 |
+|---|---|---|---|---|---|
+| Fallout: New Vegas | 24 | 43 % | 0.93 | 0.85 | 0.82 |
+| Fallout 3 | 25 | 41 % | 0.93 | 0.85 | 0.83 |
+| Oblivion | 5 | 39 % | 0.96 | 0.89 | 0.86 |
+| Skyrim SE | 16 | 64 % | 0.92 | 0.83 | 0.65 |
+| Fallout 4 | 7 | 22 % | 0.96 | 0.92 | 0.91 |
+
+For the three games that author no reference the core share moves by 10 to 11 points across the whole range 0.1 to 0.5,
+and 2 to 3 points from 0.353 to 0.5, so the constant is not delicate there. Skyrim's blend-only shapes (6,889) are
+where it matters: the share falls 18 points from 0.353 to 0.5. Which value looks right on the rendered fringe is
+a Phase 2 question (A12 close-ups); the rule fixes where the value comes from, not that it is final.
+
+## Distance threshold (HAIR-LOD-001, 2026-12-06)
+
+A card's width is its second principal extent (the card is a strip: first extent its length). Over the 101 labelled
+cards, in engine units, with the length of the median card:
+
+| Game | Cards | Width p10 / median / p90 | Median length |
+|---|---|---|---|
+| Fallout: New Vegas | 38 | 2.0 / 6.2 / 11.5 | 10.6 |
+| Fallout 3 | 38 | 2.0 / 6.1 / 12.3 | 9.3 |
+| Oblivion | 21 | 2.0 / 3.2 / 8.5 | 9.9 |
+| Skyrim SE | 35 | 1.8 / 5.6 / 13.6 | 10.2 |
+| Fallout 4 | 22 | 1.2 / 2.7 / 11.1 | 9.3 |
+
+(New Vegas and Fallout 3 share cards, so their rows overlap.) The camera's vertical field of view is 45° (the
+`Camera` default, `crates/core/src/ecs/components/camera.rs`), so a card of width `w` at distance `d` covers
+`w · (H / 2) / (d · tan 22.5°)` pixels for a render height `H`.
+
+**The rule.** A hair draw takes the cheaper path when the median card width of its shape projects to under
+**2 pixels**: `d_switch = w_median · H / (4 · tan 22.5°)`. Two pixels is the sampling limit for a strip: below it
+no strand-scale highlight inside the card survives, and the fibre lobes would only alias. The width is a property
+of the shape and is computed with the other prepared inputs (HAIR-DER), so the rule costs a division per draw.
+At the median card of each game and `H = 720` that is 2,684 units (New Vegas), 2,645 (Fallout 3), 1,410 (Oblivion),
+2,450 (Skyrim SE) and 1,165 (Fallout 4); at `H = 1080`, 1.5 times that. FSR Quality renders at two thirds of the
+output height, so it reaches the threshold at two thirds of the distance. The 2 pixels is an engine choice; the
+widths are measured. What the cheaper path drops belongs to the fibre-model design, which is not written.
+
+## Derived-data budget (HAIR-DER-014, 2026-12-06)
+
+The base textures of the labelled sample are 512 × 512 on 23 of 24 New Vegas textures, 24 of 25 on Fallout 3 and 4
+of 5 on Oblivion; Skyrim SE has 9 at 512², 4 at 2048², 1 at 1024² and 2 at 256 × 128; Fallout 4 has 5 at 1024² and
+2 at 2048². A derived direction map is two bytes per texel (RG8).
+
+**The budget.** At most one derived map per hair material, no larger than 1024 × 1024 (a direction field is smooth,
+so a 2048² texture is derived at half size): 2 MiB, or 2.7 MiB with mips, in memory and in the cache. A scene's
+derived hair data stays within **32 MiB**, which is 12 materials at the cap and a typical Wave 1 scene's 10 to 20
+at 0.5 MiB. Preparation runs off the main thread (HAIR-DER-010) and its time is reported (HAIR-DER-014); the
+time budget is set when Phase 3 can measure it, because no derivation runs in the engine yet. The sizes are
+measured, the caps are an engine choice.
