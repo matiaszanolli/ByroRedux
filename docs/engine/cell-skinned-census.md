@@ -131,8 +131,8 @@ tentacle trap, and `furnitureIdleFlavor1Slave` moves the Fallout 4 armour workbe
 |---|---|
 | Sequence-driven | NIF sequences are played by name on the reference: `PlayGroup` (TES4 CS / GECK wiki, *PlayGroup*) and `PlayGamebryoAnimation`, "a legacy nif file based animation" (CK wiki, *PlayGamebryoAnimation - ObjectReference*). Some movable statics play one continuous animation (GECK wiki, *Movable Static*) |
 | Graph-driven | `PlayAnimation` sends a named event to the object's animation graph (CK wiki, *PlayAnimation - ObjectReference*) |
-| Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): how bodies and constraints drive a skinned mesh's bones is not documented there; an original-game capture of a hanging reference would settle it |
-| Physics-driven, `BSClothExtraData` | **Open** (#7738): the solver is undocumented and the payload opaque; no source available here |
+| Physics-driven, Havok bodies | Movable statics are subject to Havok physics (GECK wiki, *Movable Static*). **Open** (#7737): no source here says how a placed model's bodies and constraints drive its bones; see [§5.2](#52-what-the-local-sources-do-say-7737-7738) for what the sources do say. An original-game capture of a hanging reference would settle it |
+| Physics-driven, `BSClothExtraData` | The payload is a Havok Cloth packfile and the block carries Havok Cloth's simulate operator ([§5.2](#52-what-the-local-sources-do-say-7737-7738), #7738). **Open**: what the solver does with it (no description of it is available here) |
 | Undriven skin (§6 row 1) | **Open** (#7739): whether the source engine skins it at all; draws the bind pose either way |
 | Rest differs from bind (§6 row 4) | The node pose (#7740), inferred from the files, not observed in the original game: see below |
 
@@ -152,6 +152,39 @@ The inference is that the source engine draws the node pose, which is what Q6 ch
 For a model whose sequence waits for `PlayGroup` (or a graph event), the same answer is an extrapolation:
 it assumes a skinned mesh is drawn from its node transforms before anything has animated them too. No
 original-game capture of such a model has been taken.
+
+### 5.2 What the local sources do say (#7737, #7738)
+
+**`BSClothExtraData` (#7738).** nif.xml leaves the payload one byte array. Two things say what is in it:
+
+- nifly reads and writes it as a Havok file: `BSClothExtraData::ToHKX` / `FromHKX` (`reference/nifly/src/ExtraData.cpp`)
+  save the bytes to, and load them from, an `.hkx`.
+- Measured on every NIF that lists the block, in `Fallout4 - Meshes.ba2` (309), Starfield `Meshes01` (298) and
+  `MeshesPatch` (191): the payload names Havok Cloth classes, and all of them carry `hclClothData`,
+  `hclSimClothData`, `hclSimClothPose`, `hclSimulateOperator`, `hclMoveParticlesOperator` and
+  `hclSimpleMeshBoneDeformOperator`. Fallout 4's payload is a Havok 2014.1.0 packfile (`hk_2014.1.0-r1`).
+  Beside them, by file: `hclObjectSpaceSkinPNOperator` (all Fallout 4; 154 of 298 and 127 of 191 in Starfield),
+  `hclBoneSpaceSkinOperator` and `hclBoneSpaceSkinPNOperator` (Starfield only, 144 of 298 and 64 of 191),
+  `hclCopyVerticesOperator` (219 of 309 in Fallout 4), `hclGatherAllVerticesOperator` and
+  `hclGatherSomeVerticesOperator`.
+
+So the solver the source engine runs is Havok Cloth. Nothing in `reference/` describes it: `havok-2013` has only the
+version patches of the `hcl` classes (`Common/Compat/Patches/*/hclPatches_*.cxx`), no cloth source. The class names say
+a simulate operator moves particles and a bone-deform operator is part of every payload, which is a reading of the
+names, not a description of what it writes.
+
+**Havok bodies on bone nodes (#7737).** What the sources say, none of it about a placed model:
+
+- nif.xml's `bhkCOFlags` names `SYNC_ON_UPDATE`, `SET_LOCAL`, `USE_VEL`, `BLEND_POS`, `ALWAYS_BLEND`,
+  `ANIM_TARGETED` and `DISMEMBERED_LIMB`, with no description of any of them; `bhkBlendCollisionObject` is "used in
+  skeletons" and `bhkBlendController` "only used in skeleton.nif files".
+- Gamebryo's `NiCollisionObject` declares `UpdateWorldData()` and a scene-graph object, and no more; the `bhk`
+  binding is Bethesda's, not in `reference/gamebryo-v32`.
+- Havok Animation's `hkaRagdollInstance` pairs each bone with a rigid body and has `getPoseWorldSpace` /
+  `setPoseWorldSpace` (`havok-2013/Animation/Physics2012Bridge/Instance/hkaRagdollInstance.h`). That is Havok's ragdoll
+  mechanism, and no source ties it to a model placed as a movable static.
+
+Nothing settles #7737, so it stays open.
 
 ## 6. Sites the feature touches
 
