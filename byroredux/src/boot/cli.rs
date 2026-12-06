@@ -6,6 +6,8 @@
 //! ESM/BSA flags. Both are pure `Vec<String> -> Vec<String>`, which is what
 //! makes the equivalence tests at the bottom of this file possible.
 
+use std::path::Path;
+
 use anyhow::{Context, Result};
 use byroredux_boot_request::{merge_generated_args, BootRequest};
 
@@ -341,6 +343,34 @@ pub(super) fn expand_game_profile_args(args: Vec<String>) -> Vec<String> {
     expand_game_profile_args_from(args, &crate::game_profiles::load_launch_defaults(), crate::game_profiles::load_default)
 }
 
+/// What to tell someone whose `--game` data dir is not on disk (#7754). A profile's own `root` (a `[roots]` entry,
+/// which `byro-detect --write` records) is read before any shared games root, so `--games-root`,
+/// `[defaults].games_root` and `BYROREDUX_GAMES_ROOT` do nothing for it; offering them would send the reader to a
+/// remedy that cannot work. The message says where the path came from and names the file to fix.
+fn missing_data_dir_message(
+    game_key: &str,
+    data_dir: &Path,
+    from_profile_root: bool,
+    profiles_file: Option<&Path>,
+) -> String {
+    let shown = data_dir.display();
+    if !from_profile_root {
+        return format!(
+            "--game {game_key}: resolved data dir does not exist: {shown} \
+             (run `byro-detect --write` to record where the game is installed, or set \
+              --games-root / `[defaults].games_root` / BYROREDUX_GAMES_ROOT, or override \
+              the profile's root in your profiles file)"
+        );
+    }
+    let file = profiles_file.map_or_else(|| "your profiles file".to_owned(), |path| path.display().to_string());
+    format!(
+        "--game {game_key}: resolved data dir does not exist: {shown}, the root recorded for this profile \
+         (`[roots]` in {file}). A recorded root is used as it is, so --games-root, `[defaults].games_root` and \
+         BYROREDUX_GAMES_ROOT do not apply to it. Run `byro-detect --write` to replace it with the Steam install \
+         it finds, or correct or delete the `{game_key}` line under `[roots]` in {file}"
+    )
+}
+
 /// [`expand_game_profile_args`] with the launch defaults and the profile registry handed in, so a test can expand the
 /// shipped profiles against a scratch games root rather than whatever the machine running it has (#7771).
 fn expand_game_profile_args_from(
@@ -415,12 +445,13 @@ fn expand_game_profile_args_from(
     }
     if !data_dir.exists() {
         eprintln!(
-            "--game {}: resolved data dir does not exist: {} \
-             (run `byro-detect --write` to record where the game is installed, or set \
-              --games-root / `[defaults].games_root` / BYROREDUX_GAMES_ROOT, or override \
-              the profile's root in your profiles file)",
-            game_key,
-            data_dir.display(),
+            "{}",
+            missing_data_dir_message(
+                &game_key,
+                &data_dir,
+                !entry.root.is_empty(),
+                crate::game_profiles::selected_user_path().as_deref(),
+            )
         );
         // Fall through anyway — let downstream loaders report
         // specific missing files for clearer diagnostics.
@@ -640,6 +671,36 @@ mod profile_precedence_tests {
             assert!(listed.len() > 1, "the profile lists {flag} archives: {expanded:?}");
             assert_eq!(**listed.last().unwrap(), format!("mine{flag}.bsa"), "{expanded:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod missing_data_dir_message_tests {
+    use super::missing_data_dir_message;
+    use std::path::Path;
+
+    /// #7754 — a recorded root is read before any shared games root, so the message for one must not send the
+    /// reader to `--games-root` as a remedy, and must name the file that holds the entry; a path built from the
+    /// shared root keeps all four remedies.
+    #[test]
+    fn a_recorded_root_is_named_and_not_offered_the_games_root_remedies() {
+        let file = Path::new("/home/x/.byroredux/profiles.toml");
+        let recorded = missing_data_dir_message("fnv", Path::new("/old/FNV/Data"), true, Some(file));
+        assert!(recorded.contains("/old/FNV/Data"), "{recorded}");
+        assert!(recorded.contains("/home/x/.byroredux/profiles.toml"), "{recorded}");
+        assert!(recorded.contains("`[roots]`"), "{recorded}");
+        assert!(recorded.contains("do not apply"), "{recorded}");
+        assert!(recorded.contains("byro-detect --write"), "{recorded}");
+        assert!(!recorded.contains("or set"), "no remedy that cannot work: {recorded}");
+
+        let derived = missing_data_dir_message("fnv", Path::new("/games/Fallout New Vegas/Data"), false, Some(file));
+        for remedy in ["byro-detect --write", "--games-root", "[defaults].games_root", "BYROREDUX_GAMES_ROOT"] {
+            assert!(derived.contains(remedy), "{remedy}: {derived}");
+        }
+        assert!(!derived.contains("[roots]"), "{derived}");
+
+        // With no profiles file to name, the message still says where to look.
+        assert!(missing_data_dir_message("fnv", Path::new("/x"), true, None).contains("your profiles file"));
     }
 }
 

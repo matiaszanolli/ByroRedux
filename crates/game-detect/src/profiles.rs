@@ -469,7 +469,9 @@ pub fn user_profiles_path() -> Option<PathBuf> {
 /// across profiles and roots.
 pub const PROFILES_ENV: &str = "BYRO_PROFILES";
 
-fn selected_user_path() -> Option<PathBuf> {
+/// The per-user profiles file the engine reads this run: `$BYRO_PROFILES` when set, else
+/// [`user_profiles_path`]. What a "this entry came from your profiles file" message names (#7754).
+pub fn selected_user_path() -> Option<PathBuf> {
     selected_user_path_from(std::env::var_os(PROFILES_ENV))
 }
 

@@ -98,12 +98,21 @@ pub fn configured(profiles_path: impl AsRef<std::path::Path>) -> Vec<Candidate> 
 /// configured.
 ///
 /// This is the ordering the launcher's first run wants: honour what the user
-/// already set, fill the gaps by detection.
+/// already set, fill the gaps by detection. A configured path that is not on
+/// disk (the game was moved or uninstalled) is not something to honour: it
+/// yields to the install detection found for the same profile, so `byro-detect
+/// --write` replaces a dead record instead of re-offering it (#7754).
 pub fn detect_all(profiles_path: impl AsRef<std::path::Path>) -> Vec<Candidate> {
-    let mut all = configured(profiles_path);
-    for candidate in detect() {
-        if !all.iter().any(|seen| seen.profile == candidate.profile) {
-            all.push(candidate);
+    merge_detected(configured(profiles_path), detect())
+}
+
+/// [`detect_all`]'s merge, with the detected installs handed in.
+fn merge_detected(mut all: Vec<Candidate>, detected: Vec<Candidate>) -> Vec<Candidate> {
+    for candidate in detected {
+        match all.iter().position(|seen| seen.profile == candidate.profile) {
+            None => all.push(candidate),
+            Some(at) if !all[at].data_dir.exists() && candidate.data_dir.exists() => all[at] = candidate,
+            Some(_) => {}
         }
     }
     all
@@ -376,20 +385,49 @@ mod tests {
     #[test]
     fn configured_candidates_take_precedence_over_detection() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("profiles.toml");
-        RootOverrides {
-            roots: [("fnv".to_owned(), "/hand/edited/Data".to_owned())]
-                .into_iter()
-                .collect(),
-        }
-        .merge_into_file(&path)
-        .unwrap();
-
-        let all = detect_all(&path);
+        let hand_fixed = dir.path().join("hand/edited/Data");
+        std::fs::create_dir_all(&hand_fixed).unwrap();
+        let steam = dir.path().join("steam/Data");
+        std::fs::create_dir_all(&steam).unwrap();
+        let candidate = |data_dir: &std::path::Path, source| Candidate {
+            profile: "fnv".into(),
+            display_name: "Fallout New Vegas".into(),
+            data_dir: data_dir.to_path_buf(),
+            source,
+        };
+        let all = merge_detected(
+            vec![candidate(&hand_fixed, Source::Configured)],
+            vec![candidate(&steam, Source::Steam)],
+        );
         let fnv: Vec<&Candidate> = all.iter().filter(|c| c.profile == "fnv").collect();
         assert_eq!(fnv.len(), 1, "one entry per profile");
-        assert_eq!(fnv[0].data_dir, PathBuf::from("/hand/edited/Data"));
+        assert_eq!(fnv[0].data_dir, hand_fixed);
         assert_eq!(fnv[0].source, Source::Configured);
+    }
+
+    /// #7754 — a recorded path that is not on disk is replaced by the install detection found, so
+    /// `byro-detect --write` repairs it; with nothing detected the dead record stays to be reported.
+    #[test]
+    fn a_configured_path_that_is_gone_yields_to_the_detected_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let steam = dir.path().join("steam/Data");
+        std::fs::create_dir_all(&steam).unwrap();
+        let moved = dir.path().join("moved/Data");
+        let candidate = |data_dir: &std::path::Path, source| Candidate {
+            profile: "fnv".into(),
+            display_name: "Fallout New Vegas".into(),
+            data_dir: data_dir.to_path_buf(),
+            source,
+        };
+        let all = merge_detected(
+            vec![candidate(&moved, Source::Configured)],
+            vec![candidate(&steam, Source::Steam)],
+        );
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].data_dir.as_path(), all[0].source), (steam.as_path(), Source::Steam));
+
+        let all = merge_detected(vec![candidate(&moved, Source::Configured)], Vec::new());
+        assert_eq!((all[0].data_dir.as_path(), all[0].source), (moved.as_path(), Source::Configured));
     }
 
     #[test]
