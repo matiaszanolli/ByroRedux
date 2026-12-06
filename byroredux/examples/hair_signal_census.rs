@@ -8,11 +8,13 @@
 //!
 //! | Column | Meaning |
 //! |---|---|
-//! | `signals` | PRD §3.1 rows read from the shape's own blocks: S1, S3, S4, S5, S6, S9, S11 |
+//! | `signals` | PRD §3.1 rows read from the shape's own blocks: S1, S3, S4, S5, S6, S9, S11, S12 |
 //! | `record` | `HDPT:<PNAM>` (3 hair, 4 facial hair, 6 eyebrows) or `HAIR`, when a record names the model |
 //! | `sss` | The shape also carries a skin or eye signal of PRD `subsurface-scattering` §3.2 (HAIR-CLS-010) |
 //! | `hair_name` / `facegen` | The denominator match; whether the model is a pre-baked head |
 //! | `material` / `material_read` | The material file the shader names, and whether it parsed |
+//! | `part_by_name` | `PNAM` of the head part whose editor id equals the shape name (`0of3` = a `HNAM` extra of a hair part), to test whether that link exists |
+//! | `texture` | Base-colour path of the imported shape, for reading rows by hand. Never a signal |
 //! | `test` / `blend` | `NiAlphaProperty` bits as authored, before the importer's own rules |
 //! | `zwrite` / `vcol` | From the imported shape of the same name: depth write, and vertex colour (`white`, `rgb`, `alpha`) |
 //!
@@ -147,6 +149,11 @@ fn read_property(block: &dyn NiObject, bsver: u32, materials: &mut Materials, sh
     }
     if let Some(material) = block.as_any().downcast_ref::<NiMaterialProperty>() {
         let name = material.net.name.as_deref().unwrap_or("");
+        // The material name selects a special shader (CS wiki, *Working With Nifs 301*,
+        // § MaterialProperty: "Hair - Hair shader").
+        if name.eq_ignore_ascii_case("hair") {
+            shape.signals.insert("S12");
+        }
         shape.sss |= name.eq_ignore_ascii_case("skin") || name.eq_ignore_ascii_case("right eye");
         return;
     }
@@ -258,9 +265,18 @@ fn vertex_colour(mesh: &ImportedMesh) -> &'static str {
     }
 }
 
-/// Model paths a hair record names, rooted at `meshes\`.
-fn record_models(masters: &[String]) -> anyhow::Result<HashMap<String, String>> {
+#[derive(Default)]
+struct Records {
+    /// Model paths a hair record names, rooted at `meshes\`.
+    models: HashMap<String, String>,
+    /// `PNAM` of every head part, by lower-cased editor id. A part that a hair or beard part
+    /// lists in `HNAM` reads `<own>of<parent>`.
+    parts: HashMap<String, String>,
+}
+
+fn read_records(masters: &[String]) -> anyhow::Result<Records> {
     let mut models = HashMap::new();
+    let mut parts = HashMap::new();
     for master in masters {
         let index = byroredux_plugin::esm::parse_esm(&std::fs::read(master)?)
             .map_err(|e| anyhow::anyhow!(e))?;
@@ -268,19 +284,43 @@ fn record_models(masters: &[String]) -> anyhow::Result<HashMap<String, String>> 
         for part in index.head_parts.values() {
             let Some(kind) = part.part_type else { continue };
             *types.entry(format!("HDPT:{kind}")).or_default() += 1;
+            parts
+                .entry(part.editor_id.to_ascii_lowercase())
+                .or_insert_with(|| kind.to_string());
             if matches!(kind, 3 | 4 | 6) && !part.model_path.is_empty() {
                 models.insert(rooted(&part.model_path, "meshes"), format!("HDPT:{kind}"));
+            }
+        }
+        for parent in index.head_parts.values() {
+            let Some(kind @ (3 | 4)) = parent.part_type else {
+                continue;
+            };
+            for extra in parent
+                .extra_parts
+                .iter()
+                .filter_map(|id| index.head_parts.get(id))
+            {
+                let own = extra.part_type.map_or("?".to_string(), |t| t.to_string());
+                parts.insert(
+                    extra.editor_id.to_ascii_lowercase(),
+                    format!("{own}of{kind}"),
+                );
             }
         }
         for hair in index.hair.values() {
             *types.entry("HAIR".into()).or_default() += 1;
             if !hair.model_path.is_empty() {
-                models.insert(rooted(&hair.model_path, "meshes"), "HAIR".into());
+                let model = rooted(&hair.model_path, "meshes");
+                eprintln!(
+                    "# HAIR flags 0x{:02x} {} {model}",
+                    hair.flags, hair.editor_id
+                );
+                models.insert(model, "HAIR".into());
             }
         }
         eprintln!("# {master}: {:?} records {types:?}", index.game);
     }
-    Ok(models)
+    Ok(Records { models, parts })
 }
 
 fn main() -> anyhow::Result<()> {
@@ -302,7 +342,7 @@ fn main() -> anyhow::Result<()> {
         "usage: hair_signal_census [--esm <Master.esm>]... [--materials <ba2>] <meshes archive>..."
     );
 
-    let records = record_models(&masters)?;
+    let records = read_records(&masters)?;
     let mut materials = Materials {
         archives: material_archives,
         cache: HashMap::new(),
@@ -313,7 +353,7 @@ fn main() -> anyhow::Result<()> {
     let (mut parsed, mut unreadable, mut hair_blocks) = (0usize, 0usize, 0usize);
 
     println!(
-        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tzwrite\tvcol\tmaterial\tmaterial_read"
+        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tzwrite\tvcol\tmaterial\tmaterial_read\tpart_by_name\ttexture"
     );
     for path in &meshes {
         let archive = Archive::open(path)?;
@@ -334,7 +374,7 @@ fn main() -> anyhow::Result<()> {
             };
             parsed += 1;
             let model = rooted(entry, "meshes");
-            let record = records.get(&model);
+            let record = records.models.get(&model);
             if record.is_some() {
                 found_models.insert(model.clone());
             }
@@ -358,7 +398,7 @@ fn main() -> anyhow::Result<()> {
             for (name, shape) in found {
                 // S3 and S4 alone also appear on surfaces that are not hair, so they are
                 // reported but do not make a shape a signal carrier.
-                let classed = ["S1", "S5", "S6", "S9", "S11"]
+                let classed = ["S1", "S5", "S6", "S9", "S11", "S12"]
                     .iter()
                     .any(|s| shape.signals.contains(s));
                 let hair_name = model_names_hair || names_hair(&name);
@@ -380,8 +420,15 @@ fn main() -> anyhow::Result<()> {
                     .material
                     .as_ref()
                     .map_or(("-", false), |(path, read)| (path.as_str(), *read));
+                // Imported names carry a `:n` suffix on some games.
+                let stem = name.split(':').next().unwrap_or("").to_ascii_lowercase();
+                let part = records.parts.get(&stem).map_or("-", String::as_str);
+                let texture = mesh
+                    .and_then(|m| m.material.textures.base_color)
+                    .and_then(|key| pool.resolve(key))
+                    .unwrap_or("-");
                 println!(
-                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}",
+                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}\t{part}\t{texture}",
                     u8::from(shape.sss),
                     u8::from(hair_name),
                     u8::from(facegen),
@@ -417,7 +464,7 @@ fn main() -> anyhow::Result<()> {
     );
     eprintln!(
         "# record models: {} named, {} found in the archives given",
-        records.len(),
+        records.models.len(),
         found_models.len()
     );
     for (key, count) in counts {

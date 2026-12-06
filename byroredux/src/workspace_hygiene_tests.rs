@@ -1759,7 +1759,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Hair shading Phase 0 (#7774) re-measure: +1 file / +427 LOC — `hair_signal_census.rs`, the
         // census PRD hair-shading names as acceptance A2; it needs the nif, bsa, bgsm and plugin
         // crates together, which only the binary has.
-        ("byroredux", 6, 1281),
+        // Hair shading Phase 0 (#7774) re-measure: +47 LOC, no new target — the census gained the
+        // `Hair` material-name signal (S12), the head-part identity link and the texture column.
+        ("byroredux", 6, 1328),
         // #6818 — near_mirror_gloss_census measures the archive bindings behind the BGSM fallback.
         ("bgsm", 1, 118),
         // #5912 — +1: `fuz_census.rs`, the grounding probe for the .fuz
