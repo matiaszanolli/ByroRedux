@@ -84,6 +84,38 @@ pub(super) fn override_base_color(
         byroredux_nif::import::ImportedTextureSource::RuntimeOverride;
 }
 
+/// The meshes of `scene` whose base-colour texture is named but resolves to no
+/// file (#7780).
+///
+/// Oblivion's hair NIFs carry stand-in textures: four Orc hairs name
+/// `textures\grey.dds` and three Khajiit manes `grey_mane.dds`, files no
+/// archive holds, while the HAIR record's `ICON` names the texture those
+/// meshes' UVs were authored against. Only a mesh whose own texture is
+/// absent is listed: where the NIF's texture exists, the record's does not
+/// replace it, because Fallout 3 and New Vegas hair records name textures
+/// that fit their meshes no better than the NIF's own (a `HairBalding`
+/// vertex lands on an opaque texel 31% of the time in the record's texture
+/// against 51% in the NIF's).
+pub(super) fn unresolved_base_color_meshes(
+    scene: &byroredux_nif::import::ImportedScene,
+    pool: &byroredux_core::string::StringPool,
+    has_texture: impl Fn(&str) -> bool,
+) -> Vec<usize> {
+    scene
+        .meshes
+        .iter()
+        .enumerate()
+        .filter(|(_, mesh)| {
+            mesh.material
+                .textures
+                .base_color
+                .and_then(|key| pool.resolve(key))
+                .is_some_and(|path| !path.is_empty() && !has_texture(path))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// What a restored hand's wrist cut blends against (#6320). The spawn pass
 /// blended the hands against the outfit they were worn with; once it is
 /// taken, the neighbours are the body pieces worn since spawn plus the ones
@@ -1453,6 +1485,39 @@ mod tests {
             let expect = if i == 2 { race_skin } else { pool.intern(path) };
             assert_eq!(scene.meshes[i].material.textures.base_color, Some(expect), "{path}");
         }
+    }
+
+    /// #7780 — a hair mesh whose own texture is absent from the archives is
+    /// listed for the record's `ICON`; one whose texture exists, and one with
+    /// no base texture, are not.
+    #[test]
+    fn only_a_hair_mesh_with_an_absent_texture_is_listed_for_the_record_texture() {
+        use byroredux_nif::import::ImportedMesh;
+        let mut pool = byroredux_core::string::StringPool::new();
+        let mut make = |path: Option<&str>| {
+            let mut mesh = ImportedMesh::from_geometry(
+                vec![[0.0; 3]], Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+            );
+            mesh.material.textures.base_color = path.map(|p| pool.intern(p));
+            mesh
+        };
+        let meshes = vec![
+            make(Some("textures\\grey.dds")),
+            make(Some("textures\\characters\\hair\\grey.dds")),
+            make(None),
+            make(Some("")),
+            make(Some("textures\\characters\\hair\\grey_mane.dds")),
+        ];
+        let scene = byroredux_nif::import::ImportedScene {
+            nodes: Vec::new(),
+            meshes,
+            particle_emitters: Vec::new(), bsx_flags: None, bs_bound: None,
+            phantom_bounds: None, attach_points: None, child_attach_connections: None,
+            furniture_markers: Vec::new(), embedded_clip: None, ragdoll: None, lights: Vec::new(),
+        };
+        let held = ["textures\\characters\\hair\\grey.dds"];
+        let listed = super::unresolved_base_color_meshes(&scene, &pool, |p| held.contains(&p));
+        assert_eq!(listed, vec![0, 4]);
     }
 
     fn fixture() -> (World, EntityId, EntityId, EntityId, EntityId) {

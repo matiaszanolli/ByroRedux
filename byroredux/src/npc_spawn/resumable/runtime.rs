@@ -44,6 +44,9 @@ pub(super) struct RuntimeNpcState {
     /// replacing the head NIF's own (male default) base texture.
     pub(super) head_texture: Option<String>,
     pub(super) hair_path: Option<String>,
+    /// The HAIR record's `ICON`, applied to a hair mesh whose own texture is
+    /// absent from the archives (#7780).
+    pub(super) hair_texture: Option<String>,
     /// Per-NPC HCLR colour in the renderer's normalized RGB convention.
     /// Classic hair textures are palettes rather than a final actor colour.
     pub(super) hair_tint: Option<[f32; 3]>,
@@ -339,6 +342,11 @@ pub(super) fn prepare_runtime_state(
         .and_then(|form_id| index.hair.get(&form_id))
         .map(|hair| hair.model_path.clone())
         .filter(|path| !path.is_empty());
+    let hair_texture = recipe
+        .and_then(|recipe| recipe.hair_form_id)
+        .and_then(|form_id| index.hair.get(&form_id))
+        .map(|hair| hair.icon_path.clone())
+        .filter(|path| !path.is_empty());
     let hair_tint = recipe
         .and_then(|recipe| recipe.hair_color_rgb)
         .map(|color| color.map(|channel| channel as f32 / 255.0));
@@ -410,6 +418,7 @@ pub(super) fn prepare_runtime_state(
         speech_morphs: game == GameKind::Fallout3NV,
         head_texture,
         hair_path,
+        hair_texture,
         hair_tint,
         head_parts_use_head_bone_mount: head_parts_use_head_bone_mount(game),
         hair_uses_fallout_tint_mask: matches!(game, GameKind::Fallout3NV),
@@ -619,6 +628,7 @@ pub(super) fn prepare_creature_state(
         speech_morphs: false,
         head_texture: None,
         hair_path: None,
+        hair_texture: None,
         hair_tint: None,
         head_parts_use_head_bone_mount: false,
         hair_uses_fallout_tint_mask: false,
@@ -860,13 +870,48 @@ fn advance_hair(
     ctx: &mut VulkanContext,
     npc: &NpcRecord,
     tex_provider: &TextureProvider,
-    mat_provider: Option<&mut MaterialProvider>,
+    mut mat_provider: Option<&mut MaterialProvider>,
 ) -> UnitOutcome {
         if state.skel_root.is_some()
             && let Some(path) = state.hair_path.as_deref() {
                 let tint = state.hair_tint;
                 let fallout_mask = state.hair_uses_fallout_tint_mask;
+                // #7780 — a hair mesh whose own texture is in no archive takes
+                // the record's `ICON`. The scene read here is the one the spawn
+                // below reuses from the import cache.
+                let record_texture = state
+                    .hair_texture
+                    .as_deref()
+                    .filter(|icon| tex_provider.has_texture(icon));
+                let unresolved: Vec<usize> = record_texture
+                    .and_then(|_| {
+                        crate::scene::peek_or_parse_scene(
+                            world,
+                            path,
+                            tex_provider,
+                            mat_provider.as_deref_mut(),
+                        )
+                    })
+                    .map(|scene| {
+                        let pool = world.resource::<StringPool>();
+                        super::super::loot_appearance::unresolved_base_color_meshes(
+                            &scene,
+                            &pool,
+                            |texture| tex_provider.has_texture(texture),
+                        )
+                    })
+                    .unwrap_or_default();
+                let record_texture = record_texture
+                    .filter(|_| !unresolved.is_empty())
+                    .map(|icon| world.resource_mut::<StringPool>().intern(icon));
                 let mut apply_hair_tint = |scene: &mut byroredux_nif::import::ImportedScene| {
+                    if let Some(texture) = record_texture {
+                        for &index in &unresolved {
+                            if let Some(mesh) = scene.meshes.get_mut(index) {
+                                super::super::loot_appearance::override_base_color(mesh, texture);
+                            }
+                        }
+                    }
                     if fallout_mask {
                         bake_fallout_hair_tint(&mut scene.meshes, tint);
                     } else if let Some(tint) = tint {
@@ -888,7 +933,8 @@ fn advance_hair(
                     "hair",
                     tex_provider,
                     mat_provider,
-                    (fallout_mask || tint.is_some()).then_some(&mut apply_hair_tint),
+                    (fallout_mask || tint.is_some() || record_texture.is_some())
+                        .then_some(&mut apply_hair_tint),
                 );
             }
         state.phase = RuntimePhase::Brow;
