@@ -20,7 +20,9 @@ use std::path::Path;
 use byroredux_core::ecs::components::material::{
     classify_pbr_keyword_routed, PbrClassifierInputs,
 };
-use byroredux_core::ecs::{Material, MeshHandle, World};
+use byroredux_core::ecs::{EntityId, Material, MeshHandle, World};
+
+use crate::components::{MaterialTextureDebugInfo, MaterialTextureSource};
 
 /// The conductor cut (reference-lighting §2, T9).
 pub(crate) const CONDUCTOR_METALNESS: f32 = 0.3;
@@ -49,6 +51,35 @@ pub(crate) fn material_route(material: &Material) -> &'static str {
     .as_str()
 }
 
+/// The route a spawned material is reported under: [`material_route`], except that a
+/// `legacy_no_signal` material whose roughness and metalness maps were derived from its
+/// specular mask (`legacy_mask`, RLT-IBL-012) is `legacy_mask_map`. The derived maps are the
+/// material's own provenance, not a translate-step signal, so the dump reads them from the
+/// entity's texture sources (`derived_mask`).
+fn reported_route(material: &Material, derived_mask: bool) -> &'static str {
+    match material_route(material) {
+        "legacy_no_signal" if derived_mask => "legacy_mask_map",
+        route => route,
+    }
+}
+
+/// Entities whose roughness and metalness maps are the derived specular-mask pair.
+fn derived_mask_entities(world: &World) -> HashSet<EntityId> {
+    world
+        .query::<MaterialTextureDebugInfo>()
+        .map(|infos| {
+            infos
+                .iter()
+                .filter(|(_, info)| {
+                    info.sources.roughness == MaterialTextureSource::DerivedSpecularMask
+                        && info.sources.metalness == MaterialTextureSource::DerivedSpecularMask
+                })
+                .map(|(entity, _)| entity)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// One TSV row per distinct material (by its reported fields), with the
 /// number of rendered instances that share it. Rows are sorted, so two dumps
 /// of the same scene diff cleanly.
@@ -60,6 +91,7 @@ pub(crate) fn material_rows(world: &World) -> String {
         .query::<MeshHandle>()
         .map(|meshes| meshes.iter().map(|(entity, _)| entity).collect())
         .unwrap_or_default();
+    let derived_mask = derived_mask_entities(world);
     if let Some(materials) = world.query::<Material>() {
         for (entity, material) in materials.iter() {
             if !meshed.contains(&entity) {
@@ -69,7 +101,7 @@ pub(crate) fn material_rows(world: &World) -> String {
             let _ = write!(
                 row,
                 "{}\t{}\t{:.4}\t{:.4}\t{}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}",
-                material_route(material),
+                reported_route(material, derived_mask.contains(&entity)),
                 if material.metalness > CONDUCTOR_METALNESS { "conductor" } else { "dielectric" },
                 material.roughness,
                 material.metalness,
@@ -120,6 +152,25 @@ mod tests {
         material.effect_shader_flags |=
             byroredux_renderer::vulkan::material::material_flag::BGSM_AUTHORED;
         assert_eq!(material_route(&material), "bgsm");
+    }
+
+    /// RLT-IBL-012: a `legacy_no_signal` material that carries the derived specular-mask pair is
+    /// `legacy_mask_map`; the derived pair never relabels any other route (RLT-IBL-014).
+    #[test]
+    fn a_derived_mask_pair_is_route_legacy_mask_map_only_from_no_signal() {
+        let no_signal = Material {
+            texture_path: Some("textures/vehicles/motorcycle01.dds".to_owned()),
+            env_map_scale: 0.0,
+            ..Default::default()
+        };
+        assert_eq!(material_route(&no_signal), "legacy_no_signal");
+        assert_eq!(reported_route(&no_signal, false), "legacy_no_signal");
+        assert_eq!(reported_route(&no_signal, true), "legacy_mask_map");
+        let keyword = Material {
+            texture_path: Some("textures/metal/plate.dds".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(reported_route(&keyword, true), "legacy_keyword");
     }
 
     #[test]

@@ -391,6 +391,9 @@ pub(crate) enum MaterialTextureSource {
     /// A height map generated from the material's normal map at spawn
     /// (`static_height`), because the mesh authored none.
     SyntheticHeight,
+    /// A roughness or metalness map derived at spawn from the legacy specular mask in the
+    /// normal map's alpha (`legacy_mask`, RLT-IBL-012), because the NIF authors none.
+    DerivedSpecularMask,
     /// A runtime caller replaced an authored path (FaceGen tint, an NPC's race
     /// body / head / eye texture).
     RuntimeOverride,
@@ -407,6 +410,7 @@ impl MaterialTextureSource {
             Self::TxstOverride => "txst-override",
             Self::DerivedNormal => "derived-normal",
             Self::SyntheticHeight => "synthetic-height",
+            Self::DerivedSpecularMask => "derived-specular-mask",
             Self::RuntimeOverride => "runtime-override",
         }
     }

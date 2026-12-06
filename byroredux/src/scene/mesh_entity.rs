@@ -198,6 +198,17 @@ pub(crate) fn spawn_mesh_entity(
         &mut texture_handles,
         &mut texture_sources,
     );
+    // RLT-IBL-012: a Fallout 3 / New Vegas material with no signal of its own but a specular mask
+    // in its normal map's alpha gets a roughness and a metalness map derived from that mask.
+    crate::legacy_mask::bind_legacy_mask_maps(
+        world,
+        ctx,
+        tex_provider,
+        &material,
+        &textures,
+        &mut texture_handles,
+        &mut texture_sources,
+    );
 
     let entity = world.spawn();
     world.insert(entity, MeshHandle(mesh_handle));
