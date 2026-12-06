@@ -276,6 +276,8 @@ pub fn obscript_object_system(world: &World, dt: f32) {
                 (BLOCK_ON_TRIGGER_ENTER | BLOCK_ON_TRIGGER_LEAVE, Some(who)) => {
                     run_block(world, entity, form, &script, block, dt, form_of(world, who));
                 }
+                // Asked again per block: one run earlier in this pass may have raised a box (#7772).
+                (BLOCK_GAME_MODE, _) if crate::obscript_more::game_mode_held(world) => {}
                 _ => {
                     run_block(world, entity, form, &script, block, dt, None);
                 }
@@ -357,7 +359,7 @@ fn collect_due(world: &World) -> Vec<Due> {
     let is_stub = |entity: EntityId| world.has::<UnloadedReferenceStub>(entity) || world.has::<crate::RemoteSceneActorStub>(entity);
     // GUI-EVT-006 — no `GameMode` block runs while the game is in menu mode (GECK / CS *GameMode*),
     // even on a frame the simulation advances; `obscript_object_menu_mode_system` runs `MenuMode`.
-    let menu_mode = crate::obscript_more::in_menu_mode(world);
+    let menu_mode = crate::obscript_more::game_mode_held(world);
     // Read, not drained: `reference_script_event_system` owns the marker.
     let died = entities_with(world.query::<OnDeathEvent>().map(|e| e.iter().map(|(entity, _)| entity).collect()));
     // Activations, minus the native-only ones: "no OnActivate event will be sent
@@ -1128,6 +1130,108 @@ mod tests {
         open(&world, &["HUDMainMenu"]);
         frame(&world);
         assert_eq!(world.resource::<ObScriptObjectTable>().runs.values().sum::<u32>(), ran + 1, "one block a frame");
+    }
+
+    const MSG: u32 = 0x0004_0001;
+
+    /// Dead Money's vending machine in miniature: `OnActivate` shows the `MESG` box and sets
+    /// `shown`; `GameMode` reads the button once, `if shown == 1`.
+    fn read_once_after_a_box() -> ScriptRecord {
+        // `ShowMessage <ref 1>`: `[u16 1]['r' 1][u16 0 values][u32 display time]`.
+        let show = statement(0x1059, &[1, 0, b'r', 1, 0, 0, 0, 0, 0, 0, 0]);
+        let set = |tag: u8, local: u8, expr: &[u8]| {
+            let mut payload = vec![tag, local, 0, expr.len() as u8, 0];
+            payload.extend_from_slice(expr);
+            statement(0x15, &payload)
+        };
+        let one = [b' ', b'n', 1, 0, 0, 0];
+        let two = [b' ', b'n', 2, 0, 0, 0];
+        let on_activate = [show, set(b's', 1, &one)].concat();
+        // `if shown == 1`: `[u16 prefix][u16 len][shown 1 ==]`.
+        let condition = [&[b' ', b's', 1, 0][..], &one, b" == "].concat();
+        let mut header = vec![0, 0, condition.len() as u8, 0];
+        header.extend_from_slice(&condition);
+        let game_mode = [
+            statement(0x16, &header),
+            set(b's', 1, &two),
+            // `set button to GetButtonPressed` (`0x101f`).
+            set(b's', 2, &[b' ', b'X', 0x1f, 0x10, 0, 0]),
+            statement(0x19, &[]),
+        ]
+        .concat();
+        ScriptRecord {
+            locals: ["shown", "button"]
+                .into_iter()
+                .zip(1..)
+                .map(|(name, index)| ScriptLocalVar { index, var_type: 1, name: name.into() })
+                .collect(),
+            refs: vec![ScriptRef::Object(MSG)],
+            ..script_with(&[(BLOCK_ON_ACTIVATE, on_activate), (BLOCK_GAME_MODE, game_mode)])
+        }
+    }
+
+    fn fallout_world_with_message(message_box: bool) -> (World, EntityId, EntityId) {
+        let (mut world, entity, activator) = world_with_activator(read_once_after_a_box());
+        world.insert_resource(crate::ScriptGame(byroredux_plugin::esm::reader::GameKind::Fallout3NV));
+        let mut index = byroredux_plugin::esm::records::EsmIndex::default();
+        index.messages.insert(
+            MSG,
+            byroredux_plugin::esm::records::MesgRecord {
+                form_id: MSG,
+                description: "Vending machine".into(),
+                message_box,
+                buttons: if message_box { vec!["Browse".into(), "Leave".into()] } else { Vec::new() },
+                ..Default::default()
+            },
+        );
+        crate::messages::install_message_catalog(&mut world, &index);
+        world.insert_resource(crate::quest_stages::QuestStageState::default());
+        (world, entity, activator)
+    }
+
+    fn local(world: &World, entity: EntityId, name: &str) -> f32 {
+        world.get::<ScriptVariables>(entity).and_then(|v| v.get_by_name(name)).unwrap_or(0.0)
+    }
+
+    /// #7772 — a Fallout `ShowMessage` box's answer reaches the script's `GetButtonPressed`, and no
+    /// `GameMode` block runs between the box being raised and the engine taking it: not the one
+    /// following `OnActivate` in the same pass, nor a later tick of the same frame.
+    #[test]
+    fn a_show_message_box_answers_get_button_pressed_and_holds_game_mode() {
+        let (mut world, entity, activator) = fallout_world_with_message(true);
+        // A button nobody read must not answer the new box (#6013).
+        crate::messages::record_button(&world, 1);
+        world.insert(entity, ActivateEvent { activator });
+        obscript_object_system(&world, 0.016);
+        world.remove::<ActivateEvent>(entity);
+        assert_eq!(local(&world, entity, "shown"), 1.0, "GameMode must not run while the box is waiting");
+
+        obscript_object_system(&world, 0.016);
+        assert_eq!(local(&world, entity, "shown"), 1.0, "nor on the next tick");
+        assert_eq!(crate::messages::take_button(&world), -1, "the stale press went with the new box");
+
+        // The engine takes the box, the player picks a button, the box closes.
+        let boxes = std::mem::take(&mut world.resource_mut::<crate::messages::PendingScriptMessages>().0);
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0].answer, crate::messages::MessageAnswer::ObScript(crate::quest_stages::QuestFormId(REF)));
+        crate::messages::record_button(&world, 1);
+
+        obscript_object_system(&world, 0.016);
+        assert_eq!(local(&world, entity, "shown"), 2.0);
+        assert_eq!(local(&world, entity, "button"), 1.0, "the answer reached GetButtonPressed");
+    }
+
+    /// A `ShowMessage` of a notification (not a box) has no answer and holds nothing.
+    #[test]
+    fn a_show_message_notification_does_not_hold_game_mode() {
+        let (mut world, entity, activator) = fallout_world_with_message(false);
+        world.insert(entity, ActivateEvent { activator });
+        obscript_object_system(&world, 0.016);
+        assert_eq!(local(&world, entity, "shown"), 2.0);
+        assert_eq!(
+            world.resource::<crate::messages::PendingScriptMessages>().0[0].answer,
+            crate::messages::MessageAnswer::Unread
+        );
     }
 
     /// #6220 — a stand-in for a reference whose cell is not loaded runs no `GameMode` (CS *GameMode*:

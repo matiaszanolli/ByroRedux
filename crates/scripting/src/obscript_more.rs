@@ -343,6 +343,12 @@ pub fn in_menu_mode(world: &World) -> bool {
     world.try_resource::<MenuRegistry>().is_some_and(|registry| registry.menu_mode())
 }
 
+/// Whether `Begin GameMode` blocks are held: the game is in menu mode, or a script's box is about
+/// to put it there (#7772).
+pub(crate) fn game_mode_held(world: &World) -> bool {
+    in_menu_mode(world) || crate::messages::box_awaiting_presentation(world)
+}
+
 /// Whether a `Begin MenuMode [code]` block runs this frame (GUI-EVT-006).
 pub fn menu_mode_block_runs(world: &World, filter: Option<u32>) -> bool {
     world.try_resource::<MenuRegistry>().is_some_and(|registry| registry.menu_mode_block_runs(filter))

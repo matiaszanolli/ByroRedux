@@ -23,8 +23,8 @@
 #   4. Dead Money (a second boot with `DeadMoney.esm`): the vending machine in `NVDLC01Lobby` (ref 010139E6)
 #      opens its own category `NVDLC01VendingMachineRecipes` (010103A0). `RecipeNVDLC01VendingWeaponRepairKit`
 #      (010103A4) is hidden until the player holds its code note (01011B30, `GetHasNote`), refuses 19 Sierra Madre
-#      chips and turns 20 (01011236) into 1 NVRepairKit; its script opens the page (second activation: the first only
-#      shows the machine's message).
+#      chips and turns 20 (01011236) into 1 NVRepairKit; its script opens the page: the first machine used shows its
+#      message first, and the answered button leads to the page (#7772).
 # Armed by Phase 1 slice 2b (#7656). A mod's own bench is `crafting-mods.sh`'s.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -127,14 +127,10 @@ dismiss_level_ups() {
 dismiss_level_ups
 crafting_cmd "script.activate 0x010139E6" "$LOG_DIR/activate-first.log" || crafting_fail "script.activate unavailable"
 sleep 3
-# The first machine used says what it is first (`NVDLC01VendingMachineMsg`) and the script waits for its button
-# with `GetButtonPressed`. The engine does not hand a `ShowMessage` record's button to ObScript, so that first use
-# goes no further; the next activation takes the script's other branch, straight to the menu.
+# The first machine used says what it is (`NVDLC01VendingMachineMsg`), and its script reads the button once:
+# answering it opens the page without a second activation (#7772).
 crafting_cmd "ui.answer 0" "$LOG_DIR/answer-vending.log" || crafting_fail "ui.answer unavailable"
 crafting_expect "$LOG_DIR/answer-vending.log" "ui.answer: answered" "the vending machine's first-use message did not appear"
-sleep 2
-dismiss_level_ups
-crafting_cmd "script.activate 0x010139E6" "$LOG_DIR/activate-vending.log" || crafting_fail "script.activate unavailable"
 sleep 3
 crafting_cmd "ui.menus" "$LOG_DIR/menus-vending.log" || crafting_fail "ui.menus unavailable"
 crafting_expect "$LOG_DIR/menus-vending.log" "RecipeMenu code=1077" "activating the vending machine did not open the recipe page"

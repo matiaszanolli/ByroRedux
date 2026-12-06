@@ -1125,8 +1125,8 @@ pub fn obscript_quest_tick_system(world: &World, dt: f32) {
     // GUI-EVT-006 — `Begin GameMode` blocks do not run while the game is in menu
     // mode (GECK / CS *GameMode*), even on a frame the simulation advances (an
     // open dialogue menu); `obscript_quest_menu_mode_system` runs the MenuMode
-    // blocks instead.
-    if crate::obscript_more::in_menu_mode(world) {
+    // blocks instead. A box raised and not yet shown holds them too (#7772).
+    if crate::obscript_more::game_mode_held(world) {
         return;
     }
     let running: Vec<u32> = match world.try_resource::<QuestStageState>() {

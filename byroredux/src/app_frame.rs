@@ -1238,6 +1238,9 @@ impl App {
         if !crate::notifications::route_script_messages(&self.world) {
             return;
         }
+        // #7772 — the box counts as a menu from here. `step_menus` published before it was taken,
+        // so publish again, or the next tick's `GameMode` blocks would run with it unanswered.
+        self.publish_menu_registry();
         // LMC-UI-002 — the Mod Configuration page shows a box itself (its snapshot carries the front
         // one and its buttons answer it); another surface would sit under the page or wait unseen.
         if self.debug_ui.as_ref().is_some_and(byroredux_debug_ui::DebugUiState::mod_configuration_visible) {

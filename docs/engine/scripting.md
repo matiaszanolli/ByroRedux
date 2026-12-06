@@ -2167,7 +2167,14 @@ of buttons.
 The quest host substitutes the variables into the text and queues the
 result. A box with no buttons gets the CS wiki's default "Done". The answer
 reaches the quest's `GetButtonPressed`, which returns it the first time it is
-called after the press and -1 otherwise.
+called after the press and -1 otherwise. A box raised by Fallout's
+`ShowMessage <MESG>` answers the same way.
+
+No `GameMode` block runs from the moment a script raises a box until it is
+answered: first because the box is not yet shown, then because it is a
+menu-mode menu. Shipped scripts depend on this. Dead Money's
+`CraftingVendingMachineRecipesScript` reads the button exactly once, so one
+early `GameMode` pass would read -1 and never see the answer (#7772).
 
 Not modelled:
 - `Show`'s return value (the chosen button), since fragments that branch on it

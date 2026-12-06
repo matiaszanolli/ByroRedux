@@ -173,16 +173,17 @@ pub(super) fn say(world: &World, _fallout: bool, cmd: u16, args: &[ObScriptValue
 }
 
 // `ShowMessage <message> [value ...]`: the message record's notification or box, its
-// `%` spots filled from the values (the Papyrus `Message.Show` effect).
+// `%` spots filled from the values; a box's answer goes to `GetButtonPressed`. Not the Papyrus
+// `Message.Show` effect, whose box nothing reads (#7772).
 pub(super) fn show_message(world: &World, _fallout: bool, cmd: u16, args: &[ObScriptValue], context: &Context) -> Action {
     let caller = caller_of(context);
-    let mut bind = Binder::default();
-    let effects: Vec<Effect> = {
-        let Some(message) = form_arg(args, 0) else { return Action::Declined };
-        let values: Vec<f32> = args.iter().skip(1).map(ObScriptValue::as_num).collect();
-        vec![Effect::ShowMessage { message: bind.object(message), args: values }]
-    };
-    finish_effects(world, cmd, context, caller, &bind, effects)
+    let Some(message) = form_arg(args, 0) else { return Action::Declined };
+    let values: Vec<f32> = args.iter().skip(1).map(ObScriptValue::as_num).collect();
+    let owner = crate::quest_stages::QuestFormId(context.owner);
+    if !crate::messages::show_obscript_record(world, owner, message, &values) {
+        log::debug!("ObScript ShowMessage: no message {message:08X}");
+    }
+    Action::Done { value: None, effect: format!("ObScript command {cmd:#06x} on {caller:08X}: ShowMessage {message:08X}") }
 }
 
 pub(super) fn show_barter_menu(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], context: &Context) -> Action {

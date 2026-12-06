@@ -219,6 +219,40 @@ pub fn take_button(world: &World) -> i32 {
         .unwrap_or(-1)
 }
 
+/// A new ObScript box drops any unread answer. The CS: `GetButtonPressed` "sends -1 while the
+/// window is still open", so an earlier answer must not outlive the box (#6013).
+fn forget_button(world: &World) {
+    if let Some(mut presses) = world.try_resource_mut::<ButtonPresses>() {
+        presses.0 = None;
+    }
+}
+
+/// Fallout's compiled `ShowMessage <MESG> [values]`, raised by `owner`'s script: as
+/// [`show_message`], except that a box's answer goes to `GetButtonPressed` (#7772).
+/// `false` when the load order carries no such message.
+pub fn show_obscript_record(world: &World, owner: QuestFormId, form_id: u32, args: &[f32]) -> bool {
+    let message_box = world
+        .try_resource::<MessageCatalog>()
+        .and_then(|catalog| catalog.message(form_id).map(|definition| definition.message_box));
+    let Some(message_box) = message_box else {
+        return false;
+    };
+    if message_box {
+        forget_button(world);
+    }
+    let answer = if message_box { MessageAnswer::ObScript(owner) } else { MessageAnswer::Unread };
+    queue_message(world, form_id, args, answer)
+}
+
+/// Whether a script's box is raised and the engine has not taken it yet. The engine shows it as a
+/// menu-mode menu once taken; until then no `GameMode` block may run, or one that reads
+/// `GetButtonPressed` a single time reads -1 and never sees the answer (#7772).
+pub fn box_awaiting_presentation(world: &World) -> bool {
+    world
+        .try_resource::<PendingScriptMessages>()
+        .is_some_and(|pending| pending.0.iter().any(|message| message.message_box))
+}
+
 /// Queue an ObScript `Message` / `MessageBox` for `quest`: numbers
 /// substituted; a box without buttons gets the CS wiki's default "Done".
 pub fn show_obscript_message(
@@ -231,11 +265,7 @@ pub fn show_obscript_message(
         buttons.push("Done".to_owned());
     }
     if message.message_box {
-        // The CS: `GetButtonPressed` "sends -1 while the window is still
-        // open", so an earlier unread answer must not outlive a new box (#6013).
-        if let Some(mut presses) = world.try_resource_mut::<ButtonPresses>() {
-            presses.0 = None;
-        }
+        forget_button(world);
     }
     if let Some(mut pending) = world.try_resource_mut::<PendingScriptMessages>() {
         pending.0.push(ScriptMessage {

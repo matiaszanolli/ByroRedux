@@ -282,4 +282,16 @@ mod tests {
         assert_eq!(take_button(&world), 1);
         assert_eq!(take_button(&world), -1);
     }
+
+    /// #7772 — `step_menus` publishes before the frame's boxes are taken, so the taking publishes
+    /// again; without it the next tick's `GameMode` blocks run while the box is unanswered.
+    #[test]
+    fn a_taken_message_box_is_published_as_a_menu_at_once() {
+        let frame = byroredux_core::source_scan::production_text(include_str!("app_frame.rs"));
+        let body = &frame[frame.find("fn present_script_messages(").expect("the router's caller")..];
+        let taken = body.find("route_script_messages(&self.world)").expect("boxes are routed");
+        let published = body.find("self.publish_menu_registry();").expect("and published");
+        let surfaced = body.find("self.open_message_box_surface()").expect("and shown");
+        assert!(taken < published && published < surfaced);
+    }
 }
