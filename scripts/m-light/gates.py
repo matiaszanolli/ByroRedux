@@ -8,7 +8,7 @@ Cornell gates on linear captures (RLT-REF-007):
   A2   penumbra width             (RLT-SHD-001; width undecided, reported)
   A4   filter bands and thin rod  (RLT-SHD-004; bands gated by the threshold table, rod reported)
   A3   penumbra under camera pan  (RLT-SHD-002; excess over the hold control, gated by the threshold table)
-  A5   contact bands              (RLT-CON-001…008; gated by the threshold table at tier 3; the plank also on a flat floor, reported)
+  A5   contact bands              (RLT-CON-001…008; gated by the threshold table at tier 3; the plank also on a flat floor, reported; a band losing over 1 % of its pixels fails)
   A14  moving blocker             (RLT-SHD-010; excess over the hold control from frame 80, gated by the threshold table)
   A6   sky IBL energy             (RLT-IBL-001…004, RLT-REF-021; probe-only sky rung and contact-sky bands, gated by the threshold table)
   A17  sun counted once           (RLT-IBL-010; unoccluded plane, sun + disc-free environment, gated by the threshold table)
@@ -1251,6 +1251,22 @@ CONTROL_RUNG = "contact-flat"
 CONTROL_BAND = "con_plank_band"
 
 
+# §2 drops a pixel too dark to divide by, on either side. A band that loses
+# many is no longer the band its row names: until #7671 the contact floor's
+# normal map blacked out about half of four bands, and every shadowed pixel of
+# one, while the rows read as measured.
+MAX_EXCLUDED_BAND_FRACTION = 0.01
+
+
+def excluded_pixels_row(case: str, region: str, va: np.ndarray, vb: np.ndarray, mask: np.ndarray) -> "Row":
+    """The pixels of `mask` that `visibility_error` skips, judged against
+    `MAX_EXCLUDED_BAND_FRACTION` of the band."""
+    excluded = int((mask & (np.isnan(va) | np.isnan(vb))).sum())
+    limit = MAX_EXCLUDED_BAND_FRACTION * int(mask.sum())
+    return Row("A5", case, region, "excluded_pixels", float(excluded), 0.0, 0.0,
+               passed="yes" if excluded <= limit else "no", threshold=f"<={limit:.1f}")
+
+
 # ── Sky IBL (Phase 4: A6, RLT-IBL-001…004, RLT-REF-012, -019, -021) ──────
 
 SKY_ENV_FACES = 6
@@ -1667,6 +1683,7 @@ def contact_band_rows(engine: Engine, store: ReferenceStore, rung_name: str, spp
                 if tier == tiers[-1] and view_mode == "filtered_direct":
                     rows.append((Row("A5", case, band[0], "band_pixels", float(mask.sum()), 0.0, 0.0,
                                      passed="report"), key))
+                    rows.append((excluded_pixels_row(case, band[0], ve[0], ref_v[0], mask), key))
     return rows
 
 
@@ -1747,6 +1764,7 @@ def contact_mid_animation(engine: Engine, store: ReferenceStore, spp: int):
                      passed="report"), ref[0][1]))
     rows.append((Row("A5", case, band[0], "visibility_error_p95", p95, abs(p95_e - p95), abs(p95_r - p95),
                      passed="report"), ref[0][1]))
+    rows.append((excluded_pixels_row(case, band[0], ve[0], vr[0], mask), ref[0][1]))
     return rows
 
 
