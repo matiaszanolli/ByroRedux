@@ -125,13 +125,18 @@ impl InventoryCatalog {
         self.entries.get(&base_form_id)?.weapon_damage
     }
 
+    /// One copy in `row`: its base weight with its installed modifications.
+    pub(crate) fn row_weight(&self, row: &ItemStack, pool: Option<&ItemInstancePool>, book: Option<&CraftingBook>) -> f32 {
+        crate::crafting::modify::armor_weight(pool, book, row, self.item_weight(row.base_form_id))
+    }
+
     /// The total weight `inventory` carries (M47.2 encumbrance, the
     /// inventory menu's total).
-    pub(crate) fn inventory_weight(&self, inventory: &Inventory) -> f32 {
+    pub(crate) fn inventory_weight(&self, inventory: &Inventory, pool: Option<&ItemInstancePool>, book: Option<&CraftingBook>) -> f32 {
         inventory
             .items
             .iter()
-            .map(|stack| self.item_weight(stack.base_form_id) * stack.count as f32)
+            .map(|stack| self.row_weight(stack, pool, book) * stack.count as f32)
             .sum()
     }
 

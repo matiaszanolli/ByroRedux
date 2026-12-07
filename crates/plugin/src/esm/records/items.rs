@@ -1279,7 +1279,8 @@ pub struct ObjectModRecord {
     /// The `Keywords` property rows with function REM.
     pub removed_keywords: Vec<u32>,
     /// What the weapon `Attack Damage` property rows (id 28) of a `WEAP` modification do to the weapon's damage.
-    pub attack_damage: AttackDamageEdit,
+    pub attack_damage: SummedEdit,
+    pub armor_weight: SummedEdit,
     /// `MNAM`: every keyword the item must carry. Empty matches any item.
     pub target_keywords: Vec<u32>,
     /// `LNAM`: the loose item the player holds the mod as, 0 when it has none (such a mod is built each time).
@@ -1287,25 +1288,41 @@ pub struct ObjectModRecord {
     pub loose_item: u32,
 }
 
-/// The weapon `Attack Damage` rows of one `WEAP` `OMOD` (`wbWeaponPropertyEnum` 28).
+/// What one `OMOD`'s rows do to one summed property: a weapon's `Attack Damage` or an armor's `Weight`.
 ///
 /// Only a float MUL+ADD row with Value 2 = 0 is modelled: the CK says MUL+ADD "multiplies the value against the
-/// base value and then adds to the base value", every such shipped row has Value 2 = 0, and the several mods on one
-/// item are taken to sum their Value 1 (the rule the owner accepted at community level, corpus §6, #7788). A SET or
-/// ADD row, or a row with a nonzero Value 2, has no sourced rule and leaves the whole item's damage as authored.
+/// base value and then adds to the base value", and the several mods on one item are taken to sum their Value 1
+/// (the rule the owner accepted at community level, corpus §6, #7788). A SET or ADD row, or a row with a nonzero
+/// Value 2, has no sourced rule and leaves the whole item's value as authored.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum AttackDamageEdit {
-    /// No `Attack Damage` row (or the modification does not fit a weapon).
+pub enum SummedEdit {
+    /// No row on the property (or the modification does not fit that item class).
     #[default]
     None,
-    /// The sum of the float MUL+ADD rows' Value 1: the fraction the base damage grows by.
+    /// The sum of the float MUL+ADD rows' Value 1: the fraction the base value grows by.
     Multiply(f32),
     /// A row whose effect no source gives.
     Unmodeled,
 }
 
-/// The `Property` id of a weapon's `Attack Damage` (`wbWeaponPropertyEnum`).
+impl SummedEdit {
+    /// Fold one property row in.
+    fn fold(&mut self, row: &[u8; OMOD_PROPERTY_LEN]) {
+        let value = |at: usize| f32::from_le_bytes([row[at], row[at + 1], row[at + 2], row[at + 3]]);
+        let (one, two) = (value(12), value(16));
+        let modelled = row[0] == OMOD_VALUE_FLOAT && row[4] == OMOD_FUNCTION_MUL_ADD && two == 0.0 && one.is_finite();
+        *self = match (*self, modelled) {
+            (Self::Unmodeled, _) | (_, false) => Self::Unmodeled,
+            (Self::Multiply(sum), true) => Self::Multiply(sum + one),
+            (Self::None, true) => Self::Multiply(one),
+        };
+    }
+}
+
+/// The `Property` ids of a weapon's `Attack Damage` and an armor's `Weight` (xEdit `wbWeaponPropertyEnum`,
+/// `wbArmorPropertyEnum`). A weapon's `Weight` is not read: most shipped weapons' stock modifications change it.
 const OMOD_WEAPON_ATTACK_DAMAGE: u16 = 28;
+const OMOD_ARMOR_WEIGHT: u16 = 4;
 /// A property row's value type for a float and its function type for MUL+ADD (xEdit `wbDefinitionsFO4.pas`).
 const OMOD_VALUE_FLOAT: u8 = 1;
 const OMOD_FUNCTION_MUL_ADD: u8 = 1;
@@ -1336,14 +1353,13 @@ fn omod_data_tail(data: &[u8], remap: &Option<FormIdRemap>, out: &mut ObjectModR
     for row in data[rows_at..].as_chunks::<OMOD_PROPERTY_LEN>().0 {
         let (value_type, function) = (row[0], row[4]);
         let property = u16::from_le_bytes([row[8], row[9]]);
-        if out.form_type == *b"WEAP" && property == OMOD_WEAPON_ATTACK_DAMAGE {
-            let value = |at: usize| f32::from_le_bytes([row[at], row[at + 1], row[at + 2], row[at + 3]]);
-            let modelled = value_type == OMOD_VALUE_FLOAT && function == OMOD_FUNCTION_MUL_ADD && value(16) == 0.0 && value(12).is_finite();
-            out.attack_damage = match (out.attack_damage, modelled) {
-                (AttackDamageEdit::Unmodeled, _) | (_, false) => AttackDamageEdit::Unmodeled,
-                (AttackDamageEdit::Multiply(sum), true) => AttackDamageEdit::Multiply(sum + value(12)),
-                (AttackDamageEdit::None, true) => AttackDamageEdit::Multiply(value(12)),
-            };
+        let summed = match (&out.form_type, property) {
+            (b"WEAP", OMOD_WEAPON_ATTACK_DAMAGE) => Some(&mut out.attack_damage),
+            (b"ARMO", OMOD_ARMOR_WEIGHT) => Some(&mut out.armor_weight),
+            _ => None,
+        };
+        if let Some(edit) = summed {
+            edit.fold(row);
             continue;
         }
         if value_type != 4 || !matches!(property, OMOD_ARMOR_KEYWORDS | OMOD_WEAPON_KEYWORDS) {
@@ -2661,11 +2677,11 @@ mod tests {
         assert_eq!(ragged.attach_point, 0x0200_0AAA, "the fixed head is still read");
     }
 
-    /// The weapon `Attack Damage` rows (property 28): float MUL+ADD rows with Value 2 = 0 sum their Value 1, and any
-    /// other row on the property leaves the whole modification unmodelled. An armor modification's property 28 is
-    /// another property, so it is not read.
+    /// A weapon's `Attack Damage` (property 28) and an armor's `Weight` (property 4): float MUL+ADD rows with
+    /// Value 2 = 0 sum their Value 1, and any other row on the property leaves the whole modification unmodelled.
+    /// The ids mean something else on the other item class, so they are not read there.
     #[test]
-    fn omod_weapon_attack_damage_sums_modelled_rows_and_declines_the_rest() {
+    fn omod_summed_properties_take_modelled_rows_and_decline_the_rest() {
         let omod_of = |class: &[u8; 4], rows: &[(u8, u8, u16, f32, f32)]| {
             let mut data = vec![0u8; 24];
             data[4..8].copy_from_slice(&(rows.len() as u32).to_le_bytes());
@@ -2680,18 +2696,24 @@ mod tests {
                 row[16..20].copy_from_slice(&two.to_le_bytes());
                 data.extend(row);
             }
-            parse_omod(&[sub(b"DATA", data)], &None).attack_damage
+            let omod = parse_omod(&[sub(b"DATA", data)], &None);
+            (omod.attack_damage, omod.armor_weight)
         };
         // 1 = float, function 1 = MUL+ADD, 2 = ADD, 0 = SET.
-        assert_eq!(omod_of(b"WEAP", &[]), AttackDamageEdit::None);
-        assert_eq!(omod_of(b"WEAP", &[(1, 1, 28, 0.25, 0.0)]), AttackDamageEdit::Multiply(0.25));
-        assert_eq!(omod_of(b"WEAP", &[(1, 1, 28, 0.25, 0.0), (1, 1, 28, -0.1, 0.0)]), AttackDamageEdit::Multiply(0.25 - 0.1));
-        assert_eq!(omod_of(b"WEAP", &[(1, 1, 28, 0.25, 0.0), (1, 1, 30, 0.5, 0.0)]), AttackDamageEdit::Multiply(0.25), "another property is not damage");
-        assert_eq!(omod_of(b"WEAP", &[(1, 1, 28, 0.25, 0.0), (1, 2, 28, 3.0, 0.0)]), AttackDamageEdit::Unmodeled, "an ADD row");
-        assert_eq!(omod_of(b"WEAP", &[(1, 0, 28, 3.0, 0.0)]), AttackDamageEdit::Unmodeled, "a SET row");
-        assert_eq!(omod_of(b"WEAP", &[(1, 1, 28, 0.25, 0.2)]), AttackDamageEdit::Unmodeled, "a nonzero Value 2");
-        assert_eq!(omod_of(b"WEAP", &[(0, 1, 28, 0.0, 0.0)]), AttackDamageEdit::Unmodeled, "an integer row");
-        assert_eq!(omod_of(b"ARMO", &[(1, 1, 28, 0.25, 0.0)]), AttackDamageEdit::None, "armor has no weapon damage");
+        use SummedEdit::{Multiply, None as Untouched, Unmodeled};
+        let damage = |rows: &[(u8, u8, u16, f32, f32)]| omod_of(b"WEAP", rows).0;
+        assert_eq!(damage(&[]), Untouched);
+        assert_eq!(damage(&[(1, 1, 28, 0.25, 0.0)]), Multiply(0.25));
+        assert_eq!(damage(&[(1, 1, 28, 0.25, 0.0), (1, 1, 28, -0.1, 0.0)]), Multiply(0.25 - 0.1));
+        assert_eq!(damage(&[(1, 1, 28, 0.25, 0.0), (1, 1, 30, 0.5, 0.0)]), Multiply(0.25), "another property is not damage");
+        assert_eq!(damage(&[(1, 1, 28, 0.25, 0.0), (1, 2, 28, 3.0, 0.0)]), Unmodeled, "an ADD row");
+        assert_eq!(damage(&[(1, 0, 28, 3.0, 0.0)]), Unmodeled, "a SET row");
+        assert_eq!(damage(&[(1, 1, 28, 0.25, 0.2)]), Unmodeled, "a nonzero Value 2");
+        assert_eq!(damage(&[(0, 1, 28, 0.0, 0.0)]), Unmodeled, "an integer row");
+        assert_eq!(omod_of(b"ARMO", &[(1, 1, 28, 0.25, 0.0)]), (Untouched, Untouched), "armor has no weapon damage");
+        assert_eq!(omod_of(b"ARMO", &[(1, 1, 4, -0.4, 0.0), (1, 1, 5, 0.1, 0.0)]), (Untouched, Multiply(-0.4)));
+        assert_eq!(omod_of(b"ARMO", &[(1, 2, 4, 1.0, 0.0)]).1, Unmodeled, "an ADD row");
+        assert_eq!(omod_of(b"WEAP", &[(1, 1, 4, -0.4, 0.0)]).1, Untouched, "property 4 is not a weapon's weight");
     }
 
     #[test]

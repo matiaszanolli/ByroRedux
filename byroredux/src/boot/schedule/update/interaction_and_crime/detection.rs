@@ -23,6 +23,9 @@ pub(super) fn register_detection(scheduler: &mut Scheduler) {
             .reads_resource::<crate::detection::DetectionConfig>()
             .reads_resource::<byroredux_physics::PhysicsWorld>()
             .reads_resource::<crate::inventory::InventoryCatalog>()
+            // `equipped_weight` weighs each worn copy with its installed modifications.
+            .reads_resource::<crate::crafting::CraftingBook>()
+            .reads_resource::<byroredux_core::ecs::resources::ItemInstancePool>()
             .reads_resource::<byroredux_scripting::LoadOrderIdentity>()
             .reads_resource::<byroredux_scripting::FactionRelations>()
             .reads_resource::<byroredux_scripting::obscript_ledger::ObScriptLedger>()
