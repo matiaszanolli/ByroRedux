@@ -709,8 +709,8 @@ This covers the direction only; see "Strand variation" for what a further input 
 1024 × 1024 (a direction field is smooth, so a 2048² texture is derived at half size). A scene's derived hair data
 stays within **32 MiB**. The design stores direction as BC5, one byte a texel: 1.4 MiB with mips at the cap and
 0.33 MiB at 512², which leaves room for a second BC5 map in Phase 4. Preparation runs off the main thread
-(HAIR-DER-010) and its time is reported (HAIR-DER-014); the time budget is set when Phase 3 can measure it, because
-no derivation runs in the engine yet. The sizes are measured, the caps are an engine choice.
+(HAIR-DER-010) and its time is reported (HAIR-DER-014); the time budget is set when Phase 3 can measure it (PRD revision
+12), because no derivation runs in the engine yet. The sizes are measured, the caps are an engine choice.
 
 ## Baselines and budgets (A6, A7, A8; 2026-12-06)
 
