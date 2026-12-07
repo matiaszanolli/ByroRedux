@@ -162,10 +162,19 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────────────────
   # Standard checks — no GPU required
+  #
+  # The compile-heavy jobs carry a per-job concurrency group: one run executes,
+  # the newest waits, and an older waiting one is dropped (a pull request also
+  # cancels the running one). A burst of pushes to main then costs two builds,
+  # not one per push. The cheap jobs have no group, so every pushed range still
+  # gets its traceability and doc-owner checks.
   # ──────────────────────────────────────────────────────────────────────────
   cargo-test:
-    name: Test + Check + Clippy
+    name: Test + lock-order detector
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-cargo-test-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
       # #5308 / #5478 — the toolchain comes from rust-toolchain.toml
@@ -178,9 +187,69 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install native build headers
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libasound2-dev libvulkan-dev
-      - name: cargo check
-        run: cargo check --workspace
-      # #3894 (TD9-2026-09-05-04) — `cargo check --workspace` above does NOT
+      - name: cargo test
+        run: cargo test --workspace --no-fail-fast
+      # Global ABBA lock-order detector (TS-02 / #313 / #1410). Re-runs the
+      # suite with BYRO_LOCK_ORDER_CHECK=1 so the process-wide lock-order graph
+      # in crates/core/src/ecs/lock_tracker.rs is active. Any two threads that
+      # acquire the same pair of RwLocks in opposite orders (the ABBA deadlock
+      # pattern that invariant #4 forbids) panic the owning test. The default
+      # feature set keeps `parallel-scheduler` on, so the detector observes
+      # real cross-thread acquisitions.
+      #
+      # It is a step, not a job: the variable is read at run time, so this
+      # reuses the binaries the step above built. As its own job it compiled
+      # the whole workspace a second time. Keep the package selection identical
+      # to that step, or cargo rebuilds.
+      #
+      # #4603 — a lock failure must be distinguishable from any other red:
+      #   * --no-fail-fast: every binary runs under the detector, so a
+      #     cycle in a late crate (save, scripting, …) is not masked by
+      #     an early unrelated failure.
+      #   * the log is grepped for "lock-order cycle" so a detector abort
+      #     is named as such in the job summary, not buried in test noise.
+      - name: cargo test (lock-order detector enabled)
+        if: success() || failure()
+        env:
+          BYRO_LOCK_ORDER_CHECK: 1
+        run: |
+          set +e
+          cargo test --workspace --no-fail-fast 2>&1 | tee /tmp/lockorder_test.log
+          # #4993 — `$?` after a pipe is tee's status (always 0: no `shell:`
+          # key, so this runs under `bash -e {0}` without pipefail). Take
+          # cargo's own status so a non-cycle failure — including a test
+          # build that does not compile, which runs zero tests under the
+          # detector — still turns the lane red.
+          status=${PIPESTATUS[0]}
+          set -e
+          if grep -q "lock-order cycle" /tmp/lockorder_test.log; then
+            echo "::error::BYRO_LOCK_ORDER_CHECK aborted on a real lock-order cycle — see the panic in the log above (#4603)"
+            exit 1
+          fi
+          exit $status
+
+  # Type check, lints and the non-default feature states. Separate from the
+  # test job so neither waits on the other. Clippy is the workspace type check:
+  # it runs every check `cargo check --workspace` would.
+  cargo-lint:
+    name: Clippy + feature gates
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ci-cargo-lint-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      # #5308 / #5478 — the toolchain comes from rust-toolchain.toml
+      # (1.100.0 + clippy); naming it here keeps the step's own version
+      # output and cache key honest instead of installing an unused
+      # stable.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install native build headers
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libasound2-dev libvulkan-dev
+      # #3894 (TD9-2026-09-05-04) — a workspace-wide check does NOT
       # reach these. Cargo skips a target whose `required-features` are off,
       # and `byroredux-spt` declares `default = []` with its five `.spt`
       # reverse-engineering harnesses (`spt_recon`, `spt_dissect`, `spt_tagmap`,
@@ -222,11 +291,9 @@ jobs:
       # type-checks them (#6992).
       - name: cargo test (core without parallel-scheduler)
         run: cargo test -p byroredux-core --no-default-features --lib --tests
-      - name: cargo test
-        run: cargo test --workspace --no-fail-fast
-      # #4595 — clippy MUST run even when tests are red: the renderer's
+      # #4595 — clippy MUST run even when an earlier step is red: the renderer's
       # #![deny(clippy::undocumented_unsafe_blocks)] is a Clippy tool-lint,
-      # inert under cargo test, and this step sat after an unconditioned
+      # inert under cargo test, and this step once sat after an unconditioned
       # `cargo test` — weeks of red tests skipped it, so dc306a6a0 landed
       # an undocumented unsafe with no signal. `success() || failure()` runs
       # clippy whenever the job got that far.
@@ -264,66 +331,6 @@ jobs:
       - name: cargo clippy (renderer unsafe-block gate)
         if: success() || failure()
         run: cargo clippy -p byroredux-renderer --no-deps -- -D clippy::undocumented_unsafe_blocks
-
-  # ──────────────────────────────────────────────────────────────────────────
-  # Global ABBA lock-order detector (TS-02 / #313 / #1410)
-  #
-  # Re-runs the test suite with BYRO_LOCK_ORDER_CHECK=1 so the process-wide
-  # lock-order graph in crates/core/src/ecs/lock_tracker.rs is active. Any two
-  # threads that acquire the same pair of RwLocks in opposite orders (the ABBA
-  # deadlock pattern that invariant #4 forbids) panic the owning test. The
-  # default feature set keeps `parallel-scheduler` on, so the detector observes
-  # real cross-thread acquisitions. Runs as its own job (parallel with
-  # cargo-test) to keep the detector signal isolated from the functional
-  # test signal.
-  # ──────────────────────────────────────────────────────────────────────────
-  lock-order-check:
-    name: ABBA lock-order detector
-    runs-on: ubuntu-latest
-    env:
-      BYRO_LOCK_ORDER_CHECK: 1
-    steps:
-      - uses: actions/checkout@v4
-      # #5308 / #5478 — rust-toolchain.toml pins 1.100.0 and overrides
-      # this step inside the checkout; naming the same toolchain here
-      # keeps the version output truthful instead of installing an
-      # unused stable.
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.0"
-      - uses: Swatinem/rust-cache@v2
-      - name: Install native build headers
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libasound2-dev libvulkan-dev
-      # #4603 — the lane must be able to go green on its own, and a lock
-      # failure must be distinguishable from any other red. Three changes:
-      #   * --exclude byroredux-ui: its 8 SwfPlayer tests need a Vulkan
-      #     adapter ubuntu-latest doesn't have, and that constant red is
-      #     what blinded this lane for 18 days (the FormIdPool cycle and
-      #     the #4546 walk_anim cycle both landed behind it). The real fix
-      #     is an adapter probe on those tests (SAFE-D4-2026-09-21-01,
-      #     #4595); until then this lane scopes to the binaries whose
-      #     lock graph it exists to check.
-      #   * --no-fail-fast: every binary runs under the detector, so a
-      #     cycle in a late crate (save, scripting, …) is not masked by
-      #     an early unrelated failure.
-      #   * the log is grepped for "lock-order cycle" so a detector abort
-      #     is named as such in the job summary, not buried in test noise.
-      - name: cargo test (lock-order detector enabled)
-        run: |
-          set +e
-          cargo test --workspace --no-fail-fast --exclude byroredux-ui 2>&1 | tee /tmp/lockorder_test.log
-          # #4993 — `$?` after a pipe is tee's status (always 0: no `shell:`
-          # key, so this runs under `bash -e {0}` without pipefail). Take
-          # cargo's own status so a non-cycle failure — including a test
-          # build that does not compile, which runs zero tests under the
-          # detector — still turns the lane red.
-          status=${PIPESTATUS[0]}
-          set -e
-          if grep -q "lock-order cycle" /tmp/lockorder_test.log; then
-            echo "::error::BYRO_LOCK_ORDER_CHECK aborted on a real lock-order cycle — see the panic in the log above (#4603)"
-            exit 1
-          fi
-          exit $status
 
   # ──────────────────────────────────────────────────────────────────────────
   # ECS cached-pointer aliasing under Stacked Borrows (SAFE-2026-08-03-01 / #2271)
@@ -424,6 +431,9 @@ jobs:
     # holds the runner for GitHub's 6-hour default; one first frame has taken
     # 588 s where it usually takes about 32 s.
     timeout-minutes: 30
+    concurrency:
+      group: ci-vulkan-validation-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       # #2137 / CONC-D4-NEW-01 — this is the only CI job that boots the real
       # engine, so it is the only place rayon dispatches the parallel batch

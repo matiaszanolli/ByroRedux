@@ -384,7 +384,7 @@ fn vulkan_validation_job() -> &'static str {
 /// #2137 / CONC-D4-NEW-01 — the ABBA lock-order detector must be enabled on
 /// the one CI job that boots the real engine.
 ///
-/// `lock-order-check` runs `cargo test` with the detector on, but those are
+/// `cargo-test` also runs the suite with the detector on, but those are
 /// single-threaded hand-built `World`s. `vulkan-validation` is the only job
 /// where rayon dispatches the real parallel batch across worker threads
 /// against a real loaded world — the exact workload the cross-thread graph
@@ -623,24 +623,30 @@ fn vulkan_validation_job_requires_live_rt() {
     );
 }
 
-/// #4993 — the `lock-order-check` step pipes `cargo test` through `tee`.
-/// With no `shell:` key the step runs under `bash -e {0}` (no pipefail), so
-/// `$?` is tee's status and the lane went green on every failure that was not
-/// a named cycle — including a test build that ran zero tests.
+/// #4993 — the lock-order step pipes `cargo test` through `tee`. With no
+/// `shell:` key the step runs under `bash -e {0}` (no pipefail), so `$?` is
+/// tee's status and the lane went green on every failure that was not a named
+/// cycle — including a test build that ran zero tests.
 #[test]
-fn lock_order_job_propagates_cargo_status_through_tee() {
+fn lock_order_step_enables_the_detector_and_propagates_cargo_status() {
     let start = CI_YML
-        .find("\n  lock-order-check:")
-        .expect("the lock-order-check job disappeared from .github/workflows/ci.yml");
+        .find("\n      - name: cargo test (lock-order detector enabled)")
+        .expect("the lock-order detector step disappeared from .github/workflows/ci.yml");
     let rest = &CI_YML[start + 1..];
-    let job = &rest[..rest.find("\n  # ").unwrap_or(rest.len())];
+    // The step ends at the next blank line, where the next job begins.
+    let step = &rest[..rest.find("\n\n").unwrap_or(rest.len())];
     assert!(
-        job.contains("| tee /tmp/lockorder_test.log"),
-        "the lock-order-check step no longer tees its log; update this pin",
+        step.contains("BYRO_LOCK_ORDER_CHECK: 1"),
+        "the lock-order step no longer sets BYRO_LOCK_ORDER_CHECK, so it only \
+         repeats the plain test run (#1410)",
     );
     assert!(
-        job.contains("status=${PIPESTATUS[0]}") && !job.contains("status=$?"),
-        "the lock-order-check step takes tee's exit status instead of cargo's (#4993)",
+        step.contains("| tee /tmp/lockorder_test.log"),
+        "the lock-order step no longer tees its log; update this pin",
+    );
+    assert!(
+        step.contains("status=${PIPESTATUS[0]}") && !step.contains("status=$?"),
+        "the lock-order step takes tee's exit status instead of cargo's (#4993)",
     );
 }
 

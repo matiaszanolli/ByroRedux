@@ -25,8 +25,8 @@ dimension whose Paths have no commits since the last report
 Paths: `crates/core/src/ecs/{world,lock_tracker,query,resource}.rs`
 First step: `cargo test -p byroredux-core lock_tracker` then `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux-core`
 AND `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux-scripting` AND `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux --bin byroredux`
-(the pinned toolchain, 1.100.0 since 3c9949ec9 — `rustup which --toolchain 1.100.0 cargo` when a distro cargo shadows the shims; the MSRV floor is 1.97, wasmtime 51, since `2c67d2e88`) — or read the last main run's `ABBA lock-order detector`
-job conclusion via `gh run view <id> --json jobs`. **Never skip this step on a delta-scoped run**, even when
+(the pinned toolchain, 1.100.0 since 3c9949ec9 — `rustup which --toolchain 1.100.0 cargo` when a distro cargo shadows the shims; the MSRV floor is 1.97, wasmtime 51, since `2c67d2e88`) — or read the last main run's `cargo test (lock-order detector enabled)`
+step conclusion, in the `Test + lock-order detector` job, via `gh run view <id> --json jobs`. **Never skip this step on a delta-scoped run**, even when
 this dimension's Paths are unchanged: the process-wide graph is built by every *caller*, and the cycles live in
 the binary's graph, not core's — core stayed green through the whole 2026-09-22..28 red streak (#4985, #4982).
 A `&mut World` function still records edges the detector cannot tell apart from `&World` ones, so hoisting
