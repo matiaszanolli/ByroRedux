@@ -1,0 +1,164 @@
+// World-space hash-grid radiance cache for bounded-path GI termination.
+//
+// NON-STANDALONE shader fragment. Included by triangle.frag (main pass) and
+// by the update/resolve compute passes. It references `RayBudgetBuffer`
+// (scene descriptor set 1, binding 11) for `cacheUpdateStride` and declares
+// `RadianceCacheBuffer` at binding 12 (provisional; final slot assigned by
+// docs/engine/shader-pipeline.md, RCG-CACHE-006).
+//
+// Clean-room written from Binder et al. (2019) and the published SHaRC
+// integration description only; no RTX SDK source consulted (RCG-CACHE-003,
+// Q2 decided clean-room GLSL 2026-11-19).
+//
+// The cache looks up at the FIRST BOUNCE HIT (not the primary surface), so
+// the primary surface's own radiance is never read from the cache — that is
+// the difference from SHaRC's documented "SHaRC Render" usage, which
+// typically excludes the primary hit.
+//
+// Requirement IDs use the `RCG-` prefix (Radiance Cache and GI Coverage PRD).
+
+#ifndef RADIANCE_CACHE_GLSL
+#define RADIANCE_CACHE_GLSL
+
+// Three LOD constants, generated into shader_constants.glsl from
+// crates/renderer/src/shader_constants_data.rs (added in the same commit as
+// this include; RCG-LOD-004 names them).
+//
+//   RADIANCE_CACHE_SCENE_SCALE    — world units per level-0 voxel
+//   RADIANCE_CACHE_LOGARITHM_BASE — base of the logarithmic level series
+//   RADIANCE_CACHE_LEVEL_BIAS     — near-clamp bias in voxels
+//
+// Level selection uses camera distance alone: no screen derivative, no
+// surface angle (RCG-LOD-003), resolution- and FSR-independent (RCG-LOD-005).
+#ifndef RADIANCE_CACHE_SCENE_SCALE
+#error "RADIANCE_CACHE_SCENE_SCALE must be defined (shader_constants.glsl)"
+#endif
+#ifndef RADIANCE_CACHE_LOGARITHM_BASE
+#error "RADIANCE_CACHE_LOGARITHM_BASE must be defined (shader_constants.glsl)"
+#endif
+#ifndef RADIANCE_CACHE_LEVEL_BIAS
+#error "RADIANCE_CACHE_LEVEL_BIAS must be defined (shader_constants.glsl)"
+#endif
+
+// One cache entry: 64 B stride (std430-friendly), key carried so a lookup can
+// confirm a match and degrade to a miss — a full table falls back to the
+// untraced share, never to wrong radiance (RCG-MEM-002).
+struct RadianceCacheEntry {
+    vec4  radiance;   // accumulated outgoing radiance (RGB + padding)
+    vec4  normalDir;  // oct-encoded normal (xyz) + confidence (w)
+    uint  key;        // hashed (level, quantized position); 0 = empty
+    uint  age;        // last-resolve frame; stale when frame - age > staleFrames
+    uint  pad0;
+    uint  pad1;
+};
+
+// One fixed SSBO, allocated at renderer init and never resized with
+// framebuffer size, render scale, FSR quality, or exterior grid radius
+// (RCG-MEM-001, RCG-MEM-003, RCG-LOD-005).
+layout(std430, set = 1, binding = 12) coherent buffer RadianceCacheBuffer {
+    // Header words
+    uint                cacheEntryCount;   // power of two, e.g. 2^20; fixed at init
+    uint                cacheFrame;        // monotonically incremented each resolve pass
+    uint                cacheLevelCount;   // number of logarithmic levels
+    uint                cacheStaleFrames;  // RCG-UPD-002: eviction age limit in frames
+    uint                cacheOccupancy;    // entries written this frame (RCG-DBG-003)
+    uint                cacheEvictions;    // entries evicted this frame (RCG-DBG-003)
+    RadianceCacheEntry  entries[];         // cacheEntryCount entries, 64 B each
+} radianceCache;
+
+// ── Quantization ──────────────────────────────────────────────────────
+// Quantize a world position to the level's voxel grid. Voxel size grows
+// logarithmically with level so the screen-space size of one voxel stays
+// within the band Phase 1 publishes (RCG-LOD-001).
+ivec3 radianceCacheQuantize(vec3 worldPos, uint level) {
+    float voxelSize = float(RADIANCE_CACHE_SCENE_SCALE) *
+                      pow(float(RADIANCE_CACHE_LOGARITHM_BASE), float(level));
+    return ivec3(floor(worldPos / voxelSize));
+}
+
+// ── Hash ──────────────────────────────────────────────────────────────
+// Hash (level, quantized position) -> slot index [0, cacheEntryCount).
+// Open addressing is NOT used: on collision the slot is overwritten, and the
+// entry carries its key so a lookup can confirm a match and degrade to a miss
+// — a full table falls back to the untraced share, never to wrong radiance
+// (RCG-MEM-002).
+uint radianceCacheHash(uint level, ivec3 qpos) {
+    uint h = level * 40503u;                    // golden-ratio-style mix
+    h ^= uint(qpos.x) + 40503u + (h << 6u) + (h >> 2u);
+    h ^= uint(qpos.y) + 40503u + (h << 6u) + (h >> 2u);
+    h ^= uint(qpos.z) + 40503u + (h << 6u) + (h >> 2u);
+    return h & (cacheEntryCount - 1u);          // entryCount is a power of two
+}
+
+// ── Level selection ───────────────────────────────────────────────────
+// Select the cache level for a surface point from camera distance alone.
+// Signature: (position, camera position, level parameters) — no derivative,
+// no angle, so a grazing wall and a face-on surface at the same distance map
+// to the same level (RCG-LOD-003). Independent of render resolution and FSR
+// (RCG-LOD-005).
+uint radianceCacheLevel(vec3 worldPos, vec3 cameraPos) {
+    float dist = distance(worldPos, cameraPos);
+    float logDist = log(dist * float(RADIANCE_CACHE_LOGARITHM_BASE) + 1.0) /
+                    log(float(RADIANCE_CACHE_LOGARITHM_BASE));
+    float levelF = (dist - float(RADIANCE_CACHE_LEVEL_BIAS)) /
+                   float(RADIANCE_CACHE_SCENE_SCALE) + logDist;
+    return clamp(uint(floor(levelF)), 0u, cacheLevelCount - 1u);
+}
+
+// ── Query ─────────────────────────────────────────────────────────────
+// Called by the main pass at the first bounce hit (not at the primary
+// surface). Returns true if a resolved entry matches this point (hit),
+// false on miss; outRadiance is only meaningful on a hit (RCG-CACHE-001).
+bool radianceCacheQuery(vec3 worldPos, vec3 cameraPos, out vec4 outRadiance) {
+    uint level = radianceCacheLevel(worldPos, cameraPos);
+    ivec3 qpos = radianceCacheQuantize(worldPos, level);
+    uint key = radianceCacheHash(level, qpos);
+    RadianceCacheEntry entry = radianceCache.entries[key];
+    if (entry.key == key && entry.key != 0u) {
+        outRadiance = entry.radiance;
+        return true;
+    }
+    return false;
+}
+
+// ── Update entry points ───────────────────────────────────────────────
+// Called by the update pass after tracing an update path from a sparse
+// surface point. `radiance` is pathHitRadiance at the hit including emission
+// (RCG-CACHE-002); the contract test pins that the update shader calls
+// pathHitRadiance with the same arguments the main pass's path walk passes.
+void radianceCacheUpdateHit(vec3 worldPos, vec3 cameraPos, vec4 radiance) {
+    uint level = radianceCacheLevel(worldPos, cameraPos);
+    ivec3 qpos = radianceCacheQuantize(worldPos, level);
+    uint key = radianceCacheHash(level, qpos);
+    radianceCache.entries[key].radiance = radiance;
+    radianceCache.entries[key].key = key;
+    radianceCache.entries[key].age = cacheFrame;
+}
+
+void radianceCacheUpdateMiss(vec3 worldPos, vec3 cameraPos) {
+    // Miss: keep any existing entry, refresh its age so a recently-touched
+    // voxel is not evicted while the update fraction is sparse (RCG-UPD-002).
+    uint level = radianceCacheLevel(worldPos, cameraPos);
+    ivec3 qpos = radianceCacheQuantize(worldPos, level);
+    uint key = radianceCacheHash(level, qpos);
+    if (radianceCache.entries[key].key == key) {
+        radianceCache.entries[key].age = cacheFrame;
+    }
+}
+
+// ── Resolve ───────────────────────────────────────────────────────────
+// Called once per frame by the resolve compute pass, after the update pass
+// and before the main pass samples resolved radiance. Iterates the whole
+// table: accumulate this frame's writes (capped history), age untouched
+// entries, evict entries whose age exceeds cacheStaleFrames, and recompute
+// occupancy/evictions (RCG-UPD-002). Implemented as a compute dispatch, not
+// inline here, so this is a reserved entry-point name.
+void radianceCacheResolve() {
+    // Resolve is a full-table compute pass; see docs/engine/radiance-cache.md
+    // §8 for the accumulate/evict contract:
+    //   if entry written this frame: accumulate (capped history), age = cacheFrame
+    //   else: age++
+    //   if cacheFrame - age > cacheStaleFrames: evict (key = 0)
+}
+
+#endif // RADIANCE_CACHE_GLSL

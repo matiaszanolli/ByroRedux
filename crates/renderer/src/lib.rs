@@ -22,6 +22,7 @@
 
 pub(crate) mod deferred_destroy;
 pub mod mesh;
+pub mod radiance_cache;
 pub mod shader_constants;
 #[cfg(test)]
 pub(crate) mod source_scan;
