@@ -216,7 +216,9 @@ pub(crate) fn recipe_entries(index: &EsmIndex, plugin: impl Fn(u32) -> String) -
         let stations: HashSet<u32> = book.bench_keywords.values().flatten().copied().collect();
         for cobj in index.recipes.values() {
             let output_type = index.record_types.get(&cobj.created_form);
-            let status = if cobj.created_form == 0 {
+            let status = if index.game == GameKind::Fallout76 {
+                RecipeStatus::Unsupported("Fallout 76 is out of scope (CRFT-NG-003)".to_owned())
+            } else if cobj.created_form == 0 {
                 RecipeStatus::Invalid("names no created object".to_owned())
             } else if output_type.is_none() {
                 missing("the created object", cobj.created_form)
@@ -410,8 +412,8 @@ mod tests {
         assert!(json["entry_points"].as_array().unwrap().iter().any(|point| point["disposition"] == "D4"));
     }
 
-    /// A placement recipe and a later title's recipe are unsupported, each with its reason (CRFT-DATA-004,
-    /// CRFT-NG-001).
+    /// A placement recipe, a later title's recipe and an out-of-scope title's recipe are unsupported, each with
+    /// its reason (CRFT-DATA-004, CRFT-NG-001, CRFT-NG-003).
     #[test]
     fn placements_and_later_titles_are_unsupported() {
         let cobj = |form_id, created_form| CobjRecord { form_id, created_form, workbench_form: FORGE_KW, components: vec![(ITEM, 1)], created_count: 1, ..Default::default() };
@@ -426,6 +428,11 @@ mod tests {
         starfield.recipes.insert(1, cobj(1, ITEM));
         let entries = recipe_entries(&starfield, |_| String::new());
         assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("later phase")));
+
+        let mut fallout76 = index(GameKind::Fallout76);
+        fallout76.recipes.insert(1, cobj(1, ITEM));
+        let entries = recipe_entries(&fallout76, |_| String::new());
+        assert!(matches!(status(&entries, 1), RecipeStatus::Unsupported(reason) if reason.contains("CRFT-NG-003")));
     }
 
     /// Fallout 4: an item recipe at a stove is supported; a workshop placement and a modification are each

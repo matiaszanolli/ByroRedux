@@ -254,7 +254,7 @@ fn item_stat(index: &EsmIndex, bench_keyword: u32) -> Option<&'static str> {
 }
 
 /// Whether `form` is an object modification a Fallout 4 recipe can make: Fallout 4's `OMOD`s are the modifications
-/// (Starfield and Fallout 76 author another recipe dialect, a later phase).
+/// (Starfield authors another recipe dialect, a later phase; Fallout 76 is out of scope, CRFT-NG-003).
 fn is_modification(index: &EsmIndex, form: u32) -> bool {
     index.game == GameKind::Fallout4 && index.object_mods.contains_key(&form)
 }
@@ -368,7 +368,8 @@ impl CraftingBook {
             // A recipe with no output or bench names nothing to make. Skyrim and Fallout 4 author their
             // components and yield in the fields `parse_cobj` reads, so no ingredient rows is a free recipe
             // (two vanilla Skyrim improvements; CRFT-DATA-010). Starfield and Fallout 76 author another
-            // dialect (`NNAM`, `DNAM`): a later phase, so their recipes are left out, not read as free.
+            // dialect (`NNAM`, `DNAM`), so their recipes are left out, not read as free: Starfield is a later
+            // phase and Fallout 76 is out of scope (CRFT-NG-003).
             // A Fallout 4 modification recipe names no bench (`BNAM` is absent on all 1 481): the selected item
             // reaches it (design §8).
             .filter(|cobj| cobj.created_form != 0 && (cobj.workbench_form != 0 || is_modification(index, cobj.created_form)))

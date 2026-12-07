@@ -1,16 +1,15 @@
 # Crafting Support — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 18 records the owner's approval of revision 17's §6.1 interim rule for Fallout 4 material sources, junk breakdown and surplus. Revision 16 records the owner's approval of the reworded Fallout 4 reward rule in §6.1. Revision 15 recorded the §6.1 trace issues. Revision 14 recorded the owner's approval of revision 13's §6.1 interim rule for crafting stations whose Uses Skill is not Smithing. Revision 12 recorded the owner's approval of revision 11.
+**Status**: ACTIVE (2026-12-06). Revision 19 records the owner's decision that Fallout 76 is out of scope. Revision 18 records the owner's approval of revision 17's §6.1 interim rule for Fallout 4 material sources, junk breakdown and surplus. Revision 16 records the owner's approval of the reworded Fallout 4 reward rule in §6.1. Revision 15 recorded the §6.1 trace issues. Revision 14 recorded the owner's approval of revision 13's §6.1 interim rule for crafting stations whose Uses Skill is not Smithing. Revision 12 recorded the owner's approval of revision 11.
 
 **Tracking**: #7654 (parent). Phases: #7655 (0), #7656 (1), #7657 (2), #7658 (3), #7659 (4). Verify items are tracked in the [corpus verify register](../engine/crafting-corpus.md#7-verify-register).
 
 **Scope**: Station-driven item creation, cooking, breakdown, equipment
 tempering and modification, and the unlocks and research that gate those
 operations. Playable targets are Fallout 3, Fallout: New Vegas, Skyrim,
-Fallout 4, and Starfield, delivered by the waves in §7. Fallout 76 is a
-data-only target. Building placement, automated production, dynamic alchemy
-and enchanting (Q3, CRFT-NG-002), and online progression are outside this
-contract.
+Fallout 4, and Starfield, delivered by the waves in §7. Building placement,
+automated production, dynamic alchemy and enchanting (Q3, CRFT-NG-002),
+Fallout 76 (CRFT-NG-003) and online progression are outside this contract.
 
 **Related**: This PRD states player and mod-author behavior. The
 [crafting design](../engine/crafting.md) owns the how, and the [crafting corpus](../engine/crafting-corpus.md)
@@ -57,7 +56,7 @@ validate and commit.
 | **Material source** | An inventory or storage authorized to supply the operation's ingredients. |
 | **Eligibility** | The result of evaluating authored visibility and execution gates in the current actor, station and target context. |
 | **Crafting transaction** | The inventory, item-instance or research changes committed together for one accepted request. |
-| **Recipe status** | The catalog's answer for an authored recipe: supported, unsupported, or invalid, the last two with a reason. Placement, data-only and service-side are reasons under unsupported. A supported recipe may still be hidden or unavailable to the current player. This is separate from the [disposition](legacy-mod-compatibility.md#3-the-disposition-model) preflight gives a mechanism such as a script entry point. |
+| **Recipe status** | The catalog's answer for an authored recipe: supported, unsupported, or invalid, the last two with a reason. Placement and a title this milestone does not execute are reasons under unsupported. A supported recipe may still be hidden or unavailable to the current player. This is separate from the [disposition](legacy-mod-compatibility.md#3-the-disposition-model) preflight gives a mechanism such as a script entry point. |
 | **Preflight** | The headless profile check of [Legacy Mod Compatibility](legacy-mod-compatibility.md#511-tooling-and-explainability-lmc-dx) (LMC-DX-001): dispositions per mod and per mechanism, record winners and unsupported calls. This PRD adds a crafting section to its output. |
 | **Playable title** | A title in Tier 1 or Tier 2 of [Game Compatibility](../engine/game-compatibility.md), where a cell loads and the player acts. Crafting operations execute. |
 | **Data-only title** | A Tier 3 title of [Game Compatibility](../engine/game-compatibility.md): parser and archives complete, cell loader pending. Crafting records are decoded and reported by preflight, never executed. |
@@ -106,9 +105,10 @@ inventory of its own.
 - **CRFT-NG-002.** Decided by Q3. Combinatorial alchemy, player-authored enchantments and
   spellmaking need their own effect-composition requirements. Data-authored
   food and consumable recipes are in scope.
-- **CRFT-NG-003.** Fallout 76 online gameplay, account entitlements and
-  service-side progression follow the repository's hosted-services boundary.
-  Local data characterization is in scope. [Roadmap](../../ROADMAP.md#what-we-are-not-doing-anti-scope)
+- **CRFT-NG-003.** Fallout 76 is not a target: it depends on online servers, so
+  no wave decodes, reports or gates it. Its data files may be studied where they
+  help explain Starfield; a finding taken from them is confirmed against
+  Starfield's own data before a requirement rests on it. [Roadmap](../../ROADMAP.md#what-we-are-not-doing-anti-scope)
 - **CRFT-NG-004.** Original-game save import, a new load-order sorter and
   binary extender compatibility remain governed by the existing save and mod
   contracts. [Legacy Mod Compatibility](legacy-mod-compatibility.md) · [Portable Save References](portable-save-references.md)
@@ -354,7 +354,7 @@ in the row above until #7664 records the trace.
 | Fallout: New Vegas | Yes | Wave 1. `RCPE` and `RCCT`, category activation through furniture or `ShowRecipeMenu`, the skill and level gate in `RCPE` `DATA` and condition gates, multi-output breakdown, vanilla and add-on recipes, including Dead Money's Vending Machine category. [GECK Recipe Entry](https://geckwiki.com/index.php?title=Recipe_Entry) · [GECK ShowRecipeMenu](https://geckwiki.com/index.php?title=ShowRecipeMenu) · [FNV xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFNV.pas#L8473-L8503) |
 | Skyrim LE / SE / AE | Yes | Wave 1 preserves SE creation, cooking, processing and tempering. LE and SE author the same recipe-relevant `COBJ` and `FURN` data ([corpus §3](../engine/crafting-corpus.md#3-skyrim-stations-skill-and-conditions)), so LE runs the SE fixtures. AE gets an edition-specific corpus for installed official content. Runtime claims are made per tested edition under [Game Compatibility](../engine/game-compatibility.md). [Skyrim xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsTES5.pas#L8270-L8283) |
 | Fallout 4 | Yes | Wave 3. Item stations, component sources, weapon and armor modification, and their perk gates. Settlement placement and automated manufacturing are outside this milestone. [FO4 xEdit schema](https://github.com/TES5Edit/TES5Edit/blob/1c9630fd207fc645f1b3c3962fd027d1b26ffd1c/Core/wbDefinitionsFO4.pas#L10203-L10221) |
-| Fallout 76 | Data only | Wave 4 corpus. Decode and report representative bench recipes and learned-plan requirements as a data-only title. [Bethesda crafting guide](https://help.bethesda.net/app/answers/detail/a_id/44404/) · [Game Compatibility](../engine/game-compatibility.md) |
+| Fallout 76 | No | Online-only (CRFT-NG-003). Its data files are study material for Starfield, not a target. [Game Compatibility](../engine/game-compatibility.md) |
 | Starfield | Yes | Wave 4. Industrial workbench, representative food or medicine station, research and supported equipment modifications, at the stations pinned in [corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76), gated on the applicable runtime dependencies. [Bethesda Industrial Workbench guide](https://help.bethesda.net/app/answers/detail/a_id/61003/) · [Starfield Creation Kit](https://starfield.creationkit.bethesda.net/Constructible_Objects) |
 
 ### 7.2 Acceptance
@@ -368,8 +368,7 @@ Where a pass condition depends on retail behavior that is not traced, it checks
 the §6.1 interim rule (Q5).
 
 The shared-transaction row runs under the engine bin test target, the mod-wins
-row under that target and a live gate, and the Fallout 76 row is a preflight
-corpus run. Every other row is driven by a per-title smoke script under
+row under that target and a live gate. Every other row is driven by a per-title smoke script under
 `docs/smoke-tests/` that holds the engine with `--bench-hold` and drives the
 CRFT-UI-007 diagnostic path through `byro-dbg`, as the M43 gate does; a script
 skips until its phase arms it. At HEAD on 2026-12-05 that path is the `craft`
@@ -385,7 +384,6 @@ authored bench through its script.
 | FO3 schematics | `Fallout3.esm` GOTY, `SchematicsWorkbenchScript`, an authored bench, a Railway Rifle schematic and an independently authored schematic extension | Verify locked, learned and upgraded behavior against the shipped scripts' flow ([corpus §4](../engine/crafting-corpus.md#4-fallout-3-the-workbench-is-a-script)). Reload preserves the learned state and the created item's condition. The mod addition or override executes once. |
 | FO4 components and gear | `Fallout4.esm`, `co_food_VegetableStarch`, a 10mm receiver recipe and a representative armor mod, plus controlled loose and junk components | The food recipe creates the authored count. A selected weapon and armor copy receive the allowed changes, component and surplus counts match the ledger (a retail trace, or §6.1), and results survive save and load. |
 | Starfield workbench and research | `Starfield.esm` with `co_mfg_Tier01_AdaptiveFrame`, `Equipment_Research_Backpack_01` and its dependent modification recipe `co_mod_Backpack_Slot02_Medic`, at the benches pinned in [corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76). | Batch fabrication consumes the validated cost. A partial contribution survives save/load and completion unlocks the dependent recipe once. The selected equipment instance retains the supported modification. |
-| Fallout 76 corpus | `SeventySix.esm`, representative component, recipe and plan records pinned to a recorded version | Preflight identifies recognized fields and invalid references, and gives each record a recipe status with its data-only or service-side reason. |
 | Mod wins and saved identity | Two owned fixture plugins with an addition, whole-record override, deleted winner, custom station and equal-output distinct recipes. Use a light or medium plugin fixture where that title and the loader support it. | Catalog provenance matches the shared merge policy. Overrides and deletions reach the correct station, duplicate outputs preserve distinct operations, and reordering unrelated plugins preserves saved identity. |
 
 ## 8. Metrics
@@ -458,16 +456,14 @@ Exit: component spend and returns match the ledger, from a retail trace or a
 §6.1 rule, and both
 weapon and armor scenarios pass with a mod override and across save/reload.
 
-**Phase 4 — Starfield research and Fallout 76 data (wave 4).** Use the prior
-transaction and instance paths for Starfield stations and research. Record
-Fallout 76 plan requirements at its data-only tier. Dependencies:
+**Phase 4 — Starfield research (wave 4).** Use the prior transaction and
+instance paths for Starfield stations and research. Dependencies:
 [Game Compatibility](../engine/game-compatibility.md), M45, M46, M48, models
 for `IsResearchComplete` and the other unmodeled recipe conditions
 ([corpus §5](../engine/crafting-corpus.md#5-fallout-4-starfield-and-fallout-76)), and Phase 3's item-based modification selector, which the
 pinned research-gated recipe needs.
 Exit: a loaded Starfield station executes the §7 batch, research and selected
-modification scenarios. The Fallout 76 corpus gives every pinned record a
-recipe status.
+modification scenarios.
 
 ## 10. Decisions required
 
@@ -544,3 +540,4 @@ recipe status.
 | 16 | 2026-12-05 | §6.1 Fallout 4 reward rule reworded: shipped data shows the original awards crafting experience (#7761); the engine still awards none until the amount is sourced | owner: approved |
 | 17 | 2026-12-06 | §6.1 interim rule proposed for Fallout 4 material sources, junk breakdown and surplus (#7664); CRFT-TXN-005 unchanged | claude: revise |
 | 18 | 2026-12-06 | Owner approval of revision 17: the §6.1 interim rule for Fallout 4 material sources, junk breakdown and surplus | owner: approved |
+| 19 | 2026-12-06 | Owner decision: Fallout 76 is out of scope because it depends on online servers, and its data files may be studied for Starfield. CRFT-NG-003 widened; the data-only target, its wave 4 corpus row and its Phase 4 exit removed | owner: approved |
