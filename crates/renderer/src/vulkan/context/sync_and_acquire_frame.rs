@@ -99,6 +99,7 @@ impl VulkanContext {
         if let Some(ref mut cluster_cull) = self.cluster_cull {
             cluster_cull.collect_telemetry(&self.device, frame);
         }
+        self.radiance_cache.collect_telemetry(&self.device, frame);
         match self
             .scene_buffers
             .collect_selected_ray_probe(&self.device, frame)

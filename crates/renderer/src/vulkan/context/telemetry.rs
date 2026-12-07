@@ -647,6 +647,17 @@ impl VulkanContext {
             cache_resolved: sample.cache_resolved,
             cache_misses: sample.cache_misses,
         });
+
+        // Radiance cache (RCG PRD): allocated + fixed-size + level scheme +
+        // read-back occupancy/evictions (RCG-MEM-001/-002, RCG-DBG-003).
+        use crate::vulkan::radiance_cache::RadianceCachePipeline as RcPipeline;
+        stats.cache_allocated = true;
+        stats.cache_entry_count = RcPipeline::cache_entry_count();
+        stats.cache_level_count = RcPipeline::cache_level_count();
+        stats.cache_size_mib = RcPipeline::cache_size_mib();
+        stats.cache_voxel_edges = RcPipeline::cache_voxel_edges();
+        stats.cache_occupancy = Some(self.radiance_cache.latest_occupancy());
+        stats.cache_evictions = Some(self.radiance_cache.latest_evictions());
     }
 
     /// Join the last frame's RT publication, TLAS membership, and clustered

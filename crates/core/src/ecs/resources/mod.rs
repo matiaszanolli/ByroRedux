@@ -1317,10 +1317,9 @@ pub struct GiCacheTelemetry {
 
 /// What `gi.cache` prints (RCG-DBG-003): the radiance cache's state and the GI coverage counters.
 ///
-/// The renderer fills it once per frame. The cache is not allocated yet (RCG-CACHE-001), so its
-/// occupancy, evictions, voxel edges and per-visibility-class coverage have no source and
-/// [`GiCacheStats::lines`] says so instead of printing zeros; the update stride and the counters
-/// are real.
+/// The renderer fills it once per frame. The hash-grid radiance cache is
+/// allocated; per-visibility-class coverage has no source yet
+/// ([`GiCacheStats::lines`] says so instead of printing zeros).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct GiCacheStats {
     /// A renderer frame has populated this resource.
@@ -1331,6 +1330,21 @@ pub struct GiCacheStats {
     pub update_stride: u32,
     /// The last telemetry sample, present only when the engine runs with `--rt-test-lod-telemetry`.
     pub telemetry: Option<GiCacheTelemetry>,
+    /// Whether the radiance cache buffer + pipelines are allocated (RCG-CACHE-001).
+    pub cache_allocated: bool,
+    /// Number of hash-grid entries in the fixed-size cache table (0 if unallocated).
+    pub cache_entry_count: u32,
+    /// Number of logarithmic levels in the cache level scheme (0 if unallocated).
+    pub cache_level_count: u32,
+    /// Resident cache memory in MiB (0 if unallocated).
+    pub cache_size_mib: u32,
+    /// Voxel edge per level (world units); `[0; 8]` if unallocated. Levels
+    /// past `cache_level_count` are unused.
+    pub cache_voxel_edges: [u32; 8],
+    /// Occupied entries this frame (RCG-MEM-002); `None` if no readback.
+    pub cache_occupancy: Option<u32>,
+    /// Entries evicted this frame; `None` if no readback.
+    pub cache_evictions: Option<u32>,
 }
 
 impl GiCacheStats {
@@ -1339,19 +1353,60 @@ impl GiCacheStats {
         if !self.sampled {
             return vec!["gi.cache: no frame has been rendered yet".to_string()];
         }
-        let mut lines = vec![
-            "gi.cache: the radiance cache is not allocated (RCG-CACHE-001); occupancy, evictions, voxel edge per level and coverage per visibility class have no source yet".to_string(),
+        let mut lines = vec![if self.cache_allocated {
             format!(
-                "  ray_quality_tier={} update_stride={} ({})",
-                self.ray_quality_tier,
-                self.update_stride,
-                if self.update_stride == 0 {
-                    "no update paths".to_string()
-                } else {
-                    format!("one update path per {0}x{0} pixel block", self.update_stride)
-                }
-            ),
-        ];
+                "gi.cache: radiance cache allocated; size_mib={} entries={} levels={}",
+                self.cache_size_mib, self.cache_entry_count, self.cache_level_count
+            )
+        } else {
+            "gi.cache: the radiance cache is not allocated (RCG-CACHE-001); occupancy, evictions, voxel edge per level and coverage per visibility class have no source yet".to_string()
+        }];
+
+        if self.cache_allocated {
+            // Per-level voxel edge (RCG-DBG-003): world units per voxel at
+            // each logarithmic level; voxel size = scene_scale * base^level.
+            let max_levels = (self.cache_level_count as usize).min(8);
+            let mut edge_line = String::from("  voxel_edge_per_level:");
+            for (level, edge) in self.cache_voxel_edges.iter().enumerate().take(max_levels) {
+                edge_line.push_str(&format!(" L{level}={edge}"));
+            }
+            lines.push(edge_line);
+        }
+
+        lines.push(format!(
+            "  ray_quality_tier={} update_stride={} ({})",
+            self.ray_quality_tier,
+            self.update_stride,
+            if self.update_stride == 0 {
+                "no update paths".to_string()
+            } else {
+                format!("one update path per {0}x{0} pixel block", self.update_stride)
+            }
+        ));
+
+        // Update fraction: one update path per stride×stride pixel block.
+        let update_fraction = if self.update_stride == 0 {
+            0.0
+        } else {
+            let stride_sq =
+                u64::from(self.update_stride) * u64::from(self.update_stride);
+            1.0 / (stride_sq as f64)
+        };
+        lines.push(format!("  update_fraction={update_fraction:.4}"));
+
+        // Occupancy / evictions (RCG-MEM-002, RCG-DBG-003): read back from
+        // the cache header when the renderer provides it.
+        lines.push(match self.cache_occupancy {
+            Some(occupied) => format!("  occupancy={occupied}"),
+            None => "  occupancy: no source yet".to_string(),
+        });
+        lines.push(match self.cache_evictions {
+            Some(evicted) => format!("  evictions={evicted}"),
+            None => "  evictions: no source yet".to_string(),
+        });
+        // Coverage per visibility class (RCG-DBG-003): not yet instrumented.
+        lines.push("  coverage_per_visibility_class: no source yet".to_string());
+
         match self.telemetry {
             None => lines.push(
                 "  telemetry: off (start the engine with --rt-test-lod-telemetry for the GI counters)".to_string(),
@@ -1960,7 +2015,7 @@ mod tests {
             GiCacheStats::default().lines(),
             ["gi.cache: no frame has been rendered yet"]
         );
-        let mut stats = GiCacheStats { sampled: true, ray_quality_tier: 2, update_stride: 5, telemetry: None };
+        let mut stats = GiCacheStats { sampled: true, ray_quality_tier: 2, update_stride: 5, telemetry: None, ..Default::default() };
         let off = stats.lines().join("\n");
         assert!(off.contains("not allocated"), "{off}");
         assert!(off.contains("update_stride=5 (one update path per 5x5 pixel block)"), "{off}");
@@ -1975,6 +2030,37 @@ mod tests {
 
         stats.telemetry = Some(GiCacheTelemetry { cache_resolved: 75, cache_misses: 25, ..Default::default() });
         assert!(stats.lines().join("\n").contains("miss_fraction=0.2500"));
+    }
+
+    /// RCG-DBG-003: when the cache is allocated, `gi.cache` prints size,
+    /// per-level voxel edges, update fraction, occupancy and evictions.
+    #[test]
+    fn gi_cache_lines_report_allocated_cache() {
+        let stats = GiCacheStats {
+            sampled: true,
+            update_stride: 4,
+            cache_allocated: true,
+            cache_entry_count: 1 << 20,
+            cache_level_count: 3,
+            cache_size_mib: 64,
+            cache_voxel_edges: [16, 32, 64, 0, 0, 0, 0, 0],
+            cache_occupancy: Some(1000),
+            cache_evictions: Some(3),
+            ..Default::default()
+        };
+        let out = stats.lines().join("\n");
+        assert!(out.contains("cache allocated"), "{out}");
+        assert!(out.contains("size_mib=64"), "{out}");
+        assert!(out.contains("entries=1048576"), "{out}");
+        assert!(out.contains("levels=3"), "{out}");
+        assert!(out.contains("voxel_edge_per_level"), "{out}");
+        assert!(out.contains("L0=16"), "{out}");
+        assert!(out.contains("L1=32"), "{out}");
+        assert!(!out.contains("L3="), "only cache_level_count levels: {out}");
+        assert!(out.contains("update_fraction=0.0625"), "1/(4x4): {out}");
+        assert!(out.contains("occupancy=1000"), "{out}");
+        assert!(out.contains("evictions=3"), "{out}");
+        assert!(!out.contains("not allocated"), "{out}");
     }
 
     /// DLOD-GATE-001..005 -- the `lod-coverage:` line carries the tree, placement and moat fields the

@@ -37,6 +37,7 @@ pub(super) const RADIANCE_CACHE_RESOLVE_COMP_SPV: &[u8] =
 const CACHE_ENTRY_COUNT: u32 = 1 << 20;
 const CACHE_ENTRY_STRIDE: u64 = 64; // std430: vec4 + vec4 + u32 + u32 + u32 + u32
 const CACHE_HEADER_WORDS: u64 = 6; // entryCount, frame, levelCount, staleFrames, occupancy, evictions
+const CACHE_LEVEL_COUNT: u32 = 8; // logarithmic levels 0..=7
 
 /// Binding of the RadianceCacheBuffer in both shader stages (set 0).
 const CACHE_BINDING: u32 = 12;
@@ -63,6 +64,11 @@ pub struct RadianceCachePipeline {
     triangle_set_layout: vk::DescriptorSetLayout,
     triangle_pool: vk::DescriptorPool,
     triangle_sets: Vec<vk::DescriptorSet>,
+    /// Read-back of `cacheOccupancy` + `cacheEvictions` (two u32s, 8 bytes).
+    telemetry_buffer: Option<GpuBuffer>,
+    telemetry_pending: [bool; MAX_FRAMES_IN_FLIGHT],
+    latest_occupancy: u32,
+    latest_evictions: u32,
     /// Monotonic frame counter, rewritten into the buffer header each frame.
     cache_frame: u32,
 }
@@ -94,6 +100,10 @@ impl RadianceCachePipeline {
             triangle_set_layout: vk::DescriptorSetLayout::null(),
             triangle_pool: vk::DescriptorPool::null(),
             triangle_sets: Vec::new(),
+            telemetry_buffer: None,
+            telemetry_pending: [false; MAX_FRAMES_IN_FLIGHT],
+            latest_occupancy: 0,
+            latest_evictions: 0,
             cache_frame: 0,
         };
 
@@ -111,9 +121,21 @@ impl RadianceCachePipeline {
             .context("radiance cache buffer creation")
         ));
 
-        // ── Descriptor set layout (set 0: RadianceCacheBuffer at binding 12) ──
-        // Both update and resolve shaders declare the same binding, so they
-        // share one layout.
+        // ── Readback buffer for cacheOccupancy + cacheEvictions (RCG-DBG-003) ──
+        partial.telemetry_buffer = Some(try_or_cleanup!(
+            partial,
+            device,
+            allocator,
+            GpuBuffer::create_host_readback(
+                device,
+                allocator,
+                8, // two u32s
+                vk::BufferUsageFlags::TRANSFER_DST,
+            )
+            .context("radiance cache telemetry readback buffer creation")
+        ));
+
+        // Descriptor set layout (set 0: RadianceCacheBuffer at binding 12).
         let bindings = [compute_binding(
             CACHE_BINDING,
             vk::DescriptorType::STORAGE_BUFFER,
@@ -420,13 +442,16 @@ impl RadianceCachePipeline {
             if let Some(ref mut timers) = timers {
                 timers.cmd_end(super::gpu_timers::TimerPass::CacheResolve, device, cmd, frame);
             }
+
+            // Read back cacheOccupancy + cacheEvictions for `gi.cache`.
+            self.record_telemetry_readback(device, cmd, frame);
         }
     }
 
     /// Write the cache buffer header via `cmd_update_buffer`.
     /// Header words: entryCount, frame, levelCount, staleFrames, occupancy(0), evictions(0).
     fn write_header(&self, device: &ash::Device, cmd: vk::CommandBuffer) {
-        let level_count: u32 = 8;
+        let level_count: u32 = CACHE_LEVEL_COUNT;
         let stale_frames: u32 = 4;
         let header: [u32; CACHE_HEADER_WORDS as usize] = [
             CACHE_ENTRY_COUNT,
@@ -444,6 +469,114 @@ impl RadianceCachePipeline {
                 super::buffer::byte_view(&header[..]),
             );
         }
+    }
+
+    /// Copy `cacheOccupancy` + `cacheEvictions` (header words 4,5) into the
+    /// readback buffer; `collect_telemetry` drains it after the frame fence.
+    unsafe fn record_telemetry_readback(
+        &mut self,
+        device: &ash::Device,
+        cmd: vk::CommandBuffer,
+        frame: usize,
+    ) {
+        unsafe {
+            let Some(ref telemetry) = self.telemetry_buffer else {
+                return;
+            };
+            let cache = self.cache_buffer.as_ref().unwrap();
+            // resolve pass writes happen in COMPUTE; copy source is cache header.
+            super::descriptors::memory_barrier(
+                device,
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_WRITE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::TRANSFER_READ,
+            );
+            let region = [vk::BufferCopy::default()
+                .src_offset(16) // cacheOccupancy at word 4
+                .dst_offset(0)
+                .size(8)]; // cacheOccupancy + cacheEvictions
+            device.cmd_copy_buffer(cmd, cache.buffer, telemetry.buffer, &region);
+            super::descriptors::memory_barrier(
+                device,
+                cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::TRANSFER_WRITE,
+                vk::PipelineStageFlags::HOST,
+                vk::AccessFlags::HOST_READ,
+            );
+            self.telemetry_pending[frame] = true;
+        }
+    }
+
+    /// Harvest the prior use of `frame` after its fence has signalled.
+    pub(super) fn collect_telemetry(&mut self, device: &ash::Device, frame: usize) {
+        if !self.telemetry_pending[frame] {
+            return;
+        }
+        self.telemetry_pending[frame] = false;
+        let result = (|| -> Result<(u32, u32)> {
+            let buffer = self
+                .telemetry_buffer
+                .as_mut()
+                .context("telemetry readback buffer missing")?;
+            buffer.invalidate_if_needed(device)?;
+            let mapped = buffer.mapped_slice_mut()?;
+            let read = |offset: usize| {
+                mapped
+                    .get(offset..offset + 4)
+                    .and_then(|slice| slice.try_into().ok())
+                    .map(u32::from_ne_bytes)
+                    .unwrap_or(0)
+            };
+            Ok((read(0), read(4)))
+        })();
+        match result {
+            Ok((occupancy, evictions)) => {
+                self.latest_occupancy = occupancy;
+                self.latest_evictions = evictions;
+            }
+            Err(error) => {
+                log::warn!("radiance cache telemetry readback failed: {error:#}");
+            }
+        }
+    }
+
+    /// Number of entries in the fixed cache table.
+    pub(super) fn cache_entry_count() -> u32 {
+        CACHE_ENTRY_COUNT
+    }
+
+    /// Number of logarithmic levels.
+    pub(super) fn cache_level_count() -> u32 {
+        CACHE_LEVEL_COUNT
+    }
+
+    /// Resident cache memory in MiB.
+    pub(super) fn cache_size_mib() -> u32 {
+        (cache_buffer_size_bytes() / 1_048_576) as u32
+    }
+
+    /// Voxel edge per level (world units): `scene_scale * base^level`.
+    pub(super) fn cache_voxel_edges() -> [u32; 8] {
+        let scale = crate::shader_constants::RADIANCE_CACHE_SCENE_SCALE;
+        let base = crate::shader_constants::RADIANCE_CACHE_LOGARITHM_BASE;
+        let mut edges = [0u32; 8];
+        for (level, edge) in edges.iter_mut().enumerate() {
+            *edge = (scale * base.powi(level as i32)).round() as u32;
+        }
+        edges
+    }
+
+    /// Last read-back `cacheOccupancy`.
+    pub(super) fn latest_occupancy(&self) -> u32 {
+        self.latest_occupancy
+    }
+
+    /// Last read-back `cacheEvictions`.
+    pub(super) fn latest_evictions(&self) -> u32 {
+        self.latest_evictions
     }
 
     /// Descriptor set layout for triangle.frag set 2 (RadianceCacheBuffer at
@@ -465,6 +598,9 @@ impl RadianceCachePipeline {
         allocator: &SharedAllocator,
     ) {
         if let Some(ref mut buf) = self.cache_buffer {
+            buf.destroy(device, allocator);
+        }
+        if let Some(ref mut buf) = self.telemetry_buffer {
             buf.destroy(device, allocator);
         }
         unsafe {
@@ -499,6 +635,11 @@ impl RadianceCachePipeline {
             );
         };
     }
+}
+
+/// Byte size of the shared cache SSBO (header + `CACHE_ENTRY_COUNT` entries).
+fn cache_buffer_size_bytes() -> vk::DeviceSize {
+    (CACHE_HEADER_WORDS * 4 + CACHE_ENTRY_COUNT as u64 * CACHE_ENTRY_STRIDE) as vk::DeviceSize
 }
 
 /// Create a single descriptor set layout.

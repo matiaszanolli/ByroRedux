@@ -539,7 +539,7 @@ tonemap                     → inspect or select the presentation tone mapper
 rt.masks                    → inspect ray-tracing shadow-mask state
 r.health                    → renderer health summary
 rt.integrity                → ray-tracing structure integrity checks
-gi.cache                    → radiance cache state (RCG-DBG-003): update stride, GI counters and miss fraction under --rt-test-lod-telemetry; occupancy, evictions, voxel edges and per-class coverage are named as not allocated until the cache exists
+gi.cache                    → radiance cache state (RCG-DBG-003): cache allocated + size + entry count + per-level voxel edges, update stride + update fraction, occupancy + evictions, miss fraction; GI counters under --rt-test-lod-telemetry; coverage per visibility class is named as not instrumented yet
 lod.coverage                → current LOD coverage diagnostics
 terrain.seams               → terrain seam diagnostics
 terrain.height [all]        → per-layer height maps under the camera: source, state, raw height; `all` tallies every resident cell (#6195)

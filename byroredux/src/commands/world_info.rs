@@ -771,8 +771,9 @@ impl ConsoleCommand for RtIntegrityCommand {
 
 /// `gi.cache` — the radiance cache's state and the GI coverage counters (RCG-DBG-003).
 ///
-/// The cache is not allocated yet, so the command says so and prints what exists: the ray
-/// budget's update stride and, under `--rt-test-lod-telemetry`, the main pass's GI counters.
+/// The hash-grid radiance cache is allocated; prints size + per-level voxel
+/// edges, update stride + fraction, occupancy + evictions, miss fraction,
+/// plus the GI counters under `--rt-test-lod-telemetry`.
 pub(crate) struct GiCacheCommand;
 impl ConsoleCommand for GiCacheCommand {
     fn name(&self) -> &str {

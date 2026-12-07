@@ -48,14 +48,15 @@ surface), reads outgoing radiance accumulated by an update pass, and applies `pa
 
 ## 3. Buffer layout
 
-The cache lives in one read-write SSBO bound at scene descriptor set 1, alongside `RayBudgetBuffer`
-(binding 11). Its own binding is assigned by [Shader Pipeline](shader-pipeline.md) at the next free
-set-1 binding after `RayBudgetBuffer`; this design refers to it as `binding 12` pending the gate's
-final slot allocation.
+The cache lives in one read-write SSBO bound at its own extra descriptor set (set 2, binding 0).
+Scene set 0 holds the bindless textures; scene set 1 (`RayBudgetBuffer` at binding 11,
+`GpuMaterial`, instances, TLAS, …) has no free binding left — all of bindings 0–27 are taken —
+so the cache takes a new set 2. The update + resolve compute passes bind the same buffer at
+their own pipeline's set 0 binding 12.
 
 ```glsl
 // Radiance cache — one entry per slot, fixed table size set at renderer init.
-layout(std430, set = 1, binding = 12) coherent buffer RadianceCacheBuffer {
+layout(std430, set = 2, binding = 0) coherent buffer RadianceCacheBuffer {
     // Header words (word 0..5)
     uint cacheEntryCount;     // power of two, e.g. 2^20
     uint cacheFrame;          // monotonically incremented each resolve pass
@@ -299,8 +300,9 @@ main pass's path walk passes (RCG-CACHE-002).
 - **V6 (RT-minimum GPU features)**: `shaderInt64` required, `shaderFloat16` optional, 64-bit buffer
   atomics not requested; the RT-minimum GPU row is open. This design uses neither 64-bit atomics nor
   `float16`, so it is feature-gate clean on the dev GPU.
-- **Descriptor slot**: binding 12 is provisional; [Shader Pipeline](shader-pipeline.md) assigns the
-  final slot and this design is updated in the same commit.
+- **Descriptor slot**: set 2, binding 0 — scene sets 0 and 1 have no free binding (set 1
+  bindings 0–27 are all taken); bound at set index 2 in `begin_main_render_pass`.
+  [Shader Pipeline](shader-pipeline.md) `build_triangle_pipeline_layout` carries the third set.
 
 ---
 
