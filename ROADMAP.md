@@ -200,16 +200,13 @@ Host RAM and process VRAM in MiB, release `9a2f2518c`, RTX 4070 Ti, 2026-12-03, 
 | RSS after load | 1 816 | 2 123 | 3 210 | 4 202 · 4 297 | 2 479 | 1 878 |
 | Process VRAM | 989 | 1 394 | 1 886 | 3 083 | 844 | 856 |
 
+### Worker pool
+
+Phase 1 of the [PRD](docs/prd/worker-pool.md) (2026-12-06, 32 hardware threads, 16 workers): one kind, the legacy specular-mask derivation, runs on the pool ([design](docs/engine/worker-pool.md)). Private pool or thread sites left: **6**, from 7 (private rayon pools 3, from 4). Largest pool wait: 7.0, 26.4 and 26.4 ms over three capture runs of the Goodsprings bike pose. Worst-frame noise floor on that pose, camera still: median 209.2 ms, spread 54.3 ms over 10 runs of `85dfbb11b`. Runnable background threads before the pool: at most 4 cold and 5 warm on a grid load ([census](docs/engine/worker-pool-census.md) §6). Not published yet: wait p50, run time, bytes held, threads busy.
+
 ### Compatibility matrix
 
-NIF rates come from
-`cargo test -p byroredux-nif --release --test parse_real_nifs -- --ignored parse_rate`,
-which sweeps every archive in `Game::mesh_archives()` plus the present-only
-`optional_mesh_archives()` tier (#3369 / #3712). Clean = no `NiUnknown`
-placeholder and no truncation. Recoverable = the file parses end-to-end.
-Each row carries its own measurement date. This table is the single home for
-parse rates; other sections link here instead of restating them. Frame-time
-figures for the scenes named below are in the bench-of-record, not here.
+NIF rates come from `cargo test -p byroredux-nif --release --test parse_real_nifs -- --ignored parse_rate`, which sweeps every archive in `Game::mesh_archives()` plus the present-only `optional_mesh_archives()` tier (#3369 / #3712). Clean = no `NiUnknown` placeholder and no truncation. Recoverable = the file parses end-to-end. Each row carries its own measurement date. This table is the single home for parse rates; other sections link here instead of restating them. Frame-time figures for the scenes named below are in the bench-of-record, not here.
 
 Music sources come from `cargo run --release -p byroredux-plugin --example music_census -- <base master> <DLC>...` (#6865), base master and official DLC together; each cell is a census of what the data authors and whether its music types resolve under `Data\Music`, not what plays. The [Game Music PRD](docs/prd/game-music.md) §8 coverage (source = translated ÷ authored, playable = files found ÷ translated) comes from the ignored `music::census_tests` (`byroredux`, 2026-11-14); music plays on Oblivion, Fallout 3 and New Vegas ([music.md](docs/engine/music.md)). Video counts come from `scripts/bink-corpus.sh` and the decode rate from the ignored `every_installed_bink_movie_decodes_to_its_last_frame` test (`crates/video`, 2026-11-13: 101 of 101 movies to their last frame, Bink 1 and Bink 2); start sequences from each game's INI and executable defaults ([video-playback.md](docs/engine/video-playback.md)). Menu surfaces (M48, PRD §8) come from `ui.coverage` on a running engine, pinned by `menu_drivers::tests::wave_one_menu_surface_coverage_is_the_published_one`: of the menus the registry builds from the Phase 0 inventory, how many the engine can put up on the game's movie (S1, and how many of those it feeds), its document (S2), a native page (S3), and how many have no surface (S4, the request is recorded). The remaining S1 / S2 menus without a feed are #7042.
 
@@ -722,6 +719,7 @@ Workspace counts at the Session 124 close (2026-12-05, `e3db6b139`). The NIF swe
 
 | Claim                                                                     | Command                                                                                                                                                                                        |
 |---------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Worker pool** — the figures under §Worker pool | sites: `rg -n 'ThreadPoolBuilder\|thread::Builder' byroredux/src`, comments and `worker_pool/` excluded; wait and worst frame: from FNV `Data/` with `BYRO_HOUR=14`, `--grid -17,0 --radius 1 --wrld WastelandNV --upscaler taa --rt-test-ray-quality-tier 0 --camera-pos -67920,8480,-2800 --camera-forward 0,-0.12,-1 --bench-mode renderer-static` (the `bench:` line carries `wait_max_ms=`); threads: `scripts/worker-pool-sample.sh` |
 | **Memory residency** — the RSS and VRAM figures under §Memory residency, and its soak | `BYROREDUX_MEM_RUNS=3 docs/smoke-tests/mem-residency.sh`; soak: `BYROREDUX_SOAK_TEXTURE_STREAMING=0 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a docs/smoke-tests/p5-soak.sh fnv` |
 | **Texture streaming (M39)** — every figure under §Texture streaming except the A10 reading | `BYRO_DEBUG_SERVER=1 BYROREDUX_SETTINGS_PATH=<toml> target/release/byroredux --game <g> --cell <cell> --bench-frames 300 --bench-hold`, then `tex.residency` and `tex.missing` through `byro-dbg`; the `tex-stream:` line prints floor-ready and settle. The TOML holds `version = 1`, `[settings]`, `"render.texture_streaming" = true` (`false` for the control) and, for A8, `"render.texture_budget_mib" = <MiB>.0` |
 | **Bench-of-record (LIVE)** — the command behind every FPS/ms figure in the live bench table above (§Bench-of-record, HEAD `6805b264b`, 2026-12-01). Per-scene CWD applies; scene subset via `FSR_BENCH_SCENES`, output via `FSR_BENCH_OUT`. The default set is four interiors plus Cornell — no ground cover (R6a-groundcover-1). | `scripts/fsr-bench-matrix.sh 3 300` |

@@ -1,8 +1,8 @@
 # Engine Worker Pool — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 6 corrects two "Today" claims the Phase 0 census found and links the design and the census. Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
+**Status**: ACTIVE (2026-12-06). Revision 7 rewords acceptance scenario 7 (approved by the owner), records Phase 1 and files Phase 2. Revision 6 corrects two "Today" claims the Phase 0 census found and links the design and the census. Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
 
-**Tracking**: #7789 (parent). Phases: #7790 (0), #7792 (1); Phases 2 to 4 are filed as each predecessor closes. Verify items: the Phase 0 oversubscription figure is in #7790.
+**Tracking**: #7789 (parent). Phases: #7790 (0), #7792 (1), #7794 (2); Phases 3 and 4 are filed as each predecessor closes. Verify items: the Phase 0 oversubscription figure is in #7790.
 
 **Scope**: One engine-owned pool for the background CPU work the engine does for itself (parsing, decoding, deriving, growing, indexing), with a priority class on every job, a thread and byte allocation per class, a single place where finished work is applied on the thread that owns the target state, and telemetry that shows what ran and what waited. Outside it: the ECS scheduler's own parallelism, GPU queues, and the threads that own a device or a socket (§4.2).
 
@@ -73,11 +73,11 @@ The inventory below is the state at HEAD on 2026-12-06. It lists every place the
 | 4 | Texture prefetch reads | None of its own: the reads run on row 1's pool | Background | `prefetch_textures` queues them with `pool.spawn` (`byroredux/src/asset_provider/texture_prefetch.rs`, called from `byroredux/src/streaming_helpers.rs`); `PrefetchStore` stages the bytes under `STAGED_BYTE_CAP`, and a resolve withdraws a read that is still queued |
 | 5 | Tree growth | A thread `spt-grow` per interior load; a streamed cell grows on row 1's worker (`grow_cell_variants`) | Streaming | `GrowingTrees` (`byroredux/src/cell_loader/references/tree_geometry.rs`) |
 | 6 | Starfield CDB index | A thread `sf-cdb-index` per source | Background | `prefetch_cdb_material_index` (`byroredux/src/asset_provider/material/cdb.rs`) |
-| 7 | Legacy specular-mask derivation | A rayon pool `byro-legacy-mask-{i}` of 2 (`WORKER_THREADS`) | Visible | `LegacyMaskWorker` (`byroredux/src/legacy_mask.rs`, commit `85dfbb11b`): it submits a job per source, applies the result on the next step, and the screenshot, linear-capture and material-dump gates wait while one is pending |
+| 7 | Legacy specular-mask derivation | None of its own since Phase 1 (`465bde5ab`): the engine pool, `byro-worker-{i}` | Visible | The `legacy_mask` kind (`byroredux/src/legacy_mask.rs`, `byroredux/src/worker_pool/`): it submits a job per source, applies the result on the next step, and the screenshot, linear-capture and material-dump gates wait while one is pending |
 | 8 | Scheduler stages and render-data collection | The rayon global pool | None: out of scope (WKP-NG-001) | `par_iter_mut` in `crates/core/src/ecs/scheduler.rs`, `rayon::join` in `byroredux/src/render/mod.rs` and `into_par_iter` in `crates/physics/src/sync.rs` |
 | 9 | Device and socket owners | A thread `movie-decode`, the debug-server listener and its per-client readers | None: out of scope (WKP-NG-003) | `crates/video/src/lib.rs`, `crates/debug-server/src/listener.rs` |
 
-Four private rayon pools exist at HEAD (rows 1, 2, 3 and 7), two kinds spawn their own threads (rows 5 and 6), the cell-stream worker is a thread of its own, row 4 adds no thread, and none of them knows about another.
+Three private rayon pools exist at HEAD (rows 1, 2 and 3), two kinds spawn their own threads (rows 5 and 6), the cell-stream worker is a thread of its own, row 4 adds no thread, row 7 runs on the engine pool, and none of the others knows about another.
 
 ---
 
@@ -106,9 +106,9 @@ Four private rayon pools exist at HEAD (rows 1, 2, 3 and 7), two kinds spawn the
 
 ### 5.1 One pool (`WKP-POOL`)
 
-- **WKP-POOL-001.** The engine MUST own one worker pool as a resource, and every job of the §3 inventory (rows 1 to 7) MUST be submitted to it. Today rows 1, 2, 3 and 7 build their own rayon pools and rows 5 and 6 spawn their own threads.
-- **WKP-POOL-002.** The pool's worker count MUST be at most half the machine's available parallelism and at least one (Q5), and the count and that rule MUST be reported. Today the counts are the constants 2 (rows 2, 3 and 7) and half the available parallelism (row 1).
-- **WKP-POOL-003.** A job kind MUST be declared once, with its name, class, concurrency cap and footprint, and a job of an undeclared kind MUST be refused. Today no kind is declared.
+- **WKP-POOL-001.** The engine MUST own one worker pool as a resource, and every job of the §3 inventory (rows 1 to 7) MUST be submitted to it. Today row 7 is submitted to it; rows 1, 2 and 3 build their own rayon pools and rows 5 and 6 spawn their own threads.
+- **WKP-POOL-002.** The pool's worker count MUST be at most half the machine's available parallelism and at least one (Q5), and the count and that rule MUST be reported. Today the engine pool follows the rule (`half_parallelism`); the private pools' counts are the constant 2 (rows 2 and 3) and half the available parallelism (row 1).
+- **WKP-POOL-003.** A job kind MUST be declared once, with its name, class, concurrency cap and footprint, and a job of an undeclared kind MUST be refused. Today the engine pool refuses an undeclared kind and declares one (`legacy_mask`).
 - **WKP-POOL-004.** The pool MUST NOT take a worker from rayon's global pool, which keeps the rest of the cores (Q5), so a burst of background work cannot starve the scheduler's stages (the isolation `build_stream_parse_pool` documents, #3089).
 - **WKP-POOL-005.** The pool MUST NOT be saved. Its resource MUST carry an entry in the save registry's completeness list that says why, as the existing transient services do.
 
@@ -122,9 +122,9 @@ Four private rayon pools exist at HEAD (rows 1, 2, 3 and 7), two kinds spawn the
 
 ### 5.3 Resource allocation (`WKP-RES`)
 
-- **WKP-RES-001.** Each class MUST have a concurrency cap, and the pool MUST keep at least one worker unreachable by lower classes so a Visible job never waits for every worker to finish a lower-class job. Today there is no reservation: each pool is private and a visible texture and a cell parse never compete for one.
+- **WKP-RES-001.** Each class MUST have a concurrency cap, and the pool MUST keep at least one worker unreachable by lower classes so a Visible job never waits for every worker to finish a lower-class job. Today the engine pool reserves a worker; the private pools reserve none, and a visible texture and a cell parse never compete for one.
 - **WKP-RES-002.** Each job kind MUST declare its concurrency cap, and the pool MUST NOT run more jobs of a kind than its cap.
-- **WKP-RES-003.** The pool MUST NOT start a job whose footprint would take the bytes held by running jobs over the class's byte budget, and a job it holds back MUST stay queued with its class. Today only the texture prefetch store bounds bytes (`STAGED_BYTE_CAP`), and that is the staged bytes, not what a worker holds.
+- **WKP-RES-003.** The pool MUST NOT start a job whose footprint would take the bytes held by running jobs over the class's byte budget, and a job it holds back MUST stay queued with its class. Today the engine pool enforces class budgets over its one kind, and the texture prefetch store bounds its staged bytes (`STAGED_BYTE_CAP`), which is not what a worker holds.
 - **WKP-RES-004.** The byte budgets MUST sit under the host-RAM ceilings the Memory Residency PRD sets and MUST NOT restate them (link, never copy).
 - **WKP-RES-005.** The thread count, the class caps and the byte budgets SHOULD each be one setting, so the owner can change them without a build.
 
@@ -133,13 +133,13 @@ Four private rayon pools exist at HEAD (rows 1, 2, 3 and 7), two kinds spawn the
 - **WKP-DEL-001.** A finished job's result MUST be applied on the thread that owns the target state, at an apply point the worker-pool design declares. Today each service drains its own queue from its own call site (`TerrainHeightService::drain` in `byroredux/src/terrain_height.rs`).
 - **WKP-DEL-002.** Each job kind SHOULD declare an apply budget, so a burst of finished jobs cannot land in one frame. Today the budget lives in each consumer.
 - **WKP-DEL-003.** A gate that needs a settled state (a screenshot or a linear capture) MUST be able to ask the pool whether a kind has pending jobs and MUST wait for none, so an image does not depend on timing. The Phase 4b worker's capture wait is the precedent (commit `85dfbb11b`: the screenshot, linear-capture and material-dump gates in `byroredux/src/app_events/harness.rs` and `byroredux/src/linear_capture.rs` wait while a derivation is pending).
-- **WKP-DEL-004.** A panic inside a job MUST fail that job only: it MUST NOT end a worker, and the kind MUST keep running. Today every service guards a panic with `catch_unwind`: the cell pre-parse (#854), terrain heights (#6233), texture promotion (#6810), tree growth (`tree_geometry.rs`), the CDB index (`cdb.rs`) and the mask derivation (`legacy_mask.rs`), each recording the failure and keeping the thread (checked at HEAD on 2026-12-06).
+- **WKP-DEL-004.** A panic inside a job MUST fail that job only: it MUST NOT end a worker, and the kind MUST keep running. Today every service guards a panic with `catch_unwind`: the cell pre-parse (#854), terrain heights (#6233), texture promotion (#6810), tree growth (`tree_geometry.rs`), the CDB index (`cdb.rs`) and the engine pool, which runs the mask derivation (`worker_pool/mod.rs`), each recording the failure and keeping the thread (checked at HEAD on 2026-12-06).
 - **WKP-DEL-005.** A job whose input has gone (a cell unloaded, a material despawned) MUST be able to say so when its result arrives, and the pool MUST drop the result without applying it.
 - **WKP-DEL-006.** A worker MUST NOT write to the ECS world: a job's closure receives its input by value and returns its result to the apply point.
 
 ### 5.5 Observability (`WKP-OBS`)
 
-- **WKP-OBS-001.** A console command MUST report, per class and per kind: queued, running, finished, cancelled, failed, the p50 and the largest wait, the longest run, and the bytes held. Today no command reports any background work.
+- **WKP-OBS-001.** A console command MUST report, per class and per kind: queued, running, finished, cancelled, failed, the p50 and the largest wait, the longest run, and the bytes held. Today `workers.status` reports the engine pool; nothing reports the private pools and threads.
 - **WKP-OBS-002.** The bench line MUST carry the pool's largest wait and the worker count, so an A/B run shows queueing.
 - **WKP-OBS-003.** The pool SHOULD log, once per kind per session, the first job that waited longer than a bound that is one setting (WKP-RES-005), whose default Phase 1 takes from the waits Phase 0 measures.
 
@@ -167,7 +167,7 @@ The pool is game-independent infrastructure; a job kind's per-game behaviour sta
 | Game | In scope | Why / wave |
 |---|---|---|
 | Oblivion | yes | Cell pre-parse and texture promotion run on it; no per-game pool behaviour |
-| Fallout 3 | yes | Legacy specular-mask derivation (Phase 4b) runs on a private pool today and is the first kind to migrate, with Fallout: New Vegas |
+| Fallout 3 | yes | Legacy specular-mask derivation (Phase 4b) was the first kind to migrate, with Fallout: New Vegas |
 | Fallout: New Vegas | yes | The reference game for the acceptance runs below |
 | Skyrim (LE / SE / AE) | yes | Tree growth and terrain heights run on it |
 | Fallout 4 | yes | Same pool; no game-specific kind |
@@ -184,7 +184,7 @@ Each scenario is a unit test, a text-scan test or a bench run. A scenario passes
 4. **Cancel and promote.** A queued job cancelled before it starts never applies, and a queued Background job promoted to Visible starts before the other queued Background jobs (WKP-PRIO-003, -004).
 5. **Panic.** A job that panics reports as failed, its worker takes the next job, and its kind keeps running (WKP-DEL-004).
 6. **One pool.** A text-scan test finds no `ThreadPoolBuilder` and no `thread::Builder` in production sources outside the pool's module and the listed exceptions (WKP-G-001).
-7. **Capture.** A linear capture of the Goodsprings bike pose on Fallout: New Vegas, with the ray tier pinned, waits for pending derivations and equals the capture taken before the migration, at `85dfbb11b`, to the A11 tolerance (WKP-DEL-003).
+7. **Capture.** On the Goodsprings bike pose on Fallout: New Vegas, with the ray tier pinned, the linear capture and the material dump wait for pending derivations; the material dump is identical to the one taken before the migration, at `85dfbb11b`, and the capture has no more tiles outside the A11 tolerance of that build's first capture than that build's own reruns have (WKP-DEL-003).
 8. **Frame time.** Phase 0 records the noise floor of `frame_max_ms` on the pinned pose: the number of interleaved runs per build and the spread of the unmodified build across them. A migration phase passes when its median `frame_max_ms` over that many interleaved runs, tier pinned, exceeds the unmodified build's median by no more than that spread (Phase gates 2 and 3).
 9. **Count and kinds.** For a stated available parallelism N the pool builds `max(1, N/2)` workers and reports the count and the rule; a job of an undeclared kind is refused (WKP-POOL-002, -003).
 10. **Kind cap.** With a kind cap of one, three queued jobs of the kind and idle workers, one runs at a time (WKP-RES-002).
@@ -269,3 +269,4 @@ Definitions and granularity only; the published numbers will live in a new Worke
 | 4 | 2026-12-06 | Status APPROVED: the owner approved revision 3 unchanged; no content change | owner: approved |
 | 5 | 2026-12-06 | Status ACTIVE: tracking issue #7789 and Phase 0 issue #7790 filed; no requirement changed | — |
 | 6 | 2026-12-06 | Phase 0 findings folded in: WKP-PRIO-003's "Today" (the registry orders promotions, the pool is first in first out), row 5 (interior thread, streamed cells grow on the cell-stream worker); the design and census documents linked from Related and §11. No requirement changed | — |
+| 7 | 2026-12-06 | Scenario 7 reworded: the build before the migration fails the A11 tolerance against its own reruns, so the scenario now asks for identical material dumps and no more failing tiles than those reruns. Phase 1 recorded: the "Today" claims it changed (row 7, WKP-POOL-001 to -003, WKP-RES-001 and -003, WKP-DEL-004, WKP-OBS-001, §7.1) and the Phase 2 issue #7794. No requirement changed. The owner's approval is of the scenario 7 rewording; the other edits are factual and unreviewed | owner: approved |
