@@ -84,14 +84,12 @@
 //! is what hid the creature rigs above: the molerat's offsets were already exact, the radstag and
 //! brahmin ranked first with most offsets "off" (they were being compared against the wrong bones).
 //! The flatness test discriminates weakly for a quadruped, so the molerat, dog, stingwing and cat
-//! failures mean "not established", not "wrong". Also unresolved: the three brahmin corpses with
-//! 41 / 42 entries for 39 bodies; the cat's offsets (17/22, with or without the node order); the
-//! ghoul poses with 20
-//! entries — two carry an all-zero entry and a constant `(0, 40.321, 100)`
-//! entry rotated `(-π, π/2, -π)` after the 18 bodies, six are a debug cell whose
-//! bone ids are all 0, and four (`NationalGuardTrainingYard01`) carry two
-//! varying extras — and the rigs the id set cannot tell apart from a humanoid
-//! (Protectron, Handy and Assaultron match no skeleton's ids).
+//! failures mean "not established", not "wrong". Six feral ghouls, three humans and one brahmin that
+//! end in a zero-offset tail resolve once it is set aside ([`without_fo4_tail`]). Still unresolved: two brahmin
+//! with 41 / 42 entries whose leading entries do not match the 39 bodies' bones; the cat's offsets
+//! (17/22, with or without the node order); five ghouls in the debug cell `DebugJPSA`, whose bone
+//! ids are all 0; one human whose surplus entry (bone id 20) is 38 units out; and the rigs the id
+//! set cannot tell apart from a humanoid (Protectron, Handy and Assaultron match no skeleton's ids).
 //!
 //! **Placement tilt (open, #6677).** The entries are poses relative to the
 //! reference, but 466 of the 971 posed FO4 human / ghoul corpses carry a large X
@@ -769,16 +767,35 @@ pub(crate) fn is_fo4_tree_ordered_ragdoll(body_bone_names: &[Option<String>]) ->
     FO4_TREE_ORDERED_RAGDOLLS.into_iter().any(|set| is_body_set(body_bone_names, set))
 }
 
+/// `entries` without the zero-offset tail some FO4 poses carry after their bodies (#6065): one or two surplus
+/// entries, the first with bone id 0 and a zero offset (at most 0.04 units on the vanilla corpses; the next
+/// smallest surplus offset anywhere is 23.7), the second, when present, arbitrary. On every vanilla pose that ends
+/// this way (ten 20-entry feral ghouls, three 19-entry humans, one 41-entry brahmin) the leading entries' offset
+/// lengths match the rig's bones. What the tail encodes is not known; it is skipped, not interpreted. FO4 only.
+fn without_fo4_tail(entries: &[RagdollPoseBone], body_count: usize) -> &[RagdollPoseBone] {
+    const ZERO_OFFSET: f32 = 0.1;
+    match entries.get(body_count) {
+        Some(first)
+            if entries.len() <= body_count + 2
+                && first.bone_id == 0
+                && first.position.iter().all(|v| v.abs() < ZERO_OFFSET) =>
+        {
+            &entries[..body_count]
+        }
+        _ => entries,
+    }
+}
+
 /// FO4 creature rigs: for each ragdoll body (by index), the `XRGD` entry that poses it, when entry k poses the
 /// k-th body bone in the skeleton's depth-first order. `ranks[b]` is body `b`'s position in that order
-/// ([`body_tree_ranks`]). The entries must be exactly the bodies (a trailing marker of the [`body_entries`] family
-/// aside, the one `scripts/xrgd-fo4-rigs.py` strips) and the first one must
+/// ([`body_tree_ranks`]). The entries must be exactly the bodies (a trailing marker of the [`body_entries`] family,
+/// the one `scripts/xrgd-fo4-rigs.py` strips, or the [`without_fo4_tail`] entries aside) and the first one must
 /// pose body 0, the root the placement is applied to; anything else is refused.
 pub(crate) fn entries_by_tree_order(
     entries: &[RagdollPoseBone],
     ranks: &[usize],
 ) -> Result<Vec<usize>, String> {
-    let bodies = body_entries(entries);
+    let bodies = body_entries(without_fo4_tail(entries, ranks.len()));
     if bodies.len() != ranks.len() {
         return Err(format!(
             "{} pose entries for {} ragdoll bodies - the entry set does not cover this skeleton",
@@ -845,13 +862,14 @@ pub(crate) fn body_tree_ranks(
 /// Entries name the bone they pose by `bone_id`, and each body carries the id
 /// of the bone it drives, so an entry claims the first unclaimed body with its
 /// id (two bodies can share one: the COM and the first spine body are both bone
-/// 2). Every body must be claimed, and at most one entry may be left over: the
-/// trailing marker, which has a zero rotation (see [`is_trailing_marker`]).
-/// Anything else — a body no entry names, a stray entry — is refused.
+/// 2). Every body must be claimed, and apart from the [`without_fo4_tail`] entries
+/// at most one entry may be left over: the trailing marker, which has a zero
+/// rotation (see [`is_trailing_marker`]). Anything else — a body no entry names, a stray entry — is refused.
 pub(crate) fn entries_by_bone_id(
     entries: &[RagdollPoseBone],
     body_ids: &[Option<u8>],
 ) -> Result<Vec<usize>, String> {
+    let entries = without_fo4_tail(entries, body_ids.len());
     let mut claimed: Vec<Option<usize>> = vec![None; body_ids.len()];
     let mut leftover = Vec::new();
     for (k, entry) in entries.iter().enumerate() {

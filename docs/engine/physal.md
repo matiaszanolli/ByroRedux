@@ -233,7 +233,9 @@ record boundary (Oblivion's header bit, FO3/FNV's DATA Base Health ≤ 0).
 template order, must be one of the verified sets, and each set carries its own map
 from entry to body. Skyrim's humanoid and creature sets and the FO3/FNV humanoid
 map entry *k* to body *k*. FO4's human, ghoul and super-mutant sets map each entry
-to a body by its `pose_bone_id`, allowing at most one trailing marker. FO4's eight
+to a body by its `pose_bone_id`, allowing at most one trailing marker. Both FO4
+maps also set aside a tail of one or two entries whose first has a zero offset
+(`without_fo4_tail`, #6065). FO4's eight
 creature sets (brahmin, radstag, yao guai, mirelurk, radroach, molerat, dog,
 stingwing), which author bone id 0 on nearly every body, map entry *k* to the
 *k*-th body in the skeleton's depth-first node order (`entries_by_tree_order`,

@@ -772,6 +772,46 @@ fn fo4_pose_accepts_one_trailing_marker_and_refuses_anything_else_unmatched() {
     assert!(entries_by_bone_id(&short, &[None; 18]).is_err());
 }
 
+/// #6065 — some FO4 poses end in one or two non-body entries, the first with a
+/// zero offset. Both maps set that tail aside, and nothing else.
+#[test]
+fn fo4_pose_sets_aside_a_zero_offset_tail() {
+    let ids = some_ids(&FO4_GHOUL_BODY_IDS);
+    let bodies: Vec<_> = FO4_GHOUL_ENTRY_IDS.iter().map(|&id| id_entry(id, [0.1; 3])).collect();
+    let zero_offset = RagdollPoseBone {
+        bone_id: 0,
+        position: [3.8e-2, -1.5e-5, 0.0],
+        rotation: [0.03, 0.55, -1.2],
+    };
+    let far = RagdollPoseBone {
+        bone_id: 0,
+        position: [-197.6, -32.8, -66.9],
+        rotation: [1.84, 0.08, 1.49],
+    };
+    let ranks: Vec<usize> = (0..18).collect();
+    let with = |tail: &[RagdollPoseBone]| {
+        let mut entries = bodies.clone();
+        entries.extend_from_slice(tail);
+        entries
+    };
+
+    let tailed = with(&[zero_offset, far]);
+    for accepted in [with(&[zero_offset]), tailed.clone()] {
+        assert_eq!(entries_by_bone_id(&accepted, &ids), entries_by_bone_id(&bodies, &ids));
+        assert_eq!(entries_by_tree_order(&accepted, &ranks), Ok(ranks.clone()));
+    }
+
+    // A first surplus entry with an offset is not this tail, and neither is a third one.
+    for refused in [with(&[far]), with(&[far, zero_offset]), with(&[zero_offset, far, far])] {
+        assert!(entries_by_bone_id(&refused, &ids).is_err());
+        assert!(entries_by_tree_order(&refused, &ranks).is_err());
+    }
+    // The tail does not stand in for a missing body.
+    let mut short = tailed.clone();
+    short.remove(17);
+    assert!(entries_by_bone_id(&short, &ids).is_err());
+}
+
 fn fo4_pose_world(names: &[&str], body_ids: &[u8]) -> (World, EntityId, Vec<EntityId>) {
     let mut world = World::new();
     let (root, bones) = bone_chain(&mut world, names, &some_ids(body_ids));
@@ -1123,15 +1163,14 @@ fn fo4_xrgd_poses_resolve_against_the_real_skeletons() {
     assert!(corpses > 1000, "the human, ghoul, super-mutant and creature corpses were found, got {corpses}");
     assert_eq!(posable, corpses, "every rig is on a verified body set");
     // Measured 2026-10-19: 972 of 987 on the human and ghoul rigs (98.5 %); the 7
-    // super mutants all resolve. The rest are ghouls with two unmatched trailing
-    // entries (20 in all) and a few poses that omit a body. The creature rigs
-    // (#6065) add ~64 corpses, most of which resolve; their stragglers carry extra
-    // entries (brahmin 41 / 42) or are the 20 poses below.
-    assert!(mapped * 100 >= corpses * 95, "at least 95% resolve, got {mapped} of {corpses}");
-    // Measured 2026-11-08, per creature race: (corpses, resolved). The three brahmin that do not resolve author
-    // 41 and 42 entries for 39 bodies.
+    // super mutants all resolve. Since #6065 set the zero-offset tail aside, six
+    // more ghouls, three humans and one brahmin resolve; the rest are the debug
+    // cell's zeroed-id ghouls, two brahmin and one human with a stray entry.
+    assert_eq!((corpses, mapped), (1053, 1045), "(corpses, resolved), measured 2026-12-07");
+    // Measured 2026-12-07, per creature race: (corpses, resolved). The two brahmin that do not resolve author
+    // 41 and 42 entries for 39 bodies, out of step with the bones.
     for (race, want) in [
-        ("BrahminRace", (13, 10)),
+        ("BrahminRace", (13, 11)),
         ("MirelurkRace", (3, 3)),
         ("MoleratRace", (12, 12)),
         ("RadRoachRace", (5, 5)),
