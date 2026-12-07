@@ -522,7 +522,7 @@ cond                        → evaluate a CTDA condition against live ECS state
 water.dump / water.contacts → inspect water surfaces and physics contacts
 phys.census / phys.stats    → inspect nearby bodies and Rapier telemetry
 phys.shapes                 → collision census: colliders (authored / synthesized), shape keys, shapes held, engine-copy and physics-shape MiB, trimesh build flags (MRS-TEL-004)
-mat.list / mat.dump / mat.set → inspect and live-edit material state
+mat.list / mat.dump / mat.set → inspect and live-edit material state; `mat.dump` names the hair class and its signal, `mat.set <e> hair 0|1` switches it (HAIR-OBS-001, -004)
 ragdoll                     → inspect or control an actor ragdoll
 
 # Studio material gallery (--studio)
@@ -549,7 +549,7 @@ terrain.parallax [off | <range_m> [<depth_m>]]
                             → read/set the near-camera terrain parallax (fade-out distance, relief depth, metres) for this session; off / range 0 = off (#6197)
 terrain.patches [on | off | amplitude <m> | range <m> | fine <m> | parallax on|off | rt on|off]
                             → TSD-4.1 terrain displacement patches (#7152): the seam readback (lip-border deviation, shared-border gap incl. fine/coarse borders, per-slot level and max displacement) or the session's on/off, amplitude, range and fine-lattice radius in metres (`fine 0` = all coarse, `fine` ≥ range = all fine), and whether patch draws keep the TSD-3 parallax march (default on) and enter the TLAS (default on; `rt off` keeps them raster-only, #7221)
-render.debug                → renderer debug-mode control
+render.debug                → renderer debug-mode control; `material_lobe` shows hair as `fibre` (green) or `fibre-fallback` (cyan), `hair_tangent` the strand direction as colour (grey not hair, black no tangent; `0.5 + 0.5 u`, so green below half runs down)
 r.dbg [0xMASK|+0xB|-0xB]    → read / set / add / clear the DBG_* bit mask at runtime
 r.shadowfilter [on|off]     → read or switch the direct-shadow spatial filter
 env.health                  → validate live lighting/sky environment state

@@ -93,6 +93,7 @@ layout(location = 7) out vec4 outTransparencyAndSun; // R: FSR T&C, GBA: far-fie
 // §12.5 globals this shader sets below (#4057).
 #include "include/lighting.glsl"
 #include "include/material_sampling.glsl"
+#include "include/hair_frame.glsl"
 
 // ReSTIR reservoir word packing. The masks, shift and MAX_LIGHTS upload count
 // come from the generated Rust/GLSL contract. Ten low bits cover up to 1023
@@ -230,6 +231,7 @@ void main() {
         || (legacyDebugMode
             && (vizFlags & DBG_VIZ_MATERIAL_LOBES) == DBG_VIZ_MATERIAL_LOBES);
     bool viewMaterialRole = debugMode == RENDER_DEBUG_MATERIAL_ROLE;
+    bool viewHairTangent = debugMode == RENDER_DEBUG_HAIR_TANGENT;
     bool viewMaterialOpacity = debugMode == RENDER_DEBUG_MATERIAL_OPACITY;
     bool viewMaterialRoughness = debugMode == RENDER_DEBUG_MATERIAL_ROUGHNESS;
     bool viewMaterialMetalness = debugMode == RENDER_DEBUG_MATERIAL_METALNESS;
@@ -646,6 +648,8 @@ void main() {
     // propagates into the bump detail (otherwise the normal map and
     // albedo would disagree on which texel belongs to each fragment).
     vec3 N = normalize(fragNormalEffective);
+    // M57 — the strand frame is built on the normal as authored.
+    vec3 authoredVertexNormal = N;
     // Two-sided foliage back-face flip. Two-sided draws (vines, roots,
     // grass cards, leaves — `mesh.two_sided` → cull-off pipeline) present
     // their back faces to the fragment shader; the interpolated vertex
@@ -1991,10 +1995,29 @@ void main() {
     // copies lived at the end of main(), so the fragments that actually took
     // the thick-glass path returned before they were classified; the lobe and
     // rtLOD oracles therefore visualised only the fallback population.
+    // M57 — the two views that read the hair class. A blended card writes
+    // solid colour in a view, so its empty texels are cut at the design's
+    // core threshold to keep the strands' outline. Blended draws only: an
+    // opaque card has no holes in the final image, and may run with early
+    // fragment tests.
+    bool isHair = (mat.materialFlags & MAT_FLAG_HAIR) != 0u;
+    vec3 hairStrand = vec3(0.0);
+    bool hairHasFrame = false;
+    if (isHair && (viewMaterialLobe || viewHairTangent)) {
+        if ((inst.flags & INSTANCE_FLAG_ALPHA_BLEND) != 0u
+            && texColor.a < HAIR_VIEW_MIN_COVERAGE) {
+            discard;
+        }
+        hairHasFrame = hairStrandDirection(
+            authoredVertexNormal, fragTangent, N, hairStrand);
+    }
     if (viewMaterialLobe) {
-        // blue=glass, magenta=translucency, gold=Disney/PBR,
-        // orange=effect/no-lighting, grey=legacy lit.
-        vec3 lobeColor = isGlass
+        // green=fibre, cyan=fibre-fallback (HAIR-OBS-006), blue=glass,
+        // magenta=translucency, gold=Disney/PBR, orange=effect/no-lighting,
+        // grey=legacy lit.
+        vec3 lobeColor = isHair
+            ? (hairHasFrame ? vec3(0.10, 0.85, 0.20) : vec3(0.05, 0.85, 0.85))
+            : isGlass
             ? vec3(0.10, 0.35, 1.00)
             : ((mat.materialFlags & MAT_FLAG_TRANSLUCENCY) != 0u)
                 ? vec3(1.00, 0.10, 0.80)
@@ -2010,6 +2033,18 @@ void main() {
         return;
     } else if (viewWaterDebug) {
         outColor = vec4(vec3(0.08), 1.0);
+        outRawIndirect = vec4(0.0);
+        outAlbedo = vec4(1.0);
+        return;
+    } else if (viewHairTangent) {
+        // HAIR-TAN-004 — the world-space strand direction as colour
+        // (`0.5 + 0.5 * u`: green below half is a strand running down).
+        // Grey is not hair; black is hair with no usable tangent, a colour
+        // no unit direction produces. Not the usual magenta: a strand running
+        // down is already purple.
+        vec3 shown = !isHair ? vec3(0.5)
+            : (hairHasFrame ? hairStrand * 0.5 + 0.5 : vec3(0.0));
+        outColor = vec4(shown, 1.0);
         outRawIndirect = vec4(0.0);
         outAlbedo = vec4(1.0);
         return;

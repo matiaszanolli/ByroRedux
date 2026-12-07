@@ -1,6 +1,7 @@
 Material 964 (hairlinefemalenord11):
   kind=6 flags=0x00000000 lobe=legacy
   flag gates: pbr=false translucency=false model_space_normals=false thin_glass=false
+  hair_class: fibre (shader, S1)
   PBR: metalness=0.0000 roughness=0.6000 ior=1.5000 glossiness=10.0000
   alpha=1.0000 test=false threshold=0.0000 func=6 env_scale=0.0000
   depth: z_test=true z_write=true z_function=3 two_sided=false
@@ -43,6 +44,7 @@ Material 964 (hairlinefemalenord11):
 Material 965 (hairfemalenord11):
   kind=6 flags=0x00000000 lobe=legacy
   flag gates: pbr=false translucency=false model_space_normals=false thin_glass=false
+  hair_class: fibre (shader, S1)
   PBR: metalness=0.0000 roughness=0.6000 ior=1.5000 glossiness=10.0000
   alpha=1.0000 test=true threshold=0.3020 func=4 env_scale=0.0000
   depth: z_test=true z_write=true z_function=3 two_sided=false

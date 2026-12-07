@@ -11,7 +11,9 @@ rank 67 and 64 of the 100-rank dealing.
 
 ## Design (2026-12-06, proposed)
 
-How the engine will meet the PRD. Nothing here is built. The evidence is in the measurement sections that follow.
+How the engine will meet the PRD. Phase 1 built the hair class, the `armor` folder rule and the two debug views
+([below](#phase-1-class-and-views-2026-12-07)); the rest is not built. The evidence is in the measurement sections
+that follow.
 Requirement IDs name what a part answers; their text is in the PRD. A value called an *engine choice* has no external
 source and is judged on the captures of the phase that builds it.
 
@@ -709,8 +711,8 @@ This covers the direction only; see "Strand variation" for what a further input 
 1024 × 1024 (a direction field is smooth, so a 2048² texture is derived at half size). A scene's derived hair data
 stays within **32 MiB**. The design stores direction as BC5, one byte a texel: 1.4 MiB with mips at the cap and
 0.33 MiB at 512², which leaves room for a second BC5 map in Phase 4. Preparation runs off the main thread
-(HAIR-DER-010) and its time is reported (HAIR-DER-014); the time budget is set when Phase 3 can measure it, because
-no derivation runs in the engine yet. The sizes are measured, the caps are an engine choice.
+(HAIR-DER-010) and its time is reported (HAIR-DER-014); the time budget is set when Phase 3 can measure it (PRD revision
+12), because no derivation runs in the engine yet. The sizes are measured, the caps are an engine choice.
 
 ## Baselines and budgets (A6, A7, A8; 2026-12-06)
 
@@ -1033,3 +1035,61 @@ git apply docs/data/hair-baseline/hair-taa-rejection-probe.patch    # in a scrat
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-taa-rejection.py capture <fnv|skyrim_se> --binary <probe engine>
 python3 scripts/hair-taa-rejection.py report fnv skyrim_se          # reads docs/data/hair-baseline/<game>/taa-rejection.json
 ```
+
+## Phase 1: class and views (2026-12-07)
+
+#7775. The canonical `Material` carries the hair class with its signal row, or the reason it was withheld; the
+renderer gets one bit. Hair is still shaded with the surface lobe. The rules are in
+`ImportedMaterial::hair_class` (`crates/nif/src/import/types/material.rs`), the strand frame in
+`crates/renderer/shaders/include/hair_frame.glsl`. The core threshold the design puts beside the class is not
+built. Console and view usage: [debug CLI](debug-cli.md).
+
+### A2: coverage and false classes
+
+`hair_signal_census` runs the engine's own classification on every imported mesh of the base-game and DLC archives
+and compares it with the raw signals.
+
+| Game | Meshes parsed | Classed | Withheld | Classed without S1 or S6 | S1 or S6 left unclassed |
+|---|---|---|---|---|---|
+| Fallout: New Vegas | 20,691 | 159 (S6) | 0 | 0 | 0 |
+| Skyrim SE | 32,709 | 10,813 (S1) | 3 (HAIR-CLS-016) | 0 | 0 |
+
+Hair-named shapes with no signal (45 and 323) stay `surface`. The signal census counts 10,817 Skyrim SE shapes, one
+more than 10,813 + 3: `HairShortHumanFOld:0` in `hairshorthumanfold.nif` has no vertex data and no skin partition,
+so it imports as no mesh and there is nothing to class.
+
+### The class on screen
+
+Retained beside the Phase 0 finals: `<game>/{front,profile,back}-hair_tangent.png`, `hair-materials.txt` (now with
+the `hair_class` line) and `classmask.json` (HAIR-OBS-005). `hair-baseline.py classmask <game>` compares the pixels
+`material_lobe` calls hair with the pixels that change when the actor's hair shapes are painted.
+
+| Game | Painted pixels also classed (front, profile, back) | Classed pixels also painted |
+|---|---|---|
+| Fallout: New Vegas | 86.9 %, 97.0 %, 84.8 % | 64.1 %, 88.5 %, 82.4 % |
+| Skyrim SE | 98.8 %, 98.9 %, 99.5 % | 95.2 %, 97.0 %, 97.4 % |
+
+The class also covers the brows, which the paint list does not (in the views, green on both actors' brows). New
+Vegas's hair is blended and the views cut texels under the core threshold, which would account for painted pixels
+outside the class; that was not checked pixel by pixel. No pixel of either actor was `fibre-fallback`.
+
+The strand directions follow the hairstyles: on Hulda they run from the hairline back to the tie and down the tail,
+so hair swept up from the nape reads as pointing up.
+
+### The final image does not change
+
+Controls are a release build of the parent commit (`71639fa78`), frozen world, same poses, each view captured
+without a debug view before it. New Vegas: new against control is at the control's own run-to-run difference on all
+three views (mean 8-bit difference 0.03 to 0.06). Skyrim SE's front view has two run-to-run states **in the control
+itself**, bright pixels along the hairline and brows that differ between runs of one binary (about 1,200 face pixels
+over 8 levels). The new build matched one control run as closely as it matched itself (mean 0.04 to 0.07). A first
+comparison against two control runs that had both landed in the other state looked like a change; it was not.
+Anything that judges hairline pixels on this view needs several runs of each binary.
+
+Two things a later phase should know:
+
+- **Compare against your own parent.** The finals retained in Phase 0 differ from today's control on all six views
+  (mean 0.8 to 4.9), from work since then that this section did not trace.
+- **A debug view disturbs the next final.** `captures` took each pose's debug views before the next pose's final, so
+  those finals were still grainy (mean 2.5 on New Vegas's profile). It now takes every final first.
+

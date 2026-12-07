@@ -1302,6 +1302,9 @@ fn merge_bgsm_arm(
     // (the glass-promotion provenance `classify_glass_into_material_with_provenance`
     // reads).
     material.external_material_resolved = true;
+    // HAIR-CLS-011 — the hair flag of the file the mesh names. Every `.bgsm`
+    // stores the field, so its template's value is not consulted.
+    material.material_file_hair = Some(resolved.file.hair);
     *touched = true;
     // #1352 — any successful BGSM resolve routes the material through
     // the Disney/PBR diffuse lobe, unconditionally. #2700 (FO4-D2-01):
@@ -1542,7 +1545,8 @@ fn merge_bgsm_arm(
         //   * `screen_space_reflections`: 17; `wetness_control_ssr`: 2
         //     (the engine has no SSR pass); `non_occluder`: 138;
         //     `refraction_falloff`: 7
-        //   * `hair`: 18 (+ `hair_tint_color`), `skin_tint`: 20, `facegen`:
+        //   * `hair_tint_color`: 18 (`hair` itself is read, for the hair
+        //     class), `skin_tint`: 20, `facegen`:
         //     12, `tree`: 60, `tessellate`: 70, `skew_specular_alpha`: 1,
         //     `assume_shadowmask`: 12, `enable_editor_alpha_ref`: 258
         //   * BGEM `emittance_color`; `blood_enabled` / `falloff_enabled`

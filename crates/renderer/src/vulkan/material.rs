@@ -758,13 +758,19 @@ pub mod material_flag {
     /// `shader_constants_data::MAT_FLAG_LAMBERTIAN_REFERENCE`.
     pub const LAMBERTIAN_REFERENCE: u32 = 1 << 24;
 
+    /// M57 (HAIR-CLS-001, Q2) — the material is of the hair class. Set from
+    /// `Material::hair` where the draw is built, never from a file bit. The
+    /// shaders still light it with the surface lobe; only the hair debug
+    /// views read it until the fibre model lands.
+    pub const HAIR: u32 = 1 << 25;
+
     /// Bit-shift for the 8-bit `BSEffectShaderProperty.lighting_influence`
     /// byte packed into `material_flags` bits 16–23. Extract in GLSL as
     /// `float((materialFlags >> MAT_FLAG_EFFECT_LI_SHIFT) & 0xFFu) / 255.0`.
     /// Bits 11–15 all carry assigned single-bit flags (`THIN_GLASS`,
     /// `MSN_HAS_AUTHORED_Z`, `SOFT_LIGHTING`, `RIM_LIGHTING`,
     /// `BACK_LIGHTING` — no reserved bits left in that range); bit 24 is
-    /// [`LAMBERTIAN_REFERENCE`] and bits 25–31 are free. Only meaningful when `EFFECT_LIT` is also set — the byte
+    /// [`LAMBERTIAN_REFERENCE`], bit 25 is [`HAIR`] and bits 26–31 are free. Only meaningful when `EFFECT_LIT` is also set — the byte
     /// scales the directional + ambient contribution in the
     /// `MATERIAL_KIND_EFFECT_SHADER` lit branch. `0` (packed value of
     /// `lighting_influence == 0`) disables scene lighting; `255` is full

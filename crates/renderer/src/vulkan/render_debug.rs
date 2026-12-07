@@ -53,10 +53,13 @@ pub enum RenderDebugMode {
     MaterialRoughness = crate::shader_constants::RENDER_DEBUG_MATERIAL_ROUGHNESS,
     /// As [`Self::MaterialRoughness`], for metalness.
     MaterialMetalness = crate::shader_constants::RENDER_DEBUG_MATERIAL_METALNESS,
+    /// HAIR-TAN-004 — the strand direction of hair-class surfaces; grey is not hair, black is hair with
+    /// no usable tangent.
+    HairTangent = crate::shader_constants::RENDER_DEBUG_HAIR_TANGENT,
 }
 
 impl RenderDebugMode {
-    pub const USER_MODES: [Self; 26] = [
+    pub const USER_MODES: [Self; 27] = [
         Self::Final,
         Self::ShadowVisibility,
         Self::SelectedLight,
@@ -83,6 +86,7 @@ impl RenderDebugMode {
         Self::MaterialOpacity,
         Self::MaterialRoughness,
         Self::MaterialMetalness,
+        Self::HairTangent,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -114,6 +118,7 @@ impl RenderDebugMode {
             Self::MaterialOpacity => "material_opacity",
             Self::MaterialRoughness => "material_roughness",
             Self::MaterialMetalness => "material_metalness",
+            Self::HairTangent => "hair_tangent",
         }
     }
 
@@ -169,6 +174,7 @@ impl FromStr for RenderDebugMode {
             "material_opacity" | "opacity" => Ok(Self::MaterialOpacity),
             "material_roughness" | "roughness" => Ok(Self::MaterialRoughness),
             "material_metalness" | "metalness" => Ok(Self::MaterialMetalness),
+            "hair_tangent" => Ok(Self::HairTangent),
             _ => Err(format!(
                 "unknown render debug mode '{value}' (expected {})",
                 Self::user_mode_names()
@@ -388,18 +394,12 @@ mod tests {
         assert!(frag.contains("} else if (viewRadianceCache) {"), "the main pass must draw the view");
     }
 
-    /// SMM-OBS-003 / -007 — both PBR views are named and selectable, metalness is the last mode (so
-    /// `RENDER_DEBUG_MODE_MAX` names it), and the main pass draws them unlit. On a map-less mirror they
+    /// SMM-OBS-003 / -007 — both PBR views are named and selectable, and the main pass draws them unlit. On a map-less mirror they
     /// show what the traced-hit sampling read at the reflection hit: the same function the path loop calls.
     #[test]
     fn the_material_pbr_views_draw_the_surface_and_the_mirror_hit_unlit() {
         assert_eq!("roughness".parse(), Ok(RenderDebugMode::MaterialRoughness));
         assert_eq!("material_metalness".parse(), Ok(RenderDebugMode::MaterialMetalness));
-        assert_eq!(RenderDebugMode::USER_MODES.last(), Some(&RenderDebugMode::MaterialMetalness));
-        assert_eq!(
-            RenderDebugMode::MaterialMetalness.shader_value(),
-            crate::shader_constants::RENDER_DEBUG_MODE_MAX
-        );
         let frag = include_str!("../../shaders/triangle.frag");
         let view = frag.find("} else if (viewMaterialRoughness || viewMaterialMetalness) {").expect("view branch");
         let branch = &frag[view..view + frag[view..].find("return;").expect("early return")];
@@ -484,5 +484,27 @@ mod tests {
         assert_eq!(result.committed_hit_distance, Some(17.0));
         assert_eq!(result.averaged_visibility, [0.2, 0.4, 0.6]);
         assert_eq!(result.light_params, [7.0, 8.0, 9.0, 10.0]);
+    }
+
+    /// HAIR-TAN-004 / HAIR-OBS-006 — the strand view is named, selectable and the last mode (so
+    /// `RENDER_DEBUG_MODE_MAX` names it), it draws the same strand direction the frame header builds, and
+    /// the lobe view tells `fibre` from `fibre-fallback`.
+    #[test]
+    fn the_hair_views_read_the_class_and_the_shared_strand_frame() {
+        assert_eq!("hair_tangent".parse(), Ok(RenderDebugMode::HairTangent));
+        assert_eq!(RenderDebugMode::USER_MODES.last(), Some(&RenderDebugMode::HairTangent));
+        assert_eq!(
+            RenderDebugMode::HairTangent.shader_value(),
+            crate::shader_constants::RENDER_DEBUG_MODE_MAX
+        );
+        let frag = include_str!("../../shaders/triangle.frag");
+        assert!(frag.contains("bool isHair = (mat.materialFlags & MAT_FLAG_HAIR) != 0u;"));
+        assert!(frag.contains("hairHasFrame = hairStrandDirection("));
+        assert!(frag.contains("authoredVertexNormal, fragTangent, N, hairStrand);"));
+        assert!(frag.contains("} else if (viewHairTangent) {"), "the main pass must draw the view");
+        assert!(
+            frag.contains("(hairHasFrame ? vec3(0.10, 0.85, 0.20) : vec3(0.05, 0.85, 0.85))"),
+            "fibre and fibre-fallback are two lobe categories"
+        );
     }
 }

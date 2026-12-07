@@ -242,6 +242,10 @@ pub struct Material {
     /// parked-not-leak in `docs/engine/nifal.md`; foldable at the next
     /// `FORMAT_MAJOR` bump if no reader lands.
     pub source_shader_type: u32,
+    /// The hair class (M57, HAIR-CLS-001): whether this material is hair, from
+    /// which authored signal, or why a signal was overruled. Set only by
+    /// `translate_material`; `mat.set hair` toggles it for A/B.
+    pub hair: crate::ecs::components::hair::HairClass,
     /// `NiWireframeProperty` flag (flags=1 enables wireframe rendering).
     /// When true the renderer routes the batch through the
     /// `vk::PolygonMode::LINE` pipeline variant (#869). Falls back to
@@ -760,6 +764,7 @@ impl Default for Material {
             alpha_test_func: 6, // GREATEREQUAL default
             material_kind: 0,   // Default lit
             source_shader_type: 0,
+            hair: Default::default(),
             wireframe: false,
             flat_shading: false,
             z_test: true,

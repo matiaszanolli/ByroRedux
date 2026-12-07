@@ -1,6 +1,7 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 11 keeps three Skyrim armour shapes
+**Status**: ACTIVE (2026-12-06). Revision 12 moves the preparation-time budget
+of HAIR-DER-014 to Phase 3, with the owner's approval. Revision 11 keeps three Skyrim armour shapes
 marked Hair Tint out of the hair class (new HAIR-CLS-016), gives HAIR-SHD-010 a
 measured gap, closes the verify item of §6 row 2 and names the A14 scenes, with
 the owner's approval. Revision 10 takes fibre absorption and highlight
@@ -457,8 +458,9 @@ older cards; Q7 does not depend on it.
   used in place of any derivation for that input. A mod supplies one
   through the descriptor file of Q10.
 - **HAIR-DER-014.** The time to prepare a material and the bytes it holds in
-  memory and in the cache MUST be reported, and MUST stay within the budget
-  Phase 0 sets.
+  memory and in the cache MUST be reported. The bytes MUST stay within the
+  budget Phase 0 sets, and the time within a budget Phase 3 sets from the
+  first derivation that runs in the engine.
 
 ### 5.3 Fibre BSDF (`HAIR-BSDF`)
 
@@ -804,7 +806,8 @@ A3 passes; A4 passes except its distance case; A11's determinism, cache and
 default tests pass; A6 lobe-off differences are non-zero on Skyrim SE and
 FNV; A10 meets Q11's bar for direction and for root end, or the input that
 misses is recorded as default (root end already is, on every game but
-Oblivion); A8's delta is published and within budget.
+Oblivion); A8's delta is published and within budget; the preparation-time
+budget of HAIR-DER-014 is set.
 
 **Phase 4 — Remaining inputs, colour and distance (Wave 1).** HAIR-DER-003
 to -005 and -013, HAIR-BSDF-010 and -012 to -014, HAIR-LOD-001 to -003,
@@ -1067,3 +1070,4 @@ and A10 published for each.
 | 9 | 2026-12-06 | From the rest of Phase 0: Starfield's signal found (S10, new HAIR-CLS-014, Q12, §7.1); HAIR-CLS-013 measured per NPC and its verify closed; Q11 root-end bar read as the whole sample, with no second labelling set (owner: enough labelled); Q12 decided: Starfield joins Wave 3 with its authored values (HAIR-CLS-015) | owner: approved |
 | 10 | 2026-12-06 | From the Phase 0 design: real-time absorption and longitudinal widths follow Karis 2016, azimuthal widths are fixed, hair roughness is an engine constant (HAIR-BSDF-003, -004, §6 row 2, Q1); HAIR-BSDF-007 no longer cites Chiang's fourth lobe, which is bounces inside one fibre; Oblivion's strand direction is derived under the confidence rule (Q11); verify items closed: S7, §3.4 inputs, HAIR-BSDF-004, HAIR-TAN-002, HAIR-SHD-004, HAIR-TMP-003 | owner: approved |
 | 11 | 2026-12-06 | From the last Phase 0 checks: Skyrim armour shapes marked Hair Tint stay out of the class (new HAIR-CLS-016, HAIR-CLS-002, -006, §6 row 12, A1, Phase 1); HAIR-SHD-010 names a 0.03-unit gap; §6 row 2 verify item closed; A14 names its scenes | owner: approved |
+| 12 | 2026-12-06 | The preparation-time budget of HAIR-DER-014 is set in Phase 3, not Phase 0: nothing in the engine prepares hair data yet, so Phase 0 had no time to measure (HAIR-DER-014, Phase 3 exit) | owner: approved |

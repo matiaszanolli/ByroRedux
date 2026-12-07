@@ -3349,3 +3349,28 @@ fn every_parsed_sidecar_field_is_merged_or_in_the_ledger() {
         "parsed but neither merged nor named in the ledger in `material/merge.rs` (#7140): {unlisted:?}"
     );
 }
+
+/// HAIR-CLS-011 — the merge records the named file's own `bHair`, which the
+/// hair class reads; a material with no `.bgsm` records none.
+#[test]
+fn bgsm_merge_records_the_files_hair_flag() {
+    for authored in [false, true] {
+        let mut pool = byroredux_core::string::StringPool::new();
+        let path = "materials/tests/hair_flag.bgsm";
+        let mut provider = MaterialProvider::new();
+        provider.insert_bgsm_for_test(
+            path,
+            ResolvedMaterial {
+                file: BgsmFile {
+                    hair: authored,
+                    ..Default::default()
+                },
+                parent: None,
+            },
+        );
+        let mut mesh = imported_mesh_with_material_path(&mut pool, path);
+        assert_eq!(mesh.material.material_file_hair, None);
+        let _ = merge_external_material(&mut mesh.material, &mut provider, &mut pool, &|_| true);
+        assert_eq!(mesh.material.material_file_hair, Some(authored));
+    }
+}

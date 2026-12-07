@@ -732,6 +732,19 @@ fn supplemental_texture_indices(texture_indices: &MaterialTextureSet<u32>) -> [u
     lanes
 }
 
+/// The `GpuMaterial.materialFlags` word of a material: its packed shading
+/// bits, plus the hair class (HAIR-CLS-001). The class is read from
+/// `Material::hair` every frame, so `mat.set <entity> hair` shows at once.
+fn material_flag_word(material: &Material) -> u32 {
+    use byroredux_renderer::vulkan::material::material_flag;
+    let hair = if material.hair.is_fibre() {
+        material_flag::HAIR
+    } else {
+        0
+    };
+    material.effect_shader_flags | hair
+}
+
 /// Build the [`DrawCommand`] for one visible static mesh: texture and material
 /// resolution (animated sinks replacing the authored values), the Skyrim+ shader
 /// variant payload and the supplemental texture lanes. The material id is left
@@ -1330,7 +1343,7 @@ fn build_static_draw_command(
         // `material_flags::pack_effect_shader_flags`). Layout
         // matches `GpuMaterial::material_flags` so
         // `to_gpu_material` ORs the word straight in.
-        effect_shader_flags: mat.map(|m| m.effect_shader_flags).unwrap_or(0),
+        effect_shader_flags: mat.map(material_flag_word).unwrap_or(0),
         greyscale_lut_index,
         supplemental_texture_indices,
         // #1147 Phase 2b — BGSM v>=8 translucency suite.

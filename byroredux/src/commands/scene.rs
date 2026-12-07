@@ -3,6 +3,7 @@
 //! `light.dump`, `light.atten`, `door.teleport`, `script.activate`, `mat.list`, `mat.dump`, `mat.set`, `ragdoll`.
 
 use super::shared::*;
+use byroredux_core::ecs::components::hair::{HairClass, HairSignal};
 
 /// Dump the active scene lighting resources — cell ambient / directional,
 /// sky / sun, current game time. Companion to `tex.missing` for diagnosing
@@ -1284,6 +1285,8 @@ impl ConsoleCommand for MatDumpCommand {
                 flags & material_flag::MODEL_SPACE_NORMALS != 0,
                 flags & material_flag::THIN_GLASS != 0,
             ),
+            // HAIR-OBS-001 — the class, its signal, or why it was withheld.
+            format!("  {}", material.hair.dump_line()),
             format!(
                 "  PBR: metalness={:.4} roughness={:.4} ior={:.4} glossiness={:.4}",
                 material.metalness, material.roughness, material.ior, material.glossiness
@@ -1456,7 +1459,7 @@ impl ConsoleCommand for MatSetCommand {
             parallax_height_scale|parallax_max_passes|detail_neutral (1 value), \
             color|diffuse_color|emissive_color|specular_color|translucency_subsurface_color|\
             glass_fresnel_color (3 values), \
-            material_kind|material_flags (1 int)";
+            material_kind|material_flags (1 int), hair (0|1)";
         let mut parts = args.split_whitespace();
         let Some(id_str) = parts.next() else {
             return CommandOutput::line(USAGE);
@@ -1664,6 +1667,20 @@ impl ConsoleCommand for MatSetCommand {
                     }
                 }
             }
+            // HAIR-OBS-004 — an A/B switch on one live material. The class
+            // it sets says it came from here, so a dump cannot mistake it
+            // for one the content authored.
+            "hair" => match vals.as_slice() {
+                ["0"] => {
+                    m.hair = HairClass::Surface;
+                    Ok("0".to_string())
+                }
+                ["1"] => {
+                    m.hair = HairClass::Fibre(HairSignal::Console);
+                    Ok("1".to_string())
+                }
+                _ => Err("hair takes 0 or 1".to_string()),
+            },
             other => Err(format!("unknown field `{other}`")),
         };
 
@@ -2137,6 +2154,29 @@ mod mat_set_tests {
         // frame just as well as a NaN scalar.
         let out = MatSetCommand.execute(&world, &format!("{e} diffuse_color 1 NaN 1"));
         assert!(out.lines.join("\n").contains("not finite"));
+    }
+
+    /// HAIR-OBS-001 / -004 — the dump names the class and its source, and the
+    /// console toggle says the class came from the console.
+    #[test]
+    fn mat_set_hair_toggles_the_class_and_mat_dump_names_it() {
+        let mut world = World::new();
+        let e = world.spawn();
+        world.insert(e, Material::default());
+        let dump = |world: &World| {
+            MatDumpCommand
+                .execute(world, &e.to_string())
+                .lines
+                .join("\n")
+        };
+
+        assert!(dump(&world).contains("hair_class: surface (none)"));
+        MatSetCommand.execute(&world, &format!("{e} hair 1"));
+        assert!(dump(&world).contains("hair_class: fibre (none, mat.set)"));
+        MatSetCommand.execute(&world, &format!("{e} hair 0"));
+        assert!(dump(&world).contains("hair_class: surface (none)"));
+        let refused = MatSetCommand.execute(&world, &format!("{e} hair 2"));
+        assert!(refused.lines.join("\n").contains("hair takes 0 or 1"));
     }
 
     /// Regression for #2489: the canonical PBR scalars must land inside the

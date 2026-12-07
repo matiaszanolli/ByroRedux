@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 0 baselines of PRD hair-shading (A6, A7, A8; docs/engine/hair-shading.md).
+"""Baselines and captures of PRD hair-shading (A6, A7, A8, A14; docs/engine/hair-shading.md).
 
 Run after a release build, under `env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a`
 when headless. Each game has one hair close-up: a named actor in a bench-of-record scene and a
@@ -7,6 +7,9 @@ camera orbiting the head at three angles. The poses are fixed in POSES, so a run
 run after the feature see the same pixels.
 
   captures <game>   A6: the close-up pairs (final and debug views) and the hair materials.
+                    `material_lobe` and `hair_tangent` show the hair class beside each final
+                    (HAIR-OBS-005).
+  classmask <game>  Checks the engine's hair class against the painted mask the baselines use.
   temporal <game>   A7: per-pixel temporal luminance spread of the hair pixels over a still
                     camera, TAA or FSR; the hair pixels are found by painting the hair
                     materials a colour no scene uses and diffing (the hair class does not
@@ -62,7 +65,11 @@ POSES = {
         "crowd": {"cell": "Sovngarde01", "camera": (2798.4, -189.5, -572.2), "yaw": 45},
     },
 }
-DEBUG_VIEWS = ("final", "direct_only", "shadow_visibility", "material_role")
+DEBUG_VIEWS = ("final", "direct_only", "shadow_visibility", "material_role", "material_lobe",
+               "hair_tangent")
+# The `fibre` and `fibre-fallback` colours of the lobe view, linear (triangle.frag).
+LOBE_FIBRE = (0.10, 0.85, 0.20)
+LOBE_FALLBACK = (0.05, 0.85, 0.85)
 UPSCALERS = {"taa": ["--upscaler", "taa"],
              "fsr": ["--upscaler", "fsr3", "--fsr-quality", "quality"]}
 # Paint colour for the mask pass: emissive green, far brighter than any scene content.
@@ -140,14 +147,64 @@ def captures(args):
         for entity in hair:
             dumps.append(engine.eval(f"mat.dump {entity}"))
         (out / "hair-materials.txt").write_text("\n\n".join(dumps) + "\n")
-        for view in POSES[args.game]["views"]:
-            place(engine, args.game, view)
-            for debug in DEBUG_VIEWS:
-                engine.eval(f"render.debug {debug}")
-                engine.settle(args.settle)
-                engine.screenshot(out / f"{view}-{debug}.png")
+        # Every final before any debug view: a debug view disturbs the lighting history, and
+        # a final taken right after one is still grainy `--settle` frames later.
+        final, debug_views = DEBUG_VIEWS[:1], DEBUG_VIEWS[1:]
+        for pass_views in (final, debug_views):
+            for view in POSES[args.game]["views"]:
+                place(engine, args.game, view)
+                for debug in pass_views:
+                    engine.eval(f"render.debug {debug}")
+                    engine.settle(args.settle)
+                    engine.screenshot(out / f"{view}-{debug}.png")
         engine.save_transcript(out / "protocol.json")
     print(f"{args.game}: {len(POSES[args.game]['views']) * len(DEBUG_VIEWS)} captures in {out}")
+
+
+def classmask(args):
+    """Per view: the pixels the lobe view calls hair against the pixels painting the actor's
+    hair changes. Class pixels outside the painted set are other actors' hair or a wrong
+    class; painted pixels outside the class are thin fringe (the view cuts blended texels
+    under the core threshold) or hair the class misses."""
+    import numpy as np
+
+    def linear(rgb):
+        return np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+
+    out = Path(args.output) / "classmask" / args.game
+    out.mkdir(parents=True, exist_ok=True)
+    views = list(POSES[args.game]["views"])
+    rows = []
+    with Engine(REPO, engine_args(args.game), out / "engine.log", args.timeout,
+                env=FROZEN, binary=args.binary) as engine:
+        warm_up(engine, args.warmup)
+        hair = hair_entities(engine, args.game)
+        engine.eval("render.debug material_lobe")
+        classed = {}
+        for view in views:
+            place(engine, args.game, view)
+            engine.settle(args.settle)
+            path = out / f"{view}-lobe.png"
+            engine.screenshot(path)
+            image = linear(load_rgb(path))
+            fibre = np.abs(image - LOBE_FIBRE).max(axis=2) < 0.04
+            fallback = np.abs(image - LOBE_FALLBACK).max(axis=2) < 0.04
+            classed[view] = (fibre, fallback)
+        engine.eval("render.debug final")
+        painted = hair_masks(engine, args, hair, views, out, "mask")
+    for view in views:
+        fibre, fallback = classed[view]
+        either = fibre | fallback
+        paint = painted[view]
+        rows.append({"view": view, "painted": int(paint.sum()), "classed": int(either.sum()),
+                     "fallback": int(fallback.sum()),
+                     "painted_and_classed": int((paint & either).sum())})
+        row = rows[-1]
+        print(f"{args.game} {view}: painted {row['painted']}, classed {row['classed']} "
+              f"(fallback {row['fallback']}), both {row['painted_and_classed']} "
+              f"= {row['painted_and_classed'] / max(row['painted'], 1):.1%} of painted, "
+              f"{row['painted_and_classed'] / max(row['classed'], 1):.1%} of classed")
+    (out / "classmask.json").write_text(json.dumps(rows, indent=1) + "\n")
 
 
 # ---------------------------------------------------------------- A7
@@ -416,12 +473,12 @@ def main():
     parser.add_argument("--binary", type=Path, help="engine binary (default target/release/byroredux)")
     parser.add_argument("--timeout", type=int, default=900)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, handler in (("captures", captures), ("temporal", temporal), ("pan", pan),
+    for name, handler in (("captures", captures), ("classmask", classmask), ("temporal", temporal), ("pan", pan),
                           ("cost", cost), ("report", report)):
         sub = commands.add_parser(name)
         sub.add_argument("game", choices=sorted(POSES))
         sub.set_defaults(handler=handler)
-        if name in ("captures", "temporal", "pan"):
+        if name in ("captures", "classmask", "temporal", "pan"):
             sub.add_argument("--settle", type=int, default=60, help="frames before each capture")
             sub.add_argument("--warmup", type=int, default=400, help="frames after load")
         if name in ("temporal", "pan"):
