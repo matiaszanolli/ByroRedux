@@ -225,6 +225,16 @@ This is the *parse → ECS* handoff; per-game material classification is `/audit
   exponential (fixed in cf8730adc, #5485; pinned by the `*_walker_survives_a_self_reference`
   family + `walkers_survive_a_mutual_cycle` in `import/walk/tests.rs`). A new walker that
   recurses without the guard is the regression; vanilla has zero multi-parent children.
+- XYZ-Euler rotation **keys** are not placement angles: `convert_xyz_euler_keys` goes through
+  `byroredux_core::math::coord::euler_key_zup_to_quat_yup` (counter-clockwise, composed Z·Y·X), while
+  REFR / XCLL angles keep the clockwise `euler_zup_to_quat_yup`. Routing keys back through the
+  placement conversion imports every one inverted (regression guard: fixed in 42af0427c, #7768,
+  pinned by `an_x_euler_key_is_counter_clockwise`, `a_multi_axis_euler_key_composes_z_then_y_then_x`
+  and the real-data `xyz_euler_rotation_keys_start_at_their_node_rest_pose`).
+- A FO3/FNV (BSVER 34) `NiTriShape` with no shader property and no `NiTexturingProperty`, own or
+  inherited, is a helper solid and is not imported (`has_nothing_to_shade_with`; an `NiUnknown`
+  property keeps the shape; other games unchanged). Regression guard: fixed in 28b267fce, #7743,
+  `import/tests/shaderless_shapes.rs`.
 - Per-game geometry path: classic `NiTriShape` (Oblivion/FO3/FNV) vs Skyrim SE+ packed-half
   `BSTriShape` vs Starfield `BSGeometry` (bulk-read via `read_u16_array` + unpack; import
   extractor in `import/mesh/bs_geometry.rs`). Each decodes its own stride and index format.
@@ -411,16 +421,19 @@ exactly for a `VF_TANGENTS | VF_NORMALS` descriptor and not otherwise, both pack
 - Per-block loop counters use the `entry().get_mut() / insert` split, not
   `or_insert(name.to_string())`; block names are interned `Arc<str>`; `ragdoll.rs` uses
   `allocate_vec` (not the old `check_alloc`).
-- `pre_parse_cell`: each stream-pool task extracts (archive read + inflate) and parses its own
-  input, admitted first against `STREAM_PARSE_INPUT_BYTES` (64 MiB) by the archive-declared size
-  (`mesh_declared_size`) so nothing is allocated before admission; cells with < 8 fresh inputs
-  keep a serial fast path. A coordinator-side extract-all barrier returning is the regression
-  (its doc comment was corrected to the per-task extract in 3deda6bb7, #5063). Each limit of
-  `ParseInputBudget` (task cap, byte cap, oversized-alone, permit released on unwind) binds in a
-  pure-CPU test (c501edfc5, #6104), and the extraction runs under `extract_guarded` so a reader
-  panic costs only its own NIF a negative entry, not the cell's parsed siblings (3c57697c8, #6119). Regression guard:
-  #1171's compile-time `PartialNifImport: Send` assertion (restored beside the struct in
-  `byroredux/src/streaming/mod.rs`, 7de61c2c2, #5442, after the #5092 split dropped it).
+- `pre_parse_cell`: one `nif_parse` worker-pool job per model (`parse_nif_pipeline`; 96f3af106,
+  #7795 — the private stream-parse pool, its input budget and the serial small-cell path are gone).
+  Each job extracts (archive read + inflate) and parses its own input and declares the
+  archive-declared size (`mesh_declared_size`) as its footprint, so the pool's Streaming byte budget
+  bounds what running jobs hold and an over-budget job runs alone (`byroredux/src/worker_pool/tests.rs`:
+  `scenario_3_a_class_byte_budget_holds_back_the_job_that_would_pass_it`,
+  `a_job_larger_than_its_class_budget_runs_alone`). A coordinator-side extract-all barrier returning,
+  or parsing on rayon's global pool (#3089), is the regression
+  (`a_cells_parses_run_on_pool_workers_in_input_order`). The extraction runs under `extract_guarded`
+  so a reader panic costs only its own NIF a negative entry, not the cell's parsed siblings
+  (3c57697c8, #6119). Regression guard: #1171's compile-time `PartialNifImport: Send` assertion
+  (restored beside the struct in `byroredux/src/streaming/mod.rs`, 7de61c2c2, #5442, after the #5092
+  split dropped it).
 - `NifStream` caps any single file-driven allocation (256 MB); confirm new readers route
   through the capped helpers, not raw `vec![0; n]`.
 - **B-spline resampling** (`anim/bspline.rs`) is import-side allocation the stream cap never

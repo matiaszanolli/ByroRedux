@@ -57,7 +57,7 @@ artifact). "This barrier looks wrong" is a HYPOTHESIS row, not a fix.
 ## Phase 1: Setup
 
 1. Parse `$ARGUMENTS`. 2. `mkdir -p /tmp/audit/concurrency`. Toolchain: every `cargo test -p byroredux` / `--workspace`
-   step below needs rustc >= 1.96 (wasmtime 49 / cranelift 0.136 MSRV since 15a6b1d2d; it was 1.94 under #4466; the repo pins 1.100.0, 3c9949ec9) —
+   step below needs rustc >= 1.97 (wasmtime 51 / cranelift 0.138 MSRV since 2c67d2e88; it was 1.94 under #4466; the repo pins 1.100.0, 3c9949ec9) —
    rustup cargo per `docs/contributing.md` § Toolchain note — or the bin crate gives no feedback.
 3. `gh issue list --repo matiaszanolli/ByroRedux --limit 200 --json number,title,state,labels > /tmp/audit/concurrency/issues.json`
 
@@ -128,7 +128,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/rende
 **Output**: `/tmp/audit/concurrency/dim_1.md`
 
 ### Dimension 2: Compute → AS → Fragment Chains
-Paths: `crates/renderer/src/vulkan/{skin_compute,svgf,taa,caustic,water_caustic,volumetrics,bloom,groundcover,sky_cube,material,shadow_filter,restir}.rs`, `crates/renderer/src/vulkan/{groundcover,volumetrics,sky_cube}/`, `crates/renderer/src/vulkan/context/{post_passes,dispatch_skin_and_cluster,skinned_blas_refit}.rs`
+Paths: `crates/renderer/src/vulkan/{skin_compute,svgf,taa,caustic,water_caustic,volumetrics,bloom,groundcover,sky_cube,material,shadow_filter,restir,radiance_cache}.rs`, `crates/renderer/src/vulkan/{groundcover,volumetrics,sky_cube}/`, `crates/renderer/src/vulkan/context/{post_passes,dispatch_skin_and_cluster,skinned_blas_refit}.rs`
 First step: `git log --since=<last-report-date> --format='%h %s' -- crates/renderer/src/vulkan/context/post_passes.rs crates/renderer/src/vulkan/*.rs`
 **Checklist**:
 - **Skin chain (M29).** Palette build (`skin_compute.rs`) → `COMPUTE_WRITE→SHADER_READ` → per-mesh skin output →
@@ -175,7 +175,16 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/rende
 - **Exposure meter** (`exposure_meter.rs`): post-bloom composite → `exposure_meter.comp` → this frame's
   `ExposureResource` slot, sampled unconditionally by `presentation.frag` and the FSR dispatch — the slot
   write must be published before both consumers, in fixed mode too.
-- **Radiance cache (RCG, not yet a pass).** `gpu_timers.rs` reserves the update / resolve timer brackets (queries 64-67; `QUERIES_PER_FRAME` = 72 since the terrain-patch brackets took 68-69 and the TSD-4.2 patch-BLAS bracket 70-71) and `GpuRayBudget` carries `cache_update_stride`, but no cache compute pass records yet (nothing outside `gpu_timers.rs` names `TimerPass::CacheUpdate` / `CacheResolve`); when the update-path trace and the resolve fold land they join this dimension as a compute → compute → fragment chain over the cache buffers, with the same per-FIF and publish-before-consumer checks.
+- **Radiance cache (RCG scaffold, 65abea8bd; barriers dbb7d35cf).** `RadianceCachePipeline::dispatch` (`radiance_cache.rs`),
+  called from `context/draw.rs` right after `dispatch_skin_and_cluster` every frame: entry barrier (previous frame's
+  compute / transfer writes and fragment reads) → `cmd_update_buffer` header → TRANSFER → COMPUTE | FRAGMENT → update
+  dispatch → COMPUTE → COMPUTE → resolve dispatch over the whole table → COMPUTE → TRANSFER, header copy to a host
+  readback, TRANSFER → HOST (harvested in `sync_and_acquire_frame.rs`), then `draw.rs`'s COMPUTE → FRAGMENT barrier for
+  `triangle.frag`'s set 2 lookup (the update pass writes a test pattern; no ray-traced update yet). One device-local
+  SSBO and one 8-byte readback serve both frame slots, riding the all-slots wait; the SSBO is rider 17 in `sync.rs`, the
+  readback is not named there. The entry barrier rests on reading, not validation: removing it raised no hazard on
+  lavapipe, while removing the post-header barrier raised READ_AFTER_WRITE. Resource usage and initialisation are
+  `/audit-safety` Dim 5.
 - **Combustion local grid (#6533, d3e3acc7b).** `volumetrics/local_grid.rs` `record_frame` (the `volumetrics_local_sim.comp`
   atlas sim, Stage B2 of `VolumetricsPipeline::dispatch`) runs BEFORE the froxel injection, which reads this frame's atlas
   and writes the irradiance field; Stage F's `composite_barriers` (atlas state + optical + irradiance, COMPUTE → FRAGMENT)
@@ -349,7 +358,9 @@ re-audit it here. This dimension owns how *systems* use it.
   same eight share `with_extension_host` (`extensions/systems.rs`, #5810 78cfa46df: acquire → lock → dispatch → apply
   commands → drop → emit, with the SKSE mod-event queueing collected under the lock and queued only after it drops). The
   deferred world writes apply there, one callback at a time (`apply_pending_world_commands`, #7634, 5459e1f58): ECS
-  guards are taken under the host `Mutex`, after guest entry has returned. A host `Mutex`
+  guards are taken under the host `Mutex`, after guest entry has returned. The save capture also asks the world under
+  that lock, through `World::has_any_component`, which only `try_read`s each storage and so never blocks (#7770,
+  e6139d799). A host `Mutex`
   guard or ECS guard held across guest entry — or a host function that re-acquires ECS storage the
   caller already holds — is a deadlock/reentrancy finding. Trust-boundary questions are `/audit-safety` Dim 8.
 **Output**: `/tmp/audit/concurrency/dim_3.md`
@@ -420,7 +431,9 @@ The access model and the mechanical declaration guard (`system_access_declaratio
   only charges AP and starts playback, from the menu or the console); both producer lists in these tests name
   it since #7735, c7b8eb627; the debug-drain guard is `console_raised_activations_are_queued_after_the_frame_cleanup`
   (#7320), about the `ActivateEvent` `script.activate` inserts), `provocation_follows_the_damage_pass_and_precedes_the_hit_cleanup` (#7678, 36f96b474),
-  `dialogue_equipment_events_reach_consumers_before_cleanup` (#7481, 0b08b706b), `no_system_name_is_registered_twice`
+  `dialogue_equipment_events_reach_consumers_before_cleanup` (#7481, 0b08b706b),
+  `item_script_equipment_events_reach_every_reader` (#7732, 4bd5c124d: `obscript_item_system` appends to the item and
+  equipment batches, so it runs after dialogue selection and ahead of every reader), `no_system_name_is_registered_twice`
   (#7558, 6b7b68a44), `vats_mode_is_written_after_the_early_movement_gate_and_before_its_action_consumers`
   (`VatsState`: the Early parallel `player_controller_system` movement gate and the app loop's `dt` scaling read the PREVIOUS
   frame's mode, so the world freeze trails the enter/exit edge by one frame by design; the writer is an Early exclusive that must
@@ -502,16 +515,30 @@ First step: `grep -n 'load-bearing' -B4 -A12 crates/renderer/src/vulkan/context/
 - **Other GPU cleanup.** `scene_buffer`, `MaterialBuffer`, texture registry (incl. the `dynamic_rgba` staging
   arena), `EguiPass::destroy()` (`Option<EguiPass>` taken in `Drop`; its texture retirements are a
   frames-in-flight rider, #4988), a partially-built object's error arm (`GpuPerFrameTimers::new`, #4998), `TerrainPatchPass::destroy` (per-FIF readbacks, then pool / pipeline / layouts; the reserved patch meshes belong to the mesh registry) and `destroy_terrain_patch_blas` (every patch BLAS + the shared scratch, called from `AccelerationManager::destroy`),
-  and `GpuImage` (`vulkan/image.rs`), which routes most passes' image
+  `RadianceCachePipeline::destroy`, and `GpuImage` (`vulkan/image.rs`), which routes most passes' image
   create/bind/destroy through one lock rule: a poisoned allocator lock is recovered, not unwrapped (#4089).
 - **Per-frame leaks.** Any descriptor / command-buffer / staging allocation created per frame but not freed or reset is HIGH.
 **Output**: `/tmp/audit/concurrency/dim_6.md`
 
 ### Dimension 7: Worker Threads & Thread-Safety Bounds
-Paths: `byroredux/src/streaming/`, `byroredux/src/texture_streamer.rs`, `byroredux/src/asset_provider/texture_prefetch.rs`, `byroredux/src/terrain_height.rs`, `byroredux/src/asset_provider/material/cdb.rs`, `byroredux/src/cell_loader/load_order.rs`, `byroredux/src/render/mod.rs`, `crates/bsa/src/read_at.rs`, `crates/video/src/lib.rs`, `crates/debug-server/src/{listener,system}.rs`, `crates/renderer/src/vulkan/allocator.rs`, `crates/ui/src/player.rs`, `crates/audio/src/`, `crates/xwma/src/`, `crates/bink2/src/{lib,filters}.rs`, `crates/core/src/atomic_file.rs`, `byroredux/src/boot/registries.rs`, `byroredux/src/asset_provider/archive.rs`, `tools/byro-dbg/src/tui.rs`, `tools/byro-launcher/src/engine.rs`
-First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include='*.rs' crates byroredux tools | grep -v test` (a new worker thread outside this list is a coverage gap; `crates/spt/src/recon/fit.rs`'s scoped rival threads sit behind the offline `recon` feature, which only a `byroredux-plugin` dev-dependency turns on)
+Paths: `byroredux/src/worker_pool/`, `byroredux/src/streaming/`, `byroredux/src/texture_streamer.rs`, `byroredux/src/legacy_mask.rs`, `byroredux/src/cell_loader/references/tree_geometry.rs`, `byroredux/src/asset_provider/texture_prefetch.rs`, `byroredux/src/terrain_height.rs`, `byroredux/src/asset_provider/material/cdb.rs`, `byroredux/src/cell_loader/load_order.rs`, `byroredux/src/render/mod.rs`, `crates/bsa/src/read_at.rs`, `crates/video/src/lib.rs`, `crates/debug-server/src/{listener,system}.rs`, `crates/renderer/src/vulkan/allocator.rs`, `crates/ui/src/player.rs`, `crates/audio/src/`, `crates/xwma/src/`, `crates/bink2/src/{lib,filters}.rs`, `crates/core/src/atomic_file.rs`, `byroredux/src/boot/registries.rs`, `byroredux/src/asset_provider/archive.rs`, `tools/byro-dbg/src/tui.rs`, `tools/byro-launcher/src/engine.rs`
+First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include='*.rs' crates byroredux tools | grep -v test` and `grep -rnE '\.(spawn_coordinator|spawn|submit)\(' byroredux/src` for pool work (a new worker thread outside this list is a coverage gap, and engine background work belongs on the worker pool: `scenario_6_nothing_else_builds_a_pool_or_a_background_thread` in `worker_pool/tests.rs` fails a thread or pool built elsewhere in `byroredux/src` or `crates/*/src` except the video and debug-server listener threads, and does not look at `thread::scope`, rayon scopes or `tools/`; `crates/spt/src/recon/fit.rs`'s scoped rival threads sit behind the offline `recon` feature, which only a `byroredux-plugin` dev-dependency turns on)
 **Checklist**:
-- **Streaming worker shutdown.** `WorldStreamingState::shutdown` takes the `worker` handle first, then
+- **Engine worker pool** (`byroredux/src/worker_pool/`, [design](../../../docs/engine/worker-pool.md); #7792–#7796). One
+  `Mutex` + `Condvar` scheduler over `byro-worker-{i}` threads, half the hardware threads and never rayon's global pool:
+  three classes, per-kind and per-class caps, per-class byte budgets (an oversized job runs alone), and, with two or more
+  workers, worker 0 takes Visible only (`WKP-RES-001`). A job is a `Send + 'static` closure with its input moved in. Two
+  delivery paths: `submit` parks the result until `apply` runs it on the owning thread, with no pool lock held
+  (`legacy_mask`, `texture_read`, `terrain_height` — each needs an apply site every frame, because the capture gates wait
+  on `pending_jobs`, and a kind nobody applies hangs them); `spawn` delivers into the job's own channel or cache
+  (`nif_parse`, `texture_prefetch`, `tree_growth`, `cdb_index`). A job must never wait for another job: a waiter is a
+  coordinator (`spawn_coordinator`) or the owning thread. Panics are caught on the worker (`Outcome::Failed`; a spawned
+  job's channel disconnects). `WorkerPool::drop` drops queued closures, so waiters wake, then joins running workers with
+  no timeout. Boot rebuilds the pool from the `workers.*` settings (`apply_settings`, `main.rs`) before
+  `register_engine_pool`; nothing may be submitted before the rebuild. Guards in `worker_pool/tests.rs`
+  (`dropping_the_pool_drops_queued_jobs_and_refuses_new_ones`,
+  `a_panicking_spawned_job_disconnects_its_channel_and_the_pool_goes_on`).
+- **Streaming worker shutdown.** The `byro-cell-stream` thread is a pool coordinator. `WorldStreamingState::shutdown` takes the `worker` handle first, then
   sets the shared `cancel` flag and drops `request_tx` (#5491: dropping the sender alone does NOT stop the
   worker — `mpsc::recv` keeps returning every queued request until the queue is empty, and `payload_rx`
   outlives the join, so a backlog kept parsing; the worker checks `cancel` in `recv_next_live_request`),
@@ -520,11 +547,14 @@ First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include=
   shutdown short-circuits it. The worker runs each cell under `catch_unwind`
   (`pre_parse_cell_panic_safe`), and each NIF's parse (`parse_one_nif`) and archive extraction (`extract_guarded`,
   #6119 3c57697c8) under its own, so one panicking file reads as a negative entry instead of discarding the whole
-  cell's payload. With the tree-geometry preview on, the worker also grows the cell's `.spt` variants
-  (`grow_cell_variants`, 900b7b313) under the per-cell guard only, so a panic there does discard the cell.
+  cell's payload. With the tree-geometry preview on, the coordinator reads the cell's `.spt` definitions and waits for a
+  `tree_growth` job (`grow_cell_variants`); each variant grows under its own guard, so a panic is staged as that key's
+  failure (#7756, a309daf61). An interior load promotes its job to Visible and either polls (`GrowingTrees::defers`) or
+  blocks in `GrowingTrees::stage`, which takes `&mut World` so no ECS guard spans the wait.
 - **Worker ↔ main flow.** Parsed payloads move to the main thread over a channel; no shared `&mut World`.
-  The worker parses on its own rayon pool (`build_stream_parse_pool`, sized so it does not starve the
-  scheduler's global pool) and uses `Arc<TextureProvider>`; BSA/BA2/CSG extraction is lock-free positional
+  The coordinator submits one `nif_parse` job per model and waits on their channel, so they stay Streaming; results
+  are re-sorted into input order (`a_cells_parses_run_on_pool_workers_in_input_order`,
+  `waiting_for_a_cells_parses_leaves_them_streaming`). Jobs share `Arc<TextureProvider>`; BSA/BA2/CSG extraction is lock-free positional
   reads (`crates/bsa/src/read_at.rs`, `ReadAt`, commit 1b8b21f3f — concurrent on Unix, kernel-serialised on
   Windows, #4999). A shared-cursor seek+read reintroduced anywhere returns interleaved wrong bytes (threaded tests per archive, #5000).
   The shared-archive registry (`open_shared`, `byroredux/src/asset_provider/archive.rs`) reuses a parsed reader only while its
@@ -533,22 +563,20 @@ First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include=
   (`byroredux/src/asset_provider/archive_set.rs`) memoises its path index in a second process-wide `Mutex`
   (`sealed_indexes`, keyed by the ordered `Archive::identity` list, holding the archives so an identity cannot be reused),
   dropped across the index build (two racing builders both build, benign). The path-keyed Starfield CDB caches
-  in `asset_provider/material/cdb.rs` are documented process-lifetime and never re-stamped. Their index build also runs on a
-  named `sf-cdb-index` prefetch thread (`prefetch_cdb_material_index`): the slot is installed before the thread is queued, so a
-  lookup reaching a still-queued CDB parks on it, a shared build gate serialises prefetch and lazy builds (each holds a ~105 MB
-  blob), a failed spawn falls back to the lazy build, and a panicking build is memoised, not retried per lookup (#5665, 988402d25).
-  The engine worker pool (`byroredux/src/worker_pool/`, [design](../../../docs/engine/worker-pool.md)) runs the legacy
-  specular-mask derivation, M39 texture promotions and terrain height maps: a job receives its input by value and must not
-  touch the `World` or the registry, the owning thread takes results through `apply`, and every job of a kind must be
-  applied each frame, because the capture gates wait on `pending_jobs` (a kind nobody applies hangs them). M39 texture
-  promotions are the `texture_read` kind (`texture_streamer.rs`; `step` applies finished reads and starts at most
-  `MAX_READS_IN_FLIGHT`; the registry's `queue_promotion_bytes` runs on the main thread). The streamer owns its own
+  in `asset_provider/material/cdb.rs` are documented process-lifetime and never re-stamped. Their index build is also
+  prefetched as a `cdb_index` job (`prefetch_cdb_material_index`, through the process-wide `engine_pool()`): the slot is
+  installed before the job is queued; a lookup that arrives before the job starts builds on its own thread and one that
+  finds a running build parks on the slot; a shared build gate serialises both (each holds a ~105 MB blob); with no pool
+  or a refused submit the first lookup builds; and a panicking build is memoised, not retried per lookup (#5665, 988402d25).
+  M39 texture promotions are the `texture_read` kind (`texture_streamer.rs`; `step` applies finished reads, starts at most
+  `MAX_READS_IN_FLIGHT` and raises a queued read of a drawn texture to Visible; the registry's `queue_promotion_bytes`
+  runs on the main thread). The streamer owns its own
   `TextureProvider`, so the shared archive registry's `ArchiveStamp` rule applies. The pool catches a job's panic
   (#6810; `a_panicking_read_is_reported_unreadable_not_fatal`), so a panicking read lands as an unreadable entry and
   leaves `in_flight` (else, since 78c95f40c, the registry's `reads_in_flight` entry would hold its texture-budget bytes
   until the texture is released) — a read started outside `submit_read` is the regression. A read that returns nothing or `Unusable` bytes backs the texture off for `READ_FAILURE_RETRY_FRAMES` (600) through `note_promotion_read_failed` instead of re-reading every frame (#7129, 590aded9e). The streamer's `TextureProvider` is rebuilt, on the main thread in `app_frame.rs`, when `asset_provider::archive_replacements()` has moved since it was built (`refresh_provider`, one atomic load per frame; #7144 99eee822c, the test drives explicit generations since #7164); in-flight reads land from the OLD file on the textures they were read for. Each `TextureProvider` records the archive generation it opened (`None` if that moved during the open, and such a provider streams no floors), a floor is stamped with its supplying provider's generation (`enqueue_dds_from_generation`; `set_source_generation_counter` is only the default for bytes with no provider), and the registry promotes a floor only under the generation of the streamer's own provider (`set_promotable_generation`, #7169 522793dbb, #7380 5486818cf; `a_floor_promotes_only_under_the_generation_it_was_read_from`) — a promotion mixing mips from two files is the finding.
-  Streamed NIFs' textures are prefetched on the stream pool (`prefetch_textures`, `PrefetchStore`): a panicking
-  read must still complete its slot, and a withdrawn key must not be waited on. Terrain-layer height maps (#6195) are the `terrain_height`
+  Streamed NIFs' textures are prefetched as `texture_prefetch` jobs (`prefetch_textures`, `PrefetchStore`): a panicking
+  read must still complete its slot, and a still-queued key is withdrawn and read inline, never waited on. Terrain-layer height maps (#6195) are the `terrain_height`
   kind (`TerrainHeightService`, `terrain_height.rs`) over a cloned `texture_archive_snapshot()`; the pool resource is
   locked before the service in both paths, a panicking job is reported `Failed` and the layer renders without height
   (#6233; `a_panicking_height_job_is_reported_failed`), and the on-disk cache write is the shared state to check. External-material

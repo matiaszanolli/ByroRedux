@@ -42,6 +42,7 @@ prod_loc() {
         # Parent-gated under other names; keep in step with the self-test.
         *byroredux/src/acquisition_scan.rs|*crates/plugin/src/esm/records/test_support.rs) echo 0; return ;;
         *crates/renderer/src/source_scan.rs|*crates/physics/src/source_scan.rs) echo 0; return ;;
+        *crates/pex/src/test_support.rs|*crates/scripting/src/obscript_schematics/fixture.rs) echo 0; return ;;
     esac
     awk '
         # Code-only copy of a line. Carries block-comment depth (blk) and
@@ -230,11 +231,12 @@ RS
             fail=1
         fi
         if ! awk -v name="$3" '
-            $0 ~ "^(pub(\\([a-z]+\\))? )?mod " name ";" && prev == "#[cfg(test)]" { found = 1 }
+            $0 ~ "^(pub(\\([a-z]+\\))? )?mod " name ";" &&
+                (prev == "#[cfg(test)]" || prev == "#[cfg(any(test, feature = \"test-support\"))]") { found = 1 }
             { prev = $0 }
             END { exit !found }
         ' "$2"; then
-            echo "prod_loc self-test FAILED: $2 no longer gates mod $3 behind #[cfg(test)]" >&2
+            echo "prod_loc self-test FAILED: $2 no longer gates mod $3 behind a test gate" >&2
             fail=1
         fi
     }
@@ -243,6 +245,9 @@ RS
         crates/plugin/src/esm/records/mod.rs test_support
     _prod_loc_expect_listed crates/renderer/src/source_scan.rs crates/renderer/src/lib.rs source_scan
     _prod_loc_expect_listed crates/physics/src/source_scan.rs crates/physics/src/lib.rs source_scan
+    _prod_loc_expect_listed crates/pex/src/test_support.rs crates/pex/src/lib.rs test_support
+    _prod_loc_expect_listed crates/scripting/src/obscript_schematics/fixture.rs \
+        crates/scripting/src/obscript_schematics.rs fixture
     rm -rf "$dir"
     [ "$fail" = 0 ] && echo "prod_loc self-test: ok"
     return $fail

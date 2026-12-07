@@ -16,7 +16,8 @@ gameplay: gameplay
 ai: ai
 mods: mods
 physics-audio: physics audio
-exterior: exterior runtime
+exterior: exterior
+runtime: runtime
 fnv: fnv
 fo3: fo3
 oblivion: oblivion

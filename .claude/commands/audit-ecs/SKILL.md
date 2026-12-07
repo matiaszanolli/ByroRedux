@@ -25,7 +25,7 @@ dimension whose Paths have no commits since the last report
 Paths: `crates/core/src/ecs/{world,lock_tracker,query,resource}.rs`
 First step: `cargo test -p byroredux-core lock_tracker` then `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux-core`
 AND `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux-scripting` AND `BYRO_LOCK_ORDER_CHECK=1 cargo test -p byroredux --bin byroredux`
-(the pinned toolchain, 1.100.0 since 3c9949ec9 — `rustup which --toolchain 1.100.0 cargo` when a distro cargo shadows the shims; the bin crate's MSRV stays 1.96, wasmtime 49) — or read the last main run's `ABBA lock-order detector`
+(the pinned toolchain, 1.100.0 since 3c9949ec9 — `rustup which --toolchain 1.100.0 cargo` when a distro cargo shadows the shims; the MSRV floor is 1.97, wasmtime 51, since `2c67d2e88`) — or read the last main run's `ABBA lock-order detector`
 job conclusion via `gh run view <id> --json jobs`. **Never skip this step on a delta-scoped run**, even when
 this dimension's Paths are unchanged: the process-wide graph is built by every *caller*, and the cycles live in
 the binary's graph, not core's — core stayed green through the whole 2026-09-22..28 red streak (#4985, #4982).
@@ -61,7 +61,7 @@ Two more landed after: #7063 `4cad5d974` (`reset_health`, `crates/scripting/src/
 
 The directions those cycles settled are now one table, `docs/engine/ecs.md` § Lock-ordering policy → **Settled pairs** (#7365 `86fa4449e`): `InventoryCatalog` → `Inventory`, `WalkSpeed` → `GlobalTransform`, `CreatureActor` → `Furniture` / `Seated` / `GlobalTransform`, `RapierHandles` → `WaterContact` → `ActorVitals`, `ActorValues` → `ActorValueNames`, `FormIdComponent` → `FormIdPool`, `QuestStageState` → the resources the VM's natives read (`QuestOwnScripts`, `QuestScriptInstances`, `PackageRegistry`, `TriggerOccupancyState`; #7471 `b7822141e`),
 `FormIdComponent` / `FormIdPool` → `CellRoot` (#7469 `8b25bada8`), `WeatherDataRes` → `CellLightingRes` / `SkyParamsRes`, with `SkyParamsRes` / `CellLightingRes` never held together (#7473 `4ec9346b2`, found by reading the code), each with its site. `Inventory` / `EquipmentSlots` has no fixed direction and is never overlapped by hand: writers take it through
-`query_2_mut_mut` (`TypeId` order), a reader copies from one and drops it first (#7468 `5f5dbc586`). The three `BYRO_LOCK_ORDER_CHECK` lanes are what pin a pair, so check a new multi-storage gather against the table first and add a row when a cycle fix settles a new direction.
+`query_2_mut_mut` (`TypeId` order), a reader copies from one and drops it first (#7468 `5f5dbc586`; it recurred in `weight_of_equipped`, `6b689accf`). The three `BYRO_LOCK_ORDER_CHECK` lanes are what pin a pair, so check a new multi-storage gather against the table first and add a row when a cycle fix settles a new direction.
 The same 2026-11-28 batch also closed a same-thread re-acquire that panicked in release too (`hit_event_system` held `EquippedWeapon` across `OnHit` delivery, #7467 `2b6b5daf7`: copy what a script handler needs before delivering to it), a `StringPool` → `Name` → `Children` walk inverted against the
 `Children` → `Name` → pool order (#7470 `624bcbb92`), and overlapping guards in the diagnostic commands and the loading-stage walk (#7474 `33d70b125`, #7475 `978fc7dee`).
 
@@ -116,7 +116,7 @@ Paths: `crates/core/src/ecs/{packed,sparse_set,storage}.rs`, `crates/core/src/ec
 First step: `grep -rn 'type Storage = PackedStorage' crates byroredux --include='*.rs' | grep -v test`
 
 - **PackedStorage census**: production users are exactly `Transform`, `GlobalTransform`, `WorldBound`,
-  `SceneFlags` (plus test-only types in `packed.rs` / `scheduler.rs`). Any other `PackedStorage` component is a finding unless it is read every frame by
+  `SceneFlags` (plus test-only types in `packed.rs` / `scheduler.rs` / `world_tests.rs`). Any other `PackedStorage` component is a finding unless it is read every frame by
   renderer/physics/animation. Everything sparse (actors, markers, events) is `SparseSetStorage`.
 - **SparseSetStorage**: swap-remove repoints the sparse slot of the entity moved into the gap;
   removing the last element takes the no-swap path; re-insert overwrites in place (`swap_remove`,
@@ -127,7 +127,9 @@ First step: `grep -rn 'type Storage = PackedStorage' crates byroredux --include=
   write that does not maintain the count drops a live entry at the next release (`swap_remove_across_pages_repoints_the_moved_entry`,
   `release_preserves_live_entries_and_their_dense_indices`, `load_unload_cycle_does_not_accumulate_pages`).
   `DynStorage::heap_bytes` (memory report, `World::storage_heap_bytes`) skips a write-locked storage
-  instead of waiting.
+  instead of waiting. `World::has_any_component` (`DynStorage::contains_erased`, #7770) also only `try_read`s, and
+  counts a write-locked storage as holding the entity; it is the extension save pass's liveness test, walks every
+  storage (not for per-frame use), and cannot tell a despawned entity from one never given a component.
 - **PackedStorage**: `binary_search` keeps the sorted-by-entity invariant on insert/remove;
   `insert_bulk` is append + one sort and the result stays sorted AND deduplicated (#467);
   `World::insert_batch` still fires the per-item `entity < next_entity` `debug_assert`.
@@ -221,7 +223,7 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   site inserting a *configured* value, such as `TerrainHeightService`, is legitimately different).
   `World::resource_count()` (#6706 `70e58334f`) exists so `register_installs_the_same_resource_set` can pin the
   scripting crate's `register` to the exact resource count it produced before it became a flat list of per-subsystem `install`
-  calls (138 then, 161 at 2026-12-05 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
+  calls (138 then, 162 at 2026-12-07 — the assert moves with every subsystem that adds a resource; read the live value); a resource dropped from an `install` shows up there, not as a missing-resource panic at first use.
 - **Read accessors, one spelling each**: the bin reads the player entity only through `PlayerEntity::get(world)`
   (`byroredux/src/systems/character.rs`, #6362 `67722b6e4` — it replaced 66 hand-spelled reads, and
   `no_source_hand_spells_the_player_entity_read` keeps it so). It is deliberately NOT synchronised with the scripting
@@ -249,6 +251,10 @@ First step: `git log --since=<last-report-date> --format='%h %s' -- crates/core/
   series must also rise past `OCCUPANCY_GROWTH_TOLERANCE_PERMILLE` of its first sample, #6058 `adaa7a263`;
   `geometry_pool_bytes` and `upload_queue_bytes`, `0def84e78`, are Occupancy too). A leaking class reclassified `Bounded`/`Monotonic`/`Occupancy` to turn the gate
   green is the finding.
+- `WorkerPool` (`byroredux/src/worker_pool/`, a never-saved resource): a job is a `Send + 'static` closure with its
+  input moved in, so it cannot borrow the `World`; `PoolHandle::apply` hands results to the thread that owns the
+  target state, and `engine_pool()` (a `OnceLock` handle) serves the one submit site with no world in reach. Threads,
+  budgets and shutdown are `/audit-concurrency` Dim 7.
 - `MenuRegistry` (`resources/menu_registry/`, M48 #6653 `3ef0a2cb2`) is the one list of open menus that menu mode, pause and the input owner read; surfaces report into it and the app republishes it every frame, so it is presentation state, `NOT_SAVED_BY_DESIGN`. `NativeMenu` gained `SleepWait` and `LevelUp` (`250a5ba67`, the Oblivion bed and level-up menus) and `Book` (`aba7148b2`); a variant missing from `NativeMenu::from_page`'s list cannot be named by an `S3:<page>` target (`Loading` and `Hud` are not in it). `MenuSurface::Absent` carries no fallback kind: the registry holds one only for a recorded `ui.open` (#7521 `b7c546717`).
 - `DeltaTime` is stamped by the main loop only: once per frame (`byroredux/src/app_events.rs`), or, under the
   opt-in fixed simulation (`byroredux/src/fixed_simulation.rs`, `BYROREDUX_FIXED_SIMULATION=1` or
@@ -511,6 +517,8 @@ First step: `cargo test -p byroredux-core resolve_pbr`
 - Pinned by `resolve_pbr_is_idempotent`, `resolve_pbr_preserves_upstream_translator_values`,
   `resolve_pbr_fills_only_missing_slot`, `resolve_pbr_clamps_authored_out_of_range`; clobbering authored
   scalars or breaking idempotency is a finding.
+- `Material::hair` (`HairClass`, `crates/core/src/ecs/components/hair.rs`, #7775) is set by `translate_material`
+  from the imported source's `hair_class`; the only other writer is the `mat.set … hair` console toggle. Saved with `Material` (v158).
 - Other producers (Starfield CDB via `crates/sfmaterial/`) go through `translate_material` /
   `resolve_pbr`; `crates/debug-ui/` must not register or mutate gameplay components.
 
@@ -566,13 +574,16 @@ blending, root-motion split and text-key dispatch, driven by an ECS system.
   `a_kf_rigs_facing_does_not_depend_on_which_clips_played_before`,
   `an_unsettled_root_keeps_its_rotation_under_a_clip_that_keys_none` and
   `both_kf_skeleton_routes_settle_the_accumulation_root_first` (the settle's name match is lowercased and bypasses the
-  case-mismatch reporter, #7466 `04cb836a6`). Follow-ups: #7455 is fixed at the import boundary (every unkeyed
+  case-mismatch reporter, #7466 `04cb836a6`). A *placed* model's accumulation root (cell-skinned node tree) carries
+  `PosedAccumRoot` instead (`byroredux/src/cell_loader/graph_nodes.rs`, #7741 `456c9647a`): its translation is part of
+  the pose, so the player path zeroes an unkeyed one only under a clip that keys the `NonAccum` child's translation
+  (`a_placed_accumulation_root_keeps_its_pose_under_a_clip_that_leaves_its_child_alone`). Follow-ups: #7455 is fixed at the import boundary (every unkeyed
   translation / rotation / scale component of a `NiTransformInterpolator` takes its stored pose, `aea9a2eea`, replacing
   the `NonAccum`-only rotation special case; the importer is `/audit-nif`), and #7456 (`5f8de22bd`) layers clamped
   body-part / Special Idle Fallout `PlayIdle` requests over the actor's still-advancing base clip, which supplies the
   unkeyed bones and returns at its playhead (`docs/engine/animation.md`); `7cf4e0079` gates the walk clips and graph
   locomotion on active cinematic pose ownership, so a finished `PlayIdle`'s request history no longer parks a moving
-  actor. #7457 / #7458 were open at 2026-12-05 (check state).
+  actor. #7457 / #7458 were open at 2026-12-07 (check state).
 - **Clip sinks**: the loose-NIF, KF and cell-REFR spawn sites attach a clip's non-transform channels and read
   its start phase through `anim_convert::attach_clip_sinks` / `clip_start_phase` (#5590 `d58e7dbad`, pinned by
   a source-scan test) — a hand-rolled fourth copy is the drift.

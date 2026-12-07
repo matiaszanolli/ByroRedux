@@ -5,7 +5,7 @@ argument-hint: "--focus <dimensions> --depth shallow|deep"
 
 # SpeedTree Subsystem Audit
 
-Audit `crates/spt` (~11.6k LOC in `src/`, ~4.8k of it the feature-gated `recon` harness and ~3.5k
+Audit `crates/spt` (~11.8k LOC in `src/`, ~4.9k of it the feature-gated `recon` harness and ~3.6k
 `generate/`, both counts with their tests; `.spt` is pre-Skyrim only — Skyrim+ trees are NIFs rooted
 at `BSTreeNode`, `/audit-nif`). On the default engine path it does two things: (1) walks the `.spt`
 parameter stream as tag-length-value data, and (2) emits a **placeholder billboard** `ImportedScene`
@@ -32,7 +32,9 @@ under Settled facts; no numbered dimension covers the generator or the tool them
 - **Generator** (TREE Phase 2, #7448; `crates/spt/src/generate/`): `generate` grows a trunk,
   branches and leaf cards from a `Definition`, a seed, the record's `LeafShape` and which textures
   resolved (`TextureSources`; paths come from `crate::textures`, which the engine's ICON lookup
-  also uses); fronds are not built. A part with no texture source is left out and named, which is
+  also uses); fronds are not built. Leaf cards go on every branch above the trunk that has no branch
+  of its own (`Carriers::Childless`; on the trunk when there is no level above it), which the owner
+  chose by eye (f4dbde87b); `LastLevel` and `EveryBranch` are its rivals. A part with no texture source is left out and named, which is
   not Partial (TREE-GEN-031). The engine and the recon tool build a variant through the one
   `generate::Prepared` / `variant_seeds` pair (`generate/prepared.rs`); `import/generated.rs`
   (`grow_variant` on any thread, `GrownVariant::import` with the string pool, `import_variant` for
@@ -45,13 +47,18 @@ under Settled facts; no numbered dimension covers the generator or the tool them
   readings and constants (`readings.rs`, each rival beside the one in use) are unverified (#7460):
   a wrong-looking shape is not by itself a finding. A default moves only through the search of
   `recon/fit.rs` (`spt_compare --readings`, `docs/readings.md`; tuning set only), which exits
-  non-zero when `Choices::default()` is not where it ends. It chooses and verifies no name. Held-out species (`species-split.md`) must not be used to choose a reading or
+  non-zero when `Choices::default()` is not where it ends — except the leaf carriers: the search
+  starts from `Choices::SEARCH_START` (`FIRST_BUILT` plus the owner's rule), measures the two rival
+  rules and never adopts them (`Verdict::Held`). Its measure does not prefer the owner's rule, so
+  that is not a finding. The search chooses and verifies no name. Held-out species (`species-split.md`) must not be used to choose a reading or
   constant (TREE-VER-011/-013), so audit probes report per-model results for tuning-set files only.
   The coverage report names held-out variants only with `--name-held-out`; audits report them as
   counts. Guards: `generate/tests.rs` (`each_setting_moves_its_property_and_leaves_lower_levels_alone`,
   `each_leaf_setting_moves_its_property_and_leaves_the_bark_alone`,
   `outcomes_follow_what_is_enabled_and_what_resolves`,
-  `hostile_values_never_panic_or_emit_a_non_finite_vertex`) and the corpus test.
+  `each_carrier_reading_shares_the_cards_among_its_own_branches`,
+  `hostile_values_never_panic_or_emit_a_non_finite_vertex`), `recon/fit/tests.rs`
+  (`a_rival_is_adopted_only_past_the_margin_and_without_losing_models`) and the corpus test.
 - **Comparison tool** (TREE Phase 2; `recon/compare.rs` over the CPU rasteriser `recon/raster.rs`,
   command `examples/spt_compare.rs`, design `exal-trees.md` §11): the per-tree checks, outline
   measures, recognition ranks and review sheets. Hold it to: its limits equal PRD §8.1; the frame
@@ -68,9 +75,10 @@ generator; tracking #7445, phases #7446-#7451). Phase 0 (#7446) and Phase 1 deco
 closed; Phase 2 (#7448) has the generator, the comparison tool and the preview-gated engine route —
 check the phase issues for current state. The owning design is `docs/engine/exal-trees.md`
 (rewritten in Phase 0, still marked PROPOSED); §4.4, §4.5 and the §8.6 "as built in the engine" table
-record what the route does and does not do (interiors and the loose route generate inline; no sway,
-no collider, no detail levels; resident cap and return to baseline, TREE-GEN-024/-025, are tracked
-there). Do not file the default billboard, or an item recorded there as not built, as a gap.
+record what the route does and does not do (exterior and interior cell loads grow off the main
+thread, the loose route inline; the resident cap, TREE-GEN-024, is built, fdd523661; return to
+baseline, TREE-GEN-025, is shown only as no growth over a soak; no sway, no collider, no detail
+levels or far tier, so TREE-GEN-035 does not apply yet). Do not file the default billboard, or an item recorded there as not built, as a gap.
 
 **Architecture**: Single-pass — small enough to run all dimensions inline.
 
@@ -102,10 +110,12 @@ hand-edit them). Public surface in `lib.rs` (`parse_spt`,
   from `mesh.billboard_mode` and `SpeedTreeWind`, ee2862cda #6690);
   `byroredux/src/streaming/pre_parse.rs` (skips `.spt` in prefetch via `is_spt_model_path`, a byte-level
   suffix test — a `&str` byte-index slice there panicked on a trailing U+FFFD, fixed in c83e4837a, #5137;
-  with the preview on, `grow_cell_variants` grows the cell's variants on the worker, 900b7b313).
+  with the preview on, `grow_cell_variants` reads the cell's definitions on the stream coordinator and
+  grows them as a `tree_growth` worker-pool job, 96f3af106 #7795); `cell_loader/load.rs` does the same
+  for interiors through `GrowingTrees`.
 - Generated-geometry plumbing: `byroredux/src/streaming_helpers.rs` (stages `GrownTreeVariants`;
   `prop_bound_per_cell`), `crates/renderer/src/mesh.rs` + `mesh/pool_limits.rs`
-  (`GeometryAdmissionClass::Tree`, below props), `crates/core/src/settings/builtin.rs`
+  (`GeometryAdmissionClass::Tree`, below props; `TREE_RESIDENT_{VERTEX,BYTE}_CAP`), `crates/core/src/settings/builtin.rs`
   (`TREE_GEOMETRY_PREVIEW_SETTING_ID`).
 - `byroredux/src/scene/nif_loader.rs` — the `--tree` loose route: a **parallel** path calling
   `import_spt_scene` with `SptImportParams::default()` (no TREE metadata), or, with the preview on,
@@ -279,18 +289,27 @@ the attach, 811499b65, #5360; exits 0 on SKIP without data — run and reported 
 - **Generated route** (f7e819506, 900b7b313, e2bc837d8; `tree_geometry.rs`): with the setting off
   every placement is the placeholder (TREE-GEN-027). With it on, the seed comes from the placement's
   plugin and local object ID, never the load-order FormID (TREE-GEN-015; no `LoadOrderIdentity`, no
-  variant); a Fallback keeps the placeholder and is not regrown (TREE-GEN-010). The streaming worker
+  variant); a Fallback keeps the placeholder and is not regrown (TREE-GEN-010). A panic while a
+  worker-pool job grows is staged as that key's failure, never regrown on the main thread (a309daf61,
+  #7756); the inline and loose routes have no such guard. A budgeted interior load defers its
+  reference pass until the job ends, an unbudgeted one waits. The streaming worker
   must derive the same record, seed and cache key as the cell loader, or the staged variant is
   silently regrown inline (SCOL children are, by design). The cached model is marked classic-dialect
   with no collisions, so no stand-in collider is synthesized (TREE-COL-003), and carries no
-  `SpeedTreeWind` or `billboard_mode`. It uploads in the pool's tree tier; one that does not fit draws
-  its placeholder under the placeholder key and is counted, never a refused scene upload
-  (TREE-GEN-032). Guards: `tree_geometry.rs` tests (`the_setting_is_off_by_default_and_gates_the_whole_route`,
+  `SpeedTreeWind` or `billboard_mode`. It uploads in the geometry pool's tree tier; one that does not
+  fit (`tree_upload_fit`) draws its placeholder under the placeholder key and is counted, never a
+  refused scene upload (TREE-GEN-032). One that would pass the resident cap (1 500 000 vertices or
+  256 MiB, BLAS charged in advance) does the same, counted apart in `tree_cap_refusals`, and does not
+  latch the tier (TREE-GEN-024). Guards: `tree_geometry.rs` tests (`the_setting_is_off_by_default_and_gates_the_whole_route`,
   `a_generated_import_is_two_meshes_with_no_collider_and_no_sway`,
   `the_worker_stages_each_placements_variant_under_the_loaders_key`,
   `a_staged_variant_is_taken_once_and_a_fallback_keeps_the_placeholder`,
+  `a_panicking_variant_is_staged_as_failed_and_the_rest_still_grow`,
+  `an_interior_loads_job_stages_what_the_worker_would`,
+  `only_a_budgeted_load_defers_for_an_unfinished_job`,
   `a_variant_with_no_room_draws_its_placeholder`),
-  `trees_never_take_the_room_the_props_bound_holds` (`crates/renderer/src/mesh.rs`),
+  `trees_never_take_the_room_the_props_bound_holds` and
+  `a_tree_upload_past_the_cap_is_refused_without_closing_the_tier` (`crates/renderer/src/mesh.rs`),
   `the_pick_does_not_move_between_builds` (`generate/prepared.rs`).
 **Output**: `/tmp/audit/speedtree/dim_3.md`
 

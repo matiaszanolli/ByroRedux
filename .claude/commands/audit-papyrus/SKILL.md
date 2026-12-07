@@ -84,7 +84,8 @@ First step: `cargo test -p byroredux-pex`  (then re-read any guard named below t
   `a_vararg_count_must_be_a_non_negative_integer`, `counts_that_the_file_cannot_back_are_errors`.
   **String copies are charged against `string_byte_budget` = `max(64 × file size, 16 MiB)`** (R2,
   `PexError::StringBudgetExceeded`): `Reader::resolve` is the one owned-copy site in `reader.rs`, and
-  `call_sites.rs` charges a `ScanBudget` (#4317 — a ~330 KB wire-valid file once exhausted 8 GB and aborted) for
+  `call_sites.rs` charges a `ScanBudget` (same formula over the string table's bytes; #4317 — a ~330 KB wire-valid
+  file once exhausted 8 GB and aborted) for
   every string a record copies, the receiver's declared type included (#7729 `8d1d38beb`). Any new owned copy of a
   table string (a new model field, a new `CallSite` field, a new scan) must go through one of the two, charged before
   the copy; guards `string_copies_past_the_budget_are_refused` (`lib.rs`), `string_copies_through_operands_are_budgeted`
@@ -202,8 +203,8 @@ First step: `cargo test -p byroredux-pex -- decompile::`; with game data: the `p
   `the_table_is_sorted_and_unique`, `lookup_ignores_case`. An addition needs corpus evidence (the file header
   cites the CK wiki pages and the events the corpus declares), not a guess.
 - **The decompile-rate claim measures robustness, not fidelity.** `pex_corpus_smoke` counts `Err` and panics as
-  failures, tallies after `decompile_script`, and exits non-zero on any parse failure, decompile `Err`, panic
-  or shape mismatch (#5883) — verify that gate still holds. Its `expected_top_level_item_count` is a hand
+  failures, tallies after `decompile_script`, and exits non-zero on any parse failure, decompile `Err`, panic,
+  shape mismatch (#5883) or call-site scan stopped at its copy budget (#7729) — verify that gate still holds. Its `expected_top_level_item_count` is a hand
   re-derivation of `script::lower`'s item rule and must not share an implementation with it (the #3017 check and
   `decompile_script` once shared the wrong auto-state rule and agreed on 983 mis-assembled scripts) — re-check it
   against `script::lower` (which variables are dropped, how states count). Fidelity evidence is the golden

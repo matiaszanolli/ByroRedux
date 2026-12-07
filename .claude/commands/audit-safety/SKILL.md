@@ -20,15 +20,20 @@ a dimension whose Paths have no commits since the last `AUDIT_SAFETY_*` report.
 
 Census recipe: `grep -rwo unsafe <crate>/src | wc -l` for tokens, `grep -rnE 'unsafe[[:space:]]*\{' <crate>/src`
 for blocks — **read the hits**: word counts also match prose and source-scan strings (`byroredux` reports 10 tokens and
-only 6 real blocks). Re-measured 2026-12-05 at 73e54c199: since 560a2df83 the renderer gained no block and lost one `unsafe fn` (the unused composite `dispatch` wrapper, #7556 d74d4df7a), `byroredux` gained the glibc allocator FFI (0def84e78, Dim 1) and `crates/pex` lost its only `unsafe` (13831994c). Before that, at 560a2df83 on 2026-11-30 (since 7bc1211a3 the renderer is net +1 block / +2 `unsafe fn`, the two new ones being `create_blas_storage` in `vulkan/acceleration/predicates.rs`, #7496 4471e8522, and `CompositePipeline::dispatch_local_fire`, #6838 94574cd4a; no new impl, and no other crate gained `unsafe`). At 7bc1211a3 on 2026-11-28 (since 901d899e7 the renderer gained no `unsafe` code, only +1 token in a source-scan string in `scene_buffer/destroy_coverage_tests.rs`; the one new unsafe surface is the new crate `crates/xwma`, Tail below). Earlier, at 901d899e7 on 2026-11-23: 1039 tokens (the 71 commits since d3b8acb4a added no `unsafe` code: the +3 tokens are the `split_once("unsafe fn …")` source-scan string literals of the #7360 / #7364 tests, 1039 / 727 / 123 / 48 at HEAD; the 143 commits before that, since bf977bfb3, added exactly one `unsafe impl` and no block: `NoUninit for GpuSkyAperturePlane` in `vulkan/scene_buffer/gpu_types.rs`, RLT-IBL 84104564e, +1 token, 1036 / 727 / 123 / 48 at d3b8acb4a; at bf977bfb3 on 2026-11-22 the 52 commits since 91e91aeac added one file with `unsafe`, `vulkan/acceleration/blas_terrain_patch.rs`, #7221 ff339f658: +12 tokens / +9 blocks / +3 `unsafe fn` / no new impl, 1023 / 718 / 120 / 47 at 91e91aeac; the 142 commits before that, since 2d857fff2, added exactly one pass with `unsafe`, `vulkan/terrain_patch.rs`, #7152 84f04205f: +9 tokens / +7 blocks / +1 `unsafe fn` / +1 `NoUninit` impl, 1014 / 711 / 119 / 46 at that baseline on 2026-11-20, unchanged from 2026-11-19 at a7d4b49bb; earlier 935 / 686 / 117 / 45 at 8ff82d514 on 2026-11-14; 933 / 684 / 117 / 45 at 88c239b35 on 2026-11-09; 936 / 688 / 116 / 45 at 66c85af80 on 2026-11-06; 900 / 669 / 102 / 44 at 8985a2e99 on 2026-10-31; 948 / 717 / 102 / 44 at eae8fd740 on 2026-10-27; 943 tokens / 716 blocks / 100 `unsafe fn` / 38 impls at 1be33af66 on 2026-10-21; 922 / 704 at f4ae42a6f on 2026-10-15; #5593 (c6d36b4e7) removed eleven; #5273 removed five earlier):
+only 6 real blocks). Re-measured 2026-12-07 at dbb7d35cf: since 73e54c199 the renderer gained 15 blocks and four `unsafe fn`
+and no impl, all but one block from the radiance cache (65abea8bd, dbb7d35cf: 12 blocks plus `dispatch` /
+`write_header` / `record_telemetry_readback` / `destroy` in `vulkan/radiance_cache.rs`, 2 blocks in `context/draw.rs`; the
+other is the AS size query `static_blas_size` in `acceleration/blas_static.rs`); no other crate's count moved. All the
+radiance-cache blocks carry `// SAFETY:` comments since dbb7d35cf. Earlier per-sync
+deltas are in this file's git history:
 
-- `crates/renderer/src`: **1042** word tokens — 728 `unsafe {`
-  blocks, 124 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~228: prose and source-scan
-  strings; the newest are `create_blas_storage` and `dispatch_local_fire` above, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 48 `unsafe impl` (every one a `NoUninit`, the
+- `crates/renderer/src`: **1061** word tokens — 742 `unsafe {`
+  blocks, 128 declared `unsafe fn` (`grep -E '^\s*(pub(\([a-z]+\))?\s+)?unsafe fn'`; the loose `grep 'unsafe fn'` reads ~231: prose and source-scan
+  strings; the newest are the four radiance-cache fns above, then `create_blas_storage` and `dispatch_local_fire`, and before them `texture::submit_initial_layouts`, #6146, and the local-grid / linear-capture record fns, and `TerrainPatchPass::record`, and `record_terrain_patch_blas` / `destroy_terrain_patch_blas` / the private `record_patch_blas_frame` in `blas_terrain_patch.rs`), 48 `unsafe impl` (every one a `NoUninit`, the
   `buffer.rs` primitive macro and `[T; N]` blanket included; newest: `GpuSkyAperturePlane` in `scene_buffer/gpu_types.rs`, `TerrainPatchPush` in `terrain_patch.rs`, `FarSunProjection` in `composite.rs`; earlier: `NoUninit for ScatterPush` / `BladePush` / `BenchPush`, #6033 02b828fff, then #6270
   dedf6c0d6 added `Push` (shadow filter), `AtrousPush`, `WaterPush`, `PresentationPushConstants` and both skin push structs
   and routed those casts plus the geometry / morph-weight / bind-inverse bulk views through `byte_view`, dropping their
-  hand-rolled `from_raw_parts` blocks), ~854 `SAFETY` mentions. Growth since 10-15 is new
+  hand-rolled `from_raw_parts` blocks), ~868 `SAFETY` mentions. Growth since 10-15 is new
   passes — `vulkan/shadow_filter.rs` (10 blocks + `unsafe fn destroy`) and the SKYAL cloud-shadow bake
   `vulkan/sky_cube/cloud_shadow.rs` (7 now, + `unsafe fn record` / `destroy`, c231f5b5f); since 10-31 the world-space combustion local
   grid `vulkan/volumetrics/local_grid.rs` (12 blocks now, #6533 / d3e3acc7b) and the M-LIGHT scene-linear capture
@@ -55,7 +60,7 @@ only 6 real blocks). Re-measured 2026-12-05 at 73e54c199: since 560a2df83 the re
   `cell_loader/unload.rs` 1, the NVML GPU-name probe's
   `get_physical_device_properties` in `app_events.rs` (both commented since b7bc84722/#5120, which also replaced the
   `CStr::from_ptr` block with `device_name_as_c_str`), and two `std::env::set_var` calls in `boot/cli.rs` / `boot/mod.rs` (`unsafe` since edition 2024; each
-  commented as main-thread, pre-thread argv handling — any `set_var` / `remove_var` reachable after a thread starts is the finding), `tools/byro-launcher/src/preflight.rs` 2 blocks (one is `describe`'s whole-body wrapper) + 1 `unsafe fn` (Vulkan loader probe; its two name reads
+  commented as main-thread, before the process starts a thread: `init_logging` first thing in `boot::run`, then the `--boot` expansion, both ahead of the worker pool's threads — any `set_var` / `remove_var` reachable after a thread starts is the finding), `tools/byro-launcher/src/preflight.rs` 2 blocks (one is `describe`'s whole-body wrapper) + 1 `unsafe fn` (Vulkan loader probe; its two name reads
   are bounded `*_as_c_str()` since #5717),
   `crates/plugin` test-only env-var edits, `crates/cxx-bridge` one `unsafe extern "C++"`,
   **`crates/xwma` 19 blocks** (new, 04c6eef82, #7413: 14 FFI call sites in `src/codec.rs` plus `unsafe impl Send for Codec`, 1 in `src/lib.rs`'s
@@ -231,9 +236,10 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   — SVGF, TAA, SSAO, caustic, bloom, composite, cluster cull (`compute.rs`), exposure meter, shadow filter, skin compute, water,
   volumetrics (+ `local_grid.rs`), ground-cover frame / models and the four sky-cube passes — destroy their pipeline / layout / pool /
   set-layout handles through `descriptors::destroy_pass_objects` / `destroy_pass_object_sets` (one order, one null-guard policy,
-  SAFETY text once; `migrated_passes_destroy_through_the_shared_helper` lists them). The files that still call
+  SAFETY text once; `migrated_passes_destroy_through_the_shared_helper` lists them). `radiance_cache.rs` (65abea8bd) uses the helper but is not in
+  `MIGRATED`. The files that still call
   `destroy_descriptor_set_layout` directly (`presentation.rs`, `groundcover_bench.rs`, `scene_buffer/`, `texture_registry/mod.rs`) hand-write
-  it, and so does the newest pass, `terrain_patch.rs` (#7152, 84f04205f: `TerrainPatchPass::destroy` null-guards pool / pipeline / layout / set layout inline, and is not in `MIGRATED`), so a new pass should adopt the helper rather than add a third guard policy. Both its `destroy` (before the `Arc::try_unwrap`) and the patch BLAS set's `destroy_terrain_patch_blas` (inside `AccelerationManager::destroy`) own raw handles no `Drop` frees; #7364 (2a0dda10d) pins both calls ahead of the allocator take with `the_terrain_patch_pass_and_blas_set_are_destroyed_before_the_allocator_goes`.
+  it, and so does `terrain_patch.rs` (#7152, 84f04205f: `TerrainPatchPass::destroy` null-guards pool / pipeline / layout / set layout inline, and is not in `MIGRATED`), so a new pass should adopt the helper rather than add a third guard policy. Both its `destroy` (before the `Arc::try_unwrap`) and the patch BLAS set's `destroy_terrain_patch_blas` (inside `AccelerationManager::destroy`) own raw handles no `Drop` frees; #7364 (2a0dda10d) pins both calls ahead of the allocator take with `the_terrain_patch_pass_and_blas_set_are_destroyed_before_the_allocator_goes`.
 - **egui**: texture free is deferred one frame (`pending_free`) on `draw_frame`'s fence wait — freeing on the
   arriving frame is UAF. Partial deltas are promoted to full uploads from a CPU mirror (#4986), so replacing an
   existing id retires an image too; both retirements rest on the all-slots fence wait (#4988, a rider in
@@ -241,7 +247,8 @@ First step: `cargo test -p byroredux rapier_release && grep -rn 'DeferredDestroy
   pass, `VulkanContext::drop`) is discarded through `drop_without_applying_deltas` — egui 0.36 debug-asserts on a dropped
   undrained `TexturesDelta` (500fcb8ca). `EguiPass` teardown ordering is `/audit-concurrency` Dim 6.
 - **GPU allocation inventory** (BLAS/TLAS + scratch, terrain-patch per-FIF host readbacks and the per-mesh patch BLAS + shared scratch, G-buffer, SVGF/TAA history, caustic accumulators, skin
-  slots, MaterialBuffer, volumetric/bloom pyramids, ground-cover and sky-bake buffers): each tracked and freed;
+  slots, MaterialBuffer, volumetric/bloom pyramids, ground-cover and sky-bake buffers, the radiance cache's fixed SSBO
+  and its 8-byte readback): each tracked and freed;
   budgets are `docs/engine/memory-budget.md` — do not re-derive.
 - **CPU unbounded growth**: `Vec` / `HashMap` keyed by cell or path that never shrinks. Per-id tables are guarded:
   mesh and static-BLAS slots are boxed and sparse-storage index pages are freed at the load boundary (a3dd81d12), and a
@@ -259,7 +266,8 @@ First step: `grep -rn undocumented_unsafe_blocks crates` (expect the one `deny` 
   `cargo build` / `cargo test`. Since #5121 (530c9e7aa) the workspace step runs `--keep-going` and a dedicated step
   (`cargo clippy -p byroredux-renderer --no-deps -- -D clippy::undocumented_unsafe_blocks`) re-lints the renderer on
   its own closure, so an upstream crate's new-toolchain clippy failure can no longer disarm the gate — confirm both survive. Confirm the `deny` is
-  present and unescaped. The lint sees `unsafe {}` blocks only: the 48 renderer `unsafe impl`s need a justification found by reading; `unsafe fn` bodies are covered
+  present and unescaped. The gate was red at f4dbde87b on the
+  radiance-cache blocks and clean again at dbb7d35cf. The lint sees `unsafe {}` blocks only: the 48 renderer `unsafe impl`s need a justification found by reading; `unsafe fn` bodies are covered
   since edition 2024 (*unsafe_op_in_unsafe_fn* forces an inner `unsafe {}`), but the fn's own `# Safety` contract is still by reading. Crates outside the renderer have no such lint — sweep comment-less blocks
   there by hand (re-checked 2026-11-22: every block in `fsr3-sys`, `nif`, `core`, `pex`, `byro-launcher`, `byroredux` and `bink2` carries a `SAFETY:` comment, `bink2` since 1de2673b7; `xwma`'s 19 checked 2026-11-28); a
   comment-less block is MEDIUM.
@@ -272,7 +280,7 @@ First step: `grep -rn undocumented_unsafe_blocks crates` (expect the one `deny` 
 
 ### 5. Vulkan Spec Compliance (HIGH — flag what `cargo test` can't see)
 Paths: `crates/renderer/src/vulkan/`
-First step: CI job `vulkan-validation` (lavapipe, `.github/workflows/ci.yml`) fails on any `[Vulkan]` line; locally `BYRO_VALIDATION=1`. Since #4987 (6d5d8fa5f) the lane globs the lavapipe manifest, goes red on "Vulkan init failed", and requires the `Selected GPU:` line (`vulkan_validation_job_resolves_lavapipe_and_fails_on_init_failure`, `vulkan_validation_job_requires_a_selected_device`), and since #5261 (59115f54c) requires an `rt-integrity: … rt_flag=1 … tlas_build=1` line, so a silent RT-off is red (`vulkan_validation_job_requires_live_rt`, #5416). Only `byroredux_renderer::vulkan::device` rides at info (#5263, a88100975), so the messenger stays at the error floor and every `[Vulkan]` line it prints is an ERROR. It boots only the 5-frame default scene — never cite a green run as coverage of a game-data path
+First step: CI job `vulkan-validation` (lavapipe, `.github/workflows/ci.yml`) fails on any `[Vulkan]` line; locally `BYRO_VALIDATION=1`. Since #4987 (6d5d8fa5f) the lane globs the lavapipe manifest, goes red on "Vulkan init failed", and requires the `Selected GPU:` line (`vulkan_validation_job_resolves_lavapipe_and_fails_on_init_failure`, `vulkan_validation_job_requires_a_selected_device`), and since #5261 (59115f54c) requires an `rt-integrity: … rt_flag=1 … tlas_build=1` line, so a silent RT-off is red (`vulkan_validation_job_requires_live_rt`, #5416). Only `byroredux_renderer::vulkan::device` rides at info (#5263, a88100975), so the messenger stays at the error floor and every `[Vulkan]` line it prints is an ERROR. It boots only the 5-frame default scene — never cite a green run as coverage of a game-data path. The radiance-cache errors that turned it red at f4dbde87b were fixed in dbb7d35cf
 
 Render-pass / barrier / pipeline-state claims invisible to `cargo test` are "needs validation-layer or RenderDoc
 verification" (`/audit-concurrency` guardrail); report emitted validation errors verbatim.
@@ -291,6 +299,16 @@ verification" (`/audit-concurrency` guardrail); report emitted validation errors
   (`acceleration/tests/blas_static_tests.rs`) pins the layout and the five call sites.
 - **Depth-capture format (#3570)**: `depth_capture_record_copy` / `depth_capture_finish_readback` (`context/depth_capture.rs`)
   consult the live depth format; D16 devices refuse rather than misdecode as f32.
+- **Radiance-cache scaffold (65abea8bd, `vulkan/radiance_cache.rs`, `shaders/radiance_cache_{update,resolve}.comp`)** runs
+  every frame. Fixed in dbb7d35cf, guard against regression: the buffer is zero-filled and given its header at creation
+  (`initialize_buffer`) and `write_header` is recorded before the update dispatch, because every shader masks its slot
+  with `cacheEntryCount` and `robust_buffer_access` is off (`the_header_is_written_before_anything_reads_it`); the size
+  covers the 32 B std430 offset of `entries[]` (`the_buffer_covers_the_header_and_every_entry`); `TRANSFER_SRC` usage
+  for the telemetry copy; the triangle set-2 layout is FRAGMENT-visible; both `validate_set_layout` errors go through
+  `try_or_cleanup!`. Both tests are source / arithmetic checks: GPU-assisted validation of the shaders' indexing has not
+  run to completion (it segfaulted on lavapipe and did not finish on a 4070 Ti, cause unknown). Still true:
+  `CACHE_ENTRY_STRIDE` reserves 64 B where the SPIR-V `ArrayStride` is 48 (over-allocation, commented at the constant).
+  Its barriers are `/audit-concurrency` Dim 2.
 - `VK_KHR_ray_query` is enabled and feature-gated before any ray-query use.
 - **Compute layout hygiene**: images used as storage-write + sampled-read stay in `GENERAL`; `initialize_layouts`
   transitions every mip / FIF slot once; caustic / volumetric-inject CLEAR-before-COMPUTE (a missing clear is
@@ -377,10 +395,10 @@ Paths: `crates/mod-runtime/src/`, `crates/sdk/src/{identity,service}.rs`, `byror
 First step: `cargo tree -p byroredux-mod-runtime | grep -i wasi` (must print nothing) and `grep -c 'require_' crates/mod-runtime/src/runtime/capabilities.rs`
 
 `crates/mod-runtime` (wasmtime component-model host, no `unsafe`) is wired into the engine: `byroredux/src/extensions/`
-(~11.5k LOC with tests, `unsafe`-free) is reached from `main.rs` (`load_requested_extensions`, `queue_session_event`) and
+(~11.7k LOC with tests, `unsafe`-free) is reached from `main.rs` (`load_requested_extensions`, `queue_session_event`) and
 `app_events.rs` (`shutdown_extension_host`, `extension_ui_menu_sync`). Audit it as a live path.
 
-- **Absence, not promise**: the crate doc says no WASI is linked; `wasmtime` (declared `49.0.2` since 15a6b1d2d, locked 49.0.4 by 9bc11da11) is declared with
+- **Absence, not promise**: the crate doc says no WASI is linked; `wasmtime` (declared and locked `51.0.1`, 2c67d2e88) is declared with
   `default-features = false, features = [anyhow, component-model, cranelift, runtime, std]`. A `wasi` feature pulled
   in transitively turns the claim false (the `wasi` / `wasip2` entries in `Cargo.lock` are *mio* / *getrandom*
   wasm-target deps — the First-step `cargo tree -p` is the check, not a lockfile grep).
@@ -409,7 +427,10 @@ First step: `cargo tree -p byroredux-mod-runtime | grep -i wasi` (must print not
 - **Deferred queues**: the custom-event and world-write limits are counted per package, and a batch that would overflow
   its own queue is dropped whole while the component stays active (an invalid batch still quarantines; #7633, c09ab0695,
   `one_packages_full_queues_leave_another_package_room`). A setting write needs both the register and the write-own
-  grants (#7635, 2873dbf84). A host-wide cap, where one package's traffic quarantines another, is the regression.
+  grants (#7635, 2873dbf84). One cap is host-wide by design: a save holds at most `MAX_PERSISTED_EXTENSION_ROWS` live
+  plus retained rows over all packages, so a batch that adds a row past it is dropped whole, not quarantined
+  (`check_saved_row_room`, #7745 dc2d2e757; retained rows also count against the principal's budget). A host-wide cap
+  where one package's traffic quarantines another is the regression.
 - **Lifecycle**: a fault in one `LifecyclePhase` cannot leave the instance usable; `shutdown` is idempotent; a
   trapping guest is quarantined, not retried in a loop.
 - **Untrusted bytes at compile time**: `SandboxRuntime::compile` takes arbitrary bytes bounded by
@@ -419,7 +440,7 @@ First step: `cargo tree -p byroredux-mod-runtime | grep -i wasi` (must print not
 ## Procedure
 
 1. Census (`Scale of the surface`); note new unsafe files since the last report. The `cargo test -p byroredux …`
-   first steps (Dims 3, 7) need rustc ≥ 1.96 (wasmtime 49's MSRV; the repo pins 1.100.0, 3c9949ec9) through the rustup cargo — `docs/contributing.md`
+   first steps (Dims 3, 7) need rustc ≥ 1.97 (wasmtime 51's MSRV, 2c67d2e88; the repo pins 1.100.0, 3c9949ec9) through the rustup cargo — `docs/contributing.md`
    § Toolchain note.
 2. Dims 1–2 first (live FFI, UB); then leaks/drop order (3), unsafe sweep (4), Vulkan spec (5), GPU layout (6), GPU-fed
    data (7), mod-runtime (8).

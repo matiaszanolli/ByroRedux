@@ -29,7 +29,7 @@ Dim 2's lock rules cover both.
 
 ## Scope
 
-`crates/scripting/src/` (~147k LOC incl. tests; re-measure with `find crates/scripting/src -name '*.rs' | xargs wc -l`): `translate/` (`mod`, `source`, `archetype`, `compose`, `effects`, `tables`,
+`crates/scripting/src/` (~148k LOC incl. tests; re-measure with `find crates/scripting/src -name '*.rs' | xargs wc -l`): `translate/` (`mod`, `source`, `archetype`, `compose`, `effects`, `tables`,
 `recognizers/{quest_stage_gate,rumble,two_state_activator}`); `fragment.rs` + `fragment/{effects,populate,
 state,systems}.rs` with the per-family appliers in `fragment/effects/{resolve,deferred,inventory,placement,scene,lock,
 player_control,vehicle_cinematic,ai_combat,quest_scoped,evaluate,guards,quest_vars,actor_values,actor_lists,
@@ -51,13 +51,13 @@ in its module doc; each is a `FORMAT_MAJOR` question for `/audit-save`): `quest_
 `bleedout.rs`, `messages.rs`, `keywords.rs`, `relationships.rs`, `faction_changes.rs`, `alias_overrides.rs`,
 `alias_collections.rs`, `created_references.rs` (the Created Object ledger **and** the XCT actor-travel ledger the engine's `cell_loader/relocated.rs` drives: `ActorRelocations`/`Journey` saved; `PendingRelocations`, `PendingActorMoves`/`ActorMoveRequest` + `queue_actor_move`, `is_logical_stub` unsaved — Dim 4), `perk_entry_points{,/{activate,bodies,catalog,gates}}.rs` (the hook catalog + gate + body split of #6654; `activate.rs` is PERK-HOOK-007/012's Activate choices, the engine side `byroredux/src/perk_activate.rs`), `destruction.rs` and the sibling
 `activate_parents`/`crime_*`/`jail`/`guards`/`followers`/`map_markers`/`menus`/`ownership`/`scanning`/`skills`/`oblivion_skill_use`/`speechcraft`/
-`*_requests`/`tempering`/`words_of_power` files (subsystems migrated by #5802 export their own `install(world)` + `register_saved(registry)`; `oblivion_skill_use.rs` is Oblivion's skill-use leveling entry point — `bank_skill_use` / `raise_skill_ranks` (ObScript `AdvancePCSkill`/`ModPCSkill`, `obscript_more/state.rs`; `Amount` is ranks and both commands clear the skill's banked experience to 0.0 even when no rank rises — there is no *keep_surplus* carry, #7310 `bc67d1c2f`, `the_script_calls_raise_ranks`), `PendingSkillUse` drained by the host's `skill_use_system` (`byroredux/src/combat.rs`), emitters in `byroredux/src/skill_use_emit.rs`, sleep-completed level-up (`SleepCompleted` carries a `SleepSource`, `Scripted` or `Bed`: a bed's menu confirms its own attribute picks through `apply_level_menu_picks`, `250a5ba67`; `FED_SKILLS` is 16 of 21 — Block, Marksman and the six schools joined, #7053-#7055; the "at 100" banking gate reads the skill's current value, Fortify included, #7210 `723c5281c`; the level-up reads `iLevelUpSkillCount`, the `iLevelUpXXMult` bands and `fStatsHealthLevelMult` through the `CharacterRuleset` leveling model, #7196 `4e91d26c6`; `install_skill_use_classes` keys on a decoded `CLAS` specialization, not the game, #7212 `188bb4535`; the player's `NPC_` is `byroredux_plugin::esm::records::actor::player_npc_form_id`, and `relationships::PLAYER_BASE` aliases the plugin constant, #7211 `3fd30c4f1`); the rules are `/audit-character`'s (each cites a CS/UESP page or is declared an engine choice — no decoded-executable source, #7331 `c196ea037`; a load order's `GMST`s overlay the five cost settings through `LevelingModel::with_gmst`; `Game.AdvanceSkill`'s `fSkillUseCurve` is the load order's too — `skills.rs::SkillScaling::use_curve`, LMC-SET-002 `c4425799a`), this skill keeps the ObScript door and the install/save seam (#7049-#7052; `docs/engine/skill-use.md`);
+`*_requests`/`tempering`/`modded_item`/`words_of_power` files (`tempering.rs` / `modded_item.rs` are unsaved per-evaluation contexts the crafting transaction lends the condition evaluator; subsystems migrated by #5802 export their own `install(world)` + `register_saved(registry)`; `oblivion_skill_use.rs` is Oblivion's skill-use leveling entry point — `bank_skill_use` / `raise_skill_ranks` (ObScript `AdvancePCSkill`/`ModPCSkill`, `obscript_more/state.rs`; `Amount` is ranks and both commands clear the skill's banked experience to 0.0 even when no rank rises — there is no *keep_surplus* carry, #7310 `bc67d1c2f`, `the_script_calls_raise_ranks`), `PendingSkillUse` drained by the host's `skill_use_system` (`byroredux/src/combat.rs`), emitters in `byroredux/src/skill_use_emit.rs`, sleep-completed level-up (`SleepCompleted` carries a `SleepSource`, `Scripted` or `Bed`: a bed's menu confirms its own attribute picks through `apply_level_menu_picks`, `250a5ba67`; `FED_SKILLS` is 16 of 21 — Block, Marksman and the six schools joined, #7053-#7055; the "at 100" banking gate reads the skill's current value, Fortify included, #7210 `723c5281c`; the level-up reads `iLevelUpSkillCount`, the `iLevelUpXXMult` bands and `fStatsHealthLevelMult` through the `CharacterRuleset` leveling model, #7196 `4e91d26c6`; `install_skill_use_classes` keys on a decoded `CLAS` specialization, not the game, #7212 `188bb4535`; the player's `NPC_` is `byroredux_plugin::esm::records::actor::player_npc_form_id`, and `relationships::PLAYER_BASE` aliases the plugin constant, #7211 `3fd30c4f1`); the rules are `/audit-character`'s (each cites a CS/UESP page or is declared an engine choice — no decoded-executable source, #7331 `c196ea037`; a load order's `GMST`s overlay the five cost settings through `LevelingModel::with_gmst`; `Game.AdvanceSkill`'s `fSkillUseCurve` is the load order's too — `skills.rs::SkillScaling::use_curve`, LMC-SET-002 `c4425799a`), this skill keeps the ObScript door and the install/save seam (#7049-#7052; `docs/engine/skill-use.md`);
 `build_save_registry` calls each at its old row position — the schema fingerprint is order-sensitive); the M47.3 ObScript family
-`obscript{,_runtime,_vm,_quests,_results,_objects,_cmd,_actions,_actor_values,_anim,_speech,_state,_ledger,_more}.rs`
-+ `obscript_effects/` (`mod.rs` the effect table + shared helpers; `getters`/`inventory`/`combat`/`actor_state`/`world_state`/`presentation`, #6355 `aa29774ec`) + `obscript_more/` with its sibling runtimes `magic_effects.rs`
+`obscript{,_runtime,_vm,_quests,_results,_objects,_cmd,_actions,_actor_values,_anim,_speech,_state,_ledger,_more,_schematics}.rs`
++ `obscript_schematics/` (`takeover.rs`; `fixture.rs` is test-support) + `obscript_effects/` (`mod.rs` the effect table + shared helpers; `getters`/`inventory`/`combat`/`actor_state`/`world_state`/`presentation`, #6355 `aa29774ec`) + `obscript_more/` with its sibling runtimes `magic_effects.rs`
 (caster runtime), `magic_shaders.rs`, `script_packages.rs`, `challenges.rs` (Dim 6); `registration.rs` (the crate's
 `register`, #5806 — per-subsystem `install(world)` calls since #6706 `70e58334f`, plus three direct MCM `init_resource` calls; pinned by
-`register_installs_the_same_resource_set`, 161 resources); `papyrus_provider/`,
+`register_installs_the_same_resource_set`, 162 resources); `papyrus_provider/`,
 `compatibility.rs`; `papyrus_demo/` (reference scripts/test fixtures; `ScriptRegistry` is the pre-Skyrim
 `SCRI`→`SCPT` extension point — boot no longer seeds it). Engine side: `byroredux/src/cell_loader/references/
 {attach,synth_child}.rs`, `cell_loader/{spawn,exterior,unload,created,graph_nodes,enabled,relocated}.rs` + `cell_loader/exterior/{persistent,apply_job}.rs` (#6271 split of the exterior hub; `created.rs` places/spawns
@@ -82,7 +82,7 @@ since shipped; still real gaps — world-query search across unloaded data, cond
 injected packages/spells/keywords/names/voice-type/combat overlays — don't re-file as discoveries), crate docstrings
 (`translate/mod.rs`, `fragment.rs`, `fragment/vm/`, `fragment/budget.rs`, `cleanup.rs` marker house rules).
 
-**Known-open — cite, don't re-file** (re-verified 2026-12-05 with `gh issue view`; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
+**Known-open — cite, don't re-file** (re-verified 2026-12-07 with `gh issue view`; #7403 closed 2026-11-29 with the hand-equipment PRD's SHIPPED move —
 its native, `Actor.HasMagicEffectWithKeyword`, is `54d314395`, `has_magic_effect_with_keyword_reads_only_applied_effects`; #6657 — M24.2 Phase 3, condition subjects and the FO3/FNV/Skyrim hooks — is open too, and still collects `Refs #6657` getter commits): #5764 (interpreter deferral ~0.8 µs a delivery; a value-called function or an
 array/struct-holding frame cannot suspend — the budget-split residual; its idle-walk half shipped as `11685934d`,
 Dim 2),
@@ -174,7 +174,7 @@ a reference script; `sm_tree_dump` prints a Story Manager event's tree in evalua
 names <ESM> all` measures ObScript call-site coverage, `census`/`avcodes` re-derive block and actor-value ids),
 `cargo test -p byroredux-scripting --release --lib -- --ignored --nocapture vm_cost` (interpreter cost bench,
 `fragment/vm/tests.rs`), `docs/smoke-tests/m47-triggers.sh` (spawn+attach gate on
-Skyrim data via `--scripts-bsa`), `docs/smoke-tests/m47-3-obscript.sh` (ObScript object blocks live on FNV), `tests/{pex_recognize_e2e,location_aliases_real_data,perk_entry_points_real_data}.rs`
+Skyrim data via `--scripts-bsa`), `docs/smoke-tests/m47-3-obscript.sh` (ObScript object blocks live on FNV), `tests/{pex_recognize_e2e,location_aliases_real_data,perk_entry_points_real_data,schematics_real_data}.rs`
 (`#[ignore]`d, need game data).
 
 ## Parameters / Extra Fields / Severity
@@ -282,7 +282,7 @@ they cannot see:
   `None` object property resolves to absent, never form 0 (`ScriptInstance::object_form_id`, #5971 `34cc809ae`). `Disable`/`Enable` classify the receiver through the same
   alias-aware `receiver_object` as their siblings (an alias-bound marker must not decline alone).
 - **Placeholders are coverage with a hole**: `Effect::is_placeholder` (`ShowAppearanceMenu`, `RequestSave`,
-  `SetHudCartMode`, `AddAchievement` — state nothing reads; `ShowRaceMenu` left the set when it opened the
+  `SetHudCartMode`, `AddAchievement` — state no game system reads (`AddAchievement`'s only reader is the `achievement.has` console, `b1b15c12c`); `ShowRaceMenu` left the set when it opened the
   character-creation page, `bcfe6b5dd`; FO4's `ShowRaceMenu(akMenuTarget, …)` lowers only for an omitted, `None` or player target and declines another actor, #7288 `3dada3f58`) must be reported separately by coverage harnesses
   (#4328/#4372), nested ones included (`Effect::contains_placeholder` / `visit_nested` walk `Conditional` arms and
   `QuestScope` bodies, #5975 `fd70bf557`); any *new* effect whose runtime arm only records a value needs listing
@@ -343,7 +343,9 @@ apply_effect_itself, the_nested_lock_residual_list_names_every_type_apply_effect
   *everything* under the paired guards, VM natives and the `FragmentExecutionQueue` write included, relies on
   exclusive scheduling — and the scan follows the helper bodies, `nested_helper_bodies`: `apply_effects`, `defer`,
   inventory transfers, evaluators, resolvers, equipment emitters, plus the `has`/`query_2_mut_mut`/`resource_2_mut`
-  forms). Reverse-order acquirers (`Inventory`/`Transform`/
+  forms. The helper list is by name: since `36039afb4` `remove_items` is a wrapper and the locks sit in
+  `remove_items_unannounced`, which the list does not name, nor `note_acquisitions` under `emit_item_transfers` — read
+  both by hand). Reverse-order acquirers (`Inventory`/`Transform`/
   `Globals` first, quest resources second) on any path are the finding. The stage/objective *pair* itself is taken
   TypeId-sorted everywhere — `resource_2_mut` for writes, `World::try_resource_2` for the guard-free getter
   (`evaluate_guard_guard_free`, #6101 `824c620a5`; TypeIds move with the feature set, so a code-order pair reddens the
@@ -539,6 +541,7 @@ Also `cleanup_removes_all_event_types`;
 (the last since #7481 `0b08b706b`: a spoken fragment equips during Late, so dialogue registers in `late/script_hosts.rs`
 ahead of every `EquipmentEventBatch` reader; `obscript_item_system` follows it there, ahead of the other readers,
 because it appends to the batches while it runs — #7732 `4bd5c124d`, `item_script_equipment_events_reach_every_reader`;
+it also hears what its own blocks add, in at most `ITEM_EVENT_ROUNDS` = 4 rounds, `item_blocks_that_keep_raising_events_stop`;
 the extension adapter's `run_after` edge is #7653 `3690bdb73`).
 - **Marker lifetime — two sanctioned patterns** (module doc of `cleanup.rs` is authoritative): **A** = listed in
   `event_cleanup_system` for markers with no single owner (last system in `Stage::Late`); **B** = drained
@@ -577,7 +580,7 @@ calling `take_requests` is the recurrence).
   reads `is_running` alone — a stopped/completed/failed quest is not running, #5636 `aac92c6ca`; the plugin-side
   `param1_is_form_id` load-order remap mirrors the catalog by index, with rows for 56/71/74 and an exhaustive
   mirror test, #5637 `722c06a76`; M47.2 grew `CATALOG` to 48, #5778 `71e488a26` to 52, #5750/#6251/the crime
-getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +9 to 97, #6545 `d3db6fd58` +4 to 101 and #6657's `IsWeaponSkillType` (109, FO3/FNV) to 102 and `GetPermanentActorValue` (495, FO3/FNV, #6654 `3ae93950b`) to 103 and `GetSleeping`/`GetUnconscious`/`GetIsCreatureType` (PERK-HOOK-007, `b73899734`) to 106 and Skyrim-only `IsTorchOut` (102, `d3460fa73`) to 107, and `GetOffersServicesNow` (255, true when the `ActivePackages` row's `PackageRegistry` record has package flag bit 0, `955e9676e`, `get_offers_services_now_reads_the_active_package`) to 108 and FO3/FNV's VATS camera-path family — `GetVATSValue` 408 (`84b551a75`), the area checks 518-521 (`359e65b1c`) and the visibility checks 525-528 (`d46924740`), all read from `vats_context.rs`'s `VatsActionContext` and answering 0 outside playback; 518-528 resolve to `Unknown` in other games through `from_index_in` — to 117 (the array length is the live count; #6251 `f57c75616` added 35 `GetDisabled`, 47 `GetItemCount`
+getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +9 to 97, #6545 `d3db6fd58` +4 to 101 and #6657's `IsWeaponSkillType` (109, FO3/FNV) to 102 and `GetPermanentActorValue` (495, FO3/FNV, #6654 `3ae93950b`) to 103 and `GetSleeping`/`GetUnconscious`/`GetIsCreatureType` (PERK-HOOK-007, `b73899734`) to 106 and Skyrim-only `IsTorchOut` (102, `d3460fa73`) to 107, and `GetOffersServicesNow` (255, true when the `ActivePackages` row's `PackageRegistry` record has package flag bit 0, `955e9676e`, `get_offers_services_now_reads_the_active_package`) to 108 and FO3/FNV's VATS camera-path family — `GetVATSValue` 408 (`84b551a75`), the area checks 518-521 (`359e65b1c`) and the visibility checks 525-528 (`d46924740`), all read from `vats_context.rs`'s `VatsActionContext` and answering 0 outside playback; 518-528 resolve to `Unknown` in other games through `from_index_in` — to 117, then `HasSpell` (264, `SpellList`; Skyrim and later) with Skyrim's 543 second index for `GetQuestCompleted` (`2005a26d9`) and `ModdedItemHasKeyword` (749, the `ModdedItem` keywords, `ee21ba7d2`) to 119 (the array length is the live count; #6251 `f57c75616` added 35 `GetDisabled`, 47 `GetItemCount`
 (a form list sums its members), 64 `GetIsCreature`, 84 `GetDeadCount`, 131 `GetPCIsSex`, 289 `IsInCombat`, FNV's
 420/421 `GetObjectiveCompleted`/`Displayed`, 431 `GetHealthPercentage`, 546 `GetQuestCompleted`; #5750 `20d01cd6c`
 426/427 `GetIsVoiceType` and 700 `IsCommandedActor`; the crime commits the `GetCrimeGold`/`GetCrime`/`IsGuard`/
@@ -602,8 +605,11 @@ getters to 77, #6460 `102e4f5cd` + the tempering read to 88, #6558 `612f876f9` +
   consumable branches through `evaluate_modeled`, #5993 `9b6dcf872`; bound stage fragments, #7714, Dim 2;
   every such check goes through the one game-aware `condition::is_modeled` — fn 79 `GetQuestVariable` reads
   `ObScriptQuestLocals` on Oblivion/FO3/FNV and stays unmodeled on FO4/Starfield where 79 is another function,
-  `f67d82b3c`; catalogued indices another game reuses or cannot answer — 102 (Skyrim alone models hands), 109, 125, 131, 403, 426/427, 431, 438 (FO4/FO76/Starfield `HasKey`), 449, 459, 408, 495, 533, 550, 555, 630, 659 (FO4 `HasVMScript`, #6570 `57a49a4d4`) — are unmodeled there (`FOREIGN_INDICES`, per-game rows), #5990 `9f418b4fa`; the VM-bridged getters (`vm_getter_command`: the ten of #6460 plus #6558's nine, #6545's four and the three activate-perk getters, 26 in all) are modeled only where `obscript_cmd::getter_answers_conditions` finds the VM's row — FO3/FNV, and Oblivion for the four `OBLIVION_CONDITION_GETTERS` (5/18/32/50, #6554 `6dec5c4a9`); an untranslatable `GetActorValue` index is unmodeled), and
-  a new intrusive consumer that trusts the fail-open pass is the finding; `RunOn`
+  `f67d82b3c`; catalogued indices another game reuses or cannot answer — 102 (Skyrim alone models hands), 109, 125, 131, 264 (`GetBarterGold` on Oblivion/FO3/FNV), 403, 426/427, 431, 438 (FO4/FO76/Starfield `HasKey`), 449, 459, 408, 495, 533, 550, 555, 630, 659 (FO4 `HasVMScript`, #6570 `57a49a4d4`) — are unmodeled there (`FOREIGN_INDICES`, per-game rows), #5990 `9f418b4fa`; the VM-bridged getters (`vm_getter_command`: the ten of #6460 plus #6558's nine, #6545's four and the three activate-perk getters, 26 in all) are modeled only where `obscript_cmd::getter_answers_conditions` finds the VM's row — FO3/FNV, and Oblivion for the four `OBLIVION_CONDITION_GETTERS` (5/18/32/50, #6554 `6dec5c4a9`); an untranslatable `GetActorValue` index is unmodeled), and
+  a new intrusive consumer that trusts the fail-open pass is the finding; crafting recipes use the three-way
+  `condition::judge` (`Met` only when every OR block has a readable true member, `Refuted` hides the recipe,
+  `Undecided` lists it blocked naming the term, `2005a26d9`), and `evaluate_unless_refuted` is its fail-open half
+  (ambient packages, `/audit-ai`); `RunOn`
   resolution declines (condition fails) on an unresolvable target rather than defaulting to the subject; a
   wrong sentinel flips a condition. `crates/plugin/src/consumables.rs` borrows fn-586 semantics by profile
   (`/audit-character` Dim 1).
@@ -1026,7 +1032,7 @@ The M47.2 MQ101 cart sequence is the first scripted sequence that drives *animat
 **Output**: `/tmp/audit/scripting/dim_5.md`
 
 ### Dimension 6: Legacy ObScript Execution (Oblivion/FO3/FNV; M47.3 quest + object scripts)
-Paths: `crates/scripting/src/obscript{,_runtime,_vm,_quests,_objects,_cmd,_actions,_actor_values,_anim,_speech,_state,_ledger,_more}.rs`, `crates/scripting/src/obscript_more/`, `crates/scripting/src/obscript_effects/`, `crates/scripting/src/{magic_effects,magic_shaders,script_packages,challenges,music_requests}.rs`, `byroredux/src/cell_loader/references/attach.rs` (`attach_scpt_script`, `obscript_dialect_for`, `attach_object_script` call), `byroredux/src/asset_provider/script.rs` (`install_quest_scripts` / `install_object_scripts` / `install_item_scripts` calls), the request consumers `byroredux/src/systems/{script_requests,script_queries,revive,knockdown,flee,magic_shader,head_look}.rs`
+Paths: `crates/scripting/src/obscript{,_runtime,_vm,_quests,_objects,_cmd,_actions,_actor_values,_anim,_speech,_state,_ledger,_more,_schematics}.rs`, `crates/scripting/src/obscript_schematics/`, `crates/scripting/src/obscript_more/`, `crates/scripting/src/obscript_effects/`, `crates/scripting/src/{magic_effects,magic_shaders,script_packages,challenges,music_requests}.rs`, `byroredux/src/cell_loader/references/attach.rs` (`attach_scpt_script`, `obscript_dialect_for`, `attach_object_script` call), `byroredux/src/asset_provider/script.rs` (`install_quest_scripts` / `install_object_scripts` / `install_item_scripts` calls), the request consumers `byroredux/src/systems/{script_requests,script_queries,revive,knockdown,flee,magic_shader,head_look}.rs`
 First step: `cargo test -p byroredux-scripting -- obscript`; `cargo test -p byroredux --bin byroredux -- attach::tests`; `git log -p --since=<last report> -- crates/scripting/src/obscript_vm.rs`
 Untrusted-Input: Yes — `SCDA` bytecode comes from mod-supplied plugins. Distinct from the (unbuilt) `.psc`-side
 SCTX frontend (`ScriptSource::Obscript` placeholder).
@@ -1094,7 +1100,27 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   `messages::show_obscript_message`, which drops any unread answer (the CS: −1 while a box is open, #6013
   `cbee28109`); `GetButtonPressed` consumes the last answered box from one global slot (`messages::take_button`, any
   quest's first call gets it — CS wiki contract, #5790 `173f9e155`, `obscript_button_answer_is_consumed_globally_once`),
-  −1 otherwise.
+  −1 otherwise. Fallout's compiled `ShowMessage <MESG>` goes the same way, not through the Papyrus `Message.Show`
+  effect: `messages::show_obscript_record` makes a box's answer the script's (`MessageAnswer::ObScript`; #7772
+  `c88478148`). From the moment any script box is queued no `GameMode` block runs — `obscript_more::game_mode_held`
+  (menu mode, or `messages::box_awaiting_presentation`), asked by the quest tick and again per object block — and
+  `present_script_messages` republishes the menu registry as it takes the box
+  (`a_show_message_box_answers_get_button_pressed_and_holds_game_mode`,
+  `a_taken_message_box_is_published_as_a_menu_at_once`). A new `GameMode` runner that asks only `in_menu_mode` is the
+  recurrence.
+- **Fallout 3 schematic workbench** (`obscript_schematics.rs`, #7657 `d2fc10dfc`/`ebad143da`;
+  `docs/engine/crafting.md` §6, `docs/engine/crafting-corpus.md` §4): `recognize` reads each button branch of the
+  workbench script's `GameMode` dispatcher out of `SCDA`, and declines a branch holding any statement it does not
+  account for, or whose removals differ from its component check — a declined branch runs as authored
+  (`a_branch_that_does_anything_unaccounted_is_declined`). For a recognized one the VM asks the host at each arm
+  (`ObScriptHost::enters_arm` / `skips_statement`): `takeover::take_over` has the crafting transaction make the
+  exchange as the commit arm is entered and the script's own `RemoveItem` / `AddItemHealthPercent` are skipped; a
+  refusal ends the script (`a_taken_commit_runs_everything_but_its_item_statements`,
+  `a_refused_commit_runs_nothing_of_the_arm`). An inventory changed twice, or a success message after a refusal, is
+  the finding; `take_over` copies out of `ScriptCrafting` (unsaved) before calling the transaction. This is a second
+  `SCDA` reader without the VM's nesting cap: its `if` stack is explicit, but dropping the tree, `only_bookkeeping`
+  and `conjuncts` recurse. The output condition above 1.0 is an interim clamp (#7661, open); the transaction itself is
+  `/audit-gameplay`'s. Live gate `docs/smoke-tests/crafting-fo3.sh`.
 - **`obscript_quest_tick_system`** (exclusive `Stage::Update`): runs only *running* quests' GameMode block — due
   quests in FormID order, never `QuestStageState`'s `HashMap` order (#6013 `cbee28109`; two quests polling
   `GetButtonPressed` or cross-`SetStage`ing in one tick raced per process) — each on
@@ -1133,7 +1159,7 @@ SCTX frontend (`ScriptSource::Obscript` placeholder).
   `Get/SetCellMusicType` (`CellMusicTypes`) are consumed by the music controller (`byroredux/src/music/`, `Layer::Script`): a
   `PlayMusic` *replaces* what plays — the vanilla scripts re-issue it every frame to stay queued and `PlayMusic 1NoMusic` cuts the
   cell's music (#6899 `d8654678f`), and a folder-form `MUSC` `FNAM` (the #6438 "nothing plays" fence) now expands to the playable files directly in the folder
-  (`music/directive.rs`; an empty folder or a missing file leaves the playing track alone, MUS-SRC-012) — `systems/script_requests.rs`
+  (`music/directive.rs`; an empty folder or a missing file leaves the playing track alone, MUS-SRC-012; Oblivion's `StreamMusic` in combat, for a missing file or in a Default-type place restarts the playing track instead, `MusicController::stream`, #7332 `5f5f14bab`) — `systems/script_requests.rs`
   holds no music or video consumer (it keeps `UseWeapon`, inventory reset, sleep, actor alpha, reload and menu reporting; the case-insensitive name lookup is `name_lookup.rs`'s `get_case_insensitive`). `PlayBink` (`PendingVideos`, string-form command) goes to the app's
   movie player (`video.rs`) and logs nothing to `ScriptRequestLog`; character-creation `PendingMenus` open `chargen.rs`'s page and a bench script's `ShowRecipeMenu` opens the crafting
   page (`crafting::request_category`, `a83e1eb58`).
