@@ -1,8 +1,9 @@
 # Hair shading
 
 The design for [PRD hair-shading](../prd/hair-shading.md) (M57, tracking
-#7773). The **design** comes first and is a proposal: Phase 0 (#7774) has written
-it and the owner has not reviewed it, and three points of it need a PRD revision.
+#7773). The **design** comes first and is a proposal from Phase 0 (#7774). The
+owner agreed its changes to the PRD and the Oblivion direction rule on 2026-12-06;
+they are in PRD revision 10, a draft awaiting approval.
 The measurements it rests on follow, in the order they were taken. The labelled
 sample is the first 20 cards per game that are hair (Q11, amended 2026-12-06),
 20 on each of five games; Oblivion's and Fallout 4's twentieth hair card is at
@@ -14,12 +15,12 @@ How the engine will meet the PRD. Nothing here is built. The evidence is in the 
 Requirement IDs name what a part answers; their text is in the PRD. A value called an *engine choice* has no external
 source and is judged on the captures of the phase that builds it.
 
-### Needs a PRD revision first
+### What changed in the PRD (revision 10)
 
-Reading the two model papers together, and integrating the model, turned up three places where the approved wording
-cannot be built as written. The design below assumes the proposed change in each.
+Reading the two model papers together, and integrating the model, turned up three places where the wording of
+revision 9 could not be built as written.
 
-| PRD text | What is wrong | Proposed |
+| Revision 9 text | What was wrong | Revision 10 |
 |---|---|---|
 | HAIR-BSDF-003 and Q1: absorption from Chiang et al. Eq. 9 | Eq. 9 was fitted so that a *path-traced* hair volume, with all its bounces between fibres, ends up the input colour. One fibre then transmits far more than the colour (0.74 to 0.54 at colour 0.1, against 0.32). A real-time model that does not trace those bounces would wash dark hair out. | The real-time model uses Karis's absorption, a power of the colour (slides 28 and 32). Eq. 9 stays with the offline reference. |
 | HAIR-BSDF-004: longitudinal **and azimuthal** roughness from canonical roughness | Karis's azimuthal distributions have fixed widths (slides 29 and 32). | Only the longitudinal widths follow roughness. |
@@ -31,7 +32,7 @@ against, so both readings are shown; the conclusion holds under either.
 ### Class and carriers
 
 - The translate step sets the hair class on the canonical `Material` (HAIR-CLS-001) with its signal row, core
-  threshold and the threshold's provenance, and whether direction may be derived.
+  threshold and the threshold's provenance.
 - The renderer sees one bit, `material_flags` bit 25 (Q2; bits 25 to 31 are free). `material_kind` is untouched, so
   kind 6 keeps its tint multiply.
 - Canonical roughness of a hair-class material is the engine constant **0.5** (Starfield: the authored value,
@@ -158,7 +159,7 @@ f = 0.99 · π · [ R + TRT + ½ TT + ½ · 0.87 · √C · (n · ωi + 1) / 4π
 | Input | Source in Phase 3 | Rule |
 |---|---|---|
 | Strand direction | authored map, else derived, else `(0, 1)` | below |
-| Root-to-tip | authored map, else constant | no derivation passed Q11 |
+| Root-to-tip | authored map, else constant | no ramp derivation has been scored; Phase 4 (only Oblivion's root *end* passed Q11) |
 | Strand variation | authored map, else 0 | no confidence rule or tolerance yet; judged on a render in Phase 4 |
 | Layer depth | authored map, else outermost | no source found |
 
@@ -172,9 +173,9 @@ lies within 45° of U), and its texels agree with it.
 19, 14, 17 and 20 of 20 are kept (FNV, FO3, Oblivion, Skyrim SE, FO4; `hair-derive-prototype.py`). The cut was
 chosen after seeing the sample, and the sample measured one card at a time; Phase 3 re-scores it on whole textures.
 
-**Oblivion** misses Q11's direction bar, so the translate step does not permit derivation there. The derivation
-itself takes no game (HAIR-DER-012). The confidence rule alone would give Oblivion 14 right cards and no wrong one;
-using it there instead is the owner's call.
+**Oblivion** misses Q11's direction share when its defaulted cards count as misses (70 %). The owner chose to let
+the confidence rule govern it all the same (Q11, revision 10), so no game is switched off and the derivation takes
+none as input (HAIR-DER-012).
 
 **Pipeline.** The same shape as the legacy specular mask (`byroredux/src/legacy_mask.rs`): a worker-pool kind
 `hair_direction`; the material renders with the default until the result is bound; the map goes through the
