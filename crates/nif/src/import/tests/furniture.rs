@@ -44,11 +44,11 @@ fn imported_furniture_marker_legacy_defers_heading() {
     assert_eq!(m.animation_type, 2);
 }
 
-/// Oblivion / FO3 / FNV tell a bed from a chair by the `furnituremarkerXX`
-/// a position refers to: 1 - 10 beds, 11 - 20 chairs. Only the beds are
-/// told apart; a chair or any other marker keeps the v0 Sit default (0).
+/// Oblivion / FO3 / FNV say what a position is by the `furnituremarkerXX` it refers to. 1 - 10 are beds; 19, 20 and
+/// 22 select wall-lean, child-at-bar and work-station idles, so none of them is a seat (AIP-SEAT-002); every other
+/// number keeps the Sit default (0).
 #[test]
-fn legacy_markers_one_to_ten_are_beds_and_the_rest_are_not() {
+fn legacy_marker_numbers_separate_beds_leans_and_work_spots_from_seats() {
     use crate::blocks::extra_data::{FurniturePosition, FurniturePositionData};
     let kind = |position_ref: u8| {
         imported_furniture_marker(&FurniturePosition {
@@ -60,8 +60,12 @@ fn legacy_markers_one_to_ten_are_beds_and_the_rest_are_not() {
     for bed in [1, 2, 3, 4, 5, 6, 10] {
         assert_eq!(kind(bed), 2, "furnituremarker{bed:02} is a bed");
     }
-    for other in [0, 11, 12, 14, 15, 20, 22] {
-        assert_eq!(kind(other), 0, "furnituremarker{other:02} is not");
+    for seat in [0, 11, 12, 14, 15, 16, 17, 18, 21, 23, 26] {
+        assert_eq!(kind(seat), 0, "furnituremarker{seat:02} takes the Sit default");
+    }
+    assert_eq!(kind(19), 4, "furnituremarker19 is a wall lean");
+    for work in [20, 22] {
+        assert_eq!(kind(work), ANIMATION_TYPE_OTHER, "furnituremarker{work:02} is no seat");
     }
 }
 

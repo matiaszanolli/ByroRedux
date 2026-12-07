@@ -75,8 +75,7 @@ pub(crate) const SEAT_SEARCH_RADIUS: f32 = 512.0;
 /// discriminant (Skyrim+ `AnimationType` vs. legacy no-AnimationType
 /// v0 default) is resolved once at the translate boundary
 /// (`furniture_component`), not re-derived here from
-/// `heading_z_radians`'s presence. Legacy sleep/lean markers are still a
-/// known v0 over-match (see `FurnitureMarkerKind::Sit` docs).
+/// `heading_z_radians`'s presence.
 pub(crate) fn is_sit_marker(m: &FurnitureMarker) -> bool {
     m.kind == FurnitureMarkerKind::Sit
 }
@@ -780,21 +779,11 @@ mod tests {
         }
     }
 
-    /// Mirrors `furniture_component`'s `animation_type` → `kind` resolution
-    /// (attach.rs) so these unit tests exercise `is_sit_marker` against the
-    /// same already-resolved `kind` production markers carry, not a
-    /// hand-picked value that could drift from the real translate boundary.
+    /// Built through `furniture_component`, so these unit tests exercise
+    /// `is_sit_marker` against the `kind` production markers carry.
     fn marker(offset: [f32; 3], heading: Option<f32>, anim: u16) -> FurnitureMarker {
-        FurnitureMarker {
-            local_offset: offset,
-            heading_z_radians: heading,
-            animation_type: anim,
-            kind: match anim {
-                2 => FurnitureMarkerKind::Sleep,
-                4 => FurnitureMarkerKind::Lean,
-                _ => FurnitureMarkerKind::Sit,
-            },
-        }
+        let imported = byroredux_nif::import::ImportedFurnitureMarker { offset, heading_z_radians: heading, animation_type: anim };
+        crate::cell_loader::references::furniture_component(&[imported]).markers.remove(0)
     }
 
     /// Regression for #2010 / NIFAL-D4-01 — `is_sit_marker` must read the

@@ -369,6 +369,25 @@ pub fn extract_furniture_markers(scene: &NifScene) -> Vec<ImportedFurnitureMarke
 const LEGACY_BED_MARKERS: std::ops::RangeInclusive<u8> = 1..=10;
 /// Skyrim+ `AnimationType` for sleeping (`1` Sit, `2` Sleep, `4` Lean; `3` is undocumented and unused).
 const ANIMATION_TYPE_SLEEP: u16 = 2;
+/// Skyrim+ `AnimationType` for leaning.
+const ANIMATION_TYPE_LEAN: u16 = 4;
+/// Not a nif.xml value: a legacy position that is no seat, bed or lean spot (a work station, a child's place at a bar).
+pub const ANIMATION_TYPE_OTHER: u16 = u16::MAX;
+
+/// What a legacy `furnituremarkerXX` position is, written as a Skyrim+ `AnimationType`; `0` is the Sit default.
+///
+/// The CS and GECK give ranges only (*GetFurnitureMarkerID*: "1 - 10 for beds, and 11 - 20 for chairs") and say the
+/// idle manager uses the number to pick the clip. The FO3 / FNV `IDLE` records are finer
+/// (`scripts/idle-marker-census.py`): 19 selects wall leaning, 20 a child at a bar, 22 work-station clips, none of them
+/// a chair clip (AIP-SEAT-002). 11-18 select chair, stool, pod, floor and restrained sitting.
+fn legacy_marker_animation_type(position_ref: u8) -> u16 {
+    match position_ref {
+        r if LEGACY_BED_MARKERS.contains(&r) => ANIMATION_TYPE_SLEEP,
+        19 => ANIMATION_TYPE_LEAN,
+        20 | 22 => ANIMATION_TYPE_OTHER,
+        _ => 0,
+    }
+}
 
 /// Convert one parsed `FurniturePosition` to an [`ImportedFurnitureMarker`]:
 /// offset Gamebryo Z-up → renderer Y-up, and the version-split
@@ -390,16 +409,8 @@ fn imported_furniture_marker(
         // Oblivion/FO3/FNV: ushort `Orientation` has no verified radian
         // mapping (indexes a `furnituremarkerXX.nif`), so the heading stays
         // deferred. There is no AnimationType field either; what a position
-        // is comes from the `furnituremarkerXX` it refers to: the CS
-        // *GetFurnitureMarkerID* page — "0 for invalid, 1 - 10 for beds, and
-        // 11 - 20 for chairs" — and every vanilla furniture NIF agrees (75 in
-        // Oblivion.esm's archive: each bed 1-4, each chair, bench, stool and
-        // throne 11-14; FO3 / FNV the same, with 15-22 for stools, floor
-        // sitting and work markers). Only the beds are told apart; every other
-        // position stays 0, the v0 Sit default.
-        FurniturePositionData::Legacy { position_ref_1, .. } => {
-            (None, if (LEGACY_BED_MARKERS).contains(&position_ref_1) { ANIMATION_TYPE_SLEEP } else { 0 })
-        }
+        // is comes from the `furnituremarkerXX` it refers to.
+        FurniturePositionData::Legacy { position_ref_1, .. } => (None, legacy_marker_animation_type(position_ref_1)),
     };
     ImportedFurnitureMarker {
         offset: zup_to_yup_pos(pos.offset),
