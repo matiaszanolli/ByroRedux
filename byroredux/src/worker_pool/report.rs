@@ -1,16 +1,18 @@
 //! What `workers.status` and the bench line say about the pool (WKP-OBS-001, -002, design §9).
 
-use super::{Class, WorkerPool, WORKER_RULE};
+use super::{Class, Phase, Stats, WorkerPool, WORKER_RULE};
 use std::time::Duration;
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
-/// One kind's counters at a moment, for the report and the tests.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct KindReport {
+/// One kind's or one class's figures at a moment. WKP-OBS-001 asks for every one of them per class
+/// and per kind, so both rows are this type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Report {
     pub(crate) name: &'static str,
+    /// A kind row's declared class; a class row's own.
     pub(crate) class: Class,
     pub(crate) queued: usize,
     pub(crate) running: usize,
@@ -26,62 +28,97 @@ pub(crate) struct KindReport {
     pub(crate) run_max: Duration,
     /// How long the longest-running job has run so far (WKP-PRIO-005).
     pub(crate) running_age: Duration,
-}
-
-/// One class's queue and bytes at a moment.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ClassReport {
-    pub(crate) class: Class,
-    pub(crate) queued: usize,
-    pub(crate) running: usize,
+    /// Footprint bytes of the running jobs, and the most at once over the session.
     pub(crate) held: u64,
     pub(crate) held_max: u64,
-    pub(crate) budget: u64,
+}
+
+impl Report {
+    /// A row with the counters of `stats` and nothing queued or running.
+    fn of(name: &'static str, class: Class, stats: &Stats) -> Self {
+        let mut waits: Vec<Duration> = stats.waits.iter().copied().collect();
+        waits.sort();
+        Self {
+            name,
+            class,
+            queued: 0,
+            running: 0,
+            parked: 0,
+            submitted: stats.submitted,
+            finished: stats.finished,
+            failed: stats.failed,
+            cancelled: stats.cancelled,
+            dropped: stats.dropped,
+            applied: stats.applied,
+            wait_p50: waits.get(waits.len() / 2).copied().unwrap_or_default(),
+            wait_max: stats.wait_max,
+            run_max: stats.run_max,
+            running_age: Duration::ZERO,
+            held: 0,
+            held_max: 0,
+        }
+    }
+
+    fn figures(&self) -> String {
+        format!(
+            "queued={} running={} finished={} applied={} cancelled={} failed={} dropped={} \
+             wait_p50={:.2}ms wait_max={:.2}ms run_max={:.2}ms running_age={:.2}ms held={}B held_max={}B",
+            self.queued,
+            self.running,
+            self.finished,
+            self.applied,
+            self.cancelled,
+            self.failed,
+            self.dropped,
+            ms(self.wait_p50),
+            ms(self.wait_max),
+            ms(self.run_max),
+            ms(self.running_age),
+            self.held,
+            self.held_max
+        )
+    }
 }
 
 impl WorkerPool {
-    pub(crate) fn kind_reports(&self) -> Vec<KindReport> {
+    pub(crate) fn kind_reports(&self) -> Vec<Report> {
         let st = self.shared.lock();
         st.kinds
             .iter()
             .enumerate()
-            .map(|(index, k)| {
-                let mut waits: Vec<Duration> = k.stats.waits.iter().copied().collect();
-                waits.sort();
-                KindReport {
-                    name: k.spec.name,
-                    class: k.spec.class,
-                    queued: st.queues.iter().flatten().filter(|q| q.kind == index).count(),
-                    running: k.running,
-                    parked: k.parked.len(),
-                    submitted: k.stats.submitted,
-                    finished: k.stats.finished,
-                    failed: k.stats.failed,
-                    cancelled: k.stats.cancelled,
-                    dropped: k.stats.dropped,
-                    applied: k.stats.applied,
-                    wait_p50: waits.get(waits.len() / 2).copied().unwrap_or_default(),
-                    wait_max: k.stats.wait_max,
-                    run_max: k.stats.run_max,
-                    running_age: k.started.iter().map(|(_, at)| at.elapsed()).max().unwrap_or_default(),
-                }
+            .map(|(index, k)| Report {
+                queued: st.queues.iter().flatten().filter(|q| q.kind == index).count(),
+                running: k.running,
+                parked: k.parked.len(),
+                running_age: k.started.iter().map(|(_, at)| at.elapsed()).max().unwrap_or_default(),
+                held: k.held,
+                held_max: k.held_max,
+                ..Report::of(k.spec.name, k.spec.class, &k.stats)
             })
             .collect()
     }
 
-    pub(crate) fn class_reports(&self) -> Vec<ClassReport> {
+    pub(crate) fn class_reports(&self) -> Vec<Report> {
         let st = self.shared.lock();
         Class::ALL
             .iter()
             .map(|&class| {
                 let c = class as usize;
-                ClassReport {
-                    class,
+                Report {
                     queued: st.queues[c].len(),
                     running: st.running[c],
+                    parked: st.jobs.values().filter(|r| r.class == class && r.phase == Phase::Parked).count(),
+                    running_age: st
+                        .kinds
+                        .iter()
+                        .flat_map(|k| &k.started)
+                        .filter(|(id, _)| st.jobs.get(id).is_some_and(|r| r.class == class))
+                        .map(|(_, at)| at.elapsed())
+                        .max()
+                        .unwrap_or_default(),
                     held: st.held[c],
                     held_max: st.held_max[c],
-                    budget: self.shared.cfg.class_budgets[c],
+                    ..Report::of(class.name(), class, &st.class_stats[c])
                 }
             })
             .collect()
@@ -98,34 +135,11 @@ impl WorkerPool {
         let reserve = if workers >= 2 { "worker 0 takes Visible only" } else { "none (one worker)" };
         let mut lines = vec![format!("workers={workers} rule=\"{WORKER_RULE}\" reserve: {reserve}")];
         for c in self.class_reports() {
-            lines.push(format!(
-                "class {:<10} queued={} running={} held={}B held_max={}B budget={}B",
-                c.class.name(),
-                c.queued,
-                c.running,
-                c.held,
-                c.held_max,
-                c.budget
-            ));
+            let budget = self.shared.cfg.class_budgets[c.class as usize];
+            lines.push(format!("class {:<10} {} budget={budget}B", c.name, c.figures()));
         }
         for k in self.kind_reports() {
-            lines.push(format!(
-                "kind {:<12} class={} queued={} running={} finished={} applied={} cancelled={} failed={} dropped={} \
-                 wait_p50={:.2}ms wait_max={:.2}ms run_max={:.2}ms running_age={:.2}ms",
-                k.name,
-                k.class.name(),
-                k.queued,
-                k.running,
-                k.finished,
-                k.applied,
-                k.cancelled,
-                k.failed,
-                k.dropped,
-                ms(k.wait_p50),
-                ms(k.wait_max),
-                ms(k.run_max),
-                ms(k.running_age)
-            ));
+            lines.push(format!("kind {:<12} class={} {}", k.name, k.class.name(), k.figures()));
         }
         lines
     }

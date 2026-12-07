@@ -228,18 +228,28 @@ struct Rec {
     wanted: Option<Box<dyn Fn() -> bool + Send>>,
 }
 
+/// The counters kept once per kind and once per class (WKP-OBS-001). [`State::tally`] feeds both.
 #[derive(Default)]
-pub(crate) struct KindStats {
-    pub(crate) submitted: u64,
-    pub(crate) finished: u64,
-    pub(crate) failed: u64,
-    pub(crate) cancelled: u64,
-    pub(crate) dropped: u64,
-    pub(crate) applied: u64,
-    pub(crate) wait_max: Duration,
-    pub(crate) run_max: Duration,
-    pub(crate) waits: VecDeque<Duration>,
-    pub(crate) warned: bool,
+struct Stats {
+    submitted: u64,
+    finished: u64,
+    failed: u64,
+    cancelled: u64,
+    dropped: u64,
+    applied: u64,
+    wait_max: Duration,
+    run_max: Duration,
+    waits: VecDeque<Duration>,
+}
+
+impl Stats {
+    fn record_wait(&mut self, wait: Duration) {
+        self.wait_max = self.wait_max.max(wait);
+        if self.waits.len() == WAIT_RING {
+            self.waits.pop_front();
+        }
+        self.waits.push_back(wait);
+    }
 }
 
 struct KindState {
@@ -249,7 +259,11 @@ struct KindState {
     pending: usize,
     parked: VecDeque<Parked>,
     started: Vec<(u64, Instant)>,
-    stats: KindStats,
+    held: u64,
+    held_max: u64,
+    /// The one long-wait warning has been logged (WKP-OBS-003).
+    warned: bool,
+    stats: Stats,
 }
 
 struct State {
@@ -258,6 +272,7 @@ struct State {
     running: [usize; 3],
     held: [u64; 3],
     held_max: [u64; 3],
+    class_stats: [Stats; 3],
     kinds: Vec<KindState>,
     jobs: HashMap<u64, Rec>,
     keys: HashMap<(usize, String), u64>,
@@ -303,7 +318,10 @@ impl WorkerPool {
                 pending: 0,
                 parked: VecDeque::new(),
                 started: Vec::new(),
-                stats: KindStats::default(),
+                held: 0,
+                held_max: 0,
+                warned: false,
+                stats: Stats::default(),
             })
             .collect();
         let state = State {
@@ -312,6 +330,7 @@ impl WorkerPool {
             running: [0; 3],
             held: [0; 3],
             held_max: [0; 3],
+            class_stats: Default::default(),
             kinds,
             jobs: HashMap::new(),
             keys: HashMap::new(),
@@ -370,7 +389,7 @@ impl WorkerPool {
             },
         );
         st.kinds[kind_index].pending += 1;
-        st.kinds[kind_index].stats.submitted += 1;
+        st.tally(kind_index, class, |s| s.submitted += 1);
         st.queues[class as usize].push_back(Queued {
             id,
             kind: kind_index,
@@ -481,12 +500,12 @@ impl WorkerPool {
         let mut st = self.shared.lock();
         let index = st.kinds.iter().position(|k| k.spec.name == kind)?;
         let parked = st.kinds[index].parked.pop_front()?;
-        let key = st.jobs.get(&parked.id).and_then(|r| r.key.clone());
+        let (key, class) = st.jobs.get(&parked.id).map(|r| (r.key.clone(), r.class))?;
         let outcome = match parked.result.map(|r| r.downcast::<R>()) {
             Some(Ok(value)) => Outcome::Done(*value),
             Some(Err(_)) => {
                 log::error!(target: "engine::workers", "a `{kind}` result was not the type its apply site asked for");
-                st.kinds[index].stats.failed += 1;
+                st.tally(index, class, |s| s.failed += 1);
                 Outcome::Failed
             }
             None => Outcome::Failed,
@@ -517,6 +536,12 @@ enum Forget {
 }
 
 impl State {
+    /// Count one event against the job's kind and the class it is in.
+    fn tally(&mut self, kind: usize, class: Class, mut count: impl FnMut(&mut Stats)) {
+        count(&mut self.kinds[kind].stats);
+        count(&mut self.class_stats[class as usize]);
+    }
+
     /// Remove a job's record, release its key and count how it ended.
     fn forget(&mut self, id: u64, how: Forget) {
         let Some(rec) = self.jobs.remove(&id) else { return };
@@ -525,11 +550,11 @@ impl State {
         }
         let kind = &mut self.kinds[rec.kind];
         kind.pending = kind.pending.saturating_sub(1);
-        match how {
-            Forget::Applied => kind.stats.applied += 1,
-            Forget::Dropped => kind.stats.dropped += 1,
-            Forget::Cancelled => kind.stats.cancelled += 1,
-        }
+        self.tally(rec.kind, rec.class, |s| match how {
+            Forget::Applied => s.applied += 1,
+            Forget::Dropped => s.dropped += 1,
+            Forget::Cancelled => s.cancelled += 1,
+        });
     }
 
     /// The first queued job `worker` may start now: the highest class that has one passing the kind
@@ -573,17 +598,15 @@ fn worker_loop(shared: &Shared, index: usize) {
                     st.held[c] += job.footprint;
                     st.held_max[c] = st.held_max[c].max(st.held[c]);
                     let wait = job.submitted.elapsed();
+                    st.tally(job.kind, class, |s| s.record_wait(wait));
                     let kind = &mut st.kinds[job.kind];
                     kind.running += 1;
+                    kind.held += job.footprint;
+                    kind.held_max = kind.held_max.max(kind.held);
                     kind.started.push((job.id, Instant::now()));
-                    kind.stats.wait_max = kind.stats.wait_max.max(wait);
-                    if kind.stats.waits.len() == WAIT_RING {
-                        kind.stats.waits.pop_front();
-                    }
-                    kind.stats.waits.push_back(wait);
                     let name = kind.spec.name;
-                    if wait > WAIT_WARN && !kind.stats.warned {
-                        kind.stats.warned = true;
+                    if wait > WAIT_WARN && !kind.warned {
+                        kind.warned = true;
                         log::warn!(target: "engine::workers", "first `{name}` job to wait over {WAIT_WARN:?}: {wait:?}");
                     }
                     if let Some(rec) = st.jobs.get_mut(&job.id) {
@@ -606,20 +629,20 @@ fn worker_loop(shared: &Shared, index: usize) {
         {
             let kind = &mut st.kinds[job.kind];
             kind.running -= 1;
+            kind.held = kind.held.saturating_sub(job.footprint);
             kind.started.retain(|(id, _)| *id != job.id);
-            kind.stats.run_max = kind.stats.run_max.max(ran);
         }
+        st.tally(job.kind, class, |s| s.run_max = s.run_max.max(ran));
         if job.cancelled.load(Ordering::Relaxed) {
             st.forget(job.id, Forget::Cancelled);
         } else {
-            let kind = &mut st.kinds[job.kind];
             let result = match result {
                 Ok(value) => {
-                    kind.stats.finished += 1;
+                    st.tally(job.kind, class, |s| s.finished += 1);
                     Some(value)
                 }
                 Err(_) => {
-                    kind.stats.failed += 1;
+                    st.tally(job.kind, class, |s| s.failed += 1);
                     log::warn!(target: "engine::workers", "a `{spec_name}` job panicked; its worker took the next job");
                     None
                 }

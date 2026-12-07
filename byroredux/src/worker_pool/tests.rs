@@ -300,14 +300,39 @@ fn scenario_12_the_report_lists_classes_kinds_and_the_bench_tokens() {
     let pool = pool(2, &[kind("bg", Class::Background, 2)]);
     pool.submit("bg", JobSpec::new(10), |_: &JobCtx| std::thread::sleep(Duration::from_millis(5))).unwrap();
     until("it to finish", || pool.kind_reports()[0].finished == 1);
-    let lines = pool.status_lines().join("\n");
-    for field in [
-        "class visible", "class streaming", "class background", "held_max=10B", "kind bg", "finished=1", "applied=0",
-        "cancelled=0", "failed=0", "dropped=0", "wait_p50=", "wait_max=", "run_max=", "running_age=",
-    ] {
-        assert!(lines.contains(field), "`{field}` missing from:\n{lines}");
+    let lines = pool.status_lines();
+    // WKP-OBS-001: every figure for every class and for every kind, not split between them.
+    let rows: Vec<&String> = lines.iter().filter(|l| l.starts_with("class ") || l.starts_with("kind ")).collect();
+    assert_eq!(rows.len(), 4, "three classes and one kind: {lines:?}");
+    for row in rows {
+        for field in [
+            "queued=", "running=", "finished=", "applied=", "cancelled=", "failed=", "dropped=", "wait_p50=",
+            "wait_max=", "run_max=", "running_age=", "held=", "held_max=",
+        ] {
+            assert!(row.contains(field), "`{field}` missing from: {row}");
+        }
     }
-    assert!(pool.kind_reports()[0].run_max >= Duration::from_millis(5));
+    for report in [&pool.kind_reports()[0], &pool.class_reports()[Class::Background as usize]] {
+        assert_eq!((report.finished, report.held, report.held_max), (1, 0, 10), "{}", report.name);
+        assert!(report.run_max >= Duration::from_millis(5), "{}", report.name);
+    }
     let tokens = pool.bench_tokens();
     assert!(tokens.starts_with("workers=2 wait_max_ms="), "{tokens}");
+}
+
+#[test]
+fn a_promoted_job_is_counted_under_the_class_it_ran_in() {
+    let pool = pool(1, &[kind("bg", Class::Background, 8)]);
+    let (order, blocker) = (Arc::new(Mutex::new(Vec::new())), latch());
+    pool.submit("bg", JobSpec::new(0), gated(&order, "blocker", &blocker)).unwrap();
+    until("the blocker", || order.lock().unwrap().len() == 1);
+    let id = pool.submit("bg", JobSpec::new(7), |_: &JobCtx| "p").unwrap();
+    assert!(pool.promote(id, Class::Visible));
+    open(&blocker);
+    until("both to finish", || pool.kind_reports()[0].finished == 2);
+    let classes = pool.class_reports();
+    let (visible, background) = (&classes[Class::Visible as usize], &classes[Class::Background as usize]);
+    assert_eq!((visible.finished, visible.held_max, visible.parked), (1, 7, 1));
+    assert_eq!((background.finished, background.held_max, background.parked), (1, 0, 1));
+    assert_eq!(pool.kind_reports()[0].held_max, 7);
 }
