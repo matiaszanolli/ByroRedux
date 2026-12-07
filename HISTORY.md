@@ -26,6 +26,20 @@ Commits hold that record.
 
 ---
 
+## Session 125 — "Modern Times": crafting reaches Fallout 3 schematics and the Fallout 4 workbenches, background work moves onto one pool, and the hair census runs before any hair shading  (2026-12-05 → 2026-12-06, `9d9312edf..4610572f0`, 139 commits)
+
+Several sessions ran side by side again, each on one PRD. Crafting finished two phases. The new worker-pool PRD and the hair-shading PRD went to ACTIVE, and reference lighting built its Phase 4b. The rest of the window fixed defects that running the engine had shown.
+
+- **Crafting** (#7654) — Phase 1 published its latency, work and load-cost figures (`d281ce748`), New Vegas' installed recipe menu is fed (`d94e16b6f`), and a `ShowMessage` answer reaches `GetButtonPressed` (#7772). Phase 2 closed: Fallout 3's schematics are made through the crafting transaction and a mod's schematic wins (#7657). Phase 3 closed: stove recipes, the modification bench, junk breakdown with returned surplus, crafting stats, and weapon damage and armor weight that follow installed mods (#7658). The rule for combining those rows is accepted at community level (#7788). Fallout 76 left the crafting scope (`38e75ee29`).
+- **Worker pool** (#7789) — PRD ACTIVE, a census and measured noise floor, then one engine pool that runs the legacy specular mask (#7792), texture promotion reads and terrain height maps (#7794). Engine-generated maps upload whole (`716cb30cf`). Phase 3 is #7795.
+- **Lighting** — FO3 and New Vegas specular masks set roughness and metalness per texel (#7787); interior loads know the game before their references spawn (`dbcf9425b`). The A5 reference had read its normal map as colour and was re-frozen on a linear one (#7671), and the shadow filter stopped writing half-float storage noise (`b952444d1`).
+- **Blended surfaces** — lit blends use their authored alpha (`2ced91b23`), carried into ray and volumetric coverage by `87cd4ce46`, which its title does not say. That commit also records an exterior-shaft failure on the Oblivion view; it needs a new view named (#6726). #7767 stays open.
+- **Hair** (#7773) — Phase 0 closed with the census, labelled card sample, derivation prototypes, design and baselines, before any engine code (#7774); the PRD reached revision 11 on `main`. NPC hair takes the record's `ICON` where the NIF's texture is in no archive (#7780).
+- **World, saves and tools** — XYZ-Euler rotation keys had been imported inverted (#7768); arriving through a door faces the authored heading (`f4736ca7a`); a vanished form-less entity no longer refuses every later save (#7770). Driven skinned placements are reported and gated (#7742), launcher and install-detection faults were fixed (#7752–#7754, #7771), and the sneak in-game checks closed (#6935).
+- **PRDs and upkeep** — the VATS PRD took review round 5 and its text was approved (revision 13). Dependencies were updated, wasmtime moved 49 → 51 and the MSRV to 1.97 (`302a0952d`, `2c67d2e88`). A snapshot test failed on `main` for part of the window after installed mods became a required field, fixed by `0d194557b`. At this close, three audit skills were corrected for the crafting phases.
+
+Net: tests 14 166 → 14 259; Rust source lines 1 080 446 → 1 088 595 (+8 149), 2114 tracked files (+25), 7446 issue directories (+8). No bench refresh: the record is 389 commits old (R6a-stale-23).
+
 ## Session 124 — "Tenet": gameplay gets an optional fixed tick, VATS plays its queue back, crafting reaches the vanilla Skyrim cases, and the Papyrus reader is rewritten clean-room  (2026-12-01 → 2026-12-05, `400d43205..e3db6b139`, 243 commits)
 
 Several lines of work ran side by side in one shared checkout. Natural movement, VATS and crafting each moved from design into running code. A legal pass removed material the project should not carry and replaced the one derived component. The rest of the window drained audit findings, mostly AI, legacy-mod support and the exterior.

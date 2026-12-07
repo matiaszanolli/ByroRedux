@@ -30,8 +30,8 @@ shadows on RTX 4070 Ti. Current entity count + bench numbers in
 
 | | |
 |-|-|
-| **Games supported** | 7 — Oblivion · Fallout 3 · Fallout New Vegas · Skyrim SE · Fallout 4 · Fallout 76 · Starfield |
-| **NIF parse rate** | 100% recoverable on all seven; per-game clean rates, sweep dates and residual truncation tails live in the [ROADMAP compatibility matrix](ROADMAP.md#compatibility-matrix) — the single home for those figures. |
+| **Games supported** | 6 — Oblivion · Fallout 3 · Fallout New Vegas · Skyrim SE · Fallout 4 · Starfield (Fallout 76 is parsed, not a target) |
+| **NIF parse rate** | 100% recoverable on all six and on Fallout 76; per-game clean rates, sweep dates and residual truncation tails live in the [ROADMAP compatibility matrix](ROADMAP.md#compatibility-matrix) — the single home for those figures. |
 | **Archive formats** | BSA v103 / v104 / v105 · BA2 v1 / v2 / v3 / v7 / v8 (GNRL + DX10, zlib + LZ4) |
 | **NIF block types** | See `crates/nif/src/blocks/mod.rs` for the canonical dispatch registry (incl. Havok skip-stubs) |
 | **ESM records (FNV)** | ~25 structured types (items, NPCs, factions, cells, CREA, LVLC, SCPT, PACK, QUST, DIAL, MESG, PERK, SPEL, MGEF, …) plus a separate long-tail bucket (sounds / idle / grasses / debris). See [ROADMAP Status](ROADMAP.md#status) for the current count — it's tracked by a floor-based integration test, not a number pinned here. |
@@ -104,7 +104,7 @@ native Inventory page over the player's canonical `Inventory` and `EquipmentSlot
   them into a canonical representation the ECS, renderer and gameplay consume
   identically: materials, geometry, skinning, lights, collision and particles.
   See [docs/engine/nifal.md](docs/engine/nifal.md).
-- **100% recoverable parse coverage** across all seven supported Bethesda titles,
+- **100% recoverable parse coverage** across seven Bethesda titles,
   gated over every mesh-bearing archive each game ships. Per-game clean rates and
   the remaining truncation tails are in the
   [ROADMAP compatibility matrix](ROADMAP.md#compatibility-matrix); CI fails on
