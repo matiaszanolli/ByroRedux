@@ -73,11 +73,12 @@ void traceClosestCoveredHit(
             direction,
             candidateMat);
         vec4 candidateBase;
+        float blocked;
         bool covered = rayHitHasCoverage(
             uint(candidateIdx), uint(candidatePrim), candidateBary,
-            candidateInst, candidateMat, candidateUV, candidateBase);
+            candidateInst, candidateMat, candidateUV, candidateBase, blocked);
 
-        if (candidateIdx != selfInstance && covered) {
+        if (candidateIdx != selfInstance && covered && rayHitStopsSharpRay(blocked)) {
             hitInstanceIdx = candidateIdx;
             hitPrimitiveIdx = candidatePrim;
             hitUV = candidateUV;

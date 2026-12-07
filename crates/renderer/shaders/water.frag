@@ -424,9 +424,11 @@ vec3 traceWaterRay(
         vec2 uv = resolveRayHitUV(
             instIdx, primIdx, bary, direction, mat);
         vec4 baseSample;
+        float blocked;
 
         if (rayHitHasCoverage(
-                instIdx, primIdx, bary, inst, mat, uv, baseSample)) {
+                instIdx, primIdx, bary, inst, mat, uv, baseSample, blocked)
+            && rayHitStopsSharpRay(blocked)) {
             hit = true;
             hitDist = travelled + localT;
 

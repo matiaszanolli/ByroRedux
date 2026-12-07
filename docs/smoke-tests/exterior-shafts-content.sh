@@ -74,6 +74,8 @@ fixture() {
                --bsa "$DATA_DIR/Oblivion - Meshes.bsa" --textures-bsa "$DATA_DIR/Oblivion - Textures - Compressed.bsa")
          # TreeSugarMapleForestSU (REFR 0006276B) and neighbouring trees. TEMPORARY: the engine draws them as
          # SpeedTree placeholder billboards, so measure this view again when real tree geometry replaces them.
+         # FAILS since 50abc1c22 (2026-11-28): the occluder was the placeholder's old leaf sheet. Needs a new
+         # view named by the owner; see the fog design's "Exterior shafts re-run (2026-12-05, #6726)".
          VIEW_POS=2048,3380,-1848 VIEW_FORWARD=-0.80671,0.57358,0.14224 LOW_HOUR=17.5 REGION=432,149,532,181 ;;
     sky) DATA_DIR="$GAMES/Skyrim Special Edition/Data"
          ARGS=(--esm "$DATA_DIR/Skyrim.esm" --grid 2,-4 --radius 1 --wrld Tamriel

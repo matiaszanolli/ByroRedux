@@ -418,6 +418,11 @@ vec4 sampleRayHitBase(GpuInstance inst, GpuMaterial mat, vec2 uv, float lod) {
         residentLod(inst.textureIndex, lod));
 }
 
+// `blocked` is the share of a ray the surface stops where it is covered: all of
+// it, except on a lit blended surface, where it is the coverage the raster path
+// blends by (#7767). Visibility walks multiply the rest through
+// (`shadow_transport.glsl`); the path tracer accepts the hit with that
+// probability; a ray that needs one surface to shade asks `rayHitStopsSharpRay`.
 bool rayHitHasCoverage(
     uint instanceIdx,
     uint primitiveIdx,
@@ -425,8 +430,10 @@ bool rayHitHasCoverage(
     GpuInstance inst,
     GpuMaterial mat,
     vec2 uv,
-    out vec4 baseSample
+    out vec4 baseSample,
+    out float blocked
 ) {
+    blocked = 1.0;
     baseSample = sampleRayHitBase(inst, mat, uv, 0.0);
     float alpha = baseSample.a;
     // Match the primary BC1 contract: without an authored alpha channel,
@@ -484,15 +491,23 @@ bool rayHitHasCoverage(
     if (!alphaComparePass(alpha, mat.alphaThreshold, mat.alphaTestFunc)) {
         return false;
     }
-    // Pure blend geometry uses alpha as binary coverage for ray traversal.
     // Physical dielectric transmission is reserved for MATERIAL_KIND_GLASS.
-    // The raster path blends by the same alpha fractionally (#7767); rays
-    // have no partial coverage yet, so any covered texel blocks.
+    // Effect cards keep binary coverage: they light a ray rather than shade it.
     if ((inst.flags & INSTANCE_FLAG_ALPHA_BLEND) != 0u
         && mat.materialKind != MATERIAL_KIND_GLASS) {
+        if (mat.materialKind != MATERIAL_KIND_EFFECT_SHADER
+            && mat.materialKind != MATERIAL_KIND_FIRE_REFRACTION) {
+            blocked = clamp(alpha, 0.0, 1.0);
+        }
         return alpha >= (1.0 / 255.0);
     }
     return true;
+}
+
+// A reflection or water ray shades one surface and has no estimator to average
+// a partial hit, so it takes the nearer answer: stop at half coverage or more.
+bool rayHitStopsSharpRay(float blocked) {
+    return blocked >= 0.5;
 }
 
 // #3902 — mirrors the raster path's `texColor`/`albedo` composition

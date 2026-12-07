@@ -1,6 +1,30 @@
 {
  "angle": "angle_deg is measured in texture pixels from +u toward +v, along the stroke from root to tip. Where root is null the stroke's sense is not meaningful.",
  "cards": {
+  "0085bceece64": {
+   "games": {
+    "fo4": 66
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\characterassets\\hair\\male\\hair21_hairline2.nif",
+   "reason": "not hair",
+   "rect": [
+    5.70703125,
+    -8.9921875,
+    14.921875,
+    3.93359375
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "Hair21_Hairline2:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairshaved_d.dds",
+   "texture_size": [
+    256,
+    256
+   ]
+  },
   "00c9e0a29a6c": {
    "games": {
     "fo4": 22
@@ -306,6 +330,178 @@
     512
    ]
   },
+  "03517b13029c": {
+   "games": {
+    "fnv": 41,
+    "fo3": 42
+   },
+   "island": 1,
+   "model": "meshes\\characters\\hair\\hairbun.nif",
+   "reason": null,
+   "rect": [
+    0.009148221462965012,
+    0.014667749404907227,
+    0.9918476343154907,
+    0.7012844085693359
+   ],
+   "root": [
+    0.49238,
+    0.4255
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": -145.71,
+     "from": [
+      0.25756,
+      0.53143
+     ],
+     "to": [
+      0.00842,
+      0.36155
+     ]
+    },
+    {
+     "angle_deg": -141.55,
+     "from": [
+      0.27379,
+      0.44172
+     ],
+     "to": [
+      0.0466,
+      0.26135
+     ]
+    },
+    {
+     "angle_deg": -142.03,
+     "from": [
+      0.30242,
+      0.40546
+     ],
+     "to": [
+      0.07619,
+      0.2289
+     ]
+    },
+    {
+     "angle_deg": -117.65,
+     "from": [
+      0.33965,
+      0.37205
+     ],
+     "to": [
+      0.20315,
+      0.11151
+     ]
+    },
+    {
+     "angle_deg": -124.53,
+     "from": [
+      0.31961,
+      0.394
+     ],
+     "to": [
+      0.15542,
+      0.15541
+     ]
+    },
+    {
+     "angle_deg": -106.21,
+     "from": [
+      0.39597,
+      0.37587
+     ],
+     "to": [
+      0.30051,
+      0.04756
+     ]
+    },
+    {
+     "angle_deg": -94.37,
+     "from": [
+      0.46757,
+      0.35583
+     ],
+     "to": [
+      0.44561,
+      0.06856
+     ]
+    },
+    {
+     "angle_deg": -63.5,
+     "from": [
+      0.56207,
+      0.35106
+     ],
+     "to": [
+      0.7148,
+      0.0447
+     ]
+    },
+    {
+     "angle_deg": -79.89,
+     "from": [
+      0.68998,
+      0.39114
+     ],
+     "to": [
+      0.7463,
+      0.07524
+     ]
+    },
+    {
+     "angle_deg": -53.25,
+     "from": [
+      0.70525,
+      0.41882
+     ],
+     "to": [
+      0.86276,
+      0.2079
+     ]
+    },
+    {
+     "angle_deg": -32.71,
+     "from": [
+      0.72339,
+      0.3501
+     ],
+     "to": [
+      0.92099,
+      0.22317
+     ]
+    },
+    {
+     "angle_deg": -3.57,
+     "from": [
+      0.73294,
+      0.47703
+     ],
+     "to": [
+      0.8704,
+      0.46845
+     ]
+    },
+    {
+     "angle_deg": -51.7,
+     "from": [
+      0.86371,
+      0.46749
+     ],
+     "to": [
+      0.99258,
+      0.30429
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairbun.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "038db9d47cc4": {
    "games": {
     "oblivion": 59
@@ -351,6 +547,241 @@
     256,
     256
    ]
+  },
+  "04b8cf3f57de": {
+   "games": {
+    "skyrim_se": 65
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maleorchair27.nif",
+   "reason": null,
+   "rect": [
+    0.26123046875,
+    -0.2288818359375,
+    1.1015625,
+    1.337890625
+   ],
+   "root": [
+    0.60229,
+    -0.25992
+   ],
+   "set": "held_out",
+   "shape": "MaleOrcHair27",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 91.03,
+     "from": [
+      0.57107,
+      -0.22453
+     ],
+     "to": [
+      0.54609,
+      1.16805
+     ]
+    },
+    {
+     "angle_deg": 82.74,
+     "from": [
+      0.62311,
+      -0.18498
+     ],
+     "to": [
+      0.79172,
+      1.13891
+     ]
+    },
+    {
+     "angle_deg": 102.88,
+     "from": [
+      0.98116,
+      0.10644
+     ],
+     "to": [
+      0.70221,
+      1.32626
+     ]
+    },
+    {
+     "angle_deg": 87.26,
+     "from": [
+      0.37747,
+      -0.15792
+     ],
+     "to": [
+      0.43784,
+      1.10353
+     ]
+    },
+    {
+     "angle_deg": 108.44,
+     "from": [
+      0.66266,
+      0.19387
+     ],
+     "to": [
+      0.31294,
+      1.24299
+     ]
+    },
+    {
+     "angle_deg": 64.39,
+     "from": [
+      0.36706,
+      0.38121
+     ],
+     "to": [
+      0.56066,
+      0.78504
+     ]
+    },
+    {
+     "angle_deg": 122.75,
+     "from": [
+      0.90205,
+      0.28962
+     ],
+     "to": [
+      0.6356,
+      0.70386
+     ]
+    },
+    {
+     "angle_deg": 95.94,
+     "from": [
+      0.66682,
+      0.1106
+     ],
+     "to": [
+      0.60854,
+      0.67055
+     ]
+    },
+    {
+     "angle_deg": 50.26,
+     "from": [
+      0.81046,
+      0.21468
+     ],
+     "to": [
+      0.9541,
+      0.38746
+     ]
+    },
+    {
+     "angle_deg": 86.05,
+     "from": [
+      0.76883,
+      0.25632
+     ],
+     "to": [
+      0.80838,
+      0.82875
+     ]
+    },
+    {
+     "angle_deg": 109.68,
+     "from": [
+      0.74593,
+      0.01277
+     ],
+     "to": [
+      0.56274,
+      0.52484
+     ]
+    },
+    {
+     "angle_deg": 81.35,
+     "from": [
+      0.32335,
+      0.23966
+     ],
+     "to": [
+      0.41078,
+      0.81418
+     ]
+    },
+    {
+     "angle_deg": 97.55,
+     "from": [
+      0.46698,
+      -0.01429
+     ],
+     "to": [
+      0.38996,
+      0.56647
+     ]
+    },
+    {
+     "angle_deg": 83.16,
+     "from": [
+      0.45449,
+      -0.17874
+     ],
+     "to": [
+      0.51694,
+      0.34166
+     ]
+    },
+    {
+     "angle_deg": 95.91,
+     "from": [
+      0.77299,
+      -0.00388
+     ],
+     "to": [
+      0.69389,
+      0.76006
+     ]
+    },
+    {
+     "angle_deg": 105.15,
+     "from": [
+      1.05818,
+      0.28129
+     ],
+     "to": [
+      0.90205,
+      0.8579
+     ]
+    },
+    {
+     "angle_deg": 71.1,
+     "from": [
+      0.70221,
+      0.08562
+     ],
+     "to": [
+      0.93744,
+      0.77255
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairdreads2.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "0519cc783c82": {
+   "games": {
+    "oblivion": 139
+   },
+   "island": 17,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.26682597398757935,
+    0.18474239110946655,
+    0.4265371263027191,
+    0.363925039768219
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
   },
   "05259dd89821": {
    "games": {
@@ -548,6 +979,26 @@
     1024,
     1024
    ]
+  },
+  "0819d1e5a80a": {
+   "games": {
+    "oblivion": 142
+   },
+   "island": 16,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.5805684328079224,
+    0.13686639070510864,
+    0.7301275730133057,
+    0.400905966758728
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
   },
   "09138dc27527": {
    "games": {
@@ -753,6 +1204,26 @@
     256
    ]
   },
+  "0b0f98488258": {
+   "games": {
+    "skyrim_se": 198
+   },
+   "island": 14,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair02.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.8359375,
+    0.0115966796875,
+    0.9716796875,
+    0.1937255859375
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair02",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
   "0bb27a41c11c": {
    "games": {
     "skyrim_se": 22
@@ -901,6 +1372,26 @@
     1024
    ]
   },
+  "0ca0e048928a": {
+   "games": {
+    "oblivion": 105
+   },
+   "island": 8,
+   "model": "meshes\\characters\\hair\\orcupdo.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.7879465818405151,
+    0.9022923707962036,
+    0.9916260242462158,
+    0.9952843189239502
+   ],
+   "root": null,
+   "shape": "OrcUpdo_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
   "0cc6c3627a41": {
    "games": {
     "fnv": 24,
@@ -924,6 +1415,26 @@
     512,
     512
    ]
+  },
+  "0d33c934f8c0": {
+   "games": {
+    "skyrim_se": 287
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehairline03.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.70068359375,
+    0.53271484375,
+    0.80029296875,
+    1.0
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHairline03",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
   },
   "0e7054020587": {
    "games": {
@@ -967,6 +1478,26 @@
     128,
     128
    ]
+  },
+  "10796b4b4edb": {
+   "games": {
+    "skyrim_se": 279
+   },
+   "island": 7,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair01.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.77880859375,
+    0.165771484375,
+    0.84765625,
+    0.2340087890625
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair01",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
   },
   "10af90ffce0a": {
    "games": {
@@ -1466,6 +1997,46 @@
    "status": "unlabelable",
    "strokes": [],
    "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
+  "178d45336681": {
+   "games": {
+    "skyrim_se": 255
+   },
+   "island": 2,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair05.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.0509033203125,
+    0.0018625259399414062,
+    0.6416015625,
+    0.389404296875
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair05",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "18115237d27d": {
+   "games": {
+    "skyrim_se": 187
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitfemalehair03.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.1868896484375,
+    0.90234375,
+    0.268798828125,
+    0.99853515625
+   ],
+   "root": null,
+   "shape": "KhajiitFemaleHair03",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
    "texture_size": null
   },
   "1839d283110b": {
@@ -2118,6 +2689,26 @@
     512
    ]
   },
+  "1bc2e5896090": {
+   "games": {
+    "oblivion": 110
+   },
+   "island": 22,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.5501121878623962,
+    0.044377684593200684,
+    0.7221021056175232,
+    0.30515140295028687
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
   "1bd90cc1b6cb": {
    "games": {
     "skyrim_se": 24
@@ -2249,6 +2840,186 @@
    ],
    "root": null,
    "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
+  "1cfe2833da37": {
+   "games": {
+    "oblivion": 68
+   },
+   "island": 14,
+   "model": "meshes\\characters\\hair\\hairdremoralord.nif",
+   "reason": null,
+   "rect": [
+    0.12352444231510162,
+    0.050385355949401855,
+    0.9108100533485413,
+    0.5000739097595215
+   ],
+   "root": [
+    0.40832,
+    0.05172
+   ],
+   "set": "held_out",
+   "shape": "DremoraLord_Short:0",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 87.49,
+     "from": [
+      0.50005,
+      0.06721
+     ],
+     "to": [
+      0.51749,
+      0.46549
+     ]
+    },
+    {
+     "angle_deg": 63.28,
+     "from": [
+      0.63635,
+      0.05172
+     ],
+     "to": [
+      0.74358,
+      0.26474
+     ]
+    },
+    {
+     "angle_deg": 104.35,
+     "from": [
+      0.7326,
+      0.20923
+     ],
+     "to": [
+      0.68092,
+      0.41127
+     ]
+    },
+    {
+     "angle_deg": 87.51,
+     "from": [
+      0.64733,
+      0.10401
+     ],
+     "to": [
+      0.6609,
+      0.41643
+     ]
+    },
+    {
+     "angle_deg": 87.01,
+     "from": [
+      0.6202,
+      0.09368
+     ],
+     "to": [
+      0.63829,
+      0.44032
+     ]
+    },
+    {
+     "angle_deg": 107.29,
+     "from": [
+      0.48778,
+      0.06592
+     ],
+     "to": [
+      0.40057,
+      0.34607
+     ]
+    },
+    {
+     "angle_deg": 103.5,
+     "from": [
+      0.41672,
+      0.07496
+     ],
+     "to": [
+      0.32563,
+      0.45452
+     ]
+    },
+    {
+     "angle_deg": 90.23,
+     "from": [
+      0.32628,
+      0.11563
+     ],
+     "to": [
+      0.32499,
+      0.43967
+     ]
+    },
+    {
+     "angle_deg": 122.6,
+     "from": [
+      0.30109,
+      0.1053
+     ],
+     "to": [
+      0.18094,
+      0.29314
+     ]
+    },
+    {
+     "angle_deg": 93.18,
+     "from": [
+      0.21905,
+      0.07819
+     ],
+     "to": [
+      0.2029,
+      0.36931
+     ]
+    },
+    {
+     "angle_deg": 90.16,
+     "from": [
+      0.14411,
+      0.20664
+     ],
+     "to": [
+      0.14347,
+      0.43257
+     ]
+    },
+    {
+     "angle_deg": 91.46,
+     "from": [
+      0.24941,
+      0.12015
+     ],
+     "to": [
+      0.24101,
+      0.45
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\dremora.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "1de93d5e7704": {
+   "games": {
+    "oblivion": 115
+   },
+   "island": 3,
+   "model": "meshes\\characters\\hair\\orcupdo.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.0,
+    0.0,
+    1.0,
+    0.4204503297805786
+   ],
+   "root": null,
+   "shape": "OrcUpdo_short:0",
    "status": "unlabelable",
    "strokes": [],
    "texture": "textures\\grey.dds",
@@ -2698,6 +3469,152 @@
     2048,
     2048
    ]
+  },
+  "1e564bdb1618": {
+   "games": {
+    "fnv": 37,
+    "fo3": 38
+   },
+   "island": 12,
+   "model": "meshes\\characters\\hair\\hairmessy01child.nif",
+   "reason": null,
+   "rect": [
+    0.5316800475120544,
+    0.8365257382392883,
+    0.9955192804336548,
+    0.9855135679244995
+   ],
+   "root": [
+    0.53717,
+    0.9077
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 6.42,
+     "from": [
+      0.55951,
+      0.90164
+     ],
+     "to": [
+      0.96731,
+      0.9475
+     ]
+    },
+    {
+     "angle_deg": -0.23,
+     "from": [
+      0.60571,
+      0.9331
+     ],
+     "to": [
+      0.98094,
+      0.93158
+     ]
+    },
+    {
+     "angle_deg": 2.55,
+     "from": [
+      0.59775,
+      0.87625
+     ],
+     "to": [
+      0.76814,
+      0.88383
+     ]
+    },
+    {
+     "angle_deg": 8.24,
+     "from": [
+      0.58261,
+      0.8861
+     ],
+     "to": [
+      0.70567,
+      0.90391
+     ]
+    },
+    {
+     "angle_deg": -21.41,
+     "from": [
+      0.72422,
+      0.90012
+     ],
+     "to": [
+      0.83441,
+      0.85692
+     ]
+    },
+    {
+     "angle_deg": -17.99,
+     "from": [
+      0.74429,
+      0.91415
+     ],
+     "to": [
+      0.95557,
+      0.84555
+     ]
+    },
+    {
+     "angle_deg": 5.87,
+     "from": [
+      0.59851,
+      0.92514
+     ],
+     "to": [
+      0.85675,
+      0.95167
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairmessy01.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "1ed07767a2ea": {
+   "games": {
+    "skyrim_se": 246
+   },
+   "island": 14,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitfemalehair04.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.17138671875,
+    0.1844482421875,
+    0.55078125,
+    0.54833984375
+   ],
+   "root": null,
+   "shape": "KhajiitFemaleHair04",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "1ed1aa19fd6c": {
+   "games": {
+    "skyrim_se": 158
+   },
+   "island": 5,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair05.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.17138671875,
+    0.1844482421875,
+    0.55078125,
+    0.54833984375
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair05",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
   },
   "1f7274f37738": {
    "games": {
@@ -3590,6 +4507,26 @@
     256
    ]
   },
+  "234e016b0ee9": {
+   "games": {
+    "oblivion": 133
+   },
+   "island": 9,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.5501121878623962,
+    0.044377684593200684,
+    0.7301275730133057,
+    0.400905966758728
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
   "254bebb5cdf8": {
    "games": {
     "oblivion": 56
@@ -4306,6 +5243,222 @@
     512
    ]
   },
+  "2ca3f7af1577": {
+   "games": {
+    "fnv": 26,
+    "fo3": 27
+   },
+   "island": 1,
+   "model": "meshes\\characters\\hair\\hairbaldingold.nif",
+   "reason": null,
+   "rect": [
+    0.008844133466482162,
+    0.023778855800628662,
+    0.9921705722808838,
+    0.5746812224388123
+   ],
+   "root": [
+    0.51175,
+    0.21712
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 28.6,
+     "from": [
+      0.74132,
+      0.18099
+     ],
+     "to": [
+      0.89304,
+      0.2637
+     ]
+    },
+    {
+     "angle_deg": 65.08,
+     "from": [
+      0.84648,
+      0.26049
+     ],
+     "to": [
+      0.93638,
+      0.45401
+     ]
+    },
+    {
+     "angle_deg": 23.12,
+     "from": [
+      0.74453,
+      0.21471
+     ],
+     "to": [
+      0.86494,
+      0.26611
+     ]
+    },
+    {
+     "angle_deg": 42.73,
+     "from": [
+      0.77504,
+      0.27895
+     ],
+     "to": [
+      0.80634,
+      0.30786
+     ]
+    },
+    {
+     "angle_deg": -8.14,
+     "from": [
+      0.7357,
+      0.32473
+     ],
+     "to": [
+      0.83123,
+      0.31107
+     ]
+    },
+    {
+     "angle_deg": 59.48,
+     "from": [
+      0.84728,
+      0.18821
+     ],
+     "to": [
+      0.93959,
+      0.3448
+     ]
+    },
+    {
+     "angle_deg": 17.7,
+     "from": [
+      0.70279,
+      0.33115
+     ],
+     "to": [
+      0.79591,
+      0.36086
+     ]
+    },
+    {
+     "angle_deg": 93.2,
+     "from": [
+      0.74935,
+      0.35845
+     ],
+     "to": [
+      0.74373,
+      0.45883
+     ]
+    },
+    {
+     "angle_deg": 82.26,
+     "from": [
+      0.76781,
+      0.36969
+     ],
+     "to": [
+      0.77905,
+      0.4524
+     ]
+    },
+    {
+     "angle_deg": 99.27,
+     "from": [
+      0.24685,
+      0.36247
+     ],
+     "to": [
+      0.23401,
+      0.44116
+     ]
+    },
+    {
+     "angle_deg": 97.42,
+     "from": [
+      0.2918,
+      0.38575
+     ],
+     "to": [
+      0.28458,
+      0.44116
+     ]
+    },
+    {
+     "angle_deg": 163.05,
+     "from": [
+      0.24364,
+      0.31107
+     ],
+     "to": [
+      0.14089,
+      0.34239
+     ]
+    },
+    {
+     "angle_deg": 147.82,
+     "from": [
+      0.19869,
+      0.27494
+     ],
+     "to": [
+      0.09915,
+      0.33757
+     ]
+    },
+    {
+     "angle_deg": 97.12,
+     "from": [
+      0.07748,
+      0.33356
+     ],
+     "to": [
+      0.06303,
+      0.44919
+     ]
+    },
+    {
+     "angle_deg": 150.07,
+     "from": [
+      0.22277,
+      0.20026
+     ],
+     "to": [
+      0.0847,
+      0.27976
+     ]
+    },
+    {
+     "angle_deg": 168.0,
+     "from": [
+      0.24043,
+      0.22837
+     ],
+     "to": [
+      0.0855,
+      0.26129
+     ]
+    },
+    {
+     "angle_deg": 147.05,
+     "from": [
+      0.1441,
+      0.27414
+     ],
+     "to": [
+      0.04376,
+      0.33918
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairbalding.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "2d9727ec5ba0": {
    "games": {
     "fo4": 50
@@ -4643,6 +5796,124 @@
     }
    ],
    "texture": "textures\\characters\\hair\\beardlincoln.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "339b176b83e9": {
+   "games": {
+    "oblivion": 127
+   },
+   "island": 20,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.2546464800834656,
+    0.010122954845428467,
+    0.37465745210647583,
+    0.22463732957839966
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
+  "35ee86c0a43f": {
+   "games": {
+    "fnv": 33,
+    "fo3": 34
+   },
+   "island": 4,
+   "model": "meshes\\characters\\hair\\hairchildmshort03.nif",
+   "reason": null,
+   "rect": [
+    0.6289991140365601,
+    0.6914499998092651,
+    0.7569366097450256,
+    0.9969220757484436
+   ],
+   "root": [
+    0.67732,
+    0.71462
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 88.8,
+     "from": [
+      0.70171,
+      0.73167
+     ],
+     "to": [
+      0.70618,
+      0.94514
+     ]
+    },
+    {
+     "angle_deg": 90.52,
+     "from": [
+      0.746,
+      0.74019
+     ],
+     "to": [
+      0.74438,
+      0.92038
+     ]
+    },
+    {
+     "angle_deg": 89.27,
+     "from": [
+      0.65253,
+      0.72964
+     ],
+     "to": [
+      0.65538,
+      0.95407
+     ]
+    },
+    {
+     "angle_deg": 87.26,
+     "from": [
+      0.67407,
+      0.74465
+     ],
+     "to": [
+      0.68139,
+      0.89766
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairchildmshort01.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "369f14824272": {
+   "games": {
+    "fnv": 36,
+    "fo3": 37
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\hairraiderspike.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.6196269989013672,
+    0.2085719108581543,
+    0.9928746819496155,
+    0.7873402237892151
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\characters\\hair\\hairraider01.dds",
    "texture_size": [
     512,
     512
@@ -5278,6 +6549,50 @@
     512
    ]
   },
+  "3aa297038c14": {
+   "games": {
+    "skyrim_se": 106
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehairline04.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.50537109375,
+    0.58203125,
+    0.681640625,
+    1.005859375
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHairline04",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "3acf0eafdcb6": {
+   "games": {
+    "skyrim_se": 61
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\femaledarkelfhair06_shaved.nif",
+   "reason": "not hair",
+   "rect": [
+    0.07049560546875,
+    0.09649658203125,
+    0.88037109375,
+    0.8525390625
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "FemaleDarkElfHair06_shaved",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairshaved.dds",
+   "texture_size": [
+    64,
+    64
+   ]
+  },
   "3b144dc9a797": {
    "games": {
     "oblivion": 3
@@ -5321,6 +6636,26 @@
    "texture": "textures\\grey.dds",
    "texture_size": null
   },
+  "3b67ccde5049": {
+   "games": {
+    "oblivion": 136
+   },
+   "island": 8,
+   "model": "meshes\\characters\\hair\\orcheadband.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.8444523215293884,
+    0.6996890306472778,
+    0.9837504625320435,
+    0.9987953901290894
+   ],
+   "root": null,
+   "shape": "OrcHeadband_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
   "3ccc05ce7aea": {
    "games": {
     "oblivion": 22
@@ -5339,6 +6674,31 @@
    "status": "unlabelable",
    "strokes": [],
    "texture": "textures\\characters\\hair\\dremora.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "3cd10ed076c0": {
+   "games": {
+    "fnv": 50,
+    "fo3": 51
+   },
+   "island": 1,
+   "model": "meshes\\characters\\hair\\hairafricanamericanf.nif",
+   "reason": "not hair",
+   "rect": [
+    0.31529733538627625,
+    0.4546108841896057,
+    0.6858288049697876,
+    0.9611749053001404
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "Hat",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\characters\\hair\\hairafricanamericanbase.dds",
    "texture_size": [
     512,
     512
@@ -5405,6 +6765,26 @@
    "status": "unlabelable",
    "strokes": [],
    "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
+  },
+  "40ec15dce8b5": {
+   "games": {
+    "skyrim_se": 263
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair03.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.003940582275390625,
+    0.35791015625,
+    0.70263671875,
+    0.54052734375
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair03",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
    "texture_size": null
   },
   "42197e81ae5f": {
@@ -5881,6 +7261,26 @@
     512,
     512
    ]
+  },
+  "465cc0ba80fb": {
+   "games": {
+    "skyrim_se": 211
+   },
+   "island": 16,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.499755859375,
+    0.011383056640625,
+    0.853515625,
+    0.265380859375
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
   },
   "474dc6a73b79": {
    "games": {
@@ -6520,6 +7920,314 @@
     1024
    ]
   },
+  "4c87f4e7ea8c": {
+   "games": {
+    "skyrim_se": 295
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair03.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.003940582275390625,
+    0.052642822265625,
+    0.70263671875,
+    0.54052734375
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair03",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "4d5a08c35e6c": {
+   "games": {
+    "fnv": 29,
+    "fo3": 30
+   },
+   "island": 4,
+   "model": "meshes\\clutter\\skeleton\\westmothercorpse.nif",
+   "reason": null,
+   "rect": [
+    -0.003723443951457739,
+    0.6612401008605957,
+    0.2059388905763626,
+    0.9988512992858887
+   ],
+   "root": [
+    0.09954,
+    0.68012
+   ],
+   "set": "held_out",
+   "shape": "HairWastelandF",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 106.2,
+     "from": [
+      0.144,
+      0.71017
+     ],
+     "to": [
+      0.08561,
+      0.91112
+     ]
+    },
+    {
+     "angle_deg": 108.67,
+     "from": [
+      0.07438,
+      0.67205
+     ],
+     "to": [
+      0.038,
+      0.7797
+     ]
+    },
+    {
+     "angle_deg": 74.76,
+     "from": [
+      0.03351,
+      0.66577
+     ],
+     "to": [
+      0.04878,
+      0.72183
+     ]
+    },
+    {
+     "angle_deg": 85.42,
+     "from": [
+      0.1714,
+      0.74112
+     ],
+     "to": [
+      0.17948,
+      0.84204
+     ]
+    },
+    {
+     "angle_deg": 108.2,
+     "from": [
+      0.18218,
+      0.78373
+     ],
+     "to": [
+      0.13322,
+      0.93265
+     ]
+    },
+    {
+     "angle_deg": 100.27,
+     "from": [
+      0.12514,
+      0.68864
+     ],
+     "to": [
+      0.10807,
+      0.78284
+     ]
+    },
+    {
+     "angle_deg": 149.58,
+     "from": [
+      0.11481,
+      0.77162
+     ],
+     "to": [
+      0.04833,
+      0.81065
+     ]
+    },
+    {
+     "angle_deg": 93.21,
+     "from": [
+      0.04699,
+      0.80661
+     ],
+     "to": [
+      0.04294,
+      0.87883
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairwastelandf.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "4ea4df75d88d": {
+   "games": {
+    "skyrim_se": 43
+   },
+   "island": 15,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maleredguardhair08.nif",
+   "reason": null,
+   "rect": [
+    -0.0726318359375,
+    -0.74609375,
+    1.1484375,
+    2.064453125
+   ],
+   "root": [
+    0.48745,
+    -0.76443
+   ],
+   "set": "held_out",
+   "shape": "MaleRedGuardHair08",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 82.68,
+     "from": [
+      0.53977,
+      -0.64121
+     ],
+     "to": [
+      0.7341,
+      0.87109
+     ]
+    },
+    {
+     "angle_deg": 93.57,
+     "from": [
+      0.49119,
+      -0.60387
+     ],
+     "to": [
+      0.36787,
+      1.37145
+     ]
+    },
+    {
+     "angle_deg": 81.74,
+     "from": [
+      0.52109,
+      -0.61507
+     ],
+     "to": [
+      0.8051,
+      1.34158
+     ]
+    },
+    {
+     "angle_deg": 93.22,
+     "from": [
+      0.51735,
+      -0.74203
+     ],
+     "to": [
+      0.37534,
+      1.77846
+     ]
+    },
+    {
+     "angle_deg": 96.46,
+     "from": [
+      0.33797,
+      0.16908
+     ],
+     "to": [
+      0.21839,
+      1.22582
+     ]
+    },
+    {
+     "angle_deg": 89.34,
+     "from": [
+      0.7752,
+      0.32965
+     ],
+     "to": [
+      0.79389,
+      1.94276
+     ]
+    },
+    {
+     "angle_deg": 88.1,
+     "from": [
+      0.50614,
+      -0.72709
+     ],
+     "to": [
+      0.59209,
+      1.86808
+     ]
+    },
+    {
+     "angle_deg": 90.57,
+     "from": [
+      0.38282,
+      0.15415
+     ],
+     "to": [
+      0.36413,
+      2.02865
+     ]
+    },
+    {
+     "angle_deg": 91.01,
+     "from": [
+      0.52109,
+      0.06453
+     ],
+     "to": [
+      0.48745,
+      1.96517
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairdreads2.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "4ffac806a1c3": {
+   "games": {
+    "skyrim_se": 141
+   },
+   "island": 7,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitfemalehair03.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.7626953125,
+    0.53515625,
+    0.99853515625,
+    0.8837890625
+   ],
+   "root": null,
+   "shape": "KhajiitFemaleHair03",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "5027b9311931": {
+   "games": {
+    "skyrim_se": 64
+   },
+   "island": 9,
+   "model": "meshes\\dlc01\\armor\\falmerheavy\\cuirass_go.nif",
+   "reason": "not hair",
+   "rect": [
+    0.71484375,
+    0.2176513671875,
+    0.81103515625,
+    0.328857421875
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "falmerCuirasssfix01:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\dlc01\\armor\\falmer\\falmerheavycuirass.dds",
+   "texture_size": [
+    2048,
+    2048
+   ]
+  },
   "509848ed0628": {
    "games": {
     "oblivion": 70
@@ -6535,6 +8243,50 @@
    ],
    "root": null,
    "shape": "OrcTwoBraids_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
+  "513dd5260615": {
+   "games": {
+    "skyrim_se": 55
+   },
+   "island": 2,
+   "model": "meshes\\actors\\character\\character assets\\hair\\argonianfemalehorns03hairline.nif",
+   "reason": "not hair",
+   "rect": [
+    0.974609375,
+    0.1510009765625,
+    0.998046875,
+    0.2391357421875
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "ArgonianFemaleHorns03Hairline",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\argonianfemale\\argonianfemalehair.dds",
+   "texture_size": [
+    1024,
+    1024
+   ]
+  },
+  "5182d114dbd9": {
+   "games": {
+    "oblivion": 148
+   },
+   "island": 28,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.7937209010124207,
+    0.7068031430244446,
+    0.9916433691978455,
+    0.9936249256134033
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
    "status": "unlabelable",
    "strokes": [],
    "texture": "textures\\grey.dds",
@@ -6644,6 +8396,30 @@
     512
    ]
   },
+  "54ce2b032e26": {
+   "games": {
+    "fo4": 68
+   },
+   "island": 11,
+   "model": "meshes\\effects\\lookupexamples\\cratelargeremaprealexample.nif",
+   "reason": "not hair",
+   "rect": [
+    0.6494140625,
+    0.33642578125,
+    0.7216796875,
+    0.43115234375
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "CrateLargeRemapRealExample:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\setdressing\\crates\\cratelarge01_d.dds",
+   "texture_size": [
+    1024,
+    1024
+   ]
+  },
   "55b9912be7d7": {
    "games": {
     "fo4": 7
@@ -6667,6 +8443,26 @@
     2048
    ]
   },
+  "569d563eb704": {
+   "games": {
+    "oblivion": 145
+   },
+   "island": 4,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.5959604978561401,
+    0.5380451679229736,
+    0.6289878487586975,
+    0.6040998697280884
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
   "571edbfb1658": {
    "games": {
     "skyrim_se": 33
@@ -6688,6 +8484,30 @@
    "texture_size": [
     1024,
     1024
+   ]
+  },
+  "576f6673dcfe": {
+   "games": {
+    "skyrim_se": 49
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maleredguardhair03_hairline.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.80615234375,
+    0.063232421875,
+    1.0322265625,
+    0.458984375
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "MaleRedGuardHair03_hairline",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\haircurly2.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "57ab7930f023": {
@@ -7049,6 +8869,87 @@
     512,
     512
    ]
+  },
+  "58aded692565": {
+   "games": {
+    "fo4": 65
+   },
+   "island": 100,
+   "model": "meshes\\actors\\character\\characterassets\\hair\\female\\hairlong02.nif",
+   "reason": null,
+   "rect": [
+    0.86767578125,
+    0.4814453125,
+    0.9189453125,
+    0.88720703125
+   ],
+   "root": [
+    0.8925,
+    0.46155
+   ],
+   "set": "held_out",
+   "shape": "HairLong02",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 88.52,
+     "from": [
+      0.89898,
+      0.48581
+     ],
+     "to": [
+      0.90871,
+      0.86317
+     ]
+    },
+    {
+     "angle_deg": 87.49,
+     "from": [
+      0.87953,
+      0.52246
+     ],
+     "to": [
+      0.89466,
+      0.86802
+     ]
+    },
+    {
+     "angle_deg": 88.45,
+     "from": [
+      0.86819,
+      0.55211
+     ],
+     "to": [
+      0.87683,
+      0.87233
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairlong01_d.dds",
+   "texture_size": [
+    2048,
+    2048
+   ]
+  },
+  "58d8f070432e": {
+   "games": {
+    "skyrim_se": 161
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.01203155517578125,
+    0.035369873046875,
+    0.18701171875,
+    0.416748046875
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
   },
   "596e2923b126": {
    "games": {
@@ -8092,6 +9993,100 @@
     512
    ]
   },
+  "6b10c474c958": {
+   "games": {
+    "fo4": 67
+   },
+   "island": 129,
+   "model": "meshes\\dlc04\\loadscreenart\\dlc04raideroperators01.nif",
+   "reason": null,
+   "rect": [
+    0.5078125,
+    0.20654296875,
+    0.986328125,
+    0.327392578125
+   ],
+   "root": [
+    0.52168,
+    0.26003
+   ],
+   "set": "held_out",
+   "shape": "DLC04_FemaleHair40:0",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 2.77,
+     "from": [
+      0.52559,
+      0.24674
+     ],
+     "to": [
+      0.96191,
+      0.26785
+     ]
+    },
+    {
+     "angle_deg": 4.55,
+     "from": [
+      0.55293,
+      0.21351
+     ],
+     "to": [
+      0.97012,
+      0.24674
+     ]
+    },
+    {
+     "angle_deg": -2.3,
+     "from": [
+      0.51816,
+      0.30069
+     ],
+     "to": [
+      0.94668,
+      0.28349
+     ]
+    },
+    {
+     "angle_deg": -4.3,
+     "from": [
+      0.52871,
+      0.32141
+     ],
+     "to": [
+      0.91387,
+      0.29248
+     ]
+    },
+    {
+     "angle_deg": 0.18,
+     "from": [
+      0.53652,
+      0.31593
+     ],
+     "to": [
+      0.78262,
+      0.31672
+     ]
+    },
+    {
+     "angle_deg": 2.58,
+     "from": [
+      0.53965,
+      0.27332
+     ],
+     "to": [
+      0.94785,
+      0.2917
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairshort01grayscale_d.dds",
+   "texture_size": [
+    1024,
+    1024
+   ]
+  },
   "6cec87626c4c": {
    "games": {
     "fnv": 5,
@@ -8455,6 +10450,276 @@
     1024
    ]
   },
+  "753fc599b733": {
+   "games": {
+    "skyrim_se": 62
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\female\\hairline10.nif",
+   "reason": null,
+   "rect": [
+    0.0016641616821289062,
+    0.0010585784912109375,
+    0.55419921875,
+    0.732421875
+   ],
+   "root": [
+    0.27307,
+    -0.0008
+   ],
+   "set": "held_out",
+   "shape": "Hairline10",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 89.16,
+     "from": [
+      0.26139,
+      0.02155
+     ],
+     "to": [
+      0.27112,
+      0.68618
+     ]
+    },
+    {
+     "angle_deg": 85.13,
+     "from": [
+      0.31199,
+      0.03904
+     ],
+     "to": [
+      0.3694,
+      0.71242
+     ]
+    },
+    {
+     "angle_deg": 84.6,
+     "from": [
+      0.37135,
+      0.07596
+     ],
+     "to": [
+      0.42876,
+      0.68327
+     ]
+    },
+    {
+     "angle_deg": 84.02,
+     "from": [
+      0.34021,
+      0.15661
+     ],
+     "to": [
+      0.39568,
+      0.68618
+     ]
+    },
+    {
+     "angle_deg": 90.37,
+     "from": [
+      0.18841,
+      0.21103
+     ],
+     "to": [
+      0.18549,
+      0.66869
+     ]
+    },
+    {
+     "angle_deg": 90.61,
+     "from": [
+      0.10667,
+      0.12941
+     ],
+     "to": [
+      0.10083,
+      0.67646
+     ]
+    },
+    {
+     "angle_deg": 85.47,
+     "from": [
+      0.43071,
+      0.12649
+     ],
+     "to": [
+      0.47644,
+      0.70367
+     ]
+    },
+    {
+     "angle_deg": 85.79,
+     "from": [
+      0.42195,
+      0.28973
+     ],
+     "to": [
+      0.45114,
+      0.68618
+     ]
+    },
+    {
+     "angle_deg": 92.03,
+     "from": [
+      0.22538,
+      0.39565
+     ],
+     "to": [
+      0.21565,
+      0.67063
+     ]
+    },
+    {
+     "angle_deg": 88.23,
+     "from": [
+      0.12807,
+      0.2567
+     ],
+     "to": [
+      0.13975,
+      0.63371
+     ]
+    },
+    {
+     "angle_deg": 87.15,
+     "from": [
+      0.17673,
+      0.05847
+     ],
+     "to": [
+      0.20008,
+      0.52682
+     ]
+    },
+    {
+     "angle_deg": 86.84,
+     "from": [
+      0.14364,
+      0.10317
+     ],
+     "to": [
+      0.16505,
+      0.49087
+     ]
+    },
+    {
+     "angle_deg": 89.77,
+     "from": [
+      0.38205,
+      0.07111
+     ],
+     "to": [
+      0.384,
+      0.56569
+     ]
+    },
+    {
+     "angle_deg": 81.34,
+     "from": [
+      0.45893,
+      0.34221
+     ],
+     "to": [
+      0.51148,
+      0.68715
+     ]
+    },
+    {
+     "angle_deg": 92.57,
+     "from": [
+      0.51245,
+      0.38593
+     ],
+     "to": [
+      0.49882,
+      0.69007
+     ]
+    },
+    {
+     "angle_deg": 82.77,
+     "from": [
+      0.28085,
+      0.07111
+     ],
+     "to": [
+      0.32659,
+      0.4316
+     ]
+    },
+    {
+     "angle_deg": 94.94,
+     "from": [
+      0.31588,
+      0.26739
+     ],
+     "to": [
+      0.27696,
+      0.71727
+     ]
+    },
+    {
+     "angle_deg": 96.44,
+     "from": [
+      0.07845,
+      0.32957
+     ],
+     "to": [
+      0.03855,
+      0.68327
+     ]
+    },
+    {
+     "angle_deg": 78.61,
+     "from": [
+      0.13099,
+      0.11872
+     ],
+     "to": [
+      0.19814,
+      0.45201
+     ]
+    },
+    {
+     "angle_deg": 98.88,
+     "from": [
+      0.30615,
+      0.1022
+     ],
+     "to": [
+      0.24874,
+      0.4695
+     ]
+    },
+    {
+     "angle_deg": 87.38,
+     "from": [
+      0.21857,
+      0.14593
+     ],
+     "to": [
+      0.23414,
+      0.48601
+     ]
+    },
+    {
+     "angle_deg": 105.05,
+     "from": [
+      0.3947,
+      0.27905
+     ],
+     "to": [
+      0.29934,
+      0.63371
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairlong.dds",
+   "texture_size": [
+    2048,
+    2048
+   ]
+  },
   "77468a81c159": {
    "games": {
     "fo4": 28
@@ -8723,6 +10988,432 @@
    "texture": "textures\\characters\\hair\\grey.dds",
    "texture_size": [
     512,
+    512
+   ]
+  },
+  "791299aa1c90": {
+   "games": {
+    "skyrim_se": 56
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\malehumanoldhair02.nif",
+   "reason": null,
+   "rect": [
+    0.046844482421875,
+    0.1776123046875,
+    0.951171875,
+    0.88427734375
+   ],
+   "root": [
+    0.47434,
+    0.44367
+   ],
+   "set": "held_out",
+   "shape": "MaleHumanOldHair02",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 98.44,
+     "from": [
+      0.48498,
+      0.49299
+     ],
+     "to": [
+      0.46273,
+      0.64288
+     ]
+    },
+    {
+     "angle_deg": 73.98,
+     "from": [
+      0.46467,
+      0.63901
+     ],
+     "to": [
+      0.49659,
+      0.75021
+     ]
+    },
+    {
+     "angle_deg": 121.53,
+     "from": [
+      0.49659,
+      0.75601
+     ],
+     "to": [
+      0.43371,
+      0.85852
+     ]
+    },
+    {
+     "angle_deg": 152.17,
+     "from": [
+      0.45983,
+      0.44271
+     ],
+     "to": [
+      0.21992,
+      0.56938
+     ]
+    },
+    {
+     "angle_deg": 132.27,
+     "from": [
+      0.45499,
+      0.44367
+     ],
+     "to": [
+      0.32053,
+      0.59162
+     ]
+    },
+    {
+     "angle_deg": 61.84,
+     "from": [
+      0.2799,
+      0.66415
+     ],
+     "to": [
+      0.36116,
+      0.81597
+     ]
+    },
+    {
+     "angle_deg": 169.28,
+     "from": [
+      0.45112,
+      0.4311
+     ],
+     "to": [
+      0.13963,
+      0.49009
+     ]
+    },
+    {
+     "angle_deg": 114.56,
+     "from": [
+      0.46854,
+      0.49396
+     ],
+     "to": [
+      0.39695,
+      0.65061
+     ]
+    },
+    {
+     "angle_deg": 65.86,
+     "from": [
+      0.51207,
+      0.49106
+     ],
+     "to": [
+      0.57882,
+      0.63997
+     ]
+    },
+    {
+     "angle_deg": -19.4,
+     "from": [
+      0.47337,
+      0.46398
+     ],
+     "to": [
+      0.71232,
+      0.37985
+     ]
+    },
+    {
+     "angle_deg": -22.46,
+     "from": [
+      0.45596,
+      0.4369
+     ],
+     "to": [
+      0.69684,
+      0.3373
+     ]
+    },
+    {
+     "angle_deg": -52.11,
+     "from": [
+      0.62041,
+      0.42046
+     ],
+     "to": [
+      0.74908,
+      0.25511
+     ]
+    },
+    {
+     "angle_deg": -73.1,
+     "from": [
+      0.56721,
+      0.3199
+     ],
+     "to": [
+      0.60687,
+      0.18935
+     ]
+    },
+    {
+     "angle_deg": -142.1,
+     "from": [
+      0.51013,
+      0.38759
+     ],
+     "to": [
+      0.30892,
+      0.23093
+     ]
+    },
+    {
+     "angle_deg": 174.31,
+     "from": [
+      0.4163,
+      0.41756
+     ],
+     "to": [
+      0.15414,
+      0.44367
+     ]
+    },
+    {
+     "angle_deg": 179.53,
+     "from": [
+      0.37663,
+      0.39145
+     ],
+     "to": [
+      0.13769,
+      0.39339
+     ]
+    },
+    {
+     "angle_deg": -160.17,
+     "from": [
+      0.34084,
+      0.38565
+     ],
+     "to": [
+      0.09416,
+      0.29669
+     ]
+    },
+    {
+     "angle_deg": -142.68,
+     "from": [
+      0.45403,
+      0.40499
+     ],
+     "to": [
+      0.33987,
+      0.31796
+     ]
+    },
+    {
+     "angle_deg": 47.85,
+     "from": [
+      0.58075,
+      0.49782
+     ],
+     "to": [
+      0.67265,
+      0.59936
+     ]
+    },
+    {
+     "angle_deg": 29.73,
+     "from": [
+      0.63299,
+      0.49396
+     ],
+     "to": [
+      0.76165,
+      0.56745
+     ]
+    },
+    {
+     "angle_deg": 45.81,
+     "from": [
+      0.63976,
+      0.61773
+     ],
+     "to": [
+      0.7394,
+      0.72024
+     ]
+    },
+    {
+     "angle_deg": 117.01,
+     "from": [
+      0.7307,
+      0.73281
+     ],
+     "to": [
+      0.67846,
+      0.83531
+     ]
+    },
+    {
+     "angle_deg": 113.92,
+     "from": [
+      0.68813,
+      0.74248
+     ],
+     "to": [
+      0.64266,
+      0.84498
+     ]
+    },
+    {
+     "angle_deg": 102.75,
+     "from": [
+      0.58462,
+      0.76665
+     ],
+     "to": [
+      0.56624,
+      0.84788
+     ]
+    },
+    {
+     "angle_deg": 63.66,
+     "from": [
+      0.54399,
+      0.64191
+     ],
+     "to": [
+      0.59043,
+      0.73571
+     ]
+    },
+    {
+     "angle_deg": 108.44,
+     "from": [
+      0.5169,
+      0.54811
+     ],
+     "to": [
+      0.48014,
+      0.65835
+     ]
+    },
+    {
+     "angle_deg": -6.93,
+     "from": [
+      0.68813,
+      0.47655
+     ],
+     "to": [
+      0.86323,
+      0.45528
+     ]
+    },
+    {
+     "angle_deg": 18.29,
+     "from": [
+      0.49852,
+      0.45238
+     ],
+     "to": [
+      0.61848,
+      0.49202
+     ]
+    },
+    {
+     "angle_deg": -16.26,
+     "from": [
+      0.48208,
+      0.48042
+     ],
+     "to": [
+      0.77713,
+      0.39436
+     ]
+    },
+    {
+     "angle_deg": -122.19,
+     "from": [
+      0.51594,
+      0.39532
+     ],
+     "to": [
+      0.39115,
+      0.19709
+     ]
+    },
+    {
+     "angle_deg": 124.23,
+     "from": [
+      0.44629,
+      0.50943
+     ],
+     "to": [
+      0.33117,
+      0.67865
+     ]
+    },
+    {
+     "angle_deg": 128.59,
+     "from": [
+      0.24991,
+      0.61193
+     ],
+     "to": [
+      0.18896,
+      0.68832
+     ]
+    },
+    {
+     "angle_deg": -178.7,
+     "from": [
+      0.25958,
+      0.70863
+     ],
+     "to": [
+      0.08932,
+      0.70476
+     ]
+    },
+    {
+     "angle_deg": 149.69,
+     "from": [
+      0.25474,
+      0.52007
+     ],
+     "to": [
+      0.14059,
+      0.58679
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairshort_old.dds",
+   "texture_size": [
+    2048,
+    2048
+   ]
+  },
+  "7a100e076b3b": {
+   "games": {
+    "skyrim_se": 53
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maledremorahair02_horns.nif",
+   "reason": "not hair",
+   "rect": [
+    0.320556640625,
+    0.01873779296875,
+    0.99365234375,
+    0.9833984375
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "MaleDremoraHair02_horns",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairdremora.dds",
+   "texture_size": [
+    1024,
     512
    ]
   },
@@ -9194,6 +11885,433 @@
     512
    ]
   },
+  "7b7c7a1e8f82": {
+   "games": {
+    "fnv": 47,
+    "fo3": 48
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\haircurlyf.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.4528653919696808,
+    0.4074386954307556,
+    0.5704336166381836,
+    0.525006890296936
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "Hat",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\characters\\hair\\hairchildmcurly.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "7c0ed3b2f266": {
+   "games": {
+    "skyrim_se": 60
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\beards\\humanbeardshort09.nif",
+   "reason": null,
+   "rect": [
+    0.0011320114135742188,
+    0.1800537109375,
+    0.5849609375,
+    0.935546875
+   ],
+   "root": [
+    0.06436,
+    0.17713
+   ],
+   "set": "held_out",
+   "shape": "HumanBeardShort09",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 77.75,
+     "from": [
+      0.03823,
+      0.24238
+     ],
+     "to": [
+      0.0513,
+      0.3026
+     ]
+    },
+    {
+     "angle_deg": 58.99,
+     "from": [
+      0.06235,
+      0.22632
+     ],
+     "to": [
+      0.09251,
+      0.2765
+     ]
+    },
+    {
+     "angle_deg": 50.01,
+     "from": [
+      0.09251,
+      0.22632
+     ],
+     "to": [
+      0.15986,
+      0.30661
+     ]
+    },
+    {
+     "angle_deg": 160.59,
+     "from": [
+      0.17293,
+      0.26345
+     ],
+     "to": [
+      0.10457,
+      0.28754
+     ]
+    },
+    {
+     "angle_deg": 47.45,
+     "from": [
+      0.13674,
+      0.25141
+     ],
+     "to": [
+      0.19202,
+      0.31163
+     ]
+    },
+    {
+     "angle_deg": 101.14,
+     "from": [
+      0.22218,
+      0.31364
+     ],
+     "to": [
+      0.21012,
+      0.37487
+     ]
+    },
+    {
+     "angle_deg": 94.7,
+     "from": [
+      0.25133,
+      0.31866
+     ],
+     "to": [
+      0.2453,
+      0.39193
+     ]
+    },
+    {
+     "angle_deg": 56.12,
+     "from": [
+      0.19102,
+      0.26847
+     ],
+     "to": [
+      0.25033,
+      0.3568
+     ]
+    },
+    {
+     "angle_deg": 122.77,
+     "from": [
+      0.27847,
+      0.39695
+     ],
+     "to": [
+      0.25133,
+      0.43911
+     ]
+    },
+    {
+     "angle_deg": 51.88,
+     "from": [
+      0.27445,
+      0.36885
+     ],
+     "to": [
+      0.38,
+      0.50335
+     ]
+    },
+    {
+     "angle_deg": 113.91,
+     "from": [
+      0.36592,
+      0.42305
+     ],
+     "to": [
+      0.30762,
+      0.55454
+     ]
+    },
+    {
+     "angle_deg": 100.66,
+     "from": [
+      0.40814,
+      0.44814
+     ],
+     "to": [
+      0.36391,
+      0.68302
+     ]
+    },
+    {
+     "angle_deg": 50.3,
+     "from": [
+      0.31466,
+      0.62681
+     ],
+     "to": [
+      0.37799,
+      0.70309
+     ]
+    },
+    {
+     "angle_deg": 75.49,
+     "from": [
+      0.37195,
+      0.51941
+     ],
+     "to": [
+      0.41015,
+      0.66696
+     ]
+    },
+    {
+     "angle_deg": 66.77,
+     "from": [
+      0.44332,
+      0.50034
+     ],
+     "to": [
+      0.46443,
+      0.54952
+     ]
+    },
+    {
+     "angle_deg": 94.28,
+     "from": [
+      0.41618,
+      0.39494
+     ],
+     "to": [
+      0.40814,
+      0.50234
+     ]
+    },
+    {
+     "angle_deg": 115.76,
+     "from": [
+      0.33074,
+      0.56558
+     ],
+     "to": [
+      0.29053,
+      0.64889
+     ]
+    },
+    {
+     "angle_deg": 64.02,
+     "from": [
+      0.19403,
+      0.63584
+     ],
+     "to": [
+      0.23022,
+      0.71012
+     ]
+    },
+    {
+     "angle_deg": 67.55,
+     "from": [
+      0.06537,
+      0.56357
+     ],
+     "to": [
+      0.0915,
+      0.62681
+     ]
+    },
+    {
+     "angle_deg": 47.64,
+     "from": [
+      0.04225,
+      0.63986
+     ],
+     "to": [
+      0.09351,
+      0.69607
+     ]
+    },
+    {
+     "angle_deg": 72.31,
+     "from": [
+      0.06336,
+      0.52543
+     ],
+     "to": [
+      0.10658,
+      0.66093
+     ]
+    },
+    {
+     "angle_deg": 37.73,
+     "from": [
+      0.11362,
+      0.71012
+     ],
+     "to": [
+      0.15383,
+      0.74123
+     ]
+    },
+    {
+     "angle_deg": 44.29,
+     "from": [
+      0.12166,
+      0.74224
+     ],
+     "to": [
+      0.20911,
+      0.82756
+     ]
+    },
+    {
+     "angle_deg": 34.34,
+     "from": [
+      0.13171,
+      0.78339
+     ],
+     "to": [
+      0.2463,
+      0.86168
+     ]
+    },
+    {
+     "angle_deg": 73.49,
+     "from": [
+      0.23324,
+      0.75328
+     ],
+     "to": [
+      0.26239,
+      0.85165
+     ]
+    },
+    {
+     "angle_deg": 61.3,
+     "from": [
+      0.26741,
+      0.75529
+     ],
+     "to": [
+      0.31466,
+      0.84161
+     ]
+    },
+    {
+     "angle_deg": 92.07,
+     "from": [
+      0.36391,
+      0.69305
+     ],
+     "to": [
+      0.35788,
+      0.85967
+     ]
+    },
+    {
+     "angle_deg": 73.89,
+     "from": [
+      0.41618,
+      0.72417
+     ],
+     "to": [
+      0.44634,
+      0.82856
+     ]
+    },
+    {
+     "angle_deg": 40.86,
+     "from": [
+      0.32069,
+      0.71614
+     ],
+     "to": [
+      0.46343,
+      0.8396
+     ]
+    },
+    {
+     "angle_deg": 42.94,
+     "from": [
+      0.44332,
+      0.5987
+     ],
+     "to": [
+      0.54686,
+      0.69506
+     ]
+    },
+    {
+     "angle_deg": 72.54,
+     "from": [
+      0.41417,
+      0.68603
+     ],
+     "to": [
+      0.45237,
+      0.80748
+     ]
+    },
+    {
+     "angle_deg": 60.84,
+     "from": [
+      0.36994,
+      0.53045
+     ],
+     "to": [
+      0.44332,
+      0.66194
+     ]
+    },
+    {
+     "angle_deg": 61.25,
+     "from": [
+      0.20007,
+      0.55554
+     ],
+     "to": [
+      0.24027,
+      0.62881
+     ]
+    },
+    {
+     "angle_deg": 97.18,
+     "from": [
+      0.15081,
+      0.55253
+     ],
+     "to": [
+      0.13272,
+      0.69607
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\beards\\beardshort05.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "7da520ac2729": {
    "games": {
     "fnv": 25,
@@ -9441,6 +12559,26 @@
     512,
     512
    ]
+  },
+  "7e6aef3457ab": {
+   "games": {
+    "skyrim_se": 175
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair08.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.1868896484375,
+    0.90234375,
+    0.268798828125,
+    0.99853515625
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair08",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
   },
   "7ebc0efe3f3b": {
    "games": {
@@ -10081,6 +13219,26 @@
    "texture": "textures\\grey.dds",
    "texture_size": null
   },
+  "8907c286621b": {
+   "games": {
+    "skyrim_se": 144
+   },
+   "island": 15,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.12420654296875,
+    0.12310791015625,
+    0.49267578125,
+    0.368408203125
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
+  },
   "8ac08a9fa0aa": {
    "games": {
     "fo4": 26
@@ -10596,6 +13754,31 @@
     512
    ]
   },
+  "8cf61df53c90": {
+   "games": {
+    "fnv": 43,
+    "fo3": 44
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\hairwastelandm.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.26291191577911377,
+    0.20261281728744507,
+    0.4285837411880493,
+    0.36828458309173584
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\characters\\hair\\hairwastlandm.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "8e79b71a409d": {
    "games": {
     "oblivion": 66
@@ -10686,6 +13869,30 @@
    "texture_size": [
     256,
     256
+   ]
+  },
+  "945e4cd7a2a5": {
+   "games": {
+    "skyrim_se": 42
+   },
+   "island": 0,
+   "model": "meshes\\dlc01\\armor\\falmerheavy\\1stpersonfalmerheavycuirassm_1.nif",
+   "reason": "not hair",
+   "rect": [
+    0.48046875,
+    0.685546875,
+    0.81005859375,
+    0.9990234375
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "falmerCuirasssfix",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\dlc01\\armor\\falmer\\falmerheavycuirass.dds",
+   "texture_size": [
+    2048,
+    2048
    ]
   },
   "9483e315458d": {
@@ -10800,6 +14007,26 @@
     512,
     512
    ]
+  },
+  "94f7a285f2e3": {
+   "games": {
+    "skyrim_se": 228
+   },
+   "island": 10,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair06.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.7001953125,
+    0.52978515625,
+    0.99951171875,
+    0.9970703125
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair06",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
   },
   "9690de9e054e": {
    "games": {
@@ -11245,6 +14472,26 @@
    "texture": "textures\\grey.dds",
    "texture_size": null
   },
+  "98e4e4262c8a": {
+   "games": {
+    "skyrim_se": 209
+   },
+   "island": 9,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair04.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.7734375,
+    0.25048828125,
+    0.8330078125,
+    0.314453125
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair04",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
   "994e1b2cd1f4": {
    "games": {
     "oblivion": 48
@@ -11263,6 +14510,463 @@
    "status": "unlabelable",
    "strokes": [],
    "texture": "textures\\characters\\hair\\dremora.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "999adea46b41": {
+   "games": {
+    "skyrim_se": 38
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\beards\\humanbeardshort15.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.0011320114135742188,
+    0.00537109375,
+    0.99755859375,
+    0.96923828125
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "HumanBeardShort15",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\beards\\beardshort05.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "9a55f1f1b8dd": {
+   "games": {
+    "skyrim_se": 271
+   },
+   "island": 8,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair04.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.30859375,
+    0.791015625,
+    0.477294921875,
+    0.9931640625
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair04",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "9a759c17b21a": {
+   "games": {
+    "skyrim_se": 59
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\beards\\humanbeardshort03.nif",
+   "reason": null,
+   "rect": [
+    0.0011320114135742188,
+    0.00537109375,
+    0.99755859375,
+    0.99560546875
+   ],
+   "root": [
+    0.41304,
+    0.11311
+   ],
+   "set": "held_out",
+   "shape": "HumanBeardShort03",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 86.62,
+     "from": [
+      0.04807,
+      0.2158
+     ],
+     "to": [
+      0.05071,
+      0.26056
+     ]
+    },
+    {
+     "angle_deg": 61.25,
+     "from": [
+      0.07311,
+      0.23028
+     ],
+     "to": [
+      0.0955,
+      0.27109
+     ]
+    },
+    {
+     "angle_deg": 88.21,
+     "from": [
+      0.0955,
+      0.23028
+     ],
+     "to": [
+      0.09814,
+      0.31453
+     ]
+    },
+    {
+     "angle_deg": 71.55,
+     "from": [
+      0.12976,
+      0.24081
+     ],
+     "to": [
+      0.1548,
+      0.31585
+     ]
+    },
+    {
+     "angle_deg": 78.22,
+     "from": [
+      0.19037,
+      0.26582
+     ],
+     "to": [
+      0.20355,
+      0.32901
+     ]
+    },
+    {
+     "angle_deg": 103.26,
+     "from": [
+      0.22068,
+      0.30137
+     ],
+     "to": [
+      0.20486,
+      0.36851
+     ]
+    },
+    {
+     "angle_deg": 96.75,
+     "from": [
+      0.2378,
+      0.32243
+     ],
+     "to": [
+      0.22331,
+      0.44487
+     ]
+    },
+    {
+     "angle_deg": 73.54,
+     "from": [
+      0.1403,
+      0.43697
+     ],
+     "to": [
+      0.18115,
+      0.5752
+     ]
+    },
+    {
+     "angle_deg": 56.8,
+     "from": [
+      0.13503,
+      0.45803
+     ],
+     "to": [
+      0.15743,
+      0.49226
+     ]
+    },
+    {
+     "angle_deg": 67.54,
+     "from": [
+      0.04675,
+      0.45145
+     ],
+     "to": [
+      0.07179,
+      0.51201
+     ]
+    },
+    {
+     "angle_deg": 78.19,
+     "from": [
+      0.08628,
+      0.46066
+     ],
+     "to": [
+      0.10473,
+      0.54887
+     ]
+    },
+    {
+     "angle_deg": 70.0,
+     "from": [
+      0.0349,
+      0.53176
+     ],
+     "to": [
+      0.07179,
+      0.63313
+     ]
+    },
+    {
+     "angle_deg": 51.23,
+     "from": [
+      0.12581,
+      0.68842
+     ],
+     "to": [
+      0.20618,
+      0.78847
+     ]
+    },
+    {
+     "angle_deg": 88.95,
+     "from": [
+      0.76616,
+      0.08678
+     ],
+     "to": [
+      0.76879,
+      0.23028
+     ]
+    },
+    {
+     "angle_deg": 86.42,
+     "from": [
+      0.73058,
+      0.18025
+     ],
+     "to": [
+      0.73849,
+      0.30663
+     ]
+    },
+    {
+     "angle_deg": 114.27,
+     "from": [
+      0.78987,
+      0.18947
+     ],
+     "to": [
+      0.73585,
+      0.30927
+     ]
+    },
+    {
+     "angle_deg": 74.25,
+     "from": [
+      0.72399,
+      0.30663
+     ],
+     "to": [
+      0.75035,
+      0.40011
+     ]
+    },
+    {
+     "angle_deg": 56.29,
+     "from": [
+      0.66866,
+      0.31322
+     ],
+     "to": [
+      0.71609,
+      0.38431
+     ]
+    },
+    {
+     "angle_deg": 63.76,
+     "from": [
+      0.63572,
+      0.39221
+     ],
+     "to": [
+      0.72268,
+      0.56862
+     ]
+    },
+    {
+     "angle_deg": 55.47,
+     "from": [
+      0.62122,
+      0.47251
+     ],
+     "to": [
+      0.6792,
+      0.55677
+     ]
+    },
+    {
+     "angle_deg": 22.65,
+     "from": [
+      0.59355,
+      0.60285
+     ],
+     "to": [
+      0.69764,
+      0.64629
+     ]
+    },
+    {
+     "angle_deg": 47.53,
+     "from": [
+      0.56588,
+      0.63971
+     ],
+     "to": [
+      0.6647,
+      0.74766
+     ]
+    },
+    {
+     "angle_deg": 74.58,
+     "from": [
+      0.46311,
+      0.51464
+     ],
+     "to": [
+      0.53426,
+      0.77267
+     ]
+    },
+    {
+     "angle_deg": 58.21,
+     "from": [
+      0.51977,
+      0.47778
+     ],
+     "to": [
+      0.66339,
+      0.70948
+     ]
+    },
+    {
+     "angle_deg": 73.96,
+     "from": [
+      0.59487,
+      0.44355
+     ],
+     "to": [
+      0.66866,
+      0.70027
+     ]
+    },
+    {
+     "angle_deg": 109.9,
+     "from": [
+      0.4473,
+      0.60943
+     ],
+     "to": [
+      0.3801,
+      0.79505
+     ]
+    },
+    {
+     "angle_deg": 83.04,
+     "from": [
+      0.32213,
+      0.45671
+     ],
+     "to": [
+      0.36166,
+      0.78057
+     ]
+    },
+    {
+     "angle_deg": 89.23,
+     "from": [
+      0.24571,
+      0.52386
+     ],
+     "to": [
+      0.24966,
+      0.81612
+     ]
+    },
+    {
+     "angle_deg": 79.56,
+     "from": [
+      0.34321,
+      0.36983
+     ],
+     "to": [
+      0.40118,
+      0.68447
+     ]
+    },
+    {
+     "angle_deg": 97.84,
+     "from": [
+      0.39328,
+      0.37509
+     ],
+     "to": [
+      0.37352,
+      0.51859
+     ]
+    },
+    {
+     "angle_deg": 78.43,
+     "from": [
+      0.48946,
+      0.41195
+     ],
+     "to": [
+      0.51318,
+      0.52781
+     ]
+    },
+    {
+     "angle_deg": 95.17,
+     "from": [
+      0.43544,
+      0.33691
+     ],
+     "to": [
+      0.41568,
+      0.55545
+     ]
+    },
+    {
+     "angle_deg": 71.55,
+     "from": [
+      0.54875,
+      0.36324
+     ],
+     "to": [
+      0.59751,
+      0.50937
+     ]
+    },
+    {
+     "angle_deg": 3.35,
+     "from": [
+      0.62254,
+      0.55019
+     ],
+     "to": [
+      0.87025,
+      0.56467
+     ]
+    },
+    {
+     "angle_deg": 86.89,
+     "from": [
+      0.28787,
+      0.62259
+     ],
+     "to": [
+      0.30237,
+      0.88984
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\beards\\beardshort04.dds",
    "texture_size": [
     512,
     512
@@ -12329,6 +16033,26 @@
     256
    ]
   },
+  "a5f175f5db85": {
+   "games": {
+    "skyrim_se": 200
+   },
+   "island": 5,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.27392578125,
+    0.41162109375,
+    0.4541015625,
+    0.79052734375
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
+  },
   "a69aa03f67cc": {
    "games": {
     "fo4": 34
@@ -12351,6 +16075,26 @@
     1024,
     1024
    ]
+  },
+  "a72f9fc67713": {
+   "games": {
+    "skyrim_se": 110
+   },
+   "island": 12,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.03070068359375,
+    0.038604736328125,
+    0.955078125,
+    0.990234375
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
   },
   "a8050efd4853": {
    "games": {
@@ -12375,6 +16119,26 @@
     256
    ]
   },
+  "a84ac9f12c64": {
+   "games": {
+    "skyrim_se": 127
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.80029296875,
+    0.05950927734375,
+    0.99072265625,
+    0.4326171875
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
+  },
   "a8a31dd37609": {
    "games": {
     "fo4": 63
@@ -12396,6 +16160,332 @@
    "texture_size": [
     128,
     128
+   ]
+  },
+  "a8a4dc6fd437": {
+   "games": {
+    "fnv": 49,
+    "fo3": 50
+   },
+   "island": 1,
+   "model": "meshes\\characters\\hair\\hairspikey.nif",
+   "reason": null,
+   "rect": [
+    0.3143162131309509,
+    0.47140800952911377,
+    0.6784696578979492,
+    0.9896055459976196
+   ],
+   "root": [
+    0.50569,
+    0.48593
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 84.07,
+     "from": [
+      0.50638,
+      0.49075
+     ],
+     "to": [
+      0.52498,
+      0.66975
+     ]
+    },
+    {
+     "angle_deg": 144.71,
+     "from": [
+      0.49674,
+      0.48799
+     ],
+     "to": [
+      0.38585,
+      0.56648
+     ]
+    },
+    {
+     "angle_deg": 159.85,
+     "from": [
+      0.47401,
+      0.48937
+     ],
+     "to": [
+      0.33144,
+      0.54169
+     ]
+    },
+    {
+     "angle_deg": 30.95,
+     "from": [
+      0.54633,
+      0.50796
+     ],
+     "to": [
+      0.66342,
+      0.57818
+     ]
+    },
+    {
+     "angle_deg": 76.07,
+     "from": [
+      0.57939,
+      0.5534
+     ],
+     "to": [
+      0.61934,
+      0.7145
+     ]
+    },
+    {
+     "angle_deg": 82.82,
+     "from": [
+      0.54288,
+      0.55064
+     ],
+     "to": [
+      0.56768,
+      0.74755
+     ]
+    },
+    {
+     "angle_deg": 97.91,
+     "from": [
+      0.46643,
+      0.57612
+     ],
+     "to": [
+      0.44301,
+      0.74479
+     ]
+    },
+    {
+     "angle_deg": 120.19,
+     "from": [
+      0.39342,
+      0.56992
+     ],
+     "to": [
+      0.31973,
+      0.6966
+     ]
+    },
+    {
+     "angle_deg": 102.03,
+     "from": [
+      0.39618,
+      0.62362
+     ],
+     "to": [
+      0.3645,
+      0.77233
+     ]
+    },
+    {
+     "angle_deg": 91.43,
+     "from": [
+      0.4134,
+      0.73653
+     ],
+     "to": [
+      0.40927,
+      0.90176
+     ]
+    },
+    {
+     "angle_deg": 90.83,
+     "from": [
+      0.48158,
+      0.73584
+     ],
+     "to": [
+      0.47952,
+      0.87767
+     ]
+    },
+    {
+     "angle_deg": 91.34,
+     "from": [
+      0.48778,
+      0.58644
+     ],
+     "to": [
+      0.48503,
+      0.70417
+     ]
+    },
+    {
+     "angle_deg": 87.03,
+     "from": [
+      0.52773,
+      0.71381
+     ],
+     "to": [
+      0.53324,
+      0.81984
+     ]
+    },
+    {
+     "angle_deg": 103.56,
+     "from": [
+      0.62898,
+      0.74204
+     ],
+     "to": [
+      0.59661,
+      0.87629
+     ]
+    },
+    {
+     "angle_deg": 91.19,
+     "from": [
+      0.56837,
+      0.77853
+     ],
+     "to": [
+      0.5663,
+      0.87836
+     ]
+    },
+    {
+     "angle_deg": 92.37,
+     "from": [
+      0.53393,
+      0.846
+     ],
+     "to": [
+      0.53117,
+      0.91278
+     ]
+    },
+    {
+     "angle_deg": 106.51,
+     "from": [
+      0.49467,
+      0.88868
+     ],
+     "to": [
+      0.48365,
+      0.92586
+     ]
+    },
+    {
+     "angle_deg": 87.91,
+     "from": [
+      0.41891,
+      0.89832
+     ],
+     "to": [
+      0.42029,
+      0.93619
+     ]
+    },
+    {
+     "angle_deg": 82.4,
+     "from": [
+      0.38791,
+      0.89557
+     ],
+     "to": [
+      0.3948,
+      0.9472
+     ]
+    },
+    {
+     "angle_deg": 110.39,
+     "from": [
+      0.45266,
+      0.92655
+     ],
+     "to": [
+      0.4437,
+      0.95065
+     ]
+    },
+    {
+     "angle_deg": 84.28,
+     "from": [
+      0.51258,
+      0.93688
+     ],
+     "to": [
+      0.51396,
+      0.95065
+     ]
+    },
+    {
+     "angle_deg": 101.8,
+     "from": [
+      0.56492,
+      0.91966
+     ],
+     "to": [
+      0.55528,
+      0.96579
+     ]
+    },
+    {
+     "angle_deg": 95.88,
+     "from": [
+      0.58352,
+      0.91622
+     ],
+     "to": [
+      0.5787,
+      0.96304
+     ]
+    },
+    {
+     "angle_deg": 81.67,
+     "from": [
+      0.64482,
+      0.71519
+     ],
+     "to": [
+      0.65722,
+      0.79987
+     ]
+    },
+    {
+     "angle_deg": 86.79,
+     "from": [
+      0.62691,
+      0.78335
+     ],
+     "to": [
+      0.63173,
+      0.86941
+     ]
+    },
+    {
+     "angle_deg": 117.56,
+     "from": [
+      0.38172,
+      0.78266
+     ],
+     "to": [
+      0.34866,
+      0.846
+     ]
+    },
+    {
+     "angle_deg": 60.05,
+     "from": [
+      0.62002,
+      0.60228
+     ],
+     "to": [
+      0.66961,
+      0.68834
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\wastelandm01.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "a9de12c8faa7": {
@@ -13174,6 +17264,26 @@
     512
    ]
   },
+  "b1a71c597764": {
+   "games": {
+    "skyrim_se": 219
+   },
+   "island": 6,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitmalehair06.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.7001953125,
+    0.52978515625,
+    0.99951171875,
+    0.9970703125
+   ],
+   "root": null,
+   "shape": "KhajiitMaleHair06",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
   "b1e52d6ec96b": {
    "games": {
     "oblivion": 63
@@ -13432,6 +17542,622 @@
     512
    ]
   },
+  "b370e843f2fc": {
+   "games": {
+    "fnv": 45,
+    "fo3": 46
+   },
+   "island": 0,
+   "model": "meshes\\clutter\\skeleton\\westfathercorpse.nif",
+   "reason": null,
+   "rect": [
+    0.008844133466482162,
+    0.023778855800628662,
+    0.9921705722808838,
+    0.5746812224388123
+   ],
+   "root": [
+    0.50372,
+    0.01075
+   ],
+   "set": "held_out",
+   "shape": "HairCombOverLong",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 171.92,
+     "from": [
+      0.69396,
+      0.26049
+     ],
+     "to": [
+      0.32632,
+      0.31268
+     ]
+    },
+    {
+     "angle_deg": 172.3,
+     "from": [
+      0.68032,
+      0.23559
+     ],
+     "to": [
+      0.29421,
+      0.28779
+     ]
+    },
+    {
+     "angle_deg": 170.27,
+     "from": [
+      0.64901,
+      0.19865
+     ],
+     "to": [
+      0.30705,
+      0.25727
+     ]
+    },
+    {
+     "angle_deg": -178.76,
+     "from": [
+      0.78547,
+      0.19946
+     ],
+     "to": [
+      0.30464,
+      0.18902
+     ]
+    },
+    {
+     "angle_deg": -179.68,
+     "from": [
+      0.63376,
+      0.16734
+     ],
+     "to": [
+      0.34318,
+      0.16573
+     ]
+    },
+    {
+     "angle_deg": 179.07,
+     "from": [
+      0.60887,
+      0.10711
+     ],
+     "to": [
+      0.36083,
+      0.11113
+     ]
+    },
+    {
+     "angle_deg": 155.37,
+     "from": [
+      0.22197,
+      0.31268
+     ],
+     "to": [
+      0.10637,
+      0.36568
+     ]
+    },
+    {
+     "angle_deg": 111.87,
+     "from": [
+      0.10477,
+      0.35042
+     ],
+     "to": [
+      0.06383,
+      0.4524
+     ]
+    },
+    {
+     "angle_deg": 150.11,
+     "from": [
+      0.19788,
+      0.27815
+     ],
+     "to": [
+      0.12243,
+      0.32151
+     ]
+    },
+    {
+     "angle_deg": 116.43,
+     "from": [
+      0.12564,
+      0.24523
+     ],
+     "to": [
+      0.055,
+      0.38736
+     ]
+    },
+    {
+     "angle_deg": 174.91,
+     "from": [
+      0.19869,
+      0.19544
+     ],
+     "to": [
+      0.12644,
+      0.20187
+     ]
+    },
+    {
+     "angle_deg": 113.14,
+     "from": [
+      0.09193,
+      0.23077
+     ],
+     "to": [
+      0.04216,
+      0.34721
+     ]
+    },
+    {
+     "angle_deg": 46.85,
+     "from": [
+      0.75176,
+      0.27574
+     ],
+     "to": [
+      0.93317,
+      0.46927
+     ]
+    },
+    {
+     "angle_deg": 41.81,
+     "from": [
+      0.69316,
+      0.32794
+     ],
+     "to": [
+      0.76139,
+      0.38897
+     ]
+    },
+    {
+     "angle_deg": 31.53,
+     "from": [
+      0.69878,
+      0.39298
+     ],
+     "to": [
+      0.78387,
+      0.44518
+     ]
+    },
+    {
+     "angle_deg": 155.6,
+     "from": [
+      0.28939,
+      0.33597
+     ],
+     "to": [
+      0.22036,
+      0.36728
+     ]
+    },
+    {
+     "angle_deg": 168.4,
+     "from": [
+      0.30224,
+      0.40181
+     ],
+     "to": [
+      0.23962,
+      0.41466
+     ]
+    },
+    {
+     "angle_deg": 46.6,
+     "from": [
+      0.76861,
+      0.25888
+     ],
+     "to": [
+      0.95083,
+      0.4516
+     ]
+    },
+    {
+     "angle_deg": 32.48,
+     "from": [
+      0.72607,
+      0.21793
+     ],
+     "to": [
+      0.95565,
+      0.36407
+     ]
+    },
+    {
+     "angle_deg": 30.0,
+     "from": [
+      0.7654,
+      0.22756
+     ],
+     "to": [
+      0.96287,
+      0.34159
+     ]
+    },
+    {
+     "angle_deg": 35.0,
+     "from": [
+      0.77664,
+      0.17296
+     ],
+     "to": [
+      0.96127,
+      0.30224
+     ]
+    },
+    {
+     "angle_deg": 55.53,
+     "from": [
+      0.86574,
+      0.19544
+     ],
+     "to": [
+      0.96608,
+      0.34159
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\haircombover.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "b4a174d85312": {
+   "games": {
+    "fnv": 39,
+    "fo3": 40
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\eyebrowm.nif",
+   "reason": null,
+   "rect": [
+    0.03761085495352745,
+    0.5343031883239746,
+    0.9720223546028137,
+    0.903025209903717
+   ],
+   "root": [
+    0.7367,
+    0.72725
+   ],
+   "set": "held_out",
+   "shape": "EyebrowM:0",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": -152.72,
+     "from": [
+      0.7512,
+      0.79213
+     ],
+     "to": [
+      0.65203,
+      0.74099
+     ]
+    },
+    {
+     "angle_deg": 158.11,
+     "from": [
+      0.69475,
+      0.74328
+     ],
+     "to": [
+      0.60169,
+      0.78068
+     ]
+    },
+    {
+     "angle_deg": 158.37,
+     "from": [
+      0.62991,
+      0.73946
+     ],
+     "to": [
+      0.54906,
+      0.77152
+     ]
+    },
+    {
+     "angle_deg": -145.63,
+     "from": [
+      0.58338,
+      0.7845
+     ],
+     "to": [
+      0.52312,
+      0.74328
+     ]
+    },
+    {
+     "angle_deg": 137.27,
+     "from": [
+      0.50177,
+      0.73717
+     ],
+     "to": [
+      0.4621,
+      0.77381
+     ]
+    },
+    {
+     "angle_deg": -161.34,
+     "from": [
+      0.51244,
+      0.7616
+     ],
+     "to": [
+      0.45142,
+      0.74099
+     ]
+    },
+    {
+     "angle_deg": 147.24,
+     "from": [
+      0.55363,
+      0.74099
+     ],
+     "to": [
+      0.48956,
+      0.78221
+     ]
+    },
+    {
+     "angle_deg": -172.14,
+     "from": [
+      0.45295,
+      0.76007
+     ],
+     "to": [
+      0.38658,
+      0.75091
+     ]
+    },
+    {
+     "angle_deg": 153.18,
+     "from": [
+      0.4354,
+      0.74099
+     ],
+     "to": [
+      0.36141,
+      0.77839
+     ]
+    },
+    {
+     "angle_deg": -174.05,
+     "from": [
+      0.43006,
+      0.76999
+     ],
+     "to": [
+      0.35684,
+      0.76236
+     ]
+    },
+    {
+     "angle_deg": 152.98,
+     "from": [
+      0.73136,
+      0.76312
+     ],
+     "to": [
+      0.69094,
+      0.78373
+     ]
+    },
+    {
+     "angle_deg": -175.41,
+     "from": [
+      0.68636,
+      0.77534
+     ],
+     "to": [
+      0.64822,
+      0.77228
+     ]
+    },
+    {
+     "angle_deg": -177.01,
+     "from": [
+      0.72679,
+      0.76007
+     ],
+     "to": [
+      0.62457,
+      0.75473
+     ]
+    },
+    {
+     "angle_deg": 106.59,
+     "from": [
+      0.64898,
+      0.74023
+     ],
+     "to": [
+      0.63602,
+      0.78373
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\eyebrow.dds",
+   "texture_size": [
+    256,
+    256
+   ]
+  },
+  "b53e5667118d": {
+   "games": {
+    "skyrim_se": 58
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maleorchair24_hairline.nif",
+   "reason": null,
+   "rect": [
+    0.054718017578125,
+    0.077392578125,
+    0.92724609375,
+    0.98583984375
+   ],
+   "root": [
+    0.50487,
+    0.50476
+   ],
+   "set": "held_out",
+   "shape": "MaleOrcHair24_hairline",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": -47.44,
+     "from": [
+      0.55557,
+      0.48424
+     ],
+     "to": [
+      0.78496,
+      0.2344
+     ]
+    },
+    {
+     "angle_deg": -82.21,
+     "from": [
+      0.53988,
+      0.44683
+     ],
+     "to": [
+      0.57851,
+      0.1644
+     ]
+    },
+    {
+     "angle_deg": -125.74,
+     "from": [
+      0.48555,
+      0.46493
+     ],
+     "to": [
+      0.31532,
+      0.22837
+     ]
+    },
+    {
+     "angle_deg": -147.98,
+     "from": [
+      0.43605,
+      0.49631
+     ],
+     "to": [
+      0.18131,
+      0.337
+     ]
+    },
+    {
+     "angle_deg": 130.2,
+     "from": [
+      0.44329,
+      0.53252
+     ],
+     "to": [
+      0.26582,
+      0.74253
+     ]
+    },
+    {
+     "angle_deg": 112.08,
+     "from": [
+      0.49641,
+      0.55063
+     ],
+     "to": [
+      0.39259,
+      0.8065
+     ]
+    },
+    {
+     "angle_deg": 99.66,
+     "from": [
+      0.52298,
+      0.56511
+     ],
+     "to": [
+      0.47348,
+      0.85598
+     ]
+    },
+    {
+     "angle_deg": 61.81,
+     "from": [
+      0.55919,
+      0.56028
+     ],
+     "to": [
+      0.6763,
+      0.77874
+     ]
+    },
+    {
+     "angle_deg": 18.43,
+     "from": [
+      0.56523,
+      0.53494
+     ],
+     "to": [
+      0.81877,
+      0.61942
+     ]
+    },
+    {
+     "angle_deg": -11.06,
+     "from": [
+      0.56765,
+      0.49631
+     ],
+     "to": [
+      0.83325,
+      0.44441
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairorc01.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "b58a3bd31773": {
+   "games": {
+    "skyrim_se": 39
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\femaleorchair13.nif",
+   "reason": "not hair",
+   "rect": [
+    0.0209197998046875,
+    0.2193603515625,
+    0.85400390625,
+    0.833984375
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "FemaleOrcHair13",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairshaved.dds",
+   "texture_size": [
+    64,
+    64
+   ]
+  },
   "b7527098ef77": {
    "games": {
     "fo4": 46
@@ -13453,6 +18179,299 @@
    "texture_size": [
     512,
     256
+   ]
+  },
+  "b9d60be5b025": {
+   "games": {
+    "fnv": 46,
+    "fo3": 47
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\beardmustache.nif",
+   "reason": null,
+   "rect": [
+    0.6848495006561279,
+    0.876841127872467,
+    0.9850558638572693,
+    0.9937528371810913
+   ],
+   "root": [
+    0.83495,
+    0.88364
+   ],
+   "set": "held_out",
+   "shape": "BeardMustache:0",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 102.37,
+     "from": [
+      0.82025,
+      0.89884
+     ],
+     "to": [
+      0.81584,
+      0.91894
+     ]
+    },
+    {
+     "angle_deg": 102.74,
+     "from": [
+      0.80579,
+      0.89688
+     ],
+     "to": [
+      0.79648,
+      0.93805
+     ]
+    },
+    {
+     "angle_deg": 112.59,
+     "from": [
+      0.80996,
+      0.90595
+     ],
+     "to": [
+      0.79844,
+      0.93364
+     ]
+    },
+    {
+     "angle_deg": 99.09,
+     "from": [
+      0.7928,
+      0.90595
+     ],
+     "to": [
+      0.7879,
+      0.93658
+     ]
+    },
+    {
+     "angle_deg": 89.6,
+     "from": [
+      0.77932,
+      0.90497
+     ],
+     "to": [
+      0.77957,
+      0.941
+     ]
+    },
+    {
+     "angle_deg": 107.59,
+     "from": [
+      0.78153,
+      0.89443
+     ],
+     "to": [
+      0.76413,
+      0.94933
+     ]
+    },
+    {
+     "angle_deg": 93.92,
+     "from": [
+      0.79599,
+      0.89026
+     ],
+     "to": [
+      0.79256,
+      0.94026
+     ]
+    },
+    {
+     "angle_deg": 97.17,
+     "from": [
+      0.76045,
+      0.90619
+     ],
+     "to": [
+      0.75555,
+      0.94516
+     ]
+    },
+    {
+     "angle_deg": 120.4,
+     "from": [
+      0.74354,
+      0.91918
+     ],
+     "to": [
+      0.71953,
+      0.96011
+     ]
+    },
+    {
+     "angle_deg": 128.87,
+     "from": [
+      0.74232,
+      0.91992
+     ],
+     "to": [
+      0.70262,
+      0.96918
+     ]
+    },
+    {
+     "angle_deg": 115.21,
+     "from": [
+      0.72198,
+      0.93389
+     ],
+     "to": [
+      0.70629,
+      0.96722
+     ]
+    },
+    {
+     "angle_deg": 116.26,
+     "from": [
+      0.76119,
+      0.90938
+     ],
+     "to": [
+      0.74281,
+      0.94663
+     ]
+    },
+    {
+     "angle_deg": 106.21,
+     "from": [
+      0.82883,
+      0.89516
+     ],
+     "to": [
+      0.8227,
+      0.91624
+     ]
+    },
+    {
+     "angle_deg": 91.41,
+     "from": [
+      0.83397,
+      0.89663
+     ],
+     "to": [
+      0.83348,
+      0.91649
+     ]
+    },
+    {
+     "angle_deg": 81.39,
+     "from": [
+      0.84181,
+      0.89639
+     ],
+     "to": [
+      0.845,
+      0.91747
+     ]
+    },
+    {
+     "angle_deg": 85.6,
+     "from": [
+      0.8526,
+      0.89516
+     ],
+     "to": [
+      0.85603,
+      0.93977
+     ]
+    },
+    {
+     "angle_deg": 75.26,
+     "from": [
+      0.86191,
+      0.90301
+     ],
+     "to": [
+      0.87171,
+      0.94026
+     ]
+    },
+    {
+     "angle_deg": 71.47,
+     "from": [
+      0.86853,
+      0.9008
+     ],
+     "to": [
+      0.8825,
+      0.94247
+     ]
+    },
+    {
+     "angle_deg": 59.99,
+     "from": [
+      0.87049,
+      0.89271
+     ],
+     "to": [
+      0.89867,
+      0.94149
+     ]
+    },
+    {
+     "angle_deg": 63.18,
+     "from": [
+      0.8945,
+      0.90031
+     ],
+     "to": [
+      0.91705,
+      0.94492
+     ]
+    },
+    {
+     "angle_deg": 61.1,
+     "from": [
+      0.9097,
+      0.90546
+     ],
+     "to": [
+      0.93567,
+      0.95251
+     ]
+    },
+    {
+     "angle_deg": 62.09,
+     "from": [
+      0.92759,
+      0.91575
+     ],
+     "to": [
+      0.9494,
+      0.95693
+     ]
+    },
+    {
+     "angle_deg": 57.52,
+     "from": [
+      0.94964,
+      0.92874
+     ],
+     "to": [
+      0.97538,
+      0.96918
+     ]
+    },
+    {
+     "angle_deg": 74.35,
+     "from": [
+      0.9467,
+      0.92653
+     ],
+     "to": [
+      0.9592,
+      0.97114
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\beardlincoln.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "ba353d1d5585": {
@@ -13623,6 +18642,31 @@
    "texture_size": [
     256,
     128
+   ]
+  },
+  "baeac200b76b": {
+   "games": {
+    "fnv": 38,
+    "fo3": 39
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\hairbuzzcutf.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.41777828335762024,
+    0.4102128744125366,
+    0.582629919052124,
+    0.5750645399093628
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\characters\\hair\\haircrewcut.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "baf726d71de5": {
@@ -14306,6 +19350,415 @@
     512
    ]
   },
+  "bfadb7e61744": {
+   "games": {
+    "skyrim_se": 50
+   },
+   "island": 2,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maleredguardhair07a.nif",
+   "reason": null,
+   "rect": [
+    -0.43994140625,
+    -0.0361328125,
+    -0.37451171875,
+    0.9423828125
+   ],
+   "root": [
+    -0.40837,
+    -0.06852
+   ],
+   "set": "held_out",
+   "shape": "MaleRedGuardHair07a",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 63.58,
+     "from": [
+      -0.42665,
+      -0.02042
+     ],
+     "to": [
+      -0.38208,
+      0.06929
+     ]
+    },
+    {
+     "angle_deg": 113.13,
+     "from": [
+      -0.38208,
+      -0.01782
+     ],
+     "to": [
+      -0.44151,
+      0.12129
+     ]
+    },
+    {
+     "angle_deg": 70.63,
+     "from": [
+      -0.42894,
+      0.04199
+     ],
+     "to": [
+      -0.36723,
+      0.21749
+     ]
+    },
+    {
+     "angle_deg": 106.61,
+     "from": [
+      -0.3878,
+      0.09919
+     ],
+     "to": [
+      -0.43008,
+      0.24089
+     ]
+    },
+    {
+     "angle_deg": 76.29,
+     "from": [
+      -0.43237,
+      0.13299
+     ],
+     "to": [
+      -0.37751,
+      0.3579
+     ]
+    },
+    {
+     "angle_deg": 109.15,
+     "from": [
+      -0.37408,
+      0.20969
+     ],
+     "to": [
+      -0.4278,
+      0.3644
+     ]
+    },
+    {
+     "angle_deg": 78.69,
+     "from": [
+      -0.43465,
+      0.26819
+     ],
+     "to": [
+      -0.39694,
+      0.4567
+     ]
+    },
+    {
+     "angle_deg": 130.52,
+     "from": [
+      -0.39008,
+      0.3709
+     ],
+     "to": [
+      -0.43008,
+      0.4177
+     ]
+    },
+    {
+     "angle_deg": 47.25,
+     "from": [
+      -0.42323,
+      0.4593
+     ],
+     "to": [
+      -0.37637,
+      0.51
+     ]
+    },
+    {
+     "angle_deg": 105.53,
+     "from": [
+      -0.38437,
+      0.4385
+     ],
+     "to": [
+      -0.42665,
+      0.5906
+     ]
+    },
+    {
+     "angle_deg": 85.17,
+     "from": [
+      -0.41751,
+      0.4996
+     ],
+     "to": [
+      -0.40608,
+      0.63481
+     ]
+    },
+    {
+     "angle_deg": 91.06,
+     "from": [
+      -0.39008,
+      0.4203
+     ],
+     "to": [
+      -0.39923,
+      0.91692
+     ]
+    },
+    {
+     "angle_deg": 77.7,
+     "from": [
+      -0.42551,
+      0.5672
+     ],
+     "to": [
+      -0.3878,
+      0.74011
+     ]
+    },
+    {
+     "angle_deg": 127.3,
+     "from": [
+      -0.38208,
+      0.64261
+     ],
+     "to": [
+      -0.42665,
+      0.70111
+     ]
+    },
+    {
+     "angle_deg": 55.43,
+     "from": [
+      -0.42437,
+      0.75701
+     ],
+     "to": [
+      -0.39123,
+      0.80511
+     ]
+    },
+    {
+     "angle_deg": 112.61,
+     "from": [
+      -0.38894,
+      0.77131
+     ],
+     "to": [
+      -0.4198,
+      0.84541
+     ]
+    },
+    {
+     "angle_deg": 46.2,
+     "from": [
+      -0.42094,
+      0.86101
+     ],
+     "to": [
+      -0.39351,
+      0.88961
+     ]
+    },
+    {
+     "angle_deg": 90.2,
+     "from": [
+      -0.40608,
+      -0.00742
+     ],
+     "to": [
+      -0.40723,
+      0.3228
+     ]
+    },
+    {
+     "angle_deg": 102.6,
+     "from": [
+      -0.38666,
+      0.22789
+     ],
+     "to": [
+      -0.42094,
+      0.3813
+     ]
+    },
+    {
+     "angle_deg": 77.6,
+     "from": [
+      -0.42437,
+      0.4333
+     ],
+     "to": [
+      -0.38094,
+      0.63091
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairbraids.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "c01a8be15bc7": {
+   "games": {
+    "oblivion": 123
+   },
+   "island": 6,
+   "model": "meshes\\characters\\hair\\orcheadband.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.810661256313324,
+    0.7238456010818481,
+    0.8926277756690979,
+    0.7915729284286499
+   ],
+   "root": null,
+   "shape": "OrcHeadband_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
+  "c036b00ff045": {
+   "games": {
+    "fnv": 27,
+    "fo3": 28
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\hairfemaleb.nif",
+   "reason": null,
+   "rect": [
+    0.40303102135658264,
+    0.3863741159439087,
+    0.5992984175682068,
+    0.5826414823532104
+   ],
+   "root": [
+    0.49843,
+    0.49096
+   ],
+   "set": "held_out",
+   "shape": "Hat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 36.82,
+     "from": [
+      0.43506,
+      0.41195
+     ],
+     "to": [
+      0.54197,
+      0.492
+     ]
+    },
+    {
+     "angle_deg": 77.65,
+     "from": [
+      0.51068,
+      0.4641
+     ],
+     "to": [
+      0.53598,
+      0.57962
+     ]
+    },
+    {
+     "angle_deg": 37.17,
+     "from": [
+      0.4421,
+      0.401
+     ],
+     "to": [
+      0.51329,
+      0.45498
+     ]
+    },
+    {
+     "angle_deg": 38.86,
+     "from": [
+      0.45566,
+      0.40439
+     ],
+     "to": [
+      0.55501,
+      0.48444
+     ]
+    },
+    {
+     "angle_deg": 60.87,
+     "from": [
+      0.43298,
+      0.47036
+     ],
+     "to": [
+      0.46844,
+      0.53399
+     ]
+    },
+    {
+     "angle_deg": 77.2,
+     "from": [
+      0.46505,
+      0.48522
+     ],
+     "to": [
+      0.48643,
+      0.57936
+     ]
+    },
+    {
+     "angle_deg": 88.67,
+     "from": [
+      0.50156,
+      0.51313
+     ],
+     "to": [
+      0.50312,
+      0.58014
+     ]
+    },
+    {
+     "angle_deg": -164.58,
+     "from": [
+      0.48565,
+      0.47036
+     ],
+     "to": [
+      0.41003,
+      0.4495
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairf02.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "c276a8f01c6e": {
+   "games": {
+    "skyrim_se": 45
+   },
+   "island": 4,
+   "model": "meshes\\actors\\character\\character assets\\hair\\argonianmalehorns04hairline.nif",
+   "reason": "not hair",
+   "rect": [
+    0.10302734375,
+    0.91943359375,
+    0.47607421875,
+    0.98876953125
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "ArgonianMaleHorns04Hairline",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\argonianmale\\argonianhair.dds",
+   "texture_size": [
+    1024,
+    1024
+   ]
+  },
   "c2a39ad8f296": {
    "games": {
     "fo4": 61
@@ -14531,6 +19984,26 @@
     512
    ]
   },
+  "c5542ef272d4": {
+   "games": {
+    "oblivion": 119
+   },
+   "island": 4,
+   "model": "meshes\\characters\\hair\\orcupdo.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    1.1920928955078125e-07,
+    0.00018453598022460938,
+    0.998717188835144,
+    0.4206348657608032
+   ],
+   "root": null,
+   "shape": "OrcUpdo_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
   "c62eb02aba76": {
    "games": {
     "fo4": 17
@@ -14596,6 +20069,143 @@
    "strokes": [],
    "texture": "textures\\actors\\character\\hair\\hairlong06_d.dds",
    "texture_size": null
+  },
+  "c8cea7a39d60": {
+   "games": {
+    "skyrim_se": 237
+   },
+   "island": 13,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitfemalehair04.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.17138671875,
+    0.1844482421875,
+    0.55078125,
+    0.54833984375
+   ],
+   "root": null,
+   "shape": "KhajiitFemaleHair04",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "c91b7449ea1d": {
+   "games": {
+    "fnv": 35,
+    "fo3": 36
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\hairda.nif",
+   "reason": null,
+   "rect": [
+    0.8009800314903259,
+    0.6318632960319519,
+    0.9992949366569519,
+    1.0394444465637207
+   ],
+   "root": [
+    1.00857,
+    0.81061
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": -150.1,
+     "from": [
+      1.00152,
+      0.86855
+     ],
+     "to": [
+      0.85839,
+      0.78624
+     ]
+    },
+    {
+     "angle_deg": 140.12,
+     "from": [
+      0.99718,
+      0.74184
+     ],
+     "to": [
+      0.85785,
+      0.85826
+     ]
+    },
+    {
+     "angle_deg": -135.98,
+     "from": [
+      0.99176,
+      0.99851
+     ],
+     "to": [
+      0.87466,
+      0.88534
+     ]
+    },
+    {
+     "angle_deg": 138.44,
+     "from": [
+      1.00911,
+      0.85068
+     ],
+     "to": [
+      0.91261,
+      0.93624
+     ]
+    },
+    {
+     "angle_deg": -151.18,
+     "from": [
+      0.99881,
+      0.85176
+     ],
+     "to": [
+      0.8817,
+      0.78732
+     ]
+    },
+    {
+     "angle_deg": 111.53,
+     "from": [
+      0.99935,
+      0.68011
+     ],
+     "to": [
+      0.96411,
+      0.76945
+     ]
+    },
+    {
+     "angle_deg": 156.11,
+     "from": [
+      0.98905,
+      0.69094
+     ],
+     "to": [
+      0.84484,
+      0.75483
+     ]
+    },
+    {
+     "angle_deg": 179.43,
+     "from": [
+      0.9961,
+      0.7635
+     ],
+     "to": [
+      0.83291,
+      0.76512
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\da.dds",
+   "texture_size": [
+    512,
+    512
+   ]
   },
   "c9a7e75a7670": {
    "games": {
@@ -14735,6 +20345,399 @@
     512
    ]
   },
+  "cb6d17b8c4af": {
+   "games": {
+    "oblivion": 130
+   },
+   "island": 5,
+   "model": "meshes\\characters\\hair\\orconebraid.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.5170866847038269,
+    0.5055222511291504,
+    0.6295875906944275,
+    0.7448195219039917
+   ],
+   "root": null,
+   "shape": "OrcOneBraid_short:0",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\grey.dds",
+   "texture_size": null
+  },
+  "cb8810c0bc0e": {
+   "games": {
+    "fnv": 40,
+    "fo3": 41
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\hairmessy02f.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.39048296213150024,
+    0.4363396167755127,
+    0.4440286159515381,
+    0.48988521099090576
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\characters\\hair\\hairmessy02.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "cbf75b54fbb0": {
+   "games": {
+    "fnv": 48,
+    "fo3": 49
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\beardgoateewide.nif",
+   "reason": null,
+   "rect": [
+    0.2782059609889984,
+    0.18521493673324585,
+    0.7241329550743103,
+    0.43367576599121094
+   ],
+   "root": [
+    0.50663,
+    0.18915
+   ],
+   "set": "held_out",
+   "shape": "BeardGoateeWide:0",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 55.61,
+     "from": [
+      0.51136,
+      0.21246
+     ],
+     "to": [
+      0.52956,
+      0.23905
+     ]
+    },
+    {
+     "angle_deg": 92.47,
+     "from": [
+      0.50809,
+      0.21902
+     ],
+     "to": [
+      0.50699,
+      0.24452
+     ]
+    },
+    {
+     "angle_deg": 94.03,
+     "from": [
+      0.4928,
+      0.21538
+     ],
+     "to": [
+      0.49098,
+      0.24124
+     ]
+    },
+    {
+     "angle_deg": 125.02,
+     "from": [
+      0.48442,
+      0.21975
+     ],
+     "to": [
+      0.46732,
+      0.24415
+     ]
+    },
+    {
+     "angle_deg": 100.61,
+     "from": [
+      0.4917,
+      0.25836
+     ],
+     "to": [
+      0.48297,
+      0.30498
+     ]
+    },
+    {
+     "angle_deg": 91.57,
+     "from": [
+      0.50081,
+      0.26054
+     ],
+     "to": [
+      0.49971,
+      0.30061
+     ]
+    },
+    {
+     "angle_deg": 72.68,
+     "from": [
+      0.515,
+      0.26528
+     ],
+     "to": [
+      0.52738,
+      0.30498
+     ]
+    },
+    {
+     "angle_deg": 127.26,
+     "from": [
+      0.4786,
+      0.26491
+     ],
+     "to": [
+      0.44839,
+      0.30462
+     ]
+    },
+    {
+     "angle_deg": 105.49,
+     "from": [
+      0.42582,
+      0.29515
+     ],
+     "to": [
+      0.41744,
+      0.32538
+     ]
+    },
+    {
+     "angle_deg": 128.77,
+     "from": [
+      0.41744,
+      0.27184
+     ],
+     "to": [
+      0.38468,
+      0.31263
+     ]
+    },
+    {
+     "angle_deg": 127.15,
+     "from": [
+      0.39815,
+      0.26236
+     ],
+     "to": [
+      0.37413,
+      0.29406
+     ]
+    },
+    {
+     "angle_deg": 106.48,
+     "from": [
+      0.38213,
+      0.23541
+     ],
+     "to": [
+      0.37049,
+      0.27475
+     ]
+    },
+    {
+     "angle_deg": 114.51,
+     "from": [
+      0.47278,
+      0.31409
+     ],
+     "to": [
+      0.45567,
+      0.35161
+     ]
+    },
+    {
+     "angle_deg": 91.78,
+     "from": [
+      0.50299,
+      0.31045
+     ],
+     "to": [
+      0.50153,
+      0.35744
+     ]
+    },
+    {
+     "angle_deg": 79.12,
+     "from": [
+      0.52301,
+      0.31555
+     ],
+     "to": [
+      0.53029,
+      0.35343
+     ]
+    },
+    {
+     "angle_deg": 79.93,
+     "from": [
+      0.53502,
+      0.28203
+     ],
+     "to": [
+      0.54485,
+      0.3374
+     ]
+    },
+    {
+     "angle_deg": 76.41,
+     "from": [
+      0.55541,
+      0.28641
+     ],
+     "to": [
+      0.56633,
+      0.33157
+     ]
+    },
+    {
+     "angle_deg": 55.06,
+     "from": [
+      0.56961,
+      0.28131
+     ],
+     "to": [
+      0.59582,
+      0.31883
+     ]
+    },
+    {
+     "angle_deg": 93.48,
+     "from": [
+      0.60856,
+      0.26273
+     ],
+     "to": [
+      0.60564,
+      0.31081
+     ]
+    },
+    {
+     "angle_deg": 80.36,
+     "from": [
+      0.62894,
+      0.24998
+     ],
+     "to": [
+      0.63841,
+      0.30571
+     ]
+    },
+    {
+     "angle_deg": 64.05,
+     "from": [
+      0.60746,
+      0.26455
+     ],
+     "to": [
+      0.62749,
+      0.30571
+     ]
+    },
+    {
+     "angle_deg": 58.0,
+     "from": [
+      0.58489,
+      0.28131
+     ],
+     "to": [
+      0.60674,
+      0.31628
+     ]
+    },
+    {
+     "angle_deg": 127.52,
+     "from": [
+      0.55504,
+      0.28422
+     ],
+     "to": [
+      0.52483,
+      0.32356
+     ]
+    },
+    {
+     "angle_deg": 48.18,
+     "from": [
+      0.4928,
+      0.31008
+     ],
+     "to": [
+      0.51464,
+      0.33449
+     ]
+    },
+    {
+     "angle_deg": 72.07,
+     "from": [
+      0.4462,
+      0.29624
+     ],
+     "to": [
+      0.45858,
+      0.33449
+     ]
+    },
+    {
+     "angle_deg": 136.5,
+     "from": [
+      0.48661,
+      0.28677
+     ],
+     "to": [
+      0.43747,
+      0.3334
+     ]
+    },
+    {
+     "angle_deg": 69.57,
+     "from": [
+      0.40034,
+      0.27293
+     ],
+     "to": [
+      0.41744,
+      0.31883
+     ]
+    },
+    {
+     "angle_deg": 126.66,
+     "from": [
+      0.40507,
+      0.27184
+     ],
+     "to": [
+      0.39233,
+      0.28896
+     ]
+    },
+    {
+     "angle_deg": 116.23,
+     "from": [
+      0.37849,
+      0.23031
+     ],
+     "to": [
+      0.36575,
+      0.25617
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\beardcircle.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "ccd73e55718b": {
    "games": {
     "fo4": 42
@@ -14837,6 +20840,90 @@
    "texture_size": [
     1024,
     1024
+   ]
+  },
+  "ccdcd535141f": {
+   "games": {
+    "fnv": 44,
+    "fo3": 45
+   },
+   "island": 28,
+   "model": "meshes\\characters\\hair\\hairghoulf05.nif",
+   "reason": null,
+   "rect": [
+    0.8046594262123108,
+    0.2381846308708191,
+    0.9596679210662842,
+    0.630786657333374
+   ],
+   "root": [
+    0.8725,
+    0.25284
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 91.36,
+     "from": [
+      0.8725,
+      0.27474
+     ],
+     "to": [
+      0.86467,
+      0.60336
+     ]
+    },
+    {
+     "angle_deg": 91.2,
+     "from": [
+      0.90227,
+      0.28048
+     ],
+     "to": [
+      0.89548,
+      0.60492
+     ]
+    },
+    {
+     "angle_deg": 89.63,
+     "from": [
+      0.91637,
+      0.27631
+     ],
+     "to": [
+      0.91846,
+      0.5971
+     ]
+    },
+    {
+     "angle_deg": 91.04,
+     "from": [
+      0.84691,
+      0.28778
+     ],
+     "to": [
+      0.84117,
+      0.6044
+     ]
+    },
+    {
+     "angle_deg": 85.97,
+     "from": [
+      0.81401,
+      0.29665
+     ],
+     "to": [
+      0.83124,
+      0.54128
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairghoul01.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "cda6e7efae85": {
@@ -14946,6 +21033,111 @@
    "texture_size": [
     256,
     256
+   ]
+  },
+  "d070e6680fe8": {
+   "games": {
+    "skyrim_se": 54
+   },
+   "island": 14,
+   "model": "meshes\\actors\\character\\character assets\\beards\\humanbeardlong17_1bit.nif",
+   "reason": null,
+   "rect": [
+    0.11273193359375,
+    -0.010711669921875,
+    0.54931640625,
+    0.2587890625
+   ],
+   "root": [
+    0.11519,
+    0.0659
+   ],
+   "set": "held_out",
+   "shape": "HumanBeardLong17_1bit",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": -11.58,
+     "from": [
+      0.16141,
+      0.09263
+     ],
+     "to": [
+      0.48001,
+      0.02734
+     ]
+    },
+    {
+     "angle_deg": 12.93,
+     "from": [
+      0.17669,
+      0.05788
+     ],
+     "to": [
+      0.52088,
+      0.13693
+     ]
+    },
+    {
+     "angle_deg": 13.39,
+     "from": [
+      0.24163,
+      0.1144
+     ],
+     "to": [
+      0.51592,
+      0.17969
+     ]
+    },
+    {
+     "angle_deg": 2.11,
+     "from": [
+      0.25118,
+      0.16365
+     ],
+     "to": [
+      0.459,
+      0.17129
+     ]
+    },
+    {
+     "angle_deg": 20.28,
+     "from": [
+      0.20152,
+      0.13043
+     ],
+     "to": [
+      0.45059,
+      0.22246
+     ]
+    },
+    {
+     "angle_deg": 3.0,
+     "from": [
+      0.21031,
+      0.0281
+     ],
+     "to": [
+      0.48001,
+      0.04223
+     ]
+    },
+    {
+     "angle_deg": 14.69,
+     "from": [
+      0.19235,
+      0.0449
+     ],
+     "to": [
+      0.5056,
+      0.127
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\beards\\beardshort07.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "d244c1a7b386": {
@@ -15371,6 +21563,166 @@
     1024
    ]
   },
+  "d64a2a20238b": {
+   "games": {
+    "skyrim_se": 63
+   },
+   "island": 5,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maleredguardhair05.nif",
+   "reason": null,
+   "rect": [
+    7.40234375,
+    -0.242431640625,
+    7.7734375,
+    0.7490234375
+   ],
+   "root": [
+    7.61292,
+    0.75483
+   ],
+   "set": "held_out",
+   "shape": "MaleRedGuardHair05",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": -89.49,
+     "from": [
+      7.56945,
+      0.72059
+     ],
+     "to": [
+      7.5734,
+      0.27668
+     ]
+    },
+    {
+     "angle_deg": -98.75,
+     "from": [
+      7.66825,
+      0.74956
+     ],
+     "to": [
+      7.60765,
+      0.35571
+     ]
+    },
+    {
+     "angle_deg": -90.0,
+     "from": [
+      7.68274,
+      0.64287
+     ],
+     "to": [
+      7.68274,
+      0.08304
+     ]
+    },
+    {
+     "angle_deg": -132.16,
+     "from": [
+      7.73017,
+      0.42157
+     ],
+     "to": [
+      7.4904,
+      0.15681
+     ]
+    },
+    {
+     "angle_deg": -73.32,
+     "from": [
+      7.50358,
+      0.40972
+     ],
+     "to": [
+      7.63268,
+      -0.02102
+     ]
+    },
+    {
+     "angle_deg": -130.78,
+     "from": [
+      7.68011,
+      0.27273
+     ],
+     "to": [
+      7.43244,
+      -0.01443
+     ]
+    },
+    {
+     "angle_deg": -74.28,
+     "from": [
+      7.45352,
+      0.20423
+     ],
+     "to": [
+      7.56286,
+      -0.18436
+     ]
+    },
+    {
+     "angle_deg": -117.92,
+     "from": [
+      7.65244,
+      0.18579
+     ],
+     "to": [
+      7.46537,
+      -0.16723
+     ]
+    },
+    {
+     "angle_deg": -104.19,
+     "from": [
+      7.7328,
+      0.57701
+     ],
+     "to": [
+      7.58262,
+      -0.01707
+     ]
+    },
+    {
+     "angle_deg": -74.41,
+     "from": [
+      7.46142,
+      0.35176
+     ],
+     "to": [
+      7.58526,
+      -0.09215
+     ]
+    },
+    {
+     "angle_deg": -100.35,
+     "from": [
+      7.54573,
+      0.49797
+     ],
+     "to": [
+      7.44298,
+      -0.06449
+     ]
+    },
+    {
+     "angle_deg": -87.05,
+     "from": [
+      7.61556,
+      0.65077
+     ],
+     "to": [
+      7.63268,
+      0.31883
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairdreads1.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "d64e05f9e481": {
    "games": {
     "fo4": 39
@@ -15464,6 +21816,650 @@
     1024
    ]
   },
+  "d6cfee6096be": {
+   "games": {
+    "fnv": 32,
+    "fo3": 33
+   },
+   "island": 6,
+   "model": "meshes\\characters\\hair\\hairchildf03.nif",
+   "reason": null,
+   "rect": [
+    0.7822033166885376,
+    0.7432644367218018,
+    0.8343173265457153,
+    0.9894470572471619
+   ],
+   "root": [
+    0.81138,
+    0.73283
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 88.33,
+     "from": [
+      0.81433,
+      0.74918
+     ],
+     "to": [
+      0.82056,
+      0.96276
+     ]
+    },
+    {
+     "angle_deg": 85.83,
+     "from": [
+      0.79891,
+      0.74853
+     ],
+     "to": [
+      0.80941,
+      0.89244
+     ]
+    },
+    {
+     "angle_deg": 88.83,
+     "from": [
+      0.7894,
+      0.74755
+     ],
+     "to": [
+      0.79367,
+      0.95589
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairchildf01.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "d7b90227f96d": {
+   "games": {
+    "fnv": 34,
+    "fo3": 35
+   },
+   "island": 1,
+   "model": "meshes\\characters\\hair\\hairbalding.nif",
+   "reason": "not hair",
+   "rect": [
+    0.008844133466482162,
+    0.023778855800628662,
+    0.9921705722808838,
+    0.5746812224388123
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "Hat",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\characters\\hair\\hairbase.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "d87e7bc2f19e": {
+   "games": {
+    "fnv": 67,
+    "fo3": 43
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\beardfull.nif",
+   "reason": null,
+   "rect": [
+    0.03209913894534111,
+    0.3595954179763794,
+    0.9700982570648193,
+    0.8170058727264404
+   ],
+   "root": [
+    0.50569,
+    0.38624
+   ],
+   "set": "held_out",
+   "shape": "BeardFull:0",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 99.6,
+     "from": [
+      0.40998,
+      0.46822
+     ],
+     "to": [
+      0.40156,
+      0.51801
+     ]
+    },
+    {
+     "angle_deg": 86.37,
+     "from": [
+      0.43295,
+      0.46209
+     ],
+     "to": [
+      0.43601,
+      0.51035
+     ]
+    },
+    {
+     "angle_deg": 89.2,
+     "from": [
+      0.46894,
+      0.45366
+     ],
+     "to": [
+      0.4697,
+      0.50805
+     ]
+    },
+    {
+     "angle_deg": 91.54,
+     "from": [
+      0.49804,
+      0.4483
+     ],
+     "to": [
+      0.4965,
+      0.50575
+     ]
+    },
+    {
+     "angle_deg": 78.12,
+     "from": [
+      0.51565,
+      0.45749
+     ],
+     "to": [
+      0.52484,
+      0.50116
+     ]
+    },
+    {
+     "angle_deg": 86.42,
+     "from": [
+      0.54704,
+      0.47664
+     ],
+     "to": [
+      0.54934,
+      0.51342
+     ]
+    },
+    {
+     "angle_deg": 77.82,
+     "from": [
+      0.57001,
+      0.47894
+     ],
+     "to": [
+      0.57844,
+      0.51801
+     ]
+    },
+    {
+     "angle_deg": 102.36,
+     "from": [
+      0.59988,
+      0.4889
+     ],
+     "to": [
+      0.58762,
+      0.54483
+     ]
+    },
+    {
+     "angle_deg": 58.09,
+     "from": [
+      0.62361,
+      0.49503
+     ],
+     "to": [
+      0.65271,
+      0.54176
+     ]
+    },
+    {
+     "angle_deg": 15.2,
+     "from": [
+      0.60753,
+      0.51648
+     ],
+     "to": [
+      0.66113,
+      0.53104
+     ]
+    },
+    {
+     "angle_deg": 116.93,
+     "from": [
+      0.68717,
+      0.54099
+     ],
+     "to": [
+      0.63969,
+      0.63446
+     ]
+    },
+    {
+     "angle_deg": 120.8,
+     "from": [
+      0.69023,
+      0.6268
+     ],
+     "to": [
+      0.64046,
+      0.7103
+     ]
+    },
+    {
+     "angle_deg": 87.55,
+     "from": [
+      0.58456,
+      0.61684
+     ],
+     "to": [
+      0.58839,
+      0.70647
+     ]
+    },
+    {
+     "angle_deg": 83.84,
+     "from": [
+      0.5279,
+      0.577
+     ],
+     "to": [
+      0.53096,
+      0.60535
+     ]
+    },
+    {
+     "angle_deg": 95.53,
+     "from": [
+      0.51182,
+      0.5793
+     ],
+     "to": [
+      0.50952,
+      0.60305
+     ]
+    },
+    {
+     "angle_deg": 93.27,
+     "from": [
+      0.49574,
+      0.57853
+     ],
+     "to": [
+      0.49421,
+      0.60535
+     ]
+    },
+    {
+     "angle_deg": 95.58,
+     "from": [
+      0.48349,
+      0.58773
+     ],
+     "to": [
+      0.48042,
+      0.61914
+     ]
+    },
+    {
+     "angle_deg": 61.92,
+     "from": [
+      0.50263,
+      0.62067
+     ],
+     "to": [
+      0.56312,
+      0.73405
+     ]
+    },
+    {
+     "angle_deg": 117.85,
+     "from": [
+      0.49114,
+      0.66433
+     ],
+     "to": [
+      0.45592,
+      0.73098
+     ]
+    },
+    {
+     "angle_deg": 56.08,
+     "from": [
+      0.49574,
+      0.69115
+     ],
+     "to": [
+      0.5524,
+      0.77542
+     ]
+    },
+    {
+     "angle_deg": 137.17,
+     "from": [
+      0.50186,
+      0.73865
+     ],
+     "to": [
+      0.4498,
+      0.78691
+     ]
+    },
+    {
+     "angle_deg": 93.99,
+     "from": [
+      0.32958,
+      0.56474
+     ],
+     "to": [
+      0.32269,
+      0.66357
+     ]
+    },
+    {
+     "angle_deg": 126.11,
+     "from": [
+      0.37705,
+      0.61377
+     ],
+     "to": [
+      0.32116,
+      0.69038
+     ]
+    },
+    {
+     "angle_deg": 74.71,
+     "from": [
+      0.36404,
+      0.64442
+     ],
+     "to": [
+      0.38854,
+      0.73405
+     ]
+    },
+    {
+     "angle_deg": 124.19,
+     "from": [
+      0.43142,
+      0.67276
+     ],
+     "to": [
+      0.37782,
+      0.75167
+     ]
+    },
+    {
+     "angle_deg": 68.63,
+     "from": [
+      0.13049,
+      0.43987
+     ],
+     "to": [
+      0.15117,
+      0.49273
+     ]
+    },
+    {
+     "angle_deg": 67.88,
+     "from": [
+      0.16265,
+      0.47358
+     ],
+     "to": [
+      0.20936,
+      0.58849
+     ]
+    },
+    {
+     "angle_deg": 71.39,
+     "from": [
+      0.155,
+      0.51954
+     ],
+     "to": [
+      0.17873,
+      0.59002
+     ]
+    },
+    {
+     "angle_deg": 65.39,
+     "from": [
+      0.11901,
+      0.52261
+     ],
+     "to": [
+      0.16954,
+      0.63293
+     ]
+    },
+    {
+     "angle_deg": 67.94,
+     "from": [
+      0.22238,
+      0.54559
+     ],
+     "to": [
+      0.24535,
+      0.60228
+     ]
+    },
+    {
+     "angle_deg": 42.95,
+     "from": [
+      0.21855,
+      0.61531
+     ],
+     "to": [
+      0.27368,
+      0.66663
+     ]
+    },
+    {
+     "angle_deg": 24.3,
+     "from": [
+      0.21013,
+      0.65361
+     ],
+     "to": [
+      0.29665,
+      0.69268
+     ]
+    },
+    {
+     "angle_deg": 22.66,
+     "from": [
+      0.19022,
+      0.59922
+     ],
+     "to": [
+      0.29665,
+      0.64365
+     ]
+    },
+    {
+     "angle_deg": 75.63,
+     "from": [
+      0.26679,
+      0.53104
+     ],
+     "to": [
+      0.28976,
+      0.62067
+     ]
+    },
+    {
+     "angle_deg": 82.29,
+     "from": [
+      0.30125,
+      0.53257
+     ],
+     "to": [
+      0.3112,
+      0.60611
+     ]
+    },
+    {
+     "angle_deg": 110.19,
+     "from": [
+      0.72775,
+      0.51418
+     ],
+     "to": [
+      0.69789,
+      0.59539
+     ]
+    },
+    {
+     "angle_deg": 130.15,
+     "from": [
+      0.76986,
+      0.54099
+     ],
+     "to": [
+      0.72009,
+      0.59998
+     ]
+    },
+    {
+     "angle_deg": 139.87,
+     "from": [
+      0.80279,
+      0.6222
+     ],
+     "to": [
+      0.70554,
+      0.70417
+     ]
+    },
+    {
+     "angle_deg": 143.41,
+     "from": [
+      0.79513,
+      0.67276
+     ],
+     "to": [
+      0.72392,
+      0.72562
+     ]
+    },
+    {
+     "angle_deg": 124.68,
+     "from": [
+      0.83036,
+      0.52337
+     ],
+     "to": [
+      0.76833,
+      0.61301
+     ]
+    },
+    {
+     "angle_deg": 100.0,
+     "from": [
+      0.84797,
+      0.4437
+     ],
+     "to": [
+      0.83189,
+      0.53487
+     ]
+    },
+    {
+     "angle_deg": 120.13,
+     "from": [
+      0.79284,
+      0.49809
+     ],
+     "to": [
+      0.7377,
+      0.59309
+     ]
+    },
+    {
+     "angle_deg": 133.67,
+     "from": [
+      0.76221,
+      0.50499
+     ],
+     "to": [
+      0.69712,
+      0.57317
+     ]
+    },
+    {
+     "angle_deg": 97.34,
+     "from": [
+      0.84644,
+      0.55632
+     ],
+     "to": [
+      0.83648,
+      0.63369
+     ]
+    },
+    {
+     "angle_deg": 54.47,
+     "from": [
+      0.5524,
+      0.6651
+     ],
+     "to": [
+      0.58303,
+      0.708
+     ]
+    },
+    {
+     "angle_deg": 142.51,
+     "from": [
+      0.59988,
+      0.64825
+     ],
+     "to": [
+      0.53096,
+      0.70111
+     ]
+    },
+    {
+     "angle_deg": 56.78,
+     "from": [
+      0.46281,
+      0.63599
+     ],
+     "to": [
+      0.52101,
+      0.72486
+     ]
+    },
+    {
+     "angle_deg": 158.42,
+     "from": [
+      0.5769,
+      0.65361
+     ],
+     "to": [
+      0.4452,
+      0.7057
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\beardfull.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "daecf090b355": {
    "games": {
     "fo4": 32
@@ -15485,6 +22481,183 @@
    "texture_size": [
     512,
     256
+   ]
+  },
+  "db6502666397": {
+   "games": {
+    "skyrim_se": 40
+   },
+   "island": 2,
+   "model": "meshes\\actors\\character\\character assets\\hair\\female\\hair02.nif",
+   "reason": null,
+   "rect": [
+    0.529296875,
+    0.006557464599609375,
+    0.7021484375,
+    0.7255859375
+   ],
+   "root": [
+    0.61429,
+    -0.02106
+   ],
+   "set": "held_out",
+   "shape": "Hair02",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 90.0,
+     "from": [
+      0.62672,
+      0.00664
+     ],
+     "to": [
+      0.62672,
+      0.71165
+     ]
+    },
+    {
+     "angle_deg": 87.8,
+     "from": [
+      0.56265,
+      0.0162
+     ],
+     "to": [
+      0.58847,
+      0.68681
+     ]
+    },
+    {
+     "angle_deg": 90.91,
+     "from": [
+      0.67357,
+      0.03148
+     ],
+     "to": [
+      0.66306,
+      0.69063
+     ]
+    },
+    {
+     "angle_deg": 89.42,
+     "from": [
+      0.64011,
+      0.02097
+     ],
+     "to": [
+      0.64584,
+      0.59033
+     ]
+    },
+    {
+     "angle_deg": 89.13,
+     "from": [
+      0.59708,
+      0.09071
+     ],
+     "to": [
+      0.60664,
+      0.72025
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairlong.dds",
+   "texture_size": [
+    2048,
+    2048
+   ]
+  },
+  "db7711383de6": {
+   "games": {
+    "skyrim_se": 44
+   },
+   "island": 12,
+   "model": "meshes\\actors\\character\\character assets\\hair\\femalehumanoldhair03.nif",
+   "reason": null,
+   "rect": [
+    0.5556640625,
+    0.0014286041259765625,
+    0.705078125,
+    0.71044921875
+   ],
+   "root": [
+    0.62375,
+    0.0034
+   ],
+   "set": "held_out",
+   "shape": "FemaleHumanOldHair03",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 88.8,
+     "from": [
+      0.61619,
+      0.01376
+     ],
+     "to": [
+      0.63037,
+      0.68917
+     ]
+    },
+    {
+     "angle_deg": 91.55,
+     "from": [
+      0.58688,
+      0.02883
+     ],
+     "to": [
+      0.56986,
+      0.65903
+     ]
+    },
+    {
+     "angle_deg": 88.58,
+     "from": [
+      0.66441,
+      0.04673
+     ],
+     "to": [
+      0.67954,
+      0.65714
+     ]
+    },
+    {
+     "angle_deg": 88.63,
+     "from": [
+      0.6455,
+      0.04202
+     ],
+     "to": [
+      0.6559,
+      0.47534
+     ]
+    },
+    {
+     "angle_deg": 89.09,
+     "from": [
+      0.59444,
+      0.04202
+     ],
+     "to": [
+      0.60295,
+      0.57519
+     ]
+    },
+    {
+     "angle_deg": 79.18,
+     "from": [
+      0.65496,
+      0.12586
+     ],
+     "to": [
+      0.689,
+      0.30389
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairlong_old.dds",
+   "texture_size": [
+    2048,
+    2048
    ]
   },
   "dcd59f42c5ee": {
@@ -15954,6 +23127,726 @@
     2048
    ]
   },
+  "e3ea90eed678": {
+   "games": {
+    "skyrim_se": 177
+   },
+   "island": 7,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.486083984375,
+    0.38232421875,
+    0.8388671875,
+    0.89306640625
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
+  },
+  "e4958fb91807": {
+   "games": {
+    "fnv": 52,
+    "fo3": 53
+   },
+   "island": 0,
+   "model": "meshes\\characters\\hair\\beardthin.nif",
+   "reason": null,
+   "rect": [
+    0.03999863192439079,
+    0.43687915802001953,
+    0.9622011184692383,
+    0.8170058727264404
+   ],
+   "root": [
+    0.50411,
+    0.45713
+   ],
+   "set": "held_out",
+   "shape": "BeardThin:0",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 87.81,
+     "from": [
+      0.39947,
+      0.51291
+     ],
+     "to": [
+      0.40022,
+      0.53252
+     ]
+    },
+    {
+     "angle_deg": 90.0,
+     "from": [
+      0.42356,
+      0.50236
+     ],
+     "to": [
+      0.42356,
+      0.5295
+     ]
+    },
+    {
+     "angle_deg": 93.16,
+     "from": [
+      0.42958,
+      0.49708
+     ],
+     "to": [
+      0.42808,
+      0.52422
+     ]
+    },
+    {
+     "angle_deg": 99.68,
+     "from": [
+      0.4612,
+      0.4903
+     ],
+     "to": [
+      0.45593,
+      0.52121
+     ]
+    },
+    {
+     "angle_deg": 78.23,
+     "from": [
+      0.48002,
+      0.49482
+     ],
+     "to": [
+      0.48379,
+      0.51291
+     ]
+    },
+    {
+     "angle_deg": 94.06,
+     "from": [
+      0.49432,
+      0.48804
+     ],
+     "to": [
+      0.49282,
+      0.50915
+     ]
+    },
+    {
+     "angle_deg": 92.77,
+     "from": [
+      0.52519,
+      0.46843
+     ],
+     "to": [
+      0.52293,
+      0.51518
+     ]
+    },
+    {
+     "angle_deg": 80.32,
+     "from": [
+      0.50712,
+      0.47597
+     ],
+     "to": [
+      0.51239,
+      0.50688
+     ]
+    },
+    {
+     "angle_deg": 67.93,
+     "from": [
+      0.54025,
+      0.48804
+     ],
+     "to": [
+      0.55003,
+      0.51216
+     ]
+    },
+    {
+     "angle_deg": 84.07,
+     "from": [
+      0.56133,
+      0.49557
+     ],
+     "to": [
+      0.56509,
+      0.53176
+     ]
+    },
+    {
+     "angle_deg": 49.68,
+     "from": [
+      0.54552,
+      0.48653
+     ],
+     "to": [
+      0.57111,
+      0.51668
+     ]
+    },
+    {
+     "angle_deg": 92.12,
+     "from": [
+      0.58918,
+      0.49859
+     ],
+     "to": [
+      0.58767,
+      0.5393
+     ]
+    },
+    {
+     "angle_deg": 73.71,
+     "from": [
+      0.60198,
+      0.52498
+     ],
+     "to": [
+      0.61101,
+      0.55589
+     ]
+    },
+    {
+     "angle_deg": 92.95,
+     "from": [
+      0.6208,
+      0.53478
+     ],
+     "to": [
+      0.61703,
+      0.60791
+     ]
+    },
+    {
+     "angle_deg": 67.06,
+     "from": [
+      0.63811,
+      0.59584
+     ],
+     "to": [
+      0.66747,
+      0.6652
+     ]
+    },
+    {
+     "angle_deg": 79.1,
+     "from": [
+      0.37914,
+      0.5393
+     ],
+     "to": [
+      0.39119,
+      0.60188
+     ]
+    },
+    {
+     "angle_deg": 100.29,
+     "from": [
+      0.39194,
+      0.5491
+     ],
+     "to": [
+      0.38441,
+      0.59057
+     ]
+    },
+    {
+     "angle_deg": 85.6,
+     "from": [
+      0.36559,
+      0.57247
+     ],
+     "to": [
+      0.36936,
+      0.62148
+     ]
+    },
+    {
+     "angle_deg": 93.16,
+     "from": [
+      0.42958,
+      0.61017
+     ],
+     "to": [
+      0.42808,
+      0.63731
+     ]
+    },
+    {
+     "angle_deg": 86.84,
+     "from": [
+      0.4883,
+      0.62223
+     ],
+     "to": [
+      0.48905,
+      0.6358
+     ]
+    },
+    {
+     "angle_deg": 87.89,
+     "from": [
+      0.47927,
+      0.59057
+     ],
+     "to": [
+      0.48077,
+      0.63128
+     ]
+    },
+    {
+     "angle_deg": 92.39,
+     "from": [
+      0.49207,
+      0.60037
+     ],
+     "to": [
+      0.49056,
+      0.63655
+     ]
+    },
+    {
+     "angle_deg": 113.95,
+     "from": [
+      0.51616,
+      0.61394
+     ],
+     "to": [
+      0.50712,
+      0.63429
+     ]
+    },
+    {
+     "angle_deg": 85.43,
+     "from": [
+      0.52293,
+      0.60791
+     ],
+     "to": [
+      0.52594,
+      0.6456
+     ]
+    },
+    {
+     "angle_deg": 97.43,
+     "from": [
+      0.53799,
+      0.59434
+     ],
+     "to": [
+      0.53347,
+      0.62902
+     ]
+    },
+    {
+     "angle_deg": 66.17,
+     "from": [
+      0.38742,
+      0.68707
+     ],
+     "to": [
+      0.42205,
+      0.76547
+     ]
+    },
+    {
+     "angle_deg": 91.6,
+     "from": [
+      0.35806,
+      0.68631
+     ],
+     "to": [
+      0.35581,
+      0.76698
+     ]
+    },
+    {
+     "angle_deg": 80.55,
+     "from": [
+      0.37312,
+      0.70064
+     ],
+     "to": [
+      0.38291,
+      0.75944
+     ]
+    },
+    {
+     "angle_deg": 86.53,
+     "from": [
+      0.30537,
+      0.62449
+     ],
+     "to": [
+      0.31214,
+      0.73607
+     ]
+    },
+    {
+     "angle_deg": 81.11,
+     "from": [
+      0.2873,
+      0.62826
+     ],
+     "to": [
+      0.30311,
+      0.72928
+     ]
+    },
+    {
+     "angle_deg": 65.06,
+     "from": [
+      0.26697,
+      0.59584
+     ],
+     "to": [
+      0.29257,
+      0.65088
+     ]
+    },
+    {
+     "angle_deg": 81.39,
+     "from": [
+      0.22707,
+      0.59358
+     ],
+     "to": [
+      0.2346,
+      0.64334
+     ]
+    },
+    {
+     "angle_deg": 69.47,
+     "from": [
+      0.1548,
+      0.54609
+     ],
+     "to": [
+      0.18416,
+      0.62449
+     ]
+    },
+    {
+     "angle_deg": 58.79,
+     "from": [
+      0.13824,
+      0.58077
+     ],
+     "to": [
+      0.1661,
+      0.62675
+     ]
+    },
+    {
+     "angle_deg": 75.46,
+     "from": [
+      0.19771,
+      0.55664
+     ],
+     "to": [
+      0.21277,
+      0.61469
+     ]
+    },
+    {
+     "angle_deg": 34.99,
+     "from": [
+      0.18266,
+      0.66294
+     ],
+     "to": [
+      0.24514,
+      0.70667
+     ]
+    },
+    {
+     "angle_deg": 80.07,
+     "from": [
+      0.24589,
+      0.65691
+     ],
+     "to": [
+      0.25869,
+      0.73004
+     ]
+    },
+    {
+     "angle_deg": 72.86,
+     "from": [
+      0.46346,
+      0.71044
+     ],
+     "to": [
+      0.47927,
+      0.7617
+     ]
+    },
+    {
+     "angle_deg": 93.75,
+     "from": [
+      0.5154,
+      0.73532
+     ],
+     "to": [
+      0.51239,
+      0.7813
+     ]
+    },
+    {
+     "angle_deg": 97.4,
+     "from": [
+      0.55756,
+      0.72325
+     ],
+     "to": [
+      0.54777,
+      0.79864
+     ]
+    },
+    {
+     "angle_deg": 92.6,
+     "from": [
+      0.5681,
+      0.64711
+     ],
+     "to": [
+      0.56584,
+      0.69687
+     ]
+    },
+    {
+     "angle_deg": 65.64,
+     "from": [
+      0.59294,
+      0.70968
+     ],
+     "to": [
+      0.61854,
+      0.76623
+     ]
+    },
+    {
+     "angle_deg": 73.76,
+     "from": [
+      0.62908,
+      0.68405
+     ],
+     "to": [
+      0.64489,
+      0.73833
+     ]
+    },
+    {
+     "angle_deg": 73.59,
+     "from": [
+      0.68554,
+      0.68104
+     ],
+     "to": [
+      0.70286,
+      0.73984
+     ]
+    },
+    {
+     "angle_deg": 71.86,
+     "from": [
+      0.68027,
+      0.59057
+     ],
+     "to": [
+      0.69533,
+      0.63655
+     ]
+    },
+    {
+     "angle_deg": 62.88,
+     "from": [
+      0.72318,
+      0.57021
+     ],
+     "to": [
+      0.73824,
+      0.59961
+     ]
+    },
+    {
+     "angle_deg": 80.68,
+     "from": [
+      0.76459,
+      0.54609
+     ],
+     "to": [
+      0.77362,
+      0.60112
+     ]
+    },
+    {
+     "angle_deg": 55.65,
+     "from": [
+      0.80147,
+      0.53101
+     ],
+     "to": [
+      0.84062,
+      0.5883
+     ]
+    },
+    {
+     "angle_deg": 60.74,
+     "from": [
+      0.76233,
+      0.62525
+     ],
+     "to": [
+      0.80373,
+      0.69913
+     ]
+    },
+    {
+     "angle_deg": 64.2,
+     "from": [
+      0.71339,
+      0.62374
+     ],
+     "to": [
+      0.74802,
+      0.69536
+     ]
+    },
+    {
+     "angle_deg": 78.26,
+     "from": [
+      0.5952,
+      0.64485
+     ],
+     "to": [
+      0.61478,
+      0.73909
+     ]
+    },
+    {
+     "angle_deg": 84.57,
+     "from": [
+      0.51164,
+      0.68782
+     ],
+     "to": [
+      0.51766,
+      0.75115
+     ]
+    },
+    {
+     "angle_deg": 86.82,
+     "from": [
+      0.48002,
+      0.68254
+     ],
+     "to": [
+      0.48228,
+      0.72325
+     ]
+    },
+    {
+     "angle_deg": 80.88,
+     "from": [
+      0.43485,
+      0.65691
+     ],
+     "to": [
+      0.44163,
+      0.69913
+     ]
+    },
+    {
+     "angle_deg": 63.09,
+     "from": [
+      0.86923,
+      0.54382
+     ],
+     "to": [
+      0.89257,
+      0.58981
+     ]
+    },
+    {
+     "angle_deg": 82.6,
+     "from": [
+      0.82933,
+      0.59207
+     ],
+     "to": [
+      0.83912,
+      0.66746
+     ]
+    },
+    {
+     "angle_deg": 51.58,
+     "from": [
+      0.12243,
+      0.49784
+     ],
+     "to": [
+      0.14276,
+      0.52347
+     ]
+    },
+    {
+     "angle_deg": 62.99,
+     "from": [
+      0.13071,
+      0.52875
+     ],
+     "to": [
+      0.1676,
+      0.60112
+     ]
+    },
+    {
+     "angle_deg": 85.66,
+     "from": [
+      0.17664,
+      0.53176
+     ],
+     "to": [
+      0.1819,
+      0.60112
+     ]
+    },
+    {
+     "angle_deg": 91.8,
+     "from": [
+      0.33397,
+      0.57473
+     ],
+     "to": [
+      0.33172,
+      0.64636
+     ]
+    },
+    {
+     "angle_deg": 68.28,
+     "from": [
+      0.65769,
+      0.59358
+     ],
+     "to": [
+      0.71114,
+      0.72778
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\beardthin.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "e49f7d7b66a0": {
    "games": {
     "fo4": 44
@@ -16015,6 +23908,315 @@
    "status": "unlabelable",
    "strokes": [],
    "texture": "textures\\characters\\hair\\short.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "e7192228ad29": {
+   "games": {
+    "skyrim_se": 51
+   },
+   "island": 7,
+   "model": "meshes\\actors\\character\\character assets\\beards\\khajiitbeard01.nif",
+   "reason": null,
+   "rect": [
+    0.1279296875,
+    -0.03314208984375,
+    0.55029296875,
+    0.285400390625
+   ],
+   "root": [
+    0.12755,
+    0.08178
+   ],
+   "set": "held_out",
+   "shape": "Beard01",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 9.35,
+     "from": [
+      0.1315,
+      0.08353
+     ],
+     "to": [
+      0.52001,
+      0.14748
+     ]
+    },
+    {
+     "angle_deg": 1.68,
+     "from": [
+      0.1845,
+      0.08047
+     ],
+     "to": [
+      0.513,
+      0.0901
+     ]
+    },
+    {
+     "angle_deg": -7.81,
+     "from": [
+      0.22961,
+      0.06645
+     ],
+     "to": [
+      0.45956,
+      0.03492
+     ]
+    },
+    {
+     "angle_deg": -1.04,
+     "from": [
+      0.23925,
+      0.02265
+     ],
+     "to": [
+      0.43241,
+      0.01915
+     ]
+    },
+    {
+     "angle_deg": 25.25,
+     "from": [
+      0.23224,
+      0.11288
+     ],
+     "to": [
+      0.45694,
+      0.21887
+     ]
+    },
+    {
+     "angle_deg": 9.78,
+     "from": [
+      0.16741,
+      0.1212
+     ],
+     "to": [
+      0.45956,
+      0.17157
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\beards\\beardshort08.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "e781d54be2b2": {
+   "games": {
+    "skyrim_se": 41
+   },
+   "island": 5,
+   "model": "meshes\\actors\\character\\character assets\\hair\\maleorchair26.nif",
+   "reason": null,
+   "rect": [
+    0.4013671875,
+    -0.242431640625,
+    0.77294921875,
+    0.7490234375
+   ],
+   "root": [
+    0.40254,
+    -0.21992
+   ],
+   "set": "held_out",
+   "shape": "MaleOrcHair26",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 96.17,
+     "from": [
+      0.55947,
+      -0.17777
+     ],
+     "to": [
+      0.50935,
+      0.2859
+     ]
+    },
+    {
+     "angle_deg": 72.46,
+     "from": [
+      0.4421,
+      -0.04736
+     ],
+     "to": [
+      0.59903,
+      0.44923
+     ]
+    },
+    {
+     "angle_deg": 178.73,
+     "from": [
+      0.67551,
+      0.08041
+     ],
+     "to": [
+      0.55683,
+      0.08304
+     ]
+    },
+    {
+     "angle_deg": 36.84,
+     "from": [
+      0.5898,
+      0.12783
+     ],
+     "to": [
+      0.64782,
+      0.1713
+     ]
+    },
+    {
+     "angle_deg": 12.98,
+     "from": [
+      0.60562,
+      0.21477
+     ],
+     "to": [
+      0.69134,
+      0.23453
+     ]
+    },
+    {
+     "angle_deg": 112.13,
+     "from": [
+      0.57793,
+      0.38601
+     ],
+     "to": [
+      0.54364,
+      0.47031
+     ]
+    },
+    {
+     "angle_deg": 38.63,
+     "from": [
+      0.48694,
+      0.3702
+     ],
+     "to": [
+      0.53968,
+      0.41235
+     ]
+    },
+    {
+     "angle_deg": 132.85,
+     "from": [
+      0.70057,
+      0.34912
+     ],
+     "to": [
+      0.65046,
+      0.40313
+     ]
+    },
+    {
+     "angle_deg": 88.95,
+     "from": [
+      0.69134,
+      0.06724
+     ],
+     "to": [
+      0.70189,
+      0.64023
+     ]
+    },
+    {
+     "angle_deg": 82.82,
+     "from": [
+      0.57661,
+      -0.00126
+     ],
+     "to": [
+      0.62276,
+      0.36493
+     ]
+    },
+    {
+     "angle_deg": 106.0,
+     "from": [
+      0.64518,
+      0.33068
+     ],
+     "to": [
+      0.57265,
+      0.58359
+     ]
+    },
+    {
+     "angle_deg": 28.87,
+     "from": [
+      0.53309,
+      0.55593
+     ],
+     "to": [
+      0.57133,
+      0.57701
+     ]
+    },
+    {
+     "angle_deg": 145.84,
+     "from": [
+      0.65969,
+      0.58096
+     ],
+     "to": [
+      0.5898,
+      0.62838
+     ]
+    },
+    {
+     "angle_deg": 49.29,
+     "from": [
+      0.5054,
+      -0.02234
+     ],
+     "to": [
+      0.57002,
+      0.05275
+     ]
+    },
+    {
+     "angle_deg": 55.16,
+     "from": [
+      0.46188,
+      -0.15538
+     ],
+     "to": [
+      0.65441,
+      0.12124
+     ]
+    },
+    {
+     "angle_deg": 114.21,
+     "from": [
+      0.53968,
+      -0.16855
+     ],
+     "to": [
+      0.42891,
+      0.07777
+     ]
+    },
+    {
+     "angle_deg": 65.53,
+     "from": [
+      0.45397,
+      0.1792
+     ],
+     "to": [
+      0.67156,
+      0.65736
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairdreads1.dds",
    "texture_size": [
     512,
     512
@@ -16146,6 +24348,46 @@
     512
    ]
   },
+  "e89192271cc8": {
+   "games": {
+    "skyrim_se": 124
+   },
+   "island": 7,
+   "model": "meshes\\actors\\character\\character assets\\hair\\khajiitfemalehair01.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.8505859375,
+    0.1783447265625,
+    0.96240234375,
+    0.453369140625
+   ],
+   "root": null,
+   "shape": "KhajiitFemaleHair01",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlong01.dds",
+   "texture_size": null
+  },
+  "e8957c5b8880": {
+   "games": {
+    "skyrim_se": 189
+   },
+   "island": 9,
+   "model": "meshes\\actors\\character\\character assets\\hair\\hairlonghumanm.nif",
+   "reason": "texture not in the game archives",
+   "rect": [
+    0.32568359375,
+    0.359619140625,
+    0.6591796875,
+    0.72998046875
+   ],
+   "root": null,
+   "shape": "HairLongHumanM",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\hairlongm.dds",
+   "texture_size": null
+  },
   "e9f0733998c6": {
    "games": {
     "skyrim_se": 19
@@ -16250,6 +24492,496 @@
    "texture_size": [
     1024,
     1024
+   ]
+  },
+  "eb0f0f22b160": {
+   "games": {
+    "fnv": 42
+   },
+   "island": 0,
+   "model": "meshes\\architecture\\thefort\\nv_headpikeold02.nif",
+   "reason": null,
+   "rect": [
+    0.03209913894534111,
+    0.3595954179763794,
+    0.9700982570648193,
+    0.8170058727264404
+   ],
+   "root": [
+    0.51565,
+    0.34411
+   ],
+   "set": "held_out",
+   "shape": "HeadPikeOld02:3",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 90.73,
+     "from": [
+      0.40845,
+      0.46975
+     ],
+     "to": [
+      0.40768,
+      0.53027
+     ]
+    },
+    {
+     "angle_deg": 97.99,
+     "from": [
+      0.43372,
+      0.47281
+     ],
+     "to": [
+      0.42759,
+      0.51648
+     ]
+    },
+    {
+     "angle_deg": 86.27,
+     "from": [
+      0.45898,
+      0.47894
+     ],
+     "to": [
+      0.46128,
+      0.51418
+     ]
+    },
+    {
+     "angle_deg": 94.66,
+     "from": [
+      0.48808,
+      0.46592
+     ],
+     "to": [
+      0.48502,
+      0.50346
+     ]
+    },
+    {
+     "angle_deg": 83.3,
+     "from": [
+      0.5034,
+      0.47358
+     ],
+     "to": [
+      0.50799,
+      0.51265
+     ]
+    },
+    {
+     "angle_deg": 90.98,
+     "from": [
+      0.5256,
+      0.46975
+     ],
+     "to": [
+      0.52484,
+      0.51418
+     ]
+    },
+    {
+     "angle_deg": 82.55,
+     "from": [
+      0.57384,
+      0.44677
+     ],
+     "to": [
+      0.58456,
+      0.52874
+     ]
+    },
+    {
+     "angle_deg": 82.55,
+     "from": [
+      0.54934,
+      0.46056
+     ],
+     "to": [
+      0.55776,
+      0.52491
+     ]
+    },
+    {
+     "angle_deg": 25.74,
+     "from": [
+      0.60294,
+      0.50499
+     ],
+     "to": [
+      0.66649,
+      0.53563
+     ]
+    },
+    {
+     "angle_deg": 47.3,
+     "from": [
+      0.60524,
+      0.52874
+     ],
+     "to": [
+      0.64199,
+      0.56857
+     ]
+    },
+    {
+     "angle_deg": 62.87,
+     "from": [
+      0.58762,
+      0.47281
+     ],
+     "to": [
+      0.61902,
+      0.5341
+     ]
+    },
+    {
+     "angle_deg": 141.49,
+     "from": [
+      0.39084,
+      0.49196
+     ],
+     "to": [
+      0.35714,
+      0.51878
+     ]
+    },
+    {
+     "angle_deg": 137.01,
+     "from": [
+      0.39696,
+      0.51725
+     ],
+     "to": [
+      0.36327,
+      0.54866
+     ]
+    },
+    {
+     "angle_deg": 94.2,
+     "from": [
+      0.49804,
+      0.56704
+     ],
+     "to": [
+      0.49421,
+      0.61914
+     ]
+    },
+    {
+     "angle_deg": 60.14,
+     "from": [
+      0.51182,
+      0.577
+     ],
+     "to": [
+      0.53249,
+      0.61301
+     ]
+    },
+    {
+     "angle_deg": 144.08,
+     "from": [
+      0.47813,
+      0.577
+     ],
+     "to": [
+      0.45592,
+      0.59309
+     ]
+    },
+    {
+     "angle_deg": 98.52,
+     "from": [
+      0.48119,
+      0.59002
+     ],
+     "to": [
+      0.4766,
+      0.62067
+     ]
+    },
+    {
+     "angle_deg": 73.03,
+     "from": [
+      0.48119,
+      0.64595
+     ],
+     "to": [
+      0.52024,
+      0.77389
+     ]
+    },
+    {
+     "angle_deg": 62.07,
+     "from": [
+      0.54092,
+      0.65667
+     ],
+     "to": [
+      0.58073,
+      0.73175
+     ]
+    },
+    {
+     "angle_deg": 133.82,
+     "from": [
+      0.54168,
+      0.67889
+     ],
+     "to": [
+      0.46817,
+      0.7555
+     ]
+    },
+    {
+     "angle_deg": 63.24,
+     "from": [
+      0.43448,
+      0.69651
+     ],
+     "to": [
+      0.47813,
+      0.78308
+     ]
+    },
+    {
+     "angle_deg": 52.48,
+     "from": [
+      0.37169,
+      0.62986
+     ],
+     "to": [
+      0.47583,
+      0.76546
+     ]
+    },
+    {
+     "angle_deg": 50.75,
+     "from": [
+      0.34796,
+      0.65974
+     ],
+     "to": [
+      0.4475,
+      0.78155
+     ]
+    },
+    {
+     "angle_deg": 113.09,
+     "from": [
+      0.3158,
+      0.65974
+     ],
+     "to": [
+      0.27138,
+      0.76393
+     ]
+    },
+    {
+     "angle_deg": 78.83,
+     "from": [
+      0.34872,
+      0.63446
+     ],
+     "to": [
+      0.37399,
+      0.76239
+     ]
+    },
+    {
+     "angle_deg": 67.33,
+     "from": [
+      0.26143,
+      0.55555
+     ],
+     "to": [
+      0.30814,
+      0.6674
+     ]
+    },
+    {
+     "angle_deg": 77.94,
+     "from": [
+      0.32345,
+      0.58773
+     ],
+     "to": [
+      0.3403,
+      0.66663
+     ]
+    },
+    {
+     "angle_deg": 74.28,
+     "from": [
+      0.15959,
+      0.44677
+     ],
+     "to": [
+      0.19711,
+      0.58007
+     ]
+    },
+    {
+     "angle_deg": 70.05,
+     "from": [
+      0.15882,
+      0.50269
+     ],
+     "to": [
+      0.20553,
+      0.63139
+     ]
+    },
+    {
+     "angle_deg": 63.26,
+     "from": [
+      0.14121,
+      0.54483
+     ],
+     "to": [
+      0.18869,
+      0.63905
+     ]
+    },
+    {
+     "angle_deg": 47.68,
+     "from": [
+      0.23386,
+      0.65131
+     ],
+     "to": [
+      0.30431,
+      0.72869
+     ]
+    },
+    {
+     "angle_deg": 39.67,
+     "from": [
+      0.24765,
+      0.59769
+     ],
+     "to": [
+      0.30584,
+      0.64595
+     ]
+    },
+    {
+     "angle_deg": 49.03,
+     "from": [
+      0.23233,
+      0.60918
+     ],
+     "to": [
+      0.29818,
+      0.68502
+     ]
+    },
+    {
+     "angle_deg": 106.15,
+     "from": [
+      0.8495,
+      0.44447
+     ],
+     "to": [
+      0.81734,
+      0.55555
+     ]
+    },
+    {
+     "angle_deg": 115.0,
+     "from": [
+      0.86022,
+      0.51954
+     ],
+     "to": [
+      0.81198,
+      0.62297
+     ]
+    },
+    {
+     "angle_deg": 134.98,
+     "from": [
+      0.77752,
+      0.52261
+     ],
+     "to": [
+      0.68717,
+      0.61301
+     ]
+    },
+    {
+     "angle_deg": 128.34,
+     "from": [
+      0.79207,
+      0.58849
+     ],
+     "to": [
+      0.72239,
+      0.67659
+     ]
+    },
+    {
+     "angle_deg": 159.72,
+     "from": [
+      0.84108,
+      0.67736
+     ],
+     "to": [
+      0.65654,
+      0.74554
+     ]
+    },
+    {
+     "angle_deg": 76.33,
+     "from": [
+      0.63816,
+      0.62833
+     ],
+     "to": [
+      0.65884,
+      0.71336
+     ]
+    },
+    {
+     "angle_deg": 50.09,
+     "from": [
+      0.59145,
+      0.66893
+     ],
+     "to": [
+      0.65041,
+      0.73941
+     ]
+    },
+    {
+     "angle_deg": 157.44,
+     "from": [
+      0.71856,
+      0.63446
+     ],
+     "to": [
+      0.62821,
+      0.672
+     ]
+    },
+    {
+     "angle_deg": 122.15,
+     "from": [
+      0.60217,
+      0.63446
+     ],
+     "to": [
+      0.53862,
+      0.73558
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\beardfull.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "ebd5d7bc87fc": {
@@ -16500,6 +25232,30 @@
     256
    ]
   },
+  "efb83722e429": {
+   "games": {
+    "skyrim_se": 47
+   },
+   "island": 0,
+   "model": "meshes\\actors\\character\\character assets\\hair\\female\\hairline21.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.09283447265625,
+    0.031341552734375,
+    0.943359375,
+    0.5283203125
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "FemaleHair21_hairline",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\haircurly4.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "f1f8f4e026c9": {
    "games": {
     "fo4": 48
@@ -16602,6 +25358,30 @@
    "texture_size": [
     1024,
     1024
+   ]
+  },
+  "f335cdac9e25": {
+   "games": {
+    "skyrim_se": 46
+   },
+   "island": 19,
+   "model": "meshes\\actors\\character\\character assets\\beards\\humanbeardlong04_1bit.nif",
+   "reason": "strands too small or repeated",
+   "rect": [
+    0.0212249755859375,
+    0.52978515625,
+    0.367431640625,
+    0.83154296875
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "HumanBeardLong04_1bit",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\beards\\beardshort06.dds",
+   "texture_size": [
+    512,
+    512
    ]
   },
   "f408baf58c11": {
@@ -16950,6 +25730,30 @@
     1024
    ]
   },
+  "f49c76fc3270": {
+   "games": {
+    "skyrim_se": 57
+   },
+   "island": 1,
+   "model": "meshes\\actors\\character\\character assets\\hair\\malechildredguardhair01_hairline.nif",
+   "reason": "not hair",
+   "rect": [
+    0.80908203125,
+    0.06890869140625,
+    1.0751953125,
+    0.49267578125
+   ],
+   "root": null,
+   "set": "held_out",
+   "shape": "MaleChildRedguardHair01_hairline",
+   "status": "unlabelable",
+   "strokes": [],
+   "texture": "textures\\actors\\character\\hair\\haircurly1.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
   "f4cfa2954487": {
    "games": {
     "fo4": 16
@@ -17017,6 +25821,122 @@
    "texture_size": [
     512,
     512
+   ]
+  },
+  "f640ed0ca57c": {
+   "games": {
+    "skyrim_se": 66
+   },
+   "island": 14,
+   "model": "meshes\\actors\\character\\character assets\\hair\\femalehumanoldhair04.nif",
+   "reason": null,
+   "rect": [
+    0.55615234375,
+    0.419189453125,
+    0.705078125,
+    0.71533203125
+   ],
+   "root": [
+    0.63495,
+    0.40821
+   ],
+   "set": "held_out",
+   "shape": "FemaleHumanOldHair04",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 93.42,
+     "from": [
+      0.5845,
+      0.41844
+     ],
+     "to": [
+      0.56952,
+      0.66907
+     ]
+    },
+    {
+     "angle_deg": 78.37,
+     "from": [
+      0.5644,
+      0.4204
+     ],
+     "to": [
+      0.58529,
+      0.52192
+     ]
+    },
+    {
+     "angle_deg": 90.0,
+     "from": [
+      0.61327,
+      0.4204
+     ],
+     "to": [
+      0.61327,
+      0.51326
+     ]
+    },
+    {
+     "angle_deg": 95.63,
+     "from": [
+      0.62391,
+      0.41726
+     ],
+     "to": [
+      0.5979,
+      0.68126
+     ]
+    },
+    {
+     "angle_deg": 89.68,
+     "from": [
+      0.62313,
+      0.41844
+     ],
+     "to": [
+      0.6247,
+      0.70133
+     ]
+    },
+    {
+     "angle_deg": 83.65,
+     "from": [
+      0.6385,
+      0.42788
+     ],
+     "to": [
+      0.65584,
+      0.58369
+     ]
+    },
+    {
+     "angle_deg": 92.09,
+     "from": [
+      0.66372,
+      0.45345
+     ],
+     "to": [
+      0.65624,
+      0.65884
+     ]
+    },
+    {
+     "angle_deg": 91.77,
+     "from": [
+      0.68264,
+      0.46605
+     ],
+     "to": [
+      0.67594,
+      0.68323
+     ]
+    }
+   ],
+   "texture": "textures\\actors\\character\\hair\\hairlong_old.dds",
+   "texture_size": [
+    2048,
+    2048
    ]
   },
   "f6d7c56989ec": {
@@ -17118,6 +26038,288 @@
     }
    ],
    "texture": "textures\\characters\\hair\\dremora.dds",
+   "texture_size": [
+    512,
+    512
+   ]
+  },
+  "fbe322d3a71f": {
+   "games": {
+    "fnv": 51,
+    "fo3": 52
+   },
+   "island": 1,
+   "model": "meshes\\characters\\hair\\hairfemalec.nif",
+   "reason": null,
+   "rect": [
+    0.013159995898604393,
+    0.008815348148345947,
+    0.9905773997306824,
+    0.633689284324646
+   ],
+   "root": [
+    0.63089,
+    0.1652
+   ],
+   "set": "held_out",
+   "shape": "NoHat",
+   "status": "labelled",
+   "strokes": [
+    {
+     "angle_deg": 23.5,
+     "from": [
+      0.65467,
+      0.21715
+     ],
+     "to": [
+      0.83081,
+      0.29374
+     ]
+    },
+    {
+     "angle_deg": 48.3,
+     "from": [
+      0.667,
+      0.13967
+     ],
+     "to": [
+      0.99022,
+      0.50239
+     ]
+    },
+    {
+     "angle_deg": -127.49,
+     "from": [
+      0.60183,
+      0.18457
+     ],
+     "to": [
+      0.48029,
+      0.0261
+     ]
+    },
+    {
+     "angle_deg": -151.04,
+     "from": [
+      0.56748,
+      0.19426
+     ],
+     "to": [
+      0.37813,
+      0.08949
+     ]
+    },
+    {
+     "angle_deg": 147.45,
+     "from": [
+      0.37637,
+      0.08597
+     ],
+     "to": [
+      0.15708,
+      0.22595
+     ]
+    },
+    {
+     "angle_deg": 98.97,
+     "from": [
+      0.15708,
+      0.22595
+     ],
+     "to": [
+      0.10776,
+      0.53849
+     ]
+    },
+    {
+     "angle_deg": 46.45,
+     "from": [
+      0.11128,
+      0.53497
+     ],
+     "to": [
+      0.14475,
+      0.57018
+     ]
+    },
+    {
+     "angle_deg": -151.33,
+     "from": [
+      0.57453,
+      0.17753
+     ],
+     "to": [
+      0.36844,
+      0.06484
+     ]
+    },
+    {
+     "angle_deg": 147.6,
+     "from": [
+      0.36844,
+      0.06484
+     ],
+     "to": [
+      0.09102,
+      0.24092
+     ]
+    },
+    {
+     "angle_deg": 93.01,
+     "from": [
+      0.09102,
+      0.2418
+     ],
+     "to": [
+      0.07253,
+      0.59307
+     ]
+    },
+    {
+     "angle_deg": -147.08,
+     "from": [
+      0.57012,
+      0.16961
+     ],
+     "to": [
+      0.34026,
+      0.02082
+     ]
+    },
+    {
+     "angle_deg": 144.52,
+     "from": [
+      0.34026,
+      0.02082
+     ],
+     "to": [
+      0.06724,
+      0.21539
+     ]
+    },
+    {
+     "angle_deg": 95.33,
+     "from": [
+      0.06724,
+      0.21451
+     ],
+     "to": [
+      0.03466,
+      0.56402
+     ]
+    },
+    {
+     "angle_deg": 44.99,
+     "from": [
+      0.03466,
+      0.56402
+     ],
+     "to": [
+      0.06724,
+      0.59659
+     ]
+    },
+    {
+     "angle_deg": 124.02,
+     "from": [
+      0.33762,
+      0.20042
+     ],
+     "to": [
+      0.14387,
+      0.48742
+     ]
+    },
+    {
+     "angle_deg": 54.91,
+     "from": [
+      0.14387,
+      0.48831
+     ],
+     "to": [
+      0.17293,
+      0.52968
+     ]
+    },
+    {
+     "angle_deg": -55.21,
+     "from": [
+      0.17381,
+      0.52616
+     ],
+     "to": [
+      0.19583,
+      0.49447
+     ]
+    },
+    {
+     "angle_deg": -143.12,
+     "from": [
+      0.18526,
+      0.49535
+     ],
+     "to": [
+      0.17469,
+      0.48742
+     ]
+    },
+    {
+     "angle_deg": 23.93,
+     "from": [
+      0.68109,
+      0.152
+     ],
+     "to": [
+      0.88541,
+      0.24268
+     ]
+    },
+    {
+     "angle_deg": 56.22,
+     "from": [
+      0.88189,
+      0.24092
+     ],
+     "to": [
+      0.98317,
+      0.39234
+     ]
+    },
+    {
+     "angle_deg": 102.07,
+     "from": [
+      0.98405,
+      0.40731
+     ],
+     "to": [
+      0.96203,
+      0.51031
+     ]
+    },
+    {
+     "angle_deg": 49.87,
+     "from": [
+      0.64322,
+      0.17665
+     ],
+     "to": [
+      0.92152,
+      0.50679
+     ]
+    },
+    {
+     "angle_deg": 141.26,
+     "from": [
+      0.51904,
+      0.20658
+     ],
+     "to": [
+      0.09102,
+      0.54993
+     ]
+    }
+   ],
+   "texture": "textures\\characters\\hair\\hairf01.dds",
    "texture_size": [
     512,
     512

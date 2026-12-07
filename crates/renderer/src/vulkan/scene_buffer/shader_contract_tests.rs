@@ -277,29 +277,29 @@ fn environment_specular_is_the_exact_split_sum_with_probe_occlusion() {
     // (`gl_RayFlagsOpaqueEXT`, never inspects the hit) made every alpha-tested leaf,
     // fence and grate a solid quad, where the SSAO form it replaced saw only the
     // texels that pass alpha.
-    assert!(env.contains("if (lobeNdotL > 0.0 && traceOpaqueBlockedAlphaAware("));
+    assert!(env.contains("float lobeBlocked = lobeNdotL > 0.0 ? traceOpaqueOcclusionAlphaAware("));
     assert!(
         !env.contains("traceShadowBinary("),
         "the sky-occlusion ray must not use the binary trace, which treats cutouts as solid (#7369)"
     );
     let transport = include_str!("../../../shaders/include/shadow_transport.glsl");
     let helper = transport
-        .split_once("bool traceOpaqueBlockedAlphaAware(")
-        .expect("#7369: the alpha-aware blocker lives beside the direct path's walk")
+        .split_once("float traceOpaqueOcclusionAlphaAware(")
+        .expect("#7369: the alpha-aware occlusion lives beside the direct path's walk")
         .1;
     let helper = &helper[..helper.find("\n}\n").expect("the helper's body ends")];
     assert!(
         helper.contains("traceShadowTransmittanceDetailed(")
             && helper.contains("VISIBILITY_MASK_ALL_OPAQUE")
-            && helper.contains("committedInstance != 0xFFFFFFFFu"),
-        "the helper reports the walk's committed blocker over the opaque layers only: {helper}"
+            && helper.contains("return 1.0 - visibility.r;"),
+        "the helper reports what the walk lets through, over the opaque layers only: {helper}"
     );
     // #7371: the table bakes the standard Schlick curve; an authored `fresnelPower` does not
     // reach this term (nifal.md), and the old dead `F` local is gone.
     assert!(!env.contains("mat.fresnelPower"), "the split-sum environment term reads no authored fresnel power (#7371)");
     assert!(env.contains("ggxSmithG1(lobeNdotL, roughness) / max(envAB.x + envAB.y, 1e-3)"));
     assert!(env.contains(
-        "envColor -= probeShare * lobeWeight * exteriorSkyRadianceOr(lobeL, ambientFallback, 0.0);"
+        "envColor -= lobeBlocked * probeShare * lobeWeight * exteriorSkyRadianceOr(lobeL, ambientFallback, 0.0);"
     ));
     // #7269: the traced block removes *sky* radiance, so it runs only where
     // `envColor` is the sky probe; an authored cubemap keeps the SSAO form.
@@ -9009,7 +9009,7 @@ fn every_pbr_reader_takes_the_maps() {
     // The path loop: its copy of the hit's record is patched before either
     // consumer, the emitter shading (lighting.glsl) and the bounce sample.
     let traced = at("applyRayHitPbrMaps(hitMat, hitUV);");
-    assert!(at("hitInst, hitMat, hitUV, hitBase)) {") < traced);
+    assert!(at("hitInst, hitMat, hitUV, hitBase, blocked);") < traced);
     assert!(traced < at("hitDirect = pathHitRadiance("));
     assert!(traced < at("hitAlbedo, hitMat.metalness, hitMat.roughness, hitMat.ior,"));
     assert_eq!(frag.matches("pathHitRadiance(").count(), 1);
@@ -9020,6 +9020,38 @@ fn every_pbr_reader_takes_the_maps() {
                 || !text.contains("pathHitRadiance("),
             "{name} shades a path hit without taking the maps"
         );
+    }
+}
+
+/// #7767 — a ray treats a lit blended surface as stopping its coverage's share,
+/// not all of it: visibility walks multiply the rest through, the path tracer
+/// accepts the hit with that probability, and the single-surface rays stop at
+/// half. A rule that blocked at any covered texel gave faint webs and stains
+/// solid shadows and solid reflections.
+#[test]
+fn a_ray_takes_a_lit_blend_by_its_coverage() {
+    let sources = all_shader_code();
+    let code = |name: &str| {
+        let found = sources.iter().find(|(n, _)| n == name);
+        found.map(|(_, c)| c.as_str()).expect("listed shader")
+    };
+    for (file, function) in [
+        ("include/ray_hit.glsl", "bool rayHitHasCoverage("),
+        ("volumetrics_inject.comp", "bool sunHitIsSolid("),
+    ] {
+        let body = glsl_fn_body(code(file), function);
+        assert!(body.contains("blocked = clamp(alpha, 0.0, 1.0);"), "{file}");
+        for kind in ["MATERIAL_KIND_GLASS", "MATERIAL_KIND_EFFECT_SHADER", "MATERIAL_KIND_FIRE_REFRACTION"] {
+            assert!(body.contains(kind), "{file}: {kind} keeps its own rule");
+        }
+    }
+    let walk = glsl_fn_body(code("include/shadow_transport.glsl"), "vec3 traceShadowTransmittanceDetailed(");
+    assert!(walk.contains("transmission *= 1.0 - blocked;"), "the surface walk passes the rest through");
+    let sun = glsl_fn_body(code("volumetrics_inject.comp"), "float sunRayVisibilityAlphaAware(");
+    assert!(sun.contains("visibility *= 1.0 - blocked;"), "the froxel sun walk passes the rest through");
+    assert!(code("triangle.frag").contains(".x >= blocked)) {"), "the path tracer accepts by coverage");
+    for file in ["include/raytrace.glsl", "water.frag"] {
+        assert!(code(file).contains("rayHitStopsSharpRay(blocked)"), "{file}");
     }
 }
 

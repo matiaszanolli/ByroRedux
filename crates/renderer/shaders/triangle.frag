@@ -3374,11 +3374,12 @@ void main() {
             float lobeNdotL = dot(lobeL, N_view);
             probeOcclusion = 1.0;
             // Alpha-aware: the binary trace made every cutout card a solid quad (#7369).
-            if (lobeNdotL > 0.0 && traceOpaqueBlockedAlphaAware(
-                    offsetRayOriginForDirection(fragWorldPos, N_bias, lobeL), lobeL,
-                    RT_SKY_ESCAPE_MAX_DIST, VISIBILITY_MASK_ALL_OPAQUE)) {
+            float lobeBlocked = lobeNdotL > 0.0 ? traceOpaqueOcclusionAlphaAware(
+                offsetRayOriginForDirection(fragWorldPos, N_bias, lobeL), lobeL,
+                RT_SKY_ESCAPE_MAX_DIST, VISIBILITY_MASK_ALL_OPAQUE) : 0.0;
+            if (lobeBlocked > 0.0) {
                 float lobeWeight = ggxSmithG1(lobeNdotL, roughness) / max(envAB.x + envAB.y, 1e-3);
-                envColor -= probeShare * lobeWeight * exteriorSkyRadianceOr(lobeL, ambientFallback, 0.0);
+                envColor -= lobeBlocked * probeShare * lobeWeight * exteriorSkyRadianceOr(lobeL, ambientFallback, 0.0);
             }
         }
         float specularOcclusion = mix(1.0, probeOcclusion, probeShare);
@@ -4993,9 +4994,16 @@ void main() {
                 vec2 hitUV = resolveRayHitUV(
                     uint(hitIdx), uint(hitPrim), hitBary, pathDir, hitMat);
                 vec4 hitBase;
-                if (!rayHitHasCoverage(
-                        uint(hitIdx), uint(hitPrim), hitBary,
-                        hitInst, hitMat, hitUV, hitBase)) {
+                float blocked;
+                bool covered = rayHitHasCoverage(
+                    uint(hitIdx), uint(hitPrim), hitBary,
+                    hitInst, hitMat, hitUV, hitBase, blocked);
+                // #7767 — a lit blend is hit with the probability of its
+                // coverage (stochastic transparency); the path's own
+                // accumulation averages it.
+                if (!covered || (blocked < 1.0
+                        && hash2_pixel_frame(uvec2(gl_FragCoord.xy),
+                            uint(giSeed) + uint(segment + 1) * 0x27D4EB2Fu).x >= blocked)) {
                     pathOrigin = offsetRayOriginForDirection(
                         hitPos, rawHitN, pathDir);
                     continue;

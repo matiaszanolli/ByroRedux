@@ -304,7 +304,7 @@ is the normal case to design for (TREE-RND-008, -009):
 | Surface shadow (`traceShadowTransmittanceDetailed`) | goes on to the glass pass: **lit** | if the last skipped hit was foliage, return occluded |
 | Reflection (`traceClosestCoveredHit`) and water reflection | miss: sky or ambient | if the last skipped hit was foliage, return a foliage hit, not sky |
 | Indirect light | each hole spends a path segment; no sky term is added | already not unoccluded; measure the cost |
-| Volumetric sun (`sunRayBlockedAlphaAware`) | blocked | nothing |
+| Volumetric sun (`sunRayVisibilityAlphaAware`) | blocked | nothing |
 | `traceShadowBinary`, caustic shadows, local volumetric lights, interior sun | no cutout at all: a card is solid | conservative for TREE-RND-009 but against TREE-RND-008 for shadow rays. Phase 4 applies the cutout, or asks the owner to narrow RND-008 |
 | Window-portal and refraction queries | no coverage test | Phase 4 decides whether foliage is in their masks |
 

@@ -12,12 +12,13 @@ float shadowFresnelSchlickScalar(float cosTheta, float f0) {
 }
 
 // Material-aware RGB visibility along a light segment. Opaque geometry is an
-// alpha-aware binary blocker; glass accumulates tint, absorption and Fresnel
-// loss interface by interface.  Callers must include bindings.glsl and
+// alpha-aware blocker, and a lit blended surface takes its coverage's share of
+// the light (#7767); glass accumulates tint, absorption and Fresnel loss
+// interface by interface.  Callers must include bindings.glsl and
 // ray_hit.glsl and shadow_common.glsl before this file.
 //
 // #6250 — `committedInstance` names the instance that actually returned (or
-// exhausted) the transmittance — the BLOCKER — not the first committed
+// attenuated, or exhausted) the transmittance — the BLOCKER — not the first committed
 // candidate. An alpha-tested hole, an effect card or an uncovered glass pane
 // is advanced past; recording it made the mover taint key on static foliage
 // or a fence while the real occluder behind it moved.
@@ -42,6 +43,7 @@ vec3 traceShadowTransmittanceDetailed(
 ) {
     committedInstance = 0xFFFFFFFFu;
     committedDistance = uintBitsToFloat(0x7F800000u);
+    vec3 transmission = vec3(1.0);
     // MAX_ALPHA_SKIP_LAYERS is the shared 8-layer budget (#2265 / TD7-001;
     // shader_constants.glsl).
     vec3 opaqueOrigin = origin;
@@ -92,18 +94,20 @@ vec3 traceShadowTransmittanceDetailed(
         vec2 hitUV = resolveRayHitUV(
             uint(hitIdx), uint(hitPrim), hitBary, direction, hitMat);
         vec4 hitBase;
+        float blocked;
         bool covered = rayHitHasCoverage(
             uint(hitIdx), uint(hitPrim), hitBary,
-            hitInst, hitMat, hitUV, hitBase);
+            hitInst, hitMat, hitUV, hitBase, blocked);
         vec3 hitEmission = rayHitEmission(hitMat, hitUV, hitBase.rgb, 0.0);
         bool sourceShell = nearEmitter
             && max(max(hitEmission.r, hitEmission.g), hitEmission.b) > 0.01;
         if (covered && !sourceShell) {
-            // An alpha-tested texel that blocks — the occluder, not the
+            // A texel that blocks, wholly or in part — an occluder, not the
             // cutout holes advanced past below.
             committedInstance = uint(hitIdx);
             committedDistance = hitDist;
-            return vec3(0.0);
+            transmission *= 1.0 - blocked;
+            if (transmission.r < 0.01) return vec3(0.0);
         }
 
         if (!advanceShadowRayPastHit(
@@ -117,7 +121,6 @@ vec3 traceShadowTransmittanceDetailed(
     // allowance "growing per tier" means the march frequency, not this
     // fixed depth.
     const int MAX_GLASS_INTERFACES = 4;
-    vec3 transmission = vec3(1.0);
     if ((visibilityMask & VISIBILITY_LAYER_GLASS) == 0u) return transmission;
     vec3 rayOrigin = origin;
     float remaining = maxDist;
@@ -144,9 +147,10 @@ vec3 traceShadowTransmittanceDetailed(
         vec2 hitUV = resolveRayHitUV(
             uint(hitIdx), uint(hitPrim), hitBary, direction, hitMat);
         vec4 glassTex;
+        float glassBlocked; // glass attenuates by its own terms below
         bool covered = rayHitHasCoverage(
             uint(hitIdx), uint(hitPrim), hitBary,
-            hitInst, hitMat, hitUV, glassTex);
+            hitInst, hitMat, hitUV, glassTex, glassBlocked);
         if (!covered) {
             if (!advanceShadowRayPastHit(
                     rayOrigin, remaining, direction, hitT)) break;
@@ -181,23 +185,24 @@ vec3 traceShadowTransmittanceDetailed(
     return transmission;
 }
 
-// #7369 — an alpha-aware opaque blocker for rays that only need "is something
-// there": the traced sky-specular occlusion lobe (RLT-IBL-004). Walks the same
+// #7369 — alpha-aware opaque occlusion for rays that only need "how much is in
+// the way": the traced sky-specular occlusion lobe (RLT-IBL-004). Walks the same
 // layers the direct-sun path walks (`traceShadowTransmittanceDetailed`), so an
 // alpha-tested leaf, fence or grate blocks where its texel covers and is
-// advanced past where it does not, instead of occluding as a solid quad like
+// advanced past where it does not, and a lit blend occludes its coverage's
+// share (#7767), instead of occluding as a solid quad like
 // the binary trace (every BLAS is `OPAQUE`). Glass and effect layers are not in
 // the mask this takes, and no emitter shell applies (`emitterRadius` 0).
-bool traceOpaqueBlockedAlphaAware(
+float traceOpaqueOcclusionAlphaAware(
     vec3 origin, vec3 direction, float maxDist, uint visibilityMask
 ) {
     uint committedInstance;
     float committedDistance;
-    traceShadowTransmittanceDetailed(
+    vec3 visibility = traceShadowTransmittanceDetailed(
         origin, direction, maxDist, 0.0,
         visibilityMask & VISIBILITY_MASK_ALL_OPAQUE,
         committedInstance, committedDistance);
-    return committedInstance != 0xFFFFFFFFu;
+    return 1.0 - visibility.r;
 }
 
 vec3 traceShadowTransmittance(

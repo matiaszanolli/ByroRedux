@@ -699,6 +699,37 @@ exit 0, all five views pass.
   the shadow-off capture equals the shadow-on one, when the repeat pair reads zero (noise as large as the value), and
   when the shadow-off region holds no in-scatter.
 
+### Exterior shafts re-run (2026-12-05, #6726)
+
+Release build of `77c60ea66`, RTX 4070 Ti, driver 580.196.07, both exterior shaft scripts unchanged.
+
+**Lab** (`exterior-shafts.sh` and `shaft_lab_golden_frame`, A7): both PASS. Open against solid contrast is 0.1542 against 0.0018 at 55 m and 0.0731
+against 0.0009 at 90 m, repeat noise 0 at both. The alpha cutout reads 129.16 against 129.14 for real holes. The
+gate's farthest distance is 90 m, which meets VLM-SH-005; the limit between 90 and 110 m is from the
+[2026-11-07 sweep](#shaft-range-sweep-vlm-sh-005), not re-run here.
+
+**Content** (`exterior-shafts-content.sh all`, A8): **FAIL on Oblivion**, pass on the other four.
+
+| Fixture | Noon | Low sun | Contrast | Repeat | Finished-frame pixels the shadow changes by > 4 of 255 | Rule |
+|---|---|---|---|---|---|---|
+| FNV | 0.0099 | 07:00 | 0.2346 | 0.2346 | 15.9 % | pass |
+| FO3 | 0.0082 | 07:00 | 0.1351 | 0.1351 | 39.0 % | pass |
+| Oblivion | 0.0000 | 17:30 | **0.0019** | 0.0019 | 0.0 % | **fail** |
+| Skyrim | −0.0005 | 07:00 | 0.2366 | 0.2315 | 16.8 % | pass |
+| FO4 | 0.0000 | 07:00 | 0.1539 | 0.1539 | 28.2 % | pass |
+
+- **The Oblivion view lost its occluder to a billboard fix.** The view was named on 2026-11-27. `50abc1c22`
+  (2026-11-28) then made tree placeholders draw their whole-plant billboard (`textures\trees\billboards\`) where
+  they had drawn `TREE.ICON`, a sheet of detached leaves. The near "maple" whose shadow the sample region measured
+  was that leaf sheet; at the same pose the region now looks at open haze. Run on `50abc1c22`'s parent the view reads
+  0.1454, the recorded value, and passes; on `50abc1c22` it reads 0.0019 and fails.
+- The camera pose, entity, mesh and draw counts are the same as on 2026-11-27, so the script's own checks could
+  not tell. Only the contrast rule did, and the script is not in a CI lane.
+- A8 stays failed until a new Oblivion view is scouted and named (VLM-SH-012; the owner names it). Do not move the
+  sample region to fit the new captures.
+- Skyrim's 0.2366 is just above its four earlier readings (0.2237 to 0.2346), the view already recorded as moving
+  between runs.
+
 ### Haze floor off at the content views (VLM-SH-011, 2026-11-27)
 
 `BYRO_HAZE_FLOOR=off exterior-shafts-content.sh all` against the shipped-default run above: same engine binary and
