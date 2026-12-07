@@ -829,6 +829,18 @@ streaming against off scores a gap of −0.0002 against a run variation of
 0.019, and a positive control that holds every texture at its floor
 (`render.texture_budget_mib = 1`) scores +1.205 against 0.078.
 
+**The change was approved by the owner on 2026-12-07** (PRD revision 24). The
+setup of the judged runs, recorded before them:
+
+- Cell, camera, frames, pins and statistic: as above. The build is a release
+  build of `dbccb92ae`.
+- Mask: one streaming-off capture with `BYROREDUX_RENDER_DEBUG=0x20000000` and
+  three without it, all at `--rt-test-seed-offset 0`.
+- Judged runs, alternating: streaming off at seed offsets 101, 102 and 103;
+  streaming on at 201, 202 and 203.
+- Positive control, not part of the pass condition: every texture held at its
+  floor (`render.texture_budget_mib = 1`) at 301, 302 and 303.
+
 ### 12.8 Wanted level against what the sampler reads (#6629, 2026-12-07)
 
 **On screen.** FO4 MedTek at its default pose, normals debug view, 400 frames

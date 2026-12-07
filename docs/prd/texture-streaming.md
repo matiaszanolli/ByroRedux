@@ -1,8 +1,8 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-07). Revision 23 records the first run of A11
-under its measure, which failed; no requirement changed in meaning. The
-history of every revision is in §12.
+**Status**: ACTIVE (2026-12-07). Revision 24 gives each of A11's judged
+runs its own noise seed, approved by the owner; the statistic and the pass
+condition are unchanged. The history of every revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
 not be verified is marked **Phase 0: verify** instead of being stated as
@@ -614,14 +614,15 @@ the TXS-RES-008 switch as its control. Release builds need
 | A8 | Budget clamp | A6's scenes with the TXS-BUD-005 setting below the scene's streaming-on resident bytes and above its floors plus **whole** textures (`BYROREDUX_SETTINGS_PATH` isolated); where a scene leaves no such value, a denser cell replaces it and the design records the cell | the six games of A6 | resident within TXS-BUD-002's limit; `tex.missing` unique count equals control |
 | A9 | Streaming soak | `docs/smoke-tests/m-exteriors.sh fo4 soak` (existing script) | FO4 Commonwealth | the whole script passes, #6632's `physics_bodies` failure not excepted; resident texture bytes pass TXS-TEL-003's growth check; zero validation errors under `BYRO_VALIDATION=1` |
 | A10 | Long session | `docs/smoke-tests/p5-soak.sh fnv` (existing; FNV is the only game that declares the route) with its `tex.residency` probe before shutdown | FNV | passes as today, with the session-peak resident bytes within TXS-BUD-002's limit; the probe compares them with 1.03 times the budget. Runs and results: [design §12.6](../engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26) |
-| A11 | Reflection A/B | `--bench-mode renderer-static` captures at the most reflective FO4 pose found, streaming on and off, at least three runs of each; the design records the cell, camera pose and frame count before the judged runs | FO4 | the measure below |
+| A11 | Reflection A/B | `--bench-mode renderer-static` captures at the most reflective FO4 pose found, streaming on and off, at least three runs of each, every judged run at its own `--rt-test-seed-offset`; the design records the cell, camera pose, frame count and seeds before the judged runs | FO4 | the measure below |
 | A12 | Moving frame time | the moving route with streaming off and on (derived budget), three runs each, alternating; TXS-TEL-005's figures | FO4, FNV | TXS-PERF-002 holds |
 | A13 | Streaming CPU time | FO4's moving route with streaming on at the derived budget and at 340 MiB and 260 MiB (`BYROREDUX_SETTINGS_PATH` isolated), three runs each; TXS-TEL-005's figures | FO4 | TXS-PERF-001 holds |
 
 **A11 measure.** The *reflection mask* is the set of pixels that, between a
 streaming-off capture with `DBG_DISABLE_REFLECTION_GLASS_RAYS` set and one
 without it, differ by more than the same pixel differs between any two
-streaming-off captures without it. The flag covers reflection, glass,
+streaming-off captures without it. These mask captures share one seed offset
+and are not judged runs. The flag covers reflection, glass,
 fire-refraction and window-portal queries
 (`crates/renderer/src/shader_constants_data.rs`). A pose qualifies when the
 mask holds at least 1% of the frame's pixels. The difference of a pair of
@@ -630,10 +631,10 @@ captures over a pixel set is the mean absolute per-pixel difference on a
 on/off pairs less the mean over all pairs from the same setting. The *run
 variation* is the largest less the smallest in-mask difference among the
 same-setting pairs. A11 passes when the excess inside the mask less the
-excess outside it is no larger than the run variation. It was run on
-2026-12-07 and failed; a control with streaming off in both arms fails it
-too ([design §12.7](../engine/texture-streaming.md#127-a11-under-the-prds-reflection-mask-measure-2026-12-07),
-which also holds an unapproved change to the runs).
+excess outside it is no larger than the run variation. Judged runs that
+share a seed are correlated: run that way on 2026-12-07, a control with
+streaming off in both arms failed
+([design §12.7](../engine/texture-streaming.md#127-a11-under-the-prds-reflection-mask-measure-2026-12-07)).
 
 ---
 
@@ -906,3 +907,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 21 | 2026-12-05 | Revision 20's text approved: TXS-SRC-004 recorded met with #7728, its §5 table row and HEAD note, including what a DX10 record resolved counts | owner: approved |
 | 22 | 2026-12-05 | TXS-SRC-004's HEAD note narrowed: a DX10 record resolved is a first upload queued by the texture resolve path; the synchronous sun-sprite and loading-art uploads are not counted | — |
 | 23 | 2026-12-07 | A11 run under its measure for the first time (#6629): it fails, and a null control with streaming off in both arms fails it, so §7.2 records both and links design §12.7. The measure and the pass condition are unchanged | — |
+| 24 | 2026-12-07 | A11: every judged run takes its own `--rt-test-seed-offset`, the mask captures share one, and the design records the seeds with the pose. Owner approved the per-run seed on 2026-12-07 after revision 23's null control; the statistic and the pass condition are unchanged | owner: approved |
