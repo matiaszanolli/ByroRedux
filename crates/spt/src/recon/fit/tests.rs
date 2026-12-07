@@ -20,6 +20,7 @@ fn every_rival_changes_exactly_one_thing_and_the_reading_in_use_is_not_one() {
             c.count != base.count,
             c.gravity != base.gravity,
             c.leaf_offset != base.leaf_offset,
+            c.carriers != base.carriers,
             c.world_scale != base.world_scale,
             c.gravity_degrees != base.gravity_degrees,
             c.disturbance_degrees != base.disturbance_degrees,

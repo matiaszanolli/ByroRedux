@@ -152,6 +152,17 @@ pub enum LeafOffset {
     None,
 }
 
+/// Which branches the leaf count is shared among.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carriers {
+    /// Those of the last branch level.
+    LastLevel,
+    /// Every branch above the trunk with no branch of its own.
+    Childless,
+    /// Every branch above the trunk.
+    EveryBranch,
+}
+
 /// The readings in use and the generator's own constants: everything about a
 /// tree that no file settles. Each constant is a **choice**. How each default
 /// was chosen is in `docs/readings.md`; apart from that, the generator reads
@@ -165,6 +176,7 @@ pub struct Choices {
     pub count: Count,
     pub gravity: Pull,
     pub leaf_offset: LeafOffset,
+    pub carriers: Carriers,
     /// World units per unit of the definition's size (#7459).
     pub world_scale: f32,
     /// Degrees a branch turns over its whole length for a gravity value of 1.
@@ -188,6 +200,7 @@ impl Choices {
         count: Count::LevelTotal,
         gravity: Pull::Up,
         leaf_offset: LeafOffset::Outward,
+        carriers: Carriers::LastLevel,
         world_scale: 1.0,
         gravity_degrees: 90.0,
         disturbance_degrees: 1.0,

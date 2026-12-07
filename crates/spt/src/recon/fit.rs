@@ -25,13 +25,19 @@
 //! constants the rivals are none, half and twice the value in use, which in
 //! the first round are the values it had tried. The world scale is not
 //! searched: it is the last round's fitted scale to the nearest whole number.
+//!
+//! The rivals for which branches carry leaves were added **after the Phase 2
+//! sheets were seen** with bare branches on them. The rule above judges them
+//! unchanged.
 
 use super::compare::{
     Frame, MAX_HEIGHT_ERROR, Reference, SCORING_SEEDS, Textures, generated_spread, shape,
 };
 use super::silhouette::spread_distance;
 use super::variants::Prepared;
-use crate::generate::{Choices, Count, Header, LeafOffset, Points, Position, Pull, Spread};
+use crate::generate::{
+    Carriers, Choices, Count, Header, LeafOffset, Points, Position, Pull, Spread,
+};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -136,6 +142,17 @@ pub fn rivals(base: Choices) -> Vec<Rival> {
                 leaf_offset,
                 ..base
             },
+        );
+    }
+    for (carriers, reading) in [
+        (Carriers::LastLevel, "the last branch level"),
+        (Carriers::Childless, "every branch with none of its own"),
+        (Carriers::EveryBranch, "every branch above the trunk"),
+    ] {
+        add(
+            "Branches carrying leaves",
+            reading.to_owned(),
+            Choices { carriers, ..base },
         );
     }
     for gravity_degrees in [0.0, base.gravity_degrees / 2.0, base.gravity_degrees * 2.0] {

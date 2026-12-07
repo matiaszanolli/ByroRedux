@@ -33,7 +33,7 @@ pub use prepared::{Prepared, placement_seed, variant_seeds};
 pub use params::{
     Definition, DefinitionRead, Evidence, NameSource, NameState, PARAMS, ParamInfo, ParamRead,
 };
-pub use readings::{Choices, Count, Header, LeafOffset, Points, Position, Pull, Spread};
+pub use readings::{Carriers, Choices, Count, Header, LeafOffset, Points, Position, Pull, Spread};
 pub use skeleton::Branch;
 
 use crate::parser::WalkStop;

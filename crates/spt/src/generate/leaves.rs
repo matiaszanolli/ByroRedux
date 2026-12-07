@@ -4,7 +4,7 @@
 
 use super::params::{LeafMap, Quad};
 use super::random::Use;
-use super::readings::{Choices, LeafOffset, Position};
+use super::readings::{Carriers, Choices, LeafOffset, Position};
 use super::skeleton::{GOLDEN_ANGLE, Skeleton, Spend, total_of};
 use super::{Budget, Fallback, LeafShape, TreeInputs};
 use byroredux_core::math::{Quat, Vec3};
@@ -104,8 +104,28 @@ fn sanitized(shape: LeafShape) -> LeafShape {
     }
 }
 
-/// Place the cards on the last branch level. The caller has decided that
-/// foliage is enabled.
+/// The branches the leaf count is shared among (`Choices::carriers`). A
+/// definition with no level above the trunk puts its leaves on the trunk.
+fn carriers(rule: Carriers, skeleton: &Skeleton, last_level: usize) -> Vec<usize> {
+    let branches = &skeleton.branches;
+    let mut parent = vec![false; branches.len()];
+    for branch in branches {
+        if let Some(of) = branch.parent {
+            parent[of] = true;
+        }
+    }
+    let above_trunk = last_level.min(1);
+    (0..branches.len())
+        .filter(|&i| match rule {
+            Carriers::LastLevel => branches[i].level == last_level,
+            Carriers::Childless => branches[i].level >= above_trunk && !parent[i],
+            Carriers::EveryBranch => branches[i].level >= above_trunk,
+        })
+        .collect()
+}
+
+/// Place the cards on the branches that carry leaves. The caller has decided
+/// that foliage is enabled.
 pub(super) fn build(
     inputs: &TreeInputs<'_>,
     choices: &Choices,
@@ -120,9 +140,7 @@ pub(super) fn build(
     }
     let shape = sanitized(inputs.leaf);
     let last_level = inputs.definition.levels.len() - 1;
-    let carriers: Vec<usize> = (0..skeleton.branches.len())
-        .filter(|&i| skeleton.branches[i].level == last_level)
-        .collect();
+    let carriers = carriers(choices.carriers, skeleton, last_level);
     let lengths: Vec<f32> = carriers
         .iter()
         .map(|&i| skeleton.branches[i].length)

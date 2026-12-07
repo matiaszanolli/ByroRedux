@@ -986,6 +986,39 @@ fn the_growth_rivals_change_what_they_name() {
     assert!(off_branch(&seated) < 1e-2 && off_branch(&base) > 1.0);
 }
 
+/// The count is the same under every reading; which branches share it differs.
+#[test]
+fn each_carrier_reading_shares_the_cards_among_its_own_branches() {
+    let mut synth = Synth::tree();
+    // Three twigs for eight branches, so five branches have none.
+    synth.levels[1].next = [0.2, 0.8, 3.0];
+    let definition = synth.read().expect("reads").definition;
+    // Cards per level, and how many branches of each level hold one.
+    let held = |carriers| {
+        let choices = Choices {
+            carriers,
+            ..Choices::default()
+        };
+        let tree =
+            generate(&synth.inputs(&definition, 5), &choices, &Limits::FULL).expect("generates");
+        assert_eq!(tree.leaves.cards.len(), 100);
+        let mut cards = [0usize; 3];
+        let mut holders = [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()];
+        for card in &tree.leaves.cards {
+            let level = tree.branches[card.branch].level;
+            cards[level] += 1;
+            holders[level].insert(card.branch);
+        }
+        (cards, holders.map(|branches| branches.len()))
+    };
+    let (cards, holders) = held(Carriers::LastLevel);
+    assert_eq!((cards, holders), ([0, 0, 100], [0, 0, 3]));
+    let (cards, holders) = held(Carriers::Childless);
+    assert_eq!((cards[0], holders), (0, [0, 5, 3]));
+    let (cards, holders) = held(Carriers::EveryBranch);
+    assert_eq!((cards[0], holders), (0, [0, 8, 3]));
+}
+
 #[test]
 fn every_card_triangle_faces_along_the_corner_normals() {
     let tree = Synth::tree().tree_at(6);

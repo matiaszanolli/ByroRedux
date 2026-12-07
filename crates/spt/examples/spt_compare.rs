@@ -471,7 +471,8 @@ fn readings(sources: &[Source], references: &References, split: &BTreeMap<&str, 
          more than twice the standard\nerror across species groups, it grows no fewer \
          models, and it brings no fewer within the\nheight limit. **Added after the first \
          round was seen:** of the rivals that pass, only the\nclearest is adopted, and all \
-         are tried again from there until none passes.\n",
+         are tried again from there until none passes. **Added after the Phase 2 sheets were\n\
+         seen:** the rivals for which branches carry leaves.\n",
         subjects.len()
     );
     let search = fit::Search::new(&subjects, Choices::FIRST_BUILT);
