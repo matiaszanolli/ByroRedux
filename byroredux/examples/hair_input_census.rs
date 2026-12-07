@@ -37,7 +37,7 @@ mod hair_census;
 use byroredux_core::string::StringPool;
 use byroredux_nif::corpus::is_nif_entry;
 use byroredux_nif::import::{ImportedMesh, import_nif};
-use hair_census::{Archive, Materials, Records, Shape, read_records, rooted, shapes};
+use hair_census::{Archive, Materials, Shape, classed, read_records, rooted, shapes};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::Rc;
@@ -46,8 +46,6 @@ const MIN_TRIANGLES: usize = 2;
 const MIN_UV_AREA: f32 = 0.002;
 const SAMPLE: usize = 20;
 const RESERVE: usize = 80;
-const FIRST_FO4_BSVER: u32 = 130;
-const FIRST_FO76_BSVER: u32 = 152;
 
 struct Card {
     texture: String,
@@ -159,26 +157,6 @@ fn islands(mesh: &ImportedMesh) -> Vec<Island> {
         island.area += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() * 0.5;
     }
     out
-}
-
-/// PRD §5.1 as of revision 7, for one shape of one model.
-fn classed(shape: &Shape, bsver: u32, model: &str, records: &Records) -> bool {
-    let has = |signal: &str| shape.signals.contains(signal);
-    // HAIR-CLS-011: a material file that was read overrules S1 and S11.
-    let material_read = shape.material.as_ref().is_some_and(|(_, read)| *read);
-    if has("S5") || has("S6") || has("S9") || has("S12") {
-        return true;
-    }
-    if (has("S1") || has("S11")) && !material_read {
-        return true;
-    }
-    // HAIR-CLS-005: Fallout 4 only.
-    (FIRST_FO4_BSVER..FIRST_FO76_BSVER).contains(&bsver)
-        && (records.extra_models.contains(model)
-            || records
-                .models
-                .get(model)
-                .is_some_and(|r| r == "HDPT:3" || r == "HDPT:4"))
 }
 
 /// Which of red, green, blue and alpha vary across the shape.

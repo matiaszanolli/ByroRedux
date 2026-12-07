@@ -1768,7 +1768,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // the labelling page (`scripts/hair-card-label.py`) from the census's own card selection.
         // Hair shading Phase 0 (#7774) re-measure: +1 LOC, no new target — the signal census prints the
         // alpha-test reference (`ref`), the input of the core-threshold rule (HAIR-EDGE-003).
-        ("byroredux", 7, 1553),
+        // Hair shading Phase 0 (#7774) re-measure: +1 target / +326 LOC — `hair_scalp_gap.rs`, the
+        // card-to-head distance HAIR-SHD-010 asks for (it needs the plugin, bsa, nif and bgsm crates
+        // together); the classing rule it shares with the input census moved to `hair_census/mod.rs`.
+        ("byroredux", 8, 1879),
         // #6818 — near_mirror_gloss_census measures the archive bindings behind the BGSM fallback.
         ("bgsm", 1, 118),
         // #5912 — +1: `fuz_census.rs`, the grounding probe for the .fuz
@@ -1865,7 +1868,9 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Memory Residency Phase 0 (#7716) re-measure: +487 LOC, no new target — `esm_dim8_bench` gained
         // `--memory` (record-index bytes by category, the `PlacedRef` census, the parse's RSS peak;
         // MRS-IDX-011) and `--land` (stored `LAND` payload sizes, MRS-IDX-003).
-        ("plugin", 76, 11847),
+        // Hair shading Phase 0 (#7774) re-measure: +33 LOC, no new target — `probe_cells --actors`,
+        // which ranks interior cells by placed actors to name the crowd scene of acceptance A14.
+        ("plugin", 76, 11880),
         // M47.3 result scripts — `obscript_tools avcodes` aligns the Fallout
         // misc-stat codes and `live` names the quests a script advanced
         // (no new target; the existing triage tool grew).

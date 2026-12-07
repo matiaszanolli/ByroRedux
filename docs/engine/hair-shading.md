@@ -208,11 +208,10 @@ and A14 decides whether more is dropped. The two paths must agree within **5 %**
 
 ### Not settled
 
-- HAIR-SHD-010 asks for the smallest card-to-scalp gap, which Phase 0 has not measured. The ray origin is offset
-  by 256 float steps of the largest camera-relative coordinate (about 0.03 units at 1,000), so only a card closer
-  than that fails to shadow the skin.
-- The FO3 / FNV HairTint disassembly re-check (PRD §6 row 2), the Skyrim cuirass shapes (row 12) and the A14
-  crowd scene.
+- HAIR-SHD-010 says "the smallest card-to-head gap", and there is none: cards cross the skin. The rung uses 0.03
+  units ("Card-to-head gap" below), and the wording needs a PRD change. The ray offset can be four times that at the
+  far side of a cell; whether rays leaving skin need a smaller one is Phase 2's to decide.
+- The Skyrim cuirass shapes (PRD §6 row 12) and the A14 crowd scene.
 
 ## Signal census (2026-12-05)
 
@@ -839,6 +838,52 @@ env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-base
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py cost <game> [--control <old binary>]
 python3 scripts/hair-baseline.py report <game>      # the tolerance and pan tables above
 ```
+
+## Card-to-head gap (HAIR-SHD-010, 2026-12-06)
+
+`byroredux/examples/hair_scalp_gap.rs` measures from each hair vertex and triangle centroid to the nearest point of
+the head, signed by the head's normals. New Vegas has no baked heads, so it takes every hair model an adult human
+NPC wears on the unmorphed head of that sex (58 shapes), plus two brow and two beard meshes. Skyrim SE takes the
+pre-baked heads, one per distinct set of shape names (2,140 of 2,549; 7,408 hair shapes). Points past an open rim of
+the head mesh are left out, and the percentiles are over points outside the head and within 3 units of it.
+
+| Game, part | Inside the head | p1 | p5 | Median | Under 0.03 | Under 0.125 |
+|---|---|---|---|---|---|---|
+| New Vegas hair | 6.6 % | 0.021 | 0.093 | 0.52 | 1.4 % | 7.2 % |
+| New Vegas beard | 0 % | 0.047 | 0.054 | 0.135 | 0.1 % | 48 % |
+| New Vegas brows | 0 % | 0.065 | 0.092 | 0.099 | 0 % | 93 % |
+| Skyrim SE hair | 3.5 % | 0.021 | 0.040 | 0.88 | 3.2 % | 11 % |
+| Skyrim SE hairline | 2.7 % | 0.016 | 0.030 | 0.30 | 5.7 % | 37 % |
+| Skyrim SE beard | 2.9 % | 0.018 | 0.028 | 0.047 | 15 % | 64 % |
+| Skyrim SE brows | 0.1 % | 0.006 | 0.008 | 0.010 | 100 % | 100 % |
+
+**There is no smallest gap.** Cards cross the skin, so the literal minimum is zero. The value for the Cornell rung of
+HAIR-SHD-010 is **0.03 units**: the 5th percentile of the Wave 1 hair and hairline cards that lie closest (Skyrim SE
+hairline). Brows are left out of it: Skyrim's lie about 0.01 units off the face, painted on in effect. Taking the 5th
+percentile is an engine choice.
+
+**The ray offset is the limit, and it varies with position.** A shadow ray starts at `tMin` 0 from an origin moved
+along the normal by 0.0000305 × the point's largest coordinate relative to the render origin
+(`include/ray_origin.glsl`), and the origin snaps to the 4,096-unit cell grid. That is 0.03 units at 1,000 and 0.125
+at 4,096, so the same card shadows the skin or does not according to where in the cell the head stands. The rung has
+to fix that distance. At 0.125, 7 to 11 % of hair points, 37 % of Skyrim SE hairline points and half to two thirds of
+beard points are too close to shadow the skin under them. Whether that shows is not known; Phase 2 decides whether
+rays leaving skin need a smaller offset.
+
+**Limits.** New Vegas heads are unmorphed; a card is sampled at its vertices and centroids, not over its surface;
+New Vegas covers adult humans only.
+
+## FO3 / FNV hair tint (PRD §6 row 2, 2026-12-06)
+
+`scripts/hair-tint-shader-check.py` re-reads the shader packages of both installed games and runs the instructions
+that consume `HairTint`. Packages 003 to 019 (15 of them; 002 has none) hold 8 such pixel shaders each, and **all
+240 compute `2 · lerp(0.5, HairTint, vertex green)`**, which is what `fallout_hair_tint_factor` bakes. The same
+check with the mask taken from red matches none. The vertex shaders numbered with them pass the mesh's colour or
+write 1.0, so a mesh without a colour stream reads as a white mask, as the bake assumes. Nothing clamps the factor,
+which reaches 2, so the clamp of HAIR-BSDF-003 stands.
+
+In packages 009, 018 and 019, four of the eight (`003` and `015`) also use the blend before doubling it, as
+`0.3 · blend + 0.2`, in a second term. What that term lights was not traced, and the bake does not reproduce it.
 
 ## Shadow-walk depth in hair (HAIR-SHD-004, 2026-12-06)
 

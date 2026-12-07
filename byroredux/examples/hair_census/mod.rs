@@ -255,6 +255,27 @@ pub fn shapes(scene: &NifScene, materials: &mut Materials) -> Vec<(String, Shape
     out
 }
 
+/// PRD §5.1 as of revision 7, for one shape of one model.
+#[allow(dead_code)] // the signal census tallies signals without classing
+pub fn classed(shape: &Shape, bsver: u32, model: &str, records: &Records) -> bool {
+    let has = |signal: &str| shape.signals.contains(signal);
+    // HAIR-CLS-011: a material file that was read overrules S1 and S11.
+    let material_read = shape.material.as_ref().is_some_and(|(_, read)| *read);
+    if has("S5") || has("S6") || has("S9") || has("S12") {
+        return true;
+    }
+    if (has("S1") || has("S11")) && !material_read {
+        return true;
+    }
+    // HAIR-CLS-005: Fallout 4 only.
+    (FIRST_FO4_BSVER..FIRST_FO76_BSVER).contains(&bsver)
+        && (records.extra_models.contains(model)
+            || records
+                .models
+                .get(model)
+                .is_some_and(|r| r == "HDPT:3" || r == "HDPT:4"))
+}
+
 #[derive(Default)]
 pub struct Records {
     /// Model paths a hair record names, rooted at `meshes\`.
