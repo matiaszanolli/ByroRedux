@@ -1,4 +1,4 @@
-//! The acceptance scenarios of the worker-pool PRD (§7.2) that are unit tests: 1 to 5 and 9 to 12.
+//! The acceptance scenarios of the worker-pool PRD (§7.2) that are unit tests: 1 to 6 and 9 to 12.
 //! Scenario 13 is `save_io/registry_completeness_tests.rs`; 7 is a capture run.
 
 use super::*;
@@ -335,4 +335,107 @@ fn a_promoted_job_is_counted_under_the_class_it_ran_in() {
     assert_eq!((visible.finished, visible.held_max, visible.parked), (1, 7, 1));
     assert_eq!((background.finished, background.held_max, background.parked), (1, 0, 1));
     assert_eq!(pool.kind_reports()[0].held_max, 7);
+}
+
+#[test]
+fn a_spawned_job_delivers_for_itself_and_leaves_the_pool() {
+    let pool = pool(2, &[kind("bg", Class::Background, 2)]);
+    let (tx, rx) = mpsc::channel();
+    pool.spawn("bg", JobSpec::new(9), move |_| tx.send(5u32).unwrap()).unwrap();
+    assert_eq!(rx.recv_timeout(SPIN), Ok(5));
+    until("the job to leave", || pool.pending_any() == 0);
+    assert_eq!(pool.apply("bg", |_: Finished<()>| panic!("a spawned job has no apply site")), 0);
+    let k = &pool.kind_reports()[0];
+    assert_eq!((k.finished, k.applied, k.parked, k.held, k.held_max), (1, 0, 0, 0, 9));
+}
+
+#[test]
+fn a_panicking_spawned_job_disconnects_its_channel_and_the_pool_goes_on() {
+    let pool = pool(1, &[kind("bg", Class::Background, 1)]);
+    let (tx, rx) = mpsc::channel::<u32>();
+    pool.spawn("bg", JobSpec::new(0), move |_| {
+        let _held = tx;
+        panic!("a job's panic is the job's")
+    })
+    .unwrap();
+    assert_eq!(rx.recv_timeout(SPIN), Err(mpsc::RecvTimeoutError::Disconnected));
+    until("the job to leave", || pool.pending_any() == 0);
+    assert_eq!(pool.kind_reports()[0].failed, 1);
+}
+
+/// A coordinator waiting for jobs the pool will never run must wake: dropping
+/// the pool drops their closures, and nothing is accepted afterwards.
+#[test]
+fn dropping_the_pool_drops_queued_jobs_and_refuses_new_ones() {
+    let pool = pool(1, &[kind("bg", Class::Background, 1)]);
+    let handle = (*pool).clone();
+    let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
+    pool.submit("bg", JobSpec::new(0), gated(&order, "running", &hold)).unwrap();
+    until("the running job", || order.lock().unwrap().len() == 1);
+    let (tx, rx) = mpsc::channel::<u32>();
+    pool.spawn("bg", JobSpec::new(0), move |_| tx.send(1).unwrap()).unwrap();
+
+    let dropping = std::thread::spawn(move || drop(pool));
+    assert_eq!(rx.recv_timeout(SPIN), Err(mpsc::RecvTimeoutError::Disconnected), "the queued job is dropped unrun");
+    open(&hold);
+    dropping.join().unwrap();
+    assert_eq!(handle.spawn("bg", JobSpec::new(0), |_| {}).unwrap_err(), SubmitError::ShutDown);
+    assert_eq!(handle.kind_reports()[0].cancelled, 1);
+}
+
+#[test]
+fn a_coordinator_is_reported_while_it_runs_and_not_counted_as_a_worker() {
+    let pool = pool(2, &[kind("bg", Class::Background, 2)]);
+    let (release, held) = mpsc::channel::<()>();
+    let thread = pool
+        .spawn_coordinator("byro-test-coordinator", move |jobs| {
+            let (tx, rx) = mpsc::channel();
+            jobs.spawn("bg", JobSpec::new(0), move |_| tx.send(()).unwrap()).unwrap();
+            rx.recv_timeout(SPIN).unwrap();
+            let _ = held.recv();
+        })
+        .unwrap();
+    let listed = |pool: &WorkerPool| pool.status_lines().iter().any(|l| l.starts_with("coordinator byro-test-coordinator"));
+    until("the coordinator to be listed", || listed(&pool));
+    assert_eq!(pool.workers(), 2);
+    release.send(()).unwrap();
+    thread.join().unwrap();
+    assert!(!listed(&pool), "a thread that ended is not listed");
+}
+
+/// Scenario 6 (WKP-G-001): no production source outside this module builds a
+/// thread pool or a background thread, but the listed exceptions.
+#[test]
+fn scenario_6_nothing_else_builds_a_pool_or_a_background_thread() {
+    use byroredux_core::source_scan::{function_text, rust_files, strip_comments, strip_test_modules};
+    // WKP-NG-003: they own a device or a socket and block on it.
+    const EXCEPTIONS: [&str; 2] = ["crates/video/src/lib.rs", "crates/debug-server/src/listener.rs"];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = Vec::new();
+    rust_files(&root.join("byroredux/src"), &mut files);
+    for krate in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
+        rust_files(&krate.path().join("src"), &mut files);
+    }
+    assert!(files.len() > 500, "the walk found the workspace's sources, not {}", files.len());
+    let mut found = Vec::new();
+    for file in files {
+        let name = file.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        let is_test = name.contains("/tests/") || name.ends_with("_tests.rs") || name.ends_with("/tests.rs");
+        if is_test || name.starts_with("byroredux/src/worker_pool/") {
+            continue;
+        }
+        let mut code = strip_test_modules(&std::fs::read_to_string(&file).unwrap());
+        // A `#[cfg(test)]` function outside any test module, which the stripper keeps.
+        if name == "crates/core/src/ecs/lock_tracker.rs" {
+            code = code.replace(function_text(&code, "fn poison_for_tests"), "");
+        }
+        let code = strip_comments(&code);
+        if ["ThreadPoolBuilder", "thread::Builder", "thread::spawn"].iter().any(|site| code.contains(site)) {
+            found.push(name);
+        }
+    }
+    found.sort();
+    let mut expected = EXCEPTIONS.map(String::from).to_vec();
+    expected.sort();
+    assert_eq!(found, expected, "a new thread belongs on the worker pool, or in the exceptions with its reason");
 }

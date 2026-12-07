@@ -21,7 +21,7 @@
 //! a second synchronous loader.
 
 use crate::cell_loader::ExteriorWorldContext;
-use pre_parse::{build_stream_parse_pool, cell_pre_parse_worker};
+use pre_parse::cell_pre_parse_worker;
 
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::World;
@@ -300,11 +300,11 @@ pub struct WorldStreamingState {
     /// Windows the kernel still serialises reads on one handle; see
     /// `crates/bsa/src/read_at.rs`, #4999).
     pub tex_provider: Arc<TextureProvider>,
-    /// The dedicated stream pool (#3089): the worker's parallel NIF parse
-    /// and the main thread's texture prefetch
-    /// ([`crate::asset_provider::prefetch_textures`]) both run here, never
-    /// on the global pool the frame's parallel stages use.
-    pub(crate) stream_pool: Arc<rayon::ThreadPool>,
+    /// The engine pool, as the main thread's texture prefetch
+    /// ([`crate::asset_provider::prefetch_textures`]) gives it work. Its
+    /// workers are never the global pool the frame's parallel stages use
+    /// (#3089).
+    pub(crate) pool: crate::worker_pool::PoolHandle,
     /// Long-lived BGSM material provider. Stays main-thread only —
     /// `merge_external_material` needs `&mut MaterialProvider` (writes to
     /// `bgsm_cache` / `bgem_cache` / `failed_paths`), and serialising
@@ -571,6 +571,7 @@ impl WorldStreamingState {
         tex_provider: TextureProvider,
         mat_provider: MaterialProvider,
         radius_load: i32,
+        pool: &crate::worker_pool::PoolHandle,
     ) -> Self {
         // Hysteresis: unload at load + 1. Pre-fix any value would
         // accept; clamping here means a future caller passing
@@ -588,20 +589,17 @@ impl WorldStreamingState {
         };
         let (request_tx, request_rx) = mpsc::channel::<LoadCellRequest>();
         let (payload_tx, payload_rx) = mpsc::channel::<LoadCellPayload>();
-        let stream_pool = Arc::new(build_stream_parse_pool());
-        let worker_pool = Arc::clone(&stream_pool);
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
-        let worker = std::thread::Builder::new()
-            .name("byro-cell-stream".into())
-            .spawn(move || {
-                cell_pre_parse_worker(request_rx, payload_tx, worker_pool, worker_cancel)
+        let worker = pool
+            .spawn_coordinator("byro-cell-stream", move |pool| {
+                cell_pre_parse_worker(request_rx, payload_tx, pool, worker_cancel)
             })
             .expect("failed to spawn cell-stream worker thread");
         Self {
             wctx: Arc::new(wctx),
             tex_provider: Arc::new(tex_provider),
-            stream_pool,
+            pool: pool.clone(),
             mat_provider,
             loaded: HashMap::new(),
             persistent_root: None,

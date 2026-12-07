@@ -575,9 +575,9 @@ Decoded terrain is 2 to 5 times the stored bytes.
 ## Texture Prefetch Store (CPU-side)
 
 [`byroredux/src/asset_provider/texture_prefetch.rs`](../../byroredux/src/asset_provider/texture_prefetch.rs)
-(`a3632909a`, #4963). Host RAM, not VRAM. While a streamed cell applies, the
-stream pool reads and inflates its NIFs' texture paths ahead of the resolves
-that need them. `PrefetchStore` holds the extracted DDS bytes until a resolve
+(`a3632909a`, #4963). Host RAM, not VRAM. While a streamed cell applies,
+`texture_prefetch` jobs on the [worker pool](worker-pool.md) read and inflate its
+NIFs' texture paths ahead of the resolves that need them. `PrefetchStore` holds the extracted DDS bytes until a resolve
 takes them. Taken bytes leave this store and move into the texture
 registry's pending-upload queue until the cell's batched flush.
 
@@ -589,13 +589,12 @@ registry's pending-upload queue until the cell's batched flush.
 | Measured peak | 111 MiB staged on an FO4 Commonwealth 0,0 r1 grid-cross (`a3632909a`) |
 
 **The cap counts ready bytes only.** A read in flight (`Slot::Running`) holds
-its whole extracted `Vec<u8>` on a stream-pool thread until `finish`. A read
-that would cross the cap is fully extracted before it is dropped. The
-transient can therefore exceed 256 MiB by up to one texture per stream-pool
-thread, times the largest DDS in flight. The pool has
-`available_parallelism() / 2` threads, floored at 1 (`build_stream_parse_pool`
-in `byroredux/src/streaming/pre_parse.rs`): 16 on the 32-thread dev box. Queued keys
-hold no bytes.
+its whole extracted `Vec<u8>` on a worker until `finish`. A read that would
+cross the cap is fully extracted before it is dropped. Each job declares twice
+the size the archive index gives the file, and the pool's Background byte budget
+(256 MiB) bounds what the running ones declare, at most `W / 2` of them at once
+(8 on the 32-thread dev box); a single larger read runs alone. Queued keys hold
+no bytes.
 
 Telemetry is on the `streaming:` bench line. `tex_prefetch_peak_mib` is the
 session high of ready bytes, so it does not see in-flight reads either.

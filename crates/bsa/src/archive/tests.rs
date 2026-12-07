@@ -1052,7 +1052,7 @@ fn synthetic_v105_lz4_compressed_round_trips_with_embed_name() {
 
 /// #5000 — concurrent extracts from one BSA handle must each get their own
 /// bytes. `1b8b21f3f` replaced the `Mutex<File>` with positional reads, and
-/// the stream pool, texture prefetch and main-thread resolves all extract
+/// the parse jobs, texture prefetch and main-thread resolves all extract
 /// from one `BsaArchive`. An embed-name extract does two positioned reads
 /// (the 1-byte name length, then the body) and `declared_size` a third at a
 /// different offset, so a shared-cursor regression — `(&file).seek` +

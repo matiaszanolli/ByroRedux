@@ -1138,7 +1138,7 @@ pub(crate) fn cancel_active_streaming_apply(
 /// Queue background reads for the textures of the model just finished into
 /// the import cache under `cache_key`. Its external materials are merged,
 /// so the slot paths are the ones this cell's spawn slices will resolve;
-/// reading them now on the stream pool takes that archive read + inflate
+/// reading them now on the worker pool takes that archive read + inflate
 /// off the main thread (41% of apply time on FO4 before this).
 fn prefetch_import_textures(
     world: &byroredux_core::ecs::World,
@@ -1165,7 +1165,7 @@ fn prefetch_import_textures(
     let floors = state.tex_provider.streams_floors(ctx.texture_registry.streaming());
     let queued = crate::asset_provider::prefetch_textures(
         &state.tex_provider,
-        &state.stream_pool,
+        &state.pool,
         keys,
         floors,
     );
@@ -2124,11 +2124,13 @@ mod tests {
             default_water_height: None,
             default_water_type_form: None,
         };
+        let pool = crate::worker_pool::WorkerPool::default();
         let mut state = streaming::WorldStreamingState::new(
             wctx,
             crate::asset_provider::TextureProvider::new(),
             crate::asset_provider::MaterialProvider::new(),
             1,
+            &pool,
         );
         state.loaded.insert((0, 0), streaming::LoadedCell { cell_root: 1 });
         state.legacy_lod_quads = legacy_index;

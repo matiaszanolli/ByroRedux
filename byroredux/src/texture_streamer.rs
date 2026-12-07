@@ -34,7 +34,7 @@ const MAX_READS_IN_FLIGHT: usize = 4;
 
 /// Host bytes a read holds per byte of the texture's mip chain (WKP-RES-003): the stored entry and
 /// the inflated copy of it. `read_footprint_covers_the_measured_peak` re-measures it.
-const READ_BYTES_PER_CHAIN_BYTE: u64 = 2;
+pub(crate) const READ_BYTES_PER_CHAIN_BYTE: u64 = 2;
 
 struct FinishedRead {
     handle: TextureHandle,

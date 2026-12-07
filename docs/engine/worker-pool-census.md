@@ -28,9 +28,11 @@ to §3.
 | 6 | Starfield CDB index | Thread `sf-cdb-index`, one per source, serialised by a build gate | `asset_provider/material/cdb.rs::prefetch_cdb_material_index` | None: a lookup parks on the `OnceLock` slot until the build ends | `catch_unwind` around the build | none |
 | 7 | Legacy specular-mask derivation | Rayon pool `byro-legacy-mask-{i}`, `WORKER_THREADS` = 2 | `legacy_mask.rs::LegacyMaskWorker` (`85dfbb11b`) | The next app step uploads and binds the pair; the screenshot, linear-capture and material-dump gates wait while a job is pending | `catch_unwind` in `submit` | none |
 
-Since this census, row 7 moved onto the engine pool (Phase 1, `465bde5ab`, #7792) and rows 2 and 3 followed
-(Phase 2, #7794): their rayon pools are gone, and the pool's own workers (`byroredux/src/worker_pool/`) are
-the new site. The table above, §6 and §7 describe the engine before that.
+Since this census, every row moved onto the engine pool: row 7 in Phase 1 (`465bde5ab`, #7792), rows 2 and 3
+in Phase 2 (#7794), rows 1, 4, 5, 5b and 6 in Phase 3 (#7795). Their pools and threads are gone; the pool's
+workers and its coordinator thread `byro-cell-stream` (`byroredux/src/worker_pool/`) are the sites, and
+`scenario_6_nothing_else_builds_a_pool_or_a_background_thread` (`worker_pool/tests.rs`) fails on a new one.
+The table above, §6 and §7 describe the engine before that; §8 has the streaming figure.
 
 ## 2. Threads that stay dedicated (WKP-NG-003)
 
@@ -162,3 +164,27 @@ when no other `byroredux` was live; other load was not controlled.
   records its own p50 and discards nothing without naming why.
 - **Cross-check against the 2026-12-06 Phase 4b A/B:** that A/B saw 164 to 396 ms for the same build
   while other sessions' engines ran. This table, whose runs were each gated to start with no other engine live, is the narrower floor.
+
+## 8. Oversubscription on a streaming path (Phase 3)
+
+The re-measurement §6 asked for, taken 2026-12-07 with `scripts/worker-pool-sample.sh <bin> <tag> 3 900
+<cold|warm> stream` and `scripts/worker-pool-threads.py`: Fallout: New Vegas, `--grid 0,0 --radius 3 --wrld
+WastelandNV`, the `grid-cross` camera path (three cell crossings), ray tier 0, TAA, texture streaming and the
+tree preview on, 900 frames, the same 32-thread machine. "Before" is `71639fa78`, which has Phases 1 and 2;
+"after" is that tree with Phase 3. One run per cell of the table; the load that precedes the path is in it.
+
+| Runnable threads at one sample | Before, cold | Before, warm | After, cold | After, warm |
+|---|---:|---:|---:|---:|
+| Largest, named background threads (pool and coordinator) | 5 | 3 | 4 | 4 |
+| Largest `byro-stream-parse` | 0 | 0 | — | — |
+| Largest, rayon global pool (unnamed threads) | 4 | 23, one sample | 6 | 6 |
+| Mean, all threads | 1.17 | 1.48 | 1.16 | 1.44 |
+| Peak live threads | 80 | 80 | 64 | 64 |
+
+- **No oversubscription was observed on either side.** The largest background figure is 5 of 32 hardware
+  threads, and no stream-parse thread was sampled in state R: a crossing's parses take about 1 ms on average,
+  well under the 50 to 60 ms sampling step. §6's limit holds: these are lower bounds.
+- **What the migration removes is the threads themselves**: the 16 `byro-stream-parse` threads, from 80 live
+  threads to 64.
+- This is the streaming figure Phase 4 publishes (PRD §9).
+

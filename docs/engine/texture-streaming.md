@@ -24,7 +24,7 @@ document; the commands that reproduce them are in §2.4.
                                             │
                        promotion queue ◄────┴────► demotion / eviction (§7)
                                 │                          │
-       stream pool: source read (§4) ──► staged mip range  │
+       worker pool: source read (§4) ──► staged mip range  │
                                 │                          │
          flush_pending_uploads: new image, GPU copy of shared levels,
          upload of new levels, descriptor rewrite, old image → pending_destroy (§3)
@@ -144,7 +144,7 @@ goes **reserved → whole** with today's code.
 
 A promotion from `first_resident = a` to `b < a`:
 
-1. The stream pool reads levels `[b, a)` (§4); nothing on the GPU changes yet.
+1. A pool worker reads levels `[b, a)` (§4); nothing on the GPU changes yet.
 2. At the next `flush_pending_uploads`, in one command buffer of the
    batch: create image `I'` with `mip_count − b` levels; copy levels
    `[a, mip_count)` from the live image `I` into `I'` at their new indices
@@ -223,7 +223,7 @@ of the entry, live and retiring, goes through `pending_destroy` as today.
 |---|---|---|
 | BA2 DX10, multi-chunk | inflate the last chunk only | inflate the chunks covering `[b, a)` only |
 | BA2 DX10, single chunk | inflate the chunk (the whole file) | inflate it again |
-| BSA, compressed | inflate the whole file, keep the floor's bytes | re-extract and inflate the whole file on the stream pool, keep `[b, a)` |
+| BSA, compressed | inflate the whole file, keep the floor's bytes | re-extract and inflate the whole file on the worker pool, keep `[b, a)` |
 | BSA raw, loose | read the floor's byte range | read `[b, a)`'s byte range |
 
 `Ba2Archive` gains `extract_dx10_mips(path, first_mip) -> (Dx10Layout, Vec<u8>)`,
@@ -231,10 +231,11 @@ the bytes of every chunk whose range intersects `[first_mip, num_mips)`
 in level order (TXS-SRC-001); `dx10_layout` (added in Phase 0) already
 exposes the ranges. The provider (`byroredux/src/asset_provider/`) turns
 a source into the renderer's input (parsed header of the full chain, first
-level, bytes). Promotion reads run on the same stream pool as the texture
-prefetch (`prefetch_textures`), and their staged bytes count against
-`STAGED_BYTE_CAP` like any prefetched file (TXS-SRC-005). No high-mip bytes
-are kept in host RAM between promotions.
+level, bytes). Promotion reads and the texture prefetch (`prefetch_textures`)
+are jobs on the same [worker pool](worker-pool.md) (`texture_read`,
+`texture_prefetch`); a prefetched floor counts against `STAGED_BYTE_CAP` like
+any prefetched file (TXS-SRC-005). No high-mip bytes are kept in host RAM
+between promotions.
 
 ---
 
@@ -524,7 +525,7 @@ Both are registered in `core::settings::builtin` beside the existing
 | Work | Thread |
 |---|---|
 | Wanted-mip pass, queue build, eviction choice | main, after `build_render_data` |
-| Source reads and inflate | stream pool (the prefetch pool) |
+| Source reads and inflate | the engine worker pool |
 | Image creation, copies, uploads, descriptor writes | main, inside `flush_pending_uploads` at frame begin |
 | Retiring image destruction | main, the existing `pending_destroy` drain |
 

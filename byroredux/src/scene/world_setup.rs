@@ -1606,7 +1606,10 @@ pub(crate) fn assemble_exterior_streaming(
     // (`InstalledOutdoorEnvironment`): a force a script issues before the
     // first `step_streaming` differs from it and is installed then (#6028).
     apply_worldspace_weather(world, ctx, &tex_provider, &wctx);
-    let mut state = WorldStreamingState::new(wctx, tex_provider, mat_provider, radius);
+    let mut state = {
+        let pool = world.resource::<crate::worker_pool::WorkerPool>();
+        WorldStreamingState::new(wctx, tex_provider, mat_provider, radius, &pool)
+    };
     // `step_streaming_session` reports the initial radius once it has finished
     // applying. The record index was
     // parsed before this point, so the delta starts here, not at the parse.

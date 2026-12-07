@@ -1,6 +1,6 @@
 //! What `workers.status` and the bench line say about the pool (WKP-OBS-001, -002, design §9).
 
-use super::{Class, Phase, Stats, WorkerPool, WORKER_RULE};
+use super::{Class, Phase, PoolHandle, Stats, WORKER_RULE};
 use std::time::Duration;
 
 fn ms(d: Duration) -> f64 {
@@ -80,7 +80,7 @@ impl Report {
     }
 }
 
-impl WorkerPool {
+impl PoolHandle {
     pub(crate) fn kind_reports(&self) -> Vec<Report> {
         let st = self.shared.lock();
         st.kinds
@@ -129,7 +129,8 @@ impl WorkerPool {
         self.shared.lock().kinds.iter().map(|k| k.stats.wait_max).max().unwrap_or_default()
     }
 
-    /// `workers.status`: the worker count and its rule, one line per class, one per kind.
+    /// `workers.status`: the worker count and its rule, one line per class, one per kind, one per
+    /// coordinator thread.
     pub(crate) fn status_lines(&self) -> Vec<String> {
         let workers = self.workers();
         let reserve = if workers >= 2 { "worker 0 takes Visible only" } else { "none (one worker)" };
@@ -139,7 +140,10 @@ impl WorkerPool {
             lines.push(format!("class {:<10} {} budget={budget}B", c.name, c.figures()));
         }
         for k in self.kind_reports() {
-            lines.push(format!("kind {:<12} class={} {}", k.name, k.class.name(), k.figures()));
+            lines.push(format!("kind {:<16} class={} {}", k.name, k.class.name(), k.figures()));
+        }
+        for name in &self.shared.lock().coordinators {
+            lines.push(format!("coordinator {name} (not counted among the workers)"));
         }
         lines
     }

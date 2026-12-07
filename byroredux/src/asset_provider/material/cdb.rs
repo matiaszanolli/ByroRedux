@@ -12,13 +12,20 @@
 
 use super::*;
 
+use crate::worker_pool::{engine_pool, JobSpec, PoolHandle, CDB_INDEX};
 use byroredux_nif::import::ImportedMaterial;
 use byroredux_sfmaterial::{CdbHeaderInfo, CdbMaterial, ComponentDatabaseFile, MaterialIndex};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// At most one CDB index build may hold its inflated archive payload at once.
+/// The pool's `cdb_index` cap of one bounds the prefetch jobs; this also holds
+/// out a lookup that builds on its own thread.
 static CDB_BUILD_GATE: Mutex<()> = Mutex::new(());
+
+/// What one build holds at its peak, as the job declares it: about 247 MB of
+/// RSS for the vanilla base CDB (#5291, `real_cdb` gate).
+const CDB_BUILD_BYTES: u64 = 256 << 20;
 
 /// True for a Starfield component-database path — the base
 /// `materials\materialsbeta.cdb` or any DLC/Creation-namespaced
@@ -170,7 +177,7 @@ fn build_cdb_material_index_serialized(source: &str, inner: &str) -> Option<Arc<
 ///
 /// A `OnceLock` whose initializer panics is left **uninitialised**, so the slot
 /// that exists to memoise "this CDB cannot be built" memoised nothing for a
-/// panic: the `sf-cdb-index` prefetch thread died with the slot still empty, and
+/// panic: the prefetch thread died with the slot still empty, and
 /// the first lookup that reached the CDB re-ran the whole extract + build on the
 /// calling thread (a streaming apply slice that `FrameTimeBudget` cannot
 /// preempt), panicking again, once per lookup. Containing the panic inside the
@@ -254,27 +261,30 @@ fn build_cdb_material_index(source: &str, inner: &str) -> Option<Arc<MaterialInd
 /// discovery instead of landing inside the first `.mat` merge (or, worse, a
 /// streamed apply slice that `FrameTimeBudget` cannot preempt).
 ///
-/// The slot is installed synchronously before the worker is queued. Any
-/// lookup that reaches a still-queued CDB therefore parks on its slot, and
-/// the shared build gate inside the slot initializer serialises both
-/// prefetch and lazy builds. Each build holds the ~105 MB inflated blob plus
+/// The slot is installed synchronously before the `cdb_index` job is queued. A
+/// lookup that reaches a CDB before its job has started builds it on the
+/// lookup's own thread, one that reaches a running build parks on the slot,
+/// and the shared build gate inside the slot initializer serialises both. Each build holds the ~105 MB inflated blob plus
 /// the index, so N discovered CDBs must not peak at N× that at once. A slot
 /// that already exists (built, building, or memoised failed) is left alone.
-fn prefetch_cdb_material_index(source: &str, inner: &str) {
+fn prefetch_cdb_material_index(pool: Option<&PoolHandle>, source: &str, inner: &str) {
+    // No pool (a tool or a test): the first lookup builds the index.
+    let Some(pool) = pool else {
+        return;
+    };
     let key = format!("{source}|{inner}");
     let (slot, inserted) = cdb_index_slot_with_inserted(&key);
     if !inserted {
         return;
     }
     let (source, inner) = (source.to_owned(), inner.to_owned());
-    let spawned = std::thread::Builder::new()
-        .name("sf-cdb-index".to_owned())
-        .spawn(move || {
-            let _ = slot.get_or_init(|| build_cdb_material_index_serialized(&source, &inner));
-        });
+    let spec = JobSpec::new(CDB_BUILD_BYTES);
+    let spawned = pool.spawn(CDB_INDEX, spec, move |_| {
+        let _ = slot.get_or_init(|| build_cdb_material_index_serialized(&source, &inner));
+    });
     if let Err(e) = spawned {
         // The lookup path still builds lazily; prefetch is only an overlap.
-        log::warn!("Starfield CDB index prefetch thread not started ({e}); will build lazily");
+        log::warn!("Starfield CDB index prefetch not queued ({e:?}); will build lazily");
     }
 }
 
@@ -341,7 +351,7 @@ pub(crate) fn discover_starfield_cdbs(
         };
         if valid {
             provider.register_starfield_cdb_probe(source.to_owned(), path.clone());
-            prefetch_cdb_material_index(source, &path);
+            prefetch_cdb_material_index(engine_pool(), source, &path);
         }
     }
 }
@@ -605,7 +615,8 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner())
             .remove(&key);
 
-        prefetch_cdb_material_index(source, inner);
+        let pool = crate::worker_pool::WorkerPool::default();
+        prefetch_cdb_material_index(Some(&pool), source, inner);
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let filled = loop {
@@ -634,9 +645,9 @@ mod tests {
             .remove(&key);
     }
 
-    /// A queued prefetch owns its single-flight slot before its worker can
-    /// take the shared build gate, so a lookup waits instead of building
-    /// outside the gate on the calling thread.
+    /// A queued prefetch installs its single-flight slot before its job can
+    /// run, and a lookup goes through that slot and the shared build gate, so
+    /// no build runs outside the gate, on a worker or on the calling thread.
     #[test]
     fn lookup_waits_for_a_queued_prefetch_slot() {
         let gate = CDB_BUILD_GATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -648,7 +659,8 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner())
             .remove(&key);
 
-        prefetch_cdb_material_index(source, inner);
+        let pool = crate::worker_pool::WorkerPool::default();
+        prefetch_cdb_material_index(Some(&pool), source, inner);
         let slot = sf_cdb_index_cache()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -701,7 +713,8 @@ mod tests {
         let slot = cdb_index_slot(&key);
         assert!(slot.get().is_none(), "fixture: a fresh, unbuilt slot");
 
-        prefetch_cdb_material_index(source, inner);
+        let pool = crate::worker_pool::WorkerPool::default();
+        prefetch_cdb_material_index(Some(&pool), source, inner);
         // The unopenable archive would memoise None within milliseconds if a
         // build had been started; give it ample time to show.
         std::thread::sleep(std::time::Duration::from_millis(150));
@@ -737,8 +750,9 @@ mod tests {
             .remove(&key);
 
         let started = std::time::Instant::now();
-        prefetch_cdb_material_index(&source, inner);
-        // The prefetch returns immediately; the build is on its own thread.
+        let pool = crate::worker_pool::WorkerPool::default();
+        prefetch_cdb_material_index(Some(&pool), &source, inner);
+        // The prefetch returns immediately; the build is on a worker.
         assert!(
             started.elapsed() < std::time::Duration::from_millis(500),
             "prefetch must not build on the calling thread"

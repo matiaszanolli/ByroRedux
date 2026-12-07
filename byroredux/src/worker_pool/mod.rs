@@ -1,13 +1,19 @@
 //! The engine's worker pool (PRD `worker-pool`, design `docs/engine/worker-pool.md`).
 //!
 //! One scheduler over `std::thread` workers: three classes (Visible, Streaming, Background), a
-//! reserved worker for Visible, a cap per kind and per class, a byte budget per class, and results
-//! handed back to the owning thread at the kind's apply site. Rayon's global pool stays the
-//! scheduler's (WKP-POOL-004): the workers here are their own threads.
+//! reserved worker for Visible, a cap per kind and per class and a byte budget per class. Rayon's
+//! global pool stays the scheduler's (WKP-POOL-004): the workers here are their own threads.
 //!
-//! A job is `FnOnce(&JobCtx) -> R + Send + 'static` plus its input moved in, so it cannot borrow the
-//! world (WKP-DEL-006). Its result is parked until [`WorkerPool::apply`] runs on the thread that owns
-//! the target state.
+//! A job is a `Send + 'static` closure with its input moved in, so it cannot borrow the world
+//! (WKP-DEL-006). Its result reaches the owner one of two ways:
+//!
+//! * [`PoolHandle::submit`]: the result is parked until [`PoolHandle::apply`] runs on the thread that
+//!   owns the target state.
+//! * [`PoolHandle::spawn`]: the job delivers it itself, into a channel or a cache with its own lock
+//!   that the owner reads, and the job leaves the pool when it ends.
+//!
+//! A thread that has to wait for jobs is not a worker: it is a coordinator
+//! ([`PoolHandle::spawn_coordinator`]) or the owning thread.
 
 mod report;
 #[cfg(test)]
@@ -16,9 +22,10 @@ mod tests;
 use byroredux_core::ecs::{Resource, World};
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
+use std::ops::Deref;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The closed set of classes (PRD §3). The discriminant is the queue index and the scan order.
@@ -52,7 +59,7 @@ pub(crate) struct KindSpec {
     pub(crate) class: Class,
     /// The most jobs of this kind running at once (WKP-RES-002).
     pub(crate) cap: usize,
-    /// The most finished jobs of this kind [`WorkerPool::apply`] hands over per call (WKP-DEL-002).
+    /// The most finished jobs of this kind [`PoolHandle::apply`] hands over per call (WKP-DEL-002).
     pub(crate) apply_budget: usize,
 }
 
@@ -64,6 +71,18 @@ pub(crate) const TEXTURE_READ: &str = "texture_read";
 
 /// The kind of a terrain layer's height-map generation (PRD §3 row 3).
 pub(crate) const TERRAIN_HEIGHT: &str = "terrain_height";
+
+/// The kind of one model's extract and parse for a streamed cell (PRD §3 row 1).
+pub(crate) const NIF_PARSE: &str = "nif_parse";
+
+/// The kind of a texture read ahead of the resolve that wants it (PRD §3 row 4).
+pub(crate) const TEXTURE_PREFETCH: &str = "texture_prefetch";
+
+/// The kind of growing one cell's `.spt` variants (PRD §3 rows 5 and 5b).
+pub(crate) const TREE_GROWTH: &str = "tree_growth";
+
+/// The kind of building one Starfield material database's index (PRD §3 row 6).
+pub(crate) const CDB_INDEX: &str = "cdb_index";
 
 /// Every kind the engine's pool is built with. A migration phase adds its rows here.
 pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
@@ -86,6 +105,30 @@ pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
     class: Class::Streaming,
     cap: 2,
     apply_budget: usize::MAX,
+}, KindSpec {
+    name: NIF_PARSE,
+    class: Class::Streaming,
+    // The class cap bounds it: every worker that takes Streaming work.
+    cap: usize::MAX,
+    apply_budget: usize::MAX,
+}, KindSpec {
+    name: TEXTURE_PREFETCH,
+    class: Class::Background,
+    cap: usize::MAX,
+    apply_budget: usize::MAX,
+}, KindSpec {
+    name: TREE_GROWTH,
+    // An interior load raises its job to Visible: the load is waiting for it.
+    class: Class::Streaming,
+    // One interior load and the coordinator's current cell.
+    cap: 2,
+    apply_budget: usize::MAX,
+}, KindSpec {
+    name: CDB_INDEX,
+    class: Class::Background,
+    // Each build holds the inflated database and the index it is building.
+    cap: 1,
+    apply_budget: usize::MAX,
 }];
 
 /// Jobs of any kind not yet applied: what a gate that captures an image waits on, so the image does
@@ -102,14 +145,13 @@ pub(crate) fn worker_count(parallelism: usize) -> usize {
     (parallelism / 2).max(1)
 }
 
-/// [`worker_count`] for this machine. The cell-stream pool sizes itself with the same rule.
+/// [`worker_count`] for this machine.
 pub(crate) fn half_parallelism() -> usize {
     worker_count(std::thread::available_parallelism().map_or(4, |n| n.get()))
 }
 
-/// Class concurrency caps and byte budgets at the engine's default (design §3). No kind uses
-/// Background yet, so its row is a proposal until Phase 3 measures it. Phase 4 turns each into a
-/// setting (WKP-RES-005).
+/// Class concurrency caps and byte budgets at the engine's default (design §3). Phase 4 turns each
+/// into a setting (WKP-RES-005).
 fn engine_class_caps(workers: usize) -> [usize; 3] {
     [workers, workers, (workers / 2).max(1)]
 }
@@ -151,6 +193,8 @@ impl PoolConfig {
 pub(crate) enum SubmitError {
     /// The kind is not one the pool was built with (WKP-POOL-003).
     UndeclaredKind(String),
+    /// The pool is being dropped; the job's closure is dropped unrun.
+    ShutDown,
 }
 
 /// The handle of a submitted job.
@@ -158,7 +202,7 @@ pub(crate) enum SubmitError {
 pub(crate) struct JobId(u64);
 
 /// What a running job sees: whether it has been cancelled and may stop early (design §5).
-#[allow(dead_code)] // the mask kind's job is too short to stop early; Phase 3's parse reads it
+#[allow(dead_code)] // no kind's job is long enough to stop early; the pool's tests cover it
 pub(crate) struct JobCtx {
     cancelled: Arc<AtomicBool>,
 }
@@ -192,7 +236,7 @@ impl JobSpec {
     }
 
     /// Asked on the owning thread when the result arrives; `false` drops it unapplied (WKP-DEL-005).
-    #[allow(dead_code)] // the mask kind binds nothing for an unmatched result; Phase 3's cell payload is the first caller
+    #[allow(dead_code)] // no applied kind needs it yet; the pool's tests cover it
     pub(crate) fn wanted(mut self, wanted: impl Fn() -> bool + Send + 'static) -> Self {
         self.wanted = Some(Box::new(wanted));
         self
@@ -207,7 +251,7 @@ pub(crate) enum Outcome<R> {
     Failed,
 }
 
-/// One finished job, as [`WorkerPool::apply`] hands it over.
+/// One finished job, as [`PoolHandle::apply`] hands it over.
 #[derive(Debug)]
 pub(crate) struct Finished<R> {
     pub(crate) id: JobId,
@@ -248,6 +292,8 @@ struct Rec {
     key: Option<String>,
     cancelled: Arc<AtomicBool>,
     wanted: Option<Box<dyn Fn() -> bool + Send>>,
+    /// Submitted with [`PoolHandle::spawn`]: it delivers its own result and is never parked.
+    detached: bool,
 }
 
 /// The counters kept once per kind and once per class (WKP-OBS-001). [`State::tally`] feeds both.
@@ -298,6 +344,8 @@ struct State {
     kinds: Vec<KindState>,
     jobs: HashMap<u64, Rec>,
     keys: HashMap<(usize, String), u64>,
+    /// The names of the coordinator threads now running.
+    coordinators: Vec<&'static str>,
     shutdown: bool,
 }
 
@@ -314,10 +362,42 @@ impl Shared {
     }
 }
 
-/// The worker pool: an ECS resource, never saved (WKP-POOL-005).
-pub(crate) struct WorkerPool {
+/// The side of the pool that gives it work and reads it. A thread that does not own the world (a
+/// coordinator) holds a clone.
+#[derive(Clone)]
+pub(crate) struct PoolHandle {
     shared: Arc<Shared>,
+}
+
+/// The worker pool: an ECS resource, never saved (WKP-POOL-005). It owns the worker threads and
+/// dereferences to the [`PoolHandle`] everything else goes through.
+pub(crate) struct WorkerPool {
+    handle: PoolHandle,
     threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Deref for WorkerPool {
+    type Target = PoolHandle;
+
+    fn deref(&self) -> &PoolHandle {
+        &self.handle
+    }
+}
+
+/// The engine's own pool, for the one submit site with no world in reach (the material provider's
+/// component-database prefetch, whose caches are process-wide too). Set once, at boot.
+static ENGINE_POOL: OnceLock<PoolHandle> = OnceLock::new();
+
+/// Remember `world`'s pool as the engine's.
+pub(crate) fn register_engine_pool(world: &World) {
+    if let Some(pool) = world.try_resource::<WorkerPool>() {
+        let _ = ENGINE_POOL.set(pool.handle.clone());
+    }
+}
+
+/// The engine's pool; `None` in a test or tool that booted no engine.
+pub(crate) fn engine_pool() -> Option<&'static PoolHandle> {
+    ENGINE_POOL.get()
 }
 
 impl Resource for WorkerPool {}
@@ -356,6 +436,7 @@ impl WorkerPool {
             kinds,
             jobs: HashMap::new(),
             keys: HashMap::new(),
+            coordinators: Vec::new(),
             shutdown: false,
         };
         let shared = Arc::new(Shared { cfg: PoolConfig { workers, ..cfg }, state: Mutex::new(state), wake: Condvar::new() });
@@ -368,9 +449,11 @@ impl WorkerPool {
                     .expect("worker pool thread")
             })
             .collect();
-        Self { shared, threads }
+        Self { handle: PoolHandle { shared }, threads }
     }
+}
 
+impl PoolHandle {
     /// The worker count (WKP-POOL-002).
     pub(crate) fn workers(&self) -> usize {
         self.shared.cfg.workers
@@ -383,7 +466,57 @@ impl WorkerPool {
         R: Send + 'static,
         F: FnOnce(&JobCtx) -> R + Send + 'static,
     {
+        self.enqueue(kind, spec, false, Box::new(move |ctx| Box::new(work(ctx))))
+    }
+
+    /// Queue a job that delivers its own result: into a channel its waiter reads, or a cache with its
+    /// own lock. No apply site; it leaves the pool when it ends. A job dropped unrun (cancelled, or
+    /// the pool shut down) drops its closure, so a channel in it disconnects.
+    pub(crate) fn spawn(
+        &self,
+        kind: &str,
+        spec: JobSpec,
+        work: impl FnOnce(&JobCtx) + Send + 'static,
+    ) -> Result<JobId, SubmitError> {
+        let work: Work = Box::new(move |ctx| {
+            work(ctx);
+            Box::new(())
+        });
+        self.enqueue(kind, spec, true, work)
+    }
+
+    /// Start a thread the pool owns beside its workers: it takes requests, submits jobs and waits
+    /// for them, which a worker must not do (design §8). It is reported, not counted among the
+    /// workers, and the caller joins it.
+    pub(crate) fn spawn_coordinator(
+        &self,
+        name: &'static str,
+        run: impl FnOnce(PoolHandle) + Send + 'static,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        let pool = self.clone();
+        self.shared.lock().coordinators.push(name);
+        let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+            let _listed = Listed(pool.clone(), name);
+            run(pool);
+        });
+        if spawned.is_err() {
+            self.unlist(name);
+        }
+        spawned
+    }
+
+    fn unlist(&self, name: &str) {
         let mut st = self.shared.lock();
+        if let Some(at) = st.coordinators.iter().position(|n| *n == name) {
+            st.coordinators.remove(at);
+        }
+    }
+
+    fn enqueue(&self, kind: &str, spec: JobSpec, detached: bool, work: Work) -> Result<JobId, SubmitError> {
+        let mut st = self.shared.lock();
+        if st.shutdown {
+            return Err(SubmitError::ShutDown);
+        }
         let Some(kind_index) = st.kinds.iter().position(|k| k.spec.name == kind) else {
             return Err(SubmitError::UndeclaredKind(kind.to_owned()));
         };
@@ -408,6 +541,7 @@ impl WorkerPool {
                 key: spec.key,
                 cancelled: Arc::clone(&cancelled),
                 wanted: spec.wanted,
+                detached,
             },
         );
         st.kinds[kind_index].pending += 1;
@@ -418,7 +552,7 @@ impl WorkerPool {
             footprint: spec.footprint,
             submitted: Instant::now(),
             cancelled,
-            work: Box::new(move |ctx| Box::new(work(ctx))),
+            work,
         });
         drop(st);
         self.shared.wake.notify_all();
@@ -469,7 +603,7 @@ impl WorkerPool {
     /// Cancel a job (WKP-PRIO-004). One that has not started never runs; a running one has its
     /// [`JobCtx::cancelled`] set and its result is dropped; a parked one is removed unapplied.
     /// `false` when the job is unknown or already applied.
-    #[allow(dead_code)] // Phase 3's cell cancel is the first caller; the pool's tests cover it
+    #[allow(dead_code)] // no kind withdraws a job yet; the pool's tests cover it
     pub(crate) fn cancel(&self, id: JobId) -> bool {
         let mut st = self.shared.lock();
         let Some(rec) = st.jobs.get(&id.0) else { return false };
@@ -538,9 +672,29 @@ impl WorkerPool {
 
 type ParkedTake<R> = (u64, Option<String>, Outcome<R>, Option<Box<dyn Fn() -> bool + Send>>);
 
+/// Takes a coordinator off the list when its thread ends, by return or by panic.
+struct Listed(PoolHandle, &'static str);
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        self.0.unlist(self.1);
+    }
+}
+
 impl Drop for WorkerPool {
     fn drop(&mut self) {
-        self.shared.lock().shutdown = true;
+        // Queued jobs will never run. Drop their closures (outside the lock), so a coordinator
+        // waiting on a channel one of them holds wakes instead of waiting for ever.
+        let unrun: Vec<Queued> = {
+            let mut st = self.shared.lock();
+            st.shutdown = true;
+            let unrun: Vec<Queued> = st.queues.iter_mut().flat_map(std::mem::take).collect();
+            for job in &unrun {
+                st.forget(job.id, Forget::Cancelled);
+            }
+            unrun
+        };
+        drop(unrun);
         self.shared.wake.notify_all();
         for thread in self.threads.drain(..) {
             let _ = thread.join();
@@ -554,6 +708,8 @@ enum Forget {
     Applied,
     Dropped,
     Cancelled,
+    /// A [`PoolHandle::spawn`] job that ran: `finished` or `failed` already counts it.
+    Delivered,
 }
 
 impl State {
@@ -575,6 +731,7 @@ impl State {
             Forget::Applied => s.applied += 1,
             Forget::Dropped => s.dropped += 1,
             Forget::Cancelled => s.cancelled += 1,
+            Forget::Delivered => {}
         });
     }
 
@@ -668,11 +825,15 @@ fn worker_loop(shared: &Shared, index: usize) {
                     None
                 }
             };
-            let wanted = st.jobs.get_mut(&job.id).and_then(|rec| {
-                rec.phase = Phase::Parked;
-                rec.wanted.take()
-            });
-            st.kinds[job.kind].parked.push_back(Parked { id: job.id, result, wanted });
+            if st.jobs.get(&job.id).is_some_and(|rec| rec.detached) {
+                st.forget(job.id, Forget::Delivered);
+            } else {
+                let wanted = st.jobs.get_mut(&job.id).and_then(|rec| {
+                    rec.phase = Phase::Parked;
+                    rec.wanted.take()
+                });
+                st.kinds[job.kind].parked.push_back(Parked { id: job.id, result, wanted });
+            }
         }
         drop(st);
         // A freed worker, kind slot and byte budget can let a held-back job start.

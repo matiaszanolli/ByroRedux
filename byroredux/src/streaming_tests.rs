@@ -7,7 +7,7 @@
 //! silently miscompute the load / unload set.
 
 use super::{
-    build_stream_parse_pool, classify_payload, compute_streaming_deltas, is_spt_model_path,
+    classify_payload, compute_streaming_deltas, is_spt_model_path,
     join_with_timeout, parse_model_keys, pre_parse_cell_panic_safe, pre_parse_model_skip_reason,
     recv_next_batch_request, recv_next_live_request, stale_pending_coords, world_pos_to_grid, JoinTimeout, LoadCellPayload,
     LoadedCell, PayloadDecision, PreParseModelSkip, StreamingDeltas, StreamingLatencySummary,
@@ -15,6 +15,7 @@ use super::{
 };
 use crate::asset_provider::{ResolveExtractTotals, TextureProvider};
 use crate::cell_loader::UnloadPhaseTimings;
+use crate::worker_pool::{Class, PoolConfig, WorkerPool};
 use byroredux_core::ecs::storage::EntityId;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -694,81 +695,53 @@ fn join_with_timeout_passes_through_a_panicking_thread_as_ok() {
     assert_eq!(res, Ok(()));
 }
 
-// ── #3089 / CONC-2026-08-16-01 — dedicated stream-parse pool ──────────
+// ── #3089 / CONC-2026-08-16-01 — parses stay off the frame's pool ─────
 //
-// The cell-stream worker's Phase 2 fan-out must run on its own rayon
-// pool, not the global one the ECS scheduler's `Stage::Update` parallel
-// batch also dispatches into — otherwise a large fresh-parse burst
-// contends with the frame's own parallel work for the same threads.
-// These pin the two properties that make the fix real: the pool leaves
-// headroom (doesn't claim every logical core), and tasks run on it
-// actually execute on its dedicated, distinctly-named threads rather
-// than silently falling back to the global pool.
-//
-// #3378 — "headroom" here means a cap on oversubscription, not a core
-// partition. Nothing resizes rayon's global pool, so it keeps all `N`
-// threads regardless of what this pool is sized to; see
-// `build_stream_parse_pool`'s docs.
+// A cell's parses must run on threads of their own, never on rayon's global
+// pool, which the ECS scheduler's `Stage::Update` parallel batch dispatches
+// into. Since the worker-pool migration (#7795) those threads are the engine
+// pool's workers, whose count rule (half the machine, #3378: a cap on
+// oversubscription, not a core partition) `worker_pool::tests` pins.
 
-#[test]
-fn stream_parse_pool_leaves_headroom_for_the_frame_pool() {
-    let pool = build_stream_parse_pool();
-    let total = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    let expected = (total / 2).max(1);
-    assert_eq!(
-        pool.current_num_threads(),
-        expected,
-        "dedicated stream-parse pool must be sized to half the logical cores (floored at 1), \
-         not the full machine — the cap bounds oversubscription against the global pool, \
-         which keeps all its threads (#3378)"
-    );
-    if total > 1 {
-        assert!(
-            pool.current_num_threads() < total,
-            "a dedicated pool sized to the whole machine gives back none of the isolation #3089 asks for"
-        );
-    }
-}
-
-#[test]
-fn stream_parse_pool_runs_tasks_on_its_own_dedicated_threads() {
-    let pool = build_stream_parse_pool();
-    // `install` runs the closure (and anything it spawns via
-    // `into_par_iter`) on `pool`'s own workers — this reads back the
-    // current thread's name from inside that closure to confirm Phase
-    // 2's fan-out doesn't land on a rayon-global worker (which would
-    // have no name, or a differently-prefixed one).
-    let name = pool.install(|| std::thread::current().name().map(str::to_string));
-    assert!(
-        name.as_deref()
-            .is_some_and(|n| n.starts_with("byro-stream-parse-")),
-        "cell-stream Phase 2 task ran on an unexpected thread ({name:?}) — it must stay on the \
-         dedicated pool, never rayon's global pool, or #3089's contention returns"
-    );
-}
-
-#[test]
-fn pre_parse_parallel_branch_uses_the_dedicated_pool() {
-    let pool = build_stream_parse_pool();
-    let tex_provider = TextureProvider::new();
-    let keys = (0..8)
+fn synthetic_keys(count: usize) -> Vec<String> {
+    (0..count)
         .map(|index| format!("meshes\\synthetic-{index}.nif"))
-        .collect();
-    let (results, thread_names) = parse_model_keys(keys, &pool, &tex_provider);
+        .collect()
+}
 
-    assert_eq!(results.len(), 8, "fixture must cross PRE_PARSE_RAYON_MIN");
+#[test]
+fn a_cells_parses_run_on_pool_workers_in_input_order() {
+    let pool = WorkerPool::default();
+    let tex_provider = std::sync::Arc::new(TextureProvider::new());
+    let keys = synthetic_keys(40);
+    let (results, thread_names) = parse_model_keys(keys.clone(), &pool, &tex_provider);
+
+    let parsed: Vec<String> = results.into_iter().map(|(key, _)| key).collect();
+    assert_eq!(parsed, keys, "results come back in input order, one per input");
     assert!(
-        !thread_names.is_empty(),
-        "parallel branch recorded no workers"
+        !thread_names.is_empty() && thread_names.iter().all(|name| name.starts_with("byro-worker-")),
+        "a parse ran outside the engine pool: {thread_names:?}"
     );
-    assert!(
-        thread_names
-            .iter()
-            .all(|name| name.starts_with("byro-stream-parse-")),
-        "production Phase 2 escaped its dedicated pool: {thread_names:?}"
-    );
+}
+
+/// The coordinator waits on its jobs' channel, so waiting for a cell does not
+/// raise its parses out of Streaming (design §8), even on one worker.
+#[test]
+fn waiting_for_a_cells_parses_leaves_them_streaming() {
+    let pool = WorkerPool::new(PoolConfig { workers: 1, ..PoolConfig::engine() });
+    let tex_provider = std::sync::Arc::new(TextureProvider::new());
+    let (results, _) = parse_model_keys(synthetic_keys(3), &pool, &tex_provider);
+    assert_eq!(results.len(), 3, "one worker is enough: the waiting thread is not it");
+    // A job sends its result before the worker books it as finished.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pool.pending_any() > 0 {
+        assert!(Instant::now() < deadline, "the parse jobs never left the pool");
+        std::thread::yield_now();
+    }
+    let classes = pool.class_reports();
+    assert_eq!(classes[Class::Streaming as usize].finished, 3);
+    assert_eq!(classes[Class::Visible as usize].submitted, 0);
+    assert_eq!(classes[Class::Visible as usize].finished, 0);
 }
 
 // ── .spt extension check is char-boundary safe (SPT-2026-09-29-D3-02) ──

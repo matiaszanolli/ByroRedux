@@ -1,10 +1,10 @@
 # Engine Worker Pool — design
 
-**Status**: DRAFT (2026-12-06); Phase 1 built (2026-12-06). Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
+**Status**: DRAFT (2026-12-07); Phases 1 to 3 built. Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
 (#7790). It owns the *how* of WKP-POOL, WKP-PRIO, WKP-RES, WKP-DEL and WKP-OBS; the PRD owns the promise.
 The sites it replaces are in the [census](worker-pool-census.md). Phase 1 (#7792) built the pool and its
-first kind; §14 lists where the build differs from this text. Every "today" names its site at HEAD on
-2026-12-06, before that phase.
+first kind. §14 to §16 record each phase and where the build differs from this text. Every "today" in §1 to
+§13 names its site at HEAD on 2026-12-06, before Phase 1.
 
 ## 1. Why a scheduler of our own
 
@@ -122,9 +122,9 @@ So the migration splits the loop in two, and this refines the PRD's Q6 wording (
 | The loop that takes a cell request and submits and joins its parses | A coordinator lane: one thread the pool owns, counted and reported like a worker, not counted in `W`. It calls `wait` (§7) on its children |
 
 The coordinator lane keeps what Q6 asked for (the pool schedules it and reports it) and the property
-the in-place scope has today. The owner confirmed the split on 2026-12-06 (PRD Q6). One point is still
-open (#7795): §7's `wait` raises a job to Visible, which here would run every cell parse as Visible, so
-the coordinator needs a wait that keeps the class.
+the in-place scope has today. The owner confirmed the split on 2026-12-06 (PRD Q6). As built, the
+coordinator does not use §7's `wait`, which would raise every cell parse to Visible: it waits on its jobs'
+channel, so their class stays Streaming (§16).
 
 ## 9. Reporting (WKP-OBS-001 to -003)
 
@@ -178,10 +178,10 @@ The budgets restate none of these numbers.
 
 | # | Point | Where it is settled |
 |---|---|---|
-| 1 | The coordinator's wait must not raise its parses to Visible (§8; the Q6 split is confirmed) | Phase 3 (#7795) |
+| 1 | The coordinator's wait must not raise its parses to Visible (§8; the Q6 split is confirmed) | Settled in Phase 3: it waits on a channel (§16) |
 | 2 | One-worker machines have no reserve (§2) | Phase 1 reports `W` and the rule; no gate depends on it |
 | 3 | Footprints, kind caps and class budgets are proposals | Phase 1, from the heap probe and the noise floor |
-| 4 | Whether `wait` running a job inline can hold a lock the job also wants | Phase 1 unit test: `wait` is called with no ECS lock held |
+| 4 | Whether `wait` running a job inline can hold a lock the job also wants | Settled in Phase 3: there is no pool-level `wait`, and the one blocking consumer that holds a world takes it mutably (§16) |
 
 ## 14. Phase 1 as built (`byroredux/src/worker_pool/`)
 
@@ -245,3 +245,73 @@ On a 2-frame run with all three captures requested, the build before wrote the m
 frame 2 and the screenshot near frame 4, with promotions still landing; Phase 2 wrote them after the
 last read, and the two material dumps are identical. The height maps had landed before frame 2, so
 that run exercises the texture wait only.
+
+## 16. Phase 3 as built (cell stream, tree growth and the CDB index, #7795)
+
+Rows 1, 4, 5, 5b and 6 run on the pool. The `byro-stream-parse` pool, `ParseInputBudget`, and the
+`spt-grow` and `sf-cdb-index` threads are gone; `byro-cell-stream` is a coordinator the pool owns, lists in
+`workers.status` and does not count in `W`.
+
+These four kinds use `PoolHandle::spawn`: the job delivers its own result and leaves the pool when it ends,
+so nothing is parked for `apply` and `workers.status` shows `applied=0` for them.
+
+| Kind | Class and cap | Footprint | Where its owner takes the result |
+|---|---|---|---|
+| `nif_parse` | Streaming, the class cap | The model's declared size | The coordinator receives each model on a channel, restores input order and sends the cell payload |
+| `texture_prefetch` | Background, the class cap | 2 bytes per declared byte, §15's texture rule | `PrefetchStore`, from the resolve |
+| `tree_growth` | Streaming, 2; Visible for an interior load | 4 MiB per variant, **an estimate** from the generator's limits (TREE PRD §8.1), not a measured peak | The coordinator waits; an interior load polls `GrowingTrees::defers` and takes it in `stage` |
+| `cdb_index` | Background, 1 | 256 MiB (#5291: about 247 MB peak) | The source's `OnceLock` slot, from a lookup |
+
+Where it differs from the text above:
+
+| Design text | As built |
+|---|---|
+| `JobId::wait()`, the `inline` counter (§7) | Not built. The blocking consumers already had the rule: a resolve withdraws a queued prefetch and a CDB lookup builds an unbuilt index, each on its own thread, and both wait for one that is running. An interior load raises its tree job to Visible and blocks on the channel. `GrowingTrees::stage` takes `&mut World`, so no ECS lock is held across that wait (§13 point 4) |
+| The coordinator "calls `wait`" (§8) | It waits on the parse jobs' channel, so they stay Streaming. A pool being dropped drops queued closures, which disconnects the channel and ends the wait |
+| `ParseInputBudget`: 64 MiB of input and a task count | The Streaming byte budget (512 MiB, shared with the other Streaming kinds) and the class cap |
+| Fewer than 8 models parsed serially on the stream thread | Removed: every model is a job |
+| `submit_keyed` for prefetch reads (§12) | Not keyed: `PrefetchStore` already dedupes and withdraws |
+
+Two consequences:
+
+- A resolve or lookup that arrives before its job starts still does that work on the calling thread, which
+  can be the main thread, as before this phase. WKP-G-004 holds for the jobs, not for these two on-demand
+  paths.
+- The CDB footprint fills the Background budget, so no prefetch read starts while an index builds. A
+  resolve then reads for itself.
+
+A capture gate now also waits while one of these kinds is queued or running.
+
+The engine's one submit site with no world in reach, the CDB prefetch, uses the pool registered at boot
+(`register_engine_pool`). A tool or test that boots no engine has none, and the first lookup builds.
+
+Measured on 2026-12-07 (32 hardware threads, 16 workers), from `workers.status`. Fallout: New Vegas
+`grid-cross` run of the census §8 conditions; `cdb_index` from a Starfield studio load:
+
+| Kind | Jobs | Largest wait | Longest run | Most bytes held |
+|---|---:|---:|---:|---:|
+| `nif_parse` | 299 | 1.8 ms | 13.6 ms | 8.1 MiB |
+| `texture_prefetch` | 81 | 0.2 ms | 3.9 ms | 6.7 MiB |
+| `tree_growth` | 46 | under 0.1 ms | 1.1 ms | 4 MiB |
+| `cdb_index` | 1 | under 0.1 ms | 1758 ms | 256 MiB |
+| `legacy_mask` | 115 | 31.8 ms | 69.7 ms | 30.7 MiB |
+| `texture_read` | 54 | 8.2 ms | 8.2 ms | 10.7 MiB |
+| `terrain_height` | 24 | 73.7 ms | 37.5 ms | 192 MiB |
+
+No job failed, was cancelled or was dropped.
+
+Scenario 8 on the exterior stream: the same New Vegas path, radius 3, 900 frames, three crossings, warm
+pipeline cache, 10 interleaved runs per build, none overlapped by another engine. Medians:
+
+| | Before (`71639fa78`) | Phase 3 |
+|---|---:|---:|
+| `frame_max_ms` (allowance +54.3) | 313.7 | 324.5 |
+| `frame_p50_ms` | 54.6 | 54.1 |
+| `frame_p95_ms` | 72.1 | 73.5 |
+| Full-detail crossing, average | 536.9 ms | 557.3 ms |
+| Longest worker queue | 22.0 ms | 16.5 ms |
+| Main-thread apply, largest | 27.0 ms | 30.3 ms |
+
+The worst frame's spread on this path is 50.6 ms for the unmodified build, near the 54.3 ms the allowance
+was taken from. The crossing time and the largest apply rose in 6 and 7 of 10 pairs; these runs do not
+resolve either. Payload and prefetch counts are the same in both builds.

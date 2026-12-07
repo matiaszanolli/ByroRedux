@@ -297,6 +297,12 @@ impl TextureProvider {
         self.mesh_archives.declared_size(normalised.as_ref())
     }
 
+    /// The size a texture's archive index declares for `path`.
+    pub(crate) fn texture_declared_size(&self, path: &str) -> Option<usize> {
+        let normalized = normalize_texture_path(path);
+        self.texture_archives.declared_size(normalized.as_ref())
+    }
+
     /// Whether a mesh exists, without paying for extraction + decompression.
     ///
     /// The baked-LOD band selector (`cell_loader::lod_bands`) probes one
