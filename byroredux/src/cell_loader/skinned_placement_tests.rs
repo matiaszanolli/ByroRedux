@@ -8,8 +8,10 @@ use byroredux_core::ecs::components::MotionType;
 use byroredux_core::ecs::{GlobalTransform, SkinnedMesh, Transform, World};
 use byroredux_core::math::{Mat4, Quat, Vec3};
 use byroredux_core::string::StringPool;
-use byroredux_nif::import::{ImportedBone, ImportedSkin};
+use byroredux_nif::import::{ImportedBone, ImportedMorphTarget, ImportedSkin};
 
+use super::super::spawn::mesh_instance::cell_geometry_shareable;
+use super::super::spawn::spawn_packed_collision_proxy;
 use super::*;
 
 /// `PropRoot -> Arm -> Bone`, and `Lamp` beside them that nothing needs.
@@ -170,6 +172,28 @@ fn an_undriven_or_physics_driven_model_is_left_to_the_rigid_spawn() {
         let (graph, skin) = node_tree_for(&scene, &meshes, &collisions, &[], false);
         assert!(graph.is_none() && skin.is_none(), "{} bodies", collisions.len());
     }
+    // What the spawn does with that answer, even for a mesh that has morph targets: no bone map, so
+    // no `SkinnedMesh` and with it no skin slot, no morph slot, and the rigid mesh's static BLAS.
+    let mut morphed = skinned_mesh(&["Bone"], None);
+    morphed.morph_targets = Some(vec![morph_target()]);
+    let mut world = World::new();
+    world.insert_resource(StringPool::new());
+    let root = world.spawn();
+    let graph = tree();
+    let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, Vec3::ZERO, Quat::IDENTITY, 1.0);
+    // A tree alone binds nothing: a graph-driven fallback has one too.
+    let fallback = CellSkin::Fallback(Fallback::UnresolvedBone("X".into()));
+    let nodes = (&graph, spawned);
+    for skin in [None, Some(&fallback)] {
+        assert!(!binds(skin), "uploads without bone weights");
+        let map = bone_map(Some(&nodes), skin, root);
+        assert!(map.is_none());
+        let mesh = world.spawn();
+        let extras = bind_mesh(&mut world, mesh, &morphed, map.as_ref(), true);
+        assert_eq!(extras, MeshExtras { morph_slot: false, static_blas: true });
+        assert!(world.get::<SkinnedMesh>(mesh).is_none());
+    }
+
     // The control: a sequence aimed at the bone puts the same model in scope.
     let channel = byroredux_nif::anim::TransformChannel {
         translation_keys: Vec::new(),
@@ -391,6 +415,117 @@ fn a_placement_player_moves_the_skinned_vertices_and_counts_what_it_cannot_find(
     let line = placement_line(&world, spawned.node_entity(2).expect("the bone")).expect("in a bound placement");
     assert!(line.contains("2 transform channels playing, unresolved 1: gone"), "{line}");
     assert!(placement_line(&world, mesh).is_none(), "an entity outside the placement");
+}
+
+fn morph_target() -> ImportedMorphTarget {
+    ImportedMorphTarget { original_index: 0, name: None, deltas: vec![[0.0, 1.0, 0.0]; 3] }
+}
+
+/// CSS-BIND-003 / -005: in a bound placement only a bound mesh with morph targets takes a morph slot,
+/// no bound mesh queues a static BLAS or shares geometry, and a rigid mesh beside them is unchanged.
+#[test]
+fn a_bound_mesh_takes_no_static_blas_and_a_morph_slot_only_for_its_own_targets() {
+    let skinned = skinned_mesh(&["Bone"], None);
+    let mut skinned_morphed = skinned.clone();
+    skinned_morphed.morph_targets = Some(vec![morph_target()]);
+    let mut no_targets = skinned.clone();
+    no_targets.morph_targets = Some(Vec::new());
+    let mut rigid = skinned.clone();
+    rigid.skin = None;
+    let mut rigid_morphed = rigid.clone();
+    rigid_morphed.morph_targets = Some(vec![morph_target()]);
+
+    let (graph, skin) = decide(std::slice::from_ref(&skinned), &[], Ok(Arc::new(tree())), false);
+    let graph = graph.expect("bound");
+    let mut world = World::new();
+    world.insert_resource(StringPool::new());
+    let root = world.spawn();
+    let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, Vec3::ZERO, Quat::IDENTITY, 1.0);
+    assert!(binds(Some(&skin)), "uploads with bone weights");
+    let map = bone_map(Some(&(&*graph, spawned)), Some(&skin), root).expect("a bound placement binds");
+
+    // (mesh, bound, morph slot, shares geometry)
+    for (mesh, bound, morph_slot, shareable) in [
+        (&skinned, true, false, false),
+        (&skinned_morphed, true, true, false),
+        (&no_targets, true, false, false),
+        (&rigid, false, false, true),
+        (&rigid_morphed, false, false, false),
+    ] {
+        for fresh_for_rt in [true, false] {
+            let entity = world.spawn();
+            let extras = bind_mesh(&mut world, entity, mesh, Some(&map), fresh_for_rt);
+            assert_eq!(extras, MeshExtras { morph_slot, static_blas: fresh_for_rt && !bound });
+            assert_eq!(world.get::<SkinnedMesh>(entity).is_some(), bound);
+        }
+        assert_eq!(cell_geometry_shareable(mesh), shareable);
+    }
+}
+
+/// CSS-REST-002: the proxy a bound placement gets is the one its rigid spawn gets.
+#[test]
+fn a_bound_placement_keeps_the_rigid_spawns_proxy_bounds() {
+    let mut mesh = skinned_mesh(&["Bone"], None);
+    mesh.translation = [3.0, -2.0, 1.0];
+    mesh.local_bound_center = [0.5, 1.0, 1.5];
+    mesh.local_bound_radius = 4.0;
+    let proxy = |skin: Option<CellSkin>| {
+        let mut cached = crate::cell_loader::precombined::geometry_only_cached(vec![mesh.clone()], vec![0]);
+        cached.cell_skin = skin;
+        let mut world = World::new();
+        let root = world.spawn();
+        let ghost = world.next_entity_id();
+        let placement = Transform::new(Vec3::new(10.0, 20.0, 30.0), Quat::from_rotation_y(0.5), 2.0);
+        let layer = byroredux_core::ecs::components::RenderLayer::Architecture;
+        assert!(spawn_packed_collision_proxy(&mut world, &cached, root, placement, None, layer));
+        let shape = format!("{:?}", *world.get::<CollisionShape>(ghost).expect("a proxy"));
+        let local = format!("{:?}", *world.get::<Transform>(ghost).expect("placed"));
+        (shape, local)
+    };
+    let bound = proxy(Some(CellSkin::Bound));
+    assert_eq!(bound, proxy(None));
+    assert!(bound.0.contains("Cuboid") && bound.0.contains("4.0"), "the bind sphere: {}", bound.0);
+}
+
+/// CSS-NODE-003: the cell's eviction takes every node entity of a bound placement, and the mesh that
+/// holds its skin and morph slots.
+#[test]
+fn a_cell_unload_evicts_every_node_of_a_bound_placement() {
+    let meshes = [skinned_mesh(&["Bone"], Some("PropRoot"))];
+    let (graph, skin) = decide(&meshes, &[], Ok(Arc::new(tree())), false);
+    let graph = graph.expect("bound");
+    let mut world = World::new();
+    byroredux_scripting::register(&mut world);
+    world.insert_resource(StringPool::new());
+    world.insert_resource(crate::components::CellRootIndex::new());
+    let cell_root = world.spawn();
+    let first = world.next_entity_id();
+    let root = world.spawn();
+    let spawned = graph_nodes::spawn_nodes(&mut world, &graph, root, Vec3::ZERO, Quat::IDENTITY, 1.0);
+    let nodes: Vec<_> = (0..4).filter_map(|index| spawned.node_entity(index)).collect();
+    assert_eq!(nodes.len(), 2, "Arm and Bone");
+    let map = bone_map(Some(&(&*graph, spawned)), Some(&skin), root).expect("bound");
+    let mesh = world.spawn();
+    bind_mesh(&mut world, mesh, &meshes[0], Some(&map), true);
+    let last = world.next_entity_id();
+    crate::cell_loader::load::stamp_cell_root(&mut world, cell_root, first, last);
+
+    let none = std::collections::HashSet::new();
+    let victims = crate::cell_loader::unload::prepare_cell_eviction(
+        &mut world,
+        cell_root,
+        &none,
+        &none,
+        &mut Default::default(),
+    );
+    for entity in nodes.iter().copied().chain([root, mesh]) {
+        assert!(victims.contains(&entity), "entity {entity} outlives its cell");
+    }
+    let (mut pending, mut failed) = (Vec::new(), Default::default());
+    crate::cell_loader::unload::queue_skin_unload_victims(&victims, |e| e == mesh, &mut pending, &mut failed);
+    assert_eq!(pending, vec![mesh], "the bound mesh's slot is queued for release");
+    world.despawn_batch(victims);
+    assert!(nodes.iter().all(|&node| world.get::<GlobalTransform>(node).is_none()));
 }
 
 #[test]
