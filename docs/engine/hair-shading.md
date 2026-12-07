@@ -212,7 +212,6 @@ and A14 decides whether more is dropped. The two paths must agree within **5 %**
 
 - The shadow ray's start offset can be four times HAIR-SHD-010's 0.03 unit gap at the far side of a cell
   ("Card-to-head gap" below); whether rays leaving skin need a smaller one is Phase 2's to decide.
-- The A14 crowd scene.
 
 ## Signal census (2026-12-05)
 
@@ -827,7 +826,24 @@ cell: the table's last column. The spread of three runs reaches 1.0 ms in two ce
 back), so a difference under about a millisecond cannot be told from noise, and a smaller budget could not
 be checked; this is why the floor is 1.0 ms and not lower. Both numbers are engine choices.
 
-Crowd cost (A14) needs a many-actor scene; it is named by Phase 0 and is not measured here.
+### A14: crowd cost, before any hair code
+
+Two interiors with many actors, picked by the count of spawned actors that have hair
+(`probe_cells <ESM> --actors` ranks the cells) and checked on screen for hair from near to far.
+
+| Game | Cell | Actors / with hair | Upscaler | `gpu_main_render` | Run spread |
+|---|---|---|---|---|---|
+| New Vegas | `TOPSCasino` | 24 / 20 | TAA | 12.68 | 0.85 |
+| New Vegas | `TOPSCasino` | 24 / 20 | FSR | 8.30 | 2.27 |
+| Skyrim SE | `Sovngarde01` | 25 / 25 | TAA | 12.81 | 0.36 |
+| Skyrim SE | `Sovngarde01` | 25 / 25 | FSR | 9.00 | 0.65 |
+
+Values are the mean of three runs in milliseconds per frame, A8's method and pinned tier, build `ddd22ac9d`; the
+camera poses are `POSES[...]["crowd"]` in the script and the data is `cost-<game>-crowd.json`. The world is frozen:
+with it live, three runs of one cell spread by up to 8.5 ms. Freezing leaves out the skinned BLAS refit (about 2 ms
+in New Vegas and 0.25 ms in Skyrim SE), which the hair phases are not expected to change. The New Vegas FSR cell
+still spreads by more than 2 ms, so a smaller difference cannot be read there from three runs. The per-path draw
+counts A14 also asks for need the hair paths.
 
 ### Reproduce
 
@@ -837,6 +853,7 @@ env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-base
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py temporal <game>
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py pan <game>
 env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py cost <game> [--control <old binary>]
+env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a python3 scripts/hair-baseline.py cost <game> --views crowd --upscalers taa fsr
 python3 scripts/hair-baseline.py report <game>      # the tolerance and pan tables above
 ```
 
