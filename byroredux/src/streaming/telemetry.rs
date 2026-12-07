@@ -165,7 +165,7 @@ pub struct StreamingTelemetry {
     /// Of `apply_texture_extracts`, how many a background prefetch had
     /// already read, so the slice paid at most a wait for a running read.
     pub apply_texture_prefetched: u64,
-    /// Texture reads queued on the stream pool ahead of their resolve.
+    /// Texture reads queued on the worker pool ahead of their resolve.
     pub texture_prefetch_queued: u64,
     /// Latest staging-store snapshot (peak staged bytes, cap drops).
     pub texture_prefetch: PrefetchStats,

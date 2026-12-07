@@ -5,8 +5,8 @@
 //! apply time on FO4. Once a streamed NIF's import is finished (external
 //! materials merged), its slot paths are final, several budgeted apply slices
 //! before the spawn that resolves them. [`prefetch_textures`] queues those
-//! paths on the stream pool; the resolve then takes the staged bytes instead
-//! of reading the archive.
+//! paths on the worker pool as `texture_prefetch` jobs; the resolve then takes
+//! the staged bytes instead of reading the archive.
 //!
 //! The store is a cache of `TextureProvider::extract(key)` results, keyed by
 //! the same canonical key the resolve extracts with, so it cannot change what
@@ -16,6 +16,8 @@
 //! withdrawn and read inline, and only a read already running is waited for.
 
 use super::TextureProvider;
+use crate::texture_streamer::READ_BYTES_PER_CHAIN_BYTE;
+use crate::worker_pool::{JobSpec, PoolHandle, TEXTURE_PREFETCH};
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -200,13 +202,14 @@ fn fold_key(key: &str) -> String {
     key.to_ascii_lowercase().replace('/', "\\")
 }
 
-/// Queue each canonical texture key for a background read on `pool`.
-/// Returns how many were newly queued. With `floors` (M39 streaming on), a
+/// Queue each canonical texture key for a background read on `pool`: a job
+/// that delivers into the store, which also dedupes the keys and withdraws a
+/// read still queued. Returns how many were newly queued. With `floors` (M39 streaming on), a
 /// read is the floor the archive allows, the same bytes the resolve would
 /// read itself (TXS-SRC-005).
 pub(crate) fn prefetch_textures(
     provider: &Arc<TextureProvider>,
-    pool: &rayon::ThreadPool,
+    pool: &PoolHandle,
     keys: impl IntoIterator<Item = String>,
     floors: bool,
 ) -> usize {
@@ -218,9 +221,12 @@ pub(crate) fn prefetch_textures(
         let Some(epoch) = provider.prefetch.reserve(&key) else {
             continue;
         };
-        queued += 1;
+        let size = provider.texture_declared_size(&key).unwrap_or(0) as u64;
+        let spec = JobSpec::new(READ_BYTES_PER_CHAIN_BYTE.saturating_mul(size));
         let provider = Arc::clone(provider);
-        pool.spawn(move || {
+        // A refused job (the pool is shutting down) leaves the slot queued,
+        // which a resolve withdraws and reads itself.
+        let submitted = pool.spawn(TEXTURE_PREFETCH, spec, move |_| {
             if !provider.prefetch.start(&key, epoch) {
                 return;
             }
@@ -234,6 +240,7 @@ pub(crate) fn prefetch_textures(
                 .flatten();
             provider.prefetch.finish(&key, epoch, bytes);
         });
+        queued += usize::from(submitted.is_ok());
     }
     queued
 }

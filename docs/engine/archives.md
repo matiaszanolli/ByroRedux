@@ -523,23 +523,22 @@ parse rate numbers.
 ## Exterior streaming overlap
 
 The cell-stream coordinator collects a cell's unique uncached NIFs (and, on
-FO4, its precombine `_oc.nif`s — see below) and hands each to a dedicated
-Rayon pool task that extracts and then parses/imports it. Archive selection,
+FO4, its precombine `_oc.nif`s — see below) and submits each as a `nif_parse`
+job on the [worker pool](worker-pool.md), which extracts and then parses/imports
+it. Archive selection,
 canonical-key deduplication, missing-file results and per-NIF panic recovery
 use the same paths as synchronous extraction. The archive readers take no lock
-(positional reads), so tasks inflate in parallel, and on Unix read in parallel
+(positional reads), so jobs inflate in parallel, and on Unix read in parallel
 too; on Windows the synchronous file handle serialises the read syscalls
-themselves (#4999, `crates/bsa/src/read_at.rs`). The scope joins
-before publishing the cell payload; world mutation stays on the main thread.
-Cells with fewer than eight fresh NIFs remain serial.
+themselves (#4999, `crates/bsa/src/read_at.rs`). The coordinator waits for the
+jobs before publishing the cell payload; world mutation stays on the main
+thread.
 
-Queued/running parse tasks hold at most **64 MiB of decoded NIF buffer capacity**
-and at most **twice the private pool's worker count, capped at 32 tasks**. An
-input larger than 64 MiB is admitted alone. The coordinator admits each task
-against the size the archive index declares for it
+Each job declares the size the archive index gives its input
 (`TextureProvider::mesh_declared_size`, backed by `BsaArchive::declared_size` /
-`Ba2Archive::declared_size`) before the task extracts, so nothing is allocated
-ahead of admission. The declared size equals the extracted length for all
+`Ba2Archive::declared_size`), and the pool starts it only while the Streaming
+class's byte budget holds it, before the job extracts, so nothing is allocated
+ahead of admission. A queued job holds no input. The declared size equals the extracted length for all
 105 189 files in the FO4 Meshes/Textures1, Oblivion, FNV and Skyrim SE mesh
 archives (`declared_size_matches_extract_*`). This is an input budget, not a
 process memory cap: archive packed buffers/decompression scratch, parser
@@ -547,11 +546,10 @@ allocations, Starfield external mesh resolution and accumulated parsed cell
 results are outside it.
 
 With `RUST_LOG=byroredux::streaming=debug`, each nonempty cell reports pipeline
-wall time, summed task extraction time (read + inflate), summed parse-task
-elapsed time, permit wait time, peak task input bytes/tasks and the largest
-input. Task times overlap and parse time may include external-mesh archive
-waits; neither sum is a wall-time phase breakdown. Permit wait includes mutex
-acquisition. These changes target exterior cell readiness and streaming stalls;
+wall time, summed job extraction time (read + inflate), summed parse
+elapsed time and the largest input; `workers.status` has the waits and the bytes
+held. Job times overlap and parse time may include external-mesh archive
+waits; neither sum is a wall-time phase breakdown. These changes target exterior cell readiness and streaming stalls;
 they do not establish an improvement to MedTek's stationary GPU rendering time.
 GPU upload waits remain separate work.
 
@@ -610,7 +608,7 @@ After each `FinishImports` step merges a streamed NIF's external materials,
 the apply driver collects that model's texture slot paths
 (`CachedNifImport::texture_prefetch_paths`), drops any already resident in
 the registry (`TextureRegistry::has_any_view_of_path`), and queues the rest on
-the stream pool (`asset_provider::prefetch_textures`). The resolve miss path
+the worker pool (`asset_provider::prefetch_textures`). The resolve miss path
 takes the staged bytes instead of reading the archive
 (`asset_provider/texture_prefetch.rs`):
 

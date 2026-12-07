@@ -1,7 +1,6 @@
 # Classify the runnable (state R) threads in a worker-pool-sample.sh capture: main, the rayon global pool
 # (threads that keep the binary name) and the named background pools. Usage: python3 -I worker-pool-threads.py <threads_TAG.raw>...
 import re, sys, collections
-BIN='byroredux-phase'
 for path in sys.argv[1:]:
     pid=int(open(path.replace('threads_','pid_').replace('.raw','.txt')).read().split('=')[1])
     samples=[]; cur=None; t0=None; ts=[]
@@ -10,9 +9,11 @@ for path in sys.argv[1:]:
             cur=[]; samples.append(cur); ts.append(float(line.split()[1])); continue
         m=re.match(r'^(\d+) \((.*)\) (\w) ', line)
         if m and cur is not None: cur.append((int(m.group(1)), m.group(2), m.group(3)))
+    # A thread nobody named keeps the process's own name (the binary's, cut to 15 characters).
+    binary=next(c for x in samples for t,c,s in x if t==pid)
     def klass(tid,c):
         if tid==pid: return 'main'
-        if c==BIN: return 'unnamed(rayon-global)'
+        if c==binary: return 'unnamed(rayon-global)'
         return re.sub(r'[-_ ]?\d+$','',c)
     bg=lambda k: k not in ('main','unnamed(rayon-global)')
     rows=[]

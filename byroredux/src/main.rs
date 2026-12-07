@@ -941,6 +941,8 @@ fn install_universal_settings(
     interaction::register_input_settings(&mut settings)
         .expect("input settings must be valid and unique");
     bow::register_settings(&mut settings).expect("bow settings must be valid and unique");
+    worker_pool::settings::register_settings(&mut settings)
+        .expect("worker pool settings must be valid and unique");
     // Q4 / MUS-MIX-001 — the music level defaults to the game's own; seeded before the stored
     // values load, so a level the user chose still wins.
     if let Err(error) = settings.set_default(
@@ -990,6 +992,9 @@ fn install_universal_settings(
     world.insert_resource(settings);
     world.insert_resource(settings_persistence);
     interaction::sync_registered_settings(world);
+    // WKP-RES-005 — the pool takes the stored limits here, before anything is submitted to it.
+    worker_pool::settings::apply_settings(world);
+    worker_pool::register_engine_pool(world);
 }
 
 /// #4975 — the one writer of the upscaler setting once the renderer exists.

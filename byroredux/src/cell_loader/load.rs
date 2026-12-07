@@ -702,7 +702,7 @@ impl InteriorCellApplyJob {
         mat_provider: Option<&mut MaterialProvider>,
         budget: &mut FrameTimeBudget,
     ) -> InteriorCellApplyProgress {
-        if self.growing_trees.as_ref().is_some_and(|trees| trees.defers(budget)) {
+        if self.growing_trees.as_mut().is_some_and(|trees| trees.defers(budget)) {
             return InteriorCellApplyProgress::Pending(self);
         }
         if let Some(trees) = self.growing_trees.take() {

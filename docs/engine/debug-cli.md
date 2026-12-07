@@ -556,7 +556,7 @@ env.health                  → validate live lighting/sky environment state
 sky.dump                    → print the per-frame SkyParams the renderer receives (colours, sun, cloud layers)
 world.owners                → report owner-tagged world resources
 mem                         → the `mem:` line: RSS, peak, swap, VRAM, allocator-held bytes and each memory owner (MRS-TEL-006)
-workers.status              → the worker pool: worker count and rule, per class and per kind queued/running/finished/applied/cancelled/failed/dropped, waits, longest run (WKP-OBS-001)
+workers.status              → the worker pool: worker count and rule, per class and per kind queued/running/finished/applied/cancelled/failed/dropped, waits, run p50 and longest run, per class its cap and threads busy (WKP-OBS-001)
 
 # Game clock / day-night cycle
 time.show                   → day, clock, climate phase, rate, and live sun

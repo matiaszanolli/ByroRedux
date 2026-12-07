@@ -1,4 +1,4 @@
-//! The acceptance scenarios of the worker-pool PRD (§7.2) that are unit tests: 1 to 5 and 9 to 12.
+//! The acceptance scenarios of the worker-pool PRD (§7.2) that are unit tests: 1 to 6 and 9 to 12.
 //! Scenario 13 is `save_io/registry_completeness_tests.rs`; 7 is a capture run.
 
 use super::*;
@@ -25,6 +25,7 @@ fn pool(workers: usize, kinds: &[KindSpec]) -> WorkerPool {
         workers,
         class_caps: [usize::MAX; 3],
         class_budgets: [u64::MAX; 3],
+        wait_warn: Duration::from_secs(1),
         kinds: kinds.to_vec(),
     })
 }
@@ -107,6 +108,7 @@ fn scenario_3_a_class_byte_budget_holds_back_the_job_that_would_pass_it() {
         workers: 4,
         class_caps: [usize::MAX; 3],
         class_budgets: [budget; 3],
+        wait_warn: Duration::from_secs(1),
         kinds: vec![kind("bg", Class::Background, 8)],
     });
     let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
@@ -128,6 +130,7 @@ fn a_job_larger_than_its_class_budget_runs_alone() {
         workers: 2,
         class_caps: [usize::MAX; 3],
         class_budgets: [100; 3],
+        wait_warn: Duration::from_secs(1),
         kinds: vec![kind("bg", Class::Background, 8)],
     });
     let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
@@ -307,7 +310,7 @@ fn scenario_12_the_report_lists_classes_kinds_and_the_bench_tokens() {
     for row in rows {
         for field in [
             "queued=", "running=", "finished=", "applied=", "cancelled=", "failed=", "dropped=", "wait_p50=",
-            "wait_max=", "run_max=", "running_age=", "held=", "held_max=",
+            "wait_max=", "run_p50=", "run_max=", "running_age=", "held=", "held_max=",
         ] {
             assert!(row.contains(field), "`{field}` missing from: {row}");
         }
@@ -315,9 +318,37 @@ fn scenario_12_the_report_lists_classes_kinds_and_the_bench_tokens() {
     for report in [&pool.kind_reports()[0], &pool.class_reports()[Class::Background as usize]] {
         assert_eq!((report.finished, report.held, report.held_max), (1, 0, 10), "{}", report.name);
         assert!(report.run_max >= Duration::from_millis(5), "{}", report.name);
+        assert_eq!(report.run_p50, report.run_max, "one run is its own median: {}", report.name);
     }
     let tokens = pool.bench_tokens();
     assert!(tokens.starts_with("workers=2 wait_max_ms="), "{tokens}");
+}
+
+/// PRD §8 "threads busy": the share of the workers each class held, over the frames sampled.
+#[test]
+fn threads_busy_averages_the_frames_sampled() {
+    let pool = pool(2, &[kind("bg", Class::Background, 2)]);
+    let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
+    pool.sample_busy();
+    pool.submit("bg", JobSpec::new(0), gated(&order, "only", &hold)).unwrap();
+    until("it to start", || order.lock().unwrap().len() == 1);
+    pool.sample_busy();
+    open(&hold);
+    // One of two workers, in one of two frames.
+    let row = pool.status_lines().into_iter().find(|l| l.starts_with("class background")).unwrap();
+    assert!(row.contains("busy_mean=25.00% busy_max=1/2"), "{row}");
+    assert!(pool.status_lines()[0].contains("frames_sampled=2"));
+}
+
+/// WKP-OBS-003: the bound is the configuration's, not a constant.
+#[test]
+fn the_long_wait_warning_follows_the_configured_bound() {
+    for (bound, warns) in [(Duration::ZERO, true), (Duration::from_secs(3600), false)] {
+        let pool = WorkerPool::new(PoolConfig { wait_warn: bound, kinds: vec![kind("bg", Class::Background, 1)], ..PoolConfig::engine() });
+        pool.submit("bg", JobSpec::new(0), |_: &JobCtx| ()).unwrap();
+        until("it to finish", || pool.kind_reports()[0].finished == 1);
+        assert_eq!(pool.shared.lock().kinds[0].warned, warns, "{bound:?}");
+    }
 }
 
 #[test]
@@ -335,4 +366,107 @@ fn a_promoted_job_is_counted_under_the_class_it_ran_in() {
     assert_eq!((visible.finished, visible.held_max, visible.parked), (1, 7, 1));
     assert_eq!((background.finished, background.held_max, background.parked), (1, 0, 1));
     assert_eq!(pool.kind_reports()[0].held_max, 7);
+}
+
+#[test]
+fn a_spawned_job_delivers_for_itself_and_leaves_the_pool() {
+    let pool = pool(2, &[kind("bg", Class::Background, 2)]);
+    let (tx, rx) = mpsc::channel();
+    pool.spawn("bg", JobSpec::new(9), move |_| tx.send(5u32).unwrap()).unwrap();
+    assert_eq!(rx.recv_timeout(SPIN), Ok(5));
+    until("the job to leave", || pool.pending_any() == 0);
+    assert_eq!(pool.apply("bg", |_: Finished<()>| panic!("a spawned job has no apply site")), 0);
+    let k = &pool.kind_reports()[0];
+    assert_eq!((k.finished, k.applied, k.parked, k.held, k.held_max), (1, 0, 0, 0, 9));
+}
+
+#[test]
+fn a_panicking_spawned_job_disconnects_its_channel_and_the_pool_goes_on() {
+    let pool = pool(1, &[kind("bg", Class::Background, 1)]);
+    let (tx, rx) = mpsc::channel::<u32>();
+    pool.spawn("bg", JobSpec::new(0), move |_| {
+        let _held = tx;
+        panic!("a job's panic is the job's")
+    })
+    .unwrap();
+    assert_eq!(rx.recv_timeout(SPIN), Err(mpsc::RecvTimeoutError::Disconnected));
+    until("the job to leave", || pool.pending_any() == 0);
+    assert_eq!(pool.kind_reports()[0].failed, 1);
+}
+
+/// A coordinator waiting for jobs the pool will never run must wake: dropping
+/// the pool drops their closures, and nothing is accepted afterwards.
+#[test]
+fn dropping_the_pool_drops_queued_jobs_and_refuses_new_ones() {
+    let pool = pool(1, &[kind("bg", Class::Background, 1)]);
+    let handle = (*pool).clone();
+    let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
+    pool.submit("bg", JobSpec::new(0), gated(&order, "running", &hold)).unwrap();
+    until("the running job", || order.lock().unwrap().len() == 1);
+    let (tx, rx) = mpsc::channel::<u32>();
+    pool.spawn("bg", JobSpec::new(0), move |_| tx.send(1).unwrap()).unwrap();
+
+    let dropping = std::thread::spawn(move || drop(pool));
+    assert_eq!(rx.recv_timeout(SPIN), Err(mpsc::RecvTimeoutError::Disconnected), "the queued job is dropped unrun");
+    open(&hold);
+    dropping.join().unwrap();
+    assert_eq!(handle.spawn("bg", JobSpec::new(0), |_| {}).unwrap_err(), SubmitError::ShutDown);
+    assert_eq!(handle.kind_reports()[0].cancelled, 1);
+}
+
+#[test]
+fn a_coordinator_is_reported_while_it_runs_and_not_counted_as_a_worker() {
+    let pool = pool(2, &[kind("bg", Class::Background, 2)]);
+    let (release, held) = mpsc::channel::<()>();
+    let thread = pool
+        .spawn_coordinator("byro-test-coordinator", move |jobs| {
+            let (tx, rx) = mpsc::channel();
+            jobs.spawn("bg", JobSpec::new(0), move |_| tx.send(()).unwrap()).unwrap();
+            rx.recv_timeout(SPIN).unwrap();
+            let _ = held.recv();
+        })
+        .unwrap();
+    let listed = |pool: &WorkerPool| pool.status_lines().iter().any(|l| l.starts_with("coordinator byro-test-coordinator"));
+    until("the coordinator to be listed", || listed(&pool));
+    assert_eq!(pool.workers(), 2);
+    release.send(()).unwrap();
+    thread.join().unwrap();
+    assert!(!listed(&pool), "a thread that ended is not listed");
+}
+
+/// Scenario 6 (WKP-G-001): no production source outside this module builds a
+/// thread pool or a background thread, but the listed exceptions.
+#[test]
+fn scenario_6_nothing_else_builds_a_pool_or_a_background_thread() {
+    use byroredux_core::source_scan::{function_text, rust_files, strip_comments, strip_test_modules};
+    // WKP-NG-003: they own a device or a socket and block on it.
+    const EXCEPTIONS: [&str; 2] = ["crates/video/src/lib.rs", "crates/debug-server/src/listener.rs"];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = Vec::new();
+    rust_files(&root.join("byroredux/src"), &mut files);
+    for krate in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
+        rust_files(&krate.path().join("src"), &mut files);
+    }
+    assert!(files.len() > 500, "the walk found the workspace's sources, not {}", files.len());
+    let mut found = Vec::new();
+    for file in files {
+        let name = file.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        let is_test = name.contains("/tests/") || name.ends_with("_tests.rs") || name.ends_with("/tests.rs");
+        if is_test || name.starts_with("byroredux/src/worker_pool/") {
+            continue;
+        }
+        let mut code = strip_test_modules(&std::fs::read_to_string(&file).unwrap());
+        // A `#[cfg(test)]` function outside any test module, which the stripper keeps.
+        if name == "crates/core/src/ecs/lock_tracker.rs" {
+            code = code.replace(function_text(&code, "fn poison_for_tests"), "");
+        }
+        let code = strip_comments(&code);
+        if ["ThreadPoolBuilder", "thread::Builder", "thread::spawn"].iter().any(|site| code.contains(site)) {
+            found.push(name);
+        }
+    }
+    found.sort();
+    let mut expected = EXCEPTIONS.map(String::from).to_vec();
+    expected.sort();
+    assert_eq!(found, expected, "a new thread belongs on the worker pool, or in the exceptions with its reason");
 }

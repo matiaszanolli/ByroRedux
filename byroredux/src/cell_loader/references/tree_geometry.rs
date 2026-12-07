@@ -9,8 +9,7 @@
 //! (TREE-GEN-010).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::sync::{mpsc, Arc};
 
 use byroredux_core::ecs::{Resource, World};
 use byroredux_core::string::StringPool;
@@ -22,6 +21,7 @@ use byroredux_spt::GrownVariant;
 use super::import::spt_cached_import;
 use crate::cell_loader::nif_import_registry::{CachedNifImport, NifImportRegistry};
 use crate::cell_loader::FrameTimeBudget;
+use crate::worker_pool::{Class, JobId, JobSpec, PoolHandle, WorkerPool, TREE_GROWTH};
 
 pub(crate) use byroredux_debug_ui::TREE_GEOMETRY_PREVIEW_SETTING_ID;
 
@@ -208,30 +208,63 @@ fn grow_jobs_with(
         .collect()
 }
 
-/// Grow every variant a streamed cell asks for, on the streaming worker
-/// (TREE-GEN-014).
+/// What one variant holds while it grows, as the job declares it. An estimate
+/// from the generator's limits (TREE PRD §8.1: 16,000 vertices and 20,000
+/// triangles), not a measured peak.
+const VARIANT_BYTES: u64 = 4 << 20;
+
+/// Grow `jobs` as one `tree_growth` job; the receiver gets the staged variants
+/// when it ends, and disconnects if the job is dropped unrun.
+fn grow_on_pool(
+    pool: &PoolHandle,
+    jobs: Vec<VariantJob>,
+) -> Option<(JobId, mpsc::Receiver<Vec<StagedVariant>>)> {
+    let (tx, rx) = mpsc::channel();
+    let spec = JobSpec::new(VARIANT_BYTES * jobs.len() as u64);
+    pool.spawn(TREE_GROWTH, spec, move |_| {
+        let _ = tx.send(grow_jobs(jobs));
+    })
+    .map_err(|error| log::warn!("SPT: growth job refused, growing inline: {error:?}"))
+    .ok()
+    .map(|id| (id, rx))
+}
+
+/// Grow every variant a streamed cell asks for, for the cell-stream
+/// coordinator (TREE-GEN-014): it reads the definitions here and waits for the
+/// pool to grow them. Variants it gets none of are grown by their placements.
 pub(crate) fn grow_cell_variants(
     preview: &TreePreview,
     index: &byroredux_plugin::esm::records::EsmIndex,
     references: &[byroredux_plugin::esm::cell::PlacedRef],
     archives: &dyn TreeArchives,
     cached_keys: &HashSet<String>,
+    pool: &PoolHandle,
 ) -> Vec<StagedVariant> {
-    grow_jobs(variant_jobs(preview, index, references, archives, &|key| {
+    let jobs = variant_jobs(preview, index, references, archives, &|key| {
         cached_keys.contains(key)
-    }))
+    });
+    if jobs.is_empty() {
+        return Vec::new();
+    }
+    grow_on_pool(pool, jobs)
+        .and_then(|(_, grown)| grown.recv().ok())
+        .unwrap_or_default()
 }
 
-/// An interior load's variants, growing on a thread of their own
-/// (TREE-GEN-014). The load's atomic prefix runs meanwhile; its reference pass
-/// starts once they are staged.
-pub(crate) struct GrowingTrees(JoinHandle<Vec<StagedVariant>>);
+/// An interior load's variants, growing on the pool (TREE-GEN-014). The load's
+/// atomic prefix runs meanwhile; its reference pass starts once they are
+/// staged.
+pub(crate) struct GrowingTrees {
+    done: mpsc::Receiver<Vec<StagedVariant>>,
+    /// Received by [`Self::defers`] ahead of [`Self::stage`].
+    ready: Option<Vec<StagedVariant>>,
+}
 
 impl GrowingTrees {
     /// Read the definitions `references` need here, where the archives are,
-    /// and grow them on a new thread. `None` when there is nothing to grow:
-    /// the preview is off, or every variant is cached. A thread that cannot
-    /// start also gives `None`, and the placements grow inline.
+    /// and grow them on the pool. `None` when there is nothing to grow (the
+    /// preview is off, or every variant is cached), and when there is no pool
+    /// to grow on: the placements then grow inline.
     pub(crate) fn start(
         world: &World,
         index: &byroredux_plugin::esm::records::EsmIndex,
@@ -248,30 +281,40 @@ impl GrowingTrees {
         if jobs.is_empty() {
             return None;
         }
-        std::thread::Builder::new()
-            .name("spt-grow".into())
-            .spawn(move || grow_jobs(jobs))
-            .map_err(|error| log::warn!("SPT: no growth thread, growing inline: {error}"))
-            .ok()
-            .map(Self)
+        let pool = world.try_resource::<WorkerPool>()?;
+        let (id, done) = grow_on_pool(&pool, jobs)?;
+        // The load is waiting for these.
+        pool.promote(id, Class::Visible);
+        Some(Self { done, ready: None })
     }
 
     /// Whether the reference pass should wait for a later frame. A load with
     /// no frame budget never defers: [`Self::stage`] waits instead.
-    pub(crate) fn defers(&self, budget: &FrameTimeBudget) -> bool {
-        budget.is_limited() && !self.0.is_finished()
+    pub(crate) fn defers(&mut self, budget: &FrameTimeBudget) -> bool {
+        if !budget.is_limited() || self.ready.is_some() {
+            return false;
+        }
+        match self.done.try_recv() {
+            Ok(staged) => {
+                self.ready = Some(staged);
+                false
+            }
+            Err(mpsc::TryRecvError::Empty) => true,
+            Err(mpsc::TryRecvError::Disconnected) => false,
+        }
     }
 
     /// Stage the variants for the reference pass, waiting for them if need be.
+    /// It takes the world mutably, so no ECS lock is held across the wait.
     pub(crate) fn stage(self, world: &mut World) {
-        match self.0.join() {
-            Ok(staged) => {
+        match self.ready.or_else(|| self.done.recv().ok()) {
+            Some(staged) => {
                 log::info!("SPT: {} variant(s) grown off the main thread", staged.len());
                 world.insert_resource(GrownTreeVariants::new(staged));
             }
             // Each variant has its own guard in `grow_jobs`, so this is a
-            // panic outside the generator.
-            Err(_) => log::warn!("SPT: the growth thread panicked, growing inline"),
+            // panic outside the generator, or a pool shutting down.
+            None => log::warn!("SPT: the growth job did not finish, growing inline"),
         }
     }
 }
@@ -734,8 +777,9 @@ mod tests {
         let index = cell_index("trees\\synth.spt");
         let refs = placements();
         let archives = OneTree(byroredux_spt::synthetic_definition());
+        let pool = WorkerPool::default();
 
-        let staged = grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new());
+        let staged = grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &pool);
         let expected: HashSet<String> = refs
             .iter()
             .map(|r| {
@@ -750,7 +794,7 @@ mod tests {
         assert!(staged.iter().all(|(_, grown)| grown.is_ok()));
 
         let cached: HashSet<String> = expected.iter().take(1).cloned().collect();
-        let again = grow_cell_variants(&preview(&world), &index, &refs, &archives, &cached);
+        let again = grow_cell_variants(&preview(&world), &index, &refs, &archives, &cached, &pool);
         assert_eq!(again.len(), expected.len() - 1);
     }
 
@@ -759,24 +803,28 @@ mod tests {
         let world = world(true);
         let index = cell_index("trees\\bush.nif");
         let archives = OneTree(byroredux_spt::synthetic_definition());
+        let pool = WorkerPool::default();
         assert!(
-            grow_cell_variants(&preview(&world), &index, &placements(), &archives, &HashSet::new())
+            grow_cell_variants(&preview(&world), &index, &placements(), &archives, &HashSet::new(), &pool)
                 .is_empty()
         );
+        assert_eq!(pool.kind_reports().iter().map(|k| k.submitted).sum::<u64>(), 0, "nothing to grow, no job");
     }
 
-    /// An interior load's thread stages the keys the streaming worker would,
-    /// and there is no thread with nothing to grow: every variant cached, or
+    /// An interior load's job stages the keys the streaming coordinator would,
+    /// and there is no job with nothing to grow: every variant cached, or
     /// the preview off (TREE-GEN-014, -027).
     #[test]
-    fn an_interior_loads_thread_stages_what_the_worker_would() {
+    fn an_interior_loads_job_stages_what_the_worker_would() {
         let mut world = world(true);
         world.insert_resource(NifImportRegistry::new());
+        world.insert_resource(WorkerPool::default());
         let index = cell_index("trees\\synth.spt");
         let refs = placements();
         let archives = OneTree(byroredux_spt::synthetic_definition());
+        let pool = WorkerPool::default();
         let keys: Vec<String> =
-            grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new())
+            grow_cell_variants(&preview(&world), &index, &refs, &archives, &HashSet::new(), &pool)
                 .into_iter()
                 .map(|(key, _)| key)
                 .collect();
@@ -797,23 +845,23 @@ mod tests {
         assert!(GrowingTrees::start(&off, &index, &refs, &archives).is_none(), "preview off");
     }
 
-    /// A load with a frame budget leaves an unfinished thread for a later
-    /// frame; a load without one must finish in the call, so it never defers.
+    /// A load with a frame budget leaves an unfinished job for a later frame;
+    /// a load without one must finish in the call, so it never defers. A job
+    /// dropped unrun does not defer either: the placements grow inline.
     #[test]
-    fn only_a_budgeted_load_defers_for_an_unfinished_thread() {
-        let (release, held) = std::sync::mpsc::channel::<()>();
-        let trees = GrowingTrees(std::thread::spawn(move || {
-            let _ = held.recv();
-            Vec::new()
-        }));
+    fn only_a_budgeted_load_defers_for_an_unfinished_job() {
+        let (tx, done) = mpsc::channel();
+        let mut trees = GrowingTrees { done, ready: None };
         let budgeted = FrameTimeBudget::until(std::time::Instant::now());
         assert!(trees.defers(&budgeted));
         assert!(!trees.defers(&FrameTimeBudget::unlimited()));
-        release.send(()).unwrap();
-        while !trees.0.is_finished() {
-            std::thread::yield_now();
-        }
+        tx.send(Vec::new()).unwrap();
         assert!(!trees.defers(&budgeted), "finished: the reference pass starts");
+        assert!(trees.ready.is_some(), "and the result is kept for `stage`");
+
+        let (tx, done) = mpsc::channel::<Vec<StagedVariant>>();
+        drop(tx);
+        assert!(!GrowingTrees { done, ready: None }.defers(&budgeted));
     }
 
     /// #7756 — a variant whose generation panics is staged as its failure, so

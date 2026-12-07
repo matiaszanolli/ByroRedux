@@ -1,10 +1,17 @@
 //! What `workers.status` and the bench line say about the pool (WKP-OBS-001, -002, design §9).
 
-use super::{Class, Phase, Stats, WorkerPool, WORKER_RULE};
+use super::{Class, Phase, PoolHandle, Stats, WORKER_RULE};
+use std::collections::VecDeque;
 use std::time::Duration;
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
+}
+
+fn p50(ring: &VecDeque<Duration>) -> Duration {
+    let mut sorted: Vec<Duration> = ring.iter().copied().collect();
+    sorted.sort();
+    sorted.get(sorted.len() / 2).copied().unwrap_or_default()
 }
 
 /// One kind's or one class's figures at a moment. WKP-OBS-001 asks for every one of them per class
@@ -25,6 +32,7 @@ pub(crate) struct Report {
     pub(crate) applied: u64,
     pub(crate) wait_p50: Duration,
     pub(crate) wait_max: Duration,
+    pub(crate) run_p50: Duration,
     pub(crate) run_max: Duration,
     /// How long the longest-running job has run so far (WKP-PRIO-005).
     pub(crate) running_age: Duration,
@@ -36,8 +44,6 @@ pub(crate) struct Report {
 impl Report {
     /// A row with the counters of `stats` and nothing queued or running.
     fn of(name: &'static str, class: Class, stats: &Stats) -> Self {
-        let mut waits: Vec<Duration> = stats.waits.iter().copied().collect();
-        waits.sort();
         Self {
             name,
             class,
@@ -50,8 +56,9 @@ impl Report {
             cancelled: stats.cancelled,
             dropped: stats.dropped,
             applied: stats.applied,
-            wait_p50: waits.get(waits.len() / 2).copied().unwrap_or_default(),
+            wait_p50: p50(&stats.waits),
             wait_max: stats.wait_max,
+            run_p50: p50(&stats.runs),
             run_max: stats.run_max,
             running_age: Duration::ZERO,
             held: 0,
@@ -62,7 +69,7 @@ impl Report {
     fn figures(&self) -> String {
         format!(
             "queued={} running={} finished={} applied={} cancelled={} failed={} dropped={} \
-             wait_p50={:.2}ms wait_max={:.2}ms run_max={:.2}ms running_age={:.2}ms held={}B held_max={}B",
+             wait_p50={:.2}ms wait_max={:.2}ms run_p50={:.2}ms run_max={:.2}ms running_age={:.2}ms held={}B held_max={}B",
             self.queued,
             self.running,
             self.finished,
@@ -72,6 +79,7 @@ impl Report {
             self.dropped,
             ms(self.wait_p50),
             ms(self.wait_max),
+            ms(self.run_p50),
             ms(self.run_max),
             ms(self.running_age),
             self.held,
@@ -80,7 +88,7 @@ impl Report {
     }
 }
 
-impl WorkerPool {
+impl PoolHandle {
     pub(crate) fn kind_reports(&self) -> Vec<Report> {
         let st = self.shared.lock();
         st.kinds
@@ -129,17 +137,36 @@ impl WorkerPool {
         self.shared.lock().kinds.iter().map(|k| k.stats.wait_max).max().unwrap_or_default()
     }
 
-    /// `workers.status`: the worker count and its rule, one line per class, one per kind.
+    /// `workers.status`: the worker count and its rule, one line per class (with its limits and how
+    /// busy it kept the workers), one per kind, one per coordinator thread.
     pub(crate) fn status_lines(&self) -> Vec<String> {
         let workers = self.workers();
         let reserve = if workers >= 2 { "worker 0 takes Visible only" } else { "none (one worker)" };
-        let mut lines = vec![format!("workers={workers} rule=\"{WORKER_RULE}\" reserve: {reserve}")];
+        let cfg = self.config();
+        let busy = self.shared.lock().busy;
+        let mut lines = vec![format!(
+            "workers={workers} rule=\"{WORKER_RULE}\" reserve: {reserve} wait_warn_ms={} frames_sampled={}",
+            cfg.wait_warn.as_millis(),
+            busy.frames
+        )];
         for c in self.class_reports() {
-            let budget = self.shared.cfg.class_budgets[c.class as usize];
-            lines.push(format!("class {:<10} {} budget={budget}B", c.name, c.figures()));
+            let at = c.class as usize;
+            // Workers running a job of this class ÷ workers, over the frames sampled.
+            let mean = 100.0 * busy.sum[at] as f64 / (busy.frames.max(1) * workers as u64) as f64;
+            lines.push(format!(
+                "class {:<10} {} budget={}B cap={} busy_mean={mean:.2}% busy_max={}/{workers}",
+                c.name,
+                c.figures(),
+                cfg.class_budgets[at],
+                cfg.class_caps[at],
+                busy.max[at]
+            ));
         }
         for k in self.kind_reports() {
-            lines.push(format!("kind {:<12} class={} {}", k.name, k.class.name(), k.figures()));
+            lines.push(format!("kind {:<16} class={} {}", k.name, k.class.name(), k.figures()));
+        }
+        for name in &self.shared.lock().coordinators {
+            lines.push(format!("coordinator {name} (not counted among the workers)"));
         }
         lines
     }

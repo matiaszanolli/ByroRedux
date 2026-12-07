@@ -1,7 +1,7 @@
-//! #5092 — the streaming pre-parse worker pipeline: the bounded join,
-//! the rayon pool, the per-cell pre-parser and its input budget, split
-//! out of the streaming driver. Bootstrap uses the same request and payload
-//! path instead of maintaining a second synchronous loader.
+//! #5092 — the streaming pre-parse pipeline: the bounded join, the
+//! cell-stream coordinator and the per-cell pre-parser, split out of the
+//! streaming driver. Bootstrap uses the same request and payload path instead
+//! of maintaining a second synchronous loader.
 
 use crate::cell_loader::{canonical_model_path_key, ExteriorWorldContext};
 use super::telemetry::StreamingWorkerTimings;
@@ -10,11 +10,12 @@ use byroredux_core::string::StringPool;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::asset_provider::TextureProvider;
+use crate::worker_pool::{JobSpec, PoolHandle, NIF_PARSE};
 
 /// Sentinel returned by [`join_with_timeout`] when the joined thread
 /// outlives the timeout. Body is unit since the caller doesn't need
@@ -74,37 +75,10 @@ pub fn join_with_timeout(
     }
 }
 
-/// Build the dedicated rayon pool the cell-stream worker uses for its
-/// pipelined parallel parse (#3089). Half the logical cores, floored at 1
-/// so single-core CI runners still get a working (if serial-equivalent)
-/// pool.
-///
-/// What this buys is **isolation**, not a core partition (#3378). The
-/// ECS scheduler's `Stage::Update` batch dispatches into rayon's global
-/// pool; building a second `ThreadPool` creates an independent registry
-/// and takes nothing away from it. Nothing in the workspace calls
-/// `ThreadPoolBuilder::build_global`, so the global pool keeps all `N`
-/// of its `available_parallelism` threads and a fresh-parse burst puts
-/// `N + N/2` rayon workers (plus the cell-stream, main, listener and
-/// audio threads) on `N` hardware threads, arbitrated by the OS. What
-/// the private pool guarantees is that the burst can never *occupy* a
-/// global-pool worker, so `par_iter_mut` in the frame's parallel stages
-/// is never starved of workers by streaming — the contention #3089
-/// closed. The `N/2` size is a deliberate cap on that oversubscription,
-/// not a reservation: a real partition would need
-/// `ThreadPoolBuilder::new().num_threads(N/2).build_global()` at boot,
-/// at the cost of halving the scheduler's own parallelism.
-pub(super) fn build_stream_parse_pool() -> rayon::ThreadPool {
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(crate::worker_pool::half_parallelism())
-        .thread_name(|i| format!("byro-stream-parse-{i}"))
-        .build()
-        .expect("failed to build dedicated cell-stream rayon pool")
-}
-
-/// Cell pre-parse worker loop. Pulls requests off the channel, does
-/// the off-thread work for every NIF the cell references, and emits a
-/// single `LoadCellPayload` per request.
+/// The cell-stream coordinator (PRD worker-pool Q6): pulls requests off the
+/// channel, submits a `nif_parse` job per NIF the cell references, waits for
+/// them, and emits a single `LoadCellPayload` per request. It is a thread the
+/// pool owns and not a worker, so waiting for its jobs cannot starve them.
 ///
 /// Exits when `request_rx` returns `Err` (sender dropped on
 /// `WorldStreamingState` shutdown). Panics inside `pre_parse_cell`
@@ -115,19 +89,10 @@ pub(super) fn build_stream_parse_pool() -> rayon::ThreadPool {
 pub(super) fn cell_pre_parse_worker(
     request_rx: mpsc::Receiver<LoadCellRequest>,
     payload_tx: mpsc::Sender<LoadCellPayload>,
-    stream_pool: Arc<rayon::ThreadPool>,
+    pool: PoolHandle,
     cancel: Arc<AtomicBool>,
 ) {
     log::info!("cell-stream worker thread started");
-    // #3089 — CONC-2026-08-16-01. Built once for the streaming state's
-    // life (and shared with the main thread's texture prefetch), not per
-    // request: `pre_parse_cell`'s fan-out runs inside
-    // `stream_pool.in_place_scope_fifo(..)` instead of rayon's *global*
-    // pool, which the ECS scheduler's `Stage::Update` parallel batch
-    // (`scheduler.rs`) also dispatches into. Without a dedicated pool the
-    // two competed for the same workers the moment a cell crossed
-    // `PRE_PARSE_RAYON_MIN` fresh NIFs, defeating the whole point of
-    // running cell parsing on its own thread in the first place.
     // A dispatch queues several cells synchronously, so the receiver's
     // backlog is the natural batch boundary. Keep the memo only while that
     // backlog remains non-empty; once recv_next_batch_request observes an
@@ -164,7 +129,7 @@ pub(super) fn cell_pre_parse_worker(
                 &tex_provider,
                 &cached_keys,
                 &mut batch_keys,
-                &stream_pool,
+                &pool,
                 &mut csg_handles,
                 tree_preview.as_deref(),
             )
@@ -269,9 +234,9 @@ pub(crate) fn parse_one_nif(
     path: String,
     bytes: Option<Vec<u8>>,
     precombine: bool,
-    ctx: &PreParseContext<'_>,
+    ctx: &PreParseContext,
 ) -> ParsedNifResult {
-    let mesh_resolver = ctx.mesh_resolver;
+    let mesh_resolver: &TextureProvider = &ctx.mesh_resolver;
     let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let Some(bytes) = bytes else {
             log::debug!("[stream-worker] NIF not in BSA: '{}'", path);
@@ -301,7 +266,7 @@ pub(crate) fn parse_one_nif(
             if let Some((meshes, geometry_dedup)) =
                 crate::cell_loader::precombined::decode_precombine_csg(
                     &scene,
-                    ctx.csg_blobs,
+                    &ctx.csg_blobs,
                     &mut worker_pool,
                 )
             {
@@ -357,8 +322,6 @@ pub(crate) fn parse_one_nif(
     (path, parsed)
 }
 
-pub(crate) const PRE_PARSE_RAYON_MIN: usize = 8;
-
 pub(crate) type ParsedNifResult = (String, Option<PartialNifImport>);
 
 /// One fresh key the worker pre-parses.
@@ -367,8 +330,9 @@ pub(crate) struct PreParseInput {
     /// An FO4 precombine `_oc.nif`: try the `Geometry.csg` decode first.
     precombine: bool,
     /// Decoded size the archive index declares for `key` (0 when no archive
-    /// has it) — what the input budget admits the task against before the
-    /// task extracts.
+    /// has it): the job's footprint, so the pool admits it before it extracts.
+    /// Parsed output, parser scratch and Starfield external meshes are outside
+    /// that count.
     declared_bytes: usize,
 }
 
@@ -393,12 +357,12 @@ pub(crate) fn extract_guarded(key: &str, extract: impl FnOnce() -> Option<Vec<u8
     })
 }
 
-/// Extract `input`'s bytes and parse them. Runs inside the pool task, so
+/// Extract `input`'s bytes and parse them. Runs inside the pool job, so
 /// archive reads and inflates proceed in parallel instead of one at a time
 /// on the coordinator (the readers are lock-free — positional reads).
 pub(crate) fn pre_parse_one(
     input: PreParseInput,
-    ctx: &PreParseContext<'_>,
+    ctx: &PreParseContext,
 ) -> (ParsedNifResult, PreParseTaskTimings) {
     let started = Instant::now();
     let bytes = extract_guarded(&input.key, || ctx.mesh_resolver.extract_mesh(&input.key));
@@ -416,90 +380,25 @@ pub(crate) fn pre_parse_one(
     )
 }
 
-/// What every parse task of one cell borrows.
-pub(crate) struct PreParseContext<'a> {
-    mesh_resolver: &'a TextureProvider,
+/// What every parse job of one cell shares.
+pub(crate) struct PreParseContext {
+    mesh_resolver: Arc<TextureProvider>,
     /// `BSPackedGeomObject::filename_hash` → the blob that answers to it,
     /// for the cell's precombine inputs. Empty when the cell has none.
-    csg_blobs: &'a HashMap<u32, Arc<byroredux_bsa::CsgArchive>>,
+    csg_blobs: HashMap<u32, Arc<byroredux_bsa::CsgArchive>>,
     /// `placement_replaces_model_root` for the cell's game — the same rule
     /// the synchronous REFR import applies.
     replace_model_root: bool,
 }
 
-/// Bounds decoded input buffers held by queued/running parse tasks. A task is
-/// admitted against the size its archive index declares
-/// ([`TextureProvider::mesh_declared_size`]) before it extracts, so nothing is
-/// allocated ahead of admission. Parsed output, parser scratch, and Starfield
-/// external meshes are outside this budget.
-pub(crate) const STREAM_PARSE_INPUT_BYTES: usize = 64 * 1024 * 1024;
-
-pub(crate) const STREAM_PARSE_MAX_TASKS: usize = 32;
-
-#[derive(Default)]
-pub(crate) struct ParseInputUsage {
-    bytes: usize,
-    tasks: usize,
-    peak_bytes: usize,
-    peak_tasks: usize,
-}
-
-pub(crate) struct ParseInputBudget {
-    usage: Mutex<ParseInputUsage>,
-    released: Condvar,
-    max_tasks: usize,
-}
-
-impl ParseInputBudget {
-    fn acquire(&self, bytes: usize) -> ParseInputPermit<'_> {
-        let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
-        // An oversized input is admitted alone, so a valid large asset cannot
-        // wait forever for a byte limit it can never satisfy.
-        while usage.tasks >= self.max_tasks
-            || (usage.tasks > 0
-                && (usage.bytes > STREAM_PARSE_INPUT_BYTES
-                    || bytes > STREAM_PARSE_INPUT_BYTES.saturating_sub(usage.bytes)))
-        {
-            usage = self.released.wait(usage).unwrap_or_else(|e| e.into_inner());
-        }
-        usage.bytes += bytes;
-        usage.tasks += 1;
-        usage.peak_bytes = usage.peak_bytes.max(usage.bytes);
-        usage.peak_tasks = usage.peak_tasks.max(usage.tasks);
-        ParseInputPermit {
-            budget: self,
-            bytes,
-        }
-    }
-}
-
-/// The permit outlives the owned input, including during unwinding. Releasing
-/// capacity must never depend on the result channel or on parser success.
-pub(crate) struct ParseInputPermit<'a> {
-    budget: &'a ParseInputBudget,
-    bytes: usize,
-}
-
-impl Drop for ParseInputPermit<'_> {
-    fn drop(&mut self) {
-        let mut usage = self.budget.usage.lock().unwrap_or_else(|e| e.into_inner());
-        usage.bytes -= self.bytes;
-        usage.tasks -= 1;
-        self.budget.released.notify_one();
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct ParsePipelineStats {
-    /// Sum of task parse durations; overlapping tasks make this different
+    /// Sum of job parse durations; overlapping jobs make this different
     /// from wall time and it includes any external-mesh archive waits.
     parse_task_time: Duration,
-    /// Sum of task extraction (archive read + inflate) durations; overlaps
+    /// Sum of job extraction (archive read + inflate) durations; overlaps
     /// like `parse_task_time`.
     extract_task_time: Duration,
-    backpressure: Duration,
-    peak_input_bytes: usize,
-    peak_tasks: usize,
     largest_input: usize,
 }
 
@@ -511,59 +410,36 @@ impl ParsePipelineStats {
     }
 }
 
-/// Admit each input against the decoded-input budget on the cell coordinator
-/// and hand it to the private pool, where the task extracts and parses it.
-/// `in_place_scope_fifo` keeps the coordinator off the pool: waiting on its
-/// budget cannot occupy the sole worker on small CPUs. The scope joins all
-/// tasks before returning or propagating a task panic.
+/// Submit one `nif_parse` job per input and wait for all of them, in input
+/// order. The jobs run on the pool's workers, never on rayon's global pool,
+/// which the frame's parallel stages use (#3089); the pool's Streaming byte
+/// budget bounds what the running ones hold. The wait is on the jobs' channel,
+/// so it leaves their class alone, and it ends when every job has either sent
+/// its result or been dropped.
 pub(crate) fn parse_nif_pipeline(
     inputs: impl ExactSizeIterator<Item = PreParseInput>,
-    stream_pool: &rayon::ThreadPool,
-    ctx: &PreParseContext<'_>,
+    pool: &PoolHandle,
+    ctx: &Arc<PreParseContext>,
 ) -> (Vec<ParsedNifResult>, Vec<String>, ParsePipelineStats) {
     let count = inputs.len();
-    let mut stats = ParsePipelineStats::default();
-    if count < PRE_PARSE_RAYON_MIN {
-        let results = inputs
-            .map(|input| {
-                let (result, timings) = pre_parse_one(input, ctx);
-                stats.record_task(&timings);
-                stats.peak_input_bytes = stats.largest_input;
-                stats.peak_tasks = 1;
-                result
-            })
-            .collect();
-        return (results, Vec::new(), stats);
-    }
-
-    let budget = ParseInputBudget {
-        usage: Mutex::new(ParseInputUsage::default()),
-        released: Condvar::new(),
-        max_tasks: stream_pool
-            .current_num_threads()
-            .saturating_mul(2)
-            .clamp(1, STREAM_PARSE_MAX_TASKS),
-    };
-    // Results already constitute the whole cell payload; this channel adds no
-    // extra input retention. Indices preserve the serial iterator's output order.
     let (tx, rx) = mpsc::channel();
-    stream_pool.in_place_scope_fifo(|scope| {
-        for (index, input) in inputs.enumerate() {
-            let waiting = Instant::now();
-            let permit = budget.acquire(input.declared_bytes);
-            stats.backpressure += waiting.elapsed();
-            let tx = tx.clone();
-            scope.spawn_fifo(move |_| {
-                let thread_name = std::thread::current().name().map(str::to_string);
-                let (result, timings) = pre_parse_one(input, ctx);
-                drop(permit);
-                let _ = tx.send((index, result, thread_name, timings));
-            });
+    for (index, input) in inputs.enumerate() {
+        let (tx, ctx) = (tx.clone(), Arc::clone(ctx));
+        let spec = JobSpec::new(input.declared_bytes as u64);
+        let submitted = pool.spawn(NIF_PARSE, spec, move |_| {
+            let thread_name = std::thread::current().name().map(str::to_string);
+            let (result, timings) = pre_parse_one(input, &ctx);
+            let _ = tx.send((index, result, thread_name, timings));
+        });
+        if let Err(error) = submitted {
+            // The pool is shutting down; the payload goes out without this key.
+            log::debug!("[stream-worker] parse job refused: {error:?}");
         }
-    });
+    }
     drop(tx);
     let mut observed: Vec<_> = rx.into_iter().collect();
     observed.sort_unstable_by_key(|(index, _, _, _)| *index);
+    let mut stats = ParsePipelineStats::default();
     let mut results = Vec::with_capacity(count);
     let mut names = Vec::new();
     for (_, result, name, timings) in observed {
@@ -573,26 +449,17 @@ pub(crate) fn parse_nif_pipeline(
     }
     names.sort_unstable();
     names.dedup();
-    let usage = budget.usage.lock().unwrap_or_else(|e| e.into_inner());
-    stats.peak_input_bytes = usage.peak_bytes;
-    stats.peak_tasks = usage.peak_tasks;
     (results, names, stats)
 }
 
-// The dedicated-pool regression fixture's entry point: plain model keys,
-// extracted through `mesh_resolver` inside the tasks exactly as in production.
+// The worker-thread regression fixture's entry point: plain model keys,
+// extracted through `mesh_resolver` inside the jobs exactly as in production.
 #[cfg(test)]
 pub(crate) fn parse_model_keys(
     keys: Vec<String>,
-    stream_pool: &rayon::ThreadPool,
-    mesh_resolver: &TextureProvider,
+    pool: &PoolHandle,
+    mesh_resolver: &Arc<TextureProvider>,
 ) -> (Vec<ParsedNifResult>, Vec<String>) {
-    let no_csgs = HashMap::new();
-    let ctx = PreParseContext {
-        mesh_resolver,
-        csg_blobs: &no_csgs,
-        replace_model_root: false,
-    };
     let inputs: Vec<PreParseInput> = keys
         .into_iter()
         .map(|key| PreParseInput {
@@ -601,8 +468,12 @@ pub(crate) fn parse_model_keys(
             precombine: false,
         })
         .collect();
-    let inputs = inputs.into_iter();
-    let (results, names, _) = parse_nif_pipeline(inputs, stream_pool, &ctx);
+    let ctx = Arc::new(PreParseContext {
+        mesh_resolver: Arc::clone(mesh_resolver),
+        csg_blobs: HashMap::new(),
+        replace_model_root: false,
+    });
+    let (results, names, _) = parse_nif_pipeline(inputs.into_iter(), pool, &ctx);
     (results, names)
 }
 
@@ -763,9 +634,9 @@ fn admit_model<'a>(
 /// main-thread streaming drain.
 ///
 /// The coordinator resolves the CELL, canonicalizes and deduplicates its
-/// model paths, skips the caller's cache snapshot (#862), and admits each
-/// input against the decoded-input budget; each pool task then extracts
-/// (archive read + inflate) and parses its own input (#3659).
+/// model paths, skips the caller's cache snapshot (#862), and submits a
+/// `nif_parse` job per input; each job extracts (archive read + inflate) and
+/// parses its own input (#3659).
 /// `load_one_exterior_cell` can therefore spawn cached REFR assets directly
 /// while consuming this payload only for cache misses.
 ///
@@ -787,10 +658,10 @@ pub(crate) fn pre_parse_cell(
     gy: i32,
     generation: u64,
     wctx: &ExteriorWorldContext,
-    tex_provider: &TextureProvider,
+    tex_provider: &Arc<TextureProvider>,
     cached_keys: &HashSet<String>,
     batch_keys: &mut HashSet<String>,
-    stream_pool: &rayon::ThreadPool,
+    pool: &PoolHandle,
     csg_handles: &mut crate::cell_loader::precombined::CsgHandleCache,
     tree_preview: Option<&crate::cell_loader::references::TreePreview>,
 ) -> LoadCellPayload {
@@ -934,16 +805,15 @@ pub(crate) fn pre_parse_cell(
         );
     }
 
-    // The coordinator only admits inputs against the decoded-input budget;
-    // each pool task extracts (archive read + inflate) and parses its own
-    // input. BSA and BA2 both extract through positional reads with no
+    // The coordinator only submits the inputs; each job extracts (archive
+    // read + inflate) and parses its own, so the pool's byte budget admits it
+    // before anything is allocated. BSA and BA2 both extract through positional reads with no
     // per-archive lock (#3659), so inflates run in parallel (and reads too on
     // Unix — Windows serialises reads on one handle, #4999), and
     // parse starts as soon as a NIF is available instead of behind an
     // extract-all barrier that retained the whole cell's decoded input.
     // Archive lookup precedence is the provider's (`extract_mesh` /
-    // `mesh_declared_size` agree on it). Cells with fewer than eight fresh
-    // inputs keep the serial fast path.
+    // `mesh_declared_size` agree on it).
     let precombine_count = precombine_paths.len();
     let inputs: Vec<PreParseInput> = precombine_paths
         .into_iter()
@@ -957,28 +827,24 @@ pub(crate) fn pre_parse_cell(
         .collect();
     let input_count = inputs.len();
     let pipeline_started = Instant::now();
-    let ctx = PreParseContext {
-        mesh_resolver: tex_provider,
-        csg_blobs: &csg_blobs,
+    let ctx = Arc::new(PreParseContext {
+        mesh_resolver: Arc::clone(tex_provider),
+        csg_blobs,
         replace_model_root: crate::cell_loader::references::placement_replaces_model_root(
             wctx.record_index.game,
         ),
-    };
+    });
     let (results, parallel_parse_threads, pipeline) =
-        parse_nif_pipeline(inputs.into_iter(), stream_pool, &ctx);
+        parse_nif_pipeline(inputs.into_iter(), pool, &ctx);
     if input_count > 0 {
         log::debug!(
             "[stream-worker] cell ({gx},{gy}) pipeline: inputs={input_count} \
              precombines={precombine_count} wall_ms={:.3} \
-             extract_task_sum_ms={:.3} parse_task_sum_ms={:.3} backpressure_ms={:.3} \
-             peak_task_input_bytes={} largest_input_bytes={} peak_tasks={}",
+             extract_task_sum_ms={:.3} parse_task_sum_ms={:.3} largest_input_bytes={}",
             pipeline_started.elapsed().as_secs_f64() * 1000.0,
             pipeline.extract_task_time.as_secs_f64() * 1000.0,
             pipeline.parse_task_time.as_secs_f64() * 1000.0,
-            pipeline.backpressure.as_secs_f64() * 1000.0,
-            pipeline.peak_input_bytes,
             pipeline.largest_input,
-            pipeline.peak_tasks,
         );
     }
     // Record only keys for which this request emitted a result, including a
@@ -1036,15 +902,15 @@ pub(crate) fn pre_parse_cell(
                     precombine: false,
                 })
                 .collect();
-            let (late_results, late_threads, _stats) = parse_nif_pipeline(inputs.into_iter(), stream_pool, &ctx);
+            let (late_results, late_threads, _stats) = parse_nif_pipeline(inputs.into_iter(), pool, &ctx);
             batch_keys.extend(late_results.iter().map(|(key, _)| key.clone()));
             parsed.extend(late_results);
             parallel_parse_threads.extend(late_threads);
         }
     }
 
-    // TREE-GEN-014 — the cell's `.spt` variants grow here, on the worker, and
-    // cross as plain data; the `SkipSpt` seam above still keeps a definition
+    // TREE-GEN-014 — the cell's `.spt` variants grow here, off the main thread
+    // (a `tree_growth` job the coordinator waits for), and cross as plain data; the `SkipSpt` seam above still keeps a definition
     // from the NIF parser and from the negative cache (#3735).
     let grown_trees = tree_preview
         .map(|preview| {
@@ -1052,8 +918,9 @@ pub(crate) fn pre_parse_cell(
                 preview,
                 &wctx.record_index,
                 &cell.references,
-                tex_provider,
+                tex_provider.as_ref(),
                 cached_keys,
+                pool,
             )
         })
         .unwrap_or_default();
@@ -1084,121 +951,6 @@ mod extraction_guard_tests {
         assert_eq!(extract_guarded("b.nif", || None), None);
         let panicked = extract_guarded("c.nif", || -> Option<Vec<u8>> { panic!("reader bug") });
         assert_eq!(panicked, None);
-    }
-}
-
-/// #6104 - the admission control is a `Mutex` + `Condvar` pair whose failure
-/// shape (the coordinator parked forever, so streaming silently stops) no other
-/// guard can see, and the one test that crosses the rayon threshold feeds it
-/// zero-byte inputs, so no limit ever binds. These drive `ParseInputBudget`
-/// alone: pure CPU, no archives.
-#[cfg(test)]
-mod parse_input_budget_tests {
-    use super::*;
-    use std::time::Duration;
-
-    fn budget(max_tasks: usize) -> ParseInputBudget {
-        ParseInputBudget {
-            usage: Mutex::new(ParseInputUsage::default()),
-            released: Condvar::new(),
-            max_tasks,
-        }
-    }
-
-    fn usage(budget: &ParseInputBudget) -> (usize, usize) {
-        let usage = budget.usage.lock().unwrap();
-        (usage.tasks, usage.bytes)
-    }
-
-    /// `acquire(bytes)` on another thread, admitted straight away? A request
-    /// that cannot be admitted would park its thread - and the scope joining
-    /// it - for good, so a `false` answer is only available through
-    /// [`blocks_until`], which frees it.
-    fn admitted_within(budget: &ParseInputBudget, bytes: usize, wait: Duration) -> bool {
-        std::thread::scope(|scope| {
-            let (done, admitted) = mpsc::channel();
-            scope.spawn(move || {
-                let permit = budget.acquire(bytes);
-                let _ = done.send(());
-                drop(permit);
-            });
-            admitted.recv_timeout(wait).is_ok()
-        })
-    }
-
-    /// `acquire(bytes)` must wait: it is not admitted within [`NOT_ADMITTED`];
-    /// then `release` frees capacity and it must be admitted promptly.
-    fn blocks_until(budget: &ParseInputBudget, bytes: usize, release: impl FnOnce()) {
-        std::thread::scope(|scope| {
-            let (done, admitted) = mpsc::channel();
-            scope.spawn(move || {
-                let permit = budget.acquire(bytes);
-                let _ = done.send(());
-                drop(permit);
-            });
-            assert!(admitted.recv_timeout(NOT_ADMITTED).is_err(), "{bytes} bytes must wait");
-            release();
-            assert!(admitted.recv_timeout(ADMITTED).is_ok(), "and be admitted once capacity returns");
-        });
-    }
-
-    const NOT_ADMITTED: Duration = Duration::from_millis(150);
-    const ADMITTED: Duration = Duration::from_secs(10);
-
-    #[test]
-    fn the_task_limit_blocks_until_a_permit_drops() {
-        let budget = budget(2);
-        let first = budget.acquire(1);
-        let second = budget.acquire(1);
-        assert_eq!(usage(&budget), (2, 2));
-        blocks_until(&budget, 1, || drop(first));
-        drop(second);
-        assert_eq!(usage(&budget), (0, 0));
-    }
-
-    #[test]
-    fn the_byte_cap_blocks_an_input_that_does_not_fit() {
-        let budget = budget(8);
-        let half = STREAM_PARSE_INPUT_BYTES / 2 + 1;
-        let held = budget.acquire(half);
-        // A small one still fits beside it ...
-        assert!(admitted_within(&budget, 1024, ADMITTED));
-        // ... a second half-cap input does not, until the first drops.
-        blocks_until(&budget, half, || drop(held));
-        assert_eq!(usage(&budget), (0, 0));
-    }
-
-    /// A single asset bigger than the whole cap must still load: admitted alone,
-    /// and nothing else is admitted beside it.
-    #[test]
-    fn an_oversized_input_is_admitted_only_alone_and_blocks_the_next() {
-        let budget = budget(8);
-        let huge = STREAM_PARSE_INPUT_BYTES + 4096;
-        let holding = budget.acquire(huge);
-        assert_eq!(usage(&budget).0, 1, "admitted with nothing else in flight");
-        // Even a tiny input waits behind it ...
-        blocks_until(&budget, 1, || drop(holding));
-
-        // ... and it does not squeeze in beside a running task either.
-        let small = budget.acquire(16);
-        blocks_until(&budget, huge, || drop(small));
-        assert_eq!(usage(&budget), (0, 0));
-    }
-
-    /// The permit lives in the task closure, so a parser panic unwinds through
-    /// its drop and capacity is returned.
-    #[test]
-    fn a_permit_moved_into_a_panicking_task_is_released() {
-        let budget = budget(1);
-        let permit = budget.acquire(4096);
-        assert_eq!(usage(&budget), (1, 4096));
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            let _permit = permit;
-            panic!("parser bug");
-        }));
-        assert!(outcome.is_err());
-        assert_eq!(usage(&budget), (0, 0), "the unwind released the permit");
-        assert!(admitted_within(&budget, 1, ADMITTED), "so the next task is admitted");
     }
 }
 
