@@ -52,6 +52,7 @@ pub mod material;
 pub mod morph_compute;
 pub mod pipeline;
 pub mod placeholder;
+pub mod radiance_cache;
 pub mod presentation;
 pub mod reflect;
 pub mod render_debug;

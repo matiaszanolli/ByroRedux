@@ -605,6 +605,9 @@ impl VulkanContext {
 
         let ComputePasses { cluster_cull, skin_compute, skin_palette, gpu_timers } = create_compute_passes(&device, &gpu_allocator, pipeline_cache, &scene_buffers, &device_caps);
 
+        // Radiance cache pipeline (RCG PRD, scaffold revision).
+        let radiance_cache = create_radiance_cache(&device, &gpu_allocator, pipeline_cache)?;
+
         // 14. Graphics pipeline (with depth test + descriptor set layouts for set 0 + set 1).
         // `fill_mode_non_solid_supported` gates the wireframe variant
         // (#869) — when false, only the FILL opaque pipeline is built
@@ -615,6 +618,7 @@ impl VulkanContext {
             render_extent,
             texture_registry.descriptor_set_layout,
             scene_buffers.descriptor_set_layout,
+            radiance_cache.triangle_cache_set_layout(),
             pipeline_cache,
             device_caps.fill_mode_non_solid_supported,
         )?;
@@ -806,8 +810,7 @@ impl VulkanContext {
         let hdr_views_owned: Vec<vk::ImageView> = composite
             .as_ref()
             .expect("composite must exist after construction")
-            .hdr_views()
-            .clone();
+            .hdr_views();
 
         let taa = create_taa(&device, &gpu_allocator, &graphics_queue, transfer_pool, pipeline_cache, render_extent, &renderer_config, &composite, &motion_views_seed, &mesh_id_views_seed, &normal_views_seed, &reactive_views);
 
@@ -846,7 +849,6 @@ impl VulkanContext {
         // 15. Main framebuffers: one per frame-in-flight slot, binding that
         // slot's HDR + normal + motion + mesh_id + raw_indirect + albedo
         // views + shared depth view.
-        let hdr_views: &[vk::ImageView] = &hdr_views_owned;
         let normal_views: Vec<vk::ImageView> =
             (0..n_frames).map(|i| gbuffer_ref.normal_view(i)).collect();
         let motion_views: Vec<vk::ImageView> =
@@ -857,7 +859,7 @@ impl VulkanContext {
             &device,
             render_pass,
             helpers::GBufferViews {
-                hdr_views,
+                hdr_views: &hdr_views_owned,
                 normal_views: &normal_views,
                 motion_views: &motion_views,
                 mesh_id_views: &mesh_id_views,
@@ -973,6 +975,7 @@ impl VulkanContext {
             scene_buffers,
             accel_manager,
             cluster_cull,
+            radiance_cache,
             // Everything but the two pipelines starts empty (`Default`).
             skin: SkinningState {
                 compute: skin_compute,

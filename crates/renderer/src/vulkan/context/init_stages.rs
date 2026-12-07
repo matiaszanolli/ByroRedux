@@ -186,6 +186,22 @@ pub(super) fn create_compute_passes(
     ComputePasses { cluster_cull, skin_compute, skin_palette, gpu_timers }
 }
 
+pub(super) fn create_radiance_cache(
+    device: &ash::Device,
+    gpu_allocator: &SharedAllocator,
+    pipeline_cache: vk::PipelineCache,
+) -> Result<super::super::radiance_cache::RadianceCachePipeline> {
+    // Radiance cache pipeline (RCG PRD, scaffold revision). The cache
+    // buffer + pipelines are a hard requirement: triangle.frag reads
+    // `RadianceCacheBuffer` at set 2 unconditionally.
+    super::super::radiance_cache::RadianceCachePipeline::new(
+        device,
+        gpu_allocator,
+        pipeline_cache,
+    )
+    .context("Radiance cache pipeline creation failed")
+}
+
 /// TSD-4.1 (#7152) — the terrain patch pass. `VulkanContext::new` reserves its
 /// meshes as the registry's first handles ([`reserve_terrain_patch_meshes`]).
 pub(super) fn create_terrain_patch(

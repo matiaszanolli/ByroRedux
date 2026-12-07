@@ -127,6 +127,8 @@ impl VulkanContext {
             if let Some(ref mut cc) = self.cluster_cull {
                 cc.destroy(&self.device, alloc);
             }
+            // Radiance cache pipeline (RCG PRD scaffold revision).
+            self.radiance_cache.destroy(&self.device, alloc);
             // #4054 / #4055 — the ground-cover scatter + draw pipelines and
             // their buffers (chunk/cell/species per frame slot, plus the shared
             // blade / indirect / counter allocations).

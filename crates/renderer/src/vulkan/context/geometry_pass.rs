@@ -134,6 +134,18 @@ impl VulkanContext {
                 &[scene_set],
                 &[],
             );
+
+            // Bind the radiance cache descriptor set (set 2) — once per frame
+            // (RadianceCacheBuffer for `radiance_cache.glsl`; RCG PRD).
+            let cache_set = self.radiance_cache.triangle_cache_set(frame);
+            self.device.cmd_bind_descriptor_sets(
+                cmd,
+                vk::PipelineBindPoint::GRAPHICS,
+                self.pipeline_layout,
+                2,
+                &[cache_set],
+                &[],
+            );
         }
     }
 

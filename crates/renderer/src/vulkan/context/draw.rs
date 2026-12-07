@@ -202,6 +202,31 @@ impl VulkanContext {
             &mut t,
         );
 
+        // Radiance cache update + resolve (RCG PRD scaffold). Runs after the
+        // TLAS is built (cluster cull above) and before the main render pass
+        // reads the cache at its bounce hits.
+        let rc = &mut self.radiance_cache;
+        unsafe {
+            rc.dispatch(
+                &self.device,
+                cmd,
+                frame,
+                self.gpu_timers.as_mut(),
+                self.frame_extents.render,
+            );
+        }
+        // Barrier: resolve writes → fragment reads on the cache SSBO.
+        unsafe {
+            memory_barrier(
+                &self.device,
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_WRITE,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::AccessFlags::SHADER_READ,
+            );
+        }
+
         // #5212 — the MERGED app + combustion-surface list, not a shadow of the
         // outer `lights` (see `merged_lights_feeds_the_scene_static_signals`).
         let merged_lights = frame_lights.as_slice();

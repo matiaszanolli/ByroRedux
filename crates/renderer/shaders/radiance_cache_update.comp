@@ -1,0 +1,50 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_ARB_gpu_shader_int64 : require
+
+#include "include/shader_constants.glsl"
+
+// RadianceCacheEntry — mirrors the struct in include/radiance_cache.glsl.
+// Defined here so it's available before the buffer declaration below.
+struct RadianceCacheEntry {
+    vec4  radiance;
+    vec4  normalDir;
+    uint  key;
+    uint  age;
+    uint  pad0;
+    uint  pad1;
+};
+
+// Radiance cache — set 0 binding 12 (same as resolve pass).
+layout(std430, set = 0, binding = 12) coherent buffer RadianceCacheBuffer {
+    uint cacheEntryCount;
+    uint cacheFrame;
+    uint cacheLevelCount;
+    uint cacheStaleFrames;
+    uint cacheOccupancy;
+    uint cacheEvictions;
+    RadianceCacheEntry entries[];
+} radianceCache;
+
+// Minimal update pass: writes one cache entry per stride×stride screen block
+// with a test pattern (RCG-UPD-001 scaffold). The full ray-tracing update
+// (tracing from sparse screen pixels, shading with pathHitRadiance) is
+// deferred to a later revision once the pipeline infrastructure is proven.
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+void main() {
+    uint key = gl_GlobalInvocationID.x * 7919u + gl_GlobalInvocationID.y;
+    uint slot = key & (radianceCache.cacheEntryCount - 1u);
+
+    // Write a test pattern: radiance varies by screen position so we can
+    // verify the cache is being written and resolved correctly.
+    radianceCache.entries[slot].radiance =
+        vec4(0.5 + 0.5 * sin(float(key) * 0.01),
+             0.5 + 0.5 * sin(float(key) * 0.01 + 1.0),
+             0.5 + 0.5 * sin(float(key) * 0.01 + 2.0),
+             1.0);
+    radianceCache.entries[slot].key = key;
+    radianceCache.entries[slot].normalDir = vec4(0.0, 1.0, 0.0, 1.0);
+    radianceCache.entries[slot].age = 0; // updated by resolve pass
+}

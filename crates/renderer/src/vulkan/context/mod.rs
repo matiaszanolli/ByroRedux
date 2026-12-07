@@ -1258,6 +1258,8 @@ pub struct VulkanContext {
     pub scene_buffers: scene_buffer::SceneBuffers,
     pub accel_manager: Option<AccelerationManager>,
     pub cluster_cull: Option<ClusterCullPipeline>,
+    /// Realtime radiance cache — update + resolve compute passes (RCG PRD).
+    pub radiance_cache: crate::vulkan::radiance_cache::RadianceCachePipeline,
     /// Ground-cover and terrain-tile state (#6700). See [`ExteriorState`].
     pub exterior: ExteriorState,
     /// GPU skinning and morph state (#6697). See [`SkinningState`].

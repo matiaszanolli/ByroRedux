@@ -55,7 +55,12 @@ struct RadianceCacheEntry {
 // One fixed SSBO, allocated at renderer init and never resized with
 // framebuffer size, render scale, FSR quality, or exterior grid radius
 // (RCG-MEM-001, RCG-MEM-003, RCG-LOD-005).
-layout(std430, set = 1, binding = 12) coherent buffer RadianceCacheBuffer {
+//
+// Bound at scene renderer's extra descriptor set (set 2, binding 0). Set 0 is
+// the bindless textures, set 1 is the scene; no free binding remained in
+// set 1 (bindings 0–27 are all taken). The update + resolve compute passes
+// bind the same buffer at their own pipeline's set 0 binding 12.
+layout(std430, set = 2, binding = 0) coherent buffer RadianceCacheBuffer {
     // Header words
     uint                cacheEntryCount;   // power of two, e.g. 2^20; fixed at init
     uint                cacheFrame;        // monotonically incremented each resolve pass
@@ -87,7 +92,7 @@ uint radianceCacheHash(uint level, ivec3 qpos) {
     h ^= uint(qpos.x) + 40503u + (h << 6u) + (h >> 2u);
     h ^= uint(qpos.y) + 40503u + (h << 6u) + (h >> 2u);
     h ^= uint(qpos.z) + 40503u + (h << 6u) + (h >> 2u);
-    return h & (cacheEntryCount - 1u);          // entryCount is a power of two
+    return h & (radianceCache.cacheEntryCount - 1u);          // entryCount is a power of two
 }
 
 // ── Level selection ───────────────────────────────────────────────────
@@ -102,7 +107,7 @@ uint radianceCacheLevel(vec3 worldPos, vec3 cameraPos) {
                     log(float(RADIANCE_CACHE_LOGARITHM_BASE));
     float levelF = (dist - float(RADIANCE_CACHE_LEVEL_BIAS)) /
                    float(RADIANCE_CACHE_SCENE_SCALE) + logDist;
-    return clamp(uint(floor(levelF)), 0u, cacheLevelCount - 1u);
+    return clamp(uint(floor(levelF)), 0u, radianceCache.cacheLevelCount - 1u);
 }
 
 // ── Query ─────────────────────────────────────────────────────────────
@@ -132,7 +137,7 @@ void radianceCacheUpdateHit(vec3 worldPos, vec3 cameraPos, vec4 radiance) {
     uint key = radianceCacheHash(level, qpos);
     radianceCache.entries[key].radiance = radiance;
     radianceCache.entries[key].key = key;
-    radianceCache.entries[key].age = cacheFrame;
+    radianceCache.entries[key].age = radianceCache.cacheFrame;
 }
 
 void radianceCacheUpdateMiss(vec3 worldPos, vec3 cameraPos) {
@@ -142,7 +147,7 @@ void radianceCacheUpdateMiss(vec3 worldPos, vec3 cameraPos) {
     ivec3 qpos = radianceCacheQuantize(worldPos, level);
     uint key = radianceCacheHash(level, qpos);
     if (radianceCache.entries[key].key == key) {
-        radianceCache.entries[key].age = cacheFrame;
+        radianceCache.entries[key].age = radianceCache.cacheFrame;
     }
 }
 

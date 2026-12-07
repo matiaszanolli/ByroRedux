@@ -1,0 +1,93 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_ARB_gpu_shader_int64 : require
+
+#include "include/shader_constants.glsl"
+
+// RadianceCacheEntry — mirrors the struct in include/radiance_cache.glsl.
+// Kept here (not #included) because the resolve pass declares the cache
+// buffer at set 0 binding 12 directly, and radiance_cache.glsl's functions
+// reference `radianceCache` which must be declared first.
+struct RadianceCacheEntry {
+    vec4  radiance;
+    vec4  normalDir;
+    uint  key;
+    uint  age;
+    uint  pad0;
+    uint  pad1;
+};
+
+// Radiance cache — set 0 binding 12. The resolve pipeline layout only needs
+// this one binding (RCG-CACHE-001).
+layout(std430, set = 0, binding = 12) coherent buffer RadianceCacheBuffer {
+    uint cacheEntryCount;
+    uint cacheFrame;
+    uint cacheLevelCount;
+    uint cacheStaleFrames;
+    uint cacheOccupancy;
+    uint cacheEvictions;
+    RadianceCacheEntry entries[];
+} radianceCache;
+
+// Resolve pass: folds this frame's update writes into resolved entries,
+// caps history, evicts stale ones, and recomputes occupancy/evictions
+// (RCG-UPD-002, RCG-UPD-005). One workgroup processes 256 entries.
+//
+// Per entry, each frame:
+//   if entry written this frame (age == cacheFrame):
+//       age = cacheFrame (kept, counted as occupied)
+//   else:
+//       age++
+//   if cacheFrame - age > cacheStaleFrames:
+//       evict (key = 0), count eviction
+//
+// The buffer is `coherent` so the main pass sees resolved entries
+// immediately after this dispatch (RCG-CACHE-001).
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+void main() {
+    uint entryCount = radianceCache.cacheEntryCount;
+    uint base = gl_GlobalInvocationID.x * 256u;
+
+    if (base >= entryCount) return;
+
+    // Local counters for this workgroup's slice.
+    uint localOccupancy = 0u;
+    uint localEvictions = 0u;
+
+    for (uint i = 0u; i < 256u && base + i < entryCount; ++i) {
+        RadianceCacheEntry e = radianceCache.entries[base + i];
+
+        if (e.key == 0u) continue; // empty slot, nothing to do
+
+        bool freshThisFrame = (e.age == radianceCache.cacheFrame);
+
+        if (freshThisFrame) {
+            // Entry was written by this frame's update pass. Keep it and
+            // count as occupied.
+            radianceCache.entries[base + i].age = radianceCache.cacheFrame;
+            localOccupancy += 1u;
+        } else {
+            // Age the entry. Evict if it's been stale too long
+            // (RCG-UPD-002: staleFrameNumMax-style cap).
+            uint newAge = e.age + 1u;
+            radianceCache.entries[base + i].age = newAge;
+            if (radianceCache.cacheFrame - newAge
+                > radianceCache.cacheStaleFrames) {
+                radianceCache.entries[base + i].key = 0u;
+                radianceCache.entries[base + i].radiance = vec4(0.0);
+                radianceCache.entries[base + i].normalDir = vec4(0.0);
+                localEvictions += 1u;
+            }
+        }
+    }
+
+    // Atomically commit this workgroup's counters to the header.
+    if (localOccupancy != 0u) {
+        atomicAdd(radianceCache.cacheOccupancy, localOccupancy);
+    }
+    if (localEvictions != 0u) {
+        atomicAdd(radianceCache.cacheEvictions, localEvictions);
+    }
+}

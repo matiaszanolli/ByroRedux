@@ -272,8 +272,9 @@ fn build_triangle_pipeline_layout(
     device: &ash::Device,
     descriptor_set_layout: vk::DescriptorSetLayout,
     scene_set_layout: vk::DescriptorSetLayout,
+    cache_set_layout: vk::DescriptorSetLayout,
 ) -> Result<vk::PipelineLayout> {
-    let set_layouts = [descriptor_set_layout, scene_set_layout];
+    let set_layouts = [descriptor_set_layout, scene_set_layout, cache_set_layout];
     let layout_info = vk::PipelineLayoutCreateInfo::default().set_layouts(&set_layouts);
     unsafe {
         // SAFETY: `device` is the live logical device; `layout_info` borrows
@@ -292,10 +293,16 @@ pub fn create_triangle_pipeline(
     extent: vk::Extent2D,
     descriptor_set_layout: vk::DescriptorSetLayout,
     scene_set_layout: vk::DescriptorSetLayout,
+    cache_set_layout: vk::DescriptorSetLayout,
     pipeline_cache: vk::PipelineCache,
     wireframe_supported: bool,
 ) -> Result<PipelineSet> {
-    let layout = build_triangle_pipeline_layout(device, descriptor_set_layout, scene_set_layout)?;
+    let layout = build_triangle_pipeline_layout(
+        device,
+        descriptor_set_layout,
+        scene_set_layout,
+        cache_set_layout,
+    )?;
     triangle_pipeline_inner(
         device,
         render_pass,
