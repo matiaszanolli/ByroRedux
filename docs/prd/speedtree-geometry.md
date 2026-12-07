@@ -1,16 +1,12 @@
 # SpeedTree Geometry — Product Requirements
 
-**Status**: ACTIVE (2026-11-28). The owner approved revision 17 (the limits in
-§8.1, the rule that trees give up pool room, TREE-GEN-032, and the frame-cost
-rules TREE-VER-026 to 028), recorded as revision 18. Revision 19, a Phase 1
-refresh of §3 and four TREE-DEC statements, is proposed and not approved.
-"Today" statements describe commit `fa81d4e37` unless they name another; the
-separate placeholder fix (Q4), commit `50abc1c22`, later changed which image
-the placeholder draws and how it is sized. Captures on
-2026-11-28 showed whole trees in Oblivion and whole shrubs in Fallout 3; the
-New Vegas close-up was inconclusive. Statements about how an original engine,
-format or tool behaves cite external sources; a claim that could not be verified is
-marked **Phase 0: verify** instead of being stated as fact.
+**Status**: ACTIVE (2026-12-07). The owner approved revision 21, a review
+round that includes Q6, recorded as revision 22. A statement about current engine behaviour names the
+commit or date it was checked at. Captures on 2026-11-28 showed whole trees in
+Oblivion and whole shrubs in Fallout 3; the New Vegas close-up was
+inconclusive. Statements about how an original engine, format or tool behaves
+cite external sources; a claim that could not be verified names the issue that
+tracks it instead of being stated as fact.
 
 **Tracking**: #7445 (parent). Phases: #7446 (0), #7447 (1), #7448 (2), #7449 (3), #7450 (4), #7451 (5). Phase 0's verify items are listed in #7446, and the state of each is in the [Phase 0 findings](../../crates/spt/docs/phase0-findings.md). Items filed to close later: #7459 and #7460 (Phase 2), #7461 (3), #7462 (4), #7463 (5).
 
@@ -24,18 +20,17 @@ distant tree ring, `.nif` trees, authoring tools, and linking any SpeedTree
 runtime or SDK.
 
 **Related**: this document states the *promise*; the designs below own the
-*how*. Every mechanism promised here has an owner in this table, or Phase 0
-writes the missing design.
+*how*. Every mechanism promised here has an owner in this table.
 
 | Mechanism | Owning design |
 |---|---|
 | `.spt` byte format and parameter walk | [format notes](../../crates/spt/docs/format-notes.md) |
-| Generator, import shape, RT boundary, wind, LOD chain | [EXAL Trees](../engine/exal-trees.md) (Phase 0 rewrites it) |
+| Generator, import shape, RT boundary, wind, LOD chain | [EXAL Trees](../engine/exal-trees.md) |
 | Outdoor translation boundary, distant rings | [EXAL](../engine/exal.md) |
 | Canonical material for bark and foliage | [NIFAL](../engine/nifal.md) |
 | Distant tree tiers | [Distant LOD Completion PRD](distant-lod-completion.md) |
-| Trunk colliders and overrides | [PHYSAL](../engine/physal.md) (Phase 0 adds the tree section) |
-| Resemblance tool and metric definitions | [EXAL Trees](../engine/exal-trees.md) (Phase 0 adds the section) |
+| Trunk colliders and overrides | [PHYSAL §8](../engine/physal.md#8-trees) |
+| Resemblance tool and metric definitions | [EXAL Trees §11](../engine/exal-trees.md#11-resemblance-tool-and-metrics) |
 
 Normative terms **MUST**, **SHOULD** and **MAY** have their RFC 2119
 meanings, as in the related designs. Requirement IDs use the `TREE-` prefix.
@@ -48,31 +43,28 @@ The owner's framing (2026-11-28): "Generate real 3D trees. This will be a
 huge quality improvement."
 
 This is for anyone walking outdoors in the three games that use `.spt`
-trees. At HEAD on 2026-11-28 each such tree is one camera-facing quad
-(`placeholder_billboard_mesh`, `crates/spt/src/import/mod.rs:358`) textured
-with `TREE.ICON` ahead of any other image (`import_spt_scene`, same file,
-line 183). In the vanilla samples inspected, `ICON` is a sheet of detached
-foliage or twig clusters, so a tree shows loose leaves with no trunk, and a
-wasteland shrub shows flat twig sprays.
+trees. When this PRD was written (`fa81d4e37`) each such tree was one
+camera-facing quad textured with `TREE.ICON` ahead of any other image. In the
+vanilla samples inspected, `ICON` is a sheet of detached foliage or twig
+clusters, so a tree showed loose leaves with no trunk, and a wasteland shrub
+showed flat twig sprays. At HEAD on 2026-12-07 a tree is still one quad with
+default settings (`placeholder_billboard_mesh`,
+`crates/spt/src/import/mod.rs`), now textured with the reference billboard
+where one resolves (`50abc1c22`); generated geometry draws only with the
+preview setting `render.tree_geometry_preview`.
 
-The placed content below is direct `REFR` references to `.spt` `TREE` bases
-in each base master, counted 2026-11-28. Phase 0 reproduces it with a
-checked-in census.
-
-| Game | Distinct `.spt` models named by `TREE` records | Direct placements |
-|---|---:|---:|
-| Oblivion | 139 | 141 612 |
-| Fallout 3 | 9 | 39 811 |
-| Fallout: New Vegas | 3 | 18 418 |
+The content at stake is every `.spt` model that the `TREE` records of the three
+base masters name, and its direct placements. The
+[record census](../../crates/spt/docs/tree-record-census.md) counts both.
 
 No vanilla `.spt` in the corpus holds a stored tree mesh
 ([format notes, 2026-09-07](../../crates/spt/docs/format-notes.md#2026-09-07--phase-21-geometry-tail-dissection-closeout-of-3808)).
 It holds settings and curves. The third-party converter
 [spttools](https://github.com/anahuj/spttools) names them as seeds, per-level
 branch, frond, leaf, wind, collision and detail-level parameters. Its format
-file also describes an optional leaf-mesh section (71000 up) whose sampled
-tags occur in none of the models of the table above. **Phase 0: verify** with
-the tag census. In the sources read, nothing describes the algorithm that
+file also describes an optional leaf-mesh section (71000 up); the
+[tag census](../../crates/spt/docs/tag-census.md) finds none in the vanilla
+corpus. In the sources read, nothing describes the algorithm that
 turns these settings into a tree.
 
 The corollary that shapes every requirement: **ByroRedux builds its own
@@ -93,7 +85,7 @@ never promised to be the same tree branch for branch.**
 | **Leaf card** | A textured quad that draws a cluster of foliage |
 | **Variant** | The geometry for one combination of definition, `TREE` record and seed |
 | **Reference billboard** | `textures\trees\billboards\<model stem>.dds`, the shipped whole-plant image |
-| **Placeholder** | The single camera-facing quad that ships today |
+| **Placeholder** | The single camera-facing quad drawn by default |
 | **Per-tree checks** | The automatic checks on one variant: height (TREE-GEN-008), cover from every side (TREE-VER-007), textures (TREE-VER-008), ground (TREE-VER-014) and trunk axis (TREE-VER-015) |
 | **Owner review** | The owner's verdict on one model from its sheet (TREE-VER-016). Approval means it reads as that species in trunk habit, branching, crown shape and foliage, not that branches match (§10 Q2) |
 | **Target height** | The height the check of TREE-GEN-008 compares against |
@@ -130,6 +122,13 @@ many of its tags are in each state. A coverage report states both.
 
 A model counts as **Generated** only when all of its variants do.
 
+The table gives what the outcome alone decides. A **Generated** variant is
+still drawn without geometry (the placeholder, or the far tier once it exists)
+when the shared geometry pool has no room for it (TREE-GEN-033) or the resident
+cap refuses it (TREE-GEN-024), and as the placeholder when it is an unapproved
+original (TREE-GEN-016) or a modified tree that fails a check (TREE-GEN-029).
+The coverage report names which applied.
+
 The families and their tag ranges follow the spttools naming, which is a
 lead to verify (§10 Q1) and not yet a fact. How many of each family's tags are
 in each state is not written here: the TREE-DEC-005 command generates the
@@ -150,12 +149,9 @@ in each state is not written here: the TREE-DEC-005 command generates the
 | 10 | Everything from 14000 up, including frond maps, bark mapping, flares, self-shadow, composite map and leaf wind |
 | 11 | Unnamed block (5000–5006) |
 
-A byte search on 2026-11-28 of the 151 models in the §1 table found that
-every file contains all of 5000–5006, that the first 13008 follows the first
-14007 in every file, and that no file contains any of these sampled
-later-version or leaf-mesh tags: 23002, 25002, 25007, 26004, 26023, 27002,
-30002, 40002, 50004, 60006, 70002, 71001, 72001, 75002. A byte search shows
-values occur or do not; it says nothing about what they mean.
+The [tag census](../../crates/spt/docs/tag-census.md) lists every tag the
+corpus holds; it finds no leaf-mesh or later-version section. That a tag occurs
+says nothing about what it means.
 
 ---
 
@@ -213,19 +209,24 @@ not imply phase order (§9).
   the generation first, last and frequency values for one level sit in the
   block of the level before it (for leaves, in the last branch level's
   block), and that the leaf block reuses some slots for other meanings.
-  **Phase 0: verify** all three against the level-count parameter on every
-  corpus file.
+  Phase 0 found the blocks one per level and the storage offset structurally
+  supported on every corpus file, which verifies no name
+  ([findings V2](../../crates/spt/docs/phase0-findings.md#v2--levels-and-leaf-slots)). What a reused leaf slot means
+  is open (#7460).
 - **TREE-DEC-004.** Curve text MUST parse into typed control points.
-  **Phase 0: verify** the meaning of the header numbers and of each point's
-  five values; controlled comparison of definitions that differ in one curve
-  would settle it.
+  The meaning of the header numbers and of each point's five values is open
+  (#7460): every curve fits one reading, which nothing yet tells from another
+  ([findings V3](../../crates/spt/docs/phase0-findings.md#v3--curves)). Controlled comparison of definitions that
+  differ in one curve would settle it.
 - **TREE-DEC-005.** A command MUST print, for each corpus file, the number
   of each family's tags in each parameter state.
 - **TREE-DEC-006.** `SNAM` MUST be decoded as SpeedTree seeds
   ([UESP TREE format](https://en.uesp.net/wiki/Oblivion_Mod:Mod_File_Format/TREE)).
-  Today, at `348201597`, `crates/plugin/src/esm/records/tree.rs` reads it as
-  seeds for a record whose model is a `.spt`, and no importer reads them.
-  **Phase 0: verify** that Fallout 3 and New Vegas use the Oblivion layout.
+  At HEAD on 2026-12-07 `crates/plugin/src/esm/records/tree.rs` reads it as
+  seeds for a record whose model is a `.spt`, and the cell loader picks a
+  placement's seed from them (`cell_loader/references/tree_geometry.rs`).
+  Fallout 3 and New Vegas use the same layout
+  ([findings V4](../../crates/spt/docs/phase0-findings.md#summary)).
 - **TREE-DEC-007.** spttools source code MUST NOT be copied into the
   repository; its parameter names are leads only (§10 Q1).
 - **TREE-DEC-008.** The TREE-DEC-005 command MUST also print every variant's
@@ -233,21 +234,25 @@ not imply phase order (§9).
 - **TREE-DEC-009.** `CNAM` MUST be decoded into its named fields, with Shadow
   Radius read as an integer
   ([same page](https://en.uesp.net/wiki/Oblivion_Mod:Mod_File_Format/TREE)).
-  Today, at `348201597`, the 32-byte layout is decoded into named fields with a
-  signed integer radius, and no importer reads them. **Phase 0: verify** the
-  layout on Fallout 3 and New Vegas.
+  At HEAD on 2026-12-07 the 32-byte layout is decoded into named fields with a
+  signed integer radius, and the cell loader passes Leaf Curvature and the two
+  leaf angles to the generator (`leaf_shape`,
+  `cell_loader/references/tree_geometry.rs`). Fallout 3 and New Vegas use the
+  same layout ([findings V4](../../crates/spt/docs/phase0-findings.md#summary)).
 - **TREE-DEC-010.** A definition containing a tag or section the walker does
   not know, including later-version sections a mod may carry, MUST end as
   Partial or Fallback naming the tag, never as a silently truncated parse.
-  Today, at `348201597`, a walk that cannot continue keeps what it read and
+  At HEAD on 2026-12-07 a walk that cannot continue keeps what it read and
   records the tag, offset and reason (`crates/spt/src/scene.rs`,
-  `SptScene::stop`); the engine logs them and draws the placeholder. Variant
-  outcomes are first reported in Phase 2 (TREE-DEC-008).
+  `SptScene::stop`); the engine logs them and draws the placeholder, and the
+  generator ends such a definition as Fallback
+  (`crates/spt/src/generate/params.rs`).
 - **TREE-DEC-011.** A name MUST move from Provisional to Consumed only on a
   corpus check that tests what the name claims, or on the TREE-VER-010 test,
   and its record MUST say which kind of evidence it was: **structural** or
   **generator-fit**. The census of 2026-11-28 verified three names
-  structurally and none of those that shape a tree
+  structurally: the file version, the leaf-map count and the level count. No
+  per-level branch or leaf setting is among them
   ([tag census](../../crates/spt/docs/tag-census.md)). A fourth, tag 13008, is
   withdrawn: its check compared a frond-map count that is 1 in every file, so
   it could not fail.
@@ -268,20 +273,27 @@ not imply phase order (§9).
 - **TREE-GEN-003.** With a flare count above zero, the trunk's base
   cross-sections SHOULD differ from the zero-flare output.
 - **TREE-GEN-004.** A definition with fronds enabled MUST produce frond
-  geometry. **Phase 0: verify** which vanilla models enable them.
+  geometry. Which vanilla models enable them is read from an unverified name,
+  tag 13007 (#7461).
 - **TREE-GEN-005.** Foliage MUST be leaf cards placed by the authored leaf
-  rules, each sampling the texture region the definition assigns; in a
-  synthetic definition, changing only the assigned region MUST change only
-  card texture coordinates. **Phase 0: verify** that the texture-coordinate
-  quads (family 7 and the composite-map block) are those regions.
-- **TREE-GEN-006.** Bark and foliage textures MUST resolve from the loaded
+  rules: the leaf level's first, last and frequency values (tags 6010–6012),
+  each leaf map's orientation variance, origin and card size (4002, 4004, 4005)
+  and the record's Minimum and Maximum Leaf Angle. Each card samples the
+  texture region the definition assigns; in a synthetic definition, changing
+  only the assigned region MUST change only card texture coordinates. The leaf
+  quads (10002) are those regions, one per leaf map, and the composite-map quad
+  picks out none ([findings V6](../../crates/spt/docs/phase0-findings.md#v6--leaf-texture-regions)). The tag names
+  are Provisional.
+- **TREE-GEN-006.** Bark and foliage textures MUST be taken from the loaded
   archives, with `TREE.ICON` as the foliage texture, which the
   [Construction Set wiki](https://cs.uesp.net/wiki/Tree) calls the tree's
-  leaf texture.
+  leaf texture. One that does not resolve leaves its component out (foliage and
+  fronds, TREE-GEN-031) or makes the variant Partial (bark).
 - **TREE-GEN-007.** In a synthetic definition, raising Leaf Curvature
   ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) MUST increase the
-  angle between leaf normals and their flat-card normal. **Phase 0:** set
-  the angle rule.
+  angle between leaf normals and their flat-card normal. The rule is an
+  engine choice: each corner normal leans `atan(C)` outward
+  ([EXAL Trees §8.4](../engine/exal-trees.md#84-pipeline)).
 - **TREE-GEN-008.** A generated tree's height MUST match the target height
   within the tolerance set under TREE-VER-006; crown width is reported, not
   checked, because it varies with the seed. Until #7459 is closed the target
@@ -293,7 +305,8 @@ not imply phase order (§9).
   generator. How the original sizes a tree is open (#7459).
 - **TREE-GEN-009.** For one record, two different `SNAM` seeds MUST give
   different vertex buffers. A record with no seed MUST use the definition's
-  main seed (**Phase 0: verify** which parameter that is). In `Oblivion.esm`
+  main seed (read as tag 2005: supported by the records, not verified;
+  [findings V9](../../crates/spt/docs/phase0-findings.md#v9--seeds)). In `Oblivion.esm`
   the records author 369 distinct record–seed pairs, and two records
   (`TestToddTree02`, `TestToddTree03`) author none (2026-11-28).
 - **TREE-GEN-010.** A Fallback variant MUST draw the placeholder.
@@ -304,26 +317,31 @@ not imply phase order (§9).
 - **TREE-GEN-013.** A leaf card MUST keep a fixed orientation relative to its
   branch and MUST NOT turn with the camera (§10 Q3).
 - **TREE-GEN-014.** A variant MUST be generated at load off the main thread
-  (§10 Q5). Today the streaming pre-parse skips `.spt`
-  (`PreflightDecision::SkipSpt`) and the cell loader parses it
-  (`references/synth_child.rs`), so this needs a new worker path.
+  (§10 Q5). At HEAD on 2026-12-07, behind the preview setting, exterior cells
+  grow variants on the streaming worker (`streaming/pre_parse.rs`) and interior
+  loads on a thread of their own (`GrowingTrees`,
+  `cell_loader/references/tree_geometry.rs`). The loose `--tree` route, and a
+  variant no worker staged, still grow inline.
 - **TREE-GEN-015.** A placement MUST get the same variant across loads,
   restarts, save and load, and any load-order change that does not change its
   record; the choice therefore MUST NOT depend on a load-order-relative ID.
-  **Phase 0: verify** how the original assigns seeds to placements.
+  How the original assigns seeds to placements is open (#7461; §6 row 15).
 - **TREE-GEN-016.** With default settings an original tree MUST draw the
   placeholder unless every one of its variants passes the per-tree checks and
   the model holds a current owner approval (TREE-VER-017 and 018).
 - **TREE-GEN-017.** A texture that does not resolve MUST appear in the
   coverage report by path.
-- **TREE-GEN-018.** The placeholder drawn for a Fallback or Partial variant
-  MUST have its reason in the coverage report.
+- **TREE-GEN-018.** A placeholder drawn for any variant MUST have its reason
+  in the coverage report: Fallback, Partial, an unapproved original
+  (TREE-GEN-016), a failed check (TREE-GEN-029), no pool room (TREE-GEN-033) or
+  the resident cap (TREE-GEN-024).
 - **TREE-GEN-020.** A variant that exceeds its vertex, index or recursion
   budget (numbers set under TREE-VER-006) MUST end as Fallback naming the
   budget.
 - **TREE-GEN-021.** Generated variants MUST be cached in memory, with no
-  on-disk geometry cache (§10 Q5). The cache key MUST include the seed; today
-  it is model path and record (`spt_cache_key`).
+  on-disk geometry cache (§10 Q5). The cache key MUST include the seed. At
+  HEAD on 2026-12-07 a generated variant's key adds the seed to the model path
+  and record (`cell_loader/nif_import_registry.rs`).
 - **TREE-GEN-022.** While generating, the generator MUST NOT read
   reference-billboard pixels, and MUST NOT use any stored value derived from
   them except global constants and readings of parameters chosen on the
@@ -363,19 +381,24 @@ not imply phase order (§9).
   that was left out, with the texture paths tried. Which settings call for
   them (a leaf frequency above zero; tag 13007, #7461) are leads.
 - **TREE-GEN-032.** Tree geometry MUST NOT cause the shared geometry pool to
-  refuse any upload. A variant that cannot be held without causing a refusal
+  refuse any upload: at each game's densest tree fixture, at the default
+  full-detail radius with full trees on, the pool records none. The
+  TREE-GEN-024 cap is a ceiling, not room set aside. At HEAD on 2026-12-07
+  generated trees upload in their own admission class, below props and held off
+  a stated bound of the props' room (`GeometryAdmissionClass::Tree`,
+  `crates/renderer/src/mesh/pool_limits.rs`;
+  [EXAL Trees §4.5](../engine/exal-trees.md#45-residency-and-shared-limits)).
+- **TREE-GEN-033.** A variant that cannot be held without causing a refusal
   MUST be drawn without geometry (as the far tier of TREE-LOD-001, or as the
-  placeholder until that tier exists), and the coverage report MUST say so. The
-  TREE-GEN-024 cap is a ceiling, not room set aside. At each game's densest tree
-  fixture, at the default full-detail radius with full trees on, the pool MUST
-  record no refused upload, and no tree that would otherwise be drawn as
-  geometry may lack it for want of room. Today, at `a8ee65d44`, cell placements
-  and tree and object LOD upload in one admission class
-  (`GeometryAdmissionClass::Prop`, `cell_loader/spawn/mesh_instance.rs`,
-  `cell_loader/tree_lod.rs`, `cell_loader/object_lod.rs`), a cell whose upload
-  is refused keeps the gap until it reloads (`byroredux/src/app_step.rs`,
-  #6106), and at the New Vegas fixture that class had 353 843 vertices free
-  ([baseline](../engine/exal-trees.md#baseline-measured-2026-11-28)).
+  placeholder until that tier exists), and the coverage report MUST say so.
+- **TREE-GEN-034.** At each game's densest tree fixture, at the default
+  full-detail radius with full trees on, a tree that would otherwise be drawn
+  as geometry MUST NOT lack it for want of pool room.
+- **TREE-GEN-035.** Once the far tier exists, the TREE-GEN-024 cap MUST NOT
+  leave a tree inside the full-tree distance without geometry at those fixtures
+  (§10 Q6). Until then a variant the cap refuses draws the placeholder and
+  breaks no rule; measured 2026-12-05, Oblivion's fixture reaches the byte cap
+  ([EXAL Trees §4.5](../engine/exal-trees.md#45-residency-and-shared-limits)).
 
 ### 5.3 Rendering (`TREE-RND`)
 
@@ -403,12 +426,14 @@ not imply phase order (§9).
 - **TREE-RND-009.** A ray that exhausts the cutout-skip budget inside a crown
   MUST NOT be reported as unoccluded. A test crown with more card layers than
   the budget MUST match a reference within a threshold set under
-  TREE-VER-006, with the exhaustion rate and ray cost reported. Today static
-  geometry is built opaque (`acceleration/blas_static.rs`), cutouts are
-  emulated by restarting the ray up to `MAX_ALPHA_SKIP_LAYERS` (8) times, the
-  shadow-transmittance march (`include/shadow_transport.glsl`) returns
-  unblocked when they run out, and `traceShadowBinary`, used by caustic and
-  volumetric rays, treats a card as solid.
+  TREE-VER-006, with the exhaustion rate and ray cost reported. At HEAD on
+  2026-12-07 static geometry is built opaque (`acceleration/predicates.rs`),
+  cutouts are emulated by restarting the ray up to `MAX_ALPHA_SKIP_LAYERS` (8)
+  times, and the shadow-transmittance march (`include/shadow_transport.glsl`)
+  returns unblocked when they run out. Caustic rays, interior sun rays and
+  local-light volumetric rays treat a card as solid (`traceShadowBinary`); the
+  open-sky volumetric sun ray honours cutouts and stays blocked when its budget
+  runs out (`volumetrics_inject.comp`).
 
 ### 5.4 Level of detail (`TREE-LOD`)
 
@@ -416,8 +441,10 @@ not imply phase order (§9).
   cells MUST draw its reference billboard, sized from the placing record
   under the TREE-VER-003 framing rule; records that share a model can author
   different sizes. If no reference billboard resolves, it MUST draw the
-  placeholder and the report MUST say so. Today the placeholder sizes its
-  quad from `OBND` before `BNAM` (`compute_billboard_size`).
+  placeholder and the report MUST say so. At HEAD on 2026-12-07 the
+  placeholder draws the reference billboard at its `BNAM` width-to-height ratio
+  and `OBND` height, and without one sizes from `OBND` before `BNAM`
+  (`compute_billboard_size`, `crates/spt/src/import/mod.rs`).
 - **TREE-LOD-002.** During a tier transition the two tiers' coverage MUST be
   complementary per pixel and per ray-traced instance, so no placement is
   doubled or missing at any distance.
@@ -449,29 +476,29 @@ not imply phase order (§9).
 - **TREE-COL-001.** A full tree's trunk MUST get a collider sized from a
   named size field of the definition
   ([Construction Set wiki](https://cs.uesp.net/wiki/Tree), which states this
-  for Oblivion from trunk height and radius). **Phase 0: verify** the fields,
-  the use of the definition's collision primitives, and Fallout behaviour.
-  Today trees have no collider
-  (`byroredux/src/cell_loader/references/import.rs:547`).
+  for Oblivion from trunk height and radius). The fields, the use of the
+  definition's collision primitives and Fallout behaviour are open (#7463). At
+  HEAD on 2026-12-07 no tree has a collider (`spt_cached_import`,
+  `byroredux/src/cell_loader/references/import.rs`).
 - **TREE-COL-002.** A `.nif` in `meshes\trees\` with the model's stem MUST
   replace the generated collider
   ([same page](https://cs.uesp.net/wiki/Tree), for Oblivion). Vanilla Oblivion
   with Shivering Isles ships 17 such files for models a `TREE` record names,
   7 in `Oblivion - Meshes.bsa` and 10 in `DLCShiveringIsles - Meshes.bsa`; the
   Fallout 3 and New Vegas base mesh archives hold none (2026-11-28).
-  **Phase 0: verify** the rule for
-  Fallout 3 and New Vegas with a GECK source or an observation in the
-  original game.
+  The rule for Fallout 3 and New Vegas is open (#7463); a GECK source or an
+  observation in the original game would settle it.
 - **TREE-COL-003.** A generated render mesh MUST NOT receive a synthesized
-  collider, from the first phase that draws one. Today `TREE` sits in the
-  architecture render layer (`crates/plugin/src/record.rs`), a `.spt` import
-  has default collision authoring, and `missing_collision_fallback` in
-  `cell_loader/spawn.rs` therefore asks for a triangle-mesh collider; only the
-  placeholder's alpha test excludes it (`render_geometry_can_collide`).
-  Opaque bark would not be excluded.
+  collider, from the first phase that draws one. `TREE` sits in the
+  architecture render layer (`crates/plugin/src/record.rs`), where
+  `missing_collision_fallback` (`cell_loader/spawn.rs`) gives a triangle-mesh
+  collider to a model with default authoring. At HEAD on 2026-12-07 a generated
+  variant is authored walk-through and gets none
+  (`cell_loader/references/tree_geometry.rs`); the placeholder is excluded by
+  its alpha test (`render_geometry_can_collide`).
 - **TREE-COL-004.** A plant below the size cut-off MUST get no collider
-  ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)). **Phase 0:
-  verify** the cut-off.
+  ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)). The cut-off is
+  open (#7463); §8.1 gives a provisional one.
 
 ### 5.7 Verification (`TREE-VER`)
 
@@ -612,16 +639,17 @@ not imply phase order (§9).
 | 2 | Leaf cards are billboards that rock and rustle ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Cards keep a fixed orientation on their branch (TREE-GEN-013) | — | A card seen edge-on thins the crown → TREE-VER-007 |
 | 3 | Branch and leaf dimming darken trunk and inner foliage ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Ray-traced occlusion provides the darkening; authored dimming is **Decoded**, not applied | Baked crown shading | Crowns read flat if rays pass through them → TREE-RND-006, TREE-RND-009; judged on the TREE-VER-002 sheets |
 | 4 | Collision is created from the trunk ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Same rule applied to our trunk | — | Our trunk may differ in thickness → TREE-COL-002 keeps authored overrides |
-| 5 | Rock and rustle turn about camera-related axes ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Card-local axes (TREE-WIND-002) | Camera-relative motion | Leaf motion looks different; Phase 0 defines the axes |
+| 5 | Rock and rustle turn about camera-related axes ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | Card-local axes (TREE-WIND-002) | Camera-relative motion | Leaf motion looks different; the axes are an engine choice ([EXAL Trees §6.2](../engine/exal-trees.md#62-leaf-rock-and-rustle-vertex-motion)) |
 | 6 | Shadow Radius sets how far a canopy shadow effect is drawn under a tree ([Construction Set wiki](https://cs.uesp.net/wiki/Tree)) | The value is **Decoded**, not drawn; ray-traced shadows replace the effect | The canopy shadow effect | Weaker shade under the crown → TREE-RND-006, TREE-RND-009 |
-| 7 | **Phase 0: verify** how the original lights and shadows moving trees | One shared acceleration structure per variant, with per-placement wind | — | Shadows and reflections stand still while trees move, or moving foliage shadows itself → TREE-RND-007 |
+| 7 | — (how the original lights and shadows moving trees is open, #7462) | One shared acceleration structure per variant, with per-placement wind | — | Shadows and reflections stand still while trees move, or moving foliage shadows itself → TREE-RND-007 |
 | 8 | — (an engine constraint, no original counterpart) | Crowns are many alpha-tested layers under a bounded cutout-skip budget | — | Light leaks through dense crowns, and ray cost rises → TREE-RND-009 |
-| 9 | — (how the original reads each parameter is not described by any source read) | Trees may be drawn from Provisional readings, and some names are verified only by how well our generator fits | — | A wrong reading can fit because other choices make up for it, and silhouette metrics may not feel one parameter at all. Generator-fit evidence is weaker than observing the original tool, held-out sets are small for the Fallout games (nine and three models), and some names may stay Provisional for good → TREE-VER-010 to 013, TREE-DEC-011, TREE-DEC-012 |
+| 9 | — (how the original reads each parameter is not described by any source read) | Trees may be drawn from Provisional readings, and some names are verified only by how well our generator fits | — | A wrong reading can fit because other choices make up for it, and silhouette metrics may not feel one parameter at all. Generator-fit evidence is weaker than observing the original tool, Fallout 3 holds out three models and New Vegas none ([species split](../../crates/spt/docs/species-split.md)), so New Vegas has no held-out score, and some names may stay Provisional for good → TREE-VER-010 to 013, TREE-DEC-011, TREE-DEC-012 |
 | 10 | — (an acceptance rule, no original counterpart) | Each original tree is judged by automatic checks that do not depend on branch layout and by the owner's eye; species recognition is scored only across the set | A per-tree outline threshold | Review is judgement, has to cover every model and is voided when output changes. The recognition measure was chosen on nine near-twin pairs, all one family of sparse plants, and ranks only about half of them in the top five → TREE-VER-016 to 023 |
 | 11 | — (an acceptance rule, no original counterpart) | Modified trees are drawn as full trees on automatic checks alone | Owner review, for mod content | Nobody looks at them first, and no check judges likeness. A one-byte change makes even a rejected original count as modified. An unpatched game release whose files differ from the manifest's would show its trees unreviewed, which TREE-VER-025 and scenario 9 make visible. The cover-from-every-side check must run at load, within TREE-GEN-026 → TREE-GEN-029, 030, TREE-VER-024, 025 |
 | 12 | — (no source read says what the original does with a leaf or frond setting that has no texture) | The component is left out and the variant can still be Generated (TREE-GEN-031) | The placeholder, for that case | A broken texture path, in a mod or through an engine fault, gives a bare tree instead of the placeholder, and a modified tree is then drawn bare with no review → the TREE-GEN-031 report and scenario 1; an original's approval lapses because its output changes (TREE-VER-018) |
-| 13 | — (an engine constraint, no original counterpart) | Tree geometry gives up pool room to everything else | — | Where the shared pool is nearly full, as it may be with mods, nearby trees draw without geometry. The fixtures test only the vanilla densest poses → TREE-GEN-032 and its report |
+| 13 | — (an engine constraint, no original counterpart) | Tree geometry gives up pool room to everything else | — | Where the shared pool is nearly full, as it may be with mods, nearby trees draw without geometry. The fixtures test only the vanilla densest poses → TREE-GEN-032 to 034 |
 | 14 | — (an acceptance rule, no original counterpart) | The GPU frame-cost limit applies only with the clocks held | A GPU limit that always applies | If the clocks cannot be held, scenario 5 can pass with the GPU cost only reported → TREE-VER-028 |
+| 15 | — (how the original picks a placement's seed is open, #7461) | A fixed hash of the placement's owning plugin and plugin-local ID picks one of the record's seeds (TREE-GEN-015) | — | A placement may show a different variant than in the original game; #7461 settles whether the rule can be matched |
 
 ---
 
@@ -659,13 +687,15 @@ A scenario passes when:
    meets TREE-VER-021.
 3. `docs/smoke-tests/m-trees.sh all`, extended to count full trees, passes
    with no missing tree textures.
-4. A `collision` mode of that script walks into a Phase 0 named trunk
-   placement in each game and is stopped, walks through a named shrub, and
-   for `treecottonwoodsu` reports the `meshes\trees` collider.
-5. A bench at a pinned camera on the densest tree fixture of each game, at the
+4. A `collision` mode of that script walks into each game's trunk placement
+   and is stopped, walks through its shrub, and for `treecottonwoodsu` reports
+   the `meshes\trees` collider. The placements are the *Test placements* of the
+   [record census](../../crates/spt/docs/tree-record-census.md).
+5. A bench at a pinned camera on the densest tree fixture of each game (poses
+   in the [EXAL Trees baseline](../engine/exal-trees.md#baseline-measured-2026-11-28)), at the
    default full-detail radius and a pinned ray tier, stays within every §8.1
    budget that applies, with frame cost measured under TREE-VER-026 to 028;
-   every full tree drawn has a ray-traced instance, and TREE-GEN-032 holds.
+   every full tree drawn has a ray-traced instance, and TREE-GEN-032, 034 and 035 hold.
 6. A `wind` mode of the script, calm and windy at fixed sample times, meets
    TREE-WIND-001 to 003 and the TREE-RND-007 limit.
 7. A `lod` mode steps a pinned camera across each tier distance, including the
@@ -686,8 +716,9 @@ A scenario passes when:
 Numbers are published in a SpeedTree table that Phase 1 adds to
 [ROADMAP.md](../../ROADMAP.md). A model passes the per-tree checks only if all
 its variants do. The spread measure's band count and azimuths are fixed under
-TREE-VER-006. Six `Oblivion.esm` records author no `ICON`; **Phase 0:
-verify** which of them are bare.
+TREE-VER-006. The six `Oblivion.esm` records that author no `ICON` have
+nothing to draw leaves with
+([findings V16](../../crates/spt/docs/phase0-findings.md#v16--records-without-an-icon)).
 
 | Metric | Definition | Granularity |
 |---|---|---|
@@ -712,7 +743,7 @@ verify** which of them are bare.
 | Tree geometry cost | Triangles, mesh bytes and acceleration-structure bytes | per variant, per fixture and total resident |
 | Generation time | Time per variant, and worst added cell-load time | per fixture |
 | Frame cost | CPU and GPU time with full trees minus with placeholders at one pose (TREE-VER-026) | per fixture |
-| Refused uploads | Uploads the geometry pool refused, and trees left without geometry for want of room (TREE-GEN-032) | per fixture |
+| Refused uploads | Uploads the geometry pool refused, and trees left without geometry for want of pool room (TREE-GEN-032, 034) or by the resident cap (TREE-GEN-035) | per fixture |
 
 The outline measures are not a per-tree pass rule. The
 [billboard census](../../crates/spt/docs/billboard-census.md) found that they
@@ -751,7 +782,7 @@ each was chosen, and the measurements behind the budgets, are in
 | Full variant | TREE-GEN-020 | at most 16 000 vertices, 20 000 triangles (60 000 indices), 3 000 leaf cards and 4 000 branches |
 | Recursion | TREE-GEN-020 | at most 8 levels |
 | Reduced variant | TREE-GEN-020, TREE-LOD-003 | at most 4 000 vertices |
-| Resident tree geometry | TREE-GEN-024 | at most 1 500 000 pool vertices and 256 MiB of vertex, index and acceleration-structure bytes; TREE-GEN-032 also applies |
+| Resident tree geometry | TREE-GEN-024 | at most 1 500 000 pool vertices and 256 MiB of vertex, index and acceleration-structure bytes; TREE-GEN-032 and 035 also apply |
 | CPU frame cost † | TREE-G-004 | at most 1.0 ms at each game's densest pose, 1280×720 output, FSR Quality (TREE-VER-026, 027) |
 | GPU frame cost † | TREE-G-004 | at most 4.0 ms at the same poses and settings on an RTX 4070 Ti (TREE-VER-026 to 028) |
 | Generation time † | TREE-G-004 | per variant, median at most 10 ms and worst at most 50 ms, off the main thread |
@@ -804,7 +835,7 @@ published from the TREE-DEC-005 report.
 **Phase 2 — Trunk, branches and first leaves, with the yardstick.** Starts
 only after the TREE-VER-006 and TREE-VER-011 revision rows. TREE-DEC-002,
 008, 011 and 012; TREE-GEN-028; TREE-VER-010, 012 and 013; TREE-GEN-001,
-002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023, 027, 031 and 032;
+002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023, 027, 031, 032, 033 and 034;
 TREE-COL-003; TREE-VER-001 to 004, 007, 008, 014 to 016 and 019; and a minimal leaf-card pass
 (TREE-GEN-005, 007, 013) for four species: `TreeWhitePineForest` (conifer),
 `WhiteOak01` (broadleaf), `WastelandShrub01` (shrub) and `TreeKvatchBurnt`
@@ -822,7 +853,7 @@ saved, and the owner records a go or stop for Phase 4.
 
 **Phase 4 — Forests.** Starts after the Phase 3 exit and depends on the Q4
 placeholder fix. TREE-RND-001 to 009 (007 for still trees and its design),
-TREE-LOD-001 to 006, TREE-GEN-016, 024, 025, 026, 029 and 030, TREE-VER-025
+TREE-LOD-001 to 006, TREE-GEN-016, 024, 025, 026, 029, 030 and 035, TREE-VER-025
 to 028; full trees become the default. Exit: scenarios 3, 5, 7 and 9 pass.
 
 **Phase 5 — Wind and collision.** TREE-WIND-001 to 003, TREE-COL-001, 002 and
@@ -875,6 +906,13 @@ pass, and frame cost with wind is within budget.
    without measurement (TREE-VER-006); Phase 2 reports the first
    measurement.
    **Decided** (2026-11-28): at load, off the main thread, cached in memory (TREE-GEN-014).
+6. **Q6 — Does a tree the memory cap leaves without geometry break the
+   pool-room rule?** Recommended: no. "Room" means the shared geometry pool.
+   Until the far tier exists every loaded tree holds geometry, so a cap
+   fallback is allowed, and Phase 4 checks again with the far tier in place.
+   Alternative: yes, which means raising the TREE-GEN-024 cap or shrinking tree
+   memory now, ahead of the far tier.
+   **Decided** (2026-12-07): no; pool room only, with the cap checked again at Phase 4 (TREE-GEN-034, TREE-GEN-035).
 
 ---
 
@@ -922,3 +960,6 @@ pass, and frame cost with wind is within budget.
 | 17 | 2026-11-28 | Proposed, not approved. The first TREE-VER-006 numbers, in new §8.1; TREE-VER-006 now points there. A baseline at the three densest tree cells showed the proposed 1 500 000-vertex cap exceeds the 353 843 vertices free to trees at the New Vegas fixture. The owner then agreed in conversation to three changes: no upload refused with full trees on, handled from Phase 2 (TREE-GEN-032); CPU cost as the median of five alternating runs a side, after a placeholder-only check (TREE-VER-026, 027); and a GPU limit that applies only with held clocks (TREE-VER-028). Added by this draft, not part of those choices: trees may not satisfy the no-refusal rule by dropping to the far tier at a fixture; the run conditions (one session, no build or second engine); which timers the CPU and GPU sums take; the clock samples; and a placeholder-only difference of half the limit blocks the comparison. Also scenario 5, §6 rows 13 and 14, a §8 metric, §9, the §11 map relabelled for the rewritten design, and the status line's on-screen check of the placeholder fix | claude: revise |
 | 18 | 2026-11-28 | Owner approved revision 17 as drafted: the §8.1 limits and the three changes, with its additions (no silent fallback at the fixtures, the timer sums, the run conditions and clock samples, and the half-limit placeholder-only block). This is the approval of the numbers that TREE-VER-006 requires. No content change | owner: approved |
 | 19 | 2026-11-28 | Proposed, not approved. Phase 1 refresh (`348201597`): the hand-written state column of the §3 family table is removed in favour of the generated TREE-DEC-005 report, as §3 planned; the "Today" sentences of TREE-DEC-001, 006, 009 and 010 now describe that commit. Added by this draft: §3 counts a section marker as Decoded, which the report already does. No requirement changed | — |
+| 20 | 2026-12-07 | Owner approved revision 19 as drafted. No content change | owner: approved |
+| 21 | 2026-12-07 | Proposed, not approved. Review round 8 folded in. Corrected: which rays treat a cutout as solid (TREE-RND-009), the Fallout held-out counts (§6 row 9) and the verified names (TREE-DEC-011). Engine statements re-checked at HEAD after Phase 2, and the blanket `fa81d4e37` pin dropped. Phase 0 marks replaced by their results or open issues. Censuses linked in place of the §1 table and the §3 byte search. Placeholder reasons named (§3, TREE-GEN-018); leaf rules and texture handling stated (TREE-GEN-005, 006); TREE-GEN-032 split into 032–034; §6 row 15 (seed choice); fixtures linked from §7.2. The owner decided Q6 in conversation: the pool-room rule counts pool room only. Added by this draft, not part of that choice: TREE-GEN-035 reads "checked again at Phase 4" as a requirement that, once the far tier exists, the cap leaves no tree inside the full-tree distance without geometry at the fixtures | claude: revise |
+| 22 | 2026-12-07 | Owner approved revision 21 as drafted, including its addition: TREE-GEN-035 as a pass rule once the far tier exists. No content change | owner: approved |
