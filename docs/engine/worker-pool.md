@@ -122,8 +122,9 @@ So the migration splits the loop in two, and this refines the PRD's Q6 wording (
 | The loop that takes a cell request and submits and joins its parses | A coordinator lane: one thread the pool owns, counted and reported like a worker, not counted in `W`. It calls `wait` (§7) on its children |
 
 The coordinator lane keeps what Q6 asked for (the pool schedules it and reports it) and the property
-the in-place scope has today. The owner approved Q6 in its short form; this is recorded in the Phase 3
-issue so the owner can confirm the split.
+the in-place scope has today. The owner confirmed the split on 2026-12-06 (PRD Q6). One point is still
+open (#7795): §7's `wait` raises a job to Visible, which here would run every cell parse as Visible, so
+the coordinator needs a wait that keeps the class.
 
 ## 9. Reporting (WKP-OBS-001 to -003)
 
@@ -177,7 +178,7 @@ The budgets restate none of these numbers.
 
 | # | Point | Where it is settled |
 |---|---|---|
-| 1 | The coordinator-lane split of Q6 (§8) | Phase 3 issue; owner confirms |
+| 1 | The coordinator's wait must not raise its parses to Visible (§8; the Q6 split is confirmed) | Phase 3 (#7795) |
 | 2 | One-worker machines have no reserve (§2) | Phase 1 reports `W` and the rule; no gate depends on it |
 | 3 | Footprints, kind caps and class budgets are proposals | Phase 1, from the heap probe and the noise floor |
 | 4 | Whether `wait` running a job inline can hold a lock the job also wants | Phase 1 unit test: `wait` is called with no ECS lock held |
