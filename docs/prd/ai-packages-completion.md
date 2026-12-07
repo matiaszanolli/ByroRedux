@@ -1,6 +1,6 @@
 # AI Packages Completion — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 18 folds in review round 6. See §12 for the revision history.
+**Status**: ACTIVE (2026-12-07). Revision 19 folds in documented-source and plugin-data answers to Phase 0 verify items. See §12 for the revision history.
 
 It covers the remainder of milestone M42: the
 procedures, package fields and per-game prerequisites that do not run yet.
@@ -210,14 +210,23 @@ establishes absence.
 | Sit, UseIdleMarker | D | `no-runtime` pending leaf wiring and, on FO4+, the furniture state (AIP-TREE-004, AIP-SIT-003) | interaction (`resolve_command`) |
 | Acquire, Activate, Shout, UseWeapon | D | `no-runtime` (AIP-TREE-007) | interaction (`resolve_command`) |
 | Find, HoldPosition, KeepAnEyeOn, LockDoors, UnlockDoors, Say, UseMagic, Wait, FlightGrab, Hover, Orbit | D | `no-runtime` (AIP-TREE-007) | none |
-The FO4, FO76 and Starfield leaf vocabularies are not documented locally
+
+The FO4 and Starfield leaf vocabularies are not documented locally
 (the FO4 CK dump has only `Range (Procedure)` and `Sandbox (Procedure)`).
-**Phase 0: verify** the leaf names each of those masters authors by walking
-their decoded package and template trees in `Fallout4.esm`, `SeventySix.esm`
-and `Starfield.esm`. Use that inventory to check the per-leaf output added
-under AIP-DX-004 for the in-scope games. The existing
-`pack_ambient_shape_survey` example cannot settle it: it prints package
-shapes and procedure counts, not leaf names.
+Walking the decoded package and template trees of `Fallout4.esm` and
+`Starfield.esm` on 2026-12-07 gives the names below (**Phase 0: confirm**:
+the census code, `ai_package_census`, is not checked in yet). The two
+masters spell the head-tracking leaf differently. `SeventySix.esm` was not
+walked, because Fallout 76 is out of scope (§7.1).
+
+| Master | Authored leaf names |
+|---|---|
+| Both | Acquire, Activate, Eat, Escort, Find, Flee, Follow, FollowTo, ForceGreet, Guard, GuardArea, HoldPosition, KeepAnEyeOn, LockDoors, Orbit, Patrol, Range, Sandbox, Sit, Sleep, Travel, UnlockDoors, UseIdleMarker, UseMagic, UseWeapon, Wait |
+| FO4 only | Headtrack, Hover |
+| Starfield only | Ambush, Combat Travel, HeadTrack, PlayIdle, StayAway |
+
+Use that inventory to check the per-leaf output added under AIP-DX-004 for
+the in-scope games.
 
 ### 3.3 Prerequisites by game
 
@@ -510,20 +519,37 @@ Skyrim+ `BSFurnitureMarker` / `BSFurnitureMarkerNode` positions carry an
   instead (AIP-SEAT-007).
 - **AIP-SEAT-002.** Legacy (Oblivion / FO3 / FNV) markers MUST resolve to a
   marker kind from the `furnituremarkerXX` they refer to, through a table
-  checked in from a census. Today refs 1–10 resolve to Sleep and every
-  other ref to Sit (`imported_furniture_marker`,
-  `crates/nif/src/import/mod.rs`), so an actor can be seated at refs such as
-  19 and 22, which are authored by markers whose names read as wall and
-  standing-work positions (AIP-SEAT-003). The CS documents only "1 - 10 for
-  beds, and 11 - 20 for chairs"
-  ([CS: GetFurnitureMarkerID](https://cs.uesp.net/wiki/GetFurnitureMarkerID));
-  the GECK page for it is a stub that links back to the CS, and xEdit types
-  the FNV `FURN` `MNAM` marker flags as a raw byte array
-  (`wbDefinitionsFNV.pas:4769`), so no editor source names the refs above
-  14. **Phase 0: verify** what each ref *means*, settled by an editor source
-  or an observation of the original game; until then the table classifies
-  from the census data only. The census of vanilla refs is recorded in
-  [NPC Spawn → AI Packages §5](../engine/npc-spawn-ai-packages.md#marker-and-clip-evidence).
+  checked in from a census, and refs 19, 20 and 22 MUST NOT resolve to Sit.
+  Today refs 1–10 resolve to Sleep, 19 to Lean, 20 and 22 to Other (a kind
+  no seating or sleeping procedure takes) and the rest to Sit
+  (`legacy_marker_animation_type`, `crates/nif/src/import/mod.rs`, test
+  `legacy_marker_numbers_separate_beds_leans_and_work_spots_from_seats`;
+  written 2026-12-07). The editor wikis give ranges only, "1 -
+  10 for beds, and 11 - 20 for chairs", and say the idle manager uses the
+  function to pick the animation to get into and out of furniture
+  ([CS: GetFurnitureMarkerID](https://cs.uesp.net/wiki/GetFurnitureMarkerID);
+  the geckwiki.com page of the same name). The FO3 and FNV `IDLE` records
+  are finer: they test `GetFurnitureMarkerID`, and the clips under each
+  value are these (`scripts/idle-marker-census.py`, 2026-12-07):
+
+  | Ref | Clips the idle records select | Seat |
+  |---:|---|---|
+  | 1, 2 | bed, left and right | no (Sleep) |
+  | 3, 4 | floor bed, left and right | no (Sleep) |
+  | 5, 6 | floor sleep, left and right | no (Sleep) |
+  | 11–14 | chair, entered from left, right, back, front | yes |
+  | 15 | stool | yes |
+  | 16 | tranquility pod chair | yes |
+  | 17 | sit on the floor | yes |
+  | 18 | restrained sit | yes |
+  | 19 | wall lean | no (Lean) |
+  | 20 | child at a bar | no |
+  | 22 | work stations: bar, repair, workbench, console, terminal, blackboard, stove | no |
+  | 21, 23, 26 | none, in any FO3 / FNV master or DLC | — |
+
+  Which NIFs author each ref is recorded in
+  [NPC Spawn → AI Packages §5](../engine/npc-spawn-ai-packages.md#marker-and-clip-evidence);
+  one couch authors 20 beside the child-bar marker.
 - **AIP-SEAT-003.** Sandbox, Eat and UseItemAt MUST NOT seat an actor on a
   `Lean` or `Sleep` marker. Today this holds by kind (`is_sit_marker`
   accepts `Sit` only, `systems/sandbox.rs`); it is breached only through
@@ -544,7 +570,9 @@ Skyrim+ `BSFurnitureMarker` / `BSFurnitureMarkerNode` positions carry an
   `meshes\dlc05\creatures\alien\idleanims\` (`specialidle_enterchair.kf`,
   `specialidle_exitchair.kf` and the two `…chaircap.kf` variants; FO3's
   `Zeta - Main.bsa`). FNV's `Fallout - Meshes.bsa` also holds both
-  directories. No Oblivion creature directory has one (its creature sit and
+  directories. The FO3 idle records select them: Point Lookout's hill folk on
+  refs 11–14 and Mothership Zeta's aliens on refs up to 14, both entering on
+  14 (`scripts/idle-marker-census.py`). No Oblivion creature directory has one (its creature sit and
   sleep clips are idles such as the dog's `specialidle_sit.kf`, and no
   other Skyrim skeleton has a chair clip in `Skyrim - Animations.bsa`).
 - **AIP-SEAT-006.** A UseItemAt package whose `PTDT` names a
@@ -651,15 +679,23 @@ Skyrim+ `PSDT` day-of-week byte uses the same enum as FO3/FNV, 0 Sunday …
 
 - **AIP-SCHED-003.** A zero-duration window (#3352) MUST stay unselectable
   until its meaning is sourced, and each such package MUST produce a decline
-  line with reason `unsourced-semantics`. The GECK says only that "the
-  schedule cannot be in less than one hour blocks"
-  ([GECK: Packages](https://geck.uesp.net/wiki/Category:Packages)). That
-  does not say what a 0 means. **Phase 0: verify** with one of the vanilla
-  Travel packages `PackSchedule::active_at` names, observed in the
-  original game. Shipped in #6658: `pack.ambient` names each such package as
-  `declines: unsourced-semantics`, and the debug log carries the line
-  (test `a_zero_duration_window_is_declined_as_unsourced`,
-  `ai_package.rs`).
+  line with reason `unsourced-semantics`. For three Oblivion types the CS
+  gives it. A Travel package runs until the location is reached, with Must
+  Complete and Must Reach Location deciding what may interrupt it
+  ([CS: Travel Package](https://cs.uesp.net/wiki/Travel_Package)). A Follow
+  or Accompany package "will not end until a package of higher precedence
+  needs to start" ([CS: Follow Package](https://cs.uesp.net/wiki/Follow_Package),
+  [CS: Accompany Package](https://cs.uesp.net/wiki/Accompany_Package)). The
+  hold above therefore no longer covers those three; none of them runs yet
+  (`PackSchedule::is_unsatisfiable`, at HEAD on 2026-12-07). The vanilla
+  masters author the window on other types too, Find and UseItemAt among
+  them, and on FO3 and FNV, which those pages do not describe. The GECK says
+  only that "the schedule cannot be in less than one hour blocks"
+  ([GECK: Packages](https://geck.uesp.net/wiki/Category:Packages)).
+  **Phase 0: verify** those other cases. Shipped in #6658: `pack.ambient`
+  names each such package as `declines: unsourced-semantics`, and the debug
+  log carries the line (test
+  `a_zero_duration_window_is_declined_as_unsourced`, `ai_package.rs`).
 - **AIP-SCHED-004.** The weekday origin MUST be one value resolved at load
   and held on the calendar resource, and `package_weekday` MUST NOT read
   the game kind (R5, the translation boundary). Shipped in #6658: the origin
@@ -695,10 +731,13 @@ script-package slot also reads Must Complete and Must Reach Location
   held package and re-evaluates ([GECK: EvaluatePackage](https://geck.uesp.net/wiki/EvaluatePackage): it "will still drop that
   package and force a reevaluation of the package list", #7243).
 - **AIP-FLG-003.** An ambient package with Continue if PC near set MUST
-  keep winning past its window while the player is in the actor's cell
-  (GECK: "will not terminate … so long as the PC is nearby. Primarily used
-  to keep shops open"). **Phase 0: verify** the radius "nearby" means. The
-  GECK gives none; the cell is this PRD's stand-in.
+  keep winning past its window while the player is in the actor's cell. The
+  GECK's flag text is "will not terminate … so long as the PC is nearby.
+  Primarily used to keep shops open", and `IsContinuingPackagePCNear`
+  defines the case: the actor "wants to switch to a new package but can't
+  because the player is in the same cell"
+  ([CS: IsContinuingPackagePCNear](https://cs.uesp.net/wiki/IsContinuingPackagePCNear);
+  the GECK and CK pages of the same name).
 
 ### 5.8 Skyrim+ ambient tree (`AIP-TREE`)
 
@@ -858,14 +897,16 @@ from using the door as a shortcut. A Find package whose target is a door
 "opens it" and, for a load door, goes through (CS *Find Package*). An
 actor does not unlock a load door to travel through it, but must own it, be
 in the owning faction or carry the key, "otherwise their AI package will not
-start" (CK *Locking and Unlocking Doors*). The `DOOR` record's `FNAM` flags
+start" (CK *Locking and Unlocking Doors*). An actor that carries a locked
+door's matching key unlocks it and enters (CS and CK *Key*: "automatically";
+the Fallout 4 CK page says "may"). The `DOOR` record's `FNAM` flags
 are `Oblivion Gate`, `Automatic Door`, `Hidden` and `Minimal Use` on
 Oblivion, and `Automatic Door`, `Hidden`, `Minimal Use` and `Sliding Door`
 on Fallout 3, with `Minimal Use` at bit 3 on both (xEdit
 `wbDefinitionsTES4.pas:2170-2176`, `wbDefinitionsFO3.pas:4090-4098`);
 Skyrim keeps `Minimal Use` in the same list (`wbDefinitionsTES5.pas:4845`).
-How an actor passes an in-cell door that is locked, whether it closes the
-door behind it, and how long it waits for the swing are not documented in
+What an actor without the key does at a locked in-cell door, whether it
+closes the door behind it, and how long it waits for the swing are not documented in
 these sources: **Phase 0: verify** (AIP-DOOR-005).
 
 - **AIP-DOOR-001.** Package-driven passage MUST build on the
@@ -885,9 +926,14 @@ these sources: **Phase 0: verify** (AIP-DOOR-005).
 - **AIP-DOOR-003.** A mover MUST keep the give-up path (`cannot reach`)
   when the door denies the actor access. The locked-door smoke case in
   §7.2 uses the vanilla `TempleMothCatacombs02` door `00094D23` and priest
-  `TG08MothPriestBossMale01`, who lacks key `0009DAC6`. Owner, faction and
-  key rules for an original *in-cell* lock are **Phase 0: verify**
-  (AIP-DOOR-005). The CK source above covers load doors.
+  `TG08MothPriestBossMale01`, who lacks key `0009DAC6`. The key rule is
+  sourced (*Key*, above), and the door runtime already admits an activator
+  that carries the key (DRT-ACT-003; test
+  `a_locked_door_admits_only_an_activator_that_carries_its_key`). A mover
+  does not reach it yet: AIP-DOOR-002 raises the activation on unlocked
+  doors only. Owner and faction rules for an original *in-cell* lock are
+  **Phase 0: verify** (AIP-DOOR-005); the CK source above on them covers
+  load doors.
 - **AIP-DOOR-004.** The `Minimal Use` door flag, decoded under DRT-REC-001
   (CS: "NPCs will not use this door when path finding through the cell"),
   MUST keep a route from choosing that door as a shortcut once a router can
@@ -899,8 +945,9 @@ these sources: **Phase 0: verify** (AIP-DOOR-005).
   GECK / CK page, a UESP page or an observation of the original game before
   they are built, and until then the runtime does the least that unblocks
   the walk: the mover opens an unlocked door, leaves it open, and resumes
-  once the doorway is passable (AIP-DOOR-002). The open items are the locked in-cell door, closing behind
-  the actor, the swing wait, and what an actor does at a locked door on its
+  once the doorway is passable (AIP-DOOR-002). The open items are the locked in-cell door for an
+  actor without the key, owner and faction access to it, closing behind the
+  actor, the swing wait, and what an actor does at a locked door on its
   route.
 - **AIP-DOOR-006.** An Oblivion Find package whose `PTDT` object type is
   Doors (7 in the [xEdit TES4 definition](https://github.com/TES5Edit/TES5Edit/blob/dev-4.1.6/Core/wbDefinitionsTES4.pas#L2953-L2967))
@@ -928,15 +975,15 @@ kept for the format.
 | 5 | Volley size and pause are random in [min, max] (GECK: Use Weapon Package) | The midpoint (AIP-UW-005) | — | Volleys are identical every time; tests and saves are deterministic |
 | 6 | Eat consumes food ([GECK: Eat Package](https://geck.uesp.net/wiki/Eat_Package)) | Walk and sit only | — | Food stocks never deplete. AIP-NG-008 |
 | 7 | Sleep is in a bed ([GECK: Sleep Package](https://geck.uesp.net/wiki/Sleep_Package)) | The sit pose, parked at the bed's marker (the v0 approximation in the `systems/eat_sleep.rs` module doc). With no bed in range the actor idles at its Sleep location; the #5390 sit fallback is retired | — | Sleepers sit on their beds, and stand where no bed is in range. AIP-SEAT-004, decision Q3 |
-| 8 | A zero-length schedule window's behaviour is not documented | Never selected (#3352) | — | The FNV packages `PackSchedule::active_at` lists never run. AIP-SCHED-003 |
-| 9 | **Phase 0: verify** whether creatures use furniture. Two vanilla creature directories ship a chair-enter clip (AIP-SEAT-005), so the original data supports it for them | Never seated (#5495) | — | Those creatures stay standing where the original data would seat them. AIP-SEAT-005 |
+| 8 | The CS gives a zero duration's behaviour for Oblivion's Travel, Follow and Accompany; no source gives it for the rest (AIP-SCHED-003) | Never selected (#3352) | — | Packages that author the window never run, the three sourced types included. AIP-SCHED-003 |
+| 9 | FO3's DLC idle records seat two creature skeletons on chair markers (AIP-SEAT-005) | Never seated (#5495) | — | Those creatures stay standing where the original would seat them. AIP-SEAT-005 |
 | 10 | A navmesh "tells an actor where it can walk" ([GECK: Bethsoft Tutorial Navmesh](https://geck.uesp.net/wiki/Bethsoft_Tutorial_Navmesh)) | Cross-tile joins by exact vertex match; the rest is straight-line ([NAVM Pathfinding §9](../engine/navmesh-pathfinding.md#9-rollout)) | — | Some walks hit walls across unjoined tiles. Owned by the navmesh design |
 | 11 | UseItemAt uses its `PTDT` item: furniture or an activator is sat in or used, an inventory item plays its animation, and *Sit Down* seats the actor in any chair in the radius ([GECK: Use Item At Package](https://geck.uesp.net/wiki/Use_Item_At_Package)) | Eat's walk-and-sit; the `PTDT` item and the *Sit Down* flag are not read | — | An actor sits where the original would use an activator or stand. AIP-SEAT-006 covers only the inventory-item idle; the rest is AIP-NG-008 |
 | 12 | The ambusher waits at its Wait Location, wanders within its radius, hides if *Hide while ambushing* is set, and detects better inside the ambush location ([GECK: Ambush Package](https://geck.uesp.net/wiki/Ambush_Package)). Oblivion's Ambush waits at its Location for the target to enter the radius, then activates it ([CS: Ambush Package](https://cs.uesp.net/wiki/Ambush_Package)) | Guard's hold at the wait location, with hostility gated to the `PLD2` zone. Oblivion authors no `PLD2`, so its ambushers fight by the ordinary hostility rules | — | Ambushers stand in the open, and Oblivion's never wait for their target. AIP-NG-008 |
 | 13 | Patrol walks the route of linked references from its starting location ([GECK: Patrol Package](https://geck.uesp.net/wiki/Patrol_Package)) | Wander's random walk in the `PLDT` radius. The `XLKR` links are decoded but not followed | — | Patrols wander instead of walking their routes. AIP-NG-008 |
 | 14 | A weapon-class package names a class, not a weapon; which weapon of the class the actor draws is not documented (GECK: Use Weapon Package, "Choose a specific weapon or weapon type") | The equipped weapon if it is of the class, else the first inventory weapon of the class | — | An actor may draw a different weapon than the original. AIP-UW-008 |
 | 15 | `PSDT` authors a month or a season (xEdit `wbPackageScheduleMonthEnum`, `Core/wbDefinitionsCommon.pas`) | Decoded; the ambient driver passes no month to the schedule test (`npc_spawn/ai_package.rs`) | — | A package that authors one runs all year. No vanilla master does, so only mod content can. AIP-SCHED-002 |
-| 16 | A Continue if PC near package "will not terminate … so long as the PC is nearby" ([GECK: Packages](https://geck.uesp.net/wiki/Category:Packages)) | "Nearby" is the actor's cell | — | The package drops when the player steps just across a cell boundary, and holds for a player at the far end of a large cell. AIP-FLG-003 |
+| 16 | (withdrawn, rev 19: the player's cell is the sourced meaning of "nearby", AIP-FLG-003) | — | — | — |
 | 17 | Whether an actor closes an in-cell door behind it is not documented in the sources of §5.11 | The mover will leave it open (passage not built yet) | — | Doors a package actor opens stay open. AIP-DOOR-005 |
 
 ---
@@ -1053,17 +1100,17 @@ that predate revision 18 and cover later ones by their catch-all item.
 | A crouched reload pose exists | AIP-UW-006 | closed 2026-11-19: `sneak<class>reload<letter>.kf` (AIP-UW-006) |
 | How the original picks a crouched reload clip per weapon class | AIP-UW-006 | an editor source, or the original game observed with weapons of two animation classes |
 | CastMagic target for a self-range spell or a non-reference location | AIP-CAST-001 | closed by withdrawal, rev 6 (§9, "Measured, found in Phase 4") |
-| Legacy marker refs above 14 | AIP-SEAT-002 | census done 2026-11-19 ([design §5](../engine/npc-spawn-ai-packages.md#marker-and-clip-evidence)); what the refs *mean* stays open, no editor source names them |
+| Legacy marker refs above 14 | AIP-SEAT-002 | closed 2026-12-07: the `IDLE` records' `GetFurnitureMarkerID` tests |
 | A creature furniture-enter clip exists | AIP-SEAT-005 | closed 2026-11-19: FO3 / FNV `hillfolk2and3` and `alien` directories |
-| Creatures use furniture in the original | §6 row 9 | an editor page, or a creature with one of those clips observed in the original game |
+| Creatures use furniture in the original | §6 row 9 | closed 2026-12-07: the Point Lookout and Mothership Zeta idle records |
 | How the original reads a furniture marker's height | AIP-SIT-002 | an original Skyrim sitter observed against its marker, or an editor source |
-| In-cell door behaviour: locked door, owner / faction / key rules, closing behind, swing wait, locked door on a route | AIP-DOOR-005 | a CS / GECK / CK or UESP page, or an observation of the original game |
+| In-cell door behaviour: locked door without the key, owner / faction rules, closing behind, swing wait, locked door on a route | AIP-DOOR-005 | a CS / GECK / CK or UESP page, or an observation of the original game. The key rule closed 2026-12-07 (CS / CK *Key*) |
 | LE and SE author the same `PACK` records | §7.1 | the AIP-DX-003 census run on the LE `Skyrim.esm` |
 | The Oblivion sit-enter KF | AIP-SIT-001 | closed 2026-11-19: `chair_leftenter.kf`; wired in rev 10 |
 | Skyrim's chair-entry source (HKX clip or graph state) | AIP-SIT-002 | closed 2026-11-19: the `chair_leftenter.hkx` clip; wired in rev 11 |
-| What a zero-duration window does | AIP-SCHED-003 | one of the Travel packages `PackSchedule::active_at` names, observed live |
-| The radius of Continue if PC near | AIP-FLG-003 | an editor or game-setting source for "nearby" |
-| FO4 / FO76 / Starfield authored leaf names | §3.2 | Walk the decoded package and template trees of the three masters. Verify the AIP-DX-004 runtime report against the inventory for FO4 and Starfield. |
+| What a zero-duration window does outside Oblivion's Travel, Follow and Accompany | AIP-SCHED-003 | an editor page for the type and game, or such a package observed live. The three Oblivion types closed 2026-12-07 (CS) |
+| The radius of Continue if PC near | AIP-FLG-003 | closed 2026-12-07: the player's cell (`IsContinuingPackagePCNear`) |
+| FO4 / Starfield authored leaf names | §3.2 | walked 2026-12-07; open: check in the census code and verify the AIP-DX-004 runtime report against the inventory |
 | Original Skyrim fresh-start weekday by edition | AIP-SCHED-004, Q2 | Record weekday and master HEDR on LE, SE and AE with no previously loaded save. |
 | Original evaluation of a condition outside ByroRedux's catalog, when parity depends on it | §6 row 3 | Exercise the specific condition in the original game with true and false inputs. |
 | Starfield `MT` subgraph entries and their graphs | AIP-WALK-001 | closed 2026-11-09 (§9, "Measured, found in Phase 5") |
@@ -1312,3 +1359,4 @@ option.
 | 16 | 2026-11-22 | Review round 4 folded in: §5.11's door block restated against the Door Runtime design's Phase 1 status (AIP-DOOR-001 mostly delivered; the snap and the collision test are not, and AIP-DOOR-002 is unblocked for sequence doors); sit-enter on Oblivion and Skyrim SE recorded in §1, §3.1, §3.3 and §7.1; §3 re-checked at HEAD by symbol, and the `.rs` line numbers outside §12 replaced by files and symbols; §1 and §3.1's Find rows name the three FO3/FNV object types still without a class; AIP-FLG-002 gains the no-Done-state hold, the higher-priority yield and EvaluatePackage's release (GECK); new AIP-SEAT-008, the package location anchor (Near Editor Location, GECK Standard Location); §9 names what keeps Phases 0, 1, 3, 4 and 5 open; the status line trimmed and the Tracking line on one line, with the Door Runtime dependency | claude: revise |
 | 17 | 2026-11-24 | Review round 5 folded in: Oblivion target values and door gates, HEAD census and door claims, Skyrim weekday provenance, design ownership, tree classes and decline taxonomy, AIP-FIND-008, acceptance metrics, and phase exits | codex: revise |
 | 18 | 2026-12-04 | Review round 6 folded in: stale HEAD claims (Patrol doc, Lean test, sweep hits, navmesh table path, UW-003/-004 status), LE record claim as a verify item, §7.2 test names and census pass rule, month exception (AIP-G-005, §6 row 15), decision-deferred requirements stated outright, unpublished metrics and seat-rate cells, Phase 0 verify rows, §6 pointers (new AIP-NG-008, rows 15-17), document map; AIP-SEAT-002 and -SIT-002 evidence moved to NPC Spawn → AI Packages §5, AIP-WALK-003 history left to rows 12-13 | claude: revise |
+| 19 | 2026-12-07 | Phase 0 verify items answered from the editor wikis and plugin data: legacy marker refs by their `IDLE` clips (AIP-SEAT-002 now bars 19, 20 and 22 from Sit, and the importer does so; `idle-marker-census.py` checked in), creature seating (§6 row 9), Continue if PC near is the player's cell (AIP-FLG-003, §6 row 16 withdrawn), a zero duration on Oblivion's Travel, Follow and Accompany (AIP-SCHED-003), the in-cell door key rule (AIP-DOOR-003, -005), and the FO4 / Starfield leaf names (§3.2) | claude: revise |

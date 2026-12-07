@@ -15,7 +15,7 @@
 use crate::ecs::sparse_set::SparseSetStorage;
 use crate::ecs::storage::Component;
 
-/// Resolved sit/sleep/lean discriminant for a [`FurnitureMarker`],
+/// Resolved sit/sleep/lean/other discriminant for a [`FurnitureMarker`],
 /// computed once at the translate boundary (`furniture_component` in
 /// `byroredux::cell_loader::references::attach`) instead of being
 /// re-derived by gameplay consumers from `heading_z_radians`'s presence
@@ -24,18 +24,18 @@ use crate::ecs::storage::Component;
 /// Skyrim+ `AnimationType` maps directly. Legacy Oblivion/FO3/FNV markers
 /// author no `AnimationType` at all — the position kind is implied by the
 /// referenced `furnituremarkerXX.nif`. The importer
-/// (`imported_furniture_marker`) reads the bed range of that reference
-/// (1..=10, CS *GetFurnitureMarkerID*) as Sleep; every other legacy marker
-/// takes the v0 default: [`Sit`](Self::Sit), the dominant furniture kind in
-/// the target cells (bars, offices). Telling the remaining legacy kinds
-/// apart is not decoded; this field is where that resolution lands, not a
-/// new consumer-side heuristic.
+/// (`legacy_marker_animation_type`) reads that number: 1..=10 are
+/// [`Sleep`](Self::Sleep), 19 is [`Lean`](Self::Lean), 20 and 22 are
+/// [`Other`](Self::Other), and the rest take [`Sit`](Self::Sit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
 pub enum FurnitureMarkerKind {
     Sit,
     Sleep,
     Lean,
+    /// A position no seating or sleeping procedure takes: a work station or a child's place at a bar. It stays in
+    /// the list so marker indices keep matching the mesh.
+    Other,
 }
 
 /// One furniture entry position — where an actor sits, sleeps, or leans.
@@ -65,11 +65,12 @@ pub struct FurnitureMarker {
     /// Skyrim+ `AnimationType`: `1` = Sit, `2` = Sleep, `4` = Lean (nif.xml; `3` is undocumented and unused).
     /// The Oblivion/FO3/FNV path carries no AnimationType field (the
     /// position kind is implied by the referenced `furnituremarkerXX.nif`),
-    /// so the importer reads it from that number: `2` for a bed (1 - 10),
-    /// `0` for everything else. Kept as the raw source value alongside
+    /// so the importer writes one from that number: `2` for a bed (1 - 10),
+    /// `4` for a wall lean (19), `u16::MAX` for 20 and 22, which are no seat,
+    /// and `0` for everything else. Kept alongside
     /// the resolved [`kind`](Self::kind) field.
     pub animation_type: u16,
-    /// Resolved sit/sleep/lean discriminant — see [`FurnitureMarkerKind`].
+    /// Resolved sit/sleep/lean/other discriminant — see [`FurnitureMarkerKind`].
     pub kind: FurnitureMarkerKind,
 }
 

@@ -68,10 +68,10 @@ pub(crate) fn furniture_component(
                     // markers (`railleanmarker.nif`, `wallleanmarker.nif`) author it; no vanilla marker
                     // authors 3 (census over Skyrim's Meshes0 / Meshes1 archives).
                     4 => FurnitureMarkerKind::Lean,
+                    // AIP-SEAT-002: a legacy work station or child's place at a bar.
+                    byroredux_nif::import::ANIMATION_TYPE_OTHER => FurnitureMarkerKind::Other,
                     // 1 = explicit Skyrim+ Sit (3 is undocumented and unused: the Sit default); 0 = a legacy (Oblivion/FO3/FNV)
-                    // marker the importer did not read as a bed (beds, position
-                    // ref 1..=10, arrive as 2) — the v0 Sit default, the
-                    // dominant furniture kind in target cells.
+                    // marker the importer read as a seat (beds arrive as 2, the wall lean as 4).
                     _ => FurnitureMarkerKind::Sit,
                 },
             })
@@ -1373,7 +1373,10 @@ mod furniture_component_tests {
             imported(Some(0.0), 4), // Skyrim+ lean (`railleanmarker.nif`)
             imported(None, 0),      // legacy — no AnimationType, v0 default
             imported(Some(0.0), 3), // undocumented and unused in vanilla: the Sit default
+            imported(None, byroredux_nif::import::ANIMATION_TYPE_OTHER), // legacy work station
         ]);
+        assert_eq!(furn.markers[5].kind, FurnitureMarkerKind::Other);
+        assert!(!crate::systems::sandbox::is_sit_marker(&furn.markers[5]), "AIP-SEAT-002: nobody sits at a work station");
         assert_eq!(furn.markers[0].kind, FurnitureMarkerKind::Sit);
         assert_eq!(furn.markers[1].kind, FurnitureMarkerKind::Sleep);
         assert_eq!(furn.markers[2].kind, FurnitureMarkerKind::Lean);
