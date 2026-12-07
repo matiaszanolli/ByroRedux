@@ -1,6 +1,7 @@
 # Starfield Material Maps — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 9 records A6's confirmed samples
+**Status**: SHIPPED (2026-12-07). Revision 10 records that every phase exit
+is met. Revision 9 records A6's confirmed samples
 and the lighting term it exercised. Revision 8 records Bethesda's documented
 material occlusion rule and the Redux deviation. Revision 7 corrects Phase
 0's census counts and records A4's confirmed samples. Revision 6 records
@@ -654,3 +655,4 @@ that its definition of done is met and the four properties moved here
 | 7 | 2026-11-26 | Census correction found by Phase 1's reach test: an authored empty texture path is no texture, as the viewer reads it; §3.3 and §6 row 5 counts replaced (opacity 1,912 / 19 / 37 / 303; slot 2 without the flag 926). Added texture bytes are unchanged to the published precision. "At HEAD" statements pinned to `9fd45cc65`; §7.2 records A4's confirmed samples. No requirement changed | — |
 | 8 | 2026-11-29 | Sourced Starfield's material AO rule from Bethesda's Creation Kit. §6 row 2 records the difference in SMM-AO-001's environment probe treatment (#7424). | — |
 | 9 | 2026-12-06 | §7.2 records A6's confirmed samples, its fixed exposure and ray tier, and that it exercises flat ambient alone of SMM-AO-001's four terms. No requirement changed | — |
+| 10 | 2026-12-07 | ACTIVE → SHIPPED: every phase exit met, and Phase 3 closed with #7423. With the Phase 3 change, on 2026-12-06 and -07: A1, A3, A7 and A8 passed in the tests; A2's census and reach figures are unchanged; A4, A5 and A6 passed live. No GPU time delta was measured for opacity or occlusion; no phase exit asks for one. No requirement changed | — |
