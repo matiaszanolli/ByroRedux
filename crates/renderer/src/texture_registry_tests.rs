@@ -2450,6 +2450,25 @@ fn both_enqueue_entry_points_pass_the_parsed_alpha_to_the_reservation() {
     }
 }
 
+/// Terrain heights and derived mask maps are queued under keys no archive holds, so a floor of
+/// one could never be promoted (TXS §3.2: they stay whole). Both halves need a device to run, so
+/// pin the wiring at the source.
+#[test]
+fn an_engine_generated_upload_is_never_floored() {
+    let src = registry_production_text(include_str!("texture_registry/upload.rs"));
+    let from = src
+        .find("pub fn enqueue_dds_with_clamp_and_color_space(")
+        .expect("the generated-texture entry point");
+    let body = &src[from..from + src[from..].find("\n    }\n").expect("fn end")];
+    assert!(body.contains("Self::UNSTABLE_SOURCE_GENERATION"), "it must queue without a promotion source");
+    // The floor plan sits past `queue_or_hit`'s `cfg(test)`, so search the whole file.
+    assert!(
+        include_str!("texture_registry/upload.rs")
+            .contains("&& upload.generation != Self::UNSTABLE_SOURCE_GENERATION"),
+        "the floor plan must leave such an upload whole"
+    );
+}
+
 /// A retained exterior provider can queue a floor after a different provider notices an archive
 /// replacement. The floor must still carry the generation of its own provider (#7380).
 #[test]

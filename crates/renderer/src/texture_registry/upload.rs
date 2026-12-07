@@ -173,8 +173,9 @@ pub(super) struct DdsView {
 }
 
 impl TextureRegistry {
-    /// A provider whose archive generation moved while it was opening files.
-    /// Its full DDS uploads stay whole, and it cannot supply streamed promotions.
+    /// Bytes no promotion read can supply: engine-generated maps, and a
+    /// provider whose archive generation moved while it was opening files.
+    /// Their full DDS uploads stay whole.
     pub const UNSTABLE_SOURCE_GENERATION: u64 = u64::MAX;
 
     /// Load a DDS texture from raw bytes, or return a cached handle if already loaded.
@@ -305,7 +306,11 @@ impl TextureRegistry {
         Ok(handle)
     }
 
-    /// Batched counterpart of [`Self::load_dds_with_clamp_and_color_space`].
+    /// Batched counterpart of [`Self::load_dds_with_clamp_and_color_space`],
+    /// and like it uploads every level. It is for bytes the engine made
+    /// (terrain heights, derived specular-mask maps): `path` is only a cache
+    /// key, so a floor could never be promoted. Archive textures go through
+    /// [`Self::enqueue_dds_from_generation`].
     pub fn enqueue_dds_with_clamp_and_color_space(
         &mut self,
         device: &ash::Device,
@@ -315,7 +320,7 @@ impl TextureRegistry {
         color_space: TextureColorSpace,
     ) -> Result<TextureHandle> {
         self.enqueue_dds_from_generation(
-            device, path, dds_bytes, clamp_mode, color_space, self.source_generation(),
+            device, path, dds_bytes, clamp_mode, color_space, Self::UNSTABLE_SOURCE_GENERATION,
         )
     }
 
@@ -679,8 +684,9 @@ impl TextureRegistry {
         self.stream_sources.insert(handle, source);
     }
 
-    /// Default generation for callers whose bytes have no retained archive provider.
-    /// Streamed floors pass their provider's snapshot to `enqueue_dds_from_generation`.
+    /// The host's archive-replacement counter, stamped on cube maps and
+    /// residency changes. Streamed floors pass their provider's snapshot to
+    /// `enqueue_dds_from_generation`.
     pub fn set_source_generation_counter(&mut self, counter: &'static std::sync::atomic::AtomicU64) {
         self.generation_source = Some(counter);
     }
