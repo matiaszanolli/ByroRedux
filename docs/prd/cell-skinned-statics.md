@@ -1,6 +1,7 @@
 # Cell-Placed Skinned Statics — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 5 files the open verify items and the phase
+**Status**: SHIPPED (2026-12-07). Revision 6 records that every phase exit is met.
+Revision 5 files the open verify items and the phase
 issues. Revision 4 folds in the Phase 0 census:
 Q5 is met and Starfield drops out of scope. Revision 3 records the owner's approval:
 Q1–Q6 decided as recommended. Revision 2 folds in review round 1 on the
@@ -10,7 +11,7 @@ cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
 
 **Tracking**: #7536 (parent). Phases: #7741 (1), #7742 (2). Phase 0 ran under
-#7536; its open verify items are #7737–#7740.
+#7536; its open verify items are #7737–#7739 (#7740 is answered).
 
 **Scope**: cell-placed references whose model carries skinned geometry. The
 promise is that such a placement deforms when the engine moves its bones,
@@ -257,7 +258,7 @@ engine runs, renders as it does at HEAD and is reported, not half-bound.
 | 1 | **Phase 0: verify** whether the source engine skins an undriven placement at all (#7739) | Rigid (CSS-BIND-004, Q1) | — | None at rest: an undriven skin draws its bind pose either way (CSS-REST-001) |
 | 2 | **Phase 0: verify** how the source engine moves the bones of a model carrying `BSClothExtraData` (FO4 / FO76 cloth data per nif.xml) or Havok bodies on bone nodes (#7738, #7737) | Rigid (CSS-NG-001, Q4) | — | Cloth hangs still. Counted by the census, so the gap is visible (CSS-CEN-004) |
 | 3 | — | The whole placement falls back when any bone fails to resolve (CSS-FALL-001, Q3) | — | A placement with one bad bone stays rigid; reported (CSS-FALL-002) |
-| 4 | **Phase 0: verify** what the source engine draws at rest for a model whose node rest pose differs from its bind pose (#7740) | Q6's answer (CSS-REST-001) | — | Where the two differ, binding changes the pose at rest; the census counts those models before Q6 is answered |
+| 4 | Draws the node pose where it differs from the bind pose: inferred from game files, not seen in the original game ([census §5.1](../engine/cell-skinned-census.md#51-rest-pose-against-bind-pose-7740), #7740) | Q6's answer (CSS-REST-001) | — | Where the two differ, binding changes the pose at rest; the census counts those models |
 | 5 | — | Bound placements take skin slots from the shared pool | — | Dense cells could spill skinned actors into bind pose; the pool and its spill counter are BPP's ([Bone-Palette Packing](bone-palette-packing.md)); §8 measures the slots this feature adds |
 
 ---
@@ -323,7 +324,7 @@ A scenario passes when:
 ## 8. Metrics
 
 The numbers are published in a row for #7536 added under ROADMAP's Known
-Issues § Correctness and content, until the PRD ships.
+Issues § Correctness and content, and the row stays there once the PRD ships.
 
 | Metric | Definition | Granularity |
 |---|---|---|
@@ -481,3 +482,4 @@ graph-driven reference placement, and the added skin slots are published per
 | 3 | 2026-12-05 | PROPOSED → APPROVED: Q1–Q6 decided as recommended; Phase 0's text no longer waits on those answers | owner: approved |
 | 4 | 2026-12-05 | Phase 0 census folded in: §3's class counts and site table move to the census, Starfield out of scope (Q5), BSClothExtraData found in Starfield | — |
 | 5 | 2026-12-05 | APPROVED → ACTIVE: phase issues and the four open verify items filed; §1 and §7.1 premises answered by the census | — |
+| 6 | 2026-12-07 | ACTIVE → SHIPPED: Phases 1 and 2 closed (#7741, #7742). Run again on this date: §7.2 items 1 and 8 by the census (figures unchanged); 2, 3, 4, 7 and 9 by the tests; 5, 6, 9 and 10 by `docs/smoke-tests/cell-skinned-statics.sh all` (five games). Tests were added for item 2's morph-slot, static-BLAS and proxy-bounds clauses, item 4's spawn side and item 9's unload; item 9's morph-slot release is the unload's per-victim filter and has no test of its own. Item 6 is applied to bone channels, as CSS-ANIM-001 words it: channels on nodes no skin depends on do not play ([census §2.2](../engine/cell-skinned-census.md#22-phase-2-channel-and-motion-results-7742)). Added skin slots are the Phase 1 figures, not re-measured. Nothing was judged visually. §6 row 4 records #7740's answer; #7737–#7739 stay open. No requirement changed | — |
