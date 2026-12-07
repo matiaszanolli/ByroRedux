@@ -10,7 +10,7 @@ while pgrep -x byroredux >/dev/null; do sleep 15; done
 mkdir -p $O/cache_$tag
 rm -f $O/s_$tag.toml
 if [ "$path" = stream ]; then
-  printf 'version = 1\n\n[settings]\n"render.texture_streaming" = true\n"render.tree_geometry_preview" = true\n' > $O/s_$tag.toml
+  printf 'version = 1\n\n[settings]\n"render.texture_streaming" = "on"\n"render.tree_geometry_preview" = true\n' > $O/s_$tag.toml
   view=(--grid 0,0 --bench-mode renderer-stepped --bench-camera grid-cross --fly)
 else
   view=(--grid -17,0 --camera-pos -67920,8480,-2800 --camera-forward 0,-0.12,-1 --bench-mode renderer-static)

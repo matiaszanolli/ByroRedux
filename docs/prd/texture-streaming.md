@@ -2,7 +2,8 @@
 
 **Status**: ACTIVE (2026-12-07). Revision 24 gives each of A11's judged
 runs its own noise seed, approved by the owner; revision 25 records that A11
-then passed. The history of every revision is in §12.
+then passed. Revision 26 records the default for BA2 DX10 sources (Q6). The
+history of every revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
 not be verified is marked **Phase 0: verify** instead of being stated as
@@ -58,8 +59,9 @@ whole-renderer target, in its opening paragraph and under its
 table); the minimum card is the one this feature exists for. Static
 BLAS residency is held to a fixed budget with LRU eviction
 ([Memory Budget § LRU eviction](../engine/memory-budget.md#lru-eviction)).
-With streaming off, the default at HEAD on 2026-11-25
-(`render.texture_streaming`, `crates/core/src/settings/builtin.rs`),
+With streaming off, the default for BSA and loose sources
+(`render.texture_streaming`, `crates/core/src/settings/builtin.rs`; BA2 DX10
+sources stream by default since 2026-12-07, decision Q6),
 textures are uploaded as full mip chains, stay resident until the last cell
 that references them unloads
 ([Memory Budget § Texture Registry](../engine/memory-budget.md#texture-registry))
@@ -272,7 +274,7 @@ next review re-checks it.
 | TXS-RES-005 | met | `tex.residency` prints each **whole** class (`commands/assets.rs`) |
 | TXS-RES-006 | met | `average_rgb_from_floor_matches_full_chain` (`vulkan/dds.rs`) |
 | TXS-RES-007 | met | `last_drop_cancels_queued_promotion` |
-| TXS-RES-008 | met | `render.texture_streaming` (`core::settings::builtin`), off by default |
+| TXS-RES-008 | met | `render.texture_streaming` (`core::settings::builtin`): `off` is the control; default `auto`, which streams BA2 DX10 sources (Q6) |
 | TXS-RES-009 | met | `explicit_bindless_lods_are_view_relative_under_streaming` (`vulkan/scene_buffer/shader_contract_tests.rs`); the on-screen check A11 passed on 2026-12-07 |
 | TXS-WANT-001 | built | `byroredux/src/texture_streamer.rs`; A7 |
 | TXS-WANT-002 | built | `WantedCase::TlasOnly` (`texture_streamer.rs`, `texture_registry/residency.rs`); A11 |
@@ -910,3 +912,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 23 | 2026-12-07 | A11 run under its measure for the first time (#6629): it fails, and a null control with streaming off in both arms fails it, so §7.2 records both and links design §12.7. The measure and the pass condition are unchanged | — |
 | 24 | 2026-12-07 | A11: every judged run takes its own `--rt-test-seed-offset`, the mask captures share one, and the design records the seeds with the pose. Owner approved the per-run seed on 2026-12-07 after revision 23's null control; the statistic and the pass condition are unchanged | owner: approved |
 | 25 | 2026-12-07 | A11 passed on FO4 under revision 24's runs (#6629): §7.2 and TXS-RES-009's row say so. No requirement changed | — |
+| 26 | 2026-12-07 | Q6 applied with Phase 2's exit met (#6629): `render.texture_streaming` is now Auto / On / Off, defaulting to Auto, which streams BA2 DX10 sources (design §8, §12.9). The owner asked for that form on 2026-12-07. §1's HEAD note and TXS-RES-008's row updated; no requirement changed | — |

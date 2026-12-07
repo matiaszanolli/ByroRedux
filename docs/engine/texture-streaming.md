@@ -466,11 +466,21 @@ evictions after, three runs, 2026-11-04, under the earlier eviction code;
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `render.texture_streaming` | bool | off until Phase 4, then on | off restores today's full-chain upload (the same-binary control of every A/B) |
+| `render.texture_streaming` | `auto` / `on` / `off` | `auto` (Q6) | `off` restores today's full-chain upload (the same-binary control of every A/B); `on` streams every streamable texture; `auto` streams those read from a BA2 DX10 record |
 | `render.texture_budget_mib` | integer | 0 | 0 uses §7.1; any other value is the budget in MiB |
 
 Both are registered in `core::settings::builtin` beside the existing
 `render.*` keys. `assets/graphics_presets.toml` sets neither (Q5).
+
+`TextureStreamingMode` is the setting's type. Under `auto` the host asks for
+floor reads as it does under `on` (only a BA2 DX10 record answers with less
+than the whole file), and the registry floors a first upload only if the host
+marked it a DX10 record (`TextureRegistry::first_upload_floor`), so it still
+sees no archive type (TXS-SRC-003). The streamer, its archive provider and the
+wanted-mip pass start with the first floored texture, so a game with none pays
+for none of them. A settings file from before the choice, holding `true` or
+`false`, loads as `on` or `off`. Phase 4 moves BSA and loose sources into
+`auto`.
 
 ---
 
@@ -494,7 +504,7 @@ Both are registered in `core::settings::builtin` beside the existing
   host marks the queued upload (`TextureRegistry::mark_queued_dx10_record`).
 - The `tex-stream:` bench line (`texture_streamer::tex_stream_bench_line`),
   printed with streaming off too so one binary yields both arms:
-  `streaming resident_bytes peak_bytes floor_bytes promotions demotions
+  `streaming` (the mode) `resident_bytes peak_bytes floor_bytes promotions demotions
   evictions declines churn hysteresis_frames cell_loads floor_ready_ms
   reserved deficits settled settle_ms settle_restarts`.
   - **Floor-ready** runs from the cell's record parse done (an interior
@@ -896,6 +906,23 @@ settings, so settle is about 33 frames. Why settle rose from 11-05's 3.5 s was
 not traced: the cell now has 1 495 textures against 898, and the wanted pass
 changed. The lowest host memory available was 1.5 GiB with 15 GiB free at the
 start.
+
+### 12.9 The default: Auto (2026-12-07)
+
+With §12.8's runs the Phase 2 exit was met, and the default became `auto` (Q6).
+Checked on a release build of that change, 300 frames, with no settings file:
+
+| Scene | Promotions | Resident MiB | Against §12.8's runs |
+|---|---:|---:|---|
+| FO4 MedTekResearch01 | 209 | 189.9 | streaming on |
+| FNV GSProspectorSaloonInterior | 0 | 96.1 | streaming off |
+| Skyrim SE WhiterunBanneredMare | 0 | 399.0 | streaming off |
+| Oblivion AnvilHeinrichOakenHallsHouse | 0 | 14.4 | streaming off |
+| FO3 MegatonMoriartysSaloon | 0 | 40.0 | streaming off |
+
+All five: zero reserved, deficits and churn. FNV with a settings file holding
+the old `true` ran as `on` (83 promotions). Starfield was not re-run: its
+textures are BA2 DX10 records, which `auto` treats as `on` does.
 
 ---
 

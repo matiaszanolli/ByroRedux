@@ -298,8 +298,9 @@ impl TextureStreamer {
 
 /// M39 TXS-TEL-002 — the per-session `tex-stream:` bench line, from the
 /// residency telemetry and the streamer's settle clock (`None` when no
-/// streamer runs). With streaming off nothing promotes, so the run is
-/// settled at zero and `floor_ready_ms` times the full-chain control (A6).
+/// streamer runs). No streamer means no texture was installed at its floor,
+/// so nothing promotes: the run is settled at zero, and with streaming off
+/// `floor_ready_ms` times the full-chain control (A6).
 /// Evictions and declines are the budget's (TXS-BUD): they read zero while
 /// the budget is not exceeded.
 pub(crate) fn tex_stream_bench_line(
@@ -307,7 +308,7 @@ pub(crate) fn tex_stream_bench_line(
     settle: Option<SettleReading>,
 ) -> String {
     let settle = settle.unwrap_or(SettleReading {
-        settled: !t.streaming,
+        settled: true,
         ms: 0.0,
         restarts: 0,
     });
@@ -317,7 +318,7 @@ pub(crate) fn tex_stream_bench_line(
          hysteresis_frames={} cell_loads={} floor_ready_ms={:.2} reserved={} \
          deficits={} settled={} settle_ms={:.2} settle_restarts={} budget_bytes={} \
          peak_above_floor_bytes={}",
-        u8::from(t.streaming),
+        t.streaming.choice(),
         t.resident_bytes,
         t.peak_resident_bytes,
         t.floor_bytes,
@@ -686,14 +687,14 @@ mod tests {
         let line = tex_stream_bench_line(&t, None);
         assert_eq!(
             line,
-            "tex-stream: streaming=0 resident_bytes=100 peak_bytes=200 floor_bytes=30 \
+            "tex-stream: streaming=off resident_bytes=100 peak_bytes=200 floor_bytes=30 \
              promotions=4 demotions=1 evictions=2 declines=3 churn=0 \
              hysteresis_frames=120 cell_loads=1 floor_ready_ms=812.35 reserved=0 \
              deficits=0 settled=1 settle_ms=0.00 settle_restarts=0 budget_bytes=4096 \
              peak_above_floor_bytes=77"
         );
         let on = TextureResidencyTelemetry {
-            streaming: true,
+            streaming: byroredux_core::settings::builtin::TextureStreamingMode::Auto,
             ..Default::default()
         };
         assert!(tex_stream_bench_line(&on, None).ends_with("settle_restarts=0 budget_bytes=0 peak_above_floor_bytes=0"));

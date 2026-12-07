@@ -1296,7 +1296,7 @@ before selecting any re-admission hysteresis.
 | Texture pool budget | `texture_registry::derive_budget`: `F × capacity − reserve`, floored at `MIN_DERIVED_BUDGET_BYTES` = **128 MiB**. `F` = `BUDGET_FRACTION_PERMILLE` = **800** ‰ (the engine's 80 % "approaching OOM" line); `capacity` = the live `VK_EXT_memory_budget` DEVICE_LOCAL budget, else the smallest DEVICE_LOCAL heap; `reserve` = the process's device-local bytes in use less texture-image bytes (live and retiring), plus the static BLAS's remaining headroom under its own budget. Re-derived twice a second while streaming is on; `render.texture_budget_mib` (default 0 = derive) replaces the whole expression |
 | Deferred-destroy countdown | `MAX_FRAMES_IN_FLIGHT` = 2 frames |
 
-**Texture pool and eviction (M39, `render.texture_streaming` on).** A
+**Texture pool and eviction (M39, textures that stream).** A
 streamable 2D DDS keeps its **floor** (the levels at or below 256 px, or a BA2
 record's last chunk) resident while it has a holder; the levels above are
 promoted on demand and demoted under pressure. The pool is every streamed

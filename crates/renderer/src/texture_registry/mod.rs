@@ -22,6 +22,7 @@ use crate::vulkan::texture::{Texture, TextureViewKind};
 use crate::vulkan::GpuUploadCtx;
 use anyhow::{Context, Result};
 use ash::vk;
+use byroredux_core::settings::builtin::TextureStreamingMode;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub use crate::vulkan::dds::TextureColorSpace;
@@ -511,12 +512,11 @@ pub struct TextureRegistry {
     /// Handles whose read in flight was overtaken by their release; that
     /// read is discarded when it lands, even if the slot is loaded again.
     stale_reads: rustc_hash::FxHashSet<TextureHandle>,
-    /// M39 Phase 1 — the `render.texture_streaming` switch (TXS-RES-008).
-    /// On: a streamable 2D texture's first upload installs only its floor,
-    /// and a promotion to the full chain is queued behind it (the forced
-    /// floor-then-full sequence that exercises residency before the
-    /// wanted-mip signal exists). Off: today's full-chain upload.
-    streaming: bool,
+    /// M39 — the `render.texture_streaming` mode (TXS-RES-008). A first
+    /// upload it covers installs only its floor
+    /// ([`TextureStreamingMode::streams`]); promotions follow from the
+    /// wanted-mip pass. `Off` is the full-chain upload.
+    streaming: TextureStreamingMode,
     /// M39 — the largest live image total seen by
     /// `fill_residency_telemetry` (TXS-TEL-001's session peak).
     peak_resident_bytes: u64,
@@ -800,7 +800,7 @@ impl TextureRegistry {
             promotion_requests: Vec::new(),
             reads_in_flight: Default::default(),
             stale_reads: Default::default(),
-            streaming: false,
+            streaming: TextureStreamingMode::Off,
             peak_resident_bytes: 0,
             peak_above_floor_bytes: 0,
             stream_counters: StreamCounters::default(),

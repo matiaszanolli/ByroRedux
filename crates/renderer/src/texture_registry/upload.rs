@@ -580,11 +580,11 @@ impl TextureRegistry {
         self.pending_dds_uploads.len()
     }
 
-    /// M39 — the `render.texture_streaming` switch (TXS-RES-008). Takes
+    /// M39 — the `render.texture_streaming` mode (TXS-RES-008). Takes
     /// effect on the next first upload; textures already resident keep
     /// their state.
-    pub fn set_streaming(&mut self, on: bool) {
-        self.streaming = on;
+    pub fn set_streaming(&mut self, mode: TextureStreamingMode) {
+        self.streaming = mode;
     }
 
     /// M39 — plan a promotion or demotion of `handle` that makes `target`
@@ -634,10 +634,16 @@ impl TextureRegistry {
         Some(change)
     }
 
-    /// M39 — whether first uploads stream (the `render.texture_streaming`
-    /// switch); the host reads floors only while it is on.
-    pub fn streaming(&self) -> bool {
+    /// M39 — the streaming mode; the host asks for floor reads unless it
+    /// is off.
+    pub fn streaming(&self) -> TextureStreamingMode {
         self.streaming
+    }
+
+    /// M39 — whether any live texture was installed at its floor: with none,
+    /// the host has no wanted-mip pass to run.
+    pub fn has_streamed_textures(&self) -> bool {
+        !self.stream_sources.is_empty()
     }
 
     /// M39 — up to `max` promotions waiting for the host to read their
@@ -1745,25 +1751,13 @@ impl TextureRegistry {
             return;
         }
 
-        // M39 — with streaming on, a streamable 2D texture's
-        // first upload installs only its floor (TXS-RES-001).
-        // 16/24-bpp sources expanded on the CPU stay whole.
-        // Bytes that start above level 0 (a BA2 floor read) can
-        // only install as a floor, whatever the switch says now.
-        let floor_first = if payload_first > 0 {
-            Some(payload_first)
-        } else {
-            (self.streaming
-                && upload.generation != Self::UNSTABLE_SOURCE_GENERATION
-                && upload.view_kind == TextureViewKind::D2
-                && !meta.is_cubemap
-                && meta.array_layers == 1
-                && meta.expand.is_none())
-            .then(|| {
-                residency::floor_first_level(meta.width, meta.height, meta.mip_count)
-            })
-            .flatten()
-        };
+        let floor_first = self.first_upload_floor(
+            &meta,
+            upload.view_kind,
+            upload.generation,
+            upload.dx10_record,
+            payload_first,
+        );
         let first_mip = floor_first.unwrap_or(0);
         // #6737 — the range comes from the header; a truncated
         // payload is refused here, before any slice, so the
@@ -1840,6 +1834,34 @@ impl TextureRegistry {
             floor,
             dx10_record: upload.dx10_record,
         });
+    }
+
+    /// M39 — the floor a first upload installs instead of the whole chain
+    /// (TXS-RES-001), or `None` to upload every level: where the streaming
+    /// mode covers it, a streamable 2D texture from a promotable source.
+    /// 16/24-bpp sources expanded on the CPU stay whole. Bytes that start
+    /// above level 0 (a BA2 floor read) can only install as a floor,
+    /// whatever the mode says now.
+    pub(crate) fn first_upload_floor(
+        &self,
+        meta: &crate::vulkan::dds::DdsMetadata,
+        view_kind: TextureViewKind,
+        generation: u64,
+        dx10_record: bool,
+        payload_first: u32,
+    ) -> Option<u32> {
+        if payload_first > 0 {
+            return Some(payload_first);
+        }
+        let streamable = self.streaming.streams(dx10_record)
+            && generation != Self::UNSTABLE_SOURCE_GENERATION
+            && view_kind == TextureViewKind::D2
+            && !meta.is_cubemap
+            && meta.array_layers == 1
+            && meta.expand.is_none();
+        streamable
+            .then(|| residency::floor_first_level(meta.width, meta.height, meta.mip_count))
+            .flatten()
     }
 
     /// TXS-BUD-007 — a residency change that could not be recorded is

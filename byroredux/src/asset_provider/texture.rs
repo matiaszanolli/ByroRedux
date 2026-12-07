@@ -1,6 +1,7 @@
 use super::*;
 
 use byroredux_audio::SoundFailures;
+use byroredux_core::settings::builtin::TextureStreamingMode;
 use byroredux_nif::import::{MaterialTextureSet, MeshResolver};
 use super::constant_texture::{constant_texture_dds, constant_texture_value};
 use byroredux_renderer::{TextureColorSpace, VulkanContext};
@@ -182,11 +183,13 @@ impl TextureProvider {
             .or_else(|| self.extract_via_facegen_tool_path_fallback(&normalized))
     }
 
-    /// M39 — whether this provider's registry uploads read floors only:
-    /// with the renderer's streaming switch on, and never for a namespaced
-    /// (Studio) provider, whose registry keys are not archive keys.
-    pub(crate) fn streams_floors(&self, registry_streaming: bool) -> bool {
-        registry_streaming && self.registry_namespace.is_none() && self.archive_generation.is_some()
+    /// M39 — whether this provider's registry uploads ask for floor reads:
+    /// unless streaming is off, and never for a namespaced (Studio)
+    /// provider, whose registry keys are not archive keys. Only a BA2 DX10
+    /// record answers with less than the whole file, so `Auto` needs no
+    /// per-path decision here.
+    pub(crate) fn streams_floors(&self, mode: TextureStreamingMode) -> bool {
+        mode.enabled() && self.registry_namespace.is_none() && self.archive_generation.is_some()
     }
 
     pub(crate) fn archive_generation(&self) -> Option<u64> {
@@ -875,7 +878,7 @@ fn resolve_texture_view_with_clamp(
     if let Some(cached) = cached {
         return cached;
     }
-    // M39 — with streaming on, a 2D texture's first read is its floor
+    // M39 — unless streaming is off, a 2D texture's first read is its floor
     // (docs/engine/texture-streaming.md §4).
     let streaming = tex_provider.streams_floors(ctx.texture_registry.streaming());
     let floors = !cubemap && streaming;

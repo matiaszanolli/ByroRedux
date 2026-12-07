@@ -151,6 +151,10 @@ for scene in "${SCENES[@]}"; do
         log="$OUT/$scene.$run.log"
         smoke_require_free_port "$PORT"
         started=$SECONDS
+        # The reference configuration runs with texture streaming off (PRD
+        # §7.2); the engine default is Auto, which streams FO4's archives.
+        printf 'version = 1\n[settings]\n"render.texture_streaming" = "off"\n' \
+            >"$OUT/$scene.$run.settings.toml"
         # No Wayland: the window must open on xvfb, never on the desktop.
         env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE \
             BYRO_DEBUG_PORT="$PORT" BYRO_DEBUG_SERVER=1 \

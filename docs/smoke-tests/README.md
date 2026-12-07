@@ -248,7 +248,7 @@ binding edges the window-event path resolves, joining the canonical deferred
   baseline. The curve (RSS and swap per cycle, then the engine's `mem:`
   fields from a `mem` probe, MRS-GRW-001) lands in `soak.csv` under the
   artifacts directory. Before shutdown a `tex.residency`
-  probe (M39 A10) fails the run when, with texture streaming on, the
+  probe (M39 A10) fails the run when, unless texture streaming is off, the
   session-peak resident texture bytes exceed 1.03 times the texture budget;
   `BYROREDUX_SOAK_TEXTURE_STREAMING=0|1` and
   `BYROREDUX_SOAK_TEXTURE_BUDGET_MIB` seed the run's isolated settings.

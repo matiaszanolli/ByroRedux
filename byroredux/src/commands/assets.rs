@@ -421,7 +421,7 @@ impl ConsoleCommand for TexResidencyCommand {
             format!("  {name:<20} {count:>7}  {:>9.1} MiB", mib(bytes))
         };
         CommandOutput::lines(vec![
-            format!("streaming: {}", if t.streaming { "on" } else { "off" }),
+            format!("streaming: {}", t.streaming.choice()),
             format!(
                 "deficits {}, promotion requests waiting {}",
                 t.deficits, t.promotion_requests,

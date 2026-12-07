@@ -100,12 +100,60 @@ pub const TERRAIN_PATCH_A_FINE_SETTING_ID: &str = "render.terrain_patch_fine_thr
 /// clamped by the monitor, §8.9) 32–64 px² added fine squares for up to 0.9 ms
 /// with nothing measured in return.
 pub const TERRAIN_PATCH_A_FINE_DEFAULT_PX2: f32 = 128.0;
-/// M39 — texture streaming switch (docs/prd/texture-streaming.md
-/// TXS-RES-008). Off restores the full-chain upload, the same-binary control
-/// of every streaming A/B. Phase 1: on means the forced floor-then-full
-/// sequence (each texture uploads its floor, then promotes to the full
-/// chain); the shipped presets leave it at the default (decision Q5).
+/// M39 — texture streaming (docs/prd/texture-streaming.md TXS-RES-008), a
+/// [`TextureStreamingMode`] choice. The shipped presets leave it at the
+/// default (decision Q5).
 pub const TEXTURE_STREAMING_SETTING_ID: &str = "render.texture_streaming";
+
+/// Which first uploads stream: install the floor levels, then promote by
+/// need. [`Off`](Self::Off) is the full-chain upload, the same-binary control
+/// of every streaming A/B.
+///
+/// The type's own default is `Off` (a registry streams nothing until its host
+/// says so); the setting's default is [`TEXTURE_STREAMING_DEFAULT`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TextureStreamingMode {
+    #[default]
+    Off,
+    /// Only textures read from a BA2 DX10 record, whose floor read costs
+    /// only the floor (decision Q6; BSA and loose follow at Phase 4).
+    Auto,
+    On,
+}
+
+impl TextureStreamingMode {
+    pub const fn choice(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Auto => "auto",
+            Self::On => "on",
+        }
+    }
+
+    pub fn from_choice(value: &str) -> Option<Self> {
+        [Self::Off, Self::Auto, Self::On]
+            .into_iter()
+            .find(|mode| mode.choice() == value)
+    }
+
+    /// Whether anything may stream.
+    pub fn enabled(self) -> bool {
+        self != Self::Off
+    }
+
+    /// Whether a first upload streams, given the host's word on whether its
+    /// bytes came from a BA2 DX10 record.
+    pub fn streams(self, dx10_record: bool) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Auto => dx10_record,
+            Self::On => true,
+        }
+    }
+}
+
+/// Decision Q6: Phase 2's exit passed, so BA2 DX10 sources stream by default.
+pub const TEXTURE_STREAMING_DEFAULT: TextureStreamingMode = TextureStreamingMode::Auto;
 /// M39 — the texture pool budget override, in MiB (TXS-BUD-005). 0, the
 /// default, uses the budget derived from the live device-local budget
 /// (decision Q4); any other value is the budget, which is how the minimum
@@ -317,13 +365,21 @@ pub fn register_builtin_settings(registry: &mut SettingsRegistry) -> Result<(), 
         16.0,
         " px²",
     ))?;
-    registry.register(SettingEntry::toggle(
+    registry.register(SettingEntry::choice(
         TEXTURE_STREAMING_SETTING_ID,
         "Rendering",
         "Texture streaming",
         "Upload each texture's low-resolution mip levels first and add the \
-         finer ones afterwards. Off uploads every level at once.",
-        false,
+         finer ones as the view needs them. Auto does this for textures in \
+         BA2 texture archives (Fallout 4, Starfield); On does it for every \
+         texture; Off uploads every level at once. A change applies to \
+         textures loaded afterwards.",
+        TEXTURE_STREAMING_DEFAULT.choice(),
+        vec![
+            SettingChoice::new(TextureStreamingMode::Auto.choice(), "Auto"),
+            SettingChoice::new(TextureStreamingMode::On.choice(), "On"),
+            SettingChoice::new(TextureStreamingMode::Off.choice(), "Off"),
+        ],
     ))?;
     registry.register(SettingEntry::slider(
         TEXTURE_BUDGET_MIB_SETTING_ID,
@@ -349,4 +405,26 @@ pub fn register_builtin_settings(registry: &mut SettingsRegistry) -> Result<(), 
          Applies to the next cell load.",
         false,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::SettingValue;
+
+    /// M39 decision Q6 — texture streaming registers as Auto / On / Off with
+    /// Auto the default, and every option names a mode.
+    #[test]
+    fn texture_streaming_defaults_to_auto() {
+        let mut registry = SettingsRegistry::default();
+        register_builtin_settings(&mut registry).unwrap();
+        let entry = registry.get(TEXTURE_STREAMING_SETTING_ID).unwrap();
+        assert_eq!(entry.value, SettingValue::Choice("auto".into()));
+        for mode in [TextureStreamingMode::Auto, TextureStreamingMode::On, TextureStreamingMode::Off] {
+            assert_eq!(TextureStreamingMode::from_choice(mode.choice()), Some(mode));
+            registry
+                .set(TEXTURE_STREAMING_SETTING_ID, SettingValue::Choice(mode.choice().into()))
+                .unwrap();
+        }
+    }
 }

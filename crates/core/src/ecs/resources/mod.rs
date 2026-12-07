@@ -655,8 +655,8 @@ impl Resource for UpscalerTelemetry {}
 /// Counts and bytes are per residency state; empty until the first sample.
 #[derive(Debug, Default)]
 pub struct TextureResidencyTelemetry {
-    /// The `render.texture_streaming` switch as the renderer last saw it.
-    pub streaming: bool,
+    /// The `render.texture_streaming` mode as the renderer last saw it.
+    pub streaming: crate::settings::builtin::TextureStreamingMode,
     /// Handles reserved with their upload still queued.
     pub reserved: u64,
     /// (count, bytes) of **whole** textures: cubemaps, single-level images,

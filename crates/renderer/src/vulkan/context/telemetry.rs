@@ -103,14 +103,18 @@ impl VulkanContext {
         self.texture_registry.set_texture_budget(budget);
     }
 
-    /// M39 — the `render.texture_streaming` switch and, while it is on, the
+    /// M39 — the `render.texture_streaming` mode and, unless it is off, the
     /// texture budget under `budget_override_mib`. Call before the wanted-mip
     /// pass (`TextureRegistry::apply_wanted`): a pass with no budget asks for
     /// every promotion unchecked, and the reads the host takes from it land
     /// past a budget set afterwards (TXS-BUD-008).
-    pub fn prepare_texture_streaming(&mut self, streaming: bool, budget_override_mib: u64) {
+    pub fn prepare_texture_streaming(
+        &mut self,
+        streaming: byroredux_core::settings::builtin::TextureStreamingMode,
+        budget_override_mib: u64,
+    ) {
         self.texture_registry.set_streaming(streaming);
-        if streaming {
+        if streaming.enabled() {
             self.refresh_texture_budget(budget_override_mib);
         }
     }

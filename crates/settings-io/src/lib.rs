@@ -336,6 +336,11 @@ fn decode_value(expected: &SettingValue, value: toml::Value) -> Option<SettingVa
             Some(SettingValue::Number(value as f32))
         }
         (SettingValue::Choice(_), toml::Value::String(value)) => Some(SettingValue::Choice(value)),
+        // A switch that became a choice (`render.texture_streaming`) keeps a
+        // stored value; a choice without these options refuses it on `set`.
+        (SettingValue::Choice(_), toml::Value::Boolean(value)) => Some(SettingValue::Choice(
+            if value { "on" } else { "off" }.to_owned(),
+        )),
         _ => None,
     }
 }
@@ -642,6 +647,40 @@ mod tests {
             ))
             .unwrap();
         registry
+    }
+
+    /// A value stored while a setting was a switch loads into the choice that
+    /// replaced it; a choice with no on/off options keeps its value.
+    #[test]
+    fn a_stored_boolean_loads_into_an_on_off_choice() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("settings.toml");
+        fs::write(
+            &path,
+            "version = 1\n[settings]\n\"render.texture_streaming\" = false\n\"render.upscaler\" = true\n",
+        )
+        .unwrap();
+        let mut registry = registry();
+        registry
+            .register(SettingEntry::choice(
+                "render.texture_streaming",
+                "Rendering",
+                "Texture streaming",
+                "",
+                "auto",
+                vec![SettingChoice::new("auto", "Auto"), SettingChoice::new("off", "Off")],
+            ))
+            .unwrap();
+        let report = load_from_path(&mut registry, &path).unwrap();
+        assert_eq!(report, LoadReport { applied: 1, ignored: 1 });
+        assert_eq!(
+            registry.get("render.texture_streaming").unwrap().value,
+            SettingValue::Choice("off".into())
+        );
+        assert_eq!(
+            registry.get("render.upscaler").unwrap().value,
+            SettingValue::Choice("taa".into())
+        );
     }
 
     #[test]

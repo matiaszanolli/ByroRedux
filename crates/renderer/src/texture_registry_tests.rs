@@ -160,7 +160,7 @@ fn make_registry_for_overflow_test(max_textures: u32, occupied: usize) -> Textur
         promotion_requests: Vec::new(),
         reads_in_flight: Default::default(),
         stale_reads: Default::default(),
-        streaming: false,
+        streaming: Default::default(),
         peak_resident_bytes: 0,
         peak_above_floor_bytes: 0,
         stream_counters: Default::default(),
@@ -1891,6 +1891,27 @@ fn the_dx10_mark_lands_on_the_marked_handles_queued_upload() {
     assert_eq!(marks, [true, false]);
 }
 
+/// M39 decision Q6 — `Auto` floors a first upload read from a BA2 DX10 record
+/// and leaves a BSA or loose one whole; `On` floors both and `Off` neither. A
+/// tail read holds nothing finer, so it installs as a floor in any mode.
+#[test]
+fn auto_streaming_floors_only_dx10_records() {
+    use byroredux_core::settings::builtin::TextureStreamingMode as Mode;
+    let mut reg = make_registry_for_overflow_test(64, 0);
+    let dds = crate::vulkan::dds::tests::make_dds_header(1024, 1024, 11, b"DXT1");
+    let meta = crate::vulkan::dds::parse_dds_with_color_space(&dds, TextureColorSpace::Srgb).unwrap();
+    let floor = residency::floor_first_level(1024, 1024, 11);
+    assert!(floor.is_some());
+    for (mode, dx10, other) in [(Mode::Off, None, None), (Mode::Auto, floor, None), (Mode::On, floor, floor)] {
+        reg.set_streaming(mode);
+        let first = |dx10_record, payload_first| {
+            reg.first_upload_floor(&meta, TextureViewKind::D2, 0, dx10_record, payload_first)
+        };
+        assert_eq!((first(true, 0), first(false, 0)), (dx10, other), "{mode:?}");
+        assert_eq!(first(true, 4), Some(4), "{mode:?}: a tail read");
+    }
+}
+
 // ── M39 Phase 3: the texture pool budget (TXS-BUD) ───────────────────────
 
 /// Payload bytes of the 64×64, 7-level BC1 chain the helpers build, from a
@@ -2451,8 +2472,8 @@ fn both_enqueue_entry_points_pass_the_parsed_alpha_to_the_reservation() {
 }
 
 /// Terrain heights and derived mask maps are queued under keys no archive holds, so a floor of
-/// one could never be promoted (TXS §3.2: they stay whole). Both halves need a device to run, so
-/// pin the wiring at the source.
+/// one could never be promoted (TXS §3.2: they stay whole). The entry point needs a device to
+/// run, so its half is pinned at the source; the floor decision is run.
 #[test]
 fn an_engine_generated_upload_is_never_floored() {
     let src = registry_production_text(include_str!("texture_registry/upload.rs"));
@@ -2461,12 +2482,13 @@ fn an_engine_generated_upload_is_never_floored() {
         .expect("the generated-texture entry point");
     let body = &src[from..from + src[from..].find("\n    }\n").expect("fn end")];
     assert!(body.contains("Self::UNSTABLE_SOURCE_GENERATION"), "it must queue without a promotion source");
-    // The floor plan sits past `queue_or_hit`'s `cfg(test)`, so search the whole file.
-    assert!(
-        include_str!("texture_registry/upload.rs")
-            .contains("&& upload.generation != Self::UNSTABLE_SOURCE_GENERATION"),
-        "the floor plan must leave such an upload whole"
-    );
+    let mut reg = make_registry_for_overflow_test(64, 0);
+    reg.set_streaming(byroredux_core::settings::builtin::TextureStreamingMode::On);
+    let dds = crate::vulkan::dds::tests::make_dds_header(1024, 1024, 11, b"DXT1");
+    let meta = crate::vulkan::dds::parse_dds_with_color_space(&dds, TextureColorSpace::Srgb).unwrap();
+    let floor = |generation| reg.first_upload_floor(&meta, TextureViewKind::D2, generation, false, 0);
+    assert_eq!(floor(TextureRegistry::UNSTABLE_SOURCE_GENERATION), None, "it must stay whole");
+    assert!(floor(0).is_some(), "the same upload from an archive floors");
 }
 
 /// A retained exterior provider can queue a floor after a different provider notices an archive

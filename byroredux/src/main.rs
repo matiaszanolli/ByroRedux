@@ -1946,6 +1946,13 @@ pub(crate) fn setting_number(world: &World, id: &str, fallback: f32) -> f32 {
     }
 }
 
+pub(crate) fn setting_choice(world: &World, id: &str) -> Option<String> {
+    match setting_value(world, id) {
+        Some(SettingValue::Choice(value)) => Some(value),
+        _ => None,
+    }
+}
+
 pub(crate) fn setting_bool(world: &World, id: &str, fallback: bool) -> bool {
     match setting_value(world, id) {
         Some(SettingValue::Bool(value)) => value,

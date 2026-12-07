@@ -63,11 +63,24 @@ fn mirror_host_reports(
     }
 }
 
-/// M39 — the texture streaming switch; the re-reads promotions asked for
+/// M39 — the live `render.texture_streaming` mode; the registry default
+/// stands in for a world with no settings registry.
+pub(crate) fn texture_streaming_mode(
+    world: &byroredux_core::ecs::World,
+) -> byroredux_core::settings::builtin::TextureStreamingMode {
+    use byroredux_core::settings::builtin::{TextureStreamingMode, TEXTURE_STREAMING_DEFAULT};
+    let choice = crate::setting_choice(world, byroredux_debug_ui::TEXTURE_STREAMING_SETTING_ID);
+    choice
+        .and_then(|choice| TextureStreamingMode::from_choice(&choice))
+        .unwrap_or(TEXTURE_STREAMING_DEFAULT)
+}
+
+/// M39 — the texture streaming mode; the re-reads promotions asked for
 /// (landed into the promotion queue, new ones started); then this frame's
 /// queued promotions. Runs before `draw_frame`, so the new images'
 /// descriptor writes reach this frame's slot at `begin_frame`. The streamer
-/// is created the first frame streaming is on. Extracted from
+/// is created the first frame a texture has been installed at its floor, so
+/// `Auto` costs a game with no BA2 DX10 textures nothing. Extracted from
 /// `render_one_frame` per the #5096 size-pin discipline.
 fn push_texture_streaming(
     world: &byroredux_core::ecs::World,
@@ -76,13 +89,9 @@ fn push_texture_streaming(
     draws: &[byroredux_renderer::DrawCommand],
     frame: &crate::render::RenderFrameView,
 ) {
-    let streaming = crate::setting_bool(
-        world,
-        byroredux_debug_ui::TEXTURE_STREAMING_SETTING_ID,
-        false,
-    );
+    let mode = texture_streaming_mode(world);
     let build_provider = || crate::asset_provider::build_texture_provider(&crate::cli_args::effective_args());
-    if streaming && streamer.is_none() {
+    if mode.enabled() && streamer.is_none() && ctx.texture_registry.has_streamed_textures() {
         *streamer = Some(crate::texture_streamer::TextureStreamer::new(build_provider()));
     }
     // #7144 — the streamer's provider outlives cell transitions; rebuild it once an archive was
@@ -109,9 +118,9 @@ fn push_texture_streaming(
         crate::setting_number(world, byroredux_debug_ui::TEXTURE_BUDGET_MIB_SETTING_ID, 0.0)
             .max(0.0) as u64;
     // The budget before the pass that spends it (TXS-BUD-008).
-    ctx.prepare_texture_streaming(streaming, budget_override_mib);
+    ctx.prepare_texture_streaming(mode, budget_override_mib);
     if let Some(streamer) = streamer.as_mut() {
-        if streaming {
+        if mode.enabled() {
             streamer.update_wanted(draws, ctx, frame.camera_pos, frame.camera_fov_y);
         }
         streamer.step(&mut ctx.texture_registry, &world.resource::<crate::worker_pool::WorkerPool>());

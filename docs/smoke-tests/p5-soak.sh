@@ -25,11 +25,11 @@
 # artifacts.
 #
 # M39 A10 — before shutdown a `tex.residency` probe reads the session-peak
-# resident texture bytes (`resident … (peak N)`); with streaming on they must
-# be at most 1.03 × the texture budget (TXS-BUD-002). The budget read is the
+# resident texture bytes (`resident … (peak N)`); unless streaming is off they
+# must be at most 1.03 × the texture budget (TXS-BUD-002). The budget read is the
 # one in force at the probe, so pin it to compare like with like. The probe is
 # informational with streaming off. BYROREDUX_SOAK_TEXTURE_STREAMING=0|1
-# seeds the run's isolated settings.toml (unset: the engine default), and
+# seeds the run's isolated settings.toml (unset: the engine default, Auto), and
 # BYROREDUX_SOAK_TEXTURE_BUDGET_MIB pins the budget (unset: derived).
 #
 # Duration is BYROREDUX_SOAK_MINUTES (default 30). Shorten it to shake the
@@ -71,9 +71,9 @@ if [[ -n "${BYROREDUX_SOAK_TEXTURE_STREAMING:-}" ]]; then
         echo 'version = 1'
         echo '[settings]'
         if [[ "$BYROREDUX_SOAK_TEXTURE_STREAMING" == 1 ]]; then
-            echo '"render.texture_streaming" = true'
+            echo '"render.texture_streaming" = "on"'
         else
-            echo '"render.texture_streaming" = false'
+            echo '"render.texture_streaming" = "off"'
         fi
         echo "\"render.texture_budget_mib\" = ${BYROREDUX_SOAK_TEXTURE_BUDGET_MIB:-0}.0"
     } >"$LOG_DIR/settings.toml"

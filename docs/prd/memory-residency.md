@@ -1,12 +1,14 @@
 # Memory Residency — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 1 widened the
+**Status**: ACTIVE (2026-12-07). Revision 1 widened the
 [Starfield Memory Efficiency PRD](starfield-memory.md) to every supported
 title and superseded it. Revision 2 folds in review round 1 and adds session
 growth. Revision 3 records the owner's decisions on §10, and the owner
 approved it at revision 4. Revision 6 records what Phase 0 verified.
 Revision 7 folds in review round 2. Revision 8 records that no source settles
-§6 row 5. Revision 9 makes the allocator return opt-in after A11 failed.
+§6 row 5. Revision 9 makes the allocator return opt-in after A11 failed. Revision 10
+keeps texture streaming off in the reference configuration now that the
+engine default streams BA2 textures.
 Statements about how an original engine, format, tool or library behaves
 cite external sources; a claim that could not be verified is marked
 **Phase 0: verify** instead of being stated as fact.
@@ -515,7 +517,7 @@ Every number is taken in the reference configuration:
 | Settings | an isolated file through `BYROREDUX_SETTINGS_PATH` |
 | Upscaler and window | `--upscaler fsr3`, 1280×720 (the defaults) |
 | Ray quality tier | 3 (`--rt-test-ray-quality-tier 3`, pinned in `mem-residency.sh`) |
-| Texture streaming | off (the default), except A10 and the streaming arm of A15 |
+| Texture streaming | off, set in the isolated file (the engine default is Auto), except A10 and the streaming arm of A15 |
 | Camera | pinned `--camera-pos` / `--camera-forward` |
 | Control | the outgoing commit built and run in the same session ([ROADMAP § How to run a bench](../../ROADMAP.md#how-to-run-a-bench)) |
 
@@ -773,3 +775,4 @@ Where the superseded draft's items went:
 | 7 | 2026-12-04 | Review round 2 folded in: session-growth cause and fix, Phase 0 deliverables and baselines, §6 row 5 and glibc sourcing, MRS-G-007 and -GRW-004 restated, swap counted (§2, G-006, GRW-003, Q8), requirements stated outright, missing observables and acceptance checks, phase status, copied soak table replaced by links | claude: revise |
 | 8 | 2026-12-04 | §6 row 5 (#7726): no source found for per-placement collision instancing, sharing recorded as an engine choice; no requirement changed | — |
 | 9 | 2026-12-05 | A11 failed (the return raised the FNV soak's worst frame by 7–12 ms at every placement measured): MRS-ALC-001 makes the return opt-in and limits it to loads behind the cover, MRS-ALC-002 makes A11's bound the condition for turning it on by default; §3.1 row 1's disposition, §6 row 8, A11 and Q4 follow. The disposition change reopens review | claude: revise |
+| 10 | 2026-12-07 | §7.2 reference configuration: texture streaming stays off but is no longer the engine default (Texture Streaming decision Q6 applied, #6629), so `mem-residency.sh` sets it. No requirement changed | — |

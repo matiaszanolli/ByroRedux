@@ -1077,7 +1077,12 @@ pub(super) fn record_cell_textures_ready(
     label: &str,
 ) {
     if let Some(ms) = ctx.texture_registry.record_cell_load_ready(started) {
-        let mode = if ctx.texture_registry.streaming() { "floors" } else { "full chains" };
+        use byroredux_core::settings::builtin::TextureStreamingMode as Streaming;
+        let mode = match ctx.texture_registry.streaming() {
+            Streaming::Off => "full chains",
+            Streaming::Auto => "floors for BA2 DX10",
+            Streaming::On => "floors",
+        };
         log::info!("  Cell '{label}' textures ready ({mode}) in {ms:.2} ms");
     }
 }
