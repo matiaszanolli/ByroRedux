@@ -1,15 +1,217 @@
 # Hair shading
 
 The design for [PRD hair-shading](../prd/hair-shading.md) (M57, tracking
-#7773). Phase 0 (#7774) is under way: **the signal census, the input census
-and the labelled sample are written**. The sample is the first 20 cards per
-game that are hair (Q11, amended 2026-12-06), and all five games are labelled,
-20 cards each; Oblivion's and Fallout 4's twentieth hair card is at rank 67 and
-64 of the 100-rank dealing. The derivation prototype, the vertex-colour check,
-Starfield's signal (S10) and the FaceGen link (HAIR-CLS-013) are measured below.
-The A6, A7 and A8 baselines and the budgets, tolerances, core-threshold rule and
-distance threshold are set below, and the shadow walk's depth in hair (HAIR-SHD-004) and TAA's history decision on hair (HAIR-TMP-003) are measured, as is a first strand-variation derivation (HAIR-DER-004). The edge
-method, the shadow rule, the fibre model and the derived inputs are not designed.
+#7773). The **design** comes first and is a proposal: Phase 0 (#7774) has written
+it and the owner has not reviewed it, and three points of it need a PRD revision.
+The measurements it rests on follow, in the order they were taken. The labelled
+sample is the first 20 cards per game that are hair (Q11, amended 2026-12-06),
+20 on each of five games; Oblivion's and Fallout 4's twentieth hair card is at
+rank 67 and 64 of the 100-rank dealing.
+
+## Design (2026-12-06, proposed)
+
+How the engine will meet the PRD. Nothing here is built. The evidence is in the measurement sections that follow.
+Requirement IDs name what a part answers; their text is in the PRD. A value called an *engine choice* has no external
+source and is judged on the captures of the phase that builds it.
+
+### Needs a PRD revision first
+
+Reading the two model papers together, and integrating the model, turned up three places where the approved wording
+cannot be built as written. The design below assumes the proposed change in each.
+
+| PRD text | What is wrong | Proposed |
+|---|---|---|
+| HAIR-BSDF-003 and Q1: absorption from Chiang et al. Eq. 9 | Eq. 9 was fitted so that a *path-traced* hair volume, with all its bounces between fibres, ends up the input colour. One fibre then transmits far more than the colour (0.74 to 0.54 at colour 0.1, against 0.32). A real-time model that does not trace those bounces would wash dark hair out. | The real-time model uses Karis's absorption, a power of the colour (slides 28 and 32). Eq. 9 stays with the offline reference. |
+| HAIR-BSDF-004: longitudinal **and azimuthal** roughness from canonical roughness | Karis's azimuthal distributions have fixed widths (slides 29 and 32). | Only the longitudinal widths follow roughness. |
+| HAIR-BSDF-007: names Chiang's fourth lobe as one way to scatter light between fibres | That lobe is the higher bounces *inside one fibre* (Chiang §3.4); the paper leaves scattering between fibres to the path tracer. | Drop it from the sentence. |
+
+`scripts/hair-fibre-check.py` reproduces the colour numbers. Chiang does not restate the path length Eq. 9 was fitted
+against, so both readings are shown; the conclusion holds under either.
+
+### Class and carriers
+
+- The translate step sets the hair class on the canonical `Material` (HAIR-CLS-001) with its signal row, core
+  threshold and the threshold's provenance, and whether direction may be derived.
+- The renderer sees one bit, `material_flags` bit 25 (Q2; bits 25 to 31 are free). `material_kind` is untouched, so
+  kind 6 keeps its tint multiply.
+- Canonical roughness of a hair-class material is the engine constant **0.5** (Starfield: the authored value,
+  HAIR-CLS-015). Today it is 0.6 on the Wave 1 actors, from the texture-path keyword rule, whatever the NIF
+  authored. No authored scalar could be shown to describe hair: New Vegas and Fallout 3 use three glossiness
+  values, Oblivion one, Skyrim SE sixteen from 7 to 150, and every Fallout 4 hair material says smoothness 1.0
+  (its smooth-spec maps were not read). 0.5 puts the R highlight's width at 7°, inside Marschner's 5° to 10°
+  (Table 1). This closes HAIR-BSDF-004's verify item as "no authored carrier".
+
+### Strand frame
+
+- One basis, the one the vertex already has: tangent along texture U, bitangent `cross(N, T) · w` along V. No
+  importer change (HAIR-TAN-001, -002). `N` here is the vertex normal **before** the back-face flip and before the
+  normal map; using the flipped one would reverse root and tip on back faces.
+- The strand direction `u` runs root to tip: `u = normalize(T·d.x + B·d.y)`, with `d` from the direction map or the
+  default `(0, 1)`, that is toward +v. The default is the weaker half of the labels' evidence: strands lie nearer V
+  on 11, 10, 12, 18 and 15 of 20 cards (FNV, FO3, Skyrim SE, Oblivion, FO4), and the tip is toward +v on 14 of 18,
+  15 of 18, 14 of 20, 19 of 20 and 10 of 17 cards with a known root.
+- A fragment whose tangent is degenerate shades with the surface lobe and is counted (HAIR-TAN-003, -005).
+
+### Edges: core and fringe
+
+Render collection (`byroredux/src/render/static_meshes.rs`) emits **two draws** for a hair-class entity, whatever the
+authored alpha state:
+
+| | Core | Fringe |
+|---|---|---|
+| Pipeline | opaque, late fragment tests | blended, source alpha over |
+| Alpha test | coverage ≥ T (func 6) | coverage < T (func 1), and discard under 1/255 |
+| Depth | test and write | test only |
+| TLAS | as today | **not in it** (a second copy would attenuate shadow rays twice) |
+| Order | with the opaque draws | with the alpha-over draws, back to front (HAIR-EDGE-006) |
+
+T is the rule of "Core threshold" below. The test already runs on the full coverage chain (texture or opacity map ×
+material alpha × vertex alpha), so the only shader change for the split is the fringe's 1/255 discard. The skinned
+BLAS refit already ignores a repeated entity.
+
+**What the fringe writes** (HAIR-EDGE-005). A third G-buffer mode beside today's two, pinned by a pipeline-state test:
+
+| Attachment | Fringe |
+|---|---|
+| HDR colour | blends |
+| Normal, motion, mesh ID | **not written**: they stay those of the surface underneath, which owns the depth |
+| Raw indirect, albedo | blend by coverage, as blends do today |
+| FSR reactive and transparency | `min(coverage, 0.9)`, max (HAIR-TMP-002) |
+
+Today a blended fragment sets the no-history bit, which is why New Vegas hair gets no TAA at all. With the identity
+left alone, a fringe over the core reprojects as the hair, and a fringe over the background as the background, both
+with history. Writing the hair's own identity instead was rejected: it pairs hair metadata with the background's
+depth.
+
+Two cases a plain split gets wrong:
+
+- A material alpha under 1 (a fade) draws once, blended, with no core (HAIR-EDGE-007).
+- A diffuse with no alpha channel, no opacity map and no authored test has nothing to split: one opaque draw. A
+  synthesised test would otherwise switch on BC1's punch-through, which the shader ignores today.
+
+**Risks to look at in Phase 2** (A12): the core takes the opaque lighting path and the fringe the blended one, which
+may show a seam at T; a moving actor's fringe over a static background reprojects with the background's motion, and
+the HAIR-TMP-004 pan moves only the camera, so Phase 2 adds a capture with the actor animating; Skyrim SE and
+Fallout 4 test-only hair gains a soft edge where the art expected a hard cut.
+
+### Shadows through hair
+
+Built on the ray half of #7767, which is measured but not committed; Phase 2 cannot start before it lands.
+
+- A ray hit on a hair-class surface takes the lit-blend branch of `rayHitHasCoverage` whatever its alpha test: it
+  blocks its coverage's share (HAIR-SHD-009). The walk counts such a hit as alpha-sensitive. The volumetric
+  injection's copy of the coverage chain gets the same branch.
+- A walk that runs out of its 8 layers returns the transmittance gathered so far, which is what #7767's walk does
+  (HAIR-SHD-004). No hair-specific budget. The exhaustion counter joins the `rayBudget` counters (HAIR-SHD-008).
+- Visibility buckets are unchanged (HAIR-SHD-005).
+- HAIR-SHD-006 needs no transport change: the fibre response is returned in the reflection half of
+  `shadowableLightRadiance`, so it is shadowed by the ordinary walk from the light's side of the card, which
+  includes the other cards of the same instance. The own-instance skip stays for skin and foliage.
+- The Cornell rung compares visibility with `Π(1 − αᵢ)` computed from the stored 8-bit alphas, within **0.01**
+  absolute (the walk's own early-out).
+- Reflection and GI rays that stop at a surface stop at hair from half coverage, the rule #7767 gives every blend.
+
+### Fibre model
+
+Direct light only (HAIR-BSDF-001), in `shadowableLightRadiance`, so ReSTIR selection sees the same function that
+shades. It replaces the surface diffuse and specular lobes (HAIR-BSDF-009). There is **no N·L factor and no
+horizon clamp**: a light behind the card is what TT is for.
+
+With `sin θ = ω · u`, `θd = (θr − θi) / 2`, `φ` the angle between the two directions around the fibre, `C` the
+resolved colour clamped to [1e-4, 1], and `n = normalize(ωr − u (u · ωr))`:
+
+```
+f = 0.99 · π · [ R + TRT + ½ TT + ½ · 0.87 · √C · (n · ωi + 1) / 4π ]
+```
+
+| Lobe | Longitudinal: Gaussian in `sin θi + sin θr − α`, width β | α | Azimuthal and absorption (Karis) |
+|---|---|---|---|
+| R | β = r² | −2s | slide 20 |
+| TT | β = r² / 2 | s | slides 24 to 29 |
+| TRT | β = 2 r² | 4s | slide 32 |
+
+- `r` is canonical roughness, the widths and shifts are slide 43. `s = 7.5°`, the middle of Marschner's 5° to 10°
+  cuticle tilt (Table 1). IOR 1.55 (slide 26). All are named constants in the Rust→GLSL contract (HAIR-BSDF-002,
+  -011).
+- `π` is the engine's convention: its diffuse lobe has no `/π`, and the specular lobe is scaled to match.
+- **Scattering between fibres** (HAIR-BSDF-007) is Karis's wrapped term (slide 39), changed in one way. As
+  published it is added on top of the three lobes and the total reaches 2.0 in a white furnace. Here it is paid for
+  out of TT: half of the forward-scattered energy comes back as the wrapped term (0.87 √C is just under TT's own
+  energy). The half is an engine choice. Karis's saturation exponent is left out, because the function runs before
+  visibility is known.
+- **Energy** (HAIR-BSDF-005): the lobes alone reach 1.008 from the published curve fits; with the 0.99 the whole
+  response is at most 0.9934 on a grid of roughness 0.1 to 1, colour 0.0001 to 1 and view angles −80° to 88°
+  (`scripts/hair-fibre-check.py`). The Rust mirror test repeats it in Phase 3. The domain guards for HAIR-BSDF-006:
+  `cos θd ≥ 0.001`, colour clamped as above, and `cos φ = 1` when a direction is parallel to the fibre.
+- The normal map, specular map and authored specular strength are not read for hair.
+- **Indirect light** on a hair fragment stays the diffuse term it is today; no specular reflection ray is traced
+  for the class. **A secondary ray hitting hair** (HAIR-BSDF-008) shades it as a diffuse surface of its colour,
+  pinned by a source-contract test. `rayHitAlbedo` does not apply the kind 6 hair tint today; Phase 3 adds it, or
+  Skyrim hair reflects untinted.
+- Lobe switches for A/B (HAIR-OBS-003) are debug flags, one per lobe and one for the scattering term.
+- Phase 4, once their inputs exist: variation moves the shift s between strands (HAIR-BSDF-010); layer depth
+  scales the light by a factor that never rises with depth (-012); colour variation is held to the resolved colour
+  as a coverage-weighted mean within **1/255** per channel (-013, -014).
+
+### Derived inputs
+
+| Input | Source in Phase 3 | Rule |
+|---|---|---|
+| Strand direction | authored map, else derived, else `(0, 1)` | below |
+| Root-to-tip | authored map, else constant | no derivation passed Q11 |
+| Strand variation | authored map, else 0 | no confidence rule or tolerance yet; judged on a render in Phase 4 |
+| Layer depth | authored map, else outermost | no source found |
+
+**Direction.** The structure tensor of coverage-weighted luminance, smoothed over 5 % of the texture's longer side,
+gives an axis per texel in texel space. Its sign is fixed per connected region of coverage, never per texel, or the
+highlight would jump where the axis crosses horizontal: the region's mean axis points toward +v (toward +u when it
+lies within 45° of U), and its texels agree with it.
+
+**Confidence** (HAIR-DER-006). The map is used when the median coherence over its covered texels is at least
+**0.40**; otherwise the material keeps the default. On the labelled sample no kept card is wrong on any game, and 18,
+19, 14, 17 and 20 of 20 are kept (FNV, FO3, Oblivion, Skyrim SE, FO4; `hair-derive-prototype.py`). The cut was
+chosen after seeing the sample, and the sample measured one card at a time; Phase 3 re-scores it on whole textures.
+
+**Oblivion** misses Q11's direction bar, so the translate step does not permit derivation there. The derivation
+itself takes no game (HAIR-DER-012). The confidence rule alone would give Oblivion 14 right cards and no wrong one;
+using it there instead is the owner's call.
+
+**Pipeline.** The same shape as the legacy specular mask (`byroredux/src/legacy_mask.rs`): a worker-pool kind
+`hair_direction`; the material renders with the default until the result is bound; the map goes through the
+texture registry under its own key. The disk cache follows the terrain-height cache (key: generator version and the
+bytes of every source). The map is BC5, two blocks of the BC4 encoder the engine has: 1 MiB at the 1024² cap, 1.4
+with mips, half the RG8 figure of "Derived-data budget". That leaves room for a second BC5 map (root-to-tip and
+variation) inside the same per-material bytes in Phase 4.
+
+**A mod's own maps** (Q10, HAIR-DER-013) are named by a descriptor at `byro\hair\<diffuse path>.toml`, the diffuse
+path without `textures\` and `.dds`, read from the same archives and loose folders as textures:
+
+```toml
+version = 1
+diffuse = "textures\\actors\\character\\hair\\example.dds"  # must match the material's
+direction = "textures\\..."         # RG: texel-space direction, root to tip, as 0.5 + 0.5 v
+root_to_tip = "textures\\..."       # R: 0 root, 1 tip
+strand_variation = "textures\\..."  # R
+layer_depth = "textures\\..."       # R: 0 outermost
+```
+
+Each map key is optional and stands for its own input. A descriptor whose `diffuse` does not match, or a named file
+that cannot be read, is ignored with one warning, and `mat.dump` shows the provenance that resulted.
+
+### Distance
+
+Beyond the "Distance threshold" below, a hair draw skips the prepared-input fetches and uses the defaults. Both
+draws, the model and the shadows are unchanged, so the saving is small; what costs is not known until it is built,
+and A14 decides whether more is dropped. The two paths must agree within **5 %** mean luminance on the probe
+(HAIR-LOD-002).
+
+### Not settled
+
+- HAIR-SHD-010 asks for the smallest card-to-scalp gap, which Phase 0 has not measured. The ray origin is offset
+  by 256 float steps of the largest camera-relative coordinate (about 0.03 units at 1,000), so only a card closer
+  than that fails to shadow the skin.
+- The FO3 / FNV HairTint disassembly re-check (PRD §6 row 2), the Skyrim cuirass shapes (row 12) and the A14
+  crowd scene.
 
 ## Signal census (2026-12-05)
 
@@ -256,6 +458,20 @@ silhouette edge eroded, gives an axis. Two readings of it:
   0.35 and errors of 31° to 49°: the tensor is confident of an orientation the labeller did not follow. The
   cause is not established.
 
+**Confidence rule (HAIR-DER-006).** The engine has no strokes, so a rule can only read the picture. The one scored
+here is the median per-texel coherence over a card's covered texels (alpha above 0.5, window 5 %): keep the derived
+field at or above a cut, else keep the default. Right of kept, with 20 cards a game:
+
+| Cut | FNV | FO3 | Oblivion | Skyrim SE | FO4 |
+|---|---|---|---|---|---|
+| 0.30 | 20 / 20 | 20 / 20 | 15 / 17 | 18 / 18 | 20 / 20 |
+| 0.35 | 20 / 20 | 20 / 20 | 15 / 16 | 18 / 18 | 20 / 20 |
+| 0.40 | 18 / 18 | 19 / 19 | 14 / 14 | 17 / 17 | 20 / 20 |
+| 0.45 | 15 / 15 | 17 / 17 | 12 / 12 | 16 / 16 | 20 / 20 |
+
+At 0.40 no kept card is wrong, and 88 of the 100 cards are kept. Counting a default as a miss, FNV, FO3, Skyrim SE
+and FO4 still pass Q11 (90, 95, 85 and 100 %); Oblivion is at 70 %.
+
 ### Root end
 
 Each cue names the tip end of the derived axis; a cue is scored on the cards whose root is labelled.
@@ -348,10 +564,10 @@ along the strand, against 0.03 to 0.06 at 1 %. Smoothing lengths of 5 % and 10 %
 - No confidence rule (HAIR-DER-006) is established for it: a contrast threshold of 0.10 on the raw spread keeps 17 to
   20 of 20 cards, and nothing here shows that the cards it drops are the bad ones. Until a rule exists the input stays
   `default` (zero).
-- **The derived-data budget does not cover it.** HAIR-DER-014 above allows one two-channel map, which holds the
-  direction only. Strand variation (and root-to-tip where derived) needs the map to be four channels, which doubles
-  its bytes (4 MiB at the 1024² cap, 5.3 MiB with mips) against the 32 MiB a scene is allowed. That is within budget
-  for 20 materials at 512², and not for 12 at the cap. Revisit the budget when Phase 4 designs the map.
+- **What it costs.** "Derived-data budget" below is set for the direction. Strand variation (and root-to-tip where
+  derived) is a second map of the same size: another 1.4 MiB with mips at the 1024² cap as BC5, inside the
+  per-material figure. Twelve materials at the cap with both maps come to 32 MiB, the scene's whole allowance, so
+  Phase 4 checks it again when it designs the map.
 
 **Limits.** No ground truth for strand identity: nothing shows that two neighbouring values belong to two different
 strands, only that the value changes more across than along. The value is a smoothed brightness, so it also carries
@@ -479,22 +695,22 @@ of the shape and is computed with the other prepared inputs (HAIR-DER), so the r
 At the median card of each game and `H = 720` that is 2,684 units (New Vegas), 2,645 (Fallout 3), 1,410 (Oblivion),
 2,450 (Skyrim SE) and 1,165 (Fallout 4); at `H = 1080`, 1.5 times that. FSR Quality renders at two thirds of the
 output height, so it reaches the threshold at two thirds of the distance. The 2 pixels is an engine choice; the
-widths are measured. What the cheaper path drops belongs to the fibre-model design, which is not written.
+widths are measured. What the cheaper path drops is in "Distance" above.
 
 ## Derived-data budget (HAIR-DER-014, 2026-12-06)
 
 The base textures of the labelled sample are 512 × 512 on 23 of 24 New Vegas textures, 24 of 25 on Fallout 3 and 4
 of 5 on Oblivion; Skyrim SE has 9 at 512², 4 at 2048², 1 at 1024² and 2 at 256 × 128; Fallout 4 has 5 at 1024² and
-2 at 2048². A derived direction map is two bytes per texel (RG8).
+2 at 2048².
 
 This covers the direction only; see "Strand variation" for what a further input costs.
 
-**The budget.** At most one derived map per hair material, no larger than 1024 × 1024 (a direction field is smooth,
-so a 2048² texture is derived at half size): 2 MiB, or 2.7 MiB with mips, in memory and in the cache. A scene's
-derived hair data stays within **32 MiB**, which is 12 materials at the cap and a typical Wave 1 scene's 10 to 20
-at 0.5 MiB. Preparation runs off the main thread (HAIR-DER-010) and its time is reported (HAIR-DER-014); the
-time budget is set when Phase 3 can measure it, because no derivation runs in the engine yet. The sizes are
-measured, the caps are an engine choice.
+**The budget.** At most 2.7 MiB of derived data per hair material, mips included, and no map larger than
+1024 × 1024 (a direction field is smooth, so a 2048² texture is derived at half size). A scene's derived hair data
+stays within **32 MiB**. The design stores direction as BC5, one byte a texel: 1.4 MiB with mips at the cap and
+0.33 MiB at 512², which leaves room for a second BC5 map in Phase 4. Preparation runs off the main thread
+(HAIR-DER-010) and its time is reported (HAIR-DER-014); the time budget is set when Phase 3 can measure it, because
+no derivation runs in the engine yet. The sizes are measured, the caps are an engine choice.
 
 ## Baselines and budgets (A6, A7, A8; 2026-12-06)
 

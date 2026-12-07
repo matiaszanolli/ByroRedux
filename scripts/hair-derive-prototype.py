@@ -16,6 +16,10 @@ the way coverage thins ("taper"), from where the picture is darker ("dark"), and
 ("tip toward +v"); scored where the card's root is labelled. Nothing here takes the game as an input
 (HAIR-DER-012); the sample is read per game only to report per game.
 
+Confidence rule (HAIR-DER-006): the median coherence of the per-texel field over every covered texel of the
+card, which the engine can compute without knowing where the strands were labelled. The table gives, per
+cut-off, how many of the cards kept are right.
+
 Every number is a measurement on 20 cards a game that the designer also saw while writing the rules, so
 the numbers say whether a rule is plausible, not that it generalises.
 """
@@ -43,6 +47,8 @@ COHERENCE_STEPS = [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]
 # the tensor smoothed over a window of this fraction of the picture's longer side, read at each stroke's
 # midpoint. Three windows are declared before the run and all are reported.
 LOCAL_WINDOWS = [0.05, 0.10, 0.20]
+CONFIDENCE_WINDOW = 0.05  # the field the confidence rule reads
+CONFIDENCE_CUTS = [0.30, 0.35, 0.40, 0.45]
 
 
 def gaussian(image, sigma):
@@ -134,6 +140,10 @@ def derive(card, geometry, strokes):
             y = min(height - 1, max(0, int((v - v0) / (v1 - v0) * height)))
             found.append(axis_of(np.array([[jxx[y, x], jxy[y, x]], [jxy[y, x], jyy[y, x]]])))
         local[fraction] = found
+        if fraction == CONFIDENCE_WINDOW:
+            field = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2) / np.maximum(jxx + jyy, 1e-12)
+            covered = eroded & (alpha > 0.5)
+            confidence = float(np.median(field[covered if covered.sum() >= 64 else eroded]))
 
     # Root-end cues along the "both" axis (fall back to the luminance axis).
     axis = axes["both"][0]
@@ -172,7 +182,7 @@ def derive(card, geometry, strokes):
             if tv.max() - tv.min() > 4 and zv.max() > zv.min():
                 slope = np.polyfit(tv, zv, 1)[0] * (tv.max() - tv.min()) / (zv.max() - zv.min())
                 votes["gravity"] = (-1.0 if slope > 0 else 1.0, abs(float(slope)))
-    return axes, votes, local
+    return axes, votes, local, confidence
 
 
 def sample(labels, cards, game):
@@ -192,12 +202,13 @@ def main():
         for card in sample(labels, cards, game):
             label = labels[card["id"]]
             geometry = json.loads((WORK / "geo" / f"{card['id']}.json").read_text())
-            axes, votes, local = derive(card, geometry, label["strokes"])
+            axes, votes, local, confidence = derive(card, geometry, label["strokes"])
             strokes = [s["angle_deg"] for s in label["strokes"]]
             mean = math.degrees(math.atan2(sum(math.sin(math.radians(s)) for s in strokes),
                                            sum(math.cos(math.radians(s)) for s in strokes)))
             row = {"id": card["id"], "texture": card["texture"], "truth_axis": mean % 180.0,
-                   "truth_dir": mean, "has_root": label["root"] is not None, "cues": {}}
+                   "truth_dir": mean, "has_root": label["root"] is not None, "confidence": confidence,
+                   "cues": {}}
             for name, (axis, coherence) in axes.items():
                 if axis is None:
                     row[name] = {"error": None, "coherence": 0.0}
@@ -234,6 +245,15 @@ def main():
                 sweep.append(f"{c:.2f}:{sum(r[name]['error'] <= DIRECTION_BAR for r in kept)}/{len(kept)}")
             print(f"{game:10} {name:9} {sum(ok):>4}/{len(rows):<4} {sum(ok) / len(rows):>5.0%} "
                   f"{np.median(errors):>6.1f}°   {' '.join(sweep)}")
+    print(f"\nconfidence rule: per-texel direction (window {CONFIDENCE_WINDOW:.0%}) kept where the median "
+          "covered-texel coherence is at least c: right/kept")
+    for c in CONFIDENCE_CUTS:
+        cells = []
+        for game, rows in result.items():
+            kept = [r for r in rows if r["confidence"] >= c]
+            error = f"local{CONFIDENCE_WINDOW:.2f}"
+            cells.append(f"{game} {sum(r[error]['error'] <= DIRECTION_BAR for r in kept)}/{len(kept)}")
+        print(f"  c = {c:.2f}   " + "   ".join(cells))
     print(f"\nroot end: share of cards with a labelled root whose tip end is right; bar {ROOT_SHARE:.0%}")
     print(f"{'game':10} {'cue':6} {'right':>9} {'share':>6}")
     for game, rows in result.items():
