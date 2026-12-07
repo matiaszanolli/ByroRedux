@@ -1,10 +1,9 @@
 # VATS and Action Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 12 folds review round 5 in and
-awaits the owner's approval: it adds VATS-NG-009 (camera shot settings the
-engine does not apply), widens VATS-SCR-003, and splits VATS-LIMB-005 and
-VATS-PLAY-006 into two requirements each. The history of every revision is
-in §12.
+**Status**: ACTIVE (2026-12-06). Revision 13 records the owner's approval of
+revision 12, which added VATS-NG-009 (camera shot settings the engine does not
+apply), widened VATS-SCR-003, and split VATS-LIMB-005 and VATS-PLAY-006 into
+two requirements each. The history of every revision is in §12.
 Statements about how the original engines
 behave cite external sources (the GECK and Fallout 4 CK wiki dumps under
 `/mnt/data/src/reference/`, the Fallout wiki, the games' own master files
@@ -844,3 +843,4 @@ Each needs the project owner. The recommendation is the first option.
 | 10 | 2026-12-04 | Revision 9's text approved: §6 row 6 re-measured (per-round folding), VATS-PLAY-006 half met with its observables, VATS-SCR-001 proof, the §8 metric home worded as future, scenarios 5 and 6 naming the existing scripts, §3.2 retitled, VATS-TOHIT-003's 10mm value cited to the master file | owner: approved |
 | 11 | 2026-12-04 | §6 row 12: `GetVATS*TargetVisible` (525–528) reads one level ray per side of the target, stopped by anything but the target's and the player's bodies (owner's engine rule, #7725); the dated §5 table is unchanged; no requirement changed | — |
 | 12 | 2026-12-06 | Review round 5 folded in: the state table keeps only unmet requirements, re-measured at `9a53efd08` (PLAY-004 met since `TargetVisible` landed); new VATS-NG-009 for unapplied camera shot settings; VATS-SCR-003 sourced from GECK *SetVatsTarget* and xEdit `DEST`, covers targeting off and the base setting, and is named in Phase 1; VATS-LIMB-005 split into new VATS-LIMB-012, VATS-PLAY-006 into new VATS-UI-008; VATS-UI-002's second MUST reworded as its observable; AP-001 and Concentrated Fire cited; §6 rows 6 (unsourced premise made a verify item), 12 split into 12, 14 and 15, new rows 16–18; scenarios 3 and 6 match the scripts; the §8 ROADMAP note | claude: revise |
+| 13 | 2026-12-06 | Revision 12's text approved: VATS-NG-009, the widened VATS-SCR-003, the new VATS-LIMB-012 and VATS-UI-008, §6 rows 14–18, the three new verify items and the state table of unmet requirements | owner: approved |
