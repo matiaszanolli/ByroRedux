@@ -856,6 +856,21 @@ impl TextureRegistry {
         stats
     }
 
+    /// M39 TXS-BUD-002 — `bytes` of **whole** textures will arrive when work
+    /// the host calls `key` finishes (a map it derives off the frame thread).
+    /// The budget pass counts them from now on, so no promotion is planned
+    /// into room they are about to take. The host ends this with
+    /// [`Self::settle_expected_whole`].
+    pub fn expect_whole_bytes(&mut self, key: &str, bytes: u64) {
+        self.expected_whole.insert(key.to_owned(), bytes);
+    }
+
+    /// The work under `key` finished: what it made is queued now, or nothing
+    /// is coming.
+    pub fn settle_expected_whole(&mut self, key: &str) {
+        self.expected_whole.remove(key);
+    }
+
     /// M39 TXS-BUD-001 — whether the budget is due for re-derivation: the
     /// first call, `override_mib` having changed, or half a second since the
     /// last derivation. Marks the derivation taken when it answers `true`.
@@ -956,7 +971,8 @@ impl TextureRegistry {
             .filter(|entry| entry.residency.is_none())
             .filter_map(|entry| entry.texture.as_ref())
             .map(|texture| texture.allocation_bytes())
-            .sum();
+            .sum::<u64>()
+            + self.expected_whole.values().sum::<u64>();
         for (&handle, source) in &self.stream_sources {
             let Some(r) = self
                 .textures

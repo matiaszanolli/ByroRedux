@@ -139,6 +139,23 @@ fn footprint(normal_dds: &[u8]) -> u64 {
     normal_dds.len() as u64 + FOOTPRINT_BYTES_PER_TEXEL * dim(12) * dim(16)
 }
 
+/// What `normal_dds`'s pair will occupy once uploaded: two BC4 chains of the source's size and
+/// length. The texture budget counts this while the pair is being derived (#7417); the headers are
+/// the file's own, so the arithmetic saturates.
+fn derived_bytes(normal_dds: &[u8]) -> u64 {
+    let dim = |at| u64::from(byroredux_core::bytes::le_u32_at(normal_dds, at).unwrap_or(0));
+    let (mut height, mut width) = (dim(12), dim(16));
+    let mut bytes = 0u64;
+    for _ in 0..dds_mip_count(normal_dds) {
+        bytes = bytes.saturating_add(width.div_ceil(4).saturating_mul(height.div_ceil(4)).saturating_mul(8));
+        if width <= 1 && height <= 1 {
+            break;
+        }
+        (width, height) = ((width / 2).max(1), (height / 2).max(1));
+    }
+    bytes.saturating_mul(2)
+}
+
 /// One finished derivation: the derived-map key it ran for and what it found. `maps` is `None`
 /// when the alpha is flat or undecodable, so the materials waiting on it can be released.
 pub(crate) struct Finished {
@@ -258,6 +275,7 @@ pub(crate) fn bind_legacy_mask_maps(
             world.resource_mut::<LegacyMaskWorker>().no_mask.insert(keys[0].clone());
             return None;
         };
+        ctx.texture_registry.expect_whole_bytes(&keys[0], derived_bytes(&bytes));
         submit_derivation(&pool, keys[0].clone(), bytes);
     }
     Some(PendingLegacyMask { keys, clamp })
@@ -270,6 +288,8 @@ pub(crate) fn poll_legacy_mask(world: &mut World, ctx: &mut VulkanContext) {
     let finished = drain_finished(world);
     let mut bound = 0usize;
     for Finished { key, maps } in finished {
+        // Queued and flushed below, or nothing: either way it is no longer on the way.
+        ctx.texture_registry.settle_expected_whole(&key);
         let waiting = waiting_entities(world, &key);
         let derived = maps.is_some();
         let mut maps = maps;
@@ -447,6 +467,12 @@ mod tests {
             assert_eq!(
                 payload(&maps.roughness, true) + payload(&maps.metalness, true),
                 payload(&source, false),
+                "{w}x{h} with {mips} mips"
+            );
+            // What the texture budget is told to hold room for, before the pair exists (#7417).
+            assert_eq!(
+                derived_bytes(&source),
+                (payload(&maps.roughness, true) + payload(&maps.metalness, true)) as u64,
                 "{w}x{h} with {mips} mips"
             );
             let (dw, dh, _) = decode(&maps.roughness);

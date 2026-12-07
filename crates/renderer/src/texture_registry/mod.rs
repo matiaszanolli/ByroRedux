@@ -512,6 +512,10 @@ pub struct TextureRegistry {
     /// Handles whose read in flight was overtaken by their release; that
     /// read is discarded when it lands, even if the slot is loaded again.
     stale_reads: rustc_hash::FxHashSet<TextureHandle>,
+    /// M39 TXS-BUD-002 — bytes of **whole** textures the host has started
+    /// making and not queued yet, by its own key for the work
+    /// ([`TextureRegistry::expect_whole_bytes`]).
+    expected_whole: rustc_hash::FxHashMap<String, u64>,
     /// M39 — the `render.texture_streaming` mode (TXS-RES-008). A first
     /// upload it covers installs only its floor
     /// ([`TextureStreamingMode::streams`]); promotions follow from the
@@ -800,6 +804,7 @@ impl TextureRegistry {
             promotion_requests: Vec::new(),
             reads_in_flight: Default::default(),
             stale_reads: Default::default(),
+            expected_whole: Default::default(),
             streaming: TextureStreamingMode::Off,
             peak_resident_bytes: 0,
             peak_above_floor_bytes: 0,

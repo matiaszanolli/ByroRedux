@@ -401,6 +401,14 @@ demoted or evicted while the change is on its way. Without this a read
 landed unchecked bytes: it arrives frames after the pass that asked for it,
 and after that frame's budget step.
 
+A **whole** texture the host is still making counts too
+(`expect_whole_bytes`, ended by `settle_expected_whole` when the job reports
+back). The derived specular-mask pair of FO3 and FNV materials is registered
+this way when its derivation is submitted, at the size its source's header
+gives. Without it, a pair landing after a pass had filled the budget took
+Moriarty's Saloon to 1.10 × a 15 MiB budget (#7417). Terrain height maps
+arrive late in the same way and are not counted yet (#7798).
+
 If the derived budget shrinks while reads are in flight, the pass takes the
 room from other textures. When only the reads, queued changes, floors and
 **whole** textures are left, the plan stays over until the reads land; a

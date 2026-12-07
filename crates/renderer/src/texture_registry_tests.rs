@@ -160,6 +160,7 @@ fn make_registry_for_overflow_test(max_textures: u32, occupied: usize) -> Textur
         promotion_requests: Vec::new(),
         reads_in_flight: Default::default(),
         stale_reads: Default::default(),
+        expected_whole: Default::default(),
         streaming: Default::default(),
         peak_resident_bytes: 0,
         peak_above_floor_bytes: 0,
@@ -2302,6 +2303,29 @@ fn promotion_read_in_flight_counts_against_budget() {
             "batch {batch}: the late read has nothing to land on"
         );
     }
+}
+
+/// TXS-BUD-002 — a whole texture the host is still making holds its room: a
+/// promotion that would take it is declined, so the arrival cannot push the
+/// plan over the budget. Settling gives the room back (#7417).
+#[test]
+fn a_whole_texture_on_the_way_counts_against_budget() {
+    let room = BC1_FROM_0 + BC1_FROM_3;
+    let wanted = HashMap::from([(0, drawn(0)), (1, drawn(3))]);
+
+    let mut reg = budgeted_registry(&[3, 3], room);
+    reg.apply_wanted(&wanted);
+    assert_eq!(reg.promotion_requests, vec![(0, 0)], "the promotion fits the budget");
+
+    let mut reg = budgeted_registry(&[3, 3], room);
+    reg.expect_whole_bytes("derived:pair", 1);
+    let stats = reg.apply_wanted(&wanted);
+    assert!(!reg.promotion_requests.contains(&(0, 0)), "one byte of it is spoken for");
+    assert!(stats.declines > 0);
+
+    reg.settle_expected_whole("derived:pair");
+    reg.apply_wanted(&wanted);
+    assert_eq!(reg.promotion_requests, vec![(0, 0)], "nothing came, the room is free again");
 }
 
 /// TXS-BUD-008 — a texture whose promotion is being read is not asked for
