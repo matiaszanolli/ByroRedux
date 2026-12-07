@@ -878,8 +878,24 @@ zero reserved, deficits and churn. `textures=` equals the control on FO4,
 Skyrim SE, Oblivion and FO3. FNV Prospector read 482 or 483 in **both**
 settings over four runs of each, so its count varies by run, not by streaming.
 The current figures are in
-[ROADMAP](../../ROADMAP.md#texture-streaming-m39). Starfield was not re-run,
-and `tex.missing` was not read.
+[ROADMAP](../../ROADMAP.md#texture-streaming-m39). `tex.missing` was not read
+on these five.
+
+**Starfield A6 and A7 pass** (`dbccb92ae`, `citycydoniamainlevel`, ROADMAP's
+command with `--bench-hold`, two runs per arm, alternating, off first):
+
+| Run | Floor-ready ms | Settle ms | Resident MiB | Peak RSS MiB |
+|---|---:|---:|---:|---:|
+| off 1 / 2 | 12 190 / 11 999 | — | 2 031.9 | 14 833 / 15 754 |
+| on 1 / 2 | 8 427 / 7 814 | 17 906 / 18 128 | 199.7 | 15 768 / 15 815 |
+
+All four runs: zero reserved, deficits and churn, `textures=` 1495, and the same
+16 missing textures. The on arm read 1 455 floors tail-only, resolved 1 489 DX10
+records and read 2 whole. Frame period was 519–532 ms at p50 in **both**
+settings, so settle is about 33 frames. Why settle rose from 11-05's 3.5 s was
+not traced: the cell now has 1 495 textures against 898, and the wanted pass
+changed. The lowest host memory available was 1.5 GiB with 15 GiB free at the
+start.
 
 ---
 

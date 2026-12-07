@@ -179,7 +179,7 @@ Phase 1b baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier hist
 
 ### Texture streaming (M39)
 
-Streaming off → on, release build, RTX 4070 Ti; settle is the on arm. Resident, floor-ready and settle were re-measured on 2026-12-07 (one run per arm) after the wanted pass began sizing for the render extent and sampler mip bias (#6629): it had kept drawn textures one level short under FSR, and the fix raises MedTek's settle from 1.5–1.7 s to 3.2–3.3 s on the same build. Starfield's row is from 2026-11-05, before that fix. The A8 column was re-measured on 2026-11-25 (`612bb68a8`, after #7417) as session-peak resident ÷ budget; Starfield's has not been re-run and is a reading, not a peak, under the earlier eviction code. A10 passed one 30-minute soak on 2026-11-29 (70 cycles, peak 40.9 MiB resident on a 96 MiB budget); engine memory still rose in later cycles, and both arms failed the memory-growth gate on 11-26. A11 passed on FO4 on 2026-12-07 with a noise seed per judged run (run record §12.7). Open: Starfield A7 and A8, A9 (#6632) and the default flip. [PRD](docs/prd/texture-streaming.md) · [run record](docs/engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
+Streaming off → on, release build, RTX 4070 Ti; settle is the on arm. Resident, floor-ready and settle were re-measured on 2026-12-07 (one run per arm) after the wanted pass began sizing for the render extent and sampler mip bias (#6629): it had kept drawn textures one level short under FSR, and the fix raises MedTek's settle from 1.5–1.7 s to 3.2–3.3 s on the same build. Starfield's first three columns are the mean of two runs per arm on 2026-12-07 (`dbccb92ae`); its frames take about 0.5 s in that cell with streaming off or on, so its settle is some 33 frames. The A8 column was re-measured on 2026-11-25 (`612bb68a8`, after #7417) as session-peak resident ÷ budget; Starfield's has not been re-run and is a reading, not a peak, under the earlier eviction code. A10 passed one 30-minute soak on 2026-11-29 (70 cycles, peak 40.9 MiB resident on a 96 MiB budget); engine memory still rose in later cycles, and both arms failed the memory-growth gate on 11-26. A11 passed on FO4 on 2026-12-07 with a noise seed per judged run (run record §12.7). Open: Starfield A8, A9 (#6632) and the default flip. [PRD](docs/prd/texture-streaming.md) · [run record](docs/engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
 | Scene | Resident MiB | Floor-ready ms | Settle ms | A8 budget → peak MiB (ratio) |
 |---|---:|---:|---:|---|
@@ -188,7 +188,7 @@ Streaming off → on, release build, RTX 4070 Ti; settle is the on arm. Resident
 | Skyrim SE WhiterunBanneredMare | 399.0 → 85.2 | 1 662 → 1 184 | 1 006 | 40 → 40.5 (1.013); 30 → 30.5 (1.017) |
 | Oblivion AnvilHeinrichOakenHallsHouse | 14.4 → 10.9 | 373 → 296 | 227 | 9 → 9.1 (1.011); 8 → 8.1 (1.013) |
 | FO3 MegatonMoriartysSaloon | 40.0 → 28.0 | 388 → 300 | 457 | 15 → 15.1 (1.007); 13 → 13.1 (1.008) |
-| Starfield citycydoniamainlevel | 1 370.8 → 116.4 | 10 754 → 9 580 | 3 512 | 100 → 101.8 (1.018); 85 → 86.8 (1.021), 11-05 |
+| Starfield citycydoniamainlevel | 2 031.9 → 199.7 | 12 095 → 8 121 | 18 017 | 100 → 101.8 (1.018); 85 → 86.8 (1.021), 11-05 |
 
 ### Memory residency
 
