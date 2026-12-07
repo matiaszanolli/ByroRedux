@@ -7,7 +7,7 @@ use crate::crafting::transaction::{confirm, confirm_with, plan_for_copy, preview
 use byroredux_core::ecs::resources::{ItemInstance, ItemInstancePool};
 use byroredux_plugin::esm::records::condition::{ComparisonOp, Condition, ConditionValue};
 use byroredux_plugin::esm::records::common::CommonItemFields;
-use byroredux_plugin::esm::records::{AttackDamageEdit, ItemRecord, ObjectModRecord};
+use byroredux_plugin::esm::records::{SummedEdit, ItemRecord, ObjectModRecord};
 
 const WEAPONS_BENCH: u32 = 0x1AB;
 const ARMOR_BENCH: u32 = 0x1AC;
@@ -86,14 +86,14 @@ fn gear() -> (World, EntityId, Station, Station) {
         );
     }
     let mods: [(u32, ObjectModRecord, ConditionList); 8] = [
-        (MOD_DAMAGE, ObjectModRecord { attack_damage: AttackDamageEdit::Multiply(0.5), ..omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_DAMAGE) }, vec![]),
-        (MOD_RAPID, ObjectModRecord { attack_damage: AttackDamageEdit::Unmodeled, ..omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_RAPID) }, vec![]),
+        (MOD_DAMAGE, ObjectModRecord { attack_damage: SummedEdit::Multiply(0.5), ..omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_DAMAGE) }, vec![]),
+        (MOD_RAPID, ObjectModRecord { attack_damage: SummedEdit::Unmodeled, ..omod(b"WEAP", AP_RECEIVER, &[MA_PISTOL], LOOSE_RAPID) }, vec![]),
         (MOD_RIFLE, omod(b"WEAP", AP_RECEIVER, &[MA_RIFLE], 0), vec![]),
-        (MOD_LINING, omod(b"ARMO", AP_LINING, &[], 0), vec![]),
-        (MOD_STOCK, ObjectModRecord { attack_damage: AttackDamageEdit::Multiply(0.25), ..omod(b"WEAP", AP_MATERIAL, &[], 0) }, vec![]),
+        (MOD_LINING, ObjectModRecord { armor_weight: SummedEdit::Multiply(-0.4), ..omod(b"ARMO", AP_LINING, &[], 0) }, vec![]),
+        (MOD_STOCK, ObjectModRecord { attack_damage: SummedEdit::Multiply(0.25), ..omod(b"WEAP", AP_MATERIAL, &[], 0) }, vec![]),
         (MOD_PERKED, omod(b"WEAP", AP_MATERIAL, &[], 0), has_perk()),
         (MOD_SIZE, ObjectModRecord { added_keywords: vec![KW_SIZE_A], ..omod(b"ARMO", AP_SIZE, &[], 0) }, vec![]),
-        (MOD_PAINT, omod(b"ARMO", AP_PAINT, &[], 0), size_a_item()),
+        (MOD_PAINT, ObjectModRecord { armor_weight: SummedEdit::Unmodeled, ..omod(b"ARMO", AP_PAINT, &[], 0) }, size_a_item()),
     ];
     for (form, record, conditions) in mods {
         index.record_types.insert(form, *b"OMOD");
@@ -138,9 +138,13 @@ fn install(world: &World, mods: &[u32]) -> ItemInstanceId {
 }
 
 fn copy_row(world: &World, player: EntityId, id: Option<ItemInstanceId>) -> usize {
+    copy_row_of(world, player, PISTOL, id)
+}
+
+fn copy_row_of(world: &World, player: EntityId, base_form_id: u32, id: Option<ItemInstanceId>) -> usize {
     let mut inventories = world.query_mut::<Inventory>().unwrap();
     let inventory = inventories.get_mut(player).unwrap();
-    inventory.push(ItemStack { base_form_id: PISTOL, count: 1, instance: id });
+    inventory.push(ItemStack { base_form_id, count: 1, instance: id });
     inventory.items.len() - 1
 }
 
@@ -332,4 +336,38 @@ fn a_weapon_modifications_damage_row_changes_the_equipped_copys_damage_and_only_
     assert_eq!(world.get::<EquippedWeapon>(player).unwrap().damage, 30.0, "the equipped copy took +50%");
     assert_eq!(mods_in(&world, player, plain), Vec::<u32>::new());
     assert_eq!(equipped(&mut world, plain), 20.0, "the copy that was not selected is unchanged");
+}
+
+/// An armor modification's `Weight` rows change the weight of the copy that carries it, in the inventory view, the
+/// carried total and the equipped total, by the same sum (corpus §6, #7788). Installing on one copy leaves the other
+/// copies at the authored weight, and so does a row with no sourced rule.
+#[test]
+fn an_armor_modifications_weight_row_changes_what_that_copy_weighs_and_only_that_copy() {
+    use byroredux_core::ecs::components::{EquipmentSlots, InventoryIndex};
+    // The fixture's catalog weighs every item 0.1; the lining is -40%, the paint has a row with no sourced rule.
+    const BASE: f32 = 0.1;
+    let (mut world, player, _, armor) = gear();
+    world.insert_resource(byroredux_scripting::PendingSkillAdvances::default());
+    let plain = copy_row_of(&world, player, LEATHER_CHEST, None);
+    let declined = copy_row_of(&world, player, LEATHER_CHEST, Some(install(&world, &[MOD_LINING, MOD_PAINT])));
+    let selected = copy_row_of(&world, player, LEATHER_CHEST, None);
+    let mut slots = EquipmentSlots::new();
+    slots.equip(1 << 3, InventoryIndex(selected as u32));
+    world.insert(player, slots);
+    let weighs = |world: &World, row: usize| {
+        let view = crate::inventory::snapshot_for(world, player).unwrap();
+        view.items.iter().find(|item| item.index as usize == row).unwrap().weight
+    };
+    let total = |world: &World| crate::inventory::snapshot_for(world, player).unwrap().total_weight;
+    let close = |left: f32, right: f32| (left - right).abs() < 1e-5;
+    assert!(close(weighs(&world, selected), BASE));
+    assert!(close(crate::inventory::equipped_weight(&world, player), BASE));
+
+    crate::crafting::craft_for_copy(&world, recipe_of(MOD_LINING), armor, Some(selected)).unwrap();
+    assert!(close(weighs(&world, selected), BASE * 0.6), "the selected copy is lighter");
+    assert!(close(crate::inventory::equipped_weight(&world, player), BASE * 0.6), "and weighs that while worn");
+    assert!(close(weighs(&world, plain), BASE), "another copy is unchanged");
+    assert!(close(weighs(&world, declined), BASE), "a row with no sourced rule leaves the item as authored");
+    let rows: f32 = crate::inventory::snapshot_for(&world, player).unwrap().items.iter().map(|item| item.weight * item.count as f32).sum();
+    assert!(close(total(&world), rows), "the carried total is the sum of what the rows show");
 }

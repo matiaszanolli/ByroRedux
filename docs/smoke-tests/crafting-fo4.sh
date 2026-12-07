@@ -15,11 +15,12 @@
 #      Both modifications raise `Weapons Improved` and `Armor Improved` once each (corpus §6, #7761).
 #   3. Armor workbench, a held leather chest piece (Armor_Leather_Torso 0007B9C6):
 #      `co_mod_armor_Leather_Lining_Torso_Lighter` (00194436, no perk) spends 4 cork, 3 adhesive,
-#      3 rubber, 4 fiberglass.
+#      3 rubber, 4 fiberglass, and the copy weighs two fifths less.
 #   Components are given as their loose scrap items (CMPO "Scrap Item": c_Steel_scrap 000731A4 and kin).
 #   4. Ledger (interim rule §6.1, #7664): a second 10mm takes the same receiver one steel short; a Tin Can is
 #      broken down for it and the surplus steel returns loose.
-#   5. Save and load: the installed modifications (`inv.mods`) and the equipped damage survive unchanged.
+#   5. Save and load: the installed modifications (`inv.mods`), the equipped damage and the lined copy's
+#      weight survive unchanged.
 # Armed: Phase 3 landed (#7658).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -76,11 +77,22 @@ crafting_expect "$LOG_DIR/stat-weapons.log" "Weapons Improved = 1" "the receiver
 crafting_goto_bench 001A0BE0
 give 0007B9C6 1
 give 000AEC60 4; give 001BF72E 3; give 00106D98 3; give 000AEC61 4
+# The lining authors one armor Weight MUL+ADD row of -0.40, so the copy's weight is read before and after.
+copy_weight() {
+    crafting_cmd "inventory.status 0x0007B9C6" "$1" || crafting_fail "inventory.status unavailable"
+    sed -n 's/.*copy form=0007B9C6 .* weight=\([0-9.]*\).*/\1/p' "$1" | head -1
+}
+WEIGHT_BEFORE="$(copy_weight "$LOG_DIR/weight-before.log")"
+[ -n "$WEIGHT_BEFORE" ] || crafting_fail "the leather chest piece has no weight line"
 crafting_cmd "craft ${CRAFT_AT:+at $CRAFT_AT }list" "$LOG_DIR/armor.log" || crafting_fail "craft unavailable"
 crafting_expect "$LOG_DIR/armor.log" "00194436 " "the armor workbench does not offer the leather lining"
 CRAFT_DONE=Installed crafting_make_expect 00194436 "the leather lining" 000AEC60:-4 001BF72E:-3 00106D98:-3 000AEC61:-4 0007B9C6:0
 crafting_cmd "inv.mods" "$LOG_DIR/mods-armor.log" || crafting_fail "inv.mods unavailable"
 crafting_expect "$LOG_DIR/mods-armor.log" "0007B9C6 x1 mods" "the leather chest piece does not carry the installed lining"
+WEIGHT_AFTER="$(copy_weight "$LOG_DIR/weight-after.log")"
+awk -v before="$WEIGHT_BEFORE" -v after="$WEIGHT_AFTER" 'BEGIN { d = after - before * 0.6; exit !(before > 0 && after < before && d < 0.05 && d > -0.05) }' \
+    || crafting_fail "the leather chest piece's weight went from $WEIGHT_BEFORE to ${WEIGHT_AFTER:-nothing}, not down two fifths"
+echo "crafting-fo4: leather chest piece weight $WEIGHT_BEFORE -> $WEIGHT_AFTER"
 crafting_cmd "misc.stat Armor_Improved" "$LOG_DIR/stat-armor.log" || crafting_fail "misc.stat unavailable"
 crafting_expect "$LOG_DIR/stat-armor.log" "Armor Improved = 1" "the lining did not raise Armor Improved once"
 
@@ -109,6 +121,9 @@ diff <(grep "mods \[" "$LOG_DIR/mods-before.log") <(grep "mods \[" "$LOG_DIR/mod
 DAMAGE_LOADED="$(equipped_damage "$LOG_DIR/damage-loaded.log")"
 [ "$DAMAGE_LOADED" = "$DAMAGE_AFTER" ] \
     || crafting_fail "the equipped 10mm's damage is ${DAMAGE_LOADED:-missing} after the load, $DAMAGE_AFTER before it"
+WEIGHT_LOADED="$(copy_weight "$LOG_DIR/weight-loaded.log")"
+[ "$WEIGHT_LOADED" = "$WEIGHT_AFTER" ] \
+    || crafting_fail "the leather chest piece weighs ${WEIGHT_LOADED:-nothing} after the load, $WEIGHT_AFTER before it"
 
 crafting_pass "the stove made its authored count, the selected 10mm and leather chest piece took their" \
     "modifications for the exact component cost, a junk shortfall was broken down with its surplus" \

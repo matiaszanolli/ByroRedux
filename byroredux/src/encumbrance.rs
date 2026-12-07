@@ -20,6 +20,7 @@
 //! `AVIF` exists.
 
 use byroredux_core::ecs::components::{ActorValues, Inventory};
+use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::{Resource, World};
 use byroredux_core::character::OverEncumberedRule;
 use byroredux_plugin::esm::records::EsmIndex;
@@ -120,16 +121,20 @@ pub(crate) fn encumbrance_system(world: &World, _dt: f32) {
         return;
     };
     // Weigh the stacks under the read guards rather than cloning the inventory
-    // each frame (#6313). Safe to nest: this is an exclusive system and both are
-    // read locks (its declared access is `reads` for each).
+    // each frame (#6313). Safe to nest: this is an exclusive system and all are
+    // read locks (its declared access is `reads` for each). The instance pool
+    // before `Inventory`, the save path's order.
     let weight = {
+        // The book before the catalog (the recipe query's order).
+        let book = world.try_resource::<crate::crafting::CraftingBook>();
         let Some(catalog) = world.try_resource::<crate::inventory::InventoryCatalog>() else {
             return;
         };
+        let pool = world.try_resource::<ItemInstancePool>();
         let Some(inventory) = world.get::<Inventory>(player) else {
             return;
         };
-        catalog.inventory_weight(&inventory)
+        catalog.inventory_weight(&inventory, pool.as_deref(), book.as_deref())
     };
     if let Some(inventory_weight) = rules.inventory_weight
         && let Some(mut values) = world.query_mut::<ActorValues>()

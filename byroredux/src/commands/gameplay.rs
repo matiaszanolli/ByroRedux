@@ -511,16 +511,20 @@ fn held_copy_lines(world: &World, player: EntityId, form_id: u32) -> Vec<String>
             .items
             .iter()
             .filter(|stack| stack.base_form_id == form_id && stack.count > 0)
-            .map(|stack| (stack.count, stack.instance))
+            .copied()
             .collect()
     });
+    let book = world.try_resource::<crate::crafting::CraftingBook>();
+    let catalog = world.try_resource::<crate::inventory::InventoryCatalog>();
     let pool = world.try_resource::<ItemInstancePool>();
     rows.into_iter()
-        .map(|(count, instance)| {
-            let condition = instance
+        .map(|stack| {
+            let condition = stack
+                .instance
                 .and_then(|instance| pool.as_ref()?.get(instance)?.condition)
                 .map_or_else(|| "none".to_owned(), |condition| format!("{condition:.3}"));
-            format!("  copy form={form_id:08X} count={count} condition={condition}")
+            let weight = catalog.as_ref().map_or(0.0, |catalog| catalog.row_weight(&stack, pool.as_deref(), book.as_deref()));
+            format!("  copy form={form_id:08X} count={} condition={condition} weight={weight:.2}", stack.count)
         })
         .collect()
 }

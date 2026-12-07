@@ -20,8 +20,10 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
         .map(|equipment| (*equipment).clone());
     let equipped_ammo = crate::bow::equipped_ammo(world, player);
     let book_index = world.try_resource::<crate::components::LoadedCellIndex>().map(|index| index.0.clone());
+    // The book before the catalog: the recipe query's order.
+    let book = world.try_resource::<CraftingBook>();
     let catalog = world.try_resource::<InventoryCatalog>();
-    let pool = world.try_resource::<byroredux_core::ecs::resources::ItemInstancePool>();
+    let pool = world.try_resource::<ItemInstancePool>();
     let hands = world.try_resource::<HandCatalog>();
 
     let mut items = Vec::with_capacity(inventory.items.len());
@@ -32,7 +34,7 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
         let definition = catalog
             .as_ref()
             .and_then(|catalog| catalog.entries.get(&stack.base_form_id));
-        let weight = definition.map_or(0.0, |definition| definition.weight);
+        let weight = catalog.as_ref().map_or(0.0, |catalog| catalog.row_weight(stack, pool.as_deref(), book.as_deref()));
         let index = raw_index as u32;
         // M43 — an improved item (Skyrim tempering) shows its quality, its rating bonus and its raised value.
         let quality = stack
@@ -89,7 +91,7 @@ pub(crate) fn snapshot_for(world: &World, player: byroredux_core::ecs::EntityId)
         items,
         total_weight: catalog
             .as_ref()
-            .map_or(0.0, |catalog| catalog.inventory_weight(&inventory)),
+            .map_or(0.0, |catalog| catalog.inventory_weight(&inventory, pool.as_deref(), book.as_deref())),
     })
 }
 

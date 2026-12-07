@@ -20,7 +20,7 @@ use super::{CraftingBook, Moddable};
 use byroredux_core::ecs::components::{ItemInstanceId, ItemStack};
 use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::world::World;
-use byroredux_plugin::esm::records::AttackDamageEdit;
+use byroredux_plugin::esm::records::SummedEdit;
 
 /// What installing one modification on one held copy would do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,16 +65,29 @@ pub(crate) fn weapon_damage(world: &World, row: &ItemStack, base: f32) -> f32 {
         return base;
     }
     let Some(book) = world.try_resource::<CraftingBook>() else { return base };
-    weapon_damage_with(base, mods.iter().filter_map(|form| book.object_mods.get(form).map(|omod| omod.attack_damage)))
+    summed(base, mods.iter().filter_map(|form| book.object_mods.get(form).map(|omod| omod.attack_damage)))
 }
 
-fn weapon_damage_with(base: f32, edits: impl Iterator<Item = AttackDamageEdit>) -> f32 {
+/// An armor copy's weight with its installed modifications, by the same sum as [`weapon_damage`]. No shipped
+/// armor's stock modifications change weight (0 of 250 templates), so the installed ones are the whole sum. A
+/// weapon copy keeps its authored weight: no `Weight` edit is read for a weapon modification.
+///
+/// It takes the pool and book the caller already holds, so a weight total over an inventory acquires each once,
+/// and the pool before the `Inventory` it is reading (the save path's order).
+pub(crate) fn armor_weight(pool: Option<&ItemInstancePool>, book: Option<&CraftingBook>, row: &ItemStack, base: f32) -> f32 {
+    let (Some(pool), Some(book)) = (pool, book) else { return base };
+    let Some(instance) = row.instance.and_then(|id| pool.get(id)) else { return base };
+    summed(base, instance.mods.iter().filter_map(|form| book.object_mods.get(form).map(|omod| omod.armor_weight)))
+}
+
+/// `base * (1 + the sum of the edits' fractions)`, or `base` when any edit has no sourced rule.
+fn summed(base: f32, edits: impl Iterator<Item = SummedEdit>) -> f32 {
     let mut grown = 0.0;
     for edit in edits {
         match edit {
-            AttackDamageEdit::None => {}
-            AttackDamageEdit::Multiply(fraction) => grown += fraction,
-            AttackDamageEdit::Unmodeled => return base,
+            SummedEdit::None => {}
+            SummedEdit::Multiply(fraction) => grown += fraction,
+            SummedEdit::Unmodeled => return base,
         }
     }
     (base * (1.0 + grown)).max(0.0)

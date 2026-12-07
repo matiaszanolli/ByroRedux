@@ -35,6 +35,8 @@ pub(super) fn register_vitals_upkeep_systems(scheduler: &mut Scheduler) {
             .reads_resource::<crate::encumbrance::EncumbranceRules>()
             .reads_resource::<crate::systems::PlayerEntity>()
             .reads_resource::<crate::inventory::InventoryCatalog>()
+            .reads_resource::<crate::crafting::CraftingBook>()
+            .reads_resource::<byroredux_core::ecs::resources::ItemInstancePool>()
             .reads::<byroredux_core::ecs::components::Inventory>()
             .writes::<byroredux_core::ecs::components::ActorValues>()
             .writes_resource::<crate::encumbrance::PlayerEncumbrance>(),

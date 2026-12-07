@@ -8,6 +8,7 @@
 use byroredux_core::ecs::components::{
     EquipmentSlots, EquippedWeapon, Inventory, InventoryIndex, ItemStack,
 };
+use byroredux_core::ecs::resources::ItemInstancePool;
 use byroredux_core::ecs::sparse_set::SparseSetStorage;
 use byroredux_core::ecs::storage::Component;
 use byroredux_core::ecs::{Resource, World};
@@ -15,6 +16,7 @@ use byroredux_plugin::esm::records::{EsmIndex, ItemKind};
 use byroredux_sdk::inventory::{ItemCategory, ItemMetadata};
 use rustc_hash::FxHashMap;
 
+use crate::crafting::CraftingBook;
 use crate::npc_spawn::effective_actor_level;
 use crate::systems::PlayerEntity;
 
@@ -269,21 +271,25 @@ fn weight_of_equipped(
     actor: byroredux_core::ecs::EntityId,
     pick: impl FnOnce(&byroredux_core::ecs::components::EquipmentSlots) -> Vec<byroredux_core::ecs::components::InventoryIndex>,
 ) -> f32 {
+    // #7468 — the occupied rows are copied and `EquipmentSlots` dropped before `Inventory` is taken: the pair is
+    // otherwise acquired through `query_2_mut_mut`, in `TypeId` order, so no read may overlap the two by hand.
+    let Some(mut indices) = world.get::<byroredux_core::ecs::components::EquipmentSlots>(actor).map(|slots| pick(&slots)) else {
+        return 0.0;
+    };
+    indices.sort_unstable_by_key(|index| index.0);
+    indices.dedup();
+    // The book before the catalog (the recipe query's order), the pool before `Inventory` (the save path's).
+    let book = world.try_resource::<CraftingBook>();
     let Some(catalog) = world.try_resource::<InventoryCatalog>() else {
         return 0.0;
     };
-    let (Some(slots), Some(inventory)) = (
-        world.get::<byroredux_core::ecs::components::EquipmentSlots>(actor),
-        world.get::<byroredux_core::ecs::components::Inventory>(actor),
-    ) else {
+    let pool = world.try_resource::<ItemInstancePool>();
+    let Some(inventory) = world.get::<byroredux_core::ecs::components::Inventory>(actor) else {
         return 0.0;
     };
-    let mut indices = pick(&slots);
-    indices.sort_unstable_by_key(|index| index.0);
-    indices.dedup();
     indices
         .into_iter()
         .filter_map(|index| inventory.get(index))
-        .filter_map(|stack| catalog.entries.get(&stack.base_form_id).map(|entry| entry.weight))
+        .map(|stack| catalog.row_weight(stack, pool.as_deref(), book.as_deref()))
         .sum()
 }
