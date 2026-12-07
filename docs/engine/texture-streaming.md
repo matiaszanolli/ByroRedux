@@ -772,6 +772,25 @@ control beside it, and why 2026-11-26 differed was not investigated.
 
 **Not run:** Starfield A7 and A8.
 
+### 12.7 A11 under the PRD's reflection-mask measure (2026-12-07)
+
+Recorded before the judged runs, as A11 requires.
+
+- Cell: FO4 `InstituteAdvSystems`.
+- Camera: `--camera-pos 100,6755,-1500 --camera-forward
+  0.6916,-0.2079,-0.6916`.
+- Frames: 400, `--bench-mode renderer-static`, then `--screenshot`.
+- Pinned: `--window-size 1280x720 --no-auto-exposure
+  --rt-test-ray-quality-tier 3`, release build of `a15c222cc`, isolated
+  `BYROREDUX_SETTINGS_PATH`; streaming on uses the derived budget.
+- Runs: three per setting, alternating, plus one streaming-off capture with
+  `BYROREDUX_RENDER_DEBUG=0x20000000` to build the mask.
+- Per-pixel difference: the mean over R, G and B of the absolute difference.
+  The mask is taken against the first streaming-off capture.
+- Pose choice: of two headings from this position, the one with the larger
+  reflection mask (59.7 % of the frame against 59.2 %) and the larger flag
+  difference inside it, from separate streaming-off captures.
+
 ---
 
 ## 13. Original texture-quality keys (TXS-NG-006, #7418)
