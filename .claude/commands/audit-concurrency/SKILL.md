@@ -537,21 +537,21 @@ First step: `grep -rnE 'thread::(spawn|Builder|scope)|rayon::|mpsc::' --include=
   named `sf-cdb-index` prefetch thread (`prefetch_cdb_material_index`): the slot is installed before the thread is queued, so a
   lookup reaching a still-queued CDB parks on it, a shared build gate serialises prefetch and lazy builds (each holds a ~105 MB
   blob), a failed spawn falls back to the lazy build, and a panicking build is memoised, not retried per lookup (#5665, 988402d25).
-  M39 texture promotions read archives on `TextureStreamer`'s own 2-thread rayon pool (`texture_streamer.rs`,
-  `texture-stream-N`; `step` lands finished `FinishedRead`s over an `mpsc` channel and starts at most
-  `MAX_READS_IN_FLIGHT`; the registry's `queue_promotion_bytes` runs on the main thread). It owns its own
-  `TextureProvider`, so the shared archive registry's `ArchiveStamp` rule applies. Every pool job runs through `spawn_read`
-  under `catch_unwind` (#6810, de596fafe; `a_panicking_read_is_reported_unreadable_not_fatal`): rayon aborts the process on an
-  unhandled spawned-job panic, so a panicking read lands as an unreadable entry and still sends its `FinishedRead` (else `step`
-  would keep the handle in `in_flight` forever, and since 78c95f40c the registry's `reads_in_flight` entry would hold its
-  texture-budget bytes until the host reports the read back or the texture is released) — a new pool spawn that bypasses `spawn_read` is the regression. A read that returns nothing or `Unusable` bytes backs the texture off for `READ_FAILURE_RETRY_FRAMES` (600) through `note_promotion_read_failed` instead of re-reading every frame (#7129, 590aded9e). The streamer's `TextureProvider` is rebuilt, on the main thread in `app_frame.rs`, when `asset_provider::archive_replacements()` has moved since it was built (`refresh_provider`, one atomic load per frame; #7144 99eee822c, the test drives explicit generations since #7164); in-flight reads land from the OLD file on the textures they were read for. Each `TextureProvider` records the archive generation it opened (`None` if that moved during the open, and such a provider streams no floors), a floor is stamped with its supplying provider's generation (`enqueue_dds_from_generation`; `set_source_generation_counter` is only the default for bytes with no provider), and the registry promotes a floor only under the generation of the streamer's own provider (`set_promotable_generation`, #7169 522793dbb, #7380 5486818cf; `a_floor_promotes_only_under_the_generation_it_was_read_from`) — a promotion mixing mips from two files is the finding.
+  The engine worker pool (`byroredux/src/worker_pool/`, [design](../../../docs/engine/worker-pool.md)) runs the legacy
+  specular-mask derivation, M39 texture promotions and terrain height maps: a job receives its input by value and must not
+  touch the `World` or the registry, the owning thread takes results through `apply`, and every job of a kind must be
+  applied each frame, because the capture gates wait on `pending_jobs` (a kind nobody applies hangs them). M39 texture
+  promotions are the `texture_read` kind (`texture_streamer.rs`; `step` applies finished reads and starts at most
+  `MAX_READS_IN_FLIGHT`; the registry's `queue_promotion_bytes` runs on the main thread). The streamer owns its own
+  `TextureProvider`, so the shared archive registry's `ArchiveStamp` rule applies. The pool catches a job's panic
+  (#6810; `a_panicking_read_is_reported_unreadable_not_fatal`), so a panicking read lands as an unreadable entry and
+  leaves `in_flight` (else, since 78c95f40c, the registry's `reads_in_flight` entry would hold its texture-budget bytes
+  until the texture is released) — a read started outside `submit_read` is the regression. A read that returns nothing or `Unusable` bytes backs the texture off for `READ_FAILURE_RETRY_FRAMES` (600) through `note_promotion_read_failed` instead of re-reading every frame (#7129, 590aded9e). The streamer's `TextureProvider` is rebuilt, on the main thread in `app_frame.rs`, when `asset_provider::archive_replacements()` has moved since it was built (`refresh_provider`, one atomic load per frame; #7144 99eee822c, the test drives explicit generations since #7164); in-flight reads land from the OLD file on the textures they were read for. Each `TextureProvider` records the archive generation it opened (`None` if that moved during the open, and such a provider streams no floors), a floor is stamped with its supplying provider's generation (`enqueue_dds_from_generation`; `set_source_generation_counter` is only the default for bytes with no provider), and the registry promotes a floor only under the generation of the streamer's own provider (`set_promotable_generation`, #7169 522793dbb, #7380 5486818cf; `a_floor_promotes_only_under_the_generation_it_was_read_from`) — a promotion mixing mips from two files is the finding.
   Streamed NIFs' textures are prefetched on the stream pool (`prefetch_textures`, `PrefetchStore`): a panicking
-  read must still complete its slot, and a withdrawn key must not be waited on. Terrain-layer height maps (#6195)
-  generate on their own 2-thread rayon pool (`TerrainHeightService`, `terrain_height.rs`) over a cloned
-  `texture_archive_snapshot()`; every job runs under `spawn_guarded` (`catch_unwind`), because rayon aborts the process on an
-  unhandled spawned-job panic — a panicking job is reported `Failed` and the layer renders without height (#6233, 04e146b1d;
-  `a_panicking_height_job_is_reported_failed`) — returning results through an `Arc<Mutex<Vec<…>>>` that only the main thread drains — a
-  job must not touch the `World` or the registry, and the on-disk cache write is the shared state to check. External-material
+  read must still complete its slot, and a withdrawn key must not be waited on. Terrain-layer height maps (#6195) are the `terrain_height`
+  kind (`TerrainHeightService`, `terrain_height.rs`) over a cloned `texture_archive_snapshot()`; the pool resource is
+  locked before the service in both paths, a panicking job is reported `Failed` and the layer renders without height
+  (#6233; `a_panicking_height_job_is_reported_failed`), and the on-disk cache write is the shared state to check. External-material
   resolution (`merge_external_material`, which takes `&mut ImportedMaterial` + `&mut MaterialProvider` +
   `&mut StringPool`) is main-thread-only — moving it needs a real synchronisation story. The NIF import
   cache is read-only on the worker with write-back deferred to main.

@@ -1367,7 +1367,7 @@ fails on a full registry, and `check_slot_available` logs a one-time warning at
 | Resident map (one per distinct terrain layer) | BC4 `.dds` (0.5 B/texel) with a full mip chain, edge capped at `MAX_EDGE` = 1 024: 1 024² × 0.5 B × 4/3 = **0.67 MiB** |
 | Resident total | a resident exterior carries a few dozen distinct layers → **~20–30 MiB** VRAM, one bindless texture slot each (the `base_height_index` + 8 layer handles of `GpuTerrainTile`) |
 | Disk cache | `terrain-height/` next to the executable (`BYRO_CACHE_DIR` overrides the parent), one `.dds` + `.json` per source, keyed on the generator version, tier, green convention and the raw source bytes |
-| Transient decode (cache **miss** only) | the source texture decoded to RGBA8 on one of the two `byro-terrain-height` pool threads: up to 2 048² × 4 B = **16 MiB** per thread. A warm-cache job returns before the decode (#6314) |
+| Transient decode (cache **miss** only) | at most two `terrain_height` jobs run at once on the [engine worker pool](worker-pool.md). Each decodes its source to RGBA8 (up to 2 048² × 4 B = 16 MiB) and holds more while generating: **72 MiB** measured peak growth per job, declared to the pool as 96 MiB. A warm-cache job returns before the decode (#6314) |
 
 The maps are a texture class of their own, separate from the authored
 terrain diffuse/normal layers they are derived from.

@@ -1,7 +1,7 @@
 //! M39 — the host half of texture promotion (docs/engine/texture-streaming.md
 //! §4, §10): the renderer's registry asks for a streamed texture's missing
 //! levels (`TextureRegistry::take_promotion_requests`), this reads them from
-//! the archives on its own small pool, and hands the bytes back
+//! the archives as `texture_read` jobs of the engine's worker pool, and hands the bytes back
 //! (`TextureRegistry::queue_promotion_bytes`), which queues the promotion
 //! the per-frame flush uploads.
 //!
@@ -12,8 +12,7 @@
 //! or loose re-read is whole, the cost decision Q2 (b) accepted.
 
 use rustc_hash::FxHashMap;
-use std::collections::HashSet;
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use byroredux_core::ecs::TextureResidencyTelemetry;
@@ -25,12 +24,17 @@ use byroredux_renderer::vulkan::context::DrawCommand;
 use byroredux_renderer::VulkanContext;
 
 use crate::asset_provider::TextureProvider;
+use crate::worker_pool::{Class, Finished, JobCtx, JobId, JobSpec, Outcome, WorkerPool, TEXTURE_READ};
 
-/// Reads in flight at once. The pool has two threads, so two queued reads
-/// per thread keep it busy without letting a burst of promotion requests
-/// stage an unbounded amount of inflated bytes. Phase 3's per-frame cap
-/// (TXS-BUD-006) replaces this interim bound with a measured one.
+/// Reads submitted and not yet landed. The kind runs two at once, so two more
+/// wait behind them: enough to keep it busy without letting a burst of
+/// promotion requests stage an unbounded amount of inflated bytes. Phase 3's
+/// per-frame cap (TXS-BUD-006) replaces this interim bound with a measured one.
 const MAX_READS_IN_FLIGHT: usize = 4;
+
+/// Host bytes a read holds per byte of the texture's mip chain (WKP-RES-003): the stored entry and
+/// the inflated copy of it. `read_footprint_covers_the_measured_peak` re-measures it.
+const READ_BYTES_PER_CHAIN_BYTE: u64 = 2;
 
 struct FinishedRead {
     handle: TextureHandle,
@@ -40,10 +44,8 @@ struct FinishedRead {
 
 pub(crate) struct TextureStreamer {
     provider: Arc<TextureProvider>,
-    pool: rayon::ThreadPool,
-    in_flight: HashSet<TextureHandle>,
-    done_tx: mpsc::Sender<FinishedRead>,
-    done_rx: mpsc::Receiver<FinishedRead>,
+    /// The handle and target level of each read the pool has not handed back.
+    in_flight: FxHashMap<JobId, (TextureHandle, u32)>,
     /// This frame's wanted mips, kept across frames so the pass allocates
     /// nothing in steady state.
     wanted: FxHashMap<TextureHandle, WantedMip>,
@@ -130,27 +132,17 @@ impl SettleClock {
 }
 
 impl TextureStreamer {
-    pub(crate) fn new(provider: TextureProvider) -> Option<Self> {
+    pub(crate) fn new(provider: TextureProvider) -> Self {
         let archive_generation = provider.archive_generation()
             .unwrap_or_else(crate::asset_provider::archive_replacements);
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(2)
-            .thread_name(|i| format!("texture-stream-{i}"))
-            .build()
-            .map_err(|e| log::warn!("texture streamer pool: {e}"))
-            .ok()?;
-        let (done_tx, done_rx) = mpsc::channel();
-        Some(Self {
+        Self {
             provider: Arc::new(provider),
-            pool,
-            in_flight: HashSet::new(),
-            done_tx,
-            done_rx,
+            in_flight: FxHashMap::default(),
             wanted: FxHashMap::default(),
             last_wanted: WantedStats::default(),
             settle: SettleClock::default(),
             archive_generation,
-        })
+        }
     }
 
     /// #7144 — rebuild the provider with `build` when an archive was replaced on disk since it was
@@ -203,10 +195,9 @@ impl TextureStreamer {
     /// Land the reads that finished since the last frame, then start new
     /// ones for the registry's queued requests, up to the in-flight bound.
     /// Returns (landed, started).
-    pub(crate) fn step(&mut self, registry: &mut TextureRegistry) -> (usize, usize) {
+    pub(crate) fn step(&mut self, registry: &mut TextureRegistry, pool: &WorkerPool) -> (usize, usize) {
         let mut landed = 0;
-        while let Ok(read) = self.done_rx.try_recv() {
-            self.in_flight.remove(&read.handle);
+        for read in self.take_finished(pool) {
             // #7129 — a failed read backs the texture off in the registry, so
             // it is not re-read (and re-warned) every frame it stays wanted.
             let Some(bytes) = read.bytes else {
@@ -238,47 +229,70 @@ impl TextureStreamer {
         let room = MAX_READS_IN_FLIGHT.saturating_sub(self.in_flight.len());
         let mut started = 0;
         for request in registry.take_promotion_requests(room) {
-            if !self.in_flight.insert(request.handle) {
-                continue;
-            }
             let provider = Arc::clone(&self.provider);
-            self.spawn_read(request.handle, request.target, move || {
+            let footprint = READ_BYTES_PER_CHAIN_BYTE.saturating_mul(request.chain_bytes);
+            started += usize::from(self.submit_read(pool, request.handle, request.target, footprint, move || {
                 provider.extract_texture_from(&request.path, request.target)
-            });
-            started += 1;
+            }));
         }
+        self.raise_drawn(pool);
         (landed, started)
     }
 
-    /// Run one archive `read` on the pool and report it over the done
-    /// channel. The read runs under `catch_unwind` (#6810): the pool has no
-    /// panic handler, and rayon aborts the process on an unhandled spawned-job
-    /// panic. The read inflates untrusted archive bytes, the class #6119 and
-    /// #6233 guard in the pre-parse and terrain-height pools, so a panic must
-    /// land as an unreadable entry (`bytes: None`) and still send its
-    /// `FinishedRead`, or `step` would keep the handle in `in_flight` forever.
-    fn spawn_read(
-        &self,
+    /// Queue one archive `read`, unless this texture already has one out. The
+    /// pool guards it: a read inflates untrusted archive bytes, and one that
+    /// panics lands as unreadable (#6810).
+    fn submit_read(
+        &mut self,
+        pool: &WorkerPool,
         handle: TextureHandle,
         target: u32,
+        footprint: u64,
         read: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
-    ) {
-        let done = self.done_tx.clone();
-        self.pool.spawn(move || {
-            let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
-                .unwrap_or_else(|_| {
-                    log::error!(
-                        "texture promotion read for handle {handle} (level {target}) panicked"
-                    );
-                    None
-                });
-            // A closed channel means the streamer is gone; nothing to land.
-            let _ = done.send(FinishedRead {
-                handle,
-                target,
-                bytes,
-            });
-        });
+    ) -> bool {
+        let key = handle.to_string();
+        if pool.holds(TEXTURE_READ, &key) {
+            return false;
+        }
+        match pool.submit(TEXTURE_READ, JobSpec::new(footprint).keyed(key), move |_: &JobCtx| read()) {
+            Ok(id) => {
+                self.in_flight.insert(id, (handle, target));
+                true
+            }
+            // The kind is declared in `KINDS`; a refusal is a build that dropped it.
+            Err(e) => {
+                debug_assert!(false, "the texture_read kind is declared: {e:?}");
+                false
+            }
+        }
+    }
+
+    /// The reads the pool finished since the last call.
+    fn take_finished(&mut self, pool: &WorkerPool) -> Vec<FinishedRead> {
+        let mut finished = Vec::new();
+        pool.apply(TEXTURE_READ, |f: Finished<Option<Vec<u8>>>| finished.push(f));
+        finished
+            .into_iter()
+            .filter_map(|f| {
+                let (handle, target) = self.in_flight.remove(&f.id)?;
+                let bytes = match f.outcome {
+                    Outcome::Done(bytes) => bytes,
+                    Outcome::Failed => None,
+                };
+                Some(FinishedRead { handle, target, bytes })
+            })
+            .collect()
+    }
+
+    /// WKP-PRIO-003 — a read still queued for a texture this frame draws moves
+    /// to Visible: the screen shows it at a coarser level until the read lands.
+    /// One that only rays see stays in Streaming.
+    fn raise_drawn(&self, pool: &WorkerPool) {
+        for (&id, &(handle, _)) in &self.in_flight {
+            if self.wanted.get(&handle).is_some_and(|w| w.case == WantedCase::Drawn) {
+                pool.promote(id, Class::Visible);
+            }
+        }
     }
 }
 
@@ -489,7 +503,7 @@ mod tests {
     /// `open_shared` tests that move it (2 failures in 200 parallel runs).
     #[test]
     fn the_provider_is_rebuilt_only_after_an_archive_replacement() {
-        let mut streamer = TextureStreamer::new(TextureProvider::new()).expect("pool builds");
+        let mut streamer = TextureStreamer::new(TextureProvider::new());
         streamer.archive_generation = 5;
         let mut builds = 0;
         let mut refresh = |streamer: &mut TextureStreamer, generation| {
@@ -505,26 +519,91 @@ mod tests {
         assert_eq!(builds, 1);
     }
 
-    /// A pool read that panics must not abort the process (#6810): the job
-    /// reports an unreadable entry and the `FinishedRead` still arrives, so
-    /// `step` clears `in_flight` and the handle can be requested again.
+    fn finished_within_ten_seconds(streamer: &mut TextureStreamer, pool: &WorkerPool) -> FinishedRead {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(read) = streamer.take_finished(pool).pop() {
+                return read;
+            }
+            assert!(Instant::now() < deadline, "the read never reported");
+            std::thread::yield_now();
+        }
+    }
+
+    /// A read that panics must not abort the process (#6810): the pool's guard
+    /// catches it and it lands as an unreadable entry, so the handle can be
+    /// requested again.
     #[test]
     fn a_panicking_read_is_reported_unreadable_not_fatal() {
-        let streamer = TextureStreamer::new(TextureProvider::new()).expect("pool builds");
-        streamer.spawn_read(7, 2, || panic!("decoder blew up"));
-        let read = streamer
-            .done_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the panicking read never reported");
+        let pool = WorkerPool::default();
+        let mut streamer = TextureStreamer::new(TextureProvider::new());
+        assert!(streamer.submit_read(&pool, 7, 2, 0, || panic!("decoder blew up")));
+        let read = finished_within_ten_seconds(&mut streamer, &pool);
         assert_eq!((read.handle, read.target), (7, 2));
         assert!(read.bytes.is_none());
-        // The pool survived the panic and still serves reads.
-        streamer.spawn_read(8, 1, || Some(vec![1, 2, 3]));
-        let read = streamer
-            .done_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the pool died with the panicking job");
+        assert!(streamer.in_flight.is_empty());
+        // The workers survived the panic and still serve reads.
+        assert!(streamer.submit_read(&pool, 7, 1, 0, || Some(vec![1, 2, 3])), "the key was released");
+        let read = finished_within_ten_seconds(&mut streamer, &pool);
         assert_eq!(read.bytes.as_deref(), Some(&[1u8, 2, 3][..]));
+    }
+
+    /// WKP-PRIO-003 — a queued read of a drawn texture moves to Visible and so starts before an
+    /// older one only rays see. One worker, held, so both are still queued when they are ranked.
+    #[test]
+    fn a_queued_read_of_a_drawn_texture_runs_first() {
+        let mut cfg = crate::worker_pool::PoolConfig::engine();
+        cfg.workers = 1;
+        let pool = WorkerPool::new(cfg);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        pool.submit(TEXTURE_READ, JobSpec::new(0), move |_: &JobCtx| {
+            let _ = held.recv();
+            None::<Vec<u8>>
+        })
+        .unwrap();
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut streamer = TextureStreamer::new(TextureProvider::new());
+        for handle in [1u32, 2] {
+            let order = Arc::clone(&order);
+            assert!(streamer.submit_read(&pool, handle, 0, 0, move || {
+                order.lock().unwrap().push(handle);
+                Some(Vec::new())
+            }));
+        }
+        for (handle, case) in [(1, WantedCase::TlasOnly), (2, WantedCase::Drawn)] {
+            streamer.wanted.insert(handle, WantedMip { level: 0, case, distance: 1.0 });
+        }
+        streamer.raise_drawn(&pool);
+        release.send(()).unwrap();
+        // Count every read a drain returns: both can finish between two polls.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut landed = 0;
+        while landed < 2 {
+            landed += streamer.take_finished(&pool).len();
+            assert!(Instant::now() < deadline, "the reads never reported");
+            std::thread::yield_now();
+        }
+        assert_eq!(*order.lock().unwrap(), [2, 1]);
+    }
+
+    /// The read footprint's measurement, on the largest texture of Fallout: New Vegas's first
+    /// texture archive (1.10 bytes held per byte read on 2026-12-06). It reads the process's peak
+    /// resident size, so it runs alone: `BYROREDUX_FNV_DATA=<Data> cargo test
+    /// -p byroredux --bin byroredux -- --ignored --exact
+    /// texture_streamer::tests::read_footprint_covers_the_measured_peak --nocapture`.
+    #[test]
+    #[ignore = "needs Fallout: New Vegas data and reads the process's peak RSS: run alone"]
+    fn read_footprint_covers_the_measured_peak() {
+        let data = std::env::var("BYROREDUX_FNV_DATA").expect("BYROREDUX_FNV_DATA");
+        let archive = crate::asset_provider::Archive::open(&format!("{data}/Fallout - Textures.bsa"))
+            .expect("the texture archive opens");
+        // One of the largest entries, and the one that compresses worst of those sampled.
+        let path = r"textures\dlc05\creatures\alien\dlc05alien2_n.dds";
+        let size = archive.declared_size(path).expect("a vanilla entry");
+        let (bytes, growth) = crate::memory_report::process::peak_growth(|| archive.extract(path));
+        let len = bytes.expect("the entry extracts").len() as u64;
+        eprintln!("{path}: {size} declared, {len} read, peak growth {growth} bytes ({:.2} per byte)", growth as f64 / len as f64);
+        assert!(READ_BYTES_PER_CHAIN_BYTE * len >= growth, "the footprint under-counts the measured peak");
     }
 
     /// The clock starts on the first pose, stops on the first idle frame,

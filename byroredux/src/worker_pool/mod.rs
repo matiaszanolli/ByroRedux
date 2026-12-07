@@ -13,7 +13,7 @@ mod report;
 #[cfg(test)]
 mod tests;
 
-use byroredux_core::ecs::Resource;
+use byroredux_core::ecs::{Resource, World};
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -59,6 +59,12 @@ pub(crate) struct KindSpec {
 /// The kind of the legacy specular-mask derivation (PRD §3 row 7).
 pub(crate) const LEGACY_MASK: &str = "legacy_mask";
 
+/// The kind of a texture promotion's archive read (PRD §3 row 2).
+pub(crate) const TEXTURE_READ: &str = "texture_read";
+
+/// The kind of a terrain layer's height-map generation (PRD §3 row 3).
+pub(crate) const TERRAIN_HEIGHT: &str = "terrain_height";
+
 /// Every kind the engine's pool is built with. A migration phase adds its rows here.
 pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
     name: LEGACY_MASK,
@@ -66,10 +72,27 @@ pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
     // The thread count the service has today: the migration changes ordering and reporting, not
     // concurrency (design §3).
     cap: 2,
-    // No cap on a frame's applies: that is today's behaviour. Phase 2 and 3 set one from measured
-    // apply cost.
+    // No cap on a frame's applies: that is today's behaviour.
+    apply_budget: usize::MAX,
+}, KindSpec {
+    name: TEXTURE_READ,
+    // Raised to Visible once the frame draws the texture (`TextureStreamer::raise_drawn`).
+    class: Class::Streaming,
+    cap: 2,
+    // The streamer never has more than `MAX_READS_IN_FLIGHT` reads out, which is the bound.
+    apply_budget: usize::MAX,
+}, KindSpec {
+    name: TERRAIN_HEIGHT,
+    class: Class::Streaming,
+    cap: 2,
     apply_budget: usize::MAX,
 }];
+
+/// Jobs of any kind not yet applied: what a gate that captures an image waits on, so the image does
+/// not depend on how fast a worker ran (WKP-DEL-003). Zero with no pool.
+pub(crate) fn pending_jobs(world: &World) -> usize {
+    world.try_resource::<WorkerPool>().map_or(0, |pool| pool.pending_any())
+}
 
 /// The rule behind the worker count (WKP-POOL-002), reported verbatim by `workers.status`.
 pub(crate) const WORKER_RULE: &str = "half the available parallelism, at least one";
@@ -84,9 +107,9 @@ pub(crate) fn half_parallelism() -> usize {
     worker_count(std::thread::available_parallelism().map_or(4, |n| n.get()))
 }
 
-/// Class concurrency caps and byte budgets at the engine's default. Proposals (design §3): only the
-/// mask kind exists, so the Streaming and Background rows are unexercised until Phases 2 and 3 measure
-/// them. Phase 4 turns each into a setting (WKP-RES-005).
+/// Class concurrency caps and byte budgets at the engine's default (design §3). No kind uses
+/// Background yet, so its row is a proposal until Phase 3 measures it. Phase 4 turns each into a
+/// setting (WKP-RES-005).
 fn engine_class_caps(workers: usize) -> [usize; 3] {
     [workers, workers, (workers / 2).max(1)]
 }
@@ -187,7 +210,6 @@ pub(crate) enum Outcome<R> {
 /// One finished job, as [`WorkerPool::apply`] hands it over.
 #[derive(Debug)]
 pub(crate) struct Finished<R> {
-    #[allow(dead_code)] // a consumer that tracks jobs by handle (Phase 2) reads it
     pub(crate) id: JobId,
     pub(crate) key: Option<String>,
     pub(crate) outcome: Outcome<R>,
@@ -414,19 +436,18 @@ impl WorkerPool {
 
     /// Jobs of `kind` not yet applied, dropped or cancelled. A gate that needs a settled state
     /// waits for zero (WKP-DEL-003).
+    #[cfg_attr(not(test), allow(dead_code))] // WKP-DEL-003's per-kind question; the gates wait for every kind
     pub(crate) fn pending(&self, kind: &str) -> usize {
         self.shared.lock().kinds.iter().find(|k| k.spec.name == kind).map_or(0, |k| k.pending)
     }
 
     /// Jobs of every kind not yet applied, dropped or cancelled.
-    #[allow(dead_code)] // the gates ask per kind today; Phase 2's second kind is the first caller
     pub(crate) fn pending_any(&self) -> usize {
         self.shared.lock().kinds.iter().map(|k| k.pending).sum()
     }
 
     /// Raise a job that has not started to `class`. A lower class is refused, and a job that has
     /// started cannot move (WKP-PRIO-003). It keeps its age within the new class.
-    #[allow(dead_code)] // Phase 2's texture promotion is the first caller; the pool's tests cover it
     pub(crate) fn promote(&self, id: JobId, class: Class) -> bool {
         let mut st = self.shared.lock();
         let Some(rec) = st.jobs.get(&id.0) else { return false };

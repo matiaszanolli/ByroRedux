@@ -1618,7 +1618,7 @@ fn promotion_requests_round_trip_through_the_host() {
     let requests = reg.take_promotion_requests(8);
     assert_eq!(
         requests,
-        vec![PromotionRequest { handle: 0, path: "textures\\a.dds".into(), target: 0 }]
+        vec![PromotionRequest { handle: 0, path: "textures\\a.dds".into(), target: 0, chain_bytes: 2744 }]
     );
     assert!(reg.take_promotion_requests(8).is_empty(), "taken once");
     assert_eq!(

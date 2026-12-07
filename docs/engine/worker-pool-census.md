@@ -28,9 +28,9 @@ to §3.
 | 6 | Starfield CDB index | Thread `sf-cdb-index`, one per source, serialised by a build gate | `asset_provider/material/cdb.rs::prefetch_cdb_material_index` | None: a lookup parks on the `OnceLock` slot until the build ends | `catch_unwind` around the build | none |
 | 7 | Legacy specular-mask derivation | Rayon pool `byro-legacy-mask-{i}`, `WORKER_THREADS` = 2 | `legacy_mask.rs::LegacyMaskWorker` (`85dfbb11b`) | The next app step uploads and binds the pair; the screenshot, linear-capture and material-dump gates wait while a job is pending | `catch_unwind` in `submit` | none |
 
-Since this census, row 7 moved onto the engine pool (Phase 1, `465bde5ab`, #7792): its rayon pool is gone,
-and the pool's own workers (`byroredux/src/worker_pool/`) are the new site. §6 and §7 were measured before
-that.
+Since this census, row 7 moved onto the engine pool (Phase 1, `465bde5ab`, #7792) and rows 2 and 3 followed
+(Phase 2, #7794): their rayon pools are gone, and the pool's own workers (`byroredux/src/worker_pool/`) are
+the new site. The table above, §6 and §7 describe the engine before that.
 
 ## 2. Threads that stay dedicated (WKP-NG-003)
 

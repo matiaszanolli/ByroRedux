@@ -83,7 +83,7 @@ fn push_texture_streaming(
     );
     let build_provider = || crate::asset_provider::build_texture_provider(&crate::cli_args::effective_args());
     if streaming && streamer.is_none() {
-        *streamer = crate::texture_streamer::TextureStreamer::new(build_provider());
+        *streamer = Some(crate::texture_streamer::TextureStreamer::new(build_provider()));
     }
     // #7144 — the streamer's provider outlives cell transitions; rebuild it once an archive was
     // replaced on disk, so its promotions and the floors read the same file.
@@ -114,7 +114,7 @@ fn push_texture_streaming(
         if streaming {
             streamer.update_wanted(draws, ctx, frame.camera_pos, frame.camera_fov_y);
         }
-        streamer.step(&mut ctx.texture_registry);
+        streamer.step(&mut ctx.texture_registry, &world.resource::<crate::worker_pool::WorkerPool>());
     }
     ctx.flush_texture_streaming();
     if let Some(streamer) = streamer.as_mut() {

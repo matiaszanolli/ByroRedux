@@ -25,7 +25,8 @@
 //! part, 57 ms for one large map, so it runs as a job of the engine's worker pool (kind
 //! `legacy_mask`) and never on the thread that records frames (rev 71). A material whose pair is not derived yet is spawned with the route's neutral
 //! scalars and a [`PendingLegacyMask`]; [`poll_legacy_mask`] binds the pair when the worker
-//! reports it, and a gate that captures an image waits for [`pending_derivations`] to reach zero.
+//! reports it, and a gate that captures an image waits for
+//! [`crate::worker_pool::pending_jobs`] to reach zero.
 
 use std::collections::HashSet;
 
@@ -193,12 +194,6 @@ pub(crate) struct PendingLegacyMask {
 }
 impl Component for PendingLegacyMask {
     type Storage = SparseSetStorage<Self>;
-}
-
-/// How many sources the worker is still deriving. A gate that captures an image waits for zero,
-/// so the image does not depend on how fast the worker ran (RLT-IBL-015).
-pub(crate) fn pending_derivations(world: &World) -> usize {
-    world.try_resource::<WorkerPool>().map_or(0, |pool| pool.pending(LEGACY_MASK))
 }
 
 /// Both derived maps from the registry, if it holds both (a refcount bump each). A half-held pair
@@ -541,7 +536,7 @@ mod tests {
         assert_eq!(maps.roughness, direct.roughness, "the pool derives exactly what the calling thread would");
         assert_eq!(maps.metalness, direct.metalness);
         assert!(done[1].maps.is_none(), "a flat alpha is not a mask");
-        assert_eq!(pending_derivations(&world), 0);
+        assert_eq!(crate::worker_pool::pending_jobs(&world), 0);
         assert!(drain_finished(&mut world).is_empty(), "a result is reported once");
         assert!(world.resource::<LegacyMaskWorker>().no_mask.contains("flat"), "a flat alpha is remembered");
         assert!(!world.resource::<LegacyMaskWorker>().no_mask.contains("a"));
@@ -574,20 +569,10 @@ mod tests {
     #[test]
     #[ignore = "reads the process's peak RSS: run alone"]
     fn footprint_bytes_per_texel_matches_the_measured_peak() {
-        fn status_bytes(field: &str) -> u64 {
-            let status = std::fs::read_to_string("/proc/self/status").expect("/proc/self/status");
-            let kb = status.lines().find_map(|l| l.strip_prefix(field)).expect("a status field");
-            kb.trim().trim_end_matches("kB").trim().parse::<u64>().expect("kB") * 1024
-        }
         let (w, h) = (2048usize, 2048usize);
         let source = bc3_with_alpha(w, h, &ramp(w, h), 12);
         let texels = (w * h) as u64;
-        // Writing 5 to clear_refs resets the peak to the current size, so building the source above
-        // (a float ramp, freed again) does not hide the derivation's own peak.
-        std::fs::write("/proc/self/clear_refs", "5").expect("reset VmHWM");
-        let before = status_bytes("VmRSS:");
-        let maps = derive_maps(&source).expect("a ramp is a mask");
-        let growth = status_bytes("VmHWM:").saturating_sub(before);
+        let (maps, growth) = crate::memory_report::process::peak_growth(|| derive_maps(&source).expect("a ramp is a mask"));
         let per_texel = growth.saturating_sub(source.len() as u64) as f64 / texels as f64;
         eprintln!(
             "derivation of {w}x{h}: peak growth {} MiB, {per_texel:.1} bytes per texel beyond the {} byte source, outputs {}+{} bytes, constant {}",
@@ -603,9 +588,9 @@ mod tests {
 
     /// Rev 71: a gate that captures an image reads zero only when nothing is in flight.
     #[test]
-    fn pending_derivations_counts_the_sources_still_held() {
+    fn the_capture_gates_count_the_sources_still_held() {
         let mut world = World::new();
-        assert_eq!(pending_derivations(&world), 0, "no pool, nothing pending");
+        assert_eq!(crate::worker_pool::pending_jobs(&world), 0, "no pool, nothing pending");
         world.init_resource::<WorkerPool>();
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         {
@@ -617,10 +602,10 @@ mod tests {
             })
             .unwrap();
         }
-        assert_eq!(pending_derivations(&world), 1);
+        assert_eq!(crate::worker_pool::pending_jobs(&world), 1);
         tx.send(()).unwrap();
         drain_until(&mut world, 1);
-        assert_eq!(pending_derivations(&world), 0);
+        assert_eq!(crate::worker_pool::pending_jobs(&world), 0);
     }
 
     /// Rev 71: the late bind finds the materials waiting for one source and no others, and puts the

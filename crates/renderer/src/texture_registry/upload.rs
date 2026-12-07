@@ -648,11 +648,13 @@ impl TextureRegistry {
             .filter_map(|(handle, target)| {
                 let source = self.stream_sources.get(&handle)?;
                 let path = source.path.to_string();
+                let chain_bytes = source.bytes_from(0);
                 self.reads_in_flight.insert(handle, target);
                 Some(PromotionRequest {
                     handle,
                     path,
                     target,
+                    chain_bytes,
                 })
             })
             .collect()

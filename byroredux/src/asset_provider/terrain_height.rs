@@ -66,6 +66,13 @@ pub(crate) fn normal_map_green(game: GameKind) -> Option<th::GreenConvention> {
     }
 }
 
+/// What one generation holds while it runs, the worker pool's footprint for it (WKP-RES-003). The
+/// job extracts its own source, so the size is not known at submit. Generation is capped at
+/// `byroredux_terrain_height::MAX_EDGE`; the source decode is what grows. This covers normal-map
+/// integration from a 2048 x 2048 source, measured at 72 MiB, with a third of headroom.
+/// `height_footprint_covers_the_measured_peak` re-measures it.
+pub(crate) const FOOTPRINT_BYTES: u64 = 96 << 20;
+
 /// A generated (or cache-loaded) height map, ready to upload.
 #[derive(Debug, Clone)]
 pub(crate) struct CachedHeight {
@@ -434,5 +441,23 @@ mod tests {
         );
         let third = run_job(&job(tmp.path(), modded, sources)).unwrap();
         assert_ne!(third.registry_key, first.registry_key);
+    }
+
+    /// The footprint's measurement. It reads the process's peak resident size, so it runs in a
+    /// process of its own: `cargo test -p byroredux --bin byroredux -- --ignored --exact
+    /// asset_provider::terrain_height::tests::height_footprint_covers_the_measured_peak --nocapture`.
+    #[test]
+    #[ignore = "reads the process's peak RSS: run alone"]
+    fn height_footprint_covers_the_measured_peak() {
+        let dir = tempfile::tempdir().unwrap();
+        let slope = |x: u32, y: u32| [(128 + x % 64) as u8, (128 + y % 64) as u8, 255, 255];
+        let archive = loose_archive(dir.path(), &[(r"textures/a_n.dds", bgra_dds(2048, 2048, slope))]);
+        let sources = LayerHeightSources::new(None, Some(r"textures\a_n.dds"), None).unwrap();
+        let job = job(dir.path(), archive, sources);
+        let (made, growth) = crate::memory_report::process::peak_growth(|| run_job(&job));
+        made.expect("a normal map integrates");
+        eprintln!("2048x2048 normal-map height: peak growth {} MiB, footprint {} MiB", growth >> 20, FOOTPRINT_BYTES >> 20);
+        assert!(FOOTPRINT_BYTES >= growth, "the footprint under-counts the measured peak");
+        assert!(growth * 2 >= FOOTPRINT_BYTES, "the footprint is more than twice the measured peak");
     }
 }

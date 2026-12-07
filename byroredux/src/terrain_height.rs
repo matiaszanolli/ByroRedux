@@ -3,7 +3,8 @@
 //!
 //! A terrain layer's height map is generated once per source texture
 //! (`asset_provider::terrain_height` picks the source and caches the result on
-//! disk) on a small dedicated pool, never on the main thread. Terrain spawn
+//! disk) as a `terrain_height` job of the engine's worker pool, never on the
+//! main thread. Terrain spawn
 //! binds every map that is already available; a lane whose map is still being
 //! generated starts at 0 ("no height") and [`apply_ready_heights`] patches it
 //! into the live tile the frame its map lands. Each patched handle is owned by
@@ -11,7 +12,6 @@
 //! (`GpuTerrainTile::texture_indices`) drops it with the rest.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 
 use byroredux_core::ecs::{Resource, World};
 use byroredux_plugin::esm::reader::GameKind;
@@ -20,17 +20,11 @@ use byroredux_renderer::{TextureColorSpace, VulkanContext};
 
 use crate::asset_provider::terrain_height::{
     default_cache_dir, normal_map_green, run_job, CachedHeight, HeightJob, LayerHeightSources,
+    FOOTPRINT_BYTES,
 };
 use crate::asset_provider::TextureProvider;
 use crate::components::{TerrainLayerHeights, TerrainTileSlot};
-
-/// Generation threads. Two keeps first-visit generation (an FFT per new
-/// layer texture) well clear of the cell-stream pool and the frame's
-/// parallel stages; a layer that misses still renders, only without height.
-const WORKER_THREADS: usize = 2;
-
-/// One finished generation job: the sources it ran for and its outcome.
-type FinishedJob = (LayerHeightSources, Result<CachedHeight, String>);
+use crate::worker_pool::{Finished, JobCtx, JobId, JobSpec, Outcome, WorkerPool, TERRAIN_HEIGHT};
 
 /// Where a layer's map stands this session.
 #[derive(Debug, Clone)]
@@ -40,29 +34,21 @@ pub(crate) enum HeightState {
     Failed(String),
 }
 
-/// Session state for every layer source seen so far, plus the pool the jobs
-/// run on.
+/// Session state for every layer source seen so far.
 pub(crate) struct TerrainHeightService {
-    pool: rayon::ThreadPool,
     cache_dir: std::path::PathBuf,
     states: HashMap<LayerHeightSources, HeightState>,
-    /// Finished jobs, filled by the pool and emptied by [`Self::drain`].
-    finished: Arc<Mutex<Vec<FinishedJob>>>,
+    /// The sources of each job the pool has not handed back.
+    jobs: HashMap<JobId, LayerHeightSources>,
 }
 impl Resource for TerrainHeightService {}
 
 impl TerrainHeightService {
     pub(crate) fn new(cache_dir: std::path::PathBuf) -> Self {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(WORKER_THREADS)
-            .thread_name(|i| format!("byro-terrain-height-{i}"))
-            .build()
-            .expect("terrain-height pool");
         Self {
-            pool,
             cache_dir,
             states: HashMap::new(),
-            finished: Arc::default(),
+            jobs: HashMap::new(),
         }
     }
 
@@ -74,6 +60,7 @@ impl TerrainHeightService {
     /// queued for it and return `None`.
     pub(crate) fn request(
         &mut self,
+        pool: &WorkerPool,
         sources: &LayerHeightSources,
         game: GameKind,
         tex_provider: &TextureProvider,
@@ -83,44 +70,48 @@ impl TerrainHeightService {
             Some(_) => return None,
             None => {}
         }
-        self.states.insert(sources.clone(), HeightState::Pending);
         let job = HeightJob {
             sources: sources.clone(),
             green: normal_map_green(game),
             archives: tex_provider.texture_archive_snapshot(),
             cache_dir: self.cache_dir.clone(),
         };
-        self.spawn_guarded(sources.clone(), move || run_job(&job));
+        self.submit(pool, sources.clone(), move || run_job(&job));
         None
     }
 
-    /// Run `job` on the pool and push its result for [`Self::drain`]. The body
-    /// runs under `catch_unwind` (#6233): the pool has no panic handler, and
-    /// rayon aborts the process on an unhandled job panic. The job extracts
-    /// and decodes archive bytes, the class #6119 guards in the pre-parse, so
-    /// a panic must land as a `Failed` layer that renders without height.
-    fn spawn_guarded(
-        &self,
+    fn submit(
+        &mut self,
+        pool: &WorkerPool,
         sources: LayerHeightSources,
         job: impl FnOnce() -> Result<CachedHeight, String> + Send + 'static,
     ) {
-        let finished = Arc::clone(&self.finished);
-        self.pool.spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
-                .unwrap_or_else(|_| Err("height job panicked".to_string()));
-            finished
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push((sources, result));
-        });
+        let spec = JobSpec::new(FOOTPRINT_BYTES);
+        match pool.submit(TERRAIN_HEIGHT, spec, move |_: &JobCtx| job()) {
+            Ok(id) => {
+                self.states.insert(sources.clone(), HeightState::Pending);
+                self.jobs.insert(id, sources);
+            }
+            // The kind is declared in `KINDS`; a refusal is a build that dropped it.
+            Err(e) => debug_assert!(false, "the terrain_height kind is declared: {e:?}"),
+        }
     }
 
-    /// Fold finished jobs into the state map; returns the ones now ready.
-    fn drain(&mut self) -> Vec<(LayerHeightSources, CachedHeight)> {
-        let finished =
-            std::mem::take(&mut *self.finished.lock().unwrap_or_else(|e| e.into_inner()));
+    /// Fold finished jobs into the state map; returns the ones now ready. A job
+    /// that panicked (it extracts and decodes archive bytes, #6233) leaves its
+    /// layer `Failed`, which renders without height.
+    fn drain(&mut self, pool: &WorkerPool) -> Vec<(LayerHeightSources, CachedHeight)> {
+        let mut finished = Vec::new();
+        pool.apply(TERRAIN_HEIGHT, |f: Finished<Result<CachedHeight, String>>| finished.push(f));
         let mut ready = Vec::new();
-        for (sources, result) in finished {
+        for job in finished {
+            let Some(sources) = self.jobs.remove(&job.id) else {
+                continue;
+            };
+            let result = match job.outcome {
+                Outcome::Done(result) => result,
+                Outcome::Failed => Err("height job panicked".to_string()),
+            };
             match result {
                 Ok(cached) => {
                     log::debug!(
@@ -142,14 +133,6 @@ impl TerrainHeightService {
         }
         ready
     }
-}
-
-/// The session's service, created on first use.
-fn service(world: &mut World) -> byroredux_core::ecs::ResourceWrite<'_, TerrainHeightService> {
-    if world.try_resource::<TerrainHeightService>().is_none() {
-        world.insert_resource(TerrainHeightService::new(default_cache_dir()));
-    }
-    world.resource_mut::<TerrainHeightService>()
 }
 
 /// Bind `cached` as a texture: the registry's live entry if there is one
@@ -201,8 +184,17 @@ pub(crate) fn acquire_spawn_heights(
     game: GameKind,
     lanes: &TerrainLayerHeights,
 ) -> (u32, [u32; TERRAIN_SPLAT_LAYERS as usize]) {
+    // The session's service, created on first use.
+    if world.try_resource::<TerrainHeightService>().is_none() {
+        world.insert_resource(TerrainHeightService::new(default_cache_dir()));
+    }
     let mut ready = |sources: &Option<LayerHeightSources>| -> Option<CachedHeight> {
-        service(world).request(sources.as_ref()?, game, tex_provider)
+        let sources = sources.as_ref()?;
+        // Pool, then service: the order `apply_ready_heights` takes them in.
+        let pool = world.try_resource::<WorkerPool>()?;
+        world
+            .resource_mut::<TerrainHeightService>()
+            .request(&pool, sources, game, tex_provider)
     };
     let base = ready(&lanes.base);
     let layers: Vec<Option<CachedHeight>> = lanes.layers.iter().map(&mut ready).collect();
@@ -217,17 +209,23 @@ pub(crate) fn acquire_spawn_heights(
 }
 
 /// Per frame: patch every finished map into the live tiles still waiting on
-/// it. Cheap when nothing finished (one lock, one empty swap).
+/// it. Cheap when nothing finished (a few uncontended locks).
 pub(crate) fn apply_ready_heights(world: &World, ctx: &mut VulkanContext) {
-    // Take the finished list and release the service before touching any
+    // Take the finished list and release both resources before touching any
     // component storage.
-    let ready = match world.try_resource_mut::<TerrainHeightService>() {
-        Some(mut service) => service.drain(),
-        None => return,
+    let ready = {
+        let Some(pool) = world.try_resource::<WorkerPool>() else {
+            return;
+        };
+        let Some(mut service) = world.try_resource_mut::<TerrainHeightService>() else {
+            return;
+        };
+        service.drain(&pool)
     };
     if ready.is_empty() {
         return;
     }
+    let (maps, began) = (ready.len(), std::time::Instant::now());
     let ready: HashMap<&LayerHeightSources, &CachedHeight> = ready
         .iter()
         .map(|(sources, cached)| (sources, cached))
@@ -276,7 +274,11 @@ pub(crate) fn apply_ready_heights(world: &World, ctx: &mut VulkanContext) {
     }
     if patched > 0 {
         crate::scene::flush_pending_loose_textures(ctx);
-        log::debug!(target: "engine::terrain_height", "patched {patched} terrain height lanes");
+        log::debug!(
+            target: "engine::terrain_height",
+            "patched {patched} terrain height lanes from {maps} maps in {:.2} ms",
+            began.elapsed().as_secs_f64() * 1000.0,
+        );
     }
 }
 
@@ -284,27 +286,28 @@ pub(crate) fn apply_ready_heights(world: &World, ctx: &mut VulkanContext) {
 mod tests {
     use super::*;
 
-    /// #6233 - a panicking job completes its slot as `Failed` instead of
-    /// aborting the process through rayon's missing panic handler.
+    /// #6233 - a panicking job completes its slot as `Failed`: the pool's guard
+    /// catches it, and the service reads the failure back.
     #[test]
     fn a_panicking_height_job_is_reported_failed() {
         let dir = std::env::temp_dir().join("byro-terrain-height-panic-test");
         let mut service = TerrainHeightService::new(dir);
+        let pool = WorkerPool::default();
         let sources = LayerHeightSources::new(None, None, Some("textures\\a.dds")).unwrap();
-        service.states.insert(sources.clone(), HeightState::Pending);
-        service.spawn_guarded(sources.clone(), || panic!("decoder blew up"));
+        service.submit(&pool, sources.clone(), || panic!("decoder blew up"));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while matches!(service.state(&sources), Some(HeightState::Pending)) {
             assert!(
                 std::time::Instant::now() < deadline,
                 "the job never reported"
             );
-            assert!(service.drain().is_empty());
+            assert!(service.drain(&pool).is_empty());
             std::thread::yield_now();
         }
         match service.state(&sources) {
             Some(HeightState::Failed(reason)) => assert_eq!(reason, "height job panicked"),
             other => panic!("expected Failed, got {other:?}"),
         }
+        assert_eq!(pool.pending(TERRAIN_HEIGHT), 0, "a gate no longer waits for it");
     }
 }

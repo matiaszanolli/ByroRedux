@@ -377,11 +377,12 @@ impl App {
         // SCREENSHOT_DEADLINE_FRAMES times before giving
         // up.
         //
-        // A capture waits for the derived specular-mask pairs the worker is still building
-        // (RLT-IBL-015, rev 71), so the image does not depend on how fast it ran.
+        // A capture waits for the worker pool's jobs (derived specular-mask pairs, promoted
+        // texture levels, terrain height maps), so the image does not depend on how fast they ran
+        // (RLT-IBL-015, WKP-DEL-003).
         if self.capture.screenshot_path.is_some()
             && !self.capture.screenshot_requested
-            && crate::legacy_mask::pending_derivations(&self.world) > 0
+            && crate::worker_pool::pending_jobs(&self.world) > 0
         {
             return true; // keep running frames
         }
@@ -474,10 +475,10 @@ impl App {
             return;
         }
         // M-LIGHT A9 (RLT-IBL-008) — the material-class dump shares this
-        // first-rendered-frame hook. It waits for the derived specular-mask pairs, so a
-        // material the worker is still deriving for is not reported as `legacy_no_signal`.
+        // first-rendered-frame hook. It waits for the worker pool, so a material whose specular
+        // mask is still being derived is not reported as `legacy_no_signal`.
         if self.capture.material_dump_path.is_some()
-            && crate::legacy_mask::pending_derivations(&self.world) > 0
+            && crate::worker_pool::pending_jobs(&self.world) > 0
         {
             return;
         }
@@ -528,8 +529,8 @@ impl App {
         else {
             return false;
         };
-        // Held while a derived specular-mask pair is still being built (RLT-IBL-015, rev 71).
-        if !capture.started() && crate::legacy_mask::pending_derivations(&self.world) > 0 {
+        // Held while a worker-pool job is unapplied (RLT-IBL-015, WKP-DEL-003).
+        if !capture.started() && crate::worker_pool::pending_jobs(&self.world) > 0 {
             return true;
         }
         capture.advance(ctx) == crate::linear_capture::LinearCaptureStep::Pending

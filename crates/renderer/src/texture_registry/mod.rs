@@ -235,6 +235,9 @@ pub struct PromotionRequest {
     pub handle: TextureHandle,
     pub path: String,
     pub target: u32,
+    /// Payload bytes of the texture's full mip chain: what sizes the read, since a BSA or loose
+    /// read is whole whatever the target.
+    pub chain_bytes: u64,
 }
 
 /// M39 — what [`TextureRegistry::queue_promotion_bytes`] did with a read.

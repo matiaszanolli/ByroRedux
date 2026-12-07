@@ -34,3 +34,17 @@ impl ProcessMemory {
         })
     }
 }
+
+/// How far the process's resident set rose above where it stood, at its highest, while `work` ran:
+/// what the worker pool's job footprints are measured with. It reads process-wide figures, so a test
+/// that calls it is `#[ignore]`d and run alone.
+#[cfg(test)]
+pub(crate) fn peak_growth<T>(work: impl FnOnce() -> T) -> (T, u64) {
+    // Writing 5 to clear_refs resets the peak to the current size, so what built the job's input
+    // does not hide the job's own peak.
+    std::fs::write("/proc/self/clear_refs", "5").expect("reset VmHWM");
+    let before = ProcessMemory::read().expect("/proc/self/status").rss;
+    let out = work();
+    let peak = ProcessMemory::read().expect("/proc/self/status").peak_rss;
+    (out, peak.saturating_sub(before))
+}

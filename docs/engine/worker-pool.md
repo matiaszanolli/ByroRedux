@@ -168,7 +168,7 @@ The budgets restate none of these numbers.
 | Row | Change | Risk the phase's A/B watches |
 |---|---|---|
 | 7 | `LegacyMaskWorker`'s pool goes; `submit` becomes `submit_keyed`; `poll_legacy_mask` becomes an `apply` call | Capture equality (scenario 7) |
-| 2 | The streamer keeps the registry's priority queue and starts at most the Visible-class cap of reads | Promotion latency; the in-flight bound `MAX_READS_IN_FLIGHT` becomes the kind cap |
+| 2 | The streamer keeps the registry's priority queue and submits at most `MAX_READS_IN_FLIGHT` (4) reads; the kind cap (2) is how many run, as the private pool ran them | Promotion latency |
 | 3 | `TerrainHeightService`'s pool goes; `drain` becomes `apply` | First-visit height latency |
 | 1, 4, 5b | `nif_parse` kind and the coordinator lane (§8); prefetch reads become Background jobs, keyed | Exterior load time; staged bytes |
 | 5, 6 | Blocking kinds (§7) | Interior load time; first Starfield material lookup |
@@ -201,3 +201,46 @@ above:
 | `W` | `half_parallelism()`, which `build_stream_parse_pool` now calls too, so the rule is written once |
 | Wait warning | A constant (1 s) until Phase 4's setting; no wait has been measured over 26 ms |
 
+
+## 15. Phase 2 as built (texture promotion and terrain heights, #7794)
+
+Rows 2 and 3 run on the pool as `texture_read` and `terrain_height`, both Streaming with a cap of 2
+and no apply budget. Their private rayon pools, channels and panic guards are gone.
+
+| Point | As built |
+|---|---|
+| Submit bound | `TextureStreamer` still starts at most `MAX_READS_IN_FLIGHT` (4) reads, keyed by texture handle; the kind cap decides that 2 run |
+| Raise to Visible | `TextureStreamer::raise_drawn` raises a queued read once the frame draws its texture. A texture only rays reach stays in Streaming |
+| Texture footprint | 2 bytes per byte of the mip chain (`PromotionRequest::chain_bytes`), measured at 1.08 to 1.87 over the largest Fallout: New Vegas entries; `read_footprint_covers_the_measured_peak` re-measures the highest of them |
+| Height footprint | 96 MiB flat, measured at 72 MiB on a 2048 x 2048 normal-map source by `height_footprint_covers_the_measured_peak` |
+| Height apply | One frame took 76 terrain lanes from 12 maps in 2.79 ms, so the kind sets no budget |
+| Capture gates | `pending_jobs` asks for every kind at once and replaces the mask's own count (WKP-DEL-003) |
+
+Measured on the Goodsprings bike pose (32 hardware threads, 16 workers, texture streaming on, height
+cache removed, 2026-12-06), from `workers.status`:
+
+| Kind | Jobs | Largest wait | Longest run | Most bytes held |
+|---|---:|---:|---:|---:|
+| `legacy_mask` | 69 | 7.4 ms | 60.2 ms | not recorded |
+| `texture_read` | 54 | 4.3 ms | 5.7 ms | 6.7 MiB |
+| `terrain_height` | 12 | 112.5 ms | 38.6 ms | 192 MiB |
+
+The height maps wait because 12 arrive together and 2 run at a time, as on the private pool. No job
+failed, was cancelled or was dropped.
+
+Scenario 8, 10 interleaved runs per build, ray tier pinned, medians:
+
+| | Before (`0d194557b`) | Phase 2 |
+|---|---:|---:|
+| `frame_max_ms` (allowance +54.3) | 212.8 | 235.3 |
+| `frame_p50_ms` | 38.4 | 37.8 |
+| `frame_p95_ms` | 42.1 | 41.6 |
+| Texture `settle_ms` | 795 | 905 |
+
+The settle difference is not resolved by these runs: the candidate was slower in 6 pairs and faster
+in 4, and single runs span 665 to 2141 ms.
+
+On a 2-frame run with all three captures requested, the build before wrote the material dump before
+frame 2 and the screenshot near frame 4, with promotions still landing; Phase 2 wrote them after the
+last read, and the two material dumps are identical. The height maps had landed before frame 2, so
+that run exercises the texture wait only.
