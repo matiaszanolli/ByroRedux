@@ -1561,6 +1561,15 @@ pub const MESH_ID_STABLE_MASK: u32 = !MESH_ID_NO_HISTORY_BIT;
 // units. Its bias is published by A7 (`--rt-test-no-gi-clamp`, RLT-GI-006).
 pub const GI_SAMPLE_LUMINANCE_CLAMP: f32 = std::f32::consts::PI;
 
+// Radiance cache level scheme (Radiance Cache and GI Coverage PRD,
+// docs/prd/radiance-cache-gi-coverage.md; design docs/engine/radiance-cache.md).
+// Level selection uses camera distance alone on a logarithmic series
+// (RCG-LOD-001/-003/-004/-005); sceneScale, logarithmBase, and levelBias are
+// the three named constants. RCG-LOD-004 publishes the band near the camera.
+pub const RADIANCE_CACHE_SCENE_SCALE: f32 = 16.0;
+pub const RADIANCE_CACHE_LOGARITHM_BASE: f32 = 2.0;
+pub const RADIANCE_CACHE_LEVEL_BIAS: f32 = 1.0;
+
 // Caustic accumulation
 pub const CAUSTIC_FIXED_SCALE: f32 = 65536.0;
 
@@ -3344,6 +3353,9 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     HeaderLine::Comment("One-bounce GI light cap (shadow ray per light at a bounce hit)"),
     shader_define!(Uint GI_HIT_LIGHT_CAP),
     shader_define!(Float GI_SAMPLE_LUMINANCE_CLAMP),
+    shader_define!(Float RADIANCE_CACHE_SCENE_SCALE),
+    shader_define!(Float RADIANCE_CACHE_LOGARITHM_BASE),
+    shader_define!(Float RADIANCE_CACHE_LEVEL_BIAS),
     HeaderLine::Blank,
     HeaderLine::Comment("Caustic accumulation"),
     shader_define!(Float CAUSTIC_FIXED_SCALE),

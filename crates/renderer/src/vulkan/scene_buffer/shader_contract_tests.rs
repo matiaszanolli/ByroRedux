@@ -2757,6 +2757,15 @@ fn every_shader_struct_is_classified() {
             "Reservoir",
             Guarded("reservoir_glsl_is_scalars_at_the_host_stride"),
         ),
+        // RadianceCacheEntry (radiance_cache.glsl) has a Rust mirror in
+        // crates/renderer/src/radiance_cache.rs (quantize/hash/level); the
+        // std430-size guard is the follow-up once the entry count is pinned.
+        (
+            "RadianceCacheEntry",
+            MirroredPendingGuard(
+                "Rust mirror in radiance_cache.rs; no std430-size guard test yet",
+            ),
+        ),
         // #6270 — the push-constant blocks. The walk below reads
         // `layout(push_constant) uniform <Name>` as well as `struct`: they are
         // the same CPU/GPU contract and were invisible to it.
