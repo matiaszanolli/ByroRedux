@@ -6,8 +6,9 @@
 //! place, each rival beside the reading in use, so that one can be run
 //! against another (`recon/fit.rs`, #7460).
 
-use super::skeleton::apportion;
+use super::skeleton::{Branch, apportion};
 use crate::curve::Curve;
+use byroredux_core::math::Vec2;
 
 /// Steps per Bézier segment when reading a curve at a position.
 const BEZIER_STEPS: u32 = 32;
@@ -207,28 +208,33 @@ impl Choices {
         azimuth_jitter_degrees: 20.0,
     };
 
-    /// [`Choices::FIRST_BUILT`] with what the owner chose by eye in place of
-    /// the first value: where the search of `recon/fit.rs` starts.
+    /// [`Choices::FIRST_BUILT`] with what the owner chose in place of the
+    /// first value: where the search of `recon/fit.rs` starts. The search
+    /// moves neither of these, nor the disturbance turn.
     pub const SEARCH_START: Self = Self {
-        // Chosen 2026-12-07 from the white pine, white oak and shrub sheets,
-        // all tuning-set: with leaves on the last level only, the pine's
-        // crown was bare down one side. The search's measure does not prefer
-        // this rule.
+        // Chosen by eye 2026-12-07 from the white pine, white oak and shrub
+        // sheets, all tuning-set: with leaves on the last level only, the
+        // pine's crown was bare down one side. The search's measure does not
+        // prefer this rule.
         carriers: Carriers::Childless,
+        // Half the first value, which the search had adopted. Once twigs
+        // were shared differently it ended at 90° with a 2° disturbance turn
+        // instead, barely closer and with fewer seeds within the ground
+        // limit, and the owner kept this and the 1° (2026-12-07).
+        gravity_degrees: 45.0,
         ..Self::FIRST_BUILT
     };
 }
 
 /// The defaults that moved from [`Choices::FIRST_BUILT`], all chosen on the
-/// tuning set: one by eye ([`Choices::SEARCH_START`]) and two by the search of
-/// `recon/fit.rs`; its report, with every rival tried, is `docs/readings.md`.
+/// tuning set: two by the owner ([`Choices::SEARCH_START`]) and the world
+/// scale by the search of `recon/fit.rs`; its report, with every rival tried,
+/// is `docs/readings.md`.
 impl Default for Choices {
     fn default() -> Self {
         Self {
-            // The fitted scale, 10.05, to the nearest whole number.
+            // The fitted scale, 9.97, to the nearest whole number.
             world_scale: 10.0,
-            // Half the first value, adopted in round 1.
-            gravity_degrees: 45.0,
             ..Self::SEARCH_START
         }
     }
@@ -254,12 +260,24 @@ impl Choices {
         }
     }
 
-    /// How many children each parent gets for a stored count. `lengths` are
-    /// the parents', and `unit` the tree's size in world units.
-    pub(super) fn shares(&self, count: f32, lengths: &[f32], unit: f32) -> Vec<usize> {
+    /// How many children each of `parents` gets for a stored count. `unit` is
+    /// the tree's size in world units.
+    pub(super) fn shares<'a>(
+        &self,
+        count: f32,
+        parents: impl Iterator<Item = &'a Branch>,
+        unit: f32,
+    ) -> Vec<usize> {
+        let (lengths, headings): (Vec<f32>, Vec<Vec2>) =
+            parents.map(|b| (b.length, b.heading())).unzip();
+        self.shares_of(count, &lengths, &headings, unit)
+    }
+
+    /// [`Choices::shares`] from the parents' lengths and headings.
+    fn shares_of(&self, count: f32, lengths: &[f32], headings: &[Vec2], unit: f32) -> Vec<usize> {
         let whole = |value: f32| value.max(0.0).round() as usize;
         match self.count {
-            Count::LevelTotal => apportion(whole(count), lengths),
+            Count::LevelTotal => apportion(whole(count), lengths, headings),
             Count::PerParent => vec![whole(count); lengths.len()],
             Count::PerParentLength => lengths
                 .iter()
@@ -332,14 +350,12 @@ mod tests {
             count,
             ..Choices::default()
         };
-        let lengths = [10.0, 30.0];
-        assert_eq!(read(Count::LevelTotal).shares(8.0, &lengths, 20.0), [2, 6]);
-        assert_eq!(read(Count::PerParent).shares(8.0, &lengths, 20.0), [8, 8]);
-        assert_eq!(
-            read(Count::PerParentLength).shares(8.0, &lengths, 20.0),
-            [4, 12]
-        );
-        assert_eq!(read(Count::PerParent).shares(-3.0, &lengths, 20.0), [0, 0]);
+        let shares =
+            |count, total| read(count).shares_of(total, &[10.0, 30.0], &[Vec2::X, Vec2::Y], 20.0);
+        assert_eq!(shares(Count::LevelTotal, 8.0), [2, 6]);
+        assert_eq!(shares(Count::PerParent, 8.0), [8, 8]);
+        assert_eq!(shares(Count::PerParentLength, 8.0), [4, 12]);
+        assert_eq!(shares(Count::PerParent, -3.0), [0, 0]);
     }
 
     #[test]

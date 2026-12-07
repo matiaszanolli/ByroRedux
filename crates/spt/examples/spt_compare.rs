@@ -473,7 +473,7 @@ fn readings(sources: &[Source], references: &References, split: &BTreeMap<&str, 
          round was seen:** of the rivals that pass, only the\nclearest is adopted, and all \
          are tried again from there until none passes. **Added after the Phase 2 sheets were\n\
          seen:** the rivals for which branches carry leaves. **Chosen by eye, not by this \
-         rule**\n(the owner, 2026-12-07, pine, oak and shrub sheets): leaves on every childless branch.\n",
+         rule**\n(the owner, 2026-12-07, pine, oak and shrub sheets): leaves on every childless branch. **Kept by the owner,\nnot by this rule:** a gravity turn of 45° and a disturbance turn of 1°.\n",
         subjects.len()
     );
     let search = fit::Search::new(&subjects, Choices::SEARCH_START);

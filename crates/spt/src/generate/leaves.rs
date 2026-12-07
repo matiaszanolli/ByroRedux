@@ -141,12 +141,9 @@ pub(super) fn build(
     let shape = sanitized(inputs.leaf);
     let last_level = inputs.definition.levels.len() - 1;
     let carriers = carriers(choices.carriers, skeleton, last_level);
-    let lengths: Vec<f32> = carriers
-        .iter()
-        .map(|&i| skeleton.branches[i].length)
-        .collect();
     // The count is read as a branch count is (`Choices::count`, #7460).
-    let shares = choices.shares(foliage.placement.count, &lengths, skeleton.unit);
+    let on = carriers.iter().map(|&i| &skeleton.branches[i]);
+    let shares = choices.shares(foliage.placement.count, on, skeleton.unit);
     if total_of(&shares) > limit {
         return Err(Fallback::Budget {
             budget: Budget::LeafCards,

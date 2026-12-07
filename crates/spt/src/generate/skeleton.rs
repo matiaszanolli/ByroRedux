@@ -5,7 +5,7 @@ use super::params::{self, BranchLevel};
 use super::random::{Stream, Use};
 use super::readings::{Choices, Position, Pull};
 use super::{Budget, Fallback, Limits, TreeInputs};
-use byroredux_core::math::{Quat, Vec3};
+use byroredux_core::math::{Quat, Vec2, Vec3};
 use std::f32::consts::TAU;
 
 /// The golden angle: successive children turn by it around their parent
@@ -53,6 +53,13 @@ impl Branch {
         let along = s.clamp(0.0, 1.0) * self.segments() as f32;
         let i = (along as usize).min(self.segments() - 1);
         (i, along - i as f32)
+    }
+
+    /// Which way it points over the ground, from base to tip, as a unit
+    /// vector; zero for one that points straight up.
+    pub(super) fn heading(&self) -> Vec2 {
+        let reach = self.spine[self.segments()] - self.spine[0];
+        Vec2::new(reach.x, reach.z).normalize_or_zero()
     }
 
     fn is_finite(&self) -> bool {
@@ -212,29 +219,61 @@ pub(super) fn total_of(shares: &[usize]) -> usize {
         .fold(0usize, |sum, &share| sum.saturating_add(share))
 }
 
-/// Split `total` children among parents in proportion to `lengths`: lay the
-/// parents end to end and give each one what falls on its stretch, to the
-/// nearest whole child. Each share is its exact one rounded up or down, and
-/// with fewer children than parents they spread along the whole row instead of
-/// all going to the longest (**choice**).
-pub(super) fn apportion(total: usize, lengths: &[f32]) -> Vec<usize> {
+/// Split `total` children among parents in proportion to `lengths`. Each
+/// parent first gets its exact share rounded down. For the children left over,
+/// what remains of the shares is laid end to end and cut into one equal
+/// stretch per child, so they spread along the whole row instead of all going
+/// to the longest; each stretch's child goes to the parent in it whose heading
+/// best offsets the children already given, the earliest of those that do so
+/// equally well (**choice**). Taking every nth parent instead beats against the
+/// golden angle between neighbours, and put the white pine's twigs down one
+/// side.
+pub(super) fn apportion(total: usize, lengths: &[f32], headings: &[Vec2]) -> Vec<usize> {
     let sum: f64 = lengths.iter().map(|&l| f64::from(l)).sum();
     if !(sum > 0.0 && sum.is_finite()) {
         return vec![0; lengths.len()];
     }
-    let (mut covered, mut given) = (0.0, 0);
-    lengths
+    let exact = |length: f32| total as f64 * (f64::from(length) / sum);
+    let mut shares: Vec<usize> = lengths.iter().map(|&l| exact(l) as usize).collect();
+    let left = total.saturating_sub(total_of(&shares));
+    let rest: Vec<f64> = lengths
         .iter()
-        .map(|&length| {
-            covered += f64::from(length);
-            // The last `covered` is `sum` itself: the same additions in the
-            // same order. So the shares add up to `total`.
-            let upto = (total as f64 * (covered / sum)).round() as usize;
-            let share = upto - given;
+        .zip(&shares)
+        .map(|(&l, &whole)| (exact(l) - whole as f64).max(0.0))
+        .collect();
+    let mass: f64 = rest.iter().sum();
+    if left == 0 || mass <= 0.0 {
+        return shares;
+    }
+    // Where the children given so far point, taken together.
+    let mut sway: Vec2 = shares
+        .iter()
+        .zip(headings)
+        .map(|(&whole, &heading)| heading * whole as f32)
+        .sum();
+    let (mut covered, mut given) = (0.0, 0);
+    // The best parent of the stretch being filled, and its sway squared.
+    let mut best: Option<(usize, f32)> = None;
+    for (i, (&part, &heading)) in rest.iter().zip(headings).enumerate() {
+        let after = (sway + heading).length_squared();
+        // The margin keeps rounding from deciding between equals: before the
+        // first child, every heading offsets nothing equally well.
+        if part > 0.0 && best.is_none_or(|(_, least)| after < least - 1e-3) {
+            best = Some((i, after));
+        }
+        covered += part;
+        // The last `covered` is `mass` itself: the same additions in the same
+        // order. So every child left over is given.
+        let upto = (left as f64 * (covered / mass)) as usize;
+        if upto > given {
+            if let Some((winner, _)) = best.take() {
+                shares[winner] += upto - given;
+                sway += headings[winner] * (upto - given) as f32;
+            }
             given = upto;
-            share
-        })
-        .collect()
+        }
+    }
+    shares
 }
 
 pub(super) fn grow(
@@ -300,9 +339,8 @@ pub(super) fn grow(
     let mut parents = 0..1;
     for (level, settings) in definition.levels.iter().enumerate().skip(1) {
         let children = settings.children.ok_or(Fallback::Levels)?;
-        let lengths: Vec<f32> = branches[parents.clone()].iter().map(|b| b.length).collect();
         // What the count means is a **reading** (`Choices::count`, #7460).
-        let shares = choices.shares(children.count, &lengths, unit);
+        let shares = choices.shares(children.count, branches[parents.clone()].iter(), unit);
         if total_of(&shares).saturating_add(branches.len()) > limits.branches {
             return Err(Fallback::Budget {
                 budget: Budget::Branches,
@@ -388,6 +426,10 @@ mod tests {
 
     #[test]
     fn children_are_shared_by_length_and_all_are_placed() {
+        // Parents that all head the same way: only the lengths decide.
+        let apportion = |total, lengths: &[f32]| {
+            super::apportion(total, lengths, &vec![Vec2::X; lengths.len()])
+        };
         assert_eq!(apportion(8, &[1.0, 1.0, 2.0]), [2, 2, 4]);
         assert_eq!(apportion(2, &[1.0, 1.0, 1.0]), [1, 0, 1]);
         assert_eq!(apportion(10, &[3.0, 0.0, 1.0]).iter().sum::<usize>(), 10);
@@ -407,5 +449,35 @@ mod tests {
         }
         assert_eq!(apportion(5, &[0.0, 0.0]), [0, 0]);
         assert_eq!(apportion(5, &[]), Vec::<usize>::new());
+        // A count no budget would take is still only a number.
+        assert!(total_of(&apportion(usize::MAX, &[1.0, 2.0, 3.0])) > 1_000_000);
+    }
+
+    #[test]
+    fn children_left_over_do_not_gather_on_one_side() {
+        // The white pine's shape: 175 parents a golden angle apart, 50
+        // children. How far the chosen headings are from cancelling out.
+        let headings: Vec<Vec2> = (0..175)
+            .map(|i| Vec2::from_angle(i as f32 * GOLDEN_ANGLE))
+            .collect();
+        for jitter in [0.0f32, 0.4, 1.1] {
+            let lengths: Vec<f32> = (0..175)
+                .map(|i| 1.0 + jitter * (i as f32 * 0.7).sin().abs())
+                .collect();
+            let shares = apportion(50, &lengths, &headings);
+            assert_eq!(total_of(&shares), 50);
+            assert!(shares.iter().all(|&s| s <= 1));
+            let sway: Vec2 = shares
+                .iter()
+                .zip(&headings)
+                .map(|(&s, &h)| h * s as f32)
+                .sum();
+            // Fifty random directions would typically leave about 0.12.
+            assert!(sway.length() / 50.0 < 0.06, "{}", sway.length() / 50.0);
+            // And still one in five stretches of the row, near enough.
+            for fifth in shares.chunks(35) {
+                assert!((7..=13).contains(&total_of(fifth)), "{shares:?}");
+            }
+        }
     }
 }

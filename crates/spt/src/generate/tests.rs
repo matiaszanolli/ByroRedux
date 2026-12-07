@@ -1133,6 +1133,9 @@ fn a_card_keeps_its_orientation_relative_to_its_branch() {
         level.gravity = flat(0.0, 0.0);
         level.disturbance = flat(0.0, 0.0);
     }
+    // Four cards to each of the 24 carriers. A card left over would go by the
+    // carriers' headings, and could change branch with the turn.
+    synth.levels[2].next[2] = 96.0;
     for map in &mut synth.leaf_maps {
         map.variance = 0.7;
     }

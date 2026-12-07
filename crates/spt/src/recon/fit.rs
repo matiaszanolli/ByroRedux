@@ -22,15 +22,17 @@
 //! did not say what follows when several rivals pass. [`search`] now adopts
 //! the one clearest of them, by its difference in standard errors, and tries
 //! every rival again from there, until none passes. For the two angle
-//! constants the rivals are none, half and twice the value in use, which in
-//! the first round are the values it had tried. The world scale is not
-//! searched: it is the last round's fitted scale to the nearest whole number.
+//! constants the rivals are none, half and twice the value in use. The world
+//! scale is not searched: it is the last round's fitted scale to the nearest
+//! whole number.
 //!
 //! The rivals for which branches carry leaves were added **after the Phase 2
 //! sheets were seen** with bare branches on them. The rule did not prefer
-//! either, and the owner then chose one of them by eye (2026-12-07,
-//! [`Choices::SEARCH_START`]). Its rivals are still measured and are never
-//! adopted.
+//! either, and the owner then chose one of them by eye. Later the same day
+//! (2026-12-07) a change to how twigs are shared moved the search's end, and
+//! the owner kept the two angle constants as they were, without sheets of the
+//! other values. [`Choices::SEARCH_START`] holds what the owner chose: the
+//! rivals to it are still measured and are never adopted.
 
 use super::compare::{
     Frame, MAX_HEIGHT_ERROR, Reference, SCORING_SEEDS, Textures, generated_spread, shape,
@@ -75,7 +77,9 @@ pub fn rivals(base: Choices) -> Vec<Rival> {
                 question,
                 reading,
                 choices,
-                held: choices.carriers != base.carriers,
+                held: choices.carriers != base.carriers
+                    || choices.gravity_degrees != base.gravity_degrees
+                    || choices.disturbance_degrees != base.disturbance_degrees,
             });
         }
     };
@@ -577,9 +581,10 @@ impl Search {
         let _ = writeln!(
             o,
             "\n## The search (#7460)\n\nRound 1 starts from the values the generator was \
-             first built with, except which branches\ncarry leaves, which the owner chose \
-             by eye. Each row changes one thing from the choices in use in its \
-             round. *Grown*: models whose every scoring seed has\ngeometry, of {}. *Scale*: \
+             first built with, except what the owner\nchose: which branches carry leaves \
+             and the turn per unit of gravity. The search moves neither,\nnor the turn per \
+             unit of disturbance. Each row changes one thing from the choices in use in \
+             its\nround. *Grown*: models whose every scoring seed has\ngeometry, of {}. *Scale*: \
              the row's own fitted world scale. *Height*: models within the\nheight limit at \
              it. *Ground*, *Cover*: scoring seeds within those limits. *Distance*: spread\n\
              distance from each model's own reference over the models both grew, in use → \
@@ -589,7 +594,7 @@ impl Search {
         );
         for (number, round) in self.rounds.iter().enumerate() {
             let adopted = round.adopted.map_or_else(
-                || "Nothing passes: the search ends.".to_owned(),
+                || "Nothing is adopted: the search ends.".to_owned(),
                 |i| {
                     let rival = &round.tried[i].rival;
                     format!(

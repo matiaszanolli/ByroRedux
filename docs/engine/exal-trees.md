@@ -518,15 +518,16 @@ Steps 1 to 5 exist, with the library boundary of §4.1, the texture rules of
 §4.2 and the outcomes. Fronds, the detail level and §4.5 do not; the engine route
 of §4.3 and §4.4 exists behind the preview setting (**as built**, below). These are the points
 §8.2–§8.4 left open; each is a **reading** or a **choice**. Of these, the
-gravity angle and the world scale were fitted to reference billboards, and
-which branches carry leaves was chosen by eye against three of them (§8.7):
+world scale was fitted to reference billboards, the gravity angle was fitted
+and later kept by the owner, and which branches carry leaves was chosen by eye
+against three of them (§8.7):
 
 | Point | As built |
 |---|---|
 | Trunk curves | read at position 0 (**choice**: it has no parent) |
 | Child positions | one per equal part of the generation range, placed at random within it (**choice**) |
-| Child count | 6012 as the level's total, shared among parents by length: the parents are laid end to end and each takes what falls on its stretch, so fewer children than parents spread along them |
-| Gravity | a value of 1 turns a branch 45° over its length, toward up, never past it (fitted, §8.7) |
+| Child count | 6012 as the level's total, shared among parents by length: each takes its exact share rounded down; the rest are spread along the row of parents, one per equal stretch, each to the parent in its stretch whose direction over the ground best offsets the children already given (**choice**, §8.7) |
+| Gravity | a value of 1 turns a branch 45° over its length, toward up, never past it (fitted, then kept by the owner, §8.7) |
 | Disturbance | each step turns toward a random side by the value in degrees ÷ √turns; its spread is drawn per step |
 | First segment | keeps the start direction; gravity and disturbance act after it |
 | Azimuth | golden angle per child from a random start on each parent, ±20° |
@@ -579,33 +580,41 @@ run. The step from one adoption to the next did not: after the first round was
 seen, it was set to adopt only the clearest rival that passes and to try all of
 them again.
 
-**Outcome (2026-11-29, re-run 2026-12-07 from the leaf rule below).** The search
-moved one constant: the gravity angle, from 90° to 45°. The world scale, 10, is
-the final round's fitted 10.06 to the nearest whole number. The gravity step is
-small, 0.014 on a distance of 0.29, and with 16 rivals a round at this margin,
-one pass by chance would not be surprising.
+**Outcome (2026-11-29, last re-run 2026-12-07).** Until twigs were shared as
+below, the search moved one constant: the gravity angle, from 90° to 45°. That
+step was small, 0.014 on a distance of 0.29, and with 16 rivals a round at this
+margin, one pass by chance would not be surprising. The world scale, 10, is the
+fitted 9.97 to the nearest whole number.
 
 **Chosen by eye, not by the search (2026-12-07).** Every branch above the trunk
 with none of its own carries leaves, in place of the last branch level only;
 the owner chose it from the white pine, white oak and shrub sheets. The search
 starts from it, measures the other two rules and never adopts them.
 
+**Kept by the owner, not by the search (2026-12-07).** Re-run with the new
+sharing from 90°, the search adopted a disturbance of 2° first and ended at 90°
+and 2°: a distance of 0.283, 48 of 63 models within the height limit and 416 of
+504 seeds within the ground limit, against 0.285, 47 and 432 at 45° and 1°
+(that run is not checked in). The owner kept 45° and 1° on those figures,
+without sheets of the other pair. The search now starts from 45°, measures the
+rivals of both angles and never adopts them; a disturbance of 0.5° or 2° passes.
+
 | Reading (§8.2) | Rivals | Result on the tuning set |
 |---|---|---|
 | Curve header `a b` | base and scale | **far worse**; the reading in use is strongly preferred |
 | Curve header `c` | a share of the value | not decided |
-| Curve points | straight lines | worse, narrowly |
+| Curve points | straight lines | not decided |
 | Where a child's curves are read | along the whole parent | worse |
 | 6012 counts | per parent; per parent length | not decided: they grow only 4 and 39 of the 84 models |
 | Positive gravity | turns down | closer, but fewer models are within the height limit |
 | Leaf block 6004 | not applied | worse, narrowly |
-| Branches carrying leaves (§8.4 step 3, added 2026-12-07) | the last branch level; every branch above the trunk | the last level passes in round 1 (closer by 0.011 ± 0.008) and is held by the owner's choice; not decided in round 2. Every branch above the trunk: not decided |
-| Length unit | lengths of their own | the same shapes at other sizes, so judged by height alone: one constant brings 15 of 63 within the limit, against 48 |
+| Branches carrying leaves (§8.4 step 3, added 2026-12-07) | the last branch level; every branch above the trunk | neither is decided |
+| Length unit | lengths of their own | the same shapes at other sizes, so judged by height alone: one constant brings 15 of 63 within the limit, against 47 |
 
 **World height.** No outside source read says how the original sizes a tree
 (the Construction Set wiki says only that `BNAM` is in units and shapes tree
 billboards). What supports size × length curves × 10 is the fit: one constant
-puts the generated height within 15 % of the target for 48 of the 63 models
+puts the generated height within 15 % of the target for 47 of the 63 models
 that grow, against 28 for the size setting alone, and within 15 % of `BNAM`'s
 height, which no image enters, for 41 against 20. Its limits: it rests on our
 unverified curve readings; 21 of the 84 models are over a budget and are not
@@ -620,13 +629,19 @@ range (6010, 6011) means, or for the profile curves' position.
 **Seen on the four Phase 2 sheets, not fitted for.** The white pine has 175
 side branches and 50 twigs by its counts. With leaves on the last level only, as
 first built, just the twigs carried them, so under the total reading 125 side
-branches were bare. Which branches get a twig also leans to one side: the mean
+branches were bare. Which branches got a twig also leaned to one side: the mean
 direction of the branches clothed that way had a length of 0.23 to 0.30 over its
 four variants, where 50 random directions would typically give about 0.12 and an
 even spread 0 (a temporary probe, not checked in). Both the count reading and
-the sharing choice are behind it. The leaf rule chosen by eye (above) clothes
-the branches without twigs; the measure does not prefer it. No rival for how
-twigs are shared among their parents has been tried.
+the sharing choice were behind it. The leaf rule chosen by eye (above) clothes
+the branches without twigs; the measure does not prefer it.
+
+**Twig sharing (2026-12-07).** Leftover children now go to the parent whose
+direction offsets those already given (§8.6), which brings that mean direction
+to 0.00 to 0.02 on the white pine. It is a choice made for balance, and the
+measure does not favour it: at the same angles it moved from a distance of 0.280,
+48 models within the height limit and 443 seeds within the ground limit to
+0.285, 47 and 432. No search rival covers how children are shared.
 
 ## 9. What each parameter must change (TREE-GEN-002)
 

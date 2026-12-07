@@ -32,12 +32,14 @@ fn every_rival_changes_exactly_one_thing_and_the_reading_in_use_is_not_one() {
     };
     let all = rivals(base);
     assert!(all.iter().all(|r| changed(r.choices) == 1));
-    // Only what the owner chose by eye is held against the rule.
-    assert!(
-        all.iter()
-            .all(|r| r.held == (r.question == "Branches carrying leaves"))
-    );
-    assert_eq!(all.iter().filter(|r| r.held).count(), 2);
+    // Only what the owner chose is held against the rule.
+    let chosen = [
+        "Branches carrying leaves",
+        "Turn per unit of gravity",
+        "Turn per unit of disturbance",
+    ];
+    assert!(all.iter().all(|r| r.held == chosen.contains(&r.question)));
+    assert_eq!(all.iter().filter(|r| r.held).count(), 8);
     for (i, rival) in all.iter().enumerate() {
         assert!(all[..i].iter().all(|other| other.choices != rival.choices));
     }
@@ -201,7 +203,7 @@ fn the_fit_recovers_the_scale_a_reference_was_drawn_at() {
     );
     let report = search.render(&subjects);
     assert!(
-        report.contains("Nothing passes: the search ends."),
+        report.contains("Nothing is adopted: the search ends."),
         "{report}"
     );
     assert!(
