@@ -275,8 +275,8 @@ Where it differs from the text above:
 Two consequences:
 
 - A resolve or lookup that arrives before its job starts still does that work on the calling thread, which
-  can be the main thread, as before this phase. WKP-G-004 holds for the jobs, not for these two on-demand
-  paths.
+  can be the main thread, as before this phase. WKP-G-004 holds for the jobs and excepts these two on-demand
+  paths (PRD revision 11).
 - The CDB footprint fills the Background budget, so no prefetch read starts while an index builds. A
   resolve then reads for itself.
 
