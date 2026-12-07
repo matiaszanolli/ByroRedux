@@ -25,6 +25,7 @@ fn pool(workers: usize, kinds: &[KindSpec]) -> WorkerPool {
         workers,
         class_caps: [usize::MAX; 3],
         class_budgets: [u64::MAX; 3],
+        wait_warn: Duration::from_secs(1),
         kinds: kinds.to_vec(),
     })
 }
@@ -107,6 +108,7 @@ fn scenario_3_a_class_byte_budget_holds_back_the_job_that_would_pass_it() {
         workers: 4,
         class_caps: [usize::MAX; 3],
         class_budgets: [budget; 3],
+        wait_warn: Duration::from_secs(1),
         kinds: vec![kind("bg", Class::Background, 8)],
     });
     let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
@@ -128,6 +130,7 @@ fn a_job_larger_than_its_class_budget_runs_alone() {
         workers: 2,
         class_caps: [usize::MAX; 3],
         class_budgets: [100; 3],
+        wait_warn: Duration::from_secs(1),
         kinds: vec![kind("bg", Class::Background, 8)],
     });
     let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
@@ -307,7 +310,7 @@ fn scenario_12_the_report_lists_classes_kinds_and_the_bench_tokens() {
     for row in rows {
         for field in [
             "queued=", "running=", "finished=", "applied=", "cancelled=", "failed=", "dropped=", "wait_p50=",
-            "wait_max=", "run_max=", "running_age=", "held=", "held_max=",
+            "wait_max=", "run_p50=", "run_max=", "running_age=", "held=", "held_max=",
         ] {
             assert!(row.contains(field), "`{field}` missing from: {row}");
         }
@@ -315,9 +318,37 @@ fn scenario_12_the_report_lists_classes_kinds_and_the_bench_tokens() {
     for report in [&pool.kind_reports()[0], &pool.class_reports()[Class::Background as usize]] {
         assert_eq!((report.finished, report.held, report.held_max), (1, 0, 10), "{}", report.name);
         assert!(report.run_max >= Duration::from_millis(5), "{}", report.name);
+        assert_eq!(report.run_p50, report.run_max, "one run is its own median: {}", report.name);
     }
     let tokens = pool.bench_tokens();
     assert!(tokens.starts_with("workers=2 wait_max_ms="), "{tokens}");
+}
+
+/// PRD §8 "threads busy": the share of the workers each class held, over the frames sampled.
+#[test]
+fn threads_busy_averages_the_frames_sampled() {
+    let pool = pool(2, &[kind("bg", Class::Background, 2)]);
+    let (order, hold) = (Arc::new(Mutex::new(Vec::new())), latch());
+    pool.sample_busy();
+    pool.submit("bg", JobSpec::new(0), gated(&order, "only", &hold)).unwrap();
+    until("it to start", || order.lock().unwrap().len() == 1);
+    pool.sample_busy();
+    open(&hold);
+    // One of two workers, in one of two frames.
+    let row = pool.status_lines().into_iter().find(|l| l.starts_with("class background")).unwrap();
+    assert!(row.contains("busy_mean=25.00% busy_max=1/2"), "{row}");
+    assert!(pool.status_lines()[0].contains("frames_sampled=2"));
+}
+
+/// WKP-OBS-003: the bound is the configuration's, not a constant.
+#[test]
+fn the_long_wait_warning_follows_the_configured_bound() {
+    for (bound, warns) in [(Duration::ZERO, true), (Duration::from_secs(3600), false)] {
+        let pool = WorkerPool::new(PoolConfig { wait_warn: bound, kinds: vec![kind("bg", Class::Background, 1)], ..PoolConfig::engine() });
+        pool.submit("bg", JobSpec::new(0), |_: &JobCtx| ()).unwrap();
+        until("it to finish", || pool.kind_reports()[0].finished == 1);
+        assert_eq!(pool.shared.lock().kinds[0].warned, warns, "{bound:?}");
+    }
 }
 
 #[test]

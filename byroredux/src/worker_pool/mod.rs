@@ -16,6 +16,7 @@
 //! ([`PoolHandle::spawn_coordinator`]) or the owning thread.
 
 mod report;
+pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 
@@ -52,7 +53,7 @@ impl Class {
 }
 
 /// A job kind, declared once (WKP-POOL-003). A job of a kind the pool was not built with is refused.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct KindSpec {
     pub(crate) name: &'static str,
     /// The class a job of this kind starts at (WKP-PRIO-001).
@@ -131,6 +132,13 @@ pub(crate) const KINDS: &[KindSpec] = &[KindSpec {
     apply_budget: usize::MAX,
 }];
 
+/// The frame loop's one call a frame: the "threads busy" sample (PRD §8).
+pub(crate) fn sample_frame(world: &World) {
+    if let Some(pool) = world.try_resource::<WorkerPool>() {
+        pool.sample_busy();
+    }
+}
+
 /// Jobs of any kind not yet applied: what a gate that captures an image waits on, so the image does
 /// not depend on how fast a worker ran (WKP-DEL-003). Zero with no pool.
 pub(crate) fn pending_jobs(world: &World) -> usize {
@@ -150,8 +158,8 @@ pub(crate) fn half_parallelism() -> usize {
     worker_count(std::thread::available_parallelism().map_or(4, |n| n.get()))
 }
 
-/// Class concurrency caps and byte budgets at the engine's default (design §3). Phase 4 turns each
-/// into a setting (WKP-RES-005).
+/// Class concurrency caps and byte budgets at the engine's default (design §3). [`settings`] lets
+/// each be changed (WKP-RES-005).
 fn engine_class_caps(workers: usize) -> [usize; 3] {
     [workers, workers, (workers / 2).max(1)]
 }
@@ -161,18 +169,20 @@ fn engine_class_caps(workers: usize) -> [usize; 3] {
 /// class's budget still runs, alone.
 const ENGINE_CLASS_BUDGETS: [u64; 3] = [256 << 20, 512 << 20, 256 << 20];
 
-/// A job waiting longer than this logs once per kind (WKP-OBS-003). A Phase 4 setting.
-const WAIT_WARN: Duration = Duration::from_secs(1);
+/// By default a job waiting longer than this logs once per kind (WKP-OBS-003).
+const DEFAULT_WAIT_WARN: Duration = Duration::from_secs(1);
 
-/// Waits kept per kind for the p50 (design §9).
-const WAIT_RING: usize = 256;
+/// Waits and runs kept per kind and class for their p50 (design §9).
+const SAMPLE_RING: usize = 256;
 
 /// What the pool is built from. The engine's is [`PoolConfig::engine`]; a test builds its own.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PoolConfig {
     pub(crate) workers: usize,
     pub(crate) class_caps: [usize; 3],
     pub(crate) class_budgets: [u64; 3],
+    /// The first job of a kind to wait longer than this is logged (WKP-OBS-003).
+    pub(crate) wait_warn: Duration,
     pub(crate) kinds: Vec<KindSpec>,
 }
 
@@ -183,6 +193,7 @@ impl PoolConfig {
             workers,
             class_caps: engine_class_caps(workers),
             class_budgets: ENGINE_CLASS_BUDGETS,
+            wait_warn: DEFAULT_WAIT_WARN,
             kinds: KINDS.to_vec(),
         }
     }
@@ -308,16 +319,34 @@ struct Stats {
     wait_max: Duration,
     run_max: Duration,
     waits: VecDeque<Duration>,
+    runs: VecDeque<Duration>,
 }
 
 impl Stats {
     fn record_wait(&mut self, wait: Duration) {
         self.wait_max = self.wait_max.max(wait);
-        if self.waits.len() == WAIT_RING {
-            self.waits.pop_front();
-        }
-        self.waits.push_back(wait);
+        sample(&mut self.waits, wait);
     }
+
+    fn record_run(&mut self, ran: Duration) {
+        self.run_max = self.run_max.max(ran);
+        sample(&mut self.runs, ran);
+    }
+}
+
+fn sample(ring: &mut VecDeque<Duration>, value: Duration) {
+    if ring.len() == SAMPLE_RING {
+        ring.pop_front();
+    }
+    ring.push_back(value);
+}
+
+/// "Threads busy" (PRD §8): each class's running jobs, counted once per frame.
+#[derive(Debug, Default, Clone, Copy)]
+struct Busy {
+    frames: u64,
+    sum: [u64; 3],
+    max: [usize; 3],
 }
 
 struct KindState {
@@ -341,6 +370,7 @@ struct State {
     held: [u64; 3],
     held_max: [u64; 3],
     class_stats: [Stats; 3],
+    busy: Busy,
     kinds: Vec<KindState>,
     jobs: HashMap<u64, Rec>,
     keys: HashMap<(usize, String), u64>,
@@ -433,6 +463,7 @@ impl WorkerPool {
             held: [0; 3],
             held_max: [0; 3],
             class_stats: Default::default(),
+            busy: Busy::default(),
             kinds,
             jobs: HashMap::new(),
             keys: HashMap::new(),
@@ -457,6 +488,23 @@ impl PoolHandle {
     /// The worker count (WKP-POOL-002).
     pub(crate) fn workers(&self) -> usize {
         self.shared.cfg.workers
+    }
+
+    /// What this pool was built from.
+    pub(crate) fn config(&self) -> &PoolConfig {
+        &self.shared.cfg
+    }
+
+    /// Count this frame's running jobs per class. The frame loop calls it once.
+    pub(crate) fn sample_busy(&self) {
+        let mut st = self.shared.lock();
+        let running = st.running;
+        let busy = &mut st.busy;
+        busy.frames += 1;
+        for (class, &count) in running.iter().enumerate() {
+            busy.sum[class] += count as u64;
+            busy.max[class] = busy.max[class].max(count);
+        }
     }
 
     /// Queue `work` as a job of `kind`, which runs on a worker and whose result an
@@ -783,9 +831,10 @@ fn worker_loop(shared: &Shared, index: usize) {
                     kind.held_max = kind.held_max.max(kind.held);
                     kind.started.push((job.id, Instant::now()));
                     let name = kind.spec.name;
-                    if wait > WAIT_WARN && !kind.warned {
+                    let bound = shared.cfg.wait_warn;
+                    if wait > bound && !kind.warned {
                         kind.warned = true;
-                        log::warn!(target: "engine::workers", "first `{name}` job to wait over {WAIT_WARN:?}: {wait:?}");
+                        log::warn!(target: "engine::workers", "first `{name}` job to wait over {bound:?}: {wait:?}");
                     }
                     if let Some(rec) = st.jobs.get_mut(&job.id) {
                         rec.phase = Phase::Running;
@@ -810,7 +859,7 @@ fn worker_loop(shared: &Shared, index: usize) {
             kind.held = kind.held.saturating_sub(job.footprint);
             kind.started.retain(|(id, _)| *id != job.id);
         }
-        st.tally(job.kind, class, |s| s.run_max = s.run_max.max(ran));
+        st.tally(job.kind, class, |s| s.record_run(ran));
         if job.cancelled.load(Ordering::Relaxed) {
             st.forget(job.id, Forget::Cancelled);
         } else {

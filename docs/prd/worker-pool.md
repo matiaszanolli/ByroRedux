@@ -1,6 +1,6 @@
 # Engine Worker Pool — Product Requirements
 
-**Status**: ACTIVE (2026-12-07). Revision 12 files Phase 4. Revision 11 names the two on-demand paths WKP-G-004 excepts (approved by the owner). Revision 10 records Phase 3: the "Today" claims it changed. Revision 9 records the owner's refinement of Q6 (the cell-stream worker is split) and files Phase 3. Revision 8 records Phase 2: the "Today" claims it changed. Revision 7 rewords acceptance scenario 7 (approved by the owner), records Phase 1 and files Phase 2. Revision 6 corrects two "Today" claims the Phase 0 census found and links the design and the census. Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
+**Status**: ACTIVE (2026-12-07). Revision 13 records Phase 4. Revision 12 files Phase 4. Revision 11 names the two on-demand paths WKP-G-004 excepts (approved by the owner). Revision 10 records Phase 3: the "Today" claims it changed. Revision 9 records the owner's refinement of Q6 (the cell-stream worker is split) and files Phase 3. Revision 8 records Phase 2: the "Today" claims it changed. Revision 7 rewords acceptance scenario 7 (approved by the owner), records Phase 1 and files Phase 2. Revision 6 corrects two "Today" claims the Phase 0 census found and links the design and the census. Revision 5 files the tracking issues. Revision 4: the owner approved revision 3 unchanged (2026-12-06). Revision 3 folded in review round 1 (12 findings, `claude: revise`); revision 2 recorded the owner's answers to Q1 to Q7, as recommended. Revision 1 was the first draft, from the owner's instruction of 2026-12-06 to move Phase 4b's derivation to a worker and to design the pool it runs on. Nothing in it describes an original engine, so it cites no external source; every claim about the engine is at HEAD on 2026-12-06 and names its site.
 
 **Tracking**: #7789 (parent). Phases: #7790 (0), #7792 (1), #7794 (2), #7795 (3), #7796 (4). Verify items: the Phase 0 oversubscription figure is in #7790.
 
@@ -126,7 +126,7 @@ No private pool and no spawned background thread is left outside rows 8 and 9: r
 - **WKP-RES-002.** Each job kind MUST declare its concurrency cap, and the pool MUST NOT run more jobs of a kind than its cap.
 - **WKP-RES-003.** The pool MUST NOT start a job whose footprint would take the bytes held by running jobs over the class's byte budget, and a job it holds back MUST stay queued with its class. Today the engine pool enforces class budgets over its seven kinds, from the footprint each job declares, and the texture prefetch store bounds its staged bytes (`STAGED_BYTE_CAP`), which is not what a worker holds.
 - **WKP-RES-004.** The byte budgets MUST sit under the host-RAM ceilings the Memory Residency PRD sets and MUST NOT restate them (link, never copy).
-- **WKP-RES-005.** The thread count, the class caps and the byte budgets SHOULD each be one setting, so the owner can change them without a build.
+- **WKP-RES-005.** The thread count, the class caps and the byte budgets SHOULD each be one setting, so the owner can change them without a build. Today each is a `workers.*` setting applied at start (`byroredux/src/worker_pool/settings.rs`).
 
 ### 5.4 Applying results (`WKP-DEL`)
 
@@ -141,7 +141,7 @@ No private pool and no spawned background thread is left outside rows 8 and 9: r
 
 - **WKP-OBS-001.** A console command MUST report, per class and per kind: queued, running, finished, cancelled, failed, the p50 and the largest wait, the longest run, and the bytes held. Today `workers.status` reports the engine pool and its coordinator thread.
 - **WKP-OBS-002.** The bench line MUST carry the pool's largest wait and the worker count, so an A/B run shows queueing.
-- **WKP-OBS-003.** The pool SHOULD log, once per kind per session, the first job that waited longer than a bound that is one setting (WKP-RES-005), whose default Phase 1 takes from the waits Phase 0 measures.
+- **WKP-OBS-003.** The pool SHOULD log, once per kind per session, the first job that waited longer than a bound that is one setting (WKP-RES-005), whose default Phase 1 takes from the waits Phase 0 measures. Today the bound is `workers.wait_warn_ms`, 1000 ms by default.
 
 ---
 
@@ -275,3 +275,4 @@ Definitions and granularity only; the published numbers will live in a new Worke
 | 10 | 2026-12-07 | Phase 3 recorded (#7795): the "Today" claims it changed (rows 1, 4, 5 and 6, WKP-POOL-001 to -004, WKP-PRIO-004, WKP-RES-001 and -003, WKP-DEL-001, -002 and -004, WKP-OBS-001). No requirement changed | — |
 | 11 | 2026-12-07 | WKP-G-004 names two on-demand paths it excepts, as Phase 3 built them: a resolve that withdraws a queued prefetch read, and a lookup that builds an unstarted CDB index. Both did that work on the calling thread before the migration | owner: approved |
 | 12 | 2026-12-07 | Phase 4 filed (#7796), #7795 closed. No requirement changed | — |
+| 13 | 2026-12-07 | Phase 4 recorded (#7796): the "Today" claims it changed (WKP-RES-005, WKP-OBS-003). No requirement changed | — |

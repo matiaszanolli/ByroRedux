@@ -478,6 +478,7 @@ impl App {
             crate::render::update_morph_weights(&self.world, ctx);
             // #6195 — bind terrain height maps that finished generating.
             crate::terrain_height::apply_ready_heights(&self.world, ctx);
+            crate::worker_pool::sample_frame(&self.world);
 
             // #4052 — EXAL ground cover §11.1; no-ops without `--bench-groundcover-sampling`.
             drive_groundcover_bench(

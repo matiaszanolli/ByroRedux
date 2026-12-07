@@ -1,9 +1,9 @@
 # Engine Worker Pool — design
 
-**Status**: DRAFT (2026-12-07); Phases 1 to 3 built. Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
+**Status**: DRAFT (2026-12-07); Phases 1 to 4 built. Phase 0 deliverable of the [Engine Worker Pool PRD](../prd/worker-pool.md)
 (#7790). It owns the *how* of WKP-POOL, WKP-PRIO, WKP-RES, WKP-DEL and WKP-OBS; the PRD owns the promise.
 The sites it replaces are in the [census](worker-pool-census.md). Phase 1 (#7792) built the pool and its
-first kind. §14 to §16 record each phase and where the build differs from this text. Every "today" in §1 to
+first kind. §14 to §17 record each phase and where the build differs from this text. Every "today" in §1 to
 §13 names its site at HEAD on 2026-12-06, before Phase 1.
 
 ## 1. Why a scheduler of our own
@@ -315,3 +315,25 @@ pipeline cache, 10 interleaved runs per build, none overlapped by another engine
 The worst frame's spread on this path is 50.6 ms for the unmodified build, near the 54.3 ms the allowance
 was taken from. The crossing time and the largest apply rose in 6 and 7 of 10 pairs; these runs do not
 resolve either. Payload and prefetch counts are the same in both builds.
+
+## 17. Phase 4 as built (settings and the §8 figures, #7796)
+
+`worker_pool/settings.rs` registers eight entries under "Performance", each marked restart-required:
+
+| Setting | Default | Range |
+|---|---|---|
+| `workers.threads` | 0: half the available parallelism, at least one | 0 to that half (WKP-POOL-002) |
+| `workers.visible_cap`, `workers.streaming_cap`, `workers.background_cap` | 0: §3's rule | 0 to the half; held to the worker count |
+| `workers.visible_budget_mib`, `workers.streaming_budget_mib`, `workers.background_budget_mib` | 256, 512, 256 | 16 to 1024 MiB, an engine choice |
+| `workers.wait_warn_ms` | 1000 | 10 to 10000 |
+
+Boot builds the pool with the defaults, loads the settings, and rebuilds it if a stored value differs, before
+anything is submitted; the engine's pool is registered after that. A change made in a menu therefore takes
+effect at the next start. Nothing is reconfigured while jobs run. Kind caps stay constants.
+
+The budgets' range lets the owner exceed §11's reasoning about the memory ceilings; the defaults do not.
+
+`workers.status` adds a run-time p50 beside each longest run, and on each class line its cap, `busy_mean`
+(running jobs of the class over the workers, averaged over the frames sampled) and `busy_max`. The sample is
+one per rendered frame (`sample_frame`), so a job that starts and ends between two frames is not counted in
+either, and work done before the first frame is not sampled.
