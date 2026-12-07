@@ -3,7 +3,7 @@
 The design for [PRD hair-shading](../prd/hair-shading.md) (M57, tracking
 #7773). The **design** comes first and is a proposal from Phase 0 (#7774). The
 owner agreed its changes to the PRD and the Oblivion direction rule on 2026-12-06;
-they are in PRD revision 10, a draft awaiting approval.
+they are in PRD revision 10, approved the same day.
 The measurements it rests on follow, in the order they were taken. The labelled
 sample is the first 20 cards per game that are hair (Q11, amended 2026-12-06),
 20 on each of five games; Oblivion's and Fallout 4's twentieth hair card is at

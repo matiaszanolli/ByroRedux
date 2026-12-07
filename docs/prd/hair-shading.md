@@ -1,10 +1,9 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 10 is a draft awaiting the owner's
-approval: fibre absorption and highlight widths follow Karis 2016 (HAIR-BSDF-003,
--004, Q1), HAIR-BSDF-007 drops a wrong example, Oblivion's strand direction is
-derived under the confidence rule (Q11), and the verify items Phase 0 answered
-are closed. Revision 9 closes the Starfield and FaceGen
+**Status**: ACTIVE (2026-12-06). Revision 10 takes fibre absorption and highlight
+widths from Karis 2016 (HAIR-BSDF-003, -004, Q1), drops a wrong example from
+HAIR-BSDF-007, derives Oblivion's strand direction under the confidence rule
+(Q11) and closes the verify items Phase 0 answered, with the owner's approval. Revision 9 closes the Starfield and FaceGen
 verify items from Phase 0, adds HAIR-CLS-014 and -015 and Q12 (Starfield joins
 Wave 3 with its authored values), and records the owner's reading of Q11's
 root-end bar, with the owner's approval. Revision 8 amends Q11 after the labelling
@@ -1051,4 +1050,4 @@ and A10 published for each.
 | 7 | 2026-12-05 | From the Phase 0 census: the material file overrules FO4 shader signals (new HAIR-CLS-011); Oblivion's `Hair` material name (S12, new HAIR-CLS-012); HAIR-CLS-011 joins Phase 1; record source narrowed to FO4 and extended to FaceGen by exact editor ID (HAIR-CLS-005, -006, new -013; S7, S8, Q3); HAIR-CLS-002, -007, -009 reworded; S1, S5, S9, S11 verify items closed; §6 rows 10–12 | owner: approved |
 | 8 | 2026-12-06 | Q11 amended after the labelling, at the owner's direction: direction bar 25° (was 15°; the owner's own strokes spread 11–21°), and the sample is the first 20 cards that are hair, the dealing reaching rank 100 | owner: approved |
 | 9 | 2026-12-06 | From the rest of Phase 0: Starfield's signal found (S10, new HAIR-CLS-014, Q12, §7.1); HAIR-CLS-013 measured per NPC and its verify closed; Q11 root-end bar read as the whole sample, with no second labelling set (owner: enough labelled); Q12 decided: Starfield joins Wave 3 with its authored values (HAIR-CLS-015) | owner: approved |
-| 10 | 2026-12-06 | From the Phase 0 design: real-time absorption and longitudinal widths follow Karis 2016, azimuthal widths are fixed, hair roughness is an engine constant (HAIR-BSDF-003, -004, §6 row 2, Q1); HAIR-BSDF-007 no longer cites Chiang's fourth lobe, which is bounces inside one fibre; Oblivion's strand direction is derived under the confidence rule (Q11); verify items closed: S7, §3.4 inputs, HAIR-BSDF-004, HAIR-TAN-002, HAIR-SHD-004, HAIR-TMP-003 | — |
+| 10 | 2026-12-06 | From the Phase 0 design: real-time absorption and longitudinal widths follow Karis 2016, azimuthal widths are fixed, hair roughness is an engine constant (HAIR-BSDF-003, -004, §6 row 2, Q1); HAIR-BSDF-007 no longer cites Chiang's fourth lobe, which is bounces inside one fibre; Oblivion's strand direction is derived under the confidence rule (Q11); verify items closed: S7, §3.4 inputs, HAIR-BSDF-004, HAIR-TAN-002, HAIR-SHD-004, HAIR-TMP-003 | owner: approved |
