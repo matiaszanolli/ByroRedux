@@ -641,6 +641,8 @@ first read 12 promotions, 5 evictions and churn 5; see §7.2 for what changed.
   "Above floors+whole" figure at budget 100 is 31.3 MiB and at 85 it is 16.3;
   the 37 and 48 declines are the budget refusing promotions, which `tex.residency`
   also counts as deficits while a budget is pinned.
+- **A11 passed on 2026-12-07 (§12.7);** this bullet and the two under it are
+  the earlier attempts.
 - **A11** (reflection A/B, FO4 MedTek at its default pose, 400-frame stepped
   captures, three per arm): on-versus-off mean absolute difference 0.083–0.099
   of 255 against 0.063–0.073 between equal arms; p99 of the per-pixel channel
@@ -840,6 +842,21 @@ setup of the judged runs, recorded before them:
   streaming on at 201, 202 and 203.
 - Positive control, not part of the pass condition: every texture held at its
   floor (`render.texture_budget_mib = 1`) at 301, 302 and 303.
+
+**Result: A11 passes** (2026-12-07). The mask holds 59.50 % of the frame.
+
+| Against streaming off | Excess in mask | Excess outside | Gap | Run variation | |
+|---|---:|---:|---:|---:|---|
+| Streaming on | −0.0026 | +0.0004 | −0.0031 | 0.0184 | pass |
+| Floor-only control | +2.134 | +0.923 | +1.211 | 0.077 | fail, as intended |
+
+All 13 runs reported ray tier 3 and `textures=297`. Resident texture bytes were
+310.6 MiB off, 95.0 MiB on and 28.1 MiB at floor.
+
+**What it does not show.** The pose was chosen by mask size; no mirror-like FO4
+surface has been found, so this covers rough reflections. The floor-only
+control degrades raster textures as well as ray hits, so it does not show that
+a loss confined to reflected texels would be caught.
 
 ### 12.8 Wanted level against what the sampler reads (#6629, 2026-12-07)
 

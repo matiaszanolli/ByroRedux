@@ -1,8 +1,8 @@
 # Texture Streaming — Product Requirements
 
 **Status**: ACTIVE (2026-12-07). Revision 24 gives each of A11's judged
-runs its own noise seed, approved by the owner; the statistic and the pass
-condition are unchanged. The history of every revision is in §12.
+runs its own noise seed, approved by the owner; revision 25 records that A11
+then passed. The history of every revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
 not be verified is marked **Phase 0: verify** instead of being stated as
@@ -273,7 +273,7 @@ next review re-checks it.
 | TXS-RES-006 | met | `average_rgb_from_floor_matches_full_chain` (`vulkan/dds.rs`) |
 | TXS-RES-007 | met | `last_drop_cancels_queued_promotion` |
 | TXS-RES-008 | met | `render.texture_streaming` (`core::settings::builtin`), off by default |
-| TXS-RES-009 | met | `explicit_bindless_lods_are_view_relative_under_streaming` (`vulkan/scene_buffer/shader_contract_tests.rs`); the on-screen check A11 is open |
+| TXS-RES-009 | met | `explicit_bindless_lods_are_view_relative_under_streaming` (`vulkan/scene_buffer/shader_contract_tests.rs`); the on-screen check A11 passed on 2026-12-07 |
 | TXS-WANT-001 | built | `byroredux/src/texture_streamer.rs`; A7 |
 | TXS-WANT-002 | built | `WantedCase::TlasOnly` (`texture_streamer.rs`, `texture_registry/residency.rs`); A11 |
 | TXS-WANT-003 | built | A7 |
@@ -633,7 +633,8 @@ variation* is the largest less the smallest in-mask difference among the
 same-setting pairs. A11 passes when the excess inside the mask less the
 excess outside it is no larger than the run variation. Judged runs that
 share a seed are correlated: run that way on 2026-12-07, a control with
-streaming off in both arms failed
+streaming off in both arms failed. With a seed per judged run A11 passed the
+same day
 ([design §12.7](../engine/texture-streaming.md#127-a11-under-the-prds-reflection-mask-measure-2026-12-07)).
 
 ---
@@ -908,3 +909,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 22 | 2026-12-05 | TXS-SRC-004's HEAD note narrowed: a DX10 record resolved is a first upload queued by the texture resolve path; the synchronous sun-sprite and loading-art uploads are not counted | — |
 | 23 | 2026-12-07 | A11 run under its measure for the first time (#6629): it fails, and a null control with streaming off in both arms fails it, so §7.2 records both and links design §12.7. The measure and the pass condition are unchanged | — |
 | 24 | 2026-12-07 | A11: every judged run takes its own `--rt-test-seed-offset`, the mask captures share one, and the design records the seeds with the pose. Owner approved the per-run seed on 2026-12-07 after revision 23's null control; the statistic and the pass condition are unchanged | owner: approved |
+| 25 | 2026-12-07 | A11 passed on FO4 under revision 24's runs (#6629): §7.2 and TXS-RES-009's row say so. No requirement changed | — |
