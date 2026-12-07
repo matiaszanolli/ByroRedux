@@ -22,6 +22,7 @@ pub(super) fn register_vitals_upkeep_systems(scheduler: &mut Scheduler) {
         Access::new()
             .reads_resource::<byroredux_scripting::BleedoutRules>()
             .writes::<byroredux_scripting::Bleedout>()
+            .reads::<byroredux_scripting::ActorProtection>()
             .reads::<byroredux_core::ecs::components::Dead>()
             .reads::<byroredux_core::ecs::components::ActorVitals>()
             .writes::<byroredux_core::ecs::components::ActorValues>(),

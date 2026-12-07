@@ -774,9 +774,9 @@ impl CharacterRulesProfile {
         over_encumbered: OverEncumberedRule::None,
         kill_experience: false,
         // Starfield's executable carries no `fEssentialDeathTime`; its
-        // recovery is data-driven (RACE `DAT2` bleedout Time Min/Max,
-        // Recover Chance — captured on `RaceRecord::bleedout`, #6259) by a
-        // rule no source states yet, so none is modelled.
+        // recovery is data-driven (RACE `DAT2` / NPC `ONA2` bleedout data).
+        // With no row here, bleedout takes the actor's authored time, an
+        // engine choice (#6259, `byroredux_scripting::bleedout`).
         essential_death_time_secs: None,
         combat_distance: None,
         barter: None,

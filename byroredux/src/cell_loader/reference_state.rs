@@ -2051,7 +2051,7 @@ mod tests {
         let mut world = world();
         world.register::<Bleedout>();
         world.insert_resource(BleedoutRules {
-            death_time_secs: 20.0,
+            death_time_secs: Some(20.0),
             health_regain: 0.3,
         });
         let down = |health: f32| {

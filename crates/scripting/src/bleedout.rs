@@ -16,27 +16,37 @@
 //! CK *Settings* table). [`install_bleedout_rules`] reads both settings from
 //! the load order, else the engine defaults.
 //!
-//! A game whose profile has no death time (Starfield, FO76) installs no
-//! rules, so a downed essential stays down until a script `Resurrect`s it.
-//! For Starfield that is a gap, not the game's behaviour (#6259): it authors
-//! per-race and per-NPC bleedout data (`RaceRecord::bleedout`,
-//! `NpcRecord::bleedout_override`: Time Min/Max, Recover Chance, Health
-//! Drain Rate) and `fEssentialHostileDeathTimeMult`, but how they combine is
-//! unsourced, so no recovery is invented. [`spare_from_death`] warns once.
+//! A game whose profile has no death time (Starfield, FO76) times the
+//! bleedout from the actor's own records instead. Starfield authors per-race
+//! and per-NPC bleedout data (`RaceRecord::bleedout`,
+//! `NpcRecord::bleedout_override`: Time Min/Max, Recover Chance, Health Drain
+//! Rate) and `fEssentialHostileDeathTimeMult`, and no source says how they
+//! combine. **Engine choice, not the game's rule (#6259, owner's call
+//! 2026-12-07):** the actor gets back up after the midpoint of Time Min/Max,
+//! and the other values are ignored. An actor whose records author no time
+//! (FO76, Starfield's zero-time races) stays down until a script
+//! `Resurrect`s it, and [`spare_from_death`] warns once.
 
 use byroredux_core::ecs::components::{ActorValues, ActorVitals, Dead};
 use byroredux_core::ecs::storage::EntityId;
 use byroredux_core::ecs::{Component, Resource, SparseSetStorage, World};
-use byroredux_core::character::CharacterRulesProfile;
-use byroredux_plugin::esm::records::{EsmIndex, NpcRecord, ALIAS_FLAG_ESSENTIAL, ALIAS_FLAG_PROTECTED};
+use byroredux_plugin::esm::records::actor::BleedoutData;
+use byroredux_plugin::esm::records::{
+    EsmIndex, NpcRecord, RaceRecord, ALIAS_FLAG_ESSENTIAL, ALIAS_FLAG_PROTECTED,
+};
 
 /// The base record's Essential / Protected flags, resolved through the
-/// template's "Use Base Data" and stamped at spawn. Rebuilt from the load
-/// order at every spawn, so not saved.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// template's "Use Base Data" and stamped at spawn, with the actor's own
+/// recovery time where its records author one. Rebuilt from the load order at
+/// every spawn, so not saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ActorProtection {
     pub essential: bool,
     pub protected: bool,
+    /// Seconds down on a game with no death-time setting (module doc,
+    /// #6259). Stamped whether or not a flag is set: a quest alias or a
+    /// script can make any actor essential.
+    pub recovery_secs: Option<f32>,
 }
 
 impl Component for ActorProtection {
@@ -45,15 +55,27 @@ impl Component for ActorProtection {
 
 impl ActorProtection {
     /// The base record's Essential / Protected flags, decoded per game at
-    /// the parse boundary (`parse_npc`, #5921). `None` when neither is set,
-    /// so unprotected actors carry no component.
-    pub fn from_record(npc: &NpcRecord) -> Option<Self> {
+    /// the parse boundary (`parse_npc`, #5921), and the recovery time from
+    /// its bleedout override, else from `race`. `None` when there is neither
+    /// flag nor time, so such actors carry no component.
+    pub fn from_record(npc: &NpcRecord, race: Option<&RaceRecord>) -> Option<Self> {
         let protection = Self {
             essential: npc.essential,
             protected: npc.protected,
+            recovery_secs: authored_recovery_secs(npc.bleedout_override)
+                .or_else(|| authored_recovery_secs(race.and_then(|race| race.bleedout))),
         };
-        (protection.essential || protection.protected).then_some(protection)
+        (protection.essential || protection.protected || protection.recovery_secs.is_some())
+            .then_some(protection)
     }
+}
+
+/// The midpoint of the authored Time Min / Max (module doc: an engine choice),
+/// or `None` when the records author no positive time.
+fn authored_recovery_secs(data: Option<BleedoutData>) -> Option<f32> {
+    let data = data?;
+    let midpoint = (data.time_min + data.time_max) * 0.5;
+    (midpoint.is_finite() && midpoint > 0.0).then_some(midpoint)
 }
 
 /// Script `ActorBase.SetEssential` / `SetProtected` overrides, by actor
@@ -107,6 +129,7 @@ fn base_protection(world: &World, entity: EntityId) -> ActorProtection {
     ActorProtection {
         essential: essential.unwrap_or(stamp.essential),
         protected: protected.unwrap_or(stamp.protected),
+        ..stamp
     }
 }
 
@@ -115,10 +138,10 @@ fn base_protection(world: &World, entity: EntityId) -> ActorProtection {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "save", derive(serde::Serialize, serde::Deserialize))]
 pub struct Bleedout {
-    /// `None` when the game has no [`BleedoutRules`] (Starfield, FO76): the
-    /// actor stays down — for Starfield an unsourced recovery rule, not an
-    /// absent one (#6259, module doc). #5858 — this was `f32::INFINITY`,
-    /// which a save writes as JSON `null` and the load then rejects.
+    /// `None` when neither the game nor the actor's records give a time: the
+    /// actor stays down (#6259, module doc). #5858 — this was
+    /// `f32::INFINITY`, which a save writes as JSON `null` and the load then
+    /// rejects.
     pub remaining_secs: Option<f32>,
 }
 
@@ -129,46 +152,49 @@ impl Component for Bleedout {
 /// `fEssentialDeathTime` and `fEssentialHealthPercentReGain`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BleedoutRules {
-    pub death_time_secs: f32,
+    /// `None` on a game with no death-time setting (Starfield, FO76), where
+    /// each actor's [`ActorProtection::recovery_secs`] applies.
+    pub death_time_secs: Option<f32>,
     pub health_regain: f32,
 }
 
 impl Resource for BleedoutRules {}
 
-/// The engine defaults, read from each executable's setting table
-/// (Fallout3.exe, SkyrimSE.exe, Fallout4.exe hold the value before a pointer
-/// to the name; Oblivion.exe loads it as a constant beside the name). They
-/// agree with the GECK (10 s) and the Skyrim CK *Settings* table (0.3).
-/// The per-game death time is the character profile's row (#5921); a
-/// profile without one (Starfield's executable carries no
-/// `fEssentialDeathTime`) has no rules, so its downed essentials do not
-/// recover — see the module doc for why that is a gap on Starfield (#6259).
-fn engine_defaults(profile: CharacterRulesProfile) -> Option<BleedoutRules> {
-    Some(BleedoutRules {
-        death_time_secs: profile.essential_death_time_secs()?,
-        health_regain: 0.3,
-    })
+/// The engine default for `fEssentialHealthPercentReGain`.
+const HEALTH_REGAIN_DEFAULT: f32 = 0.3;
+
+/// Install [`BleedoutRules`] for a load order: its authored settings
+/// (Skyrim.esm and Fallout4.esm author a 20 s death time), else the engine
+/// defaults, read from each executable's setting table (Fallout3.exe,
+/// SkyrimSE.exe, Fallout4.exe hold the value before a pointer to the name;
+/// Oblivion.exe loads it as a constant beside the name). They agree with the
+/// GECK (10 s) and the Skyrim CK *Settings* table (0.3). The per-game death
+/// time is the character profile's row (#5921); a profile without one
+/// (Starfield's executable carries no `fEssentialDeathTime`) gets none.
+pub fn install_bleedout_rules(world: &mut World, index: &EsmIndex) {
+    let death_time_secs = index
+        .character_rules
+        .essential_death_time_secs()
+        .map(|default| index.game_setting_float("fEssentialDeathTime").unwrap_or(default));
+    world.insert_resource(BleedoutRules {
+        death_time_secs,
+        health_regain: index
+            .game_setting_float("fEssentialHealthPercentReGain")
+            .unwrap_or(HEALTH_REGAIN_DEFAULT),
+    });
 }
 
-/// Install (or remove) [`BleedoutRules`] for a load order: its authored
-/// settings (Skyrim.esm and Fallout4.esm author a 20 s death time), else the
-/// engine defaults.
-pub fn install_bleedout_rules(world: &mut World, index: &EsmIndex) {
-    match engine_defaults(index.character_rules) {
-        Some(defaults) => {
-            world.insert_resource(BleedoutRules {
-                death_time_secs: index
-                    .game_setting_float("fEssentialDeathTime")
-                    .unwrap_or(defaults.death_time_secs),
-                health_regain: index
-                    .game_setting_float("fEssentialHealthPercentReGain")
-                    .unwrap_or(defaults.health_regain),
-            });
-        }
-        None => {
-            world.remove_resource::<BleedoutRules>();
-        }
-    }
+/// How long `actor` stays down: the game's death time, else the time its own
+/// records author (#6259).
+fn recovery_time(world: &World, actor: EntityId) -> Option<f32> {
+    let death_time = world
+        .try_resource::<BleedoutRules>()
+        .and_then(|rules| rules.death_time_secs);
+    death_time.or_else(|| {
+        world
+            .get::<ActorProtection>(actor)
+            .and_then(|protection| protection.recovery_secs)
+    })
 }
 
 /// Whether `entity` is essential: its base record (under any script
@@ -209,9 +235,7 @@ pub fn spare_from_death(world: &World, victim: EntityId, killer: Option<EntityId
     if is_bleeding_out(world, victim) {
         return true;
     }
-    let remaining_secs = world
-        .try_resource::<BleedoutRules>()
-        .map(|rules| rules.death_time_secs);
+    let remaining_secs = recovery_time(world, victim);
     let Some(mut bleedouts) = world.query_mut::<Bleedout>() else {
         return true;
     };
@@ -220,22 +244,20 @@ pub fn spare_from_death(world: &World, victim: EntityId, killer: Option<EntityId
         Some(secs) => log::info!("Actor {victim} enters bleedout for {secs} s"),
         None => {
             log::info!("Actor {victim} enters bleedout with no recovery time");
-            warn_unsourced_recovery_once();
+            warn_no_recovery_time_once();
         }
     }
     true
 }
 
-/// #6259 — say once per run that a recovery-less bleedout is this engine's
-/// gap, not the game's rule: the actor stays down until a script
-/// `Resurrect`s it.
-fn warn_unsourced_recovery_once() {
+/// #6259 — say once per run that an actor with no recovery time is this
+/// engine's gap, not the game's rule.
+fn warn_no_recovery_time_once() {
     static WARNED: std::sync::Once = std::sync::Once::new();
     WARNED.call_once(|| {
         log::warn!(
-            "bleedout: this game's recovery rule is not sourced (Starfield authors per-race \
-             DAT2 / per-NPC ONA2 bleedout times, how they combine is undocumented — #6259); \
-             downed essential actors stay down until a script Resurrects them"
+            "bleedout: neither this game nor this actor's records give a recovery time \
+             (#6259); it stays down until a script Resurrects it"
         );
     });
 }
@@ -246,8 +268,29 @@ pub fn bleedout_system(world: &World, dt: f32) {
     let Some(rules) = world.try_resource::<BleedoutRules>().map(|rules| *rules) else {
         return;
     };
+    // #6259 — a bleedout with no timer (a save made before its game had one)
+    // picks one up. Looked up with no `Bleedout` guard held.
+    let untimed: Vec<EntityId> = world
+        .query::<Bleedout>()
+        .map(|bleedouts| {
+            bleedouts
+                .iter()
+                .filter(|(_, state)| state.remaining_secs.is_none())
+                .map(|(entity, _)| entity)
+                .collect()
+        })
+        .unwrap_or_default();
+    let timers: Vec<(EntityId, f32)> = untimed
+        .into_iter()
+        .filter_map(|entity| recovery_time(world, entity).map(|secs| (entity, secs)))
+        .collect();
     let mut recovered = Vec::new();
     if let Some(mut bleedouts) = world.query_mut::<Bleedout>() {
+        for (entity, secs) in timers {
+            if let Some(state) = bleedouts.get_mut(entity) {
+                state.remaining_secs = Some(secs);
+            }
+        }
         for (entity, state) in bleedouts.iter_mut() {
             let Some(remaining_secs) = state.remaining_secs.as_mut() else {
                 continue;

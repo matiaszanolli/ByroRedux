@@ -1,4 +1,5 @@
 use super::*;
+use byroredux_core::character::CharacterRulesProfile;
 use byroredux_plugin::esm::reader::GameKind;
 use crate::papyrus_demo::PapyrusPlayerEntity;
 use crate::quest_stages::{QuestFormId, QuestStageState};
@@ -18,7 +19,7 @@ fn world() -> (World, EntityId, EntityId) {
     let player = world.spawn();
     world.insert_resource(PapyrusPlayerEntity(player));
     world.insert_resource(BleedoutRules {
-        death_time_secs: 20.0,
+        death_time_secs: Some(20.0),
         health_regain: 0.3,
     });
     let actor = world.spawn();
@@ -39,20 +40,22 @@ fn protection_follows_the_records_decoded_flags() {
         ..Default::default()
     };
     assert_eq!(
-        ActorProtection::from_record(&npc(true, false)),
+        ActorProtection::from_record(&npc(true, false), None),
         Some(ActorProtection {
             essential: true,
-            protected: false
+            protected: false,
+            ..Default::default()
         })
     );
     assert_eq!(
-        ActorProtection::from_record(&npc(false, true)),
+        ActorProtection::from_record(&npc(false, true), None),
         Some(ActorProtection {
             essential: false,
-            protected: true
+            protected: true,
+            ..Default::default()
         })
     );
-    assert_eq!(ActorProtection::from_record(&npc(false, false)), None);
+    assert_eq!(ActorProtection::from_record(&npc(false, false), None), None);
 }
 
 /// An essential actor bleeds out, whoever strikes, and stays down on further
@@ -66,6 +69,7 @@ fn an_essential_actor_bleeds_out_instead_of_dying() {
         ActorProtection {
             essential: true,
             protected: false,
+            ..Default::default()
         },
     );
     assert!(spare_from_death(&world, actor, Some(player)));
@@ -87,6 +91,7 @@ fn an_essential_actor_bleeds_out_instead_of_dying() {
         ActorProtection {
             essential: true,
             protected: false,
+            ..Default::default()
         },
     );
     assert!(!spare_from_death(&world, player, None), "the player always dies");
@@ -103,6 +108,7 @@ fn only_the_player_kills_a_protected_actor() {
         ActorProtection {
             essential: false,
             protected: true,
+            ..Default::default()
         },
     );
     assert!(spare_from_death(&world, actor, Some(other)));
@@ -151,6 +157,7 @@ fn the_actor_recovers_when_the_bleedout_runs_out() {
         ActorProtection {
             essential: true,
             protected: false,
+            ..Default::default()
         },
     );
     world
@@ -166,7 +173,7 @@ fn the_actor_recovers_when_the_bleedout_runs_out() {
     assert_eq!(world.get::<ActorValues>(actor).unwrap().current(HEALTH), 30.0);
 }
 
-/// Authored settings win over the engine defaults; Starfield has no rules.
+/// Authored settings win over the engine defaults; Starfield has no death time.
 #[test]
 fn rules_read_the_load_order_settings_else_the_engine_defaults() {
     let mut world = World::new();
@@ -179,7 +186,7 @@ fn rules_read_the_load_order_settings_else_the_engine_defaults() {
     assert_eq!(
         *world.resource::<BleedoutRules>(),
         BleedoutRules {
-            death_time_secs: 10.0,
+            death_time_secs: Some(10.0),
             health_regain: 0.3
         }
     );
@@ -194,11 +201,11 @@ fn rules_read_the_load_order_settings_else_the_engine_defaults() {
         },
     );
     install_bleedout_rules(&mut world, &index);
-    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, 20.0);
+    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, Some(20.0));
     index.game = GameKind::Starfield;
     index.character_rules = CharacterRulesProfile::STARFIELD;
     install_bleedout_rules(&mut world, &index);
-    assert!(world.try_resource::<BleedoutRules>().is_none());
+    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, None);
 }
 
 /// CK *SetEssential / SetProtected - ActorBase*: a script override of the
@@ -221,6 +228,7 @@ fn script_overrides_of_the_actor_base_win() {
         ActorProtection {
             essential: true,
             protected: false,
+            ..Default::default()
         },
     );
     world
@@ -238,9 +246,9 @@ fn script_overrides_of_the_actor_base_win() {
     assert!(!is_protected(&world, actor), "SetEssential clears protected");
 }
 
-/// #5858 — with no `BleedoutRules` (Starfield, FO76) a spared actor has no
-/// recovery time and stays down, rather than a non-finite `f32` a save
-/// cannot hold.
+/// #5858 — with no death time and no authored one (FO76) a spared actor has no
+/// recovery time and stays down, rather than a non-finite `f32` a save cannot
+/// hold.
 #[test]
 fn without_rules_a_spared_actor_has_no_recovery_time_and_stays_down() {
     let (mut world, player, actor) = world();
@@ -250,6 +258,7 @@ fn without_rules_a_spared_actor_has_no_recovery_time_and_stays_down() {
         ActorProtection {
             essential: true,
             protected: false,
+            ..Default::default()
         },
     );
     assert!(spare_from_death(&world, actor, Some(player)));
@@ -257,7 +266,7 @@ fn without_rules_a_spared_actor_has_no_recovery_time_and_stays_down() {
     bleedout_system(&world, 1_000.0);
     assert!(is_bleeding_out(&world, actor), "no rules: never gets back up");
     world.insert_resource(BleedoutRules {
-        death_time_secs: 20.0,
+        death_time_secs: None,
         health_regain: 0.3,
     });
     bleedout_system(&world, 1_000.0);
@@ -267,7 +276,7 @@ fn without_rules_a_spared_actor_has_no_recovery_time_and_stays_down() {
 /// #6760 -- the essential-death default is the profile's row, not a `GameKind`
 /// match: a Skyrim-game index with the FNV profile gets FNV's 10 s, an FNV-game
 /// index with the Skyrim profile gets Skyrim's 30 s, and a profile with no row
-/// installs nothing whatever the game.
+/// gets no death time whatever the game.
 #[test]
 fn bleedout_defaults_follow_the_profile_not_the_game() {
     let mut world = World::new();
@@ -277,13 +286,80 @@ fn bleedout_defaults_follow_the_profile_not_the_game() {
         ..Default::default()
     };
     install_bleedout_rules(&mut world, &index);
-    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, 10.0);
+    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, Some(10.0));
     index.game = GameKind::Fallout3NV;
     index.character_rules = CharacterRulesProfile::SKYRIM;
     install_bleedout_rules(&mut world, &index);
-    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, 30.0);
+    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, Some(30.0));
     index.game = GameKind::Skyrim;
     index.character_rules = CharacterRulesProfile::STARFIELD;
     install_bleedout_rules(&mut world, &index);
-    assert!(world.try_resource::<BleedoutRules>().is_none());
+    assert_eq!(world.resource::<BleedoutRules>().death_time_secs, None);
+}
+
+/// #6259 — the engine choice for a game with no death time: the midpoint of the
+/// authored Time Min / Max, the NPC's override ahead of its race, stamped even
+/// on an unflagged actor.
+#[test]
+fn an_authored_bleedout_time_is_the_midpoint_override_first() {
+    let times = |time_min, time_max| BleedoutData {
+        time_min,
+        time_max,
+        ..Default::default()
+    };
+    let race = RaceRecord {
+        bleedout: Some(times(8.0, 12.0)),
+        ..Default::default()
+    };
+    let npc = NpcRecord::default();
+    let secs = |npc: &NpcRecord, race: Option<&RaceRecord>| {
+        ActorProtection::from_record(npc, race).and_then(|protection| protection.recovery_secs)
+    };
+    assert_eq!(secs(&npc, Some(&race)), Some(10.0));
+    let overridden = NpcRecord {
+        bleedout_override: Some(times(4.0, 6.0)),
+        ..Default::default()
+    };
+    assert_eq!(secs(&overridden, Some(&race)), Some(5.0));
+    // An override that authors no time leaves the race's.
+    let no_time = NpcRecord {
+        bleedout_override: Some(times(0.0, 0.0)),
+        ..Default::default()
+    };
+    assert_eq!(secs(&no_time, Some(&race)), Some(10.0));
+    let zero_race = RaceRecord {
+        bleedout: Some(times(0.0, 0.0)),
+        ..Default::default()
+    };
+    assert_eq!(ActorProtection::from_record(&npc, Some(&zero_race)), None);
+}
+
+/// #6259 — on a game with no death time an essential actor with an authored
+/// time gets back up, including one saved down before it had a timer.
+#[test]
+fn an_authored_time_gets_the_actor_back_up_without_a_death_time() {
+    let (mut world, player, actor) = world();
+    world.insert_resource(BleedoutRules {
+        death_time_secs: None,
+        health_regain: 0.3,
+    });
+    world.insert(
+        actor,
+        ActorProtection {
+            essential: true,
+            recovery_secs: Some(10.0),
+            ..Default::default()
+        },
+    );
+    assert!(spare_from_death(&world, actor, Some(player)));
+    let remaining = |world: &World| world.get::<Bleedout>(actor).map(|state| state.remaining_secs);
+    assert_eq!(remaining(&world), Some(Some(10.0)));
+    bleedout_system(&world, 9.0);
+    assert!(is_bleeding_out(&world, actor));
+    bleedout_system(&world, 2.0);
+    assert!(!is_bleeding_out(&world, actor), "back up after the authored time");
+
+    world.insert(actor, Bleedout { remaining_secs: None });
+    bleedout_system(&world, 1.0);
+    assert_eq!(remaining(&world), Some(Some(9.0)), "a timer-less save picks one up");
 }

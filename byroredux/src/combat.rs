@@ -3021,7 +3021,7 @@ mod tests {
             essential,
             byroredux_scripting::ActorProtection {
                 essential: true,
-                protected: false,
+                ..Default::default()
             },
         );
         world
@@ -3070,7 +3070,7 @@ mod tests {
             target,
             byroredux_scripting::ActorProtection {
                 essential: true,
-                protected: false,
+                ..Default::default()
             },
         );
         combat_damage_system(&world, 0.0);
