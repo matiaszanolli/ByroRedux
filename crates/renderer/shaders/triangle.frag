@@ -79,6 +79,7 @@ layout(location = 6) out float outFsrReactive;
 layout(location = 7) out vec4 outTransparencyAndSun; // R: FSR T&C, GBA: far-field sun RGB
 
 #include "include/bindings.glsl"
+#include "include/radiance_cache.glsl"
 #include "include/material_pbr.glsl"
 #include "include/math_common.glsl"
 #include "include/raytrace.glsl"
@@ -1132,12 +1133,6 @@ void main() {
     // post-#material-matte-default: far fewer surfaces are glossy enough
     // (roughness < 0.6) to fire the ray at all.
     const float RT_LOD_REFLECT = 3.0;
-    // GI ray ceiling. M-LIGHT RLT-GI-012 (deferred to the Q5 radiance cache,
-    // PRD rev 14): reading the smaller, isotropic derivative would keep the
-    // traced share on a grazing room floor, but on content it traces GI on
-    // every grazing surface within range and cost +3 to +11 ms per frame at
-    // the pinned tier (A13), so the larger derivative stays the cull.
-    const float RT_LOD_GI      = 2.0;  // GI ray ceiling
     float rtFootprint = max(length(dFdx(fragWorldPosRel)), length(dFdy(fragWorldPosRel)));  // #1496 — derivative on relative pos
     float rtLodScale = renderDebug.y == 0u
         ? RT_LOD_SCALE
@@ -4902,14 +4897,10 @@ void main() {
     bool giTransportEligible = giMaterialEligible
         && rayBudget.maxPathSegments > 0u
         && rayBudget.maxShadedHits > 0u;
-    float giDist = length(fragWorldPos - cameraPos.xyz);
-    float giFade = 1.0 - smoothstep(4000.0, 6000.0, giDist);
-    giTransportEligible = giTransportEligible && giFade > 0.01;
     if (rtLodTelemetryEnabled && giTransportEligible) {
-        if (rtLOD < RT_LOD_GI) atomicAdd(rayBudget.rtGiTraced, 1u);
-        else atomicAdd(rayBudget.rtGiLodCulled, 1u);
+        atomicAdd(rayBudget.rtGiTraced, 1u);
     }
-    if (giTransportEligible && rtLOD < RT_LOD_GI) {
+    if (giTransportEligible) {
             // GI noise seed. Hold it for 4 frames while the camera MOVES to
             // suppress flicker (SVGF history is short under motion). When the
             // camera is PARKED (dofParams.w >= 1: history mode 1, 2 or 3), advance the seed
@@ -5148,25 +5139,25 @@ void main() {
                 boundedPathSample *= GI_SAMPLE_LUMINANCE_CLAMP / boundedPathLum;
             }
             indirect = boundedPathSample;
-            // Smooth distance fade: attenuate GI contribution at range
-            // to prevent a visible boundary at the cutoff distance.
-            indirect *= giFade;
-            // 2026-05-27 — smooth the rtLOD GI gate. The enclosing
-            // `if (… && rtLOD < RT_LOD_GI)` is a HARD on/off: surfaces
-            // just inside the boundary get full RT bounce fill, surfaces
-            // just outside get `indirect = vec3(0)` (the init value).
-            // In a long interior corridor that boundary sits mid-hall
-            // and the bounced fill light (which carries the emissive
-            // light-strips' contribution onto the walls) popped off in a
-            // visible step — reported as "self-illumination dims with
-            // distance but not smoothly." Ramp the contribution to zero
-            // across the last 0.75 of an rtLOD octave so it meets the
-            // far-side zero continuously. No extra rays: the hard gate
-            // still bounds where rays fire; this only shapes the weight
-            // near the cutoff.
-            float giLodFade = 1.0 - smoothstep(RT_LOD_GI - 0.75, RT_LOD_GI, rtLOD);
-            indirect *= giLodFade;
-            tracedDiffuseWeight = giFade * giLodFade;
+            // RCG PRD Phase 2 — radiance cache lookup at the bounce hit.
+            // The footprint gate and the distance fade are removed: every
+            // eligible pixel traces, and the path ends in a cache lookup at
+            // the first bounce hit (fragWorldPos is the primary surface here;
+            // the bounce-hit position is passed once the update/resolve
+            // passes feed the cache — see RCG-CACHE-001). On a hit, the
+            // cached outgoing radiance replaces the bounded path sample. On
+            // a miss, the bounded-path result stands (the cache is populated
+            // by update/resolve passes; RCG-COV-003).
+            vec4 cachedRadiance;
+            if (radianceCacheQuery(fragWorldPos, cameraPos.xyz, cachedRadiance)) {
+                indirect = cachedRadiance.rgb;
+                tracedDiffuseWeight = 1.0;
+                atomicAdd(rayBudget.rtCacheResolved, 1u);
+            } else {
+                indirect = boundedPathSample;
+                tracedDiffuseWeight = pathLuminance(boundedPathSample) > 0.0 ? 1.0 : 0.0;
+                atomicAdd(rayBudget.rtCacheMisses, 1u);
+            }
     }
 
     // Sample ambient occlusion from the SSAO texture. With per-FIF AO

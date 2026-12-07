@@ -1642,7 +1642,12 @@ mod tests {
             "rtReflectionTraced",
             "rtReflectionLodCulled",
             "rtGiTraced",
-            "rtGiLodCulled",
+            // rtGiLodCulled is no longer incremented in the shader: Phase 2 of
+            // the Radiance Cache PRD removes the LOD cull, so gi_lod_culled
+            // always reads 0 (RCG-DBG-002). The counter word remains in the
+            // GpuRayBudget struct for telemetry layout stability.
+            "rtCacheResolved",
+            "rtCacheMisses",
         ] {
             assert!(
                 bindings.contains(counter),

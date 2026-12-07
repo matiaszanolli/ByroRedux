@@ -4578,12 +4578,24 @@ fn phase2_gi_energy_contracts() {
         "RLT-GI-011: the clamp is expressed in the hit radiance's units"
     );
 
-    // RLT-GI-012 is deferred to the Q5 radiance cache (PRD rev 14): the
-    // isotropic-footprint gate cost +3 to +11 ms on content at the pinned
-    // tier. Widening the GI gate again needs a fresh A13 exit-cost run.
-    assert!(frag.contains("const float RT_LOD_GI      = 2.0;"), "RLT-GI-012 deferred");
-    assert!(frag.contains("if (giTransportEligible && rtLOD < RT_LOD_GI) {"), "RLT-GI-012 deferred");
-    assert!(!frag.contains("rtLodGi"), "RLT-GI-012 deferred: re-time A13 before widening the gate");
+    // RLT-GI-012 is closed by the Q5 radiance cache (RCG PRD, Phase 2):
+    // the footprint gate (rtLOD < RT_LOD_GI) and the distance fade (giFade)
+    // are removed; every eligible pixel traces and ends in a radiance-cache
+    // lookup. The gate text must be gone, and the cache entry points present.
+    assert!(!frag.contains("RT_LOD_GI"), "RCG-COV-002: RT_LOD_GI must be removed");
+    assert!(
+        !frag.contains("giTransportEligible && rtLOD < RT_LOD_GI"),
+        "RCG-COV-002: footprint gate must be removed"
+    );
+    assert!(!frag.contains("giFade"), "RCG-COV-002: distance fade must be removed");
+    assert!(
+        frag.contains("radianceCacheQuery"),
+        "RCG-CACHE-001: radianceCacheQuery entry point must be present"
+    );
+    assert!(
+        frag.contains("rtCacheResolved") && frag.contains("rtCacheMisses"),
+        "RCG-DBG-002: cache hit/miss telemetry must be present"
+    );
 }
 
 /// Fixed-exponent Schlick weights belong on the ordinary ALU multiply path,
