@@ -211,7 +211,9 @@ and A14 decides whether more is dropped. The two paths must agree within **5 %**
 - HAIR-SHD-010 says "the smallest card-to-head gap", and there is none: cards cross the skin. The rung uses 0.03
   units ("Card-to-head gap" below), and the wording needs a PRD change. The ray offset can be four times that at the
   far side of a cell; whether rays leaving skin need a smaller one is Phase 2's to decide.
-- The Skyrim cuirass shapes (PRD §6 row 12) and the A14 crowd scene.
+- Whether the three Skyrim cuirass shapes are excluded from the class ("Skyrim cuirass shapes" below): the
+  owner's call, since it changes HAIR-CLS-002.
+- The A14 crowd scene.
 
 ## Signal census (2026-12-05)
 
@@ -884,6 +886,19 @@ which reaches 2, so the clamp of HAIR-BSDF-003 stands.
 
 In packages 009, 018 and 019, four of the eight (`003` and `015`) also use the blend before doubling it, as
 `0.3 · blend + 0.2`, in a second term. What that term lights was not traced, and the bake does not reproduce it.
+
+## Skyrim cuirass shapes with Hair Tint (PRD §6 row 12, 2026-12-06)
+
+The three shapes are `falmerCuirasssfix` in the male first-person Falmer heavy cuirass (both weights) and the one
+shape of its dropped-item model, `cuirass_go.nif`. Both models were opened in the studio view and the shape painted:
+it is **solid chitin plate**, most of the first-person arm armour and the whole of the dropped item. The worn cuirass
+(male and female) and the female first-person mesh carry no hair signal, so this is an authoring slip in the game's
+data, not a use of the shader.
+
+Classed as the PRD has it, the plates would be shaded as fibre and split into core and fringe, on armour the player
+sees in first person. A translate-step rule, "Hair Tint is not hair when the base-colour texture is in an `armor\`
+folder", matches exactly these three shapes in vanilla Skyrim SE and no other classed shape (signal census). It
+changes HAIR-CLS-002, so it is the owner's call.
 
 ## Shadow-walk depth in hair (HAIR-SHD-004, 2026-12-06)
 
