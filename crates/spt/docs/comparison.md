@@ -18,8 +18,8 @@ the wrong height scores badly in them whatever its shape.
 | Oblivion | `treewhitepineforest` | whitepine | 4 of 4 | yes |
 | Fallout 3 | `wastelandshrub01` | wastelandshrub | 0 of 1 | no |
 | Fallout: New Vegas | `wastelandshrub01` | wastelandshrub | 0 of 1 | no |
-| Fallout 3 | `whiteoak01` | whiteoak | 2 of 5 | no |
-| Fallout: New Vegas | `whiteoak01` | whiteoak | 2 of 5 | no |
+| Fallout 3 | `whiteoak01` | whiteoak | 1 of 5 | no |
+| Fallout: New Vegas | `whiteoak01` | whiteoak | 1 of 5 | no |
 
 ## Per-tree checks
 
@@ -35,22 +35,22 @@ the highest drawn pixel.
 | Oblivion | TreeKvatchBurnt | 611559 | Generated | 1300 `BNAM` | 1295 | 1288 (1 %) | +0.0 % | 0.2 % | 0.93 | yes | none |
 | Oblivion | TreeKvatchBurnt | 641282 | Generated | 1300 `BNAM` | 1295 | 1296 (0 %) | +0.0 % | 0.1 % | 0.99 | yes | none |
 | Oblivion | TreeKvatchBurnt | 978690 | Generated | 1300 `BNAM` | 1295 | 1275 (2 %) | +0.0 % | 0.1 % | 0.89 | yes | none |
-| Oblivion | TreeWhitePineForest | 648537 | Generated | 1600 `BNAM` | 1594 | 1598 (0 %) | +0.0 % | 0.0 % | 0.95 | yes | none |
-| Oblivion | TreeWhitePineForest | 890956 | Generated | 1600 `BNAM` | 1594 | 1617 (1 %) | +0.0 % | 0.0 % | 0.96 | yes | none |
-| Oblivion | TreeWhitePineForest | 953971 | Generated | 1600 `BNAM` | 1594 | 1465 (8 %) | +0.0 % | 0.0 % | 0.99 | yes | none |
-| Oblivion | TreeWhitePineForest | 971981 | Generated | 1600 `BNAM` | 1594 | 1761 (11 %) | +0.0 % | 0.0 % | 0.94 | yes | none |
-| Fallout 3 | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 102 (6 %) | -24.7 % | 0.0 % | 0.90 | yes | ground |
-| Fallout: New Vegas | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 102 (6 %) | -24.7 % | 0.0 % | 0.90 | yes | ground |
-| Fallout 3 | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1241 (20 %) | +0.0 % | 0.1 % | 0.90 | yes | height |
-| Fallout 3 | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1058 (32 %) | +0.0 % | 0.2 % | 0.97 | yes | height |
-| Fallout 3 | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1442 (7 %) | +0.0 % | 0.3 % | 0.89 | yes | none |
-| Fallout 3 | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1332 (14 %) | +0.0 % | 0.3 % | 0.86 | yes | none |
-| Fallout 3 | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1049 (32 %) | +0.0 % | 0.6 % | 0.89 | yes | height |
-| Fallout: New Vegas | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1241 (20 %) | +0.0 % | 0.1 % | 0.90 | yes | height |
-| Fallout: New Vegas | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1058 (32 %) | +0.0 % | 0.2 % | 0.97 | yes | height |
-| Fallout: New Vegas | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1442 (7 %) | +0.0 % | 0.3 % | 0.89 | yes | none |
-| Fallout: New Vegas | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1332 (14 %) | +0.0 % | 0.3 % | 0.86 | yes | none |
-| Fallout: New Vegas | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1049 (32 %) | +0.0 % | 0.6 % | 0.89 | yes | height |
+| Oblivion | TreeWhitePineForest | 648537 | Generated | 1600 `BNAM` | 1594 | 1638 (3 %) | +0.0 % | 0.0 % | 0.94 | yes | none |
+| Oblivion | TreeWhitePineForest | 890956 | Generated | 1600 `BNAM` | 1594 | 1640 (3 %) | +0.0 % | 0.0 % | 0.95 | yes | none |
+| Oblivion | TreeWhitePineForest | 953971 | Generated | 1600 `BNAM` | 1594 | 1464 (8 %) | +0.0 % | 0.0 % | 0.94 | yes | none |
+| Oblivion | TreeWhitePineForest | 971981 | Generated | 1600 `BNAM` | 1594 | 1733 (9 %) | +0.0 % | 0.0 % | 0.96 | yes | none |
+| Fallout 3 | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 92 (15 %) | -25.4 % | 0.0 % | 0.96 | yes | ground |
+| Fallout: New Vegas | WastelandShrub01 | 171677 | Generated | 175 `OBND` | 108 | 92 (15 %) | -25.4 % | 0.0 % | 0.96 | yes | ground |
+| Fallout 3 | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1227 (21 %) | +0.0 % | 0.1 % | 0.95 | yes | height |
+| Fallout 3 | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1072 (31 %) | +0.0 % | 0.2 % | 0.96 | yes | height |
+| Fallout 3 | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1464 (6 %) | +0.0 % | 0.3 % | 0.97 | yes | none |
+| Fallout 3 | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1283 (17 %) | +0.0 % | 0.3 % | 0.92 | yes | height |
+| Fallout 3 | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1041 (33 %) | +0.0 % | 0.6 % | 0.91 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 301409 | Generated | 1567 `OBND` | 1552 | 1227 (21 %) | +0.0 % | 0.1 % | 0.95 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 363767 | Generated | 1567 `OBND` | 1552 | 1072 (31 %) | +0.0 % | 0.2 % | 0.96 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 554776 | Generated | 1567 `OBND` | 1552 | 1464 (6 %) | +0.0 % | 0.3 % | 0.97 | yes | none |
+| Fallout: New Vegas | WhiteOak01 | 603335 | Generated | 1567 `OBND` | 1552 | 1283 (17 %) | +0.0 % | 0.3 % | 0.92 | yes | height |
+| Fallout: New Vegas | WhiteOak01 | 844198 | Generated | 1567 `OBND` | 1552 | 1041 (33 %) | +0.0 % | 0.6 % | 0.91 | yes | height |
 
 ## Outline measures
 
@@ -64,22 +64,22 @@ what falls outside the canvas is not counted.
 | Oblivion | TreeKvatchBurnt | 611559 | 0.51 | 0.63 | 0.30 | 0.50 |
 | Oblivion | TreeKvatchBurnt | 641282 | 0.49 | 0.65 | 0.00 | 0.50 |
 | Oblivion | TreeKvatchBurnt | 978690 | 0.52 | 0.69 | 0.25 | 0.48 |
-| Oblivion | TreeWhitePineForest | 648537 | 0.36 | 0.31 | 0.05 | 0.54 |
-| Oblivion | TreeWhitePineForest | 890956 | 0.34 | 0.28 | 0.06 | 0.54 |
-| Oblivion | TreeWhitePineForest | 953971 | 0.43 | 0.29 | 0.02 | 0.51 |
-| Oblivion | TreeWhitePineForest | 971981 | 0.32 | 0.26 | 0.07 | 0.59 |
-| Fallout 3 | WastelandShrub01 | 171677 | 0.19 | 0.11 | 0.03 | 0.85 |
-| Fallout: New Vegas | WastelandShrub01 | 171677 | 0.19 | 0.11 | 0.03 | 0.85 |
-| Fallout 3 | WhiteOak01 | 301409 | 0.63 | 0.29 | 0.18 | 0.59 |
-| Fallout 3 | WhiteOak01 | 363767 | 0.74 | 0.36 | 0.19 | 0.55 |
-| Fallout 3 | WhiteOak01 | 554776 | 0.36 | 0.23 | 0.02 | 0.66 |
-| Fallout 3 | WhiteOak01 | 603335 | 0.56 | 0.37 | 0.17 | 0.59 |
-| Fallout 3 | WhiteOak01 | 844198 | 0.71 | 0.35 | 0.15 | 0.50 |
-| Fallout: New Vegas | WhiteOak01 | 301409 | 0.63 | 0.29 | 0.18 | 0.59 |
-| Fallout: New Vegas | WhiteOak01 | 363767 | 0.74 | 0.36 | 0.19 | 0.55 |
-| Fallout: New Vegas | WhiteOak01 | 554776 | 0.36 | 0.23 | 0.02 | 0.66 |
-| Fallout: New Vegas | WhiteOak01 | 603335 | 0.56 | 0.37 | 0.17 | 0.59 |
-| Fallout: New Vegas | WhiteOak01 | 844198 | 0.71 | 0.35 | 0.15 | 0.50 |
+| Oblivion | TreeWhitePineForest | 648537 | 0.30 | 0.29 | 0.05 | 0.61 |
+| Oblivion | TreeWhitePineForest | 890956 | 0.29 | 0.24 | 0.06 | 0.57 |
+| Oblivion | TreeWhitePineForest | 953971 | 0.33 | 0.29 | 0.03 | 0.55 |
+| Oblivion | TreeWhitePineForest | 971981 | 0.26 | 0.21 | 0.06 | 0.63 |
+| Fallout 3 | WastelandShrub01 | 171677 | 0.20 | 0.11 | 0.03 | 0.82 |
+| Fallout: New Vegas | WastelandShrub01 | 171677 | 0.20 | 0.11 | 0.03 | 0.82 |
+| Fallout 3 | WhiteOak01 | 301409 | 0.65 | 0.32 | 0.17 | 0.62 |
+| Fallout 3 | WhiteOak01 | 363767 | 0.76 | 0.33 | 0.22 | 0.57 |
+| Fallout 3 | WhiteOak01 | 554776 | 0.45 | 0.26 | 0.13 | 0.68 |
+| Fallout 3 | WhiteOak01 | 603335 | 0.60 | 0.38 | 0.18 | 0.63 |
+| Fallout 3 | WhiteOak01 | 844198 | 0.80 | 0.35 | 0.20 | 0.51 |
+| Fallout: New Vegas | WhiteOak01 | 301409 | 0.65 | 0.32 | 0.17 | 0.62 |
+| Fallout: New Vegas | WhiteOak01 | 363767 | 0.76 | 0.33 | 0.22 | 0.57 |
+| Fallout: New Vegas | WhiteOak01 | 554776 | 0.45 | 0.26 | 0.13 | 0.68 |
+| Fallout: New Vegas | WhiteOak01 | 603335 | 0.60 | 0.38 | 0.18 | 0.63 |
+| Fallout: New Vegas | WhiteOak01 | 844198 | 0.80 | 0.35 | 0.20 | 0.51 |
 
 ## Recognition ranks
 
@@ -92,7 +92,7 @@ report: it is too few models for self-recognition.
 | Model | Games | `TREE` | Distance | Own rank | Best of group | Group (references) | Chance: median rank | Chance: top five | Chance: best of group |
 |---|---|---|---|---|---|---|---|---|---|
 | `treekvatchburnt` | Oblivion | TreeKvatchBurnt | 0.317 | 4 of 144 | 4 | kvatch (1) | 72 | 3.5 % | 72 |
-| `treewhitepineforest` | Oblivion | TreeWhitePineForest | 0.301 | 27 of 144 | 3 | whitepine (8) | 72 | 3.5 % | 16 |
-| `wastelandshrub01` | Fallout 3, Fallout: New Vegas | WastelandShrub01 | 0.065 | 3 of 144 | 3 | wastelandshrub (1) | 72 | 3.5 % | 72 |
-| `whiteoak01` | Fallout 3 | WhiteOak01 | 0.308 | 67 of 144 | 66 | whiteoak (2) | 72 | 3.5 % | 48 |
-| `whiteoak01` | Fallout: New Vegas | WhiteOak01 | 0.308 | 67 of 144 | 66 | whiteoak (2) | 72 | 3.5 % | 48 |
+| `treewhitepineforest` | Oblivion | TreeWhitePineForest | 0.263 | 25 of 144 | 3 | whitepine (8) | 72 | 3.5 % | 16 |
+| `wastelandshrub01` | Fallout 3, Fallout: New Vegas | WastelandShrub01 | 0.073 | 1 of 144 | 1 | wastelandshrub (1) | 72 | 3.5 % | 72 |
+| `whiteoak01` | Fallout 3 | WhiteOak01 | 0.306 | 61 of 144 | 60 | whiteoak (2) | 72 | 3.5 % | 48 |
+| `whiteoak01` | Fallout: New Vegas | WhiteOak01 | 0.306 | 61 of 144 | 60 | whiteoak (2) | 72 | 3.5 % | 48 |

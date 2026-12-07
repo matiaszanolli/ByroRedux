@@ -474,8 +474,9 @@ level**, shared among parents by their length; the leaf slot's values then run
    jitter (**choice**); a start angle from the parent's tangent; then the same
    sweep. A child's base radius is clamped to the parent's radius there
    (**choice**).
-3. **Leaf cards.** Sites on the last branch level within the leaf generation
-   range, offset by the placement distance. Each card picks one leaf map
+3. **Leaf cards.** Sites on every branch above the trunk that has none of its
+   own (**choice**, made by eye, §8.7), within the leaf generation range,
+   offset by the placement distance. Each card picks one leaf map
    uniformly (**choice**), takes that map's quad, proportion and pivot, faces
    away from its branch with a random tilt between `CNAM`'s minimum and maximum
    leaf angles, and **keeps that orientation** (TREE-GEN-013). One card per
@@ -516,8 +517,9 @@ Fallback naming the tag (TREE-DEC-010).
 Steps 1 to 5 exist, with the library boundary of §4.1, the texture rules of
 §4.2 and the outcomes. Fronds, the detail level and §4.5 do not; the engine route
 of §4.3 and §4.4 exists behind the preview setting (**as built**, below). These are the points
-§8.2–§8.4 left open; each is a **reading** or a **choice**. Only the gravity
-angle and the world scale were fitted to reference billboards (§8.7):
+§8.2–§8.4 left open; each is a **reading** or a **choice**. Of these, the
+gravity angle and the world scale were fitted to reference billboards, and
+which branches carry leaves was chosen by eye against three of them (§8.7):
 
 | Point | As built |
 |---|---|
@@ -533,7 +535,7 @@ angle and the world scale were fitted to reference billboards (§8.7):
 | Bark coordinates | absolute tiling is repeats over the branch, otherwise repeats per unit of size; twist (15003) shifts U along the branch; 15002 shifts V at random |
 | Flare | 16003 lobes spaced evenly (less balance lets them drift), each fading with angle and height by its two exponents; 16013 picks their random draws; more than 32 is rejected |
 | Budgets | checked before allocation against PRD §8.1; over any one, the variant is a Fallback naming it, with nothing clamped to fit |
-| Leaf count and sites | the leaf level's 6012 as a total, shared among the last branch level's branches like children; one card per site, turned by the golden angle round its branch |
+| Leaf count and sites | the leaf level's 6012 as a total, shared like children among the branches above the trunk that have none of their own (by eye, §8.7; with no level above the trunk, on the trunk); one card per site, turned by the golden angle round its branch |
 | Leaf distance | the leaf block's 6004 curve, a fraction of size, outward from the branch |
 | Card size | 4005 as fractions of size. On the white pine and the dead tree, 4006 equals 4005 × size for every leaf map (**corpus**, those two files); on the white oak and the shrub some maps differ. 4006 is not read |
 | Card region | quad *i* of 10002 with V counted up from the bottom of the image, so the engine's V is 1 − V (**reading**: only so do the white pine's half-width quads fall on its half-width sprays) |
@@ -577,12 +579,16 @@ run. The step from one adoption to the next did not: after the first round was
 seen, it was set to adopt only the clearest rival that passes and to try all of
 them again.
 
-**Outcome (2026-11-29).** One reading or constant moved: the gravity angle, from
-90° to 45° (twice the disturbance passed in round 1 too, and no longer did once
-gravity had moved). The world scale, 10, is the final round's fitted 10.05 to
-the nearest whole number. The gravity step is small, 0.009 on a distance of
-0.28, and with a dozen rivals a round at this margin, one pass by chance would
-not be surprising.
+**Outcome (2026-11-29, re-run 2026-12-07 from the leaf rule below).** The search
+moved one constant: the gravity angle, from 90° to 45°. The world scale, 10, is
+the final round's fitted 10.06 to the nearest whole number. The gravity step is
+small, 0.014 on a distance of 0.29, and with 16 rivals a round at this margin,
+one pass by chance would not be surprising.
+
+**Chosen by eye, not by the search (2026-12-07).** Every branch above the trunk
+with none of its own carries leaves, in place of the last branch level only;
+the owner chose it from the white pine, white oak and shrub sheets. The search
+starts from it, measures the other two rules and never adopts them.
 
 | Reading (§8.2) | Rivals | Result on the tuning set |
 |---|---|---|
@@ -591,8 +597,9 @@ not be surprising.
 | Curve points | straight lines | worse, narrowly |
 | Where a child's curves are read | along the whole parent | worse |
 | 6012 counts | per parent; per parent length | not decided: they grow only 4 and 39 of the 84 models |
-| Positive gravity | turns down | not decided |
-| Leaf block 6004 | not applied | worse in the last round, narrowly |
+| Positive gravity | turns down | closer, but fewer models are within the height limit |
+| Leaf block 6004 | not applied | worse, narrowly |
+| Branches carrying leaves (§8.4 step 3, added 2026-12-07) | the last branch level; every branch above the trunk | the last level passes in round 1 (closer by 0.011 ± 0.008) and is held by the owner's choice; not decided in round 2. Every branch above the trunk: not decided |
 | Length unit | lengths of their own | the same shapes at other sizes, so judged by height alone: one constant brings 15 of 63 within the limit, against 48 |
 
 **World height.** No outside source read says how the original sizes a tree
@@ -611,12 +618,15 @@ and has not been run. No rival was tried for what the leaf block's generation
 range (6010, 6011) means, or for the profile curves' position.
 
 **Seen on the four Phase 2 sheets, not fitted for.** The white pine has 175
-side branches and 50 twigs by its counts, and only twigs carry leaves, so under
-the total reading 125 branches are bare. Which branches get a twig also leans
-to one side: the mean direction of the clothed branches has a length of 0.23
-to 0.30 over its four variants, where 50 random directions would typically
-give about 0.12 and an even spread 0 (a temporary probe, not checked in). Both
-the count reading and the sharing choice are behind it.
+side branches and 50 twigs by its counts. With leaves on the last level only, as
+first built, just the twigs carried them, so under the total reading 125 side
+branches were bare. Which branches get a twig also leans to one side: the mean
+direction of the branches clothed that way had a length of 0.23 to 0.30 over its
+four variants, where 50 random directions would typically give about 0.12 and an
+even spread 0 (a temporary probe, not checked in). Both the count reading and
+the sharing choice are behind it. The leaf rule chosen by eye (above) clothes
+the branches without twigs; the measure does not prefer it. No rival for how
+twigs are shared among their parents has been tried.
 
 ## 9. What each parameter must change (TREE-GEN-002)
 

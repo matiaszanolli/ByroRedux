@@ -472,10 +472,11 @@ fn readings(sources: &[Source], references: &References, split: &BTreeMap<&str, 
          models, and it brings no fewer within the\nheight limit. **Added after the first \
          round was seen:** of the rivals that pass, only the\nclearest is adopted, and all \
          are tried again from there until none passes. **Added after the Phase 2 sheets were\n\
-         seen:** the rivals for which branches carry leaves.\n",
+         seen:** the rivals for which branches carry leaves. **Chosen by eye, not by this \
+         rule**\n(the owner, 2026-12-07, pine, oak and shrub sheets): leaves on every childless branch.\n",
         subjects.len()
     );
-    let search = fit::Search::new(&subjects, Choices::FIRST_BUILT);
+    let search = fit::Search::new(&subjects, Choices::SEARCH_START);
     print!("{}", search.render(&subjects));
     match search.end() {
         Some(end) if end == Choices::default() => println!(

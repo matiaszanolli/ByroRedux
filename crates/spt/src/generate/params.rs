@@ -319,7 +319,7 @@ pub struct LeafMap {
 /// The leaf settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Foliage {
-    /// Where cards sit along the last branch level, and how many.
+    /// Where cards sit along a branch that carries them, and how many.
     pub placement: Children,
     /// How far a card sits off its branch.
     pub distance: Curve,

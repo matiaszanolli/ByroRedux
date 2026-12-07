@@ -206,11 +206,22 @@ impl Choices {
         disturbance_degrees: 1.0,
         azimuth_jitter_degrees: 20.0,
     };
+
+    /// [`Choices::FIRST_BUILT`] with what the owner chose by eye in place of
+    /// the first value: where the search of `recon/fit.rs` starts.
+    pub const SEARCH_START: Self = Self {
+        // Chosen 2026-12-07 from the white pine, white oak and shrub sheets,
+        // all tuning-set: with leaves on the last level only, the pine's
+        // crown was bare down one side. The search's measure does not prefer
+        // this rule.
+        carriers: Carriers::Childless,
+        ..Self::FIRST_BUILT
+    };
 }
 
-/// The two defaults that moved from [`Choices::FIRST_BUILT`], chosen on the
-/// tuning set by the search of `recon/fit.rs`; its report, with every rival
-/// tried, is `docs/readings.md`.
+/// The defaults that moved from [`Choices::FIRST_BUILT`], all chosen on the
+/// tuning set: one by eye ([`Choices::SEARCH_START`]) and two by the search of
+/// `recon/fit.rs`; its report, with every rival tried, is `docs/readings.md`.
 impl Default for Choices {
     fn default() -> Self {
         Self {
@@ -218,7 +229,7 @@ impl Default for Choices {
             world_scale: 10.0,
             // Half the first value, adopted in round 1.
             gravity_degrees: 45.0,
-            ..Self::FIRST_BUILT
+            ..Self::SEARCH_START
         }
     }
 }

@@ -27,8 +27,10 @@
 //! searched: it is the last round's fitted scale to the nearest whole number.
 //!
 //! The rivals for which branches carry leaves were added **after the Phase 2
-//! sheets were seen** with bare branches on them. The rule above judges them
-//! unchanged.
+//! sheets were seen** with bare branches on them. The rule did not prefer
+//! either, and the owner then chose one of them by eye (2026-12-07,
+//! [`Choices::SEARCH_START`]). Its rivals are still measured and are never
+//! adopted.
 
 use super::compare::{
     Frame, MAX_HEIGHT_ERROR, Reference, SCORING_SEEDS, Textures, generated_spread, shape,
@@ -59,6 +61,9 @@ pub struct Rival {
     pub question: &'static str,
     pub reading: String,
     pub choices: Choices,
+    /// The reading in use was chosen by the owner: this one is measured and
+    /// never adopted.
+    pub held: bool,
 }
 
 /// Every single change to `base` that is tried.
@@ -70,6 +75,7 @@ pub fn rivals(base: Choices) -> Vec<Rival> {
                 question,
                 reading,
                 choices,
+                held: choices.carriers != base.carriers,
             });
         }
     };
@@ -394,12 +400,18 @@ pub enum Verdict {
     Adopt,
     /// Closer by the margin, and it loses models or heights.
     Guarded,
+    /// Passes, and the owner chose the reading in use.
+    Held,
     /// Farther by the margin.
     Worse,
     NotDecided,
 }
 
-pub fn verdict(difference: Option<Difference>, keeps_models_and_heights: bool) -> Verdict {
+pub fn verdict(
+    difference: Option<Difference>,
+    keeps_models_and_heights: bool,
+    held: bool,
+) -> Verdict {
     let Some(Difference {
         mean,
         error: Some(error),
@@ -409,10 +421,12 @@ pub fn verdict(difference: Option<Difference>, keeps_models_and_heights: bool) -
         return Verdict::NotDecided;
     };
     if mean < -2.0 * error {
-        if keeps_models_and_heights {
-            Verdict::Adopt
-        } else {
+        if !keeps_models_and_heights {
             Verdict::Guarded
+        } else if held {
+            Verdict::Held
+        } else {
+            Verdict::Adopt
         }
     } else if mean > 2.0 * error {
         Verdict::Worse
@@ -499,7 +513,7 @@ fn round(subjects: &[Subject<'_>], choices: Choices, number: usize) -> Round {
             let keeps = run.grown() >= base.grown()
                 && run.within_height(subjects) >= base.within_height(subjects);
             Tried {
-                verdict: verdict(difference, keeps),
+                verdict: verdict(difference, keeps, rival.held),
                 rival,
                 run,
                 difference,
@@ -563,7 +577,8 @@ impl Search {
         let _ = writeln!(
             o,
             "\n## The search (#7460)\n\nRound 1 starts from the values the generator was \
-             first built with. Each row changes one\nthing from the choices in use in its \
+             first built with, except which branches\ncarry leaves, which the owner chose \
+             by eye. Each row changes one thing from the choices in use in its \
              round. *Grown*: models whose every scoring seed has\ngeometry, of {}. *Scale*: \
              the row's own fitted world scale. *Height*: models within the\nheight limit at \
              it. *Ground*, *Cover*: scoring seeds within those limits. *Distance*: spread\n\
@@ -616,6 +631,7 @@ impl Search {
                     Verdict::Adopt if round.adopted == Some(i) => "**adopted**",
                     Verdict::Adopt => "passes; not the clearest",
                     Verdict::Guarded => "closer, but loses models or heights",
+                    Verdict::Held => "passes; held by the owner's choice",
                     Verdict::Worse => "worse",
                     Verdict::NotDecided => "not decided",
                 };

@@ -32,6 +32,12 @@ fn every_rival_changes_exactly_one_thing_and_the_reading_in_use_is_not_one() {
     };
     let all = rivals(base);
     assert!(all.iter().all(|r| changed(r.choices) == 1));
+    // Only what the owner chose by eye is held against the rule.
+    assert!(
+        all.iter()
+            .all(|r| r.held == (r.question == "Branches carrying leaves"))
+    );
+    assert_eq!(all.iter().filter(|r| r.held).count(), 2);
     for (i, rival) in all.iter().enumerate() {
         assert!(all[..i].iter().all(|other| other.choices != rival.choices));
     }
@@ -89,12 +95,16 @@ fn a_rival_is_adopted_only_past_the_margin_and_without_losing_models() {
             error,
         })
     };
-    assert_eq!(verdict(of(-0.021, Some(0.01)), true), Verdict::Adopt);
-    assert_eq!(verdict(of(-0.021, Some(0.01)), false), Verdict::Guarded);
-    assert_eq!(verdict(of(-0.019, Some(0.01)), true), Verdict::NotDecided);
-    assert_eq!(verdict(of(0.021, Some(0.01)), true), Verdict::Worse);
-    assert_eq!(verdict(of(-0.5, None), true), Verdict::NotDecided);
-    assert_eq!(verdict(None, true), Verdict::NotDecided);
+    let of_free = |difference, keeps| verdict(difference, keeps, false);
+    assert_eq!(of_free(of(-0.021, Some(0.01)), true), Verdict::Adopt);
+    assert_eq!(of_free(of(-0.021, Some(0.01)), false), Verdict::Guarded);
+    assert_eq!(of_free(of(-0.019, Some(0.01)), true), Verdict::NotDecided);
+    assert_eq!(of_free(of(0.021, Some(0.01)), true), Verdict::Worse);
+    assert_eq!(of_free(of(-0.5, None), true), Verdict::NotDecided);
+    assert_eq!(of_free(None, true), Verdict::NotDecided);
+    // A held rival that passes is not adopted; its other verdicts stand.
+    assert_eq!(verdict(of(-0.021, Some(0.01)), true, true), Verdict::Held);
+    assert_eq!(verdict(of(0.021, Some(0.01)), true, true), Verdict::Worse);
 }
 
 #[test]
