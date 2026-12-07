@@ -491,7 +491,7 @@ mod tests {
         }
         draw.supplemental_texture_indices[slot::TINT] |= TINT_ALPHA_WEIGHT_BIT;
         let visited: Vec<TextureHandle> = material_map_handles(&draw).collect();
-        for role in [slot::OPACITY, slot::ROUGHNESS, slot::METALNESS] {
+        for role in [slot::OPACITY, slot::ROUGHNESS, slot::METALNESS, slot::OCCLUSION] {
             assert!(visited.contains(&(100 + role as u32)), "material-map lane {role} is wanted");
         }
         for lane in 0..slot::COUNT {

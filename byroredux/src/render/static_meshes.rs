@@ -729,6 +729,7 @@ fn supplemental_texture_indices(texture_indices: &MaterialTextureSet<u32>) -> [u
     lanes[slot::OPACITY] = texture_indices.opacity;
     lanes[slot::ROUGHNESS] = texture_indices.roughness;
     lanes[slot::METALNESS] = texture_indices.metalness;
+    lanes[slot::OCCLUSION] = texture_indices.occlusion;
     lanes
 }
 
@@ -1578,6 +1579,7 @@ mod tests {
             opacity: 117,
             roughness: 118,
             metalness: 119,
+            occlusion: 120,
             // The roles with dedicated `GpuMaterial` fields: a supplemental
             // lane fed from one of them is a wrong-role write.
             base_color: 201,
@@ -1591,7 +1593,7 @@ mod tests {
             environment_mask: 209,
             greyscale_lut: 210,
         };
-        let expected: [(usize, u32); 19] = [
+        let expected: [(usize, u32); 20] = [
             (slot::TINT, 101),
             (slot::INNER_LAYER, 102),
             (slot::SPECULAR, 103),
@@ -1611,6 +1613,7 @@ mod tests {
             (slot::OPACITY, 117),
             (slot::ROUGHNESS, 118),
             (slot::METALNESS, 119),
+            (slot::OCCLUSION, 120),
         ];
         assert_eq!(
             expected.len(),

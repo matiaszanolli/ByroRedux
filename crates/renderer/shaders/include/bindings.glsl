@@ -49,7 +49,7 @@ layout(std430, set = 1, binding = 3) readonly buffer BoneBuffer {
 
 // ── R1 Phase 4: deduplicated material table ─────────────────────────
 //
-// Mirrors the Rust `GpuMaterial` (444 B std430) defined
+// Mirrors the Rust `GpuMaterial` (448 B std430) defined
 // in `crates/renderer/src/vulkan/material.rs`. Indexed by
 // `GpuInstance.materialId`. Phase 4 migrates one field (`roughness`)
 // off the per-instance copy onto this path; Phases 5–6 do the rest
@@ -57,13 +57,13 @@ layout(std430, set = 1, binding = 3) readonly buffer BoneBuffer {
 //
 // **Shader Struct Sync**: any field added here must be added in
 // lockstep to the Rust `GpuMaterial` struct + the matching
-// `intern`/encoding sites; the size of this struct (444 B) is pinned by
-// `gpu_material_size_is_444_bytes` on the Rust side.
+// `intern`/encoding sites; the size of this struct (448 B) is pinned by
+// `gpu_material_size_is_448_bytes` on the Rust side.
 //
 // (#3909 shrank it 432 -> 428 by removing the unsampled `textureIndex` lane;
 // #4422 then appended `detailNeutral`, 428 -> 432; #7421 appended
 // `opacityMapIndex`, 432 -> 436; #7422 appended `roughnessMapIndex` and
-// `metalnessMapIndex`, 436 -> 444.)
+// `metalnessMapIndex`, 436 -> 444; #7423 appended `occlusionMapIndex`, 444 -> 448.)
 struct GpuMaterial {
     // PBR scalars (vec4 #1)
     float roughness;
@@ -218,6 +218,9 @@ struct GpuMaterial {
     // include/material_pbr.glsl.
     uint roughnessMapIndex;
     uint metalnessMapIndex;
+    // #7423 — material occlusion texture, red channel; 0 = none (offset 444).
+    // Read only through include/material_occlusion.glsl.
+    uint occlusionMapIndex;
 };
 
 layout(std430, set = 1, binding = 13) readonly buffer MaterialBuffer {

@@ -794,6 +794,9 @@ fn parse_txst_group_inner(
                     b"TX09" if game == GameKind::Starfield => {
                         set.roughness = extract(&sub.data)
                     }
+                    b"TX17" if game == GameKind::Starfield => {
+                        set.occlusion = extract(&sub.data)
+                    }
                     b"TX19" if game == GameKind::Starfield => {
                         set.opacity = extract(&sub.data)
                     }
@@ -837,11 +840,7 @@ fn parse_txst_group_inner(
                             color: [d[32], d[33], d[34], d[35]],
                         });
                     }
-                    // #4438 — a slot this decode does not model, such as
-                    // Starfield's TX17 `_ao`, which has no canonical sink
-                    // yet (census: 39 PBR sub-records across 23 vanilla
-                    // Starfield.esm TXSTs, before TX08, TX09 and TX19 were
-                    // read). Capture nothing but make the drop visible: warn
+                    // #4438 — a slot this decode does not model. Capture nothing but make the drop visible: warn
                     // once per FourCC rather than once per record.
                     sub_type
                         if sub_type.starts_with(b"TX")
@@ -849,9 +848,7 @@ fn parse_txst_group_inner(
                             && warn_unmodelled_txst_slot(sub_type) =>
                     {
                         log::warn!(
-                            "TXST sub-record {} has no modelled slot; texture path \
-                             dropped (Starfield's TX17 AO lands here until it gets a \
-                             canonical sink)",
+                            "TXST sub-record {} has no modelled slot; texture path dropped",
                             String::from_utf8_lossy(sub_type),
                         );
                     }

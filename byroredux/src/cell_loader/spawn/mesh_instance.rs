@@ -497,8 +497,13 @@ pub(super) fn resolve_mesh_paths_with_pre_merge(
                 material.textures.metalness,
                 sources.metalness,
             );
-            // SMM-SRC-009 — a Starfield TXST override's TX19, and TX09 and
-            // TX08 above. Named roles, so no wire-slot pick.
+            (textures.occlusion, sources.occlusion) = resolve_effective(
+                ov.and_then(|o| o.occlusion),
+                material.textures.occlusion,
+                sources.occlusion,
+            );
+            // SMM-SRC-009 — a Starfield TXST override's TX19, and TX09, TX08
+            // and TX17 above. Named roles, so no wire-slot pick.
             (textures.opacity, sources.opacity) = resolve_effective(
                 ov.and_then(|o| o.opacity),
                 material.textures.opacity,

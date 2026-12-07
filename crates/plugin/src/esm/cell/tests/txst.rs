@@ -253,10 +253,11 @@ fn parse_txst_reads_the_material_map_slots_for_starfield_only() {
             [
                 Some("textures/smm/leaf_metal.dds"),
                 Some("textures/smm/leaf_rough.dds"),
+                Some("textures/smm/leaf_ao.dds"),
                 Some("textures/smm/leaf_opacity.dds"),
             ],
         ),
-        (GameKind::Fallout4, [None; 3]),
+        (GameKind::Fallout4, [None; 4]),
     ] {
         let txst = build_txst_record(
             0xBEEF,
@@ -264,6 +265,7 @@ fn parse_txst_reads_the_material_map_slots_for_starfield_only() {
                 (b"TX00", "textures/smm/leaf_color.dds"),
                 (b"TX08", "textures/smm/leaf_metal.dds"),
                 (b"TX09", "textures/smm/leaf_rough.dds"),
+                (b"TX17", "textures/smm/leaf_ao.dds"),
                 (b"TX19", "textures/smm/leaf_opacity.dds"),
             ],
         );
@@ -275,7 +277,7 @@ fn parse_txst_reads_the_material_map_slots_for_starfield_only() {
         parse_txst_group(&mut reader, end, &mut sets, game).expect("parse");
         let set = &sets[&0xBEEF];
         assert_eq!(
-            [&set.metalness, &set.roughness, &set.opacity].map(|p| p.as_deref()),
+            [&set.metalness, &set.roughness, &set.occlusion, &set.opacity].map(|p| p.as_deref()),
             expected,
             "{game:?}"
         );
@@ -645,7 +647,7 @@ fn decal_data_doc_does_not_claim_a_nonexistent_m28_decal_milestone() {
 // property-crime gameplay had no input. Cross-game (Oblivion +
 // FO3 + FNV + Skyrim+ all use the same wire format).
 
-/// A Starfield slot the decode does not model (TX17 `_ao`) must not drop the
+/// A Starfield slot the decode does not model (TX16) must not drop the
 /// record: the modelled slots survive, and the unmodelled FourCC hits the
 /// first-sighting warn gate (first call true, repeat false).
 #[test]
@@ -657,7 +659,7 @@ fn starfield_pbr_slots_parse_without_dropping_the_record() {
         &[
             (b"TX00", "textures/foo_diffuse.dds"),
             (b"TX09", "textures/foo_rough.dds"),
-            (b"TX17", "textures/foo_ao.dds"),
+            (b"TX16", "textures/foo_unmodelled.dds"),
         ],
     );
     let group = wrap_in_txst_group(&[record]);
@@ -685,18 +687,18 @@ fn starfield_pbr_slots_parse_without_dropping_the_record() {
 
     assert_eq!(set.roughness.as_deref(), Some("textures/foo_rough.dds"));
 
-    // The parse routed TX17 through the process-global warn gate, so it
-    // now reports false. Order-independent: whichever test saw TX17
+    // The parse routed TX16 through the process-global warn gate, so it
+    // now reports false. Order-independent: whichever test saw TX16
     // first, this one's parse has seen it by now.
-    assert!(!warn_unmodelled_txst_slot(b"TX17"));
+    assert!(!warn_unmodelled_txst_slot(b"TX16"));
 
     // #4770 — the first-true / then-false contract itself is pinned on a
     // test-owned set; asserting a *first* sighting on the global one
     // depends on no other test in the process having parsed that FourCC.
     let seen = std::sync::Mutex::new(std::collections::HashSet::new());
-    assert!(first_txst_slot_sighting(&seen, b"TX17"));
-    assert!(!first_txst_slot_sighting(&seen, b"TX17"));
     assert!(first_txst_slot_sighting(&seen, b"TX16"));
+    assert!(!first_txst_slot_sighting(&seen, b"TX16"));
+    assert!(first_txst_slot_sighting(&seen, b"TX15"));
 }
 
 /// #4642 — `LTEX.GNAM` is an *array* of grass references (xEdit

@@ -383,6 +383,8 @@ pub struct TextureSet {
     pub roughness: Option<String>,
     /// Starfield TX08, the metalness map (same source).
     pub metalness: Option<String>,
+    /// Starfield TX17, the ambient-occlusion map (same source).
+    pub occlusion: Option<String>,
     /// FO4+ MNAM sub-record — path to a BGSM material file whose
     /// embedded TX00..TX07 override the direct-slot path. When present
     /// it typically replaces TX00 entirely (the 140 MNAM-only vanilla

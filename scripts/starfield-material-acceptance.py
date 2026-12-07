@@ -3,11 +3,11 @@
 
 docs/prd/starfield-material-maps.md §7.2. This file is the capture script that
 section names: it holds the camera poses and the sample points, and reads the
-pass rule off the captures. It has A4 (opacity) and A5 (roughness and
-metalness). `gpu` is not a pass rule: it prints the main-render GPU time with
+pass rule off the captures. It has A4 (opacity), A5 (roughness and
+metalness) and A6 (occlusion). `gpu` is not a pass rule: it prints the main-render GPU time with
 the roughness and metalness maps bound and unbound (PRD §8).
 
-    python3 scripts/starfield-material-acceptance.py <a4|a5|gpu> <out-dir>
+    python3 scripts/starfield-material-acceptance.py <a4|a5|a6|gpu> <out-dir>
 
 Needs an installed Starfield, a Vulkan device, `xvfb-run`, Pillow, and release
 builds of `byroredux` and `byro-dbg`. Exit status 0 means every sample passed.
@@ -111,6 +111,39 @@ MIRRORED = [  # mirror pose
 ]
 
 
+# A6: the vanilla ribcage, its own material overridden by the fixture.
+A6_MESH = "meshes\\setdressing\\humanbones\\ribcage.nif"
+A6_MATERIAL = "materials\\setdressing\\humanbones\\humanbones.mat"
+# (run, fixture): a known value, 1.0, the role unbound, and unbound again for
+# the difference between two identical runs.
+A6_RUNS = (("value", "ao"), ("open", "ao-open"), ("unbound", "plain"), ("repeat", "plain"))
+# Samples on the ribs at the viewer's default pose, each on a flat patch of both
+# the occlusion and the screen-space view. Screen-space occlusion runs from about
+# 0.7 to 1.0 across them, so the lower value and the product read differently.
+A6_SAMPLES = (
+    (705, 361), (727, 346), (556, 409), (576, 397),
+    (608, 333), (543, 389), (546, 355), (561, 305),
+)
+# `r.dbg` bit that stops the bounce rays (`DBG_DISABLE_GI_RAYS`). The studio room
+# is lit mostly by direct and bounce light, which occlusion must not touch, so
+# the control reads the untraced ambient alone.
+NO_BOUNCE_RAYS = "r.dbg 0x10000000"
+# The adaptive ray budget drops when anything else loads the GPU, which makes
+# every surface of that run noisier than the run it is compared with.
+A6_ENGINE_ARGS = ("--rt-test-ray-quality-tier", "3")
+# A view is "unchanged" within this multiple of the difference between the two
+# unbound runs (one pair gives the scale of the noise, not its bound).
+A6_NOISE_FACTOR = 1.5
+# `triangle.frag`'s floor on the combined value.
+AO_FLOOR = 0.2
+# `r.dbg` bit of the screen-space occlusion view (`DBG_VIZ_AO`).
+SSAO_VIEW = ("render.debug legacy", "r.dbg 0x200")
+# The sampled views and the final frame draw new random rays each frame, so
+# each is read as the mean over this many captures.
+NOISY_VIEWS = {"direct": "direct_only", "traced": "traced_share", "final": "final"}
+NOISY_CAPTURES = 5
+
+
 def fixture_module():
     path = REPO / "scripts" / "starfield-material-fixture.py"
     spec = importlib.util.spec_from_file_location("smm_fixture", path)
@@ -131,8 +164,8 @@ def console(env, commands):
     return done.stdout
 
 
-def session(out, tag, fixture_root, drive, extra_args=(), bench_frames=120):
-    """One viewer session over the table. `drive(env, shot)` runs once the mesh
+def session(out, tag, fixture_root, drive, extra_args=(), bench_frames=120, mesh=MESH):
+    """One viewer session over `mesh`. `drive(env, shot)` runs once the mesh
     is loaded; `shot(name, *commands)` sends the commands and then captures.
     Returns what `drive` returns."""
     settings = out / f"{tag}.toml"
@@ -149,7 +182,7 @@ def session(out, tag, fixture_root, drive, extra_args=(), bench_frames=120):
     with open(log, "w") as sink:
         engine = subprocess.Popen(
             ["xvfb-run", "-a", str(REPO / "target/release/byroredux"), "--game", "starfield",
-             "--studio", "--mesh", MESH, "--loose-root", str(fixture_root), *extra_args,
+             "--studio", "--mesh", mesh, "--loose-root", str(fixture_root), *extra_args,
              "--bench-frames", str(bench_frames), "--bench-hold"],
             # `--game` reads assets/debug_profiles.toml from the working directory.
             cwd=REPO, env=env, stdout=sink, stderr=subprocess.STDOUT, start_new_session=True,
@@ -160,8 +193,8 @@ def session(out, tag, fixture_root, drive, extra_args=(), bench_frames=120):
             if engine.poll() is not None or time.time() > deadline:
                 raise SystemExit(f"{tag}: the engine did not come up; see {log}")
             time.sleep(1)
-        if f"placed cli \u00b7 {MESH}" not in log.read_text(errors="replace"):
-            raise SystemExit(f"{tag}: the viewer did not load {MESH}; see {log}")
+        if f"placed cli \u00b7 {mesh}" not in log.read_text(errors="replace"):
+            raise SystemExit(f"{tag}: the viewer did not load {mesh}; see {log}")
         time.sleep(4)
 
         def shot(name, *setup):
@@ -210,6 +243,20 @@ def drive_a5(env, shot):
          f"mat.set {MIRROR_WALL} roughness 0.04")
     shot("mirror_metalness", "render.debug material_metalness")
     shot("mirror_final", "render.debug final")
+    return dump
+
+
+def drive_a6(env, shot):
+    # Fixed exposure: auto exposure still drifts while the views are captured,
+    # which reads as a change between two runs of the final frame.
+    dump = console(env, [f"mat.dump {ENTITY}", "studio.overlay off", "exposure fixed 1.0"])
+    shot("occlusion", "render.debug material_occlusion")
+    shot("ssao", *SSAO_VIEW)
+    shot("ambient", NO_BOUNCE_RAYS, "render.debug indirect_only")
+    console(env, ["r.dbg 0"])
+    for name, mode in NOISY_VIEWS.items():
+        for number in range(NOISY_CAPTURES):
+            shot(f"{name}{number}", f"render.debug {mode}")
     return dump
 
 
@@ -364,6 +411,72 @@ def a5(out):
     return check.finish("A5")
 
 
+def linear_of(byte):
+    """The inverse of `srgb_byte`."""
+    curved = byte / 255.0
+    return curved / 12.92 if curved <= 0.04045 else ((curved + 0.055) / 1.055) ** 2.4
+
+
+def mean_frame(out, tag, name):
+    """The per-channel mean of one view's captures, as a flat list."""
+    frames = [list(image(out, tag, f"{name}{n}").tobytes()) for n in range(NOISY_CAPTURES)]
+    return [sum(values) / NOISY_CAPTURES for values in zip(*frames)]
+
+
+def mean_difference(a, b):
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def a6(out):
+    refuse_a_second_engine()
+    fixtures = fixture_module()
+    dumps = {}
+    for tag, kind in A6_RUNS:
+        root = out / f"fixture-{tag}"
+        fixtures.write(kind, A6_MATERIAL, root)
+        dumps[tag] = session(out, tag, root, drive_a6, A6_ENGINE_ARGS, mesh=A6_MESH)
+
+    check = Checks()
+    for tag, kind in A6_RUNS:
+        want = ("occlusion: absent (no material occlusion)" if kind == "plain"
+                else f"occlusion: Map textures\\smm_fixture\\{kind}_ao.dds")
+        check(f"{tag} mat.dump", mat_dump_has(dumps[tag], want), want)
+
+    for tag, authored in (("value", fixtures.PATTERNS["ao"](0, 0) / 255.0), ("open", 1.0)):
+        view, ssao = image(out, tag, "occlusion"), image(out, tag, "ssao")
+        for point in A6_SAMPLES:
+            screen_space = linear_of(ssao.getpixel(point)[0])
+            want = max(min(screen_space, authored), AO_FLOOR)
+            pixel = view.getpixel(point)
+            check(
+                f"{tag} occlusion {point}",
+                all(abs(c - srgb_byte(want)) <= VIEW_TOLERANCE for c in pixel),
+                f"ssao {screen_space:.3f}, authored {authored:.3f} -> {srgb_byte(want):.1f}, "
+                f"read {pixel}",
+            )
+
+    # "Unchanged" is within what two identical runs differ by.
+    for name, tags in (("direct", ("value", "open")), ("traced", ("value", "open")),
+                       ("final", ("open",))):
+        unbound = mean_frame(out, "unbound", name)
+        noise = mean_difference(unbound, mean_frame(out, "repeat", name))
+        for tag in tags:
+            moved = mean_difference(unbound, mean_frame(out, tag, name))
+            check(f"{tag} {name} view", moved <= noise * A6_NOISE_FACTOR,
+                  f"differs {moved:.4f} from unbound; identical runs differ {noise:.4f}")
+    # The control: the known value does darken the untraced ambient it reaches.
+    unbound, repeat, value = (image(out, tag, "ambient") for tag in ("unbound", "repeat", "value"))
+    for point in A6_SAMPLES:
+        before, again, after = (picture.getpixel(point)[1] for picture in (unbound, repeat, value))
+        check(
+            f"value ambient {point}",
+            before - after > max(abs(before - again), VIEW_TOLERANCE),
+            f"unbound {before}, identical run {again}, with the value {after}",
+        )
+
+    return check.finish("A6")
+
+
 def gpu_samples(log):
     """Every main-render time the engine's periodic stats printed in one run.
     The bench line's single value is one frame, and swings by milliseconds
@@ -408,7 +521,7 @@ def gpu(out):
     return 0
 
 
-SCENARIOS = {"a4": a4, "a5": a5, "gpu": gpu}
+SCENARIOS = {"a4": a4, "a5": a5, "a6": a6, "gpu": gpu}
 
 
 def main(argv):

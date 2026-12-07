@@ -60,13 +60,14 @@ use super::*;
 ///   `detail_neutral`, the producer-declared detail-combine neutral),
 ///   then 432 → 436 under #7421 (+4 B for `opacity_map_index`), then
 ///   436 → 444 under #7422 (+8 B for `roughness_map_index` and
-///   `metalness_map_index`).
+///   `metalness_map_index`), then 444 → 448 under #7423 (+4 B for
+///   `occlusion_map_index`).
 ///   Test name includes
 ///   the size so a future size
 ///   shift updates it in lockstep with the assertion.
 #[test]
-fn gpu_material_size_is_444_bytes() {
-    assert_eq!(std::mem::size_of::<GpuMaterial>(), 444);
+fn gpu_material_size_is_448_bytes() {
+    assert_eq!(std::mem::size_of::<GpuMaterial>(), 448);
 }
 
 /// `#[repr(C)]` puts no implicit padding between f32/u32 fields,
@@ -143,6 +144,10 @@ mod supplemental_lane_guard {
             include_str!("../../shaders/include/lighting.glsl"),
         ),
         (
+            "include/material_occlusion.glsl",
+            include_str!("../../shaders/include/material_occlusion.glsl"),
+        ),
+        (
             "include/ray_hit.glsl",
             include_str!("../../shaders/include/ray_hit.glsl"),
         ),
@@ -184,6 +189,7 @@ mod supplemental_lane_guard {
         ("OPACITY", "opacityMapIndex", true),
         ("ROUGHNESS", "roughnessMapIndex", true),
         ("METALNESS", "metalnessMapIndex", true),
+        ("OCCLUSION", "occlusionMapIndex", true),
     ];
 
     /// The slot constants declared by `material::supplemental_texture_slot`,
@@ -342,7 +348,7 @@ mod supplemental_lane_guard {
 /// Regression guard for `GpuMaterial` GLSL field names —
 /// REN-D14-NEW-02 (audit 2026-05-09). The offset pin
 /// (`gpu_material_field_offsets_match_shader_contract`) and the
-/// size pin (`gpu_material_size_is_444_bytes`) catch byte-level
+/// size pin (`gpu_material_size_is_448_bytes`) catch byte-level
 /// drift, but neither catches a GLSL-side field rename: the
 /// shader still reads from the same offset, the value still
 /// arrives in the right register, but the field's MEANING in
@@ -497,7 +503,7 @@ fn gpu_material_glsl_field_names_pinned() {
 }
 
 /// Regression guard for the GpuMaterial Shader Struct Sync (#806).
-/// The size pin (`gpu_material_size_is_444_bytes`) catches additions
+/// The size pin (`gpu_material_size_is_448_bytes`) catches additions
 /// or removals; this catches reorderings within the record that the
 /// size pin alone would miss — e.g. swapping
 /// `normal_map_index` and `dark_map_index` within vec4 #4 would
@@ -692,6 +698,7 @@ fn gpu_material_field_offsets_match_shader_contract() {
     assert_eq!(offset_of!(GpuMaterial, opacity_map_index), 432);
     assert_eq!(offset_of!(GpuMaterial, roughness_map_index), 436);
     assert_eq!(offset_of!(GpuMaterial, metalness_map_index), 440);
+    assert_eq!(offset_of!(GpuMaterial, occlusion_map_index), 444);
 }
 
 /// SMM-PBR-001 (#7422) — a roughness map obeys the floor the CPU resolve puts
@@ -1479,7 +1486,7 @@ mod gpu_material_size_claims {
     }
 
     /// Rule-1 prefixes: the pin-test family each type spells its size pin
-    /// as — `gpu_material_size_is_444_bytes` but `gpu_light_is_64_bytes`
+    /// as — `gpu_material_size_is_448_bytes` but `gpu_light_is_64_bytes`
     /// for everyone else — mapped to the live size the digits must state.
     fn pinned_prefixes() -> Vec<(String, usize)> {
         pinned_sizes()
@@ -1881,12 +1888,12 @@ mod gpu_material_size_claims {
             ),
             (
                 "crates/renderer/src/vulkan/material.rs",
-                "metalness_map_index: u32,",
+                "occlusion_map_index: u32,",
                 material,
             ),
             ("docs/engine/shader-pipeline.md", "### `GpuMaterial` — ", material),
-            // The total sits on the last row's anchor (metalness map, #7422).
-            ("docs/engine/shader-pipeline.md", "Metalness map → total **", material),
+            // The total sits on the last row's anchor (occlusion map, #7423).
+            ("docs/engine/shader-pipeline.md", "Occlusion map → total **", material),
             (
                 "docs/engine/memory-budget.md",
                 "| Material SSBO | `MAX_MATERIALS` = 16 384 | 16 384 | ",
@@ -1905,7 +1912,7 @@ mod gpu_material_size_claims {
             let line = rest.lines().next().unwrap_or("");
             // The last number on the anchored line is the stated size:
             // `// offset 424 → total 428` carries an offset first.
-            let stated = if anchor.starts_with("metalness_map_index") {
+            let stated = if anchor.starts_with("occlusion_map_index") {
                 numbers(line).last().map(|n| n.0)
             } else {
                 numbers(line).first().map(|n| n.0)

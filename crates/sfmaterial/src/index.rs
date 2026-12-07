@@ -40,9 +40,8 @@ use crate::ChunkType;
 
 /// `MRTextureFile` slot numbers, derived from the full-corpus filename
 /// suffix census (2026-09-30; e.g. slot 0 carries 41,106 `*_color.*`
-/// paths, slot 1 carries 46,310 `*_normal.*`). Slots 3/4/5/8 (roughness,
-/// metalness, AO, transmissive) have no canonical
-/// `MaterialTextureSet` role yet — see the parked table in
+/// paths, slot 1 carries 46,310 `*_normal.*`). Slot 8 (transmissive) has no
+/// canonical `MaterialTextureSet` role yet — see the parked table in
 /// `docs/engine/nifal.md` and the #4429 XOR guard.
 pub const SLOT_COLOR: u8 = 0;
 pub const SLOT_NORMAL: u8 = 1;
@@ -212,8 +211,8 @@ impl CdbLayeredMaterial {
 }
 
 /// The slots whose texture and replacement must come from one layer
-/// (SMM-SRC-010). Occlusion joins them when it gains a reader.
-pub const ONE_LAYER_SLOTS: [u8; 2] = [SLOT_ROUGHNESS, SLOT_METALNESS];
+/// (SMM-SRC-010): roughness, metalness and occlusion (#7423).
+pub const ONE_LAYER_SLOTS: [u8; 3] = [SLOT_ROUGHNESS, SLOT_METALNESS, SLOT_AMBIENT_OCCLUSION];
 
 /// SMM-SRC-010 over `sets_in_order` (the root-named set, then the numbered
 /// layers): each of [`ONE_LAYER_SLOTS`] takes the texture and the replacement
@@ -2490,11 +2489,13 @@ mod tests {
                 &[
                     (SLOT_ROUGHNESS, None, Some(0.25)),
                     (SLOT_METALNESS, Some("zero_metal.dds"), None),
+                    (SLOT_AMBIENT_OCCLUSION, Some("zero_ao.dds"), None),
                     (SLOT_COLOR, None, Some(0.5)),
                 ],
                 &[
                     (SLOT_ROUGHNESS, Some("one_rough.dds"), None),
                     (SLOT_METALNESS, None, Some(1.0)),
+                    (SLOT_AMBIENT_OCCLUSION, None, Some(0.5)),
                     (SLOT_COLOR, Some("one_color.dds"), None),
                 ],
             ],
@@ -2505,6 +2506,10 @@ mod tests {
         assert_eq!(chosen.replacement(SLOT_ROUGHNESS), Some([0.25, 0.25, 0.25, 1.0]));
         assert_eq!(chosen.texture(SLOT_METALNESS), Some("zero_metal.dds"));
         assert_eq!(chosen.replacement(SLOT_METALNESS), None);
+        // Occlusion (#7423): the later layer's replacement is not combined with
+        // the earlier layer's texture.
+        assert_eq!(chosen.texture(SLOT_AMBIENT_OCCLUSION), Some("zero_ao.dds"));
+        assert_eq!(chosen.replacement(SLOT_AMBIENT_OCCLUSION), None);
         // Only the one-layer slots are in it.
         assert_eq!(chosen.texture(SLOT_COLOR), None);
         assert_eq!(found.textures.iter().find(|(s, _)| *s == SLOT_COLOR),

@@ -11,7 +11,7 @@ use super::*;
 use byroredux_bgsm::BgsmFile;
 
 use super::cdb::apply_cdb_pbr_fallback;
-use byroredux_sfmaterial::CdbMaterial;
+use byroredux_sfmaterial::{CdbMaterial, SLOT_AMBIENT_OCCLUSION};
 use byroredux_nif::import::{ImportedMaterial, ImportedTextureSource, MaterialTextureSet, PbrSource};
 
 /// What [`merge_external_material`] actually did, for the caller and for
@@ -259,9 +259,10 @@ fn fill_database_map(
 /// 7=emissive land in their canonical `MaterialTextureSet` roles through
 /// the same NIF-first [`fill`] precedence the BGSM/BGEM arms use, slot 2
 /// (opacity) through [`super::opacity::apply_cdb_opacity`]'s one-layer rule,
-/// and slots 3/4 (roughness, metalness) through
-/// [`super::pbr::apply_cdb_pbr`]'s.
-/// Slots 5/6/8 (AO, height, transmissive) are deliberately NOT forwarded: `MaterialTextureSet` has no such
+/// slots 3/4 (roughness, metalness) through
+/// [`super::pbr::apply_cdb_pbr`]'s, and slot 5 (occlusion) through
+/// [`super::opacity::single_channel_source`] over `one_layer`.
+/// Slots 6/8 (height, transmissive) are deliberately NOT forwarded: `MaterialTextureSet` has no such
 /// fields (beyond the roles below), and those Starfield kinds stay in
 /// nifal.md's parked table under the #4429 XOR guard until the struct +
 /// GPU slots grow them. #5381: slot 6 (`_height`) is a layer
@@ -345,9 +346,9 @@ fn apply_cdb_material(
                 pool,
                 texture_exists,
             ),
-            // Roughness, metalness and opacity are not taken from this merged
-            // walk: each comes from one layer (SMM-SRC-010, SMM-OPA-005).
-            // Parked slots (ao/height/transmissive):
+            // Roughness, metalness, occlusion and opacity are not taken from
+            // this merged walk: each comes from one layer (SMM-SRC-010,
+            // SMM-OPA-005). Parked slots (height/transmissive):
             // present in the CDB, no canonical destination yet. #5381 moved
             // height here: a Starfield `_height` map blends alpha layers —
             // it is not a parallax input, and the canonical `height` role
@@ -386,6 +387,17 @@ fn apply_cdb_material(
         opacity_map,
         &mut material.textures.opacity,
         &mut material.texture_sources.opacity,
+        touched,
+        pool,
+        texture_exists,
+    );
+    // Material occlusion (SMM-SRC / SMM-AO, #7423): a Map or a Constant from
+    // the one layer that supplies it, else Absent. Nothing else on the
+    // material changes with it (SMM-AO-002).
+    fill_database_map(
+        super::opacity::single_channel_source(&cdb_mat.one_layer, SLOT_AMBIENT_OCCLUSION),
+        &mut material.textures.occlusion,
+        &mut material.texture_sources.occlusion,
         touched,
         pool,
         texture_exists,

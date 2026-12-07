@@ -81,6 +81,7 @@ layout(location = 7) out vec4 outTransparencyAndSun; // R: FSR T&C, GBA: far-fie
 #include "include/bindings.glsl"
 #include "include/radiance_cache.glsl"
 #include "include/material_pbr.glsl"
+#include "include/material_occlusion.glsl"
 #include "include/math_common.glsl"
 #include "include/raytrace.glsl"
 #include "include/clusters.glsl"
@@ -236,6 +237,7 @@ void main() {
     bool viewMaterialOpacity = debugMode == RENDER_DEBUG_MATERIAL_OPACITY;
     bool viewMaterialRoughness = debugMode == RENDER_DEBUG_MATERIAL_ROUGHNESS;
     bool viewMaterialMetalness = debugMode == RENDER_DEBUG_MATERIAL_METALNESS;
+    bool viewMaterialOcclusion = debugMode == RENDER_DEBUG_MATERIAL_OCCLUSION;
     bool viewFacingRatio = debugMode == RENDER_DEBUG_FACING_RATIO;
     bool viewRestirLight = debugMode == RENDER_DEBUG_RESTIR_LIGHT;
     bool viewRestirHistory = debugMode == RENDER_DEBUG_RESTIR_HISTORY;
@@ -3152,6 +3154,9 @@ void main() {
     // Screen UV of the SSAO target, read by the probe's specular occlusion
     // (RLT-IBL-004) and the diffuse AO below; no ray produces it (#7261).
     vec2 aoUV = gl_FragCoord.xy / screen.xy;
+    // #7423 — material occlusion, 1.0 where the material has none. It joins
+    // screen-space occlusion in `ambientOcclusionTerm` and nowhere else.
+    float materialOcclusion = materialOcclusionValue(mat, sampleUV);
 
     vec3 Lo = vec3(0.0); // Accumulated outgoing radiance.
     uint selectedLightDebug = 0xFFFFFFFFu;
@@ -3370,9 +3375,9 @@ void main() {
         // M-LIGHT RLT-IBL-004: specular occlusion of the probe's share
         // (Lagarde and de Rousiers 2014, "Moving Frostbite to PBR", the
         // ambient-occlusion form), from the same SSAO the diffuse reads.
-        float envAO = ((dbgFlags & DBG_DISABLE_AO) != 0u)
-            ? 1.0
-            : max(texture(aoTexture, aoUV).r, 0.20);
+        float envAO = ambientOcclusionTerm(
+            ((dbgFlags & DBG_DISABLE_AO) != 0u) ? 1.0 : texture(aoTexture, aoUV).r,
+            materialOcclusion, 0.20);
         float probeOcclusion = clamp(
             pow(NdotV + envAO, exp2(-16.0 * roughness - 1.0)) - 1.0 + envAO, 0.0, 1.0);
         // M-LIGHT RLT-IBL-004 (owner, rev 49): on an exterior, the sky probe's
@@ -5197,7 +5202,12 @@ void main() {
     // DBG_DISABLE_AO (0x800) — force AO fully open to bisect a hard-edged
     // dark floor patch as AO over-darkening (vanishes) vs cast shadow
     // (persists, since shadows live in the `directLight`/Lo term, not AO).
-    float combinedAO = ((dbgFlags & DBG_DISABLE_AO) != 0u) ? 1.0 : ao;
+    // #7423 — the untraced ambient terms below take the lower of screen-space
+    // and material occlusion, floored as SSAO always was (SMM-AO-001). `ao`
+    // stays the raw sample the DBG_VIZ_AO view shows.
+    float combinedAO = ambientOcclusionTerm(
+        ((dbgFlags & DBG_DISABLE_AO) != 0u) ? 1.0 : texture(aoTexture, aoUV).r,
+        materialOcclusion, 0.20);
     // Ambient gets a floor on its AO modulation so deep cavities (e.g.
     // Markarth's narrow rock canyon, Solitude's overhanging arches,
     // any close-walled exterior) don't crush every fragment to pitch-
@@ -5417,6 +5427,13 @@ void main() {
         // from "AO applies but nothing changes downstream", which a
         // DBG_DISABLE_AO tone-diff A/B cannot distinguish.
         outColor = vec4(vec3(ao), 1.0);
+        outRawIndirect = vec4(0.0);
+        outAlbedo = vec4(1.0);
+    } else if (viewMaterialOcclusion) {
+        // SMM-OBS-003 — the occlusion the untraced ambient terms receive: the
+        // lower of screen-space and material occlusion, after the 0.2 floor
+        // (flat ambient floors it again at AMBIENT_AO_FLOOR). Unlit.
+        outColor = vec4(vec3(combinedAO), 1.0);
         outRawIndirect = vec4(0.0);
         outAlbedo = vec4(1.0);
     } else if (viewRadianceCache) {

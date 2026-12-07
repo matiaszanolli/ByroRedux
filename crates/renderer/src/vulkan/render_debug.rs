@@ -56,10 +56,13 @@ pub enum RenderDebugMode {
     /// HAIR-TAN-004 — the strand direction of hair-class surfaces; grey is not hair, black is hair with
     /// no usable tangent.
     HairTangent = crate::shader_constants::RENDER_DEBUG_HAIR_TANGENT,
+    /// SMM-OBS-003 — the material-occlusion value the ambient terms receive after the SMM-AO-001
+    /// combine with screen-space occlusion and the floors, unlit.
+    MaterialOcclusion = crate::shader_constants::RENDER_DEBUG_MATERIAL_OCCLUSION,
 }
 
 impl RenderDebugMode {
-    pub const USER_MODES: [Self; 27] = [
+    pub const USER_MODES: [Self; 28] = [
         Self::Final,
         Self::ShadowVisibility,
         Self::SelectedLight,
@@ -87,6 +90,7 @@ impl RenderDebugMode {
         Self::MaterialRoughness,
         Self::MaterialMetalness,
         Self::HairTangent,
+        Self::MaterialOcclusion,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -119,6 +123,7 @@ impl RenderDebugMode {
             Self::MaterialRoughness => "material_roughness",
             Self::MaterialMetalness => "material_metalness",
             Self::HairTangent => "hair_tangent",
+            Self::MaterialOcclusion => "material_occlusion",
         }
     }
 
@@ -175,6 +180,7 @@ impl FromStr for RenderDebugMode {
             "material_roughness" | "roughness" => Ok(Self::MaterialRoughness),
             "material_metalness" | "metalness" => Ok(Self::MaterialMetalness),
             "hair_tangent" => Ok(Self::HairTangent),
+            "material_occlusion" | "occlusion" => Ok(Self::MaterialOcclusion),
             _ => Err(format!(
                 "unknown render debug mode '{value}' (expected {})",
                 Self::user_mode_names()
@@ -400,6 +406,7 @@ mod tests {
     fn the_material_pbr_views_draw_the_surface_and_the_mirror_hit_unlit() {
         assert_eq!("roughness".parse(), Ok(RenderDebugMode::MaterialRoughness));
         assert_eq!("material_metalness".parse(), Ok(RenderDebugMode::MaterialMetalness));
+        assert!(RenderDebugMode::USER_MODES.contains(&RenderDebugMode::MaterialMetalness));
         let frag = include_str!("../../shaders/triangle.frag");
         let view = frag.find("} else if (viewMaterialRoughness || viewMaterialMetalness) {").expect("view branch");
         let branch = &frag[view..view + frag[view..].find("return;").expect("early return")];
@@ -430,6 +437,25 @@ mod tests {
         let branch = &frag[view..view + frag[view..].find("return;").expect("early return")];
         assert!(branch.contains("mat.opacityMapIndex != 0u"));
         assert!(branch.contains("vec3(coverageSourceValue)"));
+    }
+
+    /// SMM-OBS-003 — the occlusion view is named, selectable, and draws the same
+    /// combined value that darkens diffuse ambient.
+    #[test]
+    fn the_material_occlusion_view_draws_the_combined_ambient_term() {
+        assert_eq!("occlusion".parse(), Ok(RenderDebugMode::MaterialOcclusion));
+        assert_eq!("material_occlusion".parse(), Ok(RenderDebugMode::MaterialOcclusion));
+        // The newest view: `RENDER_DEBUG_MODE_MAX` names it.
+        assert_eq!(RenderDebugMode::USER_MODES.last(), Some(&RenderDebugMode::MaterialOcclusion));
+        assert_eq!(
+            RenderDebugMode::MaterialOcclusion.shader_value(),
+            crate::shader_constants::RENDER_DEBUG_MODE_MAX
+        );
+        let frag = include_str!("../../shaders/triangle.frag");
+        // One arm of the output chain: it ends where the next arm starts.
+        let arm = frag.split("} else if (viewMaterialOcclusion) {").nth(1).expect("view branch");
+        let arm = arm.split("} else").next().unwrap();
+        assert!(arm.contains("outColor = vec4(vec3(combinedAO), 1.0);"));
     }
 
     /// RCG-VAL-002 — the eligible-pixel mask view is named, parseable, user-selectable and drawn by the
@@ -486,17 +512,12 @@ mod tests {
         assert_eq!(result.light_params, [7.0, 8.0, 9.0, 10.0]);
     }
 
-    /// HAIR-TAN-004 / HAIR-OBS-006 — the strand view is named, selectable and the last mode (so
-    /// `RENDER_DEBUG_MODE_MAX` names it), it draws the same strand direction the frame header builds, and
+    /// HAIR-TAN-004 / HAIR-OBS-006 — the strand view is named and selectable, it draws the same strand direction the frame header builds, and
     /// the lobe view tells `fibre` from `fibre-fallback`.
     #[test]
     fn the_hair_views_read_the_class_and_the_shared_strand_frame() {
         assert_eq!("hair_tangent".parse(), Ok(RenderDebugMode::HairTangent));
-        assert_eq!(RenderDebugMode::USER_MODES.last(), Some(&RenderDebugMode::HairTangent));
-        assert_eq!(
-            RenderDebugMode::HairTangent.shader_value(),
-            crate::shader_constants::RENDER_DEBUG_MODE_MAX
-        );
+        assert!(RenderDebugMode::USER_MODES.contains(&RenderDebugMode::HairTangent));
         let frag = include_str!("../../shaders/triangle.frag");
         assert!(frag.contains("bool isHair = (mat.materialFlags & MAT_FLAG_HAIR) != 0u;"));
         assert!(frag.contains("hairHasFrame = hairStrandDirection("));

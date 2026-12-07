@@ -3637,7 +3637,7 @@ fn hash_gpu_material_fields_covers_every_gpu_material_field() {
     for offset in 0..size {
         let mut probe = base;
         // SAFETY: `GpuMaterial` is `#[repr(C)]` with no padding (every field
-        // is a 4-byte u32/f32; `gpu_material_size_is_444_bytes` pins the
+        // is a 4-byte u32/f32; `gpu_material_size_is_448_bytes` pins the
         // total), so every byte is a valid part of some u32/f32 and any bit
         // pattern written there is a valid value of that field. `offset` is
         // bounded by `size_of::<GpuMaterial>()`.
@@ -9103,5 +9103,69 @@ fn a_lit_blend_takes_its_alpha_from_the_coverage_chain() {
     assert!(composite.contains("finalAlpha = clamp(glassFresnel"));
     for operator in ["finalAlpha *=", "finalAlpha +=", "finalAlpha -="] {
         assert!(!composite.contains(operator), "{operator} rescales coverage");
+    }
+}
+
+/// SMM-AO-001 (#7423) — screen-space and material occlusion meet in one
+/// function, which takes the lower value and floors the result. Every ambient
+/// term that samples SSAO goes through it, the material value reaches nothing
+/// else, and the three special-path ambient additions are not darkened.
+#[test]
+fn material_occlusion_combines_with_ssao_in_one_place() {
+    let sources = all_shader_code();
+    let code = |name: &str| {
+        let found = sources.iter().find(|(n, _)| n == name);
+        found.map(|(_, c)| c.as_str()).expect("listed shader")
+    };
+    let include = code("include/material_occlusion.glsl");
+    assert!(glsl_fn_body(include, "float ambientOcclusionTerm(")
+        .contains("return max(min(screenSpace, material), floorValue);"));
+    let frag = code("triangle.frag");
+    // The declaration and the two combines; no other expression reads it.
+    assert_eq!(
+        frag.matches("materialOcclusion").count() - frag.matches("materialOcclusionValue(").count(),
+        3,
+        "material occlusion is read outside ambientOcclusionTerm"
+    );
+    // The two SSAO consumers (probe share, diffuse) combine; the third sample
+    // is the raw value the DBG_VIZ_AO view shows.
+    assert_eq!(frag.matches("ambientOcclusionTerm(").count(), 2);
+    assert_eq!(frag.matches("texture(aoTexture, aoUV).r").count(), 3);
+    assert!(frag.contains("float ao = max(texture(aoTexture, aoUV).r, 0.20);"));
+    // The four listed terms keep reading the combined values.
+    for term in [
+        "pow(NdotV + envAO,",
+        "skyDiffuse * (1.0 - tracedDiffuseWeight) * combinedAO + indirect;",
+        "indirectLight = ambient_dir * combinedAO + indirect;",
+        "float ambientAO = max(combinedAO, AMBIENT_AO_FLOOR);",
+    ] {
+        assert!(frag.contains(term), "{term:?}");
+    }
+    // The glass rim ambient stays undarkened.
+    assert!(frag.contains("directLight += rimAmbient * rimFactor * 0.15;"));
+}
+
+/// SMM-GPU-002 — the occlusion map is sampled only when bound, and nothing
+/// samples its lane outside `include/material_occlusion.glsl`.
+#[test]
+fn occlusion_map_branch_is_gated_on_a_bound_map() {
+    let sources = all_shader_code();
+    let include = sources
+        .iter()
+        .find(|(name, _)| name == "include/material_occlusion.glsl")
+        .map(|(_, code)| code.as_str())
+        .expect("material_occlusion.glsl");
+    let body = glsl_fn_body(include, "float materialOcclusionValue(");
+    let gate = body.find("if (mat.occlusionMapIndex == 0u) {").expect("gate");
+    let sample = body
+        .find("textures[nonuniformEXT(mat.occlusionMapIndex)]")
+        .expect("sample");
+    assert!(gate < sample);
+    for (name, text) in &sources {
+        assert!(
+            name == "include/material_occlusion.glsl"
+                || !text.contains("mat.occlusionMapIndex"),
+            "{name} reads the occlusion lane outside material_occlusion.glsl"
+        );
     }
 }
