@@ -798,7 +798,7 @@
 "TODD" = []
 "TRAV" = []
 "TRNS" = ["DATA", "EDID"]
-"TXST" = ["DNAM", "MNAM", "TX00", "TX01", "TX08", "TX09", "TX19"]
+"TXST" = ["DNAM", "MNAM", "TX00", "TX01", "TX08", "TX09", "TX17", "TX19"]
 "VOLI" = []
 "VTYP" = ["EDID"]
 "WATR" = ["ANAM", "DNAM", "EDID", "FNAM", "FULL", "NAM0", "XNAM"]

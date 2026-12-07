@@ -1342,7 +1342,7 @@ impl ConsoleCommand for MatDumpCommand {
             "base_color" | "emissive" | "detail" | "dark" | "tint" | "inner_layer"
             | "greyscale_lut" | "emittance_gradient" | "glass_dirt_overlay" | "decal0"
             | "decal1" | "decal2" | "decal3" => ("sRGB", "2D"),
-            "opacity" | "roughness" | "metalness" => ("file", "2D"),
+            "opacity" | "roughness" | "metalness" | "occlusion" => ("file", "2D"),
             _ => ("linear", "2D"),
         };
         lines.push(opacity_source_line(
@@ -1368,6 +1368,10 @@ impl ConsoleCommand for MatDumpCommand {
         ] {
             lines.push(pbr_source_line(property, path.as_deref(), source, decided, scalar));
         }
+        lines.push(occlusion_source_line(
+            debug.paths.occlusion.as_deref(),
+            debug.sources.occlusion,
+        ));
         lines.push(
             "  textures (role | handle | set binding | color | view | state | source | path):"
                 .into(),
@@ -1733,28 +1737,45 @@ impl ConsoleCommand for RagdollCommand {
     }
 }
 
-/// `mat.dump`'s opacity line: the property's source and its value or path
-/// (SMM-OBS-001; the four sources of the PRD §3.1).
+/// `mat.dump`'s opacity and occlusion lines: the property's source and its
+/// value or path (SMM-OBS-001; the four sources of the PRD §3.1). Both roles
+/// carry a Constant as a generated texture. `absent` says what shades without a
+/// source.
+fn texture_role_source_line(
+    property: &str,
+    path: Option<&str>,
+    source: MaterialTextureSource,
+    absent: &str,
+) -> String {
+    use crate::asset_provider::constant_texture::constant_texture_value;
+    let Some(path) = path else {
+        return format!("  {property}: absent ({absent})");
+    };
+    if !matches!(source, MaterialTextureSource::Mat) {
+        return format!("  {property}: Override {path} (from {})", source.label());
+    }
+    match constant_texture_value(path) {
+        Some(value) => format!(
+            "  {property}: Constant {:.4} ({value}/255)",
+            f32::from(value) / 255.0
+        ),
+        None => format!("  {property}: Map {path}"),
+    }
+}
+
+/// [`texture_role_source_line`] for opacity, naming the rule that holds an
+/// authored value unused.
 fn opacity_source_line(
     path: Option<&str>,
     source: MaterialTextureSource,
     held: Option<byroredux_nif::import::OpacityHeld>,
 ) -> String {
-    use crate::asset_provider::constant_texture::constant_texture_value;
-    let Some(path) = path else {
-        let rule = held.map(|h| format!("; {}", h.rule())).unwrap_or_default();
-        return format!("  opacity: absent (base-colour alpha{rule})");
-    };
-    if !matches!(source, MaterialTextureSource::Mat) {
-        return format!("  opacity: Override {path} (from {})", source.label());
-    }
-    match constant_texture_value(path) {
-        Some(value) => format!(
-            "  opacity: Constant {:.4} ({value}/255)",
-            f32::from(value) / 255.0
-        ),
-        None => format!("  opacity: Map {path}"),
-    }
+    let rule = held.map(|h| format!("; {}", h.rule())).unwrap_or_default();
+    texture_role_source_line("opacity", path, source, &format!("base-colour alpha{rule}"))
+}
+
+fn occlusion_source_line(path: Option<&str>, source: MaterialTextureSource) -> String {
+    texture_role_source_line("occlusion", path, source, "no material occlusion")
 }
 
 /// `mat.dump`'s roughness and metalness lines, as [`opacity_source_line`].
@@ -1866,6 +1887,26 @@ mod opacity_source_line_tests {
         for decided in [Some(PbrSource::Absent), None] {
             assert_eq!(line(None, Absent, decided), "  roughness: absent (scalar 0.8500)");
         }
+    }
+
+    #[test]
+    fn mat_dump_names_each_occlusion_source() {
+        use MaterialTextureSource::{Absent, Mat, NifTextureSet};
+        let constant = crate::asset_provider::constant_texture::constant_texture_path(64);
+        assert_eq!(
+            occlusion_source_line(Some("textures\\a_ao.dds"), Mat),
+            "  occlusion: Map textures\\a_ao.dds"
+        );
+        assert_eq!(
+            occlusion_source_line(Some(&constant), Mat),
+            "  occlusion: Constant 0.2510 (64/255)"
+        );
+        assert!(occlusion_source_line(Some("n.dds"), NifTextureSet)
+            .starts_with("  occlusion: Override n.dds (from "));
+        assert_eq!(
+            occlusion_source_line(None, Absent),
+            "  occlusion: absent (no material occlusion)"
+        );
     }
 
     #[test]

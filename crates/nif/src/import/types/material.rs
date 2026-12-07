@@ -206,6 +206,11 @@ pub struct MaterialTextureSet<T> {
     /// (SMM-PBR-002). Not [`Self::specular`], a colour map. Filled by
     /// Starfield materials only.
     pub metalness: T,
+    /// Per-texel material occlusion, sampled like [`Self::opacity`] (red
+    /// channel, file colour space). Where bound it darkens only the ambient
+    /// and indirect terms no ray has already occluded (SMM-AO-001). Filled by
+    /// Starfield materials only.
+    pub occlusion: T,
     /// Ordered legacy material-overlay layers.
     pub decals: [T; 4],
 }
@@ -250,6 +255,7 @@ impl<T> MaterialTextureSet<T> {
             ("opacity", &self.opacity),
             ("roughness", &self.roughness),
             ("metalness", &self.metalness),
+            ("occlusion", &self.occlusion),
             ("decal0", &self.decals[0]),
             ("decal1", &self.decals[1]),
             ("decal2", &self.decals[2]),
@@ -287,6 +293,7 @@ impl<T> MaterialTextureSet<T> {
             opacity: map(&self.opacity),
             roughness: map(&self.roughness),
             metalness: map(&self.metalness),
+            occlusion: map(&self.occlusion),
             decals: std::array::from_fn(|index| map(&self.decals[index])),
         }
     }
@@ -327,6 +334,7 @@ impl<T> MaterialTextureSet<T> {
             opacity: map(&self.opacity, &other.opacity),
             roughness: map(&self.roughness, &other.roughness),
             metalness: map(&self.metalness, &other.metalness),
+            occlusion: map(&self.occlusion, &other.occlusion),
             decals: std::array::from_fn(|index| map(&self.decals[index], &other.decals[index])),
         }
     }
@@ -363,6 +371,7 @@ impl<T> MaterialTextureSet<T> {
             &self.opacity,
             &self.roughness,
             &self.metalness,
+            &self.occlusion,
         ]
         .into_iter()
         .chain(self.decals.iter())
@@ -438,16 +447,17 @@ mod material_texture_set_tests {
             opacity: 22,
             roughness: 23,
             metalness: 24,
-            decals: [25, 26, 27, 28],
+            occlusion: 25,
+            decals: [26, 27, 28, 29],
         };
 
         assert_eq!(
             textures.values().copied().collect::<Vec<_>>(),
-            (0..29).collect::<Vec<_>>()
+            (0..30).collect::<Vec<_>>()
         );
         assert_eq!(
             textures.secondary_values().copied().collect::<Vec<_>>(),
-            (1..29).collect::<Vec<_>>()
+            (1..30).collect::<Vec<_>>()
         );
     }
 

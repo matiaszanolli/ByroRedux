@@ -1,6 +1,8 @@
 # Starfield Material Maps — Product Requirements
 
-**Status**: ACTIVE (2026-11-29). Revision 8 records Bethesda's documented
+**Status**: SHIPPED (2026-12-07). Revision 10 records that every phase exit
+is met. Revision 9 records A6's confirmed samples
+and the lighting term it exercised. Revision 8 records Bethesda's documented
 material occlusion rule and the Redux deviation. Revision 7 corrects Phase
 0's census counts and records A4's confirmed samples. Revision 6 records
 Phase 0's results and the owner's two decisions on them. The owner approved
@@ -487,7 +489,10 @@ sample points and the pass margins). The floor shadow they read is cast by
 the flat tabletop behind the upright lid, so each floor point is matched to
 a tabletop block seen from a second pose. Phase 0 did not fix a pose that
 shows a chosen A5 sample in the mirror; the phase that runs a scenario
-confirms its samples first, or revises the scenario. A
+confirms its samples first, or revises the scenario. Phase 3 confirmed A6's
+samples on the ribs, with exposure and the ray-quality tier fixed. The viewer lights them with flat
+ambient only, so A6 exercises that one of SMM-AO-001's four terms; the other
+three rest on its source-shape test. A
 `citycydoniamainlevel` capture is taken when the machine can hold the cell,
 and blocks no phase. Game data is never checked in.
 
@@ -649,3 +654,5 @@ that its definition of done is met and the four properties moved here
 | 6 | 2026-11-26 | Phase 0 results: census counts replace the §3.3 estimates; SMM-SRC-003 to -005, -009, SMM-OPA-004 and -005 carry their sourced rules; the owner kept SMM-OPA-006 for effect materials and SMM-SRC-011 over the viewer's fallback (§6 rows 5, 6) and agreed Q3 covers four terms and excludes three special paths (SMM-AO-001); §6 row 2 stays open; §7.2 names the meshes, the fixture generator, the launch flags and the output transfer, and lets a fixture use a different mesh from the captures, which the owner approved; §6 row 2 filed as #7424 | — |
 | 7 | 2026-11-26 | Census correction found by Phase 1's reach test: an authored empty texture path is no texture, as the viewer reads it; §3.3 and §6 row 5 counts replaced (opacity 1,912 / 19 / 37 / 303; slot 2 without the flag 926). Added texture bytes are unchanged to the published precision. "At HEAD" statements pinned to `9fd45cc65`; §7.2 records A4's confirmed samples. No requirement changed | — |
 | 8 | 2026-11-29 | Sourced Starfield's material AO rule from Bethesda's Creation Kit. §6 row 2 records the difference in SMM-AO-001's environment probe treatment (#7424). | — |
+| 9 | 2026-12-06 | §7.2 records A6's confirmed samples, its fixed exposure and ray tier, and that it exercises flat ambient alone of SMM-AO-001's four terms. No requirement changed | — |
+| 10 | 2026-12-07 | ACTIVE → SHIPPED: every phase exit met, and Phase 3 closed with #7423. With the Phase 3 change, on 2026-12-06 and -07: A1, A3, A7 and A8 passed in the tests; A2's census and reach figures are unchanged; A4, A5 and A6 passed live. No GPU time delta was measured for opacity or occlusion; no phase exit asks for one. No requirement changed | — |

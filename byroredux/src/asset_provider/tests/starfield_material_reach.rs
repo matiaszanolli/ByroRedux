@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use byroredux_nif::import::{ImportedMaterial, ImportedTextureSource, OpacityHeld, PbrSource};
 use byroredux_plugin::esm::test_paths::{require_or_skip, starfield_data_dir};
-use byroredux_sfmaterial::{CdbMaterial, SLOT_METALNESS, SLOT_OPACITY, SLOT_ROUGHNESS};
+use byroredux_sfmaterial::{
+    CdbMaterial, SLOT_AMBIENT_OCCLUSION, SLOT_METALNESS, SLOT_OPACITY, SLOT_ROUGHNESS,
+};
 
 use super::super::constant_texture::constant_texture_value;
 use super::super::*;
@@ -26,9 +28,15 @@ enum Property {
     Opacity,
     Roughness,
     Metalness,
+    Occlusion,
 }
 
-const PROPERTIES: [Property; 3] = [Property::Opacity, Property::Roughness, Property::Metalness];
+const PROPERTIES: [Property; 4] = [
+    Property::Opacity,
+    Property::Roughness,
+    Property::Metalness,
+    Property::Occlusion,
+];
 
 impl Property {
     fn slot(self) -> u8 {
@@ -36,6 +44,7 @@ impl Property {
             Self::Opacity => SLOT_OPACITY,
             Self::Roughness => SLOT_ROUGHNESS,
             Self::Metalness => SLOT_METALNESS,
+            Self::Occlusion => SLOT_AMBIENT_OCCLUSION,
         }
     }
 
@@ -50,20 +59,15 @@ impl Property {
     /// Where a merged shape's property ended.
     fn end(self, material: &ImportedMaterial, pool: &byroredux_core::string::StringPool) -> End {
         match self {
-            Self::Opacity => {
-                let opacity = material.textures.opacity.and_then(|p| pool.resolve(p));
-                match (opacity, material.opacity_held) {
-                    (Some(_), _)
-                        if material.texture_sources.opacity != ImportedTextureSource::Mat =>
-                    {
-                        End::Override
-                    }
-                    (Some(path), _) if constant_texture_value(path).is_some() => End::Constant,
-                    (Some(_), _) => End::Map,
-                    (None, Some(held)) => End::Held(held),
-                    (None, None) => End::NoRule,
-                }
-            }
+            Self::Opacity => match material.opacity_held {
+                Some(held) if material.textures.opacity.is_none() => End::Held(held),
+                _ => role_end(material.textures.opacity, material.texture_sources.opacity, pool),
+            },
+            Self::Occlusion => role_end(
+                material.textures.occlusion,
+                material.texture_sources.occlusion,
+                pool,
+            ),
             Self::Roughness => {
                 scalar_end(material.roughness_source, material.textures.roughness.is_some())
             }
@@ -71,6 +75,20 @@ impl Property {
                 scalar_end(material.metalness_source, material.textures.metalness.is_some())
             }
         }
+    }
+}
+
+/// Where a role that carries its Constant as a generated texture ended.
+fn role_end(
+    path: Option<byroredux_core::string::FixedString>,
+    source: ImportedTextureSource,
+    pool: &byroredux_core::string::StringPool,
+) -> End {
+    match path.and_then(|p| pool.resolve(p)) {
+        Some(_) if source != ImportedTextureSource::Mat => End::Override,
+        Some(path) if constant_texture_value(path).is_some() => End::Constant,
+        Some(_) => End::Map,
+        None => End::NoRule,
     }
 }
 
@@ -175,9 +193,9 @@ fn starfield_material_property_reach() {
 
     // A database record, whatever spelling of its path a model uses.
     type Record = (u32, u32);
-    let mut reach: [Reach; 3] = Default::default();
+    let mut reach: [Reach; 4] = Default::default();
     let mut resolved: BTreeSet<Record> = BTreeSet::new();
-    let mut authors: BTreeMap<Record, [bool; 3]> = BTreeMap::new();
+    let mut authors: BTreeMap<Record, [bool; 4]> = BTreeMap::new();
     let mut models = 0usize;
 
     for path in &model_archives {
@@ -211,12 +229,12 @@ fn starfield_material_property_reach() {
                 let record = byroredux_sfmaterial::material_key(&material_path);
                 let authored = *authors.entry(record).or_insert_with(|| {
                     let Some(found) = materials.lookup_cdb_material(&material_path) else {
-                        return [false; 3];
+                        return [false; 4];
                     };
                     resolved.insert(record);
                     PROPERTIES.map(|property| property.is_authored(&found))
                 });
-                if authored == [false; 3] {
+                if authored == [false; 4] {
                     continue;
                 }
                 let _ = merge_external_material(

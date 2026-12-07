@@ -1065,6 +1065,7 @@ fn map_secondary_texture_handles(
         opacity: slot(&textures.opacity, TextureColorSpace::AsAuthored),
         roughness: slot(&textures.roughness, TextureColorSpace::AsAuthored),
         metalness: slot(&textures.metalness, TextureColorSpace::AsAuthored),
+        occlusion: slot(&textures.occlusion, TextureColorSpace::AsAuthored),
         decals: std::array::from_fn(|i| slot(&textures.decals[i], srgb)),
     }
 }
@@ -1544,6 +1545,7 @@ mod tests {
             opacity: some("opacity"),
             roughness: some("roughness"),
             metalness: some("metalness"),
+            occlusion: some("occlusion"),
             decals: [
                 some("decal_0"),
                 some("decal_1"),
@@ -1607,6 +1609,7 @@ mod tests {
             ("opacity", false, TextureColorSpace::AsAuthored),
             ("roughness", false, TextureColorSpace::AsAuthored),
             ("metalness", false, TextureColorSpace::AsAuthored),
+            ("occlusion", false, TextureColorSpace::AsAuthored),
             ("decal_0", false, TextureColorSpace::Srgb),
             ("decal_1", false, TextureColorSpace::Srgb),
             ("decal_2", false, TextureColorSpace::Srgb),

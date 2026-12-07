@@ -79,6 +79,8 @@ pub(crate) struct RefrTextureOverlay {
     /// Starfield TXST TX09 and TX08 (SMM-SRC-009), named roles likewise.
     pub(crate) roughness: Option<FixedString>,
     pub(crate) metalness: Option<FixedString>,
+    /// Starfield TXST TX17 (SMM-SRC-009), likewise.
+    pub(crate) occlusion: Option<FixedString>,
     /// BGSM v>2 / BGEM `lighting_texture`. Like `wrinkle`, this has no
     /// `BSShaderTextureSet` wire-slot analog (a raw TXST/XTXR override
     /// can never carry it) — the only producer is `fill_from_bgsm`, on
@@ -167,6 +169,7 @@ impl RefrTextureOverlay {
         Self::fill(&mut self.opacity, ts.opacity.as_deref(), pool);
         Self::fill(&mut self.roughness, ts.roughness.as_deref(), pool);
         Self::fill(&mut self.metalness, ts.metalness.as_deref(), pool);
+        Self::fill(&mut self.occlusion, ts.occlusion.as_deref(), pool);
         Self::fill(&mut self.material_path, ts.material_path.as_deref(), pool);
         // #972 / FO4-D4-NEW-09 — propagate `HasModelSpaceNormals` (bit 2
         // of `TextureSet.flags`) only when this TXST actually contributed

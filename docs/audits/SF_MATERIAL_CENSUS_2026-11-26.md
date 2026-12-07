@@ -383,3 +383,61 @@ is not measured.
 parser test covers the slots). The maps under texture streaming (A8 is a unit
 test). The installed loose `.mat` files, which now resolve both properties from
 their own layers and previously forwarded neither.
+
+## Phase 3 acceptance (ambient occlusion, #7423)
+
+Run on 2026-12-06 against the installed game, in the Studio viewer.
+
+**Reach** (`starfield_material_property_reach`, SMM-OBS-006), over the same
+68,459 models and 10,073 resolving records. The other three properties are
+unchanged.
+
+| Measure | Occlusion |
+|---|---:|
+| Records authoring data | 3,276 |
+| …on imported shapes | 80,692 |
+| …reaching on every shape, as Map | 3,188 |
+| …reaching on every shape, as Constant | 88 |
+| …with no recorded rule | 0 |
+
+**A6, fixture** (`scripts/starfield-material-acceptance.py a6`): every check
+passed, with exposure and the ray-quality tier fixed. Two runs without the
+tier fixed failed the direct-light view for the 1.0 fixture, one of them the
+final frame too: in each, that session's adaptive ray budget had dropped
+below the others', which made it noisier on every surface, walls included.
+`mat.dump` named both fixtures as Map and both unbound runs as absent.
+At eight points on the ribs the occlusion view read the lower of the
+screen-space value and the fixture's, within 2/255, for the known value and
+for 1.0. Screen-space occlusion runs from 0.71 to 1.00 across those points, so
+a product would have read differently. The direct-light and traced-share views
+were unchanged from the unbound run, and so was the final frame with 1.0. With
+bounce rays off (`r.dbg 0x10000000`), the indirect view was darker at all
+eight points with the known value than unbound.
+
+**Which of SMM-AO-001's terms this exercised:** flat ambient only. The
+exterior sky diffuse, the Skyrim directional ambient cube and the probe share
+of reflections do not occur in the viewer, and rest on
+`material_occlusion_combines_with_ssao_in_one_place`.
+
+**A6, vanilla captures** of `ribcage.nif`, same pose, exposure fixed, engine
+at `11e69359b` and with Phase 3. `mat.dump` names the ribcage's own occlusion
+map. **In the final frame the change is close to the noise:** over a crop
+around the ribcage, each frame a mean of five captures, the mean difference in
+luminance is 1.13 of 255 against 0.90 between two runs of the earlier engine.
+The room lights the mesh mostly with direct and bounce light, which occlusion
+must not touch. In the indirect view with bounce rays off the difference is
+clear: the crop darkens by 5.15 on average and 27.7 % of its pixels differ by
+more than 8, while two earlier-engine runs and a patch of back wall do not
+differ at all. The captures show game content and are not checked in.
+
+**Missing texture** (SMM-SRC-011, -OBS-002): with the `ao` fixture's occlusion
+map deleted, `mat.dump` showed the role as a placeholder, `tex.missing` listed
+the file as `slot=occlusion, src=mat`, and the occlusion view read the
+screen-space value alone at the eight points.
+
+**Added resident bytes** on `ribcage.nif`, streaming off: 0.7 MiB (3.6 MiB
+resident against 2.9 MiB at `11e69359b`). No GPU time delta was measured;
+Phase 3's exit does not ask for one.
+
+**Not checked.** A placed `TXST` override of TX17 in the viewer (a parser test
+covers the slot). The map under texture streaming (A8 is a unit test).

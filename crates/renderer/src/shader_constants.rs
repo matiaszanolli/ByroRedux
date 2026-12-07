@@ -2337,7 +2337,11 @@ mod tests {
     fn triangle_frag_does_not_modulate_ambient_with_single_sample_gi_ao() {
         let src = include_str!("../shaders/triangle.frag");
         assert!(
-            src.contains("float combinedAO = ((dbgFlags & DBG_DISABLE_AO) != 0u) ? 1.0 : ao;"),
+            // SSAO, joined by material occlusion (#7423); no traced term.
+            src.contains(
+                "float combinedAO = ambientOcclusionTerm(\n        \
+                 ((dbgFlags & DBG_DISABLE_AO) != 0u) ? 1.0 : texture(aoTexture, aoUV).r,"
+            ),
             "ambient occlusion must use the stable SSAO signal"
         );
         assert!(

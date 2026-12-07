@@ -377,7 +377,7 @@ fn bgsm_named_starfield_path_merges_from_cdb_on_sidecar_miss() {
 /// both (a landed role still listed as parked rots the spec) and never
 /// neither (a kind dropped from the parked table without a struct field is
 /// the silent-drop NIFAL forbids). Opacity (#7421), roughness and metalness
-/// (#7422) are roles; occlusion and transmission are parked. Routing `_rough`
+/// (#7422) and occlusion (#7423) are roles; transmission is parked. Routing `_rough`
 /// into the gloss-consuming `smooth_spec` slot would still be a silent sign
 /// flip. A role that lands fails the XOR below until the parked list is
 /// updated in the same change.
@@ -387,7 +387,7 @@ fn starfield_single_channel_kinds_are_parked_by_name_or_canonical() {
     const KINDS: [(&str, &str); 5] = [
         ("roughness", "_rough"),
         ("metalness", "_metal"),
-        ("ambient_occlusion", "_ao"),
+        ("occlusion", "_ao"),
         ("opacity", "_opacity"),
         ("transmissive", "_transmissive"),
     ];
@@ -441,10 +441,10 @@ fn starfield_single_channel_kinds_are_parked_by_name_or_canonical() {
     // span alone (no struct field to catch it) and the XOR must go false —
     // pre-#5003 the unanchored scan stayed green through exactly this
     // edit because the TXST slot map still mentioned the suffix.
-    assert!(span.contains("`_ao`"), "the kind this proof drops must be listed");
-    let mutilated = span.replace("`_ao`", "");
+    assert!(span.contains("`_transmissive`"), "the kind this proof drops must be listed");
+    let mutilated = span.replace("`_transmissive`", "");
     assert!(
-        !(false ^ mutilated.contains("`_ao`")),
+        !(false ^ mutilated.contains("`_transmissive`")),
         "a kind removed from the anchored span must trip the guard"
     );
 }

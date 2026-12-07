@@ -336,7 +336,7 @@ pub const VERTEX_BONE_WEIGHTS_OFFSET_FLOATS: u32 =
 // shader cannot share, so it indexes `materialWords[materialId * GPU_MATERIAL_STRIDE_WORDS + WORD]`.
 // Literals, because the build script that generates the header cannot see the host struct;
 // `gpu_material_word_constants_match_the_host_struct` pins each to `size_of` / `offset_of`.
-pub const GPU_MATERIAL_STRIDE_WORDS: u32 = 111;
+pub const GPU_MATERIAL_STRIDE_WORDS: u32 = 112;
 // The roughness floor of the CPU resolve (`PbrMaterial::MIN_ROUGHNESS`, pinned by
 // `the_shader_roughness_floor_is_the_resolve_floor`), which a roughness map obeys too.
 pub const MATERIAL_MIN_ROUGHNESS: f32 = 0.04;
@@ -2430,7 +2430,10 @@ pub const RENDER_DEBUG_MATERIAL_ROUGHNESS: u32 = 24;
 pub const RENDER_DEBUG_MATERIAL_METALNESS: u32 = 25;
 // HAIR-TAN-004 — the strand direction of hair-class surfaces as colour; grey elsewhere.
 pub const RENDER_DEBUG_HAIR_TANGENT: u32 = 26;
-pub const RENDER_DEBUG_MODE_MAX: u32 = RENDER_DEBUG_HAIR_TANGENT;
+// SMM-OBS-003 — the material-occlusion value the ambient terms receive after the SMM-AO-001 combine with
+// screen-space occlusion and the floors; white where nothing darkens.
+pub const RENDER_DEBUG_MATERIAL_OCCLUSION: u32 = 27;
+pub const RENDER_DEBUG_MODE_MAX: u32 = RENDER_DEBUG_MATERIAL_OCCLUSION;
 pub const RENDER_DEBUG_LEGACY_FLAGS: u32 = u32::MAX;
 
 // The interior sky mode (TD7-2026-11-28-03), packed as a float into the composite's `sky_lower.w` and the camera's
@@ -3598,6 +3601,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint RENDER_DEBUG_MATERIAL_ROUGHNESS),
     shader_define!(Uint RENDER_DEBUG_MATERIAL_METALNESS),
     shader_define!(Uint RENDER_DEBUG_HAIR_TANGENT),
+    shader_define!(Uint RENDER_DEBUG_MATERIAL_OCCLUSION),
     shader_define!(Uint RENDER_DEBUG_MODE_MAX),
     shader_define!(Uint INTERIOR_SKY_NONE),
     shader_define!(Uint INTERIOR_SKY_SHOW_SKY),

@@ -88,8 +88,8 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
   speaking and numbers the replies; the dialogue layers and voice are live
   ([`dialogue-trees.md`](docs/engine/dialogue-trees.md)).
 - Starfield CDB materials: `.mat` texture slots merge from the streaming CDB
-  index (`224a19372`, `18fce7e43`), and opacity, roughness and metalness are used
-  (#7421, #7422); ambient occlusion is not (#7423, under #7419).
+  index (`224a19372`, `18fce7e43`), and opacity, roughness, metalness and ambient
+  occlusion are used (#7421, #7422, #7423, under #7419).
 - Texture streaming (M39) is on by default only for BA2 DX10 sources (`render.texture_streaming`
   = Auto). BSA and loose sources wait on Phase 4, and a clean FO4 A9 soak is still open
   ([run record](docs/engine/texture-streaming.md#129-the-default-auto-2026-12-07)).
@@ -649,10 +649,10 @@ performance finding. The measured knob table is in
 - [ ] **One Starfield NIF (`meshes\marker_radius.nif`) asks for a 318 MB
   single allocation**, above `MAX_SINGLE_ALLOC_BYTES` (256 MB); raising the
   cap weakens the hostile-`u32` defence. One file in the corpus.
-- [ ] **Starfield material maps** ([#7419](https://github.com/matiaszanolli/ByroRedux/issues/7419),
-  [PRD](docs/prd/starfield-material-maps.md)). Reach over database records: opacity 1,953/2,875 (held: 920 no flag, 2 by layer), roughness 9,447/9,447, metalness 4,291/4,291; occlusion to come. Roughness/metalness GPU main-render delta on one table: none resolved (medians within 0.10 ms, samples 0.6 to 9.1).
+- **Starfield material maps** shipped (2026-12-07, [#7419](https://github.com/matiaszanolli/ByroRedux/issues/7419),
+  [PRD](docs/prd/starfield-material-maps.md)). Reach over database records: opacity 1,953/2,875 (held: 920 no flag, 2 by layer), roughness 9,447/9,447, metalness 4,291/4,291, occlusion 3,276/3,276. Roughness/metalness GPU main-render delta on one table: none resolved (medians within 0.10 ms, samples 0.6 to 9.1).
   Added texture, all levels / floors, at most ([record](docs/audits/SF_MATERIAL_CENSUS_2026-11-26.md)): opacity 1.19 GiB / 58 MiB, roughness 5.32 / 159, metalness 2.44 / 74,
-  occlusion 4.56 / 119, all four 13.48 / 408; by path: layer unresolved 2, no flag 926. Resident: sagebrush opacity +2.7 MiB, Gagarin statue roughness and metalness +1.3 MiB.
+  occlusion 4.56 / 119, all four 13.48 / 408; by path: layer unresolved 2, no flag 926. Resident: sagebrush opacity +2.7 MiB, Gagarin statue roughness and metalness +1.3 MiB, ribcage occlusion +0.7 MiB.
 - [ ] **Starfield material leftovers from #3398** (*tracked here only*, except
   #5509): a live Cydonia render (waits on the load fitting in memory,
   [PRD](docs/prd/memory-residency.md), active); decal settings, UV transform,

@@ -744,7 +744,7 @@ FO4 precombined CSG geometry also carries this full payload; the former
 *PrecombineMaterial* subset and field-by-field patch operation were removed.
 
 Texture paths cross the NIF boundary in one generic semantic contract:
-`MaterialTextureSet<T>`. Its 25 named roles plus four ordered decal layers cover
+`MaterialTextureSet<T>`. Its 26 named roles plus four ordered decal layers cover
 legacy `NiTexturingProperty`, `BSShaderTextureSet`, inline effect shaders, and
 BGSM/BGEM material files. The source-specific slot vocabulary is gone before
 runtime spawning; the same shape is reused as `MaterialTextureSet<Option<String>>`
@@ -761,17 +761,17 @@ cell unload uses it directly rather than maintaining a separate role list.
 
 **Starfield single-channel PBR kinds — parked by name (SF-2026-09-16-D3-01,
 #4429, recorded 2026-09-22).** Starfield authors separate single-channel maps
-with five first-class suffix kinds. Two are still parked (`_opacity` landed
+with five first-class suffix kinds. One is still parked (`_opacity` landed
 as the `opacity` role, #7421; the roughness and metalness suffixes as the
-`roughness` and `metalness` roles, #7422): <!-- parked-starfield-kinds: the anchored
+`roughness` and `metalness` roles, #7422; the occlusion suffix as the
+`occlusion` role, #7423): <!-- parked-starfield-kinds: the anchored
 span the #4429 XOR guard in asset_provider/tests/starfield_mat.rs scans; a
 kind lands by gaining a MaterialTextureSet role AND leaving this list in the
-same change. Keep this comment free of backticks (#5003) -->`_ao`,
-`_transmissive`<!-- /parked-starfield-kinds -->. Starfield's own TXST records carry all five in dedicated slots
+same change. Keep this comment free of backticks (#5003) -->`_transmissive`<!-- /parked-starfield-kinds -->. Starfield's own TXST records carry all five in dedicated slots
 (TX09 → `_rough`, TX08 → `_metal`, TX17 → `_ao`, TX19 → `_opacity`; measured
 over `Starfield.esm`'s 23 TXST records). A 45,756-file texture-archive census
 put 17,998 files (39%) on these five kinds. **`MaterialTextureSet` has no
-destination for the two parked ones**, and the near-miss roles are wrong, not
+destination for the parked one**, and the near-miss roles are wrong, not
 merely imperfect: `smooth_spec` is consumed as *gloss* (`roughness = mix(1.0,
 roughness, glossTexel.r)` in `triangle.frag`), so routing `_rough` there is a
 silent sign flip, and `specular` is a colour map, not metalness. CDB Phase 2
@@ -780,8 +780,8 @@ colour / normal / emissive forward through `apply_cdb_material`
 (`asset_provider/material/merge.rs`; the loose `.mat` JSON resolver #4277
 rides the same lookup), pinned by `mat_path_merges_cdb_authored_textures_when_indexed`
 and `mat_path_lookup_miss_keeps_presence_only_and_no_textures`
-(`asset_provider/tests/starfield_mat.rs`) — but the two parked kinds still
-have no `MaterialTextureSet` destination (the ao / transmissive CDB slots stay
+(`asset_provider/tests/starfield_mat.rs`) — but the parked kind still
+has no `MaterialTextureSet` destination (the transmissive CDB slot stays
 parked; #5381 moved `_height` out of the
 canonical `height` role because Starfield authors it as an alpha-layer blend,
 not parallax), so the recorded vocabulary below remains the contract the next
@@ -862,7 +862,7 @@ is undecided and needs a capture from the game. The contract for the
 parked kinds: each lands as a **named** `MaterialTextureSet`
 role with documented channel semantics, a `GpuMaterial` lane (lockstep
 `bindings.glsl` change against the record's size pin,
-`gpu_material_size_is_444_bytes`) and a `triangle.frag` consumer —
+`gpu_material_size_is_448_bytes`) and a `triangle.frag` consumer —
 never a CDB slot index, never a reuse of `smooth_spec`/`specular`. When the
 first role lands, `starfield_single_channel_kinds_are_parked_by_name_or_canonical`
 (the XOR guard beside the lookup-miss pin in `asset_provider/tests/starfield_mat.rs`)
@@ -873,8 +873,8 @@ forces this table and the struct to move together.
 roles land under ([PRD](../prd/starfield-material-maps.md); sources and the
 census are in the
 [Phase 0 record](../audits/SF_MATERIAL_CENSUS_2026-11-26.md)). Opacity is
-implemented (#7421), and so are roughness and metalness (#7422); occlusion is
-not yet. The
+implemented (#7421), and so are roughness and metalness (#7422) and occlusion
+(#7423). The
 format rules rest on one third-party source, the `fo76utils` viewer at
 `3797c893`.
 
@@ -893,8 +893,8 @@ format rules rest on one third-party source, the `fo76utils` viewer at
   colour-capable formats whatever the file declares, so that view reads the
   DX10 header: only an `_SRGB` DXGI format decodes as sRGB.
 - **One layer.** A slot's texture and replacement come from one layer.
-  `byroredux_sfmaterial::one_layer_slots` applies the rule for roughness and
-  metalness into `CdbMaterial::one_layer` (opacity has its own layer rule);
+  `byroredux_sfmaterial::one_layer_slots` applies the rule for roughness,
+  metalness and occlusion into `CdbMaterial::one_layer` (opacity has its own layer rule);
   colour, normal and emissive keep the independent first-wins merge.
 - **Texture and replacement.** The texture wins. The replacement is the
   source only when the layer authors no texture path. A texture that fails to
@@ -934,6 +934,14 @@ format rules rest on one third-party source, the `fo76utils` viewer at
   legacy environment-mask blend leave a mapped value alone, and weather applies
   after it. The sharp reflection ray shades its hit without either value, with
   or without a map.
+- **Occlusion** (`asset_provider/material/merge.rs`, #7423). A Map or a
+  Constant fills the `occlusion` role through the same helper as opacity; a
+  material with neither keeps no role and is lit as before. The visible surface
+  alone reads it (`include/material_occlusion.glsl`), into the four untraced
+  ambient terms that already take screen-space occlusion: exterior sky diffuse,
+  the Skyrim directional ambient cube, flat ambient and the probe share of
+  environment reflections. Each takes the lower of the two values, then its
+  floor (SMM-AO-001). Traced hits and direct light do not read it.
 - **Loose files.** `parse_loose_mat` reads the alpha settings, the opacity
   layer and the one-layer slots along the file's root → `LayerID` → `MaterialID` → `TextureSetID`
   graph, as the database lookup does, so a LOD material's settings no longer

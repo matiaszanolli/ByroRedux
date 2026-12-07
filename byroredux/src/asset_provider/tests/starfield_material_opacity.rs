@@ -164,6 +164,8 @@ pub(super) fn merge(
 fn cdb_property_sources_are_decided_at_the_merge() {
     // Roughness and metalness have their own cases (#7422).
     super::starfield_material_pbr::assert_database_sources();
+    // As does occlusion (#7423).
+    super::starfield_material_occlusion::assert_database_sources();
 
     let mut provider = database_provider("smm-sources");
     for case in CASES {
@@ -325,6 +327,8 @@ pub(super) fn loose_materials(
 fn loose_and_database_materials_resolve_the_same_property_sources() {
     // Roughness and metalness have their own cases (#7422).
     super::starfield_material_pbr::assert_loose_parity();
+    // As does occlusion (#7423).
+    super::starfield_material_occlusion::assert_loose_parity();
 
     let mut database = database_provider("smm-parity");
 
@@ -420,6 +424,7 @@ fn non_database_materials_leave_the_new_lanes_default() {
         assert_eq!(mesh.material.textures.opacity, None, "{path}");
         assert_eq!(mesh.material.textures.roughness, None, "{path}");
         assert_eq!(mesh.material.textures.metalness, None, "{path}");
+        assert_eq!(mesh.material.textures.occlusion, None, "{path}");
         assert_eq!(mesh.material.roughness_source, None, "{path}");
         assert_eq!(mesh.material.metalness_source, None, "{path}");
         assert_eq!(mesh.material.opacity_held, None, "{path}");
@@ -428,7 +433,12 @@ fn non_database_materials_leave_the_new_lanes_default() {
     // The lanes' defaults reach the GPU record as zero.
     let record = byroredux_renderer::vulkan::material::GpuMaterial::default();
     assert_eq!(
-        [record.opacity_map_index, record.roughness_map_index, record.metalness_map_index],
-        [0; 3]
+        [
+            record.opacity_map_index,
+            record.roughness_map_index,
+            record.metalness_map_index,
+            record.occlusion_map_index
+        ],
+        [0; 4]
     );
 }

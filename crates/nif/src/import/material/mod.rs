@@ -1319,6 +1319,7 @@ impl MaterialInfo {
             opacity: None,
             roughness: None,
             metalness: None,
+            occlusion: None,
             base_color: self.texture_path,
             normal: self.normal_map,
             emissive: self.glow_map,

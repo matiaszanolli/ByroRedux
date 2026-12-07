@@ -7,7 +7,7 @@
 //! in `docs/engine/nifal.md` ("Starfield material-map role contract").
 
 use byroredux_nif::import::{ImportedMaterial, OpacityHeld};
-use byroredux_sfmaterial::{CdbMaterial, SLOT_OPACITY};
+use byroredux_sfmaterial::{CdbMaterial, CdbSlotSet, SLOT_OPACITY};
 
 use crate::asset_provider::constant_texture::constant_texture_path;
 
@@ -58,22 +58,26 @@ pub(super) fn apply_cdb_opacity(
         material.opacity_held = Some(OpacityHeld::UnresolvedLayer);
         return None;
     };
-    // SMM-SRC-005 — the texture wins; the replacement is the source only
-    // when the layer authors no texture path. A texture that then fails to
-    // load shades as Absent (SMM-SRC-011), not as the replacement.
-    let source = layer
-        .texture(SLOT_OPACITY)
-        .map(str::to_owned)
-        .or_else(|| {
-            // SMM-SRC-004 — the red value of the replacement, linear.
-            layer
-                .replacement(SLOT_OPACITY)
-                .map(|[red, ..]| constant_texture_path(unorm8(red)))
-        });
+    let source = single_channel_source(layer, SLOT_OPACITY);
     if source.is_none() {
         material.opacity_held = authors_slot.then_some(OpacityHeld::UnsuppliedLayer);
     }
     source
+}
+
+/// The path a Map-or-Constant role takes from the one layer `slot` comes from
+/// (opacity and occlusion, whose Constants travel as generated textures).
+///
+/// SMM-SRC-005 — the texture wins; the replacement is the source only when the
+/// layer authors no texture path. A texture that then fails to load shades as
+/// Absent (SMM-SRC-011), not as the replacement.
+pub(super) fn single_channel_source(layer: &CdbSlotSet, slot: u8) -> Option<String> {
+    layer.texture(slot).map(str::to_owned).or_else(|| {
+        // SMM-SRC-004 — the red value of the replacement, linear.
+        layer
+            .replacement(slot)
+            .map(|[red, ..]| constant_texture_path(unorm8(red)))
+    })
 }
 
 /// Whether any layer authors a texture or an enabled replacement for slot 2.

@@ -545,6 +545,7 @@ impl DrawCommand {
             opacity_map_index: self.supplemental_texture_indices[slot::OPACITY],
             roughness_map_index: self.supplemental_texture_indices[slot::ROUGHNESS],
             metalness_map_index: self.supplemental_texture_indices[slot::METALNESS],
+            occlusion_map_index: self.supplemental_texture_indices[slot::OCCLUSION],
         }
     }
 
