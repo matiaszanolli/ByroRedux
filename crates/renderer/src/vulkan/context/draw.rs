@@ -206,6 +206,9 @@ impl VulkanContext {
         // TLAS is built (cluster cull above) and before the main render pass
         // reads the cache at its bounce hits.
         let rc = &mut self.radiance_cache;
+        // SAFETY: `cmd` is this slot's recording command buffer, outside a render
+        // pass, and `frame < MAX_FRAMES_IN_FLIGHT`; the cache is only ever used on
+        // the graphics queue.
         unsafe {
             rc.dispatch(
                 &self.device,
@@ -216,6 +219,7 @@ impl VulkanContext {
             );
         }
         // Barrier: resolve writes → fragment reads on the cache SSBO.
+        // SAFETY: `cmd` is recording; a global memory barrier names no handles.
         unsafe {
             memory_barrier(
                 &self.device,

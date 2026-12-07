@@ -132,6 +132,11 @@ pub const MAX_FRAMES_IN_FLIGHT: usize = 2;
 //      AS-build barrier), derived by reading rather than by validation, plus
 //      this all-slots wait. A grown scratch is already deferred-destroyed; the
 //      in-place rewrites are not.
+//  17. The radiance cache SSBO (`radiance_cache.rs`) — one device-local buffer
+//      whose header and entries are rewritten at the start of every frame,
+//      while frame N-1's fragment shader reads it. Ordered on the one queue by
+//      `RadianceCachePipeline::dispatch`'s entry barrier, plus this all-slots
+//      wait.
 //
 // #4601 — the wait's own argument is now pinned: the all-slots spelling
 // `wait_for_fences(&self.frame_sync.in_flight, true, u64::MAX)` is

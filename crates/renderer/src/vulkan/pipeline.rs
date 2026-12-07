@@ -270,12 +270,9 @@ pub struct PipelineSet {
 
 fn build_triangle_pipeline_layout(
     device: &ash::Device,
-    descriptor_set_layout: vk::DescriptorSetLayout,
-    scene_set_layout: vk::DescriptorSetLayout,
-    cache_set_layout: vk::DescriptorSetLayout,
+    set_layouts: &[vk::DescriptorSetLayout; 3],
 ) -> Result<vk::PipelineLayout> {
-    let set_layouts = [descriptor_set_layout, scene_set_layout, cache_set_layout];
-    let layout_info = vk::PipelineLayoutCreateInfo::default().set_layouts(&set_layouts);
+    let layout_info = vk::PipelineLayoutCreateInfo::default().set_layouts(set_layouts);
     unsafe {
         // SAFETY: `device` is the live logical device; `layout_info` borrows
         // `set_layouts`, whose descriptor-set-layout handles are device-owned,
@@ -287,22 +284,18 @@ fn build_triangle_pipeline_layout(
 }
 
 /// Creates the graphics pipelines with textured rendering.
+///
+/// `set_layouts` are bindless textures (set 0), scene (set 1) and the radiance
+/// cache (set 2).
 pub fn create_triangle_pipeline(
     device: &ash::Device,
     render_pass: vk::RenderPass,
     extent: vk::Extent2D,
-    descriptor_set_layout: vk::DescriptorSetLayout,
-    scene_set_layout: vk::DescriptorSetLayout,
-    cache_set_layout: vk::DescriptorSetLayout,
+    set_layouts: [vk::DescriptorSetLayout; 3],
     pipeline_cache: vk::PipelineCache,
     wireframe_supported: bool,
 ) -> Result<PipelineSet> {
-    let layout = build_triangle_pipeline_layout(
-        device,
-        descriptor_set_layout,
-        scene_set_layout,
-        cache_set_layout,
-    )?;
+    let layout = build_triangle_pipeline_layout(device, &set_layouts)?;
     triangle_pipeline_inner(
         device,
         render_pass,

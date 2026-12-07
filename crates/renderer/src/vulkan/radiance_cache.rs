@@ -9,19 +9,23 @@
 //! in a follow-up revision.
 //!
 //! The cache buffer is a single device-local SSBO shared across frames
-//! (no double-buffering per frame in flight — RCG-MEM-001). Frames are
-//! serialized by the queue fence, so there is no cross-frame race. The header
-//! (frame counter etc.) is rewritten each frame with `cmd_update_buffer`.
+//! (no double-buffering per frame in flight — RCG-MEM-001). It is zeroed and
+//! given a valid header when created, because every shader that touches it
+//! derives its slot mask from `cacheEntryCount`. The header (frame counter
+//! etc.) is rewritten each frame, before the update pass, with
+//! `cmd_update_buffer`. `dispatch`'s entry barrier orders that rewrite after
+//! the previous frame's accesses (rider list in `sync.rs`).
 
 use super::allocator::SharedAllocator;
 use super::buffer::GpuBuffer;
 use super::descriptors::{
-    write_storage_buffer, compute_binding, DescriptorPoolBuilder, PassHandles,
-    destroy_pass_objects,
+    compute_binding, destroy_pass_objects, layout_binding, memory_barrier, write_storage_buffer,
+    DescriptorPoolBuilder, PassHandles,
 };
 use super::pipeline::create_compute_pipeline;
 use super::reflect::{validate_set_layout, ReflectedShader};
 use super::sync::MAX_FRAMES_IN_FLIGHT;
+use super::texture::with_one_time_commands;
 use anyhow::{Context, Result};
 use ash::vk;
 
@@ -35,8 +39,13 @@ pub(super) const RADIANCE_CACHE_RESOLVE_COMP_SPV: &[u8] =
 // (RCG-MEM-001, RCG-MEM-003, RCG-LOD-005). Tuned in Phase 1 against the
 // A7 gate and VRAM ceiling.
 const CACHE_ENTRY_COUNT: u32 = 1 << 20;
-const CACHE_ENTRY_STRIDE: u64 = 64; // std430: vec4 + vec4 + u32 + u32 + u32 + u32
+// Bytes reserved per entry. The GLSL struct as declared (vec4 + vec4 + 4 × u32)
+// is 48 B under std430, so this over-allocates.
+const CACHE_ENTRY_STRIDE: u64 = 64;
 const CACHE_HEADER_WORDS: u64 = 6; // entryCount, frame, levelCount, staleFrames, occupancy, evictions
+// Where `entries[]` starts: std430 rounds the 24 B header up to the entry's
+// 16 B alignment.
+const CACHE_ENTRIES_OFFSET: u64 = (CACHE_HEADER_WORDS * 4).next_multiple_of(16);
 const CACHE_LEVEL_COUNT: u32 = 8; // logarithmic levels 0..=7
 
 /// Binding of the RadianceCacheBuffer in both shader stages (set 0).
@@ -79,10 +88,10 @@ impl RadianceCachePipeline {
         device: &ash::Device,
         allocator: &SharedAllocator,
         pipeline_cache: vk::PipelineCache,
+        queue: &std::sync::Mutex<vk::Queue>,
+        command_pool: vk::CommandPool,
     ) -> Result<Self> {
-        let cache_buffer_size =
-            (CACHE_HEADER_WORDS * 4 + CACHE_ENTRY_COUNT as u64 * CACHE_ENTRY_STRIDE)
-                as vk::DeviceSize;
+        let cache_buffer_size = cache_buffer_size_bytes();
 
         // Build a partially-initialized struct so `destroy()` can clean up on error.
         let mut partial = Self {
@@ -107,7 +116,8 @@ impl RadianceCachePipeline {
             cache_frame: 0,
         };
 
-        // ── Cache buffer (device-local, TRANSFER_DST for header updates) ──
+        // ── Cache buffer (device-local; TRANSFER_DST for the zero fill and header
+        // updates, TRANSFER_SRC for the telemetry copy) ──
         partial.cache_buffer = Some(try_or_cleanup!(
             partial,
             device,
@@ -116,10 +126,20 @@ impl RadianceCachePipeline {
                 device,
                 allocator,
                 cache_buffer_size,
-                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+                vk::BufferUsageFlags::STORAGE_BUFFER
+                    | vk::BufferUsageFlags::TRANSFER_DST
+                    | vk::BufferUsageFlags::TRANSFER_SRC,
             )
             .context("radiance cache buffer creation")
         ));
+        try_or_cleanup!(
+            partial,
+            device,
+            allocator,
+            partial
+                .initialize_buffer(device, queue, command_pool)
+                .context("radiance cache buffer initialisation")
+        );
 
         // ── Readback buffer for cacheOccupancy + cacheEvictions (RCG-DBG-003) ──
         partial.telemetry_buffer = Some(try_or_cleanup!(
@@ -175,28 +195,38 @@ impl RadianceCachePipeline {
         );
 
         // Validate layouts against SPIR-V reflections.
-        validate_set_layout(
-            0,
-            &bindings,
-            &[ReflectedShader {
-                name: "radiance_cache_update.comp",
-                spirv: RADIANCE_CACHE_UPDATE_COMP_SPV,
-            }],
-            "radiance_cache_update",
-            &[],
-        )
-        .context("radiance_cache_update layout drifted against shader")?;
-        validate_set_layout(
-            0,
-            &bindings,
-            &[ReflectedShader {
-                name: "radiance_cache_resolve.comp",
-                spirv: RADIANCE_CACHE_RESOLVE_COMP_SPV,
-            }],
-            "radiance_cache_resolve",
-            &[],
-        )
-        .context("radiance_cache_resolve layout drifted against shader")?;
+        try_or_cleanup!(
+            partial,
+            device,
+            allocator,
+            validate_set_layout(
+                0,
+                &bindings,
+                &[ReflectedShader {
+                    name: "radiance_cache_update.comp",
+                    spirv: RADIANCE_CACHE_UPDATE_COMP_SPV,
+                }],
+                "radiance_cache_update",
+                &[],
+            )
+            .context("radiance_cache_update layout drifted against shader")
+        );
+        try_or_cleanup!(
+            partial,
+            device,
+            allocator,
+            validate_set_layout(
+                0,
+                &bindings,
+                &[ReflectedShader {
+                    name: "radiance_cache_resolve.comp",
+                    spirv: RADIANCE_CACHE_RESOLVE_COMP_SPV,
+                }],
+                "radiance_cache_resolve",
+                &[],
+            )
+            .context("radiance_cache_resolve layout drifted against shader")
+        );
 
         // ── Update compute pipeline ───────────────────────────────────
         partial.update_pipeline = try_or_cleanup!(
@@ -256,6 +286,8 @@ impl RadianceCachePipeline {
             partial,
             device,
             allocator,
+            // SAFETY: the pool and set layouts were just created on `device`, and
+            // the pool was sized for exactly these `MAX_FRAMES_IN_FLIGHT` sets.
             unsafe {
                 device
                     .allocate_descriptor_sets(
@@ -272,6 +304,8 @@ impl RadianceCachePipeline {
             partial,
             device,
             allocator,
+            // SAFETY: the pool and set layouts were just created on `device`, and
+            // the pool was sized for exactly these `MAX_FRAMES_IN_FLIGHT` sets.
             unsafe {
                 device
                     .allocate_descriptor_sets(
@@ -290,6 +324,8 @@ impl RadianceCachePipeline {
             range: cache_buffer_size,
         }];
         for f in 0..MAX_FRAMES_IN_FLIGHT {
+            // SAFETY: both sets were just allocated on `device` and no command
+            // buffer uses them yet; `cache_info` names the live cache buffer.
             unsafe {
                 device.update_descriptor_sets(
                     &[
@@ -315,7 +351,11 @@ impl RadianceCachePipeline {
         }
 
         // Triangle set-2 cache binding (set 2 binding 0 for triangle.frag).
-        let triangle_bindings = [compute_binding(0, vk::DescriptorType::STORAGE_BUFFER)];
+        let triangle_bindings = [layout_binding(
+            0,
+            vk::DescriptorType::STORAGE_BUFFER,
+            vk::ShaderStageFlags::FRAGMENT,
+        )];
         partial.triangle_set_layout = try_or_cleanup!(
             partial,
             device,
@@ -338,6 +378,8 @@ impl RadianceCachePipeline {
             partial,
             device,
             allocator,
+            // SAFETY: the pool and set layouts were just created on `device`, and
+            // the pool was sized for exactly these `MAX_FRAMES_IN_FLIGHT` sets.
             unsafe {
                 device
                     .allocate_descriptor_sets(
@@ -348,18 +390,11 @@ impl RadianceCachePipeline {
                     .context("Failed to allocate radiance cache triangle descriptor sets")
             }
         );
-        for f in 0..MAX_FRAMES_IN_FLIGHT {
+        for &set in &partial.triangle_sets {
+            // SAFETY: `set` was just allocated on `device` and no command buffer
+            // uses it yet; `cache_info` names the live cache buffer.
             unsafe {
-                device.update_descriptor_sets(
-                    &[
-                        write_storage_buffer(
-                            partial.triangle_sets[f],
-                            0,
-                            &cache_info,
-                        ),
-                    ],
-                    &[],
-                );
+                device.update_descriptor_sets(&[write_storage_buffer(set, 0, &cache_info)], &[]);
             }
         }
 
@@ -373,7 +408,37 @@ impl RadianceCachePipeline {
         Ok(partial)
     }
 
-    /// Record the update + resolve dispatches into `cmd`.
+    /// Zero the whole buffer and write a valid header, as a fence-waited
+    /// one-time submit. Without it `cacheEntryCount` is whatever the allocation
+    /// held, and a shader's slot mask can reach far past the buffer.
+    fn initialize_buffer(
+        &self,
+        device: &ash::Device,
+        queue: &std::sync::Mutex<vk::Queue>,
+        command_pool: vk::CommandPool,
+    ) -> Result<()> {
+        let buffer = self.cache_buffer.as_ref().unwrap().buffer;
+        with_one_time_commands(device, queue, command_pool, |cmd| {
+            // SAFETY: `cmd` is recording (`with_one_time_commands`); `buffer` was
+            // just created on `device` with TRANSFER_DST usage and no other
+            // submission references it.
+            unsafe {
+                device.cmd_fill_buffer(cmd, buffer, 0, vk::WHOLE_SIZE, 0);
+                memory_barrier(
+                    device,
+                    cmd,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::AccessFlags::TRANSFER_WRITE,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::AccessFlags::TRANSFER_WRITE,
+                );
+                self.write_header(device, cmd);
+            }
+            Ok(())
+        })
+    }
+
+    /// Record the header rewrite and the update + resolve dispatches into `cmd`.
     ///
     /// Must be called after the TLAS is built (cluster cull has run) and
     /// before the main render pass reads the cache. The caller must insert a
@@ -381,8 +446,9 @@ impl RadianceCachePipeline {
     /// resolved entries.
     ///
     /// # Safety
-    /// Caller must ensure `cmd` is recording, `frame < MAX_FRAMES_IN_FLIGHT`,
-    /// and the cache buffer is not in use by another in-flight command buffer.
+    /// Caller must ensure `cmd` is recording outside a render pass,
+    /// `frame < MAX_FRAMES_IN_FLIGHT`, and that any earlier use of the cache
+    /// buffer is on the same queue.
     pub(super) unsafe fn dispatch(
         &mut self,
         device: &ash::Device,
@@ -391,7 +457,34 @@ impl RadianceCachePipeline {
         mut timers: Option<&mut super::gpu_timers::GpuPerFrameTimers>,
         screen_extent: vk::Extent2D,
     ) {
+        // SAFETY: per the function contract `cmd` is recording; the pipelines,
+        // layouts, sets and buffer are live objects of `device` owned by `self`.
         unsafe {
+            // The previous frame's compute writes, fragment reads and telemetry
+            // copy finish before the header is rewritten.
+            memory_barrier(
+                device,
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER
+                    | vk::PipelineStageFlags::FRAGMENT_SHADER
+                    | vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::SHADER_WRITE | vk::AccessFlags::TRANSFER_WRITE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::TRANSFER_WRITE,
+            );
+            // Written before the update pass: both passes read it, and the
+            // resolve pass adds to its zeroed counters.
+            self.cache_frame = self.cache_frame.wrapping_add(1);
+            self.write_header(device, cmd);
+            memory_barrier(
+                device,
+                cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::AccessFlags::TRANSFER_WRITE,
+                vk::PipelineStageFlags::COMPUTE_SHADER | vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+            );
+
             // ── Update pass ───────────────────────────────────────────
             if let Some(ref mut timers) = timers {
                 timers.cmd_start(super::gpu_timers::TimerPass::CacheUpdate, device, cmd, frame);
@@ -409,18 +502,22 @@ impl RadianceCachePipeline {
                 &[self.update_sets[frame]],
                 &[],
             );
-            let groups_x = (screen_extent.width as u32 + 15) / 16;
-            let groups_y = (screen_extent.height as u32 + 15) / 16;
+            let groups_x = screen_extent.width.div_ceil(16);
+            let groups_y = screen_extent.height.div_ceil(16);
             device.cmd_dispatch(cmd, groups_x, groups_y, 1);
             if let Some(ref mut timers) = timers {
                 timers.cmd_end(super::gpu_timers::TimerPass::CacheUpdate, device, cmd, frame);
             }
 
             // ── Resolve pass ──────────────────────────────────────────
-            // Increment the frame counter and rewrite the buffer header.
-            self.cache_frame = self.cache_frame.wrapping_add(1);
-            self.write_header(device, cmd);
-
+            memory_barrier(
+                device,
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_WRITE,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE,
+            );
             if let Some(ref mut timers) = timers {
                 timers.cmd_start(super::gpu_timers::TimerPass::CacheResolve, device, cmd, frame);
             }
@@ -437,7 +534,7 @@ impl RadianceCachePipeline {
                 &[self.resolve_sets[frame]],
                 &[],
             );
-            let resolve_groups = (CACHE_ENTRY_COUNT + 255) / 256;
+            let resolve_groups = CACHE_ENTRY_COUNT.div_ceil(256);
             device.cmd_dispatch(cmd, resolve_groups, 1, 1);
             if let Some(ref mut timers) = timers {
                 timers.cmd_end(super::gpu_timers::TimerPass::CacheResolve, device, cmd, frame);
@@ -450,17 +547,22 @@ impl RadianceCachePipeline {
 
     /// Write the cache buffer header via `cmd_update_buffer`.
     /// Header words: entryCount, frame, levelCount, staleFrames, occupancy(0), evictions(0).
-    fn write_header(&self, device: &ash::Device, cmd: vk::CommandBuffer) {
-        let level_count: u32 = CACHE_LEVEL_COUNT;
+    ///
+    /// # Safety
+    /// `cmd` must be recording outside a render pass, with the cache buffer
+    /// created on `device`; the caller orders the write against other accesses.
+    unsafe fn write_header(&self, device: &ash::Device, cmd: vk::CommandBuffer) {
         let stale_frames: u32 = 4;
         let header: [u32; CACHE_HEADER_WORDS as usize] = [
             CACHE_ENTRY_COUNT,
             self.cache_frame,
-            level_count,
+            CACHE_LEVEL_COUNT,
             stale_frames,
             0,
             0,
         ];
+        // SAFETY: see the function contract; the buffer has TRANSFER_DST usage and
+        // the 24-byte write is in range and 4-byte aligned.
         unsafe {
             device.cmd_update_buffer(
                 cmd,
@@ -479,6 +581,9 @@ impl RadianceCachePipeline {
         cmd: vk::CommandBuffer,
         frame: usize,
     ) {
+        // SAFETY: the caller records into `cmd` outside a render pass; both buffers
+        // are live, with TRANSFER_SRC / TRANSFER_DST usage, and the 8-byte region
+        // is in range of each.
         unsafe {
             let Some(ref telemetry) = self.telemetry_buffer else {
                 return;
@@ -603,6 +708,8 @@ impl RadianceCachePipeline {
         if let Some(ref mut buf) = self.telemetry_buffer {
             buf.destroy(device, allocator);
         }
+        // SAFETY: the caller guarantees no in-flight command buffer still uses
+        // these objects, all of which `self` created on `device`.
         unsafe {
             destroy_pass_objects(
                 device,
@@ -639,7 +746,7 @@ impl RadianceCachePipeline {
 
 /// Byte size of the shared cache SSBO (header + `CACHE_ENTRY_COUNT` entries).
 fn cache_buffer_size_bytes() -> vk::DeviceSize {
-    (CACHE_HEADER_WORDS * 4 + CACHE_ENTRY_COUNT as u64 * CACHE_ENTRY_STRIDE) as vk::DeviceSize
+    (CACHE_ENTRIES_OFFSET + CACHE_ENTRY_COUNT as u64 * CACHE_ENTRY_STRIDE) as vk::DeviceSize
 }
 
 /// Create a single descriptor set layout.
@@ -648,6 +755,7 @@ fn create_set_layout(
     bindings: &[vk::DescriptorSetLayoutBinding],
     name: &str,
 ) -> Result<vk::DescriptorSetLayout> {
+    // SAFETY: `device` is live and `bindings` outlives the call.
     unsafe {
         device
             .create_descriptor_set_layout(
@@ -664,6 +772,7 @@ fn create_pipeline_layout(
     set_layouts: &[vk::DescriptorSetLayout],
     name: &str,
 ) -> Result<vk::PipelineLayout> {
+    // SAFETY: `device` is live and `set_layouts` are its live handles.
     unsafe {
         device
             .create_pipeline_layout(
@@ -671,5 +780,33 @@ fn create_pipeline_layout(
                 None,
             )
             .with_context(|| format!("Failed to create radiance cache {name} pipeline layout"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_buffer_covers_the_header_and_every_entry() {
+        assert!(CACHE_ENTRY_COUNT.is_power_of_two(), "shaders mask with count - 1");
+        assert_eq!(CACHE_ENTRIES_OFFSET, 32);
+        assert_eq!(
+            cache_buffer_size_bytes(),
+            CACHE_ENTRIES_OFFSET + u64::from(CACHE_ENTRY_COUNT) * CACHE_ENTRY_STRIDE
+        );
+    }
+
+    /// Both passes read `cacheEntryCount`, so the header has to be written (at
+    /// creation, and in `dispatch` ahead of the update pass) before any dispatch.
+    #[test]
+    fn the_header_is_written_before_anything_reads_it() {
+        let source = crate::source_scan::production_text(include_str!("radiance_cache.rs"));
+        let body = |from: &str| &source[source.find(from).expect(from)..];
+        assert!(body("pub(super) fn new(").contains(".initialize_buffer("));
+        let dispatch = body("pub(super) unsafe fn dispatch(");
+        let header = dispatch.find("self.write_header(").expect("header write");
+        let update = dispatch.find("cmd_dispatch(").expect("update dispatch");
+        assert!(header < update, "header must precede the update dispatch");
     }
 }

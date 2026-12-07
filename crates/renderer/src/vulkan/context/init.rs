@@ -605,21 +605,15 @@ impl VulkanContext {
 
         let ComputePasses { cluster_cull, skin_compute, skin_palette, gpu_timers } = create_compute_passes(&device, &gpu_allocator, pipeline_cache, &scene_buffers, &device_caps);
 
-        // Radiance cache pipeline (RCG PRD, scaffold revision).
-        let radiance_cache = create_radiance_cache(&device, &gpu_allocator, pipeline_cache)?;
-
-        // 14. Graphics pipeline (with depth test + descriptor set layouts for set 0 + set 1).
-        // `fill_mode_non_solid_supported` gates the wireframe variant
-        // (#869) — when false, only the FILL opaque pipeline is built
-        // and `NiWireframeProperty` content silently renders filled.
-        let pipelines = pipeline::create_triangle_pipeline(
+        // 14. Graphics pipelines (depth test + descriptor sets 0-2) and the
+        // radiance cache that provides set 2.
+        let (radiance_cache, pipelines) = create_geometry_pipelines(
             &device,
-            render_pass,
-            render_extent,
-            texture_registry.descriptor_set_layout,
-            scene_buffers.descriptor_set_layout,
-            radiance_cache.triangle_cache_set_layout(),
+            &gpu_allocator,
             pipeline_cache,
+            (&graphics_queue, transfer_pool),
+            (render_pass, render_extent),
+            [texture_registry.descriptor_set_layout, scene_buffers.descriptor_set_layout],
             device_caps.fill_mode_non_solid_supported,
         )?;
 

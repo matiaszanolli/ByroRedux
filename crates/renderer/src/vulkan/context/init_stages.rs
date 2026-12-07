@@ -186,20 +186,44 @@ pub(super) fn create_compute_passes(
     ComputePasses { cluster_cull, skin_compute, skin_palette, gpu_timers }
 }
 
-pub(super) fn create_radiance_cache(
+/// The radiance cache and the triangle pipelines, which bind it as set 2.
+///
+/// `set_layouts` are the bindless-texture (set 0) and scene (set 1) layouts.
+/// `wireframe_supported` gates the wireframe variant (#869): when false, only
+/// the FILL opaque pipeline is built and `NiWireframeProperty` content silently
+/// renders filled.
+pub(super) fn create_geometry_pipelines(
     device: &ash::Device,
     gpu_allocator: &SharedAllocator,
     pipeline_cache: vk::PipelineCache,
-) -> Result<super::super::radiance_cache::RadianceCachePipeline> {
+    (graphics_queue, transfer_pool): (&std::sync::Mutex<vk::Queue>, vk::CommandPool),
+    (render_pass, render_extent): (vk::RenderPass, vk::Extent2D),
+    [textures_layout, scene_layout]: [vk::DescriptorSetLayout; 2],
+    wireframe_supported: bool,
+) -> Result<(
+    super::super::radiance_cache::RadianceCachePipeline,
+    super::super::pipeline::PipelineSet,
+)> {
     // Radiance cache pipeline (RCG PRD, scaffold revision). The cache
     // buffer + pipelines are a hard requirement: triangle.frag reads
     // `RadianceCacheBuffer` at set 2 unconditionally.
-    super::super::radiance_cache::RadianceCachePipeline::new(
+    let radiance_cache = super::super::radiance_cache::RadianceCachePipeline::new(
         device,
         gpu_allocator,
         pipeline_cache,
+        graphics_queue,
+        transfer_pool,
     )
-    .context("Radiance cache pipeline creation failed")
+    .context("Radiance cache pipeline creation failed")?;
+    let pipelines = super::super::pipeline::create_triangle_pipeline(
+        device,
+        render_pass,
+        render_extent,
+        [textures_layout, scene_layout, radiance_cache.triangle_cache_set_layout()],
+        pipeline_cache,
+        wireframe_supported,
+    )?;
+    Ok((radiance_cache, pipelines))
 }
 
 /// TSD-4.1 (#7152) — the terrain patch pass. `VulkanContext::new` reserves its
