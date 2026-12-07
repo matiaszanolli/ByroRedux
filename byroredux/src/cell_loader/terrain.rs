@@ -974,9 +974,9 @@ pub(super) fn dominant_land_texture(land: &esm::cell::LandscapeData) -> Option<u
 /// The Havok surface material a LAND tile's collider carries (#6048): the
 /// material of the tile's dominant ground texture — its `HNAM` byte
 /// (Oblivion / FO3 / FNV), else the id its `MNAM` `MATT` hashes to
-/// (Skyrim; `material_types` holds no FO4 entry, see
-/// `EsmCellIndex::material_type_havok`). `None` (the static default) when
-/// the default land dominates or the material is unresolved.
+/// (Skyrim / FO4, see `EsmCellIndex::material_type_havok`). `None` (the
+/// static default) when the default land dominates or the material is
+/// unresolved.
 fn land_surface_material(
     land: &esm::cell::LandscapeData,
     havok: &HashMap<u32, esm::cell::LandscapeTextureHavok>,
@@ -2852,9 +2852,9 @@ mod land_havok_tests {
         assert_eq!(dominant_land_texture(&tile), None);
     }
 
-    /// The material is the `HNAM` byte (Oblivion / FO3 / FNV); a Skyrim
-    /// texture names a `MATT`, which resolves through the MATT table, and an
-    /// unresolved `MATT` (FO4, or one the table lacks) gives no material.
+    /// The material is the `HNAM` byte (Oblivion / FO3 / FNV); a Skyrim or
+    /// FO4 texture names a `MATT`, which resolves through the MATT table, and
+    /// an unresolved `MATT` (one the table lacks) gives no material.
     #[test]
     fn surface_material_is_the_dominant_textures_hnam_or_matt_material() {
         let mut havok = HashMap::new();

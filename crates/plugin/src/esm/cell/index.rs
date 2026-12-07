@@ -220,9 +220,9 @@ pub struct EsmCellIndex {
     /// tile painted with the texture carries.
     pub landscape_texture_havok: HashMap<u32, super::LandscapeTextureHavok>,
     /// MATT form ID → the Havok surface material id its name hashes to
-    /// (#6048): what an LTEX `MNAM` resolves through. Skyrim only — see
-    /// `support::matt_havok_material` for the source and why FO4 /
-    /// Starfield stay empty.
+    /// (#6048): what an LTEX `MNAM` resolves through. Skyrim and FO4 — see
+    /// `support::matt_havok_material` for the sources and why Starfield
+    /// stays empty.
     pub material_type_havok: HashMap<u32, u32>,
     /// Starfield MTPT (Material Path) form ID → its `Material` path
     /// (#5757): the source an LMSW entry names through

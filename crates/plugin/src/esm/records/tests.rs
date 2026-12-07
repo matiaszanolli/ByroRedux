@@ -695,13 +695,13 @@ fn ltex_gnam_maps_landscape_layer_to_authored_grass() {
     );
 }
 
-/// #6048 — a Skyrim LTEX names its Havok material by MATT form; the MATT
-/// arm hashes the record's `MNAM` name (BSCRC32, lowercase) to the
-/// `SkyrimHavokMaterial` id the game's bhk leaves carry. The expected ids
-/// are nif.xml's `SKY_HAV_MAT_STONE` / `SKY_HAV_MAT_GRASS`. FO4 MATTs are
-/// routed but resolve to nothing: no source gives the id its shapes carry.
+/// #6048 — a Skyrim or FO4 LTEX names its Havok material by MATT form; the
+/// MATT arm hashes the record's `MNAM` name (BSCRC32, lowercase) to the id
+/// the game's collision shapes carry. The expected ids are nif.xml's
+/// `SKY_HAV_MAT_STONE` / `SKY_HAV_MAT_GRASS`, which FO4's Havok blobs carry
+/// too. Starfield MATTs are routed but resolve to nothing: unmeasured.
 #[test]
-fn matt_names_hash_to_the_skyrim_havok_material_id() {
+fn matt_names_hash_to_the_skyrim_and_fo4_havok_material_id() {
     let matt = |id: u32, name: &str| {
         build_record(
             b"MATT",
@@ -730,6 +730,14 @@ fn matt_names_hash_to_the_skyrim_havok_material_id() {
     esm.extend_from_slice(&group);
     let index = parse_esm(&esm).expect("synthetic FO4 MATT parses");
     assert_eq!(index.game, GameKind::Fallout4);
+    let ids = &index.cells.material_type_havok;
+    assert_eq!(ids.get(&0x0001_2F34), Some(&3_741_512_247), "FO4 Stone");
+    assert_eq!(ids.get(&0x0001_2F46), Some(&1_848_600_814), "FO4 Grass");
+
+    let mut esm = tes4_with_hedr(0.96); // Starfield
+    esm.extend_from_slice(&group);
+    let index = parse_esm(&esm).expect("synthetic Starfield MATT parses");
+    assert_eq!(index.game, GameKind::Starfield);
     assert!(index.cells.material_type_havok.is_empty());
 }
 

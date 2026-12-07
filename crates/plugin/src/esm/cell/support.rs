@@ -702,11 +702,16 @@ fn parse_ltex_group_inner(
 /// `Snow`, `Gravel`, `Sand`, `Mud`, `Ice`); the 15 others are block, weapon
 /// and creature materials the nif.xml enum does not enumerate.
 ///
-/// FO4 / Starfield author MATT too, but their collision rides the Havok
-/// packfile blob, so nothing sources what id their shapes carry; they stay
-/// `None` rather than borrowing Skyrim's rule.
+/// FO4: nif.xml has no enum for it, since its shapes ride the Havok packfile
+/// blob, so the rule was measured on the data (2026-12-07): 22,686 of the
+/// 23,763 blobs in `Fallout4 - Meshes.ba2` hold `BSCRC32` of one of the 147
+/// `Fallout4.esm` MATT names (113 distinct names), against 2 hits for the
+/// hashes of 147 altered names.
+///
+/// Starfield authors MATT too, but nothing has measured what id its shapes
+/// carry; it stays `None` rather than borrowing the rule.
 pub(crate) fn matt_havok_material(game: GameKind, subs: &[SubRecord]) -> Option<u32> {
-    if game != GameKind::Skyrim {
+    if !matches!(game, GameKind::Skyrim | GameKind::Fallout4) {
         return None;
     }
     let name = read_zstring(&subs.iter().find(|s| s.sub_type == *b"MNAM")?.data);
