@@ -736,7 +736,10 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v156 -> v157 (crafting-support PRD, #7658, CRFT-SAVE-001/002): `ItemInstance` gained `mods`, the Fallout 4
 /// object modifications installed on a copy (stable FormIDs, a required field); a v156 row has no record of them.
-pub const FORMAT_MAJOR: u16 = 157;
+///
+/// v157 -> v158 (hair-shading PRD, #7775, HAIR-CLS-001): `Material` gained the required `hair` class, so a
+/// v157 snapshot's `Material` column no longer decodes.
+pub const FORMAT_MAJOR: u16 = 158;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

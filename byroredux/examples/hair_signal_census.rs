@@ -16,6 +16,7 @@
 //! | `part_by_name` | `PNAM` of the head part whose editor id equals the shape name (`0of3` = a `HNAM` extra of a hair part), to test whether that link exists |
 //! | `own_part` | FaceGen heads only (HAIR-CLS-013): `own` = the shape name is an editor id in the NPC's own part list (`PNAM` parts and their `HNAM` extras), `other` = it names a part but not one of this NPC's, `none` = it names no part, `no_npc` / `no_list` = the head's NPC or its part list was not found |
 //! | `texture` | Base-colour path of the imported shape, for reading rows by hand. Never a signal |
+//! | `class` | What the engine's own classification makes of the imported shape (`ImportedMaterial::hair_class`) |
 //! | `test` / `blend` / `ref` | `NiAlphaProperty` bits as authored, before the importer's own rules, and the test's reference value (`-` with no test; a `.bgsm` alpha is not read) |
 //! | `zwrite` / `vcol` | From the imported shape of the same name: depth write, and vertex colour (`white`, `rgb`, `alpha`) |
 //!
@@ -25,9 +26,14 @@
 //! ```
 //!
 //! Rows go to stdout as TSV; counts go to stderr.
+//!
+//! The `engine:` counts are acceptance A2: every imported mesh of every archive is classified,
+//! so a mesh classed with no S1 or S6 of its own, or an S1 or S6 shape left unclassed, is
+//! listed whether or not it made a row.
 
 mod hair_census;
 
+use byroredux_core::ecs::components::hair::HairClass;
 use byroredux_core::string::StringPool;
 use byroredux_nif::corpus::is_nif_entry;
 use byroredux_nif::import::{ImportedMesh, import_nif};
@@ -79,6 +85,29 @@ fn own_part(records: &Records, model: &str, stem: &str, part: &str) -> &'static 
     }
 }
 
+/// The engine's classification of one imported mesh. The census reads the material file
+/// itself, so it supplies the `bHair` the engine's merge would have recorded.
+fn engine_class(mesh: &ImportedMesh, raw: Option<&hair_census::Shape>, pool: &StringPool) -> HairClass {
+    let mut material = mesh.material.clone();
+    if let Some(shape) = raw
+        && shape.material.as_ref().is_some_and(|(path, read)| *read && path.ends_with(".bgsm"))
+    {
+        material.material_file_hair = Some(shape.signals.contains("S5"));
+    }
+    let base_color = material.textures.base_color.and_then(|key| pool.resolve(key));
+    material.hair_class(base_color)
+}
+
+fn class_label(class: HairClass) -> String {
+    match class {
+        HairClass::Surface => "surface".into(),
+        HairClass::Fibre(signal) => format!("fibre ({})", signal.label()),
+        HairClass::Withheld(signal, why) => {
+            format!("withheld ({}: {})", signal.label(), why.label())
+        }
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let mut masters = Vec::new();
     let mut material_archives = Vec::new();
@@ -105,7 +134,7 @@ fn main() -> anyhow::Result<()> {
     let (mut parsed, mut unreadable, mut hair_blocks) = (0usize, 0usize, 0usize);
 
     println!(
-        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tref\tzwrite\tvcol\tmaterial\tmaterial_read\tpart_by_name\town_part\ttexture"
+        "archive\tmodel\tshape\tsignals\trecord\tsss\thair_name\tfacegen\ttest\tblend\tref\tzwrite\tvcol\tmaterial\tmaterial_read\tpart_by_name\town_part\ttexture\tclass"
     );
     for path in &meshes {
         let archive = Archive::open(path)?;
@@ -138,6 +167,28 @@ fn main() -> anyhow::Result<()> {
             let facegen = model.contains("facegen");
             let model_names_hair = names_hair(&model);
             let found = shapes(&scene, &mut materials);
+            let mut pool = StringPool::new();
+            let imported = import_nif(&scene, &mut pool);
+            // A2: classify everything the engine would import, candidate or not.
+            for mesh in &imported {
+                let name = mesh.name.as_deref().unwrap_or("");
+                let raw = found.iter().find(|(n, _)| n == name).map(|(_, s)| s);
+                let signalled =
+                    raw.is_some_and(|s| s.signals.contains("S1") || s.signals.contains("S6"));
+                let class = engine_class(mesh, raw, &pool);
+                if class != HairClass::Surface || signalled {
+                    *counts
+                        .entry(format!(
+                            "engine: {}, own S1/S6 {}",
+                            class_label(class),
+                            u8::from(signalled)
+                        ))
+                        .or_default() += 1;
+                    if class == HairClass::Surface || !signalled {
+                        eprintln!("# engine mismatch: {model} :: {name} -> {}", class_label(class));
+                    }
+                }
+            }
             if record.is_none()
                 && found
                     .iter()
@@ -145,8 +196,6 @@ fn main() -> anyhow::Result<()> {
             {
                 continue;
             }
-            let mut pool = StringPool::new();
-            let imported = import_nif(&scene, &mut pool);
             for (name, shape) in found {
                 // S3 and S4 alone also appear on surfaces that are not hair, so they are
                 // reported but do not make a shape a signal carrier.
@@ -180,8 +229,12 @@ fn main() -> anyhow::Result<()> {
                     .and_then(|m| m.material.textures.base_color)
                     .and_then(|key| pool.resolve(key))
                     .unwrap_or("-");
+                let class = mesh.map_or_else(
+                    || "?".to_string(),
+                    |m| class_label(engine_class(m, Some(&shape), &pool)),
+                );
                 println!(
-                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}\t{part}\t{own_part}\t{texture}",
+                    "{archive_name}\t{model}\t{name}\t{signals}\t{record}\t{}\t{}\t{}\t{}\t{}\t{}\t{zwrite}\t{vcol}\t{material}\t{}\t{part}\t{own_part}\t{texture}\t{class}",
                     u8::from(shape.sss),
                     u8::from(hair_name),
                     u8::from(facegen),

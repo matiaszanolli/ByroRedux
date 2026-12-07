@@ -2,6 +2,7 @@
 //! `ImportedMaterial`.
 
 use super::*;
+use byroredux_core::ecs::components::hair::{HairClass, HairSignal, HairWithheld};
 
 /// The recorded rule holding authored Starfield opacity data unused
 /// (docs/prd/starfield-material-maps.md §5.2).
@@ -53,6 +54,45 @@ impl ImportedMaterial {
         self.bgsm_pbr_scalars_authored
             || self.roughness_source.is_some_and(PbrSource::is_database_authored)
     }
+
+    /// The hair class these signals translate to (M57, PRD `hair-shading`
+    /// §5.1). `base_color` is the effective base-colour path, after any
+    /// reference's texture swap.
+    ///
+    /// Every per-game difference in reading a signal lives here
+    /// (HAIR-CLS-008), so the renderer sees one class. A path never *sets*
+    /// the class (HAIR-CLS-006); the one folder rule below only withholds it.
+    pub fn hair_class(&self, base_color: Option<&str>) -> HairClass {
+        use crate::import::TextureSlotLayout as Layout;
+        // S6. Only the Fallout 3 / New Vegas lit shader sets this.
+        if self.fallout_hair {
+            return HairClass::Fibre(HairSignal::FalloutHairFlag);
+        }
+        // S1. Fallout 76 and Starfield layouts are later work or out of scope.
+        let hair_tint = self.shader_type == crate::import::bs_lighting::HAIR_TINT
+            && matches!(self.texture_slot_layout, Layout::Skyrim | Layout::Fallout4);
+        if !hair_tint {
+            return HairClass::Surface;
+        }
+        let signal = HairSignal::HairTintShader;
+        if self.material_file_hair == Some(false) {
+            return HairClass::Withheld(signal, HairWithheld::MaterialFileHairOff);
+        }
+        if self.texture_slot_layout == Layout::Skyrim
+            && base_color.is_some_and(in_armor_folder)
+        {
+            return HairClass::Withheld(signal, HairWithheld::ArmorTexture);
+        }
+        HairClass::Fibre(signal)
+    }
+}
+
+/// Whether any folder of `path` is named `armor` (HAIR-CLS-016). The file
+/// name itself does not count.
+fn in_armor_folder(path: &str) -> bool {
+    path.rsplit(['\\', '/'])
+        .skip(1)
+        .any(|folder| folder.eq_ignore_ascii_case("armor"))
 }
 
 impl PbrSource {
@@ -452,8 +492,8 @@ pub struct ImportedMaterial {
     /// Whether the source shader is a dedicated mesh-water shader.
     pub is_water_shader: bool,
     /// The FO3/FNV lit shader authors its `Hair` bit: this mesh's vertex
-    /// colours are a tint mask, not a colour (#6130). Raw-tier fact for the
-    /// NPC spawn hook; no canonical component reads it.
+    /// colours are a tint mask, not a colour (#6130). The NPC spawn hook
+    /// reads it for that, and [`Self::hair_class`] reads it as signal S6.
     pub fallout_hair: bool,
     /// The base colour is a race-skin texture: authored under
     /// `textures\characters\`, and not one of Oblivion's underwear / groin
@@ -510,6 +550,10 @@ pub struct ImportedMaterial {
     /// the CDB path). Read by the glass keyword promotion in
     /// `classify_glass_into_material`.
     pub external_material_resolved: bool,
+    /// The `bHair` flag of the `.bgsm` the mesh names; `None` when no
+    /// `.bgsm` was read. Read by
+    /// [`Self::hair_class`] alone (HAIR-CLS-011).
+    pub material_file_hair: Option<bool>,
     /// Why a Starfield material that authors opacity data has no opacity
     /// source. `None` when it has one, or authors nothing. Decided by
     /// `merge_external_material` alone (SMM-SRC-001); read by `mat.dump` and
@@ -700,6 +744,7 @@ impl Default for ImportedMaterial {
             back_lighting: false,
             from_bgsm: false,
             external_material_resolved: false,
+            material_file_hair: None,
             opacity_held: None,
             roughness_source: None,
             metalness_source: None,

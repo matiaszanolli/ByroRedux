@@ -1,0 +1,23 @@
+[
+ {
+  "view": "back",
+  "painted": 31205,
+  "classed": 31869,
+  "fallback": 0,
+  "painted_and_classed": 31050
+ },
+ {
+  "view": "profile",
+  "painted": 43748,
+  "classed": 44593,
+  "fallback": 0,
+  "painted_and_classed": 43246
+ },
+ {
+  "view": "front",
+  "painted": 19376,
+  "classed": 20118,
+  "fallback": 0,
+  "painted_and_classed": 19148
+ }
+]

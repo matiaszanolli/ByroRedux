@@ -1967,6 +1967,11 @@ pub const MAT_FLAG_BACK_LIGHTING: u32 = 1 << 15;
 /// by Cornell reference rungs; no content producer sets it. Bit 24: the first
 /// of the free bits above the `EFFECT_LI` byte.
 pub const MAT_FLAG_LAMBERTIAN_REFERENCE: u32 = 1 << 24;
+/// M57 — hair-class material. See `material_flag::HAIR`.
+pub const MAT_FLAG_HAIR: u32 = 1 << 25;
+/// M57 — coverage below which the hair debug views cut a card's texel: the
+/// design's core threshold, 90 / 255.
+pub const HAIR_VIEW_MIN_COVERAGE: f32 = 90.0 / 255.0;
 // `MAT_FLAG_EFFECT_LI_SHIFT` — bit offset for the 8-bit
 // `BSEffectShaderProperty.lighting_influence` byte packed into bits
 // 16-23 of `materialFlags`. Extract via
@@ -2414,7 +2419,9 @@ pub const RENDER_DEBUG_MATERIAL_OPACITY: u32 = 23;
 // the value the traced-hit sampling read where the reflection ray lands (magenta where it hits nothing).
 pub const RENDER_DEBUG_MATERIAL_ROUGHNESS: u32 = 24;
 pub const RENDER_DEBUG_MATERIAL_METALNESS: u32 = 25;
-pub const RENDER_DEBUG_MODE_MAX: u32 = RENDER_DEBUG_MATERIAL_METALNESS;
+// HAIR-TAN-004 — the strand direction of hair-class surfaces as colour; grey elsewhere.
+pub const RENDER_DEBUG_HAIR_TANGENT: u32 = 26;
+pub const RENDER_DEBUG_MODE_MAX: u32 = RENDER_DEBUG_HAIR_TANGENT;
 pub const RENDER_DEBUG_LEGACY_FLAGS: u32 = u32::MAX;
 
 // The interior sky mode (TD7-2026-11-28-03), packed as a float into the composite's `sky_lower.w` and the camera's
@@ -3426,6 +3433,8 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint MAT_FLAG_RIM_LIGHTING),
     shader_define!(Uint MAT_FLAG_BACK_LIGHTING),
     shader_define!(Uint MAT_FLAG_LAMBERTIAN_REFERENCE),
+    shader_define!(Uint MAT_FLAG_HAIR),
+    shader_define!(Float HAIR_VIEW_MIN_COVERAGE),
     shader_define!(Uint MAT_FLAG_MSN_HAS_AUTHORED_Z),
     shader_define!(Uint MAT_FLAG_EFFECT_LI_SHIFT),
     HeaderLine::Blank,
@@ -3576,6 +3585,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Uint RENDER_DEBUG_MATERIAL_OPACITY),
     shader_define!(Uint RENDER_DEBUG_MATERIAL_ROUGHNESS),
     shader_define!(Uint RENDER_DEBUG_MATERIAL_METALNESS),
+    shader_define!(Uint RENDER_DEBUG_HAIR_TANGENT),
     shader_define!(Uint RENDER_DEBUG_MODE_MAX),
     shader_define!(Uint INTERIOR_SKY_NONE),
     shader_define!(Uint INTERIOR_SKY_SHOW_SKY),

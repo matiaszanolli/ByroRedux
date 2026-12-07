@@ -21,6 +21,7 @@ pub mod lock;
 pub mod owned;
 pub mod global_transform;
 pub mod groundcover;
+pub mod hair;
 pub mod flee_package;
 pub mod ambush;
 pub mod find_package;
@@ -67,6 +68,7 @@ pub use camera::{
     ActiveCamera, Camera, DepthBand, DepthFieldStats, DepthMapping, DEFAULT_RENDER_DISTANCE,
 };
 pub use cell_root::{CellFormId, CellRoot};
+pub use hair::{HairClass, HairSignal, HairWithheld};
 pub use collision::{CollisionShape, MotionType, RigidBodyData};
 pub use creature_attack::CreatureAttack;
 pub use escort::{EscortBehavior, EscortState, Escorted};

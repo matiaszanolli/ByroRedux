@@ -1519,6 +1519,7 @@ impl MaterialInfo {
             water_shader_flags: self.water_shader_flags,
             is_water_shader: self.is_water_shader,
             fallout_hair: self.fallout_hair,
+            material_file_hair: None,
             character_skin,
             material_path: self.material_path,
             // #4282 — the FO4+/FO76+ wetness/luminance captures cross the

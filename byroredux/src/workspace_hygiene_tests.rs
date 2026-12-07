@@ -1771,7 +1771,10 @@ fn example_targets_hold_their_per_crate_ceilings() {
         // Hair shading Phase 0 (#7774) re-measure: +1 target / +326 LOC — `hair_scalp_gap.rs`, the
         // card-to-head distance HAIR-SHD-010 asks for (it needs the plugin, bsa, nif and bgsm crates
         // together); the classing rule it shares with the input census moved to `hair_census/mod.rs`.
-        ("byroredux", 8, 1879),
+        // Hair shading Phase 1 (#7775) re-measure: +53 LOC, no new target — the signal census also
+        // runs the engine's classification on every imported mesh and reports any disagreement with
+        // the raw signals, which is how acceptance A2 is read.
+        ("byroredux", 8, 1932),
         // #6818 — near_mirror_gloss_census measures the archive bindings behind the BGSM fallback.
         ("bgsm", 1, 118),
         // #5912 — +1: `fuz_census.rs`, the grounding probe for the .fuz

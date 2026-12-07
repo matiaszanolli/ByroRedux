@@ -1567,11 +1567,13 @@ mod tests {
             "only execution ordering may differ, not shading or resource interfaces"
         );
         // A new discard needs a fresh review of the CPU eligibility certificate.
+        // The seventh (M57 hair views) is behind INSTANCE_FLAG_ALPHA_BLEND, which
+        // the certificate excludes.
         assert_eq!(
             include_str!("../../shaders/triangle.frag")
                 .matches("discard;")
                 .count(),
-            6,
+            7,
             "review DrawCommand::allows_early_fragment_tests for the new coverage path"
         );
     }

@@ -184,6 +184,9 @@ fn save_type_sources() -> Vec<PathBuf> {
         // `RigidBodyData`) are fingerprinted too, although neither is saved
         // any more — an edit to them demands a baseline refresh, not a bump.
         manifest.join("../crates/core/src/ecs/components/collision.rs"),
+        // #7775 — `HairClass` and its two enums are the type of the saved
+        // `Material.hair`; their derives are `inspect`-gated.
+        manifest.join("../crates/core/src/ecs/components/hair.rs"),
     ]);
     candidates.sort();
     candidates.dedup();
@@ -924,7 +927,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7589 — refreshed WITH a major bump (v154 -> v155): `ObScriptLedger` lost its `evidence` column.
     // #7695 — refreshed WITH a major bump (v155 -> v156): the new saved `ForceGreetDirective` column.
     // #7658 — refreshed WITH a major bump (v156 -> v157): `ItemInstance` gained the required `mods` list.
-    const BASELINE_MAJOR: u16 = 157;
+    // #7775 — refreshed WITH a major bump (v157 -> v158): `Material` gained the required `hair` class.
+    const BASELINE_MAJOR: u16 = 158;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1425,7 +1429,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7695 — v156: `ForceGreetDirective` (a script's, the alarm's or the rush's greeting) joined the saved
     // registry as a NEW component column, refreshed WITH the major bump above.
     // #7658 — v157: `ItemInstance.mods` (the installed object modifications), refreshed WITH the major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xa3a1_c190_1213_daea;
+    // #7775 — v158: `Material.hair` (`HairClass`), refreshed WITH the major bump above.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xc22d_4a65_f727_b7d1;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.
@@ -1726,6 +1731,7 @@ fn source_discovery_follows_registry_and_nested_save_modules() {
         "sdk/src/identity.rs",
         "sdk/src/script_function.rs",
         "core/src/ecs/components/collision.rs",
+        "core/src/ecs/components/hair.rs",
         "core/src/ecs/components/actor_values.rs",
         "core/src/ecs/components/restoration.rs",
         "scripting/src/actor_value_save.rs",
