@@ -420,6 +420,10 @@ jobs:
   vulkan-validation:
     name: Vulkan validation layers (lavapipe)
     runs-on: ubuntu-24.04
+    # The job normally takes about 10 minutes. Without a limit a stalled bench
+    # holds the runner for GitHub's 6-hour default; one first frame has taken
+    # 588 s where it usually takes about 32 s.
+    timeout-minutes: 30
     env:
       # #2137 / CONC-D4-NEW-01 — this is the only CI job that boots the real
       # engine, so it is the only place rayon dispatches the parallel batch
