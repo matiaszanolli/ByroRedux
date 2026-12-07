@@ -1,6 +1,8 @@
 # Hair and Fur Shading — Product Requirements
 
-**Status**: ACTIVE (2026-12-06). Revision 10 takes fibre absorption and highlight
+**Status**: ACTIVE (2026-12-06). Revision 11 keeps three Skyrim armour shapes
+marked Hair Tint out of the hair class (new HAIR-CLS-016, decided by the owner);
+its other changes (HAIR-SHD-010, A14, §6 row 2) await approval. Revision 10 takes fibre absorption and highlight
 widths from Karis 2016 (HAIR-BSDF-003, -004, Q1), drops a wrong example from
 HAIR-BSDF-007, derives Oblivion's strand direction under the confidence rule
 (Q11) and closes the verify items Phase 0 answered, with the owner's approval. Revision 9 closes the Starfield and FaceGen
@@ -335,7 +337,7 @@ older cards; Q7 does not depend on it.
   MUST NOT be `material_kind` 6 for non-Skyrim sources (HAIR-CLS-008).
 - **HAIR-CLS-002.** A Skyrim or FO4 `BSLightingShaderProperty` of shader
   type 6 (S1) MUST translate to the hair class with source `shader`, except
-  where HAIR-CLS-011 overrules it.
+  where HAIR-CLS-011 or HAIR-CLS-016 overrules it.
 - **HAIR-CLS-003.** A Fallout 4 material whose BGSM sets `bHair` (S5) MUST
   translate to the hair class with source `material`, whether or not the
   NIF also authors S1.
@@ -351,8 +353,9 @@ older cards; Q7 does not depend on it.
   has `bHair` off, as the vanilla beard materials do. On Skyrim, Oblivion,
   FO3 and FNV a record MUST NOT set the class.
 - **HAIR-CLS-006.** What a path, texture name, node name or editor ID says
-  MUST NOT set the hair class. The one use of a name is the exact identity
-  link of HAIR-CLS-013. A census test MUST pin that a mesh whose texture
+  MUST NOT set the hair class. The one use of a name to set it is the exact
+  identity link of HAIR-CLS-013, and the one use to withhold it is the folder
+  rule of HAIR-CLS-016. A census test MUST pin that a mesh whose texture
   path contains `hair` but carries no signal translates to `surface`.
 - **HAIR-CLS-007.** Creature fur MAY take the hair class only through a
   signal of §3.1 on the creature's own mesh or material (Q5). The census
@@ -408,6 +411,13 @@ older cards; Q7 does not depend on it.
   and a mapping that cannot be tied to a source MUST be a stated engine
   choice. The per-field mapping is written into the design before Phase 5
   starts.
+- **HAIR-CLS-016.** On Skyrim LE and SE, a shape whose base-colour texture
+  is inside a folder named `armor` (compared without case) MUST NOT take the
+  hair class from its shader (S1, with or without S3 and S4). It is a stated
+  exception for an authoring slip in the game's data: on Skyrim SE it matches
+  the three Falmer cuirass shapes of §6 row 12 and no other shape the census
+  finds with these signals
+  ([engine design § cuirass shapes](../engine/hair-shading.md#skyrim-cuirass-shapes-with-hair-tint-prd-6-row-12-2026-12-06)).
 
 ### 5.2 Prepared inputs (`HAIR-DER`)
 
@@ -569,8 +579,12 @@ older cards; Q7 does not depend on it.
 - **HAIR-SHD-008.** A debug command MUST report the per-frame count of
   shadow rays that exhaust `MAX_ALPHA_SKIP_LAYERS` inside hair
   (HAIR-SHD-004), the numerator of the shadow walk exhaustion metric (§8).
-- **HAIR-SHD-010.** A hair card at the smallest card-to-head gap Phase 0
-  measures MUST cast a shadow on the skin below it, shown by a Cornell rung.
+- **HAIR-SHD-010.** A hair card 0.03 units above skin MUST cast a shadow on
+  the skin below it, shown by a Cornell rung. The value is an engine choice:
+  Phase 0 found no smallest card-to-head gap, because cards cross the skin
+  ([engine design § card-to-head gap](../engine/hair-shading.md#card-to-head-gap-hair-shd-010-2026-12-06)).
+  **Phase 2: verify** it far from the render origin, where a shadow ray starts
+  up to 0.125 units off the surface it leaves.
 
 ### 5.6 Core and fringe (`HAIR-EDGE`)
 
@@ -657,7 +671,7 @@ older cards; Q7 does not depend on it.
 | # | Original behaviour | Redux behaviour | Becomes redundant | Risk and its requirement |
 |---|---|---|---|---|
 | 1 | Skyrim and FO4 hair is drawn by the games' own HairTint pixel shaders. Their lighting terms are not documented; nif.xml documents only the inputs (shader type 6, `Hair Tint Color`, `Hair_Soft_Lighting`, `Anisotropic_Lighting`). | A fibre BSDF from the published literature (HAIR-BSDF-001). | Texture mods that bake a highlight band into hair diffuse to fake an anisotropic look. | Baked highlights double up with the fibre R lobe and look over-shiny. HAIR-OBS-004 gives A/B; the Phase 0 baseline names the mods to watch. |
-| 2 | FO3/FNV hair: the shipped HairTint pixel shader lerps from neutral 0.5 to the tint by vertex green and doubles the result. Source: the disassembly of the games' own `shaderpackage003.sdp` (`SM3002.pso` and siblings) recorded with #6130; no published documentation exists. **Phase 0: verify** the disassembly once more against the shipped package before the clamp of HAIR-BSDF-003 is sized on it. | The same bake runs first, then the result feeds absorption (HAIR-CLS-004). | — | The ×2 overlay can push colour above 1, where a fibre would amplify the light passing through it. HAIR-BSDF-003 clamps the input. |
+| 2 | FO3/FNV hair: the shipped HairTint pixel shader lerps from neutral 0.5 to the tint by vertex green and doubles the result. Source: the disassembly of the games' own shader packages (#6130), re-checked in Phase 0: all 240 HairTint pixel shaders in packages 003 to 019 of both games match ([engine design § hair tint](../engine/hair-shading.md#fo3--fnv-hair-tint-prd-6-row-2-2026-12-06)); no published documentation exists. | The same bake runs first, then the result feeds absorption (HAIR-CLS-004). | — | The ×2 overlay can push colour above 1, where a fibre would amplify the light passing through it. HAIR-BSDF-003 clamps the input. |
 | 3 | `Hair_Soft_Lighting` "keeps [hair] from going too bright under lights" (nif.xml, S3). | Not honoured; energy is bounded by the BSDF itself (HAIR-BSDF-005). | — | Hair authored to rely on the clamp may read brighter under strong lights. Q6. |
 | 4 | How the original engines treat hair alpha in their shadow passes is not documented in any source in the reference set; Redux does not depend on it. | Fractional shadow coverage (HAIR-SHD-009). | — | Rays walk through more cards, which costs time (HAIR-SHD-007) and can exhaust the walk (HAIR-SHD-004, -008). |
 | 5 | Redux today: an alpha-blended hair fringe is a full shadow blocker (P5). | Fringe blocks by its coverage. | — | Lighter shadows under hair and hats than the current build shows. Expected; reviewed in the HAIR-OBS-005 captures. |
@@ -668,7 +682,7 @@ older cards; Q7 does not depend on it.
 
 | 10 | Six Oblivion Khajiit mane styles name their material `skin`, not `Hair` (census). | They stay on the surface path, as the data authors them. | — | Khajiit manes do not shade like hair. Q3 records the alternative. |
 | 11 | Fallout 4 shader flags can disagree with the material file the mesh names. | The material file decides (HAIR-CLS-011). | The NIF's shader type on such meshes. | Three hair shapes that no head-part record loads lose the class (two in `hairlong03` / `hairlong05`, one on a load screen). HAIR-OBS-001 shows why. |
-| 12 | Skyrim marks Khajiit earrings, a Falmer cuirass fix and a load-screen model with Hair Tint (S1). | Followed as authored (HAIR-CLS-002). | — | The earrings and the load screen use hair textures. The 3 cuirass shapes use the cuirass texture and may read wrong as fibre. **Phase 0: verify** them on screen. |
+| 12 | Skyrim marks Khajiit earrings, a Falmer cuirass fix and a load-screen model with Hair Tint (S1). | The earrings and the load screen are followed as authored (HAIR-CLS-002); the 3 cuirass shapes are not (HAIR-CLS-016). | The shader type on those 3 shapes, which are solid armour plate on screen. | A mod that ships hair, such as an equippable wig, with its texture inside an `armor` folder would lose the class. HAIR-OBS-001 shows why. |
 
 ---
 
@@ -698,7 +712,7 @@ user's own installation; nothing is checked in.
 
 | # | Scenario | Runs as | Data | Pass rule |
 |---|---|---|---|---|
-| A1 | Classification per signal | `cargo test -p byroredux --bin byroredux hair_class` (new, in `material_translate.rs`: `skyrim_hair_tint_sets_hair_class`, `fo3nv_hair_bit_sets_hair_class`, `fo4_hair_flag_sets_hair_class`, `hair_keyword_path_without_signal_has_no_hair_class`, `bgsm_hair_flag_sets_hair_class`, `fo4_material_file_overrules_shader_type`, `oblivion_hair_material_name_sets_hair_class`, `fo4_facegen_part_name_sets_hair_class`), run with the pinned toolchain per CLAUDE.md | Synthetic fixtures | All pass; HAIR-CLS-002, -003, -004, -006, -009, -011, -012, -013 |
+| A1 | Classification per signal | `cargo test -p byroredux --bin byroredux hair_class` (new, in `material_translate.rs`: `skyrim_hair_tint_sets_hair_class`, `fo3nv_hair_bit_sets_hair_class`, `fo4_hair_flag_sets_hair_class`, `hair_keyword_path_without_signal_has_no_hair_class`, `bgsm_hair_flag_sets_hair_class`, `fo4_material_file_overrules_shader_type`, `oblivion_hair_material_name_sets_hair_class`, `fo4_facegen_part_name_sets_hair_class`, `skyrim_hair_tint_on_armor_texture_has_no_hair_class`), run with the pinned toolchain per CLAUDE.md | Synthetic fixtures | All pass; HAIR-CLS-002, -003, -004, -006, -009, -011, -012, -013, -016 |
 | A2 | Classification census | New example `hair_signal_census` in `byroredux/examples/` (it needs the BGSM merge for S5, beside `r5_check_bgsm.rs`), run per game | Vanilla archives | Hair-signal meshes classed = census count; keyword-only meshes classed = 0 (HAIR-G-001); hair-and-subsurface overlap reported (HAIR-CLS-010) |
 | A3 | BSDF contract | `cargo test -p byroredux-renderer hair_bsdf` | None | HAIR-BSDF-005, -006 |
 | A4 | Cornell hair rung | `cargo test --release -p byroredux --test cornell_rt_oracle -- --ignored --nocapture cornell_hair` | None (RT device) | HAIR-SHD-003, -006, -009, -010, HAIR-OBS-002, HAIR-LOD-002 |
@@ -711,7 +725,7 @@ user's own installation; nothing is checked in.
 | A11 | Preparation contract | `cargo test` on the preparation code (`hair_derive`, new): determinism, cache key, default equivalence, colour mean, authored-map precedence | Synthetic fixtures | HAIR-DER-007, -009, -011, -013, HAIR-BSDF-014 |
 | A12 | Edges | `cargo test -p byroredux-renderer hair_edge` (new, pipeline state) plus A6 close-ups with `mat.dump` | Wave 1 | HAIR-EDGE-001 to -007 |
 | A13 | Mod-supplied map | A synthetic loose-file map over a vanilla hair material, then `mat.dump` | One Wave 1 hair mesh | Provenance `authored` (HAIR-DER-013) |
-| A14 | Crowd cost | A8's method on a many-actor scene named by Phase 0 | Wave 1 | Cost and per-path draw counts published (HAIR-LOD-001, -003) |
+| A14 | Crowd cost | A8's method with the world frozen, on two many-actor scenes: `TOPSCasino` (FNV) and `Sovngarde01` (Skyrim SE), `hair-baseline.py cost <game> --views crowd` | Wave 1 | Cost and per-path draw counts published (HAIR-LOD-001, -003) |
 
 ---
 
@@ -771,7 +785,7 @@ counts per game, the A10 scores per input and game, and the design are
 checked in, and the baselines are retained.
 
 **Phase 1 — Classification and observability (Wave 1).** HAIR-CLS-001, -002,
--004, -006, -008, -010, -011; HAIR-OBS-001, -004, -005, -006; the `hair_tangent` view
+-004, -006, -008, -010, -011, -016; HAIR-OBS-001, -004, -005, -006; the `hair_tangent` view
 (HAIR-TAN-004). The renderer still shades the class with the surface lobe.
 Exit: A1 passes for the requirements this phase lists; A2 reports 100 % coverage and 0 false classification on
 Skyrim SE and FNV.
@@ -1051,3 +1065,4 @@ and A10 published for each.
 | 8 | 2026-12-06 | Q11 amended after the labelling, at the owner's direction: direction bar 25° (was 15°; the owner's own strokes spread 11–21°), and the sample is the first 20 cards that are hair, the dealing reaching rank 100 | owner: approved |
 | 9 | 2026-12-06 | From the rest of Phase 0: Starfield's signal found (S10, new HAIR-CLS-014, Q12, §7.1); HAIR-CLS-013 measured per NPC and its verify closed; Q11 root-end bar read as the whole sample, with no second labelling set (owner: enough labelled); Q12 decided: Starfield joins Wave 3 with its authored values (HAIR-CLS-015) | owner: approved |
 | 10 | 2026-12-06 | From the Phase 0 design: real-time absorption and longitudinal widths follow Karis 2016, azimuthal widths are fixed, hair roughness is an engine constant (HAIR-BSDF-003, -004, §6 row 2, Q1); HAIR-BSDF-007 no longer cites Chiang's fourth lobe, which is bounces inside one fibre; Oblivion's strand direction is derived under the confidence rule (Q11); verify items closed: S7, §3.4 inputs, HAIR-BSDF-004, HAIR-TAN-002, HAIR-SHD-004, HAIR-TMP-003 | owner: approved |
+| 11 | 2026-12-06 | From the last Phase 0 checks: Skyrim armour shapes marked Hair Tint stay out of the class (new HAIR-CLS-016, HAIR-CLS-002, -006, §6 row 12, A1, Phase 1: decided by the owner); drafted for approval: HAIR-SHD-010 names a 0.03-unit gap, §6 row 2 verify item closed, A14 names its scenes | — |

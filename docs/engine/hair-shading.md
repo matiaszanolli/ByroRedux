@@ -33,6 +33,8 @@ against, so both readings are shown; the conclusion holds under either.
 
 - The translate step sets the hair class on the canonical `Material` (HAIR-CLS-001) with its signal row, core
   threshold and the threshold's provenance.
+- On Skyrim, a base-colour texture inside an `armor` folder withholds the class from a Hair Tint shape
+  (HAIR-CLS-016). The check is on the folder name in the translate step; the renderer never sees a path.
 - The renderer sees one bit, `material_flags` bit 25 (Q2; bits 25 to 31 are free). `material_kind` is untouched, so
   kind 6 keeps its tint multiply.
 - Canonical roughness of a hair-class material is the engine constant **0.5** (Starfield: the authored value,
@@ -208,11 +210,8 @@ and A14 decides whether more is dropped. The two paths must agree within **5 %**
 
 ### Not settled
 
-- HAIR-SHD-010 says "the smallest card-to-head gap", and there is none: cards cross the skin. The rung uses 0.03
-  units ("Card-to-head gap" below), and the wording needs a PRD change. The ray offset can be four times that at the
-  far side of a cell; whether rays leaving skin need a smaller one is Phase 2's to decide.
-- Whether the three Skyrim cuirass shapes are excluded from the class ("Skyrim cuirass shapes" below): the
-  owner's call, since it changes HAIR-CLS-002.
+- The shadow ray's start offset can be four times HAIR-SHD-010's 0.03 unit gap at the far side of a cell
+  ("Card-to-head gap" below); whether rays leaving skin need a smaller one is Phase 2's to decide.
 - The A14 crowd scene.
 
 ## Signal census (2026-12-05)
@@ -897,8 +896,8 @@ data, not a use of the shader.
 
 Classed as the PRD has it, the plates would be shaded as fibre and split into core and fringe, on armour the player
 sees in first person. A translate-step rule, "Hair Tint is not hair when the base-colour texture is in an `armor\`
-folder", matches exactly these three shapes in vanilla Skyrim SE and no other classed shape (signal census). It
-changes HAIR-CLS-002, so it is the owner's call.
+folder", matches exactly these three shapes in vanilla Skyrim SE and no other classed shape (signal census). The
+owner adopted it (2026-12-06): HAIR-CLS-016.
 
 ## Shadow-walk depth in hair (HAIR-SHD-004, 2026-12-06)
 

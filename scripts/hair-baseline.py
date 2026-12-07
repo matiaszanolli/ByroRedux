@@ -14,7 +14,9 @@ run after the feature see the same pixels.
   pan <game>        HAIR-TMP-004: hair pixels 1 to 16 frames after a 5 degree camera turn against the
                     same view held still.
   cost <game>       A8: `--bench-frames` runs at the pinned pose, ray tier pinned, alternating
-                    binaries when --control is given.
+                    binaries when --control is given. `--views crowd` is A14: the same method on
+                    the game's many-actor scene, with the world frozen (walking NPCs made the
+                    runs of one binary differ by several milliseconds).
 
 Needs numpy and Pillow for `temporal`. Output goes under --output (default target/hair-baseline).
 """
@@ -38,6 +40,8 @@ REPO = Path(__file__).resolve().parents[1]
 # `head` is the middle of the head in the scene; `views` maps a name to the orbit yaw (degrees):
 # the camera sits at head + (sin yaw, 0, cos yaw) * distance and looks along -(sin, cos).
 # `hair` names the shapes under the actor that are hair (matched case-insensitively, whole).
+# `crowd` is the A14 scene: its own cell, with the camera given directly (position and yaw). Chosen
+# among interior cells for the most heads visible from one spot, near and far.
 POSES = {
     "fnv": {
         "cell": "GSProspectorSaloonInterior",
@@ -46,6 +50,7 @@ POSES = {
         "distance": 70.0,
         "hair": ("nohat", "hat"),
         "views": {"front": 90, "profile": 0, "back": 270},
+        "crowd": {"cell": "TOPSCasino", "camera": (2528.6, 8186.0, -1910.0), "yaw": 210},
     },
     "skyrim_se": {
         "cell": "WhiterunBanneredMare",
@@ -54,6 +59,7 @@ POSES = {
         "distance": 60.0,
         "hair": ("hairfemalenord11", "hairlinefemalenord11"),
         "views": {"back": 90, "profile": 0, "front": 270},
+        "crowd": {"cell": "Sovngarde01", "camera": (2798.4, -189.5, -572.2), "yaw": 45},
     },
 }
 DEBUG_VIEWS = ("final", "direct_only", "shadow_visibility", "material_role")
@@ -71,8 +77,16 @@ MASK_OVER = 0.4
 FROZEN = {"BYROREDUX_FIXED_DT": "0"}
 
 
+def cell_of(game, view):
+    return POSES[game]["crowd"]["cell"] if view == "crowd" else POSES[game]["cell"]
+
+
 def pose(game, view):
     spec = POSES[game]
+    if view == "crowd":
+        degrees = spec["crowd"]["yaw"]
+        yaw = math.radians(degrees)
+        return spec["crowd"]["camera"], (-math.sin(yaw), 0.0, -math.cos(yaw)), degrees
     yaw = math.radians(spec["views"][view])
     x, y, z = spec["head"]
     d = spec["distance"]
@@ -305,7 +319,7 @@ def gpu_state():
 
 def bench_once(binary, game, view, upscaler, tier, frames, timeout):
     (x, y, z), (fx, fy, fz), _ = pose(game, view)
-    command = [str(binary), *engine_args(game, upscaler)[:2], "--cell", POSES[game]["cell"],
+    command = [str(binary), *engine_args(game, upscaler)[:2], "--cell", cell_of(game, view),
                *UPSCALERS[upscaler], "--camera-pos", f"{x:.3f},{y:.3f},{z:.3f}",
                "--camera-forward", f"{fx:.4f},{fy:.4f},{fz:.4f}", "--bench-frames", str(frames),
                "--rt-test-ray-quality-tier", str(tier)]
@@ -313,6 +327,8 @@ def bench_once(binary, game, view, upscaler, tier, frames, timeout):
         env = dict(os.environ, RUST_LOG="warn", BYROREDUX_SETTINGS_PATH=f"{settings}/settings.toml")
         env.pop("WAYLAND_DISPLAY", None)
         env.pop("XDG_SESSION_TYPE", None)
+        if view == "crowd":
+            env.update(FROZEN)
         result = subprocess.run(command, cwd=REPO, env=env, capture_output=True, text=True,
                                 timeout=timeout)
     line = next((l for l in (result.stdout + result.stderr).splitlines() if l.startswith("bench:")), None)
@@ -418,7 +434,7 @@ def main():
             sub.add_argument("--runs", type=int, default=3)
             sub.add_argument("--tier", type=int, default=2, help="pinned ray quality tier 0..3")
             sub.add_argument("--upscalers", nargs="+", default=["taa"], choices=sorted(UPSCALERS))
-            sub.add_argument("--views", nargs="+", choices=["front", "profile", "back"])
+            sub.add_argument("--views", nargs="+", choices=["front", "profile", "back", "crowd"])
             sub.add_argument("--control", type=Path, help="a second binary, alternated with the first")
     args = parser.parse_args()
     args.handler(args)
