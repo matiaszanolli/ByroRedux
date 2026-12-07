@@ -262,9 +262,16 @@ For each `DrawCommand` and each texture index it carries:
 ```
 scale     = the largest axis scale of model_matrix
 distance  = max(|camera − bound centre| − bound radius, near plane)
-px_per_uv = (viewport_height / (2 · tan(fov_y / 2))) · world_per_uv · scale / distance
-wanted    = clamp(floor(log2(texture_width / px_per_uv)), 0, floor_first)
+px_per_uv = (render_height / (2 · tan(fov_y / 2))) · world_per_uv · scale / distance
+wanted    = clamp(floor(log2(texture_width / px_per_uv) + mip_bias), 0, floor_first)
 ```
+
+`render_height` and `mip_bias` are what the raster pass samples with: the
+internal render extent, and the material samplers' bias
+(`TextureRegistry::material_mip_bias`; `log2(render / output) − 1` under FSR,
+0 under TAA). Until #6629 the pass used the output height and no bias, which
+under FSR kept every drawn texture one level coarser than it was sampled while
+reporting no deficit.
 
 A texture's wanted mip is the finest over its instances. The bound is the
 mesh's object-space bounding sphere transformed by the draw's model
@@ -791,6 +798,59 @@ Recorded before the judged runs, as A11 requires.
 - Pose choice: of two headings from this position, the one with the larger
   reflection mask (59.7 % of the frame against 59.2 %) and the larger flag
   difference inside it, from separate streaming-off captures.
+
+**Result: A11 fails as written.** "Gap" is the excess inside the mask less the
+excess outside it; the pass condition is gap ≤ run variation.
+
+| On arm, against streaming off | Gap | Run variation |
+|---|---:|---:|
+| `a15c222cc` | +0.079 | 0.050 |
+| with the §5.2 render-extent and mip-bias fix | +0.074 | 0.043 |
+
+**Why the failure does not measure texture residency.** Runs of one setting
+share a noise seed, so they are correlated; runs across settings need not be.
+A null control with streaming **off in both arms**, one arm at
+`--rt-test-seed-offset 1`, scores a gap of +1.049 against a run variation of
+0.041. Diagnostic builds (temporary hooks, not committed) showed the same on
+the streaming side: with every streamed texture at level 0 (resident bytes
+equal to streaming off, byte for byte) and temporal history reset after
+settle, the gap is +0.126 and the raw-indirect view is identical to streaming
+off in every pixel. With every drawn or TLAS texture at level 0, the normals
+view (after the reset) and the material-lobe view are identical too. The
+direct-light view does differ, and it differs between two streaming-off runs
+as well. Reflection and volumetric terms were not viewed alone, and why the
+streaming load path moves the noise was not traced.
+
+**A proposed change to the runs, not approved and not counted:** give each of
+the six judged runs its own `--rt-test-seed-offset`, so same-setting and
+cross-setting pairs are equally uncorrelated. The statistic and the mask stay
+as they are (the mask still from same-seed streaming-off captures). With it,
+streaming against off scores a gap of −0.0002 against a run variation of
+0.019, and a positive control that holds every texture at its floor
+(`render.texture_budget_mib = 1`) scores +1.205 against 0.078.
+
+### 12.8 Wanted level against what the sampler reads (#6629, 2026-12-07)
+
+**On screen.** FO4 MedTek at its default pose, normals debug view, 400 frames
+`renderer-static`, temporal history reset at frame 250 through a temporary
+hook, FSR at 853×480 → 1280×720. Two streaming-off captures are identical.
+
+| Streaming on, wanted pass | Pixels unlike streaming off | Largest difference | Resident MiB |
+|---|---:|---:|---:|
+| output height, no bias (before) | 22 760 | 35 | 137.0 |
+| render height plus sampler bias (§5.2) | 725 | 5 | 189.9 |
+
+The 725 left were not traced; the estimate is isotropic and the samplers are
+anisotropic.
+
+**A6 and A7** were re-run on the five non-Starfield scenes with ROADMAP's
+command less `--bench-hold`, one run per arm: floor-ready below the control,
+zero reserved, deficits and churn. `textures=` equals the control on FO4,
+Skyrim SE, Oblivion and FO3. FNV Prospector read 482 or 483 in **both**
+settings over four runs of each, so its count varies by run, not by streaming.
+The current figures are in
+[ROADMAP](../../ROADMAP.md#texture-streaming-m39). Starfield was not re-run,
+and `tex.missing` was not read.
 
 ---
 

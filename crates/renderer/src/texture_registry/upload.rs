@@ -674,6 +674,12 @@ impl TextureRegistry {
             .filter(|&width| width > 0)
     }
 
+    /// The mip bias the material samplers apply, which the wanted pass adds to
+    /// its own LOD estimate.
+    pub fn material_mip_bias(&self) -> f32 {
+        self.mip_lod_bias
+    }
+
     /// Record a streamed texture's source (and its width for the wanted pass).
     pub(super) fn insert_stream_source(&mut self, handle: TextureHandle, source: StreamSource) {
         let slot = handle as usize;

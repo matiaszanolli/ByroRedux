@@ -363,14 +363,21 @@ fn material_map_handles(draw: &DrawCommand) -> impl Iterator<Item = TextureHandl
     .map(|handle| handle & !SELECTORS)
 }
 
+/// The finest chain level the sampler reads for a `width`-texel map spread over
+/// `px_per_uv` render pixels: the derivative LOD plus the sampler's `mip_bias`.
+fn wanted_level(width: u32, px_per_uv: f32, mip_bias: f32) -> u32 {
+    let lod = (width as f32 / px_per_uv.max(1.0e-6)).log2() + mip_bias;
+    lod.floor().max(0.0) as u32
+}
+
 /// M39 TXS-WANT-001/002 — this frame's wanted mip for every streamed texture
 /// a draw references (docs/engine/texture-streaming.md §5.2–§5.3), into
 /// `out` (cleared first; kept by the caller so steady state allocates
 /// nothing). Per draw: the mesh's object-space bound and UV texel density,
 /// scaled by the largest axis of the model matrix; the distance from the
 /// camera to the bound's surface; and
-/// `wanted = floor(log2(width / px_per_uv))`, with
-/// `px_per_uv = viewport_height / (2·tan(fov_y/2)) · world_per_uv · scale / distance`.
+/// [`wanted_level`] of that, with
+/// `px_per_uv = render_height / (2·tan(fov_y/2)) · world_per_uv · scale / distance`.
 /// A texture's wanted mip is the finest over its instances; one seen only
 /// through the TLAS is wanted one level coarser (the secondary-ray rule,
 /// §5.3). A mesh with degenerate UVs wants no level finer than the floor,
@@ -386,8 +393,11 @@ pub(crate) fn compute_wanted(
 ) {
     out.clear();
     let registry = &ctx.texture_registry;
-    let (_, viewport_height) = ctx.swapchain_extent();
-    let px_per_unit_at_unit_depth = crate::render::px_per_unit_at_unit_depth(viewport_height, fov_y);
+    // The raster pass samples at the render extent with the material samplers'
+    // mip bias, not at the swapchain's: under FSR the two differ.
+    let (_, render_height) = ctx.render_extent();
+    let px_per_unit_at_unit_depth = crate::render::px_per_unit_at_unit_depth(render_height, fov_y);
+    let mip_bias = registry.material_mip_bias();
     let camera = Vec3::from_array(camera_pos);
     let mut want = |handle: TextureHandle, level: u32, case: WantedCase, distance: f32| {
         if handle == 0 || registry.stream_width(handle).is_none() {
@@ -453,12 +463,7 @@ pub(crate) fn compute_wanted(
             let Some(width) = registry.stream_width(handle) else {
                 continue;
             };
-            let ratio = width as f32 / px_per_uv.max(1.0e-6);
-            let mut level = if ratio > 1.0 {
-                ratio.log2().floor() as u32
-            } else {
-                0
-            };
+            let mut level = wanted_level(width, px_per_uv, mip_bias);
             if case == WantedCase::TlasOnly {
                 level += 1;
             }
@@ -496,6 +501,27 @@ mod tests {
             "pub(crate) fn compute_wanted(",
         );
         assert!(pass.contains("for handle in material_map_handles(draw)"));
+    }
+
+    /// #6629 — under FSR the sampler reads one level finer than the output
+    /// resolution suggests (render extent, plus its negative mip bias), so a
+    /// wanted level that ignores either leaves every drawn texture short while
+    /// reporting no deficit.
+    #[test]
+    fn wanted_level_follows_the_render_extent_and_sampler_bias() {
+        // A 1024-texel map covering 192 output pixels per UV unit.
+        let native = wanted_level(1024, 192.0, 0.0);
+        let bias = (853.0_f32 / 1280.0).log2() - 1.0;
+        let fsr = wanted_level(1024, 192.0 * 853.0 / 1280.0, bias);
+        assert_eq!((native, fsr), (2, 1));
+        assert_eq!(wanted_level(256, 1024.0, 0.0), 0, "magnified: level 0");
+        assert_eq!(wanted_level(256, 256.0, bias), 0, "never below level 0");
+        let pass = byroredux_core::source_scan::function_text(
+            include_str!("texture_streamer.rs"),
+            "pub(crate) fn compute_wanted(",
+        );
+        assert!(pass.contains("ctx.render_extent()") && !pass.contains("swapchain_extent"));
+        assert!(pass.contains("registry.material_mip_bias()"));
     }
 
     /// #7144 — the provider is rebuilt only when an archive was replaced since it was built.

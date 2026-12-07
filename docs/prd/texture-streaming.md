@@ -1,7 +1,7 @@
 # Texture Streaming — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). Revision 22 narrows what TXS-SRC-004's note
-counts as a DX10 record resolved; no requirement changed in meaning. The
+**Status**: ACTIVE (2026-12-07). Revision 23 records the first run of A11
+under its measure, which failed; no requirement changed in meaning. The
 history of every revision is in §12.
 Statements about how an original engine, a file format, a tool or an
 external specification behaves cite an external source; a claim that could
@@ -630,8 +630,10 @@ captures over a pixel set is the mean absolute per-pixel difference on a
 on/off pairs less the mean over all pairs from the same setting. The *run
 variation* is the largest less the smallest in-mask difference among the
 same-setting pairs. A11 passes when the excess inside the mask less the
-excess outside it is no larger than the run variation. It has not been run
-under this measure.
+excess outside it is no larger than the run variation. It was run on
+2026-12-07 and failed; a control with streaming off in both arms fails it
+too ([design §12.7](../engine/texture-streaming.md#127-a11-under-the-prds-reflection-mask-measure-2026-12-07),
+which also holds an unapproved change to the runs).
 
 ---
 
@@ -903,3 +905,4 @@ published, and streaming is on by default for BSA and loose sources (Q6).
 | 20 | 2026-12-05 | TXS-SRC-004 recorded met with #7728: its §5 table row and HEAD note, including what a DX10 record resolved counts | — |
 | 21 | 2026-12-05 | Revision 20's text approved: TXS-SRC-004 recorded met with #7728, its §5 table row and HEAD note, including what a DX10 record resolved counts | owner: approved |
 | 22 | 2026-12-05 | TXS-SRC-004's HEAD note narrowed: a DX10 record resolved is a first upload queued by the texture resolve path; the synchronous sun-sprite and loading-art uploads are not counted | — |
+| 23 | 2026-12-07 | A11 run under its measure for the first time (#6629): it fails, and a null control with streaming off in both arms fails it, so §7.2 records both and links design §12.7. The measure and the pass condition are unchanged | — |

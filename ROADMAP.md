@@ -91,8 +91,9 @@ all-slots fence wait that dominates GPU-bound frames (#5365, the throughput half
   index (`224a19372`, `18fce7e43`), and opacity, roughness and metalness are used
   (#7421, #7422); ambient occlusion is not (#7423, under #7419).
 - Texture streaming (M39) is off by default (`render.texture_streaming`) until its open gates close:
-  the A11 reflection A/B, a clean FO4 A9 soak and the default flip
-  ([results](docs/engine/texture-streaming.md#12-measured-results-2026-11-04)).
+  the A11 reflection A/B (run 2026-12-07: fails as written, and so does its null control), a clean
+  FO4 A9 soak and the default flip
+  ([results](docs/engine/texture-streaming.md#127-a11-under-the-prds-reflection-mask-measure-2026-12-07)).
 - Oblivion's actor values are live (tracking #7007): the engine supplies the 72 `AVIF` records
   `Oblivion.esm` lacks (index coverage 70 / 70 vanilla-resolvable) under its own plugin identity, every
   actor is populated at spawn (`Oblivion.esm` census, 2026-11-17: `NPC_` 2 482 / 2 482 and `CREA` 914 / 914 carry
@@ -179,15 +180,15 @@ Phase 1b baseline (`688f42705`, RTX 4070 Ti, 1280×720, stepped orbit, tier hist
 
 ### Texture streaming (M39)
 
-Streaming off → on, release build, RTX 4070 Ti, measured 2026-11-04 (Starfield 2026-11-05); settle is the on arm. The A8 column was re-measured on 2026-11-25 (`612bb68a8`, after #7417) as session-peak resident ÷ budget; Starfield's has not been re-run and is a reading, not a peak, under the earlier eviction code. A10 passed one 30-minute soak on 2026-11-29 (70 cycles, peak 40.9 MiB resident on a 96 MiB budget); engine memory still rose in later cycles, and both arms failed the memory-growth gate on 11-26. Open: Starfield A7 and A8, A11, A9 (#6632) and the default flip. [PRD](docs/prd/texture-streaming.md) · [run record](docs/engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
+Streaming off → on, release build, RTX 4070 Ti; settle is the on arm. Resident, floor-ready and settle were re-measured on 2026-12-07 (one run per arm) after the wanted pass began sizing for the render extent and sampler mip bias (#6629): it had kept drawn textures one level short under FSR, and the fix raises MedTek's settle from 1.5–1.7 s to 3.2–3.3 s on the same build. Starfield's row is from 2026-11-05, before that fix. The A8 column was re-measured on 2026-11-25 (`612bb68a8`, after #7417) as session-peak resident ÷ budget; Starfield's has not been re-run and is a reading, not a peak, under the earlier eviction code. A10 passed one 30-minute soak on 2026-11-29 (70 cycles, peak 40.9 MiB resident on a 96 MiB budget); engine memory still rose in later cycles, and both arms failed the memory-growth gate on 11-26. Open: Starfield A7 and A8, A11 (fails as written, run record §12.7), A9 (#6632) and the default flip. [PRD](docs/prd/texture-streaming.md) · [run record](docs/engine/texture-streaming.md#126-reads-in-flight-and-eviction-order-7417-2026-11-25-and--26).
 
 | Scene | Resident MiB | Floor-ready ms | Settle ms | A8 budget → peak MiB (ratio) |
 |---|---:|---:|---:|---|
-| FO4 MedTekResearch01 | 766.2 → 135.9 | 3 825 → 1 433 | 1 053 | 120 → 121.7 (1.014); 100 → 101.7 (1.017) |
-| FNV GSProspectorSaloonInterior | 76.7 → 38.5 | 595 → 440 | 315 | 30 → 30.4 (1.013); 24 → 24.4 (1.017) |
-| Skyrim SE WhiterunBanneredMare | 399.0 → 54.8 | 1 787 → 1 309 | 268 | 40 → 40.5 (1.013); 30 → 30.5 (1.017) |
-| Oblivion AnvilHeinrichOakenHallsHouse | 15.9 → 10.5 | 467 → 403 | 57 | 9 → 9.1 (1.011); 8 → 8.1 (1.013) |
-| FO3 MegatonMoriartysSaloon | 36.8 → 17.3 | 414 → 341 | 225 | 15 → 15.1 (1.007); 13 → 13.1 (1.008) |
+| FO4 MedTekResearch01 | 776.5 → 189.9 | 3 734 → 1 923 | 3 030 | 120 → 121.7 (1.014); 100 → 101.7 (1.017) |
+| FNV GSProspectorSaloonInterior | 96.1 → 58.4 | 587 → 478 | 673 | 30 → 30.4 (1.013); 24 → 24.4 (1.017) |
+| Skyrim SE WhiterunBanneredMare | 399.0 → 85.2 | 1 662 → 1 184 | 1 006 | 40 → 40.5 (1.013); 30 → 30.5 (1.017) |
+| Oblivion AnvilHeinrichOakenHallsHouse | 14.4 → 10.9 | 373 → 296 | 227 | 9 → 9.1 (1.011); 8 → 8.1 (1.013) |
+| FO3 MegatonMoriartysSaloon | 40.0 → 28.0 | 388 → 300 | 457 | 15 → 15.1 (1.007); 13 → 13.1 (1.008) |
 | Starfield citycydoniamainlevel | 1 370.8 → 116.4 | 10 754 → 9 580 | 3 512 | 100 → 101.8 (1.018); 85 → 86.8 (1.021), 11-05 |
 
 ### Memory residency
@@ -293,7 +294,7 @@ design doc.
 
 | #     | Milestone | State | Depends on |
 |-------|-----------|-------|------------|
-| M39   | Texture streaming | Mip-chain-aware loading: upload low mips immediately, stream high mips on demand. Memory budget with LRU eviction. **Phases 0–1 closed (2026-11-03):** BA2 chunk and BSA mip census plus design ([`texture-streaming.md`](docs/engine/texture-streaming.md)), mip-range uploads, floor-first residency, `tex.residency`. **Phases 2–4 built (2026-11-04):** BA2 DX10 reads from a mip level down, a streamer pool, a per-frame wanted-mip pass (0.5 ms on MedTek), the `tex-stream:` bench line, a texture budget derived from the live device-local budget with oldest-last-wanted eviction and counted declines (`render.texture_budget_mib`), BSA floors from one extraction. Measured resident texture bytes off → on: FO4 MedTek 766 → 136 MiB, Skyrim Bannered Mare 399 → 55, FNV Prospector 77 → 39, FO3 37 → 17, Oblivion 16 → 10, Starfield 1 371 → 116; floor-ready 3.8 → 1.4 s on MedTek; zero deficits and churn at settle ([tables](docs/engine/texture-streaming.md#12-measured-results-2026-11-04)). **Open gates:** A11, a clean FO4 A9 soak (its `physics_bodies` failure predates M39), default on. [PRD](docs/prd/texture-streaming.md) ACTIVE 2026-11-25, tracking #6626; current figures under [Texture streaming](#texture-streaming-m39). | — |
+| M39   | Texture streaming | Mip-chain-aware loading: upload low mips immediately, stream high mips on demand. Memory budget with LRU eviction. **Phases 0–1 closed (2026-11-03):** BA2 chunk and BSA mip census plus design ([`texture-streaming.md`](docs/engine/texture-streaming.md)), mip-range uploads, floor-first residency, `tex.residency`. **Phases 2–4 built (2026-11-04):** BA2 DX10 reads from a mip level down, a streamer pool, a per-frame wanted-mip pass (0.5 ms on MedTek), the `tex-stream:` bench line, a texture budget derived from the live device-local budget with oldest-last-wanted eviction and counted declines (`render.texture_budget_mib`), BSA floors from one extraction. Zero deficits and churn at settle ([tables](docs/engine/texture-streaming.md#12-measured-results-2026-11-04)). **Open gates:** A11, a clean FO4 A9 soak (its `physics_bodies` failure predates M39), default on. [PRD](docs/prd/texture-streaming.md) ACTIVE 2026-11-25, tracking #6626; current figures under [Texture streaming](#texture-streaming-m39). | — |
 | M29.3 | Pre-skinned raster path | Make `triangle.vert` read pre-skinned vertices from the per-entity `SkinSlot` output instead of doing inline bone blending, and re-add the `VERTEX_BUFFER` usage dropped in #681. This saves ~50 ALU ops per skinned vertex, but makes raster depend on the compute pass. The recorded precondition is that the compute + BLAS-refit chain has proved stable on visible animated content. | `1ae235b`, #681 |
 
 #### Tier 6 — Engine infrastructure
