@@ -2497,7 +2497,8 @@ mod tests {
     #[cfg(feature = "inspect")]
     #[test]
     fn item_instance_condition_round_trips_and_old_snapshots_read() {
-        let old: ItemInstance = serde_json::from_str(r#"{"quality":2}"#).unwrap();
+        // `quality` and `mods` are required on the wire; only `condition` may be absent.
+        let old: ItemInstance = serde_json::from_str(r#"{"quality":2,"mods":[]}"#).unwrap();
         assert_eq!(old.quality, 2);
         assert_eq!(old.condition, None);
         let item = ItemInstance { condition: Some(0.5), ..Default::default() };
