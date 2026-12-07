@@ -318,7 +318,7 @@ fn synthesize_packed_collision_proxy(
     Some((center, CollisionShape::Cuboid { half_extents }))
 }
 
-fn spawn_packed_collision_proxy(
+pub(super) fn spawn_packed_collision_proxy(
     world: &mut World,
     cached: &CachedNifImport,
     placement_root: byroredux_core::ecs::EntityId,
@@ -918,10 +918,7 @@ pub(super) fn spawn_placed_instances(
         )
     });
     // #7741 — a driven skinned model's meshes bind against those node entities.
-    let bone_map = graph_nodes
-        .as_ref()
-        .filter(|_| cached.cell_skin == Some(super::skinned_placement::CellSkin::Bound))
-        .map(|(graph, spawned)| spawned.by_name(graph, placement_root));
+    let bone_map = super::skinned_placement::bone_map(graph_nodes.as_ref(), cached.cell_skin.as_ref(), placement_root);
     super::skinned_placement::note_placement(world, placement_root, mesh_cache_key, cached.cell_skin.as_ref());
     // The colliders that are their animated nodes' own bodies ride the nodes.
     if let Some((graph, spawned)) = &graph_nodes {

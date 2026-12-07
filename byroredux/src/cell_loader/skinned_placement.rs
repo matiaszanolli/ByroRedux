@@ -22,8 +22,10 @@ use byroredux_nif::anim::AnimationClip;
 use byroredux_nif::import::{ImportedCollision, ImportedMesh, ImportedNode};
 use byroredux_nif::scene::NifScene;
 
-use super::graph_nodes::{self, Decline, GraphNodes};
+use super::graph_nodes::{self, Decline, GraphNodes, SpawnedNodes};
 use super::nif_import_registry::NifImportRegistry;
+use super::spawn::mesh_instance::morph_targets;
+use crate::scene::NodeByName;
 
 /// Why an in-scope model keeps the rigid spawn (CSS-FALL-001).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +53,45 @@ impl Fallback {
 pub(super) enum CellSkin {
     Bound,
     Fallback(Fallback),
+}
+
+/// Whether a placement of a model with this decision binds. The vertex upload (bone weights) and the
+/// bone map (`SkinnedMesh`) both ask here, so one cannot happen without the other.
+pub(super) fn binds(skin: Option<&CellSkin>) -> bool {
+    matches!(skin, Some(CellSkin::Bound))
+}
+
+/// The names a placement's skins bind against: its node entities, and only where the model bound.
+pub(super) fn bone_map(
+    nodes: Option<&(&GraphNodes, SpawnedNodes)>,
+    skin: Option<&CellSkin>,
+    placement_root: EntityId,
+) -> Option<NodeByName> {
+    let (graph, spawned) = nodes.filter(|_| binds(skin))?;
+    Some(spawned.by_name(graph, placement_root))
+}
+
+/// What one spawned mesh of a placement needs beside its draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MeshExtras {
+    /// A GPU morph slot: the renderer reads one only through a `SkinnedMesh` (CSS-BIND-003).
+    pub(super) morph_slot: bool,
+    /// A handle-keyed static BLAS: a bound mesh is traced through its own (CSS-BIND-005).
+    pub(super) static_blas: bool,
+}
+
+/// Bind `mesh` to the placement's node entities, where it has them, through the loose-NIF path's
+/// translation (CSS-BIND-001), and say what else the mesh needs. `fresh_for_rt` is whether this
+/// spawn uploaded geometry that rays should see.
+pub(super) fn bind_mesh(
+    world: &mut World,
+    entity: EntityId,
+    mesh: &ImportedMesh,
+    bone_map: Option<&NodeByName>,
+    fresh_for_rt: bool,
+) -> MeshExtras {
+    let bound = bone_map.is_some_and(|map| crate::scene::attach_nif_skin_binding(world, entity, mesh, None, map));
+    MeshExtras { morph_slot: bound && morph_targets(mesh).is_some(), static_blas: fresh_for_rt && !bound }
 }
 
 /// The names of every node a model's skins depend on: the bones and their ancestors below the model

@@ -1031,12 +1031,12 @@ mod tests {
 /// `SkinnedMesh` bind matrices and bone lists live on the entity, palette
 /// slots are entity-keyed, and each entity's bone indices resolve against
 /// its own palette in its own list order, exactly as an unshared upload
-/// would. This is deliberately narrower than the cell loader's gate
-/// (`mesh.skin.is_none() && morphs empty`) because Cydonia's census
+/// would. The cell loader's gate (`cell_geometry_shareable`) also excludes
+/// skinned meshes; this one does not, because Cydonia's census
 /// attributed 100% of remaining duplicates (271 meshes / 213 MB) to
 /// byte-identical SKINNED body/outfit sources on this path.
 pub(crate) fn npc_source_geometry_shareable(mesh: &byroredux_nif::import::ImportedMesh) -> bool {
-    mesh.morph_targets.as_ref().is_none_or(|t| t.is_empty())
+    crate::cell_loader::spawn::mesh_instance::morph_targets(mesh).is_none()
 }
 
 /// Spawn one `ImportedMesh` from a loaded NIF: GPU upload, texture-role

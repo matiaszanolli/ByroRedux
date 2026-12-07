@@ -842,13 +842,12 @@ pub(super) fn prepare_mesh_upload_range(
         // Deformation has identity outside the vertex buffer (notably the
         // mesh-handle-keyed morph-delta cache). Only immutable geometry enters
         // cross-path sharing; skin/morph owners retain their existing path key.
-        let shareable =
-            mesh.skin.is_none() && mesh.morph_targets.as_ref().is_none_or(Vec::is_empty);
+        let shareable = cell_geometry_shareable(mesh);
         // #6116 — the vertex data comes from the geometry source: a precombine alias reaching
         // this branch (no cache key to share through) has no arrays of its own.
         let geometry = cached.geometry_source(sub_mesh_index);
         // #7741 — bone weights only for a model every placement of which gets a `SkinnedMesh`.
-        let vertices = if cached.cell_skin == Some(super::super::skinned_placement::CellSkin::Bound) {
+        let vertices = if super::super::skinned_placement::binds(cached.cell_skin.as_ref()) {
             super::super::lod_support::imported_mesh_to_skinned_vertices(geometry)
         } else {
             super::super::lod_support::imported_mesh_to_vertices(geometry)
@@ -1282,18 +1281,16 @@ pub(super) fn spawn_mesh_instance(
         },
     );
 
-    // #7741 — bind through the loose-NIF path's translation (CSS-BIND-001), onto this
-    // placement's node entities.
-    let skin_attached = bone_map
-        .is_some_and(|map| crate::scene::attach_nif_skin_binding(world, entity, mesh, None, map));
+    // #7741 — bind onto this placement's node entities.
+    let extras = super::super::skinned_placement::bind_mesh(world, entity, mesh, bone_map, fresh_for_rt);
     // #3231 / #4399 — a GPU morph-target slot only where the read gate (`bone_offset != 0`,
     // which requires a `SkinnedMesh`) can fire.
-    if skin_attached {
+    if extras.morph_slot {
         try_spawn_morph_slot(ctx, entity, mesh, mesh_handle);
     }
     // #6107 — a skinned mesh is drawn through its per-entity BLAS and never pays for a
-    // handle-keyed static one (CSS-BIND-005).
-    if fresh_for_rt && !skin_attached {
+    // handle-keyed static one.
+    if extras.static_blas {
         blas_specs.push((
             mesh_handle,
             geometry.positions.len() as u32,
@@ -1485,6 +1482,20 @@ fn flatten_morph_targets(
     (deltas, target_count)
 }
 
+/// The morph targets a mesh's GPU slot is built from; `None` where it has none.
+pub(crate) fn morph_targets(
+    mesh: &byroredux_nif::import::ImportedMesh,
+) -> Option<&[byroredux_nif::import::ImportedMorphTarget]> {
+    mesh.morph_targets.as_deref().filter(|targets| !targets.is_empty())
+}
+
+/// Whether a cell mesh's upload may be shared with other models of the same geometry: a skinned or
+/// morphed mesh keeps its own (CSS-BIND-005). Narrower than the NPC path's
+/// `npc_source_geometry_shareable`, which says why it may share skinned sources.
+pub(crate) fn cell_geometry_shareable(mesh: &byroredux_nif::import::ImportedMesh) -> bool {
+    mesh.skin.is_none() && morph_targets(mesh).is_none()
+}
+
 /// #3231 / #4399 — create the GPU morph-target slot for one spawned skinned
 /// mesh entity. v1-scoped to entities that carry a canonical `SkinnedMesh`:
 /// the draw-time `GpuInstance` lookup in `context/draw.rs` and the
@@ -1503,11 +1514,11 @@ pub(crate) fn try_spawn_morph_slot(
     mesh: &byroredux_nif::import::ImportedMesh,
     mesh_handle: u32,
 ) {
-    let Some(morph_targets) = mesh.morph_targets.as_ref().filter(|t| !t.is_empty()) else {
+    let Some(targets) = morph_targets(mesh) else {
         return;
     };
     let vertex_count = mesh.positions.len() as u32;
-    let (deltas, target_count) = flatten_morph_targets(morph_targets, mesh.positions.len());
+    let (deltas, target_count) = flatten_morph_targets(targets, mesh.positions.len());
     match ctx.create_morph_slot_for_mesh(mesh_handle, &deltas, target_count, vertex_count) {
         Ok(slot) => {
             ctx.skin.morph_slots.insert(entity, slot);
@@ -1661,8 +1672,9 @@ mod tests {
     ///   helper, whose doc states the canonical gate;
     /// * the loose-NIF / NPC path calls that helper only when the skin
     ///   binding actually attached a `SkinnedMesh`;
-    /// * the cell path does the same (#7741), and queues a static BLAS only for
-    ///   a mesh that did not bind (CSS-BIND-005).
+    /// * the cell path (#7741) creates the slot and queues a static BLAS only
+    ///   as `skinned_placement::bind_mesh` says, whose answers
+    ///   `skinned_placement_tests` checks.
     #[test]
     fn morph_slot_creation_is_reachable_end_to_end() {
         let here = include_str!("mesh_instance.rs");
@@ -1686,14 +1698,14 @@ mod tests {
         );
         assert!(
             !production.contains("if mesh.skin.is_some() {")
-                && production.contains("if skin_attached {\n        try_spawn_morph_slot(ctx, entity, mesh, mesh_handle);"),
-            "the cell path creates the slot only where its SkinnedMesh was attached, \
-             never behind the raw skin gate (#4399)"
+                && production.contains("if extras.morph_slot {\n        try_spawn_morph_slot(ctx, entity, mesh, mesh_handle);"),
+            "the cell path creates the slot only as bind_mesh says, never behind the raw \
+             skin gate (#4399)"
         );
         assert_eq!(production.matches("blas_specs.push(").count(), 1);
         assert!(
-            production.contains("if fresh_for_rt && !skin_attached {\n        blas_specs.push("),
-            "a bound mesh queues no static BLAS (CSS-BIND-005)"
+            production.contains("if extras.static_blas {\n        blas_specs.push("),
+            "the cell path queues a static BLAS only as bind_mesh says (CSS-BIND-005)"
         );
     }
 
