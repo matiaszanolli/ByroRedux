@@ -1,9 +1,10 @@
 # VATS and Action Points — Product Requirements
 
-**Status**: ACTIVE (2026-12-04). Revision 10 records the owner's approval
-of revision 9; revision 11 records the `TargetVisible` engine rule in §6
-row 12. No requirement changed in meaning. The history of every
-revision is in §12.
+**Status**: ACTIVE (2026-12-06). Revision 12 folds review round 5 in and
+awaits the owner's approval: it adds VATS-NG-009 (camera shot settings the
+engine does not apply), widens VATS-SCR-003, and splits VATS-LIMB-005 and
+VATS-PLAY-006 into two requirements each. The history of every revision is
+in §12.
 Statements about how the original engines
 behave cite external sources (the GECK and Fallout 4 CK wiki dumps under
 `/mnt/data/src/reference/`, the Fallout wiki, the games' own master files
@@ -95,7 +96,7 @@ it will not test `GameKind` inside a VATS system.
 | **Playback** | `GetVATSMode` 4: the queued attacks executing, with the VATS camera. |
 | **Camera shot / camera path** | `CAMS` / `CPTH` records: a playback camera, and the conditional list that selects shots (GECK wiki *CameraShot*, *Camera Paths*). |
 | **Ground-truth capture** | A hit percentage read off the vanilla game's VATS display for a fixed, written-down scenario, pinned as a test constant. |
-| **Concentrated Fire** | The perk that raises the chance of consecutive shots at the same part by `iVATSConcentratedFireBonus` per prior shot. |
+| **Concentrated Fire** | The perk that raises the chance of consecutive shots at the same part by `iVATSConcentratedFireBonus` per prior shot (GECK wiki *VATS Settings*). |
 
 ---
 
@@ -183,69 +184,52 @@ which mechanisms are implemented and which phase owns the remaining work.
   shared clock while another is connected, so VATS would be unavailable in a
   session on FO3, FNV and FO4; this PRD anticipates that session gate on
   `vats_entry_refusal` and specifies single-player VATS only.
+- **VATS-NG-009.** Camera shot settings the engine decodes (VATS-PLAY-003) and
+  does not apply: "Min Time", the image-space modifier and "No Tracer" (GECK
+  wiki *CameraShot*), and on Fallout 4 the near-target distance, the two spring
+  values and the rotation offset (xEdit `wbDefinitionsFO4.pas:7921-7924`).
+  §6 row 16 states the effect.
 
 ---
 
 ## 5. Requirements by area
 
-### State at HEAD on 2026-12-04 (`f558cd6d9`)
+### Unmet requirements at HEAD on 2026-12-06 (`9a53efd08`)
 
-Each requirement's state, re-measured for review round 3. *Met*: the
-requirement's observable holds. *Built*: the mechanism exists but the
-observable is not yet shown. *Half met*: one part of a requirement with two
-holds. Paths are under `byroredux/src/` unless they name a crate.
+Every requirement of this section that is not listed here is met: its
+observable holds. What implements each is in the design's
+[runtime status](../engine/vats.md#runtime-status). *Built*: the mechanism
+exists but the observable is not yet shown. *Half met*: one part of a
+requirement with two holds. Paths are under `byroredux/src/` unless they name
+a crate.
 
 | ID | State | Proof |
 |---|---|---|
 | VATS-TOHIT-001 | not met | `to_hit_chance_matches_recorded_in_game_percentages` (`crates/core/src/character/vats.rs`) is `#[ignore]`d and both capture lists are empty (#6644) |
-| VATS-TOHIT-002 | met | The same test pairs the Fallout 3 list with `VatsModel::FALLOUT3` and the New Vegas list with `VatsModel::FALLOUT_NV`; its step 4 gives the 10mm's base as 15 % |
 | VATS-TOHIT-003 | not met | The role is unverified; step 1 of `VatsModel::to_hit_chance` still multiplies the player's weapon base (`resolve_weapon`, `systems/vats.rs`) |
 | VATS-TOHIT-004 | built | Three rays per part (`PART_FAN_OFFSETS`, `systems/vats.rs`); no partial-cover capture |
 | VATS-TOHIT-005 | not met | `melee_max_distance` and `melee_reach_mult` have no reader outside `crates/core` |
 | VATS-TOHIT-006 | not met | The VATS chance has no arm term |
-| VATS-TOHIT-007 | met | `vats_scan` keeps one row per target and limb-condition value (`group_rows`, `systems/vats.rs`) |
 | VATS-AP-001 | not met | `resolve_weapon` prices a weapon with no override at `ap.attack_pistol` |
 | VATS-AP-002 | not met | The New Vegas row reads the rate per frame (`restore_rate_per_frame`, `crates/core/src/character/vats.rs`); the unit is unmeasured |
 | VATS-AP-003 | not met | The queue holds attacks only |
-| VATS-AP-004 | met | `combat.rs` scales the player's incoming weapon damage by `player_damage_mult` while VATS is active |
 | VATS-AP-005 | not met | No critical-chance roll exists; the only criticals are sneak attacks (`sneak_strike`, `combat.rs`) |
 | VATS-LIMB-001 | half met | FO3 and FNV seed 100 (`body_condition_base`, read by `derive_resolved_actor_values`); the Fallout 4 row seeds none (Phase 6) |
-| VATS-LIMB-002 | met | Each landed attack carries its struck parts in `HitParts` (`crates/scripting/src/events.rs`), read by `combat.rs` |
-| VATS-LIMB-003 | met | `combat.rs` scales each struck part's damage by its `BPND` multiplier |
 | VATS-LIMB-004 | not met | No hit lowers a limb condition; the formula is unverified |
-| VATS-LIMB-005 | built | `vats.limbs` reports a part crippled at or below 0 (`LimbRow::crippled`); the FO3/FNV un-cripple threshold is unverified and scenario 4's `vats-limbs.sh` does not exist |
-| VATS-LIMB-006 | met | `LimbEffectModel::leg_speed_mult` (test `crippled_legs_slow_movement_by_the_settings`), applied to every stride through `limbs::locomotion_mult` |
+| VATS-LIMB-005 | built | `vats.limbs` reports a part crippled at or below 0 (`LimbRow::crippled`); scenario 4's `vats-limbs.sh` does not exist |
 | VATS-LIMB-007 | not met | Unverified, and no hit damages a limb (VATS-LIMB-004) |
 | VATS-LIMB-008 | built | `DismemberRecord` answers *IsLimbGone* and *GetKillingBlowLimb* (`crates/scripting/src/obscript_more/state.rs`); nothing severs or explodes a part yet |
-| VATS-LIMB-009 | met | `ActorValues` and `DismemberRecord` are saved components (`save_io/registry.rs`) |
 | VATS-LIMB-010 | built | `LimbEffectModel::gun_spread_arm_penalty` (test `a_crippled_arm_widens_the_gun_spread`) has no consumer: the engine computes no gun spread (`limbs.rs`) |
-| VATS-LIMB-011 | met | `melee_arm_penalty` (test `a_crippled_arm_reduces_melee_damage`) is added to a melee swing (`limbs.rs`) |
-| VATS-PLAY-001 | met | `vats_confirm` enters Playback and `vats_playback_system` lands one attack per slot, then returns to None; `vats-playback.sh` |
-| VATS-PLAY-002 | met | Each attack rolls when it lands |
-| VATS-PLAY-003 | met | `parse_cams` and `parse_cpth` (`crates/plugin/src/esm/records/vats_camera.rs`) decode FO3, FNV and FO4 |
-| VATS-PLAY-004 | half met | `vats_camera_select_system` picks the first, deepest path; `GetVATS*TargetVisible` (525–528) answers 0, so the paths asking for it are declined (#7725, §6 row 12) |
-| VATS-PLAY-005 | met | The world runs at the shot's Global multiplier, and `ActorTimeOverrides` runs the player and the target at theirs |
-| VATS-PLAY-006 | half met | Playback and the shot timers read `VatsClock` (`playback_waits_out_a_slot_on_the_vats_clock_not_the_world_dt`, `byroredux/src/systems/vats.rs`); no menu code reads it |
+| VATS-LIMB-012 | built | The same report reads the part healthy above 0; the FO3/FNV threshold is unverified and no test raises a crippled limb |
 | VATS-PLAY-007 | not met | Unverified; with no shot the world stays frozen and the player's view is kept (§6 row 13) |
-| VATS-PLAY-008 | met | `attack_burst` (`systems/vats.rs`; tests `a_burst_fires_its_burst_time_of_rounds`, `an_automatic_attack_lands_a_burst`), with the engine's rounding rule (§6 row 9) |
 | VATS-PLAY-009 | not met | `playback_delay` has no reader |
-| VATS-PLAY-010 | met | `vats_attack_anim_system` plays the weapon's attack clip for each attack; `vats-playback.sh` |
-| VATS-UI-001 | met | FO3 and FNV open the installed `vats_menu.xml` (`menuxml_vats.rs`); `vats-menu.sh fnv` and `fo3` |
-| VATS-UI-002 | met | While the menu is open `vats.status` prints a `menu_part` / `menu_queue` line beside each live row (`commands/vats.rs`) |
-| VATS-UI-003 | met | `menuxml_vats.rs` calls `vats_queue_part`, `vats_confirm` and `vats_cancel` |
 | VATS-UI-004 | not met | A screen-space marker only; no shared body-part highlight state (#6648) |
 | VATS-UI-005 | not met | Fallout 4 wave (#6650) |
 | VATS-UI-006 | not judged | No Fallout 4 menu yet to differ from |
-| VATS-UI-007 | met | `vats-menu.sh` requires `input_owner=VATSMenu paused=no` from `ui.menus` |
 | VATS-MODE-001 | not met | `roll_state` is not saved: `VatsState` is transient |
-| VATS-MODE-002 | met | A save while VATS is active is refused with a reason (`save_io/commands.rs`; test `vats_targeting_and_playback_refuse_console_saves_and_quicksaves`) |
-| VATS-MODE-003 | met | Test `cancel_death_and_cell_change_preserve_unspent_vats_action_points` (`systems/vats.rs`) |
 | VATS-MODE-004 | not met | Unverified; `MenuMode` and `ScanMode` are never constructed |
 | VATS-PERK-001 | half met | Concentrated Fire adds its bonus per earlier shot at one limb group (`concentrated_repeat_chance`); the grouping is unverified |
 | VATS-PERK-002 | half met | FO3/FNV `GetVATSValue` (408) has a catalog row (`crates/scripting/src/condition/catalog.rs`); FO4's 407 has none (#6650) |
-| VATS-PERK-003 | met | `compose_vats_hit_chance` composes entry point 8 into the scan's chance |
-| VATS-PERK-004 | met | `compose_action_points` with `VatsActionPointCost` prices each queued attack |
-| VATS-PERK-005 | met | `compose_action_points` with `ActionPointRegen` scales the regen rate (`systems/vats.rs`) |
 | VATS-PERK-006 | not met | No incoming-limb hook (#6649) |
 | VATS-SCR-001 | not met | No catalog row for `GetVATSMode` (224); `VatsMode::as_u32` has no production reader (only a test reads it) |
 | VATS-SCR-002 | not met | Fallout 4 wave (#6650) |
@@ -315,7 +299,8 @@ holds. Paths are under `byroredux/src/` unless they name a crate.
 - **VATS-AP-001.** A weapon that authors no override AP cost MUST be priced at
   the `fActionPoints*` standard of its animation type. A weapon's own AP
   cost is the `DNAM` field xEdit names "Override - Action Points"
-  (`wbDefinitionsFNV.pas:8818`).
+  (`wbDefinitionsFNV.pas:8818`), which "Overrides the standard number of
+  action points the weapon uses" (GECK wiki *Weapons*).
   **Phase 0: verify** the anim-type → standard mapping by reading the AP shown
   in vanilla FNV for one non-override weapon per animation type.
 - **VATS-AP-002.** The FNV AP regeneration rate MUST use the unit Phase 0
@@ -358,15 +343,9 @@ holds. Paths are under `byroredux/src/` unless they name a crate.
   *BodyPartData*). **Phase 0: verify** the formula: record limb condition
   before and after single hits of known damage on a vanilla NPC.
 - **VATS-LIMB-005.** A limb whose condition reaches zero or below MUST report
-  crippled in the new `vats.limbs <entity>` console command (FO3/FNV: GECK
-  wiki *GetVATSValue*, *Cripple Part*: "condition changes from > 0 to <= 0";
-  FO4: FO4 CK wiki *OnCripple - Actor*, "falls to or below 0"), and MUST
-  report healthy again when the value rises above zero (FO4: the same page,
-  "Should the Actor Value later rise above 0, the limb becomes
-  un-crippled"; FO3/FNV: **Phase 0: verify** that the same threshold
-  applies, by restoring a crippled limb with a partial Doctor's Bag or
-  stimpak in vanilla FNV and reading `GetAV` on the condition value and
-  the Pip-Boy limb display).
+  crippled in the `vats.limbs <entity>` console command (FO3/FNV: GECK wiki
+  *GetVATSValue*, *Cripple Part*: "condition changes from > 0 to <= 0"; FO4:
+  FO4 CK wiki *OnCripple - Actor*, "falls to or below 0").
 - **VATS-LIMB-006.** A crippled leg SHOULD slow its actor as the load
   order's settings define: one crippled leg multiplies movement speed by
   `fMoveOneCrippledLegSpeedMult`, two by `fMoveTwoCrippledLegsSpeedMult`
@@ -391,6 +370,12 @@ holds. Paths are under `byroredux/src/` unless they name a crate.
 - **VATS-LIMB-011.** A crippled arm SHOULD reduce melee damage through
   *MeleeArmConditionPenalty* (GECK wiki *Weapon Damage Formula*), pinned by
   a test on the melee damage with and without the crippled arm.
+- **VATS-LIMB-012.** A crippled limb MUST report healthy again in `vats.limbs`
+  when its condition rises above zero (FO4: FO4 CK wiki *OnCripple - Actor*,
+  "Should the Actor Value later rise above 0, the limb becomes un-crippled";
+  FO3/FNV: **Phase 0: verify** that the same threshold applies, by restoring a
+  crippled limb with a partial Doctor's Bag or stimpak in vanilla FNV and
+  reading `GetAV` on the condition value and the Pip-Boy limb display).
 
 ### 5.4 Playback and camera (`VATS-PLAY`)
 
@@ -418,11 +403,10 @@ holds. Paths are under `byroredux/src/` unless they name a crate.
 - **VATS-PLAY-005.** During playback the world, player and target time scales
   MUST follow the active shot's Global / Player / Target multipliers (GECK wiki
   *CameraShot*).
-- **VATS-PLAY-006.** The camera and the menu MUST advance on `VatsClock` while
-  the world is paused. Observable for playback and the camera:
-  `playback_waits_out_a_slot_on_the_vats_clock_not_the_world_dt` passes; for
-  the menu: scenario 6 (`docs/smoke-tests/vats-menu.sh`) queues and cancels
-  while `vats.status` reports `world_time_scale=0.00`.
+- **VATS-PLAY-006.** Playback and the camera MUST advance on `VatsClock` while
+  the world is paused, observable as
+  `playback_waits_out_a_slot_on_the_vats_clock_not_the_world_dt` passing. The
+  menu in a paused world is VATS-UI-008.
 - **VATS-PLAY-007.** A shot whose camera path resolves no shot SHOULD fall back
   to the first-person view the *CameraShot* "First Person Camera" option
   describes. **Phase 0: verify** the vanilla fallback.
@@ -450,9 +434,10 @@ holds. Paths are under `byroredux/src/` unless they name a crate.
 - **VATS-UI-002.** For the selected target, the menu's part rows, hit
   percentages, AP costs and queue MUST equal what `vats.status` reports for
   that entity in the same frame; the menu reads `VatsState` and `VatsModel`
-  only. While the menu is open, `vats.status` MUST also print the values the
-  VATS menu driver handed the MenuXml override API (`GUI-XML-003`) that
-  frame, one line per row, so the two can be compared line for line.
+  only. The observable: while the menu is open, `vats.status` also prints the
+  values the VATS menu driver handed the MenuXml override API
+  (`GUI-XML-003`) that frame, one line per row, so the two can be compared
+  line for line.
 - **VATS-UI-003.** Target cycling, part selection, queue, confirm and cancel
   MUST call `vats_queue_part`, `vats_confirm` and `vats_cancel`, the functions
   the console already calls.
@@ -478,6 +463,9 @@ holds. Paths are under `byroredux/src/` unless they name a crate.
   slow-motion world (VATS-FO4-002) or a playback shot's multipliers
   (VATS-PLAY-005), and the two time authorities never compound. Observable
   in scenario 6.
+- **VATS-UI-008.** The menu MUST accept queue and cancel while the world is
+  paused, observable in scenario 6 while `vats.status` reports
+  `world_time_scale=0.00`.
 
 ### 5.6 State, rolls and saves (`VATS-MODE`)
 
@@ -545,8 +533,12 @@ perk-specific branch.
 - **VATS-SCR-002.** FO4's `Game.IsVATSPlaybackActive()` MUST return true
   exactly while the mode is `Playback` (FO4 CK wiki *IsVATSPlaybackActive -
   Game*).
-- **VATS-SCR-003.** A destructible reference flagged by `SetVATSTarget` SHOULD
-  appear in the scan.
+- **VATS-SCR-003.** A destructible reference SHOULD appear in the scan exactly
+  when its VATS targeting is on: as the last `SetVATSTarget` set it, or, with
+  no such call, as its base object's `DEST` "VATS Targetable" field says (GECK
+  wiki *SetVatsTarget*: it "turns VATS targeting on or off for a destructible
+  object, overriding the object's base setting"; xEdit
+  `wbDefinitionsFNV.pas:2931-2936`, `wbDefinitionsFO3.pas:3080`).
 
 ### 5.9 Fallout 4 lane (`VATS-FO4`)
 
@@ -605,14 +597,19 @@ perk-specific branch.
 | 3 | `fActionPointsRestoreRate` in the game's own unit | FNV value read per frame at 60 Hz | — | FNV regen off by up to 60× → VATS-AP-002 |
 | 4 | A vanilla actor's limb table comes from `DefaultBodyPartData` (humanoids, GECK *GetHitLocation*), `CREA.PNAM` (FO3/FNV creatures) or `RACE.GNAM` (FO4) | An actor with no resolvable table gets one "Body" part (`vats_scan`, `byroredux/src/systems/vats.rs`) | — | Modded creatures, and every FO4 actor until VATS-FO4-007, lose limb targeting silently → `vats.limbs` (VATS-LIMB-005) reports actors without a table, and the limb-table resolution metric (§8) counts them |
 | 5 | Mode state is not part of the save (assumed; save-in-VATS behaviour **Phase 0: verify**) | `VatsState` transient | — | A save taken mid-VATS restores outside VATS with AP already charged or a queue lost → VATS-MODE-002, VATS-MODE-003 |
-| 6 | One hit per round | Each queued attack lands on its own; an automatic attack's rounds land as one `HitEvent` with `HitShots` and one `PartStrike` per round, and the damage funnel applies Damage Threshold per round and the part multiplier per strike (`damage_threshold_applies_once_per_folded_shot`, `byroredux/src/combat.rs`) | — | An effect that should apply per round beyond those two is applied once: only the first round can be a sneak attack, and no round can be a critical → VATS-PLAY-008, VATS-AP-005 |
+| 6 | **Phase 0: verify** that each round of a VATS burst resolves as its own hit, by reading the target's health between the rounds of one automatic attack | Each queued attack lands on its own; an automatic attack's rounds land as one `HitEvent` with `HitShots` and one `PartStrike` per round, and the damage funnel applies Damage Threshold per round and the part multiplier per strike (`damage_threshold_applies_once_per_folded_shot`, `byroredux/src/combat.rs`) | — | An effect that should apply per round beyond those two is applied once: only the first round can be a sneak attack, and no round can be a critical → VATS-PLAY-008, VATS-AP-005 |
 | 7 | FO3/FNV pause, FO4 slow-down | One time-scale axis per profile row | — | None while the scale comes from the row (VATS-FO4-002); a hard-coded scale would be the per-game branch §1 forbids |
 | 8 | A severed or exploded limb is drawn gone, with gore (GECK wiki *Weapons*, On Hit: "The weapon will calculate the chance to sever and explode limbs") | Which limb is gone is recorded, not drawn (VATS-NG-005) | — | An actor scripts report as limb-gone still shows the limb → VATS-LIMB-008 keeps the record so a later gore feature reads it |
 | 9 | An automatic weapon's burst length is `fVATSShotBurstTime` or `fVATSShotLongBurstTime`, which "determines the number of shots" (GECK wiki *VATS Settings*); the page states no rounding | Rounds = seconds × "Attack Shots/Sec", rounded down, at least one; one AP charge per queued attack (owner decision, 2026-12-04; [design](../engine/vats.md#ownership-and-frame-flow), *Automatic bursts*) | — | A round count unlike the original's → VATS-PLAY-008; a capture of round counts settles it |
 | 10 | No source consulted states whether a VATS attack spends ammunition | No ammunition is spent in VATS (the same design paragraph) | — | VATS fire never empties a weapon, so VATS costs less than in the original if the original spends it → VATS-PLAY-008; a capture of the ammunition count before and after a queue settles it |
 | 11 | No source consulted states what happens to an attack queued on a target that died earlier in the playback | The attack is dropped at its turn: no roll, animation, camera or playback time, and its AP is given back (#7727; design, *Path selection*) | — | AP returned that the original may keep → VATS-PLAY-001; scenario 5 reads only the charge at confirm |
-| 12 | The first, deepest camera path whose conditions are met plays (GECK wiki *Camera Paths*); the page does not order sibling chains or define the reference-less `GetDistance` and `GetVATS*TargetVisible` | A grouping path with no shot is passed over when no child matches; the chain with the lowest head form id is walked first; a reference-less `GetDistance` is the distance to the VATS target; `GetVATS*TargetVisible` (525–528) is the distance out from that side of the target to the first thing of any kind, the target's and the player's bodies excepted (one level ray per side; every authored comparison is against a distance) (#7725; design, *Path selection*) | — | A shot the original plays is never picked, or another is → VATS-PLAY-004 |
+| 12 | The first, deepest camera path whose conditions are met plays (GECK wiki *Camera Paths*); the page does not order sibling chains or say what a path that only groups does | A grouping path with no shot is passed over when no child matches; the chain with the lowest head form id is walked first (#7725; design, *Path selection*) | — | A shot the original plays is never picked, or another is → VATS-PLAY-004 |
 | 13 | With no shot resolved, the *CameraShot* "First Person Camera" option suggests a first-person view (VATS-PLAY-007, unverified) | The world stays frozen and the player's view is kept (design, [runtime status](../engine/vats.md#runtime-status)) | — | Playback looks unlike the original until the fallback is captured → VATS-PLAY-007 |
+| 14 | No source consulted defines a camera path's `GetDistance` with no reference | The distance to the VATS target (#7725; design, *Path selection*) | — | A distance-gated path is picked or passed over unlike the original → VATS-PLAY-004 |
+| 15 | `GetVATS*AreaFree` reads how far the camera can move out from a side of the target (CK wiki *GetVATSFrontAreaFree*); no source consulted describes `GetVATS*TargetVisible` (525–528) | One level ray from the target's centre along each side: the area check stops at fixed geometry, the visibility check at anything but the target's and the player's bodies (#7725; design, *Path selection*) | — | A single ray misses what is above or below it, so a camera the original rejects can be picked → VATS-PLAY-004 |
+| 16 | A shot's "Min Time", image-space modifier and "No Tracer" shape playback (GECK wiki *CameraShot*); Fallout 4 shots add a near-target distance, two springs and a rotation offset (xEdit `wbDefinitionsFO4.pas:7921-7924`) | Decoded and not applied | — | A shot can be shorter than its minimum and plays without its screen effect → VATS-NG-009 |
+| 17 | **Phase 0: verify** whether the original keeps a playback camera out of walls and turns the player to face the target, by capturing an attack beside a wall and one on a target behind the player | Neither (design, *Authored camera*) | — | A shot can stand inside a wall, and the attack animation can face away from the target → VATS-PLAY-004, VATS-PLAY-010 |
+| 18 | **Phase 0: verify** at what point of the attack animation the original applies the hit, by capturing one VATS shot frame by frame | The attack lands as its slot opens, not at the clip's impact key (design) | — | The target reacts before the shot is seen → VATS-PLAY-002 |
 
 ---
 
@@ -642,10 +639,10 @@ own install (`BYROREDUX_FNV_DATA` and siblings); no game file is checked in.
 |---|---|---|---|
 | 1 | `cargo test -p byroredux-core --features inspect to_hit_chance_matches_recorded_in_game_percentages` | none (constants captured in Phase 0) | Test runs (not ignored) and passes; FNV and FO3 rows present |
 | 2 | `docs/smoke-tests/vats-targeting.sh` | FNV | Passes unchanged |
-| 3 | `vats-targeting.sh` on FO3 (an FO3 cell mode added in Phase 1) | FO3 (`BYROREDUX_FO3_DATA`) | Passes |
+| 3 | `docs/smoke-tests/vats-targeting.sh fo3` | FO3 (`BYROREDUX_FO3_DATA`) | Passes |
 | 4 | New script `vats-limbs.sh`: `vats.enter`, three `vats.queue Head`, `vats.confirm`, then `vats.limbs <entity>`; then `input.press quicksave` / `input.press quickload` (the `p5-f5-f9-quicksave.sh` route) and `vats.limbs <entity>` again | FNV, FO3; FO4 in Phase 6 under Q2 | Head condition below its pre-shot value after landed shots; `crippled` reported once it reaches 0; the value is unchanged after the quickload |
 | 5 | `docs/smoke-tests/vats-playback.sh`: `vats.confirm` then `vats.status` polled | FNV | `mode=playback` observed with the active shot's time scale, then `mode=none`; the player's `ActionPoints` (read from `ActorValues` through byro-dbg's component query) drops once, by the reservation |
-| 6 | `docs/smoke-tests/vats-menu.sh`: `ui.open` the VATS menu (`GUI-OPS-005`), `vats.status`, `ui.menus`, `ui.close … cancel` | FNV, FO3 | The override lines `vats.status` prints for the open menu (VATS-UI-002) equal its part rows for the selected target in the same frame; `ui.menus` reports no pause on the VATS menu's account (VATS-UI-007); after `cancel`, `vats.status` reports `mode=none` and the player's `ActionPoints` is unchanged |
+| 6 | `docs/smoke-tests/vats-menu.sh`: `ui.open` the VATS menu (`GUI-OPS-005`), queue a part by key, `vats.status`, `ui.menus`, `ui.close … cancel`; then open it with its action key, queue and confirm by key | FNV, FO3 | The override lines `vats.status` prints for the open menu (VATS-UI-002) equal its part rows for the selected target in the same frame; `ui.menus` reports no pause on the VATS menu's account (VATS-UI-007); after `cancel`, `vats.status` reports `mode=none` and the player's `ActionPoints` is unchanged; queue and cancel work at `world_time_scale=0.00` (VATS-UI-008); the keyboard route returns to `mode=none` with AP charged (VATS-G-002) |
 | 7 | New script `vats-fo4.sh`: `--game fo4` on a vanilla interior with a living NPC that Phase 0's design names, `vats.enter`, `vats.status` | FO4 (`BYROREDUX_FO4_DATA`) | `world_time_scale=0.04` (or the Phase 0 value); the NPC's race parts are listed (VATS-FO4-007), not one "Body" part; FO4 ground-truth rows pass in scenario 1 |
 | 8 | `cargo test -p byroredux --bin byroredux vats` (the existing scan and confirm tests plus the new cancel/death/cell-change exit tests of VATS-MODE-003 and the die-roll test of VATS-MODE-001) | none | All pass |
 
@@ -656,8 +653,7 @@ own install (`BYROREDUX_FNV_DATA` and siblings); no game file is checked in.
 The #6350 row of
 [ROADMAP Tier 7](../../ROADMAP.md#tier-7--deep-gameplay-systems) will hold the
 numbers, and [docs/smoke-tests/README.md](../smoke-tests/README.md) the live
-gates. On 2026-12-04 that row holds none of them and still describes the
-2026-11-03 state; it is updated with ROADMAP's own next pass.
+gates. At HEAD on 2026-12-06 that row holds none of them.
 
 | Metric | Definition | Granularity |
 |---|---|---|
@@ -685,20 +681,23 @@ Close every **Phase 0: verify** item: the base-chance role (VATS-TOHIT-003),
 partial-cover and crippled-arm captures (VATS-TOHIT-004/006), the unarmed
 reach rule (VATS-TOHIT-005), the anim-type AP mapping and the FNV regen unit
 (VATS-AP-001/002), the limb damage formula, the FO3/FNV un-cripple threshold
-and the non-VATS rule (VATS-LIMB-004/005/007), the Concentrated Fire grouping
+and the non-VATS rule (VATS-LIMB-004/007/012), the Concentrated Fire grouping
 and the hover highlight (VATS-PERK-001, VATS-UI-004), the playback
 fallback and delay (VATS-PLAY-007/009), save-in-VATS and the two unnamed modes
 (VATS-MODE-002/004), the FO4 time scale, chance chain, AP regen, weapon
-input and critical-meter roles (VATS-FO4-002…006), and Starfield's
+input and critical-meter roles (VATS-FO4-002…006), the per-round hit, the
+playback camera's walls and facing and the hit's point in the animation (§6
+rows 6, 17 and 18), and Starfield's
 disposition (settled in §7.1). Resolve §10. Exit:
 `docs/engine/vats.md` is checked in with a capture table for FNV and FO3, and
 every verify item is answered there or filed as an issue.
 
 **Phase 1 — Numbers the game agrees with (FO3/FNV).** VATS-TOHIT-001…007,
-VATS-AP-001…004, VATS-MODE-001…004, VATS-SCR-001. Exit: acceptance scenarios
+VATS-AP-001…004, VATS-MODE-001…004, VATS-SCR-001 and -003 (the latter does
+not gate the exit). Exit: acceptance scenarios
 1, 2, 3 and 8 pass; ground-truth agreement is 100 % for FNV and FO3.
 
-**Phase 2 — Limbs.** VATS-LIMB-002…011 (with the `FORMAT_MAJOR` bump of
+**Phase 2 — Limbs.** VATS-LIMB-002…012 (with the `FORMAT_MAJOR` bump of
 VATS-LIMB-009); VATS-LIMB-001 is already met on FO3/FNV and
 Phase 2 only reports it through `vats.limbs`. Exit: scenario 4 passes on
 FNV and FO3, and the crippled-limb effect tests of VATS-LIMB-006, -010 and
@@ -710,7 +709,7 @@ FNV and FO3, and the crippled-limb effect tests of VATS-LIMB-006, -010 and
 `--ignored`; the burst tests of VATS-PLAY-008 pass; and VATS-PLAY-007 and
 -009 are answered in the design or filed.
 
-**Phase 4 — The menu.** VATS-UI-001…004, VATS-UI-006 and VATS-UI-007 on
+**Phase 4 — The menu.** VATS-UI-001…004 and VATS-UI-006…008 on
 the MenuXml route. Depends on the
 [Game UI Integration PRD](game-ui-integration.md) (M48): its Phase 1 (the
 menu registry `GUI-REG`, including the input-owner rule `GUI-REG-009` and
@@ -729,7 +728,7 @@ wiki's 63 → 68 → 73 example, and one test per entry point of VATS-PERK-003
 
 **Phase 6 — Fallout 4.** VATS-FO4-001…005 and -007, VATS-FO4-006 if Q2
 includes the meter, VATS-UI-005, VATS-SCR-002, and, under Q2's
-recommendation, VATS-LIMB-001…005 and VATS-PLAY-001…006 and -010 on FO4
+recommendation, VATS-LIMB-001…005 and -012 and VATS-PLAY-001…006 and -010 on FO4
 data (the FO4 half of VATS-LIMB-001 is a `body_condition_base` on the FO4
 profile row). Depends on the CHARAL FO4 ruleset's Action Points row and,
 for VATS-UI-005, on the Game UI Integration PRD's Fallout 4 wave (its
@@ -844,3 +843,4 @@ Each needs the project owner. The recommendation is the first option.
 | 9 | 2026-12-04 | Review round 4 folded in: §6 row 6 re-measured (each attack lands on its own; an automatic attack's rounds fold, with Damage Threshold and the part multiplier per round); VATS-PLAY-006 half met, with its observables (the `VatsClock` playback test, the menu under scenario 6); VATS-SCR-001 proof "no production reader"; §8 metric home worded as future and the ROADMAP #6350 row noted stale; scenarios 5 and 6 name the existing scripts; §3.2 retitled Runtime status; VATS-TOHIT-003's 10mm value cited to the master file and xEdit, re-read 2026-12-04 | claude: revise |
 | 10 | 2026-12-04 | Revision 9's text approved: §6 row 6 re-measured (per-round folding), VATS-PLAY-006 half met with its observables, VATS-SCR-001 proof, the §8 metric home worded as future, scenarios 5 and 6 naming the existing scripts, §3.2 retitled, VATS-TOHIT-003's 10mm value cited to the master file | owner: approved |
 | 11 | 2026-12-04 | §6 row 12: `GetVATS*TargetVisible` (525–528) reads one level ray per side of the target, stopped by anything but the target's and the player's bodies (owner's engine rule, #7725); the dated §5 table is unchanged; no requirement changed | — |
+| 12 | 2026-12-06 | Review round 5 folded in: the state table keeps only unmet requirements, re-measured at `9a53efd08` (PLAY-004 met since `TargetVisible` landed); new VATS-NG-009 for unapplied camera shot settings; VATS-SCR-003 sourced from GECK *SetVatsTarget* and xEdit `DEST`, covers targeting off and the base setting, and is named in Phase 1; VATS-LIMB-005 split into new VATS-LIMB-012, VATS-PLAY-006 into new VATS-UI-008; VATS-UI-002's second MUST reworded as its observable; AP-001 and Concentrated Fire cited; §6 rows 6 (unsourced premise made a verify item), 12 split into 12, 14 and 15, new rows 16–18; scenarios 3 and 6 match the scripts; the §8 ROADMAP note | claude: revise |
