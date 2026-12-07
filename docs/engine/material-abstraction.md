@@ -216,3 +216,54 @@ Each step ships independently with `cargo test` coverage; no step touches the Vu
 - `crates/nif/examples/material_dump.rs` — per-mesh canonical-material dump.
 - `crates/nif/examples/dump_nolighting.rs` / `dump_alpha.rs` — shader-property + alpha-blend inspection.
 - `crates/bsa/examples/ba2_grep.rs` / `ba2_extract_one.rs` — BA2 path search + single-file extract.
+
+## Legacy specular-mask maps
+
+The design for RLT-IBL-012…019 of the
+[Reference-Quality Lighting PRD](../prd/reference-lighting.md#54-image-based-lighting-rlt-ibl)
+(Phase 4b, #7787), written 2026-12-07 from the code. The code is
+`byroredux/src/legacy_mask.rs`.
+
+A Fallout 3 / New Vegas NIF with no environment map, glossiness or specular colour of its
+own is translated to one scalar pair, roughness 0.85 and metalness 0. The alpha of its
+normal map is read as the per-texel specular mask and turned into a roughness map and a
+metalness map. They fill the two map slots the renderer already reads, so no shader
+changes and no shader branches on the game.
+
+**Where it runs.** `bind_legacy_mask_maps`, from `spawn_mesh_entity`
+(`byroredux/src/scene/mesh_entity.rs`). The cell loader installs the game before
+references spawn, so the first load of a session is covered.
+
+**Which materials.** All of these must hold:
+
+| Condition | Note |
+|---|---|
+| The game is Fallout 3 or New Vegas | Oblivion, Skyrim and the BGSM titles are out of scope |
+| The material route is `legacy_no_signal` | Every other route is left alone |
+| No roughness or metalness map is bound | An authored map wins |
+| No height map is bound | The PRD records this as not met; no reason is written down |
+| The normal map has an alpha channel | |
+| That alpha varies | A flat alpha is not a mask; the verdict is remembered for the session |
+
+**Derivation.** Linear in the mask: roughness 0.85 → 0.45, metalness 0 → 0.30, so a mask
+of 0 is the neutral pair and a mask of 1 stops at the conductor cut. The alpha is decoded
+at mip 0, filtered down to the source's mip count and encoded as two BC4 files.
+
+**Sharing and cost.** Each map is queued under
+`derived:legacy_mask:v<version>:<role>:<normal path>`; the registry adds the clamp mode and
+colour space. For a BC3 source the pair has exactly the source's bytes.
+
+**Threading.** The derivation is a job of the engine worker pool (kind `legacy_mask`). A
+material whose pair is not ready carries `PendingLegacyMask` and draws with the neutral
+scalars until `poll_legacy_mask` binds it. The command-line screenshot, linear-capture and
+material-dump paths wait for pending jobs. Neither the marker nor the session verdicts are
+saved.
+
+**Known gap.** `poll_legacy_mask` queues the pair for the first waiting material's clamp
+mode only. A material with another mode that waits on the same derivation is released
+without the maps (read from the code, not reproduced).
+
+**Texture streaming.** The pair is uploaded whole, because no archive can supply finer
+levels for a derived key. Its bytes enter the streaming budget only once it is resident.
+
+**Reporting.** `--material-dump` names the route `legacy_mask_map`.
