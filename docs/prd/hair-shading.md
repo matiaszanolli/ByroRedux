@@ -1,8 +1,9 @@
 # Hair and Fur Shading — Product Requirements
 
 **Status**: ACTIVE (2026-12-06). Revision 11 keeps three Skyrim armour shapes
-marked Hair Tint out of the hair class (new HAIR-CLS-016, decided by the owner);
-its other changes (HAIR-SHD-010, A14, §6 row 2) await approval. Revision 10 takes fibre absorption and highlight
+marked Hair Tint out of the hair class (new HAIR-CLS-016), gives HAIR-SHD-010 a
+measured gap, closes the verify item of §6 row 2 and names the A14 scenes, with
+the owner's approval. Revision 10 takes fibre absorption and highlight
 widths from Karis 2016 (HAIR-BSDF-003, -004, Q1), drops a wrong example from
 HAIR-BSDF-007, derives Oblivion's strand direction under the confidence rule
 (Q11) and closes the verify items Phase 0 answered, with the owner's approval. Revision 9 closes the Starfield and FaceGen
@@ -1065,4 +1066,4 @@ and A10 published for each.
 | 8 | 2026-12-06 | Q11 amended after the labelling, at the owner's direction: direction bar 25° (was 15°; the owner's own strokes spread 11–21°), and the sample is the first 20 cards that are hair, the dealing reaching rank 100 | owner: approved |
 | 9 | 2026-12-06 | From the rest of Phase 0: Starfield's signal found (S10, new HAIR-CLS-014, Q12, §7.1); HAIR-CLS-013 measured per NPC and its verify closed; Q11 root-end bar read as the whole sample, with no second labelling set (owner: enough labelled); Q12 decided: Starfield joins Wave 3 with its authored values (HAIR-CLS-015) | owner: approved |
 | 10 | 2026-12-06 | From the Phase 0 design: real-time absorption and longitudinal widths follow Karis 2016, azimuthal widths are fixed, hair roughness is an engine constant (HAIR-BSDF-003, -004, §6 row 2, Q1); HAIR-BSDF-007 no longer cites Chiang's fourth lobe, which is bounces inside one fibre; Oblivion's strand direction is derived under the confidence rule (Q11); verify items closed: S7, §3.4 inputs, HAIR-BSDF-004, HAIR-TAN-002, HAIR-SHD-004, HAIR-TMP-003 | owner: approved |
-| 11 | 2026-12-06 | From the last Phase 0 checks: Skyrim armour shapes marked Hair Tint stay out of the class (new HAIR-CLS-016, HAIR-CLS-002, -006, §6 row 12, A1, Phase 1: decided by the owner); drafted for approval: HAIR-SHD-010 names a 0.03-unit gap, §6 row 2 verify item closed, A14 names its scenes | — |
+| 11 | 2026-12-06 | From the last Phase 0 checks: Skyrim armour shapes marked Hair Tint stay out of the class (new HAIR-CLS-016, HAIR-CLS-002, -006, §6 row 12, A1, Phase 1); HAIR-SHD-010 names a 0.03-unit gap; §6 row 2 verify item closed; A14 names its scenes | owner: approved |
