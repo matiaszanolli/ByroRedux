@@ -35,21 +35,6 @@ pub mod query {
     pub const IS_PARALYZING_PALM: u32 = 17;
 }
 
-/// Whether query `query`'s `param_2` is a FormID (xEdit `wbConditionVATSValueParameters`: weapon, weapon list,
-/// target, target list, critical effect, critical effect list). The plugin crate's load-order remap mirrors this
-/// by raw index (`byroredux_plugin::esm::records::condition::vats_value_param_is_form_id`).
-pub fn query_param_is_form_id(query: u32) -> bool {
-    matches!(
-        query,
-        query::WEAPON_IS
-            | query::WEAPON_IN_LIST
-            | query::TARGET_IS
-            | query::TARGET_IN_LIST
-            | query::CRITICAL_EFFECT_IS
-            | query::CRITICAL_EFFECT_IN_LIST
-    )
-}
-
 /// One distance per side of the VATS target, in game units, out from its front, left, back and right.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct VatsSides {
@@ -204,11 +189,5 @@ mod tests {
         assert_eq!(get_vats_value(query::WEAPON_IN_LIST, 0x901, &world), 0.0);
         assert_eq!(get_vats_value(query::TARGET_IN_LIST, 0x900, &world), 0.0);
         assert_eq!(get_vats_value(query::WEAPON_IN_LIST, 0x999, &world), 0.0, "no such list");
-    }
-
-    #[test]
-    fn only_the_form_queries_carry_a_form_parameter() {
-        let forms: Vec<u32> = (0..=17).filter(|&q| query_param_is_form_id(q)).collect();
-        assert_eq!(forms, [0, 1, 2, 3, 9, 10]);
     }
 }

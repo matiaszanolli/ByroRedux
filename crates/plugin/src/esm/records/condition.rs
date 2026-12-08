@@ -619,7 +619,7 @@ pub fn param2_is_form_id(function_index: u32) -> bool {
 
 /// `GetVATSValue` (FO3 / FNV 408): `param_1` is the query, and `param_2` is a form only for the queries that name
 /// one (xEdit `wbConditionVATSValueParameters`: weapon 0, weapon list 1, target 2, target list 3, critical effect 9,
-/// critical effect list 10). Mirrored by `byroredux_scripting::vats_context::query_param_is_form_id`.
+/// critical effect list 10). The query names are `byroredux_scripting::vats_context::query`.
 const GET_VATS_VALUE: u32 = 408;
 
 fn vats_value_param_is_form_id(query: u32) -> bool {
@@ -1117,11 +1117,12 @@ mod tests {
             remap_condition_form_ids(&mut cond, &Some(FormIdRemap::regular(3, vec![])));
             (cond.param_1, cond.param_2)
         };
-        assert_eq!(remapped(Some(GameKind::Fallout3NV), 0), (0, 0x0300_0005), "Weapon Is names a weapon");
-        assert_eq!(remapped(Some(GameKind::Fallout3NV), 3), (3, 0x0300_0005), "Target In List names a list");
-        assert_eq!(remapped(Some(GameKind::Fallout3NV), 10), (10, 0x0300_0005), "Crit Effect In List names a list");
-        for literal in [4, 5, 6, 7, 15] {
-            assert_eq!(remapped(Some(GameKind::Fallout3NV), literal), (literal, 5), "query {literal}'s parameter is a literal");
+        // Every query xEdit lists: weapon, weapon list, target, target list, critical effect and
+        // critical effect list name a form; the rest take a literal.
+        for query in 0..=17 {
+            let form = [0, 1, 2, 3, 9, 10].contains(&query);
+            let expected = if form { 0x0300_0005 } else { 5 };
+            assert_eq!(remapped(Some(GameKind::Fallout3NV), query), (query, expected), "query {query}");
         }
         assert_eq!(remapped(Some(GameKind::Skyrim), 0), (0, 5), "Skyrim's 408 is IsKiller");
     }
