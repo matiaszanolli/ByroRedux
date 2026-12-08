@@ -111,6 +111,8 @@ pub struct McmHelperStore {
     config_quests: HashMap<String, ConfigQuest>,
     /// The player's key bindings, read on first use.
     registrations: Option<Registrations>,
+    /// The profile's bindings file could not be read whole, so it is not rewritten (#7751).
+    keep_profile_bindings: bool,
     /// Hotkeys whose console command was declined, so the diagnostic is given once.
     console_declined: HashSet<String>,
     /// Which front end's configs the game's are (MCM Helper on Skyrim, FO4 MCM on Fallout 4).
@@ -262,10 +264,21 @@ impl McmHelperStore {
             let (legacy, profile) = match self.files() {
                 Ok(files) => (
                     if read_legacy { parse(files.legacy_registrations()) } else { Vec::new() },
-                    parse(files.profile_registrations()),
+                    files.profile_registrations(),
                 ),
-                Err(_) => (Vec::new(), Vec::new()),
+                Err(_) => (Vec::new(), Ok(None)),
             };
+            let (profile, fault) = match profile {
+                Ok(bytes) => {
+                    let fault = bytes.as_deref().and_then(keybinds::registrations_fault);
+                    (parse(bytes), fault)
+                }
+                Err(error) => (Vec::new(), Some(error)),
+            };
+            self.keep_profile_bindings = fault.is_some();
+            if let Some(fault) = fault {
+                log::warn!("MCM Helper: key binding changes will not be saved: the profile's keybinds.json: {fault}");
+            }
             self.registrations = Some(Registrations::layered(legacy, profile));
         }
         self.registrations.get_or_insert_with(Registrations::default)
@@ -278,7 +291,7 @@ impl McmHelperStore {
 
     /// Bind (or, with an unmapped key, unbind) `mod_name`'s hotkey `id` and commit the profile's bindings.
     pub fn bind_key(&mut self, mod_name: &str, id: &str, keycode: i32) {
-        if !self.registrations().bind(mod_name, id, keycode) {
+        if !self.registrations().bind(mod_name, id, keycode) || self.keep_profile_bindings {
             return;
         }
         let text = keybinds::registrations_text(self.registrations().all());

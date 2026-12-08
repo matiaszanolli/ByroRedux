@@ -52,8 +52,8 @@ impl HelperFiles for McmFiles {
     fn legacy_settings(&self, mod_name: &str) -> Option<Vec<u8>> {
         self.read(format!("mcm\\settings\\{mod_name}.ini"))
     }
-    fn profile_settings(&self, mod_name: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.profile_file(mod_name)).ok()
+    fn profile_settings(&self, mod_name: &str) -> Result<Option<Vec<u8>>, String> {
+        read_profile_file(&self.profile_file(mod_name))
     }
     fn write_profile_settings(&self, mod_name: &str, text: &str) -> Result<(), String> {
         let path = self.profile_file(mod_name);
@@ -65,8 +65,8 @@ impl HelperFiles for McmFiles {
     fn legacy_registrations(&self) -> Option<Vec<u8>> {
         self.read("mcm\\settings\\keybinds.json".to_owned())
     }
-    fn profile_registrations(&self) -> Option<Vec<u8>> {
-        std::fs::read(self.profile_dir.join(BINDINGS_FILE)).ok()
+    fn profile_registrations(&self) -> Result<Option<Vec<u8>>, String> {
+        read_profile_file(&self.profile_dir.join(BINDINGS_FILE))
     }
     fn write_profile_registrations(&self, text: &str) -> Result<(), String> {
         let path = self.profile_dir.join(BINDINGS_FILE);
@@ -76,6 +76,16 @@ impl HelperFiles for McmFiles {
 
 /// The profile's hotkey bindings (slice 4b), beside its mods' `<mod>.ini` files.
 const BINDINGS_FILE: &str = "keybinds.json";
+
+/// A profile file's bytes. `Ok(None)` is no file; any other failure is an error, so that a writer does not
+/// take an unreadable file for a missing one and replace it (#7751).
+fn read_profile_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
+}
 
 /// Create the profile directory on first write and durably replace its file.
 fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
@@ -212,7 +222,11 @@ impl JsonFiles {
 
 impl byroredux_scripting::json_util::JsonUtilFiles for JsonFiles {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.profile_path(path)).ok().or_else(|| {
+        let profile = read_profile_file(&self.profile_path(path)).unwrap_or_else(|error| {
+            log::warn!("mod data: {error}");
+            None
+        });
+        profile.or_else(|| {
             let file = self.shipped_file(path)?;
             read_bounded(&file).map_err(|error| log::warn!("mod data: {}: {error}", file.display())).ok()
         })
@@ -222,6 +236,10 @@ impl byroredux_scripting::json_util::JsonUtilFiles for JsonFiles {
     }
     fn write(&self, path: &str, text: &str) -> Result<(), String> {
         let target = self.profile_path(path);
+        // #7751: JsonUtil and JContainers both write through here. A copy neither could have read is kept.
+        if let Some(fault) = read_profile_file(&target)?.as_deref().and_then(json_util::json_fault) {
+            return Err(format!("{}: kept as it is, it does not read: {fault}", target.display()));
+        }
         write_atomically(&target, text).map_err(|error| format!("{}: {error}", target.display()))
     }
     fn list(&self, folder: &str) -> Vec<String> {
@@ -566,14 +584,57 @@ mod tests {
     fn profile_settings_round_trip_through_the_directory() {
         let dir = tempfile::tempdir().unwrap();
         let files = McmFiles { sources: LayeredSources::over(Vec::new(), &[], &["mcm\\"], &[]), profile_dir: dir.path().join("mcm/skyrim/default") };
-        assert!(files.profile_settings("Frost").is_none());
+        assert_eq!(files.profile_settings("Frost"), Ok(None));
         files.write_profile_settings("Frost", "[Main]\niLevel=3\n").unwrap();
-        assert_eq!(files.profile_settings("Frost").as_deref(), Some(&b"[Main]\niLevel=3\n"[..]));
-        assert!(files.profile_registrations().is_none());
+        assert_eq!(files.profile_settings("Frost"), Ok(Some(b"[Main]\niLevel=3\n".to_vec())));
+        assert_eq!(files.profile_registrations(), Ok(None));
         files.write_profile_registrations("{}\n").unwrap();
-        assert_eq!(files.profile_registrations().as_deref(), Some(&b"{}\n"[..]));
+        assert_eq!(files.profile_registrations(), Ok(Some(b"{}\n".to_vec())));
         assert!(dir.path().join("mcm/skyrim/default/keybinds.json").is_file());
         assert_eq!(std::fs::read_dir(&files.profile_dir).unwrap().count(), 2);
+    }
+
+    /// #7751: a profile file that does not parse or read is left on disk as it was, whatever the session
+    /// then changes.
+    #[test]
+    fn a_profile_file_that_does_not_read_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile_dir = dir.path().join("mcm");
+        std::fs::create_dir_all(&profile_dir).unwrap();
+        let bindings = profile_dir.join(BINDINGS_FILE);
+        let broken = r#"{ "keybinds": [ { "keycode": 34, "modName": "Frost", "id": "warm" }, ] }"#;
+        std::fs::write(&bindings, broken).unwrap();
+        // A directory where the mod's ini should be: it exists and cannot be read.
+        std::fs::create_dir(profile_dir.join("Frost.ini")).unwrap();
+        let files = McmFiles { sources: LayeredSources::over(Vec::new(), &[], &["mcm\\"], &[]), profile_dir };
+        assert!(files.profile_settings("Frost").is_err(), "not the same as no file");
+
+        let mut store = McmHelperStore::new(Arc::new(files), &[]);
+        store.bind_key("Frost", "map", 36);
+        assert_eq!(store.bound_key("Frost", "map"), 36, "bound for the session");
+        assert_eq!(std::fs::read_to_string(&bindings).unwrap(), broken);
+
+        let data = JsonFiles::new(&[], dir.path().join("moddata"));
+        let path = "skse/plugins/storageutildata/mymod.json";
+        let target = data.profile_path(path);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let broken = r#"{ "int": { "difficulty": 3, } }"#;
+        std::fs::write(&target, broken).unwrap();
+        let mut store = json_util::JsonUtilStore::new(Arc::new(data));
+        store.doc(path).unwrap().set(json_util::Kind::Int, "other", 1.into());
+        assert!(!store.save(path, false));
+        assert_eq!(store.save_modified(), 0);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), broken);
+        // Mended while the session runs: the document in memory still lacks its content.
+        let mended = r#"{ "int": { "difficulty": 3 } }"#;
+        std::fs::write(&target, mended).unwrap();
+        assert!(!store.save(path, false));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), mended);
+        // Reopened, it is read and written as usual.
+        assert!(store.unload(path, false, false));
+        store.doc(path).unwrap().set(json_util::Kind::Int, "other", 1.into());
+        assert!(store.save(path, false));
+        assert!(std::fs::read_to_string(&target).unwrap().contains("difficulty"));
     }
 
     #[test]

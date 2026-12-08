@@ -26,16 +26,17 @@ pub trait HelperFiles: Send + Sync {
     fn defaults(&self, mod_name: &str) -> Option<Vec<u8>>;
     /// `MCM/Settings/<mod>.ini` an earlier MCM Helper install left (read only).
     fn legacy_settings(&self, mod_name: &str) -> Option<Vec<u8>>;
-    /// The profile's own `<mod>.ini`.
-    fn profile_settings(&self, mod_name: &str) -> Option<Vec<u8>>;
+    /// The profile's own `<mod>.ini`: `Ok(None)` when there is none, `Err` when there is one that cannot be
+    /// read (#7751).
+    fn profile_settings(&self, mod_name: &str) -> Result<Option<Vec<u8>>, String>;
     /// Replace the profile's `<mod>.ini`.
     fn write_profile_settings(&self, mod_name: &str, text: &str) -> Result<(), String>;
     /// `MCM/Config/<mod>/keybinds.json` (slice 4b).
     fn keybinds(&self, mod_name: &str) -> Option<Vec<u8>>;
     /// `MCM/Settings/keybinds.json` an earlier MCM Helper install left (read only).
     fn legacy_registrations(&self) -> Option<Vec<u8>>;
-    /// The profile's own `keybinds.json`.
-    fn profile_registrations(&self) -> Option<Vec<u8>>;
+    /// The profile's own `keybinds.json`, with the same answers as [`HelperFiles::profile_settings`].
+    fn profile_registrations(&self) -> Result<Option<Vec<u8>>, String>;
     /// Replace the profile's `keybinds.json`.
     fn write_profile_registrations(&self, text: &str) -> Result<(), String>;
 }
@@ -87,6 +88,9 @@ impl Entry {
 struct ModSettings {
     entries: Vec<Entry>,
     index: HashMap<String, usize>,
+    /// Why the profile's file is left as it is: it could not be read, so rewriting it from what is in memory
+    /// would drop what it holds (#7751). Changes then last for the session only.
+    keep_profile: Option<String>,
 }
 
 impl ModSettings {
@@ -159,8 +163,21 @@ impl SettingStore {
             for (name, value) in files.legacy_settings(mod_name).as_deref().map(parse_ini).unwrap_or_default() {
                 settings.entry_mut(&name).legacy = Some(value);
             }
-            for (name, value) in files.profile_settings(mod_name).as_deref().map(parse_ini).unwrap_or_default() {
-                settings.entry_mut(&name).profile = Some(value);
+            match files.profile_settings(mod_name) {
+                Ok(None) => {}
+                Ok(Some(bytes)) => {
+                    for (name, value) in parse_ini(&bytes) {
+                        settings.entry_mut(&name).profile = Some(value);
+                    }
+                    // The engine writes UTF-8; another encoding would not survive the rewrite.
+                    if std::str::from_utf8(&bytes).is_err() {
+                        settings.keep_profile = Some("it is not UTF-8".to_owned());
+                    }
+                }
+                Err(error) => settings.keep_profile = Some(error),
+            }
+            if let Some(reason) = &settings.keep_profile {
+                log::warn!("MCM Helper: changes to {mod_name}'s settings will not be saved: {reason}");
             }
             settings
         })
@@ -206,6 +223,9 @@ impl SettingStore {
             return false;
         }
         settings.entries[index].profile = Some(value);
+        if settings.keep_profile.is_some() {
+            return true;
+        }
         let text = settings.profile_text();
         match files.write_profile_settings(mod_name, &text) {
             Ok(()) => {
@@ -274,8 +294,8 @@ pub(crate) mod tests {
         fn legacy_settings(&self, mod_name: &str) -> Option<Vec<u8>> {
             self.legacy.get(mod_name).map(|text| text.as_bytes().to_vec())
         }
-        fn profile_settings(&self, mod_name: &str) -> Option<Vec<u8>> {
-            self.profile.lock().unwrap().get(mod_name).map(|text| text.as_bytes().to_vec())
+        fn profile_settings(&self, mod_name: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.profile.lock().unwrap().get(mod_name).map(|text| text.as_bytes().to_vec()))
         }
         fn write_profile_settings(&self, mod_name: &str, text: &str) -> Result<(), String> {
             *self.writes.lock().unwrap() += 1;
@@ -288,8 +308,8 @@ pub(crate) mod tests {
         fn legacy_registrations(&self) -> Option<Vec<u8>> {
             self.legacy_registrations.as_ref().map(|text| text.as_bytes().to_vec())
         }
-        fn profile_registrations(&self) -> Option<Vec<u8>> {
-            self.profile_registrations.lock().unwrap().as_ref().map(|text| text.as_bytes().to_vec())
+        fn profile_registrations(&self) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.profile_registrations.lock().unwrap().as_ref().map(|text| text.as_bytes().to_vec()))
         }
         fn write_profile_registrations(&self, text: &str) -> Result<(), String> {
             *self.profile_registrations.lock().unwrap() = Some(text.to_owned());

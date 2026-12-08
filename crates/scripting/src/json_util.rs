@@ -374,6 +374,15 @@ impl ValueDoc {
     }
 }
 
+/// Why `bytes` cannot be read back as a mod data file, if they cannot: over the size bound, or not JSON.
+/// Such a file in the profile is somebody's data, so it is never replaced (#7751).
+pub fn json_fault(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > MAX_FILE_BYTES {
+        return Some(format!("larger than {MAX_FILE_BYTES} bytes"));
+    }
+    serde_json::from_slice::<Json>(bytes).err().map(|error| error.to_string())
+}
+
 /// One open file.
 #[derive(Debug, Default, Clone)]
 struct JsonFile {
@@ -460,6 +469,12 @@ impl JsonUtilStore {
         let Some(file) = self.open.get_mut(path) else {
             return false;
         };
+        // #7751: a document that did not read cleanly holds none of the file's content. If the file can be
+        // read now (mended since it was opened, or JSON of another shape), writing would empty it.
+        if !file.errors.is_empty() && files.read(path).is_some_and(|bytes| json_fault(&bytes).is_none()) {
+            log::warn!("JsonUtil: {path} not written: it did not load ({}), so its content is not in memory", file.errors);
+            return false;
+        }
         let text = if minify { serde_json::to_string(&file.doc.root) } else { serde_json::to_string_pretty(&file.doc.root) };
         let Ok(text) = text else {
             return false;

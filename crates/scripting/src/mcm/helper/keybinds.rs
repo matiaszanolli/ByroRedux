@@ -81,18 +81,30 @@ pub fn parse_registrations(bytes: &[u8]) -> Vec<Registration> {
     let Ok(root) = json(bytes) else { return Vec::new() };
     root.get("keybinds")
         .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|entry| {
-                    Some(Registration {
-                        keycode: entry.get("keycode")?.as_i64()? as i32,
-                        mod_name: entry.get("modName")?.as_str()?.to_owned(),
-                        id: entry.get("id")?.as_str()?.to_owned(),
-                    })
-                })
-                .collect()
-        })
+        .map(|list| list.iter().filter_map(registration).collect())
         .unwrap_or_default()
+}
+
+fn registration(entry: &Value) -> Option<Registration> {
+    Some(Registration {
+        keycode: entry.get("keycode")?.as_i64()? as i32,
+        mod_name: entry.get("modName")?.as_str()?.to_owned(),
+        id: entry.get("id")?.as_str()?.to_owned(),
+    })
+}
+
+/// Why rewriting the bindings file from [`parse_registrations`] would lose something in it, if it would: it
+/// is not the bindings format, or an entry is skipped.
+pub fn registrations_fault(bytes: &[u8]) -> Option<String> {
+    let root = match json(bytes) {
+        Ok(root) => root,
+        Err(error) => return Some(error),
+    };
+    let Some(list) = root.get("keybinds").and_then(Value::as_array) else {
+        return Some("no 'keybinds' array".to_owned());
+    };
+    let unread = list.iter().filter(|entry| registration(entry).is_none()).count();
+    (unread > 0).then(|| format!("{unread} binding(s) cannot be read"))
 }
 
 /// The bindings file MCM Helper writes (`CommitKeybinds`), pretty-printed with two-space indents.
@@ -206,5 +218,6 @@ mod tests {
         let text = registrations_text(registrations.all());
         assert!(text.contains("\"version\": 15"), "{text}");
         assert_eq!(parse_registrations(text.as_bytes()), registrations.all());
+        assert_eq!(registrations_fault(text.as_bytes()), None, "what the engine writes it can rewrite");
     }
 }
