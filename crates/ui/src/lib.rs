@@ -573,13 +573,13 @@ mod tests {
     /// point it is a lost state transition with no signal.
     #[test]
     fn the_frame_driver_reads_the_drop_counter_beside_the_drain() {
-        const APP_FRAME: &str = include_str!("../../../byroredux/src/app_frame.rs");
+        const UI_OVERLAY: &str = include_str!("../../../byroredux/src/app_frame/ui_overlay.rs");
         assert!(
-            APP_FRAME.contains("ui.drain_host_calls()"),
+            UI_OVERLAY.contains("ui.drain_host_calls()"),
             "the engine's per-frame Scaleform drain moved or was removed"
         );
         assert!(
-            APP_FRAME.contains("ui.dropped_host_calls()"),
+            UI_OVERLAY.contains("ui.dropped_host_calls()"),
             "the per-frame drain stopped reading the eviction counter, so a \
              non-contiguous batch is silent again (#2969)"
         );
@@ -592,22 +592,26 @@ mod tests {
     /// changes until a menu-stack policy first sets `visible = false`.
     #[test]
     fn the_frame_driver_stops_compositing_on_hidden() {
-        const APP_FRAME: &str = include_str!("../../../byroredux/src/app_frame.rs");
+        const UI_OVERLAY: &str = include_str!("../../../byroredux/src/app_frame/ui_overlay.rs");
         assert!(
-            APP_FRAME.contains("UiFrame::Hidden => {}"),
-            "app_frame.rs no longer has an explicit no-composite arm for \
+            UI_OVERLAY.contains("UiFrame::Hidden => {}"),
+            "ui_overlay.rs no longer has an explicit no-composite arm for \
              UiFrame::Hidden (#2972)"
         );
         assert!(
-            APP_FRAME.contains("UiFrame::Unchanged => {"),
-            "app_frame.rs no longer distinguishes Unchanged from Hidden (#2972)"
+            UI_OVERLAY.contains("UiFrame::Unchanged => {"),
+            "ui_overlay.rs no longer distinguishes Unchanged from Hidden (#2972)"
         );
-        // The pre-fix shape must not come back.
-        assert!(
-            !APP_FRAME.contains("} else if self.ui_texture_handle.is_some() {"),
-            "app_frame.rs is back to reusing the last texture on a bare `None` \
-             — that is the conflation #2972 removed"
-        );
+        // The pre-fix shape must not come back, in the overlay or in the
+        // frame driver that calls it.
+        const APP_FRAME: &str = include_str!("../../../byroredux/src/app_frame.rs");
+        for source in [UI_OVERLAY, APP_FRAME] {
+            assert!(
+                !source.contains("} else if self.ui_texture_handle.is_some() {"),
+                "the frame driver is back to reusing the last texture on a bare `None` \
+                 — that is the conflation #2972 removed"
+            );
+        }
     }
 }
 

@@ -2251,12 +2251,17 @@ mod bench_subject_distance_tests {
     /// deadline it shares.
     #[test]
     fn static_blas_recovery_runs_between_frames_not_in_the_render_driver() {
-        let frame = include_str!("app_frame.rs");
-        let frame_production = byroredux_core::source_scan::production_text_or_whole(frame);
-        assert!(
-            !frame_production.contains("restore_missing_static_blas_for_draws("),
-            "the render driver must not rebuild static BLAS synchronously (#4180)"
-        );
+        for source in [
+            include_str!("app_frame.rs"),
+            include_str!("app_frame/groundcover.rs"),
+            include_str!("app_frame/ui_overlay.rs"),
+        ] {
+            let production = byroredux_core::source_scan::production_text_or_whole(source);
+            assert!(
+                !production.contains("restore_missing_static_blas_for_draws("),
+                "the render driver must not rebuild static BLAS synchronously (#4180)"
+            );
+        }
 
         let events = include_str!("app_events.rs");
         let streaming = events
