@@ -159,7 +159,9 @@ impl ConsoleCommand for InputPressCommand {
     }
 }
 
-/// `combat.status` — show timing plus the last resolved attack/hit/death.
+/// `combat.status [player]` — show timing plus the last resolved
+/// attack/hit/death. NPCs strike too, so `player` narrows the hit and kill
+/// counters and the last result to the player's own (#7801).
 pub(crate) struct CombatStatusCommand;
 impl ConsoleCommand for CombatStatusCommand {
     fn name(&self) -> &str {
@@ -167,14 +169,24 @@ impl ConsoleCommand for CombatStatusCommand {
     }
 
     fn description(&self) -> &str {
-        "Show melee cooldown, counters, and the last combat result"
+        "Show melee cooldown, counters, and the last combat result (`player`: the player's own)"
     }
 
-    fn execute(&self, world: &World, _args: &str) -> CommandOutput {
-        let state = world
+    fn execute(&self, world: &World, args: &str) -> CommandOutput {
+        let player_only = match args.trim() {
+            "" => false,
+            "player" => true,
+            _ => return CommandOutput::line("usage: combat.status [player]"),
+        };
+        let mut state = world
             .try_resource::<crate::combat::CombatState>()
             .map(|state| state.clone())
             .unwrap_or_default();
+        if player_only {
+            state.hits_landed = state.player_hits;
+            state.kills = state.player_kills;
+            state.last = state.player_last.take();
+        }
         // #3709 — cooldown/blocking moved off `CombatState` onto
         // `MeleeState`, a per-combatant component. The console surface has
         // only the player to show, so it's looked up via `PlayerEntity`.
@@ -1418,6 +1430,32 @@ impl ConsoleCommand for CamTpCommand {
 #[cfg(test)]
 mod combat_status_tests {
     use super::*;
+
+    #[test]
+    fn combat_status_player_reports_the_players_own_share() {
+        let entry = |target| crate::combat::CombatTraceEntry {
+            target: Some(target),
+            incoming: 1.0,
+            damage: 1.0,
+            health_before: None,
+            health_after: None,
+            killed: false,
+            outcome: String::new(),
+        };
+        let mut world = World::new();
+        world.insert_resource(crate::combat::CombatState {
+            hits_landed: 5,
+            kills: 1,
+            last: Some(entry(7)),
+            player_hits: 2,
+            player_last: Some(entry(9)),
+            ..Default::default()
+        });
+        let session = CombatStatusCommand.execute(&world, "").lines.join("\n");
+        assert!(session.contains("hits=5 kills=1") && session.contains("last_target=7 "), "{session}");
+        let player = CombatStatusCommand.execute(&world, "player").lines.join("\n");
+        assert!(player.contains("hits=2 kills=0") && player.contains("last_target=9 "), "{player}");
+    }
 
     #[test]
     fn cam_fly_switches_to_the_fly_camera_and_reports_the_mode() {

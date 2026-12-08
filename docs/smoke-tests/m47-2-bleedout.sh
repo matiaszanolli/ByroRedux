@@ -6,7 +6,8 @@
 # health: Delphine must go into bleedout instead of dying (combat trace
 # `killed=false … bleedout`, IsBleedingOut 1, GetDead 0) and get back up after
 # Skyrim.esm's 20 s fEssentialDeathTime with fEssentialHealthPercentReGain
-# (0.3) of her 100 health; Orgnar must die (killed=true, GetDead 1).
+# (0.3) of her 100 health; Orgnar must die (killed=true, GetDead 1). Both hit
+# back, so the player gets extra Health and the gate reads `combat.status player`.
 #
 #   docs/smoke-tests/m47-2-bleedout.sh
 set -euo pipefail
@@ -73,7 +74,7 @@ swing_until() {
         debug_command "combat.approach $target" "$LOG_DIR/approach.log" || fail "approach failed"
         debug_command "input.press attack" "$LOG_DIR/press.log" || fail "attack failed"
         sleep 0.6
-        debug_command "combat.status" "$LOG_DIR/combat.log" || fail "combat.status failed"
+        debug_command "combat.status player" "$LOG_DIR/combat.log" || fail "combat.status failed"
         if grep -q "last_target=$target .*$pattern" "$LOG_DIR/combat.log"; then
             return 0
         fi
@@ -100,6 +101,12 @@ sleep 2
 delphine="$(find_entity Delphine)"
 orgnar="$(find_entity Orgnar)"
 [[ -n "$delphine" && -n "$orgnar" ]] || fail "Delphine / Orgnar not found"
+# #7853 — struck NPCs fight back (#7678): keep the player alive through it.
+debug_command "player.status" "$LOG_DIR/player.log" || fail "player.status unavailable"
+player="$(grep -oE 'player=[0-9]+' "$LOG_DIR/player.log" | head -1 | cut -d= -f2)"
+[[ -n "$player" ]] || fail "no player entity"
+debug_command "modav $player 0x3E8 100000" "$LOG_DIR/modav.log" || fail "modav unavailable"
+awk -v h="$(cond_value "$player" GetActorValue 0x3E8)" 'BEGIN { exit !(h >= 100000) }' || fail "the player's Health was not raised: $(cat "$LOG_DIR/modav.log")"
 [[ "$(cond_value "$delphine" IsEssential)" == 1 ]] || fail "Delphine is not essential"
 [[ "$(cond_value "$orgnar" IsEssential)" == 0 ]] || fail "Orgnar reads essential"
 # #6611 — the recovery target is `fEssentialHealthPercentReGain` of the actor's UNDAMAGED health, and that health

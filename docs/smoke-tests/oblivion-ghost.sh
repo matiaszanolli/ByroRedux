@@ -2,8 +2,9 @@
 # Owner-run live gate for Oblivion's Resist Normal Weapons, the shared hit path (the Oblivion ruleset's "Armor Rating"): in the
 # Dark Brotherhood ghost cell Perennia's ghost carries the ethereal-undead ability, so her `ResistNormalWeapons` reads 100. The
 # player's iron longsword (WeapIronLongsword, 00000C0C: a normal weapon) lands and does nothing (`resisted 100%`, Health
-# unchanged); their silver longsword (WeapSilverLongsword, 0002521F: the WEAP flag ignores the resistance) hurts her. A cell with
-# the ghost alone keeps `combat.status` on the player's own swings. Requires a Vulkan device, display, and BYROREDUX_OBLIVION_DATA.
+# unchanged); their silver longsword (WeapSilverLongsword, 0002521F: the WEAP flag ignores the resistance) hurts her. The ghost
+# hits back, so the player gets extra Health and the gate reads `combat.status player`. Requires a Vulkan device, display, and
+# BYROREDUX_OBLIVION_DATA.
 set -euo pipefail
 
 GATE=oblivion-ghost
@@ -59,6 +60,9 @@ SILVER=0x0002521F
 health() { command "obscript.cmd $1 GetAV Health" "$LOG_DIR/health-$1-$2.log" || fail 'GetAV Health failed'; sed -nE 's/.*0x[0-9a-f]+ -> (-?[0-9.]+).*/\1/p' "$LOG_DIR/health-$1-$2.log" | head -1; }
 
 sleep 2
+# #7853 — a struck actor fights back (#7678): keep the player alive through it.
+command 'obscript.cmd 0x14 ModAV Health 100000' "$LOG_DIR/alive.log" || fail 'ModAV Health failed'
+grep -q '\[declined:' "$LOG_DIR/alive.log" && fail 'ModAV Health was declined'
 command 'find("darkghostperennia")' "$LOG_DIR/find.log" || fail 'find failed'
 ghost="$(grep -oE 'Entity [0-9]+' "$LOG_DIR/find.log" | head -1 | cut -d' ' -f2)"
 [[ -n "$ghost" ]] || fail "no ghost in the cell: $(cat "$LOG_DIR/find.log")"
@@ -77,7 +81,7 @@ for _ in 1 2 3; do
     command 'input.press attack' "$LOG_DIR/swing-iron.log" || fail 'input.press attack failed'
     sleep 1
 done
-command 'combat.status' "$LOG_DIR/status-iron.log" || fail 'combat.status failed'
+command 'combat.status player' "$LOG_DIR/status-iron.log" || fail 'combat.status failed'
 grep -Fq "last_target=$ghost" "$LOG_DIR/status-iron.log" || fail "the swing did not land on the ghost: $(cat "$LOG_DIR/status-iron.log")"
 grep -Fq 'resisted 100%' "$LOG_DIR/status-iron.log" || fail "the iron blow was not resisted: $(cat "$LOG_DIR/status-iron.log")"
 hp1="$(health "$ghost" 1)"

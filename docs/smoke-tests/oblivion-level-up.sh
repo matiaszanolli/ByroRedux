@@ -59,6 +59,10 @@ until grep -Fq 'bench-hold:' "$LOG_DIR/engine.log"; do
     sleep 0.25
 done
 
+# #7853 — a struck patron fights back (#7678): keep the player alive. ModAV leaves base Health, checked below, as it is.
+command 'obscript.cmd 0x14 ModAV Health 100000' "$LOG_DIR/alive.log" || fail 'ModAV Health failed'
+grep -q '\[declined:' "$LOG_DIR/alive.log" && fail 'ModAV Health was declined'
+
 # The value of a skill in a `levelup` report ("levelup: Blade 15 banked 0.00 / cost ...").
 skill_value() { sed -nE "s/^.*levelup: $2 ([0-9]+) banked.*/\1/p" "$1" | head -1; }
 
@@ -143,7 +147,7 @@ input.press attack" "$LOG_DIR/attack.log" || fail 'combat.approach / input.press
     sleep 1.5
 done
 command 'levelup' "$LOG_DIR/fought.log" || fail 'levelup failed after the fight'
-command 'combat.status' "$LOG_DIR/combat.log" || fail 'combat.status failed'
+command 'combat.status player' "$LOG_DIR/combat.log" || fail 'combat.status failed'
 python3 - "$(banked "$LOG_DIR/fought.log" HandToHand)" "$h2h_before" "$(skill_value "$LOG_DIR/fought.log" HandToHand)" <<'PY' || fail 'landed blows banked no Hand to Hand experience'
 import sys
 banked, before, value = float(sys.argv[1] or 0), float(sys.argv[2] or 0), int(sys.argv[3] or 5)
@@ -176,8 +180,8 @@ import sys
 sb, sa, eb, ea, lb, la = map(float, sys.argv[1:7])
 assert sa == min(100, sb + 5) and ea == eb + 1 and la == lb + 1, (sb, sa, eb, ea, lb, la)
 PY
-command 'obscript.cmd 0x14 GetAV Health' "$LOG_DIR/health.log" || fail 'GetAV Health failed'
-python3 - "$(value_of "$LOG_DIR/health.log")" "$endurance_after" <<'PY' || fail 'Health is not 2 x Endurance + floor(0.1 x Endurance)'
+command 'obscript.cmd 0x14 GetBaseAV Health' "$LOG_DIR/health.log" || fail 'GetBaseAV Health failed'
+python3 - "$(value_of "$LOG_DIR/health.log")" "$endurance_after" <<'PY' || fail 'base Health is not 2 x Endurance + floor(0.1 x Endurance)'
 import math, sys
 health, endurance = float(sys.argv[1]), float(sys.argv[2])
 assert health == 2 * endurance + math.floor(0.1 * endurance), (health, endurance)

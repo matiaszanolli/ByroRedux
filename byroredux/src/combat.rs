@@ -67,20 +67,35 @@ pub(crate) struct CombatTraceEntry {
 /// #3709 (ECS-P2-06) — `cooldown_remaining`/`blocking` used to live here
 /// too, but those are per-combatant facts, not session-global ones; a
 /// single `Resource` field can only ever represent one combatant's
-/// cooldown/block state at a time. There is exactly one melee producer
-/// today (`combat_input_system` resolves its aggressor from
-/// `PlayerEntity`), so this was latent rather than a live bug — but the
-/// first NPC attacker would have made the two combatants share one
+/// cooldown/block state at a time, and two combatants would have shared one
 /// cooldown clock. Split out to [`MeleeState`], a per-entity component.
+///
+/// #7801 — `hits_landed`, `kills` and `last` cover every combatant, NPCs
+/// included. The `player_*` fields are the player's own share of them
+/// (`combat.status player`); `attacks_started` counts only the player.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct CombatState {
     pub(crate) attacks_started: u64,
     pub(crate) hits_landed: u64,
     pub(crate) kills: u64,
     pub(crate) last: Option<CombatTraceEntry>,
+    pub(crate) player_hits: u64,
+    pub(crate) player_kills: u64,
+    pub(crate) player_last: Option<CombatTraceEntry>,
 }
 
 impl Resource for CombatState {}
+
+impl CombatState {
+    /// Keep the player's entry apart too, so that an NPC's strike does not
+    /// replace the only record of the player's swing (#7801).
+    fn record(&mut self, by_player: bool, entry: CombatTraceEntry) {
+        if by_player {
+            self.player_last = Some(entry.clone());
+        }
+        self.last = Some(entry);
+    }
+}
 
 /// Per-combatant melee timing: this entity's own attack-cooldown clock and
 /// block-held flag. #3709 (ECS-P2-06) — split out of [`CombatState`],
@@ -360,15 +375,18 @@ pub(crate) fn combat_input_system(world: &World, dt: f32) {
     );
     drop(events);
     if let Some(mut state) = world.try_resource_mut::<CombatState>() {
-        state.last = Some(CombatTraceEntry {
-            target: Some(target),
-            incoming: damage,
-            damage,
-            health_before: None,
-            health_after: None,
-            killed: false,
-            outcome: format!("HitEvent queued from collider {collider_entity}"),
-        });
+        state.record(
+            true,
+            CombatTraceEntry {
+                target: Some(target),
+                incoming: damage,
+                damage,
+                health_before: None,
+                health_after: None,
+                killed: false,
+                outcome: format!("HitEvent queued from collider {collider_entity}"),
+            },
+        );
     }
 }
 
@@ -891,20 +909,30 @@ pub(crate) fn combat_damage_system(world: &World, _dt: f32) {
             crate::crime::report_strike(world, event.aggressor, target, killed);
         }
 
+        let by_player = PlayerEntity::get(world) == Some(event.aggressor);
         if let Some(mut state) = world.try_resource_mut::<CombatState>() {
             state.hits_landed = state.hits_landed.saturating_add(1);
+            if by_player {
+                state.player_hits = state.player_hits.saturating_add(1);
+            }
             if killed {
                 state.kills = state.kills.saturating_add(1);
+                if by_player {
+                    state.player_kills = state.player_kills.saturating_add(1);
+                }
             }
-            state.last = Some(CombatTraceEntry {
-                target: Some(target),
-                incoming: event.damage,
-                damage,
-                health_before: Some(before),
-                health_after: Some(after),
-                killed,
-                outcome,
-            });
+            state.record(
+                by_player,
+                CombatTraceEntry {
+                    target: Some(target),
+                    incoming: event.damage,
+                    damage,
+                    health_before: Some(before),
+                    health_after: Some(after),
+                    killed,
+                    outcome,
+                },
+            );
         }
     }
 }
@@ -1990,17 +2018,21 @@ pub(crate) fn reconcile_dead_actor_runtime_state(world: &World) -> usize {
     actors.len()
 }
 
+/// A swing or shot of the player's that struck nothing.
 fn record_miss(world: &World, outcome: &str) {
     if let Some(mut state) = world.try_resource_mut::<CombatState>() {
-        state.last = Some(CombatTraceEntry {
-            target: None,
-            incoming: 0.0,
-            damage: 0.0,
-            health_before: None,
-            health_after: None,
-            killed: false,
-            outcome: outcome.to_owned(),
-        });
+        state.record(
+            true,
+            CombatTraceEntry {
+                target: None,
+                incoming: 0.0,
+                damage: 0.0,
+                health_before: None,
+                health_after: None,
+                killed: false,
+                outcome: outcome.to_owned(),
+            },
+        );
     }
 }
 
@@ -3386,6 +3418,30 @@ mod tests {
         assert_eq!(last.health_before, Some(10.0));
         assert_eq!(last.health_after, Some(-8.0));
         assert!(last.killed);
+    }
+
+    /// #7801 — an NPC's strike takes over the session-wide trace and leaves
+    /// the player's own swing readable.
+    #[test]
+    fn an_npc_hit_does_not_overwrite_the_players_last_swing() {
+        let (mut world, player, npc) = damage_fixture(50.0, Some(18.0), false);
+        world.insert_resource(PlayerEntity(Some(player)));
+        combat_damage_system(&world, 0.0);
+
+        let mut answer = *world.get::<byroredux_scripting::HitEvent>(npc).unwrap();
+        answer.aggressor = npc;
+        answer.source = npc;
+        world.remove::<byroredux_scripting::HitEvent>(npc);
+        world.insert(player, ActorValues::from_pairs([(0x2D4, 10.0)]));
+        world.insert(player, ActorVitals { health: 0x2D4 });
+        world.insert(player, answer);
+        combat_damage_system(&world, 0.0);
+
+        let state = world.resource::<CombatState>();
+        assert_eq!((state.hits_landed, state.kills), (2, 1));
+        assert_eq!(state.last.as_ref().unwrap().target, Some(player));
+        assert_eq!((state.player_hits, state.player_kills), (1, 0));
+        assert_eq!(state.player_last.as_ref().unwrap().target, Some(npc));
     }
 
     #[test]

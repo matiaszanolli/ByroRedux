@@ -975,9 +975,7 @@ mod tests {
         world.insert_resource(crate::systems::PlayerMode::Character);
         world.insert_resource(crate::combat::CombatState {
             attacks_started: 3,
-            hits_landed: 0,
-            kills: 0,
-            last: None,
+            ..Default::default()
         });
 
         let mut scratch = FeedbackScratch::default();

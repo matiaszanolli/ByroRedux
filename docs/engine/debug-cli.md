@@ -462,7 +462,7 @@ fog.haze                    → inspect or retune the exterior haze floor (VLM-S
 
 # Gameplay, physics, water, and materials
 interaction.status          → report the current interaction target/state
-combat.status               → report player/target combat state
+combat.status [player]      → combat counters and last hit (`player`: only the player's, #7801)
 combat.approach <id|.>      → place the player at a grounded melee approach pose
 input.press <action>        → inject a one-frame logical input action
 input.hold <action> <frames> → inject a bounded multi-frame input hold
