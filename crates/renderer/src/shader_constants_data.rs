@@ -2157,8 +2157,12 @@ pub const UNDERWATER_GODRAY_FOCUS_TILE: f32 = byroredux_core::math::coord::EXTER
 /// 4096 / 111 = 36.9 world units per cell (the pre-#6495 look was 70 and 37).
 pub const UNDERWATER_GODRAY_FOCUS_CELLS_A: u32 = 58;
 pub const UNDERWATER_GODRAY_FOCUS_CELLS_B: u32 = 111;
-pub const WATER_SHORE_RIPPLE_TURN_SHARE: f32 =
-    byroredux_core::ecs::components::water::WATER_SHORE_RIPPLE_TURN_SHARE;
+pub const WATER_WAVE_CARRIER_COUNT: f32 =
+    byroredux_core::ecs::components::water::WATER_WAVE_CARRIER_COUNT;
+pub const WATER_SHORE_WAVE_DEPTH_BU: f32 =
+    byroredux_core::ecs::components::water::WATER_SHORE_WAVE_DEPTH_BU;
+pub const WATER_SHORE_WAVE_REF_SLOPE: f32 =
+    byroredux_core::ecs::components::water::WATER_SHORE_WAVE_REF_SLOPE;
 pub const WATER_SWELL_SHORE_TOWARD_RAMP: f32 =
     byroredux_core::ecs::components::water::WATER_SWELL_SHORE_TOWARD_RAMP;
 pub const WATER_SHORE_MIN_UPHILL_LEN: f32 =
@@ -3533,7 +3537,9 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float UNDERWATER_GODRAY_FOCUS_TILE),
     shader_define!(Uint UNDERWATER_GODRAY_FOCUS_CELLS_A),
     shader_define!(Uint UNDERWATER_GODRAY_FOCUS_CELLS_B),
-    shader_define!(Float WATER_SHORE_RIPPLE_TURN_SHARE),
+    shader_define!(Float WATER_WAVE_CARRIER_COUNT),
+    shader_define!(Float WATER_SHORE_WAVE_DEPTH_BU),
+    shader_define!(Float WATER_SHORE_WAVE_REF_SLOPE),
     shader_define!(Float WATER_SWELL_SHORE_TOWARD_RAMP),
     shader_define!(Float WATER_SHORE_MIN_UPHILL_LEN),
     shader_define!(Float WATER_BREAKER_FOAM_DEPTH),

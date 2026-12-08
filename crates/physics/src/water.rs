@@ -40,8 +40,8 @@ use byroredux_core::ecs::components::groundcover::WindField;
 use byroredux_core::ecs::components::water::{
     WaterBedField, WaterContact, WaterCurrentVolume, WaterFlow, WaterKind, WaterMaterial,
     WaterPlane, WaterSurfaceMesh, WaterVolume, WATERLINE_HYSTERESIS, WATER_SHORE_REFRACT_DEPTH,
-    WATER_SHORE_MIN_UPHILL_LEN, WATER_SHORE_REFRACT_MAX, WATER_SHORE_RIPPLE_TURN_SHARE,
-    WATER_SWELL_BREAK_RATIO, WATER_SWELL_SHOAL_GAIN_MAX, WATER_SWELL_SHORE_TOWARD_RAMP, WATER_WAVE_AMPLITUDE_MAX, WATER_WAVE_DEFAULT_SCROLL_A,
+    carrier_wave, WATER_SHORE_MIN_UPHILL_LEN, WATER_SHORE_REFRACT_MAX,
+    WATER_SWELL_BREAK_RATIO, WATER_SWELL_SHOAL_GAIN_MAX, WATER_WAVE_AMPLITUDE_MAX, WATER_WAVE_DEFAULT_SCROLL_A,
     WATER_WAVE_DEFAULT_SCROLL_B, WATER_WAVE_FALLBACK_DIR_A, WATER_WAVE_FALLBACK_DIR_B,
     WATER_WAVE_MIX_A, WATER_WAVE_MIX_B, WATER_WAVE_PHASE_B_RATE, WATER_WAVE_RATE_MAX,
     WATER_WAVE_RATE_MIN, WATER_WAVE_SPATIAL_FLOOR_A, WATER_WAVE_SPATIAL_FLOOR_B,
@@ -469,33 +469,6 @@ pub fn authored_wave_height_with_weather(
     )
 }
 
-/// `dir` mixed toward `shore_dir` by `share` and renormalised; `dir` itself if
-/// the mix collapses. Mirrors `normalize(mix(dir, shoreDir, share))` in
-/// `water.vert`.
-fn turn_toward(dir: [f32; 2], shore_dir: [f32; 2], share: f32) -> [f32; 2] {
-    let mixed = [
-        dir[0] + (shore_dir[0] - dir[0]) * share,
-        dir[1] + (shore_dir[1] - dir[1]) * share,
-    ];
-    let len = (mixed[0] * mixed[0] + mixed[1] * mixed[1]).sqrt();
-    if len > 1.0e-6 {
-        [mixed[0] / len, mixed[1] / len]
-    } else {
-        dir
-    }
-}
-
-/// The swell's heading after shore refraction. Only a swell travelling toward
-/// the shore turns toward it, fading in from perpendicular to 60° off
-/// (`smoothstep(0, 0.5, dot)` in `water.vert`): one running offshore would mix
-/// to a near-zero vector at half share, and normalising that flips the
-/// heading from one vertex to the next.
-fn refract_swell(heading: [f32; 2], shore_dir: [f32; 2], refraction: f32) -> [f32; 2] {
-    let cosine = heading[0] * shore_dir[0] + heading[1] * shore_dir[1];
-    let t = (cosine / WATER_SWELL_SHORE_TOWARD_RAMP).clamp(0.0, 1.0);
-    turn_toward(heading, shore_dir, refraction * t * t * (3.0 - 2.0 * t))
-}
-
 /// The current as it runs at `(x, z)` over a plane of `kind` (#6488): a river or rapids is faster over
 /// the deep channel and runs along the banks ([`WaterFlow::over_bed`]), exactly as `water.frag` shows
 /// it; every other kind, water with no bed, and a point outside the bed keep the plane's `flow`.
@@ -525,7 +498,7 @@ fn ripple_amplitude(material: &WaterMaterial, wind_wave_scale: f32) -> f32 {
 /// [`authored_wave_height_with_weather`] over a known bed: the wind-driven swell
 /// (`WaterMaterial::swell`) shoals, turns toward the shore and breaks exactly
 /// as `water.vert` does, and the authored ripple pair is capped by the same
-/// breaking limit and refracted the same way. `bed` is the plane's
+/// breaking limit. `bed` is the plane's
 /// [`WaterBedField`]; `None`, or a position outside it, is open water. The
 /// bed field and the mesh vertices come from the same LAND samples, so the
 /// visible crest and this one cannot disagree about the depth.
@@ -543,7 +516,7 @@ pub fn authored_wave_height_over_bed(
     let sample = bed.and_then(|bed| bed.sample_baked(position.x, position.z));
     let bed_depth = sample.map_or(f32::INFINITY, |sample| sample.depth);
     // Refraction toward the shore: only where the bed rises, and only in the
-    // zone `water.vert` bends in (`WATER_SHORE_REFRACT_DEPTH`).
+    // zone `water.vert` refracts in (`WATER_SHORE_REFRACT_DEPTH`).
     // The baked direction's length is its border fade (#6420): gate on it, then use the unit
     // heading, as `water.vert` does with the interpolated vertex colour.
     let uphill = sample.map_or([0.0, 0.0], |sample| sample.uphill);
@@ -561,17 +534,19 @@ pub fn authored_wave_height_over_bed(
     } else {
         0.0
     };
-    let turn = |dir: [f32; 2], share: f32| turn_toward(dir, shore_dir, share);
-
     // The swell is independent of the authored ripple amplitude: a plane with
     // none still rolls in the wind.
     let swell = material
         .swell(weather_scroll)
-        .map(|mut swell| {
-            if refraction > 0.0 {
-                swell.direction = refract_swell(swell.direction, shore_dir, refraction);
-            }
-            swell.height(position.x, position.z, time_secs, bed_depth)
+        .map(|swell| {
+            swell.height_near_shore(
+                position.x,
+                position.z,
+                time_secs,
+                bed_depth,
+                shore_dir,
+                refraction,
+            )
         })
         .unwrap_or(0.0);
 
@@ -602,12 +577,8 @@ pub fn authored_wave_height_over_bed(
     // `water.vert`. Deriving the CPU directions before adding weather would
     // make buoyancy/submersion sample a different crest orientation whenever
     // atmospheric wind is active.
-    let mut dir_a = direction(scroll_a, WATER_WAVE_FALLBACK_DIR_A);
-    let mut dir_b = direction(scroll_b, WATER_WAVE_FALLBACK_DIR_B);
-    if refraction > 0.0 {
-        dir_a = turn(dir_a, refraction * WATER_SHORE_RIPPLE_TURN_SHARE);
-        dir_b = turn(dir_b, refraction * WATER_SHORE_RIPPLE_TURN_SHARE);
-    }
+    let dir_a = direction(scroll_a, WATER_WAVE_FALLBACK_DIR_A);
+    let dir_b = direction(scroll_b, WATER_WAVE_FALLBACK_DIR_B);
     // #7563 — the rate multiplies the session time, so it comes from the
     // plane's wind-free motion: a gusting rate would slew the phase by
     // `time × d(rate)/dt`. `water.vert` reads the same speeds.
@@ -617,15 +588,25 @@ pub fn authored_wave_height_over_bed(
     let [speed_a, speed_b] = material.ripple_scroll_speeds();
     let rate_a = rate(speed_a, WATER_WAVE_DEFAULT_SCROLL_A);
     let rate_b = rate(speed_b, WATER_WAVE_DEFAULT_SCROLL_B);
-    // #4728 — wave A travels along +dir_a (the −t sign), in lockstep with
-    // `water.vert`'s phaseA under the same convention flip.
-    let phase_a =
-        (position.x * dir_a[0] + position.z * dir_a[1]) * spatial_a * std::f32::consts::TAU
-            - time_secs * frequency * rate_a * std::f32::consts::TAU;
-    let phase_b =
-        (position.x * dir_b[0] + position.z * dir_b[1]) * spatial_b * std::f32::consts::TAU
-            - time_secs * frequency * rate_b * (std::f32::consts::TAU * WATER_WAVE_PHASE_B_RATE);
-    swell + amplitude * (phase_a.sin() * WATER_WAVE_MIX_A + phase_b.sin() * WATER_WAVE_MIX_B)
+    // #4728 — both waves travel along their direction: `carrier_wave` subtracts
+    // a positive time phase, as `water.vert`'s `carrierWave` does.
+    // #7807 — the headings follow the gusting wind, so they are never multiplied
+    // into a world position directly.
+    let wave_a = carrier_wave(
+        position.x,
+        position.z,
+        dir_a,
+        spatial_a * std::f32::consts::TAU,
+        time_secs * frequency * rate_a * std::f32::consts::TAU,
+    );
+    let wave_b = carrier_wave(
+        position.x,
+        position.z,
+        dir_b,
+        spatial_b * std::f32::consts::TAU,
+        time_secs * frequency * rate_b * (std::f32::consts::TAU * WATER_WAVE_PHASE_B_RATE),
+    );
+    swell + amplitude * (wave_a * WATER_WAVE_MIX_A + wave_b * WATER_WAVE_MIX_B)
 }
 
 /// Return the live weather contribution used by the water vertex shader:
@@ -1621,27 +1602,6 @@ fn apply_buoyancy_with_scratch(
 #[cfg(test)]
 mod tests {
 
-    #[test]
-    fn a_swell_running_offshore_keeps_its_heading_and_never_collapses() {
-        let shore = [1.0, 0.0];
-        // Offshore, perpendicular and slightly shoreward headings all stay
-        // finite and unit-length at every share, including the 0.5 that would
-        // zero a plain mix of opposite vectors.
-        for heading in [[-1.0, 0.0], [0.0, 1.0], [0.3, 0.954]] {
-            for share in [0.0, 0.25, 0.5, 0.7] {
-                let out = refract_swell(heading, shore, share);
-                let len = (out[0] * out[0] + out[1] * out[1]).sqrt();
-                assert!((len - 1.0).abs() < 1.0e-4, "{heading:?} @ {share}: {out:?}");
-            }
-        }
-        assert_eq!(refract_swell([-1.0, 0.0], shore, 0.5), [-1.0, 0.0]);
-        // Perpendicular: no turn yet (continuous with the offshore side).
-        let perpendicular = refract_swell([0.0, 1.0], shore, 0.7);
-        assert!((perpendicular[0]).abs() < 1.0e-6 && (perpendicular[1] - 1.0).abs() < 1.0e-6);
-        // Travelling at the shore: turned toward it, not away.
-        let shoreward = refract_swell([0.6, 0.8], shore, 0.7);
-        assert!(shoreward[0] > 0.6, "{shoreward:?}");
-    }
     use super::*;
     use crate::convert::pose_from_trs;
     use crate::world::{PhysicsWorld, PHYSICS_DT};
@@ -1651,25 +1611,21 @@ mod tests {
 
     const G_Y: f32 = -686.7; // PhysicsWorld gravity, BU/s².
 
-    /// #4728 — the CPU crest mirror must move wave A along +dir_a in
-    /// lockstep with `water.vert`'s flipped phaseA (−t sign). Pre-fix the
-    /// CPU used +t, so buoyancy sampled a crest orientation that ran
-    /// opposite the rendered wave whenever weather scroll was live.
+    /// #4728 — a ripple crest travels along its direction, as `water.vert`'s does:
+    /// a time phase of `k · d` is the wave moved `d` along the heading. The CPU
+    /// sampler hands `carrier_wave` a positive time phase.
     #[test]
-    fn cpu_wave_phase_a_travels_along_dir_a_in_lockstep_with_the_shader() {
-        // Scan only the production half so this test's own literals cannot
-        // satisfy the scan (the established meta-guard shape).
+    fn cpu_ripple_crests_travel_along_their_direction() {
+        let (k, moved) = (0.01f32, 130.0f32);
+        let before = carrier_wave(40.0, 7.0, [1.0, 0.0], k, 0.0);
+        let after = carrier_wave(40.0 + moved, 7.0, [1.0, 0.0], k, k * moved);
+        assert!((before - after).abs() < 1.0e-5);
+        // Production half only, so this test's literals cannot satisfy the scan.
         let prod = byroredux_core::source_scan::production_text(include_str!("water.rs"));
-        assert!(
-            prod.contains("- time_secs * frequency * rate_a * std::f32::consts::TAU"),
-            "phase_a must use the −t sign so its crest travels along +dir_a \
-             (#4728, in lockstep with water.vert)"
-        );
-        assert!(
-            !prod.contains("+ time_secs * frequency * rate_a"),
-            "the +t phase_a form must not come back — it ran the CPU crest \
-             against the rendered wave direction"
-        );
+        for rate in ["rate_a", "rate_b"] {
+            assert!(prod.contains(&format!("time_secs * frequency * {rate} *")));
+            assert!(!prod.contains(&format!("-time_secs * frequency * {rate}")));
+        }
     }
 
     #[test]
@@ -2199,9 +2155,13 @@ mod tests {
     /// a negative frequency at 0 (a frozen crest under a moving one).
     #[test]
     fn authored_wave_height_mirrors_the_shader_amplitude_and_frequency_rules() {
+        // Headings on a carrier, so each ripple is one wave and the sample
+        // reaches its full height.
         let material = WaterMaterial {
             wave_amplitude: 30.0,
             wave_frequency: 0.8,
+            scroll_a: [0.023, 0.0],
+            scroll_b: [0.0, 0.029],
             ..WaterMaterial::default()
         };
         let mut peak = 0.0f32;
@@ -2300,7 +2260,8 @@ mod tests {
             wave_amplitude: 4.0,
             wave_frequency: 0.0,
             scroll_a: [1.0, 0.0],
-            scroll_b: [0.0, 0.0],
+            // On a carrier too: calm water is then two waves along X only.
+            scroll_b: [-1.0, 0.0],
             uv_scale_a: 0.01,
             uv_scale_b: 0.01,
             ..WaterMaterial::default()

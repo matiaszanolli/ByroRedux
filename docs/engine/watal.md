@@ -712,8 +712,8 @@ carries a travelling swell (`WaterSwell`, core): wavelength 1000 BU (14 m),
 speed from the deep-water dispersion `w = sqrt(g k)` (a ~4 m/s crest), height
 from the weather wind (1.5 BU in dead calm to 28 BU at the wind field's
 maximum), heading the wind's. Over a rising bed it shoals (Green's law,
-`(900/depth)^(1/4)`, gain capped at 1.6), turns toward the shore (refraction,
-below 900 BU of depth) and is capped by breaking at 0.39 of the depth, which
+`(900/depth)^(1/4)`, gain capped at 1.6), refracts into the shore (below 900 BU
+of depth; see #7807 below) and is capped by breaking at 0.39 of the depth, which
 also takes it to zero at the waterline so it cannot lift the surface off the
 shore it meets. `water.vert` and `authored_wave_height_over_bed` (physics, the
 CPU crest sampler the camera, the player and buoyancy all read) evaluate the
@@ -817,6 +817,20 @@ refraction hit like the main shader does (`reflectionHitIrradiance`, albedo x
 and cost about 0.6 ms (7.1 vs 6.5 ms `main_render` on that view), so it was not
 kept; `traceWaterRay` still returns bare albedo + emission for its hits. Checked
 on Skyrim (lake), Oblivion (sea shores) and FNV (Lake Mead); FO3 was not.
+
+**A varying heading never multiplies a world position (#7807, 2026-12-08).**
+Shore refraction turned each vertex's heading, and the wind turns it over time
+(Skyrim cross-fades, gusts on a current). `sin(k · dot(p, dir))` then swings by
+`k · |p| · Δdir`: away from the world origin neighbouring crests had nothing to
+do with each other. Now every wave of heading `h` is the blend of the two fixed
+carriers either side of it, one every 22.5° (`carrier_wave` in core,
+`carrierWave` in `water.vert`), so only the weight follows `h`. Refraction no
+longer turns anything: a shoreward swell hands over to a wave whose phase is the
+bed depth (one crest per 300 BU of depth, `WaterSwell::height_near_shore`), so
+its crests follow the depth contours and roll into the shallows. The shore
+wave's normal assumes a 0.2 bed slope, as the bed field carries no steepness,
+and the small ripples no longer turn at shores. **Owner decision; not yet judged
+on screen.** Any new wave term must take its heading through the carriers.
 
 **Hairline cracks along cell borders at grazing angles (2026-10-26).** Thin
 light lines ran across open water along the border between two cells' water

@@ -89,6 +89,23 @@ layout(location = 4) out vec2 vUV;
 layout(location = 5) out vec4 vShore;
 layout(location = 6) out float vCrest;
 
+// sin(k * dot(p, heading) - timePhase) for a heading that varies (#7807): the
+// blend of the two fixed carrier headings either side of it, so no world position
+// is multiplied by the heading itself. x = value, yz = its slope per world unit.
+// `carrier_wave` in core is the CPU half.
+vec3 carrierWave(vec2 p, vec2 heading, float k, float timePhase) {
+    float headingStep = 6.2831853 / WATER_WAVE_CARRIER_COUNT;
+    float turns = atan(heading.y, heading.x) / headingStep;
+    float first = floor(turns);
+    vec2 dir0 = vec2(cos(first * headingStep), sin(first * headingStep));
+    vec2 dir1 = vec2(cos((first + 1.0) * headingStep), sin((first + 1.0) * headingStep));
+    float phase0 = dot(p, dir0) * k - timePhase;
+    float phase1 = dot(p, dir1) * k - timePhase;
+    return mix(vec3(sin(phase0), cos(phase0) * k * dir0),
+               vec3(sin(phase1), cos(phase1) * k * dir1),
+               turns - first);
+}
+
 void main() {
     GpuInstance inst = instances[gl_InstanceIndex];
 
@@ -111,9 +128,9 @@ void main() {
         float uphillLen = length(uphill);
         vec2 shoreDir = uphillLen > WATER_SHORE_MIN_UPHILL_LEN ? uphill / uphillLen : vec2(0.0);
         vShore = vec4(bedDepth, shoreDir, bedValid ? 1.0 : 0.0);
-        // Waves feel the bed: below WATER_SHORE_REFRACT_DEPTH the crests turn
-        // toward the shore (refraction), so a swell arriving at an angle ends
-        // up running parallel to the beach.
+        // Waves feel the bed: below WATER_SHORE_REFRACT_DEPTH a swell hands
+        // over to a wave timed by the depth (refraction), so one arriving at
+        // an angle ends up running parallel to the beach.
         float refraction = 0.0;
         if (bedValid && uphillLen > WATER_SHORE_MIN_UPHILL_LEN) {
             refraction = (1.0 - smoothstep(0.25 * WATER_SHORE_REFRACT_DEPTH,
@@ -126,10 +143,6 @@ void main() {
         if (length(dirB) < 1e-5) dirB = WATER_WAVE_FALLBACK_DIR_B;
         dirA = normalize(dirA);
         dirB = normalize(dirB);
-        if (refraction > 0.0) {
-            dirA = normalize(mix(dirA, shoreDir, refraction * WATER_SHORE_RIPPLE_TURN_SHARE));
-            dirB = normalize(mix(dirB, shoreDir, refraction * WATER_SHORE_RIPPLE_TURN_SHARE));
-        }
         float spatialA = max(abs(water.tune.x), WATER_WAVE_SPATIAL_FLOOR_A);
         float spatialB = max(abs(water.tune.y), WATER_WAVE_SPATIAL_FLOOR_B);
         float frequency = max(abs(water.misc.y), 0.0);
@@ -151,11 +164,11 @@ void main() {
         // `WaterFlow` contract; wave A used the opposite time sign and ran
         // its crest upwind/upstream against the physics current. The CPU
         // mirror in `crates/physics/src/water.rs` moves in lockstep.
-        float phaseA = dot(absolutePos.xz, dirA) * spatialA * 6.2831853
-                     - water.timing.x * frequency * waveRateA * 6.2831853;
-        float phaseB = dot(absolutePos.xz, dirB) * spatialB * 6.2831853
-                     - water.timing.x * frequency * waveRateB
-                       * (6.2831853 * WATER_WAVE_PHASE_B_RATE);
+        vec3 rippleA = carrierWave(absolutePos.xz, dirA, spatialA * 6.2831853,
+                                   water.timing.x * frequency * waveRateA * 6.2831853);
+        vec3 rippleB = carrierWave(absolutePos.xz, dirB, spatialB * 6.2831853,
+                                   water.timing.x * frequency * waveRateB
+                                       * (6.2831853 * WATER_WAVE_PHASE_B_RATE));
         // Author data can contain corrupt/extreme values; keep displacement
         // finite and below a conservative shoreline-safe bound.
         float amplitude = clamp(water.tune.w, 0.0, WATER_WAVE_AMPLITUDE_MAX);
@@ -163,41 +176,41 @@ void main() {
         // breaking limit as the swell, which also takes the displacement to
         // zero at the waterline where the surface meets the shore.
         amplitude = min(amplitude, WATER_SWELL_BREAK_RATIO * bedDepth);
-        float slopeA = spatialA * 6.2831853;
-        float slopeB = spatialB * 6.2831853;
-        float waveA = sin(phaseA) * WATER_WAVE_MIX_A;
-        float waveB = sin(phaseB) * WATER_WAVE_MIX_B;
+        float waveA = rippleA.x * WATER_WAVE_MIX_A;
+        float waveB = rippleB.x * WATER_WAVE_MIX_B;
         worldPos.y += amplitude * (waveA + waveB);
         vCrest = waveA + waveB;
         // The wind-driven swell (`WaterSwell` in core, the same wave the CPU
         // crest sampler evaluates): optical.z = open-water crest height,
         // optical.w = heading. It shoals over a rising bed (Green's law),
-        // turns toward the shore with the refraction above and is capped by
-        // breaking.
+        // refracts as above and is capped by breaking.
         float swellHeight = 0.0;
         float swellDx = 0.0;
         float swellDz = 0.0;
         if (water.optical.z > 0.0) {
             vec2 swellDir = vec2(cos(water.optical.w), sin(water.optical.w));
-            // Only a swell travelling toward the shore turns toward it: one
-            // running offshore would mix to a near-zero vector at half share,
-            // and normalising that flips the heading from vertex to vertex.
-            if (refraction > 0.0) {
-                float toward = smoothstep(0.0, WATER_SWELL_SHORE_TOWARD_RAMP, dot(swellDir, shoreDir));
-                swellDir = normalize(mix(swellDir, shoreDir, refraction * toward));
-            }
             float swellK = 6.2831853 / WATER_SWELL_WAVELENGTH_BU;
             float swellW = sqrt(WATER_SWELL_GRAVITY_BU_PER_S2 * swellK);
-            float swellPhase = dot(absolutePos.xz, swellDir) * swellK - water.timing.x * swellW;
+            vec3 swellWave = carrierWave(absolutePos.xz, swellDir, swellK, water.timing.x * swellW);
+            // Only a swell travelling toward the shore refracts into it. The
+            // shore wave's phase is the bed depth, so its crests follow the
+            // depth contours and run into the shallows.
+            if (refraction > 0.0) {
+                float toward = smoothstep(0.0, WATER_SWELL_SHORE_TOWARD_RAMP, dot(swellDir, shoreDir));
+                float depthK = 6.2831853 / WATER_SHORE_WAVE_DEPTH_BU;
+                float shorePhase = -bedDepth * depthK - water.timing.x * swellW;
+                vec2 shoreSlope = cos(shorePhase) * depthK * WATER_SHORE_WAVE_REF_SLOPE * shoreDir;
+                swellWave = mix(swellWave, vec3(sin(shorePhase), shoreSlope), refraction * toward);
+            }
             float shoal = bedDepth >= WATER_SWELL_SHOAL_REF_DEPTH_BU
                 ? 1.0
                 : min(pow(WATER_SWELL_SHOAL_REF_DEPTH_BU / max(bedDepth, 1.0), 0.25),
                       WATER_SWELL_SHOAL_GAIN_MAX);
             float swellAmp = min(water.optical.z * shoal, WATER_SWELL_BREAK_RATIO * bedDepth);
-            swellHeight = swellAmp * sin(swellPhase);
-            swellDx = swellAmp * cos(swellPhase) * swellDir.x * swellK;
-            swellDz = swellAmp * cos(swellPhase) * swellDir.y * swellK;
-            vCrest = sin(swellPhase);
+            swellHeight = swellAmp * swellWave.x;
+            swellDx = swellAmp * swellWave.y;
+            swellDz = swellAmp * swellWave.z;
+            vCrest = swellWave.x;
         }
         worldPos.y += swellHeight;
         // Keep the geometric normal consistent with the displaced surface.
@@ -205,12 +218,10 @@ void main() {
         // low-frequency gradient is what makes silhouettes, Fresnel, and the
         // direct-sun lobe agree with the vertex-wave shape.
         float dHeightDx = swellDx + amplitude * (
-            cos(phaseA) * dirA.x * slopeA * WATER_WAVE_MIX_A
-            + cos(phaseB) * dirB.x * slopeB * WATER_WAVE_MIX_B
+            rippleA.y * WATER_WAVE_MIX_A + rippleB.y * WATER_WAVE_MIX_B
         );
         float dHeightDz = swellDz + amplitude * (
-            cos(phaseA) * dirA.y * slopeA * WATER_WAVE_MIX_A
-            + cos(phaseB) * dirB.y * slopeB * WATER_WAVE_MIX_B
+            rippleA.z * WATER_WAVE_MIX_A + rippleB.z * WATER_WAVE_MIX_B
         );
         localNormal = normalize(vec3(-dHeightDx, 1.0, -dHeightDz));
     }

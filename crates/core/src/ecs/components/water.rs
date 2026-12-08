@@ -688,10 +688,10 @@ pub const WATER_SWELL_BREAK_RATIO: f32 = 0.39;
 pub const WATER_SWELL_SHOAL_REF_DEPTH_BU: f32 = 900.0;
 /// Ceiling on the shoaling gain.
 pub const WATER_SWELL_SHOAL_GAIN_MAX: f32 = 1.6;
-/// Depth under which swell and ripple crests bend toward the shore
-/// (refraction), world units.
+/// Depth under which a swell gives way to the shore wave that runs along the
+/// depth contours (refraction), world units.
 pub const WATER_SHORE_REFRACT_DEPTH: f32 = 900.0;
-/// The largest share of the heading that refraction turns toward the shore.
+/// The largest share of the swell that the shore wave takes.
 pub const WATER_SHORE_REFRACT_MAX: f32 = 0.7;
 /// Refractive index of clean water, the default for a plane that authors none
 /// (`WaterMaterial::default`) and the one index the underwater god-ray march in
@@ -699,13 +699,20 @@ pub const WATER_SHORE_REFRACT_MAX: f32 = 0.7;
 /// carry the submerged plane's own index yet, so a plane that authors another one
 /// (Skyrim, FO4 and Starfield do) still gets this value in the shafts.
 pub const WATER_CLEAN_IOR: f32 = 1.33;
-/// The share of the shore refraction by which the authored ripple pair (`dirA` /
-/// `dirB`) turns toward the shore: `refraction * WATER_SHORE_RIPPLE_TURN_SHARE`.
-/// A chosen value; the swell turns by the full refraction (#6419).
-pub const WATER_SHORE_RIPPLE_TURN_SHARE: f32 = 0.6;
-/// Upper edge of the ramp by which a swell travelling toward the shore turns
-/// into it: `smoothstep(0, WATER_SWELL_SHORE_TOWARD_RAMP, dot(heading, shoreDir))`,
-/// so it is fully turned 60° off the shore normal and not at all when perpendicular.
+/// How many fixed headings a wave of any heading is built from
+/// ([`carrier_wave`]): one every 22.5°.
+pub const WATER_WAVE_CARRIER_COUNT: f32 = 16.0;
+/// Change in bed depth from one shore-wave crest to the next, world units. On
+/// the reference slope below the crests stand 1500 apart, and the water mesh
+/// (a vertex every 128 units) still resolves them on a 45° bank.
+pub const WATER_SHORE_WAVE_DEPTH_BU: f32 = 300.0;
+/// Bed slope the shore wave's surface normal assumes: the baked bed field
+/// carries the shoreward direction but not how steep the bed is.
+pub const WATER_SHORE_WAVE_REF_SLOPE: f32 = 0.2;
+/// Upper edge of the ramp by which a swell travelling toward the shore hands
+/// over to the shore wave:
+/// `smoothstep(0, WATER_SWELL_SHORE_TOWARD_RAMP, dot(heading, shoreDir))`, so the
+/// hand-over is complete 60° off the shore normal and absent when perpendicular.
 pub const WATER_SWELL_SHORE_TOWARD_RAMP: f32 = 0.5;
 /// Shortest shoreward (bank) vector, in the bed gradient's normalised units, that
 /// still names a direction. Below it the bed is locally flat and there is no shore
@@ -729,6 +736,26 @@ pub const WATER_RIVER_BANK_ALIGN: f32 = 0.7;
 pub const WATER_RIVER_SPEED_MIN: f32 = 0.35;
 /// Depth at which a river's current reaches the plane's full speed.
 pub const WATER_RIVER_DEPTH_FULL: f32 = 420.0;
+
+/// `sin(wave_number · (p · heading) − time_phase)` for a heading that varies, from
+/// shore to shore or as the wind turns (#7807).
+///
+/// Multiplying a world position by a varying heading makes the phase swing by
+/// `wave_number · |p| · Δheading`, which far from the origin scrambles
+/// neighbouring crests. This blends the two fixed carrier headings either side of
+/// `heading` instead, so only the blend weight follows it. `water.vert`'s
+/// `carrierWave` is the same function.
+pub fn carrier_wave(x: f32, z: f32, heading: [f32; 2], wave_number: f32, time_phase: f32) -> f32 {
+    let step = std::f32::consts::TAU / WATER_WAVE_CARRIER_COUNT;
+    let turns = heading[1].atan2(heading[0]) / step;
+    let first = turns.floor();
+    let wave = |index: f32| {
+        let (sin, cos) = (index * step).sin_cos();
+        ((x * cos + z * sin) * wave_number - time_phase).sin()
+    };
+    let (a, b) = (wave(first), wave(first + 1.0));
+    a + (b - a) * (turns - first)
+}
 
 /// The wind-driven travelling swell of a calm surface.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -771,9 +798,33 @@ impl WaterSwell {
     /// time, over water of the given bed `depth` (use a large depth for open
     /// water).
     pub fn height(&self, x: f32, z: f32, time_secs: f32, depth: f32) -> f32 {
-        let phase = (x * self.direction[0] + z * self.direction[1]) * Self::wave_number()
-            - time_secs * Self::angular_frequency();
-        self.amplitude_over(depth) * phase.sin()
+        self.height_near_shore(x, z, time_secs, depth, [0.0, 0.0], 0.0)
+    }
+
+    /// [`Self::height`] where the bed rises toward the unit direction
+    /// `shore_dir`. A swell travelling that way hands over, by `refraction`, to
+    /// a wave whose phase is the bed depth: its crests follow the depth
+    /// contours and run into the shallows, as refracted waves do.
+    pub fn height_near_shore(
+        &self,
+        x: f32,
+        z: f32,
+        time_secs: f32,
+        depth: f32,
+        shore_dir: [f32; 2],
+        refraction: f32,
+    ) -> f32 {
+        let time_phase = time_secs * Self::angular_frequency();
+        let mut wave = carrier_wave(x, z, self.direction, Self::wave_number(), time_phase);
+        let cosine = self.direction[0] * shore_dir[0] + self.direction[1] * shore_dir[1];
+        let t = (cosine / WATER_SWELL_SHORE_TOWARD_RAMP).clamp(0.0, 1.0);
+        let share = refraction * t * t * (3.0 - 2.0 * t);
+        if share > 0.0 && depth.is_finite() {
+            let shore =
+                (-depth * std::f32::consts::TAU / WATER_SHORE_WAVE_DEPTH_BU - time_phase).sin();
+            wave += (shore - wave) * share;
+        }
+        self.amplitude_over(depth) * wave
     }
 }
 
@@ -1506,6 +1557,58 @@ mod wave_tuning_tests {
             assert!(v >= last - 1e-5, "{v} at {depth}");
             last = v;
         }
+    }
+
+    /// #7807 — far from the origin, a heading that varies from vertex to vertex or
+    /// from frame to frame moves the wave only as much as the position and the time
+    /// do. Multiplying the position by the live heading swung it by whole cycles.
+    #[test]
+    fn a_varying_heading_does_not_scramble_distant_crests() {
+        let k = WaterSwell::wave_number();
+        let heading = |angle: f32| [angle.cos(), angle.sin()];
+        let (x, z) = (-60_000.0f32, -100_000.0f32);
+        // Space: a 128-unit mesh step across which the heading turns 2°. The most a
+        // wave of this length can change over 128 units is `k · 128`.
+        for step in 0..360 {
+            let at = |n: i32| {
+                let angle = (n as f32 * 2.0).to_radians();
+                carrier_wave(x + n as f32 * 128.0, z, heading(angle), k, 0.0)
+            };
+            let jump = (at(step + 1) - at(step)).abs();
+            // Two carriers, plus the blend moving 2° / 22.5° between them.
+            assert!(jump < k * 128.0 + 0.2, "step {step}: {jump}");
+        }
+        // Time: the heading sweeping 60° over 8 s at 60 fps, with the wave held still.
+        let frames = 480;
+        for frame in 0..frames {
+            let at = |n: i32| {
+                let angle = (60.0 * n as f32 / frames as f32).to_radians();
+                carrier_wave(x, z, heading(angle), k, 0.0)
+            };
+            let jump = (at(frame + 1) - at(frame)).abs();
+            assert!(jump < 0.02, "frame {frame}: {jump}");
+        }
+        // A heading on a carrier is that plane wave itself.
+        let exact = ((300.0 * k) - 1.5).sin();
+        assert!((carrier_wave(300.0, 40.0, [1.0, 0.0], k, 1.5) - exact).abs() < 1.0e-5);
+    }
+
+    /// #7807 — near a shore the swell follows the bed depth, not a turned heading:
+    /// along one depth contour a shoreward swell is in step wherever the contour is.
+    #[test]
+    fn the_shore_wave_is_timed_by_depth() {
+        let swell = WaterSwell { amplitude: 10.0, direction: [1.0, 0.0] };
+        let shore = [1.0, 0.0];
+        let at = |x: f32, z: f32, depth: f32| swell.height_near_shore(x, z, 2.0, depth, shore, 1.0);
+        let here = at(0.0, 0.0, 200.0);
+        for (x, z) in [(0.0, 50_000.0), (-90_000.0, 12_345.0)] {
+            assert!((at(x, z, 200.0) - here).abs() < 1.0e-3);
+        }
+        assert!((at(0.0, 0.0, 200.0 + WATER_SHORE_WAVE_DEPTH_BU * 0.5) - here).abs() > 1.0);
+        // Running offshore, or in water with no shore, it is the open swell.
+        let open = swell.height(700.0, 0.0, 2.0, 200.0);
+        assert_eq!(swell.height_near_shore(700.0, 0.0, 2.0, 200.0, [-1.0, 0.0], 0.7), open);
+        assert_eq!(swell.height_near_shore(700.0, 0.0, 2.0, 200.0, [0.0, 0.0], 0.7), open);
     }
 
     /// The swell: only wind-driven water has one, its crest follows the wind,

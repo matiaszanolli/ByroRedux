@@ -1205,9 +1205,9 @@ mod tests {
 
     /// #4728 — the flat-water pattern must travel along its velocity, not
     /// against it: `sampleScrollingNormal` samples at `uv - drift` in BOTH
-    /// branches (textured and procedural), and `water.vert` drives BOTH wave
-    /// phases with the −t sign so their crests travel along their
-    /// scroll-derived directions. Pre-fix the flat branches added the motion
+    /// branches (textured and procedural), and `water.vert`'s `carrierWave`
+    /// subtracts the time phase both ripples hand it, so their crests travel
+    /// along their scroll-derived directions. Pre-fix the flat branches added the motion
     /// and wave A used `+t`, so every flowing surface's visible motion ran
     /// upstream against the physics current and the rapids foam streaks.
     /// A waterfall's +V-only drift is built on the host
@@ -1225,11 +1225,13 @@ mod tests {
         );
         let vert = include_str!("../../shaders/water.vert");
         assert!(
-            vert.contains("- water.timing.x * frequency * waveRateA")
-                && vert.contains("- water.timing.x * frequency * waveRateB")
-                && !vert.contains("+ water.timing.x * frequency * waveRateA"),
-            "water.vert wave phases must both use the −t sign so wave A and \
-             B travel along their directions, not against them (#4728)"
+            vert.contains("float phase0 = dot(p, dir0) * k - timePhase;")
+                && vert.contains("float phase1 = dot(p, dir1) * k - timePhase;")
+                && vert.contains("water.timing.x * frequency * waveRateA")
+                && vert.contains("water.timing.x * frequency * waveRateB")
+                && !vert.contains("-water.timing.x"),
+            "water.vert's ripples must travel along their directions, not \
+             against them (#4728)"
         );
     }
 
@@ -1362,7 +1364,10 @@ mod tests {
         for needle in [
             "float swellK = 6.2831853 / WATER_SWELL_WAVELENGTH_BU;",
             "float swellW = sqrt(WATER_SWELL_GRAVITY_BU_PER_S2 * swellK);",
-            "dot(absolutePos.xz, swellDir) * swellK - water.timing.x * swellW",
+            // #7807 — the heading varies, so it reaches the phase only through
+            // the fixed carriers, and shore waves are timed by the bed depth.
+            "carrierWave(absolutePos.xz, swellDir, swellK, water.timing.x * swellW)",
+            "float shorePhase = -bedDepth * depthK - water.timing.x * swellW;",
             "pow(WATER_SWELL_SHOAL_REF_DEPTH_BU / max(bedDepth, 1.0), 0.25)",
             "min(water.optical.z * shoal, WATER_SWELL_BREAK_RATIO * bedDepth)",
             "amplitude = min(amplitude, WATER_SWELL_BREAK_RATIO * bedDepth);",
@@ -1371,17 +1376,19 @@ mod tests {
             // read by name here and in the CPU crest sampler, never retyped.
             "uphillLen > WATER_SHORE_MIN_UPHILL_LEN",
             "smoothstep(0.0, WATER_SWELL_SHORE_TOWARD_RAMP, dot(swellDir, shoreDir))",
-            "refraction * WATER_SHORE_RIPPLE_TURN_SHARE",
         ] {
             assert!(vert.contains(needle), "water.vert lost `{needle}`");
         }
-        for retyped in ["uphillLen > 0.1", "refraction * 0.6", "smoothstep(0.0, 0.5, dot(swellDir"] {
+        for scrambling in ["dot(absolutePos.xz, swellDir)", "dot(absolutePos.xz, dirA)", "dot(absolutePos.xz, dirB)"] {
+            assert!(!vert.contains(scrambling), "water.vert multiplies a position by a varying heading: `{scrambling}`");
+        }
+        for retyped in ["uphillLen > 0.1", "smoothstep(0.0, 0.5, dot(swellDir"] {
             assert!(!vert.contains(retyped), "water.vert retypes a shore constant: `{retyped}`");
         }
         let cpu = crate::source_scan::production_text(include_str!(
             "../../../physics/src/water.rs"
         ));
-        for retyped in ["shore_len > 0.1", "refraction * 0.6", "cosine / 0.5"] {
+        for retyped in ["shore_len > 0.1", "cosine / 0.5"] {
             assert!(!cpu.contains(retyped), "the CPU crest sampler retypes a shore constant: `{retyped}`");
         }
         let frag = include_str!("../../shaders/water.frag");
