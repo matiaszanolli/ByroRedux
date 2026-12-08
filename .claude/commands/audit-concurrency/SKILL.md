@@ -258,8 +258,8 @@ re-audit it here. This dimension owns how *systems* use it.
   `/audit-ecs` Dim 5's guard; its blind spots are Dim 4 below.
 - **Dynamic supplement, reachability-bounded.** `BYRO_LOCK_ORDER_CHECK=1` (debug-only, opt-in graph)
   covers what declarations cannot: exclusive/cross-stage paths and hand-ordered N-lock holds. CI runs it
-  twice — `lock-order-check` (hand-built worlds; since #4993 it takes cargo's own status via PIPESTATUS, so any
-  test failure reddens it, pinned by `lock_order_job_propagates_cargo_status_through_tee`) and
+  twice — the lock-order step of the `cargo-test` job (hand-built worlds; since #4993 it takes cargo's own status via PIPESTATUS, so any
+  test failure reddens it, pinned by `lock_order_step_enables_the_detector_and_propagates_cargo_status`) and
   `vulkan-validation` (the only job where rayon dispatches the real parallel batch against a real world;
   pinned by `vulkan_validation_job_enables_the_lock_order_detector`, `vulkan_validation_job_fails_on_a_panic`
   and `vulkan_validation_job_resolves_lavapipe_and_fails_on_init_failure` in
