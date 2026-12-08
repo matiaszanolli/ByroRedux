@@ -754,6 +754,28 @@ The type driving the profiles is 1 minus the existing storm weight. The anvil
 (CLD-SHAPE-008), coverage as the drawn cloud amount (CLD-WX-003) and layer
 base and thickness in `SkyDome` are not built.
 
+**Multiple scattering and powder, tried against the rim setting (2026-12-08).**
+The question was whether the pale line round cumulus is missing multiple
+scattering rather than too much sun. The octave sum of §2.3 is Hillaire 2016
+§5.8, Eq. 19-20 (p. 41), after Wrenninge et al. 2013, which was not read. The
+notes give no values for a, b, c; Figure 40 shows N = 2 as multiple scattering
+and N = 3 as "exaggerated". The build keeps N = 2 and a = b = c = 0.5
+(Skybolt, §2.3). Eq. 20 as printed scales the phase angle, p(θ × cⁿ); the build
+scales the eccentricity g. Two variants were captured on FNV `WastelandNV`,
+weathers `001237D7` and `0000015E`, seed 7, hour 16.5, camera
+(-70780, 8700, -2048), headings 0/90/180/270° at 14° up and 90° at 26° up:
+
+| Variant | Source | Tuned | Result against the rim setting |
+|---|---|---|---|
+| N = 3 | Hillaire Figure 40 | Nothing | Cumulus interiors 3-4 levels brighter (8-bit); the rim's peak unchanged (232-233) |
+| N = 3 plus Beer's-powder, `1 - exp(-2d)` on the sun term, d the optical depth toward the sun | Schneider & Vos 2015, slide 62 | The weight `(1 - cos θ) / 2` between view and sun: slides 66-67 say only that the effect grows looking away from the sun | Looking away from the sun, sunlit tops dull and small clouds fade into the sky; toward the sun, no change |
+
+The captures do not show a rim on every side. Under the rim setting the line is
+brightest looking toward the sun (heading 90°, the silver lining) and absent
+looking away (270°). Neither variant was built. The overcast deck gained no rim:
+either variant changed at most 2.4% of its sky pixels, against 2.8-4.0% between
+two runs of the same build. GPU cost was not measured.
+
 **Contour lines and slices.** The first build drew cumulus as contour lines and
 horizontal slices. Two causes: the step back before full samples did not search
 the stretch it had stepped over, so a ray through a flat base lost its jitter;

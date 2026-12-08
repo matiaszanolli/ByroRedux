@@ -1729,14 +1729,19 @@ pub const CLOUD_PHASE_G1: f32 = -0.5;
 pub const CLOUD_PHASE_BLEND: f32 = 0.5;
 /// Multiple-scattering octaves (`clouds.glsl`). Method: Wrenninge et al.,
 /// "Oz: The Great and Volumetric", SIGGRAPH 2013, as applied to clouds by
-/// Hillaire 2016 course notes §5.8, Eq. 19-20 — N single-scattering octaves
-/// summed, octave n using scattering × a^n, extinction × b^n and phase
-/// eccentricity × c^n. Energy-conserving only while a <= b (§5.8).
+/// Hillaire 2016 course notes §5.8, Eq. 19-20 (p. 41) — N single-scattering
+/// octaves summed, octave n using scattering × a^n and extinction × b^n.
+/// Energy-conserving only while a <= b (§5.8). The phase takes c^n too, but on
+/// its eccentricity g here, where Eq. 20 as printed scales the angle,
+/// p(θ × c^n). Scaling g is the form attributed to Wrenninge's talk, which
+/// has not been read: unverified.
 ///
 /// N = 2: Hillaire's Figure 40 shows N=1 (single), N=2 (multi) and N=3 as
-/// "exaggerated multi scattering".
+/// "exaggerated multi scattering". N = 3 was captured against N = 2 on
+/// 2026-12-08 and left the sunlit rim unchanged (SKYAL §2.6.6).
 pub const CLOUD_MS_OCTAVES: u32 = 2;
-/// a, b, c. Neither Wrenninge nor Hillaire publishes values. 0.5 for all
+/// a, b, c. Hillaire publishes no values (§5.8); the Oz talk has not been
+/// read. 0.5 for all
 /// three is Skybolt's open-source implementation ("Rendering Planetwide
 /// Volumetric Clouds in Skybolt", Prograda 2021), which cites the same method
 /// and describes 0.5 as a falloff that "looks fine" — i.e. a secondary,

@@ -725,8 +725,9 @@ vec4 cloud_march(
         light_optical_depth *= CLOUD_EXTINCTION_PER_METER;
 
         // Multiple scattering: N single-scattering octaves, octave n using
-        // scattering * a^n, extinction * b^n and phase eccentricity * c^n
-        // (Hillaire 2016 Eq. 19-20). Later octaves reach further into the
+        // scattering * a^n and extinction * b^n (Hillaire 2016 §5.8, Eq. 19-20,
+        // p. 41), and phase eccentricity * c^n, where Eq. 20 as printed scales
+        // the angle instead (see `CLOUD_MS_OCTAVES`). Later octaves reach further into the
         // shadowed interior and scatter more uniformly, which is what lets
         // light "punch through the medium in order to reveal inner details
         // on the shadowed sides" (§5.8).
