@@ -1,8 +1,10 @@
 # SpeedTree Geometry — Product Requirements
 
 **Status**: ACTIVE (2026-12-07). The owner approved revision 21, a review
-round that includes Q6, recorded as revision 22, and revision 23, a change to
-the ground check, recorded as revision 24. A statement about current engine
+round that includes Q6, recorded as revision 22; revision 23, a change to
+the ground check, recorded as revision 24; and revision 25, which moves
+held-out work to Phase 3 and changes where two placeholder reasons are
+reported, recorded as revision 26. A statement about current engine
 behaviour names the commit or date it was checked at. Captures on 2026-11-28
 showed whole trees in Oblivion and whole shrubs in Fallout 3; the New Vegas
 close-up was inconclusive. Statements about how an original engine, format or
@@ -128,7 +130,8 @@ still drawn without geometry (the placeholder, or the far tier once it exists)
 when the shared geometry pool has no room for it (TREE-GEN-033) or the resident
 cap refuses it (TREE-GEN-024), and as the placeholder when it is an unapproved
 original (TREE-GEN-016) or a modified tree that fails a check (TREE-GEN-029).
-The coverage report names which applied.
+The engine's geometry census counts those left without geometry for pool room
+or by the cap; the coverage report names the others (TREE-GEN-018).
 
 The families and their tag ranges follow the spttools naming, which is a
 lead to verify (§10 Q1) and not yet a fact. How many of each family's tags are
@@ -333,9 +336,11 @@ not imply phase order (§9).
 - **TREE-GEN-017.** A texture that does not resolve MUST appear in the
   coverage report by path.
 - **TREE-GEN-018.** A placeholder drawn for any variant MUST have its reason
-  in the coverage report: Fallback, Partial, an unapproved original
-  (TREE-GEN-016), a failed check (TREE-GEN-029), no pool room (TREE-GEN-033) or
-  the resident cap (TREE-GEN-024).
+  reported. The coverage report gives Fallback, Partial, an unapproved original
+  (TREE-GEN-016) and a failed check (TREE-GEN-029). Want of pool room
+  (TREE-GEN-033) and the resident cap (TREE-GEN-024) depend on what is loaded,
+  so the engine's geometry census (`BYROREDUX_GEOMETRY_CENSUS=1`) counts each
+  apart.
 - **TREE-GEN-020.** A variant that exceeds its vertex, index or recursion
   budget (numbers set under TREE-VER-006) MUST end as Fallback naming the
   budget.
@@ -391,7 +396,8 @@ not imply phase order (§9).
   [EXAL Trees §4.5](../engine/exal-trees.md#45-residency-and-shared-limits)).
 - **TREE-GEN-033.** A variant that cannot be held without causing a refusal
   MUST be drawn without geometry (as the far tier of TREE-LOD-001, or as the
-  placeholder until that tier exists), and the coverage report MUST say so.
+  placeholder until that tier exists), and the engine's geometry census MUST
+  count it apart from variants the cap refuses.
 - **TREE-GEN-034.** At each game's densest tree fixture, at the default
   full-detail radius with full trees on, a tree that would otherwise be drawn
   as geometry MUST NOT lack it for want of pool room.
@@ -842,19 +848,21 @@ published from the TREE-DEC-005 report.
 
 **Phase 2 — Trunk, branches and first leaves, with the yardstick.** Starts
 only after the TREE-VER-006 and TREE-VER-011 revision rows. TREE-DEC-002,
-008, 011 and 012; TREE-GEN-028; TREE-VER-010, 012 and 013; TREE-GEN-001,
+008, 011 and 012; TREE-GEN-028; TREE-VER-012 and 013; TREE-GEN-001,
 002, 003, 008, 010, 011, 012, 014, 018, 020, 021, 022, 023, 027, 031, 032, 033 and 034;
 TREE-COL-003; TREE-VER-001 to 004, 007, 008, 014 to 016, 019 and 029; and a minimal leaf-card pass
 (TREE-GEN-005, 007, 013) for four species: `TreeWhitePineForest` (conifer),
 `WhiteOak01` (broadleaf), `WastelandShrub01` (shrub) and `TreeKvatchBurnt`
-(candidate dead tree, to confirm in Phase 0). Viewable through the loose
+(candidate dead tree, to confirm in Phase 0). Until Phase 3, TREE-VER-002 and
+012 cover the tuning set only. Viewable through the loose
 `--tree` route and in cells behind a preview setting that is off by default.
 Exit: per-tree check results, review sheets and reference ranks published for
 those four (all in the tuning set, and too few for self-recognition, so no
 recognition bar applies), and the owner's recorded go or stop.
 
 **Phase 3 — Foliage for every model.** TREE-GEN-004, 005 to 007 across the
-corpus, 009, 015 and 017; TREE-VER-005, 009, 017, 018, 020 to 024. Parameter coverage, Consumed
+corpus, 009, 015 and 017; TREE-VER-005, 009, 010, 017, 018, 020 to 024, and TREE-VER-002 and 012 over
+the held-out set. Parameter coverage, Consumed
 and Provisional, is published from here. Exit: acceptance scenarios 1, 2 and
 8 pass, the approval rate is published, the TREE-VER-005 capture pairs are
 saved, and the owner records a go or stop for Phase 4.
@@ -973,3 +981,5 @@ pass, and frame cost with wind is within budget.
 | 22 | 2026-12-07 | Owner approved revision 21 as drafted, including its addition: TREE-GEN-035 as a pass rule once the far tier exists. No content change | owner: approved |
 | 23 | 2026-12-07 | Proposed, not approved. The owner chose in conversation to hold the 3 % depth limit against wood only, after the wasteland shrub was seen failing it with leaf cards alone below the ground; its wording here is not yet approved. TREE-VER-014 now bounds how deep wood reaches; new TREE-VER-029 keeps the floating limit on all geometry; §3, TREE-GEN-029, §8, §8.1 and the Phase 2 list name both. On the tuning set the ground check passes 501 of 504 scoring seeds, against 432 before. No check then bounds how far foliage hangs: owner review sees it on original trees, and nothing does on modified trees. The comparison tool still applies the earlier rule | — |
 | 24 | 2026-12-07 | Owner approved revision 23 as drafted. No content change | owner: approved |
+| 25 | 2026-12-07 | Proposed, not approved. Drafted at the owner's request after the Phase 2 checklist (#7448) was read against the code. TREE-VER-010 moves from Phase 2 to Phase 3, and TREE-VER-002 and 012 cover only the tuning set until then: nothing built so far records a held-out score. #7460 can still close in Phase 2 by recording a reading as Provisional with the rivals tried. TREE-GEN-018, TREE-GEN-033 and §3 take the engine's geometry census as the report for want of pool room and for the resident cap, because the coverage report is made without running the engine and cannot know either. The census gives totals, not which tree, and prints only when switched on | — |
+| 26 | 2026-12-07 | Owner approved revision 25 as drafted. No content change | owner: approved |
