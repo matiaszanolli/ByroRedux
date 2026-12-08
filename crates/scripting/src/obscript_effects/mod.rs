@@ -143,6 +143,7 @@ const CMD_START_CONVERSATION: u16 = 0x1056;
 const CMD_UNEQUIP_ITEM: u16 = 0x10ef;
 const CMD_PLAY_SOUND_3D: u16 = 0x10b2;
 const CMD_ADD_REPUTATION: u16 = 0x1239;
+const CMD_REMOVE_REPUTATION: u16 = 0x123a;
 const CMD_SAY_TO: u16 = 0x1034;
 const CMD_SET_OWNERSHIP: u16 = 0x1117;
 const CMD_CLEAR_OWNERSHIP: u16 = 0x118c;
@@ -236,6 +237,19 @@ pub(crate) fn adjust_standing(world: &World, player: EntityId, repu: u32, fame: 
         (false, false) => standing.add_infamy(repu, points),
         (true, true) => standing.set_fame(repu, points),
         (false, true) => standing.set_infamy(repu, points),
+    }
+    Some(())
+}
+
+/// [`adjust_standing`]'s opposite, what `RemoveReputation` does: one axis lowered by `points`, floored
+/// at 0 (#7878). A standing the player never had is left absent. `None` when the storage is not
+/// registered.
+fn remove_standing(world: &World, player: EntityId, repu: u32, fame: bool, points: u16) -> Option<()> {
+    let mut standings = world.query_mut::<byroredux_core::character::FactionReputation>()?;
+    match standings.get_mut(player) {
+        Some(standing) if fame => standing.remove_fame(repu, points),
+        Some(standing) => standing.remove_infamy(repu, points),
+        None => {}
     }
     Some(())
 }
@@ -373,7 +387,8 @@ pub(crate) const EFFECT_COMMANDS: &[Command] = &[
     Command { id: CMD_START_CONVERSATION, games: Games::Any, needs_caller: true, handler: start_conversation },
     Command { id: CMD_UNEQUIP_ITEM, games: Games::Any, needs_caller: true, handler: unequip_item },
     Command { id: CMD_PLAY_SOUND_3D, games: Games::Any, needs_caller: true, handler: play_sound_3d },
-    Command { id: CMD_ADD_REPUTATION, games: Games::Any, needs_caller: false, handler: add_reputation },
+    Command { id: CMD_ADD_REPUTATION, games: Games::Any, needs_caller: false, handler: bump_reputation },
+    Command { id: CMD_REMOVE_REPUTATION, games: Games::Any, needs_caller: false, handler: bump_reputation },
     Command { id: CMD_SET_POS, games: Games::Any, needs_caller: true, handler: set_pos },
     Command { id: CMD_SET_ANGLE, games: Games::Any, needs_caller: true, handler: set_angle },
     Command { id: CMD_ROTATE, games: Games::Any, needs_caller: true, handler: set_angle },

@@ -278,9 +278,9 @@ impl Component for Background {
 }
 
 /// One faction's accrued Fame/Infamy — the storage cell the
-/// [`ReputationStanding`] classifier reads. Both axes are **monotonic** (FNV
-/// reputation never drops; scripted resets zero them via [`FactionReputation
-/// ::reset`]). 8 bytes (`u32` FormID + two `u16`); the vanilla maximum
+/// [`ReputationStanding`] classifier reads. The axes accrue independently
+/// (earning one never lowers the other); only a script takes points back
+/// ([`FactionReputation::remove_fame`], `set_*`, `reset`). 8 bytes (`u32` FormID + two `u16`); the vanilla maximum
 /// threshold is 100, so `u16` is ample headroom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "inspect", derive(serde::Serialize, serde::Deserialize))]
@@ -365,8 +365,8 @@ impl Component for CharacterIdentity {
 /// family's storage half). Player-scoped in practice — NPCs don't accrue it —
 /// but a component so it rides the same ECS / save machinery as the rest of
 /// CHARAL (saved as a replacing column since #6759: the scripted
-/// `AddReputation` / `SetReputation` commands and the SDK write it, and nothing
-/// re-derives it). A contiguous `Vec`: an actor knows a handful of factions, so a
+/// `AddReputation` / `RemoveReputation` / `SetReputation` commands and the SDK
+/// write it, and nothing re-derives it). A contiguous `Vec`: an actor knows a handful of factions, so a
 /// linear scan beats a map and stays cache-friendly. Karma needs no analog —
 /// it is already an [`ActorValues`](crate::ecs::components::ActorValues) entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -412,8 +412,8 @@ impl FactionReputation {
         self.find(repu_form_id).map_or(0, |f| f.infamy)
     }
 
-    /// Add Fame (monotonic — never decreases, clamped to the per-axis gameplay
-    /// max [`REPUTATION_AXIS_MAX`] of 100). `points` is the already-resolved
+    /// Add Fame, clamped to the per-axis gameplay
+    /// max [`REPUTATION_AXIS_MAX`] of 100. `points` is the already-resolved
     /// bump magnitude (see
     /// [`reputation_bump_points`](super::reputation::reputation_bump_points)).
     pub fn add_fame(&mut self, repu_form_id: u32, points: u16) {
@@ -421,11 +421,26 @@ impl FactionReputation {
         e.fame = e.fame.saturating_add(points).min(REPUTATION_AXIS_MAX);
     }
 
-    /// Add Infamy (monotonic — never decreases, clamped to
-    /// [`REPUTATION_AXIS_MAX`]).
+    /// Add Infamy, clamped to [`REPUTATION_AXIS_MAX`].
     pub fn add_infamy(&mut self, repu_form_id: u32, points: u16) {
         let e = self.entry_mut(repu_form_id);
         e.infamy = e.infamy.saturating_add(points).min(REPUTATION_AXIS_MAX);
+    }
+
+    /// Take Fame back (ObScript `RemoveReputation <repu> 1 <bump>`, how a
+    /// faction forgets a deed), floored at 0. No-op if the faction is unknown.
+    pub fn remove_fame(&mut self, repu_form_id: u32, points: u16) {
+        if let Some(e) = self.entries.iter_mut().find(|f| f.repu_form_id == repu_form_id) {
+            e.fame = e.fame.saturating_sub(points);
+        }
+    }
+
+    /// Take Infamy back (`RemoveReputation <repu> 0 <bump>`), like
+    /// [`Self::remove_fame`].
+    pub fn remove_infamy(&mut self, repu_form_id: u32, points: u16) {
+        if let Some(e) = self.entries.iter_mut().find(|f| f.repu_form_id == repu_form_id) {
+            e.infamy = e.infamy.saturating_sub(points);
+        }
     }
 
     /// Set Fame outright (ObScript `SetReputation <repu> 1 <points>`), clamped to
@@ -571,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn faction_reputation_accumulates_monotonically_and_classifies() {
+    fn faction_reputation_accumulates_and_classifies() {
         use crate::character::reputation::fnv_faction_thresholds::BROTHERHOOD_OF_STEEL as BOS;
         const F: u32 = 0x1B2A4; // a stand-in faction FormID
 
@@ -591,7 +606,7 @@ mod tests {
             ReputationStanding::SmilingTroublemaker
         );
 
-        // Monotonic: adding never lowers; clamps at the per-axis max of 100.
+        // Adding clamps at the per-axis max of 100.
         rep.add_fame(F, u16::MAX);
         assert_eq!(rep.fame(F), 100);
 

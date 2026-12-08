@@ -201,8 +201,9 @@ pub struct FactionReputation { entries: Vec<FactionStanding> }  // FactionStandi
 ```
 
 The storage half of the **reputation family** ([`character::reputation`]): per-faction
-Fame/Infamy, both **monotonic** (FNV reputation never drops — `add_fame`/`add_infamy`
-saturate; `reset` zeroes for the scripted NCR/Legion/disguise exceptions).
+Fame/Infamy, accrued independently (`add_fame`/`add_infamy` saturate; only scripts lower
+a pool — `remove_fame`/`remove_infamy` for `RemoveReputation`, `reset` for the
+NCR/Legion/disguise exceptions).
 `standing(faction, &thresholds)` bridges the stored pair to the `ReputationStanding`
 4×4 classifier. **Karma needs no component** — it is already an `ActorValues` entry, so
 the reputation family's two instances split cleanly: Karma rides the AV substrate,

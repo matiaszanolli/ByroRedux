@@ -2536,8 +2536,8 @@ world activation, PipBoy the pip-boy and wait menus, POV camera switching; Rollo
 and the actions that already had sinks of their own: `MarkForDelete` (only on a *disabled* reference, as the GECK
 says; a created reference is deleted when its cell goes, an authored one loses its script), `SetDestroyed`,
 `SetRestrained`, `RemoveAllItems`, `PlaceAtMe` (answers the created reference; an offset is declined, not
-dropped), `ResetAI`, `SetOwnership` / `ClearOwnership`, `UnequipItem`, `PlaySound3D`, `AddReputation` (the
-points its 1-5 amount names), `StartConversation player <topic>` (the force-greet the dialogue runtime
+dropped), `ResetAI`, `SetOwnership` / `ClearOwnership`, `UnequipItem`, `PlaySound3D`, `AddReputation` /
+`RemoveReputation` (the points the 1-5 amount names), `StartConversation player <topic>` (the force-greet the dialogue runtime
 already has; NPC-to-NPC has no runtime), `MoveToMarkerWithFade`.
 
 **Actor-value commands.** `GetAV`, `GetBaseAV`, `SetAV`, `ModAV`, `ForceAV`, `DamageAV`, `RestoreAV`,
@@ -2707,7 +2707,7 @@ smoke gate drives them.
 | `GetDisposition` / `ModDisposition`, `AddTopic`, `SetQuestObject`, `SetItemValue` | a per-NPC disposition value, a topic-known gate on the opening menu (#5350), a quest-item flag and a script-overridable base value — each has no reader in the engine, so it declines rather than store a value nothing consults |
 | `CloseCurrentOblivionGate` (Oblivion, 16 scripts) | the Oblivion-gate quest machinery: the gate's open state and the Sigil Stone it spawns have no runtime |
 | Oblivion `GetAV` / `SetAV` / `ModAV` / `ForceAV` | these run: the engine supplies the 72 Oblivion actor values as `AVIF` records (#7008) and `obscript_actor_values.rs` reads and writes them |
-| `EnableFastTravel`, `UnlockChallenge`, `SetReputation` (no GECK page) | no fast-travel or challenge UI exists to honour them |
+| `EnableFastTravel` | no fast travel exists to honour it |
 | `PushActorAway`, `UseWeapon` / `FireWeapon`, `OnGrab` / `OnRelease` / `OnFire` | a knockdown cycle (the ragdoll teardown above is the first half), a scripted attack, and a player grab |
 | `SetCombatStyle`, `SetTalkingActivatorActor`, `PlayMusic`, `SetVATSTarget`, `ShowMap` ... | each its own missing state; none is an ObScript-layer gap |
 | every other `Set...` whose value nothing reads back: `SetActorFullName`, `SetMerchantContainer`, `SetCellPublicFlag`, `SetCellOwnership`, `SetCellFullName`, `SetCellImageSpace`, `SetDisposition`, `PipBoyRadio`, `SetNPCRadio`, `SetHardcore`, `SetGlobalTimeMultiplier`, `SetRumble`, `DisableNavMesh`, `ForceActiveQuest`, `FadeSFX`, Oblivion's `SetForceRun`, `SetDoorDefaultOpen`, `ForceCloseOblivionGate`, `SetRigidBodyMass`, `StopWaiting` ... (`obscript_more::no_reader` lists them all) | a reader for the state each changes. They used to store the value in `ObScriptLedger` and report done; since #7309 they decline, and the ledger keeps only values a getter or system reads (its form column is gone, `FORMAT_MAJOR` 143). The performance hints (`SetSceneIsComplex`, `SetAllReachable`, `SetAllVisible`, `SetNoAvoidance`) run and store nothing: they change a frame's cost, not its result |

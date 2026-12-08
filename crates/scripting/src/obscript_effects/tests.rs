@@ -918,6 +918,35 @@ fn add_reputation_adds_the_points_the_amount_names_to_the_players_standing() {
     assert_eq!(run(&world, CMD_ADD_REPUTATION, &add(2.0, 3.0), &ctx), Action::Declined);
 }
 
+/// #7878 — the shipped Freeside lines forgive infamy (`removereputation repnvfreeside 0 5`).
+#[test]
+fn remove_reputation_takes_the_bump_back_and_stops_at_zero() {
+    use byroredux_core::character::FactionReputation;
+    const REPU: u32 = 0x0009_0001;
+    let (mut world, _, player) = av_world_with_player();
+    world.register::<FactionReputation>();
+    let ctx = context(None);
+    let args = |axis: f32, amount: f32| [ObScriptValue::Ref(REPU), ObScriptValue::Num(axis), ObScriptValue::Num(amount)];
+    // Nothing to forgive yet: the call runs and creates no standing.
+    assert!(done(&run(&world, CMD_REMOVE_REPUTATION, &args(0.0, 5.0), &ctx)));
+    assert!(world.get::<FactionReputation>(player).is_none());
+
+    for (axis, amount) in [(0.0, 5.0), (0.0, 5.0), (1.0, 1.0)] {
+        assert!(done(&run(&world, CMD_ADD_REPUTATION, &args(axis, amount), &ctx)));
+    }
+    assert!(done(&run(&world, CMD_REMOVE_REPUTATION, &args(0.0, 5.0), &ctx)));
+    let standing = || {
+        let rep = world.get::<FactionReputation>(player).unwrap();
+        (rep.infamy(REPU), rep.fame(REPU))
+    };
+    assert_eq!(standing(), (12, 1), "only the named axis falls");
+    assert!(done(&run(&world, CMD_REMOVE_REPUTATION, &args(1.0, 5.0), &ctx)));
+    assert_eq!(standing(), (12, 0), "a pool floors at zero");
+    assert_eq!(run(&world, CMD_REMOVE_REPUTATION, &args(0.0, 6.0), &ctx), Action::Declined);
+    assert_eq!(run(&world, CMD_REMOVE_REPUTATION, &args(2.0, 5.0), &ctx), Action::Declined);
+    assert_eq!(standing(), (12, 0));
+}
+
 #[test]
 fn play_sound_3d_plays_at_the_calling_reference() {
     const SOUND: u32 = 0x0009_0002;

@@ -203,9 +203,10 @@ pub(super) fn reward_karma(world: &World, _fallout: bool, _cmd: u16, args: &[ObS
     Action::Done { value: None, effect: format!("RewardKarma {}", num(args, 0)) }
 }
 
-// `AddReputation <REPU> <fame 1 | infamy 0> <amount 1-5>`: the player's reputation with the
-// faction rises by the points the amount names (1, 2, 4, 7, 12 by default).
-pub(super) fn add_reputation(world: &World, _fallout: bool, _cmd: u16, args: &[ObScriptValue], _context: &Context) -> Action {
+// `AddReputation` / `RemoveReputation <REPU> <fame 1 | infamy 0> <amount 1-5>`: the player's
+// reputation with the faction rises or falls by the points the amount names (1, 2, 4, 7, 12 by
+// default).
+pub(super) fn bump_reputation(world: &World, _fallout: bool, cmd: u16, args: &[ObScriptValue], _context: &Context) -> Action {
     let (Some(repu), Some(player)) = (form_arg(args, 0), crate::papyrus_demo::PapyrusPlayerEntity::get(world)) else {
         return Action::Declined;
     };
@@ -214,10 +215,16 @@ pub(super) fn add_reputation(world: &World, _fallout: bool, _cmd: u16, args: &[O
         return Action::Declined;
     }
     let points = u16::from(byroredux_core::character::reputation_bump_points(amount as u8));
-    if adjust_standing(world, player, repu, num(args, 1) as i32 == 1, points, false).is_none() {
+    let fame = num(args, 1) as i32 == 1;
+    let (applied, name, sign) = if cmd == CMD_REMOVE_REPUTATION {
+        (remove_standing(world, player, repu, fame, points), "RemoveReputation", '-')
+    } else {
+        (adjust_standing(world, player, repu, fame, points, false), "AddReputation", '+')
+    };
+    if applied.is_none() {
         return Action::Declined;
     }
-    Action::Done { value: None, effect: format!("AddReputation {repu:08X} +{points}") }
+    Action::Done { value: None, effect: format!("{name} {repu:08X} {sign}{points}") }
 }
 
 pub(super) fn reset_health(world: &World, _fallout: bool, _cmd: u16, _args: &[ObScriptValue], context: &Context) -> Action {

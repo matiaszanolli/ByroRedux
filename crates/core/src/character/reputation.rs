@@ -102,7 +102,7 @@ pub const fn clamp_karma(value: i32) -> i32 {
 
 // ---------------------------------------------------------------------------
 // FNV Reputation — the 2-axis variant. Fame + Infamy accumulate independently
-// and monotonically; the standing is a 4×4 classification of the (Fame range,
+// (a script can take points back, earning the other axis cannot); the standing is a 4×4 classification of the (Fame range,
 // Infamy range) pair.
 // ---------------------------------------------------------------------------
 

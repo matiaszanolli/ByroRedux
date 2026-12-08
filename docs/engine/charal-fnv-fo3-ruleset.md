@@ -695,13 +695,13 @@ are AUTHORED (GMST), the band→effect wiring is condition/quest data.
 **FNV Reputation is a DISTINCT sub-shape — correction to an earlier assumption.** The FNV
 page states Fame and Infamy "cannot be lost (which can lead to a 'Mixed' reputation)",
 whereas Karma moves both ways. So FNV per-faction Reputation is **NOT** a single signed
-clamped AV like Karma — it is **two independent *monotonic* (non-decreasing) accumulators
-per faction** (Fame AV + Infamy AV), and the faction standing band is a **2-D
+clamped AV like Karma — it is **two independent accumulators, neither lowered by earning
+the other, per faction** (Fame AV + Infamy AV), and the faction standing band is a **2-D
 classification of the (Fame, Infamy) pair** (Mixed = both high). That is a *second*
 reputation sub-family:
 
 - **Karma** = 1 signed clamped AV → 1-D band lookup.
-- **FNV Reputation** = (Fame, Infamy) monotonic pair per faction → 2-D band lookup;
+- **FNV Reputation** = (Fame, Infamy) independent pair per faction → 2-D band lookup;
   "Mixed" is the diagonal cell that Karma's single axis cannot express.
 
 Both still belong to the reputation *family* (an AV + a band classifier, effects in the
@@ -709,18 +709,22 @@ scripting layer), but the classifier arity differs. Full spec below.
 
 ## FNV Reputation — LOCKED (the 2-axis reputation variant)
 
-Source: fandom *Fallout: New Vegas reputations*. Confirms the 2-axis monotonic model and
+Source: fandom *Fallout: New Vegas reputations*. Confirms the 2-axis model and
 gives every constant.
 
-**Two AVs per faction, both monotonic (offset-only):** Fame (console **1**) + Infamy
+**Two AVs per faction, accrued independently:** Fame (console **1**) + Infamy
 (console **0**). `player.addreputation <factionFormID> <0|1> <editorInt>` adds points;
-neither pool can decrease (only be out-weighed). Resets (NCR/Legion/Freeside story beats,
-faction-armor *temporary* disguise) are scripted exceptions, not a decrement op. **Each
-axis caps at 100** in normal play (`addreputation` "maxes out at … 100" — *Gamebryo
-console commands*; = the steepest vanilla Range-3, Caesar's Legion). `removereputation`
-/ `setreputation` exist but are **console-only admin** overrides, not gameplay (gameplay
-accrual stays monotonic). Captured as `REPUTATION_AXIS_MAX = 100`; `add_fame`/`add_infamy`
-clamp to it.
+earning one pool never lowers the other (it only out-weighs it). **Scripts can take points
+back** (#7878): GECK *RemoveReputation* removes a 1–5 bump of one pool, by the same table
+as the add, and *RemoveReputationExact* an exact amount; the GECK says vanilla uses them
+only to grant forgiveness. FalloutNV's scripts call `RemoveReputation` 11 times, all in
+dialogue results on `RepNVFreeside` (ten `0 5`, one `1 1`), and `SetReputation`, which
+overwrites a pool, 255 times. Resets (NCR/Legion/Freeside story beats, faction-armor
+*temporary* disguise) are scripted too. `RemoveReputationExact` is not hosted: no shipped
+script calls it, and its opcode is unconfirmed. **Each axis caps at 100** in normal play
+(`addreputation` "maxes out at … 100" — *Gamebryo console commands*; = the steepest
+vanilla Range-3, Caesar's Legion). Captured as `REPUTATION_AXIS_MAX = 100`;
+`add_fame`/`add_infamy` clamp to it.
 
 **Condition functions — WIRED** (CTDA indices verified against TES5Edit
 `wbDefinitionsFNV.pas`): `GetReputation` (**573**) = raw pool value; `GetReputationPct`
@@ -800,7 +804,7 @@ express, which is exactly why Reputation needs two axes.
 | Instance        | Scope          | Axes | Classifier       | Decrement? |
 |-----------------|----------------|------|------------------|------------|
 | Karma           | global         | 1 (signed) | 1-D band     | yes (clamped ±1000) |
-| FNV Reputation  | per-faction    | 2 (Fame,Infamy) | 4×4 grid | no (monotonic, offset-only) |
+| FNV Reputation  | per-faction    | 2 (Fame,Infamy) | 4×4 grid | scripted only (`RemoveReputation`) |
 | FO4 affinity    | per-companion  | 1 (signed) | threshold→perk | yes |
 
 All three reduce to `{ one-or-two AVs + a band/grid classifier }`, with point grants and
