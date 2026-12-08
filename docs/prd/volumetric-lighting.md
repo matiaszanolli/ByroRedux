@@ -1,6 +1,6 @@
 # Volumetric Lighting — Product Requirements
 
-**Status**: ACTIVE (2026-12-05). The owner approved revision 63, which folds in review round 4 with
+**Status**: ACTIVE (2026-12-08). The owner approved revision 63, which folds in review round 4 with
 the owner's Q18 and Q19 decisions (revision 64); revision 65 records the fog-curve `env.health` key
 and record that follow from Q19. The revision history is §12. This document covers
 the remainder of ROADMAP milestone M55 after the froxel fog slice, the transported
@@ -684,7 +684,23 @@ opaque geometry as a post process, 32 × 32 over the screen by default
 | 13 | — (verification limit) | A failing `shaft` cell is searched at more poses than a `sealed` control | — | A control can pass because a leaking pose was never sampled → VLM-INT-002, -003 |
 | 14 | A painted beam card draws the shaft; the roof or wall behind it is authored solid (the placed beam meshes, [beam census](../engine/interior-shaft-openings.md)) | A marked plane admits the froxel sun and bypasses opaque geometry beyond it (§2 *Sky aperture*); a Show Sky interior also admits open-sky rays that miss the authored opening | The beam card | Sunlight through geometry the content authored solid, counted as an A9 pass (Nellis Hangar 1, University Point) → VLM-INT-001, VLM-INT-002, VLM-INT-007, §10 Q18 |
 
-The *Becomes redundant* column names only what this PRD can cite. Which community mods a deviation makes redundant (fog-distance, godray-texture and screen-space godray mods) is a **Phase 0: verify** item against LOOT and Nexus listings (#7427), not a claim.
+The *Becomes redundant* column names only what this PRD can cite. **No community mod is named** (#7427,
+checked 2026-12-08); row 14's entry is original content, not a mod.
+
+- **Fog-distance and fog-removal mods are not made redundant.** The engine reads authored fog, so such a
+  plugin's edit still applies, and no departure above removes fog (row 4 thins it; rows 7, 9 and 11 can
+  add to it). LOOT lists, for example, Oblivion's
+  [Jhaerik's Dungeon Fog Remover](https://www.nexusmods.com/oblivion/mods/40555/), tagged `C.Light`.
+- **God-ray strength mods are not replaced.** The authored god-ray records feed nothing yet (§10 Q8), so
+  an edit to them is lost, not made unnecessary (row 5). LOOT lists FO4's
+  `Clarity Stronger Godrays Addon.esp` ([Clarity](https://www.nexusmods.com/fallout4/mods/31991/)).
+- **No beam-card texture or screen-space god-ray mod is cited.** LOOT lists plugins only, and Nexus
+  refused automated fetches (HTTP 403), so no listing's text was read. Neither category is claimed
+  redundant. Naming one later needs a listing that someone has read.
+
+Searched: `masterlist.yaml` on branch `v0.29` of the `loot/` repositories for Oblivion (`f3c0e7f53`),
+Fallout 3 (`76e62d547`), New Vegas (`79b2bb6db`), Skyrim SE (`d7e1d5759`), Fallout 4 (`4c7858a84`) and
+Starfield (`9c4f8cf7a`).
 
 ---
 
@@ -1167,3 +1183,4 @@ as VLM-NG-006 instead of being reopened.
 | 64 | 2026-12-05 | Owner approved revision 63: the review round 4 corrections, Q18, Q19, and the reworded §2, §6 rows 10 and 14, VLM-HF-001, VLM-INT-001, -002 and -007, A11 and the §9 Phase 2 and 3 status and Phase 3 exit | owner: approved |
 | 65 | 2026-12-05 | Closed VLM-HF-001's open note, which follows from Q19: `env.health` prints `fog_curve=ramp-pow` beside `fog_distance=view-space` (test `engine_choices_name_the_fog_curve_and_its_distance`), and EXAL §3.3 now records the curve form and the distance metric from the GECK page, not from the disassembly. VLM-HF-008's key list follows. No requirement or promise changed | — |
 | 66 | 2026-12-05 | Phase 2 re-run at `77c60ea66` (#6726): A7 passed. A8 fails on the Oblivion view, whose occluder was the tree placeholder's leaf sheet that `50abc1c22` replaced; the other four pass. VLM-SH-012's note and the Phase 2 status follow, and shaft contrast and range are published in the ROADMAP M55 row. No requirement or promise changed | — |
+| 67 | 2026-12-08 | §6 verify item closed (#7427): the LOOT masterlists for the six games give no mod that a departure makes redundant, and Nexus listings could not be fetched, so no mod is named and the *Becomes redundant* cells stay as they were. The note under the table records the search. No requirement or promise changed | — |
