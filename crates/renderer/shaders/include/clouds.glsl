@@ -33,9 +33,11 @@
 //   * multiple scattering as summed single-scattering octaves (§5.8), after
 //     Wrenninge et al. 2013;
 //   * albedo ~= 1 ("cloud albedo is very close to 1", §5.8).
-// Schneider's powder term is not used: its view-dependent gradient is left
-// unspecified in the source, and mixing it into this model is part of how an
-// earlier version rendered clouds darker than the sky.
+// Schneider's powder term is added on top, as an artistic approximation, not
+// physics. The source leaves its view-dependent gradient unspecified, so that
+// weight is tuned (`CLOUD_POWDER_DEPTH_SCALE`). Powder was part of how an
+// earlier version rendered clouds darker than the sky; here it acts after the
+// calibration and mostly on views away from the sun.
 //
 // Units. The sun term is the directional light surfaces receive
 // (`SkyDome::sun_illuminance`), in the engine's surface-lighting units, where
@@ -747,13 +749,20 @@ vec4 cloud_march(
         // Toward the sun the forward lobe puts a thin edge at ten times a
         // white surface and more, which tonemapped to a hard white outline
         // round every cloud. Roll it off above `CLOUD_RIM_KNEE`, never past
-        // `CLOUD_RIM_LIMIT`. The away side is untouched: at a right angle the
-        // gain is still under the knee, so the two meet without a seam.
+        // `CLOUD_RIM_LIMIT`. The away side is untouched, so at a right angle
+        // the two meet with a step of up to 3.5%, in cloud with almost nothing
+        // toward the sun; accepted, and bounded by a test in `sky_cube.rs`.
         float over = sun_gain - CLOUD_RIM_KNEE;
         if (cos_angle > 0.0 && over > 0.0) {
             float room = CLOUD_RIM_LIMIT - CLOUD_RIM_KNEE;
             sun_gain = CLOUD_RIM_KNEE + room * over / (room + over);
         }
+        // Beer's-powder (Schneider & Vos 2015, slide 62), an artistic
+        // approximation: darken the sun-facing edges, where little cloud lies
+        // toward the sun. Weighted toward views away from the sun; the weight
+        // is tuned (see `CLOUD_POWDER_DEPTH_SCALE`).
+        float powder = 1.0 - exp(-CLOUD_POWDER_DEPTH_SCALE * light_optical_depth);
+        sun_gain *= mix(1.0, powder, 0.5 - 0.5 * cos_angle);
         // A sheet's thin edges catch the sun from every side and drew a bright
         // band round each opening, so sheet weather takes less of it.
         vec3 sun_radiance = sun_illuminance * (sun_gain * sheet_sun);

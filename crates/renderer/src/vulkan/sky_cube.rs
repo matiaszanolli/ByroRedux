@@ -1058,19 +1058,22 @@ mod tests {
     /// and their calibration, clouds render darker than the sky behind them
     /// (measured); without the height gradient, the shell cuts clouds flat.
     ///
-    /// Schneider's powder term is deliberately absent: its required
-    /// view-dependent gradient is unspecified in the source (slide 66), and
-    /// Hillaire's energy-conserving model the rest of the lighting follows
-    /// does not use it.
+    /// Schneider's powder term is an artistic approximation outside Hillaire's
+    /// model, and its view weight is tuned because the source leaves the
+    /// gradient unspecified (slides 66-67). The owner chose it on 2026-12-08
+    /// (SKYAL §2.6.6); the test pins that form, so a change to it is a decision.
     #[test]
     fn the_cloud_march_keeps_its_reference_terms() {
         let clouds = include_str!("../../shaders/include/clouds.glsl");
-        assert!(
-            !clouds.contains("float powder"),
-            "the powder term must not return until its view-dependent gradient is \
-             sourced — see this test's doc",
-        );
         for (term, why) in [
+            (
+                "1.0 - exp(-CLOUD_POWDER_DEPTH_SCALE * light_optical_depth)",
+                "Beer's-powder (Schneider & Vos 2015, slide 62)",
+            ),
+            (
+                "sun_gain *= mix(1.0, powder, 0.5 - 0.5 * cos_angle);",
+                "powder weighted toward views away from the sun (tuned)",
+            ),
             ("cloud_henyey_greenstein", "forward-scattering phase"),
             (
                 "cloud_remap(base, 1.0 - coverage, 1.0, 0.0, 1.0)",
@@ -1144,11 +1147,15 @@ mod tests {
         );
     }
 
-    /// The sunward roll-off applies only for `cos_angle > 0`. It meets the
-    /// untouched away side without a seam only while the gain at a right angle
-    /// is still under the knee, which a retuned phase or octave could break.
+    /// The sunward roll-off applies only for `cos_angle > 0`, so where the gain
+    /// at a right angle is above the knee it meets the untouched away side with
+    /// a step. With three octaves the unshadowed gain there is 0.554 against a
+    /// knee of 0.50: a 3.5% step, in cloud with almost nothing toward the sun,
+    /// which the owner accepted on 2026-12-08 (SKYAL §2.6.6). Shadowed samples
+    /// have a lower gain and a smaller step, so the unshadowed one bounds it. A
+    /// retuned phase, octave or knee must keep it under 5%.
     #[test]
-    fn the_rim_roll_off_has_no_seam_at_a_right_angle() {
+    fn the_rim_roll_off_step_at_a_right_angle_stays_small() {
         use crate::shader_constants::{
             CLOUD_MS_ECCENTRICITY_FALLOFF, CLOUD_MS_OCTAVES, CLOUD_MS_SCATTERING_FALLOFF,
             CLOUD_PHASE_BLEND, CLOUD_PHASE_G0, CLOUD_PHASE_G1, CLOUD_RIM_KNEE, CLOUD_RIM_LIMIT,
@@ -1165,7 +1172,20 @@ mod tests {
             eccentricity *= CLOUD_MS_ECCENTRICITY_FALLOFF;
         }
         let unshadowed = 4.0 * std::f32::consts::PI / weights * sum;
-        assert!(unshadowed < CLOUD_RIM_KNEE, "gain {unshadowed} at 90 degrees");
+        // The roll-off of `clouds.glsl`, as applied just on the sun's side.
+        let over = unshadowed - CLOUD_RIM_KNEE;
+        let room = CLOUD_RIM_LIMIT - CLOUD_RIM_KNEE;
+        let rolled = if over > 0.0 {
+            CLOUD_RIM_KNEE + room * over / (room + over)
+        } else {
+            unshadowed
+        };
+        let step = (unshadowed - rolled) / unshadowed;
+        assert!(
+            step < 0.05,
+            "gain {unshadowed} at 90 degrees, {rolled} rolled: a {:.1}% step",
+            step * 100.0
+        );
         const { assert!(CLOUD_RIM_KNEE < CLOUD_RIM_LIMIT) };
     }
 

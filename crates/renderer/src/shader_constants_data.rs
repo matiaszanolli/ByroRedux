@@ -1736,10 +1736,13 @@ pub const CLOUD_PHASE_BLEND: f32 = 0.5;
 /// p(θ × c^n). Scaling g is the form attributed to Wrenninge's talk, which
 /// has not been read: unverified.
 ///
-/// N = 2: Hillaire's Figure 40 shows N=1 (single), N=2 (multi) and N=3 as
-/// "exaggerated multi scattering". N = 3 was captured against N = 2 on
-/// 2026-12-08 and left the sunlit rim unchanged (SKYAL §2.6.6).
-pub const CLOUD_MS_OCTAVES: u32 = 2;
+/// N = 3: Hillaire's Figure 40 shows N=1 (single), N=2 (multi) and N=3 as
+/// "exaggerated multi scattering". N = 3 lit cumulus interiors 3-4 levels
+/// (8-bit) above N = 2 and left the sunlit rim unchanged; the owner chose it
+/// with `CLOUD_POWDER_DEPTH_SCALE` on 2026-12-08 (SKYAL §2.6.6). The sun
+/// calibration divides by the sum of a^n, so the extra octave does not raise
+/// a thin cloud above a white surface.
+pub const CLOUD_MS_OCTAVES: u32 = 3;
 /// a, b, c. Hillaire publishes no values (§5.8); the Oz talk has not been
 /// read. 0.5 for all
 /// three is Skybolt's open-source implementation ("Rendering Planetwide
@@ -1879,6 +1882,14 @@ pub const CLOUD_RIM_LIMIT: f32 = 0.60;
 /// Share of the direct sunlight a sheet cloud takes, against 1 for cumulus.
 /// Chosen by eye: at 1 the sheet's thin edges outline every opening.
 pub const CLOUD_SHEET_SUN: f32 = 0.10;
+/// Beer's-powder, `1 - exp(-k d)` on the cloud's sun term, d the optical depth
+/// toward the sun (`clouds.glsl`). k = 2 is Schneider & Vos, "The Real-time
+/// Volumetric Cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015, slide 62. An
+/// artistic approximation, not physics: it darkens the sun-facing edges, where
+/// little cloud lies toward the sun. Slides 66-67 say only that the effect shows
+/// looking away from the sun; the view weight `(1 - cos θ) / 2` is tuned
+/// (SKYAL §2.6.6). It only darkens, so the octave sum's energy bound holds.
+pub const CLOUD_POWDER_DEPTH_SCALE: f32 = 2.0;
 /// Clear-air extinction for the aerial perspective between the viewer and the
 /// cloud layers (`sky.glsl` `sky_air_optical_depth`). Earth parameters from
 /// Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere
@@ -3537,6 +3548,7 @@ pub const SHADER_DEFINES: &[HeaderLine] = &[
     shader_define!(Float CLOUD_RIM_KNEE),
     shader_define!(Float CLOUD_RIM_LIMIT),
     shader_define!(Float CLOUD_SHEET_SUN),
+    shader_define!(Float CLOUD_POWDER_DEPTH_SCALE),
     shader_define!(Float CLOUD_REFINE_SUBSTEPS),
     shader_define!(Float CLOUD_IN_CLOUD_STEP_CAP),
     shader_define!(Vec3 ATMOSPHERE_RAYLEIGH_EXTINCTION),

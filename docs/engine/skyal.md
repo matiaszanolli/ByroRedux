@@ -209,10 +209,10 @@ Cloud Rendering in Frostbite" (SIGGRAPH 2016 PBS course notes):
 | Phase | two-lobe HG, g0 0.8, g1 -0.5, blend 0.5 | Hillaire slides 36/38 |
 | Ambient | sky mean over both hemispheres, exact for this sky gradient (2/3, 5/6) | Hillaire §5.5.1 |
 | Integration | energy-conserving analytic slab | Hillaire §5.6.3 |
-| Multiple scattering | N = 2 octaves: scattering × aⁿ, extinction × bⁿ, eccentricity × cⁿ | Hillaire §5.8 Eq. 19-20 (after Wrenninge et al. 2013); N from Fig. 40 |
+| Multiple scattering | N = 3 octaves: scattering × aⁿ, extinction × bⁿ, eccentricity × cⁿ | Hillaire §5.8 Eq. 19-20 (after Wrenninge et al. 2013); N from Fig. 40, its "exaggerated" setting, the owner's choice (§2.6.6) |
 | a, b, c | 0.5 each | **No primary citation.** Skybolt's open-source value, adopted with the project owner's sign-off (2026-09-13). Satisfies a ≤ b. |
 | Extinction | 0.12 m⁻¹ at density 1, albedo 1 | Top of the cumulus range, Hess, Koepke & Schult 1998, as cited in Hillaire §5.2 |
-| Powder | not used | Schneider's term needs a view-dependent gradient the source leaves unspecified |
+| Powder | `1 - exp(-2d)` on the sun term, d the optical depth toward the sun, weighted `(1 - cos θ) / 2` toward views away from the sun | Schneider & Vos 2015 slide 62 for the term and k = 2. **The weight is tuned**: slides 66-67 leave the gradient unspecified. An artistic approximation, not physics (§2.6.6) |
 
 **Calibration.** The sun term is `SkyParams::sun_illuminance`, the same
 `compute_directional_upload` value surfaces are lit by — not the sun-disc
@@ -759,7 +759,7 @@ The question was whether the pale line round cumulus is missing multiple
 scattering rather than too much sun. The octave sum of §2.3 is Hillaire 2016
 §5.8, Eq. 19-20 (p. 41), after Wrenninge et al. 2013, which was not read. The
 notes give no values for a, b, c; Figure 40 shows N = 2 as multiple scattering
-and N = 3 as "exaggerated". The build keeps N = 2 and a = b = c = 0.5
+and N = 3 as "exaggerated". The build then had N = 2 and a = b = c = 0.5
 (Skybolt, §2.3). Eq. 20 as printed scales the phase angle, p(θ × cⁿ); the build
 scales the eccentricity g. Two variants were captured on FNV `WastelandNV`,
 weathers `001237D7` and `0000015E`, seed 7, hour 16.5, camera
@@ -772,9 +772,24 @@ weathers `001237D7` and `0000015E`, seed 7, hour 16.5, camera
 
 The captures do not show a rim on every side. Under the rim setting the line is
 brightest looking toward the sun (heading 90°, the silver lining) and absent
-looking away (270°). Neither variant was built. The overcast deck gained no rim:
+looking away (270°). The owner chose the second, N = 3 with powder; it is
+built, and its shaders compile byte-identical to the captured variant. The
+overcast deck gained no rim:
 either variant changed at most 2.4% of its sky pixels, against 2.8-4.0% between
-two runs of the same build. GPU cost was not measured.
+two runs of the same build.
+
+The third octave lifts the gain of cloud with almost nothing toward the sun
+to 0.554 at a right angle to the sun, over the 0.50 knee, so where the sunward
+roll-off ends the sun term steps by up to 3.5%. The owner accepted the step;
+`sky_cube.rs` bounds it at 5%.
+
+GPU cost against the rim setting, timed in the cloud-metrics harness with both
+builds alternating in one submission (RTX 4070 Ti; pleasant, unclassified,
+cloudy and rain skies; views 10°, 35° and 75° up; 32 positions each; two
+runs): the view march took 0.29-0.93 ms per case on both, ratios 0.92-1.04,
+with every case's gap inside its run-to-run swing; the shadow bake, the same
+shader on both sides as a null control, held at 1.00. No cost difference
+shows. Another session's engine was running at the time.
 
 **Contour lines and slices.** The first build drew cumulus as contour lines and
 horizontal slices. Two causes: the step back before full samples did not search
