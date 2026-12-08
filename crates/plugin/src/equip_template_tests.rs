@@ -278,3 +278,52 @@ fn a_use_keywords_shell_takes_the_leveled_picks_keywords() {
     shell.template_flags = TEMPLATE_FLAG_USE_STATS;
     assert_eq!(ResolvedNpc::resolve(&shell, &index).keywords.form_id, 1);
 }
+
+/// #7811 — the pick a placed leveled-creature reference makes: the window below
+/// the top eligible entry for an all-levels list, the top level only otherwise,
+/// and Chance None.
+#[test]
+fn a_placed_leveled_actor_pick_follows_the_list_rules() {
+    use crate::esm::records::{GameSetting, SettingValue};
+    use std::collections::BTreeSet;
+
+    let mut index = EsmIndex::default();
+    for id in [10, 11, 12, 13] {
+        index.creatures.insert(id, NpcRecord { form_id: id, ..Default::default() });
+    }
+    let mut all_levels = list(100, &[(1, 10), (8, 11), (11, 12), (18, 13)]);
+    all_levels.flags = 0x01;
+    index.leveled_creatures.insert(100, all_levels);
+    index.leveled_creatures.insert(101, list(101, &[(1, 10), (8, 11), (8, 12), (18, 13)]));
+    index.game_settings.insert(
+        1,
+        GameSetting { form_id: 1, editor_id: "iLevCreaLevelDifferenceMax".into(), value: SettingValue::Int(8) },
+    );
+    let outcomes = |index: &EsmIndex, list: u32, level: u16| -> BTreeSet<Option<u32>> {
+        (0..16)
+            .map(|first| {
+                let mut next = first;
+                pick_leveled_actor(list, level, index, &mut || {
+                    next += 1;
+                    next
+                })
+            })
+            .collect()
+    };
+
+    assert_eq!(outcomes(&index, 100, 8), BTreeSet::from([Some(10), Some(11)]));
+    // Level 11 puts the level-1 entry more than 8 below the top.
+    assert_eq!(outcomes(&index, 100, 11), BTreeSet::from([Some(11), Some(12)]));
+    assert_eq!(outcomes(&index, 101, 11), BTreeSet::from([Some(11), Some(12)]));
+    assert_eq!(outcomes(&index, 101, 20), BTreeSet::from([Some(13)]));
+    // No entry at or below the player's level.
+    assert_eq!(outcomes(&index, 100, 0), BTreeSet::from([None]));
+
+    // A nested list rolls its own Chance None.
+    let mut rare = list(102, &[(1, 10)]);
+    rare.chance_none = 75;
+    index.leveled_creatures.insert(102, rare);
+    index.leveled_creatures.insert(103, list(103, &[(1, 102)]));
+    assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 74), None);
+    assert_eq!(pick_leveled_actor(103, 1, &index, &mut || 75), Some(10));
+}

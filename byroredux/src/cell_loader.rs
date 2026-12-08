@@ -63,6 +63,7 @@ mod exterior;
 mod graph_nodes;
 mod index;
 mod interior_spawn;
+pub(crate) mod leveled_actor;
 mod load;
 pub(crate) mod load_order;
 mod legacy_lod_index;

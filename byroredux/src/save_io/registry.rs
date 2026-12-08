@@ -411,6 +411,7 @@ pub fn build_save_registry() -> SaveRegistry {
     // Binary-crate types register here (#6705).
     r.register_resource_codec("PersistentReferenceStates",
         crate::cell_loader::reference_state::save_parked, crate::cell_loader::reference_state::load_parked);
+    r.register_resource::<crate::cell_loader::leveled_actor::LeveledActorPicks>("LeveledActorPicks");
     // M45.1 — the cell identity + plugin set the save was taken in,
     // so `load` knows which cell to reload before applying deltas.
     r.register_resource::<CurrentCellContext>("CurrentCellContext");

@@ -285,11 +285,10 @@ pub(super) fn complete_reference_load(
     }
     if stat_miss > 0 {
         // Log the bounded sample at info level so the miss types are
-        // diagnosable without flipping to debug. Common causes:
-        // leveled-list targets (LVLI/LVLN/LVLC — parsed elsewhere, not
-        // in `index.statics`), master-ESM-only forms, and mod-added
-        // records without a loaded master. See #386 for the roadmap
-        // toward leveled-list resolution.
+        // diagnosable without flipping to debug. Common causes: a leveled
+        // item list (LVLI) placed as a reference, a leveled actor list that
+        // generated nothing (`leveled_actor`), master-ESM-only forms, and
+        // mod-added records without a loaded master.
         let sample_str = stat_miss_sample
             .iter()
             .map(|id| {

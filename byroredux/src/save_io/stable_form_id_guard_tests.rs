@@ -40,7 +40,7 @@ const STABLE: &[&str] = &[
     // Restored before the cell reload (`PRE_RELOAD_RESOURCES`): the live load reloads the session's own plugins, so
     // the load order they read through before the reload is the one it rebuilds (Phase 7 slice 3).
     "ReferenceEnableState", "ReferenceLockState", "ReferenceScriptState", "ScriptedFactionChanges",
-    "ReferenceMotionTypeState", "ActorRelocations",
+    "ReferenceMotionTypeState", "ActorRelocations", "LeveledActorPicks",
 ];
 
 /// Columns that hold no FormID (entity ids, counts, flags, strings, poses, clocks).

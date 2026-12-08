@@ -739,7 +739,10 @@ pub const FORMAT_MAGIC: &[u8; 8] = b"BYRSAVE\0";
 ///
 /// v157 -> v158 (hair-shading PRD, #7775, HAIR-CLS-001): `Material` gained the required `hair` class, so a
 /// v157 snapshot's `Material` column no longer decodes.
-pub const FORMAT_MAJOR: u16 = 158;
+///
+/// v158 -> v159 (#7811): a new resource column, `LeveledActorPicks` (the actor each placed leveled-actor reference
+/// generated, stable FormIDs). Without it a reload picks again at the player's current level.
+pub const FORMAT_MAJOR: u16 = 159;
 /// Additive-format version. Bumped when fields are added compatibly.
 pub const FORMAT_MINOR: u16 = 0;
 

@@ -1671,7 +1671,9 @@ fn the_schema_fingerprint_is_pinned() {
     // LMC-SCR-004 — `VmModEventBuilders` (the `ModEvent` handle builders) joined after `ModEventRegistrations`.
     // #7695 — `ForceGreetDirective` (a script's, the alarm's or the rush's greeting) joined the registry as a new
     // component codec column, registered after `CharacterIdentity`.
-    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0x0f36_c4ab_3b80_44e7;
+    // #7811 — `LeveledActorPicks` (the actor each placed leveled-actor reference generated) joined the registry as
+    // a new resource column, registered after `PersistentReferenceStates`.
+    const BASELINE_SCHEMA_FINGERPRINT: u64 = 0x6cd8_6a66_5ebb_d7e5;
     let actual = build_save_registry().schema_fingerprint();
     assert_eq!(
         actual, BASELINE_SCHEMA_FINGERPRINT,

@@ -645,6 +645,9 @@ pub(super) fn load_references_budgeted(
                 (*form_id, *pos, *rot, *scale)
             };
 
+            // #7811 — a reference to a leveled list loads as the actor it generated.
+            let child_form_id = super::leveled_actor::actor_base(world, record_index, placed_ref.form_id, child_form_id);
+
             if let Some(npc) = record_index.actor(child_form_id) {
                 match advance_actor_synth(
                     &mut job,

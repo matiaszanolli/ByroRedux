@@ -7395,3 +7395,55 @@ fn oblivion_population_census_stamps_every_standard_value() {
     eprintln!("[Oblivion/population] Player NPC_: Health {}, Magicka {}, Fatigue {}", stats.health, pools.magicka, pools.fatigue);
     assert!(!failed_any, "OAV-G-002: every NPC_ and CREA must carry all 33 standard values");
 }
+
+/// #7811 — `vilverin02` places one actor directly and ten through leveled
+/// lists. Every list reference resolves to a creature or NPC unless its list
+/// rolls nothing, and across the master a level-1 player gets actors from the
+/// great majority of its leveled placements (7,302 of 7,941 when measured).
+#[test]
+#[ignore = "needs Oblivion game data on disk"]
+fn oblivion_placed_leveled_references_pick_actors() {
+    use byroredux_plugin::equip::{is_leveled_actor_list, pick_leveled_actor};
+
+    let Some(data) = data_dir(test_paths::OBLIVION_ENV, test_paths::OBLIVION_DEFAULT) else {
+        test_paths::require_or_skip("Oblivion.esm");
+        return;
+    };
+    let bytes = std::fs::read(data.join("Oblivion.esm")).expect("read Oblivion.esm");
+    let index = parse_esm(&bytes).expect("parse Oblivion.esm");
+    assert_eq!(index.game_setting_float("iLevCreaLevelDifferenceMax"), Some(8.0));
+
+    let picks = |references: &[byroredux_plugin::esm::cell::PlacedRef]| {
+        let lists: Vec<_> = references.iter().filter(|r| is_leveled_actor_list(r.base_form_id, &index)).collect();
+        let spawned = lists
+            .iter()
+            .filter(|r| {
+                // Any fixed mixing sequence: the counts below are floors.
+                let mut state = u64::from(r.form_id);
+                pick_leveled_actor(r.base_form_id, 1, &index, &mut || {
+                    state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+                    state >> 33
+                })
+                .is_some_and(|actor| index.actor(actor).is_some())
+            })
+            .count();
+        (lists.len(), spawned)
+    };
+
+    let vilverin = index.cells.cells.get("vilverin02").expect("vilverin02");
+    let (placed, spawned) = picks(&vilverin.references);
+    eprintln!("[Oblivion] vilverin02: {spawned}/{placed} leveled references give an actor at level 1");
+    assert_eq!(placed, 10);
+    assert!(spawned >= 5, "{spawned}/{placed}");
+
+    let mut total = (0, 0);
+    let interiors = index.cells.cells.values();
+    let exteriors = index.cells.exterior_cells.values().flat_map(|world| world.values());
+    for cell in interiors.chain(exteriors) {
+        let (placed, spawned) = picks(&cell.references);
+        total = (total.0 + placed, total.1 + spawned);
+    }
+    eprintln!("[Oblivion] {}/{} leveled references give an actor at level 1", total.1, total.0);
+    assert!(total.0 >= 7_000, "{total:?}");
+    assert!(total.1 * 2 > total.0, "{total:?}");
+}

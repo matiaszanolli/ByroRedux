@@ -51,6 +51,9 @@ pub(super) const PRE_RELOAD_RESOURCES: &[&str] = &[
     // XCT-LOC-002 — `cell_loader::relocated::skipped_at_home` reads it as each
     // home-cell reference is placed.
     "ActorRelocations",
+    // #7811 — `cell_loader::leveled_actor::actor_base` reads it as each leveled
+    // reference is placed.
+    "LeveledActorPicks",
 ];
 
 /// The live values of the [`PRE_RELOAD_RESOURCES`] ledgers, taken before the
@@ -71,6 +74,7 @@ pub(super) struct LiveReloadLedgers {
     factions: Option<byroredux_scripting::ScriptedFactionChanges>,
     motion: Option<byroredux_scripting::ReferenceMotionTypeState>,
     relocations: Option<byroredux_scripting::ActorRelocations>,
+    leveled: Option<crate::cell_loader::leveled_actor::LeveledActorPicks>,
 }
 
 impl LiveReloadLedgers {
@@ -85,6 +89,7 @@ impl LiveReloadLedgers {
             factions: live(world),
             motion: live(world),
             relocations: live(world),
+            leveled: live(world),
         }
     }
 
@@ -107,6 +112,7 @@ impl LiveReloadLedgers {
         put(world, self.factions);
         put(world, self.motion);
         put(world, self.relocations);
+        put(world, self.leveled);
     }
 }
 

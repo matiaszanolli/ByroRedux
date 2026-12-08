@@ -1072,6 +1072,63 @@ pub fn expand_leveled_form_id(
     expand_leveled_inner(form_id, actor_level, index, out, 0);
 }
 
+/// Whether `form_id` is a list a placed reference generates an actor from
+/// (`LVLC` / `LVLN`).
+pub fn is_leveled_actor_list(form_id: u32, index: &EsmIndex) -> bool {
+    index.leveled_creatures.contains_key(&form_id) || index.leveled_npcs.contains_key(&form_id)
+}
+
+/// The base actor a placed leveled-actor reference generates at `player_level`,
+/// or `None` when the list gives nothing (#7811).
+///
+/// * Chance None is rolled on every list the walk enters.
+/// * The top entry level is the highest one not above the player's.
+/// * With "calculate from all levels" the candidates are the entries within
+///   `iLevCreaLevelDifferenceMax` of that top level (every lower entry when the
+///   master has no such setting); without it, the entries at the top level.
+///   Each candidate is equally likely (UESP *Oblivion:Leveled Lists*, whose
+///   `LL1MythicEnemy100` table is an all-levels list).
+///
+/// Not applied: an entry's count above one, the list's creature template and
+/// marker script, and the reference's level offset.
+///
+/// Unlike [`expand_leveled_form_id`], which dresses actors deterministically,
+/// this rolls: `roll` supplies one uniform value per decision.
+pub fn pick_leveled_actor(
+    form_id: u32,
+    player_level: u16,
+    index: &EsmIndex,
+    roll: &mut impl FnMut() -> u64,
+) -> Option<u32> {
+    let mut current = form_id;
+    for _ in 0..LVLI_MAX_DEPTH {
+        if index.actor(current).is_some() {
+            return Some(current);
+        }
+        let list = index.leveled_creatures.get(&current).or_else(|| index.leveled_npcs.get(&current))?;
+        if list.chance_none > 0 && roll() % 100 < u64::from(list.chance_none) {
+            return None;
+        }
+        let top = list.entries.iter().map(|entry| entry.level).filter(|&level| level <= player_level).max()?;
+        let floor = if list.flags & 0x01 == 0 {
+            top
+        } else {
+            index
+                .game_setting_float("iLevCreaLevelDifferenceMax")
+                .map_or(0, |window| top.saturating_sub(window.max(0.0) as u16))
+        };
+        let candidates: Vec<u32> = list
+            .entries
+            .iter()
+            .filter(|entry| (floor..=top).contains(&entry.level))
+            .map(|entry| entry.form_id)
+            .collect();
+        current = candidates[(roll() % candidates.len() as u64) as usize];
+    }
+    log::debug!("pick_leveled_actor: list nesting cap ({LVLI_MAX_DEPTH}) hit from {form_id:08X}");
+    None
+}
+
 fn expand_leveled_inner(
     form_id: u32,
     actor_level: i16,

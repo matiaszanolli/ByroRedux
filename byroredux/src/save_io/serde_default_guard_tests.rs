@@ -928,7 +928,8 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // #7695 — refreshed WITH a major bump (v155 -> v156): the new saved `ForceGreetDirective` column.
     // #7658 — refreshed WITH a major bump (v156 -> v157): `ItemInstance` gained the required `mods` list.
     // #7775 — refreshed WITH a major bump (v157 -> v158): `Material` gained the required `hair` class.
-    const BASELINE_MAJOR: u16 = 158;
+    // #7811 — refreshed WITH a major bump (v158 -> v159): the new saved `LeveledActorPicks`.
+    const BASELINE_MAJOR: u16 = 159;
     // #4465 — refreshed WITH a major bump (v24 -> v25). `ReferenceState`
     // gained the required `picked_up` tombstone field (the durable half of
     // the P3 `PickedUp` marker, carried through the registered
@@ -1430,7 +1431,9 @@ fn saved_type_shape_changes_require_format_major_bump() {
     // registry as a NEW component column, refreshed WITH the major bump above.
     // #7658 — v157: `ItemInstance.mods` (the installed object modifications), refreshed WITH the major bump above.
     // #7775 — v158: `Material.hair` (`HairClass`), refreshed WITH the major bump above.
-    const BASELINE_SHAPE_FINGERPRINT: u64 = 0xc22d_4a65_f727_b7d1;
+    // #7811 — v159: `LeveledActorPicks` joined the saved registry as a NEW resource column, refreshed WITH the
+    // major bump above.
+    const BASELINE_SHAPE_FINGERPRINT: u64 = 0x8eca_6ab7_177a_3e4a;
     // #6715 — refreshed WITHOUT a major bump: `CurrentCellContext` and
     // `CurrentExteriorContext` moved from `cell_loader/transition.rs` to
     // `components/indices.rs`, and each shape string is keyed by its file path.
@@ -1736,6 +1739,7 @@ fn source_discovery_follows_registry_and_nested_save_modules() {
         "core/src/ecs/components/restoration.rs",
         "scripting/src/actor_value_save.rs",
         "cell_loader/reference_state.rs",
+        "cell_loader/leveled_actor.rs",
     ] {
         assert!(
             sources.iter().any(|path| path.ends_with(suffix)),

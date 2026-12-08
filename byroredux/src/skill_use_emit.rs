@@ -58,8 +58,8 @@ pub(crate) fn weapon_skill(weapon_type: Option<u8>) -> Option<u32> {
     }
 }
 
-/// splitmix64: a deterministic roll source for the armor-piece pick, seeded by the hit.
-fn mix(mut seed: u64) -> u64 {
+/// splitmix64: a deterministic roll source for a pick seeded by what it decides (a hit, a spawn point).
+pub(crate) fn splitmix64(mut seed: u64) -> u64 {
     seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut z = seed;
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -78,7 +78,7 @@ pub(crate) fn struck_armor_skill(world: &World, wearer: EntityId, seed: u64) -> 
     let inventory = world.get::<Inventory>(wearer).map(|inventory| (*inventory).clone())?;
     let index = world.try_resource::<crate::components::LoadedCellIndex>()?;
     for attempt in 0..ARMOR_HIT_ATTEMPTS {
-        let roll = (mix(seed.wrapping_add(attempt as u64)) % 100) as u32;
+        let roll = (splitmix64(seed.wrapping_add(attempt as u64)) % 100) as u32;
         let slot = ArmorHitSlot::from_roll(chances, roll);
         let mask = slot.biped_mask();
         let piece = (0..16)
@@ -438,11 +438,11 @@ mod tests {
     /// The roll source is deterministic and spreads over 0..100.
     #[test]
     fn the_roll_is_deterministic_and_spread() {
-        assert_eq!(mix(7), mix(7));
-        assert_ne!(mix(7), mix(8));
+        assert_eq!(splitmix64(7), splitmix64(7));
+        assert_ne!(splitmix64(7), splitmix64(8));
         let mut seen = [false; 10];
         for seed in 0..200u64 {
-            seen[(mix(seed) % 100 / 10) as usize] = true;
+            seen[(splitmix64(seed) % 100 / 10) as usize] = true;
         }
         assert!(seen.iter().all(|&decile| decile), "{seen:?}");
     }

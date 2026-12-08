@@ -17,9 +17,10 @@ The authoritative registration entry point is `byroredux/src/save_io/registry.rs
 | `ReferenceMotionTypeState.overrides` key | Reference FormID map key in the same file | Resolve keys before collider creation; values are motion types, not FormIDs. |
 | `ScriptedFactionChanges.by_reference` | Reference FormID map keys and faction FormIDs in each `(u32, Option<i8>)` row (`crates/scripting/src/faction_changes.rs`) | Resolve both identities before faction stamping; rank is an ordinary optional integer. |
 | `ActorRelocations.placements` / `journeys` keys | Actor reference FormIDs (`crates/scripting/src/created_references.rs`) | Resolve before home-cell spawning; account for created actors. |
+| `LeveledActorPicks.picks` | `(reference, list)` FormID keys and the generated actor's base FormID (`byroredux/src/cell_loader/leveled_actor.rs`); `0` is a list that gave nothing | Resolve before leveled references spawn; drop a row naming an absent plugin so the reference picks again. |
 | `Journey.destination` | Destination reference FormID in the same file | Resolve independently of the actor key. `origin`, `arrival` and `last_door` use `CreatedPlacement`; its `CreatedCell` uses editor-id strings and grid coordinates, not FormIDs. |
 
-The loader captures live versions of these six resources in `LiveReloadLedgers` and reinstates them on an aborted reload. Any new preflight or conversion must retain that rollback guarantee, and must not install the saved `ItemInstancePool` before teardown: the outgoing world's teardown uses that live pool.
+The loader captures live versions of these seven resources in `LiveReloadLedgers` and reinstates them on an aborted reload. Any new preflight or conversion must retain that rollback guarantee, and must not install the saved `ItemInstancePool` before teardown: the outgoing world's teardown uses that live pool.
 
 ## Other confirmed identity boundaries
 
