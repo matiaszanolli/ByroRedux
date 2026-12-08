@@ -19,7 +19,7 @@ not by this rule:** a gravity turn of 45° and a disturbance turn of 1°.
 
 ## What one constant explains (#7459)
 
-63 of 84 models have geometry on every scoring seed. Heights and widths are means over those
+83 of 84 models have geometry on every scoring seed. Heights and widths are means over those
 seeds at world scale 1. *Constant*: the median ratio of the height wanted to the quantity.
 *Off by*: the median share a model's own ratio is off it. The last two columns count models
 within 15 % at that constant and at the world scale in use, 10. `BNAM` is record data that no
@@ -27,21 +27,21 @@ image enters; the target is the reference's height (TREE-GEN-008).
 
 | Height wanted | From | Models | Constant | Off by | Within, at it | Within, at 10 |
 |---|---|---:|---:|---:|---:|---:|
-| target height | size (2006) | 63 | 7.74 | 21 % | 28 | 13 |
-| target height | trunk length | 63 | 13.38 | 27 % | 17 | 21 |
-| target height | generated height ÷ size (2006) | 63 | 1656.14 | 38 % | 15 | 0 |
-| target height | generated height | 63 | 9.97 | 8 % | 47 | 47 |
-| target height | larger of generated height and width | 63 | 9.09 | 14 % | 39 | 31 |
-| `BNAM` height | size (2006) | 63 | 7.50 | 25 % | 20 | 18 |
-| `BNAM` height | trunk length | 63 | 12.69 | 34 % | 15 | 21 |
-| `BNAM` height | generated height ÷ size (2006) | 63 | 1492.12 | 34 % | 10 | 0 |
-| `BNAM` height | generated height | 63 | 10.32 | 11 % | 41 | 40 |
-| `BNAM` height | larger of generated height and width | 63 | 9.37 | 12 % | 42 | 39 |
-| framing height | size (2006) | 63 | 7.77 | 21 % | 26 | 18 |
-| framing height | trunk length | 63 | 13.56 | 30 % | 15 | 21 |
-| framing height | generated height ÷ size (2006) | 63 | 1672.32 | 37 % | 14 | 0 |
-| framing height | generated height | 63 | 10.41 | 11 % | 41 | 40 |
-| framing height | larger of generated height and width | 63 | 9.43 | 11 % | 43 | 39 |
+| target height | size (2006) | 83 | 6.64 | 30 % | 17 | 13 |
+| target height | trunk length | 83 | 15.47 | 43 % | 21 | 21 |
+| target height | generated height ÷ size (2006) | 83 | 1402.75 | 44 % | 6 | 0 |
+| target height | generated height | 83 | 10.21 | 9 % | 60 | 60 |
+| target height | larger of generated height and width | 83 | 8.46 | 18 % | 40 | 36 |
+| `BNAM` height | size (2006) | 83 | 6.67 | 33 % | 16 | 18 |
+| `BNAM` height | trunk length | 83 | 15.99 | 56 % | 18 | 21 |
+| `BNAM` height | generated height ÷ size (2006) | 83 | 1411.02 | 42 % | 5 | 0 |
+| `BNAM` height | generated height | 83 | 10.66 | 13 % | 46 | 50 |
+| `BNAM` height | larger of generated height and width | 83 | 9.29 | 15 % | 45 | 43 |
+| framing height | size (2006) | 83 | 6.67 | 31 % | 18 | 18 |
+| framing height | trunk length | 83 | 15.99 | 56 % | 20 | 21 |
+| framing height | generated height ÷ size (2006) | 83 | 1659.38 | 48 % | 15 | 0 |
+| framing height | generated height | 83 | 10.68 | 14 % | 48 | 50 |
+| framing height | larger of generated height and width | 83 | 9.33 | 14 % | 46 | 43 |
 
 ## The search (#7460)
 
@@ -61,22 +61,22 @@ Nothing is adopted: the search ends.
 
 | What | Reading | Grown | Scale | Height | Ground | Cover | Models (groups) | Distance | Difference | Verdict |
 |---|---|---:|---:|---:|---:|---:|---|---|---|---|
-| **In use** | | 63 | 9.97 | 47 | 501 | 504 | | | | |
-| Curve header `a b` | base and scale | 63 | 5.82 | 32 | 483 | 504 | 63 (18) | 0.285 → 0.466 | +0.1809 ± 0.0401 | worse |
-| Curve header `c` | a share of the value | 63 | 10.03 | 48 | 472 | 504 | 63 (18) | 0.285 → 0.289 | +0.0037 ± 0.0101 | not decided |
-| Curve points | straight lines | 63 | 10.25 | 45 | 503 | 504 | 63 (18) | 0.285 → 0.304 | +0.0195 ± 0.0197 | not decided |
-| Where a child's curves are read | along the whole parent | 63 | 9.98 | 48 | 498 | 504 | 63 (18) | 0.285 → 0.309 | +0.0238 ± 0.0131 | worse |
-| Tag 6012 counts | per parent | 4 | 9.48 | 4 | 32 | 32 | 4 (1) | 0.171 → 0.451 | +0.2801 | not decided |
-| Tag 6012 counts | per parent length | 39 | 10.05 | 26 | 300 | 312 | 25 (10) | 0.243 → 0.188 | -0.0553 ± 0.0809 | not decided |
-| Positive gravity | turns down | 63 | 10.39 | 39 | 454 | 504 | 63 (18) | 0.285 → 0.264 | -0.0211 ± 0.0138 | closer, but loses models or heights |
-| Leaf block 6004 | is not applied | 63 | 9.97 | 47 | 501 | 504 | 63 (18) | 0.285 → 0.294 | +0.0094 ± 0.0072 | worse |
-| Branches carrying leaves | the last branch level | 63 | 9.92 | 47 | 501 | 504 | 63 (18) | 0.285 → 0.281 | -0.0044 ± 0.0065 | not decided |
-| Branches carrying leaves | every branch above the trunk | 63 | 10.02 | 46 | 501 | 504 | 63 (18) | 0.285 → 0.285 | +0.0000 ± 0.0061 | not decided |
-| Turn per unit of gravity | 0° | 63 | 10.13 | 45 | 497 | 504 | 63 (18) | 0.285 → 0.274 | -0.0114 ± 0.0064 | closer, but loses models or heights |
-| Turn per unit of gravity | 22.5° | 63 | 10.09 | 46 | 501 | 504 | 63 (18) | 0.285 → 0.276 | -0.0089 ± 0.0036 | closer, but loses models or heights |
-| Turn per unit of gravity | 90° | 63 | 9.90 | 47 | 504 | 504 | 63 (18) | 0.285 → 0.293 | +0.0081 ± 0.0048 | worse |
-| Turn per unit of disturbance | 0° | 63 | 9.95 | 47 | 504 | 504 | 63 (18) | 0.285 → 0.285 | -0.0004 ± 0.0022 | not decided |
-| Turn per unit of disturbance | 0.5° | 63 | 9.99 | 47 | 502 | 504 | 63 (18) | 0.285 → 0.283 | -0.0020 ± 0.0020 | passes; held by the owner's choice |
-| Turn per unit of disturbance | 2° | 63 | 10.25 | 47 | 449 | 504 | 63 (18) | 0.285 → 0.275 | -0.0096 ± 0.0057 | passes; held by the owner's choice |
+| **In use** | | 83 | 10.21 | 60 | 651 | 664 | | | | |
+| Curve header `a b` | base and scale | 83 | 6.24 | 34 | 573 | 664 | 83 (22) | 0.271 → 0.417 | +0.1461 ± 0.0409 | worse |
+| Curve header `c` | a share of the value | 83 | 10.14 | 58 | 520 | 664 | 83 (22) | 0.271 → 0.288 | +0.0173 ± 0.0143 | worse |
+| Curve points | straight lines | 83 | 10.46 | 63 | 651 | 664 | 83 (22) | 0.271 → 0.291 | +0.0203 ± 0.0174 | worse |
+| Where a child's curves are read | along the whole parent | 83 | 10.21 | 55 | 631 | 664 | 83 (22) | 0.271 → 0.296 | +0.0252 ± 0.0217 | worse |
+| Tag 6012 counts | per parent | 6 | 9.49 | 6 | 48 | 48 | 6 (2) | 0.262 → 0.359 | +0.0972 ± 0.2715 | not decided |
+| Tag 6012 counts | per parent length | 42 | 9.91 | 29 | 324 | 336 | 42 (15) | 0.264 → 0.182 | -0.0815 ± 0.0772 | closer, but loses models or heights |
+| Positive gravity | turns down | 83 | 10.59 | 53 | 534 | 664 | 83 (22) | 0.271 → 0.253 | -0.0183 ± 0.0150 | closer, but loses models or heights |
+| Leaf block 6004 | is not applied | 83 | 10.21 | 60 | 651 | 664 | 83 (22) | 0.271 → 0.280 | +0.0088 ± 0.0068 | worse |
+| Branches carrying leaves | the last branch level | 83 | 10.13 | 60 | 651 | 664 | 83 (22) | 0.271 → 0.262 | -0.0086 ± 0.0146 | not decided |
+| Branches carrying leaves | every branch above the trunk | 83 | 10.21 | 60 | 651 | 664 | 83 (22) | 0.271 → 0.273 | +0.0024 ± 0.0038 | not decided |
+| Turn per unit of gravity | 0° | 83 | 10.29 | 59 | 642 | 664 | 83 (22) | 0.271 → 0.262 | -0.0089 ± 0.0065 | closer, but loses models or heights |
+| Turn per unit of gravity | 22.5° | 83 | 10.18 | 59 | 648 | 664 | 83 (22) | 0.271 → 0.268 | -0.0025 ± 0.0028 | not decided |
+| Turn per unit of gravity | 90° | 83 | 10.10 | 60 | 664 | 664 | 83 (22) | 0.271 → 0.281 | +0.0103 ± 0.0056 | worse |
+| Turn per unit of disturbance | 0° | 83 | 10.04 | 59 | 664 | 664 | 83 (22) | 0.271 → 0.279 | +0.0086 ± 0.0046 | worse |
+| Turn per unit of disturbance | 0.5° | 83 | 10.10 | 60 | 662 | 664 | 83 (22) | 0.271 → 0.276 | +0.0056 ± 0.0036 | worse |
+| Turn per unit of disturbance | 2° | 83 | 10.46 | 60 | 520 | 664 | 83 (22) | 0.271 → 0.261 | -0.0098 ± 0.0093 | passes; held by the owner's choice |
 
 The generator's defaults are where the search ends, at a world scale of 10.

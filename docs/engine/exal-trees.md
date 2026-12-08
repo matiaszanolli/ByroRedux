@@ -412,7 +412,8 @@ bytes, and no hash-map iteration order is used.
 Untrusted input (TREE-GEN-012): a non-finite value is rejected, a negative child
 count means none, every size is checked against the PRD §8.1 variant budget
 before anything of that size is allocated, and every vertex is checked finite.
-Passing a budget ends as **Fallback** naming it (TREE-GEN-020).
+Passing a budget ends as **Fallback** naming it (TREE-GEN-020); bark that would
+pass the vertex or triangle budget is first drawn leaner (§8.4).
 
 ### 8.1 Definition structure (corpus)
 
@@ -530,10 +531,10 @@ against three of them (§8.7):
 | First segment | keeps the start direction; gravity and disturbance act after it |
 | Azimuth | golden angle per child from a random start on each parent, ±20° |
 | World scale | 1 unit of size is 10 world units (fitted, §8.7) |
-| Tubes | at least 3 sides and 1 segment; both ends closed |
+| Tubes | at least 3 sides and 1 segment; the file's sides and segments, both ends closed, unless the budgets say otherwise (below) |
 | Bark coordinates | absolute tiling is repeats over the branch, otherwise repeats per unit of size; twist (15003) shifts U along the branch; 15002 shifts V at random |
 | Flare | 16003 lobes spaced evenly (less balance lets them drift), each fading with angle and height by its two exponents; 16013 picks their random draws; more than 32 is rejected |
-| Budgets | checked before allocation against PRD §8.1; over any one, the variant is a Fallback naming it, with nothing clamped to fit |
+| Budgets | checked before allocation against PRD §8.1. Leaf cards are placed first. Where the bark does not fit what they leave, its mesh alone is thinned, a step at a time until it fits: the end caps above the trunk, then ring sides (halved) and segments (one fewer) of the deepest level down to 3 and 1, then each level toward the trunk, the trunk last (**choice**). Branches and leaves stay where they grew, and a variant that fits is untouched. Over the branch or leaf-card budget, over four spine joints per vertex of the limit, or over vertices or triangles with the leanest mesh, the variant is a Fallback naming the budget |
 | Leaf count and sites | the leaf level's 6012 as a total, shared like children among the branches above the trunk that have none of their own (by eye, §8.7; with no level above the trunk, on the trunk); one card per site, turned by the golden angle round its branch |
 | Leaf distance | the leaf block's 6004 curve, a fraction of size, outward from the branch |
 | Card size | 4005 as fractions of size. On the white pine and the dead tree, 4006 equals 4005 × size for every leaf map (**corpus**, those two files); on the white oak and the shrub some maps differ. 4006 is not read |
@@ -578,11 +579,12 @@ run. The step from one adoption to the next did not: after the first round was
 seen, it was set to adopt only the clearest rival that passes and to try all of
 them again.
 
-**Outcome (2026-11-29, last re-run 2026-12-07).** Until twigs were shared as
+**Outcome (2026-11-29, last re-run 2026-12-07, after over-budget bark was first
+drawn leaner, §8.4, so that 83 of the 84 models grow in place of 63).** Until twigs were shared as
 below, the search moved one constant: the gravity angle, from 90° to 45°. That
 step was small, 0.014 on a distance of 0.29, and with 16 rivals a round at this
-margin, one pass by chance would not be surprising. The world scale, 10, is the
-fitted 9.97 to the nearest whole number.
+margin, one pass by chance would not be surprising. The world scale, 10, was the
+fitted 9.97 to the nearest whole number; over the 83 the fit is 10.21.
 
 **Chosen by eye, not by the search (2026-12-07).** Every branch above the trunk
 with none of its own carries leaves, in place of the last branch level only;
@@ -596,28 +598,28 @@ and 2°: a distance of 0.283, 48 of 63 models within the height limit and 416 of
 (that run is not checked in; its ground counts are under the earlier limit,
 which also held foliage to the depth limit, §12). The owner kept 45° and 1° on
 those figures, without sheets of the other pair. The search now starts from 45°, measures the
-rivals of both angles and never adopts them; a disturbance of 0.5° or 2° passes.
+rivals of both angles and never adopts them; a disturbance of 2° passes.
 
 | Reading (§8.2) | Rivals | Result on the tuning set |
 |---|---|---|
 | Curve header `a b` | base and scale | **far worse**; the reading in use is strongly preferred |
-| Curve header `c` | a share of the value | not decided |
-| Curve points | straight lines | not decided |
+| Curve header `c` | a share of the value | worse |
+| Curve points | straight lines | worse |
 | Where a child's curves are read | along the whole parent | worse |
-| 6012 counts | per parent; per parent length | not decided: they grow only 4 and 39 of the 84 models |
+| 6012 counts | per parent; per parent length | they grow only 6 and 42 of the 84 models: per parent is not decided; per parent length is closer but grows fewer |
 | Positive gravity | turns down | closer, but fewer models are within the height limit |
 | Leaf block 6004 | not applied | worse, narrowly |
 | Branches carrying leaves (§8.4 step 3, added 2026-12-07) | the last branch level; every branch above the trunk | neither is decided |
-| Length unit | lengths of their own | the same shapes at other sizes, so judged by height alone: one constant brings 15 of 63 within the limit, against 47 |
+| Length unit | lengths of their own | the same shapes at other sizes, so judged by height alone: one constant brings 6 of 83 within the limit, against 60 |
 
 **World height.** No outside source read says how the original sizes a tree
 (the Construction Set wiki says only that `BNAM` is in units and shapes tree
 billboards). What supports size × length curves × 10 is the fit: one constant
-puts the generated height within 15 % of the target for 47 of the 63 models
-that grow, against 28 for the size setting alone, and within 15 % of `BNAM`'s
-height, which no image enters, for 41 against 20. Its limits: it rests on our
-unverified curve readings; 21 of the 84 models are over a budget and are not
-in it; only 3 of the 63 are Fallout models; and nothing was observed in the
+puts the generated height within 15 % of the target for 60 of the 83 models
+that grow, against 17 for the size setting alone, and within 15 % of `BNAM`'s
+height, which no image enters, for 46 against 16. Its limits: it rests on our
+unverified curve readings; 1 of the 84 models is over a budget and is not in
+it; only 8 of the 83 are Fallout models; and nothing was observed in the
 original. #7459 and TREE-GEN-008's provisional target are unchanged by this.
 
 **What stays open.** No name becomes Consumed: this chooses, and the

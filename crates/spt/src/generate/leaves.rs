@@ -5,8 +5,8 @@
 use super::params::{LeafMap, Quad};
 use super::random::Use;
 use super::readings::{Carriers, Choices, LeafOffset, Position};
-use super::skeleton::{GOLDEN_ANGLE, Skeleton, Spend, total_of};
-use super::{Budget, Fallback, LeafShape, TreeInputs};
+use super::skeleton::{GOLDEN_ANGLE, Skeleton, total_of};
+use super::{Budget, Fallback, LeafShape, Spend, TreeInputs};
 use byroredux_core::math::{Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 

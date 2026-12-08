@@ -1,11 +1,12 @@
-//! The bark mesh: each branch swept into a closed tube, with texture
-//! coordinates and the trunk's flare (`docs/engine/exal-trees.md` §8.3 and
-//! §8.4). Every rule here is a **reading** or a **choice**.
+//! The bark mesh: each branch swept into a tube, with texture coordinates and
+//! the trunk's flare (`docs/engine/exal-trees.md` §8.3 and §8.4). Tubes are
+//! drawn as the file says and closed at both ends, unless the variant would
+//! pass its budget. Every rule here is a **reading** or a **choice**.
 
 use super::params::{self, BranchLevel, Flare};
 use super::random::{Stream, Use};
-use super::skeleton::{Branch, Skeleton};
-use super::{Fallback, TreeInputs};
+use super::skeleton::{Branch, MIN_SEGMENTS, MIN_SIDES, Skeleton};
+use super::{Fallback, Spend, TreeInputs};
 use byroredux_core::math::Vec3;
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
@@ -113,15 +114,98 @@ impl Lobes {
     }
 }
 
-/// Sweep one branch into rings and close both ends.
+/// How one level's tubes are drawn.
+#[derive(Debug, Clone, Copy)]
+struct Detail {
+    branches: u64,
+    sides: usize,
+    segments: usize,
+    caps: bool,
+}
+
+impl Detail {
+    /// Vertices and triangles of the level.
+    fn cost(&self) -> (u64, u64) {
+        let (sides, segments) = (self.sides as u64, self.segments as u64);
+        let caps = u64::from(self.caps);
+        let vertices = segments
+            .saturating_add(1)
+            .saturating_mul(sides + 1)
+            .saturating_add(2 * caps);
+        let triangles = segments
+            .saturating_mul(sides)
+            .saturating_add(sides * caps)
+            .saturating_mul(2);
+        (
+            vertices.saturating_mul(self.branches),
+            triangles.saturating_mul(self.branches),
+        )
+    }
+}
+
+fn fits(levels: &[Detail], spend: &Spend) -> Result<(), Fallback> {
+    let (vertices, triangles) = levels.iter().map(Detail::cost).fold((0u64, 0u64), |a, b| {
+        (a.0.saturating_add(b.0), a.1.saturating_add(b.1))
+    });
+    spend.room_for(vertices, triangles)
+}
+
+/// The detail each level is drawn with: the file's, with both ends closed,
+/// where that fits what `spend` leaves. Otherwise detail goes one step at a
+/// time until it does (**choice**): first the end caps of every level above
+/// the trunk, then ring sides (halved) and segments (one fewer) of the deepest
+/// level down to the least a tube needs, then the next level toward the trunk,
+/// and the trunk last. The trunk keeps its caps. Only the mesh changes: the
+/// branches, and so the leaves, stay where they grew. The error is the budget
+/// the leanest mesh still passes.
+fn plan(skeleton: &Skeleton, levels: usize, spend: &Spend) -> Result<Vec<Detail>, Fallback> {
+    let mut details = vec![
+        Detail {
+            branches: 0,
+            sides: MIN_SIDES as usize,
+            segments: MIN_SEGMENTS as usize,
+            caps: true,
+        };
+        levels
+    ];
+    for branch in &skeleton.branches {
+        let detail = &mut details[branch.level];
+        detail.branches += 1;
+        detail.sides = branch.sides;
+        detail.segments = branch.segments();
+    }
+    for level in (1..levels).rev() {
+        if fits(&details, spend).is_ok() {
+            return Ok(details);
+        }
+        details[level].caps = false;
+    }
+    for level in (0..levels).rev() {
+        while fits(&details, spend).is_err() {
+            let detail = &mut details[level];
+            if detail.sides > MIN_SIDES as usize {
+                detail.sides = (detail.sides / 2).max(MIN_SIDES as usize);
+            } else if detail.segments > MIN_SEGMENTS as usize {
+                detail.segments -= 1;
+            } else {
+                break;
+            }
+        }
+    }
+    fits(&details, spend).map(|()| details)
+}
+
+/// Sweep one branch into rings and, where `detail` says, close both ends.
 fn tube(
     mesh: &mut BarkMesh,
     branch: &Branch,
     settings: &BranchLevel,
     unit: f32,
     flare: Option<&Lobes>,
+    detail: &Detail,
 ) {
-    let (sides, segments) = (branch.sides, branch.segments());
+    let (sides, segments) = (detail.sides, detail.segments);
+    let joints = branch.segments();
     // Absolute tiling counts repeats over the whole branch; otherwise the
     // value is repeats per unit of size, around and along (**reading**).
     let tiles = |tiling: f32, absolute: bool, span: f32| {
@@ -150,11 +234,14 @@ fn tube(
     let base = mesh.positions.len() as u32;
     let mut ends = [(Vec3::Y, [0.0; 2]); 2];
     for ring in 0..=segments {
-        let s = ring as f32 / segments as f32;
-        let before = branch.direction(ring.saturating_sub(1));
-        let after = branch.direction(ring.min(segments - 1));
+        // The joint this ring sits on: every one, or with fewer segments than
+        // the spine has, the nearest to an even spacing.
+        let joint = (ring * joints + segments / 2) / segments;
+        let s = joint as f32 / joints as f32;
+        let before = branch.direction(joint.saturating_sub(1));
+        let after = branch.direction(joint.min(joints - 1));
         let tangent = (before + after).normalize_or(after);
-        let across = branch.across[ring.min(segments - 1)];
+        let across = branch.across[joint.min(joints - 1)];
         let across =
             (across - tangent * across.dot(tangent)).normalize_or(tangent.any_orthonormal_vector());
         let side = tangent.cross(across);
@@ -162,9 +249,9 @@ fn tube(
         for j in 0..=sides {
             let theta = TAU * j as f32 / sides as f32;
             let outward = across * theta.cos() + side * theta.sin();
-            let radius = branch.radii[ring] * flare.map_or(1.0, |f| f.factor(theta, s));
+            let radius = branch.radii[joint] * flare.map_or(1.0, |f| f.factor(theta, s));
             let u = j as f32 / sides as f32 * around + settings.bark_twist * s;
-            mesh.push(branch.spine[ring] + outward * radius, outward, [u, v]);
+            mesh.push(branch.spine[joint] + outward * radius, outward, [u, v]);
         }
         if ring == 0 {
             ends[0] = (-tangent, [0.0, v]);
@@ -182,9 +269,12 @@ fn tube(
                 .extend([at(ring, j + 1), at(ring + 1, j + 1), at(ring + 1, j)]);
         }
     }
+    if !detail.caps {
+        return;
+    }
     let cap = mesh.positions.len() as u32;
     mesh.push(branch.spine[0], ends[0].0, ends[0].1);
-    mesh.push(branch.spine[segments], ends[1].0, ends[1].1);
+    mesh.push(branch.spine[joints], ends[1].0, ends[1].1);
     for j in 0..sides {
         mesh.indices.extend([at(0, j + 1), at(0, j), cap]);
         mesh.indices
@@ -192,8 +282,13 @@ fn tube(
     }
 }
 
-pub(super) fn build(inputs: &TreeInputs<'_>, skeleton: &Skeleton) -> Result<BarkMesh, Fallback> {
+pub(super) fn build(
+    inputs: &TreeInputs<'_>,
+    skeleton: &Skeleton,
+    spend: &Spend,
+) -> Result<BarkMesh, Fallback> {
     let definition = inputs.definition;
+    let details = plan(skeleton, definition.levels.len(), spend)?;
     // Child 0 of the variant is the trunk; the flare draws from its own.
     let flare_stream = Stream::variant(inputs.seed)
         .child(1)
@@ -206,7 +301,14 @@ pub(super) fn build(inputs: &TreeInputs<'_>, skeleton: &Skeleton) -> Result<Bark
         let (vertex, index) = (mesh.positions.len(), mesh.indices.len());
         while let Some(branch) = branches.next_if(|b| b.level == level) {
             let flare = (level == 0).then_some(&lobes);
-            tube(&mut mesh, branch, settings, skeleton.unit, flare);
+            tube(
+                &mut mesh,
+                branch,
+                settings,
+                skeleton.unit,
+                flare,
+                &details[level],
+            );
         }
         mesh.levels.push(LevelRange {
             vertices: vertex..mesh.positions.len(),

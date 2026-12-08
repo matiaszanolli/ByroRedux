@@ -29,10 +29,10 @@ pub(crate) mod tests;
 pub use bark::{BarkMesh, LevelRange};
 pub use leaves::{Card, LeafMesh};
 pub use outcome::{Missing, Outcome, Part, TextureNames, TextureSources, TreeTextures};
-pub use prepared::{Prepared, placement_seed, variant_seeds};
 pub use params::{
     Definition, DefinitionRead, Evidence, NameSource, NameState, PARAMS, ParamInfo, ParamRead,
 };
+pub use prepared::{Prepared, placement_seed, variant_seeds};
 pub use readings::{Carriers, Choices, Count, Header, LeafOffset, Points, Position, Pull, Spread};
 pub use skeleton::Branch;
 
@@ -69,6 +69,49 @@ impl Limits {
         vertices: 16_000,
         triangles: 20_000,
     };
+}
+
+/// The vertices and triangles taken of a variant's limits.
+#[derive(Debug, Clone, Copy)]
+struct Spend {
+    limits: Limits,
+    vertices: u64,
+    triangles: u64,
+}
+
+impl Spend {
+    fn new(limits: &Limits) -> Self {
+        Self {
+            limits: *limits,
+            vertices: 0,
+            triangles: 0,
+        }
+    }
+
+    /// Reserve one leaf card.
+    fn card(&mut self) -> Result<(), Fallback> {
+        self.vertices += 4;
+        self.triangles += 2;
+        self.room_for(0, 0)
+    }
+
+    /// Whether this much more still fits, naming the budget it does not.
+    fn room_for(&self, vertices: u64, triangles: u64) -> Result<(), Fallback> {
+        let over = |budget, spent: u64, limit: usize| {
+            (spent > limit as u64).then_some(Fallback::Budget {
+                budget,
+                limit: limit as u64,
+            })
+        };
+        let vertices = self.vertices.saturating_add(vertices);
+        let triangles = self.triangles.saturating_add(triangles);
+        match over(Budget::Vertices, vertices, self.limits.vertices)
+            .or_else(|| over(Budget::Triangles, triangles, self.limits.triangles))
+        {
+            Some(fallback) => Err(fallback),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Why a variant has no geometry.
@@ -166,7 +209,7 @@ pub fn generate(
     limits: &Limits,
 ) -> Result<Tree, Fallback> {
     let skeleton = skeleton::grow(inputs, choices, limits)?;
-    let bark = bark::build(inputs, &skeleton)?;
+    let mut spend = Spend::new(limits);
     let mut missing = Vec::new();
     let mut omitted = Vec::new();
     if !inputs.textures.bark {
@@ -178,7 +221,6 @@ pub fn generate(
     let mut leaves = LeafMesh::default();
     if inputs.definition.foliage.placement.count.round() > 0.0 {
         if inputs.textures.foliage {
-            let mut spend = skeleton.spend;
             leaves = leaves::build(inputs, choices, &skeleton, &mut spend)?;
             if leaves.cards.is_empty() {
                 missing.push(Missing::LeafCards);
@@ -194,6 +236,9 @@ pub fn generate(
             omitted.push(Part::Fronds);
         }
     }
+    // The cards are placed first: the bark takes what they leave, drawn with
+    // less detail if it must be.
+    let bark = bark::build(inputs, &skeleton, &spend)?;
     Ok(Tree {
         branches: skeleton.branches,
         bark,

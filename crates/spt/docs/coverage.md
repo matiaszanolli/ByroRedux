@@ -309,11 +309,11 @@ here judges a shape: the per-tree checks are in the [comparison report](comparis
 
 | Game | Set | Models | Variants | Generated | Partial | Fallback | Models all Generated |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Oblivion | tuning | 77 | 201 | 180 | 0 | 21 | 60 |
-| Oblivion | held out | 62 | 170 | 146 | 0 | 24 | 48 |
-| Fallout 3 | tuning | 6 | 10 | 7 | 0 | 3 | 3 |
+| Oblivion | tuning | 77 | 201 | 200 | 0 | 1 | 76 |
+| Oblivion | held out | 62 | 170 | 156 | 0 | 14 | 58 |
+| Fallout 3 | tuning | 6 | 10 | 10 | 0 | 0 | 6 |
 | Fallout 3 | held out | 3 | 3 | 3 | 0 | 0 | 3 |
-| Fallout: New Vegas | tuning | 3 | 7 | 6 | 0 | 1 | 2 |
+| Fallout: New Vegas | tuning | 3 | 7 | 7 | 0 | 0 | 3 |
 | Fallout: New Vegas | held out | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ### Tuning-set variants
@@ -322,9 +322,9 @@ here judges a shape: the per-tree checks are in the [comparison report](comparis
 |---|---|---|---|---|---|---|
 | Oblivion | DBush03 | `dbush03` | 301409 | Generated |  |  |
 | Oblivion | Dbush04 | `dbush04` | 498620 | Generated |  |  |
-| Oblivion | Dbush08 | `dbush08` | 298233 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | Dbush09 | `dbush09` | 981559 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | Dbush15 | `dbush15` | 942163 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | Dbush08 | `dbush08` | 298233 | Generated |  |  |
+| Oblivion | Dbush09 | `dbush09` | 981559 | Generated |  |  |
+| Oblivion | Dbush15 | `dbush15` | 942163 | Generated |  |  |
 | Oblivion | DementiaTree01 | `dtree01` | 581987 | Generated |  |  |
 | Oblivion | DementiaTree01L | `dtree01leaves` | 581987 | Generated |  |  |
 | Oblivion | DementiaTree02 | `dtree02` | 661279 | Generated |  |  |
@@ -333,30 +333,30 @@ here judges a shape: the per-tree checks are in the [comparison report](comparis
 | Oblivion | DementiaTree04L | `dtree04leaves` | 847784 | Generated |  |  |
 | Oblivion | DementiaTree10 | `dtree10` | 590014 | Generated |  |  |
 | Oblivion | DementiaTree10L | `dtree10leaves` | 590014 | Generated |  |  |
-| Oblivion | ManiaBush01 | `maniabush01` | 301409 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | ManiaBush02 | `maniabush02` | 301409 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | ManiaBush03 | `maniabush03` | 813409 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | ManiaBush01 | `maniabush01` | 301409 | Generated |  |  |
+| Oblivion | ManiaBush02 | `maniabush02` | 301409 | Generated |  |  |
+| Oblivion | ManiaBush03 | `maniabush03` | 813409 | Generated |  |  |
 | Oblivion | ManiaTree01 | `maniatree01` | 474830 | Generated |  |  |
 | Oblivion | ManiaTree02 | `maniatree02` | 301409 | Generated |  |  |
 | Oblivion | ManiaTree03 | `maniatree03` | 301409 | Generated |  |  |
-| Oblivion | ManiaTree04 | `maniatree04` | 301409 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | ManiaTree04 | `maniatree04` | 301409 | Generated |  |  |
 | Oblivion | ManiaTree05 | `maniatree05` | 900975 | Generated |  |  |
 | Oblivion | ManiaTree06 | `maniatree06` | 232439 | Generated |  |  |
-| Oblivion | ManiaTree08 | `maniatree08` | 301409 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | ManiaTree09 | `maniatree09` | 476427 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | Mbush13 | `dbush13` | 158037 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | Mbush16 | `dbush16` | 985926 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | ManiaTree08 | `maniatree08` | 301409 | Generated |  |  |
+| Oblivion | ManiaTree09 | `maniatree09` | 476427 | Generated |  |  |
+| Oblivion | Mbush13 | `dbush13` | 158037 | Generated |  |  |
+| Oblivion | Mbush16 | `dbush16` | 985926 | Generated |  |  |
 | Oblivion | ShrubBoxwood | `shrubboxwood` | 171677, 301409, 375069, 709258, 73585 | Generated |  |  |
 | Oblivion | ShrubBoxwoodFA | `shrubboxwoodfa` | 171677, 301409, 375069, 709258, 73585 | Generated |  |  |
 | Oblivion | ShrubElderberry | `shrubelderberry` | 322725 | Generated |  |  |
-| Oblivion | ShrubEnglishHolly | `shrubenglishholly` | 123959, 278471, 461806, 462864, 765734 | Fallback | over the Triangles budget of 20000 |  |
-| Oblivion | ShrubEnglishHollySnow | `shrubenglishhollysnow` | 322725 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | ShrubEnglishHolly | `shrubenglishholly` | 123959, 278471, 461806, 462864, 765734 | Generated |  |  |
+| Oblivion | ShrubEnglishHollySnow | `shrubenglishhollysnow` | 322725 | Generated |  |  |
 | Oblivion | ShrubEuonymusSU | `shrubeuonymussu` | 66540, 738470, 776265, 849053, 911301 | Generated |  |  |
 | Oblivion | ShrubEuonymusSnow | `shrubeuonymussnow` | 776265 | Generated |  |  |
-| Oblivion | ShrubForsythiaSU | `shrubforsythiasu` | 301409 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | ShrubForsythiaSU | `shrubforsythiasu` | 301409 | Generated |  |  |
 | Oblivion | ShrubGenericElderberryFA | `shrubgenericelderberryfa` | 322725 | Generated |  |  |
 | Oblivion | ShrubGenericElderberrySU | `shrubgenericelderberrysu` | 322725 | Generated |  |  |
-| Oblivion | ShrubHydrangeaBlueSU | `shrubhydrangeabluesu` | 360018 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | ShrubHydrangeaBlueSU | `shrubhydrangeabluesu` | 360018 | Fallback | over the Vertices budget of 16000 |  |
 | Oblivion | ShrubMS14Boxwood | `shrubms14boxwood` | 301409 | Generated |  |  |
 | Oblivion | ShrubSeaBuckthornSU | `shrubseabuckthornsu` | 322725 | Generated |  |  |
 | Oblivion | TestToddTree02 | `treesugarmapleforestsu` | 653174 | Generated |  |  |
@@ -370,7 +370,7 @@ here judges a shape: the per-tree checks are in the [comparison report](comparis
 | Oblivion | TreeEnglishOakFreeSU | `treeenglishoakfreesu` | 400326, 402502, 57640, 597804 | Generated |  |  |
 | Oblivion | TreeEnglishOakSaplingFA | `treeenglishoaksaplingfa` | 200093 | Generated |  |  |
 | Oblivion | TreeEnglishOakSaplingSU | `treeenglishoaksaplingsu` | 200093 | Generated |  |  |
-| Oblivion | TreeEnglishOakUnique01SU | `treeenglishoakunique01su` | 645082 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | TreeEnglishOakUnique01SU | `treeenglishoakunique01su` | 645082 | Generated |  |  |
 | Oblivion | TreeEnglishOakYoungFA | `treeenglishoakyoungfa` | 200093, 578666, 598650, 634912, 653062 | Generated |  |  |
 | Oblivion | TreeEnglishOakYoungSU | `treeenglishoakyoungsu` | 200093, 578666, 598650, 634912, 653062 | Generated |  |  |
 | Oblivion | TreeGinkgo | `treeginkgo` | 552389 | Generated |  |  |
@@ -397,14 +397,14 @@ here judges a shape: the per-tree checks are in the [comparison report](comparis
 | Oblivion | TreeWhitePineSnow | `treewhitepinesnow` | 648537, 890956, 953971, 971981 | Generated |  |  |
 | Oblivion | TreeWhitePineYoung | `treewhitepineyoung` | 341422, 349531, 459423, 479062, 953971 | Generated |  |  |
 | Oblivion | TreeWhitePineYoungFA | `treewhitepineyoungfa` | 341422, 349531, 459423, 479062, 953971 | Generated |  |  |
-| Oblivion | TreeYewForest | `treeyewforest` | 737791 | Fallback | over the Triangles budget of 20000 |  |
-| Fallout 3 | EuonymusBush01 | `euonymusbush01` | 301409 | Fallback | over the Triangles budget of 20000 |  |
-| Fallout 3 | OasisElm01 | `oasiselm01` | 301409 | Fallback | over the Triangles budget of 20000 |  |
-| Fallout 3 | OasisElm02 | `oasiselm02` | 301409 | Fallback | over the Triangles budget of 20000 |  |
+| Oblivion | TreeYewForest | `treeyewforest` | 737791 | Generated |  |  |
+| Fallout 3 | EuonymusBush01 | `euonymusbush01` | 301409 | Generated |  |  |
+| Fallout 3 | OasisElm01 | `oasiselm01` | 301409 | Generated |  |  |
+| Fallout 3 | OasisElm02 | `oasiselm02` | 301409 | Generated |  |  |
 | Fallout 3 | SugarMaple01 | `sugarmaple01` | 301409 | Generated |  |  |
 | Fallout 3 | WastelandShrub01 | `wastelandshrub01` | 171677 | Generated |  |  |
 | Fallout 3 | WhiteOak01 | `whiteoak01` | 301409, 363767, 554776, 603335, 844198 | Generated |  |  |
-| Fallout: New Vegas | EuonymusBush01 | `euonymusbush01` | 301409 | Fallback | over the Triangles budget of 20000 |  |
+| Fallout: New Vegas | EuonymusBush01 | `euonymusbush01` | 301409 | Generated |  |  |
 | Fallout: New Vegas | WastelandShrub01 | `wastelandshrub01` | 171677 | Generated |  |  |
 | Fallout: New Vegas | WhiteOak01 | `whiteoak01` | 301409, 363767, 554776, 603335, 844198 | Generated |  |  |
 

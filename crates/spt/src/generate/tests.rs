@@ -298,11 +298,9 @@ fn a_tree_has_a_trunk_and_the_counted_branches() {
     assert_eq!(tree.bark.levels.len(), 3);
 }
 
-#[test]
-fn every_triangle_faces_out_of_its_tube() {
-    let mut synth = Synth::tree();
-    synth.flare_count = 4;
-    let mesh = synth.tree_at(3).bark;
+/// Every triangle of a bark mesh with any area faces outward. Returns how
+/// many were checked.
+fn assert_faces_out(mesh: &BarkMesh) -> usize {
     let at = |i: u32| Vec3::from_array(mesh.positions[i as usize]);
     let normal = |i: u32| Vec3::from_array(mesh.normals[i as usize]);
     let mut checked = 0;
@@ -311,9 +309,9 @@ fn every_triangle_faces_out_of_its_tube() {
         if face.length() < 1e-9 {
             continue;
         }
-        // A cap's centre has the axis as its normal; use it there. On the
-        // side, the three radial normals point outward.
-        let cap = normal(tri[2]).dot(normal(tri[0])).abs() < 0.5;
+        // A cap's centre has the axis as its normal, square to the ring's; use
+        // it there. On the side, the three radial normals point outward.
+        let cap = normal(tri[2]).dot(normal(tri[0])).abs() < 0.25;
         let out = if cap {
             normal(tri[2])
         } else {
@@ -322,6 +320,14 @@ fn every_triangle_faces_out_of_its_tube() {
         assert!(face.dot(out) > 0.0, "{tri:?}");
         checked += 1;
     }
+    checked
+}
+
+#[test]
+fn every_triangle_faces_out_of_its_tube() {
+    let mut synth = Synth::tree();
+    synth.flare_count = 4;
+    let checked = assert_faces_out(&synth.tree_at(3).bark);
     assert!(checked > 500, "{checked}");
 }
 
@@ -627,6 +633,88 @@ fn budget(result: Result<Tree, Fallback>) -> Budget {
     }
 }
 
+/// The synthetic tree, seed 1, under other limits.
+fn limited(limits: Limits) -> Result<Tree, Fallback> {
+    let synth = Synth::tree();
+    let definition = synth.read().expect("reads").definition;
+    generate(&synth.inputs(&definition, 1), &Choices::default(), &limits)
+}
+
+fn triangles_of(tree: &Tree) -> usize {
+    (tree.bark.indices.len() + tree.leaves.indices.len()) / 3
+}
+
+/// Triangles of each level of the bark.
+fn level_triangles(tree: &Tree) -> Vec<usize> {
+    tree.bark
+        .levels
+        .iter()
+        .map(|l| l.indices.len() / 3)
+        .collect()
+}
+
+/// A variant over its budget only in the detail of its wood is drawn leaner:
+/// end caps above the trunk first, then the deepest level, the trunk last.
+/// Its branches and leaves are the ones it grew.
+#[test]
+fn a_variant_over_budget_loses_wood_detail_from_the_thinnest_level_up() {
+    let full = limited(Limits::FULL).expect("fits");
+    // One trunk, 8 limbs and 24 twigs, each 6 sides by 6 segments, closed.
+    assert_eq!(level_triangles(&full), [84, 8 * 84, 24 * 84]);
+    let with = |triangles: usize| {
+        let tree = limited(Limits {
+            triangles,
+            ..Limits::FULL
+        })
+        .expect("thins to fit");
+        assert!(triangles_of(&tree) <= triangles, "{triangles}");
+        assert_eq!(tree.branches, full.branches);
+        assert_eq!(tree.leaves, full.leaves);
+        assert_faces_out(&tree.bark);
+        tree
+    };
+    let all = triangles_of(&full);
+    assert_eq!(all, 2972);
+
+    // One too many: the twigs' caps go, and nothing else.
+    let capless = with(all - 1);
+    assert_eq!(level_triangles(&capless), [84, 8 * 84, 24 * 72]);
+    let trunk = capless.bark.levels[0].vertices.clone();
+    assert_eq!(
+        capless.bark.positions[trunk.clone()],
+        full.bark.positions[trunk.clone()]
+    );
+
+    // Past both levels' caps, the twigs' ring sides are halved.
+    let rounder = with(all - 24 * 12 - 8 * 12 - 1);
+    assert_eq!(level_triangles(&rounder), [84, 8 * 72, 24 * 36]);
+
+    // Then the twigs' segments, one at a time, before the limbs give any.
+    let shorter = with(triangles_of(&rounder) - 1);
+    assert_eq!(level_triangles(&shorter), [84, 8 * 72, 24 * 30]);
+
+    // The leanest: every tube still runs from its branch's foot to its tip.
+    let lean = with(404);
+    assert_eq!(level_triangles(&lean), [12, 8 * 6, 24 * 6]);
+    let mut first = 0;
+    for branch in &lean.branches {
+        for (ring, joint) in [(0, 0), (1, branch.segments())] {
+            let corners = &lean.bark.positions[first + 4 * ring..][..3];
+            let centre = corners.iter().map(|&p| Vec3::from_array(p)).sum::<Vec3>() / 3.0;
+            assert!(centre.distance(branch.spine[joint]) < 1e-3);
+        }
+        first += if branch.level == 0 { 10 } else { 8 };
+    }
+    assert_eq!(first, lean.bark.positions.len());
+
+    // A trunk the file asks to be absurdly round is drawn within the budget.
+    let mut round = Synth::tree();
+    round.levels[0].sides = u32::MAX;
+    let tree = round.tree_at(1);
+    assert!(triangles_of(&tree) <= Limits::FULL.triangles);
+    assert!(tree.bark.positions.len() + tree.leaves.positions.len() <= Limits::FULL.vertices);
+}
+
 /// TREE-GEN-020: each budget ends as a Fallback that names it, and the
 /// message does too.
 #[test]
@@ -634,10 +722,6 @@ fn passing_a_budget_is_a_fallback_naming_it() {
     let mut many = Synth::tree();
     many.levels[1].next[2] = 1e9;
     assert_eq!(budget(many.generate(1)), Budget::Branches);
-
-    let mut round = Synth::tree();
-    round.levels[0].sides = u32::MAX;
-    assert_eq!(budget(round.generate(1)), Budget::Vertices);
 
     let mut long = Synth::tree();
     long.levels[2].segments = u32::MAX;
@@ -647,27 +731,34 @@ fn passing_a_budget_is_a_fallback_naming_it() {
     leafy.levels[2].next[2] = 1e9;
     assert_eq!(budget(leafy.generate(1)), Budget::LeafCards);
 
-    let definition = Synth::tree().read().expect("reads").definition;
-    let inputs = Synth::tree().inputs(&definition, 1);
-    // Leaf cards spend from the same vertex budget as the bark.
-    let bark_only = Synth::tree().tree_at(1).bark.positions.len();
-    let no_room = Limits {
-        vertices: bark_only + 4 * 100 - 1,
+    // Leaf cards spend from the same budgets as the bark, and come first.
+    let no_cards = Limits {
+        vertices: 399,
         ..Limits::FULL
     };
-    assert_eq!(
-        budget(generate(&inputs, &Choices::default(), &no_room)),
-        Budget::Vertices
-    );
-    let tight = Limits {
-        triangles: 100,
+    assert_eq!(budget(limited(no_cards)), Budget::Vertices);
+    // The leanest bark: 33 tubes of three sides and one segment, the trunk's
+    // alone capped, beside the 100 cards.
+    let leanest = Limits {
+        vertices: 400 + 33 * 8 + 2,
+        triangles: 200 + 33 * 6 + 6,
         ..Limits::FULL
     };
-    let over = generate(&inputs, &Choices::default(), &tight);
+    assert!(limited(leanest).is_ok());
+    let vertices = Limits {
+        vertices: leanest.vertices - 1,
+        ..leanest
+    };
+    assert_eq!(budget(limited(vertices)), Budget::Vertices);
+    let triangles = Limits {
+        triangles: leanest.triangles - 1,
+        ..leanest
+    };
+    let over = limited(triangles);
     assert_eq!(budget(over.clone()), Budget::Triangles);
     assert_eq!(
         over.expect_err("over").to_string(),
-        "over the Triangles budget of 100"
+        "over the Triangles budget of 403"
     );
 
     let mut deep = Synth::tree();

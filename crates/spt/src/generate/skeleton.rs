@@ -12,8 +12,12 @@ use std::f32::consts::TAU;
 /// (**choice**).
 pub(super) const GOLDEN_ANGLE: f32 = 2.399_963_1;
 /// A tube needs three sides and one segment, whatever the file says.
-const MIN_SIDES: u64 = 3;
-const MIN_SEGMENTS: u64 = 1;
+pub(super) const MIN_SIDES: u64 = 3;
+pub(super) const MIN_SEGMENTS: u64 = 1;
+/// Spine joints a skeleton may hold for each vertex of the limit. The mesh may
+/// draw fewer rings than a branch has joints, so the joints need their own
+/// bound on what a definition can make the generator allocate (**choice**).
+const JOINTS_PER_VERTEX: u64 = 4;
 
 /// One branch: a spine of equal segments with a radius at each joint.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,64 +74,20 @@ impl Branch {
     }
 }
 
-/// The branches of a variant, its world units per unit of size, and what is
-/// left of its budgets.
+/// The branches of a variant and its world units per unit of size.
 pub(super) struct Skeleton {
     pub(super) branches: Vec<Branch>,
     /// World units per unit of the definition's size. Lengths, radii and
     /// leaf distances are fractions of it (**reading**).
     pub(super) unit: f32,
-    pub(super) spend: Spend,
 }
 
-/// Ring sides and segments of a level's tubes.
+/// Ring sides and segments the file gives a level's tubes.
 fn resolution(level: &BranchLevel) -> (u64, u64) {
     (
         u64::from(level.ring_sides).max(MIN_SIDES),
         u64::from(level.segments).max(MIN_SEGMENTS),
     )
-}
-
-/// The vertex and triangle budget, spent before anything is allocated.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Spend {
-    pub(super) limits: Limits,
-    vertices: u64,
-    triangles: u64,
-}
-
-impl Spend {
-    /// Reserve one tube with both ends capped.
-    fn tube(&mut self, sides: u64, segments: u64) -> Result<(), Fallback> {
-        let vertices = (segments + 1).saturating_mul(sides + 1).saturating_add(2);
-        let triangles = segments
-            .saturating_mul(sides)
-            .saturating_add(sides)
-            .saturating_mul(2);
-        self.take(vertices, triangles)
-    }
-
-    /// Reserve one leaf card.
-    pub(super) fn card(&mut self) -> Result<(), Fallback> {
-        self.take(4, 2)
-    }
-
-    fn take(&mut self, vertices: u64, triangles: u64) -> Result<(), Fallback> {
-        self.vertices = self.vertices.saturating_add(vertices);
-        self.triangles = self.triangles.saturating_add(triangles);
-        let over = |budget, spent, limit: usize| {
-            (spent > limit as u64).then_some(Fallback::Budget {
-                budget,
-                limit: limit as u64,
-            })
-        };
-        match over(Budget::Vertices, self.vertices, self.limits.vertices)
-            .or_else(|| over(Budget::Triangles, self.triangles, self.limits.triangles))
-        {
-            Some(fallback) => Err(fallback),
-            None => Ok(()),
-        }
-    }
 }
 
 /// How a branch starts.
@@ -298,17 +258,24 @@ pub(super) fn grow(
         });
     }
     let trunk = definition.levels.first().ok_or(Fallback::Levels)?;
-    let mut spend = Spend {
-        limits: *limits,
-        vertices: 0,
-        triangles: 0,
+    // Spent before a branch's spine is allocated.
+    let mut joints = 0u64;
+    let mut take_joints = |segments: u64| {
+        joints = joints.saturating_add(segments.saturating_add(1));
+        let most = (limits.vertices as u64).saturating_mul(JOINTS_PER_VERTEX);
+        if joints > most {
+            return Err(Fallback::Budget {
+                budget: Budget::Vertices,
+                limit: limits.vertices as u64,
+            });
+        }
+        Ok(())
     };
     let mut branches: Vec<Branch> = Vec::new();
 
     // The trunk has no parent: its curves are read at 0 (**choice**).
     let stream = variant.child(0);
-    let (sides, segments) = resolution(trunk);
-    spend.tube(sides, segments)?;
+    take_joints(resolution(trunk).1)?;
     let length = choices
         .value(&trunk.length, 0.0, stream.signed(Use::Length, 0))
         .max(0.0)
@@ -350,7 +317,7 @@ pub(super) fn grow(
         let first = children.first.clamp(0.0, 1.0);
         let last = children.last.clamp(first, 1.0);
         let level_start = branches.len();
-        let (sides, segments) = resolution(settings);
+        let (_, segments) = resolution(settings);
         for (parent, share) in parents.clone().zip(shares) {
             let parent_stream = branches[parent].stream;
             let turn = parent_stream.unit(Use::AzimuthOffset, 0) * TAU;
@@ -370,7 +337,7 @@ pub(super) fn grow(
                 if length <= 0.0 {
                     continue;
                 }
-                spend.tube(sides, segments)?;
+                take_joints(segments)?;
 
                 let from = &branches[parent];
                 let (i, through) = from.segment_at(attach);
@@ -413,11 +380,7 @@ pub(super) fn grow(
     if !branches.iter().all(Branch::is_finite) {
         return Err(Fallback::NotFinite);
     }
-    Ok(Skeleton {
-        branches,
-        unit,
-        spend,
-    })
+    Ok(Skeleton { branches, unit })
 }
 
 #[cfg(test)]
