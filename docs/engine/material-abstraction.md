@@ -168,7 +168,8 @@ roughness, and it gets it explicitly. Pinned by
    (`helpers::classify_glass_into_material_with_provenance`, called from both `cell_loader::spawn`
    and `scene::nif_loader` right after `resolve_pbr`). Rule:
    `material_kind < 100 && has_alpha && !is_decal && metalness < 0.3 &&
-   (glass_keyword(texture) || glass_keyword(name))` → set
+   (glass_keyword(texture) || glass_keyword(name))` (here `has_alpha` is blend or
+   alpha test, except that the name keyword counts only with blend, #7810) → set
    `material_kind = MATERIAL_KIND_GLASS` and force `Material.roughness = 0.10`
    (roughness is a *consequence* of glass, not a gate). The render code's
    existing `material_kind >= 100` branch preserves it, so the surface clears

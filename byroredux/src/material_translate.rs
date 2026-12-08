@@ -910,6 +910,8 @@ pub(crate) fn translate_material_with_provenance(
         // coverage; alpha-test must not make an otherwise explicit glass
         // texture look like an opaque wall.
         source.has_alpha || source.alpha_test,
+        // #7810 — the mesh-name keyword counts only with blend.
+        source.has_alpha,
         source.is_decal,
         source.bgem_glass,
         // #2710 / #4283 — external-material provenance, whatever the

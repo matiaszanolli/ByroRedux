@@ -43,8 +43,11 @@ fn is_mirror_pane(
 /// (`has_alpha` = the mesh authored `NiAlphaProperty` blend), a
 /// dielectric (`metalness < 0.3`), not-a-decal, and EITHER:
 ///
-/// 1. A glass keyword in the texture path OR the mesh name (the legacy
-///    path that covers Oblivion / FO3 / FNV / Skyrim content).
+/// 1. A glass keyword in the texture path, or in the mesh name of a
+///    **blended** mesh (the legacy path that covers Oblivion / FO3 / FNV /
+///    Skyrim content). #7810 — exporters name every shape after its model, so
+///    a name alone does not outrank alpha test: `NVGSRmWallGlass:3` is a
+///    ceiling, `FacRmWindowAMid:0` a wall.
 /// 2. **`bgem_glass = true`** — the FO4+ BGEM `glass_enabled` flag set by
 ///    `merge_external_material`. This is an authoritative authored signal
 ///    that catches FO4 BGEM glass bottles whose atlas texture (e.g.
@@ -98,6 +101,9 @@ fn classify_glass_into_material(
         mesh_name,
         texture_path,
         has_transparent_coverage,
+        // This test wrapper's coverage is blended; the alpha-test-only cases
+        // call the provenance form.
+        has_transparent_coverage,
         is_decal,
         bgem_glass,
         external_material_resolved,
@@ -120,6 +126,7 @@ pub(crate) fn classify_glass_into_material_with_provenance(
     mesh_name: Option<&str>,
     texture_path: Option<&str>,
     has_transparent_coverage: bool,
+    has_blend: bool,
     is_decal: bool,
     bgem_glass: bool,
     external_material_resolved: bool,
@@ -127,7 +134,7 @@ pub(crate) fn classify_glass_into_material_with_provenance(
     window_env_mapping: bool,
 ) -> bool {
     let keyword_match = texture_path.is_some_and(is_glass_keyword_path)
-        || mesh_name.is_some_and(is_glass_keyword_path);
+        || (has_blend && mesh_name.is_some_and(is_glass_keyword_path));
     // #2710 / #4283 — the effect-shader carrier is promoted to glass by an
     // authored BGEM glass flag, or by a glass keyword **on external-material
     // content only**. `external_material_resolved` is the provenance
@@ -860,6 +867,7 @@ mod glass_classification_tests {
             Some("SomeMesh"),
             Some("textures/glass_override.dds"),
             true,
+            true,
             false,
             false,
             true, // external material was resolved
@@ -881,6 +889,7 @@ mod glass_classification_tests {
             Some("SomeMesh"),
             Some("textures/glass_override.dds"),
             true,
+            true,
             false,
             false,
             true,  // CDB resolved
@@ -888,6 +897,33 @@ mod glass_classification_tests {
             false,
         );
         assert_eq!(m.material_kind, 5);
+    }
+
+    /// #7810 — alpha test without blend is not enough for a name alone: the
+    /// shapes of a window-wall kit are named after the model, not the surface.
+    /// A glass *texture* still marks an alpha-tested broken pane.
+    #[test]
+    fn a_mesh_name_marks_glass_only_on_a_blended_mesh() {
+        let classify = |name: &str, texture: &str, blended: bool| {
+            let mut m = mat();
+            classify_glass_into_material_with_provenance(
+                &mut m,
+                Some(name),
+                Some(texture),
+                true,
+                blended,
+                false,
+                false,
+                false,
+                false,
+                false,
+            );
+            m.material_kind
+        };
+        assert_ne!(classify("NVGSRmWallGlass:3", "textures/dungeons/nvsaloon_ceiling.dds", false), GLASS);
+        assert_ne!(classify("StreetSignMDJarndyceWay:2", "textures/architecture/streetsign01.dds", false), GLASS);
+        assert_eq!(classify("ShotGlass:0", "textures/clutter/kitchenutensils01.dds", true), GLASS);
+        assert_eq!(classify("Pane:0", "textures/architecture/brokenglasssheet.dds", false), GLASS);
     }
 
     /// Sibling fix (SIBLING checklist item): `is_mirror_pane`'s unconditional
