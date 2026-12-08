@@ -888,6 +888,60 @@ fn r4_large_functions_cost_near_linear_time() {
     }
 }
 
+/// #7845 — functions and script variables are independent counts, so a symbol
+/// map rebuilt per function was their product.
+#[test]
+fn r4_many_functions_over_many_variables_cost_near_linear_time() {
+    const N: usize = 16_000;
+    let funcs = (0..N)
+        .map(|i| func(&format!("F{i}"), vec![ins(OpCode::Return, vec![V::None])]))
+        .collect();
+    let mut spec = Spec::with(funcs);
+    spec.vars = (0..N)
+        .map(|i| Var {
+            name: format!("::v{i}_var"),
+            ty: "Int".to_string(),
+            user_flags: 0,
+            default: V::None,
+            konst: 0,
+        })
+        .collect();
+    assert_decompiles_quickly(&spec);
+}
+
+/// #7845 — many `&&` merges whose results are all read by one long call: each
+/// merge rescanned that call's operand list.
+#[test]
+fn r4_merges_read_by_one_long_call_cost_near_linear_time() {
+    const MERGES: usize = 16_000;
+    let temp = |i: usize| format!("::temp{i}");
+    let mut code = Vec::new();
+    for i in 0..MERGES {
+        code.push(ins(OpCode::CmpEq, vec![id(&temp(i)), int(1), int(2)]));
+        code.push(ins(OpCode::JmpF, vec![id(&temp(i)), int(2)]));
+        code.push(ins(OpCode::CmpEq, vec![id(&temp(i)), int(3), int(4)]));
+    }
+    let mut var_args = vec![int(0); 800_000];
+    var_args.extend((0..MERGES).map(|i| id(&temp(i))));
+    code.push(call(OpCode::CallStatic, vec![id("Debug"), id("Trace"), id("::nonevar")], var_args));
+    let mut run = func("Run", code);
+    for i in 0..MERGES {
+        run = run.local(&temp(i), "Bool");
+    }
+    assert_decompiles_quickly(&Spec::with(vec![run]));
+}
+
+/// A debug build on a loaded machine: the quadratic paths took far longer, so
+/// the bound is generous but still decisive.
+fn assert_decompiles_quickly(spec: &Spec) {
+    let pex = parse(&build(spec)).unwrap();
+    let start = Instant::now();
+    run_on_small_stack(move || decompile_script(&pex).map(|_| ())).unwrap();
+    let took = start.elapsed();
+    eprintln!("{took:?}");
+    assert!(took < Duration::from_secs(8), "{took:?}");
+}
+
 // ── R6: case-insensitive states ──────────────────────────────────────
 
 fn state_items(script: &Script) -> Vec<(&str, bool)> {

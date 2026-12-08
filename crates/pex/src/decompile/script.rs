@@ -10,7 +10,7 @@ use byroredux_papyrus::ast::{
 use byroredux_papyrus::span::Spanned;
 
 use super::events::is_event;
-use super::function::{CopyBudget, FnCx, Res, sp};
+use super::function::{FnCx, Res, ScriptCx, sp};
 use super::types::{is_void, parse_type};
 use crate::{Function, Object, Pex, Property as PexProperty, Value};
 
@@ -89,7 +89,7 @@ fn variable(table: &FlagTable, v: &crate::Variable) -> Variable {
 fn function_parts(
     object: &Object,
     f: &Function,
-    copies: &CopyBudget,
+    shared: &ScriptCx,
 ) -> Res<(Vec<Param>, Vec<Spanned<byroredux_papyrus::ast::Stmt>>)> {
     let params = f
         .params
@@ -102,7 +102,7 @@ fn function_parts(
         .collect();
     let mut body = FnCx::var_decls(f);
     if !f.instructions.is_empty() {
-        let mut cx = FnCx::new(object, f, copies)?;
+        let mut cx = FnCx::new(object, f, shared)?;
         let n = cx.n;
         body.extend(cx.block(0, n)?);
     }
@@ -120,8 +120,8 @@ fn function_flags(f: &Function) -> FunctionFlags {
     flags
 }
 
-fn lower_function(object: &Object, f: &Function, name: &str, copies: &CopyBudget) -> Res<AstFunction> {
-    let (params, body) = function_parts(object, f, copies)?;
+fn lower_function(object: &Object, f: &Function, name: &str, shared: &ScriptCx) -> Res<AstFunction> {
+    let (params, body) = function_parts(object, f, shared)?;
     Ok(AstFunction {
         return_type: (!is_void(&f.return_type_name)).then(|| sp(parse_type(&f.return_type_name))),
         name: sp(Identifier::new(name)),
@@ -143,9 +143,9 @@ fn event_name(name: &str) -> Option<&str> {
     }
 }
 
-fn state_item(object: &Object, f: &Function, copies: &CopyBudget) -> Res<StateItem> {
+fn state_item(object: &Object, f: &Function, shared: &ScriptCx) -> Res<StateItem> {
     if let Some(name) = event_name(&f.name) {
-        let (params, body) = function_parts(object, f, copies)?;
+        let (params, body) = function_parts(object, f, shared)?;
         Ok(StateItem::Event(Event {
             name: sp(Identifier::new(name)),
             params,
@@ -154,7 +154,7 @@ fn state_item(object: &Object, f: &Function, copies: &CopyBudget) -> Res<StateIt
             doc_comment: None,
         }))
     } else {
-        Ok(StateItem::Function(lower_function(object, f, &f.name, copies)?))
+        Ok(StateItem::Function(lower_function(object, f, &f.name, shared)?))
     }
 }
 
@@ -163,7 +163,7 @@ fn property(
     table: &FlagTable,
     p: &PexProperty,
     auto_var: Option<&crate::Variable>,
-    copies: &CopyBudget,
+    shared: &ScriptCx,
 ) -> Res<Property> {
     let mut flags = PropertyFlags::empty();
     let mut kinds = table.kinds(p.user_flags);
@@ -190,17 +190,17 @@ fn property(
         flags |= PropertyFlags::MANDATORY;
     }
     let getter = match &p.read_function {
-        Some(f) => Some(lower_function(object, f, "Get", copies)?),
+        Some(f) => Some(lower_function(object, f, "Get", shared)?),
         None => None,
     };
     let setter = match &p.write_function {
-        Some(f) => Some(lower_function(object, f, "Set", copies)?),
+        Some(f) => Some(lower_function(object, f, "Set", shared)?),
         None => None,
     };
     // The default belongs to the backing variable, and any number of
     // properties can name the same one.
     if let Some(Value::Str(s) | Value::Identifier(s)) = auto_var.map(|v| &v.default_value) {
-        copies.charge(s.len())?;
+        shared.copies.charge(s.len())?;
     }
     Ok(Property {
         ty: sp(parse_type(&p.type_name)),
@@ -215,7 +215,7 @@ fn property(
 
 pub(super) fn lower(pex: &Pex, object: &Object) -> Res<Script> {
     let table = FlagTable::new(pex);
-    let copies = CopyBudget::new(crate::string_byte_budget(pex.string_table.iter().map(String::len).sum()));
+    let shared = ScriptCx::new(object, crate::string_byte_budget(pex.string_table.iter().map(String::len).sum()));
     let kinds = table.kinds(object.user_flags);
     let mut flags = ScriptFlags::empty();
     if object.const_flag != 0 {
@@ -283,7 +283,7 @@ pub(super) fn lower(pex: &Pex, object: &Object) -> Res<Script> {
             .as_ref()
             .and_then(|n| by_name.get(&n.to_ascii_lowercase()).copied());
         body.push(sp(ScriptItem::Property(Box::new(property(
-            object, &table, p, auto_var, &copies,
+            object, &table, p, auto_var, &shared,
         )?))));
     }
 
@@ -291,7 +291,7 @@ pub(super) fn lower(pex: &Pex, object: &Object) -> Res<Script> {
     for state in &object.states {
         if state.name.is_empty() {
             for f in &state.functions {
-                body.push(sp(match state_item(object, f, &copies)? {
+                body.push(sp(match state_item(object, f, &shared)? {
                     StateItem::Function(f) => ScriptItem::Function(f),
                     StateItem::Event(e) => ScriptItem::Event(e),
                 }));
@@ -300,7 +300,7 @@ pub(super) fn lower(pex: &Pex, object: &Object) -> Res<Script> {
         }
         let mut items = Vec::with_capacity(state.functions.len());
         for f in &state.functions {
-            items.push(sp(state_item(object, f, &copies)?));
+            items.push(sp(state_item(object, f, &shared)?));
         }
         let is_auto = !auto_taken && state.name.eq_ignore_ascii_case(&object.auto_state_name);
         auto_taken |= is_auto;

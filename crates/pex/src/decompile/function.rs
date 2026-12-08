@@ -66,6 +66,35 @@ pub(super) struct Sym<'a> {
     pub temp: bool,
 }
 
+/// What every function of one script shares.
+pub(super) struct ScriptCx<'a> {
+    pub copies: CopyBudget,
+    /// The script's variables by lower-cased name. Built once: functions and
+    /// variables are independent counts, so a copy per function cost their
+    /// product (#7845).
+    variables: HashMap<String, Sym<'a>>,
+}
+
+impl<'a> ScriptCx<'a> {
+    pub fn new(object: &'a Object, copy_budget: usize) -> Self {
+        let variables = object
+            .variables
+            .iter()
+            .map(|v| {
+                let sym = Sym {
+                    raw: &v.type_name,
+                    temp: false,
+                };
+                (v.name.to_ascii_lowercase(), sym)
+            })
+            .collect();
+        ScriptCx {
+            copies: CopyBudget::new(copy_budget),
+            variables,
+        }
+    }
+}
+
 pub(super) struct Slot {
     pub name: String,
     pub ex: Ex,
@@ -81,14 +110,16 @@ pub(super) struct FnCx<'a> {
     pub back_edge: Vec<usize>,
     /// How many jumps target each instruction index (`0..=n`).
     pub incoming: Vec<u32>,
-    /// For each temporary, the instructions that mention it, ascending.
-    pub mentions: HashMap<String, Vec<u32>>,
+    /// For each temporary, the instructions that mention it, ascending, and
+    /// whether each one reads it.
+    mentions: HashMap<String, Vec<(u32, bool)>>,
     /// `impure[i]` counts the instructions before `i` that cannot belong to
     /// a pure expression region.
     pub impure: Vec<u32>,
-    pub syms: HashMap<String, Sym<'a>>,
-    /// Shared by every function of the script.
-    pub copies: &'a CopyBudget,
+    /// This function's own names (parameters, locals, `self`), which shadow
+    /// the script's variables.
+    own_syms: HashMap<String, Sym<'a>>,
+    pub script: &'a ScriptCx<'a>,
     pub void_return: bool,
     /// Non-temporary variables currently acting as the merge variable of a
     /// `&&` / `||` (the compiler may write the result straight into them).
@@ -128,18 +159,9 @@ pub(super) fn dest_index(op: OpCode) -> Option<usize> {
 }
 
 impl<'a> FnCx<'a> {
-    pub fn new(object: &'a Object, f: &'a Function, copies: &'a CopyBudget) -> Res<Self> {
+    pub fn new(object: &'a Object, f: &'a Function, script: &'a ScriptCx<'a>) -> Res<Self> {
         let n = f.instructions.len();
         let mut syms: HashMap<String, Sym<'a>> = HashMap::new();
-        for v in &object.variables {
-            syms.insert(
-                v.name.to_ascii_lowercase(),
-                Sym {
-                    raw: &v.type_name,
-                    temp: false,
-                },
-            );
-        }
         for p in &f.params {
             syms.insert(
                 p.name.to_ascii_lowercase(),
@@ -175,8 +197,8 @@ impl<'a> FnCx<'a> {
             impure: vec![0; n + 1],
             mentions: HashMap::new(),
             incoming: vec![0; n + 1],
-            syms,
-            copies,
+            own_syms: syms,
+            script,
             void_return: super::types::is_void(&f.return_type_name),
             forced: std::collections::HashSet::new(),
             limit: n,
@@ -255,7 +277,8 @@ impl<'a> FnCx<'a> {
     fn index_mentions(&mut self) {
         let ins = self.ins;
         for (ip, i) in ins.iter().enumerate() {
-            for v in i.args.iter().chain(&i.var_args) {
+            let dest = dest_index(i.op);
+            for (k, v) in i.args.iter().chain(&i.var_args).enumerate() {
                 let Value::Identifier(name) = v else { continue };
                 if !name.starts_with("::") {
                     continue;
@@ -264,19 +287,31 @@ impl<'a> FnCx<'a> {
                 if !self.temp_named(&lc) {
                     continue;
                 }
+                // Only a fixed operand can be the destination.
+                let read = k >= i.args.len() || Some(k) != dest;
                 let list = self.mentions.entry(lc).or_default();
-                if list.last() != Some(&(ip as u32)) {
-                    list.push(ip as u32);
+                match list.last_mut() {
+                    Some((at, reads)) if *at == ip as u32 => *reads |= read,
+                    _ => list.push((ip as u32, read)),
                 }
             }
         }
     }
 
-    /// The first instruction at or after `from` that mentions temporary `lc`.
-    pub fn next_mention(&self, lc: &str, from: usize) -> Option<usize> {
-        let list = self.mentions.get(lc)?;
-        let at = list.partition_point(|&p| (p as usize) < from);
-        list.get(at).map(|&p| p as usize)
+    /// Whether the first instruction at or after `from` that mentions
+    /// temporary `lc` reads it; `false` when none mentions it. Answered from
+    /// the index: many merges can point at one long call (#7845).
+    pub fn read_next(&self, lc: &str, from: usize) -> bool {
+        let Some(list) = self.mentions.get(lc) else {
+            return false;
+        };
+        let at = list.partition_point(|&(p, _)| (p as usize) < from);
+        list.get(at).is_some_and(|&(_, reads)| reads)
+    }
+
+    /// The declaration `lc` (lower case) refers to inside this function.
+    pub fn sym(&self, lc: &str) -> Option<&Sym<'a>> {
+        self.own_syms.get(lc).or_else(|| self.script.variables.get(lc))
     }
 
     pub fn tick(&mut self) -> Res<()> {
@@ -320,7 +355,7 @@ impl<'a> FnCx<'a> {
     /// local with a temporary's name, or an undeclared `::temp<N>` /
     /// `::nonevar` (other undeclared `::` names are inherited variables).
     fn temp_named(&self, lc: &str) -> bool {
-        match self.syms.get(lc) {
+        match self.sym(lc) {
             Some(s) => s.temp,
             None => lc == "::nonevar" || lc.starts_with("::temp"),
         }

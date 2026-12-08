@@ -167,19 +167,6 @@ impl<'a> FnCx<'a> {
             .is_some_and(|v| matches!(v, Value::Identifier(n) if n.eq_ignore_ascii_case(lc)))
     }
 
-    /// Whether instruction `ip` reads temporary `lc`.
-    fn uses(&self, ip: usize, lc: &str) -> bool {
-        let all = self.ins;
-        let i = &all[ip];
-        let is = |v: &Value| matches!(v, Value::Identifier(n) if n.eq_ignore_ascii_case(lc));
-        let skip = super::function::dest_index(i.op);
-        i.args
-            .iter()
-            .enumerate()
-            .any(|(k, v)| Some(k) != skip && is(v))
-            || i.var_args.iter().any(is)
-    }
-
     /// The jump target of `jmpt v L` / `jmpf v L` at `jp` when it opens a
     /// value merge for `lc`: forward, and the code up to `L` is a pure
     /// recomputation of `lc` that ends by writing it (`last` is the index
@@ -227,7 +214,7 @@ impl<'a> FnCx<'a> {
     /// object and number variables, so `r = x; if r; r = r.next()` has the
     /// same shape and is an ordinary `if` (#7813).
     pub(super) fn merge_ahead(&self, ip: usize, lc: &str) -> bool {
-        let is_bool = self.syms.get(lc).is_some_and(|s| s.raw.eq_ignore_ascii_case("bool"));
+        let is_bool = self.sym(lc).is_some_and(|s| s.raw.eq_ignore_ascii_case("bool"));
         is_bool
             && self.merge_target(ip + 1, self.limit, lc).is_some_and(|tgt| {
                 // Other jumps into the join point make it an `if`, not a merge.
@@ -256,12 +243,10 @@ impl<'a> FnCx<'a> {
         // A temporary that is merged is read afterwards; one that is simply
         // reused by the guarded code is written first.
         if !plain {
-            match self.next_mention(&lc, tgt) {
-                Some(next) if self.uses(next, &lc) => {}
-                // The merged value may go unused (`a || b();` as a statement):
-                // the closing copy marks it, plain reuse ends in a call.
-                _ if all[self.region_end(ip, tgt) - 1].op == OpCode::Cast => {}
-                _ => return Ok(None),
+            // The merged value may go unused (`a || b();` as a statement):
+            // the closing copy marks it, plain reuse ends in a call.
+            if !self.read_next(&lc, tgt) && all[self.region_end(ip, tgt) - 1].op != OpCode::Cast {
+                return Ok(None);
             }
         }
         self.enter("short-circuit")?;

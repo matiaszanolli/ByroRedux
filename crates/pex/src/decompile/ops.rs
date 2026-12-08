@@ -55,7 +55,7 @@ impl<'a> FnCx<'a> {
     /// Declared type name of a named operand (literals have none).
     fn type_of(&self, v: &Value) -> Option<&'a str> {
         match v {
-            Value::Identifier(name) => self.syms.get(&name.to_ascii_lowercase()).map(|s| s.raw),
+            Value::Identifier(name) => self.sym(&name.to_ascii_lowercase()).map(|s| s.raw),
             _ => None,
         }
     }
@@ -266,7 +266,7 @@ impl<'a> FnCx<'a> {
             Cast => {
                 let dest = self.ident_arg(ip, 0)?;
                 let src = self.arg(ip, 1)?;
-                let dest_ty = self.syms.get(&dest.to_ascii_lowercase()).map(|s| s.raw);
+                let dest_ty = self.sym(&dest.to_ascii_lowercase()).map(|s| s.raw);
                 let src_ty = self.type_of(src);
                 let inner = self.operand(ip, src)?;
                 let same = matches!((dest_ty, src_ty), (Some(a), Some(b)) if a == b);
@@ -498,8 +498,8 @@ impl<'a> FnCx<'a> {
     /// The declaration holds the string and the instruction only names the
     /// variable, so every use is charged.
     fn declared_type(&self, name: &str) -> Res<Type> {
-        let raw = self.syms.get(&name.to_ascii_lowercase()).map_or("", |s| s.raw);
-        self.copies.charge(raw.len())?;
+        let raw = self.sym(&name.to_ascii_lowercase()).map_or("", |s| s.raw);
+        self.script.copies.charge(raw.len())?;
         Ok(parse_type(raw))
     }
 }
